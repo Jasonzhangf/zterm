@@ -32,9 +32,9 @@ function ScaledTuiPreviewShell({
   );
 
   useLayoutEffect(() => {
-if ((!scaled)) { return; } else {
+if ((!scaled)) return;
 const node = outerRef.current;
-if ((!node)) { return; } else {
+if ((!node)) return;
 const measure = () => {
 const rect = node.getBoundingClientRect();
 if ((rect.width <= 0 || rect.height <= 0)) return;
@@ -47,24 +47,20 @@ if ((rect.width <= 0 || rect.height <= 0)) return;
 }
 };
 measure();
-if ((typeof ResizeObserver === "undefined")) { return; } else {
+if ((typeof ResizeObserver === "undefined")) return;
 const observer = new ResizeObserver(measure);
 observer.observe(node);
 return () => observer.disconnect();
-}
-}
-}
 }, [scaled]);
 
   useEffect(() => {
-if ((!scaled || !sessionBufferStore)) { return; } else {
+if ((!scaled || !sessionBufferStore)) return;
 const syncCols = () => {
       const nextCols = sessionBufferStore.getSnapshot(sessionId)?.buffer.cols || 80;
       setBufferCols((prev) => (prev === nextCols ? prev : nextCols));
     };
 syncCols();
 return sessionBufferStore.subscribe(sessionId, syncCols);
-}
 }, [scaled, sessionBufferStore, sessionId]);
 
   const effectiveCols = Math.max(40, bufferCols || 80);
@@ -243,7 +239,7 @@ const TerminalStageShell = ReactMemo(
     const [splitMenuPaneId, setSplitMenuPaneId] = useState<string | null>(null);
     useEffect(() => { setSplitMenuPaneId(null); }, [activePaneId, zoomedPaneId]);
     useEffect(() => {
-if ((!splitMenuPaneId)) { return; } else {
+if ((!splitMenuPaneId)) return;
 const dismiss = (event: KeyboardEvent) => {
 if ((event.key !== 'Escape')) return;
 event.preventDefault();
@@ -252,7 +248,6 @@ setSplitMenuPaneId(null);
 };
 document.addEventListener('keydown', dismiss, true);
 return () => document.removeEventListener('keydown', dismiss, true);
-}
 }, [splitMenuPaneId]);
     const paneProfile = useMemo(
       () => resolveTerminalLayoutProfile({

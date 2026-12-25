@@ -142,9 +142,7 @@ export function useTerminalPageQuickBarNode(
   } = params;
 
   return useMemo(() => {
-if ((!renderQuickBar)) {
-      return null;
-    } else {
+if ((!renderQuickBar)) return null;
 const quickBarCapabilityProjection = resolveTerminalQuickBarCapabilityProjection(
       terminalActionSessionBackend,
       Boolean(remoteWindowInputContext),
@@ -211,7 +209,6 @@ return renderQuickBar({
       shortcutFrequencyMap,
       onShortcutUse,
     });
-}
 }, [
     absoluteLineNumbersVisible,
     activeDraft,

@@ -82,9 +82,7 @@ if ((hasCopyLongPressMovedTooFar(start, event.clientX, event.clientY))) {
 
   const startCopyLongPressTouch = useCallback(
     (event: TouchEvent<HTMLDivElement>, rowIndex: number) => {
-if ((!copyModeActive || !sessionId || !onLongPressRow)) {
-        return;
-      } else {
+if ((!copyModeActive || !sessionId || !onLongPressRow)) return;
 cancelCopyLongPress();
 const touch = event.touches[0] ?? event.changedTouches[0];
 if ((!touch)) return;
@@ -100,7 +98,6 @@ longPressStartRef.current = null;
 if ((!start)) return;
 onLongPressRow(sessionId, start.rowIndex, start.x, start.y);
 }, COPY_LONG_PRESS_DELAY_MS);
-}
 },
     [cancelCopyLongPress, copyModeActive, onLongPressRow, sessionId],
   );

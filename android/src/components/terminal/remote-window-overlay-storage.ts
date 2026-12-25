@@ -51,13 +51,12 @@ export function resolveTouchScrollFractionPreset(value: unknown): RemoteWindowTo
 }
 
 function parseFloatingPosition(raw: string | null): FloatingEntryPosition {
-if ((!raw)) { return { x: null, y: null }; } else {
+if ((!raw)) return { x: null, y: null };
 const parsed = JSON.parse(raw) as Partial<{ x: number; y: number }>;
 return {
     x: typeof parsed.x === 'number' && Number.isFinite(parsed.x) ? parsed.x : null,
     y: typeof parsed.y === 'number' && Number.isFinite(parsed.y) ? parsed.y : null,
   };
-}
 }
 
 const OVERLAY_STORAGE_SCHEMA_TABLE = createStorageSchemaTable({
@@ -119,12 +118,11 @@ export function writeRemoteWindowHostApp(record: RemoteWindowHostAppRecord): voi
 export function resolveRemoteWindowRestoreApp(
   targets: readonly RemoteWindowStreamTargetManifest[], remembered: RemoteWindowHostAppRecord | null,
 ): RemoteWindowStreamTargetManifest | null {
-if ((!remembered?.appBundleId)) { return null; } else {
+if ((!remembered?.appBundleId)) return null;
 const appTargets = targets.filter((item) => item.videoTarget.appBundleId === remembered.appBundleId);
 return matchSavedStreamSessionTarget(appTargets, {
     streamTargetId: remembered.streamTargetId ?? '', appBundleId: remembered.appBundleId,
   });
-}
 }
 
 export const readStoredEntryPosition = () => OVERLAY_STORAGE_SCHEMA_TABLE.entryPosition.read();

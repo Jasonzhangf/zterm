@@ -100,22 +100,16 @@ return onImagePaste?.(sessionId, file);
     file: File,
     options?: { pasteTarget?: { kind: 'remote-window'; streamId: string; targetId: string } | { kind: 'downloads-reveal' } },
   ) => {
-if ((options?.pasteTarget)) {
-      return onFileAttach?.(sessionId, file, { pasteTarget: options.pasteTarget });
-    } else {
+if ((options?.pasteTarget)) return onFileAttach?.(sessionId, file, { pasteTarget: options.pasteTarget });
 const context = remoteWindowInputContextRef.current;
-if ((context)) {
-      return onFileAttach?.(sessionId, file, {
+if ((context)) return onFileAttach?.(sessionId, file, {
         pasteTarget: {
           kind: 'remote-window',
           streamId: context.streamId ?? '',
           targetId: context.targetId ?? '',
         },
       });
-    } else {
 return onFileAttach?.(sessionId, file);
-}
-}
 }, [onFileAttach, remoteWindowInputContextRef]);
 
   const handleVerificationIntent = useCallback((target: { remotePath: string }) => {

@@ -74,15 +74,12 @@ export function useMacRemoteClipboardSync({
 
   const recordClipboardHistory = useCallback((item: Omit<ClipboardHistoryItem, 'id' | 'createdAt'>) => {
     setClipboardHistory((prev) => {
-if ((prev[0]?.signature === item.signature)) {
-        return prev;
-      } else {
+if ((prev[0]?.signature === item.signature)) return prev;
 const filtered = prev.filter((x) => x.signature !== item.signature);
 return [
         { ...item, id: `clip-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, createdAt: Date.now() },
         ...filtered,
       ].slice(0, 20);
-}
 });
   }, []);
 
@@ -150,7 +147,7 @@ dispatchClipboardGetOp(
 }, [streaming, transport]);
 
   useEffect(() => {
-if ((!open || !transport || !autoSyncClipboard)) { return; } else {
+if ((!open || !transport || !autoSyncClipboard)) return;
 const unsub = transport.onServerMessage?.((msg) => {
 const typed = msg as {
         type: string;
@@ -160,9 +157,7 @@ if ((typed.type !== 'remote-clipboard-data' || !typed.payload || typed.payload.u
 if ((Date.now() < suppressRemotePullUntilRef.current)) return;
 {
   const { signature, text, imagePngBase64 } = typed.payload;
-  if ((!signature || signature === lastSyncedClipboardSigRef.current)) {
-          return;
-        } else {
+  if ((!signature || signature === lastSyncedClipboardSigRef.current)) return;
   const macClip = getMacNativeClipboard();
     if ((imagePngBase64)) {
     lastSyncedClipboardSigRef.current = signature;
@@ -189,17 +184,13 @@ if ((Date.now() < suppressRemotePullUntilRef.current)) return;
           text,
         });
   showFeedback(`已从远端同步剪贴板 (${text.length} 字)`);
-  }
 }
 });
 return () => { unsub?.(); };
-}
 }, [autoSyncClipboard, open, recordClipboardHistory, showFeedback, transport]);
 
   useEffect(() => {
-if ((!open || !autoSyncClipboard || !streaming)) {
-      return;
-    } else {
+if ((!open || !autoSyncClipboard || !streaming)) return;
 const onFocus = () => {
       void syncLocalClipboardOnce(false);
     };
@@ -215,7 +206,6 @@ return () => {
       window.removeEventListener('focus', onFocus);
       window.clearInterval(timer);
     };
-}
 }, [autoSyncClipboard, open, pullRemoteClipboardOnce, streaming, syncLocalClipboardOnce]);
 
   const toggleClipboardSync = useCallback(() => {

@@ -303,9 +303,7 @@ if ((uniqueSessionNames.length === 0)) return;
 
   const handleOpenGroupSession = useCallback((group: SessionOpenGroupTarget, sessionName: string, groupOptions?: { activate?: boolean; navigate?: boolean }) => {
 const terminalBackend = group.terminalBackend || 'tmux';
-if ((terminalBackend === 'rex' && (typeof group.expectedSessionIdentity !== 'string' || !group.expectedSessionIdentity.trim()))) {
-      throw new Error('Rex exact session identity is required; refresh the catalog and select the session again');
-    } else {
+if ((terminalBackend === 'rex' && (typeof group.expectedSessionIdentity !== 'string' || !group.expectedSessionIdentity.trim()))) throw new Error('Rex exact session identity is required; refresh the catalog and select the session again');
 return handleQuickConnectDraft(
       {
         name: `${group.bridgeHost} · ${sessionName}`,
@@ -330,7 +328,6 @@ return handleQuickConnectDraft(
       group.bridgeHost,
       groupOptions,
     );
-}
 }, [handleQuickConnectDraft]);
 
   const handleEditServerGroup = useCallback((group: {

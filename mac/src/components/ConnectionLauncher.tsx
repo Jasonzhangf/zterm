@@ -75,15 +75,12 @@ const clearRemoteDiscovery = () => {
   };
 const clearDiscoveredDraftSession = (current: EditableHost): EditableHost => {
 const discoveredSession = selectedRemoteSession.trim();
-if ((!discoveredSession || current.sessionName.trim() !== discoveredSession)) {
-      return current;
-    } else {
+if ((!discoveredSession || current.sessionName.trim() !== discoveredSession)) return current;
 return {
       ...current,
       sessionName: '',
       name: current.name.trim() === discoveredSession ? '' : current.name,
     };
-}
 };
 const discoverRemoteSessions = async () => {
 const bridgeHost = draft.bridgeHost.trim();
@@ -145,9 +142,7 @@ const openDraft = (connectAfterSave: boolean) => {
       name: draft.name?.trim() || selectedSession || draft.bridgeHost.trim(),
     }, editingHostId, connectAfterSave);
   };
-if ((!open)) {
-    return null;
-  } else {
+if ((!open)) return null;
 return (
     <div className="mac-launcher-backdrop" role="presentation" onClick={onClose}>
       <section className="mac-launcher" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
@@ -353,5 +348,4 @@ return (
       </section>
     </div>
   );
-}
 }

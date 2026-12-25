@@ -80,7 +80,7 @@ export const MAC_WORKSPACE_LAYOUT_STORAGE_TABLE = createStorageSchemaTable({
     key: MAC_APP_PREFERENCES_STORAGE_KEY,
     fallback: DEFAULT_MAC_APP_PREFERENCES,
     parse: (raw): MacAppPreferences => {
-if ((!raw)) { return DEFAULT_MAC_APP_PREFERENCES; } else {
+if ((!raw)) return DEFAULT_MAC_APP_PREFERENCES;
 const parsed = JSON.parse(raw) as Partial<MacAppPreferences>;
 const mode = parsed.startupRestoreMode;
 const themeMode = parsed.themeMode;
@@ -93,7 +93,6 @@ return {
         defaultProfileId: typeof parsed.defaultProfileId === 'string' ? parsed.defaultProfileId : null,
         themeMode: themeMode === 'light' || themeMode === 'black' || themeMode === 'system' ? themeMode : 'system',
       };
-}
 },
     serialize: (value) => JSON.stringify(value),
   },
@@ -102,15 +101,13 @@ return {
     key: MAC_LAYOUT_PROFILES_STORAGE_KEY,
     fallback: [] as MacLayoutProfile[],
     parse: (raw): MacLayoutProfile[] => {
-if ((!raw)) { return []; } else {
+if ((!raw)) return [];
 const parsed = JSON.parse(raw) as unknown;
-if ((!Array.isArray(parsed))) { return []; } else {
+if ((!Array.isArray(parsed))) return [];
 return parsed.filter(
         (item): item is MacLayoutProfile =>
           Boolean(item && typeof item === 'object' && typeof (item as MacLayoutProfile).id === 'string' && Array.isArray((item as MacLayoutProfile).appTabs)),
       );
-}
-}
 },
     serialize: (value) => JSON.stringify(value),
   },
@@ -278,19 +275,13 @@ export function renameMacLayoutProfile(
   rawName: string,
 ): { profiles: MacLayoutProfile[]; renamed: MacLayoutProfile } {
 const nextName = rawName.trim();
-if ((!nextName)) {
-    throw new Error('请输入有效的布局名称');
-  } else {
+if ((!nextName)) throw new Error('请输入有效的布局名称');
 const target = profiles.find((p) => p.id === profileId);
-if ((!target)) {
-    throw new Error('未找到需要重命名的布局');
-  } else {
+if ((!target)) throw new Error('未找到需要重命名的布局');
 const duplicate = profiles.find(
     (p) => p.id !== profileId && p.name.trim().toLowerCase() === nextName.toLowerCase(),
   );
-if ((duplicate)) {
-    throw new Error(`已存在同名布局：${duplicate.name}`);
-  } else {
+if ((duplicate)) throw new Error(`已存在同名布局：${duplicate.name}`);
 const renamed: MacLayoutProfile = {
     ...target,
     name: nextName,
@@ -300,9 +291,6 @@ return {
     profiles: profiles.map((p) => (p.id === profileId ? renamed : p)),
     renamed,
   };
-}
-}
-}
 }
 
 export function updateMacLayoutProfilePresentation(
@@ -321,21 +309,17 @@ export function updateMacLayoutProfileSyncBinding(
   syncBinding: LocalSyncedLayoutBinding | undefined,
 ): MacLayoutProfile[] {
   return profiles.map((p) => {
-if ((p.id !== profileId)) { return p; } else {
+if ((p.id !== profileId)) return p;
 const next: MacLayoutProfile = { ...p };
 if ((syncBinding)) { next.syncBinding = syncBinding; } else { delete next.syncBinding; }
 return next;
-}
 });
 }
 
 export function deleteMacLayoutProfile(profiles: MacLayoutProfile[], profileId: string): MacLayoutProfile[] {
 const remaining = profiles.filter((p) => p.id !== profileId);
-if ((remaining.length > 0 && !remaining.some((p) => p.isDefault))) {
-    return remaining.map((p, idx) => (idx === 0 ? { ...p, isDefault: true } : p));
-  } else {
+if ((remaining.length > 0 && !remaining.some((p) => p.isDefault))) return remaining.map((p, idx) => (idx === 0 ? { ...p, isDefault: true } : p));
 return remaining;
-}
 }
 
 export function setDefaultMacLayoutProfile(profiles: MacLayoutProfile[], profileId: string): MacLayoutProfile[] {
@@ -355,7 +339,7 @@ function joinSplitNodes(
   direction: 'row' | 'column',
   keyPrefix: string,
 ): SplitTreeNode<MacWorkbenchTab> {
-if ((nodes.length === 1)) { return nodes[0]!; } else {
+if ((nodes.length === 1)) return nodes[0]!;
 const [head, ...tail] = nodes;
 return {
     id: `${keyPrefix}-${direction}-${nodes.length}`,
@@ -366,14 +350,13 @@ return {
     second: joinSplitNodes(tail, direction, keyPrefix),
   };
 }
-}
 
 export function arrangeMacAppTabForPresentation(
   appTab: MacAppTab,
   preference: DesktopPresentationArrangement,
 ): MacAppTab {
 const existingPanes = appTab.workspace.panes;
-if ((!existingPanes.length)) { return appTab; } else {
+if ((!existingPanes.length)) return appTab;
 const expandedPanes: WorkspacePane<MacWorkbenchTab>[] =
     existingPanes.length === 1 && existingPanes[0]!.tabs.length > 1 && preference !== 'tabs'
       ? existingPanes[0]!.tabs.map((tab, idx) => ({
@@ -407,8 +390,7 @@ const normalizedPanes = expandedPanes.map((pane) => ({
 const activePaneId = normalizedPanes.some((p) => p.id === appTab.workspace.activePaneId)
     ? appTab.workspace.activePaneId
     : normalizedPanes[0]!.id;
-if ((normalizedPanes.length === 1)) {
-    return {
+if ((normalizedPanes.length === 1)) return {
       ...appTab,
       workspace: { panes: normalizedPanes, activePaneId },
       paneTreeRoot: {
@@ -417,19 +399,16 @@ if ((normalizedPanes.length === 1)) {
         pane: normalizedPanes[0]!,
       },
     };
-  } else {
 const leaves: SplitTreeNode<MacWorkbenchTab>[] = normalizedPanes.map((pane) => ({
     id: `leaf-${pane.id}`,
     type: 'leaf',
     pane,
   }));
-if ((plan.arrangement === 'columns')) {
-    return {
+if ((plan.arrangement === 'columns')) return {
       ...appTab,
       workspace: { panes: normalizedPanes, activePaneId },
       paneTreeRoot: joinSplitNodes(leaves, 'row', appTab.id),
     };
-  } else {
 const rowNodes: SplitTreeNode<MacWorkbenchTab>[] = [];
 for (let r = 0; r < leaves.length; r += plan.cols) {
     const chunk = leaves.slice(r, r + plan.cols);
@@ -442,15 +421,12 @@ return {
   };
 }
 }
-}
-}
-}
 
 export function applyMacLayoutProfileToWorkbench(
   current: MacWorkbenchState,
   profile: MacLayoutProfile,
 ): MacWorkbenchState {
-if ((!profile.appTabs.length)) { return current; } else {
+if ((!profile.appTabs.length)) return current;
 const arrangedAppTabs = profile.presentation
     ? profile.appTabs.map((tab) => arrangeMacAppTabForPresentation(tab, profile.presentation!))
     : profile.appTabs;
@@ -463,7 +439,6 @@ return {
     appTabs: arrangedAppTabs,
     activeAppTabId: activeAppTab.id,
   };
-}
 }
 
 export interface MacFloatingLayoutSnapshot {
@@ -548,11 +523,8 @@ if ((items.length === 0)) return false;
 if ((prefs.startupRestoreMode !== 'prompt')) return false;
 {
   const sig = computeRestorableLayoutSignature(items);
-  if ((prefs.lastConfirmedLayoutSignature && prefs.lastConfirmedLayoutSignature === sig)) {
-      return false;
-    } else {
+  if ((prefs.lastConfirmedLayoutSignature && prefs.lastConfirmedLayoutSignature === sig)) return false;
   return true;
-  }
 }
 }
 

@@ -156,10 +156,9 @@ export const MAC_FLOATING_QUICKBAR_STORAGE_TABLE = createStorageSchemaTable({
     key: MAC_QUICKBAR_CONFIG.customShortcutsKey,
     fallback: [] as MacQuickBarShortcut[],
     parse(raw) {
-if ((!raw)) { return []; } else {
+if ((!raw)) return [];
 const parsed = JSON.parse(raw);
 return Array.isArray(parsed) ? parsed : [];
-}
 },
     serialize: (items) => JSON.stringify(items),
   },
@@ -168,13 +167,12 @@ return Array.isArray(parsed) ? parsed : [];
     key: MAC_QUICKBAR_CONFIG.positionKey,
     fallback: { x: 0, y: 0 },
     parse(raw) {
-if ((!raw)) { return { x: 0, y: 0 }; } else {
+if ((!raw)) return { x: 0, y: 0 };
 const parsed = JSON.parse(raw) as { x?: number; y?: number };
 return {
         x: typeof parsed?.x === 'number' && Number.isFinite(parsed.x) ? parsed.x : 0,
         y: typeof parsed?.y === 'number' && Number.isFinite(parsed.y) ? parsed.y : 0,
       };
-}
 },
     serialize: (offset) => JSON.stringify(offset),
   },
@@ -383,7 +381,7 @@ try {
 
   const handleDragPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
 const drag = dragRef.current;
-if ((!drag)) { return; } else {
+if ((!drag)) return;
 const plan = MAC_QUICKBAR_DRAG_CHIPS.run(DEFAULT_MAC_QUICKBAR_DRAG_POLICY, {
       phase: 'move',
       pointerMatches: drag.pointerId === e.pointerId,
@@ -398,7 +396,6 @@ drag.moved = plan.moved;
 if ((plan.outcome === 'update-offset' && plan.nextOffset)) {
       setOffset(plan.nextOffset);
     }
-}
 };
 
   const handleDragPointerUp = (e: ReactPointerEvent<HTMLElement>) => {

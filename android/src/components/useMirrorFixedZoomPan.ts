@@ -204,11 +204,8 @@ const rawNext = pinchRef.current
       ? pinchRef.current.startScale * ratio
       : current;
 const clamped = Math.min(MAX_SCALE, Math.max(minScale, rawNext));
-if ((clamped >= 1 && current < 1)) {
-      return Math.min(1, current + 0.08);
-    } else {
+if ((clamped >= 1 && current < 1)) return Math.min(1, current + 0.08);
 return clamped;
-}
 }, []);
 
   const scaleLayerRef = useCallback((node: HTMLDivElement | null) => {
@@ -550,9 +547,7 @@ if ((touches.length === 2)) {
 if ((touches.length !== 1 || options.widthMode !== 'mirror-fixed')) return;
 {
   const pan = panRef.current;
-  if ((!pan.active)) {
-          return;
-        } else {
+  if ((!pan.active)) return;
   const deltaX = touches[0].clientX - pan.startX;
   const deltaY = touches[0].clientY - pan.startY;
   if ((!pan.axis)) {
@@ -588,7 +583,6 @@ if ((touches.length !== 1 || options.widthMode !== 'mirror-fixed')) return;
             event.preventDefault();
             event.stopPropagation();
           }
-  }
   }
 }
 },

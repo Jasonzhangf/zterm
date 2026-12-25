@@ -75,14 +75,12 @@ const dx = point.x - origin.x;
 const dy = point.y - origin.y;
 const maxX = bounds.left + bounds.width;
 const maxY = bounds.top + bounds.height;
-if ((!handle)) {
-    return {
+if ((!handle)) return {
       left: clampScalar(initial.left + dx, bounds.left, maxX - initial.width),
       top: clampScalar(initial.top + dy, bounds.top, maxY - initial.height),
       width: initial.width,
       height: initial.height,
     };
-  } else {
 const right = initial.left + initial.width;
 const bottom = initial.top + initial.height;
 const left = handle.x < 0 ? clampScalar(initial.left + dx, bounds.left, right - MIN_EDGE) : initial.left;
@@ -94,7 +92,6 @@ return {
     height: (handle.y > 0 ? clampScalar(bottom + dy, top + MIN_EDGE, maxY) : bottom) - top,
   };
 }
-}
 
 function buildAnnotationFromDrag(
   drag: AnnotationDrag,
@@ -105,12 +102,11 @@ function buildAnnotationFromDrag(
 const end = clampPointToRect(point, bounds);
 if ((drag.kind === 'arrow')) {
   const start = clampPointToRect(drag.origin, bounds);
-  if ((Math.hypot(end.x - start.x, end.y - start.y) < MIN_EDGE)) { return null; } else {
+  if ((Math.hypot(end.x - start.x, end.y - start.y) < MIN_EDGE)) return null;
   return { id, kind: 'arrow', start, end, color: DEFAULT_ARROW_COLOR, strokeWidth: 3.5 };
-  }
 }
 if ((drag.kind === 'redact-brush')) {
-  if ((drag.points.length === 0)) { return null; } else {
+  if ((drag.points.length === 0)) return null;
   return {
         id,
         kind: 'redact-brush',
@@ -118,7 +114,6 @@ if ((drag.kind === 'redact-brush')) {
         radius: DEFAULT_BRUSH_RADIUS,
         color: DEFAULT_BRUSH_COLOR,
       };
-  }
 }
 {
   const rect = normalizeRectBetween(drag.origin, end, bounds);
@@ -268,11 +263,10 @@ export function MacPanelScreenshot({
 
   function transition(type: Action): boolean {
 const next = runPanelScreenshotTransitionChip(phaseRef.current, type);
-if ((next === null)) { return false; } else {
+if ((next === null)) return false;
 phaseRef.current = next;
 setPhase(next);
 return true;
-}
 }
 
   function resetEditorState() {
@@ -303,9 +297,8 @@ return true;
 
   function surfaceBounds(): ScreenshotRect | null {
 const rect = surface.current?.getBoundingClientRect();
-if ((!rect || rect.width < 1 || rect.height < 1)) { return null; } else {
+if ((!rect || rect.width < 1 || rect.height < 1)) return null;
 return { left: 0, top: 0, width: rect.width, height: rect.height };
-}
 }
 
   function startContainerCapture() {
@@ -368,7 +361,7 @@ if ((transition('select'))) {
   }
 
   function beginDrag(event: PointerEvent, handle?: Handle) {
-if ((event.button !== 0 || drag.current || !selection || phase !== 'edit')) { return; } else {
+if ((event.button !== 0 || drag.current || !selection || phase !== 'edit')) return;
 const rawOrigin = localPoint(event);
 event.stopPropagation();
 event.preventDefault();
@@ -395,11 +388,10 @@ if ((activeTool === 'crop' || handle)) {
   setDraftAnnotation(buildAnnotationFromDrag(nextDrag, origin, selection, 'draft'));
 }
 }
-}
 
   function updateDrag(event: PointerEvent, done: boolean) {
 const current = drag.current;
-if ((!current || current.id !== event.pointerId)) { return; } else {
+if ((!current || current.id !== event.pointerId)) return;
 const containerBounds = surfaceBounds();
 if ((!containerBounds)) return;
 if ((current.kind === 'crop')) {
@@ -430,7 +422,6 @@ if ((current.kind === 'crop')) {
           setAnnotations((previous) => [...previous, finalized]);
         }
   }
-}
 }
 }
 

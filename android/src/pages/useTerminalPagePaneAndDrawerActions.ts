@@ -63,39 +63,28 @@ export function useTerminalPagePaneAndDrawerActions(
   }, [setSplitCount, splitVisible]);
 
   const cycleSecondaryPane = useCallback(() => {
-if ((!splitVisible || workspace.panes.length < 2)) {
-      return;
-    } else {
+if ((!splitVisible || workspace.panes.length < 2)) return;
 const activePaneId = workspace.activePaneId;
 const passivePane = workspace.panes.find((pane) => pane.id !== activePaneId) || null;
-if ((!passivePane || passivePane.tabs.length <= 1)) {
-      return;
-    } else {
+if ((!passivePane || passivePane.tabs.length <= 1)) return;
 const currentIndex = passivePane.tabs.findIndex((tab) => tab.id === passivePane.activeTabId);
 const nextIndex = (currentIndex + 1) % passivePane.tabs.length;
 const nextTab = passivePane.tabs[nextIndex];
 if ((!nextTab)) return;
 switchTabInPane(passivePane.id, nextTab.id);
-}
-}
 }, [splitVisible, switchTabInPane, workspace.activePaneId, workspace.panes]);
 
   const moveSessionToOtherPane = useCallback((sessionId: string) => {
 const pane = findPaneForSession(sessionId);
-if ((!pane || workspace.panes.length < 2)) {
-      return;
-    } else {
+if ((!pane || workspace.panes.length < 2)) return;
 const targetPane = workspace.panes.find((candidate) => candidate.id !== pane.id);
 if ((!targetPane)) return;
 assignSessionToPane(sessionId, targetPane.id);
-}
 }, [assignSessionToPane, findPaneForSession, workspace.panes]);
 
   const activatePaneAndSession = useCallback((paneId: string) => {
 const normalizedPaneId = paneId.trim();
-if ((!normalizedPaneId)) {
-      return;
-    } else {
+if ((!normalizedPaneId)) return;
 const targetPane = workspace.panes.find((pane) => pane.id === normalizedPaneId) || null;
 if ((!targetPane)) {
   console.error('[TerminalPage] Refused to activate missing pane.', {
@@ -116,7 +105,6 @@ if ((!targetPane)) {
   if ((targetSessionId && (!binding || binding.kind === 'tui') && targetSessionId !== activeSessionRef.current?.id)) {
         onSwitchSession(targetSessionId);
       }
-}
 }
 }, [activeSessionRef, onSwitchSession, setActivePane, workspace.panes]);
 

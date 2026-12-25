@@ -256,7 +256,7 @@ export function RemoteWindowZoomResetPill({
 }) {
 const zoomed = scale > 1.01;
 const lifted = manualLiftPx > 1;
-if ((!zoomed && !lifted)) { return null; } else {
+if ((!zoomed && !lifted)) return null;
 return (
     <button
       type="button"
@@ -284,7 +284,6 @@ return (
       {zoomed ? `${scale.toFixed(1)}× · 复位` : '画面已上抬 · 复位'}
     </button>
   );
-}
 }
 
 export function RemoteWindowVirtualControlsOverlay({
@@ -361,20 +360,14 @@ const resolveExpandedVirtualMouseCursorPos = useCallback((
     widget: VirtualControlWidget | null | undefined,
     geometry: RemoteWindowTouchSurfaceGeometry | null,
   ): VirtualMousePosition | null => {
-if ((!widget || widget.kind !== 'virtual-mouse' || widget.collapsed || !geometry)) {
-      return null;
-    } else {
+if ((!widget || widget.kind !== 'virtual-mouse' || widget.collapsed || !geometry)) return null;
 const rect = containerRef.current?.getBoundingClientRect() ?? null;
-if ((!rect || rect.width <= 0 || rect.height <= 0)) {
-      return null;
-    } else {
+if ((!rect || rect.width <= 0 || rect.height <= 0)) return null;
 return alignVirtualCursorNearMouse(
       rect.left + widget.xPct * rect.width,
       rect.top + widget.yPct * rect.height,
       geometry,
     );
-}
-}
 }, []);
 const syncCursorToExpandedMouse = useCallback((
     widget: VirtualControlWidget | null | undefined,
@@ -383,9 +376,7 @@ const syncCursorToExpandedMouse = useCallback((
   ): VirtualMousePosition | null => {
 const geometry = resolveSurfaceInputGeometry();
 const nextPos = resolveExpandedVirtualMouseCursorPos(widget, geometry);
-if ((!nextPos || !geometry)) {
-      return null;
-    } else {
+if ((!nextPos || !geometry)) return null;
 const prev = virtualMousePosRef.current;
 if ((prev.normX !== nextPos.normX || prev.normY !== nextPos.normY)) {
       virtualMousePosRef.current = nextPos;
@@ -396,7 +387,6 @@ if ((emitMove)) {
       emitRemoteWindowActionInput(buildVirtualMouseMoveEvent(nextPos, geometry, buttons), 'continuous');
     }
 return nextPos;
-}
 }, [
     emitRemoteWindowActionInput,
     publishRemoteWindowInputContext,
@@ -406,7 +396,7 @@ return nextPos;
     virtualMousePosRef,
   ]);
 const releaseLongPressMouseDragIfActive = useCallback((g: NonNullable<typeof widgetGestureRef.current>) => {
-if ((!g.longPressDragSelection)) { return; } else {
+if ((!g.longPressDragSelection)) return;
 g.longPressDragSelection = false;
 setLongPressDragActive(false);
 const geometry = resolveSurfaceInputGeometry();
@@ -417,7 +407,6 @@ if ((!geometry)) return;
   virtualMousePosRef.current = pos;
   setVirtualMousePos(pos);
   emitRemoteWindowActionInput(buildVirtualMousePointerEvent(pos, geometry, 'up', 'left', 0), 'reliable');
-}
 }
 }, [
     emitRemoteWindowActionInput,
@@ -447,7 +436,7 @@ clearWidgetGestureRef.current = clearWidgetGesture;
 useEffect(() => () => clearWidgetGestureRef.current(), []);
 const cancelLongPressDrag = useCallback(() => {
 const g = widgetGestureRef.current;
-if ((!g)) { return; } else {
+if ((!g)) return;
 if ((g.mouseDragHoldTimerId !== null)) {
       window.clearTimeout(g.mouseDragHoldTimerId);
       g.mouseDragHoldTimerId = null;
@@ -458,7 +447,6 @@ if ((g.timerId !== null)) {
       g.timerId = null;
     }
 g.cancelledByMove = true;
-}
 }, []);
 const isTapSuppressed = useCallback((widgetId: string) => {
     const until = suppressedTapUntilRef.current.get(widgetId);
@@ -475,9 +463,7 @@ const expandedVirtualMouseYPct = expandedVirtualMouseWidget?.yPct ?? null;
 const syncCursorToExpandedMouseRef = useRef(syncCursorToExpandedMouse);
 syncCursorToExpandedMouseRef.current = syncCursorToExpandedMouse;
 useEffect(() => {
-if ((!active || !state.visible || editing || !expandedVirtualMouseId)) {
-      return;
-    } else {
+if ((!active || !state.visible || editing || !expandedVirtualMouseId)) return;
 const sync = () => {
       const widget = stateRef.current.widgets.find((w) => w.id === expandedVirtualMouseId && !w.collapsed);
       if ((widget)) {
@@ -485,11 +471,9 @@ const sync = () => {
       }
     };
 sync();
-if ((typeof window === 'undefined')) { return undefined; } else {
+if ((typeof window === 'undefined')) return undefined;
 window.addEventListener('resize', sync);
 return () => window.removeEventListener('resize', sync);
-}
-}
 }, [
     active,
     editing,
@@ -500,16 +484,13 @@ return () => window.removeEventListener('resize', sync);
     viewportSyncKey,
   ]);
 useEffect(() => {
-if ((!active || !state.visible || !expandedVirtualMouseId || editing || dragLockActive || activeDragWidgetId)) {
-      return;
-    } else {
+if ((!active || !state.visible || !expandedVirtualMouseId || editing || dragLockActive || activeDragWidgetId)) return;
 const timer = window.setTimeout(() => {
 const current = stateRef.current;
 if ((!current.widgets.some((w) => w.id === expandedVirtualMouseId && !w.collapsed))) return;
 updateState(toggleVirtualControlCollapsed(current, expandedVirtualMouseId));
 }, VIRTUAL_MOUSE_IDLE_SHRINK_MS);
 return () => window.clearTimeout(timer);
-}
 }, [
     active,
     activeDragWidgetId,
@@ -521,9 +502,7 @@ return () => window.clearTimeout(timer);
     updateState,
   ]);
 useEffect(() => {
-if ((!active || !quickActionWidgetId || activeDragWidgetId === quickActionWidgetId)) {
-      return;
-    } else {
+if ((!active || !quickActionWidgetId || activeDragWidgetId === quickActionWidgetId)) return;
 const timer = window.setTimeout(() => {
       setQuickActionWidgetId(null);
     }, 4000);
@@ -537,7 +516,6 @@ return () => {
       window.clearTimeout(timer);
       window.removeEventListener('pointerdown', handleWindowPointerDown, true);
     };
-}
 }, [active, activeDragWidgetId, quickActionWidgetId]);
 useEffect(() => {
     if ((!active)) {
@@ -555,9 +533,7 @@ useEffect(() => {
     };
   }, [active, editing]);
 useEffect(() => {
-if ((!active)) {
-      return undefined;
-    } else {
+if ((!active)) return undefined;
 return remoteVirtualControlsCommandChannel.subscribe((command) => {
 suppressedTapUntilRef.current.clear();
 setQuickActionWidgetId(null);
@@ -592,7 +568,6 @@ if ((plan.forcePicker !== undefined)) {
         setPickerOpen(plan.forcePicker);
       }
 });
-}
 }, [active, updateState]);
 if ((!active)) {
     return null;

@@ -87,9 +87,7 @@ const networkBanner = !connectionIssueVisible
             actionLabel: onOpenSettings ? "网络诊断" : null,
           }
       : null;
-if ((!networkBanner)) {
-    return null;
-  } else {
+if ((!networkBanner)) return null;
 return (
     <div
       data-testid="terminal-network-banner"
@@ -159,7 +157,6 @@ return (
       ) : null}
     </div>
   );
-}
 });
 
 const TerminalReconnectDialog = ReactMemo(function TerminalReconnectDialog({

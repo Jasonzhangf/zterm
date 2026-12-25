@@ -28,7 +28,7 @@ export function useSoloRailPreviewMirror(options: {
 }) {
   const { canvasMap, targetRef, receiverMediaStream, isAtlas, subscribeDecodedFrame } = options;
   useEffect(() => {
-if ((!canvasMap || !targetRef || !receiverMediaStream || isAtlas)) { return; } else {
+if ((!canvasMap || !targetRef || !receiverMediaStream || isAtlas)) return;
 let lastDrawAt = 0;
 const sizeCache = new WeakMap<HTMLCanvasElement, { width: number; height: number }>();
 let observedCanvas: HTMLCanvasElement | null = null;
@@ -60,9 +60,9 @@ if ((lane !== 'focus')) return;
 if ((video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0)) return;
 {
   const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  if ((lastDrawAt > 0 && now - lastDrawAt < 200)) { return; } else {
+  if ((lastDrawAt > 0 && now - lastDrawAt < 200)) return;
   const canvas = canvasMap.get(targetRef);
-  if ((!canvas)) { return; } else {
+  if ((!canvas)) return;
   ensureObserved(canvas);
   let cachedSize = sizeCache.get(canvas);
   if ((!cachedSize || cachedSize.width <= 0 || cachedSize.height <= 0)) {
@@ -73,7 +73,7 @@ if ((video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0)) r
             sizeCache.set(canvas, cachedSize);
           }
         }
-  if ((!cachedSize || cachedSize.width <= 0 || cachedSize.height <= 0)) { return; } else {
+  if ((!cachedSize || cachedSize.width <= 0 || cachedSize.height <= 0)) return;
   const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
   const targetW = Math.max(1, Math.round(cachedSize.width * dpr));
   const targetH = Math.max(1, Math.round(cachedSize.height * dpr));
@@ -99,16 +99,12 @@ if ((video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0)) r
     if ((!canvas.hasAttribute('data-preview-ready'))) { canvas.setAttribute('data-preview-ready', ''); }
     lastDrawAt = now;
   }
-  }
-  }
-  }
 }
 });
 return () => {
       observer?.disconnect();
       unsubscribe();
     };
-}
 }, [canvasMap, isAtlas, receiverMediaStream, subscribeDecodedFrame, targetRef]);
 }
 
@@ -122,9 +118,7 @@ export function useSettledDisplaySourceLatch(options: {
 }): SurfaceSize | null {
 const { target, receiverFrameSize, focusedWindowSlot, hasCompositeExpectation, hasDecodedFrame, holdFrozen = false } = options;
 const lastRef = useRef<{ targetId: string; size: SurfaceSize } | null>(null);
-if ((holdFrozen && lastRef.current)) {
-    return lastRef.current.size;
-  } else {
+if ((holdFrozen && lastRef.current)) return lastRef.current.size;
 const targetId = target?.streamTargetId ?? '';
 const lastForTarget = lastRef.current?.targetId === targetId ? lastRef.current.size : null;
 const settled = target
@@ -141,7 +135,6 @@ if ((!holdFrozen && target && hasDecodedFrame && settled && (!hasCompositeExpect
     lastRef.current = { targetId, size: settled };
   }
 return settled;
-}
 }
 
 export { resolveStageSideGutterLayout };
@@ -291,7 +284,7 @@ const [directImeInput, setDirectImeInput] = useState<boolean>(() =>
 const [pcKeyboardOpen, setPcKeyboardOpen] = useState(false);
 useEffect(() => remoteWindowDirectImeSignalChannel.subscribe(setDirectImeInput), []);
 useEffect(() => remoteWindowPcKeyboardStateSignalChannel.subscribe(setPcKeyboardOpen), []);
-if ((layout.mode !== 'side-rails')) { return null; } else {
+if ((layout.mode !== 'side-rails')) return null;
 const normalizedSessionId = sessionId ?? undefined;
 const inputTrigger = resolveRemoteWindowInputTriggerPresentation({
     inputOpen: openCorner === 'input',
@@ -520,5 +513,4 @@ onRequestKeyboard('composer');
       </aside>
     </>
   );
-}
 }

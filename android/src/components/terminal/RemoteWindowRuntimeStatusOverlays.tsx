@@ -70,9 +70,7 @@ setActiveNetworkPriority(primaryNetwork);
   stateRef.current = state;
 
   useEffect(() => {
-if ((!activeSessionId || !currentLockedStreamId || !sendStageControl)) {
-      return undefined;
-    } else {
+if ((!activeSessionId || !currentLockedStreamId || !sendStageControl)) return undefined;
 const timer = window.setInterval(() => {
       sendStageControl(activeSessionId, 'remote-window-stream-heartbeat', {
         streamId: currentLockedStreamId,
@@ -82,7 +80,6 @@ const timer = window.setInterval(() => {
 return () => {
       window.clearInterval(timer);
     };
-}
 }, [activeSessionId, currentLockedStreamId, sendStageControl]);
 
   useEffect(() => {
@@ -117,7 +114,7 @@ const prompt = networkPriorityPrompt;
 setNetworkPriorityPrompt(null);
 const updatedAtMs = Date.now();
 applyNetworkPriorityLww(primaryNetwork, updatedAtMs);
-if ((!activeSessionId)) { return; } else {
+if ((!activeSessionId)) return;
 const streamId = prompt?.streamId ?? (state.phase === 'targetLocked' ? state.streamId : '');
 if ((state.phase === 'targetLocked' && streamId && sendStageControl)) {
   sendStageControl(activeSessionId, 'remote-window-encoder-priority-request', {
@@ -134,7 +131,6 @@ if ((state.phase === 'targetLocked')) {
       };
       startSelectedTargetRef.current?.(state.target, state.targets, ++streamRequestEpochRef.current);
     }
-}
 }, [activeSessionId, applyNetworkPriorityLww, networkPriorityPrompt, pendingNetworkPriorityPreferenceRef, sendStageControl, startSelectedTargetRef, state, streamRequestEpochRef]);
 
   const handleToggleNetworkPriority = useCallback(() => {

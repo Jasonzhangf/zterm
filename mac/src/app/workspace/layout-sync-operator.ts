@@ -48,13 +48,11 @@ if ((tab.kind === 'remote-stream')) {
   const rawTitle = (tab.remoteStreamSlot?.title || tab.title || '').trim();
   const targetId = tab.remoteStreamTargetId?.trim() || '';
   const isDisplayTarget = resolveMacRemoteStreamSourceKind(tab) === 'fullscreen';
-  if ((isDisplayTarget)) {
-        return {
+  if ((isDisplayTarget)) return {
           kind: 'display',
           displayName: rawTitle || '显示器',
           ...(targetId ? { targetId } : {}),
         };
-      } else {
   const splitParts = rawTitle.split(' · ');
   const appName = (
         tab.remoteStreamAppName?.trim()
@@ -72,7 +70,6 @@ if ((tab.kind === 'remote-stream')) {
         ...(targetId ? { targetId } : {}),
         ...(mode ? { mode } : {}),
       };
-  }
 }
 {
   const sessionName = (tab.sessionName || tab.localSessionName || host?.sessionName || '').trim();
@@ -98,13 +95,12 @@ function materializeSyncedSplitTree(
 ): SplitTreeNode<MacWorkbenchTab> | null {
 if ((node.type === 'leaf')) {
 const pane = paneByItemId.get(node.itemId);
-if ((!pane)) { return null; } else {
+if ((!pane)) return null;
 return { id: `leaf-${pane.id}`, type: 'leaf', pane };
-}
 } else {
 const first = materializeSyncedSplitTree(node.first, paneByItemId, `${keyPrefix}l`);
 const second = materializeSyncedSplitTree(node.second, paneByItemId, `${keyPrefix}r`);
-if ((!first || !second)) { return null; } else {
+if ((!first || !second)) return null;
 return {
     id: `${keyPrefix}-${node.direction}`,
     type: 'split',
@@ -115,15 +111,12 @@ return {
   };
 }
 }
-}
 
 export function macLayoutProfileToSyncedDraft(
   profile: MacLayoutProfile,
   hosts: readonly Host[],
 ): SyncedWindowGroupDraft {
-if ((!profile.appTabs.length)) {
-    throw new Error('当前布局为空，无法上传同步');
-  } else {
+if ((!profile.appTabs.length)) throw new Error('当前布局为空，无法上传同步');
 const items: SyncedWindowItem[] = [];
 const windows: SyncedLayoutTabWindow[] = [];
 const seenItemIds = new Set<string>();
@@ -171,17 +164,13 @@ profile.appTabs.forEach((appTab) => {
     ...(windowActiveItemId ? { activeItemId: windowActiveItemId } : {}),
   }) : undefined;
 });
-if ((items.length === 0)) {
-    throw new Error('当前布局没有可同步的连接或窗口');
-  } else {
+if ((items.length === 0)) throw new Error('当前布局没有可同步的连接或窗口');
 return {
     name: profile.name.trim(),
     primaryItemId: primaryItemId || items[0]!.id,
     items,
     windows,
   };
-}
-}
 }
 
 export function syncedGroupToMacLayoutProfile(

@@ -87,12 +87,11 @@ export function WorkspaceLayoutLibrary({
 
   const relaySignedIn = Boolean(relayBaseUrl?.trim() && relayAccessToken?.trim());
   const createClient = useCallback(() => {
-if ((!relayBaseUrl?.trim() || !relayAccessToken?.trim())) { return null; } else {
+if ((!relayBaseUrl?.trim() || !relayAccessToken?.trim())) return null;
 return new RelayLayoutSyncClient({
       relayBaseUrl: relayBaseUrl.trim(),
       accessToken: relayAccessToken.trim(),
     });
-}
 }, [relayBaseUrl, relayAccessToken]);
 
   function run(action: () => void) {
@@ -221,7 +220,7 @@ const matchedNameById = Object.entries(bindings).find(([, b]) => b.cloudId === c
 const existingName =
               (matchedNameById && loadWorkspaceLayout(matchedNameById) ? matchedNameById : undefined)
               ?? (loadWorkspaceLayout(cloud.name) ? cloud.name : undefined);
-if ((!existingName)) { return null; } else {
+if ((!existingName)) return null;
 const localLayout = loadWorkspaceLayout(existingName);
 let localHash: string | undefined;
 if ((localLayout)) {
@@ -234,7 +233,6 @@ if ((localLayout)) {
               }
             }
 return { existingName, localHash, binding: bindings[existingName] };
-}
 },
         },
       );
@@ -575,12 +573,11 @@ export function WorkspaceHomeCloudLayouts({
 
   const relaySignedIn = Boolean(relayBaseUrl?.trim() && relayAccessToken?.trim());
   const createClient = useCallback(() => {
-if ((!relayBaseUrl?.trim() || !relayAccessToken?.trim())) { return null; } else {
+if ((!relayBaseUrl?.trim() || !relayAccessToken?.trim())) return null;
 return new RelayLayoutSyncClient({
       relayBaseUrl: relayBaseUrl.trim(),
       accessToken: relayAccessToken.trim(),
     });
-}
 }, [relayBaseUrl, relayAccessToken]);
 
   const refreshCloud = useCallback(async () => {

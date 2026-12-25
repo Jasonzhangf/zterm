@@ -62,14 +62,11 @@ const stableStatusRef = useRef<'connected' | 'unstable' | 'error'>('unstable');
 const unstableSinceRef = useRef<number>(0);
 const debouncedStatusRef = useRef<string>('waiting');
 useEffect(() => {
-if ((!session)) {
-      return;
-    } else {
+if ((!session)) return;
 const timer = window.setInterval(() => {
       setTick((value) => value + 1);
     }, 500);
 return () => window.clearInterval(timer);
-}
 }, [session]);
 useEffect(() => () => {
     if ((renameLongPressTimerRef.current !== null)) {

@@ -323,7 +323,7 @@ for (const id of batchQueue) {
 });
 useEffect(() => {
 const attachmentId = requestedPreview?.attachmentId;
-if ((!attachmentId)) { return; } else {
+if ((!attachmentId)) return;
 const entry = getPendingAttachments().find((a) => a.attachmentId === attachmentId);
 if ((entry)) {
       setPreviewEntry(entry);
@@ -338,7 +338,6 @@ const timer = window.setTimeout(() => {
       }
     }, 1200);
 return () => window.clearTimeout(timer);
-}
 }
 }, [requestedPreview, getPendingAttachments, queryAttachmentHistory, fetchAttachmentAsset]);
 const [historyLoaded, setHistoryLoaded] = useState(true);
@@ -363,7 +362,7 @@ useEffect(() => {
     }
   }, [open, queryAttachmentHistory]);
 useEffect(() => {
-if ((!open)) { return; } else {
+if ((!open)) return;
 const timer = setInterval(() => {
       setRefreshTick((t) => t + 1);
       if ((fetchAttachmentAsset)) {
@@ -377,7 +376,6 @@ const timer = setInterval(() => {
       }
     }, 500);
 return () => clearInterval(timer);
-}
 }, [open]);
 useEffect(() => {
 if ((!pendingPreviewId)) return;

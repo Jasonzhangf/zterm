@@ -54,9 +54,7 @@ if ((!allowDomFocus)) {
 
   useEffect(() => {
 const input = inputRef.current;
-if ((!input || !allowDomFocus)) {
-      return;
-    } else {
+if ((!input || !allowDomFocus)) return;
 const domInputController = createTerminalDomInputController({
       input,
       sessionIdRef,
@@ -95,7 +93,6 @@ return () => {
       input.removeEventListener('change', domInputController.handleChange);
       input.removeEventListener('keydown', domInputController.handleKeyDown);
     };
-}
 }, [allowDomFocus, cursorKeysAppRef, focusTerminalRef, inputRef, onInputRef, sessionIdRef]);
 
   useEffect(() => {

@@ -20,7 +20,7 @@ const [remember, setRemember] = useState(true);
 useEffect(() => {
     setSelectedIds(new Set(items.filter((i) => i.defaultChecked).map((i) => i.tabId)));
   }, [items]);
-if ((items.length === 0)) { return null; } else {
+if ((items.length === 0)) return null;
 const toggle = (tabId: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -140,5 +140,4 @@ return (
       </div>
     </div>
   );
-}
 }

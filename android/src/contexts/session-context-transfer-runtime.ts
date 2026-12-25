@@ -55,9 +55,7 @@ function createImageUploadAckRuntime(
   subscribe?: (handler: (message: FileTransferMessage) => void) => () => void,
   requestId?: string,
 ) {
-if ((!subscribe)) {
-    throw new Error('image upload progress subscription is required');
-  } else {
+if ((!subscribe)) throw new Error('image upload progress subscription is required');
 let acknowledgedChunks = 0;
 let complete = false;
 let error: string | null = null;
@@ -124,7 +122,6 @@ return new Promise<void>((resolve, reject) => {
     },
   };
 }
-}
 
 function encodeBytesToBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -187,14 +184,11 @@ export function createImagePasteWaiterRuntime(): ImagePasteWaiterRuntime {
 
   function rejectPending(sessionId: string, message: string) {
 const pending = pendingBySession.get(sessionId);
-if ((!pending)) {
-      return false;
-    } else {
+if ((!pending)) return false;
 clearTimeout(pending.timer);
 pending.reject(new Error(message));
 pendingBySession.delete(sessionId);
 return true;
-}
 }
 
   return {
@@ -310,14 +304,11 @@ reject(error);
     },
     resolve(sessionId) {
 const pending = pendingBySession.get(sessionId);
-if ((!pending)) {
-        return false;
-      } else {
+if ((!pending)) return false;
 clearTimeout(pending.timer);
 pending.resolve();
 pendingBySession.delete(sessionId);
 return true;
-}
 },
     reject: rejectPending,
     dispose() {
@@ -507,9 +498,8 @@ function resolveHttpTransferTimeoutMs(facts: { isInitialAttempt: boolean; isFina
 }
 
 function isDirectTcpTransferPath(resolvedPath: Session['resolvedPath'] | undefined): boolean {
-if ((!resolvedPath)) { return true; } else {
+if ((!resolvedPath)) return true;
 return resolvedPath === 'lan' || resolvedPath === 'ipv4' || resolvedPath === 'ipv6' || resolvedPath === 'tailscale';
-}
 }
 
 function resolveDirectHttpTransferOrigin(session: Session | null | undefined): string | null {
@@ -844,12 +834,10 @@ const targetPaste = targetSocket ? options.imagePasteWaiterRuntime.beginTarget(
     targetSocket, requestId, options.imagePasteResultTimeoutMs ?? 30_000,
   ) : null;
 const readSocket = async () => {
-if ((!targetSocket)) { return options.ensureSessionReadyForPaste(targetSessionId); } else {
+if ((!targetSocket)) return options.ensureSessionReadyForPaste(targetSessionId);
 targetPaste!.assertActive();
-if ((options.readTargetSocket!(targetSessionId) !== targetSocket)) { throw new Error('Image paste target connection changed'); } else {
+if ((options.readTargetSocket!(targetSessionId) !== targetSocket)) throw new Error('Image paste target connection changed');
 return targetSocket;
-}
-}
 };
 const send = (ws: BridgeTransportSocket, message: TerminalMuxTargetClientMessage) => {
     targetPaste?.assertActive();
@@ -878,11 +866,8 @@ try {
       totalChunks,
       readChunk: (chunkIndex) => {
 const offset = chunkIndex * FILE_TRANSFER_WIRE_CHUNK_BYTES;
-if ((preloadedBytes)) {
-          return Promise.resolve(encodeBytesToBase64(preloadedBytes.subarray(offset, offset + FILE_TRANSFER_WIRE_CHUNK_BYTES)));
-        } else {
+if ((preloadedBytes)) return Promise.resolve(encodeBytesToBase64(preloadedBytes.subarray(offset, offset + FILE_TRANSFER_WIRE_CHUNK_BYTES)));
 return readFileChunkBase64(normalizedFile, offset, FILE_TRANSFER_WIRE_CHUNK_BYTES);
-}
 },
       sendChunk: async (chunkIndex, dataBase64) => {
         ws = await readSocket();

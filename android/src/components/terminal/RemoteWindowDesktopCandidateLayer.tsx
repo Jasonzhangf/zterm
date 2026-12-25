@@ -83,9 +83,8 @@ refreshTimerRef.current = window.setTimeout(() => {
 }, [candidateTarget, onRequestRefresh, previewAll, state]);
 
   const getPreferredCandidateTarget = useCallback(() => {
-if ((state.phase !== 'targetLocked' || !isDesktopDisplayTarget(state.target))) { return null; } else {
+if ((state.phase !== 'targetLocked' || !isDesktopDisplayTarget(state.target))) return null;
 return state.targets.find((t) => !isDesktopDisplayTarget(t) && t.videoTarget.kind === 'app-window') || null;
-}
 }, [state]);
 
   useEffect(() => {
@@ -152,7 +151,7 @@ export function RemoteWindowDesktopCandidatePill({
   onDismissCandidate,
   bottomPx = 14,
 }: RemoteWindowDesktopCandidatePillProps) {
-if ((!candidateTarget)) { return null; } else {
+if ((!candidateTarget)) return null;
 return (
     <div
       data-testid="remote-window-candidate-pill"
@@ -224,7 +223,6 @@ return (
       </button>
     </div>
   );
-}
 }
 
 export interface RemoteWindowDesktopCandidateLayerProps {

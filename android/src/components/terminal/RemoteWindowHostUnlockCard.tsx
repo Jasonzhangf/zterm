@@ -16,7 +16,7 @@ export interface RemoteWindowHostUnlockState {
 export function extractRemoteWindowUnlockPromptFromError(
   error: unknown,
 ): Omit<RemoteWindowHostUnlockState, 'pending' | 'feedback'> | null {
-if ((!error || typeof error !== 'object')) { return null; } else {
+if ((!error || typeof error !== 'object')) return null;
 const err = error as {
     name?: unknown;
     message?: unknown;
@@ -25,9 +25,7 @@ const err = error as {
     autoUnlockEnabled?: unknown;
     username?: unknown;
   };
-if ((err.name !== 'WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE')) {
-    return null;
-  } else {
+if ((err.name !== 'WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE')) return null;
 return {
     supported: err.unlockSupported !== false,
     hasSavedCredential: Boolean(err.hasSavedCredential),
@@ -35,8 +33,6 @@ return {
     username: typeof err.username === 'string' ? err.username : '',
     message: typeof err.message === 'string' && err.message ? err.message : 'Windows 当前已锁屏或未登录交互桌面',
   };
-}
-}
 }
 
 export function useRemoteWindowHostUnlock({
@@ -126,9 +122,7 @@ export function RemoteWindowHostUnlockCard({
 }: RemoteWindowHostUnlockCardProps) {
 const [password, setPassword] = useState('');
 const [remember, setRemember] = useState(true);
-if ((!prompt.supported)) {
-    return null;
-  } else {
+if ((!prompt.supported)) return null;
 return (
     <form
       data-testid="remote-window-unlock-card"
@@ -224,5 +218,4 @@ onSubmit({
       ) : null}
     </form>
   );
-}
 }

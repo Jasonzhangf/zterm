@@ -91,7 +91,7 @@ export function MacNewTabHome({
 
   useEffect(() => {
 const el = rootRef.current;
-if ((!el)) { return; } else {
+if ((!el)) return;
 const measure = () => {
       const rect = el.getBoundingClientRect();
       if ((rect.width > 0 && rect.height > 0)) {
@@ -110,7 +110,6 @@ if ((typeof ResizeObserver === 'undefined')) {
 const observer = new ResizeObserver(measure);
 observer.observe(el);
 return () => observer.disconnect();
-}
 }
 }, []);
 
@@ -142,11 +141,8 @@ return () => observer.disconnect();
   const toggleBatchItem = (item: MacNewTabBatchItem) => {
     setActionError('');
     setBatchItems((prev) => {
-if ((prev.some((existing) => existing.key === item.key))) {
-        return prev.filter((existing) => existing.key !== item.key);
-      } else {
+if ((prev.some((existing) => existing.key === item.key))) return prev.filter((existing) => existing.key !== item.key);
 return [...prev, item];
-}
 });
   };
 

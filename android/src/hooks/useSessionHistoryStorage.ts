@@ -110,9 +110,7 @@ function normalizeGroupEntry(
   input: unknown,
   relayDevices: TraversalRelayDeviceSnapshot[] = [],
 ): SessionGroupHistory | null {
-if ((!input || typeof input !== 'object')) {
-    return null;
-  } else {
+if ((!input || typeof input !== 'object')) return null;
 const candidate = input as Partial<SessionGroupHistory>;
 const bridgeHost = typeof candidate.bridgeHost === 'string' ? candidate.bridgeHost.trim() : '';
 const daemonHostId = typeof candidate.daemonHostId === 'string' && candidate.daemonHostId.trim()
@@ -152,9 +150,7 @@ const admission = SESSION_HISTORY_GROUP_ADMISSION_CHIPS.run(
       sessionCount: sessionNames.length,
     },
   );
-if ((!admission.admit)) {
-    return null;
-  } else {
+if ((!admission.admit)) return null;
 const sessionCwdByName = candidate.sessionCwdByName && typeof candidate.sessionCwdByName === 'object'
     ? Object.fromEntries(Object.entries(candidate.sessionCwdByName).filter(([name, cwd]) => (
       sessionNames.includes(name) && typeof cwd === 'string' && cwd.trim()
@@ -228,8 +224,6 @@ return {
         ? candidate.lastOpenedAt
         : Date.now(),
   };
-}
-}
 }
 
 export const SESSION_HISTORY_STORAGE_TABLE = createStorageSchemaTable({
@@ -351,12 +345,9 @@ try {
           relayDevicesRef.current,
         );
         setSessionGroups((current) => {
-if ((JSON.stringify(current) === JSON.stringify(normalized))) {
-            return current;
-          } else {
+if ((JSON.stringify(current) === JSON.stringify(normalized))) return current;
 saveSessionGroups(normalized);
 return normalized;
-}
 });
       }
     } catch (error) {
@@ -367,9 +358,7 @@ return normalized;
   const setSessionGroupSelection = useCallback((group: Omit<SessionGroupHistory, 'id' | 'lastOpenedAt'>) => {
     setSessionGroups((current) => {
 const canonicalGroup = normalizeGroupEntry(group, relayDevicesRef.current);
-if ((!canonicalGroup)) {
-        return current;
-      } else {
+if ((!canonicalGroup)) return current;
 const canonicalCurrent = collapseServerGroups(current, relayDevicesRef.current);
 const existing = canonicalCurrent.find(
         (item) => sessionGroupOwnersMatch(item, canonicalGroup),
@@ -416,7 +405,6 @@ const normalized = normalizeGroupEntry({
 const next = normalized ? collapseServerGroups([normalized, ...filtered], relayDevicesRef.current) : filtered;
 saveSessionGroups(next);
 return next;
-}
 });
   }, []);
 
@@ -527,9 +515,7 @@ let changed = false;
 let matchedAny = false;
 const next = collapseServerGroups(current, relayDevicesRef.current).flatMap((item) => {
 const ownerMatches = sessionGroupOwnersMatch(item, canonicalTarget);
-if ((!ownerMatches)) {
-          return [item];
-        } else {
+if ((!ownerMatches)) return [item];
 matchedAny = true;
 const nextLastOpenedSessionName = item.lastOpenedSessionName && remoteSessionNameSet.has(item.lastOpenedSessionName)
           ? item.lastOpenedSessionName
@@ -585,7 +571,6 @@ return [{
           missingSessionNames: [],
           lastOpenedSessionName: nextLastOpenedSessionName,
         }];
-}
 });
 const tailPlan = SESSION_HISTORY_REMOTE_PRUNE_CHIPS.run(
         SESSION_HISTORY_REMOTE_PRUNE_TABLE,
@@ -617,13 +602,10 @@ if ((tailPlan.action === 'create-catalog-group')) {
           next.unshift(created);
         }
       }
-if ((!changed)) {
-        return current;
-      } else {
+if ((!changed)) return current;
 const collapsed = collapseServerGroups(next, relayDevicesRef.current);
 saveSessionGroups(collapsed);
 return collapsed;
-}
 });
   }, []);
 

@@ -169,11 +169,9 @@ let cancelled = false;
 setShareQrSvg('');
 setShareState('idle');
 setShareError('');
-if ((!shareLink)) {
-      return () => {
+if ((!shareLink)) return () => {
         cancelled = true;
       };
-    } else {
 QRCode.toString(shareLink, {
       type: 'svg',
       margin: 1,
@@ -198,7 +196,6 @@ QRCode.toString(shareLink, {
 return () => {
       cancelled = true;
     };
-}
 }, [shareLink]);
 
   const applyDaemonSelection = (device: TraversalRelayDeviceSnapshot) => {

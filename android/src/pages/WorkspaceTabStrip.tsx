@@ -38,7 +38,7 @@ export function WorkspaceTabStrip({
   const current = tabs.find(tab => tab.active);
   useEffect(() => { active.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }, [current?.id, current?.title]);
   useEffect(() => {
-if ((!open)) { return; } else {
+if ((!open)) return;
 const dismiss = () => setOpen(null);
 const key = (event: KeyboardEvent) => { if ((event.key === 'Escape')) { dismiss(); } };
 window.addEventListener('keydown', key);
@@ -47,7 +47,6 @@ return () => {
       window.removeEventListener('keydown', key);
       window.removeEventListener('resize', dismiss);
     };
-}
 }, [open]);
   const bounds = open && strip.current?.getBoundingClientRect();
   return <nav ref={strip} aria-label="工作区标签" className="workspace-strip">

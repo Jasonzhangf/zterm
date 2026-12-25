@@ -54,13 +54,10 @@ export function useQuickBarSwipeGesture({
 
   const getQuickBarScrollTracks = useCallback(() => {
 const root = rootRef.current;
-if ((!root)) {
-      return [];
-    } else {
+if ((!root)) return [];
 return Array.from(
       root.querySelectorAll<HTMLElement>('[data-quickbar-scroll-track="true"]'),
     );
-}
 }, [rootRef]);
 
   const getQuickBarPrimaryScrollLeft = useCallback(() => {
@@ -109,9 +106,7 @@ if ((event.touches.length !== 1)) {
   const handleQuickBarRowsTouchMove = useCallback((event: TouchEvent<HTMLDivElement>) => {
 const pan = quickBarPanRef.current;
 const touch = event.touches[0];
-if ((!pan.active || !touch || event.touches.length !== 1)) {
-      return;
-    } else {
+if ((!pan.active || !touch || event.touches.length !== 1)) return;
 pan.lastX = touch.clientX;
 pan.lastY = touch.clientY;
 const deltaX = touch.clientX - pan.startX;
@@ -127,7 +122,6 @@ if ((pan.axis !== "horizontal")) return;
 if ((!pan.horizontalPanAllowed)) return;
 event.preventDefault();
 setQuickBarScrollLeft(pan.startScrollLeft - deltaX);
-}
 }, [setQuickBarScrollLeft]);
 
   const resetQuickBarRowsGesture = useCallback(() => {

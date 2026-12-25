@@ -239,11 +239,8 @@ export function createRemoteWindowInputDebugSnapshot(): RemoteWindowInputDebugSn
 }
 
 export function abbreviateRemoteWindowDebugId(value?: string | null) {
-if ((!value)) {
-    return '-';
-  } else {
+if ((!value)) return '-';
 return value.length <= 20 ? value : `${value.slice(0, 7)}...${value.slice(-8)}`;
-}
 }
 
 export function formatRemoteWindowInputDebugEvent(event: RemoteWindowDebugEventUnion) {
@@ -261,12 +258,9 @@ export function formatRemoteWindowInputDebugPoint(event: RemoteWindowDebugEventU
 }
 
 export function formatRemoteWindowInputDebugAge(lastAt: number | null) {
-if ((!lastAt)) {
-    return '-';
-  } else {
+if ((!lastAt)) return '-';
 const ageMs = Math.max(0, Date.now() - lastAt);
 return ageMs < 1000 ? `${Math.round(ageMs)}ms` : `${Math.round(ageMs / 1000)}s`;
-}
 }
 
 export function truncateRemoteWindowInputResult(value: string) {
@@ -317,9 +311,7 @@ const INACTIVE_DEBUG_CONTEXT_PROJECTION = Object.freeze({
 export function projectRemoteWindowInputDebugContext(
   context: RemoteWindowInputContextShape | null,
 ): Pick<RemoteWindowInputDebugSnapshotShape, 'contextActive' | 'contextLabel' | 'sessionId' | 'streamId' | 'targetId' | 'inputRoute' | 'focusPolicy'> {
-if ((!context)) {
-    return { ...INACTIVE_DEBUG_CONTEXT_PROJECTION };
-  } else {
+if ((!context)) return { ...INACTIVE_DEBUG_CONTEXT_PROJECTION };
 return {
     contextActive: true,
     contextLabel: `${context.targetKind}/${context.inputTargetKind}`,
@@ -329,7 +321,6 @@ return {
     inputRoute: context.inputRoute,
     focusPolicy: context.focusPolicy,
   };
-}
 }
 
 export { formatDebugRate, formatDebugHz, resolveDebugStatus };

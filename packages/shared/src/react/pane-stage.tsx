@@ -312,9 +312,7 @@ if ((splitTree || quadLayout)) {
 }
 if ((!splitVisible)) {
   const first = slots[0];
-  if ((!first)) {
-        return null;
-      } else {
+  if ((!first)) return null;
   return (
         <main
           data-testid="pane-stage-single"
@@ -352,7 +350,6 @@ if ((!splitVisible)) {
           ) : null}
         </main>
       );
-  }
 }
 {
   const visibleSplitIds = new Set(slots.filter((slot) => !slot.detachedToFloating).map((slot) => slot.id));

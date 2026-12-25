@@ -427,7 +427,7 @@ if ((onLongPress)) {
             ? (event) => {
 const target = event.currentTarget;
 const touch = event.touches[0];
-if ((!touch)) { return; } else {
+if ((!touch)) return;
 touchStartX = touch.clientX;
 touchStartY = touch.clientY;
 touchMoved = false;
@@ -450,7 +450,6 @@ if ((event.touches.length >= 2 && tab.isActive)) {
   const clear = () => window.clearTimeout(timer);
   target.addEventListener('touchend', clear, { once: true });
   target.addEventListener('touchcancel', clear, { once: true });
-}
 }
 }
             : undefined

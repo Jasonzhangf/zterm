@@ -35,7 +35,7 @@ export function TerminalCornerActions({
   const triggerRefs = useRef<Partial<Record<Corner, HTMLButtonElement | null>>>({});
 
   useEffect(() => {
-if ((!openCorner)) { return; } else {
+if ((!openCorner)) return;
 const dismiss = (event: KeyboardEvent) => {
 if ((event.key !== 'Escape')) return;
 event.preventDefault();
@@ -45,11 +45,10 @@ triggerRefs.current[openCorner]?.focus();
 };
 document.addEventListener('keydown', dismiss, true);
 return () => document.removeEventListener('keydown', dismiss, true);
-}
 }, [openCorner]);
 
   useEffect(() => {
-if ((!openCorner)) { return; } else {
+if ((!openCorner)) return;
 const dismissOutside = (event: PointerEvent) => {
 const target = event.target as HTMLElement | null;
 if ((target?.closest('[data-terminal-corner-control="true"]'))) return;
@@ -57,7 +56,6 @@ setOpenCorner(null);
 };
 document.addEventListener('pointerdown', dismissOutside, true);
 return () => document.removeEventListener('pointerdown', dismissOutside, true);
-}
 }, [openCorner]);
 
   const actions: Record<Corner, MenuAction[]> = {

@@ -77,8 +77,7 @@ const lineNumberCell = viewModel.lineNumber ? (
       {viewModel.lineNumber.text}
     </span>
   ) : null;
-if ((viewModel.kind === 'gap')) {
-    return (
+if ((viewModel.kind === 'gap')) return (
       <div
         data-terminal-row={viewModel.dataset.terminalRow}
         data-terminal-gap={viewModel.dataset.terminalGap}
@@ -108,7 +107,6 @@ if ((viewModel.kind === 'gap')) {
         <span {...viewModel.gapFillProps} />
       </div>
     );
-  } else {
 return (
     <div
       data-terminal-row={viewModel.dataset.terminalRow}
@@ -150,7 +148,6 @@ return (
       </span>
     </div>
   );
-}
 }, (prev, next) => (
   prev.row === next.row
   && prev.rowHeight === next.rowHeight

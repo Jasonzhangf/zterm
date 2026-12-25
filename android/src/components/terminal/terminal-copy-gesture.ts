@@ -7,12 +7,9 @@ export function hasCopyLongPressMovedTooFar(
   nextX: number,
   nextY: number,
 ) {
-if ((!start)) {
-    return false;
-  } else {
+if ((!start)) return false;
 return (
     Math.abs(nextX - start.x) > COPY_LONG_PRESS_MOVE_THRESHOLD_PX ||
     Math.abs(nextY - start.y) > COPY_LONG_PRESS_MOVE_THRESHOLD_PX
   );
-}
 }

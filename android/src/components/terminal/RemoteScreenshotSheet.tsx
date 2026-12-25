@@ -51,16 +51,13 @@ const handlePinchEnd = useCallback(() => {
       setTranslate({ x: 0, y: 0 });
     }
   }, [scale]);
-if ((!state)) {
-    return null;
-  } else {
+if ((!state)) return null;
 const view = projectRemoteScreenshotSheetView(state);
 const copy = { title: view.title, detail: view.detail };
 const busy = view.busy;
 const steps = view.steps;
 const hasPreview = Boolean(state.previewDataUrl);
-if ((zoomed && hasPreview)) {
-    return (
+if ((zoomed && hasPreview)) return (
       <div
         data-testid="remote-screenshot-zoomed"
         style={{
@@ -126,7 +123,6 @@ if ((zoomed && hasPreview)) {
         </AmbientButton>
       </div>
     );
-  } else {
 return (
     <div
       data-testid="remote-screenshot-sheet"
@@ -354,6 +350,4 @@ return (
       </style>
     </div>
   );
-}
-}
 }

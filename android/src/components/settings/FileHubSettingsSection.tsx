@@ -48,7 +48,7 @@ export function FileHubSettingsSection({
 
   const directoryDevices = useMemo(() => {
 const accountDevices = readTraversalRelayAccountState()?.directory?.devices ?? [];
-if ((accountDevices.length > 0)) { return accountDevices; } else {
+if ((accountDevices.length > 0)) return accountDevices;
 return relayDevices.map((d) => ({
       deviceId: d.deviceId,
       deviceName: d.deviceName,
@@ -69,7 +69,6 @@ return relayDevices.map((d) => ({
           }
         : null,
     }));
-}
 }, [relayDevices]);
 
   const storageDevices = useMemo(() => {

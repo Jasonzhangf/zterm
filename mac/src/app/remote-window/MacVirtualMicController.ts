@@ -72,7 +72,7 @@ export class MacVirtualMicController {
     this.transport = transport;
     this.unsubscribeTransport = transport.onServerMessage?.((msg: BridgeServerMessage) => {
 const typed = msg as { type: string; payload?: VirtualMicStatePayload };
-if ((typed.type !== 'virtual-mic-state' || !typed.payload)) { return; } else {
+if ((typed.type !== 'virtual-mic-state' || !typed.payload)) return;
 const state = typed.payload;
 if ((state.error)) {
   this.teardownCaptureOnly();
@@ -90,7 +90,6 @@ this.setSnapshot({
         deviceName: state.deviceName || this.snapshot.deviceName,
         error: '',
       });
-}
 }) ?? null;
   }
 
@@ -171,7 +170,7 @@ try {
       }
 
       processor.onaudioprocess = (ev) => {
-if ((!this.mediaStream)) { return; } else {
+if ((!this.mediaStream)) return;
 const inputData = ev.inputBuffer.getChannelData(0);
 const pcm = downsampleFloat32ToInt16(inputData, audioCtx.sampleRate, TARGET_SAMPLE_RATE);
 const binarySent = this.sendVirtualMicPcm?.(pcm, TARGET_SAMPLE_RATE)
@@ -188,7 +187,6 @@ this.transport.sendRawJson({
             dataBase64: int16ToBase64(pcm),
           },
         });
-}
 };
       sourceNode.connect(processor);
       processor.connect(audioCtx.destination);

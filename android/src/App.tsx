@@ -254,7 +254,7 @@ export function AppContent({
   const [pendingDroppedHubItems, setPendingDroppedHubItems] = useState<ResolvedSuperHubDropItem[] | null>(null);
   const [pendingSuperHubDrop, setPendingSuperHubDrop] = useState<ResolvedSuperHubDropItem[] | null>(null);
   useEffect(() => {
-if ((!isAndroidShareIntentSupported())) { return; } else {
+if ((!isAndroidShareIntentSupported())) return;
 let disposed = false;
 void ShareIntent.getPendingShare()
       .then((res) => {
@@ -273,7 +273,6 @@ return () => {
       disposed = true;
       void handlePromise.then((h) => h?.remove()).catch(() => undefined);
     };
-}
 }, []);
   useEffect(() => {
     let disposed = false;
@@ -507,14 +506,13 @@ void networkIdentity.resample().catch((error: unknown) => {
   const { remoteWindowShortcutActions, setRemoteWindowShortcutActions } = useRemoteWindowShortcutStorage(subscribeRemoteWindowShortcuts);
   useEffect(() => {
 const sid = state.activeSessionId;
-if ((!sid)) { return; } else {
+if ((!sid)) return;
 const sess = state.sessions.find((s) => s.id === sid);
 if ((!canSessionSendConnectedControl(sess))) return;
 sendMessageRaw(sid, {
       type: 'remote-window-shortcuts-get-request',
       payload: { requestId: `android-shortcuts-get-${Date.now()}` },
     });
-}
 }, [sendMessageRaw, state.activeSessionId, state.sessions]);
   const shortcutFrequencyStorage = useShortcutFrequencyStorage();
   const { drafts: sessionDrafts, setDraft: setSessionDraft, clearDraft: clearSessionDraft, pruneDrafts } = useSessionDraftStorage();
@@ -673,7 +671,7 @@ sendMessageRaw(sid, {
 
   const handleImportConnectionShareLink = useCallback((input: string) => {
 const parsed = parseConnectionConfigShareLink(input);
-if ((!parsed.ok)) { return parsed; } else {
+if ((!parsed.ok)) return parsed;
 const importedHosts = parsed.hosts.map((host) => upsertHost(host));
 if ((parsed.quickActions.length > 0)) { setQuickActions(parsed.quickActions); }
 if ((parsed.shortcutActions.length > 0)) { setShortcutActions(parsed.shortcutActions); }
@@ -694,7 +692,6 @@ return {
         parsed.shortcutActions.length > 0 ? `${parsed.shortcutActions.length} 个终端快捷键` : '',
       ].filter(Boolean).join('，'),
     };
-}
 }
 }, [persistBridgeSettings, setPageState, setQuickActions, setShortcutActions, upsertHost]);
 
@@ -944,9 +941,7 @@ setPendingPaneAttachIntent({
   handleOpenSingleTmuxSessionRef.current = handleOpenSingleTmuxSession;
 
   useEffect(() => {
-if ((!hostsLoaded || !pendingVerificationSessionTarget?.fileName)) {
-      return;
-    } else {
+if ((!hostsLoaded || !pendingVerificationSessionTarget?.fileName)) return;
 const openVerificationSession = openVerificationSessionRef.current;
 if ((!openVerificationSession)) return;
 setPendingVerificationSessionTarget(null);
@@ -965,7 +960,6 @@ openVerificationSession({
       },
     });
 ensureTerminalPageVisible();
-}
 }, [
     ensureTerminalPageVisible,
     hosts,
@@ -1122,7 +1116,7 @@ return true;
     options?: { routingMode?: 'merge-multi-app' | 'standalone-virtual-display' | 'direct-solo-app' },
   ) => {
 const origin = workspacePickerOriginRef.current;
-if ((!origin || origin.workspaceId !== activePage.id || editor?.pane !== origin.paneId)) { return; } else {
+if ((!origin || origin.workspaceId !== activePage.id || editor?.pane !== origin.paneId)) return;
 const session = runtimeRefs.sessionsRef.current.find(candidate => candidate.id === sessionId);
 const host = session && workspaceStreamHost(homeSavedConnections, session);
 if ((!host)) throw new Error(`Workspace stream session ${sessionId} is no longer available`);
@@ -1131,7 +1125,7 @@ if ((!host)) throw new Error(`Workspace stream session ${sessionId} is no longer
         const targetHostKey = resolveCanonicalMachineGroupKey(host.id, homeSavedConnections);
         let unwrappedAny = false;
         const nextPanes = editor.layout.panes.map((pane) => {
-  if ((pane.id === editor.pane)) { return pane; } else {
+  if ((pane.id === editor.pane)) return pane;
   const nextTabs = pane.tabs.map((tab) => {
   const content = tab.content;
     if ((!content || content.kind === 'tui' || !content.adaptedAppRef)) return tab;
@@ -1150,7 +1144,6 @@ if ((!host)) throw new Error(`Workspace stream session ${sessionId} is no longer
             };
   });
   return { ...pane, tabs: nextTabs };
-  }
   });
         if ((unwrappedAny)) {
           edit('change', { layout: { ...editor.layout, panes: nextPanes } });
@@ -1164,7 +1157,6 @@ if ((!host)) throw new Error(`Workspace stream session ${sessionId} is no longer
         catalog: catalog?.map(item => workspaceStreamSelection(host.id, item, kind)),
       });
   workspacePickerOriginRef.current = null;
-}
 }
 };
 
@@ -1361,11 +1353,8 @@ workspacePickerOriginRef.current = null;
   }, [activePage.id, runtimeRefs.sessionsRef, homeSavedConnections]);
 
   useEffect(() => {
-if ((pageState.kind !== 'terminal' && pageState.kind !== 'stream')) {
-      return;
-    } else {
+if ((pageState.kind !== 'terminal' && pageState.kind !== 'stream')) return;
 return startWorkspaceTabThumbnailAutoRefresh(activePage.id);
-}
 }, [activePage.id, pageState.kind]);
 
   useEffect(() => {
@@ -2383,9 +2372,7 @@ void controlCenter.execute({
 };
   }, [controlCenter, pluginHost]);
 useEffect(() => {
-if ((pluginStartRequestedRef.current)) {
-      return;
-    } else {
+if ((pluginStartRequestedRef.current)) return;
 pluginStartRequestedRef.current = true;
 const startPlugins = () => {
       void pluginHost.startAll().then(() => {
@@ -2421,7 +2408,6 @@ startPlugins();
 }).catch((error: unknown) => {
       setPluginRuntimeError(error instanceof Error ? error : new Error(String(error)));
     });
-}
 }, [pluginHost]);
 const networkIdentityRuntime = useMemo(() => (
     pluginRuntimeReady && Capacitor.isNativePlatform()
@@ -2500,9 +2486,7 @@ export function AppPluginRuntimeErrorView({ error }: { error: Error }) {
 
 export default function App({ initialStream }: Pick<AppContentProps, 'initialStream'> = {}) {
 const runtime = useAppRuntimeHost();
-if ((runtime.pluginRuntimeError)) {
-    return <AppPluginRuntimeErrorView error={runtime.pluginRuntimeError} />;
-  } else {
+if ((runtime.pluginRuntimeError)) return <AppPluginRuntimeErrorView error={runtime.pluginRuntimeError} />;
 return (
     <SessionProvider
       terminalCacheLines={runtime.bridgeSettings.terminalCacheLines}
@@ -2530,7 +2514,6 @@ return (
       />
     </SessionProvider>
   );
-}
 }
 
 export function createAppPluginHost(): PluginHost {

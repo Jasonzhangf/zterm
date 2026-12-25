@@ -497,18 +497,14 @@ function TerminalPageComponent({
   });
 
   useEffect(() => {
-if ((!pendingPaneAttachIntent)) {
-      return;
-    } else {
+if ((!pendingPaneAttachIntent)) return;
 const decision = decideTerminalPaneAttach({
       intent: pendingPaneAttachIntent,
       appliedNonce: appliedPaneAttachIntentNonceRef.current,
       knownSessionIds: new Set(sessions.map((session) => session.id)),
       workspacePaneIds: workspace.panes.map((pane) => pane.id),
     });
-if ((decision.disposition === 'skip-applied' || decision.disposition === 'wait-sessions')) {
-      return;
-    } else {
+if ((decision.disposition === 'skip-applied' || decision.disposition === 'wait-sessions')) return;
 if ((decision.markNonceApplied)) {
       appliedPaneAttachIntentNonceRef.current = pendingPaneAttachIntent.nonce;
     }
@@ -528,8 +524,6 @@ if ((decision.disposition === 'reject-missing-pane')) {
 }
 attachSessionsToPane(decision.normalizedSessionIds, decision.normalizedPaneId);
 onPaneAttachIntentApplied?.(pendingPaneAttachIntent);
-}
-}
 }, [attachSessionsToPane, onPaneAttachIntentApplied, pendingPaneAttachIntent, sessions, workspace.panes]);
 
   useLayoutEffect(() => {
@@ -580,9 +574,7 @@ onLiveSessionIdsChange(livePaneSessionIds);
 
   const handleQuickBarOpenScheduleComposer = useCallback((text: string) => {
 const targetSessionId = terminalActionSessionId;
-if ((!targetSessionId)) {
-      return;
-    } else {
+if ((!targetSessionId)) return;
 const targetSession = sessionsRef.current.find((session) => session.id === targetSessionId);
 if ((!targetSession)) return;
 onRequestScheduleList?.(targetSessionId);
@@ -592,7 +584,6 @@ setScheduleComposerTarget({
       nonce: Date.now(),
       seedText: text,
     });
-}
 }, [onRequestScheduleList, terminalActionSessionId]);
 
   useEffect(() => {

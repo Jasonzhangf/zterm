@@ -54,9 +54,7 @@ export function RemoteWindowFloatingEntryButtons({
   onOpenBrowserEntry,
   onExplicitClose,
 }: RemoteWindowFloatingEntryButtonsProps) {
-if ((embedded || (phase !== 'closed' && phase !== 'targetEnumerating' && phase !== 'pickerOpen'))) {
-    return null;
-  } else {
+if ((embedded || (phase !== 'closed' && phase !== 'targetEnumerating' && phase !== 'pickerOpen'))) return null;
 return (
     <>
       <AmbientButton
@@ -126,7 +124,6 @@ onExplicitClose();
       ) : null}
     </>
   );
-}
 }
 
 export interface RemoteWindowConnectingOverlayProps {

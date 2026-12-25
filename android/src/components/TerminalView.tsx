@@ -463,9 +463,7 @@ if ((!host || !sessionIdRef.current)) return;
   const renderGeometryRevisionRafRef = useRef<number | null>(null);
 
   const focusTerminal = useCallback(() => {
-if ((!allowDomFocus)) {
-      return;
-    } else {
+if ((!allowDomFocus)) return;
 const input = inputRef.current;
 if ((!input)) return;
 {
@@ -474,7 +472,6 @@ if ((!input)) return;
   input.focus({ preventScroll: true });
   const end = input.value.length;
   input.setSelectionRange(end, end);
-}
 }
 }, [allowDomFocus]);
   const focusTerminalRef = useRef(focusTerminal);
@@ -624,9 +621,7 @@ const plan = resolveTerminalResizeCommitPlan({
         previousViewport,
         nextViewport,
       });
-if ((plan.action === "skip")) {
-        return;
-      } else {
+if ((plan.action === "skip")) return;
 if ((resizeCommitTimerRef.current)) {
         window.clearTimeout(resizeCommitTimerRef.current);
       }
@@ -639,7 +634,6 @@ resizeCommitTimerRef.current = window.setTimeout(() => {
         onResize?.(sessionId!, plan.viewport.cols, plan.viewport.rows);
         resizeCommitTimerRef.current = null;
       }, 60);
-}
 },
     [onResize, sessionId, widthMode],
   );
@@ -648,9 +642,7 @@ resizeCommitTimerRef.current = window.setTimeout(() => {
   // 只改 viewportRows，不改 tmux/daemon geometry——这是 renderer projection，
   // 不是 terminal resize。
   useLayoutEffect(() => {
-if ((widthMode !== "mirror-fixed" || !refreshActive || !sessionId)) {
-      return;
-    } else {
+if ((widthMode !== "mirror-fixed" || !refreshActive || !sessionId)) return;
 const host = containerRef.current;
 if ((!host || host.clientHeight <= 0)) return;
 {
@@ -665,7 +657,6 @@ if ((!host || host.clientHeight <= 0)) return;
   setMeasuredViewportRows((current) =>
         current === nextRows ? current : nextRows,
       );
-}
 }
 }, [
     rowHeight,
@@ -719,9 +710,7 @@ if ((!host || !refreshActive || !sessionId)) return;
         viewportEndIndex?: number;
       },
     ) => {
-if ((!refreshActive || !sessionId || !onViewportChange)) {
-        return;
-      } else {
+if ((!refreshActive || !sessionId || !onViewportChange)) return;
 const demand = buildTerminalViewportDemandWithRepair({
         nextMode,
         nextRenderBottomIndex,
@@ -740,7 +729,6 @@ const key = `${buildTerminalViewportDemandKey(demand)}${repairFreshnessKey}`;
 if ((lastReportedViewportRef.current === key)) return;
 lastReportedViewportRef.current = key;
 onViewportChange(sessionId, demand);
-}
 },
     [
       followDemandAnchorEndIndex,
@@ -867,11 +855,8 @@ onViewportChange(sessionId, demand);
         followVisualBottomIndex,
         resolveScrollTop: (nextRenderBottomIndex) => {
 const host = containerRef.current;
-if ((!host)) {
-            return resolveScrollTopForRenderBottomIndex(nextRenderBottomIndex);
-          } else {
+if ((!host)) return resolveScrollTopForRenderBottomIndex(nextRenderBottomIndex);
 return resolveFollowScrollTarget(host, nextRenderBottomIndex);
-}
 },
       },
     );
@@ -899,20 +884,16 @@ return resolveFollowScrollTarget(host, nextRenderBottomIndex);
   );
 
   const syncFollowScrollToAnchor = useCallback(() => {
-if ((!refreshActive || isReading())) {
-      return false;
-    } else {
+if ((!refreshActive || isReading())) return false;
 syncScrollHostToRenderBottom(followVisualBottomIndex);
 return true;
-}
 }, [followVisualBottomIndex, isReading, refreshActive, syncScrollHostToRenderBottom]);
 
   const handleFollowModeScrollGuards = useCallback(
     (host: HTMLDivElement) => {
 const state = readFollowScrollState();
 const reading = isReading();
-if ((reading)) {
-        return decideTerminalFollowScrollGuard({
+if ((reading)) return decideTerminalFollowScrollGuard({
           isReadingMode: true,
           hasRecentLayoutChange: false,
           hasPendingDriftGuard: false,
@@ -923,7 +904,6 @@ if ((reading)) {
           consumeIgnoredProgrammaticScroll: () => false,
           isStillAtBottom: true,
         }).handled;
-      } else {
 const observedScrollTop = Math.max(0, host.scrollTop);
 const guardDecision = decideTerminalFollowScrollGuard({
         isReadingMode: false,
@@ -968,7 +948,6 @@ flowLabel1: switch ((guardDecision.action)) {
     }
 }
 return guardDecision.handled;
-}
 },
     [
       applyTransition,
@@ -1154,9 +1133,7 @@ previousTermGridPaddingTopPxRef.current = null;
   ]);
 
   useLayoutEffect(() => {
-if ((!consumeFollowResetTrigger())) {
-      return;
-    } else {
+if ((!consumeFollowResetTrigger())) return;
 lastWidthModeSignalRef.current = null;
 runViewportRefreshRef.current();
 alignRenderBottomToFollow({
@@ -1171,7 +1148,6 @@ const rafId = window.requestAnimationFrame(() => {
       });
     });
 return () => window.cancelAnimationFrame(rafId);
-}
 }, [alignRenderBottomToFollow, consumeFollowResetTrigger]);
 
   useEffect(() => {
@@ -1271,9 +1247,7 @@ const clickAction = decideTerminalSurfaceClickDisposition({
           previewProjection,
           allowDomFocus,
         });
-if ((clickAction === "ignore-missing-session" || clickAction === "ignore-preview-projection" || !sessionId)) {
-          return;
-        } else {
+if ((clickAction === "ignore-missing-session" || clickAction === "ignore-preview-projection" || !sessionId)) return;
 alignRenderBottomToFollow({
           resetReportedViewport: true,
           immediateScrollSync: true,
@@ -1283,7 +1257,6 @@ if ((clickAction === "align-follow-and-focus-dom")) {
   return;
 }
 onActivateInput?.(sessionId);
-}
 }}
       onContextMenu={suppressNativeCopyMenu}
       onScroll={(event) => {

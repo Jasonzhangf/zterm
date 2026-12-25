@@ -36,9 +36,7 @@ const baseStyle = mode === "browser"
       maxHeight: "88vh",
     }
     : transferSheetContainerStyle;
-if ((!avoidSide)) {
-    return baseStyle;
-  } else {
+if ((!avoidSide)) return baseStyle;
 return {
     ...baseStyle,
     width: "min(50vw, 560px)",
@@ -49,14 +47,11 @@ return {
     borderTopRightRadius: "20px",
   };
 }
-}
 
 export function buildTransferSheetOverlayStyle(
   avoidSide: TransferSheetAvoidSide,
 ) {
-if ((!avoidSide)) {
-    return transferSheetOverlayStyle;
-  } else {
+if ((!avoidSide)) return transferSheetOverlayStyle;
 return {
     ...transferSheetOverlayStyle,
     alignItems: "center",
@@ -64,5 +59,4 @@ return {
     padding: "12px",
     background: "var(--zterm-sheet-overlay)",
   };
-}
 }

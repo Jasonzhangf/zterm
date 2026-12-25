@@ -25,9 +25,9 @@ export function useDeckWindows(
   const windows = useMemo(() => {
 const id = target && getRemoteWindowAppGroupId(target);
 const group = id && catalog && buildRemoteWindowAppTargetGroups(catalog).find(item => item.groupId === id);
-if ((!target || !group || group.targets.length < 2)) { return []; } else {
+if ((!target || !group || group.targets.length < 2)) return [];
 const remaining = new Map(group.targets.map(item => [item.streamTargetId, item]));
-if ((!remaining.has(target.streamTargetId))) { return []; } else {
+if ((!remaining.has(target.streamTargetId))) return [];
 const ordered: Target[] = [];
 for (const old of previous.current) {
       const current = remaining.get(old.streamTargetId);
@@ -35,8 +35,6 @@ for (const old of previous.current) {
       remaining.delete(old.streamTargetId);
     }
 return ordered.concat([...remaining.values()]);
-}
-}
 }, [catalog, target]);
   useLayoutEffect(() => { previous.current = windows; }, [windows]);
   useLayoutEffect(() => {
@@ -48,7 +46,7 @@ if ((focus.phase === 'error' || (focus.phase === 'focus-committed' && !focus.act
 if ((focus.phase !== 'focus-committed')) return;
 {
   const next = (workspaceAtlasTargets ?? state.targets).find(item => item.streamTargetId === focus.activeTargetId);
-  if ((!next)) { return; } else {
+  if ((!next)) return;
   setFocusedWindowId(next.videoTarget.windowId);
     if ((next.streamTargetId === state.target.streamTargetId)) return;
   setState(current => current.phase === 'targetLocked' && current.streamId === state.streamId
@@ -59,7 +57,6 @@ if ((focus.phase !== 'focus-committed')) return;
         const transform = offset === 1 ? 'translateX(16px)' : offset === windows.length - 1 ? 'translateX(-16px)' : 'translateY(16px)';
         surface.current?.animate?.([{ transform, opacity: .6 }, { transform: 'none', opacity: 1 }], { duration: 170, easing: 'ease-out' });
       }
-  }
 }
 }, [state, focus, windows, setState, surface, setFocusedWindowId, workspaceAtlasTargets]);
   return windows.length > 1 ? windows : undefined;
@@ -86,7 +83,7 @@ interface DeckProps {
 export function RemoteWindowDeck({ active, atlas, pending, siblings, select, thumbnails, bottom, concealed }: DeckProps) {
 const [open, setOpen] = useState(false);
 const host = useContext(WorkspaceDeckHost);
-if ((atlas)) { return null; } else {
+if ((atlas)) return null;
 const windows = siblings ?? [active];
 const index = windows.findIndex(item => item.streamTargetId === active.streamTargetId);
 const app = formatRemoteWindowAppName(active);
@@ -137,5 +134,4 @@ return (
       })}
     </div>
   );
-}
 }

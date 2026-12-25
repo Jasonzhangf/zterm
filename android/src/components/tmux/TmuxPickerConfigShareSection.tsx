@@ -99,11 +99,9 @@ if ((!selectedShareHostId || !shareableHosts.some((host) => host.id === selected
 let cancelled = false;
 setShareQrSvg('');
 setShareCopyStatus('');
-if ((!selectedShareLink)) {
-      return () => {
+if ((!selectedShareLink)) return () => {
         cancelled = true;
       };
-    } else {
 QRCode.toString(selectedShareLink, {
       type: 'svg',
       margin: 1,
@@ -127,7 +125,6 @@ QRCode.toString(selectedShareLink, {
 return () => {
       cancelled = true;
     };
-}
 }, [selectedShareLink]);
 
   const handleImportConnectionLink = (input: string) => {

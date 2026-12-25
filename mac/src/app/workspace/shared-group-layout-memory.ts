@@ -28,13 +28,12 @@ const MIN_RATIO = 0.15;
 const MAX_RATIO = 0.85;
 
 function clampRatio(value: number): number {
-if ((!Number.isFinite(value))) { return 0.5; } else {
+if ((!Number.isFinite(value))) return 0.5;
 return Math.max(MIN_RATIO, Math.min(MAX_RATIO, value));
-}
 }
 
 function parseLayoutNode(raw: unknown, depth = 0): MacSharedGroupLayoutNode | null {
-if ((depth > 16 || !raw || typeof raw !== 'object')) { return null; } else {
+if ((depth > 16 || !raw || typeof raw !== 'object')) return null;
 const node = raw as Record<string, unknown>;
 if ((node.type === 'leaf' && typeof node.appKey === 'string' && node.appKey.trim())) {
   const appName = typeof node.appName === 'string' && node.appName.trim() ? node.appName.trim().toLowerCase() : undefined;
@@ -47,7 +46,7 @@ if ((node.type === 'leaf' && typeof node.appKey === 'string' && node.appKey.trim
 if ((node.type === 'split' && (node.direction === 'row' || node.direction === 'column'))) {
   const first = parseLayoutNode(node.first, depth + 1);
   const second = parseLayoutNode(node.second, depth + 1);
-  if ((!first || !second)) { return null; } else {
+  if ((!first || !second)) return null;
   return {
         type: 'split',
         direction: node.direction,
@@ -55,10 +54,8 @@ if ((node.type === 'split' && (node.direction === 'row' || node.direction === 'c
         first,
         second,
       };
-  }
 }
 return null;
-}
 }
 
 const SHARED_GROUP_LAYOUT_STORAGE_TABLE = createStorageSchemaTable({
@@ -67,9 +64,9 @@ const SHARED_GROUP_LAYOUT_STORAGE_TABLE = createStorageSchemaTable({
     key: MAC_SHARED_GROUP_LAYOUTS_STORAGE_KEY,
     fallback: {} as Record<string, MacSharedGroupLayoutRecord>,
     parse: (raw): Record<string, MacSharedGroupLayoutRecord> => {
-if ((!raw)) { return {}; } else {
+if ((!raw)) return {};
 const parsed = JSON.parse(raw) as unknown;
-if ((!parsed || typeof parsed !== 'object' || Array.isArray(parsed))) { return {}; } else {
+if ((!parsed || typeof parsed !== 'object' || Array.isArray(parsed))) return {};
 const out: Record<string, MacSharedGroupLayoutRecord> = {};
 flowLabel1: for (const [hostKey, value] of Object.entries(parsed as Record<string, unknown>)) {
                 if ((!value || typeof value !== 'object')) {
@@ -87,8 +84,6 @@ flowLabel1: for (const [hostKey, value] of Object.entries(parsed as Record<strin
         };
       }
 return out;
-}
-}
 },
     serialize: (value) => JSON.stringify(value),
   },
@@ -165,17 +160,14 @@ if ((node.type === 'leaf')) {
   } else {
 const first = projectSplitTreeToGroup(node.first, paneAppInfoMap);
 const second = projectSplitTreeToGroup(node.second, paneAppInfoMap);
-if ((first && second)) {
-    return {
+if ((first && second)) return {
       type: 'split',
       direction: node.direction,
       ratio: clampRatio(node.ratio),
       first,
       second,
     };
-  } else {
 return first ?? second;
-}
 }
 }
 
@@ -185,7 +177,7 @@ export function extractSharedGroupLayoutRecord(
   hostKey: string,
   nowMs = Date.now(),
 ): MacSharedGroupLayoutRecord | null {
-if ((!state.paneTreeRoot || !hostKey.trim())) { return null; } else {
+if ((!state.paneTreeRoot || !hostKey.trim())) return null;
 const paneAppInfoMap = new Map<string, { appKey: string; appName?: string }>();
 flowLabel2: for (const pane of state.workspace.panes) {
     const groupTab = pane.tabs.find(
@@ -212,27 +204,23 @@ flowLabel2: for (const pane of state.workspace.panes) {
       paneAppInfoMap.set(pane.id, { appKey, ...(canonicalName ? { appName: canonicalName } : {}) });
     }
   }
-if ((paneAppInfoMap.size < 2)) { return null; } else {
+if ((paneAppInfoMap.size < 2)) return null;
 const tree = projectSplitTreeToGroup(state.paneTreeRoot, paneAppInfoMap);
-if ((!tree || countLayoutLeaves(tree) < 2)) { return null; } else {
+if ((!tree || countLayoutLeaves(tree) < 2)) return null;
 return {
     hostKey: hostKey.trim(),
     updatedAt: nowMs,
     tree,
   };
 }
-}
-}
-}
 
 export function loadMacSharedGroupLayout(
   hostKey: string,
   storage?: Storage | null,
 ): MacSharedGroupLayoutRecord | null {
-if ((!hostKey.trim())) { return null; } else {
+if ((!hostKey.trim())) return null;
 const all = SHARED_GROUP_LAYOUT_STORAGE_TABLE.layouts.read(storage);
 return all[hostKey.trim()] ?? null;
-}
 }
 
 export function saveMacSharedGroupLayout(
@@ -258,7 +246,7 @@ export function buildTreeFromSavedSharedGroupLayout(
   candidates: readonly SharedGroupLeafCandidate[],
   createSplitId: () => string,
 ): SplitTreeNode<MacWorkbenchTab> | null {
-if ((!record || candidates.length < 2)) { return null; } else {
+if ((!record || candidates.length < 2)) return null;
 const usedIndices = new Set<number>();
 const takeCandidateForLeaf = (leaf: { appKey: string; appName?: string }): SplitTreeNode<MacWorkbenchTab> | null => {
 const exactIndex = candidates.findIndex(
@@ -282,13 +270,10 @@ return null;
 }
 };
 const materialize = (node: MacSharedGroupLayoutNode): SplitTreeNode<MacWorkbenchTab> | null => {
-if ((node.type === 'leaf')) {
-      return takeCandidateForLeaf(node);
-    } else {
+if ((node.type === 'leaf')) return takeCandidateForLeaf(node);
 const first = materialize(node.first);
 const second = materialize(node.second);
-if ((first && second)) {
-      return {
+if ((first && second)) return {
         id: createSplitId(),
         type: 'split',
         direction: node.direction,
@@ -296,10 +281,7 @@ if ((first && second)) {
         first,
         second,
       };
-    } else {
 return first ?? second;
-}
-}
 };
 let rebuilt = materialize(record.tree);
 if ((!rebuilt)) return null;
@@ -319,5 +301,4 @@ flowLabel3: for (let i = 0; i < candidates.length; i += 1) {
     usedIndices.add(i);
   }
 return rebuilt;
-}
 }

@@ -152,11 +152,8 @@ export function useRemoteWindowViewport({
 
   const readSurfaceSize = useCallback((): SurfaceSize | null => {
 const rect = videoSurfaceRef.current?.getBoundingClientRect();
-if ((!rect || rect.width <= 0 || rect.height <= 0)) {
-      return surfaceSize;
-    } else {
+if ((!rect || rect.width <= 0 || rect.height <= 0)) return surfaceSize;
 return { width: rect.width, height: rect.height };
-}
 }, [surfaceSize, videoSurfaceRef]);
 
   const setFullscreenViewport = useCallback((
@@ -281,9 +278,7 @@ if ((lockFullscreenViewportRef.current)) {
   return;
 }
 setFullscreenViewport((current) => {
-if ((current.scale > 1.01)) {
-        return { scale: 1, panX: 0, panY: 0 };
-      } else {
+if ((current.scale > 1.01)) return { scale: 1, panX: 0, panY: 0 };
 const scale = Math.min(REMOTE_WINDOW_FULLSCREEN_MAX_SCALE, current.scale * 2);
 const ratio = scale / current.scale;
 return {
@@ -291,7 +286,6 @@ return {
         panX: clientX - (clientX - current.panX) * ratio,
         panY: clientY - (clientY - current.panY) * ratio,
       };
-}
 });
 commitFullscreenViewport();
 }, [commitFullscreenViewport, readSurfaceSize, resetFullscreenViewport, setFullscreenViewport]);

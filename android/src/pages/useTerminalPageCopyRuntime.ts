@@ -78,11 +78,8 @@ return { ...current, sessionId, menu: { x: clientX, y: clientY, rowIndex } };
 
   const handleCopySelectionStart = React.useCallback(() => {
     setCopySelection((current) => {
-if ((!current.active || !current.menu)) {
-        return current;
-      } else {
+if ((!current.active || !current.menu)) return current;
 return { ...current, startRowIndex: current.menu.rowIndex, endRowIndex: null, menu: null };
-}
 });
   }, []);
 
@@ -108,11 +105,8 @@ return { ...current, startRowIndex: current.menu.rowIndex, endRowIndex: null, me
           }
         : null;
     setCopySelection((current) => {
-if ((!current.active || !current.menu || current.startRowIndex === null)) {
-        return current;
-      } else {
+if ((!current.active || !current.menu || current.startRowIndex === null)) return current;
 return { ...current, endRowIndex: current.menu.rowIndex, menu: null };
-}
 });
     if ((pendingCopy?.sessionId)) {
       const livePendingCopy = pendingCopy!;
@@ -143,9 +137,7 @@ return { ...current, endRowIndex: current.menu.rowIndex, menu: null };
   const handleCopySelectedText = React.useCallback(() => {
 const current = copySelectionRef.current;
 const sessionId = current.sessionId;
-if ((!sessionId || current.startRowIndex === null)) {
-      return;
-    } else {
+if ((!sessionId || current.startRowIndex === null)) return;
 const endRowIndex = current.endRowIndex ?? current.startRowIndex;
 const buffer = resolveCopySelectionBufferOrWarn(
       sessionBufferStore,
@@ -163,7 +155,6 @@ if ((!text)) {
 }
 copyTextAndResetOnSuccess(text);
 keepTerminalInputFocused();
-}
 }, [keepTerminalInputFocused, sessionBufferStore, copyTextAndResetOnSuccess]);
 
   const handleCloseCopyMenu = React.useCallback(() => {
@@ -177,11 +168,8 @@ keepTerminalInputFocused();
 
   const handleQuickBarToggleCopyMode = React.useCallback(() => {
     setCopySelection((current) => {
-if ((current.active)) {
-        return EMPTY_COPY_SELECTION_STATE;
-      } else {
+if ((current.active)) return EMPTY_COPY_SELECTION_STATE;
 return { active: true, sessionId: null, startRowIndex: null, endRowIndex: null, menu: null };
-}
 });
   }, []);
 
@@ -193,11 +181,8 @@ return { active: true, sessionId: null, startRowIndex: null, endRowIndex: null, 
   // Reset when active session changes
   React.useEffect(() => {
     setCopySelection((current) => {
-if ((!current.active || !current.sessionId)) {
-        return current;
-      } else {
+if ((!current.active || !current.sessionId)) return current;
 return current.sessionId === uiSessionId ? current : EMPTY_COPY_SELECTION_STATE;
-}
 });
   }, [uiSessionId]);
 

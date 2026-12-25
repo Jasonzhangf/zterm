@@ -50,13 +50,10 @@ function logAsyncCleanupFailure(scope: string, error: unknown) {
 }
 
 function querySessionInput(sessionId: string | null | undefined) {
-if ((!sessionId || typeof document === 'undefined')) {
-    return null;
-  } else {
+if ((!sessionId || typeof document === 'undefined')) return null;
 return document.querySelector(
     `textarea[data-wterm-input="true"][data-terminal-input-session-id="${sessionId}"]`,
   ) as HTMLTextAreaElement | null;
-}
 }
 
 export interface TerminalKeyboardViewportBridge {
@@ -189,9 +186,7 @@ viewportMetricsFrameRef.current = window.requestAnimationFrame(() => {
 }, [updateViewportMetrics]);
 
   useEffect(() => {
-if ((typeof window === 'undefined')) {
-      return;
-    } else {
+if ((typeof window === 'undefined')) return;
 const visualViewport = window.visualViewport;
 const handleOrientationChange = () => {
       scheduleViewportMetricsSync();
@@ -218,7 +213,6 @@ return () => {
         viewportMetricsFrameRef.current = null;
       }
     };
-}
 }, [isAndroid, scheduleViewportMetricsSync, updateViewportMetrics]);
 
   const focusTerminalInput = useCallback(() => {
@@ -293,9 +287,7 @@ void ImeAnchor.setEditorActive({ active }).catch((error) => {
 
   const requestAndroidImeFocus = useCallback(
     (options?: { force?: boolean; delayMs?: number }) => {
-if ((!isAndroid || quickBarEditorFocusedRef.current)) {
-        return;
-      } else {
+if ((!isAndroid || quickBarEditorFocusedRef.current)) return;
 captureStableLayoutViewportHeight();
 const routeKey = bridgeRef.current.terminalActionSessionId || '__no-session__';
 if ((!options?.force && androidImeFocusRouteKeyRef.current === routeKey)) return;
@@ -316,7 +308,6 @@ if ((!options?.force && androidImeFocusRouteKeyRef.current === routeKey)) return
             console.warn('[TerminalPage] ImeAnchor.show() failed:', error);
           });
   }, delayMs);
-}
 }
 },
     [bridgeRef, captureStableLayoutViewportHeight, clearPendingAndroidImeFocus, isAndroid],
@@ -571,9 +562,7 @@ if ((isAndroid)) return;
   );
 
   useEffect(() => {
-if ((!isAndroid)) {
-      return;
-    } else {
+if ((!isAndroid)) return;
 let disposed = false;
 let inputListener: { remove: () => Promise<void> } | null = null;
 let backspaceListener: { remove: () => Promise<void> } | null = null;
@@ -641,9 +630,7 @@ const dispatched = bridgeRef.current.emitRemoteWindowInputEvents(
             buildRemoteWindowTextInputEvents(rawText),
             'ime-input',
           );
-if ((dispatched)) {
-            return;
-          } else {
+if ((dispatched)) return;
 const text = normalizeTerminalCommittedText(rawText);
 if ((!text)) return;
 if ((text.length <= 16)) {
@@ -665,7 +652,6 @@ if ((text.length <= 16)) {
                 quickBarEditorFocused: quickBarFocusedAtEmit,
               });
   });
-}
 }
 });
         if ((disposed)) {
@@ -841,7 +827,6 @@ return () => {
         });
       }
     };
-}
 }, [
     bridgeRef,
     captureStableLayoutViewportHeight,
@@ -882,9 +867,7 @@ const cancelPendingHide = () => {
         hideTimer = null;
       }
     };
-if ((!Capacitor.isNativePlatform())) {
-      return;
-    } else {
+if ((!Capacitor.isNativePlatform())) return;
 const showListenerPromise = Keyboard.addListener('keyboardDidShow', (info) => {
       if ((!disposed)) {
         cancelPendingHide();
@@ -929,7 +912,6 @@ return () => {
           logAsyncCleanupFailure('keyboardDidHide listener remove', error);
         });
     };
-}
 }, [
     isAndroid,
     updateAndroidImeVisible,
@@ -938,15 +920,11 @@ return () => {
   ]);
 
   useEffect(() => {
-if ((typeof navigator === 'undefined')) {
-      return;
-    } else {
+if ((typeof navigator === 'undefined')) return;
 const virtualKeyboard = (
       navigator as Navigator & { virtualKeyboard?: VirtualKeyboardApi }
     ).virtualKeyboard;
-if ((!virtualKeyboard)) {
-      return;
-    } else {
+if ((!virtualKeyboard)) return;
 virtualKeyboard.overlaysContent = true;
 const syncKeyboardInset = () => {
       const nextInset = Math.max(
@@ -960,8 +938,6 @@ virtualKeyboard.addEventListener('geometrychange', syncKeyboardInset);
 return () => {
       virtualKeyboard.removeEventListener('geometrychange', syncKeyboardInset);
     };
-}
-}
 }, [updateKeyboardInset]);
 
   return {

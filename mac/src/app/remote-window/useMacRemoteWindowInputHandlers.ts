@@ -168,15 +168,14 @@ export function useMacRemoteWindowInputHandlers({
 
   const getInputOwner = useCallback((): InputOwner | null => {
 const client = clientRef.current;
-if ((!client || !streamId || !targetId || disabled || phase !== 'streaming')) { return null; } else {
+if ((!client || !streamId || !targetId || disabled || phase !== 'streaming')) return null;
 const owner = { client, streamId, targetId };
 return isCurrentInputOwner(owner) ? owner : null;
-}
 }, [clientRef, disabled, phase, streamId, targetId]);
 
   const forceReleaseStalePointer = useCallback(() => {
 const stale = activeRemotePointerRef.current;
-if ((!stale)) { return; } else {
+if ((!stale)) return;
 activeRemotePointerRef.current = null;
 if ((!isCurrentInputOwner(stale.owner))) return;
 stale.owner.client.sendInput({
@@ -191,12 +190,11 @@ stale.owner.client.sendInput({
       metaKey: false,
       ...stale.point,
     }, 'reliable');
-}
 }, []);
 
   const finishWheelGesture = useCallback(() => {
 const wheel = wheelGestureRef.current;
-if ((!wheel)) { return; } else {
+if ((!wheel)) return;
 wheelGestureRef.current = null;
 window.clearTimeout(wheel.timer);
 if ((!isCurrentInputOwner(wheel.owner))) return;
@@ -210,7 +208,6 @@ wheel.owner.client.sendInput({
       moveCursor: false,
       ...wheel.point,
     }, 'continuous');
-}
 }, []);
 
   // Settle the old binding before the stage's passive transport cleanup swaps clients.
@@ -336,13 +333,9 @@ clientRef.current?.sendInput({
   }, [releaseAllRemoteModifiers]);
 
   const mapPointerPoint = useCallback((clientX: number, clientY: number) => {
-if ((disabled)) {
-      return null;
-    } else {
+if ((disabled)) return null;
 const surface = surfaceRef.current;
-if ((!surface || !activeTarget)) {
-      return null;
-    } else {
+if ((!surface || !activeTarget)) return null;
 const surfaceRect = surface.getBoundingClientRect();
 let video = videoRef.current;
 const panelVideos = surface.querySelectorAll?.('video[data-panel-video]') as NodeListOf<HTMLVideoElement> | undefined;
@@ -404,8 +397,6 @@ return resolveRemoteWindowNormalizedPoint(
       clientX,
       clientY,
     );
-}
-}
 }, [activeTarget, centeredVideo, disabled, displayMode, surfaceRef, videoRef]);
 
   const releaseRemotePointer = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
@@ -491,11 +482,11 @@ if ((!pt)) return;
 
   const handlePointerMove = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
 const owner = getInputOwner();
-if ((!owner)) { return; } else {
+if ((!owner)) return;
 const active = activeRemotePointerRef.current;
-if ((e.buttons && (active?.pointerId !== e.pointerId || !isCurrentInputOwner(active.owner)))) { return; } else {
+if ((e.buttons && (active?.pointerId !== e.pointerId || !isCurrentInputOwner(active.owner)))) return;
 const now = performance.now();
-if ((now - lastPointerMoveSentRef.current < 16)) { return; } else {
+if ((now - lastPointerMoveSentRef.current < 16)) return;
 const pt = mapPointerPoint(e.clientX, e.clientY);
 if ((!pt)) return;
 {
@@ -514,9 +505,6 @@ if ((!pt)) return;
         metaKey: e.metaKey,
         ...pt,
       }, 'continuous');
-}
-}
-}
 }
 }, [getInputOwner, mapPointerPoint]);
 
@@ -554,7 +542,7 @@ onNonRenderedContextMenu?.({ left: e.clientX, top: e.clientY });
 
   const handleWheel = useCallback((e: ReactWheelEvent<HTMLDivElement>) => {
 const owner = getInputOwner();
-if ((!owner)) { return; } else {
+if ((!owner)) return;
 const pt = mapPointerPoint(e.clientX, e.clientY);
 if ((!pt)) return;
 {
@@ -573,11 +561,10 @@ if ((!pt)) return;
         ...pt,
       }, 'continuous');
 }
-}
 }, [finishWheelGesture, getInputOwner, mapPointerPoint]);
 
   const handleKeyDown = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
-if ((!active || disabled)) { return; } else {
+if ((!active || disabled)) return;
 const isComposing = Boolean(
       e.nativeEvent.isComposing || isComposingRef.current || e.key === 'Process' || e.keyCode === 229,
     );
@@ -626,18 +613,13 @@ clientRef.current?.sendInput({
       shiftKey: e.shiftKey,
       ...(isHardwareKeycode ? { hardwareKeycode: true } : {}),
     }, 'reliable');
-}
 }, [active, clearImeVerificationEcho, clientRef, disabled, focusImeInput, imeInputRef, isHardwareKeycode, sendImeText]);
 
   const handleKeyUp = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
 const keyToken = e.code || e.key;
-if ((!sentKeyDownCodesRef.current.has(keyToken))) {
-      return;
-    } else {
+if ((!sentKeyDownCodesRef.current.has(keyToken))) return;
 sentKeyDownCodesRef.current.delete(keyToken);
-if ((e.nativeEvent.isComposing || isComposingRef.current || e.key === 'Process' || e.keyCode === 229)) {
-      return;
-    } else {
+if ((e.nativeEvent.isComposing || isComposingRef.current || e.key === 'Process' || e.keyCode === 229)) return;
 const isPlainPrintable = e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey;
 if ((isPlainPrintable && !(isHardwareKeycode && Boolean(e.code)))) return;
 if ((!BARE_MODIFIER_KEYS.has(e.key))) {
@@ -654,12 +636,10 @@ clientRef.current?.sendInput({
       shiftKey: e.shiftKey,
       ...(isHardwareKeycode ? { hardwareKeycode: true } : {}),
     }, 'reliable');
-}
-}
 }, [clientRef, isHardwareKeycode]);
 
   const handleImePaste = useCallback((e: ReactClipboardEvent<HTMLTextAreaElement>) => {
-if ((!active || disabled)) { return; } else {
+if ((!active || disabled)) return;
 const hasImageFile = Array.from(e.clipboardData?.items ?? []).some(
       (item) => item.kind === 'file' && item.type.toLowerCase().startsWith('image/'),
     );
@@ -687,7 +667,6 @@ if ((hasImageFile)) return;
         }, 'reliable');
         recordImeVerificationEcho(text);
       }
-}
 }
 }, [active, clientRef, disabled, isHardwareKeycode, recordImeVerificationEcho]);
 

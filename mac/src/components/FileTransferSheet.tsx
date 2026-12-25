@@ -237,9 +237,8 @@ try {
         let entries = result.entries;
         if ((!showHidden)) { entries = entries.filter((e) => !e.name.startsWith('.')); }
         entries.sort((a, b) => {
-if ((a.type !== b.type)) { return a.type === 'directory' ? -1 : 1; } else {
+if ((a.type !== b.type)) return a.type === 'directory' ? -1 : 1;
 return a.name.localeCompare(b.name);
-}
 });
         setLocalEntries(entries);
       }
@@ -311,7 +310,7 @@ try {
 })();
 }, [download, localPath, showHiddenLocal, loadLocalDir, showToast, showDownloadError]);
 useEffect(() => {
-if ((!open || !onFileTransferMessage)) { return; } else {
+if ((!open || !onFileTransferMessage)) return;
 const dispatchCtx: MacFileTransferDispatchContext = {
       activeListRequestRef, uploadChunksByIdRef, download, remotePath, showHiddenRemote,
       setRemotePath, setRemoteParentPath, setRemoteEntries, setRemoteError, setRemoteLoading,
@@ -326,7 +325,6 @@ evaluateFrameDispatchTable(
         dispatchCtx,
       );
 });
-}
 }, [open, onFileTransferMessage, download, finishDownload, remotePath, showHiddenRemote, requestRemoteList, showDownloadError]);
 const pumpUploadChunks = useCallback(async (item: ResumableTransferItem, startChunkIndex: number) => {
 const chunks = uploadChunksByIdRef.current.get(item.id);

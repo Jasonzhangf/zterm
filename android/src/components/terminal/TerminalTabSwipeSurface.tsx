@@ -33,20 +33,14 @@ export const TerminalTabSwipeSurface = memo(function TerminalTabSwipeSurface({
 
   const swipeEnabled = active && enabled && Boolean(onSwipeTab);
   const isEdgeSwipeStart = (clientX: number) => {
-if ((typeof window === 'undefined')) {
-      return clientX <= TERMINAL_DRAWER_EDGE_SWIPE_START_PX;
-    } else {
+if ((typeof window === 'undefined')) return clientX <= TERMINAL_DRAWER_EDGE_SWIPE_START_PX;
 const viewportWidth = window.visualViewport?.width || window.innerWidth || 0;
-if ((clientX <= TERMINAL_DRAWER_EDGE_SWIPE_START_PX)) {
-      return true;
-    } else {
+if ((clientX <= TERMINAL_DRAWER_EDGE_SWIPE_START_PX)) return true;
 return (
       allowedStartEdge === 'both' &&
       viewportWidth > 0 &&
       clientX >= viewportWidth - TERMINAL_DRAWER_EDGE_SWIPE_START_PX
     );
-}
-}
 };
 
   return (

@@ -71,9 +71,8 @@ const FLOW = [
 
 export function workspaceBackAction(phase: Attempt['phase']) {
 const action = decideWorkspaceExact(FLOW, { from: phase, event: 'back' });
-if ((!('message' in action))) { throw new Error('布局阶段缺少返回提示'); } else {
+if ((!('message' in action))) throw new Error('布局阶段缺少返回提示');
 return action;
-}
 }
 
 const PRIMARY: readonly { readonly occupied: boolean; readonly focused: boolean; readonly allow: boolean }[] = [
@@ -122,7 +121,7 @@ const BIND_TARGET = [
 type StreamContent = Exclude<WorkspaceContent, { kind: 'tui' }>;
 
 function boundPane(layout: AndroidWorkspaceState, selected: WorkspaceContent, available?: readonly StreamContent[]) {
-if ((selected.kind === 'tui')) { return { layout, existing: undefined }; } else {
+if ((selected.kind === 'tui')) return { layout, existing: undefined };
 const candidates = layout.panes.flatMap(pane => {
     const saved = pane.tabs.find(tab => tab.id === pane.activeTabId)?.content;
     return saved && saved.kind !== 'tui' && saved.connectionRef === selected.connectionRef ? [{ pane, saved }] : [];
@@ -136,7 +135,6 @@ const missing = candidates.filter(({ saved }) => catalog && !catalog.some(item =
 layout = releaseRecycledWindow(layout, selected);
 const plan = decideWorkspaceExact(BIND_TARGET, { exact: Boolean(exact), uniqueMissing: missing.length === 1 });
 return plan.op === 'refresh' ? { layout, existing: exact!.pane } : plan.op === 'reopen' ? { layout, existing: missing[0]!.pane } : { layout, existing: undefined };
-}
 }
 
 // @table:decisions object=WorkspaceMutation module=workspace_editor
@@ -173,10 +171,9 @@ function appliedLayout(layout: AndroidWorkspaceState) {
 const enoughPanes = layout.panes.length >= MIN_QUAD_PANES;
 const display = decideWorkspaceExact(DISPLAY, { mode: layout.quadLayout ?? 'none', enoughPanes });
 const main = layout.panes.find(pane => pane.id === layout.activePaneId);
-if ((!main)) { throw new Error('主位已不存在'); } else {
+if ((!main)) throw new Error('主位已不存在');
 return reconcileWorkspaceSplitTree(display.op === 'single'
     ? { activePaneId: main.id, panes: [{ ...main, size: 1 }] } : layout);
-}
 }
 
 export function useWorkspaceEditor(
@@ -496,7 +493,7 @@ if ((data.attempt && (prev?.attempt?.id !== data.attempt || prev.page !== page.i
                   const committing = { ...attempt, phase: 'committing' as const, pending };
                   update({ ...prev!, attempt: committing });
                   void Promise.allSettled(Array.from(attempt.controls.values(), control => control.commit())).then(results => {
-          if ((current.current?.attempt !== committing)) { return; } else {
+          if ((current.current?.attempt !== committing)) return;
           const failed = results.find(r => r.status === 'rejected');
                     if ((failed)) {
             const partial = results.some(r => r.status === 'fulfilled');
@@ -517,7 +514,6 @@ if ((data.attempt && (prev?.attempt?.id !== data.attempt || prev.page !== page.i
                       });
                     }
           commit(attempt.layout, prev!.newTab);
-          }
           });
                   break flowLabel1;
       }

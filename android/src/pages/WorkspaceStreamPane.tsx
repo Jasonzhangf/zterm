@@ -121,12 +121,12 @@ const reserved = new Set(ids.filter((id, i) => {
   }));
 const refs: string[] = [];
 const activeSlots: number[] = [];
-if ((kinds.length !== ids.length)) { throw new Error('分区窗口类型与位置不匹配，请重新选择'); } else {
+if ((kinds.length !== ids.length)) throw new Error('分区窗口类型与位置不匹配，请重新选择');
 const windows: RemoteWindowStreamTargetManifest[] = [];
 const hostHasMultiWindow = targets.some(item => item.workspaceAtlas === true);
 const hostHasPositions = targets.some(item => item.workspaceAtlasSlots === true);
 const display = decideWorkspaceExact(HOST_DISPLAY, { multi: hostHasMultiWindow, positions: hostHasPositions });
-if ((display.mode === 'reject')) { throw new Error(display.issue); } else {
+if ((display.mode === 'reject')) throw new Error(display.issue);
 flowLabel1: for (const [index, id] of ids.entries()) {
     const kind = kinds[index];
     const target = resolveWorkspaceStreamTarget(targets, id, kind, bindings[index], reserved);
@@ -157,8 +157,6 @@ flowLabel1: for (const [index, id] of ids.entries()) {
     refs.push(id);
   }
 return { windows, refs, activeSlots, mode: windows.length === 1 ? 'solo' as const : display.mode };
-}
-}
 }
 
 // @table:decisions object=WorkspacePreparation module=workspace-stream-pane
@@ -204,10 +202,9 @@ const singleWindow = group?.mode === 'single';
 const reportMode = useRef(onSingleWindowMode);
 useLayoutEffect(() => { reportMode.current = onSingleWindowMode; }, [onSingleWindowMode]);
 useLayoutEffect(() => {
-if ((!singleWindow)) { return; } else {
+if ((!singleWindow)) return;
 reportMode.current?.(true);
 return () => reportMode.current?.(false);
-}
 }, [singleWindow]);
 const [pendingId, setPendingId] = useState<string | null>(null);
 const [registrationExpired, setRegistrationExpired] = useState(false);
@@ -223,13 +220,12 @@ const activeStartStreamIdRef = useRef<string | null>(null);
 const latestConflictRef = useRef<EncoderBudgetConflictSignalPayload | null>(null);
 const requestTargets = overlay.requestTargets;
 useEffect(() => {
-if ((!workspaceCandidate)) { return; } else {
+if ((!workspaceCandidate)) return;
 return encoderBudgetConflictSignalChannel.subscribe((detail) => {
       if ((detail && detail.failedStreamId === activeStartStreamIdRef.current)) {
         latestConflictRef.current = detail;
       }
     });
-}
 }, [workspaceCandidate]);
 useEffect(() => {
 if ((launch || connectedId || !host || error)) return;
@@ -244,17 +240,16 @@ try {
 }, [host, connectedId, launch, error, onPrepareStreamHost]);
 const awaitingRegistration = Boolean(pendingId && !launch && !session);
 useEffect(() => {
-if ((!awaitingRegistration)) { return; } else {
+if ((!awaitingRegistration)) return;
 setRegistrationExpired(false);
 const timer = window.setTimeout(() => setRegistrationExpired(true), 12000);
 return () => window.clearTimeout(timer);
-}
 }, [awaitingRegistration, pendingId]);
 useEffect(() => {
-if ((launch || !connectedId || error || !requestTargets)) { return; } else {
+if ((launch || !connectedId || error || !requestTargets)) return;
 let current = true;
 void requestTargets(connectedId).then(({ targets }) => {
-if ((!current || !mounted.current)) { return; } else {
+if ((!current || !mounted.current)) return;
 catalogTargetsRef.current = targets;
 const selection = grouped ? resolveGroup(targets, members, slots, kinds, bindings) : undefined;
 const baseTarget = selection ? selection.windows[selection.refs.indexOf(primary)] ?? selection.windows[0]
@@ -263,12 +258,10 @@ const target = adaptPhoneBrowserTargetIfNeeded(targets, baseTarget, kinds[0], gr
 if ((!target)) throw new Error('当前主机没有可用的应用窗口，请打开应用后重试');
 setGroup(selection);
 setLaunch({ nonce: Date.now(), sessionId: connectedId, target });
-}
 }).catch(cause => {
       if ((current)) { setError(cause instanceof Error ? cause.message : '无法读取主机窗口'); }
     });
 return () => { current = false; };
-}
 }, [connectedId, kinds, error, grouped, launch, members, primary, requestTargets, slots, bindings]);
 const savedFocus = atlasFocus ?? content.targetRef;
 const currentMember = group?.windows[group.refs.indexOf(savedFocus)] ?? launch?.target;
@@ -277,7 +270,7 @@ const focused = singleWindow ? currentMember : undefined;
 const savedRef = (id: string) => group ? group.refs[group.windows.findIndex(item => item.streamTargetId === id)] : primary;
 const [notice, setNotice] = useState('');
 useEffect(() => {
-if ((!launch || workspaceCandidate)) { return; } else {
+if ((!launch || workspaceCandidate)) return;
 const changes = members.flatMap((id, i) => {
 const target = group ? group.windows[group.refs.indexOf(id)] : launch.target;
 const label = group ? `第 ${slots[i]} 格` : '';
@@ -285,12 +278,10 @@ if ((!target)) return [`${label}暂时没有可用窗口`];
 if ((target.streamTargetId === id)) return [];
 return [`${label}已切换到 ${target.videoTarget.ownerName || target.videoTarget.title || '应用'} 的当前窗口`];
 });
-if ((!changes.length)) { return; } else {
+if ((!changes.length)) return;
 setNotice(changes.join('，'));
 const timer = window.setTimeout(() => setNotice(''), 4000);
 return () => window.clearTimeout(timer);
-}
-}
 }, [launch, group, workspaceCandidate, members, slots]);
 useEffect(() => {
     if ((overlay.workspaceFocused && !workspaceCandidate && group && members.includes(savedFocus) && !group.refs.includes(savedFocus))) {
@@ -299,13 +290,12 @@ useEffect(() => {
   }, [workspaceCandidate, group, savedFocus, focus, members, overlay.workspaceFocused, overlay.workspaceAtlasSelect]);
 const livePreviews = useMemo(() => {
 const previews = overlay.workspaceAtlasPreviews;
-if ((!previews || !group)) { return undefined; } else {
+if ((!previews || !group)) return undefined;
 const liveToSaved = new Map(group.windows.map((item, i) => [item.streamTargetId, group.refs[i]]));
 return { get(id: string) {
       const ref = liveToSaved.get(id);
       return ref ? previews.get(ref) : undefined;
     } };
-}
 }, [overlay.workspaceAtlasPreviews, group]);
 const intent = useMemo(() => launch && focused ? { ...launch, target: focused } : launch, [launch, focused]);
 const currentIntent = useRef(intent);

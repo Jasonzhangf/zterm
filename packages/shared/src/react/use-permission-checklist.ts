@@ -166,7 +166,7 @@ void refresh();
 }, [adapter.enabled, refresh]);
 
   useEffect(() => {
-if ((!adapter.enabled || !isOpen)) { return; } else {
+if ((!adapter.enabled || !isOpen)) return;
 const handleResume = () => {
       void refresh();
     };
@@ -183,7 +183,6 @@ return () => {
       if ((typeof document !== 'undefined')) { document.removeEventListener('visibilitychange', handleVisibility); }
       unsubscribeAdapter?.();
     };
-}
 }, [adapter, isOpen, refresh]);
 
   return {

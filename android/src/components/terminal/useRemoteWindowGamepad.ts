@@ -83,11 +83,8 @@ if ((typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'funct
           (gp): gp is Gamepad => Boolean(gp && gp.connected),
         );
   setConnectedGamepads((prev) => {
-  if ((prev.length === pads.length && prev.every((item, i) => item.index === pads[i]!.index && item.id === pads[i]!.id))) {
-            return prev;
-          } else {
+  if ((prev.length === pads.length && prev.every((item, i) => item.index === pads[i]!.index && item.id === pads[i]!.id))) return prev;
   return pads.map((gp) => ({ index: gp.index, id: gp.id }));
-  }
   });
 }
 };
@@ -118,15 +115,12 @@ const consumerId = Symbol('remote-window-gamepad');
 let rafId = 0;
 let disposed = false;
 const hasConnectedWebGamepad = () => {
-if ((typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function')) {
-        return false;
-      } else {
+if ((typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function')) return false;
 const pads = navigator.getGamepads() ?? [];
 for (const gp of pads) {
         if ((gp && gp.connected)) { return true; }
       }
 return false;
-}
 };
 const pushState = (nextEvent: RemoteGamepadInputEvent, padLabel?: string) => {
 const prev = lastStatesRef.current.get(nextEvent.padIndex);

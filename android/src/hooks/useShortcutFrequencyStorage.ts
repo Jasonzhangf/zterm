@@ -37,18 +37,16 @@ export const SHORTCUT_FREQUENCY_STORAGE_TABLE = createStorageSchemaTable({
     key: STORAGE_KEYS.SHORTCUT_FREQUENCY,
     fallback: null as StoredFrequency | null,
     parse: (raw): StoredFrequency | null => {
-if ((!raw)) { return null; } else {
+if ((!raw)) return null;
 const now = Date.now();
 const parsed = JSON.parse(raw) as Partial<StoredFrequency>;
-if ((!parsed || typeof parsed !== 'object')) { return null; } else {
+if ((!parsed || typeof parsed !== 'object')) return null;
 return {
         historical: typeof parsed.historical === 'object' && parsed.historical ? parsed.historical : {},
         recentWindowStart: typeof parsed.recentWindowStart === 'number' ? parsed.recentWindowStart : now,
         recent: typeof parsed.recent === 'object' && parsed.recent ? parsed.recent : {},
         lastDecayAt: typeof parsed.lastDecayAt === 'number' ? parsed.lastDecayAt : now,
       };
-}
-}
 },
     serialize: (data: StoredFrequency | null) => (data ? JSON.stringify(data) : null),
   },
@@ -59,9 +57,7 @@ function loadFromStorage(): StoredFrequency {
 }
 
 function rollFrequencyWindow(loaded: StoredFrequency, now: number): { next: StoredFrequency; changed: boolean } {
-if ((now - loaded.recentWindowStart <= RECENT_WINDOW_MS)) {
-    return { next: loaded, changed: false };
-  } else {
+if ((now - loaded.recentWindowStart <= RECENT_WINDOW_MS)) return { next: loaded, changed: false };
 let historical = loaded.historical;
 let lastDecayAt = loaded.lastDecayAt;
 if ((now - lastDecayAt > 24 * 60 * 60 * 1000)) {
@@ -78,7 +74,6 @@ return {
     changed: true,
   };
 }
-}
 
 export function computeShortcutScore(id: string, freq: StoredFrequency): number {
   return (freq.historical[id] || 0) * HISTORICAL_WEIGHT + (freq.recent[id] || 0) * RECENT_WEIGHT;
@@ -92,9 +87,7 @@ let totalHistorical = 0;
 for (const count of Object.values(freq.historical)) {
     totalHistorical += count || 0;
   }
-if ((totalHistorical < SHORTCUT_SMART_SORT_MIN_TOTAL_USES)) {
-    return {};
-  } else {
+if ((totalHistorical < SHORTCUT_SMART_SORT_MIN_TOTAL_USES)) return {};
 const result: ShortcutFrequencyMap = {};
 for (const [id, count] of Object.entries(freq.historical)) {
     if (((count || 0) >= SHORTCUT_SMART_SORT_MIN_ITEM_USES)) {
@@ -102,7 +95,6 @@ for (const [id, count] of Object.entries(freq.historical)) {
     }
   }
 return result;
-}
 }
 
 export function useShortcutFrequencyStorage() {

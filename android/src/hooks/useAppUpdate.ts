@@ -91,9 +91,7 @@ export function useAppUpdate(options: UseAppUpdateOptions = {}) {
   }, [syncSnapshot]);
 
   useEffect(() => {
-if ((!isNativeAppUpdateSupported())) {
-      return undefined;
-    } else {
+if ((!isNativeAppUpdateSupported())) return undefined;
 let disposed = false;
 let listenerHandle: { remove: () => Promise<void> } | null = null;
 void AppUpdatePlugin.getBackgroundDownloadState?.()
@@ -147,7 +145,6 @@ return () => {
       disposed = true;
       void listenerHandle?.remove();
     };
-}
 }, []);
 
   const setPreferences = useCallback(
@@ -300,9 +297,7 @@ try {
   });
 
   useEffect(() => {
-if ((!snapshot.preferences.autoCheckOnLaunch || !snapshot.preferences.manifestUrl.trim())) {
-      return undefined;
-    } else {
+if ((!snapshot.preferences.autoCheckOnLaunch || !snapshot.preferences.manifestUrl.trim())) return undefined;
 const runBackgroundCycle = async (trigger: 'startup' | 'periodic-background') => {
       const res = await checkForUpdates({ manual: false, silentBackground: true });
       const currentBg = backgroundDownloadRef.current;
@@ -338,7 +333,6 @@ const timer = window.setInterval(() => {
 return () => {
       window.clearInterval(timer);
     };
-}
 }, [
     checkForUpdates,
     snapshot.preferences.autoCheckOnLaunch,

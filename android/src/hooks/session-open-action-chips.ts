@@ -399,9 +399,7 @@ export function enrichSessionTargetFromSavedHosts(
   target: BridgeTarget,
 ): BridgeTarget {
 const daemonHostId = (target.daemonHostId || target.relayHostId || '').trim();
-if ((!daemonHostId)) {
-    return target;
-  } else {
+if ((!daemonHostId)) return target;
 const matchedHost = [...hosts]
     .filter((host) => (host.daemonHostId || host.relayHostId || '').trim() === daemonHostId)
     .sort(
@@ -409,9 +407,7 @@ const matchedHost = [...hosts]
         Math.max(b.lastConnected || 0, b.createdAt || 0)
         - Math.max(a.lastConnected || 0, a.createdAt || 0),
     )[0];
-if ((!matchedHost)) {
-    return target;
-  } else {
+if ((!matchedHost)) return target;
 return normalizeBridgeTarget({
     ...target,
     bridgeHost: target.bridgeHost || matchedHost.bridgeHost,
@@ -424,8 +420,6 @@ return normalizeBridgeTarget({
       target.relayEndpointCandidates || matchedHost.relayEndpointCandidates || [],
   });
 }
-}
-}
 
 export function resolveSessionOpenTargetByHostKey(options: {
   hostKey?: string;
@@ -435,9 +429,7 @@ export function resolveSessionOpenTargetByHostKey(options: {
   sessions: readonly Session[];
 }): BridgeTarget | null {
 const normalizedHostKey = options.hostKey?.trim();
-if ((!normalizedHostKey)) {
-    return null;
-  } else {
+if ((!normalizedHostKey)) return null;
 const matchedDevice = listOnlineTraversalRelayDaemonDevices([...options.relayDevices]).find(
     (device) =>
       device.daemon.hostId.trim() === normalizedHostKey
@@ -449,13 +441,11 @@ const matchedDevice = listOnlineTraversalRelayDaemonDevices([...options.relayDev
           || `${endpoint.host?.trim() || ''}:${endpoint.port || 0}` === normalizedHostKey,
       ),
   );
-if ((matchedDevice)) {
-    return enrichSessionTargetFromSavedHosts(
+if ((matchedDevice)) return enrichSessionTargetFromSavedHosts(
       options.hosts,
       resolveRelayWebRtcFirstDeviceBridgeTarget(options.bridgeServers, matchedDevice)
         || resolveRelayDeviceBridgeTarget(options.bridgeServers, matchedDevice),
     );
-  } else {
 const matchedHost = [...options.hosts]
     .filter(
       (host) =>
@@ -472,9 +462,7 @@ const matchedHost = [...options.hosts]
         Math.max(right.lastConnected || 0, right.createdAt)
         - Math.max(left.lastConnected || 0, left.createdAt),
     )[0];
-if ((matchedHost)) {
-    return buildBridgeTargetFromHost(matchedHost);
-  } else {
+if ((matchedHost)) return buildBridgeTargetFromHost(matchedHost);
 const matchedPreset = options.bridgeServers.find(
     (server) =>
       server.id.trim() === normalizedHostKey
@@ -489,15 +477,13 @@ const matchedPreset = options.bridgeServers.find(
         bridgePort: server.targetPort,
       }) === normalizedHostKey,
   );
-if ((matchedPreset)) {
-    return normalizeBridgeTarget({
+if ((matchedPreset)) return normalizeBridgeTarget({
       bridgeHost: matchedPreset.targetHost,
       bridgePort: matchedPreset.targetPort,
       daemonHostId: matchedPreset.relayHostId,
       relayHostId: matchedPreset.relayHostId,
       authToken: matchedPreset.authToken,
     });
-  } else {
 const matchedSession = options.sessions.find(
     (session) =>
       session.daemonHostId?.trim() === normalizedHostKey
@@ -506,21 +492,14 @@ const matchedSession = options.sessions.find(
       || session.bridgeHost.trim() === normalizedHostKey
       || `${session.bridgeHost.trim()}:${session.bridgePort}` === normalizedHostKey,
   );
-if ((matchedSession)) {
-    return normalizeBridgeTarget({
+if ((matchedSession)) return normalizeBridgeTarget({
       bridgeHost: matchedSession.bridgeHost,
       bridgePort: matchedSession.bridgePort,
       daemonHostId: matchedSession.daemonHostId,
       relayHostId: matchedSession.daemonHostId,
       authToken: matchedSession.authToken,
     });
-  } else {
 return null;
-}
-}
-}
-}
-}
 }
 
 export function syncRemoteSessionsCatalogGroups(options: {

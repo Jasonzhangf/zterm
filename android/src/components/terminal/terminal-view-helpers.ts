@@ -5,25 +5,19 @@ import type { SessionRenderBufferSnapshot } from '../../lib/types';
 export function terminalCellToText(
   cell: { char?: number; width?: number } | null | undefined,
 ) {
-if ((!cell || cell.width === 0)) {
-    return '';
-  } else {
+if ((!cell || cell.width === 0)) return '';
 const codePoint =
     typeof cell.char === 'number' && Number.isFinite(cell.char)
       ? cell.char
       : 32;
 return String.fromCodePoint(codePoint);
 }
-}
 
 export function terminalRowToText(
   row: Array<{ char?: number; width?: number }> | null | undefined,
 ) {
-if ((!Array.isArray(row))) {
-    return '';
-  } else {
+if ((!Array.isArray(row))) return '';
 return row.map(terminalCellToText).join('').replace(/\s+$/u, '');
-}
 }
 
 export function terminalRowRenderSignature(
@@ -35,9 +29,7 @@ export function terminalRowRenderSignature(
     width?: number;
   }> | null | undefined,
 ) {
-if ((!Array.isArray(row))) {
-    return '';
-  } else {
+if ((!Array.isArray(row))) return '';
 return row
     .map((cell) =>
       cell
@@ -46,21 +38,17 @@ return row
     )
     .join(';');
 }
-}
 
 export function isRowInCopySelection(
   rowIndex: number,
   start: number | null | undefined,
   end: number | null | undefined,
 ) {
-if ((start === null || start === undefined)) {
-    return false;
-  } else {
+if ((start === null || start === undefined)) return false;
 const resolvedEnd = end === null || end === undefined ? start : end;
 const from = Math.min(start, resolvedEnd);
 const to = Math.max(start, resolvedEnd);
 return rowIndex >= from && rowIndex <= to;
-}
 }
 
 export const EMPTY_RENDER_BUFFER: SessionRenderBufferSnapshot = {

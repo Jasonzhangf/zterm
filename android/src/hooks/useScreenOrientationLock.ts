@@ -90,9 +90,7 @@ setShowSwitchButton(false);
 }, [setOrientation]);
 
   useEffect(() => {
-if ((!supported)) {
-      return;
-    } else {
+if ((!supported)) return;
 void setOrientation('portrait');
 lockedOrientationRef.current = 'portrait';
 setLockedOrientation('portrait');
@@ -108,18 +106,14 @@ listener(event.gamma);
       });
 const removeListener = addListener((gamma) => {
 const pose = resolveOrientationFromGamma(gamma);
-if ((pose === null)) {
-        return;
-      } else {
+if ((pose === null)) return;
 if ((lastPoseRef.current === pose)) {
         lastPoseCountRef.current += 1;
       } else {
         lastPoseRef.current = pose;
         lastPoseCountRef.current = 1;
       }
-if ((lastPoseCountRef.current < 2)) {
-        return;
-      } else {
+if ((lastPoseCountRef.current < 2)) return;
 const locked = lockedOrientationRef.current;
 if ((locked === null)) return;
 if ((pose === locked)) {
@@ -131,11 +125,8 @@ if ((pose === locked)) {
         setPendingTarget(pose);
         setShowSwitchButton(true);
       }
-}
-}
 });
 return () => removeListener?.();
-}
 }, [supported, setOrientation, options?.addDeviceOrientationListener]);
 
   return {

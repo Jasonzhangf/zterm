@@ -138,11 +138,8 @@ const mediaEpoch = typeof sample.mediaEpoch === 'number' && Number.isFinite(samp
     ? sample.mediaEpoch
     : null;
 const trackId = typeof sample.trackId === 'string' && sample.trackId.length > 0 ? sample.trackId : null;
-if ((mediaEpoch === null || trackId === null)) {
-    return null;
-  } else {
+if ((mediaEpoch === null || trackId === null)) return null;
 return `${mediaEpoch}|${trackId}`;
-}
 }
 
 export function useRemoteWindowQuality({
@@ -195,12 +192,10 @@ export function useRemoteWindowQuality({
   qualityApplyStateRef.current = qualityApplyState;
 
   const baseDesiredProfile = useMemo(() => {
-if ((workspaceAtlasTargets && target && bitrateTier)) {
-      return resolveWorkspaceVideoProfile({
+if ((workspaceAtlasTargets && target && bitrateTier)) return resolveWorkspaceVideoProfile({
         targets: workspaceAtlasTargets, target, bitrateTier, preference: videoPreference,
         network: networkQuality, policy: readStoredNetworkPolicy(), maxFrameRateFps, maxBitrateCapBps,
       });
-    } else {
 const effectiveTier: RemoteWindowBitrateTier | undefined = bitrateTier
       ? (videoPreference === 'smooth' ? 'smooth' : bitrateTier)
       : undefined;
@@ -235,7 +230,6 @@ if ((areaScaled)) {
 return {
       ...fpsBound,
     };
-}
 }
 }, [bitrateTier, maxBitrateCapBps, maxFrameRateFps, resolutionScale, target, videoPreference, workspaceAtlasTargets, networkQuality]);
 
@@ -282,9 +276,7 @@ const modeAdjusted = gameMode
           };
         })()
       : zoomAdjusted;
-if ((!visibilityPolicy || visibilityPolicy.deliveryMode === 'active')) {
-      return modeAdjusted.videoPaused ? { ...modeAdjusted, videoPaused: false } : modeAdjusted;
-    } else {
+if ((!visibilityPolicy || visibilityPolicy.deliveryMode === 'active')) return modeAdjusted.videoPaused ? { ...modeAdjusted, videoPaused: false } : modeAdjusted;
 return {
       ...modeAdjusted,
       maxFrameRateFps: visibilityPolicy.maxFrameRateCap !== null
@@ -295,7 +287,6 @@ return {
         : modeAdjusted.maxBitrateBps,
       videoPaused: visibilityPolicy.videoPaused,
     };
-}
 }, [baseDesiredProfile, gameMode, maxBitrateCapBps, target, zoomCaptureFactor, workspaceAtlasTargets, visibilityPolicy]);
   const desiredProfileRef = useRef(desiredProfile);
   const maxFrameRateFpsRef = useRef(maxFrameRateFps);
@@ -304,13 +295,10 @@ return {
 
   useEffect(() => {
 const connection = getRemoteWindowNetworkConnection();
-if ((!connection || typeof connection.addEventListener !== 'function')) {
-      return;
-    } else {
+if ((!connection || typeof connection.addEventListener !== 'function')) return;
 const handleNetworkChange = () => setNetworkQuality(readRemoteWindowNetworkQuality());
 connection.addEventListener('change', handleNetworkChange);
 return () => connection.removeEventListener('change', handleNetworkChange);
-}
 }, []);
 
   // Unknown/indecisive or non-applied outcomes must drop the in-progress
@@ -449,19 +437,14 @@ if ((adaptiveSkipSamplesRef.current > 0)) {
 }, [activeSessionId, maxBitrateCapBps, serverManagedAdaptive, streamId, target, targetId, videoPreference, resolutionScale, workspaceAtlasTargets]);
 
   const requestAcknowledgedQuality = useCallback((options: RemoteWindowQueuedQuality) => {
-if ((!updateStreamQuality || !mediaPlan)) {
-      return;
-    } else {
+if ((!updateStreamQuality || !mediaPlan)) return;
 const current = qualityApplyStateRef.current;
 if ((current.phase === 'requested')) {
-  if ((options.origin === 'adaptive')) {
-          return;
-        } else {
+  if ((options.origin === 'adaptive')) return;
   if ((current.qualityKey !== options.qualityKey)) {
           queuedLatestQualityRef.current = options;
         }
   return;
-  }
 }
 if ((hasRemoteWindowQualityKey(current, options.qualityKey))) return;
 {
@@ -497,9 +480,7 @@ if ((hasRemoteWindowQualityKey(current, options.qualityKey))) return;
           : options.videoProfile,
         ...(typeof audioEnabled === 'boolean' ? { audioEnabled } : {}),
       }).then((result) => {
-  if ((settled || !mountedRef.current || requestGenerationRef.current !== generation)) {
-          return;
-        } else {
+  if ((settled || !mountedRef.current || requestGenerationRef.current !== generation)) return;
   settled = true;
   activeRequestRef.current = null;
   const next = acceptRemoteWindowQualityResult(qualityApplyStateRef.current, result);
@@ -516,7 +497,6 @@ if ((hasRemoteWindowQualityKey(current, options.qualityKey))) return;
     return;
   }
   continueWithQueuedLatest();
-  }
   }).catch((error) => {
     if ((settled || !mountedRef.current || requestGenerationRef.current !== generation)) return;
   {
@@ -534,7 +514,6 @@ if ((hasRemoteWindowQualityKey(current, options.qualityKey))) return;
     continueWithQueuedLatest();
   }
   });
-}
 }
 }, [clearAdaptiveObservation, commitAppliedAdaptiveQuality, mediaPlan, updateStreamQuality]);
   requestQualityRef.current = requestAcknowledgedQuality;

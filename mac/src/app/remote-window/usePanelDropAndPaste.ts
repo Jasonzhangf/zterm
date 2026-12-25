@@ -46,16 +46,13 @@ export interface UsePanelDropAndPasteResult {
 
 function stripDataUrlPrefix(dataUrl: string): string {
 const commaIndex = dataUrl.indexOf(',');
-if ((commaIndex < 0)) { return ''; } else {
+if ((commaIndex < 0)) return '';
 const payload = dataUrl.slice(commaIndex + 1).trim();
 return payload;
 }
-}
 
 export async function readImageFileAsPngBase64(file: File | null | undefined): Promise<string> {
-if ((!file || file.size <= 0)) {
-    return '';
-  } else {
+if ((!file || file.size <= 0)) return '';
 return new Promise<string>((resolve) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -71,13 +68,11 @@ resolve(stripDataUrlPrefix(reader.result));
     reader.readAsDataURL(file);
   });
 }
-}
 
 function hasMimeType(types: Iterable<string> | ArrayLike<string> | null | undefined, target: string): boolean {
-if ((!types)) { return false; } else {
+if ((!types)) return false;
 const expected = target.toLowerCase();
 return Array.from(types).some((entry) => typeof entry === 'string' && entry.trim().toLowerCase() === expected);
-}
 }
 
 function isImageMime(mime: string | undefined): boolean {
@@ -89,11 +84,8 @@ if ((typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement))) re
 if ((target.dataset?.remoteImeInput === 'true')) return false;
 {
   const tagName = target.tagName.toLowerCase();
-  if ((tagName === 'input' || tagName === 'textarea')) {
-      return true;
-    } else {
+  if ((tagName === 'input' || tagName === 'textarea')) return true;
   return Boolean(target.isContentEditable);
-  }
 }
 }
 
@@ -165,9 +157,9 @@ export function usePanelDropAndPaste({
   }, [disabled, resetDragState]);
 
   const onDragEnter = useCallback((event: ReactDragEvent<HTMLElement>) => {
-if ((disabled)) { return; } else {
+if ((disabled)) return;
 const dataTransfer = event.dataTransfer;
-if ((!dataTransfer)) { return; } else {
+if ((!dataTransfer)) return;
 const action = classifyPanelDragTypes(dataTransfer.types, dataTransfer.items);
 if ((action === 'paste-image' && !imageAllowed)) return;
 if ((!shouldShowPanelDropOverlay(action))) return;
@@ -175,14 +167,12 @@ event.preventDefault();
 dragDepthRef.current += 1;
 setDragAction(action);
 setDragActive(true);
-}
-}
 }, [disabled, imageAllowed]);
 
   const onDragOver = useCallback((event: ReactDragEvent<HTMLElement>) => {
-if ((disabled)) { return; } else {
+if ((disabled)) return;
 const dataTransfer = event.dataTransfer;
-if ((!dataTransfer)) { return; } else {
+if ((!dataTransfer)) return;
 const action = classifyPanelDragTypes(dataTransfer.types, dataTransfer.items);
 if ((action === 'paste-image' && !imageAllowed)) return;
 if ((!shouldShowPanelDropOverlay(action))) return;
@@ -190,8 +180,6 @@ event.preventDefault();
 dataTransfer.dropEffect = 'copy';
 setDragAction((prev) => (prev === action ? prev : action));
 setDragActive((prev) => (prev ? prev : true));
-}
-}
 }, [disabled, imageAllowed]);
 
   const onDragLeave = useCallback((_event: ReactDragEvent<HTMLElement>) => {
@@ -205,7 +193,7 @@ if ((dragDepthRef.current === 0)) {
 
   const onDrop = useCallback((event: ReactDragEvent<HTMLElement>) => {
 resetDragState();
-if ((disabled)) { return; } else {
+if ((disabled)) return;
 const dataTransfer = event.dataTransfer;
 if ((!dataTransfer)) return;
 if ((hasMimeType(dataTransfer.types, ZTERM_PANE_TAB_MIME))) return;
@@ -213,9 +201,7 @@ if ((hasMimeType(dataTransfer.types, ZTERM_PANE_TAB_MIME))) return;
   const rawTransfer = dataTransfer.getData(ZTERM_TRANSFER_ITEM_MIME);
   const transferPayload = parseTransferDropPayload(rawTransfer);
   if ((transferPayload)) {
-  if ((transferPayload.kind === 'image' && !imageAllowed)) {
-          return;
-        } else {
+  if ((transferPayload.kind === 'image' && !imageAllowed)) return;
   event.preventDefault();
   event.stopPropagation();
   onFocusTarget?.();
@@ -227,13 +213,10 @@ if ((hasMimeType(dataTransfer.types, ZTERM_PANE_TAB_MIME))) return;
           void onDeliverHubFile?.(transferPayload.itemId, transferPayload.fileName);
         } } }
   return;
-  }
   } else {
   const { imageFile, nonImageFile } = findFilesByKind(dataTransfer.items, dataTransfer.files);
     if ((imageFile)) {
-    if ((!imageAllowed)) {
-            return;
-          } else {
+    if ((!imageAllowed)) return;
     event.preventDefault();
     event.stopPropagation();
     onFocusTarget?.();
@@ -243,7 +226,6 @@ if ((hasMimeType(dataTransfer.types, ZTERM_PANE_TAB_MIME))) return;
             }
           });
     return;
-    }
   }
   if ((nonImageFile)) {
     event.preventDefault();
@@ -263,7 +245,6 @@ if ((hasMimeType(dataTransfer.types, ZTERM_PANE_TAB_MIME))) return;
   }
   }
 }
-}
 }, [
     disabled,
     imageAllowed,
@@ -280,12 +261,10 @@ if ((disabled || event.defaultPrevented)) return;
 if ((isLocalNonImeEditableTarget(event.target))) return;
 {
   const clipboardData = event.clipboardData;
-  if ((!clipboardData)) { return; } else {
+  if ((!clipboardData)) return;
   const { imageFile, nonImageFile } = findFilesByKind(clipboardData.items, clipboardData.files);
     if ((imageFile)) {
-    if ((!imageAllowed)) {
-            return;
-          } else {
+    if ((!imageAllowed)) return;
     event.preventDefault();
     onFocusTarget?.();
     void readImageFileAsPngBase64(imageFile).then((base64) => {
@@ -294,7 +273,6 @@ if ((isLocalNonImeEditableTarget(event.target))) return;
             }
           });
     return;
-    }
   }
   if ((nonImageFile)) {
     event.preventDefault();
@@ -309,7 +287,6 @@ if ((isLocalNonImeEditableTarget(event.target))) return;
           onFocusTarget?.();
           void onDeliverText?.(plainText);
         }
-  }
   }
 }
 }, [disabled, imageAllowed, onDeliverExternalFile, onDeliverImage, onDeliverText, onFocusTarget]);

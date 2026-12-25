@@ -305,14 +305,13 @@ setLocalRemoteWindowShortcuts(writeStoredRemoteWindowShortcutActions(sorted));
     shortcutActions,
     (action) => action.id,
     (left, right) => {
-if ((left.row !== right.row)) { return SHORTCUT_ROW_ORDER.indexOf(left.row) - SHORTCUT_ROW_ORDER.indexOf(right.row); } else {
+if ((left.row !== right.row)) return SHORTCUT_ROW_ORDER.indexOf(left.row) - SHORTCUT_ROW_ORDER.indexOf(right.row);
 if ((shortcutSmartSort && shortcutFrequencyMap)) {
         const liveFrequencyMap = shortcutFrequencyMap!;
         const diff = (liveFrequencyMap[right.id] || 0) - (liveFrequencyMap[left.id] || 0);
         if ((diff !== 0)) { return diff; }
       }
 return left.order - right.order;
-}
 },
     shortcutSmartSort ? 'smart' : 'manual',
   );
@@ -468,18 +467,17 @@ onSessionDraftSend?.(payload);
   }, [shellMode]);
 
   useEffect(() => {
-if ((!floatingMenuOpen || typeof document === "undefined")) { return; } else {
+if ((!floatingMenuOpen || typeof document === "undefined")) return;
 const closeIfOutside = (event: PointerEvent | MouseEvent | TouchEvent) => {
       const target = event.target as Node | null;
       if ((target && !floatingPanelRef.current?.contains(target))) { setFloatingMenuOpen(false); }
     };
 document.addEventListener("pointerdown", closeIfOutside, true);
 return () => document.removeEventListener("pointerdown", closeIfOutside, true);
-}
 }, [floatingMenuOpen]);
 
   useEffect(() => {
-if ((typeof window === "undefined")) { return; } else {
+if ((typeof window === "undefined")) return;
 const syncLandscape = () => setLandscape(resolveTerminalOrientation() === "landscape");
 syncLandscape();
 window.addEventListener("resize", syncLandscape);
@@ -488,11 +486,10 @@ return () => {
       window.removeEventListener("resize", syncLandscape);
       window.visualViewport?.removeEventListener("resize", syncLandscape);
     };
-}
 }, []);
 
   useEffect(() => {
-if ((typeof window === "undefined")) { return; } else {
+if ((typeof window === "undefined")) return;
 const syncOverlayViewportMetrics = () => {
       const nextMetrics = resolveOverlayViewportMetrics(keyboardInsetPx);
       setOverlayViewportMetrics((current) =>
@@ -510,7 +507,6 @@ return () => {
       window.visualViewport?.removeEventListener("resize", syncOverlayViewportMetrics);
       window.visualViewport?.removeEventListener("scroll", syncOverlayViewportMetrics);
     };
-}
 }, [keyboardInsetPx]);
 
   useEffect(() => () => {
@@ -590,7 +586,7 @@ return () => {
 
   useEffect(() => {
 const host = rootRef.current;
-if ((!host)) { return; } else {
+if ((!host)) return;
 const syncHeight = () => {
 if ((shellCollapsed)) {
   onMeasuredHeightChange?.(0);
@@ -606,7 +602,6 @@ return () => {
       observer?.disconnect();
       window.removeEventListener("resize", syncHeight);
     };
-}
 }, [keyboardInsetPx, keyboardVisible, onMeasuredHeightChange, shellCollapsed]);
 
   const blockShellEvent = (event: React.SyntheticEvent<HTMLElement>) => {

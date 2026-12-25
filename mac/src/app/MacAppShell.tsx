@@ -285,9 +285,7 @@ targets.push(target);
   return targets;
 }
 function recordAlphaP0RuntimeEnsureDecision(target: MacRuntimeEnsureTarget, connect: boolean) {
-if ((typeof window === 'undefined')) {
-    return;
-  } else {
+if ((typeof window === 'undefined')) return;
 const smoke = (window as any).__ztermAlphaSmoke;
 if ((!smoke || typeof smoke !== 'object')) return;
 {
@@ -307,20 +305,16 @@ if ((!smoke || typeof smoke !== 'object')) return;
   smoke.runtimeEnsureCalls = calls;
 }
 }
-}
 function resolveWorkbenchOpenSessionKeys(workbench: MacWorkbenchState, hosts: Host[]) {
   const sessionKeys = new Set<string>();
   workbench.workspace.panes.forEach((pane) => {
     pane.tabs.forEach((tab) => {
-if ((tab.kind !== 'connection')) {
-        return;
-      } else {
+if ((tab.kind !== 'connection')) return;
 const target = resolveTabTarget(tab, hosts);
 if ((!target)) return;
 {
   const serverId = buildBridgeServerPresetIdentityId(target.bridgeHost, target.bridgePort, (target as Host).daemonHostId || (target as Host).relayHostId);
   sessionKeys.add(buildMacServerDirectorySessionKey(serverId, target.sessionName));
-}
 }
 });
   });
@@ -335,16 +329,10 @@ function createInitialWorkbenchForWindow(
   hosts: Host[],
   injected?: MacWorkbenchState,
 ): MacWorkbenchState {
-if ((injected)) {
-    return injected;
-  } else {
+if ((injected)) return injected;
 const store = createBrowserWorkspaceStore();
-if ((!store)) {
-    return createInitialWorkbenchState();
-  } else {
+if ((!store)) return createInitialWorkbenchState();
 return createWorkbenchStateFromWorkspaceRecord(store.load(windowId), hosts);
-}
-}
 }
 const MAC_APP_TABS_LAYOUT_PREFIX = 'zterm:mac-app-tabs-layout:v1:';
 const MAC_APP_TABS_LAST_SESSION_KEY = `${MAC_APP_TABS_LAYOUT_PREFIX}last-session`;
@@ -360,17 +348,15 @@ function createMacAppTabsLayoutCell(windowId: string) {
       key: `${MAC_APP_TABS_LAYOUT_PREFIX}${windowId}`,
       fallback: null as { appTabs: MacWorkbenchState['appTabs']; activeAppTabId?: string } | null,
       parse: (raw) => {
-if ((!raw)) { return null; } else {
+if ((!raw)) return null;
 return restoreMacSessionTwoLayer(JSON.parse(raw));
-}
 },
       serialize: (value) => {
-if ((!value?.appTabs?.length)) { return null; } else {
+if ((!value?.appTabs?.length)) return null;
 return JSON.stringify(serializeMacSessionTwoLayer({
           appTabs: value.appTabs,
           activeAppTabId: value.activeAppTabId,
         }));
-}
 },
     },
   }).layout;
@@ -509,7 +495,7 @@ if ((payload?.windowId !== windowId)) return;
   if ((preset === 'single')) {
   const activePane = current.workspace.panes.find((p) => p.id === current.workspace.activePaneId)
               ?? current.workspace.panes[0];
-  if ((!activePane || current.workspace.panes.length <= 1)) { return current; } else {
+  if ((!activePane || current.workspace.panes.length <= 1)) return current;
   return {
               ...current,
               workspace: {
@@ -519,7 +505,6 @@ if ((payload?.windowId !== windowId)) return;
                 splitTree: { kind: 'pane', paneId: activePane.id },
               },
             };
-  }
   } else {
   return applyInitialDisplayPaneLayout(current, preset);
   }
@@ -813,7 +798,7 @@ const [serverRefreshStates, setServerRefreshStates] = useState<Record<string, Ma
 const [healthMediaAvailableByServerId, setHealthMediaAvailableByServerId] = useState<Record<string, boolean>>({});
 const [localSelfIdentity, setLocalSelfIdentity] = useState<MacLocalHostIdentity | null>(null);
 useEffect(() => {
-if ((typeof window === 'undefined')) { return undefined; } else {
+if ((typeof window === 'undefined')) return undefined;
 if ((!hasClearedLegacySharedGroupLayouts())) { clearLegacySharedGroupLayouts(); }
 let cancelled = false;
 void fetchMacLocalDaemonIdentity(1200).then((identity) => {
@@ -824,7 +809,6 @@ void fetchMacLocalDaemonIdentity(1200).then((identity) => {
 return () => {
       cancelled = true;
     };
-}
 }, []);
 const [, setRuntimeEnsureRevision] = useState(0);
 useEffect(() => {
@@ -848,9 +832,7 @@ if ((!report)) return;
 {
   const panes: MacWindowPaneSummaryInfo[] = workbench.workspace.panes.map((pane, index) => {
   const tab = pane.tabs.find((t) => t.id === pane.activeTabId) ?? pane.tabs[0];
-  if ((!tab)) {
-          return { paneId: pane.id, tabId: '', kind: 'empty', title: `分屏 ${index + 1}` };
-        } else {
+  if ((!tab)) return { paneId: pane.id, tabId: '', kind: 'empty', title: `分屏 ${index + 1}` };
   const resolvedHost = tab.persistedHostId ? hosts.find((h) => h.id === tab.persistedHostId) : undefined;
   const hostName = resolvedHost?.name || tab.draftTarget?.name || resolvedHost?.bridgeHost || tab.draftTarget?.bridgeHost;
   const bridgeHost = resolvedHost?.bridgeHost || tab.draftTarget?.bridgeHost;
@@ -867,7 +849,6 @@ if ((!report)) return;
           ...(tab.remoteStreamTargetId ? { targetLabel: tab.remoteStreamTargetId } : {}),
           streamActive: tab.kind === 'remote-stream',
         };
-  }
   });
   const activeAppTab = appTabView.appTabs.find((t) => t.id === appTabView.activeAppTabId);
   const layoutPreset =
@@ -915,11 +896,11 @@ const healthProbeKeySig = useMemo(
     [serverDirectoryProjection.servers],
   );
 useEffect(() => {
-if ((typeof window === 'undefined' || typeof fetch !== 'function' || !healthProbeKeySig)) { return undefined; } else {
+if ((typeof window === 'undefined' || typeof fetch !== 'function' || !healthProbeKeySig)) return undefined;
 const probeTargets = serverDirectoryServersRef.current.filter(
       (server) => server.isOnline && Boolean(server.targetHost?.trim()),
     );
-if ((probeTargets.length === 0)) { return undefined; } else {
+if ((probeTargets.length === 0)) return undefined;
 let cancelled = false;
 const probeAll = async () => {
 const updates: Record<string, boolean> = {};
@@ -953,8 +934,6 @@ void probeAll();
 return () => {
       cancelled = true;
     };
-}
-}
 }, [healthProbeKeySig]);
 useEffect(() => {
     const off = (window as unknown as { ztermMac?: { menu?: { onNewTab?: (cb: () => void) => () => void } } })
@@ -964,16 +943,15 @@ useEffect(() => {
     return () => { off?.(); };
   }, []);
 useEffect(() => {
-if ((!appTabMenu)) { return; } else {
+if ((!appTabMenu)) return;
 const dismiss = () => setAppTabMenu(null);
 window.addEventListener('pointerdown', dismiss);
 return () => window.removeEventListener('pointerdown', dismiss);
-}
 }, [appTabMenu]);
 useEffect(() => {
-if ((!props.initialFloating)) { return; } else {
+if ((!props.initialFloating)) return;
 const fetchPayload = window.ztermMac?.windowManager?.getFloatingPayload;
-if ((!fetchPayload)) { return; } else {
+if ((!fetchPayload)) return;
 let active = true;
 void fetchPayload(windowId).then((res) => {
 if ((!active || !res?.ok || !res.payload?.tab)) return;
@@ -995,53 +973,41 @@ if ((!active || !res?.ok || !res.payload?.tab)) return;
     ? (restoredLayout.appTabs.find((t) => t.id === restoredLayout.activeAppTabId) ?? restoredLayout.appTabs[0]!)
     : null;
   setWorkbench((current) => {
-  if (restoredActiveTab) {
-    return {
+  if (restoredActiveTab) return {
       ...current,
       workspace: restoredActiveTab.workspace,
       paneTreeRoot: restoredActiveTab.paneTreeRoot,
       appTabs: restoredLayout!.appTabs,
       activeAppTabId: restoredActiveTab.id,
     };
-  } else {
   const firstPane = current.workspace.panes[0];
-  if ((!firstPane)) { return current; } else {
+  if ((!firstPane)) return current;
   return setPaneContentTab(current, firstPane.id, detachedTab);
-  }
-  }
   });
 }
 });
 return () => { active = false; };
-}
-}
 }, [props.initialFloating, windowId]);
 const hostsRef = useRef(hosts);
 hostsRef.current = hosts;
 const flushWorkbenchPersistence = useCallback((snapshotWorkbench: MacWorkbenchState = workbenchRef.current, force = false) => {
-  if ((props.__initialWorkbench)) {
-    return;
-  } else {
-    const store = workspaceStoreRef.current;
-    if ((!store)) {
-      return;
-    } else {
-      const isFloating = Boolean(props.initialFloating);
-      const hasNonEmpty = hasAnyNonEmptyWorkbenchTab(ensureAppTabs(snapshotWorkbench).appTabs);
-            if ((isFloating && !hasNonEmpty)) return;
-      {
-        const previousRecord = store.load(windowId);
-        store.save(createWorkspaceRecordFromWorkbenchState(snapshotWorkbench, {
-          windowId,
-          hosts: hostsRef.current,
-          previousRecord,
-        }));
-        saveMacAppTabsLayout(windowId, snapshotWorkbench, {
-          ...(isFloating ? { updateLastSession: false } : {}),
-          ...(force ? { force: true } : {}),
-        });
-      }
-    }
+  if ((props.__initialWorkbench)) return;
+  const store = workspaceStoreRef.current;
+  if ((!store)) return;
+  const isFloating = Boolean(props.initialFloating);
+  const hasNonEmpty = hasAnyNonEmptyWorkbenchTab(ensureAppTabs(snapshotWorkbench).appTabs);
+        if ((isFloating && !hasNonEmpty)) return;
+  {
+    const previousRecord = store.load(windowId);
+    store.save(createWorkspaceRecordFromWorkbenchState(snapshotWorkbench, {
+      windowId,
+      hosts: hostsRef.current,
+      previousRecord,
+    }));
+    saveMacAppTabsLayout(windowId, snapshotWorkbench, {
+      ...(isFloating ? { updateLastSession: false } : {}),
+      ...(force ? { force: true } : {}),
+    });
   }
 }, [props.__initialWorkbench, props.initialFloating, windowId]);
 useEffect(() => {
@@ -1191,9 +1157,7 @@ setWorkbench((current) => openRemoteStreamAsAppTab(current, target, hosts, persi
 };
 const handleBindPaneHost = (paneId: string, host: Host, mode: MacBindPaneHostMode) => {
 const normalized = normalizeBindPaneHostMode(mode);
-if ((normalized !== 'tui' && isSelfOrLoopbackHost(host, localSelfIdentity))) {
-      throw new Error('不允许本机回环串流自己，请选择其他在线机器');
-    } else {
+if ((normalized !== 'tui' && isSelfOrLoopbackHost(host, localSelfIdentity))) throw new Error('不允许本机回环串流自己，请选择其他在线机器');
 const target = toEditableHost(host);
 const persisted = rememberTarget(target);
 if ((persisted?.ok === false)) throw persisted.error;
@@ -1212,13 +1176,10 @@ setWorkbench((current) => {
       const focused = { ...current, workspace: { ...current.workspace, activePaneId: paneId } };
       return openConnectionInWorkbench(focused, target, { persistedHostId: host.id, append: false });
     });
-}
 };
 const handleSplitAndBindPaneHost = (paneId: string, host: Host, mode: MacBindPaneHostMode) => {
 const normalized = normalizeBindPaneHostMode(mode);
-if ((normalized !== 'tui' && isSelfOrLoopbackHost(host, localSelfIdentity))) {
-      throw new Error('不允许本机回环串流自己，请选择其他在线机器');
-    } else {
+if ((normalized !== 'tui' && isSelfOrLoopbackHost(host, localSelfIdentity))) throw new Error('不允许本机回环串流自己，请选择其他在线机器');
 const target = toEditableHost(host);
 const persisted = rememberTarget(target);
 if ((persisted?.ok === false)) throw persisted.error;
@@ -1234,7 +1195,6 @@ if ((persisted?.ok === false)) throw persisted.error;
         return setPaneContentTab(afterSplit, afterSplit.workspace.activePaneId, nextTab);
       });
 }
-}
 };
 const resolveHostForServer = (server: (typeof serverDirectoryProjection.servers)[number]): Host => {
 const matched = hosts.find(
@@ -1243,7 +1203,7 @@ const matched = hosts.find(
         || h.id === server.id
         || (server.targetHost && h.bridgeHost === server.targetHost && h.bridgePort === server.targetPort),
     );
-if ((matched)) { return matched; } else {
+if ((matched)) return matched;
 return {
       id: server.primaryHostId ?? server.id,
       createdAt: 0,
@@ -1265,7 +1225,6 @@ return {
       signalUrl: server.signalUrl,
       transportMode: server.transportMode,
     };
-}
 };
 const runMacUpdateCheck = useCallback(async (manual = false) => {
 const updater = (window.ztermMac as {
@@ -1401,12 +1360,11 @@ const [layoutSyncBusy, setLayoutSyncBusy] = useState(false);
 const [layoutSyncMessage, setLayoutSyncMessage] = useState<string | null>(null);
 const [pendingLayoutConflict, setPendingLayoutConflict] = useState<MacLayoutSyncConflictPrompt | null>(null);
 const createSyncClient = () => {
-if ((!relayAccount?.relayBaseUrl || !relayAccount?.accessToken)) { return null; } else {
+if ((!relayAccount?.relayBaseUrl || !relayAccount?.accessToken)) return null;
 return new RelayLayoutSyncClient({
       relayBaseUrl: relayAccount.relayBaseUrl,
       accessToken: relayAccount.accessToken,
     });
-}
 };
 const serverDirectoryServersRef = useRef(serverDirectoryProjection.servers);
 serverDirectoryServersRef.current = serverDirectoryProjection.servers;
@@ -1443,17 +1401,15 @@ const resolveProbeHost = (host: Host): string | null => {
 const candidates = [host.tailscaleHost?.trim(), host.bridgeHost?.trim()].filter(
         (v): v is string => Boolean(v),
       );
-if ((candidates.length === 0)) { return null; } else {
+if ((candidates.length === 0)) return null;
 const reachable = candidates.find((ip) => reachability.get(ip.toLowerCase())?.ok === true);
 if ((reachable)) return reachable;
 if ((host.tailscaleHost?.trim())) return host.tailscaleHost.trim();
 {
   const first = candidates[0]!;
   const obs = reachability.get(first.toLowerCase());
-  if ((!manual && obs && !obs.ok)) { return null; } else {
+  if ((!manual && obs && !obs.ok)) return null;
   return first;
-  }
-}
 }
 };
 const isLocalOrTailscale = (ip: string) =>
@@ -1647,7 +1603,7 @@ try {
 existingLocal =
               layoutProfiles.find((p) => p.syncBinding?.cloudId === cloud.id)
               ?? layoutProfiles.find((p) => p.name.trim().toLowerCase() === cloud.name.trim().toLowerCase());
-if ((!existingLocal)) { return null; } else {
+if ((!existingLocal)) return null;
 let localHash: string | undefined;
 try {
               const localDraft = macLayoutProfileToSyncedDraft(existingLocal, hosts);
@@ -1662,7 +1618,6 @@ return {
               localHash,
               binding: existingLocal.syncBinding,
             };
-}
 },
         },
       );
@@ -1771,9 +1726,8 @@ const handleSharedWorkspace = async (action: 'save' | 'restore') => {
       }
       setRestoringSharedWorkspace(true);
       const restored = await restoreMacWorkbenchProfile(profile!, hosts, () => {
-if ((!window.ztermMac?.localTmux)) { throw new Error('Local tmux is unavailable.'); } else {
+if ((!window.ztermMac?.localTmux)) throw new Error('Local tmux is unavailable.');
 return window.ztermMac.localTmux.listSessions();
-}
 });
       if ((workbenchRef.current !== workbench)) { throw new Error('当前工作台在恢复期间已更改。'); }
       const next = { ...workbench, ...restored };
@@ -1787,7 +1741,7 @@ return window.ztermMac.localTmux.listSessions();
   };
 const handleRestoreLayoutProfile = (profileId: string) => {
 const target = layoutProfiles.find((p) => p.id === profileId);
-if ((!target)) { return; } else {
+if ((!target)) return;
 const floatingAppTabs = target.appTabs.filter((tab) => tab.floating === true);
 const dockedAppTabs = target.appTabs.filter((tab) => tab.floating !== true);
 const mainAppTabs = dockedAppTabs.length > 0 ? dockedAppTabs : target.appTabs;
@@ -1838,7 +1792,6 @@ if ((shouldUnpauseAllOnLocalProfileRestore(true))) {
         setStartupRestoreItems([]);
       } } }
 }
-}
 };
 const handleUpdatePreferences = (next: MacAppPreferences) => {
     setAppPreferences(next);
@@ -1861,11 +1814,10 @@ const handleConfirmStartupRestore = (selectedTabIds: Set<string>, rememberAsDefa
   };
 const handleResumePausedTab = (tabId: string) => {
     setPausedTabIds((prev) => {
-if ((!prev.has(tabId))) { return prev; } else {
+if ((!prev.has(tabId))) return prev;
 const next = new Set(prev);
 next.delete(tabId);
 return next;
-}
 });
   };
 const handleLaunchTui = (serverId: string) => {
@@ -1875,7 +1827,7 @@ const handleLaunchTui = (serverId: string) => {
   };
 const handleLaunchStream = (serverId: string) => {
 const server = serverDirectoryProjection.servers.find((item) => item.id === serverId);
-if ((!server)) { return; } else {
+if ((!server)) return;
 const host = hosts.find((h) => h.id === server.id || h.bridgeHost === parseEndpointHost(server.endpointLabel));
 if ((host)) {
   openUnifiedRemoteStream({
@@ -1906,7 +1858,6 @@ openUnifiedRemoteStream({
       signalUrl: server.signalUrl,
       transportMode: server.transportMode,
     }, server.primaryHostId ?? server.id);
-}
 };
 const handleRefreshServerDirectoryServer = (serverId: string) => {
 const server = serverDirectoryProjection.servers.find((item) => item.id === serverId);
@@ -2064,9 +2015,7 @@ const saveAction = decideMacShellDraftSaveRoute(MAC_SHELL_DRAFT_SAVE_ROUTE_TABLE
         connectAfterSave: Boolean(connectAfterSave),
       },
     );
-if ((saveAction === 'reject-missing-endpoint')) {
-      return;
-    } else {
+if ((saveAction === 'reject-missing-endpoint')) return;
 rememberTarget(normalized);
 if ((saveAction === 'update-host-and-open-connection' && editingHostId)) {
   updateHost(editingHostId, normalized);
@@ -2085,7 +2034,6 @@ if ((saveAction === 'update-host-and-close-launcher' && editingHostId)) {
     return;
   }
   setWorkbench((current) => setLauncherOpen(current, false));
-}
 }
 };
 const handleFloatPane = useCallback((paneId: string, info: {
@@ -2124,7 +2072,7 @@ const handleCommitMultiPaneBatch = useCallback((
   }, []);
 const handleOpenCloudLayoutInCurrentTab = useCallback((cloudId: string) => {
 const group = cloudLayouts.find((item) => item.id === cloudId);
-if ((!group)) { return; } else {
+if ((!group)) return;
 const profile = syncedGroupToMacLayoutProfile(group, hosts);
 const targetTab = profile.appTabs[0];
 if ((!targetTab)) return;
@@ -2144,7 +2092,6 @@ setWorkbench((current) => {
         launcherOpen: false,
       };
     });
-}
 }, [cloudLayouts, hosts]);
 const handleOpenHostSession = useCallback((host: Host, sessionName: string) => {
     const target = { ...toEditableHost(host), sessionName };
@@ -2162,9 +2109,7 @@ const shellLayout = resolveUiSurfaceLayout({
         ? 'floating'
         : 'normal',
 });
-if ((!isLoaded)) {
-    return <div className="mac-shell-loading">Loading workspace…</div>;
-  } else {
+if ((!isLoaded)) return <div className="mac-shell-loading">Loading workspace…</div>;
 return (
     <div
       className="mac-shell-root"
@@ -2577,9 +2522,8 @@ const onlineServer = serverDirectoryProjection.servers.find(
                 (s) => s.id === serverDirectoryProjection.selectedServerId,
               ) ?? serverDirectoryProjection.servers.find((s) => s.sessions.length > 0)
                 ?? serverDirectoryProjection.servers[0];
-if ((!onlineServer)) { return hosts[0] ?? null; } else {
+if ((!onlineServer)) return hosts[0] ?? null;
 return hosts.find((h) => h.id === onlineServer.id || h.bridgeHost === parseEndpointHost(onlineServer.endpointLabel)) ?? hosts[0] ?? null;
-}
 })()}
             platform={platform}
             splitVisible={splitVisible}
@@ -2696,14 +2640,14 @@ return hosts.find((h) => h.id === onlineServer.id || h.bridgeHost === parseEndpo
                 const otaActionHandlers: Partial<Record<string, () => void>> = {
                   check: () => { void runMacUpdateCheck(true); },
                   downloadAndInstall: () => {
-if ((!macOtaMemory.packageUrl)) { return; } else {
+if ((!macOtaMemory.packageUrl)) return;
 const updater = (window.ztermMac as {
                       appUpdate?: {
                         installUpdate: (url: string) => Promise<{ ok: boolean; error?: string }>;
                         onProgress?: (listener: (p: MacOtaProgressSample) => void) => () => void;
                       };
                     } | undefined)?.appUpdate;
-if ((!updater)) { return; } else {
+if ((!updater)) return;
 const startRes = applyAppUpdateOtaEvent(macOtaMemory, { type: 'DOWNLOAD_START' }, { nowMs: Date.now() });
 if ((startRes.refusedReason)) return;
 {
@@ -2752,8 +2696,6 @@ if ((startRes.refusedReason)) return;
                         const msg = err instanceof Error ? err.message : String(err);
                         setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, { type: 'FAIL', message: msg }, { nowMs: Date.now() }).memory);
                       });
-}
-}
 }
 },
                 };
@@ -2839,8 +2781,7 @@ if ((startRes.refusedReason)) return;
       />
       {(() => {
 const activeRuntime = activeRuntimeKey ? runtimeRegistry.getRuntime(activeRuntimeKey) : null;
-if ((fileBrowserOpen && activeRuntime)) {
-          return (
+if ((fileBrowserOpen && activeRuntime)) return (
             <FileTransferSheet
               open
               remoteCwd=""
@@ -2849,14 +2790,12 @@ if ((fileBrowserOpen && activeRuntime)) {
               onFileTransferMessage={(handler) => activeRuntime.onServerMessage?.((msg) => handler(msg)) ?? activeRuntime.onFileTransferMessage(handler)}
             />
           );
-        } else {
 return (
           <MacFileBrowserPanel
             open={fileBrowserOpen}
             onClose={() => setFileBrowserOpen(false)}
           />
         );
-}
 })()}
       <UnifiedTransferHubDrawer
         open={transferHubOpen}
@@ -2891,7 +2830,7 @@ return true;
 }}
         onDeliverFile={(item) => {
 const handler = getActivePaneDelivery();
-if ((!handler)) { return false; } else {
+if ((!handler)) return false;
 void (async () => {
   const fileHubApi = typeof window !== 'undefined' ? window.ztermMac?.fileHub : undefined;
   const fetched = fileHubApi?.fetchForDelivery
@@ -2917,7 +2856,6 @@ void (async () => {
   });
 })();
 return true;
-}
 }}
       />
       <MacRelayLoginModal
@@ -3060,5 +2998,4 @@ syncRelayHosts(next);
       ) : null}
     </div>
   );
-}
 }

@@ -509,12 +509,11 @@ setReceiverDecodedCommit(null);
     workspace: workspacePane, workspaceSlotId, candidate: workspaceCandidate, focused: workspaceFocused, blocked: navigation?.blocked,
     session: activeSessionId, state, focus: dualStreamSwitch, atlas: workspaceAtlasTargetIds, requested: workspaceAtlasFocus, slot: focusedWindowSlot?.windowId, transportReady: sessionTransportReady, appForegroundActive,
     onRecoverStream: (deadId, target) => {
-if ((recoveredFocusStreamRef.current === deadId || state.phase !== 'targetLocked' || state.streamId !== deadId || state.streamHandoff !== null)) { return false; } else {
+if ((recoveredFocusStreamRef.current === deadId || state.phase !== 'targetLocked' || state.streamId !== deadId || state.streamHandoff !== null)) return false;
 recoveredFocusStreamRef.current = deadId;
 runtimeStatus.scheduleBackgroundReconnectMessage('网络重连中…');
 startSelectedTargetRef.current?.(target, state.targets, streamRequestEpochRef.current);
 return true;
-}
 },
   });
   const focusPending = authority.pending;

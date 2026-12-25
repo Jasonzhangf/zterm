@@ -135,9 +135,7 @@ try {
 
   const startImagePicker = useCallback((clipboardOnly: boolean) => {
 const input = imageInputRef.current;
-if ((!input)) {
-      return;
-    } else {
+if ((!input)) return;
 clipboardImageModeRef.current = clipboardOnly;
 if ((Capacitor.isNativePlatform() && isPickedImageUriReadSupported())) {
   if ((keyboardVisible)) {
@@ -181,7 +179,6 @@ if ((Capacitor.isNativePlatform() && isPickedImageUriReadSupported())) {
         void Keyboard.hide().catch(() => {});
       }
 }
-}
 }, [imageInputRef, keyboardVisible, sendImageFiles, showToast]);
 
   const handleImagePickerButtonClick = useCallback(() => {
@@ -194,9 +191,7 @@ const clipboardOnly = clipboardImageModeRef.current;
 clipboardImageModeRef.current = false;
 const selectedFiles = Array.from(event.target.files || []);
 event.currentTarget.value = "";
-if ((selectedFiles.length === 0)) {
-        return;
-      } else {
+if ((selectedFiles.length === 0)) return;
 const imageFiles = selectedFiles.filter((file) =>
         (file.type || "").startsWith("image/"),
       );
@@ -205,7 +200,6 @@ if ((imageFiles.length === 0)) {
   return;
 }
 void sendImageFiles(imageFiles, clipboardOnly ? { clipboardOnly: true } : undefined);
-}
 },
     [sendImageFiles, showToast],
   );

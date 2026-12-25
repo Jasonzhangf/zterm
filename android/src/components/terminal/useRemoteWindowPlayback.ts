@@ -427,9 +427,7 @@ requestPlayback(binding.stream, binding.epoch, binding.track);
 
   const requestOverviewPlayback = useCallback(() => {
 const overviewVideo = overviewVideoElementRef.current;
-if ((!overviewVideo || !overviewMediaStream)) {
-      return;
-    } else {
+if ((!overviewVideo || !overviewMediaStream)) return;
 const epoch = ++overviewEpochRef.current;
 cancelOverviewFrameCallback();
 const track = overviewMediaStream.getVideoTracks?.()[0] || null;
@@ -464,7 +462,7 @@ if ((typeof requestFrame !== 'function')) {
 }
 {
   const onOverviewFrame = (_now: number, metadata: unknown) => {
-  if ((!isCurrentOverviewPlayback())) { return; } else {
+  if ((!isCurrentOverviewPlayback())) return;
   if ((overviewFrameCallbackRef.current?.video === overviewVideo)) {
           overviewFrameCallbackRef.current = null;
         }
@@ -494,7 +492,6 @@ if ((typeof requestFrame !== 'function')) {
             };
           }
   }
-  }
   };
   overviewFrameCallbackRef.current = {
         video: overviewVideo,
@@ -509,7 +506,6 @@ if ((typeof requestFrame !== 'function')) {
           );
   });
       }
-}
 }
 }, [
     acceptFrame,

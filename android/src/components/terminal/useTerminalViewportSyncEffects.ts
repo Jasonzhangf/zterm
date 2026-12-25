@@ -121,9 +121,7 @@ export function useTerminalViewportSyncEffects(
 
   useEffect(() => {
 const host = containerRef.current;
-if ((!host || !copyModeActive)) {
-      return;
-    } else {
+if ((!host || !copyModeActive)) return;
 const suppressNativeMenu = (event: Event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -135,7 +133,6 @@ return () => {
       host.removeEventListener('contextmenu', suppressNativeMenu, options);
       host.removeEventListener('selectstart', suppressNativeMenu, options);
     };
-}
 }, [containerRef, copyModeActive]);
 
   useEffect(() => {
@@ -296,17 +293,13 @@ syncFollowScrollToAnchor();
 
   useEffect(() => {
 const host = containerRef.current;
-if ((!host)) {
-      return;
-    } else {
+if ((!host)) return;
 if ((widthMode !== 'mirror-fixed'
       || mirrorFixedZoomPanRef.current.visualScale >= 1)) {
       runViewportRefreshRef.current();
     }
 const scheduleResizeRefresh = () => {
-if ((resizeRafTokenRef.current !== null || resizeThrottleTimerRef.current !== null)) {
-        return;
-      } else {
+if ((resizeRafTokenRef.current !== null || resizeThrottleTimerRef.current !== null)) return;
 const scheduleFrame = () => {
         resizeRafTokenRef.current = window.requestAnimationFrame(() => {
           resizeRafTokenRef.current = null;
@@ -321,7 +314,6 @@ if ((splitVisible)) {
   return;
 }
 scheduleFrame();
-}
 };
 const observer = new ResizeObserver(() => {
       scheduleResizeRefresh();
@@ -338,7 +330,6 @@ return () => {
         resizeRafTokenRef.current = null;
       }
     };
-}
 }, [
     containerRef,
     mirrorFixedZoomPanRef,
@@ -354,14 +345,11 @@ if ((!refreshActive)) return;
 if ((renderGeometryRevisionRafRef.current !== null)) return;
 renderGeometryRevisionRafRef.current = window.requestAnimationFrame(() => {
 renderGeometryRevisionRafRef.current = null;
-if ((lastAppliedRenderGeometryRevisionKeyRef.current === renderGeometryRevisionKey)) {
-        return;
-      } else {
+if ((lastAppliedRenderGeometryRevisionKeyRef.current === renderGeometryRevisionKey)) return;
 lastAppliedRenderGeometryRevisionKeyRef.current = renderGeometryRevisionKey;
 if ((!refreshActive || isReading())) return;
 syncScrollHostToRenderBottom(followVisualBottomIndex);
 emitRenderDemandSignalsForCurrentFrame();
-}
 });
 return () => {
       if ((renderGeometryRevisionRafRef.current !== null)) {

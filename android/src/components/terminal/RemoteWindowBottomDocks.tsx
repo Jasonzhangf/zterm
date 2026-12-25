@@ -107,7 +107,7 @@ const action = decideRemoteWindowComposerIme({
     readOnly: editor.readOnly,
     hasHarmonyShowBridge: typeof bridge?.show === 'function',
   });
-if ((action === 'none')) { return; } else {
+if ((action === 'none')) return;
 if ((options?.remoteTriggered)) {
     void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
   }
@@ -130,7 +130,6 @@ if ((options?.remoteTriggered && typeof window !== 'undefined')) {
       }
     }, 60);
   }
-}
 }
 
 export interface RemoteWindowBottomDocksProps {
@@ -366,15 +365,12 @@ if ((wasExpanded && !inputDockExpanded)) {
         hideKeyboard();
       }
     }
-if ((!inputDockExpanded)) {
-      return undefined;
-    } else {
+if ((!inputDockExpanded)) return undefined;
 directImeProxyRef.current?.blur();
 void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
 return () => {
       void ImeAnchor?.setEditorActive?.({ active: false })?.catch?.(() => undefined);
     };
-}
 }, [inputDockExpanded]);
 
   const summonDirectImeOnly = useCallback(() => {
@@ -391,9 +387,7 @@ return () => {
   }, [inputBlocked, onRequestKeyboard, setInputDockExpanded]);
 
   useLayoutEffect(() => {
-if ((remoteTextInputFocusNonce <= 0 || remoteTextInputFocusNonce === lastRemoteTextInputFocusNonceRef.current)) {
-      return undefined;
-    } else {
+if ((remoteTextInputFocusNonce <= 0 || remoteTextInputFocusNonce === lastRemoteTextInputFocusNonceRef.current)) return undefined;
 lastRemoteTextInputFocusNonceRef.current = remoteTextInputFocusNonce;
 if ((directImeInputRef.current)) {
   summonDirectImeOnly();
@@ -408,7 +402,6 @@ if ((composerRef.current)) {
       focusComposerRemoteTriggeredRef.current = false;
       focusComposer(composerRef.current, { remoteTriggered: true });
     }
-}
 }, [remoteTextInputFocusNonce, setInputDockExpanded, summonDirectImeOnly]);
 
   // ArkWeb needs the actual editor focused at commit. Upload previews also
@@ -424,9 +417,7 @@ if ((!focusComposerOnOpen.current || !composerRef.current)) return;
 }, [inputDockExpanded, openCorner, remoteTextInputFocusNonce]);
 
   useLayoutEffect(() => {
-if ((remoteTextInputBlurNonce <= 0 || remoteTextInputBlurNonce === lastRemoteTextInputBlurNonceRef.current)) {
-      return undefined;
-    } else {
+if ((remoteTextInputBlurNonce <= 0 || remoteTextInputBlurNonce === lastRemoteTextInputBlurNonceRef.current)) return undefined;
 lastRemoteTextInputBlurNonceRef.current = remoteTextInputBlurNonce;
 focusComposerOnOpen.current = false;
 focusComposerRemoteTriggeredRef.current = false;
@@ -448,7 +439,6 @@ if ((directImeInputRef.current)) {
       void ImeAnchor?.hide?.()?.catch?.(() => undefined);
     }
 return undefined;
-}
 }, [remoteTextInputBlurNonce, setInputDockExpanded]);
   const [pcKeyboardOpen, setPcKeyboardOpen] = useState(false);
   const [pcKeyboardView, setPcKeyboardView] = useState<PcKeyboardView>('main');
@@ -460,12 +450,11 @@ return undefined;
     height: typeof window !== 'undefined' ? window.innerHeight : 768,
   }));
   useEffect(() => {
-if ((typeof window === 'undefined')) { return undefined; } else {
+if ((typeof window === 'undefined')) return undefined;
 const syncViewport = () => setPcViewportSize({ width: window.innerWidth, height: window.innerHeight });
 syncViewport();
 window.addEventListener('resize', syncViewport);
 return () => window.removeEventListener('resize', syncViewport);
-}
 }, []);
   const pcKeyboardWideScreen = pcViewportSize.width >= 700;
   const pcKeyboardFloating = pcKeyboardWideScreen && pcKeyboardFloatingPref;
@@ -594,9 +583,7 @@ if ((!streamId || !sendInput)) {
 
   const inputDockDraftRefForIme = inputDockDraftRef;
   useEffect(() => {
-if ((typeof window === 'undefined' || !keyboardBridge())) {
-      return undefined;
-    } else {
+if ((typeof window === 'undefined' || !keyboardBridge())) return undefined;
 const targetId = activeTarget.streamTargetId;
 const handler = {
       onText(text: string) {
@@ -696,7 +683,7 @@ const route = decideHarmonyImeRoute({
           hasComposer: Boolean(editor),
           textKind: 'plain-text',
         });
-if ((route === 'ignore')) { return; } else {
+if ((route === 'ignore')) return;
 const count = Math.max(1, Math.min(256, Math.trunc(length) || 1));
 if ((route === 'composer' && editor)) {
   const cur = inputDockDraftRefForIme.current;
@@ -723,7 +710,6 @@ for (let i = 0; i < count; i += 1) {
             event: { kind: 'key', phase: 'up', key: 'Backspace', code: 'Backspace' },
           });
         }
-}
 },
       onEnter() {
 const editor = composerRef.current;
@@ -757,12 +743,11 @@ return () => {
         delete imeWin.ZTermHarmonyIme;
       }
     };
-}
 }, [activeSessionId, activeTarget.streamTargetId, inputBlocked, inputDockExpanded, sendInput, setInputDockDraft, streamId]);
 
   // Only clear persisted draft once daemon confirms receipt via remote-window-input-ack.
   useEffect(() => {
-if ((typeof window === 'undefined')) { return undefined; } else {
+if ((typeof window === 'undefined')) return undefined;
 const onInputAck = (detail: { sequence?: string; streamId?: string; targetId?: string }) => {
 const pending = pendingDraftSendRef.current;
 const settlement = decideRemoteWindowDraftAckSettle({
@@ -796,7 +781,6 @@ if ((settlement.shouldScheduleAutoEnter)) {
       }
 };
 return remoteWindowInputAckSignalChannel.subscribe(onInputAck);
-}
 }, [activeSessionId, sendInput, streamId, draftKey]);
 
   useEffect(() => {
@@ -810,11 +794,10 @@ const reportInputHeight = () => {
       setMeasuredInputDockHeightPx((prev) => (prev === nextInputH ? prev : nextInputH));
     };
 reportInputHeight();
-if ((!inputDockExpanded || typeof ResizeObserver !== 'function' || !inputDockRef.current)) { return undefined; } else {
+if ((!inputDockExpanded || typeof ResizeObserver !== 'function' || !inputDockRef.current)) return undefined;
 const observer = new ResizeObserver(reportInputHeight);
 observer.observe(inputDockRef.current);
 return () => observer.disconnect();
-}
 }, [inputDockExpanded]);
 
   useLayoutEffect(() => {
@@ -838,12 +821,11 @@ const report = () => {
       onBottomOcclusionChange?.(plan.occlusionPx);
     };
 report();
-if ((typeof ResizeObserver !== 'function')) { return undefined; } else {
+if ((typeof ResizeObserver !== 'function')) return undefined;
 const observer = new ResizeObserver(report);
 if ((quickBarDockRef.current)) { observer.observe(quickBarDockRef.current); }
 if ((pcKeyboardPanelRef.current)) { observer.observe(pcKeyboardPanelRef.current); }
 return () => observer.disconnect();
-}
 }, [landscapeFloating, onBottomOcclusionChange, pcKeyboardFloating, pcKeyboardOpen, pcKeyboardView, quickBarDockRef, showQuickBar, openCorner, inputDockExpanded, measuredInputDockHeightPx]);
 
   const layout = resolveRemoteWindowBottomDockLayout({
@@ -961,9 +943,9 @@ const action = decideRemoteWindowComposerEnterAction({
       hasNonEmptyDraft: Boolean(inputDockDraftRef.current.trim()),
       canSendDirectEnter: Boolean(activeSessionId && streamId && sendInput),
     });
-if ((action === 'ignore')) { return; } else {
+if ((action === 'ignore')) return;
 const now = Date.now();
-if ((now - lastComposerEnterHandledAtRef.current < 80)) { return; } else {
+if ((now - lastComposerEnterHandledAtRef.current < 80)) return;
 lastComposerEnterHandledAtRef.current = now;
 if ((action === 'submit-draft')) {
   submitStandaloneText();
@@ -978,16 +960,14 @@ dispatchRemoteWindowStandaloneEnter({
       targetId: activeTarget.streamTargetId,
       sendInput,
     });
-}
-}
 };
   const handleComposerEnterSubmitRef = useRef(handleComposerEnterSubmit);
   handleComposerEnterSubmitRef.current = handleComposerEnterSubmit;
 
   useEffect(() => {
-if ((!inputDockExpanded)) { return undefined; } else {
+if ((!inputDockExpanded)) return undefined;
 const editor = composerRef.current;
-if ((!editor)) { return undefined; } else {
+if ((!editor)) return undefined;
 const onBeforeInput = (event: InputEvent) => {
       if ((!event.isComposing
         && !composerComposingRef.current
@@ -1002,18 +982,12 @@ editor.addEventListener('beforeinput', onBeforeInput);
 return () => {
       editor.removeEventListener('beforeinput', onBeforeInput);
     };
-}
-}
 }, [inputBlocked, inputDockExpanded]);
 
   useEffect(() => {
-if ((inputBlocked || !activeSessionId || !streamId || !sendInput)) {
-      return;
-    } else {
+if ((inputBlocked || !activeSessionId || !streamId || !sendInput)) return;
 const pendingQueue = queuedOfflineSendsRef.current;
-if ((pendingQueue.length === 0)) {
-      return;
-    } else {
+if ((pendingQueue.length === 0)) return;
 const matching: QueuedOfflineSendItem[] = [];
 const remaining: QueuedOfflineSendItem[] = [];
 for (const item of pendingQueue) {
@@ -1047,8 +1021,6 @@ setDialogTransferStatus((cur) => (cur?.startsWith('已排队待发送') ? null :
 if ((!workspace && remaining.length === 0 && !inputDockDraftRef.current)) {
       REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.clear();
     }
-}
-}
 }, [activeSessionId, activeTarget.streamTargetId, draftKey, inputBlocked, sendInput, streamId, workspace]);
 
   const handleTrackedImagePaste = async (
@@ -1163,11 +1135,8 @@ try {
   dispatchHubItemRef.current = dispatchHubItem;
 
   useEffect(() => {
-if ((!activeSessionId || inputBlocked)) {
-      return undefined;
-    } else {
+if ((!activeSessionId || inputBlocked)) return undefined;
 return registerActiveRemoteWindowDropTarget();
-}
 }, [activeSessionId, inputBlocked]);
 
   useEffect(() => {
@@ -1299,7 +1268,7 @@ if ((raw === '')) {
     } else {
 const text = raw.replace(/\u200b/g, '');
 resetDirectImeProxyValue(el);
-if ((!text)) { return; } else {
+if ((!text)) return;
 const textKind = classifyHarmonyImeText(text);
 if ((decideOfflineInputDispatch(Boolean(activeSessionId && streamId && sendInput)) === 'enqueue-fifo')) {
   const body = textKind === 'text-with-trailing-enter' ? text.replace(/[\r\n]+$/, '') : text;
@@ -1348,7 +1317,6 @@ if ((textKind === 'text-with-trailing-enter')) {
   if ((!sent)) {
         setDialogTransferStatus('发送失败，请检查远端连接');
       }
-}
 }
 }
 }
@@ -1460,7 +1428,7 @@ if ((cmd.kind === 'toggle-input')) {
 
   const windowButtons = quickSlots.map((slot) => {
 const target = slot.targets[0];
-if ((!target)) { return null; } else {
+if ((!target)) return null;
 const selected = slot.targets.some((item) => item.streamTargetId === activeTarget.streamTargetId);
 return (
       <button key={slot.groupId} type="button" className="stream-action stream-window"
@@ -1473,7 +1441,6 @@ return (
         </span>
       </button>
     );
-}
 });
 
   return (

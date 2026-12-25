@@ -60,13 +60,11 @@ type StreamBinding = Exclude<Extract<AndroidWorkspacePane['tabs'][number]['conte
 
 function resolveStreamBaseAppName(stream: StreamBinding): string {
 const owner = stream.ownerName?.trim();
-if ((owner)) { return owner; } else {
+if ((owner)) return owner;
 const title = stream.title?.trim() ?? '';
 const firstSegment = title.split(' · ')[0]?.trim();
-if ((firstSegment)) { return firstSegment; } else {
+if ((firstSegment)) return firstSegment;
 return title || stream.targetRef;
-}
-}
 }
 
 function resolvePreviewAppLabel(
@@ -77,11 +75,8 @@ const base = resolveStreamBaseAppName(stream);
 const title = stream.title?.trim() ?? '';
 const separatorIdx = title.indexOf(' · ');
 const suffix = separatorIdx >= 0 ? title.slice(separatorIdx + 3).trim() : '';
-if (((siblingBaseCounts.get(base) ?? 0) > 1 && suffix && suffix !== base)) {
-    return `${base} · ${suffix}`;
-  } else {
+if (((siblingBaseCounts.get(base) ?? 0) > 1 && suffix && suffix !== base)) return `${base} · ${suffix}`;
 return base;
-}
 }
 
 type SharedRemoteWindowSlotProps = Omit<
@@ -732,11 +727,10 @@ if ((canvas)) { previews.set(stream.targetRef, canvas); } else { previews.delete
                     grouped
                       ? (active) =>
                           setSingleHosts((previous) => {
-if ((previous.has(streamHostKey) === active)) { return previous; } else {
+if ((previous.has(streamHostKey) === active)) return previous;
 const next = new Set(previous);
 if ((active)) { next.add(streamHostKey); } else { next.delete(streamHostKey); }
 return next;
-}
 })
                       : undefined
                   }
@@ -827,12 +821,11 @@ const streamIsolation = canToggleSolo && onWorkspaceLayoutChange
                           }
                         : undefined;
 if ((!ctrl)) {
-if ((!streamIsolation)) { return sharedRemoteWindowSlotProps.networkRouteControls; } else {
+if ((!streamIsolation)) return sharedRemoteWindowSlotProps.networkRouteControls;
 return {
                           ...sharedRemoteWindowSlotProps.networkRouteControls,
                           streamIsolation,
                         };
-}
 } else {
 return {
                         resolvedPath: ctrl.resolvedPath,
@@ -874,9 +867,8 @@ return {
                         const nextAspect = rawW / rawH;
                         setPaneAspects((prev) => {
 const existing = prev[stream.targetRef];
-if ((existing !== undefined && Math.abs(existing - nextAspect) <= 0.03)) { return prev; } else {
+if ((existing !== undefined && Math.abs(existing - nextAspect) <= 0.03)) return prev;
 return { ...prev, [stream.targetRef]: nextAspect };
-}
 });
                       }
                       if ((workspaceId && (!grouped || stream.targetRef === target.streamTargetId))) {

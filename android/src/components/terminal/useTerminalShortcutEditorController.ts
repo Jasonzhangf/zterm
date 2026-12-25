@@ -62,7 +62,7 @@ setShortcutEditorMode("list");
 }, [open, shortcutActions]);
 
   useEffect(() => {
-if ((!open || !shortcutEditorScrollRef.current)) { return; } else {
+if ((!open || !shortcutEditorScrollRef.current)) return;
 const scrollElement = shortcutEditorScrollRef.current;
 const resetScroll = () => {
       scrollElement.scrollTop = 0;
@@ -72,7 +72,6 @@ const rafId = window.requestAnimationFrame(resetScroll);
 return () => {
       window.cancelAnimationFrame(rafId);
     };
-}
 }, [editingShortcutId, shortcutEditorMode, open]);
 
   const draftShortcutBuild = useMemo(
@@ -187,9 +186,7 @@ setShortcutEditorMode("form");
   };
 
   const saveShortcutForm = () => {
-if ((editingShortcutId && isBuiltInShortcutAction(editingShortcutId))) {
-      return;
-    } else {
+if ((editingShortcutId && isBuiltInShortcutAction(editingShortcutId))) return;
 const nextSequence = draftShortcutBuild.sequence;
 if ((!nextSequence || draftShortcutEffectiveError)) return;
 {
@@ -214,7 +211,6 @@ if ((!nextSequence || draftShortcutEffectiveError)) return;
           ];
   persistShortcutActions(nextActions);
   backToShortcutList();
-}
 }
 };
 

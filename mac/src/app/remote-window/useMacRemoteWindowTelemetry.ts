@@ -50,9 +50,7 @@ void netApi.listInterfaces().then((list) => {
 }, [netStatsOpen]);
 
   useEffect(() => {
-if ((!netStatsOpen)) {
-      return undefined;
-    } else {
+if ((!netStatsOpen)) return undefined;
 const host = hostEndpoint?.bridgeHost.trim();
 const port = hostEndpoint?.bridgePort;
 if ((!host || !port)) {
@@ -71,7 +69,6 @@ return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-}
 }
 }, [netStatsOpen, hostEndpoint?.bridgeHost, hostEndpoint?.bridgePort]);
 

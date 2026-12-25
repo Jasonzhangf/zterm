@@ -97,9 +97,7 @@ blurCurrentTarget(event.currentTarget);
 if ((disabled)) return;
 if ((triggerCopyModeFromPressStart(action))) return;
 if ((action.id !== 'keyboard')) {
-  if ((!repeatable)) {
-              return;
-            } else {
+  if ((!repeatable)) return;
   clearRepeatLongPressTimer();
   pressedRepeatableActionIdRef.current = action.id;
   repeatLongPressTimerRef.current = window.setTimeout(() => {
@@ -108,7 +106,6 @@ if ((action.id !== 'keyboard')) {
   startRepeatingAction(action);
   }, REPEATABLE_ACTION_LONG_PRESS_MS);
   return;
-  }
 }
 suppressKeyboardClickRef.current = true;
 onToggleKeyboard?.();

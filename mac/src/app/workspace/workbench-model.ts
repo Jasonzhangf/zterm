@@ -154,9 +154,7 @@ function materializeWorkbenchTree(
 ): MacPaneTreeNode {
 if ((node.type === 'leaf')) {
 const pane = panes.find((candidate) => candidate.id === node.pane.id);
-if ((!pane)) {
-      throw new Error(`Mac workbench tree leaf ${node.pane.id} is missing from workspace panes`);
-    } else {
+if ((!pane)) throw new Error(`Mac workbench tree leaf ${node.pane.id} is missing from workspace panes`);
 return {
       id: node.id,
       type: 'leaf',
@@ -166,7 +164,6 @@ return {
         activeTabId: pane.activeTabId,
       },
     };
-}
 } else {
 return {
     ...node,
@@ -176,11 +173,8 @@ return {
 }
 }
 function createId(prefix: string) {
-if ((typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')) {
-    return `${prefix}-${crypto.randomUUID()}`;
-  } else {
+if ((typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')) return `${prefix}-${crypto.randomUUID()}`;
 return `${prefix}-${Math.random().toString(36).slice(2, 10)}`;
-}
 }
 function projectWorkspacePanesIntoTree(
   node: SplitTreeNode<MacWorkbenchTab>,
@@ -188,9 +182,8 @@ function projectWorkspacePanesIntoTree(
 ): SplitTreeNode<MacWorkbenchTab> {
 if ((node.type === 'leaf')) {
 const pane = workspace.panes.find((p) => p.id === node.pane.id);
-if ((!pane)) { return node; } else {
+if ((!pane)) return node;
 return { ...node, pane: { id: pane.id, tabs: pane.tabs, activeTabId: pane.activeTabId } };
-}
 } else {
 return {
     ...node,
@@ -202,11 +195,8 @@ return {
 function deriveAppTabTitle(workspace: WorkspaceState<MacWorkbenchTab>): string {
 const activePane = workspace.panes.find((p) => p.id === workspace.activePaneId) ?? workspace.panes[0];
 const activeTab = activePane?.tabs.find((t) => t.id === activePane.activeTabId) ?? activePane?.tabs[0];
-if ((!activeTab || activeTab.kind === 'empty')) {
-    return workspace.panes.length > 1 ? `Split (${workspace.panes.length})` : 'New Tab';
-  } else {
+if ((!activeTab || activeTab.kind === 'empty')) return workspace.panes.length > 1 ? `Split (${workspace.panes.length})` : 'New Tab';
 return workspace.panes.length > 1 ? `${activeTab.title} (${workspace.panes.length})` : activeTab.title;
-}
 }
 export function ensureAppTabs(state: MacWorkbenchState): {
   appTabs: MacAppTabContainer[];
@@ -250,12 +240,9 @@ const paneTreeRoot = state.paneTreeRoot
 const nextBase: MacWorkbenchState = paneTreeRoot
     ? { ...state, workspace, paneTreeRoot }
     : { ...state, workspace };
-if ((!state.appTabs?.length)) {
-    return nextBase;
-  } else {
+if ((!state.appTabs?.length)) return nextBase;
 const { appTabs, activeAppTabId } = ensureAppTabs(nextBase);
 return { ...nextBase, appTabs, activeAppTabId };
-}
 }
 function buildConnectionTitle(target: EditableHost) {
   return target.sessionName.trim() || target.name.trim() || target.bridgeHost.trim() || 'Connection';
@@ -279,9 +266,7 @@ export function createEmptyTab(): MacWorkbenchTab {
   };
 }
 export function createConnectionTab(target: EditableHost, persistedHostId?: string, kind: 'connection' | 'remote-stream' = 'connection'): MacWorkbenchTab {
-if ((kind === 'remote-stream')) {
-    return createRemoteStreamTab(target, persistedHostId);
-  } else {
+if ((kind === 'remote-stream')) return createRemoteStreamTab(target, persistedHostId);
 return {
     id: createId('tab'),
     kind,
@@ -291,7 +276,6 @@ return {
     sessionName: target.sessionName,
     draftTarget: { ...target },
   };
-}
 }
 const STREAM_SOURCE_TITLE_SUFFIX_TABLE: Readonly<Record<MacRemoteStreamSourceKind, string>> = Object.freeze({
   group: '共享组合',
@@ -384,9 +368,7 @@ export function appendEmptyTab(state: MacWorkbenchState): MacWorkbenchState {
 const empty = createEmptyTab();
 const activePane = state.workspace.panes.find((pane) => pane.id === state.workspace.activePaneId)
     ?? state.workspace.panes[0];
-if ((!activePane)) {
-    return state;
-  } else {
+if ((!activePane)) return state;
 const next = updateWorkspacePane(state.workspace, activePane.id, (pane) => ({
     ...pane,
     tabs: [...pane.tabs, empty],
@@ -397,19 +379,14 @@ return withWorkspaceProjection(
     next,
   );
 }
-}
 function replacePendingSessionTab(
   state: MacWorkbenchState,
   newTab: MacWorkbenchTab,
 ): MacWorkbenchState | null {
 const pending = state.pendingSessionReplacement;
-if ((!pending)) {
-    return null;
-  } else {
+if ((!pending)) return null;
 const pendingPane = state.workspace.panes.find((pane) => pane.id === pending.paneId);
-if ((!pendingPane?.tabs.some((tab) => tab.id === pending.tabId))) {
-    return { ...state, launcherOpen: false, pendingSessionReplacement: undefined };
-  } else {
+if ((!pendingPane?.tabs.some((tab) => tab.id === pending.tabId))) return { ...state, launcherOpen: false, pendingSessionReplacement: undefined };
 const next = updateWorkspacePane(state.workspace, pending.paneId, (pane) => ({
     ...pane,
     tabs: pane.tabs.map((tab) => (tab.id === pending.tabId ? newTab : tab)),
@@ -419,8 +396,6 @@ return withWorkspaceProjection(
     { ...state, launcherOpen: false, pendingSessionReplacement: undefined },
     setActivePane(next, pending.paneId),
   );
-}
-}
 }
 export function closeTab(state: MacWorkbenchState, tabId: string): MacWorkbenchState {
 const pane = state.workspace.panes.find((candidate) =>
@@ -589,9 +564,7 @@ export function openLocalTmuxInWorkbench(
   options?: { append?: boolean; paneId?: string },
 ): MacWorkbenchState {
 const normalizedSessionName = sessionName.trim();
-if ((!normalizedSessionName)) {
-    return state;
-  } else {
+if ((!normalizedSessionName)) return state;
 const newTab = createLocalTmuxTab(normalizedSessionName);
 if ((!options?.append)) {
     const replaced = replacePendingSessionTab(state, newTab);
@@ -601,9 +574,7 @@ if ((!options?.append)) {
   }
 const activePane = state.workspace.panes.find((pane) => pane.id === (options?.paneId ?? state.workspace.activePaneId))
     ?? state.workspace.panes[0];
-if ((!activePane)) {
-    return state;
-  } else {
+if ((!activePane)) return state;
 const activeTab = activePane.tabs.find((tab) => tab.id === activePane.activeTabId);
 if ((!options?.append && activeTab?.kind === 'empty')) {
     const next = updateWorkspacePane(state.workspace, activePane.id, (pane) => ({
@@ -627,24 +598,19 @@ return withWorkspaceProjection(
   );
 }
 }
-}
-}
 export function beginPendingSessionReplacement(
   state: MacWorkbenchState,
   paneId: string,
   tabId: string,
 ): MacWorkbenchState {
 const pane = state.workspace.panes.find((candidate) => candidate.id === paneId);
-if ((!pane?.tabs.some((tab) => tab.id === tabId))) {
-    return state;
-  } else {
+if ((!pane?.tabs.some((tab) => tab.id === tabId))) return state;
 return {
     ...state,
     workspace: setActivePane(state.workspace, paneId),
     launcherOpen: true,
     pendingSessionReplacement: { paneId, tabId },
   };
-}
 }
 export function splitActivePaneWithTab(
   state: MacWorkbenchState,
@@ -698,16 +664,16 @@ const splitPlan = MAC_WORKBENCH_PANE_SPLIT_CHIPS.run(
       direction,
     },
   );
-if ((splitPlan.action === 'noop-missing-pane' || splitPlan.action === 'noop-max-panes-reached')) { return state; } else {
+if ((splitPlan.action === 'noop-missing-pane' || splitPlan.action === 'noop-max-panes-reached')) return state;
 const paneTreeRoot = state.paneTreeRoot ?? buildSplitTreeFromPanes(
     state.workspace.panes.map((p) => p.tabs[0]!),
     state.workspace.panes.map((p) => p.id),
     (i) => state.workspace.panes[i]?.activeTabId ?? '',
   )?.tree;
-if ((!paneTreeRoot)) { return state; } else {
+if ((!paneTreeRoot)) return state;
 const newTab = tab ?? createEmptyTab();
 const ws = splitTreePane({ tree: paneTreeRoot, activePaneId: targetPaneId }, targetPaneId, splitPlan.baseDirection, newTab);
-if ((ws.activePaneId === targetPaneId)) { return state; } else {
+if ((ws.activePaneId === targetPaneId)) return state;
 const finalTree = splitPlan.action === 'split-and-swap-order' ? swapSplitNodeContainingPane(ws.tree, ws.activePaneId) : ws.tree;
 const newPane: WorkspacePane<MacWorkbenchTab> = {
     id: ws.activePaneId,
@@ -720,9 +686,6 @@ return withWorkspaceProjection(
     { ...state, paneTreeRoot: finalTree },
     setActivePane(workspace, ws.activePaneId),
   );
-}
-}
-}
 }
 export function syncRemoteTiledPanels(
   state: MacWorkbenchState,
@@ -932,7 +895,7 @@ function flipSplitDirectionForPane(
   node: SplitTreeNode<MacWorkbenchTab>,
   paneId: string,
 ): SplitTreeNode<MacWorkbenchTab> {
-if ((node.type === 'leaf')) { return node; } else {
+if ((node.type === 'leaf')) return node;
 const inFirst = listSplitTreePaneIds(node.first).includes(paneId);
 const inSecond = listSplitTreePaneIds(node.second).includes(paneId);
 if ((inFirst && !inSecond)) {
@@ -951,17 +914,14 @@ if ((inSecond && !inFirst)) {
   }
 return node;
 }
-}
 export function togglePaneSplitDirection(
   state: MacWorkbenchState,
   paneId: string,
 ): MacWorkbenchState {
-if ((!state.paneTreeRoot)) { return state; } else {
+if ((!state.paneTreeRoot)) return state;
 const nextTree = flipSplitDirectionForPane(state.paneTreeRoot, paneId);
-if ((nextTree === state.paneTreeRoot)) { return state; } else {
+if ((nextTree === state.paneTreeRoot)) return state;
 return { ...state, paneTreeRoot: nextTree };
-}
-}
 }
 function createFreshEmptyAppTab(): MacAppTabContainer {
   const pane = createPaneWith(createEmptyTab());
@@ -1028,14 +988,13 @@ const action = MAC_WORKBENCH_PANE_MUTATION_CHIPS.run(MAC_WORKBENCH_PANE_MUTATION
     workspacePaneCount: state.workspace.panes.length,
     hasPaneTreeRoot: Boolean(state.paneTreeRoot),
   });
-if ((action === 'noop-missing-pane')) { return state; } else {
+if ((action === 'noop-missing-pane')) return state;
 const nextWs = updateWorkspacePane(state.workspace, targetPaneId, (p) => ({
     ...p,
     tabs: action === 'replace-empty-tab-in-place' && activeTab ? p.tabs.map((t) => (t.id === activeTab.id ? tab : t)) : [tab],
     activeTabId: tab.id,
   }));
 return withWorkspaceProjection({ ...state, launcherOpen: false, pendingSessionReplacement: undefined }, setActivePane(nextWs, targetPaneId));
-}
 }
 export function appendEmptyAppTab(state: MacWorkbenchState): MacWorkbenchState {
   const { appTabs } = ensureAppTabs(state);
@@ -1079,14 +1038,13 @@ if ((plan.action === 'reset-single-fresh-app-tab')) {
 }
 export function renameAppTab(state: MacWorkbenchState, appTabId: string, title: string): MacWorkbenchState {
 const clean = title.trim();
-if ((!clean)) { return state; } else {
+if ((!clean)) return state;
 const { appTabs, activeAppTabId } = ensureAppTabs(state);
 return {
     ...state,
     activeAppTabId,
     appTabs: appTabs.map((t) => (t.id === appTabId ? { ...t, title: clean, customTitle: true } : t)),
   };
-}
 }
 export function renamePaneTab(
   state: MacWorkbenchState,
@@ -1095,7 +1053,7 @@ export function renamePaneTab(
   title: string,
 ): MacWorkbenchState {
 const clean = title.trim();
-if ((!clean)) { return state; } else {
+if ((!clean)) return state;
 return withWorkspaceProjection(
     state,
     updateWorkspacePane(state.workspace, paneId, (pane) => ({
@@ -1103,7 +1061,6 @@ return withWorkspaceProjection(
       tabs: pane.tabs.map((t) => (t.id === tabId ? { ...t, title: clean } : t)),
     })),
   );
-}
 }
 export function moveTabToPane(
   state: MacWorkbenchState,
@@ -1121,7 +1078,7 @@ const plan = MAC_WORKBENCH_TAB_MOVE_CHIPS.run(MAC_WORKBENCH_TAB_MOVE_TABLE, {
     sourceTabCount: sourcePane?.tabs.length ?? 0,
     targetHasSingleEmptyTab: Boolean(targetPane && targetPane.tabs.length === 1 && targetPane.tabs[0]?.kind === 'empty'),
   });
-if ((plan.action === 'noop-invalid-move' || !tab)) { return state; } else {
+if ((plan.action === 'noop-invalid-move' || !tab)) return state;
 let next = updateWorkspacePane(state.workspace, sourcePaneId, (cp) => {
 if ((plan.refillSourceWithEmpty)) {
       const empty = createEmptyTab();
@@ -1137,7 +1094,6 @@ next = updateWorkspacePane(next, targetPaneId, (cp) => ({
     activeTabId: tab.id,
   }));
 return withWorkspaceProjection(state, setActivePane(next, targetPaneId));
-}
 }
 export function resolveActiveTab(state: MacWorkbenchState): MacWorkbenchTab | null {
   const { panes, activePaneId } = state.workspace;
@@ -1296,7 +1252,7 @@ function sameRemoteStreamSelectedApps(
   a?: readonly MacRemoteStreamAppDescriptor[],
   b?: readonly MacRemoteStreamAppDescriptor[],
 ): boolean {
-if (((a?.length ?? 0) !== (b?.length ?? 0))) { return false; } else {
+if (((a?.length ?? 0) !== (b?.length ?? 0))) return false;
 return (a ?? []).every((item, idx) => {
     const other = b?.[idx];
     return Boolean(other)
@@ -1305,7 +1261,6 @@ return (a ?? []).every((item, idx) => {
       && item.appBundleId === other?.appBundleId
       && item.title === other?.title;
   });
-}
 }
 
 export function updateRemoteStreamTabTarget(
@@ -1330,7 +1285,7 @@ let promoteSiblingsFromDetachedPrimary = false;
 const nextWs = updateWorkspacePane(state.workspace, paneId, (pane) => ({
     ...pane,
     tabs: pane.tabs.map((tab) => {
-if ((tab.id !== tabId)) { return tab; } else {
+if ((tab.id !== tabId)) return tab;
 const nextSourceKind = patch.sourceKind !== undefined ? patch.sourceKind : tab.remoteStreamSourceKind;
 const switchingToNonGroup = nextSourceKind !== undefined && nextSourceKind !== 'group';
 const nextTargetId = patch.targetId !== undefined ? patch.targetId : tab.remoteStreamTargetId;
@@ -1387,7 +1342,6 @@ return {
         remoteStreamSlot: nextSlot,
       };
 }
-}
 }),
   }));
 if ((!changed)) return state;
@@ -1396,9 +1350,7 @@ if ((!promoteSiblingsFromDetachedPrimary)) return withWorkspaceProjection(state,
   const siblingFollowers = nextWs.panes.flatMap((p) =>
       p.tabs.filter((t) => t.remoteStreamSourceKey === tabId),
     );
-  if ((siblingFollowers.length === 0)) {
-      return withWorkspaceProjection(state, nextWs);
-    } else {
+  if ((siblingFollowers.length === 0)) return withWorkspaceProjection(state, nextWs);
   const promotedPrimaryId = siblingFollowers[0]!.id;
   const promotedWs = {
       ...nextWs,
@@ -1422,7 +1374,6 @@ if ((!promoteSiblingsFromDetachedPrimary)) return withWorkspaceProjection(state,
       })),
     };
   return withWorkspaceProjection(state, promotedWs);
-  }
 }
 }
 
@@ -1439,9 +1390,7 @@ export function detachSinglePanelFromHostGroup(
 ): MacWorkbenchState {
 const targetPane = state.workspace.panes.find((p) => p.id === paneId);
 const targetTab = targetPane?.tabs.find((t) => t.id === tabId);
-if ((!targetPane || !targetTab || targetTab.kind !== 'remote-stream')) {
-    return state;
-  } else {
+if ((!targetPane || !targetTab || targetTab.kind !== 'remote-stream')) return state;
 const groupPrimaryId = targetTab.remoteStreamSourceKey || targetTab.id;
 const groupId = targetTab.remoteStreamGroupId || `group:${groupPrimaryId}`;
 const isSameGroupMember = (other: MacWorkbenchTab) =>
@@ -1479,22 +1428,20 @@ const nextGroupSelectedIds = (() => {
   })();
 const nextGroupSelectedApps = (() => {
 const fromOld = (oldPrimary?.remoteStreamSelectedApps ?? []).filter((app) => app.targetId !== info.targetId);
-if ((fromOld.length > 0)) { return fromOld; } else {
+if ((fromOld.length > 0)) return fromOld;
 const derived = remainingGroupTabs
       .map((t): MacRemoteStreamAppDescriptor | null => {
 const tid = t.remoteStreamSlot?.targetId || t.remoteStreamTargetId;
-if ((!tid || tid === info.targetId)) { return null; } else {
+if ((!tid || tid === info.targetId)) return null;
 return {
           targetId: tid,
           ...(t.remoteStreamAppName ? { appName: t.remoteStreamAppName } : {}),
           ...(t.remoteStreamAppBundleId ? { appBundleId: t.remoteStreamAppBundleId } : {}),
           title: t.remoteStreamSlot?.title || t.remoteStreamAppName || t.title,
         };
-}
 })
       .filter((item): item is MacRemoteStreamAppDescriptor => Boolean(item));
 return derived.length > 0 ? derived : undefined;
-}
 })();
 const nextWs = {
     ...state.workspace,
@@ -1540,7 +1487,6 @@ return t;
   };
 return withWorkspaceProjection(state, nextWs);
 }
-}
 
 export function rejoinPanelToHostGroup(
   state: MacWorkbenchState,
@@ -1556,7 +1502,7 @@ export function rejoinPanelToHostGroup(
 ): MacWorkbenchState {
 const pane = state.workspace.panes.find((p) => p.id === paneId);
 const tab = pane?.tabs.find((t) => t.id === tabId);
-if ((!pane || !tab || tab.kind !== 'remote-stream')) { return state; } else {
+if ((!pane || !tab || tab.kind !== 'remote-stream')) return state;
 const matchesSameHost = (other: MacWorkbenchTab) =>
     other.id !== tabId
     && other.kind === 'remote-stream'
@@ -1635,7 +1581,6 @@ if ((t.id !== tabId)) return t;
   };
 return withWorkspaceProjection(state, nextWs);
 }
-}
 
 export function openStandaloneAppPanels(
   state: MacWorkbenchState,
@@ -1643,10 +1588,10 @@ export function openStandaloneAppPanels(
   sourceTabId: string,
   apps: ReadonlyArray<{ targetId: string; title: string; appName?: string; appBundleId?: string }>,
 ): MacWorkbenchState {
-if ((apps.length === 0)) { return state; } else {
+if ((apps.length === 0)) return state;
 const sourcePane = state.workspace.panes.find((p) => p.id === sourcePaneId);
 const sourceTab = sourcePane?.tabs.find((t) => t.id === sourceTabId);
-if ((!sourcePane || !sourceTab || sourceTab.kind !== 'remote-stream')) { return state; } else {
+if ((!sourcePane || !sourceTab || sourceTab.kind !== 'remote-stream')) return state;
 const hostPrefix = sourceTab.draftTarget?.name?.trim() || sourceTab.draftTarget?.bridgeHost?.trim() || '';
 const formatTitle = (appTitle: string) => (hostPrefix ? `${hostPrefix} · ${appTitle}` : appTitle);
 const firstApp = apps[0]!;
@@ -1711,8 +1656,6 @@ for (let i = 1; i < apps.length; i += 1) {
     }
   }
 return withWorkspaceProjection(next, setActivePane(next.workspace, sourcePaneId));
-}
-}
 }
 export const WORKBENCH_TAB_KIND_CODEC_TABLE: Readonly<Record<MacWorkbenchTab['kind'], WorkbenchTabKindCodecRow>> = {
   empty: {

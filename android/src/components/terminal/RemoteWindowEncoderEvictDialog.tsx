@@ -51,7 +51,7 @@ if ((detail.failedStreamId === (pendingStreamId?.current ?? failedStreamId))) {
       unsubscribe();
     };
   }, [failedStreamId, pendingStreamId]);
-if ((!conflict || conflict.failedStreamId !== failedStreamId || conflict.failedStreamId === dismissedFailedStreamId)) { return null; } else {
+if ((!conflict || conflict.failedStreamId !== failedStreamId || conflict.failedStreamId === dismissedFailedStreamId)) return null;
 const activeGroups = orderSupportedGroupsForPrompt(conflict.activeGroups ?? []);
 const activeStreams = conflict.activeStreams ?? [];
 const heading = activeGroups.length > 0
@@ -212,5 +212,4 @@ return (
       </div>
     </div>
   );
-}
 }

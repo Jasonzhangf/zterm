@@ -105,12 +105,9 @@ setQualitySettings(readRemoteWindowVideoQualitySettings(target as RemoteWindowSt
   // Apply persists the desired truth and updates the single committed state in
   // one action. Drafts and Cancel never reach this entry point.
   const commitQualitySettings = useCallback((settings: RemoteWindowVideoQualitySettings) => {
-if ((!writeRemoteWindowVideoQualitySettings(target as RemoteWindowStreamTargetManifest, settings))) {
-      return false;
-    } else {
+if ((!writeRemoteWindowVideoQualitySettings(target as RemoteWindowStreamTargetManifest, settings))) return false;
 setQualitySettings(settings);
 return true;
-}
 }, [target]);
 
   return {

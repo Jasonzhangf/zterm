@@ -8,9 +8,7 @@ const LANDSCAPE_BOTTOM_CHROME_LIFT_PX = 10;
 
 export function resolveLayoutViewportHeight() {
 const metrics = resolveTerminalViewportMetrics();
-if ((typeof window === "undefined")) {
-    return metrics.layoutHeight;
-  } else {
+if ((typeof window === "undefined")) return metrics.layoutHeight;
 const currentClientHeight = Math.max(
     0,
     Math.round(window.document?.documentElement?.clientHeight || 0),
@@ -19,18 +17,12 @@ const currentVisualBottom = Math.max(
     0,
     Math.round((window.visualViewport?.height || 0) + (window.visualViewport?.offsetTop || 0)),
   );
-if ((currentClientHeight <= 0 && currentVisualBottom <= 0)) {
-    return 0;
-  } else {
+if ((currentClientHeight <= 0 && currentVisualBottom <= 0)) return 0;
 return metrics.layoutHeight;
-}
-}
 }
 
 export function resolveCurrentLayoutViewportHeight() {
-if ((typeof window === "undefined")) {
-    return 0;
-  } else {
+if ((typeof window === "undefined")) return 0;
 const visualViewport = window.visualViewport;
 const visualViewportBottom = Math.max(
     0,
@@ -47,20 +39,15 @@ return Math.max(
     ),
   );
 }
-}
 
 export function isKeyboardViewportAlreadyResized(
   reportedKeyboardInset: number,
   stableLayoutViewportHeightOverride?: number,
 ) {
 const safeReportedInset = Math.max(0, Math.round(reportedKeyboardInset || 0));
-if ((safeReportedInset <= 0 || typeof window === "undefined")) {
-    return false;
-  } else {
+if ((safeReportedInset <= 0 || typeof window === "undefined")) return false;
 const visualViewport = window.visualViewport;
-if ((!visualViewport)) {
-    return false;
-  } else {
+if ((!visualViewport)) return false;
 const stableLayoutViewportHeight = Math.max(
     0,
     Math.round(stableLayoutViewportHeightOverride ?? resolveLayoutViewportHeight()),
@@ -70,21 +57,13 @@ const visualViewportBottom = Math.max(
     0,
     Math.round((visualViewport.height || 0) + (visualViewport.offsetTop || 0)),
   );
-if ((currentLayoutViewportHeight <= 0 || visualViewportBottom <= 0)) {
-    return false;
-  } else {
+if ((currentLayoutViewportHeight <= 0 || visualViewportBottom <= 0)) return false;
 const viewportMatchesCurrentLayout =
     Math.abs(currentLayoutViewportHeight - visualViewportBottom) <= 2;
-if ((!viewportMatchesCurrentLayout)) {
-    return false;
-  } else {
+if ((!viewportMatchesCurrentLayout)) return false;
 const stableShowsResize =
     stableLayoutViewportHeight > currentLayoutViewportHeight + 24;
 return stableShowsResize;
-}
-}
-}
-}
 }
 
 export function resolveTerminalHeaderTopInsetPx(isAndroid: boolean) {
@@ -147,24 +126,15 @@ function normalizeReportedKeyboardInsetCssPx(
   layoutViewportHeight: number,
 ) {
 const safeReportedInset = Math.max(0, Math.round(reportedKeyboardInset || 0));
-if ((safeReportedInset <= 0 || typeof window === "undefined")) {
-    return safeReportedInset;
-  } else {
+if ((safeReportedInset <= 0 || typeof window === "undefined")) return safeReportedInset;
 const devicePixelRatio = Math.max(1, Number(window.devicePixelRatio || 1));
-if ((devicePixelRatio <= 1 || layoutViewportHeight <= 0)) {
-    return safeReportedInset;
-  } else {
+if ((devicePixelRatio <= 1 || layoutViewportHeight <= 0)) return safeReportedInset;
 const cssInset = Math.max(0, Math.round(safeReportedInset / devicePixelRatio));
-if ((cssInset <= 0)) {
-    return safeReportedInset;
-  } else {
+if ((cssInset <= 0)) return safeReportedInset;
 const reportedRatio = safeReportedInset / layoutViewportHeight;
 const cssRatio = cssInset / layoutViewportHeight;
 const looksLikePhysicalPixels = reportedRatio > 0.55 && cssRatio >= 0.18 && cssRatio <= 0.55;
 return looksLikePhysicalPixels ? cssInset : safeReportedInset;
-}
-}
-}
 }
 
 export function resolveKeyboardLiftPx(
@@ -173,9 +143,7 @@ export function resolveKeyboardLiftPx(
   viewportAlreadyResized?: boolean,
 ) {
 const safeReportedInset = Math.max(0, Math.round(reportedKeyboardInset || 0));
-if ((safeReportedInset <= 0 || typeof window === "undefined")) {
-    return 0;
-  } else {
+if ((safeReportedInset <= 0 || typeof window === "undefined")) return 0;
 const resolvedLayoutViewportHeight = Math.max(
     0,
     Math.round(layoutViewportHeightOverride ?? resolveLayoutViewportHeight()),
@@ -203,27 +171,14 @@ const safeCappedInset = keyboardLiftCapPx > 0
     ? Math.min(normalizedReportedInset, keyboardLiftCapPx)
     : normalizedReportedInset;
 const visualViewport = window.visualViewport;
-if ((!visualViewport)) {
-    return safeCappedInset;
-  } else {
+if ((!visualViewport)) return safeCappedInset;
 const visualViewportHeight = Math.max(0, Math.round(visualViewport.height || 0));
 const visualViewportOffsetTop = Math.max(0, Math.round(visualViewport.offsetTop || 0));
 const visualViewportBottom = Math.max(0, visualViewportHeight + visualViewportOffsetTop);
-if ((viewportAlreadyResized ?? isKeyboardViewportAlreadyResized(safeCappedInset, layoutViewportHeight))) {
-    return 0;
-  } else {
+if ((viewportAlreadyResized ?? isKeyboardViewportAlreadyResized(safeCappedInset, layoutViewportHeight))) return 0;
 const occludedBottom = Math.max(0, layoutViewportHeight - visualViewportBottom);
-if ((occludedBottom <= 0)) {
-    return safeCappedInset;
-  } else {
+if ((occludedBottom <= 0)) return safeCappedInset;
 const tinyViewportRemainderThreshold = Math.max(24, Math.round(safeCappedInset * 0.2));
-if ((occludedBottom <= tinyViewportRemainderThreshold)) {
-    return safeCappedInset;
-  } else {
+if ((occludedBottom <= tinyViewportRemainderThreshold)) return safeCappedInset;
 return Math.min(safeCappedInset, occludedBottom);
-}
-}
-}
-}
-}
 }

@@ -132,7 +132,7 @@ const fireKeyActionOnTap = (
     viaPointerUp: boolean,
     activateWidget = false,
   ) => {
-if ((editing || dragging || isTapSuppressed(widget.id))) { return; } else {
+if ((editing || dragging || isTapSuppressed(widget.id))) return;
 const invoke = () => {
       if ((activateWidget && onActivateVirtualWidget)) {
         onActivateVirtualWidget(widget);
@@ -148,7 +148,6 @@ if ((viaPointerUp)) {
 if ((Date.now() < handledPointerClickUntilRef.current)) return;
 invoke();
 void controlId;
-}
 };
 if ((widget.kind === 'virtual-mouse')) {
   if ((widget.collapsed)) {
@@ -608,7 +607,7 @@ if ((widget.kind === 'virtual-wheel')) {
   wheelGestureRef.current = { pointerId: event.pointerId, lastY: event.clientY, moved: false };
   }}
           onPointerMove={(event) => {
-  if ((editing || dragging)) { return; } else {
+  if ((editing || dragging)) return;
   const g = wheelGestureRef.current;
     if ((!g || g.pointerId !== event.pointerId)) return;
   {
@@ -622,7 +621,6 @@ if ((widget.kind === 'virtual-wheel')) {
                 g.lastY = event.clientY;
                 onFireMouseWheel(Math.round(dy * 4));
               }
-  }
   }
   }}
           onPointerUp={() => { wheelGestureRef.current = null; }}

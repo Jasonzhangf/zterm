@@ -18,13 +18,10 @@ export { APP_PAGE_STATE_STORAGE_TABLE };
 
 function readPersistedPageState(options?: { allowTerminal?: boolean }): AppPageState {
 const parsed = APP_PAGE_STATE_STORAGE_TABLE.activePage.read();
-if ((parsed?.kind === 'stream' || (parsed?.kind === 'connections' && parsed.entryMode === 'stream'))) {
-    return openConnectionsPage('stream');
-  } else {
+if ((parsed?.kind === 'stream' || (parsed?.kind === 'connections' && parsed.entryMode === 'stream'))) return openConnectionsPage('stream');
 return parsed?.kind === 'terminal' && options?.allowTerminal
     ? openTerminalPage()
     : openConnectionsPage();
-}
 }
 
 export const BACK_BUTTON_ACTION_BY_PAGE_KIND_TABLE: Readonly<
@@ -175,11 +172,8 @@ ensureTerminalPageVisible();
   }, []);
 
   const editingHost = useMemo(() => {
-if ((pageState.kind !== 'connection-properties' || !pageState.hostId)) {
-      return undefined;
-    } else {
+if ((pageState.kind !== 'connection-properties' || !pageState.hostId)) return undefined;
 return hosts.find((host) => host.id === pageState.hostId);
-}
 }, [hosts, pageState]);
 
   const editingDraft = useMemo(

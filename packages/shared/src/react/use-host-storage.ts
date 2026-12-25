@@ -16,14 +16,12 @@ export const HOST_STORAGE_SCHEMA_TABLE = createStorageSchemaTable({
     key: STORAGE_KEYS.HOSTS,
     fallback: DEFAULT_HOSTS,
     parse: (raw): Host[] => {
-if ((!raw)) { return DEFAULT_HOSTS; } else {
+if ((!raw)) return DEFAULT_HOSTS;
 const parsed = JSON.parse(raw) as unknown;
-if ((!Array.isArray(parsed))) { return DEFAULT_HOSTS; } else {
+if ((!Array.isArray(parsed))) return DEFAULT_HOSTS;
 return parsed
         .map((item) => normalizeHost(item))
         .filter((item): item is Host => item !== null);
-}
-}
 },
     serialize: (hosts: Host[]) => JSON.stringify(hosts),
   },

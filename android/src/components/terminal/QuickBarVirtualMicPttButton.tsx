@@ -33,22 +33,19 @@ const [virtualMicPttKey, setVirtualMicPttKey] = useState<VirtualMicPttKey>(
 const pttHoldActiveRef = useRef(false);
 useEffect(() => {
 const unsub = subscribeVirtualMicPttKey((next) => setVirtualMicPttKey(next));
-if ((typeof window === "undefined")) { return unsub; } else {
+if ((typeof window === "undefined")) return unsub;
 const syncKey = () => setVirtualMicPttKey(readStoredVirtualMicPttKey());
 window.addEventListener("storage", syncKey);
 return () => {
       unsub();
       window.removeEventListener("storage", syncKey);
     };
-}
 }, []);
 const selectedPttKeyMeta = useMemo(
     () => getVirtualMicPttKeyMeta(virtualMicPttKey),
     [virtualMicPttKey],
   );
-if ((!active)) {
-    return null;
-  } else {
+if ((!active)) return null;
 const releaseHold = () => {
     if ((pttHoldActiveRef.current)) {
       pttHoldActiveRef.current = false;
@@ -111,5 +108,4 @@ onStartPtt?.(virtualMicPttKey);
       </AmbientButton>
     </div>
   );
-}
 }

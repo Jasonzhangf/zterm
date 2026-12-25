@@ -177,9 +177,7 @@ const plan = decideRemoteWindowCloseDialogPolicy(REMOTE_WINDOW_CLOSE_DIALOG_POLI
       stateOrPayloadMessage: payload?.error ?? null,
     },
   );
-if ((plan.isClosedOutcome)) {
-    return { kind: 'closed' };
-  } else {
+if ((plan.isClosedOutcome)) return { kind: 'closed' };
 const outcomePhase: 'not_closed' | 'unverified' | 'failed' | 'unsupported' =
     plan.phaseKind === 'not_closed'
     || plan.phaseKind === 'failed'
@@ -191,7 +189,6 @@ return {
     phase: outcomePhase,
     message: plan.resolvedResultMessage,
   };
-}
 }
 
 export function computeRemoteWindowAspectResizeSize(options: {
@@ -243,9 +240,7 @@ const resizePlan = decideRemoteWindowAspectResizePolicy(REMOTE_WINDOW_ASPECT_RES
       isBrowserTarget: isRemoteWindowBrowserTarget(target),
     },
   );
-if ((resizePlan.resizeMode === 'skip-resize' || !surfaceSize)) {
-    return null;
-  } else {
+if ((resizePlan.resizeMode === 'skip-resize' || !surfaceSize)) return null;
 let width =
     resizePlan.resizeMode === 'ppi-scaled-width'
       ? Math.max(
@@ -269,7 +264,6 @@ if ((display && display.width > 0 && display.height > 0)) {
   }
 return { width, height };
 }
-}
 
 export function dispatchRemoteWindowAspectResize(options: {
   state: RemoteWindowOverlayState;
@@ -282,9 +276,9 @@ export function dispatchRemoteWindowAspectResize(options: {
   resizeTargetWindow?: (sessionId: string, payload: Omit<RemoteWindowInputEventPayload, 'requestId'>) => unknown;
 }): void {
 const { state, activeSessionId, surfaceSize, force, displayOrientation, resizePolicy = 'resize-remote', lastKeyRef, resizeTargetWindow } = options;
-if ((state.phase !== 'targetLocked' || !state.streamStarted || !state.streamId || !activeSessionId || !resizeTargetWindow)) { return; } else {
+if ((state.phase !== 'targetLocked' || !state.streamStarted || !state.streamId || !activeSessionId || !resizeTargetWindow)) return;
 const nextSize = computeRemoteWindowAspectResizeSize({ target: state.target, surfaceSize, force, displayOrientation, resizePolicy });
-if ((!nextSize)) { return; } else {
+if ((!nextSize)) return;
 const resizeKey = `${activeSessionId}:${state.streamId}:${state.target.streamTargetId}:${resizePolicy}:${surfaceSize!.width}x${surfaceSize!.height}`;
 if ((lastKeyRef.current === resizeKey)) return;
 resizeTargetWindow(activeSessionId, {
@@ -293,8 +287,6 @@ resizeTargetWindow(activeSessionId, {
     event: { kind: 'window-resize', width: nextSize.width, height: nextSize.height },
   });
 lastKeyRef.current = resizeKey;
-}
-}
 }
 
 export const readRemoteWindowPasteShortcut = (): RemoteWindowPasteShortcut =>
@@ -407,7 +399,7 @@ export function dispatchRemoteWindowStandaloneText(options: {
   ) => unknown;
 }): string | null {
 const { activeSessionId, streamId, targetId, text, idempotencyKey, sendInput } = options;
-if ((!text || !activeSessionId || !sendInput || !streamId)) { return null; } else {
+if ((!text || !activeSessionId || !sendInput || !streamId)) return null;
 const hwFlag = (readRemoteWindowKeyboardMode() === 'hardware' || readRemoteWindowGameMode())
     ? { hardwareKeycode: true as const }
     : {};
@@ -417,10 +409,8 @@ const seq = sendInput(activeSessionId, {
     ...(idempotencyKey ? { requestId: idempotencyKey } : {}),
     event: { kind: 'key', phase: 'down', key: text, code: '', text, ...hwFlag },
   });
-if ((seq === false)) { return null; } else {
+if ((seq === false)) return null;
 return typeof seq === 'string' && seq.trim() ? seq.trim() : (idempotencyKey || 'sent');
-}
-}
 }
 
 export function dispatchRemoteWindowStandaloneEnter(options: {
@@ -430,11 +420,10 @@ export function dispatchRemoteWindowStandaloneEnter(options: {
   sendInput?: (sessionId: string, payload: Omit<RemoteWindowInputEventPayload, 'requestId'>) => unknown;
 }): boolean {
 const { activeSessionId, streamId, targetId, sendInput } = options;
-if ((!activeSessionId || !sendInput || !streamId)) { return false; } else {
+if ((!activeSessionId || !sendInput || !streamId)) return false;
 sendInput(activeSessionId, { streamId, targetId, event: { kind: 'key', phase: 'down', key: 'Enter', code: 'Enter' } });
 sendInput(activeSessionId, { streamId, targetId, event: { kind: 'key', phase: 'up', key: 'Enter', code: 'Enter' } });
 return true;
-}
 }
 
 export function resolveRemoteWindowBottomOcclusionPx(options: {
@@ -444,7 +433,7 @@ export function resolveRemoteWindowBottomOcclusionPx(options: {
   inputDockMeasuredHeightPx: number;
 }): number {
 const cfg = REMOTE_WINDOW_FOUR_CORNER_CONFIG.bottomDocks;
-if ((!options.quickBarExpanded && !options.inputDockExpanded)) { return 0; } else {
+if ((!options.quickBarExpanded && !options.inputDockExpanded)) return 0;
 const inputH = options.inputDockExpanded
     ? Math.max(cfg.inputDockHeightPx, Math.round(options.inputDockMeasuredHeightPx))
     : 0;
@@ -453,7 +442,6 @@ const quickH = options.quickBarExpanded
     : 0;
 const gap = options.inputDockExpanded && options.quickBarExpanded ? cfg.dockGapPx : 0;
 return cfg.dockBaseBottomPx + inputH + quickH + gap;
-}
 }
 
 // ─── Unified Geometry, Scale & Render Projection Operators (Single Entry / Single Exit) ───
@@ -504,8 +492,7 @@ const pipAspectSize: SurfaceSize = displaySourceSize && displaySourceSize.width 
     : receiverFrameSize && receiverFrameSize.width > 0 && receiverFrameSize.height > 0
       ? { width: Math.max(1, Math.round(receiverFrameSize.width)), height: Math.max(1, Math.round(receiverFrameSize.height)) }
       : { width: 16, height: 9 };
-if ((pipActive)) {
-    return {
+if ((pipActive)) return {
       pipAspectSize,
       videoSurfaceStyle: {
         ...placeholderStyle,
@@ -522,7 +509,6 @@ if ((pipActive)) {
       zoomLayerStyle: { position: 'absolute', inset: 0, width: '100%', height: '100%', transform: 'none' },
       videoContentStyle: { position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' },
     };
-  } else {
 const embeddedFloatingProjection = embedded && locked && mode === 'floating';
 const embeddedProjectionStyle = embeddedFloatingProjection && surfaceLayout
     ? {
@@ -569,7 +555,6 @@ return {
     zoomLayerStyle,
     videoContentStyle,
   };
-}
 }
 
 export interface RemoteWindowRenderProjection {
@@ -753,13 +738,9 @@ export function isRemoteWindowVideoStatsSampleAlive(
     iceConnectionState?: string | null;
   } | null | undefined,
 ): boolean {
-if ((!sample)) {
-    return true;
-  } else {
+if ((!sample)) return true;
 const dead = (s?: string | null) => s === 'disconnected' || s === 'failed' || s === 'closed';
-if ((dead(sample.peerConnectionState) || dead(sample.iceConnectionState))) {
-    return false;
-  } else {
+if ((dead(sample.peerConnectionState) || dead(sample.iceConnectionState))) return false;
 const bps = typeof sample.receivedBitrateBps === 'number' && Number.isFinite(sample.receivedBitrateBps)
     ? sample.receivedBitrateBps
     : null;
@@ -767,6 +748,4 @@ const fps = typeof sample.framesPerSecond === 'number' && Number.isFinite(sample
     ? sample.framesPerSecond
     : null;
 return !(bps !== null && bps <= 0 && (fps === null || fps <= 0));
-}
-}
 }

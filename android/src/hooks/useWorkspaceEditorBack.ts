@@ -13,10 +13,9 @@ export function registerWorkspacePickerBackHandler(handler: () => boolean): () =
 }
 
 export function dispatchWorkspaceEditorBack(): boolean {
-if ((!editorBack)) { return false; } else {
+if ((!editorBack)) return false;
 editorBack();
 return true;
-}
 }
 
 // Harmony's WebView delivers Back via history. Only the editor owns an entry,
@@ -41,7 +40,7 @@ export function useWorkspaceEditorBack(open: boolean, picking: boolean, onBack: 
   const latest = useRef({ picking, onBack, allowEscape });
   useLayoutEffect(() => { latest.current = { picking, onBack, allowEscape }; });
   useLayoutEffect(() => {
-if ((!open)) { return; } else {
+if ((!open)) return;
 editorBack = () => {
       if ((latest.current.picking)) {
         for (let index = pickerBackHandlers.length - 1; index >= 0; index -= 1) {
@@ -70,6 +69,5 @@ return () => {
       editorBack = undefined;
       queueMicrotask(releaseHistory);
     };
-}
 }, [open]);
 }

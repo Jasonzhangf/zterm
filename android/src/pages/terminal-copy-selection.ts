@@ -22,15 +22,12 @@ export const EMPTY_COPY_SELECTION_STATE: CopySelectionState = {
 export function terminalCellToPlainText(
   cell: { char?: number; width?: number } | null | undefined,
 ) {
-if ((!cell || cell.width === 0)) {
-    return "";
-  } else {
+if ((!cell || cell.width === 0)) return "";
 const codePoint =
     typeof cell.char === "number" && Number.isFinite(cell.char)
       ? cell.char
       : 32;
 return String.fromCodePoint(codePoint);
-}
 }
 
 export function terminalBufferRowsToPlainText(
@@ -38,9 +35,7 @@ export function terminalBufferRowsToPlainText(
   startRowIndex: number,
   endRowIndex: number,
 ) {
-if ((!buffer)) {
-    return "";
-  } else {
+if ((!buffer)) return "";
 const from = Math.min(startRowIndex, endRowIndex);
 const to = Math.max(startRowIndex, endRowIndex);
 const lines = buffer.lines || [];
@@ -54,20 +49,16 @@ for (let index = from; index <= to; index += 1) {
   }
 return selectedRows.join("\n");
 }
-}
 
 export function terminalBufferCoversRows(
   buffer: SessionRenderBufferSnapshot | null | undefined,
   startRowIndex: number,
   endRowIndex: number,
 ) {
-if ((!buffer || !buffer.lines.length)) {
-    return false;
-  } else {
+if ((!buffer || !buffer.lines.length)) return false;
 const from = Math.min(startRowIndex, endRowIndex);
 const to = Math.max(startRowIndex, endRowIndex);
 return buffer.startIndex <= from && buffer.startIndex + buffer.lines.length > to;
-}
 }
 
 export function resolveCopySelectionBuffer(

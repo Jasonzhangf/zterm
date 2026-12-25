@@ -277,3 +277,9 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - 自动替换 116 处直接 `evalNetworkWasm` 包装，并删除各文件仅本地使用一次的 `Wasm*Chip` 接口；`evalNetworkWasm` 不再使用的文件同步清理其导入。行为保持（op 名、table/input 传参结构、泛型类型参数完全一致）。
 - 收益：31 文件 `+156 / -1,116`（净减 **960 行**），芯片调用入口统一到 shared 单工厂，后续新增/迁移网络芯片不再各自复制包装与接口声明。
 - 验证：`pnpm --dir android exec tsc --noEmit -p tsconfig.json` 通过；shared `tsc --noEmit` 无生产文件错误；Android `RemoteWindowOverlay.test.tsx`、`session-context-buffer-runtime.test.ts`、`TerminalView.dynamic-refresh.test.tsx` 343 passed；CLI operators 47 passed；mac operators 55 passed；hidden-debt 门禁通过（55 files/157 tokens，无回归）。
+
+## Wave T25 — TS 早退分支结构扁平化（if/else 去嵌套）
+
+- 对 `android/src`、`packages/shared/src`、`packages/cli/src`、`mac/src` 的 TS/TSX 生产代码做 AST 级结构收敛：当 `if (cond) { return/continue/break/throw ... } else { body }` 的 then 分支为单条跳转语句且 else 为普通块时，去掉 else 包装块并把 then 合并为单行早退，使主流程回到外层缩进层级。
+- 覆盖 186 个生产文件、891 处早退分支；`+907 / -2,816`（净减 **1,909 行**）。仅处理父节点为 Block/CaseClause/DefaultClause/ModuleBlock 的安全场景，跳过含注释的节点；含模板字符串 / JSX 的 else body 不改写其行内空白，避免改变字符串或 JSX 文本内容。
+- 验证：Android / shared / CLI / mac 生产 TypeScript 类型检查均无错误；Android 5 个相关测试文件 504 passed；CLI operators 47 passed；mac operators 55 passed；hidden-debt 无回归。

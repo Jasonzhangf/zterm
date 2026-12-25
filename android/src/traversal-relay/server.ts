@@ -216,16 +216,13 @@ function addLivePresence(map: Map<string, Set<string>>, connectionId: string, us
 function removeLivePresence(map: Map<string, Set<string>>, connectionId: string, userId: string, deviceId: string) {
 const key = deviceKey(userId, deviceId);
 const current = map.get(key);
-if ((!current)) {
-    return false;
-  } else {
+if ((!current)) return false;
 current.delete(connectionId);
 if ((current.size === 0)) {
     map.delete(key);
     return false;
   } else {
 return true;
-}
 }
 }
 
@@ -258,32 +255,23 @@ function buildHealthSnapshot(request: IncomingMessage) {
 
 function resolveUpdateFilePath(pathname: string) {
 const updatesPrefix = routePath('/updates/');
-if ((!pathname.startsWith(updatesPrefix))) {
-    return null;
-  } else {
+if ((!pathname.startsWith(updatesPrefix))) return null;
 const relativePath = pathname.slice(updatesPrefix.length);
 const safeName = basename(relativePath);
 const updatesRoot = resolve(UPDATES_DIR);
 const absolutePath = resolve(updatesRoot, safeName);
-if ((absolutePath !== updatesRoot && !absolutePath.startsWith(`${updatesRoot}/`))) {
-    return null;
-  } else {
+if ((absolutePath !== updatesRoot && !absolutePath.startsWith(`${updatesRoot}/`))) return null;
 return absolutePath;
-}
-}
 }
 
 function buildHealthTurnSnapshot() {
-if ((!TURN_CONFIG)) {
-    return null;
-  } else {
+if ((!TURN_CONFIG)) return null;
 return {
     configured: true,
     url: TURN_CONFIG.url,
     username: TURN_CONFIG.username ? 'configured' : '',
     credential: TURN_CONFIG.credential ? 'configured' : '',
   };
-}
 }
 
 function buildAuthPayload(
@@ -332,16 +320,10 @@ function broadcastDevices(userId: string) {
 
 function authenticateBearerRequest(request: IncomingMessage): TraversalRelayPublicUser {
 const accessToken = extractBearerAccessToken(request);
-if ((!accessToken)) {
-    throw new ApiRouteError(401, 'auth_invalid', 'bearer authentication is required');
-  } else {
+if ((!accessToken)) throw new ApiRouteError(401, 'auth_invalid', 'bearer authentication is required');
 const user = store.authenticate(accessToken);
-if ((!user)) {
-    throw new ApiRouteError(401, 'auth_invalid', 'invalid access token');
-  } else {
+if ((!user)) throw new ApiRouteError(401, 'auth_invalid', 'invalid access token');
 return user;
-}
-}
 }
 
 function decodeLayoutIdFromPathTail(pathTail: string): string {
@@ -354,11 +336,8 @@ try {
 }
 
 function parsePositiveExpectedVersion(value: unknown, errorMessage: string): number {
-if ((typeof value !== 'number' || !Number.isInteger(value) || value < 1)) {
-    throw new ApiRouteError(400, 'invalid_layout_sync', errorMessage);
-  } else {
+if ((typeof value !== 'number' || !Number.isInteger(value) || value < 1)) throw new ApiRouteError(400, 'invalid_layout_sync', errorMessage);
 return value;
-}
 }
 
 function isTrackedSocketPresent(socket: WebSocket): boolean {
@@ -406,9 +385,8 @@ let activeRelayProbeCount = 0;
 
 function clampProbeInt(raw: string | null, fallback: number, min: number, max: number): number {
 const n = raw ? Number.parseInt(raw, 10) : Number.NaN;
-if ((!Number.isFinite(n))) { return fallback; } else {
+if ((!Number.isFinite(n))) return fallback;
 return Math.max(min, Math.min(max, n));
-}
 }
 
 function hashProbeId(probeId: string): number {
@@ -933,9 +911,8 @@ if ((row.prefixPath)) {
   const prefix = routePath(row.prefixPath);
     if ((!pathname.startsWith(prefix))) return null;
   if ((row.suffixPath)) {
-    if ((!pathname.endsWith(row.suffixPath))) { return null; } else {
+    if ((!pathname.endsWith(row.suffixPath))) return null;
     return pathname.slice(prefix.length, -row.suffixPath.length);
-    }
   }
   return pathname.slice(prefix.length);
 }
@@ -1141,13 +1118,9 @@ function resumeIdleClientPeer(options: {
   socket: WebSocket;
 }) {
 const leaseKey = clientPeerLeaseKey(options.userId, options.hostId, options.deviceId);
-if ((!leaseKey)) {
-    return null;
-  } else {
+if ((!leaseKey)) return null;
 const existing = idleClients.get(leaseKey) || null;
-if ((!existing)) {
-    return null;
-  } else {
+if ((!existing)) return null;
 idleClients.delete(leaseKey);
 if ((existing.idleTimer)) {
     clearTimeout(existing.idleTimer);
@@ -1160,20 +1133,15 @@ existing.lastIdleReason = null;
 clients.set(existing.peerId, existing);
 return existing;
 }
-}
-}
 
 function findActiveClientPeerByLeaseKey(leaseKey: string | null) {
-if ((!leaseKey)) {
-    return null;
-  } else {
+if ((!leaseKey)) return null;
 for (const client of clients.values()) {
     if ((clientPeerLeaseKey(client.userId, client.hostId, client.deviceId) === leaseKey)) {
       return client;
     }
   }
 return null;
-}
 }
 
 function bindClientPeerSocket(client: RelayClientConnection, socket: WebSocket, username: string) {

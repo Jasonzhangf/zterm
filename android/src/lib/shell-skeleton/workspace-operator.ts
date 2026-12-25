@@ -140,7 +140,7 @@ if ((!target || target.windowId === this.focusedWindowId)) return;
 
   switchFocusedModule(moduleId: DomainModuleId): void {
 const currentIndex = this.windows.findIndex((w) => w.windowId === this.focusedWindowId);
-if ((currentIndex < 0)) { return; } else {
+if ((currentIndex < 0)) return;
 const current = this.windows[currentIndex];
 if ((current.moduleId === moduleId)) return;
 {
@@ -158,7 +158,6 @@ if ((current.moduleId === moduleId)) return;
         },
         { source: 'operator.workspace' },
       );
-}
 }
 }
 

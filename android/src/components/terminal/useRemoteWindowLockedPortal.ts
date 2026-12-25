@@ -16,10 +16,10 @@ export const useRemoteWindowLockedPortal = (embedded: boolean, active: boolean, 
     hostRef.current = host;
   }
   useLayoutEffect(() => {
-if ((!embedded || typeof document === 'undefined')) { return; } else {
+if ((!embedded || typeof document === 'undefined')) return;
 const host = hostRef.current;
 const parent = fullscreen ? document.body : anchorRef.current;
-if ((!host || !parent)) { return; } else {
+if ((!host || !parent)) return;
 const relocated = lastParentRef.current !== null && lastParentRef.current !== parent;
 parent.appendChild(host);
 lastParentRef.current = parent;
@@ -27,8 +27,6 @@ if ((relocated)) { onRelocatedRef.current?.(); }
 return () => {
       if ((host.parentNode === parent)) { parent.removeChild(host); }
     };
-}
-}
 }, [active, embedded, fullscreen]);
   return [anchorRef, hostRef.current] as const;
 };

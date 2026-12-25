@@ -81,15 +81,12 @@ export function useQuickBarActionDispatcher({
 
   const isRemoteWindowTerminalOnlyAction = useCallback(
     (actionId: string) => {
-if ((!remoteWindowInputActive)) {
-        return false;
-      } else {
+if ((!remoteWindowInputActive)) return false;
 return (
         actionId === 'tmux-copy' ||
         actionId === 'split-toggle' ||
         actionId.startsWith('split-count-')
       );
-}
 },
     [remoteWindowInputActive],
   );
@@ -215,13 +212,10 @@ return true;
   );
 
   const finishCopyModePress = useCallback((action: QuickBarActionItem) => {
-if ((action.id !== 'tmux-copy')) {
-      return false;
-    } else {
+if ((action.id !== 'tmux-copy')) return false;
 tmuxCopyPressActiveRef.current = false;
 suppressActionClickRef.current = action.id;
 return true;
-}
 }, []);
 
   const startRepeatingAction = useCallback(

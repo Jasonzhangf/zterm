@@ -141,10 +141,9 @@ const [transferStatus, setTransferStatus] = useState<string | null>(null);
 const [clipboardBusy, setClipboardBusy] = useState(false);
 const [clipboardNotice, setClipboardNotice] = useState('');
 useEffect(() => {
-if ((!clipboardNotice)) { return; } else {
+if ((!clipboardNotice)) return;
 const timer = window.setTimeout(() => setClipboardNotice(''), 2500);
 return () => window.clearTimeout(timer);
-}
 }, [clipboardNotice]);
 const transferClipboard = async (direction: 'pull' | 'paste') => {
 if ((!onRemoteClipboard || clipboardBusy)) return;
@@ -198,12 +197,11 @@ const extraBuiltInKeyItems = useMemo(
 const hasSixKeyCluster = Array.from(ARROW_KEY_IDS).some((id) => streamSixKeys.has(id));
 const streamTopComboItems = useMemo(() => {
 const sidebarIdx = comboShortcutItems.findIndex((a) => a.id === 'rw-preset-sidebar-toggle' || a.label.includes('边栏'));
-if ((sidebarIdx <= 0)) { return comboShortcutItems; } else {
+if ((sidebarIdx <= 0)) return comboShortcutItems;
 const next = comboShortcutItems.slice();
 const [sidebar] = next.splice(sidebarIdx, 1);
 next.unshift(sidebar);
 return next;
-}
 }, [comboShortcutItems]);
 const [repeatingId, setRepeatingId] = useState<string | null>(null);
 const longPressTimerRef = useRef<number | null>(null);
@@ -311,7 +309,7 @@ const renderUtilityKeypad = () => {
 const tab = streamUtilityKeys.get('rw-preset-tab');
 const space = streamUtilityKeys.get('rw-preset-space');
 const enter = streamUtilityKeys.get('rw-preset-enter');
-if ((!tab && !space && !enter)) { return null; } else {
+if ((!tab && !space && !enter)) return null;
 return (
       <div
         data-testid="remote-window-utility-keypad"
@@ -332,10 +330,9 @@ return (
         {enter ? renderShortcutBtn(enter, { ...KEYPAD_KEY_BTN_STYLE, border: 'none', gridColumn: '1 / 3', gridRow: '2 / 3' }) : null}
       </div>
     );
-}
 };
 const renderSixKeyCluster = () => {
-if ((!hasSixKeyCluster)) { return null; } else {
+if ((!hasSixKeyCluster)) return null;
 const esc = streamSixKeys.get('rw-preset-esc');
 const up = streamSixKeys.get('rw-preset-arrow-up');
 const bksp = streamSixKeys.get('rw-preset-bksp');
@@ -365,7 +362,6 @@ return (
         {right ? renderShortcutBtn(right, { ...KEYPAD_KEY_BTN_STYLE, border: 'none', gridColumn: '3 / 4', gridRow: '2 / 3' }) : null}
       </div>
     );
-}
 };
 const imageInputRef = useRef<HTMLInputElement | null>(null);
 const clipboardImageInputRef = useRef<HTMLInputElement | null>(null);

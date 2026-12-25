@@ -30,9 +30,7 @@ export interface RemoteWindowTargetPickerProps {
 }
 
 function RemoteWindowPickerErrors({ errors }: { errors: RemoteWindowStreamErrorPayload[] }) {
-if ((errors.length === 0)) {
-    return null;
-  } else {
+if ((errors.length === 0)) return null;
 return (
     <div data-testid="remote-window-partial-errors" style={styles.errorStrip}>
       {errors.map((error) => (
@@ -42,7 +40,6 @@ return (
       ))}
     </div>
   );
-}
 }
 
 const REMOTE_WINDOW_PICKER_PHASE_UI_TABLE: Readonly<

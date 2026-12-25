@@ -33,11 +33,8 @@ export function resolveEffectiveConnectionStatus(
   session: Session,
   metrics: SessionDebugOverlayMetrics | null | undefined,
 ): EffectiveConnectionStatus {
-if ((session.state === 'connected')) {
-    return 'connected' as const;
-  } else {
+if ((session.state === 'connected')) return 'connected' as const;
 return resolveDebugStatus(session, metrics || undefined);
-}
 }
 
 export const CONNECTION_ROUTE_LABEL_TABLE: Readonly<
@@ -59,11 +56,8 @@ export function formatConnectionRouteLabel(session: Session) {
 const formatter = session.resolvedPath
     ? CONNECTION_ROUTE_LABEL_TABLE[session.resolvedPath]
     : undefined;
-if ((formatter)) {
-    return formatter(session);
-  } else {
+if ((formatter)) return formatter(session);
 return session.state === 'connected' ? '已连接' : '未连接';
-}
 }
 
 export interface TerminalQuickBarCapabilityProjection {

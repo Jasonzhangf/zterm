@@ -237,9 +237,7 @@ const {
     onQuickActionsChange,
     onClose,
   });
-if ((!open)) {
-    return null;
-  } else {
+if ((!open)) return null;
 return (
     <div
       data-quickbar-allow-pointer="true"
@@ -517,5 +515,4 @@ return (
       </div>
     </div>
   );
-}
 }

@@ -372,17 +372,13 @@ export function MacTerminalPane({
     [hosts, localSelfIdentity, serverDirectoryServers],
   );
   const currentPaneHost = useMemo(() => {
-if ((!activeTab)) { return null; } else {
+if ((!activeTab)) return null;
 if ((activeTab.persistedHostId)) {
       const byId = hosts.find((h) => h.id === activeTab.persistedHostId);
       if ((byId)) { return byId; }
     }
-if ((activeTarget)) {
-      return hosts.find((h) => h.bridgeHost === activeTarget.bridgeHost && h.bridgePort === activeTarget.bridgePort) ?? null;
-    } else {
+if ((activeTarget)) return hosts.find((h) => h.bridgeHost === activeTarget.bridgeHost && h.bridgePort === activeTarget.bridgePort) ?? null;
 return null;
-}
-}
 }, [activeTab, activeTarget, hosts]);
   const [selectedSwitcherHostId, setSelectedSwitcherHostId] = useState<string>('');
   useEffect(() => {
@@ -398,7 +394,7 @@ return null;
   const targetSwitcherBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-if ((!switchingHost)) { return; } else {
+if ((!switchingHost)) return;
 const onKeyDown = (event: KeyboardEvent) => {
 if ((event.key !== 'Escape')) return;
 event.preventDefault();
@@ -407,7 +403,6 @@ setSwitchingHost(false);
 };
 window.addEventListener('keydown', onKeyDown, true);
 return () => window.removeEventListener('keydown', onKeyDown, true);
-}
 }, [switchingHost]);
 
   const switcherPolicy = resolveMacPaneSwitcherPolicy({
@@ -418,7 +413,7 @@ return () => window.removeEventListener('keydown', onKeyDown, true);
   const switcherTierSpec = resolveMacPaneSwitcherTierSpec(switcherStep);
 
   useEffect(() => {
-if ((!targetMenuOpen)) { return; } else {
+if ((!targetMenuOpen)) return;
 const onPointerDown = (event: PointerEvent) => {
 const target = event.target as Node | null;
 if ((target && (targetMenuRef.current?.contains(target) || targetSwitcherBtnRef.current?.contains(target)))) return;
@@ -436,7 +431,6 @@ return () => {
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('keydown', onKeyDown, true);
     };
-}
 }, [targetMenuOpen, setTargetMenuOpen]);
 
   const handleRequestSwitchHost = useCallback(() => {
@@ -638,9 +632,7 @@ if ((activeTab?.kind === 'remote-stream' && streamContentDims)) {
 
   useEffect(() => {
 const view = webviewRef.current;
-if ((!view || !isElectronWebviewSupported || activeTab?.kind !== 'web')) {
-      return;
-    } else {
+if ((!view || !isElectronWebviewSupported || activeTab?.kind !== 'web')) return;
 const handleNavigate = (event: Event) => {
       const nextUrl = (event as Event & { url?: string }).url;
       if ((nextUrl)) {
@@ -653,7 +645,6 @@ return () => {
       view.removeEventListener('did-navigate', handleNavigate);
       view.removeEventListener('did-navigate-in-page', handleNavigate);
     };
-}
 }, [activeTab?.id, activeTab?.kind, isElectronWebviewSupported]);
   const terminalLabel = activeTab?.kind === 'local-tmux'
     ? `Local tmux · ${localTmuxSessionName}`
@@ -700,12 +691,11 @@ if ((e.button !== 0 || !activeTab)) return;
             }
           }
         }
-  if ((!best)) { return null; } else {
+  if ((!best)) return null;
   return {
           targetPaneId: best.paneId,
           zone: resolvePaneDropZone(best.rect, clientX, clientY),
         };
-  }
   };
   const onMove = (ev: PointerEvent) => {
   const dx = ev.clientX - startX;

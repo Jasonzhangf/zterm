@@ -169,34 +169,25 @@ if ((outcome.status === 'cancelled')) {
   const getRemoteWindowInputDebug = useCallback(() => remoteWindowInputDebugRef.current, []);
 
   useEffect(() => {
-if ((!onRemoteWindowMessage)) {
-      return undefined;
-    } else {
+if ((!onRemoteWindowMessage)) return undefined;
 return onRemoteWindowMessage((msg) => {
       recordRemoteWindowInputResultDebug(msg);
     });
-}
 }, [onRemoteWindowMessage, recordRemoteWindowInputResultDebug]);
 
   useEffect(() => {
-if ((!onRemoteWindowInputOutcome)) {
-      return undefined;
-    } else {
+if ((!onRemoteWindowInputOutcome)) return undefined;
 return onRemoteWindowInputOutcome((outcome) => {
       recordRemoteWindowInputOutcome(outcome);
     });
-}
 }, [onRemoteWindowInputOutcome, recordRemoteWindowInputOutcome]);
 
   useEffect(() => {
-if ((!remoteWindowInputNotice)) {
-      return undefined;
-    } else {
+if ((!remoteWindowInputNotice)) return undefined;
 const timer = window.setTimeout(() => {
       setRemoteWindowInputNotice((current) => (current?.nonce === remoteWindowInputNotice.nonce ? null : current));
     }, 3600);
 return () => window.clearTimeout(timer);
-}
 }, [remoteWindowInputNotice]);
 
   return {

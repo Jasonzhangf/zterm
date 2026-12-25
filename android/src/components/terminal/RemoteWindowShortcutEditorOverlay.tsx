@@ -60,9 +60,7 @@ const built = useMemo(
     () => buildRemoteWindowShortcutFromTokens(draftTokens),
     [draftTokens],
   );
-if ((!open || typeof document === 'undefined')) {
-    return null;
-  } else {
+if ((!open || typeof document === 'undefined')) return null;
 const openAddForm = () => {
     setEditingId(null);
     setDraftLabel('');
@@ -557,5 +555,4 @@ return createPortal(
     </div>,
     document.body,
   );
-}
 }

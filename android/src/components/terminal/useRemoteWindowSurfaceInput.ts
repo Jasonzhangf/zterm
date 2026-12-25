@@ -218,14 +218,10 @@ export function useRemoteWindowSurfaceInput({
   const localPan = useCallback(() => adjusting || !!splitScrollSurface || (touchMode !== 'direct' && fullscreenViewportRef.current.scale > 1.01),
     [adjusting, touchMode, fullscreenViewportRef, splitScrollSurface]);
   const resolveSurfaceInputGeometry = useCallback((): RemoteWindowTouchSurfaceGeometry | null => {
-if ((state.phase !== 'targetLocked')) {
-      return null;
-    } else {
+if ((state.phase !== 'targetLocked')) return null;
 const surface = videoSurfaceRef.current;
 const surfaceRect = surface?.getBoundingClientRect();
-if ((!surfaceRect || surfaceRect.width <= 0 || surfaceRect.height <= 0)) {
-      return null;
-    } else {
+if ((!surfaceRect || surfaceRect.width <= 0 || surfaceRect.height <= 0)) return null;
 const displaySourceSize = resolveRemoteWindowDisplaySourceSize(
       state.target,
       receiverFrameSize,
@@ -272,8 +268,6 @@ return {
       sourceRect: projection.sourceRect,
       atlasNormCrop: projection.atlasNormCrop,
     };
-}
-}
 }, [
     baseSurfaceSize,
     compositeLayout,
@@ -299,9 +293,7 @@ if ((deltaX === 0 && deltaY === 0)) return null;
 {
   const geometry = resolveSurfaceInputGeometry();
   const point = geometry ? resolveRemoteWindowTouchSurfacePointRuntime(geometry, clientX, clientY) : null;
-  if ((!point)) {
-        return null;
-      } else {
+  if ((!point)) return null;
   return {
         kind: 'scroll',
         unit: 'pixel',
@@ -309,7 +301,6 @@ if ((deltaX === 0 && deltaY === 0)) return null;
         deltaY,
         ...point,
       };
-  }
 }
 }, [resolveSurfaceInputGeometry]);
 
@@ -579,9 +570,7 @@ const action = decideSurfaceLongPressAction({
       virtualMouseMoved: Boolean(vm?.moved),
       virtualMouseDraggingSelection: Boolean(vm?.draggingSelection),
     });
-if ((action === 'ignore')) {
-      return;
-    } else {
+if ((action === 'ignore')) return;
 const geometry = resolveSurfaceInputGeometry();
 if ((!geometry)) return;
 if ((action === 'start-virtual-mouse-drag-select' && vm)) {
@@ -603,7 +592,6 @@ if ((!gesture)) return;
         );
         dispatchRemoteWindowInputEvents(result.remoteEvents);
       }
-}
 }
 }, [
     adjusting,
@@ -628,9 +616,7 @@ if ((surfaceGestureRef.current?.mode === 'actionDrag')) {
   return;
 }
 requestBoundVideoPlayback();
-if ((event.pointerType === 'mouse' && event.button > 2)) {
-      return;
-    } else {
+if ((event.pointerType === 'mouse' && event.button > 2)) return;
 if ((!adjusting)) { publishRemoteWindowInputContext(); }
 if ((touchMode === 'direct' && surfacePointersRef.current.size === 0)) { setPicture('operate'); }
 event.currentTarget.focus();
@@ -733,7 +719,6 @@ if ((touchMode === 'mouse' && event.pointerType === 'touch')) {
   event.stopPropagation();
 }
 }
-}
 }, [
     applyRemoteWindowTouchLocalEffect,
     applyRemoteWindowTouchPointerResult,
@@ -759,13 +744,9 @@ if ((touchMode === 'mouse' && event.pointerType === 'touch')) {
   ]);
 
   const handleVideoSurfacePointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-if ((state.phase !== 'targetLocked' || !remoteWindowInteractionEnabled)) {
-      return;
-    } else {
+if ((state.phase !== 'targetLocked' || !remoteWindowInteractionEnabled)) return;
 const previous = surfacePointersRef.current.get(event.pointerId);
-if ((!previous)) {
-      return;
-    } else {
+if ((!previous)) return;
 surfacePointersRef.current.set(event.pointerId, {
       clientX: event.clientX,
       clientY: event.clientY,
@@ -802,9 +783,7 @@ if ((virtualMouseGestureRef.current?.pointerId === event.pointerId && inputModeR
       return;
     } else {
 const gesture = surfaceGestureRef.current;
-if ((!gesture)) {
-      return;
-    } else {
+if ((!gesture)) return;
 const runtimeGesture = toRemoteWindowTouchGestureState(gesture);
 if ((isMultiFingerPairGestureState(runtimeGesture))) {
 const first = surfacePointersRef.current.get(runtimeGesture.firstPointerId);
@@ -900,9 +879,6 @@ if ((gesture.mode === 'pan' && gesture.pointerId === event.pointerId)) {
 }
 }
 }
-}
-}
-}
 }, [
     adjusting,
     applyRemoteWindowTouchLocalEffect,
@@ -928,7 +904,7 @@ if ((gesture.mode === 'pan' && gesture.pointerId === event.pointerId)) {
   ]);
 
   const handleVideoSurfacePointerUp = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-if ((!surfacePointersRef.current.has(event.pointerId))) { return; } else {
+if ((!surfacePointersRef.current.has(event.pointerId))) return;
 clearLongPressTimer();
 const gesture = surfaceGestureRef.current;
 if ((gesture)) {
@@ -1011,7 +987,7 @@ if ((gesture.mode === 'pan' && gesture.pointerId === event.pointerId)) {
             clientY: event.clientY,
             lastTap: lastTapRef.current,
           });
-  
+
           if ((doubleTapAction === 'consume-double-tap-fullscreen-zoom'
             || doubleTapAction === 'consume-double-tap-non-fullscreen')) {
             lastTapRef.current = null;
@@ -1144,7 +1120,6 @@ if ((gesture.mode === 'pan' && gesture.pointerId === event.pointerId)) {
     releasePointerCaptureSafely(event.currentTarget, event.pointerId);
   }
 }
-}
 }, [
     applyRemoteWindowTouchLocalEffect,
     applyRemoteWindowTouchPointerResult,
@@ -1172,7 +1147,7 @@ if ((gesture.mode === 'pan' && gesture.pointerId === event.pointerId)) {
   ]);
 
   const handleVideoSurfacePointerCancel = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-if ((!surfacePointersRef.current.has(event.pointerId))) { return; } else {
+if ((!surfacePointersRef.current.has(event.pointerId))) return;
 clearLongPressTimer();
 if ((virtualMouseGestureRef.current?.pointerId === event.pointerId)) {
   const vm = virtualMouseGestureRef.current;
@@ -1223,7 +1198,6 @@ if ((virtualMouseGestureRef.current?.pointerId === event.pointerId)) {
         event.preventDefault();
         event.stopPropagation();
       }
-}
 }
 }, [
     applyRemoteWindowTouchPointerResult,
@@ -1284,12 +1258,11 @@ if ((virtualMouseGestureRef.current?.pointerId === event.pointerId)) {
   }, [settleGestureSequence]);
 
   const handleVideoSurfaceLostPointerCapture = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-if ((!surfacePointersRef.current.has(event.pointerId))) { return; } else {
+if ((!surfacePointersRef.current.has(event.pointerId))) return;
 const gesture = surfaceGestureRef.current;
 if ((!gesture)) return;
 if (('pointerId' in gesture && gesture.pointerId !== event.pointerId)) return;
 settleGestureSequence();
-}
 }, [settleGestureSequence, surfaceGestureRef, surfacePointersRef]);
 
   const handleVideoSurfaceWheel = useCallback((event: ReactWheelEvent<HTMLDivElement>) => {
@@ -1306,7 +1279,7 @@ if ((wheelPlan.action === 'handle-ctrl-wheel-pinch')) {
   event.preventDefault();
   event.stopPropagation();
   const scaleRatio = event.deltaY < 0 ? 1.2 : event.deltaY > 0 ? 0.8 : 1;
-  if ((scaleRatio === 1)) { return; } else {
+  if ((scaleRatio === 1)) return;
   const action = decidePinchFullscreenModeTransition({
           gameMode: Boolean(gameMode),
           eligible: Boolean((pinchToFullscreenEnabled || gameMode) && !adjusting && remoteWindowInteractionEnabled && state.phase === 'targetLocked'),
@@ -1332,7 +1305,6 @@ if ((wheelPlan.action === 'handle-ctrl-wheel-pinch')) {
           commitFullscreenViewport();
         } } }
   return;
-  }
 }
 if ((wheelPlan.action === 'pan-split-scroll-surface')) {
   setFullscreenViewport((current) => ({

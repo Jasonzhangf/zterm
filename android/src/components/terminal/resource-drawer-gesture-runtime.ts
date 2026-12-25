@@ -51,20 +51,14 @@ function toElement(target: EventTarget | null): Element | null {
 
 export function resolveResourceDrawerGestureContext(target: EventTarget | null): ResourceDrawerGestureContext | null {
 const element = toElement(target);
-if ((!element)) {
-    return null;
-  } else {
+if ((!element)) return null;
 const scoped = element.closest<HTMLElement>(
     `[${RESOURCE_DRAWER_GESTURE_ATTRS.page}][${RESOURCE_DRAWER_GESTURE_ATTRS.scope}]`,
   );
-if ((!scoped)) {
-    return null;
-  } else {
+if ((!scoped)) return null;
 const pageId = scoped.getAttribute(RESOURCE_DRAWER_GESTURE_ATTRS.page) as ResourceDrawerGesturePageId | null;
 const scopeId = scoped.getAttribute(RESOURCE_DRAWER_GESTURE_ATTRS.scope) as ResourceDrawerGestureScopeId | null;
-if ((!pageId || !scopeId)) {
-    return null;
-  } else {
+if ((!pageId || !scopeId)) return null;
 const isHandle = element.closest(`[${RESOURCE_DRAWER_GESTURE_ATTRS.handle}="true"]`) !== null;
 return {
     pageId,
@@ -72,9 +66,6 @@ return {
     isHandle,
     capability: scopeId === RESOURCE_DRAWER_GESTURE_SCOPE_IDS.drawerShell && isHandle ? 'drag' : 'consume',
   };
-}
-}
-}
 }
 
 export function resolveResourceDrawerGestureEndAction(
@@ -98,12 +89,9 @@ export function createResourceDrawerGestureRuntime() {
       context: ResourceDrawerGestureContext | null,
       clientY: number,
     ): ResourceDrawerGestureStartOutcome {
-if ((!context || (active !== null && active.key !== key))) {
-        return { kind: 'ignored' };
-      } else {
+if ((!context || (active !== null && active.key !== key))) return { kind: 'ignored' };
 active = { key, context, startY: clientY };
 return context.capability === 'drag' ? { kind: 'accepted' } : { kind: 'consumed' };
-}
 },
 
     end(key: string, clientY: number): ResourceDrawerGestureEndAction {

@@ -183,16 +183,14 @@ try {
 })();
 }, [candidateHosts]);
 useEffect(() => {
-if ((!open)) { return undefined; } else {
+if ((!open)) return undefined;
 setLocalItems(readLocalClipboardStack());
 void refreshSharedClipboard();
-if ((candidateHosts.length === 0)) { return undefined; } else {
+if ((candidateHosts.length === 0)) return undefined;
 const timer = window.setInterval(() => {
       void refreshSharedClipboard();
     }, 3000);
 return () => window.clearInterval(timer);
-}
-}
 }, [open, candidateHosts.length, refreshSharedClipboard]);
 const visibleEntries = useMemo(() => {
     const source = tab === 'shared' ? sharedItems : localItems;
@@ -320,7 +318,7 @@ const handleCopyItemToSystemClipboard = async (item: ClipboardHistoryItem) => {
       setErrorText(error instanceof Error ? error.message : '写入系统剪贴板失败');
     }
   };
-if ((!open)) { return null; } else {
+if ((!open)) return null;
 const headerBtnStyle = { padding: '6px 10px', borderRadius: 10, fontSize: 12 } as const;
 const panelBody = (
       <div
@@ -623,7 +621,7 @@ const panelBody = (
         )}
       </div>
   );
-if ((embedded)) { return panelBody; } else {
+if ((embedded)) return panelBody;
 return (
     <div
       data-testid="android-clipboard-hub-drawer"
@@ -643,6 +641,4 @@ return (
       {panelBody}
     </div>
   );
-}
-}
 }

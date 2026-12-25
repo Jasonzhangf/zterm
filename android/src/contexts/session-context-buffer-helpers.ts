@@ -284,9 +284,7 @@ const expiredFrame = expireBufferSyncFrameAssembly(
     pendingBodyFirstFrame,
     options.receivedAt,
   );
-if ((!currentResource || expiredFrame?.kind !== 'rejected')) {
-    return false;
-  } else {
+if ((!currentResource || expiredFrame?.kind !== 'rejected')) return false;
 const { pendingBodyFirstFrame: _stagedBodyFirstFrame, ...retainedResource } = currentResource;
 options.frameAssemblyStore.set(options.sessionId, retainedResource);
 projectRejectedBufferFrameRuntime({
@@ -301,7 +299,6 @@ projectRejectedBufferFrameRuntime({
     preservePending: true,
   });
 return true;
-}
 }
 
 export function settleBufferFrameResourceAfterResolvedPayload(options: {
@@ -333,9 +330,7 @@ export function isSparsePayloadWindow(payload: TerminalBufferPayload) {
 const startIndex = Math.max(0, Math.floor(payload.startIndex || 0));
 const endIndex = Math.max(startIndex, Math.floor(payload.endIndex || startIndex));
 const windowSize = Math.max(0, endIndex - startIndex);
-if ((windowSize === 0)) {
-    return false;
-  } else {
+if ((windowSize === 0)) return false;
 const uniqueLineIndexes = new Set<number>();
 flowLabel1: for (const line of payload.lines || []) {
     const index = getWireLineIndex(line);
@@ -345,7 +340,6 @@ flowLabel1: for (const line of payload.lines || []) {
     uniqueLineIndexes.add(index!);
   }
 return uniqueLineIndexes.size < windowSize;
-}
 }
 
 export function localIndexIsGap(buffer: SessionBufferState, absoluteIndex: number) {
@@ -382,9 +376,7 @@ flowLabel2: for (const line of normalizeWireLines(options.payload.lines || [], o
       lastConflictIndex = line.index;
     }
   }
-if ((conflictCount === 0)) {
-    return null;
-  } else {
+if ((conflictCount === 0)) return null;
 return {
     conflictCount,
     firstConflictIndex,
@@ -392,7 +384,6 @@ return {
     incomingStartIndex: startIndex,
     incomingEndIndex: endIndex,
   };
-}
 }
 
 export function resolvePendingSameRevisionRefreshPurpose(options: {
@@ -405,9 +396,7 @@ export function resolvePendingSameRevisionRefreshPurpose(options: {
   };
 }): SessionPullPurpose | null {
 const tailRefreshStore = options.refs.tailRefreshStoreRef?.current;
-if ((!tailRefreshStore)) {
-    return null;
-  } else {
+if ((!tailRefreshStore)) return null;
 const incomingRevision = Math.max(0, Math.floor(options.payload.revision || 0));
 const incomingStartIndex = Math.max(0, Math.floor(options.payload.startIndex || 0));
 const incomingEndIndex = Math.max(incomingStartIndex, Math.floor(options.payload.endIndex || incomingStartIndex));
@@ -434,7 +423,6 @@ flowLabel3: for (const purpose of ['tail-refresh', 'reading-repair'] as const) {
     }
   }
 return null;
-}
 }
 
 export function resolvePostApplyVisibleRange(options: {
@@ -520,15 +508,11 @@ export function resolveVisibleNonGapRepairRequestAfterSparseAdvance(options: {
   visibleRange: TerminalVisibleRange | null;
 }) {
 const visibleRange = options.visibleRange;
-if ((!visibleRange)) {
-    return null;
-  } else {
+if ((!visibleRange)) return null;
 const previousRevision = Math.max(0, Math.floor(options.previousBuffer.revision || 0));
 const nextRevision = Math.max(0, Math.floor(options.nextBuffer.revision || 0));
 const incomingRevision = Math.max(0, Math.floor(options.payload.revision || 0));
-if ((incomingRevision <= previousRevision || nextRevision <= previousRevision)) {
-    return null;
-  } else {
+if ((incomingRevision <= previousRevision || nextRevision <= previousRevision)) return null;
 const previousTailEndIndex = Math.max(
     0,
     Math.floor(options.previousBuffer.bufferTailEndIndex || options.previousBuffer.endIndex || 0),
@@ -537,9 +521,7 @@ const nextTailEndIndex = Math.max(
     0,
     Math.floor(options.nextBuffer.bufferTailEndIndex || options.nextBuffer.endIndex || 0),
   );
-if ((nextTailEndIndex !== previousTailEndIndex)) {
-    return null;
-  } else {
+if ((nextTailEndIndex !== previousTailEndIndex)) return null;
 const visibleEndIndex = Math.max(0, Math.floor(visibleRange.endIndex || 0));
 const viewportRows = Math.max(1, Math.floor(visibleRange.viewportRows || options.nextBuffer.rows || 1));
 const visibleStartIndex = Math.max(
@@ -549,9 +531,7 @@ const visibleStartIndex = Math.max(
       Math.max(0, visibleEndIndex - viewportRows),
     ),
   );
-if ((visibleEndIndex <= visibleStartIndex || visibleEndIndex < nextTailEndIndex - 1)) {
-    return null;
-  } else {
+if ((visibleEndIndex <= visibleStartIndex || visibleEndIndex < nextTailEndIndex - 1)) return null;
 const availableStartIndex = Number.isFinite(options.payload.availableStartIndex)
     ? Math.max(0, Math.floor(options.payload.availableStartIndex || 0))
     : Math.max(0, Math.floor(options.nextBuffer.bufferHeadStartIndex || options.nextBuffer.startIndex || 0));
@@ -560,9 +540,7 @@ const availableEndIndex = Number.isFinite(options.payload.availableEndIndex)
     : Math.max(availableStartIndex, Math.floor(options.nextBuffer.bufferTailEndIndex || options.nextBuffer.endIndex || availableStartIndex));
 const requestStartIndex = Math.max(availableStartIndex, visibleStartIndex);
 const requestEndIndex = Math.min(availableEndIndex, visibleEndIndex);
-if ((requestEndIndex <= requestStartIndex)) {
-    return null;
-  } else {
+if ((requestEndIndex <= requestStartIndex)) return null;
 const coveredLineIndexes = new Set<number>();
 for (const line of options.payload.lines || []) {
     const index = getWireLineIndex(line);
@@ -579,11 +557,6 @@ for (let index = requestStartIndex; index < requestEndIndex; index += 1) {
     }
   }
 return null;
-}
-}
-}
-}
-}
 }
 
 export const VISIBLE_NON_GAP_REPAIR_STALE_MS = 2000;
@@ -700,9 +673,7 @@ const visibleNonGapRepairRequest = resolveVisibleNonGapRepairRequestAfterSparseA
     nextBuffer: options.nextBuffer,
     visibleRange: options.visibleRange,
   });
-if ((!visibleNonGapRepairRequest)) {
-    return false;
-  } else {
+if ((!visibleNonGapRepairRequest)) return false;
 const repairRange = {
     startIndex: visibleNonGapRepairRequest.requestStartIndex,
     endIndex: visibleNonGapRepairRequest.requestEndIndex,
@@ -762,6 +733,5 @@ if ((requested)) {
     options.tailRefreshStore.markVisibleNonGapRepairPending(options.sessionId, ledgerKey);
   } }
 return true;
-}
 }
 }

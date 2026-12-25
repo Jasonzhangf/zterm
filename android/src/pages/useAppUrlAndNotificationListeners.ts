@@ -148,9 +148,7 @@ listenerHandle = handle;
   }, [handleImportConnectionShareLink, openSessionDeepLinkRef, setAppDialog, setPendingVerificationSessionTarget]);
 
   useEffect(() => {
-if ((!Capacitor.isNativePlatform())) {
-      return;
-    } else {
+if ((!Capacitor.isNativePlatform())) return;
 let handle: { remove: () => Promise<void> } | null = null;
 let disposed = false;
 void LocalNotifications.addListener('localNotificationActionPerformed', (data: { actionId: string; notification?: { title?: string | null; extra?: Record<string, unknown> | null } }) => {
@@ -186,6 +184,5 @@ return () => {
         void handle.remove();
       }
     };
-}
 }, [handleStoppedSessionNotificationRef]);
 }

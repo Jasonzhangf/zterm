@@ -12,22 +12,16 @@ export const NETWORK_BANNER_GRACE_MS = 10_000;
 
 export function isAccountAuthFailureMessage(message?: string | null): boolean {
 const normalized = (message || '').trim();
-if ((!normalized)) {
-    return false;
-  } else {
+if ((!normalized)) return false;
 return /authentication[-_ ]?error|auth[-_](?:close|http)|mux[-_]auth|\b(?:401|403)\b|unauthorized|forbidden|invalid token|logged out|token rotated|登录已失效|账号已登出/i.test(normalized);
-}
 }
 
 export function resolveConnectionIssueActionableKey(options: {
   sessionState: Session['state'] | SessionDebugOverlayMetrics['status'] | null | undefined;
   reconnectAttempt: number | null | undefined;
 }) {
-if ((options.sessionState === 'error')) {
-    return 'terminal-error';
-  } else {
+if ((options.sessionState === 'error')) return 'terminal-error';
 return null;
-}
 }
 
 export function resolveConnectionIssueActionable(options: {

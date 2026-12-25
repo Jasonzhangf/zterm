@@ -24,9 +24,8 @@ export function resolveShellThemeSkin(
   mode: ShellThemeMode,
   prefersLight: boolean,
 ): keyof typeof SHELL_PALETTE {
-if ((mode === 'light' || mode === 'black')) { return mode; } else {
+if ((mode === 'light' || mode === 'black')) return mode;
 return prefersLight ? 'light' : 'black';
-}
 }
 
 export function applyShellPalette(

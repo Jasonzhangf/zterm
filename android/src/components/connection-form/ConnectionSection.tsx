@@ -66,9 +66,7 @@ export function inputStyle(extra?: CSSProperties): CSSProperties {
 }
 
 export function TagList({ tags, onRemove }: { tags: string[]; onRemove: (tag: string) => void }) {
-if ((tags.length === 0)) {
-    return <div style={{ fontSize: '13px', color: 'var(--zterm-settings-muted)' }}>No tags yet</div>;
-  } else {
+if ((tags.length === 0)) return <div style={{ fontSize: '13px', color: 'var(--zterm-settings-muted)' }}>No tags yet</div>;
 return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
       {tags.map((tag) => (
@@ -91,5 +89,4 @@ return (
       ))}
     </div>
   );
-}
 }

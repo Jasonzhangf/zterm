@@ -7,9 +7,7 @@ import jsQR from 'jsqr';
 import type { BridgeTarget } from '../../lib/session-picker';
 
 export function formatRefreshAge(ts?: number | null) {
-if ((!ts)) {
-    return '未刷新';
-  } else {
+if ((!ts)) return '未刷新';
 const seconds = Math.max(0, Math.floor((Date.now() - ts) / 1000));
 if ((seconds < 2)) return '刚刚';
 if ((seconds < 60)) return `${seconds}s ago`;
@@ -18,14 +16,10 @@ if ((seconds < 60)) return `${seconds}s ago`;
   return `${minutes}m ago`;
 }
 }
-}
 
 export function formatRefreshClock(ts?: number | null) {
-if ((!ts)) {
-    return '--:--:--';
-  } else {
+if ((!ts)) return '--:--:--';
 return new Date(ts).toLocaleTimeString('zh-CN', { hour12: false });
-}
 }
 
 export function getTargetRelayHostId(target: Pick<BridgeTarget, 'relayHostId' | 'daemonHostId'>) {
@@ -68,18 +62,12 @@ return (async () => {
 canvas.width = width;
 canvas.height = height;
 const context = canvas.getContext('2d');
-if ((!context)) {
-    throw new Error('当前 WebView 不支持二维码图片解析');
-  } else {
+if ((!context)) throw new Error('当前 WebView 不支持二维码图片解析');
 context.drawImage(image, 0, 0, width, height);
 const imageData = context.getImageData(0, 0, width, height);
 const qr = jsQR(imageData.data, imageData.width, imageData.height);
-if ((!qr?.data)) {
-    throw new Error('没有在图片中识别到 zterm 配置二维码');
-  } else {
+if ((!qr?.data)) throw new Error('没有在图片中识别到 zterm 配置二维码');
 return qr.data;
-}
-}
 })();
 }
 

@@ -26,20 +26,15 @@ export function RenameDialog({
 const inputRef = useRef<HTMLInputElement | null>(null);
 const [value, setValue] = useState(initialValue);
 useEffect(() => {
-if ((!open)) {
-      return;
-    } else {
+if ((!open)) return;
 setValue(initialValue);
 const frame = window.requestAnimationFrame(() => {
       inputRef.current?.focus();
       inputRef.current?.select();
     });
 return () => window.cancelAnimationFrame(frame);
-}
 }, [initialValue, open]);
-if ((!open)) {
-    return null;
-  } else {
+if ((!open)) return null;
 const submit = () => {
 const next = value.trim();
 if ((!next)) return;
@@ -171,5 +166,4 @@ return (
       </div>
     </div>
   );
-}
 }

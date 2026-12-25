@@ -61,9 +61,7 @@ if ((!streamEnabled || !targetSessionId)) {
   return;
 }
 void requestFreshTargets(targetSessionId).then((payload) => {
-if ((selectionEpochRef.current !== selectionEpoch || streamRequestEpochRef.current !== streamRequestEpoch)) {
-        return;
-      } else {
+if ((selectionEpochRef.current !== selectionEpoch || streamRequestEpochRef.current !== streamRequestEpoch)) return;
 const freshTarget = resolveLaunchTarget(selectedTarget, payload.targets);
 if ((freshTarget)) {
   if ((intent === 'direct-launch')) { onAdmittedRef.current(freshTarget, payload.targets, streamRequestEpoch + 1, intent); } else { onAdmittedRef.current(freshTarget, payload.targets, streamRequestEpoch + 1); }
@@ -95,7 +93,6 @@ if ((freshTarget)) {
   return current;
   });
 }
-}
 }).catch((error: unknown) => {
 if ((selectionEpochRef.current !== selectionEpoch || streamRequestEpochRef.current !== streamRequestEpoch)) return;
 {
@@ -111,19 +108,17 @@ if ((selectionEpochRef.current !== selectionEpoch || streamRequestEpochRef.curre
 
   const lastDirectLaunch = useRef<{ sessionId: string; nonce: number } | null>(null);
   useEffect(() => {
-if ((!pendingStreamLaunchIntent || pendingStreamLaunchIntent.sessionId !== activeSessionId)) { return; } else {
+if ((!pendingStreamLaunchIntent || pendingStreamLaunchIntent.sessionId !== activeSessionId)) return;
 const { sessionId, nonce, target } = pendingStreamLaunchIntent;
 if ((lastDirectLaunch.current?.sessionId === sessionId && lastDirectLaunch.current.nonce === nonce)) return;
 lastDirectLaunch.current = { sessionId, nonce };
 setState(current => {
-if ((current.phase !== 'closed')) { return current; } else {
+if ((current.phase !== 'closed')) return current;
 const picker = beginRemoteWindowTargetEnumeration(current);
 return applyRemoteWindowTargetCatalog(picker.state, picker.requestEpoch, { requestId: `direct-launch-${nonce}`, targets: [target] });
-}
 });
 handleSelectTarget(target, 'direct-launch');
 onStreamLaunchIntentConsumed?.(nonce);
-}
 }, [activeSessionId, handleSelectTarget, onStreamLaunchIntentConsumed, pendingStreamLaunchIntent, setState]);
   const lastPlayback = useRef<{ session: string; stream: string; target: string } | null>(null);
   useEffect(() => {

@@ -14,7 +14,7 @@ function setNativeImmersiveBars(active: boolean) {
 export function useRemoteWindowImmersiveFullscreen(active: boolean, onExit: () => void) {
   useEffect(() => {
 setNativeImmersiveBars(active);
-if ((!active)) { return undefined; } else {
+if ((!active)) return undefined;
 const handleKeyDown = (event: KeyboardEvent) => {
 if ((event.key !== 'Escape')) return;
 event.preventDefault();
@@ -26,7 +26,6 @@ return () => {
       window.removeEventListener('keydown', handleKeyDown, true);
       setNativeImmersiveBars(false);
     };
-}
 }, [active, onExit]);
 }
 

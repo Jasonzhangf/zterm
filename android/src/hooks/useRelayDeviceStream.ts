@@ -116,18 +116,12 @@ persistBridgeSettings((current) => (
     const runtime = createRelayDeviceStreamRuntime({
       readEnabledAccount: () => {
 const account = readTraversalRelayAccountState();
-if ((!options.bridgeSettings.traversalRelay?.accessToken || !account?.accessToken || !account.relayBaseUrl)) {
-          return null;
-        } else {
+if ((!options.bridgeSettings.traversalRelay?.accessToken || !account?.accessToken || !account.relayBaseUrl)) return null;
 return account;
-}
 },
       refreshAccount: async (account) => {
-if ((!account)) {
-          throw new Error('relay account missing or disabled');
-        } else {
+if ((!account)) throw new Error('relay account missing or disabled');
 return traversalRelayRefreshMe(account as TraversalRelayAccountState);
-}
 },
       projectDevicesFromAccount: (account) => projectRelayDevicesFromAccountState(
         account as TraversalRelayAccountState | null | undefined,

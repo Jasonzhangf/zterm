@@ -95,13 +95,12 @@ const MAC_NETWORK_DIAGNOSTICS_STORAGE_TABLE = createStorageSchemaTable({
       history: [] as MacConnectionHistoryEntry[],
     },
     parse: (raw) => {
-if ((!raw)) { return { probes: [], history: [] }; } else {
+if ((!raw)) return { probes: [], history: [] };
 const parsed = JSON.parse(raw) as Partial<MacClientDiagnosticsReport>;
 return {
         probes: Array.isArray(parsed.probes) ? parsed.probes : [],
         history: Array.isArray(parsed.history) ? parsed.history.slice(-MAX_HISTORY_ENTRIES) : [],
       };
-}
 },
     serialize: (value) => JSON.stringify(value),
   },
@@ -160,12 +159,11 @@ function resolveMacDaemonCandidates(
   const candidates: Array<{ id: string; label: string; url: string }> = [];
   const seen = new Set<string>();
   const add = (id: string, label: string, rawHost: string | null | undefined, customPort?: number | null) => {
-if ((!rawHost)) { return; } else {
+if ((!rawHost)) return;
 const url = buildHttpUrlForHostPort(rawHost, customPort ?? port);
 if ((!url || seen.has(url))) return;
 seen.add(url);
 candidates.push({ id, label, url });
-}
 };
 
   // 1. Prioritize the actual currently-connected remote IP (e.g. Tailscale 100.66.1.82)
@@ -512,7 +510,7 @@ void runMacNetworkSelfTest(this.bridgeSettingsRef);
   getReachabilityByHost(): Map<string, { ok: boolean; rttMs: number | null }> {
 const map = new Map<string, { ok: boolean; rttMs: number | null }>();
 const report = this.fourLayerReport;
-if ((!report)) { return map; } else {
+if ((!report)) return map;
 const ageMs = Date.now() - Date.parse(report.generatedAt);
 for (const check of report.checks) {
       const hostMatch = check.detail.match(/\((?:[^·]*·\s*)?([0-9a-fA-F.:]+)\)/);
@@ -541,7 +539,6 @@ for (const check of report.checks) {
       }
     }
 return map;
-}
 }
 
   getLastFourLayerTopology() {

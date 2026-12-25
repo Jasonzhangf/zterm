@@ -136,7 +136,7 @@ export function useRemoteWindowBackNavigation({
   ]);
 
   useEffect(() => {
-if ((!active)) { return; } else {
+if ((!active)) return;
 const onKeyDown = (event: KeyboardEvent) => {
       if ((event.key === 'Escape' && !event.defaultPrevented && handleBack())) {
         event.preventDefault();
@@ -145,11 +145,10 @@ const onKeyDown = (event: KeyboardEvent) => {
     };
 window.addEventListener('keydown', onKeyDown);
 return () => window.removeEventListener('keydown', onKeyDown);
-}
 }, [active, handleBack]);
 
   useEffect(() => {
-if ((!active)) { return; } else {
+if ((!active)) return;
 let disposed = false;
 let listenerHandle: { remove: () => Promise<void> | void } | null = null;
 void Promise.resolve(CapacitorApp.addListener('backButton', handleBack))
@@ -167,11 +166,10 @@ return () => {
       disposed = true;
       if ((listenerHandle)) { void listenerHandle.remove(); }
     };
-}
 }, [active, handleBack]);
 
   useEffect(() => {
-if ((!active || (!streamStatusOpen && !appSwitchOpen && openCorner === null))) { return undefined; } else {
+if ((!active || (!streamStatusOpen && !appSwitchOpen && openCorner === null))) return undefined;
 const onPointerDownOutside = (event: PointerEvent) => {
 const target = event.target as HTMLElement | null;
 if ((workspaceCorner && openCorner === 'input' && target?.closest?.('.workspace-preview, .workspace-tabs, [data-workspace-pane][data-preview]'))) return;
@@ -180,7 +178,6 @@ closeCorner();
 };
 window.addEventListener('pointerdown', onPointerDownOutside, true);
 return () => window.removeEventListener('pointerdown', onPointerDownOutside, true);
-}
 }, [active, appSwitchOpen, closeCorner, closeStreamStatus, lockedToolbarRef, openCorner, streamStatusOpen, workspaceCorner]);
 
   return { openCorner, streamStatusOpen, appSwitchOpen, toggleCorner, setInputExpanded, openCornerPanel, closeCorner, closeStreamStatus, toggleStreamStatus, handleBack };
@@ -207,12 +204,11 @@ export const REMOTE_WINDOW_BACK_NAV_STORAGE_TABLE = createStorageSchemaTable({
     key: LAST_ACTIVE_STREAM_KEY,
     fallback: null as LastActiveStreamRecord | null,
     parse(raw) {
-if ((!raw)) { return null; } else {
+if ((!raw)) return null;
 const parsed = JSON.parse(raw) as Partial<LastActiveStreamRecord>;
 return typeof parsed?.active === 'boolean' && typeof parsed?.sessionId === 'string'
         ? { active: parsed.active, sessionId: parsed.sessionId, hostId: typeof parsed.hostId === 'string' ? parsed.hostId : undefined, updatedAt: Number(parsed.updatedAt || 0) }
         : null;
-}
 },
     serialize: (val) => (val ? JSON.stringify(val) : null),
   },
@@ -296,7 +292,7 @@ if ((state.phase === 'pickerOpen' && !pickerHandled.current && !state.errorMessa
 if ((phase !== 'closed')) return;
 if ((restoredForSessionRef.current === activeSessionId)) return;
 restoredForSessionRef.current = activeSessionId;
-if ((!readAndroidAutoRestoreStreamEnabled())) { return; } else {
+if ((!readAndroidAutoRestoreStreamEnabled())) return;
 const remembered = readRemoteWindowHostApp(hostId);
 const last = REMOTE_WINDOW_BACK_NAV_STORAGE_TABLE.lastActiveStream.read();
 const legacyActive = last?.active && (!last.hostId || last.hostId === hostId) && last.sessionId === activeSessionId
@@ -304,6 +300,5 @@ const legacyActive = last?.active && (!last.hostId || last.hostId === hostId) &&
 if ((!(remembered ? remembered.active : legacyActive))) return;
 pendingHostRef.current = hostId;
 onAutoRestore();
-}
 }, [activeSessionId, hostId, embedded, explicitSelection, onAutoRestore, onRestoreTarget, phase, state]);
 }

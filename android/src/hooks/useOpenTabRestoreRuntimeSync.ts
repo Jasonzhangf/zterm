@@ -82,9 +82,7 @@ export function useOpenTabRestoreRuntimeSync(options: UseOpenTabRestoreRuntimeSy
   } = options;
 
   useEffect(() => {
-if ((!hostsLoaded)) {
-      return;
-    } else {
+if ((!hostsLoaded)) return;
 let cancelled = false;
 const run = async () => {
 let currentOpenTabState = openTabStateRef.current;
@@ -254,7 +252,6 @@ void run().catch((error) => {
 return () => {
       cancelled = true;
     };
-}
 }, [
     bridgeSettings,
     hosts,

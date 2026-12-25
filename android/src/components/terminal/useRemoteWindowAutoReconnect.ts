@@ -249,9 +249,7 @@ if ((decision.resetAttempt)) {
     }
 setWaitingForNetworkOnline(decision.phase === 'awaiting-online');
 const delayMs = decision.delayMs;
-if ((delayMs === null)) {
-      return;
-    } else {
+if ((delayMs === null)) return;
 reconnectTimerRef.current = window.setTimeout(() => {
       reconnectTimerRef.current = null;
       const nowMs = Date.now();
@@ -278,7 +276,6 @@ reconnectTimerRef.current = window.setTimeout(() => {
     }, delayMs);
 return () => clearReconnectTimer();
 }
-}
 }, [activeSessionId, autoReconnectSuppressed, clearReconnectTimer, handleRetryFailedStream, reconnectAttempt, sessionTransportReady, state]);
   useEffect(() => {
     const becameReady = sessionTransportReady && !prevTransportReadyRef.current;
@@ -289,9 +286,7 @@ return () => clearReconnectTimer();
   // Feed ICE_CONNECTED into routeMemoryRef when streaming starts or active path changes,
   // and run a 30s Relay recovery check while on FALLBACK_RELAY so streams can return to LAN/direct.
   useEffect(() => {
-if ((state.phase !== 'targetLocked' || state.streamStatus !== 'streaming' || !activeSessionId?.trim())) {
-      return undefined;
-    } else {
+if ((state.phase !== 'targetLocked' || state.streamStatus !== 'streaming' || !activeSessionId?.trim())) return undefined;
 const nowMs = Date.now();
 if ((routeMemoryRef.current.state === 'IDLE')) {
       routeMemoryRef.current = applyNetworkRouteEvent(
@@ -317,9 +312,7 @@ if ((shouldFeedConnected)) {
         { nowMs },
       ).memory;
     }
-if ((routeMemoryRef.current.state !== 'FALLBACK_RELAY')) {
-      return undefined;
-    } else {
+if ((routeMemoryRef.current.state !== 'FALLBACK_RELAY')) return undefined;
 const probeTimer = window.setInterval(() => {
 if ((routeMemoryRef.current.state !== 'FALLBACK_RELAY'
         || state.streamHandoff !== null
@@ -337,8 +330,6 @@ if ((routeMemoryRef.current.state !== 'FALLBACK_RELAY'
 }
 }, NETWORK_ROUTE_CONSTANTS.RELAY_RECOVERY_INTERVAL_MS);
 return () => window.clearInterval(probeTimer);
-}
-}
 }, [activeRoutePathLabel, activeSessionId, autoReconnectSuppressed, handleRetryFailedStream, state]);
 
   useEffect(() => {

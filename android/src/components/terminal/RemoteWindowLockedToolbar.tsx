@@ -13,7 +13,7 @@ import { resolveUiSurfaceLayout } from '@zterm/shared';
 import { decideFourCornerToolSurface } from './four-corner-menu-policy';
 
 function readRemoteWindowSafeTopPx(isAndroid: boolean): number {
-if ((typeof window === 'undefined')) { return isAndroid ? 16 : 0; } else {
+if ((typeof window === 'undefined')) return isAndroid ? 16 : 0;
 const winSafeTop = Number((window as { __ztermNativeSafeTopPx?: number }).__ztermNativeSafeTopPx);
 const cssSafeTopRaw = typeof document !== 'undefined' && document.documentElement
     ? window.getComputedStyle(document.documentElement).getPropertyValue('--zterm-native-safe-top')
@@ -24,7 +24,6 @@ return Math.max(
     Number.isFinite(winSafeTop) ? Math.round(winSafeTop) : 0,
     Number.isFinite(cssSafeTop) ? Math.round(cssSafeTop) : 0,
   );
-}
 }
 
 interface RemoteWindowMoreAnchor {
@@ -191,7 +190,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
   }, []);
   const [nativeSafeTopPx, setNativeSafeTopPx] = useState<number>(() => readRemoteWindowSafeTopPx(isAndroidPlatform));
   useEffect(() => {
-if ((typeof window === 'undefined')) { return undefined; } else {
+if ((typeof window === 'undefined')) return undefined;
 const syncSafeTop = () => {
       setNativeSafeTopPx(readRemoteWindowSafeTopPx(isAndroidPlatform));
     };
@@ -204,19 +203,17 @@ return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
     };
-}
 }, [isAndroidPlatform]);
   const toggleAnchoredMenu = useCallback((kind: 'quality' | 'display' | 'font-scale' | 'input', target: HTMLElement) => {
     setOpenMenu((current) => {
-if ((current?.kind === kind)) { return null; } else {
+if ((current?.kind === kind)) return null;
 const rect = target.getBoundingClientRect();
 const maxLeft = typeof window !== 'undefined' ? Math.max(8, window.innerWidth - 148) : rect.left;
 return { kind, top: Math.round(rect.bottom + 4), left: Math.max(8, Math.min(Math.round(rect.left), maxLeft)) };
-}
 });
   }, []);
   useEffect(() => {
-if ((!openMenu)) { return; } else {
+if ((!openMenu)) return;
 const onPointerDown = (event: PointerEvent) => {
 const el = event.target as HTMLElement | null;
 if ((el?.closest?.('[data-testid="remote-window-toolbar-dropdown"]'))) return;
@@ -224,7 +221,6 @@ setOpenMenu(null);
 };
 window.addEventListener('pointerdown', onPointerDown, true);
 return () => window.removeEventListener('pointerdown', onPointerDown, true);
-}
 }, [openMenu]);
   const [moreAnchor, setMoreAnchor] = useState<RemoteWindowMoreAnchor | null>(null);
   const measureMoreAnchor = useCallback(() => {
@@ -256,22 +252,19 @@ if ((!moreOpen && !appSwitchOpen)) {
 measureMoreAnchor();
 });
   useEffect(() => {
-if ((!moreOpen && !appSwitchOpen)) {
-      return;
-    } else {
+if ((!moreOpen && !appSwitchOpen)) return;
 window.addEventListener('resize', measureMoreAnchor);
 window.addEventListener('scroll', measureMoreAnchor, true);
 return () => {
       window.removeEventListener('resize', measureMoreAnchor);
       window.removeEventListener('scroll', measureMoreAnchor, true);
     };
-}
 }, [appSwitchOpen, moreOpen, measureMoreAnchor]);
   const isCornerFullscreen = mode === 'fullscreen' && !passivePreview;
   const [compact, setCompact] = useState(false);
   useLayoutEffect(() => {
 const node = rootRef.current;
-if ((!node || !isCornerFullscreen)) { return; } else {
+if ((!node || !isCornerFullscreen)) return;
 const measure = () => {
       const width = node.getBoundingClientRect().width;
       if ((width > 0)) { setCompact(width < 600); }
@@ -284,7 +277,6 @@ return () => {
       observer?.disconnect();
       window.removeEventListener('resize', measure);
     };
-}
 }, [isCornerFullscreen]);
   const toolsInSheet = isCornerFullscreen && compact;
   const iconCorners = inWorkspaceHeader || (toolsInSheet && Boolean(workspaceTabs));

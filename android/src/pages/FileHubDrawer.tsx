@@ -72,9 +72,7 @@ export function createFileHubTransportPort(deps: CreateFileHubTransportPortDeps)
   return {
     prepareHostSession: async (host: Host): Promise<string> => {
 const existingId = deps.findConnectedSessionId(host);
-if ((existingId)) {
-        return existingId;
-      } else {
+if ((existingId)) return existingId;
 const sid = deps.prepareHost(host);
 if ((!sid)) throw new Error(`无法创建 ${host.name} 会话`);
 if ((deps.getSessionState(sid)?.state === 'connected')) return sid;
@@ -101,7 +99,6 @@ if ((ok)) { resolvePromise(sid); } else { rejectPromise(new Error(msg || `连接
         const timer = setTimeout(() => done(false, `连接 ${host.name} 超时`), 12_000);
         check();
       });
-}
 },
     sendMessage: (sessionId, msg) => {
       try {
@@ -568,7 +565,7 @@ useEffect(() => {
     } }
   }, [preferredConfiguredHost, selectedHostId, storageHosts]);
 useEffect(() => {
-if ((!open)) { return; } else {
+if ((!open)) return;
 let cancelled = false;
 void loadAccountFileHubConfig().then((loaded) => {
 if ((cancelled)) return;
@@ -577,7 +574,6 @@ setHubConfig(loaded);
 return () => {
       cancelled = true;
     };
-}
 }, [open]);
 useEffect(() => {
 if ((!initialSharedPayload || lastConsumedShareRef.current === initialSharedPayload)) return;
@@ -1030,7 +1026,7 @@ try {
     }
 })();
 };
-if ((!open)) { return null; } else {
+if ((!open)) return null;
 const canSendToActiveRemote = hasActiveRemoteWindowDropTarget();
 const fieldStyle = {
     minHeight: '38px',
@@ -1370,5 +1366,4 @@ return (
       </div>
     </div>
   );
-}
 }

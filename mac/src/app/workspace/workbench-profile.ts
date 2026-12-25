@@ -10,7 +10,7 @@ import {
 import type { MacPaneTreeNode, MacWorkspaceRecord } from './workspace-store';
 
 function saveLayout(node: MacPaneTreeNode): WorkspaceProfileLayout {
-if ((node.type === 'leaf')) { return { type: 'pane', paneId: node.pane.id }; } else {
+if ((node.type === 'leaf')) return { type: 'pane', paneId: node.pane.id };
 return {
     type: 'split',
     direction: node.direction,
@@ -18,7 +18,6 @@ return {
     first: saveLayout(node.first),
     second: saveLayout(node.second),
   };
-}
 }
 
 export function exportMacWorkbenchProfile(record: MacWorkspaceRecord, hosts: readonly Host[]): WorkspaceProfile {
@@ -65,11 +64,8 @@ export async function restoreMacWorkbenchProfile(
     tabs: pane.tabs.map(({ id, title, target }): MacWorkbenchTab => {
 if ((target.type === 'empty')) return { id, title, kind: 'empty' };
 if ((target.type === 'local-tmux')) {
-  if ((!localSessions?.has(target.sessionName))) {
-            throw new Error(`Local tmux session “${target.sessionName}” is unavailable.`);
-          } else {
+  if ((!localSessions?.has(target.sessionName))) throw new Error(`Local tmux session “${target.sessionName}” is unavailable.`);
   return { ...createLocalTmuxTab(target.sessionName), id, title };
-  }
 }
 {
   const host = hosts.find((candidate) => candidate.id === target.hostId);
@@ -85,9 +81,7 @@ if ((target.type === 'local-tmux')) {
   }));
   const panesById = new Map(panes.map((pane) => [pane.id, pane]));
   const restoreLayout = (node: WorkspaceProfileLayout, path: string): SplitTreeNode<MacWorkbenchTab> => {
-if ((node.type === 'pane')) {
-      return { type: 'leaf', id: path, pane: panesById.get(node.paneId)! };
-    } else {
+if ((node.type === 'pane')) return { type: 'leaf', id: path, pane: panesById.get(node.paneId)! };
 return {
       type: 'split',
       id: path,
@@ -96,7 +90,6 @@ return {
       first: restoreLayout(node.first, `${path}-1`),
       second: restoreLayout(node.second, `${path}-2`),
     };
-}
 };
   return {
     workspace: { panes, activePaneId: profile.activePaneId },

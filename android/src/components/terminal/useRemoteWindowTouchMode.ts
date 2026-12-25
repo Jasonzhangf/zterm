@@ -13,14 +13,13 @@ export type SurfaceTouchMode = 'classic' | 'direct' | 'mouse' | 'adjust';
 
 export function useRemoteWindowTouchMode(inputMode: RemoteWindowInputMode, fullscreen: boolean, streamId: string | null) {
   const [device, setDevice] = useState<ShellDeviceFormFactor | 'pending' | 'error'>(() => {
-if ((isScreenOrientationSupported())) { return 'pending' as const; } else {
+if ((isScreenOrientationSupported())) return 'pending' as const;
 return resolveShellViewportProfile({
       widthPx: window.screen.width, heightPx: window.screen.height,
     }).formFactor;
-}
 });
   useEffect(() => {
-if ((device !== 'pending')) { return; } else {
+if ((device !== 'pending')) return;
 let active = true;
 void ScreenOrientationPlugin.getDeviceFormFactor().then(({ formFactor }) => {
       if ((active)) { setDevice(formFactor); }
@@ -29,7 +28,6 @@ void ScreenOrientationPlugin.getDeviceFormFactor().then(({ formFactor }) => {
       if ((active)) { setDevice('error'); }
     });
 return () => { active = false; };
-}
 }, [device]);
 
   const [picture, setPicture] = useState<'operate' | 'adjust' | 'unsupported'>('operate');

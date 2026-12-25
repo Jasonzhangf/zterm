@@ -42,13 +42,10 @@ export function buildClipboardTextSignature(text: string): string {
 
 export function buildClipboardImageSignature(pngBase64: string): string {
 const len = pngBase64.length;
-if ((len <= 4096)) {
-    return `img:${len}:${fnv1aHex(pngBase64)}`;
-  } else {
+if ((len <= 4096)) return `img:${len}:${fnv1aHex(pngBase64)}`;
 const midStart = Math.max(0, Math.floor(len / 2) - 512);
 const sample = `${pngBase64.slice(0, 1024)}|${pngBase64.slice(midStart, midStart + 1024)}|${pngBase64.slice(len - 1024)}`;
 return `img:${len}:${fnv1aHex(sample)}`;
-}
 }
 
 export function isUrlLikeText(text: string): boolean {
@@ -116,12 +113,11 @@ export function buildIceServersFromBridgeSettings(
     const seen = new Set<string>();
     const pushStun = (url: string | null | undefined) => {
 const normalized = url?.trim();
-if ((!normalized)) { return; } else {
+if ((!normalized)) return;
 const key = normalized.toLowerCase();
 if ((seen.has(key))) return;
 seen.add(key);
 servers.push({ urls: [normalized] });
-}
 };
     pushStun(deriveRelayStunUrl(turnUrl, relayBaseUrl));
     pushStun('stun:stun.chat.bilibili.com:3478');
@@ -169,17 +165,15 @@ export function resolveDedicatedStreamAutoStart(input: {
   readonly shouldStartStream: boolean;
 } | null {
 const rule = DEDICATED_STREAM_AUTO_START_TABLE[input.mode];
-if ((!rule)) { return null; } else {
+if ((!rule)) return null;
 const target = rule.findTarget(input.targets, input.dedicatedTargetId);
-if ((!target)) { return null; } else {
+if ((!target)) return null;
 const shouldStartStream = !(rule.skipWhenAlreadyActive && input.activeTargetId === target.streamTargetId);
 return {
     target,
     fullscreenApp: rule.fullscreenApp,
     shouldStartStream,
   };
-}
-}
 }
 
 export interface MacClipboardPayloadLike {
@@ -265,9 +259,7 @@ export interface UploadFileRevealHttpOptions {
 }
 
 function extractRemoteSavedPath(payload: unknown): string | undefined {
-if ((!payload || typeof payload !== 'object' || Array.isArray(payload))) {
-    return undefined;
-  } else {
+if ((!payload || typeof payload !== 'object' || Array.isArray(payload))) return undefined;
 const obj = payload as Record<string, unknown>;
 for (const key of ['path', 'filePath', 'savedPath', 'remotePath'] as const) {
     const value = obj[key];
@@ -276,7 +268,6 @@ for (const key of ['path', 'filePath', 'savedPath', 'remotePath'] as const) {
     }
   }
 return undefined;
-}
 }
 
 function buildFallbackDownloadsPath(targetDir: string, fileName: string): string {

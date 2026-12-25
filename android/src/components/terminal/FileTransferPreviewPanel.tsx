@@ -103,9 +103,7 @@ export function FileTransferPreviewPanel({
   onSyncExternalEditCopy,
   onEditorTextChange,
 }: FileTransferPreviewPanelProps) {
-if ((!preview.fileName)) {
-    return null;
-  } else {
+if ((!preview.fileName)) return null;
 return (
     <div
       data-testid="file-transfer-md-preview"
@@ -328,5 +326,4 @@ return (
       </div>
     </div>
   );
-}
 }

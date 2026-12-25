@@ -69,9 +69,7 @@ return this.onStart();
 }
 
   handleIntent(windowId: string, intent: TIntent): void | Promise<void> {
-if ((this.disposed)) {
-      return;
-    } else {
+if ((this.disposed)) return;
 const normalizedWindowId = this.normalizeWindowId(windowId);
 const intentType =
       intent && typeof intent === 'object' && 'type' in (intent as Record<string, unknown>)
@@ -88,7 +86,6 @@ this.eventBus?.publish(
     );
 return this.onIntent(normalizedWindowId, intent);
 }
-}
 
   getState(windowId: string): Readonly<TState> {
     const normalizedWindowId = this.normalizeWindowId(windowId);
@@ -104,9 +101,7 @@ return this.onIntent(normalizedWindowId, intent);
 const normalizedWindowId = this.normalizeWindowId(windowId);
 const currentState = this.getState(normalizedWindowId);
 const cached = this.projectionCache.get(normalizedWindowId);
-if ((cached && cached.stateRef === currentState)) {
-      return cached.projection;
-    } else {
+if ((cached && cached.stateRef === currentState)) return cached.projection;
 const projection = this.projectStateFn(normalizedWindowId, currentState);
 const frozenProjection =
       projection && typeof projection === 'object'
@@ -118,17 +113,13 @@ this.projectionCache.set(normalizedWindowId, {
     });
 return frozenProjection;
 }
-}
 
   subscribe(listener: () => void): () => void {
-if ((this.disposed)) {
-      return () => {};
-    } else {
+if ((this.disposed)) return () => {};
 this.listeners.add(listener);
 return () => {
       this.listeners.delete(listener);
     };
-}
 }
 
   dispose(reason: string): void {
@@ -148,15 +139,11 @@ try {
     windowId: string,
     updater: (prev: Readonly<TState>) => TState,
   ): Readonly<TState> {
-if ((this.disposed)) {
-      return this.getState(windowId);
-    } else {
+if ((this.disposed)) return this.getState(windowId);
 const normalizedWindowId = this.normalizeWindowId(windowId);
 const prev = this.getState(normalizedWindowId);
 const candidate = updater(prev);
-if ((Object.is(candidate, prev))) {
-      return prev;
-    } else {
+if ((Object.is(candidate, prev))) return prev;
 const next = Object.freeze({ ...candidate });
 this.windowStates.set(normalizedWindowId, next);
 this.projectionCache.delete(normalizedWindowId);
@@ -175,8 +162,6 @@ for (const listener of Array.from(this.listeners)) {
     }
 return next;
 }
-}
-}
 
   protected listWindowIds(): readonly string[] {
     return Array.from(this.windowStates.keys());
@@ -190,11 +175,8 @@ return next;
 
   private normalizeWindowId(windowId: string): string {
 const trimmed = windowId?.trim();
-if ((!trimmed)) {
-      throw new Error(`[ModuleOperator:${this.operatorId}] windowId must be a non-empty string.`);
-    } else {
+if ((!trimmed)) throw new Error(`[ModuleOperator:${this.operatorId}] windowId must be a non-empty string.`);
 return trimmed;
-}
 }
 }
 
@@ -219,11 +201,8 @@ this.registrationOrder.push(moduleId);
     moduleId: DomainModuleId,
   ): ModuleOperator<TState, TIntent, TProjection> {
 const operator = this.operators.get(moduleId);
-if ((!operator)) {
-      throw new Error(`[OperatorRegistry] No operator registered for module "${moduleId}".`);
-    } else {
+if ((!operator)) throw new Error(`[OperatorRegistry] No operator registered for module "${moduleId}".`);
 return operator as ModuleOperator<TState, TIntent, TProjection>;
-}
 }
 
   hasOperator(moduleId: DomainModuleId): boolean {

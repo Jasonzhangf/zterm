@@ -204,9 +204,7 @@ if ((!parsed)) {
   const handleCaptureKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
 const hasAnyMod = event.ctrlKey || event.altKey || event.metaKey;
 const isSpecialNonPrintable = event.key.length > 1 && event.key !== 'Process' && event.key !== 'Unidentified';
-if ((!hasAnyMod && !isSpecialNonPrintable)) {
-      return;
-    } else {
+if ((!hasAnyMod && !isSpecialNonPrintable)) return;
 const captured = parseVirtualControlKeyFromKeyboardEvent({
       key: event.key,
       code: event.code,
@@ -219,7 +217,6 @@ if ((!captured)) return;
 event.preventDefault();
 event.stopPropagation();
 applyParsedSpec(captured, true, formatVirtualControlKeySpec(captured));
-}
 };
 
   const handleSaveCustomWidget = () => {
@@ -592,7 +589,7 @@ return (
               || preset.presetId.toLowerCase().includes(normalizedQuery)
             );
 });
-if ((rows.length === 0)) { return null; } else {
+if ((rows.length === 0)) return null;
 return (
             <div key={group.category} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span style={{ fontSize: 11, opacity: 0.68 }}>{group.title}</span>
@@ -629,7 +626,6 @@ return (
               </div>
             </div>
           );
-}
 })}
       </div>
     </div>

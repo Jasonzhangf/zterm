@@ -74,19 +74,16 @@ const DELIVERY_DISPATCH_TABLE: Readonly<
   Record<TransferHubDeliveryAction, (ctx: DeliveryDispatchContext) => boolean>
 > = Object.freeze({
   'paste-text-to-active-app': (ctx) => {
-if ((ctx.payload.kind !== 'text' || !ctx.onDeliverText)) { return false; } else {
+if ((ctx.payload.kind !== 'text' || !ctx.onDeliverText)) return false;
 return ctx.onDeliverText(ctx.payload.text) !== false;
-}
 },
   'paste-image-to-active-app': (ctx) => {
-if ((ctx.payload.kind !== 'image' || !ctx.onDeliverImage)) { return false; } else {
+if ((ctx.payload.kind !== 'image' || !ctx.onDeliverImage)) return false;
 return ctx.onDeliverImage(ctx.payload.imagePngBase64) !== false;
-}
 },
   'download-and-paste-path': (ctx) => {
-if ((ctx.payload.kind !== 'file' || !ctx.fileItem || !ctx.onDeliverFile)) { return false; } else {
+if ((ctx.payload.kind !== 'file' || !ctx.fileItem || !ctx.onDeliverFile)) return false;
 return ctx.onDeliverFile(ctx.fileItem) !== false;
-}
 },
 });
 
@@ -316,12 +313,11 @@ if ((!open)) return;
 void refreshAll();
 }, [open, refreshAll]);
 useEffect(() => {
-if ((!open)) { return; } else {
+if ((!open)) return;
 const handleUpdated = () => {
       void refreshAll();
     };
 return transferHubUpdatedSignalChannel.subscribe(handleUpdated);
-}
 }, [open, refreshAll]);
 const uploadEntries = useCallback(
     async (entries: ReadonlyArray<{ filePath?: string; browserFile?: File }>) => {
@@ -460,7 +456,7 @@ setErrorText(null);
 setStatusText(`已触发：${rule.actionLabel}${activeTargetTitle ? ` → ${activeTargetTitle}` : ''}`);
 }
 };
-if ((!open)) { return null; } else {
+if ((!open)) return null;
 return (
     <div
       data-testid="unified-transfer-hub-drawer"
@@ -886,5 +882,4 @@ return (
       </aside>
     </div>
   );
-}
 }

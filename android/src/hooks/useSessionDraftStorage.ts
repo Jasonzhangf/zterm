@@ -4,14 +4,11 @@ import { createStorageSchemaTable } from '@zterm/shared';
 import { STORAGE_KEYS, type SessionDraftMap } from '../lib/types';
 
 function normalizeDraftMap(input: unknown): SessionDraftMap {
-if ((!input || typeof input !== 'object')) {
-    return {};
-  } else {
+if ((!input || typeof input !== 'object')) return {};
 return Object.fromEntries(
     Object.entries(input as Record<string, unknown>)
       .filter(([key, value]) => key.trim().length > 0 && typeof value === 'string'),
   ) as SessionDraftMap;
-}
 }
 
 export const SESSION_DRAFT_STORAGE_TABLE = createStorageSchemaTable({

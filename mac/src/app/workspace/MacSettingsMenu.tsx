@@ -249,9 +249,9 @@ const applyHubSnapshot = useCallback(
     [hosts],
   );
 useEffect(() => {
-if ((!open)) { return; } else {
+if ((!open)) return;
 const hubApi = typeof window !== 'undefined' ? window.ztermMac?.fileHub : undefined;
-if ((!hubApi)) { return; } else {
+if ((!hubApi)) return;
 let cancelled = false;
 void Promise.all([
       hubApi.storageList ? hubApi.storageList().catch(() => null) : Promise.resolve(null),
@@ -278,8 +278,6 @@ if ((cancelled)) return;
 return () => {
       cancelled = true;
     };
-}
-}
 }, [open, applyHubSnapshot]);
 if ((!open)) { return null; } else {
 const syncView = MAC_SETTINGS_PROFILE_SYNC_VIEW_CHIPS.run(MAC_SETTINGS_PROFILE_SYNC_VIEW_TABLE, {

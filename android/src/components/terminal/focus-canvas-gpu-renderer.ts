@@ -78,7 +78,7 @@ interface GlPipelineState {
 
 function compileShader(gl: WebGLContext, type: number, source: string): WebGLShader | null {
 const shader = gl.createShader(type);
-if ((!shader)) { return null; } else {
+if ((!shader)) return null;
 gl.shaderSource(shader, source);
 gl.compileShader(shader);
 if ((!gl.getShaderParameter(shader, gl.COMPILE_STATUS))) {
@@ -88,11 +88,10 @@ if ((!gl.getShaderParameter(shader, gl.COMPILE_STATUS))) {
 return shader;
 }
 }
-}
 
 function initGlPipeline(gl: WebGLContext): GlPipelineState | null {
 const vertexShader = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER_SOURCE);
-if ((!vertexShader)) { return null; } else {
+if ((!vertexShader)) return null;
 const fragmentShader = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER_SOURCE);
 if ((!fragmentShader)) {
     gl.deleteShader(vertexShader);
@@ -156,7 +155,6 @@ return {
 }
 }
 }
-}
 
 function releaseGlPipeline(gl: WebGLContext, pipeline: GlPipelineState): void {
   gl.deleteTexture(pipeline.texture);
@@ -204,7 +202,7 @@ if ((resolved === '2d')) {
       backend: ctx2d ? '2d' : 'none',
       isContextLost: () => false,
       draw(video, crop) {
-if ((!ctx2d || canvas.width <= 0 || canvas.height <= 0)) { return false; } else {
+if ((!ctx2d || canvas.width <= 0 || canvas.height <= 0)) return false;
 ctx2d.drawImage(
           video,
           crop.cropX,
@@ -217,7 +215,6 @@ ctx2d.drawImage(
           canvas.height,
         );
 return true;
-}
 },
       dispose() {
         ctx2d = null;
@@ -260,9 +257,7 @@ return {
     backend: pipeline ? resolved : 'none',
     isContextLost: () => contextLost,
     draw(video, crop) {
-if ((disposed || contextLost || !pipeline || canvas.width <= 0 || canvas.height <= 0)) {
-        return false;
-      } else {
+if ((disposed || contextLost || !pipeline || canvas.width <= 0 || canvas.height <= 0)) return false;
 const uv = computeAtlasFocusUvCrop({
         videoWidth: video.videoWidth,
         videoHeight: video.videoHeight,
@@ -285,7 +280,6 @@ if ((pipeline.uvRectLocation !== null)) {
       }
 gl.drawArrays(gl.TRIANGLES, 0, 6);
 return true;
-}
 },
     dispose() {
 if ((disposed)) return;

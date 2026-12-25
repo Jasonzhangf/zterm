@@ -106,9 +106,7 @@ if ((!liveSession)) return null;
   const bridgeHost = liveSession.bridgeHost?.trim() || matchedServer?.targetHost?.trim() || '';
   const bridgePort = liveSession.bridgePort || matchedServer?.targetPort || 0;
   const relayHostId = liveSession.daemonHostId?.trim() || matchedServer?.relayHostId?.trim() || '';
-  if ((!bridgeHost && !relayHostId)) {
-        return null;
-      } else {
+  if ((!bridgeHost && !relayHostId)) return null;
   return {
         isOpenTab: false,
         liveSession,
@@ -128,7 +126,6 @@ if ((!liveSession)) return null;
           autoCommand: undefined,
         },
       };
-  }
 }
 }, [bridgeSettingsRef, openTabStateRef, sessionsRef]);
 

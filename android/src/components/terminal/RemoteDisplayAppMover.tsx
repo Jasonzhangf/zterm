@@ -74,17 +74,14 @@ useEffect(() => {
     };
   }, [onRemoteWindowMessage]);
 useEffect(() => {
-if ((!feedback)) { return; } else {
+if ((!feedback)) return;
 const timer = window.setTimeout(() => {
       setFeedback('');
       setPendingLabel(null);
     }, pendingLabel ? 5000 : 2500);
 return () => window.clearTimeout(timer);
-}
 }, [feedback, pendingLabel]);
-if ((!mode.visible || !streamId || !onMoveAppToDisplay)) {
-    return null;
-  } else {
+if ((!mode.visible || !streamId || !onMoveAppToDisplay)) return null;
 const apps = listMovableHostApps(targets);
 const triggerMove = (target: RemoteWindowStreamTargetManifest, fullscreen: boolean) => {
 const label = formatRemoteWindowAppName(target);
@@ -317,5 +314,4 @@ return (
       </button>
     </>
   );
-}
 }

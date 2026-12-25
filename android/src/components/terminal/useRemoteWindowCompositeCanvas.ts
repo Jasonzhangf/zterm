@@ -55,11 +55,10 @@ export interface UseRemoteWindowCompositeCanvasOptions {
 }
 
 function buildLayoutGeometrySignature(layout: RemoteWindowCompositeCanvasLayout | null): string {
-if ((!layout)) { return ''; } else {
+if ((!layout)) return '';
 return `${layout.canvasWidth}x${layout.canvasHeight}|g${layout.layoutGeneration ?? 0}|${layout.windows
     .map((w) => `${w.windowId}:${w.offsetX},${w.offsetY},${w.width},${w.height}`)
     .join(';')}`;
-}
 }
 
 export function useRemoteWindowCompositeCanvas({
@@ -149,7 +148,7 @@ if ((!layoutGeometrySig)) {
   }, [receiverMediaStream]);
 
   useEffect(() => {
-if ((!workspaceAtlasPreviews || !layout?.windows.length)) { return; } else {
+if ((!workspaceAtlasPreviews || !layout?.windows.length)) return;
 const sizeCache = thumbnailSizesRef.current;
 const cacheNodeSize = (node: HTMLCanvasElement, rect?: { width: number; height: number }) => {
       const width = rect && rect.width > 0 ? rect.width : node.clientWidth;
@@ -181,13 +180,10 @@ for (const slot of layout.windows) {
     }
 return () => observer.disconnect();
 }
-}
 }, [workspaceAtlasPreviews, layout?.windows]);
 
   useEffect(() => {
-if ((!receiverMediaStream || !focusDisplayCanvasRef || !subscribeDecodedFrame)) {
-      return;
-    } else {
+if ((!receiverMediaStream || !focusDisplayCanvasRef || !subscribeDecodedFrame)) return;
 let cancelled = false;
 let lastPresentedFrames: number | null = null;
 let lastThumbnailDrawAt = 0;
@@ -210,25 +206,21 @@ if ((cancelled)) return;
 if ((frame.lane !== 'focus')) return;
 {
   const video = videoElementRef.current;
-  if ((!video || frame.video !== video || video.srcObject !== receiverMediaStream)) { return; } else {
+  if ((!video || frame.video !== video || video.srcObject !== receiverMediaStream)) return;
   const presentedFrames = Number.isFinite(frame.presentedFrames)
           ? Number(frame.presentedFrames)
           : null;
   if ((presentedFrames !== null)) {
           latestObservedPresentedFramesRef.current = presentedFrames;
         }
-  if ((presentedFrames !== null && presentedFrames === lastPresentedFrames)) {
-          return;
-        } else {
+  if ((presentedFrames !== null && presentedFrames === lastPresentedFrames)) return;
   const canvas = focusDisplayCanvasRef.current;
-  if ((!canvas || video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0)) {
-          return;
-        } else {
+  if ((!canvas || video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0)) return;
   const projection = focusProjectionRef.current;
   const cropLayout = projection.layout;
   const cropWindow = projection.focusedWindow;
   const cropFocus = Boolean(cropLayout && cropWindow && !projection.overviewMediaStream);
-  if ((!cropFocus || !cropLayout || !cropWindow)) { return; } else {
+  if ((!cropFocus || !cropLayout || !cropWindow)) return;
   const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const baselineFrame = pendingLayoutBaselineFrameRef.current;
   const awaitingFreshFrame = baselineFrame !== null;
@@ -344,7 +336,7 @@ if ((frame.lane !== 'focus')) return;
                               devicePixelRatio: window.devicePixelRatio || 1,
                               isAtlas: true,
                             });
-              if ((plan.action !== 'draw-contain-cleared')) { return false; } else {
+              if ((plan.action !== 'draw-contain-cleared')) return false;
               if ((thumbnail.width !== plan.canvasWidth)) { thumbnail.width = plan.canvasWidth; }
               if ((thumbnail.height !== plan.canvasHeight)) { thumbnail.height = plan.canvasHeight; }
               if ((typeof thumbCtx.fillRect === 'function')) {
@@ -371,14 +363,11 @@ if ((frame.lane !== 'focus')) return;
               if ((thumbnail.dataset.paneContentRect !== contentRect)) { thumbnail.dataset.paneContentRect = contentRect; }
               if ((!thumbnail.hasAttribute('data-preview-ready'))) { thumbnail.setAttribute('data-preview-ready', ''); }
               return true;
-              }
             }
             {
               const slotSourceW = windowSlot.width * scaleX;
               const slotSourceH = windowSlot.height * scaleY;
-              if ((thumbnail.width <= 0 || thumbnail.height <= 0)) {
-                            return false;
-                          } else {
+              if ((thumbnail.width <= 0 || thumbnail.height <= 0)) return false;
               thumbCtx.clearRect(0, 0, thumbnail.width, thumbnail.height);
               const fitScale = Math.min(thumbnail.width / Math.max(1, slotSourceW), thumbnail.height / Math.max(1, slotSourceH));
               const drawW = slotSourceW * fitScale;
@@ -395,7 +384,6 @@ if ((frame.lane !== 'focus')) return;
                             drawH,
                           );
               return true;
-              }
             }
             };
                       const windowCount = cropLayout.windows.length;
@@ -451,10 +439,6 @@ if ((frame.lane !== 'focus')) return;
           return;
         }
   }
-  }
-  }
-  }
-  }
 }
 };
 const unsubscribe = subscribeDecodedFrame(drawFocus);
@@ -486,7 +470,6 @@ return () => {
       unsubscribeResume();
       unsubscribe();
     };
-}
 }, [focusDisplayCanvasRef, onProjectionError, preserveSourceResolution, receiverMediaStream, subscribeDecodedFrame, videoElementRef, workspaceAtlasPreviews]);
 
   // Preview refs may be attached by siblings after the main canvas layout effect,
@@ -512,9 +495,7 @@ return () => {
   ]);
 
   useEffect(() => {
-if ((!layout || !receiverMediaStream || !overviewMediaStream || !subscribeDecodedFrame)) {
-      return;
-    } else {
+if ((!layout || !receiverMediaStream || !overviewMediaStream || !subscribeDecodedFrame)) return;
 let cancelled = false;
 let lastPresentedFrames: number | null = null;
 let overviewContext: CanvasRenderingContext2D | null = null;
@@ -525,7 +506,7 @@ if ((cancelled)) return;
 if ((frame.lane !== 'overview')) return;
 {
   const video = overviewVideoElementRef.current;
-  if ((!video || frame.video !== video || video.srcObject !== overviewMediaStream)) { return; } else {
+  if ((!video || frame.video !== video || video.srcObject !== overviewMediaStream)) return;
   const presentedFrames = Number.isFinite(frame.presentedFrames)
           ? Number(frame.presentedFrames)
           : null;
@@ -597,7 +578,6 @@ if ((frame.lane !== 'overview')) return;
           return;
         }
   lastPresentedFrames = presentedFrames;
-  }
 }
 };
 const unsubscribe = subscribeDecodedFrame(draw);
@@ -612,7 +592,6 @@ return () => {
       overviewContext = null;
       overviewContextCanvas = null;
     };
-}
 }, [
     focusedWindow,
     layout,

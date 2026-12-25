@@ -17,7 +17,7 @@ export function blobToBase64(blob: Blob): Promise<string> {
 }
 
 export function clampPanForScale(pan: { x: number; y: number }, scale: number): { x: number; y: number } {
-if ((scale <= MIN_ZOOM)) { return { x: 0, y: 0 }; } else {
+if ((scale <= MIN_ZOOM)) return { x: 0, y: 0 };
 const viewportW = typeof window !== 'undefined' ? window.innerWidth : 360;
 const viewportH = typeof window !== 'undefined' ? window.innerHeight : 640;
 const maxX = Math.max(0, (0.9 * viewportW * (scale - 1)) / 2);
@@ -27,7 +27,6 @@ return {
     y: Math.max(-maxY, Math.min(maxY, pan.y)),
   };
 }
-}
 
 export function formatRelativeTime(timestamp: number): string {
 const diff = Date.now() - timestamp;
@@ -36,9 +35,8 @@ if ((minutes < 1)) return '刚刚';
 if ((minutes < 60)) return `${minutes}分钟前`;
 {
   const hours = Math.floor(minutes / 60);
-  if ((hours < 24)) { return `${hours}小时前`; } else {
+  if ((hours < 24)) return `${hours}小时前`;
   return `${Math.floor(hours / 24)}天前`;
-  }
 }
 }
 

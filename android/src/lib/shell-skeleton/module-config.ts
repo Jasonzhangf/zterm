@@ -113,9 +113,7 @@ export function validateShellModuleConfig(
   config: AnyShellModuleConfig,
 ): ShellModuleValidationResult {
 const errors: string[] = [];
-if ((!config || typeof config !== 'object')) {
-    return { valid: false, errors: ['Module config must be a non-null object.'] };
-  } else {
+if ((!config || typeof config !== 'object')) return { valid: false, errors: ['Module config must be a non-null object.'] };
 if ((!ALL_DOMAIN_MODULES.includes(config.moduleId))) {
     errors.push(`Invalid moduleId "${String(config.moduleId)}". Expected one of: ${ALL_DOMAIN_MODULES.join(', ')}.`);
   }
@@ -169,17 +167,13 @@ return {
     errors,
   };
 }
-}
 
 export function assertValidShellModuleConfig<TState, TIntent, TProjection>(
   config: ShellModuleConfig<TState, TIntent, TProjection>,
 ): ShellModuleConfig<TState, TIntent, TProjection> {
 const result = validateShellModuleConfig(config);
-if ((!result.valid)) {
-    throw new Error(
+if ((!result.valid)) throw new Error(
       `[ShellModuleConfig:${String(config?.moduleId ?? 'unknown')}] Invalid module config: ${result.errors.join(' ')}`,
     );
-  } else {
 return config;
-}
 }

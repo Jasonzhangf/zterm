@@ -10,7 +10,7 @@ export function useRemoteWindowPipSync() {
   );
 
   useEffect(() => {
-if ((typeof window === 'undefined')) { return undefined; } else {
+if ((typeof window === 'undefined')) return undefined;
 const onPipChange = (e: Event) => {
       const active = Boolean((e as CustomEvent<{ active?: boolean }>).detail?.active);
       (window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive = active;
@@ -25,7 +25,6 @@ const onPipChange = (e: Event) => {
     };
 window.addEventListener('zterm-pip-change', onPipChange);
 return () => window.removeEventListener('zterm-pip-change', onPipChange);
-}
 }, []);
 
   return pipActive;

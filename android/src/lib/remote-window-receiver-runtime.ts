@@ -129,11 +129,10 @@ interface LaneStatsState {
 }
 
 function formatPeerLostReason(event: ReceiverPeerLostEvent): string {
-if ((event.cause === 'grace-expired')) { return 'WebRTC connection disconnected'; } else {
+if ((event.cause === 'grace-expired')) return 'WebRTC connection disconnected';
 return event.source === 'ice'
     ? `WebRTC ICE connection ${event.iceConnectionState}`
     : `WebRTC connection ${event.connectionState}`;
-}
 }
 
 const isPeerUnhealthy = (peer: { readonly connectionState?: string | null; readonly iceConnectionState?: string | null }) => {
@@ -254,14 +253,11 @@ function normalizeRtcDescription(
   description: RTCSessionDescriptionInit | RTCSessionDescription | null,
   expectedType: RemoteWindowStreamRtcDescription['type'],
 ): RemoteWindowStreamRtcDescription {
-if ((!description || description.type !== expectedType || typeof description.sdp !== 'string')) {
-    throw new Error(`Remote window receiver expected ${expectedType} description`);
-  } else {
+if ((!description || description.type !== expectedType || typeof description.sdp !== 'string')) throw new Error(`Remote window receiver expected ${expectedType} description`);
 return {
     type: expectedType,
     sdp: description.sdp,
   };
-}
 }
 
 function resolvePeerConnectionFactory(
@@ -315,9 +311,7 @@ export function createRemoteWindowReceiverRuntime(input?: {
     item: RTCStats & Record<string, unknown>,
   ): boolean => {
 const binding = entry.playbackBindings.get(lane);
-if ((!binding)) {
-      return false;
-    } else {
+if ((!binding)) return false;
 flowLabel1: for (const otherLane of ['focus', 'overview'] as const) {
             if ((otherLane === lane)) {
         continue flowLabel1;
@@ -331,13 +325,9 @@ flowLabel1: for (const otherLane of ['focus', 'overview'] as const) {
         return false;
       }
     }
-if ((typeof item.trackIdentifier === 'string' && item.trackIdentifier === binding.trackId)) {
-      return true;
-    } else {
+if ((typeof item.trackIdentifier === 'string' && item.trackIdentifier === binding.trackId)) return true;
 const laneMid = resolveLaneTransceiverMid(entry, lane);
 return laneMid !== null && typeof item.mid === 'string' && item.mid === laneMid;
-}
-}
 };
 
   const resolveInboundIdentity = (
@@ -346,16 +336,13 @@ return laneMid !== null && typeof item.mid === 'string' && item.mid === laneMid;
     item: RTCStats & Record<string, unknown>,
   ) => {
 const binding = entry.playbackBindings.get(lane);
-if ((!binding)) {
-      return null;
-    } else {
+if ((!binding)) return null;
 return {
       mediaEpoch: binding.mediaEpoch,
       trackId: binding.trackId,
       ssrc: typeof item.ssrc === 'number' && Number.isFinite(item.ssrc) ? item.ssrc : null,
       mid: typeof item.mid === 'string' ? item.mid : resolveLaneTransceiverMid(entry, lane),
     };
-}
 };
 
   const sameStatsIdentity = (
@@ -520,9 +507,7 @@ if ((!isCurrent(entry) || (role === 'focus' ? entry.trackAttached : entry.overvi
     entry: ActiveRemoteWindowReceiverStream,
     event: RTCTrackEvent,
   ) => {
-if ((!isCurrent(entry) || event.track?.kind !== 'video')) {
-      return;
-    } else {
+if ((!isCurrent(entry) || event.track?.kind !== 'video')) return;
 entry.playout.applyToReceiver(event.receiver);
 const eventStream = Array.isArray(event.streams) ? event.streams[0] : undefined;
 let binding: RemoteWindowStreamMediaBinding | undefined;
@@ -621,7 +606,6 @@ if ((!mediaStream)) {
       }
 }
 }
-}
 };
 
   const assertCurrent = (entry: ActiveRemoteWindowReceiverStream) => {
@@ -655,9 +639,8 @@ if ((!isCurrent(entry))) throw new Error('Remote window stream was closed before
   // The peer advertises support on its own reliable data channel. Older
   // senders must never receive a media request as a keyboard event.
   function requestMediaActivity(entry: ActiveRemoteWindowReceiverStream, operation: 'sample' | 'keyframe') {
-if ((entry.framesSent === undefined)) { return false; } else {
+if ((entry.framesSent === undefined)) return false;
 return sendReceiverMediaControl(entry.inputChannel, operation);
-}
 }
 
   const runtime = {
@@ -797,7 +780,7 @@ if ((!isCurrent(entry) || !event.candidate)) return;
 };
         peerConnection.ontrack = (event) => attachTrack(entry, event);
         peerConnection.ondatachannel = (event) => {
-if ((!isCurrent(entry))) { return; } else {
+if ((!isCurrent(entry))) return;
 const detachAudio = attachRemoteAudioBinaryChannel(
             event.channel,
             (frame) => {
@@ -848,7 +831,6 @@ if ((detachAudio)) {
   };
             }
   if ((role?.slot === 'fastInput')) { entry.fastInputChannel = event.channel; }
-}
 }
 };
         peerConnection.oniceconnectionstatechange = () => {
@@ -1139,12 +1121,9 @@ try {
 
     stopStream(streamId: string) {
 const entry = activeStreams.get(streamId.trim());
-if ((!entry)) {
-        return false;
-      } else {
+if ((!entry)) return false;
 entry.stopPendingRemote = undefined;
 return cleanupEntry(entry, 'Remote window stream stopped');
-}
 },
 
     abortPendingSetups(reason = 'Remote window setup aborted by network/transport change', sessionId?: string) {
@@ -1220,13 +1199,9 @@ const sample: RemoteWindowVideoStatsSample = {
 const inbound = extracted.inboundVideoReports.find((item) =>
         isInboundRtpForLane(entry, lane, item as RTCStats & Record<string, unknown>),
       ) as (RTCStats & Record<string, unknown>) | undefined;
-if ((!inbound)) {
-        return sample;
-      } else {
+if ((!inbound)) return sample;
 const identity = resolveInboundIdentity(entry, lane, inbound);
-if ((!identity)) {
-        return sample;
-      } else {
+if ((!identity)) return sample;
 sample.ssrc = identity.ssrc;
 sample.mid = identity.mid;
 sample.transportId = typeof inbound.transportId === 'string' ? inbound.transportId : null;
@@ -1299,8 +1274,6 @@ if ((tick.action === 'request-keyframe')) {
         });
       } }
 return sample;
-}
-}
 })();
 })();
 })();
@@ -1328,7 +1301,7 @@ const channelExplicitlyClosed = entry.inputChannel !== null
   && (channelState === 'closing' || channelState === 'closed');
 const peerChannelClosed = channelExplicitlyClosed
   || (entry.mediaProbeSupported && channelState !== 'open');
-if ((bytesReceived === null && entry.framesSent === undefined && !peerDisconnected && !peerChannelClosed)) { return null; } else {
+if ((bytesReceived === null && entry.framesSent === undefined && !peerDisconnected && !peerChannelClosed)) return null;
 let packetsSent: number | undefined;
 if ((entry.framesSent === undefined && typeof inbound?.ssrc === 'number')) {
         report.forEach(item => {
@@ -1361,7 +1334,6 @@ return {
           && requestMediaActivity(entry, 'keyframe'),
         sampledAtMs: nowMs(),
       };
-}
 })();
 })();
 },
@@ -1372,9 +1344,7 @@ return {
       lane: 'reliable' | 'continuous' = 'reliable',
     ): boolean {
 const entry = activeStreams.get(streamId);
-if ((!entry || !isCurrent(entry))) {
-        return false;
-      } else {
+if ((!entry || !isCurrent(entry))) return false;
 const preferredChannel = lane === 'continuous'
         ? (entry.fastInputChannel && entry.fastInputChannel.readyState === 'open'
             ? entry.fastInputChannel
@@ -1389,15 +1359,11 @@ try {
       } catch {
         return false;
       }
-}
 },
 
     handleStatus(payload: { streamId: string; phase: 'starting' | 'streaming' | 'stopped' }) {
-if ((payload.phase !== 'stopped')) {
-        return activeStreams.has(payload.streamId);
-      } else {
+if ((payload.phase !== 'stopped')) return activeStreams.has(payload.streamId);
 return runtime.stopStream(payload.streamId);
-}
 },
 
     dispose(reason = 'Remote window receiver disposed') {

@@ -18,9 +18,7 @@ export function PanelDropOverlay({
   label,
   targetTitle,
 }: PanelDropOverlayProps) {
-if ((!active || !shouldShowPanelDropOverlay(action))) {
-    return null;
-  } else {
+if ((!active || !shouldShowPanelDropOverlay(action))) return null;
 const badgeText = label?.trim() || resolvePanelDropLabel(action, targetTitle);
 return (
     <div
@@ -32,5 +30,4 @@ return (
       <div className="zterm-panel-drop-overlay__badge">{badgeText}</div>
     </div>
   );
-}
 }

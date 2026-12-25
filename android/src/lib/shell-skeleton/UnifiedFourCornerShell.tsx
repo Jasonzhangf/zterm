@@ -95,14 +95,11 @@ const GRID_LAYOUT_LABELS: Record<ShellGridLayoutId, string> = {
 };
 
 function readWindowViewport(): { widthPx: number; heightPx: number } {
-if ((typeof window === 'undefined')) {
-    return { widthPx: 390, heightPx: 844 };
-  } else {
+if ((typeof window === 'undefined')) return { widthPx: 390, heightPx: 844 };
 return {
     widthPx: window.innerWidth || 390,
     heightPx: window.innerHeight || 844,
   };
-}
 }
 
 function cornerPosition(
@@ -175,7 +172,7 @@ if ((typeof window === 'undefined')) return;
   }, [eventBus]);
 
   useEffect(() => {
-if ((typeof window === 'undefined')) { return; } else {
+if ((typeof window === 'undefined')) return;
 const onKeyDown = (event: KeyboardEvent) => {
       if ((event.key === 'Escape' && overlayOperator.getSnapshot().activeCorner !== null)) {
         event.preventDefault();
@@ -184,7 +181,6 @@ const onKeyDown = (event: KeyboardEvent) => {
     };
 window.addEventListener('keydown', onKeyDown);
 return () => window.removeEventListener('keydown', onKeyDown);
-}
 }, [overlayOperator, workspaceOperator]);
 
   const moduleMap = useMemo(() => {
@@ -298,7 +294,7 @@ const op =
             modCfg && operatorRegistry.hasOperator(modCfg.moduleId)
               ? operatorRegistry.getOperator(modCfg.moduleId)
               : undefined;
-if ((!modCfg || !op)) { return null; } else {
+if ((!modCfg || !op)) return null;
 return (
             <ShellPaneStage
               key={win.windowId}
@@ -311,7 +307,6 @@ return (
               onFocus={handleFocusWindow}
             />
           );
-}
 })}
       </main>
 
@@ -319,7 +314,7 @@ return (
         ? ALL_CORNER_SLOTS.map((slot) => {
 const slotCfg = focusedConfig.corners[slot];
 const trigger = slotCfg.projectTrigger(focusedProjection);
-if ((!trigger.visible)) { return null; } else {
+if ((!trigger.visible)) return null;
 const badgeCount =
           slot === 'tl' && focusedConfig.moduleId !== 'monitor' && monitorAlertCount > 0
             ? monitorAlertCount
@@ -348,7 +343,6 @@ return (
             ) : null}
           </button>
         );
-}
 })
         : null}
 

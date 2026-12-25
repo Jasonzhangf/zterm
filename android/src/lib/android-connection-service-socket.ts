@@ -33,11 +33,8 @@ export class AndroidConnectionServiceTransportSocket implements BridgeTransportS
    */
   get bufferedAmount(): number {
 const flow = this.readySnapshot?.transportFlow;
-if ((!flow)) {
-      return 0;
-    } else {
+if ((!flow)) return 0;
 return Math.max(0, Math.floor(flow.nativeBufferedBytes + flow.serviceQueuedBytes));
-}
 }
   get flowUnknown(): boolean {
     return !this.readySnapshot?.transportFlow;
@@ -159,9 +156,7 @@ if ((error.kind === 'command-rejected')) {
 
   getTransportFlowDiagnostics() {
 const flow = this.readySnapshot?.transportFlow;
-if ((!flow)) {
-      return null;
-    } else {
+if ((!flow)) return null;
 return {
       nativeBufferedBytes: Math.max(0, Math.floor(flow.nativeBufferedBytes)),
       serviceQueuedBytes: Math.max(0, Math.floor(flow.serviceQueuedBytes)),
@@ -170,7 +165,6 @@ return {
       sendStalled: Boolean(flow.sendStalled),
       sampledAt: Math.max(0, Math.floor(flow.sampledAt)),
     };
-}
 }
 
   private clearProjectedChannels(reason: string, code: string) {
@@ -299,7 +293,7 @@ if ((!matchesAndroidConnectionServiceTargetRoute(snapshot.target, this.target)))
   return;
 }
 if ((snapshot.state === 'resolving-target' || snapshot.state === 'connecting')) {
-  if ((snapshot.generation && this.retiredGenerations.has(snapshot.generation))) { return; } else {
+  if ((snapshot.generation && this.retiredGenerations.has(snapshot.generation))) return;
     if ((this.readyGeneration)) {
     if ((!snapshot.generation || snapshot.generation === this.readyGeneration)) { return; }
     this.clearProjectedChannels('service-reconnect', 'native_reconnect');
@@ -320,14 +314,13 @@ if ((snapshot.state === 'resolving-target' || snapshot.state === 'connecting')) 
   this.readyState = WebSocket.CONNECTING;
   this.pendingGeneration = snapshot.generation;
   return;
-  }
 }
 if ((snapshot.state === 'mux-ready' || snapshot.state === 'channels-ready' || snapshot.state === 'healthy')) {
-  if ((snapshot.generation != null && this.retiredGenerations.has(snapshot.generation))) { return; } else {
+  if ((snapshot.generation != null && this.retiredGenerations.has(snapshot.generation))) return;
   const payload = isRecord(snapshot.muxReadyPayload)
           ? snapshot.muxReadyPayload
           : this.muxReadyPayloadGeneration === snapshot.generation ? this.muxReadyPayload : null;
-  if ((!snapshot.generation || !payload)) { return; } else {
+  if ((!snapshot.generation || !payload)) return;
   if ((this.readyGeneration && snapshot.generation !== this.readyGeneration)) {
           this.clearProjectedChannels('service-reconnect', 'native_reconnect');
           this.retiredGenerations.add(this.readyGeneration!);
@@ -354,8 +347,6 @@ if ((snapshot.state === 'mux-ready' || snapshot.state === 'channels-ready' || sn
         }
   this.reconcileSnapshotChannels(snapshot);
   return;
-  }
-  }
 }
 if ((snapshot.state === 'authentication-error' || snapshot.state === 'terminal-error')) {
   this.reportFailure(snapshot.error?.message || snapshot.state, {
@@ -393,7 +384,7 @@ if ((this.retiredGenerations.has(frame.generation)
       || (this.readyGeneration && frame.generation !== this.readyGeneration)
       || (!this.readyGeneration && this.pendingGeneration && frame.generation !== this.pendingGeneration))) return;
 if ((frame.type === 'mux-ready')) {
-  if ((this.muxReadyGeneration === frame.generation)) { return; } else {
+  if ((this.muxReadyGeneration === frame.generation)) return;
   this.readyGeneration = frame.generation;
   this.pendingGeneration = null;
   if ((this.readyState !== WebSocket.OPEN)) { this.readyState = WebSocket.OPEN; }
@@ -401,7 +392,6 @@ if ((frame.type === 'mux-ready')) {
   this.muxReadyPayloadGeneration = frame.generation;
   this.scheduleOpenProjection();
   return;
-  }
 }
 if ((this.readyState !== WebSocket.OPEN)) return;
 this.onmessage?.({
@@ -413,9 +403,7 @@ this.onmessage?.({
 }
 
   private dispatchChannelOpened(event: AndroidConnectionServiceChannelOpenedEvent) {
-if ((!this.acceptsReadyGeneration(event.targetKey, event.generation))) {
-      return;
-    } else {
+if ((!this.acceptsReadyGeneration(event.targetKey, event.generation))) return;
 this.readySnapshot = event.snapshot;
 const currentChannel = event.snapshot.channels.find(
       (channel) => channel.channelId === event.channelId && channel.state === 'open',
@@ -429,7 +417,6 @@ this.projectChannelOpened(
       event.snapshot,
       currentChannel.stableId,
     );
-}
 }
 
   private dispatchChannelMessage(event: AndroidConnectionServiceChannelMessage) {
@@ -516,7 +503,7 @@ if ((!this.readyGeneration || snapshot.generation !== this.readyGeneration)) ret
     snapshot: AndroidConnectionServiceSnapshot,
     stableId?: string,
   ) {
-if ((!this.onmessage || generation !== this.readyGeneration)) { return; } else {
+if ((!this.onmessage || generation !== this.readyGeneration)) return;
 if ((this.projectedChannelsGeneration !== generation)) {
       this.projectedChannelsGeneration = generation;
       this.projectedChannelIds.clear();
@@ -535,14 +522,13 @@ this.onmessage({
       }),
     });
 }
-}
 
   private scheduleOpenProjection() {
 if ((this.openProjectionScheduled || this.disposed || !this.onopen)) return;
 this.openProjectionScheduled = true;
 queueMicrotask(() => {
 this.openProjectionScheduled = false;
-if ((this.disposed || this.readyState !== WebSocket.OPEN || !this.onopen)) { return; } else {
+if ((this.disposed || this.readyState !== WebSocket.OPEN || !this.onopen)) return;
 const generation = this.readyGeneration;
 if ((!generation)) return;
 if ((this.projectedOpenGeneration !== generation)) {
@@ -571,7 +557,6 @@ if ((this.readySnapshot)) {
       channel!.stableId,
     );
   }
-}
 }
 });
 }

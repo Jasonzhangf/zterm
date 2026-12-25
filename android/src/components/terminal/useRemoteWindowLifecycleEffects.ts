@@ -398,7 +398,7 @@ onInputContextChange?.(inputContext);
   }, [lastReportedBodySuppressionRef, lastReportedInputContextKeyRef, lastReportedQuickBarSuppressionRef]);
 
   useEffect(() => {
-if ((typeof window === 'undefined')) { return undefined; } else {
+if ((typeof window === 'undefined')) return undefined;
 const resetPageScroll = () => {
       if ((window.scrollY > 0
         || window.scrollX > 0
@@ -425,12 +425,11 @@ return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
     };
-}
 }, [bottomInsetPx, fullscreenViewportRef, imeOpenForAspectResize, resetFullscreenViewport]);
 
   const handleCanvasProjectionError = useCallback((message: string) => {
 const streamId = activeStreamIdRef.current;
-if ((!streamId)) { return; } else {
+if ((!streamId)) return;
 activeStreamIdRef.current = null;
 activeCanvasStreamIdRef.current = null;
 activeFocusStreamIdRef.current = null;
@@ -456,7 +455,6 @@ void Promise.resolve(stopStream(targetSessionId, streamId)).catch((error) => {
         new Error(`${message}; stream cleanup failed: ${cleanupMessage}`),
       ));
     });
-}
 }, [
     activeCanvasStreamIdRef,
     activeFocusStreamIdRef,

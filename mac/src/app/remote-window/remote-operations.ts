@@ -105,9 +105,7 @@ export function dispatchBrowserUserAgentOp(options: {
   userAgent: RemoteWindowBrowserUserAgent;
   requestId: string;
 }): boolean {
-if ((options.target.videoTarget.kind !== 'app-window')) {
-    return false;
-  } else {
+if ((options.target.videoTarget.kind !== 'app-window')) return false;
 return options.transport.sendRawJson({
     type: 'remote-window-browser-user-agent-request',
     payload: {
@@ -116,7 +114,6 @@ return options.transport.sendRawJson({
       userAgent: options.userAgent,
     },
   });
-}
 }
 
 export function dispatchClipboardSetTextOp(transport: RemoteOperationTransport, text: string): boolean {

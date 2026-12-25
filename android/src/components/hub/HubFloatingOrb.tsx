@@ -81,7 +81,7 @@ export function HubFloatingOrb({ onOpenHub, onDropFiles, badgeCount = 0 }: HubFl
 
   const moveDrag = (clientX: number, clientY: number) => {
 const drag = dragStateRef.current;
-if ((!drag)) { return; } else {
+if ((!drag)) return;
 const dx = clientX - drag.startX;
 const dy = clientY - drag.startY;
 if ((!drag.moved && Math.hypot(dx, dy) < 6)) return;
@@ -94,7 +94,6 @@ if ((!drag.moved && Math.hypot(dx, dy) < 6)) return;
         top: Math.min(Math.max(60, vh - ORB_SIZE_PX - 60), Math.max(60, Math.round(drag.originTop + dy))),
       };
   setPos(next);
-}
 }
 };
 

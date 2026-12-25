@@ -269,16 +269,11 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
   );
 
   const terminalSessions = useMemo(() => {
-if ((openTabState.tabs.length === 0)) {
-      return [] as Session[];
-    } else {
+if ((openTabState.tabs.length === 0)) return [] as Session[];
 return materializeOpenTabRuntimeSessions(openTabState.tabs, sessions);
-}
 }, [openTabState.tabs, sessions]);
   const terminalActiveSession = useMemo(() => {
-if ((terminalSessions.length === 0)) {
-      return null;
-    } else {
+if ((terminalSessions.length === 0)) return null;
 const runtimeSessionsById = new Map(terminalSessions.map((session) => [session.id, session]));
 const explicitActiveSessionId = hasPersistedOpenTabsTruthRef.current
       ? openTabState.activeSessionId
@@ -288,7 +283,6 @@ return runtimeSessionsById.get(explicitActiveSessionId || '')
       || runtimeSessionsById.get(openTabState.activeSessionId || '')
       || terminalSessions[0]
       || null;
-}
 }, [openTabState.activeSessionId, runtimeActiveSessionId, terminalSessions]);
 
   const terminalActiveSessionIdRef = useRef<string | null>(terminalActiveSession?.id || null);
@@ -396,9 +390,7 @@ if ((!nextActiveSessionId)) return;
     source?: string;
   }) => {
 const normalizedSessionId = typeof sessionId === 'string' ? sessionId.trim() : '';
-if ((!normalizedSessionId)) {
-      return openTabStateRef.current;
-    } else {
+if ((!normalizedSessionId)) return openTabStateRef.current;
 const runtimeSessions = closeOptions?.runtimeSessions || sessionsRef.current;
 const closeResult = deriveCloseOpenTabIntent(openTabStateRef.current, normalizedSessionId, {
       runtimeActiveSessionId: closeOptions?.runtimeActiveSessionId ?? runtimeActiveSessionIdRef.current,
@@ -431,7 +423,6 @@ if ((previousActiveSessionId !== normalizedSessionId)) return current;
 return openTerminalPage();
 });
 return nextOpenTabState;
-}
 }, [applyOpenTabState, clearSessionDraft, closeSession, setPageState]);
 
   const auditOpenTabsAgainstRemoteSessions = useCallback(async (reason: OpenTabAuditReason) => {

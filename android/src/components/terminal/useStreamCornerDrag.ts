@@ -14,7 +14,7 @@ export function useStreamCornerDrag(edge: 'top' | 'bottom', expanded: boolean) {
     getRect: () => {
 const trigger = node.current;
 const host = trigger?.closest<HTMLElement>('[data-workspace-controls], [data-testid="remote-window-locked-overlay"]');
-if ((!trigger || !host || expanded)) { return null; } else {
+if ((!trigger || !host || expanded)) return null;
 const box = host.getBoundingClientRect();
 const rect = trigger.getBoundingClientRect();
 const home = rect.top - offset;
@@ -24,7 +24,6 @@ range.current = edge === 'top'
         ? { home, min: home, max: Math.max(home, middle - rect.height - 2) }
         : { home, min: Math.min(home, middle + 2), max: home };
 return rect;
-}
 },
     clampPosition: (_, y) => {
       const { home, min, max } = range.current;
@@ -36,7 +35,7 @@ return rect;
   });
   const moved = offset !== 0;
   useLayoutEffect(() => {
-if ((!moved)) { return; } else {
+if ((!moved)) return;
 const host = viewport.current;
 if ((!host || expanded)) {
       setOffset(0);
@@ -49,7 +48,6 @@ const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserv
     });
 observer?.observe(host);
 return () => observer?.disconnect();
-}
 }
 }, [expanded, moved]);
   return {

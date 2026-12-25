@@ -280,7 +280,7 @@ function resolveIdleWaiters(value: boolean) {
     }
   }
 function currentGeneration() {
-if ((!openedChannelId)) { return null; } else {
+if ((!openedChannelId)) return null;
 generation ??= [
       binding.server.daemonHostId,
       binding.session.backend,
@@ -288,7 +288,6 @@ generation ??= [
       openedChannelId,
     ].join(':');
 return generation;
-}
 }
 function clearResizeTimer() {
     if ((resizeTimer)) {
@@ -572,9 +571,7 @@ if ((!acceptingInput || cleanupStarted)) return;
 }
 }
 function waitForQueueIdle(timeoutMs: number) {
-if ((reliableQueue?.snapshot().activeDepth === 0)) {
-      return Promise.resolve(true);
-    } else {
+if ((reliableQueue?.snapshot().activeDepth === 0)) return Promise.resolve(true);
 return new Promise<boolean>((resolve) => {
       const waiter: IdleWaiter = {
         resolve,
@@ -586,7 +583,6 @@ return new Promise<boolean>((resolve) => {
       timerUnref(waiter.timer);
       idleWaiters.add(waiter);
     });
-}
 }
 async function finishInput(chain: Promise<void>, parserFailed: boolean) {
 await chain;
@@ -638,7 +634,7 @@ function onInputError(error: unknown) {
     requestFailure({ kind: 'input-failure', error }, 'input', error);
   }
 function waitForOutputDrain() {
-if ((drainWaiter)) { return drainWaiter.promise; } else {
+if ((drainWaiter)) return drainWaiter.promise;
 let resolve!: () => void;
 const promise = new Promise<void>((settle) => {
       resolve = settle;
@@ -655,7 +651,6 @@ if ((!drainWaiter)) return;
 drainWaiter = { promise, resolve, listener };
 output.once('drain', listener);
 return promise;
-}
 }
 function releaseOutputDrainWaiter() {
 if ((!drainWaiter)) return;
@@ -835,8 +830,7 @@ function onQueueEvent(event: ReliableInputRuntimeEvent) {
 function readTransport(): ReliableInputTransportSnapshot {
 const channelId = openedChannelId;
 const current = currentGeneration();
-if ((!channel || !channelId || !current || channelClosed || cleanupStarted)) {
-      return {
+if ((!channel || !channelId || !current || channelClosed || cleanupStarted)) return {
         available: false,
         ready: false,
         backpressured: false,
@@ -844,7 +838,6 @@ if ((!channel || !channelId || !current || channelClosed || cleanupStarted)) {
         generation: current,
         closed: true,
       };
-    } else {
 return {
       available: true,
       ready: true,
@@ -852,7 +845,6 @@ return {
       channel: channelId,
       generation: current,
     };
-}
 }
 reliableQueue = createReliableInputQueue({
     policy: cliNoReplayPolicy,

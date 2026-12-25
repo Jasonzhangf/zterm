@@ -545,9 +545,7 @@ try {
   const settingsTheme = resolveSettingsTheme(effectiveSkin);
   const saveResetTimerRef = useRef<number | null>(null);
   useEffect(() => {
-if ((saveState !== 'saved')) {
-      return;
-    } else {
+if ((saveState !== 'saved')) return;
 saveResetTimerRef.current = window.setTimeout(() => setSaveState('idle'), 3000);
 return () => {
       if ((saveResetTimerRef.current !== null)) {
@@ -555,7 +553,6 @@ return () => {
         saveResetTimerRef.current = null;
       }
     };
-}
 }, [saveState]);
   const defaultServer = useMemo(() => getDefaultBridgeServer(draft), [draft]);
   const manifestCandidates = useMemo(
@@ -900,7 +897,7 @@ setDraft({ ...settings, servers: sortBridgeServers(settings.servers) });
                       { seg: 'client-to-relay', title: '手机 ↔ Relay 服务器通道' },
                     ] as const).map(({ seg, title }) => {
 const segLinks = diagReport.topology!.links.filter((l) => l.segment === seg);
-if ((segLinks.length === 0)) { return null; } else {
+if ((segLinks.length === 0)) return null;
 return (
                         <div key={seg} style={{ display: 'flex', flexDirection: 'column', gap: '4px', borderTop: '1px solid rgba(148,163,184,0.18)', paddingTop: '6px' }}>
                           <div style={{ fontSize: '11px', fontWeight: 700, color: settingsTheme.muted }}>{title}</div>
@@ -916,7 +913,6 @@ return (
                           ))}
                         </div>
                       );
-}
 })}
                   </div>
                 ) : null}

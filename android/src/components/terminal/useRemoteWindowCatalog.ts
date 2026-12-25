@@ -211,13 +211,9 @@ if ((!targetSessionId || !requestTargets)) {
   }, [clearWatchdog]);
 
   useEffect(() => {
-if ((!activeStreamReady || suspendActiveRefresh || !activeSessionId || !requestTargets)) {
-      return;
-    } else {
+if ((!activeStreamReady || suspendActiveRefresh || !activeSessionId || !requestTargets)) return;
 const targetSessionId = activeSessionId.trim();
-if ((lastActiveSnapshotSessionRef.current === targetSessionId)) {
-      return;
-    } else {
+if ((lastActiveSnapshotSessionRef.current === targetSessionId)) return;
 if ((activeSnapshotRetrySessionRef.current !== targetSessionId)) {
       activeSnapshotRetrySessionRef.current = targetSessionId;
       activeSnapshotRetryCountRef.current = 0;
@@ -231,9 +227,7 @@ void requestFreshTargetsRef.current(targetSessionId).then((payload) => {
         applyActivePayload(payload);
       }
     }).catch((error) => {
-if ((disposed)) {
-        return;
-      } else {
+if ((disposed)) return;
 setActiveCatalogSyncError(error instanceof Error ? error.message : String(error));
 console.warn('[useRemoteWindowCatalog] active remote window catalog snapshot read failed:', error);
 if ((activeSnapshotRetryCountRef.current >= MAX_ACTIVE_SNAPSHOT_RETRY_COUNT)) return;
@@ -242,7 +236,6 @@ retryTimer = window.setTimeout(() => {
         lastActiveSnapshotSessionRef.current = null;
         setActiveSnapshotRetryEpoch((current) => current + 1);
       }, ACTIVE_SNAPSHOT_RETRY_DELAY_MS);
-}
 });
 return () => {
       disposed = true;
@@ -250,8 +243,6 @@ return () => {
         window.clearTimeout(retryTimer);
       }
     };
-}
-}
 }, [activeSessionId, activeStreamReady, activeSnapshotRetryEpoch, applyActivePayload, requestTargets, suspendActiveRefresh]);
 
   useEffect(() => {

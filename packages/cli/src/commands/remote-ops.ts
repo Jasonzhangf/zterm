@@ -186,15 +186,13 @@ export function splitTargetArgs(
 ): { slot?: number; device?: string; rest: string[] } | UsageError {
 if ((args.length === 0)) return usageFailure(usageText);
 if ((args[0] === '--device')) {
-  if ((!args[1] || args[1].startsWith('--'))) { return usageFailure(usageText); } else {
+  if ((!args[1] || args[1].startsWith('--'))) return usageFailure(usageText);
   return { device: args[1], rest: args.slice(2) };
-  }
 }
 {
   const slot = parseSlot(args[0]);
-  if ((slot === undefined)) { return usageFailure(usageText); } else {
+  if ((slot === undefined)) return usageFailure(usageText);
   return { slot, rest: args.slice(1) };
-  }
 }
 }
 

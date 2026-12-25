@@ -62,10 +62,9 @@ export function useIndependentFloatingEntryDrag(
   return useSharedDraggableDrag({
     getRect: () => {
 const button = buttonRef.current;
-if ((!button)) { return null; } else {
+if ((!button)) return null;
 const rect = button.getBoundingClientRect();
 return { left: rect.left, top: rect.top, width: rect.width || 44, height: rect.height || 44 };
-}
 },
     clampPosition: (x, y, width, height) => {
       const viewportWidth = Math.max(width + 16, Math.round(window.visualViewport?.width || window.innerWidth || 0));
@@ -121,9 +120,7 @@ export function useSharedDraggableDrag(options: {
   }, [clearSuppressTimer, options]);
 
   const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
-if ((event.pointerType === 'touch')) {
-      return;
-    } else {
+if ((event.pointerType === 'touch')) return;
 const rect = options.getRect();
 if ((!rect)) return;
 event.preventDefault();
@@ -142,17 +139,12 @@ pointerRef.current = {
       width: rect.width,
       height: rect.height,
     };
-}
 }, [options]);
 
   const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLElement>) => {
-if ((event.pointerType === 'touch')) {
-      return;
-    } else {
+if ((event.pointerType === 'touch')) return;
 const drag = pointerRef.current;
-if ((!drag || drag.pointerId !== event.pointerId)) {
-      return;
-    } else {
+if ((!drag || drag.pointerId !== event.pointerId)) return;
 const deltaX = event.clientX - drag.startX;
 const deltaY = event.clientY - drag.startY;
 if ((!drag.active && Math.hypot(deltaX, deltaY) >= threshold)) {
@@ -167,14 +159,10 @@ options.onPositionChange(options.clampPosition(
       drag.width,
       drag.height,
     ));
-}
-}
 }, [options, threshold]);
 
   const handlePointerUp = useCallback((event: ReactPointerEvent<HTMLElement>) => {
-if ((event.pointerType === 'touch')) {
-      return;
-    } else {
+if ((event.pointerType === 'touch')) return;
 const drag = pointerRef.current;
 if ((!drag || drag.pointerId !== event.pointerId)) return;
 finishDrag();
@@ -183,7 +171,6 @@ try {
     } catch (error) {
       console.warn('[SharedDrag] pointer release failed:', error);
     }
-}
 }, [finishDrag]);
 
   const handlePointerCancel = useCallback((event: ReactPointerEvent<HTMLElement>) => {
@@ -216,9 +203,7 @@ touchRef.current = {
   const handleTouchMove = useCallback((event: ReactTouchEvent<HTMLElement>) => {
 const touch = event.touches[0];
 const drag = touchRef.current;
-if ((!touch || !drag)) {
-      return;
-    } else {
+if ((!touch || !drag)) return;
 const deltaX = touch.clientX - drag.startX;
 const deltaY = touch.clientY - drag.startY;
 if ((!drag.active && Math.hypot(deltaX, deltaY) >= threshold)) {
@@ -234,7 +219,6 @@ options.onPositionChange(options.clampPosition(
       drag.width,
       drag.height,
     ));
-}
 }, [options, threshold]);
 
   const handleTouchEnd = useCallback(() => {
@@ -274,9 +258,7 @@ export function useIndependentFloatingEntryPosition(
   const handlers = useIndependentFloatingEntryDrag(buttonRef, setStoredPosition, onDragActive, onDragFinished);
   useEffect(() => {
     const rescue = () => {
-if ((Boolean((window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive))) {
-        return;
-      } else {
+if ((Boolean((window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive))) return;
 const current = positionRef.current;
 if ((current.x === null || current.y === null)) return;
 {
@@ -289,7 +271,6 @@ if ((current.x === null || current.y === null)) return;
           y: Math.max(24, Math.min(current.y, viewportHeight - height - 8)),
         };
   if ((next.x !== current.x || next.y !== current.y)) { setStoredPosition(next); }
-}
 }
 };
     window.addEventListener('resize', rescue);

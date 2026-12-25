@@ -26,15 +26,12 @@ export type BridgeSettingsWriteResult =
     };
 
 function resolveInitialTerminalWidthMode(): TerminalWidthMode {
-if ((typeof window === 'undefined')) {
-    return DEFAULT_BRIDGE_SETTINGS.terminalWidthMode;
-  } else {
+if ((typeof window === 'undefined')) return DEFAULT_BRIDGE_SETTINGS.terminalWidthMode;
 const width =
     Math.round(window.visualViewport?.width || 0)
     || Math.round(window.innerWidth || 0)
     || Math.round(window.document?.documentElement?.clientWidth || 0);
 return width > 0 && width <= 700 ? 'adaptive-phone' : 'mirror-fixed';
-}
 }
 
 function buildDetectedDefaultBridgeSettings(): BridgeSettings {
@@ -64,9 +61,7 @@ export const BRIDGE_SETTINGS_STORAGE_SCHEMA_TABLE = createStorageSchemaTable({
 });
 
 function normalizeStoredBridgeSettings(input: unknown): BridgeSettings {
-if ((!input || typeof input !== 'object')) {
-    return buildDetectedDefaultBridgeSettings();
-  } else {
+if ((!input || typeof input !== 'object')) return buildDetectedDefaultBridgeSettings();
 const candidate = input as Partial<BridgeSettings>;
 const storedPreference = BRIDGE_SETTINGS_STORAGE_SCHEMA_TABLE.terminalWidthModePreference.read();
 return normalizeBridgeSettings({
@@ -76,7 +71,6 @@ return normalizeBridgeSettings({
       ?? storedPreference
       ?? resolveInitialTerminalWidthMode(),
   });
-}
 }
 
 function readStoredBridgeSettings(): BridgeSettings {

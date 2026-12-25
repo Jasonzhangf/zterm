@@ -65,14 +65,11 @@ const triggerRef = useRef<Element | null>(null);
 const [rendered, setRendered] = useState(open);
 const [closing, setClosing] = useState(false);
 useEffect(() => {
-if ((!open || !autoDismissMs || autoDismissMs <= 0)) {
-      return;
-    } else {
+if ((!open || !autoDismissMs || autoDismissMs <= 0)) return;
 const handle = window.setTimeout(() => {
       onConfirm?.();
     }, autoDismissMs);
 return () => window.clearTimeout(handle);
-}
 }, [autoDismissMs, onConfirm, open]);
 useEffect(() => {
 if ((open)) {
@@ -92,9 +89,7 @@ if ((!rendered)) return;
 }
 }, [open, rendered]);
 useEffect(() => {
-if ((!open || !rendered)) {
-      return;
-    } else {
+if ((!open || !rendered)) return;
 panelRef.current?.focus({ preventScroll: true });
 const previousTrigger = triggerRef.current;
 return () => {
@@ -102,12 +97,9 @@ return () => {
         previousTrigger.focus({ preventScroll: true });
       }
     };
-}
 }, [open, rendered]);
 useEffect(() => {
-if ((!open || !rendered)) {
-      return;
-    } else {
+if ((!open || !rendered)) return;
 const handleKeyDown = (event: KeyboardEvent) => {
 if ((event.key === 'Escape')) {
   event.preventDefault();
@@ -120,9 +112,7 @@ if ((event.key === 'Escape')) {
 if ((event.key !== 'Tab')) return;
 {
   const panel = panelRef.current;
-  if ((!panel)) {
-          return;
-        } else {
+  if ((!panel)) return;
   const focusable = Array.from(panel.querySelectorAll<HTMLElement>(
           'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href]',
         ));
@@ -149,16 +139,12 @@ if ((event.key !== 'Tab')) return;
           first.focus();
         }
   }
-  }
 }
 };
 document.addEventListener('keydown', handleKeyDown, true);
 return () => document.removeEventListener('keydown', handleKeyDown, true);
-}
 }, [busy, onCancel, open, rendered]);
-if ((!rendered)) {
-    return null;
-  } else {
+if ((!rendered)) return null;
 const accent = toneAccent[tone];
 const handleConfirm = () => {
 if ((busy)) return;
@@ -355,5 +341,4 @@ const dialog = (
     </div>
   );
 return createPortal(dialog, document.body);
-}
 }

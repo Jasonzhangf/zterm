@@ -20,7 +20,7 @@ interface OverlayInput {
 export function useRemoteWindowOverlayInput({ sessionId, streamId, target, layoutGeneration, sendInput, onDebug }: OverlayInput) {
   const desktopCandidateTapRef = useRef<((x: number, y: number) => void) | null>(null);
   const dispatchRemoteWindowInputEvents = useCallback((events: RemoteWindowInputEventPayload['event'][]) => {
-if ((!sessionId || !streamId || !target)) { return false; } else {
+if ((!sessionId || !streamId || !target)) return false;
 if ((desktopCandidateTapRef.current && isDesktopDisplayTarget(target))) {
   flowLabel1: for (const event of events) {
         if ((event.kind !== 'pointer' || (event.phase !== 'down' && event.phase !== 'up'))) {
@@ -52,7 +52,6 @@ try {
       });
       return false;
     }
-}
 }, [sessionId, streamId, target, layoutGeneration, sendInput, onDebug]);
   return { dispatchRemoteWindowInputEvents, desktopCandidateTapRef };
 }

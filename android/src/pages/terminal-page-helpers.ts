@@ -22,9 +22,7 @@ export interface TerminalTabChromeItem {
 }
 
 export function terminalPageHeaderSessionUiKey(session: Session | null | undefined) {
-if ((!session)) {
-    return '';
-  } else {
+if ((!session)) return '';
 return [
     session.id,
     session.bridgeHost,
@@ -41,22 +39,18 @@ return [
     String(session.selectedIcePair?.remote?.port || ''),
   ].join('::');
 }
-}
 
 export function terminalPageHeaderSessionsUiKey(sessions: Session[]) {
   return sessions.map((session) => terminalPageHeaderSessionUiKey(session)).join('||');
 }
 
 export function terminalPageActiveRuntimeStatusKey(session: Session | null | undefined) {
-if ((!session)) {
-    return '';
-  } else {
+if ((!session)) return '';
 return [
     session.id,
     session.state,
     session.lastError || '',
   ].join('::');
-}
 }
 
 export function terminalPageRelayDevicesUiKey(relayDevices: readonly TraversalRelayDeviceSnapshot[] | undefined) {
@@ -93,11 +87,8 @@ export function resolveSessionInputEpoch(
   inputResetEpochBySession: Record<string, number> | undefined,
   sessionId: string | null | undefined,
 ) {
-if ((!sessionId)) {
-    return -1;
-  } else {
+if ((!sessionId)) return -1;
 return inputResetEpochBySession?.[sessionId] || 0;
-}
 }
 
 export function toTerminalTabChromeItem(session: Session): TerminalTabChromeItem {
@@ -146,13 +137,9 @@ export function resolveTerminalSessionGroupActiveSessionProjection(options: {
   sessions: Session[];
   activeSessionId: string | null;
 }): { slots: TerminalSessionGroupSlotIds; focusSlot: TerminalSessionGroupSlotName } | null {
-if ((!options.activeSessionId)) {
-    return null;
-  } else {
+if ((!options.activeSessionId)) return null;
 const sessionIds = new Set(options.sessions.map((session) => session.id));
-if ((!sessionIds.has(options.activeSessionId))) {
-    return null;
-  } else {
+if ((!sessionIds.has(options.activeSessionId))) return null;
 const normalizedSlots = resolveTerminalSessionGroupSlotIds({
     slots: options.slots,
     sessions: options.sessions,
@@ -169,6 +156,4 @@ return {
     }),
     focusSlot: 'center',
   };
-}
-}
 }

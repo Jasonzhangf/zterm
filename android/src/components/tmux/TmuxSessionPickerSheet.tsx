@@ -155,12 +155,9 @@ setLastRefreshedAt(null);
 refreshRelayDevices();
 }, [initialSelectedSessions, initialTarget, open, refreshRelayDevices]);
 useEffect(() => {
-if ((!open)) {
-      return;
-    } else {
+if ((!open)) return;
 const timer = window.setInterval(() => setClockTick((value) => value + 1), 1000);
 return () => window.clearInterval(timer);
-}
 }, [open]);
 useEffect(() => {
 if ((!open)) return;
@@ -415,9 +412,7 @@ if ((!rendered)) return;
   return () => window.clearTimeout(handle);
 }
 }, [open, rendered]);
-if ((!rendered)) {
-    return null;
-  } else {
+if ((!rendered)) return null;
 return (
     <div
       data-tmux-picker-overlay
@@ -1163,5 +1158,4 @@ onOpenMultipleTmuxSessions(selectedTarget, actionableSelectedSessions);
       />
     </div>
   );
-}
 }

@@ -181,11 +181,8 @@ function defaultNow() {
 }
 
 function createId(prefix: string) {
-if ((typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')) {
-    return `${prefix}-${crypto.randomUUID()}`;
-  } else {
+if ((typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')) return `${prefix}-${crypto.randomUUID()}`;
 return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
-}
 }
 
 function assertNonEmptyString(value: unknown, field: string): asserts value is string {
@@ -210,13 +207,10 @@ if ((Array.isArray(input))) return input.flatMap((item, index) => collectForbidd
 
 export function assertMacWorkspaceRecordBoundary(record: MacWorkspaceRecord): MacWorkspaceRecord {
 const forbidden = collectForbiddenRecordKeys(record);
-if ((forbidden.length > 0)) {
-    throw new MacWorkspaceStoreInvalidRecordError(
+if ((forbidden.length > 0)) throw new MacWorkspaceStoreInvalidRecordError(
       `Mac workspace record contains runtime-owned fields: ${forbidden.join(', ')}`,
     );
-  } else {
 return record;
-}
 }
 
 export function buildRemoteMacRuntimeKey(serverId: string, sessionName: string): MacRuntimeKey {
@@ -438,13 +432,10 @@ if ((upgradePlan.treeResolution === 'reuse-previous-tree' && previousTree)) retu
       fallbackPaneIds,
       (index) => panes[index]?.activeTabId ?? panes[index]?.tabs[0]?.id ?? '',
     );
-  if ((built)) {
-      return materializeTree(built.tree, panes);
-    } else {
+  if ((built)) return materializeTree(built.tree, panes);
   throw new MacWorkspaceStoreInvalidRecordError(
       'Invalid Mac workspace record: pane tree cannot be built from pane payloads',
     );
-  }
 }
 }
 
@@ -490,22 +481,16 @@ function withWorkspaceState(
 }
 
 export function parseMacWorkspaceRecord(input: unknown): MacWorkspaceRecord {
-if ((!input || typeof input !== 'object')) {
-    throw new MacWorkspaceStoreInvalidRecordError('Invalid Mac workspace record: expected object');
-  } else {
+if ((!input || typeof input !== 'object')) throw new MacWorkspaceStoreInvalidRecordError('Invalid Mac workspace record: expected object');
 const candidate = input as Partial<MacWorkspaceRecord>;
 assertNonEmptyString(candidate.workspaceId, 'workspaceId');
 assertNonEmptyString(candidate.windowId, 'windowId');
 const workspaceId = candidate.workspaceId;
 const windowId = candidate.windowId;
-if ((!Array.isArray(candidate.panes) || candidate.panes.length === 0)) {
-    throw new MacWorkspaceStoreInvalidRecordError('Invalid Mac workspace record: panes must be a non-empty array');
-  } else {
+if ((!Array.isArray(candidate.panes) || candidate.panes.length === 0)) throw new MacWorkspaceStoreInvalidRecordError('Invalid Mac workspace record: panes must be a non-empty array');
 assertNonEmptyString(candidate.activePaneId, 'activePaneId');
 const activePaneId = candidate.activePaneId;
-if ((!candidate.panes.some((pane) => pane.id === candidate.activePaneId))) {
-    throw new MacWorkspaceStoreInvalidRecordError('Invalid Mac workspace record: activePaneId must reference a pane');
-  } else {
+if ((!candidate.panes.some((pane) => pane.id === candidate.activePaneId))) throw new MacWorkspaceStoreInvalidRecordError('Invalid Mac workspace record: activePaneId must reference a pane');
 for (const pane of candidate.panes) {
     assertNonEmptyString(pane.id, 'pane.id');
     if ((!Array.isArray(pane.tabs) || pane.tabs.length === 0)) {
@@ -530,9 +515,7 @@ const normalizedPanes = normalizePaneSizes(candidate.panes as MacPaneRecord[]) a
 const fallbackPaneIds = normalizedPanes.map((pane) => pane.id);
 const paneTreeRoot = buildPaneTreeRoot(normalizedPanes, fallbackPaneIds, candidate.paneTreeRoot);
 const paneIdsInTree = listSplitTreePaneIds(paneTreeRoot as SplitTreeNode<MacTabRecord>);
-if ((paneIdsInTree.length !== fallbackPaneIds.length)) {
-    throw new MacWorkspaceStoreInvalidRecordError('Invalid Mac workspace record: paneTreeRoot leaves do not match panes');
-  } else {
+if ((paneIdsInTree.length !== fallbackPaneIds.length)) throw new MacWorkspaceStoreInvalidRecordError('Invalid Mac workspace record: paneTreeRoot leaves do not match panes');
 const parsed: MacWorkspaceRecord = {
     workspaceId,
     windowId,
@@ -543,10 +526,6 @@ const parsed: MacWorkspaceRecord = {
     updatedAt,
   };
 return assertMacWorkspaceRecordBoundary(parsed);
-}
-}
-}
-}
 }
 
 export function createMacWorkspaceRecordStorageKey(windowId: string) {
@@ -564,11 +543,8 @@ export function createMacWorkspaceStore(
     load(windowId: string) {
 const key = createMacWorkspaceRecordStorageKey(windowId);
 const stored = storage.getItem(key);
-if ((!stored)) {
-        return createInitialMacWorkspaceRecord({ windowId, updatedAt: clock.now() });
-      } else {
+if ((!stored)) return createInitialMacWorkspaceRecord({ windowId, updatedAt: clock.now() });
 return parseMacWorkspaceRecord(JSON.parse(stored));
-}
 },
     save(record: MacWorkspaceRecord) {
       const parsed = parseMacWorkspaceRecord({
@@ -616,9 +592,7 @@ const openPlan = MAC_WORKSPACE_TAB_OPEN_CHIPS.run(
       firstTabKind: candidatePane?.tabs[0]?.kind ?? null,
     },
   );
-if ((openPlan.openAction === 'noop-no-pane' || !candidatePane)) {
-    return record;
-  } else {
+if ((openPlan.openAction === 'noop-no-pane' || !candidatePane)) return record;
 const targetPane = openPlan.paneSource === 'requested-pane' && requestedPane
     ? requestedPane
     : workspace.panes[0]!;
@@ -629,7 +603,6 @@ const nextWorkspace = updateWorkspacePane(workspace, targetPane.id, (currentPane
     activeTabId: tab.id,
   }));
 return withWorkspaceState(record, setActivePane(nextWorkspace, targetPane.id), { updatedAt: options.updatedAt });
-}
 }
 
 export function splitMacWorkspacePane(
@@ -644,16 +617,12 @@ export function splitMacWorkspacePane(
 const workspace = asWorkspaceState(record);
 const sourcePaneId = options.sourcePaneId ?? workspace.activePaneId;
 const sourcePane = workspace.panes.find((pane) => pane.id === sourcePaneId);
-if ((!sourcePane)) {
-    return record;
-  } else {
+if ((!sourcePane)) return record;
 const initialTab = options.initialTab ?? createEmptyMacTab();
 const newPane = createMacWorkspacePane(initialTab, 1);
 const nextWorkspacePanes = workspace.panes.concat(newPane);
 const tree = withNewPaneInserted(record, sourcePaneId, newPane, initialTab, options.direction);
-if ((!tree)) {
-    return record;
-  } else {
+if ((!tree)) return record;
 const nextWorkspace = addPaneToWorkspace(setActivePane(workspace, sourcePane.id), newPane, {
     maxPanes: Number.POSITIVE_INFINITY,
   });
@@ -673,8 +642,6 @@ return withWorkspaceState(record, nextWorkspace, {
     activePaneIdOverride: newPane.id,
   });
 }
-}
-}
 
 function withNewPaneInserted(
   record: MacWorkspaceRecord,
@@ -684,7 +651,7 @@ function withNewPaneInserted(
   direction: MacPaneSplitDirection,
 ): MacPaneTreeNode | null {
 const sourceLeaf = findSplitTreeLeaf(record.paneTreeRoot as SplitTreeNode<MacTabRecord>, sourcePaneId);
-if ((!sourceLeaf)) { return null; } else {
+if ((!sourceLeaf)) return null;
 const placement: SplitTreePlacement = direction === 'down' ? 'down' : 'right';
 const hydrated = hydrateWorkspaceFromTree(record.paneTreeRoot, record.panes);
 const result = splitTreePane<MacTabRecord>(
@@ -695,7 +662,6 @@ const result = splitTreePane<MacTabRecord>(
     newPane.id,
   );
 return materializeTree(result.tree, record.panes.concat(newPane));
-}
 }
 
 export function activateMacWorkspacePane(
@@ -794,7 +760,7 @@ export function moveMacWorkspaceTab(
 ): MacWorkspaceRecord {
 const sourcePane = record.panes.find((pane) => pane.id === sourcePaneId);
 const tab = sourcePane?.tabs.find((candidate) => candidate.id === tabId);
-if ((!sourcePane || !tab)) { return record; } else {
+if ((!sourcePane || !tab)) return record;
 const hydrated = hydrateWorkspaceFromTree(record.paneTreeRoot, record.panes);
 const moved = moveTabBetweenTreePanes<MacTabRecord>(
     { tree: hydrated, activePaneId: record.activePaneId },
@@ -809,7 +775,6 @@ return withWorkspaceState(record, nextWorkspace, {
     activePaneIdOverride: moved.activePaneId,
     updatedAt,
   });
-}
 }
 
 export function resizeMacWorkspacePanes(
@@ -854,11 +819,9 @@ function resolveHydratedPaneTree(
   function walk(node: MacPaneTreeNode | SplitTreeNode<MacTabRecord>): MacPaneTreeNode {
 if ((node.type === 'leaf')) {
 const payload = paneById.get(node.pane.id);
-if ((!payload)) {
-        throw new MacWorkspaceStoreInvalidRecordError(
+if ((!payload)) throw new MacWorkspaceStoreInvalidRecordError(
           `Mac workspace record: tree leaf pane ${node.pane.id} is missing from panes`,
         );
-      } else {
 return {
         id: node.id,
         type: 'leaf',
@@ -868,7 +831,6 @@ return {
           activeTabId: payload.activeTabId,
         },
       };
-}
 } else {
 return {
       id: node.id,

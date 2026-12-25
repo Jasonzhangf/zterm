@@ -543,16 +543,12 @@ if ((TERMINAL_CONNECTION_STATE_SET.has(this._state))) return;
 }
 
   private handleAttemptBegin(attemptId: AttemptId) {
-if ((this.readyCommitted)) {
-      return;
-    } else {
+if ((this.readyCommitted)) return;
 this.clearHandshakeTimer();
 this.currentAttemptId = attemptId;
 this.setState('mux-hello');
 const socket = this.socket;
-if ((!socket)) {
-      return;
-    } else {
+if ((!socket)) return;
 let sent = false;
 this.helloSendInFlight = true;
 try {
@@ -587,15 +583,11 @@ socket.failAttempt(attemptId, {
       });
 }, this.handshakeTimeoutMs);
 }
-}
-}
 
   private handleAttemptInvalidated(
     event: Extract<InitialAttemptEvent, { type: 'invalidated' }>,
   ) {
-if ((event.attemptId !== this.currentAttemptId)) {
-      return;
-    } else {
+if ((event.attemptId !== this.currentAttemptId)) return;
 const wasReady = this.readyCommitted;
 this.clearHandshakeTimer();
 this.currentAttemptId = null;
@@ -608,7 +600,6 @@ if ((wasReady)) {
   return;
 }
 this.setState('socket-connecting');
-}
 }
 
   private handleAttemptMessage(attemptId: AttemptId, data: string | ArrayBuffer) {
@@ -706,9 +697,7 @@ if ((admission === 'fail-daemon-binding-mismatch')) {
 }
 {
   const socket = this.socket;
-  if ((!socket)) {
-        return;
-      } else {
+  if ((!socket)) return;
   let confirmed = false;
   try {
         confirmed = socket.confirmAttempt(attemptId);
@@ -737,7 +726,6 @@ if ((admission === 'fail-daemon-binding-mismatch')) {
         daemonHostId: frame.payload.daemonHostId,
         capabilities: frame.payload.capabilities,
       });
-  }
 }
 }
 

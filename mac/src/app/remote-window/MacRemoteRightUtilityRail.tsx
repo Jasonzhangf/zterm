@@ -432,7 +432,7 @@ function RailPopovers({
                   </div>
                   {MAC_RAIL_TOPOLOGY_SEGMENTS.map(({ seg, title }) => {
 const segLinks = linkTestReport.topology!.links.filter((l) => l.segment === seg);
-if ((segLinks.length === 0)) { return null; } else {
+if ((segLinks.length === 0)) return null;
 return (
                       <div key={seg} style={{ display: 'flex', flexDirection: 'column', gap: 2, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingTop: 4 }}>
                         <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>{title}</div>
@@ -449,7 +449,6 @@ return (
                         ))}
                       </div>
                     );
-}
 })}
                 </div>
               ) : null}
@@ -641,7 +640,7 @@ try {
 })();
 };
 useEffect(() => {
-if ((railPanelMemory.activePanel === 'NONE')) { return undefined; } else {
+if ((railPanelMemory.activePanel === 'NONE')) return undefined;
 const onPointerDownOutside = (event: PointerEvent) => {
 const target = event.target as HTMLElement | null;
 if ((target?.closest?.('[data-mac-stage-popover-root="true"]'))) return;
@@ -656,7 +655,6 @@ return () => {
       window.removeEventListener('pointerdown', onPointerDownOutside, true);
       window.removeEventListener('keydown', onKeyDown, true);
     };
-}
 }, [railPanelMemory.activePanel]);
 const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1200;
 const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 800;

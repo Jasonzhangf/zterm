@@ -44,19 +44,14 @@ const TerminalDebugOverlay = ReactMemo(function TerminalDebugOverlay({
 }: TerminalDebugOverlayProps) {
 const [tick, setTick] = useState(0);
 useEffect(() => {
-if ((!visible || !session)) {
-      return;
-    } else {
+if ((!visible || !session)) return;
 const timer = window.setInterval(() => {
       setTick((value) => value + 1);
     }, 500);
 return () => window.clearInterval(timer);
-}
 }, [session, visible]);
 void tick;
-if ((!visible || !session)) {
-    return null;
-  } else {
+if ((!visible || !session)) return null;
 const metrics = getSessionDebugMetrics
     ? getSessionDebugMetrics(session.id) || undefined
     : undefined;
@@ -302,7 +297,6 @@ if ((!debugOverlayDragRef.current.dragging && Math.abs(dx) + Math.abs(dy) < 8)) 
       </div>
     </div>
   );
-}
 });
 
 function formatDebugBytes(bytes: number) {
@@ -313,16 +307,10 @@ return `${Math.round(safeValue)} B`;
 }
 
 function formatRemoteWindowInputDebugAge(lastAt: number | null) {
-if ((!lastAt)) {
-    return "-";
-  } else {
+if ((!lastAt)) return "-";
 const ageMs = Math.max(0, Date.now() - lastAt);
-if ((ageMs < 1000)) {
-    return `${Math.round(ageMs)}ms`;
-  } else {
+if ((ageMs < 1000)) return `${Math.round(ageMs)}ms`;
 return `${Math.round(ageMs / 1000)}s`;
-}
-}
 }
 
 function formatRemoteWindowInputResultAge(lastAt: number | null) {
@@ -332,9 +320,7 @@ function formatRemoteWindowInputResultAge(lastAt: number | null) {
 function formatIceCandidateLabel(candidate?: Session['selectedIcePair'] extends infer T
   ? T extends { local?: infer C } ? C : never
   : never) {
-if ((!candidate)) {
-    return '-';
-  } else {
+if ((!candidate)) return '-';
 const address = typeof candidate.address === 'string' && candidate.address.trim()
     ? candidate.address.trim()
     : '';
@@ -346,15 +332,11 @@ return [
     protocol,
   ].filter(Boolean).join(' ');
 }
-}
 
 function formatIcePairLabel(pair?: Session['selectedIcePair']) {
-if ((!pair?.local && !pair?.remote)) {
-    return '';
-  } else {
+if ((!pair?.local && !pair?.remote)) return '';
 const rtt = typeof pair.roundTripTimeMs === 'number' ? ` · ${pair.roundTripTimeMs}ms` : '';
 return `L ${formatIceCandidateLabel(pair.local)} / R ${formatIceCandidateLabel(pair.remote)}${rtt}`;
-}
 }
 
 export { TerminalDebugOverlay };

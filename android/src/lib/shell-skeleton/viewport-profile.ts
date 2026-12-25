@@ -63,19 +63,13 @@ export interface ShellViewportProfile {
 export const SHELL_TABLET_SHORT_SIDE_PX = 600;
 
 function sanitizeDimension(value: number, fallback: number): number {
-if ((!Number.isFinite(value) || value <= 0)) {
-    return fallback;
-  } else {
+if ((!Number.isFinite(value) || value <= 0)) return fallback;
 return Math.round(value);
-}
 }
 
 function sanitizeInset(value: number | undefined): number {
-if ((typeof value !== 'number' || !Number.isFinite(value) || value < 0)) {
-    return 0;
-  } else {
+if ((typeof value !== 'number' || !Number.isFinite(value) || value < 0)) return 0;
 return Math.round(value);
-}
 }
 
 export const SHELL_VIEWPORT_MODE_SPEC_TABLE: Readonly<

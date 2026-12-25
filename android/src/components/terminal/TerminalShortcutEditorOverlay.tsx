@@ -69,7 +69,7 @@ const {
     onShortcutActionsChange,
     onClose,
   });
-if ((!open)) { return null; } else {
+if ((!open)) return null;
 const remoteWindowMode = false;
 const shortcutEditorOpen = true;
 return (
@@ -769,5 +769,4 @@ return (
       )}
     </>
   );
-}
 }

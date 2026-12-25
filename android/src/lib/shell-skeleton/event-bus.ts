@@ -86,21 +86,14 @@ if ((typeof ArrayBuffer !== 'undefined')) {
       return true;
     }
   }
-if ((typeof Blob !== 'undefined' && value instanceof Blob)) {
-    return true;
-  } else {
+if ((typeof Blob !== 'undefined' && value instanceof Blob)) return true;
 return false;
-}
 }
 
 function isMediaOrDomNode(value: unknown): boolean {
-if ((!value || typeof value !== 'object')) {
-    return false;
-  } else {
+if ((!value || typeof value !== 'object')) return false;
 const candidate = value as { nodeType?: unknown; tagName?: unknown };
-if ((typeof candidate.nodeType === 'number' && typeof candidate.tagName === 'string')) {
-    return true;
-  } else {
+if ((typeof candidate.nodeType === 'number' && typeof candidate.tagName === 'string')) return true;
 const ctorName = (value as { constructor?: { name?: string } }).constructor?.name;
 return (
     ctorName === 'MediaStream' ||
@@ -108,8 +101,6 @@ return (
     ctorName === 'HTMLVideoElement' ||
     ctorName === 'HTMLCanvasElement'
   );
-}
-}
 }
 
 /**
@@ -140,16 +131,13 @@ if ((depth > 6)) {
   );
 }
 if ((Array.isArray(payload))) {
-  if ((payload.length > maxArrayLength)) {
-        throw new RangeError(
+  if ((payload.length > maxArrayLength)) throw new RangeError(
           `[TypedEventBus] Rejected bulk array payload (length=${payload.length} > ${maxArrayLength}) on control topic "${topic}".`,
         );
-      } else {
   for (const item of payload) {
         assertControlPlanePayload(topic, item, maxArrayLength, depth + 1);
       }
   return;
-  }
 }
 if ((typeof payload === 'object')) {
     for (const value of Object.values(payload as Record<string, unknown>)) {
@@ -259,11 +247,8 @@ if ((current.size === 0)) {
   }
 
   getBoundedHistory(topicFilter?: keyof TEventMap & string): readonly ShellEventEnvelope<string, unknown>[] {
-if ((!topicFilter)) {
-      return [...this.history];
-    } else {
+if ((!topicFilter)) return [...this.history];
 return this.history.filter((entry) => entry.topic === topicFilter);
-}
 }
 
   clear(): void {

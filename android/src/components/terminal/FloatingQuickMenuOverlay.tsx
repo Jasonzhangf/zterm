@@ -82,21 +82,20 @@ const quickInputComposingRef = useRef(false);
 const lastQuickInputEnterAtRef = useRef(0);
 const submitOrSendEnter = useCallback(() => {
 const now = Date.now();
-if ((now - lastQuickInputEnterAtRef.current < 80)) { return; } else {
+if ((now - lastQuickInputEnterAtRef.current < 80)) return;
 lastQuickInputEnterAtRef.current = now;
 if ((quickInputValueRef.current.trim())) {
   sendSessionDraft();
   return;
 }
 onSendSequence?.("\r");
-}
 }, [onSendSequence, quickInputValueRef, sendSessionDraft]);
 const submitOrSendEnterRef = useRef(submitOrSendEnter);
 submitOrSendEnterRef.current = submitOrSendEnter;
 useEffect(() => {
-if ((!open)) { return undefined; } else {
+if ((!open)) return undefined;
 const editor = quickInputTextareaRef.current;
-if ((!editor)) { return undefined; } else {
+if ((!editor)) return undefined;
 const onBeforeInput = (event: InputEvent) => {
       if ((!event.isComposing
         && !quickInputComposingRef.current
@@ -109,8 +108,6 @@ editor.addEventListener("beforeinput", onBeforeInput);
 return () => {
       editor.removeEventListener("beforeinput", onBeforeInput);
     };
-}
-}
 }, [open, quickInputTextareaRef]);
 const handleQuickActionDoubleTap = useCallback(
     (actionId: string, sequence: string) => {
@@ -157,7 +154,7 @@ const handleClipboardDoubleTap = useCallback(
     },
     [onSendSequence, showToast],
   );
-if ((!open)) { return null; } else {
+if ((!open)) return null;
 const floatingMenuOpen = true;
 const editorOpen = false;
 return (
@@ -667,5 +664,4 @@ setFloatingMenuOpen(false);
 
     </>
   );
-}
 }

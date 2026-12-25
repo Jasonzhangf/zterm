@@ -49,9 +49,7 @@ export function useTerminalRemoteWindowInputBridge({
     source: Exclude<RemoteWindowInputDebugSource, 'overlay'>,
   ) => {
 const context = remoteWindowInputContextRef.current;
-if ((!context)) {
-      return false;
-    } else {
+if ((!context)) return false;
 runtimeDebug('desktop.remote_window_stream.input.route', {
       source,
       sessionId: context.sessionId,
@@ -63,9 +61,7 @@ runtimeDebug('desktop.remote_window_stream.input.route', {
       focusPolicy: context.focusPolicy,
       eventCount: events.length,
     });
-if ((events.length === 0)) {
-      return true;
-    } else {
+if ((events.length === 0)) return true;
 const recordDebug = (event: RemoteWindowInputEventPayload['event'], sent: boolean) => {
       recordRemoteWindowInputDebug({
         source,
@@ -91,8 +87,6 @@ events.forEach((event) => {
       recordDebug(event, true);
     });
 return true;
-}
-}
 }
 }, [onSendRemoteWindowInput, recordRemoteWindowInputDebug, remoteWindowInputContextRef]);
 
