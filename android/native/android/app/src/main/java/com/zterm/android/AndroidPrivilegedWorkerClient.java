@@ -2,6 +2,7 @@ package com.zterm.android;
 
 import android.system.Os;
 import java.io.BufferedReader;
+import java.io.DataInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -38,7 +39,32 @@ final class AndroidPrivilegedWorkerClient {
     private String activeTier = "standard";
     private int workerUid = -1;
     private boolean privacyActive = false;
+    private String privacyMode = "none";
     private String activationToken = UUID.randomUUID().toString().replace("-", "");
+
+    static final class H264StreamConnection implements AutoCloseable {
+        final Socket socket;
+        final DataInputStream input;
+        final int width;
+        final int height;
+        final int fps;
+
+        H264StreamConnection(Socket socket, DataInputStream input, int width, int height, int fps) {
+            this.socket = socket;
+            this.input = input;
+            this.width = width;
+            this.height = height;
+            this.fps = fps;
+        }
+
+        @Override
+        public void close() {
+            try {
+                socket.close();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
 
     AndroidPrivilegedWorkerClient(Runnable statusChangedCallback) {
         this.statusChangedCallback = statusChangedCallback;
@@ -191,6 +217,7 @@ final class AndroidPrivilegedWorkerClient {
             this.workerUid = pingResp.optInt("uid", -1);
             this.activeTier = pingResp.optString("tier", "shizuku-adb");
             this.privacyActive = pingResp.optBoolean("privacyActive", false);
+            this.privacyMode = pingResp.optString("privacyMode", this.privacyActive ? "power-off" : "none");
             dirToSave = this.configDir;
         }
         saveCredentials(dirToSave, safePort, safeToken);
@@ -211,6 +238,7 @@ final class AndroidPrivilegedWorkerClient {
             this.workerUid = -1;
             this.activeTier = "standard";
             this.privacyActive = false;
+            this.privacyMode = "none";
         }
         if (shutdownRemote) {
             clearSavedCredentials(dirToClear);
@@ -246,6 +274,12 @@ final class AndroidPrivilegedWorkerClient {
         }
     }
 
+    String getPrivacyMode() {
+        synchronized (lock) {
+            return connected ? privacyMode : "none";
+        }
+    }
+
     JSONObject injectInput(JSONObject inputPayload) throws JSONException {
         JSONObject req = new JSONObject(inputPayload.toString());
         req.put("cmd", "inject_input");
@@ -253,16 +287,121 @@ final class AndroidPrivilegedWorkerClient {
     }
 
     JSONObject setDisplayPower(boolean screenOff) throws JSONException {
+        return setDisplayPower(screenOff, false, true);
+    }
+
+    JSONObject setDisplayPower(boolean screenOff, boolean preferDim, boolean allowDimFallback) throws JSONException {
         JSONObject resp = sendAuthenticated(new JSONObject()
             .put("cmd", "set_display_power")
-            .put("screenOff", screenOff));
+            .put("screenOff", screenOff)
+            .put("preferDim", preferDim)
+            .put("allowDimFallback", allowDimFallback));
         if (resp.optBoolean("ok", false)) {
             synchronized (lock) {
                 this.privacyActive = resp.optBoolean("privacyActive", screenOff);
+                this.privacyMode = resp.optString("mode", this.privacyActive ? "power-off" : "none");
             }
             notifyStatusChanged();
         }
         return resp;
+    }
+
+    JSONObject wakeScreen() throws JSONException {
+        JSONObject resp = sendAuthenticated(new JSONObject().put("cmd", "wake_screen"));
+        if (resp.optBoolean("ok", false)) {
+            synchronized (lock) {
+                this.privacyActive = false;
+                this.privacyMode = "none";
+            }
+            notifyStatusChanged();
+        }
+        return resp;
+    }
+
+    JSONObject sendH264StreamControl(boolean requestKeyframe, int bitrateBps, boolean stop) throws JSONException {
+        JSONObject req = new JSONObject().put("cmd", "h264_stream_control");
+        if (requestKeyframe) {
+            req.put("requestKeyframe", true);
+        }
+        if (bitrateBps > 0) {
+            req.put("bitrateBps", bitrateBps);
+        }
+        if (stop) {
+            req.put("stop", true);
+        }
+        return sendAuthenticated(req);
+    }
+
+    H264StreamConnection openH264Stream(int width, int height, int fps, int bitrateBps) throws IOException, JSONException {
+        int targetPort;
+        String targetToken;
+        synchronized (lock) {
+            if (!connected || targetTokenEmpty(token)) {
+                throw new IOException("privileged_worker_not_connected");
+            }
+            targetPort = this.port;
+            targetToken = this.token;
+        }
+        Socket socket = new Socket();
+        try {
+            socket.connect(new InetSocketAddress("127.0.0.1", targetPort), CONNECT_TIMEOUT_MS);
+            socket.setTcpNoDelay(true);
+            socket.setSoTimeout(5_000);
+            PrintWriter writer = new PrintWriter(
+                new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8), true
+            );
+            JSONObject req = new JSONObject()
+                .put("cmd", "start_h264_stream")
+                .put("token", targetToken)
+                .put("width", width)
+                .put("height", height)
+                .put("fps", fps)
+                .put("bitrateBps", bitrateBps);
+            writer.println(req.toString());
+            writer.flush();
+
+            DataInputStream dis = new DataInputStream(socket.getInputStream());
+            StringBuilder lineBuf = new StringBuilder();
+            int b;
+            while ((b = dis.read()) != -1) {
+                if (b == '\n') {
+                    break;
+                }
+                if (b != '\r') {
+                    lineBuf.append((char) b);
+                }
+                if (lineBuf.length() > 4096) {
+                    throw new IOException("h264_ack_too_large");
+                }
+            }
+            if (lineBuf.length() == 0) {
+                throw new IOException("h264_ack_empty");
+            }
+            JSONObject ack = new JSONObject(lineBuf.toString());
+            if (!ack.optBoolean("ok", false) || !ack.optBoolean("streaming", false)) {
+                throw new IOException(ack.optString("error", "h264_stream_rejected"));
+            }
+            socket.setSoTimeout(5_000);
+            return new H264StreamConnection(
+                socket,
+                dis,
+                ack.optInt("width", width),
+                ack.optInt("height", height),
+                ack.optInt("fps", fps)
+            );
+        } catch (Throwable error) {
+            try {
+                socket.close();
+            } catch (Throwable ignored) {
+            }
+            if (error instanceof IOException) {
+                throw (IOException) error;
+            }
+            if (error instanceof JSONException) {
+                throw (JSONException) error;
+            }
+            throw new IOException(String.valueOf(error.getMessage()), error);
+        }
     }
 
     JSONObject captureFrame() throws JSONException {

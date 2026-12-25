@@ -408,7 +408,7 @@ describe('Mac bridge transport connection', () => {
     }
     ws.close(1006, 'lost-final');
     const countAfterExhaustion = MockWebSocket.instances.length;
-    vi.advanceTimersByTime(60_000);
+    vi.advanceTimersByTime(10_000);
     expect(MockWebSocket.instances).toHaveLength(countAfterExhaustion);
     expect(controller.getState().status).toBe('error');
 
@@ -506,5 +506,25 @@ describe('Mac bridge transport connection', () => {
     } finally {
       window.localStorage.removeItem('zterm:mac:relay-account:v1');
     }
+  });
+
+  it('continues slow background reconnect attempts past MAX_RECONNECT_ATTEMPTS after a prior connection', async () => {
+    const controller = createBridgeTransportController();
+    controller.connect(makeHost());
+    const initialWs = MockWebSocket.instances[0]!;
+    initialWs.triggerOpen();
+    initialWs.triggerMessage({
+      type: 'connected',
+      payload: { sessionId: 's-1', cols: 80, rows: 24 },
+    } as unknown as BridgeServerMessage);
+
+    // Simulate 8 consecutive drops (> MAX_RECONNECT_ATTEMPTS=6)
+    for (let i = 0; i < 8; i += 1) {
+      const latest = MockWebSocket.instances[MockWebSocket.instances.length - 1]!;
+      latest.close(1006, 'daemon restarting');
+      await vi.advanceTimersByTimeAsync(16_000);
+    }
+
+    expect(MockWebSocket.instances.length).toBeGreaterThanOrEqual(9);
   });
 });

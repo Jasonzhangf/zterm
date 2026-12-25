@@ -15,6 +15,7 @@ export interface MacAndroidHostQuickBarProps {
   disabled?: boolean;
   privacyScreenOffSupported?: boolean;
   privacyScreenOffActive?: boolean;
+  privacyMode?: 'power-off' | 'dim' | 'none';
   onSendAndroidAction: (action: RemoteWindowAndroidAction) => void;
   onTogglePrivacyScreenOff: () => void;
   onOpenUnlockCard: () => void;
@@ -23,11 +24,13 @@ export interface MacAndroidHostQuickBarProps {
 export interface MacAndroidPrivacyStatePayload {
   readonly supported?: boolean;
   readonly active?: boolean;
+  readonly mode?: 'power-off' | 'dim' | 'none';
 }
 
 export interface MacAndroidPrivacyStateSetters {
   readonly setSupported: (value: boolean) => void;
   readonly setActive: (value: boolean) => void;
+  readonly setMode?: (value: 'power-off' | 'dim' | 'none') => void;
 }
 
 export interface MacAndroidUnlockStatus {
@@ -60,6 +63,7 @@ export interface MacAndroidHostStageOverlayProps {
   readonly disabled: boolean;
   readonly privacyScreenOffSupported: boolean;
   readonly privacyScreenOffActive: boolean;
+  readonly privacyMode?: 'power-off' | 'dim' | 'none';
   readonly transport: MacAndroidUnlockTransport | null;
   readonly unlockOpen: boolean;
   readonly unlockStatus?: MacAndroidUnlockStatus | null;
@@ -126,7 +130,7 @@ const LOCK_STATE_META_TABLE: Readonly<Record<RemoteWindowUnlockLockState, {
 
 const CONTAINER_STYLE: CSSProperties = {
   position: 'absolute',
-  bottom: 12,
+  bottom: 52,
   left: '50%',
   transform: 'translateX(-50%)',
   zIndex: 18,
@@ -224,6 +228,8 @@ export function applyMacAndroidPrivacyState(
     typeof value === 'boolean' ? setter(value) : undefined;
   applyBool(payload.supported, setters.setSupported);
   applyBool(payload.active, setters.setActive);
+  (payload.mode === 'power-off' || payload.mode === 'dim' || payload.mode === 'none')
+    && setters.setMode?.(payload.mode);
 }
 
 export function applyMacAndroidUnlockMessage(
@@ -353,10 +359,12 @@ export function MacAndroidHostQuickBar({
   disabled = false,
   privacyScreenOffSupported = false,
   privacyScreenOffActive = false,
+  privacyMode = 'none',
   onSendAndroidAction,
   onTogglePrivacyScreenOff,
   onOpenUnlockCard,
 }: MacAndroidHostQuickBarProps) {
+  const privacyActiveLabel = privacyMode === 'dim' ? '调暗防窥中' : '熄屏防窥中';
   return (
     <div
       data-testid="mac-android-host-quickbar"
@@ -414,7 +422,7 @@ export function MacAndroidHostQuickBar({
             opacity: disabled ? 0.5 : 1,
           }}
         >
-          {privacyScreenOffActive ? '熄屏防窥中' : '熄屏防窥'}
+          {privacyScreenOffActive ? privacyActiveLabel : '熄屏/调暗'}
         </button>
       ) : null}
       <button
@@ -443,6 +451,7 @@ export function MacAndroidHostStageOverlay({
   disabled,
   privacyScreenOffSupported,
   privacyScreenOffActive,
+  privacyMode = 'none',
   transport,
   unlockOpen,
   unlockStatus = null,
@@ -485,6 +494,7 @@ export function MacAndroidHostStageOverlay({
         disabled={disabled}
         privacyScreenOffSupported={privacyScreenOffSupported}
         privacyScreenOffActive={privacyScreenOffActive}
+        privacyMode={privacyMode}
         onSendAndroidAction={onSendAndroidAction}
         onTogglePrivacyScreenOff={onTogglePrivacyScreenOff}
         onOpenUnlockCard={() => {
@@ -523,7 +533,7 @@ export function MacAndroidHostStageOverlay({
           }}
           style={{
             position: 'absolute',
-            bottom: 62,
+            bottom: 102,
             left: '50%',
             transform: 'translateX(-50%)',
             zIndex: 19,

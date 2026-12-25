@@ -341,14 +341,13 @@ return (reconnectOptions?.immediate) ? (() => {
           reconnectAttempts = 0;
         })() : undefined);
 const maxAttempts = hasConnectedOnce ? MAX_RECONNECT_ATTEMPTS : MAX_INITIAL_CONNECT_RETRIES;
-return (reconnectAttempts >= maxAttempts) ? (() => {
-          return false;
-        })() : (() => {
-const delay = Math.min(
-          RECONNECT_BACKOFF_BASE_MS * (1 << reconnectAttempts),
-          RECONNECT_BACKOFF_MAX_MS,
-        );
-reconnectAttempts += 1;
+const delay = reconnectAttempts >= maxAttempts
+  ? RECONNECT_BACKOFF_MAX_MS
+  : Math.min(
+      RECONNECT_BACKOFF_BASE_MS * (1 << reconnectAttempts),
+      RECONNECT_BACKOFF_MAX_MS,
+    );
+reconnectAttempts = Math.min(reconnectAttempts + 1, maxAttempts);
 void reason;
 reconnectTimerId = window.setTimeout(() => {
 reconnectTimerId = null;
@@ -359,7 +358,6 @@ connectInternal(args.host, args.handlers, true, args.options);
 })();
 }, delay);
 return true;
-})();
 })();
 })();
 };
@@ -714,12 +712,13 @@ for (const ftHandler of fileTransferHandlers) {
       void sendMessage({ type: 'schedule-run-now', payload: { jobId } });
     },
     sendInput: (data) => {
+const maxAttempts = hasConnectedOnce ? MAX_RECONNECT_ATTEMPTS : MAX_INITIAL_CONNECT_RETRIES;
 const action = resolveMacBridgeInputAction({
         status: state.status,
         socketOpen: Boolean(ws && ws.readyState === WebSocket.OPEN),
         hasLastConnectArgs: Boolean(lastConnectArgs),
         isNonRetryableError: lastErrorNonRetryable,
-        reconnectPending: reconnectTimerId !== null,
+        reconnectPending: reconnectTimerId !== null && reconnectAttempts < maxAttempts,
       });
 return (action === 'send') ? (() => {
         void sendMessage({ type: 'input', payload: data });

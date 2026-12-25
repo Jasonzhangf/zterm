@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ANDROID_FULLSCREEN_CHROME_MODE_TABLE,
+  ANDROID_FULLSCREEN_THREE_BUTTON_ACTIONS,
   ANDROID_HOST_QUICK_ACTIONS,
   DEFAULT_DESKTOP_FLOATING_ASPECT_RATIO,
   DEFAULT_TOUCH_FLOATING_ASPECT_RATIO,
@@ -8,6 +10,7 @@ import {
   buildVirtualPinchPointerEvents,
   isAndroidRemoteTarget,
   isTouchScreenHostOrTarget,
+  resolveAndroidFullscreenChromeMode,
   resolveAndroidStageAspectRatio,
   resolveTouchStreamLaunchPolicy,
 } from './android-host-controls';
@@ -26,7 +29,7 @@ describe('android host controls operators', () => {
     expect(isAndroidRemoteTarget(undefined)).toBe(false);
   });
 
-  it('exposes a frozen quick-action table covering all 10 Android actions', () => {
+  it('exposes a frozen quick-action table covering all 11 Android actions including wake', () => {
     expect(Object.isFrozen(ANDROID_HOST_QUICK_ACTIONS)).toBe(true);
     expect(ANDROID_HOST_QUICK_ACTIONS.map((entry) => entry.action)).toEqual([
       'back',
@@ -35,6 +38,7 @@ describe('android host controls operators', () => {
       'notifications',
       'quick-settings',
       'lock',
+      'wake',
       'power',
       'volume-up',
       'volume-down',
@@ -45,6 +49,16 @@ describe('android host controls operators', () => {
       expect(entry.label.length).toBeGreaterThan(0);
       expect(entry.shortLabel.length).toBeGreaterThan(0);
     }
+  });
+
+  it('resolves fullscreen chrome mode and three-button nav actions via declarative table', () => {
+    expect(Object.isFrozen(ANDROID_FULLSCREEN_THREE_BUTTON_ACTIONS)).toBe(true);
+    expect(Object.isFrozen(ANDROID_FULLSCREEN_CHROME_MODE_TABLE)).toBe(true);
+    expect(ANDROID_FULLSCREEN_THREE_BUTTON_ACTIONS.map((a) => a.action)).toEqual(['back', 'home', 'recents']);
+    expect(resolveAndroidFullscreenChromeMode({ isAndroidTarget: true, immersiveFullscreen: true, pipActive: false })).toBe('immersive-three-button');
+    expect(resolveAndroidFullscreenChromeMode({ isAndroidTarget: true, immersiveFullscreen: false, pipActive: false })).toBe('standard-quickbar');
+    expect(resolveAndroidFullscreenChromeMode({ isAndroidTarget: true, immersiveFullscreen: true, pipActive: true })).toBe('none');
+    expect(resolveAndroidFullscreenChromeMode({ isAndroidTarget: false, immersiveFullscreen: true, pipActive: false })).toBe('none');
   });
 
   it('resolves portrait and landscape aspect ratios honoring displayRotationDeg', () => {

@@ -15,6 +15,8 @@ import android.media.AudioPlaybackCaptureConfiguration;
 import android.media.AudioRecord;
 import android.media.projection.MediaProjection;
 import android.os.Build;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.util.Base64;
 import android.util.Log;
 import android.view.Display;
@@ -35,6 +37,7 @@ import org.webrtc.DataChannel;
 import org.webrtc.DefaultVideoDecoderFactory;
 import org.webrtc.DefaultVideoEncoderFactory;
 import org.webrtc.EglBase;
+import org.webrtc.EncodedImage;
 import org.webrtc.IceCandidate;
 import org.webrtc.JavaI420Buffer;
 import org.webrtc.MediaConstraints;
@@ -42,13 +45,19 @@ import org.webrtc.MediaStream;
 import org.webrtc.MediaStreamTrack;
 import org.webrtc.PeerConnection;
 import org.webrtc.PeerConnectionFactory;
+import org.webrtc.RtpCapabilities;
 import org.webrtc.RtpParameters;
 import org.webrtc.RtpReceiver;
 import org.webrtc.RtpSender;
+import org.webrtc.RtpTransceiver;
 import org.webrtc.ScreenCapturerAndroid;
 import org.webrtc.SdpObserver;
 import org.webrtc.SessionDescription;
 import org.webrtc.SurfaceTextureHelper;
+import org.webrtc.VideoCodecInfo;
+import org.webrtc.VideoCodecStatus;
+import org.webrtc.VideoEncoder;
+import org.webrtc.VideoEncoderFactory;
 import org.webrtc.VideoFrame;
 import org.webrtc.VideoSource;
 import org.webrtc.VideoTrack;
@@ -65,7 +74,8 @@ import org.webrtc.VideoTrack;
 final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     private static final String TAG = "ZTermMediaHostEngine";
     private static final String TARGET_DISPLAY_ID = "display:0";
-    private static final int DEFAULT_FPS = 30;
+    private static final int DEFAULT_FPS = 60;
+    private static final int DEFAULT_MAX_BITRATE_BPS = 8_000_000;
     private static final int AUDIO_SAMPLE_RATE = 24_000;
 
     private final Context appContext;
@@ -83,13 +93,24 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     private VideoTrack sharedVideoTrack;
     private String sharedCaptureSource = "AndroidMediaProjection";
     private final AtomicBoolean privilegedCapturerRunning = new AtomicBoolean(false);
+    private final AtomicBoolean privilegedH264Active = new AtomicBoolean(false);
+    private final AtomicBoolean passthroughToI420Warned = new AtomicBoolean(false);
     private final Object privilegedFrameDeliveryLock = new Object();
     private Thread privilegedCapturerThread = null;
     private Thread privilegedPacerThread = null;
+    private AndroidPrivilegedWorkerClient.H264StreamConnection h264StreamConn = null;
+    private volatile byte[] cachedH264ConfigBytes = null;
+    private volatile long lastBitrateControlAtMs = 0L;
     private JavaI420Buffer latestPrivilegedBuffer = null;
+    private final Object nonRootDimLock = new Object();
+    private Integer savedNonRootBrightnessMode = null;
+    private Integer savedNonRootBrightness = null;
+    private boolean nonRootDimActive = false;
+    private PowerManager.WakeLock nonRootDimWakeLock = null;
     private int captureWidth = 0;
     private int captureHeight = 0;
     private int captureFps = DEFAULT_FPS;
+    private String streamPreference = "quality";
 
     private final Map<String, StreamSession> activeStreams = new ConcurrentHashMap<>();
     private final Map<Long, AndroidMediaIpcServer.ReplySender> audioSubscribers = new ConcurrentHashMap<>();
@@ -424,6 +445,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         }
         audioSubscribers.clear();
         stopAudioCapture();
+        restoreNonRootDimIfActive();
         releaseSharedCapturerLocked();
         notifyStatusChanged();
     }
@@ -449,13 +471,15 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             return;
         }
 
+        ensureDeviceAwakeForRemoteUse();
         DisplayGeometry geo = queryDisplayGeometry();
         JSONObject profile = payload.optJSONObject("videoProfile");
         int requestedW = profile != null ? profile.optInt("maxCaptureWidth", geo.width) : geo.width;
         int requestedH = profile != null ? profile.optInt("maxCaptureHeight", geo.height) : geo.height;
-        int requestedMaxBitrateBps = profile != null ? profile.optInt("maxBitrateBps", 8_000_000) : 8_000_000;
+        int requestedMaxBitrateBps = profile != null ? profile.optInt("maxBitrateBps", DEFAULT_MAX_BITRATE_BPS) : DEFAULT_MAX_BITRATE_BPS;
         String preference = profile != null ? profile.optString("preference", "quality") : "quality";
-        int fps = Math.max(5, Math.min(60, profile != null ? profile.optInt("maxFrameRateFps", DEFAULT_FPS) : DEFAULT_FPS));
+        this.streamPreference = preference;
+        int fps = Math.max(15, Math.min(60, profile != null ? profile.optInt("maxFrameRateFps", DEFAULT_FPS) : DEFAULT_FPS));
         int effReqW = requestedW;
         int effReqH = requestedH;
         if (!"smooth".equalsIgnoreCase(preference)) {
@@ -473,7 +497,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         int actualH;
         int actualFps;
         synchronized (captureLock) {
-            ensureSharedPipelineLocked(targetSize[0], targetSize[1], fps);
+            ensureSharedPipelineLocked(targetSize[0], targetSize[1], fps, requestedMaxBitrateBps);
             videoTrack = sharedVideoTrack;
             factory = peerConnectionFactory;
             actualW = captureWidth > 0 ? captureWidth : targetSize[0];
@@ -581,7 +605,8 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         }
         session.peerConnection = pc;
         session.videoSender = pc.addTrack(videoTrack, Collections.singletonList("zterm-android-display"));
-        applyVideoSenderParameters(session.videoSender, requestedMaxBitrateBps, actualFps);
+        preferH264CodecOnTransceiver(factory, pc);
+        applyVideoSenderParameters(session.videoSender, requestedMaxBitrateBps, actualFps, preference);
 
         StreamSession previous = activeStreams.put(streamId, session);
         if (previous != null) {
@@ -680,7 +705,13 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         session.peerConnection.setRemoteDescription(new SimpleSdpObserver() {
             @Override
             public void onSetSuccess() {
-                applyVideoSenderParameters(session.videoSender, session.maxBitrateBps, session.fps);
+                applyVideoSenderParameters(session.videoSender, session.maxBitrateBps, session.fps, streamPreference);
+                if (privilegedH264Active.get() && isPrivilegedWorkerActive()) {
+                    try {
+                        workerClient.sendH264StreamControl(true, session.maxBitrateBps, false);
+                    } catch (Throwable ignored) {
+                    }
+                }
                 List<IceCandidate> buffered;
                 synchronized (session.pendingRemoteIceCandidates) {
                     session.remoteDescriptionSet = true;
@@ -771,9 +802,14 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             if (session != null && profile != null) {
                 int nextMaxBps = profile.optInt("maxBitrateBps", session.maxBitrateBps);
                 int nextFps = profile.optInt("maxFrameRateFps", session.fps);
+                String nextPref = profile.optString("preference", streamPreference);
+                this.streamPreference = nextPref;
                 session.maxBitrateBps = nextMaxBps;
-                session.fps = Math.max(5, Math.min(60, nextFps));
-                applyVideoSenderParameters(session.videoSender, session.maxBitrateBps, session.fps);
+                session.fps = Math.max(15, Math.min(60, nextFps));
+                applyVideoSenderParameters(session.videoSender, session.maxBitrateBps, session.fps, nextPref);
+                if (privilegedH264Active.get() && isPrivilegedWorkerActive()) {
+                    forwardBitrateToWorkerThrottled(session.maxBitrateBps);
+                }
             }
         }
         JSONObject msg = new JSONObject();
@@ -855,19 +891,26 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     private void handleHostPrivacySet(String requestId, JSONObject payload, AndroidMediaIpcServer.ReplySender reply)
         throws JSONException {
         boolean requestedOff = payload.optBoolean("enabled", payload.optBoolean("active", payload.optBoolean("screenOff", false)));
+        boolean preferDim = payload.optBoolean("preferDim", false);
         JSONObject statePayload = new JSONObject();
         statePayload.put("requestId", requestId);
-        if (!isPrivilegedWorkerActive()) {
-            statePayload.put("supported", false);
-            statePayload.put("active", false);
-            statePayload.put("error", "privileged_worker_required");
-        } else {
-            JSONObject resp = workerClient.setDisplayPower(requestedOff);
+        if (isPrivilegedWorkerActive()) {
+            JSONObject resp = workerClient.setDisplayPower(requestedOff, preferDim, true);
             boolean ok = resp.optBoolean("ok", false);
+            String mode = resp.optString("mode", resp.optBoolean("privacyActive", false) ? "power-off" : "none");
             statePayload.put("supported", ok);
             statePayload.put("active", resp.optBoolean("privacyActive", false));
+            statePayload.put("mode", mode);
             if (!ok) {
                 statePayload.put("error", resp.optString("unsupportedReason", "display_power_failed"));
+            }
+        } else {
+            JSONObject dimRes = applyNonRootDimFallback(requestedOff);
+            statePayload.put("supported", dimRes.optBoolean("supported", false));
+            statePayload.put("active", dimRes.optBoolean("active", false));
+            statePayload.put("mode", dimRes.optString("mode", "none"));
+            if (dimRes.has("error")) {
+                statePayload.put("error", dimRes.optString("error"));
             }
         }
         JSONObject envelope = new JSONObject();
@@ -877,8 +920,127 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         reply.send(envelope.toString());
     }
 
+    private void ensureDeviceAwakeForRemoteUse() {
+        try {
+            if (isPrivilegedWorkerActive() && workerClient.isPrivacyScreenOffActive()) {
+                return;
+            }
+            synchronized (nonRootDimLock) {
+                if (nonRootDimActive) {
+                    return;
+                }
+            }
+            PowerManager pm = (PowerManager) appContext.getSystemService(Context.POWER_SERVICE);
+            if (pm != null && pm.isInteractive()) {
+                return;
+            }
+            if (isPrivilegedWorkerActive()) {
+                workerClient.wakeScreen();
+                return;
+            }
+            if (pm != null) {
+                @SuppressWarnings("deprecation")
+                PowerManager.WakeLock wl = pm.newWakeLock(
+                    PowerManager.SCREEN_DIM_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                    "zterm:remote-wake"
+                );
+                wl.setReferenceCounted(false);
+                wl.acquire(3_000L);
+            }
+        } catch (Throwable error) {
+            Log.d(TAG, "ensureDeviceAwakeForRemoteUse ignored: " + error.getMessage());
+        }
+    }
+
+    private JSONObject applyNonRootDimFallback(boolean requestedDim) throws JSONException {
+        JSONObject out = new JSONObject();
+        boolean canWrite = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.System.canWrite(appContext);
+        if (!requestedDim) {
+            restoreNonRootDimIfActive();
+            return out.put("supported", canWrite).put("active", false).put("mode", "none");
+        }
+        if (!canWrite) {
+            return out.put("supported", false).put("active", false).put("mode", "none")
+                .put("error", "write_settings_permission_required");
+        }
+        synchronized (nonRootDimLock) {
+            try {
+                if (savedNonRootBrightnessMode == null) {
+                    savedNonRootBrightnessMode = Settings.System.getInt(
+                        appContext.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS_MODE, 0
+                    );
+                }
+                if (savedNonRootBrightness == null) {
+                    savedNonRootBrightness = Settings.System.getInt(
+                        appContext.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 128
+                    );
+                }
+                Settings.System.putInt(
+                    appContext.getContentResolver(),
+                    Settings.System.SCREEN_BRIGHTNESS_MODE,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                );
+                Settings.System.putInt(appContext.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 1);
+                PowerManager pm = (PowerManager) appContext.getSystemService(Context.POWER_SERVICE);
+                if (pm != null && nonRootDimWakeLock == null) {
+                    @SuppressWarnings("deprecation")
+                    PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "zterm:remote-dim");
+                    wl.setReferenceCounted(false);
+                    wl.acquire(60 * 60 * 1000L);
+                    nonRootDimWakeLock = wl;
+                }
+                nonRootDimActive = true;
+                return out.put("supported", true).put("active", true).put("mode", "dim");
+            } catch (Throwable error) {
+                return out.put("supported", false).put("active", false).put("mode", "none")
+                    .put("error", String.valueOf(error.getMessage()));
+            }
+        }
+    }
+
+    private void restoreNonRootDimIfActive() {
+        synchronized (nonRootDimLock) {
+            if (nonRootDimWakeLock != null) {
+                try {
+                    if (nonRootDimWakeLock.isHeld()) {
+                        nonRootDimWakeLock.release();
+                    }
+                } catch (Throwable ignored) {
+                }
+                nonRootDimWakeLock = null;
+            }
+            if (savedNonRootBrightness != null) {
+                try {
+                    Settings.System.putInt(
+                        appContext.getContentResolver(),
+                        Settings.System.SCREEN_BRIGHTNESS,
+                        savedNonRootBrightness
+                    );
+                } catch (Throwable ignored) {
+                }
+                savedNonRootBrightness = null;
+            }
+            if (savedNonRootBrightnessMode != null) {
+                try {
+                    Settings.System.putInt(
+                        appContext.getContentResolver(),
+                        Settings.System.SCREEN_BRIGHTNESS_MODE,
+                        savedNonRootBrightnessMode
+                    );
+                } catch (Throwable ignored) {
+                }
+                savedNonRootBrightnessMode = null;
+            }
+            nonRootDimActive = false;
+        }
+    }
+
     private boolean dispatchInputEvent(JSONObject event) {
         String kind = event.optString("kind", "");
+        if ("click".equals(kind) || "pointer".equals(kind) || "gesture".equals(kind) || "scroll".equals(kind)
+            || ("android-action".equals(kind) && "wake".equalsIgnoreCase(event.optString("action", "")))) {
+            ensureDeviceAwakeForRemoteUse();
+        }
         DisplayGeometry geo = queryDisplayGeometry();
         if (isPrivilegedWorkerActive() && tryDispatchViaPrivilegedWorker(kind, event, geo)) {
             return true;
@@ -1438,7 +1600,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         }
     }
 
-    private void ensureSharedPipelineLocked(int width, int height, int fps) {
+    private void ensureSharedPipelineLocked(int width, int height, int fps, int initialBitrateBps) {
         if (sharedVideoTrack != null && (screenCapturer != null || privilegedCapturerRunning.get()) && peerConnectionFactory != null) {
             return;
         }
@@ -1456,8 +1618,9 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 PeerConnectionFactory.InitializationOptions.builder(appContext)
                     .createInitializationOptions()
             );
-            DefaultVideoEncoderFactory encoderFactory =
+            DefaultVideoEncoderFactory baseEncoderFactory =
                 new DefaultVideoEncoderFactory(eglBase.getEglBaseContext(), true, true);
+            VideoEncoderFactory encoderFactory = new PrivilegedH264VideoEncoderFactory(baseEncoderFactory);
             DefaultVideoDecoderFactory decoderFactory =
                 new DefaultVideoDecoderFactory(eglBase.getEglBaseContext());
             peerConnectionFactory = PeerConnectionFactory.builder()
@@ -1470,11 +1633,11 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             int[] capped = fitWithin(width, height, portrait ? 1080 : 2400, portrait ? 2400 : 1080);
             captureWidth = capped[0];
             captureHeight = capped[1];
-            captureFps = Math.min(fps, 10);
+            captureFps = Math.max(15, Math.min(60, fps));
         } else {
             captureWidth = Math.max(16, width & ~15);
             captureHeight = Math.max(16, height & ~15);
-            captureFps = fps;
+            captureFps = Math.max(15, Math.min(60, fps));
         }
         if (grantData != null) {
             if (surfaceTextureHelper == null) {
@@ -1495,12 +1658,314 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             sharedCaptureSource = "AndroidMediaProjection";
         } else {
             videoSource = peerConnectionFactory.createVideoSource(true);
-            videoSource.adaptOutputFormat(captureWidth, captureHeight, captureFps);
             sharedCaptureSource = "AndroidSurfaceControl";
-            startPrivilegedFrameCapturerLocked(videoSource, captureWidth, captureHeight, captureFps);
+            boolean h264Started = tryStartPrivilegedH264CapturerLocked(videoSource, captureWidth, captureHeight, captureFps, initialBitrateBps);
+            if (!h264Started) {
+                videoSource.adaptOutputFormat(captureWidth, captureHeight, Math.min(captureFps, 10));
+                startPrivilegedFrameCapturerLocked(videoSource, captureWidth, captureHeight, Math.min(captureFps, 10));
+            }
         }
         sharedVideoTrack = peerConnectionFactory.createVideoTrack("zterm-screen-video", videoSource);
         sharedVideoTrack.setEnabled(true);
+    }
+
+    private void forwardBitrateToWorkerThrottled(int bitrateBps) {
+        long now = System.currentTimeMillis();
+        if (now - lastBitrateControlAtMs < 500L) {
+            return;
+        }
+        lastBitrateControlAtMs = now;
+        try {
+            workerClient.sendH264StreamControl(false, bitrateBps, false);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private boolean tryStartPrivilegedH264CapturerLocked(
+        VideoSource source,
+        int targetW,
+        int targetH,
+        int fps,
+        int bitrateBps
+    ) {
+        stopPrivilegedFrameCapturerLocked();
+        AndroidPrivilegedWorkerClient.H264StreamConnection conn;
+        try {
+            int clampedBitrate = Math.max(2_000_000, Math.min(16_000_000, bitrateBps > 0 ? bitrateBps : DEFAULT_MAX_BITRATE_BPS));
+            conn = workerClient.openH264Stream(targetW, targetH, fps, clampedBitrate);
+        } catch (Throwable error) {
+            Log.w(TAG, "Privileged H264 stream unavailable, falling back to screencap: " + error.getMessage());
+            return false;
+        }
+
+        h264StreamConn = conn;
+        captureWidth = conn.width;
+        captureHeight = conn.height;
+        captureFps = conn.fps;
+        cachedH264ConfigBytes = null;
+        passthroughToI420Warned.set(false);
+        privilegedH264Active.set(true);
+        privilegedCapturerRunning.set(true);
+        videoSource.adaptOutputFormat(conn.width, conn.height, conn.fps);
+
+        synchronized (privilegedFrameDeliveryLock) {
+            if (videoSource == source) {
+                source.getCapturerObserver().onCapturerStarted(true);
+            }
+        }
+        Log.i(TAG, "PrivilegedH264Capturer started " + conn.width + "x" + conn.height + "@" + conn.fps + "fps");
+
+        privilegedCapturerThread = new Thread(() -> {
+            long frameCount = 0L;
+            byte[] headerBuf = new byte[AndroidShellWorkerMain.H264_HEADER_BYTES];
+            try {
+                while (privilegedCapturerRunning.get() && privilegedH264Active.get()) {
+                    try {
+                        conn.input.readFully(headerBuf);
+                    } catch (java.net.SocketTimeoutException timeout) {
+                        continue;
+                    }
+                    AndroidShellWorkerMain.H264FrameHeader hdr = AndroidShellWorkerMain.parseH264FrameHeader(headerBuf);
+                    if (hdr == null) {
+                        Log.w(TAG, "PrivilegedH264Capturer invalid frame header");
+                        break;
+                    }
+                    byte[] payload = new byte[hdr.payloadLength];
+                    conn.input.readFully(payload);
+                    if ((hdr.flags & AndroidShellWorkerMain.H264_FLAG_CONFIG) != 0) {
+                        cachedH264ConfigBytes = payload;
+                        continue;
+                    }
+                    boolean isKey = (hdr.flags & AndroidShellWorkerMain.H264_FLAG_KEYFRAME) != 0;
+                    byte[] frameBytes = payload;
+                    byte[] cfg = cachedH264ConfigBytes;
+                    if (isKey && cfg != null && cfg.length > 0) {
+                        frameBytes = new byte[cfg.length + payload.length];
+                        System.arraycopy(cfg, 0, frameBytes, 0, cfg.length);
+                        System.arraycopy(payload, 0, frameBytes, cfg.length, payload.length);
+                    }
+                    EncodedH264FrameBuffer encodedBuf = new EncodedH264FrameBuffer(
+                        conn.width,
+                        conn.height,
+                        frameBytes,
+                        isKey
+                    );
+                    VideoFrame frame = new VideoFrame(encodedBuf, 0, hdr.ptsUs * 1_000L);
+                    synchronized (privilegedFrameDeliveryLock) {
+                        try {
+                            if (privilegedCapturerRunning.get() && videoSource == source) {
+                                source.getCapturerObserver().onFrameCaptured(frame);
+                            }
+                        } finally {
+                            frame.release();
+                        }
+                    }
+                    frameCount++;
+                    if (frameCount == 1L || frameCount % 120L == 0L) {
+                        Log.i(TAG, "PrivilegedH264Capturer frame #" + frameCount + " " + conn.width + "x" + conn.height + " key=" + isKey + " bytes=" + frameBytes.length);
+                    }
+                }
+            } catch (Throwable error) {
+                if (privilegedCapturerRunning.get()) {
+                    Log.w(TAG, "PrivilegedH264Capturer stopped on error: " + error.getMessage());
+                }
+            } finally {
+                privilegedH264Active.set(false);
+                conn.close();
+                Log.i(TAG, "PrivilegedH264Capturer exited frames=" + frameCount);
+            }
+        }, "zterm-priv-h264");
+        privilegedCapturerThread.setDaemon(true);
+        privilegedCapturerThread.start();
+        return true;
+    }
+
+    private final class EncodedH264FrameBuffer implements VideoFrame.Buffer {
+        private final int width;
+        private final int height;
+        private final byte[] annexB;
+        private final boolean keyFrame;
+        private int refCount = 1;
+
+        EncodedH264FrameBuffer(int width, int height, byte[] annexB, boolean keyFrame) {
+            this.width = width;
+            this.height = height;
+            this.annexB = annexB;
+            this.keyFrame = keyFrame;
+        }
+
+        byte[] getAnnexB() {
+            return annexB;
+        }
+
+        boolean isKeyFrame() {
+            return keyFrame;
+        }
+
+        @Override
+        public int getWidth() {
+            return width;
+        }
+
+        @Override
+        public int getHeight() {
+            return height;
+        }
+
+        @Override
+        public VideoFrame.I420Buffer toI420() {
+            if (passthroughToI420Warned.compareAndSet(false, true)) {
+                Log.w(TAG, "H264 passthrough bypassed via toI420() — WebRTC attempted CPU conversion!");
+            }
+            return JavaI420Buffer.allocate(Math.max(16, width), Math.max(16, height));
+        }
+
+        @Override
+        public void retain() {
+            synchronized (this) {
+                refCount++;
+            }
+        }
+
+        @Override
+        public void release() {
+            synchronized (this) {
+                refCount--;
+            }
+        }
+
+        @Override
+        public VideoFrame.Buffer cropAndScale(int cropX, int cropY, int cropWidth, int cropHeight, int scaleWidth, int scaleHeight) {
+            retain();
+            return this;
+        }
+    }
+
+    private final class PrivilegedH264VideoEncoderFactory implements VideoEncoderFactory {
+        private final DefaultVideoEncoderFactory delegate;
+
+        PrivilegedH264VideoEncoderFactory(DefaultVideoEncoderFactory delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public VideoEncoder createEncoder(VideoCodecInfo info) {
+            if (info != null && "H264".equalsIgnoreCase(info.name) && privilegedH264Active.get()) {
+                return new PrivilegedH264PassthroughEncoder();
+            }
+            return delegate.createEncoder(info);
+        }
+
+        @Override
+        public VideoCodecInfo[] getSupportedCodecs() {
+            return delegate.getSupportedCodecs();
+        }
+    }
+
+    private final class PrivilegedH264PassthroughEncoder implements VideoEncoder {
+        private Callback callback;
+        private int width;
+        private int height;
+
+        @Override
+        public boolean isHardwareEncoder() {
+            return true;
+        }
+
+        @Override
+        public org.webrtc.VideoCodecStatus initEncode(Settings settings, Callback encodeCallback) {
+            this.callback = encodeCallback;
+            this.width = settings != null ? settings.width : 0;
+            this.height = settings != null ? settings.height : 0;
+            return VideoCodecStatus.OK;
+        }
+
+        @Override
+        public VideoCodecStatus release() {
+            this.callback = null;
+            return VideoCodecStatus.OK;
+        }
+
+        @Override
+        public VideoCodecStatus encode(VideoFrame frame, EncodeInfo info) {
+            if (callback == null || frame == null) {
+                return VideoCodecStatus.OK;
+            }
+            if (info != null && info.frameTypes != null) {
+                for (EncodedImage.FrameType ft : info.frameTypes) {
+                    if (ft == EncodedImage.FrameType.VideoFrameKey && isPrivilegedWorkerActive()) {
+                        try {
+                            workerClient.sendH264StreamControl(true, 0, false);
+                        } catch (Throwable ignored) {
+                        }
+                        break;
+                    }
+                }
+            }
+            VideoFrame.Buffer buf = frame.getBuffer();
+            if (!(buf instanceof EncodedH264FrameBuffer)) {
+                return VideoCodecStatus.OK;
+            }
+            EncodedH264FrameBuffer h264 = (EncodedH264FrameBuffer) buf;
+            byte[] data = h264.getAnnexB();
+            if (data == null || data.length == 0) {
+                return VideoCodecStatus.OK;
+            }
+            ByteBuffer direct = ByteBuffer.allocateDirect(data.length);
+            direct.put(data);
+            direct.flip();
+            EncodedImage encoded = EncodedImage.builder()
+                .setBuffer(direct, null)
+                .setEncodedWidth(h264.getWidth() > 0 ? h264.getWidth() : width)
+                .setEncodedHeight(h264.getHeight() > 0 ? h264.getHeight() : height)
+                .setCaptureTimeNs(frame.getTimestampNs())
+                .setFrameType(h264.isKeyFrame() ? EncodedImage.FrameType.VideoFrameKey : EncodedImage.FrameType.VideoFrameDelta)
+                .setRotation(0)
+                .createEncodedImage();
+            try {
+                callback.onEncodedFrame(encoded, new CodecSpecificInfoH264());
+            } finally {
+                encoded.release();
+            }
+            return VideoCodecStatus.OK;
+        }
+
+        @Override
+        public VideoCodecStatus setRateAllocation(BitrateAllocation allocation, int framerate) {
+            if (allocation != null && isPrivilegedWorkerActive()) {
+                int sumBps = allocation.getSum();
+                if (sumBps > 0) {
+                    forwardBitrateToWorkerThrottled(sumBps);
+                }
+            }
+            return VideoCodecStatus.OK;
+        }
+
+        @Override
+        public VideoCodecStatus setRates(RateControlParameters rcParameters) {
+            if (rcParameters != null && rcParameters.bitrate != null && isPrivilegedWorkerActive()) {
+                int sumBps = rcParameters.bitrate.getSum();
+                if (sumBps > 0) {
+                    forwardBitrateToWorkerThrottled(sumBps);
+                }
+            }
+            return VideoCodecStatus.OK;
+        }
+
+        @Override
+        public ScalingSettings getScalingSettings() {
+            return ScalingSettings.OFF;
+        }
+
+        @Override
+        public EncoderInfo getEncoderInfo() {
+            return new EncoderInfo(16, false);
+        }
+
+        @Override
+        public String getImplementationName() {
+            return "ZTermPrivilegedH264Passthrough";
+        }
     }
 
     private void startPrivilegedFrameCapturerLocked(VideoSource source, int targetW, int targetH, int fps) {
@@ -1649,6 +2114,13 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
 
     private void stopPrivilegedFrameCapturerLocked() {
         privilegedCapturerRunning.set(false);
+        privilegedH264Active.set(false);
+        AndroidPrivilegedWorkerClient.H264StreamConnection conn = h264StreamConn;
+        h264StreamConn = null;
+        if (conn != null) {
+            conn.close();
+        }
+        cachedH264ConfigBytes = null;
         Thread cap = privilegedCapturerThread;
         Thread pace = privilegedPacerThread;
         privilegedCapturerThread = null;
@@ -1836,7 +2308,44 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         return new DisplayGeometry(width, height, rotationDeg);
     }
 
-    private static void applyVideoSenderParameters(RtpSender sender, int requestedMaxBitrateBps, int maxFps) {
+    private static void preferH264CodecOnTransceiver(PeerConnectionFactory factory, PeerConnection pc) {
+        if (factory == null || pc == null) {
+            return;
+        }
+        try {
+            RtpCapabilities caps = factory.getRtpSenderCapabilities(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO);
+            if (caps == null || caps.codecs == null || caps.codecs.isEmpty()) {
+                return;
+            }
+            List<RtpCapabilities.CodecCapability> h264First = new ArrayList<>();
+            List<RtpCapabilities.CodecCapability> others = new ArrayList<>();
+            for (RtpCapabilities.CodecCapability c : caps.codecs) {
+                if (c != null && c.mimeType != null && "video/H264".equalsIgnoreCase(c.mimeType)) {
+                    h264First.add(c);
+                } else if (c != null) {
+                    others.add(c);
+                }
+            }
+            if (h264First.isEmpty()) {
+                return;
+            }
+            h264First.addAll(others);
+            List<RtpTransceiver> transceivers = pc.getTransceivers();
+            if (transceivers != null) {
+                for (RtpTransceiver tx : transceivers) {
+                    if (tx != null && tx.getMediaType() == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO) {
+                        tx.setCodecPreferences(h264First);
+                        Log.i(TAG, "preferH264CodecOnTransceiver applied h264Count=" + h264First.size());
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "preferH264CodecOnTransceiver ignored: " + error.getMessage());
+        }
+    }
+
+    private static void applyVideoSenderParameters(RtpSender sender, int requestedMaxBitrateBps, int maxFps, String preference) {
         if (sender == null) {
             return;
         }
@@ -1845,10 +2354,13 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             if (params == null) {
                 return;
             }
-            params.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION;
-            int maxBps = Math.max(3_000_000, Math.min(20_000_000, requestedMaxBitrateBps > 0 ? requestedMaxBitrateBps : 8_000_000));
+            RtpParameters.DegradationPreference degPref = "smooth".equalsIgnoreCase(preference)
+                ? RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
+                : RtpParameters.DegradationPreference.BALANCED;
+            params.degradationPreference = degPref;
+            int maxBps = Math.max(3_000_000, Math.min(16_000_000, requestedMaxBitrateBps > 0 ? requestedMaxBitrateBps : DEFAULT_MAX_BITRATE_BPS));
             int minBps = Math.min(maxBps, 1_500_000);
-            int clampedFps = Math.max(5, Math.min(60, maxFps));
+            int clampedFps = Math.max(15, Math.min(60, maxFps));
             if (params.encodings != null) {
                 for (RtpParameters.Encoding enc : params.encodings) {
                     enc.maxBitrateBps = maxBps;
@@ -1858,7 +2370,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 }
             }
             boolean applied = sender.setParameters(params);
-            Log.i(TAG, "applyVideoSenderParameters applied=" + applied + " maxBps=" + maxBps + " minBps=" + minBps + " fps=" + clampedFps + " pref=MAINTAIN_RESOLUTION");
+            Log.i(TAG, "applyVideoSenderParameters applied=" + applied + " maxBps=" + maxBps + " minBps=" + minBps + " fps=" + clampedFps + " pref=" + degPref);
         } catch (Throwable error) {
             Log.w(TAG, "applyVideoSenderParameters error: " + error.getMessage());
         }

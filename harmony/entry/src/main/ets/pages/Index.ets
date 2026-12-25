@@ -26,6 +26,16 @@ if (location.origin === 'http://zterm.localhost' && window === window.top) {
       window.ZTermHarmonySystemBars.applyTheme(light,
         style.getPropertyValue('--zterm-settings-background').trim(),
         style.getPropertyValue('--zterm-settings-text').trim());
+    },
+    setImmersive(active) {
+      if (window.ZTermHarmonySystemBars && window.ZTermHarmonySystemBars.setImmersive) {
+        window.ZTermHarmonySystemBars.setImmersive(Boolean(active));
+      }
+    },
+    setRemoteAndroidGestureCapture(active) {
+      if (window.ZTermHarmonySystemBars && window.ZTermHarmonySystemBars.setRemoteAndroidGestureCapture) {
+        window.ZTermHarmonySystemBars.setRemoteAndroidGestureCapture(Boolean(active));
+      }
     }
   };
 }
@@ -882,9 +892,15 @@ struct Index {
     }
   }
 
+  private remoteAndroidGestureCaptureActive: boolean = false;
+
   // Controller history is the only history owner. Before attachment or at the
   // root, let the system perform its normal Back action.
   onBackPress(): boolean {
+    if (this.remoteAndroidGestureCaptureActive && this.controllerAttached) {
+      this.controller.runJavaScript("window.dispatchEvent(new CustomEvent('zterm-remote-android-back'));").catch((_error: Error) => {});
+      return true;
+    }
     if (this.pasteVisible) {
       this.clipboard.cancel();
       return true;
@@ -948,9 +964,24 @@ struct Index {
           this.onWindowSizeChange();
         })
         .javaScriptProxy({
-          object: this.systemBars,
+          object: {
+            applyTheme: (light: boolean, background: string, foreground: string) => {
+              this.systemBars.applyTheme(light, background, foreground);
+            },
+            setImmersive: (active: boolean) => {
+              if (this.appWindow) {
+                this.appWindow.setWindowSystemBarEnable(active ? [] : ['status', 'navigation']).catch((_error: Error) => {});
+              }
+            },
+            setRemoteAndroidGestureCapture: (active: boolean) => {
+              this.remoteAndroidGestureCaptureActive = Boolean(active);
+              if (this.appWindow) {
+                this.appWindow.setWindowSystemBarEnable(active ? [] : ['status', 'navigation']).catch((_error: Error) => {});
+              }
+            }
+          },
           name: 'ZTermHarmonySystemBars',
-          methodList: ['applyTheme'],
+          methodList: ['applyTheme', 'setImmersive', 'setRemoteAndroidGestureCapture'],
           controller: this.controller,
           permission: LOCAL_APP_PERMISSION
         })

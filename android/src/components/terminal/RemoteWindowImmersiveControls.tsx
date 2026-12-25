@@ -2,33 +2,73 @@
 import { useEffect } from 'react';
 import { AmbientButton } from '../ambient';
 
+type ZTermSystemBarsBridge = {
+  setImmersive?: (v: boolean) => void;
+  setRemoteAndroidGestureCapture?: (v: boolean) => void;
+};
+
+function getSystemBarsBridge(): ZTermSystemBarsBridge | undefined {
+  try {
+    return (window as unknown as { ZTermSystemBars?: ZTermSystemBarsBridge }).ZTermSystemBars;
+  } catch {
+    return undefined;
+  }
+}
+
 function setNativeImmersiveBars(active: boolean) {
   try {
-    (window as unknown as { ZTermSystemBars?: { setImmersive?: (v: boolean) => void } })
-      .ZTermSystemBars?.setImmersive?.(active);
+    getSystemBarsBridge()?.setImmersive?.(active);
   } catch {
     // Ignore unsupported WebView bridge environments.
   }
 }
 
-export function useRemoteWindowImmersiveFullscreen(active: boolean, onExit: () => void) {
+export function setNativeRemoteAndroidGestureCapture(active: boolean) {
+  try {
+    getSystemBarsBridge()?.setRemoteAndroidGestureCapture?.(active);
+  } catch {
+    // Ignore unsupported WebView bridge environments.
+  }
+}
+
+export interface RemoteWindowImmersiveFullscreenOptions {
+  isAndroidRemoteTarget?: boolean;
+  onRemoteAndroidBack?: () => void;
+}
+
+export function useRemoteWindowImmersiveFullscreen(
+  active: boolean,
+  onExit: () => void,
+  options?: RemoteWindowImmersiveFullscreenOptions,
+) {
+  const isAndroidRemoteTarget = Boolean(options?.isAndroidRemoteTarget);
+  const onRemoteAndroidBack = options?.onRemoteAndroidBack;
+
   useEffect(() => {
-setNativeImmersiveBars(active);
-return (!active) ? (() => { return undefined; })() : (() => {
-const handleKeyDown = (event: KeyboardEvent) => {
-return (event.key !== 'Escape') ? (() => { return; })() : (() => {
-event.preventDefault();
-event.stopImmediatePropagation();
-onExit();
-})();
-};
-window.addEventListener('keydown', handleKeyDown, true);
-return () => {
-      window.removeEventListener('keydown', handleKeyDown, true);
-      setNativeImmersiveBars(false);
-    };
-})();
-}, [active, onExit]);
+    setNativeImmersiveBars(active);
+    const gestureCaptureEnabled = active && isAndroidRemoteTarget;
+    setNativeRemoteAndroidGestureCapture(gestureCaptureEnabled);
+    return (!active) ? (() => { return undefined; })() : (() => {
+      const handleKeyDown = (event: KeyboardEvent) => {
+        return (event.key !== 'Escape') ? (() => { return; })() : (() => {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          onExit();
+        })();
+      };
+      const handleRemoteBack = () => {
+        onRemoteAndroidBack?.();
+      };
+      window.addEventListener('keydown', handleKeyDown, true);
+      gestureCaptureEnabled && window.addEventListener('zterm-remote-android-back', handleRemoteBack);
+      return () => {
+        window.removeEventListener('keydown', handleKeyDown, true);
+        gestureCaptureEnabled && window.removeEventListener('zterm-remote-android-back', handleRemoteBack);
+        setNativeRemoteAndroidGestureCapture(false);
+        setNativeImmersiveBars(false);
+      };
+    })();
+  }, [active, isAndroidRemoteTarget, onExit, onRemoteAndroidBack]);
 }
 
 export function RemoteWindowImmersiveExitPill({ onExit }: { onExit: () => void }) {

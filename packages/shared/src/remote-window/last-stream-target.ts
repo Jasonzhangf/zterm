@@ -55,13 +55,28 @@ return entry && typeof entry.streamTargetId === 'string' && entry.streamTargetId
 })();
 }
 
+export function isEphemeralVirtualDisplayTarget(
+  target: {
+    readonly streamTargetId?: string | null;
+    readonly appBundleId?: string | null;
+    readonly videoTarget?: { readonly appBundleId?: string | null; readonly windowId?: string | null } | null;
+  } | null | undefined,
+): boolean {
+  const bundleId = target?.videoTarget?.appBundleId ?? target?.appBundleId ?? '';
+  const windowId = target?.videoTarget?.windowId ?? '';
+  const streamTargetId = target?.streamTargetId ?? '';
+  return bundleId === 'com.zterm.virtual-display'
+    || windowId.startsWith('display:virtual:')
+    || streamTargetId.includes('display:virtual:');
+}
+
 export function writeRememberedStreamTarget(
   hostKey: string | null | undefined,
   target: RemoteWindowStreamTargetManifest | null | undefined,
   storageOverride?: StorageLike | null,
 ): boolean {
 const key = normalizeKey(hostKey);
-return (!key || !target?.streamTargetId) ? (() => { return false; })() : (() => {
+return (!key || !target?.streamTargetId || isEphemeralVirtualDisplayTarget(target)) ? (() => { return false; })() : (() => {
 return LAST_STREAM_TARGET_STORAGE_TABLE.byHost.update(
     (current) => ({
       ...current,

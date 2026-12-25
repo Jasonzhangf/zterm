@@ -59,6 +59,20 @@ public final class AndroidPrivilegedWorkerProtocolTest {
         assertTrue(cmd.contains("app_process /system/bin com.zterm.android.AndroidShellWorkerMain"));
         assertTrue(cmd.contains("--port 41973"));
         assertTrue(cmd.contains("--token abc123"));
+
+        // Wake keycode mapping
+        assertEquals(Integer.valueOf(224), AndroidShellWorkerMain.resolveKeyCode("wake"));
+
+        // H.264 binary frame header round-trip
+        byte flags = (byte) (AndroidShellWorkerMain.H264_FLAG_KEYFRAME | AndroidShellWorkerMain.H264_FLAG_CONFIG);
+        byte[] hdrBytes = AndroidShellWorkerMain.encodeH264FrameHeader(flags, 65432, 987654321L);
+        assertEquals(AndroidShellWorkerMain.H264_HEADER_BYTES, hdrBytes.length);
+        AndroidShellWorkerMain.H264FrameHeader parsedHdr = AndroidShellWorkerMain.parseH264FrameHeader(hdrBytes);
+        assertNotNull(parsedHdr);
+        assertEquals(flags, parsedHdr.flags);
+        assertEquals(65432, parsedHdr.payloadLength);
+        assertEquals(987654321L, parsedHdr.ptsUs);
+        assertNull(AndroidShellWorkerMain.parseH264FrameHeader(new byte[]{0x00, 0x01}));
     }
 
     @Test

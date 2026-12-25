@@ -69,6 +69,8 @@ public class AndroidDaemonHostService extends Service {
 
     static final String ACTION_START = "com.zterm.android.DAEMON_HOST_START";
     static final String ACTION_STOP = "com.zterm.android.DAEMON_HOST_STOP";
+    private static final String PREFS_DAEMON_HOST = "zterm_daemon_host";
+    private static final String PREF_DAEMON_HOST_ENABLED = "daemon_host_enabled";
 
     static final String EXTRA_PORT = "port";
     static final String EXTRA_HOST_ID = "hostId";
@@ -851,8 +853,65 @@ public class AndroidDaemonHostService extends Service {
         }
     }
 
+    static void setDaemonHostEnabled(Context context, boolean enabled) {
+        if (context == null) {
+            return;
+        }
+        try {
+            context.getApplicationContext()
+                .getSharedPreferences(PREFS_DAEMON_HOST, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(PREF_DAEMON_HOST_ENABLED, enabled)
+                .apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    static boolean isDaemonHostPreviouslyEnabled(Context context) {
+        if (context == null) {
+            return false;
+        }
+        try {
+            return context.getApplicationContext()
+                .getSharedPreferences(PREFS_DAEMON_HOST, Context.MODE_PRIVATE)
+                .getBoolean(PREF_DAEMON_HOST_ENABLED, false);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    static void startIfPreviouslyEnabled(Context context) {
+        if (context == null) {
+            return;
+        }
+        File ztermDir = getDaemonZtermDir(context);
+        android.content.SharedPreferences prefs = context.getApplicationContext()
+            .getSharedPreferences(PREFS_DAEMON_HOST, Context.MODE_PRIVATE);
+        boolean shouldStart = prefs.contains(PREF_DAEMON_HOST_ENABLED)
+            ? prefs.getBoolean(PREF_DAEMON_HOST_ENABLED, false)
+            : new File(ztermDir, "config.json").exists();
+        if (!shouldStart) {
+            return;
+        }
+        HostLaunchOptions opts = new HostLaunchOptions(
+            DEFAULT_PORT,
+            readSavedHostId(ztermDir),
+            "",
+            "",
+            "",
+            "",
+            "",
+            false,
+            DEFAULT_TIER,
+            "",
+            false
+        );
+        requestStart(context, opts);
+    }
+
     static void requestStart(Context context, HostLaunchOptions opts) {
         lastAppContext = context.getApplicationContext();
+        setDaemonHostEnabled(context, true);
         Intent intent = new Intent(context, AndroidDaemonHostService.class);
         intent.setAction(ACTION_START);
         opts.populateNonSecretExtras(intent);
@@ -865,6 +924,7 @@ public class AndroidDaemonHostService extends Service {
 
     static void requestStop(Context context) {
         lastAppContext = context.getApplicationContext();
+        setDaemonHostEnabled(context, false);
         AndroidDaemonHostService instance = activeInstance;
         if (instance != null) {
             instance.stopping = true;
@@ -916,9 +976,11 @@ public class AndroidDaemonHostService extends Service {
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             Log.i(TAG, "Received stop action");
+            setDaemonHostEnabled(this, false);
             stopHostAndSelf();
             return START_NOT_STICKY;
         }
+        setDaemonHostEnabled(this, true);
 
         HostLaunchOptions opts = intent != null
             ? HostLaunchOptions.fromIntent(intent)

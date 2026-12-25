@@ -9,6 +9,7 @@ import android.graphics.Rect;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.util.Base64;
 import android.util.Log;
 import android.view.Display;
@@ -144,6 +145,28 @@ public class AndroidControlAccessibilityService extends AccessibilityService {
             return false;
         }
         String action = rawAction.trim().toLowerCase(Locale.ROOT);
+        if ("wake".equals(action)) {
+            if (context == null) {
+                return false;
+            }
+            try {
+                PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+                if (pm == null) {
+                    return false;
+                }
+                @SuppressWarnings("deprecation")
+                PowerManager.WakeLock wl = pm.newWakeLock(
+                    PowerManager.SCREEN_DIM_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                    "zterm:remote-wake"
+                );
+                wl.setReferenceCounted(false);
+                wl.acquire(3_000L);
+                return true;
+            } catch (Throwable error) {
+                Log.w(TAG, "Failed to wake screen via PowerManager: " + error.getMessage());
+                return false;
+            }
+        }
         if ("volume-up".equals(action) || "volume-down".equals(action)) {
             if (context == null) {
                 return false;

@@ -305,4 +305,22 @@ describe('last-stream-target matcher table', () => {
       })?.streamTargetId,
     ).toBe('app-window:443:51');
   });
+
+  it('never writes ephemeral virtual display targets to host remembered target storage', () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+    };
+    const virtualDisplay: RemoteWindowStreamTargetManifest = {
+      ...makeTarget('app-window:0:display:virtual:800x1066', 'ZTerm', '触控扩展屏', 0),
+      videoTarget: {
+        ...makeTarget('app-window:0:display:virtual:800x1066', 'ZTerm', '触控扩展屏', 0).videoTarget,
+        appBundleId: 'com.zterm.virtual-display',
+        windowId: 'display:virtual:800x1066',
+      },
+    };
+    expect(writeRememberedStreamTarget('macbookair', virtualDisplay, storage)).toBe(false);
+    expect(store.size).toBe(0);
+  });
 });

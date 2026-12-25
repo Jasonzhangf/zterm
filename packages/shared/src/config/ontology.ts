@@ -76,6 +76,7 @@ export const SHARED_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'SourcePickerPolicy', idField: 'pickerRuleId', authorityStore: 'source-picker-policy', derivedViews: 'ConnectionsWorkspacePickerSection,MacNewTabHome', owner: 'source_picker_policy', stateful: false },
   { object: 'AtlasBandwidthStrategyPolicy', idField: 'strategy', authorityStore: 'stage-layout-config', derivedViews: 'RemoteWindowMorePanel,MacRemoteWindowControlCenter,MacTerminalPane', owner: 'stage_layout_config', stateful: false },
   { object: 'TouchStreamLaunchPolicy', idField: 'isTouchTarget', authorityStore: 'remote-window/android-host-controls', derivedViews: 'MacNewTabHome,ConnectionsPage', owner: 'android_host_controls', stateful: false },
+  { object: 'AndroidFullscreenChromeMode', idField: 'chromeMode', authorityStore: 'remote-window/android-host-controls', derivedViews: 'AndroidHostQuickBar,RemoteWindowOverlayController', owner: 'android_host_controls', stateful: false },
   { object: 'Gate', idField: 'gateId', authorityStore: 'scripts/run-gate.mjs', derivedViews: 'ci-gate', owner: 'governance', stateful: false },
 ]);
 

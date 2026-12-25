@@ -520,9 +520,9 @@ try {
     try {
       await execFileAsync('ditto', [extractedApp, targetApp]);
       try {
-        await execFileAsync('xattr', ['-cr', targetApp]);
+        await execFileAsync('xattr', ['-d', '-r', 'com.apple.quarantine', targetApp]);
       } catch {
-        // ignore xattr failures
+        // ignore missing quarantine attribute
       }
     } catch (err) {
       ((existsSync(backupApp) && !existsSync(targetApp)) ? (() => {
@@ -558,7 +558,11 @@ try {
       'PARENT="$(dirname "$APP")"',
       'rm -rf "$PARENT"/.ZTerm.app.bak-* >/dev/null 2>&1 || true',
       '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" >/dev/null 2>&1 || true',
-      '/usr/bin/open -n "$APP" || "$APP/Contents/MacOS/ZTerm" >/dev/null 2>&1 &',
+      '/usr/bin/open -n "$APP" >/dev/null 2>&1 || true',
+      'sleep 1.5',
+      'if ! pgrep -f "$APP/Contents/MacOS/ZTerm" >/dev/null 2>&1; then',
+      '  "$APP/Contents/MacOS/ZTerm" >/dev/null 2>&1 &',
+      'fi',
     ].join('\n');
     const relauncher = spawn('/bin/sh', ['-c', relaunchScript, '_', targetApp, backupApp], {
       detached: true,
@@ -566,14 +570,21 @@ try {
     });
     relauncher.unref();
     setTimeout(() => {
-      for (const win of BrowserWindow.getAllWindows()) {
-        try {
-          win.destroy();
-        } catch {
-          // ignore window teardown errors
-        }
+      try {
+        app.quit();
+      } catch {
+        // ignore quit errors
       }
-      app.exit(0);
+      setTimeout(() => {
+        for (const win of BrowserWindow.getAllWindows()) {
+          try {
+            win.destroy();
+          } catch {
+            // ignore window teardown errors
+          }
+        }
+        app.exit(0);
+      }, 1500);
     }, 300);
     return { ok: true };
   } catch (error) {

@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ANDROID_HOST_QUICK_ACTIONS } from '@zterm/shared';
-import { AndroidHostQuickBar } from './AndroidHostQuickBar';
+import { AndroidHostQuickBar, AndroidThreeButtonNavBar } from './AndroidHostQuickBar';
 
 describe('AndroidHostQuickBar', () => {
   afterEach(() => {
@@ -108,5 +108,48 @@ describe('AndroidHostQuickBar', () => {
     expect((screen.getByTestId('android-action-back') as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByTestId('android-privacy-toggle') as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByTestId('android-unlock-btn') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('renders immersive three-button nav bar and opens compact more menu with wake, privacy, unlock, and exit', () => {
+    const onSendAndroidAction = vi.fn();
+    const onTogglePrivacyScreenOff = vi.fn();
+    const onOpenUnlockCard = vi.fn();
+    const onExitFullscreen = vi.fn();
+
+    render(
+      <AndroidThreeButtonNavBar
+        privacyScreenOffSupported
+        privacyScreenOffActive={false}
+        onSendAndroidAction={onSendAndroidAction}
+        onTogglePrivacyScreenOff={onTogglePrivacyScreenOff}
+        onOpenUnlockCard={onOpenUnlockCard}
+        onExitFullscreen={onExitFullscreen}
+      />,
+    );
+
+    expect(screen.getByTestId('android-three-button-nav-bar')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('android-nav-back'));
+    fireEvent.click(screen.getByTestId('android-nav-home'));
+    fireEvent.click(screen.getByTestId('android-nav-recents'));
+    expect(onSendAndroidAction).toHaveBeenCalledWith('back');
+    expect(onSendAndroidAction).toHaveBeenCalledWith('home');
+    expect(onSendAndroidAction).toHaveBeenCalledWith('recents');
+
+    fireEvent.click(screen.getByTestId('android-nav-more'));
+    expect(screen.getByTestId('android-three-button-more-menu')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('android-nav-more-wake'));
+    expect(onSendAndroidAction).toHaveBeenCalledWith('wake');
+
+    fireEvent.click(screen.getByTestId('android-nav-more'));
+    fireEvent.click(screen.getByTestId('android-nav-more-privacy'));
+    expect(onTogglePrivacyScreenOff).toHaveBeenCalledWith(true);
+
+    fireEvent.click(screen.getByTestId('android-nav-more'));
+    fireEvent.click(screen.getByTestId('android-nav-more-unlock'));
+    expect(onOpenUnlockCard).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId('android-nav-more'));
+    fireEvent.click(screen.getByTestId('android-nav-more-exit-fullscreen'));
+    expect(onExitFullscreen).toHaveBeenCalledTimes(1);
   });
 });

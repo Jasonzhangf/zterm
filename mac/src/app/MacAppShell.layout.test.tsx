@@ -984,6 +984,71 @@ describe('MacAppShell layout (red baseline)', () => {
     expect(savedFloat.content['float-tab']['float-pane'][0].targetId).toBe('app-window:0:display:virtual:800x1066');
   });
 
+  it('clears last-session when user explicitly closes the last content tab (virtual touch screen)', () => {
+    const winId = 'mac-close-virtual-test-win';
+    const host = {
+      id: 'h-close-v',
+      name: 'MacBook Air',
+      bridgeHost: '192.168.99.214',
+      bridgePort: 3333,
+      sessionName: 'main',
+      authType: 'password' as const,
+      tags: [],
+      pinned: false,
+    };
+    const virtualLayout = {
+      version: 2,
+      layout: {
+        activeAppTabId: 'v-tab',
+        appTabs: [{
+          id: 'v-tab',
+          title: '触控扩展屏',
+          activePaneId: 'v-pane',
+          panes: [{ id: 'v-pane', activeTabId: 'v-stream' }],
+        }],
+      },
+      content: {
+        'v-tab': {
+          'v-pane': [{
+            id: 'v-stream',
+            kind: 'remote-stream',
+            title: '触控扩展屏',
+            persistedHostId: 'h-close-v',
+            sourceKind: 'fullscreen',
+            targetId: 'app-window:0:display:virtual:800x1066',
+            appBundleId: 'com.zterm.virtual-display',
+            mode: 'desktop',
+            isolation: 'standalone',
+          }],
+        },
+      },
+    };
+    window.localStorage.setItem(`zterm:mac-app-tabs-layout:v1:${winId}`, JSON.stringify(virtualLayout));
+    window.localStorage.setItem('zterm:mac-app-tabs-layout:v1:last-session', JSON.stringify(virtualLayout));
+
+    render(
+      <MacAppShell
+        windowId={winId}
+        hosts={[host]}
+        isLoaded={true}
+        bridgeSettings={makeBridgeSettings()}
+        setBridgeSettings={vi.fn() as any}
+        addHost={vi.fn() as any}
+        updateHost={vi.fn()}
+      />,
+    );
+
+    const closeBtn = screen.getByRole('button', { name: 'Close 触控扩展屏' });
+    fireEvent.click(closeBtn);
+
+    const lastSession = JSON.parse(window.localStorage.getItem('zterm:mac-app-tabs-layout:v1:last-session') || '{}');
+    const savedKinds = (lastSession.layout?.appTabs ?? []).flatMap((at: any) =>
+      (at.panes ?? []).flatMap((p: any) => (lastSession.content?.[at.id]?.[p.id] ?? []).map((t: any) => t.kind)),
+    );
+    expect(savedKinds.length).toBeGreaterThan(0);
+    expect(savedKinds.every((k: string) => k === 'empty')).toBe(true);
+  });
+
   it('flushes all appTabs (active and inactive) synchronously on pagehide and visibilitychange hidden', () => {
     const winId = 'mac-flush-test-win';
     const host = {

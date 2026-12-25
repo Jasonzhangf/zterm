@@ -1989,6 +1989,57 @@ describe('MacRemoteWindowClient', () => {
     }
   });
 
+  it('ignores stale virtual display entry in rememberedStreamTarget when preferredTargetId is absent', async () => {
+    const mainDisplay = makeTarget('app-window:0:display:1', 'desktop');
+    mainDisplay.videoTarget.windowId = 'display:1';
+    mainDisplay.videoTarget.title = 'Main Display';
+    const virtualTemplate = makeTarget('app-window:0:display:virtual:600x800', 'desktop');
+    virtualTemplate.videoTarget.windowId = 'display:virtual:600x800';
+    virtualTemplate.videoTarget.appBundleId = 'com.zterm.virtual-display';
+    virtualTemplate.videoTarget.title = '触控扩展屏';
+
+    localStorage.setItem(
+      'zterm:last-stream-target-by-host:v1',
+      JSON.stringify({
+        'stale-virtual-host': {
+          streamTargetId: 'app-window:0:display:virtual:800x1066',
+          appBundleId: 'com.zterm.virtual-display',
+          ownerName: 'ZTerm',
+          title: '触控扩展屏',
+          isDesktop: true,
+          updatedAtMs: Date.now(),
+        },
+      }),
+    );
+
+    const sent: Array<Record<string, any>> = [];
+    let receive: (msg: BridgeServerMessage) => void = () => {};
+    const client = new MacRemoteWindowClient(
+      {
+        sendRawJson: (msg) => { sent.push(msg as Record<string, any>); return true; },
+        onServerMessage: (fn) => { receive = fn; return () => {}; },
+      },
+      true,
+      'stale-virtual-host',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      ['codec:h264'],
+    );
+    try {
+      await receive({
+        type: 'remote-window-targets-response',
+        payload: { targets: [mainDisplay, virtualTemplate] },
+      } as unknown as BridgeServerMessage);
+      const startMsg = sent.find((m) => m.type === 'remote-window-stream-start-v2-request');
+      expect(startMsg?.payload?.target?.streamTargetId).toBe('app-window:0:display:1');
+    } finally {
+      client.dispose();
+    }
+  });
+
   it('sends audioEnabled and manualConnect only for manual starts, and drops audio frames without handler', async () => {
     const sent: Array<{ type: string; payload?: Record<string, unknown> }> = [];
     let receive: (msg: unknown) => Promise<void> | void = () => {};
@@ -2167,6 +2218,72 @@ describe('MacRemoteWindowClient', () => {
       expect(client.getSnapshot().phase).toBe('streaming');
     } finally {
       client.dispose();
+      (globalThis as unknown as { RTCPeerConnection?: unknown }).RTCPeerConnection = prevPc;
+    }
+  });
+
+  it('closes dead peer and restarts stream when control reconnects while streaming without heartbeat ack in 2500ms', async () => {
+    vi.useFakeTimers();
+    const peer = {
+      connectionState: 'connected',
+      iceConnectionState: 'connected',
+      close: vi.fn(),
+      getTransceivers: () => [],
+      setRemoteDescription: async () => {},
+      createAnswer: async () => ({ type: 'answer', sdp: 'ok' }),
+      setLocalDescription: async () => {},
+      getStats: async () => new Map(),
+      ontrack: undefined as undefined | ((ev: unknown) => void),
+    };
+    const prevPc = (globalThis as unknown as { RTCPeerConnection?: unknown }).RTCPeerConnection;
+    (globalThis as unknown as { RTCPeerConnection?: unknown }).RTCPeerConnection = class {
+      constructor() { return peer; }
+    };
+    let status: 'connected' | 'error' = 'connected';
+    const listeners = new Set<() => void>();
+    let receive: (msg: BridgeServerMessage) => void = () => {};
+    const sent: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+    const client = new MacRemoteWindowClient({
+      sendRawJson: (msg) => { sent.push(msg as { type: string; payload?: Record<string, unknown> }); return status === 'connected'; },
+      onServerMessage: (fn) => { receive = fn; return () => {}; },
+      getState: () => ({ connection: { status } }),
+      subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
+    });
+    try {
+      const target = makeTarget('display:0', 'desktop');
+      client.startStream(target, { width: 1280, height: 800 });
+      const initialStreamId = client.getSnapshot().streamId;
+      expect(initialStreamId).toBeTruthy();
+
+      receive({
+        type: 'remote-window-stream-offer-v2',
+        payload: { streamId: initialStreamId, offer: { type: 'offer', sdp: 'ok' } },
+      } as unknown as BridgeServerMessage);
+      await vi.waitFor(() => expect(peer.ontrack).toBeTypeOf('function'));
+      peer.ontrack!({ receiver: {}, streams: [{}] });
+      expect(client.getSnapshot().phase).toBe('streaming');
+
+      // Simulate control-plane drop and reconnect after remote daemon restart (PC still reports 'connected')
+      status = 'error';
+      listeners.forEach((fn) => fn());
+      status = 'connected';
+      listeners.forEach((fn) => fn());
+
+      // Should send a liveness heartbeat probe and wait 2500ms before tearing down
+      expect(sent.some((m) => m.type === 'remote-window-stream-heartbeat' && m.payload?.streamId === initialStreamId)).toBe(true);
+      expect(peer.close).not.toHaveBeenCalled();
+
+      // Advance past 2500ms with no heartbeat ack -> closes stale PC and issues takeover start-v2
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(peer.close).toHaveBeenCalledTimes(1);
+      const starts = sent.filter((m) => m.type === 'remote-window-stream-start-v2-request');
+      expect(starts).toHaveLength(2);
+      expect(starts[1]?.payload?.takeover).toBe(true);
+      expect(starts[1]?.payload?.streamId).toBeTruthy();
+      expect(starts[1]?.payload?.streamId).not.toBe(initialStreamId);
+    } finally {
+      client.dispose();
+      vi.useRealTimers();
       (globalThis as unknown as { RTCPeerConnection?: unknown }).RTCPeerConnection = prevPc;
     }
   });

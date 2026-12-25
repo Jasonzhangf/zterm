@@ -181,6 +181,7 @@ export type RemoteWindowAndroidAction =
   | 'notifications'
   | 'quick-settings'
   | 'power'
+  | 'wake'
   | 'lock'
   | 'volume-up'
   | 'volume-down'

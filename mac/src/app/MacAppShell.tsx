@@ -426,7 +426,11 @@ function loadPersistedFloatingPortals(
       : []);
 }
 
-function savePersistedFloatingPortals(windowId: string, portals: readonly MacFloatingPortalItem[]): void {
+function savePersistedFloatingPortals(
+  windowId: string,
+  portals: readonly MacFloatingPortalItem[],
+  options?: { explicitUpdate?: boolean },
+): void {
   const entries: PersistedFloatingPortalEntry[] = portals.map((item) => ({
     tab: item.tab,
     title: item.title,
@@ -436,7 +440,7 @@ function savePersistedFloatingPortals(windowId: string, portals: readonly MacFlo
         : DEFAULT_DESKTOP_FLOATING_ASPECT_RATIO,
   }));
   createMacFloatingPortalsCell(windowId).write(entries);
-  (!hasOtherLiveMacWindows(windowId) || entries.length > 0)
+  (Boolean(options?.explicitUpdate) || !hasOtherLiveMacWindows(windowId) || entries.length > 0)
     && createMacFloatingPortalsCell('last-session').write(entries);
 }
 
@@ -479,7 +483,7 @@ function hasAnyNonEmptyWorkbenchTab(appTabs: NonNullable<MacWorkbenchState['appT
 function saveMacAppTabsLayout(
   windowId: string,
   workbench: MacWorkbenchState,
-  options?: { updateLastSession?: boolean; force?: boolean },
+  options?: { updateLastSession?: boolean; force?: boolean; allowClearLastSession?: boolean },
 ): void {
   const payload = ensureAppTabs(workbench);
   const serialized = JSON.stringify(payload);
@@ -494,7 +498,7 @@ function saveMacAppTabsLayout(
     existingLastSession?.appTabs?.length && hasAnyNonEmptyWorkbenchTab(existingLastSession.appTabs),
   );
   const canUpdateLastSession = options?.updateLastSession !== false
-    && (hasNonEmpty || (!hasOtherLiveMacWindows(windowId) && !existingLastSessionHasContent));
+    && (hasNonEmpty || Boolean(options?.allowClearLastSession) || (!hasOtherLiveMacWindows(windowId) && !existingLastSessionHasContent));
   ((canUpdateLastSession && (options?.force || lastSavedAppTabsJsonByKey.get(MAC_APP_TABS_LAST_SESSION_KEY) !== serialized)) ? (() => {
     lastSavedAppTabsJsonByKey.set(MAC_APP_TABS_LAST_SESSION_KEY, serialized);
     createMacAppTabsLayoutCell('last-session').write(payload);
@@ -561,6 +565,7 @@ const floatingPortalsRef = useRef<MacFloatingPortalItem[]>([]);
 floatingPortalsRef.current = floatingPortals;
 const dockingBackIdsRef = useRef<Set<string>>(new Set());
 const isWindowUnloadingRef = useRef(false);
+const explicitUserTabCloseRef = useRef(false);
 const floatingPortalStreamScopes = useMemo(
   () => new Set(floatingPortals.map((item) => item.sourceScope)),
   [floatingPortals],
@@ -649,7 +654,7 @@ const handleDockBackFloatingPortal = useCallback((portalId: string) => {
     });
     setFloatingPortals((prev) => {
       const next = prev.filter((entry) => entry.id !== portalId);
-      savePersistedFloatingPortals(windowId, next);
+      savePersistedFloatingPortals(windowId, next, { explicitUpdate: true });
       return next;
     });
     try { item.childWindow.close(); } catch {}
@@ -661,7 +666,7 @@ const handleCloseFloatingPortal = useCallback((portalId: string) => {
     dockingBackIdsRef.current.add(portalId);
     setFloatingPortals((prev) => {
       const next = prev.filter((entry) => entry.id !== portalId);
-      (!isWindowUnloadingRef.current) && savePersistedFloatingPortals(windowId, next);
+      (!isWindowUnloadingRef.current) && savePersistedFloatingPortals(windowId, next, { explicitUpdate: true });
       return next;
     });
     try { (!item.childWindow.closed) && item.childWindow.close(); } catch {}
@@ -1402,9 +1407,12 @@ const flushWorkbenchPersistence = useCallback((snapshotWorkbench: MacWorkbenchSt
           hosts: hostsRef.current,
           previousRecord,
         }));
+        const allowClearLastSession = explicitUserTabCloseRef.current;
+        explicitUserTabCloseRef.current = false;
         saveMacAppTabsLayout(windowId, snapshotWorkbench, {
           ...(isFloating ? { updateLastSession: false } : {}),
           ...(force ? { force: true } : {}),
+          ...(allowClearLastSession ? { allowClearLastSession: true } : {}),
         });
       })();
     })();
@@ -2907,6 +2915,7 @@ try {
                       aria-label={`Close ${appTab.title}`}
                       onClick={(e) => {
                         e.stopPropagation();
+                        explicitUserTabCloseRef.current = true;
                         setWorkbench((current) => closeAppTab(current, appTab.id));
                       }}
                       style={{
@@ -3647,6 +3656,7 @@ syncRelayHosts(next);
             onClick={() => {
               const targetId = appTabMenu.appTabId;
               setAppTabMenu(null);
+              explicitUserTabCloseRef.current = true;
               setWorkbench((current) => closeAppTab(current, targetId));
             }}
           >

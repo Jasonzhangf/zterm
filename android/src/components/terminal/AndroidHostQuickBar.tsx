@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState, type ReactNode, type WheelEvent } from 'react';
 import {
+  ANDROID_FULLSCREEN_THREE_BUTTON_ACTIONS,
   ANDROID_HOST_QUICK_ACTIONS,
   buildVirtualPinchPointerEvents,
   isAndroidRemoteTarget,
+  resolveAndroidFullscreenChromeMode,
   type RemoteWindowAndroidAction,
   type RemoteWindowInputEventPayload,
   type RemoteWindowStreamTargetManifest,
@@ -11,6 +13,7 @@ import {
 export interface AndroidHostQuickBarProps {
   privacyScreenOffSupported: boolean;
   privacyScreenOffActive?: boolean;
+  privacyMode?: 'power-off' | 'dim' | 'none';
   disabled?: boolean;
   onSendAndroidAction: (action: RemoteWindowAndroidAction) => void;
   onTogglePrivacyScreenOff: (nextActive: boolean) => void;
@@ -34,12 +37,16 @@ const quickBarButtonStyle = {
 export function AndroidHostQuickBar({
   privacyScreenOffSupported,
   privacyScreenOffActive = false,
+  privacyMode = 'none',
   disabled = false,
   onSendAndroidAction,
   onTogglePrivacyScreenOff,
   onOpenUnlockCard,
 }: AndroidHostQuickBarProps) {
   const privacyDisabled = disabled || !privacyScreenOffSupported;
+  const privacyLabel = privacyScreenOffActive
+    ? (privacyMode === 'dim' ? '调暗防窥中' : '熄屏防窥中')
+    : '熄屏/调暗';
 
   return (
     <div
@@ -78,8 +85,8 @@ export function AndroidHostQuickBar({
       <button
         type="button"
         data-testid="android-privacy-toggle"
-        aria-label={privacyScreenOffSupported ? '熄屏防窥' : '当前档位不支持熄屏防窥'}
-        title={privacyScreenOffSupported ? '熄屏防窥' : '当前档位不支持熄屏防窥'}
+        aria-label={privacyScreenOffSupported ? privacyLabel : '当前档位不支持熄屏防窥'}
+        title={privacyScreenOffSupported ? privacyLabel : '当前档位不支持熄屏防窥'}
         aria-pressed={privacyScreenOffSupported && privacyScreenOffActive}
         disabled={privacyDisabled}
         onClick={() => {
@@ -99,7 +106,7 @@ export function AndroidHostQuickBar({
           cursor: privacyDisabled ? 'not-allowed' : 'pointer',
         }}
       >
-        熄屏防窥
+        {privacyLabel}
       </button>
       <button
         type="button"
@@ -121,6 +128,199 @@ export function AndroidHostQuickBar({
   );
 }
 
+export interface AndroidThreeButtonNavBarProps {
+  privacyScreenOffSupported: boolean;
+  privacyScreenOffActive?: boolean;
+  privacyMode?: 'power-off' | 'dim' | 'none';
+  disabled?: boolean;
+  onSendAndroidAction: (action: RemoteWindowAndroidAction) => void;
+  onTogglePrivacyScreenOff: (nextActive: boolean) => void;
+  onOpenUnlockCard: () => void;
+  onExitFullscreen?: () => void;
+}
+
+export function AndroidThreeButtonNavBar({
+  privacyScreenOffSupported,
+  privacyScreenOffActive = false,
+  privacyMode = 'none',
+  disabled = false,
+  onSendAndroidAction,
+  onTogglePrivacyScreenOff,
+  onOpenUnlockCard,
+  onExitFullscreen,
+}: AndroidThreeButtonNavBarProps) {
+  const [moreOpen, setMoreOpen] = useState(false);
+  const extraActions = ANDROID_HOST_QUICK_ACTIONS.filter(
+    (item) => item.action !== 'back' && item.action !== 'home' && item.action !== 'recents',
+  );
+  const privacyLabel = privacyScreenOffActive
+    ? (privacyMode === 'dim' ? '恢复亮度' : '恢复亮屏')
+    : '熄屏/调暗';
+
+  return (
+    <div
+      data-testid="android-three-button-nav-bar"
+      role="navigation"
+      aria-label="远程 Android 三大金刚导航栏"
+      style={{
+        position: 'fixed',
+        left: 0,
+        right: 0,
+        bottom: 0,
+        paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+        backgroundColor: 'rgba(2, 6, 23, 0.88)',
+        borderTop: '1px solid rgba(148, 163, 184, 0.2)',
+        backdropFilter: 'blur(12px)',
+        zIndex: 10015,
+      }}
+    >
+      {moreOpen ? (
+        <div
+          data-testid="android-three-button-more-menu"
+          role="menu"
+          style={{
+            position: 'absolute',
+            right: 12,
+            bottom: 'calc(100% + 8px)',
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 6,
+            maxWidth: 'min(320px, calc(100vw - 24px))',
+            padding: 10,
+            borderRadius: 14,
+            border: '1px solid rgba(148, 163, 184, 0.3)',
+            backgroundColor: 'rgba(15, 23, 42, 0.96)',
+            boxShadow: '0 10px 28px rgba(0, 0, 0, 0.48)',
+          }}
+        >
+          {extraActions.map((item) => (
+            <button
+              key={item.action}
+              type="button"
+              role="menuitem"
+              data-testid={`android-nav-more-${item.action}`}
+              disabled={disabled}
+              onClick={() => {
+                setMoreOpen(false);
+                onSendAndroidAction(item.action);
+              }}
+              style={{
+                ...quickBarButtonStyle,
+                opacity: disabled ? 0.5 : 1,
+              }}
+            >
+              {item.shortLabel}
+            </button>
+          ))}
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="android-nav-more-privacy"
+            disabled={disabled || !privacyScreenOffSupported}
+            onClick={() => {
+              setMoreOpen(false);
+              onTogglePrivacyScreenOff(!privacyScreenOffActive);
+            }}
+            style={{
+              ...quickBarButtonStyle,
+              borderColor: privacyScreenOffActive ? 'rgba(34, 197, 94, 0.6)' : 'rgba(148, 163, 184, 0.3)',
+              opacity: disabled || !privacyScreenOffSupported ? 0.45 : 1,
+            }}
+          >
+            {privacyLabel}
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="android-nav-more-unlock"
+            disabled={disabled}
+            onClick={() => {
+              setMoreOpen(false);
+              onOpenUnlockCard();
+            }}
+            style={{
+              ...quickBarButtonStyle,
+              borderColor: 'rgba(56, 189, 248, 0.45)',
+              opacity: disabled ? 0.5 : 1,
+            }}
+          >
+            解锁
+          </button>
+          {onExitFullscreen ? (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="android-nav-more-exit-fullscreen"
+              onClick={() => {
+                setMoreOpen(false);
+                onExitFullscreen();
+              }}
+              style={{
+                ...quickBarButtonStyle,
+                borderColor: 'rgba(248, 113, 113, 0.45)',
+                color: '#fecaca',
+              }}
+            >
+              退出全屏
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+          alignItems: 'center',
+          height: 46,
+        }}
+      >
+        {ANDROID_FULLSCREEN_THREE_BUTTON_ACTIONS.map((item) => (
+          <button
+            key={item.action}
+            type="button"
+            data-testid={`android-nav-${item.action}`}
+            aria-label={item.label}
+            title={item.label}
+            disabled={disabled}
+            onClick={() => onSendAndroidAction(item.action)}
+            style={{
+              height: '100%',
+              border: 'none',
+              background: 'transparent',
+              color: '#f1f5f9',
+              fontSize: 18,
+              fontWeight: 500,
+              cursor: disabled ? 'not-allowed' : 'pointer',
+              opacity: disabled ? 0.45 : 1,
+            }}
+          >
+            {item.symbol}
+          </button>
+        ))}
+        <button
+          type="button"
+          data-testid="android-nav-more"
+          aria-label="更多操作"
+          title="更多操作"
+          aria-expanded={moreOpen}
+          onClick={() => setMoreOpen((prev) => !prev)}
+          style={{
+            height: '100%',
+            border: 'none',
+            background: moreOpen ? 'rgba(56, 189, 248, 0.16)' : 'transparent',
+            color: '#f1f5f9',
+            fontSize: 18,
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          ⋯
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export interface UseAndroidHostOverlayControlsOptions {
   target: RemoteWindowStreamTargetManifest | null;
   streamId: string | null;
@@ -128,6 +328,8 @@ export interface UseAndroidHostOverlayControlsOptions {
   interactionEnabled: boolean;
   inputAuthorized: boolean;
   pipActive: boolean;
+  immersiveFullscreen?: boolean;
+  onExitFullscreen?: () => void;
   dispatchEvents: (events: Array<RemoteWindowInputEventPayload['event']>) => boolean | Promise<unknown> | void;
   sendStageControl?: (
     sessionId: string,
@@ -151,20 +353,29 @@ export function useAndroidHostOverlayControls({
   interactionEnabled,
   inputAuthorized,
   pipActive,
+  immersiveFullscreen = false,
+  onExitFullscreen,
   dispatchEvents,
   sendStageControl,
   onOpenUnlock,
   onFallbackWheel,
 }: UseAndroidHostOverlayControlsOptions): {
+  isAndroidTarget: boolean;
   quickBarNode: ReactNode;
+  handleSendAndroidAction: (action: RemoteWindowAndroidAction) => void;
   handleWheel: (event: WheelEvent<HTMLDivElement>) => void;
 } {
   const isAndroidTarget = isAndroidRemoteTarget(target);
   const [privacyActive, setPrivacyActive] = useState(false);
-  const privacySupported = isAndroidTarget && target?.capture.source === 'AndroidSurfaceControl';
+  const [privacyMode, setPrivacyMode] = useState<'power-off' | 'dim' | 'none'>('none');
+  const privacySupported = isAndroidTarget && (
+    target?.capture.source === 'AndroidSurfaceControl'
+    || target?.capture.source === 'AndroidMediaProjection'
+  );
 
   useEffect(() => {
     setPrivacyActive(false);
+    setPrivacyMode('none');
   }, [streamId]);
 
   const handleSendAndroidAction = useCallback((action: RemoteWindowAndroidAction) => {
@@ -179,13 +390,14 @@ export function useAndroidHostOverlayControls({
       return;
     }
     setPrivacyActive(nextActive);
+    setPrivacyMode(nextActive ? (target?.capture.source === 'AndroidSurfaceControl' ? 'power-off' : 'dim') : 'none');
     sendStageControl(sessionId, 'remote-window-host-privacy-set', {
       requestId: `android-privacy-${Date.now()}`,
       privacyScreen: nextActive,
       enabled: nextActive,
       active: nextActive,
     });
-  }, [isAndroidTarget, privacySupported, sendStageControl, sessionId]);
+  }, [isAndroidTarget, privacySupported, sendStageControl, sessionId, target?.capture.source]);
 
   const handleOpenUnlock = useCallback(() => {
     if (!isAndroidTarget) {
@@ -222,10 +434,28 @@ export function useAndroidHostOverlayControls({
     onFallbackWheel(event);
   }, [dispatchEvents, inputAuthorized, interactionEnabled, isAndroidTarget, onFallbackWheel]);
 
-  const quickBarNode = isAndroidTarget && !pipActive ? (
+  const chromeMode = resolveAndroidFullscreenChromeMode({
+    isAndroidTarget,
+    immersiveFullscreen,
+    pipActive,
+  });
+
+  const quickBarNode = chromeMode === 'immersive-three-button' ? (
+    <AndroidThreeButtonNavBar
+      privacyScreenOffSupported={privacySupported}
+      privacyScreenOffActive={privacyActive}
+      privacyMode={privacyMode}
+      disabled={!interactionEnabled || !inputAuthorized}
+      onSendAndroidAction={handleSendAndroidAction}
+      onTogglePrivacyScreenOff={handleTogglePrivacy}
+      onOpenUnlockCard={handleOpenUnlock}
+      onExitFullscreen={onExitFullscreen}
+    />
+  ) : chromeMode === 'standard-quickbar' ? (
     <AndroidHostQuickBar
       privacyScreenOffSupported={privacySupported}
       privacyScreenOffActive={privacyActive}
+      privacyMode={privacyMode}
       disabled={!interactionEnabled || !inputAuthorized}
       onSendAndroidAction={handleSendAndroidAction}
       onTogglePrivacyScreenOff={handleTogglePrivacy}
@@ -233,5 +463,5 @@ export function useAndroidHostOverlayControls({
     />
   ) : null;
 
-  return { quickBarNode, handleWheel };
+  return { isAndroidTarget, quickBarNode, handleSendAndroidAction, handleWheel };
 }

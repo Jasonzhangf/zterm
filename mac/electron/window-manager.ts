@@ -1343,18 +1343,19 @@ void window.loadFile(target.filePath!, { query: target.query });
           updateRecord(windowId, { collapsed: false, fullScreen: true, lastFocusedAt: now() });
         })() : (() => {
           ((explicitBounds && window.setBounds) ? (() => {
+            const visibleWorkArea = (options.resolveDisplayContextForWindow?.(window, records.get(windowId)) ?? {
+              displayId: null,
+              displayLabel: '当前屏幕',
+              workArea: { x: 0, y: 0, width: 1440, height: 900 },
+            }).workArea;
             const readyBounds = isFloating && restoredRecord?.floatingOrb
               && (explicitBounds.width < 320 || explicitBounds.height < 220)
               ? computeFloatingWindowBounds({
-                  workArea: (options.resolveDisplayContextForWindow?.(window, records.get(windowId)) ?? {
-                    displayId: null,
-                    displayLabel: '当前屏幕',
-                    workArea: { x: 0, y: 0, width: 1440, height: 900 },
-                  }).workArea,
+                  workArea: visibleWorkArea,
                   aspectRatio: floatingRatio ?? DEFAULT_FLOATING_ASPECT,
                   chromeHeight: floatingChromeHeight,
                 })
-              : explicitBounds;
+              : clampBoundsOntoVisibleDisplay(explicitBounds, visibleWorkArea);
             window.setBounds(readyBounds);
           })() : (() => { ((!isFloating) ? (() => {
             window.maximize();
@@ -2111,6 +2112,27 @@ return true;
       pendingPortalSpecs.clear();
     },
   };
+}
+
+export function clampBoundsOntoVisibleDisplay(bounds: Rectangle, workArea: Rectangle): Rectangle {
+  const safeW = Math.max(320, Math.min(bounds.width || workArea.width, workArea.width));
+  const safeH = Math.max(220, Math.min(bounds.height || workArea.height, workArea.height));
+  const overlapX = Math.min(bounds.x + bounds.width, workArea.x + workArea.width) - Math.max(bounds.x, workArea.x);
+  const overlapY = Math.min(bounds.y + bounds.height, workArea.y + workArea.height) - Math.max(bounds.y, workArea.y);
+  const visible = overlapX >= 120 && overlapY >= 80;
+  return visible
+    ? {
+        x: Math.round(bounds.x),
+        y: Math.round(bounds.y),
+        width: Math.round(safeW),
+        height: Math.round(safeH),
+      }
+    : {
+        x: Math.round(workArea.x + Math.max(0, (workArea.width - safeW) / 2)),
+        y: Math.round(workArea.y + Math.max(0, (workArea.height - safeH) / 2)),
+        width: Math.round(safeW),
+        height: Math.round(safeH),
+      };
 }
 
 export function resolveDefaultRendererIndexPath(electronDirname: string) {

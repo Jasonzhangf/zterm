@@ -752,10 +752,12 @@ const [hostMuteLocalAudio, setHostMuteLocalAudio] = useState<boolean>(true);
 const [androidPrivacySupportedOverride, setAndroidPrivacySupportedOverride] = useState<boolean | null>(null);
 const [androidPrivacyActive, setAndroidPrivacyActive] = useState<boolean>(false);
 const [androidUnlockOpen, setAndroidUnlockOpen] = useState<boolean>(false);
+const [androidPrivacyMode, setAndroidPrivacyMode] = useState<'power-off' | 'dim' | 'none'>('none');
 const [androidUnlockStatus, setAndroidUnlockStatus] = useState<MacAndroidUnlockStatus | null>(null);
 useEffect(() => {
     setAndroidPrivacySupportedOverride(null);
     setAndroidPrivacyActive(false);
+    setAndroidPrivacyMode('none');
     setAndroidUnlockOpen(false);
     setAndroidUnlockStatus(null);
   }, [snapshot.activeTarget?.streamTargetId]);
@@ -773,7 +775,7 @@ return (!transport?.onServerMessage) ? (() => { return undefined; })() : (() => 
 return transport.onServerMessage((msg) => {
 const typed = msg as {
   type?: string;
-  payload?: { privacyScreen?: boolean; muteLocalAudio?: boolean; supported?: boolean; active?: boolean };
+  payload?: { privacyScreen?: boolean; muteLocalAudio?: boolean; supported?: boolean; active?: boolean; mode?: 'power-off' | 'dim' | 'none' };
 };
 applyMacAndroidUnlockMessage(typed as { type?: string; payload?: Record<string, unknown> }, setAndroidUnlockStatus);
 return (typed.type !== 'remote-window-host-privacy-state' || !typed.payload) ? (() => { return; })() : (() => {
@@ -786,6 +788,7 @@ return (typed.type !== 'remote-window-host-privacy-state' || !typed.payload) ? (
 applyMacAndroidPrivacyState(typed.payload, {
   setSupported: setAndroidPrivacySupportedOverride,
   setActive: setAndroidPrivacyActive,
+  setMode: setAndroidPrivacyMode,
 });
 })();
 });
@@ -2572,6 +2575,7 @@ const renderAndroidQuickBar = () => (
     disabled={snapshot.phase !== 'streaming' || inputLockedByMode}
     privacyScreenOffSupported={androidPrivacySupported}
     privacyScreenOffActive={androidPrivacyActive}
+    privacyMode={androidPrivacyMode}
     transport={transport}
     unlockOpen={androidUnlockOpen}
     unlockStatus={androidUnlockStatus}

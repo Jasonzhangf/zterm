@@ -63,7 +63,7 @@ describe('MacAndroidHostQuickBar', () => {
 
     const toggle = getByTestId('mac-android-privacy-toggle');
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
-    expect(toggle.textContent).toBe('熄屏防窥');
+    expect(toggle.textContent).toBe('熄屏/调暗');
     fireEvent.click(toggle);
     expect(onTogglePrivacyScreenOff).toHaveBeenCalledTimes(1);
 
@@ -78,6 +78,17 @@ describe('MacAndroidHostQuickBar', () => {
     const activeToggle = getByTestId('mac-android-privacy-toggle');
     expect(activeToggle.getAttribute('aria-pressed')).toBe('true');
     expect(activeToggle.textContent).toBe('熄屏防窥中');
+
+    rerender(
+      <MacAndroidHostQuickBar
+        {...baseProps}
+        privacyScreenOffSupported
+        privacyScreenOffActive
+        privacyMode="dim"
+      />,
+    );
+
+    expect(getByTestId('mac-android-privacy-toggle').textContent).toBe('调暗防窥中');
   });
 
   it('triggers unlock card callback and respects disabled state', () => {

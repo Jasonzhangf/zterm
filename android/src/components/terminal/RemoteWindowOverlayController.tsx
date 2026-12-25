@@ -236,7 +236,16 @@ return initialRemoteWindowOverlayState;
   const [pinchToFullscreenMode, setPinchToFullscreenMode] = useState<boolean>(() => readRemoteWindowPinchToFullscreenMode());
   const [immersiveFullscreen, setImmersiveFullscreen] = useState(false);
   const exitImmersive = useCallback(() => setImmersiveFullscreen(false), []);
-  useRemoteWindowImmersiveFullscreen(immersiveFullscreen, exitImmersive);
+  const androidBackHandlerRef = useRef<(() => void) | null>(null);
+  const onRemoteAndroidBack = useCallback(() => { androidBackHandlerRef.current?.(); }, []);
+  const isLockedAndroidTarget = state.phase === 'targetLocked' && (
+    state.target.videoTarget.kind === 'android-display'
+    || state.target.capture.coordinateSpace === 'android-display-px'
+  );
+  useRemoteWindowImmersiveFullscreen(immersiveFullscreen, exitImmersive, {
+    isAndroidRemoteTarget: isLockedAndroidTarget,
+    onRemoteAndroidBack,
+  });
   useEffect(() => { const a = remoteGameModeSignalChannel.subscribe(setGameMode); const b = remotePinchToFullscreenSignalChannel.subscribe(setPinchToFullscreenMode); return () => { a(); b(); }; }, []);
   const virtualControlsCursorActive = useVirtualControlsNeedsCursor();
   const [remoteTextInputFocusNonce, setRemoteTextInputFocusNonce] = useState(0);
@@ -1288,7 +1297,9 @@ return browserOnly ? candidates.filter(isRemoteWindowBrowserTarget) : candidates
           ? { testId: 'remote-window-atlas-focus-error', title: '窗口切换失败', detail: dualStreamSwitch.error.message }
           : null
     : null;
-  const androidHost = useAndroidHostOverlayControls({ target: state.phase === 'targetLocked' ? state.target : null, streamId: currentLockedStreamId, sessionId: activeSessionId, interactionEnabled: remoteWindowInteractionEnabled, inputAuthorized: authority.input, pipActive, dispatchEvents: dispatchRemoteWindowInputEvents, sendStageControl, onOpenUnlock: handleUnlockRequired, onFallbackWheel: handleVideoSurfaceWheel }); const lockedVideoGroupContent = state.phase === 'targetLocked' ? (
+  const androidHost = useAndroidHostOverlayControls({ target: state.phase === 'targetLocked' ? state.target : null, streamId: currentLockedStreamId, sessionId: activeSessionId, interactionEnabled: remoteWindowInteractionEnabled, inputAuthorized: authority.input, pipActive, immersiveFullscreen, onExitFullscreen: exitImmersive, dispatchEvents: dispatchRemoteWindowInputEvents, sendStageControl, onOpenUnlock: handleUnlockRequired, onFallbackWheel: handleVideoSurfaceWheel });
+  androidBackHandlerRef.current = () => androidHost.handleSendAndroidAction('back');
+  const lockedVideoGroupContent = state.phase === 'targetLocked' ? (
     <RemoteWindowLockedVideoStage
       workspaceSplit={workspaceSplit} mode={state.mode} embedded={embedded} target={state.target} targets={state.targets}
       videoSurfaceRef={videoSurfaceRef} videoSurfaceStyle={videoSurfaceStyle}
@@ -1426,7 +1437,7 @@ touch.setPicture(action);
       data-surface-mode={renderProjection.surfaceMode}
       style={pipActive ? renderProjection.overlayContainerStyle : immersiveFullscreen ? { ...renderProjection.overlayContainerStyle, position: 'fixed', inset: 0, width: '100vw', height: '100vh', zIndex: 9999, paddingTop: 0, paddingBottom: 0, borderRadius: 0 } : workspacePane ? { ...renderProjection.overlayContainerStyle, position: 'absolute', inset: 0, width: '100%', height: '100%', paddingTop: 0, paddingBottom: 0, borderRadius: 0 } : renderProjection.overlayContainerStyle}
     >
-      {immersiveFullscreen ? <RemoteWindowImmersiveExitPill onExit={exitImmersive} /> : null}
+      {immersiveFullscreen && !isLockedAndroidTarget ? <RemoteWindowImmersiveExitPill onExit={exitImmersive} /> : null}
       {inputError ? <div role="alert" data-testid="remote-window-input-error" style={{ position: 'absolute', top: 48, left: 12, right: 12, zIndex: 120, padding: 10, background: 'var(--zterm-panel-bg)', color: 'var(--zterm-panel-text)' }}>输入失败：{inputError}</div> : null}
       {!pipActive && !immersiveFullscreen && toolbarProps && (workspacePane
         ? <WorkspaceToolbarBinding {...toolbarProps} ref={lockedToolbarRef} />

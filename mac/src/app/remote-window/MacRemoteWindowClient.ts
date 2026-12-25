@@ -510,6 +510,8 @@ dispatchRemoteInputOp({
   });
   private retryTimer: number | null = null;
   private heartbeatTimer: number | null = null;
+  private lastHeartbeatAckAt = 0;
+  private livenessProbeTimer: ReturnType<typeof setTimeout> | null = null;
   private standbyPc: RTCPeerConnection | null = null;
   private lastSurfaceSize: { width: number; height: number } = { width: 1920, height: 1080 };
   /** Shared receiver engine: stats folding + decode-stall recovery decisions. */
@@ -698,9 +700,53 @@ this.setSnapshot({
   private mapRoutePolicyToFsm(policy: MacRemoteWindowRoutePolicy): NetworkRouteUserPolicy {
     return MAC_ROUTE_POLICY_TO_FSM_TABLE[policy] ?? 'auto';
   }
+  private clearLivenessProbeTimer() {
+    this.livenessProbeTimer !== null && clearTimeout(this.livenessProbeTimer);
+    this.livenessProbeTimer = null;
+  }
+  private rebuildStaleStream(target: RemoteWindowStreamTargetManifest) {
+    this.recordHistory('mode', '远端 daemon 已重启或旧流无响应，重建视频流');
+    this.closePeerTransport();
+    this.startStream(target, this.lastSurfaceSize, {
+      takeover: true,
+      retry: true,
+      preserveAutoRouteOverride: true,
+    });
+  }
+  private armStreamLivenessProbe(probeStreamId: string, probeTarget: RemoteWindowStreamTargetManifest) {
+    const ackBeforeProbe = this.lastHeartbeatAckAt;
+    this.transport.sendRawJson({
+      type: 'remote-window-stream-heartbeat',
+      payload: { streamId: probeStreamId, ts: Date.now() },
+    });
+    this.clearLivenessProbeTimer();
+    this.livenessProbeTimer = setTimeout(() => {
+      this.livenessProbeTimer = null;
+      const stillStale = !this.userStopped
+        && this.snapshot.phase === 'streaming'
+        && this.snapshot.streamId === probeStreamId
+        && this.lastHeartbeatAckAt === ackBeforeProbe;
+      stillStale && this.rebuildStaleStream(probeTarget);
+    }, 2500);
+  }
+  private maybeStartStreamLivenessProbe(
+    nextStatus: string | undefined,
+    wasStatus: string | undefined,
+    phase: MacRemoteWindowSessionSnapshot['phase'],
+    activeTarget: RemoteWindowStreamTargetManifest | null,
+  ) {
+    const reconnectedAfterDrop = nextStatus === 'connected'
+      && (wasStatus === 'error' || wasStatus === 'connecting')
+      && phase === 'streaming'
+      && Boolean(this.snapshot.streamId)
+      && Boolean(activeTarget)
+      && !this.userStopped;
+    reconnectedAfterDrop && this.armStreamLivenessProbe(this.snapshot.streamId!, activeTarget!);
+  }
   private clearWatchdogTimers() {
     ((this.offerWatchdogTimer !== null) ? (() => { clearTimeout(this.offerWatchdogTimer); this.offerWatchdogTimer = null; })() : undefined);
     ((this.connectingWatchdogTimer !== null) ? (() => { clearTimeout(this.connectingWatchdogTimer); this.connectingWatchdogTimer = null; })() : undefined);
+    this.clearLivenessProbeTimer();
   }
   private clearRecoveryTimers() {
     this.clearWatchdogTimers();
@@ -1049,6 +1095,7 @@ let prevStatus = this.transport.getState?.().connection?.status;
 this.unsubscribeConnection = this.transport.subscribe(() => {
 const nextStatus = this.transport.getState?.().connection?.status;
 return (nextStatus === prevStatus) ? (() => { return; })() : (() => {
+const wasStatus = prevStatus;
 prevStatus = nextStatus;
 const { phase, activeTarget } = this.snapshot;
 const recoveryPlan = MAC_RW_TRANSPORT_RECOVERY_CHIPS.run(
@@ -1080,7 +1127,7 @@ const recoveryPlan = MAC_RW_TRANSPORT_RECOVERY_CHIPS.run(
       })() : (() => { ((recoveryPlan.action === 'surface-transport-error') ? (() => {
         const err = this.transport.getState?.().connection?.error || '主机连接失败';
         this.setSnapshot({ phase: 'error', error: err });
-      })() : undefined); })()); })());
+      })() : this.maybeStartStreamLivenessProbe(nextStatus, wasStatus, phase, activeTarget)); })()); })());
 })();
 });
 })();
@@ -2183,17 +2230,17 @@ const preferredAppMatch = !streamId && targets.length > 0 && chosenGroupTargets.
               targets,
             })
           : null;
-const rememberedTarget = sourceBehavior.preferDisplayTarget || sourceBehavior.preferBrowserTarget
+const rawRememberedTarget = sourceBehavior.preferDisplayTarget || sourceBehavior.preferBrowserTarget
           ? null
           : readRememberedStreamTarget(this.hostStorageKey);
 const rememberedIsVirtualDisplay = Boolean(
-          !this.preferredTargetId
-          && rememberedTarget
+          rawRememberedTarget
           && (
-            isVirtualDisplayTargetId(rememberedTarget.streamTargetId)
-            || rememberedTarget.appBundleId === VIRTUAL_DISPLAY_BUNDLE_ID
+            isVirtualDisplayTargetId(rawRememberedTarget.streamTargetId)
+            || rawRememberedTarget.appBundleId === VIRTUAL_DISPLAY_BUNDLE_ID
           ),
         );
+const rememberedTarget = rememberedIsVirtualDisplay ? null : rawRememberedTarget;
 const displayMatch = !streamId && sourceBehavior.preferDisplayTarget
           ? resolvePreferredDisplayTarget({
               targets,
@@ -2223,13 +2270,7 @@ const nextTarget = !streamId && targets.length > 0
                     ? (activeTarget && targets.some((t) => t.streamTargetId === activeTarget.streamTargetId)
                         ? targets.find((t) => t.streamTargetId === activeTarget.streamTargetId) ?? null
                         : (preferredAppMatch ?? exactPreferredTarget ?? null))
-                    : rememberedIsVirtualDisplay && rememberedTarget
-                      ? resolvePreferredDisplayTarget({
-                          targets,
-                          preferredTargetId: rememberedTarget.streamTargetId ?? null,
-                          preferredAppBundleId: rememberedTarget.appBundleId ?? null,
-                        })
-                      : resolveStreamTargetSelectionDecision({
+                    : resolveStreamTargetSelectionDecision({
                           targets,
                           activeTargetId: activeTarget?.streamTargetId
                             ?? preferredAppMatch?.streamTargetId
@@ -2603,6 +2644,13 @@ this.setSnapshot({
 },
     },
     {
+      on: 'remote-window-stream-heartbeat-ack',
+      handle: () => {
+        this.lastHeartbeatAckAt = Date.now();
+        this.clearLivenessProbeTimer();
+      },
+    },
+    {
       on: 'remote-window-launch-result',
       handle: (typed) => {
         ((typed.payload?.status === 'launched') ? (() => {
@@ -2728,7 +2776,7 @@ this.recordHistory('error', displayMessage);
 return;
 })();
 })() : (() => {
-const fallbackActions: Record<'log-mode' | 'ignore' | 'log-error' | 'recover', () => void> = {
+const fallbackActions: Record<'log-mode' | 'ignore' | 'log-error' | 'recover' | 'recover-stale-stream', () => void> = {
   'log-mode': () => { this.recordHistory('mode', message); },
   ignore: () => {},
   'log-error': () => { this.recordHistory('error', message); },
@@ -2736,8 +2784,15 @@ const fallbackActions: Record<'log-mode' | 'ignore' | 'log-error' | 'recover', (
     this.recordHistory('error', message);
     this.scheduleSilentRecovery(message);
   },
+  'recover-stale-stream': () => {
+    this.recordHistory('mode', `远端视频流已失效 (${errCode})，自动重建连接`);
+    this.closePeerTransport();
+    this.scheduleSilentRecovery(message);
+  },
 };
-const fallbackAction: keyof typeof fallbackActions = NON_FATAL_REMOTE_WINDOW_ERROR_CODES.has(errCode)
+const fallbackAction: keyof typeof fallbackActions = (errCode === 'stream_not_found' || errCode === 'stream_closed') && this.snapshot.phase === 'streaming'
+  ? 'recover-stale-stream'
+  : NON_FATAL_REMOTE_WINDOW_ERROR_CODES.has(errCode)
   ? 'log-mode'
   : errStreamId && this.snapshot.streamId && errStreamId !== this.snapshot.streamId
     ? 'ignore'
@@ -2951,7 +3006,15 @@ return (this.userStopped) ? (() => { return; })() : (() => {
 this.startRequestId = null;
 this.ensureTransportRecoveryListener();
 this.clearWatchdogTimers();
-((!this.snapshot.mediaStream) ? (() => {
+const peerDeadForRecovery = Boolean(
+  this.pc
+  && (
+    this.pc.iceConnectionState === 'disconnected'
+    || this.pc.iceConnectionState === 'failed'
+    || this.pc.iceConnectionState === 'closed'
+  ),
+);
+((!this.snapshot.mediaStream || peerDeadForRecovery || options?.cause === 'control-drop') ? (() => {
       this.closePeerTransport();
     })() : undefined);
 const target = this.snapshot.activeTarget;

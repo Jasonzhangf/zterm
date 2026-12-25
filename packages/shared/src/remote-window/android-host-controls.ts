@@ -70,11 +70,60 @@ export const ANDROID_HOST_QUICK_ACTIONS: readonly AndroidHostQuickActionDescript
   Object.freeze({ action: 'notifications', label: '通知栏', shortLabel: '通知', group: 'system' }),
   Object.freeze({ action: 'quick-settings', label: '快捷设置', shortLabel: '快捷', group: 'system' }),
   Object.freeze({ action: 'lock', label: '锁屏', shortLabel: '锁屏', group: 'device' }),
+  Object.freeze({ action: 'wake', label: '唤醒', shortLabel: '唤醒', group: 'device' }),
   Object.freeze({ action: 'power', label: '电源', shortLabel: '电源', group: 'device' }),
   Object.freeze({ action: 'volume-up', label: '音量+', shortLabel: '音量+', group: 'device' }),
   Object.freeze({ action: 'volume-down', label: '音量-', shortLabel: '音量-', group: 'device' }),
   Object.freeze({ action: 'rotate', label: '旋转', shortLabel: '旋转', group: 'device' }),
 ]);
+
+export interface AndroidFullscreenNavActionDescriptor {
+  readonly action: 'back' | 'home' | 'recents';
+  readonly label: string;
+  readonly symbol: string;
+}
+
+export const ANDROID_FULLSCREEN_THREE_BUTTON_ACTIONS: readonly AndroidFullscreenNavActionDescriptor[] = Object.freeze([
+  Object.freeze({ action: 'back', label: '返回', symbol: '◁' }),
+  Object.freeze({ action: 'home', label: '主页', symbol: '○' }),
+  Object.freeze({ action: 'recents', label: '多任务', symbol: '□' }),
+]);
+
+export type AndroidFullscreenChromeMode = 'immersive-three-button' | 'standard-quickbar' | 'none';
+
+export interface AndroidFullscreenChromeModeRow {
+  readonly isAndroidTarget: boolean;
+  readonly pipActive: boolean | null;
+  readonly immersiveFullscreen: boolean | null;
+  readonly chromeMode: AndroidFullscreenChromeMode;
+}
+
+// @table:decisions module=android_host_controls object=AndroidFullscreenChromeMode
+export const ANDROID_FULLSCREEN_CHROME_MODE_TABLE: readonly AndroidFullscreenChromeModeRow[] = Object.freeze([
+  { isAndroidTarget: false, pipActive: null, immersiveFullscreen: null, chromeMode: 'none' },
+  { isAndroidTarget: true, pipActive: true, immersiveFullscreen: null, chromeMode: 'none' },
+  { isAndroidTarget: true, pipActive: false, immersiveFullscreen: true, chromeMode: 'immersive-three-button' },
+  { isAndroidTarget: true, pipActive: false, immersiveFullscreen: false, chromeMode: 'standard-quickbar' },
+]);
+
+/**
+ * Resolves which Android host control chrome should be rendered for the current surface state.
+ */
+export function resolveAndroidFullscreenChromeMode(
+  input: {
+    readonly isAndroidTarget: boolean;
+    readonly immersiveFullscreen: boolean;
+    readonly pipActive: boolean;
+  },
+  table: readonly AndroidFullscreenChromeModeRow[] = ANDROID_FULLSCREEN_CHROME_MODE_TABLE,
+): AndroidFullscreenChromeMode {
+  const matched = table.find((row) =>
+    row.isAndroidTarget === input.isAndroidTarget
+    && (row.pipActive === null || row.pipActive === input.pipActive)
+    && (row.immersiveFullscreen === null || row.immersiveFullscreen === input.immersiveFullscreen),
+  );
+  return matched?.chromeMode ?? 'none';
+}
 
 const ANDROID_VIDEO_TARGET_KIND_TABLE: Readonly<Record<string, boolean>> = Object.freeze({
   'android-display': true,

@@ -1,6 +1,12 @@
 package com.zterm.android;
 
+import android.graphics.Rect;
+import android.hardware.display.VirtualDisplay;
 import android.hardware.input.InputManager;
+import android.media.MediaCodec;
+import android.media.MediaCodecInfo;
+import android.media.MediaFormat;
+import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Process;
 import android.os.SystemClock;
@@ -8,11 +14,14 @@ import android.view.InputEvent;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.Surface;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.io.StringReader;
@@ -20,6 +29,7 @@ import java.lang.reflect.Method;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Arrays;
@@ -32,6 +42,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -50,6 +61,10 @@ import org.xmlpull.v1.XmlPullParserFactory;
  */
 public final class AndroidShellWorkerMain {
     static final int DEFAULT_PORT = 41973;
+    static final byte H264_FRAME_MAGIC = 0x5A;
+    static final byte H264_FLAG_CONFIG = 0x01;
+    static final byte H264_FLAG_KEYFRAME = 0x02;
+    static final int H264_HEADER_BYTES = 16;
     private static final int POWER_MODE_OFF = 0;
     private static final int POWER_MODE_NORMAL = 2;
 
@@ -61,6 +76,7 @@ public final class AndroidShellWorkerMain {
         map.put("home", KeyEvent.KEYCODE_HOME);
         map.put("recents", KeyEvent.KEYCODE_APP_SWITCH);
         map.put("power", KeyEvent.KEYCODE_POWER);
+        map.put("wake", KeyEvent.KEYCODE_WAKEUP);
         map.put("lock", KeyEvent.KEYCODE_SLEEP);
         map.put("volume-up", KeyEvent.KEYCODE_VOLUME_UP);
         map.put("volume-down", KeyEvent.KEYCODE_VOLUME_DOWN);
@@ -84,8 +100,133 @@ public final class AndroidShellWorkerMain {
     private final WorkerArgs args;
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean privacyActive = new AtomicBoolean(false);
+    private final AtomicReference<String> privacyMode = new AtomicReference<>("none");
+    private final AtomicReference<ActiveH264Stream> activeH264Stream = new AtomicReference<>(null);
+    private final Object brightnessLock = new Object();
+    private String savedBrightnessMode = null;
+    private String savedBrightness = null;
     private ServerSocket serverSocket;
     private ExecutorService executor;
+
+    static final class H264FrameHeader {
+        final byte flags;
+        final int payloadLength;
+        final long ptsUs;
+
+        H264FrameHeader(byte flags, int payloadLength, long ptsUs) {
+            this.flags = flags;
+            this.payloadLength = payloadLength;
+            this.ptsUs = ptsUs;
+        }
+    }
+
+    static byte[] encodeH264FrameHeader(byte flags, int payloadLength, long ptsUs) {
+        ByteBuffer buf = ByteBuffer.allocate(H264_HEADER_BYTES);
+        buf.put(H264_FRAME_MAGIC);
+        buf.put(flags);
+        buf.putShort((short) 0);
+        buf.putInt(Math.max(0, payloadLength));
+        buf.putLong(ptsUs);
+        return buf.array();
+    }
+
+    static H264FrameHeader parseH264FrameHeader(byte[] header) {
+        if (header == null || header.length < H264_HEADER_BYTES || header[0] != H264_FRAME_MAGIC) {
+            return null;
+        }
+        ByteBuffer buf = ByteBuffer.wrap(header, 0, H264_HEADER_BYTES);
+        buf.get(); // magic
+        byte flags = buf.get();
+        buf.getShort(); // reserved
+        int payloadLength = buf.getInt();
+        long ptsUs = buf.getLong();
+        if (payloadLength < 0) {
+            return null;
+        }
+        return new H264FrameHeader(flags, payloadLength, ptsUs);
+    }
+
+    private interface MirrorDisplayHandle {
+        void release();
+    }
+
+    private static final class ActiveH264Stream {
+        final AtomicBoolean stopRequested = new AtomicBoolean(false);
+        volatile MediaCodec codec;
+        volatile Surface inputSurface;
+        volatile MirrorDisplayHandle mirrorDisplay;
+        volatile Socket socket;
+
+        void requestStop() {
+            stopRequested.set(true);
+            Socket s = socket;
+            if (s != null) {
+                try {
+                    s.close();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+
+        void requestKeyframe() {
+            MediaCodec c = codec;
+            if (c == null || stopRequested.get()) {
+                return;
+            }
+            try {
+                Bundle params = new Bundle();
+                params.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
+                c.setParameters(params);
+            } catch (Throwable ignored) {
+            }
+        }
+
+        void setBitrateBps(int bitrateBps) {
+            MediaCodec c = codec;
+            if (c == null || stopRequested.get() || bitrateBps <= 0) {
+                return;
+            }
+            try {
+                int clamped = Math.max(500_000, Math.min(20_000_000, bitrateBps));
+                Bundle params = new Bundle();
+                params.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, clamped);
+                c.setParameters(params);
+            } catch (Throwable ignored) {
+            }
+        }
+
+        void cleanup() {
+            stopRequested.set(true);
+            MirrorDisplayHandle md = mirrorDisplay;
+            mirrorDisplay = null;
+            if (md != null) {
+                try {
+                    md.release();
+                } catch (Throwable ignored) {
+                }
+            }
+            MediaCodec c = codec;
+            codec = null;
+            if (c != null) {
+                try {
+                    c.stop();
+                } catch (Throwable ignored) {
+                }
+                try {
+                    c.release();
+                } catch (Throwable ignored) {
+                }
+            }
+            Surface surf = inputSurface;
+            inputSurface = null;
+            if (surf != null) {
+                try {
+                    surf.release();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
 
     AndroidShellWorkerMain(WorkerArgs args) {
         this.args = args;
@@ -355,6 +496,12 @@ public final class AndroidShellWorkerMain {
 
     void stop() {
         running.set(false);
+        ActiveH264Stream stream = activeH264Stream.getAndSet(null);
+        if (stream != null) {
+            stream.requestStop();
+            stream.cleanup();
+        }
+        restoreBrightnessIfSaved();
         ServerSocket ss = serverSocket;
         serverSocket = null;
         if (ss != null) {
@@ -393,18 +540,30 @@ public final class AndroidShellWorkerMain {
     private void handleClient(Socket socket, RequestHandler handler) {
         try (Socket s = socket;
              BufferedReader reader = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
-             PrintWriter writer = new PrintWriter(new OutputStreamWriter(s.getOutputStream(), StandardCharsets.UTF_8), true)) {
+             OutputStream rawOut = s.getOutputStream();
+             PrintWriter writer = new PrintWriter(new OutputStreamWriter(rawOut, StandardCharsets.UTF_8), true)) {
             String line;
             while ((line = reader.readLine()) != null) {
+                JSONObject req;
+                try {
+                    req = new JSONObject(line);
+                } catch (Throwable error) {
+                    writer.println(new JSONObject().put("ok", false).put("error", String.valueOf(error.getMessage())).toString());
+                    continue;
+                }
+                String token = req.optString("token", "");
+                if (!tokensEqualConstantTime(args.token, token)) {
+                    writer.println(new JSONObject().put("ok", false).put("error", "unauthorized").toString());
+                    continue;
+                }
+                String cmd = req.optString("cmd", "").trim().toLowerCase(Locale.ROOT);
+                if ("start_h264_stream".equals(cmd)) {
+                    handleStartH264Stream(s, rawOut, writer, req);
+                    return;
+                }
                 JSONObject response;
                 try {
-                    JSONObject req = new JSONObject(line);
-                    String token = req.optString("token", "");
-                    if (!tokensEqualConstantTime(args.token, token)) {
-                        response = new JSONObject().put("ok", false).put("error", "unauthorized");
-                    } else {
-                        response = handler.handle(req);
-                    }
+                    response = handler.handle(req);
                 } catch (Throwable error) {
                     response = new JSONObject().put("ok", false).put("error", String.valueOf(error.getMessage()));
                 }
@@ -418,25 +577,291 @@ public final class AndroidShellWorkerMain {
         }
     }
 
+    private void handleStartH264Stream(Socket socket, OutputStream rawOut, PrintWriter writer, JSONObject req) {
+        int reqW = req.optInt("width", 1080);
+        int reqH = req.optInt("height", 2340);
+        int width = Math.max(160, Math.min(2400, reqW & ~15));
+        int height = Math.max(160, Math.min(2640, reqH & ~15));
+        int fps = Math.max(15, Math.min(60, req.optInt("fps", 60)));
+        int bitrateBps = Math.max(2_000_000, Math.min(16_000_000, req.optInt("bitrateBps", 6_000_000)));
+
+        ActiveH264Stream prev = activeH264Stream.getAndSet(null);
+        if (prev != null) {
+            prev.requestStop();
+            prev.cleanup();
+        }
+
+        ActiveH264Stream stream = new ActiveH264Stream();
+        stream.socket = socket;
+        activeH264Stream.set(stream);
+        MediaCodec codec = null;
+        Surface inputSurface = null;
+        MirrorDisplayHandle mirrorDisplay = null;
+        try {
+            socket.setSoTimeout(0);
+            socket.setTcpNoDelay(true);
+            codec = configureAvcEncoder(width, height, fps, bitrateBps);
+            inputSurface = codec.createInputSurface();
+            mirrorDisplay = createMirrorDisplay("zterm-screen", width, height, inputSurface);
+            if (mirrorDisplay == null) {
+                throw new IOException("mirror_display_unavailable");
+            }
+            codec.start();
+            stream.codec = codec;
+            stream.inputSurface = inputSurface;
+            stream.mirrorDisplay = mirrorDisplay;
+
+            JSONObject ack = new JSONObject()
+                .put("ok", true)
+                .put("streaming", true)
+                .put("width", width)
+                .put("height", height)
+                .put("fps", fps)
+                .put("bitrateBps", bitrateBps)
+                .put("codec", "H264");
+            writer.println(ack.toString());
+            writer.flush();
+
+            DataOutputStream dataOut = new DataOutputStream(rawOut);
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            while (running.get() && !stream.stopRequested.get() && !socket.isClosed()) {
+                int outIndex = codec.dequeueOutputBuffer(info, 25_000L);
+                if (outIndex >= 0) {
+                    try {
+                        ByteBuffer outBuf = codec.getOutputBuffer(outIndex);
+                        if (outBuf != null && info.size > 0) {
+                            byte flags = 0;
+                            if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                                flags |= H264_FLAG_CONFIG;
+                            }
+                            if ((info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0) {
+                                flags |= H264_FLAG_KEYFRAME;
+                            }
+                            byte[] payload = new byte[info.size];
+                            outBuf.position(info.offset);
+                            outBuf.limit(info.offset + info.size);
+                            outBuf.get(payload);
+                            byte[] header = encodeH264FrameHeader(flags, payload.length, info.presentationTimeUs);
+                            dataOut.write(header);
+                            dataOut.write(payload);
+                            dataOut.flush();
+                        }
+                    } finally {
+                        codec.releaseOutputBuffer(outIndex, false);
+                    }
+                } else if (outIndex == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                    continue;
+                }
+            }
+        } catch (Throwable error) {
+            if (!stream.stopRequested.get()) {
+                try {
+                    String err = error.getClass().getSimpleName() + ":" + String.valueOf(error.getMessage());
+                    writer.println(new JSONObject().put("ok", false).put("error", err).toString());
+                    writer.flush();
+                } catch (Throwable ignored) {
+                }
+            }
+        } finally {
+            stream.cleanup();
+            activeH264Stream.compareAndSet(stream, null);
+        }
+    }
+
+    private static MediaCodec configureAvcEncoder(int width, int height, int fps, int bitrateBps) throws IOException {
+        MediaCodec codec = MediaCodec.createEncoderByType("video/avc");
+        MediaFormat baseFormat = buildAvcFormat(width, height, fps, bitrateBps, true, true);
+        try {
+            codec.configure(baseFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            return codec;
+        } catch (Throwable firstErr) {
+            try {
+                codec.release();
+            } catch (Throwable ignored) {
+            }
+        }
+        codec = MediaCodec.createEncoderByType("video/avc");
+        MediaFormat fallbackFormat = buildAvcFormat(width, height, fps, bitrateBps, false, false);
+        codec.configure(fallbackFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+        return codec;
+    }
+
+    private static MediaFormat buildAvcFormat(
+        int width,
+        int height,
+        int fps,
+        int bitrateBps,
+        boolean withLatency,
+        boolean withBaselineProfile
+    ) {
+        MediaFormat format = MediaFormat.createVideoFormat("video/avc", width, height);
+        format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+        format.setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps);
+        format.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
+        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
+        format.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L);
+        format.setInteger(MediaFormat.KEY_PRIORITY, 0);
+        if (withLatency) {
+            format.setInteger(MediaFormat.KEY_LATENCY, 1);
+        }
+        if (withBaselineProfile) {
+            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
+            format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel41);
+        }
+        return format;
+    }
+
+    private static int[] queryPhysicalDisplaySize() {
+        try {
+            java.lang.Process proc = new ProcessBuilder("wm", "size").redirectErrorStream(true).start();
+            String out = new String(readAllBytes(proc.getInputStream()), StandardCharsets.UTF_8);
+            proc.waitFor();
+            String[] lines = out.split("\\r?\\n");
+            for (int i = lines.length - 1; i >= 0; i--) {
+                String line = lines[i].trim();
+                int colon = line.lastIndexOf(':');
+                if (colon >= 0) {
+                    String[] dims = line.substring(colon + 1).trim().split("x");
+                    if (dims.length == 2) {
+                        int w = Integer.parseInt(dims[0].trim());
+                        int h = Integer.parseInt(dims[1].trim());
+                        if (w > 0 && h > 0) {
+                            return new int[]{w, h};
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return new int[]{1080, 2400};
+    }
+
+    private static MirrorDisplayHandle createMirrorDisplay(String name, int width, int height, Surface surface) {
+        // Primary (Android 14-16): DisplayManager.createVirtualDisplay(String, int, int, int, Surface)
+        try {
+            Class<?> dmClass = Class.forName("android.hardware.display.DisplayManager");
+            Method createMethod = dmClass.getMethod("createVirtualDisplay", String.class, int.class, int.class, int.class, Surface.class);
+            Object vdObj = createMethod.invoke(null, name, width, height, 0, surface);
+            if (vdObj instanceof VirtualDisplay) {
+                VirtualDisplay vd = (VirtualDisplay) vdObj;
+                System.err.println("AndroidShellWorkerMain mirror via DisplayManager.createVirtualDisplay ok " + width + "x" + height);
+                return vd::release;
+            }
+        } catch (Throwable dmErr) {
+            System.err.println("DisplayManager.createVirtualDisplay unavailable: " + dmErr.getMessage());
+        }
+
+        // Fallback A (Android 12-16): SurfaceControl.createDisplay + Display projection transaction
+        try {
+            Class<?> scClass = Class.forName("android.view.SurfaceControl");
+            Method createDisplay = scClass.getMethod("createDisplay", String.class, boolean.class);
+            IBinder displayToken = (IBinder) createDisplay.invoke(null, name, false);
+            if (displayToken != null) {
+                int[] phys = queryPhysicalDisplaySize();
+                Rect layerRect = new Rect(0, 0, phys[0], phys[1]);
+                Rect displayRect = new Rect(0, 0, width, height);
+                Method openTx = scClass.getMethod("openTransaction");
+                Method setSurface = scClass.getMethod("setDisplaySurface", IBinder.class, Surface.class);
+                Method setProj = scClass.getMethod("setDisplayProjection", IBinder.class, int.class, Rect.class, Rect.class);
+                Method setLayerStack = scClass.getMethod("setDisplayLayerStack", IBinder.class, int.class);
+                Method closeTx = scClass.getMethod("closeTransaction");
+                Method destroyDisplay = scClass.getMethod("destroyDisplay", IBinder.class);
+                openTx.invoke(null);
+                try {
+                    setSurface.invoke(null, displayToken, surface);
+                    setProj.invoke(null, displayToken, 0, layerRect, displayRect);
+                    setLayerStack.invoke(null, displayToken, 0);
+                } finally {
+                    closeTx.invoke(null);
+                }
+                System.err.println("AndroidShellWorkerMain mirror via SurfaceControl.createDisplay ok " + width + "x" + height);
+                return () -> {
+                    try {
+                        destroyDisplay.invoke(null, displayToken);
+                    } catch (Throwable ignored) {
+                    }
+                };
+            }
+        } catch (Throwable scErr) {
+            System.err.println("SurfaceControl.createDisplay unavailable: " + scErr.getMessage());
+        }
+
+        // Fallback B (Android 14-16 DisplayManagerGlobal + VirtualDisplayConfig)
+        try {
+            Class<?> dmgClass = Class.forName("android.hardware.display.DisplayManagerGlobal");
+            Method getInstance = dmgClass.getMethod("getInstance");
+            Object dmg = getInstance.invoke(null);
+            for (Method m : dmgClass.getMethods()) {
+                if ("createVirtualDisplay".equals(m.getName()) && m.getParameterCount() >= 4) {
+                    Class<?>[] params = m.getParameterTypes();
+                    if (params.length == 6 && params[0].getName().equals("android.content.Context")) {
+                        continue;
+                    }
+                }
+            }
+            if (dmg != null) {
+                Class<?> scClass = Class.forName("android.view.SurfaceControl");
+                Method createDisplay = scClass.getMethod("createDisplay", String.class, boolean.class);
+                IBinder token = (IBinder) createDisplay.invoke(null, name, true);
+                if (token != null) {
+                    int[] phys = queryPhysicalDisplaySize();
+                    Method openTx = scClass.getMethod("openTransaction");
+                    Method setSurface = scClass.getMethod("setDisplaySurface", IBinder.class, Surface.class);
+                    Method setProj = scClass.getMethod("setDisplayProjection", IBinder.class, int.class, Rect.class, Rect.class);
+                    Method setLayerStack = scClass.getMethod("setDisplayLayerStack", IBinder.class, int.class);
+                    Method closeTx = scClass.getMethod("closeTransaction");
+                    Method destroyDisplay = scClass.getMethod("destroyDisplay", IBinder.class);
+                    openTx.invoke(null);
+                    try {
+                        setSurface.invoke(null, token, surface);
+                        setProj.invoke(null, token, 0, new Rect(0, 0, phys[0], phys[1]), new Rect(0, 0, width, height));
+                        setLayerStack.invoke(null, token, 0);
+                    } finally {
+                        closeTx.invoke(null);
+                    }
+                    System.err.println("AndroidShellWorkerMain mirror via secure SurfaceControl.createDisplay ok " + width + "x" + height);
+                    return () -> {
+                        try {
+                            destroyDisplay.invoke(null, token);
+                        } catch (Throwable ignored) {
+                        }
+                    };
+                }
+            }
+        } catch (Throwable fbErr) {
+            System.err.println("Fallback mirror display unavailable: " + fbErr.getMessage());
+        }
+        return null;
+    }
+
     private JSONObject dispatchRequest(JSONObject req) throws JSONException {
         String cmd = req.optString("cmd", "").trim().toLowerCase(Locale.ROOT);
         switch (cmd) {
             case "ping": {
                 int uid = Process.myUid();
                 int pid = Process.myPid();
-                JSONArray caps = new JSONArray(Arrays.asList("inject_input", "set_display_power", "capture_frame", "dump_ui_tree", "unlock_screen"));
+                JSONArray caps = new JSONArray(Arrays.asList("inject_input", "set_display_power", "wake_screen", "h264_stream", "capture_frame", "dump_ui_tree", "unlock_screen"));
                 return new JSONObject()
                     .put("ok", true)
                     .put("uid", uid)
                     .put("pid", pid)
                     .put("tier", tierForUid(uid))
                     .put("privacyActive", privacyActive.get())
+                    .put("privacyMode", privacyMode.get())
                     .put("capabilities", caps);
             }
             case "inject_input":
                 return handleInjectInput(req);
+            case "wake_screen":
+                return handleWakeScreen();
+            case "h264_stream_control":
+                return handleH264StreamControl(req);
             case "set_display_power":
-                return handleSetDisplayPower(req.optBoolean("screenOff", false));
+                return handleSetDisplayPower(
+                    req.optBoolean("screenOff", false),
+                    req.optBoolean("preferDim", false),
+                    req.optBoolean("allowDimFallback", true)
+                );
             case "capture_frame":
                 return handleCaptureFrame();
             case "dump_ui_tree":
@@ -494,26 +919,129 @@ public final class AndroidShellWorkerMain {
         return new JSONObject().put("ok", false).put("error", "unsupported_input_kind:" + kind);
     }
 
-    private JSONObject handleSetDisplayPower(boolean screenOff) throws JSONException {
-        int mode = screenOff ? POWER_MODE_OFF : POWER_MODE_NORMAL;
-        try {
-            IBinder token = resolvePhysicalDisplayToken();
-            if (token == null) {
-                return new JSONObject()
-                    .put("ok", false)
-                    .put("privacyActive", privacyActive.get())
-                    .put("unsupportedReason", "physical_display_token_unavailable");
+    private JSONObject handleH264StreamControl(JSONObject req) throws JSONException {
+        ActiveH264Stream stream = activeH264Stream.get();
+        if (stream == null) {
+            return new JSONObject().put("ok", false).put("error", "no_active_h264_stream");
+        }
+        if (req.optBoolean("stop", false)) {
+            stream.requestStop();
+            return new JSONObject().put("ok", true).put("stopped", true);
+        }
+        if (req.optBoolean("requestKeyframe", false)) {
+            stream.requestKeyframe();
+        }
+        int bitrateBps = req.optInt("bitrateBps", 0);
+        if (bitrateBps > 0) {
+            stream.setBitrateBps(bitrateBps);
+        }
+        return new JSONObject().put("ok", true);
+    }
+
+    private JSONObject handleWakeScreen() throws JSONException {
+        if (privacyActive.get()) {
+            handleSetDisplayPower(false, false, true);
+        }
+        boolean ok = injectKeyCode(KeyEvent.KEYCODE_WAKEUP) || execExitZero("input", "keyevent", String.valueOf(KeyEvent.KEYCODE_WAKEUP));
+        return new JSONObject().put("ok", ok).put("woken", ok);
+    }
+
+    private JSONObject handleSetDisplayPower(boolean screenOff, boolean preferDim, boolean allowDimFallback) throws JSONException {
+        if (!screenOff) {
+            if ("dim".equals(privacyMode.get())) {
+                restoreBrightnessIfSaved();
+                privacyActive.set(false);
+                privacyMode.set("none");
+                return new JSONObject().put("ok", true).put("privacyActive", false).put("mode", "none");
             }
-            Class<?> scClass = Class.forName("android.view.SurfaceControl");
-            Method setPower = scClass.getMethod("setDisplayPowerMode", IBinder.class, int.class);
-            setPower.invoke(null, token, mode);
-            privacyActive.set(screenOff);
-            return new JSONObject().put("ok", true).put("privacyActive", screenOff);
-        } catch (Throwable error) {
-            return new JSONObject()
-                .put("ok", false)
-                .put("privacyActive", privacyActive.get())
-                .put("unsupportedReason", error.getClass().getSimpleName() + ": " + error.getMessage());
+            try {
+                IBinder token = resolvePhysicalDisplayToken();
+                if (token != null) {
+                    Class<?> scClass = Class.forName("android.view.SurfaceControl");
+                    Method setPower = scClass.getMethod("setDisplayPowerMode", IBinder.class, int.class);
+                    setPower.invoke(null, token, POWER_MODE_NORMAL);
+                }
+            } catch (Throwable ignored) {
+            }
+            restoreBrightnessIfSaved();
+            privacyActive.set(false);
+            privacyMode.set("none");
+            return new JSONObject().put("ok", true).put("privacyActive", false).put("mode", "none");
+        }
+
+        if (!preferDim) {
+            try {
+                IBinder token = resolvePhysicalDisplayToken();
+                if (token != null) {
+                    Class<?> scClass = Class.forName("android.view.SurfaceControl");
+                    Method setPower = scClass.getMethod("setDisplayPowerMode", IBinder.class, int.class);
+                    setPower.invoke(null, token, POWER_MODE_OFF);
+                    privacyActive.set(true);
+                    privacyMode.set("power-off");
+                    return new JSONObject().put("ok", true).put("privacyActive", true).put("mode", "power-off");
+                }
+            } catch (Throwable error) {
+                if (!allowDimFallback) {
+                    return new JSONObject()
+                        .put("ok", false)
+                        .put("privacyActive", privacyActive.get())
+                        .put("mode", privacyMode.get())
+                        .put("unsupportedReason", error.getClass().getSimpleName() + ": " + error.getMessage());
+                }
+            }
+        }
+
+        if (allowDimFallback && applyUltraDimBrightness()) {
+            privacyActive.set(true);
+            privacyMode.set("dim");
+            return new JSONObject().put("ok", true).put("privacyActive", true).put("mode", "dim");
+        }
+        return new JSONObject()
+            .put("ok", false)
+            .put("privacyActive", privacyActive.get())
+            .put("mode", privacyMode.get())
+            .put("unsupportedReason", "physical_display_token_and_dim_unavailable");
+    }
+
+    private boolean applyUltraDimBrightness() {
+        synchronized (brightnessLock) {
+            if (savedBrightnessMode == null) {
+                savedBrightnessMode = execCaptureTrim("settings", "get", "system", "screen_brightness_mode");
+            }
+            if (savedBrightness == null) {
+                savedBrightness = execCaptureTrim("settings", "get", "system", "screen_brightness");
+            }
+        }
+        boolean modeOk = execExitZero("settings", "put", "system", "screen_brightness_mode", "0");
+        boolean brightOk = execExitZero("settings", "put", "system", "screen_brightness", "1");
+        return modeOk && brightOk;
+    }
+
+    private void restoreBrightnessIfSaved() {
+        String modeToRestore;
+        String brightToRestore;
+        synchronized (brightnessLock) {
+            modeToRestore = savedBrightnessMode;
+            brightToRestore = savedBrightness;
+            savedBrightnessMode = null;
+            savedBrightness = null;
+        }
+        if (brightToRestore != null && !brightToRestore.isEmpty() && !"null".equalsIgnoreCase(brightToRestore)) {
+            execExitZero("settings", "put", "system", "screen_brightness", brightToRestore);
+        }
+        if (modeToRestore != null && !modeToRestore.isEmpty() && !"null".equalsIgnoreCase(modeToRestore)) {
+            execExitZero("settings", "put", "system", "screen_brightness_mode", modeToRestore);
+        }
+    }
+
+    private static String execCaptureTrim(String... command) {
+        try {
+            java.lang.Process proc = new ProcessBuilder(command).redirectErrorStream(true).start();
+            String out = new String(readAllBytes(proc.getInputStream()), StandardCharsets.UTF_8).trim();
+            int exit = proc.waitFor();
+            return exit == 0 ? out : "";
+        } catch (Throwable ignored) {
+            return "";
         }
     }
 
