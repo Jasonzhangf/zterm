@@ -1204,15 +1204,19 @@ if ((panes.length < 2)) return panes[0]
 }
 }
 
+export type QuadLayoutMode = 'auto' | 'left' | 'right' | 'bottom' | 'top';
+export type ResolvedQuadLayoutMode = 'left' | 'right' | 'bottom' | 'top';
+
 export function resolveAdaptiveStagePresentation<TTab extends SplitTreeTab = SplitTreeTab>(params: {
   viewportWidth: number;
   viewportHeight: number;
   panes: readonly SplitTreePane<TTab>[];
-  savedQuadLayout?: 'left' | 'bottom';
+  savedQuadLayout?: QuadLayoutMode;
+  quadFlip?: boolean;
   savedSplitTree?: SplitTreeNode<TTab>;
 }): {
   platform: PanePlatform;
-  quadLayout?: 'left' | 'bottom';
+  quadLayout?: ResolvedQuadLayoutMode;
   splitTree?: SplitTreeNode<TTab>;
   tiledFromQuad: boolean;
 } {
@@ -1221,7 +1225,8 @@ export function resolveAdaptiveStagePresentation<TTab extends SplitTreeTab = Spl
       viewportWidth: number;
       viewportHeight: number;
       paneCount: number;
-      savedQuadLayout?: 'left' | 'bottom' | null;
+      savedQuadLayout?: QuadLayoutMode | null;
+      quadFlip?: boolean;
     },
     {
       platform: PanePlatform;
@@ -1229,7 +1234,7 @@ export function resolveAdaptiveStagePresentation<TTab extends SplitTreeTab = Spl
       landscape: boolean;
       tiledEligible: boolean;
       mode: 'tiled-grid' | 'quad-left' | 'quad-bottom' | 'preserve';
-      quadLayout?: 'left' | 'bottom';
+      quadLayout?: ResolvedQuadLayoutMode;
       useSavedSplitTree: boolean;
       tiledFromQuad: boolean;
     }
@@ -1238,6 +1243,7 @@ export function resolveAdaptiveStagePresentation<TTab extends SplitTreeTab = Spl
     viewportHeight: params.viewportHeight,
     paneCount: params.panes.length,
     savedQuadLayout: params.savedQuadLayout ?? null,
+    quadFlip: Boolean(params.quadFlip),
   });
   const splitTree = outcome.tiledFromQuad
     ? buildAdaptiveSplitTreeFromPanes(params.panes)

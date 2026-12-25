@@ -227,7 +227,7 @@ interface QuadPreviewRailLayout<TTabId extends string = string> {
 }
 
 function projectQuad<TTabId extends string>(
-  mode: 'left' | 'bottom',
+  mode: 'left' | 'right' | 'bottom' | 'top',
   slots: PaneSlotDefinition<TTabId>[],
   size: Size,
   panes: Map<string, Rect>,
@@ -273,19 +273,23 @@ export function PaneTreeStage<TTabId extends string>({
   slots,
   zoomedPaneId,
   onSplitResize,
+  onActivatePane,
   onPreviewRailAdd,
   onPreviewRailReorder,
+  onQuadLayoutEdgeDrop,
   onVisiblePreviewPanesChange,
   renderFrame,
 }: {
   tree?: SplitTreeNode;
-  quadLayout?: 'left' | 'bottom';
+  quadLayout?: 'left' | 'right' | 'bottom' | 'top';
   profile: PaneProfile;
   slots: PaneSlotDefinition<TTabId>[];
   zoomedPaneId?: string | null;
   onSplitResize?: (id: string, ratio: number) => void;
+  onActivatePane?: (paneId: string) => void;
   onPreviewRailAdd?: (edge: 'start' | 'end') => void;
   onPreviewRailReorder?: (fromPaneId: string, toPaneId: string) => void;
+  onQuadLayoutEdgeDrop?: (edge: 'top' | 'bottom' | 'left' | 'right') => void;
   onVisiblePreviewPanesChange?: (visiblePaneIds: ReadonlySet<string>) => void;
   renderFrame: (slot: PaneSlotDefinition<TTabId>, style: CSSProperties, hidden: boolean) => ReactNode;
 }) {
@@ -294,9 +298,19 @@ export function PaneTreeStage<TTabId extends string>({
   const [size, setSize] = useState<Size>({ width: 0, height: 0 });
   const [preview, setPreview] = useState<Preview>(null);
   const [railScrollOffset, setRailScrollOffset] = useState(0);
-  const [reorderState, setReorderState] = useState<{ fromId: string; fromIndex: number; targetIndex: number; deltaPrimaryPx: number } | null>(null);
+  const [reorderState, setReorderState] = useState<{
+    fromId: string;
+    fromIndex: number;
+    targetIndex: number;
+    deltaPrimaryPx: number;
+    deltaX: number;
+    deltaY: number;
+    dropMain: boolean;
+    dockEdge: 'top' | 'bottom' | 'left' | 'right' | null;
+  } | null>(null);
   const gestureRef = useRef<{
     pointerId: number;
+    pointerType: string;
     fromId: string;
     fromIndex: number;
     startX: number;
@@ -306,6 +320,8 @@ export function PaneTreeStage<TTabId extends string>({
     reordering: boolean;
     timer: number | null;
     targetIndex: number;
+    dropMain: boolean;
+    dockEdge: 'top' | 'bottom' | 'left' | 'right' | null;
   } | null>(null);
   const suppressClickUntilRef = useRef(0);
   const lastVisibleSignatureRef = useRef('');
@@ -322,6 +338,7 @@ export function PaneTreeStage<TTabId extends string>({
   }, []);
   const visibleSlots = slots.filter((slot) => !slot.detachedToFloating);
   const quadLayout = rawQuadLayout && visibleSlots.length >= 2 ? rawQuadLayout : undefined;
+  const isHorizontalRail = quadLayout === 'bottom' || quadLayout === 'top';
   const isDesktop = profile.platform === 'desktop';
   const seam = resolveTreeSeamPolicy(isDesktop);
   const divider = seam.seamPx;
@@ -363,12 +380,12 @@ const visible = new Set<string>();
 if ((zoom)) visible.add(zoom); else if ((!quadLayout || !previewRail)) for (const slot of visibleSlots) visible.add(slot.id); else {
   if ((activeId)) { visible.add(activeId); }
     if ((!previewRail.scrollable)) for (const slot of previewRail.railSlots) visible.add(slot.id); else {
-  const railViewportSize = quadLayout === 'bottom' ? previewRail.railRect.width : previewRail.railRect.height;
+  const railViewportSize = isHorizontalRail ? previewRail.railRect.width : previewRail.railRect.height;
   const startOffset = Math.max(0, railScrollOffset);
   const endOffset = startOffset + Math.max(1, railViewportSize);
   for (const item of previewRail.items) {
-    const itemStart = quadLayout === 'bottom' ? item.rect.left : item.rect.top;
-    const itemLen = quadLayout === 'bottom' ? item.rect.width : item.rect.height;
+    const itemStart = isHorizontalRail ? item.rect.left : item.rect.top;
+    const itemLen = isHorizontalRail ? item.rect.width : item.rect.height;
         if ((itemStart + itemLen > startOffset && itemStart < endOffset)) visible.add(item.slot.id);
   }
   }
@@ -380,55 +397,136 @@ if ((sig !== lastVisibleSignatureRef.current)) {
 }
 })(), [activeId, onVisiblePreviewPanesChange, previewRail, quadLayout, railScrollOffset, slots, zoom]);
 
-  const latestCallbacksRef = useRef({ previewRail, quadLayout, onPreviewRailReorder });
-  latestCallbacksRef.current = { previewRail, quadLayout, onPreviewRailReorder };
+  const latestCallbacksRef = useRef({
+    previewRail,
+    quadLayout,
+    onPreviewRailReorder,
+    onQuadLayoutEdgeDrop,
+    onActivatePane,
+    panes,
+  });
+  latestCallbacksRef.current = {
+    previewRail,
+    quadLayout,
+    onPreviewRailReorder,
+    onQuadLayoutEdgeDrop,
+    onActivatePane,
+    panes,
+  };
 
   useEffect(() => {
+    const resolveDockEdge = (
+      clientX: number,
+      clientY: number,
+    ): 'top' | 'bottom' | 'left' | 'right' | null => {
+      const stageEl = container.current;
+      if (!stageEl) return null;
+      const rect = stageEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      const relX = (clientX - rect.left) / rect.width;
+      const relY = (clientY - rect.top) / rect.height;
+      const edgeFrac = 0.18;
+      if (relY >= 0 && relY <= edgeFrac) return 'top';
+      if (relY >= 1 - edgeFrac && relY <= 1) return 'bottom';
+      if (relX >= 0 && relX <= edgeFrac) return 'left';
+      if (relX >= 1 - edgeFrac && relX <= 1) return 'right';
+      return null;
+    };
+
+    const isInsideMainPane = (clientX: number, clientY: number): boolean => {
+      const stageEl = container.current;
+      const { previewRail: railInfo, panes: currentPanes } = latestCallbacksRef.current;
+      if (!stageEl || !railInfo) return false;
+      const mainRect = currentPanes.get(railInfo.activeSlot.slot.id);
+      if (!mainRect) return false;
+      const rect = stageEl.getBoundingClientRect();
+      const lx = clientX - rect.left;
+      const ly = clientY - rect.top;
+      return (
+        lx >= mainRect.left
+        && lx <= mainRect.left + mainRect.width
+        && ly >= mainRect.top
+        && ly <= mainRect.top + mainRect.height
+      );
+    };
+
     const handleMove = (event: PointerEvent) => {
 const g = gestureRef.current;
-const { previewRail: railInfo, quadLayout: qMode, onPreviewRailReorder: reorderCb } = latestCallbacksRef.current;
+const {
+  previewRail: railInfo,
+  quadLayout: qMode,
+  onPreviewRailReorder: reorderCb,
+  onQuadLayoutEdgeDrop: edgeCb,
+  onActivatePane: activateCb,
+} = latestCallbacksRef.current;
 if ((!g || g.pointerId !== event.pointerId || !qMode || !railInfo)) return;
 {
+  const isHoriz = qMode === 'bottom' || qMode === 'top';
   const deltaX = event.clientX - g.startX;
   const deltaY = event.clientY - g.startY;
-  const deltaPrimary = qMode === 'bottom' ? deltaX : deltaY;
-  const deltaCross = qMode === 'bottom' ? deltaY : deltaX;
-    if ((!g.reordering)) {
-        if ((Math.hypot(deltaX, deltaY) > PREVIEW_RAIL_LONG_PRESS_MOVE_SLOP_PX && g.timer !== null)) {
-    window.clearTimeout(g.timer);
-    g.timer = null;
+  const deltaPrimary = isHoriz ? deltaX : deltaY;
+  const deltaCross = isHoriz ? deltaY : deltaX;
+  if (!g.reordering) {
+    const canDragNow = g.pointerType === 'mouse'
+      && !g.scrolled
+      && railInfo.railSlots.length >= 2
+      && Boolean(reorderCb || edgeCb || activateCb);
+    if (canDragNow && Math.hypot(deltaX, deltaY) > PREVIEW_RAIL_LONG_PRESS_MOVE_SLOP_PX) {
+      if (g.timer !== null) {
+        window.clearTimeout(g.timer);
+        g.timer = null;
+      }
+      g.reordering = true;
+    } else {
+      if (Math.hypot(deltaX, deltaY) > PREVIEW_RAIL_LONG_PRESS_MOVE_SLOP_PX && g.timer !== null) {
+        window.clearTimeout(g.timer);
+        g.timer = null;
+      }
+      const railEl = railRef.current;
+      if (railInfo.scrollable && Math.abs(deltaPrimary) > PREVIEW_RAIL_LONG_PRESS_MOVE_SLOP_PX && Math.abs(deltaPrimary) >= Math.abs(deltaCross)) {
+        const maxScroll = Math.max(
+          0,
+          isHoriz ? railInfo.trackWidth - railInfo.railRect.width : railInfo.trackHeight - railInfo.railRect.height,
+        );
+        const rawTarget = g.startScroll - deltaPrimary;
+        const nextScroll = clamp(rawTarget, 0, maxScroll);
+        if (railEl) {
+          if (isHoriz) railEl.scrollLeft = nextScroll;
+          else railEl.scrollTop = nextScroll;
+        }
+        g.scrolled = true;
+        setRailScrollOffset(nextScroll);
+      }
+      return;
     }
-    const railEl = railRef.current;
-        if ((railInfo.scrollable)) if ((Math.abs(deltaPrimary) > PREVIEW_RAIL_LONG_PRESS_MOVE_SLOP_PX && Math.abs(deltaPrimary) >= Math.abs(deltaCross))) {
-    const maxScroll = Math.max(
-      0,
-      qMode === 'bottom' ? railInfo.trackWidth - railInfo.railRect.width : railInfo.trackHeight - railInfo.railRect.height,
-    );
-    const rawTarget = g.startScroll - deltaPrimary;
-    const nextScroll = clamp(rawTarget, 0, maxScroll);
-        if ((railEl)) if ((qMode === 'bottom')) { railEl.scrollLeft = nextScroll; } else { railEl.scrollTop = nextScroll; }
-    g.scrolled = true;
-    setRailScrollOffset(nextScroll);
-    }
-    return;
   }
-  if ((!reorderCb)) return;
-  {
-    const startCenter = (g.fromIndex + 0.5) * railInfo.stepPx;
-    const targetIndex = resolvePreviewRailReorderTarget({
-            itemCount: railInfo.railSlots.length,
-            stepPx: railInfo.stepPx,
-            pointerTrackOffsetPx: startCenter + deltaPrimary,
-            fromIndex: g.fromIndex,
-          });
-    g.targetIndex = targetIndex;
-    setReorderState({
-            fromId: g.fromId,
-            fromIndex: g.fromIndex,
-            targetIndex,
-            deltaPrimaryPx: deltaPrimary,
-          });
-  }
+  const canReorder = Boolean(reorderCb);
+  const startCenter = (g.fromIndex + 0.5) * railInfo.stepPx;
+  const targetIndex = canReorder
+    ? resolvePreviewRailReorderTarget({
+        itemCount: railInfo.railSlots.length,
+        stepPx: railInfo.stepPx,
+        pointerTrackOffsetPx: startCenter + deltaPrimary,
+        fromIndex: g.fromIndex,
+      })
+    : g.fromIndex;
+  const dockEdge = edgeCb ? resolveDockEdge(event.clientX, event.clientY) : null;
+  const dropMain = !dockEdge && Boolean(activateCb)
+    && g.fromId !== railInfo.activeSlot.slot.id
+    && isInsideMainPane(event.clientX, event.clientY);
+  g.targetIndex = targetIndex;
+  g.dockEdge = dockEdge;
+  g.dropMain = dropMain;
+  setReorderState({
+    fromId: g.fromId,
+    fromIndex: g.fromIndex,
+    targetIndex,
+    deltaPrimaryPx: deltaPrimary,
+    deltaX,
+    deltaY,
+    dropMain,
+    dockEdge,
+  });
 }
 };
 
@@ -438,13 +536,24 @@ if ((!g || g.pointerId !== event.pointerId)) return;
 {
   gestureRef.current = null;
     if ((g.timer !== null)) window.clearTimeout(g.timer);
-  const { previewRail: railInfo, onPreviewRailReorder: reorderCb } = latestCallbacksRef.current;
+  const {
+    previewRail: railInfo,
+    onPreviewRailReorder: reorderCb,
+    onQuadLayoutEdgeDrop: edgeCb,
+    onActivatePane: activateCb,
+  } = latestCallbacksRef.current;
     if ((g.reordering)) {
   suppressClickUntilRef.current = Date.now() + 260;
-    if ((commit && railInfo && g.targetIndex !== g.fromIndex)) {
-  const targetSlot = railInfo.railSlots[g.targetIndex];
-  if ((targetSlot)) { reorderCb?.(g.fromId, targetSlot.id); }
-  }
+    if (commit && railInfo) {
+      if (g.dockEdge && edgeCb) {
+        edgeCb(g.dockEdge);
+      } else if (g.dropMain && activateCb) {
+        activateCb(g.fromId);
+      } else if (g.targetIndex !== g.fromIndex) {
+        const targetSlot = railInfo.railSlots[g.targetIndex];
+        if (targetSlot) reorderCb?.(g.fromId, targetSlot.id);
+      }
+    }
   } else if ((g.scrolled)) suppressClickUntilRef.current = Date.now() + 260;
   setReorderState(null);
 }
@@ -463,8 +572,9 @@ if ((!railInfo.scrollable || event.touches.length !== 1)) return;
   const touch = event.touches[0];
     if ((!touch)) return;
   {
-    const deltaPrimary = qMode === 'bottom' ? touch.clientX - g.startX : touch.clientY - g.startY;
-    const deltaCross = qMode === 'bottom' ? touch.clientY - g.startY : touch.clientX - g.startX;
+    const isHoriz = qMode === 'bottom' || qMode === 'top';
+    const deltaPrimary = isHoriz ? touch.clientX - g.startX : touch.clientY - g.startY;
+    const deltaCross = isHoriz ? touch.clientY - g.startY : touch.clientX - g.startX;
         if ((Math.abs(deltaPrimary) >= Math.abs(deltaCross))) event.preventDefault();
   }
 }
@@ -487,7 +597,7 @@ if ((!railInfo.scrollable || event.touches.length !== 1)) return;
     };
   }, []);
 
-  const handleStagePointerDownCapture = (event: ReactPointerEvent<HTMLDivElement>) => (!quadLayout || !previewRail || zoom || gestureRef.current) ? undefined : (!previewRail.scrollable && !onPreviewRailReorder) ? undefined : (() => {
+  const handleStagePointerDownCapture = (event: ReactPointerEvent<HTMLDivElement>) => (!quadLayout || !previewRail || zoom || gestureRef.current) ? undefined : (!previewRail.scrollable && !onPreviewRailReorder && !onQuadLayoutEdgeDrop && !onActivatePane) ? undefined : (event.pointerType === 'mouse' && event.button !== 0) ? undefined : (() => {
 const targetEl = event.target instanceof Element ? event.target : null;
 if ((!targetEl || targetEl.closest('.workspace-pane-actions, [data-no-drag="true"], [data-testid="pane-stage-preview-rail-add"]'))) return;
 {
@@ -499,8 +609,8 @@ if ((!targetEl || targetEl.closest('.workspace-pane-actions, [data-no-drag="true
         if ((fromIndex < 0)) return;
     if ((!frameEl?.dataset.paneRailId && previewRail.activeSlot.slot.id === paneId)) return;
     {
-      const canReorder = Boolean(onPreviewRailReorder && previewRail.railSlots.length >= 2);
-      const timer = canReorder
+      const canDrag = Boolean((onPreviewRailReorder || onQuadLayoutEdgeDrop || onActivatePane) && previewRail.railSlots.length >= 2);
+      const timer = canDrag
             ? window.setTimeout(() => {
       const g = gestureRef.current;
             if ((!g || g.pointerId !== event.pointerId)) return;
@@ -510,14 +620,19 @@ if ((!targetEl || targetEl.closest('.workspace-pane-actions, [data-no-drag="true
                   fromIndex: g.fromIndex,
                   targetIndex: g.fromIndex,
                   deltaPrimaryPx: 0,
+                  deltaX: 0,
+                  deltaY: 0,
+                  dropMain: false,
+                  dockEdge: null,
                 });
       }, PREVIEW_RAIL_LONG_PRESS_MS)
             : null;
       const startScroll = railRef.current
-            ? (quadLayout === 'bottom' ? railRef.current.scrollLeft : railRef.current.scrollTop)
+            ? (isHorizontalRail ? railRef.current.scrollLeft : railRef.current.scrollTop)
             : 0;
       gestureRef.current = {
             pointerId: event.pointerId,
+            pointerType: event.pointerType || 'touch',
             fromId: paneId,
             fromIndex,
             startX: event.clientX,
@@ -527,6 +642,8 @@ if ((!targetEl || targetEl.closest('.workspace-pane-actions, [data-no-drag="true
             reordering: false,
             timer,
             targetIndex: fromIndex,
+            dropMain: false,
+            dockEdge: null,
           };
     }
   }
@@ -539,11 +656,13 @@ const touchAction: CSSProperties['touchAction'] | undefined = !isRailTile
       ? undefined
       : reorderState || inScrollableRail
         ? 'none'
-        : (quadLayout === 'bottom' ? 'pan-y' : 'pan-x');
+        : (isHorizontalRail ? 'pan-y' : 'pan-x');
 if ((reorderState?.fromId === slotId)) {
-  const translate = quadLayout === 'bottom'
-    ? `translateX(${reorderState.deltaPrimaryPx}px)`
-    : `translateY(${reorderState.deltaPrimaryPx}px)`;
+  const translate = reorderState.dropMain || reorderState.dockEdge
+    ? `translate(${reorderState.deltaX}px, ${reorderState.deltaY}px)`
+    : isHorizontalRail
+      ? `translateX(${reorderState.deltaPrimaryPx}px)`
+      : `translateY(${reorderState.deltaPrimaryPx}px)`;
   return {
     transform: `${translate} scale(1.04)`,
     zIndex: 30,
@@ -552,7 +671,7 @@ if ((reorderState?.fromId === slotId)) {
     touchAction,
   };
 }
-if ((reorderState && previewRail && reorderState.targetIndex !== reorderState.fromIndex
+if ((reorderState && previewRail && !reorderState.dropMain && !reorderState.dockEdge && reorderState.targetIndex !== reorderState.fromIndex
       && previewRail.railSlots[reorderState.targetIndex]?.id === slotId)) return ({
         boxShadow: '0 0 0 2px var(--zterm-settings-accent, #3b82f6)',
         opacity: 0.85,
@@ -566,7 +685,7 @@ return touchAction ? { touchAction } : {};
   const maxRailScroll = previewRail && previewRail.scrollable
     ? Math.max(
         0,
-        quadLayout === 'bottom'
+        isHorizontalRail
           ? previewRail.trackWidth - previewRail.railRect.width
           : previewRail.trackHeight - previewRail.railRect.height,
       )
@@ -574,8 +693,8 @@ return touchAction ? { touchAction } : {};
   const clampedRailScroll = clamp(railScrollOffset, 0, maxRailScroll);
   const scrollablePreviewLayout = (slotId: string, rect: Rect): { pos: Rect; clipStyle: CSSProperties } => {
 const railRect = previewRail!.railRect;
-const left = railRect.left + rect.left - (quadLayout === 'bottom' ? clampedRailScroll : 0);
-const top = railRect.top + rect.top - (quadLayout === 'left' ? clampedRailScroll : 0);
+const left = railRect.left + rect.left - (isHorizontalRail ? clampedRailScroll : 0);
+const top = railRect.top + rect.top - (!isHorizontalRail ? clampedRailScroll : 0);
 const pos: Rect = { left, top, width: rect.width, height: rect.height };
 if ((!previewRail!.scrollable || railRect.width <= 0 || railRect.height <= 0)) return ({ pos, clipStyle: { zIndex: 3 } });
 {
@@ -639,19 +758,19 @@ const inPreview = Boolean(
           );
 if ((!inPreview)) return;
 {
-  const delta = quadLayout === 'bottom'
+  const delta = isHorizontalRail
               ? (Math.abs(event.deltaX) >= Math.abs(event.deltaY) ? event.deltaX : event.deltaY)
               : event.deltaY;
     if ((!Number.isFinite(delta) || delta === 0)) return;
   {
     const railEl = railRef.current;
     const currentScroll = railEl
-                ? (quadLayout === 'bottom' ? railEl.scrollLeft : railEl.scrollTop)
+                ? (isHorizontalRail ? railEl.scrollLeft : railEl.scrollTop)
                 : clampedRailScroll;
     const nextScroll = clamp(currentScroll + delta, 0, maxRailScroll);
         if ((nextScroll === currentScroll)) return;
     event.preventDefault();
-        if ((railEl)) if ((quadLayout === 'bottom')) { railEl.scrollLeft = nextScroll; } else { railEl.scrollTop = nextScroll; }
+        if ((railEl)) if (isHorizontalRail) { railEl.scrollLeft = nextScroll; } else { railEl.scrollTop = nextScroll; }
     setRailScrollOffset(nextScroll);
   }
 }
@@ -664,7 +783,7 @@ if ((!inPreview)) return;
             data-testid="pane-stage-preview-rail"
             onScroll={(event) => {
               const el = event.currentTarget;
-              setRailScrollOffset(quadLayout === 'bottom' ? el.scrollLeft : el.scrollTop);
+              setRailScrollOffset(isHorizontalRail ? el.scrollLeft : el.scrollTop);
             }}
             style={{
               position: 'absolute',
@@ -672,8 +791,8 @@ if ((!inPreview)) return;
               top: previewRail.railRect.top,
               width: previewRail.railRect.width,
               height: previewRail.railRect.height,
-              overflowX: quadLayout === 'bottom' ? 'auto' : 'hidden',
-              overflowY: quadLayout === 'left' ? 'auto' : 'hidden',
+              overflowX: isHorizontalRail ? 'auto' : 'hidden',
+              overflowY: !isHorizontalRail ? 'auto' : 'hidden',
               zIndex: 1,
             }}
           >
@@ -846,6 +965,46 @@ if ((!inPreview)) return;
             </button>
           );
         })()}
+        {!zoom && reorderState?.dropMain && previewRail && panes.get(previewRail.activeSlot.slot.id) && (
+          <div
+            data-testid="pane-stage-drop-main"
+            style={{
+              position: 'absolute',
+              left: panes.get(previewRail.activeSlot.slot.id)!.left,
+              top: panes.get(previewRail.activeSlot.slot.id)!.top,
+              width: panes.get(previewRail.activeSlot.slot.id)!.width,
+              height: panes.get(previewRail.activeSlot.slot.id)!.height,
+              borderRadius: profile.stage.paneRadius,
+              border: '2px dashed var(--zterm-settings-accent, #3b82f6)',
+              background: 'color-mix(in srgb, var(--zterm-settings-accent, #3b82f6) 14%, transparent)',
+              pointerEvents: 'none',
+              zIndex: 25,
+              boxSizing: 'border-box',
+            }}
+          />
+        )}
+        {!zoom && reorderState?.dockEdge && (
+          <div
+            data-testid="pane-stage-edge-dock-preview"
+            data-edge={reorderState.dockEdge}
+            style={{
+              position: 'absolute',
+              ...(reorderState.dockEdge === 'top'
+                ? { left: 0, top: 0, right: 0, height: '18%' }
+                : reorderState.dockEdge === 'bottom'
+                  ? { left: 0, bottom: 0, right: 0, height: '18%' }
+                  : reorderState.dockEdge === 'left'
+                    ? { left: 0, top: 0, bottom: 0, width: '18%' }
+                    : { right: 0, top: 0, bottom: 0, width: '18%' }),
+              borderRadius: profile.stage.paneRadius,
+              border: '2px solid var(--zterm-settings-accent, #3b82f6)',
+              background: 'color-mix(in srgb, var(--zterm-settings-accent, #3b82f6) 24%, transparent)',
+              pointerEvents: 'none',
+              zIndex: 26,
+              boxSizing: 'border-box',
+            }}
+          />
+        )}
         {!zoom && splits.map(split => <TreeDivider key={split.id} split={split} isDesktop={isDesktop} hitPx={seam.hitPx} onChange={onSplitResize} onPreview={setPreview} />)}
       </div>
     </main>

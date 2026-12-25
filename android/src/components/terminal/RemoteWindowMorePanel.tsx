@@ -49,6 +49,7 @@ import type { ConnectedGamepadSummary } from './useRemoteWindowGamepad';
 import { styles } from './remote-window-overlay-styles';
 import { RemoteWindowIcon } from './remote-window-icons';
 import { AmbientButton, AmbientInput, AmbientSelect } from '../ambient';
+import { useDraggableFloatingPanel } from './useDraggableFloatingPanel';
 import type { RemoteWindowOrientationPolicy, RemoteWindowResizePolicy } from './remote-window-overlay-helpers';
 
 export interface RemoteWindowNetworkRouteControls {
@@ -595,9 +596,22 @@ export function RemoteWindowMorePanel({
     );
   };
 
+  const moreDrag = useDraggableFloatingPanel({ enabled: true });
+
   return (
-    <div data-testid="remote-window-stream-status-panel" data-no-drag="true" style={styles.streamStatusPanel}>
-      <div style={styles.morePanelHeader}>
+    <div
+      ref={moreDrag.panelRef}
+      data-testid="remote-window-stream-status-panel"
+      data-no-drag="true"
+      onPointerDown={moreDrag.bodyDragProps.onPointerDown}
+      onClickCapture={moreDrag.bodyDragProps.onClickCapture}
+      style={{ ...styles.streamStatusPanel, ...moreDrag.panelStyle }}
+    >
+      <div
+        onPointerDown={moreDrag.headerDragProps.onPointerDown}
+        onDoubleClick={moreDrag.headerDragProps.onDoubleClick}
+        style={{ ...styles.morePanelHeader, ...moreDrag.headerDragProps.style }}
+      >
         <span style={{ fontSize: 14, fontWeight: 700 }}>{workspaceMenuActions ? '工作区与串流设置' : '串流设置'}</span>
         <AmbientButton
           type="button"

@@ -447,7 +447,11 @@ const activePaneId = typeof candidate.activePaneId === 'string'
     && normalizedPanes.some((pane) => pane.id === candidate.activePaneId)
     ? candidate.activePaneId
     : normalizedPanes[0].id;
-return (candidate.quadLayout !== undefined) ? (((candidate.quadLayout !== 'left' && candidate.quadLayout !== 'bottom')
+return (candidate.quadLayout !== undefined) ? (((candidate.quadLayout !== 'auto'
+      && candidate.quadLayout !== 'left'
+      && candidate.quadLayout !== 'right'
+      && candidate.quadLayout !== 'bottom'
+      && candidate.quadLayout !== 'top')
       || panes.length < 1 || panes.length > MAX_QUAD_PANES
       || new Set(panes.map(pane => pane.id)).size !== panes.length) ? (() => {
       throw new Error(`workspace quad layout requires ${MIN_QUAD_PANES} to ${MAX_QUAD_PANES} unique slots and a supported orientation`);
@@ -459,7 +463,12 @@ return (occupied.length <= 1) ? (() => {
     })() : (() => {
 const compacted = distributeEvenPaneSizes(occupied);
 const nextActiveId = compacted.some((pane) => pane.id === activePaneId) ? activePaneId : compacted[0]!.id;
-return { panes: compacted, activePaneId: nextActiveId, quadLayout: candidate.quadLayout };
+return {
+  panes: compacted,
+  activePaneId: nextActiveId,
+  quadLayout: candidate.quadLayout,
+  ...(candidate.quadFlip === true ? { quadFlip: true } : {}),
+};
 })();
 })()) : (candidate.splitTree === undefined) ? ({ panes: normalizedPanes, activePaneId }) : (() => {
 const seen = new Set<string>();

@@ -14,12 +14,19 @@ import {
   computeFloatingWindowBounds,
   snapBoundsToAspectRatio,
 } from './floating-window-geometry.js';
+import {
+  computeMacHalfScreenBounds,
+  computeMacTargetAdaptiveWindowBounds,
+} from '@zterm/shared/workspace/mac-window-geometry';
 
 export type MacWindowActionName =
   | 'collapse'
   | 'expand'
   | 'toggle-collapse'
   | 'fit-display'
+  | 'snap-half-left'
+  | 'snap-half-right'
+  | 'auto-fit-targets'
   | 'toggle-fullscreen'
   | 'enter-fullscreen'
   | 'exit-fullscreen'
@@ -269,7 +276,7 @@ export interface MacWindowManager {
     windowId: string,
     action: MacWindowActionName,
     displayContext: MacWindowDisplayContext,
-    floatingOptions?: { aspectRatio?: number; chromeHeight?: number },
+    floatingOptions?: { aspectRatio?: number; chromeHeight?: number; targetCount?: number; targetAspects?: number[] },
   ): MacWindowDisplayState | null;
   restoreWindows(): Array<{ windowId: string; window: MacManagedWindow }>;
   restoreOrCreateWindow(): { windowId: string; window: MacManagedWindow };
@@ -453,6 +460,9 @@ const MAIN_WINDOW_ACTION_TRANSITIONS = Object.freeze([
   { action: 'collapse' as const, collapsed: null as boolean | null, nextCollapsed: true, nextFullScreen: false, nextFloating: false, fitToDisplay: false },
   { action: 'expand' as const, collapsed: null as boolean | null, nextCollapsed: false, nextFullScreen: false, nextFloating: false, fitToDisplay: true },
   { action: 'fit-display' as const, collapsed: null as boolean | null, nextCollapsed: false, nextFullScreen: false, nextFloating: false, fitToDisplay: true },
+  { action: 'snap-half-left' as const, collapsed: null as boolean | null, nextCollapsed: false, nextFullScreen: false, nextFloating: false, fitToDisplay: false },
+  { action: 'snap-half-right' as const, collapsed: null as boolean | null, nextCollapsed: false, nextFullScreen: false, nextFloating: false, fitToDisplay: false },
+  { action: 'auto-fit-targets' as const, collapsed: null as boolean | null, nextCollapsed: false, nextFullScreen: false, nextFloating: false, fitToDisplay: false },
   { action: 'enter-fullscreen' as const, collapsed: true, nextCollapsed: false, nextFullScreen: true, nextFloating: false, fitToDisplay: true },
   { action: 'enter-fullscreen' as const, collapsed: false, nextCollapsed: false, nextFullScreen: true, nextFloating: false, fitToDisplay: false },
   { action: 'exit-fullscreen' as const, collapsed: null as boolean | null, nextCollapsed: false, nextFullScreen: false, nextFloating: false, fitToDisplay: true },
@@ -694,7 +704,7 @@ if ((win && typeof win.isFullScreen === 'function')) return Boolean(win.isFullSc
     windowId: string,
     action: MacWindowActionName,
     displayContext: MacWindowDisplayContext,
-    floatingOptions?: { aspectRatio?: number; chromeHeight?: number },
+    floatingOptions?: { aspectRatio?: number; chromeHeight?: number; targetCount?: number; targetAspects?: number[] },
   ): MacWindowDisplayState | null {
 const win = windows.get(windowId);
 if ((!win || win.isDestroyed())) return null;
@@ -788,6 +798,55 @@ if ((!win || win.isDestroyed())) return null;
       updateRecord(windowId, {
         bounds: nextBounds,
         floating: false,
+        aspectRatio: undefined,
+        chromeHeight: undefined,
+        ...(typeof displayContext.displayId === 'number' ? { displayId: displayContext.displayId } : {}),
+        lastFocusedAt: now(),
+      });
+      const nextState = emitWindowDisplayState(windowId, win, displayContext);
+      broadcastWindowInstances();
+      return nextState;
+    }
+    if (canonicalAction === 'snap-half-left' || canonicalAction === 'snap-half-right' || canonicalAction === 'auto-fit-targets') {
+      destroyRestorePill(windowId);
+      destroyFloatingOrbWindow(windowId);
+      orbWindowStates.delete(windowId);
+      if (currentlyFloating) {
+        floatingWindowStates.delete(windowId);
+        pinnedWindowIds.delete(windowId);
+        win.setAspectRatio?.(0);
+        win.setVisibleOnAllWorkspaces?.(false);
+        win.setFullScreenable?.(true);
+      }
+      if (win.isMinimized?.()) win.restore?.();
+      if (currentlyFullScreen) {
+        fullScreenWindowIds.delete(windowId);
+        win.setFullScreen?.(false);
+      }
+      collapsedWindowIds.delete(windowId);
+      win.setAlwaysOnTop?.(false, 'normal');
+      win.setResizable?.(true);
+      win.setMinimumSize?.(520, 400);
+      win.unmaximize?.();
+      const currentBounds = win.getBounds?.();
+      const nextBounds = canonicalAction === 'snap-half-left'
+        ? computeMacHalfScreenBounds(displayContext.workArea, 'left')
+        : canonicalAction === 'snap-half-right'
+          ? computeMacHalfScreenBounds(displayContext.workArea, 'right')
+          : computeMacTargetAdaptiveWindowBounds({
+              workArea: displayContext.workArea,
+              targetCount: floatingOptions?.targetCount ?? (floatingOptions?.targetAspects?.length || 1),
+              targetAspects: floatingOptions?.targetAspects ?? [],
+              currentBounds,
+            });
+      win.setBounds?.(nextBounds);
+      win.show();
+      win.focus();
+      updateRecord(windowId, {
+        bounds: nextBounds,
+        floating: false,
+        fullScreen: false,
+        collapsed: false,
         aspectRatio: undefined,
         chromeHeight: undefined,
         ...(typeof displayContext.displayId === 'number' ? { displayId: displayContext.displayId } : {}),

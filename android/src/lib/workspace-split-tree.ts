@@ -37,6 +37,7 @@ export function setQuadLayout(
     ? layout
     : {
       quadLayout: mode,
+      ...(layout.quadFlip ? { quadFlip: true } : {}),
       panes: distributeEvenPaneSizes(compacted.panes),
       activePaneId: compacted.activePaneId,
     };

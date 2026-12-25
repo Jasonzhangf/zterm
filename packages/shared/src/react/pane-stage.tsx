@@ -51,7 +51,7 @@ interface PaneStageProps<TTabId extends string> {
   landscape?: boolean;
   /** Authoritative layout. Every leaf must have a matching slot. */
   splitTree?: SplitTreeNode<SplitTreeTab>;
-  quadLayout?: 'left' | 'bottom';
+  quadLayout?: 'left' | 'right' | 'bottom' | 'top';
   /** Live resize intents; cancellation emits the original desired ratio. */
   onSplitResize?: (splitNodeId: string, ratio: number) => void;
   /** Controlled presentation only. A missing target displays the current tree. */
@@ -68,8 +68,10 @@ interface PaneStageProps<TTabId extends string> {
   onActivatePane?: (paneId: string) => void;
   /** Add a new window directly from the preview rail `+` button. */
   onPreviewRailAdd?: (edge: 'start' | 'end') => void;
-  /** Long-press drag on a preview thumbnail reorders panes. */
+  /** Long-press or mouse drag on a preview thumbnail reorders panes. */
   onPreviewRailReorder?: (fromPaneId: string, toPaneId: string) => void;
+  /** Dragging a preview thumbnail to an outer viewport edge re-docks the rail. */
+  onQuadLayoutEdgeDrop?: (edge: 'top' | 'bottom' | 'left' | 'right') => void;
   /** Emits the set of currently visible pane IDs (primary + in-viewport previews). */
   onVisiblePreviewPanesChange?: (visiblePaneIds: ReadonlySet<string>) => void;
 }
@@ -285,6 +287,7 @@ export function PaneStage<TTabId extends string = string>({
   zoomedPaneId,
   onPreviewRailAdd,
   onPreviewRailReorder,
+  onQuadLayoutEdgeDrop,
   onVisiblePreviewPanesChange,
 }: PaneStageProps<TTabId>) {
 const profile = resolvePaneProfile({ platform, splitVisible, topInsetPx, landscape });
@@ -294,9 +297,11 @@ if ((splitTree || quadLayout)) return <PaneTreeStage
         profile={profile}
         slots={slots}
         onSplitResize={onSplitResize}
+        onActivatePane={onActivatePane}
         zoomedPaneId={zoomedPaneId}
         onPreviewRailAdd={onPreviewRailAdd}
         onPreviewRailReorder={onPreviewRailReorder}
+        onQuadLayoutEdgeDrop={onQuadLayoutEdgeDrop}
         onVisiblePreviewPanesChange={onVisiblePreviewPanesChange}
         renderFrame={(slot, style, hidden) => (
           <PaneFrame slot={slot} profile={profile} style={style} hidden={hidden} onActivate={quadLayout && !slot.isActive ? undefined : onActivatePane} />

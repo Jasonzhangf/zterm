@@ -164,6 +164,7 @@ const TerminalStageShell = ReactMemo(
     onCopySelectionDismiss,
     onPreviewRailAdd,
     onPreviewRailReorder,
+    onQuadLayoutEdgeDrop,
     onVisiblePreviewPanesChange,
   }: {
     interactiveSession: Session | null;
@@ -185,7 +186,7 @@ const TerminalStageShell = ReactMemo(
     splitVisible: boolean;
     splitTree?: SplitTreeNode<SplitTreeTab>;
     panePlatform?: PanePlatform;
-    quadLayout?: 'left' | 'bottom';
+    quadLayout?: 'left' | 'right' | 'bottom' | 'top';
     onSplitResize?: (splitNodeId: string, ratio: number) => void;
     zoomedPaneId?: string | null;
     onSplitPane?: (paneId: string, placement: SplitTreePlacement) => void;
@@ -228,6 +229,7 @@ const TerminalStageShell = ReactMemo(
     onCopySelectionDismiss?: () => void;
     onPreviewRailAdd?: (edge: 'start' | 'end') => void;
     onPreviewRailReorder?: (fromPaneId: string, toPaneId: string) => void;
+    onQuadLayoutEdgeDrop?: (edge: 'top' | 'bottom' | 'left' | 'right') => void;
     onVisiblePreviewPanesChange?: (visiblePaneIds: ReadonlySet<string>) => void;
   }) {
     const landscape =
@@ -531,6 +533,7 @@ return undefined;
               onActivatePane={onActivatePane}
               onPreviewRailAdd={onPreviewRailAdd}
               onPreviewRailReorder={onPreviewRailReorder}
+              onQuadLayoutEdgeDrop={onQuadLayoutEdgeDrop}
               onVisiblePreviewPanesChange={onVisiblePreviewPanesChange}
             />
           ) : (
@@ -617,6 +620,7 @@ return undefined;
     prev.onOpenPaneSessionPicker === next.onOpenPaneSessionPicker &&
     prev.onPreviewRailAdd === next.onPreviewRailAdd &&
     prev.onPreviewRailReorder === next.onPreviewRailReorder &&
+    prev.onQuadLayoutEdgeDrop === next.onQuadLayoutEdgeDrop &&
     prev.onVisiblePreviewPanesChange === next.onVisiblePreviewPanesChange,
 );
 

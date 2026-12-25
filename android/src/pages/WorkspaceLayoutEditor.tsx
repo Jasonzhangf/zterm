@@ -177,6 +177,20 @@ export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, on
               </svg>{option.label}
             </button>)}
           </div>
+          {layout.quadLayout === 'auto' && (
+            <div className="wle-quad-flip-row">
+              <button
+                type="button"
+                className="wle-quad-flip-btn"
+                data-testid="workspace-layout-quad-flip"
+                disabled={busy}
+                aria-pressed={Boolean(layout.quadFlip)}
+                onClick={() => onChange({ ...layout, quadFlip: !layout.quadFlip })}
+              >
+                ⇄ 互换主副位置
+              </button>
+            </div>
+          )}
           <p className="wle-note" role="status">{allowed ? format(apply.note) : '请选择新的主位'}</p>
           <div className="wle-slots">
             {visibleSlots.length === 0 && (

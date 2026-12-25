@@ -86,6 +86,10 @@ contextBridge.exposeInMainWorld('ztermMac', {
       ipcRenderer.invoke('zterm:window:toggle-collapse') as Promise<{ ok: boolean; state?: unknown; error?: string }>,
     fitToDisplay: () =>
       ipcRenderer.invoke('zterm:window:fit-display') as Promise<{ ok: boolean; state?: unknown; error?: string }>,
+    snapHalf: (side: 'left' | 'right') =>
+      ipcRenderer.invoke('zterm:window:snap-half', { side }) as Promise<{ ok: boolean; state?: unknown; error?: string }>,
+    autoFitTargets: (payload: { targetCount: number; targetAspects: number[] }) =>
+      ipcRenderer.invoke('zterm:window:auto-fit-targets', payload) as Promise<{ ok: boolean; state?: unknown; error?: string }>,
     toggleFullScreen: (fullScreen?: boolean) =>
       ipcRenderer.invoke(
         'zterm:window:toggle-fullscreen',

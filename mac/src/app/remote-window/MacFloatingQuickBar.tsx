@@ -802,19 +802,30 @@ if ((decision.action === 'fire-shortcut')) fireShortcut(sc);
             {/* Header & Utility Actions */}
             <div data-testid="mac-quickbar-row-1" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div
+                onPointerDown={(e) => {
+                  if ((e.target as Element | null)?.closest('button, input, select, textarea, a')) return;
+                  handleDragPointerDown(e);
+                }}
+                onPointerMove={handleDragPointerMove}
+                onPointerUp={handleDragPointerUp}
+                onDoubleClick={(e) => {
+                  if ((e.target as Element | null)?.closest('button, input, select, textarea, a')) return;
+                  const next = { x: 0, y: 0 };
+                  setOffset(next);
+                  writeQuickBarOffset(next);
+                }}
+                title="拖拽移动快捷栏，双击复位"
                 style={{
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: 8,
+                  cursor: 'grab',
                 }}
               >
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                   <span
                     data-testid="mac-quickbar-drag-handle"
-                    onPointerDown={handleDragPointerDown}
-                    onPointerMove={handleDragPointerMove}
-                    onPointerUp={handleDragPointerUp}
                     title="拖拽移动快捷栏"
                     style={{ cursor: 'grab', padding: '2px 4px', opacity: 0.7, fontSize: 14 }}
                   >

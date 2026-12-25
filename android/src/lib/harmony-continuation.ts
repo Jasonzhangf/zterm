@@ -78,9 +78,14 @@ function sanitizeWorkspaceState(workspace: AndroidWorkspaceState): AndroidWorksp
     : [];
   return {
     activePaneId: workspace.activePaneId || panes[0]?.id || '',
-    ...(workspace.quadLayout === 'left' || workspace.quadLayout === 'bottom'
+    ...(workspace.quadLayout === 'auto'
+      || workspace.quadLayout === 'left'
+      || workspace.quadLayout === 'right'
+      || workspace.quadLayout === 'bottom'
+      || workspace.quadLayout === 'top'
       ? { quadLayout: workspace.quadLayout }
       : {}),
+    ...(workspace.quadFlip === true ? { quadFlip: true } : {}),
     ...(workspace.splitTree ? { splitTree: workspace.splitTree } : {}),
     panes,
   };

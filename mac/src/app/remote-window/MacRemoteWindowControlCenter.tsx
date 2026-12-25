@@ -26,6 +26,7 @@ import {
   sendMacDiagnosticsToServer,
 } from './MacNetworkDiagnostics';
 import { formatAbrDiagnosisSummary } from './MacRemoteWindowNetStatsCard';
+import { useMacFloatingHeaderDrag } from './useMacFloatingHeaderDrag';
 import type {
   MacRemoteWindowCodecOption,
   MacRemoteWindowCursorMode,
@@ -200,8 +201,10 @@ try {
       setDiagUploading(false);
     }
 })();
+  const headerDrag = useMacFloatingHeaderDrag();
   return (
     <div
+      ref={headerDrag.panelRef}
       data-mac-stage-popover-root="true"
       data-testid="mac-remote-window-network-menu"
       onPointerDown={(e) => e.stopPropagation()}
@@ -218,9 +221,17 @@ try {
         gap: 10,
         boxShadow: '0 16px 40px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
         ...style,
+        ...headerDrag.panelStyle,
       }}
     >
-      <strong style={{ fontSize: 13 }}>控制中心（画质 · 网络 · 工具）</strong>
+      <strong
+        onPointerDown={headerDrag.headerDragProps.onPointerDown}
+        onDoubleClick={headerDrag.headerDragProps.onDoubleClick}
+        title="拖拽移动，双击复位"
+        style={{ fontSize: 13, ...headerDrag.headerDragProps.style }}
+      >
+        控制中心（画质 · 网络 · 工具）
+      </strong>
 
       <MacStreamPlaybackControls
         phase={snapshot.phase}

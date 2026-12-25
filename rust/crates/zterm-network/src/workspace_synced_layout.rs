@@ -263,6 +263,8 @@ pub struct AdaptiveStageRequest {
     pub pane_count: usize,
     #[serde(default)]
     pub saved_quad_layout: Option<String>,
+    #[serde(default)]
+    pub quad_flip: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -557,7 +559,28 @@ fn adaptive_stage(
     let saved_quad = request
         .saved_quad_layout
         .as_deref()
-        .filter(|layout| logic::or(*layout == "left", *layout == "bottom"));
+        .filter(|layout| {
+            logic::or(
+                logic::or(*layout == "auto", *layout == "left"),
+                logic::or(
+                    logic::or(*layout == "right", *layout == "bottom"),
+                    *layout == "top",
+                ),
+            )
+        });
+    let is_auto = saved_quad == Some("auto");
+    let auto_resolved = mux::mux2_lazy(
+        landscape,
+        (),
+        |_| mux::mux2_lazy(request.quad_flip, (), |_| "right", |_| "left"),
+        |_| mux::mux2_lazy(request.quad_flip, (), |_| "top", |_| "bottom"),
+    );
+    let effective_quad = mux::mux2_lazy(
+        is_auto,
+        (),
+        |_| Some(auto_resolved.to_string()),
+        |_| saved_quad.map(str::to_string),
+    );
     let has_quad = saved_quad.is_some();
     let tiled_eligible = logic::and(has_quad, request.pane_count >= 2);
     let matched = lut::ordered_rule_decide(
@@ -578,11 +601,11 @@ fn adaptive_stage(
     let is_tiled = matched.mode == "tiled-grid";
     let is_quad_left = matched.mode == "quad-left";
     let is_quad_bottom = matched.mode == "quad-bottom";
-    let quad_layout = mux::mux2_lazy(is_tiled, (), |_| Some( None), |_| None)
-        .or(mux::mux2_lazy(is_quad_left, (), |_| Some( Some("left".to_string())), |_| None))
-        .or(mux::mux2_lazy(is_quad_bottom, (), |_| Some( Some("bottom".to_string())), |_| None))
-        .unwrap_or(saved_quad.map(str::to_string));
-    let use_saved_split_tree = matched.mode == "preserve" && saved_quad.is_none();
+    let quad_layout = mux::mux2_lazy(is_tiled, (), |_| Some(None), |_| None)
+        .or(mux::mux2_lazy(is_quad_left, (), |_| Some(Some("left".to_string())), |_| None))
+        .or(mux::mux2_lazy(is_quad_bottom, (), |_| Some(Some("bottom".to_string())), |_| None))
+        .unwrap_or(effective_quad);
+    let use_saved_split_tree = logic::and(matched.mode == "preserve", saved_quad.is_none());
     AdaptiveStageOutcome {
         platform: matched.platform.to_string(),
         width_class: width_class.to_string(),

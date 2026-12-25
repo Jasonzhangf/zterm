@@ -533,4 +533,77 @@ export function resolvePausedTabIds(
   return paused;
 }
 
+export function computeMacAdaptivePaneArrangement(params: {
+  panes: readonly WorkspacePane<MacWorkbenchTab>[];
+  targetAspects: readonly number[];
+  containerWidth: number;
+  containerHeight: number;
+  idPrefix?: string;
+}): SplitTreeNode<MacWorkbenchTab> | undefined {
+  const { panes, targetAspects, containerWidth, containerHeight, idPrefix = 'mac-adaptive' } = params;
+  const clampRatio = (raw: number) => Math.max(0.3, Math.min(0.7, raw));
+  const normAspect = (raw: number | undefined) => (typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.max(0.35, Math.min(3.5, raw)) : 16 / 10);
+  const leaves: SplitTreeNode<MacWorkbenchTab>[] = panes.map((pane) => ({
+    id: `leaf-${pane.id}`,
+    type: 'leaf',
+    pane,
+  }));
+  const safeW = Math.max(1, containerWidth);
+  const safeH = Math.max(1, containerHeight);
+  const containerAspect = safeW / safeH;
+  const aspects = panes.map((_pane, idx) => normAspect(targetAspects[idx]));
+  const avgAspect = aspects.length > 0 ? aspects.reduce((sum, v) => sum + v, 0) / aspects.length : 16 / 10;
+  const buildTwo = (): SplitTreeNode<MacWorkbenchTab> => {
+    const direction: 'row' | 'column' = containerAspect < 1.15 && avgAspect > 1.25 ? 'column' : 'row';
+    const ratio = direction === 'row'
+      ? clampRatio(aspects[0]! / (aspects[0]! + aspects[1]!))
+      : clampRatio((1 / aspects[0]!) / ((1 / aspects[0]!) + (1 / aspects[1]!)));
+    return {
+      id: `${idPrefix}-2-${direction}`,
+      type: 'split',
+      direction,
+      ratio,
+      first: leaves[0]!,
+      second: leaves[1]!,
+    };
+  };
+  const buildThree = (): SplitTreeNode<MacWorkbenchTab> => (
+    containerAspect < 1.15
+      ? {
+          id: `${idPrefix}-3-col`,
+          type: 'split',
+          direction: 'column',
+          ratio: 0.5,
+          first: leaves[0]!,
+          second: {
+            id: `${idPrefix}-3-row-sub`,
+            type: 'split',
+            direction: 'row',
+            ratio: clampRatio(aspects[1]! / (aspects[1]! + aspects[2]!)),
+            first: leaves[1]!,
+            second: leaves[2]!,
+          },
+        }
+      : joinSplitNodes(leaves, 'row', idPrefix)
+  );
+  const buildGrid = (): SplitTreeNode<MacWorkbenchTab> => {
+    const plan = planDesktopGroupArrangement(leaves.length, 'auto');
+    const rowNodes: SplitTreeNode<MacWorkbenchTab>[] = [];
+    for (let r = 0; r < leaves.length; r += plan.cols) {
+      const chunk = leaves.slice(r, r + plan.cols);
+      rowNodes.push(joinSplitNodes(chunk, 'row', `${idPrefix}-r${Math.floor(r / plan.cols)}`));
+    }
+    return joinSplitNodes(rowNodes, 'column', idPrefix);
+  };
+  return leaves.length === 0
+    ? undefined
+    : leaves.length === 1
+      ? leaves[0]!
+      : leaves.length === 2
+        ? buildTwo()
+        : leaves.length === 3
+          ? buildThree()
+          : buildGrid();
+}
+
 export { MAC_LOCAL_PROFILE_RESTORE_RULES };
