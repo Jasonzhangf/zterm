@@ -548,16 +548,15 @@ fn chip_resolve_encoder_rate_plan(
     hot: WindowsFfmpegArgsHotInput,
 ) -> Result<WindowsFfmpegArgsPlan, String> {
     let profile = lookup_encoder_profile(cold.profiles, hot.backend)?;
-    let clamped = hot.fps.clamp(cold.min_fps, cold.max_fps);
-    let is_uhd = u64::from(hot.final_w) * u64::from(hot.final_h) >= cold.uhd_pixels;
+    let clamped = hot.fps.clamp(cold.min_fps, cold.max_fps).min(profile.max_fps);
+    let pixels = u64::from(hot.final_w) * u64::from(hot.final_h);
+    let is_uhd = pixels >= cold.uhd_pixels;
     let fps = [clamped, clamped.min(profile.max_fps_at_4k)][is_uhd as usize];
-    let short_gop = hot.game_mode || hot.bitrate_bps < cold.short_gop_below_bps;
-    let gop_sec = [
-        hot.keyframe_interval_sec.clamp(cold.short_gop_sec, cold.max_gop_sec),
-        cold.short_gop_sec,
-    ][short_gop as usize];
-    let gop = (fps * gop_sec).max(fps * 2);
-    let kbps = (hot.bitrate_bps / 1000).clamp(400, 80_000);
+    let gop_sec = hot.keyframe_interval_sec.clamp(1, 2);
+    let gop = (fps * gop_sec).max(fps);
+    let area_max_kbps = [profile.max_kbps, profile.max_kbps.min(12_000)][(pixels <= 1_000_000) as usize];
+    let kbps = (hot.bitrate_bps / 1000).clamp(400, area_max_kbps);
+    let clamped_bitrate_bps = kbps.saturating_mul(1000);
     // Tighten VBV window in game mode to ~2 frames (clamped 800–4000 kbit) so
     // rapid scene changes avoid bursts while keeping crisp motion quality at high bitrate.
     let frame_kbit = (kbps / fps.max(30)).max(1);
@@ -579,7 +578,7 @@ fn chip_resolve_encoder_rate_plan(
             gop,
             kbps,
             buf_kbps,
-            bitrate_bps: hot.bitrate_bps,
+            bitrate_bps: clamped_bitrate_bps,
             game_mode: hot.game_mode,
             dda_gpu_zerocopy_input: hot.input.kind == FfmpegInputKind::DdaGrab && hot.input.gpu_zerocopy,
             nvenc_preset,
@@ -809,7 +808,7 @@ pub fn emit_qsv_args(ctx: &WindowsEncoderArgContext, args: &mut Vec<String>) {
         "-extbrc".into(), "0".into(),
         "-bf".into(), "0".into(),
         "-look_ahead".into(), "0".into(),
-        "-profile:v".into(), ["baseline", "high"][ctx.game_mode as usize].into(),
+        "-profile:v".into(), ["main", "high"][ctx.game_mode as usize].into(),
         "-forced_idr".into(), "1".into(),
         "-idr_interval".into(), "0".into(),
         "-aud".into(), "1".into(),

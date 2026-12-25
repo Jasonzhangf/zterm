@@ -72,7 +72,7 @@ fn default_table_pins_exact_ffmpeg_args_per_backend_and_input() {
             "-c:v", "h264_nvenc", "-preset", "p3", "-tune", "ull", "-profile:v", "high", "-rc", "cbr", "-multipass", "qres",
             "-strict_gop", "1", "-ldkfs", "1", "-zerolatency", "1", "-bf", "0", "-no-scenecut", "1", "-rc-lookahead", "0",
             "-spatial-aq", "1", "-aq-strength", "8", "-temporal-aq", "0", "-forced-idr", "1",
-            "-g", "864", "-b:v", "36000k", "-maxrate", "36000k", "-bufsize", "800k", "-delay", "0",
+            "-g", "288", "-b:v", "36000k", "-maxrate", "36000k", "-bufsize", "800k", "-delay", "0",
         ])
     );
     // QSV + gdigrab with offset, desktop mode 60fps.
@@ -90,19 +90,19 @@ fn default_table_pins_exact_ffmpeg_args_per_backend_and_input() {
             "-rtbufsize", "4M", "-f", "gdigrab", "-framerate", "60", "-draw_mouse", "0", "-offset_x", "1920", "-offset_y", "0",
             "-video_size", "1920x1080", "-i", "desktop", "-vf", "format=nv12",
             "-c:v", "h264_qsv", "-preset", "veryfast", "-async_depth", "1", "-extbrc", "0", "-bf", "0", "-look_ahead", "0",
-            "-profile:v", "baseline", "-forced_idr", "1", "-idr_interval", "0", "-aud", "1",
-            "-g", "360", "-b:v", "12000k", "-maxrate", "12000k", "-bufsize", "3000k",
+            "-profile:v", "main", "-forced_idr", "1", "-idr_interval", "0", "-aud", "1",
+            "-g", "120", "-b:v", "12000k", "-maxrate", "12000k", "-bufsize", "3000k",
         ])
     );
-    // QSV + ddagrab hwdownload, game mode (mbbrc frame caps).
+    // QSV + ddagrab hwdownload, game mode (mbbrc frame caps; fps capped at 60, bitrate capped at 20M).
     assert_eq!(
         default_args(WindowsEncoderBackend::Qsv, DDA_1080_CPU, (1920, 1080), 144, 36_000_000, 12, true),
         pinned(&[
-            "-filter_complex", "ddagrab=output_idx=0:framerate=144:draw_mouse=1:allow_fallback=1,hwdownload,format=bgra,format=nv12",
+            "-filter_complex", "ddagrab=output_idx=0:framerate=60:draw_mouse=1:allow_fallback=1,hwdownload,format=bgra,format=nv12",
             "-c:v", "h264_qsv", "-preset", "veryfast", "-async_depth", "1", "-extbrc", "0", "-bf", "0", "-look_ahead", "0",
             "-profile:v", "high", "-forced_idr", "1", "-idr_interval", "0", "-aud", "1",
-            "-mbbrc", "1", "-max_frame_size_p", "62500", "-max_frame_size_i", "93750",
-            "-g", "864", "-b:v", "36000k", "-maxrate", "36000k", "-bufsize", "800k",
+            "-mbbrc", "1", "-max_frame_size_p", "83332", "-max_frame_size_i", "124998",
+            "-g", "120", "-b:v", "20000k", "-maxrate", "20000k", "-bufsize", "800k",
         ])
     );
     // AMF + raw pipe atlas with downscale.
@@ -121,10 +121,10 @@ fn default_table_pins_exact_ffmpeg_args_per_backend_and_input() {
             "-vf", "scale=1200:1334",
             "-c:v", "h264_amf", "-usage", "ultralowlatency", "-quality", "speed", "-profile:v", "high", "-vbaq", "1",
             "-rc", "cbr", "-enforce_hrd", "1", "-filler_data", "0", "-bf", "0", "-pix_fmt", "yuv420p",
-            "-g", "180", "-b:v", "6000k", "-maxrate", "6000k", "-bufsize", "1500k",
+            "-g", "60", "-b:v", "6000k", "-maxrate", "6000k", "-bufsize", "1500k",
         ])
     );
-    // Media Foundation + ddagrab hwdownload with crop and scale.
+    // Media Foundation + ddagrab hwdownload with crop and scale (fps capped at 60).
     assert_eq!(
         default_args(
             WindowsEncoderBackend::MediaFoundation,
@@ -137,12 +137,12 @@ fn default_table_pins_exact_ffmpeg_args_per_backend_and_input() {
         ),
         pinned(&[
             "-filter_complex",
-            "ddagrab=output_idx=1:framerate=90:draw_mouse=0:allow_fallback=1,hwdownload,format=bgra,crop=1280:720:100:50,scale=960:540,format=nv12",
+            "ddagrab=output_idx=1:framerate=60:draw_mouse=0:allow_fallback=1,hwdownload,format=bgra,crop=1280:720:100:50,scale=960:540,format=nv12",
             "-c:v", "h264_mf", "-hw_encoding", "1", "-rate_control", "cbr", "-scenario", "display_remoting", "-quality", "70",
-            "-g", "540", "-b:v", "8000k", "-maxrate", "8000k", "-bufsize", "2000k",
+            "-g", "120", "-b:v", "8000k", "-maxrate", "8000k", "-bufsize", "2000k",
         ])
     );
-    // libx264 + gdigrab at 4K game mode: fps capped to 30 by profile row.
+    // libx264 + gdigrab at 4K game mode: fps capped to 30 by profile row, bitrate capped to 16M.
     assert_eq!(
         default_args(
             WindowsEncoderBackend::Libx264,
@@ -158,15 +158,35 @@ fn default_table_pins_exact_ffmpeg_args_per_backend_and_input() {
             "-video_size", "3840x2160", "-i", "desktop",
             "-c:v", "libx264", "-preset", "superfast", "-tune", "zerolatency", "-profile:v", "high", "-threads", "4",
             "-pix_fmt", "yuv420p", "-x264-params",
-            "sliced-threads=0:slices=1:repeat-headers=1:rc-lookahead=0:sync-lookahead=0:bframes=0:scenecut=0:vbv-maxrate=36000:vbv-bufsize=2400:aq-mode=2:aq-strength=1.0:ratetol=0.1",
-            "-g", "180", "-keyint_min", "180", "-b:v", "36000k", "-maxrate", "36000k", "-bufsize", "2400k",
+            "sliced-threads=0:slices=1:repeat-headers=1:rc-lookahead=0:sync-lookahead=0:bframes=0:scenecut=0:vbv-maxrate=16000:vbv-bufsize=1066:aq-mode=2:aq-strength=1.0:ratetol=0.1",
+            "-g", "60", "-keyint_min", "60", "-b:v", "16000k", "-maxrate", "16000k", "-bufsize", "1066k",
         ])
     );
     // NVENC on CPU input keeps -pix_fmt yuv420p and desktop preset p4.
     let nvenc_cpu = default_args(WindowsEncoderBackend::Nvenc, GDI_1080, (1920, 1080), 30, 4_000_000, 2, false);
     assert!(has_pair(&nvenc_cpu, "-preset", "p4"));
     assert!(has_pair(&nvenc_cpu, "-pix_fmt", "yuv420p"));
-    assert_eq!(s(&["-g", "180"]), nvenc_cpu.windows(2).find(|w| w[0] == "-g").unwrap().to_vec());
+    assert_eq!(s(&["-g", "60"]), nvenc_cpu.windows(2).find(|w| w[0] == "-g").unwrap().to_vec());
+
+    // QSV on small portrait VDD stream (600x800) caps bitrate to 12M, fps to 60, main profile, gop <= 2*fps.
+    let qsv_vdd = default_args(
+        WindowsEncoderBackend::Qsv,
+        FfmpegInputSpec::dda_grab(0, 600, 800, 0, 0, 600, 800, false, false),
+        (562, 750),
+        120,
+        80_000_000,
+        6,
+        false,
+    );
+    assert!(has_pair(&qsv_vdd, "-profile:v", "main"));
+    assert!(has_pair(&qsv_vdd, "-b:v", "12000k"));
+    assert!(has_pair(&qsv_vdd, "-maxrate", "12000k"));
+    assert!(has_pair(&qsv_vdd, "-g", "120"));
+    assert!(qsv_vdd.windows(2).any(|w| w[0] == "-filter_complex" && w[1].contains("framerate=60")));
+    // NVENC permits 80 Mbps and 144 fps on 1080p+.
+    let nvenc_hi = default_args(WindowsEncoderBackend::Nvenc, DDA_1080_GPU, (1920, 1080), 144, 80_000_000, 4, true);
+    assert!(has_pair(&nvenc_hi, "-b:v", "80000k"));
+    assert!(nvenc_hi.windows(2).any(|w| w[0] == "-filter_complex" && w[1].contains("framerate=144")));
 }
 
 #[test]
