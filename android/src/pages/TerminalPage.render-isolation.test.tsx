@@ -318,6 +318,125 @@ describe('TerminalPage render isolation', () => {
     expect(screen.getByTestId('plugin-file-browser-slot').getAttribute('data-open')).toBe('true');
   });
 
+  it('normalizes activeHostId to host.id and switches browsed FileBrowserSessionPort on onSwitchHost', () => {
+    const s1 = { ...makeSession('sess-alpha'), daemonHostId: 'daemon-a', bridgeHost: '100.77.11.1', state: 'connected' as const };
+    const s2 = { ...makeSession('sess-beta'), daemonHostId: 'daemon-b', bridgeHost: '100.77.11.2', state: 'connected' as const };
+    const h1 = {
+      id: 'host-entry-1',
+      name: 'MacStudio',
+      daemonHostId: 'daemon-a',
+      bridgeHost: '100.77.11.1',
+      bridgePort: 3333,
+      sessionName: 'main',
+      authToken: 't',
+      lastConnected: 0,
+      createdAt: 0,
+      authType: 'password' as const,
+      tags: [],
+      pinned: false,
+    };
+    const h2 = {
+      id: 'host-entry-2',
+      name: 'coder2',
+      daemonHostId: 'daemon-b',
+      bridgeHost: '100.77.11.2',
+      bridgePort: 3333,
+      sessionName: 'main',
+      authToken: 't',
+      lastConnected: 0,
+      createdAt: 0,
+      authType: 'password' as const,
+      tags: [],
+      pinned: false,
+    };
+    const h3 = {
+      id: 'host-entry-3',
+      name: 'offline-box',
+      daemonHostId: 'daemon-c',
+      bridgeHost: '100.77.11.3',
+      bridgePort: 3333,
+      sessionName: 'main',
+      authToken: 't',
+      lastConnected: 0,
+      createdAt: 0,
+      authType: 'password' as const,
+      tags: [],
+      pinned: false,
+    };
+    const port1 = {
+      daemonFileScopeId: 'daemon:daemon-a',
+      sendJson: vi.fn(),
+      onFileTransferMessage: vi.fn(),
+      fileTransferRuntime: { getState: vi.fn(), open: vi.fn() },
+      onFileTransferStateChange: vi.fn(),
+      dispose: vi.fn(async () => undefined),
+    } as any;
+    const port2 = {
+      daemonFileScopeId: 'daemon:daemon-b',
+      sendJson: vi.fn(),
+      onFileTransferMessage: vi.fn(),
+      fileTransferRuntime: { getState: vi.fn(), open: vi.fn() },
+      onFileTransferStateChange: vi.fn(),
+      dispose: vi.fn(async () => undefined),
+    } as any;
+    const onPrepareStreamHost = vi.fn(() => 'sess-prepared-c');
+    const resolvePort = vi.fn((sid: string) => (sid === 'sess-beta' ? port2 : port1));
+    let latestProps: any = null;
+    const renderFileBrowser = vi.fn((props: any) => {
+      latestProps = props;
+      return (
+        <div
+          data-testid="plugin-file-browser-slot"
+          data-active-host={props.activeHostId || ''}
+          data-scope={props.daemonFileScopeId || ''}
+        />
+      );
+    });
+
+    render(
+      <TerminalPage
+        sessions={[s1, s2]}
+        activeSession={s1}
+        workspaceHosts={[h1, h2, h3]}
+        onPrepareStreamHost={onPrepareStreamHost}
+        onSwitchSession={vi.fn()}
+        onMoveSession={vi.fn()}
+        onRenameSession={vi.fn()}
+        onCloseSession={vi.fn()}
+        onOpenConnections={vi.fn()}
+        onOpenQuickTabPicker={vi.fn()}
+        onResize={vi.fn()}
+        onTerminalInput={vi.fn()}
+        onTerminalViewportChange={vi.fn()}
+        quickActions={[]}
+        shortcutActions={[]}
+        sessionDraft=""
+        resolveFileBrowserSessionPort={resolvePort}
+        renderFileBrowser={renderFileBrowser}
+        renderQuickBar={quickBarSlotRender}
+      />,
+    );
+
+    expect(screen.getByTestId('plugin-file-browser-slot').getAttribute('data-active-host')).toBe('host-entry-1');
+    expect(typeof latestProps.onSwitchHost).toBe('function');
+
+    fireEvent.click(screen.getByText('open-file-transfer'));
+    // Switch to h2 (already connected session sess-beta) -> switches scope immediately to port2.
+    act(() => {
+      latestProps.onSwitchHost(h2);
+    });
+    expect(screen.getByTestId('plugin-file-browser-slot').getAttribute('data-active-host')).toBe('host-entry-2');
+    expect(screen.getByTestId('plugin-file-browser-slot').getAttribute('data-scope')).toBe('daemon:daemon-b');
+    expect(latestProps.remoteCwd).toBe('');
+
+    // Switch to h3 (no existing session) -> triggers onPrepareStreamHost(h3).
+    act(() => {
+      latestProps.onSwitchHost(h3);
+    });
+    expect(onPrepareStreamHost).toHaveBeenCalledWith(h3);
+    expect(screen.getByTestId('plugin-file-browser-slot').getAttribute('data-active-host')).toBe('host-entry-3');
+  });
+
   it('renders no file browser when the plugin slot callback is absent', () => {
     const session1 = makeSession('s1');
     render(
