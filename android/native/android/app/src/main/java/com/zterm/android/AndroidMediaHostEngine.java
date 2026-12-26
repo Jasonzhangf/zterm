@@ -28,8 +28,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -45,6 +49,8 @@ import org.webrtc.MediaStream;
 import org.webrtc.MediaStreamTrack;
 import org.webrtc.PeerConnection;
 import org.webrtc.PeerConnectionFactory;
+import org.webrtc.RTCStats;
+import org.webrtc.RTCStatsReport;
 import org.webrtc.RtpCapabilities;
 import org.webrtc.RtpParameters;
 import org.webrtc.RtpReceiver;
@@ -75,13 +81,18 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     private static final String TAG = "ZTermMediaHostEngine";
     private static final String TARGET_DISPLAY_ID = "display:0";
     private static final int DEFAULT_FPS = 60;
-    private static final int DEFAULT_MAX_BITRATE_BPS = 3_500_000;
-    private static final int DEFAULT_RELAY_MAX_BITRATE_BPS = 2_000_000;
+    private static final int DEFAULT_MAX_BITRATE_BPS = 6_000_000;
+    private static final int DEFAULT_RELAY_MAX_BITRATE_BPS = 2_500_000;
     private static final int MIN_PASSTHROUGH_BITRATE_BPS = 350_000;
-    private static final int MAX_RELAY_BITRATE_BPS = 2_800_000;
-    private static final int MAX_DIRECT_BITRATE_BPS = 5_000_000;
+    private static final int MAX_RELAY_BITRATE_BPS = 3_500_000;
+    private static final int MAX_DIRECT_BITRATE_BPS = 10_000_000;
     private static final int AUDIO_SAMPLE_RATE = 24_000;
     private static final byte[] ZAU1_MAGIC = new byte[]{0x5A, 0x41, 0x55, 0x31};
+    private static final int DIRECT_BUFFER_POOL_SIZE = 8;
+    private static final int DIRECT_BUFFER_MIN_BYTES = 64 * 1024;
+    private static final int DIRECT_BUFFER_MAX_POOLED_BYTES = 2 * 1024 * 1024;
+    private static final ArrayBlockingQueue<ByteBuffer> DIRECT_BUFFER_POOL =
+        new ArrayBlockingQueue<>(DIRECT_BUFFER_POOL_SIZE);
 
     private final Context appContext;
     private final AndroidInputLeaseManager leaseManager;
@@ -131,6 +142,11 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     private AndroidPrivilegedWorkerClient.AudioStreamConnection privilegedAudioConn = null;
     private volatile String activeAudioRouteMode = "remote-mute-host";
     private volatile boolean activeAudioMuteHost = true;
+    private final ExecutorService dcInputExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "zterm-dc-input");
+        t.setDaemon(true);
+        return t;
+    });
     private final java.util.concurrent.ScheduledExecutorService imeMonitor =
         java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "zterm-ime-monitor");
@@ -150,6 +166,10 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         PeerConnection peerConnection;
         RtpSender videoSender;
         volatile DataChannel audioDataChannel;
+        volatile DataChannel inputDataChannel;
+        volatile DataChannel fastInputDataChannel;
+        final AtomicLong framesSent = new AtomicLong(0L);
+        volatile boolean selectedRelayPair = false;
         volatile boolean remoteDescriptionSet = false;
         final List<IceCandidate> pendingRemoteIceCandidates = new ArrayList<>();
         int width;
@@ -515,14 +535,16 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         int fps = (usePrivilegedOnly && clientFps >= 30) ? 60 : clientFps;
         int[] targetSize;
         if (usePrivilegedOnly) {
-            targetSize = resolvePrivilegedCaptureSize(geo.width, geo.height);
+            targetSize = resolvePrivilegedCaptureSize(geo.width, geo.height, relayOnly);
         } else {
             int effReqW = requestedW;
             int effReqH = requestedH;
             if (!"smooth".equalsIgnoreCase(preference)) {
                 boolean portrait = geo.height >= geo.width;
-                int minW = portrait ? Math.min(geo.width, 720) : Math.min(geo.width, 1280);
-                int minH = portrait ? Math.min(geo.height, 1568) : Math.min(geo.height, 720);
+                int shortFloor = relayOnly ? 864 : 1080;
+                int longFloor = relayOnly ? 1872 : 2336;
+                int minW = portrait ? Math.min(geo.width, shortFloor) : Math.min(geo.width, longFloor);
+                int minH = portrait ? Math.min(geo.height, longFloor) : Math.min(geo.height, shortFloor);
                 effReqW = Math.max(effReqW, minW);
                 effReqH = Math.max(effReqH, minH);
             }
@@ -535,7 +557,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         int actualH;
         int actualFps;
         synchronized (captureLock) {
-            ensureSharedPipelineLocked(targetSize[0], targetSize[1], fps, requestedMaxBitrateBps);
+            ensureSharedPipelineLocked(targetSize[0], targetSize[1], fps, requestedMaxBitrateBps, relayOnly);
             videoTrack = sharedVideoTrack;
             factory = peerConnectionFactory;
             actualW = captureWidth > 0 ? captureWidth : targetSize[0];
@@ -584,7 +606,10 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             @Override
             public void onIceConnectionChange(PeerConnection.IceConnectionState state) {
                 Log.i(TAG, "ICE state stream=" + streamId + " -> " + state);
-                if (state == PeerConnection.IceConnectionState.FAILED || state == PeerConnection.IceConnectionState.CLOSED) {
+                if (state == PeerConnection.IceConnectionState.CONNECTED
+                    || state == PeerConnection.IceConnectionState.COMPLETED) {
+                    inspectSelectedIcePair(session);
+                } else if (state == PeerConnection.IceConnectionState.FAILED || state == PeerConnection.IceConnectionState.CLOSED) {
                     StreamSession removed = activeStreams.remove(streamId);
                     if (removed != null) {
                         disposeSession(removed);
@@ -639,7 +664,11 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 if ("zterm-audio".equals(label)) {
                     session.audioDataChannel = dataChannel;
                 } else if ("zterm-input".equals(label)) {
-                    attachInputDataChannel(session, dataChannel);
+                    session.inputDataChannel = dataChannel;
+                    attachInputDataChannel(session, dataChannel, true);
+                } else if ("zterm-input-fast".equals(label)) {
+                    session.fastInputDataChannel = dataChannel;
+                    attachInputDataChannel(session, dataChannel, false);
                 }
             }
 
@@ -663,6 +692,22 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             session.audioDataChannel = pc.createDataChannel("zterm-audio", audioDcInit);
         } catch (Throwable error) {
             Log.w(TAG, "createDataChannel zterm-audio ignored: " + error.getMessage());
+        }
+        try {
+            DataChannel.Init inputDcInit = new DataChannel.Init();
+            session.inputDataChannel = pc.createDataChannel("zterm-input", inputDcInit);
+            attachInputDataChannel(session, session.inputDataChannel, true);
+        } catch (Throwable error) {
+            Log.w(TAG, "createDataChannel zterm-input ignored: " + error.getMessage());
+        }
+        try {
+            DataChannel.Init fastInputDcInit = new DataChannel.Init();
+            fastInputDcInit.ordered = false;
+            fastInputDcInit.maxRetransmits = 0;
+            session.fastInputDataChannel = pc.createDataChannel("zterm-input-fast", fastInputDcInit);
+            attachInputDataChannel(session, session.fastInputDataChannel, false);
+        } catch (Throwable error) {
+            Log.w(TAG, "createDataChannel zterm-input-fast ignored: " + error.getMessage());
         }
         session.videoSender = pc.addTrack(videoTrack, Collections.singletonList("zterm-android-display"));
         preferH264CodecOnTransceiver(factory, pc);
@@ -1291,13 +1336,84 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         return payload.optBoolean("muteHost", true) ? "remote-mute-host" : "both";
     }
 
-    private void attachInputDataChannel(StreamSession session, DataChannel dc) {
+    static final class ParsedDcInput {
+        final JSONObject control;
+        final JSONObject payload;
+
+        ParsedDcInput(JSONObject control, JSONObject payload) {
+            this.control = control;
+            this.payload = payload;
+        }
+    }
+
+    static ParsedDcInput parseDataChannelInputEnvelope(String rawText, boolean isReliable) {
+        return parseDataChannelInputEnvelope(rawText, isReliable, null, null);
+    }
+
+    static ParsedDcInput parseDataChannelInputEnvelope(
+        String rawText,
+        boolean isReliable,
+        String fallbackStreamId,
+        String fallbackTargetId
+    ) {
+        if (rawText == null || rawText.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            JSONObject root = new JSONObject(rawText);
+            JSONObject payload = root.optJSONObject("payload");
+            if (payload == null) {
+                payload = root;
+            }
+            if (payload.optJSONObject("event") == null) {
+                return null;
+            }
+            JSONObject control = root.optJSONObject("control");
+            if (control == null) {
+                control = new JSONObject();
+            }
+            if (!control.has("lane") || control.optString("lane", "").isEmpty()) {
+                control.put("lane", isReliable ? "reliable" : "continuous");
+            }
+            if ((!payload.has("streamId") || payload.optString("streamId", "").isEmpty())
+                && fallbackStreamId != null && !fallbackStreamId.isEmpty()) {
+                payload.put("streamId", fallbackStreamId);
+            }
+            if ((!payload.has("targetId") || payload.optString("targetId", "").isEmpty())
+                && fallbackTargetId != null && !fallbackTargetId.isEmpty()) {
+                payload.put("targetId", fallbackTargetId);
+            }
+            return new ParsedDcInput(control, payload);
+        } catch (JSONException ignored) {
+            return null;
+        }
+    }
+
+    private static void sendTextOnDataChannel(DataChannel dc, String text) {
+        if (dc == null || text == null || dc.state() != DataChannel.State.OPEN) {
+            return;
+        }
+        try {
+            byte[] bytes = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            dc.send(new DataChannel.Buffer(ByteBuffer.wrap(bytes), false));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void attachInputDataChannel(StreamSession session, DataChannel dc, boolean isReliable) {
+        if (dc == null) {
+            return;
+        }
         dc.registerObserver(new DataChannel.Observer() {
             @Override
             public void onBufferedAmountChange(long previousAmount) {}
 
             @Override
-            public void onStateChange() {}
+            public void onStateChange() {
+                if (isReliable && dc.state() == DataChannel.State.OPEN) {
+                    sendTextOnDataChannel(dc, "zterm-media-v1:" + session.framesSent.get());
+                }
+            }
 
             @Override
             public void onMessage(DataChannel.Buffer buffer) {
@@ -1307,14 +1423,123 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 byte[] bytes = new byte[buffer.data.remaining()];
                 buffer.data.get(bytes);
                 String text = new String(bytes, java.nio.charset.StandardCharsets.UTF_8).trim();
-                if (text.startsWith("zterm-media-v1:keyframe")) {
-                    try {
-                        workerClient.sendH264StreamControl(true, 0, false);
-                    } catch (Throwable ignored) {
-                    }
+                if ("zterm-media-v1:sample".equals(text)) {
+                    sendTextOnDataChannel(dc, "zterm-media-v1:" + session.framesSent.get());
+                    return;
                 }
+                if (text.startsWith("zterm-media-v1:keyframe")) {
+                    if (isPrivilegedWorkerActive()) {
+                        try {
+                            workerClient.sendH264StreamControl(true, 0, false);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    sendTextOnDataChannel(dc, "zterm-media-v1:" + session.framesSent.get());
+                    return;
+                }
+                ParsedDcInput parsed = parseDataChannelInputEnvelope(
+                    text,
+                    isReliable,
+                    session.streamId,
+                    session.targetId
+                );
+                if (parsed == null) {
+                    return;
+                }
+                dcInputExecutor.execute(() -> {
+                    try {
+                        handleRemoteInput(session.connId, parsed.control, parsed.payload, session.reply);
+                    } catch (Throwable err) {
+                        Log.w(TAG, "DC input dispatch error: " + err.getMessage());
+                    }
+                });
             }
         });
+    }
+
+    static ByteBuffer acquireDirectBuffer(int size) {
+        int needed = Math.max(DIRECT_BUFFER_MIN_BYTES, size);
+        int maxAcceptable = Math.max(needed * 4, 256 * 1024);
+        ByteBuffer candidate;
+        while ((candidate = DIRECT_BUFFER_POOL.poll()) != null) {
+            int cap = candidate.capacity();
+            if (cap >= size && cap <= maxAcceptable) {
+                candidate.clear();
+                return candidate;
+            }
+        }
+        int rounded = ((needed + DIRECT_BUFFER_MIN_BYTES - 1) / DIRECT_BUFFER_MIN_BYTES) * DIRECT_BUFFER_MIN_BYTES;
+        return ByteBuffer.allocateDirect(rounded);
+    }
+
+    static void releaseDirectBuffer(ByteBuffer buf) {
+        if (buf == null || !buf.isDirect() || buf.capacity() > DIRECT_BUFFER_MAX_POOLED_BYTES) {
+            return;
+        }
+        buf.clear();
+        DIRECT_BUFFER_POOL.offer(buf);
+    }
+
+    private void inspectSelectedIcePair(StreamSession session) {
+        PeerConnection pc = session.peerConnection;
+        if (pc == null) {
+            return;
+        }
+        try {
+            pc.getStats((RTCStatsReport report) -> {
+                if (report == null) {
+                    return;
+                }
+                Map<String, RTCStats> statsMap = report.getStatsMap();
+                RTCStats selected = null;
+                for (RTCStats s : statsMap.values()) {
+                    if (!"candidate-pair".equals(s.getType())) {
+                        continue;
+                    }
+                    Map<String, Object> m = s.getMembers();
+                    Object nominated = m.get("nominated");
+                    Object state = m.get("state");
+                    if (Boolean.TRUE.equals(nominated) || "succeeded".equals(String.valueOf(state))) {
+                        selected = s;
+                        if (Boolean.TRUE.equals(nominated)) {
+                            break;
+                        }
+                    }
+                }
+                if (selected == null) {
+                    return;
+                }
+                Map<String, Object> m = selected.getMembers();
+                String localId = String.valueOf(m.get("localCandidateId"));
+                String remoteId = String.valueOf(m.get("remoteCandidateId"));
+                RTCStats localStats = statsMap.get(localId);
+                RTCStats remoteStats = statsMap.get(remoteId);
+                String localType = localStats != null ? String.valueOf(localStats.getMembers().get("candidateType")) : "unknown";
+                String remoteType = remoteStats != null ? String.valueOf(remoteStats.getMembers().get("candidateType")) : "unknown";
+                Object rttRaw = m.get("currentRoundTripTime");
+                double rttMs = rttRaw instanceof Number ? ((Number) rttRaw).doubleValue() * 1000.0 : -1.0;
+                Log.i(TAG, "ICE selected pair stream=" + session.streamId + " local=" + localType + " remote=" + remoteType + " rttMs=" + rttMs);
+                boolean isRelay = "relay".equalsIgnoreCase(localType) || "relay".equalsIgnoreCase(remoteType);
+                if (!session.relayOnly && isRelay && !session.selectedRelayPair) {
+                    session.selectedRelayPair = true;
+                    session.maxBitrateBps = resolveEffectiveBitrateBudget(session.maxBitrateBps, true);
+                    applyVideoSenderParameters(
+                        session.videoSender,
+                        session.maxBitrateBps,
+                        session.fps,
+                        streamPreference,
+                        privilegedH264Active.get(),
+                        true
+                    );
+                    if (privilegedH264Active.get() && isPrivilegedWorkerActive()) {
+                        forwardBitrateToWorkerThrottled(session.maxBitrateBps);
+                    }
+                    Log.i(TAG, "ICE switched to relay; clamped stream=" + session.streamId + " maxBps=" + session.maxBitrateBps);
+                }
+            });
+        } catch (Throwable err) {
+            Log.d(TAG, "inspectSelectedIcePair ignored: " + err.getMessage());
+        }
     }
 
     private void ensureImeMonitorRunning() {
@@ -2043,7 +2268,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         }
     }
 
-    private void ensureSharedPipelineLocked(int width, int height, int fps, int initialBitrateBps) {
+    private void ensureSharedPipelineLocked(int width, int height, int fps, int initialBitrateBps, boolean relayOnly) {
         if (sharedVideoTrack != null && (screenCapturer != null || privilegedCapturerRunning.get()) && peerConnectionFactory != null) {
             return;
         }
@@ -2072,7 +2297,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 .createPeerConnectionFactory();
         }
         if (usePrivilegedFallback) {
-            int[] capped = resolvePrivilegedCaptureSize(width, height);
+            int[] capped = resolvePrivilegedCaptureSize(width, height, relayOnly);
             captureWidth = capped[0];
             captureHeight = capped[1];
             captureFps = Math.max(15, Math.min(60, fps));
@@ -2113,7 +2338,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
 
     private boolean hasRelayOnlySession() {
         for (StreamSession session : activeStreams.values()) {
-            if (session.relayOnly) {
+            if (session.relayOnly || session.selectedRelayPair) {
                 return true;
             }
         }
@@ -2420,11 +2645,11 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             if (data == null || data.length == 0) {
                 return VideoCodecStatus.OK;
             }
-            ByteBuffer direct = ByteBuffer.allocateDirect(data.length);
+            ByteBuffer direct = acquireDirectBuffer(data.length);
             direct.put(data);
             direct.flip();
             EncodedImage encoded = EncodedImage.builder()
-                .setBuffer(direct, null)
+                .setBuffer(direct, () -> releaseDirectBuffer(direct))
                 .setEncodedWidth(h264.getWidth() > 0 ? h264.getWidth() : width)
                 .setEncodedHeight(h264.getHeight() > 0 ? h264.getHeight() : height)
                 .setCaptureTimeNs(frame.getTimestampNs())
@@ -2433,6 +2658,9 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 .createEncodedImage();
             try {
                 callback.onEncodedFrame(encoded, new CodecSpecificInfoH264());
+                for (StreamSession s : activeStreams.values()) {
+                    s.framesSent.incrementAndGet();
+                }
             } finally {
                 encoded.release();
             }
@@ -2768,7 +2996,31 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     }
 
     private static void disposeSession(StreamSession session) {
-        if (session == null || session.peerConnection == null) {
+        if (session == null) {
+            return;
+        }
+        if (session.inputDataChannel != null) {
+            try {
+                session.inputDataChannel.close();
+            } catch (Throwable ignored) {
+            }
+            session.inputDataChannel = null;
+        }
+        if (session.fastInputDataChannel != null) {
+            try {
+                session.fastInputDataChannel.close();
+            } catch (Throwable ignored) {
+            }
+            session.fastInputDataChannel = null;
+        }
+        if (session.audioDataChannel != null) {
+            try {
+                session.audioDataChannel.close();
+            } catch (Throwable ignored) {
+            }
+            session.audioDataChannel = null;
+        }
+        if (session.peerConnection == null) {
             return;
         }
         Log.i(TAG, "disposeSession stream=" + session.streamId);
@@ -2864,8 +3116,14 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     }
 
     static int[] resolvePrivilegedCaptureSize(int displayW, int displayH) {
+        return resolvePrivilegedCaptureSize(displayW, displayH, false);
+    }
+
+    static int[] resolvePrivilegedCaptureSize(int displayW, int displayH, boolean relayOnly) {
         boolean portrait = displayH >= displayW;
-        return fitWithin(displayW, displayH, portrait ? 720 : 1600, portrait ? 1600 : 720);
+        int shortSide = relayOnly ? 864 : 1080;
+        int longSide = relayOnly ? 1920 : 2400;
+        return fitWithin(displayW, displayH, portrait ? shortSide : longSide, portrait ? longSide : shortSide);
     }
 
     private void restoreAdaptiveDisplaySizeIfNeeded() {
@@ -2955,8 +3213,9 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             Thread.currentThread().interrupt();
         }
         DisplayGeometry updatedGeo = queryDisplayGeometry();
-        int[] cap = resolvePrivilegedCaptureSize(updatedGeo.width, updatedGeo.height);
-        int activeBitrate = resolveEffectiveBitrateBudget(DEFAULT_MAX_BITRATE_BPS, hasRelayOnlySession());
+        boolean anyRelay = hasRelayOnlySession();
+        int[] cap = resolvePrivilegedCaptureSize(updatedGeo.width, updatedGeo.height, anyRelay);
+        int activeBitrate = resolveEffectiveBitrateBudget(DEFAULT_MAX_BITRATE_BPS, anyRelay);
         for (StreamSession s : activeStreams.values()) {
             activeBitrate = Math.min(activeBitrate, s.maxBitrateBps);
         }
