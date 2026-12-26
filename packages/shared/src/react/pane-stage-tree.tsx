@@ -14,6 +14,14 @@ import { projectProportionalPreviewRail } from './preview-rail-layout';
 
 export type ScrollableTileClipMode = 'reorder' | 'offscreen' | 'partial' | 'visible';
 
+const RAIL_OWN_EDGE_BY_QUAD: Readonly<Record<'bottom' | 'top' | 'left' | 'right', 'top' | 'bottom' | 'right' | 'left'>> = Object.freeze({
+  bottom: 'top',
+  top: 'bottom',
+  left: 'right',
+  right: 'left',
+});
+const PREVIEW_RAIL_DRAG_CUSHION_PX = 24;
+
 
 type Size = { width: number; height: number };
 type Rect = Size & { left: number; top: number };
@@ -422,22 +430,40 @@ if ((sig !== lastVisibleSignatureRef.current)) {
   };
 
   useEffect(() => {
+    const isInsidePreviewRailBand = (clientX: number, clientY: number): boolean => {
+      const stageEl = container.current;
+      const { previewRail: railInfo } = latestCallbacksRef.current;
+      if (!stageEl || !railInfo) return false;
+      const rect = stageEl.getBoundingClientRect();
+      const lx = clientX - rect.left;
+      const ly = clientY - rect.top;
+      const r = railInfo.railRect;
+      return (
+        lx >= r.left - PREVIEW_RAIL_DRAG_CUSHION_PX
+        && lx <= r.left + r.width + PREVIEW_RAIL_DRAG_CUSHION_PX
+        && ly >= r.top - PREVIEW_RAIL_DRAG_CUSHION_PX
+        && ly <= r.top + r.height + PREVIEW_RAIL_DRAG_CUSHION_PX
+      );
+    };
+
     const resolveDockEdge = (
       clientX: number,
       clientY: number,
     ): 'top' | 'bottom' | 'left' | 'right' | null => {
       const stageEl = container.current;
-      if (!stageEl) return null;
+      const { quadLayout: qMode } = latestCallbacksRef.current;
+      if (!stageEl || !qMode || isInsidePreviewRailBand(clientX, clientY)) return null;
       const rect = stageEl.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return null;
       const relX = (clientX - rect.left) / rect.width;
       const relY = (clientY - rect.top) / rect.height;
       const edgeFrac = 0.18;
-      if (relY >= 0 && relY <= edgeFrac) return 'top';
-      if (relY >= 1 - edgeFrac && relY <= 1) return 'bottom';
-      if (relX >= 0 && relX <= edgeFrac) return 'left';
-      if (relX >= 1 - edgeFrac && relX <= 1) return 'right';
-      return null;
+      let edge: 'top' | 'bottom' | 'left' | 'right' | null = null;
+      if (relY >= 0 && relY <= edgeFrac) edge = 'top';
+      else if (relY >= 1 - edgeFrac && relY <= 1) edge = 'bottom';
+      else if (relX >= 0 && relX <= edgeFrac) edge = 'left';
+      else if (relX >= 1 - edgeFrac && relX <= 1) edge = 'right';
+      return edge && edge === RAIL_OWN_EDGE_BY_QUAD[qMode] ? null : edge;
     };
 
     const isInsideMainPane = (clientX: number, clientY: number): boolean => {
@@ -518,8 +544,9 @@ if ((!g || g.pointerId !== event.pointerId || !qMode || !railInfo)) return;
         fromIndex: g.fromIndex,
       })
     : g.fromIndex;
-  const dockEdge = edgeCb ? resolveDockEdge(event.clientX, event.clientY) : null;
-  const dropMain = !dockEdge && Boolean(activateCb)
+  const inRailBand = isInsidePreviewRailBand(event.clientX, event.clientY);
+  const dockEdge = (!inRailBand && edgeCb) ? resolveDockEdge(event.clientX, event.clientY) : null;
+  const dropMain = !inRailBand && !dockEdge && Boolean(activateCb)
     && g.fromId !== railInfo.activeSlot.slot.id
     && isInsideMainPane(event.clientX, event.clientY);
   g.targetIndex = targetIndex;
@@ -904,9 +931,9 @@ if ((!inPreview)) return;
           const activeSlotStyle: CSSProperties = {
             position: 'absolute',
             ...laidOut.pos,
-            ...previewTransformStyle(activeRailSlot.id, previewRail.scrollable, true),
             ...laidOut.clipStyle,
             zIndex: laidOut.clipStyle.zIndex ?? 4,
+            ...previewTransformStyle(activeRailSlot.id, previewRail.scrollable, true),
             boxSizing: 'border-box',
             borderRadius: profile.stage.paneRadius,
             background: '#05070b',
@@ -989,14 +1016,13 @@ if ((!inPreview)) return;
                     return {
                       position: 'absolute',
                       ...pos,
-                      ...previewTransformStyle(slot.id, previewRail?.scrollable ?? false, true),
                       ...clipStyle,
+                      ...previewTransformStyle(slot.id, previewRail?.scrollable ?? false, true),
                     };
                   })()
                 : {
                     position: 'absolute',
                     ...panes.get(slot.id)!,
-                    ...previewTransformStyle(slot.id, false),
                   };
           return (
             <Fragment key={slot.mountKey ?? slot.id}>
