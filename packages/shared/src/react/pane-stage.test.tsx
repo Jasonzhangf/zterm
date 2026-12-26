@@ -607,4 +607,102 @@ describe('PaneStage public consumer', () => {
     fireEvent.pointerUp(window, { pointerId: 10, pointerType: 'mouse', clientX: 960, clientY: 300 });
     expect(onEdgeDrop).toHaveBeenCalledWith('right');
   });
+
+  it('moves only the active small thumbnail along the rail without transforming, dimming, or flipping the main pane', () => {
+    width = 390;
+    height = 780;
+    const four = ['a', 'b', 'c', 'd'].map((id) => ({
+      ...slots[0]!,
+      id,
+      title: `App ${id.toUpperCase()}`,
+      isActive: id === 'a',
+      render: () => <span>{id}</span>,
+    }));
+    const onReorder = vi.fn();
+    const onEdgeDrop = vi.fn();
+    const onActivate = vi.fn();
+    render(
+      <PaneStage
+        platform="phone"
+        splitVisible
+        quadLayout="bottom"
+        slots={four}
+        onPreviewRailReorder={onReorder}
+        onQuadLayoutEdgeDrop={onEdgeDrop}
+        onActivatePane={onActivate}
+      />,
+    );
+    const stage = screen.getByTestId('pane-stage-split');
+    Object.defineProperty(stage, 'getBoundingClientRect', {
+      value: () => ({ left: 0, top: 0, width: 390, height: 780, right: 390, bottom: 780 }),
+    });
+    const activeThumb = screen.getByTestId('pane-stage-active-rail-slot');
+    const mainPane = frame('a');
+    const tileD = frame('d');
+    const startX = parseFloat(activeThumb.style.left) + parseFloat(activeThumb.style.width) / 2;
+    const endX = parseFloat(tileD.style.left) + parseFloat(tileD.style.width) / 2;
+
+    fireEvent.pointerDown(activeThumb, { pointerId: 31, pointerType: 'mouse', button: 0, clientX: startX, clientY: 40 });
+    fireEvent.pointerMove(window, { pointerId: 31, pointerType: 'mouse', clientX: endX, clientY: 40 });
+
+    expect(activeThumb.style.transform).toContain('translateX(');
+    expect(activeThumb.style.zIndex).toBe('30');
+    expect(mainPane.style.transform).toBe('');
+    expect(mainPane.style.opacity).toBe('');
+    expect(mainPane.style.boxShadow).toBe('');
+    expect(mainPane.style.zIndex).not.toBe('30');
+    expect(screen.queryByTestId('pane-stage-edge-dock-preview')).toBeNull();
+
+    fireEvent.pointerUp(window, { pointerId: 31, pointerType: 'mouse', clientX: endX, clientY: 40 });
+    expect(onReorder).toHaveBeenCalledWith('a', 'd');
+    expect(onEdgeDrop).not.toHaveBeenCalled();
+    expect(onActivate).not.toHaveBeenCalled();
+  });
+
+  it('reorders a non-active thumbnail onto the active slot at the rail edge without triggering edge dock or touching main pane', () => {
+    width = 390;
+    height = 780;
+    const four = ['a', 'b', 'c', 'd'].map((id) => ({
+      ...slots[0]!,
+      id,
+      title: `App ${id.toUpperCase()}`,
+      isActive: id === 'a',
+      render: () => <span>{id}</span>,
+    }));
+    const onReorder = vi.fn();
+    const onEdgeDrop = vi.fn();
+    const onActivate = vi.fn();
+    render(
+      <PaneStage
+        platform="phone"
+        splitVisible
+        quadLayout="bottom"
+        slots={four}
+        onPreviewRailReorder={onReorder}
+        onQuadLayoutEdgeDrop={onEdgeDrop}
+        onActivatePane={onActivate}
+      />,
+    );
+    const stage = screen.getByTestId('pane-stage-split');
+    Object.defineProperty(stage, 'getBoundingClientRect', {
+      value: () => ({ left: 0, top: 0, width: 390, height: 780, right: 390, bottom: 780 }),
+    });
+    const thumbB = frame('b');
+    const mainPane = frame('a');
+
+    fireEvent.pointerDown(thumbB, { pointerId: 32, pointerType: 'mouse', button: 0, clientX: 140, clientY: 40 });
+    fireEvent.pointerMove(window, { pointerId: 32, pointerType: 'mouse', clientX: 30, clientY: 40 });
+
+    expect(thumbB.style.transform).toContain('translateX(');
+    expect(thumbB.style.zIndex).toBe('30');
+    expect(mainPane.style.transform).toBe('');
+    expect(mainPane.style.opacity).toBe('');
+    expect(mainPane.style.boxShadow).toBe('');
+    expect(screen.queryByTestId('pane-stage-edge-dock-preview')).toBeNull();
+
+    fireEvent.pointerUp(window, { pointerId: 32, pointerType: 'mouse', clientX: 30, clientY: 40 });
+    expect(onReorder).toHaveBeenCalledWith('b', 'a');
+    expect(onEdgeDrop).not.toHaveBeenCalled();
+    expect(onActivate).not.toHaveBeenCalled();
+  });
 });
