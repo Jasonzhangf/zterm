@@ -15,9 +15,11 @@ import android.util.Log;
 import android.view.Display;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 import java.io.ByteArrayOutputStream;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -188,6 +190,228 @@ public class AndroidControlAccessibilityService extends AccessibilityService {
             return false;
         }
         return svc.performGlobalAction(globalAction);
+    }
+
+    boolean dispatchPatternPath(List<float[]> points, long totalDurationMs) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || points == null || points.size() < 2) {
+            return false;
+        }
+        Path path = new Path();
+        float[] first = points.get(0);
+        path.moveTo(first[0], first[1]);
+        for (int i = 1; i < points.size(); i++) {
+            float[] pt = points.get(i);
+            path.lineTo(pt[0], pt[1]);
+        }
+        long dur = Math.max(120L, Math.min(3_000L, totalDurationMs));
+        GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(path, 0L, dur);
+        GestureDescription gesture = new GestureDescription.Builder().addStroke(stroke).build();
+        return dispatchGesture(gesture, null, null);
+    }
+
+    boolean isInputMethodWindowVisible() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+            return false;
+        }
+        try {
+            List<AccessibilityWindowInfo> windows = getWindows();
+            if (windows == null) {
+                return false;
+            }
+            for (AccessibilityWindowInfo win : windows) {
+                if (win != null && win.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    JSONObject attemptAccessibilityUnlock(
+        String rawMethod,
+        String secret,
+        JSONArray patternPath,
+        int displayW,
+        int displayH
+    ) throws JSONException {
+        JSONObject out = new JSONObject();
+        String method = rawMethod == null ? "pin" : rawMethod.trim().toLowerCase(Locale.ROOT);
+        int w = displayW > 0 ? displayW : 1080;
+        int h = displayH > 0 ? displayH : 2400;
+
+        performAndroidAction("wake", getApplicationContext());
+        sleepQuietly(180L);
+        dispatchSwipe(w * 0.5f, h * 0.84f, w * 0.5f, h * 0.22f, 320L);
+        sleepQuietly(450L);
+
+        if ("swipe".equals(method)) {
+            return out.put("ok", true).put("method", "swipe");
+        }
+        if ("pattern".equals(method)) {
+            if (patternPath == null || patternPath.length() < 2) {
+                return out.put("ok", false).put("error", "invalid_pattern");
+            }
+            java.util.ArrayList<float[]> pts = new java.util.ArrayList<>(patternPath.length());
+            float gridLeft = w * 0.20f;
+            float gridTop = h * 0.48f;
+            float gridStepX = w * 0.30f;
+            float gridStepY = w * 0.30f;
+            for (int i = 0; i < patternPath.length(); i++) {
+                int idx = patternPath.optInt(i, -1);
+                if (idx < 0 || idx > 8) {
+                    continue;
+                }
+                int row = idx / 3;
+                int col = idx % 3;
+                pts.add(new float[]{gridLeft + col * gridStepX, gridTop + row * gridStepY});
+            }
+            boolean ok = dispatchPatternPath(pts, Math.max(400L, pts.size() * 140L));
+            return out.put("ok", ok).put("method", "pattern");
+        }
+        if ("pin".equals(method)) {
+            if (secret == null || secret.isEmpty()) {
+                return out.put("ok", false).put("error", "missing_secret");
+            }
+            boolean allClicked = true;
+            for (int i = 0; i < secret.length(); i++) {
+                String digit = String.valueOf(secret.charAt(i));
+                if (!clickNodeByExactLabel(digit)) {
+                    allClicked = false;
+                    break;
+                }
+                sleepQuietly(70L);
+            }
+            if (!allClicked) {
+                allClicked = setTextOnEditableNode(secret);
+            }
+            if (allClicked) {
+                sleepQuietly(80L);
+                clickEnterOrConfirmNode();
+            }
+            return out.put("ok", allClicked).put("method", "pin");
+        }
+        if ("password".equals(method)) {
+            if (secret == null || secret.isEmpty()) {
+                return out.put("ok", false).put("error", "missing_secret");
+            }
+            boolean setOk = setTextOnEditableNode(secret);
+            if (setOk) {
+                sleepQuietly(80L);
+                clickEnterOrConfirmNode();
+            }
+            return out.put("ok", setOk).put("method", "password");
+        }
+        return out.put("ok", false).put("error", "unsupported_unlock_method");
+    }
+
+    private boolean clickNodeByExactLabel(String label) {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) {
+            return false;
+        }
+        try {
+            return clickNodeByLabelRecursive(root, label, 0);
+        } finally {
+            root.recycle();
+        }
+    }
+
+    private boolean clickNodeByLabelRecursive(AccessibilityNodeInfo node, String label, int depth) {
+        if (node == null || depth > 14) {
+            return false;
+        }
+        CharSequence t = node.getText();
+        CharSequence d = node.getContentDescription();
+        boolean matches = (t != null && label.equals(t.toString().trim()))
+            || (d != null && label.equals(d.toString().trim()));
+        if (matches && node.isClickable() && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            return true;
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) {
+                continue;
+            }
+            try {
+                if (clickNodeByLabelRecursive(child, label, depth + 1)) {
+                    return true;
+                }
+            } finally {
+                child.recycle();
+            }
+        }
+        return false;
+    }
+
+    private boolean setTextOnEditableNode(String secret) {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) {
+            return false;
+        }
+        try {
+            AccessibilityNodeInfo target = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+            if (target == null) {
+                target = findEditableRecursive(root, 0);
+            }
+            if (target == null) {
+                return false;
+            }
+            try {
+                Bundle args = new Bundle();
+                args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, secret);
+                boolean ok = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+                if (ok && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    target.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
+                }
+                return ok;
+            } finally {
+                target.recycle();
+            }
+        } finally {
+            root.recycle();
+        }
+    }
+
+    private AccessibilityNodeInfo findEditableRecursive(AccessibilityNodeInfo node, int depth) {
+        if (node == null || depth > 12) {
+            return null;
+        }
+        if (node.isEditable()) {
+            return AccessibilityNodeInfo.obtain(node);
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) {
+                continue;
+            }
+            try {
+                AccessibilityNodeInfo found = findEditableRecursive(child, depth + 1);
+                if (found != null) {
+                    return found;
+                }
+            } finally {
+                child.recycle();
+            }
+        }
+        return null;
+    }
+
+    private void clickEnterOrConfirmNode() {
+        String[] labels = new String[]{"OK", "Enter", "Done", "Unlock", "确认", "确定", "完成", "解锁"};
+        for (String label : labels) {
+            if (clickNodeByExactLabel(label)) {
+                return;
+            }
+        }
+    }
+
+    private static void sleepQuietly(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     boolean commitTextToFocusedNode(String text) {

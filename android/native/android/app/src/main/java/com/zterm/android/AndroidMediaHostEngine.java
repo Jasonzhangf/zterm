@@ -263,7 +263,10 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             return AndroidMediaIpcServer.Handler.super.buildUnlockStatusJson();
         }
         try {
-            return unlockManager.getStatusJson(isPrivilegedWorkerActive());
+            return unlockManager.getStatusJson(
+                isPrivilegedWorkerActive(),
+                AndroidControlAccessibilityService.isServiceActive()
+            );
         } catch (JSONException ignored) {
             return new JSONObject();
         }
@@ -278,12 +281,34 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             return unlockManager.attemptUnlock(body, new AndroidUnlockManager.UnlockExecutor() {
                 @Override
                 public JSONObject execute(JSONObject request) throws JSONException {
-                    return workerClient.unlockScreen(request);
+                    if (isPrivilegedWorkerActive()) {
+                        return workerClient.unlockScreen(request);
+                    }
+                    if (request.optBoolean("wakeOnly", false)) {
+                        ensureDeviceAwakeForRemoteUse();
+                        return new JSONObject().put("ok", true).put("woken", true);
+                    }
+                    AndroidControlAccessibilityService a11y = AndroidControlAccessibilityService.getActiveInstance();
+                    if (a11y == null) {
+                        return new JSONObject().put("ok", false).put("error", "accessibility_inactive");
+                    }
+                    return a11y.attemptAccessibilityUnlock(
+                        request.optString("method", "pin"),
+                        request.optString("secret", ""),
+                        request.optJSONArray("patternPath"),
+                        request.optInt("displayWidth", 1080),
+                        request.optInt("displayHeight", 2400)
+                    );
                 }
 
                 @Override
                 public boolean hasPrivilegedWorker() {
                     return isPrivilegedWorkerActive();
+                }
+
+                @Override
+                public boolean hasAccessibilityUnlock() {
+                    return AndroidControlAccessibilityService.isServiceActive();
                 }
             });
         } catch (JSONException error) {
@@ -1547,7 +1572,8 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             return;
         }
         imePollFuture = imeMonitor.scheduleAtFixedRate(() -> {
-            if (activeStreams.isEmpty() || !isPrivilegedWorkerActive()) {
+            if (activeStreams.isEmpty()
+                || (!isPrivilegedWorkerActive() && !AndroidControlAccessibilityService.isServiceActive())) {
                 return;
             }
             probeAndBroadcastImeState();
@@ -1567,22 +1593,30 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     }
 
     private void scheduleImeStateProbe(long delayMs) {
-        if (!isPrivilegedWorkerActive() || activeStreams.isEmpty()) {
+        if (activeStreams.isEmpty()
+            || (!isPrivilegedWorkerActive() && !AndroidControlAccessibilityService.isServiceActive())) {
             return;
         }
         imeMonitor.schedule(this::probeAndBroadcastImeState, delayMs, java.util.concurrent.TimeUnit.MILLISECONDS);
     }
 
     private void probeAndBroadcastImeState() {
-        if (!isPrivilegedWorkerActive() || activeStreams.isEmpty() || !imeProbeInFlight.compareAndSet(false, true)) {
+        boolean privActive = isPrivilegedWorkerActive();
+        AndroidControlAccessibilityService a11y = AndroidControlAccessibilityService.getActiveInstance();
+        if ((!privActive && a11y == null) || activeStreams.isEmpty() || !imeProbeInFlight.compareAndSet(false, true)) {
             return;
         }
         try {
-            JSONObject resp = workerClient.queryImeState();
-            if (!resp.optBoolean("ok", false)) {
-                return;
+            boolean shown;
+            if (privActive) {
+                JSONObject resp = workerClient.queryImeState();
+                if (!resp.optBoolean("ok", false)) {
+                    return;
+                }
+                shown = resp.optBoolean("imeShown", false);
+            } else {
+                shown = a11y.isInputMethodWindowVisible();
             }
-            boolean shown = resp.optBoolean("imeShown", false);
             boolean prev = lastKnownImeShown.getAndSet(shown);
             if (prev != shown) {
                 Log.i(TAG, "IME focus changed: textInputFocused=" + shown);

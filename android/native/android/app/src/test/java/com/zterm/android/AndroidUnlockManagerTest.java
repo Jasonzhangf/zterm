@@ -215,4 +215,57 @@ public final class AndroidUnlockManagerTest {
         assertFalse(mgr.hasSavedCredentialFile());
         assertEquals(2, cleared.getInt("maxAttemptsBeforeCircuitBreak"));
     }
+
+    @Test
+    public void standardAccessibilityModeSupportsWakeAndUnlockWithKeyguardReadback() throws Exception {
+        File dir = Files.createTempDirectory("zterm-unlock-a11y").toFile();
+        AtomicLong clock = new AtomicLong(5_000L);
+        FakeProbe probe = new FakeProbe();
+        probe.locked = true;
+        probe.userUnlocked = true;
+        probe.interactive = false;
+        AndroidUnlockManager mgr = new AndroidUnlockManager(dir, clock::get, probe, () -> {}, 0L);
+
+        AndroidUnlockManager.UnlockExecutor a11yOnly = new AndroidUnlockManager.UnlockExecutor() {
+            @Override
+            public JSONObject execute(JSONObject request) throws org.json.JSONException {
+                if (request.optBoolean("wakeOnly", false)) {
+                    probe.interactive = true;
+                    return new JSONObject().put("ok", true);
+                }
+                if ("1234".equals(request.optString("secret", ""))) {
+                    probe.locked = false;
+                    return new JSONObject().put("ok", true);
+                }
+                return new JSONObject().put("ok", false);
+            }
+
+            @Override
+            public boolean hasPrivilegedWorker() {
+                return false;
+            }
+
+            @Override
+            public boolean hasAccessibilityUnlock() {
+                return true;
+            }
+        };
+
+        JSONObject status = mgr.getStatusJson(false, true);
+        assertTrue(status.getBoolean("supported"));
+        assertTrue(status.getBoolean("unlockSupported"));
+        assertEquals(4, status.getJSONArray("unlockMethodsSupported").length());
+
+        JSONObject wake = mgr.attemptUnlock(new JSONObject().put("wakeScreenOnly", true), a11yOnly);
+        assertTrue(wake.getBoolean("ok"));
+        assertTrue(probe.interactive);
+
+        JSONObject ok = mgr.attemptUnlock(
+            new JSONObject().put("unlockMethod", "pin").put("password", "1234"),
+            a11yOnly
+        );
+        assertTrue(ok.getBoolean("ok"));
+        assertTrue(ok.getBoolean("unlocked"));
+        assertEquals("unlocked", ok.getString("lockState"));
+    }
 }

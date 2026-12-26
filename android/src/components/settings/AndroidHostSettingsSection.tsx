@@ -5,6 +5,7 @@ import {
   AndroidDaemonHostPlugin,
   type AndroidHostChecklistItemStatus,
   type AndroidHostExportMagiskResult,
+  type AndroidHostPreferredMode,
   type AndroidHostRomChecklist,
   type AndroidHostStartOptions,
   type AndroidHostState,
@@ -59,6 +60,16 @@ const CHECKLIST_STATUS_META: Record<AndroidHostChecklistItemStatus, { label: str
   warn: { label: '警告', color: '#f59e0b', bg: 'rgba(245, 158, 11, 0.16)' },
   fail: { label: '未通过', color: '#ef4444', bg: 'rgba(239, 68, 68, 0.16)' },
 };
+
+const HOST_MODE_OPTIONS: ReadonlyArray<{
+  mode: AndroidHostPreferredMode;
+  label: string;
+  hint: string;
+}> = [
+  { mode: 'standard', label: '普通模式（无障碍）', hint: '免 Root / 免 Shizuku，自动开启无障碍与标准解锁' },
+  { mode: 'shizuku', label: 'Shizuku 模式', hint: 'UID 2000 静默抓屏、硬件注入与熄屏防窥' },
+  { mode: 'root', label: 'Root 模式', hint: 'UID 0 完整控制、锁屏抓屏、声音与防窥' },
+];
 
 const SHELL_BACKEND_BY_TIER: Record<AndroidHostTier, string> = {
   standard: 'sh',
@@ -499,6 +510,109 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
     }
   }, [busy]);
 
+  const handleSelectMode = useCallback(async (mode: AndroidHostPreferredMode) => {
+    if (!status || busy) {
+      return;
+    }
+    setFeedback(null);
+    setBusy(true);
+    try {
+      const nextStatus = await AndroidDaemonHostPlugin.setPreferredMode({ mode });
+      setStatus(nextStatus);
+      const ok = nextStatus.modeSwitchOk !== false;
+      setFeedback({
+        kind: ok ? 'info' : 'error',
+        message: ok
+          ? `已切换到${mode === 'root' ? 'Root 模式' : mode === 'shizuku' ? 'Shizuku 模式' : '普通模式（无障碍）'}。`
+          : (nextStatus.modeSwitchError || '模式切换未完全就绪，请检查对应权限。'),
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, status]);
+
+  const handleEnableAccessibilityAuto = useCallback(async () => {
+    if (busy) {
+      return;
+    }
+    setFeedback(null);
+    setBusy(true);
+    try {
+      const res = await AndroidDaemonHostPlugin.enableAccessibilityAuto({ openSettingsFallback: true });
+      const nextStatus = await AndroidDaemonHostPlugin.getStatus();
+      setStatus(nextStatus);
+      setFeedback({
+        kind: res.enabled ? 'info' : res.openedSettings ? 'info' : 'error',
+        message: res.enabled
+          ? `无障碍服务已自动开启（${res.method || 'auto'}）。`
+          : res.openedSettings
+            ? '已打开系统无障碍设置，请开启 ZTerm 远控服务。'
+            : (res.error || '未能自动开启无障碍服务。'),
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setBusy(false);
+    }
+  }, [busy]);
+
+  const handleRequestShizukuPermission = useCallback(async () => {
+    if (busy) {
+      return;
+    }
+    setFeedback(null);
+    setBusy(true);
+    try {
+      const res = await AndroidDaemonHostPlugin.requestShizukuPermission();
+      setStatus(res.status);
+      setFeedback({
+        kind: res.granted ? 'info' : 'error',
+        message: res.granted ? '已获得 Shizuku 授权。' : (res.error || 'Shizuku 授权未通过。'),
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setBusy(false);
+    }
+  }, [busy]);
+
+  const handleToggleShizukuWorker = useCallback(async () => {
+    if (!status || busy) {
+      return;
+    }
+    setFeedback(null);
+    setBusy(true);
+    const shizukuRunning = status.privilegedWorkerConnected && status.tier === 'shizuku-adb';
+    try {
+      const nextStatus = shizukuRunning
+        ? await AndroidDaemonHostPlugin.stopShizukuWorker()
+        : await AndroidDaemonHostPlugin.startShizukuWorker();
+      setStatus(nextStatus);
+      setFeedback({
+        kind: 'info',
+        message: shizukuRunning ? '已停止 Shizuku Worker。' : '已启动 Shizuku Worker（UID 2000）。',
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, status]);
+
   const handleToggleRootWorker = useCallback(async () => {
     if (!status || busy) {
       return;
@@ -629,6 +743,19 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
         ? '已配置'
         : '未配置';
 
+  const activePreferredMode: AndroidHostPreferredMode = status?.preferredMode
+    ?? (status?.tier === 'root' ? 'root' : status?.tier === 'shizuku-adb' ? 'shizuku' : 'standard');
+  const shizukuWorkerRunning = Boolean(status?.privilegedWorkerConnected && status?.tier === 'shizuku-adb');
+  const shizukuBadgeText = shizukuWorkerRunning
+    ? 'Shizuku Worker 运行中'
+    : !status?.shizukuInstalled
+      ? '未安装 Shizuku'
+      : !status?.shizukuBinderAlive
+        ? 'Shizuku 未启动'
+        : !status?.shizukuPermissionGranted
+          ? '待授权'
+          : '已就绪';
+
   return (
     <div style={settingsSectionStyle()} data-testid="android-host-section">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -660,7 +787,73 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
       </div>
 
       <div style={{ fontSize: '12px', lineHeight: 1.5, color: mutedColor }}>
-        开启后将在本机以后台前台服务运行 zterm-daemon-lite（arm64-v8a），支持跨设备终端、文件、剪贴板与 Tier 0/1/2 屏幕远控。要求 Android 10+（API 29+）。
+        开启后将在本机以后台前台服务运行 zterm-daemon-lite（arm64-v8a），支持普通（无障碍）、Shizuku、Root 三种运行模式。要求 Android 10+（API 29+）。
+      </div>
+
+      <div
+        data-testid="android-host-mode-selector"
+        style={{
+          padding: '12px',
+          borderRadius: '12px',
+          border: '1px solid var(--zterm-settings-border, #d5dde6)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '8px',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '13px', fontWeight: 700 }}>运行模式（三选一，重启自动保持）</span>
+          <span
+            data-testid="android-host-write-secure-badge"
+            style={{
+              fontSize: '11px',
+              fontWeight: 700,
+              padding: '2px 8px',
+              borderRadius: '999px',
+              color: status?.writeSecureSettingsGranted ? '#22c55e' : '#94a3b8',
+              backgroundColor: status?.writeSecureSettingsGranted ? 'rgba(34, 197, 94, 0.16)' : 'rgba(148, 163, 184, 0.16)',
+            }}
+          >
+            {status?.writeSecureSettingsGranted ? '已授权自动开启无障碍' : '自动开启无障碍未授权'}
+          </span>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px' }}>
+          {HOST_MODE_OPTIONS.map((opt) => {
+            const selected = activePreferredMode === opt.mode;
+            return (
+              <AmbientButton
+                key={opt.mode}
+                type="button"
+                variant="settings-segment"
+                selected={selected}
+                aria-pressed={selected}
+                data-testid={`android-host-mode-${opt.mode}`}
+                disabled={busy || loading || !status?.supported}
+                onClick={() => void handleSelectMode(opt.mode)}
+                style={{ width: '100%', minHeight: '40px', padding: '6px 8px', fontSize: '12px', fontWeight: selected ? 700 : 500 }}
+              >
+                {opt.label}
+              </AmbientButton>
+            );
+          })}
+        </div>
+
+        <div style={{ fontSize: '12px', color: mutedColor, lineHeight: 1.4 }}>
+          {HOST_MODE_OPTIONS.find((opt) => opt.mode === activePreferredMode)?.hint}
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <AmbientButton
+            type="button"
+            data-testid="android-host-enable-a11y-auto-btn"
+            disabled={busy || loading || !status?.supported}
+            onClick={() => void handleEnableAccessibilityAuto()}
+            style={{ width: 'auto', minHeight: '36px', padding: '4px 12px', fontSize: '12px' }}
+          >
+            {status?.accessibilityEnabled ? '无障碍已启用' : '自动开启无障碍'}
+          </AmbientButton>
+        </div>
       </div>
 
       {!loading && status && !startGate.allowed && !isActive && startGate.reason ? (
@@ -812,19 +1005,36 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <span style={{ fontSize: '13px', fontWeight: 700 }}>Tier 1 增强档（Shizuku / 无线 ADB）</span>
-          <span
-            data-testid="android-host-worker-badge"
-            style={{
-              fontSize: '11px',
-              fontWeight: 700,
-              padding: '2px 8px',
-              borderRadius: '999px',
-              color: status?.privilegedWorkerConnected ? '#22c55e' : '#94a3b8',
-              backgroundColor: status?.privilegedWorkerConnected ? 'rgba(34, 197, 94, 0.16)' : 'rgba(148, 163, 184, 0.16)',
-            }}
-          >
-            {status?.privilegedWorkerConnected ? 'Worker 已连接' : 'Worker 未连接'}
-          </span>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <span
+              data-testid="android-host-shizuku-badge"
+              style={{
+                fontSize: '11px',
+                fontWeight: 700,
+                padding: '2px 8px',
+                borderRadius: '999px',
+                color: shizukuWorkerRunning || status?.shizukuPermissionGranted ? '#22c55e' : '#f59e0b',
+                backgroundColor: shizukuWorkerRunning || status?.shizukuPermissionGranted
+                  ? 'rgba(34, 197, 94, 0.16)'
+                  : 'rgba(245, 158, 11, 0.16)',
+              }}
+            >
+              {shizukuBadgeText}
+            </span>
+            <span
+              data-testid="android-host-worker-badge"
+              style={{
+                fontSize: '11px',
+                fontWeight: 700,
+                padding: '2px 8px',
+                borderRadius: '999px',
+                color: status?.privilegedWorkerConnected ? '#22c55e' : '#94a3b8',
+                backgroundColor: status?.privilegedWorkerConnected ? 'rgba(34, 197, 94, 0.16)' : 'rgba(148, 163, 184, 0.16)',
+              }}
+            >
+              {status?.privilegedWorkerConnected ? 'Worker 已连接' : 'Worker 未连接'}
+            </span>
+          </div>
         </div>
 
         <div style={{ fontSize: '12px', color: mutedColor, lineHeight: 1.5 }}>
@@ -833,6 +1043,24 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
         </div>
 
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <AmbientButton
+            type="button"
+            data-testid="android-host-shizuku-perm-btn"
+            disabled={busy || loading || !status?.supported || !status?.shizukuBinderAlive || Boolean(status?.shizukuPermissionGranted)}
+            onClick={() => void handleRequestShizukuPermission()}
+            style={{ width: 'auto', minHeight: '36px', padding: '4px 12px', fontSize: '12px' }}
+          >
+            {status?.shizukuPermissionGranted ? 'Shizuku 已授权' : '申请 Shizuku 授权'}
+          </AmbientButton>
+          <AmbientButton
+            type="button"
+            data-testid="android-host-shizuku-worker-btn"
+            disabled={busy || loading || !status?.supported || (!shizukuWorkerRunning && !status?.shizukuPermissionGranted)}
+            onClick={() => void handleToggleShizukuWorker()}
+            style={{ width: 'auto', minHeight: '36px', padding: '4px 12px', fontSize: '12px' }}
+          >
+            {shizukuWorkerRunning ? '停止 Shizuku Worker' : '启动 Shizuku Worker (UID 2000)'}
+          </AmbientButton>
           <AmbientButton
             type="button"
             data-testid="android-host-get-activation-cmd"

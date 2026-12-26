@@ -31,6 +31,11 @@ const mockPlugin = vi.hoisted(() => ({
   getPrivilegedActivationCommand: vi.fn<[], Promise<AndroidHostActivationCommandResult>>(),
   startRootWorker: vi.fn<[], Promise<AndroidHostStatus>>(),
   stopRootWorker: vi.fn<[], Promise<AndroidHostStatus>>(),
+  setPreferredMode: vi.fn(),
+  enableAccessibilityAuto: vi.fn(),
+  requestShizukuPermission: vi.fn(),
+  startShizukuWorker: vi.fn<[], Promise<AndroidHostStatus>>(),
+  stopShizukuWorker: vi.fn<[], Promise<AndroidHostStatus>>(),
   getUnlockStatus: vi.fn<[], Promise<AndroidHostUnlockStatus>>(),
   configureUnlockPolicy: vi.fn<[AndroidHostConfigureUnlockPolicyOptions], Promise<AndroidHostUnlockStatus>>(),
   exportMagiskModule: vi.fn<[], Promise<AndroidHostExportMagiskResult>>(),
@@ -554,6 +559,71 @@ describe('AndroidHostSettingsSection', () => {
     fireEvent.click(screen.getByTestId('android-host-root-worker-btn'));
     await waitFor(() => {
       expect(mockPlugin.stopRootWorker).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('switches across standard, shizuku, and root modes and exposes auto-enable and Shizuku controls', async () => {
+    mockPlugin.getStatus.mockResolvedValue(makeStatus({
+      preferredMode: 'standard',
+      shizukuInstalled: true,
+      shizukuBinderAlive: true,
+      shizukuPermissionGranted: false,
+      writeSecureSettingsGranted: false,
+      rootAvailable: true,
+    }));
+    mockPlugin.getRomChecklist.mockResolvedValue(makeChecklist());
+    mockPlugin.enableAccessibilityAuto.mockResolvedValue({ ok: true, enabled: true, method: 'secure-settings' });
+    mockPlugin.requestShizukuPermission.mockResolvedValue({
+      granted: true,
+      status: makeStatus({
+        preferredMode: 'standard',
+        shizukuInstalled: true,
+        shizukuBinderAlive: true,
+        shizukuPermissionGranted: true,
+        rootAvailable: true,
+      }),
+    });
+    mockPlugin.startShizukuWorker.mockResolvedValue(makeStatus({
+      preferredMode: 'shizuku',
+      tier: 'shizuku-adb',
+      privilegedWorkerConnected: true,
+      shizukuInstalled: true,
+      shizukuBinderAlive: true,
+      shizukuPermissionGranted: true,
+      rootAvailable: true,
+    }));
+    mockPlugin.setPreferredMode.mockResolvedValue(makeStatus({
+      preferredMode: 'root',
+      tier: 'root',
+      privilegedWorkerConnected: true,
+      rootAvailable: true,
+      modeSwitchOk: true,
+    }));
+
+    render(<AndroidHostSettingsSection mutedColor="#94a3b8" />);
+    await screen.findByTestId('android-host-mode-selector');
+    expect(screen.getByTestId('android-host-shizuku-badge').textContent).toBe('待授权');
+
+    fireEvent.click(screen.getByTestId('android-host-enable-a11y-auto-btn'));
+    await waitFor(() => {
+      expect(mockPlugin.enableAccessibilityAuto).toHaveBeenCalledWith({ openSettingsFallback: true });
+    });
+
+    fireEvent.click(screen.getByTestId('android-host-shizuku-perm-btn'));
+    await waitFor(() => {
+      expect(mockPlugin.requestShizukuPermission).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getByTestId('android-host-shizuku-badge').textContent).toBe('已就绪');
+
+    fireEvent.click(screen.getByTestId('android-host-shizuku-worker-btn'));
+    await waitFor(() => {
+      expect(mockPlugin.startShizukuWorker).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getByTestId('android-host-shizuku-badge').textContent).toBe('Shizuku Worker 运行中');
+
+    fireEvent.click(screen.getByTestId('android-host-mode-root'));
+    await waitFor(() => {
+      expect(mockPlugin.setPreferredMode).toHaveBeenCalledWith({ mode: 'root' });
     });
   });
 });

@@ -69,8 +69,12 @@ public class AndroidDaemonHostService extends Service {
 
     static final String ACTION_START = "com.zterm.android.DAEMON_HOST_START";
     static final String ACTION_STOP = "com.zterm.android.DAEMON_HOST_STOP";
+    static final String MODE_STANDARD = "standard";
+    static final String MODE_SHIZUKU = "shizuku";
+    static final String MODE_ROOT = "root";
     private static final String PREFS_DAEMON_HOST = "zterm_daemon_host";
     private static final String PREF_DAEMON_HOST_ENABLED = "daemon_host_enabled";
+    private static final String PREF_PREFERRED_HOST_MODE = "preferred_host_mode";
 
     static final String EXTRA_PORT = "port";
     static final String EXTRA_HOST_ID = "hostId";
@@ -86,6 +90,9 @@ public class AndroidDaemonHostService extends Service {
 
     private static final Set<String> VALID_TIERS = Collections.unmodifiableSet(
         new HashSet<>(Arrays.asList("standard", "shizuku-adb", "root"))
+    );
+    private static final Set<String> VALID_MODES = Collections.unmodifiableSet(
+        new HashSet<>(Arrays.asList(MODE_STANDARD, MODE_SHIZUKU, MODE_ROOT))
     );
 
     private static final List<String> SECRET_LOG_MARKERS = Collections.unmodifiableList(
@@ -126,6 +133,8 @@ public class AndroidDaemonHostService extends Service {
         new AndroidPrivilegedWorkerClient(AndroidDaemonHostService::notifyExternalStatusChanged);
 
     private static final AndroidRootLauncher SHARED_ROOT_LAUNCHER = new AndroidRootLauncher();
+    private static final AndroidShizukuLauncher SHARED_SHIZUKU_LAUNCHER =
+        new AndroidShizukuLauncher(AndroidDaemonHostService::notifyExternalStatusChanged);
     private static volatile AndroidUnlockManager sharedUnlockManager = null;
 
     private static AndroidUnlockManager getUnlockManager(Context context) {
@@ -288,6 +297,11 @@ public class AndroidDaemonHostService extends Service {
         final int unlockConsecutiveFailures;
         final int unlockMaxAttempts;
         final boolean hasSavedUnlockCredential;
+        final String preferredMode;
+        final boolean shizukuInstalled;
+        final boolean shizukuBinderAlive;
+        final boolean shizukuPermissionGranted;
+        final boolean writeSecureSettingsGranted;
 
         HostStatusSnapshot(
             boolean supported,
@@ -316,6 +330,72 @@ public class AndroidDaemonHostService extends Service {
             int unlockMaxAttempts,
             boolean hasSavedUnlockCredential
         ) {
+            this(
+                supported,
+                apiLevel,
+                state,
+                tier,
+                hostId,
+                port,
+                pid,
+                restartCount,
+                errorMessage,
+                binaryPresent,
+                relayConfigured,
+                mediaProjectionGranted,
+                accessibilityEnabled,
+                localPaused,
+                activeStreams,
+                activeInputLeaseHolder,
+                privilegedWorkerConnected,
+                privacyScreenOffActive,
+                privacyScreenOffSupported,
+                rootAvailable,
+                magiskModuleInstalled,
+                unlockCircuitBroken,
+                unlockConsecutiveFailures,
+                unlockMaxAttempts,
+                hasSavedUnlockCredential,
+                MODE_STANDARD,
+                false,
+                false,
+                false,
+                false
+            );
+        }
+
+        HostStatusSnapshot(
+            boolean supported,
+            int apiLevel,
+            String state,
+            String tier,
+            String hostId,
+            int port,
+            Integer pid,
+            int restartCount,
+            String errorMessage,
+            boolean binaryPresent,
+            boolean relayConfigured,
+            boolean mediaProjectionGranted,
+            boolean accessibilityEnabled,
+            boolean localPaused,
+            int activeStreams,
+            String activeInputLeaseHolder,
+            boolean privilegedWorkerConnected,
+            boolean privacyScreenOffActive,
+            boolean privacyScreenOffSupported,
+            boolean rootAvailable,
+            boolean magiskModuleInstalled,
+            boolean unlockCircuitBroken,
+            int unlockConsecutiveFailures,
+            int unlockMaxAttempts,
+            boolean hasSavedUnlockCredential,
+            String preferredMode,
+            boolean shizukuInstalled,
+            boolean shizukuBinderAlive,
+            boolean shizukuPermissionGranted,
+            boolean writeSecureSettingsGranted
+        ) {
             this.supported = supported;
             this.apiLevel = apiLevel;
             this.state = state;
@@ -341,6 +421,11 @@ public class AndroidDaemonHostService extends Service {
             this.unlockConsecutiveFailures = unlockConsecutiveFailures;
             this.unlockMaxAttempts = unlockMaxAttempts;
             this.hasSavedUnlockCredential = hasSavedUnlockCredential;
+            this.preferredMode = normalizePreferredMode(preferredMode);
+            this.shizukuInstalled = shizukuInstalled;
+            this.shizukuBinderAlive = shizukuBinderAlive;
+            this.shizukuPermissionGranted = shizukuPermissionGranted;
+            this.writeSecureSettingsGranted = writeSecureSettingsGranted;
         }
 
         JSONObject toJson() throws JSONException {
@@ -370,6 +455,11 @@ public class AndroidDaemonHostService extends Service {
             obj.put("unlockConsecutiveFailures", unlockConsecutiveFailures);
             obj.put("unlockMaxAttempts", unlockMaxAttempts);
             obj.put("hasSavedUnlockCredential", hasSavedUnlockCredential);
+            obj.put("preferredMode", preferredMode);
+            obj.put("shizukuInstalled", shizukuInstalled);
+            obj.put("shizukuBinderAlive", shizukuBinderAlive);
+            obj.put("shizukuPermissionGranted", shizukuPermissionGranted);
+            obj.put("writeSecureSettingsGranted", writeSecureSettingsGranted);
             return obj;
         }
     }
@@ -442,12 +532,123 @@ public class AndroidDaemonHostService extends Service {
         SHARED_ROOT_LAUNCHER.stopRootWorker(SHARED_WORKER_CLIENT);
     }
 
+    static String normalizePreferredMode(String rawMode) {
+        String candidate = trimOrEmpty(rawMode).toLowerCase(Locale.ROOT);
+        if ("shizuku-adb".equals(candidate)) {
+            return MODE_SHIZUKU;
+        }
+        return VALID_MODES.contains(candidate) ? candidate : MODE_STANDARD;
+    }
+
+    static String getPreferredMode(Context context) {
+        if (context == null) {
+            return MODE_STANDARD;
+        }
+        try {
+            String raw = context.getApplicationContext()
+                .getSharedPreferences(PREFS_DAEMON_HOST, Context.MODE_PRIVATE)
+                .getString(PREF_PREFERRED_HOST_MODE, MODE_STANDARD);
+            return normalizePreferredMode(raw);
+        } catch (Throwable ignored) {
+            return MODE_STANDARD;
+        }
+    }
+
+    static JSONObject setPreferredMode(Context context, String rawMode) throws JSONException {
+        String mode = normalizePreferredMode(rawMode);
+        if (context != null) {
+            context.getApplicationContext()
+                .getSharedPreferences(PREFS_DAEMON_HOST, Context.MODE_PRIVATE)
+                .edit()
+                .putString(PREF_PREFERRED_HOST_MODE, mode)
+                .apply();
+        }
+        JSONObject result = new JSONObject().put("ok", true).put("mode", mode);
+        if (MODE_STANDARD.equals(mode)) {
+            try {
+                if (SHARED_SHIZUKU_LAUNCHER.isServiceBound()) {
+                    SHARED_SHIZUKU_LAUNCHER.stopShizukuWorker(context, SHARED_WORKER_CLIENT);
+                }
+            } catch (Throwable ignored) {
+            }
+            if (SHARED_WORKER_CLIENT.isConnected()) {
+                SHARED_ROOT_LAUNCHER.stopRootWorker(SHARED_WORKER_CLIENT);
+            }
+            try {
+                JSONObject a11y = AndroidAccessibilityAutoEnabler.tryAutoEnable(
+                    context, null, SHARED_SHIZUKU_LAUNCHER, false
+                );
+                result.put("accessibility", a11y);
+            } catch (Throwable ignored) {
+            }
+        } else if (MODE_SHIZUKU.equals(mode)) {
+            if (SHARED_WORKER_CLIENT.isConnected() && "root".equals(SHARED_WORKER_CLIENT.getActiveTier())) {
+                SHARED_ROOT_LAUNCHER.stopRootWorker(SHARED_WORKER_CLIENT);
+            }
+            JSONObject shizukuResp = startShizukuWorker(context);
+            result.put("worker", shizukuResp);
+            result.put("ok", shizukuResp.optBoolean("ok", false));
+            if (!shizukuResp.optBoolean("ok", false)) {
+                result.put("error", shizukuResp.optString("error", "shizuku_worker_start_failed"));
+            }
+        } else if (MODE_ROOT.equals(mode)) {
+            try {
+                if (SHARED_SHIZUKU_LAUNCHER.isServiceBound()) {
+                    SHARED_SHIZUKU_LAUNCHER.stopShizukuWorker(context, SHARED_WORKER_CLIENT);
+                }
+            } catch (Throwable ignored) {
+            }
+            JSONObject rootResp = startRootWorker(context);
+            result.put("worker", rootResp);
+            result.put("ok", rootResp.optBoolean("ok", false));
+            if (!rootResp.optBoolean("ok", false)) {
+                result.put("error", rootResp.optString("error", "root_worker_start_failed"));
+            }
+        }
+        if (context != null) {
+            emitStatus(context);
+        }
+        return result;
+    }
+
+    static JSONObject enableAccessibilityAuto(Context context, boolean openSettingsFallback) throws JSONException {
+        JSONObject resp = AndroidAccessibilityAutoEnabler.tryAutoEnable(
+            context,
+            SHARED_WORKER_CLIENT,
+            SHARED_SHIZUKU_LAUNCHER,
+            openSettingsFallback
+        );
+        if (context != null) {
+            emitStatus(context);
+        }
+        return resp;
+    }
+
+    static void requestShizukuPermission(AndroidShizukuLauncher.PermissionCallback callback) {
+        SHARED_SHIZUKU_LAUNCHER.requestPermission(callback);
+    }
+
+    static JSONObject startShizukuWorker(Context context) throws JSONException {
+        return SHARED_SHIZUKU_LAUNCHER.startShizukuWorker(
+            context,
+            SHARED_WORKER_CLIENT,
+            SHARED_WORKER_CLIENT.getPort()
+        );
+    }
+
+    static JSONObject stopShizukuWorker(Context context) throws JSONException {
+        return SHARED_SHIZUKU_LAUNCHER.stopShizukuWorker(context, SHARED_WORKER_CLIENT);
+    }
+
     static JSONObject getUnlockStatusJson(Context context) throws JSONException {
         AndroidUnlockManager mgr = getUnlockManager(context);
         if (mgr == null) {
             return new JSONObject().put("unlockSupported", false).put("lockState", "unlocked");
         }
-        return mgr.getStatusJson(SHARED_WORKER_CLIENT.isConnected());
+        return mgr.getStatusJson(
+            SHARED_WORKER_CLIENT.isConnected(),
+            AndroidControlAccessibilityService.isServiceActive()
+        );
     }
 
     static JSONObject configureUnlockPolicyJson(Context context, Integer maxAttempts, boolean clearSaved)
@@ -456,7 +657,12 @@ public class AndroidDaemonHostService extends Service {
         if (mgr == null) {
             return new JSONObject().put("ok", false).put("error", "unlock_manager_unavailable");
         }
-        return mgr.configurePolicy(maxAttempts, clearSaved, SHARED_WORKER_CLIENT.isConnected());
+        return mgr.configurePolicy(
+            maxAttempts,
+            clearSaved,
+            SHARED_WORKER_CLIENT.isConnected(),
+            AndroidControlAccessibilityService.isServiceActive()
+        );
     }
 
     static JSONObject exportMagiskModuleJson(Context context) throws IOException, JSONException {
@@ -807,6 +1013,11 @@ public class AndroidDaemonHostService extends Service {
         int unlockConsecutiveFailures = unlockMgr != null ? unlockMgr.getConsecutiveFailures() : 0;
         int unlockMaxAttempts = unlockMgr != null ? unlockMgr.getMaxAttempts() : AndroidUnlockManager.DEFAULT_MAX_ATTEMPTS;
         boolean hasSavedUnlockCred = unlockMgr != null && unlockMgr.hasSavedCredentialFile();
+        String preferredMode = getPreferredMode(context);
+        boolean shizukuInstalled = SHARED_SHIZUKU_LAUNCHER.isInstalled(context);
+        boolean shizukuBinderAlive = SHARED_SHIZUKU_LAUNCHER.isBinderAlive();
+        boolean shizukuPermissionGranted = SHARED_SHIZUKU_LAUNCHER.isPermissionGranted();
+        boolean writeSecureSettingsGranted = AndroidAccessibilityAutoEnabler.isWriteSecureSettingsGranted(context);
         synchronized (STATE_LOCK) {
             String hostId = !currentHostId.isEmpty() ? currentHostId : readSavedHostId(ztermDir);
             String effectiveTier = workerConnected ? SHARED_WORKER_CLIENT.getActiveTier() : currentTier;
@@ -835,7 +1046,12 @@ public class AndroidDaemonHostService extends Service {
                 unlockCircuitBroken,
                 unlockConsecutiveFailures,
                 unlockMaxAttempts,
-                hasSavedUnlockCred
+                hasSavedUnlockCred,
+                preferredMode,
+                shizukuInstalled,
+                shizukuBinderAlive,
+                shizukuPermissionGranted,
+                writeSecureSettingsGranted
             );
         }
     }
@@ -1028,7 +1244,26 @@ public class AndroidDaemonHostService extends Service {
         File ztermDir = getDaemonZtermDir(this);
         SHARED_WORKER_CLIENT.setConfigDir(ztermDir);
         if (!SHARED_WORKER_CLIENT.isConnected()) {
-            new Thread(() -> SHARED_WORKER_CLIENT.tryReconnectSaved(ztermDir), "zterm-priv-reconnect").start();
+            final Context appCtx = getApplicationContext();
+            new Thread(() -> {
+                if (SHARED_WORKER_CLIENT.tryReconnectSaved(ztermDir)) {
+                    return;
+                }
+                String mode = getPreferredMode(appCtx);
+                try {
+                    if (MODE_ROOT.equals(mode) && AndroidRootLauncher.isSuBinaryAvailable()) {
+                        startRootWorker(appCtx);
+                    } else if (MODE_SHIZUKU.equals(mode)
+                        && SHARED_SHIZUKU_LAUNCHER.isBinderAlive()
+                        && SHARED_SHIZUKU_LAUNCHER.isPermissionGranted()) {
+                        startShizukuWorker(appCtx);
+                    } else if (MODE_STANDARD.equals(mode)
+                        && AndroidAccessibilityAutoEnabler.isWriteSecureSettingsGranted(appCtx)) {
+                        AndroidAccessibilityAutoEnabler.tryAutoEnable(appCtx, null, SHARED_SHIZUKU_LAUNCHER, false);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }, "zterm-priv-reconnect").start();
         }
         acquireKeepAliveLocks();
         ensureMediaIpcServerStarted();
