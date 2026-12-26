@@ -253,4 +253,28 @@ public final class AndroidPrivilegedWorkerProtocolTest {
             AndroidShellWorkerMain.parsePhysicalDisplayDensity("Physical density: 560\nOverride density: 476\n")
         );
     }
+
+    @Test
+    public void parsesImeStateVolumeAsciiAndDownsamplesAudio() throws Exception {
+        JSONObject hidden = AndroidShellWorkerMain.parseImeStateOutput("  mImeWindowVis=0\n  mInputShown=false\n");
+        assertFalse(hidden.getBoolean("imeShown"));
+        assertEquals(0, hidden.getInt("imeWindowVis"));
+
+        JSONObject shown = AndroidShellWorkerMain.parseImeStateOutput("  mImeWindowVis=0x3\n  mInputShown=true\n");
+        assertTrue(shown.getBoolean("imeShown"));
+        assertEquals(3, shown.getInt("imeWindowVis"));
+
+        assertEquals(80, AndroidShellWorkerMain.parseMediaSessionVolume("[V] volume is 80 in range [0..160]"));
+        assertEquals(-1, AndroidShellWorkerMain.parseMediaSessionVolume("no volume here"));
+
+        assertTrue(AndroidShellWorkerMain.isSimplePrintableAscii("hello world 123"));
+        assertFalse(AndroidShellWorkerMain.isSimplePrintableAscii("你好测试"));
+        assertFalse(AndroidShellWorkerMain.isSimplePrintableAscii("a$b"));
+
+        // 2 stereo 48k frames = 8 bytes -> 1 mono 24k sample (2 bytes)
+        byte[] stereo = new byte[]{100, 0, 100, 0, 100, 0, 100, 0};
+        byte[] mono = AndroidShellWorkerMain.downsampleStereo48kToMono24k(stereo, stereo.length);
+        assertEquals(2, mono.length);
+        assertEquals(100, (mono[0] & 0xFF) | (mono[1] << 8));
+    }
 }

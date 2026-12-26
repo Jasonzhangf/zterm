@@ -645,6 +645,8 @@ const result = resolveRemoteWindowTouchLongPressRuntime({ state: runtimeGesture,
 
   const handleDirectAndroidPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     requestBoundVideoPlayback();
+    (window as unknown as { __ztermRemoteAudioPlayer?: { unlock?: (sr?: number) => void } })
+      .__ztermRemoteAudioPlayer?.unlock?.(24000);
     publishRemoteWindowInputContext();
     setPicture('operate');
     event.currentTarget.focus();

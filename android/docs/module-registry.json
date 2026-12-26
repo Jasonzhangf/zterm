@@ -1757,6 +1757,8 @@
         "src/components/terminal/four-corner-menu-policy.ts",
         "src/components/terminal/AndroidHostQuickBar.tsx",
         "src/components/terminal/AndroidHostQuickBar.test.tsx",
+        "src/components/terminal/AndroidEmulatorChromeBar.tsx",
+        "src/components/terminal/AndroidEmulatorChromeBar.test.tsx",
         "src/components/terminal/RemoteWindowHostUnlockCard.test.tsx",
         "src/lib/floating-live-surface-registry.ts"
       ]

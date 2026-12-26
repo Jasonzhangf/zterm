@@ -79,12 +79,33 @@ public class AndroidMediaHostEngineProtocolTest {
 
     @Test
     public void resolveEffectiveBitrateBudget_capsRelayAndDirectAppropriately() {
-        assertEquals(2_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(10_000_000, true));
-        assertEquals(1_500_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(0, true));
+        assertEquals(2_800_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(10_000_000, true));
+        assertEquals(2_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(0, true));
         assertEquals(350_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(100_000, true));
-        assertEquals(3_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(10_000_000, false));
-        assertEquals(2_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(-1, false));
+        assertEquals(5_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(10_000_000, false));
+        assertEquals(3_500_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(-1, false));
         assertEquals(1_200_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(1_200_000, true));
+    }
+
+    @Test
+    public void resolveNamedAndroidKeyCode_andZau1Framing_andAudioRouteMode() throws Exception {
+        assertEquals(Integer.valueOf(67), AndroidMediaHostEngine.resolveNamedAndroidKeyCode("Backspace"));
+        assertEquals(Integer.valueOf(66), AndroidMediaHostEngine.resolveNamedAndroidKeyCode("Enter"));
+        assertEquals(Integer.valueOf(19), AndroidMediaHostEngine.resolveNamedAndroidKeyCode("ArrowUp"));
+
+        byte[] zau1 = AndroidMediaHostEngine.encodeZau1BinaryFrame(new byte[]{1, 2, 3, 4}, 24000);
+        assertEquals(12, zau1.length);
+        assertEquals('Z', zau1[0]);
+        assertEquals('A', zau1[1]);
+        assertEquals('U', zau1[2]);
+        assertEquals('1', zau1[3]);
+        int sr = (zau1[4] & 0xFF) | ((zau1[5] & 0xFF) << 8) | ((zau1[6] & 0xFF) << 16) | ((zau1[7] & 0xFF) << 24);
+        assertEquals(24000, sr);
+
+        assertEquals("remote-mute-host", AndroidMediaHostEngine.normalizeAudioRouteMode(new JSONObject()));
+        assertEquals("both", AndroidMediaHostEngine.normalizeAudioRouteMode(new JSONObject().put("routeMode", "both")));
+        assertEquals("host-only", AndroidMediaHostEngine.normalizeAudioRouteMode(new JSONObject().put("routeMode", "host-only")));
+        assertEquals("both", AndroidMediaHostEngine.normalizeAudioRouteMode(new JSONObject().put("muteHost", false)));
     }
 
     @Test

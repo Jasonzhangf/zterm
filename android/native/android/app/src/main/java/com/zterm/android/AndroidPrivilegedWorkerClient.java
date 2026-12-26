@@ -31,6 +31,7 @@ final class AndroidPrivilegedWorkerClient {
 
     private final Runnable statusChangedCallback;
     private final Object lock = new Object();
+    private final Object inputSocketLock = new Object();
 
     private File configDir = null;
     private boolean connected = false;
@@ -41,6 +42,32 @@ final class AndroidPrivilegedWorkerClient {
     private boolean privacyActive = false;
     private String privacyMode = "none";
     private String activationToken = UUID.randomUUID().toString().replace("-", "");
+    private Socket inputSocket = null;
+    private PrintWriter inputWriter = null;
+    private BufferedReader inputReader = null;
+    private int inputSocketPort = -1;
+
+    static final class AudioStreamConnection implements AutoCloseable {
+        final Socket socket;
+        final DataInputStream input;
+        final int sampleRate;
+        final String source;
+
+        AudioStreamConnection(Socket socket, DataInputStream input, int sampleRate, String source) {
+            this.socket = socket;
+            this.input = input;
+            this.sampleRate = sampleRate;
+            this.source = source;
+        }
+
+        @Override
+        public void close() {
+            try {
+                socket.close();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
 
     static final class H264StreamConnection implements AutoCloseable {
         final Socket socket;
@@ -243,6 +270,7 @@ final class AndroidPrivilegedWorkerClient {
         if (shutdownRemote) {
             clearSavedCredentials(dirToClear);
         }
+        closePersistentInputSocket();
         if (shutdownRemote && targetPort > 0 && !targetToken.isEmpty()) {
             try {
                 sendRpc(targetPort, targetToken, new JSONObject().put("cmd", "shutdown"));
@@ -283,7 +311,155 @@ final class AndroidPrivilegedWorkerClient {
     JSONObject injectInput(JSONObject inputPayload) throws JSONException {
         JSONObject req = new JSONObject(inputPayload.toString());
         req.put("cmd", "inject_input");
-        return sendAuthenticated(req);
+        return sendPersistentInput(req);
+    }
+
+    JSONObject queryImeState() throws JSONException {
+        return sendAuthenticated(new JSONObject().put("cmd", "query_ime_state"));
+    }
+
+    JSONObject setHostAudioMute(boolean muted) throws JSONException {
+        return sendAuthenticated(new JSONObject()
+            .put("cmd", "set_host_audio_mute")
+            .put("muted", muted));
+    }
+
+    AudioStreamConnection openAudioStream(int sampleRate, boolean muteHost) throws IOException, JSONException {
+        int targetPort;
+        String targetToken;
+        synchronized (lock) {
+            if (!connected || targetTokenEmpty(token)) {
+                throw new IOException("privileged_worker_not_connected");
+            }
+            targetPort = this.port;
+            targetToken = this.token;
+        }
+        Socket socket = new Socket();
+        try {
+            socket.connect(new InetSocketAddress("127.0.0.1", targetPort), CONNECT_TIMEOUT_MS);
+            socket.setTcpNoDelay(true);
+            socket.setReceiveBufferSize(32768);
+            socket.setSoTimeout(5_000);
+            PrintWriter writer = new PrintWriter(
+                new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8), true
+            );
+            JSONObject req = new JSONObject()
+                .put("cmd", "start_audio_stream")
+                .put("token", targetToken)
+                .put("sampleRate", sampleRate)
+                .put("muteHost", muteHost);
+            writer.println(req.toString());
+            writer.flush();
+
+            DataInputStream dis = new DataInputStream(socket.getInputStream());
+            StringBuilder lineBuf = new StringBuilder();
+            int b;
+            while ((b = dis.read()) != -1) {
+                if (b == '\n') {
+                    break;
+                }
+                if (b != '\r') {
+                    lineBuf.append((char) b);
+                }
+                if (lineBuf.length() > 4096) {
+                    throw new IOException("audio_ack_too_large");
+                }
+            }
+            if (lineBuf.length() == 0) {
+                throw new IOException("audio_ack_empty");
+            }
+            JSONObject ack = new JSONObject(lineBuf.toString());
+            if (!ack.optBoolean("ok", false) || !ack.optBoolean("streaming", false)) {
+                throw new IOException(ack.optString("error", "audio_stream_rejected"));
+            }
+            socket.setSoTimeout(10_000);
+            return new AudioStreamConnection(
+                socket,
+                dis,
+                ack.optInt("sampleRate", sampleRate),
+                ack.optString("source", "remote_submix")
+            );
+        } catch (Throwable error) {
+            try {
+                socket.close();
+            } catch (Throwable ignored) {
+            }
+            if (error instanceof IOException) {
+                throw (IOException) error;
+            }
+            if (error instanceof JSONException) {
+                throw (JSONException) error;
+            }
+            throw new IOException(String.valueOf(error.getMessage()), error);
+        }
+    }
+
+    private void closePersistentInputSocket() {
+        synchronized (inputSocketLock) {
+            Socket s = this.inputSocket;
+            this.inputSocket = null;
+            this.inputWriter = null;
+            this.inputReader = null;
+            this.inputSocketPort = -1;
+            if (s != null) {
+                try {
+                    s.close();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
+    private JSONObject sendPersistentInput(JSONObject req) throws JSONException {
+        int targetPort;
+        String targetToken;
+        synchronized (lock) {
+            if (!connected || targetTokenEmpty(token)) {
+                return new JSONObject().put("ok", false).put("error", "privileged_worker_not_connected");
+            }
+            targetPort = this.port;
+            targetToken = this.token;
+        }
+        req.put("token", targetToken);
+        String payload = req.toString();
+        for (int attempt = 0; attempt < 2; attempt++) {
+            synchronized (inputSocketLock) {
+                try {
+                    if (inputSocket == null || inputSocket.isClosed() || inputSocketPort != targetPort
+                        || inputWriter == null || inputReader == null) {
+                        closePersistentInputSocket();
+                        Socket s = new Socket();
+                        s.connect(new InetSocketAddress("127.0.0.1", targetPort), CONNECT_TIMEOUT_MS);
+                        s.setTcpNoDelay(true);
+                        s.setSoTimeout(READ_TIMEOUT_MS);
+                        this.inputSocket = s;
+                        this.inputSocketPort = targetPort;
+                        this.inputWriter = new PrintWriter(
+                            new OutputStreamWriter(s.getOutputStream(), StandardCharsets.UTF_8), true
+                        );
+                        this.inputReader = new BufferedReader(
+                            new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8)
+                        );
+                    }
+                    inputWriter.println(payload);
+                    if (inputWriter.checkError()) {
+                        throw new IOException("input_socket_write_error");
+                    }
+                    String line = inputReader.readLine();
+                    if (line == null || line.trim().isEmpty()) {
+                        throw new IOException("input_socket_empty_response");
+                    }
+                    return new JSONObject(line);
+                } catch (IOException error) {
+                    closePersistentInputSocket();
+                    if (attempt == 1) {
+                        disconnect(false);
+                        return new JSONObject().put("ok", false).put("error", "worker_unreachable");
+                    }
+                }
+            }
+        }
+        return new JSONObject().put("ok", false).put("error", "worker_unreachable");
     }
 
     JSONObject setDisplayPower(boolean screenOff) throws JSONException {

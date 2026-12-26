@@ -4,11 +4,16 @@ import {
   ANDROID_HOST_QUICK_ACTIONS,
   buildVirtualPinchPointerEvents,
   isAndroidRemoteTarget,
+  readRemoteAudioRouteMode,
   resolveAndroidFullscreenChromeMode,
+  subscribeRemoteAudioRouteMode,
+  writeRemoteAudioRouteMode,
+  type RemoteAudioRouteMode,
   type RemoteWindowAndroidAction,
   type RemoteWindowInputEventPayload,
   type RemoteWindowStreamTargetManifest,
 } from '@zterm/shared';
+import { AndroidEmulatorChromeBar } from './AndroidEmulatorChromeBar';
 
 export interface AndroidHostQuickBarProps {
   privacyScreenOffSupported: boolean;
@@ -443,7 +448,16 @@ export interface UseAndroidHostOverlayControlsOptions {
   interactionEnabled: boolean;
   inputAuthorized: boolean;
   pipActive: boolean;
+  minimalChrome?: boolean;
   immersiveFullscreen?: boolean;
+  remoteTextInputFocusNonce?: number;
+  remoteTextInputBlurNonce?: number;
+  onToggleAppSwitch?: () => void;
+  onToggleNetworkHud?: () => void;
+  onToggleMore?: () => void;
+  onScreenshot?: () => void;
+  onShrink?: () => void;
+  onClose?: () => void;
   onExitFullscreen?: () => void;
   dispatchEvents: (events: Array<RemoteWindowInputEventPayload['event']>) => boolean | Promise<unknown> | void;
   sendStageControl?: (
@@ -461,6 +475,12 @@ export interface UseAndroidHostOverlayControlsOptions {
   onFallbackWheel: (event: WheelEvent<HTMLDivElement>) => void;
 }
 
+export interface AndroidHostQuickBarPopover {
+  content?: ReactNode;
+  title?: string;
+  onDismiss?: () => void;
+}
+
 export function useAndroidHostOverlayControls({
   target,
   streamId,
@@ -469,7 +489,16 @@ export function useAndroidHostOverlayControls({
   interactionEnabled,
   inputAuthorized,
   pipActive,
+  minimalChrome = false,
   immersiveFullscreen = false,
+  remoteTextInputFocusNonce = 0,
+  remoteTextInputBlurNonce = 0,
+  onToggleAppSwitch,
+  onToggleNetworkHud,
+  onToggleMore,
+  onScreenshot,
+  onShrink,
+  onClose,
   onExitFullscreen,
   dispatchEvents,
   sendStageControl,
@@ -478,6 +507,7 @@ export function useAndroidHostOverlayControls({
 }: UseAndroidHostOverlayControlsOptions): {
   isAndroidTarget: boolean;
   quickBarNode: ReactNode;
+  renderQuickBar: (popover?: AndroidHostQuickBarPopover) => ReactNode;
   handleSendAndroidAction: (action: RemoteWindowAndroidAction) => void;
   handleWheel: (event: WheelEvent<HTMLDivElement>) => void;
 } {
@@ -486,6 +516,12 @@ export function useAndroidHostOverlayControls({
   const [privacyActive, setPrivacyActive] = useState(false);
   const [privacyMode, setPrivacyMode] = useState<'power-off' | 'dim' | 'none'>('none');
   const [adaptiveDisplayActive, setAdaptiveDisplayActive] = useState(true);
+  const [audioRouteMode, setAudioRouteMode] = useState<RemoteAudioRouteMode>(() => readRemoteAudioRouteMode());
+  useEffect(() => subscribeRemoteAudioRouteMode(setAudioRouteMode), []);
+  const handleAudioRouteModeChange = useCallback((mode: RemoteAudioRouteMode) => {
+    setAudioRouteMode(mode);
+    writeRemoteAudioRouteMode(mode);
+  }, []);
   const lastRelayoutAspectRef = useRef<{ streamId: string; aspect: number } | null>(null);
   const privacySupported = isAndroidTarget && (
     target?.capture.source === 'AndroidSurfaceControl'
@@ -622,7 +658,35 @@ export function useAndroidHostOverlayControls({
     pipActive,
   });
 
-  const quickBarNode = chromeMode === 'immersive-three-button' || chromeMode === 'standard-quickbar' ? (
+  const renderQuickBar = (popover?: AndroidHostQuickBarPopover): ReactNode => minimalChrome && isAndroidTarget && !pipActive ? (
+    <AndroidEmulatorChromeBar
+      privacyScreenOffSupported={privacySupported}
+      privacyScreenOffActive={privacyActive}
+      privacyMode={privacyMode}
+      adaptiveDisplaySupported={adaptiveDisplaySupported}
+      adaptiveDisplayActive={adaptiveDisplayActive}
+      disabled={!interactionEnabled || !inputAuthorized}
+      audioRouteMode={audioRouteMode}
+      onAudioRouteModeChange={handleAudioRouteModeChange}
+      remoteTextInputFocusNonce={remoteTextInputFocusNonce}
+      remoteTextInputBlurNonce={remoteTextInputBlurNonce}
+      onSendAndroidAction={handleSendAndroidAction}
+      onDispatchInputEvents={(events) => { void dispatchEvents(events); }}
+      onTogglePrivacyScreenOff={handleTogglePrivacy}
+      onToggleAdaptiveDisplay={handleToggleAdaptiveDisplay}
+      onOpenUnlockCard={handleOpenUnlock}
+      onToggleAppSwitch={onToggleAppSwitch}
+      onToggleNetworkHud={onToggleNetworkHud}
+      onToggleMore={onToggleMore}
+      onScreenshot={onScreenshot}
+      onShrink={onShrink}
+      onClose={onClose}
+      onExitFullscreen={immersiveFullscreen ? onExitFullscreen : undefined}
+      activePopoverContent={popover?.content}
+      activePopoverTitle={popover?.title}
+      onDismissPopover={popover?.onDismiss}
+    />
+  ) : chromeMode === 'immersive-three-button' || chromeMode === 'standard-quickbar' ? (
     <AndroidThreeButtonNavBar
       docked={chromeMode === 'standard-quickbar'}
       privacyScreenOffSupported={privacySupported}
@@ -638,6 +702,7 @@ export function useAndroidHostOverlayControls({
       onExitFullscreen={chromeMode === 'immersive-three-button' ? onExitFullscreen : undefined}
     />
   ) : null;
+  const quickBarNode = renderQuickBar();
 
-  return { isAndroidTarget, quickBarNode, handleSendAndroidAction, handleWheel };
+  return { isAndroidTarget, quickBarNode, renderQuickBar, handleSendAndroidAction, handleWheel };
 }

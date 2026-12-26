@@ -1,11 +1,15 @@
 package com.zterm.android;
 
+import android.content.ClipData;
 import android.graphics.Rect;
 import android.hardware.display.VirtualDisplay;
 import android.hardware.input.InputManager;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
+import android.media.MediaRecorder;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Process;
@@ -108,6 +112,10 @@ public final class AndroidShellWorkerMain {
     private final AtomicBoolean displaySizeOverridden = new AtomicBoolean(false);
     private final Object displaySizeLock = new Object();
     private final AtomicReference<ActiveH264Stream> activeH264Stream = new AtomicReference<>(null);
+    private final AtomicReference<ActiveAudioStream> activeAudioStream = new AtomicReference<>(null);
+    private final Object audioMuteLock = new Object();
+    private Integer savedMusicVolume = null;
+    private boolean hostAudioMuted = false;
     private final Object brightnessLock = new Object();
     private final Object touchLock = new Object();
     private final LinkedHashMap<Integer, float[]> activeTouchPointers = new LinkedHashMap<>();
@@ -245,6 +253,46 @@ public final class AndroidShellWorkerMain {
         }
     }
 
+    private static final class ActiveAudioStream {
+        final AtomicBoolean stopRequested = new AtomicBoolean(false);
+        volatile Socket socket;
+        volatile AudioRecord record;
+
+        void requestStop() {
+            stopRequested.set(true);
+            Socket s = socket;
+            if (s != null) {
+                try {
+                    s.close();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+
+        void cleanup() {
+            Socket s = socket;
+            socket = null;
+            if (s != null) {
+                try {
+                    s.close();
+                } catch (Throwable ignored) {
+                }
+            }
+            AudioRecord r = record;
+            record = null;
+            if (r != null) {
+                try {
+                    r.stop();
+                } catch (Throwable ignored) {
+                }
+                try {
+                    r.release();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
     AndroidShellWorkerMain(WorkerArgs args) {
         this.args = args;
     }
@@ -257,11 +305,15 @@ public final class AndroidShellWorkerMain {
             return;
         }
         AndroidShellWorkerMain worker = new AndroidShellWorkerMain(parsed);
-        Runtime.getRuntime().addShutdownHook(new Thread(worker::restoreDisplaySizeIfOverridden, "zterm-wm-restore"));
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            worker.restoreDisplaySizeIfOverridden();
+            worker.restoreHostAudioVolumeIfMuted();
+        }, "zterm-worker-restore"));
         try {
             worker.runBlocking(worker::dispatchRequest);
         } catch (IOException error) {
             worker.restoreDisplaySizeIfOverridden();
+            worker.restoreHostAudioVolumeIfMuted();
             System.err.println("AndroidShellWorkerMain failed: " + error.getMessage());
             System.exit(1);
         }
@@ -520,6 +572,12 @@ public final class AndroidShellWorkerMain {
             stream.requestStop();
             stream.cleanup();
         }
+        ActiveAudioStream audio = activeAudioStream.getAndSet(null);
+        if (audio != null) {
+            audio.requestStop();
+            audio.cleanup();
+        }
+        restoreHostAudioVolumeIfMuted();
         restoreBrightnessIfSaved();
         ServerSocket ss = serverSocket;
         serverSocket = null;
@@ -578,6 +636,10 @@ public final class AndroidShellWorkerMain {
                 String cmd = req.optString("cmd", "").trim().toLowerCase(Locale.ROOT);
                 if ("start_h264_stream".equals(cmd)) {
                     handleStartH264Stream(s, rawOut, writer, req);
+                    return;
+                }
+                if ("start_audio_stream".equals(cmd)) {
+                    handleStartAudioStream(s, rawOut, writer, req);
                     return;
                 }
                 JSONObject response;
@@ -944,7 +1006,7 @@ public final class AndroidShellWorkerMain {
             case "ping": {
                 int uid = Process.myUid();
                 int pid = Process.myPid();
-                JSONArray caps = new JSONArray(Arrays.asList("inject_input", "set_display_power", "set_display_size", "wake_screen", "h264_stream", "capture_frame", "dump_ui_tree", "unlock_screen"));
+                JSONArray caps = new JSONArray(Arrays.asList("inject_input", "set_display_power", "set_display_size", "wake_screen", "h264_stream", "audio_stream", "query_ime_state", "capture_frame", "dump_ui_tree", "unlock_screen"));
                 return new JSONObject()
                     .put("ok", true)
                     .put("uid", uid)
@@ -956,6 +1018,10 @@ public final class AndroidShellWorkerMain {
             }
             case "inject_input":
                 return handleInjectInput(req);
+            case "query_ime_state":
+                return handleQueryImeState();
+            case "set_host_audio_mute":
+                return handleSetHostAudioMute(req.optBoolean("muted", false));
             case "wake_screen":
                 return handleWakeScreen();
             case "h264_stream_control":
@@ -979,6 +1045,7 @@ public final class AndroidShellWorkerMain {
             case "shutdown":
                 cancelActiveTouchPointers();
                 restoreDisplaySizeIfOverridden();
+                restoreHostAudioVolumeIfMuted();
                 touchWatchdog.shutdownNow();
                 return new JSONObject().put("ok", true).put("shuttingDown", true);
             default:
@@ -1046,12 +1113,339 @@ public final class AndroidShellWorkerMain {
             );
             return new JSONObject().put("ok", ok).put("error", ok ? JSONObject.NULL : "swipe_failed");
         }
+        if ("keycode".equals(kind)) {
+            int keyCode = req.optInt("keyCode", -1);
+            if (keyCode <= 0) {
+                return new JSONObject().put("ok", false).put("error", "invalid_keycode");
+            }
+            boolean ok = injectKeyCode(keyCode) || execExitZero("input", "keyevent", String.valueOf(keyCode));
+            return new JSONObject().put("ok", ok).put("error", ok ? JSONObject.NULL : "keycode_failed");
+        }
         if ("text".equals(kind) || "type".equals(kind)) {
             String text = req.optString("text", "");
-            boolean ok = execExitZero("input", "text", text.replace(" ", "%s"));
+            if (text.isEmpty()) {
+                return new JSONObject().put("ok", true);
+            }
+            boolean ok = isSimplePrintableAscii(text)
+                ? execExitZero("input", "text", text.replace(" ", "%s"))
+                : injectUnicodeTextViaClipboard(text);
+            if (!ok) {
+                ok = injectUnicodeTextViaClipboard(text);
+            }
             return new JSONObject().put("ok", ok).put("error", ok ? JSONObject.NULL : "text_inject_failed");
         }
         return new JSONObject().put("ok", false).put("error", "unsupported_input_kind:" + kind);
+    }
+
+    static boolean isSimplePrintableAscii(String text) {
+        if (text == null || text.isEmpty()) {
+            return true;
+        }
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c < 0x20 || c > 0x7E) {
+                return false;
+            }
+            if (c == '\\' || c == '\'' || c == '"' || c == '`' || c == '$' || c == '&'
+                || c == ';' || c == '|' || c == '(' || c == ')' || c == '<' || c == '>'
+                || c == '%' || c == '*' || c == '?' || c == '[' || c == ']') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean injectUnicodeTextViaClipboard(String text) {
+        if (!setClipboardText(text)) {
+            System.err.println("AndroidShellWorkerMain setClipboardText failed for len=" + text.length());
+            return false;
+        }
+        sleepQuietly(45L);
+        return injectKeyCode(KeyEvent.KEYCODE_PASTE)
+            || execExitZero("input", "keyevent", String.valueOf(KeyEvent.KEYCODE_PASTE));
+    }
+
+    private static boolean setClipboardText(String text) {
+        try {
+            Class<?> sm = Class.forName("android.os.ServiceManager");
+            Method getService = sm.getMethod("getService", String.class);
+            IBinder binder = (IBinder) getService.invoke(null, "clipboard");
+            if (binder == null) {
+                return false;
+            }
+            Class<?> stub = Class.forName("android.content.IClipboard$Stub");
+            Object clipboard = stub.getMethod("asInterface", IBinder.class).invoke(null, binder);
+            if (clipboard == null) {
+                return false;
+            }
+            ClipData clip = ClipData.newPlainText("zterm", text);
+            for (Method m : clipboard.getClass().getMethods()) {
+                if (!"setPrimaryClip".equals(m.getName())) {
+                    continue;
+                }
+                Class<?>[] p = m.getParameterTypes();
+                try {
+                    if (p.length == 2 && p[0] == ClipData.class && p[1] == String.class) {
+                        m.invoke(clipboard, clip, "com.android.shell");
+                        return true;
+                    }
+                    if (p.length == 3 && p[0] == ClipData.class && p[1] == String.class && p[2] == int.class) {
+                        m.invoke(clipboard, clip, "com.android.shell", 0);
+                        return true;
+                    }
+                    if (p.length == 4 && p[0] == ClipData.class && p[1] == String.class && p[2] == String.class && p[3] == int.class) {
+                        m.invoke(clipboard, clip, "com.android.shell", null, 0);
+                        return true;
+                    }
+                    if (p.length == 5 && p[0] == ClipData.class && p[1] == String.class && p[2] == String.class && p[3] == int.class && p[4] == int.class) {
+                        m.invoke(clipboard, clip, "com.android.shell", null, 0, 0);
+                        return true;
+                    }
+                } catch (Throwable inner) {
+                    System.err.println("AndroidShellWorkerMain setPrimaryClip overload failed: " + inner.getMessage());
+                }
+            }
+        } catch (Throwable err) {
+            System.err.println("AndroidShellWorkerMain setClipboardText error: " + err.getMessage());
+        }
+        return false;
+    }
+
+    static JSONObject parseImeStateOutput(String output) throws JSONException {
+        boolean imeShown = false;
+        int imeWindowVis = 0;
+        if (output != null) {
+            String[] lines = output.split("\\r?\\n");
+            for (String raw : lines) {
+                String line = raw.trim();
+                int shownIdx = line.indexOf("mInputShown=");
+                if (shownIdx >= 0) {
+                    String rest = line.substring(shownIdx + "mInputShown=".length()).trim();
+                    int sp = rest.indexOf(' ');
+                    String val = sp >= 0 ? rest.substring(0, sp) : rest;
+                    imeShown = "true".equalsIgnoreCase(val);
+                }
+                int visIdx = line.indexOf("mImeWindowVis=");
+                if (visIdx >= 0) {
+                    String rest = line.substring(visIdx + "mImeWindowVis=".length()).trim();
+                    int sp = rest.indexOf(' ');
+                    String val = sp >= 0 ? rest.substring(0, sp) : rest;
+                    try {
+                        if (val.startsWith("0x") || val.startsWith("0X")) {
+                            imeWindowVis = Integer.parseInt(val.substring(2), 16);
+                        } else {
+                            imeWindowVis = Integer.parseInt(val);
+                        }
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+        }
+        return new JSONObject()
+            .put("ok", true)
+            .put("imeShown", imeShown || (imeWindowVis & 1) != 0)
+            .put("imeWindowVis", imeWindowVis);
+    }
+
+    private JSONObject handleQueryImeState() throws JSONException {
+        try {
+            java.lang.Process proc = new ProcessBuilder("dumpsys", "input_method")
+                .redirectErrorStream(true)
+                .start();
+            StringBuilder matched = new StringBuilder();
+            boolean foundShown = false;
+            boolean foundVis = false;
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    if (line.contains("mInputShown=") || line.contains("mImeWindowVis=")) {
+                        matched.append(line).append('\n');
+                        if (line.contains("mInputShown=")) {
+                            foundShown = true;
+                        }
+                        if (line.contains("mImeWindowVis=")) {
+                            foundVis = true;
+                        }
+                        if (foundShown && foundVis) {
+                            break;
+                        }
+                    }
+                }
+            } finally {
+                proc.destroy();
+            }
+            return parseImeStateOutput(matched.toString());
+        } catch (Throwable err) {
+            return new JSONObject().put("ok", false).put("imeShown", false).put("error", String.valueOf(err.getMessage()));
+        }
+    }
+
+    static int parseMediaSessionVolume(String output) {
+        if (output == null) {
+            return -1;
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("volume\\s+is\\s+(\\d+)").matcher(output);
+        if (m.find()) {
+            try {
+                return Integer.parseInt(m.group(1));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return -1;
+    }
+
+    private JSONObject handleSetHostAudioMute(boolean muted) throws JSONException {
+        synchronized (audioMuteLock) {
+            if (muted) {
+                if (!hostAudioMuted) {
+                    String out = execCaptureTrim("cmd", "media_session", "volume", "--stream", "3", "--get");
+                    int vol = parseMediaSessionVolume(out);
+                    if (vol >= 0) {
+                        savedMusicVolume = vol;
+                    }
+                }
+                boolean ok = execExitZero("cmd", "media_session", "volume", "--stream", "3", "--set", "0");
+                if (ok) {
+                    hostAudioMuted = true;
+                }
+                System.err.println("AndroidShellWorkerMain host audio mute=true saved=" + savedMusicVolume + " ok=" + ok);
+                return new JSONObject().put("ok", ok).put("muted", hostAudioMuted).put("savedVolume", savedMusicVolume != null ? savedMusicVolume : -1);
+            }
+            restoreHostAudioVolumeIfMuted();
+            return new JSONObject().put("ok", true).put("muted", false);
+        }
+    }
+
+    void restoreHostAudioVolumeIfMuted() {
+        Integer restoreVol;
+        boolean wasMuted;
+        synchronized (audioMuteLock) {
+            wasMuted = hostAudioMuted;
+            restoreVol = savedMusicVolume;
+            hostAudioMuted = false;
+            savedMusicVolume = null;
+        }
+        if (wasMuted && restoreVol != null && restoreVol >= 0) {
+            boolean ok = execExitZero("cmd", "media_session", "volume", "--stream", "3", "--set", String.valueOf(restoreVol));
+            System.err.println("AndroidShellWorkerMain restore host audio volume=" + restoreVol + " ok=" + ok);
+        }
+    }
+
+    static byte[] downsampleStereo48kToMono24k(byte[] stereo48k, int length) {
+        int frames = length / 8; // 2 channels * 2 bytes * 2 samples per 24k output sample
+        byte[] out = new byte[frames * 2];
+        for (int i = 0; i < frames; i++) {
+            int o = i * 8;
+            short l0 = (short) ((stereo48k[o] & 0xFF) | (stereo48k[o + 1] << 8));
+            short r0 = (short) ((stereo48k[o + 2] & 0xFF) | (stereo48k[o + 3] << 8));
+            short l1 = (short) ((stereo48k[o + 4] & 0xFF) | (stereo48k[o + 5] << 8));
+            short r1 = (short) ((stereo48k[o + 6] & 0xFF) | (stereo48k[o + 7] << 8));
+            int mixed = (l0 + r0 + l1 + r1) >> 2;
+            if (mixed > 32767) mixed = 32767;
+            if (mixed < -32768) mixed = -32768;
+            out[i * 2] = (byte) (mixed & 0xFF);
+            out[i * 2 + 1] = (byte) ((mixed >> 8) & 0xFF);
+        }
+        return out;
+    }
+
+    private void handleStartAudioStream(Socket socket, OutputStream rawOut, PrintWriter writer, JSONObject req) {
+        boolean muteHost = req.optBoolean("muteHost", true);
+        ActiveAudioStream prev = activeAudioStream.getAndSet(null);
+        if (prev != null) {
+            prev.requestStop();
+            prev.cleanup();
+        }
+        ActiveAudioStream stream = new ActiveAudioStream();
+        stream.socket = socket;
+        activeAudioStream.set(stream);
+        AudioRecord record = null;
+        int captureRate = 48_000;
+        int channelConfig = AudioFormat.CHANNEL_IN_STEREO;
+        int outSampleRate = 24_000;
+        try {
+            socket.setSoTimeout(0);
+            socket.setTcpNoDelay(true);
+            socket.setSendBufferSize(32768);
+            int minBuf = AudioRecord.getMinBufferSize(captureRate, channelConfig, AudioFormat.ENCODING_PCM_16BIT);
+            if (minBuf <= 0) {
+                minBuf = 16384;
+            }
+            record = new AudioRecord(
+                MediaRecorder.AudioSource.REMOTE_SUBMIX,
+                captureRate,
+                channelConfig,
+                AudioFormat.ENCODING_PCM_16BIT,
+                Math.max(minBuf * 2, 16384)
+            );
+            if (record.getState() != AudioRecord.STATE_INITIALIZED) {
+                record.release();
+                // Fallback: 16kHz mono on devices requiring mono r_submix
+                captureRate = 16_000;
+                channelConfig = AudioFormat.CHANNEL_IN_MONO;
+                outSampleRate = 16_000;
+                minBuf = Math.max(4096, AudioRecord.getMinBufferSize(captureRate, channelConfig, AudioFormat.ENCODING_PCM_16BIT));
+                record = new AudioRecord(
+                    MediaRecorder.AudioSource.REMOTE_SUBMIX,
+                    captureRate,
+                    channelConfig,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    minBuf * 2
+                );
+            }
+            if (record.getState() != AudioRecord.STATE_INITIALIZED) {
+                throw new IOException("remote_submix_init_failed");
+            }
+            if (muteHost) {
+                handleSetHostAudioMute(true);
+            } else {
+                restoreHostAudioVolumeIfMuted();
+            }
+            record.startRecording();
+            stream.record = record;
+            JSONObject ack = new JSONObject()
+                .put("ok", true)
+                .put("streaming", true)
+                .put("sampleRate", outSampleRate)
+                .put("channels", 1)
+                .put("source", "remote_submix");
+            writer.println(ack.toString());
+            writer.flush();
+            System.err.println("AndroidShellWorkerMain audio stream started capture=" + captureRate + "Hz out=" + outSampleRate + "Hz muteHost=" + muteHost);
+
+            DataOutputStream dataOut = new DataOutputStream(rawOut);
+            int readSize = captureRate == 48_000 ? 3840 : 640; // 20ms chunk
+            byte[] buf = new byte[readSize];
+            while (running.get() && !stream.stopRequested.get() && !socket.isClosed()) {
+                int n = record.read(buf, 0, buf.length);
+                if (n > 0) {
+                    byte[] pcm = captureRate == 48_000
+                        ? downsampleStereo48kToMono24k(buf, n)
+                        : (n == buf.length ? buf : Arrays.copyOf(buf, n));
+                    if (pcm.length > 0) {
+                        dataOut.writeInt(pcm.length);
+                        dataOut.write(pcm);
+                        dataOut.flush();
+                    }
+                } else if (n < 0) {
+                    throw new IOException("audio_record_read_error_" + n);
+                }
+            }
+        } catch (Throwable error) {
+            System.err.println("AndroidShellWorkerMain audio stream stopped: " + error.getClass().getSimpleName() + ": " + error.getMessage());
+            if (!stream.stopRequested.get()) {
+                try {
+                    writer.println(new JSONObject().put("ok", false).put("error", error.getClass().getSimpleName() + ":" + String.valueOf(error.getMessage())).toString());
+                    writer.flush();
+                } catch (Throwable ignored) {
+                }
+            }
+        } finally {
+            stream.cleanup();
+            if (activeAudioStream.compareAndSet(stream, null)) {
+                restoreHostAudioVolumeIfMuted();
+            }
+        }
     }
 
     private JSONObject handleH264StreamControl(JSONObject req) throws JSONException {

@@ -318,6 +318,8 @@
         "src/pages/TerminalPage.remote-window-overlay.test.tsx",
         "src/components/terminal/AndroidHostQuickBar.tsx",
         "src/components/terminal/AndroidHostQuickBar.test.tsx",
+        "src/components/terminal/AndroidEmulatorChromeBar.tsx",
+        "src/components/terminal/AndroidEmulatorChromeBar.test.tsx",
         "src/components/terminal/RemoteWindowHostUnlockCard.test.tsx",
         "scripts/remote-window-webrtc-loopback-gate.mjs"
       ],

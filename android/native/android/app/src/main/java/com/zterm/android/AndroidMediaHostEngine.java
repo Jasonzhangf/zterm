@@ -75,12 +75,13 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     private static final String TAG = "ZTermMediaHostEngine";
     private static final String TARGET_DISPLAY_ID = "display:0";
     private static final int DEFAULT_FPS = 60;
-    private static final int DEFAULT_MAX_BITRATE_BPS = 2_000_000;
-    private static final int DEFAULT_RELAY_MAX_BITRATE_BPS = 1_500_000;
+    private static final int DEFAULT_MAX_BITRATE_BPS = 3_500_000;
+    private static final int DEFAULT_RELAY_MAX_BITRATE_BPS = 2_000_000;
     private static final int MIN_PASSTHROUGH_BITRATE_BPS = 350_000;
-    private static final int MAX_RELAY_BITRATE_BPS = 2_000_000;
-    private static final int MAX_DIRECT_BITRATE_BPS = 3_000_000;
+    private static final int MAX_RELAY_BITRATE_BPS = 2_800_000;
+    private static final int MAX_DIRECT_BITRATE_BPS = 5_000_000;
     private static final int AUDIO_SAMPLE_RATE = 24_000;
+    private static final byte[] ZAU1_MAGIC = new byte[]{0x5A, 0x41, 0x55, 0x31};
 
     private final Context appContext;
     private final AndroidInputLeaseManager leaseManager;
@@ -127,6 +128,18 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     private final AtomicBoolean audioCaptureRunning = new AtomicBoolean(false);
     private Thread audioCaptureThread = null;
     private MediaProjection audioProjection = null;
+    private AndroidPrivilegedWorkerClient.AudioStreamConnection privilegedAudioConn = null;
+    private volatile String activeAudioRouteMode = "remote-mute-host";
+    private volatile boolean activeAudioMuteHost = true;
+    private final java.util.concurrent.ScheduledExecutorService imeMonitor =
+        java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "zterm-ime-monitor");
+            t.setDaemon(true);
+            return t;
+        });
+    private final AtomicBoolean lastKnownImeShown = new AtomicBoolean(false);
+    private final AtomicBoolean imeProbeInFlight = new AtomicBoolean(false);
+    private volatile java.util.concurrent.ScheduledFuture<?> imePollFuture = null;
 
     private static final class StreamSession {
         final String streamId;
@@ -136,6 +149,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         final AndroidMediaIpcServer.ReplySender reply;
         PeerConnection peerConnection;
         RtpSender videoSender;
+        volatile DataChannel audioDataChannel;
         volatile boolean remoteDescriptionSet = false;
         final List<IceCandidate> pendingRemoteIceCandidates = new ArrayList<>();
         int width;
@@ -385,7 +399,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                     handleRemoteInput(connId, envelope.optJSONObject("control"), payload, replySender);
                     break;
                 case "remote-audio-start":
-                    handleAudioStart(connId, replySender);
+                    handleAudioStart(connId, payload, replySender);
                     break;
                 case "remote-audio-stop":
                     handleAudioStop(connId, replySender);
@@ -536,6 +550,9 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         List<PeerConnection.IceServer> iceServers = parseIceServers(payload.optJSONArray("iceServers"));
         PeerConnection.RTCConfiguration rtcConfig = new PeerConnection.RTCConfiguration(iceServers);
         rtcConfig.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN;
+        rtcConfig.bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE;
+        rtcConfig.rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE;
+        rtcConfig.continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY;
         if ("relay".equalsIgnoreCase(payload.optString("iceTransportPolicy", "all"))) {
             rtcConfig.iceTransportsType = PeerConnection.IceTransportsType.RELAY;
         }
@@ -614,7 +631,17 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             public void onRemoveStream(MediaStream stream) {}
 
             @Override
-            public void onDataChannel(DataChannel dataChannel) {}
+            public void onDataChannel(DataChannel dataChannel) {
+                if (dataChannel == null) {
+                    return;
+                }
+                String label = dataChannel.label();
+                if ("zterm-audio".equals(label)) {
+                    session.audioDataChannel = dataChannel;
+                } else if ("zterm-input".equals(label)) {
+                    attachInputDataChannel(session, dataChannel);
+                }
+            }
 
             @Override
             public void onRenegotiationNeeded() {}
@@ -629,6 +656,14 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             return;
         }
         session.peerConnection = pc;
+        DataChannel.Init audioDcInit = new DataChannel.Init();
+        audioDcInit.ordered = false;
+        audioDcInit.maxRetransmits = 0;
+        try {
+            session.audioDataChannel = pc.createDataChannel("zterm-audio", audioDcInit);
+        } catch (Throwable error) {
+            Log.w(TAG, "createDataChannel zterm-audio ignored: " + error.getMessage());
+        }
         session.videoSender = pc.addTrack(videoTrack, Collections.singletonList("zterm-android-display"));
         preferH264CodecOnTransceiver(factory, pc);
         applyVideoSenderParameters(session.videoSender, requestedMaxBitrateBps, actualFps, preference, privilegedH264Active.get(), session.relayOnly);
@@ -637,6 +672,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         if (previous != null) {
             disposeSession(previous);
         }
+        ensureImeMonitorRunning();
         notifyStatusChanged();
 
         MediaConstraints constraints = new MediaConstraints();
@@ -926,6 +962,11 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             return;
         }
         boolean ok = dispatchInputEvent(event);
+        String eventKind = event.optString("kind", "");
+        String phase = event.optString("phase", "");
+        if (ok && ("click".equals(eventKind) || ("pointer".equals(eventKind) && "up".equalsIgnoreCase(phase)))) {
+            scheduleImeStateProbe(240L);
+        }
         if ("continuous".equals(lane) && ok) {
             return;
         }
@@ -1193,22 +1234,198 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         }
     }
 
-    private void handleAudioStart(long connId, AndroidMediaIpcServer.ReplySender reply) throws JSONException {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            sendAudioState(reply, false, "audio_playback_capture_requires_api_29");
+    static Integer resolveNamedAndroidKeyCode(String key) {
+        if (key == null || key.isEmpty()) {
+            return null;
+        }
+        switch (key) {
+            case "Backspace":
+                return 67; // KEYCODE_DEL
+            case "Enter":
+            case "Return":
+                return 66; // KEYCODE_ENTER
+            case "Tab":
+                return 61; // KEYCODE_TAB
+            case "Delete":
+                return 112; // KEYCODE_FORWARD_DEL
+            case "ArrowUp":
+                return 19; // KEYCODE_DPAD_UP
+            case "ArrowDown":
+                return 20; // KEYCODE_DPAD_DOWN
+            case "ArrowLeft":
+                return 21; // KEYCODE_DPAD_LEFT
+            case "ArrowRight":
+                return 22; // KEYCODE_DPAD_RIGHT
+            case "Space":
+            case " ":
+                return 62; // KEYCODE_SPACE
+            default:
+                return null;
+        }
+    }
+
+    static byte[] encodeZau1BinaryFrame(byte[] pcm16le, int sampleRate) {
+        int rate = Math.max(8000, sampleRate);
+        int pcmLen = pcm16le.length & ~1;
+        byte[] frame = new byte[8 + pcmLen];
+        frame[0] = ZAU1_MAGIC[0];
+        frame[1] = ZAU1_MAGIC[1];
+        frame[2] = ZAU1_MAGIC[2];
+        frame[3] = ZAU1_MAGIC[3];
+        frame[4] = (byte) (rate & 0xFF);
+        frame[5] = (byte) ((rate >> 8) & 0xFF);
+        frame[6] = (byte) ((rate >> 16) & 0xFF);
+        frame[7] = (byte) ((rate >> 24) & 0xFF);
+        System.arraycopy(pcm16le, 0, frame, 8, pcmLen);
+        return frame;
+    }
+
+    static String normalizeAudioRouteMode(JSONObject payload) {
+        if (payload == null) {
+            return "remote-mute-host";
+        }
+        String raw = payload.optString("routeMode", "").trim().toLowerCase(java.util.Locale.ROOT);
+        if ("both".equals(raw) || "host-only".equals(raw) || "remote-mute-host".equals(raw)) {
+            return raw;
+        }
+        return payload.optBoolean("muteHost", true) ? "remote-mute-host" : "both";
+    }
+
+    private void attachInputDataChannel(StreamSession session, DataChannel dc) {
+        dc.registerObserver(new DataChannel.Observer() {
+            @Override
+            public void onBufferedAmountChange(long previousAmount) {}
+
+            @Override
+            public void onStateChange() {}
+
+            @Override
+            public void onMessage(DataChannel.Buffer buffer) {
+                if (buffer == null || buffer.binary || buffer.data == null) {
+                    return;
+                }
+                byte[] bytes = new byte[buffer.data.remaining()];
+                buffer.data.get(bytes);
+                String text = new String(bytes, java.nio.charset.StandardCharsets.UTF_8).trim();
+                if (text.startsWith("zterm-media-v1:keyframe")) {
+                    try {
+                        workerClient.sendH264StreamControl(true, 0, false);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        });
+    }
+
+    private void ensureImeMonitorRunning() {
+        if (imePollFuture != null && !imePollFuture.isCancelled()) {
             return;
         }
-        if (!AndroidMediaProjectionService.hasGrant()) {
-            sendAudioState(reply, false, "media_projection_required");
+        imePollFuture = imeMonitor.scheduleAtFixedRate(() -> {
+            if (activeStreams.isEmpty() || !isPrivilegedWorkerActive()) {
+                return;
+            }
+            probeAndBroadcastImeState();
+        }, 1200L, 1500L, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
+    private void stopImeMonitorIfUnused() {
+        if (!activeStreams.isEmpty()) {
             return;
         }
-        if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO)
-            != PackageManager.PERMISSION_GRANTED) {
-            sendAudioState(reply, false, "record_audio_permission_required");
+        java.util.concurrent.ScheduledFuture<?> f = imePollFuture;
+        imePollFuture = null;
+        if (f != null) {
+            f.cancel(false);
+        }
+        lastKnownImeShown.set(false);
+    }
+
+    private void scheduleImeStateProbe(long delayMs) {
+        if (!isPrivilegedWorkerActive() || activeStreams.isEmpty()) {
             return;
         }
+        imeMonitor.schedule(this::probeAndBroadcastImeState, delayMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
+    private void probeAndBroadcastImeState() {
+        if (!isPrivilegedWorkerActive() || activeStreams.isEmpty() || !imeProbeInFlight.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            JSONObject resp = workerClient.queryImeState();
+            if (!resp.optBoolean("ok", false)) {
+                return;
+            }
+            boolean shown = resp.optBoolean("imeShown", false);
+            boolean prev = lastKnownImeShown.getAndSet(shown);
+            if (prev != shown) {
+                Log.i(TAG, "IME focus changed: textInputFocused=" + shown);
+                for (StreamSession s : activeStreams.values()) {
+                    try {
+                        JSONObject status = new JSONObject();
+                        status.put("type", "remote-window-stream-status");
+                        JSONObject body = new JSONObject();
+                        body.put("streamId", s.streamId);
+                        body.put("phase", "streaming");
+                        body.put("textInputFocused", shown);
+                        status.put("payload", body);
+                        s.reply.send(status.toString());
+                    } catch (JSONException ignored) {
+                    }
+                }
+            }
+        } catch (Throwable error) {
+            Log.d(TAG, "probeAndBroadcastImeState ignored: " + error.getMessage());
+        } finally {
+            imeProbeInFlight.set(false);
+        }
+    }
+
+    private void handleAudioStart(long connId, JSONObject payload, AndroidMediaIpcServer.ReplySender reply) throws JSONException {
+        String routeMode = normalizeAudioRouteMode(payload);
+        boolean muteHost = "remote-mute-host".equals(routeMode);
+        boolean modeChanged = !routeMode.equals(activeAudioRouteMode) || muteHost != activeAudioMuteHost;
+        activeAudioRouteMode = routeMode;
+        activeAudioMuteHost = muteHost;
+
+        if ("host-only".equals(routeMode)) {
+            audioSubscribers.remove(connId);
+            if (audioSubscribers.isEmpty()) {
+                stopAudioCapture();
+            }
+            if (isPrivilegedWorkerActive()) {
+                try {
+                    workerClient.setHostAudioMute(false);
+                } catch (Throwable ignored) {
+                }
+            }
+            sendAudioState(reply, false, null);
+            return;
+        }
+
+        boolean hasPriv = isPrivilegedWorkerActive();
+        boolean hasProjection = AndroidMediaProjectionService.hasGrant()
+            && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+            && ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED;
+
+        if (!hasPriv && !hasProjection) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                sendAudioState(reply, false, "audio_playback_capture_requires_api_29");
+            } else if (!AndroidMediaProjectionService.hasGrant()) {
+                sendAudioState(reply, false, "media_projection_required");
+            } else {
+                sendAudioState(reply, false, "record_audio_permission_required");
+            }
+            return;
+        }
+
         audioSubscribers.put(connId, reply);
-        if (startAudioCaptureIfNeeded()) {
+        if (modeChanged && audioCaptureRunning.get()) {
+            stopAudioCapture();
+        }
+        if (startAudioCaptureIfNeeded(hasPriv, hasProjection, muteHost)) {
             sendAudioState(reply, true, null);
         } else {
             audioSubscribers.remove(connId);
@@ -1229,6 +1446,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         JSONObject payload = new JSONObject();
         payload.put("active", active);
         payload.put("sampleRate", AUDIO_SAMPLE_RATE);
+        payload.put("routeMode", activeAudioRouteMode);
         if (error != null) {
             payload.put("error", error);
         }
@@ -1238,9 +1456,83 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         reply.send(msg.toString());
     }
 
-    private synchronized boolean startAudioCaptureIfNeeded() {
+    private void broadcastAudioChunk(byte[] pcmChunk, int sampleRate) {
+        byte[] zau1 = encodeZau1BinaryFrame(pcmChunk, sampleRate);
+        boolean sentAnyDataChannel = false;
+        for (StreamSession session : activeStreams.values()) {
+            DataChannel dc = session.audioDataChannel;
+            if (dc != null && dc.state() == DataChannel.State.OPEN && dc.bufferedAmount() < 65536L) {
+                try {
+                    dc.send(new DataChannel.Buffer(ByteBuffer.wrap(zau1), true));
+                    sentAnyDataChannel = true;
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        if (sentAnyDataChannel) {
+            return;
+        }
+        try {
+            String b64 = Base64.encodeToString(pcmChunk, Base64.NO_WRAP);
+            JSONObject dataMsg = new JSONObject();
+            dataMsg.put("type", "remote-audio-data");
+            JSONObject body = new JSONObject();
+            body.put("sampleRate", sampleRate);
+            body.put("channels", 1);
+            body.put("dataBase64", b64);
+            body.put("pcmBase64", b64);
+            dataMsg.put("payload", body);
+            String serialized = dataMsg.toString();
+            for (AndroidMediaIpcServer.ReplySender sub : audioSubscribers.values()) {
+                sub.send(serialized);
+            }
+        } catch (JSONException ignored) {
+        }
+    }
+
+    private synchronized boolean startAudioCaptureIfNeeded(boolean hasPriv, boolean hasProjection, boolean muteHost) {
         if (audioCaptureRunning.get()) {
             return true;
+        }
+        if (hasPriv) {
+            try {
+                AndroidPrivilegedWorkerClient.AudioStreamConnection conn =
+                    workerClient.openAudioStream(AUDIO_SAMPLE_RATE, muteHost);
+                privilegedAudioConn = conn;
+                audioCaptureRunning.set(true);
+                int outRate = conn.sampleRate;
+                Thread thread = new Thread(() -> {
+                    try {
+                        while (audioCaptureRunning.get() && !audioSubscribers.isEmpty()) {
+                            int len = conn.input.readInt();
+                            if (len <= 0 || len > 65536) {
+                                continue;
+                            }
+                            byte[] pcm = new byte[len];
+                            conn.input.readFully(pcm);
+                            broadcastAudioChunk(pcm, outRate);
+                        }
+                    } catch (Throwable err) {
+                        Log.i(TAG, "Privileged audio stream ended: " + err.getMessage());
+                    } finally {
+                        conn.close();
+                        if (privilegedAudioConn == conn) {
+                            privilegedAudioConn = null;
+                        }
+                        audioCaptureRunning.set(false);
+                    }
+                }, "zterm-priv-audio-cap");
+                thread.setDaemon(true);
+                audioCaptureThread = thread;
+                thread.start();
+                Log.i(TAG, "Started privileged audio capture rate=" + outRate + " muteHost=" + muteHost);
+                return true;
+            } catch (Throwable error) {
+                Log.w(TAG, "Privileged audio capture unavailable: " + error.getMessage());
+                if (!hasProjection) {
+                    return false;
+                }
+            }
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return false;
@@ -1294,17 +1586,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                     int n = record.read(buf, 0, buf.length);
                     if (n > 0) {
                         byte[] chunk = n == buf.length ? buf : java.util.Arrays.copyOf(buf, n);
-                        JSONObject dataMsg = new JSONObject();
-                        dataMsg.put("type", "remote-audio-data");
-                        JSONObject body = new JSONObject();
-                        body.put("sampleRate", AUDIO_SAMPLE_RATE);
-                        body.put("channels", 1);
-                        body.put("pcmBase64", Base64.encodeToString(chunk, Base64.NO_WRAP));
-                        dataMsg.put("payload", body);
-                        String serialized = dataMsg.toString();
-                        for (AndroidMediaIpcServer.ReplySender sub : audioSubscribers.values()) {
-                            sub.send(serialized);
-                        }
+                        broadcastAudioChunk(chunk, AUDIO_SAMPLE_RATE);
                     }
                 }
             } catch (Throwable ignored) {
@@ -1328,6 +1610,11 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
 
     private synchronized void stopAudioCapture() {
         audioCaptureRunning.set(false);
+        AndroidPrivilegedWorkerClient.AudioStreamConnection privConn = privilegedAudioConn;
+        privilegedAudioConn = null;
+        if (privConn != null) {
+            privConn.close();
+        }
         Thread t = audioCaptureThread;
         audioCaptureThread = null;
         if (t != null && t != Thread.currentThread()) {
@@ -1338,6 +1625,12 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         if (proj != null) {
             try {
                 proj.stop();
+            } catch (Throwable ignored) {
+            }
+        }
+        if (isPrivilegedWorkerActive()) {
+            try {
+                workerClient.setHostAudioMute(false);
             } catch (Throwable ignored) {
             }
         }
@@ -1526,6 +1819,10 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 case "key": {
                     String text = event.optString("text", "");
                     if (!text.isEmpty()) {
+                        AndroidControlAccessibilityService a11y = AndroidControlAccessibilityService.getActiveInstance();
+                        if (a11y != null && a11y.commitTextToFocusedNode(text)) {
+                            return true;
+                        }
                         req.put("kind", "text");
                         req.put("text", text);
                         break;
@@ -1534,6 +1831,12 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                     if ("Escape".equalsIgnoreCase(key) || "GoBack".equalsIgnoreCase(key)) {
                         req.put("kind", "android-action");
                         req.put("action", "back");
+                        break;
+                    }
+                    Integer keyCode = resolveNamedAndroidKeyCode(key);
+                    if (keyCode != null) {
+                        req.put("kind", "keycode");
+                        req.put("keyCode", keyCode);
                         break;
                     }
                     return true;
@@ -1819,7 +2122,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
 
     private void forwardBitrateToWorkerThrottled(int bitrateBps) {
         long now = System.currentTimeMillis();
-        if (now - lastBitrateControlAtMs < 500L) {
+        if (now - lastBitrateControlAtMs < 250L) {
             return;
         }
         lastBitrateControlAtMs = now;
@@ -2419,6 +2722,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     }
 
     private void releaseSharedCapturerLocked() {
+        stopImeMonitorIfUnused();
         stopPrivilegedFrameCapturerLocked();
         restoreAdaptiveDisplaySizeIfNeeded();
         if (screenCapturer != null) {
