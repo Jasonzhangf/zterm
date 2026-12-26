@@ -1,3 +1,4 @@
+import { HOME_STREAM_RECOVERY_SOURCE_TABLE, STREAM_MACHINE_ACTIVATION_TABLE, STREAM_CATALOG_POST_LOAD_LAUNCH_TABLE } from './connections-page-helpers.tables.generated';
 // @policy-table
 import { decideWorkspaceFact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { CSSProperties } from 'react';
@@ -278,12 +279,6 @@ export type ConnectionsHomeActiveSession = Pick<
   hostId?: string;
 };
 
-// @table:decisions object=HomeStreamRecoverySource module=connections-page-helpers
-export const HOME_STREAM_RECOVERY_SOURCE_TABLE = Object.freeze([
-  { state: 'selecting', fact: 'hasSuccessfulApp', op: 'successful-app' },
-  { state: 'selecting', fact: 'hasLegacySession', op: 'legacy-session' },
-  { state: 'selecting', fact: 'ordinaryEntry', op: 'legacy-default' },
-] as const);
 
 export function resolveHomeStreamTarget(
   targets: readonly RemoteWindowStreamTargetManifest[],
@@ -389,14 +384,6 @@ export interface StreamMachineActivationContext {
   readonly fallbackSelectWhenUnprepared: boolean;
 }
 
-// @table:decisions object=StreamMachineActivationPolicy module=connections-page-helpers
-export const STREAM_MACHINE_ACTIVATION_TABLE = Object.freeze([
-  { state: 'selected', fact: 'boundAndReloadRequested', op: 'select-and-reload' },
-  { state: 'selected', fact: 'boundSessionReady', op: 'select-only' },
-  { state: 'selected', fact: 'canPrepareUnboundHost', op: 'prepare-host' },
-  { state: 'selected', fact: 'fallbackSelectUnprepared', op: 'select-only' },
-  { state: 'selected', fact: 'unactionable', op: 'noop' },
-] as const);
 
 export function resolveStreamMachineActivationAction(
   ctx: StreamMachineActivationContext,
@@ -413,13 +400,6 @@ export function resolveStreamMachineActivationAction(
 
 export type StreamCatalogPostLoadLaunchMode = 'open-active-target' | 'resume-saved' | 'auto-enter-default' | 'none';
 
-// @table:decisions object=StreamCatalogPostLoadPolicy module=connections-page-helpers
-export const STREAM_CATALOG_POST_LOAD_LAUNCH_TABLE = Object.freeze([
-  { state: 'catalog_loaded', fact: 'hasPendingActiveTarget', op: 'open-active-target' },
-  { state: 'catalog_loaded', fact: 'canResumeSaved', op: 'resume-saved' },
-  { state: 'catalog_loaded', fact: 'canAutoEnterDefault', op: 'auto-enter-default' },
-  { state: 'catalog_loaded', fact: 'stayInCatalog', op: 'none' },
-] as const);
 
 export function resolveStreamCatalogPostLoadLaunchMode(ctx: {
   readonly canConnect: boolean;
@@ -547,3 +527,5 @@ export function ServerGlyph({ label, active = false }: { label: string; active?:
     </span>
   );
 }
+
+export { HOME_STREAM_RECOVERY_SOURCE_TABLE, STREAM_MACHINE_ACTIVATION_TABLE, STREAM_CATALOG_POST_LOAD_LAUNCH_TABLE };

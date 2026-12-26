@@ -1,4 +1,3 @@
-// @policy-table
 import type {
   BridgeServerMessage,
   BufferHeadPayload,
@@ -76,17 +75,11 @@ export const LOCAL_TMUX_SERVER_MESSAGE_REDUCER_TABLE: LocalTmuxServerMessageRedu
 );
 
 function createClientId() {
-return (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') ? (() => {
-    return `local-${crypto.randomUUID()}`;
-  })() : (() => {
-return `local-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
-})();
+return (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') ? (`local-${crypto.randomUUID()}`) : (`local-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`);
 }
 
 function emitServerHead(handler: ((message: BridgeServerMessage) => void) | undefined, payload: BufferHeadPayload | null) {
-  ((handler && payload) ? (() => {
-    handler({ type: 'buffer-head', payload });
-  })() : undefined);
+    if ((handler && payload)) handler({ type: 'buffer-head', payload });
 }
 
 export function createLocalTmuxTransportController(): LocalTmuxTransportController {
@@ -102,11 +95,11 @@ export function createLocalTmuxTransportController(): LocalTmuxTransportControll
 
   const recordAlphaP0LocalTmuxClient = (sessionName: string) => {
 const smoke = (globalThis as { __ztermAlphaSmoke?: { localTmuxClients?: unknown[] } }).__ztermAlphaSmoke;
-return (!smoke || typeof smoke !== 'object') ? (() => { return; })() : (() => {
+if ((!smoke || typeof smoke !== 'object')) return undefined;
 const clients = Array.isArray(smoke.localTmuxClients) ? smoke.localTmuxClients : [];
 clients.push({ at: Date.now(), clientId, sessionName });
 smoke.localTmuxClients = clients;
-})();
+return undefined;
 };
 
   const emit = () => {
@@ -127,10 +120,10 @@ smoke.localTmuxClients = clients;
   };
 
   const close = () => {
-    ((unsubscribe) ? (() => {
+        if ((unsubscribe)) {
       unsubscribe();
       unsubscribe = null;
-    })() : undefined);
+    }
   };
 
   const disconnect = () => {
@@ -142,10 +135,10 @@ smoke.localTmuxClients = clients;
   };
 
   const setActivityMode = (mode: LocalTmuxActivityMode) => {
-return (activityMode === mode) ? (() => { return; })() : (() => {
+if ((activityMode === mode)) return undefined;
 activityMode = mode;
 void window.ztermMac.localTmux.setActivityMode(clientId, mode);
-})();
+return undefined;
 };
 
   const requestBufferHead = () => {
@@ -172,17 +165,17 @@ void window.ztermMac.localTmux.setActivityMode(clientId, mode);
     });
 
     unsubscribe = window.ztermMac.localTmux.subscribe((payload) => {
-return (payload.clientId !== clientId) ? (() => { return; })() : (() => {
+if ((payload.clientId !== clientId)) return undefined;
 const message = payload.message as BridgeServerMessage;
-((Object.prototype.hasOwnProperty.call(LOCAL_TMUX_SERVER_MESSAGE_REDUCER_TABLE, message.type)) ? (() => {
-        const reduce = LOCAL_TMUX_SERVER_MESSAGE_REDUCER_TABLE[message.type as HandledLocalTmuxServerMessageType] as (
-          s: LocalTmuxConnectionState,
-          m: BridgeServerMessage,
-        ) => LocalTmuxConnectionState;
-        setState((current) => reduce(current, message));
-      })() : undefined);
+if ((Object.prototype.hasOwnProperty.call(LOCAL_TMUX_SERVER_MESSAGE_REDUCER_TABLE, message.type))) {
+  const reduce = LOCAL_TMUX_SERVER_MESSAGE_REDUCER_TABLE[message.type as HandledLocalTmuxServerMessageType] as (
+    s: LocalTmuxConnectionState,
+    m: BridgeServerMessage,
+  ) => LocalTmuxConnectionState;
+  setState((current) => reduce(current, message));
+}
 serverMessageHandler?.(message);
-})();
+return undefined;
 });
 
     void window.ztermMac.localTmux.connect({
@@ -208,26 +201,24 @@ serverMessageHandler?.(message);
     requestBufferSync: (payload) => {
       void window.ztermMac.localTmux.requestBufferSync(clientId, payload)
         .then((response) => {
-          ((response) ? (() => {
-            serverMessageHandler?.({ type: 'buffer-sync', payload: response as TerminalBufferPayload });
-          })() : undefined);
+                    if ((response)) serverMessageHandler?.({ type: 'buffer-sync', payload: response as TerminalBufferPayload });
         })
         .catch(setErrorFromUnknown);
     },
     sendInput: (data) => {
-return (state.status === 'error' && lastTarget) ? (() => {
-        connectInternal(lastTarget, lastHandlers);
-        return;
-      })() : (() => {
+if ((state.status === 'error' && lastTarget)) {
+connectInternal(lastTarget, lastHandlers);
+return;
+}
 void window.ztermMac.localTmux.sendInput(clientId, data);
-})();
+return undefined;
 },
     pasteImage: () => false,
     resizeTerminal: (cols, rows) => {
-return (!Number.isFinite(cols) || !Number.isFinite(rows) || cols <= 0 || rows <= 0) ? (() => { return; })() : (() => {
+if ((!Number.isFinite(cols) || !Number.isFinite(rows) || cols <= 0 || rows <= 0)) return undefined;
 viewport = { cols: Math.floor(cols), rows: Math.floor(rows) };
 void window.ztermMac.localTmux.resize(clientId, viewport.cols, viewport.rows);
-})();
+return undefined;
 },
     dispose: () => {
       disconnect();

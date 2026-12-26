@@ -1,4 +1,3 @@
-// @policy-table
 import { resolveAttachmentBatchDownloadAction, resolveImageViewerTouchMove, resolveImageViewerTouchStart } from '../../lib/image-viewer-touch-table';
 /**
  * AttachmentDrawer - 显示从其他设备发送的附件列表
@@ -86,7 +85,7 @@ const ATTACHMENT_BATCH_BEHAVIOR_OPERATORS: Readonly<
 > = Object.freeze({
   saveReady: (ctx) => {
     ctx.saveEntryToDownloads(ctx.entry)
-      .then((ok) => { ((ok) ? (() => { ctx.markBatchDone(); })() : undefined); })
+      .then((ok) => {       if ((ok)) ctx.markBatchDone(); })
       .catch(() => ctx.markBatchDone());
   },
   fetchOriginal: (ctx) => {
@@ -175,18 +174,15 @@ const applyZoom = useCallback((nextScaleRaw: number) => {
     setScale(nextScale);
     // 缩小到 1（任何路径：按钮、双击、pinch）必须把图片拉回中心，否则
     // 残留的 pan 偏移会让图片停留在视口外，只剩黑色 overlay 背景（黑屏）。
-    ((nextScale <= MIN_ZOOM) ? (() => {
-      setPan({ x: 0, y: 0 });
-    })() : (() => {
-      setPan((current) => clampPanForScale(current, nextScale));
-    })());
+        if ((nextScale <= MIN_ZOOM)) setPan({ x: 0, y: 0 });
+    else setPan((current) => clampPanForScale(current, nextScale));
   }, []);
 const previousPreviewRef = useRef<AttachmentEntry | null>(null);
 useEffect(() => {
-    ((previewEntry && previousPreviewRef.current === null) ? (() => {
+        if ((previewEntry && previousPreviewRef.current === null)) {
       setScale(1);
       setPan({ x: 0, y: 0 });
-    })() : undefined);
+    }
     previousPreviewRef.current = previewEntry;
   }, [previewEntry]);
 const handlePreviewClose = useCallback(() => {
@@ -199,19 +195,18 @@ const handleTouchStart = useCallback((e: React.TouchEvent) => {
     touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
   }, []);
 const handleTouchMove = useCallback((e: React.TouchEvent) => {
-return (!touchStartRef.current) ? (() => { return; })() : (() => {
+if ((!touchStartRef.current)) return undefined;
 const deltaX = e.touches[0].clientX - touchStartRef.current.x;
-((deltaX > SWIPE_CLOSE_THRESHOLD_PX && Math.abs(e.touches[0].clientY - touchStartRef.current.y) < 30) ? (() => {
-      onClose();
-      touchStartRef.current = null;
-    })() : undefined);
-})();
+if ((deltaX > SWIPE_CLOSE_THRESHOLD_PX && Math.abs(e.touches[0].clientY - touchStartRef.current.y) < 30)) {
+  onClose();
+  touchStartRef.current = null;
+}
+return undefined;
 }, [onClose]);
 const handleTouchEnd = useCallback(() => {
     touchStartRef.current = null;
   }, []);
-const saveEntryToDownloads = useCallback(async (entry: AttachmentEntry) => {
-return (!entry.originalUrl) ? (() => { return false; })() : (async () => {
+const saveEntryToDownloads = useCallback(async (entry: AttachmentEntry) => (!entry.originalUrl) ? (false) : (async () => {
 const response = await fetch(entry.originalUrl!);
 const blob = await response.blob();
 const dataBase64 = await blobToBase64(blob);
@@ -221,10 +216,9 @@ await StoragePermissionPlugin.saveToDownloads({
       mimeType: entry.mimeType || 'application/octet-stream',
     });
 return true;
-})();
-}, []);
+})(), []);
 const handleDownloadOriginal = useCallback(async (entry: AttachmentEntry) => {
-return (!entry.originalUrl || downloading.has(entry.attachmentId)) ? (() => { return; })() : (async () => {
+return (!entry.originalUrl || downloading.has(entry.attachmentId)) ? undefined : (async () => {
 setDownloading((prev) => new Set(prev).add(entry.attachmentId));
 try {
       await saveEntryToDownloads(entry);
@@ -250,7 +244,8 @@ try {
 const toggleSelected = useCallback((id: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      ((next.has(id)) ? (() => { next.delete(id); })() : (() => { next.add(id); })());
+            if ((next.has(id))) next.delete(id);
+      else next.add(id);
       return next;
     });
   }, []);
@@ -260,7 +255,7 @@ const selectAll = useCallback(() => {
 const markBatchDone = useCallback(() => {
     batchDoneCountRef.current += 1;
     const done = batchDoneCountRef.current;
-    ((done >= batchTotalRef.current) ? (() => {
+        if ((done >= batchTotalRef.current)) {
       setBatchMessage(`已保存 ${done} 个文件到下载目录`);
       LocalNotifications.schedule({
         notifications: [{
@@ -271,18 +266,17 @@ const markBatchDone = useCallback(() => {
       }).catch(() => {});
       setSelectionMode(false);
       setSelectedIds(new Set());
-    })() : (() => {
-      setBatchMessage(`下载中 ${done}/${batchTotalRef.current} ...`);
-    })());
+    }
+    else setBatchMessage(`下载中 ${done}/${batchTotalRef.current} ...`);
   }, []);
 const handleBatchDownload = useCallback(() => {
-return (selectedIds.size === 0) ? (() => { return; })() : (() => {
+if ((selectedIds.size === 0)) return undefined;
 batchTotalRef.current = selectedIds.size;
 batchDoneCountRef.current = 0;
 setBatchMessage(`准备下载 ${selectedIds.size} 个文件...`);
 __policyT1: for (const id of selectedIds) {
       const entry = getPendingAttachments().find((a) => a.attachmentId === id);
-      for (let __policyOnce7 = (!entry) ? 1 : 0; __policyOnce7-- > 0;) { continue __policyT1; }
+      if ((!entry)) { continue __policyT1; }
       const liveEntry = entry!;
       const batchAction = resolveAttachmentBatchDownloadAction({
         hasOriginalUrl: Boolean(liveEntry.originalUrl),
@@ -299,44 +293,42 @@ __policyT1: for (const id of selectedIds) {
         },
       });
     }
-})();
+return undefined;
 }, [selectedIds, getPendingAttachments, saveEntryToDownloads, fetchAttachmentAsset, markBatchDone]);
 useEffect(() => {
-return (batchQueue.size === 0) ? (() => { return; })() : (() => {
+if ((batchQueue.size === 0)) return undefined;
 for (const id of batchQueue) {
       const entry = getPendingAttachments().find((a) => a.attachmentId === id);
-      ((entry?.originalUrl) ? (() => {
+            if ((entry?.originalUrl)) {
         setBatchQueue((prev) => {
           const next = new Set(prev);
           next.delete(id);
           return next;
         });
         saveEntryToDownloads(entry)
-          .then((ok) => { ((ok) ? (() => { markBatchDone(); })() : undefined); })
+          .then((ok) => {           if ((ok)) markBatchDone(); })
           .catch(() => markBatchDone());
-      })() : undefined);
+      }
     }
-})();
+return undefined;
 });
 useEffect(() => {
 const attachmentId = requestedPreview?.attachmentId;
-return (!attachmentId) ? (() => { return; })() : (() => {
+if ((!attachmentId)) return undefined;
 const entry = getPendingAttachments().find((a) => a.attachmentId === attachmentId);
-return (entry) ? (() => {
-      setPreviewEntry(entry);
-      return;
-    })() : (() => {
+if ((entry)) {
+setPreviewEntry(entry);
+return;
+}
 queryAttachmentHistory?.();
 const timer = window.setTimeout(() => {
       const after = getPendingAttachments().find((a) => a.attachmentId === attachmentId);
-      ((after) ? (() => {
+            if ((after)) {
         setPendingPreviewId(after.attachmentId);
         fetchAttachmentAsset?.(after.attachmentId, 'preview');
-      })() : undefined);
+      }
     }, 1200);
 return () => window.clearTimeout(timer);
-})();
-})();
 }, [requestedPreview, getPendingAttachments, queryAttachmentHistory, fetchAttachmentAsset]);
 const [historyLoaded, setHistoryLoaded] = useState(true);
 const [pendingPreviewId, setPendingPreviewId] = useState<string | null>(null);
@@ -354,55 +346,53 @@ const gestureRef = useRef<{
     startPan: { x: number; y: number };
   } | null>(null);
 useEffect(() => {
-    ((open) ? (() => {
+        if ((open)) {
       setHistoryLoaded(true);
       queryAttachmentHistory?.();
-    })() : undefined);
+    }
   }, [open, queryAttachmentHistory]);
 useEffect(() => {
-return (!open) ? (() => { return; })() : (() => {
+if ((!open)) return undefined;
 const timer = setInterval(() => {
       setRefreshTick((t) => t + 1);
-      ((fetchAttachmentAsset) ? (() => {
+            if ((fetchAttachmentAsset)) {
         const entry = getPendingAttachments().find(
           (a) => !a.previewUrl && !autoFetchingRef.current.has(a.attachmentId),
         );
-        ((entry) ? (() => {
+                if ((entry)) {
           autoFetchingRef.current.add(entry.attachmentId);
           fetchAttachmentAsset(entry.attachmentId, 'preview');
-        })() : undefined);
-      })() : undefined);
+        }
+      }
     }, 500);
 return () => clearInterval(timer);
-})();
 }, [open]);
 useEffect(() => {
-return (!pendingPreviewId) ? (() => { return; })() : (() => {
+if ((!pendingPreviewId)) return undefined;
 const entry = getPendingAttachments().find((a) => a.attachmentId === pendingPreviewId);
-((entry?.previewUrl) ? (() => {
-      setPreviewEntry(entry);
-      setPendingPreviewId(null);
-    })() : undefined);
-})();
+if ((entry?.previewUrl)) {
+  setPreviewEntry(entry);
+  setPendingPreviewId(null);
+}
+return undefined;
 });
 const attachments = open ? getPendingAttachments() : [];
 const pendingItems = attachments.filter((a) => a.origin !== 'history');
 const historyItems = attachments.filter((a) => a.origin === 'history');
 const isEmpty = pendingItems.length === 0;
 const handleHistoryEntryClick = (entry: AttachmentEntry) => {
-return (entry.previewUrl) ? (() => {
-      setPreviewEntry(entry);
-      setLastClickDiag(`预览已就绪: ${entry.attachmentId.slice(0, 8)} (直接打开)`);
-      return;
-    })() : (() => {
-((fetchAttachmentAsset) ? (() => {
-      setPendingPreviewId(entry.attachmentId);
-      const sent = fetchAttachmentAsset(entry.attachmentId, 'preview');
-      setLastClickDiag(`请求: ${entry.attachmentId.slice(0, 8)} sent=${sent ? 'true' : 'false'}`);
-    })() : (() => {
-      setLastClickDiag(`无 fetchAttachmentAsset 能力 (${entry.attachmentId.slice(0, 8)})`);
-    })());
-})();
+if ((entry.previewUrl)) {
+setPreviewEntry(entry);
+setLastClickDiag(`预览已就绪: ${entry.attachmentId.slice(0, 8)} (直接打开)`);
+return;
+}
+if ((fetchAttachmentAsset)) {
+  setPendingPreviewId(entry.attachmentId);
+  const sent = fetchAttachmentAsset(entry.attachmentId, 'preview');
+  setLastClickDiag(`请求: ${entry.attachmentId.slice(0, 8)} sent=${sent ? 'true' : 'false'}`);
+}
+else setLastClickDiag(`无 fetchAttachmentAsset 能力 (${entry.attachmentId.slice(0, 8)})`);
+return undefined;
 };
 const bgColor = 'var(--zterm-settings-background)';
 const textColor = 'var(--zterm-settings-text)';
@@ -410,8 +400,7 @@ const secondaryTextColor = 'var(--zterm-settings-muted)';
 const dividerColor = 'var(--zterm-settings-border)';
 const itemBg = 'var(--zterm-settings-surface)';
 const accentColor = 'var(--zterm-settings-accent)';
-return (!open) ? (() => { return null; })() : (() => {
-return (
+return (!open) ? (null) : ((
     <>
       {/* Backdrop */}
       <div
@@ -552,16 +541,17 @@ return (
                     cursor: 'pointer',
                   }}
                   onClick={() => {
-return (selectionMode) ? (() => {
-                      toggleSelected(entry.attachmentId);
-                      return;
-                    })() : (entry.previewUrl) ? (() => {
-                      setPreviewEntry(entry);
-                      return;
-                    })() : (() => {
+if ((selectionMode)) {
+toggleSelected(entry.attachmentId);
+return;
+}
+if ((entry.previewUrl)) {
+setPreviewEntry(entry);
+return;
+}
 autoFetchingRef.current.delete(entry.attachmentId);
 handleHistoryEntryClick(entry);
-})();
+return undefined;
 }}
                 >
                   {/* Preview thumbnail */}
@@ -778,19 +768,16 @@ handleHistoryEntryClick(entry);
                     <AmbientButton
                       onClick={(e) => {
                         e.stopPropagation();
-                        ((!fetchAttachmentAsset?.(entry.attachmentId, 'original')) ? (() => {
-                          setReceiveFeedback({
+                                                if ((!fetchAttachmentAsset?.(entry.attachmentId, 'original'))) setReceiveFeedback({
                             attachmentId: entry.attachmentId,
                             message: '暂时无法接收原图，请检查连接后重试',
                             kind: 'error',
                           });
-                        })() : (() => {
-                          setReceiveFeedback({
+                        else setReceiveFeedback({
                             attachmentId: entry.attachmentId,
                             message: '接收中…',
                             kind: 'pending',
                           });
-                        })());
                       }}
                       style={{
                         background: 'var(--zterm-skeu-material)',
@@ -878,7 +865,7 @@ handleHistoryEntryClick(entry);
           onTouchStart={(e) => {
             e.stopPropagation();
             const nextSession = resolveImageViewerTouchStart(e.touches, scale, pan, true);
-            ((nextSession) ? (() => { gestureRef.current = nextSession; })() : undefined);
+                        if ((nextSession)) gestureRef.current = nextSession;
           }}
           onTouchMove={(e) => {
             e.stopPropagation();
@@ -887,8 +874,8 @@ handleHistoryEntryClick(entry);
               e.touches,
               Boolean(gestureRef.current && gestureRef.current.startScale > MIN_ZOOM),
             );
-            ((effect.kind === 'zoom') ? (() => { applyZoom(effect.rawScale); })() : undefined);
-            ((effect.kind === 'pan') ? (() => { setPan(clampPanForScale(effect.nextPan, effect.scale)); })() : undefined);
+                        if ((effect.kind === 'zoom')) applyZoom(effect.rawScale);
+                        if ((effect.kind === 'pan')) setPan(clampPanForScale(effect.nextPan, effect.scale));
           }}
           onTouchEnd={() => {
             gestureRef.current = null;
@@ -992,8 +979,7 @@ handleHistoryEntryClick(entry);
         </div>
       )}
     </>
-  );
-})();
+  ));
 }
 
 export const AttachmentDrawer = memo(AttachmentDrawerComponent);

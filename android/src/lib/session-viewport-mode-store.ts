@@ -1,4 +1,3 @@
-// @policy-table
 import { useSyncExternalStore } from 'react';
 import type { TerminalViewportMode } from './types';
 
@@ -23,9 +22,7 @@ export function createSessionViewportModeStore(): SessionViewportModeStore {
   const snapshots = new Map<string, SessionViewportModeStoreSnapshot>();
   const listeners = new Map<string, Set<() => void>>();
 
-  const getSnapshot = (sessionId: string): SessionViewportModeStoreSnapshot => {
-    return snapshots.get(sessionId) || EMPTY_SNAPSHOT;
-  };
+  const getSnapshot = (sessionId: string): SessionViewportModeStoreSnapshot => snapshots.get(sessionId) || EMPTY_SNAPSHOT;
 
   const subscribe = (sessionId: string, listener: () => void) => {
     const set = listeners.get(sessionId) || new Set<() => void>();
@@ -33,41 +30,30 @@ export function createSessionViewportModeStore(): SessionViewportModeStore {
     listeners.set(sessionId, set);
     return () => {
 const current = listeners.get(sessionId);
-return (!current) ? (() => {
-        return;
-      })() : (() => {
+if ((!current)) return undefined;
 current.delete(listener);
-((current.size === 0) ? (() => {
-        listeners.delete(sessionId);
-      })() : undefined);
-})();
+if ((current.size === 0)) listeners.delete(sessionId);
+return undefined;
 };
   };
 
   const notify = (sessionId: string) => {
 const set = listeners.get(sessionId);
-return (!set) ? (() => {
-      return;
-    })() : (() => {
-for (const listener of Array.from(set)) {
-      listener();
-    }
-})();
+if ((!set)) return undefined;
+for (const listener of Array.from(set)) listener();
+return undefined;
 };
 
   const setMode = (sessionId: string, mode: TerminalViewportMode) => {
 const safeMode: TerminalViewportMode = mode === 'reading' ? 'reading' : 'follow';
 const previous = snapshots.get(sessionId);
-return (previous?.mode === safeMode) ? (() => {
-      return false;
-    })() : (() => {
+if ((previous?.mode === safeMode)) return false;
 snapshots.set(sessionId, {
       revision: (previous?.revision || 0) + 1,
       mode: safeMode,
     });
 notify(sessionId);
 return true;
-})();
 };
 
   const deleteSession = (sessionId: string) => {

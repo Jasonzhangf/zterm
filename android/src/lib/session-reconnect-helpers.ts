@@ -1,4 +1,3 @@
-// @policy-table
 import { buildSessionSemanticReuseKey } from '../lib/session-semantic-identity';
 // NOTE: findReusableManagedSession switched to exact client-owned sessionId lookup.
 // session-semantic-identity is intentionally not used for *reuse*; host-aggregate
@@ -9,19 +8,7 @@ import { buildSessionSemanticReuseKey } from '../lib/session-semantic-identity';
 import type { Session, SessionState } from '../lib/types';
 
 export function orderSessionsForReconnect(sessions: Session[], activeSessionId: string | null) {
-return (!activeSessionId) ? (() => {
-    return sessions;
-  })() : (() => {
-return [...sessions].sort((left, right) => {
-return (left.id === activeSessionId) ? (() => {
-      return -1;
-    })() : (right.id === activeSessionId) ? (() => {
-      return 1;
-    })() : (() => {
-return 0;
-})();
-});
-})();
+return (!activeSessionId) ? (sessions) : ([...sessions].sort((left, right) => (left.id === activeSessionId) ? (-1) : (right.id === activeSessionId) ? (1) : (0)));
 }
 
 export function buildManagedSessionReuseKey(input: {
@@ -68,20 +55,14 @@ export interface FindReusableManagedSessionOptions {
  */
 export function findReusableManagedSession(options: FindReusableManagedSessionOptions) {
 const sessionId = options.sessionId?.trim();
-return (!sessionId) ? (() => {
-    return null;
-  })() : (() => {
+if ((!sessionId)) return null;
 const matches = options.sessions.filter((session) => session.id === sessionId);
-return (matches.length === 0) ? (() => {
-    return null;
-  })() : (() => {
+if ((matches.length === 0)) return null;
 matches.sort((left, right) => (
     scoreReusableManagedSession(right, options.activeSessionId)
     - scoreReusableManagedSession(left, options.activeSessionId)
   ));
 return matches[0] || null;
-})();
-})();
 }
 
 export function shouldOpenManagedSessionTransport(options: {
@@ -110,12 +91,6 @@ export function shouldAutoReconnectSession(options: {
   liveSessionIds?: string[] | null;
   force?: boolean;
 }) {
-return (options.force) ? (() => {
-    return true;
-  })() : (options.sessionId === options.activeSessionId) ? (() => {
-    return true;
-  })() : (() => {
-return Array.isArray(options.liveSessionIds)
-    && options.liveSessionIds.includes(options.sessionId);
-})();
+return (options.force) ? (true) : (options.sessionId === options.activeSessionId) ? (true) : (Array.isArray(options.liveSessionIds)
+    && options.liveSessionIds.includes(options.sessionId));
 }

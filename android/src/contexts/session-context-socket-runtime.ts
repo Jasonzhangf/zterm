@@ -1,4 +1,3 @@
-// @policy-table
 import type { BridgeTransportSocket } from '../lib/traversal/types';
 import type { SessionHeartbeatStore } from '../lib/session-heartbeat-store';
 import type { SessionReconnectStore } from '../lib/session-reconnect-store';
@@ -30,10 +29,10 @@ export function clearSessionHandshakeTimeout(options: {
   handshakeTimeoutsRef: MutableRefObject<Map<string, number>>;
 }) {
   const timerId = options.handshakeTimeoutsRef.current.get(options.sessionId);
-  ((typeof timerId === 'number') ? (() => {
+    if ((typeof timerId === 'number')) {
     window.clearTimeout(timerId);
     options.handshakeTimeoutsRef.current.delete(options.sessionId);
-  })() : undefined);
+  }
 }
 
 export function setSessionHandshakeTimeout(options: {
@@ -68,9 +67,7 @@ export function clearTailRefreshRuntime(options: {
   const retainedFrameResource = clearPendingBufferSyncFrameAssembly(
     options.bufferFrameAssemblyRef.current.get(options.sessionId) || null,
   );
-  ((retainedFrameResource) ? (() => {
-    options.bufferFrameAssemblyRef.current.set(options.sessionId, retainedFrameResource);
-  })() : undefined);
+    if ((retainedFrameResource)) options.bufferFrameAssemblyRef.current.set(options.sessionId, retainedFrameResource);
 }
 
 export function startSocketHeartbeat(options: {
@@ -93,40 +90,36 @@ export function startSocketHeartbeat(options: {
   let consecutiveMisses = 0;
   let failureFinalized = false;
   const pingInterval = setInterval(() => {
-return (options.ws.readyState !== WebSocket.OPEN) ? (() => {
-      // 2026-08-09 BUG #1 fix: socket not open (closing / closed / connecting) — reset heartbeat
-      // state so a future fresh socket does NOT inherit pre-close consecutive misses.
-      consecutiveMisses = 0;
-      lastObservedServerActivityAt = Date.now();
-      return;
-    })() : (() => {
+if ((options.ws.readyState !== WebSocket.OPEN)) {
+// 2026-08-09 BUG #1 fix: socket not open (closing / closed / connecting) — reset heartbeat
+// state so a future fresh socket does NOT inherit pre-close consecutive misses.
+consecutiveMisses = 0;
+lastObservedServerActivityAt = Date.now();
+return;
+}
 const currentServerActivityAt = Math.max(
       options.heartbeatStore.readLastServerActivityAt(heartbeatKey),
       options.heartbeatStore.readLastPongAt(heartbeatKey),
     );
-((currentServerActivityAt > lastObservedServerActivityAt) ? (() => {
-      lastObservedServerActivityAt = currentServerActivityAt;
-      consecutiveMisses = 0;
-    })() : (() => {
-      consecutiveMisses += 1;
-    })());
-return (consecutiveMisses >= options.maxConsecutiveMisses) ? (() => {
-      ((!failureFinalized) ? (() => {
-        failureFinalized = true;
-        options.finalizeFailure('heartbeat server activity timeout', true);
-        options.heartbeatStore.clearPingInterval(heartbeatKey);
-        ((options.ws.readyState < WebSocket.CLOSING) ? (() => {
-          options.ws.close();
-        })() : undefined);
-      })() : undefined);
-      return;
-    })() : (() => {
+if ((currentServerActivityAt > lastObservedServerActivityAt)) {
+  lastObservedServerActivityAt = currentServerActivityAt;
+  consecutiveMisses = 0;
+}
+else consecutiveMisses += 1;
+if ((consecutiveMisses >= options.maxConsecutiveMisses)) {
+if ((!failureFinalized)) {
+  failureFinalized = true;
+  options.finalizeFailure('heartbeat server activity timeout', true);
+  options.heartbeatStore.clearPingInterval(heartbeatKey);
+    if ((options.ws.readyState < WebSocket.CLOSING)) options.ws.close();
+}
+return;
+}
 const pingFrame = heartbeatKey.startsWith('target:')
       ? buildTerminalMuxPing(Date.now())
       : { type: 'ping' as const };
 options.sendSocketPayload(options.sessionId, options.ws, JSON.stringify(pingFrame));
-})();
-})();
+return undefined;
 }, options.clientPingIntervalMs);
   options.heartbeatStore.setPingInterval(heartbeatKey, pingInterval);
 }
@@ -146,21 +139,16 @@ export function clearSupersededSockets(options: {
   drainSessionSupersededSockets: (sessionId: string) => BridgeTransportSocket[];
 }) {
 const superseded = options.drainSessionSupersededSockets(options.sessionId);
-return (superseded.length === 0) ? (() => {
-    return;
-  })() : (options.shouldClose === false) ? (() => {
-    return;
-  })() : (() => {
+if ((superseded.length === 0)) return undefined;
+if ((options.shouldClose === false)) return undefined;
 for (const ws of superseded) {
     ws.onopen = null;
     ws.onmessage = null;
     ws.onerror = null;
     ws.onclose = null;
-    ((ws.readyState < WebSocket.CLOSING) ? (() => {
-      ws.close();
-    })() : undefined);
+        if ((ws.readyState < WebSocket.CLOSING)) ws.close();
   }
-})();
+return undefined;
 }
 
 export function cleanupSocket(options: {
@@ -178,22 +166,17 @@ export function cleanupSocket(options: {
 }) {
   const shouldClose = options.shouldClose === true;
   const ws = options.readSessionTransportSocket(options.sessionId);
-  ((ws) ? (() => {
+    if ((ws)) {
     ws.onopen = null;
     ws.onmessage = null;
     ws.onerror = null;
     ws.onclose = null;
-    ((shouldClose && ws.readyState < WebSocket.CLOSING) ? (() => {
-      ws.close();
-    })() : (() => { ((!shouldClose) ? (() => {
-      options.moveSessionTransportSocketAside(options.sessionId);
-    })() : undefined); })());
+        if ((shouldClose && ws.readyState < WebSocket.CLOSING)) ws.close();
+    else if ((!shouldClose)) options.moveSessionTransportSocketAside(options.sessionId);
     options.writeSessionTransportSocket(options.sessionId, null);
-  })() : undefined);
+  }
 
-  ((shouldClose) ? (() => {
-    options.clearSupersededSockets(options.sessionId, true);
-  })() : undefined);
+    if ((shouldClose)) options.clearSupersededSockets(options.sessionId, true);
 
   options.clearHeartbeat(options.sessionId);
   options.clearSessionHandshakeTimeout(options.sessionId);

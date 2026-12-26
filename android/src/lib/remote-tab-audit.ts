@@ -1,4 +1,3 @@
-// @policy-table
 import { runtimeDebug } from './runtime-debug';
 import { fetchRemoteTmuxSessionNamesByOwner } from './open-tab-restore';
 import type { BridgeSettings } from './bridge-settings';
@@ -77,9 +76,7 @@ const auditTargets = [
     ...currentTabs,
     ...(includeSessionGroups ? deps.sessionGroups : []),
   ];
-return (auditTargets.length === 0) ? (() => {
-    return;
-  })() : (async () => {
+return (auditTargets.length === 0) ? undefined : (async () => {
 const auditToken = deps.remoteOpenTabAuditTokenRef.current + 1;
 deps.remoteOpenTabAuditTokenRef.current = auditToken;
 const canonicalAuditTargets = auditTargets.map((target) => (
@@ -96,64 +93,43 @@ const sessionNamesByTarget = await fetchRemoteTmuxSessionNamesByOwner({
     manageTmuxSessionsOnOpenTransport: deps.manageTmuxSessionsOnOpenTransport,
     queryTerminalSessionCatalogOnOpenTransport: deps.queryTerminalSessionCatalogOnOpenTransport,
     onSessionCatalogFetched: (targetKey, sessionCatalog) => {
-      ((sessionCatalog.length > 0) ? (() => {
-        sessionCatalogByTarget.set(targetKey, sessionCatalog);
-      })() : undefined);
+            if ((sessionCatalog.length > 0)) sessionCatalogByTarget.set(targetKey, sessionCatalog);
     },
   });
-return (deps.remoteOpenTabAuditTokenRef.current !== auditToken) ? (() => {
-    return;
-  })() : (async () => {
+return (deps.remoteOpenTabAuditTokenRef.current !== auditToken) ? undefined : (async () => {
 const prunedOwnerKeys = new Set<string>();
 __policyT1: for (const target of canonicalAuditTargets) {
-    for (let __policyOnce2 = (!includeSessionGroups) ? 1 : 0; __policyOnce2-- > 0;) {
-      continue __policyT1;
-    }
+    if ((!includeSessionGroups)) continue __policyT1;
     const ownerKey = buildAuditOwnerKey(target);
-    for (let __policyOnce3 = (prunedOwnerKeys.has(ownerKey)) ? 1 : 0; __policyOnce3-- > 0;) {
-      continue __policyT1;
-    }
+    if ((prunedOwnerKeys.has(ownerKey))) continue __policyT1;
     prunedOwnerKeys.add(ownerKey);
     const remoteSessionNames = sessionNamesByTarget.get(ownerKey);
-    for (let __policyOnce4 = (remoteSessionNames == null) ? 1 : 0; __policyOnce4-- > 0;) {
-      continue __policyT1;
-    }
+    if ((remoteSessionNames == null)) continue __policyT1;
     const liveRemoteSessionNames = remoteSessionNames!;
     const remoteSessionCatalog = sessionCatalogByTarget.get(ownerKey);
-    ((remoteSessionCatalog && remoteSessionCatalog.length > 0) ? (() => {
-      deps.pruneSessionGroupSelectionToRemoteTruth({
+        if ((remoteSessionCatalog && remoteSessionCatalog.length > 0)) deps.pruneSessionGroupSelectionToRemoteTruth({
         bridgeHost: target.bridgeHost,
         bridgePort: target.bridgePort,
         daemonHostId: target.daemonHostId,
       }, liveRemoteSessionNames, remoteSessionCatalog);
-    })() : (() => {
-      deps.pruneSessionGroupSelectionToRemoteTruth({
+    else deps.pruneSessionGroupSelectionToRemoteTruth({
         bridgeHost: target.bridgeHost,
         bridgePort: target.bridgePort,
         daemonHostId: target.daemonHostId,
       }, liveRemoteSessionNames);
-    })());
   }
-return (deps.remoteOpenTabAuditTokenRef.current !== auditToken) ? (() => {
-    return;
-  })() : (() => {
+if ((deps.remoteOpenTabAuditTokenRef.current !== auditToken)) return undefined;
 const missingTabs = currentTabs.filter((tab) => {
 const canonicalTab = canonicalizeAuditTarget(tab, deps.relayDevices || []);
 const remoteSessionNames = sessionNamesByTarget.get(buildAuditOwnerKey(canonicalTab));
-return (remoteSessionNames == null || remoteSessionNames.length === 0) ? (() => {
-      return false;
-    })() : (() => {
-return !new Set(remoteSessionNames).has(tab.sessionName.trim());
-})();
+return (remoteSessionNames == null || remoteSessionNames.length === 0) ? (false) : (!new Set(remoteSessionNames).has(tab.sessionName.trim()));
 });
-((missingTabs.length > 0) ? (() => {
-    runtimeDebug('app.open-tabs.remote-session-missing', {
-      reason,
-      sessionIds: missingTabs.map((tab) => tab.sessionId),
-      targets: missingTabs.map((tab) => `${tab.bridgeHost}:${tab.bridgePort}:${tab.sessionName}`),
-    });
-  })() : undefined);
-})();
+if ((missingTabs.length > 0)) runtimeDebug('app.open-tabs.remote-session-missing', {
+    reason,
+    sessionIds: missingTabs.map((tab) => tab.sessionId),
+    targets: missingTabs.map((tab) => `${tab.bridgeHost}:${tab.bridgePort}:${tab.sessionName}`),
+  });
+return undefined;
 })();
 })();
 }

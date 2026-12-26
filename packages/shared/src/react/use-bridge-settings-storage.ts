@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DEFAULT_BRIDGE_SETTINGS,
@@ -26,15 +25,12 @@ export type BridgeSettingsWriteResult =
     };
 
 function resolveInitialTerminalWidthMode(): TerminalWidthMode {
-return (typeof window === 'undefined') ? (() => {
-    return DEFAULT_BRIDGE_SETTINGS.terminalWidthMode;
-  })() : (() => {
+if ((typeof window === 'undefined')) return DEFAULT_BRIDGE_SETTINGS.terminalWidthMode;
 const width =
     Math.round(window.visualViewport?.width || 0)
     || Math.round(window.innerWidth || 0)
     || Math.round(window.document?.documentElement?.clientWidth || 0);
 return width > 0 && width <= 700 ? 'adaptive-phone' : 'mirror-fixed';
-})();
 }
 
 function buildDetectedDefaultBridgeSettings(): BridgeSettings {
@@ -64,9 +60,7 @@ export const BRIDGE_SETTINGS_STORAGE_SCHEMA_TABLE = createStorageSchemaTable({
 });
 
 function normalizeStoredBridgeSettings(input: unknown): BridgeSettings {
-return (!input || typeof input !== 'object') ? (() => {
-    return buildDetectedDefaultBridgeSettings();
-  })() : (() => {
+if ((!input || typeof input !== 'object')) return buildDetectedDefaultBridgeSettings();
 const candidate = input as Partial<BridgeSettings>;
 const storedPreference = BRIDGE_SETTINGS_STORAGE_SCHEMA_TABLE.terminalWidthModePreference.read();
 return normalizeBridgeSettings({
@@ -76,7 +70,6 @@ return normalizeBridgeSettings({
       ?? storedPreference
       ?? resolveInitialTerminalWidthMode(),
   });
-})();
 }
 
 function readStoredBridgeSettings(): BridgeSettings {
@@ -88,31 +81,25 @@ export function useBridgeSettingsStorage() {
   const committedSettingsRef = useRef(settings);
 
   useEffect(() => {
-return (typeof window === 'undefined') ? (() => {
-      return;
-    })() : (() => {
+if ((typeof window === 'undefined')) return undefined;
 const next = readStoredBridgeSettings();
 committedSettingsRef.current = next;
 setSettingsState(next);
-})();
+return undefined;
 }, []);
 
   const setSettings = useCallback(
     (next: BridgeSettings | ((current: BridgeSettings) => BridgeSettings)): BridgeSettingsWriteResult => {
       const value = typeof next === 'function' ? next(committedSettingsRef.current) : next;
       const persistedKeys: string[] = [];
-      for (let __policyOnce1 = (typeof window !== 'undefined') ? 1 : 0; __policyOnce1-- > 0;) {
+      if ((typeof window !== 'undefined')) {
         try {
-          ((BRIDGE_SETTINGS_STORAGE_SCHEMA_TABLE.bridgeSettings.write(value)) ? (() => {
-            persistedKeys.push(STORAGE_KEYS.BRIDGE_SETTINGS);
-          })() : undefined);
+                    if ((BRIDGE_SETTINGS_STORAGE_SCHEMA_TABLE.bridgeSettings.write(value))) persistedKeys.push(STORAGE_KEYS.BRIDGE_SETTINGS);
         } catch (error) {
           return { ok: false, error, persistedKeys };
         }
         try {
-          ((BRIDGE_SETTINGS_STORAGE_SCHEMA_TABLE.terminalWidthModePreference.write(value.terminalWidthMode)) ? (() => {
-            persistedKeys.push(STORAGE_KEYS.TERMINAL_WIDTH_MODE_PREFERENCE);
-          })() : undefined);
+                    if ((BRIDGE_SETTINGS_STORAGE_SCHEMA_TABLE.terminalWidthModePreference.write(value.terminalWidthMode))) persistedKeys.push(STORAGE_KEYS.TERMINAL_WIDTH_MODE_PREFERENCE);
         } catch (error) {
           committedSettingsRef.current = value;
           return { ok: false, error, persistedKeys };

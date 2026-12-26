@@ -264,8 +264,16 @@ fn screen_to_snapshot(state: &PtySessionState, max_lines: Option<usize>) -> Buff
 
 impl PtyManager {
     pub fn new() -> Result<Self> {
+        Self::with_tmux(TmuxBackend::detect().map(Arc::new))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_native_for_test() -> Result<Self> {
+        Self::with_tmux(None)
+    }
+
+    fn with_tmux(tmux: Option<Arc<TmuxBackend>>) -> Result<Self> {
         let (updates_tx, _) = broadcast::channel(256);
-        let tmux = TmuxBackend::detect().map(Arc::new);
         let watched_tmux_sessions = Arc::new(Mutex::new(HashSet::new()));
         let sessions = Arc::new(Mutex::new(HashMap::new()));
         let leases = Arc::new(Mutex::new(HashMap::new()));

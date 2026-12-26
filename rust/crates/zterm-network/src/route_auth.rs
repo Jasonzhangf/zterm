@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure bridge auth and direct-route classification policy (`route_auth.*`).
 //!
 //! Migrated from `packages/shared/src/connection/bridge-route-auth-table.ts`.
@@ -6,6 +7,8 @@
 //! direct traversal route classification evaluate through
 //! `pipeline_runtime::operators` chips exported via `network_wasm`.
 
+include!("generated/route_auth_tables.rs");
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use crate::endpoint_host::{is_tailscale_cgnat_ipv4, parse_rfc1918_ipv4};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -36,33 +39,6 @@ pub struct RouteAuthDirectRouteRule {
     pub is_private_lan: Option<bool>,
 }
 
-// @table:decisions object=RouteAuthDirectRoute module=zterm_network
-pub const ROUTE_AUTH_DIRECT_ROUTE_RULES: &[RouteAuthDirectRouteRule] = &[
-    RouteAuthDirectRouteRule {
-        id: "tailscale",
-        fact: "isTailscaleHost",
-        op: "tailscale",
-        traversal_path: "tailscale",
-        is_tailscale: Some(true),
-        is_private_lan: None,
-    },
-    RouteAuthDirectRouteRule {
-        id: "lan",
-        fact: "isPrivateLan",
-        op: "lan",
-        traversal_path: "lan",
-        is_tailscale: Some(false),
-        is_private_lan: Some(true),
-    },
-    RouteAuthDirectRouteRule {
-        id: "public",
-        fact: "defaultHost",
-        op: "public",
-        traversal_path: "ipv4",
-        is_tailscale: Some(false),
-        is_private_lan: Some(false),
-    },
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct RouteAuthColdPolicy {
@@ -288,32 +264,11 @@ fn chip_decide_close_code(
     })
 }
 
-#[compile_chips(typed)]
-pub fn route_auth_normalize_close_code_chips(
-) -> impl CompositeChip<RouteAuthColdPolicy, RouteAuthNormalizeCloseCodeRequest, RouteAuthCloseCodeOutcome>
-{
-    StaticChain::bind_chips(
-        "route_auth.normalize_close_code",
-        "route_auth_normalize_close_code_request",
-        "route_auth_normalize_close_code_outcome",
-        [
-            Chip::new(
-                "classify_close_code",
-                "route_auth_normalize_close_code_request",
-                "close_code_facts",
-                Effect::Pure,
-                chip_classify_close_code,
-            ),
-            Chip::new(
-                "decide_close_code",
-                "close_code_facts",
-                "route_auth_normalize_close_code_outcome",
-                Effect::Pure,
-                chip_decide_close_code,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub route_auth_normalize_close_code_chips, CompositeChip<RouteAuthColdPolicy, RouteAuthNormalizeCloseCodeRequest, RouteAuthCloseCodeOutcome>,
+    "route_auth.normalize_close_code", "route_auth_normalize_close_code_request", "close_code_facts", "route_auth_normalize_close_code_outcome",
+    ("classify_close_code", chip_classify_close_code), ("decide_close_code", chip_decide_close_code),
+);
 
 // ---------------------------------------------------------------------------
 // Chip 2: is_auth_failure
@@ -354,31 +309,11 @@ fn chip_decide_auth_failure(
     })
 }
 
-#[compile_chips(typed)]
-pub fn route_auth_is_auth_failure_chips(
-) -> impl CompositeChip<RouteAuthColdPolicy, RouteAuthIsAuthFailureRequest, RouteAuthAuthFailureOutcome> {
-    StaticChain::bind_chips(
-        "route_auth.is_auth_failure",
-        "route_auth_is_auth_failure_request",
-        "route_auth_is_auth_failure_outcome",
-        [
-            Chip::new(
-                "classify_auth_failure",
-                "route_auth_is_auth_failure_request",
-                "auth_failure_facts",
-                Effect::Pure,
-                chip_classify_auth_failure,
-            ),
-            Chip::new(
-                "decide_auth_failure",
-                "auth_failure_facts",
-                "route_auth_is_auth_failure_outcome",
-                Effect::Pure,
-                chip_decide_auth_failure,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub route_auth_is_auth_failure_chips, CompositeChip<RouteAuthColdPolicy, RouteAuthIsAuthFailureRequest, RouteAuthAuthFailureOutcome>,
+    "route_auth.is_auth_failure", "route_auth_is_auth_failure_request", "auth_failure_facts", "route_auth_is_auth_failure_outcome",
+    ("classify_auth_failure", chip_classify_auth_failure), ("decide_auth_failure", chip_decide_auth_failure),
+);
 
 // ---------------------------------------------------------------------------
 // Chip 3: extract_host
@@ -419,31 +354,11 @@ fn chip_decide_extract_host(
     Ok(RouteAuthHostOutcome { host })
 }
 
-#[compile_chips(typed)]
-pub fn route_auth_extract_host_chips(
-) -> impl CompositeChip<RouteAuthColdPolicy, RouteAuthExtractHostRequest, RouteAuthHostOutcome> {
-    StaticChain::bind_chips(
-        "route_auth.extract_host",
-        "route_auth_extract_host_request",
-        "route_auth_extract_host_outcome",
-        [
-            Chip::new(
-                "classify_extract_host",
-                "route_auth_extract_host_request",
-                "extract_host_facts",
-                Effect::Pure,
-                chip_classify_extract_host,
-            ),
-            Chip::new(
-                "decide_extract_host",
-                "extract_host_facts",
-                "route_auth_extract_host_outcome",
-                Effect::Pure,
-                chip_decide_extract_host,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub route_auth_extract_host_chips, CompositeChip<RouteAuthColdPolicy, RouteAuthExtractHostRequest, RouteAuthHostOutcome>,
+    "route_auth.extract_host", "route_auth_extract_host_request", "extract_host_facts", "route_auth_extract_host_outcome",
+    ("classify_extract_host", chip_classify_extract_host), ("decide_extract_host", chip_decide_extract_host),
+);
 
 // ---------------------------------------------------------------------------
 // Chip 4: classify_host
@@ -475,31 +390,11 @@ fn chip_decide_classify_host(
     })
 }
 
-#[compile_chips(typed)]
-pub fn route_auth_classify_host_chips(
-) -> impl CompositeChip<RouteAuthColdPolicy, RouteAuthClassifyHostRequest, RouteAuthHostFlagsOutcome> {
-    StaticChain::bind_chips(
-        "route_auth.classify_host",
-        "route_auth_classify_host_request",
-        "route_auth_classify_host_outcome",
-        [
-            Chip::new(
-                "classify_host_facts",
-                "route_auth_classify_host_request",
-                "classify_host_facts",
-                Effect::Pure,
-                chip_classify_host,
-            ),
-            Chip::new(
-                "decide_host_flags",
-                "classify_host_facts",
-                "route_auth_classify_host_outcome",
-                Effect::Pure,
-                chip_decide_classify_host,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub route_auth_classify_host_chips, CompositeChip<RouteAuthColdPolicy, RouteAuthClassifyHostRequest, RouteAuthHostFlagsOutcome>,
+    "route_auth.classify_host", "route_auth_classify_host_request", "classify_host_facts", "route_auth_classify_host_outcome",
+    ("classify_host_facts", chip_classify_host), ("decide_host_flags", chip_decide_classify_host),
+);
 
 // ---------------------------------------------------------------------------
 // Chip 5: classify_direct_route
@@ -545,32 +440,11 @@ fn chip_decide_direct_route(
     })
 }
 
-#[compile_chips(typed)]
-pub fn route_auth_classify_direct_route_chips(
-) -> impl CompositeChip<RouteAuthColdPolicy, RouteAuthClassifyDirectRouteRequest, RouteAuthDirectRouteOutcome>
-{
-    StaticChain::bind_chips(
-        "route_auth.classify_direct_route",
-        "route_auth_classify_direct_route_request",
-        "route_auth_classify_direct_route_outcome",
-        [
-            Chip::new(
-                "classify_direct_route_host",
-                "route_auth_classify_direct_route_request",
-                "direct_route_host_facts",
-                Effect::Pure,
-                chip_classify_direct_route,
-            ),
-            Chip::new(
-                "decide_direct_route",
-                "direct_route_host_facts",
-                "route_auth_classify_direct_route_outcome",
-                Effect::Pure,
-                chip_decide_direct_route,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub route_auth_classify_direct_route_chips, CompositeChip<RouteAuthColdPolicy, RouteAuthClassifyDirectRouteRequest, RouteAuthDirectRouteOutcome>,
+    "route_auth.classify_direct_route", "route_auth_classify_direct_route_request", "direct_route_host_facts", "route_auth_classify_direct_route_outcome",
+    ("classify_direct_route_host", chip_classify_direct_route), ("decide_direct_route", chip_decide_direct_route),
+);
 
 // ---------------------------------------------------------------------------
 // Public convenience wrappers

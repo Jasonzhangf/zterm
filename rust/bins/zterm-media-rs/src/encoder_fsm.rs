@@ -1,7 +1,10 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure zero-IO table-driven FSM operator for hardware VideoToolbox encoder lifecycle,
 //! budget admission, ROI focus priority, and zero-subscriber teardown.
 
+include!("generated/encoder_fsm_tables.rs");
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut};
@@ -238,19 +241,6 @@ fn apply_release_confirmed(
     ))
 }
 
-// @table:transitions object=EncoderLifecycle module=encoder_fsm
-pub(crate) const ENCODER_TRANSITIONS: &[EncoderTransitionRule] = &[
-    EncoderTransitionRule::new(is_releasing, guard_subscriber_attached, refuse_attach_while_releasing),
-    EncoderTransitionRule::new(is_attachable_state, attach_focused, apply_focused),
-    EncoderTransitionRule::new(is_attachable_state, attach_background, apply_background),
-    EncoderTransitionRule::new(any_state, guard_detach_zero, refuse_detach_zero),
-    EncoderTransitionRule::new(any_state, guard_detach_last, apply_detach_last),
-    EncoderTransitionRule::new(any_state, guard_detach_remaining, apply_detach_remaining),
-    EncoderTransitionRule::new(is_active_state, focus_on, apply_focused),
-    EncoderTransitionRule::new(is_active_state, focus_off, apply_background),
-    EncoderTransitionRule::new(any_state, guard_focus_changed_inactive, refuse_focus_when_inactive),
-    EncoderTransitionRule::new(any_state, guard_release_confirmed, apply_release_confirmed),
-];
 
 fn evaluate_encoder_transition(
     rules: &[EncoderTransitionRule],
@@ -348,34 +338,11 @@ fn chip_finalize_encoder_transition(
     Ok(EncoderLifecycleOutcome { result })
 }
 
-#[compile_chips(typed)]
-pub fn encoder_lifecycle_chips<'a>() -> impl CompositeChip<
-    EncoderLifecycleColdPolicy<'a>,
-    EncoderTransitionPolicyRequest,
-    EncoderLifecycleOutcome,
-> {
-    StaticChain::bind_chips(
-        "media.encoder.lifecycle",
-        "encoder_transition_request",
-        "encoder_transition_plan",
-        [
-            Chip::new(
-                "resolve_encoder_transition",
-                "encoder_transition_request",
-                "encoder_transition_resolved",
-                Effect::Pure,
-                chip_resolve_encoder_transition,
-            ),
-            Chip::new(
-                "finalize_encoder_transition",
-                "encoder_transition_resolved",
-                "encoder_transition_plan",
-                Effect::Pure,
-                chip_finalize_encoder_transition,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub encoder_lifecycle_chips<'a>, CompositeChip< EncoderLifecycleColdPolicy<'a>, EncoderTransitionPolicyRequest, EncoderLifecycleOutcome, >,
+    "media.encoder.lifecycle", "encoder_transition_request", "encoder_transition_resolved", "encoder_transition_plan",
+    ("resolve_encoder_transition", chip_resolve_encoder_transition), ("finalize_encoder_transition", chip_finalize_encoder_transition),
+);
 
 pub fn apply_encoder_event(
     memory: EncoderMemory,

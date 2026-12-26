@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure file-browser policy chips (`file_browser.*`).
 //!
 //! Migrated from `packages/shared/src/files/file-browser-core.ts`.
@@ -7,6 +8,8 @@
 //! parent resolution, extension extraction and preview classification evaluate
 //! through `pipeline_runtime::operators` chips exported via `network_wasm`.
 
+include!("generated/file_browser_tables.rs");
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut};
@@ -95,59 +98,6 @@ pub struct FileBrowserPreviewRule {
     pub reason: &'static str,
 }
 
-// @table:decisions object=FileBrowserPreview module=zterm_network
-pub const FILE_BROWSER_PREVIEW_RULES: &[FileBrowserPreviewRule] = &[
-    FileBrowserPreviewRule {
-        id: "directory",
-        entry_directory: Some(true),
-        known_binary: None,
-        known_text: None,
-        over_threshold: None,
-        confirmed_text: None,
-        kind: "directory",
-        reason: "Directories are opened through directory listing",
-    },
-    FileBrowserPreviewRule {
-        id: "known-binary",
-        entry_directory: Some(false),
-        known_binary: Some(true),
-        known_text: Some(false),
-        over_threshold: None,
-        confirmed_text: None,
-        kind: "binary-disabled",
-        reason: "Binary preview is not implemented",
-    },
-    FileBrowserPreviewRule {
-        id: "unknown-type",
-        entry_directory: Some(false),
-        known_binary: None,
-        known_text: Some(false),
-        over_threshold: None,
-        confirmed_text: None,
-        kind: "binary-disabled",
-        reason: "File type is not a text preview candidate",
-    },
-    FileBrowserPreviewRule {
-        id: "confirm-large-text",
-        entry_directory: Some(false),
-        known_binary: None,
-        known_text: Some(true),
-        over_threshold: Some(true),
-        confirmed_text: Some(false),
-        kind: "confirm-large-text",
-        reason: "Large text preview requires explicit confirmation",
-    },
-    FileBrowserPreviewRule {
-        id: "text",
-        entry_directory: Some(false),
-        known_binary: None,
-        known_text: None,
-        over_threshold: None,
-        confirmed_text: None,
-        kind: "text",
-        reason: "Text preview candidate",
-    },
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct FileBrowserColdPolicy {
@@ -330,32 +280,11 @@ fn chip_decide_normalize_path(
     Ok(FileBrowserPathOutcome { path })
 }
 
-#[compile_chips(typed)]
-pub fn file_browser_normalize_path_chips(
-) -> impl CompositeChip<FileBrowserColdPolicy, FileBrowserNormalizePathRequest, FileBrowserPathOutcome>
-{
-    StaticChain::bind_chips(
-        "file_browser.normalize_path",
-        "file_browser_normalize_path_request",
-        "file_browser_normalize_path_outcome",
-        [
-            Chip::new(
-                "classify_normalize_path",
-                "file_browser_normalize_path_request",
-                "normalize_path_facts",
-                Effect::Pure,
-                chip_classify_normalize_path,
-            ),
-            Chip::new(
-                "decide_normalize_path",
-                "normalize_path_facts",
-                "file_browser_normalize_path_outcome",
-                Effect::Pure,
-                chip_decide_normalize_path,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub file_browser_normalize_path_chips, CompositeChip<FileBrowserColdPolicy, FileBrowserNormalizePathRequest, FileBrowserPathOutcome>,
+    "file_browser.normalize_path", "file_browser_normalize_path_request", "normalize_path_facts", "file_browser_normalize_path_outcome",
+    ("classify_normalize_path", chip_classify_normalize_path), ("decide_normalize_path", chip_decide_normalize_path),
+);
 
 // ---------------------------------------------------------------------------
 // Chip 2: join_path
@@ -398,31 +327,11 @@ fn chip_decide_join_path(
     outcome.map(|path| FileBrowserPathOutcome { path })
 }
 
-#[compile_chips(typed)]
-pub fn file_browser_join_path_chips(
-) -> impl CompositeChip<FileBrowserColdPolicy, FileBrowserJoinPathRequest, FileBrowserPathOutcome> {
-    StaticChain::bind_chips(
-        "file_browser.join_path",
-        "file_browser_join_path_request",
-        "file_browser_join_path_outcome",
-        [
-            Chip::new(
-                "classify_join_path",
-                "file_browser_join_path_request",
-                "join_path_facts",
-                Effect::Pure,
-                chip_classify_join_path,
-            ),
-            Chip::new(
-                "decide_join_path",
-                "join_path_facts",
-                "file_browser_join_path_outcome",
-                Effect::Pure,
-                chip_decide_join_path,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub file_browser_join_path_chips, CompositeChip<FileBrowserColdPolicy, FileBrowserJoinPathRequest, FileBrowserPathOutcome>,
+    "file_browser.join_path", "file_browser_join_path_request", "join_path_facts", "file_browser_join_path_outcome",
+    ("classify_join_path", chip_classify_join_path), ("decide_join_path", chip_decide_join_path),
+);
 
 // ---------------------------------------------------------------------------
 // Chip 3: parent_path
@@ -468,32 +377,11 @@ fn chip_decide_parent_path(
     Ok(FileBrowserParentPathOutcome { path })
 }
 
-#[compile_chips(typed)]
-pub fn file_browser_parent_path_chips(
-) -> impl CompositeChip<FileBrowserColdPolicy, FileBrowserParentPathRequest, FileBrowserParentPathOutcome>
-{
-    StaticChain::bind_chips(
-        "file_browser.parent_path",
-        "file_browser_parent_path_request",
-        "file_browser_parent_path_outcome",
-        [
-            Chip::new(
-                "classify_parent_path",
-                "file_browser_parent_path_request",
-                "parent_path_facts",
-                Effect::Pure,
-                chip_classify_parent_path,
-            ),
-            Chip::new(
-                "decide_parent_path",
-                "parent_path_facts",
-                "file_browser_parent_path_outcome",
-                Effect::Pure,
-                chip_decide_parent_path,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub file_browser_parent_path_chips, CompositeChip<FileBrowserColdPolicy, FileBrowserParentPathRequest, FileBrowserParentPathOutcome>,
+    "file_browser.parent_path", "file_browser_parent_path_request", "parent_path_facts", "file_browser_parent_path_outcome",
+    ("classify_parent_path", chip_classify_parent_path), ("decide_parent_path", chip_decide_parent_path),
+);
 
 // ---------------------------------------------------------------------------
 // Chip 4: extension
@@ -528,31 +416,11 @@ fn chip_decide_extension(
     Ok(FileBrowserExtensionOutcome { extension })
 }
 
-#[compile_chips(typed)]
-pub fn file_browser_extension_chips(
-) -> impl CompositeChip<FileBrowserColdPolicy, FileBrowserExtensionRequest, FileBrowserExtensionOutcome> {
-    StaticChain::bind_chips(
-        "file_browser.extension",
-        "file_browser_extension_request",
-        "file_browser_extension_outcome",
-        [
-            Chip::new(
-                "classify_extension",
-                "file_browser_extension_request",
-                "extension_facts",
-                Effect::Pure,
-                chip_classify_extension,
-            ),
-            Chip::new(
-                "decide_extension",
-                "extension_facts",
-                "file_browser_extension_outcome",
-                Effect::Pure,
-                chip_decide_extension,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub file_browser_extension_chips, CompositeChip<FileBrowserColdPolicy, FileBrowserExtensionRequest, FileBrowserExtensionOutcome>,
+    "file_browser.extension", "file_browser_extension_request", "extension_facts", "file_browser_extension_outcome",
+    ("classify_extension", chip_classify_extension), ("decide_extension", chip_decide_extension),
+);
 
 // ---------------------------------------------------------------------------
 // Chip 5: preview_decision
@@ -627,31 +495,11 @@ fn chip_decide_preview(
     })
 }
 
-#[compile_chips(typed)]
-pub fn file_browser_preview_chips(
-) -> impl CompositeChip<FileBrowserColdPolicy, FileBrowserPreviewRequest, FileBrowserPreviewOutcome> {
-    StaticChain::bind_chips(
-        "file_browser.preview_decision",
-        "file_browser_preview_request",
-        "file_browser_preview_outcome",
-        [
-            Chip::new(
-                "classify_preview_facts",
-                "file_browser_preview_request",
-                "preview_facts",
-                Effect::Pure,
-                chip_classify_preview,
-            ),
-            Chip::new(
-                "decide_preview",
-                "preview_facts",
-                "file_browser_preview_outcome",
-                Effect::Pure,
-                chip_decide_preview,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub file_browser_preview_chips, CompositeChip<FileBrowserColdPolicy, FileBrowserPreviewRequest, FileBrowserPreviewOutcome>,
+    "file_browser.preview_decision", "file_browser_preview_request", "preview_facts", "file_browser_preview_outcome",
+    ("classify_preview_facts", chip_classify_preview), ("decide_preview", chip_decide_preview),
+);
 
 // ---------------------------------------------------------------------------
 // Public convenience wrappers

@@ -132,4 +132,38 @@ describe('mac-floating-window-policy', () => {
     expect(prepared.remoteStreamTargetId).toBe('app-window:42');
     expect(prepared.remoteStreamMode).toBeUndefined();
   });
+
+  it('never upscales floating bounds beyond preferredContentWidth or preferredContentHeight', () => {
+    const workArea = { x: 0, y: 25, width: 1920, height: 1055 };
+    const smallPortrait = computeFloatingWindowBounds({
+      workArea,
+      aspectRatio: 360 / 640,
+      chromeHeight: 32,
+      preferredContentWidth: 360,
+      preferredContentHeight: 640,
+    });
+    expect(smallPortrait.width).toBeLessThanOrEqual(360);
+    expect(smallPortrait.height).toBeLessThanOrEqual(672);
+
+    const smallLandscape = computeFloatingWindowBounds({
+      workArea,
+      aspectRatio: 480 / 320,
+      chromeHeight: 32,
+      preferredContentWidth: 480,
+      preferredContentHeight: 320,
+    });
+    expect(smallLandscape.width).toBeLessThanOrEqual(480);
+    expect(smallLandscape.height).toBeLessThanOrEqual(352);
+
+    const snapped = snapBoundsToAspectRatio(
+      { x: 100, y: 100, width: 1200, height: 900 },
+      480 / 320,
+      32,
+      workArea,
+      480,
+      320,
+    );
+    expect(snapped.width).toBeLessThanOrEqual(480);
+    expect(snapped.height).toBeLessThanOrEqual(352);
+  });
 });

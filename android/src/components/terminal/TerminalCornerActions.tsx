@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { AmbientButton } from '../ambient';
 
@@ -35,31 +34,29 @@ export function TerminalCornerActions({
   const triggerRefs = useRef<Partial<Record<Corner, HTMLButtonElement | null>>>({});
 
   useEffect(() => {
-return (!openCorner) ? (() => { return; })() : (() => {
+if ((!openCorner)) return undefined;
 const dismiss = (event: KeyboardEvent) => {
-return (event.key !== 'Escape') ? (() => { return; })() : (() => {
+if ((event.key !== 'Escape')) return undefined;
 event.preventDefault();
 event.stopPropagation();
 setOpenCorner(null);
 triggerRefs.current[openCorner]?.focus();
-})();
+return undefined;
 };
 document.addEventListener('keydown', dismiss, true);
 return () => document.removeEventListener('keydown', dismiss, true);
-})();
 }, [openCorner]);
 
   useEffect(() => {
-return (!openCorner) ? (() => { return; })() : (() => {
+if ((!openCorner)) return undefined;
 const dismissOutside = (event: PointerEvent) => {
 const target = event.target as HTMLElement | null;
-return (target?.closest('[data-terminal-corner-control="true"]')) ? (() => { return; })() : (() => {
+if ((target?.closest('[data-terminal-corner-control="true"]'))) return undefined;
 setOpenCorner(null);
-})();
+return undefined;
 };
 document.addEventListener('pointerdown', dismissOutside, true);
 return () => document.removeEventListener('pointerdown', dismissOutside, true);
-})();
 }, [openCorner]);
 
   const actions: Record<Corner, MenuAction[]> = {
@@ -159,13 +156,13 @@ return () => document.removeEventListener('pointerdown', dismissOutside, true);
             aria-expanded={openCorner === corner}
             aria-haspopup={corner === 'bottom-right' ? undefined : 'menu'}
             onClick={() => {
-return (corner === 'bottom-right') ? (() => {
-                onToggleKeyboard();
-                setOpenCorner(null);
-                return;
-              })() : (() => {
+if ((corner === 'bottom-right')) {
+onToggleKeyboard();
+setOpenCorner(null);
+return;
+}
 setOpenCorner((current) => current === corner ? null : corner);
-})();
+return undefined;
 }}
             style={{ minWidth: 44, minHeight: 44, padding: '0 11px', borderRadius: 14, fontSize: 12, fontWeight: 850 }}
           >

@@ -1,3 +1,4 @@
+import { RECEIVER_ENGINE_ONTOLOGY_OBJECTS, RECEIVER_DECODE_STALL_POLICY_TABLE, RECEIVER_PEER_HEALTH_TABLE, RECEIVER_PEER_LIFECYCLE_SPEC } from './receiver-engine-chips.tables.generated';
 // @policy-table
 /**
  * Unified client WebRTC receiver engine: cold policy tables + zero-IO chip circuits.
@@ -17,12 +18,6 @@ import { createWasmCompositeChip, type CompositeChip } from '../fsm/chips';
 import type { FsmTransitionRow } from '../fsm/table-engine';
 import { evalNetworkWasm } from './zterm-network-wasm';
 
-// @table:objects module=receiver_engine_chips
-export const RECEIVER_ENGINE_ONTOLOGY_OBJECTS = Object.freeze([
-  { object: 'WebRtcReceiverDecodeStall', idField: 'streamId', authorityStore: 'receiver-engine-chips', derivedViews: 'ReceiverStatsTickOutput', owner: 'receiver_engine_chips', stateful: false },
-  { object: 'WebRtcReceiverPeerHealth', idField: 'streamId', authorityStore: 'receiver-engine-chips', derivedViews: 'ReceiverPeerLifecycleOutput', owner: 'receiver_engine_chips', stateful: false },
-  { object: 'WebRtcReceiverPeer', idField: 'streamId', authorityStore: 'receiver-engine-chips', derivedViews: 'ReceiverPeerLifecycleMonitor', owner: 'receiver_engine_chips', stateful: true },
-]);
 
 // ---------------------------------------------------------------------------
 // 1. Stats delta folding (pure arithmetic, no policy)
@@ -113,20 +108,6 @@ export interface ReceiverDecodeStallPolicyRow {
 }
 
 // Ordered: first matching row wins. Escalation fires once per stall episode.
-// @table:decisions object=WebRtcReceiverDecodeStall module=receiver_engine_chips
-export const RECEIVER_DECODE_STALL_POLICY_TABLE: readonly ReceiverDecodeStallPolicyRow[] = Object.freeze([
-  { id: 'decode-progress-resets', evidence: 'decode-progress', alreadyEscalated: null, minStalledTicks: 0, minStallDurationMs: 0, action: 'reset', mediaStalled: false },
-  { id: 'decode-unknown-resets', evidence: 'decode-unknown', alreadyEscalated: null, minStalledTicks: 0, minStallDurationMs: 0, action: 'reset', mediaStalled: false },
-  { id: 'decode-idle-static-vfr', evidence: 'decode-idle', alreadyEscalated: null, minStalledTicks: 0, minStallDurationMs: 0, action: 'reset', mediaStalled: false },
-  { id: 'input-no-frame-after-escalation-observes', evidence: 'input-no-frame', alreadyEscalated: true, minStalledTicks: 1, minStallDurationMs: 0, action: 'observe', mediaStalled: true },
-  { id: 'input-no-frame-confirmed-escalates', evidence: 'input-no-frame', alreadyEscalated: false, minStalledTicks: 5, minStallDurationMs: 8_000, action: 'escalate', mediaStalled: true },
-  { id: 'input-no-frame-repeated-requests-keyframe', evidence: 'input-no-frame', alreadyEscalated: false, minStalledTicks: 2, minStallDurationMs: 2_500, action: 'request-keyframe', mediaStalled: true },
-  { id: 'input-no-frame-first-tick-observes', evidence: 'input-no-frame', alreadyEscalated: false, minStalledTicks: 1, minStallDurationMs: 0, action: 'observe', mediaStalled: false },
-  { id: 'stall-after-escalation-observes', evidence: 'decode-stalled', alreadyEscalated: true, minStalledTicks: 1, minStallDurationMs: 0, action: 'observe', mediaStalled: true },
-  { id: 'stall-confirmed-escalates', evidence: 'decode-stalled', alreadyEscalated: false, minStalledTicks: 6, minStallDurationMs: 10_000, action: 'escalate', mediaStalled: true },
-  { id: 'stall-repeated-requests-keyframe', evidence: 'decode-stalled', alreadyEscalated: false, minStalledTicks: 2, minStallDurationMs: 0, action: 'request-keyframe', mediaStalled: true },
-  { id: 'stall-first-tick-observes', evidence: 'decode-stalled', alreadyEscalated: false, minStalledTicks: 1, minStallDurationMs: 0, action: 'observe', mediaStalled: false },
-]);
 
 export interface ReceiverDecodeStallMemory {
   readonly stalledTicks: number;
@@ -170,12 +151,10 @@ export const RECEIVER_STATS_RECOVERY_CHIPS: CompositeChip<
   ReceiverStatsTickOutput
 > = createWasmCompositeChip(
   'receiver_stats_recovery_plan',
-  (table, input): ReceiverStatsTickOutput => {
-    return evalNetworkWasm<{
+  (table, input): ReceiverStatsTickOutput => evalNetworkWasm<{
       table: readonly ReceiverDecodeStallPolicyRow[];
       input: ReceiverStatsTickInput;
-    }, ReceiverStatsTickOutput>('receiver_stats_recovery_plan', { table, input });
-  },
+    }, ReceiverStatsTickOutput>('receiver_stats_recovery_plan', { table, input }),
 );
 
 // ---------------------------------------------------------------------------
@@ -196,13 +175,6 @@ export interface ReceiverPeerHealthRow {
 }
 
 // Ordered: dead dominates disconnected, which dominates connected.
-// @table:decisions object=WebRtcReceiverPeerHealth module=receiver_engine_chips
-export const RECEIVER_PEER_HEALTH_TABLE: readonly ReceiverPeerHealthRow[] = Object.freeze([
-  { id: 'any-failed-or-closed', anyDead: true, anyDisconnected: null, anyConnected: null, health: 'dead' },
-  { id: 'any-disconnected', anyDead: false, anyDisconnected: true, anyConnected: null, health: 'disconnected' },
-  { id: 'connected-or-completed', anyDead: false, anyDisconnected: false, anyConnected: true, health: 'healthy' },
-  { id: 'new-or-connecting', anyDead: false, anyDisconnected: false, anyConnected: false, health: 'pending' },
-]);
 
 export interface ReceiverPeerLifecycleMemory {
   readonly state: ReceiverPeerLifecycleState;
@@ -236,21 +208,6 @@ export interface ReceiverPeerLifecycleSpecRow {
   readonly actions: readonly ReceiverPeerLifecycleAction[];
 }
 
-// @table:transitions object=WebRtcReceiverPeer module=receiver_engine_chips initial=connecting terminal=lost
-export const RECEIVER_PEER_LIFECYCLE_SPEC: readonly ReceiverPeerLifecycleSpecRow[] = Object.freeze([
-  { from: ['connecting', 'healthy', 'grace'], op: 'PEER_STATE', guard: ['dead'], to: 'lost', actions: ['clear-grace', 'declare-lost'] },
-  { from: ['connecting', 'healthy'], op: 'PEER_STATE', guard: ['disconnected'], to: 'grace', actions: ['arm-grace'] },
-  { from: 'grace', op: 'PEER_STATE', guard: ['disconnected'], to: 'grace', actions: [] },
-  { from: ['connecting', 'healthy', 'grace'], op: 'PEER_STATE', guard: ['healthy'], to: 'healthy', actions: ['clear-grace'] },
-  { from: 'connecting', op: 'PEER_STATE', guard: ['pending'], to: 'connecting', actions: [] },
-  { from: 'healthy', op: 'PEER_STATE', guard: ['pending'], to: 'healthy', actions: [] },
-  { from: 'grace', op: 'PEER_STATE', guard: ['pending'], to: 'grace', actions: [] },
-  { from: 'grace', op: 'GRACE_EXPIRED', guard: ['dead', 'disconnected'], to: 'lost', actions: ['declare-lost'] },
-  { from: 'grace', op: 'GRACE_EXPIRED', guard: ['healthy', 'pending'], to: 'healthy', actions: [] },
-  { from: 'connecting', op: 'GRACE_EXPIRED', guard: ['dead', 'disconnected', 'healthy', 'pending'], to: 'connecting', actions: [] },
-  { from: 'healthy', op: 'GRACE_EXPIRED', guard: ['dead', 'disconnected', 'healthy', 'pending'], to: 'healthy', actions: [] },
-  { from: 'lost', op: ['PEER_STATE', 'GRACE_EXPIRED'], guard: ['dead', 'disconnected', 'healthy', 'pending'], to: 'lost', actions: [] },
-]);
 
 export const RECEIVER_PEER_LIFECYCLE_TRANSITIONS: readonly ReceiverPeerLifecycleRow[] = Object.freeze(
   RECEIVER_PEER_LIFECYCLE_SPEC.map((spec) => ({
@@ -311,8 +268,7 @@ export const RECEIVER_PEER_LIFECYCLE_CHIPS: CompositeChip<
   ReceiverPeerLifecycleOutput
 > = createWasmCompositeChip(
   'receiver_peer_lifecycle_plan',
-  (policy, input): ReceiverPeerLifecycleOutput => {
-    return evalNetworkWasm<{
+  (policy, input): ReceiverPeerLifecycleOutput => evalNetworkWasm<{
       health: readonly ReceiverPeerHealthRow[];
       transitions: readonly {
         from: readonly ReceiverPeerLifecycleState[];
@@ -332,6 +288,7 @@ export const RECEIVER_PEER_LIFECYCLE_CHIPS: CompositeChip<
         actions: row.actions,
       })),
       input,
-    });
-  },
+    }),
 );
+
+export { RECEIVER_ENGINE_ONTOLOGY_OBJECTS, RECEIVER_DECODE_STALL_POLICY_TABLE, RECEIVER_PEER_HEALTH_TABLE, RECEIVER_PEER_LIFECYCLE_SPEC };

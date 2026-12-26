@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure top-level client page navigation policy chips (`app_page_nav.*`).
 //!
 //! Migrated from `packages/shared/src/fsm/app-page-navigation-fsm.ts`.
@@ -6,6 +7,8 @@
 //! evaluate through `pipeline_runtime` cold tables and chips exported via
 //! `network_wasm`.
 
+include!("generated/app_page_navigation_tables.rs");
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut, mux};
@@ -64,16 +67,6 @@ impl AppPageNavEnabledOpRule {
     }
 }
 
-// @table:transitions object=AppPageNavEnabledOps module=zterm_network
-pub const APP_PAGE_NAV_ENABLED_OPS_RULES: &[AppPageNavEnabledOpRule] = &[
-    AppPageNavEnabledOpRule::new("openTuiSession", OPS_FROM_HOME_OR_TERMINAL, REASON_OPEN_TUI),
-    AppPageNavEnabledOpRule::new("openStream", OPS_FROM_HOME_OR_TERMINAL, REASON_OPEN_STREAM),
-    AppPageNavEnabledOpRule::new("openSettings", OPS_FROM_CONNECTIONS_TERMINAL_STREAM, REASON_OPEN_SETTINGS),
-    AppPageNavEnabledOpRule::new("openHostProps", OPS_FROM_CONNECTIONS, REASON_OPEN_HOST_PROPS),
-    AppPageNavEnabledOpRule::new("closeStream", OPS_FROM_STREAM, REASON_NOT_STREAM),
-    AppPageNavEnabledOpRule::new("switchToTui", OPS_FROM_STREAM, REASON_NOT_STREAM),
-    AppPageNavEnabledOpRule::new("backToHome", OPS_FROM_NON_HOME, REASON_ALREADY_HOME),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AppPageNavTransitionRule {
@@ -92,17 +85,6 @@ impl AppPageNavTransitionRule {
 }
 
 // Guard codes: 0 none, 1 non-empty sessionId, 2 implicit switch, 3 explicit switch.
-// @table:transitions object=AppPageNavTransitions module=zterm_network
-pub const APP_PAGE_NAV_TRANSITION_RULES: &[AppPageNavTransitionRule] = &[
-    AppPageNavTransitionRule::new(OPS_FROM_HOME_OR_TERMINAL, "OPEN_TUI_SESSION", GUARD_HAS_SESSION_ID, STATE_TERMINAL, ACTION_OPEN_TUI_SESSION, ""),
-    AppPageNavTransitionRule::new(OPS_FROM_CONNECTIONS_TERMINAL_STREAM, "OPEN_STREAM", GUARD_HAS_STREAM_ID, STATE_STREAM, ACTION_OPEN_STREAM, ""),
-    AppPageNavTransitionRule::new(OPS_FROM_STREAM, "CLOSE_STREAM", GUARD_NONE, STATE_CONNECTIONS, ACTION_CLOSE_STREAM, ""),
-    AppPageNavTransitionRule::new(OPS_FROM_STREAM, "SWITCH_TO_TUI", GUARD_IMPLICIT_SWITCH, STATE_STREAM, ACTION_REFUSE, "implicit switch from STREAM to TUI is forbidden"),
-    AppPageNavTransitionRule::new(OPS_FROM_STREAM, "SWITCH_TO_TUI", GUARD_EXPLICIT_SWITCH, STATE_TERMINAL, ACTION_SWITCH_TO_TUI, ""),
-    AppPageNavTransitionRule::new(OPS_FROM_CONNECTIONS_TERMINAL_STREAM, "OPEN_SETTINGS", GUARD_NONE, STATE_SETTINGS, ACTION_OPEN_SETTINGS, ""),
-    AppPageNavTransitionRule::new(OPS_FROM_CONNECTIONS, "OPEN_HOST_PROPS", GUARD_NONE, STATE_CONNECTION_PROPERTIES, ACTION_OPEN_HOST_PROPS, ""),
-    AppPageNavTransitionRule::new(OPS_FROM_NON_HOME, "BACK_TO_HOME", GUARD_NONE, STATE_CONNECTIONS, ACTION_BACK_TO_HOME, ""),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct AppPageNavColdPolicy {
@@ -231,34 +213,11 @@ fn chip_decide_enabled_ops(
     Ok(AppPageNavEnabledOpsOutcome { operations })
 }
 
-#[compile_chips(typed)]
-pub fn app_page_nav_enabled_ops_chips() -> impl CompositeChip<
-    AppPageNavColdPolicy,
-    AppPageNavEnabledOpsRequest,
-    AppPageNavEnabledOpsOutcome,
-> {
-    StaticChain::bind_chips(
-        "app_page_nav.fsm_enabled_ops",
-        "app_page_nav_enabled_ops_request",
-        "app_page_nav_enabled_ops_outcome",
-        [
-            Chip::new(
-                "prepare_app_page_nav_enabled_ops",
-                "app_page_nav_enabled_ops_request",
-                "app_page_nav_enabled_ops_facts",
-                Effect::Pure,
-                chip_prepare_enabled_ops,
-            ),
-            Chip::new(
-                "decide_app_page_nav_enabled_ops",
-                "app_page_nav_enabled_ops_facts",
-                "app_page_nav_enabled_ops_outcome",
-                Effect::Pure,
-                chip_decide_enabled_ops,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub app_page_nav_enabled_ops_chips, CompositeChip< AppPageNavColdPolicy, AppPageNavEnabledOpsRequest, AppPageNavEnabledOpsOutcome, >,
+    "app_page_nav.fsm_enabled_ops", "app_page_nav_enabled_ops_request", "app_page_nav_enabled_ops_facts", "app_page_nav_enabled_ops_outcome",
+    ("prepare_app_page_nav_enabled_ops", chip_prepare_enabled_ops), ("decide_app_page_nav_enabled_ops", chip_decide_enabled_ops),
+);
 
 fn chip_prepare_transition(
     _cold: &AppPageNavColdPolicy,
@@ -391,34 +350,11 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-#[compile_chips(typed)]
-pub fn app_page_nav_transition_chips() -> impl CompositeChip<
-    AppPageNavColdPolicy,
-    AppPageNavTransitionRequest,
-    AppPageNavTransitionOutcome,
-> {
-    StaticChain::bind_chips(
-        "app_page_nav.fsm_transition",
-        "app_page_nav_transition_request",
-        "app_page_nav_transition_outcome",
-        [
-            Chip::new(
-                "prepare_app_page_nav_transition",
-                "app_page_nav_transition_request",
-                "app_page_nav_transition_facts",
-                Effect::Pure,
-                chip_prepare_transition,
-            ),
-            Chip::new(
-                "decide_app_page_nav_transition",
-                "app_page_nav_transition_facts",
-                "app_page_nav_transition_outcome",
-                Effect::Pure,
-                chip_decide_transition,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub app_page_nav_transition_chips, CompositeChip< AppPageNavColdPolicy, AppPageNavTransitionRequest, AppPageNavTransitionOutcome, >,
+    "app_page_nav.fsm_transition", "app_page_nav_transition_request", "app_page_nav_transition_facts", "app_page_nav_transition_outcome",
+    ("prepare_app_page_nav_transition", chip_prepare_transition), ("decide_app_page_nav_transition", chip_decide_transition),
+);
 
 #[cfg(test)]
 mod tests {

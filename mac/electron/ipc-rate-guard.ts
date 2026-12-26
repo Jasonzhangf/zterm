@@ -1,4 +1,3 @@
-// @policy-table
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
 
 export interface IpcRatePolicy {
@@ -41,14 +40,13 @@ export function validateObjectParamSchema(
   value: unknown,
   schema: ObjectParamSchema,
 ): value is Record<string, unknown> {
-return (typeof value !== 'object' || value === null) ? (() => { return false; })() : (() => {
+if ((typeof value !== 'object' || value === null)) return false;
 const record = value as Record<string, unknown>;
 for (const [field, kind] of Object.entries(schema)) {
     const validator = IPC_PARAM_FIELD_VALIDATOR_TABLE[kind];
-    for (let __policyOnce1 = (!validator || !validator(record[field])) ? 1 : 0; __policyOnce1-- > 0;) { return false; }
+    if ((!validator || !validator(record[field]))) { return false; }
   }
 return true;
-})();
 }
 
 interface ChannelRateState {
@@ -62,7 +60,7 @@ const channelStates = new Map<string, ChannelRateState>();
 
 function getOrCreateState(channel: string): ChannelRateState {
   let state = channelStates.get(channel);
-  ((!state) ? (() => {
+    if ((!state)) {
     state = {
       lastExecutedAt: -Infinity,
       hasCachedValue: false,
@@ -70,7 +68,7 @@ function getOrCreateState(channel: string): ChannelRateState {
       inFlight: null,
     };
     channelStates.set(channel, state);
-  })() : undefined);
+  }
   return state!;
 }
 
@@ -78,7 +76,7 @@ export function invalidateIpcRateCache(channels: string | readonly string[]): vo
   const list = typeof channels === 'string' ? [channels] : channels;
   __policyT1: for (const channel of list) {
     const state = channelStates.get(channel);
-    for (let __policyOnce3 = (!state) ? 1 : 0; __policyOnce3-- > 0;) { continue __policyT1; }
+    if ((!state)) { continue __policyT1; }
     const liveState = state!;
     liveState.lastExecutedAt = -Infinity;
     liveState.hasCachedValue = false;
@@ -97,41 +95,29 @@ export function wrapRateGuardedIpcHandler<TArgs extends unknown[], TResult>(
   policyTable: Record<string, IpcRatePolicy> = MAC_IPC_RATE_POLICY_TABLE,
 ): (event: IpcMainInvokeEvent, ...args: TArgs) => Promise<TResult> {
 const policy = policyTable[channel];
-return (!policy) ? (() => {
-    return async (event, ...args) => handler(event, ...args);
-  })() : (() => {
-return async (event, ...args) => {
+return (!policy) ? (async (event, ...args) => handler(event, ...args)) : (async (event, ...args) => {
 const state = getOrCreateState(channel);
-return (state.inFlight) ? (() => {
-      return state.inFlight as Promise<TResult>;
-    })() : (async () => {
+return (state.inFlight) ? (state.inFlight as Promise<TResult>) : (async () => {
 const now = nowFn();
-for (let __policyOnce1 = (now - state.lastExecutedAt < policy.minIntervalMs) ? 1 : 0; __policyOnce1-- > 0;) {
-      for (let __policyOnce4 = (policy.cacheResult && state.hasCachedValue) ? 1 : 0; __policyOnce4-- > 0;) {
-        return state.cachedValue as TResult;
-      }
-      for (let __policyOnce5 = (!policy.cacheResult) ? 1 : 0; __policyOnce5-- > 0;) {
-        return { ok: true, throttled: true } as TResult;
-      }
+if ((now - state.lastExecutedAt < policy.minIntervalMs)) {
+      if ((policy.cacheResult && state.hasCachedValue)) return state.cachedValue as TResult;
+      if ((!policy.cacheResult)) return { ok: true, throttled: true } as TResult;
     }
 const run = Promise.resolve().then(() => handler(event, ...args));
 state.inFlight = run;
 try {
       const result = await run;
       state.lastExecutedAt = nowFn();
-      ((policy.cacheResult) ? (() => {
+            if ((policy.cacheResult)) {
         state.hasCachedValue = true;
         state.cachedValue = result;
-      })() : undefined);
+      }
       return result;
     } finally {
-      ((state.inFlight === run) ? (() => {
-        state.inFlight = null;
-      })() : undefined);
+            if ((state.inFlight === run)) state.inFlight = null;
     }
 })();
-};
-})();
+});
 }
 
 export function registerRateGuardedIpc<TArgs extends unknown[], TResult>(
@@ -156,20 +142,13 @@ export function registerIpcEndpointTable(
   nowFn: () => number = Date.now,
 ): void {
   const mergedPolicyTable: Record<string, IpcRatePolicy> = { ...MAC_IPC_RATE_POLICY_TABLE };
-  for (const row of table) {
-    ((row.ratePolicy) ? (() => {
-      mergedPolicyTable[row.channel] = row.ratePolicy;
-    })() : undefined);
-  }
+  for (const row of table) if ((row.ratePolicy)) mergedPolicyTable[row.channel] = row.ratePolicy;
   for (const row of table) {
     const coreHandler = async (event: IpcMainInvokeEvent, payload?: unknown) => {
-return (row.schema && !validateObjectParamSchema(payload, row.schema)) ? (() => {
-        throw new Error(`Invalid IPC payload for ${row.channel}`);
-      })() : (async () => {
+if ((row.schema && !validateObjectParamSchema(payload, row.schema))) throw new Error(`Invalid IPC payload for ${row.channel}`);
+return (async () => {
 const result = await row.handler(event, payload);
-((row.invalidates && row.invalidates.length > 0) ? (() => {
-        invalidateIpcRateCache(row.invalidates);
-      })() : undefined);
+if ((row.invalidates && row.invalidates.length > 0)) invalidateIpcRateCache(row.invalidates);
 return result;
 })();
 };
@@ -189,13 +168,8 @@ export function registerDesktopGatewayCommandTable(
   table: readonly DesktopGatewayCommandRow[],
   onInvalidParams: (message: string) => Error,
 ): void {
-  for (const row of table) {
-    gateway.register(row.command, async (params: unknown) => {
-return (row.schema && !validateObjectParamSchema(params, row.schema)) ? (() => {
-        throw onInvalidParams(row.invalidParamsMessage ?? `${Object.keys(row.schema).join(', ')} required`);
-      })() : (() => {
+  for (const row of table) gateway.register(row.command, async (params: unknown) => {
+if ((row.schema && !validateObjectParamSchema(params, row.schema))) throw onInvalidParams(row.invalidParamsMessage ?? `${Object.keys(row.schema).join(', ')} required`);
 return row.handler(params);
-})();
 });
-  }
 }

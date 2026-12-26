@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure Workspace Atlas tile geometry (`media.atlas.*`).
 //!
 //! Migrated from `workspace_atlas.rs` `compute_primary_secondary_tiles` and
@@ -6,6 +7,8 @@
 //! quarter-scale secondary strip layout, uniform candidate-grid scoring and 4K
 //! envelope downscaling evaluate through `pipeline_runtime` chips with cold tables.
 
+include!("generated/workspace_atlas_chips_tables.rs");
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -21,17 +24,6 @@ pub struct AtlasSecondaryGridRule {
     pub sec_rows: u32,
 }
 
-// @table:decisions id=workspace_atlas_chips.atlas_secondary_grid_rules object=AtlasGeometryPolicy module=workspace_atlas_chips
-pub const ATLAS_SECONDARY_GRID_RULES: &[AtlasSecondaryGridRule] = &[
-    AtlasSecondaryGridRule { secondary_count: 1, sec_cols: 1, sec_rows: 1 },
-    AtlasSecondaryGridRule { secondary_count: 2, sec_cols: 1, sec_rows: 2 },
-    AtlasSecondaryGridRule { secondary_count: 3, sec_cols: 2, sec_rows: 2 },
-    AtlasSecondaryGridRule { secondary_count: 4, sec_cols: 2, sec_rows: 2 },
-    AtlasSecondaryGridRule { secondary_count: 5, sec_cols: 3, sec_rows: 2 },
-    AtlasSecondaryGridRule { secondary_count: 6, sec_cols: 3, sec_rows: 2 },
-    AtlasSecondaryGridRule { secondary_count: 7, sec_cols: 4, sec_rows: 2 },
-    AtlasSecondaryGridRule { secondary_count: 8, sec_cols: 4, sec_rows: 2 },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AtlasUniformGridRule {
@@ -39,17 +31,6 @@ pub struct AtlasUniformGridRule {
     pub candidates: &'static [(u32, u32)],
 }
 
-// @table:decisions id=workspace_atlas_chips.atlas_uniform_grid_rules object=AtlasGeometryPolicy module=workspace_atlas_chips
-pub const ATLAS_UNIFORM_GRID_RULES: &[AtlasUniformGridRule] = &[
-    AtlasUniformGridRule { member_count: 2, candidates: &[(2, 1), (1, 2)] },
-    AtlasUniformGridRule { member_count: 3, candidates: &[(3, 1), (2, 2), (1, 3)] },
-    AtlasUniformGridRule { member_count: 4, candidates: &[(2, 2), (4, 1)] },
-    AtlasUniformGridRule { member_count: 5, candidates: &[(3, 2), (2, 3)] },
-    AtlasUniformGridRule { member_count: 6, candidates: &[(3, 2), (2, 3)] },
-    AtlasUniformGridRule { member_count: 7, candidates: &[(4, 2), (3, 3)] },
-    AtlasUniformGridRule { member_count: 8, candidates: &[(4, 2), (3, 3)] },
-    AtlasUniformGridRule { member_count: 9, candidates: &[(3, 3)] },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AtlasEnvelopeRule {
@@ -58,14 +39,6 @@ pub struct AtlasEnvelopeRule {
     pub max_native_source_axis: u32,
 }
 
-// @table:decisions id=workspace_atlas_chips.atlas_envelope_rules object=AtlasGeometryPolicy module=workspace_atlas_chips
-pub const ATLAS_ENVELOPE_RULES: &[AtlasEnvelopeRule] = &[
-    AtlasEnvelopeRule {
-        max_axis: MAX_ATLAS_AXIS,
-        max_pixels: MAX_ATLAS_PIXELS,
-        max_native_source_axis: MAX_NATIVE_SOURCE_AXIS,
-    },
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct AtlasGeometryColdPolicy {
@@ -283,34 +256,11 @@ fn chip_decide_primary_secondary(
     Ok(mux::mux2_lazy(facts.valid, (), |_| Some( compute_primary_secondary(facts)), |_| None).flatten())
 }
 
-#[compile_chips(typed)]
-pub fn workspace_atlas_primary_secondary_chips() -> impl CompositeChip<
-    AtlasGeometryColdPolicy,
-    AtlasPrimarySecondaryRequest,
-    Option<AtlasTileLayout>,
-> {
-    StaticChain::bind_chips(
-        "media.atlas.primary_secondary_tiles",
-        "atlas_primary_secondary_request",
-        "atlas_primary_secondary_layout",
-        [
-            Chip::new(
-                "prepare_primary_secondary_atlas",
-                "atlas_primary_secondary_request",
-                "atlas_primary_secondary_facts",
-                Effect::Pure,
-                chip_prepare_primary_secondary,
-            ),
-            Chip::new(
-                "decide_primary_secondary_atlas",
-                "atlas_primary_secondary_facts",
-                "atlas_primary_secondary_layout",
-                Effect::Pure,
-                chip_decide_primary_secondary,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub workspace_atlas_primary_secondary_chips, CompositeChip< AtlasGeometryColdPolicy, AtlasPrimarySecondaryRequest, Option<AtlasTileLayout>, >,
+    "media.atlas.primary_secondary_tiles", "atlas_primary_secondary_request", "atlas_primary_secondary_facts", "atlas_primary_secondary_layout",
+    ("prepare_primary_secondary_atlas", chip_prepare_primary_secondary), ("decide_primary_secondary_atlas", chip_decide_primary_secondary),
+);
 
 fn chip_prepare_uniform_native(
     cold: &AtlasGeometryColdPolicy,
@@ -433,31 +383,8 @@ fn chip_decide_uniform_native(
     Ok(mux::mux2_lazy(facts.valid, (), |_| Some( compute_uniform_native(facts)), |_| None).flatten())
 }
 
-#[compile_chips(typed)]
-pub fn workspace_atlas_uniform_native_chips() -> impl CompositeChip<
-    AtlasGeometryColdPolicy,
-    AtlasUniformNativeRequest,
-    Option<AtlasTileLayout>,
-> {
-    StaticChain::bind_chips(
-        "media.atlas.uniform_native_tiles",
-        "atlas_uniform_native_request",
-        "atlas_uniform_native_layout",
-        [
-            Chip::new(
-                "prepare_uniform_native_atlas",
-                "atlas_uniform_native_request",
-                "atlas_uniform_native_facts",
-                Effect::Pure,
-                chip_prepare_uniform_native,
-            ),
-            Chip::new(
-                "decide_uniform_native_atlas",
-                "atlas_uniform_native_facts",
-                "atlas_uniform_native_layout",
-                Effect::Pure,
-                chip_decide_uniform_native,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub workspace_atlas_uniform_native_chips, CompositeChip< AtlasGeometryColdPolicy, AtlasUniformNativeRequest, Option<AtlasTileLayout>, >,
+    "media.atlas.uniform_native_tiles", "atlas_uniform_native_request", "atlas_uniform_native_facts", "atlas_uniform_native_layout",
+    ("prepare_uniform_native_atlas", chip_prepare_uniform_native), ("decide_uniform_native_atlas", chip_decide_uniform_native),
+);

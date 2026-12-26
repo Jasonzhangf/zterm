@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useState } from 'react';
 import { resolveHostStreamCapability } from '@zterm/shared';
 import { MinimalIcon } from '../../components/MinimalIcon';
@@ -35,11 +34,7 @@ interface MacServerDirectoryRailProps {
 }
 
 function sessionSourceLabel(session: MacServerDirectorySession) {
-return (session.isOpen) ? (() => {
-    return 'open';
-  })() : (() => {
-return session.source === 'live' ? 'live' : 'saved';
-})();
+return (session.isOpen) ? ('open') : (session.source === 'live' ? 'live' : 'saved');
 }
 
 export const SERVER_DIRECTORY_RENAME_KEY_TABLE: Readonly<
@@ -78,9 +73,9 @@ export function MacServerDirectoryRail({
   }, []);
 
   useEffect(() => {
-return (typeof window === 'undefined' || typeof fetch !== 'function') ? (() => { return undefined; })() : (() => {
+if ((typeof window === 'undefined' || typeof fetch !== 'function')) return undefined;
 const probeable = projection.servers.filter((s) => Boolean(s.targetHost?.trim()));
-return (probeable.length === 0) ? (() => { return undefined; })() : (() => {
+if ((probeable.length === 0)) return undefined;
 let cancelled = false;
 const probeAll = async () => {
       const updates: Record<string, MacHostHealthMediaLoad> = {};
@@ -90,27 +85,21 @@ const probeAll = async () => {
             ?? (server.tailscaleHost?.trim() && server.tailscaleHost.trim() !== server.targetHost.trim()
               ? await fetchMacHostHealthMediaLoad(server.tailscaleHost, server.targetPort, 1500)
               : null);
-          ((load) ? (() => {
-            updates[server.id] = load;
-          })() : undefined);
+                    if ((load)) updates[server.id] = load;
         }),
       );
-      ((!cancelled && Object.keys(updates).length > 0) ? (() => {
-        setHealthByServerId((prev) => ({ ...prev, ...updates }));
-      })() : undefined);
+            if ((!cancelled && Object.keys(updates).length > 0)) setHealthByServerId((prev) => ({ ...prev, ...updates }));
     };
 void probeAll();
 const timer = window.setInterval(() => {
-return (typeof document !== 'undefined' && document.visibilityState === 'hidden') ? (() => { return; })() : (() => {
+if ((typeof document !== 'undefined' && document.visibilityState === 'hidden')) return undefined;
 void probeAll();
-})();
+return undefined;
 }, 10_000);
 return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-})();
-})();
 }, [projection.servers]);
 
   return (
@@ -177,10 +166,7 @@ return () => {
           ))}
         {(() => {
 const visibleServers = filterOnlineStreamableServers(projection.servers, healthByServerId, localSelfIdentity);
-return (visibleServers.length === 0) ? (() => {
-            return <div className="mac-server-empty">暂无在线且支持串流的主机</div>;
-          })() : (() => {
-return visibleServers.map((server) => {
+return (visibleServers.length === 0) ? (<div className="mac-server-empty">暂无在线且支持串流的主机</div>) : (visibleServers.map((server) => {
           const isSelected = projection.selectedServerId === server.id;
           const isEditing = editingServerId === server.id;
           const liveHealth = healthByServerId[server.id];
@@ -220,14 +206,14 @@ return visibleServers.map((server) => {
                         SERVER_DIRECTORY_RENAME_KEY_TABLE[e.key]?.({
                           commit: () => {
                             const trimmed = editingName.trim();
-                            ((trimmed) ? (() => { onRenameServer?.(server.id, trimmed); })() : undefined);
+                                                        if ((trimmed)) onRenameServer?.(server.id, trimmed);
                           },
                           close: () => setEditingServerId(null),
                         });
                       }}
                       onBlur={() => {
                         const trimmed = editingName.trim();
-                        ((trimmed) ? (() => { onRenameServer?.(server.id, trimmed); })() : undefined);
+                                                if ((trimmed)) onRenameServer?.(server.id, trimmed);
                         setEditingServerId(null);
                       }}
                       style={{ width: '100%', padding: '2px 6px', borderRadius: 4, background: '#1f2937', color: '#f3f4f6', border: '1px solid #3b82f6' }}
@@ -351,8 +337,8 @@ return visibleServers.map((server) => {
                       const launchRow = SERVER_DIRECTORY_LAUNCH_ACTION_TABLE.find((r) =>
                         r.when({ supportsStream, hasStream: Boolean(onLaunchStream), hasTui: Boolean(onLaunchTui) }),
                       );
-                      ((launchRow?.id === 'stream') ? (() => { onLaunchStream?.(server.id); })() : undefined);
-                      ((launchRow?.id === 'tui') ? (() => { onLaunchTui?.(server.id); })() : undefined);
+                                            if ((launchRow?.id === 'stream')) onLaunchStream?.(server.id);
+                                            if ((launchRow?.id === 'tui')) onLaunchTui?.(server.id);
                     }}
                     title={supportsStream ? '点击直接打开远程桌面串流' : '点击打开 TUI 终端'}
                     style={{
@@ -392,12 +378,11 @@ return visibleServers.map((server) => {
                   onClick={(e) => {
                     e.stopPropagation();
                     onSelectServer?.(server.id);
-                    ((onLaunchTui) ? (() => {
-                      onLaunchTui(server.id);
-                    })() : (() => {
+                                        if ((onLaunchTui)) onLaunchTui(server.id);
+                    else {
                       const first = server.sessions[0]?.sessionName || 'main';
                       onOpenSession(server.id, first, false);
-                    })());
+                    }
                   }}
                 >
                   TUI
@@ -472,8 +457,7 @@ return visibleServers.map((server) => {
               </div>
             </section>
           );
-          });
-})();
+          }));
 })()}
       </div>
     </aside>

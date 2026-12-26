@@ -1,5 +1,8 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! A slot belongs to an application. Closing a window never releases its registration.
+include!("generated/stage_fsm_tables.rs");
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut};
@@ -56,29 +59,6 @@ struct AdmissionRule {
     op: Admission,
 }
 
-// @table:decisions object=StageCapacity module=stage_fsm
-const STAGE_ASSIGN_TRANSITIONS: &[AdmissionRule] = &[
-    AdmissionRule {
-        state: true,
-        fact: true,
-        op: Admission::Reuse,
-    },
-    AdmissionRule {
-        state: true,
-        fact: false,
-        op: Admission::Reuse,
-    },
-    AdmissionRule {
-        state: false,
-        fact: true,
-        op: Admission::Vacant,
-    },
-    AdmissionRule {
-        state: false,
-        fact: false,
-        op: RECLAIM,
-    },
-];
 
 impl StageMemory {
     pub fn from_legacy(map: HashMap<String, usize>) -> Self {
@@ -303,34 +283,11 @@ fn chip_build_stage_registration<'a>(
     Ok(StageAdmissionOutcome { result })
 }
 
-#[compile_chips(typed)]
-pub fn stage_slot_assignment_chips<'a>() -> impl CompositeChip<
-    StageAssignmentColdPolicy<'a>,
-    StageAssignRequest,
-    StageAdmissionOutcome,
-> {
-    StaticChain::bind_chips(
-        "media.stage.slot_assignment",
-        "stage_assign_request",
-        "stage_assignment_outcome",
-        [
-            Chip::new(
-                "resolve_stage_admission",
-                "stage_assign_request",
-                "stage_admission_resolved",
-                Effect::Pure,
-                chip_resolve_stage_admission,
-            ),
-            Chip::new(
-                "build_stage_registration",
-                "stage_admission_resolved",
-                "stage_assignment_outcome",
-                Effect::Pure,
-                chip_build_stage_registration,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub stage_slot_assignment_chips<'a>, CompositeChip< StageAssignmentColdPolicy<'a>, StageAssignRequest, StageAdmissionOutcome, >,
+    "media.stage.slot_assignment", "stage_assign_request", "stage_admission_resolved", "stage_assignment_outcome",
+    ("resolve_stage_admission", chip_resolve_stage_admission), ("build_stage_registration", chip_build_stage_registration),
+);
 
 #[cfg(test)]
 mod tests {

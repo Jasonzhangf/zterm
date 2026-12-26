@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect } from 'react';
 import { AmbientButton } from '../ambient';
 
@@ -48,26 +47,29 @@ export function useRemoteWindowImmersiveFullscreen(
     setNativeImmersiveBars(active);
     const gestureCaptureEnabled = active && isAndroidRemoteTarget;
     setNativeRemoteAndroidGestureCapture(gestureCaptureEnabled);
-    return (!active) ? (() => { return undefined; })() : (() => {
-      const handleKeyDown = (event: KeyboardEvent) => {
-        return (event.key !== 'Escape') ? (() => { return; })() : (() => {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-          onExit();
-        })();
-      };
-      const handleRemoteBack = () => {
-        onRemoteAndroidBack?.();
-      };
-      window.addEventListener('keydown', handleKeyDown, true);
-      gestureCaptureEnabled && window.addEventListener('zterm-remote-android-back', handleRemoteBack);
-      return () => {
-        window.removeEventListener('keydown', handleKeyDown, true);
-        gestureCaptureEnabled && window.removeEventListener('zterm-remote-android-back', handleRemoteBack);
-        setNativeRemoteAndroidGestureCapture(false);
-        setNativeImmersiveBars(false);
-      };
-    })();
+    if (!active) return undefined;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return undefined;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      onExit();
+      return undefined;
+    };
+    const handleRemoteBack = () => {
+      onRemoteAndroidBack?.();
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    if (gestureCaptureEnabled) {
+      window.addEventListener('zterm-remote-android-back', handleRemoteBack);
+    }
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true);
+      if (gestureCaptureEnabled) {
+        window.removeEventListener('zterm-remote-android-back', handleRemoteBack);
+      }
+      setNativeRemoteAndroidGestureCapture(false);
+      setNativeImmersiveBars(false);
+    };
   }, [active, isAndroidRemoteTarget, onExit, onRemoteAndroidBack]);
 }
 

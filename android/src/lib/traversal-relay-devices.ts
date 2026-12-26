@@ -1,4 +1,3 @@
-// @policy-table
 import type { TraversalRelayDeviceSnapshot } from './types';
 import { readTraversalRelayAccountState, type TraversalRelayAccountState } from './traversal-relay-client';
 import {
@@ -22,19 +21,9 @@ export function isOnlineTraversalRelayDaemonDevice(
   now: number = Date.now(),
   recentConnections?: ReadonlyMap<string, number>,
 ) {
-return (!device.daemon.connected || device.daemon.hostId.trim().length === 0) ? (() => {
-    return false;
-  })() : (() => {
+if ((!device.daemon.connected || device.daemon.hostId.trim().length === 0)) return false;
 const lastSeenAt = Date.parse(device.daemon.lastSeenAt || '');
-return (!Number.isFinite(lastSeenAt)) ? (() => {
-    // 无 lastSeenAt 时保守放行（服务端老记录不判死），避免误杀
-    return true;
-  })() : (now - lastSeenAt <= ONLINE_DAEMON_FRESHNESS_MS) ? (() => {
-    return true;
-  })() : (() => {
-return Boolean(recentConnections?.has(device.daemon.hostId.trim()));
-})();
-})();
+return (!Number.isFinite(lastSeenAt)) ? (true) : (now - lastSeenAt <= ONLINE_DAEMON_FRESHNESS_MS) ? (true) : (Boolean(recentConnections?.has(device.daemon.hostId.trim())));
 }
 
 export function listOnlineTraversalRelayDaemonDevices(
@@ -52,38 +41,26 @@ export function projectOnlineTraversalRelayDaemonDevicesFromAccount(
   now: number = Date.now(),
   recentConnections?: ReadonlyMap<string, number>,
 ) {
-return (!account) ? (() => {
-    return [];
-  })() : (() => {
+if ((!account)) return [];
 const recent = recentConnections ?? readRecentRelayHostConnections(getBrowserStorage(), now);
 const directoryDevices = projectRelayDirectoryDeviceSnapshots(account.directory);
 const accountDevices = account.devices || [];
-return (directoryDevices.length === 0) ? (() => {
-    return listOnlineTraversalRelayDaemonDevices(dedupeRelayDaemonDeviceSnapshots(accountDevices), now, recent);
-  })() : (() => {
+if ((directoryDevices.length === 0)) return listOnlineTraversalRelayDaemonDevices(dedupeRelayDaemonDeviceSnapshots(accountDevices), now, recent);
 const directoryByDeviceId = new Map(directoryDevices.map((device) => [device.deviceId, device]));
 const merged = [...directoryDevices];
 __policyT1: for (const accountDevice of accountDevices) {
-    for (let __policyOnce1 = (!isOnlineTraversalRelayDaemonDevice(accountDevice, now, recent)) ? 1 : 0; __policyOnce1-- > 0;) {
-      continue __policyT1;
-    }
+    if ((!isOnlineTraversalRelayDaemonDevice(accountDevice, now, recent))) continue __policyT1;
     const directoryDevice = directoryByDeviceId.get(accountDevice.deviceId);
-    for (let __policyOnce2 = (directoryDevice?.daemon.hostId.trim()) ? 1 : 0; __policyOnce2-- > 0;) {
-      continue __policyT1;
-    }
-    for (let __policyOnce3 = (!directoryDevice) ? 1 : 0; __policyOnce3-- > 0;) {
+    if ((directoryDevice?.daemon.hostId.trim())) continue __policyT1;
+    if ((!directoryDevice)) {
       merged.push(accountDevice);
       continue __policyT1;
     }
     const liveDirectoryDevice = directoryDevice!;
     const index = merged.indexOf(liveDirectoryDevice);
-    ((index >= 0) ? (() => {
-      merged[index] = accountDevice;
-    })() : undefined);
+        if ((index >= 0)) merged[index] = accountDevice;
   }
 return listOnlineTraversalRelayDaemonDevices(dedupeRelayDaemonDeviceSnapshots(merged), now, recent);
-})();
-})();
 }
 
 export function readOnlineTraversalRelayDaemonDevices() {

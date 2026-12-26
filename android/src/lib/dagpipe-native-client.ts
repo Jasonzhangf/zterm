@@ -1,4 +1,3 @@
-// @policy-table
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import type {
   DagpipeCompileResult,
@@ -35,20 +34,14 @@ export function isDagpipeNativeCapable(): boolean {
 
 function parseResult(method: keyof DagpipeCoreNativePlugin, raw: string): DagpipeResult {
 const parsed = JSON.parse(raw) as DagpipeResult;
-return (!parsed.ok) ? (() => {
-    throw new Error(`${String(method)} failed: ${'error' in parsed ? parsed.error : 'unknown'}`);
-  })() : (() => {
+if ((!parsed.ok)) throw new Error(`${String(method)} failed: ${'error' in parsed ? parsed.error : 'unknown'}`);
 return parsed;
-})();
 }
 
 export async function inspectDagpipeNative(): Promise<DagpipeInspectionResult> {
 const parsed = JSON.parse((await DagpipeCore.inspectDagpipe()).json) as DagpipeInspectionResult;
-return (!parsed.ok) ? (() => {
-    throw new Error(`inspectDagpipe failed: ${parsed.error ?? 'unknown'}`);
-  })() : (async () => {
-return parsed;
-})();
+if ((!parsed.ok)) throw new Error(`inspectDagpipe failed: ${parsed.error ?? 'unknown'}`);
+return (async () => parsed)();
 }
 
 export async function compileDagpipePhase0(): Promise<DagpipeCompileResult> {

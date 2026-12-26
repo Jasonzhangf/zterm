@@ -1,5 +1,5 @@
-// @policy-table
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import type { IpcMain, OpenDialogOptions, OpenDialogReturnValue } from 'electron';
@@ -8,6 +8,11 @@ export const MAC_FILE_SYSTEM_CHANNELS = {
   readdir: 'zterm:fs:readdir',
   saveFile: 'zterm:fs:save-file',
   readFile: 'zterm:fs:read-file',
+  readFileChunk: 'zterm:fs:read-file-chunk',
+  openWriteFile: 'zterm:fs:open-write-file',
+  appendWriteFile: 'zterm:fs:append-write-file',
+  closeWriteFile: 'zterm:fs:close-write-file',
+  abortWriteFile: 'zterm:fs:abort-write-file',
   mkdir: 'zterm:fs:mkdir',
   getDownloadDir: 'zterm:fs:get-download-dir',
   selectDirectory: 'zterm:fs:select-directory',
@@ -42,6 +47,35 @@ export interface MacLocalFileSaveResult {
   error?: string;
 }
 
+export interface MacLocalFileReadChunkResult {
+  ok: boolean;
+  data: ArrayBuffer;
+  bytesRead: number;
+  eof: boolean;
+  error?: string;
+}
+
+export interface MacLocalFileWriteOpenResult {
+  ok: boolean;
+  streamId?: string;
+  path?: string;
+  error?: string;
+}
+
+export interface MacLocalFileWriteCloseResult {
+  ok: boolean;
+  path?: string;
+  size?: number;
+  error?: string;
+}
+
+export interface MacLocalFileWriteAppendResult {
+  ok: boolean;
+  bytesWritten?: number;
+  size?: number;
+  error?: string;
+}
+
 export interface MacLocalDirectorySelectResult {
   ok: boolean;
   path?: string;
@@ -53,6 +87,11 @@ export interface MacLocalFileSystemService {
   readdir: (dirPath: string) => Promise<MacLocalDirectoryReadResult>;
   saveFile: (dirPath: string, fileName: string, dataBase64: string) => Promise<MacLocalFileSaveResult>;
   readFile: (filePath: string) => Promise<MacLocalFileReadResult>;
+  readFileChunk: (filePath: string, offset: number, length: number) => Promise<MacLocalFileReadChunkResult>;
+  openWriteFile: (dirPath: string, fileName: string, options?: { append?: boolean }) => Promise<MacLocalFileWriteOpenResult>;
+  appendWriteFile: (streamId: string, data: ArrayBuffer | ArrayBufferView) => Promise<MacLocalFileWriteAppendResult>;
+  closeWriteFile: (streamId: string) => Promise<MacLocalFileWriteCloseResult>;
+  abortWriteFile: (streamId: string) => Promise<{ ok: boolean; error?: string }>;
   mkdir: (dirPath: string) => Promise<{ ok: boolean; error?: string }>;
   getDownloadDir: () => string;
 }
@@ -69,26 +108,20 @@ function errorToMessage(error: unknown): string {
 
 function validatePathInput(value: string, label: string): string {
 const trimmed = value.trim();
-return (!trimmed) ? (() => {
-    throw new Error(`${label} is required`);
-  })() : (() => {
+if ((!trimmed)) throw new Error(`${label} is required`);
 return path.resolve(trimmed);
-})();
 }
 
 function validateFileName(fileName: string): string {
 const trimmed = fileName.trim();
-return (!trimmed || trimmed.includes('/') || trimmed.includes('\\')) ? (() => {
-    throw new Error(`Invalid file name: ${fileName}`);
-  })() : (() => {
+if ((!trimmed || trimmed.includes('/') || trimmed.includes('\\'))) throw new Error(`Invalid file name: ${fileName}`);
 return trimmed;
-})();
 }
 
 export function resolveDefaultMacDownloadDir() {
   const downloads = path.join(os.homedir(), 'Downloads');
   try {
-    for (let __policyOnce1 = (fs.existsSync(downloads)) ? 1 : 0; __policyOnce1-- > 0;) { return downloads; }
+    if ((fs.existsSync(downloads))) { return downloads; }
   } catch {
     // ignore
   }
@@ -99,6 +132,30 @@ export function createMacLocalFileSystemService(
   options: MacFileSystemServiceOptions = {},
 ): MacLocalFileSystemService {
   const defaultDownloadDir = options.defaultDownloadDir ?? resolveDefaultMacDownloadDir();
+  const writeStreams = new Map<string, { handle: Awaited<ReturnType<typeof fs.promises.open>>; filePath: string; size: number }>();
+
+  const appendChunk = async (
+    streamId: string,
+    data: ArrayBuffer | ArrayBufferView,
+  ): Promise<MacLocalFileWriteAppendResult> => {
+    const stream = writeStreams.get(streamId);
+    if (!stream) {
+      return { ok: false, error: 'Write stream not found' };
+    }
+    try {
+      const chunk = ArrayBuffer.isView(data)
+        ? Buffer.from(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength)
+        : Buffer.from(new Uint8Array(data as ArrayBuffer));
+      if (chunk.byteLength === 0) {
+        return { ok: true, bytesWritten: 0, size: stream.size };
+      }
+      const result = await stream.handle.write(chunk, 0, chunk.byteLength, null);
+      stream.size += result.bytesWritten;
+      return { ok: true, bytesWritten: result.bytesWritten, size: stream.size };
+    } catch (error) {
+      return { ok: false, error: errorToMessage(error) };
+    }
+  };
 
   return {
     async readdir(dirPath: string): Promise<MacLocalDirectoryReadResult> {
@@ -148,6 +205,84 @@ export function createMacLocalFileSystemService(
       }
     },
 
+    async readFileChunk(filePath: string, offset: number, length: number): Promise<MacLocalFileReadChunkResult> {
+      try {
+        const resolvedPath = validatePathInput(filePath, 'File path');
+        const safeOffset = Math.max(0, Math.floor(offset));
+        const safeLength = Math.min(16 * 1024 * 1024, Math.max(0, Math.floor(length)));
+        if (!Number.isFinite(safeOffset) || !Number.isFinite(safeLength) || safeLength === 0) {
+          return { ok: true, data: new ArrayBuffer(0), bytesRead: 0, eof: true };
+        }
+        const handle = await fs.promises.open(resolvedPath, 'r');
+        try {
+          const buffer = Buffer.allocUnsafe(safeLength);
+          const result = await handle.read(buffer, 0, safeLength, safeOffset);
+          const bytesRead = result.bytesRead;
+          const data = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + bytesRead);
+          const stat = await handle.stat();
+          return {
+            ok: true,
+            data,
+            bytesRead,
+            eof: bytesRead < safeLength || safeOffset + bytesRead >= stat.size,
+          };
+        } finally {
+          await handle.close();
+        }
+      } catch (error) {
+        return { ok: false, data: new ArrayBuffer(0), bytesRead: 0, eof: true, error: errorToMessage(error) };
+      }
+    },
+
+    async openWriteFile(dirPath: string, fileName: string, openOptions?: { append?: boolean }): Promise<MacLocalFileWriteOpenResult> {
+      try {
+        const resolvedDir = validatePathInput(dirPath, 'Directory path');
+        const safeFileName = validateFileName(fileName);
+        await fs.promises.mkdir(resolvedDir, { recursive: true });
+        const filePath = path.join(resolvedDir, safeFileName);
+        const handle = await fs.promises.open(filePath, openOptions?.append ? 'a' : 'w');
+        const stat = await handle.stat();
+        const streamId = randomUUID();
+        writeStreams.set(streamId, { handle, filePath, size: stat.size });
+        return { ok: true, streamId, path: filePath };
+      } catch (error) {
+        return { ok: false, error: errorToMessage(error) };
+      }
+    },
+
+    appendWriteFile(streamId: string, data: ArrayBuffer | ArrayBufferView): Promise<MacLocalFileWriteAppendResult> {
+      return appendChunk(streamId, data);
+    },
+
+    async closeWriteFile(streamId: string): Promise<MacLocalFileWriteCloseResult> {
+      const stream = writeStreams.get(streamId);
+      if (!stream) {
+        return { ok: false, error: 'Write stream not found' };
+      }
+      writeStreams.delete(streamId);
+      try {
+        await stream.handle.close();
+        return { ok: true, path: stream.filePath, size: stream.size };
+      } catch (error) {
+        return { ok: false, path: stream.filePath, size: stream.size, error: errorToMessage(error) };
+      }
+    },
+
+    async abortWriteFile(streamId: string): Promise<{ ok: boolean; error?: string }> {
+      const stream = writeStreams.get(streamId);
+      if (!stream) {
+        return { ok: true };
+      }
+      writeStreams.delete(streamId);
+      try {
+        await stream.handle.close();
+        await fs.promises.unlink(stream.filePath).catch(() => undefined);
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, error: errorToMessage(error) };
+      }
+    },
+
     async mkdir(dirPath: string): Promise<{ ok: boolean; error?: string }> {
       try {
         const resolvedPath = validatePathInput(dirPath, 'Directory path');
@@ -179,32 +314,34 @@ export function registerMacFileSystemIpcHandlers(
     service.saveFile(payload.dirPath, payload.fileName, payload.dataBase64));
   ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.readFile, (_event, payload: { filePath: string }) =>
     service.readFile(payload.filePath));
+  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.readFileChunk, (_event, payload: { filePath: string; offset: number; length: number }) =>
+    service.readFileChunk(payload.filePath, payload.offset, payload.length));
+  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.openWriteFile, (_event, payload: { dirPath: string; fileName: string; append?: boolean }) =>
+    service.openWriteFile(payload.dirPath, payload.fileName, { append: payload.append }));
+  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.appendWriteFile, (_event, payload: { streamId: string; data: ArrayBuffer | ArrayBufferView }) =>
+    service.appendWriteFile(payload.streamId, payload.data));
+  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.closeWriteFile, (_event, payload: { streamId: string }) =>
+    service.closeWriteFile(payload.streamId));
+  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.abortWriteFile, (_event, payload: { streamId: string }) =>
+    service.abortWriteFile(payload.streamId));
   ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.mkdir, (_event, payload: { dirPath: string }) =>
     service.mkdir(payload.dirPath));
   ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.getDownloadDir, () => service.getDownloadDir());
-  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.selectDirectory, async () => {
-return (!options.showOpenDialog) ? (() => {
-      return {
+  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.selectDirectory, async () => (!options.showOpenDialog) ? ({
         ok: false,
         error: 'Directory selection is unavailable',
-      } satisfies MacLocalDirectorySelectResult;
-    })() : (async () => {
+      } satisfies MacLocalDirectorySelectResult) : (async () => {
 const result = await options.showOpenDialog!({
       properties: ['openDirectory', 'createDirectory'],
     });
-return (result.canceled || !result.filePaths[0]) ? (() => {
-      return {
+return (result.canceled || !result.filePaths[0]) ? ({
         ok: false,
         canceled: true,
         error: 'Directory selection canceled',
-      } satisfies MacLocalDirectorySelectResult;
-    })() : (async () => {
-return {
+      } satisfies MacLocalDirectorySelectResult) : (async () => ({
       ok: true,
       path: path.resolve(result.filePaths[0]),
-    } satisfies MacLocalDirectorySelectResult;
-})();
-})();
-});
+    } satisfies MacLocalDirectorySelectResult))();
+})());
 }
 

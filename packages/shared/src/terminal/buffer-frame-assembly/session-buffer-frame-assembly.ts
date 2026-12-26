@@ -1,4 +1,3 @@
-// @policy-table
 import type { TerminalBufferPayload } from '../../connection/types';
 import { evalTerminalWasm } from '../zterm-terminal-wasm';
 import type {
@@ -123,7 +122,9 @@ type FrameExpireOutcomeWasm =
 
 interface FrameAssembleRequestWasm {
   current: FrameStateSummaryWasm | null;
-  payload: TerminalBufferPayload;
+  payload?: TerminalBufferPayload;
+  payloadSummary: Record<string, unknown>;
+  payloadLineIndices: readonly unknown[];
   previousChunk: TerminalBufferPayload | null;
   payloadBytes: number;
   receivedAt: number;
@@ -134,18 +135,65 @@ interface FrameExpireRequestWasm {
   receivedAt: number;
 }
 
-const payloadEncoder = new TextEncoder();
-
 function requireReceivedAt(value: number) {
-return (!Number.isSafeInteger(value) || value < 0) ? (() => {
-    throw new TypeError('buffer frame assembly receivedAt must be a non-negative safe integer');
-  })() : (() => {
+if ((!Number.isSafeInteger(value) || value < 0)) throw new TypeError('buffer frame assembly receivedAt must be a non-negative safe integer');
 return value;
-})();
 }
 
-function measurePayloadBytes(payload: TerminalBufferPayload) {
-  return payloadEncoder.encode(JSON.stringify(payload)).byteLength;
+function utf8ByteLength(text: string): number {
+  let bytes = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const codePoint = text.charCodeAt(index);
+    if (codePoint < 0x80) {
+      bytes += 1;
+    } else if (codePoint < 0x800) {
+      bytes += 2;
+    } else if (codePoint >= 0xd800 && codePoint <= 0xdbff && index + 1 < text.length) {
+      const next = text.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        index += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+function measurePayloadBytes(payload: TerminalBufferPayload): number {
+  let bytes = 256;
+  const lines = Array.isArray(payload.lines) ? payload.lines : [];
+  for (const line of lines) {
+    const record = line as unknown as Record<string, unknown>;
+    if (typeof record.t === 'string') {
+      bytes += utf8ByteLength(record.t) + 24;
+      const spans = record.s;
+      if (Array.isArray(spans)) bytes += spans.length * 16;
+    } else if (Array.isArray(record.cells)) {
+      bytes += record.cells.length * 32 + 24;
+    } else {
+      bytes += 16;
+    }
+  }
+  return bytes;
+}
+
+function collectPayloadLineIndices(payload: TerminalBufferPayload): readonly unknown[] {
+  const lines = Array.isArray(payload.lines) ? payload.lines : [];
+  const indices: unknown[] = [];
+  for (const line of lines) {
+    const record = line as unknown as Record<string, unknown>;
+    if (record === null || typeof record !== 'object') {
+      indices.push(null);
+      continue;
+    }
+    const index = record.i !== undefined ? record.i : record.index;
+    indices.push(index === undefined ? null : index);
+  }
+  return indices;
 }
 
 function projectChunkPayload(payload: TerminalBufferPayload): Record<string, unknown> {
@@ -155,6 +203,7 @@ function projectChunkPayload(payload: TerminalBufferPayload): Record<string, unk
     revision: payload.revision,
     frameStartIndex: payload.frameStartIndex,
     frameEndIndex: payload.frameEndIndex,
+    frameChunkIndex: payload.frameChunkIndex,
     frameChunkCount: payload.frameChunkCount,
     generatedAt: payload.generatedAt,
     requestSentAt: payload.requestSentAt,
@@ -323,10 +372,13 @@ export function assembleBufferSyncFrameChunk(
   receivedAt: number,
 ): BufferFrameAssemblyResult {
   const now = requireReceivedAt(receivedAt);
+  const previousChunk = current?.chunks.get(payload.frameChunkIndex as number) ?? null;
   const request: FrameAssembleRequestWasm = {
     current: current ? summarizeState(current) : null,
-    payload,
-    previousChunk: current?.chunks.get(payload.frameChunkIndex as number) ?? null,
+    payload: previousChunk ? payload : undefined,
+    payloadSummary: projectChunkPayload(payload),
+    payloadLineIndices: collectPayloadLineIndices(payload),
+    previousChunk,
     payloadBytes: measurePayloadBytes(payload),
     receivedAt: now,
   };

@@ -88,7 +88,8 @@
         "src/lib/session-attachment-store.ts",
         "src/lib/terminal-mouse-wheel-sgr.ts",
         "src/lib/terminal-viewport-metrics.ts",
-        "src/plugins/"
+        "src/plugins/",
+        "src/lib/image-viewer-touch-table.tables.generated.ts"
       ]
     },
     {
@@ -515,7 +516,22 @@
         "src/pages/",
         "src/components/hub/",
         "src/lib/clipboard-hub-sync-client.ts",
-        "src/live-tui-runtime-chips.ts"
+        "src/live-tui-runtime-chips.ts",
+        "src/live-tui-runtime-chips.tables.generated.ts",
+        "src/hooks/useWorkspaceEditor.tables.generated.ts",
+        "src/hooks/useWorkspaceBook.tables.generated.ts",
+        "src/lib/workspace-persistence.tables.generated.ts",
+        "src/lib/workspace-composition.tables.generated.ts",
+        "src/pages/WorkspaceFloatingWindowOverlay.tables.generated.ts",
+        "src/pages/terminal-keyboard-viewport-policy.tables.generated.ts",
+        "src/pages/floating-live-mirror-policy.tables.generated.ts",
+        "src/pages/file-hub-drawer-policy.tables.generated.ts",
+        "src/pages/WorkspaceLayoutEditor.tables.generated.ts",
+        "src/pages/WorkspaceLayoutLibrary.tables.generated.ts",
+        "src/pages/WorkspaceStreamPane.tables.generated.ts",
+        "src/pages/terminal-page-policy.tables.generated.ts",
+        "src/pages/settings-page-policy.tables.generated.ts",
+        "src/pages/workspace-tab-label.tables.generated.ts"
       ]
     },
     {
@@ -771,7 +787,8 @@
       ],
       "status": "active",
       "owned_paths": [
-        "src/lib/control-center/"
+        "src/lib/control-center/",
+        "src/lib/control-center/client-control-center.tables.generated.ts"
       ]
     },
     {
@@ -896,7 +913,12 @@
         "src/pages/connections-page-policy.ts",
         "src/pages/connections-page-helpers.tsx",
         "src/pages/useConnectionsHostHealthProbe.ts",
-        "src/pages/workspace-stream-target.ts"
+        "src/pages/workspace-stream-target.ts",
+        "src/components/tmux/tmux-session-picker-policy.tables.generated.ts",
+        "src/pages/ConnectionsWorkspacePickerSection.tables.generated.ts",
+        "src/pages/workspace-stream-target.tables.generated.ts",
+        "src/pages/connections-page-helpers.tables.generated.ts",
+        "src/pages/connections-page-policy.tables.generated.ts"
       ]
     },
     {
@@ -971,7 +993,9 @@
         "src/contexts/session-context-transport-orchestration-runtime.test.ts",
         "src/contexts/session-transport-mux-chips.ts",
         "src/lib/foreground-resume-telemetry.ts",
-        "src/lib/foreground-resume-telemetry.test.ts"
+        "src/lib/foreground-resume-telemetry.test.ts",
+        "src/contexts/session-transport-mux-chips.tables.generated.ts",
+        "src/lib/foreground-resume-telemetry.tables.generated.ts"
       ]
     },
     {
@@ -1064,7 +1088,12 @@
         "src/lib/session-open-helpers.ts",
         "src/hooks/session-open-action-chips.ts",
         "src/contexts/session-lifecycle-policy-chips.ts",
-        "src/contexts/session-transport-orchestration-chips.ts"
+        "src/contexts/session-transport-orchestration-chips.ts",
+        "src/contexts/session-transport-orchestration-chips.tables.generated.ts",
+        "src/contexts/session-transport-failure-chips.tables.generated.ts",
+        "src/contexts/session-lifecycle-policy-chips.tables.generated.ts",
+        "src/hooks/session-history-storage-chips.tables.generated.ts",
+        "src/hooks/session-open-action-chips.tables.generated.ts"
       ]
     },
     {
@@ -1268,7 +1297,10 @@
         "src/contexts/session-visible-range-helpers.ts",
         "src/lib/session-head-store.ts",
         "src/lib/session-tail-refresh-store.ts",
-        "src/contexts/session-buffer-helpers-chips.ts"
+        "src/contexts/session-buffer-helpers-chips.ts",
+        "src/contexts/session-buffer-sync-chips.tables.generated.ts",
+        "src/contexts/session-buffer-helpers-chips.tables.generated.ts",
+        "src/lib/session-tail-refresh-store.tables.generated.ts"
       ]
     },
     {
@@ -1368,7 +1400,8 @@
         "src/components/terminal/VisibleRow.tsx",
         "src/components/terminal-view-policy.ts",
         "src/components/useMirrorFixedZoomPan.ts",
-        "src/lib/terminal-mirror-fixed-pan-storage.ts"
+        "src/lib/terminal-mirror-fixed-pan-storage.ts",
+        "src/components/terminal-view-policy.tables.generated.ts"
       ]
     },
     {
@@ -1492,7 +1525,8 @@
         "native/android/app/src/main/java/com/zterm/android/PickedImageUriPlugin.java",
         "src/lib/terminal-quickbar-logic.ts",
         "src/lib/terminal-quickbar-storage.ts",
-        "src/components/terminal/terminal-quickbar-policy.ts"
+        "src/components/terminal/terminal-quickbar-policy.ts",
+        "src/components/terminal/terminal-quickbar-policy.tables.generated.ts"
       ]
     },
     {
@@ -1725,6 +1759,7 @@
         "src/components/terminal/useRemoteWindowFrozenFrame.ts",
         "src/components/terminal/useRemoteWindowOverlayInput.ts",
         "src/components/terminal/useRemoteWindowGamepad.ts",
+        "src/components/terminal/useDraggableFloatingPanel.ts",
         "src/components/terminal/useStreamCornerDrag.ts",
         "src/components/terminal/useRemoteWindowPlayback.test.tsx",
         "src/components/terminal/useRemoteWindowCompositeCanvas.ts",
@@ -1760,7 +1795,29 @@
         "src/components/terminal/AndroidEmulatorChromeBar.tsx",
         "src/components/terminal/AndroidEmulatorChromeBar.test.tsx",
         "src/components/terminal/RemoteWindowHostUnlockCard.test.tsx",
-        "src/lib/floating-live-surface-registry.ts"
+        "src/lib/floating-live-surface-registry.ts",
+        "src/contexts/session-remote-window-chips.tables.generated.ts",
+        "src/components/terminal/remote-window-bottom-docks-policy.tables.generated.ts",
+        "src/components/terminal/remote-window-surface-input-policy.tables.generated.ts",
+        "src/components/terminal/useRemoteWindowPlayback.tables.generated.ts",
+        "src/components/terminal/RemoteWindowBottomDocks.tables.generated.ts",
+        "src/components/terminal/remote-window-overlay-geometry.tables.generated.ts",
+        "src/components/terminal/four-corner-menu-policy.tables.generated.ts",
+        "src/components/terminal/useRemoteWindowViewport.tables.generated.ts",
+        "src/components/terminal/remote-window-stream-starter-chips.tables.generated.ts",
+        "src/components/terminal/useRemoteWindowControlMessages.tables.generated.ts",
+        "src/components/terminal/remote-window-recovery-state.tables.generated.ts",
+        "src/components/terminal/WorkspaceControls.tables.generated.ts",
+        "src/components/terminal/RemoteWindowVirtualControlsOverlay.tables.generated.ts",
+        "src/components/terminal/remote-window-overlay-projection-policy.tables.generated.ts",
+        "src/components/terminal/remote-window-overlay-helpers.tables.generated.ts",
+        "src/components/terminal/remote-window-network-route-policy.tables.generated.ts",
+        "src/lib/remote-window-receiver-plan-chips.tables.generated.ts",
+        "src/lib/remote-window-message-chips.tables.generated.ts",
+        "src/lib/remote-window-video-quality-chips.tables.generated.ts",
+        "src/lib/harmony-drop-bridge.tables.generated.ts",
+        "src/lib/remote-window-touch-pair-runtime.tables.generated.ts",
+        "src/lib/remote-window-overlay-chips.tables.generated.ts"
       ]
     },
     {
@@ -1840,7 +1897,11 @@
         "src/lib/file-transfer-session-chips.ts",
         "src/components/terminal/file-transfer-sheet-policy.ts",
         "src/contexts/session-transfer-chips.ts",
-        "src/lib/remote-screenshot-preview-chips.ts"
+        "src/lib/remote-screenshot-preview-chips.ts",
+        "src/contexts/session-context-transfer-runtime.tables.generated.ts",
+        "src/contexts/session-transfer-chips.tables.generated.ts",
+        "src/components/terminal/file-transfer-sheet-policy.tables.generated.ts",
+        "src/lib/file-transfer-session-chips.tables.generated.ts"
       ]
     },
     {
@@ -1896,7 +1957,8 @@
         "src/lib/app-update.ts",
         "src/lib/config-export.ts",
         "src/lib/plugin-settings-update/",
-        "src/lib/app-update-chips.ts"
+        "src/lib/app-update-chips.ts",
+        "src/lib/app-update-chips.tables.generated.ts"
       ]
     },
     {
@@ -2326,7 +2388,9 @@
       ],
       "status": "active",
       "owned_paths": [
-        "src/traversal-relay/"
+        "src/traversal-relay/",
+        "src/traversal-relay/relay-server-chips.tables.generated.ts",
+        "src/traversal-relay/relay-store-chips.tables.generated.ts"
       ]
     },
     {

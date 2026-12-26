@@ -1,4 +1,3 @@
-// @policy-table
 import {
   type ImagePasteWaiterRuntime,
   ensureSessionReadyForPasteRuntime,
@@ -104,19 +103,13 @@ export function buildPhase4RemoteWindowCatalogWindows(
   const windows: Array<{ id: string }> = [];
   const pushTarget = (candidate: RemoteWindowStreamTargetManifest) => {
 const id = candidate.streamTargetId;
-return (!id || seen.has(id)) ? (() => {
-      return;
-    })() : (() => {
+if ((!id || seen.has(id))) return undefined;
 seen.add(id);
 windows.push({ id });
-})();
+return undefined;
 };
   pushTarget(target);
-  ((selectedTargets) ? (() => {
-    for (const item of selectedTargets) {
-      pushTarget(item);
-    }
-  })() : undefined);
+    if ((selectedTargets)) for (const item of selectedTargets) pushTarget(item);
   return windows;
 }
 
@@ -174,8 +167,7 @@ export function createSessionInteractionRuntime(options: {
   const ensureSessionReadyForPaste = async (
     sessionId: string,
     timeoutMs = options.imagePasteReadyTimeoutMs,
-  ) => {
-    return ensureSessionReadyForPasteRuntime({
+  ) => ensureSessionReadyForPasteRuntime({
       sessionId,
       timeoutMs,
       sessions: options.refs.stateRef.current.sessions,
@@ -197,14 +189,12 @@ export function createSessionInteractionRuntime(options: {
         })
         : undefined,
     });
-  };
 
   const sendImagePaste = async (
     sessionId: string,
     file: File,
     pasteOptions?: { pasteTarget?: PasteImageStartPayload['pasteTarget']; clipboardOnly?: boolean },
-  ) => {
-    return sendImagePasteRuntime({
+  ) => sendImagePasteRuntime({
       sessionId,
       file,
       clipboardOnly: pasteOptions?.clipboardOnly,
@@ -217,14 +207,12 @@ export function createSessionInteractionRuntime(options: {
       subscribeFileTransferMessages: options.refs.fileTransferMessageRuntimeRef.current.subscribe,
       sendSocketPayload: options.sendSocketPayload,
     });
-  };
 
   const sendFileAttach = async (
     sessionId: string,
     file: File,
     attachOptions?: { pasteTarget?: AttachFileStartPayload['pasteTarget'] },
-  ) => {
-    return sendFileAttachRuntime({
+  ) => sendFileAttachRuntime({
       sessionId,
       file,
       sessions: options.refs.stateRef.current.sessions,
@@ -232,14 +220,12 @@ export function createSessionInteractionRuntime(options: {
       ensureSessionReadyForPaste,
       sendSocketPayload: options.sendSocketPayload,
     });
-  };
 
   const requestRemoteScreenshot = async (
     sessionId: string,
     onProgress?: (progress: RemoteScreenshotStatusPayload) => void,
     request?: Omit<RemoteScreenshotRequestPayload, 'requestId'>,
-  ) => {
-    return requestRemoteScreenshotRuntime({
+  ) => requestRemoteScreenshotRuntime({
       sessionId,
       onProgress,
       request,
@@ -247,7 +233,6 @@ export function createSessionInteractionRuntime(options: {
       remoteScreenshotRuntime: options.refs.remoteScreenshotRuntimeRef.current,
       sendSocketPayload: options.sendSocketPayload,
     });
-  };
 
   const requestRemoteClipboardText = (sessionId: string) => requestRemoteClipboardTextRuntime({
     sessionId, daemonConnection, sessions: options.refs.stateRef.current.sessions,
@@ -257,15 +242,13 @@ export function createSessionInteractionRuntime(options: {
 
   const requestRemoteWindowTargets = async (
     sessionId: string,
-  ) => {
-    return requestRemoteWindowTargetsRuntime({
+  ) => requestRemoteWindowTargetsRuntime({
       sessionId,
       sessions: options.refs.stateRef.current.sessions,
       daemonConnection,
       remoteWindowMessageRuntime: options.refs.remoteWindowMessageRuntimeRef.current,
       sendSocketPayload: options.sendSocketPayload,
     });
-  };
 
   const requestRemoteWindowStreamStart = async (
     sessionId: string,
@@ -286,7 +269,7 @@ export function createSessionInteractionRuntime(options: {
       networkPriorityPreference?: 'lan' | 'wan';
     },
   ) => {
-    for (let __policyOnce1 = (isDagpipeNativeCapable()) ? 1 : 0; __policyOnce1-- > 0;) {
+    if ((isDagpipeNativeCapable())) {
       const remoteWindowGate = await runDagpipePhase4RemoteWindow({
         execution_id: 'client-remote-window-stream-start',
         attempt_id: '1',
@@ -312,9 +295,7 @@ export function createSessionInteractionRuntime(options: {
           },
         },
       });
-      ((!remoteWindowGate.ok) ? (() => {
-        throw new Error(`DAGpipe remote window gate rejected: ${remoteWindowGate.error}`);
-      })() : undefined);
+            if ((!remoteWindowGate.ok)) throw new Error(`DAGpipe remote window gate rejected: ${remoteWindowGate.error}`);
     }
     return requestRemoteWindowStreamStartRuntime({
       sessionId,
@@ -343,8 +324,7 @@ export function createSessionInteractionRuntime(options: {
   const updateRemoteWindowStreamQuality = (
     sessionId: string,
     payload: Omit<RemoteWindowStreamQualityRequestPayload, 'requestId'>,
-  ) => {
-    return updateRemoteWindowStreamQualityRuntime({
+  ) => updateRemoteWindowStreamQualityRuntime({
       sessionId,
       payload,
       sessions: options.refs.stateRef.current.sessions,
@@ -352,7 +332,6 @@ export function createSessionInteractionRuntime(options: {
       remoteWindowMessageRuntime: options.refs.remoteWindowMessageRuntimeRef.current,
       sendSocketPayload: options.sendSocketPayload,
     });
-  };
 
   const updateRemoteWindowFocus = (
     sessionId: string,
@@ -360,8 +339,7 @@ export function createSessionInteractionRuntime(options: {
     target: RemoteWindowStreamTargetManifest,
     revision?: number,
     confirmWorkspaceFocus?: boolean,
-  ) => {
-    return updateRemoteWindowFocusRuntime({
+  ) => updateRemoteWindowFocusRuntime({
       sessionId,
       streamId,
       revision,
@@ -372,7 +350,6 @@ export function createSessionInteractionRuntime(options: {
       remoteWindowMessageRuntime: options.refs.remoteWindowMessageRuntimeRef.current,
       sendSocketPayload: options.sendSocketPayload,
     });
-  };
 
   const setRemoteWindowBrowserUserAgent = (
     sessionId: string,
@@ -388,8 +365,7 @@ export function createSessionInteractionRuntime(options: {
     sendSocketPayload: options.sendSocketPayload,
   });
 
-  const stopRemoteWindowStream = (sessionId: string, streamId: string) => {
-    return stopRemoteWindowStreamRuntime({
+  const stopRemoteWindowStream = (sessionId: string, streamId: string) => stopRemoteWindowStreamRuntime({
       sessionId,
       streamId,
       sessions: options.refs.stateRef.current.sessions,
@@ -398,10 +374,8 @@ export function createSessionInteractionRuntime(options: {
       remoteWindowReceiverRuntime: options.refs.remoteWindowReceiverRuntimeRef.current,
       sendSocketPayload: options.sendSocketPayload,
     });
-  };
 
-  const closeRemoteWindowStream = (sessionId: string, streamId: string, targetId: string) => {
-    return closeRemoteWindowStreamRuntime({
+  const closeRemoteWindowStream = (sessionId: string, streamId: string, targetId: string) => closeRemoteWindowStreamRuntime({
       sessionId,
       streamId,
       targetId,
@@ -410,13 +384,11 @@ export function createSessionInteractionRuntime(options: {
       remoteWindowMessageRuntime: options.refs.remoteWindowMessageRuntimeRef.current,
       sendSocketPayload: options.sendSocketPayload,
     });
-  };
 
   const launchRemoteWindowTarget = (
     sessionId: string,
     request: Omit<import('../lib/types').RemoteWindowLaunchRequestPayload, 'requestId' | 'sessionId'>,
-  ) => {
-    return launchRemoteWindowTargetRuntime({
+  ) => launchRemoteWindowTargetRuntime({
       sessionId,
       request,
       sessions: options.refs.stateRef.current.sessions,
@@ -424,13 +396,11 @@ export function createSessionInteractionRuntime(options: {
       remoteWindowMessageRuntime: options.refs.remoteWindowMessageRuntimeRef.current,
       sendSocketPayload: options.sendSocketPayload,
     });
-  };
 
   const unlockRemoteWindowHost = (
     sessionId: string,
     request: Omit<RemoteWindowUnlockRequestPayload, 'requestId'>,
-  ) => {
-    return requestRemoteWindowHostUnlockRuntime({
+  ) => requestRemoteWindowHostUnlockRuntime({
       sessionId,
       request,
       sessions: options.refs.stateRef.current.sessions,
@@ -438,13 +408,11 @@ export function createSessionInteractionRuntime(options: {
       remoteWindowMessageRuntime: options.refs.remoteWindowMessageRuntimeRef.current,
       sendSocketPayload: options.sendSocketPayload,
     });
-  };
 
   const sendRemoteWindowInput = (
     sessionId: string,
     payload: Omit<RemoteWindowInputEventPayload, 'requestId'>,
-  ): string => {
-    return sendRemoteWindowInputRuntime({
+  ): string => sendRemoteWindowInputRuntime({
       sessionId,
       payload,
       sessions: options.refs.stateRef.current.sessions,
@@ -453,13 +421,11 @@ export function createSessionInteractionRuntime(options: {
       remoteWindowReceiverRuntime: options.refs.remoteWindowReceiverRuntimeRef.current,
       sendSocketPayload: options.sendSocketPayload,
     });
-  };
 
   const resizeRemoteWindowTarget = (
     sessionId: string,
     payload: Omit<RemoteWindowInputEventPayload, 'requestId'>,
-  ): string => {
-    return resizeRemoteWindowTargetRuntime({
+  ): string => resizeRemoteWindowTargetRuntime({
       sessionId,
       payload,
       sessions: options.refs.stateRef.current.sessions,
@@ -468,7 +434,6 @@ export function createSessionInteractionRuntime(options: {
       remoteWindowReceiverRuntime: options.refs.remoteWindowReceiverRuntimeRef.current,
       sendSocketPayload: options.sendSocketPayload,
     });
-  };
 
   return {
     sendInput,

@@ -1,4 +1,5 @@
 //! Pure VideoToolbox/Mac capture policy tables and resolvers.
+include!("generated/capture_vt_policy_tables.rs");
 use crate::capture_policy_chips;
 use pipeline_runtime::ontology::CompositeChip;
 
@@ -18,29 +19,6 @@ pub struct VtRateControlRuleRow {
 // - LAN (`is_lan_direct: true`): crisp low QP (28..38) and generous 250ms burst headroom.
 // - Non-LAN (`is_lan_direct: false`): strict 250ms anti-spike window + max_qp=51 so VideoToolbox
 //   never accumulates a 1.0s bit reservoir and dumps 160-208KB single frames onto WAN/Relay links.
-// @table:decisions id=zterm-capture-vt.vt_rate_control_rules object=VideoToolboxRateControlPolicy module=zterm-capture-vt
-pub const VT_RATE_CONTROL_RULES: &[VtRateControlRuleRow] = &[
-    // --- LAN Direct ---
-    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 30_000_000, max_bitrate_bps: None, game_mode: Some(true), burst_multiplier_pct: 160, max_qp: 28, max_burst_bytes: 4_000_000, op: "vt_rate_lan_ultra_game" },
-    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 30_000_000, max_bitrate_bps: None, game_mode: Some(false), burst_multiplier_pct: 150, max_qp: 28, max_burst_bytes: 4_000_000, op: "vt_rate_lan_ultra_standard" },
-    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 15_000_000, max_bitrate_bps: Some(30_000_000), game_mode: Some(true), burst_multiplier_pct: 155, max_qp: 32, max_burst_bytes: 2_000_000, op: "vt_rate_lan_high_game" },
-    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 15_000_000, max_bitrate_bps: Some(30_000_000), game_mode: Some(false), burst_multiplier_pct: 145, max_qp: 32, max_burst_bytes: 2_000_000, op: "vt_rate_lan_high_standard" },
-    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 8_000_000, max_bitrate_bps: Some(15_000_000), game_mode: Some(true), burst_multiplier_pct: 150, max_qp: 34, max_burst_bytes: 1_000_000, op: "vt_rate_lan_mid_high_game" },
-    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 8_000_000, max_bitrate_bps: Some(15_000_000), game_mode: Some(false), burst_multiplier_pct: 140, max_qp: 34, max_burst_bytes: 1_000_000, op: "vt_rate_lan_mid_high_standard" },
-    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 3_500_000, max_bitrate_bps: Some(8_000_000), game_mode: Some(true), burst_multiplier_pct: 145, max_qp: 36, max_burst_bytes: 550_000, op: "vt_rate_lan_mid_game" },
-    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 3_500_000, max_bitrate_bps: Some(8_000_000), game_mode: Some(false), burst_multiplier_pct: 135, max_qp: 36, max_burst_bytes: 550_000, op: "vt_rate_lan_mid_standard" },
-    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 0, max_bitrate_bps: Some(3_500_000), game_mode: None, burst_multiplier_pct: 135, max_qp: 38, max_burst_bytes: 200_000, op: "vt_rate_lan_low" },
-    // --- Non-LAN (WAN / Tailscale / Relay) ---
-    // 0.25s DataRateLimits window + max_qp=51 prevents reservoir frame spikes on WAN/Relay links.
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 15_000_000, max_bitrate_bps: None, game_mode: Some(true), burst_multiplier_pct: 115, max_qp: 51, max_burst_bytes: 2_500_000, op: "vt_rate_wan_high_game" },
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 15_000_000, max_bitrate_bps: None, game_mode: Some(false), burst_multiplier_pct: 110, max_qp: 51, max_burst_bytes: 2_500_000, op: "vt_rate_wan_high_standard" },
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 8_000_000, max_bitrate_bps: Some(15_000_000), game_mode: Some(true), burst_multiplier_pct: 115, max_qp: 51, max_burst_bytes: 520_000, op: "vt_rate_wan_mid_high_game" },
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 8_000_000, max_bitrate_bps: Some(15_000_000), game_mode: Some(false), burst_multiplier_pct: 110, max_qp: 51, max_burst_bytes: 520_000, op: "vt_rate_wan_mid_high_standard" },
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 3_500_000, max_bitrate_bps: Some(8_000_000), game_mode: Some(true), burst_multiplier_pct: 115, max_qp: 51, max_burst_bytes: 260_000, op: "vt_rate_wan_mid_game" },
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 3_500_000, max_bitrate_bps: Some(8_000_000), game_mode: Some(false), burst_multiplier_pct: 110, max_qp: 51, max_burst_bytes: 260_000, op: "vt_rate_wan_mid_standard" },
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 1_500_000, max_bitrate_bps: Some(3_500_000), game_mode: None, burst_multiplier_pct: 110, max_qp: 51, max_burst_bytes: 120_000, op: "vt_rate_wan_low" },
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 0, max_bitrate_bps: Some(1_500_000), game_mode: None, burst_multiplier_pct: 110, max_qp: 51, max_burst_bytes: 55_000, op: "vt_rate_wan_floor" },
-];
 
 pub fn resolve_vt_rate_control_plan(
     bitrate_bps: u32,
@@ -77,24 +55,6 @@ pub struct VtFpsCompensationRule {
 
 // (valid_fps, target_below_ceiling) -> VTCompressionSessionEncodeFrame already receives real PTS/duration,
 // so AverageBitRate must NEVER be inflated above the QoS bitrate budget.
-// @table:decisions id=zterm-capture-vt.vt_fps_compensation_rules object=VideoToolboxRateControlPolicy module=zterm-capture-vt
-pub const VT_FPS_COMPENSATION_RULES: &[VtFpsCompensationRule] = &[
-    VtFpsCompensationRule {
-        valid_fps: false,
-        target_below_ceiling: None,
-        action: VtFpsCompensationAction::PassThrough,
-    },
-    VtFpsCompensationRule {
-        valid_fps: true,
-        target_below_ceiling: Some(false),
-        action: VtFpsCompensationAction::PassThrough,
-    },
-    VtFpsCompensationRule {
-        valid_fps: true,
-        target_below_ceiling: Some(true),
-        action: VtFpsCompensationAction::PassThrough,
-    },
-];
 
 /// Resolves VideoToolbox `AverageBitRate` without inflating it above the QoS target budget,
 /// because `VTCompressionSessionEncodeFrame` already supplies exact presentation timestamps and durations.
@@ -125,29 +85,6 @@ pub struct MacDisplayWakeDecisionSpecRow {
     pub op: MacDisplayWakeApprovedAction,
 }
 
-// @table:decisions object=MacDisplayCaptureWakePolicy module=zterm-capture-vt
-pub const MAC_DISPLAY_CAPTURE_WAKE_DECISION_SPEC: &[MacDisplayWakeDecisionSpecRow] = &[
-    MacDisplayWakeDecisionSpecRow {
-        when: |f| !f.needs_window_only && f.display_present_and_awake,
-        op: MacDisplayWakeApprovedAction::OpenDisplayFilter,
-    },
-    MacDisplayWakeDecisionSpecRow {
-        when: |f| f.needs_window_only && f.window_present && f.host_display_awake,
-        op: MacDisplayWakeApprovedAction::OpenWindowFilter,
-    },
-    MacDisplayWakeDecisionSpecRow {
-        when: |f| f.attempt < f.max_wake_attempts,
-        op: MacDisplayWakeApprovedAction::WakeAndRetryShareableContent,
-    },
-    MacDisplayWakeDecisionSpecRow {
-        when: |f| !f.needs_explicit_display && f.window_present,
-        op: MacDisplayWakeApprovedAction::OpenHeadlessWindowFilter,
-    },
-    MacDisplayWakeDecisionSpecRow {
-        when: |_| true,
-        op: MacDisplayWakeApprovedAction::RejectUnavailableSource,
-    },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MacDisplayWakeDecisionFacts {
@@ -187,22 +124,6 @@ pub struct MacWindowCaptureFilterDecisionSpecRow {
     pub op: MacWindowCaptureFilterMode,
 }
 
-// @table:decisions object=MacWindowCaptureFilterPolicy module=zterm-capture-vt
-pub const MAC_WINDOW_CAPTURE_FILTER_DECISION_SPEC: &[MacWindowCaptureFilterDecisionSpecRow] = &[
-    MacWindowCaptureFilterDecisionSpecRow {
-        when: |f| {
-            f.window_on_screen
-                && f.display_available
-                && f.window_within_display
-                && f.display_awake
-        },
-        op: MacWindowCaptureFilterMode::DisplayIncludingWindow,
-    },
-    MacWindowCaptureFilterDecisionSpecRow {
-        when: |_| true,
-        op: MacWindowCaptureFilterMode::DesktopIndependentWindow,
-    },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MacWindowCaptureFilterFacts {

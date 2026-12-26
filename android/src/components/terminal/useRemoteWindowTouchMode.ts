@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useState } from 'react';
 import { resolveShellViewportProfile, type ShellDeviceFormFactor } from '../../lib/shell-skeleton/viewport-profile';
 import { isScreenOrientationSupported, ScreenOrientationPlugin } from '../../plugins/ScreenOrientationPlugin';
@@ -12,24 +11,19 @@ const TOUCH_POLICY = {
 export type SurfaceTouchMode = 'classic' | 'direct' | 'mouse' | 'adjust';
 
 export function useRemoteWindowTouchMode(inputMode: RemoteWindowInputMode, fullscreen: boolean, streamId: string | null) {
-  const [device, setDevice] = useState<ShellDeviceFormFactor | 'pending' | 'error'>(() => {
-return (isScreenOrientationSupported()) ? (() => { return 'pending' as const; })() : (() => {
-return resolveShellViewportProfile({
+  const [device, setDevice] = useState<ShellDeviceFormFactor | 'pending' | 'error'>(() => (isScreenOrientationSupported()) ? ('pending' as const) : (resolveShellViewportProfile({
       widthPx: window.screen.width, heightPx: window.screen.height,
-    }).formFactor;
-})();
-});
+    }).formFactor));
   useEffect(() => {
-return (device !== 'pending') ? (() => { return; })() : (() => {
+if ((device !== 'pending')) return undefined;
 let active = true;
 void ScreenOrientationPlugin.getDeviceFormFactor().then(({ formFactor }) => {
-      ((active) ? (() => { setDevice(formFactor); })() : undefined);
+            if ((active)) setDevice(formFactor);
     }, (error) => {
       console.error('Android screen classification failed', error);
-      ((active) ? (() => { setDevice('error'); })() : undefined);
+            if ((active)) setDevice('error');
     });
 return () => { active = false; };
-})();
 }, [device]);
 
   const [picture, setPicture] = useState<'operate' | 'adjust' | 'unsupported'>('operate');

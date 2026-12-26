@@ -1,4 +1,3 @@
-// @policy-table
 import {
   errorControlOutcome,
   okControlOutcome,
@@ -35,12 +34,10 @@ export class PluginHostControlNode {
     >
   > {
 const reason = readDisposeReason(command.params);
-return (reason === null) ? (() => {
-      return errorControlOutcome({
+return (reason === null) ? (errorControlOutcome({
         code: 'invalid_reason',
         message: 'plugin-host.dispose reason must be a non-empty string',
-      });
-    })() : (async () => {
+      })) : (async () => {
 try {
       await this.pluginHost.disposeAll(reason);
     } catch (error) {
@@ -55,10 +52,7 @@ return okControlOutcome({ disposed: true, reason });
 }
 
 function readDisposeReason(params: unknown): string | null {
-return (typeof params !== 'object' || params === null) ? (() => {
-    return null;
-  })() : (() => {
+if ((typeof params !== 'object' || params === null)) return null;
 const reason = (params as { reason?: unknown }).reason;
 return typeof reason === 'string' && reason.trim().length > 0 ? reason : null;
-})();
 }

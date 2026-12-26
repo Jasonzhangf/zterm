@@ -1,4 +1,3 @@
-// @policy-table
 import { selectWorkspaceFocus } from '@zterm/shared/workspace/workspace-focus';
 import type { PersistedOpenTab, Session } from './types';
 import {
@@ -36,7 +35,7 @@ export function dedupePersistedOpenTabs(tabs: PersistedOpenTab[]) {
   __policyT1: for (const tab of tabs) {
     const existingIndex = deduped.findIndex((item) => item.sessionId === tab.sessionId);
     const existing = existingIndex >= 0 ? deduped[existingIndex]! : null;
-    for (let __policyOnce1 = (!existing) ? 1 : 0; __policyOnce1-- > 0;) {
+    if ((!existing)) {
       deduped.push(tab);
       continue __policyT1;
     }
@@ -53,15 +52,12 @@ export function openTabIntentStatesEqual(
   left: OpenTabIntentState,
   right: OpenTabIntentState,
 ) {
-return (left.activeSessionId !== right.activeSessionId) ? (() => {
-    return false;
-  })() : (left.tabs.length !== right.tabs.length) ? (() => {
-    return false;
-  })() : (() => {
+if ((left.activeSessionId !== right.activeSessionId)) return false;
+if ((left.tabs.length !== right.tabs.length)) return false;
 for (let index = 0; index < left.tabs.length; index += 1) {
     const leftTab = left.tabs[index]!;
     const rightTab = right.tabs[index]!;
-    for (let __policyOnce2 = (leftTab.sessionId !== rightTab.sessionId
+    if ((leftTab.sessionId !== rightTab.sessionId
       || leftTab.hostId !== rightTab.hostId
       || leftTab.connectionName !== rightTab.connectionName
       || leftTab.bridgeHost !== rightTab.bridgeHost
@@ -73,12 +69,9 @@ for (let index = 0; index < left.tabs.length; index += 1) {
       || (leftTab.authToken || '') !== (rightTab.authToken || '')
       || (leftTab.autoCommand || '') !== (rightTab.autoCommand || '')
       || (leftTab.customName || '') !== (rightTab.customName || '')
-      || leftTab.createdAt !== rightTab.createdAt) ? 1 : 0; __policyOnce2-- > 0;) {
-      return false;
-    }
+      || leftTab.createdAt !== rightTab.createdAt)) return false;
   }
 return true;
-})();
 }
 
 export function normalizeOpenTabIntentState(
@@ -144,53 +137,38 @@ export function deriveRuntimeOpenTabSyncDecision(options: {
   closedSessionIds: ReadonlySet<string>;
   closedReuseKeys?: ReadonlySet<string>;
 }): RuntimeOpenTabSyncDecision {
-return (options.runtimeSessions.length === 0) ? (() => {
-    return { kind: 'noop' };
-  })() : (() => {
+if ((options.runtimeSessions.length === 0)) return { kind: 'noop' };
 const shouldBootstrapFromRuntime =
     !options.restoredTabsHandled
     && options.currentState.tabs.length === 0
     && !options.hasPersistedOpenTabsTruth;
-return (shouldBootstrapFromRuntime) ? (() => {
-    return {
+if ((shouldBootstrapFromRuntime)) return {
       kind: 'bootstrap',
       state: buildBootstrapOpenTabIntentStateFromSessions(
         options.runtimeSessions,
         options.runtimeActiveSessionId,
       ),
     };
-  })() : (options.currentState.tabs.length === 0 && options.hasPersistedOpenTabsTruth) ? (() => {
-    return { kind: 'noop' };
-  })() : (() => {
+if ((options.currentState.tabs.length === 0 && options.hasPersistedOpenTabsTruth)) return { kind: 'noop' };
 const runtimeMergedState = mergeRuntimeSessionsIntoOpenTabIntentState(
     options.currentState,
     options.runtimeSessions,
     options.closedSessionIds,
     options.closedReuseKeys,
   );
-return (runtimeMergedState !== options.currentState) ? (() => {
-    return {
+if ((runtimeMergedState !== options.currentState)) return {
       kind: 'merge',
       state: runtimeMergedState,
     };
-  })() : (options.restoredTabsHandled) ? (() => {
-    return { kind: 'noop' };
-  })() : (() => {
+if ((options.restoredTabsHandled)) return { kind: 'noop' };
 const requestedActiveSessionId = options.currentState.activeSessionId;
 const runtimeSessionIds = new Set(options.runtimeSessions.map((session) => session.id));
 return (requestedActiveSessionId
     && runtimeSessionIds.has(requestedActiveSessionId)
-    && options.runtimeActiveSessionId !== requestedActiveSessionId) ? (() => {
-    return {
+    && options.runtimeActiveSessionId !== requestedActiveSessionId) ? ({
       kind: 'switch',
       activeSessionId: requestedActiveSessionId,
-    };
-  })() : (() => {
-return { kind: 'noop' };
-})();
-})();
-})();
-})();
+    }) : ({ kind: 'noop' });
 }
 
 export function mergeRuntimeSessionsIntoOpenTabIntentState(
@@ -206,35 +184,23 @@ const nextTabs = [...currentState.tabs];
 let nextActiveSessionId = currentState.activeSessionId;
 let changed = false;
 __policyT2: for (const session of sessions) {
-    for (let __policyOnce3 = (closedSessionIds.has(session.id)) ? 1 : 0; __policyOnce3-- > 0;) {
-      continue __policyT2;
-    }
+    if ((closedSessionIds.has(session.id))) continue __policyT2;
 
     const runtimeTab = buildPersistedOpenTabFromSession(session);
     const runtimeReuseKeys = buildPersistedOpenTabReuseKeyVariantsFromSession(session);
-    for (let __policyOnce4 = (runtimeReuseKeys.some((key) => closedReuseKeys?.has(key))) ? 1 : 0; __policyOnce4-- > 0;) {
-      continue __policyT2;
-    }
+    if ((runtimeReuseKeys.some((key) => closedReuseKeys?.has(key)))) continue __policyT2;
     const existingIndex = nextTabs.findIndex((tab) => tab.sessionId === runtimeTab.sessionId);
 
-    for (let __policyOnce5 = (existingIndex >= 0) ? 1 : 0; __policyOnce5-- > 0;) {
-      continue __policyT2;
-    }
+    if ((existingIndex >= 0)) continue __policyT2;
 
-    for (let __policyOnce6 = (nextTabs.some((tab) => tab.sessionId === runtimeTab.sessionId)) ? 1 : 0; __policyOnce6-- > 0;) {
-      continue __policyT2;
-    }
+    if ((nextTabs.some((tab) => tab.sessionId === runtimeTab.sessionId))) continue __policyT2;
 
     // OPEN_TABS is explicit client truth once it exists.
     // Runtime sessions only refresh exact sessionId matches; semantic peers
     // must never merge, replace, append, or close an already-open tab.
     continue __policyT2;
   }
-return (!changed) ? (() => {
-    return currentState;
-  })() : (() => {
-return normalizeOpenTabIntentState(nextTabs, nextActiveSessionId);
-})();
+return (!changed) ? (currentState) : (normalizeOpenTabIntentState(nextTabs, nextActiveSessionId));
 }
 
 export function upsertOpenTabIntentSession(
@@ -264,14 +230,10 @@ export function upsertOpenTabIntentSession(
   let inserted = false;
   return normalizeOpenTabIntentState(
     currentState.tabs.flatMap((item) => {
-return (item.sessionId !== tab.sessionId) ? (() => {
-        return [item];
-      })() : (inserted) ? (() => {
-        return [];
-      })() : (() => {
+if ((item.sessionId !== tab.sessionId)) return [item];
+if ((inserted)) return [];
 inserted = true;
 return [nextTab];
-})();
 }).concat(inserted ? [] : [nextTab]),
     requestedActiveSessionId,
   );
@@ -290,15 +252,12 @@ export function moveOpenTabIntentSession(
   toIndex: number,
 ): OpenTabIntentState {
 const currentIndex = currentState.tabs.findIndex((tab) => tab.sessionId === sessionId);
-return (currentIndex < 0) ? (() => {
-    return currentState;
-  })() : (() => {
+if ((currentIndex < 0)) return currentState;
 const nextTabs = [...currentState.tabs];
 const [moved] = nextTabs.splice(currentIndex, 1);
 const nextIndex = Math.max(0, Math.min(toIndex, nextTabs.length));
 nextTabs.splice(nextIndex, 0, moved);
 return normalizeOpenTabIntentState(nextTabs, currentState.activeSessionId);
-})();
 }
 
 export function renameOpenTabIntentSession(
@@ -424,9 +383,7 @@ export function resolveRestoredOpenTabIntentState(
   currentState: OpenTabIntentState,
   restoredSessionIdRemap: ReadonlyMap<string, string>,
 ): OpenTabIntentState {
-return (restoredSessionIdRemap.size === 0) ? (() => {
-    return currentState;
-  })() : (() => {
+if ((restoredSessionIdRemap.size === 0)) return currentState;
 const resolvedTabs = currentState.tabs.map((tab) => {
     const remappedSessionId = restoredSessionIdRemap.get(tab.sessionId);
     return remappedSessionId
@@ -437,27 +394,22 @@ const resolvedActiveSessionId = currentState.activeSessionId
     ? (restoredSessionIdRemap.get(currentState.activeSessionId) || currentState.activeSessionId)
     : null;
 return normalizeOpenTabIntentState(resolvedTabs, resolvedActiveSessionId);
-})();
 }
 
 export function derivePersistedOpenTabRestorePlan(
   currentState: OpenTabIntentState,
 ): PersistedOpenTabRestorePlan {
-return (currentState.tabs.length === 0) ? (() => {
-    return {
+return (currentState.tabs.length === 0) ? ({
       kind: 'empty',
       tabs: [],
       activeSessionId: null,
-    };
-  })() : (() => {
-return {
+    }) : ({
     kind: 'restore',
     tabs: currentState.tabs,
     activeSessionId: selectWorkspaceFocus(
       currentState.tabs, (tab) => tab.sessionId, currentState.activeSessionId, 'restore',
     )?.sessionId || null,
-  };
-})();
+  });
 }
 
 export function resolveRequestedOpenTabActiveSessionId(

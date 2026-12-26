@@ -5,6 +5,7 @@
 //! `DaemonPasteImagePolicy` decision table evaluate through the shared
 //! `pipeline_runtime::operators` base operator library (`logic`, `lut`).
 
+include!("generated/paste_policy_tables.rs");
 use pipeline_runtime::operators::{logic, lut};
 use serde_json::Value;
 
@@ -15,49 +16,6 @@ pub struct PasteDecisionSpecRow {
     pub op: &'static str,
 }
 
-// @table:decisions object=DaemonPasteImagePolicy module=daemon-transfer
-pub const PASTE_IMAGE_DECISION_SPEC: &[PasteDecisionSpecRow] = &[
-    PasteDecisionSpecRow {
-        state: "validated_upload",
-        fact: "clipboard_only",
-        op: "copy_clipboard_only",
-    },
-    PasteDecisionSpecRow {
-        state: "validated_upload",
-        fact: "unsupported_paste_target",
-        op: "reject_unsupported_paste_target",
-    },
-    PasteDecisionSpecRow {
-        state: "validated_upload",
-        fact: "remote_window_missing_target",
-        op: "reject_missing_remote_target",
-    },
-    PasteDecisionSpecRow {
-        state: "validated_upload",
-        fact: "remote_window_media_unavailable",
-        op: "reject_media_unavailable",
-    },
-    PasteDecisionSpecRow {
-        state: "validated_upload",
-        fact: "remote_window_ready",
-        op: "paste_remote_window",
-    },
-    PasteDecisionSpecRow {
-        state: "validated_upload",
-        fact: "terminal_missing_session",
-        op: "reject_missing_session",
-    },
-    PasteDecisionSpecRow {
-        state: "validated_upload",
-        fact: "terminal_unknown_session",
-        op: "reject_unknown_session",
-    },
-    PasteDecisionSpecRow {
-        state: "validated_upload",
-        fact: "terminal_session_ready",
-        op: "paste_terminal_session",
-    },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PasteImageDecisionFacts {

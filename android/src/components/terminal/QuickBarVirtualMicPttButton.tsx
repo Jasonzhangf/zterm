@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { VirtualMicPttKey } from "@zterm/shared/protocol";
 import { AmbientButton } from "../ambient";
@@ -33,27 +32,24 @@ const [virtualMicPttKey, setVirtualMicPttKey] = useState<VirtualMicPttKey>(
 const pttHoldActiveRef = useRef(false);
 useEffect(() => {
 const unsub = subscribeVirtualMicPttKey((next) => setVirtualMicPttKey(next));
-return (typeof window === "undefined") ? (() => { return unsub; })() : (() => {
+if ((typeof window === "undefined")) return unsub;
 const syncKey = () => setVirtualMicPttKey(readStoredVirtualMicPttKey());
 window.addEventListener("storage", syncKey);
 return () => {
       unsub();
       window.removeEventListener("storage", syncKey);
     };
-})();
 }, []);
 const selectedPttKeyMeta = useMemo(
     () => getVirtualMicPttKeyMeta(virtualMicPttKey),
     [virtualMicPttKey],
   );
-return (!active) ? (() => {
-    return null;
-  })() : (() => {
+if ((!active)) return null;
 const releaseHold = () => {
-    ((pttHoldActiveRef.current) ? (() => {
+        if ((pttHoldActiveRef.current)) {
       pttHoldActiveRef.current = false;
       onStopPtt?.();
-    })() : undefined);
+    }
   };
 return (
     <div
@@ -77,12 +73,10 @@ return (
 event.preventDefault();
 event.stopPropagation();
 blurCurrentTarget(event.currentTarget);
-return (!supported) ? (() => {
-            return;
-          })() : (() => {
+if ((!supported)) return undefined;
 pttHoldActiveRef.current = true;
 onStartPtt?.(virtualMicPttKey);
-})();
+return undefined;
 }}
         onPointerUp={releaseHold}
         onPointerCancel={releaseHold}
@@ -114,5 +108,4 @@ onStartPtt?.(virtualMicPttKey);
       </AmbientButton>
     </div>
   );
-})();
 }

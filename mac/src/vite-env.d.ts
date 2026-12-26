@@ -74,18 +74,26 @@ declare global {
         getDisplayState?: () => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
         toggleCollapse?: () => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
         fitToDisplay?: () => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
+        snapHalf?: (side: 'left' | 'right') => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
+        autoFitTargets?: (payload: {
+          targetCount: number;
+          targetAspects: number[];
+        }) => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
         toggleFullScreen?: (
           fullScreen?: boolean,
         ) => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
         toggleFloating?: (
-          options?: { floating?: boolean; aspectRatio?: number; chromeHeight?: number },
+          options?: {
+            floating?: boolean;
+            aspectRatio?: number;
+            chromeHeight?: number;
+            preferredContentWidth?: number;
+            preferredContentHeight?: number;
+          },
         ) => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
         setFloatingAspectRatio?: (
           options: { aspectRatio: number; chromeHeight?: number },
         ) => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
-        setFloatingPortalAspectRatio?: (
-          options: { portalId: string; aspectRatio: number; chromeHeight?: number },
-        ) => Promise<{ ok: boolean; error?: string }>;
         setFloatingAlwaysOnTop?: (
           options: { alwaysOnTop: boolean },
         ) => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
@@ -127,6 +135,11 @@ declare global {
         readdir: (dirPath: string) => Promise<{ ok: boolean; path: string; entries: Array<{ name: string; type: 'file' | 'directory'; size: number; modified: number; modifiedMs?: number; path?: string }>; error?: string }>;
         saveFile: (dirPath: string, fileName: string, dataBase64: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
         readFile: (filePath: string) => Promise<{ ok: boolean; dataBase64: string; size: number; error?: string }>;
+        readFileChunk?: (filePath: string, offset: number, length: number) => Promise<{ ok: boolean; data: ArrayBuffer; bytesRead: number; eof: boolean; error?: string }>;
+        openWriteFile?: (dirPath: string, fileName: string, options?: { append?: boolean }) => Promise<{ ok: boolean; streamId?: string; path?: string; error?: string }>;
+        appendWriteFile?: (streamId: string, data: ArrayBuffer | Uint8Array) => Promise<{ ok: boolean; bytesWritten?: number; size?: number; error?: string }>;
+        closeWriteFile?: (streamId: string) => Promise<{ ok: boolean; path?: string; size?: number; error?: string }>;
+        abortWriteFile?: (streamId: string) => Promise<{ ok: boolean; error?: string }>;
         mkdir: (dirPath: string) => Promise<{ ok: boolean; error?: string }>;
         getDownloadDir: () => Promise<string>;
         selectDirectory: () => Promise<{ ok: boolean; path?: string; canceled?: boolean; error?: string }>;
@@ -153,6 +166,11 @@ declare global {
         readdir: (dirPath: string) => Promise<{ ok: boolean; path: string; entries: Array<{ name: string; type: 'file' | 'directory'; size: number; modified: number; modifiedMs: number; path: string }>; error?: string }>;
         saveFile: (dirPath: string, fileName: string, dataBase64: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
         readFile: (filePath: string) => Promise<{ ok: boolean; dataBase64: string; size: number; error?: string }>;
+        readFileChunk?: (filePath: string, offset: number, length: number) => Promise<{ ok: boolean; data: ArrayBuffer; bytesRead: number; eof: boolean; error?: string }>;
+        openWriteFile?: (dirPath: string, fileName: string, options?: { append?: boolean }) => Promise<{ ok: boolean; streamId?: string; path?: string; error?: string }>;
+        appendWriteFile?: (streamId: string, data: ArrayBuffer | Uint8Array) => Promise<{ ok: boolean; bytesWritten?: number; size?: number; error?: string }>;
+        closeWriteFile?: (streamId: string) => Promise<{ ok: boolean; path?: string; size?: number; error?: string }>;
+        abortWriteFile?: (streamId: string) => Promise<{ ok: boolean; error?: string }>;
         mkdir: (dirPath: string) => Promise<{ ok: boolean; error?: string }>;
         getDownloadDir: () => Promise<string>;
         selectDirectory: () => Promise<{ ok: boolean; path?: string; canceled?: boolean; error?: string }>;

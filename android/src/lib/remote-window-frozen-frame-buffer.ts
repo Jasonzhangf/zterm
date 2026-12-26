@@ -1,4 +1,3 @@
-// @policy-table
 /**
  * Headless last-decoded-frame retention buffer for Remote Window streaming (`client.remote_window_overlay`).
  * Preserves the latest verified frame per target key across transient WebRTC disconnects,
@@ -23,12 +22,10 @@ export interface FrozenFrameSourceRect {
 const DEFAULT_MAX_FROZEN_FRAME_ENTRIES = 4;
 
 function releaseFrozenFrameEntry(entry: FrozenFrameEntry | undefined): void {
-return (!entry?.canvas) ? (() => {
-    return;
-  })() : (() => {
+if ((!entry?.canvas)) return undefined;
 entry.canvas.width = 0;
 entry.canvas.height = 0;
-})();
+return undefined;
 }
 
 export class RemoteWindowFrozenFrameBuffer {
@@ -47,38 +44,30 @@ export class RemoteWindowFrozenFrameBuffer {
     nowMs = Date.now(),
     sourceRect?: FrozenFrameSourceRect | null,
   ): boolean {
-return (!targetKey || width <= 0 || height <= 0) ? (() => {
-      return false;
-    })() : (() => {
+if ((!targetKey || width <= 0 || height <= 0)) return false;
 const existing = this.entries.get(targetKey);
-((existing) ? (() => {
-      this.entries.delete(targetKey);
-    })() : (() => { ((this.entries.size >= this.maxEntries) ? (() => {
-      const oldestKey = this.entries.keys().next().value;
-      ((oldestKey !== undefined) ? (() => {
-        releaseFrozenFrameEntry(this.entries.get(oldestKey));
-        this.entries.delete(oldestKey);
-      })() : undefined);
-    })() : undefined); })());
+if ((existing)) this.entries.delete(targetKey);
+else if ((this.entries.size >= this.maxEntries)) {
+    const oldestKey = this.entries.keys().next().value;
+        if ((oldestKey !== undefined)) {
+      releaseFrozenFrameEntry(this.entries.get(oldestKey));
+      this.entries.delete(oldestKey);
+    }
+  }
 const backingCanvas = existing?.canvas
       ?? (typeof document !== 'undefined' ? document.createElement('canvas') : null);
-for (let __policyOnce2 = (backingCanvas) ? 1 : 0; __policyOnce2-- > 0;) {
-      ((backingCanvas!.width !== width || backingCanvas!.height !== height) ? (() => {
+if ((backingCanvas)) {
+            if ((backingCanvas!.width !== width || backingCanvas!.height !== height)) {
         backingCanvas!.width = width;
         backingCanvas!.height = height;
-      })() : undefined);
+      }
       const ctx = backingCanvas!.getContext('2d');
-      for (let __policyOnce3 = (ctx) ? 1 : 0; __policyOnce3-- > 0;) {
-        try {
-          ((sourceRect && sourceRect.sw > 0 && sourceRect.sh > 0) ? (() => {
-            ctx!.drawImage(source, sourceRect.sx, sourceRect.sy, sourceRect.sw, sourceRect.sh, 0, 0, width, height);
-          })() : (() => {
-            ctx!.drawImage(source, 0, 0, width, height);
-          })());
+      if ((ctx)) try {
+                    if ((sourceRect && sourceRect.sw > 0 && sourceRect.sh > 0)) ctx!.drawImage(source, sourceRect.sx, sourceRect.sy, sourceRect.sw, sourceRect.sh, 0, 0, width, height);
+          else ctx!.drawImage(source, 0, 0, width, height);
         } catch {
           return false;
         }
-      }
     }
 this.entries.set(targetKey, {
       targetKey,
@@ -88,30 +77,23 @@ this.entries.set(targetKey, {
       canvas: backingCanvas,
     });
 return true;
-})();
 }
 
   paintToCanvas(targetKey: string, destination: HTMLCanvasElement): boolean {
 const entry = this.entries.get(targetKey);
-return (!entry || !entry.canvas || entry.width <= 0 || entry.height <= 0) ? (() => {
-      return false;
-    })() : (() => {
-((destination.width !== entry.width || destination.height !== entry.height) ? (() => {
-      destination.width = entry.width;
-      destination.height = entry.height;
-    })() : undefined);
+if ((!entry || !entry.canvas || entry.width <= 0 || entry.height <= 0)) return false;
+if ((destination.width !== entry.width || destination.height !== entry.height)) {
+  destination.width = entry.width;
+  destination.height = entry.height;
+}
 const ctx = destination.getContext('2d');
-return (!ctx) ? (() => {
-      return false;
-    })() : (() => {
+if ((!ctx)) return false;
 try {
       ctx.drawImage(entry.canvas, 0, 0, entry.width, entry.height);
       return true;
     } catch {
       return false;
     }
-})();
-})();
 }
 
   hasFrame(targetKey: string): boolean {
@@ -130,9 +112,7 @@ try {
   }
 
   clearAll(): void {
-    for (const entry of this.entries.values()) {
-      releaseFrozenFrameEntry(entry);
-    }
+    for (const entry of this.entries.values()) releaseFrozenFrameEntry(entry);
     this.entries.clear();
   }
 }

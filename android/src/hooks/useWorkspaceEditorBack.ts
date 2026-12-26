@@ -1,4 +1,3 @@
-// @policy-table
 import { useLayoutEffect, useRef } from 'react';
 
 let editorBack: (() => void) | undefined;
@@ -13,57 +12,50 @@ export function registerWorkspacePickerBackHandler(handler: () => boolean): () =
 }
 
 export function dispatchWorkspaceEditorBack(): boolean {
-return (!editorBack) ? (() => { return false; })() : (() => {
+if ((!editorBack)) return false;
 editorBack();
 return true;
-})();
 }
 
 // Harmony's WebView delivers Back via history. Only the editor owns an entry,
 // regardless of the number of changes to the draft or picker.
 function armHistory() {
-  ((!releasingHistory && editorBack && !history.state?.ztermWorkspaceEditor) ? (() => {
-    history.pushState({ ztermWorkspaceEditor: true }, '');
-  })() : undefined);
+    if ((!releasingHistory && editorBack && !history.state?.ztermWorkspaceEditor)) history.pushState({ ztermWorkspaceEditor: true }, '');
 }
 
 function releaseHistory() {
-return (editorBack || releasingHistory || !history.state?.ztermWorkspaceEditor) ? (() => { return; })() : (() => {
+if ((editorBack || releasingHistory || !history.state?.ztermWorkspaceEditor)) return undefined;
 releasingHistory = true;
 window.addEventListener('popstate', () => {
     releasingHistory = false;
     armHistory();
   }, { once: true });
 history.back();
-})();
+return undefined;
 }
 
 export function useWorkspaceEditorBack(open: boolean, picking: boolean, onBack: () => void, allowEscape = true) {
   const latest = useRef({ picking, onBack, allowEscape });
   useLayoutEffect(() => { latest.current = { picking, onBack, allowEscape }; });
   useLayoutEffect(() => {
-return (!open) ? (() => { return; })() : (() => {
+if ((!open)) return undefined;
 editorBack = () => {
-      for (let __policyOnce1 = (latest.current.picking) ? 1 : 0; __policyOnce1-- > 0;) {
-        for (let index = pickerBackHandlers.length - 1; index >= 0; index -= 1) {
-          for (let __policyOnce2 = (pickerBackHandlers[index]!()) ? 1 : 0; __policyOnce2-- > 0;) { return; }
-        }
-      }
+      if ((latest.current.picking)) for (let index = pickerBackHandlers.length - 1; index >= 0; index -= 1) if ((pickerBackHandlers[index]!())) { return; }
       latest.current.onBack();
     };
 armHistory();
 const pop = () => {
-return (releasingHistory || history.state?.ztermWorkspaceEditor) ? (() => { return; })() : (() => {
+if ((releasingHistory || history.state?.ztermWorkspaceEditor)) return undefined;
 dispatchWorkspaceEditorBack();
 queueMicrotask(armHistory);
-})();
+return undefined;
 };
 const escape = (event: KeyboardEvent) => {
-return (!latest.current.allowEscape || event.key !== 'Escape' || event.isComposing) ? (() => { return; })() : (() => {
+if ((!latest.current.allowEscape || event.key !== 'Escape' || event.isComposing)) return undefined;
 event.preventDefault();
 event.stopImmediatePropagation();
-((!event.repeat) ? (() => { dispatchWorkspaceEditorBack(); })() : undefined);
-})();
+if ((!event.repeat)) dispatchWorkspaceEditorBack();
+return undefined;
 };
 window.addEventListener('popstate', pop);
 window.addEventListener('keydown', escape, true);
@@ -73,6 +65,5 @@ return () => {
       editorBack = undefined;
       queueMicrotask(releaseHistory);
     };
-})();
 }, [open]);
 }

@@ -1,8 +1,12 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Rust-native connection route FSM (`net.route.transition`), aligned with
 //! `packages/shared/src/remote-window/network-route-fsm.ts`:
 //! `LAN > Public P2P > Tailscale > Relay`.
 
+include!("generated/route_fsm_tables.rs");
+use zterm_chip_wrapper::zterm_chips_chain;
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
 use pipeline_runtime::operators::{cmp, logic, lut};
@@ -55,13 +59,6 @@ pub enum NetworkRouteEvent {
     PostSwitchPassed,
     PostSwitchFailed,
 }// Lower rank = higher preference: LAN > Public P2P > Tailscale > Relay.
-// @table:decisions id=zterm_network.route_candidate_rank_rules object=NetworkRoutePolicy module=zterm_network
-pub const ROUTE_CANDIDATE_RANK_RULES: &[(NetworkRoutePathKind, u8)] = &[
-    (NetworkRoutePathKind::Lan, 1),
-    (NetworkRoutePathKind::P2p, 2),
-    (NetworkRoutePathKind::Tailscale, 3),
-    (NetworkRoutePathKind::Relay, 4),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct RouteTransitionRule {
@@ -80,22 +77,6 @@ impl RouteTransitionRule {
     }
 }
 
-// @table:transitions id=zterm_network.network_route_transitions object=NetworkRoutePolicy module=zterm_network
-pub const NETWORK_ROUTE_TRANSITIONS: &[RouteTransitionRule] = &[
-    RouteTransitionRule::new(None, NetworkRouteEvent::UserStop, None, None, NetworkRouteState::Idle, false, "route.stop.idle"),
-    RouteTransitionRule::new(Some(NetworkRouteState::Idle), NetworkRouteEvent::UserStart, Some(NetworkRouteUserPolicy::RelayOnly), None, NetworkRouteState::ManualLocked, true, "route.start.manual_relay"),
-    RouteTransitionRule::new(Some(NetworkRouteState::Idle), NetworkRouteEvent::UserStart, None, None, NetworkRouteState::ProbingDirectFirst, false, "route.start.probe_direct_first"),
-    RouteTransitionRule::new(None, NetworkRouteEvent::IceConnectedDirect, None, None, NetworkRouteState::ConnectedDirect, false, "route.ice.connected_direct"),
-    RouteTransitionRule::new(None, NetworkRouteEvent::IceConnectedRelay, Some(NetworkRouteUserPolicy::RelayOnly), None, NetworkRouteState::ManualLocked, true, "route.ice.connected_manual_relay"),
-    RouteTransitionRule::new(None, NetworkRouteEvent::IceConnectedRelay, None, None, NetworkRouteState::FallbackRelay, true, "route.ice.connected_fallback_relay"),
-    RouteTransitionRule::new(Some(NetworkRouteState::ProbingDirectFirst), NetworkRouteEvent::IceFailed, Some(NetworkRouteUserPolicy::Auto), Some(true), NetworkRouteState::FallbackRelay, true, "route.direct_failed.fallback_relay"),
-    RouteTransitionRule::new(Some(NetworkRouteState::ProbingDirectFirst), NetworkRouteEvent::IceFailed, None, None, NetworkRouteState::FailedExhausted, false, "route.direct_failed.exhausted"),
-    RouteTransitionRule::new(Some(NetworkRouteState::ConnectedDirect), NetworkRouteEvent::LinkDegraded, None, None, NetworkRouteState::DegradedObserving, false, "route.connected.degraded_observing"),
-    RouteTransitionRule::new(Some(NetworkRouteState::DegradedObserving), NetworkRouteEvent::IceFailed, Some(NetworkRouteUserPolicy::Auto), Some(true), NetworkRouteState::FallbackRelay, true, "route.degraded.fallback_relay"),
-    RouteTransitionRule::new(Some(NetworkRouteState::FallbackRelay), NetworkRouteEvent::RecoveryProbeSucceeded, None, None, NetworkRouteState::PostSwitchVerify, false, "route.relay.post_switch_verify"),
-    RouteTransitionRule::new(Some(NetworkRouteState::PostSwitchVerify), NetworkRouteEvent::PostSwitchPassed, None, None, NetworkRouteState::ConnectedDirect, false, "route.post_switch.commit_direct"),
-    RouteTransitionRule::new(Some(NetworkRouteState::PostSwitchVerify), NetworkRouteEvent::PostSwitchFailed, None, None, NetworkRouteState::FallbackRelay, true, "route.post_switch.rollback_relay"),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct NetworkRouteColdPolicy {
@@ -168,33 +149,18 @@ fn chip_evaluate_route_transition(
     })
 }
 
-#[compile_chips(typed)]
-pub fn network_route_chips(
-) -> impl CompositeChip<NetworkRouteColdPolicy, NetworkRouteHotInput, NetworkRouteDecision> {
-    const { assert!(std::mem::size_of::<NetworkRouteHotInput>() <= 128) };
+zterm_chips_chain!(
+    pub network_route_chips, CompositeChip<NetworkRouteColdPolicy, NetworkRouteHotInput, NetworkRouteDecision>,
+    pre {
+const { assert!(std::mem::size_of::<NetworkRouteHotInput>() <= 128) };
     const { assert!(std::mem::size_of::<NetworkRouteDecision>() <= 128) };
-    StaticChain::bind_chips(
-        "net.route.transition",
-        "route_transition_request",
-        "route_transition_decision",
-        [
-            Chip::new(
-                "classify_route_transition_request",
-                "route_transition_request",
-                "route_transition_facts",
-                Effect::Pure,
-                chip_classify_route_transition_request,
-            ),
-            Chip::new(
-                "evaluate_route_transition",
-                "route_transition_facts",
-                "route_transition_decision",
-                Effect::Pure,
-                chip_evaluate_route_transition,
-            ),
-        ],
-    )
-}
+    },
+    chain "net.route.transition", "route_transition_request", "route_transition_decision",
+    stages [
+        ("classify_route_transition_request", "route_transition_request", "route_transition_facts", chip_classify_route_transition_request),
+        ("evaluate_route_transition", "route_transition_facts", "route_transition_decision", chip_evaluate_route_transition),
+    ],
+);
 
 pub fn inspect_route_chips() -> Inspection {
     network_route_chips().inspect()

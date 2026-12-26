@@ -1,4 +1,3 @@
-// @policy-table
 import { detectRuntimeSequenceAnomalies, parseRuntimeSequenceEntries, type RuntimeDebugLogEntryLike } from './runtime-debug-sequence';
 
 export interface ApkSmokeDebugSnapshotRecord {
@@ -61,9 +60,7 @@ function resolveActiveSessionId(record: ApkSmokeDebugSnapshotRecord | null) {
   ];
   for (const candidate of candidates) {
     const normalized = asString(candidate);
-    for (let __policyOnce1 = (normalized) ? 1 : 0; __policyOnce1-- > 0;) {
-      return normalized;
-    }
+    if ((normalized)) return normalized;
   }
   return null;
 }

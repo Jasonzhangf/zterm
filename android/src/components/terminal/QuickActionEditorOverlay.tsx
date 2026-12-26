@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { QuickAction } from "../../lib/types";
 import { AmbientButton, AmbientInput, AmbientTextarea } from "../ambient";
@@ -67,49 +66,47 @@ function useQuickActionEditorController({
   );
 
   useEffect(() => {
-return (!open) ? (() => {
-      return;
-    })() : (() => {
+if ((!open)) return undefined;
 const baseDrafts = toDraftActions(sortedQuickActions);
 const mode = initialRequest?.mode ?? "list";
 const action = initialRequest?.action;
-((mode === "edit" && action) ? (() => {
-      setDraftActions(baseDrafts);
-      setEditingId(action.id);
-      setDraftLabel(action.label);
-      setDraftTextInput(action.textInput);
-    })() : (() => { ((mode === "create") ? (() => {
-      const nextId = createDraftActionId();
-      const nextActions: DraftQuickAction[] = [
-        ...baseDrafts,
-        {
-          id: nextId,
-          label: "",
-          textInput: "",
-          sequence: "",
-          order: baseDrafts.length,
-        },
-      ];
-      const normalized = normalizeDraftActions(nextActions);
-      onQuickActionsChange?.(normalized);
-      setDraftActions(nextActions);
-      setEditingId(nextId);
-      setDraftLabel("");
-      setDraftTextInput("");
-    })() : (() => {
-      setDraftActions(baseDrafts);
-      setEditingId(null);
-      setDraftLabel("");
-      setDraftTextInput("");
-    })()); })());
-})();
+if ((mode === "edit" && action)) {
+  setDraftActions(baseDrafts);
+  setEditingId(action.id);
+  setDraftLabel(action.label);
+  setDraftTextInput(action.textInput);
+}
+else if ((mode === "create")) {
+    const nextId = createDraftActionId();
+    const nextActions: DraftQuickAction[] = [
+      ...baseDrafts,
+      {
+        id: nextId,
+        label: "",
+        textInput: "",
+        sequence: "",
+        order: baseDrafts.length,
+      },
+    ];
+    const normalized = normalizeDraftActions(nextActions);
+    onQuickActionsChange?.(normalized);
+    setDraftActions(nextActions);
+    setEditingId(nextId);
+    setDraftLabel("");
+    setDraftTextInput("");
+  }
+  else {
+    setDraftActions(baseDrafts);
+    setEditingId(null);
+    setDraftLabel("");
+    setDraftTextInput("");
+  }
+return undefined;
 }, [open, initialRequest]);
 
   const handleClose = useCallback(() => {
     const cleaned = cleanupEmptyDraftActions(draftActions);
-    ((cleaned.length !== draftActions.length) ? (() => {
-      persistDraftActions(cleaned);
-    })() : undefined);
+        if ((cleaned.length !== draftActions.length)) persistDraftActions(cleaned);
     setEditingId(null);
     setDraftLabel("");
     setDraftTextInput("");
@@ -118,12 +115,12 @@ const action = initialRequest?.action;
 
   const openDraftForm = useCallback(
     (action?: DraftQuickAction) => {
-return (action) ? (() => {
-        setEditingId(action.id);
-        setDraftLabel(action.label);
-        setDraftTextInput(action.textInput);
-        return;
-      })() : (() => {
+if ((action)) {
+setEditingId(action.id);
+setDraftLabel(action.label);
+setDraftTextInput(action.textInput);
+return;
+}
 const nextId = createDraftActionId();
 const nextAction: DraftQuickAction = {
         id: nextId,
@@ -137,16 +134,14 @@ persistDraftActions(nextActions);
 setEditingId(nextId);
 setDraftLabel("");
 setDraftTextInput("");
-})();
+return undefined;
 },
     [draftActions, persistDraftActions],
   );
 
   const updateEditingAction = useCallback(
     (nextLabel: string, nextTextInput: string) => {
-return (!editingId) ? (() => {
-        return;
-      })() : (() => {
+if ((!editingId)) return undefined;
 const nextActions = draftActions.map((action) =>
         action.id === editingId
           ? {
@@ -158,7 +153,7 @@ const nextActions = draftActions.map((action) =>
           : action,
       );
 persistDraftActions(nextActions);
-})();
+return undefined;
 },
     [draftActions, editingId, persistDraftActions],
   );
@@ -166,11 +161,11 @@ persistDraftActions(nextActions);
   const handleDeleteAction = useCallback(
     (actionId: string) => {
       persistDraftActions(draftActions.filter((item) => item.id !== actionId));
-      ((editingId === actionId) ? (() => {
+            if ((editingId === actionId)) {
         setEditingId(null);
         setDraftLabel("");
         setDraftTextInput("");
-      })() : undefined);
+      }
     },
     [draftActions, editingId, persistDraftActions],
   );
@@ -238,10 +233,7 @@ const {
     onQuickActionsChange,
     onClose,
   });
-return (!open) ? (() => {
-    return null;
-  })() : (() => {
-return (
+return (!open) ? (null) : ((
     <div
       data-quickbar-allow-pointer="true"
       style={{
@@ -517,6 +509,5 @@ return (
         </div>
       </div>
     </div>
-  );
-})();
+  ));
 }

@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure mutually-exclusive workspace/right-rail panel policy chips
 //! (`workspace_ui_shell.*`).
 //!
@@ -7,6 +8,8 @@
 //! evaluate through `pipeline_runtime` cold tables and chips exported via
 //! `network_wasm`.
 
+include!("generated/workspace_ui_shell_tables.rs");
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut, mux};
@@ -57,14 +60,6 @@ impl WorkspaceUiShellEnabledOpRule {
     }
 }
 
-// @table:transitions object=WorkspaceUiShellEnabledOps module=zterm_network
-pub const WORKSPACE_UI_SHELL_ENABLED_OPS_RULES: &[WorkspaceUiShellEnabledOpRule] = &[
-    WorkspaceUiShellEnabledOpRule::new("openPanel", NON_PIP_PANELS, "panels disabled in PiP"),
-    WorkspaceUiShellEnabledOpRule::new("togglePanel", NON_PIP_PANELS, "panels disabled in PiP"),
-    WorkspaceUiShellEnabledOpRule::new("closePanel", OPEN_PANELS, "no open panel"),
-    WorkspaceUiShellEnabledOpRule::new("enterPip", NON_PIP_PANELS, "already in PiP"),
-    WorkspaceUiShellEnabledOpRule::new("exitPip", PIP_STATES, "not in PiP"),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WorkspaceUiShellTransitionRule {
@@ -80,19 +75,6 @@ impl WorkspaceUiShellTransitionRule {
     }
 }
 
-// @table:transitions object=WorkspaceUiShellTransitions module=zterm_network
-pub const WORKSPACE_UI_SHELL_TRANSITION_RULES: &[WorkspaceUiShellTransitionRule] = &[
-    WorkspaceUiShellTransitionRule::new(PIP_STATES, "OPEN_PANEL", ACTION_REFUSE, "cannot open panel in PiP"),
-    WorkspaceUiShellTransitionRule::new(NON_PIP_PANELS, "OPEN_PANEL", ACTION_OPEN_PANEL, ""),
-    WorkspaceUiShellTransitionRule::new(PIP_STATES, "TOGGLE_PANEL", ACTION_REFUSE, "cannot toggle panel in PiP"),
-    WorkspaceUiShellTransitionRule::new(NON_PIP_PANELS, "TOGGLE_PANEL", ACTION_TOGGLE_PANEL, ""),
-    WorkspaceUiShellTransitionRule::new(OPEN_PANELS, "CLOSE_PANEL", ACTION_CLOSE_PANEL, ""),
-    WorkspaceUiShellTransitionRule::new(NO_OPEN_PANEL_STATES, "CLOSE_PANEL", ACTION_REFUSE, "no active panel to close"),
-    WorkspaceUiShellTransitionRule::new(NON_PIP_PANELS, "ENTER_PIP", ACTION_ENTER_PIP, ""),
-    WorkspaceUiShellTransitionRule::new(PIP_STATES, "ENTER_PIP", ACTION_REFUSE, "already in PiP"),
-    WorkspaceUiShellTransitionRule::new(PIP_STATES, "EXIT_PIP", ACTION_EXIT_PIP, ""),
-    WorkspaceUiShellTransitionRule::new(NON_PIP_PANELS, "EXIT_PIP", ACTION_REFUSE, "not in PiP"),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct WorkspaceUiShellColdPolicy {
@@ -199,34 +181,11 @@ fn chip_decide_enabled_ops(
     Ok(WorkspaceUiShellEnabledOpsOutcome { operations })
 }
 
-#[compile_chips(typed)]
-pub fn workspace_ui_shell_enabled_ops_chips() -> impl CompositeChip<
-    WorkspaceUiShellColdPolicy,
-    WorkspaceUiShellEnabledOpsRequest,
-    WorkspaceUiShellEnabledOpsOutcome,
-> {
-    StaticChain::bind_chips(
-        "workspace_ui_shell.fsm_enabled_ops",
-        "workspace_ui_shell_enabled_ops_request",
-        "workspace_ui_shell_enabled_ops_outcome",
-        [
-            Chip::new(
-                "prepare_workspace_ui_shell_enabled_ops",
-                "workspace_ui_shell_enabled_ops_request",
-                "workspace_ui_shell_enabled_ops_facts",
-                Effect::Pure,
-                chip_prepare_enabled_ops,
-            ),
-            Chip::new(
-                "decide_workspace_ui_shell_enabled_ops",
-                "workspace_ui_shell_enabled_ops_facts",
-                "workspace_ui_shell_enabled_ops_outcome",
-                Effect::Pure,
-                chip_decide_enabled_ops,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub workspace_ui_shell_enabled_ops_chips, CompositeChip< WorkspaceUiShellColdPolicy, WorkspaceUiShellEnabledOpsRequest, WorkspaceUiShellEnabledOpsOutcome, >,
+    "workspace_ui_shell.fsm_enabled_ops", "workspace_ui_shell_enabled_ops_request", "workspace_ui_shell_enabled_ops_facts", "workspace_ui_shell_enabled_ops_outcome",
+    ("prepare_workspace_ui_shell_enabled_ops", chip_prepare_enabled_ops), ("decide_workspace_ui_shell_enabled_ops", chip_decide_enabled_ops),
+);
 
 fn chip_prepare_transition(
     _cold: &WorkspaceUiShellColdPolicy,
@@ -327,34 +286,11 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-#[compile_chips(typed)]
-pub fn workspace_ui_shell_transition_chips() -> impl CompositeChip<
-    WorkspaceUiShellColdPolicy,
-    WorkspaceUiShellTransitionRequest,
-    WorkspaceUiShellTransitionOutcome,
-> {
-    StaticChain::bind_chips(
-        "workspace_ui_shell.fsm_transition",
-        "workspace_ui_shell_transition_request",
-        "workspace_ui_shell_transition_outcome",
-        [
-            Chip::new(
-                "prepare_workspace_ui_shell_transition",
-                "workspace_ui_shell_transition_request",
-                "workspace_ui_shell_transition_facts",
-                Effect::Pure,
-                chip_prepare_transition,
-            ),
-            Chip::new(
-                "decide_workspace_ui_shell_transition",
-                "workspace_ui_shell_transition_facts",
-                "workspace_ui_shell_transition_outcome",
-                Effect::Pure,
-                chip_decide_transition,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub workspace_ui_shell_transition_chips, CompositeChip< WorkspaceUiShellColdPolicy, WorkspaceUiShellTransitionRequest, WorkspaceUiShellTransitionOutcome, >,
+    "workspace_ui_shell.fsm_transition", "workspace_ui_shell_transition_request", "workspace_ui_shell_transition_facts", "workspace_ui_shell_transition_outcome",
+    ("prepare_workspace_ui_shell_transition", chip_prepare_transition), ("decide_workspace_ui_shell_transition", chip_decide_transition),
+);
 
 #[cfg(test)]
 mod tests {

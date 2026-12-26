@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure OTA update delivery, download completion, and update lifecycle FSM chips
 //! (`update.*`).
 //!
@@ -6,6 +7,8 @@
 //! Zero IO: all decisions evaluate through `pipeline_runtime` cold tables and
 //! chips exported via `network_wasm`.
 
+include!("generated/app_update_tables.rs");
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut};
@@ -22,29 +25,8 @@ pub struct AppUpdateDeliveryRule {
     pub action: &'static str,
 }
 
-// @table:decisions object=AppUpdateDeliveryPolicy module=zterm_network
-pub const APP_UPDATE_DELIVERY_RULES: &[AppUpdateDeliveryRule] = &[
-    AppUpdateDeliveryRule { trigger: "manual", suppressed: None, has_staged_ready_package: Some(true), update_available: Some(true), already_downloading: None, action: "prompt-staged-upgrade" },
-    AppUpdateDeliveryRule { trigger: "manual", suppressed: None, has_staged_ready_package: Some(false), update_available: Some(true), already_downloading: None, action: "prompt-manual-update" },
-    AppUpdateDeliveryRule { trigger: "manual", suppressed: None, has_staged_ready_package: None, update_available: Some(false), already_downloading: None, action: "none" },
-    AppUpdateDeliveryRule { trigger: "startup", suppressed: Some(true), has_staged_ready_package: None, update_available: None, already_downloading: None, action: "none" },
-    AppUpdateDeliveryRule { trigger: "startup", suppressed: Some(false), has_staged_ready_package: Some(true), update_available: None, already_downloading: None, action: "prompt-staged-upgrade" },
-    AppUpdateDeliveryRule { trigger: "startup", suppressed: Some(false), has_staged_ready_package: Some(false), update_available: Some(true), already_downloading: Some(false), action: "silent-background-download" },
-    AppUpdateDeliveryRule { trigger: "startup", suppressed: Some(false), has_staged_ready_package: Some(false), update_available: Some(true), already_downloading: Some(true), action: "none" },
-    AppUpdateDeliveryRule { trigger: "startup", suppressed: Some(false), has_staged_ready_package: Some(false), update_available: Some(false), already_downloading: None, action: "none" },
-    AppUpdateDeliveryRule { trigger: "periodic-background", suppressed: Some(true), has_staged_ready_package: None, update_available: None, already_downloading: None, action: "none" },
-    AppUpdateDeliveryRule { trigger: "periodic-background", suppressed: Some(false), has_staged_ready_package: Some(true), update_available: None, already_downloading: None, action: "none" },
-    AppUpdateDeliveryRule { trigger: "periodic-background", suppressed: Some(false), has_staged_ready_package: Some(false), update_available: Some(true), already_downloading: Some(false), action: "silent-background-download" },
-    AppUpdateDeliveryRule { trigger: "periodic-background", suppressed: Some(false), has_staged_ready_package: Some(false), update_available: Some(true), already_downloading: Some(true), action: "none" },
-    AppUpdateDeliveryRule { trigger: "periodic-background", suppressed: Some(false), has_staged_ready_package: Some(false), update_available: Some(false), already_downloading: None, action: "none" },
-];
 
 
-// @table:decisions object=AppUpdateDownloadCompletionPolicy module=zterm_network
-pub const APP_UPDATE_DOWNLOAD_COMPLETION_RULES: &[(bool, &'static str)] = &[
-    (true, "stage-for-next-startup"),
-    (false, "prompt-install-immediately"),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AppUpdateEnabledOpRule {
@@ -60,13 +42,6 @@ impl AppUpdateEnabledOpRule {
     }
 }
 
-// @table:transitions object=AppUpdateOtaEnabledOps module=zterm_network
-pub const APP_UPDATE_ENABLED_OP_RULES: &[AppUpdateEnabledOpRule] = &[
-    AppUpdateEnabledOpRule::new("check", &["IDLE", "UP_TO_DATE", "UPDATE_AVAILABLE", "ERROR"], false, 0),
-    AppUpdateEnabledOpRule::new("downloadAndInstall", &["UPDATE_AVAILABLE"], true, 1),
-    AppUpdateEnabledOpRule::new("cancel", &["CHECKING", "DOWNLOADING"], false, 2),
-    AppUpdateEnabledOpRule::new("retry", &["ERROR"], false, 3),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AppUpdateTransitionRule {
@@ -94,31 +69,6 @@ const GUARD_NO_VERSION: u8 = 3;
 // Effects: 0 CHECK_START, 1 CHECK_UP_TO_DATE, 2 CHECK_AVAILABLE,
 // 3 DOWNLOAD_START, 4 DOWNLOAD_PROGRESS, 5 DOWNLOAD_COMPLETE,
 // 6 EXTRACT_COMPLETE, 7 INSTALL_COMPLETE, 8 CANCEL, 9 FAIL.
-// @table:transitions object=AppUpdateOta module=zterm_network initial=IDLE terminal=RESTARTING
-pub const APP_UPDATE_TRANSITION_RULES: &[AppUpdateTransitionRule] = &[
-    AppUpdateTransitionRule::new("IDLE", "CHECK_START", "CHECKING", 0, GUARD_NONE, "检查最新版本中", false, false),
-    AppUpdateTransitionRule::new("UP_TO_DATE", "CHECK_START", "CHECKING", 0, GUARD_NONE, "检查最新版本中", false, false),
-    AppUpdateTransitionRule::new("UPDATE_AVAILABLE", "CHECK_START", "CHECKING", 0, GUARD_NONE, "检查最新版本中", false, false),
-    AppUpdateTransitionRule::new("ERROR", "CHECK_START", "CHECKING", 0, GUARD_NONE, "检查最新版本中", false, false),
-    AppUpdateTransitionRule::new("CHECKING", "CHECK_UP_TO_DATE", "UP_TO_DATE", 1, GUARD_NONE, "当前已是最新版本", true, false),
-    AppUpdateTransitionRule::new("CHECKING", "CHECK_AVAILABLE", "UPDATE_AVAILABLE", 2, GUARD_NONE, "", true, false),
-    AppUpdateTransitionRule::new("UPDATE_AVAILABLE", "DOWNLOAD_START", "DOWNLOADING", 3, GUARD_PACKAGE_URL, "", false, false),
-    AppUpdateTransitionRule::new("DOWNLOADING", "DOWNLOAD_PROGRESS", "DOWNLOADING", 4, GUARD_NONE, "", false, false),
-    AppUpdateTransitionRule::new("DOWNLOADING", "DOWNLOAD_COMPLETE", "VERIFYING_AND_EXTRACTING", 5, GUARD_NONE, "校验并解压安装包", false, false),
-    AppUpdateTransitionRule::new("VERIFYING_AND_EXTRACTING", "EXTRACT_COMPLETE", "INSTALLING", 6, GUARD_NONE, "安装新版本应用中", false, false),
-    AppUpdateTransitionRule::new("INSTALLING", "INSTALL_COMPLETE", "RESTARTING", 7, GUARD_NONE, "安装完成，强制重启到新版本", true, true),
-    AppUpdateTransitionRule::new("CHECKING", "CANCEL", "UPDATE_AVAILABLE", 8, GUARD_HAS_VERSION, "已取消更新操作", true, false),
-    AppUpdateTransitionRule::new("CHECKING", "CANCEL", "IDLE", 8, GUARD_NO_VERSION, "已取消更新操作", true, false),
-    AppUpdateTransitionRule::new("DOWNLOADING", "CANCEL", "UPDATE_AVAILABLE", 8, GUARD_HAS_VERSION, "已取消更新操作", true, false),
-    AppUpdateTransitionRule::new("DOWNLOADING", "CANCEL", "IDLE", 8, GUARD_NO_VERSION, "已取消更新操作", true, false),
-    AppUpdateTransitionRule::new("CHECKING", "FAIL", "ERROR", 9, GUARD_NONE, "", true, false),
-    AppUpdateTransitionRule::new("UP_TO_DATE", "FAIL", "ERROR", 9, GUARD_NONE, "", true, false),
-    AppUpdateTransitionRule::new("UPDATE_AVAILABLE", "FAIL", "ERROR", 9, GUARD_NONE, "", true, false),
-    AppUpdateTransitionRule::new("DOWNLOADING", "FAIL", "ERROR", 9, GUARD_NONE, "", true, false),
-    AppUpdateTransitionRule::new("VERIFYING_AND_EXTRACTING", "FAIL", "ERROR", 9, GUARD_NONE, "", true, false),
-    AppUpdateTransitionRule::new("INSTALLING", "FAIL", "ERROR", 9, GUARD_NONE, "", true, false),
-    AppUpdateTransitionRule::new("ERROR", "FAIL", "ERROR", 9, GUARD_NONE, "", true, false),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct AppUpdateColdPolicy {
@@ -330,34 +280,11 @@ fn chip_decide_delivery(
     Ok(AppUpdateActionOutcome { action })
 }
 
-#[compile_chips(typed)]
-pub fn app_update_delivery_chips() -> impl CompositeChip<
-    AppUpdateColdPolicy,
-    AppUpdateDeliveryRequest,
-    AppUpdateActionOutcome,
-> {
-    StaticChain::bind_chips(
-        "update.delivery_policy",
-        "app_update_delivery_request",
-        "app_update_delivery_outcome",
-        [
-            Chip::new(
-                "prepare_app_update_delivery",
-                "app_update_delivery_request",
-                "app_update_delivery_facts",
-                Effect::Pure,
-                chip_prepare_delivery,
-            ),
-            Chip::new(
-                "decide_app_update_delivery",
-                "app_update_delivery_facts",
-                "app_update_delivery_outcome",
-                Effect::Pure,
-                chip_decide_delivery,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub app_update_delivery_chips, CompositeChip< AppUpdateColdPolicy, AppUpdateDeliveryRequest, AppUpdateActionOutcome, >,
+    "update.delivery_policy", "app_update_delivery_request", "app_update_delivery_facts", "app_update_delivery_outcome",
+    ("prepare_app_update_delivery", chip_prepare_delivery), ("decide_app_update_delivery", chip_decide_delivery),
+);
 
 fn chip_prepare_download_completion(
     _cold: &AppUpdateColdPolicy,
@@ -392,34 +319,11 @@ fn chip_decide_download_completion(
     Ok(AppUpdateActionOutcome { action })
 }
 
-#[compile_chips(typed)]
-pub fn app_update_download_completion_chips() -> impl CompositeChip<
-    AppUpdateColdPolicy,
-    AppUpdateDownloadCompletionRequest,
-    AppUpdateActionOutcome,
-> {
-    StaticChain::bind_chips(
-        "update.download_completion",
-        "app_update_download_completion_request",
-        "app_update_action_outcome",
-        [
-            Chip::new(
-                "prepare_app_update_download_completion",
-                "app_update_download_completion_request",
-                "app_update_download_completion_facts",
-                Effect::Pure,
-                chip_prepare_download_completion,
-            ),
-            Chip::new(
-                "decide_app_update_download_completion",
-                "app_update_download_completion_facts",
-                "app_update_action_outcome",
-                Effect::Pure,
-                chip_decide_download_completion,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub app_update_download_completion_chips, CompositeChip< AppUpdateColdPolicy, AppUpdateDownloadCompletionRequest, AppUpdateActionOutcome, >,
+    "update.download_completion", "app_update_download_completion_request", "app_update_download_completion_facts", "app_update_action_outcome",
+    ("prepare_app_update_download_completion", chip_prepare_download_completion), ("decide_app_update_download_completion", chip_decide_download_completion),
+);
 
 fn update_reason_for_op(kind: u8, state: &str) -> String {
     let busy = format!("update busy in {state}");
@@ -469,34 +373,11 @@ fn chip_decide_update_enabled_ops(
     Ok(AppUpdateOtaEnabledOpsOutcome { operations })
 }
 
-#[compile_chips(typed)]
-pub fn app_update_ota_enabled_ops_chips() -> impl CompositeChip<
-    AppUpdateColdPolicy,
-    AppUpdateOtaEnabledOpsRequest,
-    AppUpdateOtaEnabledOpsOutcome,
-> {
-    StaticChain::bind_chips(
-        "update.fsm_enabled_ops",
-        "app_update_ota_enabled_ops_request",
-        "app_update_ota_enabled_ops_outcome",
-        [
-            Chip::new(
-                "prepare_app_update_ota_enabled_ops",
-                "app_update_ota_enabled_ops_request",
-                "app_update_ota_enabled_ops_facts",
-                Effect::Pure,
-                chip_prepare_update_enabled_ops,
-            ),
-            Chip::new(
-                "decide_app_update_ota_enabled_ops",
-                "app_update_ota_enabled_ops_facts",
-                "app_update_ota_enabled_ops_outcome",
-                Effect::Pure,
-                chip_decide_update_enabled_ops,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub app_update_ota_enabled_ops_chips, CompositeChip< AppUpdateColdPolicy, AppUpdateOtaEnabledOpsRequest, AppUpdateOtaEnabledOpsOutcome, >,
+    "update.fsm_enabled_ops", "app_update_ota_enabled_ops_request", "app_update_ota_enabled_ops_facts", "app_update_ota_enabled_ops_outcome",
+    ("prepare_app_update_ota_enabled_ops", chip_prepare_update_enabled_ops), ("decide_app_update_ota_enabled_ops", chip_decide_update_enabled_ops),
+);
 
 fn chip_prepare_update_transition(
     _cold: &AppUpdateColdPolicy,
@@ -643,34 +524,11 @@ fn chip_decide_update_transition(
     }))
 }
 
-#[compile_chips(typed)]
-pub fn app_update_ota_transition_chips() -> impl CompositeChip<
-    AppUpdateColdPolicy,
-    AppUpdateOtaTransitionRequest,
-    AppUpdateOtaTransitionOutcome,
-> {
-    StaticChain::bind_chips(
-        "update.fsm_transition",
-        "app_update_ota_transition_request",
-        "app_update_ota_transition_outcome",
-        [
-            Chip::new(
-                "prepare_app_update_ota_transition",
-                "app_update_ota_transition_request",
-                "app_update_ota_transition_facts",
-                Effect::Pure,
-                chip_prepare_update_transition,
-            ),
-            Chip::new(
-                "decide_app_update_ota_transition",
-                "app_update_ota_transition_facts",
-                "app_update_ota_transition_outcome",
-                Effect::Pure,
-                chip_decide_update_transition,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub app_update_ota_transition_chips, CompositeChip< AppUpdateColdPolicy, AppUpdateOtaTransitionRequest, AppUpdateOtaTransitionOutcome, >,
+    "update.fsm_transition", "app_update_ota_transition_request", "app_update_ota_transition_facts", "app_update_ota_transition_outcome",
+    ("prepare_app_update_ota_transition", chip_prepare_update_transition), ("decide_app_update_ota_transition", chip_decide_update_transition),
+);
 
 #[cfg(test)]
 mod tests {

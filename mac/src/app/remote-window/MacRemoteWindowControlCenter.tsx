@@ -1,4 +1,3 @@
-// @policy-table
 import { useState, type CSSProperties } from 'react';
 import {
   ATLAS_BANDWIDTH_STRATEGY_OPTIONS,
@@ -27,6 +26,7 @@ import {
   sendMacDiagnosticsToServer,
 } from './MacNetworkDiagnostics';
 import { formatAbrDiagnosisSummary } from './MacRemoteWindowNetStatsCard';
+import { useMacFloatingHeaderDrag } from './useMacFloatingHeaderDrag';
 import type {
   MacRemoteWindowCodecOption,
   MacRemoteWindowCursorMode,
@@ -97,6 +97,7 @@ export interface MacRemoteWindowControlCenterProps {
   snapshot: MacRemoteWindowSessionSnapshot;
   netStats?: MacRemoteWindowNetStats | null;
   displayMode: RemoteWindowDisplayMode;
+  appScaleMode?: 'actual' | 'fit';
   autoResizeWindow: boolean;
   autoSyncClipboard: boolean;
   autoVirtualMic: boolean;
@@ -116,6 +117,7 @@ export interface MacRemoteWindowControlCenterProps {
   }) => void;
   onRoutePolicyChange: (policy: MacRemoteWindowRoutePolicy) => void;
   onToggleDisplayMode: () => void;
+  onToggleAppScaleMode?: () => void;
   onToggleAutoResizeWindow: () => void;
   onToggleClipboardSync: () => void;
   onToggleAutoVirtualMic: () => void;
@@ -143,6 +145,7 @@ export function MacRemoteWindowControlCenter({
   snapshot,
   netStats = null,
   displayMode,
+  appScaleMode = 'actual',
   autoResizeWindow,
   autoSyncClipboard,
   autoVirtualMic,
@@ -153,6 +156,7 @@ export function MacRemoteWindowControlCenter({
   onUpdateVideoOptions,
   onRoutePolicyChange,
   onToggleDisplayMode,
+  onToggleAppScaleMode,
   onToggleAutoResizeWindow,
   onToggleClipboardSync,
   onToggleAutoVirtualMic,
@@ -182,8 +186,7 @@ export function MacRemoteWindowControlCenter({
   );
   const [diagUploading, setDiagUploading] = useState(false);
   const [diagUploadResult, setDiagUploadResult] = useState<DiagnosticsUploadResult | null>(null);
-  const handleRunSelfTest = async () => {
-return (diagRunning) ? (() => { return; })() : (async () => {
+  const handleRunSelfTest = async () => (diagRunning) ? undefined : (async () => {
 setDiagRunning(true);
 setDiagUploadResult(null);
 try {
@@ -193,9 +196,7 @@ try {
       setDiagRunning(false);
     }
 })();
-};
-  const handleUploadDiagnostics = async () => {
-return (!diagReport || diagUploading) ? (() => { return; })() : (async () => {
+  const handleUploadDiagnostics = async () => (!diagReport || diagUploading) ? undefined : (async () => {
 setDiagUploading(true);
 try {
       const result = await sendMacDiagnosticsToServer(diagReport);
@@ -204,9 +205,10 @@ try {
       setDiagUploading(false);
     }
 })();
-};
+  const headerDrag = useMacFloatingHeaderDrag();
   return (
     <div
+      ref={headerDrag.panelRef}
       data-mac-stage-popover-root="true"
       data-testid="mac-remote-window-network-menu"
       onPointerDown={(e) => e.stopPropagation()}
@@ -223,9 +225,17 @@ try {
         gap: 10,
         boxShadow: '0 16px 40px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
         ...style,
+        ...headerDrag.panelStyle,
       }}
     >
-      <strong style={{ fontSize: 13 }}>控制中心（画质 · 网络 · 工具）</strong>
+      <strong
+        onPointerDown={headerDrag.headerDragProps.onPointerDown}
+        onDoubleClick={headerDrag.headerDragProps.onDoubleClick}
+        title="拖拽移动，双击复位"
+        style={{ fontSize: 13, ...headerDrag.headerDragProps.style }}
+      >
+        控制中心（画质 · 网络 · 工具）
+      </strong>
 
       <MacStreamPlaybackControls
         phase={snapshot.phase}
@@ -695,6 +705,16 @@ try {
         <button type="button" className="mac-secondary-button" onClick={onToggleDisplayMode}>
           {displayMode === 'fit' ? '窗口：适应' : '窗口：铺满'}
         </button>
+        {onToggleAppScaleMode ? (
+          <button
+            type="button"
+            className="mac-secondary-button"
+            data-testid="mac-scale-mode-toggle"
+            onClick={onToggleAppScaleMode}
+          >
+            {appScaleMode === 'actual' ? '缩放：原尺寸（不放大）' : '缩放：放大适应'}
+          </button>
+        ) : null}
         <button type="button" className="mac-secondary-button" onClick={onSyncClipboardNow}>
           立即同步剪贴板
         </button>

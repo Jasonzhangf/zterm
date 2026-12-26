@@ -34,41 +34,11 @@ export interface CliSlotServerMatchRow {
 // @table:decisions module=cli_slots_chips object=CliSlotServerMatchPolicy
 export const CLI_SLOT_SERVER_MATCH_TABLE: readonly CliSlotServerMatchRow[] =
   Object.freeze([
-    {
-      hasExactIdMatch: true,
-      hasExactNameMatch: undefined,
-      prefixMatchBucket: undefined,
-      action: 'select-exact-id',
-      errorCode: null,
-    },
-    {
-      hasExactIdMatch: false,
-      hasExactNameMatch: true,
-      prefixMatchBucket: undefined,
-      action: 'select-exact-name',
-      errorCode: null,
-    },
-    {
-      hasExactIdMatch: false,
-      hasExactNameMatch: false,
-      prefixMatchBucket: 'unique',
-      action: 'select-unique-prefix',
-      errorCode: null,
-    },
-    {
-      hasExactIdMatch: false,
-      hasExactNameMatch: false,
-      prefixMatchBucket: 'multiple',
-      action: 'reject-server-ambiguous',
-      errorCode: 'server_ambiguous',
-    },
-    {
-      hasExactIdMatch: false,
-      hasExactNameMatch: false,
-      prefixMatchBucket: 'none',
-      action: 'reject-server-not-found',
-      errorCode: 'server_not_found',
-    },
+    { hasExactIdMatch: true, hasExactNameMatch: undefined, prefixMatchBucket: undefined, action: 'select-exact-id', errorCode: null },
+    { hasExactIdMatch: false, hasExactNameMatch: true, prefixMatchBucket: undefined, action: 'select-exact-name', errorCode: null },
+    { hasExactIdMatch: false, hasExactNameMatch: false, prefixMatchBucket: 'unique', action: 'select-unique-prefix', errorCode: null },
+    { hasExactIdMatch: false, hasExactNameMatch: false, prefixMatchBucket: 'multiple', action: 'reject-server-ambiguous', errorCode: 'server_ambiguous' },
+    { hasExactIdMatch: false, hasExactNameMatch: false, prefixMatchBucket: 'none', action: 'reject-server-not-found', errorCode: 'server_not_found' },
   ]);
 
 export interface CliSlotServerMatchHotInput {
@@ -157,54 +127,12 @@ export interface CliSlotSessionMatchRow {
 // @table:decisions module=cli_slots_chips object=CliSlotSessionMatchPolicy
 export const CLI_SLOT_SESSION_MATCH_TABLE: readonly CliSlotSessionMatchRow[] =
   Object.freeze([
-    {
-      catalogEmptyBlocked: true,
-      hasSessionQuery: undefined,
-      queryMatchBucket: undefined,
-      canAutoPickSingleDeviceSession: undefined,
-      action: 'reject-no-stable-sessions',
-      errorCode: 'stable_session_unavailable',
-    },
-    {
-      catalogEmptyBlocked: false,
-      hasSessionQuery: true,
-      queryMatchBucket: 'unique',
-      canAutoPickSingleDeviceSession: undefined,
-      action: 'select-query-match',
-      errorCode: null,
-    },
-    {
-      catalogEmptyBlocked: false,
-      hasSessionQuery: true,
-      queryMatchBucket: 'multiple',
-      canAutoPickSingleDeviceSession: undefined,
-      action: 'reject-session-ambiguous',
-      errorCode: 'session_ambiguous',
-    },
-    {
-      catalogEmptyBlocked: false,
-      hasSessionQuery: true,
-      queryMatchBucket: 'none',
-      canAutoPickSingleDeviceSession: undefined,
-      action: 'reject-session-not-found',
-      errorCode: 'session_not_found',
-    },
-    {
-      catalogEmptyBlocked: false,
-      hasSessionQuery: false,
-      queryMatchBucket: undefined,
-      canAutoPickSingleDeviceSession: true,
-      action: 'auto-select-first-session',
-      errorCode: null,
-    },
-    {
-      catalogEmptyBlocked: false,
-      hasSessionQuery: false,
-      queryMatchBucket: undefined,
-      canAutoPickSingleDeviceSession: false,
-      action: 'prompt-session-select',
-      errorCode: null,
-    },
+    { catalogEmptyBlocked: true, hasSessionQuery: undefined, queryMatchBucket: undefined, canAutoPickSingleDeviceSession: undefined, action: 'reject-no-stable-sessions', errorCode: 'stable_session_unavailable' },
+    { catalogEmptyBlocked: false, hasSessionQuery: true, queryMatchBucket: 'unique', canAutoPickSingleDeviceSession: undefined, action: 'select-query-match', errorCode: null },
+    { catalogEmptyBlocked: false, hasSessionQuery: true, queryMatchBucket: 'multiple', canAutoPickSingleDeviceSession: undefined, action: 'reject-session-ambiguous', errorCode: 'session_ambiguous' },
+    { catalogEmptyBlocked: false, hasSessionQuery: true, queryMatchBucket: 'none', canAutoPickSingleDeviceSession: undefined, action: 'reject-session-not-found', errorCode: 'session_not_found' },
+    { catalogEmptyBlocked: false, hasSessionQuery: false, queryMatchBucket: undefined, canAutoPickSingleDeviceSession: true, action: 'auto-select-first-session', errorCode: null },
+    { catalogEmptyBlocked: false, hasSessionQuery: false, queryMatchBucket: undefined, canAutoPickSingleDeviceSession: false, action: 'prompt-session-select', errorCode: null },
   ]);
 
 export interface CliSlotSessionMatchHotInput {
@@ -290,34 +218,10 @@ export interface CliSlotPreviewVerifyRow {
 // @table:decisions module=cli_slots_chips object=CliSlotPreviewVerificationPolicy
 export const CLI_SLOT_PREVIEW_VERIFY_TABLE: readonly CliSlotPreviewVerifyRow[] =
   Object.freeze([
-    {
-      isFailedStatus: true,
-      isSessionNotFoundFailure: true,
-      snapshotIdentityMatches: undefined,
-      action: 'fail-preview-session-missing',
-      defaultErrorCode: 'session_not_found',
-    },
-    {
-      isFailedStatus: true,
-      isSessionNotFoundFailure: false,
-      snapshotIdentityMatches: undefined,
-      action: 'fail-preview-identity-changed',
-      defaultErrorCode: 'session_identity_changed',
-    },
-    {
-      isFailedStatus: false,
-      isSessionNotFoundFailure: undefined,
-      snapshotIdentityMatches: false,
-      action: 'fail-snapshot-identity-mismatch',
-      defaultErrorCode: 'snapshot_identity_mismatch',
-    },
-    {
-      isFailedStatus: false,
-      isSessionNotFoundFailure: undefined,
-      snapshotIdentityMatches: true,
-      action: 'render-verified-preview',
-      defaultErrorCode: null,
-    },
+    { isFailedStatus: true, isSessionNotFoundFailure: true, snapshotIdentityMatches: undefined, action: 'fail-preview-session-missing', defaultErrorCode: 'session_not_found' },
+    { isFailedStatus: true, isSessionNotFoundFailure: false, snapshotIdentityMatches: undefined, action: 'fail-preview-identity-changed', defaultErrorCode: 'session_identity_changed' },
+    { isFailedStatus: false, isSessionNotFoundFailure: undefined, snapshotIdentityMatches: false, action: 'fail-snapshot-identity-mismatch', defaultErrorCode: 'snapshot_identity_mismatch' },
+    { isFailedStatus: false, isSessionNotFoundFailure: undefined, snapshotIdentityMatches: true, action: 'render-verified-preview', defaultErrorCode: null },
   ]);
 
 export interface CliSlotPreviewVerifyHotInput {
@@ -402,24 +306,9 @@ export interface CliSlotMutationOutcomeRow {
 // @table:decisions module=cli_slots_chips object=CliSlotMutationOutcomePolicy
 export const CLI_SLOT_MUTATION_OUTCOME_TABLE: readonly CliSlotMutationOutcomeRow[] =
   Object.freeze([
-    {
-      outcomeKind: 'slot_missing',
-      action: 'fail-slot-not-found',
-      stage: 'rename',
-      errorCode: 'slot_not_found',
-    },
-    {
-      outcomeKind: 'slot_changed',
-      action: 'fail-slot-changed',
-      stage: 'save',
-      errorCode: 'slot_changed',
-    },
-    {
-      outcomeKind: 'committed',
-      action: 'return-committed-binding',
-      stage: 'save',
-      errorCode: null,
-    },
+    { outcomeKind: 'slot_missing', action: 'fail-slot-not-found', stage: 'rename', errorCode: 'slot_not_found' },
+    { outcomeKind: 'slot_changed', action: 'fail-slot-changed', stage: 'save', errorCode: 'slot_changed' },
+    { outcomeKind: 'committed', action: 'return-committed-binding', stage: 'save', errorCode: null },
   ]);
 
 export interface CliSlotMutationOutcomeHotInput {

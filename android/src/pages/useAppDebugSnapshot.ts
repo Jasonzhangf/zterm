@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect } from 'react';
 import { registerClientDebugSnapshotSource } from '../lib/client-debug-snapshot';
 import { compileDagpipeAllPhases, isDagpipeNativeCapable } from '../lib/dagpipe-native-client';
@@ -91,32 +90,26 @@ export function useAppDebugSnapshot({
   ]);
 
   useEffect(() => {
-return (!isDagpipeNativeCapable()) ? (() => {
-      return;
-    })() : (() => {
+if ((!isDagpipeNativeCapable())) return undefined;
 let cancelled = false;
 void compileDagpipeAllPhases().then((result) => {
-return (cancelled) ? (() => {
-        return;
-      })() : (!result.ok) ? (() => {
-        // eslint-disable-next-line no-console
-        console.error('[dagpipe] all-phase native compile failed', result.error);
-        return;
-      })() : (() => {
+if ((cancelled)) return undefined;
+if ((!result.ok)) {
+// eslint-disable-next-line no-console
+console.error('[dagpipe] all-phase native compile failed', result.error);
+return;
+}
 console.log('[dagpipe] all-phase native compiled', {
         graphs: result.graphs,
       });
-})();
+return undefined;
 }).catch((error: unknown) => {
-return (cancelled) ? (() => {
-        return;
-      })() : (() => {
+if ((cancelled)) return undefined;
 console.error('[dagpipe] all-phase native compile failed', error);
-})();
+return undefined;
 });
 return () => {
       cancelled = true;
     };
-})();
 }, []);
 }

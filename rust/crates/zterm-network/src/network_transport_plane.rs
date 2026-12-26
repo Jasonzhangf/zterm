@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure decoupled network transport plane policy chips
 //! (`network_transport_plane.*`).
 //!
@@ -8,6 +9,8 @@
 //! active lane through `pipeline_runtime` cold tables and chips exported via
 //! `network_wasm`.
 
+include!("generated/network_transport_plane_tables.rs");
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut, mux};
@@ -68,14 +71,6 @@ impl NetworkTransportPlaneEnabledOpRule {
     }
 }
 
-// @table:transitions object=NetworkTransportPlaneEnabledOps module=zterm_network
-pub const NETWORK_TRANSPORT_PLANE_ENABLED_OPS_RULES: &[NetworkTransportPlaneEnabledOpRule] = &[
-    NetworkTransportPlaneEnabledOpRule::new("sendSmallPacketFast", FAST_OPEN_STATES, GUARD_NONE, REASON_FAST_DC_NOT_READY),
-    NetworkTransportPlaneEnabledOpRule::new("sendControlWs", ALL_STATES, GUARD_CONTROL_WS_OPEN, REASON_CONTROL_WS_CLOSED),
-    NetworkTransportPlaneEnabledOpRule::new("upgradeToDataChannel", ALL_STATES, GUARD_CAN_UPGRADE_TO_DC, REASON_ALREADY_ON_DC),
-    NetworkTransportPlaneEnabledOpRule::new("dropCoalescableMove", BACKPRESSURED_STATES, GUARD_NONE, REASON_NOT_BACKPRESSURED),
-    NetworkTransportPlaneEnabledOpRule::new("resetPlane", RESETTABLE_STATES, GUARD_NONE, REASON_ALREADY_DISCONNECTED),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NetworkTransportPlaneTransitionRule {
@@ -90,16 +85,6 @@ impl NetworkTransportPlaneTransitionRule {
     }
 }
 
-// @table:transitions object=NetworkTransportPlaneTransitions module=zterm_network
-pub const NETWORK_TRANSPORT_PLANE_TRANSITION_RULES: &[NetworkTransportPlaneTransitionRule] = &[
-    NetworkTransportPlaneTransitionRule::new(ALL_STATES, "CONTROL_WS_OPENED", ACTION_CONTROL_WS_OPENED),
-    NetworkTransportPlaneTransitionRule::new(ALL_STATES, "CONTROL_WS_CLOSED", ACTION_CONTROL_WS_CLOSED),
-    NetworkTransportPlaneTransitionRule::new(ALL_STATES, "FAST_DC_OPENED", ACTION_FAST_DC_OPENED),
-    NetworkTransportPlaneTransitionRule::new(ALL_STATES, "RELIABLE_DC_OPENED", ACTION_RELIABLE_DC_OPENED),
-    NetworkTransportPlaneTransitionRule::new(ALL_STATES, "DC_CLOSED", ACTION_DC_CLOSED),
-    NetworkTransportPlaneTransitionRule::new(ALL_STATES, "BUFFERED_BYTES_UPDATED", ACTION_BUFFERED_BYTES_UPDATED),
-    NetworkTransportPlaneTransitionRule::new(ALL_STATES, "RESET", ACTION_RESET),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct NetworkTransportPlaneColdPolicy {
@@ -306,34 +291,11 @@ fn chip_decide_enabled_ops(
     Ok(NetworkTransportPlaneEnabledOpsOutcome { operations })
 }
 
-#[compile_chips(typed)]
-pub fn network_transport_plane_enabled_ops_chips() -> impl CompositeChip<
-    NetworkTransportPlaneColdPolicy,
-    NetworkTransportPlaneEnabledOpsRequest,
-    NetworkTransportPlaneEnabledOpsOutcome,
-> {
-    StaticChain::bind_chips(
-        "network_transport_plane.fsm_enabled_ops",
-        "network_transport_plane_enabled_ops_request",
-        "network_transport_plane_enabled_ops_outcome",
-        [
-            Chip::new(
-                "prepare_network_transport_plane_enabled_ops",
-                "network_transport_plane_enabled_ops_request",
-                "network_transport_plane_enabled_ops_facts",
-                Effect::Pure,
-                chip_prepare_enabled_ops,
-            ),
-            Chip::new(
-                "decide_network_transport_plane_enabled_ops",
-                "network_transport_plane_enabled_ops_facts",
-                "network_transport_plane_enabled_ops_outcome",
-                Effect::Pure,
-                chip_decide_enabled_ops,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub network_transport_plane_enabled_ops_chips, CompositeChip< NetworkTransportPlaneColdPolicy, NetworkTransportPlaneEnabledOpsRequest, NetworkTransportPlaneEnabledOpsOutcome, >,
+    "network_transport_plane.fsm_enabled_ops", "network_transport_plane_enabled_ops_request", "network_transport_plane_enabled_ops_facts", "network_transport_plane_enabled_ops_outcome",
+    ("prepare_network_transport_plane_enabled_ops", chip_prepare_enabled_ops), ("decide_network_transport_plane_enabled_ops", chip_decide_enabled_ops),
+);
 
 fn chip_prepare_transition(
     _cold: &NetworkTransportPlaneColdPolicy,
@@ -430,34 +392,11 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-#[compile_chips(typed)]
-pub fn network_transport_plane_transition_chips() -> impl CompositeChip<
-    NetworkTransportPlaneColdPolicy,
-    NetworkTransportPlaneTransitionRequest,
-    NetworkTransportPlaneTransitionOutcome,
-> {
-    StaticChain::bind_chips(
-        "network_transport_plane.fsm_transition",
-        "network_transport_plane_transition_request",
-        "network_transport_plane_transition_outcome",
-        [
-            Chip::new(
-                "prepare_network_transport_plane_transition",
-                "network_transport_plane_transition_request",
-                "network_transport_plane_transition_facts",
-                Effect::Pure,
-                chip_prepare_transition,
-            ),
-            Chip::new(
-                "decide_network_transport_plane_transition",
-                "network_transport_plane_transition_facts",
-                "network_transport_plane_transition_outcome",
-                Effect::Pure,
-                chip_decide_transition,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub network_transport_plane_transition_chips, CompositeChip< NetworkTransportPlaneColdPolicy, NetworkTransportPlaneTransitionRequest, NetworkTransportPlaneTransitionOutcome, >,
+    "network_transport_plane.fsm_transition", "network_transport_plane_transition_request", "network_transport_plane_transition_facts", "network_transport_plane_transition_outcome",
+    ("prepare_network_transport_plane_transition", chip_prepare_transition), ("decide_network_transport_plane_transition", chip_decide_transition),
+);
 
 #[cfg(test)]
 mod tests {

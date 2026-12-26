@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { BrowserWindowConstructorOptions, MenuItemConstructorOptions, Rectangle } from 'electron';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -10,17 +10,24 @@ import {
   DEFAULT_FLOATING_CHROME_HEIGHT,
   FLOATING_ASPECT_UPDATE_DEADBAND,
   clampFloatingAspectRatio,
-  clampRectIntoWorkArea,
+  computeDefaultNonMaximizedBounds,
   computeFloatingMinSize,
   computeFloatingWindowBounds,
   snapBoundsToAspectRatio,
 } from './floating-window-geometry.js';
+import {
+  computeMacHalfScreenBounds,
+  computeMacTargetAdaptiveWindowBounds,
+} from '@zterm/shared/workspace/mac-window-geometry';
 
 export type MacWindowActionName =
   | 'collapse'
   | 'expand'
   | 'toggle-collapse'
   | 'fit-display'
+  | 'snap-half-left'
+  | 'snap-half-right'
+  | 'auto-fit-targets'
   | 'toggle-fullscreen'
   | 'enter-fullscreen'
   | 'exit-fullscreen'
@@ -108,18 +115,11 @@ export interface MacManagedWindow {
       | 'resize',
     listener: () => void,
   ): this;
-  on(
-    event: 'close',
-    listener: (event: { preventDefault(): void }) => void,
-  ): this;
   loadURL(url: string): Promise<unknown> | unknown;
   loadFile(filePath: string, options?: { query?: Record<string, string> }): Promise<unknown> | unknown;
   maximize(): void;
   unmaximize?(): void;
   setBounds?(bounds: Rectangle): void;
-  getContentBounds?(): Rectangle;
-  setContentBounds?(bounds: Rectangle): void;
-  setContentSize?(width: number, height: number): void;
   setAspectRatio?(aspectRatio: number, extraSize?: { width: number; height: number }): void;
   setAlwaysOnTop?(flag: boolean, level?: 'normal' | 'floating' | 'screen-saver'): void;
   setResizable?(resizable: boolean): void;
@@ -188,8 +188,6 @@ export interface MacRendererLoadTarget {
   query?: Record<string, string>;
 }
 
-export type MacWindowCloseChoice = 'close-all' | 'close-only-this' | 'cancel';
-
 export interface CreateMacWindowManagerOptions {
   createBrowserWindow(options: BrowserWindowConstructorOptions): MacManagedWindow;
   preloadPath: string;
@@ -199,13 +197,6 @@ export interface CreateMacWindowManagerOptions {
   createWindowId?: () => string;
   recordStore?: MacWindowRecordStore;
   logger?: Pick<Console, 'error'>;
-  confirmCloseWindow?(context: {
-    windowId: string;
-    totalOpenWindows: number;
-    otherManagedWindows: number;
-    portalWindows: number;
-    window: MacManagedWindow;
-  }): MacWindowCloseChoice;
   createRestorePillWindow?(options: {
     windowId: string;
     displayLabel: string;
@@ -259,14 +250,6 @@ export interface MacWindowManager {
       displayContext: MacWindowDisplayContext;
     },
   ): MacWindowDisplayState | null;
-  setFloatingPortalAspectRatio(
-    portalId: string,
-    options: {
-      aspectRatio: number;
-      chromeHeight?: number;
-      displayContext: MacWindowDisplayContext;
-    },
-  ): boolean;
   setFloatingAlwaysOnTop(
     windowId: string,
     options: {
@@ -294,7 +277,14 @@ export interface MacWindowManager {
     windowId: string,
     action: MacWindowActionName,
     displayContext: MacWindowDisplayContext,
-    floatingOptions?: { aspectRatio?: number; chromeHeight?: number },
+    floatingOptions?: {
+      aspectRatio?: number;
+      chromeHeight?: number;
+      preferredContentWidth?: number;
+      preferredContentHeight?: number;
+      targetCount?: number;
+      targetAspects?: number[];
+    },
   ): MacWindowDisplayState | null;
   restoreWindows(): Array<{ windowId: string; window: MacManagedWindow }>;
   restoreOrCreateWindow(): { windowId: string; window: MacManagedWindow };
@@ -326,18 +316,10 @@ export function appendWindowIdToRendererUrl(
 ) {
   const url = new URL(devServerUrl);
   url.searchParams.set('windowId', windowId);
-  ((typeof extra?.displayId === 'number') ? (() => {
-    url.searchParams.set('displayId', String(extra.displayId));
-  })() : undefined);
-  ((extra?.layoutPreset) ? (() => {
-    url.searchParams.set('layout', extra.layoutPreset);
-  })() : undefined);
-  ((extra?.floating) ? (() => {
-    url.searchParams.set('floating', '1');
-  })() : undefined);
-  ((typeof extra?.aspectRatio === 'number' && Number.isFinite(extra.aspectRatio) && extra.aspectRatio > 0) ? (() => {
-    url.searchParams.set('aspect', String(Number(extra.aspectRatio.toFixed(4))));
-  })() : undefined);
+    if ((typeof extra?.displayId === 'number')) url.searchParams.set('displayId', String(extra.displayId));
+    if ((extra?.layoutPreset)) url.searchParams.set('layout', extra.layoutPreset);
+    if ((extra?.floating)) url.searchParams.set('floating', '1');
+    if ((typeof extra?.aspectRatio === 'number' && Number.isFinite(extra.aspectRatio) && extra.aspectRatio > 0)) url.searchParams.set('aspect', String(Number(extra.aspectRatio.toFixed(4))));
   return url.toString();
 }
 
@@ -350,8 +332,7 @@ export function buildMacRendererLoadTarget(options: {
   floating?: boolean;
   aspectRatio?: number;
 }): MacRendererLoadTarget {
-return (options.devServerUrl) ? (() => {
-    return {
+if ((options.devServerUrl)) return ({
       kind: 'url',
       url: appendWindowIdToRendererUrl(options.devServerUrl, options.windowId, {
         displayId: options.displayId,
@@ -359,9 +340,8 @@ return (options.devServerUrl) ? (() => {
         floating: options.floating,
         aspectRatio: options.aspectRatio,
       }),
-    };
-  })() : (typeof options.displayId === 'number' || options.layoutPreset || options.floating || typeof options.aspectRatio === 'number') ? (() => {
-    return {
+    });
+if ((typeof options.displayId === 'number' || options.layoutPreset || options.floating || typeof options.aspectRatio === 'number')) return ({
       kind: 'file',
       filePath: options.rendererIndexPath,
       query: {
@@ -373,14 +353,12 @@ return (options.devServerUrl) ? (() => {
           ? { aspect: String(Number(options.aspectRatio.toFixed(4))) }
           : {}),
       },
-    };
-  })() : (() => {
-return {
+    });
+return ({
     kind: 'file',
     filePath: options.rendererIndexPath,
     query: { windowId: options.windowId },
-  };
-})();
+  });
 }
 
 export interface MacMenuShortcutSpec {
@@ -414,17 +392,11 @@ export function createMacWindowMenuTemplate(actions: {
   newTab?(): void;
   onShortcut?(spec: MacMenuShortcutSpec): void;
 }): MenuItemConstructorOptions[] {
-  const editSubmenu: MenuItemConstructorOptions[] = MAC_EDIT_MENU_SHORTCUT_TABLE.map((entry) => {
-return (!actions.onShortcut && entry.spec.localAction) ? (() => {
-      return { role: entry.spec.localAction };
-    })() : (() => {
-return {
+  const editSubmenu: MenuItemConstructorOptions[] = MAC_EDIT_MENU_SHORTCUT_TABLE.map((entry) => (!actions.onShortcut && entry.spec.localAction) ? (({ role: entry.spec.localAction })) : (({
       label: entry.label,
       accelerator: entry.accelerator,
       click: () => actions.onShortcut?.(entry.spec),
-    };
-})();
-});
+    })));
 
   return [
     {
@@ -474,19 +446,15 @@ export function createMemoryMacWindowRecordStore(initial: MacWindowRecord[] = []
 export function createFileMacWindowRecordStore(filePath: string): MacWindowRecordStore {
   return {
     load() {
-return (!fs.existsSync(filePath)) ? (() => {
-        return [];
-      })() : (() => {
-const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as MacWindowRecord[];
-return (!Array.isArray(parsed)) ? (() => {
-        throw new Error('Invalid Mac window records: expected array');
-      })() : (() => {
-return parsed.map((record) => ({
-        ...record,
-        bounds: record.bounds ? { ...record.bounds } : undefined,
-      }));
-})();
-})();
+if ((!fs.existsSync(filePath))) return [];
+{
+  const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as MacWindowRecord[];
+    if ((!Array.isArray(parsed))) throw new Error('Invalid Mac window records: expected array');
+  return parsed.map((record) => ({
+          ...record,
+          bounds: record.bounds ? { ...record.bounds } : undefined,
+        }));
+}
 },
     save(records: MacWindowRecord[]) {
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -500,6 +468,9 @@ const MAIN_WINDOW_ACTION_TRANSITIONS = Object.freeze([
   { action: 'collapse' as const, collapsed: null as boolean | null, nextCollapsed: true, nextFullScreen: false, nextFloating: false, fitToDisplay: false },
   { action: 'expand' as const, collapsed: null as boolean | null, nextCollapsed: false, nextFullScreen: false, nextFloating: false, fitToDisplay: true },
   { action: 'fit-display' as const, collapsed: null as boolean | null, nextCollapsed: false, nextFullScreen: false, nextFloating: false, fitToDisplay: true },
+  { action: 'snap-half-left' as const, collapsed: null as boolean | null, nextCollapsed: false, nextFullScreen: false, nextFloating: false, fitToDisplay: false },
+  { action: 'snap-half-right' as const, collapsed: null as boolean | null, nextCollapsed: false, nextFullScreen: false, nextFloating: false, fitToDisplay: false },
+  { action: 'auto-fit-targets' as const, collapsed: null as boolean | null, nextCollapsed: false, nextFullScreen: false, nextFloating: false, fitToDisplay: false },
   { action: 'enter-fullscreen' as const, collapsed: true, nextCollapsed: false, nextFullScreen: true, nextFloating: false, fitToDisplay: true },
   { action: 'enter-fullscreen' as const, collapsed: false, nextCollapsed: false, nextFullScreen: true, nextFloating: false, fitToDisplay: false },
   { action: 'exit-fullscreen' as const, collapsed: null as boolean | null, nextCollapsed: false, nextFullScreen: false, nextFloating: false, fitToDisplay: true },
@@ -537,59 +508,6 @@ function computeCollapsedPillRect(workArea: Rectangle): Rectangle {
   };
 }
 
-interface MacPortalChildWindow {
-  setVisibleOnAllWorkspaces?(visible: boolean, options?: { visibleOnFullScreen?: boolean }): void;
-  setAlwaysOnTop?(flag: boolean, level?: string): void;
-  setAspectRatio?(aspectRatio: number, extraSize?: { width: number; height: number }): void;
-  setMinimumSize?(width: number, height: number): void;
-  setContentSize?(width: number, height: number): void;
-  setContentBounds?(bounds: Rectangle): void;
-  getContentBounds?(): Rectangle;
-  setPosition?(x: number, y: number): void;
-  setBounds?(bounds: Rectangle): void;
-  getBounds?(): Rectangle;
-  close?(): void;
-  isDestroyed?(): boolean;
-  on?(event: string, listener: () => void): void;
-}
-
-function getNativeFrameOverheadHeight(win: { getBounds?: () => Rectangle; getContentBounds?: () => Rectangle }): number {
-  const outer = win.getBounds?.();
-  const content = win.getContentBounds?.();
-  return outer && content && Number.isFinite(outer.height) && Number.isFinite(content.height)
-    ? Math.max(0, Math.round(outer.height - content.height))
-    : 0;
-}
-
-function applyPortalChildContentBounds(
-  childWin: MacPortalChildWindow,
-  desiredContentBounds: Rectangle,
-  workArea: Rectangle,
-): void {
-  const frameOverheadH = getNativeFrameOverheadHeight(childWin);
-  const maxOuterH = Math.max(160, Math.round(workArea.height - 12));
-  const maxContentH = Math.max(120, maxOuterH - frameOverheadH);
-  const clampedContentH = Math.min(Math.round(desiredContentBounds.height), maxContentH);
-  const clampedOuter = clampRectIntoWorkArea({
-    x: desiredContentBounds.x,
-    y: desiredContentBounds.y,
-    width: Math.round(desiredContentBounds.width),
-    height: clampedContentH + frameOverheadH,
-  }, workArea, 12);
-  const finalContentW = clampedOuter.width;
-  const finalContentH = Math.max(120, clampedOuter.height - frameOverheadH);
-  childWin.setContentSize
-    ? (childWin.setContentSize(finalContentW, finalContentH), childWin.setPosition?.(clampedOuter.x, clampedOuter.y))
-    : childWin.setContentBounds
-      ? childWin.setContentBounds({
-          x: clampedOuter.x,
-          y: clampedOuter.y + frameOverheadH,
-          width: finalContentW,
-          height: finalContentH,
-        })
-      : childWin.setBounds?.(clampedOuter);
-}
-
 export function createMacWindowManager(options: CreateMacWindowManagerOptions): MacWindowManager {
   const now = options.now ?? Date.now;
   const createWindowId = options.createWindowId ?? createDefaultWindowId;
@@ -609,93 +527,15 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
     floatingOrb: boolean;
     restoreBounds?: Rectangle;
     orbSavedBounds?: Rectangle;
-  }>();
-  const floatingPortalWindows = new Map<string, {
-    win: MacPortalChildWindow;
-    aspectRatio: number;
-    chromeHeight: number;
-  }>();
-  const pendingPortalSpecs = new Map<string, {
-    width: number;
-    height: number;
-    aspectRatio: number;
-    chromeHeight: number;
+    maxContentWidth?: number;
+    maxContentHeight?: number;
   }>();
   const floatingPayloads = new Map<string, MacFloatingWindowBootstrapPayload>();
   const restorePills = new Map<string, MacRestorePillHandle>();
   const floatingOrbWindows = new Map<string, MacRestorePillHandle>();
   const pendingFloatEnterTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const latestBoundsBeforeDestroy = new Map<string, Rectangle>();
   let preserveRecordsOnClose = false;
   let lastFocusedWindowId: string | null = null;
-
-  function buildPersistedRecordForWindow(winId: string, win?: MacManagedWindow): MacWindowRecord {
-    const current = records.get(winId);
-    const floatingState = floatingWindowStates.get(winId);
-    const orbState = orbWindowStates.get(winId);
-    const isOrb = Boolean(orbState || floatingState?.floatingOrb);
-    const preserveStableBounds = collapsedWindowIds.has(winId)
-      || fullScreenWindowIds.has(winId)
-      || isOrb;
-    const stableBounds = orbState?.savedBounds
-      ?? floatingState?.orbSavedBounds
-      ?? current?.bounds;
-    const nextBounds = preserveStableBounds
-      ? stableBounds
-      : (win && !win.isDestroyed() ? win.getBounds() : (latestBoundsBeforeDestroy.get(winId) ?? current?.bounds));
-    const payload = floatingPayloads.get(winId) ?? current?.floatingPayload;
-    return {
-      windowId: winId,
-      title: current?.title ?? 'ZTerm',
-      workspaceId: current?.workspaceId ?? `workspace:${winId}`,
-      lastFocusedAt: current?.lastFocusedAt ?? now(),
-      ...(current ?? {}),
-      ...(nextBounds ? { bounds: { ...nextBounds } } : {}),
-      collapsed: collapsedWindowIds.has(winId),
-      fullScreen: fullScreenWindowIds.has(winId),
-      floating: Boolean(floatingState ?? current?.floating),
-      floatingOrb: false,
-      alwaysOnTop: pinnedWindowIds.has(winId),
-      ...(floatingState
-        ? { aspectRatio: floatingState.aspectRatio, chromeHeight: floatingState.chromeHeight }
-        : { aspectRatio: undefined, chromeHeight: undefined }),
-      ...(payload ? { floatingPayload: payload } : {}),
-    };
-  }
-
-  function snapshotAndPrepareForQuit(): void {
-    for (const timer of pendingFloatEnterTimers.values()) {
-      clearTimeout(timer);
-    }
-    pendingFloatEnterTimers.clear();
-    for (const timer of geometryPersistTimers.values()) {
-      clearTimeout(timer);
-    }
-    geometryPersistTimers.clear();
-    for (const id of Array.from(restorePills.keys())) {
-      destroyRestorePill(id);
-    }
-    for (const id of Array.from(floatingOrbWindows.keys())) {
-      destroyFloatingOrbWindow(id);
-    }
-    for (const [id, win] of windows.entries()) {
-      records.set(id, buildPersistedRecordForWindow(id, win));
-    }
-    preserveRecordsOnClose = true;
-    persistRecords();
-  }
-
-  function closeAllWindowsForQuit(initiatingWindowId?: string): void {
-    snapshotAndPrepareForQuit();
-    Array.from(floatingPortalWindows.values()).forEach((entry) => {
-      !entry.win.isDestroyed?.() && entry.win.close?.();
-    });
-    floatingPortalWindows.clear();
-    pendingPortalSpecs.clear();
-    Array.from(windows.entries()).forEach(([id, win]) => {
-      id !== initiatingWindowId && !win.isDestroyed() && win.close?.();
-    });
-  }
 
   function clearPendingFloatEnterTimer(windowId: string) {
     const timer = pendingFloatEnterTimers.get(windowId);
@@ -734,16 +574,12 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
     chromeHeight: number,
     alwaysOnTop: boolean,
   ) {
-    const frameOverheadH = getNativeFrameOverheadHeight(win);
     win.unmaximize?.();
     win.setFullScreenable?.(false);
     win.setResizable?.(true);
     win.setMinimumSize?.(320, 220);
     win.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true });
-    win.setBounds?.({
-      ...floatBounds,
-      height: floatBounds.height + frameOverheadH,
-    });
+    win.setBounds?.(floatBounds);
     win.setAspectRatio?.(ratio, { width: 0, height: chromeHeight });
     applyWindowAlwaysOnTop(win, alwaysOnTop);
     win.show();
@@ -752,16 +588,16 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
 
   function clearGeometryPersistTimer(windowId: string) {
     const timer = geometryPersistTimers.get(windowId);
-    ((timer !== undefined) ? (() => {
-      clearTimeout(timer);
-      geometryPersistTimers.delete(windowId);
-    })() : undefined);
+        if ((timer !== undefined)) {
+    clearTimeout(timer);
+    geometryPersistTimers.delete(windowId);
+    }
   }
 
   function buildWindowInstances(): MacWindowInstanceSummary[] {
     const list: MacWindowInstanceSummary[] = [];
-    __policyT1: for (const [winId, win] of windows.entries()) {
-      for (let __policyOnce5 = (win.isDestroyed()) ? 1 : 0; __policyOnce5-- > 0;) { continue __policyT1; }
+    flowLabel1: for (const [winId, win] of windows.entries()) {
+            if ((win.isDestroyed())) continue flowLabel1;
       const rec = records.get(winId);
       const ctx = options.resolveDisplayContextForWindow?.(win, rec);
       const summary = windowSummaries.get(winId);
@@ -790,21 +626,14 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
 
   function broadcastWindowInstances() {
     const instances = buildWindowInstances();
-    for (const win of windows.values()) {
-      ((!win.isDestroyed()) ? (() => {
-        win.webContents.send?.('zterm:window:instances-changed', instances);
-      })() : undefined);
-    }
+    for (const win of windows.values())     if ((!win.isDestroyed())) win.webContents.send?.('zterm:window:instances-changed', instances);
   }
 
   function destroyRestorePill(windowId: string) {
 const pill = restorePills.get(windowId);
-return (!pill) ? (() => { return; })() : (() => {
+if ((!pill)) return;
 restorePills.delete(windowId);
-((!pill.isDestroyed()) ? (() => {
-      pill.close();
-    })() : undefined);
-})();
+if ((!pill.isDestroyed())) pill.close();
 }
 
   function destroyFloatingOrbWindow(windowId: string) {
@@ -816,11 +645,7 @@ restorePills.delete(windowId);
   }
 
   function isWindowFullScreen(windowId: string, win?: MacManagedWindow): boolean {
-return (win && typeof win.isFullScreen === 'function') ? (() => {
-      return Boolean(win.isFullScreen()) || fullScreenWindowIds.has(windowId);
-    })() : (() => {
-return fullScreenWindowIds.has(windowId);
-})();
+if ((win && typeof win.isFullScreen === 'function')) return Boolean(win.isFullScreen()) || fullScreenWindowIds.has(windowId); return fullScreenWindowIds.has(windowId);
 }
 
   function getWindowDisplayState(
@@ -876,18 +701,12 @@ return fullScreenWindowIds.has(windowId);
         };
       })();
     const state = getWindowDisplayState(windowId, resolvedMeta);
-    ((!win.isDestroyed()) ? (() => {
-      win.webContents.send?.('zterm:window:display-state', state);
-    })() : undefined);
+        if ((!win.isDestroyed())) win.webContents.send?.('zterm:window:display-state', state);
     return state;
   }
 
   function getWindowIdForWebContents(webContents: unknown): string | null {
-    for (const [windowId, win] of windows.entries()) {
-      for (let __policyOnce9 = (!win.isDestroyed() && win.webContents === webContents) ? 1 : 0; __policyOnce9-- > 0;) {
-        return windowId;
-      }
-    }
+    for (const [windowId, win] of windows.entries()) for (let __policyOnce9 = (!win.isDestroyed() && win.webContents === webContents) ? 1 : 0; __policyOnce9-- > 0;) return windowId;
     return null;
   }
 
@@ -895,40 +714,42 @@ return fullScreenWindowIds.has(windowId);
     windowId: string,
     action: MacWindowActionName,
     displayContext: MacWindowDisplayContext,
-    floatingOptions?: { aspectRatio?: number; chromeHeight?: number },
+    floatingOptions?: {
+      aspectRatio?: number;
+      chromeHeight?: number;
+      preferredContentWidth?: number;
+      preferredContentHeight?: number;
+      targetCount?: number;
+      targetAspects?: number[];
+    },
   ): MacWindowDisplayState | null {
 const win = windows.get(windowId);
-return (!win || win.isDestroyed()) ? (() => {
-      return null;
-    })() : (() => {
-const currentlyCollapsed = collapsedWindowIds.has(windowId);
-const currentlyFullScreen = isWindowFullScreen(windowId, win);
-const currentlyFloating = floatingWindowStates.has(windowId);
-const existingFloatingState = floatingWindowStates.get(windowId);
-const currentlyOrb = orbWindowStates.has(windowId) || Boolean(existingFloatingState?.floatingOrb);
-const canonicalAction =
-      action === 'toggle-collapse'
-        ? ((currentlyCollapsed || currentlyOrb) ? 'expand' : 'collapse')
-        : action === 'toggle-fullscreen'
-          ? (currentlyFullScreen ? 'exit-fullscreen' : 'enter-fullscreen')
-          : action === 'toggle-floating'
-            ? (currentlyFloating ? 'exit-floating' : 'enter-floating')
-            : action;
-return (canonicalAction === 'collapse' && currentlyFloating)
-  ? setFloatingOrb(windowId, { orb: true, displayContext })
-  : (canonicalAction === 'expand' && currentlyOrb)
-    ? setFloatingOrb(windowId, { orb: false, displayContext })
-    : (() => {
-const plan = decideWorkspaceExact(MAIN_WINDOW_ACTION_TRANSITIONS, {
-      action: canonicalAction,
-      collapsed: currentlyCollapsed,
-    });
-return (canonicalAction === 'enter-floating') ? (() => {
+if ((!win || win.isDestroyed())) return null;
+{
+  const currentlyCollapsed = collapsedWindowIds.has(windowId);
+  const currentlyFullScreen = isWindowFullScreen(windowId, win);
+  const currentlyFloating = floatingWindowStates.has(windowId);
+  const existingFloatingState = floatingWindowStates.get(windowId);
+  const currentlyOrb = orbWindowStates.has(windowId) || Boolean(existingFloatingState?.floatingOrb);
+  const canonicalAction =
+        action === 'toggle-collapse'
+          ? ((currentlyCollapsed || currentlyOrb) ? 'expand' : 'collapse')
+          : action === 'toggle-fullscreen'
+            ? (currentlyFullScreen ? 'exit-fullscreen' : 'enter-fullscreen')
+            : action === 'toggle-floating'
+              ? (currentlyFloating ? 'exit-floating' : 'enter-floating')
+              : action;
+    if ((canonicalAction === 'collapse' && currentlyFloating)) return setFloatingOrb(windowId, { orb: true, displayContext });
+  if ((canonicalAction === 'expand' && currentlyOrb)) return setFloatingOrb(windowId, { orb: false, displayContext });
+  {
+    const plan = decideWorkspaceExact(MAIN_WINDOW_ACTION_TRANSITIONS, {
+          action: canonicalAction,
+          collapsed: currentlyCollapsed,
+        });
+        if ((canonicalAction === 'enter-floating')) {
       destroyRestorePill(windowId);
       clearPendingFloatEnterTimer(windowId);
-      ((win.isMinimized?.()) ? (() => {
-        win.restore?.();
-      })() : undefined);
+            if ((win.isMinimized?.())) win.restore?.();
       const existingFloat = floatingWindowStates.get(windowId);
       const restoreBounds = existingFloat?.restoreBounds
         ?? (!currentlyCollapsed && !currentlyFullScreen ? win.getBounds() : undefined);
@@ -939,22 +760,38 @@ return (canonicalAction === 'enter-floating') ? (() => {
         0,
         Math.round(floatingOptions?.chromeHeight ?? existingFloat?.chromeHeight ?? DEFAULT_FLOATING_CHROME_HEIGHT),
       );
+      const maxContentWidth = typeof floatingOptions?.preferredContentWidth === 'number'
+        && Number.isFinite(floatingOptions.preferredContentWidth)
+        && floatingOptions.preferredContentWidth > 0
+        ? Math.round(floatingOptions.preferredContentWidth)
+        : existingFloat?.maxContentWidth;
+      const maxContentHeight = typeof floatingOptions?.preferredContentHeight === 'number'
+        && Number.isFinite(floatingOptions.preferredContentHeight)
+        && floatingOptions.preferredContentHeight > 0
+        ? Math.round(floatingOptions.preferredContentHeight)
+        : existingFloat?.maxContentHeight;
       const floatBounds = computeFloatingWindowBounds({
         workArea: displayContext.workArea,
         aspectRatio: ratio,
         chromeHeight,
+        preferredContentWidth: floatingOptions?.preferredContentWidth,
+        preferredContentHeight: floatingOptions?.preferredContentHeight,
+        maxContentWidth,
+        maxContentHeight,
         anchorBounds: restoreBounds,
       });
       collapsedWindowIds.delete(windowId);
       fullScreenWindowIds.delete(windowId);
       const nextAlwaysOnTop = existingFloat ? existingFloat.alwaysOnTop : pinnedWindowIds.has(windowId) || true;
-      ((nextAlwaysOnTop) ? (() => { pinnedWindowIds.add(windowId); })() : (() => { pinnedWindowIds.delete(windowId); })());
+      if ((nextAlwaysOnTop)) { pinnedWindowIds.add(windowId); } else { pinnedWindowIds.delete(windowId); }
       floatingWindowStates.set(windowId, {
         aspectRatio: ratio,
         chromeHeight,
         alwaysOnTop: nextAlwaysOnTop,
         floatingOrb: false,
         restoreBounds,
+        ...(maxContentWidth ? { maxContentWidth } : {}),
+        ...(maxContentHeight ? { maxContentHeight } : {}),
       });
       updateRecord(windowId, {
         bounds: floatBounds,
@@ -971,12 +808,14 @@ return (canonicalAction === 'enter-floating') ? (() => {
       const nextState = emitWindowDisplayState(windowId, win, displayContext);
       broadcastWindowInstances();
       return nextState;
-    })() : (canonicalAction === 'exit-floating') ? (() => {
+    }
+    if ((canonicalAction === 'exit-floating')) {
       clearPendingFloatEnterTimer(windowId);
       const existingFloat = floatingWindowStates.get(windowId);
       destroyFloatingOrbWindow(windowId);
       orbWindowStates.delete(windowId);
       floatingWindowStates.delete(windowId);
+      floatingPayloads.delete(windowId);
       pinnedWindowIds.delete(windowId);
       win.setAspectRatio?.(0);
       win.setAlwaysOnTop?.(false, 'normal');
@@ -986,13 +825,14 @@ return (canonicalAction === 'enter-floating') ? (() => {
       win.setMinimumSize?.(640, 420);
       const nextBounds = existingFloat?.restoreBounds
         ? { ...existingFloat.restoreBounds }
-        : { ...displayContext.workArea };
+        : computeDefaultNonMaximizedBounds(displayContext.workArea);
       win.setBounds?.(nextBounds);
       win.show();
       win.focus();
       updateRecord(windowId, {
         bounds: nextBounds,
         floating: false,
+        floatingPayload: undefined,
         aspectRatio: undefined,
         chromeHeight: undefined,
         ...(typeof displayContext.displayId === 'number' ? { displayId: displayContext.displayId } : {}),
@@ -1001,21 +841,72 @@ return (canonicalAction === 'enter-floating') ? (() => {
       const nextState = emitWindowDisplayState(windowId, win, displayContext);
       broadcastWindowInstances();
       return nextState;
-    })() : (plan.nextCollapsed) ? (() => {
+    }
+    if (canonicalAction === 'snap-half-left' || canonicalAction === 'snap-half-right' || canonicalAction === 'auto-fit-targets') {
       destroyRestorePill(windowId);
       destroyFloatingOrbWindow(windowId);
       orbWindowStates.delete(windowId);
-      ((currentlyFloating) ? (() => {
+      if (currentlyFloating) {
         floatingWindowStates.delete(windowId);
+        floatingPayloads.delete(windowId);
+        pinnedWindowIds.delete(windowId);
         win.setAspectRatio?.(0);
-      })() : undefined);
-      ((currentlyFullScreen) ? (() => {
+        win.setVisibleOnAllWorkspaces?.(false);
+        win.setFullScreenable?.(true);
+      }
+      if (win.isMinimized?.()) win.restore?.();
+      if (currentlyFullScreen) {
         fullScreenWindowIds.delete(windowId);
         win.setFullScreen?.(false);
-      })() : undefined);
-      ((win.isMinimized?.()) ? (() => {
-        win.restore?.();
-      })() : undefined);
+      }
+      collapsedWindowIds.delete(windowId);
+      win.setAlwaysOnTop?.(false, 'normal');
+      win.setResizable?.(true);
+      win.setMinimumSize?.(520, 400);
+      win.unmaximize?.();
+      const currentBounds = win.getBounds?.();
+      const nextBounds = canonicalAction === 'snap-half-left'
+        ? computeMacHalfScreenBounds(displayContext.workArea, 'left')
+        : canonicalAction === 'snap-half-right'
+          ? computeMacHalfScreenBounds(displayContext.workArea, 'right')
+          : computeMacTargetAdaptiveWindowBounds({
+              workArea: displayContext.workArea,
+              targetCount: floatingOptions?.targetCount ?? (floatingOptions?.targetAspects?.length || 1),
+              targetAspects: floatingOptions?.targetAspects ?? [],
+              currentBounds,
+            });
+      win.setBounds?.(nextBounds);
+      win.show();
+      win.focus();
+      updateRecord(windowId, {
+        bounds: nextBounds,
+        floating: false,
+        floatingPayload: undefined,
+        fullScreen: false,
+        collapsed: false,
+        aspectRatio: undefined,
+        chromeHeight: undefined,
+        ...(typeof displayContext.displayId === 'number' ? { displayId: displayContext.displayId } : {}),
+        lastFocusedAt: now(),
+      });
+      const nextState = emitWindowDisplayState(windowId, win, displayContext);
+      broadcastWindowInstances();
+      return nextState;
+    }
+    if ((plan.nextCollapsed)) {
+      destroyRestorePill(windowId);
+      destroyFloatingOrbWindow(windowId);
+      orbWindowStates.delete(windowId);
+            if ((currentlyFloating)) {
+      floatingWindowStates.delete(windowId);
+      floatingPayloads.delete(windowId);
+      win.setAspectRatio?.(0);
+      }
+            if ((currentlyFullScreen)) {
+      fullScreenWindowIds.delete(windowId);
+      win.setFullScreen?.(false);
+      }
+            if ((win.isMinimized?.())) win.restore?.();
       win.unmaximize?.();
       win.setMinimumSize?.(180, 40);
       win.setResizable?.(false);
@@ -1026,26 +917,34 @@ return (canonicalAction === 'enter-floating') ? (() => {
       win.focus();
       collapsedWindowIds.add(windowId);
       fullScreenWindowIds.delete(windowId);
+      updateRecord(windowId, {
+        floating: false,
+        floatingPayload: undefined,
+        aspectRatio: undefined,
+        chromeHeight: undefined,
+        collapsed: true,
+        fullScreen: false,
+      });
       const nextState = emitWindowDisplayState(windowId, win, displayContext);
       broadcastWindowInstances();
       return nextState;
-    })() : (() => {
-((plan.fitToDisplay) ? (() => {
+    }
+    {
+            if ((plan.fitToDisplay)) {
       destroyRestorePill(windowId);
       destroyFloatingOrbWindow(windowId);
       orbWindowStates.delete(windowId);
-      ((currentlyFloating) ? (() => {
-        floatingWindowStates.delete(windowId);
-        win.setAspectRatio?.(0);
-        win.setVisibleOnAllWorkspaces?.(false);
-      })() : undefined);
-      ((win.isMinimized?.()) ? (() => {
-        win.restore?.();
-      })() : undefined);
-      ((currentlyFullScreen && !plan.nextFullScreen) ? (() => {
-        fullScreenWindowIds.delete(windowId);
-        win.setFullScreen?.(false);
-      })() : undefined);
+            if ((currentlyFloating)) {
+      floatingWindowStates.delete(windowId);
+      floatingPayloads.delete(windowId);
+      win.setAspectRatio?.(0);
+      win.setVisibleOnAllWorkspaces?.(false);
+      }
+            if ((win.isMinimized?.())) win.restore?.();
+            if ((currentlyFullScreen && !plan.nextFullScreen)) {
+      fullScreenWindowIds.delete(windowId);
+      win.setFullScreen?.(false);
+      }
       collapsedWindowIds.delete(windowId);
       win.setAlwaysOnTop?.(false, 'normal');
       win.setResizable?.(true);
@@ -1057,24 +956,24 @@ return (canonicalAction === 'enter-floating') ? (() => {
       updateRecord(windowId, {
         bounds: { ...displayContext.workArea },
         floating: false,
+        floatingPayload: undefined,
         aspectRatio: undefined,
         chromeHeight: undefined,
         ...(typeof displayContext.displayId === 'number' ? { displayId: displayContext.displayId } : {}),
         lastFocusedAt: now(),
       });
-    })() : undefined);
-((plan.nextFullScreen && !currentlyFullScreen) ? (() => {
+      }
+            if ((plan.nextFullScreen && !currentlyFullScreen)) {
       destroyRestorePill(windowId);
       destroyFloatingOrbWindow(windowId);
       orbWindowStates.delete(windowId);
-      ((currentlyFloating) ? (() => {
-        floatingWindowStates.delete(windowId);
-        win.setAspectRatio?.(0);
-        win.setVisibleOnAllWorkspaces?.(false);
-      })() : undefined);
-      ((win.isMinimized?.()) ? (() => {
-        win.restore?.();
-      })() : undefined);
+            if ((currentlyFloating)) {
+      floatingWindowStates.delete(windowId);
+      floatingPayloads.delete(windowId);
+      win.setAspectRatio?.(0);
+      win.setVisibleOnAllWorkspaces?.(false);
+      }
+            if ((win.isMinimized?.())) win.restore?.();
       collapsedWindowIds.delete(windowId);
       win.setAlwaysOnTop?.(false, 'normal');
       win.setResizable?.(true);
@@ -1083,25 +982,25 @@ return (canonicalAction === 'enter-floating') ? (() => {
       win.setFullScreen?.(true);
       win.show();
       win.focus();
-    })() : (() => { ((!plan.nextFullScreen && currentlyFullScreen) ? (() => {
+      } else if ((!plan.nextFullScreen && currentlyFullScreen)) {
       fullScreenWindowIds.delete(windowId);
       win.setFullScreen?.(false);
-    })() : undefined); })());
-const actionFloatingState = floatingWindowStates.get(windowId);
-updateRecord(windowId, {
-  collapsed: collapsedWindowIds.has(windowId),
-  fullScreen: fullScreenWindowIds.has(windowId),
-  floating: Boolean(actionFloatingState),
-  floatingOrb: orbWindowStates.has(windowId) || Boolean(actionFloatingState?.floatingOrb),
-  alwaysOnTop: pinnedWindowIds.has(windowId),
-  ...(actionFloatingState ? { aspectRatio: actionFloatingState.aspectRatio, chromeHeight: actionFloatingState.chromeHeight } : { aspectRatio: undefined, chromeHeight: undefined }),
-});
-const nextState = emitWindowDisplayState(windowId, win, displayContext);
-broadcastWindowInstances();
-return nextState;
-})();
-})();
-})();
+      }
+      const actionFloatingState = floatingWindowStates.get(windowId);
+      updateRecord(windowId, {
+        collapsed: collapsedWindowIds.has(windowId),
+        fullScreen: fullScreenWindowIds.has(windowId),
+        floating: Boolean(actionFloatingState),
+        floatingOrb: orbWindowStates.has(windowId) || Boolean(actionFloatingState?.floatingOrb),
+        alwaysOnTop: pinnedWindowIds.has(windowId),
+        ...(actionFloatingState ? { aspectRatio: actionFloatingState.aspectRatio, chromeHeight: actionFloatingState.chromeHeight } : { aspectRatio: undefined, chromeHeight: undefined, floatingPayload: undefined }),
+      });
+      const nextState = emitWindowDisplayState(windowId, win, displayContext);
+      broadcastWindowInstances();
+      return nextState;
+    }
+  }
+}
 }
 
   function persistRecords() {
@@ -1110,15 +1009,12 @@ return nextState;
 
   function updateRecord(windowId: string, updates: Partial<MacWindowRecord>) {
 const current = records.get(windowId);
-return (!current) ? (() => {
-      return;
-    })() : (() => {
+if ((!current)) return;
 records.set(windowId, {
       ...current,
       ...updates,
     });
 persistRecords();
-})();
 }
 
   function loadRenderer(
@@ -1135,12 +1031,11 @@ const target = buildMacRendererLoadTarget({
       floating: extra?.floating,
       aspectRatio: extra?.aspectRatio,
     });
-return (target.kind === 'url') ? (() => {
-      void window.loadURL(target.url!);
-      return;
-    })() : (() => {
+if ((target.kind === 'url')) {
+  void window.loadURL(target.url!);
+  return;
+}
 void window.loadFile(target.filePath!, { query: target.query });
-})();
 }
 
   function wireDiagnostics(window: MacManagedWindow) {
@@ -1156,7 +1051,7 @@ void window.loadFile(target.filePath!, { query: target.query });
     });
   }
 
-  function createWindowWithRecord(restoredRecord?: MacWindowRecord) {
+  function createWindowWithRecord(restoredRecord?: MacWindowRecord, createOptions?: { fromRestore?: boolean }) {
     const windowId = restoredRecord?.windowId || createWindowId();
     const explicitBounds = restoredRecord?.bounds;
     const isFloating = Boolean(restoredRecord?.floating);
@@ -1186,11 +1081,9 @@ void window.loadFile(target.filePath!, { query: target.query });
       ...(floatingMin ? {
         minWidth: floatingMin.minWidth,
         minHeight: floatingMin.minHeight,
-        useContentSize: true,
         alwaysOnTop: restoredRecord?.alwaysOnTop ?? true,
         fullscreenable: false,
         maximizable: false,
-        minimizable: true,
         resizable: true,
         title: restoredRecord?.title || 'ZTerm',
       } : {}),
@@ -1200,113 +1093,21 @@ void window.loadFile(target.filePath!, { query: target.query });
       },
     });
     windows.set(windowId, window);
-    const webContentsAny = window.webContents as {
-      setWindowOpenHandler?: (handler: (details: { url: string; frameName: string; features: string }) => unknown) => void;
-      on?: (
-        event: string,
-        listener: (
-          childWindow: MacPortalChildWindow,
-          details: { frameName?: string },
-        ) => void,
-      ) => void;
-    } | undefined;
-    webContentsAny?.setWindowOpenHandler?.(({ frameName, features }) => {
-      const parseDim = (key: string, fallback: number, min: number, max: number) => {
-        const match = features?.match(new RegExp(`(?:^|,)\\s*${key}=(\\d+(?:\\.\\d+)?)`, 'i'));
-        const parsed = match ? Number(match[1]) : fallback;
-        return Number.isFinite(parsed) ? Math.max(min, Math.min(max, Math.round(parsed))) : fallback;
-      };
-      const parseFloatOpt = (key: string, fallback: number) => {
-        const match = features?.match(new RegExp(`(?:^|,)\\s*${key}=(\\d+(?:\\.\\d+)?)`, 'i'));
-        const parsed = match ? Number(match[1]) : fallback;
-        return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-      };
-      const isFloatPortal = Boolean(frameName && frameName.startsWith('zterm-float-'));
-      const width = parseDim('width', 390, 280, 1600);
-      const height = parseDim('height', 820, 220, 1200);
-      const chromeHeight = parseDim('chromeHeight', DEFAULT_FLOATING_CHROME_HEIGHT, 0, 120);
-      const inferredRatio = (width > 0 && height > chromeHeight)
-        ? width / Math.max(1, height - chromeHeight)
-        : DEFAULT_FLOATING_ASPECT;
-      const aspectRatio = clampFloatingAspectRatio(parseFloatOpt('aspectRatio', inferredRatio));
-      isFloatPortal && pendingPortalSpecs.set(frameName, {
-        width,
-        height,
-        aspectRatio,
-        chromeHeight,
-      });
-      return !isFloatPortal
-        ? { action: 'deny' }
-        : {
-            action: 'allow',
-            overrideBrowserWindowOptions: {
-              width,
-              height,
-              minWidth: 220,
-              minHeight: 220,
-              useContentSize: true,
-              alwaysOnTop: true,
-              frame: true,
-              backgroundColor: '#0b1020',
-              resizable: true,
-              minimizable: true,
-              fullscreenable: false,
-              maximizable: false,
-              autoHideMenuBar: true,
-              webPreferences: {
-                contextIsolation: true,
-                nodeIntegration: false,
-              },
-            },
-          };
+        if ((isFloating && floatingRatio)) {
+    const restoredAlwaysOnTop = restoredRecord?.alwaysOnTop ?? true;
+    if ((restoredAlwaysOnTop)) { pinnedWindowIds.add(windowId); }
+    window.setFullScreenable?.(false);
+    window.setResizable?.(true);
+    window.setMinimumSize?.(320, 220);
+    window.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true });
+    applyWindowAlwaysOnTop(window, restoredAlwaysOnTop);
+    floatingWindowStates.set(windowId, {
+      aspectRatio: floatingRatio,
+      chromeHeight: floatingChromeHeight,
+      alwaysOnTop: restoredAlwaysOnTop,
+      floatingOrb: false,
     });
-    webContentsAny?.on?.('did-create-window', (childWin, details) => {
-      const frameName = details?.frameName ?? '';
-      const isFloatPortal = frameName.startsWith('zterm-float-');
-      isFloatPortal && (() => {
-        const portalId = frameName.slice('zterm-float-'.length);
-        const spec = pendingPortalSpecs.get(frameName);
-        pendingPortalSpecs.delete(frameName);
-        const ctx = options.resolveDisplayContextForWindow?.(window, records.get(windowId)) ?? {
-          displayId: null,
-          displayLabel: '当前屏幕',
-          workArea: { x: 0, y: 25, width: 1440, height: 875 },
-        };
-        const ratio = clampFloatingAspectRatio(spec?.aspectRatio ?? DEFAULT_FLOATING_ASPECT);
-        const chromeHeight = spec?.chromeHeight ?? DEFAULT_FLOATING_CHROME_HEIGHT;
-        const safeBounds = computeFloatingWindowBounds({
-          workArea: { ...ctx.workArea, y: ctx.workArea.y + 12, height: Math.max(240, ctx.workArea.height - 12) },
-          aspectRatio: ratio,
-          chromeHeight,
-          preferredContentWidth: spec?.width,
-        });
-        const minSize = computeFloatingMinSize(ratio, chromeHeight, ctx.workArea);
-        childWin.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true });
-        childWin.setAlwaysOnTop?.(true, 'floating');
-        childWin.setMinimumSize?.(minSize.minWidth, minSize.minHeight);
-        applyPortalChildContentBounds(childWin, safeBounds, ctx.workArea);
-        childWin.setAspectRatio?.(ratio, { width: 0, height: chromeHeight });
-        floatingPortalWindows.set(portalId, { win: childWin, aspectRatio: ratio, chromeHeight });
-        childWin.on?.('closed', () => {
-          floatingPortalWindows.delete(portalId);
-        });
-      })();
-    });
-    ((isFloating && floatingRatio) ? (() => {
-      const restoredAlwaysOnTop = restoredRecord?.alwaysOnTop ?? true;
-      ((restoredAlwaysOnTop) ? (() => { pinnedWindowIds.add(windowId); })() : undefined);
-      window.setFullScreenable?.(false);
-      window.setResizable?.(true);
-      window.setMinimumSize?.(320, 220);
-      window.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true });
-      applyWindowAlwaysOnTop(window, restoredAlwaysOnTop);
-      floatingWindowStates.set(windowId, {
-        aspectRatio: floatingRatio,
-        chromeHeight: floatingChromeHeight,
-        alwaysOnTop: restoredAlwaysOnTop,
-        floatingOrb: false,
-      });
-    })() : undefined);
+    }
     records.set(windowId, {
       windowId,
       title: restoredRecord?.title || 'ZTerm',
@@ -1318,120 +1119,141 @@ void window.loadFile(target.filePath!, { query: target.query });
     persistRecords();
 
     window.once('ready-to-show', () => {
-      ((restoredRecord?.collapsed) ? (() => {
-        const ctx = options.resolveDisplayContextForWindow?.(window, records.get(windowId)) ?? {
-          displayId: null,
-          displayLabel: '当前屏幕',
-          workArea: { x: 0, y: 0, width: 1440, height: 900 },
-        };
-        collapsedWindowIds.add(windowId);
-        window.unmaximize?.();
-        window.setMinimumSize?.(180, 40);
-        window.setResizable?.(false);
-        window.setAlwaysOnTop?.(true, 'floating');
-        window.setVisibleOnAllWorkspaces?.(false);
-        window.setBounds?.(computeCollapsedPillRect(ctx.workArea));
-        window.show();
-        window.focus();
-        updateRecord(windowId, { collapsed: true, fullScreen: false, lastFocusedAt: now() });
-      })() : (() => {
-        ((restoredRecord?.fullScreen && !isFloating) ? (() => {
-          fullScreenWindowIds.add(windowId);
-          window.setFullScreen?.(true);
-          window.show();
-          window.focus();
-          updateRecord(windowId, { collapsed: false, fullScreen: true, lastFocusedAt: now() });
-        })() : (() => {
-          ((explicitBounds && window.setBounds) ? (() => {
-            const visibleWorkArea = (options.resolveDisplayContextForWindow?.(window, records.get(windowId)) ?? {
+            if ((restoredRecord?.collapsed)) {
+      const ctx = options.resolveDisplayContextForWindow?.(window, records.get(windowId)) ?? {
+        displayId: null,
+        displayLabel: '当前屏幕',
+        workArea: { x: 0, y: 0, width: 1440, height: 900 },
+      };
+      collapsedWindowIds.add(windowId);
+      window.unmaximize?.();
+      window.setMinimumSize?.(180, 40);
+      window.setResizable?.(false);
+      window.setAlwaysOnTop?.(true, 'floating');
+      window.setVisibleOnAllWorkspaces?.(false);
+      window.setBounds?.(computeCollapsedPillRect(ctx.workArea));
+      window.show();
+      window.focus();
+      updateRecord(windowId, { collapsed: true, fullScreen: false, lastFocusedAt: now() });
+      } else if ((restoredRecord?.fullScreen && !isFloating)) {
+      fullScreenWindowIds.add(windowId);
+      window.setFullScreen?.(true);
+      window.show();
+      window.focus();
+      updateRecord(windowId, { collapsed: false, fullScreen: true, lastFocusedAt: now() });
+      } else if ((isFloating && Boolean(createOptions?.fromRestore))) {
+      const ctx = options.resolveDisplayContextForWindow?.(window, records.get(windowId)) ?? {
+        displayId: null,
+        displayLabel: '当前屏幕',
+        workArea: { x: 0, y: 0, width: 1440, height: 900 },
+      };
+      const readyBounds = explicitBounds && explicitBounds.width >= 320 && explicitBounds.height >= 220
+        ? explicitBounds
+        : computeFloatingWindowBounds({
+            workArea: ctx.workArea,
+            aspectRatio: floatingRatio ?? DEFAULT_FLOATING_ASPECT,
+            chromeHeight: floatingChromeHeight,
+          });
+      window.setFullScreenable?.(false);
+      window.setResizable?.(true);
+      if ((floatingMin)) window.setMinimumSize?.(floatingMin.minWidth, floatingMin.minHeight);
+      window.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true });
+      applyWindowAlwaysOnTop(window, pinnedWindowIds.has(windowId));
+      window.setAspectRatio?.(0);
+      window.setBounds?.(readyBounds);
+      updateRecord(windowId, {
+        bounds: readyBounds,
+        collapsed: false,
+        fullScreen: false,
+        lastFocusedAt: restoredRecord?.lastFocusedAt ?? now(),
+      });
+      setFloatingOrb(windowId, { orb: true, displayContext: ctx });
+      } else {
+            if ((explicitBounds && window.setBounds)) {
+      const readyBounds = isFloating && restoredRecord?.floatingOrb
+        && (explicitBounds.width < 320 || explicitBounds.height < 220)
+        ? computeFloatingWindowBounds({
+            workArea: (options.resolveDisplayContextForWindow?.(window, records.get(windowId)) ?? {
               displayId: null,
               displayLabel: '当前屏幕',
               workArea: { x: 0, y: 0, width: 1440, height: 900 },
-            }).workArea;
-            const readyBounds = isFloating && restoredRecord?.floatingOrb
-              && (explicitBounds.width < 320 || explicitBounds.height < 220)
-              ? computeFloatingWindowBounds({
-                  workArea: visibleWorkArea,
-                  aspectRatio: floatingRatio ?? DEFAULT_FLOATING_ASPECT,
-                  chromeHeight: floatingChromeHeight,
-                })
-              : clampBoundsOntoVisibleDisplay(explicitBounds, visibleWorkArea);
-            window.setBounds(readyBounds);
-          })() : (() => { ((!isFloating) ? (() => {
-            window.maximize();
-          })() : undefined); })());
-          ((isFloating && floatingRatio) ? (() => {
-            const readyWorkArea = (options.resolveDisplayContextForWindow?.(window, records.get(windowId)) ?? {
-              displayId: null,
-              displayLabel: '当前屏幕',
-              workArea: { x: 0, y: 25, width: 1440, height: 875 },
-            }).workArea;
-            const readyMin = computeFloatingMinSize(floatingRatio, floatingChromeHeight, readyWorkArea);
-            window.setFullScreenable?.(false);
-            window.setResizable?.(true);
-            window.setMinimumSize?.(readyMin.minWidth, readyMin.minHeight);
-            window.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true });
-            applyWindowAlwaysOnTop(window, pinnedWindowIds.has(windowId));
-            window.setAspectRatio?.(floatingRatio, { width: 0, height: floatingChromeHeight });
-          })() : undefined);
-          window.show();
-          window.focus();
-          updateRecord(windowId, {
-            bounds: window.getBounds(),
-            collapsed: false,
-            fullScreen: false,
-            floatingOrb: false,
-            lastFocusedAt: now(),
-          });
-          ((isFloating) ? (() => {
-            emitWindowDisplayState(windowId, window);
-          })() : undefined);
-        })());
-      })());
+            }).workArea,
+            aspectRatio: floatingRatio ?? DEFAULT_FLOATING_ASPECT,
+            chromeHeight: floatingChromeHeight,
+          })
+        : explicitBounds;
+      window.setBounds(readyBounds);
+      } else if ((!isFloating)) {
+      const ctx = options.resolveDisplayContextForWindow?.(window, records.get(windowId)) ?? {
+        displayId: null,
+        displayLabel: '当前屏幕',
+        workArea: { x: 0, y: 0, width: 1440, height: 900 },
+      };
+      window.setBounds?.(computeDefaultNonMaximizedBounds(ctx.workArea));
+      }
+            if ((isFloating && floatingRatio)) {
+      window.setFullScreenable?.(false);
+      window.setResizable?.(true);
+            if ((floatingMin)) window.setMinimumSize?.(floatingMin.minWidth, floatingMin.minHeight);
+      window.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true });
+      applyWindowAlwaysOnTop(window, pinnedWindowIds.has(windowId));
+      window.setAspectRatio?.(0);
+      }
+      window.show();
+      window.focus();
+      updateRecord(windowId, {
+        bounds: window.getBounds(),
+        collapsed: false,
+        fullScreen: false,
+        floatingOrb: false,
+        lastFocusedAt: now(),
+      });
+            if ((isFloating)) emitWindowDisplayState(windowId, window);
+      }
     });
     window.on('focus', () => {
 lastFocusedWindowId = windowId;
-return (collapsedWindowIds.has(windowId) || fullScreenWindowIds.has(windowId)
-  || orbWindowStates.has(windowId) || Boolean(floatingWindowStates.get(windowId)?.floatingOrb)) ? (() => {
-        updateRecord(windowId, { lastFocusedAt: now() });
-        broadcastWindowInstances();
-        return;
-      })() : (() => {
+if ((collapsedWindowIds.has(windowId) || fullScreenWindowIds.has(windowId)
+  || orbWindowStates.has(windowId) || Boolean(floatingWindowStates.get(windowId)?.floatingOrb))) {
+  updateRecord(windowId, { lastFocusedAt: now() });
+  broadcastWindowInstances();
+  return;
+}
 updateRecord(windowId, {
         bounds: window.getBounds(),
         lastFocusedAt: now(),
       });
 broadcastWindowInstances();
-})();
 });
-    window.on('minimize', () => {
-return (collapsedWindowIds.has(windowId) || floatingWindowStates.has(windowId)) ? (() => {
-        return;
-      })() : (!options.createRestorePillWindow) ? (() => {
-        return;
-      })() : (() => {
+    window.on('minimize', () => (collapsedWindowIds.has(windowId)) ? undefined : (floatingWindowStates.has(windowId)) ? (() => {
+        const ctx = options.resolveDisplayContextForWindow?.(window, records.get(windowId)) ?? {
+          displayId: null,
+          displayLabel: '当前屏幕',
+          workArea: { x: 0, y: 0, width: 1440, height: 900 },
+        };
+        window.restore?.();
+        setFloatingOrb(windowId, { orb: true, displayContext: ctx });
+      })() : (!options.createRestorePillWindow) ? undefined : (() => {
 destroyRestorePill(windowId);
 const ctx = options.resolveDisplayContextForWindow?.(window, records.get(windowId));
-return (!ctx) ? (() => { return; })() : (() => {
-const pill = options.createRestorePillWindow({
-        windowId,
-        displayLabel: ctx.displayLabel,
-        bounds: computeCollapsedPillRect(ctx.workArea),
-        onRestore: () => {
-          const latestCtx = options.resolveDisplayContextForWindow?.(window, records.get(windowId)) ?? ctx;
-          floatingWindowStates.has(windowId)
-            ? setFloatingOrb(windowId, { orb: false, displayContext: latestCtx })
-            : applyWindowDisplayAction(windowId, 'fit-display', latestCtx);
-        },
-      });
-restorePills.set(windowId, pill);
-})();
-})();
-});
+if ((!ctx)) return;
+{
+  const pill = options.createRestorePillWindow({
+          windowId,
+          displayLabel: ctx.displayLabel,
+          bounds: computeCollapsedPillRect(ctx.workArea),
+          onRestore: () => {
+            const latestCtx = options.resolveDisplayContextForWindow?.(window, records.get(windowId)) ?? ctx;
+            floatingWindowStates.has(windowId)
+              ? setFloatingOrb(windowId, { orb: false, displayContext: latestCtx })
+              : applyWindowDisplayAction(windowId, 'fit-display', latestCtx);
+          },
+        });
+  restorePills.set(windowId, pill);
+}
+})());
     window.on('restore', () => {
       destroyRestorePill(windowId);
-      const floatState = floatingWindowStates.get(windowId);
-      floatState && window.setAspectRatio?.(floatState.aspectRatio, { width: 0, height: floatState.chromeHeight });
       emitWindowDisplayState(windowId, window);
     });
     window.on('enter-full-screen', () => {
@@ -1446,57 +1268,30 @@ restorePills.set(windowId, pill);
       updateRecord(windowId, { fullScreen: false });
       emitWindowDisplayState(windowId, window);
     });
-    const syncMovedDisplayContext = () => {
-return (window.isDestroyed() || collapsedWindowIds.has(windowId)) ? (() => {
-        return;
-      })() : (() => {
+    const syncMovedDisplayContext = () => (window.isDestroyed() || collapsedWindowIds.has(windowId)) ? undefined : (() => {
 clearGeometryPersistTimer(windowId);
 geometryPersistTimers.set(windowId, setTimeout(() => {
   geometryPersistTimers.delete(windowId);
-  ((window.isDestroyed() || collapsedWindowIds.has(windowId)) ? (() => { return; })() : (() => {
-    const preserveStableBounds = fullScreenWindowIds.has(windowId)
-      || orbWindowStates.has(windowId)
-      || Boolean(floatingWindowStates.get(windowId)?.floatingOrb);
-    const nextBounds = window.getBounds();
-    const ctx = options.resolveDisplayContextForWindow?.(window, records.get(windowId));
-    updateRecord(windowId, {
-      ...(preserveStableBounds ? {} : { bounds: nextBounds }),
-      ...(typeof ctx?.displayId === 'number' ? { displayId: ctx.displayId } : {}),
-    });
-    ((ctx) ? (() => {
-      emitWindowDisplayState(windowId, window, ctx);
-      broadcastWindowInstances();
-    })() : undefined);
-  })());
+    if (!((window.isDestroyed() || collapsedWindowIds.has(windowId)))) {
+  const preserveStableBounds = fullScreenWindowIds.has(windowId)
+    || orbWindowStates.has(windowId)
+    || Boolean(floatingWindowStates.get(windowId)?.floatingOrb);
+  const nextBounds = window.getBounds();
+  const ctx = options.resolveDisplayContextForWindow?.(window, records.get(windowId));
+  updateRecord(windowId, {
+    ...(preserveStableBounds ? {} : { bounds: nextBounds }),
+    ...(typeof ctx?.displayId === 'number' ? { displayId: ctx.displayId } : {}),
+  });
+      if ((ctx)) {
+  emitWindowDisplayState(windowId, window, ctx);
+  broadcastWindowInstances();
+  }
+  }
 }, 250));
 })();
-};
     window.on('moved', syncMovedDisplayContext);
     window.on('resize', syncMovedDisplayContext);
-    window.on('close', (event) => {
-      !window.isDestroyed() && latestBoundsBeforeDestroy.set(windowId, window.getBounds());
-      const liveManaged = Array.from(windows.values()).filter((w) => !w.isDestroyed()).length;
-      const livePortals = Array.from(floatingPortalWindows.values()).filter((e) => !e.win.isDestroyed?.()).length;
-      const totalOpenWindows = liveManaged + livePortals;
-      const shouldPrompt = !preserveRecordsOnClose && totalOpenWindows > 1 && Boolean(options.confirmCloseWindow);
-      const choice = shouldPrompt
-        ? options.confirmCloseWindow!({
-            windowId,
-            totalOpenWindows,
-            otherManagedWindows: Math.max(0, liveManaged - 1),
-            portalWindows: livePortals,
-            window,
-          })
-        : 'close-only-this';
-      choice === 'cancel'
-        ? event.preventDefault()
-        : choice === 'close-all'
-          ? closeAllWindowsForQuit(windowId)
-          : undefined;
-    });
     window.on('closed', () => {
-      const closedRecord = buildPersistedRecordForWindow(windowId, window);
-      latestBoundsBeforeDestroy.delete(windowId);
       clearPendingFloatEnterTimer(windowId);
       clearGeometryPersistTimer(windowId);
       destroyRestorePill(windowId);
@@ -1505,24 +1300,17 @@ geometryPersistTimers.set(windowId, setTimeout(() => {
       fullScreenWindowIds.delete(windowId);
       pinnedWindowIds.delete(windowId);
       orbWindowStates.delete(windowId);
+      const wasFloating = floatingWindowStates.has(windowId);
       floatingWindowStates.delete(windowId);
       floatingPayloads.delete(windowId);
       windowSummaries.delete(windowId);
       windows.delete(windowId);
-      ((lastFocusedWindowId === windowId) ? (() => {
-        lastFocusedWindowId = null;
-      })() : undefined);
-      preserveRecordsOnClose
-        ? persistRecords()
-        : windows.size > 0
-          ? (() => {
-              records.delete(windowId);
-              persistRecords();
-            })()
-          : (() => {
-              records.set(windowId, closedRecord);
-              persistRecords();
-            })();
+      const remainingNormalCount = Array.from(windows.keys()).filter((id) => !floatingWindowStates.has(id)).length;
+            if ((lastFocusedWindowId === windowId)) lastFocusedWindowId = null;
+            if ((!preserveRecordsOnClose && (wasFloating || remainingNormalCount > 0))) {
+      records.delete(windowId);
+      persistRecords();
+      } else persistRecords();
       broadcastWindowInstances();
     });
 
@@ -1555,12 +1343,24 @@ geometryPersistTimers.set(windowId, setTimeout(() => {
     const newId = createWindowId();
     const ratio = clampFloatingAspectRatio(request.aspectRatio);
     const chromeHeight = Math.max(0, Math.round(request.chromeHeight ?? DEFAULT_FLOATING_CHROME_HEIGHT));
+    const maxContentWidth = typeof request.preferredContentWidth === 'number'
+      && Number.isFinite(request.preferredContentWidth)
+      && request.preferredContentWidth > 0
+      ? Math.round(request.preferredContentWidth)
+      : undefined;
+    const maxContentHeight = typeof request.preferredContentHeight === 'number'
+      && Number.isFinite(request.preferredContentHeight)
+      && request.preferredContentHeight > 0
+      ? Math.round(request.preferredContentHeight)
+      : undefined;
     const bounds = computeFloatingWindowBounds({
       workArea: request.displayContext.workArea,
       aspectRatio: ratio,
       chromeHeight,
       preferredContentWidth: request.preferredContentWidth,
       preferredContentHeight: request.preferredContentHeight,
+      maxContentWidth,
+      maxContentHeight,
     });
     const payload: MacFloatingWindowBootstrapPayload = {
       tab: request.tab,
@@ -1583,6 +1383,14 @@ geometryPersistTimers.set(windowId, setTimeout(() => {
       chromeHeight,
       floatingPayload: payload,
     });
+    const createdState = floatingWindowStates.get(newId);
+    if (createdState && (maxContentWidth || maxContentHeight)) {
+      floatingWindowStates.set(newId, {
+        ...createdState,
+        ...(maxContentWidth ? { maxContentWidth } : {}),
+        ...(maxContentHeight ? { maxContentHeight } : {}),
+      });
+    }
     return created;
   }
 
@@ -1639,93 +1447,65 @@ geometryPersistTimers.set(windowId, setTimeout(() => {
   ): MacWindowDisplayState | null {
 const win = windows.get(windowId);
 const existing = floatingWindowStates.get(windowId);
-return (!win || win.isDestroyed() || !existing) ? (() => {
-      return null;
-    })() : (() => {
-const nextRatio = clampFloatingAspectRatio(opts.aspectRatio);
-const nextChrome = Math.max(0, Math.round(opts.chromeHeight ?? existing.chromeHeight));
-const ratioChanged = Math.abs(nextRatio - existing.aspectRatio) > FLOATING_ASPECT_UPDATE_DEADBAND;
-const chromeChanged = nextChrome !== existing.chromeHeight;
-return (!ratioChanged && !chromeChanged) ? (() => {
-      return getWindowDisplayState(windowId, opts.displayContext);
-    })() : (existing.floatingOrb) ? (() => {
-      const nextSavedBounds = existing.orbSavedBounds
-        ? snapBoundsToAspectRatio(existing.orbSavedBounds, nextRatio, nextChrome, opts.displayContext.workArea)
-        : undefined;
-      floatingWindowStates.set(windowId, {
-        ...existing,
-        aspectRatio: nextRatio,
-        chromeHeight: nextChrome,
-        ...(nextSavedBounds ? { orbSavedBounds: nextSavedBounds } : {}),
-      });
-      const state = emitWindowDisplayState(windowId, win, opts.displayContext);
-      broadcastWindowInstances();
-      return state;
-    })() : (() => {
-const minSize = computeFloatingMinSize(nextRatio, nextChrome, opts.displayContext.workArea);
-const frameOverheadH = getNativeFrameOverheadHeight(win);
-win.setMinimumSize?.(minSize.minWidth, minSize.minHeight);
-win.setAspectRatio?.(nextRatio, { width: 0, height: nextChrome });
-const nextContentBounds = snapBoundsToAspectRatio(win.getBounds(), nextRatio, nextChrome, opts.displayContext.workArea);
-const nextBounds = { ...nextContentBounds, height: nextContentBounds.height + frameOverheadH };
-win.setBounds?.(nextBounds);
-floatingWindowStates.set(windowId, {
+if ((!win || win.isDestroyed() || !existing)) return null;
+{
+  const nextRatio = clampFloatingAspectRatio(opts.aspectRatio);
+  const nextChrome = Math.max(0, Math.round(opts.chromeHeight ?? existing.chromeHeight));
+  const ratioChanged = Math.abs(nextRatio - existing.aspectRatio) > FLOATING_ASPECT_UPDATE_DEADBAND;
+  const chromeChanged = nextChrome !== existing.chromeHeight;
+    if ((!ratioChanged && !chromeChanged)) return getWindowDisplayState(windowId, opts.displayContext);
+  if ((existing.floatingOrb)) {
+    const nextSavedBounds = existing.orbSavedBounds
+      ? snapBoundsToAspectRatio(
+          existing.orbSavedBounds,
+          nextRatio,
+          nextChrome,
+          opts.displayContext.workArea,
+          existing.maxContentWidth,
+          existing.maxContentHeight,
+        )
+      : undefined;
+    floatingWindowStates.set(windowId, {
       ...existing,
       aspectRatio: nextRatio,
       chromeHeight: nextChrome,
+      ...(nextSavedBounds ? { orbSavedBounds: nextSavedBounds } : {}),
     });
-updateRecord(windowId, {
-      bounds: nextBounds,
-      aspectRatio: nextRatio,
-      chromeHeight: nextChrome,
-    });
-const state = emitWindowDisplayState(windowId, win, opts.displayContext);
-broadcastWindowInstances();
-return state;
-})();
-})();
-}
-
-  function setFloatingPortalAspectRatio(
-    portalId: string,
-    opts: {
-      aspectRatio: number;
-      chromeHeight?: number;
-      displayContext: MacWindowDisplayContext;
-    },
-  ): boolean {
-    const entry = floatingPortalWindows.get(portalId);
-    const childWin = entry?.win;
-    return (!entry || !childWin || childWin.isDestroyed?.()) ? (() => {
-      floatingPortalWindows.delete(portalId);
-      return false;
-    })() : (() => {
-      const nextRatio = clampFloatingAspectRatio(opts.aspectRatio);
-      const nextChrome = Math.max(0, Math.round(opts.chromeHeight ?? entry.chromeHeight));
-      const ratioChanged = Math.abs(nextRatio - entry.aspectRatio) > FLOATING_ASPECT_UPDATE_DEADBAND;
-      const chromeChanged = nextChrome !== entry.chromeHeight;
-      return (!ratioChanged && !chromeChanged) ? true : (() => {
-        const minSize = computeFloatingMinSize(nextRatio, nextChrome, opts.displayContext.workArea);
-        const currentContent = childWin.getContentBounds?.() ?? childWin.getBounds?.() ?? {
-          x: opts.displayContext.workArea.x + 80,
-          y: opts.displayContext.workArea.y + 40,
-          width: Math.round(minSize.minWidth),
-          height: Math.round(minSize.minHeight),
-        };
-        const safeWorkArea = {
-          ...opts.displayContext.workArea,
-          y: opts.displayContext.workArea.y + 12,
-          height: Math.max(240, opts.displayContext.workArea.height - 12),
-        };
-        const snapped = snapBoundsToAspectRatio(currentContent, nextRatio, nextChrome, safeWorkArea);
-        childWin.setMinimumSize?.(minSize.minWidth, minSize.minHeight);
-        childWin.setAspectRatio?.(nextRatio, { width: 0, height: nextChrome });
-        applyPortalChildContentBounds(childWin, snapped, opts.displayContext.workArea);
-        floatingPortalWindows.set(portalId, { win: childWin, aspectRatio: nextRatio, chromeHeight: nextChrome });
-        return true;
-      })();
-    })();
+    const state = emitWindowDisplayState(windowId, win, opts.displayContext);
+    broadcastWindowInstances();
+    return state;
   }
+  {
+    const minSize = computeFloatingMinSize(nextRatio, nextChrome, opts.displayContext.workArea);
+    const clampedMinW = existing.maxContentWidth ? Math.min(minSize.minWidth, existing.maxContentWidth) : minSize.minWidth;
+    const clampedMinH = existing.maxContentHeight ? Math.min(minSize.minHeight, existing.maxContentHeight + nextChrome) : minSize.minHeight;
+    win.setMinimumSize?.(Math.max(160, clampedMinW), Math.max(120 + nextChrome, clampedMinH));
+    win.setAspectRatio?.(nextRatio, { width: 0, height: nextChrome });
+    const nextBounds = snapBoundsToAspectRatio(
+      win.getBounds(),
+      nextRatio,
+      nextChrome,
+      opts.displayContext.workArea,
+      existing.maxContentWidth,
+      existing.maxContentHeight,
+    );
+    win.setBounds?.(nextBounds);
+    floatingWindowStates.set(windowId, {
+          ...existing,
+          aspectRatio: nextRatio,
+          chromeHeight: nextChrome,
+        });
+    updateRecord(windowId, {
+          bounds: nextBounds,
+          aspectRatio: nextRatio,
+          chromeHeight: nextChrome,
+        });
+    const state = emitWindowDisplayState(windowId, win, opts.displayContext);
+    broadcastWindowInstances();
+    return state;
+  }
+}
+}
 
   function setFloatingAlwaysOnTop(
     windowId: string,
@@ -1736,18 +1516,17 @@ return state;
   ): MacWindowDisplayState | null {
     const win = windows.get(windowId);
     const existing = floatingWindowStates.get(windowId);
-    return (!win || win.isDestroyed()) ? null : (() => {
+        if ((!win || win.isDestroyed())) return null;
+    {
       const nextPinned = Boolean(opts.alwaysOnTop);
-      ((nextPinned) ? (() => { pinnedWindowIds.add(windowId); })() : (() => { pinnedWindowIds.delete(windowId); })());
-      ((existing) ? (() => {
-        floatingWindowStates.set(windowId, { ...existing, alwaysOnTop: nextPinned });
-      })() : undefined);
-      ((!existing?.floatingOrb && !orbWindowStates.has(windowId)) ? (() => { applyWindowAlwaysOnTop(win, nextPinned); })() : undefined);
+      if ((nextPinned)) { pinnedWindowIds.add(windowId); } else { pinnedWindowIds.delete(windowId); }
+            if ((existing)) floatingWindowStates.set(windowId, { ...existing, alwaysOnTop: nextPinned });
+      if ((!existing?.floatingOrb && !orbWindowStates.has(windowId))) { applyWindowAlwaysOnTop(win, nextPinned); }
       updateRecord(windowId, { alwaysOnTop: nextPinned });
       const state = emitWindowDisplayState(windowId, win, opts.displayContext);
       broadcastWindowInstances();
       return state;
-    })();
+    }
   }
 
   function setFloatingOrb(
@@ -1759,9 +1538,11 @@ return state;
   ): MacWindowDisplayState | null {
     const win = windows.get(windowId);
     const existing = floatingWindowStates.get(windowId);
-    return (!win || win.isDestroyed()) ? null : (opts.orb) ? (() => {
+        if ((!win || win.isDestroyed())) return null;
+    if ((opts.orb)) {
       const alreadyOrb = orbWindowStates.has(windowId) || Boolean(existing?.floatingOrb);
-      return alreadyOrb ? getWindowDisplayState(windowId, opts.displayContext) : (() => {
+            if (alreadyOrb) return getWindowDisplayState(windowId, opts.displayContext);
+      {
         const wasCollapsed = collapsedWindowIds.has(windowId);
         wasCollapsed && (() => {
           destroyRestorePill(windowId);
@@ -1784,45 +1565,47 @@ return state;
         });
         win.setAspectRatio?.(0);
         const useOverlayOrb = Boolean(options.createFloatingOrbWindow && win.hide);
-        ((useOverlayOrb) ? (() => {
-          win.hide?.();
-          updateRecord(windowId, { floatingOrb: true, bounds: savedBounds });
-          const resolveLatestContext = () => {
-            const current = windows.get(windowId);
-            return current && !current.isDestroyed()
-              ? (options.resolveDisplayContextForWindow?.(current, records.get(windowId)) ?? opts.displayContext)
-              : opts.displayContext;
-          };
-          let orbHandle: MacRestorePillHandle;
-          orbHandle = options.createFloatingOrbWindow!({
-            windowId,
-            bounds: orbBounds,
-            onRestore: () => {
-              setFloatingOrb(windowId, { orb: false, displayContext: resolveLatestContext() });
-            },
-            onClosed: () => {
-              (floatingOrbWindows.get(windowId) === orbHandle) && (() => {
-                const current = windows.get(windowId);
-                (current && !current.isDestroyed()) && setFloatingOrb(windowId, { orb: false, displayContext: resolveLatestContext() });
-              })();
-            },
-          });
-          floatingOrbWindows.set(windowId, orbHandle);
-        })() : (() => {
-          win.setMinimumSize?.(56, 56);
-          win.setResizable?.(false);
-          applyWindowAlwaysOnTop(win, true);
-          win.setBounds?.(orbBounds);
-          win.show();
-          updateRecord(windowId, { floatingOrb: true });
-        })());
+                if ((useOverlayOrb)) {
+        win.hide?.();
+        updateRecord(windowId, { floatingOrb: true, bounds: savedBounds });
+        const resolveLatestContext = () => {
+          const current = windows.get(windowId);
+          return current && !current.isDestroyed()
+            ? (options.resolveDisplayContextForWindow?.(current, records.get(windowId)) ?? opts.displayContext)
+            : opts.displayContext;
+        };
+        let orbHandle: MacRestorePillHandle;
+        orbHandle = options.createFloatingOrbWindow!({
+          windowId,
+          bounds: orbBounds,
+          onRestore: () => {
+            setFloatingOrb(windowId, { orb: false, displayContext: resolveLatestContext() });
+          },
+          onClosed: () => {
+            (floatingOrbWindows.get(windowId) === orbHandle) && (() => {
+              const current = windows.get(windowId);
+              (current && !current.isDestroyed()) && setFloatingOrb(windowId, { orb: false, displayContext: resolveLatestContext() });
+            })();
+          },
+        });
+        floatingOrbWindows.set(windowId, orbHandle);
+        } else {
+        win.setMinimumSize?.(56, 56);
+        win.setResizable?.(false);
+        applyWindowAlwaysOnTop(win, true);
+        win.setBounds?.(orbBounds);
+        win.show();
+        updateRecord(windowId, { floatingOrb: true });
+        }
         const state = emitWindowDisplayState(windowId, win, opts.displayContext);
         broadcastWindowInstances();
         return state;
-      })();
-    })() : (() => {
+      }
+    }
+    {
       const orbState = orbWindowStates.get(windowId);
-      return (!orbState && !existing?.floatingOrb) ? getWindowDisplayState(windowId, opts.displayContext) : (() => {
+            if ((!orbState && !existing?.floatingOrb)) return getWindowDisplayState(windowId, opts.displayContext);
+      {
         destroyFloatingOrbWindow(windowId);
         const minSize = existing ? { minWidth: 320, minHeight: 220 } : { minWidth: 640, minHeight: 420 };
         const fallbackBounds = existing
@@ -1847,9 +1630,7 @@ return state;
         win.setResizable?.(true);
         win.setMinimumSize?.(minSize.minWidth, minSize.minHeight);
         applyWindowAlwaysOnTop(win, pinnedWindowIds.has(windowId));
-        existing
-          ? win.setAspectRatio?.(existing.aspectRatio, { width: 0, height: existing.chromeHeight })
-          : win.setAspectRatio?.(0);
+        win.setAspectRatio?.(0);
         win.setBounds?.(restoredBounds);
         win.show();
         win.focus();
@@ -1865,8 +1646,8 @@ return state;
         const state = emitWindowDisplayState(windowId, win, opts.displayContext);
         broadcastWindowInstances();
         return state;
-      })();
-    })();
+      }
+    }
   }
 
   function createWindowOnDisplay(target: {
@@ -1888,38 +1669,30 @@ return state;
   }
 
   function broadcastDisplayState() {
-    for (const [winId, win] of windows.entries()) {
-      ((!win.isDestroyed()) ? (() => {
-        emitWindowDisplayState(winId, win);
-      })() : undefined);
-    }
+    for (const [winId, win] of windows.entries())     if ((!win.isDestroyed())) emitWindowDisplayState(winId, win);
   }
 
   function getProjectedDisplayWindowMap(): Record<number, string> {
     const map: Record<number, string> = {};
     for (const [winId, rec] of records.entries()) {
       const liveWin = windows.get(winId);
-      ((typeof rec.displayId === 'number' && liveWin && !liveWin.isDestroyed()) ? (() => {
-        map[rec.displayId] = winId;
-      })() : undefined);
+            if ((typeof rec.displayId === 'number' && liveWin && !liveWin.isDestroyed())) map[rec.displayId] = winId;
     }
     return map;
   }
 
   function projectDisplays(targets: MacDisplayProjectionRequest[]): MacDisplayProjectionResult[] {
     const results: MacDisplayProjectionResult[] = [];
-    __policyT2: for (const target of targets) {
+    flowLabel2: for (const target of targets) {
       const existingByDisplay = Array.from(records.values()).find(
         (rec) => rec.displayId === target.displayId && windows.get(rec.windowId) && !windows.get(rec.windowId)!.isDestroyed(),
       );
       const preferredId = existingByDisplay?.windowId ?? target.windowId ?? `display-proj-${Math.trunc(target.displayId)}`;
       const live = windows.get(preferredId);
-      for (let __policyOnce5 = (live && !live.isDestroyed()) ? 1 : 0; __policyOnce5-- > 0;) {
+            if ((live && !live.isDestroyed())) {
         const liveWindow = live!;
         destroyRestorePill(preferredId);
-        ((liveWindow.isMinimized?.()) ? (() => {
-          liveWindow.restore?.();
-        })() : undefined);
+                if ((liveWindow.isMinimized?.())) liveWindow.restore?.();
         collapsedWindowIds.delete(preferredId);
         liveWindow.setAlwaysOnTop?.(false, 'normal');
         liveWindow.setResizable?.(true);
@@ -1940,7 +1713,7 @@ return state;
           displayLabel: target.title?.replace(/^ZTerm\s*·\s*/, '') || '当前屏幕',
         });
         results.push({ windowId: preferredId, displayId: target.displayId, reused: true });
-        continue __policyT2;
+        continue flowLabel2;
       }
       const created = createWindowWithRecord({
         windowId: preferredId,
@@ -1958,29 +1731,29 @@ return state;
 
   function closeProjectedDisplay(displayId: number): boolean {
 const match = Array.from(records.values()).find((rec) => rec.displayId === displayId);
-return (!match) ? (() => { return false; })() : (() => {
-const win = windows.get(match.windowId);
-return (!win || win.isDestroyed()) ? (() => {
-      windows.delete(match.windowId);
-      records.delete(match.windowId);
-      persistRecords();
-      return false;
-    })() : (() => {
-win.close?.();
-return true;
-})();
-})();
+if ((!match)) return false;
+{
+  const win = windows.get(match.windowId);
+    if ((!win || win.isDestroyed())) {
+    windows.delete(match.windowId);
+    records.delete(match.windowId);
+    persistRecords();
+    return false;
+  }
+  win.close?.();
+  return true;
+}
 }
 
   function focusLastFocusedWindow() {
     const candidates = Array.from(records.values())
       .sort((left, right) => right.lastFocusedAt - left.lastFocusedAt);
-    __policyT3: for (const record of candidates) {
+    flowLabel3: for (const record of candidates) {
       const window = windows.get(record.windowId);
-      for (let __policyOnce31 = (!window || window.isDestroyed()) ? 1 : 0; __policyOnce31-- > 0;) {
+            if ((!window || window.isDestroyed())) {
         windows.delete(record.windowId);
         records.delete(record.windowId);
-        continue __policyT3;
+        continue flowLabel3;
       }
       const liveWindow = window!;
       liveWindow.focus();
@@ -1997,16 +1770,11 @@ return true;
     windowId: string,
     summary: { panes: MacWindowPaneSummary[]; layoutPreset?: string; activeAppTabTitle?: string },
   ): MacWindowInstanceSummary[] {
-return (!windows.has(windowId)) ? (() => {
-      return buildWindowInstances();
-    })() : (() => {
+if ((!windows.has(windowId))) return buildWindowInstances();
 windowSummaries.set(windowId, summary);
-((summary.layoutPreset && records.has(windowId)) ? (() => {
-      updateRecord(windowId, { layoutPreset: summary.layoutPreset });
-    })() : undefined);
+if ((summary.layoutPreset && records.has(windowId))) updateRecord(windowId, { layoutPreset: summary.layoutPreset });
 broadcastWindowInstances();
 return buildWindowInstances();
-})();
 }
 
   function listWindowInstances(): MacWindowInstanceSummary[] {
@@ -2015,26 +1783,20 @@ return buildWindowInstances();
 
   function highlightWindow(windowId: string): boolean {
 const win = windows.get(windowId);
-return (!win || win.isDestroyed()) ? (() => {
-      return false;
-    })() : (() => {
-((orbWindowStates.has(windowId) || floatingWindowStates.get(windowId)?.floatingOrb) ? (() => {
-      const ctx = options.resolveDisplayContextForWindow?.(win, records.get(windowId)) ?? {
-        displayId: null,
-        displayLabel: '当前屏幕',
-        workArea: { x: 0, y: 0, width: 1440, height: 900 },
-      };
-      setFloatingOrb(windowId, { orb: false, displayContext: ctx });
-    })() : undefined);
-((collapsedWindowIds.has(windowId)) ? (() => {
-      const ctx = options.resolveDisplayContextForWindow?.(win, records.get(windowId));
-      ((ctx) ? (() => {
-        applyWindowDisplayAction(windowId, 'expand', ctx);
-      })() : undefined);
-    })() : undefined);
-((win.isMinimized?.()) ? (() => {
-      win.restore?.();
-    })() : undefined);
+if ((!win || win.isDestroyed())) return false;
+if ((orbWindowStates.has(windowId) || floatingWindowStates.get(windowId)?.floatingOrb)) {
+  const ctx = options.resolveDisplayContextForWindow?.(win, records.get(windowId)) ?? {
+    displayId: null,
+    displayLabel: '当前屏幕',
+    workArea: { x: 0, y: 0, width: 1440, height: 900 },
+  };
+  setFloatingOrb(windowId, { orb: false, displayContext: ctx });
+}
+if ((collapsedWindowIds.has(windowId))) {
+  const ctx = options.resolveDisplayContextForWindow?.(win, records.get(windowId));
+    if ((ctx)) applyWindowDisplayAction(windowId, 'expand', ctx);
+}
+if ((win.isMinimized?.())) win.restore?.();
 lastFocusedWindowId = windowId;
 win.show();
 win.focus();
@@ -2042,23 +1804,19 @@ updateRecord(windowId, { lastFocusedAt: now() });
 win.webContents.send?.('zterm:window:highlight-flash', { windowId, at: now() });
 broadcastWindowInstances();
 return true;
-})();
 }
 
   function applyWindowLayoutPreset(windowId: string, layoutPreset: string): boolean {
 const win = windows.get(windowId);
-return (!win || win.isDestroyed()) ? (() => {
-      return false;
-    })() : (() => {
-const existingSummary = windowSummaries.get(windowId);
-((existingSummary) ? (() => {
-      windowSummaries.set(windowId, { ...existingSummary, layoutPreset });
-    })() : undefined);
-updateRecord(windowId, { layoutPreset });
-win.webContents.send?.('zterm:window:apply-layout-preset', { windowId, layoutPreset });
-broadcastWindowInstances();
-return true;
-})();
+if ((!win || win.isDestroyed())) return false;
+{
+  const existingSummary = windowSummaries.get(windowId);
+    if ((existingSummary)) windowSummaries.set(windowId, { ...existingSummary, layoutPreset });
+  updateRecord(windowId, { layoutPreset });
+  win.webContents.send?.('zterm:window:apply-layout-preset', { windowId, layoutPreset });
+  broadcastWindowInstances();
+  return true;
+}
 }
 
   return {
@@ -2068,7 +1826,6 @@ return true;
     createDetachedWindow,
     getFloatingPayload,
     setFloatingAspectRatio,
-    setFloatingPortalAspectRatio,
     setFloatingAlwaysOnTop,
     setFloatingOrb,
     projectDisplays,
@@ -2083,19 +1840,22 @@ return true;
     highlightWindow,
     applyWindowLayoutPreset,
     restoreWindows() {
-      preserveRecordsOnClose = false;
-      const storedRecords = (options.recordStore?.load() ?? []).map((record) => ({
-        ...record,
-        floatingOrb: false,
-      }));
-      return (storedRecords.length === 0)
-        ? [createWindow()]
-        : [...storedRecords]
-            .sort(
-              (left, right) => (left.lastFocusedAt ?? 0) - (right.lastFocusedAt ?? 0) || left.windowId.localeCompare(right.windowId),
-            )
-            .map((record) => createWindowWithRecord(record));
-    },
+const storedRecords = options.recordStore?.load() ?? [];
+if ((storedRecords.length === 0)) return [createWindow()];
+const restored = [...storedRecords]
+          .sort((left, right) => {
+            const leftFloat = left.floating ? 0 : 1;
+            const rightFloat = right.floating ? 0 : 1;
+            return leftFloat - rightFloat || (left.lastFocusedAt ?? 0) - (right.lastFocusedAt ?? 0) || left.windowId.localeCompare(right.windowId);
+          })
+          .map((record) => {
+            const sanitized = record.floating ? record : { ...record, floatingPayload: undefined };
+            return createWindowWithRecord(sanitized, { fromRestore: true });
+          });
+return storedRecords.every((r) => Boolean(r.floating))
+          ? [...restored, createWindow()]
+          : restored;
+},
     restoreOrCreateWindow() {
       return focusLastFocusedWindow() ?? createWindow();
     },
@@ -2107,32 +1867,40 @@ return true;
       return records.get(windowId) ?? null;
     },
     prepareForQuit() {
-      snapshotAndPrepareForQuit();
-      floatingPortalWindows.clear();
-      pendingPortalSpecs.clear();
+      for (const timer of pendingFloatEnterTimers.values()) clearTimeout(timer);
+      pendingFloatEnterTimers.clear();
+      for (const timer of geometryPersistTimers.values()) clearTimeout(timer);
+      geometryPersistTimers.clear();
+      for (const windowId of Array.from(restorePills.keys())) destroyRestorePill(windowId);
+      for (const windowId of Array.from(floatingOrbWindows.keys())) destroyFloatingOrbWindow(windowId);
+      for (const [windowId, win] of windows.entries()) {
+        const current = records.get(windowId);
+        const floatingState = floatingWindowStates.get(windowId);
+        const preserveStableBounds = collapsedWindowIds.has(windowId)
+          || fullScreenWindowIds.has(windowId)
+          || orbWindowStates.has(windowId)
+          || Boolean(floatingState?.floatingOrb);
+        records.set(windowId, {
+          windowId,
+          title: current?.title ?? 'ZTerm',
+          workspaceId: current?.workspaceId ?? `workspace:${windowId}`,
+          lastFocusedAt: current?.lastFocusedAt ?? now(),
+          ...(current ?? {}),
+          ...(preserveStableBounds || win.isDestroyed() ? {} : { bounds: win.getBounds() }),
+          collapsed: collapsedWindowIds.has(windowId),
+          fullScreen: fullScreenWindowIds.has(windowId),
+          floating: Boolean(floatingState),
+          floatingOrb: Boolean(floatingState)
+            ? (orbWindowStates.has(windowId) || Boolean(floatingState?.floatingOrb))
+            : false,
+          alwaysOnTop: pinnedWindowIds.has(windowId),
+          ...(floatingState ? { aspectRatio: floatingState.aspectRatio, chromeHeight: floatingState.chromeHeight } : { aspectRatio: undefined, chromeHeight: undefined, floatingPayload: undefined }),
+        });
+      }
+      preserveRecordsOnClose = true;
+      persistRecords();
     },
   };
-}
-
-export function clampBoundsOntoVisibleDisplay(bounds: Rectangle, workArea: Rectangle): Rectangle {
-  const safeW = Math.max(320, Math.min(bounds.width || workArea.width, workArea.width));
-  const safeH = Math.max(220, Math.min(bounds.height || workArea.height, workArea.height));
-  const overlapX = Math.min(bounds.x + bounds.width, workArea.x + workArea.width) - Math.max(bounds.x, workArea.x);
-  const overlapY = Math.min(bounds.y + bounds.height, workArea.y + workArea.height) - Math.max(bounds.y, workArea.y);
-  const visible = overlapX >= 120 && overlapY >= 80;
-  return visible
-    ? {
-        x: Math.round(bounds.x),
-        y: Math.round(bounds.y),
-        width: Math.round(safeW),
-        height: Math.round(safeH),
-      }
-    : {
-        x: Math.round(workArea.x + Math.max(0, (workArea.width - safeW) / 2)),
-        y: Math.round(workArea.y + Math.max(0, (workArea.height - safeH) / 2)),
-        width: Math.round(safeW),
-        height: Math.round(safeH),
-      };
 }
 
 export function resolveDefaultRendererIndexPath(electronDirname: string) {

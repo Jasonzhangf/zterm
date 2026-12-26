@@ -1,11 +1,9 @@
+import { MAC_RAIL_SOURCE_LABEL_TABLE, MAC_RAIL_ACTION_ROUTE_TABLE, MAC_RAIL_RTT_TONE_TABLE, MAC_RAIL_ROUTE_META_TABLE, MAC_RAIL_KEYBOARD_MODE_META_TABLE, MAC_RAIL_VIDEO_OPTION_TABLE } from './mac-remote-rail-chips.tables.generated';
 // @policy-table
 import { REMOTE_WINDOW_QUALITY_PRESETS, type RemoteWindowKeyboardMode, type RemoteWindowQualityPreset, type RemoteWindowResolutionMode } from '@zterm/shared';
 
-import { evalNetworkWasm } from '@zterm/shared';
+import { networkWasmChip } from '@zterm/shared';
 
-interface WasmMacChip<TTable, TInput, TOutput> {
-  run(table: TTable, input: TInput): TOutput;
-}
 export type MacRailRoutePolicy = 'auto' | 'direct-only' | 'relay-only';
 export type MacRailRoutePolicyInput = MacRailRoutePolicy | 'webrtc-udp-ipv4' | 'webrtc-udp-ipv6';
 export type MacRailLayoutMode = 'corner' | 'sidebar';
@@ -41,14 +39,6 @@ export interface MacRailSourceLabelRow {
   readonly labelKind: MacRailSourceLabelKind;
 }
 
-// @table:decisions module=mac_remote_rail_chips object=MacRailSourceLabelPolicy
-export const MAC_RAIL_SOURCE_LABEL_TABLE: readonly MacRailSourceLabelRow[] = Object.freeze([
-  { hasExplicitLabel: true, appCountBucket: undefined, layout: undefined, labelKind: 'explicit' },
-  { hasExplicitLabel: false, appCountBucket: 'multi', layout: undefined, labelKind: 'multi-app' },
-  { hasExplicitLabel: false, appCountBucket: 'one', layout: undefined, labelKind: 'single-app' },
-  { hasExplicitLabel: false, appCountBucket: 'zero', layout: 'corner', labelKind: 'corner-default' },
-  { hasExplicitLabel: false, appCountBucket: 'zero', layout: 'sidebar', labelKind: 'sidebar-default' },
-]);
 
 export interface MacRailSourceLabelInput {
   readonly layout: MacRailLayoutMode;
@@ -71,15 +61,7 @@ interface ClassifiedMacRailSourceFacts {
   readonly active: boolean;
 }
 
-export const MAC_RAIL_SOURCE_LABEL_CHIPS: WasmMacChip<
-  readonly MacRailSourceLabelRow[],
-  MacRailSourceLabelInput,
-  MacRailSourceLabelProjection
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacRailSourceLabelRow[]; input: MacRailSourceLabelInput }, MacRailSourceLabelProjection>('mac_mac_remote_rail_source_label', { table, input });
-    },
-  };
+export const MAC_RAIL_SOURCE_LABEL_CHIPS = networkWasmChip<readonly MacRailSourceLabelRow[], MacRailSourceLabelInput, MacRailSourceLabelProjection>('mac_mac_remote_rail_source_label');;
 
 // ---------------------------------------------------------------------------
 // 2. Rail Action Routing Policy
@@ -93,20 +75,6 @@ export interface MacRailActionRouteRow {
   readonly togglePanel: MacRailPanelTarget | null;
 }
 
-// @table:decisions module=mac_remote_rail_chips object=MacRailActionRoutePolicy
-export const MAC_RAIL_ACTION_ROUTE_TABLE: readonly MacRailActionRouteRow[] = Object.freeze([
-  { actionId: 'apps', updateAnchor: true, closeRailPanel: true, dismissOuterMenus: false, togglePanel: null },
-  { actionId: 'net-stats', updateAnchor: true, closeRailPanel: true, dismissOuterMenus: false, togglePanel: null },
-  { actionId: 'quality', updateAnchor: true, closeRailPanel: false, dismissOuterMenus: true, togglePanel: 'QUALITY_MENU' },
-  { actionId: 'route', updateAnchor: true, closeRailPanel: false, dismissOuterMenus: true, togglePanel: 'ROUTE_MENU' },
-  { actionId: 'diagnostics', updateAnchor: true, closeRailPanel: false, dismissOuterMenus: true, togglePanel: 'DIAGNOSTICS' },
-  { actionId: 'control-center', updateAnchor: true, closeRailPanel: true, dismissOuterMenus: false, togglePanel: null },
-  { actionId: 'file-transfer', updateAnchor: false, closeRailPanel: false, dismissOuterMenus: false, togglePanel: null },
-  { actionId: 'transfer-hub', updateAnchor: false, closeRailPanel: false, dismissOuterMenus: false, togglePanel: null },
-  { actionId: 'keyboard-mode', updateAnchor: false, closeRailPanel: false, dismissOuterMenus: false, togglePanel: null },
-  { actionId: 'mic', updateAnchor: false, closeRailPanel: false, dismissOuterMenus: false, togglePanel: null },
-  { actionId: 'relayout', updateAnchor: false, closeRailPanel: false, dismissOuterMenus: false, togglePanel: null },
-]);
 
 export interface MacRailActionRouteInput {
   readonly actionId: MacRailActionId;
@@ -121,15 +89,7 @@ export interface MacRailActionRoutePlan {
   readonly togglePanel: MacRailPanelTarget | null;
 }
 
-export const MAC_RAIL_ACTION_ROUTE_CHIPS: WasmMacChip<
-  readonly MacRailActionRouteRow[],
-  MacRailActionRouteInput,
-  MacRailActionRoutePlan
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacRailActionRouteRow[]; input: MacRailActionRouteInput }, MacRailActionRoutePlan>('mac_mac_remote_rail_action_route', { table, input });
-    },
-  };
+export const MAC_RAIL_ACTION_ROUTE_CHIPS = networkWasmChip<readonly MacRailActionRouteRow[], MacRailActionRouteInput, MacRailActionRoutePlan>('mac_mac_remote_rail_action_route');;
 
 // ---------------------------------------------------------------------------
 // 3. Status Tone & Display Metadata Policy
@@ -142,13 +102,6 @@ export interface MacRailStatusToneRow {
   readonly color: string;
 }
 
-// @table:decisions module=mac_remote_rail_chips object=MacRailStatusTonePolicy
-export const MAC_RAIL_RTT_TONE_TABLE: readonly MacRailStatusToneRow[] = Object.freeze([
-  { rttBand: 'unknown', color: '#64748b' },
-  { rttBand: 'good', color: '#22c55e' },
-  { rttBand: 'fair', color: '#f59e0b' },
-  { rttBand: 'poor', color: '#ef4444' },
-]);
 
 export interface MacRailRouteMetaRow {
   readonly policy: MacRailRoutePolicy;
@@ -158,12 +111,6 @@ export interface MacRailRouteMetaRow {
   readonly isCustomPolicy: boolean;
 }
 
-// @table:decisions module=mac_remote_rail_chips object=MacRailRoutePolicyMeta
-export const MAC_RAIL_ROUTE_META_TABLE: readonly MacRailRouteMetaRow[] = Object.freeze([
-  { policy: 'auto', iconName: 'globe', shortLabel: '自动', menuLabel: '自动（直连优先）', isCustomPolicy: false },
-  { policy: 'direct-only', iconName: 'bolt', shortLabel: '仅直连', menuLabel: '仅直连（LAN/Tailscale）', isCustomPolicy: true },
-  { policy: 'relay-only', iconName: 'relay', shortLabel: '仅中继', menuLabel: '仅 Relay 中继', isCustomPolicy: true },
-]);
 
 export interface MacRailKeyboardModeMetaRow {
   readonly mode: 'hardware' | 'auto';
@@ -173,23 +120,6 @@ export interface MacRailKeyboardModeMetaRow {
   readonly active: boolean;
 }
 
-// @table:decisions module=mac_remote_rail_chips object=MacRailKeyboardModeMeta
-export const MAC_RAIL_KEYBOARD_MODE_META_TABLE: readonly MacRailKeyboardModeMetaRow[] = Object.freeze([
-  {
-    mode: 'hardware',
-    label: '键码:直通',
-    cornerTitle: '当前：硬件键码直通（适配虚拟机）',
-    sidebarTitle: '当前：硬件键码直通（适配虚拟机）',
-    active: true,
-  },
-  {
-    mode: 'auto',
-    label: '键码:自动',
-    cornerTitle: '当前：自动识别（普通应用支持输入法）',
-    sidebarTitle: '当前：自动识别（虚拟机自动直通，普通应用支持输入法）',
-    active: false,
-  },
-]);
 
 export interface MacRailStatusToneColdPolicy {
   readonly rttTones: readonly MacRailStatusToneRow[];
@@ -236,15 +166,7 @@ interface ClassifiedMacRailStatusFacts {
   readonly layout: MacRailLayoutMode;
 }
 
-export const MAC_RAIL_STATUS_TONE_CHIPS: WasmMacChip<
-  MacRailStatusToneColdPolicy,
-  MacRailStatusToneInput,
-  MacRailStatusToneProjection
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: MacRailStatusToneColdPolicy; input: MacRailStatusToneInput }, MacRailStatusToneProjection>('mac_mac_remote_rail_status_tone', { table, input });
-    },
-  };
+export const MAC_RAIL_STATUS_TONE_CHIPS = networkWasmChip<MacRailStatusToneColdPolicy, MacRailStatusToneInput, MacRailStatusToneProjection>('mac_mac_remote_rail_status_tone');;
 
 // ---------------------------------------------------------------------------
 // 4. Video Option Update Policy
@@ -264,14 +186,6 @@ export interface MacRailVideoOptionRow {
   readonly usesGameModeMaxFps: boolean;
 }
 
-// @table:decisions module=mac_remote_rail_chips object=MacRailVideoOptionPolicy
-export const MAC_RAIL_VIDEO_OPTION_TABLE: readonly MacRailVideoOptionRow[] = Object.freeze([
-  { kind: 'quality-preset', resetsOverrides: true, usesTargetFps: true, usesGameModeMaxFps: false },
-  { kind: 'resolution-mode', resetsOverrides: false, usesTargetFps: false, usesGameModeMaxFps: false },
-  { kind: 'bitrate-cap', resetsOverrides: false, usesTargetFps: false, usesGameModeMaxFps: false },
-  { kind: 'frame-rate', resetsOverrides: false, usesTargetFps: false, usesGameModeMaxFps: false },
-  { kind: 'toggle-game-mode', resetsOverrides: false, usesTargetFps: true, usesGameModeMaxFps: true },
-]);
 
 export interface MacRailVideoOptionColdPolicy {
   readonly rules: readonly MacRailVideoOptionRow[];
@@ -300,15 +214,7 @@ export interface MacRailVideoOptionPatch {
   readonly gameMode?: boolean;
 }
 
-export const MAC_RAIL_VIDEO_OPTION_CHIPS: WasmMacChip<
-  MacRailVideoOptionColdPolicy,
-  MacRailVideoOptionInput,
-  MacRailVideoOptionPatch
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: MacRailVideoOptionColdPolicy; input: MacRailVideoOptionInput }, MacRailVideoOptionPatch>('mac_mac_remote_rail_video_option_update', { table, input });
-    },
-  };
+export const MAC_RAIL_VIDEO_OPTION_CHIPS = networkWasmChip<MacRailVideoOptionColdPolicy, MacRailVideoOptionInput, MacRailVideoOptionPatch>('mac_mac_remote_rail_video_option_update');;
 
 // ---------------------------------------------------------------------------
 // Static option tables consumed directly by RailPopovers
@@ -346,3 +252,5 @@ export const MAC_RAIL_TOPOLOGY_SEGMENTS = Object.freeze([
 export function resolveRailDiagToneColor(status: 'pass' | 'fail' | string): string {
   return status === 'pass' ? '#86efac' : status === 'fail' ? '#fca5a5' : '#fbbf24';
 }
+
+export { MAC_RAIL_SOURCE_LABEL_TABLE, MAC_RAIL_ACTION_ROUTE_TABLE, MAC_RAIL_RTT_TONE_TABLE, MAC_RAIL_ROUTE_META_TABLE, MAC_RAIL_KEYBOARD_MODE_META_TABLE, MAC_RAIL_VIDEO_OPTION_TABLE };

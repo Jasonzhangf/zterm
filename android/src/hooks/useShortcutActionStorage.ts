@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useState } from 'react';
 import { createStorageSchemaTable } from '@zterm/shared';
 import type { TerminalShortcutAction } from '../lib/types';
@@ -7,9 +6,7 @@ import { createDefaultShortcutActions } from '../lib/terminal-shortcut-actions';
 import { normalizeShortcutActions, sortShortcutActions } from '../lib/terminal-quickbar-logic';
 
 function loadShortcutActions(input: unknown): TerminalShortcutAction[] {
-return (!Array.isArray(input)) ? (() => {
-    return DEFAULT_SHORTCUT_ACTIONS;
-  })() : (() => {
+if ((!Array.isArray(input))) return DEFAULT_SHORTCUT_ACTIONS;
 const filtered = input.filter((item): item is TerminalShortcutAction =>
     Boolean(
       item
@@ -22,7 +19,6 @@ const filtered = input.filter((item): item is TerminalShortcutAction =>
     ),
   );
 return filtered.length > 0 ? normalizeShortcutActions(filtered) : createDefaultShortcutActions();
-})();
 }
 
 export const SHORTCUT_ACTION_STORAGE_TABLE = createStorageSchemaTable({

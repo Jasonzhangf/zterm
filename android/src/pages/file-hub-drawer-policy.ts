@@ -1,3 +1,4 @@
+import { FILE_HUB_DRAWER_POLICY_OBJECTS, FILE_HUB_ROOT_SOURCE_TABLE, FILE_HUB_SOURCE_DEVICE_TABLE, FILE_HUB_PREFERRED_HOST_TABLE } from './file-hub-drawer-policy.tables.generated';
 // @policy-table
 import { FILE_HUB_T2S_PHYSICAL_ROOT } from '@zterm/shared';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
@@ -17,21 +18,7 @@ export interface FileHubRootSourceRow {
   readonly source: FileHubRootSourceKind;
 }
 
-// @table:objects module=file_hub_drawer_policy
-export const FILE_HUB_DRAWER_POLICY_OBJECTS = Object.freeze([
-  { object: 'FileHubRootSourcePolicy', idField: 'source', authorityStore: 'file-hub-drawer-policy', derivedViews: 'activeHubRoot', owner: 'file_hub_drawer_policy', stateful: false },
-  { object: 'FileHubSourceDevicePolicy', idField: 'label', authorityStore: 'file-hub-drawer-policy', derivedViews: 'sourceDeviceLabel', owner: 'file_hub_drawer_policy', stateful: false },
-  { object: 'FileHubPreferredHostPolicy', idField: 'source', authorityStore: 'file-hub-drawer-policy', derivedViews: 'preferredConfiguredHost', owner: 'file_hub_drawer_policy', stateful: false },
-]);
 
-// @table:decisions module=file_hub_drawer_policy object=FileHubRootSourcePolicy
-export const FILE_HUB_ROOT_SOURCE_TABLE: readonly FileHubRootSourceRow[] = Object.freeze([
-  { hasStorageOptionRoot: true, hasHostProfileRoot: undefined, hasMatchingConfigRoot: undefined, isT2s: undefined, source: 'storage-option-root' },
-  { hasStorageOptionRoot: false, hasHostProfileRoot: true, hasMatchingConfigRoot: undefined, isT2s: undefined, source: 'host-profile-root' },
-  { hasStorageOptionRoot: false, hasHostProfileRoot: false, hasMatchingConfigRoot: true, isT2s: undefined, source: 'config-default-root' },
-  { hasStorageOptionRoot: false, hasHostProfileRoot: false, hasMatchingConfigRoot: false, isT2s: true, source: 't2s-default-root' },
-  { hasStorageOptionRoot: false, hasHostProfileRoot: false, hasMatchingConfigRoot: false, isT2s: false, source: 'fallback-home-root' },
-]);
 
 export interface FileHubRootResolutionInput {
   readonly storageOptionRoot?: string | null;
@@ -73,13 +60,6 @@ export interface FileHubSourceDeviceRow {
   readonly label: FileHubSourceDeviceLabel;
 }
 
-// @table:decisions module=file_hub_drawer_policy object=FileHubSourceDevicePolicy
-export const FILE_HUB_SOURCE_DEVICE_TABLE: readonly FileHubSourceDeviceRow[] = Object.freeze([
-  { hasHarmonyBridge: true, hasHarmonyUserAgent: undefined, androidShareSupported: undefined, label: 'HarmonyOS' },
-  { hasHarmonyBridge: false, hasHarmonyUserAgent: true, androidShareSupported: undefined, label: 'HarmonyOS' },
-  { hasHarmonyBridge: false, hasHarmonyUserAgent: false, androidShareSupported: true, label: 'Android' },
-  { hasHarmonyBridge: false, hasHarmonyUserAgent: false, androidShareSupported: false, label: 'Web' },
-]);
 
 export function decideFileHubSourceDeviceLabel(facts: {
   readonly hasHarmonyBridge: boolean;
@@ -106,15 +86,6 @@ export interface FileHubPreferredHostRow {
   readonly source: FileHubPreferredHostSource;
 }
 
-// @table:decisions module=file_hub_drawer_policy object=FileHubPreferredHostPolicy
-export const FILE_HUB_PREFERRED_HOST_TABLE: readonly FileHubPreferredHostRow[] = Object.freeze([
-  { hasConfiguredMatch: true, hasOptionMatch: undefined, hasStorageFlagged: undefined, hasT2s: undefined, hasAnyHost: undefined, source: 'configured-option' },
-  { hasConfiguredMatch: false, hasOptionMatch: true, hasStorageFlagged: undefined, hasT2s: undefined, hasAnyHost: undefined, source: 'first-option' },
-  { hasConfiguredMatch: false, hasOptionMatch: false, hasStorageFlagged: true, hasT2s: undefined, hasAnyHost: undefined, source: 'storage-flagged' },
-  { hasConfiguredMatch: false, hasOptionMatch: false, hasStorageFlagged: false, hasT2s: true, hasAnyHost: undefined, source: 't2s' },
-  { hasConfiguredMatch: false, hasOptionMatch: false, hasStorageFlagged: false, hasT2s: false, hasAnyHost: true, source: 'first-host' },
-  { hasConfiguredMatch: false, hasOptionMatch: false, hasStorageFlagged: false, hasT2s: false, hasAnyHost: false, source: 'none' },
-]);
 
 export function decideFileHubPreferredHost<T>(candidates: {
   readonly configuredMatch: T | null;
@@ -140,3 +111,5 @@ export function decideFileHubPreferredHost<T>(candidates: {
   };
   return preferredBySource[row.source];
 }
+
+export { FILE_HUB_DRAWER_POLICY_OBJECTS, FILE_HUB_ROOT_SOURCE_TABLE, FILE_HUB_SOURCE_DEVICE_TABLE, FILE_HUB_PREFERRED_HOST_TABLE };

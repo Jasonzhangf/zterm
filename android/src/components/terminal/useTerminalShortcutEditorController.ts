@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { TerminalShortcutAction } from "../../lib/types";
 import { buildTerminalShortcutSequence } from "../../../../packages/shared/src/shortcuts/terminal-shortcut-composer";
@@ -49,7 +48,7 @@ export function useTerminalShortcutEditorController({
   const [draftShortcutTextInput, setDraftShortcutTextInput] = useState("");
 
   useEffect(() => {
-return (!open) ? (() => { return; })() : (() => {
+if ((!open)) return undefined;
 setDraftShortcutActions(sortShortcutActions(shortcutActions));
 setEditingShortcutId(null);
 setDraftShortcutLabel("");
@@ -59,11 +58,11 @@ setDraftShortcutTokens([]);
 setShortcutEditorTab("keyboard");
 setDraftShortcutTextInput("");
 setShortcutEditorMode("list");
-})();
+return undefined;
 }, [open, shortcutActions]);
 
   useEffect(() => {
-return (!open || !shortcutEditorScrollRef.current) ? (() => { return; })() : (() => {
+if ((!open || !shortcutEditorScrollRef.current)) return undefined;
 const scrollElement = shortcutEditorScrollRef.current;
 const resetScroll = () => {
       scrollElement.scrollTop = 0;
@@ -73,7 +72,6 @@ const rafId = window.requestAnimationFrame(resetScroll);
 return () => {
       window.cancelAnimationFrame(rafId);
     };
-})();
 }, [editingShortcutId, shortcutEditorMode, open]);
 
   const draftShortcutBuild = useMemo(
@@ -132,25 +130,24 @@ return () => {
   };
 
   const openShortcutForm = (row: ShortcutRow, action?: DraftShortcutAction) => {
-return (action && isBuiltInShortcutAction(action.id)) ? (() => {
-      return;
-    })() : (() => {
+if ((action && isBuiltInShortcutAction(action.id))) return undefined;
 setDraftShortcutActions(sortShortcutActions(shortcutActions));
 setShortcutEditorTab("keyboard");
 setDraftShortcutTextInput("");
-((action) ? (() => {
-      setEditingShortcutId(action.id);
-      setDraftShortcutLabel(action.label);
-      setDraftShortcutRow(action.row);
-      syncDraftShortcutTokens(resolvePresetShortcutTokens(action.label, action.sequence));
-    })() : (() => {
-      setEditingShortcutId(null);
-      setDraftShortcutLabel("");
-      setDraftShortcutRow(row);
-      syncDraftShortcutTokens([]);
-    })());
+if ((action)) {
+  setEditingShortcutId(action.id);
+  setDraftShortcutLabel(action.label);
+  setDraftShortcutRow(action.row);
+  syncDraftShortcutTokens(resolvePresetShortcutTokens(action.label, action.sequence));
+}
+else {
+  setEditingShortcutId(null);
+  setDraftShortcutLabel("");
+  setDraftShortcutRow(row);
+  syncDraftShortcutTokens([]);
+}
 setShortcutEditorMode("form");
-})();
+return undefined;
 };
 
   const backToShortcutList = () => {
@@ -171,9 +168,7 @@ setShortcutEditorMode("form");
       setDraftShortcutSequence(built.sequence);
       return next;
     });
-    ((row) ? (() => {
-      setDraftShortcutRow(row);
-    })() : undefined);
+        if ((row)) setDraftShortcutRow(row);
   };
 
   const removeShortcutToken = (index: number) => {
@@ -191,13 +186,9 @@ setShortcutEditorMode("form");
   };
 
   const saveShortcutForm = () => {
-return (editingShortcutId && isBuiltInShortcutAction(editingShortcutId)) ? (() => {
-      return;
-    })() : (() => {
+if ((editingShortcutId && isBuiltInShortcutAction(editingShortcutId))) return undefined;
 const nextSequence = draftShortcutBuild.sequence;
-return (!nextSequence || draftShortcutEffectiveError) ? (() => {
-      return;
-    })() : (() => {
+if ((!nextSequence || draftShortcutEffectiveError)) return undefined;
 const nextLabel = resolveShortcutComposerLabelFromSequence(
       draftShortcutLabel.trim() || draftShortcutBuild.preview,
     );
@@ -219,16 +210,15 @@ const nextActions = editingShortcutId
         ];
 persistShortcutActions(nextActions);
 backToShortcutList();
-})();
-})();
+return undefined;
 };
 
   const appendShortcutTextInput = () => {
 const value = draftShortcutTextInput.trim();
-return (!value) ? (() => { return; })() : (() => {
+if ((!value)) return undefined;
 appendShortcutToken({ label: value, sequence: value, kind: "text" });
 setDraftShortcutTextInput("");
-})();
+return undefined;
 };
 
   return {

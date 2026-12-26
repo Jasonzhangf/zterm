@@ -1,4 +1,3 @@
-// @policy-table
 /**
  * Mac pane workbench — renders shared PaneStage with Mac-specific terminal content.
  *
@@ -11,7 +10,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { TerminalTabWizardAction as TabAction, TerminalTabWizardStep as TabStep, stepWorkspaceNewTab } from '@zterm/shared/workspace/terminal-tab-wizard';
-import { DEFAULT_BRIDGE_PORT, PaneStage, extractCanonicalAppName, globalRenderPortRegistry, resolvePaneProfile, resizePaneRatio, setActivePane } from '@zterm/shared';
+import { DEFAULT_BRIDGE_PORT, PaneStage, extractCanonicalAppName, resolvePaneProfile, resizePaneRatio, setActivePane } from '@zterm/shared';
+import type { MacPreStreamFloatingLaunchRequest } from './remote-window/MacRemoteWindowStage';
 import type {
   BridgeSettings,
   Host,
@@ -96,7 +96,6 @@ interface MacPaneWorkbenchProps {
   splitVisible: boolean;
   runtimeRegistry: MacRuntimeRegistry;
   bridgeSettings: BridgeSettings;
-  externalRetainedStreamScopes?: ReadonlySet<string>;
   pausedTabIds?: ReadonlySet<string>;
   onResumePausedTab?: (tabId: string) => void;
   onBindPaneHost?: (paneId: string, host: Host, mode: MacBindPaneHostMode) => boolean | void;
@@ -132,6 +131,8 @@ interface MacPaneWorkbenchProps {
     contentHeight: number;
     orientation: FloatingContentOrientation;
     label: string;
+    isSmallAppTarget?: boolean;
+    appScaleMode?: 'actual' | 'fit';
   }) => void;
   serverDirectoryServers?: readonly MacServerDirectoryServer[];
   localSelfIdentity?: MacLocalHostIdentity | null;
@@ -148,10 +149,8 @@ interface MacPaneWorkbenchProps {
   onOpenNewTab?: () => void;
   onOpenNewWindow?: () => void;
   onOpenHostInNewWindow?: (host: Host, mode: MacBindPaneHostMode) => void;
-  onOpenHostInFloatingPortal?: (
-    host: Host,
-    options?: { targetId?: string; aspectRatio?: number; contentWidth?: number; contentHeight?: number; title?: string },
-  ) => void;
+  onOpenHostInFloatingWindow?: (host: Host, mode: MacBindPaneHostMode) => void;
+  onLaunchTargetInFloatingWindow?: (paneId: string, tabId: string, request: MacPreStreamFloatingLaunchRequest) => void;
   onOpenHostSession?: (host: Host, sessionName: string) => void;
   onCommitMultiPaneBatch?: (
     items: readonly MacNewTabBatchItem[],
@@ -169,6 +168,32 @@ interface MacPaneContextMenuState {
   top: number;
 }
 
+export function resolveMacSmallAppPanelStyle(
+  natural: {
+    width: number;
+    height: number;
+    isSmallAppTarget: boolean;
+    appScaleMode: 'actual' | 'fit';
+  } | undefined,
+  options: { paneFullscreen: boolean; isFloatingWindow: boolean; chromeHeight?: number },
+): { width: string; height: string; maxWidth: number; maxHeight: number } | null {
+  const chrome = options.chromeHeight ?? 36;
+  return natural
+    && natural.isSmallAppTarget
+    && natural.appScaleMode !== 'fit'
+    && !options.paneFullscreen
+    && !options.isFloatingWindow
+    && natural.width > 0
+    && natural.height > 0
+    ? {
+        width: `min(100%, ${natural.width}px)`,
+        height: `min(100%, ${natural.height + chrome}px)`,
+        maxWidth: natural.width,
+        maxHeight: natural.height + chrome,
+      }
+    : null;
+}
+
 export function MacPaneWorkbench({
   workbench,
   setWorkbench,
@@ -178,7 +203,6 @@ export function MacPaneWorkbench({
   splitVisible,
   runtimeRegistry,
   bridgeSettings,
-  externalRetainedStreamScopes,
   pausedTabIds,
   onResumePausedTab,
   onBindPaneHost,
@@ -213,29 +237,19 @@ export function MacPaneWorkbench({
   onOpenNewTab,
   onOpenNewWindow,
   onOpenHostInNewWindow,
-  onOpenHostInFloatingPortal,
+  onOpenHostInFloatingWindow,
+  onLaunchTargetInFloatingWindow,
   onOpenHostSession,
   onCommitMultiPaneBatch,
 }: MacPaneWorkbenchProps) {
   const retainedStreamScopes = useRef(new Set<string>());
-  const externalRetainedRef = useRef<ReadonlySet<string> | undefined>(externalRetainedStreamScopes);
-  externalRetainedRef.current = externalRetainedStreamScopes;
   useLayoutEffect(() => {
     const nextScopes = listWorkbenchRemoteStreamScopes(workbench, hosts);
-    for (const scope of retainedStreamScopes.current) {
-      !nextScopes.has(scope)
-        && !externalRetainedStreamScopes?.has(scope)
-        && !globalRenderPortRegistry.isScopeRetained(scope)
-        && releaseMacRemoteStreamScope(scope);
-    }
+    for (const scope of retainedStreamScopes.current) if ((!nextScopes.has(scope))) releaseMacRemoteStreamScope(scope);
     retainedStreamScopes.current = nextScopes;
-  }, [externalRetainedStreamScopes, hosts, workbench]);
+  }, [hosts, workbench]);
   useLayoutEffect(() => () => {
-    for (const scope of retainedStreamScopes.current) {
-      !externalRetainedRef.current?.has(scope)
-        && !globalRenderPortRegistry.isScopeRetained(scope)
-        && releaseMacRemoteStreamScope(scope);
-    }
+    for (const scope of retainedStreamScopes.current) releaseMacRemoteStreamScope(scope);
     retainedStreamScopes.current.clear();
   }, []);
   const profile = resolvePaneProfile({ platform, splitVisible });
@@ -247,39 +261,87 @@ export function MacPaneWorkbench({
     });
   }, [setWorkbench]);
   const [fullscreenPaneId, setFullscreenPaneId] = useState<string | null>(null);
+  const [pinchAddBarOpen, setPinchAddBarOpen] = useState(false);
+  const [addWindowOpen, setAddWindowOpen] = useState(false);
+  const [addWindowHostId, setAddWindowHostId] = useState<string>('');
+  const [addWindowFloating, setAddWindowFloating] = useState(false);
+  const [paneNaturalSizeById, setPaneNaturalSizeById] = useState<Record<string, {
+    width: number;
+    height: number;
+    isSmallAppTarget: boolean;
+    appScaleMode: 'actual' | 'fit';
+  }>>({});
+  const handlePaneContentAspectReported = useCallback((paneId: string, info: {
+    aspectRatio: number;
+    contentWidth: number;
+    contentHeight: number;
+    orientation: FloatingContentOrientation;
+    label: string;
+    isSmallAppTarget?: boolean;
+    appScaleMode?: 'actual' | 'fit';
+  }) => {
+    const nextIsSmall = Boolean(info.isSmallAppTarget);
+    const nextScaleMode = info.appScaleMode ?? 'actual';
+    const nextW = Math.round(info.contentWidth);
+    const nextH = Math.round(info.contentHeight);
+    setPaneNaturalSizeById((prev) => {
+      const existing = prev[paneId];
+      return existing
+        && existing.width === nextW
+        && existing.height === nextH
+        && existing.isSmallAppTarget === nextIsSmall
+        && existing.appScaleMode === nextScaleMode
+        ? prev
+        : {
+            ...prev,
+            [paneId]: { width: nextW, height: nextH, isSmallAppTarget: nextIsSmall, appScaleMode: nextScaleMode },
+          };
+    });
+    onPaneContentAspectChange?.(paneId, info);
+  }, [onPaneContentAspectChange]);
+  const selectedAddWindowHost = hosts.find((h) => h.id === addWindowHostId) ?? preferredHost ?? hosts[0] ?? null;
+  const openAddWindowFlow = useCallback(() => {
+    !addWindowHostId && (preferredHost?.id ?? hosts[0]?.id) && setAddWindowHostId(preferredHost?.id ?? hosts[0]!.id);
+    setAddWindowOpen(true);
+  }, [addWindowHostId, hosts, preferredHost]);
+  const submitAddWindowTarget = useCallback((mode: MacBindPaneHostMode) => {
+    selectedAddWindowHost && (() => {
+      addWindowFloating && onOpenHostInFloatingWindow
+        ? onOpenHostInFloatingWindow(selectedAddWindowHost, mode)
+        : onSplitAndBindPaneHost?.(workbench.workspace.activePaneId, selectedAddWindowHost, mode);
+      setAddWindowOpen(false);
+    })();
+  }, [addWindowFloating, onOpenHostInFloatingWindow, onSplitAndBindPaneHost, selectedAddWindowHost, workbench.workspace.activePaneId]);
   const activeFullscreenPaneId = fullscreenPaneId === activePaneId ? activePaneId : null;
   const prevWindowFullScreenRef = useRef(windowFullScreen);
   useEffect(() => {
-    ((fullscreenPaneId !== activeFullscreenPaneId) ? (() => { setFullscreenPaneId(null); })() : undefined);
+        if ((fullscreenPaneId !== activeFullscreenPaneId)) setFullscreenPaneId(null);
   }, [fullscreenPaneId, activeFullscreenPaneId]);
   useEffect(() => {
-    ((prevWindowFullScreenRef.current && !windowFullScreen && fullscreenPaneId !== null) ? (() => {
-      setFullscreenPaneId(null);
-    })() : undefined);
+        if ((prevWindowFullScreenRef.current && !windowFullScreen && fullscreenPaneId !== null)) setFullscreenPaneId(null);
     prevWindowFullScreenRef.current = windowFullScreen;
   }, [windowFullScreen, fullscreenPaneId]);
   const handleTogglePaneFullscreen = useCallback((paneId: string) => {
-return (fullscreenPaneId === paneId) ? (() => {
-      setFullscreenPaneId(null);
-      onSetWindowFullScreen?.(false);
-      return;
-    })() : (() => {
+if ((fullscreenPaneId === paneId)) {
+setFullscreenPaneId(null);
+onSetWindowFullScreen?.(false);
+return;
+}
 handleActivatePane(paneId);
 setFullscreenPaneId(paneId);
 onSetWindowFullScreen?.(true);
-})();
+return undefined;
 }, [fullscreenPaneId, handleActivatePane, onSetWindowFullScreen]);
   useEffect(() => {
-return (!activeFullscreenPaneId) ? (() => { return; })() : (() => {
+if ((!activeFullscreenPaneId)) return undefined;
 const restoreOnEscape = (event: KeyboardEvent) => {
-      ((event.key === 'Escape' && !event.defaultPrevented) ? (() => {
+            if ((event.key === 'Escape' && !event.defaultPrevented)) {
         setFullscreenPaneId(null);
         onSetWindowFullScreen?.(false);
-      })() : undefined);
+      }
     };
 window.addEventListener('keydown', restoreOnEscape);
 return () => window.removeEventListener('keydown', restoreOnEscape);
-})();
 }, [activeFullscreenPaneId, onSetWindowFullScreen]);
   const [contextMenu, setContextMenu] = useState<MacPaneContextMenuState | null>(null);
   const [openSwitcherPaneId, setOpenSwitcherPaneId] = useState<string | null>(null);
@@ -319,32 +381,24 @@ return () => window.removeEventListener('keydown', restoreOnEscape);
     setWorkbench((prev) => applyPaneDockDrop(prev, sourcePaneId, sourceTabId, targetPaneId, zone));
   }, [setWorkbench]);
 
-  const layoutPreviewRects = useMemo(() => {
-return (!dragSession || !dropPreview) ? (() => { return null; })() : (() => {
-return previewPaneDockLayout(
+  const layoutPreviewRects = useMemo(() => (!dragSession || !dropPreview) ? (null) : (previewPaneDockLayout(
       workbench,
       dragSession.sourcePaneId,
       dragSession.sourceTabId,
       dropPreview.targetPaneId,
       dropPreview.zone,
-    );
-})();
-}, [workbench, dragSession, dropPreview]);
+    )), [workbench, dragSession, dropPreview]);
 
   useEffect(() => {
-return (!contextMenu) ? (() => { return; })() : (() => {
+if ((!contextMenu)) return undefined;
 const dismissOnPointerDown = (event: PointerEvent) => {
 const target = event.target;
-return (target instanceof Node && contextMenuRef.current?.contains(target)) ? (() => {
-        return;
-      })() : (() => {
+if ((target instanceof Node && contextMenuRef.current?.contains(target))) return undefined;
 setContextMenu(null);
-})();
+return undefined;
 };
 const dismissOnEscape = (event: KeyboardEvent) => {
-      ((event.key === 'Escape') ? (() => {
-        setContextMenu(null);
-      })() : undefined);
+            if ((event.key === 'Escape')) setContextMenu(null);
     };
 window.addEventListener('pointerdown', dismissOnPointerDown, true);
 window.addEventListener('keydown', dismissOnEscape);
@@ -352,18 +406,15 @@ return () => {
       window.removeEventListener('pointerdown', dismissOnPointerDown, true);
       window.removeEventListener('keydown', dismissOnEscape);
     };
-})();
 }, [contextMenu]);
 
   useEffect(() => {
-return (!contextMenu) ? (() => { return; })() : (() => {
+if ((!contextMenu)) return undefined;
 const stillExists = workbench.workspace.panes.some((pane) => (
       pane.id === contextMenu.paneId && pane.tabs.some((tab) => tab.id === contextMenu.tabId)
     ));
-((!stillExists) ? (() => {
-      setContextMenu(null);
-    })() : undefined);
-})();
+if ((!stillExists)) setContextMenu(null);
+return undefined;
 }, [contextMenu, workbench.workspace.panes]);
 
   const handleSelectTab = useCallback((paneId: string, tabId: string) => {
@@ -371,13 +422,7 @@ const stillExists = workbench.workspace.panes.some((pane) => (
   }, [setWorkbench]);
 
   const handleCloseTab = useCallback((paneId: string, tabId: string) => {
-    setWorkbench((prev) => {
-return (!prev.workspace.panes.some((pane) => pane.id === paneId && pane.tabs.some((tab) => tab.id === tabId))) ? (() => {
-        return prev;
-      })() : (() => {
-return closeTab(prev, tabId);
-})();
-});
+    setWorkbench((prev) => (!prev.workspace.panes.some((pane) => pane.id === paneId && pane.tabs.some((tab) => tab.id === tabId))) ? (prev) : (closeTab(prev, tabId)));
   }, [setWorkbench]);
 
   const handleContextMenuTab = useCallback((paneId: string, tabId: string, anchor: { left: number; top: number }) => {
@@ -393,19 +438,17 @@ return closeTab(prev, tabId);
   const handleRenameTab = useCallback((paneId: string, tabId: string) => {
 const pane = workbench.workspace.panes.find((p) => p.id === paneId);
 const tab = pane?.tabs.find((t) => t.id === tabId);
-return (!tab) ? (() => { return; })() : (() => {
+if ((!tab)) return undefined;
 setRenamingPaneTab({ paneId, tabId, title: tab.title });
-})();
+return undefined;
 }, [workbench.workspace.panes]);
 
   const handleCommitRenamePaneTab = useCallback(() => {
-return (!renamingPaneTab) ? (() => { return; })() : (() => {
+if ((!renamingPaneTab)) return undefined;
 const { paneId, tabId, title } = renamingPaneTab;
 setRenamingPaneTab(null);
-((title.trim()) ? (() => {
-      setWorkbench((prev) => renamePaneTab(prev, paneId, tabId, title));
-    })() : undefined);
-})();
+if ((title.trim())) setWorkbench((prev) => renamePaneTab(prev, paneId, tabId, title));
+return undefined;
 }, [renamingPaneTab, setWorkbench]);
 
   const handleCancelRenamePaneTab = useCallback(() => {
@@ -495,9 +538,9 @@ setRenamingPaneTab(null);
     );
     __policyT1: for (const primary of primaryTabs) {
       const hostKey = resolveSharedGroupHostKey(primary);
-      for (let __policyOnce8 = (!hostKey) ? 1 : 0; __policyOnce8-- > 0;) { continue __policyT1; }
+      if ((!hostKey)) { continue __policyT1; }
       const record = extractSharedGroupLayoutRecord(state, primary.id, hostKey!);
-      ((record) ? (() => { saveMacSharedGroupLayout(record); })() : undefined);
+            if ((record)) saveMacSharedGroupLayout(record);
     }
   }, []);
 
@@ -508,24 +551,19 @@ setRenamingPaneTab(null);
   ) => {
     setWorkbench((prev) => {
 const sourceTab = prev.workspace.panes.find((p) => p.id === paneId)?.tabs.find((t) => t.id === tabId);
-return (resolveMacRemoteStreamSourceKind(sourceTab) !== 'group') ? (() => {
-        return prev;
-      })() : (() => {
+if ((resolveMacRemoteStreamSourceKind(sourceTab) !== 'group')) return prev;
 const hostKey = resolveSharedGroupHostKey(sourceTab);
 const savedLayout = hostKey ? loadMacSharedGroupLayout(hostKey) : null;
 const next = syncRemoteTiledPanels(prev, paneId, tabId, slots, savedLayout);
-((next !== prev && slots.length >= 2) ? (() => {
-        persistSharedGroupLayouts(next, tabId);
-      })() : undefined);
+if ((next !== prev && slots.length >= 2)) persistSharedGroupLayouts(next, tabId);
 return next;
-})();
 });
   }, [persistSharedGroupLayouts, setWorkbench]);
 
   const handleToggleSplitDirection = useCallback((paneId: string) => {
     setWorkbench((prev) => {
       const next = togglePaneSplitDirection(prev, paneId);
-      ((next !== prev) ? (() => { persistSharedGroupLayouts(next); })() : undefined);
+            if ((next !== prev)) persistSharedGroupLayouts(next);
       return next;
     });
   }, [persistSharedGroupLayouts, setWorkbench]);
@@ -540,14 +578,12 @@ return next;
 const pane = prev.workspace.panes.find((p) => p.id === paneId);
 const tab = pane?.tabs.find((t) => t.id === tabId);
 const target = tab ? resolveTabTarget(tab, hosts) : null;
-return (!target) ? (() => { return prev; })() : (() => {
-return openDedicatedRemoteStreamTab(prev, target, hosts, {
+return (!target) ? (prev) : (openDedicatedRemoteStreamTab(prev, target, hosts, {
         persistedHostId: tab?.persistedHostId,
         mode,
         targetId: appTarget?.targetId,
         appTitle: appTarget?.title,
-      });
-})();
+      }));
 });
   }, [hosts, setWorkbench]);
 
@@ -559,7 +595,7 @@ return openDedicatedRemoteStreamTab(prev, target, hosts, {
     setWorkbench((prev) => {
 const pane = prev.workspace.panes.find((p) => p.id === paneId);
 const tab = pane?.tabs.find((t) => t.id === tabId);
-return (!pane || !tab) ? (() => { return prev; })() : (() => {
+if ((!pane || !tab)) return prev;
 const hostPrefix = tab.draftTarget?.name?.trim() || tab.draftTarget?.bridgeHost?.trim() || '';
 const label = hostPrefix ? `${hostPrefix} · ${slot.title}` : slot.title;
 return {
@@ -582,7 +618,6 @@ return {
           ),
         },
       };
-})();
 });
   }, [setWorkbench]);
 
@@ -596,66 +631,67 @@ return {
 
   const handleSelectPaneContent = useCallback((paneId: string, kind: 'tui' | 'remote-stream' | 'web' | 'local-shell') => {
 setContextMenu(null);
-return (kind === 'tui') ? (() => {
-      handleEmptyPaneClick(paneId);
-      return;
-    })() : (kind === 'local-shell') ? (() => {
-      const isWindowsHost = typeof navigator !== 'undefined' && /win/i.test(navigator.platform || navigator.userAgent);
-      const sessionName = `zterm-local-${Date.now().toString(36).slice(-5)}`;
-      ((isWindowsHost) ? (() => {
-        const localHost = hosts.find((h) => h.bridgeHost === '127.0.0.1' || h.bridgeHost === 'localhost');
-        const target = localHost
-          ? { ...localHost, sessionName }
-          : {
-              id: 'local-windows',
-              name: '本机 (Windows)',
-              bridgeHost: '127.0.0.1',
-              bridgePort: DEFAULT_BRIDGE_PORT,
-              sessionName,
-              authType: 'password' as const,
-              tags: [],
-              pinned: false,
-            };
-        setWorkbench((prev) => setPaneContentTab(prev, paneId, createConnectionTab(target, localHost?.id)));
-      })() : (() => {
-        setWorkbench((prev) => setPaneContentTab(prev, paneId, createLocalTmuxTab(sessionName)));
-      })());
-      return;
-    })() : (kind === 'web') ? (() => {
-      setWorkbench((prev) => setPaneContentTab(prev, paneId, createWebTab('https://www.google.com', 'Web')));
-      return;
-    })() : (() => {
+if ((kind === 'tui')) {
+handleEmptyPaneClick(paneId);
+return;
+}
+if ((kind === 'local-shell')) {
+const isWindowsHost = typeof navigator !== 'undefined' && /win/i.test(navigator.platform || navigator.userAgent);
+const sessionName = `zterm-local-${Date.now().toString(36).slice(-5)}`;
+if ((isWindowsHost)) {
+  const localHost = hosts.find((h) => h.bridgeHost === '127.0.0.1' || h.bridgeHost === 'localhost');
+  const target = localHost
+    ? { ...localHost, sessionName }
+    : {
+        id: 'local-windows',
+        name: '本机 (Windows)',
+        bridgeHost: '127.0.0.1',
+        bridgePort: DEFAULT_BRIDGE_PORT,
+        sessionName,
+        authType: 'password' as const,
+        tags: [],
+        pinned: false,
+      };
+  setWorkbench((prev) => setPaneContentTab(prev, paneId, createConnectionTab(target, localHost?.id)));
+}
+else setWorkbench((prev) => setPaneContentTab(prev, paneId, createLocalTmuxTab(sessionName)));
+return;
+}
+if ((kind === 'web')) {
+setWorkbench((prev) => setPaneContentTab(prev, paneId, createWebTab('https://www.google.com', 'Web')));
+return;
+}
 const existingTab = workbench.workspace.panes
       .flatMap((p) => p.tabs)
       .find((t) => Boolean(resolveTabTarget(t, hosts)));
 const existingTarget = existingTab ? resolveTabTarget(existingTab, hosts) : undefined;
 const fallbackHost = preferredHost ?? hosts[0];
-return (fallbackHost) ? (() => {
+if ((fallbackHost)) {
 const existingPrimary = workbench.workspace.panes
         .flatMap((p) => p.tabs)
         .find((t) => {
-return (t.kind !== 'remote-stream' || t.remoteStreamSourceKey) ? (() => { return false; })() : (t.persistedHostId === fallbackHost.id) ? (() => { return true; })() : (() => {
+if ((t.kind !== 'remote-stream' || t.remoteStreamSourceKey)) return false;
+if ((t.persistedHostId === fallbackHost.id)) return true;
 const tt = resolveTabTarget(t, hosts);
 return tt?.bridgeHost === fallbackHost.bridgeHost && tt?.bridgePort === fallbackHost.bridgePort;
-})();
 });
-return (existingPrimary) ? (() => {
-        // Open an unassigned follower panel bound to the existing primary stream so the user
-        // can pick an App directly inside this new panel without jumping away.
-        const followerTab: MacWorkbenchTab = {
-          id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          kind: 'remote-stream',
-          title: `${fallbackHost.name || fallbackHost.bridgeHost} · 选择应用`,
-          runtimeKey: existingPrimary.runtimeKey,
-          persistedHostId: existingPrimary.persistedHostId,
-          draftTarget: existingPrimary.draftTarget,
-          preferredTargetKind: existingPrimary.preferredTargetKind,
-          remoteStreamSourceKey: existingPrimary.id,
-          remoteStreamSlot: undefined,
-        };
-        setWorkbench((prev) => setPaneContentTab(prev, paneId, followerTab));
-        return;
-      })() : (() => {
+if ((existingPrimary)) {
+// Open an unassigned follower panel bound to the existing primary stream so the user
+// can pick an App directly inside this new panel without jumping away.
+const followerTab: MacWorkbenchTab = {
+  id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+  kind: 'remote-stream',
+  title: `${fallbackHost.name || fallbackHost.bridgeHost} · 选择应用`,
+  runtimeKey: existingPrimary.runtimeKey,
+  persistedHostId: existingPrimary.persistedHostId,
+  draftTarget: existingPrimary.draftTarget,
+  preferredTargetKind: existingPrimary.preferredTargetKind,
+  remoteStreamSourceKey: existingPrimary.id,
+  remoteStreamSlot: undefined,
+};
+setWorkbench((prev) => setPaneContentTab(prev, paneId, followerTab));
+return;
+}
 setWorkbench((prev) => setPaneContentTab(
         prev,
         paneId,
@@ -675,18 +711,17 @@ setWorkbench((prev) => setPaneContentTab(
         ),
       ));
 return;
-})();
-})() : (existingTarget) ? (() => {
-      setWorkbench((prev) => setPaneContentTab(
-        prev,
-        paneId,
-        createRemoteStreamTab(existingTarget, existingTab?.persistedHostId, { sourceKind: 'fullscreen' }),
-      ));
-      return;
-    })() : (() => {
+}
+if ((existingTarget)) {
+setWorkbench((prev) => setPaneContentTab(
+  prev,
+  paneId,
+  createRemoteStreamTab(existingTarget, existingTab?.persistedHostId, { sourceKind: 'fullscreen' }),
+));
+return;
+}
 handleEmptyPaneClick(paneId);
-})();
-})();
+return undefined;
 }, [handleEmptyPaneClick, hosts, setWorkbench, workbench.workspace.panes]);
 
   const handleSplitPaneDirect = useCallback((paneId: string, direction: MacPaneSplitDirection) => {
@@ -696,10 +731,10 @@ handleEmptyPaneClick(paneId);
 
   const handleSplitAndBindPaneHost = useCallback((paneId: string, host: Host, mode: MacBindPaneHostMode) => {
 setContextMenu(null);
-return (onSplitAndBindPaneHost) ? (() => {
-      onSplitAndBindPaneHost(paneId, host, mode);
-      return;
-    })() : (() => {
+if ((onSplitAndBindPaneHost)) {
+onSplitAndBindPaneHost(paneId, host, mode);
+return;
+}
 const editableTarget = {
       name: host.name,
       bridgeHost: host.bridgeHost,
@@ -730,62 +765,59 @@ setWorkbench((prev) => {
       const afterSplit = splitPaneInDirection(prev, paneId, 'right');
       return setPaneContentTab(afterSplit, afterSplit.workspace.activePaneId, nextTab);
     });
-})();
+return undefined;
 }, [onSplitAndBindPaneHost, setWorkbench]);
 
   const handleSplitContextPane = useCallback((direction: MacPaneSplitDirection) => {
 const current = contextMenu;
-return (!current) ? (() => { return; })() : (() => {
+if ((!current)) return undefined;
 setContextMenu(null);
 setWorkbench((prev) => splitPaneInDirection(prev, current.paneId, direction));
-})();
+return undefined;
 }, [contextMenu, setWorkbench]);
 
   const handleCloseContextPane = useCallback(() => {
 const current = contextMenu;
-return (!current) ? (() => { return; })() : (() => {
+if ((!current)) return undefined;
 setContextMenu(null);
 setWorkbench((prev) => closeWorkspacePane(prev, current.paneId));
-})();
+return undefined;
 }, [contextMenu, setWorkbench]);
 
   const handleChangeContextSession = useCallback(() => {
 const current = contextMenu;
-return (!current) ? (() => { return; })() : (() => {
+if ((!current)) return undefined;
 setContextMenu(null);
 setWorkbench((prev) => beginPendingSessionReplacement(prev, current.paneId, current.tabId));
-})();
+return undefined;
 }, [contextMenu, setWorkbench]);
 
   const handleMoveContextTab = useCallback((targetPaneId: string) => {
 const current = contextMenu;
-return (!current) ? (() => { return; })() : (() => {
+if ((!current)) return undefined;
 setContextMenu(null);
 setWorkbench((prev) => moveTabToPane(prev, current.paneId, current.tabId, targetPaneId));
-})();
+return undefined;
 }, [contextMenu, setWorkbench]);
 
   const paneIndexLookup = useMemo(() => {
     const map = new Map<string, number>();
-    ((workbench.paneTreeRoot) ? (() => {
+        if ((workbench.paneTreeRoot)) {
       const numbers = resolveSplitTreePaneNumbers({
         tree: workbench.paneTreeRoot,
         activePaneId: workbench.workspace.activePaneId,
       });
-      for (const { paneId, index } of numbers) {
-        map.set(paneId, index);
-      }
-    })() : (() => {
-      workbench.workspace.panes.forEach((pane, index) => {
+      for (const { paneId, index } of numbers) map.set(paneId, index);
+    }
+    else workbench.workspace.panes.forEach((pane, index) => {
         map.set(pane.id, index + 1);
       });
-    })());
     return map;
   }, [workbench.paneTreeRoot, workbench.workspace.activePaneId, workbench.workspace.panes]);
 
   const handleTreePaneRatioChange = useCallback((splitNodeId: string, ratio: number) => {
     setWorkbench((prev) => {
-return (!prev.paneTreeRoot) ? (() => { return prev; })() : (() => {
+if ((!prev.paneTreeRoot)) return prev;
 const next = resizeSplitTreeWorkspace(
         { tree: prev.paneTreeRoot, activePaneId: prev.workspace.activePaneId },
         splitNodeId,
@@ -794,26 +826,21 @@ const next = resizeSplitTreeWorkspace(
 const updated = { ...prev, paneTreeRoot: next.tree };
 persistSharedGroupLayouts(updated);
 return updated;
-})();
 });
   }, [persistSharedGroupLayouts, setWorkbench]);
 
-  const moveTargetLookup = useMemo(() => {
-return (!workbench.paneTreeRoot) ? (() => { return new Map<string, number>(); })() : (() => {
-return new Map(
+  const moveTargetLookup = useMemo(() => (!workbench.paneTreeRoot) ? (new Map<string, number>()) : (new Map(
       listSplitTreePaneIds(workbench.paneTreeRoot).map((paneId, index) => [paneId, index + 1]),
-    );
-})();
-}, [workbench.paneTreeRoot]);
+    )), [workbench.paneTreeRoot]);
 
-  const slots: PaneSlotDefinition[] = workbench.workspace.panes.map((pane, index) => ({
-    id: pane.id,
-    title: `Pane ${index + 1}`,
-    size: pane.size,
-    isActive: pane.id === workbench.workspace.activePaneId,
-    tabIds: pane.tabs.map((t) => t.id),
-    activeTabId: pane.activeTabId,
-    render: () => (
+  const slots: PaneSlotDefinition[] = workbench.workspace.panes.map((pane, index) => {
+    const natural = paneNaturalSizeById[pane.id];
+    const smallAppPanelStyle = resolveMacSmallAppPanelStyle(natural, {
+      paneFullscreen: activeFullscreenPaneId === pane.id,
+      isFloatingWindow,
+      chromeHeight: 36,
+    });
+    const panelNode = (
       <MacTerminalPane
         pane={pane}
         paneIndex={paneIndexLookup.get(pane.id) ?? index + 1}
@@ -840,7 +867,7 @@ return new Map(
         onToggleFloatingPinOnTop={onToggleFloatingPinOnTop}
         onMinimizeFloatingToOrb={onMinimizeFloatingToOrb}
         onExitFloating={onExitFloating}
-        onPaneContentAspectChange={onPaneContentAspectChange}
+        onPaneContentAspectChange={handlePaneContentAspectReported}
         paneFullscreen={activeFullscreenPaneId === pane.id}
         onOpenFiles={onOpenFiles}
         onOpenTransferHub={onOpenTransferHub}
@@ -889,12 +916,54 @@ return new Map(
         onOpenNewTab={onOpenNewTab}
         onOpenNewWindow={onOpenNewWindow}
         onOpenHostInNewWindow={onOpenHostInNewWindow}
-        onOpenHostInFloatingPortal={onOpenHostInFloatingPortal}
+        onOpenHostInFloatingWindow={onOpenHostInFloatingWindow}
+        onLaunchTargetInFloatingWindow={onLaunchTargetInFloatingWindow}
         onOpenHostSession={onOpenHostSession}
         onCommitMultiPaneBatch={onCommitMultiPaneBatch}
       />
-    ),
-  }));
+    );
+    return {
+      id: pane.id,
+      title: `Pane ${index + 1}`,
+      size: pane.size,
+      isActive: pane.id === workbench.workspace.activePaneId,
+      tabIds: pane.tabs.map((t) => t.id),
+      activeTabId: pane.activeTabId,
+      render: () => smallAppPanelStyle ? (
+        <div
+          style={{
+            display: 'flex',
+            width: '100%',
+            height: '100%',
+            alignItems: 'center',
+            justifyContent: 'center',
+            overflow: 'auto',
+          }}
+        >
+          <div
+            data-small-app-panel="true"
+            data-testid={`mac-small-app-panel-${pane.id}`}
+            style={{
+              width: smallAppPanelStyle.width,
+              height: smallAppPanelStyle.height,
+              maxWidth: smallAppPanelStyle.maxWidth,
+              maxHeight: smallAppPanelStyle.maxHeight,
+              margin: 'auto',
+              display: 'flex',
+              flexDirection: 'column',
+              borderRadius: 8,
+              overflow: 'hidden',
+              border: '1px solid rgba(148, 163, 184, 0.28)',
+              boxShadow: '0 8px 28px rgba(0, 0, 0, 0.32)',
+              flexShrink: 0,
+            }}
+          >
+            {panelNode}
+          </div>
+        </div>
+      ) : panelNode,
+    };
+  });
 
   return (
     <>
@@ -902,8 +971,179 @@ return new Map(
         data-testid="mac-pane-workbench-surface"
         className={splitVisible && !workbench.paneTreeRoot ? 'mac-flat-stage' : undefined}
         data-zoomed={Boolean(activeFullscreenPaneId)}
+        onWheel={(event) => {
+          event.ctrlKey && event.deltaY > 12 && setPinchAddBarOpen(true);
+          event.ctrlKey && event.deltaY < -12 && pinchAddBarOpen && setPinchAddBarOpen(false);
+        }}
         style={{ position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0, width: '100%', height: '100%' }}
       >
+        {pinchAddBarOpen ? (
+          <div
+            data-testid="mac-stage-pinch-add-bar"
+            role="toolbar"
+            aria-label="排版快捷栏"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              padding: '6px 12px',
+              background: 'color-mix(in srgb, var(--shell-panelBg, #111827) 94%, transparent)',
+              borderBottom: '1px solid rgba(148, 163, 184, 0.24)',
+              flexShrink: 0,
+              zIndex: 40,
+            }}
+          >
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span
+                data-testid="mac-stage-layout-mode-pill"
+                style={{ fontSize: 12, fontWeight: 600, color: 'var(--shell-panelMuted, #94a3b8)' }}
+              >
+                {workbench.workspace.panes.length > 1 ? `多窗口 (${workbench.workspace.panes.length})` : '单窗口'}
+              </span>
+              <button
+                type="button"
+                className="mac-primary-button"
+                data-testid="mac-stage-pinch-add-button"
+                onClick={openAddWindowFlow}
+                style={{ fontSize: 12, minHeight: 26, padding: '2px 10px' }}
+              >
+                ＋ 添加窗口
+              </button>
+              {layoutProfiles && layoutProfiles.length > 0 && onOpenLocalProfile
+                ? layoutProfiles.slice(0, 3).map((profile) => (
+                    <button
+                      key={profile.id}
+                      type="button"
+                      className="mac-secondary-button"
+                      data-testid={`mac-stage-restore-profile-${profile.id}`}
+                      onClick={() => {
+                        onOpenLocalProfile(profile.id);
+                        setPinchAddBarOpen(false);
+                      }}
+                      style={{ fontSize: 11, minHeight: 24, padding: '2px 8px' }}
+                    >
+                      恢复：{profile.name}
+                    </button>
+                  ))
+                : null}
+            </div>
+            <button
+              type="button"
+              className="mac-secondary-button"
+              data-testid="mac-stage-pinch-add-done"
+              onClick={() => {
+                setAddWindowOpen(false);
+                setPinchAddBarOpen(false);
+              }}
+              style={{ fontSize: 11, minHeight: 24, padding: '2px 8px' }}
+            >
+              完成
+            </button>
+          </div>
+        ) : null}
+        {addWindowOpen ? (
+          <div
+            data-testid="mac-add-window-popover"
+            role="dialog"
+            aria-label="添加窗口"
+            style={{
+              position: 'absolute',
+              top: 44,
+              left: 12,
+              zIndex: 90,
+              width: 'min(420px, calc(100% - 24px))',
+              padding: 12,
+              borderRadius: 10,
+              background: 'var(--shell-panelBg, #111827)',
+              border: '1px solid rgba(148, 163, 184, 0.32)',
+              boxShadow: '0 16px 40px rgba(0, 0, 0, 0.45)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--shell-panelText, #e5e7eb)' }}>
+                添加窗口
+              </span>
+              <button
+                type="button"
+                className="mac-secondary-button"
+                onClick={() => setAddWindowOpen(false)}
+                style={{ fontSize: 11, minHeight: 22, padding: '2px 6px' }}
+              >
+                关闭
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 11, color: 'var(--shell-panelMuted, #94a3b8)' }}>1. 选择机器</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                {hosts.map((h) => (
+                  <button
+                    key={h.id}
+                    type="button"
+                    data-testid={`mac-add-window-host-${h.id}`}
+                    className={selectedAddWindowHost?.id === h.id ? 'mac-primary-button' : 'mac-secondary-button'}
+                    aria-pressed={selectedAddWindowHost?.id === h.id}
+                    onClick={() => setAddWindowHostId(h.id)}
+                    style={{ fontSize: 11, minHeight: 24, padding: '2px 8px' }}
+                  >
+                    {h.name || h.bridgeHost}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <span style={{ fontSize: 11, color: 'var(--shell-panelMuted, #94a3b8)' }}>2. 是否浮窗</span>
+              <button
+                type="button"
+                data-testid="mac-add-window-floating-toggle"
+                className={addWindowFloating ? 'mac-primary-button' : 'mac-secondary-button'}
+                aria-pressed={addWindowFloating}
+                onClick={() => setAddWindowFloating((v) => !v)}
+                style={{ fontSize: 11, minHeight: 24, padding: '2px 10px' }}
+              >
+                {addWindowFloating ? '独立浮窗' : '嵌入当前排版'}
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 11, color: 'var(--shell-panelMuted, #94a3b8)' }}>3. 选择目标</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                <button
+                  type="button"
+                  data-testid="mac-add-window-target-app"
+                  className="mac-primary-button"
+                  disabled={!selectedAddWindowHost}
+                  onClick={() => submitAddWindowTarget('stream:standalone')}
+                  style={{ fontSize: 11, minHeight: 26, padding: '2px 10px' }}
+                >
+                  应用 / 虚拟屏
+                </button>
+                <button
+                  type="button"
+                  data-testid="mac-add-window-target-fullscreen"
+                  className="mac-secondary-button"
+                  disabled={!selectedAddWindowHost}
+                  onClick={() => submitAddWindowTarget('stream:fullscreen')}
+                  style={{ fontSize: 11, minHeight: 26, padding: '2px 10px' }}
+                >
+                  全屏桌面
+                </button>
+                <button
+                  type="button"
+                  data-testid="mac-add-window-target-tui"
+                  className="mac-secondary-button"
+                  disabled={!selectedAddWindowHost}
+                  onClick={() => submitAddWindowTarget('tui')}
+                  style={{ fontSize: 11, minHeight: 26, padding: '2px 10px' }}
+                >
+                  终端 TUI
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
         <PaneStage
           platform={platform}
           splitVisible={splitVisible}
@@ -1016,10 +1256,10 @@ return new Map(
             data-testid="mac-stream-context-split-right"
             onClick={() => {
 const current = contextMenu;
-return (!current) ? (() => { return; })() : (() => {
+if ((!current)) return undefined;
 setContextMenu(null);
 handleSplitPaneDirect(current.paneId, 'right');
-})();
+return undefined;
 }}
           >
             向右分屏
@@ -1030,10 +1270,10 @@ handleSplitPaneDirect(current.paneId, 'right');
             data-testid="mac-stream-context-split-down"
             onClick={() => {
 const current = contextMenu;
-return (!current) ? (() => { return; })() : (() => {
+if ((!current)) return undefined;
 setContextMenu(null);
 handleSplitPaneDirect(current.paneId, 'down');
-})();
+return undefined;
 }}
           >
             向下分屏
@@ -1045,11 +1285,11 @@ handleSplitPaneDirect(current.paneId, 'down');
               data-testid="mac-stream-context-float"
               onClick={() => {
 const current = contextMenu;
-return (!current) ? (() => { return; })() : (() => {
+if ((!current)) return undefined;
 setContextMenu(null);
 const pane = workbench.workspace.panes.find((p) => p.id === current.paneId);
 const tab = pane?.tabs.find((t) => t.id === current.tabId);
-return (!tab || tab.kind === 'empty') ? (() => { return; })() : (() => {
+if ((!tab || tab.kind === 'empty')) return undefined;
 const el = document.querySelector<HTMLElement>(`[data-pane-id="${current.paneId}"] .mac-terminal-surface`);
 const rect = el?.getBoundingClientRect();
 const resolved = resolveFloatingContentAspect({
@@ -1065,8 +1305,7 @@ onFloatPane(current.paneId, {
                   contentHeight: resolved.contentHeight,
                   orientation: resolved.orientation,
                 });
-})();
-})();
+return undefined;
 }}
             >
               弹出为独立浮窗
@@ -1078,10 +1317,10 @@ onFloatPane(current.paneId, {
             data-testid="mac-stream-context-close"
             onClick={() => {
 const current = contextMenu;
-return (!current) ? (() => { return; })() : (() => {
+if ((!current)) return undefined;
 setContextMenu(null);
 handleCloseTab(current.paneId, current.tabId);
-})();
+return undefined;
 }}
           >
             关闭面板
@@ -1104,10 +1343,10 @@ handleCloseTab(current.paneId, current.tabId);
             data-testid="mac-pane-rename-tab"
             onClick={() => {
 const current = contextMenu;
-return (!current) ? (() => { return; })() : (() => {
+if ((!current)) return undefined;
 setContextMenu(null);
 handleRenameTab(current.paneId, current.tabId);
-})();
+return undefined;
 }}
           >
             重命名面板 (Rename)
@@ -1122,11 +1361,11 @@ handleRenameTab(current.paneId, current.tabId);
               data-testid="mac-pane-context-float"
               onClick={() => {
 const current = contextMenu;
-return (!current) ? (() => { return; })() : (() => {
+if ((!current)) return undefined;
 setContextMenu(null);
 const pane = workbench.workspace.panes.find((p) => p.id === current.paneId);
 const tab = pane?.tabs.find((t) => t.id === current.tabId);
-return (!tab || tab.kind === 'empty') ? (() => { return; })() : (() => {
+if ((!tab || tab.kind === 'empty')) return undefined;
 const el = document.querySelector<HTMLElement>(`[data-pane-id="${current.paneId}"] .mac-terminal-surface`);
 const rect = el?.getBoundingClientRect();
 const resolved = resolveFloatingContentAspect({
@@ -1142,8 +1381,7 @@ onFloatPane(current.paneId, {
                   contentHeight: resolved.contentHeight,
                   orientation: resolved.orientation,
                 });
-})();
-})();
+return undefined;
 }}
             >
               弹出为独立浮窗

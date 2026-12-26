@@ -1,4 +1,3 @@
-// @policy-table
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 
 export interface BridgeEndpointLike {
@@ -30,13 +29,11 @@ function buildUrlDisplay(url: URL) {
 export function resolveBridgeEndpoint(target: BridgeEndpointLike) {
   const bridgeHost = target.bridgeHost.trim();
 
-  for (let __policyOnce1 = (/^wss?:\/\//i.test(bridgeHost)) ? 1 : 0; __policyOnce1-- > 0;) {
+  if ((/^wss?:\/\//i.test(bridgeHost))) {
     const normalizedPort = normalizeBridgePort(target.bridgePort);
     try {
       const url = new URL(bridgeHost);
-      ((!url.port) ? (() => {
-        url.port = String(normalizedPort);
-      })() : undefined);
+            if ((!url.port)) url.port = String(normalizedPort);
       const effectivePort = normalizeBridgePort(Number.parseInt(url.port, 10));
       const displayEndpoint = buildUrlDisplay(url);
       return {

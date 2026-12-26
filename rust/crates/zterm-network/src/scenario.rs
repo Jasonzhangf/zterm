@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Table-driven Scenario FSM & Policy-Selection wired operator (`net.scenario.fsm_select`).
 //!
 //! Zero handwritten policy branching:
@@ -10,6 +11,9 @@
 //!    via `@table:decisions object=NetworkPolicyProfile` reading parameters from the locked
 //!    `NetworkPolicyPayload` cold slot.
 
+include!("generated/scenario_tables.rs");
+use zterm_chip_wrapper::zterm_chips_chain;
+use zterm_chip_wrapper::zterm_chips_typed;
 use crate::config::{active_network_policy, CompactIdrPlan, NetworkPolicyPayload};
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
@@ -45,24 +49,6 @@ pub struct NetworkPathRule {
 }
 
 // (effective_relay, lan_direct) -> network path class (relay dominates; LAN only when direct)
-// @table:decisions id=zterm_network.network_path_class_rules object=NetworkScenarioPolicy module=zterm_network
-pub const NETWORK_PATH_CLASS_RULES: &[NetworkPathRule] = &[
-    NetworkPathRule {
-        effective_relay: Some(true),
-        lan_direct: None,
-        class: NetworkPathClass::Relay,
-    },
-    NetworkPathRule {
-        effective_relay: Some(false),
-        lan_direct: Some(true),
-        class: NetworkPathClass::LanDirect,
-    },
-    NetworkPathRule {
-        effective_relay: Some(false),
-        lan_direct: Some(false),
-        class: NetworkPathClass::WanDirect,
-    },
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct NetworkPathColdPolicy {
@@ -243,43 +229,6 @@ impl ScenarioTransitionRule {
 
 // Declarative FSM transition table governing scenario selection & multi-client conflict arbitration.
 // Evaluated via appsdk_table_engine::decide(Mode::Ordered) inside `transition_scenario_fsm`.
-// @table:transitions id=zterm_network.scenario_fsm_transitions object=NetworkScenarioPolicy module=zterm_network
-pub const SCENARIO_FSM_TRANSITIONS: &[ScenarioTransitionRule] = &[
-    // Disconnect from any state returns to Idle
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::Disconnect, None, None, None, None, ScenarioFsmState::Idle, ScenarioConflictOp::ResetToIdle, "fsm.disconnect.reset_idle"),
-    // Congestion from any active state transitions into S6DegradedRecovery
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::CongestionDetected, Some(NetworkPathClass::LanDirect), Some(true), Some(true), None, ScenarioFsmState::S6DegradedRecovery, ScenarioConflictOp::ExplicitLanPrimaryLeads, "fsm.congestion.lan_primary_s6"),
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::CongestionDetected, None, None, None, None, ScenarioFsmState::S6DegradedRecovery, ScenarioConflictOp::DegradeAndRecoverCompact, "fsm.congestion.enter_s6"),
-    // Relay mobile / atlas path (dominates when effective_relay=true)
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::Connect, Some(NetworkPathClass::Relay), None, Some(true), None, ScenarioFsmState::S5RelayMobileAtlas, ScenarioConflictOp::ExplicitLanPrimaryLeads, "fsm.connect.relay_lan_primary_s5"),
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::Connect, Some(NetworkPathClass::Relay), None, Some(false), None, ScenarioFsmState::S5RelayMobileAtlas, ScenarioConflictOp::RelayLeadsConservative, "fsm.connect.relay_s5"),
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::TopologyChanged, Some(NetworkPathClass::Relay), None, Some(true), None, ScenarioFsmState::S5RelayMobileAtlas, ScenarioConflictOp::ExplicitLanPrimaryLeads, "fsm.topology.relay_lan_primary_s5"),
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::TopologyChanged, Some(NetworkPathClass::Relay), None, Some(false), None, ScenarioFsmState::S5RelayMobileAtlas, ScenarioConflictOp::RelayLeadsConservative, "fsm.topology.relay_s5"),
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::RecoveredClean, Some(NetworkPathClass::Relay), None, None, None, ScenarioFsmState::S5RelayMobileAtlas, ScenarioConflictOp::RelayLeadsConservative, "fsm.recover.relay_s5"),
-    // WAN direct shared with LAN (conflict arbitration: WAN leads unless explicit_lan_primary)
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::Connect, Some(NetworkPathClass::WanDirect), Some(true), Some(true), None, ScenarioFsmState::S3WanSharedWithLan, ScenarioConflictOp::ExplicitLanPrimaryLeads, "fsm.connect.wan_shared_lan_primary_s3"),
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::Connect, Some(NetworkPathClass::WanDirect), Some(true), Some(false), None, ScenarioFsmState::S3WanSharedWithLan, ScenarioConflictOp::WanLeadsLanYields, "fsm.connect.wan_shared_wan_leads_s3"),
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::TopologyChanged, Some(NetworkPathClass::WanDirect), Some(true), Some(true), None, ScenarioFsmState::S3WanSharedWithLan, ScenarioConflictOp::ExplicitLanPrimaryLeads, "fsm.topology.wan_shared_lan_primary_s3"),
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::TopologyChanged, Some(NetworkPathClass::WanDirect), Some(true), Some(false), None, ScenarioFsmState::S3WanSharedWithLan, ScenarioConflictOp::WanLeadsLanYields, "fsm.topology.wan_shared_wan_leads_s3"),
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::RecoveredClean, Some(NetworkPathClass::WanDirect), Some(true), Some(true), None, ScenarioFsmState::S3WanSharedWithLan, ScenarioConflictOp::ExplicitLanPrimaryLeads, "fsm.recover.wan_shared_lan_primary_s3"),
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::RecoveredClean, Some(NetworkPathClass::WanDirect), Some(true), Some(false), None, ScenarioFsmState::S3WanSharedWithLan, ScenarioConflictOp::WanLeadsLanYields, "fsm.recover.wan_shared_wan_leads_s3"),
-    // WAN multi-app atlas
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::Connect, Some(NetworkPathClass::WanDirect), Some(false), None, Some(true), ScenarioFsmState::S4WanMultiAppAtlas, ScenarioConflictOp::IsolatedEncoder, "fsm.connect.wan_atlas_s4"),
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::TopologyChanged, Some(NetworkPathClass::WanDirect), Some(false), None, Some(true), ScenarioFsmState::S4WanMultiAppAtlas, ScenarioConflictOp::IsolatedEncoder, "fsm.topology.wan_atlas_s4"),
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::RecoveredClean, Some(NetworkPathClass::WanDirect), Some(false), None, Some(true), ScenarioFsmState::S4WanMultiAppAtlas, ScenarioConflictOp::IsolatedEncoder, "fsm.recover.wan_atlas_s4"),
-    // WAN direct single fullscreen
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::Connect, Some(NetworkPathClass::WanDirect), Some(false), None, Some(false), ScenarioFsmState::S2WanDirectFullscreen, ScenarioConflictOp::IsolatedEncoder, "fsm.connect.wan_fullscreen_s2"),
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::TopologyChanged, Some(NetworkPathClass::WanDirect), Some(false), None, Some(false), ScenarioFsmState::S2WanDirectFullscreen, ScenarioConflictOp::IsolatedEncoder, "fsm.topology.wan_fullscreen_s2"),
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::RecoveredClean, Some(NetworkPathClass::WanDirect), Some(false), None, Some(false), ScenarioFsmState::S2WanDirectFullscreen, ScenarioConflictOp::IsolatedEncoder, "fsm.recover.wan_fullscreen_s2"),
-    // LAN direct (shared with WAN yields unless explicit_lan_primary; otherwise S1 isolated)
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::Connect, Some(NetworkPathClass::LanDirect), Some(true), Some(true), None, ScenarioFsmState::S1LanSingleFullscreen, ScenarioConflictOp::ExplicitLanPrimaryLeads, "fsm.connect.lan_shared_primary_s1"),
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::Connect, Some(NetworkPathClass::LanDirect), Some(true), Some(false), None, ScenarioFsmState::S3WanSharedWithLan, ScenarioConflictOp::WanLeadsLanYields, "fsm.connect.lan_shared_yields_s3"),
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::Connect, Some(NetworkPathClass::LanDirect), Some(false), None, None, ScenarioFsmState::S1LanSingleFullscreen, ScenarioConflictOp::IsolatedEncoder, "fsm.connect.lan_single_s1"),
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::TopologyChanged, Some(NetworkPathClass::LanDirect), Some(true), Some(true), None, ScenarioFsmState::S1LanSingleFullscreen, ScenarioConflictOp::ExplicitLanPrimaryLeads, "fsm.topology.lan_shared_primary_s1"),
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::TopologyChanged, Some(NetworkPathClass::LanDirect), Some(true), Some(false), None, ScenarioFsmState::S3WanSharedWithLan, ScenarioConflictOp::WanLeadsLanYields, "fsm.topology.lan_shared_yields_s3"),
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::TopologyChanged, Some(NetworkPathClass::LanDirect), Some(false), None, None, ScenarioFsmState::S1LanSingleFullscreen, ScenarioConflictOp::IsolatedEncoder, "fsm.topology.lan_single_s1"),
-    ScenarioTransitionRule::new(None, ScenarioFsmEvent::RecoveredClean, Some(NetworkPathClass::LanDirect), None, None, None, ScenarioFsmState::S1LanSingleFullscreen, ScenarioConflictOp::None, "fsm.recover.lan_s1"),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PolicySlotKind {
@@ -298,58 +247,6 @@ pub struct ScenarioPolicyBundleRule {
 }
 
 // Maps each ScenarioFsmState to its authoritative policy bundle slot (zero handwritten match).
-// @table:decisions id=zterm_network.scenario_policy_bundle_rules object=NetworkPolicyProfile module=zterm_network
-pub const SCENARIO_POLICY_BUNDLE_RULES: &[ScenarioPolicyBundleRule] = &[
-    ScenarioPolicyBundleRule {
-        state: ScenarioFsmState::Idle,
-        policy_slot: PolicySlotKind::Wan,
-        pacer_bypass: false,
-        startup_fps: 30,
-        policy_bundle_id: "bundle.idle.wan_safe",
-    },
-    ScenarioPolicyBundleRule {
-        state: ScenarioFsmState::S1LanSingleFullscreen,
-        policy_slot: PolicySlotKind::Lan,
-        pacer_bypass: true,
-        startup_fps: 60,
-        policy_bundle_id: "bundle.s1.lan_low_latency",
-    },
-    ScenarioPolicyBundleRule {
-        state: ScenarioFsmState::S2WanDirectFullscreen,
-        policy_slot: PolicySlotKind::Wan,
-        pacer_bypass: false,
-        startup_fps: 30,
-        policy_bundle_id: "bundle.s2.wan_direct_short_vt",
-    },
-    ScenarioPolicyBundleRule {
-        state: ScenarioFsmState::S3WanSharedWithLan,
-        policy_slot: PolicySlotKind::Wan,
-        pacer_bypass: false,
-        startup_fps: 30,
-        policy_bundle_id: "bundle.s3.wan_leads_shared",
-    },
-    ScenarioPolicyBundleRule {
-        state: ScenarioFsmState::S4WanMultiAppAtlas,
-        policy_slot: PolicySlotKind::Wan,
-        pacer_bypass: false,
-        startup_fps: 30,
-        policy_bundle_id: "bundle.s4.wan_atlas_compact",
-    },
-    ScenarioPolicyBundleRule {
-        state: ScenarioFsmState::S5RelayMobileAtlas,
-        policy_slot: PolicySlotKind::Relay,
-        pacer_bypass: false,
-        startup_fps: 24,
-        policy_bundle_id: "bundle.s5.relay_conservative",
-    },
-    ScenarioPolicyBundleRule {
-        state: ScenarioFsmState::S6DegradedRecovery,
-        policy_slot: PolicySlotKind::Relay,
-        pacer_bypass: false,
-        startup_fps: 20,
-        policy_bundle_id: "bundle.s6.degraded_compact_idr",
-    },
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct ScenarioFsmColdPolicy {
@@ -512,45 +409,25 @@ fn chip_select_scenario_policy_bundle(
     })
 }
 
-#[compile_chips(typed)]
-pub fn network_scenario_fsm_chips() -> impl CompositeChip<
+zterm_chips_chain!(
+    pub network_scenario_fsm_chips, CompositeChip<
     ScenarioFsmColdPolicy,
     ScenarioTransitionInput,
     SelectedScenarioPolicy,
-> {
-    const { assert!(std::mem::size_of::<ScenarioTransitionInput>() <= 128) };
+>,
+    pre {
+const { assert!(std::mem::size_of::<ScenarioTransitionInput>() <= 128) };
     const { assert!(std::mem::size_of::<PathClassified<ScenarioTransitionInput>>() <= 128) };
     const { assert!(std::mem::size_of::<ScenarioTransitioned>() <= 128) };
     const { assert!(std::mem::size_of::<SelectedScenarioPolicy>() <= 128) };
-    StaticChain::bind_chips(
-        "net.scenario.fsm_select",
-        "scenario_transition_request",
-        "selected_scenario_policy",
-        [
-            Chip::new(
-                "classify_network_path",
-                "scenario_transition_request",
-                "scenario_path_classified",
-                Effect::Pure,
-                chip_classify_network_path,
-            ),
-            Chip::new(
-                "transition_scenario_fsm",
-                "scenario_path_classified",
-                "scenario_transitioned",
-                Effect::Pure,
-                chip_transition_scenario_fsm,
-            ),
-            Chip::new(
-                "select_scenario_policy_bundle",
-                "scenario_transitioned",
-                "selected_scenario_policy",
-                Effect::Pure,
-                chip_select_scenario_policy_bundle,
-            ),
-        ],
-    )
-}
+    },
+    chain "net.scenario.fsm_select", "scenario_transition_request", "selected_scenario_policy",
+    stages [
+        ("classify_network_path", "scenario_transition_request", "scenario_path_classified", chip_classify_network_path),
+        ("transition_scenario_fsm", "scenario_path_classified", "scenario_transitioned", chip_transition_scenario_fsm),
+        ("select_scenario_policy_bundle", "scenario_transitioned", "selected_scenario_policy", chip_select_scenario_policy_bundle),
+    ],
+);
 
 pub fn inspect_scenario_fsm_chips() -> Inspection {
     network_scenario_fsm_chips().inspect()

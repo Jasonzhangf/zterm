@@ -1,4 +1,3 @@
-// @policy-table
 import type {
   AttemptFailure,
   AttemptId,
@@ -136,12 +135,10 @@ export class SessionConnection {
 
   constructor(private readonly options: SessionConnectionOptions) {
     this.clientInstanceId = asNonEmptyString(options.clientInstanceId);
-    ((!this.clientInstanceId) ? (() => {
-      throw new SessionConnectionError('clientInstanceId is required', {
+        if ((!this.clientInstanceId)) throw new SessionConnectionError('clientInstanceId is required', {
         stage: 'socket-connect',
         code: 'invalid_context',
       });
-    })() : undefined);
     this.context = buildSessionConnectionRouteContext(
       options.account,
       options.server,
@@ -230,12 +227,11 @@ export class SessionConnection {
     signal?: AbortSignal,
   ): Promise<SessionListResult> {
 const sessionName = asNonEmptyString(input.sessionName);
-return (!sessionName) ? (() => {
-      throw new SessionConnectionError('sessionName is required', {
-        stage: 'create-session',
-        code: 'invalid_input',
-      });
-    })() : (async () => {
+if ((!sessionName)) throw new SessionConnectionError('sessionName is required', {
+  stage: 'create-session',
+  code: 'invalid_input',
+});
+return (async () => {
 await this.waitForReady('create-session', signal);
 const message = {
       type: 'tmux-create-session' as const,
@@ -258,12 +254,11 @@ return await this.requestTarget(
     signal?: AbortSignal,
   ): Promise<SessionListResult> {
 const sessionName = asNonEmptyString(input.sessionName);
-return (!sessionName) ? (() => {
-      throw new SessionConnectionError('sessionName is required', {
-        stage: 'update-session-ttl',
-        code: 'invalid_input',
-      });
-    })() : (async () => {
+if ((!sessionName)) throw new SessionConnectionError('sessionName is required', {
+  stage: 'update-session-ttl',
+  code: 'invalid_input',
+});
+return (async () => {
 await this.waitForReady('update-session-ttl', signal);
 const message = {
       type: 'tmux-update-session-ttl' as const,
@@ -286,12 +281,11 @@ return await this.requestTarget(
   ): Promise<SessionListResult> {
 const sessionName = asNonEmptyString(input.sessionName);
 const nextSessionName = asNonEmptyString(input.nextSessionName);
-return (!sessionName || !nextSessionName) ? (() => {
-      throw new SessionConnectionError('sessionName and nextSessionName are required', {
-        stage: 'rename-session',
-        code: 'invalid_input',
-      });
-    })() : (async () => {
+if ((!sessionName || !nextSessionName)) throw new SessionConnectionError('sessionName and nextSessionName are required', {
+  stage: 'rename-session',
+  code: 'invalid_input',
+});
+return (async () => {
 await this.waitForReady('rename-session', signal);
 const message = {
       type: 'tmux-rename-session' as const,
@@ -310,12 +304,11 @@ return await this.requestTarget(
     signal?: AbortSignal,
   ): Promise<SessionListResult> {
 const sessionName = asNonEmptyString(input.sessionName);
-return (!sessionName) ? (() => {
-      throw new SessionConnectionError('sessionName is required', {
-        stage: 'kill-session',
-        code: 'invalid_input',
-      });
-    })() : (async () => {
+if ((!sessionName)) throw new SessionConnectionError('sessionName is required', {
+  stage: 'kill-session',
+  code: 'invalid_input',
+});
+return (async () => {
 await this.waitForReady('kill-session', signal);
 const message = {
       type: 'tmux-kill-session' as const,
@@ -333,12 +326,11 @@ return await this.requestTarget(
     input: SessionSnapshotInput,
     signal?: AbortSignal,
   ): Promise<TerminalSnapshotResultPayload> {
-return (!isSnapshotInput(input)) ? (() => {
-      throw new SessionConnectionError('snapshot input is invalid', {
-        stage: 'snapshot',
-        code: 'invalid_input',
-      });
-    })() : (async () => {
+if ((!isSnapshotInput(input))) throw new SessionConnectionError('snapshot input is invalid', {
+  stage: 'snapshot',
+  code: 'invalid_input',
+});
+return (async () => {
 await this.waitForReady('snapshot', signal);
 const request: TerminalSnapshotRequestPayload = {
       version: 1,
@@ -369,12 +361,11 @@ return await this.requestTarget(
   ): Promise<SessionChannel> {
 const sessionName = asNonEmptyString(input.sessionName);
 const stableId = asNonEmptyString(input.stableId);
-return (!sessionName || !stableId || (input.backend !== 'tmux' && input.backend !== 'herdr')) ? (() => {
-      throw new SessionConnectionError('exact existing session identity is required', {
-        stage: 'channel-open',
-        code: 'invalid_input',
-      });
-    })() : (async () => {
+if ((!sessionName || !stableId || (input.backend !== 'tmux' && input.backend !== 'herdr'))) throw new SessionConnectionError('exact existing session identity is required', {
+  stage: 'channel-open',
+  code: 'invalid_input',
+});
+return (async () => {
 await this.waitForReady('channel-open', signal);
 const channelId = this.nextChannelId();
 const frame = buildTerminalMuxChannelOpen({
@@ -426,7 +417,7 @@ try {
       this.sendFrame(frame);
     } catch (error) {
       const pending = this.pendingChannelOpens.get(channelId);
-      ((pending) ? (() => {
+            if ((pending)) {
         this.cleanupPendingChannelOpen(channelId, pending);
         pending.reject(new SessionConnectionError('channel open send failed', {
           stage: 'channel-open',
@@ -434,16 +425,14 @@ try {
           channelId,
           cause: error,
         }));
-      })() : undefined);
+      }
     }
 return await channelPromise;
 })();
 }
 
   public close(reason = 'client_close') {
-return (this._state === 'closed') ? (() => {
-      return;
-    })() : (() => {
+if ((this._state === 'closed')) return undefined;
 const closeReason = asNonEmptyString(reason) || 'client_close';
 this.setState('closing');
 this.clearHandshakeTimer();
@@ -476,18 +465,18 @@ this.terminalError = closedError;
 this.rejectReady(closedError);
 const socket = this.socket;
 this.socket = null;
-((socket) ? (() => {
-      socket.onclose = null;
-      try {
-        socket.close(1000, closeReason);
-      } catch {
-        // The socket may already be closed.
-      }
-    })() : undefined);
+if ((socket)) {
+  socket.onclose = null;
+  try {
+    socket.close(1000, closeReason);
+  } catch {
+    // The socket may already be closed.
+  }
+}
 this.setState('closed');
 this.emit({ type: 'closed', reason: closeReason });
 this.eventListeners.clear();
-})();
+return undefined;
 }
 
   private start() {
@@ -515,9 +504,7 @@ this.eventListeners.clear();
     }
     this.socket = socket;
     socket.onclose = (event) => {
-return (!this.readyCommitted || this._state !== 'ready') ? (() => {
-        return;
-      })() : (() => {
+if ((!this.readyCommitted || this._state !== 'ready')) return undefined;
 this.failConnection(new SessionConnectionError(
         'socket closed after mux readiness',
         {
@@ -526,32 +513,26 @@ this.failConnection(new SessionConnectionError(
           cause: event,
         },
       ), false);
-})();
+return undefined;
 };
   }
 
   private handleInitialAttemptEvent(event: InitialAttemptEvent) {
-return (TERMINAL_CONNECTION_STATE_SET.has(this._state)) ? (() => {
-      return;
-    })() : (() => {
+if ((TERMINAL_CONNECTION_STATE_SET.has(this._state))) return undefined;
 const handler = this.initialAttemptEventTable[event.type] as (
       payload: InitialAttemptEvent,
     ) => void;
 handler(event);
-})();
+return undefined;
 }
 
   private handleAttemptBegin(attemptId: AttemptId) {
-return (this.readyCommitted) ? (() => {
-      return;
-    })() : (() => {
+if ((this.readyCommitted)) return undefined;
 this.clearHandshakeTimer();
 this.currentAttemptId = attemptId;
 this.setState('mux-hello');
 const socket = this.socket;
-return (!socket) ? (() => {
-      return;
-    })() : (() => {
+if ((!socket)) return undefined;
 let sent = false;
 this.helloSendInFlight = true;
 try {
@@ -569,79 +550,64 @@ try {
     } finally {
       this.helloSendInFlight = false;
     }
-return (!sent
+if ((!sent
       || this.currentAttemptId !== attemptId
       || this.readyCommitted
-      || this._state !== 'mux-hello') ? (() => {
-      return;
-    })() : (() => {
+      || this._state !== 'mux-hello')) return undefined;
 this.setState('awaiting-mux-ready');
 this.handshakeTimer = this.timers.setTimeout(() => {
-return (this.currentAttemptId !== attemptId
+if ((this.currentAttemptId !== attemptId
         || this.readyCommitted
-        || this._state !== 'awaiting-mux-ready') ? (() => {
-        return;
-      })() : (() => {
+        || this._state !== 'awaiting-mux-ready')) return undefined;
 this.handshakeTimer = null;
 socket.failAttempt(attemptId, {
         stage: 'mux',
         kind: 'timeout',
         timer: 'hello',
       });
-})();
+return undefined;
 }, this.handshakeTimeoutMs);
-})();
-})();
-})();
+return undefined;
 }
 
   private handleAttemptInvalidated(
     event: Extract<InitialAttemptEvent, { type: 'invalidated' }>,
   ) {
-return (event.attemptId !== this.currentAttemptId) ? (() => {
-      return;
-    })() : (() => {
+if ((event.attemptId !== this.currentAttemptId)) return undefined;
 const wasReady = this.readyCommitted;
 this.clearHandshakeTimer();
 this.currentAttemptId = null;
-return (TERMINAL_CONNECTION_STATE_SET.has(this._state)) ? (() => {
-      return;
-    })() : (wasReady) ? (() => {
-      this.failConnection(this.attemptFailureError(event.failure || {
-        stage: 'mux',
-        kind: 'unknown',
-      }), false);
-      return;
-    })() : (() => {
+if ((TERMINAL_CONNECTION_STATE_SET.has(this._state))) return undefined;
+if ((wasReady)) {
+this.failConnection(this.attemptFailureError(event.failure || {
+  stage: 'mux',
+  kind: 'unknown',
+}), false);
+return;
+}
 this.setState('socket-connecting');
-})();
-})();
+return undefined;
 }
 
   private handleAttemptMessage(attemptId: AttemptId, data: string | ArrayBuffer) {
-return (attemptId !== this.currentAttemptId) ? (() => {
-      return;
-    })() : (() => {
+if ((attemptId !== this.currentAttemptId)) return undefined;
 this.handleSocketMessage(attemptId, data);
-})();
+return undefined;
 }
 
   private handleAttemptTerminal(
     event: Extract<InitialAttemptEvent, { type: 'terminal' }>,
   ) {
-return (event.attemptId !== undefined
+if ((event.attemptId !== undefined
       && this.currentAttemptId !== null
-      && event.attemptId !== this.currentAttemptId) ? (() => {
-      return;
-    })() : (this.readyCommitted
+      && event.attemptId !== this.currentAttemptId)) return undefined;
+if ((this.readyCommitted
       && event.attemptId !== undefined
-      && event.attemptId !== this.currentAttemptId) ? (() => {
-      return;
-    })() : (() => {
+      && event.attemptId !== this.currentAttemptId)) return undefined;
 this.clearHandshakeTimer();
 this.currentAttemptId = null;
 this.failConnection(this.attemptFailureError(event.failure), false);
-})();
+return undefined;
 }
 
   private handleSocketMessage(attemptId: AttemptId, data: string | ArrayBuffer) {
@@ -657,29 +623,29 @@ try {
       });
       return;
     }
-return (!isTerminalMuxServerFrame(value)) ? (() => {
-      this.handleAttemptFailure(attemptId, {
-        stage: 'mux',
-        kind: 'protocol',
-        code: 'invalid-mux',
-      });
-      return;
-    })() : (() => {
+if ((!isTerminalMuxServerFrame(value))) {
+this.handleAttemptFailure(attemptId, {
+  stage: 'mux',
+  kind: 'protocol',
+  code: 'invalid-mux',
+});
+return;
+}
 const handler = this.muxServerFrameTable[value.type] as (
       id: AttemptId,
       frame: TerminalMuxServerFrame,
     ) => void;
 handler(attemptId, value);
-})();
+return undefined;
 }
 
   private handleAttemptFailure(attemptId: AttemptId, failure: AttemptFailure) {
-return (this._state === 'ready') ? (() => {
-      this.failConnection(this.attemptFailureError(failure), true);
-      return;
-    })() : (() => {
+if ((this._state === 'ready')) {
+this.failConnection(this.attemptFailureError(failure), true);
+return;
+}
 this.socket?.failAttempt(attemptId, failure);
-})();
+return undefined;
 }
 
   private handleMuxReady(
@@ -695,32 +661,31 @@ const admission = CLI_MUX_READY_ADMISSION_CHIPS.run(CLI_MUX_READY_ADMISSION_TABL
       expectedDaemonHostId: this.context.daemon.hostId,
       actualDaemonHostId: frame.payload.daemonHostId,
     });
-return (admission === 'fail-unexpected-mux-ready') ? (() => {
-      this.failConnection(new SessionConnectionError('unexpected mux-ready frame', {
-        stage: this.stageForCurrentState(),
-        code: 'protocol_error',
-        cause: {
-          stage: 'mux',
-          kind: 'protocol',
-          code: 'unexpected-frame',
-          cause: frame,
-        } satisfies AttemptFailure,
-      }), true);
-      return;
-    })() : (admission === 'fail-daemon-binding-mismatch') ? (() => {
-      this.handleAttemptFailure(attemptId, {
-        stage: 'mux',
-        kind: 'binding',
-        expectedDaemonHostId: this.context.daemon.hostId,
-        actualDaemonHostId: frame.payload.daemonHostId || '',
-        cause: frame,
-      });
-      return;
-    })() : (() => {
+if ((admission === 'fail-unexpected-mux-ready')) {
+this.failConnection(new SessionConnectionError('unexpected mux-ready frame', {
+  stage: this.stageForCurrentState(),
+  code: 'protocol_error',
+  cause: {
+    stage: 'mux',
+    kind: 'protocol',
+    code: 'unexpected-frame',
+    cause: frame,
+  } satisfies AttemptFailure,
+}), true);
+return;
+}
+if ((admission === 'fail-daemon-binding-mismatch')) {
+this.handleAttemptFailure(attemptId, {
+  stage: 'mux',
+  kind: 'binding',
+  expectedDaemonHostId: this.context.daemon.hostId,
+  actualDaemonHostId: frame.payload.daemonHostId || '',
+  cause: frame,
+});
+return;
+}
 const socket = this.socket;
-return (!socket) ? (() => {
-      return;
-    })() : (() => {
+if ((!socket)) return undefined;
 let confirmed = false;
 try {
       confirmed = socket.confirmAttempt(attemptId);
@@ -732,28 +697,22 @@ try {
       });
       return;
     }
-return (!confirmed || attemptId !== this.currentAttemptId || this.readyCommitted) ? (() => {
-      return;
-    })() : (() => {
+if ((!confirmed || attemptId !== this.currentAttemptId || this.readyCommitted)) return undefined;
 this.clearHandshakeTimer();
 this.readyCommitted = true;
 this.setState('ready');
-((frame.payload.capabilities.bulkChannel) ? (() => {
-      try {
-        socket.enableBulkChannel?.();
-      } catch (error) {
-        console.warn('[SessionConnection] failed to enable zterm-bulk lane:', error);
-      }
-    })() : undefined);
+if ((frame.payload.capabilities.bulkChannel)) try {
+    socket.enableBulkChannel?.();
+  } catch (error) {
+    console.warn('[SessionConnection] failed to enable zterm-bulk lane:', error);
+  }
 this.resolveReady();
 this.emit({
       type: 'ready',
       daemonHostId: frame.payload.daemonHostId,
       capabilities: frame.payload.capabilities,
     });
-})();
-})();
-})();
+return undefined;
 }
 
   private handleTargetMessage(
@@ -761,7 +720,7 @@ this.emit({
   ) {
     const requestId = asNonEmptyString(frame.payload.requestId);
     const pending = requestId ? this.pendingRequests.get(requestId) : undefined;
-    for (let __policyOnce1 = (pending) ? 1 : 0; __policyOnce1-- > 0;) {
+    if ((pending)) {
       const livePending = pending!;
       const { message } = frame.payload;
       const settlementAction = CLI_TARGET_RESPONSE_SETTLE_CHIPS.run(CLI_TARGET_RESPONSE_COLD_SLOT, {
@@ -771,60 +730,42 @@ this.emit({
         message,
       });
       this.settlePendingRequest(requestId, livePending);
-      __policyT1: __policySw1: {
-const __policyDisc1 = (settlementAction);
-let __policyActive1 = false;
-__policyActive1 = __policyActive1 || __policyDisc1 === ('reject-server-error');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
-          ((message.type === 'error') ? (() => {
+            flowLabel1: switch ((settlementAction)) {
+        case ('reject-server-error'):
+          {
+            if ((message.type === 'error')) livePending.reject(new SessionConnectionError(
+                          message.payload.message || 'target request failed',
+                          { stage: livePending.stage, code: 'server_error', requestId },
+                        ));
+                      break flowLabel1;
+          }
+        case ('resolve-catalog-sessions'):
+          {
+            if ((message.type === 'sessions')) livePending.resolve(message.payload);
+                      break flowLabel1;
+          }
+        case ('reject-snapshot-identity-mismatch'):
+          {
             livePending.reject(new SessionConnectionError(
-              message.payload.message || 'target request failed',
-              { stage: livePending.stage, code: 'server_error', requestId },
-            ));
-          })() : undefined);
-          break __policyT1;
-        }
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('resolve-catalog-sessions');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
-          ((message.type === 'sessions') ? (() => {
-            livePending.resolve(message.payload);
-          })() : undefined);
-          break __policyT1;
-        }
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('reject-snapshot-identity-mismatch');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
-          livePending.reject(new SessionConnectionError(
-            'snapshot identity differs from the request',
-            { stage: livePending.stage, code: 'identity_mismatch', requestId },
-          ));
-          break __policyT1;
-        }
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('resolve-snapshot-result');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
-          ((message.type === 'terminal-snapshot-result') ? (() => {
-            livePending.resolve(message.payload);
-          })() : undefined);
-          break __policyT1;
-        }
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('reject-protocol-mismatch');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
-          livePending.reject(new SessionConnectionError(
-            'target response type does not match the request',
-            { stage: livePending.stage, code: 'protocol_error', requestId },
-          ));
-          break __policyT1;
-        }
-}
-}
+                        'snapshot identity differs from the request',
+                        { stage: livePending.stage, code: 'identity_mismatch', requestId },
+                      ));
+                      break flowLabel1;
+          }
+        case ('resolve-snapshot-result'):
+          {
+            if ((message.type === 'terminal-snapshot-result')) livePending.resolve(message.payload);
+                      break flowLabel1;
+          }
+        case ('reject-protocol-mismatch'):
+          {
+            livePending.reject(new SessionConnectionError(
+                        'target response type does not match the request',
+                        { stage: livePending.stage, code: 'protocol_error', requestId },
+                      ));
+                      break flowLabel1;
+          }
+      }
     }
     this.emit({
       type: 'target-message',
@@ -845,20 +786,21 @@ const admission = CLI_CHANNEL_OPENED_ADMISSION_CHIPS.run(CLI_CHANNEL_OPENED_ADMI
       actualSessionName: frame.payload.sessionName,
       actualStableId: frame.payload.stableId,
     });
-return (admission === 'close-unexpected-channel' || !pending) ? (() => {
-      this.writeChannelClose(channelId, 'unexpected_channel_opened');
-      return;
-    })() : (admission === 'reject-identity-mismatch') ? (() => {
-      this.rejectChannelOpen(channelId, new SessionConnectionError(
-        'opened channel identity differs from the request',
-        {
-          stage: 'channel-open',
-          code: 'identity_mismatch',
-          channelId,
-        },
-      ), 'session_identity_mismatch');
-      return;
-    })() : (() => {
+if ((admission === 'close-unexpected-channel' || !pending)) {
+this.writeChannelClose(channelId, 'unexpected_channel_opened');
+return;
+}
+if ((admission === 'reject-identity-mismatch')) {
+this.rejectChannelOpen(channelId, new SessionConnectionError(
+  'opened channel identity differs from the request',
+  {
+    stage: 'channel-open',
+    code: 'identity_mismatch',
+    channelId,
+  },
+), 'session_identity_mismatch');
+return;
+}
 this.cleanupPendingChannelOpen(channelId, pending);
 const channel = this.createChannel({
       id: channelId,
@@ -875,29 +817,25 @@ this.emit({
       stableId: channel.stableId,
       capabilities: channel.capabilities,
     });
-})();
+return undefined;
 }
 
   private handleChannelMessage(
     frame: Extract<TerminalMuxServerFrame, { type: 'mux-channel-message' }>,
   ) {
 const channelId = frame.payload.channelId;
-return (!this.channelMap.has(channelId)) ? (() => {
-      return;
-    })() : (() => {
+if ((!this.channelMap.has(channelId))) return undefined;
 this.emit({
       type: 'channel-message',
       channelId,
       message: frame.payload.message,
     });
-((frame.payload.message.type === 'input-ack') ? (() => {
-      this.emit({
-        type: 'input-ack',
-        channelId,
-        payload: frame.payload.message.payload,
-      });
-    })() : undefined);
-})();
+if ((frame.payload.message.type === 'input-ack')) this.emit({
+    type: 'input-ack',
+    channelId,
+    payload: frame.payload.message.payload,
+  });
+return undefined;
 }
 
   private handleChannelClosed(
@@ -905,20 +843,18 @@ this.emit({
   ) {
 const channelId = frame.payload.channelId;
 const pending = this.pendingChannelOpens.get(channelId);
-return (pending) ? (() => {
-      this.cleanupPendingChannelOpen(channelId, pending);
-      pending.reject(new SessionConnectionError(frame.payload.reason, {
-        stage: 'channel-open',
-        code: 'channel_closed',
-        serverCode: frame.payload.code,
-        channelId,
-      }));
-      return;
-    })() : (() => {
-((this.channelMap.has(channelId)) ? (() => {
-      this.removeChannel(channelId, frame.payload.reason, frame.payload.code);
-    })() : undefined);
-})();
+if ((pending)) {
+this.cleanupPendingChannelOpen(channelId, pending);
+pending.reject(new SessionConnectionError(frame.payload.reason, {
+  stage: 'channel-open',
+  code: 'channel_closed',
+  serverCode: frame.payload.code,
+  channelId,
+}));
+return;
+}
+if ((this.channelMap.has(channelId))) this.removeChannel(channelId, frame.payload.reason, frame.payload.code);
+return undefined;
 }
 
   private handleMuxError(
@@ -932,59 +868,49 @@ return (pending) ? (() => {
       state: this._state,
     });
 
-    __policySw2: {
-const __policyDisc2 = (disposition);
-let __policyActive2 = false;
-__policyActive2 = __policyActive2 || __policyDisc2 === ('reject-pending-channel-open');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-{
-        ((channelId && pending) ? (() => {
-          this.cleanupPendingChannelOpen(channelId, pending);
-          pending.reject(new SessionConnectionError(frame.payload.message, {
-            stage: 'channel-open',
-            code: 'server_error',
-            channelId,
-          }));
-        })() : undefined);
-        return;
-      }
-}
-__policyActive2 = __policyActive2 || __policyDisc2 === ('fail-initial-mux-attempt');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-{
-        this.handleAttemptFailure(attemptId, {
-          stage: 'mux',
-          kind: 'mux-rejection',
-          code: asNonEmptyString(frame.payload.code) || undefined,
-          cause: frame,
-        });
-        return;
-      }
-}
-__policyActive2 = __policyActive2 || __policyDisc2 === ('fail-ready-connection');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-{
-        this.failConnection(new SessionConnectionError(frame.payload.message, {
-          stage: this.stageForCurrentState(),
-          code: 'server_error',
-          serverCode: frame.payload.code,
-          channelId: channelId || undefined,
-        }), true);
-        return;
-      }
-}
-}
+        switchBlock2: switch ((disposition)) {
+      case ('reject-pending-channel-open'):
+        {
+          if ((channelId && pending)) {
+                    this.cleanupPendingChannelOpen(channelId, pending);
+                    pending.reject(new SessionConnectionError(frame.payload.message, {
+                      stage: 'channel-open',
+                      code: 'server_error',
+                      channelId,
+                    }));
+                  }
+                  return;
+        }
+      case ('fail-initial-mux-attempt'):
+        {
+          this.handleAttemptFailure(attemptId, {
+                    stage: 'mux',
+                    kind: 'mux-rejection',
+                    code: asNonEmptyString(frame.payload.code) || undefined,
+                    cause: frame,
+                  });
+                  return;
+        }
+      case ('fail-ready-connection'):
+        {
+          this.failConnection(new SessionConnectionError(frame.payload.message, {
+                    stage: this.stageForCurrentState(),
+                    code: 'server_error',
+                    serverCode: frame.payload.code,
+                    channelId: channelId || undefined,
+                  }), true);
+                  return;
+        }
+    }
   }
 
   sendTargetMessage(message: TerminalMuxTargetClientMessage, requestId?: string): void {
-return (this._state !== 'ready') ? (() => {
-      throw this.terminalError || new SessionConnectionError('connection is not ready', {
-        stage: this.stageForCurrentState(),
-        code: 'closed',
-      });
-    })() : (() => {
+if ((this._state !== 'ready')) throw this.terminalError || new SessionConnectionError('connection is not ready', {
+  stage: this.stageForCurrentState(),
+  code: 'closed',
+});
 this.sendFrame(buildTerminalMuxTargetMessage(message, requestId));
-})();
+return undefined;
 }
 
   private async requestTarget(
@@ -997,12 +923,11 @@ this.sendFrame(buildTerminalMuxTargetMessage(message, requestId));
       expectedBackend?: TerminalBackendKind;
     },
   ): Promise<SessionListResult | TerminalSnapshotResultPayload> {
-return (this._state !== 'ready') ? (() => {
-      throw this.terminalError || new SessionConnectionError('connection is not ready', {
-        stage: options.stage,
-        code: 'closed',
-      });
-    })() : (async () => {
+if ((this._state !== 'ready')) throw this.terminalError || new SessionConnectionError('connection is not ready', {
+  stage: options.stage,
+  code: 'closed',
+});
+return (async () => {
 const requestId = this.nextRequestId();
 const frame = buildTerminalMuxTargetMessage(message, requestId);
 return await new Promise<SessionListResult | TerminalSnapshotResultPayload>((resolve, reject) => {
@@ -1046,21 +971,14 @@ return await new Promise<SessionListResult | TerminalSnapshotResultPayload>((res
 }
 
   private waitForReady(stage: SessionConnectionStage, signal?: AbortSignal) {
-return (this._state === 'ready') ? (() => {
-      return Promise.resolve();
-    })() : (this.terminalError && (this._state === 'failed' || this._state === 'closed')) ? (() => {
-      return Promise.reject(this.terminalError);
-    })() : (() => {
-return new Promise<void>((resolve, reject) => {
+return (this._state === 'ready') ? (Promise.resolve()) : (this.terminalError && (this._state === 'failed' || this._state === 'closed')) ? (Promise.reject(this.terminalError)) : (new Promise<void>((resolve, reject) => {
 let settled = false;
 const finish = (callback: () => void) => {
-return (settled) ? (() => {
-          return;
-        })() : (() => {
+if ((settled)) return undefined;
 settled = true;
 signal?.removeEventListener('abort', onAbort);
 callback();
-})();
+return undefined;
 };
 const onAbort = () => {
         finish(() => reject(new SessionConnectionError('operation cancelled before readiness', {
@@ -1068,18 +986,17 @@ const onAbort = () => {
           code: 'cancelled',
         })));
       };
-return (signal?.aborted) ? (() => {
-        onAbort();
-        return;
-      })() : (() => {
+if ((signal?.aborted)) {
+onAbort();
+return;
+}
 signal?.addEventListener('abort', onAbort, { once: true });
 this.readyPromise.then(
         () => finish(resolve),
         (error: unknown) => finish(() => reject(error)),
       );
-})();
-});
-})();
+return undefined;
+}));
 }
 
   private createChannel(input: {
@@ -1096,24 +1013,20 @@ this.readyPromise.then(
       send: (message) => this.sendChannelMessage(input.id, message),
       sendBinary: (dataBase64) => this.sendChannelBinary(input.id, dataBase64),
       close: (reason = 'client_close') => {
-return (!this.channelMap.has(input.id)) ? (() => {
-          return;
-        })() : (() => {
+if ((!this.channelMap.has(input.id))) return undefined;
 this.writeChannelClose(input.id, reason);
 this.removeChannel(input.id, reason, 'client_close');
-})();
+return undefined;
 },
     };
   }
 
   private sendChannelMessage(channelId: string, message: TerminalMuxChannelClientMessage) {
-return (!this.channelMap.has(channelId)) ? (() => {
-      throw new SessionConnectionError('channel is not open', {
-        stage: 'channel-send',
-        code: 'channel_closed',
-        channelId,
-      });
-    })() : (() => {
+if ((!this.channelMap.has(channelId))) throw new SessionConnectionError('channel is not open', {
+  stage: 'channel-send',
+  code: 'channel_closed',
+  channelId,
+});
 let frame: TerminalMuxClientFrame;
 try {
       frame = buildTerminalMuxChannelMessage(channelId, message);
@@ -1126,19 +1039,17 @@ try {
       });
     }
 this.sendFrame(frame);
-})();
+return undefined;
 }
 
   private sendChannelBinary(channelId: string, dataBase64: string) {
-return (!this.channelMap.has(channelId)) ? (() => {
-      throw new SessionConnectionError('channel is not open', {
-        stage: 'channel-send',
-        code: 'channel_closed',
-        channelId,
-      });
-    })() : (() => {
+if ((!this.channelMap.has(channelId))) throw new SessionConnectionError('channel is not open', {
+  stage: 'channel-send',
+  code: 'channel_closed',
+  channelId,
+});
 this.sendFrame(buildTerminalMuxChannelBinary(channelId, dataBase64));
-})();
+return undefined;
 }
 
   private sendFrame(frame: TerminalMuxClientFrame) {
@@ -1146,12 +1057,10 @@ const stage: SessionConnectionStage =
       frame.type === 'mux-channel-message' || frame.type === 'mux-channel-binary'
         ? 'channel-send'
         : 'socket-connect';
-return (!this.socket || this._state === 'closed' || this._state === 'closing') ? (() => {
-      throw new SessionConnectionError('transport is not writable', {
-        stage,
-        code: 'send_failed',
-      });
-    })() : (() => {
+if ((!this.socket || this._state === 'closed' || this._state === 'closing')) throw new SessionConnectionError('transport is not writable', {
+  stage,
+  code: 'send_failed',
+});
 try {
       this.socket.send(JSON.stringify(frame), classifyTerminalMuxClientFrameLane(frame));
     } catch (error) {
@@ -1161,13 +1070,11 @@ try {
         cause: error,
       });
     }
-})();
+return undefined;
 }
 
   private writeChannelClose(channelId: string, reason: string) {
-return (!this.socket || this._state === 'closed') ? (() => {
-      return;
-    })() : (() => {
+if ((!this.socket || this._state === 'closed')) return undefined;
 try {
       this.socket.send(JSON.stringify({
         type: 'mux-channel-close',
@@ -1176,25 +1083,21 @@ try {
     } catch {
       // Channel release continues even if the physical socket already closed.
     }
-})();
+return undefined;
 }
 
   private removeChannel(channelId: string, reason: string, code?: string) {
-return (!this.channelMap.delete(channelId)) ? (() => {
-      return;
-    })() : (() => {
+if ((!this.channelMap.delete(channelId))) return undefined;
 this.emit({ type: 'channel-closed', channelId, reason, code });
-})();
+return undefined;
 }
 
   private rejectPendingRequest(requestId: string, error: SessionConnectionError) {
 const pending = this.pendingRequests.get(requestId);
-return (!pending) ? (() => {
-      return;
-    })() : (() => {
+if ((!pending)) return undefined;
 this.settlePendingRequest(requestId, pending);
 pending.reject(error);
-})();
+return undefined;
 }
 
   private settlePendingRequest(requestId: string, pending: PendingTargetRequest) {
@@ -1209,13 +1112,11 @@ pending.reject(error);
 
   private rejectChannelOpen(channelId: string, error: SessionConnectionError, closeReason: string) {
 const pending = this.pendingChannelOpens.get(channelId);
-return (!pending) ? (() => {
-      return;
-    })() : (() => {
+if ((!pending)) return undefined;
 this.cleanupPendingChannelOpen(channelId, pending);
 this.writeChannelClose(channelId, closeReason);
 pending.reject(error);
-})();
+return undefined;
 }
 
   private cleanupPendingChannelOpen(channelId: string, pending: PendingChannelOpen) {
@@ -1229,22 +1130,19 @@ pending.reject(error);
     listener: () => void,
     pending: T,
   ) {
-return (!signal) ? (() => {
-      return;
-    })() : (signal.aborted) ? (() => {
-      listener();
-      return;
-    })() : (() => {
+if ((!signal)) return undefined;
+if ((signal.aborted)) {
+listener();
+return;
+}
 const abortListener = () => listener();
 pending.abortListener = abortListener;
 signal.addEventListener('abort', abortListener, { once: true });
-})();
+return undefined;
 }
 
   private detachAbort(signal: AbortSignal | undefined, listener: (() => void) | undefined) {
-    ((signal && listener) ? (() => {
-      signal.removeEventListener('abort', listener);
-    })() : undefined);
+        if ((signal && listener)) signal.removeEventListener('abort', listener);
   }
 
   private attemptFailureError(failure: AttemptFailure) {
@@ -1266,9 +1164,7 @@ signal.addEventListener('abort', abortListener, { once: true });
   }
 
   private failConnection(error: SessionConnectionError, closeSocket: boolean) {
-return (this._state === 'closed' || this._state === 'failed') ? (() => {
-      return;
-    })() : (() => {
+if ((this._state === 'closed' || this._state === 'failed')) return undefined;
 this.clearHandshakeTimer();
 this.terminalError = error;
 this.setState('failed');
@@ -1292,43 +1188,31 @@ for (const [channelId, pending] of this.pendingChannelOpens) {
         cause: error,
       }));
     }
-for (const channelId of [...this.channelMap.keys()]) {
-      this.removeChannel(channelId, error.message, error.code);
-    }
+for (const channelId of [...this.channelMap.keys()]) this.removeChannel(channelId, error.message, error.code);
 this.rejectReady(error);
 this.emit({ type: 'error', error });
-((closeSocket) ? (() => {
-      const socket = this.socket;
-      this.socket = null;
-      ((socket) ? (() => {
-        socket.onclose = null;
-      })() : undefined);
-      try {
-        socket?.close(1000, error.code);
-      } catch {
-        // Preserve the first protocol or transport error.
-      }
-    })() : undefined);
-})();
+if ((closeSocket)) {
+  const socket = this.socket;
+  this.socket = null;
+    if ((socket)) socket.onclose = null;
+  try {
+    socket?.close(1000, error.code);
+  } catch {
+    // Preserve the first protocol or transport error.
+  }
+}
+return undefined;
 }
 
   private stageForCurrentState(): SessionConnectionStage {
-return (this._state === 'ready') ? (() => {
-      return 'closed' as SessionConnectionStage;
-    })() : (this._state === 'awaiting-mux-ready' || this._state === 'mux-hello') ? (() => {
-      return 'mux-ready' as SessionConnectionStage;
-    })() : (() => {
-return 'socket-connect' as SessionConnectionStage;
-})();
+return (this._state === 'ready') ? ('closed' as SessionConnectionStage) : (this._state === 'awaiting-mux-ready' || this._state === 'mux-hello') ? ('mux-ready' as SessionConnectionStage) : ('socket-connect' as SessionConnectionStage);
 }
 
   private clearHandshakeTimer() {
-return (this.handshakeTimer === null) ? (() => {
-      return;
-    })() : (() => {
+if ((this.handshakeTimer === null)) return undefined;
 this.timers.clearTimeout(this.handshakeTimer);
 this.handshakeTimer = null;
-})();
+return undefined;
 }
 
   private nextRequestId() {
@@ -1342,17 +1226,13 @@ this.handshakeTimer = null;
   }
 
   private setState(state: SessionConnectionState) {
-return (this._state === state) ? (() => {
-      return;
-    })() : (() => {
+if ((this._state === state)) return undefined;
 this._state = state;
 this.emit({ type: 'state', state });
-})();
+return undefined;
 }
 
   private emit(event: SessionConnectionEvent) {
-    for (const listener of [...this.eventListeners]) {
-      listener(event);
-    }
+    for (const listener of [...this.eventListeners]) listener(event);
   }
 }

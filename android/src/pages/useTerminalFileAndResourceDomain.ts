@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useMemo, useState, type MutableRefObject } from 'react';
 import { useSession } from '../contexts/SessionContext';
 import { useZtermVerificationIntent } from '../hooks/useZtermVerificationIntent';
@@ -47,24 +46,18 @@ export function useTerminalFileAndResourceDomain({
     setFileTransferOpen(true);
   }, []);
 
-  useEffect(() => {
-    return subscribeTerminalUiIntent((intent) => {
-return (intent.kind === 'open-attachment-drawer') ? (() => {
-        setAttachmentDrawerOpen(true);
-        ((intent.previewAttachmentId) ? (() => {
-          setRequestedAttachmentPreview({
-            attachmentId: intent.previewAttachmentId,
-            nonce: Date.now(),
-          });
-        })() : undefined);
-        return;
-      })() : (() => {
-((intent.kind === 'open-file-transfer') ? (() => {
-        handleQuickBarOpenFileTransfer(intent.mode, intent.remoteCwd);
-      })() : undefined);
-})();
-});
-  }, [handleQuickBarOpenFileTransfer]);
+  useEffect(() => subscribeTerminalUiIntent((intent) => {
+if ((intent.kind === 'open-attachment-drawer')) {
+setAttachmentDrawerOpen(true);
+if ((intent.previewAttachmentId)) setRequestedAttachmentPreview({
+    attachmentId: intent.previewAttachmentId,
+    nonce: Date.now(),
+  });
+return;
+}
+if ((intent.kind === 'open-file-transfer')) handleQuickBarOpenFileTransfer(intent.mode, intent.remoteCwd);
+return undefined;
+}), [handleQuickBarOpenFileTransfer]);
 
   const fileBrowserSessionPort = useMemo(() => (
     terminalActionSessionId && resolveFileBrowserSessionPort
@@ -86,16 +79,10 @@ const pasteTarget = context
           pasteShortcut: context.pasteShortcut ?? ('cmd+v' as const),
         }
       : undefined;
-return (pasteOptions?.clipboardOnly) ? (() => {
-      return onImagePaste?.(sessionId, file, {
+return (pasteOptions?.clipboardOnly) ? (onImagePaste?.(sessionId, file, {
         clipboardOnly: true,
         ...(pasteTarget ? { pasteTarget } : {}),
-      });
-    })() : (pasteTarget) ? (() => {
-      return onImagePaste?.(sessionId, file, { pasteTarget });
-    })() : (() => {
-return onImagePaste?.(sessionId, file);
-})();
+      })) : (pasteTarget) ? (onImagePaste?.(sessionId, file, { pasteTarget })) : (onImagePaste?.(sessionId, file));
 }, [onImagePaste, remoteWindowInputContextRef]);
 
   const handleQuickBarFileAttach = useCallback((
@@ -103,22 +90,15 @@ return onImagePaste?.(sessionId, file);
     file: File,
     options?: { pasteTarget?: { kind: 'remote-window'; streamId: string; targetId: string } | { kind: 'downloads-reveal' } },
   ) => {
-return (options?.pasteTarget) ? (() => {
-      return onFileAttach?.(sessionId, file, { pasteTarget: options.pasteTarget });
-    })() : (() => {
+if ((options?.pasteTarget)) return onFileAttach?.(sessionId, file, { pasteTarget: options.pasteTarget });
 const context = remoteWindowInputContextRef.current;
-return (context) ? (() => {
-      return onFileAttach?.(sessionId, file, {
+return (context) ? (onFileAttach?.(sessionId, file, {
         pasteTarget: {
           kind: 'remote-window',
           streamId: context.streamId ?? '',
           targetId: context.targetId ?? '',
         },
-      });
-    })() : (() => {
-return onFileAttach?.(sessionId, file);
-})();
-})();
+      })) : (onFileAttach?.(sessionId, file));
 }, [onFileAttach, remoteWindowInputContextRef]);
 
   const handleVerificationIntent = useCallback((target: { remotePath: string }) => {

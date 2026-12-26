@@ -1,3 +1,4 @@
+import { VIRTUAL_DISPLAY_RESOLUTION_PRESETS } from './stage-layout-config.tables.generated';
 // @policy-table
 import { createStorageSchemaTable } from '../fsm/storage-schema-table';
 import { evalNetworkWasm } from './zterm-network-wasm';
@@ -38,12 +39,6 @@ export interface VirtualDisplayResolutionPreset {
 export const VIRTUAL_DISPLAY_DEFAULT_WIDTH = 600;
 export const VIRTUAL_DISPLAY_DEFAULT_HEIGHT = 800;
 
-// @table:protocols object=VirtualDisplaySizeValidation kind=resolution_presets module=stage_layout_config
-export const VIRTUAL_DISPLAY_RESOLUTION_PRESETS: readonly VirtualDisplayResolutionPreset[] = Object.freeze([
-  { id: 'portrait-600x800', label: '竖屏 600×800', width: 600, height: 800, orientation: 'portrait', isDefault: true },
-  { id: 'portrait-800x1000', label: '竖屏 800×1000', width: 800, height: 1000, orientation: 'portrait', isDefault: false },
-  { id: 'portrait-1080x1440', label: '竖屏 1080×1440', width: 1080, height: 1440, orientation: 'portrait', isDefault: false },
-]);
 
 /** Canonical APP window aspect ratio: 10:12 (width / height). */
 export const REMOTE_WINDOW_STAGE_ASPECT_WIDTH = 10;
@@ -218,9 +213,7 @@ export function normalizeStageFontTierId(raw: unknown): RemoteWindowStageFontTie
 
 export function createDefaultStageFontTierConfig(): RemoteWindowStageFontTierConfig {
   const out = {} as RemoteWindowStageFontTierConfig;
-  for (const tier of REMOTE_WINDOW_STAGE_FONT_TIERS) {
-    out[tier.id] = { width: tier.defaultWidth, height: tier.defaultHeight };
-  }
+  for (const tier of REMOTE_WINDOW_STAGE_FONT_TIERS) out[tier.id] = { width: tier.defaultWidth, height: tier.defaultHeight };
   return out;
 }
 
@@ -426,3 +419,5 @@ export function isWindowOnActiveTransmissionPage(
   );
   return displayOk && visibleOk && inCenter;
 }
+
+export { VIRTUAL_DISPLAY_RESOLUTION_PRESETS };

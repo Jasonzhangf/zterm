@@ -1,3 +1,4 @@
+import { STREAM_START_ADMISSION_INTENT_TABLE, STREAM_START_VIDEO_PROFILE_MODE_TABLE, STREAM_START_LAUNCH_DISPATCH_TABLE, STREAM_START_SETTLEMENT_POLICY_TABLE } from './remote-window-stream-starter-chips.tables.generated';
 // @policy-table
 import {
   evalNetworkWasm,
@@ -19,58 +20,6 @@ export interface StreamStartAdmissionIntentRow {
   readonly resetUntrackedViewport: boolean;
 }
 
-// @table:decisions module=remote_window_stream_starter_chips object=RemoteWindowStreamStartAdmissionPolicy
-export const STREAM_START_ADMISSION_INTENT_TABLE: readonly StreamStartAdmissionIntentRow[] =
-  Object.freeze([
-    {
-      useSwitchTargetEvent: true,
-      previousHadStream: true,
-      sameTargetRetry: undefined,
-      admissionEventKind: 'SWITCH_TARGET',
-      clearUntrackedState: false,
-      resetUntrackedViewport: false,
-    },
-    {
-      useSwitchTargetEvent: true,
-      previousHadStream: false,
-      sameTargetRetry: true,
-      admissionEventKind: 'SWITCH_TARGET',
-      clearUntrackedState: true,
-      resetUntrackedViewport: false,
-    },
-    {
-      useSwitchTargetEvent: true,
-      previousHadStream: false,
-      sameTargetRetry: false,
-      admissionEventKind: 'SWITCH_TARGET',
-      clearUntrackedState: true,
-      resetUntrackedViewport: true,
-    },
-    {
-      useSwitchTargetEvent: false,
-      previousHadStream: true,
-      sameTargetRetry: undefined,
-      admissionEventKind: 'START_STREAM',
-      clearUntrackedState: false,
-      resetUntrackedViewport: false,
-    },
-    {
-      useSwitchTargetEvent: false,
-      previousHadStream: false,
-      sameTargetRetry: true,
-      admissionEventKind: 'START_STREAM',
-      clearUntrackedState: true,
-      resetUntrackedViewport: false,
-    },
-    {
-      useSwitchTargetEvent: false,
-      previousHadStream: false,
-      sameTargetRetry: false,
-      admissionEventKind: 'START_STREAM',
-      clearUntrackedState: true,
-      resetUntrackedViewport: true,
-    },
-  ]);
 
 export interface StreamStartAdmissionIntentHotInput {
   readonly isTargetLocked: boolean;
@@ -120,55 +69,6 @@ export interface StreamStartVideoProfileModeRow {
   readonly useNativeCaptureDimensions: boolean;
 }
 
-// @table:decisions module=remote_window_stream_starter_chips object=RemoteWindowStreamVideoProfileModePolicy
-export const STREAM_START_VIDEO_PROFILE_MODE_TABLE: readonly StreamStartVideoProfileModeRow[] =
-  Object.freeze([
-    {
-      hasWorkspaceAtlasTargets: true,
-      resolutionScaleIsNative: undefined,
-      hasMaxBitrateCap: undefined,
-      resolverKind: 'workspace-atlas',
-      computeAreaScaledProfile: false,
-      applyAreaScaledBitrate: false,
-      useNativeCaptureDimensions: false,
-    },
-    {
-      hasWorkspaceAtlasTargets: false,
-      resolutionScaleIsNative: true,
-      hasMaxBitrateCap: false,
-      resolverKind: 'single-target-policy',
-      computeAreaScaledProfile: true,
-      applyAreaScaledBitrate: true,
-      useNativeCaptureDimensions: true,
-    },
-    {
-      hasWorkspaceAtlasTargets: false,
-      resolutionScaleIsNative: true,
-      hasMaxBitrateCap: true,
-      resolverKind: 'single-target-policy',
-      computeAreaScaledProfile: true,
-      applyAreaScaledBitrate: false,
-      useNativeCaptureDimensions: true,
-    },
-    {
-      hasWorkspaceAtlasTargets: false,
-      resolutionScaleIsNative: false,
-      hasMaxBitrateCap: false,
-      resolverKind: 'single-target-policy',
-      computeAreaScaledProfile: true,
-      applyAreaScaledBitrate: true,
-      useNativeCaptureDimensions: false,
-    },
-    {
-      hasWorkspaceAtlasTargets: false,
-      resolutionScaleIsNative: false,
-      hasMaxBitrateCap: true,
-      resolverKind: 'single-target-policy',
-      computeAreaScaledProfile: false,
-      applyAreaScaledBitrate: false,
-      useNativeCaptureDimensions: false,
-    },
-  ]);
 
 export interface StreamStartVideoProfileModeHotInput {
   readonly hasWorkspaceAtlasTargets: boolean;
@@ -210,40 +110,6 @@ export interface StreamStartLaunchDispatchRow {
   readonly dispatchAction: StreamStartLaunchDispatchAction;
 }
 
-// @table:decisions module=remote_window_stream_starter_chips object=RemoteWindowStreamLaunchDispatchPolicy
-export const STREAM_START_LAUNCH_DISPATCH_TABLE: readonly StreamStartLaunchDispatchRow[] =
-  Object.freeze([
-    {
-      hasStartStreamCallback: false,
-      hasTargetSessionId: undefined,
-      hasPreviousStreamId: undefined,
-      dispatchAction: 'select-only-without-starter',
-    },
-    {
-      hasStartStreamCallback: true,
-      hasTargetSessionId: false,
-      hasPreviousStreamId: true,
-      dispatchAction: 'fail-missing-session-handoff',
-    },
-    {
-      hasStartStreamCallback: true,
-      hasTargetSessionId: false,
-      hasPreviousStreamId: false,
-      dispatchAction: 'fail-missing-session-direct',
-    },
-    {
-      hasStartStreamCallback: true,
-      hasTargetSessionId: true,
-      hasPreviousStreamId: true,
-      dispatchAction: 'begin-handoff-and-start',
-    },
-    {
-      hasStartStreamCallback: true,
-      hasTargetSessionId: true,
-      hasPreviousStreamId: false,
-      dispatchAction: 'begin-direct-and-start',
-    },
-  ]);
 
 export interface StreamStartLaunchDispatchHotInput {
   readonly hasStartStreamCallback: boolean;
@@ -282,82 +148,6 @@ export interface StreamStartSettlementPolicyRow {
   readonly settlementAction: StreamStartSettlementAction;
 }
 
-// @table:decisions module=remote_window_stream_starter_chips object=RemoteWindowStreamSettlementPolicy
-export const STREAM_START_SETTLEMENT_POLICY_TABLE: readonly StreamStartSettlementPolicyRow[] =
-  Object.freeze([
-    {
-      outcomeKind: 'resolved',
-      requestStillOwned: false,
-      hasHandoff: undefined,
-      activeHandoffMatches: undefined,
-      downgradeHandoffFailureToDirect: undefined,
-      settlementAction: 'abort-stop-inactive',
-    },
-    {
-      outcomeKind: 'resolved',
-      requestStillOwned: true,
-      hasHandoff: true,
-      activeHandoffMatches: false,
-      downgradeHandoffFailureToDirect: undefined,
-      settlementAction: 'abort-stop-inactive',
-    },
-    {
-      outcomeKind: 'resolved',
-      requestStillOwned: true,
-      hasHandoff: true,
-      activeHandoffMatches: true,
-      downgradeHandoffFailureToDirect: undefined,
-      settlementAction: 'commit-handoff',
-    },
-    {
-      outcomeKind: 'resolved',
-      requestStillOwned: true,
-      hasHandoff: false,
-      activeHandoffMatches: undefined,
-      downgradeHandoffFailureToDirect: undefined,
-      settlementAction: 'commit-direct',
-    },
-    {
-      outcomeKind: 'rejected',
-      requestStillOwned: false,
-      hasHandoff: undefined,
-      activeHandoffMatches: undefined,
-      downgradeHandoffFailureToDirect: undefined,
-      settlementAction: 'ignore-stale-rejection',
-    },
-    {
-      outcomeKind: 'rejected',
-      requestStillOwned: true,
-      hasHandoff: true,
-      activeHandoffMatches: false,
-      downgradeHandoffFailureToDirect: undefined,
-      settlementAction: 'ignore-stale-rejection',
-    },
-    {
-      outcomeKind: 'rejected',
-      requestStillOwned: true,
-      hasHandoff: true,
-      activeHandoffMatches: true,
-      downgradeHandoffFailureToDirect: true,
-      settlementAction: 'downgrade-handoff-to-direct-failure',
-    },
-    {
-      outcomeKind: 'rejected',
-      requestStillOwned: true,
-      hasHandoff: true,
-      activeHandoffMatches: true,
-      downgradeHandoffFailureToDirect: false,
-      settlementAction: 'rollback-handoff-to-previous',
-    },
-    {
-      outcomeKind: 'rejected',
-      requestStillOwned: true,
-      hasHandoff: false,
-      activeHandoffMatches: undefined,
-      downgradeHandoffFailureToDirect: undefined,
-      settlementAction: 'fail-direct-stream',
-    },
-  ]);
 
 export interface StreamStartSettlementPolicyHotInput {
   readonly outcomeKind: StreamStartSettlementOutcomeKind;
@@ -378,3 +168,5 @@ export const STREAM_START_SETTLEMENT_POLICY_CHIPS: WasmTerminalChip<readonly Str
 interface WasmTerminalChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
 }
+
+export { STREAM_START_ADMISSION_INTENT_TABLE, STREAM_START_VIDEO_PROFILE_MODE_TABLE, STREAM_START_LAUNCH_DISPATCH_TABLE, STREAM_START_SETTLEMENT_POLICY_TABLE };

@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useMemo, useState } from 'react';
 import {
   FILE_HUB_SHARE_DIR_NAME,
@@ -23,9 +22,7 @@ export interface FileHubSettingsSectionProps {
 }
 
 function formatKindLabel(kind: FileHubStorageKind): string {
-return (kind === 'nas') ? (() => { return 'NAS'; })() : (kind === 'server') ? (() => { return '服务器'; })() : (() => {
-return '自定义';
-})();
+return (kind === 'nas') ? ('NAS') : (kind === 'server') ? ('服务器') : ('自定义');
 }
 
 export function FileHubSettingsSection({
@@ -48,8 +45,7 @@ export function FileHubSettingsSection({
 
   const directoryDevices = useMemo(() => {
 const accountDevices = readTraversalRelayAccountState()?.directory?.devices ?? [];
-return (accountDevices.length > 0) ? (() => { return accountDevices; })() : (() => {
-return relayDevices.map((d) => ({
+return (accountDevices.length > 0) ? (accountDevices) : (relayDevices.map((d) => ({
       deviceId: d.deviceId,
       deviceName: d.deviceName,
       platform: d.platform,
@@ -68,18 +64,15 @@ return relayDevices.map((d) => ({
             lastPublishedAt: d.daemon.lastSeenAt,
           }
         : null,
-    }));
-})();
+    })));
 }, [relayDevices]);
 
   const storageDevices = useMemo(() => {
     const merged = mergeFileHubStorageDeviceOptions(directoryDevices, hubConfig);
     const byId = new Map<string, FileHubStorageDeviceOption>(merged.map((d) => [d.deviceId, d]));
-    for (const host of savedConnections) {
-      ((host.isStorageDevice && host.storageProfile) ? (() => {
+    for (const host of savedConnections) if ((host.isStorageDevice && host.storageProfile)) {
         const deviceId = host.relayDeviceId ?? host.id;
-        ((!byId.has(deviceId)) ? (() => {
-          byId.set(deviceId, {
+                if ((!byId.has(deviceId))) byId.set(deviceId, {
             deviceId,
             daemonHostId: host.id,
             displayName: host.storageProfile.label ?? host.name,
@@ -89,9 +82,7 @@ return relayDevices.map((d) => ({
             ...(host.storageProfile.localMountPath ? { localMountPath: host.storageProfile.localMountPath } : {}),
             source: 'daemon-registered',
           });
-        })() : undefined);
-      })() : undefined);
-    }
+      }
     return [...byId.values()];
   }, [directoryDevices, hubConfig, savedConnections]);
 
@@ -103,12 +94,12 @@ return relayDevices.map((d) => ({
   useEffect(() => {
     let cancelled = false;
     void loadAccountFileHubConfig().then((loaded) => {
-return (cancelled) ? (() => { return; })() : (() => {
+if ((cancelled)) return undefined;
 setHubConfig(loaded);
-((loaded.defaultStorageDeviceId) ? (() => { setSelectedDeviceId(loaded.defaultStorageDeviceId); })() : undefined);
-((loaded.defaultStorageRoot) ? (() => { setRootDraft(loaded.defaultStorageRoot); })() : undefined);
-((loaded.shareDirName) ? (() => { setShareDirDraft(loaded.shareDirName); })() : undefined);
-})();
+if ((loaded.defaultStorageDeviceId)) setSelectedDeviceId(loaded.defaultStorageDeviceId);
+if ((loaded.defaultStorageRoot)) setRootDraft(loaded.defaultStorageRoot);
+if ((loaded.shareDirName)) setShareDirDraft(loaded.shareDirName);
+return undefined;
 });
     return () => {
       cancelled = true;
@@ -116,14 +107,13 @@ setHubConfig(loaded);
   }, []);
 
   useEffect(() => {
-    ((storageDevices.length === 1 && !selectedDeviceId) ? (() => {
+        if ((storageDevices.length === 1 && !selectedDeviceId)) {
       const only = storageDevices[0]!;
       setSelectedDeviceId(only.deviceId);
       setRootDraft(only.defaultRootPath);
       setShareDirDraft(only.shareDirName || FILE_HUB_SHARE_DIR_NAME);
-    })() : (() => { ((!selectedDeviceId && hubConfig.defaultStorageDeviceId) ? (() => {
-      setSelectedDeviceId(hubConfig.defaultStorageDeviceId);
-    })() : undefined); })());
+    }
+    else if ((!selectedDeviceId && hubConfig.defaultStorageDeviceId)) setSelectedDeviceId(hubConfig.defaultStorageDeviceId);
   }, [storageDevices, selectedDeviceId, hubConfig.defaultStorageDeviceId]);
 
   const activeStorage = storageDevices.find((d) => d.deviceId === selectedDeviceId) ?? storageDevices[0] ?? null;
@@ -162,10 +152,11 @@ setHubConfig(loaded);
 
   const handleRegisterHostAsStorage = async () => {
 const host = registerableHosts.find((h) => h.id === registerHostId) ?? registerableHosts[0];
-return (!host) ? (() => {
-      setErrorMessage('没有可新增标注的主机');
-      return;
-    })() : (async () => {
+if ((!host)) {
+setErrorMessage('没有可新增标注的主机');
+return;
+}
+return (async () => {
 const deviceId = (host.relayDeviceId ?? host.id).trim();
 const rootPath = registerRoot.trim().replace(/\/+$/, '') || FILE_HUB_T2S_PHYSICAL_ROOT;
 const shareDirName = registerShareDir.trim().replace(/^\/+|\/+$/g, '') || FILE_HUB_SHARE_DIR_NAME;
@@ -214,9 +205,7 @@ try {
             data-testid="settings-file-hub-register-toggle"
             onClick={() => {
               setRegisterOpen((prev) => !prev);
-              ((!registerHostId && registerableHosts[0]) ? (() => {
-                setRegisterHostId(registerableHosts[0].id);
-              })() : undefined);
+                            if ((!registerHostId && registerableHosts[0])) setRegisterHostId(registerableHosts[0].id);
             }}
           >
             {registerOpen ? '收起标注' : '+ 标注存储设备'}
@@ -270,10 +259,10 @@ try {
               const id = e.target.value;
               setSelectedDeviceId(id);
               const matched = storageDevices.find((d) => d.deviceId === id);
-              ((matched) ? (() => {
+                            if ((matched)) {
                 setRootDraft(matched.defaultRootPath);
                 setShareDirDraft(matched.shareDirName || FILE_HUB_SHARE_DIR_NAME);
-              })() : undefined);
+              }
             }}
             style={settingsInputStyle()}
           >

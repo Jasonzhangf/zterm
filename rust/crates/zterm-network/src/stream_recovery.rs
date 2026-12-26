@@ -1,10 +1,13 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure stream-intent recovery and re-entry decision table (`window.stream_recovery`).
 //!
 //! Migrated from `packages/shared/src/fsm/stream-recovery-table.ts`.
 //! Zero IO: fact encoding and ordered decision-table evaluation evaluate through
 //! `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
+include!("generated/stream_recovery_tables.rs");
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut};
@@ -93,165 +96,6 @@ pub struct StreamRecoveryRule {
     pub window_match_mask: u8,
 }
 
-// @table:decisions object=StreamIntentRecovery module=zterm_network
-pub const STREAM_RECOVERY_RULES: &[StreamRecoveryRule] = &[
-    StreamRecoveryRule {
-        id: "explicit-delete-layout",
-        action: "delete-persisted-layout",
-        preserve_persisted_intent: false,
-        clear_stale_runtime: true,
-        op_mask: OP_DELETE_LAYOUT,
-        host_reachable_mask: HOST_ANY,
-        recovery_state_mask: RECOVERY_ANY,
-        connection_state_mask: CONNECTION_ANY,
-        stream_health_mask: STREAM_ANY,
-        window_match_mask: WINDOW_ANY,
-    },
-    StreamRecoveryRule {
-        id: "load-layout-host-unreachable",
-        action: "preserve-layout-allow-retry",
-        preserve_persisted_intent: true,
-        clear_stale_runtime: true,
-        op_mask: OP_LOAD_LAYOUT,
-        host_reachable_mask: HOST_UNREACHABLE,
-        recovery_state_mask: RECOVERY_ANY,
-        connection_state_mask: CONNECTION_ANY,
-        stream_health_mask: STREAM_ANY,
-        window_match_mask: WINDOW_ANY,
-    },
-    StreamRecoveryRule {
-        id: "load-layout-partial-or-ready",
-        action: "stream-available-preserve-bindings",
-        preserve_persisted_intent: true,
-        clear_stale_runtime: true,
-        op_mask: OP_LOAD_LAYOUT,
-        host_reachable_mask: HOST_REACHABLE,
-        recovery_state_mask: RECOVERY_ANY,
-        connection_state_mask: CONNECTION_ANY,
-        stream_health_mask: STREAM_ANY,
-        window_match_mask: WINDOW_ANY,
-    },
-    StreamRecoveryRule {
-        id: "clear-previous-failed-recovery-first",
-        action: "clear-failed-recovery-and-retry",
-        preserve_persisted_intent: true,
-        clear_stale_runtime: true,
-        op_mask: OP_STREAM_OR_RETRY,
-        host_reachable_mask: HOST_ANY,
-        recovery_state_mask: RECOVERY_FAILED,
-        connection_state_mask: CONNECTION_ANY,
-        stream_health_mask: STREAM_ANY,
-        window_match_mask: WINDOW_ANY,
-    },
-    StreamRecoveryRule {
-        id: "reconnect-invalid-host-connection",
-        action: "reconnect-host-then-restore",
-        preserve_persisted_intent: true,
-        clear_stale_runtime: true,
-        op_mask: OP_STREAM_OR_RETRY,
-        host_reachable_mask: HOST_ANY,
-        recovery_state_mask: RECOVERY_NOT_FAILED,
-        connection_state_mask: CONNECTION_INVALID,
-        stream_health_mask: STREAM_ANY,
-        window_match_mask: WINDOW_ANY,
-    },
-    StreamRecoveryRule {
-        id: "focus-healthy-existing-stream",
-        action: "focus-existing",
-        preserve_persisted_intent: true,
-        clear_stale_runtime: false,
-        op_mask: OP_ACTIVE_REBUILD,
-        host_reachable_mask: HOST_ANY,
-        recovery_state_mask: RECOVERY_NOT_FAILED,
-        connection_state_mask: CONNECTION_VALID,
-        stream_health_mask: STREAM_HEALTHY,
-        window_match_mask: WINDOW_ANY,
-    },
-    StreamRecoveryRule {
-        id: "probe-or-rebuild-stalled-or-muted-stream",
-        action: "probe-keyframe-or-rebuild-receiver",
-        preserve_persisted_intent: true,
-        clear_stale_runtime: false,
-        op_mask: OP_ACTIVE_REBUILD,
-        host_reachable_mask: HOST_ANY,
-        recovery_state_mask: RECOVERY_NOT_FAILED,
-        connection_state_mask: CONNECTION_VALID,
-        stream_health_mask: STREAM_STALLED,
-        window_match_mask: WINDOW_ANY,
-    },
-    StreamRecoveryRule {
-        id: "release-and-restart-failed-or-absent-stream",
-        action: "release-and-restart",
-        preserve_persisted_intent: true,
-        clear_stale_runtime: true,
-        op_mask: OP_ACTIVE_REBUILD,
-        host_reachable_mask: HOST_ANY,
-        recovery_state_mask: RECOVERY_NOT_FAILED,
-        connection_state_mask: CONNECTION_VALID,
-        stream_health_mask: STREAM_FAILED_OR_NONE,
-        window_match_mask: WINDOW_ANY,
-    },
-    StreamRecoveryRule {
-        id: "open-saved-app-exact-window",
-        action: "use-current-window",
-        preserve_persisted_intent: true,
-        clear_stale_runtime: true,
-        op_mask: OP_OPEN_SAVED_APP,
-        host_reachable_mask: HOST_ANY,
-        recovery_state_mask: RECOVERY_NOT_FAILED,
-        connection_state_mask: CONNECTION_VALID,
-        stream_health_mask: STREAM_ANY,
-        window_match_mask: WINDOW_EXACT,
-    },
-    StreamRecoveryRule {
-        id: "open-saved-app-rebind-window",
-        action: "rebind-window-and-stream",
-        preserve_persisted_intent: true,
-        clear_stale_runtime: true,
-        op_mask: OP_OPEN_SAVED_APP,
-        host_reachable_mask: HOST_ANY,
-        recovery_state_mask: RECOVERY_NOT_FAILED,
-        connection_state_mask: CONNECTION_VALID,
-        stream_health_mask: STREAM_ANY,
-        window_match_mask: WINDOW_REBOUND,
-    },
-    StreamRecoveryRule {
-        id: "open-saved-app-unminimize-window",
-        action: "unminimize-and-stream",
-        preserve_persisted_intent: true,
-        clear_stale_runtime: true,
-        op_mask: OP_OPEN_SAVED_APP,
-        host_reachable_mask: HOST_ANY,
-        recovery_state_mask: RECOVERY_NOT_FAILED,
-        connection_state_mask: CONNECTION_VALID,
-        stream_health_mask: STREAM_ANY,
-        window_match_mask: WINDOW_MINIMIZED,
-    },
-    StreamRecoveryRule {
-        id: "open-saved-app-launch-exited",
-        action: "launch-app-if-supported",
-        preserve_persisted_intent: true,
-        clear_stale_runtime: true,
-        op_mask: OP_OPEN_SAVED_APP,
-        host_reachable_mask: HOST_ANY,
-        recovery_state_mask: RECOVERY_NOT_FAILED,
-        connection_state_mask: CONNECTION_VALID,
-        stream_health_mask: STREAM_ANY,
-        window_match_mask: WINDOW_EXITED,
-    },
-    StreamRecoveryRule {
-        id: "open-saved-app-missing-window",
-        action: "preserve-layout-allow-retry",
-        preserve_persisted_intent: true,
-        clear_stale_runtime: true,
-        op_mask: OP_OPEN_SAVED_APP,
-        host_reachable_mask: HOST_ANY,
-        recovery_state_mask: RECOVERY_NOT_FAILED,
-        connection_state_mask: CONNECTION_VALID,
-        stream_health_mask: STREAM_ANY,
-        window_match_mask: WINDOW_MISSING,
-    },
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct StreamRecoveryColdPolicy {
@@ -348,34 +192,11 @@ fn chip_decide_stream_recovery(
     .map_err(str::to_string)
 }
 
-#[compile_chips(typed)]
-pub fn stream_recovery_chips() -> impl CompositeChip<
-    StreamRecoveryColdPolicy,
-    StreamIntentRecoveryFacts,
-    StreamIntentRecoveryDecision,
-> {
-    StaticChain::bind_chips(
-        "window.stream_recovery",
-        "stream_recovery_request",
-        "stream_recovery_decision",
-        [
-            Chip::new(
-                "prepare_stream_recovery_facts",
-                "stream_recovery_request",
-                "stream_recovery_fact_bits",
-                Effect::Pure,
-                chip_prepare_stream_recovery,
-            ),
-            Chip::new(
-                "decide_stream_recovery",
-                "stream_recovery_fact_bits",
-                "stream_recovery_decision",
-                Effect::Pure,
-                chip_decide_stream_recovery,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub stream_recovery_chips, CompositeChip< StreamRecoveryColdPolicy, StreamIntentRecoveryFacts, StreamIntentRecoveryDecision, >,
+    "window.stream_recovery", "stream_recovery_request", "stream_recovery_fact_bits", "stream_recovery_decision",
+    ("prepare_stream_recovery_facts", chip_prepare_stream_recovery), ("decide_stream_recovery", chip_decide_stream_recovery),
+);
 
 #[cfg(test)]
 mod tests {

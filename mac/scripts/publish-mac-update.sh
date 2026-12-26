@@ -13,11 +13,29 @@ PUBLISH_RELAY="${ZTERM_PUBLISH_RELAY:-true}"
 cd "$MAC_DIR"
 BUILD_NUM=$(node -e '
 const fs = require("fs");
+const path = require("path");
+const updatesDir = process.argv[1];
 const pkg = JSON.parse(fs.readFileSync("./package.json", "utf8"));
-pkg.ztermBuildNumber = (Number(pkg.ztermBuildNumber) || 1) + 1;
+const pkgBuild = Number(pkg.ztermBuildNumber) || 1;
+let maxDirBuild = 0;
+if (updatesDir && fs.existsSync(updatesDir)) {
+  for (const name of fs.readdirSync(updatesDir)) {
+    const m = /^zterm-mac-\d+\.\d+\.\d+\.(\d+)-arm64\.tar\.gz$/.exec(name);
+    if (m) maxDirBuild = Math.max(maxDirBuild, Number(m[1]));
+  }
+  const latestPath = path.join(updatesDir, "mac-latest.json");
+  if (fs.existsSync(latestPath)) {
+    try {
+      const latest = JSON.parse(fs.readFileSync(latestPath, "utf8"));
+      const m = /^\d+\.\d+\.\d+\.(\d+)$/.exec(String(latest.versionName || ""));
+      if (m) maxDirBuild = Math.max(maxDirBuild, Number(m[1]));
+    } catch {}
+  }
+}
+pkg.ztermBuildNumber = Math.max(pkgBuild, maxDirBuild) + 1;
 fs.writeFileSync("./package.json", JSON.stringify(pkg, null, 2) + "\n");
 process.stdout.write(String(pkg.ztermBuildNumber));
-')
+' "$UPDATES_DIR")
 VERSION=$(node -p "JSON.parse(require('fs').readFileSync('./package.json','utf8')).version")
 VERSION_NAME="${VERSION}.${BUILD_NUM}"
 VERSION_CODE=$((1100000000 + BUILD_NUM * 10))
@@ -39,33 +57,22 @@ if [[ -z "$SIGN_IDENTITY" ]]; then
   exit 1
 fi
 echo "[mac-publish] signing ZTerm.app with identity: $SIGN_IDENTITY"
-for helper in \
-  "$MAC_DIR/out/mac-arm64/ZTerm.app/Contents/Resources/zterm-hotkey-tap" \
-  "$MAC_DIR/out/mac-arm64/ZTerm.app/Contents/MacOS/zterm-daemon-lite" \
-  "$MAC_DIR/out/mac-arm64/ZTerm.app/Contents/MacOS/zterm-media-rs"; do
-  if [[ -f "$helper" ]]; then
-    chmod 755 "$helper"
-    codesign --force --sign "$SIGN_IDENTITY" "$helper"
-  fi
-done
+if [[ -f "$MAC_DIR/out/mac-arm64/ZTerm.app/Contents/Resources/zterm-hotkey-tap" ]]; then
+  codesign --force --sign "$SIGN_IDENTITY" "$MAC_DIR/out/mac-arm64/ZTerm.app/Contents/Resources/zterm-hotkey-tap"
+fi
 codesign --force --deep --sign "$SIGN_IDENTITY" "$MAC_DIR/out/mac-arm64/ZTerm.app"
 codesign --verify --deep --strict "$MAC_DIR/out/mac-arm64/ZTerm.app"
 if codesign -dv "$MAC_DIR/out/mac-arm64/ZTerm.app" 2>&1 | grep -q "Signature=adhoc"; then
   echo "[mac-publish] ERROR: ZTerm.app ended up with adhoc signature" >&2
   exit 1
 fi
-for helper in \
-  "$MAC_DIR/out/mac-arm64/ZTerm.app/Contents/Resources/zterm-hotkey-tap" \
-  "$MAC_DIR/out/mac-arm64/ZTerm.app/Contents/MacOS/zterm-daemon-lite" \
-  "$MAC_DIR/out/mac-arm64/ZTerm.app/Contents/MacOS/zterm-media-rs"; do
-  if [[ -f "$helper" ]]; then
-    codesign --verify --strict "$helper"
-    if codesign -dv "$helper" 2>&1 | grep -q "Signature=adhoc"; then
-      echo "[mac-publish] ERROR: $helper ended up with adhoc signature" >&2
-      exit 1
-    fi
+if [[ -f "$MAC_DIR/out/mac-arm64/ZTerm.app/Contents/Resources/zterm-hotkey-tap" ]]; then
+  codesign --verify --strict "$MAC_DIR/out/mac-arm64/ZTerm.app/Contents/Resources/zterm-hotkey-tap"
+  if codesign -dv "$MAC_DIR/out/mac-arm64/ZTerm.app/Contents/Resources/zterm-hotkey-tap" 2>&1 | grep -q "Signature=adhoc"; then
+    echo "[mac-publish] ERROR: zterm-hotkey-tap ended up with adhoc signature" >&2
+    exit 1
   fi
-done
+fi
 
 mkdir -p "$UPDATES_DIR"
 TAR_PATH="$UPDATES_DIR/$ARCHIVE_NAME"

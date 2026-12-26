@@ -1,4 +1,3 @@
-// @policy-table
 import {
   applyTerminalFollowScrollEvent,
   enabledTerminalFollowScrollOperations,
@@ -155,20 +154,14 @@ export function createTerminalFollowScrollState(
   } = {},
 ): TerminalFollowScrollState {
 const base = readBaseState(input);
-return (input.phase === 'reading') ? (() => {
-    return {
+return (input.phase === 'reading') ? ({
       ...base,
       phase: 'reading',
       ignoredProgrammaticScrollTop: null,
-    };
-  })() : (input.phase === 'user-scroll-intent') ? (() => {
-    return {
+    }) : (input.phase === 'user-scroll-intent') ? ({
       ...base,
       phase: 'user-scroll-intent',
-    };
-  })() : (() => {
-return toIdleFollowState(base);
-})();
+    }) : (toIdleFollowState(base));
 }
 
 export function isTerminalFollowScrollReading(state: TerminalFollowScrollState) {
@@ -235,17 +228,13 @@ const nextBase = {
     ...state,
     userScrollIntentUntil: now + Math.max(16, durationMs),
   };
-return (state.phase === 'reading') ? (() => {
-    return { state: { ...nextBase, phase: 'reading', ignoredProgrammaticScrollTop: null }, effects: [] };
-  })() : (() => {
-return {
+return (state.phase === 'reading') ? ({ state: { ...nextBase, phase: 'reading', ignoredProgrammaticScrollTop: null }, effects: [] }) : ({
     state: {
       ...nextBase,
       phase: 'user-scroll-intent',
     },
     effects: [],
-  };
-})();
+  });
 }
 
 export function queueTerminalFollowScrollRuntime(
@@ -258,9 +247,7 @@ export function queueTerminalFollowScrollRuntime(
     readingMode?: boolean;
   },
 ): TerminalFollowScrollTransition {
-return (input.readingMode || state.phase === 'reading') ? (() => {
-    return { state, effects: [] };
-  })() : (() => {
+if ((input.readingMode || state.phase === 'reading')) return { state, effects: [] };
 const target = Math.max(
     input.minimumRenderBottomIndex,
     Math.floor(input.renderBottomIndex),
@@ -295,32 +282,25 @@ return {
       ? enteringPending ? [{ type: 'schedule-follow-flush' }] : []
       : [],
   };
-})();
 }
 
 export function markTerminalFollowImmediateSyncRuntime(
   state: TerminalFollowScrollState,
 ): TerminalFollowScrollTransition {
-return (state.phase === 'reading') ? (() => {
-    return { state, effects: [] };
-  })() : (state.phase === 'pending-follow-sync') ? (() => {
-    return {
+return (state.phase === 'reading') ? ({ state, effects: [] }) : (state.phase === 'pending-follow-sync') ? ({
       state: {
         ...state,
         immediate: true,
       },
       effects: [],
-    };
-  })() : (() => {
-return {
+    }) : ({
     state: toPendingFollowState(state, {
       pendingRenderBottomIndex: null,
       lastQueuedRenderBottomIndex: null,
       immediate: true,
     }),
     effects: [{ type: 'schedule-follow-flush' }],
-  };
-})();
+  });
 }
 
 export function flushTerminalFollowScrollRuntime(
@@ -332,16 +312,12 @@ export function flushTerminalFollowScrollRuntime(
     resolveScrollTop: (renderBottomIndex: number) => number;
   },
 ): TerminalFollowScrollTransition {
-return (!input.refreshActive
+if ((!input.refreshActive
     || input.readingMode
     || state.phase === 'reading'
-    || state.phase !== 'pending-follow-sync') ? (() => {
-    return { state, effects: [] };
-  })() : (() => {
+    || state.phase !== 'pending-follow-sync')) return { state, effects: [] };
 const shouldFlush = state.pendingRenderBottomIndex !== null || state.immediate;
-return (!shouldFlush) ? (() => {
-    return { state, effects: [] };
-  })() : (() => {
+if ((!shouldFlush)) return { state, effects: [] };
 const renderBottomIndex = state.pendingRenderBottomIndex ?? input.followVisualBottomIndex;
 const scrollTop = normalizeScrollTop(input.resolveScrollTop(renderBottomIndex));
 return {
@@ -361,8 +337,6 @@ return {
       { type: 'set-scroll-top', scrollTop },
     ],
   };
-})();
-})();
 }
 
 export function commitProgrammaticTerminalScrollRuntime(
@@ -392,18 +366,14 @@ export function consumeIgnoredProgrammaticScrollRuntime(
 ) {
 const ignoredTarget = state.ignoredProgrammaticScrollTop;
 return (ignoredTarget === null
-    || Math.abs(normalizeScrollTop(observedScrollTop) - ignoredTarget) > 1) ? (() => {
-    return { consumed: false, state };
-  })() : (() => {
-return {
+    || Math.abs(normalizeScrollTop(observedScrollTop) - ignoredTarget) > 1) ? ({ consumed: false, state }) : ({
     consumed: true,
     state: toIdleFollowState({
       ...state,
       lastSettledScrollTop: normalizeScrollTop(observedScrollTop),
       ignoredProgrammaticScrollTop: null,
     }),
-  };
-})();
+  });
 }
 
 export function markTerminalViewportLayoutDriftRuntime(
@@ -414,12 +384,9 @@ export function markTerminalViewportLayoutDriftRuntime(
     viewportClientHeightPx: number;
   },
 ): TerminalFollowScrollTransition {
-return (input.readingMode || state.phase === 'reading' || !input.viewportLayoutChanged) ? (() => {
-    return { state, effects: [] };
-  })() : (() => {
+if ((input.readingMode || state.phase === 'reading' || !input.viewportLayoutChanged)) return { state, effects: [] };
 const recentViewportLayoutChange = input.viewportClientHeightPx > 0;
-return (state.phase === 'pending-follow-sync') ? (() => {
-    return {
+return (state.phase === 'pending-follow-sync') ? ({
       state: {
         ...state,
         pendingViewportRealign: true,
@@ -427,9 +394,7 @@ return (state.phase === 'pending-follow-sync') ? (() => {
           state.recentViewportLayoutChange || recentViewportLayoutChange,
       },
       effects: recentViewportLayoutChange ? [{ type: 'mark-layout-settling' }] : [],
-    };
-  })() : (() => {
-return {
+    }) : ({
     state: {
       ...readBaseState(state),
       phase: 'layout-settling',
@@ -437,36 +402,28 @@ return {
       recentViewportLayoutChange,
     },
     effects: recentViewportLayoutChange ? [{ type: 'mark-layout-settling' }] : [],
-  };
-})();
-})();
+  });
 }
 
 export function clearTerminalViewportLayoutDriftRuntime(
   state: TerminalFollowScrollState,
 ): TerminalFollowScrollTransition {
-return (state.phase === 'pending-follow-sync') ? (() => {
-    return {
+return (state.phase === 'pending-follow-sync') ? ({
       state: {
         ...state,
         recentViewportLayoutChange: false,
       },
       effects: [{ type: 'clear-layout-settling' }],
-    };
-  })() : (state.phase === 'layout-settling') ? (() => {
-    return {
+    }) : (state.phase === 'layout-settling') ? ({
       state: {
         ...state,
         recentViewportLayoutChange: false,
       },
       effects: [{ type: 'clear-layout-settling' }],
-    };
-  })() : (() => {
-return {
+    }) : ({
     state,
     effects: [{ type: 'clear-layout-settling' }],
-  };
-})();
+  });
 }
 
 export function resolveTerminalScrollObservationRuntime(
@@ -479,12 +436,11 @@ export function resolveTerminalScrollObservationRuntime(
     upwardAwayFromSettledBottom: boolean;
   },
 ): TerminalFollowScrollTransition {
-return (input.nextMode === 'reading') ? (() => {
+if ((input.nextMode === 'reading')) {
 const canEnterReading = state.phase === 'reading'
       || hasTerminalUserScrollIntent(state, input.now)
       || input.upwardAwayFromSettledBottom;
-return (!canEnterReading) ? (() => {
-      return {
+if ((!canEnterReading)) return {
         state: toPendingFollowState(state, {
           pendingRenderBottomIndex: null,
           lastQueuedRenderBottomIndex: null,
@@ -493,7 +449,6 @@ return (!canEnterReading) ? (() => {
         }),
         effects: [{ type: 'schedule-follow-flush' }],
       };
-    })() : (() => {
 const folded = applyTerminalFollowScrollEvent(
       {
         state: FOLLOW_SCROLL_PHASE_TO_FSM_STATE[state.phase],
@@ -521,8 +476,7 @@ return {
         { type: 'emit-viewport-demand', mode: nextMode, renderBottomIndex: input.nextRenderBottomIndex },
       ],
     };
-})();
-})() : (() => {
+}
 const foldedFollow = applyTerminalFollowScrollEvent(
     {
       state: FOLLOW_SCROLL_PHASE_TO_FSM_STATE[state.phase],
@@ -546,7 +500,6 @@ return {
       { type: 'emit-viewport-demand', mode: resolvedMode, renderBottomIndex: input.nextRenderBottomIndex },
     ],
   };
-})();
 }
 
 export function resetTerminalFollowScrollRuntime(

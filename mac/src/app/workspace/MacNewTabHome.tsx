@@ -1,9 +1,6 @@
-// @policy-table
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  isTouchScreenHostOrTarget,
   resolveHostLauncherActions,
-  resolveTouchStreamLaunchPolicy,
   supportsRemoteWindowHost,
   type Host,
   type HostSharedGroupSummary,
@@ -38,7 +35,7 @@ export interface MacNewTabHomeProps {
   onOpenNewTab?: () => void;
   onOpenNewWindow?: () => void;
   onOpenHostInNewWindow?: (host: Host, mode: MacBindPaneHostMode) => void;
-  onOpenHostInFloatingPortal?: (host: Host) => void;
+  onOpenHostInFloatingWindow?: (host: Host, mode: MacBindPaneHostMode) => void;
   onOpenRelayLogin?: () => void;
   onRefreshCloudLayouts?: () => void;
   onRefreshHostSharedGroups?: () => void;
@@ -77,7 +74,7 @@ export function MacNewTabHome({
   onOpenNewTab,
   onOpenNewWindow,
   onOpenHostInNewWindow,
-  onOpenHostInFloatingPortal,
+  onOpenHostInFloatingWindow,
   onOpenRelayLogin,
   onRefreshCloudLayouts,
   onRefreshHostSharedGroups,
@@ -90,9 +87,7 @@ export function MacNewTabHome({
     width: typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1024,
     height: typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 720,
   }));
-  const [mode, setMode] = useState<'single' | 'multi'>('single');
-  const [batchItems, setBatchItems] = useState<MacNewTabBatchItem[]>([]);
-  const [batchPreset, setBatchPreset] = useState<MacNewTabBatchPreset>('auto');
+  const [launchSurface, setLaunchSurface] = useState<'docked' | 'floating'>('docked');
   const [actionError, setActionError] = useState('');
   const [hostContextMenu, setHostContextMenu] = useState<{ host: Host; left: number; top: number } | null>(null);
 
@@ -113,31 +108,30 @@ export function MacNewTabHome({
 
   useEffect(() => {
 const el = rootRef.current;
-return (!el) ? (() => { return; })() : (() => {
+if ((!el)) return undefined;
 const measure = () => {
       const rect = el.getBoundingClientRect();
-      ((rect.width > 0 && rect.height > 0) ? (() => {
-        setContainerSize((prev) =>
+            if ((rect.width > 0 && rect.height > 0)) setContainerSize((prev) =>
           Math.abs(prev.width - rect.width) < 4 && Math.abs(prev.height - rect.height) < 4
             ? prev
             : { width: Math.round(rect.width), height: Math.round(rect.height) },
         );
-      })() : undefined);
     };
 measure();
-return (typeof ResizeObserver === 'undefined') ? (() => {
-      window.addEventListener('resize', measure);
-      return () => window.removeEventListener('resize', measure);
-    })() : (() => {
+if ((typeof ResizeObserver === 'undefined')) {
+window.addEventListener('resize', measure);
+return () => window.removeEventListener('resize', measure);
+}
 const observer = new ResizeObserver(measure);
 observer.observe(el);
 return () => observer.disconnect();
-})();
-})();
 }, []);
 
   const layout = resolveMacNewTabLayout(containerSize.width);
   const containerIsPortrait = containerSize.height > containerSize.width;
+  void containerIsPortrait;
+  void onCommitMultiPaneBatch;
+  void PRESET_OPTIONS;
 
   const mergedHosts = useMemo(() => {
     const eligibleHosts = filterOnlineStreamableHosts(hosts, serverDirectoryServers, localSelfIdentity);
@@ -159,95 +153,26 @@ return () => observer.disconnect();
     return Array.from(byId.values());
   }, [hosts, localSelfIdentity, serverDirectoryServers]);
 
-  const selectedKeys = useMemo(() => new Set(batchItems.map((i) => i.key)), [batchItems]);
-
-  const toggleBatchItem = (item: MacNewTabBatchItem) => {
-    setActionError('');
-    setBatchItems((prev) => {
-return (prev.some((existing) => existing.key === item.key)) ? (() => {
-        return prev.filter((existing) => existing.key !== item.key);
-      })() : (() => {
-return [...prev, item];
-})();
-});
-  };
-
-  const removeBatchItem = (key: string) => {
-    setBatchItems((prev) => prev.filter((item) => item.key !== key));
-  };
-
   const handleHostAction = (
     host: Host,
     actionKind: 'tui' | 'remote-stream' | 'stream:fullscreen' | 'stream:standalone' | 'browser',
     sessionName?: string,
   ) => {
-setActionError('');
-return (mode === 'multi') ? (() => {
-      const labelBase = host.name || host.bridgeHost;
-      ((actionKind === 'tui') ? (() => {
-        const effSession = sessionName || host.sessionName || 'main';
-        toggleBatchItem({
-          key: `tui:${host.id}:${effSession}`,
-          kind: 'tui',
-          label: `${labelBase} · ${effSession}`,
-          host,
-          sessionName: effSession,
-        });
-      })() : (() => { ((actionKind === 'stream:fullscreen') ? (() => {
-        toggleBatchItem({
-          key: `stream-full:${host.id}`,
-          kind: 'stream:fullscreen',
-          label: `${labelBase} · 独立全屏`,
-          host,
-        });
-      })() : (() => { ((actionKind === 'stream:standalone') ? (() => {
-        toggleBatchItem({
-          key: `stream-app:${host.id}`,
-          kind: 'stream:standalone',
-          label: `${labelBase} · 独立应用`,
-          host,
-        });
-      })() : (() => { ((actionKind === 'browser') ? (() => {
-        toggleBatchItem({
-          key: `browser:${host.id}`,
-          kind: 'remote-browser',
-          label: `${labelBase} · 浏览器`,
-          host,
-        });
-      })() : (() => {
-        toggleBatchItem({
-          key: `stream:${host.id}`,
-          kind: 'remote-stream',
-          label: `${labelBase} · 组合`,
-          host,
-        });
-      })()); })()); })()); })());
-      return;
-    })() : (() => {
-try {
-      for (let __policyOnce3 = (actionKind === 'tui' && sessionName && onOpenHostSession) ? 1 : 0; __policyOnce3-- > 0;) {
-        onOpenHostSession!(host, sessionName!);
+    setActionError('');
+    try {
+      if (launchSurface === 'floating' && onOpenHostInFloatingWindow) {
+        onOpenHostInFloatingWindow(host, actionKind);
+        return;
+      }
+      if (actionKind === 'tui' && sessionName && onOpenHostSession) {
+        onOpenHostSession(host, sessionName);
         return;
       }
       onBindHost(host, actionKind);
     } catch (error) {
       setActionError(error instanceof Error ? error.message : String(error));
     }
-})();
-};
-
-  const handleCommitBatch = () => {
-return (batchItems.length === 0 || !onCommitMultiPaneBatch) ? (() => { return; })() : (() => {
-setActionError('');
-try {
-      onCommitMultiPaneBatch(batchItems, batchPreset, containerIsPortrait);
-      setBatchItems([]);
-      setMode('single');
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : String(error));
-    }
-})();
-};
+  };
 
   return (
     <div
@@ -258,29 +183,8 @@ try {
     >
       <div className="mac-new-tab-home__header">
         <div className="mac-new-tab-home__title-row">
-          <div className="mac-new-tab-home__title">新建标签页</div>
-          <div className="mac-new-tab-home__mode-switch" role="tablist" aria-label="展开方式">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'single'}
-              data-testid="mac-new-tab-mode-single"
-              className={`mac-new-tab-mode-btn${mode === 'single' ? ' is-active' : ''}`}
-              onClick={() => setMode('single')}
-            >
-              单一窗格
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'multi'}
-              data-testid="mac-new-tab-mode-multi"
-              className={`mac-new-tab-mode-btn${mode === 'multi' ? ' is-active' : ''}`}
-              onClick={() => setMode('multi')}
-            >
-              多窗格{batchItems.length > 0 ? ` (${batchItems.length})` : ''}
-            </button>
-          </div>
+          <div className="mac-new-tab-home__title">恢复排版或新建单窗口</div>
+          <span className="mac-new-tab-section__hint">双指收合可在顶栏按 + 持续添加窗口</span>
         </div>
 
         <div className="mac-new-tab-home__quick-actions">
@@ -304,13 +208,7 @@ try {
             className="mac-secondary-button"
             type="button"
             data-testid={`mac-empty-pane-web-${paneId}`}
-            onClick={() => {
-              ((mode === 'multi') ? (() => {
-                toggleBatchItem({ key: 'web:local', kind: 'web', label: 'Web 浏览器' });
-              })() : (() => {
-                onSelectWebQuick();
-              })());
-            }}
+            onClick={onSelectWebQuick}
           >
             浏览器 Web
           </button>
@@ -318,17 +216,7 @@ try {
             className="mac-secondary-button"
             type="button"
             data-testid={`mac-empty-pane-local-${paneId}`}
-            onClick={() => {
-              ((mode === 'multi') ? (() => {
-                toggleBatchItem({
-                  key: `local:${batchItems.filter((i) => i.kind === 'local-shell').length + 1}`,
-                  kind: 'local-shell',
-                  label: '本地终端',
-                });
-              })() : (() => {
-                onSelectLocalQuick();
-              })());
-            }}
+            onClick={onSelectLocalQuick}
           >
             本地终端
           </button>
@@ -408,11 +296,30 @@ try {
           data-testid="mac-new-tab-hosts-section"
           aria-label="机器与会话"
         >
-          <div className="mac-new-tab-section__head">
-            <h3>
-              机器与会话 ({mergedHosts.length})
-              {mode === 'multi' ? <span className="mac-new-tab-section__hint"> · 点选多个后一次性展开</span> : null}
-            </h3>
+          <div className="mac-new-tab-section__head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <h3>新建单窗口 ({mergedHosts.length})</h3>
+            {onOpenHostInFloatingWindow ? (
+              <div className="mac-new-tab-home__mode-switch" role="group" aria-label="启动方式">
+                <button
+                  type="button"
+                  data-testid="mac-home-launch-mode-docked"
+                  aria-pressed={launchSurface === 'docked'}
+                  className={`mac-new-tab-mode-btn${launchSurface === 'docked' ? ' is-active' : ''}`}
+                  onClick={() => setLaunchSurface('docked')}
+                >
+                  当前窗口
+                </button>
+                <button
+                  type="button"
+                  data-testid="mac-home-launch-mode-floating"
+                  aria-pressed={launchSurface === 'floating'}
+                  className={`mac-new-tab-mode-btn${launchSurface === 'floating' ? ' is-active' : ''}`}
+                  onClick={() => setLaunchSurface('floating')}
+                >
+                  独立浮窗
+                </button>
+              </div>
+            ) : null}
           </div>
 
           <div
@@ -428,13 +335,6 @@ try {
                 hasLiveOrSavedGroup: hasLiveGroup,
                 hasBrowserCapability: streamCapable,
               });
-              const touchLaunchPolicy = resolveTouchStreamLaunchPolicy(
-                isTouchScreenHostOrTarget({ hostCapabilities: host.hostCapabilities }),
-              );
-              const streamKey = `stream:${host.id}`;
-              const streamSelected = selectedKeys.has(streamKey);
-              const defaultTuiKey = `tui:${host.id}:${sessions[0] || host.sessionName || 'main'}`;
-              const tuiSelected = selectedKeys.has(defaultTuiKey);
               return (
                 <div
                   key={host.id}
@@ -457,85 +357,70 @@ try {
                   <div className="mac-new-tab-card__btns">
                     {launcherActions.showStream ? (
                       <>
-                        {touchLaunchPolicy.showFloatingOption && onOpenHostInFloatingPortal && mode === 'single' ? (
-                          <button
-                            type="button"
-                            className="mac-primary-button mac-new-tab-mini-btn"
-                            data-testid={`mac-new-tab-host-floating-${host.id}`}
-                            title="直接以紧凑比例锁定悬浮窗打开触摸屏目标"
-                            onClick={() => onOpenHostInFloatingPortal(host)}
-                          >
-                            悬浮窗打开
-                          </button>
-                        ) : null}
                         {launcherActions.showFullscreen ? (
                           <button
                             type="button"
-                            className={`${touchLaunchPolicy.showFloatingOption ? 'mac-secondary-button' : 'mac-primary-button'} mac-new-tab-mini-btn${mode === 'multi' && selectedKeys.has(`stream-full:${host.id}`) ? ' is-selected' : ''}`}
+                            className="mac-primary-button mac-new-tab-mini-btn"
                             data-testid={`mac-new-tab-host-fullscreen-${host.id}`}
                             onClick={() => handleHostAction(host, 'stream:fullscreen')}
                           >
-                            {mode === 'multi' && selectedKeys.has(`stream-full:${host.id}`) ? '✓ 全屏' : '全屏桌面'}
+                            全屏桌面
                           </button>
                         ) : null}
                         {launcherActions.showStandalone ? (
                           <button
                             type="button"
-                            className={`mac-secondary-button mac-new-tab-mini-btn${mode === 'multi' && selectedKeys.has(`stream-app:${host.id}`) ? ' is-selected' : ''}`}
+                            className="mac-secondary-button mac-new-tab-mini-btn"
                             data-testid={`mac-new-tab-host-standalone-${host.id}`}
                             onClick={() => handleHostAction(host, 'stream:standalone')}
                           >
-                            {mode === 'multi' && selectedKeys.has(`stream-app:${host.id}`) ? '✓ 独立' : '独立串流'}
+                            应用 / 虚拟屏
                           </button>
                         ) : null}
                         {hasLiveGroup && launcherActions.showSharedGroup ? (
                           <button
                             type="button"
-                            className={`mac-secondary-button mac-new-tab-mini-btn${mode === 'multi' && streamSelected ? ' is-selected' : ''}`}
+                            className="mac-secondary-button mac-new-tab-mini-btn"
                             data-testid={`mac-new-tab-host-stream-${host.id}`}
                             onClick={() => handleHostAction(host, 'remote-stream')}
                           >
-                            {mode === 'multi' && streamSelected ? '✓ 实时组合' : '加入实时组合'}
+                            加入实时组合
                           </button>
                         ) : null}
                         {launcherActions.showBrowser ? (
                           <button
                             type="button"
-                            className={`mac-secondary-button mac-new-tab-mini-btn${mode === 'multi' && selectedKeys.has(`browser:${host.id}`) ? ' is-selected' : ''}`}
+                            className="mac-secondary-button mac-new-tab-mini-btn"
                             data-testid={`mac-new-tab-host-browser-${host.id}`}
                             onClick={() => handleHostAction(host, 'browser')}
                           >
-                            {mode === 'multi' && selectedKeys.has(`browser:${host.id}`) ? '✓ 浏览器' : '浏览器'}
+                            浏览器
                           </button>
                         ) : null}
                       </>
                     ) : null}
                     <button
                       type="button"
-                      className={`mac-secondary-button mac-new-tab-mini-btn${mode === 'multi' && tuiSelected ? ' is-selected' : ''}`}
+                      className="mac-secondary-button mac-new-tab-mini-btn"
                       data-testid={`mac-new-tab-host-tui-${host.id}`}
                       onClick={() => handleHostAction(host, 'tui', sessions[0])}
                     >
-                      {mode === 'multi' && tuiSelected ? '✓ TUI' : '终端 TUI'}
+                      终端 TUI
                     </button>
                   </div>
                   {sessions.length > 0 ? (
                     <div className="mac-new-tab-card__sessions">
-                      {sessions.slice(0, 6).map((sess) => {
-                        const sKey = `tui:${host.id}:${sess}`;
-                        const sSelected = selectedKeys.has(sKey);
-                        return (
-                          <button
-                            key={sess}
-                            type="button"
-                            className={`mac-new-tab-session-chip${mode === 'multi' && sSelected ? ' is-selected' : ''}`}
-                            data-testid={`mac-new-tab-session-${host.id}-${sess}`}
-                            onClick={() => handleHostAction(host, 'tui', sess)}
-                          >
-                            {mode === 'multi' && sSelected ? `✓ ${sess}` : sess}
-                          </button>
-                        );
-                      })}
+                      {sessions.slice(0, 6).map((sess) => (
+                        <button
+                          key={sess}
+                          type="button"
+                          className="mac-new-tab-session-chip"
+                          data-testid={`mac-new-tab-session-${host.id}-${sess}`}
+                          onClick={() => handleHostAction(host, 'tui', sess)}
+                        >
+                          {sess}
+                        </button>
+                      ))}
                     </div>
                   ) : null}
                 </div>
@@ -550,57 +435,6 @@ try {
           </div>
         </section>
       </div>
-
-      {mode === 'multi' ? (
-        <div
-          className="mac-new-tab-batch-bar"
-          data-testid="mac-new-tab-batch-bar"
-          aria-label="多窗格批量展开栏"
-        >
-          <div className="mac-new-tab-batch-bar__items">
-            {batchItems.length === 0 ? (
-              <span className="mac-new-tab-batch-bar__placeholder">请在上方点选要一起展开的机器、会话、串流或工具</span>
-            ) : (
-              batchItems.map((item) => (
-                <span key={item.key} className="mac-new-tab-batch-chip">
-                  <span>{item.label}</span>
-                  <button
-                    type="button"
-                    aria-label={`移除 ${item.label}`}
-                    onClick={() => removeBatchItem(item.key)}
-                  >
-                    ×
-                  </button>
-                </span>
-              ))
-            )}
-          </div>
-          <div className="mac-new-tab-batch-bar__controls">
-            <select
-              aria-label="多窗格排版方式"
-              data-testid="mac-new-tab-batch-preset"
-              value={batchPreset}
-              onChange={(e) => setBatchPreset(e.target.value as MacNewTabBatchPreset)}
-              className="mac-new-tab-preset-select"
-            >
-              {PRESET_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="mac-primary-button"
-              data-testid="mac-new-tab-batch-commit"
-              disabled={batchItems.length === 0}
-              onClick={handleCommitBatch}
-            >
-              一次性展开 ({batchItems.length})
-            </button>
-          </div>
-        </div>
-      ) : null}
       {hostContextMenu ? (
         <div
           className="mac-pane-context-menu"
@@ -616,20 +450,6 @@ try {
         >
           {supportsRemoteWindowHost(hostContextMenu.host) ? (
             <>
-              {onOpenHostInFloatingPortal ? (
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-testid="mac-new-tab-host-menu-open-floating"
-                  onClick={() => {
-                    const targetHost = hostContextMenu.host;
-                    setHostContextMenu(null);
-                    onOpenHostInFloatingPortal(targetHost);
-                  }}
-                >
-                  以悬浮窗打开
-                </button>
-              ) : null}
               <button
                 type="button"
                 role="menuitem"
@@ -654,6 +474,20 @@ try {
               >
                 在新窗口打开应用串流
               </button>
+              {onOpenHostInFloatingWindow ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="mac-new-tab-host-menu-open-floating"
+                  onClick={() => {
+                    const targetHost = hostContextMenu.host;
+                    setHostContextMenu(null);
+                    onOpenHostInFloatingWindow(targetHost, 'stream:standalone');
+                  }}
+                >
+                  在新浮窗选择应用 / 虚拟屏
+                </button>
+              ) : null}
             </>
           ) : null}
           <button

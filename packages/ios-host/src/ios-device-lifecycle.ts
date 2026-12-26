@@ -37,9 +37,7 @@ const projection = IOS_APP_STATE_PROJECTION_CHIP.run({
     batteryLevelPresent: appState.batteryLevel !== undefined,
     batteryLevel: appState.batteryLevel ?? 0,
   });
-return (projection.invalid) ? (() => { throw new TypeError('appState is required'); })() : (() => {
-return projection.signal;
-})();
+return (projection.invalid) ? (() => { throw new TypeError('appState is required'); })() : (() => projection.signal)();
 })();
 }
 

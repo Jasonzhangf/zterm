@@ -1,4 +1,3 @@
-// @policy-table
 import {
   buildTerminalMuxTargetMessage,
   type TerminalSessionCatalog,
@@ -51,10 +50,10 @@ function createTmuxTargetRequestId(sessionId: string, messageType: string) {
 }
 
 function clearPendingRequestTimer(request: PendingSessionTmuxTargetRequest) {
-  ((request.timer) ? (() => {
+    if ((request.timer)) {
     clearTimeout(request.timer);
     request.timer = null;
-  })() : undefined);
+  }
 }
 
 export function settleSessionTmuxTargetRequestRuntime(options: {
@@ -64,43 +63,38 @@ export function settleSessionTmuxTargetRequestRuntime(options: {
   runtimeDebug?: (event: string, payload?: Record<string, unknown>) => void;
 }) {
 const requestId = typeof options.requestId === 'string' ? options.requestId.trim() : '';
-return (!requestId) ? (() => {
-    return false;
-  })() : (() => {
+if ((!requestId)) return false;
 const request = options.pendingRequestsRef.current.get(requestId);
-return (!request) ? (() => {
-    return false;
-  })() : (() => {
+if ((!request)) return false;
 options.pendingRequestsRef.current.delete(requestId);
 clearPendingRequestTimer(request);
-return (options.message.type === 'sessions') ? (() => {
-return (!isSessionNameList(options.message.payload.sessions)) ? (() => {
-      request.reject(new Error('Malformed tmux target sessions response'));
-      options.runtimeDebug?.('session.tmux-target.malformed-response', {
-        sessionId: request.sessionId,
-        requestId,
-        requestType: request.messageType,
-      });
-      return true;
-    })() : (() => {
+if ((options.message.type === 'sessions')) {
+if ((!isSessionNameList(options.message.payload.sessions))) {
+request.reject(new Error('Malformed tmux target sessions response'));
+options.runtimeDebug?.('session.tmux-target.malformed-response', {
+  sessionId: request.sessionId,
+  requestId,
+  requestType: request.messageType,
+});
+return true;
+}
 const rawCatalog = options.message.payload.sessionCatalog;
-return (rawCatalog !== undefined && !isSessionCatalog(rawCatalog)) ? (() => {
-      request.reject(new Error('Malformed tmux target session catalog'));
-      options.runtimeDebug?.('session.tmux-target.malformed-catalog', {
-        sessionId: request.sessionId,
-        requestId,
-        requestType: request.messageType,
-      });
-      return true;
-    })() : (() => {
+if ((rawCatalog !== undefined && !isSessionCatalog(rawCatalog))) {
+request.reject(new Error('Malformed tmux target session catalog'));
+options.runtimeDebug?.('session.tmux-target.malformed-catalog', {
+  sessionId: request.sessionId,
+  requestId,
+  requestType: request.messageType,
+});
+return true;
+}
 request.resolve(normalizeSessionNames(options.message.payload.sessions), rawCatalog);
 return true;
-})();
-})();
-})() : (options.message.type === 'error') ? (() => {
-    request.reject(new Error(options.message.payload.message || 'Failed to manage tmux sessions'));
-    return true;
-  })() : (() => {
+}
+if ((options.message.type === 'error')) {
+request.reject(new Error(options.message.payload.message || 'Failed to manage tmux sessions'));
+return true;
+}
 request.reject(new Error(`Unexpected tmux target response type: ${options.message.type}`));
 options.runtimeDebug?.('session.tmux-target.unexpected-response', {
     sessionId: request.sessionId,
@@ -109,9 +103,6 @@ options.runtimeDebug?.('session.tmux-target.unexpected-response', {
     responseType: options.message.type,
   });
 return true;
-})();
-})();
-})();
 }
 
 interface OpenTransportRequestOptions {
@@ -133,10 +124,7 @@ const resource = options.daemonConnection
     ? options.daemonConnection.readSessionResource(options.sessionId)
     : options.readSessionTransportResource(options.sessionId);
 const ws = resource.targetRuntime?.terminalTransport || resource.terminalSocket;
-return (!resource.targetRuntime?.terminalMuxReady || !ws || ws.readyState !== TRANSPORT_OPEN) ? (() => {
-    return Promise.resolve(null);
-  })() : (() => {
-return new Promise((resolve, reject) => {
+return (!resource.targetRuntime?.terminalMuxReady || !ws || ws.readyState !== TRANSPORT_OPEN) ? (Promise.resolve(null)) : (new Promise((resolve, reject) => {
     const requestId = createTmuxTargetRequestId(options.sessionId, options.message.type);
     const request: PendingSessionTmuxTargetRequest = {
       sessionId: options.sessionId,
@@ -148,9 +136,7 @@ return new Promise((resolve, reject) => {
     };
     const timeoutMs = Math.max(1, Math.floor(options.timeoutMs || SESSION_TMUX_TARGET_REQUEST_TIMEOUT_MS));
     request.timer = setTimeout(() => {
-return (!options.pendingRequestsRef.current.has(requestId)) ? (() => {
-        return;
-      })() : (() => {
+if ((!options.pendingRequestsRef.current.has(requestId))) return undefined;
 options.pendingRequestsRef.current.delete(requestId);
 request.reject(new Error('Timed out while managing tmux sessions'));
 options.runtimeDebug?.('session.tmux-target.timeout', {
@@ -158,7 +144,7 @@ options.runtimeDebug?.('session.tmux-target.timeout', {
         requestId,
         requestType: options.message.type,
       });
-})();
+return undefined;
 }, timeoutMs);
     options.pendingRequestsRef.current.set(requestId, request);
 
@@ -179,8 +165,7 @@ options.runtimeDebug?.('session.tmux-target.timeout', {
       clearPendingRequestTimer(request);
       request.reject(error instanceof Error ? error : new Error('Failed to send tmux target request'));
     }
-  });
-})();
+  }));
 }
 
 export function manageTmuxSessionsOnOpenTransportRuntime(

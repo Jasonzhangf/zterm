@@ -4,6 +4,7 @@
 //! resolution. Host media (`zterm-media-rs`) and the shared WASM bridge
 //! (`shared_remote_window_chips`) both evaluate these same tables.
 
+include!("generated/atlas_bandwidth_policy_tables.rs");
 use appsdk_table_engine::find_rule;
 use pipeline_runtime::operators::flag_lut::{FlagRow, FlagRowPolicy, ANY, IS, NOT};
 use pipeline_runtime::operators::lut;
@@ -52,25 +53,6 @@ const ATLAS_BANDWIDTH_STRATEGY_NAMES: &[&str] = &[
     "primary-quarter-low-fps",
 ];
 
-// @table:decisions id=zterm_network.atlas_bandwidth_strategy_aliases object=AtlasBandwidthStrategyPolicy module=zterm_network
-pub const ATLAS_BANDWIDTH_STRATEGY_ALIASES: &[(&str, AtlasBandwidthStrategy)] = &[
-    ("uniform-native", AtlasBandwidthStrategy::UniformNative),
-    ("uniform_native", AtlasBandwidthStrategy::UniformNative),
-    ("uniform", AtlasBandwidthStrategy::UniformNative),
-    ("primary-quarter", AtlasBandwidthStrategy::PrimaryQuarter),
-    ("primary_quarter", AtlasBandwidthStrategy::PrimaryQuarter),
-    ("primary-plus-quarter", AtlasBandwidthStrategy::PrimaryQuarter),
-    ("primary_plus_quarter", AtlasBandwidthStrategy::PrimaryQuarter),
-    ("primary-high-fps", AtlasBandwidthStrategy::PrimaryHighFps),
-    ("primary_high_fps", AtlasBandwidthStrategy::PrimaryHighFps),
-    ("high-primary-fps", AtlasBandwidthStrategy::PrimaryHighFps),
-    ("primary-quarter-low-fps", AtlasBandwidthStrategy::PrimaryQuarterLowFps),
-    ("primary_quarter_low_fps", AtlasBandwidthStrategy::PrimaryQuarterLowFps),
-    ("quarter-low-fps", AtlasBandwidthStrategy::PrimaryQuarterLowFps),
-    ("extreme-dynamic-scale", AtlasBandwidthStrategy::ExtremeDynamicScale),
-    ("extreme_dynamic_scale", AtlasBandwidthStrategy::ExtremeDynamicScale),
-    ("dynamic-scale", AtlasBandwidthStrategy::ExtremeDynamicScale),
-];
 
 impl AtlasBandwidthStrategy {
     pub fn from_wire(raw: &str) -> Option<Self> {
@@ -100,49 +82,6 @@ pub struct AtlasBandwidthStrategySpec {
     pub min_dynamic_scale_pct: u32,
 }
 
-// @table:decisions id=zterm_network.atlas_bandwidth_strategy_rules object=AtlasBandwidthStrategyPolicy module=zterm_network
-pub const ATLAS_BANDWIDTH_STRATEGY_RULES: &[AtlasBandwidthStrategySpec] = &[
-    AtlasBandwidthStrategySpec {
-        strategy: AtlasBandwidthStrategy::UniformNative,
-        packing_mode: AtlasPackingMode::UniformNative,
-        secondary_fps_throttle: false,
-        secondary_fps_divisor: 1,
-        allow_dynamic_resolution_scale: false,
-        min_dynamic_scale_pct: 100,
-    },
-    AtlasBandwidthStrategySpec {
-        strategy: AtlasBandwidthStrategy::PrimaryQuarter,
-        packing_mode: AtlasPackingMode::PrimaryPlusQuarter,
-        secondary_fps_throttle: false,
-        secondary_fps_divisor: 1,
-        allow_dynamic_resolution_scale: false,
-        min_dynamic_scale_pct: 100,
-    },
-    AtlasBandwidthStrategySpec {
-        strategy: AtlasBandwidthStrategy::PrimaryHighFps,
-        packing_mode: AtlasPackingMode::UniformNative,
-        secondary_fps_throttle: true,
-        secondary_fps_divisor: 3,
-        allow_dynamic_resolution_scale: false,
-        min_dynamic_scale_pct: 100,
-    },
-    AtlasBandwidthStrategySpec {
-        strategy: AtlasBandwidthStrategy::PrimaryQuarterLowFps,
-        packing_mode: AtlasPackingMode::PrimaryPlusQuarter,
-        secondary_fps_throttle: true,
-        secondary_fps_divisor: 3,
-        allow_dynamic_resolution_scale: false,
-        min_dynamic_scale_pct: 100,
-    },
-    AtlasBandwidthStrategySpec {
-        strategy: AtlasBandwidthStrategy::ExtremeDynamicScale,
-        packing_mode: AtlasPackingMode::PrimaryPlusQuarter,
-        secondary_fps_throttle: true,
-        secondary_fps_divisor: 4,
-        allow_dynamic_resolution_scale: true,
-        min_dynamic_scale_pct: 50,
-    },
-];
 
 pub fn resolve_atlas_bandwidth_strategy(
     strategy: AtlasBandwidthStrategy,
@@ -175,14 +114,6 @@ pub fn atlas_strategy_axes_for(strategy: AtlasBandwidthStrategy) -> [bool; 3] {
 }
 
 // Facts order: [secondaryQuarterScale, secondaryLowFps, dynamicWeakNetScale].
-// @table:decisions id=zterm_network.atlas_bandwidth_strategy_axes object=AtlasBandwidthStrategyPolicy module=zterm_network hit=unique
-pub const ATLAS_BANDWIDTH_STRATEGY_AXES: &[FlagRow<AtlasBandwidthStrategy, 3>] = &[
-    FlagRow { when: [ANY, ANY, IS], out: AtlasBandwidthStrategy::ExtremeDynamicScale },
-    FlagRow { when: [IS, IS, NOT], out: AtlasBandwidthStrategy::PrimaryQuarterLowFps },
-    FlagRow { when: [IS, NOT, NOT], out: AtlasBandwidthStrategy::PrimaryQuarter },
-    FlagRow { when: [NOT, IS, NOT], out: AtlasBandwidthStrategy::PrimaryHighFps },
-    FlagRow { when: [NOT, NOT, NOT], out: AtlasBandwidthStrategy::UniformNative },
-];
 
 pub fn atlas_strategy_from_axes(axes: [bool; 3]) -> AtlasBandwidthStrategy {
     let policy = FlagRowPolicy { rules: ATLAS_BANDWIDTH_STRATEGY_AXES };

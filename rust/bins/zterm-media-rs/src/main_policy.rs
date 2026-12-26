@@ -1,13 +1,7 @@
 //! Pure main-loop stream/quality/paste policy tables.
 
-// @table:decisions id=main.encoder_group_kind_rules object=HardwareEncoder module=main
-pub(crate) const ENCODER_GROUP_KIND_RULES: &[(bool, bool, &str)] = &[
-    (true, false, "display"),
-    (true, true, "display"),
-    (false, true, "app-group"),
-    (false, false, "standalone-app"),
-];
 
+include!("generated/main_policy_tables.rs");
 pub(crate) fn classify_encoder_group_kind(is_display: bool, is_group: bool) -> &'static str {
     appsdk_table_engine::find_rule(ENCODER_GROUP_KIND_RULES, |r| {
         r.0 == is_display && r.1 == is_group
@@ -33,44 +27,6 @@ struct QualityResizeRule {
     op: QualityResizeOp,
 }
 
-// @table:decisions object=HardwareEncoder module=main_policy
-pub(crate) const QUALITY_REQUEST_RESIZE_RULES: &[QualityResizeRule] = &[
-    QualityResizeRule {
-        exclusive_encoder: Some(true),
-        is_atlas: Some(false),
-        req_dims_valid: Some(true),
-        dims_differ: Some(true),
-        op: QualityResizeOp::LiveResize,
-    },
-    QualityResizeRule {
-        exclusive_encoder: Some(false),
-        is_atlas: None,
-        req_dims_valid: None,
-        dims_differ: None,
-        op: QualityResizeOp::KeepCurrent,
-    },
-    QualityResizeRule {
-        exclusive_encoder: Some(true),
-        is_atlas: Some(true),
-        req_dims_valid: None,
-        dims_differ: None,
-        op: QualityResizeOp::KeepCurrent,
-    },
-    QualityResizeRule {
-        exclusive_encoder: Some(true),
-        is_atlas: Some(false),
-        req_dims_valid: Some(false),
-        dims_differ: None,
-        op: QualityResizeOp::KeepCurrent,
-    },
-    QualityResizeRule {
-        exclusive_encoder: Some(true),
-        is_atlas: Some(false),
-        req_dims_valid: Some(true),
-        dims_differ: Some(false),
-        op: QualityResizeOp::KeepCurrent,
-    },
-];
 
 pub(crate) fn resolve_quality_resize_op(
     exclusive_encoder: bool,
@@ -96,12 +52,6 @@ pub(crate) enum QualityKeyframeOp {
     KeepGop,
 }
 
-// @table:decisions id=main.quality_keyframe_trigger_rules object=HardwareEncoder module=main
-pub(crate) const QUALITY_KEYFRAME_TRIGGER_RULES: &[(bool, Option<bool>, QualityKeyframeOp)] = &[
-    (true, None, QualityKeyframeOp::ForceKeyframe),
-    (false, Some(true), QualityKeyframeOp::ForceKeyframe),
-    (false, Some(false), QualityKeyframeOp::KeepGop),
-];
 
 pub(crate) fn resolve_quality_keyframe_op(
     resumed: bool,
@@ -122,14 +72,6 @@ pub(crate) fn resolve_quality_keyframe_op(
     .unwrap_or(QualityKeyframeOp::KeepGop)
 }
 
-// @table:decisions id=main.target_already_in_capture_rules object=HardwareEncoder module=main
-pub(crate) const TARGET_ALREADY_IN_CAPTURE_RULES: &[(Option<bool>, Option<bool>, Option<bool>, bool)] = &[
-    (Some(true), Some(true), None, true),
-    (Some(true), Some(false), Some(true), true),
-    (Some(true), Some(false), Some(false), false),
-    (Some(false), None, Some(true), true),
-    (Some(false), None, Some(false), false),
-];
 
 pub(crate) fn decide_target_already_in_capture(
     requested_matches: bool,
@@ -147,13 +89,6 @@ pub(crate) fn decide_target_already_in_capture(
     .unwrap_or(false)
 }
 
-// @table:decisions id=main.desktop_stage_switch_eligible_rules object=HardwareEncoder module=main
-pub(crate) const DESKTOP_STAGE_SWITCH_ELIGIBLE_RULES: &[(Option<bool>, Option<bool>, Option<bool>, bool)] = &[
-    (Some(true), Some(false), Some(true), true),
-    (Some(true), Some(false), Some(false), false),
-    (Some(true), Some(true), None, false),
-    (Some(false), None, None, false),
-];
 
 pub(crate) fn decide_desktop_stage_switch_eligible(
     desktop_stage_enabled: bool,
@@ -171,12 +106,6 @@ pub(crate) fn decide_desktop_stage_switch_eligible(
     .unwrap_or(false)
 }
 
-// @table:decisions id=main.host_paste_shortcut_rules object=HardwareEncoder module=main
-pub(crate) const HOST_PASTE_SHORTCUT_RULES: &[(bool, Option<bool>, bool)] = &[
-    (false, None, true),
-    (true, Some(true), true),
-    (true, Some(false), false),
-];
 
 pub(crate) fn decide_host_paste_use_ctrl(is_macos: bool, requested_ctrl_v: bool) -> bool {
     appsdk_table_engine::find_rule(HOST_PASTE_SHORTCUT_RULES, |r| {

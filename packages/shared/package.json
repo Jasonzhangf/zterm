@@ -95,6 +95,11 @@
       "types": "./dist/workspace/workspace-policy-wasm.d.ts",
       "import": "./dist/workspace/workspace-policy-wasm.js",
       "default": "./dist/workspace/workspace-policy-wasm.js"
+    },
+    "./workspace/mac-window-geometry": {
+      "types": "./dist/workspace/mac-window-geometry.d.ts",
+      "import": "./dist/workspace/mac-window-geometry.js",
+      "default": "./dist/workspace/mac-window-geometry.js"
     }
   },
   "peerDependencies": {

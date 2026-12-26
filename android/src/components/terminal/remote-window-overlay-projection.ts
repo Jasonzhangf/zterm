@@ -1,4 +1,3 @@
-// @policy-table
 import type { CSSProperties } from 'react';
 import {
   buildRemoteWindowAppTargetGroups,
@@ -58,9 +57,7 @@ export const readRemoteWindowFavoriteApps = (): Record<string, RemoteWindowFavor
   REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.favoriteApps.read();
 
 export function writeRemoteWindowFavoriteApps(favorites: Record<string, RemoteWindowFavoriteAppEntry>): void {
-  ((REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.favoriteApps.write(favorites)) ? (() => {
-    remoteWindowFavoritesSignalChannel.publish();
-  })() : undefined);
+    if ((REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.favoriteApps.write(favorites))) remoteWindowFavoritesSignalChannel.publish();
 }
 
 export function sortRemoteWindowAppGroupsByFavorite(
@@ -124,21 +121,13 @@ function bindCloseActionSlot(
 const __policyDisc1 = (slot);
 let __policyActive1 = false;
 __policyActive1 = __policyActive1 || __policyDisc1 === ('cancel-confirm');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return actions.onCancelConfirm;
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return actions.onCancelConfirm;
 __policyActive1 = __policyActive1 || __policyDisc1 === ('confirm');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return actions.onConfirm;
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return actions.onConfirm;
 __policyActive1 = __policyActive1 || __policyDisc1 === ('exit-local');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return actions.onExitLocal;
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return actions.onExitLocal;
 __policyActive1 = __policyActive1 || __policyDisc1 === ('none');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return undefined;
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return undefined;
 }
 }
 
@@ -179,9 +168,7 @@ const plan = decideRemoteWindowCloseDialogPolicy(REMOTE_WINDOW_CLOSE_DIALOG_POLI
       stateOrPayloadMessage: payload?.error ?? null,
     },
   );
-return (plan.isClosedOutcome) ? (() => {
-    return { kind: 'closed' };
-  })() : (() => {
+if ((plan.isClosedOutcome)) return { kind: 'closed' };
 const outcomePhase: 'not_closed' | 'unverified' | 'failed' | 'unsupported' =
     plan.phaseKind === 'not_closed'
     || plan.phaseKind === 'failed'
@@ -193,7 +180,6 @@ return {
     phase: outcomePhase,
     message: plan.resolvedResultMessage,
   };
-})();
 }
 
 export function computeRemoteWindowAspectResizeSize(options: {
@@ -245,9 +231,7 @@ const resizePlan = decideRemoteWindowAspectResizePolicy(REMOTE_WINDOW_ASPECT_RES
       isBrowserTarget: isRemoteWindowBrowserTarget(target),
     },
   );
-return (resizePlan.resizeMode === 'skip-resize' || !surfaceSize) ? (() => {
-    return null;
-  })() : (() => {
+if ((resizePlan.resizeMode === 'skip-resize' || !surfaceSize)) return null;
 let width =
     resizePlan.resizeMode === 'ppi-scaled-width'
       ? Math.max(
@@ -260,17 +244,16 @@ let width =
       : Math.max(resizePlan.minWidthPx, Math.round(currentBounds.width));
 let height = Math.max(1, Math.round(width / targetAspect));
 const display = target.capture.displayBoundsTopLeftPx;
-((display && display.width > 0 && display.height > 0) ? (() => {
-    const safeMaxWidth = Math.max(120, Math.floor(display.width));
-    const safeMaxHeight = Math.max(120, Math.floor(display.height >= 400 ? display.height - 64 : display.height));
-    const scale = Math.min(1, safeMaxWidth / width, safeMaxHeight / height);
-    ((scale < 1) ? (() => {
-      width = Math.max(1, Math.round(width * scale));
-      height = Math.max(1, Math.round(height * scale));
-    })() : undefined);
-  })() : undefined);
+if ((display && display.width > 0 && display.height > 0)) {
+  const safeMaxWidth = Math.max(120, Math.floor(display.width));
+  const safeMaxHeight = Math.max(120, Math.floor(display.height >= 400 ? display.height - 64 : display.height));
+  const scale = Math.min(1, safeMaxWidth / width, safeMaxHeight / height);
+    if ((scale < 1)) {
+    width = Math.max(1, Math.round(width * scale));
+    height = Math.max(1, Math.round(height * scale));
+  }
+}
 return { width, height };
-})();
 }
 
 export function dispatchRemoteWindowAspectResize(options: {
@@ -284,20 +267,18 @@ export function dispatchRemoteWindowAspectResize(options: {
   resizeTargetWindow?: (sessionId: string, payload: Omit<RemoteWindowInputEventPayload, 'requestId'>) => unknown;
 }): void {
 const { state, activeSessionId, surfaceSize, force, displayOrientation, resizePolicy = 'resize-remote', lastKeyRef, resizeTargetWindow } = options;
-return (state.phase !== 'targetLocked' || !state.streamStarted || !state.streamId || !activeSessionId || !resizeTargetWindow) ? (() => { return; })() : (() => {
+if ((state.phase !== 'targetLocked' || !state.streamStarted || !state.streamId || !activeSessionId || !resizeTargetWindow)) return undefined;
 const nextSize = computeRemoteWindowAspectResizeSize({ target: state.target, surfaceSize, force, displayOrientation, resizePolicy });
-return (!nextSize) ? (() => { return; })() : (() => {
+if ((!nextSize)) return undefined;
 const resizeKey = `${activeSessionId}:${state.streamId}:${state.target.streamTargetId}:${resizePolicy}:${surfaceSize!.width}x${surfaceSize!.height}`;
-return (lastKeyRef.current === resizeKey) ? (() => { return; })() : (() => {
+if ((lastKeyRef.current === resizeKey)) return undefined;
 resizeTargetWindow(activeSessionId, {
     streamId: state.streamId,
     targetId: state.target.streamTargetId,
     event: { kind: 'window-resize', width: nextSize.width, height: nextSize.height },
   });
 lastKeyRef.current = resizeKey;
-})();
-})();
-})();
+return undefined;
 }
 
 export const readRemoteWindowPasteShortcut = (): RemoteWindowPasteShortcut =>
@@ -410,7 +391,7 @@ export function dispatchRemoteWindowStandaloneText(options: {
   ) => unknown;
 }): string | null {
 const { activeSessionId, streamId, targetId, text, idempotencyKey, sendInput } = options;
-return (!text || !activeSessionId || !sendInput || !streamId) ? (() => { return null; })() : (() => {
+if ((!text || !activeSessionId || !sendInput || !streamId)) return null;
 const hwFlag = (readRemoteWindowKeyboardMode() === 'hardware' || readRemoteWindowGameMode())
     ? { hardwareKeycode: true as const }
     : {};
@@ -420,10 +401,7 @@ const seq = sendInput(activeSessionId, {
     ...(idempotencyKey ? { requestId: idempotencyKey } : {}),
     event: { kind: 'key', phase: 'down', key: text, code: '', text, ...hwFlag },
   });
-return (seq === false) ? (() => { return null; })() : (() => {
-return typeof seq === 'string' && seq.trim() ? seq.trim() : (idempotencyKey || 'sent');
-})();
-})();
+return (seq === false) ? (null) : (typeof seq === 'string' && seq.trim() ? seq.trim() : (idempotencyKey || 'sent'));
 }
 
 export function dispatchRemoteWindowStandaloneEnter(options: {
@@ -433,11 +411,10 @@ export function dispatchRemoteWindowStandaloneEnter(options: {
   sendInput?: (sessionId: string, payload: Omit<RemoteWindowInputEventPayload, 'requestId'>) => unknown;
 }): boolean {
 const { activeSessionId, streamId, targetId, sendInput } = options;
-return (!activeSessionId || !sendInput || !streamId) ? (() => { return false; })() : (() => {
+if ((!activeSessionId || !sendInput || !streamId)) return false;
 sendInput(activeSessionId, { streamId, targetId, event: { kind: 'key', phase: 'down', key: 'Enter', code: 'Enter' } });
 sendInput(activeSessionId, { streamId, targetId, event: { kind: 'key', phase: 'up', key: 'Enter', code: 'Enter' } });
 return true;
-})();
 }
 
 export interface RemoteWindowNetStatsProjection {
@@ -488,7 +465,7 @@ export function resolveRemoteWindowBottomOcclusionPx(options: {
   inputDockMeasuredHeightPx: number;
 }): number {
 const cfg = REMOTE_WINDOW_FOUR_CORNER_CONFIG.bottomDocks;
-return (!options.quickBarExpanded && !options.inputDockExpanded) ? (() => { return 0; })() : (() => {
+if ((!options.quickBarExpanded && !options.inputDockExpanded)) return 0;
 const inputH = options.inputDockExpanded
     ? Math.max(cfg.inputDockHeightPx, Math.round(options.inputDockMeasuredHeightPx))
     : 0;
@@ -497,7 +474,6 @@ const quickH = options.quickBarExpanded
     : 0;
 const gap = options.inputDockExpanded && options.quickBarExpanded ? cfg.dockGapPx : 0;
 return cfg.dockBaseBottomPx + inputH + quickH + gap;
-})();
 }
 
 // ─── Unified Geometry, Scale & Render Projection Operators (Single Entry / Single Exit) ───
@@ -548,8 +524,7 @@ const pipAspectSize: SurfaceSize = displaySourceSize && displaySourceSize.width 
     : receiverFrameSize && receiverFrameSize.width > 0 && receiverFrameSize.height > 0
       ? { width: Math.max(1, Math.round(receiverFrameSize.width)), height: Math.max(1, Math.round(receiverFrameSize.height)) }
       : { width: 16, height: 9 };
-return (pipActive) ? (() => {
-    return {
+if ((pipActive)) return {
       pipAspectSize,
       videoSurfaceStyle: {
         ...placeholderStyle,
@@ -566,7 +541,6 @@ return (pipActive) ? (() => {
       zoomLayerStyle: { position: 'absolute', inset: 0, width: '100%', height: '100%', transform: 'none' },
       videoContentStyle: { position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' },
     };
-  })() : (() => {
 const embeddedFloatingProjection = embedded && locked && mode === 'floating';
 const embeddedProjectionStyle = embeddedFloatingProjection && surfaceLayout
     ? {
@@ -613,7 +587,6 @@ return {
     zoomLayerStyle,
     videoContentStyle,
   };
-})();
 }
 
 export interface RemoteWindowRenderProjection {
@@ -667,59 +640,57 @@ export function resolveRemoteWindowRenderProjection(options: {
   );
 
   let overlayContainerStyle: CSSProperties;
-  __policyT1: __policySw2: {
-const __policyDisc2 = (plan.containerStyleKind);
-let __policyActive2 = false;
-__policyActive2 = __policyActive2 || __policyDisc2 === ('pip-fixed-black');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-overlayContainerStyle = {
-        ...options.baseFullscreenOverlayStyle,
-        position: 'fixed',
-        inset: 0,
-        width: '100vw',
-        height: '100vh',
-        maxWidth: 'none',
-        maxHeight: 'none',
-        paddingTop: 0,
-        paddingRight: 0,
-        paddingBottom: 0,
-        paddingLeft: 0,
-        margin: 0,
-        border: 0,
-        borderRadius: 0,
-        transform: 'none',
-        zIndex: 2147483640,
-        background: '#000',
-      };
-break __policyT1;
-}
-__policyActive2 = __policyActive2 || __policyDisc2 === ('fullscreen-zero-padding');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-overlayContainerStyle = {
-        ...options.fullscreenOverlayStyle,
-        paddingTop: 0,
-        paddingLeft: 0,
-        paddingRight: 0,
-        paddingBottom: 0,
-      };
-break __policyT1;
-}
-__policyActive2 = __policyActive2 || __policyDisc2 === ('fullscreen-standard');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-overlayContainerStyle = options.fullscreenOverlayStyle;
-break __policyT1;
-}
-__policyActive2 = __policyActive2 || __policyDisc2 === ('embedded-floating');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-overlayContainerStyle = options.embeddedOverlayStyle;
-break __policyT1;
-}
-__policyActive2 = __policyActive2 || __policyDisc2 === ('standalone-floating');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-overlayContainerStyle = options.floatingOverlayStyle;
-break __policyT1;
-}
-}
+    flowLabel1: switch ((plan.containerStyleKind)) {
+    case ('pip-fixed-black'):
+      {
+        overlayContainerStyle = {
+                ...options.baseFullscreenOverlayStyle,
+                position: 'fixed',
+                inset: 0,
+                width: '100vw',
+                height: '100vh',
+                maxWidth: 'none',
+                maxHeight: 'none',
+                paddingTop: 0,
+                paddingRight: 0,
+                paddingBottom: 0,
+                paddingLeft: 0,
+                margin: 0,
+                border: 0,
+                borderRadius: 0,
+                transform: 'none',
+                zIndex: 2147483640,
+                background: '#000',
+              };
+        break flowLabel1;
+      }
+    case ('fullscreen-zero-padding'):
+      {
+        overlayContainerStyle = {
+                ...options.fullscreenOverlayStyle,
+                paddingTop: 0,
+                paddingLeft: 0,
+                paddingRight: 0,
+                paddingBottom: 0,
+              };
+        break flowLabel1;
+      }
+    case ('fullscreen-standard'):
+      {
+        overlayContainerStyle = options.fullscreenOverlayStyle;
+        break flowLabel1;
+      }
+    case ('embedded-floating'):
+      {
+        overlayContainerStyle = options.embeddedOverlayStyle;
+        break flowLabel1;
+      }
+    case ('standalone-floating'):
+      {
+        overlayContainerStyle = options.floatingOverlayStyle;
+        break flowLabel1;
+      }
+  }
 
   return {
     surfaceMode: plan.surfaceMode,
@@ -805,13 +776,9 @@ export function isRemoteWindowVideoStatsSampleAlive(
     iceConnectionState?: string | null;
   } | null | undefined,
 ): boolean {
-return (!sample) ? (() => {
-    return true;
-  })() : (() => {
+if ((!sample)) return true;
 const dead = (s?: string | null) => s === 'disconnected' || s === 'failed' || s === 'closed';
-return (dead(sample.peerConnectionState) || dead(sample.iceConnectionState)) ? (() => {
-    return false;
-  })() : (() => {
+if ((dead(sample.peerConnectionState) || dead(sample.iceConnectionState))) return false;
 const bps = typeof sample.receivedBitrateBps === 'number' && Number.isFinite(sample.receivedBitrateBps)
     ? sample.receivedBitrateBps
     : null;
@@ -819,6 +786,4 @@ const fps = typeof sample.framesPerSecond === 'number' && Number.isFinite(sample
     ? sample.framesPerSecond
     : null;
 return !(bps !== null && bps <= 0 && (fps === null || fps <= 0));
-})();
-})();
 }

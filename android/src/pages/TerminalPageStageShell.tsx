@@ -1,4 +1,3 @@
-// @policy-table
 import { memo as ReactMemo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { PaneStage, type PanePlatform, type PaneSlotDefinition, type SplitTreeNode, type SplitTreeTab, type SplitTreePlacement } from "@zterm/shared";
 import { TerminalView } from "../components/TerminalView";
@@ -32,38 +31,34 @@ function ScaledTuiPreviewShell({
   );
 
   useLayoutEffect(() => {
-return (!scaled) ? (() => { return; })() : (() => {
+if ((!scaled)) return undefined;
 const node = outerRef.current;
-return (!node) ? (() => { return; })() : (() => {
+if ((!node)) return undefined;
 const measure = () => {
 const rect = node.getBoundingClientRect();
-return (rect.width <= 0 || rect.height <= 0) ? (() => { return; })() : (() => {
+if ((rect.width <= 0 || rect.height <= 0)) return undefined;
 const width = Math.round(rect.width);
 const height = Math.round(rect.height);
 setThumbSize((prev) =>
         prev && prev.width === width && prev.height === height ? prev : { width, height },
       );
-})();
+return undefined;
 };
 measure();
-return (typeof ResizeObserver === "undefined") ? (() => { return; })() : (() => {
+if ((typeof ResizeObserver === "undefined")) return undefined;
 const observer = new ResizeObserver(measure);
 observer.observe(node);
 return () => observer.disconnect();
-})();
-})();
-})();
 }, [scaled]);
 
   useEffect(() => {
-return (!scaled || !sessionBufferStore) ? (() => { return; })() : (() => {
+if ((!scaled || !sessionBufferStore)) return undefined;
 const syncCols = () => {
       const nextCols = sessionBufferStore.getSnapshot(sessionId)?.buffer.cols || 80;
       setBufferCols((prev) => (prev === nextCols ? prev : nextCols));
     };
 syncCols();
 return sessionBufferStore.subscribe(sessionId, syncCols);
-})();
 }, [scaled, sessionBufferStore, sessionId]);
 
   const effectiveCols = Math.max(40, bufferCols || 80);
@@ -169,6 +164,7 @@ const TerminalStageShell = ReactMemo(
     onCopySelectionDismiss,
     onPreviewRailAdd,
     onPreviewRailReorder,
+    onQuadLayoutEdgeDrop,
     onVisiblePreviewPanesChange,
   }: {
     interactiveSession: Session | null;
@@ -190,7 +186,7 @@ const TerminalStageShell = ReactMemo(
     splitVisible: boolean;
     splitTree?: SplitTreeNode<SplitTreeTab>;
     panePlatform?: PanePlatform;
-    quadLayout?: 'left' | 'bottom';
+    quadLayout?: 'left' | 'right' | 'bottom' | 'top';
     onSplitResize?: (splitNodeId: string, ratio: number) => void;
     zoomedPaneId?: string | null;
     onSplitPane?: (paneId: string, placement: SplitTreePlacement) => void;
@@ -233,6 +229,7 @@ const TerminalStageShell = ReactMemo(
     onCopySelectionDismiss?: () => void;
     onPreviewRailAdd?: (edge: 'start' | 'end') => void;
     onPreviewRailReorder?: (fromPaneId: string, toPaneId: string) => void;
+    onQuadLayoutEdgeDrop?: (edge: 'top' | 'bottom' | 'left' | 'right') => void;
     onVisiblePreviewPanesChange?: (visiblePaneIds: ReadonlySet<string>) => void;
   }) {
     const landscape =
@@ -242,17 +239,16 @@ const TerminalStageShell = ReactMemo(
     const [splitMenuPaneId, setSplitMenuPaneId] = useState<string | null>(null);
     useEffect(() => { setSplitMenuPaneId(null); }, [activePaneId, zoomedPaneId]);
     useEffect(() => {
-return (!splitMenuPaneId) ? (() => { return; })() : (() => {
+if ((!splitMenuPaneId)) return undefined;
 const dismiss = (event: KeyboardEvent) => {
-return (event.key !== 'Escape') ? (() => { return; })() : (() => {
+if ((event.key !== 'Escape')) return undefined;
 event.preventDefault();
 event.stopPropagation();
 setSplitMenuPaneId(null);
-})();
+return undefined;
 };
 document.addEventListener('keydown', dismiss, true);
 return () => document.removeEventListener('keydown', dismiss, true);
-})();
 }, [splitMenuPaneId]);
     const paneProfile = useMemo(
       () => resolveTerminalLayoutProfile({
@@ -397,9 +393,7 @@ return () => document.removeEventListener('keydown', dismiss, true);
           railActions,
           activeTabId: session?.id ?? null,
           tabIds: session ? [session.id] : [],
-          render: () => {
-return (content != null) ? (() => { return <>{content}{actions}</>; })() : (!session) ? (() => {
-              return (
+          render: () => (content != null) ? (<>{content}{actions}</>) : (!session) ? ((
                 <AmbientButton
                   type="button"
                   data-testid={`terminal-empty-pane-${pane.id}`}
@@ -431,17 +425,15 @@ return (content != null) ? (() => { return <>{content}{actions}</>; })() : (!ses
                   <span style={{ color: "var(--zterm-stage-text)" }}>Pane {paneIndex + 1}</span>
                   <span>选择 session</span>
                 </AmbientButton>
-              );
-            })() : (() => {
-return (
+              )) : ((
               <div
                 data-testid="terminal-pane-shell"
                 data-pane-id={pane.id}
                 onPointerDown={() => {
-return (quadLayout && pane.id !== activePaneId) ? (() => { return; })() : (() => {
+if ((quadLayout && pane.id !== activePaneId)) return undefined;
 onTerminalFocusOwnerActivate?.();
 onActivatePane?.(pane.id);
-})();
+return undefined;
 }}
                 style={{
                   flex: "1 1 0%",
@@ -492,9 +484,7 @@ onActivatePane?.(pane.id);
                   {renderTerminal(session, sessionIsActive, splitVisible ? `${pane.id}:${session.id}` : session.id)}
                 </ScaledTuiPreviewShell>
               </div>
-            );
-})();
-},
+            )),
         };
       });
     }, [activePaneId, interactiveSession?.id, onActivatePane, onOpenPaneSessionPicker, onTerminalFocusOwnerActivate, paneProfile.stage.paneRadius, quadLayout, renderedPaneSessions, renderTerminal, sessionBufferStore, splitVisible, terminalFontSize, visiblePaneEntries, onSplitPane, onTogglePaneZoom, zoomedPaneId, splitTree, splitMenuPaneId, canSplitPane]);
@@ -543,6 +533,7 @@ onActivatePane?.(pane.id);
               onActivatePane={onActivatePane}
               onPreviewRailAdd={onPreviewRailAdd}
               onPreviewRailReorder={onPreviewRailReorder}
+              onQuadLayoutEdgeDrop={onQuadLayoutEdgeDrop}
               onVisiblePreviewPanesChange={onVisiblePreviewPanesChange}
             />
           ) : (
@@ -629,6 +620,7 @@ onActivatePane?.(pane.id);
     prev.onOpenPaneSessionPicker === next.onOpenPaneSessionPicker &&
     prev.onPreviewRailAdd === next.onPreviewRailAdd &&
     prev.onPreviewRailReorder === next.onPreviewRailReorder &&
+    prev.onQuadLayoutEdgeDrop === next.onQuadLayoutEdgeDrop &&
     prev.onVisiblePreviewPanesChange === next.onVisiblePreviewPanesChange,
 );
 

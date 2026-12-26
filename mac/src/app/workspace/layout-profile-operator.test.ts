@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createInitialWorkbenchState, createRemoteStreamTab, openConnectionInWorkbench } from '../workbench';
 import {
   applyMacLayoutProfileToWorkbench,
+  computeMacAdaptivePaneArrangement,
   computeRestorableLayoutSignature,
   DEFAULT_MAC_APP_PREFERENCES,
   deleteMacLayoutProfile,
@@ -194,5 +195,30 @@ describe('layout-profile-operator', () => {
     expect(expectedWinTitle).toContain('WeChat');
     expect(shouldUnpauseAllOnLocalProfileRestore(true)).toBe(true);
     expect(shouldUnpauseAllOnLocalProfileRestore(false)).toBe(false);
+  });
+
+  it('arranges Mac panes by container aspect and target aspects', () => {
+    const p1 = { id: 'p1', size: 0.5, activeTabId: 't1', tabs: [{ id: 't1', title: 'A', kind: 'connection' as const }] };
+    const p2 = { id: 'p2', size: 0.5, activeTabId: 't2', tabs: [{ id: 't2', title: 'B', kind: 'connection' as const }] };
+    const tallHalfScreen = computeMacAdaptivePaneArrangement({
+      panes: [p1, p2],
+      targetAspects: [1.6, 1.6],
+      containerWidth: 720,
+      containerHeight: 875,
+    });
+    expect(tallHalfScreen?.type).toBe('split');
+    if (tallHalfScreen?.type === 'split') expect(tallHalfScreen.direction).toBe('column');
+
+    const wideScreen = computeMacAdaptivePaneArrangement({
+      panes: [p1, p2],
+      targetAspects: [1.6, 0.8],
+      containerWidth: 1440,
+      containerHeight: 875,
+    });
+    expect(wideScreen?.type).toBe('split');
+    if (wideScreen?.type === 'split') {
+      expect(wideScreen.direction).toBe('row');
+      expect(wideScreen.ratio).toBeGreaterThan(0.5);
+    }
   });
 });

@@ -1,4 +1,3 @@
-// @policy-table
 import { createStorageSchemaTable } from '@zterm/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { normalizeRelayEndpointCandidates, type RelayEndpointCandidate } from '@zterm/shared/relay-directory';
@@ -36,9 +35,7 @@ function mergeRelayEndpointCandidates(
 ) {
   const byId = new Map<string, RelayEndpointCandidate>();
   __policyT1: for (const candidate of [...(first || []), ...(second || [])]) {
-    for (let __policyOnce1 = (!candidate.id.trim()) ? 1 : 0; __policyOnce1-- > 0;) {
-      continue __policyT1;
-    }
+    if ((!candidate.id.trim())) continue __policyT1;
     byId.set(candidate.id, candidate);
   }
   return [...byId.values()];
@@ -73,13 +70,7 @@ const action = SESSION_HISTORY_COLLAB_MERGE_CHIPS.run(
       mergedEntryCount: Object.keys(next).length,
     },
   );
-return (action === 'clear-authoritative-empty') ? (() => {
-    return { sessionCollabByName: {}, sessionCollabByNameCleared: true };
-  })() : (action === 'emit-merged-collab') ? (() => {
-    return { sessionCollabByName: next };
-  })() : (() => {
-return {};
-})();
+return (action === 'clear-authoritative-empty') ? ({ sessionCollabByName: {}, sessionCollabByNameCleared: true }) : (action === 'emit-merged-collab') ? ({ sessionCollabByName: next }) : ({});
 }
 
 function sessionGroupOwnersMatch(
@@ -114,9 +105,7 @@ function normalizeGroupEntry(
   input: unknown,
   relayDevices: TraversalRelayDeviceSnapshot[] = [],
 ): SessionGroupHistory | null {
-return (!input || typeof input !== 'object') ? (() => {
-    return null;
-  })() : (() => {
+if ((!input || typeof input !== 'object')) return null;
 const candidate = input as Partial<SessionGroupHistory>;
 const bridgeHost = typeof candidate.bridgeHost === 'string' ? candidate.bridgeHost.trim() : '';
 const daemonHostId = typeof candidate.daemonHostId === 'string' && candidate.daemonHostId.trim()
@@ -156,9 +145,7 @@ const admission = SESSION_HISTORY_GROUP_ADMISSION_CHIPS.run(
       sessionCount: sessionNames.length,
     },
   );
-return (!admission.admit) ? (() => {
-    return null;
-  })() : (() => {
+if ((!admission.admit)) return null;
 const sessionCwdByName = candidate.sessionCwdByName && typeof candidate.sessionCwdByName === 'object'
     ? Object.fromEntries(Object.entries(candidate.sessionCwdByName).filter(([name, cwd]) => (
       sessionNames.includes(name) && typeof cwd === 'string' && cwd.trim()
@@ -232,8 +219,6 @@ return {
         ? candidate.lastOpenedAt
         : Date.now(),
   };
-})();
-})();
 }
 
 export const SESSION_HISTORY_STORAGE_TABLE = createStorageSchemaTable({
@@ -317,7 +302,7 @@ function collapseServerGroups(
 
   __policyT2: for (const entry of ordered) {
     const existingIndex = collapsed.findIndex((item) => sessionGroupOwnersMatch(item, entry));
-    for (let __policyOnce2 = (existingIndex >= 0) ? 1 : 0; __policyOnce2-- > 0;) {
+    if ((existingIndex >= 0)) {
       collapsed[existingIndex] = mergeSessionGroupEntries(collapsed[existingIndex]!, entry);
       continue __policyT2;
     }
@@ -340,43 +325,34 @@ export function useSessionHistoryStorage(
   relayDevicesRef.current = relayDevices;
 
   useEffect(() => {
-return (typeof window === 'undefined') ? (() => {
-      return;
-    })() : (() => {
+if ((typeof window === 'undefined')) return undefined;
 try {
       const rawGroups = SESSION_HISTORY_STORAGE_TABLE.rawGroups.read();
-      ((rawGroups) ? (() => {
-        const parsed = JSON.parse(rawGroups) as unknown;
-        ((!Array.isArray(parsed)) ? (() => {
-          throw new Error('stored session groups must be an array');
-        })() : undefined);
-        const normalized = collapseServerGroups(
-          parsed
-            .map((item) => normalizeGroupEntry(item, relayDevicesRef.current))
-            .filter((item): item is SessionGroupHistory => item !== null),
-          relayDevicesRef.current,
-        );
-        setSessionGroups((current) => {
-return (JSON.stringify(current) === JSON.stringify(normalized)) ? (() => {
-            return current;
-          })() : (() => {
-saveSessionGroups(normalized);
-return normalized;
-})();
-});
-      })() : undefined);
+            if ((rawGroups)) {
+                const parsed = JSON.parse(rawGroups) as unknown;
+                                if ((!Array.isArray(parsed))) throw new Error('stored session groups must be an array');
+                const normalized = collapseServerGroups(
+                  parsed
+                    .map((item) => normalizeGroupEntry(item, relayDevicesRef.current))
+                    .filter((item): item is SessionGroupHistory => item !== null),
+                  relayDevicesRef.current,
+                );
+                setSessionGroups((current) => {
+                if ((JSON.stringify(current) === JSON.stringify(normalized))) return current;
+                saveSessionGroups(normalized);
+        return normalized;
+        });
+      }
     } catch (error) {
       console.error('[useSessionHistoryStorage] Failed to load history:', error);
     }
-})();
+return undefined;
 }, [relayDevices]);
 
   const setSessionGroupSelection = useCallback((group: Omit<SessionGroupHistory, 'id' | 'lastOpenedAt'>) => {
     setSessionGroups((current) => {
 const canonicalGroup = normalizeGroupEntry(group, relayDevicesRef.current);
-return (!canonicalGroup) ? (() => {
-        return current;
-      })() : (() => {
+if ((!canonicalGroup)) return current;
 const canonicalCurrent = collapseServerGroups(current, relayDevicesRef.current);
 const existing = canonicalCurrent.find(
         (item) => sessionGroupOwnersMatch(item, canonicalGroup),
@@ -423,7 +399,6 @@ const normalized = normalizeGroupEntry({
 const next = normalized ? collapseServerGroups([normalized, ...filtered], relayDevicesRef.current) : filtered;
 saveSessionGroups(next);
 return next;
-})();
 });
   }, []);
 
@@ -449,9 +424,7 @@ return next;
     relayEndpointCandidates?: RelayEndpointCandidate[];
   }, sessionName: string) => {
 const normalizedSessionName = sessionName.trim();
-return (!normalizedSessionName) ? (() => {
-      return;
-    })() : (() => {
+if ((!normalizedSessionName)) return undefined;
 setSessionGroups((current) => {
       const canonicalTarget = normalizeGroupEntry({
         ...target,
@@ -492,7 +465,7 @@ setSessionGroups((current) => {
       saveSessionGroups(next);
       return next;
     });
-})();
+return undefined;
 }, []);
 
   const pruneSessionGroupSelectionToRemoteTruth = useCallback((
@@ -537,9 +510,7 @@ let changed = false;
 let matchedAny = false;
 const next = collapseServerGroups(current, relayDevicesRef.current).flatMap((item) => {
 const ownerMatches = sessionGroupOwnersMatch(item, canonicalTarget);
-return (!ownerMatches) ? (() => {
-          return [item];
-        })() : (() => {
+if ((!ownerMatches)) return [item];
 matchedAny = true;
 const nextLastOpenedSessionName = item.lastOpenedSessionName && remoteSessionNameSet.has(item.lastOpenedSessionName)
           ? item.lastOpenedSessionName
@@ -581,15 +552,8 @@ const itemPlan = SESSION_HISTORY_REMOTE_PRUNE_CHIPS.run(
             hasAuthoritativeCatalog: hasCatalog,
           },
         );
-((itemPlan.marksChanged) ? (() => {
-          changed = true;
-        })() : undefined);
-return (itemPlan.action === 'drop-empty-remote-group') ? (() => {
-          return [];
-        })() : (itemPlan.action === 'keep-synced-group') ? (() => {
-          return [item];
-        })() : (() => {
-return [{
+if ((itemPlan.marksChanged)) changed = true;
+return (itemPlan.action === 'drop-empty-remote-group') ? ([]) : (itemPlan.action === 'keep-synced-group') ? ([item]) : ([{
           ...item,
           sessionNames: normalizedRemoteSessionNames,
           sessionCwdByName: nextSessionCwdByName,
@@ -597,9 +561,7 @@ return [{
           sessionIdentityByName: nextSessionIdentityByName,
           missingSessionNames: [],
           lastOpenedSessionName: nextLastOpenedSessionName,
-        }];
-})();
-})();
+        }]);
 });
 const tailPlan = SESSION_HISTORY_REMOTE_PRUNE_CHIPS.run(
         SESSION_HISTORY_REMOTE_PRUNE_TABLE,
@@ -612,32 +574,29 @@ const tailPlan = SESSION_HISTORY_REMOTE_PRUNE_CHIPS.run(
           hasAuthoritativeCatalog: hasCatalog,
         },
       );
-((tailPlan.action === 'create-catalog-group') ? (() => {
-        const created = normalizeGroupEntry({
-          name: canonicalTarget.daemonHostId || canonicalTarget.bridgeHost,
-          bridgeHost: canonicalTarget.bridgeHost,
-          bridgePort: canonicalTarget.bridgePort,
-          daemonHostId: canonicalTarget.daemonHostId,
-          terminalBackend: canonicalTarget.terminalBackend,
-          sessionNames: normalizedRemoteSessionNames,
-          sessionCwdByName: catalogCwdByName,
-          sessionCollabByName: catalogCollabByName,
-          sessionIdentityByName: catalogIdentityByName,
-          missingSessionNames: [],
-          lastOpenedAt: Date.now(),
-        }, relayDevicesRef.current);
-        ((created) ? (() => {
-          changed = true;
-          next.unshift(created);
-        })() : undefined);
-      })() : undefined);
-return (!changed) ? (() => {
-        return current;
-      })() : (() => {
+if ((tailPlan.action === 'create-catalog-group')) {
+  const created = normalizeGroupEntry({
+    name: canonicalTarget.daemonHostId || canonicalTarget.bridgeHost,
+    bridgeHost: canonicalTarget.bridgeHost,
+    bridgePort: canonicalTarget.bridgePort,
+    daemonHostId: canonicalTarget.daemonHostId,
+    terminalBackend: canonicalTarget.terminalBackend,
+    sessionNames: normalizedRemoteSessionNames,
+    sessionCwdByName: catalogCwdByName,
+    sessionCollabByName: catalogCollabByName,
+    sessionIdentityByName: catalogIdentityByName,
+    missingSessionNames: [],
+    lastOpenedAt: Date.now(),
+  }, relayDevicesRef.current);
+    if ((created)) {
+    changed = true;
+    next.unshift(created);
+  }
+}
+if ((!changed)) return current;
 const collapsed = collapseServerGroups(next, relayDevicesRef.current);
 saveSessionGroups(collapsed);
 return collapsed;
-})();
 });
   }, []);
 

@@ -1,3 +1,4 @@
+import { DIAGNOSTIC_LAYER_STATUS_ROLLUP_TABLE, DIAGNOSTIC_DNS_TARGET_TABLE, DIAGNOSTIC_TOPOLOGY_SUMMARY_TABLE, DIAGNOSTIC_REPORT_UPLOAD_TABLE } from './network-diagnostics-chips.tables.generated';
 // @policy-table
 import { createWasmCompositeChip, type CompositeChip } from '../fsm/chips';
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
@@ -79,32 +80,6 @@ export type DiagnosticLayerStatusRow = {
   readonly status: DiagnosticCheckStatus;
 };
 
-// @table:decisions module=network_diagnostics_chips object=DiagnosticLayerStatusRollup
-export const DIAGNOSTIC_LAYER_STATUS_ROLLUP_TABLE: readonly DiagnosticLayerStatusRow[] = Object.freeze([
-  {
-    allSkipped: true,
-    hasFail: undefined,
-    hasWarn: undefined,
-    status: 'skipped',
-  },
-  {
-    allSkipped: false,
-    hasFail: true,
-    hasWarn: undefined,
-    status: 'fail',
-  },
-  {
-    allSkipped: false,
-    hasFail: false,
-    hasWarn: true,
-    status: 'warn',
-  },
-  {
-    allSkipped: false,
-    hasFail: false,
-    hasWarn: false,
-    status: 'pass',
-  },]);
 
 export interface DiagnosticLayerRollupInput {
   readonly layer: DiagnosticLayerId;
@@ -175,32 +150,6 @@ export type DiagnosticDnsTargetRow = {
   readonly mode: DiagnosticDnsTargetMode;
 };
 
-// @table:decisions module=network_diagnostics_chips object=DiagnosticDnsTargetPlan
-export const DIAGNOSTIC_DNS_TARGET_TABLE: readonly DiagnosticDnsTargetRow[] = Object.freeze([
-  {
-    hasValidHost: false,
-    isIpLiteral: undefined,
-    hasCustomDnsLookup: undefined,
-    mode: 'fail-invalid-url',
-  },
-  {
-    hasValidHost: true,
-    isIpLiteral: true,
-    hasCustomDnsLookup: undefined,
-    mode: 'pass-ip-literal-bypass',
-  },
-  {
-    hasValidHost: true,
-    isIpLiteral: false,
-    hasCustomDnsLookup: true,
-    mode: 'probe-via-custom-lookup',
-  },
-  {
-    hasValidHost: true,
-    isIpLiteral: false,
-    hasCustomDnsLookup: false,
-    mode: 'probe-via-http-health',
-  },]);
 
 export interface DiagnosticDnsTargetInput {
   readonly url: string;
@@ -218,8 +167,7 @@ export const DIAGNOSTIC_DNS_TARGET_CLASSIFY_CHIPS: CompositeChip<
   DiagnosticDnsTargetOutput
 > = createWasmCompositeChip(
   'diagnostics_dns_target_classify',
-  (table, input): DiagnosticDnsTargetOutput => {
-    return evalNetworkWasm<{
+  (table, input): DiagnosticDnsTargetOutput => evalNetworkWasm<{
       table: typeof DIAGNOSTIC_DNS_TARGET_TABLE;
       input: { host: string | null; hasCustomDnsLookup: boolean };
     }, DiagnosticDnsTargetOutput>('diagnostics_dns_target_classify', {
@@ -228,8 +176,7 @@ export const DIAGNOSTIC_DNS_TARGET_CLASSIFY_CHIPS: CompositeChip<
         host: parseDiagnosticHostname(input.url),
         hasCustomDnsLookup: input.hasCustomDnsLookup,
       },
-    });
-  },
+    }),
 );
 
 // ---------------------------------------------------------------------------
@@ -254,43 +201,6 @@ export type DiagnosticTopologyRelationshipRow = {
   readonly kind: DiagnosticTopologyRelationshipKind;
 };
 
-// @table:decisions module=network_diagnostics_chips object=DiagnosticTopologyRelationship
-export const DIAGNOSTIC_TOPOLOGY_SUMMARY_TABLE: readonly DiagnosticTopologyRelationshipRow[] = Object.freeze([
-  {
-    relayAndDirectBothDown: true,
-    daemonOfflineWithoutDirect: undefined,
-    hasReachableDirect: undefined,
-    hasRtcOrTurnChannel: undefined,
-    kind: 'all-unreachable',
-  },
-  {
-    relayAndDirectBothDown: false,
-    daemonOfflineWithoutDirect: true,
-    hasReachableDirect: undefined,
-    hasRtcOrTurnChannel: undefined,
-    kind: 'daemon-offline-on-relay',
-  },
-  {
-    relayAndDirectBothDown: false,
-    daemonOfflineWithoutDirect: false,
-    hasReachableDirect: true,
-    hasRtcOrTurnChannel: undefined,
-    kind: 'direct-daemon-reachable',
-  },
-  {
-    relayAndDirectBothDown: false,
-    daemonOfflineWithoutDirect: false,
-    hasReachableDirect: false,
-    hasRtcOrTurnChannel: true,
-    kind: 'relay-p2p-or-turn-reachable',
-  },
-  {
-    relayAndDirectBothDown: false,
-    daemonOfflineWithoutDirect: false,
-    hasReachableDirect: false,
-    hasRtcOrTurnChannel: false,
-    kind: 'relay-only-no-data-channel',
-  },]);
 
 export interface DiagnosticTopologySummaryInput {
   readonly daemonDisplayName: string;
@@ -385,38 +295,6 @@ export type DiagnosticReportUploadRow = {
   readonly strategy: DiagnosticReportUploadStrategy;
 };
 
-// @table:decisions module=network_diagnostics_chips object=DiagnosticReportUploadRoute
-export const DIAGNOSTIC_REPORT_UPLOAD_TABLE: readonly DiagnosticReportUploadRow[] = Object.freeze([
-  {
-    hasRelayWsCredentials: true,
-    hasReachableDaemonHttp: false,
-    hasHttpBaseUrl: undefined,
-    strategy: 'relay-ws-first-then-http',
-  },
-  {
-    hasRelayWsCredentials: true,
-    hasReachableDaemonHttp: true,
-    hasHttpBaseUrl: true,
-    strategy: 'http-first-then-relay-ws',
-  },
-  {
-    hasRelayWsCredentials: true,
-    hasReachableDaemonHttp: true,
-    hasHttpBaseUrl: false,
-    strategy: 'relay-ws-first-then-http',
-  },
-  {
-    hasRelayWsCredentials: false,
-    hasReachableDaemonHttp: undefined,
-    hasHttpBaseUrl: true,
-    strategy: 'http-only',
-  },
-  {
-    hasRelayWsCredentials: false,
-    hasReachableDaemonHttp: undefined,
-    hasHttpBaseUrl: false,
-    strategy: 'unconfigured',
-  },]);
 
 export interface DiagnosticReportUploadRouteInput {
   readonly checks: readonly DiagnosticCheckItem[];
@@ -431,8 +309,7 @@ export const DIAGNOSTIC_REPORT_UPLOAD_ROUTE_CHIPS: CompositeChip<
   DiagnosticReportUploadStrategy
 > = createWasmCompositeChip(
   'diagnostics_report_upload_route',
-  (table, input): DiagnosticReportUploadStrategy => {
-    return evalNetworkWasm<{
+  (table, input): DiagnosticReportUploadStrategy => evalNetworkWasm<{
       table: typeof DIAGNOSTIC_REPORT_UPLOAD_TABLE;
       input: {
         checks: readonly { layer: string; id: string; ok: boolean }[];
@@ -448,8 +325,7 @@ export const DIAGNOSTIC_REPORT_UPLOAD_ROUTE_CHIPS: CompositeChip<
         relayWsDevicesUrl: input.relayWsDevicesUrl ?? null,
         relayWsAccessToken: input.relayWsAccessToken ?? null,
       },
-    }).strategy;
-  },
+    }).strategy,
 );
 
 // ---------------------------------------------------------------------------
@@ -578,3 +454,5 @@ export function rankMeasuredRoutes(
     MeasuredRouteRankOutcome
   >('diagnostics_measured_route_rank', { candidates });
 }
+
+export { DIAGNOSTIC_LAYER_STATUS_ROLLUP_TABLE, DIAGNOSTIC_DNS_TARGET_TABLE, DIAGNOSTIC_TOPOLOGY_SUMMARY_TABLE, DIAGNOSTIC_REPORT_UPLOAD_TABLE };

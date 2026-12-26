@@ -1,4 +1,3 @@
-// @policy-table
 import type { CSSProperties } from 'react';
 import type { TerminalCell, TerminalGapRange } from '../../connection/types';
 import type { TerminalThemePreset } from '../theme';
@@ -66,31 +65,23 @@ export function hasDiscontinuousNeighbor(
   rowIndex: number,
 ) {
 const current = rows[rowIndex];
-return (!current) ? (() => { return false; })() : (() => {
+if ((!current)) return false;
 const previous = rows[rowIndex - 1];
 const next = rows[rowIndex + 1];
 const brokenBefore = Boolean(previous) && previous.absoluteIndex + 1 !== current.absoluteIndex;
 const brokenAfter = Boolean(next) && current.absoluteIndex + 1 !== next.absoluteIndex;
 return brokenBefore || brokenAfter;
-})();
 }
 
 function isTerminalBlankRow(row: TerminalCell[] | null | undefined) {
-return (!Array.isArray(row) || row.length === 0) ? (() => {
-    return true;
-  })() : (() => {
+if ((!Array.isArray(row) || row.length === 0)) return true;
 __policyT1: for (const cell of row) {
-    for (let __policyOnce1 = (!cell) ? 1 : 0; __policyOnce1-- > 0;) {
-      continue __policyT1;
-    }
+    if ((!cell)) continue __policyT1;
     const codePoint = cell.char;
-    for (let __policyOnce2 = (typeof codePoint !== 'number' || Number.isNaN(codePoint) || codePoint <= 32) ? 1 : 0; __policyOnce2-- > 0;) {
-      continue __policyT1;
-    }
+    if ((typeof codePoint !== 'number' || Number.isNaN(codePoint) || codePoint <= 32)) continue __policyT1;
     return false;
   }
 return true;
-})();
 }
 
 export function resolveTerminalFollowAnchorEndIndex(options: {
@@ -115,26 +106,17 @@ const tailStartIndex = Math.max(options.bufferStartIndex, tailEndIndex - viewpor
 const cursorOutsideTailWindow = cursorVisible
     && cursorRowIndex >= options.bufferStartIndex
     && cursorRowIndex + 1 < tailStartIndex;
-return (!cursorOutsideTailWindow) ? (() => {
-    return tailEndIndex;
-  })() : (() => {
+if ((!cursorOutsideTailWindow)) return tailEndIndex;
 let tailWindowHasContent = false;
 __policyT2: for (let index = tailStartIndex; index < tailEndIndex; index += 1) {
     const offset = index - options.bufferStartIndex;
-    for (let __policyOnce3 = (offset < 0 || offset >= options.bufferLines.length) ? 1 : 0; __policyOnce3-- > 0;) {
-      continue __policyT2;
-    }
-    for (let __policyOnce4 = (!isTerminalBlankRow(options.bufferLines[offset])) ? 1 : 0; __policyOnce4-- > 0;) {
+    if ((offset < 0 || offset >= options.bufferLines.length)) continue __policyT2;
+    if ((!isTerminalBlankRow(options.bufferLines[offset]))) {
       tailWindowHasContent = true;
       break __policyT2;
     }
   }
-return (tailWindowHasContent) ? (() => {
-    return tailEndIndex;
-  })() : (() => {
-return Math.max(options.bufferStartIndex, Math.min(tailEndIndex, cursorRowIndex + 1));
-})();
-})();
+return (tailWindowHasContent) ? (tailEndIndex) : (Math.max(options.bufferStartIndex, Math.min(tailEndIndex, cursorRowIndex + 1)));
 }
 
 export function buildTerminalRenderRows(options: {
@@ -272,14 +254,10 @@ export function resolveTerminalZoomViewportRows(options: {
   clientHeightPx: number;
   minViewportRows: number;
 }) {
-return (!Number.isFinite(options.clientHeightPx) || options.clientHeightPx <= 0) ? (() => {
-    return options.minViewportRows;
-  })() : (() => {
-return Math.max(
+return (!Number.isFinite(options.clientHeightPx) || options.clientHeightPx <= 0) ? (options.minViewportRows) : (Math.max(
     options.minViewportRows,
     Math.ceil(options.clientHeightPx / Math.max(1, options.visualRowHeightPx)),
-  );
-})();
+  ));
 }
 
 export function resolveTerminalDynamicViewportRows(options: {
@@ -290,19 +268,18 @@ export function resolveTerminalDynamicViewportRows(options: {
   minViewportRows?: number;
 }) {
 const minViewportRows = Math.max(1, options.minViewportRows ?? 1);
-return (Math.abs(options.visualScale - 1) > 0.001) ? (() => {
-    const visualRowHeightPx = resolveTerminalVisualRowHeightPx(
-      options.physicalRowHeightPx,
-      options.visualScale,
-    );
-    return resolveTerminalZoomViewportRows({
-      visualRowHeightPx,
-      clientHeightPx: options.clientHeightPx,
-      minViewportRows,
-    });
-  })() : (() => {
+if ((Math.abs(options.visualScale - 1) > 0.001)) {
+const visualRowHeightPx = resolveTerminalVisualRowHeightPx(
+  options.physicalRowHeightPx,
+  options.visualScale,
+);
+return resolveTerminalZoomViewportRows({
+  visualRowHeightPx,
+  clientHeightPx: options.clientHeightPx,
+  minViewportRows,
+});
+}
 return Math.max(1, Math.floor(options.measuredViewportRows || minViewportRows));
-})();
 }
 
 export function buildTerminalDynamicGeometry(options: {
@@ -415,11 +392,7 @@ const topOffset = Math.max(
       Math.max(0, Math.floor(options.nextRenderBottomIndex) - options.bufferStartIndex - options.viewportRows),
     ),
   );
-return (Math.floor(options.nextRenderBottomIndex) >= options.bufferStartIndex + options.totalRows) ? (() => {
-    return options.maxScrollTop;
-  })() : (() => {
-return Math.max(0, Math.min(options.maxScrollTop, topOffset * options.rowHeightPx));
-})();
+return (Math.floor(options.nextRenderBottomIndex) >= options.bufferStartIndex + options.totalRows) ? (options.maxScrollTop) : (Math.max(0, Math.min(options.maxScrollTop, topOffset * options.rowHeightPx)));
 }
 
 export function resolveTerminalRenderDemandFromScroll(options: {
@@ -619,8 +592,7 @@ const lineNumber = options.showAbsoluteLineNumbers
         discontinuousLineNumber: options.discontinuousLineNumber,
       })
     : null;
-return (options.isGap) ? (() => {
-    return {
+return (options.isGap) ? ({
       kind: 'gap' as const,
       dataset: {
         terminalRow: 'true',
@@ -638,9 +610,7 @@ return (options.isGap) ? (() => {
         theme: options.theme,
       }).fillProps,
       lineNumber,
-    };
-  })() : (() => {
-return {
+    }) : ({
     kind: 'row' as const,
     dataset: {
       terminalRow: 'true',
@@ -671,6 +641,5 @@ return {
       theme: options.theme,
       cursorColumn: options.cursorColumn,
     }),
-  };
-})();
+  });
 }

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
 import { getFloatingLiveSurface, subscribeFloatingLiveSurface } from '../lib/floating-live-surface-registry';
 import type { RemoteWindowTouchSurfaceGeometry } from '../lib/remote-window-touch-action-types';
@@ -35,24 +35,21 @@ function parseCanvasContentRect(canvas: HTMLCanvasElement): { sx: number; sy: nu
   const raw = canvas.dataset?.paneContentRect;
   const parts = raw ? raw.split(',').map((item) => Number(item)) : [];
   const valid = parts.length === 4 && parts.every((n) => Number.isFinite(n)) && parts[2]! > 0 && parts[3]! > 0;
-  return !valid
-    ? null
-    : (() => {
-        const sx = Math.max(0, Math.min(canvas.width, parts[0]!));
-        const sy = Math.max(0, Math.min(canvas.height, parts[1]!));
-        const sw = Math.max(1, Math.min(canvas.width - sx, parts[2]!));
-        const sh = Math.max(1, Math.min(canvas.height - sy, parts[3]!));
-        return { sx, sy, sw, sh };
-      })();
+    if (!valid) return null;
+  {
+    const sx = Math.max(0, Math.min(canvas.width, parts[0]!));
+    const sy = Math.max(0, Math.min(canvas.height, parts[1]!));
+    const sw = Math.max(1, Math.min(canvas.width - sx, parts[2]!));
+    const sh = Math.max(1, Math.min(canvas.height - sy, parts[3]!));
+    return { sx, sy, sw, sh };
+  }
 }
 
 function readDrawableSource(
   drawable: HTMLVideoElement | HTMLCanvasElement | null,
 ): DrawableSource | null {
-  return !drawable
-    ? null
-    : drawable instanceof HTMLVideoElement
-      ? (drawable.readyState >= 2 && drawable.videoWidth > 0 && drawable.videoHeight > 0
+    if (!drawable) return null;
+  if (drawable instanceof HTMLVideoElement) return drawable.readyState >= 2 && drawable.videoWidth > 0 && drawable.videoHeight > 0
           ? {
               sx: 0,
               sy: 0,
@@ -62,26 +59,25 @@ function readDrawableSource(
               destH: drawable.videoHeight,
               aspect: drawable.videoWidth / drawable.videoHeight,
             }
-          : null)
-      : (drawable.width > 0 && drawable.height > 0
+          : null;
+  if (drawable.width > 0 && drawable.height > 0
           && (drawable.dataset?.previewCanvas !== 'true'
             || drawable.hasAttribute('data-preview-ready')
-            || Boolean(drawable.dataset?.paneSourceAspect))
-          ? (() => {
-              const crop = parseCanvasContentRect(drawable);
-              const sx = crop ? crop.sx : 0;
-              const sy = crop ? crop.sy : 0;
-              const sw = crop ? crop.sw : drawable.width;
-              const sh = crop ? crop.sh : drawable.height;
-              const destW = Math.max(1, Math.round(sw));
-              const destH = Math.max(1, Math.round(sh));
-              const parsedAspect = Number(drawable.dataset?.paneSourceAspect);
-              const aspect = Number.isFinite(parsedAspect) && parsedAspect > 0
-                ? parsedAspect
-                : destW / Math.max(1, destH);
-              return { sx, sy, sw, sh, destW, destH, aspect };
-            })()
-          : null);
+            || Boolean(drawable.dataset?.paneSourceAspect))) {
+    const crop = parseCanvasContentRect(drawable);
+    const sx = crop ? crop.sx : 0;
+    const sy = crop ? crop.sy : 0;
+    const sw = crop ? crop.sw : drawable.width;
+    const sh = crop ? crop.sh : drawable.height;
+    const destW = Math.max(1, Math.round(sw));
+    const destH = Math.max(1, Math.round(sh));
+    const parsedAspect = Number(drawable.dataset?.paneSourceAspect);
+    const aspect = Number.isFinite(parsedAspect) && parsedAspect > 0
+      ? parsedAspect
+      : destW / Math.max(1, destH);
+    return { sx, sy, sw, sh, destW, destH, aspect };
+  }
+  return null;
 }
 
 function computeContainedNormalizedPoint(
@@ -90,23 +86,22 @@ function computeContainedNormalizedPoint(
   clientY: number,
 ): { x: number; y: number } | null {
   const rect = canvas.getBoundingClientRect();
-  return (rect.width <= 0 || rect.height <= 0)
-    ? null
-    : (() => {
-        const srcW = canvas.width > 0 ? canvas.width : rect.width;
-        const srcH = canvas.height > 0 ? canvas.height : rect.height;
-        const scale = Math.min(rect.width / srcW, rect.height / srcH);
-        const drawW = srcW * scale;
-        const drawH = srcH * scale;
-        const offsetX = rect.left + (rect.width - drawW) / 2;
-        const offsetY = rect.top + (rect.height - drawH) / 2;
-        const rawX = (clientX - offsetX) / Math.max(1, drawW);
-        const rawY = (clientY - offsetY) / Math.max(1, drawH);
-        return {
-          x: Math.min(1, Math.max(0, rawX)),
-          y: Math.min(1, Math.max(0, rawY)),
-        };
-      })();
+    if ((rect.width <= 0 || rect.height <= 0)) return null;
+  {
+    const srcW = canvas.width > 0 ? canvas.width : rect.width;
+    const srcH = canvas.height > 0 ? canvas.height : rect.height;
+    const scale = Math.min(rect.width / srcW, rect.height / srcH);
+    const drawW = srcW * scale;
+    const drawH = srcH * scale;
+    const offsetX = rect.left + (rect.width - drawW) / 2;
+    const offsetY = rect.top + (rect.height - drawH) / 2;
+    const rawX = (clientX - offsetX) / Math.max(1, drawW);
+    const rawY = (clientY - offsetY) / Math.max(1, drawH);
+    return {
+      x: Math.min(1, Math.max(0, rawX)),
+      y: Math.min(1, Math.max(0, rawY)),
+    };
+  }
 }
 
 export function FloatingLiveStreamMirror({
@@ -146,11 +141,7 @@ export function FloatingLiveStreamMirror({
   }, [paneKey]);
 
   useEffect(() => {
-    ((inputOpen && renderDecision.interactive)
-      ? (() => {
-          inputRef.current?.focus();
-        })()
-      : undefined);
+        if ((inputOpen && renderDecision.interactive)) inputRef.current?.focus();
   }, [inputOpen, renderDecision.interactive]);
 
   useEffect(() => {
@@ -159,93 +150,79 @@ export function FloatingLiveStreamMirror({
       const source = readDrawableSource(provider?.getDrawable() ?? null);
       const nextAspect = source?.aspect ?? provider?.getSourceAspect?.() ?? null;
       setHasDrawable((prev) => (prev === Boolean(source) ? prev : Boolean(source)));
-      ((typeof nextAspect === 'number' && Number.isFinite(nextAspect) && nextAspect > 0 && onMeasuredAspectRef.current)
-        ? (() => {
-            const prevAspect = lastReportedAspectRef.current;
-            ((prevAspect === null || Math.abs(prevAspect - nextAspect) > 0.01)
-              ? (() => {
-                  lastReportedAspectRef.current = nextAspect;
-                  onMeasuredAspectRef.current?.(nextAspect);
-                })()
-              : undefined);
-          })()
-        : undefined);
+            if ((typeof nextAspect === 'number' && Number.isFinite(nextAspect) && nextAspect > 0 && onMeasuredAspectRef.current)) {
+      const prevAspect = lastReportedAspectRef.current;
+            if ((prevAspect === null || Math.abs(prevAspect - nextAspect) > 0.01)) {
+      lastReportedAspectRef.current = nextAspect;
+      onMeasuredAspectRef.current?.(nextAspect);
+      }
+      }
     };
     syncDrawableFlag();
     const unsubRegistry = subscribeFloatingLiveSurface(paneKey, syncDrawableFlag);
-    const pollId = (!renderDecision.runRafBlit && (mode === 'window' || mode === 'expanded'))
+    const pollId = !renderDecision.runRafBlit && (mode === 'window' || mode === 'expanded')
       ? window.setInterval(syncDrawableFlag, 250)
       : null;
-    return (!renderDecision.runRafBlit)
-      ? () => {
-          unsubRegistry();
-          ((pollId !== null) ? window.clearInterval(pollId) : undefined);
-        }
-      : (() => {
-          let rafId: number | null = null;
-          let cancelled = false;
-          const blitFrame = () => {
-            return cancelled
-              ? undefined
-              : (() => {
-                  const canvas = canvasRef.current;
-                  const provider = getFloatingLiveSurface(paneKey);
-                  const drawable = provider?.getDrawable() ?? null;
-                  const source = readDrawableSource(drawable);
-                  const nextAspect = source?.aspect ?? provider?.getSourceAspect?.() ?? null;
-                  setHasDrawable((prev) => (prev === Boolean(source) ? prev : Boolean(source)));
-                  ((typeof nextAspect === 'number' && Number.isFinite(nextAspect) && nextAspect > 0 && onMeasuredAspectRef.current)
-                    ? (() => {
-                        const prevAspect = lastReportedAspectRef.current;
-                        ((prevAspect === null || Math.abs(prevAspect - nextAspect) > 0.01)
-                          ? (() => {
-                              lastReportedAspectRef.current = nextAspect;
-                              onMeasuredAspectRef.current?.(nextAspect);
-                            })()
-                          : undefined);
-                      })()
-                    : undefined);
-                  ((canvas && drawable && source)
-                    ? (() => {
-                        ((canvas.width !== source.destW || canvas.height !== source.destH)
-                          ? (() => {
-                              canvas.width = source.destW;
-                              canvas.height = source.destH;
-                            })()
-                          : undefined);
-                        const ctx = canvas.getContext('2d');
-                        ((ctx)
-                          ? (() => {
-                              try {
-                                ctx.drawImage(
-                                  drawable,
-                                  source.sx,
-                                  source.sy,
-                                  source.sw,
-                                  source.sh,
-                                  0,
-                                  0,
-                                  canvas.width,
-                                  canvas.height,
-                                );
-                              } catch {
-                                // Hold previous painted frame on transient read error; never clear to black.
-                              }
-                            })()
-                          : undefined);
-                      })()
-                    : undefined);
-                  rafId = window.requestAnimationFrame(blitFrame);
-                })();
-          };
+    if (!renderDecision.runRafBlit) {
+      return () => {
+        unsubRegistry();
+        if (pollId !== null) window.clearInterval(pollId);
+      };
+    }
+    {
+      let rafId: number | null = null;
+      let cancelled = false;
+      const blitFrame = () => {
+                if (cancelled) return undefined;
+        {
+          const canvas = canvasRef.current;
+          const provider = getFloatingLiveSurface(paneKey);
+          const drawable = provider?.getDrawable() ?? null;
+          const source = readDrawableSource(drawable);
+          const nextAspect = source?.aspect ?? provider?.getSourceAspect?.() ?? null;
+          setHasDrawable((prev) => (prev === Boolean(source) ? prev : Boolean(source)));
+                    if ((typeof nextAspect === 'number' && Number.isFinite(nextAspect) && nextAspect > 0 && onMeasuredAspectRef.current)) {
+          const prevAspect = lastReportedAspectRef.current;
+                    if ((prevAspect === null || Math.abs(prevAspect - nextAspect) > 0.01)) {
+          lastReportedAspectRef.current = nextAspect;
+          onMeasuredAspectRef.current?.(nextAspect);
+          }
+          }
+                    if ((canvas && drawable && source)) {
+                    if ((canvas.width !== source.destW || canvas.height !== source.destH)) {
+          canvas.width = source.destW;
+          canvas.height = source.destH;
+          }
+          const ctx = canvas.getContext('2d');
+                    if ((ctx)) {
+          try {
+            ctx.drawImage(
+              drawable,
+              source.sx,
+              source.sy,
+              source.sw,
+              source.sh,
+              0,
+              0,
+              canvas.width,
+              canvas.height,
+            );
+          } catch {
+            // Hold previous painted frame on transient read error; never clear to black.
+          }
+          }
+          }
           rafId = window.requestAnimationFrame(blitFrame);
-          return () => {
-            cancelled = true;
-            unsubRegistry();
-            ((pollId !== null) ? window.clearInterval(pollId) : undefined);
-            ((rafId !== null) ? window.cancelAnimationFrame(rafId) : undefined);
-          };
-        })();
+        }
+      };
+      rafId = window.requestAnimationFrame(blitFrame);
+      return () => {
+        cancelled = true;
+        unsubRegistry();
+        if (pollId !== null) window.clearInterval(pollId);
+        if (rafId !== null) window.cancelAnimationFrame(rafId);
+      };
+    }
   }, [mode, paneKey, renderDecision.runRafBlit]);
 
   const resolveFloatingSurfaceGeometry = useCallback((): RemoteWindowTouchSurfaceGeometry | null => {
@@ -255,24 +232,23 @@ export function FloatingLiveStreamMirror({
     const source = readDrawableSource(provider?.getDrawable() ?? null);
     const srcW = source?.destW ?? (canvas && canvas.width > 0 ? canvas.width : rect?.width ?? 0);
     const srcH = source?.destH ?? (canvas && canvas.height > 0 ? canvas.height : rect?.height ?? 0);
-    return (!rect || rect.width <= 0 || rect.height <= 0 || srcW <= 0 || srcH <= 0)
-      ? null
-      : (() => {
-          const scale = Math.min(rect.width / srcW, rect.height / srcH);
-          const drawW = srcW * scale;
-          const drawH = srcH * scale;
-          return {
-            surfaceRect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
-            contentRect: {
-              left: (rect.width - drawW) / 2,
-              top: (rect.height - drawH) / 2,
-              width: drawW,
-              height: drawH,
-            },
-            sourceRect: { x: 0, y: 0, width: srcW, height: srcH },
-            atlasNormCrop: null,
-          };
-        })();
+        if ((!rect || rect.width <= 0 || rect.height <= 0 || srcW <= 0 || srcH <= 0)) return null;
+    {
+      const scale = Math.min(rect.width / srcW, rect.height / srcH);
+      const drawW = srcW * scale;
+      const drawH = srcH * scale;
+      return {
+        surfaceRect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+        contentRect: {
+          left: (rect.width - drawW) / 2,
+          top: (rect.height - drawH) / 2,
+          width: drawW,
+          height: drawH,
+        },
+        sourceRect: { x: 0, y: 0, width: srcW, height: srcH },
+        atlasNormCrop: null,
+      };
+    }
   }, [paneKey]);
 
   const emitFloatingActionInput = useCallback((
@@ -280,64 +256,53 @@ export function FloatingLiveStreamMirror({
     _lane?: 'reliable' | 'continuous',
   ) => {
     const sessionCtx = getFloatingLiveSurface(paneKey)?.getSessionContext() ?? null;
-    return (!renderDecision.interactive || !sendInput || !sessionCtx)
-      ? undefined
-      : (() => {
-          sendInput(sessionCtx.sessionId, {
-            streamId: sessionCtx.streamId,
-            targetId: sessionCtx.targetId,
-            event,
-          });
-        })();
+        if ((!renderDecision.interactive || !sendInput || !sessionCtx)) return undefined;
+    sendInput(sessionCtx.sessionId, {
+      streamId: sessionCtx.streamId,
+      targetId: sessionCtx.targetId,
+      event,
+    });
   }, [paneKey, renderDecision.interactive, sendInput]);
 
   const publishFloatingInputContext = useCallback(() => {}, []);
 
   const sendTextToFloating = (text: string) => {
     const sessionCtx = getFloatingLiveSurface(paneKey)?.getSessionContext() ?? null;
-    return (!renderDecision.interactive || !sendInput || !sessionCtx || !text)
-      ? undefined
-      : (() => {
-          sendInput(sessionCtx.sessionId, {
-            streamId: sessionCtx.streamId,
-            targetId: sessionCtx.targetId,
-            event: {
-              kind: 'key',
-              phase: 'down',
-              key: text,
-              code: '',
-              text,
-            },
-          });
-        })();
+        if ((!renderDecision.interactive || !sendInput || !sessionCtx || !text)) return undefined;
+    sendInput(sessionCtx.sessionId, {
+      streamId: sessionCtx.streamId,
+      targetId: sessionCtx.targetId,
+      event: {
+        kind: 'key',
+        phase: 'down',
+        key: text,
+        code: '',
+        text,
+      },
+    });
   };
 
   const sendKeyToFloating = (key: string, code: string) => {
     const sessionCtx = getFloatingLiveSurface(paneKey)?.getSessionContext() ?? null;
-    return (!renderDecision.interactive || !sendInput || !sessionCtx)
-      ? undefined
-      : (() => {
-          sendInput(sessionCtx.sessionId, {
-            streamId: sessionCtx.streamId,
-            targetId: sessionCtx.targetId,
-            event: { kind: 'key', phase: 'down', key, code },
-          });
-          sendInput(sessionCtx.sessionId, {
-            streamId: sessionCtx.streamId,
-            targetId: sessionCtx.targetId,
-            event: { kind: 'key', phase: 'up', key, code },
-          });
-        })();
+        if ((!renderDecision.interactive || !sendInput || !sessionCtx)) return undefined;
+    sendInput(sessionCtx.sessionId, {
+      streamId: sessionCtx.streamId,
+      targetId: sessionCtx.targetId,
+      event: { kind: 'key', phase: 'down', key, code },
+    });
+    sendInput(sessionCtx.sessionId, {
+      streamId: sessionCtx.streamId,
+      targetId: sessionCtx.targetId,
+      event: { kind: 'key', phase: 'up', key, code },
+    });
   };
 
-  const submitFloatingDraft = () => {
-    return draft.length > 0
+  const submitFloatingDraft = () => draft.length > 0
       ? (() => {
           sendTextToFloating(draft);
           setDraft('');
         })()
       : sendKeyToFloating('Enter', 'Enter');
-  };
 
   const dispatchPointer = (
     event: ReactPointerEvent<HTMLCanvasElement>,
@@ -372,25 +337,22 @@ export function FloatingLiveStreamMirror({
           })()
         : undefined);
     const allowMove = phase !== 'move' || activePointerIdRef.current === event.pointerId;
-    return (!allowMove || !renderDecision.interactive || !sendInput || !sessionCtx || !point)
-      ? undefined
-      : (() => {
-          sendInput(sessionCtx.sessionId, {
-            streamId: sessionCtx.streamId,
-            targetId: sessionCtx.targetId,
-            event: {
-              kind: 'pointer',
-              phase,
-              pointerId: event.pointerId,
-              button: mappedButton,
-              buttons: pressedMask,
-              x: Math.round(event.clientX),
-              y: Math.round(event.clientY),
-              normalizedX: point.x,
-              normalizedY: point.y,
-            },
-          });
-        })();
+        if ((!allowMove || !renderDecision.interactive || !sendInput || !sessionCtx || !point)) return undefined;
+    sendInput(sessionCtx.sessionId, {
+      streamId: sessionCtx.streamId,
+      targetId: sessionCtx.targetId,
+      event: {
+        kind: 'pointer',
+        phase,
+        pointerId: event.pointerId,
+        button: mappedButton,
+        buttons: pressedMask,
+        x: Math.round(event.clientX),
+        y: Math.round(event.clientY),
+        normalizedX: point.x,
+        normalizedY: point.y,
+      },
+    });
   };
 
   const handleWheel = (event: ReactWheelEvent<HTMLCanvasElement>) => {
@@ -399,24 +361,21 @@ export function FloatingLiveStreamMirror({
     const provider = getFloatingLiveSurface(paneKey);
     const sessionCtx = provider?.getSessionContext() ?? null;
     const point = canvas ? computeContainedNormalizedPoint(canvas, event.clientX, event.clientY) : null;
-    return (!renderDecision.interactive || !sendInput || !sessionCtx || !point)
-      ? undefined
-      : (() => {
-          sendInput(sessionCtx.sessionId, {
-            streamId: sessionCtx.streamId,
-            targetId: sessionCtx.targetId,
-            event: {
-              kind: 'scroll',
-              unit: 'pixel',
-              deltaX: event.deltaX,
-              deltaY: event.deltaY,
-              x: Math.round(event.clientX),
-              y: Math.round(event.clientY),
-              normalizedX: point.x,
-              normalizedY: point.y,
-            },
-          });
-        })();
+        if ((!renderDecision.interactive || !sendInput || !sessionCtx || !point)) return undefined;
+    sendInput(sessionCtx.sessionId, {
+      streamId: sessionCtx.streamId,
+      targetId: sessionCtx.targetId,
+      event: {
+        kind: 'scroll',
+        unit: 'pixel',
+        deltaX: event.deltaX,
+        deltaY: event.deltaY,
+        x: Math.round(event.clientX),
+        y: Math.round(event.clientY),
+        normalizedX: point.x,
+        normalizedY: point.y,
+      },
+    });
   };
 
   const floatingBtnStyle = {

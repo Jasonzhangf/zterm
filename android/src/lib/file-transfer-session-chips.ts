@@ -1,3 +1,4 @@
+import { FILE_DOWNLOAD_START_ADMISSION_TABLE, FILE_PREVIEW_CHUNK_ADMISSION_TABLE, FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE, FILE_DOWNLOAD_COMPLETION_POLICY_TABLE } from './file-transfer-session-chips.tables.generated';
 // @policy-table
 import {
   type CompositeChip,
@@ -14,9 +15,7 @@ export const TEXT_PREVIEW_MAX_BYTES = 512 * 1024;
 export function decodeBase64Bytes(data: string): Uint8Array {
   const binary = atob(data);
   const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
   return bytes;
 }
 
@@ -98,43 +97,6 @@ export type FileDownloadStartAdmissionRow = {
   readonly action: FileDownloadStartAdmissionAction;
 };
 
-// @table:decisions module=file_transfer_session_chips object=FileDownloadStartAdmission
-export const FILE_DOWNLOAD_START_ADMISSION_TABLE: readonly FileDownloadStartAdmissionRow[] = Object.freeze([
-  {
-    disposed: true,
-    generationMismatch: undefined,
-    scopeMismatch: undefined,
-    canUseBinaryFastPath: undefined,
-    action: 'reject-disposed',
-  },
-  {
-    disposed: false,
-    generationMismatch: true,
-    scopeMismatch: undefined,
-    canUseBinaryFastPath: undefined,
-    action: 'reject-generation-changed',
-  },
-  {
-    disposed: false,
-    generationMismatch: false,
-    scopeMismatch: true,
-    canUseBinaryFastPath: undefined,
-    action: 'reject-scope-changed',
-  },
-  {
-    disposed: false,
-    generationMismatch: false,
-    scopeMismatch: false,
-    canUseBinaryFastPath: true,
-    action: 'start-binary-fast-path',
-  },
-  {
-    disposed: false,
-    generationMismatch: false,
-    scopeMismatch: false,
-    canUseBinaryFastPath: false,
-    action: 'start-chunked-ws-download',
-  },]);
 
 export interface FileDownloadStartAdmissionInput {
   readonly disposed: boolean;
@@ -199,43 +161,6 @@ export type FilePreviewChunkAdmissionRow = {
   readonly action: FilePreviewChunkAdmissionAction;
 };
 
-// @table:decisions module=file_transfer_session_chips object=FilePreviewChunkAdmission
-export const FILE_PREVIEW_CHUNK_ADMISSION_TABLE: readonly FilePreviewChunkAdmissionRow[] = Object.freeze([
-  {
-    boundsValid: false,
-    countConsistent: undefined,
-    decodeValid: undefined,
-    withinByteBudget: undefined,
-    action: 'fail-invalid-bounds',
-  },
-  {
-    boundsValid: true,
-    countConsistent: false,
-    decodeValid: undefined,
-    withinByteBudget: undefined,
-    action: 'fail-conflicting-count',
-  },
-  {
-    boundsValid: true,
-    countConsistent: true,
-    decodeValid: false,
-    withinByteBudget: undefined,
-    action: 'fail-decode-error',
-  },
-  {
-    boundsValid: true,
-    countConsistent: true,
-    decodeValid: true,
-    withinByteBudget: false,
-    action: 'fail-exceeds-limit',
-  },
-  {
-    boundsValid: true,
-    countConsistent: true,
-    decodeValid: true,
-    withinByteBudget: true,
-    action: 'accept-preview-chunk',
-  },]);
 
 export interface FilePreviewChunkAdmissionInput {
   readonly chunkIndex: number;
@@ -377,71 +302,6 @@ export type FileDownloadChunkAdmissionRow = {
   readonly action: FileDownloadChunkAdmissionAction;
 };
 
-// @table:decisions module=file_transfer_session_chips object=FileDownloadChunkAdmission
-export const FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE: readonly FileDownloadChunkAdmissionRow[] = Object.freeze([
-  {
-    hasActiveAssembly: false,
-    boundsValid: undefined,
-    countConsistent: undefined,
-    isDuplicateChunk: undefined,
-    duplicateMatches: undefined,
-    decodeValid: undefined,
-    action: 'reject-inactive',
-  },
-  {
-    hasActiveAssembly: true,
-    boundsValid: false,
-    countConsistent: undefined,
-    isDuplicateChunk: undefined,
-    duplicateMatches: undefined,
-    decodeValid: undefined,
-    action: 'reject-invalid-bounds',
-  },
-  {
-    hasActiveAssembly: true,
-    boundsValid: true,
-    countConsistent: false,
-    isDuplicateChunk: undefined,
-    duplicateMatches: undefined,
-    decodeValid: undefined,
-    action: 'reject-conflicting-count',
-  },
-  {
-    hasActiveAssembly: true,
-    boundsValid: true,
-    countConsistent: true,
-    isDuplicateChunk: true,
-    duplicateMatches: true,
-    decodeValid: undefined,
-    action: 'dedup-identical',
-  },
-  {
-    hasActiveAssembly: true,
-    boundsValid: true,
-    countConsistent: true,
-    isDuplicateChunk: true,
-    duplicateMatches: false,
-    decodeValid: undefined,
-    action: 'reject-conflicting-duplicate',
-  },
-  {
-    hasActiveAssembly: true,
-    boundsValid: true,
-    countConsistent: true,
-    isDuplicateChunk: false,
-    duplicateMatches: undefined,
-    decodeValid: false,
-    action: 'reject-decode-error',
-  },
-  {
-    hasActiveAssembly: true,
-    boundsValid: true,
-    countConsistent: true,
-    isDuplicateChunk: false,
-    duplicateMatches: undefined,
-    decodeValid: true,
-    action: 'accept-download-chunk',
-  },]);
 
 export interface FileDownloadChunkAdmissionInput {
   readonly hasActiveAssembly: boolean;
@@ -479,8 +339,7 @@ export const FILE_DOWNLOAD_CHUNK_ADMISSION_CHIPS: CompositeChip<
   'file_transfer.download_chunk_admit.chips',
   'download_chunk_frame',
   'download_chunk_admission',
-  (_ctx, input) => {
-    return !input.hasActiveAssembly
+  (_ctx, input) => !input.hasActiveAssembly
       ? {
         hasActiveAssembly: false,
         boundsValid: false,
@@ -535,8 +394,7 @@ export const FILE_DOWNLOAD_CHUNK_ADMISSION_CHIPS: CompositeChip<
               };
             }
           })();
-      })();
-  },
+      })(),
   (row, _ctx, facts) => ({
     action: row.action,
     chunkByteLength: facts.chunkByteLength,
@@ -568,32 +426,6 @@ export type FileDownloadCompletionPolicyRow = {
   readonly outcome: FileDownloadCompletionPolicyOutcome;
 };
 
-// @table:decisions module=file_transfer_session_chips object=FileDownloadCompletionPolicy
-export const FILE_DOWNLOAD_COMPLETION_POLICY_TABLE: readonly FileDownloadCompletionPolicyRow[] = Object.freeze([
-  {
-    missingChunks: true,
-    sourceSizeChanged: undefined,
-    payloadSizeMismatch: undefined,
-    outcome: 'fail-missing-chunks',
-  },
-  {
-    missingChunks: false,
-    sourceSizeChanged: true,
-    payloadSizeMismatch: undefined,
-    outcome: 'fail-source-size-changed',
-  },
-  {
-    missingChunks: false,
-    sourceSizeChanged: false,
-    payloadSizeMismatch: true,
-    outcome: 'fail-payload-size-mismatch',
-  },
-  {
-    missingChunks: false,
-    sourceSizeChanged: false,
-    payloadSizeMismatch: false,
-    outcome: 'integrity-ok',
-  },]);
 
 export interface FileDownloadCompletionIntegrityOutput {
   readonly outcome: FileDownloadCompletionPolicyOutcome;
@@ -713,8 +545,7 @@ export function startBinaryFastPathDownloadExecution(options: {
       : undefined;
   };
 
-  const finishBinaryFailure = (error: unknown) => {
-    return binarySettled ? undefined : (() => {
+  const finishBinaryFailure = (error: unknown) => binarySettled ? undefined : (() => {
       binarySettled = true;
       releaseBinaryController();
       !binaryController.signal.aborted ? binaryController.abort() : undefined;
@@ -734,7 +565,6 @@ export function startBinaryFastPathDownloadExecution(options: {
         options.deleteDownloadSession();
       })();
     })();
-  };
 
   binaryController.signal.addEventListener('abort', () => {
     options.isDisposing()
@@ -863,3 +693,5 @@ export async function executePersistCompletedDownload(options: {
         })();
     })();
 }
+
+export { FILE_DOWNLOAD_START_ADMISSION_TABLE, FILE_PREVIEW_CHUNK_ADMISSION_TABLE, FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE, FILE_DOWNLOAD_COMPLETION_POLICY_TABLE };

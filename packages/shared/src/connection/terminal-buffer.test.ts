@@ -4,6 +4,8 @@ import {
   applyBufferSyncToSessionBuffer,
   cellsToLine,
   createSessionBufferState,
+  expandCompactLine,
+  normalizeWireLineIndexes,
 } from './terminal-buffer';
 import { DEFAULT_TERMINAL_CACHE_LINES } from './mobile-config';
 import type { TerminalBufferPayload } from './types';
@@ -138,5 +140,43 @@ describe('terminal buffer merge', () => {
     expect(next.lines).toHaveLength(1000);
     expect(cellsToLine(next.lines[0]!)).toBe('n');
     expect(next.gapRanges).toEqual([]);
+  });
+});
+
+describe('compact wire line expansion', () => {
+  it('expands wide cells and sparse spans once while preserving continuation style ownership', () => {
+    const cells = expandCompactLine(
+      {
+        i: 5,
+        t: 'A中',
+        w: [1, 2],
+        s: [
+          [1, 2, 7, 8, 3],
+          [2, 3, 99, 100, 5],
+          [3, 5, 11, 12, 1],
+        ],
+      },
+      5,
+    );
+
+    expect(cells).toEqual([
+      { char: 65, fg: 256, bg: 256, flags: 0, width: 1 },
+      { char: '中'.codePointAt(0), fg: 7, bg: 8, flags: 3, width: 2 },
+      { char: 32, fg: 7, bg: 8, flags: 3, width: 0 },
+      { char: 32, fg: 11, bg: 12, flags: 1, width: 1 },
+      { char: 32, fg: 11, bg: 12, flags: 1, width: 1 },
+    ]);
+  });
+
+  it('reads compact and legacy wire line indexes without expanding cells', () => {
+    expect(
+      normalizeWireLineIndexes([
+        { i: 9, t: 'tail' },
+        {
+          index: 3,
+          cells: [{ char: 65, fg: 256, bg: 256, flags: 0, width: 1 }],
+        },
+      ]),
+    ).toEqual([3, 9]);
   });
 });

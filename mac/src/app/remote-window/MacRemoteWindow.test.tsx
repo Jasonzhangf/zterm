@@ -4,6 +4,7 @@ import type { BridgeServerMessage, RemoteWindowActiveEncoderGroup, RemoteWindowS
 import { MacRemoteWindowClient } from './MacRemoteWindowClient';
 import {
   MacRemoteWindowStage,
+  MAC_REMOTE_WINDOW_STAGE_STORAGE_TABLE,
   classifyMacStageActiveElement,
   decideMacStageFocusClaim,
   resolveTargetActiveGroupStatus,
@@ -1680,4 +1681,149 @@ it('retains IME verification echo for Chatterfly AX probes, deduplicates back-to
   } finally {
     ctx.cleanup();
   }
+});
+
+it('shows pre-stream floating launch choice for virtual display and app windows without starting in current tab', async () => {
+  stubMacStreamPlayback();
+  const h = harness();
+  const onLaunchFloating = vi.fn();
+  const virtualTemplate = {
+    streamTargetId: 'app-window:0:display:virtual:600x800',
+    capture: { displayId: 0, displayBoundsTopLeftPx: { x: 0, y: 0, width: 600, height: 800 } },
+    videoTarget: {
+      kind: 'desktop-display',
+      pid: 0,
+      windowId: 'display:virtual:600x800',
+      appBundleId: 'com.zterm.virtual-display',
+      title: '触控扩展屏',
+      windowBoundsTopLeftPx: { x: 0, y: 0, width: 600, height: 800 },
+    },
+    inputTarget: { kind: 'desktop-display', pid: 0, windowId: 'display:virtual:600x800' },
+  } as RemoteWindowStreamTargetManifest;
+  const appWin = {
+    streamTargetId: 'app-window:42:9',
+    inputTarget: { kind: 'macos-window', targetId: 'app-window:42:9' },
+    inputRoute: 'os-event',
+    focusPolicy: 'bring-to-focus',
+    videoTarget: {
+      kind: 'app-window',
+      ownerName: 'Notes',
+      title: 'Notes',
+      pid: 42,
+      windowId: '9',
+      windowBoundsTopLeftPx: { x: 10, y: 10, width: 480, height: 640 },
+    },
+  } as RemoteWindowStreamTargetManifest;
+  const hostEndpoint = {
+    bridgeHost: '192.168.0.10',
+    bridgePort: 3333,
+    streamControl: {
+      schemaVersion: 1,
+      revision: 1,
+      digest: 'sha256:test',
+      virtualDisplayPresets: [{ label: '800×1066', width: 800, height: 1066 }],
+      fields: [],
+      encoderGroups: [],
+    },
+  };
+  const { getByTestId, getByRole } = render(
+    <MacRemoteWindowStage
+      open
+      embedded
+      persistKey="prestream-float-choice-test"
+      thumbHostKey="prestream-float-choice-test"
+      hostEndpoint={hostEndpoint as any}
+      transport={h.transport}
+      onLaunchTargetInFloatingWindow={onLaunchFloating}
+      onClose={() => {}}
+    />,
+  );
+  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+  h.emit({ type: 'remote-window-targets-response', payload: { targets: [virtualTemplate, appWin] } });
+
+  expect(getByTestId('mac-stream-source-picker-card')).toBeTruthy();
+  expect(getByTestId('mac-picker-launch-mode-tab')).toBeTruthy();
+  expect(getByTestId('mac-picker-launch-mode-floating')).toBeTruthy();
+
+  fireEvent.click(getByTestId('mac-picker-launch-mode-floating'));
+  fireEvent.click(getByTestId('mac-picker-virtual-800x1066'));
+  expect(onLaunchFloating).toHaveBeenCalledTimes(1);
+  expect(onLaunchFloating).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      contentWidth: 800,
+      contentHeight: 1066,
+      target: expect.objectContaining({ streamTargetId: 'app-window:0:display:virtual:800x1066' }),
+    }),
+  );
+  expect(h.frames('remote-window-stream-start-v2-request')).toHaveLength(0);
+
+  fireEvent.click(getByRole('button', { name: 'Notes' }));
+  expect(onLaunchFloating).toHaveBeenCalledTimes(2);
+  expect(onLaunchFloating).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      contentWidth: 480,
+      contentHeight: 640,
+      target: expect.objectContaining({ streamTargetId: 'app-window:42:9' }),
+    }),
+  );
+  expect(h.frames('remote-window-stream-start-v2-request')).toHaveLength(0);
+});
+
+it('keeps live stream connected with zero startStream calls when toggling isFloatingWindow and defaults appScaleMode to actual', async () => {
+  expect(MAC_REMOTE_WINDOW_STAGE_STORAGE_TABLE.appScaleMode.read()).toBe('actual');
+  stubMacStreamPlayback();
+  const h = harness();
+  let menuState: MacPanelTargetMenuState | null = null;
+  const view = render(
+    <MacRemoteWindowStage
+      open
+      embedded
+      isFloatingWindow={false}
+      persistKey="zero-reconnect-float-toggle-test"
+      thumbHostKey="zero-reconnect-float-toggle-test"
+      transport={h.transport}
+      onPanelTargetMenuStateChange={(s) => { menuState = s; }}
+      onClose={() => {}}
+    />,
+  );
+  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+  h.emit({ type: 'remote-window-targets-response', payload: { targets: [target] } });
+  act(() => { menuState?.editCurrentGroup?.(); });
+  fireEvent.click(view.getByRole('button', { name: 'Fixture' }));
+  const startsBefore = h.frames('remote-window-stream-start-v2-request');
+  expect(startsBefore).toHaveLength(1);
+  const startPayload = startsBefore[0]!.payload;
+  await act(async () => h.emit({
+    type: 'remote-window-stream-offer-v2',
+    payload: { ...startPayload, offer: { type: 'offer', sdp: 'fixture' } },
+  }));
+
+  // Toggle normal -> floating -> normal in-place: zero extra startStream calls.
+  view.rerender(
+    <MacRemoteWindowStage
+      open
+      embedded
+      isFloatingWindow={true}
+      persistKey="zero-reconnect-float-toggle-test"
+      thumbHostKey="zero-reconnect-float-toggle-test"
+      transport={h.transport}
+      onPanelTargetMenuStateChange={(s) => { menuState = s; }}
+      onClose={() => {}}
+    />,
+  );
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  view.rerender(
+    <MacRemoteWindowStage
+      open
+      embedded
+      isFloatingWindow={false}
+      persistKey="zero-reconnect-float-toggle-test"
+      thumbHostKey="zero-reconnect-float-toggle-test"
+      transport={h.transport}
+      onPanelTargetMenuStateChange={(s) => { menuState = s; }}
+      onClose={() => {}}
+    />,
+  );
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  expect(h.frames('remote-window-stream-start-v2-request')).toHaveLength(1);
 });

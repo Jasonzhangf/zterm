@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect } from 'react';
 import {
   onZtermVerificationDownload,
@@ -11,9 +10,9 @@ export function useZtermVerificationIntent(
 ): void {
   useEffect(() => {
     const handleIntent = (target: ZtermVerificationDownloadTarget | null) => {
-return (!target?.fileName) ? (() => { return; })() : (() => {
+if ((!target?.fileName)) return undefined;
 onIntent(target);
-})();
+return undefined;
 };
 
     handleIntent(peekZtermVerificationDownload());

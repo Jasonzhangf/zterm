@@ -1,4 +1,5 @@
-// @policy-table
+import { WORKSPACE_FOCUS_ERROR_ACTION_ROWS, WORKSPACE_BACK } from './WorkspaceControls.tables.generated';
+// @policy-pep
 import {
   createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ComponentPropsWithRef, type Dispatch, type ReactNode, type SetStateAction,
@@ -84,68 +85,65 @@ export function WorkspaceControlsProvider({ children, onLayout, blocked }: {
 
   const flushStoreChange = useCallback(() => {
 notifyScheduledRef.current = false;
-return (!mountedRef.current) ? (() => { return; })() : (() => {
-const nextToolbar = toolbarRef.current;
-snapshotRef.current = {
-      toolbar: nextToolbar,
-      dock: dockRef.current,
-      version: snapshotRef.current.version + 1,
-    };
-for (const listener of listenersRef.current) {
-      listener();
-    }
-const nextMeta = {
-      hasStreamToolbar: Boolean(nextToolbar),
-      moreOpen: Boolean(nextToolbar?.moreOpen),
-      displayOrientation: nextToolbar?.displayOrientation,
-      hasOrientationToggle: Boolean(nextToolbar?.onToggleOrientation),
-    };
-setToolbarMeta((prev) =>
-      prev.hasStreamToolbar === nextMeta.hasStreamToolbar
-      && prev.moreOpen === nextMeta.moreOpen
-      && prev.displayOrientation === nextMeta.displayOrientation
-      && prev.hasOrientationToggle === nextMeta.hasOrientationToggle
-        ? prev
-        : nextMeta,
-    );
-})();
+if ((!mountedRef.current)) return undefined;
+{
+  const nextToolbar = toolbarRef.current;
+  snapshotRef.current = {
+        toolbar: nextToolbar,
+        dock: dockRef.current,
+        version: snapshotRef.current.version + 1,
+      };
+  for (const listener of listenersRef.current) listener();
+  const nextMeta = {
+        hasStreamToolbar: Boolean(nextToolbar),
+        moreOpen: Boolean(nextToolbar?.moreOpen),
+        displayOrientation: nextToolbar?.displayOrientation,
+        hasOrientationToggle: Boolean(nextToolbar?.onToggleOrientation),
+      };
+  setToolbarMeta((prev) =>
+        prev.hasStreamToolbar === nextMeta.hasStreamToolbar
+        && prev.moreOpen === nextMeta.moreOpen
+        && prev.displayOrientation === nextMeta.displayOrientation
+        && prev.hasOrientationToggle === nextMeta.hasOrientationToggle
+          ? prev
+          : nextMeta,
+      );
+}
 }, []);
 
   const emitStoreChange = useCallback((immediate: boolean) => {
-((!syncBurstResetScheduledRef.current) ? (() => {
-      syncBurstResetScheduledRef.current = true;
-      queueMicrotask(() => {
-        syncBurstCountRef.current = 0;
-        syncBurstResetScheduledRef.current = false;
-      });
-    })() : undefined);
-return (immediate && syncBurstCountRef.current < 24) ? (() => {
-      syncBurstCountRef.current += 1;
-      notifyScheduledRef.current = false;
-      flushStoreChange();
-      return;
-    })() : (notifyScheduledRef.current) ? (() => { return; })() : (() => {
+if ((!syncBurstResetScheduledRef.current)) {
+  syncBurstResetScheduledRef.current = true;
+  queueMicrotask(() => {
+    syncBurstCountRef.current = 0;
+    syncBurstResetScheduledRef.current = false;
+  });
+}
+if ((immediate && syncBurstCountRef.current < 24)) {
+  syncBurstCountRef.current += 1;
+  notifyScheduledRef.current = false;
+  flushStoreChange();
+  return;
+}
+if ((notifyScheduledRef.current)) return undefined;
 notifyScheduledRef.current = true;
 queueMicrotask(flushStoreChange);
-})();
 }, [flushStoreChange]);
 
   const setToolbar = useCallback<Register<Toolbar>>((update) => {
 const prev = toolbarRef.current;
 const next = typeof update === 'function' ? update(prev) : update;
-return (Object.is(next, prev)) ? (() => { return; })() : (() => {
+if ((Object.is(next, prev))) return undefined;
 toolbarRef.current = next;
 emitStoreChange(true);
-})();
 }, [emitStoreChange]);
 
   const setDock = useCallback<Register<Dock>>((update) => {
 const prev = dockRef.current;
 const next = typeof update === 'function' ? update(prev) : update;
-return (Object.is(next, prev)) ? (() => { return; })() : (() => {
+if ((Object.is(next, prev))) return undefined;
 dockRef.current = next;
 emitStoreChange(true);
-})();
 }, [emitStoreChange]);
 
   const hasStreamToolbar = toolbarMeta.hasStreamToolbar;
@@ -220,19 +218,6 @@ const RECOVERABLE_FOCUS_REASONS = new Set([
   'window_focus_failed',
 ]);
 
-// @table:decisions object=RemoteWindowOverlay module=workspace-controls
-const WORKSPACE_FOCUS_ERROR_ACTION_ROWS = [
-  { recoverable: true, reason: 'stream_not_found', action: 'recover-stream' },
-  { recoverable: true, reason: 'workspace_membership_requires_start_v2', action: 'recover-stream' },
-  { recoverable: true, reason: 'display_switch_requires_start_v2', action: 'recover-stream' },
-  { recoverable: true, reason: 'workspace_action_denied', action: 'recover-stream' },
-  { recoverable: true, reason: 'workspace_placement_pending', action: 'recover-stream' },
-  { recoverable: true, reason: 'workspace_focus_failed', action: 'recover-stream' },
-  { recoverable: true, reason: 'window_focus_failed', action: 'recover-stream' },
-  { recoverable: true, reason: 'focus_timeout', action: 'recover-stream' },
-  { recoverable: true, reason: 'transport_not_ready', action: 'recover-stream' },
-  { recoverable: false, reason: null, action: 'report-error' },
-] as const;
 
 export function decideWorkspaceFocusErrorAction(error: unknown): 'recover-stream' | 'report-error' {
   const rawReason = typeof error === 'object' && error !== null && 'focusSwitchReason' in error
@@ -281,72 +266,62 @@ export function useWorkspaceFocus(facts: FocusFacts & {
   const latest = useRef({ target, update, onRecoverStream, workspaceSlotId: facts.workspaceSlotId });
   useLayoutEffect(() => { latest.current = { target, update, onRecoverStream, workspaceSlotId: facts.workspaceSlotId }; });
   const setFocus = facts.setFocus;
-  useLayoutEffect(() => {
-return (!owner || !identity.selected || !session) ? (() => { return; })() : (() => {
+  useLayoutEffect(() => (!owner || !identity.selected || !session) ? undefined : (() => {
 const streamId = identity.selected;
 let revision = 0;
 const registration = { session, restore: () => {
       const request = ++revision;
       setReceipt(undefined);
       const { target, update } = latest.current;
-      void (async () => {
-return (!target || !/^[1-9]\d*$/.test(target.videoTarget.windowId)) ? (() => { throw new Error('无法确认窗口编号'); })() : (async () => {
+      void (async () => (!target || !/^[1-9]\d*$/.test(target.videoTarget.windowId)) ? (() => { throw new Error('无法确认窗口编号'); })() : (async () => {
 const result = update?.(session, streamId, target, request, true);
-return (!result) ? (() => { throw new Error('当前连接不支持窗口焦点确认'); })() : (async () => {
+if ((!result)) throw new Error('当前连接不支持窗口焦点确认');
+return (async () => {
 await result;
 })();
-})();
-})().then(() => {
-return (owner.current !== registration || request !== revision) ? (() => { return; })() : (() => {
+})())().then(() => (owner.current !== registration || request !== revision) ? undefined : (() => {
 const slotId = latest.current.workspaceSlotId;
-((target) ? (() => { setFocus(current => {
-const receiptMatches = Boolean(
-            slotId
-            && current.workspaceReceipt?.slotId === slotId
-            && current.workspaceReceipt.sessionId === session
-            && current.workspaceReceipt.streamId === streamId,
-          );
-return (!receiptMatches) ? (() => { return current; })() : (() => {
-const targetId = target.streamTargetId;
-const alreadyCommitted = current.phase === 'focus-committed'
-            && current.activeTargetId === targetId
-            && !current.pendingTargetId
-            && !current.unresolvedAcceptance
-            && current.focusStreamId === streamId
-            && current.workspaceReceipt?.revision === current.revision;
-return (alreadyCommitted) ? (() => { return current; })() : (() => {
-const pending = beginRemoteWindowDualStreamSwitch(current, targetId);
-return commitRemoteWindowFocusProjection(acceptRemoteWindowFocusReady(pending, {
-            targetId, streamId, revision: pending.revision,
-          }));
-})();
-})();
-}); })() : undefined);
+if ((target)) setFocus(current => {
+  const receiptMatches = Boolean(
+              slotId
+              && current.workspaceReceipt?.slotId === slotId
+              && current.workspaceReceipt.sessionId === session
+              && current.workspaceReceipt.streamId === streamId,
+            );
+    if ((!receiptMatches)) return current;
+  {
+    const targetId = target.streamTargetId;
+    const alreadyCommitted = current.phase === 'focus-committed'
+                && current.activeTargetId === targetId
+                && !current.pendingTargetId
+                && !current.unresolvedAcceptance
+                && current.focusStreamId === streamId
+                && current.workspaceReceipt?.revision === current.revision;
+        if ((alreadyCommitted)) return current;
+    {
+      const pending = beginRemoteWindowDualStreamSwitch(current, targetId);
+      return commitRemoteWindowFocusProjection(acceptRemoteWindowFocusReady(pending, {
+                  targetId, streamId, revision: pending.revision,
+                }));
+    }
+  }
+  });
 setReceipt({ identity });
-})();
-}, error => {
-return (owner.current !== registration || request !== revision) ? (() => { return; })() : (() => {
+})(), error => (owner.current !== registration || request !== revision) ? undefined : (() => {
 const recoveryTarget = latest.current.target;
-return (decideWorkspaceFocusErrorAction(error) === 'recover-stream'
+if ((decideWorkspaceFocusErrorAction(error) === 'recover-stream'
           && recoveryTarget
-          && latest.current.onRecoverStream?.(streamId, recoveryTarget)) ? (() => {
-          return;
-        })() : (() => {
+          && latest.current.onRecoverStream?.(streamId, recoveryTarget))) return undefined;
 setReceipt({ identity, error: error instanceof Error ? error.message : String(error) });
-})();
-})();
-});
+})());
     } };
 owner.current = registration;
 registration.restore();
-return () => { ((owner.current === registration) ? (() => { owner.current = null; })() : undefined); };
-})();
-}, [owner, identity, session, setFocus]);
-  useLayoutEffect(() => {
-return (!owner || !session || !stream || !decoded || grant.input || grant.request) ? (() => { return; })() : (() => {
-((owner.current?.session === session) ? (() => { owner.current.restore(); })() : undefined);
-})();
-}, [owner, session, stream, decoded]);
+return () => { if ((owner.current === registration)) { owner.current = null; } };
+})(), [owner, identity, session, setFocus]);
+  useLayoutEffect(() => (!owner || !session || !stream || !decoded || grant.input || grant.request) ? undefined : (() => {
+if ((owner.current?.session === session)) { owner.current.restore(); }
+})(), [owner, session, stream, decoded]);
   const prevResumeSignalRef = useRef({
     transportReady: facts.transportReady,
     appForegroundActive: facts.appForegroundActive,
@@ -359,12 +334,9 @@ prevResumeSignalRef.current = {
     };
 const transportBecameReady = Boolean(facts.transportReady && prev.transportReady === false);
 const appBecameForeground = Boolean(facts.appForegroundActive && prev.appForegroundActive === false);
-return (!owner || (!transportBecameReady && !appBecameForeground)) ? (() => { return; })() : (() => {
-((owner.current?.session === session
-      && ((receipt?.identity === identity && receipt.error) || (grant.request && !grant.input))) ? (() => {
-      owner.current?.restore();
-    })() : undefined);
-})();
+if ((!owner || (!transportBecameReady && !appBecameForeground))) return undefined;
+if ((owner.current?.session === session
+      && ((receipt?.identity === identity && receipt.error) || (grant.request && !grant.input)))) owner.current?.restore();
 }, [facts.appForegroundActive, facts.transportReady, grant.input, grant.request, identity, owner, receipt, session]);
   const current = receipt?.identity === identity ? receipt : undefined;
   return { ...grant, request: grant.request && !requiresFocus,
@@ -372,40 +344,29 @@ return (!owner || (!transportBecameReady && !appBecameForeground)) ? (() => { re
 }
 
 function shallowEqualProps<T extends object>(a: T | null, b: T | null): boolean {
-return (Object.is(a, b)) ? (() => { return true; })() : (!a || !b) ? (() => { return false; })() : (() => {
-const keysA = Object.keys(a) as Array<keyof T>;
-const keysB = Object.keys(b) as Array<keyof T>;
-return (keysA.length !== keysB.length) ? (() => { return false; })() : (() => {
-for (const key of keysA) {
-    for (let __policyOnce6 = (!Object.prototype.hasOwnProperty.call(b, key) || !Object.is(a[key], b[key])) ? 1 : 0; __policyOnce6-- > 0;) {
-      return false;
-    }
-  }
-return true;
-})();
-})();
+if ((Object.is(a, b))) return true;
+if ((!a || !b)) return false;
+{
+  const keysA = Object.keys(a) as Array<keyof T>;
+  const keysB = Object.keys(b) as Array<keyof T>;
+    if ((keysA.length !== keysB.length)) return false;
+  for (const key of keysA) for (let __policyOnce6 = (!Object.prototype.hasOwnProperty.call(b, key) || !Object.is(a[key], b[key])) ? 1 : 0; __policyOnce6-- > 0;) return false;
+  return true;
+}
 }
 
 // Registrations have no DOM. An old pane's cleanup can only revoke its own snapshot.
 function useRegistration<T extends object>(register: Register<T> | null, props: T) {
   const registeredRef = useRef<T | null>(null);
-  useLayoutEffect(() => {
-return (!register) ? (() => { return; })() : (shallowEqualProps(registeredRef.current, props)) ? (() => { return; })() : (() => {
+  useLayoutEffect(() => (!register) ? undefined : (shallowEqualProps(registeredRef.current, props)) ? undefined : (() => {
 registeredRef.current = props;
 register(props);
-})();
-});
-  useLayoutEffect(() => {
-return (!register) ? (() => { return; })() : (() => {
-return () => {
+})());
+  useLayoutEffect(() => (!register) ? undefined : (() => {
       const owned = registeredRef.current;
       registeredRef.current = null;
-      ((owned) ? (() => {
-        register((current) => (current === owned ? null : current));
-      })() : undefined);
-    };
-})();
-}, [register]);
+            if ((owned)) register((current) => (current === owned ? null : current));
+    }), [register]);
 }
 export function WorkspaceToolbarBinding(props: Toolbar) {
   useRegistration(useContext(ToolbarRegistration), props);
@@ -416,12 +377,6 @@ export function WorkspaceDockBinding(props: Dock) {
   return null;
 }
 
-// @table:decisions object=WorkspaceBack module=workspace-controls
-const WORKSPACE_BACK = [
-  { editing: true, corner: null, action: 'editor' },
-  { editing: false, corner: true, action: 'dismiss' },
-  { editing: false, corner: false, action: 'exit' },
-] as const;
 
 export function decideWorkspaceBack(editing: boolean, corner: boolean) {
   return decideWorkspaceExact(WORKSPACE_BACK, { editing, corner }).action;
@@ -451,31 +406,33 @@ const layer = root.current;
 const header = layer?.parentElement?.querySelector<HTMLElement>('.workspace-header');
 setHost?.(header?.querySelector<HTMLDivElement>('.workspace-stream-status') ?? null);
 const strip = header?.querySelector<HTMLElement>('.workspace-strip');
-return (!layer || !header || !strip) ? (() => { return; })() : (() => {
-header.toggleAttribute('data-stream-corners', hasToolbar);
-const sync = () => layer.style.setProperty('--workspace-strip-top',
-      Math.max(0, strip.getBoundingClientRect().top - layer.getBoundingClientRect().top) + 'px');
-sync();
-const observer = new ResizeObserver(sync);
-observer.observe(header);
-observer.observe(strip);
-observer.observe(layer);
-return () => {
-      observer.disconnect();
-      header.removeAttribute('data-stream-corners');
-      layer.style.removeProperty('--workspace-strip-top');
-    };
-})();
+if ((!layer || !header || !strip)) return undefined;
+{
+  header.toggleAttribute('data-stream-corners', hasToolbar);
+  const sync = () => layer.style.setProperty('--workspace-strip-top',
+        Math.max(0, strip.getBoundingClientRect().top - layer.getBoundingClientRect().top) + 'px');
+  sync();
+  const observer = new ResizeObserver(sync);
+  observer.observe(header);
+  observer.observe(strip);
+  observer.observe(layer);
+  return () => {
+        observer.disconnect();
+        header.removeAttribute('data-stream-corners');
+        layer.style.removeProperty('--workspace-strip-top');
+      };
+}
 }, [blocked, controls?.onLayout, setHost, hasToolbar]);
-return (!controls) ? (() => { return null; })() : (() => {
-const { toolbar, dock } = snapshot;
-const { onLayout } = controls;
-return <div ref={root} data-workspace-controls="" hidden={blocked} inert={blocked}>
-    {!blocked && !hideToolbar && toolbar && <RemoteWindowLockedToolbar {...toolbar} inWorkspaceHeader={Boolean(host)}
-      onToggleCorner={corner => corner === 'layout' ? onLayout() : toolbar.onToggleCorner?.(corner)} />}
-    {!blocked && dock && <RemoteWindowBottomDocks {...dock} workspace />}
-  </div>;
-})();
+if ((!controls)) return null;
+{
+  const { toolbar, dock } = snapshot;
+  const { onLayout } = controls;
+  return <div ref={root} data-workspace-controls="" hidden={blocked} inert={blocked}>
+      {!blocked && !hideToolbar && toolbar && <RemoteWindowLockedToolbar {...toolbar} inWorkspaceHeader={Boolean(host)}
+        onToggleCorner={corner => corner === 'layout' ? onLayout() : toolbar.onToggleCorner?.(corner)} />}
+      {!blocked && dock && <RemoteWindowBottomDocks {...dock} workspace />}
+    </div>;
+}
 }
 
 interface FocusFacts {
@@ -512,3 +469,5 @@ export const WORKSPACE_FOCUS_RULES: readonly WorkspaceFocusRule[] = [
 export function decideWorkspaceFocus(facts: FocusFacts) {
   return decideWorkspaceFocusTable<WorkspaceFocusRule>(WORKSPACE_FOCUS_RULES, facts).plan;
 }
+
+export { WORKSPACE_FOCUS_ERROR_ACTION_ROWS, WORKSPACE_BACK };

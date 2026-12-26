@@ -1,4 +1,3 @@
-// @policy-table
 import { getBrowserStorage, type BrowserStorageLike } from './browser-storage';
 
 // 客户端本地「最近成功连接过哪些 daemon」的记忆。
@@ -18,36 +17,26 @@ export function readRecentRelayHostConnections(
   now: number = Date.now(),
 ): Map<string, number> {
 const result = new Map<string, number>();
-return (!storage) ? (() => {
-    return result;
-  })() : (() => {
+if ((!storage)) return result;
 let raw: string | null = null;
 try {
     raw = storage.getItem(RECENT_RELAY_HOST_CONNECTION_STORAGE_KEY);
   } catch {
     return result;
   }
-return (!raw) ? (() => {
-    return result;
-  })() : (() => {
+if ((!raw)) return result;
 try {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     __policyT1: for (const [hostId, timestamp] of Object.entries(parsed)) {
-      for (let __policyOnce1 = (typeof timestamp !== 'number' || !Number.isFinite(timestamp)) ? 1 : 0; __policyOnce1-- > 0;) {
-        continue __policyT1;
-      }
+      if ((typeof timestamp !== 'number' || !Number.isFinite(timestamp))) continue __policyT1;
       const liveTimestamp = timestamp as number;
-      for (let __policyOnce2 = (now - liveTimestamp > RECENT_RELAY_HOST_CONNECTION_WINDOW_MS) ? 1 : 0; __policyOnce2-- > 0;) {
-        continue __policyT1;
-      }
+      if ((now - liveTimestamp > RECENT_RELAY_HOST_CONNECTION_WINDOW_MS)) continue __policyT1;
       result.set(hostId, liveTimestamp);
     }
   } catch {
     // 数据损坏时按空处理，不影响判活
   }
 return result;
-})();
-})();
 }
 
 export function rememberRelayHostConnection(
@@ -56,9 +45,7 @@ export function rememberRelayHostConnection(
   now: number = Date.now(),
 ): void {
 const normalized = daemonHostId?.trim();
-return (!storage || !normalized) ? (() => {
-    return;
-  })() : (() => {
+if ((!storage || !normalized)) return undefined;
 const connections = readRecentRelayHostConnections(storage, now);
 connections.set(normalized, now);
 try {
@@ -69,7 +56,7 @@ try {
   } catch {
     // 配额满 / 隐私模式写失败时静默——判活退化为仅依赖目录新鲜度
   }
-})();
+return undefined;
 }
 
 export function isRelayHostRecentlyConnected(
@@ -78,9 +65,5 @@ export function isRelayHostRecentlyConnected(
   now: number = Date.now(),
 ): boolean {
 const normalized = daemonHostId?.trim();
-return (!normalized) ? (() => {
-    return false;
-  })() : (() => {
-return readRecentRelayHostConnections(storage, now).has(normalized);
-})();
+return (!normalized) ? (false) : (readRecentRelayHostConnections(storage, now).has(normalized));
 }

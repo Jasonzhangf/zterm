@@ -1,4 +1,3 @@
-// @policy-table
 import {
   isBridgeAuthFailure,
   applyBufferSyncToSessionBuffer,
@@ -131,15 +130,11 @@ export function createWindowsSessionControl(): WindowsSessionControl {
     refresh: (target) => run(() => fetchTmuxSessions(normalizeControlTarget(target))),
     create: (target, sessionName) => {
 const normalized = normalizeWindowsNewSessionName(sessionName);
-return (!normalized) ? (() => { return Promise.reject(new Error('Session name is required')); })() : (() => {
-return run(() => createTmuxSession(normalizeControlTarget(target), normalized));
-})();
+return (!normalized) ? (Promise.reject(new Error('Session name is required'))) : (run(() => createTmuxSession(normalizeControlTarget(target), normalized)));
 },
     close: (target, sessionName) => {
 const normalized = normalizeWindowsNewSessionName(sessionName);
-return (!normalized) ? (() => { return Promise.reject(new Error('Session name is required')); })() : (() => {
-return run(() => killTmuxSession(normalizeControlTarget(target), normalized));
-})();
+return (!normalized) ? (Promise.reject(new Error('Session name is required'))) : (run(() => killTmuxSession(normalizeControlTarget(target), normalized)));
 },
   };
 }
@@ -160,14 +155,14 @@ export function createWindowsTerminalSession(): WindowsTerminalSession {
     emit();
   };
   const clearTimers = () => {
-    ((heartbeatTimer !== null) ? (() => {
+        if ((heartbeatTimer !== null)) {
       clearInterval(heartbeatTimer);
       heartbeatTimer = null;
-    })() : undefined);
-    ((reconnectTimer !== null) ? (() => {
+    }
+        if ((reconnectTimer !== null)) {
       clearTimeout(reconnectTimer);
       reconnectTimer = null;
-    })() : undefined);
+    }
   };
   const disconnect = () => {
     lastTarget = null;
@@ -177,27 +172,27 @@ export function createWindowsTerminalSession(): WindowsTerminalSession {
     clearTimers();
     const current = socket;
     socket = null;
-    ((current && current.readyState < WebSocket.CLOSING) ? (() => { current.close(1000, 'windows shell disconnect'); })() : undefined);
+        if ((current && current.readyState < WebSocket.CLOSING)) current.close(1000, 'windows shell disconnect');
     snapshot = { status: 'idle', error: '', sessionId: '', buffer: emptyBuffer() };
     emit();
   };
   const handleMessage = (message: BridgeServerMessage) => {
-return (message.type !== 'buffer-sync') ? (() => { return; })() : (() => {
+if ((message.type !== 'buffer-sync')) return undefined;
 update({ buffer: applyBufferSyncToSessionBuffer(snapshot.buffer, message.payload, CACHE_LINES), lastRequestKey: undefined });
-})();
+return undefined;
 };
 
   const connectInternal = (target: WindowsTerminalTarget, isReconnect: boolean) => {
       lastTarget = target;
-      ((!isReconnect) ? (() => {
+            if ((!isReconnect)) {
         identity = undefined;
         reconnectAttempts = 0;
-      })() : undefined);
+      }
       const currentGeneration = ++generation;
       clearTimers();
       const previous = socket;
       socket = null;
-      ((previous && previous.readyState < WebSocket.CLOSING) ? (() => { previous.close(1000, 'windows shell disconnect'); })() : undefined);
+            if ((previous && previous.readyState < WebSocket.CLOSING)) previous.close(1000, 'windows shell disconnect');
       update({ status: 'connecting' });
       const openRequestId = crypto.randomUUID();
       let terminalRejected = false;
@@ -212,58 +207,53 @@ update({ buffer: applyBufferSyncToSessionBuffer(snapshot.buffer, message.payload
         rows: 24,
       }, {
         onConnected: ({ sessionId }) => {
-return (generation !== currentGeneration) ? (() => { return; })() : (() => {
+if ((generation !== currentGeneration)) return undefined;
 reconnectAttempts = 0;
 update({ status: 'connected', error: '', sessionId });
 connectionSocket.send(JSON.stringify({ type: 'buffer-head-request' }));
 heartbeatTimer = setInterval(() => {
-return (generation !== currentGeneration || connectionSocket.readyState !== WebSocket.OPEN) ? (() => {
-              return;
-            })() : (() => {
+if ((generation !== currentGeneration || connectionSocket.readyState !== WebSocket.OPEN)) return undefined;
 connectionSocket.send(JSON.stringify({ type: 'ping' }));
-})();
+return undefined;
 }, WIN_HEARTBEAT_INTERVAL_MS);
-})();
+return undefined;
 },
         onMessage: (message) => {
-          ((generation === currentGeneration) ? (() => { handleMessage(message); })() : undefined);
+                    if ((generation === currentGeneration)) handleMessage(message);
         },
         onError: (message, code) => {
-return (generation !== currentGeneration || terminalRejected) ? (() => { return; })() : (() => {
+if ((generation !== currentGeneration || terminalRejected)) return undefined;
 terminalRejected = code === 'session_catalog_failed' || code === 'session_identity_mismatch';
 update({ status: 'error', error: message });
-})();
+return undefined;
 },
         onClosed: (reason) => {
-return (generation !== currentGeneration) ? (() => { return; })() : (() => {
+if ((generation !== currentGeneration)) return undefined;
 clearTimers();
-return (terminalRejected) ? (() => { return; })() : (() => {
-((snapshot.status !== 'idle') ? (() => {
-            update({ status: 'error', error: reason });
-          })() : undefined);
+if ((terminalRejected)) return undefined;
+if ((snapshot.status !== 'idle')) update({ status: 'error', error: reason });
 const isAuthClose = isBridgeAuthFailure(reason);
-((!isAuthClose && lastTarget && reconnectAttempts < WIN_MAX_RECONNECT_ATTEMPTS) ? (() => {
-            const delay = Math.min(
-              WIN_RECONNECT_BACKOFF_BASE_MS * (1 << reconnectAttempts),
-              WIN_RECONNECT_BACKOFF_MAX_MS,
-            );
-            reconnectAttempts += 1;
-            const retryTarget = lastTarget;
-            reconnectTimer = setTimeout(() => {
-reconnectTimer = null;
-return (generation !== currentGeneration || !lastTarget) ? (() => { return; })() : (() => {
-connectInternal(retryTarget, true);
-})();
-}, delay);
-          })() : undefined);
-})();
-})();
+if ((!isAuthClose && lastTarget && reconnectAttempts < WIN_MAX_RECONNECT_ATTEMPTS)) {
+              const delay = Math.min(
+                WIN_RECONNECT_BACKOFF_BASE_MS * (1 << reconnectAttempts),
+                WIN_RECONNECT_BACKOFF_MAX_MS,
+              );
+              reconnectAttempts += 1;
+              const retryTarget = lastTarget;
+              reconnectTimer = setTimeout(() => {
+  reconnectTimer = null;
+    if ((generation !== currentGeneration || !lastTarget)) return undefined;
+    connectInternal(retryTarget, true);
+  return undefined;
+  }, delay);
+}
+return undefined;
 },
       }, {
         existingSession: {
           identity,
           onResolved: (resolved) => {
-            ((generation === currentGeneration) ? (() => { identity = resolved; })() : undefined);
+                        if ((generation === currentGeneration)) identity = resolved;
           },
         },
       });
@@ -281,17 +271,17 @@ connectInternal(retryTarget, true);
     },
     disconnect,
     sendInput: (data) => {
-return (snapshot.status !== 'connected' || !socket || socket.readyState !== WebSocket.OPEN) ? (() => { return false; })() : (() => {
+if ((snapshot.status !== 'connected' || !socket || socket.readyState !== WebSocket.OPEN)) return false;
 socket.send(JSON.stringify({ type: 'input', payload: data }));
 return true;
-})();
 },
     requestVisibleRange: ({ startIndex, endIndex }) => {
-return (!socket || socket.readyState !== WebSocket.OPEN) ? (() => { return false; })() : (!canRequestWindowsVisibleRange(snapshot)) ? (() => { return false; })() : (() => {
+if ((!socket || socket.readyState !== WebSocket.OPEN)) return false;
+if ((!canRequestWindowsVisibleRange(snapshot))) return false;
 const requestStartIndex = Math.max(0, Math.floor(startIndex ?? snapshot.buffer.startIndex));
 const requestEndIndex = Math.max(requestStartIndex, Math.floor(endIndex ?? snapshot.buffer.endIndex));
 const requestKey = visibleRangeRequestKey(snapshot, requestStartIndex, requestEndIndex);
-return (snapshot.lastRequestKey === requestKey) ? (() => { return false; })() : (() => {
+if ((snapshot.lastRequestKey === requestKey)) return false;
 update({ lastRequestKey: requestKey });
 socket.send(JSON.stringify({
         type: 'buffer-sync-request',
@@ -305,8 +295,6 @@ socket.send(JSON.stringify({
         },
       }));
 return true;
-})();
-})();
 },
     dispose: () => {
       disconnect();

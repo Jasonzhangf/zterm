@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useRef, useState } from 'react';
 import {
   RemoteAudioPlaybackController,
@@ -61,35 +61,33 @@ export function useRemoteWindowHostAudio({
     })() : ((cmd === 'start' || routeChangedWhileActive) && activeSessionId && sendStageControl) ? (() => {
       hostRemoteAudioActiveRef.current = true;
       lastRouteModeRef.current = routeMode;
-      ((!win.__ztermRemoteAudioPlayer) ? (() => {
-        win.__ztermRemoteAudioPlayer = new RemoteAudioPlaybackController();
-      })() : undefined);
+      if (!win.__ztermRemoteAudioPlayer) win.__ztermRemoteAudioPlayer = new RemoteAudioPlaybackController();
       win.__ztermRemoteAudioPlayer.unlock(24000);
       sendStageControl(activeSessionId, 'remote-audio-start', startPayload);
-    })() : (() => { ((cmd === 'stop' && activeSessionId && sendStageControl) ? (() => {
-      hostRemoteAudioActiveRef.current = false;
-      lastRouteModeRef.current = null;
-      sendStageControl(activeSessionId, 'remote-audio-stop', {});
-      win.__ztermRemoteAudioPlayer?.dispose();
-      win.__ztermRemoteAudioPlayer = undefined;
-    })() : (() => { ((!canStreamAudio && hostRemoteAudioActiveRef.current) ? (() => {
-      hostRemoteAudioActiveRef.current = false;
-      lastRouteModeRef.current = null;
-      ((activeSessionId && sendStageControl) ? (() => {
+    })() : (() => {
+      if (cmd === 'stop' && activeSessionId && sendStageControl) {
+        hostRemoteAudioActiveRef.current = false;
+        lastRouteModeRef.current = null;
         sendStageControl(activeSessionId, 'remote-audio-stop', {});
-      })() : undefined);
-      win.__ztermRemoteAudioPlayer?.dispose();
-      win.__ztermRemoteAudioPlayer = undefined;
-    })() : undefined); })()); })());
+        win.__ztermRemoteAudioPlayer?.dispose();
+        win.__ztermRemoteAudioPlayer = undefined;
+      } else if (!canStreamAudio && hostRemoteAudioActiveRef.current) {
+        hostRemoteAudioActiveRef.current = false;
+        lastRouteModeRef.current = null;
+        if (activeSessionId && sendStageControl) sendStageControl(activeSessionId, 'remote-audio-stop', {});
+        win.__ztermRemoteAudioPlayer?.dispose();
+        win.__ztermRemoteAudioPlayer = undefined;
+      }
+    })());
   }, [activeSessionId, activeStreamReady, autoRemoteAudio, inputAuthorized, routeMode, sendStageControl]);
 
   useEffect(() => () => {
-    ((hostRemoteAudioActiveRef.current) ? (() => {
+    if (hostRemoteAudioActiveRef.current) {
       hostRemoteAudioActiveRef.current = false;
       lastRouteModeRef.current = null;
       const win = window as unknown as { __ztermRemoteAudioPlayer?: RemoteAudioPlaybackController };
       win.__ztermRemoteAudioPlayer?.dispose();
       win.__ztermRemoteAudioPlayer = undefined;
-    })() : undefined);
+    }
   }, []);
 }

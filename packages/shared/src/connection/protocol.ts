@@ -1,4 +1,3 @@
-// @policy-table
 import type {
   BufferHeadPayload,
   BufferSyncRequestPayload,
@@ -70,6 +69,7 @@ import type {
 } from './remote-window-protocol';
 
 export * from './file-transfer-protocol';
+export * from './file-transfer-http-stream';
 import type {
   TerminalReliableInputPayload,
   TerminalInputAckPayload,
@@ -551,9 +551,7 @@ function hasFiniteNumber(value: unknown) {
 function isTargetTransferMessage(value: unknown): value is TerminalMuxTargetTransferMessage {
 return (!isRecord(value) || typeof value.type !== 'string'
     || !Object.prototype.hasOwnProperty.call(TARGET_TRANSFER_PAYLOAD_VALIDATORS, value.type)
-    || !isRecord(value.payload) || !asNonEmptyString(value.payload.requestId)) ? (() => { return false; })() : (() => {
-return TARGET_TRANSFER_PAYLOAD_VALIDATORS[value.type as TerminalMuxTargetTransferMessage['type']](value.payload);
-})();
+    || !isRecord(value.payload) || !asNonEmptyString(value.payload.requestId)) ? (false) : (TARGET_TRANSFER_PAYLOAD_VALIDATORS[value.type as TerminalMuxTargetTransferMessage['type']](value.payload));
 }
 
 export function isTerminalBackendKind(value: unknown): value is TerminalBackendKind {
@@ -591,13 +589,7 @@ export const TERMINAL_SNAPSHOT_RESULT_VALIDATOR_TABLE = Object.freeze(
 );
 
 function isTerminalSnapshotResultPayload(value: unknown): value is TerminalSnapshotResultPayload {
-return (!isRecord(value) || typeof value.status !== 'string') ? (() => {
-    return false;
-  })() : (!Object.prototype.hasOwnProperty.call(TERMINAL_SNAPSHOT_RESULT_VALIDATOR_TABLE, value.status)) ? (() => {
-    return false;
-  })() : (() => {
-return TERMINAL_SNAPSHOT_RESULT_VALIDATOR_TABLE[value.status as TerminalSnapshotResultStatus](value);
-})();
+return (!isRecord(value) || typeof value.status !== 'string') ? (false) : (!Object.prototype.hasOwnProperty.call(TERMINAL_SNAPSHOT_RESULT_VALIDATOR_TABLE, value.status)) ? (false) : (TERMINAL_SNAPSHOT_RESULT_VALIDATOR_TABLE[value.status as TerminalSnapshotResultStatus](value));
 }
 
 export function isTerminalMuxTargetClientMessageType(type: string): type is TerminalMuxTargetClientMessageType {
@@ -638,11 +630,7 @@ export const TERMINAL_MUX_CLIENT_MESSAGE_CLASSIFIER_TABLE: ReadonlyArray<{
 export function classifyTerminalMuxClientMessage(
   message: Pick<BridgeClientMessage, 'type'>,
 ): TerminalMuxClientMessageClass {
-  for (const rule of TERMINAL_MUX_CLIENT_MESSAGE_CLASSIFIER_TABLE) {
-    for (let __policyOnce1 = (rule.matches(message.type)) ? 1 : 0; __policyOnce1-- > 0;) {
-      return rule.kind;
-    }
-  }
+  for (const rule of TERMINAL_MUX_CLIENT_MESSAGE_CLASSIFIER_TABLE) if ((rule.matches(message.type))) return rule.kind;
   return 'invalid';
 }
 
@@ -685,21 +673,17 @@ export function isTerminalMuxBulkMessageType(type: string): type is TerminalMuxB
 export function classifyTerminalMuxClientFrameLane(
   frame: Pick<TerminalMuxClientFrame, 'type'> & { payload?: unknown },
 ): TerminalTransportLane {
-return (frame.type === 'mux-channel-binary') ? (() => {
-    return 'bulk' as TerminalTransportLane;
-  })() : (frame.type === 'mux-channel-message' || frame.type === 'mux-target-message') ? (() => {
-    const inner = (frame.payload as { message?: { type?: string } } | undefined)?.message;
-    return inner && isTerminalMuxBulkMessageType(inner.type ?? '') ? 'bulk' : 'control';
-  })() : (() => {
+if ((frame.type === 'mux-channel-binary')) return 'bulk' as TerminalTransportLane;
+if ((frame.type === 'mux-channel-message' || frame.type === 'mux-target-message')) {
+const inner = (frame.payload as { message?: { type?: string } } | undefined)?.message;
+return inner && isTerminalMuxBulkMessageType(inner.type ?? '') ? 'bulk' : 'control';
+}
 return 'control' as TerminalTransportLane;
-})();
 }
 
 export function buildTerminalMuxHello(clientInstanceId: string, deviceId?: string): TerminalMuxClientFrame {
 const normalizedClientInstanceId = asNonEmptyString(clientInstanceId);
-return (!normalizedClientInstanceId) ? (() => {
-    throw new Error('terminal mux clientInstanceId is required');
-  })() : (() => {
+if ((!normalizedClientInstanceId)) throw new Error('terminal mux clientInstanceId is required');
 const normalizedDeviceId = asNonEmptyString(deviceId);
 return {
     type: 'mux-hello',
@@ -709,18 +693,15 @@ return {
       ...(normalizedDeviceId ? { deviceId: normalizedDeviceId } : {}),
     },
   };
-})();
 }
 
 export function buildTerminalMuxTargetMessage(
   message: TerminalMuxTargetClientMessage,
   requestId?: string,
 ): TerminalMuxClientFrame {
-return (classifyTerminalMuxClientMessage(message) !== 'target'
+if ((classifyTerminalMuxClientMessage(message) !== 'target'
   && !isTargetTransferMessage(message)
-  && message.type !== 'remote-window-targets-request') ? (() => {
-    throw new Error(`terminal mux target message cannot carry ${message.type}`);
-  })() : (() => {
+  && message.type !== 'remote-window-targets-request')) throw new Error(`terminal mux target message cannot carry ${message.type}`);
 const normalizedRequestId = asNonEmptyString(requestId);
 return {
     type: 'mux-target-message',
@@ -729,7 +710,6 @@ return {
       message,
     },
   };
-})();
 }
 
 export function buildTerminalMuxChannelOpen(
@@ -737,11 +717,8 @@ export function buildTerminalMuxChannelOpen(
 ): TerminalMuxClientFrame {
 const channelId = asNonEmptyString(payload.channelId);
 const sessionName = asNonEmptyString(payload.sessionName);
-return (!channelId) ? (() => {
-    throw new Error('terminal mux channelId is required');
-  })() : (!sessionName) ? (() => {
-    throw new Error('terminal mux sessionName is required');
-  })() : (() => {
+if ((!channelId)) throw new Error('terminal mux channelId is required');
+if ((!sessionName)) throw new Error('terminal mux sessionName is required');
 return {
     type: 'mux-channel-open',
     payload: {
@@ -750,7 +727,6 @@ return {
       sessionName,
     },
   };
-})();
 }
 
 export function buildTerminalMuxChannelMessage(
@@ -758,9 +734,8 @@ export function buildTerminalMuxChannelMessage(
   message: TerminalMuxChannelClientMessage,
 ): TerminalMuxClientFrame {
 const normalizedChannelId = asNonEmptyString(channelId);
-return (!normalizedChannelId) ? (() => {
-    throw new Error('terminal mux channelId is required');
-  })() : (!isTerminalMuxChannelClientMessage(message)) ? (() => {
+if ((!normalizedChannelId)) throw new Error('terminal mux channelId is required');
+if ((!isTerminalMuxChannelClientMessage(message))) {
 const invalidMessage: unknown = message;
 const invalidType = isRecord(invalidMessage) && typeof invalidMessage.type === 'string'
       ? invalidMessage.type
@@ -768,12 +743,9 @@ const invalidType = isRecord(invalidMessage) && typeof invalidMessage.type === '
 const lane = invalidType === '<missing>'
       ? 'invalid'
       : classifyTerminalMuxClientMessage(invalidMessage as Pick<BridgeClientMessage, 'type'>);
-return (lane !== 'invalid') ? (() => {
-      throw new Error(`terminal mux channel message cannot carry ${invalidType}`);
-    })() : (() => {
+if ((lane !== 'invalid')) throw new Error(`terminal mux channel message cannot carry ${invalidType}`);
 throw new Error(`terminal mux channel message type ${invalidType} is not registered`);
-})();
-})() : (() => {
+}
 return {
     type: 'mux-channel-message',
     payload: {
@@ -781,7 +753,6 @@ return {
       message,
     },
   };
-})();
 }
 
 export function buildTerminalMuxChannelBinary(
@@ -789,11 +760,8 @@ export function buildTerminalMuxChannelBinary(
   dataBase64: string,
 ): TerminalMuxClientFrame {
 const normalizedChannelId = asNonEmptyString(channelId);
-return (!normalizedChannelId) ? (() => {
-    throw new Error('terminal mux channelId is required');
-  })() : (typeof dataBase64 !== 'string') ? (() => {
-    throw new Error('terminal mux channel binary dataBase64 is required');
-  })() : (() => {
+if ((!normalizedChannelId)) throw new Error('terminal mux channelId is required');
+if ((typeof dataBase64 !== 'string')) throw new Error('terminal mux channel binary dataBase64 is required');
 return {
     type: 'mux-channel-binary',
     payload: {
@@ -801,18 +769,14 @@ return {
       dataBase64,
     },
   };
-})();
 }
 
 export function buildTerminalMuxPing(sentAt: number): TerminalMuxClientFrame {
-return (!Number.isSafeInteger(sentAt) || sentAt < 0) ? (() => {
-    throw new Error('terminal mux ping sentAt must be a non-negative safe integer');
-  })() : (() => {
+if ((!Number.isSafeInteger(sentAt) || sentAt < 0)) throw new Error('terminal mux ping sentAt must be a non-negative safe integer');
 return {
     type: 'mux-ping',
     payload: { sentAt },
   };
-})();
 }
 
 type TerminalMuxClientFrameValidatorTable = {
@@ -853,13 +817,7 @@ export const TERMINAL_MUX_CLIENT_FRAME_VALIDATOR_TABLE: TerminalMuxClientFrameVa
   Object.freeze(RAW_TERMINAL_MUX_CLIENT_FRAME_VALIDATOR_TABLE);
 
 export function isTerminalMuxClientFrame(value: unknown): value is TerminalMuxClientFrame {
-return (!isRecord(value) || typeof value.type !== 'string' || !isRecord(value.payload)) ? (() => {
-    return false;
-  })() : (!Object.prototype.hasOwnProperty.call(TERMINAL_MUX_CLIENT_FRAME_VALIDATOR_TABLE, value.type)) ? (() => {
-    return false;
-  })() : (() => {
-return TERMINAL_MUX_CLIENT_FRAME_VALIDATOR_TABLE[value.type as TerminalMuxClientFrame['type']](value.payload);
-})();
+return (!isRecord(value) || typeof value.type !== 'string' || !isRecord(value.payload)) ? (false) : (!Object.prototype.hasOwnProperty.call(TERMINAL_MUX_CLIENT_FRAME_VALIDATOR_TABLE, value.type)) ? (false) : (TERMINAL_MUX_CLIENT_FRAME_VALIDATOR_TABLE[value.type as TerminalMuxClientFrame['type']](value.payload));
 }
 
 type TerminalMuxServerFrameValidatorTable = {
@@ -901,11 +859,5 @@ export const TERMINAL_MUX_SERVER_FRAME_VALIDATOR_TABLE: TerminalMuxServerFrameVa
   Object.freeze(RAW_TERMINAL_MUX_SERVER_FRAME_VALIDATOR_TABLE);
 
 export function isTerminalMuxServerFrame(value: unknown): value is TerminalMuxServerFrame {
-return (!isRecord(value) || typeof value.type !== 'string' || !isRecord(value.payload)) ? (() => {
-    return false;
-  })() : (!Object.prototype.hasOwnProperty.call(TERMINAL_MUX_SERVER_FRAME_VALIDATOR_TABLE, value.type)) ? (() => {
-    return false;
-  })() : (() => {
-return TERMINAL_MUX_SERVER_FRAME_VALIDATOR_TABLE[value.type as TerminalMuxServerFrame['type']](value.payload);
-})();
+return (!isRecord(value) || typeof value.type !== 'string' || !isRecord(value.payload)) ? (false) : (!Object.prototype.hasOwnProperty.call(TERMINAL_MUX_SERVER_FRAME_VALIDATOR_TABLE, value.type)) ? (false) : (TERMINAL_MUX_SERVER_FRAME_VALIDATOR_TABLE[value.type as TerminalMuxServerFrame['type']](value.payload));
 }

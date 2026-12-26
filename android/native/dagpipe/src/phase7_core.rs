@@ -1,11 +1,12 @@
 //! DAGpipe Phase 7 compile-time 4-slot `#[compile_chips(typed)]` circuits for
+//! Circuits expand to `#[compile_chips(typed)]` + `StaticChain::bind_chips` via `zterm_chip_wrapper` macros.
 //! release promotion, client update lifecycle, and observability/debug sampling.
 //! Zero dynamic JSON-DOM `Runtime::new` / `Registry` interpretation.
 
-use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use pipeline_runtime::CompileError;
 use serde_json::{json, Map, Value};
+use zterm_chip_wrapper::zterm_chips_chain;
 
 pub const RELEASE_GRAPH_ID: &str = "release.runtime_promotion";
 pub const RELEASE_GRAPH_VERSION: &str = "0.2";
@@ -93,39 +94,15 @@ fn chip_start_promoted_runtime(
     })
 }
 
-#[compile_chips(typed)]
-pub fn release_promotion_chips(
-) -> impl CompositeChip<ReleasePromotionColdPolicy, ReleasePromotionHotInput, StartedReleaseRuntimeReceipt>
-{
-    StaticChain::bind_chips(
-        "release.runtime_promotion.chips",
-        "release_request",
-        "runtime_started",
-        [
-            Chip::new(
-                "verify_release_digest",
-                "release_request",
-                "verified_artifact",
-                Effect::Pure,
-                chip_verify_release_digest,
-            ),
-            Chip::new(
-                "promote_and_install_runtime",
-                "verified_artifact",
-                "installed_runtime",
-                Effect::Pure,
-                chip_promote_and_install_runtime,
-            ),
-            Chip::new(
-                "start_promoted_runtime",
-                "installed_runtime",
-                "runtime_started",
-                Effect::Pure,
-                chip_start_promoted_runtime,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub release_promotion_chips, CompositeChip<ReleasePromotionColdPolicy, ReleasePromotionHotInput, StartedReleaseRuntimeReceipt>,
+    chain "release.runtime_promotion.chips", "release_request", "runtime_started",
+    stages [
+        ("verify_release_digest", "release_request", "verified_artifact", chip_verify_release_digest),
+        ("promote_and_install_runtime", "verified_artifact", "installed_runtime", chip_promote_and_install_runtime),
+        ("start_promoted_runtime", "installed_runtime", "runtime_started", chip_start_promoted_runtime),
+    ],
+);
 
 // ---------------------------------------------------------------------------
 // 2. Client Update Lifecycle (`release.update_lifecycle.chips`)
@@ -211,39 +188,15 @@ fn chip_install_client_update(
     })
 }
 
-#[compile_chips(typed)]
-pub fn update_lifecycle_chips(
-) -> impl CompositeChip<UpdateLifecycleColdPolicy, UpdateLifecycleHotInput, InstalledClientUpdateReceipt>
-{
-    StaticChain::bind_chips(
-        "release.update_lifecycle.chips",
-        "update_request",
-        "client_update_installed",
-        [
-            Chip::new(
-                "check_update_version",
-                "update_request",
-                "checked_update",
-                Effect::Pure,
-                chip_check_update_version,
-            ),
-            Chip::new(
-                "download_and_verify_update",
-                "checked_update",
-                "verified_download",
-                Effect::Pure,
-                chip_download_and_verify_update,
-            ),
-            Chip::new(
-                "install_client_update",
-                "verified_download",
-                "client_update_installed",
-                Effect::Pure,
-                chip_install_client_update,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub update_lifecycle_chips, CompositeChip<UpdateLifecycleColdPolicy, UpdateLifecycleHotInput, InstalledClientUpdateReceipt>,
+    chain "release.update_lifecycle.chips", "update_request", "client_update_installed",
+    stages [
+        ("check_update_version", "update_request", "checked_update", chip_check_update_version),
+        ("download_and_verify_update", "checked_update", "verified_download", chip_download_and_verify_update),
+        ("install_client_update", "verified_download", "client_update_installed", chip_install_client_update),
+    ],
+);
 
 // ---------------------------------------------------------------------------
 // 3. Observability Debug Sampling (`observability.debug.chips`)
@@ -318,41 +271,19 @@ fn chip_export_and_cleanup_debug(
     })
 }
 
-#[compile_chips(typed)]
-pub fn observability_debug_chips() -> impl CompositeChip<
+zterm_chips_chain!(
+    pub observability_debug_chips, CompositeChip<
     ObservabilityDebugColdPolicy,
     ObservabilityDebugHotInput,
     ObservabilityDebugReceipt,
-> {
-    StaticChain::bind_chips(
-        "observability.debug.chips",
-        "debug_request",
-        "debug_receipt",
-        [
-            Chip::new(
-                "authorize_debug_channel",
-                "debug_request",
-                "authorized_debug",
-                Effect::Pure,
-                chip_authorize_debug_channel,
-            ),
-            Chip::new(
-                "sample_and_store_debug",
-                "authorized_debug",
-                "stored_debug",
-                Effect::Pure,
-                chip_sample_and_store_debug,
-            ),
-            Chip::new(
-                "export_and_cleanup_debug",
-                "stored_debug",
-                "debug_receipt",
-                Effect::Pure,
-                chip_export_and_cleanup_debug,
-            ),
-        ],
-    )
-}
+>,
+    chain "observability.debug.chips", "debug_request", "debug_receipt",
+    stages [
+        ("authorize_debug_channel", "debug_request", "authorized_debug", chip_authorize_debug_channel),
+        ("sample_and_store_debug", "authorized_debug", "stored_debug", chip_sample_and_store_debug),
+        ("export_and_cleanup_debug", "stored_debug", "debug_receipt", chip_export_and_cleanup_debug),
+    ],
+);
 
 pub fn inspect_phase7_chips() -> [Inspection; 3] {
     [

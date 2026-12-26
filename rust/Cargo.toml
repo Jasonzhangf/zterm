@@ -4,6 +4,7 @@ members = [
   "crates/zterm-protocol",
   "crates/zterm-capture-vt",
   "crates/zterm-input",
+  "crates/zterm-chip-wrapper",
   "crates/zterm-clipboard",
   "crates/zterm-network",
   "crates/zterm-terminal",

@@ -1,8 +1,11 @@
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
+include!("generated/ws_policy_tables.rs");
 use crate::operators::delivery::DeliveryManager;
 use crate::operators::media_bridge::is_media_message;
 use crate::operators::transfer::TransferManager;
 use crate::operators::windows_unlock::is_unlock_message;
 use pipeline_runtime::ontology::CompositeChip;
+use zterm_chip_wrapper::zterm_chips_stages;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WsAuthDecision {
@@ -20,13 +23,6 @@ pub struct WsAuthDecisionRule {
     pub decision: WsAuthDecision,
 }
 
-// @table:decisions id=daemon_lite.ws_auth_decision_rules object=WsTransportPolicy module=daemon_lite
-pub const WS_AUTH_DECISION_RULES: &[WsAuthDecisionRule] = &[
-    WsAuthDecisionRule { expected_empty: Some(true), bearer_matches: None, query_matches: None, decision: WsAuthDecision::AllowEmptyPolicy },
-    WsAuthDecisionRule { expected_empty: Some(false), bearer_matches: Some(true), query_matches: None, decision: WsAuthDecision::AllowBearer },
-    WsAuthDecisionRule { expected_empty: Some(false), bearer_matches: Some(false), query_matches: Some(true), decision: WsAuthDecision::AllowQuery },
-    WsAuthDecisionRule { expected_empty: Some(false), bearer_matches: Some(false), query_matches: Some(false), decision: WsAuthDecision::DenyUnauthorized },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WsInnerDispatchRoute {
@@ -39,16 +35,6 @@ pub enum WsInnerDispatchRoute {
     MuxCore,
 }
 
-// @table:decisions id=daemon_lite.ws_inner_dispatch_rules object=WsTransportPolicy module=daemon_lite
-pub const WS_INNER_DISPATCH_RULES: &[(&'static str, WsInnerDispatchRoute)] = &[
-    ("remote-window-targets-request", WsInnerDispatchRoute::CatalogTargets),
-    ("unlock", WsInnerDispatchRoute::Unlock),
-    ("diagnostics-report-upload", WsInnerDispatchRoute::DiagnosticsUpload),
-    ("delivery", WsInnerDispatchRoute::Delivery),
-    ("transfer", WsInnerDispatchRoute::Transfer),
-    ("media", WsInnerDispatchRoute::Media),
-    ("mux-core", WsInnerDispatchRoute::MuxCore),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct UpdateContentTypeRule {
@@ -56,12 +42,6 @@ pub struct UpdateContentTypeRule {
     pub content_type: &'static str,
 }
 
-// @table:decisions id=daemon_lite.update_content_type_rules object=WsTransportPolicy module=daemon_lite
-pub const UPDATE_CONTENT_TYPE_RULES: &[UpdateContentTypeRule] = &[
-    UpdateContentTypeRule { extension: Some(".json"), content_type: "application/json; charset=utf-8" },
-    UpdateContentTypeRule { extension: Some(".apk"), content_type: "application/vnd.android.package-archive" },
-    UpdateContentTypeRule { extension: None, content_type: "application/octet-stream" },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpdateFileRangePlan {
@@ -77,12 +57,6 @@ pub struct HttpRangeResponseRule {
     pub plan: UpdateFileRangePlan,
 }
 
-// @table:decisions id=daemon_lite.http_range_response_rules object=WsTransportPolicy module=daemon_lite
-pub const HTTP_RANGE_RESPONSE_RULES: &[HttpRangeResponseRule] = &[
-    HttpRangeResponseRule { has_range_header: false, range_parsed: None, plan: UpdateFileRangePlan::Full200 },
-    HttpRangeResponseRule { has_range_header: true, range_parsed: Some(true), plan: UpdateFileRangePlan::Partial206 },
-    HttpRangeResponseRule { has_range_header: true, range_parsed: Some(false), plan: UpdateFileRangePlan::Unsatisfiable416 },
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct MediaReplyLaneRule {
@@ -91,12 +65,6 @@ pub struct MediaReplyLaneRule {
     pub emit_on_target: bool,
 }
 
-// @table:decisions id=daemon_lite.media_reply_lane_rules object=WsTransportPolicy module=daemon_lite
-pub const MEDIA_REPLY_LANE_RULES: &[MediaReplyLaneRule] = &[
-    MediaReplyLaneRule { is_channel_lane: false, is_target_lane_reply: None, emit_on_target: true },
-    MediaReplyLaneRule { is_channel_lane: true, is_target_lane_reply: Some(true), emit_on_target: true },
-    MediaReplyLaneRule { is_channel_lane: true, is_target_lane_reply: Some(false), emit_on_target: false },
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct WsTransportPolicyTable {
@@ -162,32 +130,17 @@ fn chip_authorize_ws_request(
     Ok(decision)
 }
 
-#[appsdk_chip_compiler::compile_chips(typed)]
-pub fn ws_auth_pipeline<'a>(
-) -> impl CompositeChip<WsTransportPolicyTable, WsAuthInput<'a>, WsAuthDecision> {
+zterm_chips_stages!(
+    pub ws_auth_pipeline<'a>, CompositeChip<WsTransportPolicyTable, WsAuthInput<'a>, WsAuthDecision>,
+    pre {
     use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
-    StaticChain::bind_chips(
-        "daemon.ws.auth_and_route",
-        "auth_request",
-        "auth_decision",
-        [
-            Chip::new(
-                "extract_token_match_facts",
-                "auth_request",
-                "token_facts",
-                Effect::Pure,
-                chip_extract_token_match_facts,
-            ),
-            Chip::new(
-                "authorize_ws_request",
-                "token_facts",
-                "auth_decision",
-                Effect::Pure,
-                chip_authorize_ws_request,
-            ),
-        ],
-    )
-}
+        },
+    chain "daemon.ws.auth_and_route", "auth_request", "auth_decision",
+    [
+        ("extract_token_match_facts", "auth_request", "token_facts", Effect::Pure, chip_extract_token_match_facts),
+        ("authorize_ws_request", "token_facts", "auth_decision", Effect::Pure, chip_authorize_ws_request),
+    ],
+);
 
 pub fn ws_auth_inspection() -> pipeline_runtime::ontology::Inspection {
     ws_auth_pipeline().inspect()
@@ -233,32 +186,17 @@ fn chip_decide_inbound_route(
     Ok(rule.map_or(WsInnerDispatchRoute::MuxCore, |r| r.1))
 }
 
-#[appsdk_chip_compiler::compile_chips(typed)]
-pub fn ws_dispatch_inbound_pipeline<'a>(
-) -> impl CompositeChip<WsTransportPolicyTable, WsInboundInput<'a>, WsInnerDispatchRoute> {
+zterm_chips_stages!(
+    pub ws_dispatch_inbound_pipeline<'a>, CompositeChip<WsTransportPolicyTable, WsInboundInput<'a>, WsInnerDispatchRoute>,
+    pre {
     use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
-    StaticChain::bind_chips(
-        "daemon.ws.dispatch_inbound",
-        "inbound_frame",
-        "dispatch_plan",
-        [
-            Chip::new(
-                "classify_mux_inbound",
-                "inbound_frame",
-                "classified_key",
-                Effect::Pure,
-                chip_classify_mux_inbound,
-            ),
-            Chip::new(
-                "decide_inbound_route",
-                "classified_key",
-                "dispatch_plan",
-                Effect::Pure,
-                chip_decide_inbound_route,
-            ),
-        ],
-    )
-}
+        },
+    chain "daemon.ws.dispatch_inbound", "inbound_frame", "dispatch_plan",
+    [
+        ("classify_mux_inbound", "inbound_frame", "classified_key", Effect::Pure, chip_classify_mux_inbound),
+        ("decide_inbound_route", "classified_key", "dispatch_plan", Effect::Pure, chip_decide_inbound_route),
+    ],
+);
 
 pub fn ws_dispatch_inbound_inspection() -> pipeline_runtime::ontology::Inspection {
     ws_dispatch_inbound_pipeline().inspect()

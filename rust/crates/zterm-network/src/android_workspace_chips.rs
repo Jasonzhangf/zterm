@@ -1,10 +1,13 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Android workspace / connections / tmux / file-transfer table decisions.
 //!
 //! The TS shells keep table constants and IO orchestration; every row decision
 //! executes here through `pipeline_runtime::operators::lut` so the remaining
 //! Android workspace policies do not branch on tables in TypeScript.
 
+use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
 use pipeline_runtime::operators::mux;
@@ -337,69 +340,54 @@ fn decide_focus(_: &AndroidWorkspaceColdPolicy, f: Value) -> Result<Value, Strin
         .map_err(|err| err.to_string())
 }
 
-#[compile_chips(typed)]
-pub fn android_workspace_decide_exact_chips() -> impl CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value> {
-    StaticChain::bind_chips("android_workspace.decide_exact.chips", "workspace_decision_request", "workspace_decision_row", [
-        Chip::new("android_workspace.exact.classify", "workspace_decision_request", "workspace_classified_request", Effect::Pure, classify_table),
-        Chip::new("android_workspace.exact.decide", "workspace_classified_request", "workspace_decision_row", Effect::Pure, decide_exact),
-    ])
-}
-#[compile_chips(typed)]
-pub fn android_workspace_decide_ordered_chips() -> impl CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value> {
-    StaticChain::bind_chips("android_workspace.decide_ordered.chips", "workspace_ordered_request", "workspace_ordered_row", [
-        Chip::new("android_workspace.ordered.classify", "workspace_ordered_request", "workspace_classified_ordered_request", Effect::Pure, classify_table),
-        Chip::new("android_workspace.ordered.decide", "workspace_classified_ordered_request", "workspace_ordered_row", Effect::Pure, decide_ordered),
-    ])
-}
-#[compile_chips(typed)]
-pub fn android_workspace_decide_fact_chips() -> impl CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value> {
-    StaticChain::bind_chips("android_workspace.decide_fact.chips", "workspace_fact_request", "workspace_fact_row", [
-        Chip::new("android_workspace.fact.classify", "workspace_fact_request", "workspace_classified_fact_request", Effect::Pure, classify_table),
-        Chip::new("android_workspace.fact.decide", "workspace_classified_fact_request", "workspace_fact_row", Effect::Pure, decide_fact),
-    ])
-}
-#[compile_chips(typed)]
-pub fn android_workspace_decide_range_chips() -> impl CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value> {
-    StaticChain::bind_chips("android_workspace.decide_range.chips", "workspace_range_request", "workspace_range_row", [
-        Chip::new("android_workspace.range.classify", "workspace_range_request", "workspace_classified_range_request", Effect::Pure, classify_table),
-        Chip::new("android_workspace.range.decide", "workspace_classified_range_request", "workspace_range_row", Effect::Pure, decide_range),
-    ])
-}
-#[compile_chips(typed)]
-pub fn android_workspace_stream_member_chips() -> impl CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value> {
-    StaticChain::bind_chips("android_workspace.stream_member.chips", "workspace_stream_member_request", "workspace_stream_member_plan", [
-        Chip::new("android_workspace.stream_member.classify", "workspace_stream_member_request", "workspace_classified_stream_member_request", Effect::Pure, classify_table),
-        Chip::new("android_workspace.stream_member.decide", "workspace_classified_stream_member_request", "workspace_stream_member_plan", Effect::Pure, decide_stream_member),
-    ])
-}
-#[compile_chips(typed)]
-pub fn android_workspace_state_fact_chips() -> impl CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value> {
-    StaticChain::bind_chips("android_workspace.state_fact.chips", "workspace_state_fact_request", "workspace_state_fact_row", [
-        Chip::new("android_workspace.state_fact.classify", "workspace_state_fact_request", "workspace_classified_state_fact_request", Effect::Pure, classify_table),
-        Chip::new("android_workspace.state_fact.decide", "workspace_classified_state_fact_request", "workspace_state_fact_row", Effect::Pure, decide_state_fact),
-    ])
-}
-#[compile_chips(typed)]
-pub fn android_workspace_state_fact_unique_chips() -> impl CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value> {
-    StaticChain::bind_chips("android_workspace.state_fact_unique.chips", "workspace_state_fact_unique_request", "workspace_state_fact_unique_row", [
-        Chip::new("android_workspace.state_fact_unique.classify", "workspace_state_fact_unique_request", "workspace_classified_state_fact_unique_request", Effect::Pure, classify_table),
-        Chip::new("android_workspace.state_fact_unique.decide", "workspace_classified_state_fact_unique_request", "workspace_state_fact_unique_row", Effect::Pure, decide_state_fact_unique),
-    ])
-}
-#[compile_chips(typed)]
-pub fn android_remote_window_recovery_decide_chips() -> impl CompositeChip<AndroidWorkspaceColdPolicy, Value, Value> {
+zterm_chips_linear!(
+    pub android_workspace_decide_exact_chips, CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
+    "android_workspace.decide_exact.chips", "workspace_decision_request", "workspace_classified_request", "workspace_decision_row",
+    ("android_workspace.exact.classify", classify_table), ("android_workspace.exact.decide", decide_exact),
+);
+zterm_chips_linear!(
+    pub android_workspace_decide_ordered_chips, CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
+    "android_workspace.decide_ordered.chips", "workspace_ordered_request", "workspace_classified_ordered_request", "workspace_ordered_row",
+    ("android_workspace.ordered.classify", classify_table), ("android_workspace.ordered.decide", decide_ordered),
+);
+zterm_chips_linear!(
+    pub android_workspace_decide_fact_chips, CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
+    "android_workspace.decide_fact.chips", "workspace_fact_request", "workspace_classified_fact_request", "workspace_fact_row",
+    ("android_workspace.fact.classify", classify_table), ("android_workspace.fact.decide", decide_fact),
+);
+zterm_chips_linear!(
+    pub android_workspace_decide_range_chips, CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
+    "android_workspace.decide_range.chips", "workspace_range_request", "workspace_classified_range_request", "workspace_range_row",
+    ("android_workspace.range.classify", classify_table), ("android_workspace.range.decide", decide_range),
+);
+zterm_chips_linear!(
+    pub android_workspace_stream_member_chips, CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
+    "android_workspace.stream_member.chips", "workspace_stream_member_request", "workspace_classified_stream_member_request", "workspace_stream_member_plan",
+    ("android_workspace.stream_member.classify", classify_table), ("android_workspace.stream_member.decide", decide_stream_member),
+);
+zterm_chips_linear!(
+    pub android_workspace_state_fact_chips, CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
+    "android_workspace.state_fact.chips", "workspace_state_fact_request", "workspace_classified_state_fact_request", "workspace_state_fact_row",
+    ("android_workspace.state_fact.classify", classify_table), ("android_workspace.state_fact.decide", decide_state_fact),
+);
+zterm_chips_linear!(
+    pub android_workspace_state_fact_unique_chips, CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
+    "android_workspace.state_fact_unique.chips", "workspace_state_fact_unique_request", "workspace_classified_state_fact_unique_request", "workspace_state_fact_unique_row",
+    ("android_workspace.state_fact_unique.classify", classify_table), ("android_workspace.state_fact_unique.decide", decide_state_fact_unique),
+);
+zterm_chips_typed!(
+    pub android_remote_window_recovery_decide_chips,
+    CompositeChip<AndroidWorkspaceColdPolicy, Value, Value>,
     StaticChain::bind_chips("android_remote_window_recovery.decide.chips", "remote_window_recovery_signal", "remote_window_recovery_decision", [
         Chip::new("android_remote_window_recovery.classify", "remote_window_recovery_signal", "remote_window_recovery_classified", Effect::Pure, |_: &AndroidWorkspaceColdPolicy, s: Value| Ok(s)),
         Chip::new("android_remote_window_recovery.decide", "remote_window_recovery_classified", "remote_window_recovery_decision", Effect::Pure, decide_remote_window_recovery),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_workspace_focus_chips() -> impl CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value> {
-    StaticChain::bind_chips("android_workspace.focus.chips", "workspace_focus_request", "workspace_focus_plan", [
-        Chip::new("android_workspace.focus.classify", "workspace_focus_request", "workspace_classified_focus_request", Effect::Pure, classify_table),
-        Chip::new("android_workspace.focus.decide", "workspace_classified_focus_request", "workspace_focus_plan", Effect::Pure, decide_focus),
-    ])
-}
+);
+zterm_chips_linear!(
+    pub android_workspace_focus_chips, CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
+    "android_workspace.focus.chips", "workspace_focus_request", "workspace_classified_focus_request", "workspace_focus_plan",
+    ("android_workspace.focus.classify", classify_table), ("android_workspace.focus.decide", decide_focus),
+);
 
 
 fn decide_dual_stream(_: &AndroidWorkspaceColdPolicy, request: Value) -> Result<Value, String> {
@@ -414,13 +402,14 @@ fn decide_dual_stream(_: &AndroidWorkspaceColdPolicy, request: Value) -> Result<
     Ok(out)
 }
 
-#[compile_chips(typed)]
-pub fn android_remote_window_dual_stream_transition_chips() -> impl CompositeChip<AndroidWorkspaceColdPolicy, Value, Value> {
+zterm_chips_typed!(
+    pub android_remote_window_dual_stream_transition_chips,
+    CompositeChip<AndroidWorkspaceColdPolicy, Value, Value>,
     StaticChain::bind_chips("android_remote_window_dual_stream.transition.chips", "dual_stream_signal", "dual_stream_next_state", [
         Chip::new("android_remote_window_dual_stream.classify", "dual_stream_signal", "dual_stream_classified", Effect::Pure, |_: &AndroidWorkspaceColdPolicy, s: Value| Ok(s)),
         Chip::new("android_remote_window_dual_stream.decide", "dual_stream_classified", "dual_stream_next_state", Effect::Pure, decide_dual_stream),
     ])
-}
+);
 
 fn decide_receiver_media_plan(_: &AndroidWorkspaceColdPolicy, request: Value) -> Result<Value, String> {
     let rules = request.get("rules").cloned().unwrap_or(json!([]));
@@ -428,13 +417,14 @@ fn decide_receiver_media_plan(_: &AndroidWorkspaceColdPolicy, request: Value) ->
     policy_table::pick_rule(&input, &rules).ok_or_else(|| "UNMATCHED_RECEIVER_MEDIA_PLAN_RULE".to_string())
 }
 
-#[compile_chips(typed)]
-pub fn android_remote_window_receiver_plan_reconcile_chips() -> impl CompositeChip<AndroidWorkspaceColdPolicy, Value, Value> {
+zterm_chips_typed!(
+    pub android_remote_window_receiver_plan_reconcile_chips,
+    CompositeChip<AndroidWorkspaceColdPolicy, Value, Value>,
     StaticChain::bind_chips("android_remote_window_receiver_plan.reconcile.chips", "receiver_plan_request", "receiver_plan_rule", [
         Chip::new("android_remote_window_receiver_plan.classify", "receiver_plan_request", "receiver_plan_classified", Effect::Pure, |_: &AndroidWorkspaceColdPolicy, s: Value| Ok(s)),
         Chip::new("android_remote_window_receiver_plan.decide", "receiver_plan_classified", "receiver_plan_rule", Effect::Pure, decide_receiver_media_plan),
     ])
-}
+);
 
 fn decide_remote_screenshot_preview(_: &AndroidWorkspaceColdPolicy, request: Value) -> Result<Value, String> {
     let table = request.get("table").cloned().unwrap_or(json!({}));
@@ -451,13 +441,14 @@ fn decide_remote_screenshot_preview(_: &AndroidWorkspaceColdPolicy, request: Val
     Ok(out)
 }
 
-#[compile_chips(typed)]
-pub fn android_remote_window_screenshot_preview_transition_chips() -> impl CompositeChip<AndroidWorkspaceColdPolicy, Value, Value> {
+zterm_chips_typed!(
+    pub android_remote_window_screenshot_preview_transition_chips,
+    CompositeChip<AndroidWorkspaceColdPolicy, Value, Value>,
     StaticChain::bind_chips("android_remote_window_screenshot_preview.transition.chips", "screenshot_signal", "screenshot_next_state", [
         Chip::new("android_remote_window_screenshot_preview.classify", "screenshot_signal", "screenshot_classified", Effect::Pure, |_: &AndroidWorkspaceColdPolicy, s: Value| Ok(s)),
         Chip::new("android_remote_window_screenshot_preview.decide", "screenshot_classified", "screenshot_next_state", Effect::Pure, decide_remote_screenshot_preview),
     ])
-}
+);
 
 fn decide_connection_service_transition(_: &AndroidWorkspaceColdPolicy, request: Value) -> Result<Value, String> {
     let table = request.get("table").cloned().unwrap_or(json!({}));
@@ -474,13 +465,14 @@ fn decide_connection_service_transition(_: &AndroidWorkspaceColdPolicy, request:
     Ok(out)
 }
 
-#[compile_chips(typed)]
-pub fn android_connection_service_transition_chips() -> impl CompositeChip<AndroidWorkspaceColdPolicy, Value, Value> {
+zterm_chips_typed!(
+    pub android_connection_service_transition_chips,
+    CompositeChip<AndroidWorkspaceColdPolicy, Value, Value>,
     StaticChain::bind_chips("android_connection_service.transition.chips", "connection_service_signal", "connection_service_next", [
         Chip::new("android_connection_service.classify", "connection_service_signal", "connection_service_classified", Effect::Pure, |_: &AndroidWorkspaceColdPolicy, s: Value| Ok(s)),
         Chip::new("android_connection_service.decide", "connection_service_classified", "connection_service_next", Effect::Pure, decide_connection_service_transition),
     ])
-}
+);
 
 #[cfg(test)]
 mod tests {

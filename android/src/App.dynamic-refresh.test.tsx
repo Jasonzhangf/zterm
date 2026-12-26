@@ -956,7 +956,7 @@ describe('App dynamic refresh matrix', () => {
     expect(screen.queryByRole('button', { name: '新建连接' })).toBeNull();
     fireEvent.click(screen.getByText('＋ 新建标签'));
     const mountedWorkspace = screen.getByTestId('terminal-shell-slot');
-    fireEvent.click(screen.getByTestId('workspace-layout-empty-add'));
+    fireEvent.click(screen.getByTestId('new-tab-arrangement-single'));
     fireEvent.click(await screen.findByRole('button', { name: '新建连接' }));
     expect(screen.getByTestId('terminal-shell-slot')).toBe(mountedWorkspace);
     expect(screen.getByTestId('connection-properties').getAttribute('data-host-id')).toBe('');
@@ -979,8 +979,9 @@ describe('App dynamic refresh matrix', () => {
     fireEvent.click(screen.getByRole('button', { name: '返回上一级' }));
     expect(screen.getByTestId('workspace-layout-editor')).toBeTruthy();
     expect(screen.getByTestId('terminal-shell-slot')).toBe(mountedWorkspace);
-    fireEvent.click(screen.getByRole('button', { name: '退出布局' }));
-    expect(screen.getByTestId('workspace-home')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '返回' }));
+    expect(screen.queryByTestId('workspace-layout-editor')).toBeNull();
+    expect(screen.getByTestId('terminal-shell-slot')).toBe(mountedWorkspace);
   });
 
   it('pins the app surface to the native content bounds during first paint', () => {
@@ -1154,7 +1155,7 @@ describe('App dynamic refresh matrix', () => {
     expect(connectionsPageHarness.readProps()).toBeNull();
     fireEvent.click(screen.getByText('＋ 新建标签'));
     expect(connectionsPageHarness.readProps()).toBeNull();
-    fireEvent.click(screen.getByTestId('workspace-layout-empty-add'));
+    fireEvent.click(screen.getByTestId('new-tab-arrangement-single'));
     expect(connectionsPageHarness.readProps().workspacePicker).toBe(true);
     expect(connectionsPageHarness.readProps().activeSessions.map((s: { id: string }) => s.id)).toContain('s1');
     expect(settingsPageHarness.readProps()).toBeNull();

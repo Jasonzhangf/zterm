@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure workspace synced-layout policy (`workspace.*`).
 //!
 //! Migrated from `packages/shared/src/workspace/synced-layout.ts`.
@@ -8,6 +9,8 @@
 //! sync status, upload/download decisions and adaptive stage selection evaluate
 //! through `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
+include!("generated/workspace_synced_layout_tables.rs");
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{identity, logic, lut};
 use pipeline_runtime::operators::mux;
@@ -30,19 +33,8 @@ pub struct WorkspaceAtlasGridRule {
     pub rows: u32,
 }
 
-// @table:decisions object=WorkspaceAtlasGridPolicy module=zterm_network
-pub const WORKSPACE_ATLAS_GRID_RULES: &[WorkspaceAtlasGridRule] = &[
-    WorkspaceAtlasGridRule { min_slot: 1, max_slot: 4, cols: 2, rows: 2 },
-    WorkspaceAtlasGridRule { min_slot: 5, max_slot: 5, cols: 3, rows: 2 },
-];
 
 
-// @table:decisions object=HostResolutionPriorityPolicy module=zterm_network
-pub const HOST_RESOLUTION_PRIORITY_RULES: &[(u32, &'static str)] = &[
-    (1, "daemonHostId"),
-    (2, "deviceId"),
-    (3, "hostname"),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DesktopArrangementRule {
@@ -53,15 +45,6 @@ pub struct DesktopArrangementRule {
     pub geometry: &'static str,
 }
 
-// @table:decisions object=DesktopArrangementPolicy module=zterm_network
-pub const DESKTOP_ARRANGEMENT_RULES: &[DesktopArrangementRule] = &[
-    DesktopArrangementRule { preference: "tabs", min_count: 1, max_count: 16, arrangement: "tabs", geometry: "fixed-1x1" },
-    DesktopArrangementRule { preference: "columns", min_count: 1, max_count: 16, arrangement: "columns", geometry: "single-row" },
-    DesktopArrangementRule { preference: "auto", min_count: 1, max_count: 1, arrangement: "grid", geometry: "square-grid" },
-    DesktopArrangementRule { preference: "auto", min_count: 2, max_count: 3, arrangement: "columns", geometry: "single-row" },
-    DesktopArrangementRule { preference: "auto", min_count: 4, max_count: 16, arrangement: "grid", geometry: "square-grid" },
-    DesktopArrangementRule { preference: "grid", min_count: 1, max_count: 16, arrangement: "grid", geometry: "square-grid" },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SyncStatusRule {
@@ -73,18 +56,6 @@ pub struct SyncStatusRule {
     pub status: &'static str,
 }
 
-// @table:decisions object=SyncedLayoutSyncStatusPolicy module=zterm_network
-pub const SYNCED_LAYOUT_STATUS_RULES: &[SyncStatusRule] = &[
-    SyncStatusRule { has_binding: Some(false), has_cloud: Some(false), local_changed: None, cloud_changed: None, same_content: None, status: "local-only" },
-    SyncStatusRule { has_binding: Some(true), has_cloud: Some(false), local_changed: None, cloud_changed: None, same_content: None, status: "cloud-deleted" },
-    SyncStatusRule { has_binding: Some(false), has_cloud: Some(true), local_changed: None, cloud_changed: None, same_content: Some(true), status: "synced" },
-    SyncStatusRule { has_binding: Some(false), has_cloud: Some(true), local_changed: None, cloud_changed: None, same_content: Some(false), status: "diverged" },
-    SyncStatusRule { has_binding: Some(true), has_cloud: Some(true), local_changed: Some(false), cloud_changed: Some(false), same_content: None, status: "synced" },
-    SyncStatusRule { has_binding: Some(true), has_cloud: Some(true), local_changed: Some(true), cloud_changed: Some(false), same_content: None, status: "ahead-local" },
-    SyncStatusRule { has_binding: Some(true), has_cloud: Some(true), local_changed: Some(false), cloud_changed: Some(true), same_content: None, status: "behind-cloud" },
-    SyncStatusRule { has_binding: Some(true), has_cloud: Some(true), local_changed: Some(true), cloud_changed: Some(true), same_content: Some(true), status: "synced" },
-    SyncStatusRule { has_binding: Some(true), has_cloud: Some(true), local_changed: Some(true), cloud_changed: Some(true), same_content: Some(false), status: "diverged" },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UploadDecisionRule {
@@ -96,17 +67,6 @@ pub struct UploadDecisionRule {
     pub action: &'static str,
 }
 
-// @table:decisions object=SyncedLayoutUploadPolicy module=zterm_network
-pub const SYNCED_LAYOUT_UPLOAD_RULES: &[UploadDecisionRule] = &[
-    UploadDecisionRule { has_binding: Some(true), cloud_exists_by_id: Some(true), cloud_exists_by_name: None, needs_conflict_confirm: Some(false), force_overwrite: None, action: "update-cloud" },
-    UploadDecisionRule { has_binding: Some(true), cloud_exists_by_id: Some(true), cloud_exists_by_name: None, needs_conflict_confirm: Some(true), force_overwrite: Some(true), action: "update-cloud" },
-    UploadDecisionRule { has_binding: Some(true), cloud_exists_by_id: Some(true), cloud_exists_by_name: None, needs_conflict_confirm: Some(true), force_overwrite: Some(false), action: "confirm-overwrite-cloud" },
-    UploadDecisionRule { has_binding: Some(true), cloud_exists_by_id: Some(false), cloud_exists_by_name: Some(false), needs_conflict_confirm: None, force_overwrite: Some(true), action: "create-cloud" },
-    UploadDecisionRule { has_binding: Some(true), cloud_exists_by_id: Some(false), cloud_exists_by_name: Some(false), needs_conflict_confirm: None, force_overwrite: Some(false), action: "confirm-recreate-deleted-cloud" },
-    UploadDecisionRule { has_binding: None, cloud_exists_by_id: Some(false), cloud_exists_by_name: Some(true), needs_conflict_confirm: None, force_overwrite: Some(true), action: "update-cloud-by-name" },
-    UploadDecisionRule { has_binding: None, cloud_exists_by_id: Some(false), cloud_exists_by_name: Some(true), needs_conflict_confirm: None, force_overwrite: Some(false), action: "confirm-replace-same-name" },
-    UploadDecisionRule { has_binding: Some(false), cloud_exists_by_id: None, cloud_exists_by_name: Some(false), needs_conflict_confirm: None, force_overwrite: None, action: "create-cloud" },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DownloadDecisionRule {
@@ -116,13 +76,6 @@ pub struct DownloadDecisionRule {
     pub action: &'static str,
 }
 
-// @table:decisions object=SyncedLayoutDownloadPolicy module=zterm_network
-pub const SYNCED_LAYOUT_DOWNLOAD_RULES: &[DownloadDecisionRule] = &[
-    DownloadDecisionRule { has_local_match: false, local_dirty: None, force_overwrite: None, action: "create-local" },
-    DownloadDecisionRule { has_local_match: true, local_dirty: Some(false), force_overwrite: None, action: "overwrite-local" },
-    DownloadDecisionRule { has_local_match: true, local_dirty: Some(true), force_overwrite: Some(true), action: "overwrite-local" },
-    DownloadDecisionRule { has_local_match: true, local_dirty: Some(true), force_overwrite: Some(false), action: "confirm-overwrite-local" },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AdaptiveStageLayoutRule {
@@ -133,16 +86,6 @@ pub struct AdaptiveStageLayoutRule {
     pub mode: &'static str,
 }
 
-// @table:decisions object=AdaptiveStageLayoutPolicy module=zterm_network
-pub const ADAPTIVE_STAGE_LAYOUT_RULES: &[AdaptiveStageLayoutRule] = &[
-    AdaptiveStageLayoutRule { width_class: "desktop", landscape: None, tiled_eligible: true, platform: "desktop", mode: "preserve" },
-    AdaptiveStageLayoutRule { width_class: "desktop", landscape: None, tiled_eligible: false, platform: "desktop", mode: "preserve" },
-    AdaptiveStageLayoutRule { width_class: "tablet", landscape: None, tiled_eligible: true, platform: "tablet", mode: "preserve" },
-    AdaptiveStageLayoutRule { width_class: "tablet", landscape: None, tiled_eligible: false, platform: "tablet", mode: "preserve" },
-    AdaptiveStageLayoutRule { width_class: "phone", landscape: Some(true), tiled_eligible: true, platform: "phone", mode: "preserve" },
-    AdaptiveStageLayoutRule { width_class: "phone", landscape: Some(false), tiled_eligible: true, platform: "phone", mode: "preserve" },
-    AdaptiveStageLayoutRule { width_class: "phone", landscape: None, tiled_eligible: false, platform: "phone", mode: "preserve" },
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct SyncedLayoutColdPolicy {
@@ -320,6 +263,8 @@ pub struct AdaptiveStageRequest {
     pub pane_count: usize,
     #[serde(default)]
     pub saved_quad_layout: Option<String>,
+    #[serde(default)]
+    pub quad_flip: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -614,7 +559,29 @@ fn adaptive_stage(
     let saved_quad = request
         .saved_quad_layout
         .as_deref()
-        .filter(|layout| logic::or(*layout == "left", *layout == "bottom"));
+        .filter(|layout| {
+            logic::or(
+                logic::or(*layout == "auto", *layout == "left"),
+                logic::or(
+                    logic::or(*layout == "right", *layout == "bottom"),
+                    *layout == "top",
+                ),
+            )
+        });
+    let is_auto = saved_quad == Some("auto");
+    let wide_for_side_rail = logic::or(landscape, logic::and(tablet, safe_width >= safe_height * 0.85));
+    let auto_resolved = mux::mux2_lazy(
+        wide_for_side_rail,
+        (),
+        |_| mux::mux2_lazy(request.quad_flip, (), |_| "right", |_| "left"),
+        |_| mux::mux2_lazy(request.quad_flip, (), |_| "top", |_| "bottom"),
+    );
+    let effective_quad = mux::mux2_lazy(
+        is_auto,
+        (),
+        |_| Some(auto_resolved.to_string()),
+        |_| saved_quad.map(str::to_string),
+    );
     let has_quad = saved_quad.is_some();
     let tiled_eligible = logic::and(has_quad, request.pane_count >= 2);
     let matched = lut::ordered_rule_decide(
@@ -635,11 +602,24 @@ fn adaptive_stage(
     let is_tiled = matched.mode == "tiled-grid";
     let is_quad_left = matched.mode == "quad-left";
     let is_quad_bottom = matched.mode == "quad-bottom";
-    let quad_layout = mux::mux2_lazy(is_tiled, (), |_| Some( None), |_| None)
-        .or(mux::mux2_lazy(is_quad_left, (), |_| Some( Some("left".to_string())), |_| None))
-        .or(mux::mux2_lazy(is_quad_bottom, (), |_| Some( Some("bottom".to_string())), |_| None))
-        .unwrap_or(saved_quad.map(str::to_string));
-    let use_saved_split_tree = matched.mode == "preserve" && saved_quad.is_none();
+    let is_quad_vertical = matched.mode == "quad-vertical";
+    let vertical_quad = mux::mux2_lazy(
+        effective_quad.as_deref() == Some("left"),
+        (),
+        |_| Some("bottom".to_string()),
+        |_| mux::mux2_lazy(
+            effective_quad.as_deref() == Some("right"),
+            (),
+            |_| Some("top".to_string()),
+            |_| effective_quad.clone(),
+        ),
+    );
+    let quad_layout = mux::mux2_lazy(is_tiled, (), |_| Some(None), |_| None)
+        .or(mux::mux2_lazy(is_quad_left, (), |_| Some(Some("left".to_string())), |_| None))
+        .or(mux::mux2_lazy(is_quad_bottom, (), |_| Some(Some("bottom".to_string())), |_| None))
+        .or(mux::mux2_lazy(is_quad_vertical, (), |_| Some(vertical_quad), |_| None))
+        .unwrap_or(effective_quad);
+    let use_saved_split_tree = logic::and(matched.mode == "preserve", saved_quad.is_none());
     AdaptiveStageOutcome {
         platform: matched.platform.to_string(),
         width_class: width_class.to_string(),
@@ -678,34 +658,11 @@ fn chip_decide_atlas_grid(
     })
 }
 
-#[compile_chips(typed)]
-pub fn workspace_atlas_grid_chips() -> impl CompositeChip<
-    SyncedLayoutColdPolicy,
-    AtlasGridRequest,
-    AtlasGridOutcome,
-> {
-    StaticChain::bind_chips(
-        "workspace.atlas_grid",
-        "atlas_grid_request",
-        "atlas_grid_outcome",
-        [
-            Chip::new(
-                "prepare_atlas_grid",
-                "atlas_grid_request",
-                "atlas_grid_facts",
-                Effect::Pure,
-                chip_prepare_atlas_grid,
-            ),
-            Chip::new(
-                "decide_atlas_grid",
-                "atlas_grid_facts",
-                "atlas_grid_outcome",
-                Effect::Pure,
-                chip_decide_atlas_grid,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub workspace_atlas_grid_chips, CompositeChip< SyncedLayoutColdPolicy, AtlasGridRequest, AtlasGridOutcome, >,
+    "workspace.atlas_grid", "atlas_grid_request", "atlas_grid_facts", "atlas_grid_outcome",
+    ("prepare_atlas_grid", chip_prepare_atlas_grid), ("decide_atlas_grid", chip_decide_atlas_grid),
+);
 
 fn chip_prepare_host_resolve(
     _cold: &SyncedLayoutColdPolicy,
@@ -723,34 +680,11 @@ fn chip_decide_host_resolve(
     })
 }
 
-#[compile_chips(typed)]
-pub fn workspace_host_resolve_chips() -> impl CompositeChip<
-    SyncedLayoutColdPolicy,
-    HostResolveRequest,
-    HostResolveOutcome,
-> {
-    StaticChain::bind_chips(
-        "workspace.host_resolve",
-        "host_resolve_request",
-        "host_resolve_outcome",
-        [
-            Chip::new(
-                "prepare_host_resolve",
-                "host_resolve_request",
-                "host_resolve_facts",
-                Effect::Pure,
-                chip_prepare_host_resolve,
-            ),
-            Chip::new(
-                "decide_host_resolve",
-                "host_resolve_facts",
-                "host_resolve_outcome",
-                Effect::Pure,
-                chip_decide_host_resolve,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub workspace_host_resolve_chips, CompositeChip< SyncedLayoutColdPolicy, HostResolveRequest, HostResolveOutcome, >,
+    "workspace.host_resolve", "host_resolve_request", "host_resolve_facts", "host_resolve_outcome",
+    ("prepare_host_resolve", chip_prepare_host_resolve), ("decide_host_resolve", chip_decide_host_resolve),
+);
 
 fn chip_prepare_desktop_arrangement(
     _cold: &SyncedLayoutColdPolicy,
@@ -766,34 +700,11 @@ fn chip_decide_desktop_arrangement(
     Ok(desktop_arrangement(cold, &request))
 }
 
-#[compile_chips(typed)]
-pub fn workspace_desktop_arrangement_chips() -> impl CompositeChip<
-    SyncedLayoutColdPolicy,
-    DesktopArrangementRequest,
-    DesktopArrangementOutcome,
-> {
-    StaticChain::bind_chips(
-        "workspace.desktop_arrangement",
-        "desktop_arrangement_request",
-        "desktop_arrangement_outcome",
-        [
-            Chip::new(
-                "prepare_desktop_arrangement",
-                "desktop_arrangement_request",
-                "desktop_arrangement_facts",
-                Effect::Pure,
-                chip_prepare_desktop_arrangement,
-            ),
-            Chip::new(
-                "decide_desktop_arrangement",
-                "desktop_arrangement_facts",
-                "desktop_arrangement_outcome",
-                Effect::Pure,
-                chip_decide_desktop_arrangement,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub workspace_desktop_arrangement_chips, CompositeChip< SyncedLayoutColdPolicy, DesktopArrangementRequest, DesktopArrangementOutcome, >,
+    "workspace.desktop_arrangement", "desktop_arrangement_request", "desktop_arrangement_facts", "desktop_arrangement_outcome",
+    ("prepare_desktop_arrangement", chip_prepare_desktop_arrangement), ("decide_desktop_arrangement", chip_decide_desktop_arrangement),
+);
 
 fn chip_prepare_phone_pool(
     _cold: &SyncedLayoutColdPolicy,
@@ -811,34 +722,11 @@ fn chip_decide_phone_pool(
     })
 }
 
-#[compile_chips(typed)]
-pub fn workspace_phone_pool_chips() -> impl CompositeChip<
-    SyncedLayoutColdPolicy,
-    PhonePoolRequest,
-    PhonePoolOutcome,
-> {
-    StaticChain::bind_chips(
-        "workspace.phone_window_pool",
-        "phone_pool_request",
-        "phone_pool_outcome",
-        [
-            Chip::new(
-                "prepare_phone_pool",
-                "phone_pool_request",
-                "phone_pool_facts",
-                Effect::Pure,
-                chip_prepare_phone_pool,
-            ),
-            Chip::new(
-                "decide_phone_pool",
-                "phone_pool_facts",
-                "phone_pool_outcome",
-                Effect::Pure,
-                chip_decide_phone_pool,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub workspace_phone_pool_chips, CompositeChip< SyncedLayoutColdPolicy, PhonePoolRequest, PhonePoolOutcome, >,
+    "workspace.phone_window_pool", "phone_pool_request", "phone_pool_facts", "phone_pool_outcome",
+    ("prepare_phone_pool", chip_prepare_phone_pool), ("decide_phone_pool", chip_decide_phone_pool),
+);
 
 fn chip_prepare_sync_status(
     _cold: &SyncedLayoutColdPolicy,
@@ -856,34 +744,11 @@ fn chip_decide_sync_status(
     })
 }
 
-#[compile_chips(typed)]
-pub fn workspace_sync_status_chips() -> impl CompositeChip<
-    SyncedLayoutColdPolicy,
-    SyncStatusRequest,
-    SyncStatusOutcome,
-> {
-    StaticChain::bind_chips(
-        "workspace.sync_status",
-        "sync_status_request",
-        "sync_status_outcome",
-        [
-            Chip::new(
-                "prepare_sync_status",
-                "sync_status_request",
-                "sync_status_facts",
-                Effect::Pure,
-                chip_prepare_sync_status,
-            ),
-            Chip::new(
-                "decide_sync_status",
-                "sync_status_facts",
-                "sync_status_outcome",
-                Effect::Pure,
-                chip_decide_sync_status,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub workspace_sync_status_chips, CompositeChip< SyncedLayoutColdPolicy, SyncStatusRequest, SyncStatusOutcome, >,
+    "workspace.sync_status", "sync_status_request", "sync_status_facts", "sync_status_outcome",
+    ("prepare_sync_status", chip_prepare_sync_status), ("decide_sync_status", chip_decide_sync_status),
+);
 
 fn chip_prepare_upload_action(
     _cold: &SyncedLayoutColdPolicy,
@@ -901,34 +766,11 @@ fn chip_decide_upload_action(
     })
 }
 
-#[compile_chips(typed)]
-pub fn workspace_upload_action_chips() -> impl CompositeChip<
-    SyncedLayoutColdPolicy,
-    UploadActionRequest,
-    UploadActionOutcome,
-> {
-    StaticChain::bind_chips(
-        "workspace.upload_action",
-        "upload_action_request",
-        "upload_action_outcome",
-        [
-            Chip::new(
-                "prepare_upload_action",
-                "upload_action_request",
-                "upload_action_facts",
-                Effect::Pure,
-                chip_prepare_upload_action,
-            ),
-            Chip::new(
-                "decide_upload_action",
-                "upload_action_facts",
-                "upload_action_outcome",
-                Effect::Pure,
-                chip_decide_upload_action,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub workspace_upload_action_chips, CompositeChip< SyncedLayoutColdPolicy, UploadActionRequest, UploadActionOutcome, >,
+    "workspace.upload_action", "upload_action_request", "upload_action_facts", "upload_action_outcome",
+    ("prepare_upload_action", chip_prepare_upload_action), ("decide_upload_action", chip_decide_upload_action),
+);
 
 fn chip_prepare_download_action(
     _cold: &SyncedLayoutColdPolicy,
@@ -946,34 +788,11 @@ fn chip_decide_download_action(
     })
 }
 
-#[compile_chips(typed)]
-pub fn workspace_download_action_chips() -> impl CompositeChip<
-    SyncedLayoutColdPolicy,
-    DownloadActionRequest,
-    DownloadActionOutcome,
-> {
-    StaticChain::bind_chips(
-        "workspace.download_action",
-        "download_action_request",
-        "download_action_outcome",
-        [
-            Chip::new(
-                "prepare_download_action",
-                "download_action_request",
-                "download_action_facts",
-                Effect::Pure,
-                chip_prepare_download_action,
-            ),
-            Chip::new(
-                "decide_download_action",
-                "download_action_facts",
-                "download_action_outcome",
-                Effect::Pure,
-                chip_decide_download_action,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub workspace_download_action_chips, CompositeChip< SyncedLayoutColdPolicy, DownloadActionRequest, DownloadActionOutcome, >,
+    "workspace.download_action", "download_action_request", "download_action_facts", "download_action_outcome",
+    ("prepare_download_action", chip_prepare_download_action), ("decide_download_action", chip_decide_download_action),
+);
 
 fn chip_prepare_adaptive_stage(
     _cold: &SyncedLayoutColdPolicy,
@@ -989,31 +808,8 @@ fn chip_decide_adaptive_stage(
     Ok(adaptive_stage(cold, &request))
 }
 
-#[compile_chips(typed)]
-pub fn workspace_adaptive_stage_chips() -> impl CompositeChip<
-    SyncedLayoutColdPolicy,
-    AdaptiveStageRequest,
-    AdaptiveStageOutcome,
-> {
-    StaticChain::bind_chips(
-        "workspace.adaptive_stage",
-        "adaptive_stage_request",
-        "adaptive_stage_outcome",
-        [
-            Chip::new(
-                "prepare_adaptive_stage",
-                "adaptive_stage_request",
-                "adaptive_stage_facts",
-                Effect::Pure,
-                chip_prepare_adaptive_stage,
-            ),
-            Chip::new(
-                "decide_adaptive_stage",
-                "adaptive_stage_facts",
-                "adaptive_stage_outcome",
-                Effect::Pure,
-                chip_decide_adaptive_stage,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub workspace_adaptive_stage_chips, CompositeChip< SyncedLayoutColdPolicy, AdaptiveStageRequest, AdaptiveStageOutcome, >,
+    "workspace.adaptive_stage", "adaptive_stage_request", "adaptive_stage_facts", "adaptive_stage_outcome",
+    ("prepare_adaptive_stage", chip_prepare_adaptive_stage), ("decide_adaptive_stage", chip_decide_adaptive_stage),
+);

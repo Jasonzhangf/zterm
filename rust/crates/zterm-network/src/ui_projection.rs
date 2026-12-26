@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure declarative UI projection chips (`ui_projection.*`).
 //!
 //! Migrated from `packages/shared/src/fsm/ui-projection-tables.ts`.
@@ -7,6 +8,8 @@
 //! evaluate through `pipeline_runtime` cold tables and chips exported via
 //! `network_wasm`.
 
+include!("generated/ui_projection_tables.rs");
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut, mux};
@@ -30,18 +33,6 @@ pub struct UiProjectionOtaButtonRule {
     pub label_kind: u8,
 }
 
-// @table:decisions object=UiProjectionOtaButton module=zterm_network
-pub const UI_PROJECTION_OTA_BUTTON_RULES: &[UiProjectionOtaButtonRule] = &[
-    UiProjectionOtaButtonRule { state: "IDLE", tone: "neutral", action: "check", label_kind: LABEL_IDLE },
-    UiProjectionOtaButtonRule { state: "CHECKING", tone: "info", action: "none", label_kind: LABEL_CHECKING },
-    UiProjectionOtaButtonRule { state: "UP_TO_DATE", tone: "success", action: "check", label_kind: LABEL_UP_TO_DATE },
-    UiProjectionOtaButtonRule { state: "UPDATE_AVAILABLE", tone: "info", action: "downloadAndInstall", label_kind: LABEL_UPDATE_AVAILABLE },
-    UiProjectionOtaButtonRule { state: "DOWNLOADING", tone: "info", action: "none", label_kind: LABEL_DOWNLOADING },
-    UiProjectionOtaButtonRule { state: "VERIFYING_AND_EXTRACTING", tone: "info", action: "none", label_kind: LABEL_VERIFYING },
-    UiProjectionOtaButtonRule { state: "INSTALLING", tone: "info", action: "none", label_kind: LABEL_INSTALLING },
-    UiProjectionOtaButtonRule { state: "RESTARTING", tone: "info", action: "none", label_kind: LABEL_RESTARTING },
-    UiProjectionOtaButtonRule { state: "ERROR", tone: "danger", action: "check", label_kind: LABEL_ERROR },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UiProjectionNetworkRouteRule {
@@ -50,18 +41,6 @@ pub struct UiProjectionNetworkRouteRule {
     pub tone: &'static str,
 }
 
-// @table:decisions object=UiProjectionNetworkRoute module=zterm_network
-pub const UI_PROJECTION_NETWORK_ROUTE_RULES: &[UiProjectionNetworkRouteRule] = &[
-    UiProjectionNetworkRouteRule { state: "IDLE", badge_label: "未连接", tone: "neutral" },
-    UiProjectionNetworkRouteRule { state: "PROBING_DIRECT_FIRST", badge_label: "优先直连探测中", tone: "info" },
-    UiProjectionNetworkRouteRule { state: "CONNECTED_DIRECT", badge_label: "直连 / 局域网", tone: "success" },
-    UiProjectionNetworkRouteRule { state: "DEGRADED_OBSERVING", badge_label: "链路波动观察中", tone: "warning" },
-    UiProjectionNetworkRouteRule { state: "FALLBACK_RELAY", badge_label: "Relay 兜底（30s 自动回切）", tone: "warning" },
-    UiProjectionNetworkRouteRule { state: "RECOVERY_PROBING", badge_label: "自动回切直连中", tone: "info" },
-    UiProjectionNetworkRouteRule { state: "POST_SWITCH_VERIFY", badge_label: "切后质量验证中", tone: "info" },
-    UiProjectionNetworkRouteRule { state: "MANUAL_LOCKED", badge_label: "手动锁定通道", tone: "neutral" },
-    UiProjectionNetworkRouteRule { state: "FAILED_EXHAUSTED", badge_label: "连接失败", tone: "danger" },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UiProjectionStreamLifecycleRule {
@@ -70,29 +49,8 @@ pub struct UiProjectionStreamLifecycleRule {
     pub tone: &'static str,
 }
 
-// @table:decisions object=UiProjectionStreamLifecycle module=zterm_network
-pub const UI_PROJECTION_STREAM_LIFECYCLE_RULES: &[UiProjectionStreamLifecycleRule] = &[
-    UiProjectionStreamLifecycleRule { state: "IDLE", status_label: "未开始串流", tone: "neutral" },
-    UiProjectionStreamLifecycleRule { state: "LOADING_TARGETS", status_label: "读取可串流窗口…", tone: "info" },
-    UiProjectionStreamLifecycleRule { state: "CONNECTING", status_label: "正在建立串流…", tone: "info" },
-    UiProjectionStreamLifecycleRule { state: "AWAITING_FIRST_FRAME", status_label: "等待首帧画面…", tone: "info" },
-    UiProjectionStreamLifecycleRule { state: "STREAMING", status_label: "串流中", tone: "success" },
-    UiProjectionStreamLifecycleRule { state: "SWITCHING_TARGET", status_label: "切换窗口中…", tone: "info" },
-    UiProjectionStreamLifecycleRule { state: "STOPPING", status_label: "正在停止…", tone: "neutral" },
-    UiProjectionStreamLifecycleRule { state: "CLEANUP_PENDING", status_label: "等待远端释放资源…", tone: "warning" },
-    UiProjectionStreamLifecycleRule { state: "OCCUPIED", status_label: "已被其他设备占用", tone: "warning" },
-    UiProjectionStreamLifecycleRule { state: "ERROR", status_label: "串流异常", tone: "danger" },
-];
 
 
-// @table:decisions object=UiProjectionViewportZoom module=zterm_network
-pub const UI_PROJECTION_VIEWPORT_ZOOM_RULES: &[(&'static str, &'static str)] = &[
-    ("FIT_WIDTH_CENTERED", "适应（完整宽度）"),
-    ("FILL_CONTAINER", "铺满容器"),
-    ("ZOOMED_INTERACTIVE", "缩放浏览"),
-    ("IME_LIFTED", "输入法避让"),
-    ("PIP_LOCKED", "画中画锁定"),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UiProjectionFileTransferRule {
@@ -101,16 +59,6 @@ pub struct UiProjectionFileTransferRule {
     pub tone: &'static str,
 }
 
-// @table:decisions object=UiProjectionFileTransfer module=zterm_network
-pub const UI_PROJECTION_FILE_TRANSFER_RULES: &[UiProjectionFileTransferRule] = &[
-    UiProjectionFileTransferRule { state: "IDLE", status_label: "等待开始", tone: "neutral" },
-    UiProjectionFileTransferRule { state: "TRANSFERRING", status_label: "传输中", tone: "info" },
-    UiProjectionFileTransferRule { state: "PAUSED", status_label: "已暂停", tone: "warning" },
-    UiProjectionFileTransferRule { state: "SAVING", status_label: "落盘校验中", tone: "info" },
-    UiProjectionFileTransferRule { state: "DONE", status_label: "已完成", tone: "success" },
-    UiProjectionFileTransferRule { state: "CANCELLED", status_label: "已取消", tone: "neutral" },
-    UiProjectionFileTransferRule { state: "ERROR", status_label: "传输失败", tone: "danger" },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UiProjectionTransportSessionStatusRule {
@@ -119,13 +67,6 @@ pub struct UiProjectionTransportSessionStatusRule {
     pub tone: &'static str,
 }
 
-// @table:decisions object=UiProjectionTransportSessionStatus module=zterm_network
-pub const UI_PROJECTION_TRANSPORT_SESSION_STATUS_RULES: &[UiProjectionTransportSessionStatusRule] = &[
-    UiProjectionTransportSessionStatusRule { status: "idle", label: "idle", tone: "neutral" },
-    UiProjectionTransportSessionStatusRule { status: "connecting", label: "connecting", tone: "info" },
-    UiProjectionTransportSessionStatusRule { status: "connected", label: "connected", tone: "success" },
-    UiProjectionTransportSessionStatusRule { status: "error", label: "error", tone: "danger" },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UiProjectionSessionRuntimeCapabilityRule {
@@ -136,16 +77,6 @@ pub struct UiProjectionSessionRuntimeCapabilityRule {
     pub tui_connection_state: &'static str,
 }
 
-// @table:decisions object=UiProjectionSessionRuntimeCapability module=zterm_network
-pub const UI_PROJECTION_SESSION_RUNTIME_CAPABILITY_RULES: &[UiProjectionSessionRuntimeCapabilityRule] = &[
-    UiProjectionSessionRuntimeCapabilityRule { state: "connected", can_sync_buffer_over_transport: true, is_open_entry: true, can_send_connected_control: true, tui_connection_state: "connected" },
-    UiProjectionSessionRuntimeCapabilityRule { state: "connecting", can_sync_buffer_over_transport: true, is_open_entry: true, can_send_connected_control: false, tui_connection_state: "connecting" },
-    UiProjectionSessionRuntimeCapabilityRule { state: "reconnecting", can_sync_buffer_over_transport: true, is_open_entry: true, can_send_connected_control: false, tui_connection_state: "disconnected" },
-    UiProjectionSessionRuntimeCapabilityRule { state: "idle", can_sync_buffer_over_transport: false, is_open_entry: true, can_send_connected_control: false, tui_connection_state: "disconnected" },
-    UiProjectionSessionRuntimeCapabilityRule { state: "disconnected", can_sync_buffer_over_transport: false, is_open_entry: true, can_send_connected_control: false, tui_connection_state: "disconnected" },
-    UiProjectionSessionRuntimeCapabilityRule { state: "error", can_sync_buffer_over_transport: false, is_open_entry: true, can_send_connected_control: false, tui_connection_state: "disconnected" },
-    UiProjectionSessionRuntimeCapabilityRule { state: "closed", can_sync_buffer_over_transport: false, is_open_entry: false, can_send_connected_control: false, tui_connection_state: "disconnected" },
-];
 
 const SESSION_RUNTIME_FALLBACK: UiProjectionSessionRuntimeCapabilityRule =
     UiProjectionSessionRuntimeCapabilityRule {
@@ -418,34 +349,11 @@ fn chip_decide_ota_button(
     })
 }
 
-#[compile_chips(typed)]
-pub fn ui_projection_ota_button_chips() -> impl CompositeChip<
-    UiProjectionColdPolicy,
-    UiProjectionOtaButtonRequest,
-    UiProjectionOtaButtonOutcome,
-> {
-    StaticChain::bind_chips(
-        "ui_projection.ota_button",
-        "ui_projection_ota_button_request",
-        "ui_projection_ota_button_outcome",
-        [
-            Chip::new(
-                "prepare_ui_projection_ota_button",
-                "ui_projection_ota_button_request",
-                "ui_projection_ota_button_facts",
-                Effect::Pure,
-                chip_prepare_ota_button,
-            ),
-            Chip::new(
-                "decide_ui_projection_ota_button",
-                "ui_projection_ota_button_facts",
-                "ui_projection_ota_button_outcome",
-                Effect::Pure,
-                chip_decide_ota_button,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub ui_projection_ota_button_chips, CompositeChip< UiProjectionColdPolicy, UiProjectionOtaButtonRequest, UiProjectionOtaButtonOutcome, >,
+    "ui_projection.ota_button", "ui_projection_ota_button_request", "ui_projection_ota_button_facts", "ui_projection_ota_button_outcome",
+    ("prepare_ui_projection_ota_button", chip_prepare_ota_button), ("decide_ui_projection_ota_button", chip_decide_ota_button),
+);
 
 fn chip_prepare_network_route(
     _cold: &UiProjectionColdPolicy,
@@ -470,34 +378,11 @@ fn chip_decide_network_route(
     })
 }
 
-#[compile_chips(typed)]
-pub fn ui_projection_network_route_chips() -> impl CompositeChip<
-    UiProjectionColdPolicy,
-    UiProjectionNetworkRouteRequest,
-    UiProjectionNetworkRouteOutcome,
-> {
-    StaticChain::bind_chips(
-        "ui_projection.network_route",
-        "ui_projection_network_route_request",
-        "ui_projection_network_route_outcome",
-        [
-            Chip::new(
-                "prepare_ui_projection_network_route",
-                "ui_projection_network_route_request",
-                "ui_projection_network_route_facts",
-                Effect::Pure,
-                chip_prepare_network_route,
-            ),
-            Chip::new(
-                "decide_ui_projection_network_route",
-                "ui_projection_network_route_facts",
-                "ui_projection_network_route_outcome",
-                Effect::Pure,
-                chip_decide_network_route,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub ui_projection_network_route_chips, CompositeChip< UiProjectionColdPolicy, UiProjectionNetworkRouteRequest, UiProjectionNetworkRouteOutcome, >,
+    "ui_projection.network_route", "ui_projection_network_route_request", "ui_projection_network_route_facts", "ui_projection_network_route_outcome",
+    ("prepare_ui_projection_network_route", chip_prepare_network_route), ("decide_ui_projection_network_route", chip_decide_network_route),
+);
 
 fn chip_prepare_stream_lifecycle(
     _cold: &UiProjectionColdPolicy,
@@ -537,34 +422,11 @@ fn chip_decide_stream_lifecycle(
     })
 }
 
-#[compile_chips(typed)]
-pub fn ui_projection_stream_lifecycle_chips() -> impl CompositeChip<
-    UiProjectionColdPolicy,
-    UiProjectionStreamLifecycleRequest,
-    UiProjectionStreamLifecycleOutcome,
-> {
-    StaticChain::bind_chips(
-        "ui_projection.stream_lifecycle",
-        "ui_projection_stream_lifecycle_request",
-        "ui_projection_stream_lifecycle_outcome",
-        [
-            Chip::new(
-                "prepare_ui_projection_stream_lifecycle",
-                "ui_projection_stream_lifecycle_request",
-                "ui_projection_stream_lifecycle_facts",
-                Effect::Pure,
-                chip_prepare_stream_lifecycle,
-            ),
-            Chip::new(
-                "decide_ui_projection_stream_lifecycle",
-                "ui_projection_stream_lifecycle_facts",
-                "ui_projection_stream_lifecycle_outcome",
-                Effect::Pure,
-                chip_decide_stream_lifecycle,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub ui_projection_stream_lifecycle_chips, CompositeChip< UiProjectionColdPolicy, UiProjectionStreamLifecycleRequest, UiProjectionStreamLifecycleOutcome, >,
+    "ui_projection.stream_lifecycle", "ui_projection_stream_lifecycle_request", "ui_projection_stream_lifecycle_facts", "ui_projection_stream_lifecycle_outcome",
+    ("prepare_ui_projection_stream_lifecycle", chip_prepare_stream_lifecycle), ("decide_ui_projection_stream_lifecycle", chip_decide_stream_lifecycle),
+);
 
 fn chip_prepare_viewport_zoom(
     _cold: &UiProjectionColdPolicy,
@@ -590,34 +452,11 @@ fn chip_decide_viewport_zoom(
     })
 }
 
-#[compile_chips(typed)]
-pub fn ui_projection_viewport_zoom_chips() -> impl CompositeChip<
-    UiProjectionColdPolicy,
-    UiProjectionViewportZoomRequest,
-    UiProjectionViewportZoomOutcome,
-> {
-    StaticChain::bind_chips(
-        "ui_projection.viewport_zoom",
-        "ui_projection_viewport_zoom_request",
-        "ui_projection_viewport_zoom_outcome",
-        [
-            Chip::new(
-                "prepare_ui_projection_viewport_zoom",
-                "ui_projection_viewport_zoom_request",
-                "ui_projection_viewport_zoom_facts",
-                Effect::Pure,
-                chip_prepare_viewport_zoom,
-            ),
-            Chip::new(
-                "decide_ui_projection_viewport_zoom",
-                "ui_projection_viewport_zoom_facts",
-                "ui_projection_viewport_zoom_outcome",
-                Effect::Pure,
-                chip_decide_viewport_zoom,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub ui_projection_viewport_zoom_chips, CompositeChip< UiProjectionColdPolicy, UiProjectionViewportZoomRequest, UiProjectionViewportZoomOutcome, >,
+    "ui_projection.viewport_zoom", "ui_projection_viewport_zoom_request", "ui_projection_viewport_zoom_facts", "ui_projection_viewport_zoom_outcome",
+    ("prepare_ui_projection_viewport_zoom", chip_prepare_viewport_zoom), ("decide_ui_projection_viewport_zoom", chip_decide_viewport_zoom),
+);
 
 fn chip_prepare_file_transfer(
     _cold: &UiProjectionColdPolicy,
@@ -645,34 +484,11 @@ fn chip_decide_file_transfer(
     })
 }
 
-#[compile_chips(typed)]
-pub fn ui_projection_file_transfer_chips() -> impl CompositeChip<
-    UiProjectionColdPolicy,
-    UiProjectionFileTransferRequest,
-    UiProjectionFileTransferOutcome,
-> {
-    StaticChain::bind_chips(
-        "ui_projection.file_transfer",
-        "ui_projection_file_transfer_request",
-        "ui_projection_file_transfer_outcome",
-        [
-            Chip::new(
-                "prepare_ui_projection_file_transfer",
-                "ui_projection_file_transfer_request",
-                "ui_projection_file_transfer_facts",
-                Effect::Pure,
-                chip_prepare_file_transfer,
-            ),
-            Chip::new(
-                "decide_ui_projection_file_transfer",
-                "ui_projection_file_transfer_facts",
-                "ui_projection_file_transfer_outcome",
-                Effect::Pure,
-                chip_decide_file_transfer,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub ui_projection_file_transfer_chips, CompositeChip< UiProjectionColdPolicy, UiProjectionFileTransferRequest, UiProjectionFileTransferOutcome, >,
+    "ui_projection.file_transfer", "ui_projection_file_transfer_request", "ui_projection_file_transfer_facts", "ui_projection_file_transfer_outcome",
+    ("prepare_ui_projection_file_transfer", chip_prepare_file_transfer), ("decide_ui_projection_file_transfer", chip_decide_file_transfer),
+);
 
 fn chip_prepare_transport_session_status(
     _cold: &UiProjectionColdPolicy,
@@ -696,34 +512,11 @@ fn chip_decide_transport_session_status(
     })
 }
 
-#[compile_chips(typed)]
-pub fn ui_projection_transport_session_status_chips() -> impl CompositeChip<
-    UiProjectionColdPolicy,
-    UiProjectionTransportSessionStatusRequest,
-    UiProjectionTransportSessionStatusOutcome,
-> {
-    StaticChain::bind_chips(
-        "ui_projection.transport_session_status",
-        "ui_projection_transport_session_status_request",
-        "ui_projection_transport_session_status_outcome",
-        [
-            Chip::new(
-                "prepare_ui_projection_transport_session_status",
-                "ui_projection_transport_session_status_request",
-                "ui_projection_transport_session_status_facts",
-                Effect::Pure,
-                chip_prepare_transport_session_status,
-            ),
-            Chip::new(
-                "decide_ui_projection_transport_session_status",
-                "ui_projection_transport_session_status_facts",
-                "ui_projection_transport_session_status_outcome",
-                Effect::Pure,
-                chip_decide_transport_session_status,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub ui_projection_transport_session_status_chips, CompositeChip< UiProjectionColdPolicy, UiProjectionTransportSessionStatusRequest, UiProjectionTransportSessionStatusOutcome, >,
+    "ui_projection.transport_session_status", "ui_projection_transport_session_status_request", "ui_projection_transport_session_status_facts", "ui_projection_transport_session_status_outcome",
+    ("prepare_ui_projection_transport_session_status", chip_prepare_transport_session_status), ("decide_ui_projection_transport_session_status", chip_decide_transport_session_status),
+);
 
 fn chip_prepare_session_runtime_capability(
     _cold: &UiProjectionColdPolicy,
@@ -750,34 +543,11 @@ fn chip_decide_session_runtime_capability(
     })
 }
 
-#[compile_chips(typed)]
-pub fn ui_projection_session_runtime_capability_chips() -> impl CompositeChip<
-    UiProjectionColdPolicy,
-    UiProjectionSessionRuntimeCapabilityRequest,
-    UiProjectionSessionRuntimeCapabilityOutcome,
-> {
-    StaticChain::bind_chips(
-        "ui_projection.session_runtime_capability",
-        "ui_projection_session_runtime_capability_request",
-        "ui_projection_session_runtime_capability_outcome",
-        [
-            Chip::new(
-                "prepare_ui_projection_session_runtime_capability",
-                "ui_projection_session_runtime_capability_request",
-                "ui_projection_session_runtime_capability_facts",
-                Effect::Pure,
-                chip_prepare_session_runtime_capability,
-            ),
-            Chip::new(
-                "decide_ui_projection_session_runtime_capability",
-                "ui_projection_session_runtime_capability_facts",
-                "ui_projection_session_runtime_capability_outcome",
-                Effect::Pure,
-                chip_decide_session_runtime_capability,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub ui_projection_session_runtime_capability_chips, CompositeChip< UiProjectionColdPolicy, UiProjectionSessionRuntimeCapabilityRequest, UiProjectionSessionRuntimeCapabilityOutcome, >,
+    "ui_projection.session_runtime_capability", "ui_projection_session_runtime_capability_request", "ui_projection_session_runtime_capability_facts", "ui_projection_session_runtime_capability_outcome",
+    ("prepare_ui_projection_session_runtime_capability", chip_prepare_session_runtime_capability), ("decide_ui_projection_session_runtime_capability", chip_decide_session_runtime_capability),
+);
 
 #[cfg(test)]
 mod tests {

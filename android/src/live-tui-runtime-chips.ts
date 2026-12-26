@@ -1,3 +1,4 @@
+import { LIVE_TUI_TOOL_ACTION_ROUTE_TABLE, LIVE_TUI_HOST_SOURCE_PROJECTION_TABLE, LIVE_TUI_PROFILE_SAVE_TAB_TABLE, LIVE_TUI_PROFILE_RESTORE_TAB_TABLE, APP_DEEP_LINK_SESSION_ROUTE_TABLE } from './live-tui-runtime-chips.tables.generated';
 // @policy-table
 import { type CompositeChip } from '@zterm/shared';
 import { bindWasmDecisionChips } from '@zterm/shared/workspace/workspace-policy-wasm';
@@ -17,19 +18,6 @@ export interface LiveTuiToolActionRouteRow {
   readonly ansiSequence: string | null;
 }
 
-// @table:decisions module=live_tui_runtime_chips object=LiveTuiToolActionRoutePolicy
-export const LIVE_TUI_TOOL_ACTION_ROUTE_TABLE: readonly LiveTuiToolActionRouteRow[] = Object.freeze([
-  { toolKey: 'file-transfer', route: 'open-file-transfer', ansiSequence: null },
-  { toolKey: 'image-paste', route: 'trigger-image-picker', ansiSequence: null },
-  { toolKey: 'buffer-sync', route: 'resume-transport', ansiSequence: null },
-  { toolKey: 'remote-screenshot', route: 'request-remote-screenshot', ansiSequence: null },
-  { toolKey: 'schedule', route: 'open-schedule-sheet', ansiSequence: null },
-  { toolKey: 'scroll-up', route: 'send-ansi-sequence', ansiSequence: '\x1b[5~' },
-  { toolKey: 'scroll-down', route: 'send-ansi-sequence', ansiSequence: '\x1b[6~' },
-  { toolKey: 'shortcut-editor', route: 'open-shortcut-editor', ansiSequence: null },
-  { toolKey: 'quick-action-editor', route: 'open-quick-action-editor', ansiSequence: null },
-  { toolKey: 'other', route: 'noop', ansiSequence: null },
-]);
 
 const KNOWN_TOOL_KEYS = new Set<LiveTuiKnownToolKey>([
   'file-transfer', 'image-paste', 'buffer-sync', 'remote-screenshot', 'schedule', 'scroll-up', 'scroll-down', 'shortcut-editor', 'quick-action-editor',
@@ -70,12 +58,6 @@ export interface LiveTuiHostSourceProjectionRow {
   readonly source: LiveTuiHostSourceKind;
 }
 
-// @table:decisions module=live_tui_runtime_chips object=LiveTuiHostSourceProjectionPolicy
-export const LIVE_TUI_HOST_SOURCE_PROJECTION_TABLE: readonly LiveTuiHostSourceProjectionRow[] = Object.freeze([
-  { hasRelayBinding: true, hasBridgeServerTag: undefined, source: 'relay' },
-  { hasRelayBinding: false, hasBridgeServerTag: true, source: 'bridge' },
-  { hasRelayBinding: false, hasBridgeServerTag: false, source: 'saved' },
-]);
 
 export interface LiveTuiHostSourceProjectionHotInput {
   readonly relayHostId?: string | null;
@@ -112,12 +94,6 @@ export interface LiveTuiProfileSaveTabRow {
   readonly action: LiveTuiProfileSaveTabAction;
 }
 
-// @table:decisions module=live_tui_runtime_chips object=LiveTuiProfileSaveTabAdmission
-export const LIVE_TUI_PROFILE_SAVE_TAB_TABLE: readonly LiveTuiProfileSaveTabRow[] = Object.freeze([
-  { isRexBackend: true, hostFound: undefined, action: 'reject-rex-backend' },
-  { isRexBackend: false, hostFound: false, action: 'reject-unsaved-host' },
-  { isRexBackend: false, hostFound: true, action: 'admit-save-tab' },
-]);
 
 export interface LiveTuiProfileSaveTabHotInput {
   readonly terminalBackend?: string | null;
@@ -153,13 +129,6 @@ export interface LiveTuiProfileRestoreTabRow {
   readonly action: LiveTuiProfileRestoreTabAction;
 }
 
-// @table:decisions module=live_tui_runtime_chips object=LiveTuiProfileRestoreTabAdmission
-export const LIVE_TUI_PROFILE_RESTORE_TAB_TABLE: readonly LiveTuiProfileRestoreTabRow[] = Object.freeze([
-  { isRemoteTuiTarget: false, hostFound: undefined, missingRexExplicitBackend: undefined, action: 'reject-unsupported-target-type' },
-  { isRemoteTuiTarget: true, hostFound: false, missingRexExplicitBackend: undefined, action: 'reject-missing-host' },
-  { isRemoteTuiTarget: true, hostFound: true, missingRexExplicitBackend: true, action: 'reject-missing-rex-identity' },
-  { isRemoteTuiTarget: true, hostFound: true, missingRexExplicitBackend: false, action: 'admit-restore-tab' },
-]);
 
 export interface LiveTuiProfileRestoreTabHotInput {
   readonly targetType?: string | null;
@@ -204,14 +173,6 @@ export interface AppDeepLinkSessionRouteRow {
   readonly warningTitle: string;
 }
 
-// @table:decisions module=live_tui_runtime_chips object=AppDeepLinkSessionRoutePolicy
-export const APP_DEEP_LINK_SESSION_ROUTE_TABLE: readonly AppDeepLinkSessionRouteRow[] = Object.freeze([
-  { hasTargetAndSession: false, hasMatchingSession: undefined, hasMatchingHost: undefined, hasChannelId: undefined, action: 'ignore-empty', warningTitle: '' },
-  { hasTargetAndSession: true, hasMatchingSession: true, hasMatchingHost: undefined, hasChannelId: undefined, action: 'switch-existing-session', warningTitle: '' },
-  { hasTargetAndSession: true, hasMatchingSession: false, hasMatchingHost: true, hasChannelId: undefined, action: 'open-host-tmux-session', warningTitle: '' },
-  { hasTargetAndSession: true, hasMatchingSession: false, hasMatchingHost: false, hasChannelId: true, action: 'warn-missing-channel-session', warningTitle: '会话不可用' },
-  { hasTargetAndSession: true, hasMatchingSession: false, hasMatchingHost: false, hasChannelId: false, action: 'warn-missing-target-session', warningTitle: '会话不可用' },
-]);
 
 export interface AppDeepLinkSessionRouteHotInput {
   readonly targetKey: string;
@@ -287,3 +248,5 @@ export const APP_DEEP_LINK_SESSION_ROUTE_CHIPS: CompositeChip<
     };
   },
 );
+
+export { LIVE_TUI_TOOL_ACTION_ROUTE_TABLE, LIVE_TUI_HOST_SOURCE_PROJECTION_TABLE, LIVE_TUI_PROFILE_SAVE_TAB_TABLE, LIVE_TUI_PROFILE_RESTORE_TAB_TABLE, APP_DEEP_LINK_SESSION_ROUTE_TABLE };

@@ -13,8 +13,7 @@
  * mac-2 接入 shared 后会转绿。
  */
 
-import { useState } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MacAppShell, sanitizeRestoredAppTabs } from './MacAppShell';
 import { restoreMacSessionTwoLayer } from './workspace/mac-session-layout-persistence';
@@ -56,7 +55,6 @@ vi.mock('./runtime/MacRuntimeRegistry', () => ({
     subscribeActiveRuntimeKey: vi.fn(() => () => {}),
     setActiveRuntimeKey: setActiveRuntimeKeyMock,
     reconnectRuntime: vi.fn(() => true),
-    recoverOnlineHosts: vi.fn(() => 0),
     disconnectRuntime: vi.fn(() => true),
     sendInput: vi.fn(() => true),
     updateViewport: vi.fn(() => true),
@@ -97,6 +95,7 @@ vi.mock('./MacPaneWorkbench', () => ({
     runtimeRegistry,
     hosts,
     onBindPaneHost,
+    onFloatPane,
   }: {
     workbench: MacWorkbenchState;
     splitVisible: boolean;
@@ -104,6 +103,13 @@ vi.mock('./MacPaneWorkbench', () => ({
     runtimeRegistry: unknown;
     hosts?: Host[];
     onBindPaneHost?: (paneId: string, host: Host, mode: 'stream:fullscreen' | 'stream:standalone' | 'tui') => boolean | void;
+    onFloatPane?: (paneId: string, info: {
+      tab: unknown;
+      aspectRatio: number;
+      contentWidth: number;
+      contentHeight: number;
+      orientation: 'portrait' | 'landscape' | 'square';
+    }) => void;
   }) => {
     const frames = workbench.workspace.panes.map((p, i) => (
       <div
@@ -112,7 +118,21 @@ vi.mock('./MacPaneWorkbench', () => ({
         data-pane-id={p.id}
         data-pane-active={p.id === workbench.workspace.activePaneId ? 'true' : 'false'}
         data-pane-index={i}
-      />
+      >
+        {onFloatPane ? (
+          <button
+            type="button"
+            data-testid={`mac-pane-float-${p.id}`}
+            onClick={() => onFloatPane(p.id, {
+              tab: p.tabs[0],
+              aspectRatio: 420 / 600,
+              contentWidth: 420,
+              contentHeight: 600,
+              orientation: 'portrait',
+            })}
+          />
+        ) : null}
+      </div>
     ));
     const firstHost = hosts?.[0];
     return (
@@ -984,71 +1004,6 @@ describe('MacAppShell layout (red baseline)', () => {
     expect(savedFloat.content['float-tab']['float-pane'][0].targetId).toBe('app-window:0:display:virtual:800x1066');
   });
 
-  it('clears last-session when user explicitly closes the last content tab (virtual touch screen)', () => {
-    const winId = 'mac-close-virtual-test-win';
-    const host = {
-      id: 'h-close-v',
-      name: 'MacBook Air',
-      bridgeHost: '192.168.99.214',
-      bridgePort: 3333,
-      sessionName: 'main',
-      authType: 'password' as const,
-      tags: [],
-      pinned: false,
-    };
-    const virtualLayout = {
-      version: 2,
-      layout: {
-        activeAppTabId: 'v-tab',
-        appTabs: [{
-          id: 'v-tab',
-          title: '触控扩展屏',
-          activePaneId: 'v-pane',
-          panes: [{ id: 'v-pane', activeTabId: 'v-stream' }],
-        }],
-      },
-      content: {
-        'v-tab': {
-          'v-pane': [{
-            id: 'v-stream',
-            kind: 'remote-stream',
-            title: '触控扩展屏',
-            persistedHostId: 'h-close-v',
-            sourceKind: 'fullscreen',
-            targetId: 'app-window:0:display:virtual:800x1066',
-            appBundleId: 'com.zterm.virtual-display',
-            mode: 'desktop',
-            isolation: 'standalone',
-          }],
-        },
-      },
-    };
-    window.localStorage.setItem(`zterm:mac-app-tabs-layout:v1:${winId}`, JSON.stringify(virtualLayout));
-    window.localStorage.setItem('zterm:mac-app-tabs-layout:v1:last-session', JSON.stringify(virtualLayout));
-
-    render(
-      <MacAppShell
-        windowId={winId}
-        hosts={[host]}
-        isLoaded={true}
-        bridgeSettings={makeBridgeSettings()}
-        setBridgeSettings={vi.fn() as any}
-        addHost={vi.fn() as any}
-        updateHost={vi.fn()}
-      />,
-    );
-
-    const closeBtn = screen.getByRole('button', { name: 'Close 触控扩展屏' });
-    fireEvent.click(closeBtn);
-
-    const lastSession = JSON.parse(window.localStorage.getItem('zterm:mac-app-tabs-layout:v1:last-session') || '{}');
-    const savedKinds = (lastSession.layout?.appTabs ?? []).flatMap((at: any) =>
-      (at.panes ?? []).flatMap((p: any) => (lastSession.content?.[at.id]?.[p.id] ?? []).map((t: any) => t.kind)),
-    );
-    expect(savedKinds.length).toBeGreaterThan(0);
-    expect(savedKinds.every((k: string) => k === 'empty')).toBe(true);
-  });
-
   it('flushes all appTabs (active and inactive) synchronously on pagehide and visibilitychange hidden', () => {
     const winId = 'mac-flush-test-win';
     const host = {
@@ -1109,14 +1064,9 @@ describe('MacAppShell layout (red baseline)', () => {
 
     window.localStorage.removeItem(`zterm:mac-app-tabs-layout:v1:${winId}`);
     // Trigger synchronous unload flush
-    const prevVisibility = document.visibilityState;
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
-    try {
-      document.dispatchEvent(new Event('visibilitychange'));
-      window.dispatchEvent(new Event('pagehide'));
-    } finally {
-      Object.defineProperty(document, 'visibilityState', { configurable: true, value: prevVisibility || 'visible' });
-    }
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('pagehide'));
 
     const saved = JSON.parse(window.localStorage.getItem(`zterm:mac-app-tabs-layout:v1:${winId}`) || '{}');
     expect(saved.layout.appTabs.map((t: { id: string }) => t.id)).toEqual(['tab-a', 'tab-b']);
@@ -1191,11 +1141,20 @@ describe('MacAppShell layout (red baseline)', () => {
     );
     await waitFor(() => expect(screen.queryByTestId('mac-app-tab-tab-beta')).toBeNull());
 
-    // Now add a second tab back and click topbar 浮窗 -> detaches active tab instead of whole window
+    // Pane-level float button toggles floating in-place without spawning a new window.
+    const alphaTabBtn = screen.getByTestId('mac-app-tab-tab-alpha').querySelector('button');
+    expect(alphaTabBtn).toBeTruthy();
+    fireEvent.click(alphaTabBtn!);
+    await waitFor(() => expect(screen.getByTestId('mac-pane-float-p-a')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('mac-pane-float-p-a'));
+    await waitFor(() => expect(toggleFloating).toHaveBeenCalledTimes(1));
+    expect(detachPaneToFloatingWindow).not.toHaveBeenCalled();
+
+    // Now add a second tab back and click topbar float button -> still toggles floating in-place (zero new window, zero reconnect)
     fireEvent.click(screen.getByTestId('mac-app-tab-add'));
     fireEvent.click(screen.getByTestId('mac-window-float-button'));
-    await waitFor(() => expect(detachPaneToFloatingWindow).toHaveBeenCalledTimes(1));
-    expect(toggleFloating).not.toHaveBeenCalled();
+    await waitFor(() => expect(toggleFloating).toHaveBeenCalledTimes(2));
+    expect(detachPaneToFloatingWindow).not.toHaveBeenCalled();
   });
 
   it('deduplicates fullscreen desktop to existing tab with notice while allowing multi-instance standalone app tabs', async () => {
@@ -1271,213 +1230,62 @@ describe('MacAppShell layout (red baseline)', () => {
     });
   });
 
-  it('persists and restores same-process floating portals across shell unmount/remount', async () => {
-    const winId = 'mac-portal-persist-test-win';
+  it('never overwrites a window with its own saved tabs using a stale floating bootstrap payload', async () => {
+    const winId = 'mac-stale-payload-guard-win';
+    const host = {
+      id: 'h-studio-guard',
+      name: 'Mac Studio',
+      bridgeHost: '100.66.1.82',
+      bridgePort: 3333,
+      sessionName: 'main',
+      authToken: 'tok',
+      authType: 'token' as const,
+      tags: [],
+      pinned: false,
+      createdAt: 1,
+      updatedAt: 1,
+    };
     window.localStorage.setItem(
-      `zterm:mac-floating-portals:v1:${winId}`,
-      JSON.stringify([
-        {
-          title: 'OnePlus PLZ110',
-          initialAspectRatio: 9 / 19.5,
-          tab: {
-            id: 'tab-plz-portal',
-            kind: 'remote-stream',
-            title: 'OnePlus PLZ110',
-            persistedHostId: 'h-plz',
-            remoteStreamTargetId: 'android-display:0:display:0',
-          },
-        },
-      ]),
-    );
-    const fakePortalDoc = document.implementation.createHTMLDocument('ZTerm Float');
-    const fakeChildWin = {
-      document: fakePortalDoc,
-      closed: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      close: vi.fn(() => {
-        fakeChildWin.closed = true;
-      }),
-    } as unknown as Window;
-    const openSpy = vi.spyOn(window, 'open').mockReturnValue(fakeChildWin);
-    try {
-      const { unmount } = render(
-        <MacAppShell
-          windowId={winId}
-          hosts={[]}
-          isLoaded={true}
-          bridgeSettings={makeBridgeSettings()}
-          setBridgeSettings={vi.fn() as any}
-          addHost={vi.fn() as any}
-          updateHost={vi.fn()}
-        />,
-      );
-      await waitFor(() => expect(openSpy).toHaveBeenCalledTimes(1));
-      expect(openSpy.mock.calls[0]?.[1]).toMatch(/^zterm-float-/);
-      unmount();
-      // Unmounting/closing main shell must NOT clear the persisted portal list.
-      const persisted = JSON.parse(window.localStorage.getItem(`zterm:mac-floating-portals:v1:${winId}`) || '[]');
-      expect(persisted).toHaveLength(1);
-      expect(persisted[0]?.title).toBe('OnePlus PLZ110');
-    } finally {
-      openSpy.mockRestore();
-    }
-  });
-
-  it('preserves persisted floating portals on beforeunload even if child windows close during quit', async () => {
-    const winId = 'mac-portal-beforeunload-test-win';
-    window.localStorage.setItem(
-      `zterm:mac-floating-portals:v1:${winId}`,
-      JSON.stringify([
-        {
-          title: 'OnePlus PLZ110',
-          initialAspectRatio: 9 / 19.5,
-          tab: {
-            id: 'tab-plz-unload',
-            kind: 'remote-stream',
-            title: 'OnePlus PLZ110',
-            persistedHostId: 'h-plz',
-            remoteStreamTargetId: 'android-display:0:display:0',
-          },
-        },
-      ]),
-    );
-    const fakePortalDoc = document.implementation.createHTMLDocument('ZTerm Float');
-    let childBeforeUnload: (() => void) | null = null;
-    const fakeChildWin = {
-      document: fakePortalDoc,
-      closed: false,
-      addEventListener: vi.fn((ev: string, fn: () => void) => {
-        if (ev === 'beforeunload') childBeforeUnload = fn;
-      }),
-      removeEventListener: vi.fn(),
-      close: vi.fn(() => {
-        fakeChildWin.closed = true;
-      }),
-    } as unknown as Window;
-    const openSpy = vi.spyOn(window, 'open').mockReturnValue(fakeChildWin);
-    try {
-      const { unmount } = render(
-        <MacAppShell
-          windowId={winId}
-          hosts={[]}
-          isLoaded={true}
-          bridgeSettings={makeBridgeSettings()}
-          setBridgeSettings={vi.fn() as any}
-          addHost={vi.fn() as any}
-          updateHost={vi.fn()}
-        />,
-      );
-      await waitFor(() => expect(openSpy).toHaveBeenCalledTimes(1));
-      // Simulate parent quit sequence: parent beforeunload fires, then child window closes.
-      act(() => {
-        window.dispatchEvent(new Event('beforeunload'));
-        childBeforeUnload?.();
-      });
-      unmount();
-      const persistedOwn = JSON.parse(window.localStorage.getItem(`zterm:mac-floating-portals:v1:${winId}`) || '[]');
-      const persistedLast = JSON.parse(window.localStorage.getItem('zterm:mac-floating-portals:v1:last-session') || '[]');
-      expect(persistedOwn).toHaveLength(1);
-      expect(persistedLast).toHaveLength(1);
-    } finally {
-      openSpy.mockRestore();
-    }
-  });
-
-  it('does not overwrite non-empty last-session tabs when an empty window mounts and flushes', async () => {
-    window.localStorage.setItem(
-      'zterm:mac-app-tabs-layout:v1:last-session',
+      `zterm:mac-app-tabs-layout:v1:${winId}`,
       JSON.stringify({
-        activeAppTabId: 'app-1',
-        appTabs: [
-          {
-            id: 'app-1',
-            title: 'Mac Studio',
-            paneTreeRoot: { type: 'leaf', paneId: 'pane-1' },
-            workspace: {
-              activePaneId: 'pane-1',
-              panes: [
-                {
-                  id: 'pane-1',
-                  activeTabId: 'tab-1',
-                  tabs: [{ id: 'tab-1', kind: 'local-tmux', title: 'main', localTmuxSession: 'main' }],
-                },
-              ],
-            },
+        version: 2,
+        layout: {
+          activeAppTabId: 'tab-studio',
+          appTabs: [{ id: 'tab-studio', title: 'Mac Studio', activePaneId: 'p-studio', panes: [{ id: 'p-studio', activeTabId: 't-studio' }] }],
+        },
+        content: {
+          'tab-studio': {
+            'p-studio': [{
+              id: 't-studio',
+              kind: 'remote-stream',
+              title: 'Mac Studio 全屏',
+              persistedHostId: host.id,
+              sourceKind: 'fullscreen',
+              targetId: 'app-window:0:display:4',
+            }],
           },
-          {
-            id: 'app-2',
-            title: 'PLZ110',
-            paneTreeRoot: { type: 'leaf', paneId: 'pane-2' },
-            workspace: {
-              activePaneId: 'pane-2',
-              panes: [
-                {
-                  id: 'pane-2',
-                  activeTabId: 'tab-2',
-                  tabs: [{ id: 'tab-2', kind: 'remote-stream', title: 'OnePlus PLZ110', persistedHostId: 'h-plz' }],
-                },
-              ],
-            },
-          },
-        ],
+        },
       }),
     );
-    const { unmount } = render(
-      <MacAppShell
-        windowId="mac-empty-helper-win"
-        hosts={[]}
-        isLoaded={true}
-        initialDisplayLayout={{ preset: 'single', paneCount: 1, displayId: 1 } as any}
-        bridgeSettings={makeBridgeSettings()}
-        setBridgeSettings={vi.fn() as any}
-        addHost={vi.fn() as any}
-        updateHost={vi.fn()}
-      />,
-    );
-    act(() => {
-      window.dispatchEvent(new Event('beforeunload'));
+    const getFloatingPayload = vi.fn().mockResolvedValue({
+      ok: true,
+      payload: {
+        title: 'Other PC Float',
+        aspectRatio: 0.75,
+        chromeHeight: 32,
+        tab: { id: 't-other', kind: 'remote-stream', title: 'Other PC Virtual Screen' },
+      },
     });
-    unmount();
-    const lastSession = JSON.parse(window.localStorage.getItem('zterm:mac-app-tabs-layout:v1:last-session') || '{}');
-    expect(lastSession.layout?.appTabs ?? lastSession.appTabs).toHaveLength(2);
-  });
-
-  it('restores own floating portals even with initialDisplayLayout while blocking last-session fallback on fresh layout windows', async () => {
-    const winId = 'mac-portal-initial-layout-own-win';
-    const freshWinId = 'mac-portal-initial-layout-fresh-win';
-    const savedEntry = [
-      {
-        title: 'OnePlus PLZ110',
-        initialAspectRatio: 9 / 19.5,
-        tab: {
-          id: 'tab-plz-layout-restore',
-          kind: 'remote-stream',
-          title: 'OnePlus PLZ110',
-          persistedHostId: 'h-plz',
-          remoteStreamTargetId: 'android-display:0:display:0',
-        },
-      },
-    ];
-    window.localStorage.setItem(`zterm:mac-floating-portals:v1:${winId}`, JSON.stringify(savedEntry));
-    window.localStorage.setItem('zterm:mac-floating-portals:v1:last-session', JSON.stringify(savedEntry));
-    const fakePortalDoc = document.implementation.createHTMLDocument('ZTerm Float');
-    const fakeChildWin = {
-      document: fakePortalDoc,
-      closed: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      close: vi.fn(() => {
-        fakeChildWin.closed = true;
-      }),
-    } as unknown as Window;
-    const openSpy = vi.spyOn(window, 'open').mockReturnValue(fakeChildWin);
+    const prevZtermMac = (window as unknown as { ztermMac?: unknown }).ztermMac;
+    (window as unknown as { ztermMac?: unknown }).ztermMac = {
+      ...(prevZtermMac as Record<string, unknown> | undefined),
+      windowManager: { getFloatingPayload },
+    };
     try {
-      const first = render(
+      render(
         <MacAppShell
           windowId={winId}
-          initialDisplayLayout="single"
-          hosts={[]}
+          hosts={[host]}
           isLoaded={true}
           bridgeSettings={makeBridgeSettings()}
           setBridgeSettings={vi.fn() as any}
@@ -1485,133 +1293,11 @@ describe('MacAppShell layout (red baseline)', () => {
           updateHost={vi.fn()}
         />,
       );
-      await waitFor(() => expect(openSpy).toHaveBeenCalledTimes(1));
-      first.unmount();
-
-      openSpy.mockClear();
-      const second = render(
-        <MacAppShell
-          windowId={freshWinId}
-          initialDisplayLayout="split-horizontal"
-          hosts={[]}
-          isLoaded={true}
-          bridgeSettings={makeBridgeSettings()}
-          setBridgeSettings={vi.fn() as any}
-          addHost={vi.fn() as any}
-          updateHost={vi.fn()}
-        />,
-      );
-      await waitFor(() => expect(openSpy).toHaveBeenCalledTimes(0));
-      second.unmount();
+      await waitFor(() => expect(screen.getByTestId('mac-app-tab-tab-studio')).toBeTruthy());
+      expect(getFloatingPayload).not.toHaveBeenCalled();
+      expect(screen.queryByText('Other PC Virtual Screen')).toBeNull();
     } finally {
-      openSpy.mockRestore();
-    }
-  });
-
-  it('auto-refreshes Relay directory on window focus and shows newly online OnePlus PLZ110 without remounting', async () => {
-    const winId = 'mac-relay-focus-refresh-win';
-    window.localStorage.setItem(
-      'zterm:mac:relay-account:v1',
-      JSON.stringify({
-        relayBaseUrl: 'https://relay.example.test/relay/',
-        username: 'jason',
-        accessToken: 'tok-test',
-        directory: { devices: [] },
-        updatedAt: Date.now(),
-      }),
-    );
-    const plzDevice = {
-      deviceId: 'android-host-oneplus-plz110',
-      deviceName: 'OnePlus PLZ110',
-      platform: 'android',
-      appVersion: '0.1.6',
-      daemon: {
-        hostId: 'android-host-oneplus-plz110',
-        version: '0.1.6',
-        presence: { connected: true, lastSeenAt: new Date().toISOString() },
-        sessions: [],
-        endpoints: [
-          { id: 'lan:192.168.0.56:3333', kind: 'lan', host: '192.168.0.56', port: 3333 },
-          { id: 'rtc-direct:android-host-oneplus-plz110', kind: 'rtc-direct', relayHostId: 'android-host-oneplus-plz110' },
-          { id: 'relay-rtc:android-host-oneplus-plz110', kind: 'relay-rtc', relayHostId: 'android-host-oneplus-plz110' },
-        ],
-        apps: [
-          { appId: 'zterm-android-host', status: 'online', capabilities: ['remote-window-stream', 'android-host'] },
-          { appId: 'zterm-media', status: 'online', capabilities: ['remote-window-stream', 'codec:h264'] },
-        ],
-      },
-    };
-    let meCalls = 0;
-    let policyCalls = 0;
-    const origFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes('api/auth/me')) {
-        meCalls += 1;
-        return new Response(
-          JSON.stringify({
-            ok: true,
-            user: { id: 'u1', username: 'jason' },
-            directory: { devices: meCalls >= 2 ? [plzDevice] : [] },
-          }),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        );
-      }
-      if (url.includes('api/network/policy')) {
-        policyCalls += 1;
-        return new Response(JSON.stringify({ ok: true, policy: null }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
-      }
-      return new Response(JSON.stringify({ ok: false }), { status: 404 });
-    }) as typeof fetch;
-
-    const addedHosts: any[] = [];
-    const Harness = () => {
-      const [hosts, setHosts] = useState<any[]>([]);
-      const addHost = (entry: any) => {
-        const created = { ...entry, id: `h-${addedHosts.length + 1}`, createdAt: Date.now() };
-        addedHosts.push(created);
-        setHosts((prev) => [...prev, created]);
-        return created;
-      };
-      const updateHost = (id: string, patch: any) => {
-        setHosts((prev) => prev.map((h) => (h.id === id ? { ...h, ...patch } : h)));
-      };
-      return (
-        <MacAppShell
-          windowId={winId}
-          hosts={hosts}
-          isLoaded={true}
-          bridgeSettings={makeBridgeSettings()}
-          setBridgeSettings={vi.fn() as any}
-          addHost={addHost}
-          updateHost={updateHost}
-        />
-      );
-    };
-
-    try {
-      render(<Harness />);
-      await waitFor(() => expect(meCalls).toBe(1));
-      await waitFor(() => expect(policyCalls).toBe(1));
-      await act(async () => {
-        await new Promise((r) => setTimeout(r, 10));
-      });
-      expect(addedHosts).toHaveLength(0);
-
-      act(() => {
-        window.dispatchEvent(new Event('focus'));
-      });
-
-      await waitFor(() => expect(meCalls).toBeGreaterThanOrEqual(2));
-      await waitFor(() => expect(addedHosts.some((h) => h.name === 'OnePlus PLZ110')).toBe(true));
-      expect(addedHosts[0].daemonHostId).toBe('android-host-oneplus-plz110');
-      expect(addedHosts[0].hostCapabilities).toContain('android-host');
-    } finally {
-      globalThis.fetch = origFetch;
-      window.localStorage.removeItem('zterm:mac:relay-account:v1');
+      (window as unknown as { ztermMac?: unknown }).ztermMac = prevZtermMac;
     }
   });
 });

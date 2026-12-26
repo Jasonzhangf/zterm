@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import {
   computeSyncedLayoutContentHash,
   computeSyncedLayoutSyncStatus,
@@ -40,10 +40,10 @@ export function androidLayoutToSyncedDraft(
 ): SyncedWindowGroupDraft {
 const items: SyncedWindowItem[] = [];
 let primaryItemId = '';
-__policyT1: for (const pane of layout.panes) {
-    for (let __policyOnce1 = (items.length >= 16) ? 1 : 0; __policyOnce1-- > 0;) { break __policyT1; }
+flowLabel1: for (const pane of layout.panes) {
+        if ((items.length >= 16)) break flowLabel1;
     const tab = pane.tabs.find((t) => t.id === pane.activeTabId) ?? pane.tabs[0];
-    for (let __policyOnce2 = (!tab) ? 1 : 0; __policyOnce2-- > 0;) { continue __policyT1; }
+        if ((!tab)) continue flowLabel1;
 
     const content = tab.content;
     const hostEntity = content?.connectionRef
@@ -58,32 +58,28 @@ __policyT1: for (const pane of layout.panes) {
         });
 
     let target: SyncedWindowTarget;
-    ((!content || content.kind === 'tui') ? (() => {
-      target = {
-        kind: 'terminal',
-        sessionName: (content?.kind === 'tui' ? content.sessionId : undefined) || tab.sessionId || hostEntity?.sessionName || 'main',
-        backend: hostEntity?.terminalBackend === 'herdr' ? 'herdr' : 'tmux',
-      };
-    })() : (() => { ((/^(?:app-window:0:display:|display:)/.test(content.targetRef)) ? (() => {
-      target = {
-        kind: 'display',
-        displayName: content.targetRef,
-        targetId: content.targetRef,
-      };
-    })() : (() => {
-      const appName = extractCanonicalAppName(
-        content.ownerName || content.title || content.targetRef,
-        content.appBundleId,
-      ) || (content.ownerName || content.title || content.targetRef || 'Window').trim();
-      const windowTitle =
-        content.title && content.title.trim() !== appName ? content.title.trim() : undefined;
-      target = {
-        kind: 'window',
-        ...(content.appBundleId?.trim() ? { appBundleId: content.appBundleId.trim() } : {}),
-        appName,
-        ...(windowTitle ? { windowTitle } : {}),
-      };
-    })()); })());
+        if ((!content || content.kind === 'tui')) target = {
+      kind: 'terminal',
+      sessionName: (content?.kind === 'tui' ? content.sessionId : undefined) || tab.sessionId || hostEntity?.sessionName || 'main',
+      backend: hostEntity?.terminalBackend === 'herdr' ? 'herdr' : 'tmux',
+    }; else if ((/^(?:app-window:0:display:|display:)/.test(content.targetRef))) target = {
+      kind: 'display',
+      displayName: content.targetRef,
+      targetId: content.targetRef,
+    }; else {
+    const appName = extractCanonicalAppName(
+      content.ownerName || content.title || content.targetRef,
+      content.appBundleId,
+    ) || (content.ownerName || content.title || content.targetRef || 'Window').trim();
+    const windowTitle =
+      content.title && content.title.trim() !== appName ? content.title.trim() : undefined;
+    target = {
+      kind: 'window',
+      ...(content.appBundleId?.trim() ? { appBundleId: content.appBundleId.trim() } : {}),
+      appName,
+      ...(windowTitle ? { windowTitle } : {}),
+    };
+    }
 
     const itemId = tab.id || pane.id || `item-${items.length + 1}`;
     items.push({
@@ -91,19 +87,14 @@ __policyT1: for (const pane of layout.panes) {
       host: hostRef,
       target,
     });
-    ((pane.id === layout.activePaneId) ? (() => {
-      primaryItemId = itemId;
-    })() : undefined);
+        if ((pane.id === layout.activePaneId)) primaryItemId = itemId;
   }
-return (items.length === 0) ? (() => {
-    throw new Error('当前布局没有任何可同步的窗口或终端');
-  })() : (() => {
-return {
+if ((items.length === 0)) throw new Error('当前布局没有任何可同步的窗口或终端');
+return ({
     name: name.trim(),
     primaryItemId: primaryItemId || items[0]!.id,
     items,
-  };
-})();
+  });
 }
 
 export function syncedGroupToAndroidLayout(
@@ -129,92 +120,90 @@ const connectionRef =
       || `remote-${idx + 1}`;
 const paneId = `pane-${idx + 1}-${item.id}`;
 const tabId = item.id;
-return (item.target.kind === 'terminal') ? (() => {
-      const sessionName = item.target.sessionName || matched?.sessionName || 'main';
-      return {
+if ((item.target.kind === 'terminal')) {
+  const sessionName = item.target.sessionName || matched?.sessionName || 'main';
+  return {
+    id: paneId,
+    size: 1,
+    activeTabId: tabId,
+    tabs: [
+      {
+        id: tabId,
+        sessionId: sessionName,
+        content: {
+          kind: 'tui',
+          sessionId: sessionName,
+          connectionRef,
+        },
+      },
+    ],
+  };
+}
+{
+  const displayTargetRef = item.target.kind === 'display'
+        ? (item.target.targetId
+            || (/^(?:app-window:0:display:|display:)/.test(item.target.displayName)
+              ? item.target.displayName
+              : `display:${item.target.displayName}`))
+        : '';
+  let baseTargetRef =
+        item.target.kind === 'display'
+          ? displayTargetRef
+          : item.target.appBundleId
+            ? `app:${item.target.appBundleId}:${item.target.windowTitle || item.target.appName}`
+            : `win:${item.target.appName}:${item.target.windowTitle || item.id}`;
+  const uniqueKey = `${connectionRef}::${baseTargetRef}`;
+    if ((usedTargetKeys.has(uniqueKey))) baseTargetRef = `${baseTargetRef}#${item.id}`;
+  usedTargetKeys.add(`${connectionRef}::${baseTargetRef}`);
+  const title =
+        item.target.kind === 'display'
+          ? (baseTargetRef.includes('display:virtual:')
+            ? '触控扩展屏'
+            : (/^(?:app-window:0:display:|display:)/.test(item.target.displayName)
+              ? '全屏桌面'
+              : item.target.displayName))
+          : item.target.windowTitle || item.target.appName;
+  return {
         id: paneId,
         size: 1,
         activeTabId: tabId,
         tabs: [
           {
             id: tabId,
-            sessionId: sessionName,
+            sessionId: tabId,
             content: {
-              kind: 'tui',
-              sessionId: sessionName,
+              kind: 'stream',
               connectionRef,
+              targetRef: baseTargetRef,
+              title,
+              ...(item.target.kind === 'window' && item.target.appBundleId
+                ? { appBundleId: item.target.appBundleId }
+                : {}),
+              ...(item.target.kind === 'window' ? { ownerName: item.target.appName } : {}),
             },
           },
         ],
       };
-    })() : (() => {
-const displayTargetRef = item.target.kind === 'display'
-      ? (item.target.targetId
-          || (/^(?:app-window:0:display:|display:)/.test(item.target.displayName)
-            ? item.target.displayName
-            : `display:${item.target.displayName}`))
-      : '';
-let baseTargetRef =
-      item.target.kind === 'display'
-        ? displayTargetRef
-        : item.target.appBundleId
-          ? `app:${item.target.appBundleId}:${item.target.windowTitle || item.target.appName}`
-          : `win:${item.target.appName}:${item.target.windowTitle || item.id}`;
-const uniqueKey = `${connectionRef}::${baseTargetRef}`;
-((usedTargetKeys.has(uniqueKey)) ? (() => {
-      baseTargetRef = `${baseTargetRef}#${item.id}`;
-    })() : undefined);
-usedTargetKeys.add(`${connectionRef}::${baseTargetRef}`);
-const title =
-      item.target.kind === 'display'
-        ? (baseTargetRef.includes('display:virtual:')
-          ? '触控扩展屏'
-          : (/^(?:app-window:0:display:|display:)/.test(item.target.displayName)
-            ? '全屏桌面'
-            : item.target.displayName))
-        : item.target.windowTitle || item.target.appName;
-return {
-      id: paneId,
-      size: 1,
-      activeTabId: tabId,
-      tabs: [
-        {
-          id: tabId,
-          sessionId: tabId,
-          content: {
-            kind: 'stream',
-            connectionRef,
-            targetRef: baseTargetRef,
-            title,
-            ...(item.target.kind === 'window' && item.target.appBundleId
-              ? { appBundleId: item.target.appBundleId }
-              : {}),
-            ...(item.target.kind === 'window' ? { ownerName: item.target.appName } : {}),
-          },
-        },
-      ],
-    };
-})();
+}
 });
 const primaryPane =
     panes.find((pane) => pane.activeTabId === group.primaryItemId)
     ?? panes[0]!;
-return (panes.length === 1) ? (() => {
-    return {
+if ((panes.length === 1)) return ({
       panes,
       activePaneId: primaryPane.id,
+    });
+{
+  const normalizedPanes = panes.map((pane) => ({
+      ...pane,
+      size: 1 / panes.length,
+    }));
+  return {
+      quadLayout: 'auto',
+      panes: normalizedPanes,
+      activePaneId: primaryPane.id,
     };
-  })() : (() => {
-const normalizedPanes = panes.map((pane) => ({
-    ...pane,
-    size: 1 / panes.length,
-  }));
-return {
-    quadLayout: 'bottom',
-    panes: normalizedPanes,
-    activePaneId: primaryPane.id,
-  };
-})();
+}
 }
 
 export function getAndroidLayoutSyncStatus(

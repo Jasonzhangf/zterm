@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure client physical transport + mux channel lifecycle chips
 //! (`client_transport_mux.*`).
 //!
@@ -7,6 +8,8 @@
 //! enabled-op projection and atomic channel open/close evaluate through
 //! `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
+include!("generated/client_transport_mux_tables.rs");
+use zterm_chip_wrapper::zterm_chips_linear;
 use std::collections::BTreeMap;
 
 use appsdk_chip_compiler::compile_chips;
@@ -89,14 +92,6 @@ impl ClientTransportMuxEnabledOpRule {
     }
 }
 
-// @table:transitions object=ClientTransportMuxEnabledOps module=zterm_network
-pub const CLIENT_TRANSPORT_MUX_ENABLED_OPS_RULES: &[ClientTransportMuxEnabledOpRule] = &[
-    ClientTransportMuxEnabledOpRule::new("connect", DISCONNECTED_STATES, OP_GUARD_NONE, OP_REASON_CONNECT),
-    ClientTransportMuxEnabledOpRule::new("openChannel", CHANNEL_WRITABLE_STATES, OP_GUARD_OPEN_CHANNEL, OP_REASON_OPEN_CHANNEL),
-    ClientTransportMuxEnabledOpRule::new("sendFrame", OPEN_STATES, OP_GUARD_SEND_FRAME, OP_REASON_SEND_FRAME),
-    ClientTransportMuxEnabledOpRule::new("closeChannel", ALL_STATES, OP_GUARD_CLOSE_CHANNEL, OP_REASON_CLOSE_CHANNEL),
-    ClientTransportMuxEnabledOpRule::new("disconnect", DISCONNECTABLE_STATES, OP_GUARD_NONE, OP_REASON_DISCONNECT),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClientTransportMuxTransitionRule {
@@ -113,24 +108,6 @@ impl ClientTransportMuxTransitionRule {
     }
 }
 
-// @table:transitions object=ClientTransportMuxTransitions module=zterm_network
-pub const CLIENT_TRANSPORT_MUX_TRANSITION_RULES: &[ClientTransportMuxTransitionRule] = &[
-    ClientTransportMuxTransitionRule::new(ALL_STATES, "TRANSPORT_OPENED", TGUARD_STALE_GENERATION, ACTION_STALE_REFUSE, ""),
-    ClientTransportMuxTransitionRule::new(ALL_STATES, "BACKPRESSURE_HIGH", TGUARD_STALE_GENERATION, ACTION_STALE_REFUSE, ""),
-    ClientTransportMuxTransitionRule::new(ALL_STATES, "BACKPRESSURE_CLEARED", TGUARD_STALE_GENERATION, ACTION_STALE_REFUSE, ""),
-    ClientTransportMuxTransitionRule::new(ALL_STATES, "TRANSPORT_CLOSED", TGUARD_STALE_GENERATION, ACTION_STALE_REFUSE, ""),
-    ClientTransportMuxTransitionRule::new(ALL_STATES, "CHANNEL_OPEN_ACK", TGUARD_STALE_GENERATION, ACTION_STALE_REFUSE, ""),
-    ClientTransportMuxTransitionRule::new(ALL_STATES, "CHANNEL_OPEN_FAILED", TGUARD_STALE_GENERATION, ACTION_STALE_REFUSE, ""),
-    ClientTransportMuxTransitionRule::new(DISCONNECTED_STATES, "CONNECT", TGUARD_NONE, ACTION_CONNECT, STATE_CONNECTING),
-    ClientTransportMuxTransitionRule::new(&[STATE_CONNECTING], "TRANSPORT_OPENED", TGUARD_CURRENT_GENERATION, ACTION_TRANSPORT_OPENED, STATE_OPEN),
-    ClientTransportMuxTransitionRule::new(&[STATE_OPEN], "BACKPRESSURE_HIGH", TGUARD_CURRENT_GENERATION, ACTION_BACKPRESSURE_HIGH, STATE_BACKPRESSURED),
-    ClientTransportMuxTransitionRule::new(&[STATE_BACKPRESSURED], "BACKPRESSURE_CLEARED", TGUARD_CURRENT_GENERATION, ACTION_BACKPRESSURE_CLEARED, STATE_OPEN),
-    ClientTransportMuxTransitionRule::new(CLOSE_TRANSPORT_STATES, "TRANSPORT_CLOSED", TGUARD_CURRENT_GENERATION, ACTION_TRANSPORT_CLOSED, STATE_DISCONNECTED),
-    ClientTransportMuxTransitionRule::new(CHANNEL_WRITABLE_STATES, "CHANNEL_OPEN_START", TGUARD_OPEN_START_ALLOWED, ACTION_CHANNEL_OPEN_START, ""),
-    ClientTransportMuxTransitionRule::new(ALL_STATES, "CHANNEL_OPEN_ACK", TGUARD_OPENING_CHANNEL, ACTION_CHANNEL_OPEN_ACK, ""),
-    ClientTransportMuxTransitionRule::new(ALL_STATES, "CHANNEL_OPEN_FAILED", TGUARD_OPENING_CHANNEL, ACTION_CHANNEL_OPEN_FAILED, ""),
-    ClientTransportMuxTransitionRule::new(ALL_STATES, "CHANNEL_CLOSE", TGUARD_CHANNEL_CLOSE_ALLOWED, ACTION_CHANNEL_CLOSE, ""),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct ClientTransportMuxColdPolicy {
@@ -347,34 +324,11 @@ fn chip_decide_enabled_ops(
     Ok(ClientTransportMuxEnabledOpsOutcome { operations })
 }
 
-#[compile_chips(typed)]
-pub fn client_transport_mux_enabled_ops_chips() -> impl CompositeChip<
-    ClientTransportMuxColdPolicy,
-    ClientTransportMuxEnabledOpsRequest,
-    ClientTransportMuxEnabledOpsOutcome,
-> {
-    StaticChain::bind_chips(
-        "client_transport_mux.fsm_enabled_ops",
-        "client_transport_mux_enabled_ops_request",
-        "client_transport_mux_enabled_ops_outcome",
-        [
-            Chip::new(
-                "prepare_client_transport_mux_enabled_ops",
-                "client_transport_mux_enabled_ops_request",
-                "client_transport_mux_enabled_ops_facts",
-                Effect::Pure,
-                chip_prepare_enabled_ops,
-            ),
-            Chip::new(
-                "decide_client_transport_mux_enabled_ops",
-                "client_transport_mux_enabled_ops_facts",
-                "client_transport_mux_enabled_ops_outcome",
-                Effect::Pure,
-                chip_decide_enabled_ops,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub client_transport_mux_enabled_ops_chips, CompositeChip< ClientTransportMuxColdPolicy, ClientTransportMuxEnabledOpsRequest, ClientTransportMuxEnabledOpsOutcome, >,
+    "client_transport_mux.fsm_enabled_ops", "client_transport_mux_enabled_ops_request", "client_transport_mux_enabled_ops_facts", "client_transport_mux_enabled_ops_outcome",
+    ("prepare_client_transport_mux_enabled_ops", chip_prepare_enabled_ops), ("decide_client_transport_mux_enabled_ops", chip_decide_enabled_ops),
+);
 
 fn chip_prepare_transition(
     _cold: &ClientTransportMuxColdPolicy,
@@ -612,34 +566,11 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-#[compile_chips(typed)]
-pub fn client_transport_mux_transition_chips() -> impl CompositeChip<
-    ClientTransportMuxColdPolicy,
-    ClientTransportMuxTransitionRequest,
-    ClientTransportMuxTransitionOutcome,
-> {
-    StaticChain::bind_chips(
-        "client_transport_mux.fsm_transition",
-        "client_transport_mux_transition_request",
-        "client_transport_mux_transition_outcome",
-        [
-            Chip::new(
-                "prepare_client_transport_mux_transition",
-                "client_transport_mux_transition_request",
-                "client_transport_mux_transition_facts",
-                Effect::Pure,
-                chip_prepare_transition,
-            ),
-            Chip::new(
-                "decide_client_transport_mux_transition",
-                "client_transport_mux_transition_facts",
-                "client_transport_mux_transition_outcome",
-                Effect::Pure,
-                chip_decide_transition,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub client_transport_mux_transition_chips, CompositeChip< ClientTransportMuxColdPolicy, ClientTransportMuxTransitionRequest, ClientTransportMuxTransitionOutcome, >,
+    "client_transport_mux.fsm_transition", "client_transport_mux_transition_request", "client_transport_mux_transition_facts", "client_transport_mux_transition_outcome",
+    ("prepare_client_transport_mux_transition", chip_prepare_transition), ("decide_client_transport_mux_transition", chip_decide_transition),
+);
 
 #[cfg(test)]
 mod tests {

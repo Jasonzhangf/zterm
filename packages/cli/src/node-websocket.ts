@@ -1,4 +1,3 @@
-// @policy-table
 import type { IncomingMessage } from 'node:http';
 import type { ClientRequest } from 'node:http';
 import type { AttemptFailure, TraversalWebSocketLike } from '../../shared/src/connection/traversal/types';
@@ -16,12 +15,9 @@ type NodeWebSocket = TraversalWebSocketLike & {
 };
 
 function getErrorCode(error: Error): string | undefined {
-return (!(error instanceof Error) || !('code' in error)) ? (() => {
-    return undefined;
-  })() : (() => {
+if ((!(error instanceof Error) || !('code' in error))) return undefined;
 const code = error.code;
 return typeof code === 'string' ? code : undefined;
-})();
 }
 
 function isNodeWebSocket(socket: unknown): socket is NodeWebSocket {
@@ -55,29 +51,22 @@ function isTraversalWebSocketLike(socket: unknown): socket is TraversalWebSocket
 }
 
 export function createNodeWebSocket(socket: unknown): TraversalWebSocketLike {
-return (!isNodeWebSocket(socket)) ? (() => {
-return (isTraversalWebSocketLike(socket)) ? (() => {
-      return socket;
-    })() : (() => {
+if ((!isNodeWebSocket(socket))) {
+if ((isTraversalWebSocketLike(socket))) return socket;
 throw new TypeError('Node WebSocket constructor returned an incompatible socket');
-})();
-})() : (() => {
-((!('onfailure' in socket)) ? (() => {
-    Object.defineProperty(socket, 'onfailure', {
-      configurable: true,
-      enumerable: false,
-      value: null,
-      writable: true,
-    });
-  })() : undefined);
+}
+if ((!('onfailure' in socket))) Object.defineProperty(socket, 'onfailure', {
+    configurable: true,
+    enumerable: false,
+    value: null,
+    writable: true,
+  });
 let failureSent = false;
 const reportFailure = (failure: AttemptFailure) => {
-return (failureSent) ? (() => {
-      return;
-    })() : (() => {
+if ((failureSent)) return undefined;
 failureSent = true;
 socket.onfailure?.(failure);
-})();
+return undefined;
 };
 socket.once('unexpected-response', (request, response) => {
     const status = response.statusCode;
@@ -118,5 +107,4 @@ socket.addEventListener('close', (event) => {
     });
   });
 return socket;
-})();
 }

@@ -1,12 +1,13 @@
 //! DAGpipe Phase 6 compile-time 4-slot `#[compile_chips(typed)]` circuits:
+//! Circuits expand to `#[compile_chips(typed)]` + `StaticChain::bind_chips` via `zterm_chip_wrapper` macros.
 //! `composition_plugin_chips` + delegation to `ontology.rs` 4-slot circuits for
 //! `control_command`, `config_export`, and `config_import`.
 //! Zero dynamic JSON-DOM `Runtime::new` / `Registry` interpretation.
 
-use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use pipeline_runtime::CompileError;
 use serde_json::{json, Map, Value};
+use zterm_chip_wrapper::zterm_chips_chain;
 
 pub const COMPOSITION_GRAPH_ID: &str = "android.composition_plugin";
 pub const CONTROL_GRAPH_ID: &str = "android.control_command";
@@ -94,39 +95,15 @@ fn chip_activate_plugin_slots(
     })
 }
 
-#[compile_chips(typed)]
-pub fn composition_plugin_chips(
-) -> impl CompositeChip<CompositionPluginColdPolicy, CompositionPluginHotInput, ActivatedPluginsReceipt>
-{
-    StaticChain::bind_chips(
-        "android.composition_plugin.chips",
-        "composition_request",
-        "activated_plugins",
-        [
-            Chip::new(
-                "validate_and_compose_runtime",
-                "composition_request",
-                "composed_runtime",
-                Effect::Pure,
-                chip_validate_and_compose_runtime,
-            ),
-            Chip::new(
-                "register_plugin_manifest",
-                "composed_runtime",
-                "registered_slots",
-                Effect::Pure,
-                chip_register_plugin_manifest,
-            ),
-            Chip::new(
-                "activate_plugin_slots",
-                "registered_slots",
-                "activated_plugins",
-                Effect::Pure,
-                chip_activate_plugin_slots,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub composition_plugin_chips, CompositeChip<CompositionPluginColdPolicy, CompositionPluginHotInput, ActivatedPluginsReceipt>,
+    chain "android.composition_plugin.chips", "composition_request", "activated_plugins",
+    stages [
+        ("validate_and_compose_runtime", "composition_request", "composed_runtime", chip_validate_and_compose_runtime),
+        ("register_plugin_manifest", "composed_runtime", "registered_slots", chip_register_plugin_manifest),
+        ("activate_plugin_slots", "registered_slots", "activated_plugins", chip_activate_plugin_slots),
+    ],
+);
 
 pub fn inspect_phase6_chips() -> [Inspection; 1] {
     [composition_plugin_chips().inspect()]

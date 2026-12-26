@@ -1,4 +1,3 @@
-// @policy-table
 import {
   createSubscription,
   type DebugFilter,
@@ -41,12 +40,10 @@ export interface DebugProducer {
 }
 
 export function deepFreeze<T>(value: T): Readonly<T> {
-  ((value && typeof value === 'object') ? (() => {
-    for (const child of Object.values(value)) {
-      deepFreeze(child);
-    }
+    if ((value && typeof value === 'object')) {
+    for (const child of Object.values(value)) deepFreeze(child);
     Object.freeze(value);
-  })() : undefined);
+  }
   return value as Readonly<T>;
 }
 
@@ -55,11 +52,9 @@ export class DebugRegistry {
 
   register(producer: DebugProducer): void {
 const nodeId = producer.identity.nodeId;
-return (this.producers.has(nodeId)) ? (() => {
-      throw new Error(`duplicate debug producer: ${nodeId}`);
-    })() : (() => {
+if ((this.producers.has(nodeId))) throw new Error(`duplicate debug producer: ${nodeId}`);
 this.producers.set(nodeId, producer);
-})();
+return undefined;
 }
 
   unregister(nodeId: string): void {
@@ -93,13 +88,12 @@ export class BoundedDebugEventStore<E> {
   }
 
   push(event: DebugEvent<E>): boolean {
-return (this.entries.length >= this.maxEvents) ? (() => {
-      this.dropCount += 1;
-      return false;
-    })() : (() => {
+if ((this.entries.length >= this.maxEvents)) {
+this.dropCount += 1;
+return false;
+}
 this.entries.push(deepFreeze(event));
 return true;
-})();
 }
 
   list(): readonly DebugEvent<E>[] {
@@ -115,9 +109,7 @@ export function matchesDebugFilter(
   filter: DebugFilter,
   event: DebugEvent<unknown>,
 ): boolean {
-return (filter.nodeIds && !filter.nodeIds.includes(event.nodeId)) ? (() => { return false; })() : (filter.sensitivity && !filter.sensitivity.includes(event.sensitivity)) ? (() => { return false; })() : (filter.kinds && !filter.kinds.includes(event.kind)) ? (() => { return false; })() : (() => {
-return true;
-})();
+return (filter.nodeIds && !filter.nodeIds.includes(event.nodeId)) ? (false) : (filter.sensitivity && !filter.sensitivity.includes(event.sensitivity)) ? (false) : (filter.kinds && !filter.kinds.includes(event.kind)) ? (false) : (true);
 }
 
 export class SnapshotCoordinator {
@@ -133,9 +125,7 @@ export class SnapshotCoordinator {
     sensitivity: DebugSensitivity = 'internal',
   ): DebugSnapshotEnvelope<unknown> {
 const identity = producer.identity;
-return (!this.registry.has(identity.nodeId)) ? (() => {
-      throw new Error(`snapshot producer not registered: ${identity.nodeId}`);
-    })() : (() => {
+if ((!this.registry.has(identity.nodeId))) throw new Error(`snapshot producer not registered: ${identity.nodeId}`);
 const generation = (this.generations.get(identity.nodeId) ?? 0) + 1;
 const sequence = (this.sequences.get(identity.nodeId) ?? 0) + 1;
 this.generations.set(identity.nodeId, generation);
@@ -154,7 +144,6 @@ return deepFreeze({
       sensitivity,
       payload: producer.debugSnapshot(request),
     }) as DebugSnapshotEnvelope<unknown>;
-})();
 }
 }
 
@@ -177,23 +166,20 @@ export class DebugHub<DE> {
     filter: DebugFilter,
     listener: (event: Readonly<DebugEvent<DE>>) => void,
   ): Subscription {
-return (this.subscribers.length >= this.maxSubscribers) ? (() => {
-      throw new Error(`debug subscriber limit reached: ${this.maxSubscribers}`);
-    })() : (() => {
+if ((this.subscribers.length >= this.maxSubscribers)) throw new Error(`debug subscriber limit reached: ${this.maxSubscribers}`);
 const entry = { filter, listener };
 this.subscribers.push(entry);
 return createSubscription(() => {
       const index = this.subscribers.indexOf(entry);
-      ((index >= 0) ? (() => { this.subscribers.splice(index, 1); })() : undefined);
+            if ((index >= 0)) this.subscribers.splice(index, 1);
     });
-})();
 }
 
   publish(event: DebugEvent<DE>): boolean {
-return (!this.store.push(event)) ? (() => { return false; })() : (() => {
+if ((!this.store.push(event))) return false;
 const frozen = deepFreeze(event);
 __policyT1: for (const subscriber of [...this.subscribers]) {
-      for (let __policyOnce3 = (!matchesDebugFilter(subscriber.filter, frozen)) ? 1 : 0; __policyOnce3-- > 0;) { continue __policyT1; }
+      if ((!matchesDebugFilter(subscriber.filter, frozen))) { continue __policyT1; }
       try {
         subscriber.listener(frozen);
       } catch {
@@ -201,7 +187,6 @@ __policyT1: for (const subscriber of [...this.subscribers]) {
       }
     }
 return true;
-})();
 }
 
   listEvents(): readonly DebugEvent<DE>[] {
@@ -251,11 +236,7 @@ export class DebugPermissionService {
   }
 
   can(capability: DebugPermissionCapability): boolean {
-return (!this.grantValue || this.grantValue.capability !== capability) ? (() => {
-      return false;
-    })() : (() => {
-return this.now() <= this.grantValue.expiresAt;
-})();
+return (!this.grantValue || this.grantValue.capability !== capability) ? (false) : (this.now() <= this.grantValue.expiresAt);
 }
 
   grant(capability: DebugPermissionCapability, leaseMs: number): DebugPermissionGrant {
@@ -271,9 +252,7 @@ return this.now() <= this.grantValue.expiresAt;
   }
 
   getGrant(): DebugPermissionGrant | null {
-    ((this.grantValue && this.now() > this.grantValue.expiresAt) ? (() => {
-      this.revoke();
-    })() : undefined);
+        if ((this.grantValue && this.now() > this.grantValue.expiresAt)) this.revoke();
     return this.grantValue;
   }
 

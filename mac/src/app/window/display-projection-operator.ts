@@ -1,4 +1,3 @@
-// @policy-table
 import { evalNetworkWasm } from '@zterm/shared';
 import { splitPaneInDirection, type MacWorkbenchState } from '../workspace/workbench-model';
 
@@ -81,21 +80,14 @@ export function applyInitialDisplayPaneLayout(
   workbench: MacWorkbenchState,
   preset: MacDisplayPaneLayoutPreset,
 ): MacWorkbenchState {
-return (preset === 'single' || workbench.workspace.panes.length !== 1) ? (() => {
-    return workbench;
-  })() : (() => {
+if ((preset === 'single' || workbench.workspace.panes.length !== 1)) return workbench;
 const firstPaneId = workbench.workspace.panes[0]!.id;
-return (preset === 'split-horizontal') ? (() => {
-    return splitPaneInDirection(workbench, firstPaneId, 'right');
-  })() : (preset === 'split-vertical') ? (() => {
-    return splitPaneInDirection(workbench, firstPaneId, 'down');
-  })() : (() => {
+if ((preset === 'split-horizontal')) return splitPaneInDirection(workbench, firstPaneId, 'right');
+if ((preset === 'split-vertical')) return splitPaneInDirection(workbench, firstPaneId, 'down');
 const withTwoCols = splitPaneInDirection(workbench, firstPaneId, 'right');
 const rightPane = withTwoCols.workspace.panes[1];
 const withLeftSplit = splitPaneInDirection(withTwoCols, firstPaneId, 'down');
 return rightPane ? splitPaneInDirection(withLeftSplit, rightPane.id, 'down') : withLeftSplit;
-})();
-})();
 }
 
 export type MacWindowDisplayAction =
@@ -103,6 +95,9 @@ export type MacWindowDisplayAction =
   | 'expand'
   | 'toggle-collapse'
   | 'fit-display'
+  | 'snap-half-left'
+  | 'snap-half-right'
+  | 'auto-fit-targets'
   | 'toggle-fullscreen'
   | 'enter-fullscreen'
   | 'exit-fullscreen'
@@ -146,3 +141,9 @@ export function computeDisplayCollapsedPillBounds(workArea: MacDisplayRect): Mac
     'mac_mac_display_collapsed_pill_bounds', { input: { workArea } },
   );
 }
+
+export {
+  computeMacHalfScreenBounds,
+  computeMacTargetAdaptiveWindowBounds,
+  type MacWindowRect,
+} from '@zterm/shared';

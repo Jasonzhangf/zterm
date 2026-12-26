@@ -1,4 +1,3 @@
-// @policy-table
 /**
  * Client-owned network identity truth: a monotonically increasing generation
  * that changes whenever the phone's active network fingerprint changes
@@ -71,21 +70,14 @@ export class NetworkIdentitySnapshotError extends Error {
 }
 
 export function projectNetworkIdentitySnapshotError(error: unknown): NetworkIdentitySnapshotError {
-return (error instanceof NetworkIdentitySnapshotError) ? (() => {
-    return error;
-  })() : (() => {
-return new NetworkIdentitySnapshotError(
+return (error instanceof NetworkIdentitySnapshotError) ? (error) : (new NetworkIdentitySnapshotError(
     error instanceof Error ? error.message : String(error),
-  );
-})();
+  ));
 }
 
 function fingerprintEquals(left: NetworkFingerprint, right: NetworkFingerprint) {
-return (left.connected !== right.connected || left.connectionType !== right.connectionType) ? (() => {
-    return false;
-  })() : (left.interfaces.length !== right.interfaces.length) ? (() => {
-    return false;
-  })() : (() => {
+if ((left.connected !== right.connected || left.connectionType !== right.connectionType)) return false;
+if ((left.interfaces.length !== right.interfaces.length)) return false;
 const leftKeys = left.interfaces
     .map((entry) => `${entry.name}|${entry.vpn ? 'vpn' : 'net'}|${entry.addressesSignature}`)
     .sort();
@@ -93,7 +85,6 @@ const rightKeys = right.interfaces
     .map((entry) => `${entry.name}|${entry.vpn ? 'vpn' : 'net'}|${entry.addressesSignature}`)
     .sort();
 return leftKeys.every((key, index) => key === rightKeys[index]);
-})();
 }
 
 function sanitizeConnectionType(connectionType: string | undefined | null) {
@@ -113,10 +104,10 @@ export function createNetworkIdentityRuntime(options: NetworkIdentityRuntimeOpti
 
   const compareAndAdvance = (next: NetworkFingerprint): NetworkIdentitySample => {
     const fingerprintChanged = !fingerprint || !fingerprintEquals(fingerprint, next);
-    ((fingerprintChanged) ? (() => {
+        if ((fingerprintChanged)) {
       generation += 1;
       fingerprint = next;
-    })() : undefined);
+    }
     return {
       fingerprint: next,
       generation,
@@ -127,40 +118,34 @@ export function createNetworkIdentityRuntime(options: NetworkIdentityRuntimeOpti
   const completeProvisionalStatus = (
     next: NetworkFingerprint,
   ): NetworkIdentitySample | null => {
-return (!fingerprint
+if ((!fingerprint
       || fingerprint.connectionType !== 'unknown'
       || !isKnownConnectionType(next.connectionType)
       || fingerprint.connected !== next.connected
-      || !fingerprintEquals(fingerprint, { ...next, connectionType: 'unknown' })) ? (() => {
-      return null;
-    })() : (() => {
+      || !fingerprintEquals(fingerprint, { ...next, connectionType: 'unknown' }))) return null;
 fingerprint = next;
 return {
       fingerprint: next,
       generation,
       fingerprintChanged: false,
     };
-})();
 };
 
   const completeProvisionalInterfaces = (
     next: NetworkFingerprint,
   ): NetworkIdentitySample | null => {
-return (!fingerprint
+if ((!fingerprint
       || fingerprint.connectionType === 'unknown'
       || fingerprint.connected !== next.connected
       || fingerprint.interfaces.length !== 0
       || next.interfaces.length === 0
-      || fingerprint.connectionType !== next.connectionType) ? (() => {
-      return null;
-    })() : (() => {
+      || fingerprint.connectionType !== next.connectionType)) return null;
 fingerprint = next;
 return {
       fingerprint: next,
       generation,
       fingerprintChanged: false,
     };
-})();
 };
 
   const resolveStatusForExistingFingerprint = (
@@ -169,21 +154,14 @@ return {
 const connectionType = sanitizeConnectionType(input.connectionType);
 return (connectionType === 'unknown'
       && fingerprint?.connectionType
-      && fingerprint.connectionType !== 'unknown') ? (() => {
-      return fingerprint.connectionType;
-    })() : (() => {
-return connectionType;
-})();
+      && fingerprint.connectionType !== 'unknown') ? (fingerprint.connectionType) : (connectionType);
 };
 
   const requireNativeSampler = () => {
-return (!sampleInterfaces) ? (() => {
-      throw new NetworkIdentitySnapshotError(
-        'NetworkIdentity native snapshot capability is not active',
-      );
-    })() : (() => {
+if ((!sampleInterfaces)) throw new NetworkIdentitySnapshotError(
+  'NetworkIdentity native snapshot capability is not active',
+);
 return sampleInterfaces;
-})();
 };
 
   return {

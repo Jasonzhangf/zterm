@@ -1,4 +1,3 @@
-// @policy-table
 import { type CompositeChip, type ChipInspection } from '@zterm/runtime-contracts';
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm.js';
 

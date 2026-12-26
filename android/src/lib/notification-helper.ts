@@ -1,4 +1,3 @@
-// @policy-table
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 
@@ -8,13 +7,9 @@ import { LocalNotifications } from '@capacitor/local-notifications';
  */
 export async function ensureNotificationPermission(): Promise<boolean> {
   try {
-    for (let __policyOnce1 = (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') ? 1 : 0; __policyOnce1-- > 0;) {
-      return true;
-    }
+    if ((!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android')) return true;
     const status = await LocalNotifications.checkPermissions();
-    for (let __policyOnce2 = (status.display === 'granted') ? 1 : 0; __policyOnce2-- > 0;) {
-      return true;
-    }
+    if ((status.display === 'granted')) return true;
     const requested = await LocalNotifications.requestPermissions();
     return requested.display === 'granted';
   } catch (err) {
@@ -40,9 +35,7 @@ export async function scheduleNotification(options: {
 }): Promise<void> {
   try {
     const granted = await ensureNotificationPermission();
-    for (let __policyOnce3 = (!granted) ? 1 : 0; __policyOnce3-- > 0;) {
-      return;
-    }
+    if ((!granted)) return;
     await LocalNotifications.schedule({
       notifications: [{
         title: options.title,

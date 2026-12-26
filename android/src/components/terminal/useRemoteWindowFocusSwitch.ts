@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import { REMOTE_WINDOW_DUAL_STREAM_SWITCH_TIMEOUT_MS } from './remote-window-overlay-constants';
@@ -35,20 +34,11 @@ export function useRemoteWindowFocusSwitch({
   updateFocus,
 }: UseRemoteWindowFocusSwitchOptions) {
   useEffect(() => {
-return (dualStreamState.phase !== 'overview-crop-visible') ? (() => {
-      return;
-    })() : (() => {
+if ((dualStreamState.phase !== 'overview-crop-visible')) return undefined;
 const timer = window.setTimeout(() => {
-      setDualStreamState((current) => {
-return (current.revision !== dualStreamState.revision || current.phase !== dualStreamState.phase) ? (() => {
-          return current;
-        })() : (() => {
-return resetRemoteWindowDualStreamSwitch(current);
-})();
-});
+      setDualStreamState((current) => (current.revision !== dualStreamState.revision || current.phase !== dualStreamState.phase) ? (current) : (resetRemoteWindowDualStreamSwitch(current)));
     }, REMOTE_WINDOW_DUAL_STREAM_SWITCH_TIMEOUT_MS);
 return () => window.clearTimeout(timer);
-})();
 }, [dualStreamState.phase, dualStreamState.revision, setDualStreamState]);
 
   return useCallback((options: {
@@ -64,10 +54,10 @@ const switchState = showRemoteWindowOverviewCrop(
       options.windowId,
     );
 setDualStreamState({ ...switchState, focusStreamId });
-return (focusStreamId && options.target && updateFocus && activeSessionId) ? (() => {
-      updateFocus(activeSessionId, focusStreamId, options.target, switchState.revision);
-      return;
-    })() : (() => {
+if ((focusStreamId && options.target && updateFocus && activeSessionId)) {
+updateFocus(activeSessionId, focusStreamId, options.target, switchState.revision);
+return;
+}
 setDualStreamState((current) => failRemoteWindowDualStreamSwitch(
       current,
       !focusStreamId
@@ -78,7 +68,7 @@ setDualStreamState((current) => failRemoteWindowDualStreamSwitch(
             ? 'Remote window focus switch transport is unavailable'
             : 'Remote window focus switch requires an active session',
     ));
-})();
+return undefined;
 }, [
     activeFocusStreamIdRef,
     activeSessionId,

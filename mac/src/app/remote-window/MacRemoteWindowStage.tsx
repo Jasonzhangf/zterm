@@ -1,7 +1,9 @@
-// @policy-table
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { MAC_STAGE_FOCUS_CLAIM_RULES, MAC_TARGET_ACTIVE_STATUS_RULES } from './MacRemoteWindowStage.tables.generated';
+// @policy-pep
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useWorkspaceUiShellMemory } from './useWorkspaceUiShellMemory';
 import {
+  formatDirectDaemonHttpOrigin,
   applyWorkspaceUiShellEvent,
   buildRemoteWindowPreviewSlots,
   createDefaultRemoteAppLaunchShortcuts,
@@ -11,15 +13,13 @@ import {
   decomposeAtlasBandwidthStrategy,
   extractCanonicalAppName,
   formatSupportedGroupMembers,
-  globalRenderPortRegistry,
   HOST_MAX_ATLAS_SLOTS,
-  isAndroidRemoteTarget,
   isDesktopDisplayTarget,
-  isTouchScreenHostOrTarget,
+  isAndroidRemoteTarget,
+  resolveAndroidStageAspectRatio,
   listMovableHostApps,
   orderSupportedGroupsForPrompt,
   resolveDisplayAppMoverMode,
-  resolveTouchStreamLaunchPolicy,
   isRemoteWindowBrowserTarget,
   isRemoteWindowCdpBrowserTarget,
   NETWORK_ROUTE_CONSTANTS,
@@ -39,7 +39,6 @@ import {
   REMOTE_WINDOW_STAGE_FONT_TIERS,
   removeRemoteAppLaunchShortcut,
   resolveAtlasBandwidthStrategySpec,
-  resolveAndroidStageAspectRatio,
   resolveRemoteTiledViewerCropRect,
   upsertRemoteAppLaunchShortcut,
   validateVirtualDisplayDimensions,
@@ -182,30 +181,15 @@ export function classifyMacStageActiveElement(
   el: Element | null,
   selfIme: HTMLTextAreaElement | null,
 ): MacStageActiveElementKind {
-return (!(el instanceof HTMLElement)) ? (() => { return 'other' as MacStageActiveElementKind; })() : (selfIme && el === selfIme) ? (() => { return 'self-ime' as MacStageActiveElementKind; })() : (el.dataset?.remoteImeInput === 'true') ? (() => { return 'other-remote-ime' as MacStageActiveElementKind; })() : (() => {
-const tag = el.tagName;
-return (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) ? (() => {
-    return 'local-editable' as MacStageActiveElementKind;
-  })() : (() => {
-return 'other' as MacStageActiveElementKind;
-})();
-})();
+if ((!(el instanceof HTMLElement))) return 'other' as MacStageActiveElementKind;
+if ((selfIme && el === selfIme)) return 'self-ime' as MacStageActiveElementKind;
+if ((el.dataset?.remoteImeInput === 'true')) return 'other-remote-ime' as MacStageActiveElementKind;
+{
+  const tag = el.tagName;
+  return (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) ? ('local-editable' as MacStageActiveElementKind) : ('other' as MacStageActiveElementKind);
+}
 }
 
-// @table:decisions id=mac_remote_window_stage.mac_stage_focus_claim_rules module=mac_remote_window_stage object=MacRemoteWindowStage
-export const MAC_STAGE_FOCUS_CLAIM_RULES: readonly {
-  readonly isActiveStage: boolean | null;
-  readonly activeElementKind: MacStageActiveElementKind;
-  readonly localEditableFocused: boolean;
-  readonly shouldClaimImeFocus: boolean;
-}[] = Object.freeze([
-  { isActiveStage: null, activeElementKind: 'local-editable', localEditableFocused: true, shouldClaimImeFocus: false },
-  { isActiveStage: null, activeElementKind: 'self-ime', localEditableFocused: false, shouldClaimImeFocus: false },
-  { isActiveStage: true, activeElementKind: 'other-remote-ime', localEditableFocused: false, shouldClaimImeFocus: true },
-  { isActiveStage: false, activeElementKind: 'other-remote-ime', localEditableFocused: false, shouldClaimImeFocus: false },
-  { isActiveStage: true, activeElementKind: 'other', localEditableFocused: false, shouldClaimImeFocus: true },
-  { isActiveStage: false, activeElementKind: 'other', localEditableFocused: false, shouldClaimImeFocus: false },
-]);
 
 export function decideMacStageFocusClaim(
   isActiveStage: boolean,
@@ -231,7 +215,7 @@ export interface MacPanelTargetMenuState {
   isCombinedGroup?: boolean;
   hasVirtualDisplaySupport?: boolean;
   virtualDisplayPresets?: readonly (VirtualDisplayResolutionPreset | HostVirtualDisplayPreset)[];
-  launchVirtualDisplay?: (width: number, height: number, adaptTargetId?: string) => void;
+  launchVirtualDisplay?: (width: number, height: number, adaptTargetId?: string, launchInFloating?: boolean) => void;
   editCurrentGroup?: () => void;
   canDetachStandalone?: boolean;
   onDetachStandalone?: () => void;
@@ -245,17 +229,6 @@ export interface MacPanelTargetMenuState {
   refreshTargets: () => void;
 }
 
-// @table:decisions id=mac_remote_window_stage.mac_target_active_status_rules module=mac_remote_window_stage object=MacRemoteWindowStage
-export const MAC_TARGET_ACTIVE_STATUS_RULES: readonly {
-  readonly groupKind: RemoteWindowActiveEncoderGroup['kind'] | null;
-  readonly statusKind: 'app-group' | 'standalone-app' | 'display' | 'idle';
-  readonly label: string;
-}[] = Object.freeze([
-  { groupKind: 'app-group', statusKind: 'app-group', label: '组合中' },
-  { groupKind: 'standalone-app', statusKind: 'standalone-app', label: '独立流' },
-  { groupKind: 'display', statusKind: 'display', label: '全屏中' },
-  { groupKind: null, statusKind: 'idle', label: '' },
-]);
 
 export function resolveTargetActiveGroupStatus(
   targetId: string,
@@ -333,6 +306,16 @@ export interface MacPanelDeliveryHandler {
   readonly deliverFile: (item: { itemId: string; fileName?: string; mimeType?: string; bytesBase64?: string }) => Promise<void> | void;
 }
 
+export interface MacPreStreamFloatingLaunchRequest {
+  target: RemoteWindowStreamTargetManifest;
+  selectedTargets?: readonly RemoteWindowStreamTargetManifest[];
+  title: string;
+  contentWidth: number;
+  contentHeight: number;
+  aspectRatio: number;
+  sourceKind: MacRemoteStreamSourceKind;
+}
+
 interface MacRemoteWindowStageProps {
   open: boolean;
   active?: boolean;
@@ -373,12 +356,17 @@ interface MacRemoteWindowStageProps {
     appTarget?: { targetId: string; title: string },
   ) => void;
   onOpenStandaloneAppPanels?: (apps: ReadonlyArray<{ targetId: string; title: string; appName?: string; appBundleId?: string }>) => void;
-  onOpenTargetInFloatingPortal?: (target: RemoteWindowStreamTargetManifest) => void;
   onDetachPanelStandaloneApp?: (target: RemoteWindowStreamTargetManifest) => void;
   onRejoinPanelCombinedGroup?: (target: RemoteWindowStreamTargetManifest) => void;
   onAssignPanelAppTarget?: (slot: MacRemoteTiledSlotProp) => void;
   onStreamSnapshot?: (info: PanelScreenshotStream) => void;
-  onContentAspectRatioChange?: (dims: { width: number; height: number; source: 'video' | 'slot' | 'target' }) => void;
+  onContentAspectRatioChange?: (dims: {
+    width: number;
+    height: number;
+    source: 'video' | 'slot' | 'target';
+    isSmallAppTarget?: boolean;
+    appScaleMode?: 'actual' | 'fit';
+  }) => void;
   onPanelTargetMenuStateChange?: (state: MacPanelTargetMenuState | null) => void;
   onOpenFiles?: () => void;
   onOpenTransferHub?: () => void;
@@ -388,6 +376,7 @@ interface MacRemoteWindowStageProps {
   onNonRenderedContextMenu?: (anchor: { left: number; top: number }) => void;
   onSwitchHost?: () => void;
   onSplitPane?: (direction: 'up' | 'down' | 'left' | 'right') => void;
+  onLaunchTargetInFloatingWindow?: (request: MacPreStreamFloatingLaunchRequest) => void;
   onClose: () => void;
 }
 const embeddedStreamCache = new Map<string, {
@@ -396,12 +385,6 @@ const embeddedStreamCache = new Map<string, {
   transport: MacRemoteWindowTransportPort;
 }>();
 const embeddedStreamCacheSignal = createTypedSignalChannel<string>();
-export function hasMacRemoteStreamScope(scope: string): boolean {
-  return embeddedStreamCache.has(scope);
-}
-export function listMacRemoteStreamScopes(): string[] {
-  return Array.from(embeddedStreamCache.keys());
-}
 export function releaseMacRemoteStreamScope(scope: string): void {
   const stream = embeddedStreamCache.get(scope);
   embeddedStreamCache.delete(scope);
@@ -413,9 +396,15 @@ export function releaseMacRemoteStreamScope(scope: string): void {
 export const MAC_REMOTE_WINDOW_STAGE_STORAGE_TABLE = createStorageSchemaTable({
   appScaleMode: {
     kind: 'enum',
-    key: 'zterm:mac-rw-app-scale:v2',
-    fallback: 'fit' as 'actual' | 'fit',
+    key: 'zterm:mac-rw-app-scale:v3',
+    fallback: 'actual' as 'actual' | 'fit',
     allowed: ['actual', 'fit'] as const,
+  },
+  virtualAppLaunchSurface: {
+    kind: 'enum',
+    key: 'zterm:mac-rw-launch-surface:v1',
+    fallback: 'tab' as 'tab' | 'floating',
+    allowed: ['tab', 'floating'] as const,
   },
 });
 
@@ -429,20 +418,15 @@ function deduplicateDesktopDisplayTargets(
   targets: readonly RemoteWindowStreamTargetManifest[],
 ): RemoteWindowStreamTargetManifest[] {
   const seenDisplayKeys = new Set<string>();
-  return targets.filter((display) => {
-return (!isDesktopDisplayTarget(display)) ? (() => { return false; })() : (isVirtualDisplayTarget(display)) ? (() => {
-      return false;
-    })() : (() => {
+  return targets.filter((display) => (!isDesktopDisplayTarget(display)) ? (false) : (isVirtualDisplayTarget(display)) ? (false) : (() => {
 const key = display.videoTarget.windowId || display.streamTargetId;
-return (seenDisplayKeys.has(key)) ? (() => { return false; })() : (() => {
+if ((seenDisplayKeys.has(key))) return false;
 seenDisplayKeys.add(key);
 return true;
-})();
-})();
-});
+})());
 }
 
-export function MacRemoteWindowStage({ open, active = true, embedded = false, isFloatingWindow = false, persistKey, preferSharedGroupRestore = false, streamSourceKind, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onOpenTargetInFloatingPortal, onDetachPanelStandaloneApp, onRejoinPanelCombinedGroup, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onOpenTransferHub, globalNetworkPriority, onGlobalNetworkPriorityChange, onRegisterDeliveryHandler, onNonRenderedContextMenu, onSwitchHost, onSplitPane, onClose }: MacRemoteWindowStageProps) {
+export function MacRemoteWindowStage({ open, active = true, embedded = false, isFloatingWindow = false, persistKey, preferSharedGroupRestore = false, streamSourceKind, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onRejoinPanelCombinedGroup, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onOpenTransferHub, globalNetworkPriority, onGlobalNetworkPriorityChange, onRegisterDeliveryHandler, onNonRenderedContextMenu, onSwitchHost, onSplitPane, onLaunchTargetInFloatingWindow, onClose }: MacRemoteWindowStageProps) {
 const stageLayout = resolveUiSurfaceLayout({
   platform: 'mac',
   surface: 'remote-stream',
@@ -469,17 +453,6 @@ useEffect(() => {
     }, 6000);
     return () => window.clearTimeout(timer);
   }, [bridgeSettings]);
-const renderPortId = useId();
-useLayoutEffect(() => {
-  const scope = persistKey || sourcePersistKey;
-  return (!open || !scope) ? undefined : (() => {
-    const containerKind = isFloatingWindow ? 'floating-window' : 'tab-panel';
-    globalRenderPortRegistry.attachPort(`mac-stage:${renderPortId}`, scope, containerKind);
-    return () => {
-      globalRenderPortRegistry.detachPort(`mac-stage:${renderPortId}`);
-    };
-  })();
-}, [isFloatingWindow, open, persistKey, renderPortId, sourcePersistKey]);
 const clientRef = useRef<MacRemoteWindowClient | null>(null);
 const micRef = useRef<MacVirtualMicController | null>(null);
 const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -497,29 +470,23 @@ useEffect(() => {
         type?: string;
         payload?: { items?: unknown; ok?: boolean; fullscreen?: boolean; error?: string };
       };
-      ((typed.type === 'remote-window-shortcuts-state') ? (() => {
-        const normalized = normalizeSyncedRemoteWindowShortcuts(typed.payload?.items);
-        ((normalized.length > 0) ? (() => {
-          setSyncedShortcuts(normalized);
-        })() : undefined);
-      })() : (() => { ((typed.type === 'remote-window-move-app-to-display-result') ? (() => {
-        const pending = displayMoverPendingRef.current;
-        displayMoverPendingRef.current = null;
-        ((typed.payload?.ok) ? (() => {
-          const full = typed.payload.fullscreen ?? pending?.fullscreen ?? false;
-          const label = pending?.appName || 'App';
-          setDisplayMoverFeedback(full ? `已移入并全屏：${label}` : `已移到此屏：${label}`);
-        })() : (() => {
-          setDisplayMoverFeedback(typed.payload?.error?.trim() || '移入失败');
-        })());
-      })() : undefined); })());
+            if ((typed.type === 'remote-window-shortcuts-state')) {
+      const normalized = normalizeSyncedRemoteWindowShortcuts(typed.payload?.items);
+            if ((normalized.length > 0)) setSyncedShortcuts(normalized);
+      } else if ((typed.type === 'remote-window-move-app-to-display-result')) {
+      const pending = displayMoverPendingRef.current;
+      displayMoverPendingRef.current = null;
+            if ((typed.payload?.ok)) {
+      const full = typed.payload.fullscreen ?? pending?.fullscreen ?? false;
+      const label = pending?.appName || 'App';
+      setDisplayMoverFeedback(full ? `已移入并全屏：${label}` : `已移到此屏：${label}`);
+      } else setDisplayMoverFeedback(typed.payload?.error?.trim() || '移入失败');
+      }
     });
-    ((open && transport) ? (() => {
-      transport.sendRawJson({
-        type: 'remote-window-shortcuts-get-request',
-        payload: { requestId: `mac-shortcuts-get-${Date.now()}` },
-      });
-    })() : undefined);
+        if ((open && transport)) transport.sendRawJson({
+      type: 'remote-window-shortcuts-get-request',
+      payload: { requestId: `mac-shortcuts-get-${Date.now()}` },
+    });
     return () => {
       unsubShortcuts?.();
     };
@@ -536,10 +503,9 @@ const persistMacAppLaunchShortcuts = (next: RemoteAppLaunchShortcut[]) => {
   };
 const triggerMacLaunchApp = (appName: string) => {
 const trimmed = appName.trim();
-return (!trimmed) ? (() => { return; })() : (() => {
+if ((!trimmed)) return undefined;
 persistMacAppLaunchShortcuts(recordRemoteAppLaunchUse(macAppLaunchShortcuts, trimmed));
 clientRef.current?.launchRemoteApp({ kind: 'app', appName: trimmed });
-})();
 };
 const { top: macTopLaunchShortcuts, rest: macRestLaunchShortcuts } = projectTopRemoteAppLaunchShortcuts(
     macAppLaunchShortcuts,
@@ -554,6 +520,13 @@ const [displayMode, setDisplayMode] = useState<RemoteWindowDisplayMode>('fit');
 const [appScaleMode, setAppScaleMode] = useState<'actual' | 'fit'>(() =>
     MAC_REMOTE_WINDOW_STAGE_STORAGE_TABLE.appScaleMode.read(),
   );
+const [virtualAppLaunchSurface, setVirtualAppLaunchSurface] = useState<'tab' | 'floating'>(() =>
+    MAC_REMOTE_WINDOW_STAGE_STORAGE_TABLE.virtualAppLaunchSurface.read(),
+  );
+const setLaunchSurface = useCallback((next: 'tab' | 'floating') => {
+    setVirtualAppLaunchSurface(next);
+    MAC_REMOTE_WINDOW_STAGE_STORAGE_TABLE.virtualAppLaunchSurface.write(next);
+  }, []);
 const localViewScope = useId();
 const adjustKey = sourcePersistKey || persistKey || localViewScope;
 const [appModeState, setAppModeState] = useState<MacAppStreamModeState>(() => getSharedAppStreamModeState(adjustKey));
@@ -561,7 +534,7 @@ useEffect(() => {
     const unsubscribe = subscribeSharedAppStreamModeState(adjustKey, setAppModeState);
     return () => {
       unsubscribe();
-      ((adjustKey === localViewScope) ? (() => { releaseSharedAppStreamModeState(adjustKey); })() : undefined);
+      if ((adjustKey === localViewScope)) { releaseSharedAppStreamModeState(adjustKey); }
     };
   }, [adjustKey, localViewScope]);
 const appsMenuOpen = appModeState.mode === 'AppPickerOpen';
@@ -603,15 +576,13 @@ useEffect(() => {
   }, [active]);
 const [displayMoverFeedback, setDisplayMoverFeedback] = useState('');
 const displayMoverPendingRef = useRef<{ appName: string; fullscreen: boolean } | null>(null);
-useEffect(() => {
-return (!displayMoverFeedback) ? (() => { return undefined; })() : (() => {
+useEffect(() => (!displayMoverFeedback) ? (undefined) : (() => {
 const timer = window.setTimeout(() => {
       displayMoverPendingRef.current = null;
       setDisplayMoverFeedback('');
     }, displayMoverPendingRef.current ? 5000 : 2500);
 return () => window.clearTimeout(timer);
-})();
-}, [displayMoverFeedback]);
+})(), [displayMoverFeedback]);
 const [railAnchorRect, setRailAnchorRect] = useState<{ top: number; bottom: number; left: number } | null>(null);
 const [keyboardMode, setKeyboardMode] = useState<RemoteWindowKeyboardMode>(() =>
     readRemoteWindowKeyboardMode(),
@@ -724,9 +695,7 @@ const {
     transport,
     hasClient: () => Boolean(clientRef.current),
     onClipboardSignatureUpdated: (sig, source) => {
-      ((source === 'remote' || (remoteCopyUnresolvedSigRef.current && sig !== remoteCopyUnresolvedSigRef.current)) ? (() => {
-        remoteCopyUnresolvedSigRef.current = null;
-      })() : undefined);
+            if ((source === 'remote' || (remoteCopyUnresolvedSigRef.current && sig !== remoteCopyUnresolvedSigRef.current))) remoteCopyUnresolvedSigRef.current = null;
     },
   });
 const flashClipboardFeedback = (msg: string, ms = 2500) => {
@@ -763,39 +732,25 @@ useEffect(() => {
   }, [snapshot.activeTarget?.streamTargetId]);
 useEffect(() => {
     const cs = snapshot.hostStreamControl?.currentState ?? hostEndpoint?.streamControl?.currentState;
-    ((cs && typeof cs.privacyScreen === 'boolean') ? (() => {
-      setHostPrivacyScreen(cs.privacyScreen);
-    })() : undefined);
-    ((cs && typeof cs.muteLocalAudio === 'boolean') ? (() => {
-      setHostMuteLocalAudio(cs.muteLocalAudio);
-    })() : undefined);
+        if ((cs && typeof cs.privacyScreen === 'boolean')) setHostPrivacyScreen(cs.privacyScreen);
+        if ((cs && typeof cs.muteLocalAudio === 'boolean')) setHostMuteLocalAudio(cs.muteLocalAudio);
   }, [snapshot.hostStreamControl?.currentState, hostEndpoint?.streamControl?.currentState]);
-useEffect(() => {
-return (!transport?.onServerMessage) ? (() => { return undefined; })() : (() => {
-return transport.onServerMessage((msg) => {
+useEffect(() => (!transport?.onServerMessage) ? (undefined) : (transport.onServerMessage((msg) => {
 const typed = msg as {
   type?: string;
   payload?: { privacyScreen?: boolean; muteLocalAudio?: boolean; supported?: boolean; active?: boolean; mode?: 'power-off' | 'dim' | 'none' };
 };
 applyMacAndroidUnlockMessage(typed as { type?: string; payload?: Record<string, unknown> }, setAndroidUnlockStatus);
-return (typed.type !== 'remote-window-host-privacy-state' || !typed.payload) ? (() => { return; })() : (() => {
-((typeof typed.payload.privacyScreen === 'boolean') ? (() => {
-        setHostPrivacyScreen(typed.payload.privacyScreen);
-      })() : undefined);
-((typeof typed.payload.muteLocalAudio === 'boolean') ? (() => {
-        setHostMuteLocalAudio(typed.payload.muteLocalAudio);
-      })() : undefined);
+if ((typed.type !== 'remote-window-host-privacy-state' || !typed.payload)) return undefined;
+if ((typeof typed.payload.privacyScreen === 'boolean')) setHostPrivacyScreen(typed.payload.privacyScreen);
+if ((typeof typed.payload.muteLocalAudio === 'boolean')) setHostMuteLocalAudio(typed.payload.muteLocalAudio);
 applyMacAndroidPrivacyState(typed.payload, {
   setSupported: setAndroidPrivacySupportedOverride,
   setActive: setAndroidPrivacyActive,
   setMode: setAndroidPrivacyMode,
 });
-})();
-});
-})();
-}, [transport]);
-useEffect(() => {
-return (snapshot.phase === 'streaming') ? (() => {
+})), [transport]);
+useEffect(() => (snapshot.phase === 'streaming') ? (() => {
       hasEverStreamedRef.current = true;
       setRecoveryOverlayReady(false);
       return undefined;
@@ -808,8 +763,7 @@ const timer = window.setTimeout(() => {
       setRecoveryOverlayReady(true);
     }, NETWORK_ROUTE_CONSTANTS.RECOVERY_OVERLAY_DELAY_MS);
 return () => window.clearTimeout(timer);
-})();
-}, [snapshot.phase]);
+})(), [snapshot.phase]);
 const {
     hostLoad,
     netStats,
@@ -830,62 +784,65 @@ const rw = (window as unknown as { ztermMac?: { remoteWindow?: {
       logInputDiag?: (entry: { src: string; phase?: string; code?: string; metaKey?: boolean; textLen?: number; action?: string; active?: boolean }) => void;
       onInterceptedKey?: (cb: (p: { phase: 'down' | 'up'; key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; clipboardText?: string }) => void) => () => void;
     } } }).ztermMac?.remoteWindow;
-return (!open || !active || snapshot.phase !== 'streaming'
-      || inputLockedByMode || anyLocalOverlayOpen || localNonImeEditableFocused || !rw?.onInterceptedKey) ? (() => { return undefined; })() : (() => {
-const claimKey = `${persistKey ?? sourcePersistKey ?? localViewScope}`;
-activeShortcutClaimScopes.add(claimKey);
-rw.setShortcutCapture?.(true);
-let suppressedCmdVUp = false;
-const off = rw.onInterceptedKey((p) => {
-const isPriorityShortcut =
-        p.phase === 'down'
-        && (p.metaKey || p.ctrlKey || p.altKey)
-        && p.shiftKey
-        && (p.code === 'KeyN' || p.key.toLowerCase() === 'n');
-return (isPriorityShortcut) ? (() => {
-        const rect = videoRef.current?.getBoundingClientRect();
-        clientRef.current?.toggleEncoderNetworkPriority({
-          width: Math.max(320, Math.round(rect?.width || window.innerWidth || 1280)),
-          height: Math.max(240, Math.round(rect?.height || window.innerHeight || 720)),
-        });
-        return;
-      })() : (() => {
-const hardwareKeycode = keyboardModeRef.current === 'hardware' || Boolean(snapshot.gameMode);
-const isCmdV = p.metaKey && !p.ctrlKey && !p.altKey && !p.shiftKey && (p.code === 'KeyV' || p.key.toLowerCase() === 'v');
-return (isCmdV && p.phase === 'down' && p.clipboardText && hardwareKeycode) ? (() => {
-        suppressedCmdVUp = true;
-        clientRef.current?.sendInput({
-          kind: 'key',
-          phase: 'down',
-          key: p.clipboardText,
-          code: '',
-          text: p.clipboardText,
-          hardwareKeycode: true,
-        }, 'reliable');
-        recordImeVerificationEchoRef.current(p.clipboardText);
-        rw.logInputDiag?.({ src: 'intercepted-key', phase: p.phase, code: 'KeyV', metaKey: true, textLen: p.clipboardText.length, action: 'hw-paste', active });
-        return;
-      })() : (() => {
-const clipSig = p.clipboardText ? buildClipboardTextSignature(p.clipboardText) : '';
-const unresolvedSig = remoteCopyUnresolvedSigRef.current;
-const isStaleAfterRemoteCopy = Boolean(
-  unresolvedSig && (clipSig === unresolvedSig || (!clipSig && unresolvedSig === '__empty__')),
-);
-const keyAction = MAC_STAGE_INTERCEPTED_KEY_CHIPS.run(MAC_STAGE_INTERCEPTED_KEY_TABLE, {
-        phase: p.phase,
-        key: p.key,
-        code: p.code,
-        metaKey: p.metaKey,
-        ctrlKey: p.ctrlKey,
-        altKey: p.altKey,
-        shiftKey: p.shiftKey,
-        autoSyncClipboard,
-        hasTransport: Boolean(transport),
-        hasClipboardText: Boolean(p.clipboardText),
-        clipboardDiffersFromLastSig: Boolean(clipSig && !isStaleAfterRemoteCopy),
-        suppressedCmdVUp,
-      });
-return (keyAction === 'paste-remote-and-suppress-up' && transport && p.clipboardText) ? (() => {
+if ((!open || !active || snapshot.phase !== 'streaming'
+      || inputLockedByMode || anyLocalOverlayOpen || localNonImeEditableFocused || !rw?.onInterceptedKey)) return undefined;
+{
+  const claimKey = `${persistKey ?? sourcePersistKey ?? localViewScope}`;
+  activeShortcutClaimScopes.add(claimKey);
+  rw.setShortcutCapture?.(true);
+  let suppressedCmdVUp = false;
+  const off = rw.onInterceptedKey((p) => {
+  const isPriorityShortcut =
+          p.phase === 'down'
+          && (p.metaKey || p.ctrlKey || p.altKey)
+          && p.shiftKey
+          && (p.code === 'KeyN' || p.key.toLowerCase() === 'n');
+    if ((isPriorityShortcut)) {
+    const rect = videoRef.current?.getBoundingClientRect();
+    clientRef.current?.toggleEncoderNetworkPriority({
+      width: Math.max(320, Math.round(rect?.width || window.innerWidth || 1280)),
+      height: Math.max(240, Math.round(rect?.height || window.innerHeight || 720)),
+    });
+    return;
+  }
+  {
+    const hardwareKeycode = keyboardModeRef.current === 'hardware' || Boolean(snapshot.gameMode);
+    const isCmdV = p.metaKey && !p.ctrlKey && !p.altKey && !p.shiftKey && (p.code === 'KeyV' || p.key.toLowerCase() === 'v');
+        if ((isCmdV && p.phase === 'down' && p.clipboardText && hardwareKeycode)) {
+      suppressedCmdVUp = true;
+      clientRef.current?.sendInput({
+        kind: 'key',
+        phase: 'down',
+        key: p.clipboardText,
+        code: '',
+        text: p.clipboardText,
+        hardwareKeycode: true,
+      }, 'reliable');
+      recordImeVerificationEchoRef.current(p.clipboardText);
+      rw.logInputDiag?.({ src: 'intercepted-key', phase: p.phase, code: 'KeyV', metaKey: true, textLen: p.clipboardText.length, action: 'hw-paste', active });
+      return;
+    }
+    {
+      const clipSig = p.clipboardText ? buildClipboardTextSignature(p.clipboardText) : '';
+      const unresolvedSig = remoteCopyUnresolvedSigRef.current;
+      const isStaleAfterRemoteCopy = Boolean(
+        unresolvedSig && (clipSig === unresolvedSig || (!clipSig && unresolvedSig === '__empty__')),
+      );
+      const keyAction = MAC_STAGE_INTERCEPTED_KEY_CHIPS.run(MAC_STAGE_INTERCEPTED_KEY_TABLE, {
+              phase: p.phase,
+              key: p.key,
+              code: p.code,
+              metaKey: p.metaKey,
+              ctrlKey: p.ctrlKey,
+              altKey: p.altKey,
+              shiftKey: p.shiftKey,
+              autoSyncClipboard,
+              hasTransport: Boolean(transport),
+              hasClipboardText: Boolean(p.clipboardText),
+              clipboardDiffersFromLastSig: Boolean(clipSig && !isStaleAfterRemoteCopy),
+              suppressedCmdVUp,
+            });
+            if ((keyAction === 'paste-remote-and-suppress-up' && transport && p.clipboardText)) {
         suppressedCmdVUp = true;
         suppressRemotePullUntilRef.current = Date.now() + 2000;
         lastSyncedClipboardSigRef.current = clipSig;
@@ -910,59 +867,52 @@ return (keyAction === 'paste-remote-and-suppress-up' && transport && p.clipboard
           action: sent ? 'paste-remote' : 'paste-fallback-ime',
           active,
         });
-        ((!sent) ? (() => {
-          sendImeTextRef.current(p.clipboardText!);
-        })() : undefined);
+                if ((!sent)) sendImeTextRef.current(p.clipboardText!);
         recordImeVerificationEchoRef.current(p.clipboardText);
         return;
-      })() : (keyAction === 'swallow-suppressed-cmd-v-up') ? (() => {
+      }
+      if ((keyAction === 'swallow-suppressed-cmd-v-up')) {
         suppressedCmdVUp = false;
         return;
-      })() : (() => {
-((isCmdV) ? (() => {
-  rw.logInputDiag?.({
-    src: 'intercepted-key',
-    phase: p.phase,
-    code: 'KeyV',
-    metaKey: true,
-    textLen: p.clipboardText ? p.clipboardText.length : 0,
-    action: `${keyAction}:sync=${autoSyncClipboard ? 1 : 0}`,
-    active,
+      }
+            if ((isCmdV)) rw.logInputDiag?.({
+        src: 'intercepted-key',
+        phase: p.phase,
+        code: 'KeyV',
+        metaKey: true,
+        textLen: p.clipboardText ? p.clipboardText.length : 0,
+        action: `${keyAction}:sync=${autoSyncClipboard ? 1 : 0}`,
+        active,
+      });
+      clientRef.current?.sendInput({
+              kind: 'key', phase: p.phase, key: p.key, code: p.code,
+              metaKey: p.metaKey, ctrlKey: p.ctrlKey, altKey: p.altKey, shiftKey: p.shiftKey,
+              ...(hardwareKeycode ? { hardwareKeycode: true } : {}),
+            }, 'reliable');
+            if ((keyAction === 'forward-key-and-pull-clipboard')) {
+      remoteCopyUnresolvedSigRef.current = lastSyncedClipboardSigRef.current || '__empty__';
+      window.setTimeout(() => {
+        transport?.sendRawJson({
+          type: 'remote-clipboard-get',
+          payload: { requestId: `mac-clip-copy-${Date.now()}`, lastSignature: lastSyncedClipboardSigRef.current || undefined },
+        });
+      }, 250);
+      }
+    }
+  }
   });
-})() : undefined);
-clientRef.current?.sendInput({
-        kind: 'key', phase: p.phase, key: p.key, code: p.code,
-        metaKey: p.metaKey, ctrlKey: p.ctrlKey, altKey: p.altKey, shiftKey: p.shiftKey,
-        ...(hardwareKeycode ? { hardwareKeycode: true } : {}),
-      }, 'reliable');
-((keyAction === 'forward-key-and-pull-clipboard') ? (() => {
-        remoteCopyUnresolvedSigRef.current = lastSyncedClipboardSigRef.current || '__empty__';
-        window.setTimeout(() => {
-          transport?.sendRawJson({
-            type: 'remote-clipboard-get',
-            payload: { requestId: `mac-clip-copy-${Date.now()}`, lastSignature: lastSyncedClipboardSigRef.current || undefined },
-          });
-        }, 250);
-      })() : undefined);
-})();
-})();
-})();
-});
-return () => {
-      off();
-      activeShortcutClaimScopes.delete(claimKey);
-      ((activeShortcutClaimScopes.size === 0) ? (() => {
-        rw.setShortcutCapture?.(false);
-      })() : undefined);
-    };
-})();
+  return () => {
+        off();
+        activeShortcutClaimScopes.delete(claimKey);
+                if ((activeShortcutClaimScopes.size === 0)) rw.setShortcutCapture?.(false);
+      };
+}
 }, [active, anyLocalOverlayOpen, autoSyncClipboard, inputLockedByMode, localNonImeEditableFocused, localViewScope, open, persistKey, snapshot.phase, sourcePersistKey, transport]);
-useEffect(() => {
-return (!open || !transport) ? (() => {
-      ((!persistKey) ? (() => {
-        clientRef.current?.dispose();
-        micRef.current?.dispose();
-      })() : undefined);
+useEffect(() => (!open || !transport) ? (() => {
+            if ((!persistKey)) {
+      clientRef.current?.dispose();
+      micRef.current?.dispose();
+      }
       clientRef.current = null;
       micRef.current = null;
       return;
@@ -976,17 +926,18 @@ return (!open || !transport) ? (() => {
         unsubClient = null;
         unsubMic?.();
         unsubMic = null;
-        ((attachedClient && clientRef.current === attachedClient) ? (() => { clientRef.current = null; })() : undefined);
-        ((attachedMic && micRef.current === attachedMic) ? (() => { micRef.current = null; })() : undefined);
+        if ((attachedClient && clientRef.current === attachedClient)) { clientRef.current = null; }
+        if ((attachedMic && micRef.current === attachedMic)) { micRef.current = null; }
         attachedClient = null;
         attachedMic = null;
       };
       const attach = () => {
 const sourceEntry = embeddedStreamCache.get(sourcePersistKey);
-return (!sourceEntry || sourceEntry.transport !== transport) ? (() => {
-          detach();
-          return;
-        })() : (attachedClient === sourceEntry.client) ? (() => { return; })() : (() => {
+if ((!sourceEntry || sourceEntry.transport !== transport)) {
+  detach();
+  return;
+}
+if ((attachedClient === sourceEntry.client)) return undefined;
 detach();
 attachedClient = sourceEntry.client;
 attachedMic = sourceEntry.mic;
@@ -994,13 +945,10 @@ clientRef.current = sourceEntry.client;
 micRef.current = sourceEntry.mic;
 unsubClient = sourceEntry.client.subscribe(setSnapshot);
 unsubMic = sourceEntry.mic.subscribe(setMicSnapshot);
-})();
 };
       attach();
       const unsubCache = embeddedStreamCacheSignal.subscribe((changedScope) => {
-        ((changedScope === sourcePersistKey) ? (() => {
-          attach();
-        })() : undefined);
+                if ((changedScope === sourcePersistKey)) attach();
       });
       return () => {
         unsubCache();
@@ -1008,141 +956,132 @@ unsubMic = sourceEntry.mic.subscribe(setMicSnapshot);
       };
     })() : (() => {
 let cached = persistKey ? embeddedStreamCache.get(persistKey) : undefined;
-((cached && cached.transport !== transport) ? (() => {
-      releaseMacRemoteStreamScope(persistKey!);
-      cached = undefined;
-    })() : undefined);
+if ((cached && cached.transport !== transport)) {
+  releaseMacRemoteStreamScope(persistKey!);
+  cached = undefined;
+}
 let client: MacRemoteWindowClient;
 let mic: MacVirtualMicController;
-((cached) ? (() => {
-      client = cached.client;
-      mic = cached.mic;
-    })() : (() => {
-      const transportWithIce: MacRemoteWindowTransportPort = {
-        sendRawJson: (msg) => transport.sendRawJson(msg),
-        onServerMessage: transport.onServerMessage ? (h) => transport.onServerMessage!(h) : undefined,
-        getState: transport.getState ? () => transport.getState!() : undefined,
-        subscribe: transport.subscribe ? (l) => transport.subscribe!(l) : undefined,
-        getIceServers: (routePolicy) =>
-          transport.getIceServers?.(routePolicy)
-          ?? buildIceServersFromBridgeSettings(bridgeSettingsRef.current, routePolicy),
-        getConnectedHostIp: () => hostEndpointRef.current?.bridgeHost ?? null,
-        getHostCapabilities: () => hostEndpointRef.current?.hostCapabilities,
-        reconnect: () => {
-          ((transport.reconnect) ? (() => { transport.reconnect(); })() : (() => { onReconnectTransportRef.current?.(); })());
-        },
-      };
-      client = new MacRemoteWindowClient(
-        transportWithIce,
-        !embedded,
-        persistKey || thumbHostKey || 'default',
-        dedicatedTargetId,
-        preferredSelectedTargetIds,
-        preferredAppName || preferredAppBundleId
-          ? {
-              targetRef: dedicatedTargetId,
-              appName: preferredAppName,
-              appBundleId: preferredAppBundleId,
-            }
-          : undefined,
-        preferredSelectedApps?.map((app) => ({
-          targetRef: app.targetId,
-          appName: app.appName,
-          appBundleId: app.appBundleId,
-          title: app.title,
-        })),
-        effectiveSourceKind,
-        hostEndpointRef.current?.hostCapabilities,
-      );
-      mic = new MacVirtualMicController(
-        transport,
-        (pcm16, sampleRate) => client.sendVirtualMicPcm(pcm16, sampleRate),
-      );
-      ((persistKey) ? (() => {
-        embeddedStreamCache.set(persistKey, { client, mic, transport });
-        embeddedStreamCacheSignal.publish(persistKey);
-      })() : undefined);
-    })());
+if ((cached)) {
+  client = cached.client;
+  mic = cached.mic;
+} else {
+  const transportWithIce: MacRemoteWindowTransportPort = {
+    sendRawJson: (msg) => transport.sendRawJson(msg),
+    onServerMessage: transport.onServerMessage ? (h) => transport.onServerMessage!(h) : undefined,
+    getState: transport.getState ? () => transport.getState!() : undefined,
+    subscribe: transport.subscribe ? (l) => transport.subscribe!(l) : undefined,
+    getIceServers: (routePolicy) =>
+      transport.getIceServers?.(routePolicy)
+      ?? buildIceServersFromBridgeSettings(bridgeSettingsRef.current, routePolicy),
+    getConnectedHostIp: () => hostEndpointRef.current?.bridgeHost ?? null,
+    getHostCapabilities: () => hostEndpointRef.current?.hostCapabilities,
+    reconnect: () => {
+      if ((transport.reconnect)) { transport.reconnect(); } else { onReconnectTransportRef.current?.(); }
+    },
+  };
+  client = new MacRemoteWindowClient(
+    transportWithIce,
+    !embedded,
+    persistKey || thumbHostKey || 'default',
+    dedicatedTargetId,
+    preferredSelectedTargetIds,
+    preferredAppName || preferredAppBundleId
+      ? {
+          targetRef: dedicatedTargetId,
+          appName: preferredAppName,
+          appBundleId: preferredAppBundleId,
+        }
+      : undefined,
+    preferredSelectedApps?.map((app) => ({
+      targetRef: app.targetId,
+      appName: app.appName,
+      appBundleId: app.appBundleId,
+      title: app.title,
+    })),
+    effectiveSourceKind,
+    hostEndpointRef.current?.hostCapabilities,
+  );
+  mic = new MacVirtualMicController(
+    transport,
+    (pcm16, sampleRate) => client.sendVirtualMicPcm(pcm16, sampleRate),
+  );
+    if ((persistKey)) {
+  embeddedStreamCache.set(persistKey, { client, mic, transport });
+  embeddedStreamCacheSignal.publish(persistKey);
+  }
+}
 clientRef.current = client;
 micRef.current = mic;
 const unsub = client.subscribe(setSnapshot);
 const unsubMic = mic.subscribe(setMicSnapshot);
 const livePhase = client.getSnapshot().phase;
-((!cached || livePhase === 'error' || (livePhase === 'idle' && !client.getSnapshot().activeTarget)) ? (() => {
-      client.startOrWaitForConnection();
-    })() : undefined);
+if ((!cached || livePhase === 'error' || (livePhase === 'idle' && !client.getSnapshot().activeTarget))) client.startOrWaitForConnection();
 return () => {
       unsub();
       unsubMic();
-      ((clientRef.current === client) ? (() => {
-        clientRef.current = null;
-      })() : undefined);
-      ((micRef.current === mic) ? (() => {
-        micRef.current = null;
-      })() : undefined);
-      ((!persistKey) ? (() => {
-        client.dispose();
-        mic.dispose();
-      })() : undefined);
+            if ((clientRef.current === client)) clientRef.current = null;
+            if ((micRef.current === mic)) micRef.current = null;
+            if ((!persistKey)) {
+      client.dispose();
+      mic.dispose();
+      }
     };
-})();
-}, [embedded, open, persistKey, sourcePersistKey, transport]);
+})(), [embedded, open, persistKey, sourcePersistKey, transport]);
 const hostCapsSig = (hostEndpoint?.hostCapabilities ?? []).join('|');
 const hostStreamControlSig = `${hostEndpoint?.streamControl?.digest ?? ''}:${hostEndpoint?.streamControl?.revision ?? 0}`;
 useEffect(() => {
-    ((!sourcePersistKey) ? (() => {
-      clientRef.current?.setStreamSourceKind(effectiveSourceKind);
-      clientRef.current?.setHostCapabilities(hostEndpointRef.current?.hostCapabilities);
-      clientRef.current?.setHostStreamControl(hostEndpointRef.current?.streamControl ?? null);
-      clientRef.current?.setPreferredTarget(
-        dedicatedTargetId,
-        preferredSelectedTargetIds,
-        preferredAppName || preferredAppBundleId
-          ? {
-              targetRef: dedicatedTargetId,
-              appName: preferredAppName,
-              appBundleId: preferredAppBundleId,
-            }
-          : undefined,
-        preferredSelectedApps?.map((app) => ({
-          targetRef: app.targetId,
-          appName: app.appName,
-          appBundleId: app.appBundleId,
-          title: app.title,
-        })),
-      );
-    })() : undefined);
+        if ((!sourcePersistKey)) {
+    clientRef.current?.setStreamSourceKind(effectiveSourceKind);
+    clientRef.current?.setHostCapabilities(hostEndpointRef.current?.hostCapabilities);
+    clientRef.current?.setHostStreamControl(hostEndpointRef.current?.streamControl ?? null);
+    clientRef.current?.setPreferredTarget(
+      dedicatedTargetId,
+      preferredSelectedTargetIds,
+      preferredAppName || preferredAppBundleId
+        ? {
+            targetRef: dedicatedTargetId,
+            appName: preferredAppName,
+            appBundleId: preferredAppBundleId,
+          }
+        : undefined,
+      preferredSelectedApps?.map((app) => ({
+        targetRef: app.targetId,
+        appName: app.appName,
+        appBundleId: app.appBundleId,
+        title: app.title,
+      })),
+    );
+    }
   }, [effectiveSourceKind, hostCapsSig, hostStreamControlSig, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, sourcePersistKey]);
 const autoStartAttemptedKeyRef = useRef<string | null>(null);
 useEffect(() => {
 const livePhase = clientRef.current?.getSnapshot().phase ?? snapshot.phase;
-return (!open || !transport || livePhase !== 'idle') ? (() => {
-      return;
-    })() : (snapshot.activeTarget) ? (() => {
-      const rect = surfaceRef.current?.getBoundingClientRect();
-      clientRef.current?.startStream(snapshot.activeTarget, {
-        width: rect && rect.width > 100 ? Math.round(rect.width) : 1920,
-        height: rect && rect.height > 100 ? Math.round(rect.height) : 1080,
-      });
-      return;
-    })() : (snapshot.targets.length > 0) ? (() => { return; })() : (() => {
-const autoKey = `${persistKey ?? 'modal'}:${open}`;
-return (autoStartAttemptedKeyRef.current === autoKey) ? (() => {
-      return;
-    })() : (() => {
-autoStartAttemptedKeyRef.current = autoKey;
-const timer = window.setTimeout(() => {
-      clientRef.current?.startOrWaitForConnection();
-    }, 150);
-return () => window.clearTimeout(timer);
-})();
-})();
+if ((!open || !transport || livePhase !== 'idle')) return undefined;
+if ((snapshot.activeTarget)) {
+  const rect = surfaceRef.current?.getBoundingClientRect();
+  clientRef.current?.startStream(snapshot.activeTarget, {
+    width: rect && rect.width > 100 ? Math.round(rect.width) : 1920,
+    height: rect && rect.height > 100 ? Math.round(rect.height) : 1080,
+  });
+  return;
+}
+if ((snapshot.targets.length > 0)) return undefined;
+{
+  const autoKey = `${persistKey ?? 'modal'}:${open}`;
+    if ((autoStartAttemptedKeyRef.current === autoKey)) return undefined;
+  {
+    autoStartAttemptedKeyRef.current = autoKey;
+    const timer = window.setTimeout(() => {
+          clientRef.current?.startOrWaitForConnection();
+        }, 150);
+    return () => window.clearTimeout(timer);
+  }
+}
 }, [open, persistKey, transport, snapshot.phase, snapshot.activeTarget, snapshot.targets.length]);
 useEffect(() => {
     const onFsChange = () => {
-      ((document.fullscreenElement !== stageRootRef.current) ? (() => {
-        setScreenMode('normal');
-      })() : undefined);
+            if ((document.fullscreenElement !== stageRootRef.current)) setScreenMode('normal');
     };
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
@@ -1155,51 +1094,41 @@ const hasLiveTiledLayout = Boolean(snapshot.tiledLayout && snapshot.tiledLayout.
 const isAppMode = (hasLiveTiledLayout && Boolean(slotCrop))
     || (snapshot.activeTarget?.videoTarget.kind === 'app-window' && !isDesktopDisplayTarget(snapshot.activeTarget))
     || snapshot.selectedTargets.length > 0;
-useEffect(() => {
-return (sourcePersistKey) ? (() => { return; })() : (() => {
+useEffect(() => (sourcePersistKey) ? undefined : (() => {
 dispatchSharedAppStreamModeAction(adjustKey, { type: 'SYNC_EXTERNAL_MODE', isAppMode });
-})();
-}, [adjustKey, isAppMode, sourcePersistKey]);
+})(), [adjustKey, isAppMode, sourcePersistKey]);
 useEffect(() => {
 const el = surfaceRef.current;
-return (!open || !el || typeof ResizeObserver === 'undefined') ? (() => { return undefined; })() : (() => {
-const update = () => {
-      const rect = el.getBoundingClientRect();
-      const w = Math.round(rect.width);
-      const h = Math.round(rect.height);
-      ((w > 0 && h > 0) ? (() => {
-        setSurfaceBounds((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
-      })() : undefined);
-    };
-update();
-const ro = new ResizeObserver(update);
-ro.observe(el);
-return () => ro.disconnect();
-})();
+if ((!open || !el || typeof ResizeObserver === 'undefined')) return undefined;
+{
+  const update = () => {
+        const rect = el.getBoundingClientRect();
+        const w = Math.round(rect.width);
+        const h = Math.round(rect.height);
+                if ((w > 0 && h > 0)) setSurfaceBounds((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+      };
+  update();
+  const ro = new ResizeObserver(update);
+  ro.observe(el);
+  return () => ro.disconnect();
+}
 }, [open]);
 const tiledSlots = snapshot.tiledLayout?.slots ?? [];
 const activeSameAppPid = snapshot.activeTarget?.videoTarget?.pid ?? 0;
 const allowedSelectedIds = snapshot.selectedTargets.length > 0
     ? new Set(snapshot.selectedTargets.map((t) => t.streamTargetId))
     : null;
-const pageScopedTiledSlots = tiledSlots.filter((s) => {
-return (slotCrop && s.targetId === slotCrop.targetId) ? (() => { return true; })() : (allowedSelectedIds && allowedSelectedIds.size > 1) ? (() => {
-      return allowedSelectedIds.has(s.targetId) || (activeSameAppPid > 0 && s.pid === activeSameAppPid);
-    })() : (activeSameAppPid > 0) ? (() => {
-      return s.pid === activeSameAppPid;
-    })() : (() => {
-return true;
-})();
-});
+const pageScopedTiledSlots = tiledSlots.filter((s) => (slotCrop && s.targetId === slotCrop.targetId) ? (true) : (allowedSelectedIds && allowedSelectedIds.size > 1) ? (allowedSelectedIds.has(s.targetId) || (activeSameAppPid > 0 && s.pid === activeSameAppPid)) : (activeSameAppPid > 0) ? (s.pid === activeSameAppPid) : (true));
 const effectiveTiledSlots = pageScopedTiledSlots.length > 0 ? pageScopedTiledSlots : tiledSlots;
 const enrichedTiledSlots: MacRemoteTiledSlotProp[] = effectiveTiledSlots.map((s) => {
     const matched = snapshot.selectedTargets.find((t) => t.streamTargetId === s.targetId)
       ?? snapshot.targets.find((t) => t.streamTargetId === s.targetId);
     const bounds = matched?.videoTarget?.windowBoundsTopLeftPx;
-    const origWidth = (matched?.sourcePixelWidth && matched.sourcePixelWidth > 0 ? Math.round(matched.sourcePixelWidth) : undefined)
-      ?? (bounds && Number.isFinite(bounds.width) && bounds.width > 0 ? Math.round(bounds.width) : undefined);
-    const origHeight = (matched?.sourcePixelHeight && matched.sourcePixelHeight > 0 ? Math.round(matched.sourcePixelHeight) : undefined)
-      ?? (bounds && Number.isFinite(bounds.height) && bounds.height > 0 ? Math.round(bounds.height) : undefined);
+    const localDpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 2;
+    const origWidth = (bounds && Number.isFinite(bounds.width) && bounds.width > 0 ? Math.round(bounds.width) : undefined)
+      ?? (matched?.sourcePixelWidth && matched.sourcePixelWidth > 0 ? Math.round(matched.sourcePixelWidth / localDpr) : undefined);
+    const origHeight = (bounds && Number.isFinite(bounds.height) && bounds.height > 0 ? Math.round(bounds.height) : undefined)
+      ?? (matched?.sourcePixelHeight && matched.sourcePixelHeight > 0 ? Math.round(matched.sourcePixelHeight / localDpr) : undefined);
     return {
       targetId: s.targetId,
       pid: s.pid,
@@ -1229,17 +1158,11 @@ const matchedActiveTargetSlot = hasLiveTiledLayout && !slotCrop && snapshot.sele
     : null;
 const rawSlotCrop: MacRemoteTiledSlotProp | null = matchedLiveSlotCrop ?? matchedActiveTargetSlot;
 useEffect(() => {
-    ((active && open && snapshot.phase === 'streaming') ? (() => {
-      const kind = classifyMacStageActiveElement(document.activeElement, imeInputRef.current);
-      ((decideMacStageFocusClaim(active, kind).shouldClaimImeFocus) ? (() => {
-        imeInputRef.current?.focus({ preventScroll: true });
-      })() : undefined);
-      ((rawSlotCrop && rawSlotCrop.pid > 0 && rawSlotCrop.windowId > 0) ? (() => {
-        clientRef.current?.focusStreamTarget(rawSlotCrop.targetId, rawSlotCrop.pid, rawSlotCrop.windowId);
-      })() : (() => {
-        clientRef.current?.focusCurrentStream();
-      })());
-    })() : undefined);
+        if ((active && open && snapshot.phase === 'streaming')) {
+    const kind = classifyMacStageActiveElement(document.activeElement, imeInputRef.current);
+        if ((decideMacStageFocusClaim(active, kind).shouldClaimImeFocus)) imeInputRef.current?.focus({ preventScroll: true });
+        if ((rawSlotCrop && rawSlotCrop.pid > 0 && rawSlotCrop.windowId > 0)) clientRef.current?.focusStreamTarget(rawSlotCrop.targetId, rawSlotCrop.pid, rawSlotCrop.windowId); else clientRef.current?.focusCurrentStream();
+    }
   }, [active, open, rawSlotCrop?.targetId, rawSlotCrop?.pid, rawSlotCrop?.windowId, snapshot.phase]);
 const activeSlotCrop: MacRemoteTiledSlotProp | null =
     rawSlotCrop && (rawSlotCrop.nw < 0.995 || rawSlotCrop.nh < 0.995 || Boolean(matchedLiveSlotCrop))
@@ -1254,8 +1177,7 @@ const sameAppTiledSlotsSig = sameAppTiledSlots
 const sameAppTiledSlotsRef = useRef(sameAppTiledSlots);
 sameAppTiledSlotsRef.current = sameAppTiledSlots;
 const [sameAppThumbs, setSameAppThumbs] = useState<Record<string, string>>({});
-useEffect(() => {
-return (!active || snapshot.phase !== 'streaming' || sameAppTiledSlotsRef.current.length < 2) ? (() => {
+useEffect(() => (!active || snapshot.phase !== 'streaming' || sameAppTiledSlotsRef.current.length < 2) ? (() => {
       setSameAppThumbs((prev) => (Object.keys(prev).length === 0 ? prev : {}));
       return undefined;
     })() : (() => {
@@ -1263,99 +1185,88 @@ const canvas = document.createElement('canvas');
 canvas.width = 128;
 canvas.height = 80;
 const ctx = canvas.getContext('2d');
-return (!ctx) ? (() => { return undefined; })() : (() => {
-let cancelled = false;
-let captureGen = 0;
-let inFlight = false;
-let prevUrls: string[] = [];
-const revokeUrls = (urls: string[]) => {
-      for (const url of urls) {
-        URL.revokeObjectURL(url);
-      }
-    };
-const encodeSlotBlob = () => new Promise<Blob | null>((resolve) => {
-return (typeof canvas.toBlob !== 'function') ? (() => {
-        resolve(null);
-        return;
-      })() : (() => {
-try {
-        canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.72);
-      } catch {
-        resolve(null);
-      }
-})();
-});
-const captureThumbs = () => {
-return (cancelled || inFlight || (typeof document !== 'undefined' && document.hidden)) ? (() => {
-        return;
-      })() : (() => {
-const video = videoRef.current;
-const slots = sameAppTiledSlotsRef.current;
-return (!video || video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0 || slots.length < 2) ? (() => {
-        return;
-      })() : (() => {
-const gen = ++captureGen;
-inFlight = true;
-const vw = video.videoWidth;
-const vh = video.videoHeight;
-void (async () => {
-        const next: Record<string, string> = {};
-        const nextUrls: string[] = [];
-        try {
-          __policyT1: for (const s of slots) {
-            for (let __policyOnce28 = (cancelled || gen !== captureGen) ? 1 : 0; __policyOnce28-- > 0;) { break __policyT1; }
-            try {
-              ctx.clearRect(0, 0, canvas.width, canvas.height);
-              ctx.drawImage(
-                video,
-                Math.max(0, Math.round(s.nx * vw)),
-                Math.max(0, Math.round(s.ny * vh)),
-                Math.max(1, Math.round(s.nw * vw)),
-                Math.max(1, Math.round(s.nh * vh)),
-                0,
-                0,
-                canvas.width,
-                canvas.height,
-              );
-              const blob = await encodeSlotBlob();
-              for (let __policyOnce29 = (!blob) ? 1 : 0; __policyOnce29-- > 0;) { continue __policyT1; }
-              for (let __policyOnce30 = (cancelled || gen !== captureGen) ? 1 : 0; __policyOnce30-- > 0;) { break __policyT1; }
-              const url = URL.createObjectURL(blob!);
-              next[s.targetId] = url;
-              nextUrls.push(url);
-            } catch {
-            }
-          }
-          for (let __policyOnce31 = (cancelled || gen !== captureGen) ? 1 : 0; __policyOnce31-- > 0;) {
-            revokeUrls(nextUrls);
-            return;
-          }
-          ((nextUrls.length > 0) ? (() => {
-            const urlsToRevoke = prevUrls;
-            prevUrls = nextUrls;
-            setSameAppThumbs(next);
-            revokeUrls(urlsToRevoke);
-          })() : undefined);
-        } finally {
-          ((gen === captureGen) ? (() => {
-            inFlight = false;
-          })() : undefined);
+if ((!ctx)) return undefined;
+{
+  let cancelled = false;
+  let captureGen = 0;
+  let inFlight = false;
+  let prevUrls: string[] = [];
+  const revokeUrls = (urls: string[]) => {
+        for (const url of urls) URL.revokeObjectURL(url);
+      };
+  const encodeSlotBlob = () => new Promise<Blob | null>((resolve) => (typeof canvas.toBlob !== 'function') ? (() => {
+          resolve(null);
+          return;
+        })() : (() => {
+  try {
+          canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.72);
+        } catch {
+          resolve(null);
         }
-      })();
-})();
-})();
-};
-const initialTimer = window.setTimeout(captureThumbs, 600);
-return () => {
-      cancelled = true;
-      captureGen += 1;
-      window.clearTimeout(initialTimer);
-      revokeUrls(prevUrls);
-      prevUrls = [];
-    };
-})();
-})();
-}, [active, snapshot.phase, sameAppTiledSlotsSig]);
+  })());
+  const captureThumbs = () => (cancelled || inFlight || (typeof document !== 'undefined' && document.hidden)) ? undefined : (() => {
+  const video = videoRef.current;
+  const slots = sameAppTiledSlotsRef.current;
+    if ((!video || video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0 || slots.length < 2)) return undefined;
+  {
+    const gen = ++captureGen;
+    inFlight = true;
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    void (async () => {
+            const next: Record<string, string> = {};
+            const nextUrls: string[] = [];
+            try {
+              flowLabel1: for (const s of slots) {
+                                if ((cancelled || gen !== captureGen)) break flowLabel1;
+                try {
+                  ctx.clearRect(0, 0, canvas.width, canvas.height);
+                  ctx.drawImage(
+                    video,
+                    Math.max(0, Math.round(s.nx * vw)),
+                    Math.max(0, Math.round(s.ny * vh)),
+                    Math.max(1, Math.round(s.nw * vw)),
+                    Math.max(1, Math.round(s.nh * vh)),
+                    0,
+                    0,
+                    canvas.width,
+                    canvas.height,
+                  );
+                  const blob = await encodeSlotBlob();
+                                    if ((!blob)) continue flowLabel1;
+                                    if ((cancelled || gen !== captureGen)) break flowLabel1;
+                  const url = URL.createObjectURL(blob!);
+                  next[s.targetId] = url;
+                  nextUrls.push(url);
+                } catch {
+                }
+              }
+                            if ((cancelled || gen !== captureGen)) {
+                revokeUrls(nextUrls);
+                return;
+              }
+                            if ((nextUrls.length > 0)) {
+              const urlsToRevoke = prevUrls;
+              prevUrls = nextUrls;
+              setSameAppThumbs(next);
+              revokeUrls(urlsToRevoke);
+              }
+            } finally {
+                            if ((gen === captureGen)) inFlight = false;
+            }
+          })();
+  }
+  })();
+  const initialTimer = window.setTimeout(captureThumbs, 600);
+  return () => {
+        cancelled = true;
+        captureGen += 1;
+        window.clearTimeout(initialTimer);
+        revokeUrls(prevUrls);
+        prevUrls = [];
+      };
+}
+})(), [active, snapshot.phase, sameAppTiledSlotsSig]);
 const rawViewerCropRect = (isLayoutPreview || snapshot.atlasExpanding)
     ? null
     : (activeSlotCrop ?? resolveViewerCropRect(snapshot));
@@ -1382,60 +1293,56 @@ const macAtlasHolding = Boolean(
     }).action === 'hold-frozen-frame',
   );
 const lastCommittedCropRectRef = useRef(rawViewerCropRect);
-((!snapshot.tiledLayout) ? (() => {
-    lastCommittedCropRectRef.current = rawViewerCropRect;
-  })() : (() => { ((!macAtlasHolding && rawViewerCropRect) ? (() => {
-    lastCommittedCropRectRef.current = rawViewerCropRect;
-  })() : undefined); })());
+if ((!snapshot.tiledLayout)) lastCommittedCropRectRef.current = rawViewerCropRect; else if ((!macAtlasHolding && rawViewerCropRect)) lastCommittedCropRectRef.current = rawViewerCropRect;
 const macFrozenCanvasRef = useRef<HTMLCanvasElement | null>(null);
 const macCachedFrameRef = useRef<{ canvas: HTMLCanvasElement; width: number; height: number } | null>(null);
 const prevMacAtlasHoldingRef = useRef<boolean>(false);
 useEffect(() => {
 const wasHolding = prevMacAtlasHoldingRef.current;
 prevMacAtlasHoldingRef.current = macAtlasHolding;
-return (!snapshot.tiledLayout) ? (() => {
-      macCachedFrameRef.current = null;
-      return;
-    })() : (!macAtlasHolding || wasHolding) ? (() => {
-      return;
-    })() : (() => {
-const video = videoRef.current;
-const target = macFrozenCanvasRef.current;
-const crop = lastCommittedCropRectRef.current ?? rawViewerCropRect;
-((video && crop && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) ? (() => {
-      const sx = Math.max(0, Math.round(crop.nx * video.videoWidth));
-      const sy = Math.max(0, Math.round(crop.ny * video.videoHeight));
-      const sw = Math.max(1, Math.round(crop.nw * video.videoWidth));
-      const sh = Math.max(1, Math.round(crop.nh * video.videoHeight));
-      const offscreen = macCachedFrameRef.current?.canvas ?? document.createElement('canvas');
-      ((offscreen.width !== sw) ? (() => { offscreen.width = sw; })() : undefined);
-      ((offscreen.height !== sh) ? (() => { offscreen.height = sh; })() : undefined);
-      const offCtx = offscreen.getContext('2d');
-      ((offCtx) ? (() => {
-        try {
-          offCtx.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
-          macCachedFrameRef.current = { canvas: offscreen, width: sw, height: sh };
-        } catch {
-          // Retain previous clean snapshot if transient draw fails.
-        }
-      })() : undefined);
-    })() : undefined);
-const cached = macCachedFrameRef.current;
-((target && cached) ? (() => {
-      ((target.width !== cached.width) ? (() => { target.width = cached.width; })() : undefined);
-      ((target.height !== cached.height) ? (() => { target.height = cached.height; })() : undefined);
-      const ctx = target.getContext('2d');
-      ((ctx) ? (() => {
-        ctx.clearRect(0, 0, target.width, target.height);
-        ctx.drawImage(cached.canvas, 0, 0);
-      })() : undefined);
-    })() : undefined);
-})();
+if ((!snapshot.tiledLayout)) {
+  macCachedFrameRef.current = null;
+  return;
+}
+if ((!macAtlasHolding || wasHolding)) return undefined;
+{
+  const video = videoRef.current;
+  const target = macFrozenCanvasRef.current;
+  const crop = lastCommittedCropRectRef.current ?? rawViewerCropRect;
+    if ((video && crop && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0)) {
+  const sx = Math.max(0, Math.round(crop.nx * video.videoWidth));
+  const sy = Math.max(0, Math.round(crop.ny * video.videoHeight));
+  const sw = Math.max(1, Math.round(crop.nw * video.videoWidth));
+  const sh = Math.max(1, Math.round(crop.nh * video.videoHeight));
+  const offscreen = macCachedFrameRef.current?.canvas ?? document.createElement('canvas');
+  if ((offscreen.width !== sw)) { offscreen.width = sw; }
+  if ((offscreen.height !== sh)) { offscreen.height = sh; }
+  const offCtx = offscreen.getContext('2d');
+    if ((offCtx)) {
+  try {
+    offCtx.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
+    macCachedFrameRef.current = { canvas: offscreen, width: sw, height: sh };
+  } catch {
+    // Retain previous clean snapshot if transient draw fails.
+  }
+  }
+  }
+  const cached = macCachedFrameRef.current;
+    if ((target && cached)) {
+  if ((target.width !== cached.width)) { target.width = cached.width; }
+  if ((target.height !== cached.height)) { target.height = cached.height; }
+  const ctx = target.getContext('2d');
+    if ((ctx)) {
+  ctx.clearRect(0, 0, target.width, target.height);
+  ctx.drawImage(cached.canvas, 0, 0);
+  }
+  }
+}
 }, [macAtlasHolding, snapshot.tiledLayout]);
 const viewerCropRect = macAtlasHolding
     ? (lastCommittedCropRectRef.current ?? rawViewerCropRect)
     : rawViewerCropRect;
-const isActual1to1 = isAppMode && appScaleMode === 'actual';
+const isActual1to1 = appScaleMode === 'actual' && displayMode !== 'fill';
 const activeBounds = snapshot.activeTarget?.videoTarget?.windowBoundsTopLeftPx;
 const isAndroidTarget = isAndroidRemoteTarget(snapshot.activeTarget);
 const androidAspectRatio = isAndroidTarget
@@ -1474,42 +1381,34 @@ const menuAnchorStyles = MAC_STAGE_MENU_ANCHOR_CHIPS.run(DEFAULT_MAC_STAGE_MENU_
     targetMenuPosition: null,
   });
 const dedicatedAutoAppliedRef = useRef<string>('');
-useEffect(() => {
-return (!open || sourcePersistKey || !dedicatedStreamMode || snapshot.targets.length === 0) ? (() => { return; })() : (() => {
+useEffect(() => (!open || sourcePersistKey || !dedicatedStreamMode || snapshot.targets.length === 0) ? undefined : (() => {
 const key = `${dedicatedStreamMode}:${dedicatedTargetId ?? ''}`;
-return (dedicatedAutoAppliedRef.current === key) ? (() => { return; })() : (() => {
-const plan = resolveDedicatedStreamAutoStart({
-      mode: dedicatedStreamMode,
-      dedicatedTargetId,
-      targets: snapshot.targets,
-      activeTargetId: snapshot.activeTarget?.streamTargetId ?? null,
-    });
-((plan) ? (() => {
-      dedicatedAutoAppliedRef.current = key;
-      ((plan.shouldStartStream) ? (() => {
-        clientRef.current?.startStream(plan.target, getSurfaceSize(), {
-          selectedTargets: [],
-          fullscreenApp: plan.fullscreenApp,
-        });
-      })() : undefined);
-    })() : undefined);
-})();
-})();
-}, [open, sourcePersistKey, dedicatedStreamMode, dedicatedTargetId, snapshot.targets, snapshot.activeTarget?.streamTargetId]);
+if ((dedicatedAutoAppliedRef.current === key)) return undefined;
+{
+  const plan = resolveDedicatedStreamAutoStart({
+        mode: dedicatedStreamMode,
+        dedicatedTargetId,
+        targets: snapshot.targets,
+        activeTargetId: snapshot.activeTarget?.streamTargetId ?? null,
+      });
+    if ((plan)) {
+  dedicatedAutoAppliedRef.current = key;
+    if ((plan.shouldStartStream)) clientRef.current?.startStream(plan.target, getSurfaceSize(), {
+    selectedTargets: [],
+    fullscreenApp: plan.fullscreenApp,
+  });
+  }
+}
+})(), [open, sourcePersistKey, dedicatedStreamMode, dedicatedTargetId, snapshot.targets, snapshot.activeTarget?.streamTargetId]);
 const lastTiledSigRef = useRef<string>('');
-useEffect(() => {
-return (sourcePersistKey
+useEffect(() => (sourcePersistKey
       || isLayoutPreview
-      || !resolveMacStreamSourceBehavior(effectiveSourceKind).allowTiledFollowerSync) ? (() => {
-      return;
-    })() : (() => {
+      || !resolveMacStreamSourceBehavior(effectiveSourceKind).allowTiledFollowerSync) ? undefined : (() => {
 const sig = enrichedTiledSlots.map((s) => `${s.targetId}:${s.nx.toFixed(3)},${s.ny.toFixed(3)},${s.nw.toFixed(3)},${s.nh.toFixed(3)}`).join('|');
-return (sig === lastTiledSigRef.current) ? (() => { return; })() : (() => {
+if ((sig === lastTiledSigRef.current)) return undefined;
 lastTiledSigRef.current = sig;
 onTiledSlotsChangeRef.current?.(enrichedTiledSlots);
-})();
-})();
-}, [effectiveSourceKind, sourcePersistKey, isLayoutPreview, enrichedTiledSlots]);
+})(), [effectiveSourceKind, sourcePersistKey, isLayoutPreview, enrichedTiledSlots]);
 const onDetachPanelStandaloneAppRef = useRef(onDetachPanelStandaloneApp);
 onDetachPanelStandaloneAppRef.current = onDetachPanelStandaloneApp;
 const onRejoinPanelCombinedGroupRef = useRef(onRejoinPanelCombinedGroup);
@@ -1527,48 +1426,45 @@ const hostVirtualDisplayPresets = resolvedHostControl.status === 'host-authorita
     : VIRTUAL_DISPLAY_RESOLUTION_PRESETS;
 const resolvePanelOwnTarget = (
     explicitTarget?: RemoteWindowStreamTargetManifest | null,
-  ): RemoteWindowStreamTargetManifest | null => {
-return (explicitTarget) ? (() => { return explicitTarget!; })() : (() => {
-for (let __policyOnce8 = (slotCrop?.targetId) ? 1 : 0; __policyOnce8-- > 0;) {
-      const crop = slotCrop!;
-      const matched = snapshot.targets.find((t) => t.streamTargetId === crop.targetId)
-        ?? snapshot.selectedTargets.find((t) => t.streamTargetId === crop.targetId);
-      for (let __policyOnce42 = (matched) ? 1 : 0; __policyOnce42-- > 0;) { return matched!; }
-      for (let __policyOnce43 = (snapshot.activeTarget) ? 1 : 0; __policyOnce43-- > 0;) {
-        const active = snapshot.activeTarget!;
-        return {
-          ...active,
-          streamTargetId: crop.targetId,
-          videoTarget: {
-            ...active.videoTarget,
-            pid: crop.pid || active.videoTarget.pid,
-            windowId: crop.windowId ? String(crop.windowId) : active.videoTarget.windowId,
-            title: crop.title || active.videoTarget.title,
-          },
-        };
-      }
-    }
+  ): RemoteWindowStreamTargetManifest | null => (explicitTarget) ? (explicitTarget!) : (() => {
+if ((slotCrop?.targetId)) {
+  const crop = slotCrop!;
+  const matched = snapshot.targets.find((t) => t.streamTargetId === crop.targetId)
+    ?? snapshot.selectedTargets.find((t) => t.streamTargetId === crop.targetId);
+    if ((matched)) return matched!;
+    if ((snapshot.activeTarget)) {
+    const active = snapshot.activeTarget!;
+    return {
+      ...active,
+      streamTargetId: crop.targetId,
+      videoTarget: {
+        ...active.videoTarget,
+        pid: crop.pid || active.videoTarget.pid,
+        windowId: crop.windowId ? String(crop.windowId) : active.videoTarget.windowId,
+        title: crop.title || active.videoTarget.title,
+      },
+    };
+  }
+}
 return snapshot.activeTarget ?? null;
 })();
-};
 const detachOwnPanelFromGroup = (explicitTarget?: RemoteWindowStreamTargetManifest | null) => {
 const panelTarget = resolvePanelOwnTarget(explicitTarget);
-return (!panelTarget) ? (() => { return; })() : (() => {
-const readSurfaceSize = () => {
-      const rect = surfaceRef.current?.getBoundingClientRect();
-      return {
-        width: rect?.width && rect.width > 0 ? rect.width : 1920,
-        height: rect?.height && rect.height > 0 ? rect.height : 1080,
+if ((!panelTarget)) return undefined;
+{
+  const readSurfaceSize = () => {
+        const rect = surfaceRef.current?.getBoundingClientRect();
+        return {
+          width: rect?.width && rect.width > 0 ? rect.width : 1920,
+          height: rect?.height && rect.height > 0 ? rect.height : 1080,
+        };
       };
-    };
-const remainingTargets = snapshot.selectedTargets.filter(
-      (t) => t.streamTargetId !== panelTarget.streamTargetId,
-    );
-((remainingTargets.length > 0) ? (() => {
-      clientRef.current?.selectStreamTargets(remainingTargets, readSurfaceSize());
-    })() : undefined);
-onDetachPanelStandaloneAppRef.current?.(panelTarget);
-})();
+  const remainingTargets = snapshot.selectedTargets.filter(
+        (t) => t.streamTargetId !== panelTarget.streamTargetId,
+      );
+    if ((remainingTargets.length > 0)) clientRef.current?.selectStreamTargets(remainingTargets, readSurfaceSize());
+  onDetachPanelStandaloneAppRef.current?.(panelTarget);
+}
 };
 const rejoinTargetToHostGroup = (target: RemoteWindowStreamTargetManifest) => {
     const readSurfaceSize = () => {
@@ -1581,26 +1477,21 @@ const rejoinTargetToHostGroup = (target: RemoteWindowStreamTargetManifest) => {
     const existingAppGroup = snapshot.activeGroups.find((g) => g.kind === 'app-group') ?? null;
     const merged: RemoteWindowStreamTargetManifest[] = [];
     const seenIds = new Set<string>();
-    ((existingAppGroup) ? (() => {
-      for (const member of existingAppGroup.members) {
-        const matched = snapshot.targets.find((t) => t.streamTargetId === member.targetId);
-        ((matched && !seenIds.has(matched.streamTargetId)) ? (() => {
-          seenIds.add(matched.streamTargetId);
-          merged.push(matched);
-        })() : undefined);
+        if ((existingAppGroup)) for (const member of existingAppGroup.members) {
+      const matched = snapshot.targets.find((t) => t.streamTargetId === member.targetId);
+            if ((matched && !seenIds.has(matched.streamTargetId))) {
+      seenIds.add(matched.streamTargetId);
+      merged.push(matched);
       }
-    })() : undefined);
-    ((!seenIds.has(target.streamTargetId)) ? (() => {
-      merged.push(target);
-    })() : undefined);
+    }
+        if ((!seenIds.has(target.streamTargetId))) merged.push(target);
     const bounded = merged.slice(0, HOST_MAX_ATLAS_SLOTS);
     clientRef.current?.setStreamSourceKind('group');
     dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
     onRejoinPanelCombinedGroupRef.current?.(target);
     clientRef.current?.selectStreamTargets(bounded, readSurfaceSize());
   };
-useEffect(() => {
-return (!open) ? (() => {
+useEffect(() => (!open) ? (() => {
       onPanelTargetMenuStateChangeRef.current?.(null);
       return;
     })() : (() => {
@@ -1651,35 +1542,42 @@ onPanelTargetMenuStateChangeRef.current?.({
       hasVirtualDisplaySupport: Boolean(virtualTemplate),
       virtualDisplayPresets: hostVirtualDisplayPresets,
       launchVirtualDisplay: virtualTemplate
-        ? (w: number, h: number, adaptTargetId?: string) => {
-return (validateVirtualDisplayDimensions(w, h)) ? (() => { return; })() : (() => {
+        ? (w: number, h: number, adaptTargetId?: string, launchInFloating?: boolean) => (validateVirtualDisplayDimensions(w, h)) ? undefined : (() => {
 setVirtualWidth(String(w));
 setVirtualHeight(String(h));
 writeSavedVirtualDisplayDimensions(w, h);
-dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
-lastTiledSigRef.current = '';
 const adaptedApp = adaptTargetId
               ? appTargets.find((t) => t.streamTargetId === adaptTargetId) ?? null
               : null;
 const sized = buildSizedVirtualDisplayTarget(virtualTemplate, w, h, adaptedApp);
-clientRef.current?.setStreamSourceKind('fullscreen');
-onRemoteStreamTargetChangeRef.current?.(
-  buildRemoteTargetChangeInfo(sized, [sized], 'standalone', 'fullscreen'),
-);
-clientRef.current?.startStream(sized, { width: w, height: h }, {
-              selectedTargets: adaptedApp ? [adaptedApp] : [],
-              fullscreenApp: false,
-              manualConnect: true,
-            });
-})();
-}
+const shouldLaunchFloating = Boolean((launchInFloating ?? (virtualAppLaunchSurface === 'floating')) && !isFloatingWindow && onLaunchTargetInFloatingWindowRef.current);
+shouldLaunchFloating
+  ? onLaunchTargetInFloatingWindowRef.current?.({
+      target: sized,
+      ...(adaptedApp ? { selectedTargets: [adaptedApp] } : {}),
+      title: sized.videoTarget.title || `虚拟屏 ${w}×${h}`,
+      contentWidth: Math.round(w),
+      contentHeight: Math.round(h),
+      aspectRatio: w / Math.max(1, h),
+      sourceKind: 'standalone',
+    })
+  : (() => {
+      dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
+      lastTiledSigRef.current = '';
+      clientRef.current?.setStreamSourceKind('fullscreen');
+      onRemoteStreamTargetChangeRef.current?.(
+        buildRemoteTargetChangeInfo(sized, [sized], 'standalone', 'fullscreen'),
+      );
+      clientRef.current?.startStream(sized, { width: w, height: h }, {
+        selectedTargets: adaptedApp ? [adaptedApp] : [],
+        fullscreenApp: false,
+        manualConnect: true,
+      });
+    })();
+})()
         : undefined,
       editCurrentGroup: () => {
-        ((activeMatchedGroup) ? (() => {
-          openGroupEditorRef.current(activeMatchedGroup);
-        })() : (() => {
-          openAppPickerRef.current();
-        })());
+                if ((activeMatchedGroup)) openGroupEditorRef.current(activeMatchedGroup); else openAppPickerRef.current();
       },
       qualityPreset: snapshot.qualityPreset,
       onChangeQualityPreset: (preset) => {
@@ -1715,8 +1613,7 @@ clientRef.current?.startStream(sized, { width: w, height: h }, {
         lastTiledSigRef.current = '';
         clientRef.current?.startStream(display, readSurfaceSize(), { selectedTargets: [], fullscreenApp: false, manualConnect: true });
       },
-      selectAppTarget: (target, merge = true) => {
-return (!merge && onDetachPanelStandaloneAppRef.current) ? (() => {
+      selectAppTarget: (target, merge = true) => (!merge && onDetachPanelStandaloneAppRef.current) ? (() => {
           onDetachPanelStandaloneAppRef.current(target);
           return;
         })() : (sourcePersistKey && merge) ? (() => {
@@ -1747,33 +1644,27 @@ return (!merge && onDetachPanelStandaloneAppRef.current) ? (() => {
           clientRef.current?.selectStreamTargets(ordered, readSurfaceSize());
           return;
         })() : (() => {
-((merge) ? (() => {
-          clientRef.current?.setStreamSourceKind('group');
-        })() : (() => {
-          clientRef.current?.setStreamSourceKind(isDesktopDisplayTarget(target) ? 'fullscreen' : 'standalone');
-        })());
+if ((merge)) clientRef.current?.setStreamSourceKind('group'); else clientRef.current?.setStreamSourceKind(isDesktopDisplayTarget(target) ? 'fullscreen' : 'standalone');
 onRemoteStreamTargetChangeRef.current?.(
           buildRemoteTargetChangeInfo(target, [target], merge ? 'merged' : 'standalone'),
         );
 clientRef.current?.selectStreamTargets([target], readSurfaceSize());
-})();
-},
+})(),
       joinGroup: (group, focusTargetId) => {
-        ((group.kind === 'display') ? (() => {
-          clientRef.current?.setStreamSourceKind('fullscreen');
-          dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
-          lastTiledSigRef.current = '';
-        })() : (() => {
-          clientRef.current?.setStreamSourceKind('group');
-          dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
-        })());
+                if ((group.kind === 'display')) {
+        clientRef.current?.setStreamSourceKind('fullscreen');
+        dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
+        lastTiledSigRef.current = '';
+        } else {
+        clientRef.current?.setStreamSourceKind('group');
+        dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
+        }
         clientRef.current?.joinActiveGroup(group, focusTargetId ?? null, readSurfaceSize());
       },
       editGroup: (group) => {
         openGroupEditorRef.current(group);
       },
-      startStandaloneApp: (target) => {
-return (onDetachPanelStandaloneAppRef.current) ? (() => {
+      startStandaloneApp: (target) => (onDetachPanelStandaloneAppRef.current) ? (() => {
           onDetachPanelStandaloneAppRef.current(target);
           return;
         })() : (() => {
@@ -1783,14 +1674,12 @@ onRemoteStreamTargetChangeRef.current?.(
         );
 dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
 clientRef.current?.selectStreamTargets([target], readSurfaceSize());
-})();
-},
+})(),
       refreshTargets: () => {
         clientRef.current?.requestTargets();
       },
     });
-})();
-}, [open, adjustKey, atlasStrategyState, snapshot.activeTarget, snapshot.selectedTargets, snapshot.targets, snapshot.activeGroups, snapshot.phase, snapshot.qualityPreset, effectiveTiledSlots.length, slotCrop, canDetachStandaloneFlag, canRejoinCombinedGroupFlag, hostStreamControlSig]);
+})(), [open, adjustKey, atlasStrategyState, snapshot.activeTarget, snapshot.selectedTargets, snapshot.targets, snapshot.activeGroups, snapshot.phase, snapshot.qualityPreset, effectiveTiledSlots.length, slotCrop, canDetachStandaloneFlag, canRejoinCombinedGroupFlag, hostStreamControlSig]);
 useEffect(() => () => {
     onPanelTargetMenuStateChangeRef.current?.(null);
   }, []);
@@ -1800,13 +1689,12 @@ const exitLayoutPreview = () => {
   };
 const cancelAppPicker = () => {
 const prev = getSharedAppStreamModeState(adjustKey);
-return (prev.mode !== 'AppPickerOpen') ? (() => { return; })() : (() => {
-const hadPreview = prev.previewSlots.length > 0;
-dispatchSharedAppStreamModeAction(adjustKey, { type: 'CANCEL_PICKER' });
-((hadPreview) ? (() => {
-      lastTiledSigRef.current = '';
-    })() : undefined);
-})();
+if ((prev.mode !== 'AppPickerOpen')) return undefined;
+{
+  const hadPreview = prev.previewSlots.length > 0;
+  dispatchSharedAppStreamModeAction(adjustKey, { type: 'CANCEL_PICKER' });
+    if ((hadPreview)) lastTiledSigRef.current = '';
+}
 };
 const openAppPicker = () => {
     setActiveCornerMenu(null);
@@ -1838,9 +1726,8 @@ const renderActiveGroupsSection = (
     testId: string,
   ) => {
 const liveGroups = groups.filter((group) => !group.suggested);
-return (liveGroups.length === 0) ? (() => { return null; })() : (() => {
-return (
-      <div
+if ((liveGroups.length === 0)) return null;
+return <div
         data-testid={testId}
         style={{
           display: 'flex',
@@ -1911,13 +1798,11 @@ return (
                   data-testid={`mac-join-group-${group.groupId}`}
                   style={{ fontSize: 10, padding: '3px 8px', flex: 1 }}
                   onClick={() => {
-                    ((isDisplayGroup) ? (() => {
-                      dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
-                      lastTiledSigRef.current = '';
-                      onTiledSlotsChangeRef.current?.([]);
-                    })() : (() => {
-                      dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
-                    })());
+                                        if ((isDisplayGroup)) {
+                    dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
+                    lastTiledSigRef.current = '';
+                    onTiledSlotsChangeRef.current?.([]);
+                    } else dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
                     clientRef.current?.joinActiveGroup(group, null, getSurfaceSize());
                   }}
                 >
@@ -1938,9 +1823,7 @@ return (
             </div>
           );
         })}
-      </div>
-    );
-})();
+      </div>;
 };
 const activeCornerPlan = MAC_STAGE_FOUR_CORNER_CAPSULE_CHIPS.run(
     DEFAULT_MAC_STAGE_FOUR_CORNER_POLICY,
@@ -1969,14 +1852,12 @@ const toggleCornerMenu = (corner: MacStageCornerId) => {
       },
     );
     setActiveCornerMenu(plan.nextOpenCorner);
-    ((plan.dismissOuterPanels) ? (() => {
-      ((controlCenterOpen || netStatsOpen) ? (() => {
-        setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
-      })() : undefined);
-      ((appsMenuOpen) ? (() => { cancelAppPicker(); })() : undefined);
-      setDisplayMoverOpen(false);
-      setRailAnchorRect(null);
-    })() : undefined);
+        if ((plan.dismissOuterPanels)) {
+        if ((controlCenterOpen || netStatsOpen)) setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
+    if ((appsMenuOpen)) { cancelAppPicker(); }
+    setDisplayMoverOpen(false);
+    setRailAnchorRect(null);
+    }
   };
 const openAppPickerRef = useRef(openAppPicker);
 openAppPickerRef.current = openAppPicker;
@@ -2008,32 +1889,19 @@ const {
   });
 sendImeTextRef.current = sendImeText;
 recordImeVerificationEchoRef.current = recordImeVerificationEcho;
-useEffect(() => {
-return (!controlCenterOpen && !netStatsOpen && !appsMenuOpen && !activeCornerMenu && !displayMoverOpen) ? (() => { return undefined; })() : (() => {
+useEffect(() => (!controlCenterOpen && !netStatsOpen && !appsMenuOpen && !activeCornerMenu && !displayMoverOpen) ? (undefined) : (() => {
 const onPointerDownOutside = (event: PointerEvent) => {
 const target = event.target as HTMLElement | null;
-return (target?.closest?.('[data-mac-stage-popover-root="true"]')) ? (() => {
-        return;
-      })() : (() => {
-((controlCenterOpen || netStatsOpen) ? (() => {
-        setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
-      })() : undefined);
-((appsMenuOpen) ? (() => {
-        cancelAppPicker();
-      })() : undefined);
-((activeCornerMenu) ? (() => {
-        setActiveCornerMenu(null);
-      })() : undefined);
-((displayMoverOpen) ? (() => {
-        setDisplayMoverOpen(false);
-      })() : undefined);
+if ((target?.closest?.('[data-mac-stage-popover-root="true"]'))) return undefined;
+if ((controlCenterOpen || netStatsOpen)) setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
+if ((appsMenuOpen)) cancelAppPicker();
+if ((activeCornerMenu)) setActiveCornerMenu(null);
+if ((displayMoverOpen)) setDisplayMoverOpen(false);
 setRailAnchorRect(null);
-})();
 };
 window.addEventListener('pointerdown', onPointerDownOutside, true);
 return () => window.removeEventListener('pointerdown', onPointerDownOutside, true);
-})();
-}, [activeCornerMenu, appsMenuOpen, controlCenterOpen, displayMoverOpen, netStatsOpen]);
+})(), [activeCornerMenu, appsMenuOpen, controlCenterOpen, displayMoverOpen, netStatsOpen]);
 const activeDropTargetTitle = (
     slotCrop?.title
     || snapshot.activeTarget?.videoTarget.ownerName
@@ -2042,43 +1910,36 @@ const activeDropTargetTitle = (
     || '当前 APP'
   );
 const focusActiveDropTarget = useCallback(() => {
-    ((rawSlotCrop && rawSlotCrop.pid > 0 && rawSlotCrop.windowId > 0) ? (() => {
-      clientRef.current?.focusStreamTarget(rawSlotCrop.targetId, rawSlotCrop.pid, rawSlotCrop.windowId);
-    })() : (() => {
-      clientRef.current?.focusCurrentStream();
-    })());
+        if ((rawSlotCrop && rawSlotCrop.pid > 0 && rawSlotCrop.windowId > 0)) clientRef.current?.focusStreamTarget(rawSlotCrop.targetId, rawSlotCrop.pid, rawSlotCrop.windowId); else clientRef.current?.focusCurrentStream();
   }, [rawSlotCrop]);
-const deliverTextToActiveTarget = useCallback((text: string) => {
-return (!text) ? (() => { return; })() : (() => {
+const deliverTextToActiveTarget = useCallback((text: string) => (!text) ? undefined : (() => {
 focusActiveDropTarget();
-return (!transport) ? (() => {
-      sendImeText(text);
-      return;
-    })() : (() => {
-const targetId = snapshot.activeTarget?.streamTargetId || snapshot.selectedTargets[0]?.streamTargetId;
-lastSyncedClipboardSigRef.current = buildClipboardTextSignature(text);
-suppressRemotePullUntilRef.current = Date.now() + 4000;
-const sent = transport.sendRawJson({
-      type: 'remote-clipboard-paste',
-      payload: {
-        ...(snapshot.streamId ? { streamId: snapshot.streamId } : {}),
-        ...(targetId ? { targetId } : {}),
-        text,
-        pasteShortcut: 'cmd+v',
-      },
-    });
-return (!sent) ? (() => {
-      sendImeText(text);
-      flashClipboardFeedback('已通过输入通道发送文字', 2000);
-      return;
-    })() : (() => {
-flashClipboardFeedback(`已贴入文字到 ${activeDropTargetTitle}`, 2000);
-})();
-})();
-})();
-}, [activeDropTargetTitle, focusActiveDropTarget, sendImeText, snapshot.activeTarget?.streamTargetId, snapshot.selectedTargets, snapshot.streamId, transport]);
-const deliverImageToActiveTarget = useCallback((base64: string) => {
-return (!base64) ? (() => { return; })() : (!transport) ? (() => {
+if ((!transport)) {
+  sendImeText(text);
+  return;
+}
+{
+  const targetId = snapshot.activeTarget?.streamTargetId || snapshot.selectedTargets[0]?.streamTargetId;
+  lastSyncedClipboardSigRef.current = buildClipboardTextSignature(text);
+  suppressRemotePullUntilRef.current = Date.now() + 4000;
+  const sent = transport.sendRawJson({
+        type: 'remote-clipboard-paste',
+        payload: {
+          ...(snapshot.streamId ? { streamId: snapshot.streamId } : {}),
+          ...(targetId ? { targetId } : {}),
+          text,
+          pasteShortcut: 'cmd+v',
+        },
+      });
+    if ((!sent)) {
+    sendImeText(text);
+    flashClipboardFeedback('已通过输入通道发送文字', 2000);
+    return;
+  }
+  flashClipboardFeedback(`已贴入文字到 ${activeDropTargetTitle}`, 2000);
+}
+})(), [activeDropTargetTitle, focusActiveDropTarget, sendImeText, snapshot.activeTarget?.streamTargetId, snapshot.selectedTargets, snapshot.streamId, transport]);
+const deliverImageToActiveTarget = useCallback((base64: string) => (!base64) ? undefined : (!transport) ? (() => {
       flashClipboardFeedback('远端控制通道未连接，无法粘贴图片');
       return;
     })() : (() => {
@@ -2095,78 +1956,76 @@ const sent = transport.sendRawJson({
         pasteShortcut: 'cmd+v',
       },
     });
-return (!sent) ? (() => {
-      flashClipboardFeedback('远端控制通道未就绪，图片粘贴发送失败');
-      return;
-    })() : (() => {
+if ((!sent)) {
+  flashClipboardFeedback('远端控制通道未就绪，图片粘贴发送失败');
+  return;
+}
 flashClipboardFeedback(`已贴入图片到 ${activeDropTargetTitle}`, 2000);
-})();
-})();
-}, [activeDropTargetTitle, focusActiveDropTarget, snapshot.activeTarget?.streamTargetId, snapshot.selectedTargets, snapshot.streamId, transport]);
+})(), [activeDropTargetTitle, focusActiveDropTarget, snapshot.activeTarget?.streamTargetId, snapshot.selectedTargets, snapshot.streamId, transport]);
 const deliverExternalFileToActiveTarget = useCallback((file: File) => {
-return (!transport) ? (() => {
-      flashClipboardFeedback('远端控制通道未连接，无法投递文件');
-      return;
-    })() : (() => {
-focusActiveDropTarget();
-const rawHost = hostEndpoint?.bridgeHost?.trim() || '';
-const rawPort = hostEndpoint?.bridgePort;
-const bracketedHost = rawHost.includes(':') && !rawHost.startsWith('[') ? `[${rawHost}]` : rawHost;
-const httpBaseUrl = bracketedHost && typeof rawPort === 'number' && rawPort > 0
-      ? `http://${bracketedHost}:${rawPort}`
-      : undefined;
-const httpToken = hostEndpoint?.authToken?.trim() || bridgeSettings?.targetAuthToken?.trim() || undefined;
-flashClipboardFeedback(`正在投递 ${file.name || '文件'} 到远端 Downloads…`, 2500);
-void uploadFileToRemoteDownloads((m) => transport.sendRawJson(m), file, { httpBaseUrl, httpToken })
-      .then(({ fileName, remotePath }) => {
-        deliverTextToActiveTarget(remotePath);
-        flashClipboardFeedback(`已下载 ${fileName} 并贴入路径`, 3000);
-      })
-      .catch((err) => {
-        flashClipboardFeedback(`投递失败：${err instanceof Error ? err.message : String(err)}`, 3500);
-      });
-})();
+if ((!transport)) {
+  flashClipboardFeedback('远端控制通道未连接，无法投递文件');
+  return;
+}
+{
+  focusActiveDropTarget();
+  const rawHost = hostEndpoint?.bridgeHost?.trim() || '';
+  const rawPort = hostEndpoint?.bridgePort;
+  const httpBaseUrl = formatDirectDaemonHttpOrigin(rawHost, rawPort);
+  const httpToken = hostEndpoint?.authToken?.trim() || bridgeSettings?.targetAuthToken?.trim() || undefined;
+  flashClipboardFeedback(`正在投递 ${file.name || '文件'} 到远端 Downloads…`, 2500);
+  void uploadFileToRemoteDownloads((m) => transport.sendRawJson(m), file, { httpBaseUrl, httpToken })
+        .then(({ fileName, remotePath }) => {
+          deliverTextToActiveTarget(remotePath);
+          flashClipboardFeedback(`已下载 ${fileName} 并贴入路径`, 3000);
+        })
+        .catch((err) => {
+          flashClipboardFeedback(`投递失败：${err instanceof Error ? err.message : String(err)}`, 3500);
+        });
+}
 }, [bridgeSettings?.targetAuthToken, deliverTextToActiveTarget, focusActiveDropTarget, hostEndpoint?.authToken, hostEndpoint?.bridgeHost, hostEndpoint?.bridgePort, transport]);
 const deliverHubFileToActiveTarget = useCallback(async (item: { itemId: string; fileName?: string; mimeType?: string; bytesBase64?: string }) => {
 const deliverBase64 = (bytesBase64: string, fileName?: string, mimeType?: string) => {
   const binary = atob(bytesBase64);
   const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
   deliverExternalFileToActiveTarget(new File([bytes], fileName || item.fileName || 'transfer-file', { type: mimeType || item.mimeType || 'application/octet-stream' }));
 };
-return (item.bytesBase64) ? (() => {
+if ((item.bytesBase64)) {
   deliverBase64(item.bytesBase64, item.fileName, item.mimeType);
-})() : (() => {
-const fileHubApi = (typeof window !== 'undefined'
-      ? (window as unknown as {
-          ztermMac?: {
-            fileHub?: {
-              fetchForDelivery?: (payload: { itemId: string; fileName?: string }) => Promise<{
-                ok: boolean;
-                fileName?: string;
-                mimeType?: string;
-                bytesBase64?: string;
-                error?: string;
-              }>;
+  return;
+}
+{
+  const fileHubApi = (typeof window !== 'undefined'
+        ? (window as unknown as {
+            ztermMac?: {
+              fileHub?: {
+                fetchForDelivery?: (payload: { itemId: string; fileName?: string }) => Promise<{
+                  ok: boolean;
+                  fileName?: string;
+                  mimeType?: string;
+                  bytesBase64?: string;
+                  error?: string;
+                }>;
+              };
             };
-          };
-        }).ztermMac?.fileHub
-      : undefined);
-return (!fileHubApi?.fetchForDelivery) ? (() => {
-      flashClipboardFeedback('当前环境未启用中转站文件取回能力');
-      return;
-    })() : (async () => {
-const fetched = await fileHubApi.fetchForDelivery!({ itemId: item.itemId, fileName: item.fileName });
-return (!fetched.ok || !fetched.bytesBase64) ? (() => {
-      flashClipboardFeedback(`拉取中转文件失败：${fetched.error || '未知错误'}`);
-      return;
-    })() : (async () => {
-deliverBase64(fetched.bytesBase64!, fetched.fileName, fetched.mimeType);
-})();
-})();
-})();
+          }).ztermMac?.fileHub
+        : undefined);
+    if ((!fileHubApi?.fetchForDelivery)) {
+    flashClipboardFeedback('当前环境未启用中转站文件取回能力');
+    return;
+  }
+  return (async () => {
+  const fetched = await fileHubApi.fetchForDelivery!({ itemId: item.itemId, fileName: item.fileName });
+    if ((!fetched.ok || !fetched.bytesBase64)) {
+    flashClipboardFeedback(`拉取中转文件失败：${fetched.error || '未知错误'}`);
+    return;
+  }
+  return (async () => {
+  deliverBase64(fetched.bytesBase64!, fetched.fileName, fetched.mimeType);
+  })();
+  })();
+}
 }, [deliverExternalFileToActiveTarget]);
 const panelDnD = usePanelDropAndPaste({
     targetTitle: activeDropTargetTitle,
@@ -2181,8 +2040,7 @@ const panelDnD = usePanelDropAndPaste({
   });
 const onRegisterDeliveryHandlerRef = useRef(onRegisterDeliveryHandler);
 onRegisterDeliveryHandlerRef.current = onRegisterDeliveryHandler;
-useEffect(() => {
-return (!open || snapshot.phase !== 'streaming') ? (() => {
+useEffect(() => (!open || snapshot.phase !== 'streaming') ? (() => {
       onRegisterDeliveryHandlerRef.current?.(null);
       return undefined;
     })() : (() => {
@@ -2193,84 +2051,104 @@ onRegisterDeliveryHandlerRef.current?.({
       deliverFile: deliverHubFileToActiveTarget,
     });
 return undefined;
-})();
-}, [activeDropTargetTitle, deliverHubFileToActiveTarget, deliverImageToActiveTarget, deliverTextToActiveTarget, open, snapshot.phase]);
+})(), [activeDropTargetTitle, deliverHubFileToActiveTarget, deliverImageToActiveTarget, deliverTextToActiveTarget, open, snapshot.phase]);
 useEffect(() => () => {
     onRegisterDeliveryHandlerRef.current?.(null);
   }, []);
 const prevOverlayOpenRef = useRef(anyLocalOverlayOpen);
 useEffect(() => {
-    const restoreImeFocusIfStageIdle = () => {
-return (!active || !open || snapshot.phase !== 'streaming' || inputLockedByMode || anyLocalOverlayOpen) ? (() => {
-        return;
-      })() : (document.querySelector('[role="dialog"],[role="menu"],[data-testid="mac-local-connection-hub-popover"]')) ? (() => {
-        return;
-      })() : (() => {
+    const restoreImeFocusIfStageIdle = () => (!active || !open || snapshot.phase !== 'streaming' || inputLockedByMode || anyLocalOverlayOpen) ? undefined : (document.querySelector('[role="dialog"],[role="menu"],[data-testid="mac-local-connection-hub-popover"]')) ? undefined : (() => {
 const kind = classifyMacStageActiveElement(document.activeElement, imeInputRef.current);
-return (!decideMacStageFocusClaim(active, kind).shouldClaimImeFocus) ? (() => {
-        return;
-      })() : (() => {
+if ((!decideMacStageFocusClaim(active, kind).shouldClaimImeFocus)) return undefined;
 focusImeInput();
 })();
-})();
-};
     prevOverlayOpenRef.current = anyLocalOverlayOpen;
-    ((active && open && snapshot.phase === 'streaming' && !inputLockedByMode && !anyLocalOverlayOpen) ? (() => {
-      restoreImeFocusIfStageIdle();
-    })() : undefined);
+        if ((active && open && snapshot.phase === 'streaming' && !inputLockedByMode && !anyLocalOverlayOpen)) restoreImeFocusIfStageIdle();
     let rafId: number | null = null;
     const restoreAfterPointerUp = () => {
-      ((rafId !== null) ? (() => { window.cancelAnimationFrame(rafId); })() : undefined);
+      if ((rafId !== null)) { window.cancelAnimationFrame(rafId); }
       rafId = window.requestAnimationFrame(() => {
         rafId = null;
         restoreImeFocusIfStageIdle();
       });
     };
     const handleVisibilityRestore = () => {
-      ((!document.hidden) ? (() => {
-        restoreImeFocusIfStageIdle();
-      })() : undefined);
+            if ((!document.hidden)) restoreImeFocusIfStageIdle();
     };
     window.addEventListener('focus', restoreImeFocusIfStageIdle);
     window.addEventListener('pointerup', restoreAfterPointerUp, true);
     document.addEventListener('visibilitychange', handleVisibilityRestore);
     return () => {
-      ((rafId !== null) ? (() => { window.cancelAnimationFrame(rafId); })() : undefined);
+      if ((rafId !== null)) { window.cancelAnimationFrame(rafId); }
       window.removeEventListener('focus', restoreImeFocusIfStageIdle);
       window.removeEventListener('pointerup', restoreAfterPointerUp, true);
       document.removeEventListener('visibilitychange', handleVisibilityRestore);
     };
   }, [active, anyLocalOverlayOpen, focusImeInput, inputLockedByMode, open, snapshot.phase]);
-useEffect(() => {
-return (!active || !open || snapshot.phase !== 'streaming' || inputLockedByMode || anyLocalOverlayOpen) ? (() => {
-      return undefined;
-    })() : (() => {
+useEffect(() => (!active || !open || snapshot.phase !== 'streaming' || inputLockedByMode || anyLocalOverlayOpen) ? (undefined) : (() => {
 const onStrandedKeyDown = (e: KeyboardEvent) => {
 const target = (e.target instanceof Element ? e.target : document.activeElement) as Element | null;
-return (target && surfaceRef.current?.contains(target)) ? (() => {
-        return;
-      })() : (classifyMacStageActiveElement(target, imeInputRef.current) === 'local-editable') ? (() => {
-        return;
-      })() : (target?.closest?.(
+if ((target && surfaceRef.current?.contains(target))) return undefined;
+if ((classifyMacStageActiveElement(target, imeInputRef.current) === 'local-editable')) return undefined;
+if ((target?.closest?.(
           '[role="dialog"],[role="menu"],[data-testid="mac-local-connection-hub-popover"],'
           + '[data-testid="mac-remote-window-network-menu"],'
           + '[data-testid="mac-remote-window-net-stats-card"],[data-testid="mac-remote-window-apps-menu"]',
         )
-        || document.querySelector('[role="dialog"],[role="menu"],[data-testid="mac-local-connection-hub-popover"]')) ? (() => {
-        return;
-      })() : (e.isComposing || e.key === 'Process' || e.keyCode === 229) ? (() => {
-        focusImeInput();
-        return;
-      })() : (e.defaultPrevented) ? (() => {
-        return;
-      })() : (e.key === 'Escape') ? (() => {
-return (screenMode === 'immersive' || isLayoutPreview || isPanelAdjust || anyLocalOverlayOpen) ? (() => {
-          return;
-        })() : (() => {
-e.preventDefault();
-focusImeInput();
-const hardwareKeycode = keyboardModeRef.current === 'hardware' || Boolean(snapshot.gameMode);
-clientRef.current?.sendInput({
+        || document.querySelector('[role="dialog"],[role="menu"],[data-testid="mac-local-connection-hub-popover"]'))) return undefined;
+if ((e.isComposing || e.key === 'Process' || e.keyCode === 229)) {
+  focusImeInput();
+  return;
+}
+if ((e.defaultPrevented)) return undefined;
+if ((e.key === 'Escape')) {
+if ((screenMode === 'immersive' || isLayoutPreview || isPanelAdjust || anyLocalOverlayOpen)) return undefined;
+{
+  e.preventDefault();
+  focusImeInput();
+  const hardwareKeycode = keyboardModeRef.current === 'hardware' || Boolean(snapshot.gameMode);
+  clientRef.current?.sendInput({
+            kind: 'key',
+            phase: 'down',
+            key: e.key,
+            code: e.code,
+            metaKey: e.metaKey,
+            ctrlKey: e.ctrlKey,
+            altKey: e.altKey,
+            shiftKey: e.shiftKey,
+            ...(hardwareKeycode ? { hardwareKeycode: true } : {}),
+          }, 'reliable');
+  return;
+}
+}
+if ((e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'q')) return undefined;
+if ((snapshot.phase === 'streaming'
+        && (e.metaKey || e.ctrlKey || e.altKey)
+        && e.shiftKey
+        && (e.code === 'KeyN' || e.key.toLowerCase() === 'n'))) {
+  e.preventDefault();
+  e.stopPropagation();
+  const rect = videoRef.current?.getBoundingClientRect();
+  clientRef.current?.toggleEncoderNetworkPriority({
+    width: Math.max(320, Math.round(rect?.width || window.innerWidth || 1280)),
+    height: Math.max(240, Math.round(rect?.height || window.innerHeight || 720)),
+  });
+  return;
+}
+if ((e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta' || e.key === 'CapsLock')) {
+  focusImeInput();
+  return;
+}
+{
+  e.preventDefault();
+  focusImeInput();
+  const hardwareKeycode = keyboardModeRef.current === 'hardware' || Boolean(snapshot.gameMode);
+  const isPlainPrintable = e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey;
+    if ((isPlainPrintable && !(hardwareKeycode && Boolean(e.code)))) {
+    sendImeText(e.key);
+    return;
+  }
+  clientRef.current?.sendInput({
           kind: 'key',
           phase: 'down',
           key: e.key,
@@ -2281,113 +2159,74 @@ clientRef.current?.sendInput({
           shiftKey: e.shiftKey,
           ...(hardwareKeycode ? { hardwareKeycode: true } : {}),
         }, 'reliable');
-return;
-})();
-})() : (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'q') ? (() => { return; })() : (snapshot.phase === 'streaming'
-        && (e.metaKey || e.ctrlKey || e.altKey)
-        && e.shiftKey
-        && (e.code === 'KeyN' || e.key.toLowerCase() === 'n')) ? (() => {
-        e.preventDefault();
-        e.stopPropagation();
-        const rect = videoRef.current?.getBoundingClientRect();
-        clientRef.current?.toggleEncoderNetworkPriority({
-          width: Math.max(320, Math.round(rect?.width || window.innerWidth || 1280)),
-          height: Math.max(240, Math.round(rect?.height || window.innerHeight || 720)),
-        });
-        return;
-      })() : (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta' || e.key === 'CapsLock') ? (() => {
-        focusImeInput();
-        return;
-      })() : (() => {
-e.preventDefault();
-focusImeInput();
-const hardwareKeycode = keyboardModeRef.current === 'hardware' || Boolean(snapshot.gameMode);
-const isPlainPrintable = e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey;
-return (isPlainPrintable && !(hardwareKeycode && Boolean(e.code))) ? (() => {
-        sendImeText(e.key);
-        return;
-      })() : (() => {
-clientRef.current?.sendInput({
-        kind: 'key',
-        phase: 'down',
-        key: e.key,
-        code: e.code,
-        metaKey: e.metaKey,
-        ctrlKey: e.ctrlKey,
-        altKey: e.altKey,
-        shiftKey: e.shiftKey,
-        ...(hardwareKeycode ? { hardwareKeycode: true } : {}),
-      }, 'reliable');
-})();
-})();
+}
 };
 window.addEventListener('keydown', onStrandedKeyDown, true);
 return () => window.removeEventListener('keydown', onStrandedKeyDown, true);
-})();
-}, [active, anyLocalOverlayOpen, focusImeInput, inputLockedByMode, isLayoutPreview, isPanelAdjust, open, screenMode, sendImeText, snapshot.gameMode, snapshot.phase]);
+})(), [active, anyLocalOverlayOpen, focusImeInput, inputLockedByMode, isLayoutPreview, isPanelAdjust, open, screenMode, sendImeText, snapshot.gameMode, snapshot.phase]);
 const screenshotRegions = useRef<PanelScreenshotStream['getAppRegions']>(() => []);
 screenshotRegions.current = (pane) => {
 const video = videoRef.current;
 const viewport = video?.parentElement;
 const surface = surfaceRef.current;
 const { activeTarget, phase, targets, selectedTargets, tiledLayout, atlasExpanding } = snapshot;
-return (phase !== 'streaming' || atlasExpanding || !activeTarget || !video || !viewport || !surface || video.readyState < 2) ? (() => { return []; })() : (() => {
-const relative = (box: DOMRect) => ({
-      left: box.left - pane.left, top: box.top - pane.top, width: box.width, height: box.height,
-    });
-const visibleStage = intersectScreenshotRects(relative(surface.getBoundingClientRect()), {
-      left: 0, top: 0, width: pane.width, height: pane.height,
-    });
-return (!visibleStage) ? (() => { return []; })() : (() => {
-const visibleBox = intersectScreenshotRects(visibleStage, relative(viewport.getBoundingClientRect()));
-return (!visibleBox) ? (() => { return []; })() : (() => {
-const knownTargets = new Map([...selectedTargets, activeTarget, ...targets].map((target) => [target.streamTargetId, target]));
-return resolvePanelScreenshotAppRegions({
-      targets: [...knownTargets.values()],
-      activeTarget,
-      tiledLayout,
-      videoBox: relative(video.getBoundingClientRect()),
-      visibleBox,
-      frameSize: { width: video.videoWidth, height: video.videoHeight },
-      fit: stageViewport.screenshotFit,
-    });
-})();
-})();
-})();
+if ((phase !== 'streaming' || atlasExpanding || !activeTarget || !video || !viewport || !surface || video.readyState < 2)) return [];
+{
+  const relative = (box: DOMRect) => ({
+        left: box.left - pane.left, top: box.top - pane.top, width: box.width, height: box.height,
+      });
+  const visibleStage = intersectScreenshotRects(relative(surface.getBoundingClientRect()), {
+        left: 0, top: 0, width: pane.width, height: pane.height,
+      });
+    if ((!visibleStage)) return [];
+  {
+    const visibleBox = intersectScreenshotRects(visibleStage, relative(viewport.getBoundingClientRect()));
+        if ((!visibleBox)) return [];
+    {
+      const knownTargets = new Map([...selectedTargets, activeTarget, ...targets].map((target) => [target.streamTargetId, target]));
+      return resolvePanelScreenshotAppRegions({
+            targets: [...knownTargets.values()],
+            activeTarget,
+            tiledLayout,
+            videoBox: relative(video.getBoundingClientRect()),
+            visibleBox,
+            frameSize: { width: video.videoWidth, height: video.videoHeight },
+            fit: stageViewport.screenshotFit,
+          });
+    }
+  }
+}
 };
 const lastRemoteTargetChangeSigRef = useRef<string>('');
 useEffect(() => {
-    ((!slotCrop) ? (() => {
-      onActiveTargetChangeRef.current?.(snapshot.activeTarget);
-    })() : undefined);
-    ((!sourcePersistKey && snapshot.activeTarget) ? (() => {
-      const behavior = resolveMacStreamSourceBehavior(effectiveSourceKind);
-      const nextInfo = buildRemoteTargetChangeInfo(
-        snapshot.activeTarget,
-        behavior.allowTiledFollowerSync ? snapshot.selectedTargets : [snapshot.activeTarget],
-        behavior.isolation,
-        effectiveSourceKind,
-      );
-      const nextSig = JSON.stringify([
-        nextInfo.targetId,
-        nextInfo.sourceKind,
-        nextInfo.mode,
-        nextInfo.isolation,
-        nextInfo.appName ?? '',
-        nextInfo.appBundleId ?? '',
-        nextInfo.selectedTargetIds,
-      ]);
-      ((nextSig !== lastRemoteTargetChangeSigRef.current) ? (() => {
-        lastRemoteTargetChangeSigRef.current = nextSig;
-        onRemoteStreamTargetChangeRef.current?.(nextInfo);
-      })() : undefined);
-    })() : undefined);
+        if ((!slotCrop)) onActiveTargetChangeRef.current?.(snapshot.activeTarget);
+        if ((!sourcePersistKey && snapshot.activeTarget)) {
+    const behavior = resolveMacStreamSourceBehavior(effectiveSourceKind);
+    const nextInfo = buildRemoteTargetChangeInfo(
+      snapshot.activeTarget,
+      behavior.allowTiledFollowerSync ? snapshot.selectedTargets : [snapshot.activeTarget],
+      behavior.isolation,
+      effectiveSourceKind,
+    );
+    const nextSig = JSON.stringify([
+      nextInfo.targetId,
+      nextInfo.sourceKind,
+      nextInfo.mode,
+      nextInfo.isolation,
+      nextInfo.appName ?? '',
+      nextInfo.appBundleId ?? '',
+      nextInfo.selectedTargetIds,
+    ]);
+        if ((nextSig !== lastRemoteTargetChangeSigRef.current)) {
+    lastRemoteTargetChangeSigRef.current = nextSig;
+    onRemoteStreamTargetChangeRef.current?.(nextInfo);
+    }
+    }
     onStreamSnapshotRef.current?.({
       isDesktop: isDesktopDisplayTarget(snapshot.activeTarget),
       getAppRegions: (pane) => screenshotRegions.current(pane),
       openAppStreamPicker: () => openAppPickerRef.current(),
-      syncImageToRemoteClipboard: (pngBase64: string) => {
-return (!transport || !pngBase64) ? (() => { return false; })() : (() => {
+      syncImageToRemoteClipboard: (pngBase64: string) => (!transport || !pngBase64) ? (false) : (() => {
 const sig = buildClipboardImageSignature(pngBase64);
 lastSyncedClipboardSigRef.current = sig;
 suppressRemotePullUntilRef.current = Date.now() + 4000;
@@ -2395,138 +2234,122 @@ const ok = transport.sendRawJson({
           type: 'remote-clipboard-set',
           payload: { imagePngBase64: pngBase64 },
         });
-((ok) ? (() => {
-          setClipboardHistory((prev) => [
-            {
-              id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              createdAt: Date.now(),
-              signature: sig,
-              kind: 'image' as const,
-              source: 'local' as const,
-              imagePngBase64: pngBase64,
-            },
-            ...prev.filter((entry) => entry.signature !== sig),
-          ].slice(0, 20));
-        })() : undefined);
+if ((ok)) setClipboardHistory((prev) => [
+    {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: Date.now(),
+      signature: sig,
+      kind: 'image' as const,
+      source: 'local' as const,
+      imagePngBase64: pngBase64,
+    },
+    ...prev.filter((entry) => entry.signature !== sig),
+  ].slice(0, 20));
 return ok;
-})();
-},
+})(),
     });
   }, [snapshot.activeTarget, snapshot.selectedTargets, snapshot.targets, effectiveSourceKind, transport]);
-useEffect(() => {
-return (!preferBrowserTarget || autoPickedBrowserRef.current || snapshot.targets.length === 0) ? (() => {
-      return;
-    })() : (() => {
+useEffect(() => (!preferBrowserTarget || autoPickedBrowserRef.current || snapshot.targets.length === 0) ? undefined : (() => {
 const browserTarget = snapshot.targets.find((t) => isRemoteWindowBrowserTarget(t));
-((browserTarget && snapshot.activeTarget?.streamTargetId !== browserTarget.streamTargetId) ? (() => {
-      autoPickedBrowserRef.current = true;
-      clientRef.current?.startStream(browserTarget, getSurfaceSize());
-    })() : undefined);
-})();
-}, [preferBrowserTarget, snapshot.activeTarget?.streamTargetId, snapshot.targets]);
-useEffect(() => {
-return (!open
+if ((browserTarget && snapshot.activeTarget?.streamTargetId !== browserTarget.streamTargetId)) {
+  autoPickedBrowserRef.current = true;
+  clientRef.current?.startStream(browserTarget, getSurfaceSize());
+}
+})(), [preferBrowserTarget, snapshot.activeTarget?.streamTargetId, snapshot.targets]);
+useEffect(() => (!open
       || snapshot.phase !== 'streaming'
       || !snapshot.streamId
-      || !isRemoteWindowCdpBrowserTarget(snapshot.activeTarget)) ? (() => {
-      return;
-    })() : (lastAutoDesktopUaStreamIdRef.current === snapshot.streamId) ? (() => {
-      return;
-    })() : (() => {
+      || !isRemoteWindowCdpBrowserTarget(snapshot.activeTarget)) ? undefined : (lastAutoDesktopUaStreamIdRef.current === snapshot.streamId) ? undefined : (() => {
 lastAutoDesktopUaStreamIdRef.current = snapshot.streamId;
-((snapshot.activeTarget) ? (() => {
-      clientRef.current?.setBrowserUserAgent(snapshot.activeTarget, 'desktop');
-    })() : undefined);
-})();
-}, [open, snapshot.activeTarget, snapshot.phase, snapshot.streamId]);
+if ((snapshot.activeTarget)) clientRef.current?.setBrowserUserAgent(snapshot.activeTarget, 'desktop');
+})(), [open, snapshot.activeTarget, snapshot.phase, snapshot.streamId]);
 useEffect(() => {
 const surface = surfaceRef.current;
-return (!open || snapshot.phase !== 'streaming' || !surface || typeof ResizeObserver === 'undefined') ? (() => {
-      return;
-    })() : (() => {
-const syncSurfaceAndRemoteWindow = (w: number, h: number) => {
-return (w < 100 || h < 100) ? (() => { return; })() : (() => {
-clientRef.current?.updateVideoOptions({}, { width: w, height: h });
-})();
-};
-const initialRect = surface.getBoundingClientRect();
-let timer: number | null = window.setTimeout(() => {
-      syncSurfaceAndRemoteWindow(Math.round(initialRect.width), Math.round(initialRect.height));
-    }, 120);
-const ro = new ResizeObserver((entries) => {
-const entry = entries[0];
-return (!entry) ? (() => { return; })() : (() => {
-const w = Math.round(entry.contentRect.width);
-const h = Math.round(entry.contentRect.height);
-return (w < 100 || h < 100) ? (() => { return; })() : (() => {
-((timer !== null) ? (() => { window.clearTimeout(timer); })() : undefined);
-timer = window.setTimeout(() => {
-        syncSurfaceAndRemoteWindow(w, h);
-      }, 250);
-})();
-})();
-});
-ro.observe(surface);
-return () => {
-      ((timer !== null) ? (() => { window.clearTimeout(timer); })() : undefined);
-      ro.disconnect();
-    };
-})();
+if ((!open || snapshot.phase !== 'streaming' || !surface || typeof ResizeObserver === 'undefined')) return undefined;
+{
+  const syncSurfaceAndRemoteWindow = (w: number, h: number) => (w < 100 || h < 100) ? undefined : (() => {
+  clientRef.current?.updateVideoOptions({}, { width: w, height: h });
+  })();
+  const initialRect = surface.getBoundingClientRect();
+  let timer: number | null = window.setTimeout(() => {
+        syncSurfaceAndRemoteWindow(Math.round(initialRect.width), Math.round(initialRect.height));
+      }, 120);
+  const ro = new ResizeObserver((entries) => {
+  const entry = entries[0];
+    if ((!entry)) return undefined;
+  {
+    const w = Math.round(entry.contentRect.width);
+    const h = Math.round(entry.contentRect.height);
+        if ((w < 100 || h < 100)) return undefined;
+    if ((timer !== null)) { window.clearTimeout(timer); }
+    timer = window.setTimeout(() => {
+            syncSurfaceAndRemoteWindow(w, h);
+          }, 250);
+  }
+  });
+  ro.observe(surface);
+  return () => {
+        if ((timer !== null)) { window.clearTimeout(timer); }
+        ro.disconnect();
+      };
+}
 }, [autoResizeWindow, open, snapshot.activeTarget, snapshot.phase, snapshot.streamId]);
-const updateVideoDims = (width: number, height: number) => {
-  (width > 16 && height > 16) && setVideoDims((prev) => (
-    prev && prev.width === width && prev.height === height ? prev : { width, height }
-  ));
-};
 useEffect(() => {
 const video = videoRef.current;
-return (!video) ? (() => {
-      return;
-    })() : (() => {
-const nextStream = snapshot.mediaStream ?? null;
-((video.srcObject !== nextStream) ? (() => {
-      video.srcObject = nextStream;
-    })() : undefined);
-updateVideoDims(video.videoWidth, video.videoHeight);
-((nextStream) ? (() => {
-      void video.play().catch(() => {});
-    })() : undefined);
-})();
+if ((!video)) return undefined;
+{
+  const nextStream = snapshot.mediaStream ?? null;
+    if ((video.srcObject !== nextStream)) video.srcObject = nextStream;
+    if ((video.videoWidth > 0 && video.videoHeight > 0)) setVideoDims((prev) => (prev && prev.width === video.videoWidth && prev.height === video.videoHeight
+    ? prev
+    : { width: video.videoWidth, height: video.videoHeight }));
+    if ((nextStream)) void video.play().catch(() => {});
+}
 }, [snapshot.mediaStream, Boolean(viewerCropRect), isLayoutPreview]);
 const onContentAspectRatioChangeRef = useRef(onContentAspectRatioChange);
 onContentAspectRatioChangeRef.current = onContentAspectRatioChange;
+const onLaunchTargetInFloatingWindowRef = useRef(onLaunchTargetInFloatingWindow);
+onLaunchTargetInFloatingWindowRef.current = onLaunchTargetInFloatingWindow;
 useEffect(() => {
   setVideoDims(null);
 }, [snapshot.activeTarget?.streamTargetId]);
 useEffect(() => {
 const cb = onContentAspectRatioChangeRef.current;
-const hasRealVideoDims = Boolean(videoDims && videoDims.width > 16 && videoDims.height > 16);
-const target = snapshot.activeTarget;
-const srcW = target?.sourcePixelWidth ?? 0;
-const srcH = target?.sourcePixelHeight ?? 0;
-const targetBounds = target?.videoTarget?.cropRectTopLeftPx ?? target?.videoTarget?.windowBoundsTopLeftPx;
-const resolvedAspect = cb ? [
-  slotCrop?.origWidth && slotCrop?.origHeight && slotCrop.origWidth > 16 && slotCrop.origHeight > 16
-    ? { width: slotCrop.origWidth, height: slotCrop.origHeight, source: 'slot' as const }
-    : null,
-  slotCrop && slotCrop.nw > 0 && slotCrop.nh > 0 && hasRealVideoDims
-    ? { width: Math.round(videoDims!.width * slotCrop.nw), height: Math.round(videoDims!.height * slotCrop.nh), source: 'slot' as const }
-    : null,
-  hasRealVideoDims
-    ? { width: videoDims!.width, height: videoDims!.height, source: 'video' as const }
-    : null,
-  isAndroidRemoteTarget(target)
-    ? { width: Math.round(resolveAndroidStageAspectRatio(target) * 1000), height: 1000, source: 'target' as const }
-    : null,
-  srcW > 16 && srcH > 16
-    ? { width: srcW, height: srcH, source: 'target' as const }
-    : null,
-  targetBounds && targetBounds.width > 16 && targetBounds.height > 16
-    ? { width: targetBounds.width, height: targetBounds.height, source: 'target' as const }
-    : null,
-].find((item) => item !== null) : null;
-resolvedAspect && cb?.(resolvedAspect);
-}, [slotCrop, snapshot.activeTarget, videoDims]);
+if ((!cb)) return undefined;
+const localDpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0
+  ? window.devicePixelRatio
+  : 1;
+const targetBounds = snapshot.activeTarget?.videoTarget?.cropRectTopLeftPx ?? snapshot.activeTarget?.videoTarget?.windowBoundsTopLeftPx;
+const hasLogicalTargetBounds = Boolean(targetBounds && targetBounds.width > 0 && targetBounds.height > 0);
+const hasLogicalSlotOrig = Boolean(slotCrop?.origWidth && slotCrop?.origHeight && slotCrop.origWidth > 0 && slotCrop.origHeight > 0);
+const hasVideoDims = Boolean(videoDims && videoDims.width > 0 && videoDims.height > 0);
+const hasSlotCropRatio = Boolean(slotCrop && slotCrop.nw > 0 && slotCrop.nh > 0 && hasVideoDims);
+const isSmallAppTarget = Boolean(
+  (slotCrop && slotCrop.targetId)
+  || (snapshot.activeTarget && (!isDesktopDisplayTarget(snapshot.activeTarget) || isVirtualDisplayTarget(snapshot.activeTarget))),
+);
+hasLogicalSlotOrig
+  ? cb({ width: Math.round(slotCrop!.origWidth!), height: Math.round(slotCrop!.origHeight!), source: 'slot', isSmallAppTarget, appScaleMode })
+  : hasLogicalTargetBounds
+    ? cb({ width: Math.round(targetBounds!.width), height: Math.round(targetBounds!.height), source: 'target', isSmallAppTarget, appScaleMode })
+    : hasSlotCropRatio
+      ? cb({
+          width: Math.max(1, Math.round((videoDims!.width * slotCrop!.nw) / localDpr)),
+          height: Math.max(1, Math.round((videoDims!.height * slotCrop!.nh) / localDpr)),
+          source: 'slot',
+          isSmallAppTarget,
+          appScaleMode,
+        })
+      : hasVideoDims
+        ? cb({
+            width: Math.max(1, Math.round(videoDims!.width / localDpr)),
+            height: Math.max(1, Math.round(videoDims!.height / localDpr)),
+            source: 'video',
+            isSmallAppTarget,
+            appScaleMode,
+          })
+        : undefined;
+}, [appScaleMode, slotCrop, snapshot.activeTarget, videoDims]);
 const getSurfaceSize = () => {
     const rect = surfaceRef.current?.getBoundingClientRect();
     return {
@@ -2534,1608 +2357,1622 @@ const getSurfaceSize = () => {
       height: rect?.height && rect.height > 0 ? rect.height : 1080,
     };
   };
-return (!open) ? (() => {
-    return null;
-  })() : (() => {
-const toggleFullscreen = useCallback(async () => {
-const el = stageRootRef.current;
-return (!el) ? (() => { return; })() : (async () => {
-setFullscreenError('');
-try {
-      for (const __policyCond12 of [(document.fullscreenElement === el)]) { for (let __policyOnce12 = __policyCond12 ? 1 : 0; __policyOnce12-- > 0;) {
-        await document.exitFullscreen?.();
+if ((!open)) return null;
+{
+  const toggleFullscreen = useCallback(async () => {
+  const el = stageRootRef.current;
+  return (!el) ? undefined : (async () => {
+  setFullscreenError('');
+  try {
+                if ((document.fullscreenElement === el)) {
+          await document.exitFullscreen?.();
+          setScreenMode('normal');
+        } else if ((typeof el.requestFullscreen === 'function')) {
+            await el.requestFullscreen();
+            setScreenMode('fullscreen');
+          } else setScreenMode((prev) => (prev === 'normal' ? 'immersive' : 'normal'));
+      } catch (err) {
         setScreenMode('normal');
-      } for (let __policyElse12 = __policyCond12 ? 0 : 1; __policyElse12-- > 0;) { for (const __policyCond74 of [(typeof el.requestFullscreen === 'function')]) { for (let __policyOnce74 = __policyCond74 ? 1 : 0; __policyOnce74-- > 0;) {
-        await el.requestFullscreen();
-        setScreenMode('fullscreen');
-      } for (let __policyElse74 = __policyCond74 ? 0 : 1; __policyElse74-- > 0;) {
-        setScreenMode((prev) => (prev === 'normal' ? 'immersive' : 'normal'));
-      } } } }
-    } catch (err) {
-      setScreenMode('normal');
-      setFullscreenError(err instanceof Error ? err.message : '全屏切换失败');
-    }
-})();
-}, []);
-const handleToggleAndroidPrivacyScreenOff = () => {
-  const next = !androidPrivacyActive;
-  setAndroidPrivacyActive(next);
-  transport?.sendRawJson({
-    type: 'remote-window-host-privacy-set',
-    payload: {
-      requestId: `mac-android-privacy-${Date.now()}`,
-      enabled: next,
-      active: next,
-      privacyScreen: next,
-    },
-  });
-};
-const renderAndroidQuickBar = () => (
-  <MacAndroidHostStageOverlay
-    disabled={snapshot.phase !== 'streaming' || inputLockedByMode}
-    privacyScreenOffSupported={androidPrivacySupported}
-    privacyScreenOffActive={androidPrivacyActive}
-    privacyMode={androidPrivacyMode}
-    transport={transport}
-    unlockOpen={androidUnlockOpen}
-    unlockStatus={androidUnlockStatus}
-    onUnlockOpenChange={setAndroidUnlockOpen}
-    onSendAndroidAction={(action) =>
-      dispatchMacAndroidAction(
-        isAndroidTarget,
-        snapshot.phase === 'streaming' && !inputLockedByMode,
-        clientRef.current,
-        action,
-      )
-    }
-    onTogglePrivacyScreenOff={handleToggleAndroidPrivacyScreenOff}
-  />
-);
-const renderQuickBar = () => (
-        <MacFloatingQuickBar
-          micActive={micSnapshot.active}
-          micPending={micSnapshot.pending}
-          keysEnabled={snapshot.phase === 'streaming' && !inputLockedByMode}
-          clipboardHistory={clipboardHistory}
-          fileTransferOpen={fileTransferOpen}
-          onStageRelayout={() => void clientRef.current?.requestStageRelayout()}
-          onPasteLocalClipboard={() => {
-            const macClip = (window as unknown as { ztermMac?: { clipboard?: { readText?: () => Promise<string> } } }).ztermMac?.clipboard;
-            const read = macClip?.readText ? macClip.readText() : navigator.clipboard?.readText?.();
-            void Promise.resolve(read).then((txt) => {
-              ((txt) ? (() => { sendImeText(txt); })() : undefined);
-            }).catch(() => {});
-          }}
-          onUploadImage={(file) => {
-return (!transport) ? (() => {
-              flashClipboardFeedback('远端控制通道未连接，无法粘贴图片');
-              return;
-            })() : (() => {
-const reader = new FileReader();
-reader.onload = () => {
-const result = typeof reader.result === 'string' ? reader.result : '';
-const base64 = result.includes(',') ? result.split(',')[1] : result;
-return (!base64) ? (() => { return; })() : (() => {
-lastSyncedClipboardSigRef.current = buildClipboardImageSignature(base64);
-suppressRemotePullUntilRef.current = Date.now() + 4000;
-const targetId = snapshot.activeTarget?.streamTargetId || snapshot.selectedTargets[0]?.streamTargetId;
-const sent = transport.sendRawJson({
-                type: 'remote-clipboard-paste',
+        setFullscreenError(err instanceof Error ? err.message : '全屏切换失败');
+      }
+  })();
+  }, []);
+  const handleToggleAndroidPrivacyScreenOff = () => {
+    const next = !androidPrivacyActive;
+    setAndroidPrivacyActive(next);
+    transport?.sendRawJson({
+      type: 'remote-window-host-privacy-set',
+      payload: {
+        requestId: `mac-android-privacy-${Date.now()}`,
+        enabled: next,
+        active: next,
+        privacyScreen: next,
+      },
+    });
+  };
+  const renderAndroidQuickBar = () => (
+    <MacAndroidHostStageOverlay
+      disabled={snapshot.phase !== 'streaming' || inputLockedByMode}
+      privacyScreenOffSupported={androidPrivacySupported}
+      privacyScreenOffActive={androidPrivacyActive}
+      privacyMode={androidPrivacyMode}
+      transport={transport}
+      unlockOpen={androidUnlockOpen}
+      unlockStatus={androidUnlockStatus}
+      onUnlockOpenChange={setAndroidUnlockOpen}
+      onSendAndroidAction={(action) =>
+        dispatchMacAndroidAction(
+          isAndroidTarget,
+          snapshot.phase === 'streaming' && !inputLockedByMode,
+          clientRef.current,
+          action,
+        )
+      }
+      onTogglePrivacyScreenOff={handleToggleAndroidPrivacyScreenOff}
+    />
+  );
+  const renderQuickBar = () => (
+          <MacFloatingQuickBar
+            micActive={micSnapshot.active}
+            micPending={micSnapshot.pending}
+            keysEnabled={snapshot.phase === 'streaming' && !inputLockedByMode}
+            clipboardHistory={clipboardHistory}
+            fileTransferOpen={fileTransferOpen}
+            onStageRelayout={() => void clientRef.current?.requestStageRelayout()}
+            onPasteLocalClipboard={() => {
+              const macClip = (window as unknown as { ztermMac?: { clipboard?: { readText?: () => Promise<string> } } }).ztermMac?.clipboard;
+              const read = macClip?.readText ? macClip.readText() : navigator.clipboard?.readText?.();
+              void Promise.resolve(read).then((txt) => {
+                if ((txt)) { sendImeText(txt); }
+              }).catch(() => {});
+            }}
+            onUploadImage={(file) => (!transport) ? (() => {
+                flashClipboardFeedback('远端控制通道未连接，无法粘贴图片');
+                return;
+              })() : (() => {
+  const reader = new FileReader();
+  reader.onload = () => {
+  const result = typeof reader.result === 'string' ? reader.result : '';
+  const base64 = result.includes(',') ? result.split(',')[1] : result;
+    if ((!base64)) return undefined;
+  {
+    lastSyncedClipboardSigRef.current = buildClipboardImageSignature(base64);
+    suppressRemotePullUntilRef.current = Date.now() + 4000;
+    const targetId = snapshot.activeTarget?.streamTargetId || snapshot.selectedTargets[0]?.streamTargetId;
+    const sent = transport.sendRawJson({
+                    type: 'remote-clipboard-paste',
+                    payload: {
+                      ...(snapshot.streamId ? { streamId: snapshot.streamId } : {}),
+                      ...(targetId ? { targetId } : {}),
+                      imagePngBase64: base64,
+                    },
+                  });
+        if ((!sent)) flashClipboardFeedback('远端控制通道未就绪，图片粘贴发送失败');
+  }
+  };
+  reader.readAsDataURL(file);
+  })()}
+            onSendFileReveal={(file) => {
+    if ((!transport)) return undefined;
+  {
+    const rawHost = hostEndpoint?.bridgeHost?.trim() || '';
+    const rawPort = hostEndpoint?.bridgePort;
+    const httpBaseUrl = formatDirectDaemonHttpOrigin(rawHost, rawPort);
+    const httpToken = hostEndpoint?.authToken?.trim() || bridgeSettings?.targetAuthToken?.trim() || undefined;
+    void uploadFileRevealChunks((m) => transport.sendRawJson(m), file, { httpBaseUrl, httpToken })
+                  .then((name) => flashClipboardFeedback(`已发送 ${name} 到远端下载目录并定位`, 3000))
+                  .catch(() => {});
+  }
+  }}
+            onSendKey={(key, mods) => clientRef.current?.sendKeyTap(key, mods)}
+            onSendText={(sequence) => {
+              const hasEnter = sequence.endsWith('\r') || sequence.endsWith('\n');
+              const body = sequence.replace(/[\r\n]+$/, '');
+                            if ((body)) sendImeText(body);
+                            if ((hasEnter)) window.setTimeout(() => clientRef.current?.sendKeyTap('Enter', { code: 'Enter' }), 40);
+            }}
+            syncedShortcuts={syncedShortcuts}
+            onSyncShortcuts={(items) => {
+              setSyncedShortcuts(items);
+              transport?.sendRawJson({
+                type: 'remote-window-shortcuts-sync-request',
                 payload: {
-                  ...(snapshot.streamId ? { streamId: snapshot.streamId } : {}),
-                  ...(targetId ? { targetId } : {}),
-                  imagePngBase64: base64,
+                  requestId: `mac-shortcuts-sync-${Date.now()}`,
+                  items,
+                  updatedAt: Date.now(),
                 },
               });
-((!sent) ? (() => {
-                flashClipboardFeedback('远端控制通道未就绪，图片粘贴发送失败');
-              })() : undefined);
-})();
-};
-reader.readAsDataURL(file);
-})();
-}}
-          onSendFileReveal={(file) => {
-return (!transport) ? (() => { return; })() : (() => {
-const rawHost = hostEndpoint?.bridgeHost?.trim() || '';
-const rawPort = hostEndpoint?.bridgePort;
-const bracketedHost = rawHost.includes(':') && !rawHost.startsWith('[') ? `[${rawHost}]` : rawHost;
-const httpBaseUrl = bracketedHost && typeof rawPort === 'number' && rawPort > 0
-              ? `http://${bracketedHost}:${rawPort}`
-              : undefined;
-const httpToken = hostEndpoint?.authToken?.trim() || bridgeSettings?.targetAuthToken?.trim() || undefined;
-void uploadFileRevealChunks((m) => transport.sendRawJson(m), file, { httpBaseUrl, httpToken })
-              .then((name) => flashClipboardFeedback(`已发送 ${name} 到远端下载目录并定位`, 3000))
-              .catch(() => {});
-})();
-}}
-          onSendKey={(key, mods) => clientRef.current?.sendKeyTap(key, mods)}
-          onSendText={(sequence) => {
-            const hasEnter = sequence.endsWith('\r') || sequence.endsWith('\n');
-            const body = sequence.replace(/[\r\n]+$/, '');
-            ((body) ? (() => {
-              sendImeText(body);
-            })() : undefined);
-            ((hasEnter) ? (() => {
-              window.setTimeout(() => clientRef.current?.sendKeyTap('Enter', { code: 'Enter' }), 40);
-            })() : undefined);
-          }}
-          syncedShortcuts={syncedShortcuts}
-          onSyncShortcuts={(items) => {
-            setSyncedShortcuts(items);
-            transport?.sendRawJson({
-              type: 'remote-window-shortcuts-sync-request',
-              payload: {
-                requestId: `mac-shortcuts-sync-${Date.now()}`,
-                items,
-                updatedAt: Date.now(),
-              },
-            });
-          }}
-          onSyncNow={() => void syncLocalClipboardOnce(true)}
-          onCopyToLocal={(item) => {
-            const macClip = (window as unknown as {
-              ztermMac?: {
-                clipboard?: {
-                  writeText?: (t: string) => Promise<void>;
-                  writeImagePngBase64?: (b: string) => Promise<void>;
+            }}
+            onSyncNow={() => void syncLocalClipboardOnce(true)}
+            onCopyToLocal={(item) => {
+              const macClip = (window as unknown as {
+                ztermMac?: {
+                  clipboard?: {
+                    writeText?: (t: string) => Promise<void>;
+                    writeImagePngBase64?: (b: string) => Promise<void>;
+                  };
                 };
-              };
-            }).ztermMac?.clipboard;
-            lastSyncedClipboardSigRef.current = item.signature;
-            writeMacClipboardItemToLocal(
-              item,
-              macClip,
-              navigator.clipboard?.writeText ? (t) => navigator.clipboard.writeText(t) : undefined,
-            );
-            flashClipboardFeedback('已写入本机剪贴板', 2000);
-          }}
-          onPasteToRemote={(item) => {
-return (!transport) ? (() => {
-              flashClipboardFeedback('远端控制通道未连接，无法粘贴');
-              return;
-            })() : (() => {
-const remotePayload = buildMacRemoteClipboardSetPayload(item);
-return (!remotePayload) ? (() => {
-              flashClipboardFeedback('剪贴板条目为空，未发送粘贴');
-              return;
-            })() : (() => {
-lastSyncedClipboardSigRef.current = item.signature;
-suppressRemotePullUntilRef.current = Date.now() + 4000;
-const sent = transport.sendRawJson({
-              type: 'remote-clipboard-paste',
-              payload: {
-                ...remotePayload,
-                streamId: snapshot.streamId || undefined,
-                targetId: snapshot.activeTarget?.streamTargetId || snapshot.selectedTargets[0]?.streamTargetId || undefined,
-                pasteShortcut: 'cmd+v',
-              },
-            });
-((!sent) ? (() => {
-              flashClipboardFeedback('远端控制通道未就绪，粘贴发送失败');
-            })() : undefined);
-})();
-})();
-}}
-        />
-);
-return (
-    <div
-      ref={stageRootRef}
-      className="mac-remote-stage"
-      data-testid="mac-remote-window-stage"
-      data-screen-mode={screenMode}
-      onKeyDownCapture={(e) => {
-return (e.key !== 'Escape' || e.defaultPrevented) ? (() => { return; })() : (appsMenuOpen) ? (() => {
-          cancelAppPicker();
-          setActiveCornerMenu(null);
-          setRailAnchorRect(null);
-          e.preventDefault();
-          e.stopPropagation();
-          return;
-        })() : (controlCenterOpen || netStatsOpen) ? (() => {
-          setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
-          setRailAnchorRect(null);
-          e.preventDefault();
-          e.stopPropagation();
-          return;
-        })() : (fileTransferOpen) ? (() => {
-          setFileTransferOpen(false);
-          e.preventDefault();
-          e.stopPropagation();
-          return;
-        })() : (activeCornerMenu) ? (() => {
-          setActiveCornerMenu(null);
-          e.preventDefault();
-          e.stopPropagation();
-          return;
-        })() : (isLayoutPreview) ? (() => {
-          exitLayoutPreview();
-          e.preventDefault();
-          e.stopPropagation();
-          return;
-        })() : (isPanelAdjust) ? (() => {
-          dispatchSharedAppStreamModeAction(adjustKey, { type: 'EXIT_PANEL_ADJUST' });
-          e.preventDefault();
-          e.stopPropagation();
-          return;
-        })() : (() => {
-((screenMode === 'immersive') ? (() => {
-          setScreenMode('normal');
-          e.preventDefault();
-          e.stopPropagation();
-        })() : undefined);
-})();
-}}
-      style={embedded && screenMode === 'normal'
-        ? {
-            position: 'relative',
-            width: '100%',
-            height: '100%',
-            minHeight: 0,
-            background: 'var(--shell-panelBg)',
-            color: 'var(--shell-panelText)',
-            display: 'flex',
-            flexDirection: 'column',
-          }
-        : {
-            position: 'fixed',
-            inset: 0,
-            zIndex: 1200,
-            background: 'var(--shell-panelBg)',
-            color: 'var(--shell-panelText)',
-            display: 'flex',
-            flexDirection: 'column',
-          }}
-    >
-      {(() => {
-        const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1200;
-        const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 800;
-        const netStatsFrame = railAnchorRect
-          ? computeRightRailPopoverFrame({
-              anchorRect: railAnchorRect,
-              preferredWidth: 280,
-              estimatedHeight: 340,
-              viewportWidth,
-              viewportHeight,
-            })
-          : null;
-        const controlCenterFrame = railAnchorRect
-          ? computeRightRailPopoverFrame({
-              anchorRect: railAnchorRect,
-              preferredWidth: 320,
-              estimatedHeight: 430,
-              viewportWidth,
-              viewportHeight,
-            })
-          : null;
-        const appsMenuFrame = railAnchorRect
-          ? computeRightRailPopoverFrame({
-              anchorRect: railAnchorRect,
-              preferredWidth: 320,
-              estimatedHeight: 428,
-              viewportWidth,
-              viewportHeight,
-            })
-          : null;
-        return (
-          <>
-            {netStatsOpen ? (
-              <MacRemoteWindowNetStatsCard
-                style={netStatsFrame
-                  ? {
-                      position: 'fixed',
-                      left: netStatsFrame.left,
-                      top: netStatsFrame.top,
-                      width: netStatsFrame.width,
-                      maxHeight: netStatsFrame.maxHeight,
-                      overflowY: 'auto',
-                      zIndex: 1380,
-                    }
-                  : {
-                      position: 'absolute',
-                      top: '100%',
-                      right: 120,
-                      marginTop: 6,
-                      zIndex: 1360,
-                    }}
-                netStats={netStats}
-                hostLoad={hostLoad}
-                qualityPreset={snapshot.qualityPreset}
-                maxBitrateBps={snapshot.maxBitrateBps}
-                preferredLocalIp={snapshot.preferredLocalIp}
-                history={clientRef.current?.getConnectionHistory().slice(0, 6) ?? []}
-                localInterfaces={localInterfaces}
-                onSelectLocalIp={(ip) => clientRef.current?.setPreferredLocalIp(ip, getSurfaceSize())}
-                activeNetworkPriority={snapshot.activeNetworkPriority ?? 'wan'}
-                onSelectNetworkPriority={(next) => clientRef.current?.chooseEncoderNetworkPriority(next, getSurfaceSize())}
-              />
-            ) : null}
-
-            {controlCenterOpen ? (
-              <MacRemoteWindowControlCenter
-                compact={Boolean(railAnchorRect)}
-                style={controlCenterFrame
-                  ? {
-                      position: 'fixed',
-                      left: controlCenterFrame.left,
-                      top: controlCenterFrame.top,
-                      width: controlCenterFrame.width,
-                      maxHeight: controlCenterFrame.maxHeight,
-                      overflowY: 'auto',
-                      zIndex: 1380,
-                    }
-                  : {
-                      position: 'absolute',
-                      top: '100%',
-                      right: 12,
-                      marginTop: 6,
-                      zIndex: 1350,
-                    }}
-                snapshot={snapshot}
-                netStats={netStats}
-                displayMode={displayMode}
-                autoResizeWindow={autoResizeWindow}
-                autoSyncClipboard={autoSyncClipboard}
-                autoVirtualMic={autoVirtualMic}
-                autoRemoteAudio={autoRemoteAudio}
-                hostPrivacyScreen={hostPrivacyScreen}
-                hostMuteLocalAudio={hostMuteLocalAudio}
-                hasTransport={Boolean(transport)}
-                onUpdateVideoOptions={(opts) => clientRef.current?.updateVideoOptions(opts, getSurfaceSize())}
-                onRoutePolicyChange={(nextPolicy) => {
-                  clientRef.current?.updateVideoOptions({ routePolicy: nextPolicy }, getSurfaceSize());
-                  ((snapshot.activeTarget) ? (() => {
-                    clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), railAnchorRect ? { takeover: true } : undefined);
-                  })() : undefined);
-                }}
-                onToggleDisplayMode={() => setDisplayMode((m) => (m === 'fit' ? 'fill' : 'fit'))}
-                onToggleAutoResizeWindow={() => setAutoResizeWindow((v) => !v)}
-                onToggleClipboardSync={toggleClipboardSync}
-                onToggleAutoVirtualMic={() => {
-                  const next = !autoVirtualMic;
-                  setAutoVirtualMic(next);
-                  writeAutoVirtualMicEnabled(next);
-                  ((next && snapshot.phase === 'streaming' && !micSnapshot.active) ? (() => { void micRef.current?.start(); })() : undefined);
-                }}
-                onToggleAutoRemoteAudio={() => {
-                  const next = !autoRemoteAudio;
-                  setAutoRemoteAudio(next);
-                  writeAutoRemoteAudioEnabled(next);
-                }}
-                onToggleHostPrivacyScreen={() => {
-                  const next = !hostPrivacyScreen;
-                  setHostPrivacyScreen(next);
-                  transport?.sendRawJson({ type: 'remote-window-host-privacy-set', payload: { privacyScreen: next } });
-                }}
-                onToggleHostMuteLocalAudio={() => {
-                  const next = !hostMuteLocalAudio;
-                  setHostMuteLocalAudio(next);
-                  transport?.sendRawJson({ type: 'remote-window-host-privacy-set', payload: { muteLocalAudio: next } });
-                }}
-                onSyncClipboardNow={() => void syncLocalClipboardOnce(true)}
-                onSendKeyTap={railAnchorRect ? undefined : (key, mods) => clientRef.current?.sendKeyTap(key, mods)}
-                onOpenFileTransfer={railAnchorRect ? undefined : () => {
-                  setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
-                  setFileTransferOpen(true);
-                }}
-                onRefreshTargets={() => clientRef.current?.requestTargets()}
-                onStageRelayout={railAnchorRect ? undefined : () => void clientRef.current?.requestStageRelayout()}
-                onStageFontScaleChange={(tier, tiers, atlasPrimarySecondaryScaling, atlasBandwidthStrategy) =>
-                  void clientRef.current?.requestStageFontScale(tier, tiers, atlasPrimarySecondaryScaling, atlasBandwidthStrategy)}
-                onStopStream={railAnchorRect ? undefined : () => clientRef.current?.stopStream()}
-                onStartStream={railAnchorRect ? undefined : () => {
-                  ((snapshot.activeTarget) ? (() => {
-                    clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true, manualConnect: true });
-                  })() : undefined);
-                }}
-              />
-            ) : null}
-
-            {appsMenuOpen ? (
-              <div
-                id="mac-stream-menu-target"
-                data-mac-stage-popover-root="true"
-                data-testid="mac-remote-window-apps-menu"
-                data-expand-direction="down"
-                onPointerDown={(e) => e.stopPropagation()}
-                onMouseDown={(e) => e.stopPropagation()}
-                onWheelCapture={(e) => e.stopPropagation()}
-                onKeyDownCapture={(e) => e.stopPropagation()}
-                onKeyUpCapture={(e) => e.stopPropagation()}
-                style={{
-                  position: 'fixed',
-                  left: appsMenuFrame?.left ?? menuAnchorStyles.appsMenuPositionStyle.left ?? 8,
-                  top: appsMenuFrame?.top ?? menuAnchorStyles.appsMenuPositionStyle.top ?? 56,
-                  zIndex: 80,
-                  width: appsMenuFrame?.width ?? Math.max(0, Math.min(320, viewportWidth - 16)),
-                  maxWidth: appsMenuFrame?.width ?? Math.max(0, Math.min(320, viewportWidth - 16)),
-                  boxSizing: 'border-box',
-                  maxHeight: appsMenuFrame?.maxHeight ?? '72vh',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                  padding: 12,
-                  borderRadius: 12,
-                  background: 'var(--shell-panelSurface)',
-                  border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
-                  boxShadow: '0 14px 36px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
-                  color: 'var(--shell-panelText)',
-                }}
-              >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--shell-panelText)' }}>
-              选择显示器或窗口
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              {onSwitchHost ? (
-                <button
-                  type="button"
-                  className="mac-secondary-button"
-                  data-testid="mac-stream-switch-host-button"
-                  style={{ fontSize: 11, padding: '2px 8px' }}
-                  onClick={() => {
-                    dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
-                    setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
-                    clientRef.current?.stopStream();
-                    onSwitchHost();
-                  }}
-                >
-                  切换主机
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className="mac-secondary-button"
-                style={{ fontSize: 11, padding: '2px 8px' }}
-                onClick={() => clientRef.current?.requestTargets()}
-              >
-                刷新
-              </button>
-            </div>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 5, overflowY: 'auto', maxHeight: '44vh', paddingRight: 2 }}>
-            {renderActiveGroupsSection(snapshot.activeGroups, 'mac-apps-menu-active-groups')}
-            {deduplicateDesktopDisplayTargets(snapshot.targets).map((display) => {
-              const selected = snapshot.activeTarget?.streamTargetId === display.streamTargetId;
-              return (
-                <button
-                  key={display.streamTargetId}
-                  type="button"
-                  className="mac-secondary-button"
-                  data-testid={`mac-stream-display-${display.streamTargetId}`}
-                  aria-pressed={selected}
-                  onClick={() => {
-                    dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
-                    lastTiledSigRef.current = '';
-                    onTiledSlotsChangeRef.current?.([]);
-                    clientRef.current?.startStream(display, getSurfaceSize(), { selectedTargets: [], fullscreenApp: false, manualConnect: true });
-                  }}
-                  style={{
-                    width: '100%',
-                    textAlign: 'left',
-                    padding: '7px 10px',
-                    fontSize: 12,
-                    borderRadius: 8,
-                    background: selected ? 'color-mix(in srgb, var(--shell-panelActive) 55%, transparent)' : undefined,
-                    borderColor: selected ? 'var(--shell-panelActive)' : undefined,
-                    color: selected ? 'var(--shell-panelActiveText)' : undefined,
-                  }}
-                >
-                  {display.videoTarget.title}
-                </button>
+              }).ztermMac?.clipboard;
+              lastSyncedClipboardSigRef.current = item.signature;
+              writeMacClipboardItemToLocal(
+                item,
+                macClip,
+                navigator.clipboard?.writeText ? (t) => navigator.clipboard.writeText(t) : undefined,
               );
-            })}
-            {snapshot.targets.length === 0 && (
-              <div role="status" style={{ fontSize: 12, color: 'var(--shell-panelMuted)' }}>暂无可用目标。连接主机后刷新。</div>
-            )}
-            {(() => {
-const virtualTemplate = snapshot.targets.find(
-                (t) =>
-                  t.videoTarget.appBundleId === 'com.zterm.virtual-display'
-                  || t.videoTarget.windowId?.startsWith('display:virtual:'),
-              );
-return (!virtualTemplate) ? (() => { return null; })() : (() => {
-const appCandidates = snapshot.targets.filter(
-                (t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0,
-              );
-const adaptedApp = virtualAdaptAppId
-                ? appCandidates.find((t) => t.streamTargetId === virtualAdaptAppId) ?? null
-                : null;
-const launchVirtual = (w: number, h: number) => {
-const err = validateVirtualDisplayDimensions(w, h);
-return (err) ? (() => {
-                  setVirtualSizeError(err);
-                  return;
-                })() : (() => {
-setVirtualSizeError(null);
-setVirtualWidth(String(w));
-setVirtualHeight(String(h));
-writeSavedVirtualDisplayDimensions(w, h);
-dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
-lastTiledSigRef.current = '';
-onTiledSlotsChangeRef.current?.([]);
-const sized = buildSizedVirtualDisplayTarget(virtualTemplate, w, h, adaptedApp);
-clientRef.current?.setStreamSourceKind('fullscreen');
-onRemoteStreamTargetChangeRef.current?.(
-  buildRemoteTargetChangeInfo(sized, [sized], 'standalone', 'fullscreen'),
-);
-clientRef.current?.startStream(sized, { width: w, height: h }, {
-                  selectedTargets: adaptedApp ? [adaptedApp] : [],
-                  fullscreenApp: false,
-                  manualConnect: true,
+              flashClipboardFeedback('已写入本机剪贴板', 2000);
+            }}
+            onPasteToRemote={(item) => (!transport) ? (() => {
+                flashClipboardFeedback('远端控制通道未连接，无法粘贴');
+                return;
+              })() : (() => {
+  const remotePayload = buildMacRemoteClipboardSetPayload(item);
+    if ((!remotePayload)) {
+    flashClipboardFeedback('剪贴板条目为空，未发送粘贴');
+    return;
+  }
+  {
+    lastSyncedClipboardSigRef.current = item.signature;
+    suppressRemotePullUntilRef.current = Date.now() + 4000;
+    const sent = transport.sendRawJson({
+                  type: 'remote-clipboard-paste',
+                  payload: {
+                    ...remotePayload,
+                    streamId: snapshot.streamId || undefined,
+                    targetId: snapshot.activeTarget?.streamTargetId || snapshot.selectedTargets[0]?.streamTargetId || undefined,
+                    pasteShortcut: 'cmd+v',
+                  },
                 });
-})();
-};
-const launchCustomVirtual = () => {
-                launchVirtual(Number(virtualWidth), Number(virtualHeight));
-              };
-return (
+        if ((!sent)) flashClipboardFeedback('远端控制通道未就绪，粘贴发送失败');
+  }
+  })()}
+          />
+  );
+  return (
+      <div
+        ref={stageRootRef}
+        className="mac-remote-stage"
+        data-testid="mac-remote-window-stage"
+        data-screen-mode={screenMode}
+        onKeyDownCapture={(e) => (e.key !== 'Escape' || e.defaultPrevented) ? undefined : (appsMenuOpen) ? (() => {
+            cancelAppPicker();
+            setActiveCornerMenu(null);
+            setRailAnchorRect(null);
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          })() : (controlCenterOpen || netStatsOpen) ? (() => {
+            setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
+            setRailAnchorRect(null);
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          })() : (fileTransferOpen) ? (() => {
+            setFileTransferOpen(false);
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          })() : (activeCornerMenu) ? (() => {
+            setActiveCornerMenu(null);
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          })() : (isLayoutPreview) ? (() => {
+            exitLayoutPreview();
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          })() : (isPanelAdjust) ? (() => {
+            dispatchSharedAppStreamModeAction(adjustKey, { type: 'EXIT_PANEL_ADJUST' });
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          })() : (() => {
+    if ((screenMode === 'immersive')) {
+  setScreenMode('normal');
+  e.preventDefault();
+  e.stopPropagation();
+  }
+  })()}
+        style={embedded && screenMode === 'normal'
+          ? {
+              position: 'relative',
+              width: '100%',
+              height: '100%',
+              minHeight: 0,
+              background: 'var(--shell-panelBg)',
+              color: 'var(--shell-panelText)',
+              display: 'flex',
+              flexDirection: 'column',
+            }
+          : {
+              position: 'fixed',
+              inset: 0,
+              zIndex: 1200,
+              background: 'var(--shell-panelBg)',
+              color: 'var(--shell-panelText)',
+              display: 'flex',
+              flexDirection: 'column',
+            }}
+      >
+        {(() => {
+          const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1200;
+          const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 800;
+          const netStatsFrame = railAnchorRect
+            ? computeRightRailPopoverFrame({
+                anchorRect: railAnchorRect,
+                preferredWidth: 280,
+                estimatedHeight: 340,
+                viewportWidth,
+                viewportHeight,
+              })
+            : null;
+          const controlCenterFrame = railAnchorRect
+            ? computeRightRailPopoverFrame({
+                anchorRect: railAnchorRect,
+                preferredWidth: 320,
+                estimatedHeight: 430,
+                viewportWidth,
+                viewportHeight,
+              })
+            : null;
+          const appsMenuFrame = railAnchorRect
+            ? computeRightRailPopoverFrame({
+                anchorRect: railAnchorRect,
+                preferredWidth: 320,
+                estimatedHeight: 428,
+                viewportWidth,
+                viewportHeight,
+              })
+            : null;
+          return (
+            <>
+              {netStatsOpen ? (
+                <MacRemoteWindowNetStatsCard
+                  style={netStatsFrame
+                    ? {
+                        position: 'fixed',
+                        left: netStatsFrame.left,
+                        top: netStatsFrame.top,
+                        width: netStatsFrame.width,
+                        maxHeight: netStatsFrame.maxHeight,
+                        overflowY: 'auto',
+                        zIndex: 1380,
+                      }
+                    : {
+                        position: 'absolute',
+                        top: '100%',
+                        right: 120,
+                        marginTop: 6,
+                        zIndex: 1360,
+                      }}
+                  netStats={netStats}
+                  hostLoad={hostLoad}
+                  qualityPreset={snapshot.qualityPreset}
+                  maxBitrateBps={snapshot.maxBitrateBps}
+                  preferredLocalIp={snapshot.preferredLocalIp}
+                  history={clientRef.current?.getConnectionHistory().slice(0, 6) ?? []}
+                  localInterfaces={localInterfaces}
+                  onSelectLocalIp={(ip) => clientRef.current?.setPreferredLocalIp(ip, getSurfaceSize())}
+                  activeNetworkPriority={snapshot.activeNetworkPriority ?? 'wan'}
+                  onSelectNetworkPriority={(next) => clientRef.current?.chooseEncoderNetworkPriority(next, getSurfaceSize())}
+                />
+              ) : null}
+  
+              {controlCenterOpen ? (
+                <MacRemoteWindowControlCenter
+                  compact={Boolean(railAnchorRect)}
+                  style={controlCenterFrame
+                    ? {
+                        position: 'fixed',
+                        left: controlCenterFrame.left,
+                        top: controlCenterFrame.top,
+                        width: controlCenterFrame.width,
+                        maxHeight: controlCenterFrame.maxHeight,
+                        overflowY: 'auto',
+                        zIndex: 1380,
+                      }
+                    : {
+                        position: 'absolute',
+                        top: '100%',
+                        right: 12,
+                        marginTop: 6,
+                        zIndex: 1350,
+                      }}
+                  snapshot={snapshot}
+                  netStats={netStats}
+                  displayMode={displayMode}
+                  appScaleMode={appScaleMode}
+                  autoResizeWindow={autoResizeWindow}
+                  autoSyncClipboard={autoSyncClipboard}
+                  autoVirtualMic={autoVirtualMic}
+                  autoRemoteAudio={autoRemoteAudio}
+                  hostPrivacyScreen={hostPrivacyScreen}
+                  hostMuteLocalAudio={hostMuteLocalAudio}
+                  hasTransport={Boolean(transport)}
+                  onUpdateVideoOptions={(opts) => clientRef.current?.updateVideoOptions(opts, getSurfaceSize())}
+                  onRoutePolicyChange={(nextPolicy) => {
+                    clientRef.current?.updateVideoOptions({ routePolicy: nextPolicy }, getSurfaceSize());
+                                        if ((snapshot.activeTarget)) clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), railAnchorRect ? { takeover: true } : undefined);
+                  }}
+                  onToggleDisplayMode={() => setDisplayMode((m) => (m === 'fit' ? 'fill' : 'fit'))}
+                  onToggleAppScaleMode={() => {
+                    setAppScaleMode((prev) => {
+                      const next = prev === 'actual' ? 'fit' : 'actual';
+                      MAC_REMOTE_WINDOW_STAGE_STORAGE_TABLE.appScaleMode.write(next);
+                      return next;
+                    });
+                  }}
+                  onToggleAutoResizeWindow={() => setAutoResizeWindow((v) => !v)}
+                  onToggleClipboardSync={toggleClipboardSync}
+                  onToggleAutoVirtualMic={() => {
+                    const next = !autoVirtualMic;
+                    setAutoVirtualMic(next);
+                    writeAutoVirtualMicEnabled(next);
+                    if ((next && snapshot.phase === 'streaming' && !micSnapshot.active)) { void micRef.current?.start(); }
+                  }}
+                  onToggleAutoRemoteAudio={() => {
+                    const next = !autoRemoteAudio;
+                    setAutoRemoteAudio(next);
+                    writeAutoRemoteAudioEnabled(next);
+                  }}
+                  onToggleHostPrivacyScreen={() => {
+                    const next = !hostPrivacyScreen;
+                    setHostPrivacyScreen(next);
+                    transport?.sendRawJson({ type: 'remote-window-host-privacy-set', payload: { privacyScreen: next } });
+                  }}
+                  onToggleHostMuteLocalAudio={() => {
+                    const next = !hostMuteLocalAudio;
+                    setHostMuteLocalAudio(next);
+                    transport?.sendRawJson({ type: 'remote-window-host-privacy-set', payload: { muteLocalAudio: next } });
+                  }}
+                  onSyncClipboardNow={() => void syncLocalClipboardOnce(true)}
+                  onSendKeyTap={railAnchorRect ? undefined : (key, mods) => clientRef.current?.sendKeyTap(key, mods)}
+                  onOpenFileTransfer={railAnchorRect ? undefined : () => {
+                    setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
+                    setFileTransferOpen(true);
+                  }}
+                  onRefreshTargets={() => clientRef.current?.requestTargets()}
+                  onStageRelayout={railAnchorRect ? undefined : () => void clientRef.current?.requestStageRelayout()}
+                  onStageFontScaleChange={(tier, tiers, atlasPrimarySecondaryScaling, atlasBandwidthStrategy) =>
+                    void clientRef.current?.requestStageFontScale(tier, tiers, atlasPrimarySecondaryScaling, atlasBandwidthStrategy)}
+                  onStopStream={railAnchorRect ? undefined : () => clientRef.current?.stopStream()}
+                  onStartStream={railAnchorRect ? undefined : () => {
+                                        if ((snapshot.activeTarget)) clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true, manualConnect: true });
+                  }}
+                />
+              ) : null}
+  
+              {appsMenuOpen ? (
                 <div
-                  data-testid="mac-virtual-display-section"
+                  id="mac-stream-menu-target"
+                  data-mac-stage-popover-root="true"
+                  data-testid="mac-remote-window-apps-menu"
+                  data-expand-direction="down"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onWheelCapture={(e) => e.stopPropagation()}
+                  onKeyDownCapture={(e) => e.stopPropagation()}
+                  onKeyUpCapture={(e) => e.stopPropagation()}
                   style={{
+                    position: 'fixed',
+                    left: appsMenuFrame?.left ?? menuAnchorStyles.appsMenuPositionStyle.left ?? 8,
+                    top: appsMenuFrame?.top ?? menuAnchorStyles.appsMenuPositionStyle.top ?? 56,
+                    zIndex: 80,
+                    width: appsMenuFrame?.width ?? Math.max(0, Math.min(320, viewportWidth - 16)),
+                    maxWidth: appsMenuFrame?.width ?? Math.max(0, Math.min(320, viewportWidth - 16)),
+                    boxSizing: 'border-box',
+                    maxHeight: appsMenuFrame?.maxHeight ?? '72vh',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: 5,
-                    padding: '6px 8px',
-                    borderRadius: 8,
-                    background: 'var(--shell-panelBg)',
-                    border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 26%, transparent)',
+                    gap: 8,
+                    padding: 12,
+                    borderRadius: 12,
+                    background: 'var(--shell-panelSurface)',
+                    border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
+                    boxShadow: '0 14px 36px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
+                    color: 'var(--shell-panelText)',
                   }}
                 >
-                  <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelText)' }}>
-                    虚拟适配屏
-                  </div>
-                  {appCandidates.length > 0 && (
-                    <select
-                      aria-label="虚拟屏适配应用"
-                      value={virtualAdaptAppId}
-                      onChange={(e) => setVirtualAdaptAppId(e.currentTarget.value)}
-                      style={{
-                        fontSize: 11,
-                        padding: '4px 6px',
-                        borderRadius: 6,
-                        background: 'var(--shell-surface)',
-                        color: 'var(--shell-text)',
-                        border: '1px solid var(--shell-border)',
-                      }}
-                    >
-                      <option value="">独立虚拟桌面（全屏使用）</option>
-                      {appCandidates.map((app) => (
-                        <option key={app.streamTargetId} value={app.streamTargetId}>
-                          {app.videoTarget.ownerName || app.videoTarget.title || app.streamTargetId}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                    {VIRTUAL_DISPLAY_RESOLUTION_PRESETS.map((preset) => {
-                      const testId = `mac-virtual-preset-${preset.id}`;
-                      const active =
-                        String(preset.width) === virtualWidth
-                        && String(preset.height) === virtualHeight;
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          className="mac-secondary-button"
-                          data-testid={testId}
-                          onClick={() => launchVirtual(preset.width, preset.height)}
-                          style={{
-                            fontSize: 11,
-                            padding: '4px 8px',
-                            borderRadius: 6,
-                            borderColor: active ? 'rgba(96, 165, 250, 0.85)' : undefined,
-                          }}
-                        >
-                          {preset.label}
-                        </button>
-                      );
-                    })}
-                    <button
-                      type="button"
-                      className="mac-secondary-button"
-                      data-testid="mac-virtual-preset-phone"
-                      onClick={() => launchVirtual(900, 1950)}
-                      style={{ fontSize: 11, padding: '4px 8px', borderRadius: 6 }}
-                    >
-                      手机竖屏 900×1950
-                    </button>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
-                    <input
-                      aria-label="虚拟屏宽度"
-                      data-testid="mac-virtual-width-input"
-                      type="number"
-                      min={VIRTUAL_DISPLAY_SIZE_BOUNDS.minWidth}
-                      max={VIRTUAL_DISPLAY_SIZE_BOUNDS.maxWidth}
-                      step={2}
-                      value={virtualWidth}
-                      onChange={(e) => {
-                        setVirtualWidth(e.currentTarget.value);
-                        setVirtualSizeError(null);
-                      }}
-                      style={{
-                        width: 68,
-                        fontSize: 11,
-                        padding: '3px 6px',
-                        borderRadius: 6,
-                        background: 'var(--shell-surface)',
-                        color: 'var(--shell-text)',
-                        border: '1px solid var(--shell-border)',
-                      }}
-                    />
-                    <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>×</span>
-                    <input
-                      aria-label="虚拟屏高度"
-                      data-testid="mac-virtual-height-input"
-                      type="number"
-                      min={VIRTUAL_DISPLAY_SIZE_BOUNDS.minHeight}
-                      max={VIRTUAL_DISPLAY_SIZE_BOUNDS.maxHeight}
-                      step={2}
-                      value={virtualHeight}
-                      onChange={(e) => {
-                        setVirtualHeight(e.currentTarget.value);
-                        setVirtualSizeError(null);
-                      }}
-                      style={{
-                        width: 68,
-                        fontSize: 11,
-                        padding: '3px 6px',
-                        borderRadius: 6,
-                        background: 'var(--shell-surface)',
-                        color: 'var(--shell-text)',
-                        border: '1px solid var(--shell-border)',
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="mac-secondary-button"
-                      data-testid="mac-virtual-launch-custom"
-                      onClick={launchCustomVirtual}
-                      style={{ fontSize: 11, padding: '4px 8px', borderRadius: 6 }}
-                    >
-                      启动 {virtualWidth}×{virtualHeight}
-                    </button>
-                  </div>
-                  {virtualSizeError ? (
-                    <div role="alert" style={{ fontSize: 11, color: '#f87171' }}>
-                      {virtualSizeError}
-                    </div>
-                  ) : null}
-                </div>
-              );
-})();
-})()}
-            {snapshot.targets
-              .filter((t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0)
-              .map((t) => {
-                const isSelected = appModeState.draftAppIds.includes(t.streamTargetId);
-                const appKey = resolveAppFullscreenKey(t);
-                const isFullscreenPreferred = Boolean(appKey) && snapshot.fullscreenAppNames.includes(appKey);
-                const label = t.videoTarget.ownerName || t.videoTarget.title || 'App';
-                const subTitle = t.videoTarget.title && t.videoTarget.title !== label ? t.videoTarget.title : '';
-                const activeStatus = resolveTargetActiveGroupStatus(t.streamTargetId, snapshot.activeGroups);
-                return (
-                  <div
-                    key={t.streamTargetId}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      padding: '5px 8px',
-                      borderRadius: 8,
-                      background: isSelected ? 'var(--shell-panelActive)' : 'var(--shell-panelBg)',
-                      border: `1px solid color-mix(in srgb, var(--shell-panelMuted) ${isSelected ? '44%' : '24%'}, transparent)`,
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={isSelected}
-                      aria-label={`多选 ${label}`}
-                      onChange={() => {
-                        dispatchSharedAppStreamModeAction(adjustKey, {
-                          type: 'TOGGLE_DRAFT_APP',
-                          targetId: t.streamTargetId,
-                        });
-                      }}
-                      style={{ cursor: 'pointer', flexShrink: 0 }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
-                        clientRef.current?.selectStreamTargets([t], getSurfaceSize());
-                      }}
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        textAlign: 'left',
-                        background: 'transparent',
-                        border: 'none',
-                        padding: 0,
-                        color: isSelected ? 'var(--shell-panelActiveText)' : 'var(--shell-panelText)',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 600 }}>
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {label}
-                        </span>
-                        {activeStatus.label ? (
-                          <span style={{ fontSize: 9, padding: '1px 4px', borderRadius: 4, background: 'rgba(16, 185, 129, 0.18)', color: '#6ee7b7', flexShrink: 0 }}>
-                            {activeStatus.label}
-                          </span>
-                        ) : null}
-                      </div>
-                      {subTitle ? (
-                        <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {subTitle}
-                        </div>
-                      ) : null}
-                    </button>
-                    <button
-                      type="button"
-                      className="mac-secondary-button"
-                      title="单独起一路独立串流（不并入共享组合）"
-                      onClick={() => {
-                        onRemoteStreamTargetChangeRef.current?.(
-                          buildRemoteTargetChangeInfo(t, [t], 'standalone'),
-                        );
-                        dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
-                        clientRef.current?.selectStreamTargets([t], getSurfaceSize());
-                      }}
-                      style={{
-                        fontSize: 10,
-                        padding: '2px 6px',
-                        borderRadius: 6,
-                        flexShrink: 0,
-                        color: 'var(--shell-panelMuted)',
-                      }}
-                    >
-                      独立流
-                    </button>
-                    <button
-                      type="button"
-                      className="mac-secondary-button"
-                      title="新开 16:9 横屏全屏 Tab 独立串流该应用"
-                      onClick={() => {
-return (onOpenDedicatedStreamTab) ? (() => {
-                          cancelAppPicker();
-                          onOpenDedicatedStreamTab('fullscreen-app', {
-                            targetId: t.streamTargetId,
-                            title: label,
-                          });
-                          return;
-                        })() : (() => {
-clientRef.current?.toggleAppFullscreenPreference(t, getSurfaceSize());
-})();
-}}
-                      style={{
-                        fontSize: 10,
-                        padding: '2px 6px',
-                        borderRadius: 6,
-                        flexShrink: 0,
-                        background: isFullscreenPreferred ? 'rgba(16, 185, 129, 0.18)' : undefined,
-                        borderColor: isFullscreenPreferred ? 'rgba(16, 185, 129, 0.5)' : undefined,
-                        color: isFullscreenPreferred ? '#6ee7b7' : 'var(--shell-panelMuted)',
-                      }}
-                    >
-                      全屏 Tab
-                    </button>
-                    <button
-                      type="button"
-                      className="mac-secondary-button"
-                      data-testid={`mac-stream-close-app-${t.streamTargetId}`}
-                      aria-label={`关闭 ${label}`}
-                      title="关闭远端应用"
-                      onClick={() => clientRef.current?.closeRemoteTarget(t.streamTargetId)}
-                      style={{
-                        fontSize: 11,
-                        padding: '2px 6px',
-                        borderRadius: 6,
-                        flexShrink: 0,
-                        color: 'var(--shell-panelMuted)',
-                      }}
-                    >
-                      ×
-                    </button>
-                  </div>
-                );
-              })}
-            <div
-              data-testid="mac-apps-menu-launch-section"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-                padding: '6px 8px',
-                borderRadius: 8,
-                background: 'var(--shell-panelBg)',
-                border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
-                  新开应用（按频率 Top 3）
-                </span>
-                {macRestLaunchShortcuts.length > 0 ? (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--shell-panelText)' }}>
+                选择显示器或窗口
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                {onSwitchHost ? (
                   <button
                     type="button"
                     className="mac-secondary-button"
-                    data-testid="mac-apps-menu-launch-shortcuts-toggle"
-                    onClick={() => setMacShowAllLaunchShortcuts((prev) => !prev)}
-                    style={{ fontSize: 10, padding: '1px 6px', borderRadius: 6 }}
+                    data-testid="mac-stream-switch-host-button"
+                    style={{ fontSize: 11, padding: '2px 8px' }}
+                    onClick={() => {
+                      dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
+                      setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
+                      clientRef.current?.stopStream();
+                      onSwitchHost();
+                    }}
                   >
-                    {macShowAllLaunchShortcuts ? '收起' : `更多 (${macRestLaunchShortcuts.length})`}
+                    切换主机
                   </button>
                 ) : null}
-              </div>
-              <div data-testid="mac-apps-menu-launch-shortcuts" style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                {macVisibleLaunchShortcuts.map((shortcut) => (
-                  <div key={shortcut.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                    <button
-                      type="button"
-                      className="mac-secondary-button"
-                      data-testid={`mac-apps-menu-launch-shortcut-${shortcut.id}`}
-                      onClick={() => triggerMacLaunchApp(shortcut.appName)}
-                      style={{
-                        fontSize: 11,
-                        padding: '3px 8px',
-                        borderRadius: 6,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 4,
-                      }}
-                    >
-                      <span>＋ {shortcut.label}</span>
-                      {shortcut.shortcutKey ? (
-                        <span style={{ fontSize: 9, opacity: 0.75 }}>{shortcut.shortcutKey}</span>
-                      ) : null}
-                    </button>
-                    {!shortcut.builtIn ? (
-                      <button
-                        type="button"
-                        aria-label={`删除快捷应用 ${shortcut.label}`}
-                        onClick={() => persistMacAppLaunchShortcuts(
-                          removeRemoteAppLaunchShortcut(macAppLaunchShortcuts, shortcut.id),
-                        )}
-                        style={{
-                          border: 'none',
-                          background: 'transparent',
-                          color: 'var(--shell-panelMuted)',
-                          fontSize: 11,
-                          padding: '0 3px',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        ×
-                      </button>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-              <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
-                <input
-                  type="text"
-                  value={macLaunchAppName}
-                  data-testid="mac-apps-menu-launch-input"
-                  placeholder="应用名（如 Safari）"
-                  onChange={(e) => setMacLaunchAppName(e.currentTarget.value)}
-                  onKeyDown={(e) => {
-                    ((e.key === 'Enter' && macLaunchAppName.trim()) ? (() => {
-                      triggerMacLaunchApp(macLaunchAppName);
-                      setMacLaunchAppName('');
-                    })() : undefined);
-                  }}
-                  style={{
-                    flex: '1 1 110px',
-                    minWidth: 0,
-                    fontSize: 11,
-                    padding: '4px 6px',
-                    borderRadius: 6,
-                    background: 'var(--shell-surface)',
-                    color: 'var(--shell-text)',
-                    border: '1px solid var(--shell-border)',
-                  }}
-                />
-                <input
-                  type="text"
-                  value={macLaunchShortcutKey}
-                  data-testid="mac-apps-menu-launch-shortcut-key-input"
-                  placeholder="快捷键"
-                  onChange={(e) => setMacLaunchShortcutKey(e.currentTarget.value)}
-                  style={{
-                    width: 60,
-                    fontSize: 11,
-                    padding: '4px 6px',
-                    borderRadius: 6,
-                    background: 'var(--shell-surface)',
-                    color: 'var(--shell-text)',
-                    border: '1px solid var(--shell-border)',
-                  }}
-                />
                 <button
                   type="button"
                   className="mac-secondary-button"
-                  data-testid="mac-apps-menu-launch-submit"
-                  disabled={!macLaunchAppName.trim()}
-                  onClick={() => {
-const name = macLaunchAppName.trim();
-return (!name) ? (() => { return; })() : (() => {
-triggerMacLaunchApp(name);
-setMacLaunchAppName('');
-})();
-}}
-                  style={{ fontSize: 11, padding: '4px 8px', borderRadius: 6 }}
+                  style={{ fontSize: 11, padding: '2px 8px' }}
+                  onClick={() => clientRef.current?.requestTargets()}
                 >
-                  ＋ 打开
-                </button>
-                <button
-                  type="button"
-                  className="mac-secondary-button"
-                  data-testid="mac-apps-menu-save-shortcut"
-                  disabled={!macLaunchAppName.trim()}
-                  onClick={() => {
-const name = macLaunchAppName.trim();
-return (!name) ? (() => { return; })() : (() => {
-persistMacAppLaunchShortcuts(
-                      upsertRemoteAppLaunchShortcut(macAppLaunchShortcuts, {
-                        appName: name,
-                        label: name,
-                        shortcutKey: macLaunchShortcutKey,
-                      }),
-                    );
-setMacLaunchAppName('');
-setMacLaunchShortcutKey('');
-})();
-}}
-                  style={{ fontSize: 11, padding: '4px 8px', borderRadius: 6 }}
-                >
-                  + 快捷键
+                  刷新
                 </button>
               </div>
             </div>
-          </div>
-          {(() => {
-const activeIds = appModeState.draftAppIds;
-const picked = activeIds
-              .map((id) => snapshot.targets.find((t) => t.streamTargetId === id))
-              .filter((t): t is RemoteWindowStreamTargetManifest => Boolean(t));
-return (picked.length === 0) ? (() => { return null; })() : (() => {
-return (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4, borderTop: '1px solid rgba(148, 163, 184, 0.16)' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--shell-panelText)', cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    data-testid="mac-apps-merge-toggle"
-                    checked={mergeAppsStream}
-                    onChange={(e) => setMergeAppsStream(e.currentTarget.checked)}
-                  />
-                  <span>合并一起串流（默认拼接，取消则各自独立串流）</span>
-                </label>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  {mergeAppsStream ? (
-                    <button
-                      type="button"
-                      className="mac-secondary-button"
-                      data-testid="mac-apps-preview-panels"
-                      style={{ flex: 1, fontSize: 11, padding: '6px 8px' }}
-                      onClick={() => {
-                        const previewSlots = buildRemoteWindowPreviewSlots(picked);
-                        dispatchSharedAppStreamModeAction(adjustKey, {
-                          type: 'ENTER_LAYOUT_PREVIEW',
-                          targets: picked,
-                          slots: previewSlots,
-                        });
-                        onTiledSlotsChangeRef.current?.(previewSlots);
-                      }}
-                    >
-                      预览布局并调 Panel ({picked.length})
-                    </button>
-                  ) : null}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5, overflowY: 'auto', maxHeight: '44vh', paddingRight: 2 }}>
+              {renderActiveGroupsSection(snapshot.activeGroups, 'mac-apps-menu-active-groups')}
+              {deduplicateDesktopDisplayTargets(snapshot.targets).map((display) => {
+                const selected = snapshot.activeTarget?.streamTargetId === display.streamTargetId;
+                return (
                   <button
+                    key={display.streamTargetId}
                     type="button"
-                    className="mac-primary-button"
-                    data-testid="mac-apps-apply-stream"
-                    style={{ flex: 1, fontSize: 11, padding: '6px 8px' }}
+                    className="mac-secondary-button"
+                    data-testid={`mac-stream-display-${display.streamTargetId}`}
+                    aria-pressed={selected}
                     onClick={() => {
-dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
-return (!mergeAppsStream && picked.length > 1 && onOpenStandaloneAppPanels) ? (() => {
-                        onOpenStandaloneAppPanels(picked.map((t) => ({
-                          targetId: t.streamTargetId,
-                          title: t.videoTarget.ownerName || t.videoTarget.title || t.streamTargetId,
-                          appName: extractCanonicalAppName(t.videoTarget.ownerName || t.videoTarget.title, t.videoTarget.appBundleId) || undefined,
-                          appBundleId: t.videoTarget.appBundleId || undefined,
-                        })));
-                        return;
-                      })() : (() => {
-((!mergeAppsStream && picked.length === 1) ? (() => {
-                        onRemoteStreamTargetChangeRef.current?.(
-                          buildRemoteTargetChangeInfo(picked[0]!, [picked[0]!], 'standalone'),
-                        );
-                      })() : undefined);
-clientRef.current?.selectStreamTargets(picked, getSurfaceSize());
-})();
-}}
+                      dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
+                      lastTiledSigRef.current = '';
+                      onTiledSlotsChangeRef.current?.([]);
+                      clientRef.current?.startStream(display, getSurfaceSize(), { selectedTargets: [], fullscreenApp: false, manualConnect: true });
+                    }}
+                    style={{
+                      width: '100%',
+                      textAlign: 'left',
+                      padding: '7px 10px',
+                      fontSize: 12,
+                      borderRadius: 8,
+                      background: selected ? 'color-mix(in srgb, var(--shell-panelActive) 55%, transparent)' : undefined,
+                      borderColor: selected ? 'var(--shell-panelActive)' : undefined,
+                      color: selected ? 'var(--shell-panelActiveText)' : undefined,
+                    }}
                   >
-                    {!mergeAppsStream && picked.length > 1 ? `各自独立串流 (${picked.length})` : '使能并开始串流'}
+                    {display.videoTarget.title}
                   </button>
-                </div>
-              </div>
+                );
+              })}
+              {snapshot.targets.length === 0 && (
+                <div role="status" style={{ fontSize: 12, color: 'var(--shell-panelMuted)' }}>暂无可用目标。连接主机后刷新。</div>
+              )}
+              {(() => {
+  const virtualTemplate = snapshot.targets.find(
+                  (t) =>
+                    t.videoTarget.appBundleId === 'com.zterm.virtual-display'
+                    || t.videoTarget.windowId?.startsWith('display:virtual:'),
+                );
+    if ((!virtualTemplate)) return null;
+  {
+    const appCandidates = snapshot.targets.filter(
+                    (t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0,
+                  );
+    const adaptedApp = virtualAdaptAppId
+                    ? appCandidates.find((t) => t.streamTargetId === virtualAdaptAppId) ?? null
+                    : null;
+    const launchVirtual = (w: number, h: number) => {
+    const err = validateVirtualDisplayDimensions(w, h);
+        if ((err)) {
+      setVirtualSizeError(err);
+      return;
+    }
+    {
+      setVirtualSizeError(null);
+      setVirtualWidth(String(w));
+      setVirtualHeight(String(h));
+      writeSavedVirtualDisplayDimensions(w, h);
+      const sized = buildSizedVirtualDisplayTarget(virtualTemplate, w, h, adaptedApp);
+      const launchInFloating = Boolean(virtualAppLaunchSurface === 'floating' && !isFloatingWindow && onLaunchTargetInFloatingWindow);
+      launchInFloating
+        ? onLaunchTargetInFloatingWindow?.({
+            target: sized,
+            ...(adaptedApp ? { selectedTargets: [adaptedApp] } : {}),
+            title: sized.videoTarget.title || `虚拟屏 ${w}×${h}`,
+            contentWidth: Math.round(w),
+            contentHeight: Math.round(h),
+            aspectRatio: w / Math.max(1, h),
+            sourceKind: 'standalone',
+          })
+        : (() => {
+            dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
+            lastTiledSigRef.current = '';
+            onTiledSlotsChangeRef.current?.([]);
+            clientRef.current?.setStreamSourceKind('fullscreen');
+            onRemoteStreamTargetChangeRef.current?.(
+              buildRemoteTargetChangeInfo(sized, [sized], 'standalone', 'fullscreen'),
             );
-})();
-})()}
-          <div style={{ fontSize: 10, color: '#64748b' }}>
-            先勾选应用，可「预览布局并调 Panel」（鼠标不透传远端），调好后点「使能显示」即可。
-          </div>
-        </div>
-      ) : null}
-          </>
-        );
-      })()}
-
-      {(fullscreenError || (snapshot.phase === 'streaming' && snapshot.error)) && (
-        <div role="alert" style={{ color: 'var(--shell-panelText)', background: 'var(--shell-panelSurface)',
-          padding: '4px 8px', fontSize: 12, overflowWrap: 'anywhere' }}>{fullscreenError || snapshot.error}</div>
-      )}
-      <div className="mac-remote-stage-body" data-layout-contract="four-corners-by-container-width" style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative' }}>
-      <div className="mac-remote-stage-column" style={{ position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0, overflow: 'hidden' }}>
-      <div
-        ref={surfaceRef}
-        className="mac-remote-stage-surface"
-        tabIndex={-1}
-        data-testid="mac-remote-window-surface"
-        style={{
-          position: 'relative',
-          zIndex: 1,
-          flex: 1,
-          minHeight: 0,
-          overflow: 'hidden',
-          outline: 'none',
-          background: 'var(--shell-panelBg)',
-          cursor: snapshot.cursorMode === 'remote-only' ? 'none' : 'default',
-          ...(isActual1to1 ? { display: 'flex', alignItems: 'center', justifyContent: 'center' } : {}),
-        }}
-        {...surfaceHandlers}
-        {...panelDnD.dropHandlers}
-        {...panelDnD.pasteHandler}
-        onWheel={(e) => {
-          const consumed = handleMacAndroidStageWheel(e, {
-            isAndroidTarget,
-            streaming: snapshot.phase === 'streaming' && !inputLockedByMode,
-            client: clientRef.current,
-            videoEl: videoRef.current,
-            surfaceEl: surfaceRef.current,
-            surfaceBounds,
-          });
-          return consumed ? undefined : surfaceHandlers.onWheel?.(e);
-        }}
-        onMouseDown={() => focusImeInput()}
-        onPointerDown={(e) => {
-          ((rawSlotCrop && rawSlotCrop.pid > 0 && rawSlotCrop.windowId > 0) ? (() => {
-            clientRef.current?.focusStreamTarget(rawSlotCrop.targetId, rawSlotCrop.pid, rawSlotCrop.windowId);
-          })() : (() => {
-            clientRef.current?.focusCurrentStream();
-          })());
-          surfaceHandlers.onPointerDown?.(e);
-        }}
-      >
-        <PanelDropOverlay
-          active={panelDnD.dragActive}
-          action={panelDnD.dragAction}
-          label={panelDnD.dropLabel}
-          targetTitle={activeDropTargetTitle}
-        />
-        <textarea
-          ref={imeInputRef}
-          data-remote-ime-input="true"
-          aria-label="Remote keyboard and voice input"
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          {...imeHandlers}
-          style={{
-            position: 'absolute',
-            left: imeAnchor.left,
-            top: imeAnchor.top,
-            width: 16,
-            height: 20,
-            fontSize: 14,
-            lineHeight: '20px',
-            opacity: 0.01,
-            color: 'transparent',
-            background: 'transparent',
-            caretColor: 'transparent',
-            resize: 'none',
-            overflow: 'hidden',
-            pointerEvents: 'none',
-            border: 'none',
-            padding: 0,
-          }}
-        />
-        {Boolean(sourcePersistKey) && !slotCrop ? (
-          <div
-            data-testid="mac-in-panel-app-picker"
-            onPointerDown={(e) => e.stopPropagation()}
-            style={{
-              width: '100%',
-              height: '100%',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: 20,
-              boxSizing: 'border-box',
-              background: 'var(--shell-panelBg)',
-              color: 'var(--shell-panelText)',
-              gap: 12,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--shell-panelText)' }}>
-                选择要在此 Panel 串流的 App
-              </div>
-              <button
-                type="button"
-                className="mac-secondary-button"
-                style={{ fontSize: 11, padding: '3px 8px' }}
-                onClick={() => clientRef.current?.requestTargets()}
-              >
-                刷新列表
-              </button>
-            </div>
-            <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>
-              {mergeAppsStream
-                ? '选中后将按从左到右、从上到下的顺序自动以 16:9 排布并合并串流'
-                : '选中后将在当前 Panel 独立开启一条单独的串流'}
-            </div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--shell-panelText)', cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                data-testid="mac-in-panel-merge-toggle"
-                checked={mergeAppsStream}
-                onChange={(e) => setMergeAppsStream(e.currentTarget.checked)}
-              />
-              <span>合并一起串流</span>
-            </label>
-            <div
-              style={{
-                width: '100%',
-                maxWidth: 420,
-                maxHeight: '65%',
-                overflowY: 'auto',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-              }}
-            >
+            clientRef.current?.startStream(sized, { width: w, height: h }, {
+              selectedTargets: adaptedApp ? [adaptedApp] : [],
+              fullscreenApp: false,
+              manualConnect: true,
+            });
+          })();
+    }
+    };
+    const launchCustomVirtual = () => {
+                    launchVirtual(Number(virtualWidth), Number(virtualHeight));
+                  };
+    return (
+                    <div
+                      data-testid="mac-virtual-display-section"
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 5,
+                        padding: '6px 8px',
+                        borderRadius: 8,
+                        background: 'var(--shell-panelBg)',
+                        border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 26%, transparent)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                        <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelText)' }}>
+                          虚拟适配屏
+                        </span>
+                        {!isFloatingWindow && onLaunchTargetInFloatingWindow ? (
+                          <div style={{ display: 'inline-flex', gap: 4 }}>
+                            <button
+                              type="button"
+                              data-testid="mac-virtual-launch-mode-tab"
+                              className={virtualAppLaunchSurface === 'tab' ? 'mac-primary-button' : 'mac-secondary-button'}
+                              aria-pressed={virtualAppLaunchSurface === 'tab'}
+                              style={{ fontSize: 10, minHeight: 22, padding: '2px 6px' }}
+                              onClick={() => setLaunchSurface('tab')}
+                            >
+                              当前标签页
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="mac-virtual-launch-mode-floating"
+                              className={virtualAppLaunchSurface === 'floating' ? 'mac-primary-button' : 'mac-secondary-button'}
+                              aria-pressed={virtualAppLaunchSurface === 'floating'}
+                              style={{ fontSize: 10, minHeight: 22, padding: '2px 6px' }}
+                              onClick={() => setLaunchSurface('floating')}
+                            >
+                              独立浮窗串流
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+                      {appCandidates.length > 0 && (
+                        <select
+                          aria-label="虚拟屏适配应用"
+                          value={virtualAdaptAppId}
+                          onChange={(e) => setVirtualAdaptAppId(e.currentTarget.value)}
+                          style={{
+                            fontSize: 11,
+                            padding: '4px 6px',
+                            borderRadius: 6,
+                            background: 'var(--shell-surface)',
+                            color: 'var(--shell-text)',
+                            border: '1px solid var(--shell-border)',
+                          }}
+                        >
+                          <option value="">独立虚拟桌面（全屏使用）</option>
+                          {appCandidates.map((app) => (
+                            <option key={app.streamTargetId} value={app.streamTargetId}>
+                              {app.videoTarget.ownerName || app.videoTarget.title || app.streamTargetId}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                        {VIRTUAL_DISPLAY_RESOLUTION_PRESETS.map((preset) => {
+                          const testId = `mac-virtual-preset-${preset.id}`;
+                          const active =
+                            String(preset.width) === virtualWidth
+                            && String(preset.height) === virtualHeight;
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              className="mac-secondary-button"
+                              data-testid={testId}
+                              onClick={() => launchVirtual(preset.width, preset.height)}
+                              style={{
+                                fontSize: 11,
+                                padding: '4px 8px',
+                                borderRadius: 6,
+                                borderColor: active ? 'rgba(96, 165, 250, 0.85)' : undefined,
+                              }}
+                            >
+                              {preset.label}
+                            </button>
+                          );
+                        })}
+                        <button
+                          type="button"
+                          className="mac-secondary-button"
+                          data-testid="mac-virtual-preset-phone"
+                          onClick={() => launchVirtual(900, 1950)}
+                          style={{ fontSize: 11, padding: '4px 8px', borderRadius: 6 }}
+                        >
+                          手机竖屏 900×1950
+                        </button>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                        <input
+                          aria-label="虚拟屏宽度"
+                          data-testid="mac-virtual-width-input"
+                          type="number"
+                          min={VIRTUAL_DISPLAY_SIZE_BOUNDS.minWidth}
+                          max={VIRTUAL_DISPLAY_SIZE_BOUNDS.maxWidth}
+                          step={2}
+                          value={virtualWidth}
+                          onChange={(e) => {
+                            setVirtualWidth(e.currentTarget.value);
+                            setVirtualSizeError(null);
+                          }}
+                          style={{
+                            width: 68,
+                            fontSize: 11,
+                            padding: '3px 6px',
+                            borderRadius: 6,
+                            background: 'var(--shell-surface)',
+                            color: 'var(--shell-text)',
+                            border: '1px solid var(--shell-border)',
+                          }}
+                        />
+                        <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>×</span>
+                        <input
+                          aria-label="虚拟屏高度"
+                          data-testid="mac-virtual-height-input"
+                          type="number"
+                          min={VIRTUAL_DISPLAY_SIZE_BOUNDS.minHeight}
+                          max={VIRTUAL_DISPLAY_SIZE_BOUNDS.maxHeight}
+                          step={2}
+                          value={virtualHeight}
+                          onChange={(e) => {
+                            setVirtualHeight(e.currentTarget.value);
+                            setVirtualSizeError(null);
+                          }}
+                          style={{
+                            width: 68,
+                            fontSize: 11,
+                            padding: '3px 6px',
+                            borderRadius: 6,
+                            background: 'var(--shell-surface)',
+                            color: 'var(--shell-text)',
+                            border: '1px solid var(--shell-border)',
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="mac-secondary-button"
+                          data-testid="mac-virtual-launch-custom"
+                          onClick={launchCustomVirtual}
+                          style={{ fontSize: 11, padding: '4px 8px', borderRadius: 6 }}
+                        >
+                          启动 {virtualWidth}×{virtualHeight}
+                        </button>
+                      </div>
+                      {virtualSizeError ? (
+                        <div role="alert" style={{ fontSize: 11, color: '#f87171' }}>
+                          {virtualSizeError}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+  }
+  })()}
               {snapshot.targets
                 .filter((t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0)
                 .map((t) => {
+                  const isSelected = appModeState.draftAppIds.includes(t.streamTargetId);
+                  const appKey = resolveAppFullscreenKey(t);
+                  const isFullscreenPreferred = Boolean(appKey) && snapshot.fullscreenAppNames.includes(appKey);
                   const label = t.videoTarget.ownerName || t.videoTarget.title || 'App';
                   const subTitle = t.videoTarget.title && t.videoTarget.title !== label ? t.videoTarget.title : '';
-                  const alreadyUsed = snapshot.selectedTargets.some((s) => s.streamTargetId === t.streamTargetId);
+                  const activeStatus = resolveTargetActiveGroupStatus(t.streamTargetId, snapshot.activeGroups);
                   return (
-                    <button
+                    <div
                       key={t.streamTargetId}
-                      type="button"
-                      data-testid={`mac-in-panel-pick-app-${t.streamTargetId}`}
-                      onClick={() => {
-return (!mergeAppsStream && onDetachPanelStandaloneApp) ? (() => {
-                          onDetachPanelStandaloneApp(t);
-                          return;
-                        })() : (() => {
-const bounds = t.videoTarget.windowBoundsTopLeftPx;
-onAssignPanelAppTarget?.({
-                          targetId: t.streamTargetId,
-                          pid: t.videoTarget.pid,
-                          windowId: Number(t.videoTarget.windowId) || 0,
-                          nx: 0,
-                          ny: 0,
-                          nw: 1,
-                          nh: 1,
-                          ...(bounds && bounds.width > 0 ? { origWidth: Math.round(bounds.width) } : {}),
-                          ...(bounds && bounds.height > 0 ? { origHeight: Math.round(bounds.height) } : {}),
-                          title: label,
-                        });
-const existingApps = snapshot.selectedTargets.filter(
-                          (s) => s.videoTarget.kind === 'app-window' && s.videoTarget.pid > 0,
-                        );
-const base = existingApps.length > 0
-                          ? existingApps
-                          : (snapshot.activeTarget?.videoTarget.kind === 'app-window' && snapshot.activeTarget.videoTarget.pid > 0
-                            ? [snapshot.activeTarget]
-                            : []);
-const ordered = base.some((s) => s.streamTargetId === t.streamTargetId)
-                          ? base
-                          : [...base, t].slice(0, 8);
-dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
-clientRef.current?.selectStreamTargets(ordered, getSurfaceSize());
-})();
-}}
                       style={{
                         display: 'flex',
                         alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 8,
-                        width: '100%',
-                        textAlign: 'left',
-                        padding: '8px 12px',
+                        gap: 6,
+                        padding: '5px 8px',
                         borderRadius: 8,
-                        background: alreadyUsed ? 'var(--shell-panelActive)' : 'var(--shell-panelBg)',
-                        border: `1px solid color-mix(in srgb, var(--shell-panelMuted) ${alreadyUsed ? '44%' : '24%'}, transparent)`,
-                        color: alreadyUsed ? 'var(--shell-panelActiveText)' : 'var(--shell-panelText)',
-                        cursor: 'pointer',
+                        background: isSelected ? 'var(--shell-panelActive)' : 'var(--shell-panelBg)',
+                        border: `1px solid color-mix(in srgb, var(--shell-panelMuted) ${isSelected ? '44%' : '24%'}, transparent)`,
                       }}
                     >
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {label}
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        aria-label={`多选 ${label}`}
+                        onChange={() => {
+                          dispatchSharedAppStreamModeAction(adjustKey, {
+                            type: 'TOGGLE_DRAFT_APP',
+                            targetId: t.streamTargetId,
+                          });
+                        }}
+                        style={{ cursor: 'pointer', flexShrink: 0 }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
+                          clientRef.current?.selectStreamTargets([t], getSurfaceSize());
+                        }}
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          textAlign: 'left',
+                          background: 'transparent',
+                          border: 'none',
+                          padding: 0,
+                          color: isSelected ? 'var(--shell-panelActiveText)' : 'var(--shell-panelText)',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 600 }}>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {label}
+                          </span>
+                          {activeStatus.label ? (
+                            <span style={{ fontSize: 9, padding: '1px 4px', borderRadius: 4, background: 'rgba(16, 185, 129, 0.18)', color: '#6ee7b7', flexShrink: 0 }}>
+                              {activeStatus.label}
+                            </span>
+                          ) : null}
                         </div>
                         {subTitle ? (
                           <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {subTitle}
                           </div>
                         ) : null}
-                      </div>
-                      <span style={{ fontSize: 11, color: alreadyUsed ? 'var(--shell-panelActiveText)' : 'var(--shell-panelMuted)', flexShrink: 0 }}>
-                        {alreadyUsed ? '已选' : '选择 →'}
-                      </span>
-                    </button>
+                      </button>
+                      <button
+                        type="button"
+                        className="mac-secondary-button"
+                        title="单独起一路独立串流（不并入共享组合）"
+                        onClick={() => {
+                          onRemoteStreamTargetChangeRef.current?.(
+                            buildRemoteTargetChangeInfo(t, [t], 'standalone'),
+                          );
+                          dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
+                          clientRef.current?.selectStreamTargets([t], getSurfaceSize());
+                        }}
+                        style={{
+                          fontSize: 10,
+                          padding: '2px 6px',
+                          borderRadius: 6,
+                          flexShrink: 0,
+                          color: 'var(--shell-panelMuted)',
+                        }}
+                      >
+                        独立流
+                      </button>
+                      <button
+                        type="button"
+                        className="mac-secondary-button"
+                        title="新开 16:9 横屏全屏 Tab 独立串流该应用"
+                        onClick={() => (onOpenDedicatedStreamTab) ? (() => {
+                            cancelAppPicker();
+                            onOpenDedicatedStreamTab('fullscreen-app', {
+                              targetId: t.streamTargetId,
+                              title: label,
+                            });
+                            return;
+                          })() : (() => {
+  clientRef.current?.toggleAppFullscreenPreference(t, getSurfaceSize());
+  })()}
+                        style={{
+                          fontSize: 10,
+                          padding: '2px 6px',
+                          borderRadius: 6,
+                          flexShrink: 0,
+                          background: isFullscreenPreferred ? 'rgba(16, 185, 129, 0.18)' : undefined,
+                          borderColor: isFullscreenPreferred ? 'rgba(16, 185, 129, 0.5)' : undefined,
+                          color: isFullscreenPreferred ? '#6ee7b7' : 'var(--shell-panelMuted)',
+                        }}
+                      >
+                        全屏 Tab
+                      </button>
+                      <button
+                        type="button"
+                        className="mac-secondary-button"
+                        data-testid={`mac-stream-close-app-${t.streamTargetId}`}
+                        aria-label={`关闭 ${label}`}
+                        title="关闭远端应用"
+                        onClick={() => clientRef.current?.closeRemoteTarget(t.streamTargetId)}
+                        style={{
+                          fontSize: 11,
+                          padding: '2px 6px',
+                          borderRadius: 6,
+                          flexShrink: 0,
+                          color: 'var(--shell-panelMuted)',
+                        }}
+                      >
+                        ×
+                      </button>
+                    </div>
                   );
                 })}
-            </div>
-          </div>
-        ) : stageViewport.mode === 'layout-preview' ? (
-          (() => {
-            const { previewOrigW: origW, previewOrigH: origH, boxW, boxH, scale } = stageViewport;
-            return (
               <div
-                data-testid="mac-layout-preview-stage"
-                onPointerDown={(e) => e.stopPropagation()}
+                data-testid="mac-apps-menu-launch-section"
                 style={{
-                  width: '100%',
-                  height: '100%',
                   display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  background: '#070b13',
-                  position: 'relative',
+                  flexDirection: 'column',
+                  gap: 6,
+                  padding: '6px 8px',
+                  borderRadius: 8,
+                  background: 'var(--shell-panelBg)',
+                  border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)',
                 }}
               >
-                <video
-                  ref={videoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  style={{ display: 'none' }}
-                />
-                <div
-                  data-testid="mac-layout-preview-box"
-                  style={{
-                    width: `${boxW}px`,
-                    height: `${boxH}px`,
-                    border: '2px dashed rgba(96, 165, 250, 0.85)',
-                    borderRadius: 10,
-                    background: 'rgba(15, 23, 42, 0.72)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 10,
-                    padding: 16,
-                    boxSizing: 'border-box',
-                    textAlign: 'center',
-                  }}
-                >
-                  <div style={{ fontSize: 14, fontWeight: 700, color: '#e0f2fe' }}>
-                    {activePreviewSlot?.title || 'App 预览'}
-                  </div>
-                  <div style={{ fontSize: 11, color: '#94a3b8' }}>
-                    原始尺寸 {origW} × {origH}（锁定宽高比 · {Math.round(scale * 100)}%）
-                  </div>
-                  <div style={{ fontSize: 11, color: '#64748b' }}>
-                    预览模式（鼠标不透传远端，可拖拽 Panel 分隔条调整格子大小）
-                  </div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 4 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                  <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
+                    新开应用（按频率 Top 3）
+                  </span>
+                  {macRestLaunchShortcuts.length > 0 ? (
+                    <button
+                      type="button"
+                      className="mac-secondary-button"
+                      data-testid="mac-apps-menu-launch-shortcuts-toggle"
+                      onClick={() => setMacShowAllLaunchShortcuts((prev) => !prev)}
+                      style={{ fontSize: 10, padding: '1px 6px', borderRadius: 6 }}
+                    >
+                      {macShowAllLaunchShortcuts ? '收起' : `更多 (${macRestLaunchShortcuts.length})`}
+                    </button>
+                  ) : null}
+                </div>
+                <div data-testid="mac-apps-menu-launch-shortcuts" style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                  {macVisibleLaunchShortcuts.map((shortcut) => (
+                    <div key={shortcut.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                      <button
+                        type="button"
+                        className="mac-secondary-button"
+                        data-testid={`mac-apps-menu-launch-shortcut-${shortcut.id}`}
+                        onClick={() => triggerMacLaunchApp(shortcut.appName)}
+                        style={{
+                          fontSize: 11,
+                          padding: '3px 8px',
+                          borderRadius: 6,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                        }}
+                      >
+                        <span>＋ {shortcut.label}</span>
+                        {shortcut.shortcutKey ? (
+                          <span style={{ fontSize: 9, opacity: 0.75 }}>{shortcut.shortcutKey}</span>
+                        ) : null}
+                      </button>
+                      {!shortcut.builtIn ? (
+                        <button
+                          type="button"
+                          aria-label={`删除快捷应用 ${shortcut.label}`}
+                          onClick={() => persistMacAppLaunchShortcuts(
+                            removeRemoteAppLaunchShortcut(macAppLaunchShortcuts, shortcut.id),
+                          )}
+                          style={{
+                            border: 'none',
+                            background: 'transparent',
+                            color: 'var(--shell-panelMuted)',
+                            fontSize: 11,
+                            padding: '0 3px',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          ×
+                        </button>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <input
+                    type="text"
+                    value={macLaunchAppName}
+                    data-testid="mac-apps-menu-launch-input"
+                    placeholder="应用名（如 Safari）"
+                    onChange={(e) => setMacLaunchAppName(e.currentTarget.value)}
+                    onKeyDown={(e) => {
+                                            if ((e.key === 'Enter' && macLaunchAppName.trim())) {
+                      triggerMacLaunchApp(macLaunchAppName);
+                      setMacLaunchAppName('');
+                      }
+                    }}
+                    style={{
+                      flex: '1 1 110px',
+                      minWidth: 0,
+                      fontSize: 11,
+                      padding: '4px 6px',
+                      borderRadius: 6,
+                      background: 'var(--shell-surface)',
+                      color: 'var(--shell-text)',
+                      border: '1px solid var(--shell-border)',
+                    }}
+                  />
+                  <input
+                    type="text"
+                    value={macLaunchShortcutKey}
+                    data-testid="mac-apps-menu-launch-shortcut-key-input"
+                    placeholder="快捷键"
+                    onChange={(e) => setMacLaunchShortcutKey(e.currentTarget.value)}
+                    style={{
+                      width: 60,
+                      fontSize: 11,
+                      padding: '4px 6px',
+                      borderRadius: 6,
+                      background: 'var(--shell-surface)',
+                      color: 'var(--shell-text)',
+                      border: '1px solid var(--shell-border)',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="mac-secondary-button"
+                    data-testid="mac-apps-menu-launch-submit"
+                    disabled={!macLaunchAppName.trim()}
+                    onClick={() => {
+  const name = macLaunchAppName.trim();
+    if ((!name)) return undefined;
+  triggerMacLaunchApp(name);
+  setMacLaunchAppName('');
+  }}
+                    style={{ fontSize: 11, padding: '4px 8px', borderRadius: 6 }}
+                  >
+                    ＋ 打开
+                  </button>
+                  <button
+                    type="button"
+                    className="mac-secondary-button"
+                    data-testid="mac-apps-menu-save-shortcut"
+                    disabled={!macLaunchAppName.trim()}
+                    onClick={() => {
+  const name = macLaunchAppName.trim();
+    if ((!name)) return undefined;
+  persistMacAppLaunchShortcuts(
+                        upsertRemoteAppLaunchShortcut(macAppLaunchShortcuts, {
+                          appName: name,
+                          label: name,
+                          shortcutKey: macLaunchShortcutKey,
+                        }),
+                      );
+  setMacLaunchAppName('');
+  setMacLaunchShortcutKey('');
+  }}
+                    style={{ fontSize: 11, padding: '4px 8px', borderRadius: 6 }}
+                  >
+                    + 快捷键
+                  </button>
+                </div>
+              </div>
+            </div>
+            {(() => {
+  const activeIds = appModeState.draftAppIds;
+  const picked = activeIds
+                .map((id) => snapshot.targets.find((t) => t.streamTargetId === id))
+                .filter((t): t is RemoteWindowStreamTargetManifest => Boolean(t));
+    if ((picked.length === 0)) return null;
+  return <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4, borderTop: '1px solid rgba(148, 163, 184, 0.16)' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--shell-panelText)', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      data-testid="mac-apps-merge-toggle"
+                      checked={mergeAppsStream}
+                      onChange={(e) => setMergeAppsStream(e.currentTarget.checked)}
+                    />
+                    <span>合并一起串流（默认拼接，取消则各自独立串流）</span>
+                  </label>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    {mergeAppsStream ? (
+                      <button
+                        type="button"
+                        className="mac-secondary-button"
+                        data-testid="mac-apps-preview-panels"
+                        style={{ flex: 1, fontSize: 11, padding: '6px 8px' }}
+                        onClick={() => {
+                          const previewSlots = buildRemoteWindowPreviewSlots(picked);
+                          dispatchSharedAppStreamModeAction(adjustKey, {
+                            type: 'ENTER_LAYOUT_PREVIEW',
+                            targets: picked,
+                            slots: previewSlots,
+                          });
+                          onTiledSlotsChangeRef.current?.(previewSlots);
+                        }}
+                      >
+                        预览布局并调 Panel ({picked.length})
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       className="mac-primary-button"
-                      data-testid="mac-layout-preview-enable"
-                      style={{ fontSize: 12, padding: '6px 14px' }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const targets = getSharedAppStreamModeState(adjustKey).previewTargets;
-                        dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
-                        clientRef.current?.selectStreamTargets(targets, getSurfaceSize());
-                      }}
+                      data-testid="mac-apps-apply-stream"
+                      style={{ flex: 1, fontSize: 11, padding: '6px 8px' }}
+                      onClick={() => {
+  dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
+    if ((!mergeAppsStream && picked.length > 1 && onOpenStandaloneAppPanels)) {
+    onOpenStandaloneAppPanels(picked.map((t) => ({
+      targetId: t.streamTargetId,
+      title: t.videoTarget.ownerName || t.videoTarget.title || t.streamTargetId,
+      appName: extractCanonicalAppName(t.videoTarget.ownerName || t.videoTarget.title, t.videoTarget.appBundleId) || undefined,
+      appBundleId: t.videoTarget.appBundleId || undefined,
+    })));
+    return;
+  }
+    if ((!mergeAppsStream && picked.length === 1)) onRemoteStreamTargetChangeRef.current?.(
+    buildRemoteTargetChangeInfo(picked[0]!, [picked[0]!], 'standalone'),
+  );
+  clientRef.current?.selectStreamTargets(picked, getSurfaceSize());
+  }}
                     >
-                      使能并开始串流 ({appModeState.previewTargets.length})
-                    </button>
-                    <button
-                      type="button"
-                      className="mac-secondary-button"
-                      data-testid="mac-layout-preview-repick"
-                      style={{ fontSize: 12, padding: '6px 12px' }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        dispatchSharedAppStreamModeAction(adjustKey, {
-                          type: 'OPEN_PICKER',
-                          currentMode: isAppMode ? 'AppStreaming' : 'DesktopStreaming',
-                          currentSelectedIds: snapshot.selectedTargets.map((s) => s.streamTargetId),
-                          currentSlots: enrichedTiledSlots,
-                        });
-                      }}
-                    >
-                      重新选应用
-                    </button>
-                    <button
-                      type="button"
-                      className="mac-secondary-button"
-                      data-testid="mac-layout-preview-exit"
-                      style={{ fontSize: 12, padding: '6px 12px' }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        exitLayoutPreview();
-                      }}
-                    >
-                      退出预览
+                      {!mergeAppsStream && picked.length > 1 ? `各自独立串流 (${picked.length})` : '使能并开始串流'}
                     </button>
                   </div>
-                </div>
-              </div>
-            );
-          })()
-        ) : stageViewport.mode === 'cropped-aspect-box' ? (
-          <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-            <div ref={croppedBoxRef} data-testid="mac-cropped-aspect-box" style={{ position: 'relative', overflow: 'hidden', width: `${stageViewport.boxW}px`, height: `${stageViewport.boxH}px`, flexShrink: 0 }}>
-              <video
-                ref={videoRef}
-                autoPlay
-                playsInline
-                muted
-                data-panel-cropped="true"
-                onLoadedMetadata={(e) => updateVideoDims(e.currentTarget.videoWidth, e.currentTarget.videoHeight)}
-                onResize={(e) => updateVideoDims(e.currentTarget.videoWidth, e.currentTarget.videoHeight)}
-                style={macAtlasHolding ? { ...stageViewport.croppedVideoStyle, opacity: 0 } : stageViewport.croppedVideoStyle}
-              />
-              {macAtlasHolding ? (
-                <canvas
-                  ref={macFrozenCanvasRef}
-                  data-testid="mac-atlas-frozen-overlay"
-                  aria-hidden="true"
-                  style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', pointerEvents: 'none', zIndex: 2 }}
-                />
-              ) : null}
+                </div>;
+  })()}
+            <div style={{ fontSize: 10, color: '#64748b' }}>
+              先勾选应用，可「预览布局并调 Panel」（鼠标不透传远端），调好后点「使能显示」即可。
             </div>
           </div>
-        ) : (
-          <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', position: 'relative' }}>
-            {isAndroidTarget && androidAspectRatio !== null ? (
-              <div
-                data-testid="mac-android-stage-frame"
-                style={buildMacAndroidStageFrameStyle(androidAspectRatio, surfaceBounds)}
-              >
-                <video
-                  ref={videoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  onLoadedMetadata={(e) => updateVideoDims(e.currentTarget.videoWidth, e.currentTarget.videoHeight)}
-                  onResize={(e) => updateVideoDims(e.currentTarget.videoWidth, e.currentTarget.videoHeight)}
-                  style={macAtlasHolding ? { ...stageViewport.uncroppedVideoStyle, opacity: 0 } : stageViewport.uncroppedVideoStyle}
-                />
-                {macAtlasHolding ? (
-                  <canvas
-                    ref={macFrozenCanvasRef}
-                    data-testid="mac-atlas-frozen-overlay"
-                    aria-hidden="true"
-                    style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', pointerEvents: 'none', zIndex: 2 }}
-                  />
-                ) : null}
-              </div>
-            ) : (
-              <>
-                <video
-                  ref={videoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  onLoadedMetadata={(e) => updateVideoDims(e.currentTarget.videoWidth, e.currentTarget.videoHeight)}
-                  onResize={(e) => updateVideoDims(e.currentTarget.videoWidth, e.currentTarget.videoHeight)}
-                  style={macAtlasHolding ? { ...stageViewport.uncroppedVideoStyle, opacity: 0 } : stageViewport.uncroppedVideoStyle}
-                />
-                {macAtlasHolding ? (
-                  <canvas
-                    ref={macFrozenCanvasRef}
-                    data-testid="mac-atlas-frozen-overlay"
-                    aria-hidden="true"
-                    style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', pointerEvents: 'none', zIndex: 2 }}
-                  />
-                ) : null}
-              </>
-            )}
-          </div>
+        ) : null}
+            </>
+          );
+        })()}
+  
+        {(fullscreenError || (snapshot.phase === 'streaming' && snapshot.error)) && (
+          <div role="alert" style={{ color: 'var(--shell-panelText)', background: 'var(--shell-panelSurface)',
+            padding: '4px 8px', fontSize: 12, overflowWrap: 'anywhere' }}>{fullscreenError || snapshot.error}</div>
         )}
-        {isPanelAdjust ? (
-          <div
-            data-testid="mac-panel-adjust-banner"
-            onPointerDown={(e) => e.stopPropagation()}
+        <div className="mac-remote-stage-body" data-layout-contract="four-corners-by-container-width" style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative' }}>
+        <div className="mac-remote-stage-column" style={{ position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0, overflow: 'hidden' }}>
+        <div
+          ref={surfaceRef}
+          className="mac-remote-stage-surface"
+          tabIndex={-1}
+          data-testid="mac-remote-window-surface"
+          style={{
+            position: 'relative',
+            zIndex: 1,
+            flex: 1,
+            minHeight: 0,
+            overflow: 'hidden',
+            outline: 'none',
+            background: 'var(--shell-panelBg)',
+            cursor: snapshot.cursorMode === 'remote-only' ? 'none' : 'default',
+            ...(isActual1to1 ? { display: 'flex', alignItems: 'center', justifyContent: 'center' } : {}),
+          }}
+          {...surfaceHandlers}
+          {...panelDnD.dropHandlers}
+          {...panelDnD.pasteHandler}
+          onWheel={(e) => {
+            const consumed = handleMacAndroidStageWheel(e, {
+              isAndroidTarget,
+              streaming: snapshot.phase === 'streaming' && !inputLockedByMode,
+              client: clientRef.current,
+              videoEl: videoRef.current,
+              surfaceEl: surfaceRef.current,
+              surfaceBounds,
+            });
+            return consumed ? undefined : surfaceHandlers.onWheel?.(e);
+          }}
+          onMouseDown={() => focusImeInput()}
+          onPointerDown={(e) => {
+                        if ((rawSlotCrop && rawSlotCrop.pid > 0 && rawSlotCrop.windowId > 0)) clientRef.current?.focusStreamTarget(rawSlotCrop.targetId, rawSlotCrop.pid, rawSlotCrop.windowId); else clientRef.current?.focusCurrentStream();
+            surfaceHandlers.onPointerDown?.(e);
+          }}
+        >
+          <PanelDropOverlay
+            active={panelDnD.dragActive}
+            action={panelDnD.dragAction}
+            label={panelDnD.dropLabel}
+            targetTitle={activeDropTargetTitle}
+          />
+          <textarea
+            ref={imeInputRef}
+            data-remote-ime-input="true"
+            aria-label="Remote keyboard and voice input"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            {...imeHandlers}
             style={{
               position: 'absolute',
-              inset: 0,
-              zIndex: 6,
-              border: '2px dashed color-mix(in srgb, var(--shell-panelText) 45%, transparent)',
-              background: 'color-mix(in srgb, var(--shell-panelBg) 42%, transparent)',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 8,
+              left: imeAnchor.left,
+              top: imeAnchor.top,
+              width: 16,
+              height: 20,
+              fontSize: 14,
+              lineHeight: '20px',
+              opacity: 0.01,
+              color: 'transparent',
+              background: 'transparent',
+              caretColor: 'transparent',
+              resize: 'none',
+              overflow: 'hidden',
               pointerEvents: 'none',
+              border: 'none',
+              padding: 0,
             }}
-          >
-            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--shell-panelText)', background: 'var(--shell-panelSurface)', border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)', padding: '6px 12px', borderRadius: 8 }}>
-              {slotCrop ? `${slotCrop.title} · ` : ''}Panel 调整模式（鼠标不透传远端，可直接拖拽分隔条）
-            </div>
-            <div style={{ display: 'flex', gap: 8, pointerEvents: 'auto' }}>
-              {onToggleSplitDirection && viewerCropRect ? (
+          />
+          {Boolean(sourcePersistKey) && !slotCrop ? (
+            <div
+              data-testid="mac-in-panel-app-picker"
+              onPointerDown={(e) => e.stopPropagation()}
+              style={{
+                width: '100%',
+                height: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: 20,
+                boxSizing: 'border-box',
+                background: 'var(--shell-panelBg)',
+                color: 'var(--shell-panelText)',
+                gap: 12,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--shell-panelText)' }}>
+                  选择要在此 Panel 串流的 App
+                </div>
                 <button
                   type="button"
                   className="mac-secondary-button"
-                  data-testid="mac-panel-toggle-split-dir"
-                  style={{ fontSize: 12, padding: '6px 12px' }}
+                  style={{ fontSize: 11, padding: '3px 8px' }}
+                  onClick={() => clientRef.current?.requestTargets()}
+                >
+                  刷新列表
+                </button>
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>
+                {mergeAppsStream
+                  ? '选中后将按从左到右、从上到下的顺序自动以 16:9 排布并合并串流'
+                  : '选中后将在当前 Panel 独立开启一条单独的串流'}
+              </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--shell-panelText)', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  data-testid="mac-in-panel-merge-toggle"
+                  checked={mergeAppsStream}
+                  onChange={(e) => setMergeAppsStream(e.currentTarget.checked)}
+                />
+                <span>合并一起串流</span>
+              </label>
+              <div
+                style={{
+                  width: '100%',
+                  maxWidth: 420,
+                  maxHeight: '65%',
+                  overflowY: 'auto',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}
+              >
+                {snapshot.targets
+                  .filter((t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0)
+                  .map((t) => {
+                    const label = t.videoTarget.ownerName || t.videoTarget.title || 'App';
+                    const subTitle = t.videoTarget.title && t.videoTarget.title !== label ? t.videoTarget.title : '';
+                    const alreadyUsed = snapshot.selectedTargets.some((s) => s.streamTargetId === t.streamTargetId);
+                    return (
+                      <button
+                        key={t.streamTargetId}
+                        type="button"
+                        data-testid={`mac-in-panel-pick-app-${t.streamTargetId}`}
+                        onClick={() => (!mergeAppsStream && onDetachPanelStandaloneApp) ? (() => {
+                            onDetachPanelStandaloneApp(t);
+                            return;
+                          })() : (() => {
+  const bounds = t.videoTarget.windowBoundsTopLeftPx;
+  onAssignPanelAppTarget?.({
+                            targetId: t.streamTargetId,
+                            pid: t.videoTarget.pid,
+                            windowId: Number(t.videoTarget.windowId) || 0,
+                            nx: 0,
+                            ny: 0,
+                            nw: 1,
+                            nh: 1,
+                            ...(bounds && bounds.width > 0 ? { origWidth: Math.round(bounds.width) } : {}),
+                            ...(bounds && bounds.height > 0 ? { origHeight: Math.round(bounds.height) } : {}),
+                            title: label,
+                          });
+  const existingApps = snapshot.selectedTargets.filter(
+                            (s) => s.videoTarget.kind === 'app-window' && s.videoTarget.pid > 0,
+                          );
+  const base = existingApps.length > 0
+                            ? existingApps
+                            : (snapshot.activeTarget?.videoTarget.kind === 'app-window' && snapshot.activeTarget.videoTarget.pid > 0
+                              ? [snapshot.activeTarget]
+                              : []);
+  const ordered = base.some((s) => s.streamTargetId === t.streamTargetId)
+                            ? base
+                            : [...base, t].slice(0, 8);
+  dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
+  clientRef.current?.selectStreamTargets(ordered, getSurfaceSize());
+  })()}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          width: '100%',
+                          textAlign: 'left',
+                          padding: '8px 12px',
+                          borderRadius: 8,
+                          background: alreadyUsed ? 'var(--shell-panelActive)' : 'var(--shell-panelBg)',
+                          border: `1px solid color-mix(in srgb, var(--shell-panelMuted) ${alreadyUsed ? '44%' : '24%'}, transparent)`,
+                          color: alreadyUsed ? 'var(--shell-panelActiveText)' : 'var(--shell-panelText)',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {label}
+                          </div>
+                          {subTitle ? (
+                            <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {subTitle}
+                            </div>
+                          ) : null}
+                        </div>
+                        <span style={{ fontSize: 11, color: alreadyUsed ? 'var(--shell-panelActiveText)' : 'var(--shell-panelMuted)', flexShrink: 0 }}>
+                          {alreadyUsed ? '已选' : '选择 →'}
+                        </span>
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+          ) : stageViewport.mode === 'layout-preview' ? (
+            (() => {
+              const { previewOrigW: origW, previewOrigH: origH, boxW, boxH, scale } = stageViewport;
+              return (
+                <div
+                  data-testid="mac-layout-preview-stage"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    background: '#070b13',
+                    position: 'relative',
+                  }}
+                >
+                  <video
+                    ref={videoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    style={{ display: 'none' }}
+                  />
+                  <div
+                    data-testid="mac-layout-preview-box"
+                    style={{
+                      width: `${boxW}px`,
+                      height: `${boxH}px`,
+                      border: '2px dashed rgba(96, 165, 250, 0.85)',
+                      borderRadius: 10,
+                      background: 'rgba(15, 23, 42, 0.72)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 10,
+                      padding: 16,
+                      boxSizing: 'border-box',
+                      textAlign: 'center',
+                    }}
+                  >
+                    <div style={{ fontSize: 14, fontWeight: 700, color: '#e0f2fe' }}>
+                      {activePreviewSlot?.title || 'App 预览'}
+                    </div>
+                    <div style={{ fontSize: 11, color: '#94a3b8' }}>
+                      原始尺寸 {origW} × {origH}（锁定宽高比 · {Math.round(scale * 100)}%）
+                    </div>
+                    <div style={{ fontSize: 11, color: '#64748b' }}>
+                      预览模式（鼠标不透传远端，可拖拽 Panel 分隔条调整格子大小）
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 4 }}>
+                      <button
+                        type="button"
+                        className="mac-primary-button"
+                        data-testid="mac-layout-preview-enable"
+                        style={{ fontSize: 12, padding: '6px 14px' }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const targets = getSharedAppStreamModeState(adjustKey).previewTargets;
+                          dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
+                          clientRef.current?.selectStreamTargets(targets, getSurfaceSize());
+                        }}
+                      >
+                        使能并开始串流 ({appModeState.previewTargets.length})
+                      </button>
+                      <button
+                        type="button"
+                        className="mac-secondary-button"
+                        data-testid="mac-layout-preview-repick"
+                        style={{ fontSize: 12, padding: '6px 12px' }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          dispatchSharedAppStreamModeAction(adjustKey, {
+                            type: 'OPEN_PICKER',
+                            currentMode: isAppMode ? 'AppStreaming' : 'DesktopStreaming',
+                            currentSelectedIds: snapshot.selectedTargets.map((s) => s.streamTargetId),
+                            currentSlots: enrichedTiledSlots,
+                          });
+                        }}
+                      >
+                        重新选应用
+                      </button>
+                      <button
+                        type="button"
+                        className="mac-secondary-button"
+                        data-testid="mac-layout-preview-exit"
+                        style={{ fontSize: 12, padding: '6px 12px' }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          exitLayoutPreview();
+                        }}
+                      >
+                        退出预览
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()
+          ) : stageViewport.mode === 'cropped-aspect-box' ? (
+            <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+              <div ref={croppedBoxRef} data-testid="mac-cropped-aspect-box" style={{ position: 'relative', overflow: 'hidden', width: `${stageViewport.boxW}px`, height: `${stageViewport.boxH}px`, flexShrink: 0 }}>
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  data-panel-cropped="true"
+                  onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
+                  onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
+                  style={macAtlasHolding ? { ...stageViewport.croppedVideoStyle, opacity: 0 } : stageViewport.croppedVideoStyle}
+                />
+                {macAtlasHolding ? (
+                  <canvas
+                    ref={macFrozenCanvasRef}
+                    data-testid="mac-atlas-frozen-overlay"
+                    aria-hidden="true"
+                    style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', pointerEvents: 'none', zIndex: 2 }}
+                  />
+                ) : null}
+              </div>
+            </div>
+          ) : (
+            <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', position: 'relative' }}>
+              {isAndroidTarget && androidAspectRatio !== null ? (
+                <div
+                  data-testid="mac-android-stage-frame"
+                  style={buildMacAndroidStageFrameStyle(androidAspectRatio, surfaceBounds)}
+                >
+                  <video
+                    ref={videoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
+                    onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
+                    style={macAtlasHolding ? { ...stageViewport.uncroppedVideoStyle, opacity: 0 } : stageViewport.uncroppedVideoStyle}
+                  />
+                  {macAtlasHolding ? (
+                    <canvas
+                      ref={macFrozenCanvasRef}
+                      data-testid="mac-atlas-frozen-overlay"
+                      aria-hidden="true"
+                      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', pointerEvents: 'none', zIndex: 2 }}
+                    />
+                  ) : null}
+                </div>
+              ) : (
+                <>
+                  <video
+                    ref={videoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
+                    onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
+                    style={macAtlasHolding ? { ...stageViewport.uncroppedVideoStyle, opacity: 0 } : stageViewport.uncroppedVideoStyle}
+                  />
+                  {macAtlasHolding ? (
+                    <canvas
+                      ref={macFrozenCanvasRef}
+                      data-testid="mac-atlas-frozen-overlay"
+                      aria-hidden="true"
+                      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', pointerEvents: 'none', zIndex: 2 }}
+                    />
+                  ) : null}
+                </>
+              )}
+            </div>
+          )}
+          {isPanelAdjust ? (
+            <div
+              data-testid="mac-panel-adjust-banner"
+              onPointerDown={(e) => e.stopPropagation()}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                zIndex: 6,
+                border: '2px dashed color-mix(in srgb, var(--shell-panelText) 45%, transparent)',
+                background: 'color-mix(in srgb, var(--shell-panelBg) 42%, transparent)',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                pointerEvents: 'none',
+              }}
+            >
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--shell-panelText)', background: 'var(--shell-panelSurface)', border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)', padding: '6px 12px', borderRadius: 8 }}>
+                {slotCrop ? `${slotCrop.title} · ` : ''}Panel 调整模式（鼠标不透传远端，可直接拖拽分隔条）
+              </div>
+              <div style={{ display: 'flex', gap: 8, pointerEvents: 'auto' }}>
+                {onToggleSplitDirection && viewerCropRect ? (
+                  <button
+                    type="button"
+                    className="mac-secondary-button"
+                    data-testid="mac-panel-toggle-split-dir"
+                    style={{ fontSize: 12, padding: '6px 12px' }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleSplitDirection();
+                    }}
+                  >
+                    切换左右 / 上下分屏
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="mac-primary-button"
+                  style={{ fontSize: 12, padding: '6px 14px' }}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onToggleSplitDirection();
+                    dispatchSharedAppStreamModeAction(adjustKey, { type: 'EXIT_PANEL_ADJUST' });
                   }}
                 >
-                  切换左右 / 上下分屏
+                  完成调整（恢复透传）
                 </button>
-              ) : null}
-              <button
-                type="button"
-                className="mac-primary-button"
-                style={{ fontSize: 12, padding: '6px 14px' }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  dispatchSharedAppStreamModeAction(adjustKey, { type: 'EXIT_PANEL_ADJUST' });
-                }}
-              >
-                完成调整（恢复透传）
-              </button>
+              </div>
             </div>
-          </div>
-        ) : null}
-        {!viewerCropRect && !isActual1to1 && snapshot.tiledLayout?.maskRects?.length ? (
-          <div data-testid="mac-tiled-black-masks" style={stageViewport.maskOverlayStyle}>
-            {snapshot.tiledLayout.maskRects.map((rect, idx) => (
-              <div
-                key={`mask-${idx}`}
-                style={{
-                  position: 'absolute',
-                  left: `${rect.nx * 100}%`,
-                  top: `${rect.ny * 100}%`,
-                  width: `${rect.nw * 100}%`,
-                  height: `${rect.nh * 100}%`,
-                  background: '#000',
-                }}
-              />
-            ))}
-          </div>
-        ) : null}
-        {(() => {
-const stopStatusText = MAC_STOP_STATUS_TEXT_TABLE[snapshot.phase];
-return (stopStatusText) ? (() => {
-            return (
-              <div className="mac-stream-stop-status" data-testid="mac-stream-stop-status" role="status">
-                <div style={{ fontSize: 14, fontWeight: 600 }}>
-                  {snapshot.phase === 'cleanup-pending' && snapshot.error ? snapshot.error : stopStatusText}
-                </div>
-                <div className="mac-stream-stop-status__actions">
-                  <MacStreamPlaybackControls
-                    phase={snapshot.phase}
-                    streamId={snapshot.streamId}
-                    hasActiveTarget={Boolean(snapshot.activeTarget)}
-                    error=""
-                    onStopStream={() => clientRef.current?.stopStream()}
-                    onStartStream={() => {
-                      ((snapshot.activeTarget) ? (() => {
-                        clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true, manualConnect: true });
-                      })() : undefined);
+          ) : null}
+          {!viewerCropRect && !isActual1to1 && snapshot.tiledLayout?.maskRects?.length ? (
+            <div data-testid="mac-tiled-black-masks" style={stageViewport.maskOverlayStyle}>
+              {snapshot.tiledLayout.maskRects.map((rect, idx) => (
+                <div
+                  key={`mask-${idx}`}
+                  style={{
+                    position: 'absolute',
+                    left: `${rect.nx * 100}%`,
+                    top: `${rect.ny * 100}%`,
+                    width: `${rect.nw * 100}%`,
+                    height: `${rect.nh * 100}%`,
+                    background: '#000',
+                  }}
+                />
+              ))}
+            </div>
+          ) : null}
+          {(() => {
+  const stopStatusText = MAC_STOP_STATUS_TEXT_TABLE[snapshot.phase];
+    if ((stopStatusText)) return <div className="mac-stream-stop-status" data-testid="mac-stream-stop-status" role="status">
+                  <div style={{ fontSize: 14, fontWeight: 600 }}>
+                    {snapshot.phase === 'cleanup-pending' && snapshot.error ? snapshot.error : stopStatusText}
+                  </div>
+                  <div className="mac-stream-stop-status__actions">
+                    <MacStreamPlaybackControls
+                      phase={snapshot.phase}
+                      streamId={snapshot.streamId}
+                      hasActiveTarget={Boolean(snapshot.activeTarget)}
+                      error=""
+                      onStopStream={() => clientRef.current?.stopStream()}
+                      onStartStream={() => {
+                                                if ((snapshot.activeTarget)) clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true, manualConnect: true });
+                      }}
+                    />
+                    {onSwitchHost ? (
+                      <button
+                        type="button"
+                        className="mac-secondary-button"
+                        data-testid="mac-stream-switch-host-button"
+                        onClick={() => {
+                          clientRef.current?.stopStream();
+                          onSwitchHost();
+                        }}
+                      >
+                        切换主机
+                      </button>
+                    ) : null}
+                    <button type="button" className="mac-secondary-button" onClick={onClose}>关闭串流标签</button>
+                  </div>
+                </div>;
+  if ((awaitingSourceSelection && !appsMenuOpen)) {
+    const uniqueDisplays = deduplicateDesktopDisplayTargets(snapshot.targets);
+    const virtualDisplayTemplate = snapshot.targets.find(
+      (t) => isDesktopDisplayTarget(t)
+        && (t.videoTarget.appBundleId === 'com.zterm.virtual-display' || t.videoTarget.windowId?.startsWith('display:virtual:')),
+    );
+    const selectableWindows = snapshot.targets
+      .filter((t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0);
+    const pickedWindows = pickerCardSelectedIds
+      .map((id) => selectableWindows.find((w) => w.streamTargetId === id))
+      .filter((w): w is RemoteWindowStreamTargetManifest => Boolean(w));
+    const resolveTargetLogicalDims = (target: RemoteWindowStreamTargetManifest): { width: number; height: number } => {
+      const localDpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 2;
+      const bounds = target.videoTarget.windowBoundsTopLeftPx;
+      const w = bounds && Number.isFinite(bounds.width) && bounds.width > 0
+        ? Math.round(bounds.width)
+        : target.sourcePixelWidth && target.sourcePixelWidth > 0
+          ? Math.round(target.sourcePixelWidth / localDpr)
+          : 760;
+      const h = bounds && Number.isFinite(bounds.height) && bounds.height > 0
+        ? Math.round(bounds.height)
+        : target.sourcePixelHeight && target.sourcePixelHeight > 0
+          ? Math.round(target.sourcePixelHeight / localDpr)
+          : 540;
+      return { width: Math.max(160, w), height: Math.max(120, h) };
+    };
+    const launchInFloatingSurface = Boolean(
+      !isFloatingWindow && onLaunchTargetInFloatingWindow && virtualAppLaunchSurface === 'floating',
+    );
+                return (
+                  <div
+                    data-testid="mac-stream-source-picker-card"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      background: 'color-mix(in srgb, var(--shell-panelBg) 88%, transparent)',
+                      color: 'var(--shell-panelText)',
+                      backdropFilter: 'blur(8px)',
+                      pointerEvents: 'auto',
                     }}
-                  />
-                  {onSwitchHost ? (
-                    <button
-                      type="button"
-                      className="mac-secondary-button"
-                      data-testid="mac-stream-switch-host-button"
-                      onClick={() => {
-                        clientRef.current?.stopStream();
-                        onSwitchHost();
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 10,
+                        width: 'min(480px, calc(100% - 32px))',
+                        maxHeight: '86%',
+                        overflowY: 'auto',
+                        padding: 16,
+                        borderRadius: 12,
+                        background: 'var(--shell-panelSurface)',
+                        border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
+                        boxShadow: '0 16px 40px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
                       }}
                     >
-                      切换主机
-                    </button>
-                  ) : null}
-                  <button type="button" className="mac-secondary-button" onClick={onClose}>关闭串流标签</button>
-                </div>
-              </div>
-            );
-          })() : (awaitingSourceSelection && !appsMenuOpen) ? (() => {
-            const uniqueDisplays = deduplicateDesktopDisplayTargets(snapshot.targets);
-            const virtualDisplayTemplate = snapshot.targets.find(
-              (t) => isDesktopDisplayTarget(t)
-                && (t.videoTarget.appBundleId === 'com.zterm.virtual-display' || t.videoTarget.windowId?.startsWith('display:virtual:')),
-            );
-            const selectableWindows = snapshot.targets
-              .filter((t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0);
-            const pickedWindows = pickerCardSelectedIds
-              .map((id) => selectableWindows.find((w) => w.streamTargetId === id))
-              .filter((w): w is RemoteWindowStreamTargetManifest => Boolean(w));
-            return (
-              <div
-                data-testid="mac-stream-source-picker-card"
-                onPointerDown={(e) => e.stopPropagation()}
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  background: 'color-mix(in srgb, var(--shell-panelBg) 88%, transparent)',
-                  color: 'var(--shell-panelText)',
-                  backdropFilter: 'blur(8px)',
-                  pointerEvents: 'auto',
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 10,
-                    width: 'min(480px, calc(100% - 32px))',
-                    maxHeight: '86%',
-                    overflowY: 'auto',
-                    padding: 16,
-                    borderRadius: 12,
-                    background: 'var(--shell-panelSurface)',
-                    border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
-                    boxShadow: '0 16px 40px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
-                  }}
-                >
-                  <div style={{ fontSize: 14, fontWeight: 700 }}>
-                    {effectiveSourceKind === 'standalone' ? '选择独立串流内容（显示器 / 窗口）' : '选择要串流的显示器或窗口'}
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--shell-panelMuted)' }}>
-                    {effectiveSourceKind === 'standalone'
-                      ? '默认推荐全屏桌面；选择任意显示器或应用窗口仅在当前面板独立渲染：'
-                      : '可加入正在串流的编码组，或勾选多个 App 合并为组合 / 独立起流：'}
-                  </div>
-                  {effectiveSourceKind !== 'standalone'
-                    ? renderActiveGroupsSection(snapshot.activeGroups, 'mac-active-encoder-groups')
-                    : null}
-                  {uniqueDisplays.length > 0 ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      {uniqueDisplays.map((display) => {
-                        const showFloatBtn = Boolean(
-                          onOpenTargetInFloatingPortal
-                          && !isFloatingWindow
-                          && resolveTouchStreamLaunchPolicy(
-                            isTouchScreenHostOrTarget({
-                              hostCapabilities: hostEndpoint?.hostCapabilities,
-                              target: display,
-                            }),
-                          ).showFloatingOption,
-                        );
-                        return (
-                          <div key={display.streamTargetId} style={{ display: 'flex', gap: 6 }}>
+                      <div style={{ fontSize: 14, fontWeight: 700 }}>
+                        {effectiveSourceKind === 'standalone' ? '选择独立串流内容（显示器 / 窗口）' : '选择要串流的显示器或窗口'}
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--shell-panelMuted)' }}>
+                        {effectiveSourceKind === 'standalone'
+                          ? '默认推荐全屏桌面；选择任意显示器或应用窗口仅在当前面板独立渲染：'
+                          : '可加入正在串流的编码组，或勾选多个 App 合并为组合 / 独立起流：'}
+                      </div>
+                      {effectiveSourceKind !== 'standalone'
+                        ? renderActiveGroupsSection(snapshot.activeGroups, 'mac-active-encoder-groups')
+                        : null}
+                      {uniqueDisplays.length > 0 ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          {uniqueDisplays.map((display) => (
                             <button
+                              key={display.streamTargetId}
                               type="button"
-                              className={showFloatBtn ? 'mac-secondary-button' : 'mac-primary-button'}
-                              style={{ flex: 1, textAlign: 'left', padding: '7px 10px', fontSize: 12 }}
+                              className="mac-primary-button"
+                              style={{ width: '100%', textAlign: 'left', padding: '7px 10px', fontSize: 12 }}
                               onClick={() => {
                                 clientRef.current?.setStreamSourceKind('fullscreen');
                                 onRemoteStreamTargetChangeRef.current?.(
@@ -4149,384 +3986,541 @@ return (stopStatusText) ? (() => {
                             >
                               全屏桌面 · {display.videoTarget.title}
                             </button>
-                            {showFloatBtn ? (
+                          ))}
+                        </div>
+                      ) : null}
+                      {!isFloatingWindow && onLaunchTargetInFloatingWindow ? (
+                        <div
+                          data-testid="mac-picker-launch-mode-bar"
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            padding: '6px 8px',
+                            borderRadius: 8,
+                            background: 'var(--shell-panelBg)',
+                            border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 26%, transparent)',
+                          }}
+                        >
+                          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelText)' }}>
+                            虚拟屏 / 应用串流方式
+                          </span>
+                          <div style={{ display: 'inline-flex', gap: 4 }}>
+                            <button
+                              type="button"
+                              data-testid="mac-picker-launch-mode-tab"
+                              className={virtualAppLaunchSurface === 'tab' ? 'mac-primary-button' : 'mac-secondary-button'}
+                              aria-pressed={virtualAppLaunchSurface === 'tab'}
+                              style={{ fontSize: 11, minHeight: 24, padding: '2px 8px' }}
+                              onClick={() => setLaunchSurface('tab')}
+                            >
+                              当前标签页
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="mac-picker-launch-mode-floating"
+                              className={virtualAppLaunchSurface === 'floating' ? 'mac-primary-button' : 'mac-secondary-button'}
+                              aria-pressed={virtualAppLaunchSurface === 'floating'}
+                              style={{ fontSize: 11, minHeight: 24, padding: '2px 8px' }}
+                              onClick={() => setLaunchSurface('floating')}
+                            >
+                              独立浮窗串流
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
+                      {virtualDisplayTemplate && hostVirtualDisplayPresets.length > 0 ? (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                          {hostVirtualDisplayPresets.slice(0, 4).map((preset) => (
+                            <button
+                              key={`${preset.width}x${preset.height}`}
+                              type="button"
+                              data-testid={`mac-picker-virtual-${preset.width}x${preset.height}`}
+                              className="mac-secondary-button"
+                              style={{ fontSize: 11, padding: '4px 8px' }}
+                              onClick={() => {
+                                const w = preset.width;
+                                const h = preset.height;
+                                writeSavedVirtualDisplayDimensions(w, h);
+                                const sized = buildSizedVirtualDisplayTarget(virtualDisplayTemplate, w, h, null);
+                                launchInFloatingSurface
+                                  ? onLaunchTargetInFloatingWindow?.({
+                                      target: sized,
+                                      title: sized.videoTarget.title || `虚拟屏 ${w}×${h}`,
+                                      contentWidth: Math.round(w),
+                                      contentHeight: Math.round(h),
+                                      aspectRatio: w / Math.max(1, h),
+                                      sourceKind: 'standalone',
+                                    })
+                                  : (() => {
+                                      clientRef.current?.setStreamSourceKind('fullscreen');
+                                      onRemoteStreamTargetChangeRef.current?.(
+                                        buildRemoteTargetChangeInfo(sized, [sized], 'standalone', 'fullscreen'),
+                                      );
+                                      dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
+                                      lastTiledSigRef.current = '';
+                                      onTiledSlotsChangeRef.current?.([]);
+                                      clientRef.current?.startStream(sized, { width: w, height: h }, { selectedTargets: [], fullscreenApp: false, manualConnect: true });
+                                    })();
+                              }}
+                            >
+                              虚拟屏 {preset.width}×{preset.height}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                      {selectableWindows.length > 0 ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
+                            全部应用窗口 ({selectableWindows.length})
+                          </div>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 5, maxHeight: 280, overflowY: 'auto', paddingRight: 2 }}>
+                            {selectableWindows.map((win) => {
+                              const winLabel = win.videoTarget.ownerName || win.videoTarget.title || win.streamTargetId;
+                              const winSubTitle = win.videoTarget.title && win.videoTarget.title !== winLabel ? win.videoTarget.title : '';
+                              const checked = pickerCardSelectedIds.includes(win.streamTargetId);
+                              const activeStatus = resolveTargetActiveGroupStatus(win.streamTargetId, snapshot.activeGroups);
+                              return (
+                                <div
+                                  key={win.streamTargetId}
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: 6,
+                                    padding: '4px 8px',
+                                    borderRadius: 7,
+                                    border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)',
+                                    background: checked ? 'var(--shell-panelActive)' : 'var(--shell-panelBg)',
+                                  }}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    aria-label={`勾选 ${winLabel}${winSubTitle ? ` ${winSubTitle}` : ''}`}
+                                    onChange={() => {
+                                      setPickerCardSelectedIds((prev) => (
+                                        prev.includes(win.streamTargetId)
+                                          ? prev.filter((id) => id !== win.streamTargetId)
+                                          : [...prev, win.streamTargetId].slice(0, 8)
+                                      ));
+                                    }}
+                                    style={{ cursor: 'pointer', flexShrink: 0 }}
+                                  />
+                                  <button
+                                    type="button"
+                                    className="mac-secondary-button"
+                                    style={{
+                                      flex: 1,
+                                      minWidth: 0,
+                                      textAlign: 'left',
+                                      padding: '4px 6px',
+                                      fontSize: 12,
+                                      background: 'transparent',
+                                      border: 'none',
+                                      justifyContent: 'space-between',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: 6,
+                                    }}
+                                    onClick={() => {
+    const surface = getSurfaceSize();
+    const isAutoBrowser = win.videoTarget.windowId === 'browser:auto';
+    const winDims = resolveTargetLogicalDims(win);
+    const launchFloatingApp = () => {
+      onLaunchTargetInFloatingWindow?.({
+        target: win,
+        selectedTargets: [win],
+        title: winLabel,
+        contentWidth: winDims.width,
+        contentHeight: winDims.height,
+        aspectRatio: winDims.width / Math.max(1, winDims.height),
+        sourceKind: 'standalone',
+      });
+    };
+    const launchFloatingAutoBrowser = () => {
+      const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
+        ? Math.min(2, Math.max(1, window.devicePixelRatio))
+        : 1;
+      const rawW = Math.max(320, Math.round(Math.max(surface.width, 320) * dpr));
+      const rawH = Math.max(320, Math.round(Math.max(surface.height, 320) * dpr));
+      const longSide = Math.max(rawW, rawH);
+      const scale = longSide > 1280 ? 1280 / longSide : 1;
+      const w = Math.max(320, Math.round(rawW * scale)) & ~1;
+      const h = Math.max(320, Math.round(rawH * scale)) & ~1;
+      const sized = buildSizedVirtualDisplayTarget(virtualDisplayTemplate!, w, h, win);
+      onLaunchTargetInFloatingWindow?.({
+        target: sized,
+        selectedTargets: [win],
+        title: sized.videoTarget.title || winLabel,
+        contentWidth: w,
+        contentHeight: h,
+        aspectRatio: w / Math.max(1, h),
+        sourceKind: 'standalone',
+      });
+    };
+    if ((launchInFloatingSurface && isAutoBrowser && virtualDisplayTemplate)) {
+      launchFloatingAutoBrowser();
+      return;
+    }
+    if ((launchInFloatingSurface)) {
+      launchFloatingApp();
+      return;
+    }
+        if ((isAutoBrowser && virtualDisplayTemplate)) {
+      const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
+        ? Math.min(2, Math.max(1, window.devicePixelRatio))
+        : 1;
+      const rawW = Math.max(320, Math.round(Math.max(surface.width, 320) * dpr));
+      const rawH = Math.max(320, Math.round(Math.max(surface.height, 320) * dpr));
+      const longSide = Math.max(rawW, rawH);
+      const scale = longSide > 1280 ? 1280 / longSide : 1;
+      const w = Math.max(320, Math.round(rawW * scale)) & ~1;
+      const h = Math.max(320, Math.round(rawH * scale)) & ~1;
+      const sized = buildSizedVirtualDisplayTarget(virtualDisplayTemplate, w, h, win);
+      clientRef.current?.setStreamSourceKind('standalone');
+      onRemoteStreamTargetChangeRef.current?.(
+        buildRemoteTargetChangeInfo(sized, [sized], 'standalone', 'standalone'),
+      );
+      clientRef.current?.startStream(sized, { width: w, height: h }, { selectedTargets: [win], fullscreenApp: false, manualConnect: true });
+      return;
+    }
+    if ((effectiveSourceKind === 'standalone')) {
+      clientRef.current?.setStreamSourceKind('standalone');
+      onRemoteStreamTargetChangeRef.current?.(
+        buildRemoteTargetChangeInfo(win, [win], 'standalone', 'standalone'),
+      );
+      clientRef.current?.selectStreamTargets([win], surface);
+      return;
+    }
+    if ((activeStatus.kind === 'app-group' && activeStatus.group && !activeStatus.group.suggested)) {
+      dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
+      clientRef.current?.joinActiveGroup(activeStatus.group, win.streamTargetId, surface);
+      return;
+    }
+    clientRef.current?.selectStreamTargets([win], surface);
+    }}
+                                  >
+                                    <span style={{ minWidth: 0, flex: 1 }}>
+                                      <span style={{ display: 'block', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                        {winLabel}
+                                      </span>
+                                      {winSubTitle ? (
+                                        <span style={{ display: 'block', fontSize: 10, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                          {winSubTitle}
+                                        </span>
+                                      ) : null}
+                                    </span>
+                                    {activeStatus.label ? (
+                                      <span style={{ fontSize: 10, padding: '1px 5px', borderRadius: 4, background: 'rgba(16, 185, 129, 0.18)', color: '#6ee7b7', flexShrink: 0 }}>
+                                        {activeStatus.label}
+                                      </span>
+                                    ) : null}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="mac-secondary-button"
+                                    data-testid={`mac-picker-standalone-${win.streamTargetId}`}
+                                    title="单独起一路独立串流"
+                                    style={{ fontSize: 10, padding: '3px 7px', flexShrink: 0 }}
+                                    onClick={() => {
+                                      const winDims = resolveTargetLogicalDims(win);
+                                      launchInFloatingSurface
+                                        ? onLaunchTargetInFloatingWindow?.({
+                                            target: win,
+                                            selectedTargets: [win],
+                                            title: winLabel,
+                                            contentWidth: winDims.width,
+                                            contentHeight: winDims.height,
+                                            aspectRatio: winDims.width / Math.max(1, winDims.height),
+                                            sourceKind: 'standalone',
+                                          })
+                                        : (() => {
+                                            onRemoteStreamTargetChangeRef.current?.(
+                                              buildRemoteTargetChangeInfo(win, [win], 'standalone'),
+                                            );
+                                            clientRef.current?.selectStreamTargets([win], getSurfaceSize());
+                                          })();
+                                    }}
+                                  >
+                                    独立流
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                          {pickedWindows.length > 0 ? (
+                            <div style={{ display: 'flex', gap: 6, paddingTop: 4 }}>
                               <button
                                 type="button"
                                 className="mac-primary-button"
-                                data-testid={`mac-stage-target-floating-${display.streamTargetId}`}
-                                style={{ flexShrink: 0, padding: '7px 10px', fontSize: 12 }}
-                                onClick={() => onOpenTargetInFloatingPortal?.(display)}
+                                data-testid="mac-picker-start-group"
+                                style={{ flex: 1, fontSize: 11, padding: '6px 8px' }}
+                                onClick={() => {
+                                  const first = pickedWindows[0]!;
+                                  const firstDims = resolveTargetLogicalDims(first);
+                                  setPickerCardSelectedIds([]);
+                                  launchInFloatingSurface
+                                    ? onLaunchTargetInFloatingWindow?.({
+                                        target: first,
+                                        selectedTargets: pickedWindows,
+                                        title: pickedWindows.length > 1
+                                          ? `App 组合 (${pickedWindows.length})`
+                                          : (first.videoTarget.ownerName || first.videoTarget.title || first.streamTargetId),
+                                        contentWidth: firstDims.width,
+                                        contentHeight: firstDims.height,
+                                        aspectRatio: firstDims.width / Math.max(1, firstDims.height),
+                                        sourceKind: pickedWindows.length > 1 ? 'group' : 'standalone',
+                                      })
+                                    : (() => {
+                                        dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
+                                        clientRef.current?.selectStreamTargets(pickedWindows, getSurfaceSize());
+                                      })();
+                                }}
                               >
-                                悬浮窗打开
+                                {pickedWindows.length > 1 ? `合并为 App 组合 (${pickedWindows.length})` : `串流所选窗口 (${pickedWindows.length})`}
                               </button>
-                            ) : null}
+                              <button
+                                type="button"
+                                className="mac-secondary-button"
+                                data-testid="mac-picker-start-standalone"
+                                style={{ fontSize: 11, padding: '6px 8px' }}
+                                onClick={() => {
+    const first = pickedWindows[0]!;
+    setPickerCardSelectedIds([]);
+    if ((launchInFloatingSurface)) {
+      pickedWindows.forEach((w) => {
+        const wDims = resolveTargetLogicalDims(w);
+        onLaunchTargetInFloatingWindow?.({
+          target: w,
+          selectedTargets: [w],
+          title: w.videoTarget.ownerName || w.videoTarget.title || w.streamTargetId,
+          contentWidth: wDims.width,
+          contentHeight: wDims.height,
+          aspectRatio: wDims.width / Math.max(1, wDims.height),
+          sourceKind: 'standalone',
+        });
+      });
+      return;
+    }
+    dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
+        if ((pickedWindows.length > 1 && onOpenStandaloneAppPanels)) {
+      onOpenStandaloneAppPanels(pickedWindows.map((w) => ({
+        targetId: w.streamTargetId,
+        title: w.videoTarget.ownerName || w.videoTarget.title || w.streamTargetId,
+        appName: extractCanonicalAppName(w.videoTarget.ownerName || w.videoTarget.title, w.videoTarget.appBundleId) || undefined,
+        appBundleId: w.videoTarget.appBundleId || undefined,
+      })));
+      return;
+    }
+    onRemoteStreamTargetChangeRef.current?.(
+                                    buildRemoteTargetChangeInfo(first, [first], 'standalone'),
+                                  );
+    clientRef.current?.selectStreamTargets([first], getSurfaceSize());
+    }}
+                              >
+                                {pickedWindows.length > 1 ? `分别独立起流 (${pickedWindows.length})` : '独立起流'}
+                              </button>
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+                      <div style={{ display: 'flex', gap: 8, paddingTop: 4 }}>
+                        <button
+                          type="button"
+                          className="mac-secondary-button"
+                          style={{ flex: 1, fontSize: 12 }}
+                          onClick={openAppPicker}
+                        >
+                          打开来源列表
+                        </button>
+                        <button
+                          type="button"
+                          className="mac-secondary-button"
+                          style={{ fontSize: 12 }}
+                          onClick={() => clientRef.current?.requestTargets()}
+                        >
+                          刷新目标列表
+                        </button>
+                        {onSwitchHost ? (
+                          <button
+                            type="button"
+                            className="mac-secondary-button"
+                            data-testid="mac-stream-switch-host-button"
+                            style={{ fontSize: 12 }}
+                            onClick={() => {
+                              clientRef.current?.stopStream();
+                              onSwitchHost();
+                            }}
+                          >
+                            切换主机
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                );
+  }
+  if ((snapshot.networkPriorityPrompt)) return <div
+                  data-testid="mac-network-priority-prompt"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  style={{
+                    position: 'absolute',
+                    top: 16,
+                    left: '50%',
+                    transform: 'translateX(-50%)',
+                    zIndex: 40,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                    padding: '10px 14px',
+                    borderRadius: 10,
+                    border: '1px solid rgba(56, 189, 248, 0.45)',
+                    background: 'rgba(15, 23, 42, 0.92)',
+                    color: '#f8fafc',
+                    pointerEvents: 'auto',
+                    maxWidth: '90%',
+                  }}
+                >
+                  <div style={{ fontSize: 12 }}>
+                    {snapshot.networkPriorityPrompt.message}
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
+                    <button
+                      type="button"
+                      data-testid="mac-priority-choose-lan"
+                      className="mac-primary-button"
+                      onClick={() => {
+                        const rect = videoRef.current?.getBoundingClientRect();
+                        clientRef.current?.chooseEncoderNetworkPriority('lan', {
+                          width: Math.max(320, Math.round(rect?.width || window.innerWidth || 1280)),
+                          height: Math.max(240, Math.round(rect?.height || window.innerHeight || 720)),
+                        });
+                      }}
+                    >
+                      以局域网为主
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="mac-priority-choose-wan"
+                      className="mac-secondary-button"
+                      onClick={() => {
+                        const rect = videoRef.current?.getBoundingClientRect();
+                        clientRef.current?.chooseEncoderNetworkPriority('wan', {
+                          width: Math.max(320, Math.round(rect?.width || window.innerWidth || 1280)),
+                          height: Math.max(240, Math.round(rect?.height || window.innerHeight || 720)),
+                        });
+                      }}
+                    >
+                      以广域网为主
+                    </button>
+                  </div>
+                </div>;
+  if ((snapshot.reconnecting && snapshot.phase === 'streaming')) return <div
+                  data-testid="mac-reconnecting-corner-badge"
+                  style={{
+                    position: 'absolute',
+                    top: 12,
+                    right: 12,
+                    zIndex: 35,
+                    padding: '4px 10px',
+                    borderRadius: 999,
+                    fontSize: 12,
+                    background: 'rgba(15, 23, 42, 0.78)',
+                    color: '#fde68a',
+                    border: '1px solid rgba(251, 191, 36, 0.45)',
+                    pointerEvents: 'none',
+                  }}
+                >
+                  网络重连中…
+                </div>;
+  if ((!snapshot.hostUnlock?.required && !snapshot.encoderConflict && (snapshot.phase === 'streaming' || !recoveryOverlayReady))) return null;
+  return <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 10,
+                background: 'color-mix(in srgb, var(--shell-panelBg) 88%, transparent)',
+                color: 'var(--shell-panelText)',
+                backdropFilter: 'blur(8px)',
+                pointerEvents: 'auto',
+              }}
+            >
+              <div style={{ fontSize: 14, fontWeight: 600 }}>
+                {resolveMacStageRecoveryBanner(snapshot.phase, snapshot.error)}
+              </div>
+              {snapshot.encoderConflict ? (
+                <div
+                  data-testid="mac-encoder-conflict-card"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                    width: 340,
+                    maxWidth: '90%',
+                    padding: 12,
+                    borderRadius: 10,
+                    border: '1px solid rgba(148, 163, 184, 0.28)',
+                    background: 'rgba(15, 23, 42, 0.92)',
+                  }}
+                >
+                  <div style={{ fontSize: 12, color: '#cbd5e1' }}>
+                    {(snapshot.encoderConflict.activeGroups?.length ?? 0) > 0
+                      ? '当前组合存在冲突，是否选择已经支持的这个组合？点击“是”将切换并更新本地组合：'
+                      : `主机当前硬件编码器已达上限 (${snapshot.encoderConflict.maxEncoders})，请选择需要释放的活动串流后继续：`}
+                  </div>
+                  {(snapshot.encoderConflict.activeGroups?.length ?? 0) > 0 ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 200, overflowY: 'auto' }}>
+                      {orderSupportedGroupsForPrompt(snapshot.encoderConflict.activeGroups ?? []).map((group) => {
+                        const memberNames = formatSupportedGroupMembers(group);
+                        const meta = group.suggested
+                          ? '主机支持组合'
+                          : `${group.width}x${group.height}${group.subscriberCount > 0 ? ` · ${group.subscriberCount} 端共享` : ''}`;
+                        return (
+                          <div
+                            key={group.groupId}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 8,
+                              padding: '6px 8px',
+                              borderRadius: 6,
+                              background: 'rgba(14, 116, 144, 0.22)',
+                              border: '1px solid rgba(56, 189, 248, 0.4)',
+                            }}
+                          >
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {group.kind === 'display' ? '全屏桌面' : group.title}
+                              </div>
+                              <div style={{ fontSize: 11, color: '#bae6fd', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {`${meta}${memberNames ? ` · ${memberNames}` : ''}`}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              className="mac-primary-button"
+                              data-testid={`mac-accept-group-${group.groupId}`}
+                              onClick={() => clientRef.current?.acceptSupportedGroupConflict(group, getSurfaceSize())}
+                            >
+                              是
+                            </button>
                           </div>
                         );
                       })}
                     </div>
                   ) : null}
-                  {virtualDisplayTemplate && hostVirtualDisplayPresets.length > 0 ? (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                      {hostVirtualDisplayPresets.slice(0, 4).map((preset) => (
-                        <button
-                          key={`${preset.width}x${preset.height}`}
-                          type="button"
-                          className="mac-secondary-button"
-                          style={{ fontSize: 11, padding: '4px 8px' }}
-                          onClick={() => {
-                            const w = preset.width;
-                            const h = preset.height;
-                            writeSavedVirtualDisplayDimensions(w, h);
-                            const sized = buildSizedVirtualDisplayTarget(virtualDisplayTemplate, w, h, null);
-                            clientRef.current?.setStreamSourceKind('fullscreen');
-                            onRemoteStreamTargetChangeRef.current?.(
-                              buildRemoteTargetChangeInfo(sized, [sized], 'standalone', 'fullscreen'),
-                            );
-                            dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
-                            lastTiledSigRef.current = '';
-                            onTiledSlotsChangeRef.current?.([]);
-                            clientRef.current?.startStream(sized, { width: w, height: h }, { selectedTargets: [], fullscreenApp: false, manualConnect: true });
-                          }}
-                        >
-                          虚拟屏 {preset.width}×{preset.height}
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
-                  {selectableWindows.length > 0 ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                      <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
-                        全部应用窗口 ({selectableWindows.length})
-                      </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 5, maxHeight: 280, overflowY: 'auto', paddingRight: 2 }}>
-                        {selectableWindows.map((win) => {
-                          const winLabel = win.videoTarget.ownerName || win.videoTarget.title || win.streamTargetId;
-                          const winSubTitle = win.videoTarget.title && win.videoTarget.title !== winLabel ? win.videoTarget.title : '';
-                          const checked = pickerCardSelectedIds.includes(win.streamTargetId);
-                          const activeStatus = resolveTargetActiveGroupStatus(win.streamTargetId, snapshot.activeGroups);
-                          return (
-                            <div
-                              key={win.streamTargetId}
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 6,
-                                padding: '4px 8px',
-                                borderRadius: 7,
-                                border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)',
-                                background: checked ? 'var(--shell-panelActive)' : 'var(--shell-panelBg)',
-                              }}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                aria-label={`勾选 ${winLabel}${winSubTitle ? ` ${winSubTitle}` : ''}`}
-                                onChange={() => {
-                                  setPickerCardSelectedIds((prev) => (
-                                    prev.includes(win.streamTargetId)
-                                      ? prev.filter((id) => id !== win.streamTargetId)
-                                      : [...prev, win.streamTargetId].slice(0, 8)
-                                  ));
-                                }}
-                                style={{ cursor: 'pointer', flexShrink: 0 }}
-                              />
-                              <button
-                                type="button"
-                                className="mac-secondary-button"
-                                style={{
-                                  flex: 1,
-                                  minWidth: 0,
-                                  textAlign: 'left',
-                                  padding: '4px 6px',
-                                  fontSize: 12,
-                                  background: 'transparent',
-                                  border: 'none',
-                                  justifyContent: 'space-between',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  gap: 6,
-                                }}
-                                onClick={() => {
-const surface = getSurfaceSize();
-const isAutoBrowser = win.videoTarget.windowId === 'browser:auto';
-return (isAutoBrowser && virtualDisplayTemplate) ? (() => {
-                                    const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
-                                      ? Math.min(2, Math.max(1, window.devicePixelRatio))
-                                      : 1;
-                                    const rawW = Math.max(320, Math.round(Math.max(surface.width, 320) * dpr));
-                                    const rawH = Math.max(320, Math.round(Math.max(surface.height, 320) * dpr));
-                                    const longSide = Math.max(rawW, rawH);
-                                    const scale = longSide > 1280 ? 1280 / longSide : 1;
-                                    const w = Math.max(320, Math.round(rawW * scale)) & ~1;
-                                    const h = Math.max(320, Math.round(rawH * scale)) & ~1;
-                                    const sized = buildSizedVirtualDisplayTarget(virtualDisplayTemplate, w, h, win);
-                                    clientRef.current?.setStreamSourceKind('standalone');
-                                    onRemoteStreamTargetChangeRef.current?.(
-                                      buildRemoteTargetChangeInfo(sized, [sized], 'standalone', 'standalone'),
-                                    );
-                                    clientRef.current?.startStream(sized, { width: w, height: h }, { selectedTargets: [win], fullscreenApp: false, manualConnect: true });
-                                    return;
-                                  })() : (effectiveSourceKind === 'standalone') ? (() => {
-                                    clientRef.current?.setStreamSourceKind('standalone');
-                                    onRemoteStreamTargetChangeRef.current?.(
-                                      buildRemoteTargetChangeInfo(win, [win], 'standalone', 'standalone'),
-                                    );
-                                    clientRef.current?.selectStreamTargets([win], surface);
-                                    return;
-                                  })() : (activeStatus.kind === 'app-group' && activeStatus.group && !activeStatus.group.suggested) ? (() => {
-                                    dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
-                                    clientRef.current?.joinActiveGroup(activeStatus.group, win.streamTargetId, surface);
-                                    return;
-                                  })() : (() => {
-clientRef.current?.selectStreamTargets([win], surface);
-})();
-}}
-                              >
-                                <span style={{ minWidth: 0, flex: 1 }}>
-                                  <span style={{ display: 'block', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                    {winLabel}
-                                  </span>
-                                  {winSubTitle ? (
-                                    <span style={{ display: 'block', fontSize: 10, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                      {winSubTitle}
-                                    </span>
-                                  ) : null}
-                                </span>
-                                {activeStatus.label ? (
-                                  <span style={{ fontSize: 10, padding: '1px 5px', borderRadius: 4, background: 'rgba(16, 185, 129, 0.18)', color: '#6ee7b7', flexShrink: 0 }}>
-                                    {activeStatus.label}
-                                  </span>
-                                ) : null}
-                              </button>
-                              <button
-                                type="button"
-                                className="mac-secondary-button"
-                                data-testid={`mac-picker-standalone-${win.streamTargetId}`}
-                                title="单独起一路独立串流"
-                                style={{ fontSize: 10, padding: '3px 7px', flexShrink: 0 }}
-                                onClick={() => {
-                                  onRemoteStreamTargetChangeRef.current?.(
-                                    buildRemoteTargetChangeInfo(win, [win], 'standalone'),
-                                  );
-                                  clientRef.current?.selectStreamTargets([win], getSurfaceSize());
-                                }}
-                              >
-                                独立流
-                              </button>
-                            </div>
-                          );
-                        })}
-                      </div>
-                      {pickedWindows.length > 0 ? (
-                        <div style={{ display: 'flex', gap: 6, paddingTop: 4 }}>
-                          <button
-                            type="button"
-                            className="mac-primary-button"
-                            data-testid="mac-picker-start-group"
-                            style={{ flex: 1, fontSize: 11, padding: '6px 8px' }}
-                            onClick={() => {
-                              setPickerCardSelectedIds([]);
-                              dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
-                              clientRef.current?.selectStreamTargets(pickedWindows, getSurfaceSize());
-                            }}
-                          >
-                            {pickedWindows.length > 1 ? `合并为 App 组合 (${pickedWindows.length})` : `串流所选窗口 (${pickedWindows.length})`}
-                          </button>
-                          <button
-                            type="button"
-                            className="mac-secondary-button"
-                            data-testid="mac-picker-start-standalone"
-                            style={{ fontSize: 11, padding: '6px 8px' }}
-                            onClick={() => {
-setPickerCardSelectedIds([]);
-dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
-return (pickedWindows.length > 1 && onOpenStandaloneAppPanels) ? (() => {
-                                onOpenStandaloneAppPanels(pickedWindows.map((w) => ({
-                                  targetId: w.streamTargetId,
-                                  title: w.videoTarget.ownerName || w.videoTarget.title || w.streamTargetId,
-                                  appName: extractCanonicalAppName(w.videoTarget.ownerName || w.videoTarget.title, w.videoTarget.appBundleId) || undefined,
-                                  appBundleId: w.videoTarget.appBundleId || undefined,
-                                })));
-                                return;
-                              })() : (() => {
-onRemoteStreamTargetChangeRef.current?.(
-                                buildRemoteTargetChangeInfo(pickedWindows[0]!, [pickedWindows[0]!], 'standalone'),
-                              );
-clientRef.current?.selectStreamTargets([pickedWindows[0]!], getSurfaceSize());
-})();
-}}
-                          >
-                            {pickedWindows.length > 1 ? `分别独立起流 (${pickedWindows.length})` : '独立起流'}
-                          </button>
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : null}
-                  <div style={{ display: 'flex', gap: 8, paddingTop: 4 }}>
-                    <button
-                      type="button"
-                      className="mac-secondary-button"
-                      style={{ flex: 1, fontSize: 12 }}
-                      onClick={openAppPicker}
-                    >
-                      打开来源列表
-                    </button>
-                    <button
-                      type="button"
-                      className="mac-secondary-button"
-                      style={{ fontSize: 12 }}
-                      onClick={() => clientRef.current?.requestTargets()}
-                    >
-                      刷新目标列表
-                    </button>
-                    {onSwitchHost ? (
-                      <button
-                        type="button"
-                        className="mac-secondary-button"
-                        data-testid="mac-stream-switch-host-button"
-                        style={{ fontSize: 12 }}
-                        onClick={() => {
-                          clientRef.current?.stopStream();
-                          onSwitchHost();
-                        }}
-                      >
-                        切换主机
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-            );
-          })() : (snapshot.networkPriorityPrompt) ? (() => {
-            return (
-              <div
-                data-testid="mac-network-priority-prompt"
-                onPointerDown={(e) => e.stopPropagation()}
-                style={{
-                  position: 'absolute',
-                  top: 16,
-                  left: '50%',
-                  transform: 'translateX(-50%)',
-                  zIndex: 40,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                  padding: '10px 14px',
-                  borderRadius: 10,
-                  border: '1px solid rgba(56, 189, 248, 0.45)',
-                  background: 'rgba(15, 23, 42, 0.92)',
-                  color: '#f8fafc',
-                  pointerEvents: 'auto',
-                  maxWidth: '90%',
-                }}
-              >
-                <div style={{ fontSize: 12 }}>
-                  {snapshot.networkPriorityPrompt.message}
-                </div>
-                <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
-                  <button
-                    type="button"
-                    data-testid="mac-priority-choose-lan"
-                    className="mac-primary-button"
-                    onClick={() => {
-                      const rect = videoRef.current?.getBoundingClientRect();
-                      clientRef.current?.chooseEncoderNetworkPriority('lan', {
-                        width: Math.max(320, Math.round(rect?.width || window.innerWidth || 1280)),
-                        height: Math.max(240, Math.round(rect?.height || window.innerHeight || 720)),
-                      });
-                    }}
-                  >
-                    以局域网为主
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="mac-priority-choose-wan"
-                    className="mac-secondary-button"
-                    onClick={() => {
-                      const rect = videoRef.current?.getBoundingClientRect();
-                      clientRef.current?.chooseEncoderNetworkPriority('wan', {
-                        width: Math.max(320, Math.round(rect?.width || window.innerWidth || 1280)),
-                        height: Math.max(240, Math.round(rect?.height || window.innerHeight || 720)),
-                      });
-                    }}
-                  >
-                    以广域网为主
-                  </button>
-                </div>
-              </div>
-            );
-          })() : (snapshot.reconnecting && snapshot.phase === 'streaming') ? (() => {
-            return (
-              <div
-                data-testid="mac-reconnecting-corner-badge"
-                style={{
-                  position: 'absolute',
-                  top: 12,
-                  right: 12,
-                  zIndex: 35,
-                  padding: '4px 10px',
-                  borderRadius: 999,
-                  fontSize: 12,
-                  background: 'rgba(15, 23, 42, 0.78)',
-                  color: '#fde68a',
-                  border: '1px solid rgba(251, 191, 36, 0.45)',
-                  pointerEvents: 'none',
-                }}
-              >
-                网络重连中…
-              </div>
-            );
-          })() : (!snapshot.hostUnlock?.required && !snapshot.encoderConflict && (snapshot.phase === 'streaming' || !recoveryOverlayReady)) ? (() => { return null; })() : (() => {
-return (
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 10,
-              background: 'color-mix(in srgb, var(--shell-panelBg) 88%, transparent)',
-              color: 'var(--shell-panelText)',
-              backdropFilter: 'blur(8px)',
-              pointerEvents: 'auto',
-            }}
-          >
-            <div style={{ fontSize: 14, fontWeight: 600 }}>
-              {resolveMacStageRecoveryBanner(snapshot.phase, snapshot.error)}
-            </div>
-            {snapshot.encoderConflict ? (
-              <div
-                data-testid="mac-encoder-conflict-card"
-                onPointerDown={(e) => e.stopPropagation()}
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                  width: 340,
-                  maxWidth: '90%',
-                  padding: 12,
-                  borderRadius: 10,
-                  border: '1px solid rgba(148, 163, 184, 0.28)',
-                  background: 'rgba(15, 23, 42, 0.92)',
-                }}
-              >
-                <div style={{ fontSize: 12, color: '#cbd5e1' }}>
-                  {(snapshot.encoderConflict.activeGroups?.length ?? 0) > 0
-                    ? '当前组合存在冲突，是否选择已经支持的这个组合？点击“是”将切换并更新本地组合：'
-                    : `主机当前硬件编码器已达上限 (${snapshot.encoderConflict.maxEncoders})，请选择需要释放的活动串流后继续：`}
-                </div>
-                {(snapshot.encoderConflict.activeGroups?.length ?? 0) > 0 ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 200, overflowY: 'auto' }}>
-                    {orderSupportedGroupsForPrompt(snapshot.encoderConflict.activeGroups ?? []).map((group) => {
-                      const memberNames = formatSupportedGroupMembers(group);
-                      const meta = group.suggested
-                        ? '主机支持组合'
-                        : `${group.width}x${group.height}${group.subscriberCount > 0 ? ` · ${group.subscriberCount} 端共享` : ''}`;
-                      return (
+                  {snapshot.encoderConflict.activeStreams.length > 0 ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 200, overflowY: 'auto' }}>
+                      {snapshot.encoderConflict.activeStreams.map((stream) => (
                         <div
-                          key={group.groupId}
+                          key={stream.streamId}
                           style={{
                             display: 'flex',
                             alignItems: 'center',
@@ -4534,958 +4528,903 @@ return (
                             gap: 8,
                             padding: '6px 8px',
                             borderRadius: 6,
-                            background: 'rgba(14, 116, 144, 0.22)',
-                            border: '1px solid rgba(56, 189, 248, 0.4)',
+                            background: 'rgba(30, 41, 59, 0.9)',
+                            border: '1px solid rgba(148, 163, 184, 0.2)',
                           }}
                         >
                           <div style={{ minWidth: 0, flex: 1 }}>
                             <div style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {group.kind === 'display' ? '全屏桌面' : group.title}
+                              {stream.targetTitle || stream.targetId}
                             </div>
-                            <div style={{ fontSize: 11, color: '#bae6fd', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {`${meta}${memberNames ? ` · ${memberNames}` : ''}`}
+                            <div style={{ fontSize: 11, color: '#94a3b8' }}>
+                              {stream.width > 0 && stream.height > 0 ? `${stream.width}x${stream.height}` : (stream.isDesktop ? '桌面' : '窗口')}
+                              {stream.subscriberCount > 1 ? ` · ${stream.subscriberCount} 订阅` : ''}
                             </div>
                           </div>
                           <button
                             type="button"
                             className="mac-primary-button"
-                            data-testid={`mac-accept-group-${group.groupId}`}
-                            onClick={() => clientRef.current?.acceptSupportedGroupConflict(group, getSurfaceSize())}
+                            data-testid={`mac-evict-stream-${stream.streamId}`}
+                            onClick={() => clientRef.current?.resolveEncoderConflictByEvicting(stream.streamId, getSurfaceSize())}
                           >
-                            是
+                            释放并切换
                           </button>
                         </div>
-                      );
-                    })}
-                  </div>
-                ) : null}
-                {snapshot.encoderConflict.activeStreams.length > 0 ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 200, overflowY: 'auto' }}>
-                    {snapshot.encoderConflict.activeStreams.map((stream) => (
-                      <div
-                        key={stream.streamId}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 8,
-                          padding: '6px 8px',
-                          borderRadius: 6,
-                          background: 'rgba(30, 41, 59, 0.9)',
-                          border: '1px solid rgba(148, 163, 184, 0.2)',
-                        }}
-                      >
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {stream.targetTitle || stream.targetId}
-                          </div>
-                          <div style={{ fontSize: 11, color: '#94a3b8' }}>
-                            {stream.width > 0 && stream.height > 0 ? `${stream.width}x${stream.height}` : (stream.isDesktop ? '桌面' : '窗口')}
-                            {stream.subscriberCount > 1 ? ` · ${stream.subscriberCount} 订阅` : ''}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          className="mac-primary-button"
-                          data-testid={`mac-evict-stream-${stream.streamId}`}
-                          onClick={() => clientRef.current?.resolveEncoderConflictByEvicting(stream.streamId, getSurfaceSize())}
-                        >
-                          释放并切换
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                ) : (snapshot.encoderConflict.activeGroups?.length ?? 0) === 0 ? (
-                  <div style={{ fontSize: 12, color: '#94a3b8' }}>暂无可列出的活动串流，可尝试刷新或重试。</div>
-                ) : null}
-                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                  <button
-                    type="button"
-                    className="mac-secondary-button"
-                    data-testid="mac-encoder-conflict-dismiss"
-                    onClick={() => clientRef.current?.dismissEncoderConflict()}
-                  >
-                    取消
-                  </button>
-                </div>
-              </div>
-            ) : null}
-            {snapshot.hostUnlock?.required && snapshot.hostUnlock.supported ? (
-              <form
-                data-testid="mac-remote-unlock-card"
-                onPointerDown={(e) => e.stopPropagation()}
-                onKeyDown={(e) => e.stopPropagation()}
-                onKeyUp={(e) => e.stopPropagation()}
-                onSubmit={(e) => {
-e.preventDefault();
-const pw = unlockPassword;
-return (!pw.trim() && !snapshot.hostUnlock?.hasSavedCredential) ? (() => { return; })() : (() => {
-clientRef.current?.submitRemoteUnlock({
-                    ...(pw.trim() ? { password: pw } : {}),
-                    remember: unlockRemember,
-                    autoUnlock: unlockRemember,
-                  });
-})();
-}}
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                  width: 280,
-                  padding: 12,
-                  borderRadius: 10,
-                  border: '1px solid rgba(148, 163, 184, 0.28)',
-                  background: 'rgba(15, 23, 42, 0.88)',
-                }}
-              >
-                <div style={{ fontSize: 12, opacity: 0.82 }}>
-                  {snapshot.hostUnlock.username
-                    ? `Windows 账户：${snapshot.hostUnlock.username}`
-                    : '输入 Windows 登录密码进行远程解锁'}
-                </div>
-                <input
-                  type="password"
-                  data-testid="mac-remote-unlock-password"
-                  value={unlockPassword}
-                  onChange={(e) => setUnlockPassword(e.target.value)}
-                  placeholder={snapshot.hostUnlock.hasSavedCredential ? '已记住密码（可留空直接解锁）' : '输入 Windows 登录密码'}
-                  disabled={snapshot.hostUnlock.pending}
-                  style={{
-                    padding: '6px 8px',
-                    borderRadius: 6,
-                    border: '1px solid rgba(148, 163, 184, 0.35)',
-                    background: 'rgba(2, 6, 23, 0.8)',
-                    color: 'inherit',
-                  }}
-                />
-                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                  <input
-                    type="checkbox"
-                    data-testid="mac-remote-unlock-remember"
-                    checked={unlockRemember}
-                    onChange={(e) => setUnlockRemember(e.target.checked)}
-                    disabled={snapshot.hostUnlock.pending}
-                  />
-                  <span>记住密码并自动解锁</span>
-                </label>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button
-                    type="submit"
-                    className="mac-primary-button"
-                    data-testid="mac-remote-unlock-submit"
-                    disabled={snapshot.hostUnlock.pending || (!unlockPassword.trim() && !snapshot.hostUnlock.hasSavedCredential)}
-                    style={{ flex: 1 }}
-                  >
-                    {snapshot.hostUnlock.pending ? '正在解锁…' : '解锁 Windows'}
-                  </button>
-                  {snapshot.hostUnlock.hasSavedCredential ? (
+                      ))}
+                    </div>
+                  ) : (snapshot.encoderConflict.activeGroups?.length ?? 0) === 0 ? (
+                    <div style={{ fontSize: 12, color: '#94a3b8' }}>暂无可列出的活动串流，可尝试刷新或重试。</div>
+                  ) : null}
+                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                     <button
                       type="button"
                       className="mac-secondary-button"
-                      data-testid="mac-remote-unlock-clear"
-                      disabled={snapshot.hostUnlock.pending}
-                      onClick={() => clientRef.current?.submitRemoteUnlock({ clearSaved: true })}
+                      data-testid="mac-encoder-conflict-dismiss"
+                      onClick={() => clientRef.current?.dismissEncoderConflict()}
                     >
-                      清除已保存密码
+                      取消
                     </button>
-                  ) : null}
+                  </div>
                 </div>
-                {snapshot.hostUnlock.feedback ? (
-                  <div style={{ fontSize: 12, color: '#fca5a5' }}>{snapshot.hostUnlock.feedback}</div>
-                ) : null}
-              </form>
-            ) : null}
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                type="button"
-                className="mac-primary-button"
-                data-testid="mac-remote-window-retry-button"
-                onClick={() => clientRef.current?.forceReconnectNow(getSurfaceSize())}
-              >
-                立即重连
-              </button>
-              <button
-                type="button"
-                className="mac-secondary-button"
-                onClick={() => clientRef.current?.requestTargets()}
-              >
-                刷新目标列表
-              </button>
-              {onSwitchHost ? (
-                <button
-                  type="button"
-                  className="mac-secondary-button"
-                  data-testid="mac-stream-switch-host-button"
-                  onClick={() => {
-                    clientRef.current?.stopStream();
-                    onSwitchHost();
-                  }}
-                >
-                  切换主机
-                </button>
               ) : null}
-            </div>
-          </div>
-          );
-})();
-})()}
-        {stageLayout.showFloatingQuickBar ? renderQuickBar() : null}
-        {isAndroidTarget ? renderAndroidQuickBar() : null}
-        {/* Top-Right Corner: Stream Config (串流配置) driven by Host streamControl schema */}
-        {stageLayout.showCornerStreamConfig ? (() => {
-          const matchedActiveGroup = snapshot.activeTarget
-            ? snapshot.activeGroups.find(
-              (g) => g.kind === 'app-group' && g.members.some((m) => m.targetId === snapshot.activeTarget!.streamTargetId),
-            ) ?? null
-            : null;
-          const isCombinedGroup = Boolean(
-            slotCrop
-            || effectiveTiledSlots.length > 1
-            || snapshot.selectedTargets.length > 1
-            || matchedActiveGroup,
-          );
-          const configSpec = resolveMacTopRightStreamConfigSpec(
-            isCombinedGroup ? 'combined-group' : 'single-stream',
-          );
-          const hostControlDescriptor = resolvedHostControl.descriptor;
-          const hostControlApplyTable: Readonly<Record<string, (rawValue: string) => void>> = {
-            atlasBandwidthStrategy: (rawValue) => {
-              const saved = writeAtlasBandwidthStrategy(rawValue as AtlasBandwidthStrategy);
-              const spec = resolveAtlasBandwidthStrategySpec(saved);
-              setAtlasStrategyState(saved);
-              writeAtlasPrimarySecondaryScaling(spec.primarySecondaryScaling);
-              void clientRef.current?.requestStageFontScale(
-                stageFontTier,
-                readStageFontTierConfig(),
-                spec.primarySecondaryScaling,
-                saved,
-              );
-            },
-            stageFontTier: (rawValue) => {
-              const tierId = rawValue as RemoteWindowStageFontTierId;
-              setStageFontTier(tierId);
-              writeSelectedStageFontTier(tierId);
-              const spec = resolveAtlasBandwidthStrategySpec(atlasStrategyState);
-              void clientRef.current?.requestStageFontScale(
-                tierId,
-                readStageFontTierConfig(),
-                spec.primarySecondaryScaling,
-                atlasStrategyState,
-              );
-            },
-            qualityPreset: (rawValue) => {
-              clientRef.current?.updateVideoOptions(
-                {
-                  qualityPreset: rawValue as RemoteWindowQualityPreset,
-                  maxBitrateBps: null,
-                  keyframeIntervalSec: null,
-                  preferredCodec: null,
-                },
-                getSurfaceSize(),
-              );
-            },
-            maxBitrateBps: (rawValue) => {
-              const val = Number(rawValue);
-              clientRef.current?.updateVideoOptions(
-                { maxBitrateBps: Number.isFinite(val) && val > 0 ? val : null },
-                getSurfaceSize(),
-              );
-            },
-            maxFrameRateFps: (rawValue) => {
-              const val = Number(rawValue);
-              ((Number.isFinite(val) && val > 0) ? (() => {
-                clientRef.current?.updateVideoOptions(
-                  { maxFrameRateFps: val as MacRemoteWindowFpsOption },
-                  getSurfaceSize(),
-                );
-              })() : undefined);
-            },
-            resolutionMode: (rawValue) => {
-              clientRef.current?.updateVideoOptions(
-                { resolutionMode: rawValue as RemoteWindowResolutionMode },
-                getSurfaceSize(),
-              );
-            },
-            preferredCodec: (rawValue) => {
-              clientRef.current?.updateVideoOptions(
-                { preferredCodec: rawValue === 'preset' ? null : (rawValue as MacRemoteWindowCodecOption) },
-                getSurfaceSize(),
-              );
-            },
-            keyframeIntervalSec: (rawValue) => {
-              const val = Number(rawValue);
-              clientRef.current?.updateVideoOptions(
-                { keyframeIntervalSec: Number.isFinite(val) && val > 0 ? val : null },
-                getSurfaceSize(),
-              );
-            },
-          };
-          const hostControlValueTable: Readonly<Record<string, () => string>> = {
-            atlasBandwidthStrategy: () => atlasStrategyState,
-            stageFontTier: () => stageFontTier,
-            qualityPreset: () => snapshot.qualityPreset,
-            maxBitrateBps: () => String(snapshot.maxBitrateBps ?? 0),
-            maxFrameRateFps: () => String(snapshot.maxFrameRateFps),
-            resolutionMode: () => snapshot.resolutionMode,
-            preferredCodec: () => snapshot.preferredCodec ?? 'preset',
-            keyframeIntervalSec: () => String(snapshot.keyframeIntervalSec ?? 0),
-          };
-          const applyHostControlField = (field: HostStreamControlField, rawValue: string) => {
-            hostControlApplyTable[field.key]?.(rawValue);
-          };
-          const readLiveFieldValue = (field: HostStreamControlField): string => {
-const reader = hostControlValueTable[field.key];
-return (reader) ? (() => { return reader(); })() : (() => {
-return field.currentValue === null || field.currentValue === undefined ? '' : String(field.currentValue);
-})();
-};
-          const cfgRect = activeCornerMenu === 'view' ? streamConfigBtnRef.current?.getBoundingClientRect() : null;
-          const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
-          const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-          const cfgWidth = 296;
-          const cfgFixedLeft = cfgRect ? Math.max(8, Math.min(cfgRect.right - cfgWidth, vw - cfgWidth - 8)) : undefined;
-          const cfgFixedTop = cfgRect ? Math.max(8, Math.min(cfgRect.bottom + 6, vh - 260)) : undefined;
-          const cfgMaxHeight = cfgFixedTop !== undefined ? Math.max(180, vh - cfgFixedTop - 12) : undefined;
-          return (
-            <div
-              className="mac-remote-stage-corner mac-remote-stage-corner--top-right"
-              data-mac-stage-popover-root="true"
-              data-testid="mac-stream-corner-top-right"
-              data-expand-direction="down"
-              role="group"
-              aria-label="串流配置"
-              onPointerDown={(e) => e.stopPropagation()}
-              onMouseDown={(e) => e.stopPropagation()}
-              onWheelCapture={(e) => e.stopPropagation()}
-            >
-              {isPanelAdjust ? (
-                <button
-                  type="button"
-                  className="mac-primary-button mac-remote-stage-corner-entry"
-                  onClick={() => dispatchSharedAppStreamModeAction(adjustKey, { type: 'EXIT_PANEL_ADJUST' })}
-                >
-                  完成调屏
-                </button>
-              ) : null}
-              {screenMode !== 'normal' ? (
-                <button
-                  type="button"
-                  className="mac-secondary-button mac-remote-stage-corner-entry"
-                  data-testid="mac-stream-exit-fullscreen"
-                  onClick={() => void toggleFullscreen()}
-                >退出全屏</button>
-              ) : null}
-              <button
-                ref={streamConfigBtnRef}
-                type="button"
-                className="mac-secondary-button mac-remote-stage-corner-entry"
-                data-mac-stage-popover-root="true"
-                data-testid="mac-stream-config-toggle"
-                aria-expanded={activeCornerMenu === 'view'}
-                aria-controls={activeCornerMenu === 'view' ? 'mac-stream-menu-config' : undefined}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleCornerMenu('view');
-                }}
-              >串流配置</button>
-              {activeCornerMenu === 'view' ? (
-                <div
-                  className="mac-remote-stage-menu"
-                  id="mac-stream-menu-config"
-                  data-mac-stage-popover-root="true"
-                  data-testid="mac-stream-menu-config"
-                  data-config-scope={configSpec.scope}
-                  role="region"
-                  aria-label="串流配置"
+              {snapshot.hostUnlock?.required && snapshot.hostUnlock.supported ? (
+                <form
+                  data-testid="mac-remote-unlock-card"
                   onPointerDown={(e) => e.stopPropagation()}
-                  onMouseDown={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => e.stopPropagation()}
+                  onKeyUp={(e) => e.stopPropagation()}
+                  onSubmit={(e) => {
+  e.preventDefault();
+  const pw = unlockPassword;
+    if ((!pw.trim() && !snapshot.hostUnlock?.hasSavedCredential)) return undefined;
+  clientRef.current?.submitRemoteUnlock({
+                      ...(pw.trim() ? { password: pw } : {}),
+                      remember: unlockRemember,
+                      autoUnlock: unlockRemember,
+                    });
+  }}
                   style={{
-                    ...(activeCornerPlan.popoverStyle ?? undefined),
-                    ...(cfgRect
-                      ? { position: 'fixed' as const, left: cfgFixedLeft, top: cfgFixedTop, right: 'auto', maxHeight: cfgMaxHeight, overflowY: 'auto' as const, zIndex: 1400 }
-                      : { zIndex: 1400 }),
-                    width: cfgWidth,
                     display: 'flex',
                     flexDirection: 'column',
                     gap: 8,
+                    width: 280,
+                    padding: 12,
+                    borderRadius: 10,
+                    border: '1px solid rgba(148, 163, 184, 0.28)',
+                    background: 'rgba(15, 23, 42, 0.88)',
                   }}
                 >
-                  <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13, fontWeight: 700, color: 'var(--shell-panelText)' }}>
-                    <span>{configSpec.heading}</span>
-                    <span
-                      data-testid="mac-stream-config-scope-badge"
-                      style={{
-                        fontSize: 11,
-                        fontWeight: 600,
-                        padding: '2px 8px',
-                        borderRadius: 999,
-                        background: configSpec.scope === 'combined-group'
-                          ? 'color-mix(in srgb, var(--shell-panelActive) 30%, transparent)'
-                          : 'color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)',
-                        color: 'var(--shell-panelText)',
-                      }}
-                    >
-                      {configSpec.scopeBadge}
-                    </span>
+                  <div style={{ fontSize: 12, opacity: 0.82 }}>
+                    {snapshot.hostUnlock.username
+                      ? `Windows 账户：${snapshot.hostUnlock.username}`
+                      : '输入 Windows 登录密码进行远程解锁'}
                   </div>
-
-                  {configSpec.showEditCurrentGroup ? (
-                    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 5, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 8 }}>
-                      <button
-                        type="button"
-                        className="mac-primary-button"
-                        data-testid="mac-stream-config-edit-group"
-                        style={{ width: '100%', fontSize: 12, minHeight: 30 }}
-                        onClick={() => {
-                          setActiveCornerMenu(null);
-                          ((matchedActiveGroup) ? (() => {
-                            openGroupEditor(matchedActiveGroup);
-                          })() : (() => {
-                            openAppPicker();
-                          })());
-                        }}
-                      >
-                        编辑当前组合
-                      </button>
-                      <div style={{ fontSize: 12, color: 'var(--shell-panelMuted)', lineHeight: 1.4 }}>
-                        {configSpec.editCurrentGroupHint}
-                      </div>
-                    </div>
-                  ) : null}
-
-                  {resolvedHostControl.status !== 'host-authoritative' || !hostControlDescriptor ? (
-                    <div
-                      data-testid="mac-stream-config-awaiting-host"
-                      style={{
-                        fontSize: 12,
-                        lineHeight: 1.45,
-                        color: 'var(--shell-panelMuted)',
-                        borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)',
-                        paddingTop: 8,
-                      }}
-                    >
-                      正在等待主机同步可配置项（请升级主机 daemon）
-                    </div>
-                  ) : (
-                    <>
-                      {configSpec.showBandwidthAxes && hostControlDescriptor.groupControls.length > 0 ? (
-                        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 8 }}>
-                          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--shell-panelMuted)' }}>主机组合配置</div>
-                          {hostControlDescriptor.groupControls.map((field) => {
-                            const current = readLiveFieldValue(field);
-                            return (
-                              <label
-                                key={field.key}
-                                style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}
-                              >
-                                <span style={{ fontSize: 12, color: 'var(--shell-panelMuted)' }}>{field.label}</span>
-                                <select
-                                  aria-label={field.label}
-                                  data-testid={`mac-host-control-${field.key}`}
-                                  value={current}
-                                  onChange={(e) => applyHostControlField(field, e.target.value)}
-                                  style={{ fontSize: 12, padding: '4px 8px', borderRadius: 6, background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)' }}
-                                >
-                                  {field.options.map((opt) => (
-                                    <option key={opt.value} value={opt.value} disabled={opt.disabled}>
-                                      {opt.label}
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-                            );
-                          })}
-                        </div>
-                      ) : null}
-
-                      {configSpec.showEncoderControls && hostControlDescriptor.streamControls.length > 0 ? (
-                        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 8 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: 'var(--shell-panelMuted)' }}>
-                            <span style={{ fontWeight: 700 }}>主机编码与画质参数</span>
-                            <span data-testid="mac-stream-config-encoder-notice">{configSpec.encoderScopeNotice}</span>
-                          </div>
-                          {hostControlDescriptor.streamControls.map((field) => {
-                            const current = readLiveFieldValue(field);
-                            return (
-                              <label
-                                key={field.key}
-                                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 12 }}
-                              >
-                                <span>{field.label}</span>
-                                <select
-                                  aria-label={field.label}
-                                  data-testid={`mac-host-control-${field.key}`}
-                                  value={current}
-                                  onChange={(e) => applyHostControlField(field, e.target.value)}
-                                  style={{ fontSize: 12, padding: '4px 8px', borderRadius: 6, background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)' }}
-                                >
-                                  {field.options.map((opt) => (
-                                    <option key={opt.value} value={opt.value} disabled={opt.disabled}>
-                                      {opt.label}
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-                            );
-                          })}
-                        </div>
-                      ) : null}
-                    </>
-                  )}
-
-                  <MacStreamPlaybackControls
-                    phase={snapshot.phase}
-                    streamId={snapshot.streamId}
-                    hasActiveTarget={Boolean(snapshot.activeTarget)}
-                    error={snapshot.error}
-                    onStopStream={() => clientRef.current?.stopStream()}
-                    onStartStream={() => {
-                      ((snapshot.activeTarget) ? (() => {
-                        clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true, manualConnect: true });
-                      })() : undefined);
+                  <input
+                    type="password"
+                    data-testid="mac-remote-unlock-password"
+                    value={unlockPassword}
+                    onChange={(e) => setUnlockPassword(e.target.value)}
+                    placeholder={snapshot.hostUnlock.hasSavedCredential ? '已记住密码（可留空直接解锁）' : '输入 Windows 登录密码'}
+                    disabled={snapshot.hostUnlock.pending}
+                    style={{
+                      padding: '6px 8px',
+                      borderRadius: 6,
+                      border: '1px solid rgba(148, 163, 184, 0.35)',
+                      background: 'rgba(2, 6, 23, 0.8)',
+                      color: 'inherit',
                     }}
                   />
-
-                  <div style={{ width: '100%', display: 'flex', gap: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 8 }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+                    <input
+                      type="checkbox"
+                      data-testid="mac-remote-unlock-remember"
+                      checked={unlockRemember}
+                      onChange={(e) => setUnlockRemember(e.target.checked)}
+                      disabled={snapshot.hostUnlock.pending}
+                    />
+                    <span>记住密码并自动解锁</span>
+                  </label>
+                  <div style={{ display: 'flex', gap: 8 }}>
                     <button
-                      type="button"
-                      className="mac-secondary-button"
-                      aria-label={screenMode !== 'normal' ? '退出全屏' : '全屏'}
-                      style={{ flex: 1, fontSize: 12, minHeight: 30 }}
-                      onClick={() => {
-                        void toggleFullscreen();
-                        setActiveCornerMenu(null);
-                      }}
-                    >{screenMode !== 'normal' ? '退出全屏' : '全屏'}</button>
-                    <button
-                      type="button"
-                      className="mac-secondary-button"
-                      aria-label="关闭串流标签"
-                      style={{ flex: 1, fontSize: 12, minHeight: 30 }}
-                      onClick={onClose}
-                    >关闭串流标签</button>
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          );
-        })() : null}
-
-        </div>
-        {/* Zero-Sidebar 4-Corner Micro-Capsules: Top-Left (源切), Bottom-Left (链路), Bottom-Right (输入与中转站) */}
-        {(stageLayout.showCornerSourceCapsule || stageLayout.showCornerLinkCapsule || stageLayout.showCornerInputCapsule) ? (
-        <MacRemoteRightUtilityRail
-          cornerLayout
-          hideTargetButton={embedded}
-          onOpenTransferHub={onOpenTransferHub}
-          activeSourceLabel={
-            slotCrop?.title
-            || snapshot.activeTarget?.videoTarget.ownerName
-            || snapshot.activeTarget?.videoTarget.title
-            || undefined
-          }
-          topLeftExtra={(() => {
-const showSameAppThumbs = snapshot.phase === 'streaming' && sameAppTiledSlots.length >= 2;
-const membershipAction = resolveMacPanelGroupMembershipAction({
-              isStreaming: snapshot.phase === 'streaming',
-              isAppWindow: Boolean(snapshot.activeTarget && !isDesktopDisplayTarget(snapshot.activeTarget)),
-              isInCombinedGroup: effectiveTiledSlots.length > 1 || Boolean(slotCrop),
-              hasDetachHandler: Boolean(onDetachPanelStandaloneApp),
-              hasRejoinHandler: Boolean(onRejoinPanelCombinedGroup),
-            });
-const showMembershipBtn = membershipAction.mode !== 'none' && Boolean(snapshot.activeTarget);
-return (!showSameAppThumbs && !showMembershipBtn) ? (() => { return null; })() : (() => {
-return (
-              <div
-                data-testid={showSameAppThumbs ? 'mac-same-app-window-thumbs' : 'mac-pane-detach-capsule'}
-                className="mac-corner-micro-capsule"
-              >
-                {showSameAppThumbs ? sameAppTiledSlots.map((slot, idx) => {
-                  const isSelected = slot.targetId === snapshot.activeTarget?.streamTargetId;
-                  const thumbUrl = sameAppThumbs[slot.targetId];
-                  return (
-                    <button
-                      key={slot.targetId}
-                      type="button"
-                      className="mac-secondary-button"
-                      data-testid={`mac-same-app-thumb-${idx}`}
-                      aria-label={`切至窗口: ${slot.title || `窗口 ${idx + 1}`}`}
-                      title={slot.title || `窗口 ${idx + 1}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const matched = snapshot.targets.find((t) => t.streamTargetId === slot.targetId)
-                          ?? (snapshot.activeTarget ? {
-                            ...snapshot.activeTarget,
-                            streamTargetId: slot.targetId,
-                            videoTarget: {
-                              ...snapshot.activeTarget.videoTarget,
-                              pid: slot.pid,
-                              windowId: String(slot.windowId),
-                              title: slot.title || `窗口 ${idx + 1}`,
-                            },
-                          } : null);
-                        ((matched) ? (() => {
-                          clientRef.current?.startStream(matched, getSurfaceSize(), { manualConnect: true });
-                        })() : undefined);
-                      }}
-                      style={{
-                        background: isSelected ? 'var(--shell-panelActive)' : undefined,
-                        color: isSelected ? 'var(--shell-panelActiveText)' : undefined,
-                        borderColor: isSelected ? 'currentColor' : undefined,
-                        maxWidth: 96,
-                      }}
+                      type="submit"
+                      className="mac-primary-button"
+                      data-testid="mac-remote-unlock-submit"
+                      disabled={snapshot.hostUnlock.pending || (!unlockPassword.trim() && !snapshot.hostUnlock.hasSavedCredential)}
+                      style={{ flex: 1 }}
                     >
-                      {thumbUrl ? (
-                        <img
-                          src={thumbUrl}
-                          alt=""
-                          style={{ width: 16, height: 11, objectFit: 'cover', borderRadius: 2, flexShrink: 0 }}
-                        />
-                      ) : null}
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {slot.title || `窗${idx + 1}`}
-                      </span>
+                      {snapshot.hostUnlock.pending ? '正在解锁…' : '解锁 Windows'}
                     </button>
-                  );
-                }) : null}
-                {membershipAction.mode === 'detach' && (slotCrop?.targetId || snapshot.activeTarget) && onDetachPanelStandaloneApp ? (
+                    {snapshot.hostUnlock.hasSavedCredential ? (
+                      <button
+                        type="button"
+                        className="mac-secondary-button"
+                        data-testid="mac-remote-unlock-clear"
+                        disabled={snapshot.hostUnlock.pending}
+                        onClick={() => clientRef.current?.submitRemoteUnlock({ clearSaved: true })}
+                      >
+                        清除已保存密码
+                      </button>
+                    ) : null}
+                  </div>
+                  {snapshot.hostUnlock.feedback ? (
+                    <div style={{ fontSize: 12, color: '#fca5a5' }}>{snapshot.hostUnlock.feedback}</div>
+                  ) : null}
+                </form>
+              ) : null}
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="mac-primary-button"
+                  data-testid="mac-remote-window-retry-button"
+                  onClick={() => clientRef.current?.forceReconnectNow(getSurfaceSize())}
+                >
+                  立即重连
+                </button>
+                <button
+                  type="button"
+                  className="mac-secondary-button"
+                  onClick={() => clientRef.current?.requestTargets()}
+                >
+                  刷新目标列表
+                </button>
+                {onSwitchHost ? (
                   <button
                     type="button"
                     className="mac-secondary-button"
-                    data-testid="mac-pane-detach-standalone"
-                    aria-label="独立当前窗口（不受主清从缩限制）"
-                    title={membershipAction.tooltip}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      detachOwnPanelFromGroup();
+                    data-testid="mac-stream-switch-host-button"
+                    onClick={() => {
+                      clientRef.current?.stopStream();
+                      onSwitchHost();
                     }}
                   >
-                    {membershipAction.label}
-                  </button>
-                ) : membershipAction.mode === 'rejoin' && snapshot.activeTarget && onRejoinPanelCombinedGroup ? (
-                  <button
-                    type="button"
-                    className="mac-secondary-button"
-                    data-testid="mac-pane-rejoin-group"
-                    aria-label="加回主机组合"
-                    title={membershipAction.tooltip}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      ((snapshot.activeTarget) ? (() => {
-                        rejoinTargetToHostGroup(snapshot.activeTarget);
-                      })() : undefined);
-                    }}
-                  >
-                    {membershipAction.label}
+                    切换主机
                   </button>
                 ) : null}
               </div>
+            </div>;
+  })()}
+          {stageLayout.showFloatingQuickBar ? renderQuickBar() : null}
+          {isAndroidTarget ? renderAndroidQuickBar() : null}
+          {/* Top-Right Corner: Stream Config (串流配置) driven by Host streamControl schema */}
+          {stageLayout.showCornerStreamConfig ? (() => {
+            const matchedActiveGroup = snapshot.activeTarget
+              ? snapshot.activeGroups.find(
+                (g) => g.kind === 'app-group' && g.members.some((m) => m.targetId === snapshot.activeTarget!.streamTargetId),
+              ) ?? null
+              : null;
+            const isCombinedGroup = Boolean(
+              slotCrop
+              || effectiveTiledSlots.length > 1
+              || snapshot.selectedTargets.length > 1
+              || matchedActiveGroup,
             );
-})();
-})()}
-          bottomRightExtra={(() => {
-            const moverMode = resolveDisplayAppMoverMode(snapshot.activeTarget);
-            const showMover = moverMode.visible && Boolean(snapshot.streamId);
-            const movableApps = showMover ? listMovableHostApps(snapshot.targets) : [];
-            const handleMove = (appTarget: RemoteWindowStreamTargetManifest, fullscreen: boolean) => {
-              const sent = clientRef.current?.moveAppToDisplay(appTarget, fullscreen) ?? false;
-              const appName = appTarget.videoTarget.ownerName || appTarget.videoTarget.title || 'App';
-              ((!sent) ? (() => {
-                displayMoverPendingRef.current = null;
-                setDisplayMoverFeedback('移入失败：控制通道未就绪');
-              })() : (() => {
-                displayMoverPendingRef.current = { appName, fullscreen };
-                setDisplayMoverFeedback(`正在移入：${appName}...`);
-              })());
-              setDisplayMoverOpen(false);
+            const configSpec = resolveMacTopRightStreamConfigSpec(
+              isCombinedGroup ? 'combined-group' : 'single-stream',
+            );
+            const hostControlDescriptor = resolvedHostControl.descriptor;
+            const hostControlApplyTable: Readonly<Record<string, (rawValue: string) => void>> = {
+              atlasBandwidthStrategy: (rawValue) => {
+                const saved = writeAtlasBandwidthStrategy(rawValue as AtlasBandwidthStrategy);
+                const spec = resolveAtlasBandwidthStrategySpec(saved);
+                setAtlasStrategyState(saved);
+                writeAtlasPrimarySecondaryScaling(spec.primarySecondaryScaling);
+                void clientRef.current?.requestStageFontScale(
+                  stageFontTier,
+                  readStageFontTierConfig(),
+                  spec.primarySecondaryScaling,
+                  saved,
+                );
+              },
+              stageFontTier: (rawValue) => {
+                const tierId = rawValue as RemoteWindowStageFontTierId;
+                setStageFontTier(tierId);
+                writeSelectedStageFontTier(tierId);
+                const spec = resolveAtlasBandwidthStrategySpec(atlasStrategyState);
+                void clientRef.current?.requestStageFontScale(
+                  tierId,
+                  readStageFontTierConfig(),
+                  spec.primarySecondaryScaling,
+                  atlasStrategyState,
+                );
+              },
+              qualityPreset: (rawValue) => {
+                clientRef.current?.updateVideoOptions(
+                  {
+                    qualityPreset: rawValue as RemoteWindowQualityPreset,
+                    maxBitrateBps: null,
+                    keyframeIntervalSec: null,
+                    preferredCodec: null,
+                  },
+                  getSurfaceSize(),
+                );
+              },
+              maxBitrateBps: (rawValue) => {
+                const val = Number(rawValue);
+                clientRef.current?.updateVideoOptions(
+                  { maxBitrateBps: Number.isFinite(val) && val > 0 ? val : null },
+                  getSurfaceSize(),
+                );
+              },
+              maxFrameRateFps: (rawValue) => {
+                const val = Number(rawValue);
+                                if ((Number.isFinite(val) && val > 0)) clientRef.current?.updateVideoOptions(
+                  { maxFrameRateFps: val as MacRemoteWindowFpsOption },
+                  getSurfaceSize(),
+                );
+              },
+              resolutionMode: (rawValue) => {
+                clientRef.current?.updateVideoOptions(
+                  { resolutionMode: rawValue as RemoteWindowResolutionMode },
+                  getSurfaceSize(),
+                );
+              },
+              preferredCodec: (rawValue) => {
+                clientRef.current?.updateVideoOptions(
+                  { preferredCodec: rawValue === 'preset' ? null : (rawValue as MacRemoteWindowCodecOption) },
+                  getSurfaceSize(),
+                );
+              },
+              keyframeIntervalSec: (rawValue) => {
+                const val = Number(rawValue);
+                clientRef.current?.updateVideoOptions(
+                  { keyframeIntervalSec: Number.isFinite(val) && val > 0 ? val : null },
+                  getSurfaceSize(),
+                );
+              },
             };
-            const inputRect = activeCornerMenu === 'input' ? inputCornerBtnRef.current?.getBoundingClientRect() : null;
-            const moverRect = showMover && displayMoverOpen ? displayMoverBtnRef.current?.getBoundingClientRect() : null;
+            const hostControlValueTable: Readonly<Record<string, () => string>> = {
+              atlasBandwidthStrategy: () => atlasStrategyState,
+              stageFontTier: () => stageFontTier,
+              qualityPreset: () => snapshot.qualityPreset,
+              maxBitrateBps: () => String(snapshot.maxBitrateBps ?? 0),
+              maxFrameRateFps: () => String(snapshot.maxFrameRateFps),
+              resolutionMode: () => snapshot.resolutionMode,
+              preferredCodec: () => snapshot.preferredCodec ?? 'preset',
+              keyframeIntervalSec: () => String(snapshot.keyframeIntervalSec ?? 0),
+            };
+            const applyHostControlField = (field: HostStreamControlField, rawValue: string) => {
+              hostControlApplyTable[field.key]?.(rawValue);
+            };
+            const readLiveFieldValue = (field: HostStreamControlField): string => {
+  const reader = hostControlValueTable[field.key];
+  return (reader) ? (reader()) : (field.currentValue === null || field.currentValue === undefined ? '' : String(field.currentValue));
+  };
+            const cfgRect = activeCornerMenu === 'view' ? streamConfigBtnRef.current?.getBoundingClientRect() : null;
             const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
             const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-            const inputWidth = 348;
-            const inputFixedStyle = inputRect
-              ? {
-                  position: 'fixed' as const,
-                  left: Math.max(8, Math.min(inputRect.right - inputWidth, vw - inputWidth - 8)),
-                  bottom: Math.max(8, vh - inputRect.top + 6),
-                  right: 'auto',
-                  top: 'auto',
-                  width: inputWidth,
-                  maxHeight: Math.max(160, inputRect.top - 14),
-                  overflowY: 'auto' as const,
-                  zIndex: 1400,
-                }
-              : { zIndex: 1400 };
-            const moverWidth = 292;
-            const moverFixedStyle = moverRect
-              ? {
-                  position: 'fixed' as const,
-                  left: Math.max(8, Math.min(moverRect.right - moverWidth, vw - moverWidth - 8)),
-                  bottom: Math.max(8, vh - moverRect.top + 6),
-                  right: 'auto',
-                  width: moverWidth,
-                  maxHeight: Math.max(160, Math.min(320, moverRect.top - 14)),
-                  overflowY: 'auto' as const,
-                  zIndex: 1400,
-                }
-              : { bottom: 'calc(100% + 6px)', right: 0, width: moverWidth, maxHeight: 320, overflowY: 'auto' as const, zIndex: 1400 };
+            const cfgWidth = 296;
+            const cfgFixedLeft = cfgRect ? Math.max(8, Math.min(cfgRect.right - cfgWidth, vw - cfgWidth - 8)) : undefined;
+            const cfgFixedTop = cfgRect ? Math.max(8, Math.min(cfgRect.bottom + 6, vh - 260)) : undefined;
+            const cfgMaxHeight = cfgFixedTop !== undefined ? Math.max(180, vh - cfgFixedTop - 12) : undefined;
             return (
-              <>
-                {showMover ? (
+              <div
+                className="mac-remote-stage-corner mac-remote-stage-corner--top-right"
+                data-mac-stage-popover-root="true"
+                data-testid="mac-stream-corner-top-right"
+                data-expand-direction="down"
+                role="group"
+                aria-label="串流配置"
+                onPointerDown={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+                onWheelCapture={(e) => e.stopPropagation()}
+              >
+                {isPanelAdjust ? (
                   <button
-                    ref={displayMoverBtnRef}
                     type="button"
-                    className="mac-secondary-button"
-                    data-mac-stage-popover-root="true"
-                    data-testid="mac-display-app-mover-btn"
-                    aria-expanded={displayMoverOpen}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setActiveCornerMenu(null);
-                      setDisplayMoverOpen((prev) => {
-                        const next = !prev;
-                        ((next) ? (() => { clientRef.current?.requestTargets(); })() : undefined);
-                        return next;
-                      });
-                    }}
+                    className="mac-primary-button mac-remote-stage-corner-entry"
+                    onClick={() => dispatchSharedAppStreamModeAction(adjustKey, { type: 'EXIT_PANEL_ADJUST' })}
                   >
-                    {moverMode.buttonLabel}
+                    完成调屏
                   </button>
                 ) : null}
+                {screenMode !== 'normal' ? (
+                  <button
+                    type="button"
+                    className="mac-secondary-button mac-remote-stage-corner-entry"
+                    data-testid="mac-stream-exit-fullscreen"
+                    onClick={() => void toggleFullscreen()}
+                  >退出全屏</button>
+                ) : null}
                 <button
-                  ref={inputCornerBtnRef}
+                  ref={streamConfigBtnRef}
                   type="button"
-                  className="mac-secondary-button"
+                  className="mac-secondary-button mac-remote-stage-corner-entry"
                   data-mac-stage-popover-root="true"
-                  data-testid="mac-corner-input-toggle"
-                  aria-expanded={activeCornerMenu === 'input'}
-                  title="展开快捷按键、剪贴板与快传面板"
+                  data-testid="mac-stream-config-toggle"
+                  aria-expanded={activeCornerMenu === 'view'}
+                  aria-controls={activeCornerMenu === 'view' ? 'mac-stream-menu-config' : undefined}
                   onClick={(e) => {
                     e.stopPropagation();
-                    toggleCornerMenu('input');
+                    toggleCornerMenu('view');
                   }}
-                >
-                  <span>按键</span>
-                </button>
-                {displayMoverFeedback ? (
-                  <div
-                    role="status"
-                    className="mac-remote-stage-menu"
-                    style={{ bottom: 'calc(100% + 6px)', right: 0, width: 'auto', padding: '6px 10px', fontSize: 11 }}
-                  >
-                    {displayMoverFeedback}
-                  </div>
-                ) : null}
-                {showMover && displayMoverOpen ? (
+                >串流配置</button>
+                {activeCornerMenu === 'view' ? (
                   <div
                     className="mac-remote-stage-menu"
+                    id="mac-stream-menu-config"
                     data-mac-stage-popover-root="true"
-                    data-testid="mac-display-app-mover-panel"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onMouseDown={(e) => e.stopPropagation()}
-                    style={{ ...moverFixedStyle, display: 'flex', flexDirection: 'column', gap: 6, padding: 10 }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, width: '100%' }}>
-                      <span style={{ fontSize: 13, fontWeight: 700 }}>{moverMode.panelTitle}</span>
-                      <button type="button" className="mac-secondary-button" style={{ fontSize: 12, padding: '3px 10px', minHeight: 28 }} onClick={() => clientRef.current?.requestTargets()}>刷新</button>
-                    </div>
-                    {movableApps.length === 0 ? (
-                      <div style={{ fontSize: 12, color: 'var(--shell-panelMuted)' }}>当前主机没有可移入的应用窗口</div>
-                    ) : movableApps.map((appTarget) => {
-                      const label = appTarget.videoTarget.ownerName || appTarget.videoTarget.title || 'App';
-                      return (
-                        <div key={appTarget.streamTargetId} style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>
-                          <button
-                            type="button"
-                            className="mac-secondary-button"
-                            data-testid="mac-display-app-mover-item"
-                            style={{ flex: 1, justifyContent: 'space-between', textAlign: 'left', display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, minHeight: 30 }}
-                            onClick={() => handleMove(appTarget, moverMode.defaultFullscreen)}
-                          >
-                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
-                            <span style={{ fontSize: 12, opacity: 0.85, flexShrink: 0 }}>{moverMode.itemActionLabel}</span>
-                          </button>
-                          {moverMode.mode === 'virtual-display' ? (
-                            <button type="button" className="mac-secondary-button" style={{ fontSize: 12, padding: '4px 8px', minHeight: 30 }} onClick={() => handleMove(appTarget, false)}>仅移入</button>
-                          ) : null}
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : null}
-                {activeCornerMenu === 'input' ? (
-                  <div
-                    className="mac-remote-stage-menu"
-                    data-mac-stage-popover-root="true"
-                    data-testid="mac-corner-input-popover"
+                    data-testid="mac-stream-menu-config"
+                    data-config-scope={configSpec.scope}
                     role="region"
-                    aria-label="输入与剪贴板面板"
+                    aria-label="串流配置"
                     onPointerDown={(e) => e.stopPropagation()}
                     onMouseDown={(e) => e.stopPropagation()}
-                    style={{ ...(activeCornerPlan.popoverStyle ?? undefined), ...inputFixedStyle }}
+                    style={{
+                      ...(activeCornerPlan.popoverStyle ?? undefined),
+                      ...(cfgRect
+                        ? { position: 'fixed' as const, left: cfgFixedLeft, top: cfgFixedTop, right: 'auto', maxHeight: cfgMaxHeight, overflowY: 'auto' as const, zIndex: 1400 }
+                        : { zIndex: 1400 }),
+                      width: cfgWidth,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                    }}
                   >
-                    <div style={{ display: 'flex', width: '100%', gap: 6, borderBottom: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingBottom: 8 }}>
-                      {([
-                        ['keys', '按键'],
-                        ['clipboard', '剪贴板'],
-                        ['transfer', '快传'],
-                      ] as const).map(([tabKey, tabTitle]) => (
-                        <button
-                          key={tabKey}
-                          type="button"
-                          className="mac-secondary-button"
-                          onClick={() => setInputCornerTab(tabKey)}
-                          style={{
-                            flex: 1,
-                            fontSize: 12,
-                            minHeight: 30,
-                            background: inputCornerTabPlan.activeTab === tabKey ? 'var(--shell-panelActive)' : undefined,
-                            color: inputCornerTabPlan.activeTab === tabKey ? 'var(--shell-panelActiveText)' : undefined,
-                          }}
-                        >
-                          {tabTitle}
-                        </button>
-                      ))}
+                    <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13, fontWeight: 700, color: 'var(--shell-panelText)' }}>
+                      <span>{configSpec.heading}</span>
+                      <span
+                        data-testid="mac-stream-config-scope-badge"
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 600,
+                          padding: '2px 8px',
+                          borderRadius: 999,
+                          background: configSpec.scope === 'combined-group'
+                            ? 'color-mix(in srgb, var(--shell-panelActive) 30%, transparent)'
+                            : 'color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)',
+                          color: 'var(--shell-panelText)',
+                        }}
+                      >
+                        {configSpec.scopeBadge}
+                      </span>
                     </div>
-                    {inputCornerTabPlan.activeTab === 'keys' ? (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, width: '100%' }}>
-                        {[
-                          { label: 'Esc', key: 'Escape', code: 'Escape' },
-                          { label: 'Tab', key: 'Tab', code: 'Tab' },
-                          { label: 'Enter', key: 'Enter', code: 'Enter' },
-                          { label: '⌘C', key: 'c', code: 'KeyC', metaKey: true },
-                          { label: '⌘V', key: 'v', code: 'KeyV', metaKey: true },
-                          { label: '⌘Z', key: 'z', code: 'KeyZ', metaKey: true },
-                          { label: '⌘Tab', key: 'Tab', code: 'Tab', metaKey: true },
-                          { label: '⌘Space', key: ' ', code: 'Space', metaKey: true },
-                          { label: '^C', key: 'c', code: 'KeyC', ctrlKey: true },
-                        ].map((k) => (
-                          <button
-                            key={k.label}
-                            type="button"
-                            className="mac-secondary-button"
-                            style={{ fontSize: 13, minHeight: 30, padding: '0 10px' }}
-                            onClick={() =>
-                              clientRef.current?.sendKeyTap(k.key, {
-                                code: k.code,
-                                metaKey: k.metaKey,
-                                ctrlKey: k.ctrlKey,
-                              })
-                            }
-                          >
-                            {k.label}
-                          </button>
-                        ))}
-                      </div>
-                    ) : inputCornerTabPlan.activeTab === 'clipboard' ? (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
-                        <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
-                          <span>剪贴板自动双向同步</span>
-                          <input type="checkbox" checked={autoSyncClipboard} onChange={toggleClipboardSync} />
-                        </label>
+  
+                    {configSpec.showEditCurrentGroup ? (
+                      <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 5, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 8 }}>
                         <button
                           type="button"
                           className="mac-primary-button"
-                          disabled={!inputCornerTabPlan.allowRemotePasteAndUpload}
-                          style={{ width: '100%', fontSize: 12, minHeight: 30 }}
-                          onClick={() => void syncLocalClipboardOnce(true)}
-                        >
-                          立即同步本机剪贴板到远端
-                        </button>
-                      </div>
-                    ) : (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
-                        <button
-                          type="button"
-                          className="mac-primary-button"
-                          disabled={!inputCornerTabPlan.allowRemotePasteAndUpload}
+                          data-testid="mac-stream-config-edit-group"
                           style={{ width: '100%', fontSize: 12, minHeight: 30 }}
                           onClick={() => {
                             setActiveCornerMenu(null);
-                            setFileTransferOpen(true);
+                                                        if ((matchedActiveGroup)) openGroupEditor(matchedActiveGroup); else openAppPicker();
                           }}
                         >
-                          打开双向文件传输面板
+                          编辑当前组合
                         </button>
+                        <div style={{ fontSize: 12, color: 'var(--shell-panelMuted)', lineHeight: 1.4 }}>
+                          {configSpec.editCurrentGroupHint}
+                        </div>
                       </div>
+                    ) : null}
+  
+                    {resolvedHostControl.status !== 'host-authoritative' || !hostControlDescriptor ? (
+                      <div
+                        data-testid="mac-stream-config-awaiting-host"
+                        style={{
+                          fontSize: 12,
+                          lineHeight: 1.45,
+                          color: 'var(--shell-panelMuted)',
+                          borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)',
+                          paddingTop: 8,
+                        }}
+                      >
+                        正在等待主机同步可配置项（请升级主机 daemon）
+                      </div>
+                    ) : (
+                      <>
+                        {configSpec.showBandwidthAxes && hostControlDescriptor.groupControls.length > 0 ? (
+                          <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 8 }}>
+                            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--shell-panelMuted)' }}>主机组合配置</div>
+                            {hostControlDescriptor.groupControls.map((field) => {
+                              const current = readLiveFieldValue(field);
+                              return (
+                                <label
+                                  key={field.key}
+                                  style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}
+                                >
+                                  <span style={{ fontSize: 12, color: 'var(--shell-panelMuted)' }}>{field.label}</span>
+                                  <select
+                                    aria-label={field.label}
+                                    data-testid={`mac-host-control-${field.key}`}
+                                    value={current}
+                                    onChange={(e) => applyHostControlField(field, e.target.value)}
+                                    style={{ fontSize: 12, padding: '4px 8px', borderRadius: 6, background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)' }}
+                                  >
+                                    {field.options.map((opt) => (
+                                      <option key={opt.value} value={opt.value} disabled={opt.disabled}>
+                                        {opt.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        ) : null}
+  
+                        {configSpec.showEncoderControls && hostControlDescriptor.streamControls.length > 0 ? (
+                          <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 8 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: 'var(--shell-panelMuted)' }}>
+                              <span style={{ fontWeight: 700 }}>主机编码与画质参数</span>
+                              <span data-testid="mac-stream-config-encoder-notice">{configSpec.encoderScopeNotice}</span>
+                            </div>
+                            {hostControlDescriptor.streamControls.map((field) => {
+                              const current = readLiveFieldValue(field);
+                              return (
+                                <label
+                                  key={field.key}
+                                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 12 }}
+                                >
+                                  <span>{field.label}</span>
+                                  <select
+                                    aria-label={field.label}
+                                    data-testid={`mac-host-control-${field.key}`}
+                                    value={current}
+                                    onChange={(e) => applyHostControlField(field, e.target.value)}
+                                    style={{ fontSize: 12, padding: '4px 8px', borderRadius: 6, background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)' }}
+                                  >
+                                    {field.options.map((opt) => (
+                                      <option key={opt.value} value={opt.value} disabled={opt.disabled}>
+                                        {opt.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        ) : null}
+                      </>
                     )}
+  
+                    <MacStreamPlaybackControls
+                      phase={snapshot.phase}
+                      streamId={snapshot.streamId}
+                      hasActiveTarget={Boolean(snapshot.activeTarget)}
+                      error={snapshot.error}
+                      onStopStream={() => clientRef.current?.stopStream()}
+                      onStartStream={() => {
+                                                if ((snapshot.activeTarget)) clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true, manualConnect: true });
+                      }}
+                    />
+  
+                    <div style={{ width: '100%', display: 'flex', gap: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 8 }}>
+                      <button
+                        type="button"
+                        className="mac-secondary-button"
+                        aria-label={screenMode !== 'normal' ? '退出全屏' : '全屏'}
+                        style={{ flex: 1, fontSize: 12, minHeight: 30 }}
+                        onClick={() => {
+                          void toggleFullscreen();
+                          setActiveCornerMenu(null);
+                        }}
+                      >{screenMode !== 'normal' ? '退出全屏' : '全屏'}</button>
+                      <button
+                        type="button"
+                        className="mac-secondary-button"
+                        aria-label="关闭串流标签"
+                        style={{ flex: 1, fontSize: 12, minHeight: 30 }}
+                        onClick={onClose}
+                      >关闭串流标签</button>
+                    </div>
                   </div>
                 ) : null}
-              </>
+              </div>
             );
-          })()}
-          micActive={micSnapshot.active}
-          keyboardMode={keyboardMode}
-          onToggleKeyboardMode={handleToggleKeyboardMode}
-          appsMenuOpen={appsMenuOpen}
-          selectedAppCount={snapshot.selectedTargets.length}
-          netStatsOpen={netStatsOpen}
-          netStatsRttMs={netStats?.rttMs ?? null}
-          qualityPreset={snapshot.qualityPreset}
-          resolutionMode={snapshot.resolutionMode}
-          maxBitrateBps={snapshot.maxBitrateBps ?? null}
-          maxFrameRateFps={snapshot.maxFrameRateFps}
-          gameMode={snapshot.gameMode}
-          routePolicy={snapshot.routePolicy}
-          railAnchorRect={railAnchorRect}
-          onRailAnchorRectChange={setRailAnchorRect}
-          onOpenFileTransfer={() => setFileTransferOpen((value) => !value)}
-          onStageRelayout={() => void clientRef.current?.requestStageRelayout()}
-          onToggleAppsMenu={() => {
-            ((appsMenuOpen) ? (() => {
+          })() : null}
+  
+          </div>
+          {/* Zero-Sidebar 4-Corner Micro-Capsules: Top-Left (源切), Bottom-Left (链路), Bottom-Right (输入与中转站) */}
+          {(stageLayout.showCornerSourceCapsule || stageLayout.showCornerLinkCapsule || stageLayout.showCornerInputCapsule) ? (
+          <MacRemoteRightUtilityRail
+            cornerLayout
+            hideTargetButton={embedded}
+            onOpenTransferHub={onOpenTransferHub}
+            activeSourceLabel={
+              slotCrop?.title
+              || snapshot.activeTarget?.videoTarget.ownerName
+              || snapshot.activeTarget?.videoTarget.title
+              || undefined
+            }
+            topLeftExtra={(() => {
+  const showSameAppThumbs = snapshot.phase === 'streaming' && sameAppTiledSlots.length >= 2;
+  const membershipAction = resolveMacPanelGroupMembershipAction({
+                isStreaming: snapshot.phase === 'streaming',
+                isAppWindow: Boolean(snapshot.activeTarget && !isDesktopDisplayTarget(snapshot.activeTarget)),
+                isInCombinedGroup: effectiveTiledSlots.length > 1 || Boolean(slotCrop),
+                hasDetachHandler: Boolean(onDetachPanelStandaloneApp),
+                hasRejoinHandler: Boolean(onRejoinPanelCombinedGroup),
+              });
+  const showMembershipBtn = membershipAction.mode !== 'none' && Boolean(snapshot.activeTarget);
+    if ((!showSameAppThumbs && !showMembershipBtn)) return null;
+  return <div
+                  data-testid={showSameAppThumbs ? 'mac-same-app-window-thumbs' : 'mac-pane-detach-capsule'}
+                  className="mac-corner-micro-capsule"
+                >
+                  {showSameAppThumbs ? sameAppTiledSlots.map((slot, idx) => {
+                    const isSelected = slot.targetId === snapshot.activeTarget?.streamTargetId;
+                    const thumbUrl = sameAppThumbs[slot.targetId];
+                    return (
+                      <button
+                        key={slot.targetId}
+                        type="button"
+                        className="mac-secondary-button"
+                        data-testid={`mac-same-app-thumb-${idx}`}
+                        aria-label={`切至窗口: ${slot.title || `窗口 ${idx + 1}`}`}
+                        title={slot.title || `窗口 ${idx + 1}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const matched = snapshot.targets.find((t) => t.streamTargetId === slot.targetId)
+                            ?? (snapshot.activeTarget ? {
+                              ...snapshot.activeTarget,
+                              streamTargetId: slot.targetId,
+                              videoTarget: {
+                                ...snapshot.activeTarget.videoTarget,
+                                pid: slot.pid,
+                                windowId: String(slot.windowId),
+                                title: slot.title || `窗口 ${idx + 1}`,
+                              },
+                            } : null);
+                                                    if ((matched)) clientRef.current?.startStream(matched, getSurfaceSize(), { manualConnect: true });
+                        }}
+                        style={{
+                          background: isSelected ? 'var(--shell-panelActive)' : undefined,
+                          color: isSelected ? 'var(--shell-panelActiveText)' : undefined,
+                          borderColor: isSelected ? 'currentColor' : undefined,
+                          maxWidth: 96,
+                        }}
+                      >
+                        {thumbUrl ? (
+                          <img
+                            src={thumbUrl}
+                            alt=""
+                            style={{ width: 16, height: 11, objectFit: 'cover', borderRadius: 2, flexShrink: 0 }}
+                          />
+                        ) : null}
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {slot.title || `窗${idx + 1}`}
+                        </span>
+                      </button>
+                    );
+                  }) : null}
+                  {membershipAction.mode === 'detach' && (slotCrop?.targetId || snapshot.activeTarget) && onDetachPanelStandaloneApp ? (
+                    <button
+                      type="button"
+                      className="mac-secondary-button"
+                      data-testid="mac-pane-detach-standalone"
+                      aria-label="独立当前窗口（不受主清从缩限制）"
+                      title={membershipAction.tooltip}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        detachOwnPanelFromGroup();
+                      }}
+                    >
+                      {membershipAction.label}
+                    </button>
+                  ) : membershipAction.mode === 'rejoin' && snapshot.activeTarget && onRejoinPanelCombinedGroup ? (
+                    <button
+                      type="button"
+                      className="mac-secondary-button"
+                      data-testid="mac-pane-rejoin-group"
+                      aria-label="加回主机组合"
+                      title={membershipAction.tooltip}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                                                if ((snapshot.activeTarget)) rejoinTargetToHostGroup(snapshot.activeTarget);
+                      }}
+                    >
+                      {membershipAction.label}
+                    </button>
+                  ) : null}
+                </div>;
+  })()}
+            bottomRightExtra={(() => {
+              const moverMode = resolveDisplayAppMoverMode(snapshot.activeTarget);
+              const showMover = moverMode.visible && Boolean(snapshot.streamId);
+              const movableApps = showMover ? listMovableHostApps(snapshot.targets) : [];
+              const handleMove = (appTarget: RemoteWindowStreamTargetManifest, fullscreen: boolean) => {
+                const sent = clientRef.current?.moveAppToDisplay(appTarget, fullscreen) ?? false;
+                const appName = appTarget.videoTarget.ownerName || appTarget.videoTarget.title || 'App';
+                                if ((!sent)) {
+                displayMoverPendingRef.current = null;
+                setDisplayMoverFeedback('移入失败：控制通道未就绪');
+                } else {
+                displayMoverPendingRef.current = { appName, fullscreen };
+                setDisplayMoverFeedback(`正在移入：${appName}...`);
+                }
+                setDisplayMoverOpen(false);
+              };
+              const inputRect = activeCornerMenu === 'input' ? inputCornerBtnRef.current?.getBoundingClientRect() : null;
+              const moverRect = showMover && displayMoverOpen ? displayMoverBtnRef.current?.getBoundingClientRect() : null;
+              const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+              const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+              const inputWidth = 348;
+              const inputFixedStyle = inputRect
+                ? {
+                    position: 'fixed' as const,
+                    left: Math.max(8, Math.min(inputRect.right - inputWidth, vw - inputWidth - 8)),
+                    bottom: Math.max(8, vh - inputRect.top + 6),
+                    right: 'auto',
+                    top: 'auto',
+                    width: inputWidth,
+                    maxHeight: Math.max(160, inputRect.top - 14),
+                    overflowY: 'auto' as const,
+                    zIndex: 1400,
+                  }
+                : { zIndex: 1400 };
+              const moverWidth = 292;
+              const moverFixedStyle = moverRect
+                ? {
+                    position: 'fixed' as const,
+                    left: Math.max(8, Math.min(moverRect.right - moverWidth, vw - moverWidth - 8)),
+                    bottom: Math.max(8, vh - moverRect.top + 6),
+                    right: 'auto',
+                    width: moverWidth,
+                    maxHeight: Math.max(160, Math.min(320, moverRect.top - 14)),
+                    overflowY: 'auto' as const,
+                    zIndex: 1400,
+                  }
+                : { bottom: 'calc(100% + 6px)', right: 0, width: moverWidth, maxHeight: 320, overflowY: 'auto' as const, zIndex: 1400 };
+              return (
+                <>
+                  {showMover ? (
+                    <button
+                      ref={displayMoverBtnRef}
+                      type="button"
+                      className="mac-secondary-button"
+                      data-mac-stage-popover-root="true"
+                      data-testid="mac-display-app-mover-btn"
+                      aria-expanded={displayMoverOpen}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveCornerMenu(null);
+                        setDisplayMoverOpen((prev) => {
+                          const next = !prev;
+                          if ((next)) { clientRef.current?.requestTargets(); }
+                          return next;
+                        });
+                      }}
+                    >
+                      {moverMode.buttonLabel}
+                    </button>
+                  ) : null}
+                  <button
+                    ref={inputCornerBtnRef}
+                    type="button"
+                    className="mac-secondary-button"
+                    data-mac-stage-popover-root="true"
+                    data-testid="mac-corner-input-toggle"
+                    aria-expanded={activeCornerMenu === 'input'}
+                    title="展开快捷按键、剪贴板与快传面板"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleCornerMenu('input');
+                    }}
+                  >
+                    <span>按键</span>
+                  </button>
+                  {displayMoverFeedback ? (
+                    <div
+                      role="status"
+                      className="mac-remote-stage-menu"
+                      style={{ bottom: 'calc(100% + 6px)', right: 0, width: 'auto', padding: '6px 10px', fontSize: 11 }}
+                    >
+                      {displayMoverFeedback}
+                    </div>
+                  ) : null}
+                  {showMover && displayMoverOpen ? (
+                    <div
+                      className="mac-remote-stage-menu"
+                      data-mac-stage-popover-root="true"
+                      data-testid="mac-display-app-mover-panel"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onMouseDown={(e) => e.stopPropagation()}
+                      style={{ ...moverFixedStyle, display: 'flex', flexDirection: 'column', gap: 6, padding: 10 }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, width: '100%' }}>
+                        <span style={{ fontSize: 13, fontWeight: 700 }}>{moverMode.panelTitle}</span>
+                        <button type="button" className="mac-secondary-button" style={{ fontSize: 12, padding: '3px 10px', minHeight: 28 }} onClick={() => clientRef.current?.requestTargets()}>刷新</button>
+                      </div>
+                      {movableApps.length === 0 ? (
+                        <div style={{ fontSize: 12, color: 'var(--shell-panelMuted)' }}>当前主机没有可移入的应用窗口</div>
+                      ) : movableApps.map((appTarget) => {
+                        const label = appTarget.videoTarget.ownerName || appTarget.videoTarget.title || 'App';
+                        return (
+                          <div key={appTarget.streamTargetId} style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>
+                            <button
+                              type="button"
+                              className="mac-secondary-button"
+                              data-testid="mac-display-app-mover-item"
+                              style={{ flex: 1, justifyContent: 'space-between', textAlign: 'left', display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, minHeight: 30 }}
+                              onClick={() => handleMove(appTarget, moverMode.defaultFullscreen)}
+                            >
+                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
+                              <span style={{ fontSize: 12, opacity: 0.85, flexShrink: 0 }}>{moverMode.itemActionLabel}</span>
+                            </button>
+                            {moverMode.mode === 'virtual-display' ? (
+                              <button type="button" className="mac-secondary-button" style={{ fontSize: 12, padding: '4px 8px', minHeight: 30 }} onClick={() => handleMove(appTarget, false)}>仅移入</button>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                  {activeCornerMenu === 'input' ? (
+                    <div
+                      className="mac-remote-stage-menu"
+                      data-mac-stage-popover-root="true"
+                      data-testid="mac-corner-input-popover"
+                      role="region"
+                      aria-label="输入与剪贴板面板"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onMouseDown={(e) => e.stopPropagation()}
+                      style={{ ...(activeCornerPlan.popoverStyle ?? undefined), ...inputFixedStyle }}
+                    >
+                      <div style={{ display: 'flex', width: '100%', gap: 6, borderBottom: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingBottom: 8 }}>
+                        {([
+                          ['keys', '按键'],
+                          ['clipboard', '剪贴板'],
+                          ['transfer', '快传'],
+                        ] as const).map(([tabKey, tabTitle]) => (
+                          <button
+                            key={tabKey}
+                            type="button"
+                            className="mac-secondary-button"
+                            onClick={() => setInputCornerTab(tabKey)}
+                            style={{
+                              flex: 1,
+                              fontSize: 12,
+                              minHeight: 30,
+                              background: inputCornerTabPlan.activeTab === tabKey ? 'var(--shell-panelActive)' : undefined,
+                              color: inputCornerTabPlan.activeTab === tabKey ? 'var(--shell-panelActiveText)' : undefined,
+                            }}
+                          >
+                            {tabTitle}
+                          </button>
+                        ))}
+                      </div>
+                      {inputCornerTabPlan.activeTab === 'keys' ? (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, width: '100%' }}>
+                          {[
+                            { label: 'Esc', key: 'Escape', code: 'Escape' },
+                            { label: 'Tab', key: 'Tab', code: 'Tab' },
+                            { label: 'Enter', key: 'Enter', code: 'Enter' },
+                            { label: '⌘C', key: 'c', code: 'KeyC', metaKey: true },
+                            { label: '⌘V', key: 'v', code: 'KeyV', metaKey: true },
+                            { label: '⌘Z', key: 'z', code: 'KeyZ', metaKey: true },
+                            { label: '⌘Tab', key: 'Tab', code: 'Tab', metaKey: true },
+                            { label: '⌘Space', key: ' ', code: 'Space', metaKey: true },
+                            { label: '^C', key: 'c', code: 'KeyC', ctrlKey: true },
+                          ].map((k) => (
+                            <button
+                              key={k.label}
+                              type="button"
+                              className="mac-secondary-button"
+                              style={{ fontSize: 13, minHeight: 30, padding: '0 10px' }}
+                              onClick={() =>
+                                clientRef.current?.sendKeyTap(k.key, {
+                                  code: k.code,
+                                  metaKey: k.metaKey,
+                                  ctrlKey: k.ctrlKey,
+                                })
+                              }
+                            >
+                              {k.label}
+                            </button>
+                          ))}
+                        </div>
+                      ) : inputCornerTabPlan.activeTab === 'clipboard' ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
+                          <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
+                            <span>剪贴板自动双向同步</span>
+                            <input type="checkbox" checked={autoSyncClipboard} onChange={toggleClipboardSync} />
+                          </label>
+                          <button
+                            type="button"
+                            className="mac-primary-button"
+                            disabled={!inputCornerTabPlan.allowRemotePasteAndUpload}
+                            style={{ width: '100%', fontSize: 12, minHeight: 30 }}
+                            onClick={() => void syncLocalClipboardOnce(true)}
+                          >
+                            立即同步本机剪贴板到远端
+                          </button>
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
+                          <button
+                            type="button"
+                            className="mac-primary-button"
+                            disabled={!inputCornerTabPlan.allowRemotePasteAndUpload}
+                            style={{ width: '100%', fontSize: 12, minHeight: 30 }}
+                            onClick={() => {
+                              setActiveCornerMenu(null);
+                              setFileTransferOpen(true);
+                            }}
+                          >
+                            打开双向文件传输面板
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
+                </>
+              );
+            })()}
+            micActive={micSnapshot.active}
+            keyboardMode={keyboardMode}
+            onToggleKeyboardMode={handleToggleKeyboardMode}
+            appsMenuOpen={appsMenuOpen}
+            selectedAppCount={snapshot.selectedTargets.length}
+            netStatsOpen={netStatsOpen}
+            netStatsRttMs={netStats?.rttMs ?? null}
+            qualityPreset={snapshot.qualityPreset}
+            resolutionMode={snapshot.resolutionMode}
+            maxBitrateBps={snapshot.maxBitrateBps ?? null}
+            maxFrameRateFps={snapshot.maxFrameRateFps}
+            gameMode={snapshot.gameMode}
+            routePolicy={snapshot.routePolicy}
+            railAnchorRect={railAnchorRect}
+            onRailAnchorRectChange={setRailAnchorRect}
+            onOpenFileTransfer={() => setFileTransferOpen((value) => !value)}
+            onStageRelayout={() => void clientRef.current?.requestStageRelayout()}
+            onToggleAppsMenu={() => {
+                            if ((appsMenuOpen)) {
               setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
               cancelAppPicker();
-            })() : (() => {
+              } else {
               setActiveCornerMenu(null);
               openAppPicker();
-            })());
-          }}
-          onToggleMic={() => void micRef.current?.toggle()}
-          onToggleNetStats={() => {
-            setActiveCornerMenu(null);
-            cancelAppPicker();
-            setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'TOGGLE_PANEL', panel: 'NETWORK_HUD' }).memory);
-          }}
-          onToggleControlCenter={() => {
-            setActiveCornerMenu(null);
-            cancelAppPicker();
-            setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'TOGGLE_PANEL', panel: 'CONTROL_CENTER' }).memory);
-          }}
-          onDismissOuterMenus={() => {
-            setActiveCornerMenu(null);
-            setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
-            cancelAppPicker();
-          }}
-          onUpdateVideoOptions={(options) => {
-            clientRef.current?.updateVideoOptions(options, getSurfaceSize());
-          }}
-          onSelectRoutePolicy={(policy) => {
-            ((snapshot.routePolicy !== policy) ? (() => {
+              }
+            }}
+            onToggleMic={() => void micRef.current?.toggle()}
+            onToggleNetStats={() => {
+              setActiveCornerMenu(null);
+              cancelAppPicker();
+              setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'TOGGLE_PANEL', panel: 'NETWORK_HUD' }).memory);
+            }}
+            onToggleControlCenter={() => {
+              setActiveCornerMenu(null);
+              cancelAppPicker();
+              setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'TOGGLE_PANEL', panel: 'CONTROL_CENTER' }).memory);
+            }}
+            onDismissOuterMenus={() => {
+              setActiveCornerMenu(null);
+              setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
+              cancelAppPicker();
+            }}
+            onUpdateVideoOptions={(options) => {
+              clientRef.current?.updateVideoOptions(options, getSurfaceSize());
+            }}
+            onSelectRoutePolicy={(policy) => {
+                            if ((snapshot.routePolicy !== policy)) {
               clientRef.current?.updateVideoOptions({ routePolicy: policy }, getSurfaceSize());
-              ((snapshot.activeTarget) ? (() => {
-                clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { takeover: true });
-              })() : undefined);
-            })() : undefined);
-          }}
-        />
+                            if ((snapshot.activeTarget)) clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { takeover: true });
+              }
+            }}
+          />
+          ) : null}
+        </div>
+        {fileTransferOpen && transport ? (
+          <FileTransferSheet
+            open
+            remoteCwd=""
+            httpBaseUrl={formatDirectDaemonHttpOrigin(hostEndpoint?.bridgeHost, hostEndpoint?.bridgePort)}
+            httpToken={hostEndpoint?.authToken?.trim() || bridgeSettings?.targetAuthToken?.trim() || undefined}
+            onClose={() => setFileTransferOpen(false)}
+            sendJson={(msg) => transport.sendRawJson(msg)}
+            onFileTransferMessage={(handler) => transport.onServerMessage?.((msg) => handler(msg)) ?? (() => {})}
+            onSendPathToAgent={(fullPath) => {
+              sendImeText(fullPath);
+              flashClipboardFeedback(`已发送路径给 Agent: ${fullPath}`, 2000);
+            }}
+          />
         ) : null}
+        </div>
       </div>
-      {fileTransferOpen && transport ? (
-        <FileTransferSheet
-          open
-          remoteCwd=""
-          onClose={() => setFileTransferOpen(false)}
-          sendJson={(msg) => transport.sendRawJson(msg)}
-          onFileTransferMessage={(handler) => transport.onServerMessage?.((msg) => handler(msg)) ?? (() => {})}
-          onSendPathToAgent={(fullPath) => {
-            sendImeText(fullPath);
-            flashClipboardFeedback(`已发送路径给 Agent: ${fullPath}`, 2000);
-          }}
-        />
-      ) : null}
-      </div>
-    </div>
-  );
-})();
+    );
 }
+}
+
+export { MAC_STAGE_FOCUS_CLAIM_RULES, MAC_TARGET_ACTIVE_STATUS_RULES };

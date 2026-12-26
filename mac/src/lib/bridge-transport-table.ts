@@ -1,3 +1,4 @@
+import { MAC_BRIDGE_SERVER_MESSAGE_PROTOCOL_SPEC } from './bridge-transport-table.tables.generated';
 // @policy-table
 import { isBridgeAuthFailure, type BridgeServerMessage, type SessionScheduleState } from '@zterm/shared';
 
@@ -110,15 +111,6 @@ type SpecificBridgeMessage<K extends HandledMacBridgeMessageType> = Extract<
   { type: K }
 >;
 
-// @table:protocols dir=resp_in protocol=mac_bridge_server_message module=bridge-transport-table
-export const MAC_BRIDGE_SERVER_MESSAGE_PROTOCOL_SPEC = [
-  { wireKey: 'connected', canonical: 'session.connected', targetOp: 'handleConnected' },
-  { wireKey: 'sessions', canonical: 'catalog.sessions', targetOp: 'handleSessions' },
-  { wireKey: 'terminal-buffer-head', canonical: 'buffer.head', targetOp: 'handleBufferHead' },
-  { wireKey: 'terminal-buffer', canonical: 'buffer.range', targetOp: 'handleBufferRange' },
-  { wireKey: 'output', canonical: 'terminal.output', targetOp: 'handleOutput' },
-  { wireKey: 'error', canonical: 'transport.error', targetOp: 'handleError' },
-] as const;
 
 export const MAC_BRIDGE_SERVER_MESSAGE_DISPATCH_TABLE: {
   readonly [K in HandledMacBridgeMessageType]: (
@@ -268,47 +260,10 @@ export interface MacBridgeErrorRecoveryRuleRow {
 
 // @table:decisions id=bridge-transport-table.mac_bridge_error_recovery_table module=bridge-transport-table object=MacBridgeTransport
 export const MAC_BRIDGE_ERROR_RECOVERY_TABLE: readonly MacBridgeErrorRecoveryRuleRow[] = Object.freeze([
-  {
-    id: 'auth-failure',
-    matches: (input) =>
-      Boolean((input.code && FATAL_AUTH_ERROR_CODES.has(input.code)) || isBridgeAuthFailure(input.message, input.code)),
-    decision: Object.freeze({
-      disposition: 'fatal-error',
-      closeSocket: true,
-      scheduleReconnect: false,
-      preserveConnectedStatus: false,
-    }),
-  },
-  {
-    id: 'session-missing-or-mismatch',
-    matches: (input) => Boolean(input.code && FATAL_SESSION_ERROR_CODES.has(input.code)),
-    decision: Object.freeze({
-      disposition: 'fatal-error',
-      closeSocket: true,
-      scheduleReconnect: false,
-      preserveConnectedStatus: false,
-    }),
-  },
-  {
-    id: 'business-error',
-    matches: (input) => Boolean(input.code && BUSINESS_NON_TRANSPORT_ERROR_CODES.has(input.code)),
-    decision: Object.freeze({
-      disposition: 'business-error',
-      closeSocket: false,
-      scheduleReconnect: false,
-      preserveConnectedStatus: true,
-    }),
-  },
-  {
-    id: 'default-recoverable',
-    matches: () => true,
-    decision: Object.freeze({
-      disposition: 'recoverable-error',
-      closeSocket: true,
-      scheduleReconnect: true,
-      preserveConnectedStatus: false,
-    }),
-  },
+  { id: 'auth-failure', matches: (input) => Boolean((input.code && FATAL_AUTH_ERROR_CODES.has(input.code)) || isBridgeAuthFailure(input.message, input.code)), decision: Object.freeze({ disposition: 'fatal-error', closeSocket: true, scheduleReconnect: false, preserveConnectedStatus: false, }) },
+  { id: 'session-missing-or-mismatch', matches: (input) => Boolean(input.code && FATAL_SESSION_ERROR_CODES.has(input.code)), decision: Object.freeze({ disposition: 'fatal-error', closeSocket: true, scheduleReconnect: false, preserveConnectedStatus: false, }) },
+  { id: 'business-error', matches: (input) => Boolean(input.code && BUSINESS_NON_TRANSPORT_ERROR_CODES.has(input.code)), decision: Object.freeze({ disposition: 'business-error', closeSocket: false, scheduleReconnect: false, preserveConnectedStatus: true, }) },
+  { id: 'default-recoverable', matches: () => true, decision: Object.freeze({ disposition: 'recoverable-error', closeSocket: true, scheduleReconnect: true, preserveConnectedStatus: false, }) },
 ]);
 
 export function resolveMacBridgeErrorRecoveryAction(input: {
@@ -336,21 +291,9 @@ export interface MacBridgeHeartbeatRuleRow {
 
 // @table:decisions id=bridge-transport-table.mac_bridge_heartbeat_action_table module=bridge-transport-table object=MacBridgeTransport
 export const MAC_BRIDGE_HEARTBEAT_ACTION_TABLE: readonly MacBridgeHeartbeatRuleRow[] = Object.freeze([
-  {
-    id: 'socket-closed',
-    matches: (input) => !input.socketOpen,
-    action: 'noop',
-  },
-  {
-    id: 'pong-timeout',
-    matches: (input) => input.lastPongAtMs > 0 && input.nowMs - input.lastPongAtMs > input.pongTimeoutMs,
-    action: 'timeout-reconnect',
-  },
-  {
-    id: 'send-ping',
-    matches: () => true,
-    action: 'send-ping',
-  },
+  { id: 'socket-closed', matches: (input) => !input.socketOpen, action: 'noop' },
+  { id: 'pong-timeout', matches: (input) => input.lastPongAtMs > 0 && input.nowMs - input.lastPongAtMs > input.pongTimeoutMs, action: 'timeout-reconnect' },
+  { id: 'send-ping', matches: () => true, action: 'send-ping' },
 ]);
 
 export function resolveMacBridgeHeartbeatAction(input: MacBridgeHeartbeatInput): MacBridgeHeartbeatAction {
@@ -376,29 +319,14 @@ export interface MacBridgeInputRecoveryRuleRow {
 
 // @table:decisions id=bridge-transport-table.mac_bridge_input_recovery_table module=bridge-transport-table object=MacBridgeTransport
 export const MAC_BRIDGE_INPUT_RECOVERY_TABLE: readonly MacBridgeInputRecoveryRuleRow[] = Object.freeze([
-  {
-    id: 'send-live',
-    matches: (input) => input.status === 'connected' && input.socketOpen,
-    action: 'send',
-  },
-  {
-    id: 'reconnect-on-error-or-closed',
-    matches: (input) =>
-      input.hasLastConnectArgs
-      && !input.isNonRetryableError
-      && !input.reconnectPending
-      && input.status !== 'connecting'
-      && (input.status === 'error' || input.status === 'idle' || !input.socketOpen),
-    action: 'reconnect-now',
-  },
-  {
-    id: 'drop',
-    matches: () => true,
-    action: 'drop',
-  },
+  { id: 'send-live', matches: (input) => input.status === 'connected' && input.socketOpen, action: 'send' },
+  { id: 'reconnect-on-error-or-closed', matches: (input) => input.hasLastConnectArgs && !input.isNonRetryableError && !input.reconnectPending && input.status !== 'connecting' && (input.status === 'error' || input.status === 'idle' || !input.socketOpen), action: 'reconnect-now' },
+  { id: 'drop', matches: () => true, action: 'drop' },
 ]);
 
 export function resolveMacBridgeInputAction(input: MacBridgeInputRecoveryInput): MacBridgeInputAction {
   const matched = MAC_BRIDGE_INPUT_RECOVERY_TABLE.find((row) => row.matches(input));
   return matched ? matched.action : 'drop';
 }
+
+export { MAC_BRIDGE_SERVER_MESSAGE_PROTOCOL_SPEC };

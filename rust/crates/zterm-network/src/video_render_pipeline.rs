@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure remote-window video render pipeline FSM, enabled-op projection and state
 //! derivation chips (`video_render_pipeline.*`).
 //!
@@ -7,6 +8,8 @@
 //! frozen-frame placeholder and error state transitions evaluate through
 //! `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
+include!("generated/video_render_pipeline_tables.rs");
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut, mux};
@@ -79,13 +82,6 @@ impl VideoRenderPipelineEnabledOpRule {
     }
 }
 
-// @table:transitions object=VideoRenderPipelineEnabledOps module=zterm_network
-pub const VIDEO_RENDER_PIPELINE_ENABLED_OPS_RULES: &[VideoRenderPipelineEnabledOpRule] = &[
-    VideoRenderPipelineEnabledOpRule::new("paintLiveFocus", LIVE_FOCUS_OP_STATES, GUARD_NONE, REASON_LIVE_FOCUS),
-    VideoRenderPipelineEnabledOpRule::new("paintOverviewCrop", OVERVIEW_OP_STATES, GUARD_NONE, REASON_OVERVIEW_CROP),
-    VideoRenderPipelineEnabledOpRule::new("showFrozenPlaceholder", FROZEN_OP_STATES, GUARD_HAS_FROZEN, REASON_FROZEN_FRAME),
-    VideoRenderPipelineEnabledOpRule::new("clearSurface", NON_IDLE_STATES, GUARD_NONE, REASON_ALREADY_IDLE),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VideoRenderPipelineTransitionRule {
@@ -103,21 +99,6 @@ impl VideoRenderPipelineTransitionRule {
     }
 }
 
-// @table:transitions object=VideoRenderPipelineTransitions module=zterm_network
-pub const VIDEO_RENDER_PIPELINE_TRANSITION_RULES: &[VideoRenderPipelineTransitionRule] = &[
-    VideoRenderPipelineTransitionRule::new(ALL_STATES, "ATTACH_STREAM", GUARD_ATTACH_HAS_FROZEN, ACTION_ATTACH, STATE_RENDERING_FROZEN_PLACEHOLDER, ""),
-    VideoRenderPipelineTransitionRule::new(ALL_STATES, "ATTACH_STREAM", GUARD_ATTACH_NO_FROZEN, ACTION_ATTACH, STATE_AWAITING_FIRST_FRAME, ""),
-    VideoRenderPipelineTransitionRule::new(NON_IDLE_STATES, "ENTER_OVERVIEW_CROP", GUARD_NONE, ACTION_OVERVIEW, STATE_RENDERING_OVERVIEW_CROP, ""),
-    VideoRenderPipelineTransitionRule::new(IDLE_STATES, "ENTER_OVERVIEW_CROP", GUARD_NONE, ACTION_REFUSE, STATE_IDLE, "cannot enter overview crop in IDLE"),
-    VideoRenderPipelineTransitionRule::new(IDLE_STATES, "LIVE_FRAME_DECODED", GUARD_NONE, ACTION_REFUSE, STATE_IDLE, "ignore decoded frame in IDLE"),
-    VideoRenderPipelineTransitionRule::new(NON_IDLE_STATES, "LIVE_FRAME_DECODED", GUARD_INVALID_FRAME, ACTION_REFUSE, "", "invalid decoded frame dimensions"),
-    VideoRenderPipelineTransitionRule::new(NON_IDLE_STATES, "LIVE_FRAME_DECODED", GUARD_VALID_FRAME, ACTION_DECODE_OK, STATE_RENDERING_LIVE_FOCUS, ""),
-    VideoRenderPipelineTransitionRule::new(IDLE_STATES, "STREAM_RECONNECTING", GUARD_NONE, ACTION_REFUSE, STATE_IDLE, "already IDLE"),
-    VideoRenderPipelineTransitionRule::new(NON_IDLE_STATES, "STREAM_RECONNECTING", GUARD_RECONNECT_HAS_FROZEN, ACTION_RECONNECT, STATE_RENDERING_FROZEN_PLACEHOLDER, ""),
-    VideoRenderPipelineTransitionRule::new(NON_IDLE_STATES, "STREAM_RECONNECTING", GUARD_RECONNECT_NO_FROZEN, ACTION_RECONNECT, STATE_AWAITING_FIRST_FRAME, ""),
-    VideoRenderPipelineTransitionRule::new(ALL_STATES, "RENDER_FAILED", GUARD_NONE, ACTION_FAIL, STATE_RENDER_ERROR, ""),
-    VideoRenderPipelineTransitionRule::new(ALL_STATES, "DETACH_STREAM", GUARD_NONE, ACTION_DETACH, STATE_IDLE, ""),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct VideoRenderPipelineColdPolicy {
@@ -280,34 +261,11 @@ fn chip_decide_enabled_ops(
     Ok(VideoRenderPipelineEnabledOpsOutcome { operations })
 }
 
-#[compile_chips(typed)]
-pub fn video_render_pipeline_enabled_ops_chips() -> impl CompositeChip<
-    VideoRenderPipelineColdPolicy,
-    VideoRenderPipelineEnabledOpsRequest,
-    VideoRenderPipelineEnabledOpsOutcome,
-> {
-    StaticChain::bind_chips(
-        "video_render_pipeline.fsm_enabled_ops",
-        "video_render_pipeline_enabled_ops_request",
-        "video_render_pipeline_enabled_ops_outcome",
-        [
-            Chip::new(
-                "prepare_video_render_pipeline_enabled_ops",
-                "video_render_pipeline_enabled_ops_request",
-                "video_render_pipeline_enabled_ops_facts",
-                Effect::Pure,
-                chip_prepare_enabled_ops,
-            ),
-            Chip::new(
-                "decide_video_render_pipeline_enabled_ops",
-                "video_render_pipeline_enabled_ops_facts",
-                "video_render_pipeline_enabled_ops_outcome",
-                Effect::Pure,
-                chip_decide_enabled_ops,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub video_render_pipeline_enabled_ops_chips, CompositeChip< VideoRenderPipelineColdPolicy, VideoRenderPipelineEnabledOpsRequest, VideoRenderPipelineEnabledOpsOutcome, >,
+    "video_render_pipeline.fsm_enabled_ops", "video_render_pipeline_enabled_ops_request", "video_render_pipeline_enabled_ops_facts", "video_render_pipeline_enabled_ops_outcome",
+    ("prepare_video_render_pipeline_enabled_ops", chip_prepare_enabled_ops), ("decide_video_render_pipeline_enabled_ops", chip_decide_enabled_ops),
+);
 
 fn chip_prepare_transition(
     _cold: &VideoRenderPipelineColdPolicy,
@@ -451,34 +409,11 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-#[compile_chips(typed)]
-pub fn video_render_pipeline_transition_chips() -> impl CompositeChip<
-    VideoRenderPipelineColdPolicy,
-    VideoRenderPipelineTransitionRequest,
-    VideoRenderPipelineTransitionOutcome,
-> {
-    StaticChain::bind_chips(
-        "video_render_pipeline.fsm_transition",
-        "video_render_pipeline_transition_request",
-        "video_render_pipeline_transition_outcome",
-        [
-            Chip::new(
-                "prepare_video_render_pipeline_transition",
-                "video_render_pipeline_transition_request",
-                "video_render_pipeline_transition_facts",
-                Effect::Pure,
-                chip_prepare_transition,
-            ),
-            Chip::new(
-                "decide_video_render_pipeline_transition",
-                "video_render_pipeline_transition_facts",
-                "video_render_pipeline_transition_outcome",
-                Effect::Pure,
-                chip_decide_transition,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub video_render_pipeline_transition_chips, CompositeChip< VideoRenderPipelineColdPolicy, VideoRenderPipelineTransitionRequest, VideoRenderPipelineTransitionOutcome, >,
+    "video_render_pipeline.fsm_transition", "video_render_pipeline_transition_request", "video_render_pipeline_transition_facts", "video_render_pipeline_transition_outcome",
+    ("prepare_video_render_pipeline_transition", chip_prepare_transition), ("decide_video_render_pipeline_transition", chip_decide_transition),
+);
 
 fn derive_render_state(request: &VideoRenderPipelineDeriveStateRequest) -> String {
     let frozen = request.frozen_frame_available;
@@ -526,34 +461,11 @@ fn chip_decide_derive_state(
     })
 }
 
-#[compile_chips(typed)]
-pub fn video_render_pipeline_derive_state_chips() -> impl CompositeChip<
-    VideoRenderPipelineColdPolicy,
-    VideoRenderPipelineDeriveStateRequest,
-    VideoRenderPipelineDeriveStateOutcome,
-> {
-    StaticChain::bind_chips(
-        "video_render_pipeline.derive_state",
-        "video_render_pipeline_derive_state_request",
-        "video_render_pipeline_derive_state_outcome",
-        [
-            Chip::new(
-                "prepare_video_render_pipeline_derive_state",
-                "video_render_pipeline_derive_state_request",
-                "video_render_pipeline_derive_state_facts",
-                Effect::Pure,
-                chip_prepare_derive_state,
-            ),
-            Chip::new(
-                "decide_video_render_pipeline_derive_state",
-                "video_render_pipeline_derive_state_facts",
-                "video_render_pipeline_derive_state_outcome",
-                Effect::Pure,
-                chip_decide_derive_state,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub video_render_pipeline_derive_state_chips, CompositeChip< VideoRenderPipelineColdPolicy, VideoRenderPipelineDeriveStateRequest, VideoRenderPipelineDeriveStateOutcome, >,
+    "video_render_pipeline.derive_state", "video_render_pipeline_derive_state_request", "video_render_pipeline_derive_state_facts", "video_render_pipeline_derive_state_outcome",
+    ("prepare_video_render_pipeline_derive_state", chip_prepare_derive_state), ("decide_video_render_pipeline_derive_state", chip_decide_derive_state),
+);
 
 #[cfg(test)]
 mod tests {

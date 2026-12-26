@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure bridge endpoint host/port normalization policy (`bridge_endpoint.*`).
 //!
 //! Migrated from `packages/shared/src/connection/bridge-endpoint.ts`.
@@ -6,6 +7,7 @@
 //! message capture remain in the TS shell; port normalization and plain
 //! host-literal parsing/assembly live in zero-import WASM circuits.
 
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, parse_gate};
@@ -61,34 +63,11 @@ fn chip_decide_port(
     })
 }
 
-#[compile_chips(typed)]
-pub fn bridge_endpoint_normalize_port_chips() -> impl CompositeChip<
-    BridgeEndpointColdPolicy,
-    BridgeEndpointNormalizePortRequest,
-    BridgeEndpointNormalizePortOutcome,
-> {
-    StaticChain::bind_chips(
-        "bridge_endpoint.normalize_port",
-        "bridge_endpoint_normalize_port_request",
-        "bridge_endpoint_normalize_port_outcome",
-        [
-            Chip::new(
-                "classify_bridge_endpoint_port",
-                "bridge_endpoint_normalize_port_request",
-                "bridge_endpoint_port_facts",
-                Effect::Pure,
-                chip_classify_port,
-            ),
-            Chip::new(
-                "decide_bridge_endpoint_port",
-                "bridge_endpoint_port_facts",
-                "bridge_endpoint_normalize_port_outcome",
-                Effect::Pure,
-                chip_decide_port,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub bridge_endpoint_normalize_port_chips, CompositeChip< BridgeEndpointColdPolicy, BridgeEndpointNormalizePortRequest, BridgeEndpointNormalizePortOutcome, >,
+    "bridge_endpoint.normalize_port", "bridge_endpoint_normalize_port_request", "bridge_endpoint_port_facts", "bridge_endpoint_normalize_port_outcome",
+    ("classify_bridge_endpoint_port", chip_classify_port), ("decide_bridge_endpoint_port", chip_decide_port),
+);
 
 // ---------------------------------------------------------------------------
 // Plain host literal resolution (`ws://` / `wss://` handled by TS URL shell)
@@ -164,34 +143,11 @@ fn chip_assemble_plain_endpoint(
     })
 }
 
-#[compile_chips(typed)]
-pub fn bridge_endpoint_resolve_plain_chips() -> impl CompositeChip<
-    BridgeEndpointColdPolicy,
-    BridgeEndpointResolvePlainRequest,
-    BridgeEndpointResolvePlainOutcome,
-> {
-    StaticChain::bind_chips(
-        "bridge_endpoint.resolve_plain",
-        "bridge_endpoint_resolve_plain_request",
-        "bridge_endpoint_resolve_plain_outcome",
-        [
-            Chip::new(
-                "classify_bridge_endpoint_plain_facts",
-                "bridge_endpoint_resolve_plain_request",
-                "bridge_endpoint_plain_facts",
-                Effect::Pure,
-                chip_classify_plain_endpoint,
-            ),
-            Chip::new(
-                "assemble_bridge_endpoint_plain_outcome",
-                "bridge_endpoint_plain_facts",
-                "bridge_endpoint_resolve_plain_outcome",
-                Effect::Pure,
-                chip_assemble_plain_endpoint,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub bridge_endpoint_resolve_plain_chips, CompositeChip< BridgeEndpointColdPolicy, BridgeEndpointResolvePlainRequest, BridgeEndpointResolvePlainOutcome, >,
+    "bridge_endpoint.resolve_plain", "bridge_endpoint_resolve_plain_request", "bridge_endpoint_plain_facts", "bridge_endpoint_resolve_plain_outcome",
+    ("classify_bridge_endpoint_plain_facts", chip_classify_plain_endpoint), ("assemble_bridge_endpoint_plain_outcome", chip_assemble_plain_endpoint),
+);
 
 #[cfg(test)]
 mod tests {

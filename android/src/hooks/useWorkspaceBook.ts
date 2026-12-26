@@ -1,4 +1,5 @@
-// @policy-table
+import { REOPEN } from './useWorkspaceBook.tables.generated';
+// @policy-pep
 import { decideWorkspaceFact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { generateWorkspaceId } from '@zterm/shared';
@@ -13,7 +14,8 @@ import type { AndroidWorkspacePane, AndroidWorkspaceState, WorkspaceBook, Worksp
 
 function createInitialBook(sessionIds: string[], activeSessionId: string | null): WorkspaceBook {
   const saved = readPersistedWorkspaceBook();
-  return saved ? saved : (() => {
+    if (saved) return saved;
+  {
     const book = createEmptyWorkspaceBook();
     const page = book.pages[0]!;
     const last = readLastStreamSession();
@@ -21,18 +23,18 @@ function createInitialBook(sessionIds: string[], activeSessionId: string | null)
     const legacy = readPersistedWorkspace(sessionIds, activeSessionId);
     const hasTerminal = legacy.panes.some(pane => pane.tabs.some(tab => tab.sessionId));
     hasTerminal ? (page.layout = legacy) : undefined;
-    last?.hostId && last.streamTargetId ? (() => {
-      const id = 'last-stream';
-      const pane = { id: 'last-stream-pane', size: 1, activeTabId: id, tabs: [{
-        id, sessionId: id, content: { kind: 'stream' as const, connectionRef: last.hostId, targetRef: last.streamTargetId,
-          ...workspaceStreamMetadata(last) },
-      }] };
-      const stream = { id: 'workspace-stream', title: last.title, layout: { panes: [pane], activePaneId: pane.id } };
-      hasTerminal ? book.pages.push(stream) : (book.pages = [stream]);
-      !hasTerminal || route?.kind !== 'terminal' ? (book.activeWorkspaceId = stream.id) : undefined;
-    })() : undefined;
+        if (last?.hostId && last.streamTargetId) {
+    const id = 'last-stream';
+    const pane = { id: 'last-stream-pane', size: 1, activeTabId: id, tabs: [{
+      id, sessionId: id, content: { kind: 'stream' as const, connectionRef: last.hostId, targetRef: last.streamTargetId,
+        ...workspaceStreamMetadata(last) },
+    }] };
+    const stream = { id: 'workspace-stream', title: last.title, layout: { panes: [pane], activePaneId: pane.id } };
+    hasTerminal ? book.pages.push(stream) : (book.pages = [stream]);
+    !hasTerminal || route?.kind !== 'terminal' ? (book.activeWorkspaceId = stream.id) : undefined;
+    }
     return book;
-  })();
+  }
 }
 
 export interface WorkspaceBookController {
@@ -68,63 +70,53 @@ function updateStreamSlot(book: WorkspaceBook, { page, pane, content }: StreamSl
   const sameWindow = content.targetRef === target.targetRef && sameApplication(content, target) !== false;
   const next = { kind: content.kind, connectionRef: content.connectionRef, targetRef: target.targetRef,
     ...(sameWindow ? workspaceStreamMetadata(content) : {}), ...workspaceStreamMetadata(target) };
-  return sameWindow && next.title === content.title && next.appBundleId === content.appBundleId
-    && next.ownerName === content.ownerName && book.activeWorkspaceId === page.id && page.layout.activePaneId === activePaneId
-    ? book
-    : (() => {
-      const layout = reconcileWorkspaceSplitTree({ ...page.layout, activePaneId,
-        panes: releaseRecycledWindow(page.layout, next).panes.map(item => item.id !== pane.id ? item : {
-          ...pane, tabs: pane.tabs.map(tab => tab.id === pane.activeTabId ? { ...tab, content: next } : tab),
-        }) });
-      return { ...book, activeWorkspaceId: page.id, pages: book.pages.map(item => item === page ? { ...page, layout } : item) };
-    })();
+    if (sameWindow && next.title === content.title && next.appBundleId === content.appBundleId
+    && next.ownerName === content.ownerName && book.activeWorkspaceId === page.id && page.layout.activePaneId === activePaneId) return book;
+  {
+    const layout = reconcileWorkspaceSplitTree({ ...page.layout, activePaneId,
+      panes: releaseRecycledWindow(page.layout, next).panes.map(item => item.id !== pane.id ? item : {
+        ...pane, tabs: pane.tabs.map(tab => tab.id === pane.activeTabId ? { ...tab, content: next } : tab),
+      }) });
+    return { ...book, activeWorkspaceId: page.id, pages: book.pages.map(item => item === page ? { ...page, layout } : item) };
+  }
 }
 
-// @table:decisions object=WorkspaceStreamSelection module=workspace_book
-const REOPEN = [
-  { fact: 'exactWindow', action: 'focus' },
-  { fact: 'uniqueAppWindow', action: 'rebind' },
-  { fact: 'otherwise', action: 'append' },
-] as const;
 
 function openSelectedStream(book: WorkspaceBook, selected: WorkspaceStreamSelection) {
   // Prefer the active page for duplicate layouts, but an exact window on any page wins.
   const pages = [...book.pages].sort((a, b) => Number(b.id === book.activeWorkspaceId) - Number(a.id === book.activeWorkspaceId));
   let exact: StreamSlot | undefined;
   const appWindows = new Map<string, StreamSlot>();
-  for (const page of pages) {
-    for (const pane of page.layout.panes) {
+  for (const page of pages) for (const pane of page.layout.panes) {
       const rawContent = pane.tabs.find(tab => tab.id === pane.activeTabId)?.content;
       const content: WorkspaceStreamSelection | null =
         rawContent && rawContent.kind !== 'tui' && rawContent.connectionRef === selected.connectionRef
           ? rawContent
           : null;
-      content ? (() => {
-        const sameApp = sameApplication(content, selected);
-        content.targetRef === selected.targetRef && sameApp !== false
-          ? (exact ??= { page, pane, content })
-          : undefined;
-        sameApp && !appWindows.has(content.targetRef)
-          ? appWindows.set(content.targetRef, { page, pane, content })
-          : undefined;
-      })() : undefined;
+            if (content) {
+      const sameApp = sameApplication(content, selected);
+      content.targetRef === selected.targetRef && sameApp !== false
+        ? (exact ??= { page, pane, content })
+        : undefined;
+      sameApp && !appWindows.has(content.targetRef)
+        ? appWindows.set(content.targetRef, { page, pane, content })
+        : undefined;
+      }
     }
-  }
   const facts = { exactWindow: !!exact, uniqueAppWindow: appWindows.size === 1, otherwise: true };
   const { action } = decideWorkspaceFact(REOPEN, facts);
-  return action !== 'append'
-    ? (() => {
-      const slot = action === 'focus' ? exact! : appWindows.values().next().value!;
-      return updateStreamSlot(book, slot, selected, slot.pane.id);
-    })()
-    : (() => {
-      const id = generateWorkspaceId('workspace');
-      const pane = `pane-${id}`;
-      const tab = generateWorkspaceId('stream');
-      return appendWorkspace(book, id, { activePaneId: pane, panes: [
-        { id: pane, size: 1, activeTabId: tab, tabs: [{ id: tab, sessionId: tab, content: selected }] },
-      ] });
-    })();
+    if (action !== 'append') {
+    const slot = action === 'focus' ? exact! : appWindows.values().next().value!;
+    return updateStreamSlot(book, slot, selected, slot.pane.id);
+  }
+  {
+    const id = generateWorkspaceId('workspace');
+    const pane = `pane-${id}`;
+    const tab = generateWorkspaceId('stream');
+    return appendWorkspace(book, id, { activePaneId: pane, panes: [
+      { id: pane, size: 1, activeTabId: tab, tabs: [{ id: tab, sessionId: tab, content: selected }] },
+    ] });
+  }
 }
 
 function persistAndTrackBook(next: WorkspaceBook, bookRef: { current: WorkspaceBook }): WorkspaceBook {
@@ -172,26 +164,23 @@ export function useWorkspaceBook(sessionIds: string[] = [], activeSessionId: str
   const selectWorkspace = useCallback((id: string) => setBook((current) => current.pages.some((page) => page.id === id) ? { ...current, activeWorkspaceId: id } : current), []);
   const closeWorkspace = useCallback((id: string) => setBook((current) => {
     const exists = current.pages.some((page) => page.id === id);
-    return !exists
-      ? current
-      : current.pages.length <= 1
-        ? { ...createEmptyWorkspaceBook(), autoRestore: current.autoRestore }
-        : (() => {
-          const pages = current.pages.filter((page) => page.id !== id);
-          return { ...current, pages, activeWorkspaceId: current.activeWorkspaceId === id ? pages[0]!.id : current.activeWorkspaceId };
-        })();
+        if (!exists) return current;
+    if (current.pages.length <= 1) return { ...createEmptyWorkspaceBook(), autoRestore: current.autoRestore };
+    {
+      const pages = current.pages.filter((page) => page.id !== id);
+      return { ...current, pages, activeWorkspaceId: current.activeWorkspaceId === id ? pages[0]!.id : current.activeWorkspaceId };
+    }
   }), []);
   const closeTui = useCallback((sessionId: string) => setBook(current => ({
     ...current,
     pages: current.pages.map(page => {
       const panes = page.layout.panes.map(pane => {
         const tabs = pane.tabs.filter(tab => tab.sessionId !== sessionId || (tab.content && tab.content.kind !== 'tui'));
-        return tabs.length === pane.tabs.length
-          ? pane
-          : (() => {
-            const activeTabId = tabs.find(tab => tab.id === pane.activeTabId)?.id ?? tabs[0]?.id ?? '';
-            return { ...pane, tabs, activeTabId };
-          })();
+                if (tabs.length === pane.tabs.length) return pane;
+        {
+          const activeTabId = tabs.find(tab => tab.id === pane.activeTabId)?.id ?? tabs[0]?.id ?? '';
+          return { ...pane, tabs, activeTabId };
+        }
       });
       return panes.every((pane, index) => pane === page.layout.panes[index])
         ? page
@@ -212,7 +201,8 @@ export function useWorkspaceBook(sessionIds: string[] = [], activeSessionId: str
   const setAutoRestore = useCallback((enabled: boolean) => setBook((current) => ({ ...current, autoRestore: enabled })), []);
   const attachContent = useCallback((workspaceId: string, paneId: string, sessionId: string, content: WorkspaceContent) => setBook(current => {
     const page = current.pages.find(item => item.id === workspaceId);
-    return !page?.layout.panes.some(pane => pane.id === paneId) ? current : (() => {
+        if (!page?.layout.panes.some(pane => pane.id === paneId)) return current;
+    {
       const id = content.kind === 'tui' ? `tab-${sessionId}` : generateWorkspaceId('stream');
       const tab = { id, sessionId: content.kind === 'tui' ? sessionId : id, content };
       const layout = reconcileWorkspaceSplitTree({
@@ -222,7 +212,7 @@ export function useWorkspaceBook(sessionIds: string[] = [], activeSessionId: str
         }),
       });
       return { ...current, pages: current.pages.map(item => item === page ? { ...page, layout } : item) };
-    })();
+    }
   }), []);
   const confirmTarget = useCallback<WorkspaceBookController['confirmTarget']>((
     workspaceId, paneId, tabId, targetId, title, appBundleId, ownerName,
@@ -239,3 +229,5 @@ export function useWorkspaceBook(sessionIds: string[] = [], activeSessionId: str
   const activePage = book.pages.find((page) => page.id === book.activeWorkspaceId) ?? book.pages[0]!;
   return { book, activePage, createWorkspace, selectWorkspace, closeWorkspace, closeTui, setLayout, restoreWorkspace, setAutoRestore, attachContent, confirmTarget };
 }
+
+export { REOPEN };

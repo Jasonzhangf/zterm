@@ -1,4 +1,3 @@
-// @policy-table
 import React, { Suspense, lazy } from 'react';
 import ReactDOM from 'react-dom/client';
 import { installInputModalityRuntime } from './components/ambient/input-modality-runtime';
@@ -38,9 +37,7 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 function formatErrorDetail(error: Error, componentStack: string | null, capturedAt: string): string {
   const head = error?.stack || `${error?.name || 'Error'}: ${error?.message || String(error)}`;
   const parts = [`[zterm:react-error] ${capturedAt}`, head];
-  ((componentStack) ? (() => {
-    parts.push('--- componentStack ---', componentStack);
-  })() : undefined);
+    if ((componentStack)) parts.push('--- componentStack ---', componentStack);
   return parts.join('\n');
 }
 
@@ -62,93 +59,90 @@ class RootErrorBoundary extends React.Component<
     console.error('[zterm:react-error]', error?.message, error?.stack, info?.componentStack);
     this.setState({ error, info: info?.componentStack ?? null, capturedAt: new Date().toISOString() });
   }
-  handleCopy = async () => {
-return (!this.state.error) ? (() => { return; })() : (async () => {
+  handleCopy = async () => (!this.state.error) ? undefined : (async () => {
 const detail = formatErrorDetail(this.state.error!, this.state.info, this.state.capturedAt);
 const copied = await copyTextToClipboard(detail);
 this.setState({ copied });
 })();
-};
   render() {
 const { error, info, capturedAt, copied } = this.state;
-return (error) ? (() => {
-      const summary = `${error.name || 'Error'}: ${error.message || String(error)}`;
-      const detail = formatErrorDetail(error, info, capturedAt);
-      return React.createElement(
-        'main',
-        {
-          style: {
-            position: 'fixed',
-            inset: 0,
-            padding: '16px',
-            margin: 0,
-            display: 'grid',
-            placeItems: 'center',
-            backgroundColor: '#16191f',
-            color: '#f5f7fb',
-          },
+if ((error)) {
+const summary = `${error.name || 'Error'}: ${error.message || String(error)}`;
+const detail = formatErrorDetail(error, info, capturedAt);
+return React.createElement(
+  'main',
+  {
+    style: {
+      position: 'fixed',
+      inset: 0,
+      padding: '16px',
+      margin: 0,
+      display: 'grid',
+      placeItems: 'center',
+      backgroundColor: '#16191f',
+      color: '#f5f7fb',
+    },
+  },
+  React.createElement(
+    'section',
+    { style: { width: 'min(100%, 480px)', display: 'grid', gap: '12px' } },
+    React.createElement('h1', { style: { margin: 0, fontSize: '20px' } }, '页面加载失败'),
+    React.createElement(
+      'p',
+      { style: { margin: 0, lineHeight: 1.5, color: '#9b9da5' } },
+      '请复制下面的错误详情反馈，或重新加载应用。',
+    ),
+    React.createElement(
+      'div',
+      {
+        'data-testid': 'root-error-detail',
+        style: {
+          margin: 0,
+          padding: '10px',
+          maxHeight: '40vh',
+          overflow: 'auto',
+          background: '#0d1014',
+          border: '1px solid #262b33',
+          borderRadius: '8px',
+          color: '#d7dbe2',
+          fontFamily: 'monospace',
+          fontSize: '12px',
+          lineHeight: 1.5,
+          whiteSpace: 'pre-wrap',
+          wordBreak: 'break-word',
         },
-        React.createElement(
-          'section',
-          { style: { width: 'min(100%, 480px)', display: 'grid', gap: '12px' } },
-          React.createElement('h1', { style: { margin: 0, fontSize: '20px' } }, '页面加载失败'),
-          React.createElement(
-            'p',
-            { style: { margin: 0, lineHeight: 1.5, color: '#9b9da5' } },
-            '请复制下面的错误详情反馈，或重新加载应用。',
-          ),
-          React.createElement(
-            'div',
-            {
-              'data-testid': 'root-error-detail',
-              style: {
-                margin: 0,
-                padding: '10px',
-                maxHeight: '40vh',
-                overflow: 'auto',
-                background: '#0d1014',
-                border: '1px solid #262b33',
-                borderRadius: '8px',
-                color: '#d7dbe2',
-                fontFamily: 'monospace',
-                fontSize: '12px',
-                lineHeight: 1.5,
-                whiteSpace: 'pre-wrap',
-                wordBreak: 'break-word',
-              },
-            },
-            React.createElement('strong', null, summary),
-            React.createElement('br'),
-            React.createElement('br'),
-            detail,
-          ),
-          React.createElement(
-            'button',
-            {
-              type: 'button',
-              onClick: this.handleCopy,
-              style: { minHeight: '44px', border: '1px solid #38d47d', borderRadius: '8px', background: 'transparent', color: '#38d47d', fontWeight: 700 },
-            },
-            copied ? '已复制' : '复制错误详情',
-          ),
-          React.createElement(
-            'button',
-            {
-              type: 'button',
-              onClick: () => window.location.reload(),
-              style: { minHeight: '44px', border: 0, borderRadius: '8px', background: '#38d47d', color: '#07110b', fontWeight: 700 },
-            },
-            '重新加载',
-          ),
-        ),
-      );
-    })() : (() => {
+      },
+      React.createElement('strong', null, summary),
+      React.createElement('br'),
+      React.createElement('br'),
+      detail,
+    ),
+    React.createElement(
+      'button',
+      {
+        type: 'button',
+        onClick: this.handleCopy,
+        style: { minHeight: '44px', border: '1px solid #38d47d', borderRadius: '8px', background: 'transparent', color: '#38d47d', fontWeight: 700 },
+      },
+      copied ? '已复制' : '复制错误详情',
+    ),
+    React.createElement(
+      'button',
+      {
+        type: 'button',
+        onClick: () => window.location.reload(),
+        style: { minHeight: '44px', border: 0, borderRadius: '8px', background: '#38d47d', color: '#07110b', fontWeight: 700 },
+      },
+      '重新加载',
+    ),
+  ),
+);
+}
 return this.props.children;
-})();
 }
 }
 
-for (let __policyOnce1 = (typeof window !== 'undefined') ? 1 : 0; __policyOnce1-- > 0;) {
+if ((typeof window !== 'undefined')) {
   window.addEventListener('error', (event) => {
     // eslint-disable-next-line no-console
     console.log('[zterm:window-error]', event.message, event.filename, event.lineno, event.colno, event.error?.stack);
@@ -168,17 +162,13 @@ for (let __policyOnce1 = (typeof window !== 'undefined') ? 1 : 0; __policyOnce1-
         var args = Array.prototype.slice.call(arguments);
         var tag = args.shift() || method;
         var msg = args.map(function(a) {
-return (a === null) ? (() => { return 'null'; })() : (a === undefined) ? (() => { return 'undefined'; })() : (() => {
-for (let __policyOnce2 = (typeof a === 'object') ? 1 : 0; __policyOnce2-- > 0;) {
-            try { return JSON.stringify(a); } catch(e) { return String(a); }
-          }
+if ((a === null)) return 'null';
+if ((a === undefined)) return 'undefined';
+if ((typeof a === 'object')) try { return JSON.stringify(a); } catch(e) { return String(a); }
 return String(a);
-})();
 }).join(' ');
         var ztermLog = (window as Window & { ZTermLog?: { log: (tag: string, msg: string) => void } }).ZTermLog;
-        ((ztermLog && ztermLog.log) ? (() => {
-          ztermLog.log(tag, msg);
-        })() : undefined);
+                if ((ztermLog && ztermLog.log)) ztermLog.log(tag, msg);
         orig.apply(console, Array.prototype.slice.call(arguments));
       };
     });

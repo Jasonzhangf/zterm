@@ -1,4 +1,3 @@
-// @policy-table
 import { randomBytes } from 'node:crypto';
 import type { Writable } from 'node:stream';
 import type {
@@ -47,9 +46,7 @@ const DEFAULT_EXEC_ROWS = 50;
 const DEFAULT_EXEC_TIMEOUT_MS = 30_000;
 
 export function detectExecShell(displayName: string, platform?: string): ExecShellKind {
-return (/\|\s*powershell\s*\|/i.test(displayName)) ? (() => { return 'powershell' as ExecShellKind; })() : (/\|\s*(?:ash|bash|fish|sh|tmux|wsl|zsh)\s*\|/i.test(displayName)) ? (() => { return 'posix' as ExecShellKind; })() : (() => {
-return platform === 'win32' || platform === 'windows' ? 'powershell' as ExecShellKind : 'posix' as ExecShellKind;
-})();
+return (/\|\s*powershell\s*\|/i.test(displayName)) ? ('powershell' as ExecShellKind) : (/\|\s*(?:ash|bash|fish|sh|tmux|wsl|zsh)\s*\|/i.test(displayName)) ? ('posix' as ExecShellKind) : (platform === 'win32' || platform === 'windows' ? 'powershell' as ExecShellKind : 'posix' as ExecShellKind);
 }
 
 const EXEC_SHELL_WRAP_POLICY_TABLE: Readonly<
@@ -82,18 +79,16 @@ export function extractMarkedOutput(
 const startMarker = `__ZT_${markerId}_S__`;
 const endRegex = new RegExp(`__ZT_${markerId}_E:(\\d+)__`);
 let startIndex = -1;
-__policyT1: for (let i = lines.length - 1; i >= 0; i -= 1) {
-    for (let __policyOnce1 = (lines[i]!.includes(startMarker)) ? 1 : 0; __policyOnce1-- > 0;) {
+__policyT1: for (let i = lines.length - 1; i >= 0; i -= 1) if ((lines[i]!.includes(startMarker))) {
       startIndex = i;
       break __policyT1;
     }
-  }
-return (startIndex < 0) ? (() => { return { matched: false }; })() : (() => {
+if ((startIndex < 0)) return { matched: false };
 let endIndex = -1;
 let exitCode = 0;
 __policyT2: for (let i = startIndex + 1; i < lines.length; i += 1) {
     const match = endRegex.exec(lines[i]!);
-    for (let __policyOnce2 = (match) ? 1 : 0; __policyOnce2-- > 0;) {
+    if ((match)) {
       endIndex = i;
       exitCode = Number.parseInt(match![1]!, 10);
       break __policyT2;
@@ -104,21 +99,14 @@ const captured = lines.slice(startIndex + 1, sliceEnd);
 while (captured.length > 0 && captured[0] === '') captured.shift();
 while (captured.length > 0 && captured[captured.length - 1] === '') captured.pop();
 const text = captured.join('\n');
-return (endIndex < 0) ? (() => {
-    return { matched: false, ...(text ? { partialOutput: text } : {}) };
-  })() : (() => {
-return { matched: true, exitCode, output: text };
-})();
-})();
+return (endIndex < 0) ? ({ matched: false, ...(text ? { partialOutput: text } : {}) }) : ({ matched: true, exitCode, output: text });
 }
 
 function recordBodyLines(body: MirrorBodySnapshot, capturedLines: Map<number, string>): void {
   __policyT3: for (let index = body.startIndex; index < body.endIndex; index += 1) {
     const cells = body.lines.get(index);
-    for (let __policyOnce1 = (!cells) ? 1 : 0; __policyOnce1-- > 0;) {
-      ((!capturedLines.has(index)) ? (() => {
-        capturedLines.set(index, '');
-      })() : undefined);
+    if ((!cells)) {
+            if ((!capturedLines.has(index))) capturedLines.set(index, '');
       continue __policyT3;
     }
     const text = cells!.map((cell) => String.fromCodePoint(cell.char || 0x20)).join('').trimEnd();
@@ -127,10 +115,9 @@ function recordBodyLines(body: MirrorBodySnapshot, capturedLines: Map<number, st
 }
 
 function orderedCapturedLines(capturedLines: ReadonlyMap<number, string>): string[] {
-return (capturedLines.size === 0) ? (() => { return []; })() : (() => {
+if ((capturedLines.size === 0)) return [];
 const indices = [...capturedLines.keys()].sort((a, b) => a - b);
 return indices.map((index) => capturedLines.get(index) ?? '');
-})();
 }
 
 export async function runExecSession(
@@ -161,26 +148,23 @@ const mirror = createMirrorConsumer({
     visibleCols: DEFAULT_EXEC_COLS,
     visibleRows: DEFAULT_EXEC_ROWS,
     sendRequest(request: MirrorRequestMessage): boolean {
-return (!channel || channelClosed || settled) ? (() => { return false; })() : (() => {
+if ((!channel || channelClosed || settled)) return false;
 try {
-        ((request.type === 'buffer-head-request') ? (() => {
-          channel!.send({ type: 'buffer-head-request' });
-        })() : (() => {
-          channel!.send({ type: 'buffer-sync-request', payload: request.payload });
-        })());
+                if ((request.type === 'buffer-head-request')) channel!.send({ type: 'buffer-head-request' });
+        else channel!.send({ type: 'buffer-sync-request', payload: request.payload });
         return true;
       } catch {
         return false;
       }
-})();
 },
     onCommit(event: MirrorCommitEvent) {
-return (settled || event.sessionId !== openedChannelId) ? (() => { return; })() : (!commandDispatched) ? (() => {
-        dispatchCommandWhenReady();
-        return;
-      })() : (() => {
+if ((settled || event.sessionId !== openedChannelId)) return undefined;
+if ((!commandDispatched)) {
+dispatchCommandWhenReady();
+return;
+}
 const snap = mirror.snapshot(event.sessionId);
-return (!snap || snap.body.revision === 0) ? (() => { return; })() : (() => {
+if ((!snap || snap.body.revision === 0)) return undefined;
 const end = snap.head?.latestEndIndex ?? snap.body.endIndex;
 mirror.setVisibleDemand(event.sessionId, {
         startIndex: Math.max(0, end - DEFAULT_EXEC_ROWS),
@@ -190,24 +174,19 @@ mirror.setVisibleDemand(event.sessionId, {
       });
 recordBodyLines(snap.body, capturedLines);
 const textLines = orderedCapturedLines(capturedLines);
-((!startMarkerSeen && textLines.some((line) => line.includes(startMarker))) ? (() => {
-        startMarkerSeen = true;
-      })() : undefined);
+if ((!startMarkerSeen && textLines.some((line) => line.includes(startMarker)))) startMarkerSeen = true;
 const extracted = extractMarkedOutput(textLines, markerId);
-((extracted.matched) ? (() => {
-        ((extracted.output) ? (() => {
-          options.stdout.write(`${extracted.output}\n`);
-        })() : undefined);
-        void finish({ exitCode: extracted.exitCode });
-      })() : undefined);
-})();
-})();
+if ((extracted.matched)) {
+    if ((extracted.output)) options.stdout.write(`${extracted.output}\n`);
+  void finish({ exitCode: extracted.exitCode });
+}
+return undefined;
 },
   });
 function dispatchCommandWhenReady() {
-return (settled || commandDispatched || !openedChannelId || !reliableQueue) ? (() => { return; })() : (() => {
+if ((settled || commandDispatched || !openedChannelId || !reliableQueue)) return undefined;
 const snap = mirror.snapshot(openedChannelId);
-return (!snap || snap.body.revision === 0) ? (() => { return; })() : (() => {
+if ((!snap || snap.body.revision === 0)) return undefined;
 commandDispatched = true;
 const end = Math.max(snap.head?.latestEndIndex ?? DEFAULT_EXEC_ROWS, DEFAULT_EXEC_ROWS);
 mirror.setVisibleDemand(openedChannelId, {
@@ -217,19 +196,18 @@ mirror.setVisibleDemand(openedChannelId, {
       mode: 'follow',
     });
 reliableQueue.enqueueText(wrapExecCommand(options.command, markerId, shell));
-})();
-})();
+return undefined;
 }
 async function finish(result: ExecSessionResult, opts?: { interrupt?: boolean }) {
-return (finishing || settled) ? (() => { return; })() : (async () => {
+return (finishing || settled) ? undefined : (async () => {
 finishing = true;
-((timeoutTimer) ? (() => {
-      clearTimeout(timeoutTimer);
-      timeoutTimer = null;
-    })() : undefined);
+if ((timeoutTimer)) {
+  clearTimeout(timeoutTimer);
+  timeoutTimer = null;
+}
 openAbort.abort();
 options.signal?.removeEventListener('abort', onAbort);
-for (let __policyOnce8 = (opts?.interrupt && commandDispatched && channel && !channelClosed) ? 1 : 0; __policyOnce8-- > 0;) {
+if ((opts?.interrupt && commandDispatched && channel && !channelClosed)) {
       try {
         channel!.send({
           type: 'input',
@@ -261,28 +239,20 @@ resolveDone(result);
 function onAbort() {
     void finish({ exitCode: 130, message: 'zterm exec 已取消。' }, { interrupt: true });
   }
-return (options.signal?.aborted) ? (() => {
-    return { exitCode: 130, message: 'zterm exec 已取消。' };
-  })() : (async () => {
+return (options.signal?.aborted) ? ({ exitCode: 130, message: 'zterm exec 已取消。' }) : (async () => {
 options.signal?.addEventListener('abort', onAbort, { once: true });
 timeoutTimer = setTimeout(() => {
-return (finishing || settled) ? (() => { return; })() : (() => {
-((openedChannelId) ? (() => {
-      const snap = mirror.snapshot(openedChannelId);
-      ((snap && snap.body.endIndex > snap.body.startIndex) ? (() => {
-        recordBodyLines(snap.body, capturedLines);
-      })() : undefined);
-      ((capturedLines.size > 0) ? (() => {
-        const lines = orderedCapturedLines(capturedLines);
-        ((!startMarkerSeen && lines.some((line) => line.includes(startMarker))) ? (() => {
-          startMarkerSeen = true;
-        })() : undefined);
-        const partial = extractMarkedOutput(lines, markerId);
-        ((!partial.matched && partial.partialOutput) ? (() => {
-          options.stdout.write(`${partial.partialOutput}\n`);
-        })() : undefined);
-      })() : undefined);
-    })() : undefined);
+if ((finishing || settled)) return undefined;
+if ((openedChannelId)) {
+  const snap = mirror.snapshot(openedChannelId);
+    if ((snap && snap.body.endIndex > snap.body.startIndex)) recordBodyLines(snap.body, capturedLines);
+    if ((capturedLines.size > 0)) {
+    const lines = orderedCapturedLines(capturedLines);
+        if ((!startMarkerSeen && lines.some((line) => line.includes(startMarker)))) startMarkerSeen = true;
+    const partial = extractMarkedOutput(lines, markerId);
+        if ((!partial.matched && partial.partialOutput)) options.stdout.write(`${partial.partialOutput}\n`);
+  }
+}
 const reason = !commandDispatched
       ? `zterm exec 超时（${timeoutMs}ms，通道未就绪/无初始快照）。`
       : startMarkerSeen
@@ -292,55 +262,51 @@ void finish({
       exitCode: 124,
       message: reason,
     }, { interrupt: true });
-})();
+return undefined;
 }, timeoutMs);
 unsubscribe = options.connection.onEvent((event: SessionConnectionEvent) => {
-return (settled) ? (() => { return; })() : (event.type === 'channel-opened') ? (() => {
-return (event.sessionName !== options.binding.session.name
+if ((settled)) return undefined;
+if ((event.type === 'channel-opened')) {
+if ((event.sessionName !== options.binding.session.name
         || event.stableId !== options.binding.session.stableId
-        || openedChannelId) ? (() => {
-        return;
-      })() : (() => {
+        || openedChannelId)) return undefined;
 openedChannelId = event.channelId;
 mirror.registerSession(event.channelId, {
         cols: DEFAULT_EXEC_COLS,
         rows: DEFAULT_EXEC_ROWS,
       });
 return;
-})();
-})() : (event.type === 'channel-message') ? (() => {
-return (event.channelId !== openedChannelId) ? (() => { return; })() : (() => {
-((event.message.type !== 'input-ack') ? (() => {
-        mirror.handleMessage(event.channelId, event.message);
-      })() : undefined);
+}
+if ((event.type === 'channel-message')) {
+if ((event.channelId !== openedChannelId)) return undefined;
+if ((event.message.type !== 'input-ack')) mirror.handleMessage(event.channelId, event.message);
 return;
-})();
-})() : (event.type === 'input-ack') ? (() => {
-return (event.channelId !== openedChannelId || !reliableQueue) ? (() => { return; })() : (() => {
+}
+if ((event.type === 'input-ack')) {
+if ((event.channelId !== openedChannelId || !reliableQueue)) return undefined;
 reliableQueue.handleAck(event.payload as TerminalInputAckPayload, {
         channel: event.channelId,
         generation: `${event.channelId}:exec`,
       });
 return;
-})();
-})() : (event.type === 'channel-closed') ? (() => {
-      ((event.channelId === openedChannelId) ? (() => {
-        channelClosed = true;
-        void finish({
-          exitCode: 1,
-          message: `远端会话通道已关闭（${event.code || 'channel_closed'}）。`,
-        });
-      })() : undefined);
-      return;
-    })() : (event.type === 'closed') ? (() => {
-      channelClosed = true;
-      void finish({ exitCode: 1, message: '与远端 daemon 的连接已断开。' });
-      return;
-    })() : (() => {
-((event.type === 'error') ? (() => {
-      void finish({ exitCode: 1, message: event.error.message });
-    })() : undefined);
-})();
+}
+if ((event.type === 'channel-closed')) {
+if ((event.channelId === openedChannelId)) {
+  channelClosed = true;
+  void finish({
+    exitCode: 1,
+    message: `远端会话通道已关闭（${event.code || 'channel_closed'}）。`,
+  });
+}
+return;
+}
+if ((event.type === 'closed')) {
+channelClosed = true;
+void finish({ exitCode: 1, message: '与远端 daemon 的连接已断开。' });
+return;
+}
+if ((event.type === 'error')) void finish({ exitCode: 1, message: event.error.message });
+return undefined;
 });
 void (async () => {
     try {
@@ -356,7 +322,7 @@ void (async () => {
         },
         openAbort.signal,
       );
-      for (let __policyOnce15 = (finishing || settled) ? 1 : 0; __policyOnce15-- > 0;) { return; }
+      if ((finishing || settled)) { return; }
       openedChannelId = channel.id;
       mirror.registerSession(channel.id, {
         cols: DEFAULT_EXEC_COLS,
@@ -374,9 +340,7 @@ void (async () => {
           generation,
         }),
         send(item) {
-return (settled || channelClosed) ? (() => {
-            throw new Error('input_transport_unavailable');
-          })() : (() => {
+if ((settled || channelClosed)) throw new Error('input_transport_unavailable');
 const payload: TerminalReliableInputPayload = {
             version: 1,
             seq: item.seq,
@@ -385,15 +349,13 @@ const payload: TerminalReliableInputPayload = {
             attempt: item.attempt,
           };
 activeChannel.send({ type: 'input', payload });
-})();
+return undefined;
 },
         onSettled: (settlement: ReliableInputSettlement) => {
-          ((settlement.outcome === 'rejected' && !settled) ? (() => {
-            void finish({
+                    if ((settlement.outcome === 'rejected' && !settled)) void finish({
               exitCode: 1,
               message: `远端拒绝了输入（${settlement.error?.code || 'input_rejected'}）。`,
             });
-          })() : undefined);
         },
       });
       activeChannel.send({
@@ -405,7 +367,7 @@ activeChannel.send({ type: 'input', payload });
       });
       dispatchCommandWhenReady();
     } catch (error) {
-      for (let __policyOnce17 = (!finishing && !settled) ? 1 : 0; __policyOnce17-- > 0;) {
+      if ((!finishing && !settled)) {
         const msg = error instanceof Error ? error.message : String(error);
         await finish({ exitCode: 1, message: `无法打开远端会话：${msg}` });
       }

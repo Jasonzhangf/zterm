@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   FILE_HUB_SHARE_DIR_NAME,
@@ -93,7 +92,7 @@ function InlineRenameEditor({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
-          ((e.key === 'Enter' && value.trim()) ? (() => { onCommit(); })() : undefined);
+                    if ((e.key === 'Enter' && value.trim())) onCommit();
         }}
         style={RENAME_INPUT_STYLE}
       />
@@ -102,9 +101,9 @@ function InlineRenameEditor({
         className="mac-primary-button"
         data-testid={saveTestId}
         onClick={() => {
-return (!value.trim()) ? (() => { return; })() : (() => {
+if ((!value.trim())) return undefined;
 onCommit();
-})();
+return undefined;
 }}
         style={{ minHeight: 24, padding: '0 6px', fontSize: 11 }}
       >
@@ -210,8 +209,7 @@ useEffect(() => subscribeAutoRemoteAudioEnabled(setAutoAudio), []);
 const applyHubSnapshot = useCallback(
     (parsedConfig: AccountFileHubConfig, remoteDevices: readonly FileHubStorageDeviceOption[]) => {
       const byId = new Map<string, FileHubStorageDeviceOption>();
-      for (const host of hosts) {
-        ((host.isStorageDevice && host.storageProfile) ? (() => {
+      for (const host of hosts) if ((host.isStorageDevice && host.storageProfile)) {
           const deviceId = host.relayDeviceId ?? host.id;
           byId.set(deviceId, {
             deviceId,
@@ -223,8 +221,7 @@ const applyHubSnapshot = useCallback(
             ...(host.storageProfile.localMountPath ? { localMountPath: host.storageProfile.localMountPath } : {}),
             source: 'daemon-registered',
           });
-        })() : undefined);
-      }
+        }
       for (const dev of parsedConfig.registeredStorageDevices) byId.set(dev.deviceId, dev);
       for (const dev of remoteDevices) byId.set(dev.deviceId, dev);
       const list = Array.from(byId.values());
@@ -235,30 +232,23 @@ const applyHubSnapshot = useCallback(
         ?? '';
       setHubSelectedDeviceId((prev) => (prev && list.some((d) => d.deviceId === prev) ? prev : preferred));
       const chosen = list.find((d) => d.deviceId === preferred) ?? list[0];
-      ((parsedConfig.defaultStorageRoot || chosen?.defaultRootPath) ? (() => {
-        setHubRootDraft(parsedConfig.defaultStorageRoot || chosen?.defaultRootPath || FILE_HUB_T2S_PHYSICAL_ROOT);
-      })() : undefined);
-      ((parsedConfig.shareDirName || chosen?.shareDirName) ? (() => {
-        setHubShareDirDraft(parsedConfig.shareDirName || chosen?.shareDirName || FILE_HUB_SHARE_DIR_NAME);
-      })() : undefined);
-      ((parsedConfig.localMountRoot !== undefined) ? (() => {
-        setHubMountDraft(parsedConfig.localMountRoot);
-      })() : (() => { ((chosen?.localMountPath) ? (() => {
-        setHubMountDraft(chosen.localMountPath);
-      })() : undefined); })());
+            if ((parsedConfig.defaultStorageRoot || chosen?.defaultRootPath)) setHubRootDraft(parsedConfig.defaultStorageRoot || chosen?.defaultRootPath || FILE_HUB_T2S_PHYSICAL_ROOT);
+            if ((parsedConfig.shareDirName || chosen?.shareDirName)) setHubShareDirDraft(parsedConfig.shareDirName || chosen?.shareDirName || FILE_HUB_SHARE_DIR_NAME);
+            if ((parsedConfig.localMountRoot !== undefined)) setHubMountDraft(parsedConfig.localMountRoot);
+      else if ((chosen?.localMountPath)) setHubMountDraft(chosen.localMountPath);
     },
     [hosts],
   );
 useEffect(() => {
-return (!open) ? (() => { return; })() : (() => {
+if ((!open)) return undefined;
 const hubApi = typeof window !== 'undefined' ? window.ztermMac?.fileHub : undefined;
-return (!hubApi) ? (() => { return; })() : (() => {
+if ((!hubApi)) return undefined;
 let cancelled = false;
 void Promise.all([
       hubApi.storageList ? hubApi.storageList().catch(() => null) : Promise.resolve(null),
       hubApi.configGet ? hubApi.configGet().catch(() => null) : Promise.resolve(null),
     ]).then(([storageRes, configRes]) => {
-return (cancelled) ? (() => { return; })() : (() => {
+if ((cancelled)) return undefined;
 const parsedConfig = configRes?.ok && configRes.config
         ? parseAccountFileHubConfig(configRes.config)
         : parseAccountFileHubConfig({
@@ -273,15 +263,13 @@ const devices = (storageRes?.ok && Array.isArray(storageRes.devices) && storageR
           ? configRes.storageDevices
           : parsedConfig.registeredStorageDevices;
 applyHubSnapshot(parsedConfig, devices);
-})();
+return undefined;
 });
 return () => {
       cancelled = true;
     };
-})();
-})();
 }, [open, applyHubSnapshot]);
-return (!open) ? (() => { return null; })() : (() => {
+if ((!open)) return null;
 const syncView = MAC_SETTINGS_PROFILE_SYNC_VIEW_CHIPS.run(MAC_SETTINGS_PROFILE_SYNC_VIEW_TABLE, {
     relayUsername,
     cloudLayoutCount: cloudLayouts.length,
@@ -406,7 +394,7 @@ return (
               value={profileNameDraft}
               onChange={(e) => setProfileNameDraft(e.target.value)}
               onKeyDown={(e) => {
-                ((e.key === 'Enter') ? (() => { handleSave(); })() : undefined);
+                                if ((e.key === 'Enter')) handleSave();
               }}
               style={{
                 flex: 1,
@@ -841,10 +829,11 @@ return (
             const hubApi = typeof window !== 'undefined' ? window.ztermMac?.fileHub : undefined;
 
             const handleSaveHubDefault = async () => {
-return (!hubApi?.configSet) ? (() => {
-                setHubErrorMsg('当前 Mac 桥接不支持保存默认存储配置');
-                return;
-              })() : (async () => {
+if ((!hubApi?.configSet)) {
+setHubErrorMsg('当前 Mac 桥接不支持保存默认存储配置');
+return;
+}
+return (async () => {
 setHubSaving(true);
 setHubErrorMsg(null);
 setHubStatusMsg(null);
@@ -858,14 +847,14 @@ try {
                   shareDirName,
                   localMountRoot: hubMountDraft.trim() || undefined,
                 });
-                for (let __policyOnce7 = (!res.ok) ? 1 : 0; __policyOnce7-- > 0;) {
+                if ((!res.ok)) {
                   setHubErrorMsg(res.error ?? '保存默认存储配置失败');
                   return;
                 }
-                ((res.config) ? (() => {
+                                if ((res.config)) {
                   const parsed = parseAccountFileHubConfig(res.config);
                   applyHubSnapshot(parsed, parsed.registeredStorageDevices);
-                })() : undefined);
+                }
                 setHubStatusMsg(
                   `已保存默认共享路径：${resolveFileHubShareDir(rootPath, shareDirName)}${res.syncedToRelay === false ? '（仅本地）' : '（已同步账号）'}`,
                 );
@@ -878,17 +867,19 @@ try {
 };
 
             const handleRegisterStorage = async () => {
-return (!hubApi?.storageRegister) ? (() => {
-                setHubErrorMsg('当前 Mac 桥接不支持标注存储设备');
-                return;
-              })() : (async () => {
+if ((!hubApi?.storageRegister)) {
+setHubErrorMsg('当前 Mac 桥接不支持标注存储设备');
+return;
+}
+return (async () => {
 const chosenHost = registerableHosts.find((h) => h.id === hubRegisterHostId) ?? registerableHosts[0];
 const device = chosenHost ? (chosenHost.relayDeviceId ?? chosenHost.id) : hubSelectedDeviceId.trim();
 const rootPath = hubRootDraft.trim() || FILE_HUB_T2S_PHYSICAL_ROOT;
-return (!device) ? (() => {
-                setHubErrorMsg('请选择要标注的存储设备');
-                return;
-              })() : (async () => {
+if ((!device)) {
+setHubErrorMsg('请选择要标注的存储设备');
+return;
+}
+return (async () => {
 setHubSaving(true);
 setHubErrorMsg(null);
 setHubStatusMsg(null);
@@ -902,15 +893,15 @@ try {
                   label: chosenHost?.name,
                   setDefault: true,
                 });
-                for (let __policyOnce9 = (!res.ok) ? 1 : 0; __policyOnce9-- > 0;) {
+                if ((!res.ok)) {
                   setHubErrorMsg(res.error ?? '标注存储设备失败');
                   return;
                 }
-                ((res.config) ? (() => {
+                                if ((res.config)) {
                   const parsed = parseAccountFileHubConfig(res.config);
                   applyHubSnapshot(parsed, parsed.registeredStorageDevices);
                   setHubSelectedDeviceId(parsed.defaultStorageDeviceId ?? device);
-                })() : undefined);
+                }
                 setHubRegisterOpen(false);
                 setHubStatusMsg(
                   `已标注存储设备并设为默认：${chosenHost?.name || device} (${resolveFileHubShareDir(rootPath, hubShareDirDraft.trim() || FILE_HUB_SHARE_DIR_NAME)})`,
@@ -935,9 +926,7 @@ try {
                       data-testid="mac-settings-file-hub-register-toggle"
                       onClick={() => {
                         setHubRegisterOpen((v) => !v);
-                        ((!hubRegisterHostId && registerableHosts[0]) ? (() => {
-                          setHubRegisterHostId(registerableHosts[0].id);
-                        })() : undefined);
+                                                if ((!hubRegisterHostId && registerableHosts[0])) setHubRegisterHostId(registerableHosts[0].id);
                       }}
                       style={{ minHeight: 24, fontSize: 11, padding: '0 8px' }}
                     >
@@ -983,11 +972,11 @@ try {
                         const nextId = e.target.value;
                         setHubSelectedDeviceId(nextId);
                         const matched = hubStorageDevices.find((d) => d.deviceId === nextId);
-                        ((matched) ? (() => {
+                                                if ((matched)) {
                           setHubRootDraft(matched.defaultRootPath);
                           setHubShareDirDraft(matched.shareDirName || FILE_HUB_SHARE_DIR_NAME);
-                          ((matched.localMountPath !== undefined) ? (() => { setHubMountDraft(matched.localMountPath); })() : undefined);
-                        })() : undefined);
+                                                    if ((matched.localMountPath !== undefined)) setHubMountDraft(matched.localMountPath);
+                        }
                       }}
                       style={{ padding: '4px 6px', borderRadius: 6, border: '1px solid rgba(148,163,184,0.25)', background: 'transparent', color: 'inherit' }}
                     >
@@ -1109,5 +1098,4 @@ try {
       </div>
     </div>
   );
-})();
 }

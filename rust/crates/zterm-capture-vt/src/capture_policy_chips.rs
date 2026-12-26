@@ -15,6 +15,9 @@
 //! - Rules are evaluated only through `appsdk_table_engine::{decide, find_rule}`.
 //! - IO stays outside in `lib.rs`, `linux.rs`, and `virtual_display.rs`.
 
+include!("generated/capture_policy_chips_tables.rs");
+use zterm_chip_wrapper::zterm_chips_chain;
+use zterm_chip_wrapper::zterm_chips_typed;
 use crate::virtual_display::{
     WindowsDisplayTopologyAction, WindowsDisplayTopologyRule, WINDOWS_DISPLAY_TOPOLOGY_RULES,
 };
@@ -148,37 +151,23 @@ fn chip_compute_vt_rate_window(
     })
 }
 
-#[compile_chips(typed)]
-pub fn vt_rate_control_chips() -> impl CompositeChip<
+zterm_chips_chain!(
+    pub vt_rate_control_chips, CompositeChip<
     VtRateControlColdPolicy,
     VtRateControlHotInput,
     VtRateControlPlan,
-> {
-    const { assert!(std::mem::size_of::<VtRateControlHotInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<VtRateControlHotInput>() <= 128); }
     const { assert!(std::mem::size_of::<VtRateControlTierMatch>() <= 128); }
     const { assert!(std::mem::size_of::<VtRateControlPlan>() <= 128); }
-    StaticChain::bind_chips(
-        "capture.vt.rate_control",
-        "vt_rate_request",
-        "vt_rate_plan",
-        [
-            Chip::new(
-                "select_vt_rate_tier",
-                "vt_rate_request",
-                "vt_rate_tier",
-                Effect::Pure,
-                chip_select_vt_rate_tier,
-            ),
-            Chip::new(
-                "compute_vt_rate_window",
-                "vt_rate_tier",
-                "vt_rate_plan",
-                Effect::Pure,
-                chip_compute_vt_rate_window,
-            ),
-        ],
-    )
-}
+    },
+    chain "capture.vt.rate_control", "vt_rate_request", "vt_rate_plan",
+    stages [
+        ("select_vt_rate_tier", "vt_rate_request", "vt_rate_tier", chip_select_vt_rate_tier),
+        ("compute_vt_rate_window", "vt_rate_tier", "vt_rate_plan", chip_compute_vt_rate_window),
+    ],
+);
 
 // =============================================================================================
 // Circuit 2: macOS display capture wake  (normalize -> decide wake action)
@@ -221,36 +210,22 @@ fn chip_decide_mac_display_wake(
     .map_err(str::to_string)
 }
 
-#[compile_chips(typed)]
-pub fn mac_display_wake_chips() -> impl CompositeChip<
+zterm_chips_chain!(
+    pub mac_display_wake_chips, CompositeChip<
     MacDisplayWakeColdPolicy,
     MacDisplayWakeDecisionFacts,
     MacDisplayWakeApprovedAction,
-> {
-    const { assert!(std::mem::size_of::<MacDisplayWakeDecisionFacts>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<MacDisplayWakeDecisionFacts>() <= 128); }
     const { assert!(std::mem::size_of::<MacDisplayWakeApprovedAction>() <= 128); }
-    StaticChain::bind_chips(
-        "capture.mac.display_wake",
-        "mac_wake_facts",
-        "mac_wake_action",
-        [
-            Chip::new(
-                "normalize_mac_wake_facts",
-                "mac_wake_facts",
-                "mac_wake_normalized",
-                Effect::Pure,
-                chip_normalize_mac_wake_facts,
-            ),
-            Chip::new(
-                "decide_mac_display_wake",
-                "mac_wake_normalized",
-                "mac_wake_action",
-                Effect::Pure,
-                chip_decide_mac_display_wake,
-            ),
-        ],
-    )
-}
+    },
+    chain "capture.mac.display_wake", "mac_wake_facts", "mac_wake_action",
+    stages [
+        ("normalize_mac_wake_facts", "mac_wake_facts", "mac_wake_normalized", chip_normalize_mac_wake_facts),
+        ("decide_mac_display_wake", "mac_wake_normalized", "mac_wake_action", chip_decide_mac_display_wake),
+    ],
+);
 
 // =============================================================================================
 // Circuit 3: macOS window capture filter  (classify -> decide filter mode)
@@ -300,50 +275,29 @@ fn chip_decide_mac_window_filter(
     .map_err(str::to_string)
 }
 
-#[compile_chips(typed)]
-pub fn mac_window_filter_chips() -> impl CompositeChip<
+zterm_chips_chain!(
+    pub mac_window_filter_chips, CompositeChip<
     MacWindowFilterColdPolicy,
     MacWindowCaptureFilterFacts,
     MacWindowCaptureFilterMode,
-> {
-    const { assert!(std::mem::size_of::<MacWindowCaptureFilterFacts>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<MacWindowCaptureFilterFacts>() <= 128); }
     const { assert!(std::mem::size_of::<MacWindowFilterEvaluated>() <= 128); }
     const { assert!(std::mem::size_of::<MacWindowCaptureFilterMode>() <= 128); }
-    StaticChain::bind_chips(
-        "capture.mac.window_filter",
-        "mac_window_filter_facts",
-        "mac_window_filter_mode",
-        [
-            Chip::new(
-                "classify_mac_window_filter",
-                "mac_window_filter_facts",
-                "mac_window_filter_evaluated",
-                Effect::Pure,
-                chip_classify_mac_window_filter,
-            ),
-            Chip::new(
-                "decide_mac_window_filter",
-                "mac_window_filter_evaluated",
-                "mac_window_filter_mode",
-                Effect::Pure,
-                chip_decide_mac_window_filter,
-            ),
-        ],
-    )
-}
+    },
+    chain "capture.mac.window_filter", "mac_window_filter_facts", "mac_window_filter_mode",
+    stages [
+        ("classify_mac_window_filter", "mac_window_filter_facts", "mac_window_filter_evaluated", chip_classify_mac_window_filter),
+        ("decide_mac_window_filter", "mac_window_filter_evaluated", "mac_window_filter_mode", chip_decide_mac_window_filter),
+    ],
+);
 
 // =============================================================================================
 // Circuit 4: Atlas bandwidth ROI  (classify pressure -> decide ROI)
 // =============================================================================================
 
 // Only an exclusive subscriber can decide which region may lose detail.
-// @table:decisions object=AtlasBudget module=zterm-capture-vt
-pub const ATLAS_ROI_RULES: &[(bool, bool, bool)] = &[
-    (false, false, false),
-    (false, true, false),
-    (true, false, false),
-    (true, true, true),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct AtlasBudgetColdPolicy {
@@ -414,37 +368,23 @@ fn chip_decide_atlas_roi(
     })
 }
 
-#[compile_chips(typed)]
-pub fn atlas_budget_roi_chips() -> impl CompositeChip<
+zterm_chips_chain!(
+    pub atlas_budget_roi_chips, CompositeChip<
     AtlasBudgetColdPolicy,
     AtlasBudgetHotInput,
     AtlasBudgetDecision,
-> {
-    const { assert!(std::mem::size_of::<AtlasBudgetHotInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<AtlasBudgetHotInput>() <= 128); }
     const { assert!(std::mem::size_of::<AtlasBudgetFacts>() <= 128); }
     const { assert!(std::mem::size_of::<AtlasBudgetDecision>() <= 128); }
-    StaticChain::bind_chips(
-        "capture.atlas.budget_roi",
-        "atlas_budget_input",
-        "atlas_budget_decision",
-        [
-            Chip::new(
-                "classify_atlas_pressure",
-                "atlas_budget_input",
-                "atlas_budget_facts",
-                Effect::Pure,
-                chip_classify_atlas_pressure,
-            ),
-            Chip::new(
-                "decide_atlas_roi",
-                "atlas_budget_facts",
-                "atlas_budget_decision",
-                Effect::Pure,
-                chip_decide_atlas_roi,
-            ),
-        ],
-    )
-}
+    },
+    chain "capture.atlas.budget_roi", "atlas_budget_input", "atlas_budget_decision",
+    stages [
+        ("classify_atlas_pressure", "atlas_budget_input", "atlas_budget_facts", chip_classify_atlas_pressure),
+        ("decide_atlas_roi", "atlas_budget_facts", "atlas_budget_decision", chip_decide_atlas_roi),
+    ],
+);
 
 // =============================================================================================
 // Circuit 5: Atlas per-tile quality  (classify focus -> decide fps/divisor)
@@ -454,13 +394,6 @@ pub fn atlas_budget_roi_chips() -> impl CompositeChip<
 // Secondary small preview panes stay smooth on LAN (15 fps full-res) and lightweight on WAN (2 fps, 2x downscale)
 // while the focused primary pane always runs at full FPS and full resolution (ROI).
 pub type AtlasQualityRule = (bool, bool, [u32; 2]);
-// @table:decisions object=AtlasQuality module=zterm-capture-vt
-pub const ATLAS_QUALITY_RULES: &[AtlasQualityRule] = &[
-    (false, false, [15, 1]),
-    (false, true, [u32::MAX, 1]),
-    (true, false, [2, 1]),
-    (true, true, [u32::MAX, 1]),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct AtlasQualityColdPolicy {
@@ -515,50 +448,29 @@ fn chip_decide_atlas_tile_quality(
     })
 }
 
-#[compile_chips(typed)]
-pub fn atlas_quality_chips() -> impl CompositeChip<
+zterm_chips_chain!(
+    pub atlas_quality_chips, CompositeChip<
     AtlasQualityColdPolicy,
     AtlasQualityHotInput,
     AtlasQualityPlan,
-> {
-    const { assert!(std::mem::size_of::<AtlasQualityHotInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<AtlasQualityHotInput>() <= 128); }
     const { assert!(std::mem::size_of::<AtlasQualityFacts>() <= 128); }
     const { assert!(std::mem::size_of::<AtlasQualityPlan>() <= 128); }
-    StaticChain::bind_chips(
-        "capture.atlas.tile_quality",
-        "atlas_tile_request",
-        "atlas_tile_quality",
-        [
-            Chip::new(
-                "classify_atlas_tile_focus",
-                "atlas_tile_request",
-                "atlas_tile_facts",
-                Effect::Pure,
-                chip_classify_atlas_tile_focus,
-            ),
-            Chip::new(
-                "decide_atlas_tile_quality",
-                "atlas_tile_facts",
-                "atlas_tile_quality",
-                Effect::Pure,
-                chip_decide_atlas_tile_quality,
-            ),
-        ],
-    )
-}
+    },
+    chain "capture.atlas.tile_quality", "atlas_tile_request", "atlas_tile_quality",
+    stages [
+        ("classify_atlas_tile_focus", "atlas_tile_request", "atlas_tile_facts", chip_classify_atlas_tile_focus),
+        ("decide_atlas_tile_quality", "atlas_tile_facts", "atlas_tile_quality", chip_decide_atlas_tile_quality),
+    ],
+);
 
 // =============================================================================================
 // Circuit 6: Linux ffmpeg ABR respawn  (classify delta -> decide respawn)
 // =============================================================================================
 
 // (cooldown_ready, significant_fps_delta, significant_bitrate_delta) -> respawn ffmpeg
-// @table:decisions object=HardwareEncoder module=linux_capture_plan
-pub const LINUX_FFMPEG_ABR_RESPAWN_RULES: &[(bool, Option<bool>, Option<bool>, bool)] = &[
-    (false, None, None, false),
-    (true, Some(true), None, true),
-    (true, Some(false), Some(true), true),
-    (true, Some(false), Some(false), false),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct LinuxAbrRespawnColdPolicy {
@@ -628,37 +540,23 @@ fn chip_decide_linux_abr_respawn(
     Ok(LinuxAbrRespawnDecision { should_respawn })
 }
 
-#[compile_chips(typed)]
-pub fn linux_abr_respawn_chips() -> impl CompositeChip<
+zterm_chips_chain!(
+    pub linux_abr_respawn_chips, CompositeChip<
     LinuxAbrRespawnColdPolicy,
     LinuxAbrRespawnHotInput,
     LinuxAbrRespawnDecision,
-> {
-    const { assert!(std::mem::size_of::<LinuxAbrRespawnHotInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<LinuxAbrRespawnHotInput>() <= 128); }
     const { assert!(std::mem::size_of::<LinuxAbrRespawnFacts>() <= 128); }
     const { assert!(std::mem::size_of::<LinuxAbrRespawnDecision>() <= 128); }
-    StaticChain::bind_chips(
-        "capture.linux.abr_respawn",
-        "linux_abr_input",
-        "linux_abr_decision",
-        [
-            Chip::new(
-                "classify_linux_abr_delta",
-                "linux_abr_input",
-                "linux_abr_facts",
-                Effect::Pure,
-                chip_classify_linux_abr_delta,
-            ),
-            Chip::new(
-                "decide_linux_abr_respawn",
-                "linux_abr_facts",
-                "linux_abr_decision",
-                Effect::Pure,
-                chip_decide_linux_abr_respawn,
-            ),
-        ],
-    )
-}
+    },
+    chain "capture.linux.abr_respawn", "linux_abr_input", "linux_abr_decision",
+    stages [
+        ("classify_linux_abr_delta", "linux_abr_input", "linux_abr_facts", chip_classify_linux_abr_delta),
+        ("decide_linux_abr_respawn", "linux_abr_facts", "linux_abr_decision", chip_decide_linux_abr_respawn),
+    ],
+);
 
 // =============================================================================================
 // Circuit 7: Linux X11 encoder parameter plan  (clamp -> derive flags/gop/bufsize)
@@ -753,37 +651,23 @@ fn chip_derive_linux_encoder_flags(
     })
 }
 
-#[compile_chips(typed)]
-pub fn linux_encoder_plan_chips() -> impl CompositeChip<
+zterm_chips_chain!(
+    pub linux_encoder_plan_chips, CompositeChip<
     LinuxEncoderPlanColdPolicy,
     LinuxEncoderPlanHotInput,
     LinuxEncoderPlanDecision,
-> {
-    const { assert!(std::mem::size_of::<LinuxEncoderPlanHotInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<LinuxEncoderPlanHotInput>() <= 128); }
     const { assert!(std::mem::size_of::<LinuxEncoderClampedParams>() <= 128); }
     const { assert!(std::mem::size_of::<LinuxEncoderPlanDecision>() <= 128); }
-    StaticChain::bind_chips(
-        "capture.linux.x11_encoder_plan",
-        "linux_encoder_input",
-        "linux_encoder_plan",
-        [
-            Chip::new(
-                "clamp_linux_encoder_params",
-                "linux_encoder_input",
-                "linux_encoder_clamped",
-                Effect::Pure,
-                chip_clamp_linux_encoder_params,
-            ),
-            Chip::new(
-                "derive_linux_encoder_flags",
-                "linux_encoder_clamped",
-                "linux_encoder_plan",
-                Effect::Pure,
-                chip_derive_linux_encoder_flags,
-            ),
-        ],
-    )
-}
+    },
+    chain "capture.linux.x11_encoder_plan", "linux_encoder_input", "linux_encoder_plan",
+    stages [
+        ("clamp_linux_encoder_params", "linux_encoder_input", "linux_encoder_clamped", chip_clamp_linux_encoder_params),
+        ("derive_linux_encoder_flags", "linux_encoder_clamped", "linux_encoder_plan", chip_derive_linux_encoder_flags),
+    ],
+);
 
 // =============================================================================================
 // Circuit 8: Virtual display topology  (classify -> decide action)
@@ -835,36 +719,22 @@ fn chip_decide_vdd_topology(
     .map_err(str::to_string)
 }
 
-#[compile_chips(typed)]
-pub fn virtual_display_topology_chips() -> impl CompositeChip<
+zterm_chips_chain!(
+    pub virtual_display_topology_chips, CompositeChip<
     VirtualDisplayTopologyColdPolicy,
     VirtualDisplayTopologyHotInput,
     WindowsDisplayTopologyAction,
-> {
-    const { assert!(std::mem::size_of::<VirtualDisplayTopologyHotInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<VirtualDisplayTopologyHotInput>() <= 128); }
     const { assert!(std::mem::size_of::<WindowsDisplayTopologyAction>() <= 128); }
-    StaticChain::bind_chips(
-        "capture.virtual_display.topology",
-        "vdd_topology_input",
-        "vdd_topology_action",
-        [
-            Chip::new(
-                "classify_vdd_topology",
-                "vdd_topology_input",
-                "vdd_topology_facts",
-                Effect::Pure,
-                chip_classify_vdd_topology,
-            ),
-            Chip::new(
-                "decide_vdd_topology",
-                "vdd_topology_facts",
-                "vdd_topology_action",
-                Effect::Pure,
-                chip_decide_vdd_topology,
-            ),
-        ],
-    )
-}
+    },
+    chain "capture.virtual_display.topology", "vdd_topology_input", "vdd_topology_action",
+    stages [
+        ("classify_vdd_topology", "vdd_topology_input", "vdd_topology_facts", chip_classify_vdd_topology),
+        ("decide_vdd_topology", "vdd_topology_facts", "vdd_topology_action", chip_decide_vdd_topology),
+    ],
+);
 
 #[cfg(test)]
 mod tests {

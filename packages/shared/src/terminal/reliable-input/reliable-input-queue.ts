@@ -1,4 +1,3 @@
-// @policy-table
 import type { TerminalInputAckPayload } from '../../connection/protocol';
 import {
   getTerminalInputUtf8ByteLength,
@@ -213,11 +212,7 @@ function failure(
 }
 
 function failureFromUnknown(stage: 'send', error: unknown): ReliableInputFailure {
-return (error instanceof Error) ? (() => {
-    return failure(stage, 'input_send_failed', error.message);
-  })() : (() => {
-return failure(stage, 'input_send_failed', String(error));
-})();
+return (error instanceof Error) ? (failure(stage, 'input_send_failed', error.message)) : (failure(stage, 'input_send_failed', String(error)));
 }
 
 export const cliNoReplayPolicy: ReliableInputPolicy = {
@@ -231,15 +226,12 @@ const plan = RELIABLE_INPUT_CLI_NO_REPLAY_POLICY_CHIPS.run(
         ackAccepted: event.kind === 'ack' && event.ack.accepted === true,
       },
     );
-return (plan.decisionKind === 'accept') ? (() => {
-      return { action: 'accept' };
-    })() : (() => {
+if ((plan.decisionKind === 'accept')) return { action: 'accept' };
 __policySw1: {
 const __policyDisc1 = (plan.failureStage);
 let __policyActive1 = false;
 __policyActive1 = __policyActive1 || __policyDisc1 === ('nack');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return {
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return {
           action: 'stop',
           outcome: 'uncertain',
           error: failure(
@@ -249,10 +241,8 @@ return {
             event.kind === 'ack' ? event.ack : undefined,
           ),
         };
-}
 __policyActive1 = __policyActive1 || __policyDisc1 === ('timeout');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return {
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return {
           action: 'stop',
           outcome: 'uncertain',
           error: failure(
@@ -261,10 +251,8 @@ return {
             'input ACK was not received before the deadline',
           ),
         };
-}
 __policyActive1 = __policyActive1 || __policyDisc1 === ('generation');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return {
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return {
           action: 'stop',
           outcome: 'uncertain',
           error: failure(
@@ -273,10 +261,8 @@ return {
             'transport channel or generation changed after send',
           ),
         };
-}
 __policyActive1 = __policyActive1 || __policyDisc1 === ('send');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return {
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return {
           action: 'stop',
           outcome: 'uncertain',
           error: failureFromUnknown(
@@ -284,13 +270,11 @@ return {
             event.kind === 'send-error' ? event.error : new Error('input_send_failed'),
           ),
         };
-}
 __policyActive1 = __policyActive1 || __policyDisc1 === ('protocol');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
 }
 __policyActive1 = __policyActive1 || true;
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return {
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return {
           action: 'stop',
           outcome: 'uncertain',
           error: failure(
@@ -301,9 +285,7 @@ return {
           ),
         };
 }
-}
 return { action: 'stop', outcome: 'uncertain', error: failure('protocol', event.kind === 'protocol-error' ? event.reason : 'input_ack_protocol_conflict', 'input ACK protocol fields conflicted with the sent item', event.kind === 'protocol-error' ? event.ack : undefined) };
-})();
 },
   acknowledgePollDelayMs() {
     return TERMINAL_RELIABLE_INPUT_RETRY_MS;
@@ -344,11 +326,8 @@ function contextMatches(
 
 function createConnectionId() {
 const cryptoApi = globalThis.crypto;
-return (!cryptoApi || typeof cryptoApi.randomUUID !== 'function') ? (() => {
-    throw new Error('reliable input requires crypto.randomUUID');
-  })() : (() => {
+if ((!cryptoApi || typeof cryptoApi.randomUUID !== 'function')) throw new Error('reliable input requires crypto.randomUUID');
 return cryptoApi.randomUUID();
-})();
 }
 
 export function createReliableInputQueue(
@@ -367,11 +346,8 @@ const ackTimeoutMs = normalizeDelay(
     options.ackTimeoutMs ?? TERMINAL_RELIABLE_INPUT_ACK_TIMEOUT_MS,
     TERMINAL_RELIABLE_INPUT_ACK_TIMEOUT_MS,
   );
-return (!Number.isSafeInteger(options.policy.maxInFlight) || options.policy.maxInFlight <= 0) ? (() => {
-    throw new TypeError('reliable input maxInFlight must be a positive safe integer');
-  })() : (options.policy.initialAttempt !== 0 && options.policy.initialAttempt !== 1) ? (() => {
-    throw new TypeError('reliable input initialAttempt must be 0 or 1');
-  })() : (() => {
+if ((!Number.isSafeInteger(options.policy.maxInFlight) || options.policy.maxInFlight <= 0)) throw new TypeError('reliable input maxInFlight must be a positive safe integer');
+if ((options.policy.initialAttempt !== 0 && options.policy.initialAttempt !== 1)) throw new TypeError('reliable input initialAttempt must be 0 or 1');
 const connectionId = options.connectionId ?? createConnectionId();
 const activeItems: ReliableInputItem[] = [];
 const settledItems: ReliableInputItem[] = [];
@@ -382,46 +358,36 @@ const emit = (event: ReliableInputRuntimeEvent) => {
     options.onEvent?.(event);
   };
 const clearTimer = () => {
-    ((timer !== null) ? (() => {
+        if ((timer !== null)) {
       cancelTimer(timer);
       timer = null;
-    })() : undefined);
+    }
   };
 const scheduleNext = (delayMs: number) => {
 clearTimer();
-return (closed || activeItems.length === 0) ? (() => {
-      ((!closed) ? (() => {
-        emit({ kind: 'idle' });
-      })() : undefined);
-      return;
-    })() : (() => {
+if ((closed || activeItems.length === 0)) {
+if ((!closed)) emit({ kind: 'idle' });
+return;
+}
 const safeDelay = normalizeDelay(delayMs, retryIntervalMs);
 timer = schedule(() => {
       timer = null;
       pump();
     }, safeDelay);
-})();
+return undefined;
 };
 const settle = (
     item: ReliableInputItem,
     outcome: ReliableInputSettlement['outcome'],
     error?: ReliableInputFailure,
   ) => {
-return (!activeItem(item)) ? (() => {
-      return;
-    })() : (() => {
+if ((!activeItem(item))) return undefined;
 item.state = outcome;
-((error) ? (() => {
-      item.failure = error;
-    })() : undefined);
+if ((error)) item.failure = error;
 const index = activeItems.indexOf(item);
-((index >= 0) ? (() => {
-      activeItems.splice(index, 1);
-    })() : undefined);
+if ((index >= 0)) activeItems.splice(index, 1);
 settledItems.push(item);
-((settledItems.length > TERMINAL_RELIABLE_INPUT_SETTLED_HISTORY_MAX) ? (() => {
-      settledItems.splice(0, settledItems.length - TERMINAL_RELIABLE_INPUT_SETTLED_HISTORY_MAX);
-    })() : undefined);
+if ((settledItems.length > TERMINAL_RELIABLE_INPUT_SETTLED_HISTORY_MAX)) settledItems.splice(0, settledItems.length - TERMINAL_RELIABLE_INPUT_SETTLED_HISTORY_MAX);
 const settlement: ReliableInputSettlement = {
       item: toSnapshot(item),
       outcome,
@@ -429,25 +395,20 @@ const settlement: ReliableInputSettlement = {
     };
 emit({ kind: 'settled', settlement });
 options.onSettled?.(settlement);
-})();
+return undefined;
 };
 const closeRemaining = (except?: ReliableInputItem) => {
     closed = true;
     clearTimer();
     const remaining = [...activeItems];
-    __policyT1: for (const item of remaining) {
-      for (let __policyOnce6 = (item === except) ? 1 : 0; __policyOnce6-- > 0;) {
-        continue __policyT1;
-      }
-      ((item.state === 'sent') ? (() => {
-        settle(
+    flowLabel1: for (const item of remaining) {
+      if ((item === except)) continue flowLabel1;
+            if ((item.state === 'sent')) settle(
           item,
           'uncertain',
           failure('generation', 'input_queue_closed', 'input queue closed with an unconfirmed send'),
         );
-      })() : (() => {
-        settle(item, 'cancelled');
-      })());
+      else settle(item, 'cancelled');
     }
   };
 const stop = (
@@ -509,75 +470,61 @@ const applyPolicy = (
         safeRetryDelayMs,
       },
     );
-    __policySw2: {
-const __policyDisc2 = (applicationPlan.settlementMode);
-let __policyActive2 = false;
-__policyActive2 = __policyActive2 || __policyDisc2 === ('settle-accepted');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-settle(item, 'accepted');
-return {
-          retryDelayMs: null,
-          continuePump: applicationPlan.continuePump,
-          immediatePumpOnRetry: false,
-        };
-}
-__policyActive2 = __policyActive2 || __policyDisc2 === ('requeue-retry');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-{
-        const delayMs = applyRetry(
-          event,
-          item,
-          action.action === 'retry' ? action.delayMs : safeRetryDelayMs,
-        );
-        return {
-          retryDelayMs: delayMs,
-          continuePump: applicationPlan.continuePump,
-          immediatePumpOnRetry: applicationPlan.immediatePumpOnRetry,
-        };
-      }
-}
-__policyActive2 = __policyActive2 || __policyDisc2 === ('settle-drop');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-((action.action === 'drop') ? (() => {
-          settle(item, action.outcome, action.error);
-        })() : undefined);
-return {
-          retryDelayMs: null,
-          continuePump: applicationPlan.continuePump,
-          immediatePumpOnRetry: false,
-        };
-}
-__policyActive2 = __policyActive2 || __policyDisc2 === ('stop-queue');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-}
-__policyActive2 = __policyActive2 || true;
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-((action.action === 'stop') ? (() => {
-          stop(item, action.outcome, action.error);
-        })() : undefined);
-return {
-          retryDelayMs: null,
-          continuePump: applicationPlan.continuePump,
-          immediatePumpOnRetry: false,
-        };
-}
-}
+        switchBlock2: switch ((applicationPlan.settlementMode)) {
+      case ('settle-accepted'):
+        {
+          settle(item, 'accepted');
+          return {
+                    retryDelayMs: null,
+                    continuePump: applicationPlan.continuePump,
+                    immediatePumpOnRetry: false,
+                  };
+        }
+      case ('requeue-retry'):
+        {
+          const delayMs = applyRetry(
+                    event,
+                    item,
+                    action.action === 'retry' ? action.delayMs : safeRetryDelayMs,
+                  );
+                  return {
+                    retryDelayMs: delayMs,
+                    continuePump: applicationPlan.continuePump,
+                    immediatePumpOnRetry: applicationPlan.immediatePumpOnRetry,
+                  };
+        }
+      case ('settle-drop'):
+        {
+          if ((action.action === 'drop')) settle(item, action.outcome, action.error);
+          return {
+                    retryDelayMs: null,
+                    continuePump: applicationPlan.continuePump,
+                    immediatePumpOnRetry: false,
+                  };
+        }
+      case ('stop-queue'):
+      default:
+        {
+          if ((action.action === 'stop')) stop(item, action.outcome, action.error);
+          return {
+                    retryDelayMs: null,
+                    continuePump: applicationPlan.continuePump,
+                    immediatePumpOnRetry: false,
+                  };
+        }
+    }
 return { retryDelayMs: null, continuePump: applicationPlan.continuePump, immediatePumpOnRetry: false };
   };
 const handleSendFailure = (item: ReliableInputItem, error: unknown) => {
-return (closed || item.state !== 'sent') ? (() => {
-      return;
-    })() : (() => {
+if ((closed || item.state !== 'sent')) return undefined;
 applyPolicy({ kind: 'send-error', item: toSnapshot(item), error }, item);
-})();
+return undefined;
 };
 const sendItem = (
     item: ReliableInputItem,
     transport: ReliableInputTransportSnapshot,
   ) => {
-return (!transport.channel || !transport.generation) ? (() => {
-      return false;
-    })() : (() => {
+if ((!transport.channel || !transport.generation)) return false;
 item.sentAt = now();
 item.channel = transport.channel;
 item.generation = transport.generation;
@@ -595,25 +542,20 @@ try {
         channel: item.channel,
         generation: item.generation,
       });
-      ((result && typeof result.then === 'function') ? (() => {
-        void result.catch((error) => handleSendFailure(item, error));
-      })() : undefined);
+            if ((result && typeof result.then === 'function')) void result.catch((error) => handleSendFailure(item, error));
       return true;
     } catch (error) {
       handleSendFailure(item, error);
       return false;
     }
-})();
 };
 const pump = () => {
-return (closed) ? (() => {
-      return;
-    })() : (() => {
+if ((closed)) return undefined;
 clearTimer();
-return (activeItems.length === 0) ? (() => {
-      emit({ kind: 'idle' });
-      return;
-    })() : (() => {
+if ((activeItems.length === 0)) {
+emit({ kind: 'idle' });
+return;
+}
 const transport = readTransportSafely();
 const gate = RELIABLE_INPUT_PUMP_TRANSPORT_GATE_CHIPS.run(
       RELIABLE_INPUT_PUMP_TRANSPORT_GATE_TABLE,
@@ -626,18 +568,15 @@ const gate = RELIABLE_INPUT_PUMP_TRANSPORT_GATE_CHIPS.run(
         transportBackpressured: transport.backpressured,
       },
     );
-return (gate.entryAction === 'close-remaining') ? (() => {
-      closeRemaining();
-      return;
-    })() : (gate.entryAction !== 'check-generation-then-gate') ? (() => {
-      return;
-    })() : (() => {
+if ((gate.entryAction === 'close-remaining')) {
+closeRemaining();
+return;
+}
+if ((gate.entryAction !== 'check-generation-then-gate')) return undefined;
 const sentItems = activeItems.filter((item) => item.state === 'sent');
-__policyT2: for (const item of sentItems) {
-      for (let __policyOnce11 = (item.channel === transport.channel
-        && item.generation === transport.generation) ? 1 : 0; __policyOnce11-- > 0;) {
-        continue __policyT2;
-      }
+flowLabel2: for (const item of sentItems) {
+      if ((item.channel === transport.channel
+        && item.generation === transport.generation)) continue flowLabel2;
       const event: ReliableInputPolicyEvent = {
         kind: 'generation-change',
         item: toSnapshot(item),
@@ -647,54 +586,43 @@ __policyT2: for (const item of sentItems) {
         },
       };
       const decision = applyPolicy(event, item);
-      for (let __policyOnce12 = (closed) ? 1 : 0; __policyOnce12-- > 0;) {
-        return;
-      }
-      for (let __policyOnce1 = (decision.retryDelayMs !== null) ? 1 : 0; __policyOnce1-- > 0;) {
-        ((decision.immediatePumpOnRetry) ? (() => {
-          pump();
-        })() : (() => {
-          scheduleNext(decision.retryDelayMs!);
-        })());
+      if ((closed)) return;
+      if ((decision.retryDelayMs !== null)) {
+                if ((decision.immediatePumpOnRetry)) pump();
+        else scheduleNext(decision.retryDelayMs!);
         return;
       }
     }
-return (gate.postGenAction === 'wait-transport-unavailable') ? (() => {
-      emit({
-        kind: 'wait',
-        reason: 'transport-unavailable',
-        item: sentItems.length > 0 ? toSnapshot(sentItems[0]!) : null,
-      });
-      scheduleNext(retryIntervalMs);
-      return;
-    })() : (gate.postGenAction === 'wait-backpressure') ? (() => {
-      emit({
-        kind: 'wait',
-        reason: 'backpressure',
-        item: sentItems.length > 0 ? toSnapshot(sentItems[0]!) : null,
-      });
-      scheduleNext(retryIntervalMs);
-      return;
-    })() : (() => {
-__policyT3: for (const sentItem of activeItems) {
-      for (let __policyOnce14 = (sentItem.state !== 'sent' || sentItem.sentAt === null) ? 1 : 0; __policyOnce14-- > 0;) {
-        continue __policyT3;
-      }
+if ((gate.postGenAction === 'wait-transport-unavailable')) {
+emit({
+  kind: 'wait',
+  reason: 'transport-unavailable',
+  item: sentItems.length > 0 ? toSnapshot(sentItems[0]!) : null,
+});
+scheduleNext(retryIntervalMs);
+return;
+}
+if ((gate.postGenAction === 'wait-backpressure')) {
+emit({
+  kind: 'wait',
+  reason: 'backpressure',
+  item: sentItems.length > 0 ? toSnapshot(sentItems[0]!) : null,
+});
+scheduleNext(retryIntervalMs);
+return;
+}
+flowLabel3: for (const sentItem of activeItems) {
+      if ((sentItem.state !== 'sent' || sentItem.sentAt === null)) continue flowLabel3;
       const ageMs = Math.max(0, now() - sentItem.sentAt!);
-      for (let __policyOnce1 = (ageMs >= ackTimeoutMs) ? 1 : 0; __policyOnce1-- > 0;) {
+      if ((ageMs >= ackTimeoutMs)) {
         const decision = applyPolicy({
           kind: 'timeout',
           item: toSnapshot(sentItem),
         }, sentItem);
-        for (let __policyOnce15 = (closed) ? 1 : 0; __policyOnce15-- > 0;) {
-          return;
-        }
-        for (let __policyOnce2 = (decision.retryDelayMs !== null) ? 1 : 0; __policyOnce2-- > 0;) {
-          ((decision.immediatePumpOnRetry) ? (() => {
-            pump();
-          })() : (() => {
-            scheduleNext(decision.retryDelayMs!);
-          })());
+        if ((closed)) return;
+        if ((decision.retryDelayMs !== null)) {
+                    if ((decision.immediatePumpOnRetry)) pump();
+          else scheduleNext(decision.retryDelayMs!);
           return;
         }
       }
@@ -704,65 +632,47 @@ let inFlight = activeItems.reduce(
       0,
     );
 let sentInPump = 0;
-__policyT4: for (const item of activeItems) {
-      for (let __policyOnce17 = (inFlight >= options.policy.maxInFlight) ? 1 : 0; __policyOnce17-- > 0;) {
-        break __policyT4;
-      }
-      for (let __policyOnce18 = (item.state !== 'queued') ? 1 : 0; __policyOnce18-- > 0;) {
-        continue __policyT4;
-      }
-      for (let __policyOnce19 = (!sendItem(item, transport)) ? 1 : 0; __policyOnce19-- > 0;) {
-        return;
-      }
+flowLabel4: for (const item of activeItems) {
+      if ((inFlight >= options.policy.maxInFlight)) break flowLabel4;
+      if ((item.state !== 'queued')) continue flowLabel4;
+      if ((!sendItem(item, transport))) return;
       inFlight += 1;
       sentInPump += 1;
       const afterSend = readTransportSafely();
-      for (let __policyOnce20 = (afterSend.closed
+      if ((afterSend.closed
         || !afterSend.available
         || !afterSend.ready
-        || afterSend.backpressured) ? 1 : 0; __policyOnce20-- > 0;) {
-        break __policyT4;
-      }
+        || afterSend.backpressured)) break flowLabel4;
     }
-return (closed) ? (() => {
-      return;
-    })() : (activeItems.length === 0) ? (() => {
-      scheduleNext(0);
-      return;
-    })() : (() => {
+if ((closed)) return undefined;
+if ((activeItems.length === 0)) {
+scheduleNext(0);
+return;
+}
 const nextSent = activeItems.find((item) => item.state === 'sent') ?? null;
-return (!nextSent) ? (() => {
-      scheduleNext(sentInPump > 0 ? retryIntervalMs : 0);
-      return;
-    })() : (() => {
+if ((!nextSent)) {
+scheduleNext(sentInPump > 0 ? retryIntervalMs : 0);
+return;
+}
 const configuredDelay = options.policy.acknowledgePollDelayMs?.(toSnapshot(nextSent))
       ?? retryIntervalMs;
 const safeDelay = normalizeDelay(configuredDelay, retryIntervalMs);
 const currentTime = now();
 const ageMs = Math.max(0, currentTime - (nextSent.sentAt ?? currentTime));
 const remainingAckMs = Math.max(0, ackTimeoutMs - ageMs);
-((nextSent.ackWaitLogAt === null
-      || currentTime - nextSent.ackWaitLogAt >= safeDelay) ? (() => {
-      emit({ kind: 'wait', reason: 'ack', item: toSnapshot(nextSent) });
-      nextSent.ackWaitLogAt = currentTime;
-    })() : undefined);
+if ((nextSent.ackWaitLogAt === null
+      || currentTime - nextSent.ackWaitLogAt >= safeDelay)) {
+  emit({ kind: 'wait', reason: 'ack', item: toSnapshot(nextSent) });
+  nextSent.ackWaitLogAt = currentTime;
+}
 scheduleNext(Math.min(retryIntervalMs, safeDelay, remainingAckMs));
-})();
-})();
-})();
-})();
-})();
-})();
+return undefined;
 };
 const enqueueChunks = (chunks: readonly string[]): ReliableInputEnqueueResult => {
-return (closed) ? (() => {
-      return { enqueued: 0, depth: settledItems.length };
-    })() : (() => {
+if ((closed)) return { enqueued: 0, depth: settledItems.length };
 let enqueued = 0;
-__policyT5: for (const data of chunks) {
-      for (let __policyOnce22 = (typeof data !== 'string' || data.length === 0) ? 1 : 0; __policyOnce22-- > 0;) {
-        continue __policyT5;
-      }
+flowLabel5: for (const data of chunks) {
+      if ((typeof data !== 'string' || data.length === 0)) continue flowLabel5;
       sequence += 1;
       activeItems.push({
         seq: `${connectionId}:input:${sequence}`,
@@ -778,12 +688,11 @@ __policyT5: for (const data of chunks) {
       enqueued += 1;
     }
 const result = { enqueued, depth: activeItems.length };
-((enqueued > 0) ? (() => {
-      emit({ kind: 'enqueue', count: enqueued, depth: activeItems.length });
-      pump();
-    })() : undefined);
+if ((enqueued > 0)) {
+  emit({ kind: 'enqueue', count: enqueued, depth: activeItems.length });
+  pump();
+}
 return result;
-})();
 };
 const handleAck = (
     payload: TerminalInputAckPayload,
@@ -820,59 +729,58 @@ const ackPlan = RELIABLE_INPUT_ACK_ADMISSION_CHIPS.run(
         sentItemBytes: item?.bytes ?? -1,
       },
     );
-return (ackPlan.ackAction === 'ignore-invalid-payload') ? (() => {
-      return { kind: 'ignored', reason: ackPlan.fixedReason ?? 'invalid-payload' };
-    })() : (ackPlan.ackAction === 'ignore-unknown-seq') ? (() => {
-      emit({ kind: 'ack-ignored', seq: payload.seq, reason: 'unknown-seq' });
-      return { kind: 'ignored', reason: ackPlan.fixedReason ?? 'unknown-seq' };
-    })() : (ackPlan.ackAction === 'ignore-stale-context' || !item) ? (() => {
-      emit({ kind: 'ack-ignored', seq: payload.seq, reason: 'stale-context' });
-      return { kind: 'ignored', reason: ackPlan.fixedReason ?? 'stale-context' };
-    })() : (ackPlan.ackAction === 'apply-protocol-conflict') ? (() => {
-      const decision = applyPolicy({
-        kind: 'protocol-error',
-        item: toSnapshot(item),
-        ack: payload,
-        reason: 'input_ack_protocol_conflict',
-      }, item);
-      return decision.continuePump
-        ? { kind: 'settled', reason: 'protocol-error' }
-        : { kind: closed ? 'closed' : 'settled', reason: 'protocol-error' };
-    })() : (ackPlan.ackAction === 'apply-bytes-mismatch') ? (() => {
-      const decision = applyPolicy({
-        kind: 'protocol-error',
-        item: toSnapshot(item),
-        ack: payload,
-        reason: 'input_ack_bytes_mismatch',
-      }, item);
-      return decision.continuePump
-        ? { kind: 'settled', reason: 'bytes-mismatch' }
-        : { kind: closed ? 'closed' : 'settled', reason: 'bytes-mismatch' };
-    })() : (() => {
+if ((ackPlan.ackAction === 'ignore-invalid-payload')) return { kind: 'ignored', reason: ackPlan.fixedReason ?? 'invalid-payload' };
+if ((ackPlan.ackAction === 'ignore-unknown-seq')) {
+emit({ kind: 'ack-ignored', seq: payload.seq, reason: 'unknown-seq' });
+return { kind: 'ignored', reason: ackPlan.fixedReason ?? 'unknown-seq' };
+}
+if ((ackPlan.ackAction === 'ignore-stale-context' || !item)) {
+emit({ kind: 'ack-ignored', seq: payload.seq, reason: 'stale-context' });
+return { kind: 'ignored', reason: ackPlan.fixedReason ?? 'stale-context' };
+}
+if ((ackPlan.ackAction === 'apply-protocol-conflict')) {
+const decision = applyPolicy({
+  kind: 'protocol-error',
+  item: toSnapshot(item),
+  ack: payload,
+  reason: 'input_ack_protocol_conflict',
+}, item);
+return decision.continuePump
+  ? { kind: 'settled', reason: 'protocol-error' }
+  : { kind: closed ? 'closed' : 'settled', reason: 'protocol-error' };
+}
+if ((ackPlan.ackAction === 'apply-bytes-mismatch')) {
+const decision = applyPolicy({
+  kind: 'protocol-error',
+  item: toSnapshot(item),
+  ack: payload,
+  reason: 'input_ack_bytes_mismatch',
+}, item);
+return decision.continuePump
+  ? { kind: 'settled', reason: 'bytes-mismatch' }
+  : { kind: closed ? 'closed' : 'settled', reason: 'bytes-mismatch' };
+}
 const decision = applyPolicy({
       kind: 'ack',
       item: toSnapshot(item),
       ack: payload,
     }, item);
-return (closed) ? (() => {
-      return {
+if ((closed)) return {
         kind: 'closed',
         reason: payload.accepted ? 'accepted' : payload.error || 'rejected',
       };
-    })() : (decision.retryDelayMs !== null) ? (() => {
-      scheduleNext(decision.retryDelayMs!);
-      return {
-        kind: 'retried',
-        reason: payload.error || 'retry',
-      };
-    })() : (() => {
+if ((decision.retryDelayMs !== null)) {
+scheduleNext(decision.retryDelayMs!);
+return {
+  kind: 'retried',
+  reason: payload.error || 'retry',
+};
+}
 pump();
 return {
       kind: 'settled',
       reason: payload.accepted ? 'accepted' : payload.error || 'rejected',
     };
-})();
-})();
 };
 return {
     enqueueChunks,
@@ -892,5 +800,4 @@ return {
       };
     },
   };
-})();
 }

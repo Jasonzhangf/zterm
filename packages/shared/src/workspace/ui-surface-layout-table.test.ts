@@ -33,7 +33,7 @@ describe('UI_SURFACE_LAYOUT_TABLE (global PDP)', () => {
     );
     expect(floatingStreamRows.length).toBeGreaterThanOrEqual(3);
     for (const row of floatingStreamRows) {
-      expect(row.showFloatingQuickBar).toBe(row.platform === 'mac');
+      expect(row.showFloatingQuickBar).toBe(false);
       expect(row.dockBottomBar).toBe(false);
       expect(row.extraBottomChromeHeightPx).toBe(0);
       expect(row.allowSurfaceOverlay).toBe('none');
@@ -51,7 +51,7 @@ describe('UI_SURFACE_LAYOUT_TABLE (global PDP)', () => {
       presentation: 'floating',
     });
     expect(macFloatingStream.shortcutDelivery).toBe('global-focus-routing');
-    expect(macFloatingStream.showFloatingQuickBar).toBe(true);
+    expect(macFloatingStream.showFloatingQuickBar).toBe(false);
     expect(macFloatingStream.dockBottomBar).toBe(false);
     expect(macFloatingStream.showStandaloneNetworkPriorityOverlay).toBe(false);
   });

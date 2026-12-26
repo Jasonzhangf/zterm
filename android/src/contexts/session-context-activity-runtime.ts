@@ -1,4 +1,3 @@
-// @policy-table
 import type { Session } from '../lib/types';
 import type { BridgeTransportSocket } from '../lib/traversal/types';
 import type { ClientDaemonConnection } from '../lib/client-daemon-connection';
@@ -126,17 +125,17 @@ const isLive = Array.isArray(options.refs.stateRef.current.liveSessionIds)
 const isExplicitResumeTarget = options.refreshOptions.source === 'explicit-resume';
 const isActiveReentryTarget = options.refreshOptions.source === 'active-reentry';
 const isRefreshTarget = isExplicitResumeTarget || isActiveReentryTarget || isActive || isLive;
-return (muxChannelUnavailableOnOpenTarget && isRefreshTarget) ? (() => {
-return (!canReopenMuxChannel) ? (() => {
-      options.runtimeDebug(`session.transport.${options.refreshOptions.source}.data-refresh-only-skip`, {
-        sessionId: options.refreshOptions.sessionId,
-        activeSessionId: options.refs.stateRef.current.activeSessionId,
-        physicalWsReadyState: physicalTargetSocket?.readyState ?? null,
-        terminalChannelState: terminalChannel?.state || null,
-        targetKey: transportRuntime?.targetKey || null,
-      });
-      return false;
-    })() : (() => {
+if ((muxChannelUnavailableOnOpenTarget && isRefreshTarget)) {
+if ((!canReopenMuxChannel)) {
+options.runtimeDebug(`session.transport.${options.refreshOptions.source}.data-refresh-only-skip`, {
+  sessionId: options.refreshOptions.sessionId,
+  activeSessionId: options.refs.stateRef.current.activeSessionId,
+  physicalWsReadyState: physicalTargetSocket?.readyState ?? null,
+  terminalChannelState: terminalChannel?.state || null,
+  targetKey: transportRuntime?.targetKey || null,
+});
+return false;
+}
 options.runtimeDebug(`session.transport.${options.refreshOptions.source}.mux-channel-reopen`, {
       sessionId: options.refreshOptions.sessionId,
       activeSessionId: options.refs.stateRef.current.activeSessionId,
@@ -149,17 +148,11 @@ options.runtimeDebug(`session.transport.${options.refreshOptions.source}.mux-cha
       targetKey: transportRuntime?.targetKey || null,
       targetSessionCount: targetRuntime?.sessionIds.length || 0,
     });
-((options.refreshOptions.markResumeTail) ? (() => {
-      options.refs.tailRefreshStore.markPendingResumeTailRefresh(options.refreshOptions.sessionId);
-    })() : undefined);
-((options.reopenSessionTerminalChannel) ? (() => {
-      options.reopenSessionTerminalChannel(options.refreshOptions.sessionId);
-    })() : (() => {
-      options.reconnectSession(options.refreshOptions.sessionId);
-    })());
+if ((options.refreshOptions.markResumeTail)) options.refs.tailRefreshStore.markPendingResumeTailRefresh(options.refreshOptions.sessionId);
+if ((options.reopenSessionTerminalChannel)) options.reopenSessionTerminalChannel(options.refreshOptions.sessionId);
+else options.reconnectSession(options.refreshOptions.sessionId);
 return true;
-})();
-})() : (() => {
+}
 const sessionState = session?.state ?? null;
 const reconnectInFlight = options.isReconnectInFlight(options.refreshOptions.sessionId);
 const pendingTransportOpen = options.hasPendingSessionTransportOpen(options.refreshOptions.sessionId);
@@ -210,40 +203,38 @@ const shouldBypassKeepaliveGrace = (
     && keepaliveGraceActiveForLifecycle
     && effectiveWsReadyState !== WebSocket.OPEN
   );
-return (refreshPlan.action === 'skip' && !shouldBypassKeepaliveGrace) ? (() => {
-    ((refreshPlan.reason === 'transport-open-pending'
-      && (sessionState === 'reconnecting' || reconnectInFlight)) ? (() => {
-      options.updateSessionSync?.(
-        options.refreshOptions.sessionId,
-        buildSessionTransportWaitUpdates('Waiting for existing websocket open'),
-      );
-    })() : undefined);
-    options.runtimeDebug(`session.transport.${options.refreshOptions.source}.skip`, {
-      sessionId: options.refreshOptions.sessionId,
-      activeSessionId: options.refs.stateRef.current.activeSessionId,
-      hasSession: Boolean(session),
-      isActive,
-      isLive,
-      isExplicitResumeTarget,
-      isActiveReentryTarget,
-      isRefreshTarget,
-      sessionState,
-      wsReadyState: effectiveWsReadyState,
-      physicalWsReadyState: ws?.readyState ?? null,
-      terminalChannelState: terminalChannel?.state || null,
-      muxChannelUnavailableOnOpenTarget,
-      targetKey: transportRuntime?.targetKey || null,
-      targetSessionCount: targetRuntime?.sessionIds.length || 0,
-      pendingTransportOpenStale,
-      activePendingOpenStaleAfterMs: activePendingOpenStaleAfterMs ?? null,
-      keepaliveGraceActive: keepaliveGraceActiveForLifecycle,
-      keepaliveGraceLastAliveAt: keepaliveGrace.lastAliveAt,
-      keepaliveGraceAgeMs: keepaliveGrace.ageMs,
-      keepaliveGraceMs: keepaliveGrace.graceMs,
-      reason: refreshPlan.reason,
-    });
-    return false;
-  })() : (() => {
+if ((refreshPlan.action === 'skip' && !shouldBypassKeepaliveGrace)) {
+if ((refreshPlan.reason === 'transport-open-pending'
+  && (sessionState === 'reconnecting' || reconnectInFlight))) options.updateSessionSync?.(
+    options.refreshOptions.sessionId,
+    buildSessionTransportWaitUpdates('Waiting for existing websocket open'),
+  );
+options.runtimeDebug(`session.transport.${options.refreshOptions.source}.skip`, {
+  sessionId: options.refreshOptions.sessionId,
+  activeSessionId: options.refs.stateRef.current.activeSessionId,
+  hasSession: Boolean(session),
+  isActive,
+  isLive,
+  isExplicitResumeTarget,
+  isActiveReentryTarget,
+  isRefreshTarget,
+  sessionState,
+  wsReadyState: effectiveWsReadyState,
+  physicalWsReadyState: ws?.readyState ?? null,
+  terminalChannelState: terminalChannel?.state || null,
+  muxChannelUnavailableOnOpenTarget,
+  targetKey: transportRuntime?.targetKey || null,
+  targetSessionCount: targetRuntime?.sessionIds.length || 0,
+  pendingTransportOpenStale,
+  activePendingOpenStaleAfterMs: activePendingOpenStaleAfterMs ?? null,
+  keepaliveGraceActive: keepaliveGraceActiveForLifecycle,
+  keepaliveGraceLastAliveAt: keepaliveGrace.lastAliveAt,
+  keepaliveGraceAgeMs: keepaliveGrace.ageMs,
+  keepaliveGraceMs: keepaliveGrace.graceMs,
+  reason: refreshPlan.reason,
+});
+return false;
+}
 const localBuffer = options.readSessionBufferSnapshot(options.refreshOptions.sessionId);
 const cadence = options.resolveTerminalRefreshCadence(options.refreshOptions.sessionId);
 const pendingProbeStartedAt = options.refs.reconnectStore.readStaleTransportProbeAt(options.refreshOptions.sessionId);
@@ -283,36 +274,33 @@ options.runtimeDebug(`session.transport.${options.refreshOptions.source}`, {
     muxChannelUnavailableOnOpenTarget,
     plan: refreshPlan.action,
   });
-return (staleProbeTimedOut) ? (() => {
-    options.runtimeDebug('session.transport.head-probe.timeout', {
-      sessionId: options.refreshOptions.sessionId,
-      activeSessionId: options.refs.stateRef.current.activeSessionId,
-      source: options.refreshOptions.source,
-      pendingProbeStartedAt,
-      pendingProbeAgeMs,
-      wsReadyState: ws?.readyState ?? null,
-    });
-    // The physical socket is still OPEN — only the head probe did not answer in
-    // time. Re-issue the head request on the existing socket instead of
-    // rebuilding the transport (a healthy ws must not be torn down just because
-    // one head response was slow). This is data refresh, not connection policy.
-    options.refs.reconnectStore.clearStaleTransportProbe(options.refreshOptions.sessionId);
-    const requested = options.requestSessionBufferHead(
-      options.refreshOptions.sessionId,
-      ws,
-      { force: options.refreshOptions.forceHead },
-    );
-    ((requested) ? (() => {
-      options.refs.reconnectStore.markStaleTransportProbeIfAbsent(options.refreshOptions.sessionId, now);
-    })() : undefined);
-    return requested;
-  })() : (refreshPlan.action === 'request-head') ? (() => {
-((refreshPlan.resetPullBookkeeping) ? (() => {
-      options.resetSessionTransportPullBookkeeping(
-        options.refreshOptions.sessionId,
-        options.refreshOptions.source,
-      );
-    })() : undefined);
+if ((staleProbeTimedOut)) {
+options.runtimeDebug('session.transport.head-probe.timeout', {
+  sessionId: options.refreshOptions.sessionId,
+  activeSessionId: options.refs.stateRef.current.activeSessionId,
+  source: options.refreshOptions.source,
+  pendingProbeStartedAt,
+  pendingProbeAgeMs,
+  wsReadyState: ws?.readyState ?? null,
+});
+// The physical socket is still OPEN — only the head probe did not answer in
+// time. Re-issue the head request on the existing socket instead of
+// rebuilding the transport (a healthy ws must not be torn down just because
+// one head response was slow). This is data refresh, not connection policy.
+options.refs.reconnectStore.clearStaleTransportProbe(options.refreshOptions.sessionId);
+const requested = options.requestSessionBufferHead(
+  options.refreshOptions.sessionId,
+  ws,
+  { force: options.refreshOptions.forceHead },
+);
+if ((requested)) options.refs.reconnectStore.markStaleTransportProbeIfAbsent(options.refreshOptions.sessionId, now);
+return requested;
+}
+if ((refreshPlan.action === 'request-head')) {
+if ((refreshPlan.resetPullBookkeeping)) options.resetSessionTransportPullBookkeeping(
+    options.refreshOptions.sessionId,
+    options.refreshOptions.source,
+  );
 const lastActiveReentryAt = options.refs.lastActiveReentryAtRef.current.get(options.refreshOptions.sessionId) || 0;
 const shouldForceHeadRequest = Boolean(options.refreshOptions.forceHead);
 const shouldSkipImmediateForcedResumeHead = (
@@ -324,46 +312,36 @@ const shouldSkipImmediateForcedResumeHead = (
         || options.refs.connectedBaselineBurstGuardRef.current.has(options.refreshOptions.sessionId)
       )
     );
-((options.refreshOptions.markResumeTail) ? (() => {
-      options.refs.tailRefreshStore.markPendingResumeTailRefresh(options.refreshOptions.sessionId);
-    })() : undefined);
-return (options.refreshOptions.source === 'active-tick'
+if ((options.refreshOptions.markResumeTail)) options.refs.tailRefreshStore.markPendingResumeTailRefresh(options.refreshOptions.sessionId);
+if ((options.refreshOptions.source === 'active-tick'
       && ws?.readyState === WebSocket.OPEN
       && pendingProbeStartedAt > 0
-      && !staleProbeTimedOut) ? (() => {
-      options.runtimeDebug('session.transport.active-tick.head-probe.pending', {
-        sessionId: options.refreshOptions.sessionId,
-        activeSessionId: options.refs.stateRef.current.activeSessionId,
-        pendingProbeStartedAt,
-        pendingProbeAgeMs,
-      });
-      return false;
-    })() : (shouldSkipImmediateForcedResumeHead) ? (() => {
-      options.refs.connectedBaselineBurstGuardRef.current.delete(options.refreshOptions.sessionId);
-      return true;
-    })() : (() => {
+      && !staleProbeTimedOut)) {
+options.runtimeDebug('session.transport.active-tick.head-probe.pending', {
+  sessionId: options.refreshOptions.sessionId,
+  activeSessionId: options.refs.stateRef.current.activeSessionId,
+  pendingProbeStartedAt,
+  pendingProbeAgeMs,
+});
+return false;
+}
+if ((shouldSkipImmediateForcedResumeHead)) {
+options.refs.connectedBaselineBurstGuardRef.current.delete(options.refreshOptions.sessionId);
+return true;
+}
 const requested = options.requestSessionBufferHead(
       options.refreshOptions.sessionId,
       ws,
       { force: options.refreshOptions.forceHead },
     );
-((requested) ? (() => {
-      options.refs.reconnectStore.markStaleTransportProbeIfAbsent(options.refreshOptions.sessionId, now);
-    })() : undefined);
-((requested && options.refreshOptions.source === 'active-reentry') ? (() => {
-      options.refs.lastActiveReentryAtRef.current.set(options.refreshOptions.sessionId, now);
-    })() : undefined);
+if ((requested)) options.refs.reconnectStore.markStaleTransportProbeIfAbsent(options.refreshOptions.sessionId, now);
+if ((requested && options.refreshOptions.source === 'active-reentry')) options.refs.lastActiveReentryAtRef.current.set(options.refreshOptions.sessionId, now);
 return requested;
-})();
-})() : (refreshPlan.action === 'reconnect') ? (() => {
-    options.reconnectSession(options.refreshOptions.sessionId);
-    ((options.refreshOptions.markResumeTail) ? (() => {
-      options.refs.tailRefreshStore.markPendingResumeTailRefresh(options.refreshOptions.sessionId);
-    })() : undefined);
-    return true;
-  })() : (() => {
+}
+if ((refreshPlan.action === 'reconnect')) {
+options.reconnectSession(options.refreshOptions.sessionId);
+if ((options.refreshOptions.markResumeTail)) options.refs.tailRefreshStore.markPendingResumeTailRefresh(options.refreshOptions.sessionId);
+return true;
+}
 return false;
-})();
-})();
-})();
 }

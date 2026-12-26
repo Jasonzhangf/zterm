@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure network diagnostics policy (`diagnostics.*`).
 //!
 //! Migrated from `packages/shared/src/diagnostics/network-diagnostics-chips.ts`.
@@ -6,6 +7,8 @@
 //! stay in the TS shell; status rollups, DNS target mode, topology kind and
 //! report upload route are decided by these circuits.
 
+include!("generated/network_diagnostics_tables.rs");
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut};
@@ -20,6 +23,39 @@ pub const DEFAULT_NETWORK_DIAGNOSTICS_COLD_POLICY: NetworkDiagnosticsColdPolicy 
 
 fn bool_wildcard(expected: Option<bool>, actual: bool) -> bool {
     expected.map_or(true, |value| value == actual)
+}
+
+trait FactMatch<A> {
+    fn matches(&self, actual: &A) -> bool;
+}
+impl FactMatch<bool> for bool {
+    fn matches(&self, actual: &bool) -> bool { *self == *actual }
+}
+impl FactMatch<bool> for Option<bool> {
+    fn matches(&self, actual: &bool) -> bool { self.map_or(true, |value| value == *actual) }
+}
+
+macro_rules! all_facts_match {
+    ($row:ident, $facts:ident, []) => { true };
+    ($row:ident, $facts:ident, [$head:ident $(, $tail:ident)*]) => {
+        logic::and(
+            FactMatch::matches(&$row.$head, &$facts.$head),
+            all_facts_match!($row, $facts, [$($tail),*]),
+        )
+    };
+}
+
+macro_rules! bool_table_decide {
+    ($name:ident, $facts_ty:ty, $out_ty:ty, $err:literal, [$($field:ident),*], |$facts:ident, $row:ident| $body:expr) => {
+        fn $name(_: &NetworkDiagnosticsColdPolicy, $facts: $facts_ty) -> Result<$out_ty, String> {
+            let $row = $facts
+                .table
+                .iter()
+                .find(|$row| all_facts_match!($row, $facts, [$($field),*]))
+                .ok_or_else(|| $err.to_string())?;
+            $body
+        }
+    };
 }
 
 // ---------------------------------------------------------------------------
@@ -143,34 +179,11 @@ fn chip_decide_layer_status(
     })
 }
 
-#[compile_chips(typed)]
-pub fn network_diagnostics_layer_status_rollup_chips() -> impl CompositeChip<
-    NetworkDiagnosticsColdPolicy,
-    LayerRollupRequest,
-    LayerRollupOutcome,
-> {
-    StaticChain::bind_chips(
-        "diagnostics.layer_status_rollup",
-        "diagnostics_layer_status_rollup_request",
-        "diagnostics_layer_status_rollup_outcome",
-        [
-            Chip::new(
-                "aggregate_layer_check_counts",
-                "diagnostics_layer_status_rollup_request",
-                "aggregated_layer_facts",
-                Effect::Pure,
-                chip_aggregate_layer_counts,
-            ),
-            Chip::new(
-                "decide_layer_rollup_status",
-                "aggregated_layer_facts",
-                "diagnostics_layer_status_rollup_outcome",
-                Effect::Pure,
-                chip_decide_layer_status,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub network_diagnostics_layer_status_rollup_chips, CompositeChip< NetworkDiagnosticsColdPolicy, LayerRollupRequest, LayerRollupOutcome, >,
+    "diagnostics.layer_status_rollup", "diagnostics_layer_status_rollup_request", "aggregated_layer_facts", "diagnostics_layer_status_rollup_outcome",
+    ("aggregate_layer_check_counts", chip_aggregate_layer_counts), ("decide_layer_rollup_status", chip_decide_layer_status),
+);
 
 // ---------------------------------------------------------------------------
 // 2. DNS target pre-classification
@@ -254,57 +267,20 @@ fn chip_parse_dns_target_facts(
     })
 }
 
-fn chip_decide_dns_target_mode(
-    _: &NetworkDiagnosticsColdPolicy,
-    facts: DnsTargetFacts,
-) -> Result<DnsTargetOutcome, String> {
-    let row = facts
-        .table
-        .iter()
-        .find(|row| {
-            logic::and(
-                cmp::eq(row.has_valid_host, facts.has_valid_host),
-                logic::and(
-                    bool_wildcard(row.is_ip_literal, facts.is_ip_literal),
-                    bool_wildcard(row.has_custom_dns_lookup, facts.has_custom_dns_lookup),
-                ),
-            )
-        })
-        .ok_or_else(|| "dns target table has no matching row".to_string())?;
-    Ok(DnsTargetOutcome {
-        mode: row.mode.clone(),
-        host: facts.host,
-    })
-}
-
-#[compile_chips(typed)]
-pub fn network_diagnostics_dns_target_classify_chips() -> impl CompositeChip<
-    NetworkDiagnosticsColdPolicy,
-    DnsTargetRequest,
+bool_table_decide!(
+    chip_decide_dns_target_mode,
+    DnsTargetFacts,
     DnsTargetOutcome,
-> {
-    StaticChain::bind_chips(
-        "diagnostics.dns_target_classify",
-        "diagnostics_dns_target_classify_request",
-        "diagnostics_dns_target_classify_outcome",
-        [
-            Chip::new(
-                "parse_dns_target_host_and_ip_literal",
-                "diagnostics_dns_target_classify_request",
-                "parsed_dns_target_facts",
-                Effect::Pure,
-                chip_parse_dns_target_facts,
-            ),
-            Chip::new(
-                "decide_dns_target_probe_mode",
-                "parsed_dns_target_facts",
-                "diagnostics_dns_target_classify_outcome",
-                Effect::Pure,
-                chip_decide_dns_target_mode,
-            ),
-        ],
-    )
-}
+    "dns target table has no matching row",
+    [has_valid_host, is_ip_literal, has_custom_dns_lookup],
+    |facts, row| Ok(DnsTargetOutcome { mode: row.mode.clone(), host: facts.host })
+);
+
+zterm_chips_linear!(
+    pub network_diagnostics_dns_target_classify_chips, CompositeChip< NetworkDiagnosticsColdPolicy, DnsTargetRequest, DnsTargetOutcome, >,
+    "diagnostics.dns_target_classify", "diagnostics_dns_target_classify_request", "parsed_dns_target_facts", "diagnostics_dns_target_classify_outcome",
+    ("parse_dns_target_host_and_ip_literal", chip_parse_dns_target_facts), ("decide_dns_target_probe_mode", chip_decide_dns_target_mode),
+);
 
 // ---------------------------------------------------------------------------
 // 3. Three-node topology relationship summary
@@ -409,63 +385,20 @@ fn chip_derive_topology_predicates(
     })
 }
 
-fn chip_decide_topology_kind(
-    _: &NetworkDiagnosticsColdPolicy,
-    facts: TopologyFacts,
-) -> Result<TopologySummaryOutcome, String> {
-    let row = facts
-        .table
-        .iter()
-        .find(|row| {
-            logic::and(
-                cmp::eq(row.relay_and_direct_both_down, facts.relay_and_direct_both_down),
-                logic::and(
-                    bool_wildcard(
-                        row.daemon_offline_without_direct,
-                        facts.daemon_offline_without_direct,
-                    ),
-                    logic::and(
-                        bool_wildcard(row.has_reachable_direct, facts.has_reachable_direct),
-                        bool_wildcard(row.has_rtc_or_turn_channel, facts.has_rtc_or_turn_channel),
-                    ),
-                ),
-            )
-        })
-        .ok_or_else(|| "topology summary table has no matching row".to_string())?;
-    Ok(TopologySummaryOutcome {
-        kind: row.kind.clone(),
-        fastest_probe_index: facts.fastest_probe_index,
-    })
-}
-
-#[compile_chips(typed)]
-pub fn network_diagnostics_topology_summary_chips() -> impl CompositeChip<
-    NetworkDiagnosticsColdPolicy,
-    TopologySummaryRequest,
+bool_table_decide!(
+    chip_decide_topology_kind,
+    TopologyFacts,
     TopologySummaryOutcome,
-> {
-    StaticChain::bind_chips(
-        "diagnostics.topology_summary",
-        "diagnostics_topology_summary_request",
-        "diagnostics_topology_summary_outcome",
-        [
-            Chip::new(
-                "derive_topology_reachability_predicates",
-                "diagnostics_topology_summary_request",
-                "topology_reachability_predicates",
-                Effect::Pure,
-                chip_derive_topology_predicates,
-            ),
-            Chip::new(
-                "decide_and_format_topology_relationship",
-                "topology_reachability_predicates",
-                "diagnostics_topology_summary_outcome",
-                Effect::Pure,
-                chip_decide_topology_kind,
-            ),
-        ],
-    )
-}
+    "topology summary table has no matching row",
+    [relay_and_direct_both_down, daemon_offline_without_direct, has_reachable_direct, has_rtc_or_turn_channel],
+    |facts, row| Ok(TopologySummaryOutcome { kind: row.kind.clone(), fastest_probe_index: facts.fastest_probe_index })
+);
+
+zterm_chips_linear!(
+    pub network_diagnostics_topology_summary_chips, CompositeChip< NetworkDiagnosticsColdPolicy, TopologySummaryRequest, TopologySummaryOutcome, >,
+    "diagnostics.topology_summary", "diagnostics_topology_summary_request", "topology_reachability_predicates", "diagnostics_topology_summary_outcome",
+    ("derive_topology_reachability_predicates", chip_derive_topology_predicates), ("decide_and_format_topology_relationship", chip_decide_topology_kind),
+);
 
 // ---------------------------------------------------------------------------
 // 4. Diagnostics report upload route
@@ -555,56 +488,20 @@ fn chip_inspect_upload_endpoints(
     })
 }
 
-fn chip_decide_report_upload_strategy(
-    _: &NetworkDiagnosticsColdPolicy,
-    facts: ReportUploadFacts,
-) -> Result<ReportUploadOutcome, String> {
-    let row = facts
-        .table
-        .iter()
-        .find(|row| {
-            logic::and(
-                cmp::eq(row.has_relay_ws_credentials, facts.has_relay_ws_credentials),
-                logic::and(
-                    bool_wildcard(row.has_reachable_daemon_http, facts.has_reachable_daemon_http),
-                    bool_wildcard(row.has_http_base_url, facts.has_http_base_url),
-                ),
-            )
-        })
-        .ok_or_else(|| "report upload route table has no matching row".to_string())?;
-    Ok(ReportUploadOutcome {
-        strategy: row.strategy.clone(),
-    })
-}
-
-#[compile_chips(typed)]
-pub fn network_diagnostics_report_upload_route_chips() -> impl CompositeChip<
-    NetworkDiagnosticsColdPolicy,
-    ReportUploadRequest,
+bool_table_decide!(
+    chip_decide_report_upload_strategy,
+    ReportUploadFacts,
     ReportUploadOutcome,
-> {
-    StaticChain::bind_chips(
-        "diagnostics.report_upload_route",
-        "diagnostics_report_upload_route_request",
-        "diagnostics_report_upload_route_outcome",
-        [
-            Chip::new(
-                "inspect_upload_endpoints_and_layer2_reachability",
-                "diagnostics_report_upload_route_request",
-                "normalized_upload_route_facts",
-                Effect::Pure,
-                chip_inspect_upload_endpoints,
-            ),
-            Chip::new(
-                "decide_diagnostics_report_upload_strategy",
-                "normalized_upload_route_facts",
-                "diagnostics_report_upload_route_outcome",
-                Effect::Pure,
-                chip_decide_report_upload_strategy,
-            ),
-        ],
-    )
-}
+    "report upload route table has no matching row",
+    [has_relay_ws_credentials, has_reachable_daemon_http, has_http_base_url],
+    |facts, row| Ok(ReportUploadOutcome { strategy: row.strategy.clone() })
+);
+
+zterm_chips_linear!(
+    pub network_diagnostics_report_upload_route_chips, CompositeChip< NetworkDiagnosticsColdPolicy, ReportUploadRequest, ReportUploadOutcome, >,
+    "diagnostics.report_upload_route", "diagnostics_report_upload_route_request", "normalized_upload_route_facts", "diagnostics_report_upload_route_outcome",
+    ("inspect_upload_endpoints_and_layer2_reachability", chip_inspect_upload_endpoints), ("decide_diagnostics_report_upload_strategy", chip_decide_report_upload_strategy),
+);
 
 // ---------------------------------------------------------------------------
 // 5. Multi-Packet-Size Probe Profiles & Honest Matrix Verdict
@@ -631,49 +528,6 @@ pub struct PacketSizeProbeProfile {
 }
 
 // Declarative packet-size probe profiles shared across Relay, Daemon, and WebRTC.
-// @table:decisions id=zterm_network.packet_size_probe_profiles object=NetworkDiagnosticsPolicy module=zterm_network
-pub const PACKET_SIZE_PROBE_PROFILES: &[PacketSizeProbeProfile] = &[
-    PacketSizeProbeProfile {
-        id: "small-4m",
-        tier: PacketSizeProbeTier::Small,
-        label: "小包 256B @ 4M",
-        packet_bytes: 256,
-        target_kbps: 4_000,
-        duration_ms: 1_200,
-    },
-    PacketSizeProbeProfile {
-        id: "medium-4m",
-        tier: PacketSizeProbeTier::Medium,
-        label: "中包 768B @ 4M",
-        packet_bytes: 768,
-        target_kbps: 4_000,
-        duration_ms: 1_200,
-    },
-    PacketSizeProbeProfile {
-        id: "large-4m",
-        tier: PacketSizeProbeTier::Large,
-        label: "大包 1150B @ 4M",
-        packet_bytes: 1_150,
-        target_kbps: 4_000,
-        duration_ms: 1_200,
-    },
-    PacketSizeProbeProfile {
-        id: "large-8m",
-        tier: PacketSizeProbeTier::Large,
-        label: "大包 1150B @ 8M",
-        packet_bytes: 1_150,
-        target_kbps: 8_000,
-        duration_ms: 1_200,
-    },
-    PacketSizeProbeProfile {
-        id: "mtu-edge-4m",
-        tier: PacketSizeProbeTier::MtuEdge,
-        label: "MTU 边缘 1380B @ 4M",
-        packet_bytes: 1_380,
-        target_kbps: 4_000,
-        duration_ms: 1_200,
-    },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -758,14 +612,6 @@ pub fn default_packet_size_matrix_verdict_rules() -> Vec<PacketSizeMatrixVerdict
     ]
 }
 
-// @table:decisions id=zterm_network.packet_size_matrix_verdict_rules object=NetworkDiagnosticsPolicy module=zterm_network
-pub const PACKET_SIZE_MATRIX_VERDICT_RULES: &[(&str, PacketSizeMatrixVerdictKind)] = &[
-    ("small_or_low_loss", PacketSizeMatrixVerdictKind::UnderlyingLinkLoss),
-    ("small_and_low_clean+large_or_mtu_drop", PacketSizeMatrixVerdictKind::MtuOrFragmentationDrop),
-    ("high_rate_only_drop", PacketSizeMatrixVerdictKind::RateCapOrBurstOvershoot),
-    ("jitter_or_gap_high", PacketSizeMatrixVerdictKind::RouteJitterInstability),
-    ("default", PacketSizeMatrixVerdictKind::Healthy),
-];
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -881,34 +727,11 @@ fn chip_decide_packet_size_matrix_verdict(
     .map_err(str::to_string)
 }
 
-#[compile_chips(typed)]
-pub fn network_diagnostics_packet_size_matrix_verdict_chips() -> impl CompositeChip<
-    NetworkDiagnosticsColdPolicy,
-    PacketSizeMatrixVerdictRequest,
-    PacketSizeMatrixVerdictOutcome,
-> {
-    StaticChain::bind_chips(
-        "diagnostics.packet_size_matrix_verdict",
-        "diagnostics_packet_size_matrix_verdict_request",
-        "diagnostics_packet_size_matrix_verdict_outcome",
-        [
-            Chip::new(
-                "classify_packet_size_matrix_facts",
-                "diagnostics_packet_size_matrix_verdict_request",
-                "classified_packet_size_matrix_facts",
-                Effect::Pure,
-                chip_classify_packet_size_matrix,
-            ),
-            Chip::new(
-                "decide_packet_size_matrix_verdict",
-                "classified_packet_size_matrix_facts",
-                "diagnostics_packet_size_matrix_verdict_outcome",
-                Effect::Pure,
-                chip_decide_packet_size_matrix_verdict,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub network_diagnostics_packet_size_matrix_verdict_chips, CompositeChip< NetworkDiagnosticsColdPolicy, PacketSizeMatrixVerdictRequest, PacketSizeMatrixVerdictOutcome, >,
+    "diagnostics.packet_size_matrix_verdict", "diagnostics_packet_size_matrix_verdict_request", "classified_packet_size_matrix_facts", "diagnostics_packet_size_matrix_verdict_outcome",
+    ("classify_packet_size_matrix_facts", chip_classify_packet_size_matrix), ("decide_packet_size_matrix_verdict", chip_decide_packet_size_matrix_verdict),
+);
 
 // ---------------------------------------------------------------------------
 // 6. RFC 5780 NAT Mapping & Hole-Punch Failure Diagnosis (@table:decisions)
@@ -945,15 +768,6 @@ pub struct NatHolePunchDiagnosisRow {
     pub detail: String,
 }
 
-// @table:decisions id=zterm_network.nat_hole_punch_diagnosis_rules object=NetworkDiagnosticsPolicy module=zterm_network
-pub const NAT_HOLE_PUNCH_DIAGNOSIS_RULES: &[(&str, NatHolePunchDiagnosisKind)] = &[
-    ("direct_udp_succeeded", NatHolePunchDiagnosisKind::DirectReachable),
-    ("stun_fake_ip_detected", NatHolePunchDiagnosisKind::StunFakeIpPoisoned),
-    ("!stun_reachable", NatHolePunchDiagnosisKind::RelayRequired),
-    ("port_changes_by_dest", NatHolePunchDiagnosisKind::SymmetricRotatingPort),
-    ("unsolicited_inbound_dropped", NatHolePunchDiagnosisKind::DoubleNatOrRestrictedDrop),
-    ("default", NatHolePunchDiagnosisKind::FullConeOrPortPreserving),
-];
 
 pub fn default_nat_hole_punch_diagnosis_rules() -> Vec<NatHolePunchDiagnosisRow> {
     vec![
@@ -1113,34 +927,11 @@ fn chip_decide_nat_hole_punch_diagnosis(
     .map_err(str::to_string)
 }
 
-#[compile_chips(typed)]
-pub fn network_diagnostics_nat_hole_punch_chips() -> impl CompositeChip<
-    NetworkDiagnosticsColdPolicy,
-    NatHolePunchDiagnosisRequest,
-    NatHolePunchDiagnosisOutcome,
-> {
-    StaticChain::bind_chips(
-        "diagnostics.nat_hole_punch_diagnosis",
-        "diagnostics_nat_hole_punch_request",
-        "diagnostics_nat_hole_punch_outcome",
-        [
-            Chip::new(
-                "prepare_nat_hole_punch_facts",
-                "diagnostics_nat_hole_punch_request",
-                "prepared_nat_hole_punch_facts",
-                Effect::Pure,
-                chip_prepare_nat_hole_punch_facts,
-            ),
-            Chip::new(
-                "decide_nat_hole_punch_diagnosis",
-                "prepared_nat_hole_punch_facts",
-                "diagnostics_nat_hole_punch_outcome",
-                Effect::Pure,
-                chip_decide_nat_hole_punch_diagnosis,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub network_diagnostics_nat_hole_punch_chips, CompositeChip< NetworkDiagnosticsColdPolicy, NatHolePunchDiagnosisRequest, NatHolePunchDiagnosisOutcome, >,
+    "diagnostics.nat_hole_punch_diagnosis", "diagnostics_nat_hole_punch_request", "prepared_nat_hole_punch_facts", "diagnostics_nat_hole_punch_outcome",
+    ("prepare_nat_hole_punch_facts", chip_prepare_nat_hole_punch_facts), ("decide_nat_hole_punch_diagnosis", chip_decide_nat_hole_punch_diagnosis),
+);
 
 // ---------------------------------------------------------------------------
 // 7. Measurement-Driven Route Ranking (@table:decisions)
@@ -1178,12 +969,6 @@ pub struct MeasuredRoutePolicyConfig {
     pub unreachable_score: f64,
 }
 
-// @table:decisions id=zterm_network.measured_route_rank_rules object=NetworkDiagnosticsPolicy module=zterm_network
-pub const MEASURED_ROUTE_RANK_RULES: &[(&str, &str)] = &[
-    ("unreachable", "unreachable_score"),
-    ("stale_probe", "apply_stale_penalty"),
-    ("fresh_reachable", "goodput_minus_loss_rtt"),
-];
 
 pub fn default_measured_route_policy() -> MeasuredRoutePolicyConfig {
     MeasuredRoutePolicyConfig {
@@ -1296,34 +1081,11 @@ fn chip_rank_measured_routes(
     })
 }
 
-#[compile_chips(typed)]
-pub fn network_diagnostics_measured_route_rank_chips() -> impl CompositeChip<
-    NetworkDiagnosticsColdPolicy,
-    MeasuredRouteRankRequest,
-    MeasuredRouteRankOutcome,
-> {
-    StaticChain::bind_chips(
-        "diagnostics.measured_route_rank",
-        "diagnostics_measured_route_rank_request",
-        "diagnostics_measured_route_rank_outcome",
-        [
-            Chip::new(
-                "score_measured_routes",
-                "diagnostics_measured_route_rank_request",
-                "scored_measured_routes",
-                Effect::Pure,
-                chip_score_measured_routes,
-            ),
-            Chip::new(
-                "rank_measured_routes",
-                "scored_measured_routes",
-                "diagnostics_measured_route_rank_outcome",
-                Effect::Pure,
-                chip_rank_measured_routes,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub network_diagnostics_measured_route_rank_chips, CompositeChip< NetworkDiagnosticsColdPolicy, MeasuredRouteRankRequest, MeasuredRouteRankOutcome, >,
+    "diagnostics.measured_route_rank", "diagnostics_measured_route_rank_request", "scored_measured_routes", "diagnostics_measured_route_rank_outcome",
+    ("score_measured_routes", chip_score_measured_routes), ("rank_measured_routes", chip_rank_measured_routes),
+);
 
 #[cfg(test)]
 mod tests {

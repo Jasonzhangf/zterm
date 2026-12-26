@@ -37,6 +37,7 @@ export function setQuadLayout(
     ? layout
     : {
       quadLayout: mode,
+      ...(layout.quadFlip ? { quadFlip: true } : {}),
       panes: distributeEvenPaneSizes(compacted.panes),
       activePaneId: compacted.activePaneId,
     };
@@ -96,8 +97,7 @@ export function reconcileWorkspaceSplitTree(
   return next.quadLayout ? setQuadLayout(next, next.quadLayout) : (() => {
     let tree = next.splitTree ?? previousTree;
     const initialLeaves = tree ? listSplitTreeLeaves(tree) : [];
-    for (const leaf of initialLeaves) {
-      tree && !next.panes.some((pane) => pane.id === leaf.pane.id)
+    for (const leaf of initialLeaves) tree && !next.panes.some((pane) => pane.id === leaf.pane.id)
         ? (() => {
           const closed: SplitTreeWorkspace<AndroidWorkspaceTab> = closeSplitTreePane(
             { tree: tree!, activePaneId: next.activePaneId },
@@ -106,25 +106,20 @@ export function reconcileWorkspaceSplitTree(
           tree = closed.tree === tree ? undefined : closed.tree;
         })()
         : undefined;
-    }
     tree = tree ?? { id: `leaf-${next.panes[0].id}`, type: 'leaf', pane: next.panes[0] };
-    for (const pane of next.panes) {
-      listSplitTreeLeaves(tree).some((leaf) => leaf.pane.id === pane.id)
+    for (const pane of next.panes) listSplitTreeLeaves(tree).some((leaf) => leaf.pane.id === pane.id)
         ? undefined
         : (() => {
           const target: SplitTreeLeafNode<AndroidWorkspaceTab> = listSplitTreeLeaves(tree!).at(-1)!;
           tree = splitTreePane({ tree: tree!, activePaneId: next.activePaneId }, target.pane.id, 'right',
             pane.tabs[0] ?? null, pane.id).tree;
         })();
-    }
-    const project = (node: SplitTreeNode<AndroidWorkspaceTab>): SplitTreeNode<AndroidWorkspaceTab> => {
-      return node.type === 'leaf' ? (() => {
+    const project = (node: SplitTreeNode<AndroidWorkspaceTab>): SplitTreeNode<AndroidWorkspaceTab> => node.type === 'leaf' ? (() => {
         const pane = next.panes.find((candidate) => candidate.id === node.pane.id);
         return pane ? { ...node, pane } : (() => {
           throw new Error(`workspace tree references missing pane ${node.pane.id}`);
         })();
       })() : { ...node, first: project(node.first), second: project(node.second) };
-    };
     const splitTree = project(tree);
     return {
       ...next,

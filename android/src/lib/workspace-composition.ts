@@ -1,3 +1,4 @@
+import { GROUP_ROWS } from './workspace-composition.tables.generated';
 // @policy-table
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
@@ -23,18 +24,6 @@ interface Group {
   members: Array<{ paneId: string; targetRef: string; slot: number; kind: 'stream' | 'host-browser' }>;
 }
 
-// @table:decisions object=WorkspaceComposition module=workspace_composition
-const GROUP_ROWS = [
-  { kind: 'tui', duplicate: null, display: null, isolated: null, action: 'omit' },
-  { kind: 'stream', duplicate: true, display: null, isolated: null, action: 'reject' },
-  { kind: 'host-browser', duplicate: true, display: null, isolated: null, action: 'reject' },
-  { kind: 'host-browser', duplicate: false, display: true, isolated: null, action: 'solo' },
-  { kind: 'stream', duplicate: false, display: true, isolated: null, action: 'solo' },
-  { kind: 'host-browser', duplicate: false, display: false, isolated: true, action: 'solo' },
-  { kind: 'stream', duplicate: false, display: false, isolated: true, action: 'solo' },
-  { kind: 'host-browser', duplicate: false, display: false, isolated: false, action: 'by-host' },
-  { kind: 'stream', duplicate: false, display: false, isolated: false, action: 'by-host' },
-] as const;
 
 function isDisplayTargetRef(targetRef: string): boolean {
   return /^(?:app-window:0:display:|display:)/.test(targetRef);
@@ -151,8 +140,7 @@ export function workspaceComposition(
   const identity: Array<[string, string, number, string, string, string, string | null | undefined]> = [];
   const groupSignatures: Record<string, string> = {};
   const groups: Group[] = activeGroups.map((group) => {
-    for (const member of group.members) {
-      identity.push([
+    for (const member of group.members) identity.push([
         group.id,
         member.paneId,
         member.slot,
@@ -161,7 +149,6 @@ export function workspaceComposition(
         member.targetRef,
         member.activeTabId,
       ]);
-    }
     groupSignatures[group.id] = JSON.stringify([
       group.id,
       group.connectionRef,
@@ -262,8 +249,7 @@ export function replaceHostGroupInWorkspaceLayout(
           usedPaneIds.add(appPane.id);
           return {
             ...appPane,
-            tabs: appPane.tabs.map((tab) => {
-              return tab.id !== appPane.activeTabId || !tab.content || tab.content.kind === 'tui'
+            tabs: appPane.tabs.map((tab) => tab.id !== appPane.activeTabId || !tab.content || tab.content.kind === 'tui'
                 ? tab
                 : {
                   ...tab,
@@ -275,8 +261,7 @@ export function replaceHostGroupInWorkspaceLayout(
                     ...(appBundleId ? { appBundleId } : {}),
                     ...(ownerName ? { ownerName } : {}),
                   },
-                };
-            }),
+                }),
           };
         })()
         : (() => {
@@ -385,3 +370,5 @@ export function syncHostGroupRemovalInWorkspaceLayout(
     })();
   })();
 }
+
+export { GROUP_ROWS };

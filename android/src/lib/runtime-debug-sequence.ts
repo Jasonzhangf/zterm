@@ -1,4 +1,3 @@
-// @policy-table
 export interface RuntimeDebugLogEntryLike {
   seq?: number;
   ts?: string;
@@ -28,32 +27,17 @@ export interface RuntimeSequenceAnomaly {
 }
 
 function safeParsePayload(payload: string | null | undefined) {
-return (!payload) ? (() => {
-    return null;
-  })() : (() => {
+if ((!payload)) return null;
 try {
     const parsed = JSON.parse(payload);
     return parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : null;
   } catch {
     return null;
   }
-})();
 }
 
 function classifyScope(scope: string): ParsedRuntimeSequenceEvent['kind'] {
-return (scope.endsWith('.buffer-sync')) ? (() => {
-    return 'buffer-sync' as ParsedRuntimeSequenceEvent['kind'];
-  })() : (scope === 'session.buffer.head') ? (() => {
-    return 'buffer-head' as ParsedRuntimeSequenceEvent['kind'];
-  })() : (scope === 'session.buffer.request') ? (() => {
-    return 'buffer-request' as ParsedRuntimeSequenceEvent['kind'];
-  })() : (scope === 'session.buffer.applied') ? (() => {
-    return 'buffer-applied' as ParsedRuntimeSequenceEvent['kind'];
-  })() : (scope === 'session.buffer.apply.noop') ? (() => {
-    return 'buffer-apply-noop' as ParsedRuntimeSequenceEvent['kind'];
-  })() : (() => {
-return 'other' as ParsedRuntimeSequenceEvent['kind'];
-})();
+return (scope.endsWith('.buffer-sync')) ? ('buffer-sync' as ParsedRuntimeSequenceEvent['kind']) : (scope === 'session.buffer.head') ? ('buffer-head' as ParsedRuntimeSequenceEvent['kind']) : (scope === 'session.buffer.request') ? ('buffer-request' as ParsedRuntimeSequenceEvent['kind']) : (scope === 'session.buffer.applied') ? ('buffer-applied' as ParsedRuntimeSequenceEvent['kind']) : (scope === 'session.buffer.apply.noop') ? ('buffer-apply-noop' as ParsedRuntimeSequenceEvent['kind']) : ('other' as ParsedRuntimeSequenceEvent['kind']);
 }
 
 export function parseRuntimeSequenceEntries(entries: RuntimeDebugLogEntryLike[]) {
@@ -84,10 +68,9 @@ export function detectRuntimeSequenceAnomalies(events: ParsedRuntimeSequenceEven
 
   __policyT1: for (const event of events) {
     const sessionKey = event.sessionId || '__unknown__';
-    for (let __policyOnce1 = (event.kind === 'buffer-applied' || event.kind === 'buffer-apply-noop') ? 1 : 0; __policyOnce1-- > 0;) {
+    if ((event.kind === 'buffer-applied' || event.kind === 'buffer-apply-noop')) {
       const payload = event.payload;
-      ((payload) ? (() => {
-        lastAppliedBySession.set(sessionKey, {
+            if ((payload)) lastAppliedBySession.set(sessionKey, {
           seq: event.seq,
           revision: Number.isFinite((payload as { nextRevision?: number }).nextRevision)
             ? Math.max(0, Math.floor((payload as { nextRevision?: number }).nextRevision || 0))
@@ -104,23 +87,16 @@ export function detectRuntimeSequenceAnomalies(events: ParsedRuntimeSequenceEven
                 ? Math.max(0, Math.floor((payload as { localEndIndex?: number }).localEndIndex || 0))
             : 0,
         });
-      })() : undefined);
       continue __policyT1;
     }
 
-    for (let __policyOnce2 = (event.kind !== 'buffer-head' && event.kind !== 'buffer-request') ? 1 : 0; __policyOnce2-- > 0;) {
-      continue __policyT1;
-    }
+    if ((event.kind !== 'buffer-head' && event.kind !== 'buffer-request')) continue __policyT1;
 
     const lastApplied = lastAppliedBySession.get(sessionKey);
-    for (let __policyOnce3 = (!lastApplied) ? 1 : 0; __policyOnce3-- > 0;) {
-      continue __policyT1;
-    }
+    if ((!lastApplied)) continue __policyT1;
 
     const payload = event.payload;
-    for (let __policyOnce4 = (!payload) ? 1 : 0; __policyOnce4-- > 0;) {
-      continue __policyT1;
-    }
+    if ((!payload)) continue __policyT1;
     const livePayload = payload!;
     const liveLastApplied = lastApplied!;
     const observedLocalRevision = event.kind === 'buffer-head'
@@ -135,9 +111,8 @@ export function detectRuntimeSequenceAnomalies(events: ParsedRuntimeSequenceEven
         ? Math.max(0, Math.floor((livePayload.payload as { localEndIndex?: number }).localEndIndex || 0))
         : 0;
 
-    ((observedLocalRevision < liveLastApplied.revision
-      || observedLocalEndIndex < liveLastApplied.endIndex) ? (() => {
-      anomalies.push({
+        if ((observedLocalRevision < liveLastApplied.revision
+      || observedLocalEndIndex < liveLastApplied.endIndex)) anomalies.push({
         kind: 'local-truth-stalled-after-buffer-sync',
         sessionId: event.sessionId,
         seq: event.seq,
@@ -148,7 +123,6 @@ export function detectRuntimeSequenceAnomalies(events: ParsedRuntimeSequenceEven
         observedLocalRevision,
         observedLocalEndIndex,
       });
-    })() : undefined);
   }
 
   return anomalies;

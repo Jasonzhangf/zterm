@@ -1,4 +1,3 @@
-// @policy-table
 /**
  * Lightweight reachability probe for a host candidate. We do NOT attempt the
  * full mux handshake here - the goal is just to confirm the host:port answers
@@ -40,9 +39,9 @@ export async function probeHostReachable(
       try {
         // Best-effort cleanup so a still-pending fetch/WS does not keep the
         // runtime alive once we move on to the next candidate.
-        ((typeof abortController !== 'undefined' && abortController) ? (() => {
+                if ((typeof abortController !== 'undefined' && abortController)) {
           try { abortController.abort(); } catch { /* ignore */ }
-        })() : undefined);
+        }
       } catch { /* ignore */ }
       resolve(result);
     };
@@ -53,7 +52,7 @@ export async function probeHostReachable(
 
     let abortController: AbortController | undefined;
     try {
-      for (let __policyOnce2 = (protocol === 'http') ? 1 : 0; __policyOnce2-- > 0;) {
+      if ((protocol === 'http')) {
         abortController = new AbortController();
         fetch(url, { method: 'GET', mode: 'no-cors', signal: abortController.signal })
           .then(() => done({ reachable: true, elapsedMs: Date.now() - started }))

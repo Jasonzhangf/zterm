@@ -3,6 +3,7 @@
 //! Zero handwritten `if` / `match`: every guard and register update uses
 //! `pipeline_runtime::operators` (`logic`, `cmp`, `mux`, `arith`).
 
+include!("generated/qos_fsm_tables.rs");
 use appsdk_table_engine::{authorize, find_rule};
 use pipeline_runtime::operators::{arith, cmp, logic, mux};
 
@@ -190,40 +191,6 @@ impl Row {
     }
 }
 
-// @table:transitions object=VideoQos module=zterm_network initial=Clean
-pub const VIDEO_QOS_TRANSITION_SPEC: &[VideoQosTransitionSpecRow] = &[
-    Row::new(Clean, CUT, severe_loss_ready, SevereCut),
-    Row::new(Clean, TRIM, confirmed_moderate, ModerateTrimmed),
-    Row::new(Clean, OBSERVE, observing_moderate, ModerateObserving),
-    Row::new(Clean, RAMP, clean_ramp, Clean),
-    Row::new(Clean, STEADY, steady_clean, Clean),
-    Row::new(ModerateObserving, CUT, severe_loss_ready, SevereCut),
-    Row::new(ModerateObserving, TRIM, confirmed_moderate, ModerateTrimmed),
-    Row::new(
-        ModerateObserving,
-        OBSERVE,
-        observing_moderate,
-        ModerateObserving,
-    ),
-    Row::new(ModerateObserving, RAMP, clean_ramp, Clean),
-    Row::new(ModerateObserving, STEADY, steady_clean, ModerateObserving),
-    Row::new(ModerateTrimmed, CUT, severe_loss_ready, SevereCut),
-    Row::new(ModerateTrimmed, TRIM, confirmed_moderate, ModerateTrimmed),
-    Row::new(
-        ModerateTrimmed,
-        OBSERVE,
-        observing_moderate,
-        ModerateObserving,
-    ),
-    Row::new(ModerateTrimmed, RAMP, clean_ramp, Clean),
-    Row::new(ModerateTrimmed, STEADY, steady_clean, ModerateTrimmed),
-    Row::new(SevereCut, CUT, severe_loss_ready, SevereCut),
-    Row::new(SevereCut, SEVERE_HOLD, severe_loss_cooling, SevereCut),
-    Row::new(SevereCut, TRIM, confirmed_moderate, ModerateTrimmed),
-    Row::new(SevereCut, OBSERVE, observing_moderate, ModerateObserving),
-    Row::new(SevereCut, RAMP, clean_ramp, Clean),
-    Row::new(SevereCut, STEADY, steady_clean, SevereCut),
-];
 
 struct Permission {
     op: VideoQosOp,

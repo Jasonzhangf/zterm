@@ -8,10 +8,25 @@
 //! - Cold Input Slot (`&C`): frozen `@table:decisions` rules & numeric thresholds (zero `()` hollow Cold Slots).
 //! - Hot Input Slot (`I`): compact `Copy` value structs (`<= 32` bytes, zero heap clones or JSON DOM).
 //! - Intermediate & Output Ports: distinct domain types compiled via `#[compile_chips(typed)]`.
+include!("generated/media_chips_tables.rs");
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use std::ops::RangeInclusive;
+use zterm_chip_wrapper::zterm_chips_stages;
+use zterm_chip_wrapper::zterm_chips_linear;
+use zterm_chip_wrapper::zterm_chips_chain;
+macro_rules! media_decide {
+    ($policy:ty, $name:ident, $facts_ty:ty, $out_ty:ty, $err:literal, |$cold:ident, $pfacts:ident, $prow:ident| $pred:expr, |$ofacts:ident, $orow:ident| $out:expr $(,)?) => {
+        fn $name($cold: &$policy, $pfacts: $facts_ty) -> Result<$out_ty, String> {
+            let $orow = table_engine::find_rule($cold.rules, |$prow| $pred)
+                .map_err(str::to_string)?
+                .ok_or_else(|| $err.to_string())?;
+            $out
+        }
+    };
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CandidatePreflightVerdict {
     AdmitInteractive { use_stage: bool, candidate: bool },
@@ -26,16 +41,6 @@ pub struct CandidatePreflightRule {
     pub desktop_stage_enabled: Option<bool>,
     pub verdict: CandidatePreflightVerdict,
 }
-// @table:decisions object=StreamCandidatePreflightPolicy module=media_chips
-pub const STREAM_CANDIDATE_PREFLIGHT_TABLE: &[CandidatePreflightRule] = &[
-    CandidatePreflightRule { is_candidate: true, candidate_valid: Some(false), is_overview: None, desktop_stage_enabled: None, verdict: CandidatePreflightVerdict::RejectInvalidCandidate("候选布局必须有独立请求和串流标识，且不能替换旧流。") },
-    CandidatePreflightRule { is_candidate: true, candidate_valid: Some(true), is_overview: Some(true), desktop_stage_enabled: None, verdict: CandidatePreflightVerdict::AdmitOverview },
-    CandidatePreflightRule { is_candidate: true, candidate_valid: Some(true), is_overview: Some(false), desktop_stage_enabled: Some(true), verdict: CandidatePreflightVerdict::AdmitInteractive { use_stage: true, candidate: true } },
-    CandidatePreflightRule { is_candidate: true, candidate_valid: Some(true), is_overview: Some(false), desktop_stage_enabled: Some(false), verdict: CandidatePreflightVerdict::AdmitInteractive { use_stage: false, candidate: true } },
-    CandidatePreflightRule { is_candidate: false, candidate_valid: None, is_overview: Some(true), desktop_stage_enabled: None, verdict: CandidatePreflightVerdict::AdmitOverview },
-    CandidatePreflightRule { is_candidate: false, candidate_valid: None, is_overview: Some(false), desktop_stage_enabled: Some(true), verdict: CandidatePreflightVerdict::AdmitInteractive { use_stage: true, candidate: false } },
-    CandidatePreflightRule { is_candidate: false, candidate_valid: None, is_overview: Some(false), desktop_stage_enabled: Some(false), verdict: CandidatePreflightVerdict::AdmitInteractive { use_stage: false, candidate: false } },
-];
 #[derive(Debug, Clone, Copy)]
 pub struct CandidatePreflightColdPolicy {
     pub rules: &'static [CandidatePreflightRule],
@@ -74,36 +79,26 @@ fn chip_classify_candidate_preflight(
         desktop_stage_enabled: hot.desktop_stage_enabled,
     })
 }
-fn chip_decide_candidate_preflight(
-    cold: &CandidatePreflightColdPolicy,
-    facts: CandidatePreflightFacts,
-) -> Result<CandidatePreflightVerdict, String> {
-    let row = table_engine::find_rule(cold.rules, |r| {
+media_decide!(
+    CandidatePreflightColdPolicy,
+    chip_decide_candidate_preflight,
+    CandidatePreflightFacts,
+    CandidatePreflightVerdict,
+    "CANDIDATE_PREFLIGHT_NO_MATCH",
+    |cold, facts, r| {
         r.is_candidate == facts.is_candidate
             && r.candidate_valid.is_none_or(|v| v == facts.candidate_valid)
             && r.is_overview.is_none_or(|v| v == facts.is_overview)
             && r.desktop_stage_enabled.is_none_or(|v| v == facts.desktop_stage_enabled)
-    })
-    .map_err(str::to_string)?
-    .ok_or_else(|| "CANDIDATE_PREFLIGHT_NO_MATCH".to_string())?;
-    Ok(row.verdict)
-}
-#[compile_chips(typed)]
-pub fn candidate_preflight_chips() -> impl CompositeChip<
-    CandidatePreflightColdPolicy,
-    CandidatePreflightHotInput,
-    CandidatePreflightVerdict,
-> {
-    StaticChain::bind_chips(
-        "media.stream_start.candidate_preflight",
-        "preflight_input",
-        "preflight_verdict",
-        [
-            Chip::new("classify_candidate_preflight", "preflight_input", "preflight_facts", Effect::Pure, chip_classify_candidate_preflight),
-            Chip::new("decide_candidate_preflight", "preflight_facts", "preflight_verdict", Effect::Pure, chip_decide_candidate_preflight),
-        ],
-    )
-}
+    },
+    |facts, row| Ok(row.verdict),
+);
+
+zterm_chips_linear!(
+    pub candidate_preflight_chips, CompositeChip< CandidatePreflightColdPolicy, CandidatePreflightHotInput, CandidatePreflightVerdict, >,
+    "media.stream_start.candidate_preflight", "preflight_input", "preflight_facts", "preflight_verdict",
+    ("classify_candidate_preflight", chip_classify_candidate_preflight), ("decide_candidate_preflight", chip_decide_candidate_preflight),
+);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaptureSourceKind {
     Invalid,
@@ -116,13 +111,6 @@ pub struct CaptureSourceAdmissionRule {
     pub has_extra_targets: Option<bool>,
     pub rejection: Option<&'static str>,
 }
-// @table:decisions object=StreamCaptureSourceAdmissionPolicy module=media_chips
-pub const STREAM_CAPTURE_SOURCE_ADMISSION_TABLE: &[CaptureSourceAdmissionRule] = &[
-    CaptureSourceAdmissionRule { kind: CaptureSourceKind::Invalid, has_extra_targets: None, rejection: Some("来源 ID 无效。请刷新来源列表。") },
-    CaptureSourceAdmissionRule { kind: CaptureSourceKind::VirtualDisplay, has_extra_targets: Some(true), rejection: Some("触控扩展屏仅支持单一交互目标，不能同时选择其他窗口。") },
-    CaptureSourceAdmissionRule { kind: CaptureSourceKind::VirtualDisplay, has_extra_targets: Some(false), rejection: None },
-    CaptureSourceAdmissionRule { kind: CaptureSourceKind::PhysicalOrWindow, has_extra_targets: None, rejection: None },
-];
 #[derive(Debug, Clone, Copy)]
 pub struct CaptureSourceAdmissionColdPolicy {
     pub rules: &'static [CaptureSourceAdmissionRule],
@@ -148,33 +136,23 @@ fn chip_classify_capture_source(
         has_extra_targets: hot.selected_target_count != 0,
     })
 }
-fn chip_decide_capture_source(
-    cold: &CaptureSourceAdmissionColdPolicy,
-    facts: CaptureSourceAdmissionFacts,
-) -> Result<Option<&'static str>, String> {
-    let row = table_engine::find_rule(cold.rules, |r| {
-        r.kind == facts.kind && r.has_extra_targets.is_none_or(|v| v == facts.has_extra_targets)
-    })
-    .map_err(str::to_string)?
-    .ok_or_else(|| "CAPTURE_SOURCE_ADMISSION_NO_MATCH".to_string())?;
-    Ok(row.rejection)
-}
-#[compile_chips(typed)]
-pub fn capture_source_admission_chips() -> impl CompositeChip<
+media_decide!(
     CaptureSourceAdmissionColdPolicy,
-    CaptureSourceAdmissionHotInput,
+    chip_decide_capture_source,
+    CaptureSourceAdmissionFacts,
     Option<&'static str>,
-> {
-    StaticChain::bind_chips(
-        "media.stream_start.capture_source_admit",
-        "capture_source_input",
-        "capture_source_rejection",
-        [
-            Chip::new("classify_capture_source", "capture_source_input", "capture_source_facts", Effect::Pure, chip_classify_capture_source),
-            Chip::new("decide_capture_source", "capture_source_facts", "capture_source_rejection", Effect::Pure, chip_decide_capture_source),
-        ],
-    )
-}
+    "CAPTURE_SOURCE_ADMISSION_NO_MATCH",
+    |cold, facts, r| {
+        r.kind == facts.kind && r.has_extra_targets.is_none_or(|v| v == facts.has_extra_targets)
+    },
+    |facts, row| Ok(row.rejection),
+);
+
+zterm_chips_linear!(
+    pub capture_source_admission_chips, CompositeChip< CaptureSourceAdmissionColdPolicy, CaptureSourceAdmissionHotInput, Option<&'static str>, >,
+    "media.stream_start.capture_source_admit", "capture_source_input", "capture_source_facts", "capture_source_rejection",
+    ("classify_capture_source", chip_classify_capture_source), ("decide_capture_source", chip_decide_capture_source),
+);
 pub type InitialBudgetFloorRow = (bool, RangeInclusive<u64>, u32);
 #[derive(Debug, Clone, Copy)]
 pub struct InitialBudgetColdPolicy<'a> {
@@ -209,29 +187,17 @@ fn chip_clamp_initial_bitrate(
 ) -> Result<u32, String> {
     Ok(resolved.requested_bps.clamp(resolved.floor_bps.min(resolved.limit_bps), resolved.limit_bps))
 }
-#[compile_chips(typed)]
-pub fn initial_budget_chips<'a>() -> impl CompositeChip<InitialBudgetColdPolicy<'a>, InitialBudgetHotInput, u32> {
-    StaticChain::bind_chips(
-        "media.stream_start.initial_budget",
-        "budget_request",
-        "initial_bitrate_bps",
-        [
-            Chip::new("lookup_initial_floor", "budget_request", "resolved_floor", Effect::Pure, chip_lookup_initial_floor),
-            Chip::new("clamp_initial_bitrate", "resolved_floor", "initial_bitrate_bps", Effect::Pure, chip_clamp_initial_bitrate),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub initial_budget_chips<'a>, CompositeChip<InitialBudgetColdPolicy<'a>, InitialBudgetHotInput, u32>,
+    "media.stream_start.initial_budget", "budget_request", "resolved_floor", "initial_bitrate_bps",
+    ("lookup_initial_floor", chip_lookup_initial_floor), ("clamp_initial_bitrate", chip_clamp_initial_bitrate),
+);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UplinkAllocationMode {
     KeepRequested,
     ScaleProportionalWithFloor,
 }
 
-// @table:decisions object=EncoderUplinkAllocationPolicy module=media_chips
-pub const ENCODER_UPLINK_ALLOCATION_TABLE: &[(bool, UplinkAllocationMode)] = &[
-    (false, UplinkAllocationMode::KeepRequested),
-    (true, UplinkAllocationMode::ScaleProportionalWithFloor),
-];
 #[derive(Debug, Clone, Copy)]
 pub struct EncoderUplinkColdPolicy {
     pub rules: &'static [(bool, UplinkAllocationMode)],
@@ -277,34 +243,17 @@ fn chip_compute_allocated_bitrate(
     let scale = classified.mode == UplinkAllocationMode::ScaleProportionalWithFloor;
     Ok([keep, scaled][scale as usize])
 }
-#[compile_chips(typed)]
-pub fn encoder_uplink_scale_chips() -> impl CompositeChip<EncoderUplinkColdPolicy, EncoderUplinkHotInput, u32> {
-    StaticChain::bind_chips(
-        "media.encoder_pool.uplink_scale",
-        "uplink_demand",
-        "allocated_bitrate_bps",
-        [
-            Chip::new("classify_uplink_demand", "uplink_demand", "classified_uplink", Effect::Pure, chip_classify_uplink_demand),
-            Chip::new("compute_allocated_bitrate", "classified_uplink", "allocated_bitrate_bps", Effect::Pure, chip_compute_allocated_bitrate),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub encoder_uplink_scale_chips, CompositeChip<EncoderUplinkColdPolicy, EncoderUplinkHotInput, u32>,
+    "media.encoder_pool.uplink_scale", "uplink_demand", "classified_uplink", "allocated_bitrate_bps",
+    ("classify_uplink_demand", chip_classify_uplink_demand), ("compute_allocated_bitrate", chip_compute_allocated_bitrate),
+);
 #[derive(Debug, Clone, Copy)]
 pub struct SquarePackRule {
     pub window_count: usize,
     pub cols: usize,
     pub rows: usize,
 }
-// @table:decisions object=MultiWindowSquarePackPolicy module=media_chips
-#[cfg_attr(not(test), allow(dead_code))]
-pub const MULTI_WINDOW_SQUARE_PACK_TABLE: &[SquarePackRule] = &[
-    SquarePackRule { window_count: 1, cols: 1, rows: 1 },
-    SquarePackRule { window_count: 2, cols: 2, rows: 1 },
-    SquarePackRule { window_count: 3, cols: 2, rows: 2 },
-    SquarePackRule { window_count: 4, cols: 2, rows: 2 },
-    SquarePackRule { window_count: 5, cols: 3, rows: 2 },
-    SquarePackRule { window_count: 6, cols: 3, rows: 2 },
-];
 #[derive(Debug, Clone, Copy)]
 pub struct NearSquareGridColdPolicy {
     pub rules: &'static [SquarePackRule],
@@ -361,18 +310,11 @@ fn chip_score_fallback_grid(
         .unwrap_or((1, query.n));
     Ok(query.table_hit.unwrap_or(fallback))
 }
-#[compile_chips(typed)]
-pub fn near_square_grid_chips() -> impl CompositeChip<NearSquareGridColdPolicy, NearSquareGridHotInput, (usize, usize)> {
-    StaticChain::bind_chips(
-        "media.virtual_stage.near_square_grid",
-        "grid_query",
-        "grid_dimensions",
-        [
-            Chip::new("lookup_canonical_grid", "grid_query", "normalized_grid_query", Effect::Pure, chip_lookup_canonical_grid),
-            Chip::new("score_fallback_grid", "normalized_grid_query", "grid_dimensions", Effect::Pure, chip_score_fallback_grid),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub near_square_grid_chips, CompositeChip<NearSquareGridColdPolicy, NearSquareGridHotInput, (usize, usize)>,
+    "media.virtual_stage.near_square_grid", "grid_query", "normalized_grid_query", "grid_dimensions",
+    ("lookup_canonical_grid", chip_lookup_canonical_grid), ("score_fallback_grid", chip_score_fallback_grid),
+);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RegisteredBoundsDisposition {
     AcceptObserved,
@@ -385,13 +327,6 @@ pub struct RegisteredBoundsConfirmRule {
     pub is_selected: bool,
     pub disposition: RegisteredBoundsDisposition,
 }
-// @table:decisions object=RegisteredCellBoundsConfirmPolicy module=media_chips
-pub const REGISTERED_CELL_BOUNDS_CONFIRM_TABLE: &[RegisteredBoundsConfirmRule] = &[
-    RegisteredBoundsConfirmRule { fits_cell: true, is_selected: true, disposition: RegisteredBoundsDisposition::AcceptObserved },
-    RegisteredBoundsConfirmRule { fits_cell: true, is_selected: false, disposition: RegisteredBoundsDisposition::AcceptObserved },
-    RegisteredBoundsConfirmRule { fits_cell: false, is_selected: true, disposition: RegisteredBoundsDisposition::RestoreOnceAndVerify },
-    RegisteredBoundsConfirmRule { fits_cell: false, is_selected: false, disposition: RegisteredBoundsDisposition::RejectPlacement },
-];
 #[derive(Debug, Clone, Copy)]
 pub struct RegisteredBoundsConfirmColdPolicy {
     pub rules: &'static [RegisteredBoundsConfirmRule],
@@ -418,22 +353,11 @@ fn chip_decide_bounds_disposition(
         .ok_or_else(|| "REGISTERED_BOUNDS_CONFIRM_NO_MATCH".to_string())?;
     Ok(row.disposition)
 }
-#[compile_chips(typed)]
-pub fn registered_bounds_confirm_chips() -> impl CompositeChip<
-    RegisteredBoundsConfirmColdPolicy,
-    RegisteredBoundsConfirmHotInput,
-    RegisteredBoundsDisposition,
-> {
-    StaticChain::bind_chips(
-        "media.virtual_stage.bounds_confirm",
-        "bounds_observation",
-        "bounds_disposition",
-        [
-            Chip::new("normalize_bounds_facts", "bounds_observation", "bounds_facts", Effect::Pure, chip_normalize_bounds_facts),
-            Chip::new("decide_bounds_disposition", "bounds_facts", "bounds_disposition", Effect::Pure, chip_decide_bounds_disposition),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub registered_bounds_confirm_chips, CompositeChip< RegisteredBoundsConfirmColdPolicy, RegisteredBoundsConfirmHotInput, RegisteredBoundsDisposition, >,
+    "media.virtual_stage.bounds_confirm", "bounds_observation", "bounds_facts", "bounds_disposition",
+    ("normalize_bounds_facts", chip_normalize_bounds_facts), ("decide_bounds_disposition", chip_decide_bounds_disposition),
+);
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StageFontTierSpec {
     pub wire_name: &'static str,
@@ -441,12 +365,6 @@ pub struct StageFontTierSpec {
     pub default_width: f64,
     pub default_height: f64,
 }
-// @table:decisions object=DesktopStageGeometryPolicy module=media_chips
-pub const STAGE_FONT_TIER_TABLE: &[StageFontTierSpec] = &[
-    StageFontTierSpec { wire_name: "small", aliases: &["small", "s", "standard", "std", "1.0", "1.0x", "1.0×", "小", "标准"], default_width: 900.0, default_height: 1000.0 },
-    StageFontTierSpec { wire_name: "medium", aliases: &["medium", "m", "0.8", "0.8x", "0.8×", "中"], default_width: 720.0, default_height: 800.0 },
-    StageFontTierSpec { wire_name: "large", aliases: &["large", "l", "xlarge", "xl", "0.6", "0.6x", "0.6×", "大", "特大"], default_width: 540.0, default_height: 600.0 },
-];
 #[derive(Debug, Clone, Copy)]
 pub struct StageGeometryColdPolicy {
     pub tiers: &'static [StageFontTierSpec],
@@ -546,23 +464,15 @@ fn chip_pack_stage_grid_counts(
     let rows = ((scaled.usable_h + cold.tile_gap) / (scaled.slot_h + cold.tile_gap)).floor().max(1.0) as usize;
     Ok(StageGridMetrics { slot_w: scaled.slot_w, slot_h: scaled.slot_h, cols_per_row, rows })
 }
-#[compile_chips(typed)]
-pub fn stage_grid_geometry_chips() -> impl CompositeChip<
-    StageGeometryColdPolicy,
-    StageGridGeometryHotInput,
-    StageGridMetrics,
-> {
-    StaticChain::bind_chips(
-        "media.virtual_stage.grid_geometry",
-        "stage_bounds",
-        "stage_grid_metrics",
-        [
-            Chip::new("compute_usable_stage_canvas", "stage_bounds", "usable_canvas", Effect::Pure, chip_compute_usable_stage_canvas),
-            Chip::new("scale_stage_slot_dimensions", "usable_canvas", "scaled_slot", Effect::Pure, chip_scale_stage_slot_dimensions),
-            Chip::new("pack_stage_grid_counts", "scaled_slot", "stage_grid_metrics", Effect::Pure, chip_pack_stage_grid_counts),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub stage_grid_geometry_chips, CompositeChip< StageGeometryColdPolicy, StageGridGeometryHotInput, StageGridMetrics, >,
+    chain "media.virtual_stage.grid_geometry", "stage_bounds", "stage_grid_metrics",
+    stages [
+        ("compute_usable_stage_canvas", "stage_bounds", "usable_canvas", chip_compute_usable_stage_canvas),
+        ("scale_stage_slot_dimensions", "usable_canvas", "scaled_slot", chip_scale_stage_slot_dimensions),
+        ("pack_stage_grid_counts", "scaled_slot", "stage_grid_metrics", chip_pack_stage_grid_counts),
+    ],
+);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SwitchTargetPlan {
     Reject(&'static str),
@@ -582,17 +492,6 @@ pub struct SwitchTargetRule {
     pub is_full_desktop_target: Option<bool>,
     pub plan: SwitchTargetPlan,
 }
-// @table:decisions object=StreamSwitchTargetPolicy module=media_chips
-pub const STREAM_SWITCH_TARGET_TABLE: &[SwitchTargetRule] = &[
-    SwitchTargetRule { pending_workspace: Some(true), missing_window_capture: None, display_boundary: None, can_roi_focus: None, old_is_workspace_or_attempt: None, can_stage_rect: None, is_full_desktop_target: None, plan: SwitchTargetPlan::Reject("workspace_placement_pending") },
-    SwitchTargetRule { pending_workspace: Some(false), missing_window_capture: Some(true), display_boundary: None, can_roi_focus: None, old_is_workspace_or_attempt: None, can_stage_rect: None, is_full_desktop_target: None, plan: SwitchTargetPlan::Reject("app_window_capture_unavailable") },
-    SwitchTargetRule { pending_workspace: Some(false), missing_window_capture: Some(false), display_boundary: Some(true), can_roi_focus: None, old_is_workspace_or_attempt: None, can_stage_rect: None, is_full_desktop_target: None, plan: SwitchTargetPlan::Reject("display_switch_requires_start_v2") },
-    SwitchTargetRule { pending_workspace: Some(false), missing_window_capture: Some(false), display_boundary: Some(false), can_roi_focus: Some(true), old_is_workspace_or_attempt: None, can_stage_rect: None, is_full_desktop_target: None, plan: SwitchTargetPlan::RoiFocusExisting },
-    SwitchTargetRule { pending_workspace: Some(false), missing_window_capture: Some(false), display_boundary: Some(false), can_roi_focus: Some(false), old_is_workspace_or_attempt: Some(true), can_stage_rect: None, is_full_desktop_target: None, plan: SwitchTargetPlan::Reject("workspace_membership_requires_start_v2") },
-    SwitchTargetRule { pending_workspace: Some(false), missing_window_capture: Some(false), display_boundary: Some(false), can_roi_focus: Some(false), old_is_workspace_or_attempt: Some(false), can_stage_rect: Some(true), is_full_desktop_target: None, plan: SwitchTargetPlan::DesktopStageSourceRect },
-    SwitchTargetRule { pending_workspace: Some(false), missing_window_capture: Some(false), display_boundary: Some(false), can_roi_focus: Some(false), old_is_workspace_or_attempt: Some(false), can_stage_rect: Some(false), is_full_desktop_target: Some(true), plan: SwitchTargetPlan::FullDesktopSourceRect },
-    SwitchTargetRule { pending_workspace: Some(false), missing_window_capture: Some(false), display_boundary: Some(false), can_roi_focus: Some(false), old_is_workspace_or_attempt: Some(false), can_stage_rect: Some(false), is_full_desktop_target: Some(false), plan: SwitchTargetPlan::DirectWindowFilterSwitch },
-];
 #[derive(Debug, Clone, Copy)]
 pub struct SwitchTargetColdPolicy {
     pub rules: &'static [SwitchTargetRule],
@@ -637,11 +536,13 @@ fn chip_classify_switch_target(
         is_full_desktop_target: hot.is_full_desktop_target,
     })
 }
-fn chip_decide_switch_target_plan(
-    cold: &SwitchTargetColdPolicy,
-    facts: SwitchTargetFacts,
-) -> Result<SwitchTargetPlan, String> {
-    let row = table_engine::find_rule(cold.rules, |r| {
+media_decide!(
+    SwitchTargetColdPolicy,
+    chip_decide_switch_target_plan,
+    SwitchTargetFacts,
+    SwitchTargetPlan,
+    "SWITCH_TARGET_PLAN_NO_MATCH",
+    |cold, facts, r| {
         r.pending_workspace.is_none_or(|v| v == facts.pending_workspace)
             && r.missing_window_capture.is_none_or(|v| v == facts.missing_window_capture)
             && r.display_boundary.is_none_or(|v| v == facts.display_boundary)
@@ -649,23 +550,15 @@ fn chip_decide_switch_target_plan(
             && r.old_is_workspace_or_attempt.is_none_or(|v| v == facts.old_is_workspace_or_attempt)
             && r.can_stage_rect.is_none_or(|v| v == facts.can_stage_rect)
             && r.is_full_desktop_target.is_none_or(|v| v == facts.is_full_desktop_target)
-    })
-    .map_err(str::to_string)?
-    .ok_or_else(|| "SWITCH_TARGET_PLAN_NO_MATCH".to_string())?;
-    Ok(row.plan)
-}
-#[compile_chips(typed)]
-pub fn stream_switch_target_chips() -> impl CompositeChip<SwitchTargetColdPolicy, SwitchTargetHotInput, SwitchTargetPlan> {
-    StaticChain::bind_chips(
-        "media.switch_target.arbitrate",
-        "switch_request",
-        "switch_plan",
-        [
-            Chip::new("classify_switch_target", "switch_request", "switch_facts", Effect::Pure, chip_classify_switch_target),
-            Chip::new("decide_switch_target_plan", "switch_facts", "switch_plan", Effect::Pure, chip_decide_switch_target_plan),
-        ],
-    )
-}
+    },
+    |facts, row| Ok(row.plan),
+);
+
+zterm_chips_linear!(
+    pub stream_switch_target_chips, CompositeChip<SwitchTargetColdPolicy, SwitchTargetHotInput, SwitchTargetPlan>,
+    "media.switch_target.arbitrate", "switch_request", "switch_facts", "switch_plan",
+    ("classify_switch_target", chip_classify_switch_target), ("decide_switch_target_plan", chip_decide_switch_target_plan),
+);
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PasteRouteAction {
@@ -698,28 +591,6 @@ pub fn is_desktop_or_display_target_id(target_id: &str) -> bool {
     let trimmed = target_id.trim();
     DESKTOP_OR_DISPLAY_TARGET_PREFIXES.iter().any(|prefix| trimmed.starts_with(*prefix))
 }
-// @table:decisions id=media_chips.clipboard_paste_target_table object=ClipboardPasteTargetPolicy module=media_chips
-pub const CLIPBOARD_PASTE_TARGET_TABLE: &[ClipboardPasteTargetRule] = &[
-    ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(true), target_is_desktop: None, desktop_eligible: Some(true), has_active_window: Some(true), has_parsed_window: None, action: PasteRouteAction::UseActiveWindow },
-    ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(true), target_is_desktop: None, desktop_eligible: Some(true), has_active_window: Some(false), has_parsed_window: None, action: PasteRouteAction::DesktopOrFocus },
-    ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(true), target_is_desktop: None, desktop_eligible: Some(false), has_active_window: Some(true), has_parsed_window: None, action: PasteRouteAction::UseActiveWindow },
-    ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(true), target_is_desktop: None, desktop_eligible: Some(false), has_active_window: Some(false), has_parsed_window: Some(true), action: PasteRouteAction::UseParsedWindowVerified },
-    ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(true), target_is_desktop: None, desktop_eligible: Some(false), has_active_window: Some(false), has_parsed_window: Some(false), action: PasteRouteAction::RejectTargetNotInStream },
-    ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(false), target_is_desktop: None, desktop_eligible: None, has_active_window: Some(true), has_parsed_window: None, action: PasteRouteAction::UseActiveWindow },
-    ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(false), target_is_desktop: None, desktop_eligible: None, has_active_window: Some(false), has_parsed_window: None, action: PasteRouteAction::DesktopOrFocus },
-    ClipboardPasteTargetRule { has_stream_id: true, stream_found: false, has_target_id: None, target_is_desktop: None, desktop_eligible: Some(true), has_active_window: Some(true), has_parsed_window: None, action: PasteRouteAction::UseActiveWindow },
-    ClipboardPasteTargetRule { has_stream_id: true, stream_found: false, has_target_id: None, target_is_desktop: None, desktop_eligible: Some(true), has_active_window: Some(false), has_parsed_window: None, action: PasteRouteAction::DesktopOrFocus },
-    ClipboardPasteTargetRule { has_stream_id: true, stream_found: false, has_target_id: None, target_is_desktop: None, desktop_eligible: Some(false), has_active_window: None, has_parsed_window: Some(true), action: PasteRouteAction::UseParsedWindowVerified },
-    ClipboardPasteTargetRule { has_stream_id: true, stream_found: false, has_target_id: None, target_is_desktop: None, desktop_eligible: Some(false), has_active_window: None, has_parsed_window: Some(false), action: PasteRouteAction::RejectStreamNotActive },
-    ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(true), target_is_desktop: Some(true), desktop_eligible: Some(true), has_active_window: Some(true), has_parsed_window: None, action: PasteRouteAction::UseActiveWindow },
-    ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(true), target_is_desktop: Some(true), desktop_eligible: Some(true), has_active_window: Some(false), has_parsed_window: None, action: PasteRouteAction::DesktopOrFocus },
-    ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(true), target_is_desktop: Some(true), desktop_eligible: Some(false), has_active_window: None, has_parsed_window: None, action: PasteRouteAction::RejectDesktopTargetNotActive },
-    ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(true), target_is_desktop: Some(false), desktop_eligible: None, has_active_window: Some(true), has_parsed_window: None, action: PasteRouteAction::UseActiveWindow },
-    ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(true), target_is_desktop: Some(false), desktop_eligible: None, has_active_window: Some(false), has_parsed_window: Some(true), action: PasteRouteAction::UseParsedWindowVerified },
-    ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(true), target_is_desktop: Some(false), desktop_eligible: None, has_active_window: Some(false), has_parsed_window: Some(false), action: PasteRouteAction::RejectTargetNotActive },
-    ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(false), target_is_desktop: None, desktop_eligible: None, has_active_window: Some(true), has_parsed_window: None, action: PasteRouteAction::DesktopOrFocus },
-    ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(false), target_is_desktop: None, desktop_eligible: None, has_active_window: Some(false), has_parsed_window: None, action: PasteRouteAction::DesktopOrFocus },
-];
 #[derive(Debug, Clone, Copy)]
 pub struct ClipboardPasteColdPolicy {
     pub rules: &'static [ClipboardPasteTargetRule],
@@ -804,22 +675,11 @@ fn chip_decide_clipboard_paste_route(
     ];
     Ok(outcomes[row.action as usize])
 }
-#[compile_chips(typed)]
-pub fn clipboard_paste_target_chips() -> impl CompositeChip<
-    ClipboardPasteColdPolicy,
-    ClipboardPasteHotInput,
-    PasteRouteOutcome,
-> {
-    StaticChain::bind_chips(
-        "media.clipboard.paste_route",
-        "paste_query",
-        "paste_outcome",
-        [
-            Chip::new("classify_clipboard_paste_facts", "paste_query", "paste_facts", Effect::Pure, chip_classify_clipboard_paste_facts),
-            Chip::new("decide_clipboard_paste_route", "paste_facts", "paste_outcome", Effect::Pure, chip_decide_clipboard_paste_route),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub clipboard_paste_target_chips, CompositeChip< ClipboardPasteColdPolicy, ClipboardPasteHotInput, PasteRouteOutcome, >,
+    "media.clipboard.paste_route", "paste_query", "paste_facts", "paste_outcome",
+    ("classify_clipboard_paste_facts", chip_classify_clipboard_paste_facts), ("decide_clipboard_paste_route", chip_decide_clipboard_paste_route),
+);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaptureResolutionLockMode {
     DownscaleRelaySmoothCap,
@@ -834,14 +694,6 @@ pub struct StreamCaptureProfileRule {
     pub cap_non_smooth_relay_fps: bool,
     pub use_relay_bitrate_cap: bool,
 }
-// @table:decisions object=StreamCaptureProfilePolicy module=media_chips
-pub const STREAM_CAPTURE_PROFILE_TABLE: &[StreamCaptureProfileRule] = &[
-    StreamCaptureProfileRule { relay_only: true, is_smooth: true, exceeds_relay_cap: Some(true), resolution_mode: CaptureResolutionLockMode::DownscaleRelaySmoothCap, cap_non_smooth_relay_fps: false, use_relay_bitrate_cap: true },
-    StreamCaptureProfileRule { relay_only: true, is_smooth: true, exceeds_relay_cap: Some(false), resolution_mode: CaptureResolutionLockMode::KeepClampedRequest, cap_non_smooth_relay_fps: false, use_relay_bitrate_cap: true },
-    StreamCaptureProfileRule { relay_only: true, is_smooth: false, exceeds_relay_cap: None, resolution_mode: CaptureResolutionLockMode::KeepClampedRequest, cap_non_smooth_relay_fps: true, use_relay_bitrate_cap: true },
-    StreamCaptureProfileRule { relay_only: false, is_smooth: true, exceeds_relay_cap: None, resolution_mode: CaptureResolutionLockMode::KeepClampedRequest, cap_non_smooth_relay_fps: false, use_relay_bitrate_cap: false },
-    StreamCaptureProfileRule { relay_only: false, is_smooth: false, exceeds_relay_cap: None, resolution_mode: CaptureResolutionLockMode::KeepClampedRequest, cap_non_smooth_relay_fps: false, use_relay_bitrate_cap: false },
-];
 #[derive(Debug, Clone, Copy)]
 pub struct StreamCaptureProfileColdPolicy {
     pub rules: &'static [StreamCaptureProfileRule],
@@ -930,13 +782,11 @@ fn chip_decide_capture_profile(cold: &StreamCaptureProfileColdPolicy, f: Classif
         shows_cursor: f.cursor_visible,
     })
 }
-#[compile_chips(typed)]
-pub fn stream_capture_profile_chips() -> impl CompositeChip<StreamCaptureProfileColdPolicy, StreamCaptureProfileHotInput, StreamCaptureProfilePlan> {
-    StaticChain::bind_chips("media.stream_start.capture_profile", "profile_request", "profile_plan", [
-        Chip::new("classify_capture_profile", "profile_request", "profile_facts", Effect::Pure, chip_classify_capture_profile),
-        Chip::new("decide_capture_profile", "profile_facts", "profile_plan", Effect::Pure, chip_decide_capture_profile),
-    ])
-}
+zterm_chips_linear!(
+    pub stream_capture_profile_chips, CompositeChip<StreamCaptureProfileColdPolicy, StreamCaptureProfileHotInput, StreamCaptureProfilePlan>,
+    "media.stream_start.capture_profile", "profile_request", "profile_facts", "profile_plan",
+    ("classify_capture_profile", chip_classify_capture_profile), ("decide_capture_profile", chip_decide_capture_profile),
+);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClipboardReadEchoDisposition {
     SuppressUnchanged,
@@ -954,15 +804,6 @@ pub struct ClipboardReadEchoRule {
     pub sig_matches_known: Option<bool>,
     pub disposition: ClipboardReadEchoDisposition,
 }
-// @table:decisions object=ClipboardReadEchoPolicy module=media_chips
-pub const CLIPBOARD_READ_ECHO_TABLE: &[ClipboardReadEchoRule] = &[
-    ClipboardReadEchoRule { is_transient_paste: true, explicit_text: None, same_written_change_count: None, has_payload: None, sig_matches_known: None, disposition: ClipboardReadEchoDisposition::SuppressUnchanged },
-    ClipboardReadEchoRule { is_transient_paste: false, explicit_text: Some(true), same_written_change_count: None, has_payload: None, sig_matches_known: None, disposition: ClipboardReadEchoDisposition::ForceEmitText },
-    ClipboardReadEchoRule { is_transient_paste: false, explicit_text: Some(false), same_written_change_count: Some(true), has_payload: None, sig_matches_known: None, disposition: ClipboardReadEchoDisposition::SuppressUnchanged },
-    ClipboardReadEchoRule { is_transient_paste: false, explicit_text: Some(false), same_written_change_count: Some(false), has_payload: Some(false), sig_matches_known: None, disposition: ClipboardReadEchoDisposition::NoClipboardPayload },
-    ClipboardReadEchoRule { is_transient_paste: false, explicit_text: Some(false), same_written_change_count: Some(false), has_payload: Some(true), sig_matches_known: Some(true), disposition: ClipboardReadEchoDisposition::EmitSignatureUnchanged },
-    ClipboardReadEchoRule { is_transient_paste: false, explicit_text: Some(false), same_written_change_count: Some(false), has_payload: Some(true), sig_matches_known: Some(false), disposition: ClipboardReadEchoDisposition::EmitFullPayload },
-];
 #[derive(Debug, Clone, Copy)]
 pub struct ClipboardReadEchoColdPolicy { pub rules: &'static [ClipboardReadEchoRule] }
 pub const DEFAULT_CLIPBOARD_READ_ECHO_COLD_POLICY: ClipboardReadEchoColdPolicy = ClipboardReadEchoColdPolicy { rules: CLIPBOARD_READ_ECHO_TABLE };
@@ -975,23 +816,26 @@ pub struct ClipboardReadEchoHotInput {
     pub sig_matches_known: bool,
 }
 fn chip_normalize_clipboard_echo(_c: &ClipboardReadEchoColdPolicy, hot: ClipboardReadEchoHotInput) -> Result<ClipboardReadEchoHotInput, String> { Ok(hot) }
-fn chip_decide_clipboard_echo(cold: &ClipboardReadEchoColdPolicy, f: ClipboardReadEchoHotInput) -> Result<ClipboardReadEchoDisposition, String> {
-    let row = table_engine::find_rule(cold.rules, |r| {
+media_decide!(
+    ClipboardReadEchoColdPolicy,
+    chip_decide_clipboard_echo,
+    ClipboardReadEchoHotInput,
+    ClipboardReadEchoDisposition,
+    "CLIPBOARD_READ_ECHO_NO_MATCH",
+    |cold, f, r| {
         r.is_transient_paste == f.is_transient_paste
             && r.explicit_text.is_none_or(|v| v == f.explicit_text)
             && r.same_written_change_count.is_none_or(|v| v == f.same_written_change_count)
             && r.has_payload.is_none_or(|v| v == f.has_payload)
             && r.sig_matches_known.is_none_or(|v| v == f.sig_matches_known)
-    }).map_err(str::to_string)?.ok_or_else(|| "CLIPBOARD_READ_ECHO_NO_MATCH".to_string())?;
-    Ok(row.disposition)
-}
-#[compile_chips(typed)]
-pub fn clipboard_read_echo_chips() -> impl CompositeChip<ClipboardReadEchoColdPolicy, ClipboardReadEchoHotInput, ClipboardReadEchoDisposition> {
-    StaticChain::bind_chips("media.clipboard.read_echo", "clipboard_read_facts", "clipboard_read_disposition", [
-        Chip::new("normalize_clipboard_echo", "clipboard_read_facts", "normalized_clipboard_echo", Effect::Pure, chip_normalize_clipboard_echo),
-        Chip::new("decide_clipboard_echo", "normalized_clipboard_echo", "clipboard_read_disposition", Effect::Pure, chip_decide_clipboard_echo),
-    ])
-}
+    },
+    |f, row| Ok(row.disposition),
+);
+zterm_chips_linear!(
+    pub clipboard_read_echo_chips, CompositeChip<ClipboardReadEchoColdPolicy, ClipboardReadEchoHotInput, ClipboardReadEchoDisposition>,
+    "media.clipboard.read_echo", "clipboard_read_facts", "normalized_clipboard_echo", "clipboard_read_disposition",
+    ("normalize_clipboard_echo", chip_normalize_clipboard_echo), ("decide_clipboard_echo", chip_decide_clipboard_echo),
+);
 // ---------------------------------------------------------------------------------------------
 // Wave 1: encoder-pool demand aggregation + focus/network cohort arbitration, and stream-start
 // mode/stage admission. Every circuit wires the shared L0 operators from
@@ -1013,14 +857,6 @@ impl Lanes<5> for EncodingDemand {
     }
 }
 // Multi-subscriber shared encoder: never downgrade a peer (max quality, shortest GOP, any cursor).
-// @table:decisions id=media_chips.encoder_demand_aggregation_table object=HardwareEncoder module=media_chips
-pub(crate) const ENCODER_DEMAND_AGGREGATION_TABLE: &[LaneFoldRule] = &[
-    LaneFoldRule { lane: 0, fold: LaneFold::Max },
-    LaneFoldRule { lane: 1, fold: LaneFold::Max },
-    LaneFoldRule { lane: 2, fold: LaneFold::Min },
-    LaneFoldRule { lane: 3, fold: LaneFold::Max },
-    LaneFoldRule { lane: 4, fold: LaneFold::Max },
-];
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct DemandAggregateColdPolicy {
     pub rules: &'static [LaneFoldRule],
@@ -1044,22 +880,19 @@ fn chip_project_aggregated_demand(
         game_mode: l[4] != 0,
     }))
 }
-#[compile_chips(typed)]
-pub(crate) fn demand_aggregate_chips<'a>(
-) -> impl CompositeChip<DemandAggregateColdPolicy, &'a [EncodingDemand], Option<EncodingDemand>> {
+zterm_chips_stages!(
+    pub(crate) demand_aggregate_chips<'a>, CompositeChip<DemandAggregateColdPolicy, &'a [EncodingDemand], Option<EncodingDemand>>,
+    pre {
     const { assert!(std::mem::size_of::<&'static [EncodingDemand]>() <= 128) };
-    const { assert!(std::mem::size_of::<Option<[u32; 5]>>() <= 64) };
-    const { assert!(std::mem::size_of::<Option<EncodingDemand>>() <= 128) };
-    StaticChain::bind_chips(
-        "media.encoder_pool.demand_aggregate",
-        "subscriber_demands",
-        "aggregated_demand",
-        [
-            Chip::new("fold_demand_lanes", "subscriber_demands", "demand_lanes", Effect::Pure, fold_lanes::<DemandAggregateColdPolicy, EncodingDemand, 5>),
-            Chip::new("project_aggregated_demand", "demand_lanes", "aggregated_demand", Effect::Pure, chip_project_aggregated_demand),
-        ],
-    )
-}
+        const { assert!(std::mem::size_of::<Option<[u32; 5]>>() <= 64) };
+        const { assert!(std::mem::size_of::<Option<EncodingDemand>>() <= 128) };
+        },
+    chain "media.encoder_pool.demand_aggregate", "subscriber_demands", "aggregated_demand",
+    [
+        ("fold_demand_lanes", "subscriber_demands", "demand_lanes", Effect::Pure, fold_lanes::<DemandAggregateColdPolicy, EncodingDemand, 5>),
+        ("project_aggregated_demand", "demand_lanes", "aggregated_demand", Effect::Pure, chip_project_aggregated_demand),
+    ],
+);
 
 /// Per-subscriber cohort tally lanes: `[raw_lan, any_lan, active_lan, active_constrained]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1076,16 +909,6 @@ const TALLY_ANY_LAN: usize = 1;
 const TALLY_ACTIVE_LAN: usize = 2;
 const TALLY_ACTIVE_CONSTRAINED: usize = 3;
 // (video_paused, lan_direct, smooth_lane, focused) -> tally increments
-// @table:decisions id=media_chips.shared_encoder_cohort_tally_table object=HardwareEncoder module=media_chips
-pub(crate) const SHARED_ENCODER_COHORT_TALLY_TABLE: &[FlagRow<CohortTally, 4>] = &[
-    FlagRow { when: [IS, ANY, ANY, ANY], out: CohortTally { lanes: [0, 0, 0, 0] } },
-    FlagRow { when: [NOT, IS, NOT, IS], out: CohortTally { lanes: [1, 1, 1, 0] } },
-    FlagRow { when: [NOT, IS, NOT, NOT], out: CohortTally { lanes: [1, 1, 0, 0] } },
-    FlagRow { when: [NOT, IS, IS, IS], out: CohortTally { lanes: [1, 0, 0, 1] } },
-    FlagRow { when: [NOT, IS, IS, NOT], out: CohortTally { lanes: [1, 0, 0, 0] } },
-    FlagRow { when: [NOT, NOT, ANY, IS], out: CohortTally { lanes: [0, 0, 0, 1] } },
-    FlagRow { when: [NOT, NOT, ANY, NOT], out: CohortTally { lanes: [0, 0, 0, 0] } },
-];
 pub(crate) type SubscriberTallyColdPolicy = FlagRowPolicy<'static, CohortTally, 4>;
 pub(crate) const DEFAULT_SUBSCRIBER_TALLY_COLD_POLICY: SubscriberTallyColdPolicy =
     FlagRowPolicy { rules: SHARED_ENCODER_COHORT_TALLY_TABLE };
@@ -1110,22 +933,19 @@ fn chip_classify_subscriber_tally(
         payload: (),
     })
 }
-#[compile_chips(typed)]
-pub(crate) fn subscriber_tally_chips(
-) -> impl CompositeChip<SubscriberTallyColdPolicy, SubscriberTallyHotInput, Tagged<CohortTally, ()>> {
+zterm_chips_stages!(
+    pub(crate) subscriber_tally_chips, CompositeChip<SubscriberTallyColdPolicy, SubscriberTallyHotInput, Tagged<CohortTally, ()>>,
+    pre {
     const { assert!(std::mem::size_of::<SubscriberTallyHotInput>() <= 128) };
-    const { assert!(std::mem::size_of::<Tagged<[bool; 4], ()>>() <= 64) };
-    const { assert!(std::mem::size_of::<Tagged<CohortTally, ()>>() <= 64) };
-    StaticChain::bind_chips(
-        "media.encoder_pool.subscriber_tally",
-        "subscriber_profile",
-        "cohort_tally",
-        [
-            Chip::new("classify_subscriber_tally", "subscriber_profile", "tally_facts", Effect::Pure, chip_classify_subscriber_tally),
-            Chip::new("decide_cohort_tally", "tally_facts", "cohort_tally", Effect::Pure, decide_flag_row::<SubscriberTallyColdPolicy, (), 4>),
-        ],
-    )
-}
+        const { assert!(std::mem::size_of::<Tagged<[bool; 4], ()>>() <= 64) };
+        const { assert!(std::mem::size_of::<Tagged<CohortTally, ()>>() <= 64) };
+        },
+    chain "media.encoder_pool.subscriber_tally", "subscriber_profile", "cohort_tally",
+    [
+        ("classify_subscriber_tally", "subscriber_profile", "tally_facts", Effect::Pure, chip_classify_subscriber_tally),
+        ("decide_cohort_tally", "tally_facts", "cohort_tally", Effect::Pure, decide_flag_row::<SubscriberTallyColdPolicy, (), 4>),
+    ],
+);
 
 /// Winning cohort of one shared encoder: which subscribers feed its demand, which tally lane
 /// protects LAN quality, and whether the encoder path is network-constrained.
@@ -1137,17 +957,6 @@ pub(crate) struct CohortPlan {
     pub path_constrained: bool,
 }
 // (has_active_lan, has_active_constrained, has_any_lan) -> winning subscriber cohort
-// @table:decisions id=media_chips.shared_encoder_focus_cohort_table object=HardwareEncoder module=media_chips
-pub(crate) const SHARED_ENCODER_FOCUS_COHORT_TABLE: &[FlagRow<CohortPlan, 3>] = &[
-    // active LAN
-    FlagRow { when: [IS, ANY, ANY], out: CohortPlan { lan_filter: IS, focus_filter: IS, protect_lane: Some(TALLY_ACTIVE_LAN), path_constrained: false } },
-    // active constrained
-    FlagRow { when: [NOT, IS, ANY], out: CohortPlan { lan_filter: NOT, focus_filter: IS, protect_lane: None, path_constrained: true } },
-    // background LAN
-    FlagRow { when: [NOT, NOT, IS], out: CohortPlan { lan_filter: IS, focus_filter: ANY, protect_lane: Some(TALLY_ANY_LAN), path_constrained: false } },
-    // background constrained
-    FlagRow { when: [NOT, NOT, NOT], out: CohortPlan { lan_filter: ANY, focus_filter: ANY, protect_lane: None, path_constrained: true } },
-];
 pub(crate) const COHORT_TALLY_FOLD_TABLE: &[LaneFoldRule] = &[
     LaneFoldRule { lane: 0, fold: LaneFold::Sum },
     LaneFoldRule { lane: 1, fold: LaneFold::Sum },
@@ -1204,25 +1013,23 @@ fn chip_project_cohort_verdict(
         path_constrained: plan.path_constrained,
     })
 }
-#[compile_chips(typed)]
-pub(crate) fn focus_cohort_chips<'a>() -> impl CompositeChip<FocusCohortColdPolicy, &'a [CohortTally], CohortVerdict> {
+zterm_chips_stages!(
+    pub(crate) focus_cohort_chips<'a>, CompositeChip<FocusCohortColdPolicy, &'a [CohortTally], CohortVerdict>,
+    pre {
     const { assert!(std::mem::size_of::<&'static [CohortTally]>() <= 128) };
-    const { assert!(std::mem::size_of::<Option<[u32; 4]>>() <= 64) };
-    const { assert!(std::mem::size_of::<Tagged<[bool; 3], [u32; 4]>>() <= 64) };
-    const { assert!(std::mem::size_of::<Tagged<CohortPlan, [u32; 4]>>() <= 64) };
-    const { assert!(std::mem::size_of::<CohortVerdict>() <= 128) };
-    StaticChain::bind_chips(
-        "media.encoder_pool.focus_cohort",
-        "encoder_tallies",
-        "cohort_verdict",
-        [
-            Chip::new("fold_cohort_tallies", "encoder_tallies", "cohort_totals", Effect::Pure, fold_lanes::<FocusCohortColdPolicy, CohortTally, 4>),
-            Chip::new("classify_cohort_facts", "cohort_totals", "cohort_facts", Effect::Pure, chip_classify_cohort_facts),
-            Chip::new("decide_focus_cohort", "cohort_facts", "cohort_plan", Effect::Pure, decide_flag_row::<FocusCohortColdPolicy, [u32; 4], 3>),
-            Chip::new("project_cohort_verdict", "cohort_plan", "cohort_verdict", Effect::Pure, chip_project_cohort_verdict),
-        ],
-    )
-}
+        const { assert!(std::mem::size_of::<Option<[u32; 4]>>() <= 64) };
+        const { assert!(std::mem::size_of::<Tagged<[bool; 3], [u32; 4]>>() <= 64) };
+        const { assert!(std::mem::size_of::<Tagged<CohortPlan, [u32; 4]>>() <= 64) };
+        const { assert!(std::mem::size_of::<CohortVerdict>() <= 128) };
+        },
+    chain "media.encoder_pool.focus_cohort", "encoder_tallies", "cohort_verdict",
+    [
+        ("fold_cohort_tallies", "encoder_tallies", "cohort_totals", Effect::Pure, fold_lanes::<FocusCohortColdPolicy, CohortTally, 4>),
+        ("classify_cohort_facts", "cohort_totals", "cohort_facts", Effect::Pure, chip_classify_cohort_facts),
+        ("decide_focus_cohort", "cohort_facts", "cohort_plan", Effect::Pure, decide_flag_row::<FocusCohortColdPolicy, [u32; 4], 3>),
+        ("project_cohort_verdict", "cohort_plan", "cohort_verdict", Effect::Pure, chip_project_cohort_verdict),
+    ],
+);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DemandShape {
@@ -1235,13 +1042,6 @@ pub(crate) struct SubscriberDemandPlan {
     pub shape: DemandShape,
 }
 // (video_paused, matches_cohort_lan_filter, matches_cohort_focus_filter) -> encoder demand share
-// @table:decisions id=media_chips.shared_encoder_subscriber_demand_table object=HardwareEncoder module=media_chips
-pub(crate) const SHARED_ENCODER_SUBSCRIBER_DEMAND_TABLE: &[FlagRow<SubscriberDemandPlan, 3>] = &[
-    FlagRow { when: [IS, ANY, ANY], out: SubscriberDemandPlan { include: true, shape: DemandShape::PausedFloor } },
-    FlagRow { when: [NOT, IS, IS], out: SubscriberDemandPlan { include: true, shape: DemandShape::Keep } },
-    FlagRow { when: [NOT, IS, NOT], out: SubscriberDemandPlan { include: false, shape: DemandShape::Keep } },
-    FlagRow { when: [NOT, NOT, ANY], out: SubscriberDemandPlan { include: false, shape: DemandShape::Keep } },
-];
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct SubscriberDemandColdPolicy {
     pub rules: &'static [FlagRow<SubscriberDemandPlan, 3>],
@@ -1316,24 +1116,21 @@ fn chip_project_subscriber_demand(
     let projected = [paused, keep][(plan.shape == DemandShape::Keep) as usize];
     Ok([None, Some(projected)][plan.include as usize])
 }
-#[compile_chips(typed)]
-pub(crate) fn subscriber_demand_chips(
-) -> impl CompositeChip<SubscriberDemandColdPolicy, SubscriberDemandHotInput, Option<EffectiveSubscriberDemand>> {
+zterm_chips_stages!(
+    pub(crate) subscriber_demand_chips, CompositeChip<SubscriberDemandColdPolicy, SubscriberDemandHotInput, Option<EffectiveSubscriberDemand>>,
+    pre {
     const { assert!(std::mem::size_of::<SubscriberDemandHotInput>() <= 128) };
-    const { assert!(std::mem::size_of::<Tagged<[bool; 3], EffectiveSubscriberDemand>>() <= 64) };
-    const { assert!(std::mem::size_of::<Tagged<SubscriberDemandPlan, EffectiveSubscriberDemand>>() <= 64) };
-    const { assert!(std::mem::size_of::<Option<EffectiveSubscriberDemand>>() <= 128) };
-    StaticChain::bind_chips(
-        "media.encoder_pool.subscriber_demand",
-        "subscriber_request",
-        "effective_demand",
-        [
-            Chip::new("classify_subscriber_demand", "subscriber_request", "demand_facts", Effect::Pure, chip_classify_subscriber_demand),
-            Chip::new("decide_subscriber_demand", "demand_facts", "demand_plan", Effect::Pure, decide_flag_row::<SubscriberDemandColdPolicy, EffectiveSubscriberDemand, 3>),
-            Chip::new("project_subscriber_demand", "demand_plan", "effective_demand", Effect::Pure, chip_project_subscriber_demand),
-        ],
-    )
-}
+        const { assert!(std::mem::size_of::<Tagged<[bool; 3], EffectiveSubscriberDemand>>() <= 64) };
+        const { assert!(std::mem::size_of::<Tagged<SubscriberDemandPlan, EffectiveSubscriberDemand>>() <= 64) };
+        const { assert!(std::mem::size_of::<Option<EffectiveSubscriberDemand>>() <= 128) };
+        },
+    chain "media.encoder_pool.subscriber_demand", "subscriber_request", "effective_demand",
+    [
+        ("classify_subscriber_demand", "subscriber_request", "demand_facts", Effect::Pure, chip_classify_subscriber_demand),
+        ("decide_subscriber_demand", "demand_facts", "demand_plan", Effect::Pure, decide_flag_row::<SubscriberDemandColdPolicy, EffectiveSubscriberDemand, 3>),
+        ("project_subscriber_demand", "demand_plan", "effective_demand", Effect::Pure, chip_project_subscriber_demand),
+    ],
+);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct FocusClaimPlan {
@@ -1341,15 +1138,6 @@ pub(crate) struct FocusClaimPlan {
     pub focus_host_window: bool,
 }
 // (candidate, overview, has_other_focused_slot, host_focus_enabled, has_window_target) -> focus claim
-// @table:decisions id=media_chips.stream_start_focus_claim_table object=StreamSubscription module=media_chips
-pub(crate) const STREAM_START_FOCUS_CLAIM_TABLE: &[FlagRow<FocusClaimPlan, 5>] = &[
-    FlagRow { when: [NOT, NOT, NOT, IS, IS], out: FocusClaimPlan { claim_subscriber_focus: true, focus_host_window: true } },
-    FlagRow { when: [NOT, NOT, NOT, IS, NOT], out: FocusClaimPlan { claim_subscriber_focus: true, focus_host_window: false } },
-    FlagRow { when: [NOT, NOT, NOT, NOT, ANY], out: FocusClaimPlan { claim_subscriber_focus: true, focus_host_window: false } },
-    FlagRow { when: [NOT, NOT, IS, ANY, ANY], out: FocusClaimPlan { claim_subscriber_focus: false, focus_host_window: false } },
-    FlagRow { when: [NOT, IS, ANY, ANY, ANY], out: FocusClaimPlan { claim_subscriber_focus: false, focus_host_window: false } },
-    FlagRow { when: [IS, ANY, ANY, ANY, ANY], out: FocusClaimPlan { claim_subscriber_focus: false, focus_host_window: false } },
-];
 pub(crate) type FocusClaimColdPolicy = FlagRowPolicy<'static, FocusClaimPlan, 5>;
 pub(crate) const DEFAULT_FOCUS_CLAIM_COLD_POLICY: FocusClaimColdPolicy =
     FlagRowPolicy { rules: STREAM_START_FOCUS_CLAIM_TABLE };
@@ -1377,21 +1165,19 @@ fn chip_classify_focus_claim(
         payload: (),
     })
 }
-#[compile_chips(typed)]
-pub(crate) fn focus_claim_chips() -> impl CompositeChip<FocusClaimColdPolicy, FocusClaimHotInput, Tagged<FocusClaimPlan, ()>> {
+zterm_chips_stages!(
+    pub(crate) focus_claim_chips, CompositeChip<FocusClaimColdPolicy, FocusClaimHotInput, Tagged<FocusClaimPlan, ()>>,
+    pre {
     const { assert!(std::mem::size_of::<FocusClaimHotInput>() <= 128) };
-    const { assert!(std::mem::size_of::<Tagged<[bool; 5], ()>>() <= 64) };
-    const { assert!(std::mem::size_of::<Tagged<FocusClaimPlan, ()>>() <= 64) };
-    StaticChain::bind_chips(
-        "media.stream_start.focus_claim",
-        "focus_request",
-        "focus_plan",
-        [
-            Chip::new("classify_focus_claim", "focus_request", "focus_facts", Effect::Pure, chip_classify_focus_claim),
-            Chip::new("decide_focus_claim", "focus_facts", "focus_plan", Effect::Pure, decide_flag_row::<FocusClaimColdPolicy, (), 5>),
-        ],
-    )
-}
+        const { assert!(std::mem::size_of::<Tagged<[bool; 5], ()>>() <= 64) };
+        const { assert!(std::mem::size_of::<Tagged<FocusClaimPlan, ()>>() <= 64) };
+        },
+    chain "media.stream_start.focus_claim", "focus_request", "focus_plan",
+    [
+        ("classify_focus_claim", "focus_request", "focus_facts", Effect::Pure, chip_classify_focus_claim),
+        ("decide_focus_claim", "focus_facts", "focus_plan", Effect::Pure, decide_flag_row::<FocusClaimColdPolicy, (), 5>),
+    ],
+);
 
 use crate::stream_start::{CaptureSource, VirtualAdaptedTarget};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1419,14 +1205,6 @@ impl VirtualAdmissionPlan {
     }
 }
 // (source_valid, source_is_virtual_display, no_selected_targets, single_adaptable_app) -> plan
-// @table:decisions object=VirtualDisplay module=media_chips
-pub(crate) const VIRTUAL_DISPLAY_ADMISSION_TABLE: &[FlagRow<VirtualAdmissionPlan, 4>] = &[
-    FlagRow { when: [NOT, ANY, ANY, ANY], out: VirtualAdmissionPlan::reject("来源 ID 无效。请刷新来源列表。") },
-    FlagRow { when: [IS, NOT, ANY, ANY], out: VirtualAdmissionPlan::allow_non_virtual() },
-    FlagRow { when: [IS, IS, IS, ANY], out: VirtualAdmissionPlan::allow_pure_virtual_display() },
-    FlagRow { when: [IS, IS, NOT, IS], out: VirtualAdmissionPlan::allow_adapted_single_app() },
-    FlagRow { when: [IS, IS, NOT, NOT], out: VirtualAdmissionPlan::reject("虚拟适配屏仅支持独立桌面或单应用手机适配，多窗组合请使用 1+3 模式。") },
-];
 pub(crate) type VirtualAdmissionColdPolicy = FlagRowPolicy<'static, VirtualAdmissionPlan, 4>;
 pub(crate) const DEFAULT_VIRTUAL_ADMISSION_COLD_POLICY: VirtualAdmissionColdPolicy =
     FlagRowPolicy { rules: VIRTUAL_DISPLAY_ADMISSION_TABLE };
@@ -1464,41 +1242,24 @@ fn chip_project_virtual_admission(
     let selected: VirtualAdmissionOutcome = [Err(plan.rejection), allowed][plan.allow as usize].clone();
     Ok(selected)
 }
-#[compile_chips(typed)]
-pub(crate) fn virtual_admission_chips(
-) -> impl CompositeChip<VirtualAdmissionColdPolicy, VirtualAdmissionHotInput, VirtualAdmissionOutcome> {
+zterm_chips_stages!(
+    pub(crate) virtual_admission_chips, CompositeChip<VirtualAdmissionColdPolicy, VirtualAdmissionHotInput, VirtualAdmissionOutcome>,
+    pre {
     const { assert!(std::mem::size_of::<VirtualAdmissionHotInput>() <= 128) };
-    const { assert!(std::mem::size_of::<Tagged<[bool; 4], Option<VirtualAdaptedTarget>>>() <= 64) };
-    const { assert!(std::mem::size_of::<Tagged<VirtualAdmissionPlan, Option<VirtualAdaptedTarget>>>() <= 64) };
-    const { assert!(std::mem::size_of::<VirtualAdmissionOutcome>() <= 128) };
-    StaticChain::bind_chips(
-        "media.stream_start.virtual_admission",
-        "virtual_admission_request",
-        "virtual_admission_outcome",
-        [
-            Chip::new("classify_virtual_admission", "virtual_admission_request", "virtual_admission_facts", Effect::Pure, chip_classify_virtual_admission),
-            Chip::new("decide_virtual_admission", "virtual_admission_facts", "virtual_admission_plan", Effect::Pure, decide_flag_row::<VirtualAdmissionColdPolicy, Option<VirtualAdaptedTarget>, 4>),
-            Chip::new("project_virtual_admission", "virtual_admission_plan", "virtual_admission_outcome", Effect::Pure, chip_project_virtual_admission),
-        ],
-    )
-}
+        const { assert!(std::mem::size_of::<Tagged<[bool; 4], Option<VirtualAdaptedTarget>>>() <= 64) };
+        const { assert!(std::mem::size_of::<Tagged<VirtualAdmissionPlan, Option<VirtualAdaptedTarget>>>() <= 64) };
+        const { assert!(std::mem::size_of::<VirtualAdmissionOutcome>() <= 128) };
+        },
+    chain "media.stream_start.virtual_admission", "virtual_admission_request", "virtual_admission_outcome",
+    [
+        ("classify_virtual_admission", "virtual_admission_request", "virtual_admission_facts", Effect::Pure, chip_classify_virtual_admission),
+        ("decide_virtual_admission", "virtual_admission_facts", "virtual_admission_plan", Effect::Pure, decide_flag_row::<VirtualAdmissionColdPolicy, Option<VirtualAdaptedTarget>, 4>),
+        ("project_virtual_admission", "virtual_admission_plan", "virtual_admission_outcome", Effect::Pure, chip_project_virtual_admission),
+    ],
+);
 
 // (group_start, same_conn, slot_differs, stream_differs, active_overview, active_has_atlas,
 //  active_display_capture, active_single_request, active_has_focused_window, member_overlap) -> subsume
-// @table:decisions id=media_chips.standalone_stream_subsumption_table object=StreamSubscription module=media_chips
-pub(crate) const STANDALONE_STREAM_SUBSUMPTION_TABLE: &[FlagRow<bool, 10>] = &[
-    FlagRow { when: [IS, IS, IS, IS, NOT, NOT, NOT, IS, IS, IS], out: true },
-    FlagRow { when: [NOT, ANY, ANY, ANY, ANY, ANY, ANY, ANY, ANY, ANY], out: false },
-    FlagRow { when: [IS, NOT, ANY, ANY, ANY, ANY, ANY, ANY, ANY, ANY], out: false },
-    FlagRow { when: [IS, IS, NOT, ANY, ANY, ANY, ANY, ANY, ANY, ANY], out: false },
-    FlagRow { when: [IS, IS, IS, NOT, ANY, ANY, ANY, ANY, ANY, ANY], out: false },
-    FlagRow { when: [IS, IS, IS, IS, IS, ANY, ANY, ANY, ANY, ANY], out: false },
-    FlagRow { when: [IS, IS, IS, IS, NOT, IS, ANY, ANY, ANY, ANY], out: false },
-    FlagRow { when: [IS, IS, IS, IS, NOT, NOT, IS, ANY, ANY, ANY], out: false },
-    FlagRow { when: [IS, IS, IS, IS, NOT, NOT, NOT, NOT, ANY, ANY], out: false },
-    FlagRow { when: [IS, IS, IS, IS, NOT, NOT, NOT, IS, NOT, ANY], out: false },
-    FlagRow { when: [IS, IS, IS, IS, NOT, NOT, NOT, IS, IS, NOT], out: false },
-];
 pub(crate) type StandaloneSubsumeColdPolicy = FlagRowPolicy<'static, bool, 10>;
 pub(crate) const DEFAULT_STANDALONE_SUBSUME_COLD_POLICY: StandaloneSubsumeColdPolicy =
     FlagRowPolicy { rules: STANDALONE_STREAM_SUBSUMPTION_TABLE };
@@ -1535,22 +1296,19 @@ fn chip_classify_standalone_subsume(
         payload: (),
     })
 }
-#[compile_chips(typed)]
-pub(crate) fn standalone_subsume_chips(
-) -> impl CompositeChip<StandaloneSubsumeColdPolicy, StandaloneSubsumeHotInput, Tagged<bool, ()>> {
+zterm_chips_stages!(
+    pub(crate) standalone_subsume_chips, CompositeChip<StandaloneSubsumeColdPolicy, StandaloneSubsumeHotInput, Tagged<bool, ()>>,
+    pre {
     const { assert!(std::mem::size_of::<StandaloneSubsumeHotInput>() <= 128) };
-    const { assert!(std::mem::size_of::<Tagged<[bool; 10], ()>>() <= 64) };
-    const { assert!(std::mem::size_of::<Tagged<bool, ()>>() <= 64) };
-    StaticChain::bind_chips(
-        "media.stream_start.standalone_subsume",
-        "subsume_request",
-        "subsume_verdict",
-        [
-            Chip::new("classify_standalone_subsume", "subsume_request", "subsume_facts", Effect::Pure, chip_classify_standalone_subsume),
-            Chip::new("decide_standalone_subsume", "subsume_facts", "subsume_verdict", Effect::Pure, decide_flag_row::<StandaloneSubsumeColdPolicy, (), 10>),
-        ],
-    )
-}
+        const { assert!(std::mem::size_of::<Tagged<[bool; 10], ()>>() <= 64) };
+        const { assert!(std::mem::size_of::<Tagged<bool, ()>>() <= 64) };
+        },
+    chain "media.stream_start.standalone_subsume", "subsume_request", "subsume_verdict",
+    [
+        ("classify_standalone_subsume", "subsume_request", "subsume_facts", Effect::Pure, chip_classify_standalone_subsume),
+        ("decide_standalone_subsume", "subsume_facts", "subsume_verdict", Effect::Pure, decide_flag_row::<StandaloneSubsumeColdPolicy, (), 10>),
+    ],
+);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum StageFallbackAction {
@@ -1560,15 +1318,6 @@ pub(crate) enum StageFallbackAction {
     RejectUnavailable,
 }
 // (stage_ok, has_live_bounds, has_atlas_plan, has_window_target, window_capture_available) -> action
-// @table:decisions object=DesktopStage module=media_chips
-pub(crate) const STAGE_PLACEMENT_FALLBACK_TABLE: &[FlagRow<StageFallbackAction, 5>] = &[
-    FlagRow { when: [IS, ANY, ANY, ANY, ANY], out: StageFallbackAction::UseStaged },
-    FlagRow { when: [NOT, IS, IS, ANY, ANY], out: StageFallbackAction::CaptureAtlasLiveBounds },
-    FlagRow { when: [NOT, IS, NOT, IS, IS], out: StageFallbackAction::CaptureDirectWindowLiveBounds },
-    FlagRow { when: [NOT, IS, NOT, IS, NOT], out: StageFallbackAction::RejectUnavailable },
-    FlagRow { when: [NOT, IS, NOT, NOT, ANY], out: StageFallbackAction::RejectUnavailable },
-    FlagRow { when: [NOT, NOT, ANY, ANY, ANY], out: StageFallbackAction::RejectUnavailable },
-];
 pub(crate) type StageFallbackColdPolicy = FlagRowPolicy<'static, StageFallbackAction, 5>;
 pub(crate) const DEFAULT_STAGE_FALLBACK_COLD_POLICY: StageFallbackColdPolicy =
     FlagRowPolicy { rules: STAGE_PLACEMENT_FALLBACK_TABLE };
@@ -1596,22 +1345,19 @@ fn chip_classify_stage_fallback(
         payload: (),
     })
 }
-#[compile_chips(typed)]
-pub(crate) fn stage_fallback_chips(
-) -> impl CompositeChip<StageFallbackColdPolicy, StageFallbackHotInput, Tagged<StageFallbackAction, ()>> {
+zterm_chips_stages!(
+    pub(crate) stage_fallback_chips, CompositeChip<StageFallbackColdPolicy, StageFallbackHotInput, Tagged<StageFallbackAction, ()>>,
+    pre {
     const { assert!(std::mem::size_of::<StageFallbackHotInput>() <= 128) };
-    const { assert!(std::mem::size_of::<Tagged<[bool; 5], ()>>() <= 64) };
-    const { assert!(std::mem::size_of::<Tagged<StageFallbackAction, ()>>() <= 64) };
-    StaticChain::bind_chips(
-        "media.stream_start.stage_fallback",
-        "fallback_request",
-        "fallback_action",
-        [
-            Chip::new("classify_stage_fallback", "fallback_request", "fallback_facts", Effect::Pure, chip_classify_stage_fallback),
-            Chip::new("decide_stage_fallback", "fallback_facts", "fallback_action", Effect::Pure, decide_flag_row::<StageFallbackColdPolicy, (), 5>),
-        ],
-    )
-}
+        const { assert!(std::mem::size_of::<Tagged<[bool; 5], ()>>() <= 64) };
+        const { assert!(std::mem::size_of::<Tagged<StageFallbackAction, ()>>() <= 64) };
+        },
+    chain "media.stream_start.stage_fallback", "fallback_request", "fallback_action",
+    [
+        ("classify_stage_fallback", "fallback_request", "fallback_facts", Effect::Pure, chip_classify_stage_fallback),
+        ("decide_stage_fallback", "fallback_facts", "fallback_action", Effect::Pure, decide_flag_row::<StageFallbackColdPolicy, (), 5>),
+    ],
+);
 
 /// Wave 1 circuits, kept apart from `inspect_all_media_chips()` until the ontology graph
 /// count is folded in by the ontology owner.
@@ -1675,15 +1421,6 @@ pub struct CodecNegotiationRule {
     pub action: CodecNegotiationAction,
 }
 
-// @table:decisions id=media_chips.codec_negotiation_table object=HardwareEncoder module=media_chips
-pub const CODEC_NEGOTIATION_TABLE: &[CodecNegotiationRule] = &[
-    CodecNegotiationRule { existing: ExistingGroupCodec::None, host_supports_hevc: Some(true), client_initiated_hevc: Some(true), client_supports_hevc: None, action: CodecNegotiationAction::StartFreshHevc },
-    CodecNegotiationRule { existing: ExistingGroupCodec::None, host_supports_hevc: Some(true), client_initiated_hevc: Some(false), client_supports_hevc: None, action: CodecNegotiationAction::StartFreshH264 },
-    CodecNegotiationRule { existing: ExistingGroupCodec::None, host_supports_hevc: Some(false), client_initiated_hevc: None, client_supports_hevc: None, action: CodecNegotiationAction::StartFreshH264 },
-    CodecNegotiationRule { existing: ExistingGroupCodec::H264, host_supports_hevc: None, client_initiated_hevc: None, client_supports_hevc: None, action: CodecNegotiationAction::ReuseExistingH264 },
-    CodecNegotiationRule { existing: ExistingGroupCodec::Hevc, host_supports_hevc: None, client_initiated_hevc: None, client_supports_hevc: Some(true), action: CodecNegotiationAction::ReuseExistingHevc },
-    CodecNegotiationRule { existing: ExistingGroupCodec::Hevc, host_supports_hevc: None, client_initiated_hevc: None, client_supports_hevc: Some(false), action: CodecNegotiationAction::FallbackSharedGroupToH264 },
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct CodecNegotiationColdPolicy {
@@ -1721,37 +1458,27 @@ fn chip_classify_codec_negotiation(
     })
 }
 
-fn chip_decide_codec_negotiation(
-    cold: &CodecNegotiationColdPolicy,
-    facts: CodecNegotiationFacts,
-) -> Result<CodecNegotiationAction, String> {
-    let row = table_engine::find_rule(cold.rules, |r| {
+media_decide!(
+    CodecNegotiationColdPolicy,
+    chip_decide_codec_negotiation,
+    CodecNegotiationFacts,
+    CodecNegotiationAction,
+    "CODEC_NEGOTIATION_NO_MATCH",
+    |cold, facts, r| {
         r.existing == facts.existing
             && r.host_supports_hevc.is_none_or(|v| v == facts.host_supports_hevc)
             && r.client_initiated_hevc.is_none_or(|v| v == facts.client_initiated_hevc)
             && r.client_supports_hevc.is_none_or(|v| v == facts.client_supports_hevc)
-    })
-    .map_err(str::to_string)?
-    .ok_or_else(|| "CODEC_NEGOTIATION_NO_MATCH".to_string())?;
-    Ok(row.action)
-}
+    },
+    |facts, row| Ok(row.action),
+);
 
-#[compile_chips(typed)]
-pub fn codec_negotiation_chips() -> impl CompositeChip<
-    CodecNegotiationColdPolicy,
-    CodecNegotiationHotInput,
-    CodecNegotiationAction,
-> {
-    StaticChain::bind_chips(
-        "media.stream_start.codec_negotiation",
-        "codec_negotiation_hot",
-        "codec_negotiation_action",
-        [
-            Chip::new("classify_codec_negotiation", "codec_negotiation_hot", "codec_negotiation_facts", Effect::Pure, chip_classify_codec_negotiation),
-            Chip::new("decide_codec_negotiation", "codec_negotiation_facts", "codec_negotiation_action", Effect::Pure, chip_decide_codec_negotiation),
-        ],
-    )
-}
+
+zterm_chips_linear!(
+    pub codec_negotiation_chips, CompositeChip< CodecNegotiationColdPolicy, CodecNegotiationHotInput, CodecNegotiationAction, >,
+    "media.stream_start.codec_negotiation", "codec_negotiation_hot", "codec_negotiation_facts", "codec_negotiation_action",
+    ("classify_codec_negotiation", chip_classify_codec_negotiation), ("decide_codec_negotiation", chip_decide_codec_negotiation),
+);
 
 /// Pure helper classifying legacy and capability-declaring client video profiles.
 /// Clients that omit `supported_codecs` and do not explicitly request `hevc`/`h265`

@@ -1,4 +1,3 @@
-// @policy-table
 export const SHELL_PALETTE = {
   light: {
     panelBg: '#f6f8fa',
@@ -24,9 +23,7 @@ export function resolveShellThemeSkin(
   mode: ShellThemeMode,
   prefersLight: boolean,
 ): keyof typeof SHELL_PALETTE {
-return (mode === 'light' || mode === 'black') ? (() => { return mode; })() : (() => {
-return prefersLight ? 'light' : 'black';
-})();
+return (mode === 'light' || mode === 'black') ? (mode) : (prefersLight ? 'light' : 'black');
 }
 
 export function applyShellPalette(
@@ -37,9 +34,7 @@ export function applyShellPalette(
   const skin = resolveShellThemeSkin(mode, prefersLight);
   root.dataset.shellTheme = skin;
   root.style.colorScheme = skin === 'light' ? 'light' : 'dark';
-  for (const [role, value] of Object.entries(SHELL_PALETTE[skin])) {
-    root.style.setProperty(`--shell-${role}`, value);
-  }
+  for (const [role, value] of Object.entries(SHELL_PALETTE[skin])) root.style.setProperty(`--shell-${role}`, value);
 }
 
 export function followSystemShellPalette(

@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure viewport zoom/pan, IME lift, display-mode and PiP policy chips
 //! (`viewport.zoom_pan_*`).
 //!
@@ -7,6 +8,8 @@
 //! clamping, state resolution and memory reduction evaluate through
 //! `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
+include!("generated/viewport_zoom_pan_tables.rs");
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{arith, cmp, logic, lut, mux};
@@ -75,14 +78,6 @@ impl ViewportZoomPanEnabledOpRule {
     }
 }
 
-// @table:transitions object=ViewportZoomPanEnabledOps module=zterm_network
-pub const VIEWPORT_ZOOM_PAN_ENABLED_OPS_RULES: &[ViewportZoomPanEnabledOpRule] = &[
-    ViewportZoomPanEnabledOpRule::new("zoomIn", NON_PIP_STATES, EGUARD_ZOOM_IN, REASON_ZOOM_IN),
-    ViewportZoomPanEnabledOpRule::new("zoomOut", NON_PIP_STATES, EGUARD_ZOOM_OUT, REASON_ZOOM_OUT),
-    ViewportZoomPanEnabledOpRule::new("pan", NON_PIP_STATES, EGUARD_CAN_PAN, REASON_PAN),
-    ViewportZoomPanEnabledOpRule::new("resetZoom", NON_PIP_STATES, EGUARD_VIEWPORT_CHANGED, REASON_RESET),
-    ViewportZoomPanEnabledOpRule::new("switchDisplayMode", NON_PIP_STATES, EGUARD_NONE, REASON_SWITCH_MODE),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ViewportZoomPanTransitionRule {
@@ -100,22 +95,6 @@ impl ViewportZoomPanTransitionRule {
 }
 
 // Ordered rules; refusal rows precede the general pan action.
-// @table:transitions object=ViewportZoomPanTransitions module=zterm_network
-pub const VIEWPORT_ZOOM_PAN_TRANSITION_RULES: &[ViewportZoomPanTransitionRule] = &[
-    ViewportZoomPanTransitionRule::new(ALL_STATES, "SET_PIP", TGUARD_PIP_ACTIVE, ACTION_SET_PIP_LOCKED, ""),
-    ViewportZoomPanTransitionRule::new(ALL_STATES, "SET_PIP", TGUARD_NONE, ACTION_SET_PIP_RESTORE, ""),
-    ViewportZoomPanTransitionRule::new(&[STATE_PIP_LOCKED], "SET_DISPLAY_MODE", TGUARD_NONE, ACTION_REFUSE, "viewport locked in PiP"),
-    ViewportZoomPanTransitionRule::new(&[STATE_PIP_LOCKED], "ZOOM_TO", TGUARD_NONE, ACTION_REFUSE, "viewport locked in PiP"),
-    ViewportZoomPanTransitionRule::new(&[STATE_PIP_LOCKED], "PAN_BY", TGUARD_NONE, ACTION_REFUSE, "viewport locked in PiP"),
-    ViewportZoomPanTransitionRule::new(&[STATE_PIP_LOCKED], "RESET_VIEWPORT", TGUARD_NONE, ACTION_REFUSE, "viewport locked in PiP"),
-    ViewportZoomPanTransitionRule::new(&[STATE_PIP_LOCKED], "IME_LIFT_CHANGED", TGUARD_NONE, ACTION_REFUSE, "viewport locked in PiP"),
-    ViewportZoomPanTransitionRule::new(NON_PIP_STATES, "SET_DISPLAY_MODE", TGUARD_NONE, ACTION_SET_DISPLAY_MODE, ""),
-    ViewportZoomPanTransitionRule::new(NON_PIP_STATES, "ZOOM_TO", TGUARD_NONE, ACTION_ZOOM_TO, ""),
-    ViewportZoomPanTransitionRule::new(NON_PIP_STATES, "PAN_BY", TGUARD_PAN_DISABLED, ACTION_REFUSE, "pan disabled at baseline fit"),
-    ViewportZoomPanTransitionRule::new(NON_PIP_STATES, "PAN_BY", TGUARD_NONE, ACTION_PAN_BY, ""),
-    ViewportZoomPanTransitionRule::new(NON_PIP_STATES, "RESET_VIEWPORT", TGUARD_NONE, ACTION_RESET_VIEWPORT, ""),
-    ViewportZoomPanTransitionRule::new(NON_PIP_STATES, "IME_LIFT_CHANGED", TGUARD_NONE, ACTION_IME_LIFT_CHANGED, ""),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct ViewportZoomPanColdPolicy {
@@ -309,34 +288,11 @@ fn chip_decide_enabled_ops(
     Ok(ViewportZoomPanEnabledOpsOutcome { operations })
 }
 
-#[compile_chips(typed)]
-pub fn viewport_zoom_pan_enabled_ops_chips() -> impl CompositeChip<
-    ViewportZoomPanColdPolicy,
-    ViewportZoomPanEnabledOpsRequest,
-    ViewportZoomPanEnabledOpsOutcome,
-> {
-    StaticChain::bind_chips(
-        "viewport.zoom_pan_enabled_ops",
-        "viewport_zoom_pan_enabled_ops_request",
-        "viewport_zoom_pan_enabled_ops_outcome",
-        [
-            Chip::new(
-                "prepare_viewport_zoom_pan_enabled_ops",
-                "viewport_zoom_pan_enabled_ops_request",
-                "viewport_zoom_pan_enabled_ops_facts",
-                Effect::Pure,
-                chip_prepare_enabled_ops,
-            ),
-            Chip::new(
-                "decide_viewport_zoom_pan_enabled_ops",
-                "viewport_zoom_pan_enabled_ops_facts",
-                "viewport_zoom_pan_enabled_ops_outcome",
-                Effect::Pure,
-                chip_decide_enabled_ops,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub viewport_zoom_pan_enabled_ops_chips, CompositeChip< ViewportZoomPanColdPolicy, ViewportZoomPanEnabledOpsRequest, ViewportZoomPanEnabledOpsOutcome, >,
+    "viewport.zoom_pan_enabled_ops", "viewport_zoom_pan_enabled_ops_request", "viewport_zoom_pan_enabled_ops_facts", "viewport_zoom_pan_enabled_ops_outcome",
+    ("prepare_viewport_zoom_pan_enabled_ops", chip_prepare_enabled_ops), ("decide_viewport_zoom_pan_enabled_ops", chip_decide_enabled_ops),
+);
 
 fn chip_prepare_transition(
     _cold: &ViewportZoomPanColdPolicy,
@@ -486,34 +442,11 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-#[compile_chips(typed)]
-pub fn viewport_zoom_pan_transition_chips() -> impl CompositeChip<
-    ViewportZoomPanColdPolicy,
-    ViewportZoomPanTransitionRequest,
-    ViewportZoomPanTransitionOutcome,
-> {
-    StaticChain::bind_chips(
-        "viewport.zoom_pan_transition",
-        "viewport_zoom_pan_transition_request",
-        "viewport_zoom_pan_transition_outcome",
-        [
-            Chip::new(
-                "prepare_viewport_zoom_pan_transition",
-                "viewport_zoom_pan_transition_request",
-                "viewport_zoom_pan_transition_facts",
-                Effect::Pure,
-                chip_prepare_transition,
-            ),
-            Chip::new(
-                "decide_viewport_zoom_pan_transition",
-                "viewport_zoom_pan_transition_facts",
-                "viewport_zoom_pan_transition_outcome",
-                Effect::Pure,
-                chip_decide_transition,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub viewport_zoom_pan_transition_chips, CompositeChip< ViewportZoomPanColdPolicy, ViewportZoomPanTransitionRequest, ViewportZoomPanTransitionOutcome, >,
+    "viewport.zoom_pan_transition", "viewport_zoom_pan_transition_request", "viewport_zoom_pan_transition_facts", "viewport_zoom_pan_transition_outcome",
+    ("prepare_viewport_zoom_pan_transition", chip_prepare_transition), ("decide_viewport_zoom_pan_transition", chip_decide_transition),
+);
 
 #[cfg(test)]
 mod tests {

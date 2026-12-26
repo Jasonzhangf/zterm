@@ -1,4 +1,3 @@
-// @policy-table
 /**
  * Thin synchronous WASM delegator for cross-platform remote-window ABR,
  * baseline-relative RTT congestion, resolution scaling, codec negotiation,
@@ -86,16 +85,13 @@ export async function applyRemoteWindowSenderDegradationPreference(
   sender: RTCRtpSender | null | undefined,
   preference: 'maintain-resolution' | 'maintain-framerate' | 'balanced' = 'maintain-resolution',
 ): Promise<boolean> {
-return (!sender || typeof sender.getParameters !== 'function' || typeof sender.setParameters !== 'function') ? (() => {
-    return false;
-  })() : (async () => {
+if ((!sender || typeof sender.getParameters !== 'function' || typeof sender.setParameters !== 'function')) return false;
+return (async () => {
 try {
     const params = sender.getParameters() as RTCRtpSendParameters & {
       degradationPreference?: 'maintain-resolution' | 'maintain-framerate' | 'balanced';
     };
-    for (let __policyOnce1 = (params.degradationPreference === preference) ? 1 : 0; __policyOnce1-- > 0;) {
-      return true;
-    }
+    for (let __policyOnce1 = (params.degradationPreference === preference) ? 1 : 0; __policyOnce1-- > 0;) return true;
     params.degradationPreference = preference;
     await sender.setParameters(params);
     return true;
@@ -294,13 +290,11 @@ export function applyPreferredVideoCodecOrder(
   options?: { hardwareFirst?: boolean },
 ): void {
   try {
-    for (let __policyOnce2 = (typeof RTCRtpReceiver === 'undefined'
+    if ((typeof RTCRtpReceiver === 'undefined'
       || typeof RTCRtpReceiver.getCapabilities !== 'function'
-      || typeof peerConnection.getTransceivers !== 'function') ? 1 : 0; __policyOnce2-- > 0;) {
-      return;
-    }
+      || typeof peerConnection.getTransceivers !== 'function')) return;
     const caps = RTCRtpReceiver.getCapabilities('video');
-    for (let __policyOnce3 = (!caps?.codecs?.length) ? 1 : 0; __policyOnce3-- > 0;) { return; }
+    if ((!caps?.codecs?.length)) { return; }
     const liveCaps = caps!;
     const isAuto = !pref || String(pref).trim().toLowerCase() === 'auto';
     const order =
@@ -313,11 +307,7 @@ export function applyPreferredVideoCodecOrder(
       return idx >= 0 ? idx : order.length;
     };
     const sorted = [...liveCaps.codecs].sort((a, b) => rank(a.mimeType) - rank(b.mimeType));
-    for (const t of peerConnection.getTransceivers()) {
-      ((t.receiver?.track?.kind === 'video' && typeof t.setCodecPreferences === 'function') ? (() => {
-        t.setCodecPreferences(sorted);
-      })() : undefined);
-    }
+    for (const t of peerConnection.getTransceivers()) if ((t.receiver?.track?.kind === 'video' && typeof t.setCodecPreferences === 'function')) t.setCodecPreferences(sorted);
   } catch {
     // Ignore if runtime does not support setCodecPreferences or codec filtering.
   }
@@ -347,13 +337,11 @@ export async function negotiateRemoteWindowReceiverOffer(
     hardwareFirst: offerHasHevc ? options?.hardwareFirst : false,
   });
   const pending = options?.pendingRemoteIceCandidates;
-  for (let __policyOnce1 = (pending && pending.length > 0) ? 1 : 0; __policyOnce1-- > 0;) {
+  if ((pending && pending.length > 0)) {
     const livePending = pending!;
     while (livePending.length > 0) {
       const candidate = livePending.shift();
-      for (let __policyOnce5 = (candidate) ? 1 : 0; __policyOnce5-- > 0;) {
-        await peerConnection.addIceCandidate(candidate!).catch((err) => { console.warn('[remote-window-abr] pending ICE candidate rejected:', err); });
-      }
+      if ((candidate)) await peerConnection.addIceCandidate(candidate!).catch((err) => { console.warn('[remote-window-abr] pending ICE candidate rejected:', err); });
     }
   }
   const answer = await peerConnection.createAnswer();

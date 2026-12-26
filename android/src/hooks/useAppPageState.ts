@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { dispatchWorkspaceEditorBack } from './useWorkspaceEditorBack';
@@ -18,13 +17,9 @@ export { APP_PAGE_STATE_STORAGE_TABLE };
 
 function readPersistedPageState(options?: { allowTerminal?: boolean }): AppPageState {
 const parsed = APP_PAGE_STATE_STORAGE_TABLE.activePage.read();
-return (parsed?.kind === 'stream' || (parsed?.kind === 'connections' && parsed.entryMode === 'stream')) ? (() => {
-    return openConnectionsPage('stream');
-  })() : (() => {
-return parsed?.kind === 'terminal' && options?.allowTerminal
+return (parsed?.kind === 'stream' || (parsed?.kind === 'connections' && parsed.entryMode === 'stream')) ? (openConnectionsPage('stream')) : (parsed?.kind === 'terminal' && options?.allowTerminal
     ? openTerminalPage()
-    : openConnectionsPage();
-})();
+    : openConnectionsPage());
 }
 
 export const BACK_BUTTON_ACTION_BY_PAGE_KIND_TABLE: Readonly<
@@ -80,10 +75,9 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
   } = options;
 
   const initialPersistedTerminalPageRef = useRef<boolean | null>(null);
-  ((initialPersistedTerminalPageRef.current === null) ? (() => {
-    initialPersistedTerminalPageRef.current = restoreWorkspaceOnLaunch !== false &&
+    if ((initialPersistedTerminalPageRef.current === null)) initialPersistedTerminalPageRef.current = restoreWorkspaceOnLaunch !== false &&
+      allowPersistedTerminalAutoJump !== false &&
       APP_PAGE_STATE_STORAGE_TABLE.activePage.read()?.kind === 'terminal';
-  })() : undefined);
   const activeSession = useMemo(
     () => sessions.find((session) => session.id === runtimeActiveSessionId
       && session.sessionName !== '__zterm_stream_control__') || null,
@@ -124,43 +118,38 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
     let listener: { remove: () => Promise<void> } | null = null;
     void Promise.resolve(
       CapacitorApp.addListener('backButton', () => {
-return (dispatchWorkspaceEditorBack()) ? (() => { return; })() : (() => {
+if ((dispatchWorkspaceEditorBack())) return undefined;
 const action = BACK_BUTTON_ACTION_BY_PAGE_KIND_TABLE[pageStateRef.current.kind] ?? 'exit-app';
-((action === 'back-to-home') ? (() => {
-          dispatchNavEvent({ type: 'BACK_TO_HOME' });
-        })() : (() => { ((action === 'exit-app') ? (() => {
-          void CapacitorApp.exitApp();
-        })() : undefined); })());
-})();
+if ((action === 'back-to-home')) dispatchNavEvent({ type: 'BACK_TO_HOME' });
+else if ((action === 'exit-app')) void CapacitorApp.exitApp();
+return undefined;
 }),
     ).then((registered) => {
-return (removed) ? (() => {
-        void registered.remove();
-        return;
-      })() : (() => {
+if ((removed)) {
+void registered.remove();
+return;
+}
 listener = registered;
-})();
+return undefined;
 });
     return () => {
       removed = true;
-      ((listener) ? (() => {
-        void listener.remove();
-      })() : undefined);
+            if ((listener)) void listener.remove();
     };
   }, [dispatchNavEvent]);
 
   useEffect(() => {
-return (restoredRouteHandledRef.current || !initialPersistedTerminalPageRef.current || allowPersistedTerminalAutoJump === false) ? (() => {
-      return;
-    })() : (pageState.kind !== 'terminal' && (pageState.kind !== 'connections' || pageState.entryMode)) ? (() => {
-      restoredRouteHandledRef.current = true;
-      return;
-    })() : (!activeSession) ? (() => { return; })() : (() => {
+if ((restoredRouteHandledRef.current || !initialPersistedTerminalPageRef.current)) return undefined;
+if ((pageState.kind !== 'terminal' && (pageState.kind !== 'connections' || pageState.entryMode))) {
+restoredRouteHandledRef.current = true;
+return;
+}
+if ((!activeSession)) return undefined;
 restoredRouteHandledRef.current = true;
 dispatchNavEvent({ type: 'OPEN_TUI_SESSION', sessionId: activeSession.id });
 ensureTerminalPageVisible();
-})();
-}, [activeSession, allowPersistedTerminalAutoJump, dispatchNavEvent, ensureTerminalPageVisible, pageState]);
+return undefined;
+}, [activeSession, dispatchNavEvent, ensureTerminalPageVisible, pageState]);
 
   useEffect(() => {
     APP_PAGE_STATE_STORAGE_TABLE.activePage.write(resolvePersistedPageStateTruth(pageState));
@@ -182,13 +171,7 @@ ensureTerminalPageVisible();
     };
   }, []);
 
-  const editingHost = useMemo(() => {
-return (pageState.kind !== 'connection-properties' || !pageState.hostId) ? (() => {
-      return undefined;
-    })() : (() => {
-return hosts.find((host) => host.id === pageState.hostId);
-})();
-}, [hosts, pageState]);
+  const editingHost = useMemo(() => (pageState.kind !== 'connection-properties' || !pageState.hostId) ? (undefined) : (hosts.find((host) => host.id === pageState.hostId)), [hosts, pageState]);
 
   const editingDraft = useMemo(
     () => (pageState.kind === 'connection-properties' ? pageState.draft : undefined),
@@ -214,11 +197,8 @@ return hosts.find((host) => host.id === pageState.hostId);
 
   const handleSaveHost = useCallback(
     (hostData: Omit<Host, 'id' | 'createdAt'>) => {
-      ((editingHost) ? (() => {
-        updateHost(editingHost.id, hostData);
-      })() : (() => {
-        addHost(hostData);
-      })());
+            if ((editingHost)) updateHost(editingHost.id, hostData);
+      else addHost(hostData);
       syncSavedHostToServerPreset?.(hostData);
       dispatchNavEvent({ type: 'BACK_TO_HOME' });
     },
@@ -237,12 +217,12 @@ return hosts.find((host) => host.id === pageState.hostId);
   );
 
   const handleOpenConnectionsPage = useCallback((entryMode?: 'stream') => {
-return (entryMode === 'stream') ? (() => {
-      setPageState(openConnectionsPage(entryMode));
-      return;
-    })() : (() => {
+if ((entryMode === 'stream')) {
+setPageState(openConnectionsPage(entryMode));
+return;
+}
 dispatchNavEvent({ type: 'BACK_TO_HOME' });
-})();
+return undefined;
 }, [dispatchNavEvent]);
 
   const handleOpenSettingsPage = useCallback(() => {

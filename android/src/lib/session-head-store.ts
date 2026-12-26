@@ -1,4 +1,3 @@
-// @policy-table
 import { useSyncExternalStore } from 'react';
 import type { SessionBufferHeadState } from '@zterm/shared/terminal/buffer-head-state';
 
@@ -64,17 +63,11 @@ export function createSessionHeadStore(): SessionHeadStore {
   const records = new Map<string, InternalHeadRecord>();
   const listeners = new Map<string, Set<() => void>>();
 
-  const getRecord = (sessionId: string): InternalHeadRecord => {
-    return records.get(sessionId) || { snapshot: EMPTY_HEAD, liveHead: null };
-  };
+  const getRecord = (sessionId: string): InternalHeadRecord => records.get(sessionId) || { snapshot: EMPTY_HEAD, liveHead: null };
 
-  const getSnapshot = (sessionId: string): SessionHeadStoreSnapshot => {
-    return getRecord(sessionId).snapshot;
-  };
+  const getSnapshot = (sessionId: string): SessionHeadStoreSnapshot => getRecord(sessionId).snapshot;
 
-  const getLiveHead = (sessionId: string): SessionBufferHeadState | null => {
-    return getRecord(sessionId).liveHead;
-  };
+  const getLiveHead = (sessionId: string): SessionBufferHeadState | null => getRecord(sessionId).liveHead;
 
   const subscribe = (sessionId: string, listener: () => void) => {
     const set = listeners.get(sessionId) || new Set<() => void>();
@@ -82,26 +75,18 @@ export function createSessionHeadStore(): SessionHeadStore {
     listeners.set(sessionId, set);
     return () => {
 const current = listeners.get(sessionId);
-return (!current) ? (() => {
-        return;
-      })() : (() => {
+if ((!current)) return undefined;
 current.delete(listener);
-((current.size === 0) ? (() => {
-        listeners.delete(sessionId);
-      })() : undefined);
-})();
+if ((current.size === 0)) listeners.delete(sessionId);
+return undefined;
 };
   };
 
   const notify = (sessionId: string) => {
 const set = listeners.get(sessionId);
-return (!set) ? (() => {
-      return;
-    })() : (() => {
-for (const listener of Array.from(set)) {
-      listener();
-    }
-})();
+if ((!set)) return undefined;
+for (const listener of Array.from(set)) listener();
+return undefined;
 };
 
   const publishRendererHead = (
@@ -111,12 +96,12 @@ for (const listener of Array.from(set)) {
   ): boolean => {
 const daemonHeadRevision = normalizeIndex(head.daemonHeadRevision);
 const daemonHeadEndIndex = normalizeIndex(head.daemonHeadEndIndex);
-return (record.snapshot.revision > 0
+if ((record.snapshot.revision > 0
       && record.snapshot.daemonHeadRevision === daemonHeadRevision
-      && record.snapshot.daemonHeadEndIndex === daemonHeadEndIndex) ? (() => {
-      records.set(sessionId, record);
-      return false;
-    })() : (() => {
+      && record.snapshot.daemonHeadEndIndex === daemonHeadEndIndex)) {
+records.set(sessionId, record);
+return false;
+}
 records.set(sessionId, {
       ...record,
       snapshot: {
@@ -127,12 +112,9 @@ records.set(sessionId, {
     });
 notify(sessionId);
 return true;
-})();
 };
 
-  const setHead = (sessionId: string, head: SessionHeadState) => {
-    return publishRendererHead(sessionId, getRecord(sessionId), head);
-  };
+  const setHead = (sessionId: string, head: SessionHeadState) => publishRendererHead(sessionId, getRecord(sessionId), head);
 
   const setLiveHead = (
     sessionId: string,
@@ -150,27 +132,24 @@ const nextRecord: InternalHeadRecord = {
         seenAt: normalizeIndex(head.seenAt),
       },
     };
-return (options?.publishRenderer === false) ? (() => {
-      records.set(sessionId, nextRecord);
-      return false;
-    })() : (() => {
+if ((options?.publishRenderer === false)) {
+records.set(sessionId, nextRecord);
+return false;
+}
 return publishRendererHead(sessionId, nextRecord, {
       daemonHeadRevision: nextRecord.liveHead!.revision,
       daemonHeadEndIndex: nextRecord.liveHead!.latestEndIndex,
     });
-})();
 };
 
   const clearLiveHead = (sessionId: string) => {
 const record = records.get(sessionId);
-return (!record || !record.liveHead) ? (() => {
-      return;
-    })() : (() => {
+if ((!record || !record.liveHead)) return undefined;
 records.set(sessionId, {
       ...record,
       liveHead: null,
     });
-})();
+return undefined;
 };
 
   const deleteSession = (sessionId: string) => {

@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure terminal renderer follow / reading scroll policy chips
 //! (`terminal_follow_scroll.*`).
 //!
@@ -8,6 +9,8 @@
 //! `network_wasm`. Renderer ownership of follow / reading / renderBottomIndex
 //! remains unchanged.
 
+include!("generated/terminal_follow_scroll_tables.rs");
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut, mux};
@@ -59,13 +62,6 @@ impl TerminalFollowScrollEnabledOpRule {
     }
 }
 
-// @table:transitions object=TerminalFollowScrollEnabledOps module=zterm_network
-pub const TERMINAL_FOLLOW_SCROLL_ENABLED_OPS_RULES: &[TerminalFollowScrollEnabledOpRule] = &[
-    TerminalFollowScrollEnabledOpRule::new("scrollToBottom", &[STATE_USER_READING], REASON_SCROLL_TO_BOTTOM),
-    TerminalFollowScrollEnabledOpRule::new("enterReading", READING_ALLOWED_STATES, REASON_ENTER_READING),
-    TerminalFollowScrollEnabledOpRule::new("beginLayoutSettle", SETTLE_ALLOWED_STATES, REASON_BEGIN_LAYOUT_SETTLE),
-    TerminalFollowScrollEnabledOpRule::new("autoFollowOutput", FOLLOWING_STATES, REASON_AUTO_FOLLOW_OUTPUT),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TerminalFollowScrollTransitionRule {
@@ -81,17 +77,6 @@ impl TerminalFollowScrollTransitionRule {
 }
 
 // Ordered rules: FOLLOWING_BOTTOM output-append row precedes the wildcard row.
-// @table:transitions object=TerminalFollowScrollTransitions module=zterm_network
-pub const TERMINAL_FOLLOW_SCROLL_TRANSITION_RULES: &[TerminalFollowScrollTransitionRule] = &[
-    TerminalFollowScrollTransitionRule::new(ALL_STATES, "USER_SCROLL_UP", ACTION_USER_SCROLL_UP),
-    TerminalFollowScrollTransitionRule::new(ALL_STATES, "USER_SCROLL_TO_BOTTOM", ACTION_USER_SCROLL_TO_BOTTOM),
-    TerminalFollowScrollTransitionRule::new(ALL_STATES, "PROGRAMMATIC_SCROLL_START", ACTION_PROGRAMMATIC_SCROLL_START),
-    TerminalFollowScrollTransitionRule::new(ALL_STATES, "PROGRAMMATIC_SCROLL_END", ACTION_SCROLL_END),
-    TerminalFollowScrollTransitionRule::new(ALL_STATES, "LAYOUT_SETTLE_END", ACTION_SCROLL_END),
-    TerminalFollowScrollTransitionRule::new(ALL_STATES, "LAYOUT_SETTLE_START", ACTION_LAYOUT_SETTLE_START),
-    TerminalFollowScrollTransitionRule::new(FOLLOWING_STATES, "OUTPUT_APPENDED", ACTION_OUTPUT_APPENDED_FOLLOW),
-    TerminalFollowScrollTransitionRule::new(ALL_STATES, "OUTPUT_APPENDED", ACTION_OUTPUT_APPENDED_PRESERVE),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct TerminalFollowScrollColdPolicy {
@@ -211,34 +196,11 @@ fn chip_decide_enabled_ops(
     Ok(TerminalFollowScrollEnabledOpsOutcome { operations })
 }
 
-#[compile_chips(typed)]
-pub fn terminal_follow_scroll_enabled_ops_chips() -> impl CompositeChip<
-    TerminalFollowScrollColdPolicy,
-    TerminalFollowScrollEnabledOpsRequest,
-    TerminalFollowScrollEnabledOpsOutcome,
-> {
-    StaticChain::bind_chips(
-        "terminal_follow_scroll.fsm_enabled_ops",
-        "terminal_follow_scroll_enabled_ops_request",
-        "terminal_follow_scroll_enabled_ops_outcome",
-        [
-            Chip::new(
-                "prepare_terminal_follow_scroll_enabled_ops",
-                "terminal_follow_scroll_enabled_ops_request",
-                "terminal_follow_scroll_enabled_ops_facts",
-                Effect::Pure,
-                chip_prepare_enabled_ops,
-            ),
-            Chip::new(
-                "decide_terminal_follow_scroll_enabled_ops",
-                "terminal_follow_scroll_enabled_ops_facts",
-                "terminal_follow_scroll_enabled_ops_outcome",
-                Effect::Pure,
-                chip_decide_enabled_ops,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub terminal_follow_scroll_enabled_ops_chips, CompositeChip< TerminalFollowScrollColdPolicy, TerminalFollowScrollEnabledOpsRequest, TerminalFollowScrollEnabledOpsOutcome, >,
+    "terminal_follow_scroll.fsm_enabled_ops", "terminal_follow_scroll_enabled_ops_request", "terminal_follow_scroll_enabled_ops_facts", "terminal_follow_scroll_enabled_ops_outcome",
+    ("prepare_terminal_follow_scroll_enabled_ops", chip_prepare_enabled_ops), ("decide_terminal_follow_scroll_enabled_ops", chip_decide_enabled_ops),
+);
 
 fn chip_prepare_transition(
     _cold: &TerminalFollowScrollColdPolicy,
@@ -340,34 +302,11 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-#[compile_chips(typed)]
-pub fn terminal_follow_scroll_transition_chips() -> impl CompositeChip<
-    TerminalFollowScrollColdPolicy,
-    TerminalFollowScrollTransitionRequest,
-    TerminalFollowScrollTransitionOutcome,
-> {
-    StaticChain::bind_chips(
-        "terminal_follow_scroll.fsm_transition",
-        "terminal_follow_scroll_transition_request",
-        "terminal_follow_scroll_transition_outcome",
-        [
-            Chip::new(
-                "prepare_terminal_follow_scroll_transition",
-                "terminal_follow_scroll_transition_request",
-                "terminal_follow_scroll_transition_facts",
-                Effect::Pure,
-                chip_prepare_transition,
-            ),
-            Chip::new(
-                "decide_terminal_follow_scroll_transition",
-                "terminal_follow_scroll_transition_facts",
-                "terminal_follow_scroll_transition_outcome",
-                Effect::Pure,
-                chip_decide_transition,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub terminal_follow_scroll_transition_chips, CompositeChip< TerminalFollowScrollColdPolicy, TerminalFollowScrollTransitionRequest, TerminalFollowScrollTransitionOutcome, >,
+    "terminal_follow_scroll.fsm_transition", "terminal_follow_scroll_transition_request", "terminal_follow_scroll_transition_facts", "terminal_follow_scroll_transition_outcome",
+    ("prepare_terminal_follow_scroll_transition", chip_prepare_transition), ("decide_terminal_follow_scroll_transition", chip_decide_transition),
+);
 
 #[cfg(test)]
 mod tests {

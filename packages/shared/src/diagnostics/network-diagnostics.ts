@@ -1,4 +1,3 @@
-// @policy-table
 import { isPrivateLanIpv4EndpointHost, isTailscaleEndpointHost } from '../connection/bridge-route-auth-table';
 import type { RelayPresence } from '../connection/relay-directory';
 import {
@@ -194,9 +193,7 @@ export async function gatherWebRtcIceCandidates(
   iceTransportPolicy: RTCIceTransportPolicy,
   timeoutMs = 3500,
 ): Promise<WebRtcIceGatherResult> {
-return (typeof RTCPeerConnection === 'undefined') ? (() => {
-    return { candidates: [], firstCandidateMs: null, error: 'RTCPeerConnection 不可用' };
-  })() : (async () => {
+return (typeof RTCPeerConnection === 'undefined') ? ({ candidates: [], firstCandidateMs: null, error: 'RTCPeerConnection 不可用' }) : (async () => {
 const pc = new RTCPeerConnection({ iceServers, iceTransportPolicy });
 const startedAt = Date.now();
 const candidates: string[] = [];
@@ -206,25 +203,24 @@ try {
     const done = new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, timeoutMs);
       pc.onicecandidate = (ev) => {
-        ((ev.candidate?.candidate) ? (() => {
-          ((firstCandidateMs === null) ? (() => {
-            firstCandidateMs = Date.now() - startedAt;
-          })() : undefined);
+                if ((ev.candidate?.candidate)) {
+                    if ((firstCandidateMs === null)) firstCandidateMs = Date.now() - startedAt;
           candidates.push(ev.candidate.candidate);
-          ((iceTransportPolicy === 'relay' && ev.candidate.candidate.includes(' typ relay')) ? (() => {
+                    if ((iceTransportPolicy === 'relay' && ev.candidate.candidate.includes(' typ relay'))) {
             clearTimeout(timer);
             resolve();
-          })() : undefined);
-        })() : (() => { ((ev.candidate === null) ? (() => {
-          clearTimeout(timer);
-          resolve();
-        })() : undefined); })());
+          }
+        }
+        else if ((ev.candidate === null)) {
+            clearTimeout(timer);
+            resolve();
+          }
       };
       pc.onicegatheringstatechange = () => {
-        ((pc.iceGatheringState === 'complete') ? (() => {
+                if ((pc.iceGatheringState === 'complete')) {
           clearTimeout(timer);
           resolve();
-        })() : undefined);
+        }
       };
     });
     const offer = await pc.createOffer();
@@ -377,8 +373,7 @@ async function queryRelayDaemonObservation(options: {
       signal: ctrl.signal,
     });
     const rttMs = Date.now() - startedAt;
-    for (let __policyOnce5 = (!resp.ok) ? 1 : 0; __policyOnce5-- > 0;) {
-      return {
+    if ((!resp.ok)) return {
         hostId: options.targetDaemonHostId ?? null,
         label: options.targetLabel ?? null,
         relayOnline: false,
@@ -387,7 +382,6 @@ async function queryRelayDaemonObservation(options: {
         queryRttMs: rttMs,
         error: `HTTP ${resp.status}`,
       };
-    }
     const json = (await resp.json()) as { devices?: RelayDeviceRaw[] };
     const devices = (Array.isArray(json?.devices) ? json.devices : []).map(normalizeRelayDevice);
     const daemonDevices = devices.filter((d) =>
@@ -422,8 +416,7 @@ async function queryRelayDaemonObservation(options: {
       })()
     );
 
-    for (let __policyOnce6 = (!matched) ? 1 : 0; __policyOnce6-- > 0;) {
-      return {
+    if ((!matched)) return {
         hostId: options.targetDaemonHostId ?? null,
         label: options.targetLabel ?? null,
         relayOnline: false,
@@ -432,7 +425,6 @@ async function queryRelayDaemonObservation(options: {
         queryRttMs: rttMs,
         error: 'Relay 上未找到匹配的目标 Daemon',
       };
-    }
     const liveMatched = matched!;
     const tsRaw = liveMatched.daemonLastSeenAt || liveMatched.lastSeenAt || '';
     const tsMs = tsRaw ? Date.parse(tsRaw) : NaN;
@@ -515,9 +507,7 @@ export async function runWebRtcChannelProbes(input: WebRtcChannelProbeInput): Pr
   ));
 
   const relayServers = input.relayIceServers ?? [];
-  for (const __policyCond7 of [(relayServers.length === 0)]) { for (let __policyOnce7 = __policyCond7 ? 1 : 0; __policyOnce7-- > 0;) {
-    checks.push(makeDiagnosticCheck('webrtc-turn-relay', 'channel', 'Relay TURN 中继分配', 'warn', false, '未获取到 TURN 服务器凭据 (iceServers=0)'));
-  } for (let __policyElse7 = __policyCond7 ? 0 : 1; __policyElse7-- > 0;) {
+    if ((relayServers.length === 0)) checks.push(makeDiagnosticCheck('webrtc-turn-relay', 'channel', 'Relay TURN 中继分配', 'warn', false, '未获取到 TURN 服务器凭据 (iceServers=0)')); else {
     const turnGather = await gatherFn(relayServers, 'relay', 4000);
     const relayCands = turnGather.candidates.filter((c) => c.includes(' typ relay'));
     checks.push(makeDiagnosticCheck(
@@ -529,7 +519,7 @@ export async function runWebRtcChannelProbes(input: WebRtcChannelProbeInput): Pr
           : 'TURN 分配超时（未返回 typ relay 候选）',
       turnGather.firstCandidateMs,
     ));
-  } }
+  }
   return {
     checks,
     publicIpv4: ipv4Srflx.length > 0 ? extractDiagnosticCandidateIp(ipv4Srflx[0]) : null,
@@ -545,7 +535,7 @@ export interface WebRtcSelfTestInput extends WebRtcChannelProbeInput {
 export async function runWebRtcSelfTestProbes(input: WebRtcSelfTestInput): Promise<DiagnosticCheckItem[]> {
   const relayBaseUrl = normalizeDiagnosticBaseUrl(input.relayBaseUrl);
   let relayCheck: DiagnosticCheckItem;
-  for (const __policyCond8 of [(relayBaseUrl)]) { for (let __policyOnce8 = __policyCond8 ? 1 : 0; __policyOnce8-- > 0;) {
+    if ((relayBaseUrl)) {
     const fetchFn = input.fetchImpl ?? globalThis.fetch.bind(globalThis);
     const relayProbe = await probeHttpUrl(`${relayBaseUrl}/updates/latest.json`, fetchFn, 4000);
     relayCheck = makeDiagnosticCheck(
@@ -553,9 +543,7 @@ export async function runWebRtcSelfTestProbes(input: WebRtcSelfTestInput): Promi
       relayProbe.ok ? `HTTP ${relayProbe.status} (${relayProbe.rttMs}ms)` : relayProbe.error || '连接失败',
       relayProbe.rttMs,
     );
-  } for (let __policyElse8 = __policyCond8 ? 0 : 1; __policyElse8-- > 0;) {
-    relayCheck = makeDiagnosticCheck('relay-https', 'server', 'Relay HTTPS 信令', 'warn', false, '未配置 Relay 地址');
-  } }
+  } else relayCheck = makeDiagnosticCheck('relay-https', 'server', 'Relay HTTPS 信令', 'warn', false, '未配置 Relay 地址');
   const channelProbe = await runWebRtcChannelProbes(input);
   return [relayCheck!, ...channelProbe.checks];
 }
@@ -569,69 +557,61 @@ export async function runFourLayerNetworkDiagnostics(
   const daemonCandidates: DiagnosticDaemonCandidate[] = (() => {
     const seen = new Set<string>();
     const list: DiagnosticDaemonCandidate[] = [];
-    __policyT1: for (const item of input.daemonCandidates ?? []) {
+    flowLabel1: for (const item of input.daemonCandidates ?? []) {
       const normalized = normalizeDiagnosticBaseUrl(item.url);
-      for (let __policyOnce9 = (!normalized || seen.has(normalized)) ? 1 : 0; __policyOnce9-- > 0;) { continue __policyT1; }
+      if ((!normalized || seen.has(normalized))) { continue flowLabel1; }
       seen.add(normalized);
       list.push({ id: item.id, label: item.label, url: normalized });
     }
-    ((daemonBaseUrl && !seen.has(daemonBaseUrl)) ? (() => {
+        if ((daemonBaseUrl && !seen.has(daemonBaseUrl))) {
       seen.add(daemonBaseUrl);
       list.push({ id: 'daemon-http', label: '目标 Daemon 服务连接', url: daemonBaseUrl });
-    })() : undefined);
+    }
     return list;
   })();
   const checks: DiagnosticCheckItem[] = [];
 
   // Layer 1: DNS
   const dnsTargets: Array<{ id: string; label: string; url: string }> = [];
-  ((relayBaseUrl) ? (() => {
-    dnsTargets.push({ id: 'dns-relay', label: 'Relay 域名解析', url: relayBaseUrl });
-  })() : undefined);
-  for (const candidate of daemonCandidates) {
-    dnsTargets.push({ id: `dns-${candidate.id}`, label: `主机解析 (${candidate.label})`, url: candidate.url });
-  }
-  for (const __policyCond2 of [(dnsTargets.length === 0)]) { for (let __policyOnce2 = __policyCond2 ? 1 : 0; __policyOnce2-- > 0;) {
-    checks.push(makeDiagnosticCheck('dns-unconfigured', 'dns', '域名解析', 'warn', false, '未配置 Relay 或目标主机地址'));
-  } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {
-    __policyT2: for (const target of dnsTargets) {
-      const dnsPlan = DIAGNOSTIC_DNS_TARGET_CLASSIFY_CHIPS.run(DIAGNOSTIC_DNS_TARGET_TABLE, {
-        url: target.url,
-        hasCustomDnsLookup: Boolean(input.dnsLookup),
-      });
-      for (let __policyOnce12 = (dnsPlan.mode === 'fail-invalid-url' || !dnsPlan.host) ? 1 : 0; __policyOnce12-- > 0;) {
-        checks.push(makeDiagnosticCheck(target.id, 'dns', target.label, 'fail', false, `无效地址: ${target.url}`));
-        continue __policyT2;
-      }
-      const host = dnsPlan.host!;
-      for (let __policyOnce13 = (dnsPlan.mode === 'pass-ip-literal-bypass') ? 1 : 0; __policyOnce13-- > 0;) {
-        checks.push(makeDiagnosticCheck(target.id, 'dns', target.label, 'pass', true, `IP 直连 (${host})，无需 DNS`, 0));
-        continue __policyT2;
-      }
-      for (const __policyCond14 of [(dnsPlan.mode === 'probe-via-custom-lookup' && input.dnsLookup)]) { for (let __policyOnce14 = __policyCond14 ? 1 : 0; __policyOnce14-- > 0;) {
-        const res = await input.dnsLookup!(host);
-        checks.push(makeDiagnosticCheck(
-          target.id, 'dns', target.label, res.ok ? 'pass' : 'fail', res.ok,
-          res.ok ? `${host} → ${(res.addresses ?? []).slice(0, 2).join(', ') || '已解析'}` : `${host} 解析失败: ${res.error || 'unknown'}`,
-          res.rttMs ?? null,
-        ));
-      } for (let __policyElse14 = __policyCond14 ? 0 : 1; __policyElse14-- > 0;) {
-        const probe = await probeHttpUrl(`${target.url}/health`, fetchFn, 3500);
-        const dnsLikeError = probe.error && /ENOTFOUND|NAME_NOT_RESOLVED|getaddrinfo|dns/i.test(probe.error);
-        const resolved = probe.status !== null || !dnsLikeError;
-        checks.push(makeDiagnosticCheck(
-          target.id, 'dns', target.label, resolved ? 'pass' : 'fail', resolved,
-          resolved ? `${host} 可解析 (${probe.rttMs}ms)` : `${host} 解析失败: ${probe.error}`,
-          probe.rttMs,
-        ));
-      } }
-    }
-  } }
+    if ((relayBaseUrl)) dnsTargets.push({ id: 'dns-relay', label: 'Relay 域名解析', url: relayBaseUrl });
+  for (const candidate of daemonCandidates) dnsTargets.push({ id: `dns-${candidate.id}`, label: `主机解析 (${candidate.label})`, url: candidate.url });
+    if ((dnsTargets.length === 0)) checks.push(makeDiagnosticCheck('dns-unconfigured', 'dns', '域名解析', 'warn', false, '未配置 Relay 或目标主机地址')); else flowLabel2: for (const target of dnsTargets) {
+          const dnsPlan = DIAGNOSTIC_DNS_TARGET_CLASSIFY_CHIPS.run(DIAGNOSTIC_DNS_TARGET_TABLE, {
+            url: target.url,
+            hasCustomDnsLookup: Boolean(input.dnsLookup),
+          });
+          if ((dnsPlan.mode === 'fail-invalid-url' || !dnsPlan.host)) {
+            checks.push(makeDiagnosticCheck(target.id, 'dns', target.label, 'fail', false, `无效地址: ${target.url}`));
+            continue flowLabel2;
+          }
+          const host = dnsPlan.host!;
+          if ((dnsPlan.mode === 'pass-ip-literal-bypass')) {
+            checks.push(makeDiagnosticCheck(target.id, 'dns', target.label, 'pass', true, `IP 直连 (${host})，无需 DNS`, 0));
+            continue flowLabel2;
+          }
+                    if ((dnsPlan.mode === 'probe-via-custom-lookup' && input.dnsLookup)) {
+            const res = await input.dnsLookup!(host);
+            checks.push(makeDiagnosticCheck(
+              target.id, 'dns', target.label, res.ok ? 'pass' : 'fail', res.ok,
+              res.ok ? `${host} → ${(res.addresses ?? []).slice(0, 2).join(', ') || '已解析'}` : `${host} 解析失败: ${res.error || 'unknown'}`,
+              res.rttMs ?? null,
+            ));
+          } else {
+            const probe = await probeHttpUrl(`${target.url}/health`, fetchFn, 3500);
+            const dnsLikeError = probe.error && /ENOTFOUND|NAME_NOT_RESOLVED|getaddrinfo|dns/i.test(probe.error);
+            const resolved = probe.status !== null || !dnsLikeError;
+            checks.push(makeDiagnosticCheck(
+              target.id, 'dns', target.label, resolved ? 'pass' : 'fail', resolved,
+              resolved ? `${host} 可解析 (${probe.rttMs}ms)` : `${host} 解析失败: ${probe.error}`,
+              probe.rttMs,
+            ));
+          }
+        }
 
   // Layer 2: Server Connection
   let relayHttpsOk = false;
   let relayHttpsRttMs: number | null = null;
-  for (const __policyCond15 of [(relayBaseUrl)]) { for (let __policyOnce15 = __policyCond15 ? 1 : 0; __policyOnce15-- > 0;) {
+    if ((relayBaseUrl)) {
     const relayProbe = await probeHttpUrl(`${relayBaseUrl}/updates/latest.json`, fetchFn, 4000);
     relayHttpsOk = relayProbe.ok;
     relayHttpsRttMs = relayProbe.rttMs;
@@ -640,29 +620,27 @@ export async function runFourLayerNetworkDiagnostics(
       relayProbe.ok ? `HTTP ${relayProbe.status} (${relayProbe.rttMs}ms)` : relayProbe.error || '连接失败',
       relayProbe.rttMs,
     ));
-  } for (let __policyElse15 = __policyCond15 ? 0 : 1; __policyElse15-- > 0;) {
-    checks.push(makeDiagnosticCheck('relay-https', 'server', 'Relay HTTPS 信令', 'warn', false, '未配置 Relay 地址'));
-  } }
+  } else checks.push(makeDiagnosticCheck('relay-https', 'server', 'Relay HTTPS 信令', 'warn', false, '未配置 Relay 地址'));
 
   let relayDaemonObs: RelayDaemonObservation | null = null;
   const relayToken = (input.relayAccessToken ?? '').trim();
-  for (let __policyOnce1 = (relayBaseUrl && relayToken && relayHttpsOk) ? 1 : 0; __policyOnce1-- > 0;) {
+  if ((relayBaseUrl && relayToken && relayHttpsOk)) {
     const knownHosts = daemonCandidates.map((c) => parseDiagnosticHostname(c.url) || '').filter(Boolean);
     relayDaemonObs = await queryRelayDaemonObservation({
       relayBaseUrl, relayAccessToken: relayToken, targetDaemonHostId: input.targetDaemonHostId,
       targetLabel: input.targetLabel, candidateHosts: knownHosts, fetchFn,
     });
-    for (let __policyOnce3 = (relayDaemonObs) ? 1 : 0; __policyOnce3-- > 0;) {
+    if ((relayDaemonObs)) {
       const liveRelayDaemonObs = relayDaemonObs!;
       const existingUrls = new Set(daemonCandidates.map((c) => c.url));
-      __policyT3: for (const ep of liveRelayDaemonObs.advertisedEndpoints) {
-        for (let __policyOnce16 = (!ep.host || !DIAGNOSTIC_ENDPOINT_KIND_TABLE[ep.kind]?.directHttp) ? 1 : 0; __policyOnce16-- > 0;) { continue __policyT3; }
+      flowLabel3: for (const ep of liveRelayDaemonObs.advertisedEndpoints) {
+        if ((!ep.host || !DIAGNOSTIC_ENDPOINT_KIND_TABLE[ep.kind]?.directHttp)) { continue flowLabel3; }
         const hostFmt = ep.host!.includes(':') && !ep.host!.startsWith('[') ? `[${ep.host!}]` : ep.host!;
         const epUrl = `http://${hostFmt}:${ep.port ?? 3333}`;
-        ((!existingUrls.has(epUrl)) ? (() => {
+                if ((!existingUrls.has(epUrl))) {
           existingUrls.add(epUrl);
           daemonCandidates.push({ id: `relay-ep-${ep.kind}`, label: `Daemon (${endpointKindLabel(ep.kind)})`, url: epUrl });
-        })() : undefined);
+        }
       }
       checks.push(makeDiagnosticCheck(
         'relay-to-daemon', 'server', `Relay ↔ ${liveRelayDaemonObs.label || '目标 Daemon'}`,
@@ -677,14 +655,14 @@ export async function runFourLayerNetworkDiagnostics(
 
   let reachableDaemonUrl: string | null = null;
   const directDaemonProbes: Array<{ candidate: DiagnosticDaemonCandidate; host: string; ok: boolean; rttMs: number | null; detail: string }> = [];
-  for (const __policyCond4 of [(daemonCandidates.length > 0)]) { for (let __policyOnce4 = __policyCond4 ? 1 : 0; __policyOnce4-- > 0;) {
+    if ((daemonCandidates.length > 0)) {
     const probeResults = await Promise.all(
       daemonCandidates.map(async (candidate) => ({ candidate, probe: await probeHttpUrl(`${candidate.url}/health`, fetchFn, 3500) })),
     );
     const anyReachable = probeResults.some((r) => r.probe.ok);
     for (const { candidate, probe } of probeResults) {
       const host = parseDiagnosticHostname(candidate.url) ?? candidate.url;
-      ((probe.ok && !reachableDaemonUrl) ? (() => { reachableDaemonUrl = candidate.url; })() : undefined);
+            if ((probe.ok && !reachableDaemonUrl)) reachableDaemonUrl = candidate.url;
       const detail = probe.ok
         ? `HTTP ${probe.status} (${probe.rttMs}ms · ${host})`
         : relayHttpsOk ? `直连不可达 (${host})，可经 WebRTC 打洞或 Relay 接入` : `${probe.error || '连接失败'} (${host})`;
@@ -694,9 +672,7 @@ export async function runFourLayerNetworkDiagnostics(
         probe.ok ? 'pass' : (anyReachable || relayHttpsOk) ? 'warn' : 'fail', probe.ok, detail, probe.rttMs,
       ));
     }
-  } for (let __policyElse4 = __policyCond4 ? 0 : 1; __policyElse4-- > 0;) {
-    checks.push(makeDiagnosticCheck('daemon-http', 'server', '目标 Daemon 服务连接', 'skipped', false, '当前未指定直连 Daemon 地址'));
-  } }
+  } else checks.push(makeDiagnosticCheck('daemon-http', 'server', '目标 Daemon 服务连接', 'skipped', false, '当前未指定直连 Daemon 地址'));
 
   // Layer 3: Network Channels (WebRTC LAN/Host, IPv4 STUN, IPv6 UDP, TURN Relay)
   const channelProbe = await runWebRtcChannelProbes(input);
@@ -768,7 +744,7 @@ export async function runFourLayerNetworkDiagnostics(
     },
   ];
 
-  ((relayDaemonObs) ? (() => {
+    if ((relayDaemonObs)) {
     topologyLinks.push({
       id: 'link-relay-daemon-ctrl',
       segment: 'relay-to-daemon',
@@ -780,8 +756,7 @@ export async function runFourLayerNetworkDiagnostics(
         ? `在线 · 心跳 ${relayDaemonObs.relayLastSeenAgoSec ?? 0}s 前`
         : relayDaemonObs.error || '离线',
     });
-    for (const ep of relayDaemonObs.advertisedEndpoints) {
-      topologyLinks.push({
+    for (const ep of relayDaemonObs.advertisedEndpoints) topologyLinks.push({
         id: `link-relay-ep-${ep.kind}-${ep.address}`,
         segment: 'relay-to-daemon',
         label: `Daemon 上报: ${endpointKindLabel(ep.kind)}`,
@@ -790,8 +765,7 @@ export async function runFourLayerNetworkDiagnostics(
         rttMs: null,
         detail: relayDaemonObs.relayOnline ? '已在 Relay 注册' : 'Daemon 离线',
       });
-    }
-  })() : undefined);
+  }
 
   for (const probe of directDaemonProbes) {
     const labelLower = probe.candidate.label.toLowerCase();
@@ -916,11 +890,8 @@ export async function uploadDiagnosticsReportViaRelayWs(
 const wsBase = (options.wsDevicesUrl || '').trim();
 const token = (options.accessToken || '').trim();
 const deviceId = (options.deviceId || '').trim() || `diag-${report.clientPlatform}`;
-return (!wsBase || !token) ? (() => {
-    return { ok: false, serverUrl: wsBase, error: '未登录 Relay 账号或缺少 wsDevicesUrl' };
-  })() : (typeof WebSocket === 'undefined') ? (() => {
-    return { ok: false, serverUrl: wsBase, error: '当前环境不支持 WebSocket' };
-  })() : (() => {
+if ((!wsBase || !token)) return { ok: false, serverUrl: wsBase, error: '未登录 Relay 账号或缺少 wsDevicesUrl' };
+if ((typeof WebSocket === 'undefined')) return { ok: false, serverUrl: wsBase, error: '当前环境不支持 WebSocket' };
 const sep = wsBase.includes('?') ? '&' : '?';
 const url = `${wsBase}${sep}token=${encodeURIComponent(token)}&deviceId=${encodeURIComponent(deviceId)}&deviceName=${encodeURIComponent(options.deviceName || `${report.clientPlatform}-client`)}&platform=${encodeURIComponent(report.clientPlatform)}`;
 const requestId = `diag-relay-${Date.now()}`;
@@ -929,7 +900,7 @@ return new Promise<DiagnosticsUploadResult>((resolve) => {
     let settled = false;
     let ws: WebSocket | null = null;
     const finish = (result: DiagnosticsUploadResult) => {
-return (settled) ? (() => { return; })() : (() => {
+if ((settled)) return undefined;
 settled = true;
 clearTimeout(timer);
 clearTimeout(ackTimer);
@@ -939,7 +910,7 @@ try {
         // ignore close errors
       }
 resolve(result);
-})();
+return undefined;
 };
     let ackTimer: ReturnType<typeof setTimeout> | undefined;
     const timer = setTimeout(() => {
@@ -978,13 +949,11 @@ resolve(result);
       ws.onmessage = (ev) => {
         try {
           const parsed = JSON.parse(String(ev.data)) as { type?: string; reason?: string };
-          ((parsed?.type === 'relay-error') ? (() => {
-            finish({
+                    if ((parsed?.type === 'relay-error')) finish({
               ok: false,
               serverUrl: wsBase,
               error: parsed.reason || 'Relay 拒绝诊断上报',
             });
-          })() : undefined);
         } catch {
           // ignore non-JSON frames
         }
@@ -993,9 +962,7 @@ resolve(result);
         finish({ ok: false, serverUrl: wsBase, error: 'Relay WebSocket 连接失败' });
       };
       ws.onclose = (ev) => {
-        ((!settled && ev.code !== 1000) ? (() => {
-          finish({ ok: false, serverUrl: wsBase, error: ev.reason || `Relay 连接关闭 (${ev.code})` });
-        })() : undefined);
+                if ((!settled && ev.code !== 1000)) finish({ ok: false, serverUrl: wsBase, error: ev.reason || `Relay 连接关闭 (${ev.code})` });
       };
     } catch (err) {
       finish({
@@ -1005,7 +972,6 @@ resolve(result);
       });
     }
   });
-})();
 }
 
 export async function uploadFourLayerDiagnosticsReport(
@@ -1019,19 +985,16 @@ export async function uploadFourLayerDiagnosticsReport(
     timeoutMs?: number;
   },
 ): Promise<DiagnosticsUploadResult> {
-for (let __policyOnce5 = (options.sendViaTransport) ? 1 : 0; __policyOnce5-- > 0;) {
+if ((options.sendViaTransport)) {
     try {
       const viaTransport = await options.sendViaTransport!(report);
-      for (let __policyOnce22 = (viaTransport && viaTransport.ok) ? 1 : 0; __policyOnce22-- > 0;) {
-        return viaTransport!;
-      }
+      if ((viaTransport && viaTransport.ok)) return viaTransport!;
     } catch {
       // Fall through to Relay WS / HTTP upload.
     }
   }
 const base = normalizeDiagnosticBaseUrl(options.serverBaseUrl);
-const tryHttp = async (): Promise<DiagnosticsUploadResult | null> => {
-return (!base) ? (() => { return null; })() : (async () => {
+const tryHttp = async (): Promise<DiagnosticsUploadResult | null> => (!base) ? (null) : (async () => {
 const url = `${base}/api/v1/diagnostics/report`;
 const fetchFn = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
 const ctrl = new AbortController();
@@ -1041,9 +1004,7 @@ try {
         'Content-Type': 'application/json',
       };
       const token = options.authToken?.trim();
-      ((token) ? (() => {
-        headers.Authorization = `Bearer ${token}`;
-      })() : undefined);
+            if ((token)) headers.Authorization = `Bearer ${token}`;
       const resp = await fetchFn(url, {
         method: 'POST',
         headers,
@@ -1057,14 +1018,12 @@ try {
       } catch {
         parsed = null;
       }
-      for (let __policyOnce24 = (!resp.ok) ? 1 : 0; __policyOnce24-- > 0;) {
-        return {
+      if ((!resp.ok)) return {
           ok: false,
           status: resp.status,
           serverUrl: url,
           error: parsed?.error || parsed?.message || `HTTP ${resp.status}`,
         };
-      }
       return {
         ok: true,
         id: parsed?.id,
@@ -1082,7 +1041,6 @@ try {
       clearTimeout(timer);
     }
 })();
-};
 const uploadStrategy = DIAGNOSTIC_REPORT_UPLOAD_ROUTE_CHIPS.run(DIAGNOSTIC_REPORT_UPLOAD_TABLE, {
     checks: report.checks,
     normalizedHttpBaseUrl: base,
@@ -1091,25 +1049,17 @@ const uploadStrategy = DIAGNOSTIC_REPORT_UPLOAD_ROUTE_CHIPS.run(DIAGNOSTIC_REPOR
   });
 return (uploadStrategy === 'relay-ws-first-then-http' && options.relayWs) ? (async () => {
 const relayRes = await uploadDiagnosticsReportViaRelayWs(report, options.relayWs!);
-return (relayRes.ok) ? (() => {
-      return relayRes;
-    })() : (async () => {
+return (relayRes.ok) ? (relayRes) : (async () => {
 const httpRes = await tryHttp();
 return httpRes ?? relayRes;
 })();
 })() : (uploadStrategy === 'http-first-then-relay-ws' && options.relayWs) ? (async () => {
 const httpRes = await tryHttp();
-return (httpRes?.ok) ? (() => {
-      return httpRes!;
-    })() : (async () => {
-return await uploadDiagnosticsReportViaRelayWs(report, options.relayWs!);
-})();
+return (httpRes?.ok) ? (httpRes!) : (async () => await uploadDiagnosticsReportViaRelayWs(report, options.relayWs!))();
 })() : (async () => {
-for (let __policyOnce6 = (uploadStrategy === 'http-only') ? 1 : 0; __policyOnce6-- > 0;) {
+if ((uploadStrategy === 'http-only')) {
     const httpRes = await tryHttp();
-    for (let __policyOnce25 = (httpRes) ? 1 : 0; __policyOnce25-- > 0;) {
-      return httpRes!;
-    }
+    if ((httpRes)) return httpRes!;
   }
 return {
     ok: false,
@@ -1121,13 +1071,11 @@ return {
 
 function summarizeCellsVerdict(cells: readonly PacketSizeProbeCellResult[]): PacketSizeMatrixVerdictOutcome {
 const okCells = cells.filter((c) => c.ok);
-return (okCells.length === 0) ? (() => {
-    return {
+if ((okCells.length === 0)) return ({
       kind: 'underlying-link-loss',
       label: '通道不可达',
       detail: '所有包长探测均失败或超时',
-    };
-  })() : (() => {
+    });
 const avgLoss = (list: readonly PacketSizeProbeCellResult[]) =>
     list.length > 0 ? list.reduce((s, c) => s + c.lossPct, 0) / list.length : 0;
 const maxVal = (list: readonly PacketSizeProbeCellResult[], pick: (c: PacketSizeProbeCellResult) => number) =>
@@ -1142,7 +1090,6 @@ return evaluatePacketSizeMatrixVerdict({
     jitterMs: maxVal(okCells, (c) => c.jitterMs),
     maxGapMs: maxVal(okCells, (c) => c.maxGapMs),
   });
-})();
 }
 
 async function runHttpBurstProbeCell(
@@ -1159,8 +1106,7 @@ async function runHttpBurstProbeCell(
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const resp = await fetchFn(url, { method: 'GET', cache: 'no-store', signal: ctrl.signal });
-    for (let __policyOnce26 = (!resp.ok) ? 1 : 0; __policyOnce26-- > 0;) {
-      return {
+    for (let __policyOnce26 = (!resp.ok) ? 1 : 0; __policyOnce26-- > 0;) return {
         id: profile.id, label: profile.label, tier: profile.tier,
         packetBytes: profile.packetBytes, targetKbps: profile.targetKbps,
         ok: false, sentPackets: 0, receivedPackets: 0, outOfOrderCount: 0,
@@ -1168,7 +1114,6 @@ async function runHttpBurstProbeCell(
         elapsedMs: Math.round((performance.now() - startedAt) * 10) / 10,
         error: `HTTP ${resp.status}`,
       };
-    }
     const plannedFrames = Number.parseInt(resp.headers.get('x-zterm-planned-frames') ?? '0', 10) || 0;
     const pkt = profile.packetBytes;
     let carry = new Uint8Array(0);
@@ -1190,37 +1135,35 @@ async function runHttpBurstProbeCell(
       let offset = 0;
       while (merged.byteLength - offset >= pkt) {
         const view = new DataView(merged.buffer, merged.byteOffset + offset, pkt);
-        ((view.getUint8(0) === 0x5a && view.getUint8(1) === 0x50
-          && view.getUint8(2) === 0x52 && view.getUint8(3) === 0x42) ? (() => {
-          const seq = view.getUint32(8, false);
-          const sentUs = view.getBigUint64(12, false);
-          ((lastSeq !== null && seq <= lastSeq) ? (() => { outOfOrderCount += 1; })() : undefined);
-          lastSeq = seq;
-          ((lastArrivalMs !== null && lastSentUs !== null) ? (() => {
-            const gapMs = Math.max(0, arrivalMs - lastArrivalMs);
-            ((gapMs > maxGapMs) ? (() => { maxGapMs = gapMs; })() : undefined);
-            const d = Math.abs(gapMs - Number(sentUs - lastSentUs) / 1000);
-            jitterMs += (d - jitterMs) / 16;
-          })() : undefined);
-          lastArrivalMs = arrivalMs;
-          lastSentUs = sentUs;
-          receivedPackets += 1;
-        })() : undefined);
+                if ((view.getUint8(0) === 0x5a && view.getUint8(1) === 0x50
+          && view.getUint8(2) === 0x52 && view.getUint8(3) === 0x42)) {
+        const seq = view.getUint32(8, false);
+        const sentUs = view.getBigUint64(12, false);
+        if ((lastSeq !== null && seq <= lastSeq)) { outOfOrderCount += 1; }
+        lastSeq = seq;
+                if ((lastArrivalMs !== null && lastSentUs !== null)) {
+        const gapMs = Math.max(0, arrivalMs - lastArrivalMs);
+        if ((gapMs > maxGapMs)) { maxGapMs = gapMs; }
+        const d = Math.abs(gapMs - Number(sentUs - lastSentUs) / 1000);
+        jitterMs += (d - jitterMs) / 16;
+        }
+        lastArrivalMs = arrivalMs;
+        lastSentUs = sentUs;
+        receivedPackets += 1;
+        }
         offset += pkt;
       }
       carry = merged.slice(offset);
     };
 
-    for (const __policyCond8 of [(resp.body?.getReader)]) { for (let __policyOnce8 = __policyCond8 ? 1 : 0; __policyOnce8-- > 0;) {
+        if ((resp.body?.getReader)) {
       const reader = resp.body!.getReader();
-      __policyT4: while (true) {
+      flowLabel4: while (true) {
         const { done, value } = await reader.read();
-        for (let __policyOnce29 = (done) ? 1 : 0; __policyOnce29-- > 0;) { break __policyT4; }
-        ((value) ? (() => { processChunk(value); })() : undefined);
+                if ((done)) break flowLabel4;
+        if ((value)) { processChunk(value); }
       }
-    } for (let __policyElse8 = __policyCond8 ? 0 : 1; __policyElse8-- > 0;) {
-      processChunk(new Uint8Array(await resp.arrayBuffer()));
-    } }
+    } else processChunk(new Uint8Array(await resp.arrayBuffer()));
     const elapsedMs = Math.max(1, performance.now() - startedAt);
     const sentPackets = Math.max(plannedFrames, receivedPackets);
     const lossPct = sentPackets > 0 ? ((sentPackets - receivedPackets) * 100) / sentPackets : 0;
@@ -1271,11 +1214,9 @@ export async function runThreeNodePacketSizeDebugMatrix(options: {
   const httpProfiles = fullProfiles.filter((p) => p.id === 'small-4m' || p.id === 'medium-4m' || p.id === 'large-8m');
   const paths: PacketSizeProbePathResult[] = [];
 
-  for (let __policyOnce31 = (options.relayBaseUrl) ? 1 : 0; __policyOnce31-- > 0;) {
+    if ((options.relayBaseUrl)) {
     const cells: PacketSizeProbeCellResult[] = [];
-    for (const p of httpProfiles) {
-      cells.push(await runHttpBurstProbeCell(options.relayBaseUrl!, '/api/diagnostics/probe-burst', p, fetchFn));
-    }
+    for (const p of httpProfiles) cells.push(await runHttpBurstProbeCell(options.relayBaseUrl!, '/api/diagnostics/probe-burst', p, fetchFn));
     paths.push({
       pathId: 'client-to-relay',
       label: 'Client ↔ Relay (TCP HTTP Burst)',
@@ -1284,7 +1225,7 @@ export async function runThreeNodePacketSizeDebugMatrix(options: {
     });
   }
 
-  for (let __policyOnce9 = (options.daemonBaseUrl) ? 1 : 0; __policyOnce9-- > 0;) {
+    if ((options.daemonBaseUrl)) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 15000);
     try {
@@ -1304,9 +1245,7 @@ export async function runThreeNodePacketSizeDebugMatrix(options: {
         error?: string;
         results?: Array<Partial<PacketSizeProbeCellResult> & { id?: string; packetBytes?: number; targetKbps?: number }>;
       };
-      ((!resp.ok || !data.ok) ? (() => {
-        throw new Error(data.error || `HTTP ${resp.status}`);
-      })() : undefined);
+            if ((!resp.ok || !data.ok)) throw new Error(data.error || `HTTP ${resp.status}`);
       const cells: PacketSizeProbeCellResult[] = (data.results ?? []).map((r) => {
         const meta = httpProfiles.find((p) => p.id === r.id) ?? httpProfiles[0]!;
         return {
@@ -1346,9 +1285,7 @@ export async function runThreeNodePacketSizeDebugMatrix(options: {
     }
 
     const directCells: PacketSizeProbeCellResult[] = [];
-    for (const p of httpProfiles) {
-      directCells.push(await runHttpBurstProbeCell(options.daemonBaseUrl!, '/api/v1/diagnostics/probe-burst', p, fetchFn));
-    }
+    for (const p of httpProfiles) directCells.push(await runHttpBurstProbeCell(options.daemonBaseUrl!, '/api/v1/diagnostics/probe-burst', p, fetchFn));
     paths.push({
       pathId: 'client-to-daemon-direct',
       label: 'Client ↔ Daemon 直连 (Tailscale/LAN)',
@@ -1357,8 +1294,7 @@ export async function runThreeNodePacketSizeDebugMatrix(options: {
     });
   }
 
-  for (let __policyOnce33 = (options.runWebRtcProbe) ? 1 : 0; __policyOnce33-- > 0;) {
-    for (const mode of ['auto', 'relay-only'] as const) {
+  for (let __policyOnce33 = (options.runWebRtcProbe) ? 1 : 0; __policyOnce33-- > 0;) for (const mode of ['auto', 'relay-only'] as const) {
       const label = mode === 'auto'
         ? 'WebRTC Auto (P2P/Tailscale UDP 大小包)'
         : 'WebRTC TURN (relay-only UDP 大小包)';
@@ -1383,7 +1319,6 @@ export async function runThreeNodePacketSizeDebugMatrix(options: {
         });
       }
     }
-  }
 
   return {
     generatedAt: new Date().toISOString(),
@@ -1418,7 +1353,8 @@ export function startBackgroundPathProbeScheduler(options: {
   let timer: ReturnType<typeof setInterval> | null = null;
 
   const runOnce = async (): Promise<ThreeNodeDebugProbeMatrix> => {
-return (inFlight && latest) ? (() => { return latest; })() : (async () => {
+    if ((inFlight && latest)) return latest;
+    return (async () => {
 inFlight = true;
 try {
       const matrix = await runThreeNodePacketSizeDebugMatrix({
@@ -1428,27 +1364,25 @@ try {
         profiles: lightProfiles,
       });
       latest = matrix;
-      ((!stopped) ? (() => { options.onUpdate?.(matrix); })() : undefined);
+      if ((!stopped)) { options.onUpdate?.(matrix); }
       return matrix;
     } finally {
       inFlight = false;
     }
 })();
-};
+  };
 
   timer = setInterval(() => {
-    ((!stopped && !inFlight) ? (() => {
-      void runOnce().catch(() => {});
-    })() : undefined);
+        if ((!stopped && !inFlight)) void runOnce().catch(() => {});
   }, intervalMs);
 
   return {
     stop: () => {
       stopped = true;
-      ((timer) ? (() => {
-        clearInterval(timer);
-        timer = null;
-      })() : undefined);
+            if ((timer)) {
+      clearInterval(timer);
+      timer = null;
+      }
     },
     runOnce,
     getLatest: () => latest,

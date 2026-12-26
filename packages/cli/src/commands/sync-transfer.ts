@@ -28,9 +28,7 @@ export function parseZtermUri(value: string): ZtermSyncTarget | null {
   if (!isZtermUri(trimmed)) return null;
   const rest = trimmed.slice('zterm://'.length);
   const slashIdx = rest.indexOf('/');
-  if (slashIdx <= 0) {
-    return { target: rest, remotePath: '~/Downloads/zterm' };
-  }
+  if (slashIdx <= 0) return { target: rest, remotePath: '~/Downloads/zterm' };
   const target = rest.slice(0, slashIdx).trim();
   const rawPath = rest.slice(slashIdx + 1).trim();
   if (!target) return null;
@@ -90,11 +88,7 @@ class BandwidthLimiter {
   private bytesInWindow = 0;
 
   constructor(bandwidthKbps?: number) {
-    if (bandwidthKbps && Number.isFinite(bandwidthKbps) && bandwidthKbps > 0) {
-      this.bytesPerMs = (bandwidthKbps * 1024) / 1000;
-    } else {
-      this.bytesPerMs = 0;
-    }
+    if (bandwidthKbps && Number.isFinite(bandwidthKbps) && bandwidthKbps > 0) this.bytesPerMs = (bandwidthKbps * 1024) / 1000; else this.bytesPerMs = 0;
   }
 
   async consume(bytes: number, signal?: AbortSignal): Promise<void> {
@@ -103,9 +97,7 @@ class BandwidthLimiter {
     const expectedElapsedMs = this.bytesInWindow / this.bytesPerMs;
     const actualElapsedMs = Date.now() - this.windowStartMs;
     const waitMs = Math.ceil(expectedElapsedMs - actualElapsedMs);
-    if (waitMs > 2) {
-      await sleepWithSignal(waitMs, signal);
-    }
+    if (waitMs > 2) await sleepWithSignal(waitMs, signal);
     if (Date.now() - this.windowStartMs > 2000) {
       this.windowStartMs = Date.now();
       this.bytesInWindow = 0;
@@ -114,9 +106,7 @@ class BandwidthLimiter {
 }
 
 async function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) {
-    throw new Error('AbortError');
-  }
+  if (signal?.aborted) throw new Error('AbortError');
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {
       signal?.removeEventListener('abort', onAbort);
@@ -141,9 +131,7 @@ export async function downloadFileResumable(
   options: ResumableDownloadOptions,
 ): Promise<ResumableDownloadResult> {
   if (isZtermUri(options.source)) {
-    if (!options.ztermResolver) {
-      throw new Error(`缺少 ZTerm 设备传输上下文，无法拉取：${options.source}`);
-    }
+    if (!options.ztermResolver) throw new Error(`缺少 ZTerm 设备传输上下文，无法拉取：${options.source}`);
     const { connection, remotePath } = await options.ztermResolver(options.source);
     const dl = await downloadRemoteFile({
       connection,
@@ -153,11 +141,9 @@ export async function downloadFileResumable(
       bandwidthKbps: options.bandwidthKbps,
       signal: options.signal,
     });
-    if (options.expectedSha256 && dl.sha256 !== options.expectedSha256) {
-      throw new Error(
+    if (options.expectedSha256 && dl.sha256 !== options.expectedSha256) throw new Error(
         `SHA-256 mismatch for ${options.source}: expected ${options.expectedSha256}, got ${dl.sha256}`,
       );
-    }
     const throughputKBps = Math.round(((dl.transferredBytes / 1024) / (dl.elapsedMs / 1000)) * 10) / 10;
     return {
       totalBytes: dl.bytes,
@@ -191,9 +177,7 @@ export async function downloadFileResumable(
   if (isHttpUrl(options.source)) {
     const fetchFn = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
     const baseHeaders: Record<string, string> = {};
-    if (options.authHeader) {
-      baseHeaders.Authorization = options.authHeader;
-    }
+    if (options.authHeader) baseHeaders.Authorization = options.authHeader;
 
     if (totalBytes <= 0) {
       const headResp = await fetchFn(options.source, {
@@ -224,8 +208,7 @@ export async function downloadFileResumable(
           let fullPayload = false;
           let lastError: unknown = null;
 
-          for (let attempt = 1; attempt <= maxRetries; attempt += 1) {
-            try {
+          for (let attempt = 1; attempt <= maxRetries; attempt += 1) try {
               const resp = await fetchFn(options.source, {
                 method: 'GET',
                 headers: {
@@ -248,17 +231,12 @@ export async function downloadFileResumable(
             } catch (err) {
               lastError = err;
               if (options.signal?.aborted) throw err;
-              if (attempt < maxRetries) {
-                await sleepWithSignal(Math.min(4000, 250 * 2 ** (attempt - 1)), options.signal);
-              }
+              if (attempt < maxRetries) await sleepWithSignal(Math.min(4000, 250 * 2 ** (attempt - 1)), options.signal);
             }
-          }
 
-          if (!chunkBuf) {
-            throw lastError instanceof Error
+          if (!chunkBuf) throw lastError instanceof Error
               ? lastError
               : new Error(`下载分片失败 (${offset}-${end})`);
-          }
 
           if (fullPayload) {
             await fh.truncate(0);
@@ -285,9 +263,7 @@ export async function downloadFileResumable(
         headers: baseHeaders,
         signal: options.signal,
       });
-      if (!resp.ok) {
-        throw new Error(`HTTP ${resp.status} downloading ${options.source}`);
-      }
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} downloading ${options.source}`);
       const buf = Buffer.from(await resp.arrayBuffer());
       await writeFile(options.partPath, buf);
       resumedBytes = 0;
@@ -357,9 +333,7 @@ export async function readRemoteText(
   } = {},
 ): Promise<string | null> {
   if (isZtermUri(source)) {
-    if (!options.ztermResolver) {
-      throw new Error(`缺少 ZTerm 设备传输上下文，无法读取：${source}`);
-    }
+    if (!options.ztermResolver) throw new Error(`缺少 ZTerm 设备传输上下文，无法读取：${source}`);
     const { connection, remotePath } = await options.ztermResolver(source);
     const tmpDir = await mkdtemp(join(tmpdir(), 'zterm-sync-read-'));
     try {
@@ -432,9 +406,7 @@ export async function writeTargetFileAtomic(options: {
   signal?: AbortSignal;
 }): Promise<void> {
   if (isZtermUri(options.target)) {
-    if (!options.ztermResolver) {
-      throw new Error(`缺少 ZTerm 设备传输上下文，无法写入：${options.target}`);
-    }
+    if (!options.ztermResolver) throw new Error(`缺少 ZTerm 设备传输上下文，无法写入：${options.target}`);
     const { connection, remotePath } = await options.ztermResolver(options.target);
     const remoteDir = posix.dirname(remotePath);
     const fileName = posix.basename(remotePath);
@@ -482,9 +454,7 @@ export async function writeTargetFileAtomic(options: {
       body,
       signal: options.signal,
     });
-    if (!resp.ok) {
-      throw new Error(`HTTP ${resp.status} uploading to ${options.target}`);
-    }
+    if (!resp.ok) throw new Error(`HTTP ${resp.status} uploading to ${options.target}`);
     return;
   }
 
@@ -494,9 +464,7 @@ export async function writeTargetFileAtomic(options: {
     if (options.localSourcePath) {
       const data = await readFile(options.localSourcePath);
       await writeFile(tmpTarget, data);
-    } else {
-      await writeFile(tmpTarget, options.textContent ?? '', 'utf8');
-    }
+    } else await writeFile(tmpTarget, options.textContent ?? '', 'utf8');
     await rename(tmpTarget, options.target);
   } catch (err) {
     await rm(tmpTarget, { force: true }).catch(() => {});

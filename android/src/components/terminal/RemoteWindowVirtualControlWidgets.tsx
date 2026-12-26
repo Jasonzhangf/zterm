@@ -1,4 +1,3 @@
-// @policy-table
 import {
   useEffect,
   useRef,
@@ -121,11 +120,11 @@ const tapKeyGestureRef = useRef<{
   } | null>(null);
 const handledPointerClickUntilRef = useRef<number>(0);
 useEffect(() => {
-return (!dragging && !editing) ? (() => { return; })() : (() => {
+if ((!dragging && !editing)) return undefined;
 wheelGestureRef.current = null;
 tapKeyGestureRef.current = null;
 setPressedControlId(null);
-})();
+return undefined;
 }, [dragging, editing]);
 const fireKeyActionOnTap = (
     controlId: string,
@@ -133,28 +132,22 @@ const fireKeyActionOnTap = (
     viaPointerUp: boolean,
     activateWidget = false,
   ) => {
-return (editing || dragging || isTapSuppressed(widget.id)) ? (() => { return; })() : (() => {
+if ((editing || dragging || isTapSuppressed(widget.id))) return undefined;
 const invoke = () => {
-      ((activateWidget && onActivateVirtualWidget) ? (() => {
-        onActivateVirtualWidget(widget);
-      })() : (() => { ((spec) ? (() => {
-        onPressVirtualKey(spec);
-      })() : undefined); })());
+            if ((activateWidget && onActivateVirtualWidget)) onActivateVirtualWidget(widget);
+      else if ((spec)) onPressVirtualKey(spec);
     };
-return (viaPointerUp) ? (() => {
-      handledPointerClickUntilRef.current = Date.now() + 400;
-      invoke();
-      return;
-    })() : (Date.now() < handledPointerClickUntilRef.current) ? (() => { return; })() : (() => {
+if ((viaPointerUp)) {
+handledPointerClickUntilRef.current = Date.now() + 400;
+invoke();
+return;
+}
+if ((Date.now() < handledPointerClickUntilRef.current)) return undefined;
 invoke();
 void controlId;
-})();
-})();
+return undefined;
 };
-return (widget.kind === 'virtual-mouse') ? (() => {
-return (widget.collapsed) ? (() => {
-      // Shrunk mouse ball uses short-press drag to reposition itself via wrapper, and quick tap to expand.
-      return (
+if ((widget.kind === 'virtual-mouse')) return (widget.collapsed) ? ((
         <button
           type="button"
           data-testid="virtual-mouse-collapsed-ball"
@@ -178,9 +171,7 @@ return (widget.collapsed) ? (() => {
         >
           <RemoteWindowIcon name="mouse" size={20} />
         </button>
-      );
-    })() : (() => {
-return (
+      )) : ((
       <div
         data-testid="virtual-mouse-expanded"
         style={{
@@ -242,10 +233,10 @@ return (
             data-testid="virtual-mouse-left-button"
             aria-label="虚拟鼠标左键"
             onClick={() => {
-              ((!editing && !dragging && !isTapSuppressed(widget.id)) ? (() => {
+                            if ((!editing && !dragging && !isTapSuppressed(widget.id))) {
                 onVirtualMouseActivity?.();
                 onFireMouseClick('left');
-              })() : undefined);
+              }
             }}
             style={{
               border: 'none',
@@ -266,10 +257,10 @@ return (
             data-testid="virtual-mouse-right-button"
             aria-label="虚拟鼠标右键"
             onClick={() => {
-              ((!editing && !dragging && !isTapSuppressed(widget.id)) ? (() => {
+                            if ((!editing && !dragging && !isTapSuppressed(widget.id))) {
                 onVirtualMouseActivity?.();
                 onFireMouseClick('right');
-              })() : undefined);
+              }
             }}
             style={{
               border: 'none',
@@ -303,30 +294,29 @@ return (
             data-virtual-scroll-zone="true"
             data-wheel-offset={wheelVisualOffset}
             onPointerDown={(event) => {
-return (editing || dragging) ? (() => { return; })() : (() => {
+if ((editing || dragging)) return undefined;
 onVirtualMouseActivity?.();
 wheelGestureRef.current = { pointerId: event.pointerId, lastY: event.clientY, moved: false };
-})();
+return undefined;
 }}
             onPointerMove={(event) => {
-return (editing || dragging) ? (() => { return; })() : (() => {
+if ((editing || dragging)) return undefined;
 const g = wheelGestureRef.current;
-return (!g || g.pointerId !== event.pointerId) ? (() => { return; })() : (() => {
+if ((!g || g.pointerId !== event.pointerId)) return undefined;
 const dy = event.clientY - g.lastY;
-((Math.abs(dy) > 2) ? (() => {
-                ((!g.moved) ? (() => {
-                  g.moved = true;
-                  onCancelLongPressDrag();
-                  event.currentTarget.setPointerCapture?.(event.pointerId);
-                })() : undefined);
-                g.lastY = event.clientY;
-                wheelDraggedUntilRef.current = Date.now() + 350;
-                onVirtualMouseActivity?.();
-                setWheelVisualOffset((prev) => ((prev + dy) % 8 + 8) % 8);
-                onFireMouseWheel(Math.round(dy * 8));
-              })() : undefined);
-})();
-})();
+if ((Math.abs(dy) > 2)) {
+    if ((!g.moved)) {
+    g.moved = true;
+    onCancelLongPressDrag();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  }
+  g.lastY = event.clientY;
+  wheelDraggedUntilRef.current = Date.now() + 350;
+  onVirtualMouseActivity?.();
+  setWheelVisualOffset((prev) => ((prev + dy) % 8 + 8) % 8);
+  onFireMouseWheel(Math.round(dy * 8));
+}
+return undefined;
 }}
             onPointerUp={() => { wheelGestureRef.current = null; }}
             onPointerCancel={() => { wheelGestureRef.current = null; }}
@@ -348,13 +338,11 @@ const dy = event.clientY - g.lastY;
               data-testid="virtual-mouse-wheel-up"
               aria-label="向上滚动"
               onClick={() => {
-return (editing || dragging || isTapSuppressed(widget.id) || Date.now() < wheelDraggedUntilRef.current) ? (() => {
-                  return;
-                })() : (() => {
+if ((editing || dragging || isTapSuppressed(widget.id) || Date.now() < wheelDraggedUntilRef.current)) return undefined;
 onVirtualMouseActivity?.();
 setWheelVisualOffset((prev) => ((prev - 4) % 8 + 8) % 8);
 onFireMouseWheel(-120);
-})();
+return undefined;
 }}
               style={{
                 height: 16,
@@ -393,13 +381,11 @@ onFireMouseWheel(-120);
               data-testid="virtual-mouse-wheel-down"
               aria-label="向下滚动"
               onClick={() => {
-return (editing || dragging || isTapSuppressed(widget.id) || Date.now() < wheelDraggedUntilRef.current) ? (() => {
-                  return;
-                })() : (() => {
+if ((editing || dragging || isTapSuppressed(widget.id) || Date.now() < wheelDraggedUntilRef.current)) return undefined;
 onVirtualMouseActivity?.();
 setWheelVisualOffset((prev) => (prev + 4) % 8);
 onFireMouseWheel(120);
-})();
+return undefined;
 }}
               style={{
                 height: 16,
@@ -425,10 +411,10 @@ onFireMouseWheel(120);
               event.stopPropagation();
             }}
             onClick={() => {
-              ((!editing && !dragging) ? (() => {
+                            if ((!editing && !dragging)) {
                 onVirtualMouseActivity?.();
                 onToggleMouseDragLock();
-              })() : undefined);
+              }
             }}
             style={{
               width: 30,
@@ -452,10 +438,10 @@ onFireMouseWheel(120);
         <div
           data-testid="virtual-mouse-touchpad"
           onClick={() => {
-            ((!editing && !dragging && !isTapSuppressed(widget.id)) ? (() => {
+                        if ((!editing && !dragging && !isTapSuppressed(widget.id))) {
               onVirtualMouseActivity?.();
               onFireMouseClick('left');
-            })() : undefined);
+            }
           }}
           style={{
             flex: 1,
@@ -480,7 +466,7 @@ onFireMouseWheel(120);
                 title="点按上抬/复位画面，或上下拖动微调"
                 onPointerDown={(event) => {
 event.stopPropagation();
-return (editing || dragging) ? (() => { return; })() : (() => {
+if ((editing || dragging)) return undefined;
 onVirtualMouseActivity?.();
 liftGestureRef.current = {
                     pointerId: event.pointerId,
@@ -493,52 +479,45 @@ try {
                   } catch {
                     // ignore capture errors on synthetic events
                   }
-})();
+return undefined;
 }}
                 onPointerMove={(event) => {
 event.stopPropagation();
-return (editing || dragging) ? (() => { return; })() : (() => {
+if ((editing || dragging)) return undefined;
 const g = liftGestureRef.current;
-return (!g || g.pointerId !== event.pointerId) ? (() => { return; })() : (() => {
+if ((!g || g.pointerId !== event.pointerId)) return undefined;
 const totalDy = event.clientY - g.startY;
 const stepDy = event.clientY - g.lastY;
-((!g.moved && Math.abs(totalDy) > 4) ? (() => {
-                    g.moved = true;
-                    onCancelLongPressDrag();
-                  })() : undefined);
-((g.moved && stepDy !== 0) ? (() => {
-                    g.lastY = event.clientY;
-                    liftDraggedUntilRef.current = Date.now() + 350;
-                    onVirtualMouseActivity?.();
-                    onLiftCanvasBy?.(stepDy);
-                  })() : undefined);
-})();
-})();
+if ((!g.moved && Math.abs(totalDy) > 4)) {
+  g.moved = true;
+  onCancelLongPressDrag();
+}
+if ((g.moved && stepDy !== 0)) {
+  g.lastY = event.clientY;
+  liftDraggedUntilRef.current = Date.now() + 350;
+  onVirtualMouseActivity?.();
+  onLiftCanvasBy?.(stepDy);
+}
+return undefined;
 }}
                 onPointerUp={(event) => {
                   event.stopPropagation();
                   const g = liftGestureRef.current;
                   liftGestureRef.current = null;
-                  ((g?.moved) ? (() => {
-                    onCommitCanvasLift?.();
-                  })() : undefined);
+                                    if ((g?.moved)) onCommitCanvasLift?.();
                 }}
                 onPointerCancel={(event) => {
                   event.stopPropagation();
                   const g = liftGestureRef.current;
                   liftGestureRef.current = null;
-                  ((g?.moved) ? (() => {
-                    onCommitCanvasLift?.();
-                  })() : undefined);
+                                    if ((g?.moved)) onCommitCanvasLift?.();
                 }}
                 onClick={(event) => {
 event.stopPropagation();
-return (editing || dragging || isTapSuppressed(widget.id) || Date.now() < liftDraggedUntilRef.current) ? (() => {
-                    return;
-                  })() : (() => {
+if ((editing || dragging || isTapSuppressed(widget.id) || Date.now() < liftDraggedUntilRef.current)) return undefined;
 onVirtualMouseActivity?.();
 onToggleCanvasLift?.();
-})();
+return undefined;
 }}
                 style={{
                   height: 22,
@@ -574,9 +553,7 @@ onToggleCanvasLift?.();
             }}
             onClick={(event) => {
               event.stopPropagation();
-              ((!editing && !dragging && !isTapSuppressed(widget.id)) ? (() => {
-                onToggleCollapsed(widget.id);
-              })() : undefined);
+                            if ((!editing && !dragging && !isTapSuppressed(widget.id))) onToggleCollapsed(widget.id);
             }}
             style={miniPillStyle}
             title="收起为悬浮球（短按可拖动）"
@@ -594,9 +571,7 @@ onToggleCanvasLift?.();
             }}
             onClick={(event) => {
               event.stopPropagation();
-              ((!dragging && !isTapSuppressed(widget.id)) ? (() => {
-                onToggleEditor();
-              })() : undefined);
+                            if ((!dragging && !isTapSuppressed(widget.id))) onToggleEditor();
             }}
             style={editing ? { ...miniPillStyle, background: 'var(--zterm-settings-accent, #60a5fa)', color: 'var(--zterm-settings-accent-text, #0f172a)', border: 'none' } : miniPillStyle}
             title={editing ? '关闭编辑' : '开启编辑'}
@@ -606,33 +581,29 @@ onToggleCanvasLift?.();
           </div>
         </div>
       </div>
-    );
-})();
-})() : (widget.kind === 'virtual-wheel') ? (() => {
-    return (
-      <div
+    ));
+if ((widget.kind === 'virtual-wheel')) return <div
         data-testid={`virtual-wheel-${widget.id}`}
         onPointerDown={(event) => {
-return (editing || dragging) ? (() => { return; })() : (() => {
+if ((editing || dragging)) return undefined;
 wheelGestureRef.current = { pointerId: event.pointerId, lastY: event.clientY, moved: false };
-})();
+return undefined;
 }}
         onPointerMove={(event) => {
-return (editing || dragging) ? (() => { return; })() : (() => {
+if ((editing || dragging)) return undefined;
 const g = wheelGestureRef.current;
-return (!g || g.pointerId !== event.pointerId) ? (() => { return; })() : (() => {
+if ((!g || g.pointerId !== event.pointerId)) return undefined;
 const dy = event.clientY - g.lastY;
-((Math.abs(dy) > 2) ? (() => {
-            ((!g.moved) ? (() => {
-              g.moved = true;
-              onCancelLongPressDrag();
-              event.currentTarget.setPointerCapture?.(event.pointerId);
-            })() : undefined);
-            g.lastY = event.clientY;
-            onFireMouseWheel(Math.round(dy * 4));
-          })() : undefined);
-})();
-})();
+if ((Math.abs(dy) > 2)) {
+    if ((!g.moved)) {
+    g.moved = true;
+    onCancelLongPressDrag();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  }
+  g.lastY = event.clientY;
+  onFireMouseWheel(Math.round(dy * 4));
+}
+return undefined;
 }}
         onPointerUp={() => { wheelGestureRef.current = null; }}
         onPointerCancel={() => { wheelGestureRef.current = null; }}
@@ -654,9 +625,7 @@ const dy = event.clientY - g.lastY;
           type="button"
           aria-label="滑轮上滚"
           onClick={() => {
-            ((!editing && !dragging && !isTapSuppressed(widget.id)) ? (() => {
-              onFireMouseWheel(-120);
-            })() : undefined);
+                        if ((!editing && !dragging && !isTapSuppressed(widget.id))) onFireMouseWheel(-120);
           }}
           style={{ border: 'none', background: 'transparent', color: 'inherit', fontSize: 12, cursor: 'pointer', padding: '2px 8px' }}
         >
@@ -671,19 +640,14 @@ const dy = event.clientY - g.lastY;
           type="button"
           aria-label="滑轮下滚"
           onClick={() => {
-            ((!editing && !dragging && !isTapSuppressed(widget.id)) ? (() => {
-              onFireMouseWheel(120);
-            })() : undefined);
+                        if ((!editing && !dragging && !isTapSuppressed(widget.id))) onFireMouseWheel(120);
           }}
           style={{ border: 'none', background: 'transparent', color: 'inherit', fontSize: 12, cursor: 'pointer', padding: '2px 8px' }}
         >
           ▼
         </button>
-      </div>
-    );
-  })() : (widget.kind === 'virtual-dpad') ? (() => {
-    return (
-      <div
+      </div>;
+if ((widget.kind === 'virtual-dpad')) return <div
         data-testid={`virtual-dpad-${widget.id}`}
         style={{
           width: 128,
@@ -703,7 +667,7 @@ const dy = event.clientY - g.lastY;
               type="button"
               aria-label={btn.dir}
               onPointerDown={(event) => {
-return (editing || dragging) ? (() => { return; })() : (() => {
+if ((editing || dragging)) return undefined;
 tapKeyGestureRef.current = {
                   pointerId: event.pointerId,
                   controlId: btn.dir,
@@ -712,24 +676,22 @@ tapKeyGestureRef.current = {
                   spec,
                 };
 setPressedControlId(btn.dir);
-})();
+return undefined;
 }}
               onPointerMove={(event) => {
 const g = tapKeyGestureRef.current;
-return (!g || g.pointerId !== event.pointerId) ? (() => { return; })() : (() => {
-((Math.hypot(event.clientX - g.startX, event.clientY - g.startY) > 8) ? (() => {
-                  tapKeyGestureRef.current = null;
-                  setPressedControlId(null);
-                })() : undefined);
-})();
+if ((!g || g.pointerId !== event.pointerId)) return undefined;
+if ((Math.hypot(event.clientX - g.startX, event.clientY - g.startY) > 8)) {
+  tapKeyGestureRef.current = null;
+  setPressedControlId(null);
+}
+return undefined;
 }}
               onPointerUp={(event) => {
                 const g = tapKeyGestureRef.current;
                 tapKeyGestureRef.current = null;
                 setPressedControlId(null);
-                ((g && g.pointerId === event.pointerId && g.controlId === btn.dir) ? (() => {
-                  fireKeyActionOnTap(btn.dir, spec, true);
-                })() : undefined);
+                                if ((g && g.pointerId === event.pointerId && g.controlId === btn.dir)) fireKeyActionOnTap(btn.dir, spec, true);
               }}
               onPointerCancel={() => { tapKeyGestureRef.current = null; setPressedControlId(null); }}
               onClick={() => fireKeyActionOnTap(btn.dir, spec, false)}
@@ -755,7 +717,7 @@ return (!g || g.pointerId !== event.pointerId) ? (() => { return; })() : (() => 
           type="button"
           aria-label="Enter"
           onPointerDown={(event) => {
-return (editing || dragging) ? (() => { return; })() : (() => {
+if ((editing || dragging)) return undefined;
 tapKeyGestureRef.current = {
               pointerId: event.pointerId,
               controlId: 'Enter',
@@ -764,15 +726,13 @@ tapKeyGestureRef.current = {
               spec: { key: 'Enter', code: 'Enter' },
             };
 setPressedControlId('Enter');
-})();
+return undefined;
 }}
           onPointerUp={(event) => {
             const g = tapKeyGestureRef.current;
             tapKeyGestureRef.current = null;
             setPressedControlId(null);
-            ((g && g.pointerId === event.pointerId && g.controlId === 'Enter' && g.spec) ? (() => {
-              fireKeyActionOnTap('Enter', g.spec, true);
-            })() : undefined);
+                        if ((g && g.pointerId === event.pointerId && g.controlId === 'Enter' && g.spec)) fireKeyActionOnTap('Enter', g.spec, true);
           }}
           onPointerCancel={() => { tapKeyGestureRef.current = null; setPressedControlId(null); }}
           onClick={() => fireKeyActionOnTap('Enter', { key: 'Enter', code: 'Enter' }, false)}
@@ -796,38 +756,35 @@ setPressedControlId('Enter');
         >
           OK
         </button>
-      </div>
-    );
-  })() : (widget.kind === 'mouse-left' || widget.kind === 'mouse-right' || widget.kind === 'mouse-middle') ? (() => {
-    const entry = MOUSE_BUTTON_LABEL[widget.kind];
-    return (
-      <button
-        type="button"
-        aria-label={widget.label}
-        onClick={() => {
-          ((!editing && !dragging && !isTapSuppressed(widget.id)) ? (() => {
-            onFireMouseClick(entry.button);
-          })() : undefined);
-        }}
-        style={{
-          width: 46,
-          height: 46,
-          borderRadius: 999,
-          ...shellGlass,
-          fontSize: 11,
-          fontWeight: 600,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          cursor: 'pointer',
-          padding: 4,
-          touchAction: 'none',
-        }}
-      >
-        {entry.label}
-      </button>
-    );
-  })() : (() => {
+      </div>;
+if ((widget.kind === 'mouse-left' || widget.kind === 'mouse-right' || widget.kind === 'mouse-middle')) {
+const entry = MOUSE_BUTTON_LABEL[widget.kind];
+return (
+  <button
+    type="button"
+    aria-label={widget.label}
+    onClick={() => {
+            if ((!editing && !dragging && !isTapSuppressed(widget.id))) onFireMouseClick(entry.button);
+    }}
+    style={{
+      width: 46,
+      height: 46,
+      borderRadius: 999,
+      ...shellGlass,
+      fontSize: 11,
+      fontWeight: 600,
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      cursor: 'pointer',
+      padding: 4,
+      touchAction: 'none',
+    }}
+  >
+    {entry.label}
+  </button>
+);
+}
 const tapAction = resolveVirtualControlTapAction(widget);
 const canActivate = tapAction !== 'none';
 const mod = tapAction === 'latched-modifier' ? resolveVirtualControlModifier(widget.keySpec) : null;
@@ -841,7 +798,7 @@ return (
       aria-pressed={mod ? active : undefined}
       title={actionSummary || undefined}
       onPointerDown={(event) => {
-return (editing || dragging || !canActivate) ? (() => { return; })() : (() => {
+if ((editing || dragging || !canActivate)) return undefined;
 tapKeyGestureRef.current = {
           pointerId: event.pointerId,
           controlId: widget.id,
@@ -851,30 +808,26 @@ tapKeyGestureRef.current = {
           activateWidget: true,
         };
 setPressedControlId(widget.id);
-})();
+return undefined;
 }}
       onPointerMove={(event) => {
 const g = tapKeyGestureRef.current;
-return (!g || g.pointerId !== event.pointerId) ? (() => { return; })() : (() => {
-((Math.hypot(event.clientX - g.startX, event.clientY - g.startY) > 8) ? (() => {
-          tapKeyGestureRef.current = null;
-          setPressedControlId(null);
-        })() : undefined);
-})();
+if ((!g || g.pointerId !== event.pointerId)) return undefined;
+if ((Math.hypot(event.clientX - g.startX, event.clientY - g.startY) > 8)) {
+  tapKeyGestureRef.current = null;
+  setPressedControlId(null);
+}
+return undefined;
 }}
       onPointerUp={(event) => {
         const g = tapKeyGestureRef.current;
         tapKeyGestureRef.current = null;
         setPressedControlId(null);
-        ((g && g.pointerId === event.pointerId && g.controlId === widget.id) ? (() => {
-          fireKeyActionOnTap(widget.id, g.spec, true, Boolean(g.activateWidget));
-        })() : undefined);
+                if ((g && g.pointerId === event.pointerId && g.controlId === widget.id)) fireKeyActionOnTap(widget.id, g.spec, true, Boolean(g.activateWidget));
       }}
       onPointerCancel={() => { tapKeyGestureRef.current = null; setPressedControlId(null); }}
       onClick={() => {
-        ((canActivate) ? (() => {
-          fireKeyActionOnTap(widget.id, widget.keySpec, false, true);
-        })() : undefined);
+                if ((canActivate)) fireKeyActionOnTap(widget.id, widget.keySpec, false, true);
       }}
       style={{
         minWidth: 44,
@@ -903,7 +856,6 @@ return (!g || g.pointerId !== event.pointerId) ? (() => { return; })() : (() => 
       {widget.label}
     </button>
   );
-})();
 }
 
 const miniPillStyle: CSSProperties = {

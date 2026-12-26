@@ -1,4 +1,3 @@
-// @policy-table
 import type { PluginUiSlot, PluginUiSlotId, PluginUiSlotProvider } from './plugin-ui-slot';
 
 interface PluginUiSlotRecord {
@@ -14,9 +13,7 @@ export class PluginUiSlotRegistry implements PluginUiSlotProvider {
     render: (props: Readonly<TProps>) => unknown,
     removable: boolean,
   ): void {
-return (this.slots.has(slotId)) ? (() => {
-      throw new Error(`duplicate ui slot provider: ${slotId}`);
-    })() : (() => {
+if ((this.slots.has(slotId))) throw new Error(`duplicate ui slot provider: ${slotId}`);
 this.slots.set(slotId, {
       slot: {
         slotId,
@@ -24,16 +21,13 @@ this.slots.set(slotId, {
       },
       removable,
     });
-})();
+return undefined;
 }
 
   resolveUiSlot<TProps>(slotId: PluginUiSlotId): PluginUiSlot<TProps> {
 const record = this.slots.get(slotId);
-return (!record) ? (() => {
-      throw new Error(`unavailable ui slot: ${slotId}`);
-    })() : (() => {
+if ((!record)) throw new Error(`unavailable ui slot: ${slotId}`);
 return record.slot as PluginUiSlot<TProps>;
-})();
 }
 
   hasUiSlot(slotId: PluginUiSlotId): boolean {
@@ -42,12 +36,9 @@ return record.slot as PluginUiSlot<TProps>;
 
   removeUiSlot(slotId: PluginUiSlotId): void {
 const record = this.slots.get(slotId);
-return (!record) ? (() => {
-      throw new Error(`unknown ui slot provider: ${slotId}`);
-    })() : (!record.removable) ? (() => {
-      throw new Error(`non-removable ui slot provider: ${slotId}`);
-    })() : (() => {
+if ((!record)) throw new Error(`unknown ui slot provider: ${slotId}`);
+if ((!record.removable)) throw new Error(`non-removable ui slot provider: ${slotId}`);
 this.slots.delete(slotId);
-})();
+return undefined;
 }
 }

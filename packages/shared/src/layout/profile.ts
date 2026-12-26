@@ -1,4 +1,3 @@
-// @policy-table
 export type LayoutProfile = 'phone-single' | 'wide-2col' | 'wide-3col';
 
 export interface LayoutProfileInput {
@@ -12,13 +11,7 @@ export interface LayoutResolution {
 }
 
 export function resolveLayoutProfile({ width }: LayoutProfileInput): LayoutResolution {
-return (width >= 1680) ? (() => {
-    return { profile: 'wide-3col', columns: 3 };
-  })() : (width >= 1040) ? (() => {
-    return { profile: 'wide-2col', columns: 2 };
-  })() : (() => {
-return { profile: 'phone-single', columns: 1 };
-})();
+return (width >= 1680) ? ({ profile: 'wide-3col', columns: 3 }) : (width >= 1040) ? ({ profile: 'wide-2col', columns: 2 }) : ({ profile: 'phone-single', columns: 1 });
 }
 
 export function clampVisibleColumns(requestedColumns: number, slotCount: number) {

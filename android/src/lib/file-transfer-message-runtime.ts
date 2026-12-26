@@ -1,4 +1,3 @@
-// @policy-table
 import type {
   FileDownloadChunkPayload,
   FileDownloadCompletePayload,
@@ -79,13 +78,11 @@ export function createFileTransferMessageRuntime(input: FileTransferMessageRunti
   const listeners = new Set<(msg: FileTransferMessage) => void>();
 
   const notify = (msg: FileTransferMessage, phase: string) => {
-    for (const listener of listeners) {
-      try {
+    for (const listener of listeners) try {
         listener(msg);
       } catch (error) {
         input.onListenerError?.(phase, error);
       }
-    }
   };
 
   return {
@@ -100,13 +97,10 @@ export function createFileTransferMessageRuntime(input: FileTransferMessageRunti
 const spec = FILE_TRANSFER_DISPATCH_TABLE[msg.type] as
         | FileTransferDispatchSpec<FileTransferMessageType>
         | undefined;
-return (!spec) ? (() => {
-        return false;
-      })() : (() => {
+if ((!spec)) return false;
 spec.forward?.(input, msg as never);
 notify(msg, spec.phase);
 return true;
-})();
 },
   };
 }

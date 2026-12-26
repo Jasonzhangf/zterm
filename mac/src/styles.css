@@ -3141,11 +3141,6 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
   -webkit-app-region: no-drag;
 }
 
-.mac-shell-root[data-floating="true"] {
-  padding: 0;
-  gap: 0;
-}
-
 .mac-shell-root[data-floating="true"] .mac-workspace-main {
   padding: 0;
   min-height: 0;

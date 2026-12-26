@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useMemo, useState } from 'react';
 import {
   describeScheduleRule,
@@ -45,24 +45,21 @@ function toDateTimeLocalValue(input?: string) {
 }
 
 function resolveIntervalUnit(intervalMs: number): { value: number; unit: IntervalUnit } {
-return (intervalMs % (60 * 60 * 1000) === 0) ? (() => {
-    return { value: Math.max(1, intervalMs / (60 * 60 * 1000)), unit: 'hours' };
-  })() : (intervalMs % (60 * 1000) === 0) ? (() => {
-    return { value: Math.max(1, intervalMs / (60 * 1000)), unit: 'minutes' };
-  })() : (() => {
-return { value: Math.max(1, intervalMs / 1000), unit: 'seconds' };
-})();
+  const hourMs = 60 * 60 * 1000;
+  const minuteMs = 60 * 1000;
+  if (intervalMs % hourMs === 0) return { value: Math.max(1, intervalMs / hourMs), unit: 'hours' };
+  if (intervalMs % minuteMs === 0) return { value: Math.max(1, intervalMs / minuteMs), unit: 'minutes' };
+  return { value: Math.max(1, intervalMs / 1000), unit: 'seconds' };
 }
 
 function intervalToMs(value: number, unit: IntervalUnit) {
-const safeValue = Math.max(1, Math.floor(value || 1));
-return (unit === 'hours') ? (() => {
-    return safeValue * 60 * 60 * 1000;
-  })() : (unit === 'minutes') ? (() => {
-    return safeValue * 60 * 1000;
-  })() : (() => {
-return safeValue * 1000;
-})();
+  const safeValue = Math.max(1, Math.floor(value || 1));
+  return safeValue * (unit === 'hours' ? 60 * 60 * 1000 : unit === 'minutes' ? 60 * 1000 : 1000);
+}
+
+function toIsoDateTimeOrNull(value: string): string | null {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
 function createDefaultDraft(sessionName: string, seededText = ''): ScheduleJobDraft {
@@ -130,16 +127,13 @@ const [intervalValue, setIntervalValue] = useState(30);
 const [intervalUnit, setIntervalUnit] = useState<IntervalUnit>('minutes');
 const [validationError, setValidationError] = useState('');
 useEffect(() => {
-return (!open) ? (() => {
-      return;
-    })() : (() => {
-setEditingJobId(null);
-setDraft(createDefaultDraft(sessionName, composerSeedText));
-setIntervalValue(30);
-setIntervalUnit('minutes');
-setValidationError('');
-})();
-}, [open, sessionName, composerSeedNonce, composerSeedText]);
+    if (!open) return;
+    setEditingJobId(null);
+    setDraft(createDefaultDraft(sessionName, composerSeedText));
+    setIntervalValue(30);
+    setIntervalUnit('minutes');
+    setValidationError('');
+  }, [open, sessionName, composerSeedNonce, composerSeedText]);
 const editingJob = useMemo(
     () => scheduleState.jobs.find((job) => job.id === editingJobId) || null,
     [editingJobId, scheduleState.jobs],
@@ -149,21 +143,20 @@ const startEditing = (job?: ScheduleJob) => {
     const nextDraft = job ? createDraftFromJob(job) : createDefaultDraft(sessionName, composerSeedText);
     setDraft(nextDraft);
     setEditingJobId(job?.id || null);
-    ((nextDraft.rule.kind === 'interval') ? (() => {
+    if (nextDraft.rule.kind === 'interval') {
       const normalized = resolveIntervalUnit(nextDraft.rule.intervalMs);
       setIntervalValue(normalized.value);
       setIntervalUnit(normalized.unit);
-    })() : undefined);
+    }
   };
 const submitDraft = () => {
-return (!draft.payload.text.trim()) ? (() => {
+    if (!draft.payload.text.trim()) {
       setValidationError('先填写要发送的文本。');
       return;
-    })() : (busy) ? (() => {
-      return;
-    })() : (() => {
-setValidationError('');
-const nextDraft: ScheduleJobDraft = {
+    }
+    if (busy) return;
+    setValidationError('');
+    const nextDraft: ScheduleJobDraft = {
       ...draft,
       targetSessionName: sessionName,
       label: draft.label?.trim() || sessionName,
@@ -186,15 +179,49 @@ const nextDraft: ScheduleJobDraft = {
         endAt: typeof draft.execution?.endAt === 'string' ? draft.execution.endAt : '',
       },
     };
-onSave(nextDraft);
-setEditingJobId(null);
-setDraft(createDefaultDraft(sessionName, composerSeedText));
-})();
-};
-return (!open) ? (() => {
-    return null;
-  })() : (() => {
-return (
+    onSave(nextDraft);
+    setEditingJobId(null);
+    setDraft(createDefaultDraft(sessionName, composerSeedText));
+  };
+  if (!open) return null;
+
+  const renderExecutionFields = () => (
+    <>
+      <label style={{ ...fieldStyle, gridColumn: '1 / -1' }}>
+        <span>终止时间</span>
+        <AmbientInput
+          type="datetime-local"
+          value={draft.execution?.endAt ? toDateTimeLocalValue(draft.execution.endAt) : ''}
+          onChange={(event) => setDraft((current) => ({
+            ...current,
+            execution: {
+              ...current.execution,
+              endAt: toIsoDateTimeOrNull(event.target.value) ?? '',
+            },
+          }))}
+          style={inputStyle}
+        />
+      </label>
+      <label style={{ ...fieldStyle, gridColumn: '1 / -1' }}>
+        <span>次数上限（0 = 无限次）</span>
+        <AmbientInput
+          type="number"
+          min={0}
+          value={draft.execution?.maxRuns ?? 3}
+          onChange={(event) => setDraft((current) => ({
+            ...current,
+            execution: {
+              ...current.execution,
+              maxRuns: Math.max(0, Number.parseInt(event.target.value || '0', 10) || 0),
+            },
+          }))}
+          style={inputStyle}
+        />
+      </label>
+    </>
+  );
+
+  return (
     <div
       style={{
         position: 'fixed',
@@ -439,20 +466,11 @@ return (
                 <AmbientInput
                   type="datetime-local"
                   value={toDateTimeLocalValue(draft.rule.startAt)}
-                  onChange={(event) => setDraft((current) => ({
-                    ...current,
-                    rule: current.rule.kind === 'interval'
-                      ? (() => {
-                          const nextDate = new Date(event.target.value);
-                          return Number.isNaN(nextDate.getTime())
-                            ? current.rule
-                            : {
-                                ...current.rule,
-                                startAt: nextDate.toISOString(),
-                              };
-                        })()
-                      : current.rule,
-                  }))}
+                  onChange={(event) => setDraft((current) => {
+                    const nextStartAt = toIsoDateTimeOrNull(event.target.value);
+                    if (!nextStartAt || current.rule.kind !== 'interval') return current;
+                    return { ...current, rule: { ...current.rule, startAt: nextStartAt } };
+                  })}
                   style={inputStyle}
                 />
               </label>
@@ -472,42 +490,7 @@ return (
                 />
                 创建后立即触发一次
               </label>
-              <label style={{ ...fieldStyle, gridColumn: '1 / -1' }}>
-                <span>终止时间</span>
-                <AmbientInput
-                  type="datetime-local"
-                  value={draft.execution?.endAt ? toDateTimeLocalValue(draft.execution.endAt) : ''}
-                  onChange={(event) => setDraft((current) => ({
-                    ...current,
-                    execution: {
-                      ...current.execution,
-                      endAt: event.target.value
-                        ? (() => {
-                            const nextDate = new Date(event.target.value);
-                            return Number.isNaN(nextDate.getTime()) ? '' : nextDate.toISOString();
-                          })()
-                        : '',
-                    },
-                  }))}
-                  style={inputStyle}
-                />
-              </label>
-              <label style={{ ...fieldStyle, gridColumn: '1 / -1' }}>
-                <span>次数上限（0 = 无限次）</span>
-                <AmbientInput
-                  type="number"
-                  min={0}
-                  value={draft.execution?.maxRuns ?? 3}
-                  onChange={(event) => setDraft((current) => ({
-                    ...current,
-                    execution: {
-                      ...current.execution,
-                      maxRuns: Math.max(0, Number.parseInt(event.target.value || '0', 10) || 0),
-                    },
-                  }))}
-                  style={inputStyle}
-                />
-              </label>
+              {renderExecutionFields()}
             </div>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginTop: '12px' }}>
@@ -585,22 +568,13 @@ return (
                         key={label}
                         type="button"
                         onClick={() => setDraft((current) => {
-return (current.rule.kind !== 'alarm') ? (() => {
-                            return current;
-                          })() : (() => {
-const currentWeekdays = Array.isArray(current.rule.weekdays) ? current.rule.weekdays : [];
-const nextWeekdays = currentWeekdays.includes(index)
+                          if (current.rule.kind !== 'alarm') return current;
+                          const currentWeekdays = Array.isArray(current.rule.weekdays) ? current.rule.weekdays : [];
+                          const nextWeekdays = currentWeekdays.includes(index)
                             ? currentWeekdays.filter((day) => day !== index)
                             : [...currentWeekdays, index].sort((left, right) => left - right);
-return {
-                            ...current,
-                            rule: {
-                              ...current.rule,
-                              weekdays: nextWeekdays,
-                            },
-                          };
-})();
-})}
+                          return { ...current, rule: { ...current.rule, weekdays: nextWeekdays } };
+                        })}
                         style={{
                           ...ghostButtonStyle,
                           background: selected
@@ -618,42 +592,7 @@ return {
                   })}
                 </div>
               ) : null}
-              <label style={{ ...fieldStyle, gridColumn: '1 / -1' }}>
-                <span>终止时间</span>
-                <AmbientInput
-                  type="datetime-local"
-                  value={draft.execution?.endAt ? toDateTimeLocalValue(draft.execution.endAt) : ''}
-                  onChange={(event) => setDraft((current) => ({
-                    ...current,
-                    execution: {
-                      ...current.execution,
-                      endAt: event.target.value
-                        ? (() => {
-                            const nextDate = new Date(event.target.value);
-                            return Number.isNaN(nextDate.getTime()) ? '' : nextDate.toISOString();
-                          })()
-                        : '',
-                    },
-                  }))}
-                  style={inputStyle}
-                />
-              </label>
-              <label style={{ ...fieldStyle, gridColumn: '1 / -1' }}>
-                <span>次数上限（0 = 无限次）</span>
-                <AmbientInput
-                  type="number"
-                  min={0}
-                  value={draft.execution?.maxRuns ?? 3}
-                  onChange={(event) => setDraft((current) => ({
-                    ...current,
-                    execution: {
-                      ...current.execution,
-                      maxRuns: Math.max(0, Number.parseInt(event.target.value || '0', 10) || 0),
-                    },
-                  }))}
-                  style={inputStyle}
-                />
-              </label>
+              {renderExecutionFields()}
             </div>
           )}
 
@@ -669,7 +608,6 @@ return {
       </div>
     </div>
   );
-})();
 }
 
 const fieldStyle = {

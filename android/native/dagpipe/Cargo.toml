@@ -15,6 +15,7 @@ android-jni = ["dep:jni"]
 
 [dependencies]
 pipeline_runtime = { path = "vendor/pipeline_runtime" }
+zterm-chip-wrapper = { path = "../../../rust/crates/zterm-chip-wrapper" }
 appsdk-chip-compiler = { path = "vendor/pipeline_runtime/src/chip-compiler" }
 serde_json = "1"
 napi = { version = "2", features = ["napi8"], optional = true }

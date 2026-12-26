@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useRef } from 'react';
 import type { RemoteWindowInputEventPayload, RemoteWindowStreamTargetManifest } from '../../lib/types';
 import {
@@ -20,19 +19,17 @@ interface OverlayInput {
 export function useRemoteWindowOverlayInput({ sessionId, streamId, target, layoutGeneration, sendInput, onDebug }: OverlayInput) {
   const desktopCandidateTapRef = useRef<((x: number, y: number) => void) | null>(null);
   const dispatchRemoteWindowInputEvents = useCallback((events: RemoteWindowInputEventPayload['event'][]) => {
-return (!sessionId || !streamId || !target) ? (() => { return false; })() : (() => {
-for (let __policyOnce1 = (desktopCandidateTapRef.current && isDesktopDisplayTarget(target)) ? 1 : 0; __policyOnce1-- > 0;) {
-      __policyT1: for (const event of events) {
-        for (let __policyOnce1 = (event.kind !== 'pointer' || (event.phase !== 'down' && event.phase !== 'up')) ? 1 : 0; __policyOnce1-- > 0;) { continue __policyT1; }
+if ((!sessionId || !streamId || !target)) return false;
+if ((desktopCandidateTapRef.current && isDesktopDisplayTarget(target))) __policyT1: for (const event of events) {
+        if ((event.kind !== 'pointer' || (event.phase !== 'down' && event.phase !== 'up'))) { continue __policyT1; }
         const pointerEvent = event as Extract<typeof event, { kind: 'pointer' }>;
         const x = pointerEvent.normalizedX ?? pointerEvent.x;
         const y = pointerEvent.normalizedY ?? pointerEvent.y;
-        for (let __policyOnce2 = (typeof x !== 'number' || typeof y !== 'number') ? 1 : 0; __policyOnce2-- > 0;) { continue __policyT1; }
+        if ((typeof x !== 'number' || typeof y !== 'number')) { continue __policyT1; }
         desktopCandidateTapRef.current!(x, y);
         break __policyT1;
       }
-    }
-return (!sendInput) ? (() => { return false; })() : (() => {
+if ((!sendInput)) return false;
 try {
       const result = dispatchRemoteWindowTouchInputActionsRuntime({
         source: 'overlay', sessionId, streamId, target, layoutGeneration, events, sendInput, onDebug,
@@ -48,8 +45,6 @@ try {
       });
       return false;
     }
-})();
-})();
 }, [sessionId, streamId, target, layoutGeneration, sendInput, onDebug]);
   return { dispatchRemoteWindowInputEvents, desktopCandidateTapRef };
 }

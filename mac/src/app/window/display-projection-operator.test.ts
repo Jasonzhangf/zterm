@@ -4,6 +4,8 @@ import {
   applyInitialDisplayPaneLayout,
   buildMacDisplayProjectionPlan,
   computeDisplayCollapsedPillBounds,
+  computeMacHalfScreenBounds,
+  computeMacTargetAdaptiveWindowBounds,
   parseMacDisplayPaneLayoutPreset,
   recommendDisplayPaneLayout,
   resolveMacDisplayWindowAction,
@@ -135,5 +137,39 @@ describe('display-projection-operator', () => {
       nextFullScreen: false,
       fitToDisplay: true,
     });
+  });
+
+  it('computes left/right half-screen bounds and target-adaptive bounds without forcing fullscreen', () => {
+    const workArea = { x: 0, y: 25, width: 1440, height: 875 };
+    const left = computeMacHalfScreenBounds(workArea, 'left');
+    const right = computeMacHalfScreenBounds(workArea, 'right');
+    expect(left).toEqual({ x: 0, y: 25, width: 720, height: 875 });
+    expect(right).toEqual({ x: 720, y: 25, width: 720, height: 875 });
+
+    const singlePortrait = computeMacTargetAdaptiveWindowBounds({
+      workArea,
+      targetCount: 1,
+      targetAspects: [0.56],
+    });
+    expect(singlePortrait.width).toBeLessThan(workArea.width * 0.6);
+    expect(singlePortrait.height).toBeLessThanOrEqual(workArea.height);
+
+    const twoLandscape = computeMacTargetAdaptiveWindowBounds({
+      workArea,
+      targetCount: 2,
+      targetAspects: [1.6, 1.6],
+    });
+    expect(twoLandscape.width).toBeLessThanOrEqual(workArea.width);
+    expect(twoLandscape.height).toBeLessThanOrEqual(workArea.height);
+    expect(twoLandscape.width).toBeGreaterThanOrEqual(520);
+
+    const cappedSingle = computeMacTargetAdaptiveWindowBounds({
+      workArea: { x: 0, y: 25, width: 2560, height: 1415 },
+      targetCount: 1,
+      targetAspects: [960 / 720],
+      targetNaturalSizes: [{ width: 960, height: 720 }],
+    });
+    expect(cappedSingle.width).toBe(960);
+    expect(cappedSingle.height).toBe(720 + 68);
   });
 });

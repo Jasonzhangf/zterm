@@ -13,7 +13,5 @@ export {
 import type { TerminalSessionGroupLayoutMode } from '@zterm/shared';
 
 export function getTerminalSessionGroupLayoutLabel(mode: TerminalSessionGroupLayoutMode) {
-return (mode === 'horizontal') ? (() => { return '左右布局'; })() : (mode === 'vertical') ? (() => { return '上下布局'; })() : (() => {
-return '自动';
-})();
+  return mode === 'horizontal' ? '左右布局' : mode === 'vertical' ? '上下布局' : '自动';
 }

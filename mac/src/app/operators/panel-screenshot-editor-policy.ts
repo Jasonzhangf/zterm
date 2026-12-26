@@ -1,3 +1,4 @@
+import { SCREENSHOT_ANNOTATION_TOOL_RULES, SCREENSHOT_STATUS_MESSAGE_RULES } from './panel-screenshot-editor-policy.tables.generated';
 // @policy-table
 import {
   computeClipboardContentHash,
@@ -23,44 +24,6 @@ export interface ScreenshotAnnotationToolRule {
   readonly geometryKind: ScreenshotGeometryKind;
 }
 
-// @table:decisions object=PanelScreenshotAnnotationToolPolicy module=mac_panel_screenshot_editor_policy
-export const SCREENSHOT_ANNOTATION_TOOL_RULES: readonly ScreenshotAnnotationToolRule[] = Object.freeze([
-  {
-    id: 'crop',
-    label: '裁切',
-    tooltip: '拖动或调整选区边界（仅限当前面板）',
-    cursor: 'move',
-    geometryKind: 'crop',
-  },
-  {
-    id: 'arrow',
-    label: '箭头',
-    tooltip: '拖动绘制红色箭头',
-    cursor: 'crosshair',
-    geometryKind: 'vector',
-  },
-  {
-    id: 'redact-brush',
-    label: '涂抹遮挡',
-    tooltip: '自由涂抹遮挡敏感内容',
-    cursor: 'crosshair',
-    geometryKind: 'polyline',
-  },
-  {
-    id: 'redact-block',
-    label: '遮挡块',
-    tooltip: '拖动绘制马赛克遮挡块',
-    cursor: 'crosshair',
-    geometryKind: 'rect',
-  },
-  {
-    id: 'box',
-    label: '矩形框',
-    tooltip: '拖动绘制红色矩形框',
-    cursor: 'crosshair',
-    geometryKind: 'rect',
-  },
-]);
 
 export function resolveScreenshotToolRule(
   toolId: ScreenshotAnnotationToolId,
@@ -117,27 +80,6 @@ export interface ScreenshotStatusMessageRule {
   readonly message: string;
 }
 
-// @table:decisions object=PanelScreenshotStatusPolicy module=mac_panel_screenshot_editor_policy
-export const SCREENSHOT_STATUS_MESSAGE_RULES: readonly ScreenshotStatusMessageRule[] = Object.freeze([
-  { hubStatus: 'shared', localCopied: true, remoteStatus: 'none', message: '已入全局中转站并复制' },
-  { hubStatus: 'shared', localCopied: true, remoteStatus: 'synced', message: '已入全局中转站并复制（已同步远端）' },
-  { hubStatus: 'shared', localCopied: true, remoteStatus: 'failed', message: '已入全局中转站并复制（远端同步失败）' },
-  { hubStatus: 'shared', localCopied: false, remoteStatus: 'none', message: '已入全局中转站（本机剪贴板不可用）' },
-  { hubStatus: 'shared', localCopied: false, remoteStatus: 'synced', message: '已入全局中转站并同步远端（本机剪贴板不可用）' },
-  { hubStatus: 'shared', localCopied: false, remoteStatus: 'failed', message: '已入全局中转站（本机剪贴板与远端同步失败）' },
-  { hubStatus: 'unavailable', localCopied: true, remoteStatus: 'none', message: '已复制到本机剪贴板（全局中转站不可用）' },
-  { hubStatus: 'unavailable', localCopied: true, remoteStatus: 'synced', message: '已复制到本机剪贴板并同步远端（全局中转站不可用）' },
-  { hubStatus: 'unavailable', localCopied: true, remoteStatus: 'failed', message: '已复制到本机剪贴板（全局中转站不可用，远端同步失败）' },
-  { hubStatus: 'unavailable', localCopied: false, remoteStatus: 'none', message: '截图已完成，但本机剪贴板与全局中转站不可用' },
-  { hubStatus: 'unavailable', localCopied: false, remoteStatus: 'synced', message: '已同步远端（本机剪贴板与全局中转站不可用）' },
-  { hubStatus: 'unavailable', localCopied: false, remoteStatus: 'failed', message: '截图已完成，但复制与同步均失败' },
-  { hubStatus: 'failed', localCopied: true, remoteStatus: 'none', message: '已复制到本机剪贴板（全局中转站推送失败）' },
-  { hubStatus: 'failed', localCopied: true, remoteStatus: 'synced', message: '已复制到本机剪贴板并同步远端（全局中转站推送失败）' },
-  { hubStatus: 'failed', localCopied: true, remoteStatus: 'failed', message: '已复制到本机剪贴板（全局中转站与远端同步均失败）' },
-  { hubStatus: 'failed', localCopied: false, remoteStatus: 'none', message: '截图已完成，但复制与全局中转站推送均失败' },
-  { hubStatus: 'failed', localCopied: false, remoteStatus: 'synced', message: '已同步远端（本机剪贴板与全局中转站推送失败）' },
-  { hubStatus: 'failed', localCopied: false, remoteStatus: 'failed', message: '截图已完成，但复制与同步均失败' },
-]);
 
 export function resolveScreenshotStatusMessage(outcome: {
   readonly hubStatus: ScreenshotHubPushStatus;
@@ -273,8 +215,7 @@ function drawMosaicBlock(
       pixels = null;
     }
 
-    for (let row = 0; row < clampedH; row += cellSize) {
-      for (let col = 0; col < clampedW; col += cellSize) {
+    for (let row = 0; row < clampedH; row += cellSize) for (let col = 0; col < clampedW; col += cellSize) {
         const tileW = Math.min(cellSize, clampedW - col);
         const tileH = Math.min(cellSize, clampedH - row);
         pixels ? (() => {
@@ -283,15 +224,13 @@ function drawMosaicBlock(
           let b = 0;
           let count = 0;
           const data = pixels!;
-          for (let py = row; py < row + tileH; py += 1) {
-            for (let px = col; px < col + tileW; px += 1) {
+          for (let py = row; py < row + tileH; py += 1) for (let px = col; px < col + tileW; px += 1) {
               const idx = (py * clampedW + px) * 4;
               r += data[idx] ?? 0;
               g += data[idx + 1] ?? 0;
               b += data[idx + 2] ?? 0;
               count += 1;
             }
-          }
           const avgR = Math.round(r / Math.max(1, count));
           const avgG = Math.round(g / Math.max(1, count));
           const avgB = Math.round(b / Math.max(1, count));
@@ -302,7 +241,6 @@ function drawMosaicBlock(
         })();
         ctx.fillRect(ix + col, iy + row, tileW, tileH);
       }
-    }
   })();
 }
 
@@ -372,9 +310,7 @@ function drawBrushSmear(
     })() : (() => {
       ctx.beginPath();
       ctx.moveTo(points[0]!.x, points[0]!.y);
-      for (let i = 1; i < points.length; i += 1) {
-        ctx.lineTo(points[i]!.x, points[i]!.y);
-      }
+      for (let i = 1; i < points.length; i += 1) ctx.lineTo(points[i]!.x, points[i]!.y);
       ctx.stroke();
     })();
 
@@ -440,8 +376,7 @@ export async function compositeScreenshotAnnotations(
     y: (pt.y - clampedCrop.top) * scaleY,
   });
 
-  for (const annotation of annotations) {
-    annotation.kind === 'redact-block'
+  for (const annotation of annotations) annotation.kind === 'redact-block'
       ? drawMosaicBlock(
         ctx,
         (annotation.rect.left - clampedCrop.left) * scaleX,
@@ -479,7 +414,8 @@ export async function compositeScreenshotAnnotations(
             Math.max(2.5, (annotation.strokeWidth ?? 3.5) * scale),
             scale,
           );
-  }
 
   return stripPngDataUrlPrefix(canvas.toDataURL('image/png'));
 }
+
+export { SCREENSHOT_ANNOTATION_TOOL_RULES, SCREENSHOT_STATUS_MESSAGE_RULES };

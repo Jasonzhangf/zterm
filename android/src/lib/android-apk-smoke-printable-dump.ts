@@ -1,4 +1,3 @@
-// @policy-table
 export function extractApkSmokePrintableAsciiLines(buffer: Buffer) {
   const lines: string[] = [];
   let current = '';
@@ -6,30 +5,24 @@ export function extractApkSmokePrintableAsciiLines(buffer: Buffer) {
 
   const flush = () => {
     const trimmed = current.trim();
-    ((trimmed.length > 0) ? (() => {
-      lines.push(trimmed);
-    })() : undefined);
+        if ((trimmed.length > 0)) lines.push(trimmed);
     current = '';
     binaryGap = 0;
   };
 
   __policyT1: for (const byte of buffer.values()) {
-    for (let __policyOnce2 = (byte === 10 || byte === 13) ? 1 : 0; __policyOnce2-- > 0;) {
+    if ((byte === 10 || byte === 13)) {
       flush();
       continue __policyT1;
     }
-    for (let __policyOnce3 = (byte >= 32 && byte <= 126) ? 1 : 0; __policyOnce3-- > 0;) {
+    if ((byte >= 32 && byte <= 126)) {
       current += String.fromCharCode(byte);
       binaryGap = 0;
       continue __policyT1;
     }
-    for (let __policyOnce4 = (!current) ? 1 : 0; __policyOnce4-- > 0;) {
-      continue __policyT1;
-    }
+    if ((!current)) continue __policyT1;
     binaryGap += 1;
-    ((binaryGap >= 2) ? (() => {
-      flush();
-    })() : undefined);
+        if ((binaryGap >= 2)) flush();
   }
 
   flush();

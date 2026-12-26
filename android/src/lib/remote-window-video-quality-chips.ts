@@ -1,3 +1,4 @@
+import { REMOTE_WINDOW_ZOOM_CAPTURE_TABLE, REMOTE_WINDOW_VIDEO_PRESSURE_TABLE, REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE, REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE } from './remote-window-video-quality-chips.tables.generated';
 // @policy-table
 import {
   evalNetworkWasm,
@@ -224,32 +225,6 @@ export type ZoomCaptureHysteresisRow = {
   readonly mode: ZoomCaptureHysteresisMode;
 };
 
-// @table:decisions module=remote_window_video_quality_chips object=RemoteWindowZoomCapturePolicy
-export const REMOTE_WINDOW_ZOOM_CAPTURE_TABLE: readonly ZoomCaptureHysteresisRow[] = Object.freeze([
-  {
-    crossesEngageThreshold: true,
-    belowReleaseThreshold: undefined,
-    hasStickyPrevious: undefined,
-    mode: 'engage-zoom-factor',
-  },
-  {
-    crossesEngageThreshold: false,
-    belowReleaseThreshold: true,
-    hasStickyPrevious: undefined,
-    mode: 'release-to-unity',
-  },
-  {
-    crossesEngageThreshold: false,
-    belowReleaseThreshold: false,
-    hasStickyPrevious: true,
-    mode: 'retain-sticky-zoom',
-  },
-  {
-    crossesEngageThreshold: false,
-    belowReleaseThreshold: false,
-    hasStickyPrevious: false,
-    mode: 'remain-unity',
-  },]);
 
 export interface ZoomCaptureFactorChipInput {
   readonly previousFactor: number;
@@ -287,36 +262,6 @@ export type VideoPressureClassificationRow = {
   readonly forwardSevereRender: boolean;
 };
 
-// @table:decisions module=remote_window_video_quality_chips object=RemoteWindowVideoPressureClassification
-export const REMOTE_WINDOW_VIDEO_PRESSURE_TABLE: readonly VideoPressureClassificationRow[] = Object.freeze([
-  {
-    hasPacketLossPressure: true,
-    hasRenderPressure: undefined,
-    hasLatencyPressure: undefined,
-    cause: 'network',
-    forwardSevereRender: true,
-  },
-  {
-    hasPacketLossPressure: false,
-    hasRenderPressure: true,
-    hasLatencyPressure: undefined,
-    cause: 'render',
-    forwardSevereRender: true,
-  },
-  {
-    hasPacketLossPressure: false,
-    hasRenderPressure: false,
-    hasLatencyPressure: true,
-    cause: 'latency',
-    forwardSevereRender: false,
-  },
-  {
-    hasPacketLossPressure: false,
-    hasRenderPressure: false,
-    hasLatencyPressure: false,
-    cause: 'none',
-    forwardSevereRender: false,
-  },]);
 
 export interface VideoPressureClassifyInput {
   readonly sample: RemoteWindowVideoStatsSample;
@@ -369,98 +314,6 @@ export type VideoAdaptiveStepRow = {
   readonly outcome: VideoAdaptiveStepOutcome;
 };
 
-// @table:decisions id=remote_window_video_quality_chips.remote_window_video_adaptive_step_table module=remote_window_video_quality_chips object=RemoteWindowVideoAdaptiveStepPolicy
-export const REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE: readonly VideoAdaptiveStepRow[] = Object.freeze([
-  {
-    hasKnownCaps: false,
-    hasSample: undefined,
-    hasPressure: undefined,
-    shouldDowngrade: undefined,
-    aboveBaselineLevel: undefined,
-    hasEstablishedMetrics: undefined,
-    restoreWindowElapsed: undefined,
-    outcome: 'unknown-missing-caps',
-  },
-  {
-    hasKnownCaps: true,
-    hasSample: false,
-    hasPressure: undefined,
-    shouldDowngrade: undefined,
-    aboveBaselineLevel: undefined,
-    hasEstablishedMetrics: undefined,
-    restoreWindowElapsed: undefined,
-    outcome: 'unknown-missing-sample',
-  },
-  {
-    hasKnownCaps: true,
-    hasSample: true,
-    hasPressure: true,
-    shouldDowngrade: true,
-    aboveBaselineLevel: undefined,
-    hasEstablishedMetrics: undefined,
-    restoreWindowElapsed: undefined,
-    outcome: 'downgrade-tier',
-  },
-  {
-    hasKnownCaps: true,
-    hasSample: true,
-    hasPressure: true,
-    shouldDowngrade: false,
-    aboveBaselineLevel: true,
-    hasEstablishedMetrics: undefined,
-    restoreWindowElapsed: undefined,
-    outcome: 'hold-under-pressure',
-  },
-  {
-    hasKnownCaps: true,
-    hasSample: true,
-    hasPressure: true,
-    shouldDowngrade: false,
-    aboveBaselineLevel: false,
-    hasEstablishedMetrics: undefined,
-    restoreWindowElapsed: undefined,
-    outcome: 'baseline-under-pressure',
-  },
-  {
-    hasKnownCaps: true,
-    hasSample: true,
-    hasPressure: false,
-    shouldDowngrade: undefined,
-    aboveBaselineLevel: undefined,
-    hasEstablishedMetrics: false,
-    restoreWindowElapsed: undefined,
-    outcome: 'unknown-unestablished-metrics',
-  },
-  {
-    hasKnownCaps: true,
-    hasSample: true,
-    hasPressure: false,
-    shouldDowngrade: undefined,
-    aboveBaselineLevel: false,
-    hasEstablishedMetrics: true,
-    restoreWindowElapsed: undefined,
-    outcome: 'steady-baseline',
-  },
-  {
-    hasKnownCaps: true,
-    hasSample: true,
-    hasPressure: false,
-    shouldDowngrade: undefined,
-    aboveBaselineLevel: true,
-    hasEstablishedMetrics: true,
-    restoreWindowElapsed: true,
-    outcome: 'restore-tier',
-  },
-  {
-    hasKnownCaps: true,
-    hasSample: true,
-    hasPressure: false,
-    shouldDowngrade: undefined,
-    aboveBaselineLevel: true,
-    hasEstablishedMetrics: true,
-    restoreWindowElapsed: false,
-    outcome: 'hold-recovery-window',
-  },]);
 
 export interface VideoAdaptiveStepChipInput {
   readonly hasKnownCaps: boolean;
@@ -491,48 +344,6 @@ export type InitialNetworkTierRow = {
   readonly level: 0 | 1 | 2;
 };
 
-// @table:decisions module=remote_window_video_quality_chips object=RemoteWindowInitialNetworkTier
-export const REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE: readonly InitialNetworkTierRow[] = Object.freeze([
-  {
-    hasNetwork: false,
-    isSevereConstrained: undefined,
-    isModerateConstrained: undefined,
-    isHighLatency: undefined,
-    cause: 'none',
-    level: 0,
-  },
-  {
-    hasNetwork: true,
-    isSevereConstrained: true,
-    isModerateConstrained: undefined,
-    isHighLatency: undefined,
-    cause: 'network',
-    level: 2,
-  },
-  {
-    hasNetwork: true,
-    isSevereConstrained: false,
-    isModerateConstrained: true,
-    isHighLatency: undefined,
-    cause: 'network',
-    level: 1,
-  },
-  {
-    hasNetwork: true,
-    isSevereConstrained: false,
-    isModerateConstrained: false,
-    isHighLatency: true,
-    cause: 'latency',
-    level: 1,
-  },
-  {
-    hasNetwork: true,
-    isSevereConstrained: false,
-    isModerateConstrained: false,
-    isHighLatency: false,
-    cause: 'none',
-    level: 0,
-  },]);
 
 export interface InitialNetworkProfileChipOutput {
   readonly cause: 'none' | 'network' | 'latency';
@@ -718,3 +529,5 @@ export function getRemoteWindowSourceRect(target: RemoteWindowStreamTargetManife
 interface WasmTerminalChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
 }
+
+export { REMOTE_WINDOW_ZOOM_CAPTURE_TABLE, REMOTE_WINDOW_VIDEO_PRESSURE_TABLE, REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE, REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE };

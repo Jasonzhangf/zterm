@@ -474,6 +474,62 @@ describe('synced-layout shared contract and operators', () => {
     expect(noQuad.quadLayout).toBeUndefined();
     expect(noQuad.splitTree).toEqual(savedTree);
     expect(noQuad.tiledFromQuad).toBe(false);
+
+    const autoPortrait = resolveAdaptiveStagePresentation({
+      viewportWidth: 420,
+      viewportHeight: 900,
+      panes,
+      savedQuadLayout: 'auto',
+    });
+    expect(autoPortrait.quadLayout).toBe('bottom');
+    const autoPortraitFlipped = resolveAdaptiveStagePresentation({
+      viewportWidth: 420,
+      viewportHeight: 900,
+      panes,
+      savedQuadLayout: 'auto',
+      quadFlip: true,
+    });
+    expect(autoPortraitFlipped.quadLayout).toBe('top');
+
+    const autoLandscape = resolveAdaptiveStagePresentation({
+      viewportWidth: 1100,
+      viewportHeight: 700,
+      panes,
+      savedQuadLayout: 'auto',
+    });
+    expect(autoLandscape.quadLayout).toBe('left');
+    const autoLandscapeFlipped = resolveAdaptiveStagePresentation({
+      viewportWidth: 1100,
+      viewportHeight: 700,
+      panes,
+      savedQuadLayout: 'auto',
+      quadFlip: true,
+    });
+    expect(autoLandscapeFlipped.quadLayout).toBe('right');
+
+    const narrowPortraitLeft = resolveAdaptiveStagePresentation({
+      viewportWidth: 410,
+      viewportHeight: 920,
+      panes,
+      savedQuadLayout: 'left',
+    });
+    expect(narrowPortraitLeft.quadLayout).toBe('bottom');
+
+    const narrowPortraitRight = resolveAdaptiveStagePresentation({
+      viewportWidth: 410,
+      viewportHeight: 920,
+      panes,
+      savedQuadLayout: 'right',
+    });
+    expect(narrowPortraitRight.quadLayout).toBe('top');
+
+    const squareFoldableAuto = resolveAdaptiveStagePresentation({
+      viewportWidth: 720,
+      viewportHeight: 760,
+      panes,
+      savedQuadLayout: 'auto',
+    });
+    expect(squareFoldableAuto.quadLayout).toBe('left');
   });
 
   it('round-trips stable display target ids and fullscreen-app mode without changing legacy hashes', () => {

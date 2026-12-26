@@ -1,4 +1,3 @@
-// @policy-table
 import { evalNetworkWasm } from '../../remote-window/zterm-network-wasm';
 import type { TraversalPlanCandidate, TraversalRouteHealthRecord } from './types';
 
@@ -28,9 +27,7 @@ const DEFAULT_ROUTE_HEALTH_TTL_MS = 5 * 60_000;
 const ROUTE_HEALTH_STORAGE_KEY = 'zterm:traversal-route-health:v1';
 
 function isRouteHealthRecord(value: unknown): value is TraversalRouteHealthRecord {
-return (!value || typeof value !== 'object' || Array.isArray(value)) ? (() => {
-    return false;
-  })() : (() => {
+if ((!value || typeof value !== 'object' || Array.isArray(value))) return false;
 const candidate = value as Partial<TraversalRouteHealthRecord>;
 return typeof candidate.key === 'string'
     && typeof candidate.path === 'string'
@@ -38,7 +35,6 @@ return typeof candidate.key === 'string'
     && (candidate.status === 'success' || candidate.status === 'failure' || candidate.status === 'auth-failure')
     && typeof candidate.updatedAt === 'number'
     && Number.isFinite(candidate.updatedAt);
-})();
 }
 
 export function buildTraversalRouteHealthKey(
@@ -90,43 +86,32 @@ export class TraversalRouteHealthCache {
   }
 
   private restore() {
-return (!this.storage) ? (() => {
-      return;
-    })() : (() => {
+if ((!this.storage)) return undefined;
 try {
       const raw = this.storage.getItem(ROUTE_HEALTH_STORAGE_KEY);
-      for (let __policyOnce1 = (!raw) ? 1 : 0; __policyOnce1-- > 0;) {
-        return;
-      }
+      if ((!raw)) return;
       const parsed = JSON.parse(raw!) as unknown;
-      ((!Array.isArray(parsed) || !parsed.every(isRouteHealthRecord)) ? (() => {
-        throw new Error('invalid route-health persistence payload');
-      })() : undefined);
-      for (const record of parsed) {
-        ((!this.isExpired(record)) ? (() => {
-          this.entries.set(record.key, record);
-        })() : undefined);
-      }
+            if ((!Array.isArray(parsed) || !parsed.every(isRouteHealthRecord))) throw new Error('invalid route-health persistence payload');
+      for (const record of parsed) if ((!this.isExpired(record))) this.entries.set(record.key, record);
       this.persist();
     } catch {
       this.entries.clear();
       this.storage.removeItem(ROUTE_HEALTH_STORAGE_KEY);
     }
-})();
+return undefined;
 }
 
   private persist() {
-return (!this.storage) ? (() => {
-      return;
-    })() : (this.entries.size === 0) ? (() => {
-      this.storage.removeItem(ROUTE_HEALTH_STORAGE_KEY);
-      return;
-    })() : (() => {
+if ((!this.storage)) return undefined;
+if ((this.entries.size === 0)) {
+this.storage.removeItem(ROUTE_HEALTH_STORAGE_KEY);
+return;
+}
 this.storage.setItem(
       ROUTE_HEALTH_STORAGE_KEY,
       JSON.stringify(Array.from(this.entries.values()).sort((left, right) => left.key.localeCompare(right.key))),
     );
-})();
+return undefined;
 }
 
   public recordSuccess(
@@ -194,33 +179,27 @@ this.storage.setItem(
     candidate: Pick<TraversalPlanCandidate, 'id' | 'path' | 'endpoint'>,
   ) {
 const record = this.entries.get(buildTraversalRouteHealthKey(scope, candidate));
-return (!record) ? (() => {
-      return null;
-    })() : (this.isExpired(record)) ? (() => {
-      this.entries.delete(record.key);
-      this.persist();
-      return null;
-    })() : (() => {
+if ((!record)) return null;
+if ((this.isExpired(record))) {
+this.entries.delete(record.key);
+this.persist();
+return null;
+}
 return record;
-})();
 }
 
   public list(scope: TraversalRouteHealthScope = {}) {
     const records: TraversalRouteHealthRecord[] = [];
     let changed = false;
     __policyT1: for (const record of this.entries.values()) {
-      for (let __policyOnce4 = (this.isExpired(record)) ? 1 : 0; __policyOnce4-- > 0;) {
+      if ((this.isExpired(record))) {
         this.entries.delete(record.key);
         changed = true;
         continue __policyT1;
       }
-      ((this.matchesScope(scope, record)) ? (() => {
-        records.push(record);
-      })() : undefined);
+            if ((this.matchesScope(scope, record))) records.push(record);
     }
-    ((changed) ? (() => {
-      this.persist();
-    })() : undefined);
+        if ((changed)) this.persist();
     return records.sort((left, right) => right.updatedAt - left.updatedAt || left.key.localeCompare(right.key));
   }
 
@@ -245,10 +224,7 @@ return record;
   }
 
   private isExpired(record: TraversalRouteHealthRecord) {
-return (!record) ? (() => {
-      return true;
-    })() : (() => {
-return evalNetworkWasm<
+return (!record) ? (true) : (evalNetworkWasm<
       { status: string; updatedAt: number; nowMs: number; ttlMs: number },
       { expired: boolean }
     >('route_health_is_expired', {
@@ -256,8 +232,7 @@ return evalNetworkWasm<
       updatedAt: record.updatedAt,
       nowMs: this.now(),
       ttlMs: this.ttlMs,
-    }).expired;
-})();
+    }).expired);
 }
 
   public clear() {

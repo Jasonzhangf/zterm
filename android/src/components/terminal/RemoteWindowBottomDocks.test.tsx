@@ -225,7 +225,7 @@ describe('landscape floating docks through the public components', () => {
     const props = floatingProps();
     const { rerender } = render(<RemoteWindowBottomDocks {...props} />);
     expect(screen.queryByTestId('remote-window-quickbar-fixed-row-1')).toBeNull();
-    expect(within(screen.getByTestId('remote-window-quickbar-scroll-row-1')).getByLabelText('图片')).toBeTruthy();
+    expect(within(screen.getByTestId('remote-window-quickbar-transfer-grid')).getByLabelText('图片')).toBeTruthy();
     fireEvent.click(screen.getByTestId('remote-window-quickbar-toggle-pill'));
     expect(props.onToggleQuickBar).toHaveBeenCalledTimes(1);
     rerender(<RemoteWindowBottomDocks {...props} quickBarExpanded={false} />);
@@ -653,8 +653,11 @@ describe('RemoteWindow four-corner dock access', () => {
     expect(getComputedStyle(quickBar).flexDirection).toBe('column');
     expect(getComputedStyle(quickBar).overflowX).not.toBe('auto');
     expect(getComputedStyle(within(quickBar).getByTestId('remote-window-quickbar-row-1')).flexDirection).toBe('column');
-    expect(within(toolsPanel).getByTestId('remote-window-tool-primary-grid').style.gridTemplateColumns).toBe('repeat(3, minmax(0, 1fr))');
-    expect(within(quickBar).getByTestId('remote-window-quickbar-transfer-grid').style.gridTemplateColumns).toBe('repeat(4, minmax(0, 1fr))');
+    expect(within(toolsPanel).getByTestId('remote-window-tool-primary-grid').style.flexWrap).toBe('wrap');
+    expect(within(quickBar).getByTestId('remote-window-quickbar-transfer-grid').style.flexWrap).toBe('wrap');
+    expect(within(quickBar).getByTestId('remote-window-quickbar-category-nav')).toBeTruthy();
+    expect(within(quickBar).getByTestId('remote-window-quickbar-category-combo')).toBeTruthy();
+    expect(within(quickBar).queryByTestId('remote-window-quickbar-advanced')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '输入' }));
     expect(screen.queryByTestId('remote-window-corner-panel-tools')).toBeNull();
@@ -1307,6 +1310,38 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
       ime!.onDelete(40);
     });
     expect(input.value).toBe('');
+    view.unmount();
+  });
+
+  it('renders bottom quick strip on foldable/landscape wide layouts when corner triggers are visible and hides it on side-rails or PC keyboard', () => {
+    const sendInput = vi.fn().mockReturnValue(true);
+    const props = createProps({
+      landscapeFloating: true,
+      suppressCornerTriggers: false,
+      sendInput,
+      onImagePaste: vi.fn(),
+      onFileAttach: vi.fn(),
+      pasteShortcut: 'cmd+v',
+      openCorner: null,
+    });
+    const view = render(<RemoteWindowBottomDocks {...props} />);
+    const strip = screen.getByTestId('remote-window-bottom-quick-phrases');
+    expect(strip).toBeTruthy();
+    expect(within(strip).getByTestId('remote-window-quick-strip-image')).toBeTruthy();
+    expect(within(strip).getByTestId('remote-window-quick-strip-file')).toBeTruthy();
+    expect(within(strip).getByTestId('remote-window-quick-clipboard-copy').textContent).toBe('拷贝 ⌘C');
+    expect(within(strip).getByTestId('remote-window-quick-clipboard-paste').textContent).toBe('粘贴 ⌘V');
+    expect(within(strip).getByTestId('remote-window-quick-phrase-rw-preset-approve')).toBeTruthy();
+
+    view.rerender(<RemoteWindowBottomDocks {...props} suppressCornerTriggers />);
+    expect(screen.queryByTestId('remote-window-bottom-quick-phrases')).toBeNull();
+
+    view.rerender(<RemoteWindowBottomDocks {...props} suppressCornerTriggers={false} openCorner="input" onInputExpandedChange={vi.fn()} />);
+    expect(screen.queryByTestId('remote-window-bottom-quick-phrases')).toBeNull();
+    fireEvent.click(within(screen.getByTestId('remote-window-input-fav-dock')).getByTestId('remote-window-pc-keyboard-pill'));
+    expect(screen.getByTestId('remote-window-pc-keyboard-panel')).toBeTruthy();
+    view.rerender(<RemoteWindowBottomDocks {...props} suppressCornerTriggers={false} openCorner={null} onInputExpandedChange={vi.fn()} />);
+    expect(screen.queryByTestId('remote-window-bottom-quick-phrases')).toBeNull();
     view.unmount();
   });
 

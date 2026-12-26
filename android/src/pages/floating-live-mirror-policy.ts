@@ -1,3 +1,4 @@
+import { FLOATING_LIVE_MIRROR_POLICY_OBJECTS, FLOATING_MIRROR_RENDER_POLICY_TABLE } from './floating-live-mirror-policy.tables.generated';
 // @policy-table
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
@@ -15,33 +16,7 @@ export interface FloatingMirrorRenderRow extends FloatingMirrorRenderFacts {
   readonly interactive: boolean;
 }
 
-// @table:objects module=floating_live_mirror_policy
-export const FLOATING_LIVE_MIRROR_POLICY_OBJECTS = Object.freeze([
-  {
-    object: 'FloatingMirrorRenderPolicy',
-    idField: 'mode',
-    authorityStore: 'floating-live-mirror-policy',
-    derivedViews: 'FloatingLiveStreamMirror',
-    owner: 'floating_live_mirror_policy',
-    stateful: false,
-  },
-]);
 
-// @table:decisions module=floating_live_mirror_policy object=FloatingMirrorRenderPolicy
-export const FLOATING_MIRROR_RENDER_POLICY_TABLE: readonly FloatingMirrorRenderRow[] = Object.freeze([
-  { mode: 'orb', hasDrawable: false, onActiveWorkspace: false, runRafBlit: false, showFallbackBanner: false, interactive: false },
-  { mode: 'orb', hasDrawable: false, onActiveWorkspace: true, runRafBlit: false, showFallbackBanner: false, interactive: false },
-  { mode: 'orb', hasDrawable: true, onActiveWorkspace: false, runRafBlit: false, showFallbackBanner: false, interactive: false },
-  { mode: 'orb', hasDrawable: true, onActiveWorkspace: true, runRafBlit: false, showFallbackBanner: false, interactive: false },
-  { mode: 'window', hasDrawable: true, onActiveWorkspace: true, runRafBlit: true, showFallbackBanner: false, interactive: true },
-  { mode: 'window', hasDrawable: true, onActiveWorkspace: false, runRafBlit: true, showFallbackBanner: false, interactive: true },
-  { mode: 'window', hasDrawable: false, onActiveWorkspace: true, runRafBlit: true, showFallbackBanner: false, interactive: true },
-  { mode: 'window', hasDrawable: false, onActiveWorkspace: false, runRafBlit: false, showFallbackBanner: true, interactive: false },
-  { mode: 'expanded', hasDrawable: true, onActiveWorkspace: true, runRafBlit: true, showFallbackBanner: false, interactive: true },
-  { mode: 'expanded', hasDrawable: true, onActiveWorkspace: false, runRafBlit: true, showFallbackBanner: false, interactive: true },
-  { mode: 'expanded', hasDrawable: false, onActiveWorkspace: true, runRafBlit: true, showFallbackBanner: false, interactive: true },
-  { mode: 'expanded', hasDrawable: false, onActiveWorkspace: false, runRafBlit: false, showFallbackBanner: true, interactive: false },
-]);
 
 export function decideFloatingMirrorRender(
   facts: FloatingMirrorRenderFacts,
@@ -53,3 +28,5 @@ export function decideFloatingMirrorRender(
     onActiveWorkspace: Boolean(facts.onActiveWorkspace),
   });
 }
+
+export { FLOATING_LIVE_MIRROR_POLICY_OBJECTS, FLOATING_MIRROR_RENDER_POLICY_TABLE };

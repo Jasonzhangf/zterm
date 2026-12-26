@@ -33,9 +33,9 @@ it('edits occupied slots without empty placeholders, switching active focus, or 
   const promoted = handlers.onChange.mock.calls[0]![0];
   expect(promoted).toEqual({ ...draft, activePaneId: 'four' });
   rerender(<WorkspaceLayoutEditor {...handlers} layout={promoted} />);
-  fireEvent.click(button('上缩下主'));
-  expect(handlers.onChange).toHaveBeenLastCalledWith({ ...promoted, quadLayout: 'bottom' });
-  fireEvent.click(button('单屏'));
+  fireEvent.click(button('多窗口'));
+  expect(handlers.onChange).toHaveBeenLastCalledWith({ ...promoted, quadLayout: 'auto' });
+  fireEvent.click(button('单窗口'));
   expect(handlers.onChange).toHaveBeenLastCalledWith({ ...promoted, quadLayout: undefined });
   fireEvent.click(button('移除第 1 格'));
   const removed = handlers.onChange.mock.calls.at(-1)![0];
@@ -54,12 +54,22 @@ it('shows only a single slot card in single-screen mode and retains single-slot 
   expect(screen.getByRole('article', { name: '第 4 格' })).toBeTruthy();
   expect(screen.queryByRole('article', { name: '第 1 格' })).toBeNull();
   expect(screen.queryByRole('button', { name: /设为主位/ })).toBeNull();
-  expect(screen.getByRole('status').textContent).toMatch(/已选择 2 项.*左主右缩.*上缩下主/);
-  fireEvent.click(button('上缩下主'));
-  expect(handlers.onChange).toHaveBeenCalledWith({ ...single, quadLayout: 'bottom' });
+  expect(screen.getByRole('status').textContent).toMatch(/已选择 2 项.*自动适应/);
+  fireEvent.click(button('多窗口'));
+  expect(handlers.onChange).toHaveBeenCalledWith({ ...single, quadLayout: 'auto' });
   expect(handlers.onApply).not.toHaveBeenCalled();
   fireEvent.click(button('仅应用第 4 格'));
   expect(handlers.onApply).toHaveBeenCalledOnce();
+});
+
+it('simplifies display options to single/multi window without quad flip or merge toggles', () => {
+  const handlers = props();
+  const autoDraft = { ...draft, quadLayout: 'auto' as const, quadFlip: false };
+  render(<WorkspaceLayoutEditor {...handlers} layout={autoDraft} />);
+  expect(screen.getByRole('button', { name: '单窗口' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '多窗口' })).toBeTruthy();
+  expect(screen.queryByTestId('workspace-layout-quad-flip')).toBeNull();
+  expect(screen.queryByTestId('workspace-slot-merge-toggle-1')).toBeNull();
 });
 
 it('only shows the selected slot and picker while editing its source', () => {
@@ -123,17 +133,11 @@ it('exposes Back, batch Choose Host, and Exit actions in the layout header witho
   expect(handlers.onExit).toHaveBeenCalledOnce();
 });
 
-it('shows pre-stream merge checkboxes only when multiple eligible app slots share a host and toggles solo isolation before apply', () => {
+it('keeps pre-stream merge checkboxes out of the simplified overview even when multiple app slots share a host', () => {
   const handlers = props();
-  // Single app slot + TUI slot -> no merge checkbox shown
-  const { rerender } = render(<WorkspaceLayoutEditor {...handlers} />);
-  expect(screen.queryByTestId('workspace-slot-merge-toggle-1')).toBeNull();
-  expect(screen.queryByTestId('workspace-slot-merge-toggle-4')).toBeNull();
-
-  // Two apps on same host + display + TUI -> merge checkbox appears ONLY on the 2 app slots
   const twoAppsLayout = {
     activePaneId: 'a',
-    quadLayout: 'bottom' as const,
+    quadLayout: 'auto' as const,
     panes: [
       { id: 'a', size: 0.25, activeTabId: 't1', tabs: [{ id: 't1', sessionId: 's1', content: { kind: 'stream' as const, connectionRef: 'Mac', targetRef: 'app-window:1:10', title: 'Editor', streamIsolation: 'solo' as const } }] },
       { id: 'b', size: 0.25, activeTabId: 't2', tabs: [{ id: 't2', sessionId: 's2', content: { kind: 'stream' as const, connectionRef: 'Mac', targetRef: 'app-window:2:20', title: 'Browser' } }] },
@@ -141,23 +145,11 @@ it('shows pre-stream merge checkboxes only when multiple eligible app slots shar
       fourth,
     ],
   };
-  rerender(<WorkspaceLayoutEditor {...handlers} layout={twoAppsLayout} />);
-
-  const slot1Toggle = screen.getByRole('checkbox', { name: '第 1 格合并一起串流' }) as HTMLInputElement;
-  const slot2Toggle = screen.getByRole('checkbox', { name: '第 2 格合并一起串流' }) as HTMLInputElement;
-  expect(slot1Toggle.checked).toBe(false);
-  expect(slot2Toggle.checked).toBe(true);
+  render(<WorkspaceLayoutEditor {...handlers} layout={twoAppsLayout} />);
+  expect(screen.queryByTestId('workspace-slot-merge-toggle-1')).toBeNull();
+  expect(screen.queryByTestId('workspace-slot-merge-toggle-2')).toBeNull();
   expect(screen.queryByTestId('workspace-slot-merge-toggle-3')).toBeNull();
   expect(screen.queryByTestId('workspace-slot-merge-toggle-4')).toBeNull();
-
-  fireEvent.click(slot1Toggle);
-  expect(handlers.onApply).not.toHaveBeenCalled();
-  const checkedLayout = handlers.onChange.mock.calls.at(-1)![0];
-  expect(checkedLayout.panes[0]!.tabs[0]!.content).not.toHaveProperty('streamIsolation');
-
-  fireEvent.click(slot2Toggle);
-  const uncheckedLayout = handlers.onChange.mock.calls.at(-1)![0];
-  expect(uncheckedLayout.panes[1]!.tabs[0]!.content.streamIsolation).toBe('solo');
 });
 
 it('renders selectable supported-group confirmation options and Yes button on host group conflict', () => {
@@ -222,4 +214,50 @@ it('renders selectable supported-group confirmation options and Yes button on ho
   rerender(<WorkspaceLayoutEditor {...handlers} error="第 2 格所在主机不可用" />);
   expect(screen.queryByTestId('workspace-layout-conflict-panel')).toBeNull();
   expect(screen.getByRole('button', { name: '重新应用' })).toBeTruthy();
+});
+
+it('renders layered new-tab arrangement step without slot cards or apply footer, with saved layouts visible', () => {
+  const onChooseNewTabArrangement = vi.fn();
+  const handlers = props();
+  render(
+    <WorkspaceLayoutEditor
+      {...handlers}
+      editorMode="new-tab"
+      onChooseNewTabArrangement={onChooseNewTabArrangement}
+    />,
+  );
+  expect(screen.getByRole('heading', { name: '新建标签 · 选择排布' })).toBeTruthy();
+  expect(screen.queryByRole('article')).toBeNull();
+  expect(screen.queryByRole('button', { name: '应用' })).toBeNull();
+  expect(screen.getByTestId('new-tab-saved-layouts-disclosure')).toBeTruthy();
+  fireEvent.click(screen.getByTestId('new-tab-arrangement-auto'));
+  expect(onChooseNewTabArrangement).toHaveBeenCalledWith('auto');
+  fireEvent.click(screen.getByTestId('new-tab-arrangement-single'));
+  expect(onChooseNewTabArrangement).toHaveBeenCalledWith(undefined);
+});
+
+it('renders clean add-pane picker header and omits layout controls on add-pane status/error surface', () => {
+  const handlers = props();
+  const { rerender } = render(
+    <WorkspaceLayoutEditor
+      {...handlers}
+      editorMode="add-pane"
+      editingPaneId="__append__"
+      editingMultiSelect
+      picker={<div>选择窗口</div>}
+    />,
+  );
+  expect(screen.getByRole('heading', { name: '添加窗口' })).toBeTruthy();
+  expect(screen.getByTestId('workspace-picker-context-hint').textContent).toBe('加入当前布局');
+
+  rerender(
+    <WorkspaceLayoutEditor
+      {...handlers}
+      editorMode="add-pane"
+      error="主机繁忙"
+    />,
+  );
+  expect(screen.getByText('主机繁忙')).toBeTruthy();
+  expect(screen.queryByRole('group', { name: '展示方式' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '自动适应' })).toBeNull();
 });

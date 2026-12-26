@@ -153,7 +153,6 @@ describe('MacTerminalPane floating header', () => {
         onEmptyPaneClick={vi.fn()}
         onSelectPaneContent={vi.fn()}
         onSplitPane={vi.fn()}
-        splitVisible
         onMinimizeFloatingToOrb={onMinimizeOrb}
       />,
     );
@@ -247,7 +246,7 @@ describe('Mac floating window clean canvas (PDP/PEP)', () => {
     cleanup();
   });
 
-  it('renders collapsed floating quickbar toggle with ZERO docked bottom bar, ZERO standalone LAN/WAN overlay, and ZERO corner overlays when isFloatingWindow is true', () => {
+  it('renders ZERO quickbar dock, ZERO standalone LAN/WAN overlay, and ZERO corner overlays when isFloatingWindow is true', () => {
     const view = render(
       <MacRemoteWindowStage
         open
@@ -260,9 +259,7 @@ describe('Mac floating window clean canvas (PDP/PEP)', () => {
         onClose={vi.fn()}
       />,
     );
-    const quickbar = view.getByTestId('mac-floating-quickbar');
-    expect(quickbar.getAttribute('data-collapsed')).toBe('true');
-    expect(view.getByTestId('mac-quickbar-toggle')).toBeTruthy();
+    expect(view.queryByTestId('mac-floating-quickbar')).toBeNull();
     expect(view.queryByTestId('mac-floating-stage-dock')).toBeNull();
     expect(view.queryByTestId('mac-toggle-network-priority')).toBeNull();
     expect(view.queryByTestId('mac-stream-corner-top-left')).toBeNull();
@@ -271,7 +268,7 @@ describe('Mac floating window clean canvas (PDP/PEP)', () => {
     expect(view.queryByTestId('mac-stream-corner-bottom-right')).toBeNull();
   });
 
-  it('claims global focus shortcut capture and routes intercepted keys (Cmd+Shift+N) in floating mode with collapsed quickbar toggle', async () => {
+  it('claims global focus shortcut capture and routes intercepted keys (Cmd+Shift+N) in floating mode without any quickbar dock', async () => {
     vi.useFakeTimers();
     const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
     const prevZtermMac = (window as unknown as { ztermMac?: unknown }).ztermMac;
@@ -367,7 +364,7 @@ describe('Mac floating window clean canvas (PDP/PEP)', () => {
       });
       await act(async () => { await vi.advanceTimersByTimeAsync(20); });
 
-      expect(view.getByTestId('mac-floating-quickbar').getAttribute('data-collapsed')).toBe('true');
+      expect(view.queryByTestId('mac-floating-quickbar')).toBeNull();
       expect(view.queryByTestId('mac-floating-stage-dock')).toBeNull();
       expect(setShortcutCapture).toHaveBeenCalledWith(true);
       expect(interceptedHandler).toBeTruthy();

@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   isScreenOrientationSupported,
@@ -38,13 +37,7 @@ export function resolveOrientationFromGamma(
   gamma: number,
 ): LockedOrientation | null {
 const abs = Math.abs(gamma);
-return (abs < 45 || abs > 135) ? (() => {
-    return 'portrait' as LockedOrientation;
-  })() : (abs >= 45 && abs <= 135) ? (() => {
-    return 'landscape' as LockedOrientation;
-  })() : (() => {
-return null;
-})();
+return (abs < 45 || abs > 135) ? ('portrait' as LockedOrientation) : (abs >= 45 && abs <= 135) ? ('landscape' as LockedOrientation) : (null);
 }
 
 /**
@@ -63,10 +56,8 @@ export function useScreenOrientationLock(
   const defaultSetOrientationRef = useRef<
     ((orientation: LockedOrientation) => Promise<unknown>) | null
   >(null);
-  ((defaultSetOrientationRef.current === null) ? (() => {
-    defaultSetOrientationRef.current = (orientation: LockedOrientation) =>
+    if ((defaultSetOrientationRef.current === null)) defaultSetOrientationRef.current = (orientation: LockedOrientation) =>
       ScreenOrientationPlugin.setOrientation({ orientation });
-  })() : undefined);
   const setOrientation =
     options?.setOrientation ?? defaultSetOrientationRef.current;
 
@@ -84,22 +75,18 @@ export function useScreenOrientationLock(
 
   const requestOrientationSwitch = useCallback(() => {
 const target = pendingTargetRef.current;
-return (target === null) ? (() => {
-      return;
-    })() : (() => {
+if ((target === null)) return undefined;
 void setOrientation(target);
 pendingTargetRef.current = null;
 lockedOrientationRef.current = target;
 setLockedOrientation(target);
 setPendingTarget(null);
 setShowSwitchButton(false);
-})();
+return undefined;
 }, [setOrientation]);
 
   useEffect(() => {
-return (!supported) ? (() => {
-      return;
-    })() : (() => {
+if ((!supported)) return undefined;
 void setOrientation('portrait');
 lockedOrientationRef.current = 'portrait';
 setLockedOrientation('portrait');
@@ -107,48 +94,37 @@ const addListener =
       options?.addDeviceOrientationListener ??
       ((listener: (gamma: number) => void) => {
         const handler = (event: DeviceOrientationEvent) => {
-return (event.gamma === null || Number.isNaN(event.gamma)) ? (() => {
-            return;
-          })() : (() => {
+if ((event.gamma === null || Number.isNaN(event.gamma))) return undefined;
 listener(event.gamma);
-})();
+return undefined;
 };
         window.addEventListener('deviceorientation', handler);
         return () => window.removeEventListener('deviceorientation', handler);
       });
 const removeListener = addListener((gamma) => {
 const pose = resolveOrientationFromGamma(gamma);
-return (pose === null) ? (() => {
-        return;
-      })() : (() => {
-((lastPoseRef.current === pose) ? (() => {
-        lastPoseCountRef.current += 1;
-      })() : (() => {
-        lastPoseRef.current = pose;
-        lastPoseCountRef.current = 1;
-      })());
-return (lastPoseCountRef.current < 2) ? (() => {
-        return;
-      })() : (() => {
+if ((pose === null)) return undefined;
+if ((lastPoseRef.current === pose)) lastPoseCountRef.current += 1;
+else {
+  lastPoseRef.current = pose;
+  lastPoseCountRef.current = 1;
+}
+if ((lastPoseCountRef.current < 2)) return undefined;
 const locked = lockedOrientationRef.current;
-return (locked === null) ? (() => {
-        return;
-      })() : (() => {
-((pose === locked) ? (() => {
-        pendingTargetRef.current = null;
-        setPendingTarget(null);
-        setShowSwitchButton(false);
-      })() : (() => {
-        pendingTargetRef.current = pose;
-        setPendingTarget(pose);
-        setShowSwitchButton(true);
-      })());
-})();
-})();
-})();
+if ((locked === null)) return undefined;
+if ((pose === locked)) {
+  pendingTargetRef.current = null;
+  setPendingTarget(null);
+  setShowSwitchButton(false);
+}
+else {
+  pendingTargetRef.current = pose;
+  setPendingTarget(pose);
+  setShowSwitchButton(true);
+}
+return undefined;
 });
 return () => removeListener?.();
-})();
 }, [supported, setOrientation, options?.addDeviceOrientationListener]);
 
   return {

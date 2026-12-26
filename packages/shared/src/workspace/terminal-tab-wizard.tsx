@@ -1,4 +1,3 @@
-// @policy-table
 /// <reference path="./workspace-core-wasm.d.ts" />
 
 import { useRef, useState } from 'react';
@@ -50,17 +49,16 @@ export function TerminalTabWizard({ hosts, locale, buttonClassName, openHost, op
 
   function dispatch(action: WizardAction) {
 const next = stepWorkspaceNewTab(currentStep.current, action);
-return (next === currentStep.current) ? (() => { return undefined; })() : (() => {
+if ((next === currentStep.current)) return undefined;
 currentStep.current = next;
 setStep(next);
 return next;
-})();
 }
 
   function chooseHost(hostId: string) {
 const open = currentStep.current === Step.Host ? openHost
       : currentStep.current === Step.StreamHost ? openStreamHost : undefined;
-return (!open) ? (() => { return; })() : (() => {
+if ((!open)) return;
 let accepted: boolean;
 try {
       accepted = open(hostId);
@@ -68,13 +66,12 @@ try {
       setOpenError(error instanceof Error ? `${copy.openFailed} ${error.message}` : copy.openFailed);
       return;
     }
-return (!accepted) ? (() => {
-      setOpenError(copy.openFailed);
+if ((!accepted)) {
+setOpenError(copy.openFailed);
       return;
-    })() : (() => {
+}
 ((dispatch(Action.HostCommitted) === Step.Opened) ? (() => { onClose('opened'); })() : undefined);
-})();
-})();
+  return undefined;
 }
 
   function cancel() {

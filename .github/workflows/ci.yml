@@ -267,6 +267,9 @@ jobs:
       - name: Rust workspace library and binary tests
         run: cargo test --locked --manifest-path rust/Cargo.toml -p zterm-protocol -p zterm-input -p zterm-network -p zterm-terminal -p zterm-capture-vt --lib --bins
 
+      - name: Daemon-lite native operator tests
+        run: cargo test --locked --manifest-path packages/daemon-lite/Cargo.toml
+
   # Tier 1: DAGpipe native & phase1 gates (only when dagpipe files change or Full CI)
   dagpipe:
     name: DAGpipe native and phase1 gates
@@ -419,6 +422,30 @@ jobs:
           pnpm --dir win run type-check
           pnpm --dir win test --reporter dot
 
+  # Tier 1: Windows native operator and daemon-lite tests
+  windows-native-tests:
+    name: Windows native operator tests
+    needs: [repo-governance, detect-changes]
+    if: ${{ needs.detect-changes.outputs.rust == 'true' }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Enable long path support for Cargo git dependencies
+        run: git config --global core.longpaths true
+
+      - uses: ./.github/actions/dagpipe-sdk
+
+      - name: Windows daemon-lite operator tests
+        run: cargo test --locked --manifest-path packages/daemon-lite/Cargo.toml
+
+      - name: Windows Rust platform operator tests
+        run: cargo test --locked --manifest-path rust/Cargo.toml -p zterm-input -p zterm-capture-vt -p zterm-clipboard --lib --bins
+
   # Tier 2: Empirical daemon + isolated tmux verification (always runs)
   empirical-verification:
     name: Empirical daemon and tmux verification
@@ -468,7 +495,7 @@ jobs:
   ci-gate:
     name: CI Gate
     if: always()
-    needs: [repo-governance, shared, rust, android, dagpipe, mac, win, mobile, empirical-verification]
+    needs: [repo-governance, shared, rust, android, dagpipe, mac, win, windows-native-tests, mobile, empirical-verification]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -485,6 +512,7 @@ jobs:
             "${{ needs.dagpipe.result }}" \
             "${{ needs.mac.result }}" \
             "${{ needs.win.result }}" \
+            "${{ needs.windows-native-tests.result }}" \
             "${{ needs.mobile.result }}" \
             "${{ needs.empirical-verification.result }}"; do
             echo "Checking job result=$result"

@@ -1545,7 +1545,7 @@ describe('remote-window-touch-action-runtime', () => {
       inputTarget: {
         kind: 'android-display',
       },
-    } as Partial<RemoteWindowStreamTargetManifest>);
+    } as unknown as Partial<RemoteWindowStreamTargetManifest>);
 
     expect(isRemoteWindowInputSupportedTarget(androidTarget)).toBe(true);
 

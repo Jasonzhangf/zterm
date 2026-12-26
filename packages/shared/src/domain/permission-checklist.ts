@@ -1,4 +1,3 @@
-// @policy-table
 export type PermissionCheckStatus =
   | 'checking'
   | 'granted'
@@ -88,13 +87,8 @@ export function summarizePermissionChecklist(
   const total = items.length;
   let grantedCount = 0;
   let nextPendingId: string | null = null;
-  for (const item of items) {
-    ((isPermissionSatisfied(item.status)) ? (() => {
-      grantedCount += 1;
-    })() : (() => { ((nextPendingId === null && item.status !== 'checking') ? (() => {
-      nextPendingId = item.id;
-    })() : undefined); })());
-  }
+  for (const item of items) if ((isPermissionSatisfied(item.status))) grantedCount += 1;
+    else if ((nextPendingId === null && item.status !== 'checking')) nextPendingId = item.id;
   const pendingCount = total - grantedCount;
   return {
     total,
@@ -121,7 +115,5 @@ export function formatPermissionStatusLabel(
   status: PermissionCheckStatus,
   requesting: boolean,
 ): string {
-return (requesting) ? (() => { return '申请中…'; })() : (() => {
-return PERMISSION_STATUS_LABEL_TABLE[status] ?? '检测中…';
-})();
+return (requesting) ? ('申请中…') : (PERMISSION_STATUS_LABEL_TABLE[status] ?? '检测中…');
 }

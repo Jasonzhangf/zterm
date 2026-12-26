@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure File Hub / Clipboard Hub policy (`hub.*`).
 //!
 //! Migrated from `packages/shared/src/operators/file-hub-chips.ts` and
@@ -8,6 +9,8 @@
 //! clipboard filtering and idempotent sync classification evaluate through
 //! `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
+include!("generated/hub_policy_tables.rs");
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{lut, ring_dedup};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -28,20 +31,6 @@ pub struct FileHubBestRouteRule {
     pub uses_t2s_hub: bool,
 }
 
-// @table:decisions object=FileHubBestRoutePolicy module=zterm_network
-pub const FILE_HUB_BEST_ROUTE_RULES: &[FileHubBestRouteRule] = &[
-    FileHubBestRouteRule { preference: Some("hub"), target_scope: None, t2s_available: Some(true), direct_path: None, route: "t2s-shared-hub", label: "共享存储中转 (Hub share)", uses_t2s_hub: true },
-    FileHubBestRouteRule { preference: Some("t2s"), target_scope: None, t2s_available: Some(true), direct_path: None, route: "t2s-shared-hub", label: "共享存储中转 (Hub share)", uses_t2s_hub: true },
-    FileHubBestRouteRule { preference: Some("direct"), target_scope: None, t2s_available: None, direct_path: Some("lan"), route: "direct-lan-p2p", label: "LAN 直传", uses_t2s_hub: false },
-    FileHubBestRouteRule { preference: Some("direct"), target_scope: None, t2s_available: None, direct_path: Some("tailscale"), route: "direct-tailscale-p2p", label: "Tailscale 直传", uses_t2s_hub: false },
-    FileHubBestRouteRule { preference: Some("direct"), target_scope: None, t2s_available: None, direct_path: None, route: "direct-relay-fallback", label: "Relay 兜底", uses_t2s_hub: false },
-    FileHubBestRouteRule { preference: Some("auto"), target_scope: Some("single-online"), t2s_available: None, direct_path: Some("lan"), route: "direct-lan-p2p", label: "LAN 直传", uses_t2s_hub: false },
-    FileHubBestRouteRule { preference: Some("auto"), target_scope: Some("multi-or-offline"), t2s_available: Some(true), direct_path: None, route: "t2s-shared-hub", label: "共享存储中转 (Hub share)", uses_t2s_hub: true },
-    FileHubBestRouteRule { preference: Some("auto"), target_scope: Some("single-online"), t2s_available: None, direct_path: Some("tailscale"), route: "direct-tailscale-p2p", label: "Tailscale 直传", uses_t2s_hub: false },
-    FileHubBestRouteRule { preference: Some("auto"), target_scope: None, t2s_available: Some(true), direct_path: None, route: "t2s-shared-hub", label: "共享存储中转 (Hub share)", uses_t2s_hub: true },
-    FileHubBestRouteRule { preference: None, target_scope: None, t2s_available: Some(false), direct_path: Some("tailscale"), route: "direct-tailscale-p2p", label: "Tailscale 直传", uses_t2s_hub: false },
-    FileHubBestRouteRule { preference: None, target_scope: None, t2s_available: None, direct_path: None, route: "direct-relay-fallback", label: "Relay 兜底", uses_t2s_hub: false },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FileHubStorageSelectionRule {
@@ -52,14 +41,6 @@ pub struct FileHubStorageSelectionRule {
     pub selection: &'static str,
 }
 
-// @table:decisions object=FileHubStorageSelectionPolicy module=zterm_network
-pub const FILE_HUB_STORAGE_SELECTION_RULES: &[FileHubStorageSelectionRule] = &[
-    FileHubStorageSelectionRule { has_explicit_mount_override: Some(true), has_account_default_device: None, has_registered_storage_device: None, has_local_mount_hint: None, selection: "explicit-mount-override" },
-    FileHubStorageSelectionRule { has_explicit_mount_override: Some(false), has_account_default_device: Some(true), has_registered_storage_device: None, has_local_mount_hint: None, selection: "configured-storage-device" },
-    FileHubStorageSelectionRule { has_explicit_mount_override: Some(false), has_account_default_device: Some(false), has_registered_storage_device: Some(true), has_local_mount_hint: None, selection: "first-registered-storage-device" },
-    FileHubStorageSelectionRule { has_explicit_mount_override: Some(false), has_account_default_device: Some(false), has_registered_storage_device: Some(false), has_local_mount_hint: Some(true), selection: "local-mount-hint" },
-    FileHubStorageSelectionRule { has_explicit_mount_override: None, has_account_default_device: None, has_registered_storage_device: None, has_local_mount_hint: None, selection: "unconfigured" },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClipboardFilterRule {
@@ -68,14 +49,6 @@ pub struct ClipboardFilterRule {
     pub include: bool,
 }
 
-// @table:decisions object=ClipboardHubFilterPolicy module=zterm_network
-pub const CLIPBOARD_FILTER_RULES: &[ClipboardFilterRule] = &[
-    ClipboardFilterRule { filter_mode: "mixed-chronological", entry_kind: None, include: true },
-    ClipboardFilterRule { filter_mode: "text-only", entry_kind: Some("text"), include: true },
-    ClipboardFilterRule { filter_mode: "text-only", entry_kind: Some("image"), include: false },
-    ClipboardFilterRule { filter_mode: "images-only", entry_kind: Some("image"), include: true },
-    ClipboardFilterRule { filter_mode: "images-only", entry_kind: Some("text"), include: false },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClipboardIdempotentSyncRule {
@@ -85,13 +58,6 @@ pub struct ClipboardIdempotentSyncRule {
     pub action: &'static str,
 }
 
-// @table:decisions object=ClipboardIdempotentSyncPolicy module=zterm_network
-pub const CLIPBOARD_IDEMPOTENT_SYNC_RULES: &[ClipboardIdempotentSyncRule] = &[
-    ClipboardIdempotentSyncRule { has_content: false, matches_hub_echo: None, matches_last_synced: None, action: "ignore-empty" },
-    ClipboardIdempotentSyncRule { has_content: true, matches_hub_echo: Some(true), matches_last_synced: None, action: "ignore-hub-echo" },
-    ClipboardIdempotentSyncRule { has_content: true, matches_hub_echo: Some(false), matches_last_synced: Some(true), action: "ignore-duplicate" },
-    ClipboardIdempotentSyncRule { has_content: true, matches_hub_echo: Some(false), matches_last_synced: Some(false), action: "publish-to-hub" },
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct HubPolicyColdPolicy {
@@ -295,31 +261,11 @@ fn prepare_passthrough<R>(_cold: &HubPolicyColdPolicy, request: R) -> Result<R, 
     Ok(request)
 }
 
-#[compile_chips(typed)]
-pub fn hub_best_route_chips() -> impl CompositeChip<HubPolicyColdPolicy, BestRouteRequest, BestRouteOutcome>
-{
-    StaticChain::bind_chips(
-        "hub.best_route",
-        "best_route_request",
-        "best_route_outcome",
-        [
-            Chip::new(
-                "prepare_best_route",
-                "best_route_request",
-                "best_route_facts",
-                Effect::Pure,
-                prepare_passthrough::<BestRouteRequest>,
-            ),
-            Chip::new(
-                "decide_best_route",
-                "best_route_facts",
-                "best_route_outcome",
-                Effect::Pure,
-                chip_decide_best_route,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub hub_best_route_chips, CompositeChip<HubPolicyColdPolicy, BestRouteRequest, BestRouteOutcome>,
+    "hub.best_route", "best_route_request", "best_route_facts", "best_route_outcome",
+    ("prepare_best_route", prepare_passthrough::<BestRouteRequest>), ("decide_best_route", chip_decide_best_route),
+);
 
 fn chip_decide_best_route(
     cold: &HubPolicyColdPolicy,
@@ -328,31 +274,11 @@ fn chip_decide_best_route(
     Ok(best_route(cold, &request))
 }
 
-#[compile_chips(typed)]
-pub fn hub_storage_selection_chips(
-) -> impl CompositeChip<HubPolicyColdPolicy, StorageSelectionRequest, StorageSelectionOutcome> {
-    StaticChain::bind_chips(
-        "hub.storage_selection",
-        "storage_selection_request",
-        "storage_selection_outcome",
-        [
-            Chip::new(
-                "prepare_storage_selection",
-                "storage_selection_request",
-                "storage_selection_facts",
-                Effect::Pure,
-                prepare_passthrough::<StorageSelectionRequest>,
-            ),
-            Chip::new(
-                "decide_storage_selection",
-                "storage_selection_facts",
-                "storage_selection_outcome",
-                Effect::Pure,
-                chip_decide_storage_selection,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub hub_storage_selection_chips, CompositeChip<HubPolicyColdPolicy, StorageSelectionRequest, StorageSelectionOutcome>,
+    "hub.storage_selection", "storage_selection_request", "storage_selection_facts", "storage_selection_outcome",
+    ("prepare_storage_selection", prepare_passthrough::<StorageSelectionRequest>), ("decide_storage_selection", chip_decide_storage_selection),
+);
 
 fn chip_decide_storage_selection(
     cold: &HubPolicyColdPolicy,
@@ -361,31 +287,11 @@ fn chip_decide_storage_selection(
     Ok(storage_selection(cold, &request))
 }
 
-#[compile_chips(typed)]
-pub fn hub_clipboard_filter_chips(
-) -> impl CompositeChip<HubPolicyColdPolicy, ClipboardFilterRequest, ClipboardFilterOutcome> {
-    StaticChain::bind_chips(
-        "hub.clipboard_filter",
-        "clipboard_filter_request",
-        "clipboard_filter_outcome",
-        [
-            Chip::new(
-                "prepare_clipboard_filter",
-                "clipboard_filter_request",
-                "clipboard_filter_facts",
-                Effect::Pure,
-                prepare_passthrough::<ClipboardFilterRequest>,
-            ),
-            Chip::new(
-                "decide_clipboard_filter",
-                "clipboard_filter_facts",
-                "clipboard_filter_outcome",
-                Effect::Pure,
-                chip_decide_clipboard_filter,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub hub_clipboard_filter_chips, CompositeChip<HubPolicyColdPolicy, ClipboardFilterRequest, ClipboardFilterOutcome>,
+    "hub.clipboard_filter", "clipboard_filter_request", "clipboard_filter_facts", "clipboard_filter_outcome",
+    ("prepare_clipboard_filter", prepare_passthrough::<ClipboardFilterRequest>), ("decide_clipboard_filter", chip_decide_clipboard_filter),
+);
 
 fn chip_decide_clipboard_filter(
     cold: &HubPolicyColdPolicy,
@@ -394,31 +300,11 @@ fn chip_decide_clipboard_filter(
     Ok(clipboard_filter(cold, &request))
 }
 
-#[compile_chips(typed)]
-pub fn hub_clipboard_idempotent_sync_chips(
-) -> impl CompositeChip<HubPolicyColdPolicy, ClipboardIdempotentSyncRequest, ClipboardIdempotentSyncOutcome> {
-    StaticChain::bind_chips(
-        "hub.clipboard_idempotent_sync",
-        "clipboard_idempotent_sync_request",
-        "clipboard_idempotent_sync_outcome",
-        [
-            Chip::new(
-                "prepare_clipboard_idempotent_sync",
-                "clipboard_idempotent_sync_request",
-                "clipboard_idempotent_sync_facts",
-                Effect::Pure,
-                prepare_passthrough::<ClipboardIdempotentSyncRequest>,
-            ),
-            Chip::new(
-                "decide_clipboard_idempotent_sync",
-                "clipboard_idempotent_sync_facts",
-                "clipboard_idempotent_sync_outcome",
-                Effect::Pure,
-                chip_decide_clipboard_idempotent_sync,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub hub_clipboard_idempotent_sync_chips, CompositeChip<HubPolicyColdPolicy, ClipboardIdempotentSyncRequest, ClipboardIdempotentSyncOutcome>,
+    "hub.clipboard_idempotent_sync", "clipboard_idempotent_sync_request", "clipboard_idempotent_sync_facts", "clipboard_idempotent_sync_outcome",
+    ("prepare_clipboard_idempotent_sync", prepare_passthrough::<ClipboardIdempotentSyncRequest>), ("decide_clipboard_idempotent_sync", chip_decide_clipboard_idempotent_sync),
+);
 
 fn chip_decide_clipboard_idempotent_sync(
     cold: &HubPolicyColdPolicy,

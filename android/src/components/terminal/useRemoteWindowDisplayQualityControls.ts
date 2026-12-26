@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   readAutoRemoteAudioEnabled,
@@ -70,12 +69,10 @@ export function useRemoteWindowDisplayQualityControls(
 
   // Reload the committed settings when the selected remote target changes.
   useEffect(() => {
-return (!targetKey || targetKey === loadedTargetKeyRef.current) ? (() => {
-      return;
-    })() : (() => {
+if ((!targetKey || targetKey === loadedTargetKeyRef.current)) return undefined;
 loadedTargetKeyRef.current = targetKey;
 setQualitySettings(readRemoteWindowVideoQualitySettings(target as RemoteWindowStreamTargetManifest));
-})();
+return undefined;
 }, [target, targetKey]);
 
   useEffect(() => {
@@ -108,12 +105,9 @@ setQualitySettings(readRemoteWindowVideoQualitySettings(target as RemoteWindowSt
   // Apply persists the desired truth and updates the single committed state in
   // one action. Drafts and Cancel never reach this entry point.
   const commitQualitySettings = useCallback((settings: RemoteWindowVideoQualitySettings) => {
-return (!writeRemoteWindowVideoQualitySettings(target as RemoteWindowStreamTargetManifest, settings)) ? (() => {
-      return false;
-    })() : (() => {
+if ((!writeRemoteWindowVideoQualitySettings(target as RemoteWindowStreamTargetManifest, settings))) return false;
 setQualitySettings(settings);
 return true;
-})();
 }, [target]);
 
   return {

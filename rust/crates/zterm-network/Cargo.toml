@@ -13,6 +13,7 @@ appsdk-chip-compiler.workspace = true
 appsdk-table-engine.workspace = true
 hex = "0.4"
 pipeline_runtime.workspace = true
+zterm-chip-wrapper = { path = "../zterm-chip-wrapper" }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"

@@ -1,3 +1,4 @@
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 use crate::skeleton::protocol::OutboundFrame;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -15,6 +16,7 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
 
 use pipeline_runtime::ontology::CompositeChip;
+use zterm_chip_wrapper::zterm_chips_stages;
 
 /// Typed cold policy table for the delivery enqueue and receipt circuits.
 /// Every discrete limit or default the delivery chips read comes from this
@@ -890,46 +892,19 @@ fn chip_commit_delivery_queue(
     Ok((record, online_subscribers))
 }
 
-#[appsdk_chip_compiler::compile_chips(typed)]
-fn enqueue_pipeline<'a>(
-) -> impl CompositeChip<DeliveryColdCtx<'a>, EnqueueDeliveryRequest, (DeliveryRecord, usize)> {
+zterm_chips_stages!(
+    enqueue_pipeline<'a>, CompositeChip<DeliveryColdCtx<'a>, EnqueueDeliveryRequest, (DeliveryRecord, usize)>,
+    pre {
     use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
-    StaticChain::bind_chips(
-        "daemon.delivery.enqueue",
-        "request",
-        "queued_delivery",
-        [
-            Chip::new(
-                "load_request",
-                "request",
-                "loaded",
-                Effect::Read,
-                chip_load_delivery_request,
-            ),
-            Chip::new(
-                "admit_and_check_population",
-                "loaded",
-                "admitted",
-                Effect::Pure,
-                chip_admit_delivery,
-            ),
-            Chip::new(
-                "write_blobs",
-                "admitted",
-                "blobs_written",
-                Effect::Write,
-                chip_write_delivery_blobs,
-            ),
-            Chip::new(
-                "commit_queue",
-                "blobs_written",
-                "queued_delivery",
-                Effect::Write,
-                chip_commit_delivery_queue,
-            ),
-        ],
-    )
-}
+        },
+    chain "daemon.delivery.enqueue", "request", "queued_delivery",
+    [
+        ("load_request", "request", "loaded", Effect::Read, chip_load_delivery_request),
+        ("admit_and_check_population", "loaded", "admitted", Effect::Pure, chip_admit_delivery),
+        ("write_blobs", "admitted", "blobs_written", Effect::Write, chip_write_delivery_blobs),
+        ("commit_queue", "blobs_written", "queued_delivery", Effect::Write, chip_commit_delivery_queue),
+    ],
+);
 
 pub(crate) fn enqueue_inspection() -> pipeline_runtime::ontology::Inspection {
     enqueue_pipeline().inspect()
@@ -1037,39 +1012,18 @@ fn chip_commit_receipt(
     }
 }
 
-#[appsdk_chip_compiler::compile_chips(typed)]
-fn receipt_pipeline<'a>(
-) -> impl CompositeChip<DeliveryColdCtx<'a>, DeliveryReceiptRequest, DeliveryReceiptOutcome> {
+zterm_chips_stages!(
+    receipt_pipeline<'a>, CompositeChip<DeliveryColdCtx<'a>, DeliveryReceiptRequest, DeliveryReceiptOutcome>,
+    pre {
     use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
-    StaticChain::bind_chips(
-        "daemon.delivery.receipt",
-        "request",
-        "committed",
-        [
-            Chip::new(
-                "load_state",
-                "request",
-                "loaded",
-                Effect::Read,
-                chip_load_receipt_state,
-            ),
-            Chip::new(
-                "decide_transition",
-                "loaded",
-                "approved",
-                Effect::Pure,
-                chip_decide_receipt_transition,
-            ),
-            Chip::new(
-                "commit_receipt",
-                "approved",
-                "committed",
-                Effect::Write,
-                chip_commit_receipt,
-            ),
-        ],
-    )
-}
+        },
+    chain "daemon.delivery.receipt", "request", "committed",
+    [
+        ("load_state", "request", "loaded", Effect::Read, chip_load_receipt_state),
+        ("decide_transition", "loaded", "approved", Effect::Pure, chip_decide_receipt_transition),
+        ("commit_receipt", "approved", "committed", Effect::Write, chip_commit_receipt),
+    ],
+);
 
 pub(crate) fn receipt_inspection() -> pipeline_runtime::ontology::Inspection {
     receipt_pipeline().inspect()

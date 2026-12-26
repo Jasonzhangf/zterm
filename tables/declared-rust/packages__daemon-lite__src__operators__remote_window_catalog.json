@@ -1,0 +1,1 @@
+{"source":"packages/daemon-lite/src/operators/remote_window_catalog.rs","generated":"packages/daemon-lite/src/operators/generated/remote_window_catalog_tables.rs","tables":[{"tag":"// @table:decisions object=CatalogRead module=remote_window_catalog","stmt":"const CATALOG_READ:&[CatalogScope]=&[(true,true,None),(true,true,Some(true))];"}]}

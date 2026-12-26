@@ -1,4 +1,3 @@
-// @policy-table
 import { createWindowsTerminalSession, type WindowsTerminalSession } from './windows-terminal-session';
 import type { WindowsWorkspaceTab } from './windows-workspace';
 
@@ -16,28 +15,24 @@ export function createWindowsTerminalRegistry(
   const sessions = new Map<string, WindowsTerminalSession>();
   return {
     ensure(tab) {
-return (!tab.target) ? (() => { return null; })() : (() => {
+if ((!tab.target)) return null;
 const existing = sessions.get(tab.id);
-return (existing) ? (() => { return existing; })() : (() => {
+if ((existing)) return existing;
 const session = sessionFactory();
 sessions.set(tab.id, session);
 session.connect(tab.target);
 return session;
-})();
-})();
 },
     get: (tabId) => sessions.get(tabId) ?? null,
     release(tabId) {
 const session = sessions.get(tabId);
-return (!session) ? (() => { return; })() : (() => {
+if ((!session)) return undefined;
 sessions.delete(tabId);
 session.dispose();
-})();
+return undefined;
 },
     retain(tabIds) {
-      for (const tabId of sessions.keys()) {
-        ((!tabIds.has(tabId)) ? (() => { this.release(tabId); })() : undefined);
-      }
+      for (const tabId of sessions.keys()) if ((!tabIds.has(tabId))) this.release(tabId);
     },
     dispose() {
       for (const session of sessions.values()) session.dispose();

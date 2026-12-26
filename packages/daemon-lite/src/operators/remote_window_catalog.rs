@@ -1,3 +1,4 @@
+include!("generated/remote_window_catalog_tables.rs");
 use futures_util::{future::BoxFuture, stream::FuturesOrdered, StreamExt};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -35,7 +36,16 @@ mod tests {
             delivery::DeliveryManager, media_bridge::MediaBridge, pty::PtyManager,
             transfer::TransferManager,
         };
+        use crate::skeleton::relay::RelaySignalPayload;
         use tokio::{io::AsyncReadExt, sync::mpsc, time::timeout};
+        fn signal_json(payload: RelaySignalPayload) -> Value {
+            match payload {
+                RelaySignalPayload::Value(value) => value,
+                RelaySignalPayload::RawJson(raw) => {
+                    serde_json::from_str(&raw).expect("relay signal raw json must parse")
+                }
+            }
+        }
         let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let catalog = RemoteWindowCatalog::new(listener.local_addr().unwrap().port());
@@ -58,7 +68,7 @@ mod tests {
             )
             .await
             .unwrap();
-            assert_eq!(replies.recv().await.unwrap().1["type"], "mux-ready");
+            assert_eq!(signal_json(replies.recv().await.unwrap().1)["type"], "mux-ready");
             tx.send(json!({"type":"mux-target-message","payload":{"message":{
                 "type":"remote-window-targets-request","payload":{"requestId":"held"}
             }}}))
@@ -70,7 +80,7 @@ mod tests {
             tx.send(json!({"type":"mux-ping","payload":{"sentAt":1}}))
                 .await
                 .unwrap();
-            assert_eq!(replies.recv().await.unwrap().1["type"], "mux-pong");
+            assert_eq!(signal_json(replies.recv().await.unwrap().1)["type"], "mux-pong");
             drop(tx);
             peer.await.unwrap();
             assert!(replies.recv().await.is_none());
@@ -270,8 +280,6 @@ pub struct CatalogRequests(FuturesOrdered<BoxFuture<'static, Value>>);
 // Admitted transport identity, completed mux hello and (on the channel
 // lane only) membership in this connection's current channel map.
 type CatalogScope = (bool, bool, Option<bool>);
-// @table:decisions object=CatalogRead module=remote_window_catalog
-const CATALOG_READ: &[CatalogScope] = &[(true, true, None), (true, true, Some(true))];
 
 impl CatalogRequests {
     pub fn submit(

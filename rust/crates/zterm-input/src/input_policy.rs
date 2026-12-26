@@ -1,5 +1,6 @@
 //! Pure input point policy tables.
 
+include!("generated/input_policy_tables.rs");
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RememberedInputPointChoice {
     UseVerifiedEditable,
@@ -7,12 +8,6 @@ pub enum RememberedInputPointChoice {
     None,
 }
 
-// @table:decisions id=zterm_input.remembered_input_point_rules object=WindowFocus module=zterm_input
-pub const REMEMBERED_INPUT_POINT_RULES: &[(bool, Option<bool>, RememberedInputPointChoice)] = &[
-    (true, None, RememberedInputPointChoice::UseVerifiedEditable),
-    (false, Some(true), RememberedInputPointChoice::UseLastWindowClick),
-    (false, Some(false), RememberedInputPointChoice::None),
-];
 
 pub fn decide_remembered_input_point_choice(
     has_verified_editable: bool,
@@ -45,44 +40,6 @@ pub struct InputBoxFocusRule {
     pub action: InputBoxFocusAction,
 }
 
-// @table:decisions id=zterm_input.input_box_focus_strategy_rules object=WindowFocus module=zterm_input
-pub const INPUT_BOX_FOCUS_STRATEGY_RULES: &[InputBoxFocusRule] = &[
-    InputBoxFocusRule {
-        already_focused_editable: true,
-        has_verified_remembered: None,
-        has_discovered_editable: None,
-        has_last_window_click: None,
-        action: InputBoxFocusAction::KeepFocusedEditable,
-    },
-    InputBoxFocusRule {
-        already_focused_editable: false,
-        has_verified_remembered: Some(true),
-        has_discovered_editable: None,
-        has_last_window_click: None,
-        action: InputBoxFocusAction::ClickRememberedEditable,
-    },
-    InputBoxFocusRule {
-        already_focused_editable: false,
-        has_verified_remembered: Some(false),
-        has_discovered_editable: Some(true),
-        has_last_window_click: None,
-        action: InputBoxFocusAction::ClickDiscoveredEditable,
-    },
-    InputBoxFocusRule {
-        already_focused_editable: false,
-        has_verified_remembered: Some(false),
-        has_discovered_editable: Some(false),
-        has_last_window_click: Some(true),
-        action: InputBoxFocusAction::ClickLastWindowPoint,
-    },
-    InputBoxFocusRule {
-        already_focused_editable: false,
-        has_verified_remembered: Some(false),
-        has_discovered_editable: Some(false),
-        has_last_window_click: Some(false),
-        action: InputBoxFocusAction::NoInputPointFound,
-    },
-];
 
 pub fn decide_input_box_focus_action_with_rules(
     rules: &[InputBoxFocusRule],
@@ -120,14 +77,6 @@ pub fn decide_input_box_focus_action(
     )
 }
 
-// @table:decisions id=zterm_input.editable_role_score_rules object=WindowFocus module=zterm_input
-pub const EDITABLE_ROLE_SCORE_RULES: &[(&str, i32)] = &[
-    ("AXTextArea", 400),
-    ("AXGroup", 350),
-    ("AXTextField", 220),
-    ("AXComboBox", 180),
-    ("AXSearchField", 80),
-];
 
 pub fn score_editable_candidate_in_window(
     rect: (f64, f64, f64, f64),

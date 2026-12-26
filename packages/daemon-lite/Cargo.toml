@@ -9,6 +9,7 @@ anyhow = "1"
 table_engine = { package = "appsdk-table-engine", git = "https://github.com/Jasonzhangf/routecodex.git", rev = "c1a255e95c34f57a87df61ed36e4897f766c4b09" }
 pipeline_runtime = { path = "../../android/native/dagpipe/vendor/pipeline_runtime" }
 appsdk-chip-compiler = { path = "../../android/native/dagpipe/vendor/pipeline_runtime/src/chip-compiler" }
+zterm-chip-wrapper = { path = "../../rust/crates/zterm-chip-wrapper" }
 axum = { version = "0.7", features = ["ws"] }
 base64 = "0.22"
 bytes = "1"

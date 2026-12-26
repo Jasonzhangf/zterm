@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
   readClientTargetDisplayPixels,
@@ -138,11 +137,7 @@ const mediaEpoch = typeof sample.mediaEpoch === 'number' && Number.isFinite(samp
     ? sample.mediaEpoch
     : null;
 const trackId = typeof sample.trackId === 'string' && sample.trackId.length > 0 ? sample.trackId : null;
-return (mediaEpoch === null || trackId === null) ? (() => {
-    return null;
-  })() : (() => {
-return `${mediaEpoch}|${trackId}`;
-})();
+return (mediaEpoch === null || trackId === null) ? (null) : (`${mediaEpoch}|${trackId}`);
 }
 
 export function useRemoteWindowQuality({
@@ -195,12 +190,10 @@ export function useRemoteWindowQuality({
   qualityApplyStateRef.current = qualityApplyState;
 
   const baseDesiredProfile = useMemo(() => {
-return (workspaceAtlasTargets && target && bitrateTier) ? (() => {
-      return resolveWorkspaceVideoProfile({
+if ((workspaceAtlasTargets && target && bitrateTier)) return resolveWorkspaceVideoProfile({
         targets: workspaceAtlasTargets, target, bitrateTier, preference: videoPreference,
         network: networkQuality, policy: readStoredNetworkPolicy(), maxFrameRateFps, maxBitrateCapBps,
       });
-    })() : (() => {
 const effectiveTier: RemoteWindowBitrateTier | undefined = bitrateTier
       ? (videoPreference === 'smooth' ? 'smooth' : bitrateTier)
       : undefined;
@@ -223,20 +216,18 @@ const profile = resolveInitialRemoteWindowVideoProfile(
       },
     );
 const fpsBound = applyRemoteWindowMaxFrameRate(profile, maxFrameRateFps);
-return (areaScaled) ? (() => {
-      const hasManualCap = typeof maxBitrateCapBps === 'number' && Number.isFinite(maxBitrateCapBps);
-      return {
-        ...fpsBound,
-        maxCaptureWidth: areaScaled.maxCaptureWidth,
-        maxCaptureHeight: areaScaled.maxCaptureHeight,
-        maxBitrateBps: hasManualCap ? Math.min(areaScaled.maxBitrateBps, maxBitrateCapBps) : areaScaled.maxBitrateBps,
-      };
-    })() : (() => {
+if ((areaScaled)) {
+const hasManualCap = typeof maxBitrateCapBps === 'number' && Number.isFinite(maxBitrateCapBps);
+return {
+  ...fpsBound,
+  maxCaptureWidth: areaScaled.maxCaptureWidth,
+  maxCaptureHeight: areaScaled.maxCaptureHeight,
+  maxBitrateBps: hasManualCap ? Math.min(areaScaled.maxBitrateBps, maxBitrateCapBps) : areaScaled.maxBitrateBps,
+};
+}
 return {
       ...fpsBound,
     };
-})();
-})();
 }, [bitrateTier, maxBitrateCapBps, maxFrameRateFps, resolutionScale, target, videoPreference, workspaceAtlasTargets, networkQuality]);
 
   // B-2 zoom-aware capture ceiling. The factor is sticky across the release
@@ -282,10 +273,7 @@ const modeAdjusted = gameMode
           };
         })()
       : zoomAdjusted;
-return (!visibilityPolicy || visibilityPolicy.deliveryMode === 'active') ? (() => {
-      return modeAdjusted.videoPaused ? { ...modeAdjusted, videoPaused: false } : modeAdjusted;
-    })() : (() => {
-return {
+return (!visibilityPolicy || visibilityPolicy.deliveryMode === 'active') ? (modeAdjusted.videoPaused ? { ...modeAdjusted, videoPaused: false } : modeAdjusted) : ({
       ...modeAdjusted,
       maxFrameRateFps: visibilityPolicy.maxFrameRateCap !== null
         ? Math.min(modeAdjusted.maxFrameRateFps, visibilityPolicy.maxFrameRateCap)
@@ -294,8 +282,7 @@ return {
         ? Math.min(modeAdjusted.maxBitrateBps, visibilityPolicy.maxBitrateCapBps)
         : modeAdjusted.maxBitrateBps,
       videoPaused: visibilityPolicy.videoPaused,
-    };
-})();
+    });
 }, [baseDesiredProfile, gameMode, maxBitrateCapBps, target, zoomCaptureFactor, workspaceAtlasTargets, visibilityPolicy]);
   const desiredProfileRef = useRef(desiredProfile);
   const maxFrameRateFpsRef = useRef(maxFrameRateFps);
@@ -304,13 +291,10 @@ return {
 
   useEffect(() => {
 const connection = getRemoteWindowNetworkConnection();
-return (!connection || typeof connection.addEventListener !== 'function') ? (() => {
-      return;
-    })() : (() => {
+if ((!connection || typeof connection.addEventListener !== 'function')) return undefined;
 const handleNetworkChange = () => setNetworkQuality(readRemoteWindowNetworkQuality());
 connection.addEventListener('change', handleNetworkChange);
 return () => connection.removeEventListener('change', handleNetworkChange);
-})();
 }, []);
 
   // Unknown/indecisive or non-applied outcomes must drop the in-progress
@@ -319,11 +303,11 @@ return () => connection.removeEventListener('change', handleNetworkChange);
   // therefore never accumulate across a gap.
   const clearAdaptiveObservation = useCallback(() => {
     const previous = adaptiveStateRef.current;
-    ((previous) ? (() => {
+        if ((previous)) {
       const cleared = clearRemoteWindowVideoObservationWindow(previous);
       adaptiveStateRef.current = cleared;
       setAdaptiveCause(cleared.pressureCause);
-    })() : undefined);
+    }
   }, []);
 
   // The single adaptive commit point. It runs only from the request closure
@@ -332,16 +316,14 @@ return () => connection.removeEventListener('change', handleNetworkChange);
   // adopts the candidate tier carried by that exact closure.
   const commitAppliedAdaptiveQuality = useCallback((options: RemoteWindowQueuedQuality) => {
 adaptiveSkipSamplesRef.current = 2;
-return (options.origin === 'manual') ? (() => {
-      const baseline = createRemoteWindowVideoAdaptiveState();
-      adaptiveStateRef.current = baseline;
-      setAdaptiveCause(baseline.pressureCause);
-      return;
-    })() : (() => {
+if ((options.origin === 'manual')) {
+const baseline = createRemoteWindowVideoAdaptiveState();
+adaptiveStateRef.current = baseline;
+setAdaptiveCause(baseline.pressureCause);
+return;
+}
 const candidate = options.adaptiveState;
-return (!candidate) ? (() => {
-      return;
-    })() : (() => {
+if ((!candidate)) return undefined;
 const committed: RemoteWindowVideoAdaptiveState = {
       pressureCause: candidate.pressureCause,
       level: candidate.level,
@@ -353,8 +335,7 @@ const committed: RemoteWindowVideoAdaptiveState = {
     };
 adaptiveStateRef.current = committed;
 setAdaptiveCause(committed.pressureCause);
-})();
-})();
+return undefined;
 }, []);
 
   // A tick that cannot establish a usable observation (missing/rejected read,
@@ -364,9 +345,7 @@ setAdaptiveCause(committed.pressureCause);
   // sample slots are left untouched. This runs before any manual-in-flight
   // early return so an in-flight request cannot mask a broken observation.
   const observeUnknownAdaptiveSample = useCallback((generation: number) => {
-return (requestGenerationRef.current !== generation) ? (() => {
-      return;
-    })() : (() => {
+if ((requestGenerationRef.current !== generation)) return undefined;
 const decision = resolveRemoteWindowVideoAdaptiveDecision({
       preference: videoPreference,
       target: target ?? undefined,
@@ -378,7 +357,7 @@ const decision = resolveRemoteWindowVideoAdaptiveDecision({
     });
 adaptiveStateRef.current = decision.state;
 setAdaptiveCause(decision.cause);
-})();
+return undefined;
 }, [resolutionScale, target, videoPreference]);
 
   // One serial media tick. The policy runs over the applied adaptive state and
@@ -386,12 +365,11 @@ setAdaptiveCause(decision.cause);
   // ACK later commits a candidate tier. Auto never queues and never overwrites
   // a pending manual intent, and manual in-flight/skip>0 suppress the dispatch.
   const runAdaptiveQualityTick = useCallback((generation: number, sample: RemoteWindowVideoStatsSample) => {
-return (requestGenerationRef.current !== generation) ? (() => {
-      return;
-    })() : (adaptiveSkipSamplesRef.current > 0) ? (() => {
-      adaptiveSkipSamplesRef.current -= 1;
-      return;
-    })() : (() => {
+if ((requestGenerationRef.current !== generation)) return undefined;
+if ((adaptiveSkipSamplesRef.current > 0)) {
+adaptiveSkipSamplesRef.current -= 1;
+return;
+}
 const decision = resolveRemoteWindowVideoAdaptiveDecision({
       preference: videoPreference,
       target: target ?? undefined,
@@ -403,18 +381,17 @@ const decision = resolveRemoteWindowVideoAdaptiveDecision({
       lastAcknowledgedMaxBitrateBps: qualityApplyStateRef.current.acknowledged?.profile.maxBitrateBps ?? null,
     });
 setAdaptiveCause(decision.cause);
-return (serverManagedAdaptive) ? (() => {
-      adaptiveStateRef.current = decision.state;
-      return;
-    })() : (decision.unknown || decision.reason === 'hold' || decision.reason === 'baseline') ? (() => {
-      adaptiveStateRef.current = decision.state;
-      return;
-    })() : (qualityApplyStateRef.current.phase === 'requested'
-      || queuedLatestQualityRef.current !== null) ? (() => {
-      return;
-    })() : (qualityApplyStateRef.current.phase === 'rejected' && qualityApplyStateRef.current.unsupported) ? (() => {
-      return;
-    })() : (() => {
+if ((serverManagedAdaptive)) {
+adaptiveStateRef.current = decision.state;
+return;
+}
+if ((decision.unknown || decision.reason === 'hold' || decision.reason === 'baseline')) {
+adaptiveStateRef.current = decision.state;
+return;
+}
+if ((qualityApplyStateRef.current.phase === 'requested'
+      || queuedLatestQualityRef.current !== null)) return undefined;
+if ((qualityApplyStateRef.current.phase === 'rejected' && qualityApplyStateRef.current.unsupported)) return undefined;
 const acknowledgedFocusProfile = qualityApplyStateRef.current.acknowledged?.profile;
 const senderDegradedOnFocus = qualityApplyStateRef.current.acknowledged?.senderParametersDegraded
       .some((lane) => lane.lane === 'focus');
@@ -426,15 +403,12 @@ const autoProfile = workspaceAtlasTargets ? decision.profile : applyRemoteWindow
         maxBitrateCapBps,
       },
     );
-return (senderDegradedOnFocus
+if ((senderDegradedOnFocus
       && acknowledgedFocusProfile
       && autoProfile.maxFrameRateFps === acknowledgedFocusProfile.maxFrameRateFps
       && autoProfile.maxCaptureWidth === acknowledgedFocusProfile.maxCaptureWidth
-      && autoProfile.maxCaptureHeight === acknowledgedFocusProfile.maxCaptureHeight) ? (() => {
-      return;
-    })() : (qualityApplyStateRef.current.acknowledged === null) ? (() => {
-      return;
-    })() : (() => {
+      && autoProfile.maxCaptureHeight === acknowledgedFocusProfile.maxCaptureHeight)) return undefined;
+if ((qualityApplyStateRef.current.acknowledged === null)) return undefined;
 requestQualityRef.current?.({
       sessionId: activeSessionId ?? '',
       streamId: streamId ?? '',
@@ -449,28 +423,18 @@ requestQualityRef.current?.({
       origin: 'adaptive',
       adaptiveState: decision.state,
     });
-})();
-})();
-})();
+return undefined;
 }, [activeSessionId, maxBitrateCapBps, serverManagedAdaptive, streamId, target, targetId, videoPreference, resolutionScale, workspaceAtlasTargets]);
 
   const requestAcknowledgedQuality = useCallback((options: RemoteWindowQueuedQuality) => {
-return (!updateStreamQuality || !mediaPlan) ? (() => {
-      return;
-    })() : (() => {
+if ((!updateStreamQuality || !mediaPlan)) return undefined;
 const current = qualityApplyStateRef.current;
-return (current.phase === 'requested') ? (() => {
-return (options.origin === 'adaptive') ? (() => {
-        return;
-      })() : (() => {
-((current.qualityKey !== options.qualityKey) ? (() => {
-        queuedLatestQualityRef.current = options;
-      })() : undefined);
+if ((current.phase === 'requested')) {
+if ((options.origin === 'adaptive')) return undefined;
+if ((current.qualityKey !== options.qualityKey)) queuedLatestQualityRef.current = options;
 return;
-})();
-})() : (hasRemoteWindowQualityKey(current, options.qualityKey)) ? (() => {
-      return;
-    })() : (() => {
+}
+if ((hasRemoteWindowQualityKey(current, options.qualityKey))) return undefined;
 const pending = beginRemoteWindowQualityRequest({
       state: current,
       qualityKey: options.qualityKey,
@@ -483,9 +447,7 @@ const generation = requestGenerationRef.current;
 const continueWithQueuedLatest = () => {
       const queued = queuedLatestQualityRef.current;
       queuedLatestQualityRef.current = null;
-      ((queued) ? (() => {
-        queueMicrotask(() => requestQualityRef.current?.(queued));
-      })() : undefined);
+            if ((queued)) queueMicrotask(() => requestQualityRef.current?.(queued));
     };
 activeRequestRef.current = {
       generation,
@@ -503,31 +465,23 @@ void updateStreamQuality(options.sessionId, {
         : options.videoProfile,
       ...(typeof audioEnabled === 'boolean' ? { audioEnabled } : {}),
     }).then((result) => {
-return (settled || !mountedRef.current || requestGenerationRef.current !== generation) ? (() => {
-        return;
-      })() : (() => {
+if ((settled || !mountedRef.current || requestGenerationRef.current !== generation)) return undefined;
 settled = true;
 activeRequestRef.current = null;
 const next = acceptRemoteWindowQualityResult(qualityApplyStateRef.current, result);
 qualityApplyStateRef.current = next;
 setQualityApplyState(next);
-((next.phase === 'applied') ? (() => {
-        commitAppliedAdaptiveQuality(options);
-      })() : (() => { ((next.phase === 'rejected') ? (() => {
-        clearAdaptiveObservation();
-      })() : undefined); })());
+if ((next.phase === 'applied')) commitAppliedAdaptiveQuality(options);
+else if ((next.phase === 'rejected')) clearAdaptiveObservation();
 const queued = queuedLatestQualityRef.current;
-return (queued && next.phase === 'applied' && next.qualityKey === queued.qualityKey) ? (() => {
-        queuedLatestQualityRef.current = null;
-        return;
-      })() : (() => {
+if ((queued && next.phase === 'applied' && next.qualityKey === queued.qualityKey)) {
+queuedLatestQualityRef.current = null;
+return;
+}
 continueWithQueuedLatest();
-})();
-})();
+return undefined;
 }).catch((error) => {
-return (settled || !mountedRef.current || requestGenerationRef.current !== generation) ? (() => {
-        return;
-      })() : (() => {
+if ((settled || !mountedRef.current || requestGenerationRef.current !== generation)) return undefined;
 settled = true;
 activeRequestRef.current = null;
 const next = rejectRemoteWindowQualityRequest({
@@ -540,10 +494,9 @@ qualityApplyStateRef.current = next;
 setQualityApplyState(next);
 clearAdaptiveObservation();
 continueWithQueuedLatest();
-})();
+return undefined;
 });
-})();
-})();
+return undefined;
 }, [clearAdaptiveObservation, commitAppliedAdaptiveQuality, mediaPlan, updateStreamQuality]);
   requestQualityRef.current = requestAcknowledgedQuality;
 
@@ -553,14 +506,10 @@ continueWithQueuedLatest();
   const streamIdentity = `${activeSessionId || ''}|${streamId || ''}|${targetId || ''}`;
   const previousStreamIdentityRef = useRef(streamIdentity);
   useEffect(() => {
-return (previousStreamIdentityRef.current === streamIdentity) ? (() => {
-      return;
-    })() : (() => {
+if ((previousStreamIdentityRef.current === streamIdentity)) return undefined;
 previousStreamIdentityRef.current = streamIdentity;
 requestGenerationRef.current += 1;
-((activeRequestRef.current) ? (() => {
-      activeRequestRef.current = null;
-    })() : undefined);
+if ((activeRequestRef.current)) activeRequestRef.current = null;
 queuedLatestQualityRef.current = null;
 setAdaptiveCause('none');
 adaptiveStateRef.current = null;
@@ -569,14 +518,12 @@ adaptiveIdentityRef.current = null;
 const next = createRemoteWindowQualityApplyState();
 qualityApplyStateRef.current = next;
 setQualityApplyState(next);
-})();
+return undefined;
 }, [streamIdentity]);
 
   const resetQualityState = useCallback(() => {
     requestGenerationRef.current += 1;
-    ((activeRequestRef.current) ? (() => {
-      activeRequestRef.current = null;
-    })() : undefined);
+        if ((activeRequestRef.current)) activeRequestRef.current = null;
     queuedLatestQualityRef.current = null;
     setAdaptiveCause('none');
     adaptiveStateRef.current = null;
@@ -603,31 +550,26 @@ setQualityApplyState(next);
   const [resumeRetryEpoch, setResumeRetryEpoch] = useState(0);
   const rearmRejectedQuality = useCallback(() => {
     const current = qualityApplyStateRef.current;
-    ((current.phase === 'rejected' || current.phase === 'idle') ? (() => {
+        if ((current.phase === 'rejected' || current.phase === 'idle')) {
       const next = createRemoteWindowQualityApplyState();
       qualityApplyStateRef.current = next;
       setQualityApplyState(next);
       setResumeRetryEpoch((prev) => prev + 1);
-    })() : (() => { ((visibilityPolicy?.videoPaused === false && current.acknowledged?.profile?.videoPaused === true) ? (() => {
-      setResumeRetryEpoch((prev) => prev + 1);
-    })() : undefined); })());
+    }
+    else if ((visibilityPolicy?.videoPaused === false && current.acknowledged?.profile?.videoPaused === true)) setResumeRetryEpoch((prev) => prev + 1);
   }, [visibilityPolicy?.videoPaused]);
   useEffect(() => {
     const becameReady = sessionTransportReady && !prevTransportReadyRef.current;
     prevTransportReadyRef.current = sessionTransportReady;
-    ((becameReady) ? (() => { rearmRejectedQuality(); })() : undefined);
+        if ((becameReady)) rearmRejectedQuality();
   }, [rearmRejectedQuality, sessionTransportReady]);
   useEffect(() => subscribeNativeForegroundResume(() => {
-    ((sessionTransportReady) ? (() => { rearmRejectedQuality(); })() : undefined);
+        if ((sessionTransportReady)) rearmRejectedQuality();
   }), [rearmRejectedQuality, sessionTransportReady]);
   useEffect(() => {
-return (!streamReady || !qualityStreamActive || !sessionTransportReady || !activeSessionId || !streamId || !targetId) ? (() => {
-      return;
-    })() : (() => {
+if ((!streamReady || !qualityStreamActive || !sessionTransportReady || !activeSessionId || !streamId || !targetId)) return undefined;
 const userInitiated = userQualityEpoch > 0 && userQualityEpoch !== lastAppliedUserQualityEpochRef.current;
-((userInitiated) ? (() => {
-      lastAppliedUserQualityEpochRef.current = userQualityEpoch;
-    })() : undefined);
+if ((userInitiated)) lastAppliedUserQualityEpochRef.current = userQualityEpoch;
 requestAcknowledgedQuality({
       sessionId: activeSessionId,
       streamId,
@@ -637,45 +579,40 @@ requestAcknowledgedQuality({
       origin: 'manual',
       userInitiated,
     });
-})();
+return undefined;
 }, [activeSessionId, audioEnabled, desiredProfile, qualityStreamActive, requestAcknowledgedQuality, resumeRetryEpoch, sessionTransportReady, streamId, streamReady, targetId, userQualityEpoch]);
 
   useEffect(() => {
-return (!streamReady || !qualityStreamActive || !activeSessionId || !streamId || !targetId) ? (() => {
-      return;
-    })() : (() => {
+if ((!streamReady || !qualityStreamActive || !activeSessionId || !streamId || !targetId)) return undefined;
 let stopped = false;
 let inFlight = false;
 const tick = async () => {
 const generation = requestGenerationRef.current;
-return (inFlight || stopped) ? (() => {
-        return;
-      })() : (async () => {
+return (inFlight || stopped) ? undefined : (async () => {
 const collectStats = collectStatsRef.current;
-return (!collectStats) ? (() => {
-        observeUnknownAdaptiveSample(generation);
-        return;
-      })() : (async () => {
+if ((!collectStats)) {
+observeUnknownAdaptiveSample(generation);
+return;
+}
+return (async () => {
 inFlight = true;
 try {
         const sample = await collectStats();
-        for (let __policyOnce8 = (stopped || requestGenerationRef.current !== generation) ? 1 : 0; __policyOnce8-- > 0;) {
-          return;
-        }
-        for (let __policyOnce9 = (!sample) ? 1 : 0; __policyOnce9-- > 0;) {
+        if ((stopped || requestGenerationRef.current !== generation)) return;
+        if ((!sample)) {
           observeUnknownAdaptiveSample(generation);
           return;
         }
         const liveSample = sample!;
         setLastStatsSample(liveSample);
         const identity = resolveRemoteWindowStatsIdentity(liveSample);
-        for (let __policyOnce10 = (identity === null) ? 1 : 0; __policyOnce10-- > 0;) {
+        if ((identity === null)) {
           // An unconfirmable identity clears the observation window through the
           // policy unknown branch and never dispatches.
           observeUnknownAdaptiveSample(generation);
           return;
         }
-        for (let __policyOnce11 = (adaptiveIdentityRef.current !== null && adaptiveIdentityRef.current !== identity) ? 1 : 0; __policyOnce11-- > 0;) {
+        if ((adaptiveIdentityRef.current !== null && adaptiveIdentityRef.current !== identity)) {
           // A lane/track identity change admitted by the receiver. Hold this
           // tick as unknown so no sample crosses identities, then advance the
           // observed identity so the next tick can rebuild a baseline. The old
@@ -688,9 +625,7 @@ try {
         adaptiveIdentityRef.current = identity;
         runAdaptiveQualityTick(generation, liveSample);
       } catch (error) {
-        for (let __policyOnce12 = (stopped || requestGenerationRef.current !== generation) ? 1 : 0; __policyOnce12-- > 0;) {
-          return;
-        }
+        if ((stopped || requestGenerationRef.current !== generation)) return;
         // A rejected read keeps its original diagnostic and is fed into the
         // same policy unknown branch; it is never synthesized into a healthy
         // sample and never dispatches a quality request.
@@ -709,7 +644,6 @@ return () => {
       stopped = true;
       window.clearInterval(timer);
     };
-})();
 }, [activeSessionId, collectStatsRef, observeUnknownAdaptiveSample, qualityStreamActive, runAdaptiveQualityTick, streamId, streamReady, targetId, visibilityPolicy?.videoPaused]);
 
   return {

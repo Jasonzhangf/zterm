@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   projectTransferRowView,
@@ -92,7 +91,8 @@ function resolvePrimaryTransferLabel(
 
 function toggleSetEntry(prev: Set<string>, name: string): Set<string> {
   const next = new Set(prev);
-  ((next.has(name)) ? (() => { next.delete(name); })() : (() => { next.add(name); })());
+    if ((next.has(name))) next.delete(name);
+  else next.add(name);
   return next;
 }
 
@@ -314,9 +314,7 @@ const requestRemoteList = useCallback((path: string) => {
     forceRuntimeTick((value) => value + 1);
   }, []);
 useEffect(() => {
-return (!open) ? (() => {
-      return;
-    })() : (() => {
+if ((!open)) return undefined;
 const initialRemotePath = remoteCwd.trim();
 fileTransferRuntimeRef.current.open(initialRemotePath, daemonFileScopeId);
 setSelectedRemote(new Set());
@@ -325,7 +323,7 @@ resetPreviewStateRef.current();
 setDirection("download");
 forceRuntimeTick((value) => value + 1);
 requestRemoteList(initialRemotePath);
-})();
+return undefined;
 }, [open, remoteCwd, resetScopeKey, requestRemoteList]);
 const checkLocalStoragePermission = useCallback(async () => {
     try {
@@ -348,9 +346,7 @@ const checkLocalStoragePermission = useCallback(async () => {
 const ensureLocalStoragePermission = useCallback(
     async (requestIfMissing: boolean) => {
 const granted = await checkLocalStoragePermission();
-return (granted || !requestIfMissing) ? (() => {
-        return granted;
-      })() : (async () => {
+return (granted || !requestIfMissing) ? (granted) : (async () => {
 try {
         const requestedStatus = await StoragePermissionPlugin.request();
         setLocalPermissionGranted(requestedStatus.granted);
@@ -380,7 +376,7 @@ const loadLocalDir = useCallback(
         const permissionGranted = await ensureLocalStoragePermission(
           options?.requestPermission ?? false,
         );
-        for (let __policyOnce2 = (!permissionGranted) ? 1 : 0; __policyOnce2-- > 0;) {
+        if ((!permissionGranted)) {
           setLocalEntries([]);
           return;
         }
@@ -398,11 +394,7 @@ const loadLocalDir = useCallback(
             uri: entry.uri,
           });
         }
-        entries.sort((a, b) => {
-return (a.type !== b.type) ? (() => { return a.type === "directory" ? -1 : 1; })() : (() => {
-return a.name.localeCompare(b.name);
-})();
-});
+        entries.sort((a, b) => (a.type !== b.type) ? (a.type === "directory" ? -1 : 1) : (a.name.localeCompare(b.name)));
         setLocalEntries(entries);
         setLocalPath(normalizedPath);
       } catch (err) {
@@ -418,21 +410,15 @@ return a.name.localeCompare(b.name);
     [ensureLocalStoragePermission],
   );
 useEffect(() => {
-    ((open && !browserMode && localPath) ? (() => {
-      loadLocalDir(localPath, { requestPermission: true });
-    })() : undefined);
+        if ((open && !browserMode && localPath)) loadLocalDir(localPath, { requestPermission: true });
   }, [browserMode, open, localPath, loadLocalDir]);
 useEffect(() => {
-return (!open || browserMode) ? (() => {
-      return;
-    })() : (() => {
+if ((!open || browserMode)) return undefined;
 const refreshLocalAccess = () => {
       void loadLocalDir(localPath, { requestPermission: false });
     };
 const handleVisibilityChange = () => {
-      ((document.visibilityState === "visible") ? (() => {
-        refreshLocalAccess();
-      })() : undefined);
+            if ((document.visibilityState === "visible")) refreshLocalAccess();
     };
 window.addEventListener("focus", refreshLocalAccess);
 document.addEventListener("visibilitychange", handleVisibilityChange);
@@ -440,13 +426,10 @@ return () => {
       window.removeEventListener("focus", refreshLocalAccess);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-})();
 }, [browserMode, open, localPath, loadLocalDir]);
-useEffect(() => {
-    return onFileTransferStateChange(() => {
+useEffect(() => onFileTransferStateChange(() => {
       forceRuntimeTick((value) => value + 1);
-    });
-  }, [onFileTransferStateChange]);
+    }), [onFileTransferStateChange]);
 const bumpRuntimeTick = useCallback(() => {
     forceRuntimeTick((value) => value + 1);
   }, []);
@@ -500,17 +483,15 @@ const navigateRemotePath = useCallback(
     [requestRemoteList],
   );
 const startTransfer = useCallback(async () => {
-    for (const __policyCond1 of [(direction === "download")]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
+    for (const __policyCond1 of [(direction === "download")]) { if (__policyCond1) {
       // Download selected remote files
       const batchGeneration =
         fileTransferRuntimeRef.current.getCurrentDownloadGeneration();
       __policyT1: for (const name of selectedRemote) {
-        for (let __policyOnce5 = (fileTransferRuntimeRef.current.getCurrentDownloadGeneration() !==
-          batchGeneration) ? 1 : 0; __policyOnce5-- > 0;) {
-          break __policyT1;
-        }
+        if ((fileTransferRuntimeRef.current.getCurrentDownloadGeneration() !==
+          batchGeneration)) break __policyT1;
         const entry = remoteEntries.find((e) => e.name === name);
-        for (let __policyOnce6 = (!entry || entry.type !== "file") ? 1 : 0; __policyOnce6-- > 0;) { continue __policyT1; }
+        if ((!entry || entry.type !== "file")) { continue __policyT1; }
         const liveEntry = entry!;
         const request = fileTransferRuntimeRef.current.startDownload(
           { name, size: liveEntry.size },
@@ -524,33 +505,27 @@ const startTransfer = useCallback(async () => {
           { generation: batchGeneration },
         );
         forceRuntimeTick((value) => value + 1);
-        ((request.message) ? (() => { sendJson?.(request.message); })() : undefined);
+                if ((request.message)) sendJson?.(request.message);
         try {
           await request.waitForDone();
         } catch (error) {
           forceRuntimeTick((value) => value + 1);
           break __policyT1;
         }
-        for (let __policyOnce8 = (!request.isCurrentSession()) ? 1 : 0; __policyOnce8-- > 0;) {
-          break __policyT1;
-        }
+        if ((!request.isCurrentSession())) break __policyT1;
       }
       setSelectedRemote(new Set());
     } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) {
       // Upload selected local files
-      for (let __policyOnce9 = (!(await checkLocalStoragePermission())) ? 1 : 0; __policyOnce9-- > 0;) {
-        return;
-      }
+      if ((!(await checkLocalStoragePermission()))) return;
       __policyT2: for (const name of selectedLocal) {
         const entry = localEntries.find((e) => e.name === name);
-        for (let __policyOnce10 = (!entry || entry.type !== "file") ? 1 : 0; __policyOnce10-- > 0;) { continue __policyT2; }
+        if ((!entry || entry.type !== "file")) { continue __policyT2; }
         const liveEntry = entry!;
         let uploadRequest: ReturnType<FileTransferSessionRuntime["startUpload"]> | null = null;
         try {
           const targetDir = remotePath.trim();
-          ((!targetDir) ? (() => {
-            throw new Error("remote path unavailable");
-          })() : undefined);
+                    if ((!targetDir)) throw new Error("remote path unavailable");
           const sourcePath = joinLocalDisplayPath(localPath, name);
           const chunkCount = Math.max(1, Math.ceil(liveEntry.size / FILE_CHUNK_SIZE));
           uploadRequest = fileTransferRuntimeRef.current.startUpload(
@@ -571,13 +546,11 @@ const chunkMessage = currentUploadRequest.buildChunkMessage(
               dataBase64,
             );
 const encodedFrameChars = JSON.stringify(chunkMessage).length;
-return (encodedFrameChars > FILE_TRANSFER_WIRE_FRAME_MAX_CHARS) ? (() => {
-              throw new Error(
-                `upload chunk ${chunkIndex} wire frame too large: ${encodedFrameChars} chars`,
-              );
-            })() : (() => {
+if ((encodedFrameChars > FILE_TRANSFER_WIRE_FRAME_MAX_CHARS)) throw new Error(
+  `upload chunk ${chunkIndex} wire frame too large: ${encodedFrameChars} chars`,
+);
 sendJson?.(chunkMessage);
-})();
+return undefined;
 };
           await sendBoundedFileUploadChunks({
             totalChunks: chunkCount,
@@ -594,24 +567,22 @@ const readResult = await StoragePermissionPlugin.readFileChunk({
                 offset,
                 length,
               });
-return (length > 0 && readResult.bytesRead <= 0) ? (() => {
-                throw new Error(`local upload chunk ${chunkIndex} returned no bytes`);
-              })() : (async () => {
-return typeof readResult.data === "string" ? readResult.data : "";
-})();
+if ((length > 0 && readResult.bytesRead <= 0)) throw new Error(`local upload chunk ${chunkIndex} returned no bytes`);
+return (async () => typeof readResult.data === "string" ? readResult.data : "")();
 },
             sendChunk: dispatchUploadChunk,
           });
           sendJson?.(currentUploadRequest.endMessage);
           await currentUploadRequest.waitForDone();
         } catch (err) {
-          ((uploadRequest) ? (() => {
+                    if ((uploadRequest)) {
             sendJson?.(uploadRequest.endMessage);
             fileTransferRuntimeRef.current.markTransferError(
               uploadRequest.requestId,
               err instanceof Error ? err.message : String(err),
             );
-          })() : (() => {
+          }
+          else {
             const requestId = `ful-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
             fileTransferRuntimeRef.current.appendTransferError({
               id: requestId,
@@ -622,7 +593,7 @@ return typeof readResult.data === "string" ? readResult.data : "";
               status: "error",
               error: String(err),
             });
-          })());
+          }
           forceRuntimeTick((value) => value + 1);
         }
       }
@@ -648,24 +619,22 @@ const [fastPathTarget, setFastPathTarget] = useState<{
     size?: number;
   } | null>(null);
 useEffect(() => {
-return (!open) ? (() => {
-      setFastPathTarget(null);
-      return;
-    })() : (() => {
-})();
+if ((!open)) {
+setFastPathTarget(null);
+return;
+}
+return undefined;
 }, [open, remoteCwd]);
 useEffect(() => {
     const handleVerificationIntent = () => {
 const target = claimZtermVerificationDownload();
-return (!target?.fileName) ? (() => {
-        return;
-      })() : (() => {
+if ((!target?.fileName)) return undefined;
 setFastPathTarget({
         remotePath: target.remotePath || remoteCwd,
         fileName: target.fileName,
         size: target.size,
       });
-})();
+return undefined;
 };
 
     handleVerificationIntent();
@@ -679,48 +648,47 @@ const fastPathPlan = decideFileVerificationFastPath({
       currentRemotePath: remotePath,
       remoteEntries,
     });
-return (fastPathPlan.action === 'noop-inactive') ? (() => {
-      return;
-    })() : (fastPathPlan.action === 'abort-missing-daemon-scope') ? (() => {
-      console.error('[FileTransferSheet] fast-path download failed: missing daemon file scope', fastPathTarget);
-      return;
-    })() : (fastPathPlan.action === 'navigate-target-remote-path' && fastPathTarget) ? (() => {
-      requestRemoteList(fastPathTarget.remotePath);
-      return;
-    })() : (fastPathPlan.action === 'schedule-remote-list-retry') ? (() => {
-      const retry = window.setTimeout(() => {
-        requestRemoteList(remotePath);
-      }, fastPathPlan.retryDelayMs);
-      return () => {
-        window.clearTimeout(retry);
-      };
-    })() : (() => {
-((fastPathPlan.downloadSpec) ? (() => {
-      const spec = fastPathPlan.downloadSpec;
-      setFastPathTarget(null);
-      void (async () => {
-        const batchGeneration =
-          fileTransferRuntimeRef.current.getCurrentDownloadGeneration();
-        const request = fileTransferRuntimeRef.current.startDownload(
-          { name: spec.fileName, size: spec.size },
-          spec.remoteDir,
-          {
-            scopeId: daemonFileScopeId,
-            downloadDir: VERIFICATION_LOCAL_DOWNLOAD_DIR,
-          },
-          { generation: batchGeneration },
-        );
-        forceRuntimeTick((value) => value + 1);
-        ((request.message) ? (() => {
-          sendJson?.(request.message);
-        })() : undefined);
-        await request.waitForDone();
-        forceRuntimeTick((value) => value + 1);
-      })().catch((error: unknown) => {
-        console.error('[FileTransferSheet] fast-path download failed', error);
-      });
-    })() : undefined);
-})();
+if ((fastPathPlan.action === 'noop-inactive')) return undefined;
+if ((fastPathPlan.action === 'abort-missing-daemon-scope')) {
+console.error('[FileTransferSheet] fast-path download failed: missing daemon file scope', fastPathTarget);
+return;
+}
+if ((fastPathPlan.action === 'navigate-target-remote-path' && fastPathTarget)) {
+requestRemoteList(fastPathTarget.remotePath);
+return;
+}
+if ((fastPathPlan.action === 'schedule-remote-list-retry')) {
+const retry = window.setTimeout(() => {
+  requestRemoteList(remotePath);
+}, fastPathPlan.retryDelayMs);
+return () => {
+  window.clearTimeout(retry);
+};
+}
+if ((fastPathPlan.downloadSpec)) {
+  const spec = fastPathPlan.downloadSpec;
+  setFastPathTarget(null);
+  void (async () => {
+    const batchGeneration =
+      fileTransferRuntimeRef.current.getCurrentDownloadGeneration();
+    const request = fileTransferRuntimeRef.current.startDownload(
+      { name: spec.fileName, size: spec.size },
+      spec.remoteDir,
+      {
+        scopeId: daemonFileScopeId,
+        downloadDir: VERIFICATION_LOCAL_DOWNLOAD_DIR,
+      },
+      { generation: batchGeneration },
+    );
+    forceRuntimeTick((value) => value + 1);
+        if ((request.message)) sendJson?.(request.message);
+    await request.waitForDone();
+    forceRuntimeTick((value) => value + 1);
+  })().catch((error: unknown) => {
+    console.error('[FileTransferSheet] fast-path download failed', error);
+  });
+}
+return undefined;
 }, [
     daemonFileScopeId,
     fastPathTarget,
@@ -731,7 +699,7 @@ return (fastPathPlan.action === 'noop-inactive') ? (() => {
     sendJson,
     ensureLocalStoragePermission,
   ]);
-return (!open) ? (() => { return null; })() : (() => {
+if ((!open)) return null;
 const remotePanelProjection = decideFileRemotePanelState({
     remoteLoading,
     remoteError,
@@ -1208,5 +1176,4 @@ return (
       </div>
     </div>
   );
-})();
 }

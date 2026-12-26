@@ -86,17 +86,25 @@ contextBridge.exposeInMainWorld('ztermMac', {
       ipcRenderer.invoke('zterm:window:toggle-collapse') as Promise<{ ok: boolean; state?: unknown; error?: string }>,
     fitToDisplay: () =>
       ipcRenderer.invoke('zterm:window:fit-display') as Promise<{ ok: boolean; state?: unknown; error?: string }>,
+    snapHalf: (side: 'left' | 'right') =>
+      ipcRenderer.invoke('zterm:window:snap-half', { side }) as Promise<{ ok: boolean; state?: unknown; error?: string }>,
+    autoFitTargets: (payload: { targetCount: number; targetAspects: number[] }) =>
+      ipcRenderer.invoke('zterm:window:auto-fit-targets', payload) as Promise<{ ok: boolean; state?: unknown; error?: string }>,
     toggleFullScreen: (fullScreen?: boolean) =>
       ipcRenderer.invoke(
         'zterm:window:toggle-fullscreen',
         typeof fullScreen === 'boolean' ? { fullScreen } : undefined,
       ) as Promise<{ ok: boolean; state?: unknown; error?: string }>,
-    toggleFloating: (options?: { floating?: boolean; aspectRatio?: number; chromeHeight?: number }) =>
+    toggleFloating: (options?: {
+      floating?: boolean;
+      aspectRatio?: number;
+      chromeHeight?: number;
+      preferredContentWidth?: number;
+      preferredContentHeight?: number;
+    }) =>
       ipcRenderer.invoke('zterm:window:toggle-floating', options) as Promise<{ ok: boolean; state?: unknown; error?: string }>,
     setFloatingAspectRatio: (options: { aspectRatio: number; chromeHeight?: number }) =>
       ipcRenderer.invoke('zterm:window:set-floating-aspect', options) as Promise<{ ok: boolean; state?: unknown; error?: string }>,
-    setFloatingPortalAspectRatio: (options: { portalId: string; aspectRatio: number; chromeHeight?: number }) =>
-      ipcRenderer.invoke('zterm:window:set-portal-aspect', options) as Promise<{ ok: boolean; error?: string }>,
     setFloatingAlwaysOnTop: (options: { alwaysOnTop: boolean }) =>
       ipcRenderer.invoke('zterm:window:set-floating-always-on-top', options) as Promise<{ ok: boolean; state?: unknown; error?: string }>,
     setFloatingOrb: (options: { orb: boolean }) =>
@@ -151,6 +159,16 @@ contextBridge.exposeInMainWorld('ztermMac', {
       ipcRenderer.invoke('zterm:fs:save-file', { dirPath, fileName, dataBase64 }) as Promise<{ ok: boolean; path?: string; error?: string }>,
     readFile: (filePath: string) =>
       ipcRenderer.invoke('zterm:fs:read-file', { filePath }) as Promise<{ ok: boolean; dataBase64: string; size: number; error?: string }>,
+    readFileChunk: (filePath: string, offset: number, length: number) =>
+      ipcRenderer.invoke('zterm:fs:read-file-chunk', { filePath, offset, length }) as Promise<{ ok: boolean; data: ArrayBuffer; bytesRead: number; eof: boolean; error?: string }>,
+    openWriteFile: (dirPath: string, fileName: string, options?: { append?: boolean }) =>
+      ipcRenderer.invoke('zterm:fs:open-write-file', { dirPath, fileName, append: options?.append }) as Promise<{ ok: boolean; streamId?: string; path?: string; error?: string }>,
+    appendWriteFile: (streamId: string, data: ArrayBuffer | Uint8Array) =>
+      ipcRenderer.invoke('zterm:fs:append-write-file', { streamId, data }) as Promise<{ ok: boolean; bytesWritten?: number; size?: number; error?: string }>,
+    closeWriteFile: (streamId: string) =>
+      ipcRenderer.invoke('zterm:fs:close-write-file', { streamId }) as Promise<{ ok: boolean; path?: string; size?: number; error?: string }>,
+    abortWriteFile: (streamId: string) =>
+      ipcRenderer.invoke('zterm:fs:abort-write-file', { streamId }) as Promise<{ ok: boolean; error?: string }>,
     mkdir: (dirPath: string) =>
       ipcRenderer.invoke('zterm:fs:mkdir', { dirPath }) as Promise<{ ok: boolean; error?: string }>,
     getDownloadDir: () =>

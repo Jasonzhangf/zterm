@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useRef, useState, type CSSProperties, type RefObject, type SyntheticEvent } from 'react';
 import type { VideoRenderPipelineMemory } from '@zterm/shared';
 import ztermRemoteWindowLogoUrl from '../../../../assets/logo_engraved.png';
@@ -83,16 +82,13 @@ const hasFrozenScene = Boolean(frozenFrameAvailable);
 const recovering = streamStatus !== 'streaming' || !canvasHasFrame || !streamStarted || !receiverAttached;
 const [graceElapsed, setGraceElapsed] = useState(false);
 useEffect(() => {
-  return (!recovering)
-    ? (() => {
-        setGraceElapsed(false);
-        return undefined;
-      })()
-    : (() => {
-        setGraceElapsed(false);
-        const timer = window.setTimeout(() => setGraceElapsed(true), REMOTE_WINDOW_RECONNECT_COPY_DELAY_MS);
-        return () => window.clearTimeout(timer);
-      })();
+    if ((!recovering)) {
+  setGraceElapsed(false);
+  return undefined;
+  }
+    setGraceElapsed(false);
+  const timer = window.setTimeout(() => setGraceElapsed(true), REMOTE_WINDOW_RECONNECT_COPY_DELAY_MS);
+  return () => window.clearTimeout(timer);
 }, [recovering, target.streamTargetId]);
 const reconnectCopy = decideRemoteWindowReconnectCopy({
   recovering,
@@ -133,8 +129,7 @@ const wallpaper = (
       <img data-testid="remote-window-video-wallpaper-logo" src={ztermRemoteWindowLogoUrl} alt="" style={styles.videoWallpaperLogo} />
     </div>
   );
-return ((streamStarted && receiverAttached) || frozenFrameAvailable || reconnectCopy.holdFrozenBackground) ? (() => {
-    return (
+return ((streamStarted && receiverAttached) || frozenFrameAvailable || reconnectCopy.holdFrozenBackground) ? ((
       <>
         {wallpaper}
         {renderVisibility.showStageStatus && !hasFrozenScene && graceElapsed ? (
@@ -292,7 +287,7 @@ return ((streamStarted && receiverAttached) || frozenFrameAvailable || reconnect
           onLoadedMetadata={() => onVideoLifecycle('loadedmetadata')}
           onLoadedData={() => onVideoLifecycle('loadeddata')}
           onCanPlay={() => onVideoLifecycle('canplay')}
-          onPause={() => { ((videoElementRef.current && !videoElementRef.current.ended) ? (() => { void videoElementRef.current.play().catch(() => undefined); })() : undefined); }}
+          onPause={() => {           if ((videoElementRef.current && !videoElementRef.current.ended)) void videoElementRef.current.play().catch(() => undefined); }}
           style={{
             ...styles.videoElement,
             ...focusedVideoStyle,
@@ -318,9 +313,7 @@ return ((streamStarted && receiverAttached) || frozenFrameAvailable || reconnect
           style={{ display: 'none' }}
         />
       </>
-    );
-  })() : (streamStatus === 'starting') ? (() => {
-    return (
+    )) : (streamStatus === 'starting') ? ((
       <div style={styles.videoFrame}>
         {wallpaper}
         {graceElapsed ? (
@@ -329,9 +322,7 @@ return ((streamStarted && receiverAttached) || frozenFrameAvailable || reconnect
           </div>
         ) : null}
       </div>
-    );
-  })() : (streamStatus === 'error') ? (() => {
-    return (
+    )) : (streamStatus === 'error') ? ((
       <div data-testid="remote-window-stream-error" {...localRecoveryEvents} style={{ ...styles.videoFrame, ...styles.videoError, pointerEvents: 'auto' }}>
         {wallpaper}
         <div style={styles.videoStatus}>{reconnectStatusText || formatRemoteWindowReconnectUserCopy(streamStatus, false)}</div>
@@ -356,9 +347,7 @@ return ((streamStarted && receiverAttached) || frozenFrameAvailable || reconnect
           </button>
         ) : null}
       </div>
-    );
-  })() : (() => {
-return (
+    )) : ((
     <div style={styles.videoFrame}>
       {wallpaper}
       {graceElapsed ? (
@@ -367,6 +356,5 @@ return (
         </div>
       ) : null}
     </div>
-  );
-})();
+  ));
 }

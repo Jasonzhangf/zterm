@@ -1,9 +1,7 @@
+import { SESSION_CONNECT_REUSE_DISPOSITION_TABLE, SESSION_CLOSE_DISPOSITION_TABLE, SESSION_SCHEDULE_RECONNECT_GATE_TABLE } from './session-lifecycle-policy-chips.tables.generated';
 // @policy-table
-import { evalNetworkWasm } from '@zterm/shared';
+import { networkWasmChip } from '@zterm/shared';
 
-interface WasmSessionChip<TTable, THotInput, TOutput> {
-  run(table: TTable, input: THotInput): TOutput;
-}
 import type { ReconnectHostCandidate } from '../lib/reconnect-host-fallback';
 import { buildReconnectHostFallback } from '../lib/reconnect-host-fallback';
 import { probeHostReachable } from '../lib/reconnect-host-probe';
@@ -31,16 +29,6 @@ export type SessionConnectReuseDispositionRow = {
   readonly disposition: SessionConnectReuseDispositionAction;
 };
 
-// @table:decisions module=session_lifecycle_policy_chips object=SessionConnectReuseDisposition
-export const SESSION_CONNECT_REUSE_DISPOSITION_TABLE: readonly SessionConnectReuseDispositionRow[] = Object.freeze([
-  { source: 'connect', reuseAction: 'reuse-open', disposition: 'connect-reuse-open' },
-  { source: 'connect', reuseAction: 'wait-existing-open', disposition: 'connect-wait-or-skip' },
-  { source: 'connect', reuseAction: 'skip', disposition: 'connect-wait-or-skip' },
-  { source: 'connect', reuseAction: 'rebuild', disposition: 'connect-open-new' },
-  { source: 'reconnect', reuseAction: 'reuse-open', disposition: 'reconnect-reuse-open' },
-  { source: 'reconnect', reuseAction: 'wait-existing-open', disposition: 'reconnect-wait-existing' },
-  { source: 'reconnect', reuseAction: 'skip', disposition: 'reconnect-skip' },
-  { source: 'reconnect', reuseAction: 'rebuild', disposition: 'reconnect-schedule-new' },]);
 
 export interface SessionConnectReuseChipInput {
   readonly source: 'connect' | 'reconnect';
@@ -55,11 +43,7 @@ export interface SessionConnectReuseChipOutput {
   readonly purgeStaleOrOrphanedPendingIntent: boolean;
 }
 
-export const SESSION_CONNECT_REUSE_DISPOSITION_CHIPS: WasmSessionChip<typeof SESSION_CONNECT_REUSE_DISPOSITION_TABLE, SessionConnectReuseChipInput, SessionConnectReuseChipOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: typeof SESSION_CONNECT_REUSE_DISPOSITION_TABLE; input: SessionConnectReuseChipInput }, SessionConnectReuseChipOutput>('android_session_session_connect_reuse', { table, input });
-  },
-};
+export const SESSION_CONNECT_REUSE_DISPOSITION_CHIPS = networkWasmChip<typeof SESSION_CONNECT_REUSE_DISPOSITION_TABLE, SessionConnectReuseChipInput, SessionConnectReuseChipOutput>('android_session_session_connect_reuse');;
 
 // ---------------------------------------------------------------------------
 // 2. Session Close Disposition Policy (@table:decisions + CompositeChip)
@@ -78,68 +62,6 @@ export type SessionCloseDispositionRow = {
   readonly purgeSessionStores: boolean;
 };
 
-// @table:decisions module=session_lifecycle_policy_chips object=SessionCloseDispositionPolicy
-export const SESSION_CLOSE_DISPOSITION_TABLE: readonly SessionCloseDispositionRow[] = Object.freeze([
-  {
-    preserveTargetTransport: true,
-    canSendStopFrame: true,
-    isLastTargetSession: undefined,
-    stopFrameKind: 'unsubscribe-body',
-    markManualClosed: false,
-    shouldCloseSocket: false,
-    shouldCloseControlSocket: false,
-    purgeSessionStores: false,
-  },
-  {
-    preserveTargetTransport: true,
-    canSendStopFrame: false,
-    isLastTargetSession: undefined,
-    stopFrameKind: 'none',
-    markManualClosed: false,
-    shouldCloseSocket: false,
-    shouldCloseControlSocket: false,
-    purgeSessionStores: false,
-  },
-  {
-    preserveTargetTransport: false,
-    canSendStopFrame: true,
-    isLastTargetSession: true,
-    stopFrameKind: 'close-session',
-    markManualClosed: true,
-    shouldCloseSocket: true,
-    shouldCloseControlSocket: true,
-    purgeSessionStores: true,
-  },
-  {
-    preserveTargetTransport: false,
-    canSendStopFrame: true,
-    isLastTargetSession: false,
-    stopFrameKind: 'close-session',
-    markManualClosed: true,
-    shouldCloseSocket: true,
-    shouldCloseControlSocket: false,
-    purgeSessionStores: true,
-  },
-  {
-    preserveTargetTransport: false,
-    canSendStopFrame: false,
-    isLastTargetSession: true,
-    stopFrameKind: 'none',
-    markManualClosed: true,
-    shouldCloseSocket: true,
-    shouldCloseControlSocket: true,
-    purgeSessionStores: true,
-  },
-  {
-    preserveTargetTransport: false,
-    canSendStopFrame: false,
-    isLastTargetSession: false,
-    stopFrameKind: 'none',
-    markManualClosed: true,
-    shouldCloseSocket: true,
-    shouldCloseControlSocket: false,
-    purgeSessionStores: true,
-  },]);
 
 export interface SessionCloseDispositionInput {
   readonly preserveTargetTransport: boolean;
@@ -156,11 +78,7 @@ export interface SessionCloseDispositionOutput {
   readonly purgeSessionStores: boolean;
 }
 
-export const SESSION_CLOSE_DISPOSITION_CHIPS: WasmSessionChip<typeof SESSION_CLOSE_DISPOSITION_TABLE, SessionCloseDispositionInput, SessionCloseDispositionOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: typeof SESSION_CLOSE_DISPOSITION_TABLE; input: SessionCloseDispositionInput }, SessionCloseDispositionOutput>('android_session_session_close_disposition', { table, input });
-  },
-};
+export const SESSION_CLOSE_DISPOSITION_CHIPS = networkWasmChip<typeof SESSION_CLOSE_DISPOSITION_TABLE, SessionCloseDispositionInput, SessionCloseDispositionOutput>('android_session_session_close_disposition');;
 
 // ---------------------------------------------------------------------------
 // 3. Schedule Reconnect Gate (@table:decisions + CompositeChip)
@@ -181,43 +99,6 @@ export type SessionScheduleReconnectRow = {
   readonly action: SessionScheduleReconnectAction;
 };
 
-// @table:decisions module=session_lifecycle_policy_chips object=SessionScheduleReconnectGate
-export const SESSION_SCHEDULE_RECONNECT_GATE_TABLE: readonly SessionScheduleReconnectRow[] = Object.freeze([
-  {
-    blockedByManualOrHost: true,
-    retryable: undefined,
-    autoReconnectAllowed: undefined,
-    exceededMaxAttempts: undefined,
-    action: 'drop-manual-or-hostless',
-  },
-  {
-    blockedByManualOrHost: false,
-    retryable: false,
-    autoReconnectAllowed: undefined,
-    exceededMaxAttempts: undefined,
-    action: 'fail-non-retryable',
-  },
-  {
-    blockedByManualOrHost: false,
-    retryable: true,
-    autoReconnectAllowed: false,
-    exceededMaxAttempts: undefined,
-    action: 'park-idle-blocked',
-  },
-  {
-    blockedByManualOrHost: false,
-    retryable: true,
-    autoReconnectAllowed: true,
-    exceededMaxAttempts: true,
-    action: 'fail-max-attempts',
-  },
-  {
-    blockedByManualOrHost: false,
-    retryable: true,
-    autoReconnectAllowed: true,
-    exceededMaxAttempts: false,
-    action: 'arm-reconnect-attempt',
-  },]);
 
 export interface SessionScheduleReconnectGateInput {
   readonly isManualClosed: boolean;
@@ -242,11 +123,7 @@ export const SESSION_SCHEDULE_RECONNECT_COLD_SLOT = Object.freeze({
   maxReconnectAttempts: MAX_RECONNECT_ATTEMPTS,
 });
 
-export const SESSION_SCHEDULE_RECONNECT_GATE_CHIPS: WasmSessionChip<typeof SESSION_SCHEDULE_RECONNECT_COLD_SLOT, SessionScheduleReconnectGateInput, SessionScheduleReconnectGateOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: typeof SESSION_SCHEDULE_RECONNECT_COLD_SLOT; input: SessionScheduleReconnectGateInput }, SessionScheduleReconnectGateOutput>('android_session_session_schedule_reconnect', { table, input });
-  },
-};
+export const SESSION_SCHEDULE_RECONNECT_GATE_CHIPS = networkWasmChip<typeof SESSION_SCHEDULE_RECONNECT_COLD_SLOT, SessionScheduleReconnectGateInput, SessionScheduleReconnectGateOutput>('android_session_session_schedule_reconnect');;
 
 // ---------------------------------------------------------------------------
 // Diagnostic Reconnect Host Probe Helper
@@ -325,3 +202,5 @@ export async function executeReconnectHostProbeAndFallback(
       ? (options.deleteRuntime(), undefined)
       : (runProbe(), undefined);
 }
+
+export { SESSION_CONNECT_REUSE_DISPOSITION_TABLE, SESSION_CLOSE_DISPOSITION_TABLE, SESSION_SCHEDULE_RECONNECT_GATE_TABLE };

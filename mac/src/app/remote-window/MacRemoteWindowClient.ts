@@ -1,4 +1,5 @@
-// @policy-table
+import { MAC_NETWORK_POLICY_PROFILE_RULES, MAC_WORKSPACE_ATLAS_REQUEST_RULES } from './MacRemoteWindowClient.tables.generated';
+// @policy-pep
 import { readMacNetworkPolicy } from '../server-directory/MacServerDirectory';
 import { macDiagnosticsStore } from './MacNetworkDiagnostics';
 import {
@@ -141,7 +142,7 @@ import {
   type MacRemoteStreamSourceKind,
 } from '../../operators/mac-source-policy';
 
-interface MacNetworkPolicyProfileRule {
+export interface MacNetworkPolicyProfileRule {
   readonly policy: ReturnType<typeof readMacNetworkPolicy>;
   readonly isLanHost: boolean | null;
   readonly sharpPreset: boolean | null;
@@ -158,28 +159,7 @@ return isPrivateLanIpv4EndpointHost(rawIp ?? null);
 }
 
 // Local LAN hosts, explicit 4K (2160p), or sharp preset ALWAYS override background weak-net policy clamping.
-// @table:decisions object=NetworkRoute module=MacRemoteWindowClient
-const MAC_NETWORK_POLICY_PROFILE_RULES: readonly MacNetworkPolicyProfileRule[] = Object.freeze([
-  { policy: 'weak-net-stable', isLanHost: true, sharpPreset: null, locked4k: null, applyWeakNetCap: false },
-  { policy: 'weak-net-stable', isLanHost: false, sharpPreset: false, locked4k: false, applyWeakNetCap: true },
-  { policy: 'weak-net-stable', isLanHost: false, sharpPreset: true, locked4k: null, applyWeakNetCap: false },
-  { policy: 'weak-net-stable', isLanHost: false, sharpPreset: false, locked4k: true, applyWeakNetCap: false },
-  { policy: 'auto', isLanHost: null, sharpPreset: null, locked4k: null, applyWeakNetCap: false },
-  { policy: 'high-quality', isLanHost: null, sharpPreset: null, locked4k: null, applyWeakNetCap: false },
-]);
 
-// @table:decisions object=MacRemoteWindowStage module=MacRemoteWindowClient
-const MAC_WORKSPACE_ATLAS_REQUEST_RULES: readonly {
-  readonly multiAppCount: boolean | null;
-  readonly allAppWindows: boolean | null;
-  readonly allAtlasEligible: boolean | null;
-  readonly useWorkspaceAtlas: boolean;
-}[] = Object.freeze([
-  { multiAppCount: true, allAppWindows: true, allAtlasEligible: true, useWorkspaceAtlas: true },
-  { multiAppCount: false, allAppWindows: null, allAtlasEligible: null, useWorkspaceAtlas: false },
-  { multiAppCount: true, allAppWindows: false, allAtlasEligible: null, useWorkspaceAtlas: false },
-  { multiAppCount: true, allAppWindows: true, allAtlasEligible: false, useWorkspaceAtlas: false },
-]);
 
 function shouldRequestWorkspaceAtlas(targets: readonly RemoteWindowStreamTargetManifest[]): boolean {
   const facts = {
@@ -220,10 +200,11 @@ export const MAC_REMOTE_WINDOW_STORAGE_TABLE = createStorageSchemaTable({
     key: MAC_FULLSCREEN_APPS_STORAGE_KEY,
     fallback: [] as string[],
     parse(raw): string[] {
-return (!raw) ? (() => { return []; })() : (() => {
-const parsed = JSON.parse(raw);
-return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string' && v.length > 0) : [];
-})();
+if ((!raw)) return [];
+{
+  const parsed = JSON.parse(raw);
+  return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string' && v.length > 0) : [];
+}
 },
     serialize: (names) => JSON.stringify(names),
   },
@@ -232,10 +213,11 @@ return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 's
     key: MAC_RW_VIDEO_PREFS_KEY,
     fallback: {} as PersistedVideoPrefs,
     parse(raw): PersistedVideoPrefs {
-return (!raw) ? (() => { return {}; })() : (() => {
-const parsed = JSON.parse(raw) as PersistedVideoPrefs;
-return parsed && typeof parsed === 'object' ? parsed : {};
-})();
+if ((!raw)) return {};
+{
+  const parsed = JSON.parse(raw) as PersistedVideoPrefs;
+  return parsed && typeof parsed === 'object' ? parsed : {};
+}
 },
     serialize: (prefs) => JSON.stringify(prefs),
   },
@@ -263,18 +245,6 @@ const RECOVERY_CAUSE_EVENT_TYPE_TABLE = {
   'control-drop': 'CONTROL_DROP',
   'ice-failed': 'ICE_FAILED',
 } as const;
-const NON_FATAL_REMOTE_WINDOW_ERROR_CODES: ReadonlySet<string> = new Set([
-  'unsupported_message_type',
-  'remote_window_stream_quality_missing',
-]);
-const TERMINAL_HOST_CAPTURE_ERROR_CODES: ReadonlySet<string> = new Set([
-  'remote_window_source_unavailable',
-  'media_projection_required',
-  'capture_init_failed',
-]);
-const HOST_CAPTURE_ERROR_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
-  media_projection_required: '手机端尚未开启录屏授权或特权采集服务（请在手机 ZTerm 内授权录屏或启动 Root/Shizuku 采集服务）',
-});
 /** Platform copy for shared receiver peer-loss events (decision owned by receiver-engine). */
 type MacPeerLostKey = 'peer-dead:ice' | 'peer-dead:connection' | 'grace-expired:timer';
 const MAC_PEER_LOST_COPY_TABLE: Readonly<Record<MacPeerLostKey, { history: string; reason: string }>> = {
@@ -406,9 +376,7 @@ export function computeImeReflowDelta(
   const nextChars = Array.from(next);
   let common = 0;
   const maxCommon = Math.min(prevChars.length, nextChars.length);
-  while (common < maxCommon && prevChars[common] === nextChars[common]) {
-    common += 1;
-  }
+  while (common < maxCommon && prevChars[common] === nextChars[common]) common += 1;
   return {
     deleteCount: prevChars.length - common,
     insertText: nextChars.slice(common).join(''),
@@ -427,29 +395,26 @@ const MAC_STREAM_PHASE_TO_FSM_SYNC_TABLE: Readonly<
 > = {
   'loading-targets': (mem, ctx) =>
     applyRemoteWindowStreamEvent(mem, { type: 'LOAD_TARGETS' }, { nowMs: ctx.nowMs, hasTarget: ctx.hasTarget }).memory,
-  connecting: (mem, ctx) => {
-return (!ctx.targetId) ? (() => { return mem; })() : (() => {
+  connecting: (mem, ctx) => (!ctx.targetId) ? (mem) : (() => {
 const res = applyRemoteWindowStreamEvent(
       mem,
       { type: 'START_STREAM', targetId: ctx.targetId, streamId: ctx.streamId },
       { nowMs: ctx.nowMs, hasTarget: true },
     );
-return (!res.refusedReason) ? (() => { return res.memory; })() : (() => {
-const switched = applyRemoteWindowStreamEvent(
-      mem,
-      { type: 'SWITCH_TARGET', targetId: ctx.targetId, streamId: ctx.streamId },
-      { nowMs: ctx.nowMs, hasTarget: true },
-    );
-return (!switched.refusedReason) ? (() => { return switched.memory; })() : (() => {
-return applyRemoteWindowStreamEvent(
-      mem,
-      { type: 'RETRY', targetId: ctx.targetId, streamId: ctx.streamId },
-      { nowMs: ctx.nowMs, hasTarget: true },
-    ).memory;
-})();
-})();
-})();
-},
+if ((!res.refusedReason)) return res.memory;
+{
+  const switched = applyRemoteWindowStreamEvent(
+        mem,
+        { type: 'SWITCH_TARGET', targetId: ctx.targetId, streamId: ctx.streamId },
+        { nowMs: ctx.nowMs, hasTarget: true },
+      );
+  return (!switched.refusedReason) ? (switched.memory) : (applyRemoteWindowStreamEvent(
+        mem,
+        { type: 'RETRY', targetId: ctx.targetId, streamId: ctx.streamId },
+        { nowMs: ctx.nowMs, hasTarget: true },
+      ).memory);
+}
+})(),
   streaming: (mem, ctx) =>
     applyRemoteWindowStreamEvent(mem, { type: 'FIRST_FRAME_RENDERED' }, { nowMs: ctx.nowMs, hasTarget: ctx.hasTarget }).memory,
   stopping: (mem, ctx) =>
@@ -488,30 +453,30 @@ export class MacRemoteWindowClient {
     coalesceWindowMs: 8,
     dispatch: ({ event, lane }) => {
 const { streamId, activeTarget } = this.snapshot;
-return (!streamId || !activeTarget) ? (() => {
-        return;
-      })() : (() => {
-const now = Date.now();
-dispatchRemoteInputOp({
-        transport: this.transport,
-        channels: {
-          reliable: this.inputChannel,
-          continuous: this.fastInputChannel,
-        },
-        streamId,
-        targetId: activeTarget!.streamTargetId,
-        event,
-        lane,
-        sequence: `mac-rw-in-${now}-${this.inputSeq++}`,
-        nowMs: now,
-      });
-})();
+if ((!streamId || !activeTarget)) return undefined;
+{
+  const now = Date.now();
+  dispatchRemoteInputOp({
+          transport: this.transport,
+          channels: {
+            reliable: this.inputChannel,
+            continuous: this.fastInputChannel,
+          },
+          streamId,
+          targetId: activeTarget!.streamTargetId,
+          event,
+          lane,
+          sequence: `mac-rw-in-${now}-${this.inputSeq++}`,
+          nowMs: now,
+        });
+}
 },
   });
   private retryTimer: number | null = null;
   private heartbeatTimer: number | null = null;
-  private lastHeartbeatAckAt = 0;
-  private livenessProbeTimer: ReturnType<typeof setTimeout> | null = null;
+  private heartbeatProbeTimer: ReturnType<typeof setTimeout> | null = null;
+  private controlReconnectPollTimer: ReturnType<typeof setTimeout> | null = null;
+  private sourceUnavailableRetries = 0;
   private standbyPc: RTCPeerConnection | null = null;
   private lastSurfaceSize: { width: number; height: number } = { width: 1920, height: 1080 };
   /** Shared receiver engine: stats folding + decode-stall recovery decisions. */
@@ -640,22 +605,16 @@ dispatchRemoteInputOp({
   setHostCapabilities(capabilities?: readonly string[] | null) {
 const next = capabilities ? capabilities.map((cap) => String(cap)) : [];
 const prev = this.hostCapabilities;
-return (prev.length === next.length && prev.every((v, i) => v === next[i])) ? (() => {
-      return;
-    })() : (() => {
+if ((prev.length === next.length && prev.every((v, i) => v === next[i]))) return undefined;
 this.hostCapabilities = next;
 this.setSnapshot({ hostCapabilities: next });
-})();
 }
 
   setHostStreamControl(control?: HostStreamControlDescriptor | null) {
 const normalized = control ? normalizeHostStreamControlDescriptor(control) : null;
 const prev = this.snapshot.hostStreamControl ?? null;
-return (prev?.digest === normalized?.digest && prev?.revision === normalized?.revision && Boolean(prev) === Boolean(normalized)) ? (() => {
-      return;
-    })() : (() => {
+if ((prev?.digest === normalized?.digest && prev?.revision === normalized?.revision && Boolean(prev) === Boolean(normalized))) return undefined;
 this.setSnapshot({ hostStreamControl: normalized });
-})();
 }
 
   setGlobalNetworkPriorityChangeHandler(
@@ -666,17 +625,13 @@ this.setSnapshot({ hostStreamControl: normalized });
 
   syncGlobalNetworkPriority(primaryNetwork: 'lan' | 'wan', updatedAtMs: number) {
 const currentTs = this.snapshot.activeNetworkPriorityUpdatedAtMs ?? 0;
-return (updatedAtMs > 0 && currentTs > 0 && updatedAtMs < currentTs) ? (() => {
-      return;
-    })() : (this.snapshot.activeNetworkPriority === primaryNetwork
-      && (updatedAtMs <= 0 || updatedAtMs === currentTs)) ? (() => {
-      return;
-    })() : (() => {
+if ((updatedAtMs > 0 && currentTs > 0 && updatedAtMs < currentTs)) return undefined;
+if ((this.snapshot.activeNetworkPriority === primaryNetwork
+      && (updatedAtMs <= 0 || updatedAtMs === currentTs))) return undefined;
 this.setSnapshot({
       activeNetworkPriority: primaryNetwork,
       ...(updatedAtMs > 0 ? { activeNetworkPriorityUpdatedAtMs: updatedAtMs } : {}),
     });
-})();
 }
 
   setPreferredTarget(
@@ -686,77 +641,44 @@ this.setSnapshot({
     preferredSelectedApps?: readonly CanonicalAppQuery[],
   ) {
     this.preferredTargetId = targetId?.trim() || undefined;
-    ((selectedTargetIds !== undefined) ? (() => {
-      this.preferredSelectedTargetIds = [...selectedTargetIds];
-    })() : undefined);
-    ((preferredApp !== undefined) ? (() => {
-      this.preferredApp = preferredApp;
-    })() : undefined);
-    ((preferredSelectedApps !== undefined) ? (() => {
-      this.preferredSelectedApps = preferredSelectedApps.map((app) => ({ ...app }));
-    })() : undefined);
+        if ((selectedTargetIds !== undefined)) this.preferredSelectedTargetIds = [...selectedTargetIds];
+        if ((preferredApp !== undefined)) this.preferredApp = preferredApp;
+        if ((preferredSelectedApps !== undefined)) this.preferredSelectedApps = preferredSelectedApps.map((app) => ({ ...app }));
   }
 
   private mapRoutePolicyToFsm(policy: MacRemoteWindowRoutePolicy): NetworkRouteUserPolicy {
     return MAC_ROUTE_POLICY_TO_FSM_TABLE[policy] ?? 'auto';
   }
-  private clearLivenessProbeTimer() {
-    this.livenessProbeTimer !== null && clearTimeout(this.livenessProbeTimer);
-    this.livenessProbeTimer = null;
-  }
-  private rebuildStaleStream(target: RemoteWindowStreamTargetManifest) {
-    this.recordHistory('mode', '远端 daemon 已重启或旧流无响应，重建视频流');
-    this.closePeerTransport();
-    this.startStream(target, this.lastSurfaceSize, {
-      takeover: true,
-      retry: true,
-      preserveAutoRouteOverride: true,
-    });
-  }
-  private armStreamLivenessProbe(probeStreamId: string, probeTarget: RemoteWindowStreamTargetManifest) {
-    const ackBeforeProbe = this.lastHeartbeatAckAt;
-    this.transport.sendRawJson({
-      type: 'remote-window-stream-heartbeat',
-      payload: { streamId: probeStreamId, ts: Date.now() },
-    });
-    this.clearLivenessProbeTimer();
-    this.livenessProbeTimer = setTimeout(() => {
-      this.livenessProbeTimer = null;
-      const stillStale = !this.userStopped
-        && this.snapshot.phase === 'streaming'
-        && this.snapshot.streamId === probeStreamId
-        && this.lastHeartbeatAckAt === ackBeforeProbe;
-      stillStale && this.rebuildStaleStream(probeTarget);
-    }, 2500);
-  }
-  private maybeStartStreamLivenessProbe(
-    nextStatus: string | undefined,
-    wasStatus: string | undefined,
-    phase: MacRemoteWindowSessionSnapshot['phase'],
-    activeTarget: RemoteWindowStreamTargetManifest | null,
-  ) {
-    const reconnectedAfterDrop = nextStatus === 'connected'
-      && (wasStatus === 'error' || wasStatus === 'connecting')
-      && phase === 'streaming'
-      && Boolean(this.snapshot.streamId)
-      && Boolean(activeTarget)
-      && !this.userStopped;
-    reconnectedAfterDrop && this.armStreamLivenessProbe(this.snapshot.streamId!, activeTarget!);
-  }
   private clearWatchdogTimers() {
-    ((this.offerWatchdogTimer !== null) ? (() => { clearTimeout(this.offerWatchdogTimer); this.offerWatchdogTimer = null; })() : undefined);
-    ((this.connectingWatchdogTimer !== null) ? (() => { clearTimeout(this.connectingWatchdogTimer); this.connectingWatchdogTimer = null; })() : undefined);
-    this.clearLivenessProbeTimer();
+    if ((this.offerWatchdogTimer !== null)) { clearTimeout(this.offerWatchdogTimer); this.offerWatchdogTimer = null; }
+    if ((this.connectingWatchdogTimer !== null)) { clearTimeout(this.connectingWatchdogTimer); this.connectingWatchdogTimer = null; }
+    if ((this.heartbeatProbeTimer !== null)) { clearTimeout(this.heartbeatProbeTimer); this.heartbeatProbeTimer = null; }
   }
   private clearRecoveryTimers() {
     this.clearWatchdogTimers();
-    ((this.retryTimer !== null) ? (() => { clearTimeout(this.retryTimer); this.retryTimer = null; })() : undefined);
+    if ((this.retryTimer !== null)) { clearTimeout(this.retryTimer); this.retryTimer = null; }
+    if ((this.controlReconnectPollTimer !== null)) { clearTimeout(this.controlReconnectPollTimer); this.controlReconnectPollTimer = null; }
     this.stopHeartbeatLoop();
+  }
+  private scheduleControlReconnectPoll() {
+    if ((this.controlReconnectPollTimer !== null)) {
+      clearTimeout(this.controlReconnectPollTimer);
+      this.controlReconnectPollTimer = null;
+    }
+    this.controlReconnectPollTimer = setTimeout(() => {
+      this.controlReconnectPollTimer = null;
+      if ((this.userStopped || !this.snapshot.activeTarget)) return undefined;
+      const latestConn = this.transport.getState?.().connection?.status;
+      if ((latestConn && latestConn !== 'connected')) {
+        if ((latestConn !== 'connecting')) { this.transport.reconnect?.(); }
+        this.scheduleControlReconnectPoll();
+      }
+      return undefined;
+    }, 4000);
   }
   private startHeartbeatLoop(streamId: string) {
     this.stopHeartbeatLoop();
-    this.heartbeatTimer = setInterval(() => {
-return (this.userStopped || this.snapshot.streamId !== streamId) ? (() => {
+    this.heartbeatTimer = setInterval(() => (this.userStopped || this.snapshot.streamId !== streamId) ? (() => {
         this.stopHeartbeatLoop();
         return;
       })() : (() => {
@@ -764,22 +686,20 @@ this.transport.sendRawJson({
         type: 'remote-window-stream-heartbeat',
         payload: { streamId, ts: Date.now() },
       });
-})();
-}, 30_000) as unknown as number;
+})(), 30_000) as unknown as number;
   }
   private stopHeartbeatLoop() {
-    ((this.heartbeatTimer !== null) ? (() => {
-      clearInterval(this.heartbeatTimer);
-      this.heartbeatTimer = null;
-    })() : undefined);
+        if ((this.heartbeatTimer !== null)) {
+    clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer = null;
+    }
   }
   private resetPendingStreamSnapshot(phase: MacRemoteWindowSessionSnapshot['phase']) {
-return (this.snapshot.mediaStream && !this.userStopped) ? (() => {
-      this.setSnapshot({ reconnecting: true, occupied: false, error: '', encoderConflict: null });
-      return;
-    })() : (() => {
+if ((this.snapshot.mediaStream && !this.userStopped)) {
+  this.setSnapshot({ reconnecting: true, occupied: false, error: '', encoderConflict: null });
+  return;
+}
 this.setSnapshot({ phase, reconnecting: false, streamId: null, mediaStream: null, occupied: false, error: '', encoderConflict: null });
-})();
 }
 
   private gamepadListenersBound = false;
@@ -789,99 +709,87 @@ this.setSnapshot({ phase, reconnecting: false, streamId: null, mediaStream: null
   private readonly onGamepadDisconnected = () => {
     const pads = typeof navigator?.getGamepads === 'function' ? (navigator.getGamepads() ?? []) : [];
     const anyConnected = Array.from(pads).some((gp) => Boolean(gp && gp.connected));
-    ((!anyConnected) ? (() => {
-      ((this.gamepadRafId !== null && typeof window !== 'undefined') ? (() => {
-        window.cancelAnimationFrame(this.gamepadRafId);
-        this.gamepadRafId = null;
-      })() : undefined);
-    })() : undefined);
+        if ((!anyConnected)) if ((this.gamepadRafId !== null && typeof window !== 'undefined')) {
+    window.cancelAnimationFrame(this.gamepadRafId);
+    this.gamepadRafId = null;
+    }
   };
 
   private startGamepadPolling() {
-return (typeof window === 'undefined' || typeof navigator?.getGamepads !== 'function') ? (() => {
+if ((typeof window === 'undefined' || typeof navigator?.getGamepads !== 'function')) return undefined;
+{
+    if ((!this.gamepadListenersBound)) {
+  window.addEventListener('gamepadconnected', this.onGamepadConnected);
+  window.addEventListener('gamepaddisconnected', this.onGamepadDisconnected);
+  this.gamepadListenersBound = true;
+  }
+  const initialPads = navigator.getGamepads?.() ?? [];
+  const hasConnectedPad = Array.from(initialPads).some((gp) => Boolean(gp && gp.connected));
+    if ((!hasConnectedPad || this.gamepadRafId !== null)) return undefined;
+  {
+    const tick = () => (this.snapshot.phase !== 'streaming') ? (() => {
+            this.stopGamepadPolling(true);
+            return;
+          })() : (() => {
+    const pads = navigator.getGamepads?.() ?? [];
+    const activeIndices = new Set<number>();
+    flowLabel1: for (const gp of pads) {
+                        if ((!gp || !gp.connected)) continue flowLabel1;
+            activeIndices.add(gp!.index);
+            const mapped = projectWebGamepadToInputEvent(gp!);
+            const prev = this.lastGamepadStates.get(mapped.padIndex);
+                        if ((!areGamepadEventsEqual(prev, mapped))) {
+            this.lastGamepadStates.set(mapped.padIndex, mapped);
+            this.sendInput(mapped, 'continuous');
+            }
+          }
+    for (const padIndex of Array.from(this.lastGamepadStates.keys()))     if ((!activeIndices.has(padIndex))) {
+    this.lastGamepadStates.delete(padIndex);
+    this.sendInput(buildGamepadDisconnectEvent(padIndex), 'reliable');
+    }
+        if ((activeIndices.size === 0)) {
+      this.gamepadRafId = null;
       return;
-    })() : (() => {
-((!this.gamepadListenersBound) ? (() => {
-      window.addEventListener('gamepadconnected', this.onGamepadConnected);
-      window.addEventListener('gamepaddisconnected', this.onGamepadDisconnected);
-      this.gamepadListenersBound = true;
-    })() : undefined);
-const initialPads = navigator.getGamepads?.() ?? [];
-const hasConnectedPad = Array.from(initialPads).some((gp) => Boolean(gp && gp.connected));
-return (!hasConnectedPad || this.gamepadRafId !== null) ? (() => {
-      return;
-    })() : (() => {
-const tick = () => {
-return (this.snapshot.phase !== 'streaming') ? (() => {
-        this.stopGamepadPolling(true);
-        return;
-      })() : (() => {
-const pads = navigator.getGamepads?.() ?? [];
-const activeIndices = new Set<number>();
-__policyT1: for (const gp of pads) {
-        for (let __policyOnce8 = (!gp || !gp.connected) ? 1 : 0; __policyOnce8-- > 0;) { continue __policyT1; }
-        activeIndices.add(gp!.index);
-        const mapped = projectWebGamepadToInputEvent(gp!);
-        const prev = this.lastGamepadStates.get(mapped.padIndex);
-        ((!areGamepadEventsEqual(prev, mapped)) ? (() => {
-          this.lastGamepadStates.set(mapped.padIndex, mapped);
-          this.sendInput(mapped, 'continuous');
-        })() : undefined);
-      }
-for (const padIndex of Array.from(this.lastGamepadStates.keys())) {
-        ((!activeIndices.has(padIndex)) ? (() => {
-          this.lastGamepadStates.delete(padIndex);
-          this.sendInput(buildGamepadDisconnectEvent(padIndex), 'reliable');
-        })() : undefined);
-      }
-return (activeIndices.size === 0) ? (() => {
-        this.gamepadRafId = null;
-        return;
-      })() : (() => {
-this.gamepadRafId = window.requestAnimationFrame(tick);
-})();
-})();
-};
-this.gamepadRafId = window.requestAnimationFrame(tick);
-})();
-})();
+    }
+    this.gamepadRafId = window.requestAnimationFrame(tick);
+    })();
+    this.gamepadRafId = window.requestAnimationFrame(tick);
+  }
+}
 }
 
   private stopGamepadPolling(emitDisconnects = false) {
-    ((this.gamepadListenersBound && typeof window !== 'undefined') ? (() => {
-      window.removeEventListener('gamepadconnected', this.onGamepadConnected);
-      window.removeEventListener('gamepaddisconnected', this.onGamepadDisconnected);
-      this.gamepadListenersBound = false;
-    })() : undefined);
-    ((this.gamepadRafId !== null && typeof window !== 'undefined') ? (() => {
-      window.cancelAnimationFrame(this.gamepadRafId);
-      this.gamepadRafId = null;
-    })() : undefined);
-    ((emitDisconnects && this.lastGamepadStates.size > 0) ? (() => {
-      for (const padIndex of Array.from(this.lastGamepadStates.keys())) {
-        this.sendInput(buildGamepadDisconnectEvent(padIndex), 'reliable');
-      }
-    })() : undefined);
+        if ((this.gamepadListenersBound && typeof window !== 'undefined')) {
+    window.removeEventListener('gamepadconnected', this.onGamepadConnected);
+    window.removeEventListener('gamepaddisconnected', this.onGamepadDisconnected);
+    this.gamepadListenersBound = false;
+    }
+        if ((this.gamepadRafId !== null && typeof window !== 'undefined')) {
+    window.cancelAnimationFrame(this.gamepadRafId);
+    this.gamepadRafId = null;
+    }
+        if ((emitDisconnects && this.lastGamepadStates.size > 0)) for (const padIndex of Array.from(this.lastGamepadStates.keys())) this.sendInput(buildGamepadDisconnectEvent(padIndex), 'reliable');
     this.lastGamepadStates.clear();
   }
 
   private resolveConnectedHostIp(): string | null {
 const direct = this.transport.getConnectedHostIp?.();
-return (direct && direct.trim()) ? (() => { return direct.trim(); })() : (() => {
-const conn = this.transport.getState?.()?.connection;
-const rawTarget = conn?.activeTarget as { bridgeHost?: string | null } | null | undefined;
-const fromTarget = typeof rawTarget?.bridgeHost === 'string' ? rawTarget.bridgeHost.trim() : '';
-return (fromTarget) ? (() => { return fromTarget; })() : (() => {
-const endpoint = conn?.resolvedEndpoint?.trim();
-return (!endpoint) ? (() => { return null; })() : (() => {
-try {
-      return new URL(endpoint.includes('://') ? endpoint : `ws://${endpoint}`).hostname || null;
-    } catch {
-      return parseEndpointHost(endpoint) || null;
-    }
-})();
-})();
-})();
+if ((direct && direct.trim())) return direct.trim();
+{
+  const conn = this.transport.getState?.()?.connection;
+  const rawTarget = conn?.activeTarget as { bridgeHost?: string | null } | null | undefined;
+  const fromTarget = typeof rawTarget?.bridgeHost === 'string' ? rawTarget.bridgeHost.trim() : '';
+    if ((fromTarget)) return fromTarget;
+  {
+    const endpoint = conn?.resolvedEndpoint?.trim();
+        if ((!endpoint)) return null;
+    try {
+          return new URL(endpoint.includes('://') ? endpoint : `ws://${endpoint}`).hostname || null;
+        } catch {
+          return parseEndpointHost(endpoint) || null;
+        }
+  }
+}
 }
 
   public setAudioBinaryHandler(handler: ((frame: ArrayBuffer | Uint8Array) => void) | null) {
@@ -900,11 +808,11 @@ try {
     this.pendingFocusId = null;
     this.focusRpc.rejectAll('串流已关闭');
     this.pendingRemoteIceCandidates = [];
-    ((this.inputChannel) ? (() => { try { this.inputChannel.close(); } catch { /* ignore */ } this.inputChannel = null; })() : undefined);
-    ((this.fastInputChannel) ? (() => { try { this.fastInputChannel.close(); } catch { /* ignore */ } this.fastInputChannel = null; })() : undefined);
-    ((this.detachAudioChannel) ? (() => { this.detachAudioChannel(); this.detachAudioChannel = null; })() : undefined);
-    ((this.audioChannel) ? (() => { try { this.audioChannel.close(); } catch { /* ignore */ } this.audioChannel = null; })() : undefined);
-    ((this.pc) ? (() => { try { this.pc.close(); } catch { /* ignore */ } this.pc = null; })() : undefined);
+    if ((this.inputChannel)) { try { this.inputChannel.close(); } catch { /* ignore */ } this.inputChannel = null; }
+    if ((this.fastInputChannel)) { try { this.fastInputChannel.close(); } catch { /* ignore */ } this.fastInputChannel = null; }
+    if ((this.detachAudioChannel)) { this.detachAudioChannel(); this.detachAudioChannel = null; }
+    if ((this.audioChannel)) { try { this.audioChannel.close(); } catch { /* ignore */ } this.audioChannel = null; }
+    if ((this.pc)) { try { this.pc.close(); } catch { /* ignore */ } this.pc = null; }
   }
   private dispatchRouteEvent(event: NetworkRouteEvent): NetworkRouteTransitionPlan | undefined {
     const nowMs = Date.now();
@@ -940,9 +848,7 @@ try {
     return result.plan;
   }
   private effectiveRoutePolicy(): MacRemoteWindowRoutePolicy {
-return (this.snapshot.routePolicy !== 'auto') ? (() => { return this.snapshot.routePolicy; })() : (() => {
-return deriveEffectiveRoutePolicy(this.routeMemory) === 'relay-only' ? 'relay-only' : 'auto';
-})();
+return (this.snapshot.routePolicy !== 'auto') ? (this.snapshot.routePolicy) : (deriveEffectiveRoutePolicy(this.routeMemory) === 'relay-only' ? 'relay-only' : 'auto');
 }
   getSnapshot(): MacRemoteWindowSessionSnapshot {
     return this.snapshot;
@@ -977,30 +883,28 @@ return deriveEffectiveRoutePolicy(this.routeMemory) === 'relay-only' ? 'relay-on
     const merged = { ...this.snapshot, ...patch };
     const nowMs = Date.now();
     const hasTarget = Boolean(merged.activeTarget);
-    ((patch.phase !== undefined) ? (() => {
-      const targetId = merged.activeTarget?.streamTargetId ?? '';
-      const streamId = merged.streamId ?? '';
-      const phaseSyncRule = MAC_STREAM_PHASE_TO_FSM_SYNC_TABLE[patch.phase];
-      this.streamMemory = phaseSyncRule
-        ? phaseSyncRule(this.streamMemory, {
-            nowMs,
-            hasTarget,
-            targetId,
-            streamId,
-            occupied: Boolean(merged.occupied),
-            error: merged.error,
-          })
-        : this.streamMemory;
-    })() : undefined);
+        if ((patch.phase !== undefined)) {
+    const targetId = merged.activeTarget?.streamTargetId ?? '';
+    const streamId = merged.streamId ?? '';
+    const phaseSyncRule = MAC_STREAM_PHASE_TO_FSM_SYNC_TABLE[patch.phase];
+    this.streamMemory = phaseSyncRule
+      ? phaseSyncRule(this.streamMemory, {
+          nowMs,
+          hasTarget,
+          targetId,
+          streamId,
+          occupied: Boolean(merged.occupied),
+          error: merged.error,
+        })
+      : this.streamMemory;
+    }
     const enabledStreamOps = enabledRemoteWindowStreamOperations(this.streamMemory, { nowMs, hasTarget });
     this.snapshot = {
       ...merged,
       streamState: this.streamMemory.state,
       enabledStreamOps,
     };
-    for (const listener of this.listeners) {
-      listener(this.snapshot);
-    }
+    for (const listener of this.listeners) listener(this.snapshot);
   }
   private buildProfile(
     surfaceSize: { width: number; height: number },
@@ -1011,43 +915,43 @@ const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelR
       ? window.devicePixelRatio
       : 2;
 let captureResolution: { width: number; height: number } | null = null;
-((selectedTargets.length >= 2) ? (() => {
-      let maxCellW = 0;
-      let maxCellH = 0;
-      for (const item of selectedTargets) {
-        const size = workspaceWindowPixelSize(item);
-        const w = item.sourcePixelWidth ?? Math.round(size.width * dpr);
-        const h = item.sourcePixelHeight ?? Math.round(size.height * dpr);
-        ((w > maxCellW) ? (() => { maxCellW = w; })() : undefined);
-        ((h > maxCellH) ? (() => { maxCellH = h; })() : undefined);
-      }
-      ((maxCellW > 0 && maxCellH > 0) ? (() => {
-        const count = selectedTargets.length;
-        const cols = count <= 4 ? 2 : count <= 6 ? 3 : 4;
-        const rows = 2;
-        captureResolution = {
-          width: Math.min(3840, maxCellW * cols),
-          height: Math.min(2160, maxCellH * rows),
-        };
-      })() : undefined);
-    })() : (() => { ((target?.sourcePixelWidth && target?.sourcePixelHeight && target.sourcePixelWidth > 0 && target.sourcePixelHeight > 0) ? (() => {
-      captureResolution = {
-        width: Math.min(3840, Math.round(target.sourcePixelWidth)),
-        height: Math.min(2160, Math.round(target.sourcePixelHeight)),
-      };
-    })() : (() => {
-      const activeRect = target?.videoTarget.windowBoundsTopLeftPx
-        ?? target?.capture?.displayBoundsTopLeftPx
-        ?? null;
-      ((activeRect && activeRect.width > 0 && activeRect.height > 0) ? (() => {
-        captureResolution = {
-          // Multiply Retina logical window/display bounds by devicePixelRatio so 4K
-          // streams are not starved at 1080p logical-point bitrate (~4 Mbps).
-          width: Math.min(3840, Math.round(activeRect.width * dpr)),
-          height: Math.min(2160, Math.round(activeRect.height * dpr)),
-        };
-      })() : undefined);
-    })()); })());
+if ((selectedTargets.length >= 2)) {
+  let maxCellW = 0;
+  let maxCellH = 0;
+  for (const item of selectedTargets) {
+    const size = workspaceWindowPixelSize(item);
+    const w = item.sourcePixelWidth ?? Math.round(size.width * dpr);
+    const h = item.sourcePixelHeight ?? Math.round(size.height * dpr);
+    if ((w > maxCellW)) { maxCellW = w; }
+    if ((h > maxCellH)) { maxCellH = h; }
+  }
+    if ((maxCellW > 0 && maxCellH > 0)) {
+  const count = selectedTargets.length;
+  const cols = count <= 4 ? 2 : count <= 6 ? 3 : 4;
+  const rows = 2;
+  captureResolution = {
+    width: Math.min(3840, maxCellW * cols),
+    height: Math.min(2160, maxCellH * rows),
+  };
+  }
+} else {
+    if ((target?.sourcePixelWidth && target?.sourcePixelHeight && target.sourcePixelWidth > 0 && target.sourcePixelHeight > 0)) captureResolution = {
+    width: Math.min(3840, Math.round(target.sourcePixelWidth)),
+    height: Math.min(2160, Math.round(target.sourcePixelHeight)),
+  }; else {
+  const activeRect = target?.videoTarget.windowBoundsTopLeftPx
+    ?? target?.capture?.displayBoundsTopLeftPx
+    ?? null;
+    if ((activeRect && activeRect.width > 0 && activeRect.height > 0)) {
+  captureResolution = {
+    // Multiply Retina logical window/display bounds by devicePixelRatio so 4K
+    // streams are not starved at 1080p logical-point bitrate (~4 Mbps).
+    width: Math.min(3840, Math.round(activeRect.width * dpr)),
+    height: Math.min(2160, Math.round(activeRect.height * dpr)),
+  };
+  }
+  }
+}
 const liveHostCaps = this.transport.getHostCapabilities?.() ?? this.hostCapabilities;
 const codecNegotiation = resolveClientCodecNegotiation(
       this.snapshot.preferredCodec,
@@ -1076,99 +980,110 @@ const policyDecision = decideWorkspaceExact(MAC_NETWORK_POLICY_PROFILE_RULES, {
       sharpPreset,
       locked4k,
     });
-return (policyDecision.applyWeakNetCap) ? (() => {
-      return {
+return (policyDecision.applyWeakNetCap) ? ({
         ...base,
         preference: 'smooth' as const,
         maxBitrateBps: Math.min(base.maxBitrateBps, 2_500_000),
         maxFrameRateFps: Math.min(base.maxFrameRateFps, 15),
-      };
-    })() : (() => {
-return base;
-})();
+      }) : (base);
 }
   private ensureTransportRecoveryListener() {
-return (this.unsubscribeConnection || typeof this.transport.subscribe !== 'function') ? (() => {
-      return;
-    })() : (() => {
-let prevStatus = this.transport.getState?.().connection?.status;
-this.unsubscribeConnection = this.transport.subscribe(() => {
-const nextStatus = this.transport.getState?.().connection?.status;
-return (nextStatus === prevStatus) ? (() => { return; })() : (() => {
-const wasStatus = prevStatus;
-prevStatus = nextStatus;
-const { phase, activeTarget } = this.snapshot;
-const recoveryPlan = MAC_RW_TRANSPORT_RECOVERY_CHIPS.run(
-        MAC_RW_TRANSPORT_RECOVERY_TABLE,
-        {
-          nextStatus,
-          userStopped: this.userStopped,
-          phase,
-          hasActiveTarget: Boolean(activeTarget),
-          hasPeerConnection: Boolean(this.pc),
-          peerConnectionState: this.pc?.connectionState ?? null,
-          peerIceConnectionState: this.pc?.iceConnectionState ?? null,
-          routeState: this.routeMemory.state,
-        },
-      );
-((recoveryPlan.resetRouteMemory) ? (() => {
+if ((this.unsubscribeConnection || typeof this.transport.subscribe !== 'function')) return undefined;
+{
+  let prevStatus = this.transport.getState?.().connection?.status;
+  this.unsubscribeConnection = this.transport.subscribe(() => {
+  const nextStatus = this.transport.getState?.().connection?.status;
+    if ((nextStatus === prevStatus)) return undefined;
+  {
+    prevStatus = nextStatus;
+    if ((nextStatus === 'connected' && this.controlReconnectPollTimer !== null)) {
+      clearTimeout(this.controlReconnectPollTimer);
+      this.controlReconnectPollTimer = null;
+    }
+    const { phase, activeTarget } = this.snapshot;
+    const recoveryPlan = MAC_RW_TRANSPORT_RECOVERY_CHIPS.run(
+            MAC_RW_TRANSPORT_RECOVERY_TABLE,
+            {
+              nextStatus,
+              userStopped: this.userStopped,
+              phase,
+              hasActiveTarget: Boolean(activeTarget),
+              hasPeerConnection: Boolean(this.pc),
+              reconnecting: Boolean(this.snapshot.reconnecting),
+              peerConnectionState: this.pc?.connectionState ?? null,
+              peerIceConnectionState: this.pc?.iceConnectionState ?? null,
+              routeState: this.routeMemory.state,
+            },
+          );
+        if ((recoveryPlan.resetRouteMemory)) this.routeMemory = createInitialNetworkRouteMemory(
+      this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
+      Date.now(),
+    );
+        if ((recoveryPlan.action === 'request-targets')) this.requestTargets(); else if ((recoveryPlan.action === 'restart-stream' && activeTarget)) this.startStream(activeTarget, this.lastSurfaceSize, {
+      takeover: true,
+      preserveAutoRouteOverride: true,
+    }); else if ((recoveryPlan.action === 'surface-transport-error')) {
+    const err = this.transport.getState?.().connection?.error || '主机连接失败';
+    this.setSnapshot({ phase: 'error', error: err });
+    } else if ((nextStatus === 'connected' && recoveryPlan.action === 'noop' && !this.userStopped && phase === 'streaming' && activeTarget && this.snapshot.streamId)) {
+      const probedStreamId = this.snapshot.streamId;
+      if ((this.heartbeatProbeTimer !== null)) { clearTimeout(this.heartbeatProbeTimer); }
+      this.transport.sendRawJson({
+        type: 'remote-window-stream-heartbeat',
+        payload: { streamId: probedStreamId, ts: Date.now() },
+      });
+      this.heartbeatProbeTimer = setTimeout(() => {
+        this.heartbeatProbeTimer = null;
+        if ((this.userStopped || this.snapshot.streamId !== probedStreamId || !this.snapshot.activeTarget)) return undefined;
+        const latestConn = this.transport.getState?.().connection?.status;
+        if ((latestConn && latestConn !== 'connected')) return undefined;
+        this.closePeerTransport();
         this.routeMemory = createInitialNetworkRouteMemory(
           this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
           Date.now(),
         );
-      })() : undefined);
-((recoveryPlan.action === 'request-targets') ? (() => {
-        this.requestTargets();
-      })() : (() => { ((recoveryPlan.action === 'restart-stream' && activeTarget) ? (() => {
-        this.startStream(activeTarget, this.lastSurfaceSize, {
+        this.recordHistory('mode', '远端媒体服务已重启，自动重建串流');
+        this.startStream(this.snapshot.activeTarget, this.lastSurfaceSize, {
           takeover: true,
-          preserveAutoRouteOverride: true,
+          retry: true,
         });
-      })() : (() => { ((recoveryPlan.action === 'surface-transport-error') ? (() => {
-        const err = this.transport.getState?.().connection?.error || '主机连接失败';
-        this.setSnapshot({ phase: 'error', error: err });
-      })() : this.maybeStartStreamLivenessProbe(nextStatus, wasStatus, phase, activeTarget)); })()); })());
-})();
-});
-})();
+        return undefined;
+      }, 2500);
+    }
+  }
+  });
+}
 }
   startOrWaitForConnection() {
 this.userStopped = false;
 this.ensureTransportRecoveryListener();
 const status = this.transport.getState?.().connection?.status;
-return (!status || status === 'connected') ? (() => {
-      this.requestTargets();
-      return;
-    })() : (() => {
-((status === 'error') ? (() => {
-      const err = this.transport.getState?.().connection?.error || '主机连接失败';
-      this.setSnapshot({ phase: 'error', error: err });
-    })() : (() => {
-      this.setSnapshot({ phase: 'loading-targets', error: '' });
-      ((status === 'disconnected') ? (() => {
-        this.transport.reconnect?.();
-        window.setTimeout(() => {
-          ((this.snapshot.phase === 'loading-targets' && this.transport.getState?.().connection?.status === 'disconnected') ? (() => {
-            this.setSnapshot({ phase: 'error', error: '主机连接尚未建立，请先连接主机或点击重试' });
-          })() : undefined);
-        }, DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.initialConnectWatchdogMs);
-      })() : undefined);
-    })());
-})();
+if ((!status || status === 'connected')) {
+  this.requestTargets();
+  return;
+}
+if ((status === 'error')) {
+  const err = this.transport.getState?.().connection?.error || '主机连接失败';
+  this.setSnapshot({ phase: 'error', error: err });
+} else {
+  this.setSnapshot({ phase: 'loading-targets', error: '' });
+    if ((status === 'disconnected')) {
+  this.transport.reconnect?.();
+  window.setTimeout(() => {
+        if ((this.snapshot.phase === 'loading-targets' && this.transport.getState?.().connection?.status === 'disconnected')) this.setSnapshot({ phase: 'error', error: '主机连接尚未建立，请先连接主机或点击重试' });
+  }, DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.initialConnectWatchdogMs);
+  }
+}
 }
   requestTargets() {
     const loadingCatalog = !this.snapshot.streamId && this.snapshot.phase !== 'streaming';
-    ((loadingCatalog) ? (() => {
-      this.setSnapshot({ phase: 'loading-targets', error: '' });
-    })() : undefined);
+        if ((loadingCatalog)) this.setSnapshot({ phase: 'loading-targets', error: '' });
     const requestId = `mac-rw-targets-${Date.now()}`;
     const ok = this.transport.sendRawJson({
       type: 'remote-window-targets-request',
       payload: { requestId },
     });
-    ((!ok && loadingCatalog) ? (() => {
-      this.setSnapshot({ phase: 'error', error: '终端连接未就绪，请先连接主机' });
-    })() : undefined);
+        if ((!ok && loadingCatalog)) this.setSnapshot({ phase: 'error', error: '终端连接未就绪，请先连接主机' });
   }
   launchRemoteApp(options: { kind: 'app' | 'browser'; appName?: string; appBundleId?: string; newWindow?: boolean }): boolean {
     const requestId = `mac-rw-launch-${Date.now()}`;
@@ -1250,169 +1165,163 @@ const startMode = MAC_RW_STREAM_START_MODE_CHIPS.run(
         prevWindowIsDisplayPrefix: isDesktopDisplayTargetId(prevTarget?.videoTarget.windowId),
       },
     );
-return (startMode === 'reject-op-disabled') ? (() => {
-      return;
-    })() : (() => {
+if ((startMode === 'reject-op-disabled')) return undefined;
 this.userStopped = false;
+if ((!options?.retry && !options?.takeover)) { this.sourceUnavailableRetries = 0; }
 this.ensureTransportRecoveryListener();
 this.lastSurfaceSize = surfaceSize;
-return (startMode === 'local-atlas-crop-switch') ? (() => {
-      void this.selectAtlasTarget(target);
-      return;
-    })() : (() => {
-writeRememberedStreamTarget(this.hostStorageKey, target);
-this.preferredTargetId = target.streamTargetId;
-((target.videoTarget.appBundleId === VIRTUAL_DISPLAY_BUNDLE_ID || isVirtualDisplayTargetId(target.streamTargetId)) ? (() => {
-      this.preferredApp = {
-        appBundleId: VIRTUAL_DISPLAY_BUNDLE_ID,
-        targetRef: target.streamTargetId,
-      };
-    })() : undefined);
-((!options?.preserveAutoRouteOverride) ? (() => {
-      this.routeMemory = createInitialNetworkRouteMemory(
-        this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
-        Date.now(),
+if ((startMode === 'local-atlas-crop-switch')) {
+  void this.selectAtlasTarget(target);
+  return;
+}
+{
+  writeRememberedStreamTarget(this.hostStorageKey, target);
+  this.preferredTargetId = target.streamTargetId;
+    if ((target.videoTarget.appBundleId === VIRTUAL_DISPLAY_BUNDLE_ID || isVirtualDisplayTargetId(target.streamTargetId))) this.preferredApp = {
+    appBundleId: VIRTUAL_DISPLAY_BUNDLE_ID,
+    targetRef: target.streamTargetId,
+  };
+    if ((!options?.preserveAutoRouteOverride)) this.routeMemory = createInitialNetworkRouteMemory(
+    this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
+    Date.now(),
+  );
+    if ((!options?.preserveAutoRouteOverride || this.routeMemory.state === 'IDLE')) this.dispatchRouteEvent({
+    type: 'USER_START',
+    policy: this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
+  });
+    if ((startMode === 'hot-switch-desktop-target')) {
+    const switchReqId = 'mac-rw-switch-' + Date.now();
+    const isAppTarget = target.videoTarget.kind === 'app-window' && target.videoTarget.pid > 0;
+    const ok = this.transport.sendRawJson({
+      type: 'remote-window-stream-switch-target',
+      payload: {
+        requestId: switchReqId,
+        streamId: this.snapshot.streamId,
+        targetId: target.streamTargetId,
+        targetPid: isAppTarget ? target.videoTarget.pid : 0,
+        targetWindowId: isAppTarget ? (Number(target.videoTarget.windowId) || 0) : 0,
+        target,
+      },
+    });
+        if ((ok)) {
+      this.pendingHotSwitch = { requestId: switchReqId, target, surfaceSize };
+      this.setSnapshot({
+        activeTarget: target,
+        selectedTargets: isAppTarget ? [target] : [],
+        tiledLayout: null,
+        atlasBounds: null,
+        atlasLayoutRev: 0,
+        atlasExpanding: false,
+        error: '',
+      });
+      this.recordHistory(
+        'mode',
+        `快速切换目标为 ${isAppTarget ? (target.videoTarget.ownerName || target.videoTarget.title) : '桌面全屏'}`,
       );
-    })() : undefined);
-((!options?.preserveAutoRouteOverride || this.routeMemory.state === 'IDLE') ? (() => {
-      this.dispatchRouteEvent({
-        type: 'USER_START',
-        policy: this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
-      });
-    })() : undefined);
-for (let __policyOnce4 = (startMode === 'hot-switch-desktop-target') ? 1 : 0; __policyOnce4-- > 0;) {
-      const switchReqId = 'mac-rw-switch-' + Date.now();
-      const isAppTarget = target.videoTarget.kind === 'app-window' && target.videoTarget.pid > 0;
-      const ok = this.transport.sendRawJson({
-        type: 'remote-window-stream-switch-target',
-        payload: {
-          requestId: switchReqId,
-          streamId: this.snapshot.streamId,
-          targetId: target.streamTargetId,
-          targetPid: isAppTarget ? target.videoTarget.pid : 0,
-          targetWindowId: isAppTarget ? (Number(target.videoTarget.windowId) || 0) : 0,
-          target,
-        },
-      });
-      for (let __policyOnce32 = (ok) ? 1 : 0; __policyOnce32-- > 0;) {
-        this.pendingHotSwitch = { requestId: switchReqId, target, surfaceSize };
-        this.setSnapshot({
-          activeTarget: target,
-          selectedTargets: isAppTarget ? [target] : [],
-          tiledLayout: null,
-          atlasBounds: null,
-          atlasLayoutRev: 0,
-          atlasExpanding: false,
-          error: '',
-        });
-        this.recordHistory(
-          'mode',
-          `快速切换目标为 ${isAppTarget ? (target.videoTarget.ownerName || target.videoTarget.title) : '桌面全屏'}`,
-        );
-        return;
-      }
-    }
-const prevMediaStream = this.snapshot.mediaStream;
-const prevTiledLayout = this.snapshot.tiledLayout;
-const prevAtlasBounds = this.snapshot.atlasBounds;
-const prevAtlasLayoutRev = this.snapshot.atlasLayoutRev;
-const preserveFrozenFrame = Boolean((options?.retry || options?.takeover) && prevMediaStream && !this.userStopped);
-this.stopStream(false, preserveFrozenFrame);
-const streamId = `mac-rw-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-const requestId = `mac-rw-start-${Date.now()}`;
-this.startRequestId = requestId;
-const baseProfile = this.buildProfile(surfaceSize, target, effectiveSelected);
-const effectiveRoutePolicy = this.effectiveRoutePolicy();
-const videoProfile = baseProfile;
-this.telemetryState = createClientLinkTelemetryState();
-const nextSelectedTargets = effectiveSelected.length >= 1
-      ? effectiveSelected
-      : (target.videoTarget.kind === 'app-window' && target.videoTarget.pid > 0 ? [target] : []);
-const useWorkspaceAtlas = shouldRequestWorkspaceAtlas(nextSelectedTargets);
-const requestTarget = useWorkspaceAtlas
-      ? { ...target, geometryPolicy: 'preserve' as const }
-      : target;
-this.setSnapshot({
-      phase: preserveFrozenFrame ? 'streaming' : 'connecting',
-      reconnecting: preserveFrozenFrame,
-      activeTarget: target,
-      selectedTargets: nextSelectedTargets,
-      tiledLayout: preserveFrozenFrame ? prevTiledLayout : null,
-      atlasBounds: preserveFrozenFrame ? prevAtlasBounds : null,
-      atlasLayoutRev: preserveFrozenFrame ? prevAtlasLayoutRev : 0,
-      atlasExpanding: false,
-      streamId,
-      mediaStream: preserveFrozenFrame ? prevMediaStream : null,
-      occupied: false,
-      error: '',
-      encoderConflict: null,
-      networkPriorityPrompt: null,
-      activeNetworkPriority: 'wan',
-    });
-const iceServers = this.transport.getIceServers?.(effectiveRoutePolicy) ?? [];
-const iceTransportPolicy = deriveIceTransportPolicy(this.routeMemory);
-const networkPathHint: 'lan' | 'wan' = iceTransportPolicy === 'relay'
-      ? 'wan'
-      : isPrivateLanHostIp(this.transport.getConnectedHostIp?.()) ? 'lan' : 'wan';
-const payload: RemoteWindowStreamStartRequestV2Payload = {
-      requestId,
-      streamId,
-      clientInstanceId: this.clientInstanceId,
-      ...(options?.takeover ? { takeover: true } : {}),
-      ...(options?.evictStreamId ? { evictStreamId: options.evictStreamId } : {}),
-      ...(options?.joinGroupId ? { joinGroupId: options.joinGroupId } : {}),
-      audioEnabled: readAutoRemoteAudioEnabled(),
-      ...(options?.manualConnect ? { manualConnect: true } : {}),
-      networkPathHint,
-      ...(options?.networkPriorityPreference ? { networkPriorityPreference: options.networkPriorityPreference } : {}),
-      purpose: 'focus',
-      mediaPlan: 'single-focus',
-      mediaPlanVersion: 2,
-      target: requestTarget,
-      ...(nextSelectedTargets.length >= 1 ? { selectedTargets: nextSelectedTargets } : {}),
-      ...(useWorkspaceAtlas
-        ? {
-            workspaceAtlas: true,
-            workspaceAtlasSlots: nextSelectedTargets.map((_, idx) => idx + 1),
-          }
-        : {}),
-      ...(wantFullscreenApp ? { fullscreenApp: true } : {}),
-      ...(iceServers.length > 0 ? { iceServers: iceServers as unknown as Array<Record<string, unknown>> } : {}),
-      iceTransportPolicy,
-      videoProfile,
-    };
-const ok = this.transport.sendRawJson({
-      type: 'remote-window-stream-start-v2-request',
-      payload,
-    });
-return (!ok) ? (() => {
-      this.startRequestId = null;
-      this.setSnapshot({ phase: 'error', error: '无法发送串流请求：连接已断开' });
       return;
-    })() : (() => {
-const offerTimeoutMs = iceTransportPolicy === 'relay'
-      ? DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.offerTimeoutRelayMs
-      : DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.offerTimeoutDirectMs;
-const watchdogTimeoutMs = iceTransportPolicy === 'relay'
-      ? DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.streamWatchdogRelayMs
-      : DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.streamWatchdogDirectMs;
-this.offerWatchdogTimer = setTimeout(() => {
-      this.offerWatchdogTimer = null;
-      ((this.snapshot.streamId === streamId && this.snapshot.phase === 'connecting' && !this.pc) ? (() => {
-        this.recordHistory('disconnected', `未收到远端信令 offer（${Math.round(offerTimeoutMs / 1000)}s），重建控制面并保持直连优先`);
-        this.scheduleSilentRecovery('远端信令无响应', { cause: 'offer-timeout', forceTransportReconnect: true });
-      })() : undefined);
-    }, offerTimeoutMs);
-this.connectingWatchdogTimer = setTimeout(() => {
-      this.connectingWatchdogTimer = null;
-      ((this.snapshot.streamId === streamId && this.snapshot.phase === 'connecting') ? (() => {
-        this.recordHistory('disconnected', `视频流建立超时（${Math.round(watchdogTimeoutMs / 1000)}s），主动切换下一路径`);
-        this.scheduleSilentRecovery('视频流建立超时');
-      })() : undefined);
-    }, watchdogTimeoutMs);
-})();
-})();
-})();
+    }
+  }
+  const prevMediaStream = this.snapshot.mediaStream;
+  const prevTiledLayout = this.snapshot.tiledLayout;
+  const prevAtlasBounds = this.snapshot.atlasBounds;
+  const prevAtlasLayoutRev = this.snapshot.atlasLayoutRev;
+  const preserveFrozenFrame = Boolean((options?.retry || options?.takeover) && prevMediaStream && !this.userStopped);
+  this.stopStream(false, preserveFrozenFrame);
+  const streamId = `mac-rw-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const requestId = `mac-rw-start-${Date.now()}`;
+  this.startRequestId = requestId;
+  const baseProfile = this.buildProfile(surfaceSize, target, effectiveSelected);
+  const effectiveRoutePolicy = this.effectiveRoutePolicy();
+  const videoProfile = baseProfile;
+  this.telemetryState = createClientLinkTelemetryState();
+  const nextSelectedTargets = effectiveSelected.length >= 1
+        ? effectiveSelected
+        : (target.videoTarget.kind === 'app-window' && target.videoTarget.pid > 0 ? [target] : []);
+  const useWorkspaceAtlas = shouldRequestWorkspaceAtlas(nextSelectedTargets);
+  const requestTarget = useWorkspaceAtlas
+        ? { ...target, geometryPolicy: 'preserve' as const }
+        : target;
+  this.setSnapshot({
+        phase: preserveFrozenFrame ? 'streaming' : 'connecting',
+        reconnecting: preserveFrozenFrame,
+        activeTarget: target,
+        selectedTargets: nextSelectedTargets,
+        tiledLayout: preserveFrozenFrame ? prevTiledLayout : null,
+        atlasBounds: preserveFrozenFrame ? prevAtlasBounds : null,
+        atlasLayoutRev: preserveFrozenFrame ? prevAtlasLayoutRev : 0,
+        atlasExpanding: false,
+        streamId,
+        mediaStream: preserveFrozenFrame ? prevMediaStream : null,
+        occupied: false,
+        error: '',
+        encoderConflict: null,
+        networkPriorityPrompt: null,
+        activeNetworkPriority: 'wan',
+      });
+  const iceServers = this.transport.getIceServers?.(effectiveRoutePolicy) ?? [];
+  const iceTransportPolicy = deriveIceTransportPolicy(this.routeMemory);
+  const networkPathHint: 'lan' | 'wan' = iceTransportPolicy === 'relay'
+        ? 'wan'
+        : isPrivateLanHostIp(this.transport.getConnectedHostIp?.()) ? 'lan' : 'wan';
+  const payload: RemoteWindowStreamStartRequestV2Payload = {
+        requestId,
+        streamId,
+        clientInstanceId: this.clientInstanceId,
+        ...(options?.takeover ? { takeover: true } : {}),
+        ...(options?.evictStreamId ? { evictStreamId: options.evictStreamId } : {}),
+        ...(options?.joinGroupId ? { joinGroupId: options.joinGroupId } : {}),
+        audioEnabled: readAutoRemoteAudioEnabled(),
+        ...(options?.manualConnect ? { manualConnect: true } : {}),
+        networkPathHint,
+        ...(options?.networkPriorityPreference ? { networkPriorityPreference: options.networkPriorityPreference } : {}),
+        purpose: 'focus',
+        mediaPlan: 'single-focus',
+        mediaPlanVersion: 2,
+        target: requestTarget,
+        ...(nextSelectedTargets.length >= 1 ? { selectedTargets: nextSelectedTargets } : {}),
+        ...(useWorkspaceAtlas
+          ? {
+              workspaceAtlas: true,
+              workspaceAtlasSlots: nextSelectedTargets.map((_, idx) => idx + 1),
+            }
+          : {}),
+        ...(wantFullscreenApp ? { fullscreenApp: true } : {}),
+        ...(iceServers.length > 0 ? { iceServers: iceServers as unknown as Array<Record<string, unknown>> } : {}),
+        iceTransportPolicy,
+        videoProfile,
+      };
+  const ok = this.transport.sendRawJson({
+        type: 'remote-window-stream-start-v2-request',
+        payload,
+      });
+    if ((!ok)) {
+    this.startRequestId = null;
+    this.setSnapshot({ phase: 'error', error: '无法发送串流请求：连接已断开' });
+    return;
+  }
+  {
+    const offerTimeoutMs = iceTransportPolicy === 'relay'
+          ? DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.offerTimeoutRelayMs
+          : DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.offerTimeoutDirectMs;
+    const watchdogTimeoutMs = iceTransportPolicy === 'relay'
+          ? DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.streamWatchdogRelayMs
+          : DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.streamWatchdogDirectMs;
+    this.offerWatchdogTimer = setTimeout(() => {
+          this.offerWatchdogTimer = null;
+                    if ((this.snapshot.streamId === streamId && (this.snapshot.phase === 'connecting' || this.snapshot.reconnecting) && !this.pc && !this.standbyPc)) {
+          this.recordHistory('disconnected', `未收到远端信令 offer（${Math.round(offerTimeoutMs / 1000)}s），重建控制面并保持直连优先`);
+          this.scheduleSilentRecovery('远端信令无响应', { cause: 'offer-timeout', forceTransportReconnect: true });
+          }
+        }, offerTimeoutMs);
+    this.connectingWatchdogTimer = setTimeout(() => {
+          this.connectingWatchdogTimer = null;
+                    if ((this.snapshot.streamId === streamId && (this.snapshot.phase === 'connecting' || this.snapshot.reconnecting))) {
+          this.recordHistory('disconnected', `视频流建立超时（${Math.round(watchdogTimeoutMs / 1000)}s），主动切换下一路径`);
+          this.scheduleSilentRecovery('视频流建立超时');
+          }
+        }, watchdogTimeoutMs);
+  }
+}
 }
   selectStreamTargets(
     targets: RemoteWindowStreamTargetManifest[],
@@ -1421,28 +1330,30 @@ this.connectingWatchdogTimer = setTimeout(() => {
 const appTargets = targets
       .filter((t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0)
       .slice(0, HOST_MAX_ATLAS_SLOTS);
-return (appTargets.length === 0) ? (() => {
-      const desktopTarget = this.snapshot.targets.find(
-        (t) => t.videoTarget.pid === 0 || t.videoTarget.windowId === '0',
-      ) ?? resolveDefaultRemoteWindowTarget(this.snapshot.targets);
-      ((desktopTarget) ? (() => {
-        this.recordHistory('mode', '切换为全屏桌面模式');
-        this.startStream(desktopTarget, surfaceSize, { selectedTargets: [], fullscreenApp: false, manualConnect: true });
-      })() : undefined);
-      return;
-    })() : (appTargets.length === 1) ? (() => {
-      const app = appTargets[0]!;
-      this.recordHistory(
-        'mode',
-        `切换为单应用面板模式: ${app.videoTarget.ownerName || app.videoTarget.title}`,
-      );
-      this.startStream(app, surfaceSize, { selectedTargets: [], fullscreenApp: false, manualConnect: true });
-      return;
-    })() : (() => {
-const names = appTargets.map((t) => t.videoTarget.ownerName || t.videoTarget.title).join(' + ');
-this.recordHistory('mode', `切换为多应用拼图模式 (${appTargets.length}): ${names}`);
-this.startStream(appTargets[0]!, surfaceSize, { selectedTargets: appTargets, fullscreenApp: false, manualConnect: true });
-})();
+if ((appTargets.length === 0)) {
+  const desktopTarget = this.snapshot.targets.find(
+    (t) => t.videoTarget.pid === 0 || t.videoTarget.windowId === '0',
+  ) ?? resolveDefaultRemoteWindowTarget(this.snapshot.targets);
+    if ((desktopTarget)) {
+  this.recordHistory('mode', '切换为全屏桌面模式');
+  this.startStream(desktopTarget, surfaceSize, { selectedTargets: [], fullscreenApp: false, manualConnect: true });
+  }
+  return;
+}
+if ((appTargets.length === 1)) {
+  const app = appTargets[0]!;
+  this.recordHistory(
+    'mode',
+    `切换为单应用面板模式: ${app.videoTarget.ownerName || app.videoTarget.title}`,
+  );
+  this.startStream(app, surfaceSize, { selectedTargets: [], fullscreenApp: false, manualConnect: true });
+  return;
+}
+{
+  const names = appTargets.map((t) => t.videoTarget.ownerName || t.videoTarget.title).join(' + ');
+  this.recordHistory('mode', `切换为多应用拼图模式 (${appTargets.length}): ${names}`);
+  this.startStream(appTargets[0]!, surfaceSize, { selectedTargets: appTargets, fullscreenApp: false, manualConnect: true });
+}
 }
 
   joinActiveGroup(
@@ -1450,45 +1361,46 @@ this.startStream(appTargets[0]!, surfaceSize, { selectedTargets: appTargets, ful
     focusTargetId: string | null,
     surfaceSize: { width: number; height: number },
   ) {
-return (group.kind === 'display') ? (() => {
-      const member = group.members[0];
-      const display = this.snapshot.targets.find((t) =>
-        isDesktopDisplayTarget(t)
-        && (
-          (member?.targetId && t.streamTargetId === member.targetId)
-          || (member?.windowId && t.videoTarget.windowId === member.windowId)
-        ),
-      ) ?? this.snapshot.targets.find((t) => isDesktopDisplayTarget(t));
-      ((display) ? (() => {
-        this.recordHistory('mode', `加入共享全屏编码组: ${display.videoTarget.title}`);
-        this.startStream(display, surfaceSize, { selectedTargets: [], fullscreenApp: false, manualConnect: true });
-      })() : undefined);
-      return;
-    })() : (() => {
-const resolved = group.members
-      .map((member) => this.snapshot.targets.find((t) =>
-        t.videoTarget.kind === 'app-window'
-        && t.videoTarget.pid > 0
-        && (
-          t.streamTargetId === member.targetId
-          || (t.videoTarget.pid === member.pid && t.videoTarget.windowId === member.windowId)
-        ),
-      ))
-      .filter((t): t is RemoteWindowStreamTargetManifest => Boolean(t));
-return (resolved.length === 0) ? (() => {
-      return;
-    })() : (group.kind === 'standalone-app' || resolved.length === 1) ? (() => {
-      const single = resolved[0]!;
-      this.recordHistory('mode', `接入独立应用流: ${single.videoTarget.ownerName || single.videoTarget.title}`);
-      this.startStream(single, surfaceSize, { selectedTargets: [], fullscreenApp: false, manualConnect: true });
-      return;
-    })() : (() => {
-const primary = (focusTargetId ? resolved.find((t) => t.streamTargetId === focusTargetId) : null) ?? resolved[0]!;
-const names = resolved.map((t) => t.videoTarget.ownerName || t.videoTarget.title).join(' + ');
-this.recordHistory('mode', `加入 App 组合编码 (${resolved.length}): ${names}`);
-this.startStream(primary, surfaceSize, { selectedTargets: resolved, fullscreenApp: false, manualConnect: true });
-})();
-})();
+if ((group.kind === 'display')) {
+  const member = group.members[0];
+  const display = this.snapshot.targets.find((t) =>
+    isDesktopDisplayTarget(t)
+    && (
+      (member?.targetId && t.streamTargetId === member.targetId)
+      || (member?.windowId && t.videoTarget.windowId === member.windowId)
+    ),
+  ) ?? this.snapshot.targets.find((t) => isDesktopDisplayTarget(t));
+    if ((display)) {
+  this.recordHistory('mode', `加入共享全屏编码组: ${display.videoTarget.title}`);
+  this.startStream(display, surfaceSize, { selectedTargets: [], fullscreenApp: false, manualConnect: true });
+  }
+  return;
+}
+{
+  const resolved = group.members
+        .map((member) => this.snapshot.targets.find((t) =>
+          t.videoTarget.kind === 'app-window'
+          && t.videoTarget.pid > 0
+          && (
+            t.streamTargetId === member.targetId
+            || (t.videoTarget.pid === member.pid && t.videoTarget.windowId === member.windowId)
+          ),
+        ))
+        .filter((t): t is RemoteWindowStreamTargetManifest => Boolean(t));
+    if ((resolved.length === 0)) return undefined;
+  if ((group.kind === 'standalone-app' || resolved.length === 1)) {
+    const single = resolved[0]!;
+    this.recordHistory('mode', `接入独立应用流: ${single.videoTarget.ownerName || single.videoTarget.title}`);
+    this.startStream(single, surfaceSize, { selectedTargets: [], fullscreenApp: false, manualConnect: true });
+    return;
+  }
+  {
+    const primary = (focusTargetId ? resolved.find((t) => t.streamTargetId === focusTargetId) : null) ?? resolved[0]!;
+    const names = resolved.map((t) => t.videoTarget.ownerName || t.videoTarget.title).join(' + ');
+    this.recordHistory('mode', `加入 App 组合编码 (${resolved.length}): ${names}`);
+    this.startStream(primary, surfaceSize, { selectedTargets: resolved, fullscreenApp: false, manualConnect: true });
+  }
+}
 }
 
   toggleAppFullscreenPreference(
@@ -1496,19 +1408,20 @@ this.startStream(primary, surfaceSize, { selectedTargets: resolved, fullscreenAp
     surfaceSize: { width: number; height: number },
   ) {
 const key = resolveAppFullscreenKey(target);
-return (!key) ? (() => { return; })() : (() => {
-const exists = this.snapshot.fullscreenAppNames.includes(key);
-const nextNames = exists
-      ? this.snapshot.fullscreenAppNames.filter((n) => n !== key)
-      : [...this.snapshot.fullscreenAppNames, key];
-writeFullscreenAppNames(nextNames);
-this.setSnapshot({ fullscreenAppNames: nextNames });
-this.recordHistory(
-      'mode',
-      `${exists ? '取消' : '记住'}应用全屏串流: ${target.videoTarget.ownerName || target.videoTarget.title}`,
-    );
-this.startStream(target, surfaceSize, { selectedTargets: [], fullscreenApp: !exists, manualConnect: true });
-})();
+if ((!key)) return undefined;
+{
+  const exists = this.snapshot.fullscreenAppNames.includes(key);
+  const nextNames = exists
+        ? this.snapshot.fullscreenAppNames.filter((n) => n !== key)
+        : [...this.snapshot.fullscreenAppNames, key];
+  writeFullscreenAppNames(nextNames);
+  this.setSnapshot({ fullscreenAppNames: nextNames });
+  this.recordHistory(
+        'mode',
+        `${exists ? '取消' : '记住'}应用全屏串流: ${target.videoTarget.ownerName || target.videoTarget.title}`,
+      );
+  this.startStream(target, surfaceSize, { selectedTargets: [], fullscreenApp: !exists, manualConnect: true });
+}
 }
   chooseEncoderNetworkPriority(
     primaryNetwork: 'lan' | 'wan',
@@ -1520,21 +1433,18 @@ this.setSnapshot({
       activeNetworkPriority: primaryNetwork,
       activeNetworkPriorityUpdatedAtMs: updatedAtMs,
     });
-return (this.snapshot.streamId && this.snapshot.phase === 'streaming') ? (() => {
-      this.transport.sendRawJson({
-        type: 'remote-window-encoder-priority-request',
-        payload: { streamId: this.snapshot.streamId, primaryNetwork, updatedAtMs },
-      });
-      this.recordHistory('mode', primaryNetwork === 'lan' ? '已切换：局域网优先（当前单元）' : '已切换：广域网优先（当前单元）');
-      return;
-    })() : (() => {
-((this.snapshot.activeTarget) ? (() => {
-      this.startStream(this.snapshot.activeTarget, surfaceSize, {
-        networkPriorityPreference: primaryNetwork,
-        selectedTargets: this.snapshot.selectedTargets.length > 0 ? this.snapshot.selectedTargets : undefined,
-      });
-    })() : undefined);
-})();
+if ((this.snapshot.streamId && this.snapshot.phase === 'streaming')) {
+  this.transport.sendRawJson({
+    type: 'remote-window-encoder-priority-request',
+    payload: { streamId: this.snapshot.streamId, primaryNetwork, updatedAtMs },
+  });
+  this.recordHistory('mode', primaryNetwork === 'lan' ? '已切换：局域网优先（当前单元）' : '已切换：广域网优先（当前单元）');
+  return;
+}
+if ((this.snapshot.activeTarget)) this.startStream(this.snapshot.activeTarget, surfaceSize, {
+    networkPriorityPreference: primaryNetwork,
+    selectedTargets: this.snapshot.selectedTargets.length > 0 ? this.snapshot.selectedTargets : undefined,
+  });
 }
   toggleEncoderNetworkPriority(
     surfaceSize: { width: number; height: number },
@@ -1554,23 +1464,17 @@ return (this.snapshot.streamId && this.snapshot.phase === 'streaming') ? (() => 
   ) {
 const prevProfile = this.buildProfile(surfaceSize);
 const prevRoutePolicy = this.snapshot.routePolicy;
-(('qualityPreset' in patch || 'resolutionMode' in patch || 'maxBitrateBps' in patch || 'maxFrameRateFps' in patch || 'keyframeIntervalSec' in patch || 'gameMode' in patch) ? (() => {
-      this.telemetryState = createClientLinkTelemetryState();
-    })() : undefined);
+if (('qualityPreset' in patch || 'resolutionMode' in patch || 'maxBitrateBps' in patch || 'maxFrameRateFps' in patch || 'keyframeIntervalSec' in patch || 'gameMode' in patch)) this.telemetryState = createClientLinkTelemetryState();
 this.setSnapshot(patch);
-(('gameMode' in patch) ? (() => {
-      writeRemoteWindowGameMode(Boolean(patch.gameMode));
-    })() : undefined);
-((('qualityPreset' in patch || 'gameMode' in patch) && this.pc) ? (() => {
-      this.playout.reapply();
-    })() : undefined);
-((patch.routePolicy && patch.routePolicy !== prevRoutePolicy) ? (() => {
-      this.dispatchRouteEvent({
-        type: 'USER_SET_POLICY',
-        policy: this.mapRoutePolicyToFsm(patch.routePolicy),
-      });
-      this.recordHistory('mode', `网络模式切换为 ${patch.routePolicy}`);
-    })() : undefined);
+if (('gameMode' in patch)) writeRemoteWindowGameMode(Boolean(patch.gameMode));
+if ((('qualityPreset' in patch || 'gameMode' in patch) && this.pc)) this.playout.reapply();
+if ((patch.routePolicy && patch.routePolicy !== prevRoutePolicy)) {
+  this.dispatchRouteEvent({
+    type: 'USER_SET_POLICY',
+    policy: this.mapRoutePolicyToFsm(patch.routePolicy),
+  });
+  this.recordHistory('mode', `网络模式切换为 ${patch.routePolicy}`);
+}
 writePersistedVideoPrefs({
       ...readPersistedVideoPrefs(),
       qualityPreset: this.snapshot.qualityPreset,
@@ -1584,38 +1488,33 @@ writePersistedVideoPrefs({
       routePolicy: this.snapshot.routePolicy,
     });
 const { streamId, activeTarget } = this.snapshot;
-return (!streamId || !activeTarget) ? (() => {
-      return;
-    })() : (() => {
-const nextProfile = { ...this.buildProfile(surfaceSize), userInitiated: true };
-this.transport.sendRawJson({
-      type: 'remote-window-stream-quality-request',
-      payload: {
-        requestId: `mac-rw-quality-${Date.now()}`,
-        streamId,
-        targetId: activeTarget.streamTargetId,
-        mediaPlan: 'single-focus',
-        purpose: 'focus',
-        videoProfile: nextProfile,
-      },
-    });
-((decideRemoteWindowProfileApplyAction(prevProfile, nextProfile) === 'restart-stream') ? (() => {
-      this.startStream(activeTarget, surfaceSize);
-    })() : undefined);
-})();
+if ((!streamId || !activeTarget)) return undefined;
+{
+  const nextProfile = { ...this.buildProfile(surfaceSize), userInitiated: true };
+  this.transport.sendRawJson({
+        type: 'remote-window-stream-quality-request',
+        payload: {
+          requestId: `mac-rw-quality-${Date.now()}`,
+          streamId,
+          targetId: activeTarget.streamTargetId,
+          mediaPlan: 'single-focus',
+          purpose: 'focus',
+          videoProfile: nextProfile,
+        },
+      });
+    if ((decideRemoteWindowProfileApplyAction(prevProfile, nextProfile) === 'restart-stream')) this.startStream(activeTarget, surfaceSize);
+}
 }
   setPreferredLocalIp(ip: string | null, surfaceSize: { width: number; height: number }) {
 const normalized = ip?.trim() || null;
-return (this.snapshot.preferredLocalIp === normalized) ? (() => { return; })() : (() => {
+if ((this.snapshot.preferredLocalIp === normalized)) return undefined;
 this.setSnapshot({ preferredLocalIp: normalized });
-((this.snapshot.activeTarget && this.snapshot.streamId) ? (() => {
-      this.startStream(this.snapshot.activeTarget, surfaceSize);
-    })() : undefined);
-})();
+if ((this.snapshot.activeTarget && this.snapshot.streamId)) this.startStream(this.snapshot.activeTarget, surfaceSize);
 }
   async getNetworkStats(): Promise<MacRemoteWindowNetStats | null> {
 const pc = this.pc;
-return (!pc || typeof pc.getStats !== 'function') ? (() => { return null; })() : (async () => {
+if ((!pc || typeof pc.getStats !== 'function')) return null;
+return (async () => {
 try {
       const stats = await pc.getStats();
       const extracted = extractWebRtcStatsSnapshot(
@@ -1641,10 +1540,10 @@ try {
       const candidateType = localCand?.candidateType ?? null;
       const pathLabel = MAC_RW_ICE_PATH_LABEL_CHIPS.run(MAC_RW_ICE_PATH_LABEL_TABLE, { localIp, remoteIp, candidateType, remoteCandidateType: remoteCand?.candidateType ?? null });
       const pathKey = `${pathLabel ?? '-'}:${localIp ?? '-'}:${remoteIp ?? '-'}`;
-      ((this.lastLoggedPathKey !== pathKey && (localIp || remoteIp)) ? (() => {
-        this.lastLoggedPathKey = pathKey;
-        this.recordHistory('connected', `通道确认: ${pathLabel ?? 'Direct'} (${localIp ?? '?'} → ${remoteIp ?? '?'})`);
-      })() : undefined);
+            if ((this.lastLoggedPathKey !== pathKey && (localIp || remoteIp))) {
+      this.lastLoggedPathKey = pathKey;
+      this.recordHistory('connected', `通道确认: ${pathLabel ?? 'Direct'} (${localIp ?? '?'} → ${remoteIp ?? '?'})`);
+      }
       this.lastPathLabel = pathLabel;
       this.playout.observePathKind(pathLabel ? classifyPathKindFromLabel(pathLabel) : 'unknown');
       this.playout.observeNetworkSample({
@@ -1704,16 +1603,14 @@ try {
     reset: () => {},
     observe: () => {},
     'request-keyframe': () => { sendReceiverMediaControl(this.inputChannel, 'keyframe'); },
-    escalate: () => {
-return (!this.snapshot.activeTarget) ? (() => { return; })() : (() => {
+    escalate: () => (!this.snapshot.activeTarget) ? undefined : (() => {
 this.recordHistory('mode', '画面解码停滞，自动无感重建连接');
 this.startStream(this.snapshot.activeTarget, this.lastSurfaceSize, {
         takeover: true,
         retry: true,
         preserveAutoRouteOverride: true,
       });
-})();
-},
+})(),
   };
   private maybeAdaptBitrateForNetwork(
     packetLossPct: number,
@@ -1725,36 +1622,34 @@ this.startStream(this.snapshot.activeTarget, this.lastSurfaceSize, {
     decodedFps: number | null = null,
   ) {
 const { streamId, activeTarget } = this.snapshot;
-return (!streamId || !activeTarget || this.snapshot.phase !== 'streaming') ? (() => {
-      return;
-    })() : (() => {
-const telemetry = evaluateClientLinkTelemetry(this.telemetryState, {
-      downlinkBps: receivedBitrateBps ?? 0,
-      packetLossPct,
-      rttMs,
-      decodedFps,
-      decoderStalled,
-    });
-this.telemetryState = telemetry.state;
-const routePlan = this.dispatchRouteEvent({
-      type: 'TELEMETRY_SAMPLE',
-      rttMs,
-      lossPct: packetLossPct,
-      bandwidthBps: receivedBitrateBps ?? 0,
-      routeDegraded: telemetry.attribution === 'route-degraded',
-      mediaStalled: decoderStalled || ((receivedBitrateBps ?? 0) <= 0 && (pliDelta > 0 || freezeDelta > 0)),
-    });
-return (routePlan?.restartStream) ? (() => {
-      this.recordHistory('mode', routePlan.reason);
-      this.startStream(activeTarget, this.lastSurfaceSize, {
-        takeover: true,
-        retry: true,
-        preserveAutoRouteOverride: true,
+if ((!streamId || !activeTarget || this.snapshot.phase !== 'streaming')) return undefined;
+{
+  const telemetry = evaluateClientLinkTelemetry(this.telemetryState, {
+        downlinkBps: receivedBitrateBps ?? 0,
+        packetLossPct,
+        rttMs,
+        decodedFps,
+        decoderStalled,
       });
-      return;
-    })() : (() => {
-})();
-})();
+  this.telemetryState = telemetry.state;
+  const routePlan = this.dispatchRouteEvent({
+        type: 'TELEMETRY_SAMPLE',
+        rttMs,
+        lossPct: packetLossPct,
+        bandwidthBps: receivedBitrateBps ?? 0,
+        routeDegraded: telemetry.attribution === 'route-degraded',
+        mediaStalled: decoderStalled || ((receivedBitrateBps ?? 0) <= 0 && (pliDelta > 0 || freezeDelta > 0)),
+      });
+    if ((routePlan?.restartStream)) {
+    this.recordHistory('mode', routePlan.reason);
+    this.startStream(activeTarget, this.lastSurfaceSize, {
+      takeover: true,
+      retry: true,
+      preserveAutoRouteOverride: true,
+    });
+    return;
+  }
+}
 }
   private async selectAtlasTarget(target: RemoteWindowStreamTargetManifest) {
 const { streamId } = this.snapshot;
@@ -1764,10 +1659,11 @@ const windowId = Number(target.videoTarget.windowId);
 const isCurrentSlot = () => this.snapshot.streamId === streamId && this.snapshot.phase === 'streaming'
       && this.snapshot.tiledLayout?.slots.some(slot =>
         slot.targetId === targetId && slot.pid === pid && slot.windowId === windowId);
-return (!streamId || !isCurrentSlot()) ? (() => {
-      this.setSnapshot({ error: '当前串流没有匹配的窗口' });
-      return;
-    })() : (async () => {
+if ((!streamId || !isCurrentSlot())) {
+  this.setSnapshot({ error: '当前串流没有匹配的窗口' });
+  return;
+}
+return (async () => {
 const prevActiveTarget = this.snapshot.activeTarget;
 const atlasSlots = this.snapshot.tiledLayout?.slots ?? [];
 const matchedSlot = atlasSlots.find((slot) =>
@@ -1784,21 +1680,16 @@ this.inputPacketLane.clear();
 this.focusRpc.rejectAll('已选择其他窗口');
 const requestId = `mac-rw-focus-${Date.now()}-${this.inputSeq++}`;
 this.pendingFocusId = requestId;
-((instantUniformSwitch) ? (() => {
-      // Uniform native atlas already contains the target at full resolution; switch locally in 0ms.
-      writeRememberedStreamTarget(this.hostStorageKey, target);
-      this.setSnapshot({ activeTarget: target, error: '' });
-      this.recordHistory('mode', `切换至 ${target.videoTarget.ownerName || target.videoTarget.title}`);
-    })() : (() => { ((this.snapshot.error) ? (() => {
-      this.setSnapshot({ error: '' });
-    })() : undefined); })());
+if ((instantUniformSwitch)) {
+  // Uniform native atlas already contains the target at full resolution; switch locally in 0ms.
+  writeRememberedStreamTarget(this.hostStorageKey, target);
+  this.setSnapshot({ activeTarget: target, error: '' });
+  this.recordHistory('mode', `切换至 ${target.videoTarget.ownerName || target.videoTarget.title}`);
+} else if ((this.snapshot.error)) this.setSnapshot({ error: '' });
 try {
-      await this.focusRpc.begin('focus', requestId, { sessionId: streamId, targetId, pid, windowId }, () => {
-return (!this.sendFocus(requestId, streamId, targetId, pid, windowId)) ? (() => { throw new Error('窗口焦点请求发送失败'); })() : (() => {
-})();
-});
+      await this.focusRpc.begin('focus', requestId, { sessionId: streamId, targetId, pid, windowId }, () => (!this.sendFocus(requestId, streamId, targetId, pid, windowId)) ? (() => { throw new Error('窗口焦点请求发送失败'); })() : undefined);
     } catch (error) {
-      for (let __policyOnce46 = (this.pendingFocusId !== requestId) ? 1 : 0; __policyOnce46-- > 0;) { return; }
+            if ((this.pendingFocusId !== requestId)) return;
       this.pendingFocusId = null;
       this.setSnapshot({
         ...(instantUniformSwitch ? { activeTarget: prevActiveTarget } : {}),
@@ -1806,67 +1697,63 @@ return (!this.sendFocus(requestId, streamId, targetId, pid, windowId)) ? (() => 
       });
       return;
     }
-return (this.pendingFocusId !== requestId) ? (() => { return; })() : (async () => {
+if ((this.pendingFocusId !== requestId)) return undefined;
+return (async () => {
 this.pendingFocusId = null;
-return (!isCurrentSlot()) ? (() => {
-      this.setSnapshot({ error: '窗口布局已改变，请重新选择窗口' });
-      return;
-    })() : (() => {
-((!instantUniformSwitch) ? (() => {
-      writeRememberedStreamTarget(this.hostStorageKey, target);
-      this.setSnapshot({ activeTarget: target, selectedTargets: [target], error: '' });
-      this.recordHistory('mode', `切换至 ${target.videoTarget.ownerName || target.videoTarget.title}`);
-    })() : undefined);
-})();
+if ((!isCurrentSlot())) {
+  this.setSnapshot({ error: '窗口布局已改变，请重新选择窗口' });
+  return;
+}
+if ((!instantUniformSwitch)) {
+  writeRememberedStreamTarget(this.hostStorageKey, target);
+  this.setSnapshot({ activeTarget: target, selectedTargets: [target], error: '' });
+  this.recordHistory('mode', `切换至 ${target.videoTarget.ownerName || target.videoTarget.title}`);
+}
 })();
 })();
 }
   focusStreamTarget(targetId: string, pid: number, windowId: number) {
 const { streamId } = this.snapshot;
-return (!streamId || pid <= 0 || windowId <= 0 || this.pendingFocusId) ? (() => { return; })() : (() => {
-const now = Date.now();
-const last = MacRemoteWindowClient.lastFocusedHostScope;
-return (last
-      && last.streamId === streamId
-      && last.targetId === targetId
-      && (now - last.atMs) < 350) ? (() => {
-      return;
-    })() : (() => {
-MacRemoteWindowClient.lastFocusedHostScope = { streamId, targetId, atMs: now };
-const matchedTarget =
-      this.snapshot.selectedTargets.find((t) => t.streamTargetId === targetId)
-      ?? this.snapshot.targets.find((t) => t.streamTargetId === targetId)
-      ?? null;
-((matchedTarget && this.snapshot.activeTarget?.streamTargetId !== matchedTarget.streamTargetId) ? (() => {
-      this.setSnapshot({ activeTarget: matchedTarget });
-    })() : undefined);
-this.sendFocus(`mac-rw-focus-${now}-${this.inputSeq++}`, streamId, targetId, pid, windowId);
-})();
-})();
+if ((!streamId || pid <= 0 || windowId <= 0 || this.pendingFocusId)) return undefined;
+{
+  const now = Date.now();
+  const last = MacRemoteWindowClient.lastFocusedHostScope;
+    if ((last
+        && last.streamId === streamId
+        && last.targetId === targetId
+        && (now - last.atMs) < 350)) return undefined;
+  {
+    MacRemoteWindowClient.lastFocusedHostScope = { streamId, targetId, atMs: now };
+    const matchedTarget =
+          this.snapshot.selectedTargets.find((t) => t.streamTargetId === targetId)
+          ?? this.snapshot.targets.find((t) => t.streamTargetId === targetId)
+          ?? null;
+        if ((matchedTarget && this.snapshot.activeTarget?.streamTargetId !== matchedTarget.streamTargetId)) this.setSnapshot({ activeTarget: matchedTarget });
+    this.sendFocus(`mac-rw-focus-${now}-${this.inputSeq++}`, streamId, targetId, pid, windowId);
+  }
+}
 }
 
   focusCurrentStream() {
 const { streamId, activeTarget, phase } = this.snapshot;
-return (!streamId || !activeTarget || phase !== 'streaming' || this.pendingFocusId) ? (() => { return; })() : (() => {
-const isDesktop = isDesktopDisplayTarget(activeTarget);
-const pid = isDesktop ? 0 : activeTarget.videoTarget.pid;
-const windowId = isDesktop ? 0 : (Number(activeTarget.videoTarget.windowId) || 0);
-const now = Date.now();
-const last = MacRemoteWindowClient.lastFocusedHostScope;
-return (last
-      && last.streamId === streamId
-      && last.targetId === activeTarget.streamTargetId
-      && (now - last.atMs) < 350) ? (() => {
-      return;
-    })() : (() => {
-MacRemoteWindowClient.lastFocusedHostScope = {
-      streamId,
-      targetId: activeTarget.streamTargetId,
-      atMs: now,
-    };
-this.sendFocus(`mac-rw-focus-${now}-${this.inputSeq++}`, streamId, activeTarget.streamTargetId, pid, windowId);
-})();
-})();
+if ((!streamId || !activeTarget || phase !== 'streaming' || this.pendingFocusId)) return undefined;
+{
+  const isDesktop = isDesktopDisplayTarget(activeTarget);
+  const pid = isDesktop ? 0 : activeTarget.videoTarget.pid;
+  const windowId = isDesktop ? 0 : (Number(activeTarget.videoTarget.windowId) || 0);
+  const now = Date.now();
+  const last = MacRemoteWindowClient.lastFocusedHostScope;
+    if ((last
+        && last.streamId === streamId
+        && last.targetId === activeTarget.streamTargetId
+        && (now - last.atMs) < 350)) return undefined;
+  MacRemoteWindowClient.lastFocusedHostScope = {
+        streamId,
+        targetId: activeTarget.streamTargetId,
+        atMs: now,
+      };
+  this.sendFocus(`mac-rw-focus-${now}-${this.inputSeq++}`, streamId, activeTarget.streamTargetId, pid, windowId);
+}
 }
   private sendFocus(requestId: string, streamId: string, targetId: string, pid: number, windowId: number) {
     return this.transport.sendRawJson({
@@ -1893,8 +1780,7 @@ this.sendFocus(`mac-rw-focus-${now}-${this.inputSeq++}`, streamId, activeTarget.
 
   /** Moves the chosen host application window onto the currently streamed display (and optionally fullscreens it). */
   moveAppToDisplay(target: RemoteWindowStreamTargetManifest, fullscreen: boolean): boolean {
-return (!this.snapshot.streamId || !(target.videoTarget.pid > 0)) ? (() => { return false; })() : (() => {
-return this.transport.sendRawJson({
+return (!this.snapshot.streamId || !(target.videoTarget.pid > 0)) ? (false) : (this.transport.sendRawJson({
       type: 'remote-window-move-app-to-display-request',
       payload: {
         requestId: `mac-move-app-${Date.now()}`,
@@ -1903,8 +1789,7 @@ return this.transport.sendRawJson({
         targetWindowId: Number(target.videoTarget.windowId),
         fullscreen,
       },
-    });
-})();
+    }));
 }
 
   /** Syncs selected font-scale tier, optional pixel dims & global atlas bandwidth strategy to daemon (single owner). */
@@ -1940,14 +1825,9 @@ return this.transport.sendRawJson({
     lane: 'reliable' | 'continuous' = 'reliable',
   ) {
 const { streamId, activeTarget, atlasExpanding } = this.snapshot;
-return (!streamId || !activeTarget || atlasExpanding || this.pendingFocusId) ? (() => {
-      return;
-    })() : (() => {
-((lane === 'reliable') ? (() => {
-      this.statsTracker.recordInput(Date.now());
-    })() : undefined);
+if ((!streamId || !activeTarget || atlasExpanding || this.pendingFocusId)) return undefined;
+if ((lane === 'reliable')) this.statsTracker.recordInput(Date.now());
 this.inputPacketLane.enqueue(event, lane);
-})();
 }
   setBrowserUserAgent(
     target: RemoteWindowStreamTargetManifest,
@@ -1974,58 +1854,57 @@ this.startRequestId = null;
 this.inputPacketLane.clear();
 this.pendingFocusId = null;
 this.focusRpc.rejectAll('串流已停止');
-((confirmCleanup) ? (() => {
-      this.userStopped = true;
-      this.dispatchRouteEvent({ type: 'USER_STOP' });
-    })() : undefined);
+if ((confirmCleanup)) {
+  this.userStopped = true;
+  this.dispatchRouteEvent({ type: 'USER_STOP' });
+}
 this.clearWatchdogTimers();
-return (confirmCleanup && this.stopRequest) ? (() => { return; })() : (() => {
-((this.stopRequest) ? (() => {
+if ((confirmCleanup && this.stopRequest)) return undefined;
+{
+    if ((this.stopRequest)) {
+  clearTimeout(this.stopRequest.timer);
+  this.stopRequest = null;
+  }
+  this.clearRecoveryTimers();
+  this.statsTracker.reset();
+  this.telemetryState = createClientLinkTelemetryState();
+  this.lastLoggedPathKey = null;
+  const { streamId, activeTarget } = this.snapshot;
+  this.closePeerTransport();
+    if ((streamId && activeTarget)) {
+    const requestId = `mac-rw-stop-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        if ((confirmCleanup)) {
+    this.setSnapshot({ phase: 'stopping', mediaStream: null, error: '' });
+    const timer = setTimeout(() => {
+      this.stopRequest = null;
+      this.setSnapshot({ phase: 'cleanup-pending', error: '远端尚未确认释放串流资源。' });
+    }, DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.stopCleanupTimeoutMs);
+    this.stopRequest = { requestId, timer };
+    }
+    const sent = this.transport.sendRawJson({
+      type: 'remote-window-stream-stop-request',
+      payload: {
+        requestId,
+        streamId,
+        targetId: activeTarget!.streamTargetId,
+      },
+    });
+        if ((confirmCleanup)) {
+            if ((!sent && this.stopRequest)) {
       clearTimeout(this.stopRequest.timer);
       this.stopRequest = null;
-    })() : undefined);
-this.clearRecoveryTimers();
-this.statsTracker.reset();
-this.telemetryState = createClientLinkTelemetryState();
-this.lastLoggedPathKey = null;
-const { streamId, activeTarget } = this.snapshot;
-this.closePeerTransport();
-for (let __policyOnce4 = (streamId && activeTarget) ? 1 : 0; __policyOnce4-- > 0;) {
-      const requestId = `mac-rw-stop-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      ((confirmCleanup) ? (() => {
-        this.setSnapshot({ phase: 'stopping', mediaStream: null, error: '' });
-        const timer = setTimeout(() => {
-          this.stopRequest = null;
-          this.setSnapshot({ phase: 'cleanup-pending', error: '远端尚未确认释放串流资源。' });
-        }, DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.stopCleanupTimeoutMs);
-        this.stopRequest = { requestId, timer };
-      })() : undefined);
-      const sent = this.transport.sendRawJson({
-        type: 'remote-window-stream-stop-request',
-        payload: {
-          requestId,
-          streamId,
-          targetId: activeTarget!.streamTargetId,
-        },
-      });
-      for (let __policyOnce6 = (confirmCleanup) ? 1 : 0; __policyOnce6-- > 0;) {
-        ((!sent && this.stopRequest) ? (() => {
-          clearTimeout(this.stopRequest.timer);
-          this.stopRequest = null;
-          this.setSnapshot({ phase: 'cleanup-pending', error: '停止请求发送失败，请重试。' });
-        })() : undefined);
-        return;
+      this.setSnapshot({ phase: 'cleanup-pending', error: '停止请求发送失败，请重试。' });
       }
+      return;
     }
-((!preserveFrozen) ? (() => {
-      this.setSnapshot({
-        phase: this.snapshot.targets.length > 0 ? 'idle' : this.snapshot.phase,
-        streamId: null,
-        mediaStream: null,
-        encoderConflict: null,
-      });
-    })() : undefined);
-})();
+  }
+    if ((!preserveFrozen)) this.setSnapshot({
+    phase: this.snapshot.targets.length > 0 ? 'idle' : this.snapshot.phase,
+    streamId: null,
+    mediaStream: null,
+    encoderConflict: null,
+  });
+}
 }
   dispose() {
     this.inputPacketLane.dispose();
@@ -2039,6 +1918,16 @@ for (let __policyOnce4 = (streamId && activeTarget) ? 1 : 0; __policyOnce4-- > 0
   }
   private readonly serverDispatchTable: readonly FrameDispatchRow<{ type: string; payload?: Record<string, unknown> }, undefined, void | Promise<void>>[] = [
     {
+      on: 'remote-window-stream-heartbeat-ack',
+      handle: (typed) => {
+        const sid = String(typed.payload?.streamId || '');
+        if ((sid && sid === this.snapshot.streamId && this.heartbeatProbeTimer !== null)) {
+          clearTimeout(this.heartbeatProbeTimer);
+          this.heartbeatProbeTimer = null;
+        }
+      },
+    },
+    {
       on: 'remote-window-stage-layout-state',
       handle: (typed) => {
         const stage = typed.payload?.stage as {
@@ -2047,44 +1936,32 @@ for (let __policyOnce4 = (streamId && activeTarget) ? 1 : 0; __policyOnce4-- > 0
           atlasPrimarySecondaryScaling?: boolean;
           atlasBandwidthStrategy?: string;
         } | undefined;
-        ((stage?.activeTier) ? (() => {
-          writeSelectedStageFontTier(normalizeStageFontTierId(stage.activeTier));
-        })() : undefined);
-        ((stage?.tiers) ? (() => { writeStageFontTierConfig(normalizeStageFontTierConfig(stage.tiers)); })() : undefined);
-        ((stage?.atlasBandwidthStrategy) ? (() => {
-          writeAtlasBandwidthStrategy(normalizeAtlasBandwidthStrategy(stage.atlasBandwidthStrategy));
-        })() : (() => { ((typeof stage?.atlasPrimarySecondaryScaling === 'boolean') ? (() => {
-          writeAtlasPrimarySecondaryScaling(stage.atlasPrimarySecondaryScaling);
-        })() : undefined); })());
+                if ((stage?.activeTier)) writeSelectedStageFontTier(normalizeStageFontTierId(stage.activeTier));
+        if ((stage?.tiers)) { writeStageFontTierConfig(normalizeStageFontTierConfig(stage.tiers)); }
+                if ((stage?.atlasBandwidthStrategy)) writeAtlasBandwidthStrategy(normalizeAtlasBandwidthStrategy(stage.atlasBandwidthStrategy)); else if ((typeof stage?.atlasPrimarySecondaryScaling === 'boolean')) writeAtlasPrimarySecondaryScaling(stage.atlasPrimarySecondaryScaling);
         const liveControl = normalizeHostStreamControlDescriptor(typed.payload?.streamControl);
-        ((liveControl) ? (() => {
-          this.setHostStreamControl(liveControl);
-        })() : undefined);
+                if ((liveControl)) this.setHostStreamControl(liveControl);
       },
     },
     {
       on: 'remote-window-stream-switched',
-      handle: ({ payload }) => {
-return (!payload || typeof payload.requestId !== 'string') ? (() => { return; })() : (() => {
+      handle: ({ payload }) => (!payload || typeof payload.requestId !== 'string') ? undefined : (() => {
 this.focusRpc.settleIf('focus', payload.requestId,
           meta => meta.sessionId === payload.streamId && meta.targetId === payload.targetId
             && meta.pid === payload.targetPid && meta.windowId === payload.targetWindowId,
           () => payload.switched === true ? { ok: true, value: undefined }
             : { ok: false, error: new Error('主机未切换到所选窗口：' + payload.reason) });
-})();
-},
+})(),
     },
     {
       on: 'remote-window-stream-switch-target-reply',
       handle: (typed) => {
         const reqId = typeof typed.payload?.requestId === 'string' ? typed.payload.requestId : '';
         const pending = this.pendingHotSwitch;
-        ((pending && (!reqId || pending.requestId === reqId)) ? (() => {
-          this.pendingHotSwitch = null;
-          ((typed.payload?.switched !== true) ? (() => {
-            this.startStream(pending.target, pending.surfaceSize, { takeover: true });
-          })() : undefined);
-        })() : undefined);
+                if ((pending && (!reqId || pending.requestId === reqId))) {
+        this.pendingHotSwitch = null;
+                if ((typed.payload?.switched !== true)) this.startStream(pending.target, pending.surfaceSize, { takeover: true });
+        }
       },
     },
     {
@@ -2094,17 +1971,11 @@ const targets = (typed.payload?.targets as RemoteWindowStreamTargetManifest[] | 
 const activeGroups = Array.isArray(typed.payload?.activeGroups) ? typed.payload.activeGroups : [];
 const { activeTarget, streamId, phase } = this.snapshot;
 const explicitlyStopped = phase === 'stopped';
-((targets.length > 0 && this.snapshot.hostUnlock) ? (() => {
-          this.setSnapshot({ hostUnlock: null });
-        })() : undefined);
+if ((targets.length > 0 && this.snapshot.hostUnlock)) this.setSnapshot({ hostUnlock: null });
 const seenDisplayKeys = new Set<string>();
-for (const t of targets) {
-          ((isDesktopDisplayTarget(t)
+for (const t of targets) if ((isDesktopDisplayTarget(t)
             && t.videoTarget.appBundleId !== 'com.zterm.virtual-display'
-            && !t.videoTarget.windowId?.startsWith('display:virtual:')) ? (() => {
-            seenDisplayKeys.add(t.videoTarget.windowId || t.streamTargetId);
-          })() : undefined);
-        }
+            && !t.videoTarget.windowId?.startsWith('display:virtual:'))) seenDisplayKeys.add(t.videoTarget.windowId || t.streamTargetId);
 const resolveCatalogGroupTargets = (
           group: RemoteWindowActiveEncoderGroup,
         ): RemoteWindowStreamTargetManifest[] => {
@@ -2126,31 +1997,27 @@ const resolveCatalogGroupTargets = (
                   reserved,
                 })
               : null);
-            ((exact) ? (() => {
-              reserved.add(exact.streamTargetId);
-              matched.push(exact);
-            })() : undefined);
+                        if ((exact)) {
+            reserved.add(exact.streamTargetId);
+            matched.push(exact);
+            }
           }
           return matched;
         };
 const preferredSelected: RemoteWindowStreamTargetManifest[] = [];
-((!streamId && this.preferredSelectedApps.length >= 2) ? (() => {
-          const reserved = new Set<string>();
-          for (const appQuery of this.preferredSelectedApps) {
-            const matched = resolveCanonicalAppTarget({ saved: appQuery, targets, reserved });
-            ((matched) ? (() => {
-              reserved.add(matched.streamTargetId);
-              preferredSelected.push(matched);
-            })() : undefined);
-          }
-        })() : (() => { ((!streamId && this.preferredSelectedTargetIds.length >= 2) ? (() => {
-          for (const id of this.preferredSelectedTargetIds) {
-            const found = targets.find((t) => t.streamTargetId === id);
-            ((found && found.videoTarget.kind === 'app-window' && found.videoTarget.pid > 0) ? (() => {
-              preferredSelected.push(found);
-            })() : undefined);
-          }
-        })() : undefined); })());
+if ((!streamId && this.preferredSelectedApps.length >= 2)) {
+  const reserved = new Set<string>();
+  for (const appQuery of this.preferredSelectedApps) {
+    const matched = resolveCanonicalAppTarget({ saved: appQuery, targets, reserved });
+        if ((matched)) {
+    reserved.add(matched.streamTargetId);
+    preferredSelected.push(matched);
+    }
+  }
+} else if ((!streamId && this.preferredSelectedTargetIds.length >= 2)) for (const id of this.preferredSelectedTargetIds) {
+    const found = targets.find((t) => t.streamTargetId === id);
+        if ((found && found.videoTarget.kind === 'app-window' && found.videoTarget.pid > 0)) preferredSelected.push(found);
+  }
 const expectedSavedGroupCount = Math.max(this.preferredSelectedApps.length, this.preferredSelectedTargetIds.length);
 const savedGroupIds = new Set(preferredSelected.map((t) => t.streamTargetId));
 const liveServerGroupCandidates = (!streamId
@@ -2230,17 +2097,17 @@ const preferredAppMatch = !streamId && targets.length > 0 && chosenGroupTargets.
               targets,
             })
           : null;
-const rawRememberedTarget = sourceBehavior.preferDisplayTarget || sourceBehavior.preferBrowserTarget
+const rememberedTarget = sourceBehavior.preferDisplayTarget || sourceBehavior.preferBrowserTarget
           ? null
           : readRememberedStreamTarget(this.hostStorageKey);
 const rememberedIsVirtualDisplay = Boolean(
-          rawRememberedTarget
+          !this.preferredTargetId
+          && rememberedTarget
           && (
-            isVirtualDisplayTargetId(rawRememberedTarget.streamTargetId)
-            || rawRememberedTarget.appBundleId === VIRTUAL_DISPLAY_BUNDLE_ID
+            isVirtualDisplayTargetId(rememberedTarget.streamTargetId)
+            || rememberedTarget.appBundleId === VIRTUAL_DISPLAY_BUNDLE_ID
           ),
         );
-const rememberedTarget = rememberedIsVirtualDisplay ? null : rawRememberedTarget;
 const displayMatch = !streamId && sourceBehavior.preferDisplayTarget
           ? resolvePreferredDisplayTarget({
               targets,
@@ -2254,13 +2121,24 @@ const browserMatch = !streamId && sourceBehavior.preferBrowserTarget
             ?? null)
           : null;
 const exactPreferredTarget = !streamId && this.preferredTargetId
-          ? (targets.find((t) => t.streamTargetId === this.preferredTargetId) ?? null)
+          ? (isVirtualDisplayTargetId(this.preferredTargetId)
+              ? resolvePreferredDisplayTarget({
+                  targets,
+                  preferredTargetId: this.preferredTargetId,
+                  preferredAppBundleId: this.preferredApp?.appBundleId ?? null,
+                })
+              : (targets.find((t) => t.streamTargetId === this.preferredTargetId) ?? null))
+          : null;
+const preferredVirtualTarget = !streamId && this.preferredTargetId && isVirtualDisplayTargetId(this.preferredTargetId)
+          ? exactPreferredTarget
           : null;
 const focusedGroupMember = chosenGroupTargets.length >= 2 && this.preferredTargetId
           ? chosenGroupTargets.find((t) => t.streamTargetId === this.preferredTargetId)
           : undefined;
 const nextTarget = !streamId && targets.length > 0
-          ? (sourceBehavior.preferDisplayTarget
+          ? (preferredVirtualTarget
+              ? preferredVirtualTarget
+              : sourceBehavior.preferDisplayTarget
               ? displayMatch
               : sourceBehavior.preferBrowserTarget
                 ? browserMatch
@@ -2270,7 +2148,13 @@ const nextTarget = !streamId && targets.length > 0
                     ? (activeTarget && targets.some((t) => t.streamTargetId === activeTarget.streamTargetId)
                         ? targets.find((t) => t.streamTargetId === activeTarget.streamTargetId) ?? null
                         : (preferredAppMatch ?? exactPreferredTarget ?? null))
-                    : resolveStreamTargetSelectionDecision({
+                    : rememberedIsVirtualDisplay && rememberedTarget
+                      ? resolvePreferredDisplayTarget({
+                          targets,
+                          preferredTargetId: rememberedTarget.streamTargetId ?? null,
+                          preferredAppBundleId: rememberedTarget.appBundleId ?? null,
+                        })
+                      : resolveStreamTargetSelectionDecision({
                           targets,
                           activeTargetId: activeTarget?.streamTargetId
                             ?? preferredAppMatch?.streamTargetId
@@ -2288,27 +2172,36 @@ const disposition = MAC_RW_TARGETS_CATALOG_CHIPS.run(MAC_RW_TARGETS_CATALOG_TABL
           phase,
           hasResolvedTarget: Boolean(nextTarget),
         });
-return (disposition === 'error-empty-catalog') ? (() => {
-          this.setSnapshot({
-            phase: 'error', targets: [], activeGroups, activeTarget: null,
-            error: '未获取到可串流窗口目标（请确认远端屏幕录制权限与媒体服务状态），可点击重试',
-          });
-          return;
-        })() : (disposition === 'refresh-live-stream-targets') ? (() => {
-          const listed = targets.find((t) => t.streamTargetId === activeTarget?.streamTargetId);
-          this.setSnapshot({ targets, activeGroups, activeTarget: listed ?? activeTarget });
-          return;
-        })() : (() => {
+if ((disposition === 'error-empty-catalog')) {
+  this.setSnapshot({
+    phase: 'error', targets: [], activeGroups, activeTarget: null,
+    error: '未获取到可串流窗口目标（请确认远端屏幕录制权限与媒体服务状态），可点击重试',
+  });
+  return;
+}
+if ((disposition === 'refresh-live-stream-targets')) {
+  const listed = targets.find((t) => t.streamTargetId === activeTarget?.streamTargetId);
+  this.setSnapshot({ targets, activeGroups, activeTarget: listed ?? activeTarget });
+  return;
+}
 this.setSnapshot({ phase: disposition === 'keep-stopped-catalog' ? 'stopped' : 'idle', targets, activeGroups, activeTarget: nextTarget });
-((disposition === 'auto-start-resolved-target' && nextTarget) ? (() => {
-          const isDisplayStart = sourceBehavior.preferDisplayTarget || isDesktopDisplayTarget(nextTarget);
-          this.startStream(nextTarget, this.lastSurfaceSize, {
-            selectedTargets: !isDisplayStart && chosenGroupTargets.length >= 2 ? chosenGroupTargets : [],
-            fullscreenApp: false,
-            ...(!isDisplayStart && chosenJoinGroupId ? { joinGroupId: chosenJoinGroupId } : {}),
-          });
-        })() : undefined);
-})();
+if ((disposition === 'auto-start-resolved-target' && nextTarget)) {
+  const isVirtualDisplayStart = isVirtualDisplayTargetId(nextTarget.streamTargetId)
+    || nextTarget.videoTarget.appBundleId === VIRTUAL_DISPLAY_BUNDLE_ID;
+  const isDisplayStart = sourceBehavior.preferDisplayTarget || isDesktopDisplayTarget(nextTarget);
+  const adaptedSelectedTargets = isVirtualDisplayStart
+    ? (chosenGroupTargets.length > 0
+        ? chosenGroupTargets
+        : this.preferredSelectedTargetIds
+            .map((id) => targets.find((t) => t.streamTargetId === id))
+            .filter((t): t is RemoteWindowStreamTargetManifest => Boolean(t)))
+    : (!isDisplayStart && chosenGroupTargets.length >= 2 ? chosenGroupTargets : []);
+  this.startStream(nextTarget, this.lastSurfaceSize, {
+    selectedTargets: adaptedSelectedTargets,
+    fullscreenApp: false,
+    ...(!isDisplayStart && chosenJoinGroupId ? { joinGroupId: chosenJoinGroupId } : {}),
+  });
+}
 },
     },
     {
@@ -2322,25 +2215,22 @@ const rawOfferAtlasBounds = (typed.payload as { atlasBounds?: { w?: number; h?: 
 const offerAtlasBounds = rawOfferAtlasBounds && Number(rawOfferAtlasBounds.w) > 0 && Number(rawOfferAtlasBounds.h) > 0
           ? { w: Number(rawOfferAtlasBounds.w), h: Number(rawOfferAtlasBounds.h) }
           : null;
-return (!streamId || streamId !== this.snapshot.streamId || !offer
-          || this.snapshot.phase === 'stopping' || this.snapshot.phase === 'cleanup-pending') ? (() => {
-          return;
-        })() : (async () => {
+if ((!streamId || streamId !== this.snapshot.streamId || !offer
+          || this.snapshot.phase === 'stopping' || this.snapshot.phase === 'cleanup-pending')) return undefined;
+return (async () => {
 this.startRequestId = null;
-((this.offerWatchdogTimer !== null) ? (() => {
-          clearTimeout(this.offerWatchdogTimer);
-          this.offerWatchdogTimer = null;
-        })() : undefined);
+if ((this.offerWatchdogTimer !== null)) {
+  clearTimeout(this.offerWatchdogTimer);
+  this.offerWatchdogTimer = null;
+}
 this.setSnapshot({ tiledLayout, atlasBounds: tiledLayout ? offerAtlasBounds : null });
 try {
-          ((this.standbyPc) ? (() => {
-            try { this.standbyPc.close(); } catch {}
-            this.standbyPc = null;
-          })() : undefined);
+                    if ((this.standbyPc)) {
+          try { this.standbyPc.close(); } catch {}
+          this.standbyPc = null;
+          }
           const makeBeforeBreak = Boolean(this.snapshot.reconnecting && this.snapshot.mediaStream && this.pc);
-          ((!makeBeforeBreak) ? (() => {
-            this.closePeerTransport();
-          })() : undefined);
+                    if ((!makeBeforeBreak)) this.closePeerTransport();
           const routePolicy = this.effectiveRoutePolicy();
           const iceServers = this.transport.getIceServers?.(routePolicy) ?? [];
           const rtcConfig: RTCConfiguration = {
@@ -2348,105 +2238,96 @@ try {
             ...(routePolicy === 'relay-only' ? { iceTransportPolicy: 'relay' } : {}),
           };
           const pc = new RTCPeerConnection(Object.keys(rtcConfig).length > 0 ? rtcConfig : undefined);
-          ((makeBeforeBreak) ? (() => {
-            this.standbyPc = pc;
-          })() : (() => {
-            this.pc = pc;
-          })());
+                    if ((makeBeforeBreak)) this.standbyPc = pc; else this.pc = pc;
+          const isCurrentPeer = (candidatePc: RTCPeerConnection) => this.pc === candidatePc || this.standbyPc === candidatePc;
           const iceTrickle = createLocalIceTrickleGate({ readIceConnectionState: () => pc.iceConnectionState });
           this.iceTrickle = iceTrickle;
           const peerLifecycle = createReceiverPeerLifecycleMonitor({
             peer: pc,
             graceMs: DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.disconnectGraceMs,
-            onLost: (event) => {
-return (this.pc !== pc) ? (() => { return; })() : (() => {
+            onLost: (event) => (!isCurrentPeer(pc)) ? undefined : (() => {
 const copy = MAC_PEER_LOST_COPY_TABLE[`${event.cause}:${event.source}` as MacPeerLostKey];
 this.recordHistory('disconnected', copy.history);
 this.scheduleSilentRecovery(copy.reason);
-})();
-},
+})(),
           });
           this.peerLifecycle = peerLifecycle;
           pc.ondatachannel = (ev) => {
             const detachAudio = attachRemoteAudioBinaryChannel(
               ev.channel,
               (frame) => {
-                ((readAutoRemoteAudioEnabled()) ? (() => {
-                  this.audioBinaryHandler?.(frame);
-                })() : undefined);
+                                if ((readAutoRemoteAudioEnabled())) this.audioBinaryHandler?.(frame);
               },
               () => this.pc === pc && this.audioChannel === ev.channel,
             );
-return (detachAudio) ? (() => {
-              this.detachAudioChannel?.();
-              this.audioChannel = ev.channel;
-              this.detachAudioChannel = detachAudio;
-              return;
-            })() : (() => {
-const role = resolveWebRtcDataChannelRole(ev.channel.label);
-return (!role) ? (() => { return; })() : (() => {
-((role.slot === 'reliableInput') ? (() => { this.inputChannel = ev.channel; })() : undefined);
-((role.slot === 'fastInput') ? (() => { this.fastInputChannel = ev.channel; })() : undefined);
-((ev.channel.readyState === 'open') ? (() => { this.inputPacketLane.notifyTransportEvent({ type: role.openEventType }); })() : (() => { ev.channel.onopen = () => this.inputPacketLane.notifyTransportEvent({ type: role.openEventType }); })());
-ev.channel.onclose = () => this.inputPacketLane.notifyTransportEvent({ type: 'DC_CLOSED' });
-})();
-})();
+if ((detachAudio)) {
+  this.detachAudioChannel?.();
+  this.audioChannel = ev.channel;
+  this.detachAudioChannel = detachAudio;
+  return;
+}
+{
+  const role = resolveWebRtcDataChannelRole(ev.channel.label);
+    if ((!role)) return undefined;
+  if ((role.slot === 'reliableInput')) { this.inputChannel = ev.channel; }
+  if ((role.slot === 'fastInput')) { this.fastInputChannel = ev.channel; }
+  if ((ev.channel.readyState === 'open')) { this.inputPacketLane.notifyTransportEvent({ type: role.openEventType }); } else { ev.channel.onopen = () => this.inputPacketLane.notifyTransportEvent({ type: role.openEventType }); }
+  ev.channel.onclose = () => this.inputPacketLane.notifyTransportEvent({ type: 'DC_CLOSED' });
+}
 };
-          pc.onicecandidate = (ev) => {
-return (!ev.candidate || this.snapshot.streamId !== streamId) ? (() => { return; })() : (() => {
+          pc.onicecandidate = (ev) => (!ev.candidate || this.snapshot.streamId !== streamId) ? undefined : (() => {
 const candidateStr = ev.candidate.candidate || '';
 const policy = this.effectiveRoutePolicy();
-return (!shouldAllowIceCandidateForRoutePolicy(candidateStr, policy)) ? (() => { return; })() : (() => {
-const prefIp = this.snapshot.preferredLocalIp;
-return (prefIp && candidateStr.includes(' typ host ') && !candidateStr.includes(` ${prefIp} `)) ? (() => { return; })() : (() => {
-const json = ev.candidate.toJSON();
-iceTrickle.submit(candidateStr, () => {
-return (this.pc !== pc || this.snapshot.streamId !== streamId) ? (() => { return; })() : (() => {
-this.transport.sendRawJson({
-                type: 'remote-window-stream-ice-candidate',
-                payload: { streamId, purpose: 'focus', candidate: json },
-              });
+if ((!shouldAllowIceCandidateForRoutePolicy(candidateStr, policy))) return undefined;
+{
+  const prefIp = this.snapshot.preferredLocalIp;
+    if ((prefIp && candidateStr.includes(' typ host ') && !candidateStr.includes(` ${prefIp} `))) return undefined;
+  {
+    const json = ev.candidate.toJSON();
+    iceTrickle.submit(candidateStr, () => (!isCurrentPeer(pc) || this.snapshot.streamId !== streamId) ? undefined : (() => {
+    this.transport.sendRawJson({
+                    type: 'remote-window-stream-ice-candidate',
+                    payload: { streamId, purpose: 'focus', candidate: json },
+                  });
+    })(), { staggered: policy === 'auto', preferredHostIp: this.resolveConnectedHostIp() });
+  }
+}
 })();
-}, { staggered: policy === 'auto', preferredHostIp: this.resolveConnectedHostIp() });
-})();
-})();
-})();
-};
           pc.ontrack = (ev) => {
 const isActivePeer = this.pc === pc;
 const isStandbyPeer = this.standbyPc === pc;
-return ((!isActivePeer && !isStandbyPeer) || this.snapshot.streamId !== streamId) ? (() => { return; })() : (() => {
-((isStandbyPeer) ? (() => {
-              const prevPc = this.pc;
-              this.pc = pc;
-              this.standbyPc = null;
-              ((prevPc && prevPc !== pc) ? (() => {
-                try { prevPc.close(); } catch {}
-              })() : undefined);
-            })() : undefined);
-iceTrickle.clear();
-this.playout.applyToReceiver(ev.receiver);
-const stream = ev.streams[0] ?? new MediaStream([ev.track]);
-const pathLabel = this.lastPathLabel || (deriveIceTransportPolicy(this.routeMemory) === 'relay' ? 'Relay TURN' : 'WebRTC Direct');
-this.dispatchRouteEvent({ type: 'ICE_CONNECTED', path: { kind: classifyPathKindFromLabel(pathLabel), label: pathLabel } });
-((this.retryTimer !== null) ? (() => { clearTimeout(this.retryTimer); this.retryTimer = null; })() : undefined);
-this.clearWatchdogTimers();
-this.setSnapshot({ phase: 'streaming', reconnecting: false, mediaStream: stream, occupied: false, error: '', encoderConflict: null });
-this.startHeartbeatLoop(streamId);
-this.startGamepadPolling();
-})();
+if (((!isActivePeer && !isStandbyPeer) || this.snapshot.streamId !== streamId)) return undefined;
+{
+    if ((isStandbyPeer)) {
+  const prevPc = this.pc;
+  this.pc = pc;
+  this.standbyPc = null;
+    if ((prevPc && prevPc !== pc)) try { prevPc.close(); } catch {}
+  }
+  iceTrickle.clear();
+  this.sourceUnavailableRetries = 0;
+  this.playout.applyToReceiver(ev.receiver);
+  const stream = ev.streams[0] ?? new MediaStream([ev.track]);
+  const pathLabel = this.lastPathLabel || (deriveIceTransportPolicy(this.routeMemory) === 'relay' ? 'Relay TURN' : 'WebRTC Direct');
+  this.dispatchRouteEvent({ type: 'ICE_CONNECTED', path: { kind: classifyPathKindFromLabel(pathLabel), label: pathLabel } });
+  if ((this.retryTimer !== null)) { clearTimeout(this.retryTimer); this.retryTimer = null; }
+  this.clearWatchdogTimers();
+  this.setSnapshot({ phase: 'streaming', reconnecting: false, mediaStream: stream, occupied: false, error: '', encoderConflict: null });
+  this.startHeartbeatLoop(streamId);
+  this.startGamepadPolling();
+}
 };
           pc.oniceconnectionstatechange = () => {
-            ((this.pc === pc) ? (() => { peerLifecycle.observe('ice'); })() : undefined);
+            if ((isCurrentPeer(pc))) { peerLifecycle.observe('ice'); }
           };
           pc.onconnectionstatechange = () => {
-            ((this.pc === pc) ? (() => { peerLifecycle.observe('connection'); })() : undefined);
+            if ((isCurrentPeer(pc))) { peerLifecycle.observe('connection'); }
           };
           const answer = await negotiateRemoteWindowReceiverOffer(pc, offer, {
             preferredCodec: this.snapshot.preferredCodec ?? 'auto',
             pendingRemoteIceCandidates: this.pendingRemoteIceCandidates,
           });
-          for (let __policyOnce77 = (this.pc !== pc || this.snapshot.streamId !== streamId) ? 1 : 0; __policyOnce77-- > 0;) { return; }
+                    if ((!isCurrentPeer(pc) || this.snapshot.streamId !== streamId)) return;
           const answerPayload: RemoteWindowStreamAnswerV2Payload = {
             requestId: offerRequestId || `mac-rw-ans-${Date.now()}`,
             streamId,
@@ -2455,7 +2336,7 @@ this.startGamepadPolling();
           };
           this.transport.sendRawJson({ type: 'remote-window-stream-answer-v2', payload: answerPayload });
         } catch (err) {
-          for (let __policyOnce78 = (this.snapshot.streamId !== streamId) ? 1 : 0; __policyOnce78-- > 0;) { return; }
+                    if ((this.snapshot.streamId !== streamId)) return;
           this.setSnapshot({ phase: 'error', error: err instanceof Error ? err.message : 'WebRTC answer failed' });
         }
 })();
@@ -2466,68 +2347,65 @@ this.startGamepadPolling();
       handle: async (typed) => {
 const streamId = String(typed.payload?.streamId || '');
 const candidate = typed.payload?.candidate as RTCIceCandidateInit | undefined;
-return (streamId !== this.snapshot.streamId || !candidate) ? (() => { return; })() : (!shouldAllowIceCandidateForRoutePolicy(candidate.candidate || '', this.snapshot.routePolicy)) ? (() => { return; })() : (async () => {
-for (const __policyCond79 of [(this.pc?.remoteDescription)]) { for (let __policyOnce79 = __policyCond79 ? 1 : 0; __policyOnce79-- > 0;) { await this.pc!.addIceCandidate(candidate).catch((err) => { console.warn('[MacRemoteWindowClient] addIceCandidate rejected:', err); }); } for (let __policyElse79 = __policyCond79 ? 0 : 1; __policyElse79-- > 0;) { this.pendingRemoteIceCandidates.push(candidate); } }
+return (streamId !== this.snapshot.streamId || !candidate) ? undefined : (!shouldAllowIceCandidateForRoutePolicy(candidate.candidate || '', this.snapshot.routePolicy)) ? undefined : (async () => {
+const targetPc = this.standbyPc ?? this.pc;
+if ((targetPc?.remoteDescription)) await targetPc.addIceCandidate(candidate).catch((err) => { console.warn('[MacRemoteWindowClient] addIceCandidate rejected:', err); }); else this.pendingRemoteIceCandidates.push(candidate);
 })();
 },
     },
     {
       on: 'remote-window-atlas-expanding',
       handle: (typed) => {
-        ((typed.payload?.streamId && String(typed.payload.streamId) === this.snapshot.streamId) ? (() => {
-          this.setSnapshot({ atlasExpanding: true });
-        })() : undefined);
+                if ((typed.payload?.streamId && String(typed.payload.streamId) === this.snapshot.streamId)) this.setSnapshot({ atlasExpanding: true });
       },
     },
     {
       on: 'remote-window-atlas-layout',
-      handle: (typed) => {
-return (!typed.payload?.streamId || String(typed.payload.streamId) !== this.snapshot.streamId) ? (() => { return; })() : (() => {
+      handle: (typed) => (!typed.payload?.streamId || String(typed.payload.streamId) !== this.snapshot.streamId) ? undefined : (() => {
 const nextRev = Number(typed.payload?.layoutRev ?? this.snapshot.atlasLayoutRev);
-for (let __policyOnce6 = (nextRev >= this.snapshot.atlasLayoutRev) ? 1 : 0; __policyOnce6-- > 0;) {
-          const nextTiledLayout = (typed.payload as { tiledLayout?: RemoteWindowTiledLayout | null } | undefined)?.tiledLayout ?? this.snapshot.tiledLayout;
-          const rawAtlasBounds = (typed.payload as { atlasBounds?: { w?: number; h?: number } | null } | undefined)?.atlasBounds;
-          const nextAtlasBounds = nextTiledLayout
-            ? (rawAtlasBounds && Number(rawAtlasBounds.w) > 0 && Number(rawAtlasBounds.h) > 0
-                ? { w: Number(rawAtlasBounds.w), h: Number(rawAtlasBounds.h) }
-                : this.snapshot.atlasBounds)
-            : null;
-          const rawMembers = Array.isArray(typed.payload?.members)
-            ? (typed.payload.members as RemoteWindowActiveEncoderGroupMember[])
-            : [];
-          for (let __policyOnce11 = (rawMembers.length > 0
-            && haveGroupMembersChanged(
-              this.snapshot.selectedTargets.map((t) => t.streamTargetId),
-              rawMembers,
-            )) ? 1 : 0; __policyOnce11-- > 0;) {
-            const currentIds = this.snapshot.selectedTargets.map((t) => t.streamTargetId);
-            const synced = syncSharedGroupMemberSelection({
-              currentIds,
-              activeId: this.snapshot.activeTarget?.streamTargetId ?? null,
-              incomingMemberIds: rawMembers.map((m) => m.targetId),
-              mode: 'live-sync',
-            });
-            for (let __policyOnce81 = (synced.changed) ? 1 : 0; __policyOnce81-- > 0;) {
-              const survivingSet = new Set(synced.memberIds);
-              const nextSelected = this.snapshot.selectedTargets.filter((t) => survivingSet.has(t.streamTargetId));
-              const nextActive = nextSelected.find((t) => t.streamTargetId === synced.nextActiveId)
-                ?? nextSelected[0]
-                ?? this.snapshot.activeTarget;
-              this.setSnapshot({
-                tiledLayout: nextTiledLayout,
-                atlasBounds: nextAtlasBounds,
-                atlasLayoutRev: nextRev,
-                atlasExpanding: false,
-                selectedTargets: nextSelected,
-                activeTarget: nextActive,
-              });
-              return;
-            }
-          }
-          this.setSnapshot({ tiledLayout: nextTiledLayout, atlasBounds: nextAtlasBounds, atlasLayoutRev: nextRev, atlasExpanding: false });
-        }
-})();
-},
+if ((nextRev >= this.snapshot.atlasLayoutRev)) {
+  const nextTiledLayout = (typed.payload as { tiledLayout?: RemoteWindowTiledLayout | null } | undefined)?.tiledLayout ?? this.snapshot.tiledLayout;
+  const rawAtlasBounds = (typed.payload as { atlasBounds?: { w?: number; h?: number } | null } | undefined)?.atlasBounds;
+  const nextAtlasBounds = nextTiledLayout
+    ? (rawAtlasBounds && Number(rawAtlasBounds.w) > 0 && Number(rawAtlasBounds.h) > 0
+        ? { w: Number(rawAtlasBounds.w), h: Number(rawAtlasBounds.h) }
+        : this.snapshot.atlasBounds)
+    : null;
+  const rawMembers = Array.isArray(typed.payload?.members)
+    ? (typed.payload.members as RemoteWindowActiveEncoderGroupMember[])
+    : [];
+    if ((rawMembers.length > 0
+    && haveGroupMembersChanged(
+      this.snapshot.selectedTargets.map((t) => t.streamTargetId),
+      rawMembers,
+    ))) {
+    const currentIds = this.snapshot.selectedTargets.map((t) => t.streamTargetId);
+    const synced = syncSharedGroupMemberSelection({
+      currentIds,
+      activeId: this.snapshot.activeTarget?.streamTargetId ?? null,
+      incomingMemberIds: rawMembers.map((m) => m.targetId),
+      mode: 'live-sync',
+    });
+        if ((synced.changed)) {
+      const survivingSet = new Set(synced.memberIds);
+      const nextSelected = this.snapshot.selectedTargets.filter((t) => survivingSet.has(t.streamTargetId));
+      const nextActive = nextSelected.find((t) => t.streamTargetId === synced.nextActiveId)
+        ?? nextSelected[0]
+        ?? this.snapshot.activeTarget;
+      this.setSnapshot({
+        tiledLayout: nextTiledLayout,
+        atlasBounds: nextAtlasBounds,
+        atlasLayoutRev: nextRev,
+        atlasExpanding: false,
+        selectedTargets: nextSelected,
+        activeTarget: nextActive,
+      });
+      return;
+    }
+  }
+  this.setSnapshot({ tiledLayout: nextTiledLayout, atlasBounds: nextAtlasBounds, atlasLayoutRev: nextRev, atlasExpanding: false });
+}
+})(),
     },
     {
       on: 'remote-window-encoder-priority-result',
@@ -2539,269 +2417,241 @@ const p = typed.payload as {
           updatedAtMs?: number;
           global?: boolean;
         } | undefined;
-return (!p?.ok) ? (() => { return; })() : (() => {
-const matchesStream = Boolean(p.streamId && p.streamId === this.snapshot.streamId);
-return (!matchesStream) ? (() => { return; })() : (() => {
-((p.primaryNetwork === 'lan' || p.primaryNetwork === 'wan') ? (() => {
-          const ts = typeof p.updatedAtMs === 'number' && Number.isFinite(p.updatedAtMs) ? p.updatedAtMs : 0;
-          this.syncGlobalNetworkPriority(p.primaryNetwork, ts);
-        })() : undefined);
-})();
-})();
+if ((!p?.ok)) return undefined;
+{
+  const matchesStream = Boolean(p.streamId && p.streamId === this.snapshot.streamId);
+    if ((!matchesStream)) return undefined;
+    if ((p.primaryNetwork === 'lan' || p.primaryNetwork === 'wan')) {
+  const ts = typeof p.updatedAtMs === 'number' && Number.isFinite(p.updatedAtMs) ? p.updatedAtMs : 0;
+  this.syncGlobalNetworkPriority(p.primaryNetwork, ts);
+  }
+}
 },
     },
     {
       on: 'remote-window-stream-status',
       handle: (typed) => {
 const streamId = String(typed.payload?.streamId || '');
-return (!streamId || streamId !== this.snapshot.streamId) ? (() => { return; })() : (() => {
-const statusStage = String((typed.payload as { stage?: string } | undefined)?.stage || '');
-return (statusStage === 'network-priority-prompt') ? (() => {
-          const p = typed.payload as {
-            existingNetworkClass?: string;
-            incomingNetworkClass?: string;
-            message?: string;
-          };
-          this.setSnapshot({
-            networkPriorityPrompt: {
-              streamId,
-              existingNetworkClass: p.existingNetworkClass === 'lan' ? 'lan' : 'wan',
-              incomingNetworkClass: p.incomingNetworkClass === 'lan' ? 'lan' : 'wan',
-              message: String(p.message || '当前目标同时存在局域网与广域网连接，请选择以哪路为主'),
-            },
-          });
-          return;
-        })() : (String(typed.payload?.phase || '') !== 'stopped') ? (() => { return; })() : (() => {
-const reason = String(typed.payload?.reason || '');
-return (reason === 'subsumed_by_group') ? (() => {
-          this.userStopped = true;
-          this.clearRecoveryTimers();
-          this.closePeerTransport();
-          this.setSnapshot({
-            phase: 'stopped',
-            streamId: null,
-            mediaStream: null,
-            occupied: false,
-            error: '',
-          });
-          this.recordHistory('mode', String(typed.payload?.message || '窗口已并入 App 组合，独立流已自动取消'));
-          return;
-        })() : (this.snapshot.phase === 'stopping' || this.snapshot.phase === 'cleanup-pending') ? (() => {
-const pending = this.stopRequest;
-return (!pending || typed.payload?.requestId !== pending.requestId) ? (() => { return; })() : (() => {
-clearTimeout(pending.timer);
-this.stopRequest = null;
-const cleanup = typed.payload?.cleanup as { status?: string; errors?: Array<{ message: string }> } | undefined;
-((cleanup?.status === 'released' || cleanup?.status === 'absent') ? (() => {
-            this.setSnapshot({ phase: 'stopped', streamId: null, error: '' });
-          })() : (() => {
-            this.setSnapshot({ phase: 'cleanup-pending', error: cleanup?.errors?.[0]?.message || '远端尚未确认释放串流资源。' });
-          })());
-return;
-})();
-})() : (() => {
-this.closePeerTransport();
-this.scheduleSilentRecovery(String(typed.payload?.message || '') || '远程串流已断开');
-})();
-})();
-})();
+if ((!streamId || streamId !== this.snapshot.streamId)) return undefined;
+{
+  const statusStage = String((typed.payload as { stage?: string } | undefined)?.stage || '');
+    if ((statusStage === 'network-priority-prompt')) {
+    const p = typed.payload as {
+      existingNetworkClass?: string;
+      incomingNetworkClass?: string;
+      message?: string;
+    };
+    this.setSnapshot({
+      networkPriorityPrompt: {
+        streamId,
+        existingNetworkClass: p.existingNetworkClass === 'lan' ? 'lan' : 'wan',
+        incomingNetworkClass: p.incomingNetworkClass === 'lan' ? 'lan' : 'wan',
+        message: String(p.message || '当前目标同时存在局域网与广域网连接，请选择以哪路为主'),
+      },
+    });
+    return;
+  }
+  if ((String(typed.payload?.phase || '') !== 'stopped')) return undefined;
+  {
+    const reason = String(typed.payload?.reason || '');
+        if ((reason === 'subsumed_by_group')) {
+      this.userStopped = true;
+      this.clearRecoveryTimers();
+      this.closePeerTransport();
+      this.setSnapshot({
+        phase: 'stopped',
+        streamId: null,
+        mediaStream: null,
+        occupied: false,
+        error: '',
+      });
+      this.recordHistory('mode', String(typed.payload?.message || '窗口已并入 App 组合，独立流已自动取消'));
+      return;
+    }
+    if ((this.snapshot.phase === 'stopping' || this.snapshot.phase === 'cleanup-pending')) {
+      const pending = this.stopRequest;
+            if ((!pending || typed.payload?.requestId !== pending.requestId)) return undefined;
+      {
+        clearTimeout(pending.timer);
+        this.stopRequest = null;
+        const cleanup = typed.payload?.cleanup as { status?: string; errors?: Array<{ message: string }> } | undefined;
+                if ((cleanup?.status === 'released' || cleanup?.status === 'absent')) this.setSnapshot({ phase: 'stopped', streamId: null, error: '' }); else this.setSnapshot({ phase: 'cleanup-pending', error: cleanup?.errors?.[0]?.message || '远端尚未确认释放串流资源。' });
+        return;
+      }
+    }
+    this.closePeerTransport();
+    this.scheduleSilentRecovery(String(typed.payload?.message || '') || '远程串流已断开');
+  }
+}
 },
     },
     {
       on: 'remote-window-unlock-response',
       handle: (typed) => {
 const reqId = typeof typed.payload?.requestId === 'string' ? typed.payload.requestId : '';
-return (this.pendingUnlockRequestId && reqId && reqId !== this.pendingUnlockRequestId) ? (() => {
-          return;
-        })() : (() => {
-this.pendingUnlockRequestId = null;
-const ok = typed.payload?.ok === true;
-const unlocked = typed.payload?.unlocked === true;
-const hasSavedCredential = Boolean(typed.payload?.hasSavedCredential);
-const autoUnlockEnabled = Boolean(typed.payload?.autoUnlockEnabled);
-const username = String(typed.payload?.username || this.snapshot.hostUnlock?.username || '');
-const message = String(typed.payload?.message || '');
-return (ok && unlocked) ? (() => {
-          this.setSnapshot({ hostUnlock: null, error: '' });
-          this.recordHistory('mode', message || 'Windows 远端解锁成功');
-          this.forceReconnectNow(this.lastSurfaceSize);
-          return;
-        })() : (() => {
-this.setSnapshot({
-          phase: 'error',
-          hostUnlock: {
-            required: this.snapshot.hostUnlock?.required ?? true,
-            supported: this.snapshot.hostUnlock?.supported ?? true,
-            hasSavedCredential,
-            autoUnlockEnabled,
-            username,
-            pending: false,
-            feedback: message || '解锁失败，请检查密码',
-          },
-        });
-})();
-})();
+if ((this.pendingUnlockRequestId && reqId && reqId !== this.pendingUnlockRequestId)) return undefined;
+{
+  this.pendingUnlockRequestId = null;
+  const ok = typed.payload?.ok === true;
+  const unlocked = typed.payload?.unlocked === true;
+  const hasSavedCredential = Boolean(typed.payload?.hasSavedCredential);
+  const autoUnlockEnabled = Boolean(typed.payload?.autoUnlockEnabled);
+  const username = String(typed.payload?.username || this.snapshot.hostUnlock?.username || '');
+  const message = String(typed.payload?.message || '');
+    if ((ok && unlocked)) {
+    this.setSnapshot({ hostUnlock: null, error: '' });
+    this.recordHistory('mode', message || 'Windows 远端解锁成功');
+    this.forceReconnectNow(this.lastSurfaceSize);
+    return;
+  }
+  this.setSnapshot({
+            phase: 'error',
+            hostUnlock: {
+              required: this.snapshot.hostUnlock?.required ?? true,
+              supported: this.snapshot.hostUnlock?.supported ?? true,
+              hasSavedCredential,
+              autoUnlockEnabled,
+              username,
+              pending: false,
+              feedback: message || '解锁失败，请检查密码',
+            },
+          });
+}
 },
-    },
-    {
-      on: 'remote-window-stream-heartbeat-ack',
-      handle: () => {
-        this.lastHeartbeatAckAt = Date.now();
-        this.clearLivenessProbeTimer();
-      },
     },
     {
       on: 'remote-window-launch-result',
       handle: (typed) => {
-        ((typed.payload?.status === 'launched') ? (() => {
-          this.requestTargets();
-        })() : undefined);
+                if ((typed.payload?.status === 'launched')) this.requestTargets();
       },
     },
     {
       on: 'remote-window-close-result',
       handle: (typed) => {
-        ((typed.payload?.status === 'closed') ? (() => {
-          this.requestTargets();
-        })() : undefined);
+                if ((typed.payload?.status === 'closed')) this.requestTargets();
       },
     },
     {
       on: 'remote-window-error',
       handle: (typed) => {
 const message = String(typed.payload?.message || 'Remote window stream error');
-const errCode = typeof typed.payload?.code === 'string' ? typed.payload.code : '';
-const errStreamId = typeof typed.payload?.streamId === 'string' ? typed.payload.streamId.trim() : '';
-return (errCode === 'WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE') ? (() => {
-          this.clearRecoveryTimers();
-          this.closePeerTransport();
-          this.setSnapshot({
-            phase: 'error',
-            streamId: null,
-            mediaStream: null,
-            occupied: false,
-            error: message,
-            hostUnlock: {
-              required: true,
-              supported: typed.payload?.unlockSupported !== false,
-              hasSavedCredential: Boolean(typed.payload?.hasSavedCredential),
-              autoUnlockEnabled: Boolean(typed.payload?.autoUnlockEnabled),
-              username: String(typed.payload?.username || ''),
-              pending: false,
-              feedback: '',
-            },
-          });
-          this.recordHistory('error', message);
-          return;
-        })() : (() => {
-const rawGroups = Array.isArray(typed.payload?.activeGroups)
-          ? (typed.payload.activeGroups as RemoteWindowActiveEncoderGroup[])
-          : [];
-return (errCode === 'remote_window_encoder_budget_exceeded'
-          || (errCode === 'remote_window_source_unavailable' && rawGroups.length > 0)) ? (() => {
-return (errStreamId &&
-            this.snapshot.streamId &&
-            errStreamId !== this.snapshot.streamId) ? (() => {
-            return;
-          })() : (() => {
-const rawActive = Array.isArray(typed.payload?.activeStreams)
-            ? (typed.payload?.activeStreams as RemoteWindowActiveEncoderStreamSummary[])
+if ((typed.payload?.code === 'WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE')) {
+  this.clearRecoveryTimers();
+  this.closePeerTransport();
+  this.setSnapshot({
+    phase: 'error',
+    streamId: null,
+    mediaStream: null,
+    occupied: false,
+    error: message,
+    hostUnlock: {
+      required: true,
+      supported: typed.payload.unlockSupported !== false,
+      hasSavedCredential: Boolean(typed.payload.hasSavedCredential),
+      autoUnlockEnabled: Boolean(typed.payload.autoUnlockEnabled),
+      username: String(typed.payload.username || ''),
+      pending: false,
+      feedback: '',
+    },
+  });
+  this.recordHistory('error', message);
+  return;
+}
+{
+  const rawGroups = Array.isArray(typed.payload?.activeGroups)
+            ? (typed.payload.activeGroups as RemoteWindowActiveEncoderGroup[])
             : [];
-const maxEncoders = Number(typed.payload?.maxEncoders ?? 1) || 1;
-const failedStreamId = String(errStreamId || this.snapshot.streamId || '');
-this.clearRecoveryTimers();
-this.closePeerTransport();
-this.setSnapshot({
-            phase: 'error',
-            streamId: null,
-            mediaStream: null,
-            occupied: false,
-            error: message,
-            encoderConflict: {
-              failedStreamId,
-              maxEncoders,
-              activeStreams: rawActive,
-              ...(rawGroups.length > 0 ? { activeGroups: rawGroups } : {}),
-              message,
-            },
-          });
-this.recordHistory('error', message);
-return;
-})();
-})() : (errCode === 'LAN_WAN_PRIORITY_CONFLICT') ? (() => {
-const p = typed.payload as {
-            streamId?: string;
-            existingNetworkClass?: string;
-            incomingNetworkClass?: string;
-            targetKind?: string;
-            message?: string;
-          };
-return (p.streamId && this.snapshot.streamId && p.streamId !== this.snapshot.streamId) ? (() => {
-            return;
-          })() : (() => {
-this.clearRecoveryTimers();
-this.setSnapshot({
-            reconnecting: false,
-            networkPriorityPrompt: {
-              streamId: String(p.streamId || this.snapshot.streamId || ''),
-              existingNetworkClass: p.existingNetworkClass === 'lan' ? 'lan' : 'wan',
-              incomingNetworkClass: p.incomingNetworkClass === 'lan' ? 'lan' : 'wan',
-              targetKind: p.targetKind,
-              message: String(p.message || '当前这一路目标同时存在局域网与广域网连接，请选择本路以哪方为主（仅影响当前路）'),
-            },
-          });
-this.recordHistory('mode', message);
-return;
-})();
-})() : (errCode === 'remote_window_codec_fallback_h264') ? (() => {
-return (errStreamId &&
-            this.snapshot.streamId &&
-            errStreamId !== this.snapshot.streamId) ? (() => {
-            return;
-          })() : (() => {
-this.recordHistory('mode', message);
-this.setSnapshot({ preferredCodec: 'h264' });
-this.scheduleSilentRecovery(message);
-return;
-})();
-})() : (TERMINAL_HOST_CAPTURE_ERROR_CODES.has(errCode)) ? (() => {
-const matchesActiveAttempt =
-  (errStreamId && errStreamId === this.snapshot.streamId)
-  || (Boolean(this.startRequestId) && typed.payload?.requestId === this.startRequestId);
-const displayMessage = HOST_CAPTURE_ERROR_MESSAGES[errCode] ?? message;
-return (!matchesActiveAttempt) ? (() => { return; })() : (() => {
-this.stopStream(false);
-this.setSnapshot({ phase: 'error', activeTarget: null, selectedTargets: [], error: displayMessage });
-this.recordHistory('error', displayMessage);
-return;
-})();
-})() : (() => {
-const fallbackActions: Record<'log-mode' | 'ignore' | 'log-error' | 'recover' | 'recover-stale-stream', () => void> = {
-  'log-mode': () => { this.recordHistory('mode', message); },
-  ignore: () => {},
-  'log-error': () => { this.recordHistory('error', message); },
-  recover: () => {
-    this.recordHistory('error', message);
-    this.scheduleSilentRecovery(message);
-  },
-  'recover-stale-stream': () => {
-    this.recordHistory('mode', `远端视频流已失效 (${errCode})，自动重建连接`);
+    if ((typed.payload?.code === 'remote_window_encoder_budget_exceeded'
+            || (typed.payload?.code === 'remote_window_source_unavailable' && rawGroups.length > 0))) {
+  if ((typed.payload.streamId &&
+              this.snapshot.streamId &&
+              typed.payload.streamId !== this.snapshot.streamId)) return undefined;
+  {
+    const rawActive = Array.isArray(typed.payload.activeStreams)
+                ? (typed.payload.activeStreams as RemoteWindowActiveEncoderStreamSummary[])
+                : [];
+    const maxEncoders = Number(typed.payload.maxEncoders ?? 1) || 1;
+    const failedStreamId = String(typed.payload.streamId || this.snapshot.streamId || '');
+    this.clearRecoveryTimers();
     this.closePeerTransport();
-    this.scheduleSilentRecovery(message);
-  },
-};
-const fallbackAction: keyof typeof fallbackActions = (errCode === 'stream_not_found' || errCode === 'stream_closed') && this.snapshot.phase === 'streaming'
-  ? 'recover-stale-stream'
-  : NON_FATAL_REMOTE_WINDOW_ERROR_CODES.has(errCode)
-  ? 'log-mode'
-  : errStreamId && this.snapshot.streamId && errStreamId !== this.snapshot.streamId
-    ? 'ignore'
-    : !errStreamId && this.snapshot.phase === 'streaming' && Boolean(this.snapshot.streamId)
-      ? 'log-error'
-      : 'recover';
-fallbackActions[fallbackAction]();
-})();
-})();
+    this.setSnapshot({
+                phase: 'error',
+                streamId: null,
+                mediaStream: null,
+                occupied: false,
+                error: message,
+                encoderConflict: {
+                  failedStreamId,
+                  maxEncoders,
+                  activeStreams: rawActive,
+                  ...(rawGroups.length > 0 ? { activeGroups: rawGroups } : {}),
+                  message,
+                },
+              });
+    this.recordHistory('error', message);
+    return;
+  }
+  }
+  if ((typed.payload?.code === 'LAN_WAN_PRIORITY_CONFLICT')) {
+    const p = typed.payload as {
+                streamId?: string;
+                existingNetworkClass?: string;
+                incomingNetworkClass?: string;
+                targetKind?: string;
+                message?: string;
+              };
+        if ((p.streamId && this.snapshot.streamId && p.streamId !== this.snapshot.streamId)) return undefined;
+    this.clearRecoveryTimers();
+    this.setSnapshot({
+                reconnecting: false,
+                networkPriorityPrompt: {
+                  streamId: String(p.streamId || this.snapshot.streamId || ''),
+                  existingNetworkClass: p.existingNetworkClass === 'lan' ? 'lan' : 'wan',
+                  incomingNetworkClass: p.incomingNetworkClass === 'lan' ? 'lan' : 'wan',
+                  targetKind: p.targetKind,
+                  message: String(p.message || '当前这一路目标同时存在局域网与广域网连接，请选择本路以哪方为主（仅影响当前路）'),
+                },
+              });
+    this.recordHistory('mode', message);
+    return;
+  }
+  if ((typed.payload?.code === 'remote_window_codec_fallback_h264')) {
+  if ((typed.payload.streamId &&
+              this.snapshot.streamId &&
+              typed.payload.streamId !== this.snapshot.streamId)) return undefined;
+  this.recordHistory('mode', message);
+  this.setSnapshot({ preferredCodec: 'h264' });
+  this.scheduleSilentRecovery(message);
+  return;
+  }
+  if ((typed.payload?.code === 'remote_window_source_unavailable')) {
+  if ((this.snapshot.reconnecting && this.sourceUnavailableRetries < 5)) {
+    this.sourceUnavailableRetries += 1;
+    this.clearWatchdogTimers();
+    this.closePeerTransport();
+    const preserveFrozen = Boolean(this.snapshot.mediaStream && !this.userStopped);
+    this.setSnapshot({
+      phase: preserveFrozen ? 'streaming' : 'loading-targets',
+      reconnecting: true,
+      streamId: null,
+      error: '',
+    });
+    if ((this.retryTimer !== null)) { clearTimeout(this.retryTimer); }
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      if ((!this.userStopped)) { this.requestTargets(); }
+    }, 1500) as unknown as number;
+    return;
+  }
+  if ((!this.startRequestId || typed.payload.requestId !== this.startRequestId || typed.payload.streamId !== this.snapshot.streamId)) return undefined;
+  this.stopStream(false);
+  this.setSnapshot({ phase: 'error', activeTarget: null, selectedTargets: [], error: message });
+  this.recordHistory('error', message);
+  return;
+  }
+  this.recordHistory('error', message);
+  this.scheduleSilentRecovery(message);
+}
 },
     },
   ];
@@ -2814,7 +2664,7 @@ fallbackActions[fallbackAction]();
   ): RemoteWindowStreamTargetManifest[] {
     let neededSynthesis = false;
     const resolved: RemoteWindowStreamTargetManifest[] = [];
-    __policyT2: for (const member of members.slice(0, HOST_MAX_ATLAS_SLOTS)) {
+    flowLabel2: for (const member of members.slice(0, HOST_MAX_ATLAS_SLOTS)) {
       const matched = this.snapshot.targets.find((t) =>
         t.streamTargetId === member.targetId
         || (member.pid > 0 && t.videoTarget.pid === member.pid && t.videoTarget.windowId === member.windowId),
@@ -2822,9 +2672,9 @@ fallbackActions[fallbackAction]();
         t.streamTargetId === member.targetId
         || (member.pid > 0 && t.videoTarget.pid === member.pid && t.videoTarget.windowId === member.windowId),
       );
-      for (let __policyOnce86 = (matched) ? 1 : 0; __policyOnce86-- > 0;) {
+            if ((matched)) {
         resolved.push(matched!);
-        continue __policyT2;
+        continue flowLabel2;
       }
       neededSynthesis = true;
       resolved.push({
@@ -2854,9 +2704,7 @@ fallbackActions[fallbackAction]();
         },
       });
     }
-    ((neededSynthesis) ? (() => {
-      this.requestTargets();
-    })() : undefined);
+        if ((neededSynthesis)) this.requestTargets();
     return resolved;
   }
 
@@ -2866,49 +2714,51 @@ fallbackActions[fallbackAction]();
   ) {
 this.setSnapshot({ encoderConflict: null });
 const joinGroupId = group.suggested ? undefined : group.groupId;
-return (group.kind === 'display') ? (() => {
-const member = group.members[0];
-const display = this.snapshot.targets.find((t) =>
-        isDesktopDisplayTarget(t)
-        && (
-          (member?.targetId && t.streamTargetId === member.targetId)
-          || (member?.windowId && t.videoTarget.windowId === member.windowId)
-        ),
-      ) ?? this.snapshot.targets.find((t) => isDesktopDisplayTarget(t));
-return (!display) ? (() => { return; })() : (() => {
-this.recordHistory('mode', `切换到主机支持的全屏桌面: ${display.videoTarget.title}`);
-this.startStream(display, surfaceSize, {
-        selectedTargets: [],
-        fullscreenApp: false,
-        joinGroupId,
-        manualConnect: true,
-      });
-return;
-})();
-})() : (() => {
-const resolved = this.resolveGroupMemberTargets(group.members);
-return (resolved.length === 0) ? (() => { return; })() : (group.kind === 'standalone-app' || resolved.length === 1) ? (() => {
-      const single = resolved[0]!;
-      this.recordHistory('mode', `切换到主机支持的应用: ${single.videoTarget.ownerName || single.videoTarget.title}`);
-      this.startStream(single, surfaceSize, {
-        selectedTargets: [single],
-        fullscreenApp: false,
-        joinGroupId,
-        manualConnect: true,
-      });
-      return;
-    })() : (() => {
-const primary = resolved.find((t) => t.streamTargetId === this.snapshot.activeTarget?.streamTargetId) ?? resolved[0]!;
-const names = resolved.map((t) => t.videoTarget.ownerName || t.videoTarget.title).join(' + ');
-this.recordHistory('mode', `切换到主机支持的组合 (${resolved.length}): ${names}`);
-this.startStream(primary, surfaceSize, {
-      selectedTargets: resolved,
+if ((group.kind === 'display')) {
+  const member = group.members[0];
+  const display = this.snapshot.targets.find((t) =>
+          isDesktopDisplayTarget(t)
+          && (
+            (member?.targetId && t.streamTargetId === member.targetId)
+            || (member?.windowId && t.videoTarget.windowId === member.windowId)
+          ),
+        ) ?? this.snapshot.targets.find((t) => isDesktopDisplayTarget(t));
+    if ((!display)) return undefined;
+  this.recordHistory('mode', `切换到主机支持的全屏桌面: ${display.videoTarget.title}`);
+  this.startStream(display, surfaceSize, {
+          selectedTargets: [],
+          fullscreenApp: false,
+          joinGroupId,
+          manualConnect: true,
+        });
+  return;
+}
+{
+  const resolved = this.resolveGroupMemberTargets(group.members);
+    if ((resolved.length === 0)) return undefined;
+  if ((group.kind === 'standalone-app' || resolved.length === 1)) {
+    const single = resolved[0]!;
+    this.recordHistory('mode', `切换到主机支持的应用: ${single.videoTarget.ownerName || single.videoTarget.title}`);
+    this.startStream(single, surfaceSize, {
+      selectedTargets: [single],
       fullscreenApp: false,
       joinGroupId,
       manualConnect: true,
     });
-})();
-})();
+    return;
+  }
+  {
+    const primary = resolved.find((t) => t.streamTargetId === this.snapshot.activeTarget?.streamTargetId) ?? resolved[0]!;
+    const names = resolved.map((t) => t.videoTarget.ownerName || t.videoTarget.title).join(' + ');
+    this.recordHistory('mode', `切换到主机支持的组合 (${resolved.length}): ${names}`);
+    this.startStream(primary, surfaceSize, {
+          selectedTargets: resolved,
+          fullscreenApp: false,
+          joinGroupId,
+          manualConnect: true,
+        });
+  }
+}
 }
 
   public resolveEncoderConflictByEvicting(
@@ -2918,14 +2768,13 @@ this.startStream(primary, surfaceSize, {
 const target = this.snapshot.activeTarget;
 const selectedTargets = this.snapshot.selectedTargets;
 this.setSnapshot({ encoderConflict: null });
-return (!target) ? (() => { return; })() : (() => {
+if ((!target)) return undefined;
 this.startStream(target, surfaceSize, {
       takeover: true,
       evictStreamId,
       selectedTargets: selectedTargets.length > 0 ? selectedTargets : undefined,
       manualConnect: true,
     });
-})();
 }
 
   public dismissEncoderConflict() {
@@ -2940,15 +2789,13 @@ this.startStream(target, surfaceSize, {
   }) {
     const requestId = `mac-rw-unlock-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     this.pendingUnlockRequestId = requestId;
-    ((this.snapshot.hostUnlock) ? (() => {
-      this.setSnapshot({
-        hostUnlock: {
-          ...this.snapshot.hostUnlock,
-          pending: true,
-          feedback: '',
-        },
-      });
-    })() : undefined);
+        if ((this.snapshot.hostUnlock)) this.setSnapshot({
+      hostUnlock: {
+        ...this.snapshot.hostUnlock,
+        pending: true,
+        feedback: '',
+      },
+    });
     const ok = this.transport.sendRawJson({
       type: 'remote-window-unlock-request',
       payload: {
@@ -2956,18 +2803,16 @@ this.startStream(target, surfaceSize, {
         ...params,
       },
     });
-    ((!ok) ? (() => {
-      this.pendingUnlockRequestId = null;
-      ((this.snapshot.hostUnlock) ? (() => {
-        this.setSnapshot({
-          hostUnlock: {
-            ...this.snapshot.hostUnlock,
-            pending: false,
-            feedback: '终端连接未就绪，无法发送解锁请求',
-          },
-        });
-      })() : undefined);
-    })() : undefined);
+        if ((!ok)) {
+    this.pendingUnlockRequestId = null;
+        if ((this.snapshot.hostUnlock)) this.setSnapshot({
+      hostUnlock: {
+        ...this.snapshot.hostUnlock,
+        pending: false,
+        feedback: '终端连接未就绪，无法发送解锁请求',
+      },
+    });
+    }
   }
 
   public forceReconnectNow(surfaceSize: { width: number; height: number }) {
@@ -2978,102 +2823,93 @@ this.routeMemory = createInitialNetworkRouteMemory(this.mapRoutePolicyToFsm(this
 this.closePeerTransport();
 this.recordHistory('mode', '用户手动触发立即重连');
 const connStatus = this.transport.getState?.().connection.status;
-return (connStatus && connStatus !== 'connected') ? (() => {
-      this.resetPendingStreamSnapshot(this.snapshot.activeTarget ? 'connecting' : 'loading-targets');
-      this.connectingWatchdogTimer = setTimeout(() => {
-        this.connectingWatchdogTimer = null;
-        const latest = this.transport.getState?.().connection;
-        ((latest && latest.status !== 'connected' && this.snapshot.phase !== 'streaming') ? (() => {
-          this.setSnapshot({ phase: 'error', error: latest.error || '主机连接超时，请点击立即重连' });
-        })() : undefined);
-      }, DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.forceReconnectWatchdogMs);
-      this.transport.reconnect?.();
-      return;
-    })() : (() => {
-((this.snapshot.activeTarget) ? (() => {
-      this.startStream(this.snapshot.activeTarget, surfaceSize, { takeover: true, retry: true });
-    })() : (() => {
-      this.resetPendingStreamSnapshot('loading-targets');
-      this.requestTargets();
-    })());
-})();
+if ((connStatus && connStatus !== 'connected')) {
+  this.resetPendingStreamSnapshot(this.snapshot.activeTarget ? 'connecting' : 'loading-targets');
+  this.connectingWatchdogTimer = setTimeout(() => {
+    this.connectingWatchdogTimer = null;
+    const latest = this.transport.getState?.().connection;
+        if ((latest && latest.status !== 'connected' && this.snapshot.phase !== 'streaming')) this.setSnapshot({ phase: 'error', error: latest.error || '主机连接超时，请点击立即重连' });
+  }, DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.forceReconnectWatchdogMs);
+  this.transport.reconnect?.();
+  return;
+}
+if ((this.snapshot.activeTarget)) this.startStream(this.snapshot.activeTarget, surfaceSize, { takeover: true, retry: true }); else {
+  this.resetPendingStreamSnapshot('loading-targets');
+  this.requestTargets();
+}
 }
   private scheduleSilentRecovery(
     reason: string,
     options?: { cause?: 'control-drop' | 'offer-timeout' | 'ice-failed'; forceTransportReconnect?: boolean },
   ) {
-return (this.userStopped) ? (() => { return; })() : (() => {
-this.startRequestId = null;
-this.ensureTransportRecoveryListener();
-this.clearWatchdogTimers();
-const peerDeadForRecovery = Boolean(
-  this.pc
-  && (
-    this.pc.iceConnectionState === 'disconnected'
-    || this.pc.iceConnectionState === 'failed'
-    || this.pc.iceConnectionState === 'closed'
-  ),
-);
-((!this.snapshot.mediaStream || peerDeadForRecovery || options?.cause === 'control-drop') ? (() => {
-      this.closePeerTransport();
-    })() : undefined);
-const target = this.snapshot.activeTarget;
-const connStatus = this.transport.getState?.().connection.status;
-const controlDisconnected = Boolean(connStatus && connStatus !== 'connected');
-const plan = this.dispatchRouteEvent(
-      controlDisconnected
-        ? { type: 'CONTROL_DROP', reason }
-        : { type: RECOVERY_CAUSE_EVENT_TYPE_TABLE[options?.cause ?? 'ice-failed'], reason },
-    );
-const decision = MAC_RW_SILENT_RECOVERY_CHIPS.run(DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY, {
-      userStopped: this.userStopped,
-      connStatus,
-      hasActiveTarget: Boolean(target),
-      routeNextState: plan?.nextState ?? null,
-      routeRestartStream: Boolean(plan?.restartStream),
-      routeRetryDelayMs: plan?.retryDelayMs ?? 0,
-      forceTransportReconnect: Boolean(options?.forceTransportReconnect),
-      routeReconnectControl: Boolean(plan?.reconnectControlTransport),
-      hasReconnectFn: typeof this.transport.reconnect === 'function',
-    });
-return (decision.action === 'await-control-reconnect') ? (() => {
-      this.resetPendingStreamSnapshot(target ? 'connecting' : 'loading-targets');
-      ((decision.triggerTransportReconnect) ? (() => { this.transport.reconnect?.(); })() : undefined);
-      return;
-    })() : (decision.action === 'reconnect-transport-and-retry' || decision.action === 'delayed-stream-retry') ? (() => {
-      ((this.retryTimer !== null) ? (() => {
-        clearTimeout(this.retryTimer);
-        this.retryTimer = null;
-      })() : undefined);
-      this.resetPendingStreamSnapshot('connecting');
-      ((plan) ? (() => { this.recordHistory('mode', plan.reason); })() : undefined);
-      ((decision.triggerTransportReconnect) ? (() => { this.transport.reconnect?.(); })() : undefined);
-      const requireConnected = decision.action === 'reconnect-transport-and-retry';
-      this.retryTimer = setTimeout(() => {
-this.retryTimer = null;
-return (this.userStopped || !this.snapshot.activeTarget) ? (() => { return; })() : (() => {
-for (let __policyOnce13 = (requireConnected) ? 1 : 0; __policyOnce13-- > 0;) {
-          for (let __policyOnce97 = (this.snapshot.streamId) ? 1 : 0; __policyOnce97-- > 0;) { return; }
-          const latestConn = this.transport.getState?.().connection.status;
-          for (let __policyOnce98 = (latestConn && latestConn !== 'connected') ? 1 : 0; __policyOnce98-- > 0;) { return; }
-        }
-this.startStream(this.snapshot.activeTarget, this.lastSurfaceSize, {
-          takeover: true,
-          retry: true,
-          preserveAutoRouteOverride: true,
-        });
-})();
-}, decision.retryDelayMs) as unknown as number;
-      return;
-    })() : (() => {
-this.setSnapshot({
-      phase: 'error',
-      streamId: null,
-      mediaStream: null,
-      occupied: false,
-      error: reason ? `已穷尽所有直连与中继路径仍无法恢复：${reason}` : '已穷尽所有路径，请检查网络后重试',
-    });
-})();
-})();
+if ((this.userStopped)) return undefined;
+{
+  this.startRequestId = null;
+  this.ensureTransportRecoveryListener();
+  this.clearWatchdogTimers();
+    if ((!this.snapshot.mediaStream)) this.closePeerTransport();
+  const target = this.snapshot.activeTarget;
+  const connStatus = this.transport.getState?.().connection.status;
+  const controlDisconnected = Boolean(connStatus && connStatus !== 'connected');
+  const plan = this.dispatchRouteEvent(
+        controlDisconnected
+          ? { type: 'CONTROL_DROP', reason }
+          : { type: RECOVERY_CAUSE_EVENT_TYPE_TABLE[options?.cause ?? 'ice-failed'], reason },
+      );
+  const decision = MAC_RW_SILENT_RECOVERY_CHIPS.run(DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY, {
+        userStopped: this.userStopped,
+        connStatus,
+        hasActiveTarget: Boolean(target),
+        routeNextState: plan?.nextState ?? null,
+        routeRestartStream: Boolean(plan?.restartStream),
+        routeRetryDelayMs: plan?.retryDelayMs ?? 0,
+        forceTransportReconnect: Boolean(options?.forceTransportReconnect),
+        routeReconnectControl: Boolean(plan?.reconnectControlTransport),
+        hasReconnectFn: typeof this.transport.reconnect === 'function',
+      });
+    if ((decision.action === 'await-control-reconnect')) {
+    this.resetPendingStreamSnapshot(target ? 'connecting' : 'loading-targets');
+    if ((decision.triggerTransportReconnect)) { this.transport.reconnect?.(); }
+    this.scheduleControlReconnectPoll();
+    return;
+  }
+  if ((decision.action === 'reconnect-transport-and-retry' || decision.action === 'delayed-stream-retry')) {
+        if ((this.retryTimer !== null)) {
+    clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    }
+    this.resetPendingStreamSnapshot('connecting');
+    if ((plan)) { this.recordHistory('mode', plan.reason); }
+    if ((decision.triggerTransportReconnect)) { this.transport.reconnect?.(); }
+    const requireConnected = decision.action === 'reconnect-transport-and-retry';
+          this.retryTimer = setTimeout(() => {
+    this.retryTimer = null;
+        if ((this.userStopped || !this.snapshot.activeTarget)) return undefined;
+        if ((requireConnected)) {
+            if ((this.snapshot.streamId)) return;
+      const latestConn = this.transport.getState?.().connection.status;
+            if ((latestConn && latestConn !== 'connected')) {
+              this.scheduleControlReconnectPoll();
+              return;
+            }
+    }
+    this.startStream(this.snapshot.activeTarget, this.lastSurfaceSize, {
+              takeover: true,
+              retry: true,
+              preserveAutoRouteOverride: true,
+            });
+    }, decision.retryDelayMs) as unknown as number;
+    return;
+  }
+  this.setSnapshot({
+        phase: 'error',
+        streamId: null,
+        mediaStream: null,
+        occupied: false,
+        error: reason ? `已穷尽所有直连与中继路径仍无法恢复：${reason}` : '已穷尽所有路径，请检查网络后重试',
+      });
 }
 }
+}
+
+export { MAC_NETWORK_POLICY_PROFILE_RULES, MAC_WORKSPACE_ATLAS_REQUEST_RULES };

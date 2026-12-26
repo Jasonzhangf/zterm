@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure resumable file-transfer policy (`file_transfer_resume.*`).
 //!
 //! Migrated from `packages/shared/src/files/file-transfer-resume.ts`.
@@ -6,6 +7,7 @@
 //! remain in TS; proof acceptance, download chunk gate, completion validation,
 //! resume-event selection, progress and parent-path policy live here.
 
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic};
@@ -278,13 +280,11 @@ fn chip_classify_accept_proof(_: &FileTransferResumeColdPolicy, input: AcceptDow
 fn chip_decide_accept_proof(cold: &FileTransferResumeColdPolicy, facts: AcceptProofFacts) -> Result<AcceptDownloadProofOutcome, String> {
     Ok(accept_proof_value(cold, &facts.0))
 }
-#[compile_chips(typed)]
-pub fn file_transfer_resume_accept_proof_chips() -> impl CompositeChip<FileTransferResumeColdPolicy, AcceptDownloadProofRequest, AcceptDownloadProofOutcome> {
-    StaticChain::bind_chips("file_transfer_resume.accept_proof", "accept_download_proof_request", "accept_download_proof_outcome", [
-        Chip::new("classify_accept_proof", "accept_download_proof_request", "accept_proof_facts", Effect::Pure, chip_classify_accept_proof),
-        Chip::new("decide_accept_proof", "accept_proof_facts", "accept_download_proof_outcome", Effect::Pure, chip_decide_accept_proof),
-    ])
-}
+zterm_chips_linear!(
+    pub file_transfer_resume_accept_proof_chips, CompositeChip<FileTransferResumeColdPolicy, AcceptDownloadProofRequest, AcceptDownloadProofOutcome>,
+    "file_transfer_resume.accept_proof", "accept_download_proof_request", "accept_proof_facts", "accept_download_proof_outcome",
+    ("classify_accept_proof", chip_classify_accept_proof), ("decide_accept_proof", chip_decide_accept_proof),
+);
 
 #[derive(Debug, Clone)]
 struct ValidateCompleteFacts(ValidateDownloadCompleteRequest);
@@ -292,13 +292,11 @@ fn chip_classify_validate_complete(_: &FileTransferResumeColdPolicy, input: Vali
 fn chip_decide_validate_complete(_: &FileTransferResumeColdPolicy, facts: ValidateCompleteFacts) -> Result<ValidateDownloadCompleteOutcome, String> {
     Ok(ValidateDownloadCompleteOutcome { valid: validate_complete_value(&facts.0) })
 }
-#[compile_chips(typed)]
-pub fn file_transfer_resume_validate_complete_chips() -> impl CompositeChip<FileTransferResumeColdPolicy, ValidateDownloadCompleteRequest, ValidateDownloadCompleteOutcome> {
-    StaticChain::bind_chips("file_transfer_resume.validate_complete", "validate_download_complete_request", "validate_download_complete_outcome", [
-        Chip::new("classify_validate_complete", "validate_download_complete_request", "validate_complete_facts", Effect::Pure, chip_classify_validate_complete),
-        Chip::new("decide_validate_complete", "validate_complete_facts", "validate_download_complete_outcome", Effect::Pure, chip_decide_validate_complete),
-    ])
-}
+zterm_chips_linear!(
+    pub file_transfer_resume_validate_complete_chips, CompositeChip<FileTransferResumeColdPolicy, ValidateDownloadCompleteRequest, ValidateDownloadCompleteOutcome>,
+    "file_transfer_resume.validate_complete", "validate_download_complete_request", "validate_complete_facts", "validate_download_complete_outcome",
+    ("classify_validate_complete", chip_classify_validate_complete), ("decide_validate_complete", chip_decide_validate_complete),
+);
 
 #[derive(Debug, Clone)]
 struct DownloadChunkGateFacts(DownloadChunkGateRequest);
@@ -306,13 +304,11 @@ fn chip_classify_download_chunk_gate(_: &FileTransferResumeColdPolicy, input: Do
 fn chip_decide_download_chunk_gate(_: &FileTransferResumeColdPolicy, facts: DownloadChunkGateFacts) -> Result<DownloadChunkGateOutcome, String> {
     Ok(download_chunk_gate_value(&facts.0))
 }
-#[compile_chips(typed)]
-pub fn file_transfer_resume_download_chunk_gate_chips() -> impl CompositeChip<FileTransferResumeColdPolicy, DownloadChunkGateRequest, DownloadChunkGateOutcome> {
-    StaticChain::bind_chips("file_transfer_resume.download_chunk_gate", "download_chunk_gate_request", "download_chunk_gate_outcome", [
-        Chip::new("classify_download_chunk_gate", "download_chunk_gate_request", "download_chunk_gate_facts", Effect::Pure, chip_classify_download_chunk_gate),
-        Chip::new("decide_download_chunk_gate", "download_chunk_gate_facts", "download_chunk_gate_outcome", Effect::Pure, chip_decide_download_chunk_gate),
-    ])
-}
+zterm_chips_linear!(
+    pub file_transfer_resume_download_chunk_gate_chips, CompositeChip<FileTransferResumeColdPolicy, DownloadChunkGateRequest, DownloadChunkGateOutcome>,
+    "file_transfer_resume.download_chunk_gate", "download_chunk_gate_request", "download_chunk_gate_facts", "download_chunk_gate_outcome",
+    ("classify_download_chunk_gate", chip_classify_download_chunk_gate), ("decide_download_chunk_gate", chip_decide_download_chunk_gate),
+);
 
 #[derive(Debug, Clone)]
 struct SelectResumeEventFacts(SelectResumeEventRequest);
@@ -320,13 +316,11 @@ fn chip_classify_select_resume_event(_: &FileTransferResumeColdPolicy, input: Se
 fn chip_decide_select_resume_event(_: &FileTransferResumeColdPolicy, facts: SelectResumeEventFacts) -> Result<SelectResumeEventOutcome, String> {
     Ok(SelectResumeEventOutcome { event: select_resume_event_value(&facts.0.state) })
 }
-#[compile_chips(typed)]
-pub fn file_transfer_resume_select_resume_event_chips() -> impl CompositeChip<FileTransferResumeColdPolicy, SelectResumeEventRequest, SelectResumeEventOutcome> {
-    StaticChain::bind_chips("file_transfer_resume.select_resume_event", "select_resume_event_request", "select_resume_event_outcome", [
-        Chip::new("classify_select_resume_event", "select_resume_event_request", "select_resume_event_facts", Effect::Pure, chip_classify_select_resume_event),
-        Chip::new("decide_select_resume_event", "select_resume_event_facts", "select_resume_event_outcome", Effect::Pure, chip_decide_select_resume_event),
-    ])
-}
+zterm_chips_linear!(
+    pub file_transfer_resume_select_resume_event_chips, CompositeChip<FileTransferResumeColdPolicy, SelectResumeEventRequest, SelectResumeEventOutcome>,
+    "file_transfer_resume.select_resume_event", "select_resume_event_request", "select_resume_event_facts", "select_resume_event_outcome",
+    ("classify_select_resume_event", chip_classify_select_resume_event), ("decide_select_resume_event", chip_decide_select_resume_event),
+);
 
 #[derive(Debug, Clone)]
 struct ComputePercentFacts(ComputeTransferPercentRequest);
@@ -334,13 +328,11 @@ fn chip_classify_compute_percent(_: &FileTransferResumeColdPolicy, input: Comput
 fn chip_decide_compute_percent(_: &FileTransferResumeColdPolicy, facts: ComputePercentFacts) -> Result<ComputeTransferPercentOutcome, String> {
     Ok(ComputeTransferPercentOutcome { percent: compute_percent_value(&facts.0) })
 }
-#[compile_chips(typed)]
-pub fn file_transfer_resume_compute_percent_chips() -> impl CompositeChip<FileTransferResumeColdPolicy, ComputeTransferPercentRequest, ComputeTransferPercentOutcome> {
-    StaticChain::bind_chips("file_transfer_resume.compute_percent", "compute_transfer_percent_request", "compute_transfer_percent_outcome", [
-        Chip::new("classify_compute_percent", "compute_transfer_percent_request", "compute_percent_facts", Effect::Pure, chip_classify_compute_percent),
-        Chip::new("decide_compute_percent", "compute_percent_facts", "compute_transfer_percent_outcome", Effect::Pure, chip_decide_compute_percent),
-    ])
-}
+zterm_chips_linear!(
+    pub file_transfer_resume_compute_percent_chips, CompositeChip<FileTransferResumeColdPolicy, ComputeTransferPercentRequest, ComputeTransferPercentOutcome>,
+    "file_transfer_resume.compute_percent", "compute_transfer_percent_request", "compute_percent_facts", "compute_transfer_percent_outcome",
+    ("classify_compute_percent", chip_classify_compute_percent), ("decide_compute_percent", chip_decide_compute_percent),
+);
 
 #[derive(Debug, Clone)]
 struct ResolveParentDirectoryFacts(ResolveParentDirectoryRequest);
@@ -348,13 +340,11 @@ fn chip_classify_resolve_parent_directory(_: &FileTransferResumeColdPolicy, inpu
 fn chip_decide_resolve_parent_directory(_: &FileTransferResumeColdPolicy, facts: ResolveParentDirectoryFacts) -> Result<ResolveParentDirectoryOutcome, String> {
     Ok(ResolveParentDirectoryOutcome { path: resolve_parent_directory_value(&facts.0.dir_path) })
 }
-#[compile_chips(typed)]
-pub fn file_transfer_resume_resolve_parent_directory_chips() -> impl CompositeChip<FileTransferResumeColdPolicy, ResolveParentDirectoryRequest, ResolveParentDirectoryOutcome> {
-    StaticChain::bind_chips("file_transfer_resume.resolve_parent_directory", "resolve_parent_directory_request", "resolve_parent_directory_outcome", [
-        Chip::new("classify_resolve_parent_directory", "resolve_parent_directory_request", "resolve_parent_directory_facts", Effect::Pure, chip_classify_resolve_parent_directory),
-        Chip::new("decide_resolve_parent_directory", "resolve_parent_directory_facts", "resolve_parent_directory_outcome", Effect::Pure, chip_decide_resolve_parent_directory),
-    ])
-}
+zterm_chips_linear!(
+    pub file_transfer_resume_resolve_parent_directory_chips, CompositeChip<FileTransferResumeColdPolicy, ResolveParentDirectoryRequest, ResolveParentDirectoryOutcome>,
+    "file_transfer_resume.resolve_parent_directory", "resolve_parent_directory_request", "resolve_parent_directory_facts", "resolve_parent_directory_outcome",
+    ("classify_resolve_parent_directory", chip_classify_resolve_parent_directory), ("decide_resolve_parent_directory", chip_decide_resolve_parent_directory),
+);
 
 #[cfg(test)]
 mod tests {

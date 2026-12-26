@@ -47,13 +47,11 @@ return (tab.kind === 'empty') ? (() => { return null; })() : (tab.kind === 'remo
 const rawTitle = (tab.remoteStreamSlot?.title || tab.title || '').trim();
 const targetId = tab.remoteStreamTargetId?.trim() || '';
 const isDisplayTarget = resolveMacRemoteStreamSourceKind(tab) === 'fullscreen';
-return (isDisplayTarget) ? (() => {
-      return {
+return (isDisplayTarget) ? (() => ({
         kind: 'display',
         displayName: rawTitle || '显示器',
         ...(targetId ? { targetId } : {}),
-      };
-    })() : (() => {
+      }))() : (() => {
 const splitParts = rawTitle.split(' · ');
 const appName = (
       tab.remoteStreamAppName?.trim()
@@ -113,22 +111,18 @@ function materializeSyncedSplitTree(
 ): SplitTreeNode<MacWorkbenchTab> | null {
 return (node.type === 'leaf') ? (() => {
 const pane = paneByItemId.get(node.itemId);
-return (!pane) ? (() => { return null; })() : (() => {
-return { id: `leaf-${pane.id}`, type: 'leaf', pane };
-})();
+return (!pane) ? (() => { return null; })() : (() => ({ id: `leaf-${pane.id}`, type: 'leaf', pane }))();
 })() : (() => {
 const first = materializeSyncedSplitTree(node.first, paneByItemId, `${keyPrefix}l`);
 const second = materializeSyncedSplitTree(node.second, paneByItemId, `${keyPrefix}r`);
-return (!first || !second) ? (() => { return null; })() : (() => {
-return {
+return (!first || !second) ? (() => { return null; })() : (() => ({
     id: `${keyPrefix}-${node.direction}`,
     type: 'split',
     direction: node.direction,
     ratio: Math.max(0.15, Math.min(0.85, node.ratio)),
     first,
     second,
-  };
-})();
+  }))();
 })();
 }
 
@@ -188,14 +182,12 @@ profile.appTabs.forEach((appTab) => {
 });
 return (items.length === 0) ? (() => {
     throw new Error('当前布局没有可同步的连接或窗口');
-  })() : (() => {
-return {
+  })() : (() => ({
     name: profile.name.trim(),
     primaryItemId: primaryItemId || items[0]!.id,
     items,
     windows,
-  };
-})();
+  }))();
 })();
 }
 

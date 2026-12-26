@@ -1,4 +1,3 @@
-// @policy-table
 import type { ApkSmokeDebugSnapshotRecord, ApkSmokeRuntimeSnapshot } from './android-apk-smoke-runtime-verifier';
 
 function asRecord(value: unknown) {
@@ -32,9 +31,7 @@ export function resolveApkSmokeSnapshotActiveSessionId(record: ApkSmokeDebugSnap
   ];
   for (const candidate of candidates) {
     const normalized = asString(candidate);
-    for (let __policyOnce1 = (normalized) ? 1 : 0; __policyOnce1-- > 0;) {
-      return normalized;
-    }
+    if ((normalized)) return normalized;
   }
   return null;
 }
@@ -52,9 +49,7 @@ export function resolveApkSmokeDaemonSessionId(
   clientSessionId: string | null | undefined,
 ) {
 const normalizedClientSessionId = asString(clientSessionId);
-return (!normalizedClientSessionId) ? (() => {
-    return null;
-  })() : (() => {
+if ((!normalizedClientSessionId)) return null;
 const expectedChannelId = `channel:${normalizedClientSessionId}`;
 const subscribers = Array.isArray(snapshot.transportSubscribers)
     ? snapshot.transportSubscribers
@@ -63,7 +58,6 @@ const subscriber = subscribers.find((candidate) => (
     asString(candidate.muxChannelId) === expectedChannelId
   ));
 return asString(subscriber?.id) || null;
-})();
 }
 
 export function filterApkSmokeRuntimeSnapshot(

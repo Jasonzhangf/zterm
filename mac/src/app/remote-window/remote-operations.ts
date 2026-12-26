@@ -1,4 +1,3 @@
-// @policy-table
 import type {
   RemoteWindowBrowserUserAgent,
   RemoteWindowInputEventPayload,
@@ -76,9 +75,9 @@ export function dispatchRemoteInputOp(options: {
       ? options.channels.continuous
       : options.channels?.reliable)
     : options.channels?.reliable;
-  for (let __policyOnce1 = (preferredChannel
+  if ((preferredChannel
     && preferredChannel.readyState === 'open'
-    && (typeof preferredChannel.bufferedAmount !== 'number' || preferredChannel.bufferedAmount < DATA_CHANNEL_BUFFERED_LIMIT_BYTES)) ? 1 : 0; __policyOnce1-- > 0;) {
+    && (typeof preferredChannel.bufferedAmount !== 'number' || preferredChannel.bufferedAmount < DATA_CHANNEL_BUFFERED_LIMIT_BYTES))) {
     try {
       preferredChannel!.send(JSON.stringify(payload));
       return true;
@@ -105,18 +104,14 @@ export function dispatchBrowserUserAgentOp(options: {
   userAgent: RemoteWindowBrowserUserAgent;
   requestId: string;
 }): boolean {
-return (options.target.videoTarget.kind !== 'app-window') ? (() => {
-    return false;
-  })() : (() => {
-return options.transport.sendRawJson({
+return (options.target.videoTarget.kind !== 'app-window') ? (false) : (options.transport.sendRawJson({
     type: 'remote-window-browser-user-agent-request',
     payload: {
       requestId: options.requestId,
       target: options.target,
       userAgent: options.userAgent,
     },
-  });
-})();
+  }));
 }
 
 export function dispatchClipboardSetTextOp(transport: RemoteOperationTransport, text: string): boolean {

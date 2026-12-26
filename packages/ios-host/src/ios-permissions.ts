@@ -29,15 +29,11 @@ function isPermissionState(value: unknown): value is IosPermissionState {
 }
 
 export function validatePermissionKind(kind: unknown): IosPermissionKind {
-return (!isPermissionKind(kind)) ? (() => { throw new TypeError(`invalid permission kind: ${String(kind)}`); })() : (() => {
-return kind;
-})();
+return (!isPermissionKind(kind)) ? (() => { throw new TypeError(`invalid permission kind: ${String(kind)}`); })() : (() => kind)();
 }
 
 export function validatePermissionState(state: unknown): IosPermissionState {
-return (!isPermissionState(state)) ? (() => { throw new TypeError(`invalid permission state: ${String(state)}`); })() : (() => {
-return state;
-})();
+return (!isPermissionState(state)) ? (() => { throw new TypeError(`invalid permission state: ${String(state)}`); })() : (() => state)();
 }
 
 /** Projects a native permission state to a typed permission status. */

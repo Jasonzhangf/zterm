@@ -1,4 +1,3 @@
-// @policy-table
 /**
  * Session heartbeat store (T2a refs 收敛).
  *
@@ -59,10 +58,10 @@ export function createSessionHeartbeatStore(): SessionHeartbeatStore {
 
   const clearPingInterval = (heartbeatKey: string) => {
     const timer = pingIntervals.get(heartbeatKey);
-    ((timer) ? (() => {
+        if ((timer)) {
       clearInterval(timer);
       pingIntervals.delete(heartbeatKey);
-    })() : undefined);
+    }
   };
 
   return {
@@ -72,9 +71,7 @@ export function createSessionHeartbeatStore(): SessionHeartbeatStore {
     readPingInterval: (heartbeatKey) => pingIntervals.get(heartbeatKey) ?? null,
     clearPingInterval,
     clearAllPingIntervals: () => {
-      for (const timer of pingIntervals.values()) {
-        clearInterval(timer);
-      }
+      for (const timer of pingIntervals.values()) clearInterval(timer);
       pingIntervals.clear();
     },
     pingIntervalKeys: () => Array.from(pingIntervals.keys()),

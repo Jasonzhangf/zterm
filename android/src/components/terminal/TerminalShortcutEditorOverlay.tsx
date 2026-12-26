@@ -1,4 +1,3 @@
-// @policy-table
 import type { TerminalShortcutAction } from "../../lib/types";
 import { AmbientButton, AmbientInput, AmbientTextarea } from "../ambient";
 import {
@@ -69,7 +68,7 @@ const {
     onShortcutActionsChange,
     onClose,
   });
-return (!open) ? (() => { return null; })() : (() => {
+if ((!open)) return null;
 const remoteWindowMode = false;
 const shortcutEditorOpen = true;
 return (
@@ -769,5 +768,4 @@ return (
       )}
     </>
   );
-})();
 }

@@ -7,6 +7,7 @@
 //! replaced by shell-free boolean composition and the shared
 //! `pipeline_runtime::operators` base operator library.
 
+include!("generated/file_hub_policy_tables.rs");
 use pipeline_runtime::operators::{logic, lut};
 use std::path::{Component, Path, PathBuf};
 
@@ -220,49 +221,6 @@ struct FileHubBackendSelectionRule {
     choice: FileHubBackendChoice,
 }
 
-// @table:decisions id=daemon_lite.file_hub_backend_selection_rules object=FileHubItem module=daemon_lite
-const FILE_HUB_BACKEND_SELECTION_RULES: &[FileHubBackendSelectionRule] = &[
-    FileHubBackendSelectionRule {
-        has_explicit_mount_override: Some(true),
-        is_local_storage_node: None,
-        has_accessible_local_mount: None,
-        local_only: None,
-        has_remote_storage_peer: None,
-        choice: FileHubBackendChoice::ExplicitMountOverride,
-    },
-    FileHubBackendSelectionRule {
-        has_explicit_mount_override: None,
-        is_local_storage_node: Some(true),
-        has_accessible_local_mount: None,
-        local_only: None,
-        has_remote_storage_peer: None,
-        choice: FileHubBackendChoice::LocalStorageNode,
-    },
-    FileHubBackendSelectionRule {
-        has_explicit_mount_override: None,
-        is_local_storage_node: None,
-        has_accessible_local_mount: Some(true),
-        local_only: None,
-        has_remote_storage_peer: None,
-        choice: FileHubBackendChoice::LocalMount,
-    },
-    FileHubBackendSelectionRule {
-        has_explicit_mount_override: None,
-        is_local_storage_node: None,
-        has_accessible_local_mount: None,
-        local_only: Some(false),
-        has_remote_storage_peer: Some(true),
-        choice: FileHubBackendChoice::RemoteStoragePeer,
-    },
-    FileHubBackendSelectionRule {
-        has_explicit_mount_override: None,
-        is_local_storage_node: None,
-        has_accessible_local_mount: None,
-        local_only: None,
-        has_remote_storage_peer: None,
-        choice: FileHubBackendChoice::Unconfigured,
-    },
-];
 
 pub fn select_file_hub_backend_choice(
     has_explicit_mount_override: bool,
@@ -304,44 +262,6 @@ struct FileHubUploadModeRule {
     mode: FileHubUploadMode,
 }
 
-// @table:decisions id=daemon_lite.file_hub_upload_mode_rules object=FileHubItem module=daemon_lite
-const FILE_HUB_UPLOAD_MODE_RULES: &[FileHubUploadModeRule] = &[
-    FileHubUploadModeRule {
-        is_json: true,
-        has_file_path: Some(true),
-        has_base64: None,
-        is_chunked: None,
-        mode: FileHubUploadMode::LocalPathCopy,
-    },
-    FileHubUploadModeRule {
-        is_json: true,
-        has_file_path: Some(false),
-        has_base64: Some(true),
-        is_chunked: None,
-        mode: FileHubUploadMode::InlineBase64,
-    },
-    FileHubUploadModeRule {
-        is_json: true,
-        has_file_path: Some(false),
-        has_base64: Some(false),
-        is_chunked: None,
-        mode: FileHubUploadMode::InvalidMissingPayload,
-    },
-    FileHubUploadModeRule {
-        is_json: false,
-        has_file_path: None,
-        has_base64: None,
-        is_chunked: Some(true),
-        mode: FileHubUploadMode::RawStreamChunked,
-    },
-    FileHubUploadModeRule {
-        is_json: false,
-        has_file_path: None,
-        has_base64: None,
-        is_chunked: Some(false),
-        mode: FileHubUploadMode::RawStreamSingle,
-    },
-];
 
 pub fn select_file_hub_upload_mode(
     is_json: bool,

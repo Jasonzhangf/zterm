@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { cleanup, fireEvent, render, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MacPaneWorkbench } from './MacPaneWorkbench';
+import { MacPaneWorkbench, resolveMacSmallAppPanelStyle } from './MacPaneWorkbench';
 import { createMacRuntimeRegistry } from './runtime/MacRuntimeRegistry';
 import { createInitialWorkbenchState, createWebTab, setPaneContentTab, splitPaneInDirection, type MacWorkbenchState } from './workbench';
 
@@ -148,5 +148,89 @@ describe('Mac public workbench shared stage consumer', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(setFullScreen).toHaveBeenLastCalledWith(false);
     expect(latestProps()?.zoomedPaneId).toBeNull();
+  });
+
+  it('reveals top + add-window bar on pinch-in and opens 3-question flow for docked and floating adds', () => {
+    const hostA = {
+      id: 'h-a',
+      createdAt: 1,
+      name: 'Mac Studio',
+      bridgeHost: '192.168.0.10',
+      bridgePort: 3333,
+      sessionName: 'main',
+      authType: 'token' as const,
+      hostPlatform: 'darwin',
+      tags: ['online'],
+      pinned: false,
+    };
+    const onSplitAndBind = vi.fn();
+    const onOpenFloating = vi.fn();
+    const initial = createInitialWorkbenchState();
+    const firstPaneId = initial.workspace.panes[0]!.id;
+    const Wrapped = () => {
+      const [state, setState] = useState(initial);
+      const [registry] = useState(() => createMacRuntimeRegistry());
+      return (
+        <MacPaneWorkbench
+          workbench={state}
+          setWorkbench={setState}
+          hosts={[hostA]}
+          platform="desktop"
+          splitVisible={false}
+          runtimeRegistry={registry}
+          bridgeSettings={{ defaultBridgePort: 3333, relayServerUrl: '', relayToken: '' } as any}
+          onSplitAndBindPaneHost={onSplitAndBind}
+          onOpenHostInFloatingWindow={onOpenFloating}
+        />
+      );
+    };
+    const view = render(<Wrapped />);
+    const surface = view.getByTestId('mac-pane-workbench-surface');
+    expect(view.queryByTestId('mac-stage-pinch-add-bar')).toBeNull();
+
+    fireEvent.wheel(surface, { ctrlKey: true, deltaY: 30 });
+    expect(view.getByTestId('mac-stage-pinch-add-bar')).toBeTruthy();
+    expect(view.getByTestId('mac-stage-layout-mode-pill').textContent).toContain('单窗口');
+
+    // Add docked window -> calls onSplitAndBindPaneHost without removing first pane.
+    fireEvent.click(view.getByTestId('mac-stage-pinch-add-button'));
+    expect(view.getByTestId('mac-add-window-popover')).toBeTruthy();
+    fireEvent.click(view.getByTestId('mac-add-window-target-app'));
+    expect(onSplitAndBind).toHaveBeenCalledWith(firstPaneId, hostA, 'stream:standalone');
+
+    // Re-open, toggle floating ON -> calls onOpenHostInFloatingWindow.
+    fireEvent.click(view.getByTestId('mac-stage-pinch-add-button'));
+    fireEvent.click(view.getByTestId('mac-add-window-floating-toggle'));
+    fireEvent.click(view.getByTestId('mac-add-window-target-app'));
+    expect(onOpenFloating).toHaveBeenCalledWith(hostA, 'stream:standalone');
+
+    // Bar stays open until user clicks Done (supports repeated adds).
+    expect(view.getByTestId('mac-stage-pinch-add-bar')).toBeTruthy();
+    fireEvent.click(view.getByTestId('mac-stage-pinch-add-done'));
+    expect(view.queryByTestId('mac-stage-pinch-add-bar')).toBeNull();
+  });
+
+  it('caps small app pane container to natural logical dimensions when isSmallAppTarget and actual mode', () => {
+    expect(resolveMacSmallAppPanelStyle(
+      { width: 480, height: 640, isSmallAppTarget: true, appScaleMode: 'actual' },
+      { paneFullscreen: false, isFloatingWindow: false },
+    )).toEqual({
+      width: 'min(100%, 480px)',
+      height: 'min(100%, 676px)',
+      maxWidth: 480,
+      maxHeight: 676,
+    });
+    expect(resolveMacSmallAppPanelStyle(
+      { width: 480, height: 640, isSmallAppTarget: true, appScaleMode: 'fit' },
+      { paneFullscreen: false, isFloatingWindow: false },
+    )).toBeNull();
+    expect(resolveMacSmallAppPanelStyle(
+      { width: 480, height: 640, isSmallAppTarget: true, appScaleMode: 'actual' },
+      { paneFullscreen: true, isFloatingWindow: false },
+    )).toBeNull();
+    expect(resolveMacSmallAppPanelStyle(
+      { width: 1920, height: 1080, isSmallAppTarget: false, appScaleMode: 'actual' },
+      { paneFullscreen: false, isFloatingWindow: false },
+    )).toBeNull();
   });
 });

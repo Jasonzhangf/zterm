@@ -2,6 +2,7 @@
 //! Pure policy circuit for remote Computer Use admission, 30-minute human mouse/keyboard
 //! idle detection, write-gate lease epoch verification, and approval outcome mapping.
 
+include!("generated/computer_use_policy_tables.rs");
 use pipeline_runtime::operators::{cmp, mux};
 
 pub const DEFAULT_HUMAN_IDLE_THRESHOLD_SECS: u64 = 1800;
@@ -57,83 +58,7 @@ pub struct CuWriteGateRow {
     pub allowed: bool,
 }
 
-// @table:decisions id=computer_use_policy.computer_use_admission_table object=ComputerUsePolicy module=computer_use_policy
-// Indexed by `(host_enabled << 4) | (is_control << 3) | (human_active << 2) | unattended_policy_code`.
-pub const COMPUTER_USE_ADMISSION_TABLE: [CuAdmissionRow; 32] = [
-    // 0b00000..0b01111: host_enabled == 0 -> always Deny
-    CuAdmissionRow { decision: CuAdmissionDecision::Deny },
-    CuAdmissionRow { decision: CuAdmissionDecision::Deny },
-    CuAdmissionRow { decision: CuAdmissionDecision::Deny },
-    CuAdmissionRow { decision: CuAdmissionDecision::Deny },
-    CuAdmissionRow { decision: CuAdmissionDecision::Deny },
-    CuAdmissionRow { decision: CuAdmissionDecision::Deny },
-    CuAdmissionRow { decision: CuAdmissionDecision::Deny },
-    CuAdmissionRow { decision: CuAdmissionDecision::Deny },
-    CuAdmissionRow { decision: CuAdmissionDecision::Deny },
-    CuAdmissionRow { decision: CuAdmissionDecision::Deny },
-    CuAdmissionRow { decision: CuAdmissionDecision::Deny },
-    CuAdmissionRow { decision: CuAdmissionDecision::Deny },
-    CuAdmissionRow { decision: CuAdmissionDecision::Deny },
-    CuAdmissionRow { decision: CuAdmissionDecision::Deny },
-    CuAdmissionRow { decision: CuAdmissionDecision::Deny },
-    CuAdmissionRow { decision: CuAdmissionDecision::Deny },
-    // 0b10000..0b10111: host_enabled == 1, mode == ReadOnly -> non-intrusive observation without popup
-    CuAdmissionRow { decision: CuAdmissionDecision::AllowReadOnly },
-    CuAdmissionRow { decision: CuAdmissionDecision::AllowReadOnly },
-    CuAdmissionRow { decision: CuAdmissionDecision::AllowReadOnly },
-    CuAdmissionRow { decision: CuAdmissionDecision::AllowReadOnly },
-    CuAdmissionRow { decision: CuAdmissionDecision::AllowReadOnly },
-    CuAdmissionRow { decision: CuAdmissionDecision::AllowReadOnly },
-    CuAdmissionRow { decision: CuAdmissionDecision::AllowReadOnly },
-    CuAdmissionRow { decision: CuAdmissionDecision::AllowReadOnly },
-    // 0b11000..0b11011: host_enabled == 1, mode == Control, human_active == 0 (idle >= 30m)
-    CuAdmissionRow { decision: CuAdmissionDecision::AllowSilent },
-    CuAdmissionRow { decision: CuAdmissionDecision::AllowReadOnly },
-    CuAdmissionRow { decision: CuAdmissionDecision::PromptUser },
-    CuAdmissionRow { decision: CuAdmissionDecision::Deny },
-    // 0b11100..0b11111: host_enabled == 1, mode == Control, human_active == 1 (used within 30m)
-    CuAdmissionRow { decision: CuAdmissionDecision::PromptUser },
-    CuAdmissionRow { decision: CuAdmissionDecision::PromptUser },
-    CuAdmissionRow { decision: CuAdmissionDecision::PromptUser },
-    CuAdmissionRow { decision: CuAdmissionDecision::PromptUser },
-];
 
-// @table:decisions id=computer_use_policy.computer_use_write_gate_table object=ComputerUsePolicy module=computer_use_policy
-// Indexed by `(is_agent_controlled << 4) | (is_control_mode << 3) | (lease_id_matches << 2) | (epoch_matches << 1) | not_expired`.
-pub const COMPUTER_USE_WRITE_GATE_TABLE: [CuWriteGateRow; 32] = [
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: false },
-    CuWriteGateRow { allowed: true },
-];
 
 pub const COMPUTER_USE_APPROVAL_OUTCOME_TABLE: [CuApprovalOutcome; 4] = [
     CuApprovalOutcome::Deny,

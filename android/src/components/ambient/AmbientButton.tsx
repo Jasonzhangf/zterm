@@ -1,4 +1,3 @@
-// @policy-table
 import {
   forwardRef,
   useState,
@@ -341,12 +340,8 @@ export const AmbientButton = forwardRef<HTMLButtonElement, AmbientButtonProps>(
     const flatMaterial = hasFlatMaterial(variant, style);
     const [pressed, setPressed] = useState(false);
     const geometryOverride: CSSProperties = {};
-    ((style?.width !== undefined && style?.minWidth === undefined) ? (() => {
-      geometryOverride.minWidth = 0;
-    })() : undefined);
-    ((style?.height !== undefined && style?.minHeight === undefined) ? (() => {
-      geometryOverride.minHeight = 0;
-    })() : undefined);
+        if ((style?.width !== undefined && style?.minWidth === undefined)) geometryOverride.minWidth = 0;
+        if ((style?.height !== undefined && style?.minHeight === undefined)) geometryOverride.minHeight = 0;
     return (
       <button
         ref={ref}
@@ -357,24 +352,20 @@ export const AmbientButton = forwardRef<HTMLButtonElement, AmbientButtonProps>(
         data-amb-pressed={pressed && !flatMaterial ? 'true' : undefined}
         className={variant === 'quickbar' ? ['stream-action', className].filter(Boolean).join(' ') : ambientClass}
         onPointerDown={(event: PointerEvent<HTMLButtonElement>) => {
-          ((!disabled && !flatMaterial) ? (() => {
+                    if ((!disabled && !flatMaterial)) {
             setPressed(true);
             event.currentTarget.setPointerCapture?.(event.pointerId);
-          })() : undefined);
+          }
           onPointerDown?.(event);
         }}
         onPointerUp={(event: PointerEvent<HTMLButtonElement>) => {
           setPressed(false);
-          ((event.currentTarget.hasPointerCapture?.(event.pointerId)) ? (() => {
-            event.currentTarget.releasePointerCapture?.(event.pointerId);
-          })() : undefined);
+                    if ((event.currentTarget.hasPointerCapture?.(event.pointerId))) event.currentTarget.releasePointerCapture?.(event.pointerId);
           onPointerUp?.(event);
         }}
         onPointerCancel={(event: PointerEvent<HTMLButtonElement>) => {
           setPressed(false);
-          ((event.currentTarget.hasPointerCapture?.(event.pointerId)) ? (() => {
-            event.currentTarget.releasePointerCapture?.(event.pointerId);
-          })() : undefined);
+                    if ((event.currentTarget.hasPointerCapture?.(event.pointerId))) event.currentTarget.releasePointerCapture?.(event.pointerId);
           onPointerCancel?.(event);
         }}
         onLostPointerCapture={() => setPressed(false)}

@@ -1,4 +1,3 @@
-// @policy-table
 export interface TerminalShortcutToken {
   label: string;
   sequence: string;
@@ -28,11 +27,7 @@ const SHIFT_ARROW_SHORTCUT_TOKENS: Record<string, Pick<TerminalShortcutToken, 'l
 export function encodeCtrlShortcutKey(letter: string) {
 const upper = letter.toUpperCase();
 const code = upper.charCodeAt(0);
-return (code < 65 || code > 90) ? (() => {
-    return '';
-  })() : (() => {
-return String.fromCharCode(code - 64);
-})();
+return (code < 65 || code > 90) ? ('') : (String.fromCharCode(code - 64));
 }
 
 export function isTerminalShortcutModifierToken(token: TerminalShortcutToken) {
@@ -40,11 +35,7 @@ export function isTerminalShortcutModifierToken(token: TerminalShortcutToken) {
 }
 
 export function formatTerminalShortcutKeyLabel(token: TerminalShortcutToken) {
-return (token.sequence.length === 1 && /^[a-z]$/i.test(token.sequence)) ? (() => {
-    return token.label.length === 1 ? token.label.toUpperCase() : token.label;
-  })() : (() => {
-return token.label;
-})();
+return (token.sequence.length === 1 && /^[a-z]$/i.test(token.sequence)) ? (token.label.length === 1 ? token.label.toUpperCase() : token.label) : (token.label);
 }
 
 function formatTerminalShortcutPreview(modifiers: string[], keyToken: TerminalShortcutToken) {
@@ -54,20 +45,10 @@ function formatTerminalShortcutPreview(modifiers: string[], keyToken: TerminalSh
 }
 
 function resolveShiftModifiedShortcutSequence(keyToken: TerminalShortcutToken) {
-return (keyToken.sequence === '\t' || keyToken.label === 'Tab') ? (() => {
-    return '\x1b[Z';
-  })() : (keyToken.sequence === '\r' || keyToken.label === 'Return' || keyToken.label === 'Enter') ? (() => {
-    return '\n';
-  })() : (() => {
+if ((keyToken.sequence === '\t' || keyToken.label === 'Tab')) return '\x1b[Z';
+if ((keyToken.sequence === '\r' || keyToken.label === 'Return' || keyToken.label === 'Enter')) return '\n';
 const shiftedArrowSequence = SHIFT_ARROW_SHORTCUT_SEQUENCES[keyToken.sequence];
-return (shiftedArrowSequence) ? (() => {
-    return shiftedArrowSequence;
-  })() : (keyToken.sequence.length === 1 && /^[a-z]$/i.test(keyToken.sequence)) ? (() => {
-    return keyToken.sequence.toUpperCase();
-  })() : (() => {
-return '';
-})();
-})();
+return (shiftedArrowSequence) ? (shiftedArrowSequence) : (keyToken.sequence.length === 1 && /^[a-z]$/i.test(keyToken.sequence)) ? (keyToken.sequence.toUpperCase()) : ('');
 }
 
 function resolveModifiedShortcutSequence(
@@ -79,95 +60,77 @@ const hasShift = modifiers.includes('Shift');
 const hasCommand = modifiers.includes('Command');
 const hasOption = modifiers.includes('Option');
 const preview = formatTerminalShortcutPreview(modifiers, keyToken);
-return (hasOption) ? (() => {
-    return {
+if ((hasOption)) return {
       sequence: '',
       preview,
       error: 'Option 组合暂未接入终端编码',
     };
-  })() : (hasCommand && (keyToken.label === 'Cmd+V' || keyToken.label === 'Paste')) ? (() => {
-    return {
+if ((hasCommand && (keyToken.label === 'Cmd+V' || keyToken.label === 'Paste'))) return {
       sequence: '\x16',
       preview: 'Command + V',
       error: '',
     };
-  })() : (hasCommand && (keyToken.sequence === 'v' || keyToken.sequence === 'V')) ? (() => {
-    return {
+if ((hasCommand && (keyToken.sequence === 'v' || keyToken.sequence === 'V'))) return {
       sequence: '\x16',
       preview,
       error: '',
     };
-  })() : (hasCtrl) ? (() => {
-return (keyToken.sequence.length === 1) ? (() => {
+if ((hasCtrl)) {
+if ((keyToken.sequence.length === 1)) {
 const encoded = encodeCtrlShortcutKey(keyToken.sequence);
-return (!encoded) ? (() => {
-        return {
+return (!encoded) ? ({
           sequence: '',
           preview,
           error: 'Ctrl 当前只支持字母键',
-        };
-      })() : (() => {
-return {
+        }) : ({
         sequence: encoded,
         preview,
         error: '',
-      };
-})();
-})() : (() => {
+      });
+}
 return {
       sequence: '',
       preview,
       error: 'Ctrl 当前只支持字母键',
     };
-})();
-})() : (hasShift) ? (() => {
+}
+if ((hasShift)) {
 const shiftedSequence = resolveShiftModifiedShortcutSequence(keyToken);
-return (shiftedSequence) ? (() => {
-      return {
+return (shiftedSequence) ? ({
         sequence: shiftedSequence,
         preview,
         error: '',
-      };
-    })() : (() => {
-return {
+      }) : ({
       sequence: '',
       preview,
       error: 'Shift 当前只支持字母/Enter/Tab/方向键',
-    };
-})();
-})() : (() => {
+    });
+}
 return {
     sequence: keyToken.sequence,
     preview: keyToken.label,
     error: '',
   };
-})();
 }
 
 export function buildTerminalShortcutSequence(tokens: TerminalShortcutToken[]): BuiltTerminalShortcutSequence {
-return (tokens.length === 0) ? (() => {
-    return {
+if ((tokens.length === 0)) return {
       sequence: '',
       preview: '',
       error: '',
     };
-  })() : (() => {
 const sequenceParts: string[] = [];
 const previewParts: string[] = [];
 let pendingModifiers: string[] = [];
 __policyT1: for (const token of tokens) {
-    for (let __policyOnce1 = (isTerminalShortcutModifierToken(token)) ? 1 : 0; __policyOnce1-- > 0;) {
-      ((!pendingModifiers.includes(token.label)) ? (() => {
-        pendingModifiers = [...pendingModifiers, token.label];
-      })() : undefined);
+    if ((isTerminalShortcutModifierToken(token))) {
+            if ((!pendingModifiers.includes(token.label))) pendingModifiers = [...pendingModifiers, token.label];
       continue __policyT1;
     }
 
-    for (let __policyOnce2 = (pendingModifiers.length > 0) ? 1 : 0; __policyOnce2-- > 0;) {
+    if ((pendingModifiers.length > 0)) {
       const built = resolveModifiedShortcutSequence(pendingModifiers, token);
-      for (let __policyOnce2 = (built.error || !built.sequence) ? 1 : 0; __policyOnce2-- > 0;) {
-        return built;
-      }
+      if ((built.error || !built.sequence)) return built;
       sequenceParts.push(built.sequence);
       previewParts.push(built.preview);
       pendingModifiers = [];
@@ -177,37 +140,26 @@ __policyT1: for (const token of tokens) {
     sequenceParts.push(token.sequence);
     previewParts.push(token.label);
   }
-return (pendingModifiers.length > 0) ? (() => {
-    return {
+return (pendingModifiers.length > 0) ? ({
       sequence: '',
       preview: pendingModifiers.join(' + '),
       error: '修饰键后需要选择一个目标按键',
-    };
-  })() : (() => {
-return {
+    }) : ({
     sequence: sequenceParts.join(''),
     preview: previewParts.join(' + '),
     error: '',
-  };
-})();
-})();
+  });
 }
 
 export function decodeCtrlShortcutTokens(sequence: string): TerminalShortcutToken[] | null {
-return (sequence.length !== 1) ? (() => {
-    return null;
-  })() : (() => {
+if ((sequence.length !== 1)) return null;
 const code = sequence.charCodeAt(0);
-return (code < 1 || code > 26) ? (() => {
-    return null;
-  })() : (() => {
+if ((code < 1 || code > 26)) return null;
 const letter = String.fromCharCode(code + 64);
 return [
     { label: 'Ctrl', sequence: '__CTRL__', kind: 'modifier' },
     { label: letter, sequence: letter.toLowerCase(), kind: 'text' },
   ];
-})();
-})();
 }
 
 export function buildTerminalShortcutTokensFromSequence(
@@ -217,24 +169,18 @@ export function buildTerminalShortcutTokensFromSequence(
 ): TerminalShortcutToken[] {
 const matchedPreset = presets.find((preset) => preset.sequence === sequence)
     || (sequence.length === 1 && label.startsWith('Ctrl+') ? { label, sequence } : null);
-return (matchedPreset) ? (() => {
-    return [{ label: matchedPreset.label, sequence: matchedPreset.sequence, kind: matchedPreset.kind }];
-  })() : (sequence in SHIFT_ARROW_SHORTCUT_TOKENS) ? (() => {
-    const shiftedToken = SHIFT_ARROW_SHORTCUT_TOKENS[sequence];
-    return [
-      { label: 'Shift', sequence: '__SHIFT__', kind: 'modifier' },
-      shiftedToken,
-    ];
-  })() : (() => {
+if ((matchedPreset)) return [{ label: matchedPreset.label, sequence: matchedPreset.sequence, kind: matchedPreset.kind }];
+if ((sequence in SHIFT_ARROW_SHORTCUT_TOKENS)) {
+const shiftedToken = SHIFT_ARROW_SHORTCUT_TOKENS[sequence];
+return [
+  { label: 'Shift', sequence: '__SHIFT__', kind: 'modifier' },
+  shiftedToken,
+];
+}
 const ctrlTokens = decodeCtrlShortcutTokens(sequence);
-return (ctrlTokens) ? (() => {
-    return ctrlTokens;
-  })() : (() => {
-return sequence
+return (ctrlTokens) ? (ctrlTokens) : (sequence
     ? [{ label: label || '已有序列', sequence }]
-    : [];
-})();
-})();
+    : []);
 }
 
 export function resolveTerminalShortcutLabel(manualLabel: string, preview: string, defaultLabel = '新按键') {

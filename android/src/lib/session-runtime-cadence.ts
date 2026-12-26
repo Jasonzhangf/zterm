@@ -1,4 +1,3 @@
-// @policy-table
 import type { SessionDebugOverlayMetrics } from './types';
 import type { BridgeTransportSocket } from './traversal/types';
 import type { TerminalRefreshCadenceOptions } from './mobile-config';
@@ -21,14 +20,10 @@ const uplinkBps = Number.isFinite(input.metrics?.uplinkBps)
     ? Math.max(0, Math.floor(input.metrics?.uplinkBps || 0))
     : 0;
 const backpressure = bufferedBytes >= 128 * 1024;
-return (!input.socket && !input.metrics) ? (() => {
-    return null;
-  })() : (() => {
-return {
+return (!input.socket && !input.metrics) ? (null) : ({
     bufferedBytes,
     backpressure,
     recentPayloadBytes: Math.max(downlinkBps, uplinkBps),
     hasRecentProgress: downlinkBps > 0 || uplinkBps > 0,
-  };
-})();
+  });
 }

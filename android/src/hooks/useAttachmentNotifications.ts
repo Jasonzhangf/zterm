@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useRef } from 'react';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { LocalNotifications } from '@capacitor/local-notifications';
@@ -19,7 +18,7 @@ function buildAttachmentNotificationBody(entry: AttachmentEntry): string {
 }
 
 async function writePreviewToCache(entry: AttachmentEntry): Promise<string | null> {
-return (!entry.previewUrl) ? (() => { return null; })() : (async () => {
+return (!entry.previewUrl) ? (null) : (async () => {
 try {
     const response = await fetch(entry.previewUrl!);
     const blob = await response.blob();
@@ -54,27 +53,29 @@ export function useAttachmentNotifications({
   useEffect(() => {
     const check = () => {
 const readAttachments = getPendingAttachmentsRef.current;
-return (typeof readAttachments !== 'function') ? (() => { return; })() : (() => {
+if ((typeof readAttachments !== 'function')) return undefined;
 __policyT1: for (const entry of readAttachments()) {
-        for (let __policyOnce1 = (entry.origin === 'history') ? 1 : 0; __policyOnce1-- > 0;) { continue __policyT1; }
-        for (let __policyOnce2 = (!entry.previewUrl
+        if ((entry.origin === 'history')) { continue __policyT1; }
+        if ((!entry.previewUrl
           || notifiedRef.current.has(entry.attachmentId)
           || failedRef.current.has(entry.attachmentId)
-          || inFlightRef.current.has(entry.attachmentId)) ? 1 : 0; __policyOnce2-- > 0;) { continue __policyT1; }
+          || inFlightRef.current.has(entry.attachmentId))) { continue __policyT1; }
         const snapshot = entry;
         inFlightRef.current.add(snapshot.attachmentId);
         void ensureNotificationPermission()
           .then(async (granted) => {
-return (!granted || notifiedRef.current.has(snapshot.attachmentId)) ? (() => {
-              ((!granted) ? (() => { failedRef.current.add(snapshot.attachmentId); })() : undefined);
-              return;
-            })() : (async () => {
+if ((!granted || notifiedRef.current.has(snapshot.attachmentId))) {
+if ((!granted)) failedRef.current.add(snapshot.attachmentId);
+return;
+}
+return (async () => {
 const isImage = snapshot.mimeType.toLowerCase().startsWith('image/');
 const iconUri = isImage ? await writePreviewToCache(snapshot) : null;
-return (isImage && snapshot.previewUrl && !iconUri) ? (() => {
-              failedRef.current.add(snapshot.attachmentId);
-              return;
-            })() : (async () => {
+if ((isImage && snapshot.previewUrl && !iconUri)) {
+failedRef.current.add(snapshot.attachmentId);
+return;
+}
+return (async () => {
 await LocalNotifications.schedule({
               notifications: [{
                 title: `附件：${snapshot.fileName}`,
@@ -96,7 +97,7 @@ notifiedRef.current.add(snapshot.attachmentId);
             inFlightRef.current.delete(snapshot.attachmentId);
           });
       }
-})();
+return undefined;
 };
     check();
     const timer = setInterval(check, pollIntervalMs);

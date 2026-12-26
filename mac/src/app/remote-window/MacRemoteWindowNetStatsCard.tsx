@@ -1,6 +1,6 @@
-// @policy-table
 import type { CSSProperties } from 'react';
 import { REMOTE_WINDOW_QUALITY_PRESETS, type RemoteWindowLossAttribution, type RemoteWindowQualityPreset } from '@zterm/shared';
+import { useMacFloatingHeaderDrag } from './useMacFloatingHeaderDrag';
 import type { MacConnectionHistoryEntry, MacRemoteWindowNetStats } from './MacRemoteWindowClient';
 import type { MacHostHealthMediaLoad } from '../server-directory/MacServerDirectory';
 
@@ -19,14 +19,12 @@ const stalled = Boolean(
     netStats?.decoderStalled
     || (netStats?.fps === 0 && (netStats.downlinkBps > 0 || netStats.packetLossPct > 0)),
   );
-return (stalled && attr === 'healthy') ? (() => {
-    return {
+if ((stalled && attr === 'healthy')) return {
       ceilingText,
       attributionLabel: '画面停滞',
       attributionColor: '#fb923c',
       diagnosisText: '收到数据但解码帧率为 0 fps，等待关键帧/降码率恢复',
     };
-  })() : (() => {
 const metaMap: Record<RemoteWindowLossAttribution, { label: string; color: string }> = {
     'bitrate-overshoot': { label: '策略码率超上限', color: '#fbbf24' },
     'route-degraded': { label: '线路抖动', color: '#fb923c' },
@@ -40,7 +38,6 @@ return {
     attributionColor: netStats?.statusLabel === '拥塞丢包' ? '#f87171' : netStats?.statusLabel === '画面停滞' || netStats?.statusLabel === '轻度波动' ? '#fb923c' : meta.color,
     diagnosisText: netStats?.diagnosis || '等待链路实测数据',
   };
-})();
 }
 
 export interface MacRemoteWindowLocalInterface {
@@ -82,8 +79,10 @@ export function MacRemoteWindowNetStatsCard({
   onSelectNetworkPriority,
 }: MacRemoteWindowNetStatsCardProps) {
   const presetMeta = REMOTE_WINDOW_QUALITY_PRESETS[qualityPreset];
+  const headerDrag = useMacFloatingHeaderDrag();
   return (
     <div
+      ref={headerDrag.panelRef}
       data-mac-stage-popover-root="true"
       data-testid="mac-remote-window-net-stats-card"
       onPointerDown={(e) => e.stopPropagation()}
@@ -101,9 +100,17 @@ export function MacRemoteWindowNetStatsCard({
         fontSize: 12,
         boxShadow: '0 16px 40px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
         ...style,
+        ...headerDrag.panelStyle,
       }}
     >
-      <strong style={{ fontSize: 13 }}>实时网络状态</strong>
+      <strong
+        onPointerDown={headerDrag.headerDragProps.onPointerDown}
+        onDoubleClick={headerDrag.headerDragProps.onDoubleClick}
+        title="拖拽移动，双击复位"
+        style={{ fontSize: 13, ...headerDrag.headerDragProps.style }}
+      >
+        实时网络状态
+      </strong>
       {onSelectNetworkPriority ? (
         <div
           data-testid="mac-net-stats-priority-group"

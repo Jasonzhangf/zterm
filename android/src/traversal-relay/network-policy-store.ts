@@ -1,4 +1,3 @@
-// @policy-table
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -50,32 +49,22 @@ interface StoredNetworkPolicyDocument {
 
 function normalizePrimaryNetwork(value: unknown): GlobalPrimaryNetwork {
 const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
-return (normalized === 'lan' || normalized === 'wan') ? (() => {
-    return normalized;
-  })() : (() => {
+if ((normalized === 'lan' || normalized === 'wan')) return normalized;
 throw new Error('primaryNetwork must be "lan" or "wan"');
-})();
 }
 
 function normalizeUpdatedAtMs(value: unknown, fallbackNowMs: number): number {
-return (typeof value === 'number' && Number.isFinite(value) && value > 0) ? (() => {
-    return Math.floor(value);
-  })() : (() => {
-return Math.max(1, Math.floor(fallbackNowMs));
-})();
+return (typeof value === 'number' && Number.isFinite(value) && value > 0) ? (Math.floor(value)) : (Math.max(1, Math.floor(fallbackNowMs)));
 }
 
 function normalizeOptionalDeviceId(value: unknown): string | undefined {
-return (typeof value !== 'string') ? (() => { return undefined; })() : (() => {
+if ((typeof value !== 'string')) return undefined;
 const trimmed = value.trim();
 return trimmed ? trimmed.slice(0, 128) : undefined;
-})();
 }
 
 function parsePolicyRecord(raw: unknown): GlobalNetworkPriorityPolicy {
-return (typeof raw !== 'object' || raw === null || Array.isArray(raw)) ? (() => {
-    throw new Error('invalid network policy record');
-  })() : (() => {
+if ((typeof raw !== 'object' || raw === null || Array.isArray(raw))) throw new Error('invalid network policy record');
 const obj = raw as Record<string, unknown>;
 const primaryNetwork = normalizePrimaryNetwork(obj.primaryNetwork);
 const updatedAtMs = normalizeUpdatedAtMs(obj.updatedAtMs, Date.now());
@@ -86,7 +75,6 @@ return {
     updatedAtMs,
     ...(updatedByDeviceId ? { updatedByDeviceId } : {}),
   };
-})();
 }
 
 export class RelayNetworkPolicyStore {
@@ -99,31 +87,20 @@ export class RelayNetworkPolicyStore {
   }
 
   private readDocument(): StoredNetworkPolicyDocument {
-return (!this.fsImpl.existsSync(this.filePath)) ? (() => {
-      return { schemaVersion: GLOBAL_NETWORK_POLICY_SCHEMA_VERSION, users: {} };
-    })() : (() => {
+if ((!this.fsImpl.existsSync(this.filePath))) return { schemaVersion: GLOBAL_NETWORK_POLICY_SCHEMA_VERSION, users: {} };
 const raw = this.fsImpl.readFileSync(this.filePath, 'utf-8');
-return (!raw.trim()) ? (() => {
-      return { schemaVersion: GLOBAL_NETWORK_POLICY_SCHEMA_VERSION, users: {} };
-    })() : (() => {
+if ((!raw.trim())) return { schemaVersion: GLOBAL_NETWORK_POLICY_SCHEMA_VERSION, users: {} };
 const parsed = JSON.parse(raw) as unknown;
-return (typeof parsed !== 'object'
+if ((typeof parsed !== 'object'
       || parsed === null
       || Array.isArray(parsed)
       || (parsed as Record<string, unknown>).schemaVersion !== GLOBAL_NETWORK_POLICY_SCHEMA_VERSION
       || typeof (parsed as Record<string, unknown>).users !== 'object'
-      || (parsed as Record<string, unknown>).users === null) ? (() => {
-      throw new Error('corrupted network-policy store');
-    })() : (() => {
+      || (parsed as Record<string, unknown>).users === null)) throw new Error('corrupted network-policy store');
 const rawUsers = (parsed as { users: Record<string, unknown> }).users;
 const users: Record<string, GlobalNetworkPriorityPolicy> = {};
-for (const [userId, value] of Object.entries(rawUsers)) {
-      users[userId] = parsePolicyRecord(value);
-    }
+for (const [userId, value] of Object.entries(rawUsers)) users[userId] = parsePolicyRecord(value);
 return { schemaVersion: GLOBAL_NETWORK_POLICY_SCHEMA_VERSION, users };
-})();
-})();
-})();
 }
 
   private writeDocumentAtomic(doc: StoredNetworkPolicyDocument): void {
@@ -143,11 +120,11 @@ return { schemaVersion: GLOBAL_NETWORK_POLICY_SCHEMA_VERSION, users };
       closed = true;
       this.fsImpl.renameSync(tempPath, this.filePath);
     } catch (error) {
-      ((!closed) ? (() => {
+            if ((!closed)) {
         try { this.fsImpl.closeSync(fd); } catch { /* noop */ }
-      })() : undefined);
+      }
       try {
-        ((this.fsImpl.existsSync(tempPath)) ? (() => { this.fsImpl.unlinkSync(tempPath); })() : undefined);
+                if ((this.fsImpl.existsSync(tempPath))) this.fsImpl.unlinkSync(tempPath);
       } catch { /* noop */ }
       throw error;
     }
@@ -167,9 +144,7 @@ const primaryNetwork = normalizePrimaryNetwork(obj.primaryNetwork);
 const updatedAtMs = normalizeUpdatedAtMs(obj.updatedAtMs, nowMs);
 const updatedByDeviceId = normalizeOptionalDeviceId(obj.updatedByDeviceId);
 const existing = doc.users[userId];
-return (existing && updatedAtMs < existing.updatedAtMs) ? (() => {
-      return { applied: false, policy: existing };
-    })() : (() => {
+if ((existing && updatedAtMs < existing.updatedAtMs)) return { applied: false, policy: existing };
 const next: GlobalNetworkPriorityPolicy = {
       schemaVersion: GLOBAL_NETWORK_POLICY_SCHEMA_VERSION,
       primaryNetwork,
@@ -179,6 +154,5 @@ const next: GlobalNetworkPriorityPolicy = {
 doc.users[userId] = next;
 this.writeDocumentAtomic(doc);
 return { applied: true, policy: next };
-})();
 }
 }

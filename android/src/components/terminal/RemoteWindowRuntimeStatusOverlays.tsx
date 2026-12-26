@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import { REMOTE_WINDOW_RECONNECT_COPY_DELAY_MS } from './remote-window-recovery-state';
@@ -40,12 +40,10 @@ export function useRemoteWindowRuntimeStatus(options: {
   const [backgroundReconnectMessage, setBackgroundReconnectMessage] = useState<string | null>(null);
   const reconnectBadgeTimerRef = useRef<number | null>(null);
   const clearReconnectBadgeTimer = useCallback(() => {
-    ((reconnectBadgeTimerRef.current !== null)
-      ? (() => {
-          window.clearTimeout(reconnectBadgeTimerRef.current);
-          reconnectBadgeTimerRef.current = null;
-        })()
-      : undefined);
+        if ((reconnectBadgeTimerRef.current !== null)) {
+    window.clearTimeout(reconnectBadgeTimerRef.current);
+    reconnectBadgeTimerRef.current = null;
+    }
   }, []);
   const [activeNetworkPriority, setActiveNetworkPriority] = useState<'lan' | 'wan'>('wan');
   const activeNetworkPriorityUpdatedAtRef = useRef<number>(0);
@@ -53,31 +51,20 @@ export function useRemoteWindowRuntimeStatus(options: {
   const currentLockedStreamStatus = state.phase === 'targetLocked' ? state.streamStatus : null;
   const lastStreamIdRef = useRef<string | null>(null);
   useEffect(() => {
-    ((currentLockedStreamId && currentLockedStreamId !== lastStreamIdRef.current) ? (() => {
-      lastStreamIdRef.current = currentLockedStreamId;
-      activeNetworkPriorityUpdatedAtRef.current = 0;
-      setActiveNetworkPriority('wan');
-    })() : (() => { ((!currentLockedStreamId) ? (() => {
-      lastStreamIdRef.current = null;
-    })() : undefined); })());
+        if ((currentLockedStreamId && currentLockedStreamId !== lastStreamIdRef.current)) {
+    lastStreamIdRef.current = currentLockedStreamId;
+    activeNetworkPriorityUpdatedAtRef.current = 0;
+    setActiveNetworkPriority('wan');
+    } else if ((!currentLockedStreamId)) lastStreamIdRef.current = null;
   }, [currentLockedStreamId]);
-  const applyNetworkPriorityLww = useCallback((primaryNetwork: 'lan' | 'wan', updatedAtMs: number) => {
-return (updatedAtMs > 0 && activeNetworkPriorityUpdatedAtRef.current > 0 && updatedAtMs < activeNetworkPriorityUpdatedAtRef.current) ? (() => {
-      return;
-    })() : (() => {
-((updatedAtMs > 0) ? (() => {
-      activeNetworkPriorityUpdatedAtRef.current = updatedAtMs;
-    })() : undefined);
+  const applyNetworkPriorityLww = useCallback((primaryNetwork: 'lan' | 'wan', updatedAtMs: number) => (updatedAtMs > 0 && activeNetworkPriorityUpdatedAtRef.current > 0 && updatedAtMs < activeNetworkPriorityUpdatedAtRef.current) ? undefined : (() => {
+if ((updatedAtMs > 0)) activeNetworkPriorityUpdatedAtRef.current = updatedAtMs;
 setActiveNetworkPriority(primaryNetwork);
-})();
-}, []);
+})(), []);
   const stateRef = useRef(state);
   stateRef.current = state;
 
-  useEffect(() => {
-return (!activeSessionId || !currentLockedStreamId || !sendStageControl) ? (() => {
-      return undefined;
-    })() : (() => {
+  useEffect(() => (!activeSessionId || !currentLockedStreamId || !sendStageControl) ? (undefined) : (() => {
 const timer = window.setInterval(() => {
       sendStageControl(activeSessionId, 'remote-window-stream-heartbeat', {
         streamId: currentLockedStreamId,
@@ -87,14 +74,13 @@ const timer = window.setInterval(() => {
 return () => {
       window.clearInterval(timer);
     };
-})();
-}, [activeSessionId, currentLockedStreamId, sendStageControl]);
+})(), [activeSessionId, currentLockedStreamId, sendStageControl]);
 
   useEffect(() => {
-    ((hasDecodedFrame && currentLockedStreamStatus === 'streaming') ? (() => {
-      clearReconnectBadgeTimer();
-      setBackgroundReconnectMessage(null);
-    })() : undefined);
+        if ((hasDecodedFrame && currentLockedStreamStatus === 'streaming')) {
+    clearReconnectBadgeTimer();
+    setBackgroundReconnectMessage(null);
+    }
   }, [clearReconnectBadgeTimer, currentLockedStreamStatus, hasDecodedFrame]);
 
   useEffect(() => () => {
@@ -112,9 +98,7 @@ return () => {
   const handleBackgroundReconnect = useCallback((deadStreamId: string, message: string) => {
     scheduleBackgroundReconnectMessage(message);
     const current = stateRef.current;
-    ((current.phase === 'targetLocked' && current.streamId === deadStreamId && current.streamHandoff === null) ? (() => {
-      startSelectedTargetRef.current?.(current.target, current.targets, streamRequestEpochRef.current, 'takeover');
-    })() : undefined);
+        if ((current.phase === 'targetLocked' && current.streamId === deadStreamId && current.streamHandoff === null)) startSelectedTargetRef.current?.(current.target, current.targets, streamRequestEpochRef.current, 'takeover');
   }, [scheduleBackgroundReconnectMessage, startSelectedTargetRef, streamRequestEpochRef]);
 
   const handleChooseNetworkPriority = useCallback((primaryNetwork: 'lan' | 'wan') => {
@@ -122,25 +106,25 @@ const prompt = networkPriorityPrompt;
 setNetworkPriorityPrompt(null);
 const updatedAtMs = Date.now();
 applyNetworkPriorityLww(primaryNetwork, updatedAtMs);
-return (!activeSessionId) ? (() => { return; })() : (() => {
-const streamId = prompt?.streamId ?? (state.phase === 'targetLocked' ? state.streamId : '');
-return (state.phase === 'targetLocked' && streamId && sendStageControl) ? (() => {
-      sendStageControl(activeSessionId, 'remote-window-encoder-priority-request', {
-        streamId,
-        primaryNetwork,
-        updatedAtMs,
-      });
-      return;
-    })() : (() => {
-((state.phase === 'targetLocked') ? (() => {
-      pendingNetworkPriorityPreferenceRef.current = {
-        targetId: state.target.streamTargetId,
-        preference: primaryNetwork,
-      };
-      startSelectedTargetRef.current?.(state.target, state.targets, ++streamRequestEpochRef.current);
-    })() : undefined);
-})();
-})();
+if ((!activeSessionId)) return;
+{
+  const streamId = prompt?.streamId ?? (state.phase === 'targetLocked' ? state.streamId : '');
+    if ((state.phase === 'targetLocked' && streamId && sendStageControl)) {
+    sendStageControl(activeSessionId, 'remote-window-encoder-priority-request', {
+      streamId,
+      primaryNetwork,
+      updatedAtMs,
+    });
+    return;
+  }
+    if ((state.phase === 'targetLocked')) {
+  pendingNetworkPriorityPreferenceRef.current = {
+    targetId: state.target.streamTargetId,
+    preference: primaryNetwork,
+  };
+  startSelectedTargetRef.current?.(state.target, state.targets, ++streamRequestEpochRef.current);
+  }
+}
 }, [activeSessionId, applyNetworkPriorityLww, networkPriorityPrompt, pendingNetworkPriorityPreferenceRef, sendStageControl, startSelectedTargetRef, state, streamRequestEpochRef]);
 
   const handleToggleNetworkPriority = useCallback(() => {

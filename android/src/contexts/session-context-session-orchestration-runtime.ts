@@ -1,4 +1,3 @@
-// @policy-table
 import type { MutableRefObject } from 'react';
 import type { Host, Session, SessionBufferState, SessionScheduleState } from '../lib/types';
 import type { BridgeTransportSocket } from '../lib/traversal/types';
@@ -140,8 +139,7 @@ export function createSessionLifecycleRuntime(options: SessionLifecycleRuntimeOp
     });
   };
 
-  const createSession = (host: Host, createOptions?: CreateSessionOptions): string => {
-    return createSessionRuntime({
+  const createSession = (host: Host, createOptions?: CreateSessionOptions): string => createSessionRuntime({
       host,
       createOptions,
       refs: {
@@ -159,7 +157,6 @@ export function createSessionLifecycleRuntime(options: SessionLifecycleRuntimeOp
       connectSession,
       defaultViewport: options.defaultViewport,
     });
-  };
 
   const closeSession = (sessionId: string, closeOptions?: SessionCloseOptions) => {
     closeSessionRuntime({
@@ -248,12 +245,12 @@ export function createSessionLifecycleRuntime(options: SessionLifecycleRuntimeOp
 
   const reopenSessionTerminalChannel = (sessionId: string) => {
 const host = options.readSessionTransportHost(sessionId);
-return (!host) ? (() => {
-      reconnectSession(sessionId);
-      return;
-    })() : (() => {
+if ((!host)) {
+reconnectSession(sessionId);
+return;
+}
 options.queueConnectTransportOpenIntent(sessionId, host);
-})();
+return undefined;
 };
 
   const reconnectAllSessions = () => {
@@ -271,8 +268,7 @@ options.queueConnectTransportOpenIntent(sessionId, host);
     source: 'explicit-resume' | 'foreground-resume' | 'active-reentry' | 'active-tick';
     forceHead?: boolean;
     markResumeTail?: boolean;
-  }) => {
-    return ensureActiveSessionFreshRuntime({
+  }) => ensureActiveSessionFreshRuntime({
       refreshOptions,
       refs: {
         stateRef: options.refs.stateRef,
@@ -301,7 +297,6 @@ options.queueConnectTransportOpenIntent(sessionId, host);
       reconnectSession: (sessionId) => reconnectSession(sessionId, { preserveAttempt: true }),
       reopenSessionTerminalChannel,
     });
-  };
 
   return {
     connectSession,

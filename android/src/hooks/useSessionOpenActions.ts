@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { OpenTabAuditReason } from './useOpenTabLifecycleEffects';
 import { upsertBridgeServer } from '../lib/bridge-settings';
@@ -120,11 +119,11 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
         relayDeviceId: target.relayDeviceId,
       }),
     );
-    ((!result || !result.ok) ? (() => {
+        if ((!result || !result.ok)) {
       const error = result?.error || new Error('桥接设置持久化未返回结果');
-      ((requirePersistence) ? (() => { throw error; })() : undefined);
+            if ((requirePersistence)) throw error;
       onError?.(error instanceof Error ? error.message : String(error));
-    })() : undefined);
+    }
   }, [onError, setBridgeSettings]);
 
   useEffect(() => {
@@ -201,14 +200,11 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
         preserveActiveSessionId: runtimeActiveSessionId,
       },
     );
-    ((draftOptions?.navigate === false && runtimeRefs.suppressAutoTerminalNavigationRef) ? (() => {
-      runtimeRefs.suppressAutoTerminalNavigationRef.current = true;
-    })() : undefined);
+        if ((draftOptions?.navigate === false && runtimeRefs.suppressAutoTerminalNavigationRef)) runtimeRefs.suppressAutoTerminalNavigationRef.current = true;
     applyOpenTabState(nextOpenTabState, shouldActivate ? {
       switchRuntime: 'explicit-resume',
     } : undefined);
-    ((shouldActivate && sessionHost.sessionName.trim()) ? (() => {
-      markSessionGroupEntered({
+        if ((shouldActivate && sessionHost.sessionName.trim())) markSessionGroupEntered({
         name: draftOptions?.rememberName || draft.name || draft.bridgeHost,
         bridgeHost: sessionHost.bridgeHost,
         bridgePort: sessionHost.bridgePort,
@@ -217,10 +213,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
         authToken: sessionHost.authToken,
         relayEndpointCandidates: sessionHost.relayEndpointCandidates || [],
       }, sessionHost.sessionName);
-    })() : undefined);
-    ((draftOptions?.navigate !== false) ? (() => {
-      ensureTerminalPageVisible();
-    })() : undefined);
+        if ((draftOptions?.navigate !== false)) ensureTerminalPageVisible();
     return { sessionId, host: sessionHost };
   }, [
     applyOpenTabState,
@@ -268,15 +261,13 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
       navigate: connectOptions?.navigate !== false,
       savedHost: connectOptions?.savedHost,
     });
-    ((pickerScopePaneId) ? (() => {
-      onSessionsOpenedInPane?.([opened.sessionId], pickerScopePaneId);
-    })() : undefined);
+        if ((pickerScopePaneId)) onSessionsOpenedInPane?.([opened.sessionId], pickerScopePaneId);
     return opened.sessionId;
   }, [onSessionsOpenedInPane, openDraftAsSession, pickerScopePaneId]);
 
   const handleOpenMultipleTmuxSessions = useCallback((target: BridgeTarget, sessionNames: string[]) => {
 const uniqueSessionNames = [...new Set(sessionNames.map((name) => name.trim()).filter(Boolean))];
-return (uniqueSessionNames.length === 0) ? (() => { return; })() : (() => {
+if ((uniqueSessionNames.length === 0)) return undefined;
 const openedSessionIds = uniqueSessionNames.map((sessionName, index) => {
       const draft = buildDraftFromTmuxSession(hosts, bridgeSettings.servers, target, sessionName);
       return openDraftAsSession(draft, {
@@ -285,13 +276,11 @@ const openedSessionIds = uniqueSessionNames.map((sessionName, index) => {
         navigate: false,
       }).sessionId;
     });
-((pickerScopePaneId && openedSessionIds.length > 0) ? (() => {
-      onSessionsOpenedInPane?.(openedSessionIds, pickerScopePaneId);
-    })() : undefined);
+if ((pickerScopePaneId && openedSessionIds.length > 0)) onSessionsOpenedInPane?.(openedSessionIds, pickerScopePaneId);
 setPickerMode(null);
 setPickerScopePaneId(null);
 ensureTerminalPageVisible();
-})();
+return undefined;
 }, [bridgeSettings.servers, ensureTerminalPageVisible, hosts, onSessionsOpenedInPane, openDraftAsSession, pickerScopePaneId]);
 
   const handleOpenSingleTmuxSession = useCallback((target: BridgeTarget, sessionName: string) => {
@@ -302,9 +291,7 @@ ensureTerminalPageVisible();
 
   const handleOpenGroupSession = useCallback((group: SessionOpenGroupTarget, sessionName: string, groupOptions?: { activate?: boolean; navigate?: boolean }) => {
 const terminalBackend = group.terminalBackend || 'tmux';
-return (terminalBackend === 'rex' && (typeof group.expectedSessionIdentity !== 'string' || !group.expectedSessionIdentity.trim())) ? (() => {
-      throw new Error('Rex exact session identity is required; refresh the catalog and select the session again');
-    })() : (() => {
+if ((terminalBackend === 'rex' && (typeof group.expectedSessionIdentity !== 'string' || !group.expectedSessionIdentity.trim()))) throw new Error('Rex exact session identity is required; refresh the catalog and select the session again');
 return handleQuickConnectDraft(
       {
         name: `${group.bridgeHost} · ${sessionName}`,
@@ -329,7 +316,6 @@ return handleQuickConnectDraft(
       group.bridgeHost,
       groupOptions,
     );
-})();
 }, [handleQuickConnectDraft]);
 
   const handleEditServerGroup = useCallback((group: {
@@ -423,15 +409,11 @@ return handleQuickConnectDraft(
           navigate: false,
         }).sessionId;
         openedSessionIds.push(sessionId);
-        ((!activeSessionId) ? (() => { activeSessionId = sessionId; })() : undefined);
+                if ((!activeSessionId)) activeSessionId = sessionId;
       });
     });
-    ((pickerScopePaneId && openedSessionIds.length > 0) ? (() => {
-      onSessionsOpenedInPane?.(openedSessionIds, pickerScopePaneId);
-    })() : undefined);
-    ((activeSessionId) ? (() => {
-      ensureTerminalPageVisible();
-    })() : undefined);
+        if ((pickerScopePaneId && openedSessionIds.length > 0)) onSessionsOpenedInPane?.(openedSessionIds, pickerScopePaneId);
+        if ((activeSessionId)) ensureTerminalPageVisible();
   }, [bridgeSettings.servers, ensureTerminalPageVisible, hosts, onSessionsOpenedInPane, openDraftAsSession, pickerScopePaneId]);
 
   const handleRemoteSessionsRefreshed = useCallback((
@@ -480,12 +462,14 @@ return handleQuickConnectDraft(
     nextSessionName: string,
   ) => {
 const session = sessionsRef.current.find((candidate) => candidate.id === sessionId);
-return (!session) ? (() => { throw new Error('Terminal session is unavailable'); })() : (session.terminalBackend === 'rex') ? (() => { throw new Error('Rex remote rename is unsupported'); })() : (async () => {
+if ((!session)) throw new Error('Terminal session is unavailable');
+if ((session.terminalBackend === 'rex')) throw new Error('Rex remote rename is unsupported');
+return (async () => {
 const currentSessionName = session.sessionName.trim();
 const requestedNextSessionName = nextSessionName.trim();
-return (!requestedNextSessionName) ? (() => { return; })() : (async () => {
+return (!requestedNextSessionName) ? undefined : (async () => {
 const normalizedNextSessionName = sanitizeTmuxSessionName(requestedNextSessionName);
-return (normalizedNextSessionName === currentSessionName) ? (() => { return; })() : (async () => {
+return (normalizedNextSessionName === currentSessionName) ? undefined : (async () => {
 const target = normalizeBridgeTarget({
       bridgeHost: session.bridgeHost,
       bridgePort: session.bridgePort,
@@ -494,9 +478,8 @@ const target = normalizeBridgeTarget({
       authToken: session.authToken,
       terminalBackend: session.terminalBackend || 'tmux',
     });
-return (!manageTmuxSessionsOnOpenTransport) ? (() => {
-      throw new Error('Existing terminal transport is unavailable for tmux management');
-    })() : (async () => {
+if ((!manageTmuxSessionsOnOpenTransport)) throw new Error('Existing terminal transport is unavailable for tmux management');
+return (async () => {
 const sessionNames = await manageTmuxSessionsOnOpenTransport(sessionId, {
       type: 'tmux-rename-session',
       payload: {
@@ -504,9 +487,8 @@ const sessionNames = await manageTmuxSessionsOnOpenTransport(sessionId, {
         nextSessionName: normalizedNextSessionName,
       },
     });
-return (sessionNames === null) ? (() => {
-      throw new Error('Existing terminal transport is unavailable for tmux management');
-    })() : (async () => {
+if ((sessionNames === null)) throw new Error('Existing terminal transport is unavailable for tmux management');
+return (async () => {
 renameRemoteSession(sessionId, normalizedNextSessionName);
 applyOpenTabState(renameRemoteOpenTabIntentSession(
       openTabStateRef.current,
@@ -565,18 +547,19 @@ handleRemoteSessionsRefreshed(target, sessionNames ?? []);
 rememberBridgeTarget(target, target.bridgeHost);
 const draft = buildCleanDraft(target);
 setPickerMode(null);
-return (pickerMode === 'quick-tab') ? (() => {
-      handleQuickConnectDraft(draft, target.bridgeHost);
-      setPickerScopePaneId(null);
-      return;
-    })() : (pickerMode === 'edit-group') ? (() => {
-      setPickerMode('edit-group');
-      setPickerTarget(target);
-      setPickerInitialSessions([]);
-      return;
-    })() : (() => {
+if ((pickerMode === 'quick-tab')) {
+handleQuickConnectDraft(draft, target.bridgeHost);
+setPickerScopePaneId(null);
+return;
+}
+if ((pickerMode === 'edit-group')) {
+setPickerMode('edit-group');
+setPickerTarget(target);
+setPickerInitialSessions([]);
+return;
+}
 setPageState(openConnectionPropertiesPage({ draft }));
-})();
+return undefined;
 }, [handleQuickConnectDraft, pickerMode, rememberBridgeTarget, setPageState]);
 
   const handleAddNew = useCallback(() => {
@@ -616,25 +599,24 @@ const routeAction = SESSION_SAVED_CONNECTION_ROUTE_CHIPS.run(SAVED_CONNECTION_OP
       hasMatchingOpenTab: Boolean(matchingExistingTab),
       terminalBackend: target.terminalBackend,
     });
-return (routeAction === 'run-explicit-selection' && selection && destination) ? (() => {
-      void (async () => {
-return (!destination.current()) ? (() => { return; })() : (async () => {
+if ((routeAction === 'run-explicit-selection' && selection && destination)) {
+      void (async () => (!destination.current()) ? undefined : (async () => {
 const name = 'name' in selection ? selection.name : buildGeneratedSessionName();
-for (let __policyOnce2 = ('create' in selection) ? 1 : 0; __policyOnce2-- > 0;) {
-          ((target.terminalBackend === 'rex') ? (() => { throw new Error('Rex 不支持创建终端会话'); })() : undefined);
+if (('create' in selection)) {
+                    if ((target.terminalBackend === 'rex')) throw new Error('Rex 不支持创建终端会话');
           await manageTmuxSessionsForTarget(target, { type: 'tmux-create-session', payload: { sessionName: name } });
-          for (let __policyOnce11 = (!destination.current()) ? 1 : 0; __policyOnce11-- > 0;) { return; }
+          if ((!destination.current())) { return; }
         }
 destination.opened(handleOpenGroupSession(target, name, { activate: true, navigate: false }));
-})();
-})().catch((error) => {
-return (!destination.current()) ? (() => { return; })() : (() => {
+})())().catch((error) => {
+if ((!destination.current())) return undefined;
 const message = error instanceof Error ? error.message : String(error);
-((destination.onFailed) ? (() => { destination.onFailed(message); })() : (() => { onError?.(message); })());
-})();
+if ((destination.onFailed)) destination.onFailed(message);
+else onError?.(message);
+return undefined;
 });
       return;
-    })() : (() => {
+}
 setPickerMode(null);
 setPickerScopePaneId(null);
 const activateReusableSession = (reusableSession: Pick<Session, 'id' | 'sessionName' | 'createdAt' | 'customName'>) => {
@@ -701,13 +683,12 @@ const activateReusableSession = (reusableSession: Pick<Session, 'id' | 'sessionN
       ensureTerminalPageVisible();
       destination?.opened(reusableSession.id);
     };
-return (routeAction === 'activate-reusable-preferred' && preferredReusableSession) ? (() => {
-      activateReusableSession(preferredReusableSession);
-      return true;
-    })() : (() => {
-for (let __policyOnce3 = (routeAction === 'activate-existing-tab' || routeAction === 'connect-saved-draft') ? 1 : 0; __policyOnce3-- > 0;) {
-      try {
-        for (let __policyOnce13 = (routeAction === 'activate-existing-tab' && matchingExistingTab) ? 1 : 0; __policyOnce13-- > 0;) {
+if ((routeAction === 'activate-reusable-preferred' && preferredReusableSession)) {
+activateReusableSession(preferredReusableSession);
+return true;
+}
+if ((routeAction === 'activate-existing-tab' || routeAction === 'connect-saved-draft')) try {
+        if ((routeAction === 'activate-existing-tab' && matchingExistingTab)) {
           activateReusableSession({ ...matchingExistingTab!, id: matchingExistingTab!.sessionId });
           return true;
         }
@@ -721,11 +702,10 @@ for (let __policyOnce3 = (routeAction === 'activate-existing-tab' || routeAction
         onError?.(error instanceof Error ? error.message : String(error));
         return false;
       }
-    }
-return (routeAction === 'reject-rex-catalog-required') ? (() => {
-      onError?.('Select a Rex session from the refreshed catalog');
-      return;
-    })() : (() => {
+if ((routeAction === 'reject-rex-catalog-required')) {
+onError?.('Select a Rex session from the refreshed catalog');
+return;
+}
 void (async () => {
       try {
         const reusableCatalogSession = resolveReusableOpenSessionForTarget(
@@ -743,7 +723,7 @@ void (async () => {
           hasOpenTransportTmuxManager: Boolean(manageTmuxSessionsOnOpenTransport),
           manageTmuxSessionsForTarget,
         });
-        for (let __policyOnce14 = (destination && !destination.current()) ? 1 : 0; __policyOnce14-- > 0;) { return; }
+        if ((destination && !destination.current())) { return; }
         handleRemoteSessionsRefreshed(target, remoteSessionNames, remoteCatalog);
 
         const picked = SESSION_REMOTE_CATALOG_PICK_CHIPS.run(REMOTE_CATALOG_SESSION_PICK_TABLE, {
@@ -752,12 +732,12 @@ void (async () => {
           remoteCatalog,
           historyCollabByName: historyGroup?.sessionCollabByName,
         });
-        for (let __policyOnce4 = (picked.requiresRemoteCreate) ? 1 : 0; __policyOnce4-- > 0;) {
+        if ((picked.requiresRemoteCreate)) {
           await manageTmuxSessionsForTarget(target, {
             type: 'tmux-create-session',
             payload: { sessionName: picked.sessionName },
           });
-          for (let __policyOnce15 = (destination && !destination.current()) ? 1 : 0; __policyOnce15-- > 0;) { return; }
+          if ((destination && !destination.current())) { return; }
         }
         const reusableSession = resolveReusableOpenSessionForTarget(
           sessionsRef.current,
@@ -765,7 +745,7 @@ void (async () => {
           picked.sessionName,
           [terminalActiveSessionIdRef.current, runtimeActiveSessionId],
         );
-        for (let __policyOnce16 = (reusableSession) ? 1 : 0; __policyOnce16-- > 0;) {
+        if ((reusableSession)) {
           activateReusableSession(reusableSession!);
           return;
         }
@@ -785,13 +765,11 @@ void (async () => {
         const openedId = handleQuickConnectDraft(draft, host.name || target.bridgeHost || target.daemonHostId || target.relayHostId);
         destination?.opened(openedId);
       } catch (error) {
-        for (let __policyOnce17 = (destination && !destination.current()) ? 1 : 0; __policyOnce17-- > 0;) { return; }
+        if ((destination && !destination.current())) { return; }
         onError?.(error instanceof Error ? error.message : String(error));
       }
     })();
-})();
-})();
-})();
+return undefined;
 }, [applyOpenTabState, bridgeSettingsRef, closedOpenTabReuseKeysRef, closedOpenTabSessionIdsRef, createSession, ensureTerminalPageVisible, handleOpenGroupSession, handleQuickConnectDraft, handleRemoteSessionsRefreshed, hosts, manageTmuxSessionsForTarget, manageTmuxSessionsOnOpenTransport, markSessionGroupEntered, onError, openTabStateRef, pendingMaterializedOpenTabSessionIdsRef, queryTerminalSessionCatalogOnOpenTransport, runtimeActiveSessionId, sessionsRef, terminalActiveSessionIdRef]);
 
   const handleOpenQuickTabPicker = useCallback((paneId?: string, hostKey?: string, createOptions?: QuickTabCreateOptions) => {
@@ -806,46 +784,46 @@ const quickRoute = SESSION_QUICK_TAB_OPEN_ROUTE_CHIPS.run(QUICK_TAB_OPEN_ROUTE_T
       target,
       requestedBackend: createOptions?.terminalBackend,
     });
-return (quickRoute === 'reject-rex-create') ? (() => {
-      onError?.('Rex session creation is unsupported');
-      return;
-    })() : (quickRoute === 'open-herdr-picker' && target) ? (() => {
-      openSessionPicker('quick-tab', {
-        target: { ...target, terminalBackend: 'herdr' },
-        paneId: paneId || null,
-      });
-      return;
-    })() : (quickRoute === 'create-and-open-tmux' && target) ? (() => {
-      const sessionName = createOptions?.sessionName?.trim() || buildGeneratedSessionName();
-      const cwd = createOptions?.cwd?.trim();
-      void (async () => {
-        try {
-          await manageTmuxSessionsForTarget(target, {
-            type: 'tmux-create-session',
-            payload: {
-              sessionName,
-              ...(cwd ? { cwd } : {}),
-            },
-          }, { includeEmptyCreateOptions: true });
-          const draft = buildDraftFromTmuxSession(hosts, bridgeSettings.servers, target, sessionName);
-          const opened = openDraftAsSession(draft, {
-            rememberName: target.bridgeHost || target.daemonHostId || target.relayHostId || hostKey,
-            activate: true,
-            navigate: true,
-          });
-          ((paneId) ? (() => {
-            onSessionsOpenedInPane?.([opened.sessionId], paneId);
-          })() : undefined);
-        } catch (error) {
-          onError?.(error instanceof Error ? error.message : String(error));
-        }
-      })();
-      return;
-    })() : (() => {
+if ((quickRoute === 'reject-rex-create')) {
+onError?.('Rex session creation is unsupported');
+return;
+}
+if ((quickRoute === 'open-herdr-picker' && target)) {
+openSessionPicker('quick-tab', {
+  target: { ...target, terminalBackend: 'herdr' },
+  paneId: paneId || null,
+});
+return;
+}
+if ((quickRoute === 'create-and-open-tmux' && target)) {
+const sessionName = createOptions?.sessionName?.trim() || buildGeneratedSessionName();
+const cwd = createOptions?.cwd?.trim();
+void (async () => {
+  try {
+    await manageTmuxSessionsForTarget(target, {
+      type: 'tmux-create-session',
+      payload: {
+        sessionName,
+        ...(cwd ? { cwd } : {}),
+      },
+    }, { includeEmptyCreateOptions: true });
+    const draft = buildDraftFromTmuxSession(hosts, bridgeSettings.servers, target, sessionName);
+    const opened = openDraftAsSession(draft, {
+      rememberName: target.bridgeHost || target.daemonHostId || target.relayHostId || hostKey,
+      activate: true,
+      navigate: true,
+    });
+        if ((paneId)) onSessionsOpenedInPane?.([opened.sessionId], paneId);
+  } catch (error) {
+    onError?.(error instanceof Error ? error.message : String(error));
+  }
+})();
+return;
+}
 openSessionPicker('quick-tab', {
       paneId: paneId || null,
     });
-})();
+return undefined;
 }, [
     bridgeSettings.servers,
     hosts,
@@ -883,14 +861,10 @@ openSessionPicker('quick-tab', {
       forceReconnect: Boolean(options?.forceReconnect),
     });
     const liveExisting = existing!;
-    for (const __policyCond1 of [(prepAction === 'close-errored-and-create' && existing)]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
-      closeSession(liveExisting.id);
-    } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { for (const __policyCond5 of [(prepAction === 'reconnect-existing' && existing)]) { for (let __policyOnce5 = __policyCond5 ? 1 : 0; __policyOnce5-- > 0;) {
+    for (const __policyCond1 of [(prepAction === 'close-errored-and-create' && existing)]) { if (__policyCond1) closeSession(liveExisting.id); for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) for (const __policyCond5 of [(prepAction === 'reconnect-existing' && existing)]) { if (__policyCond5) {
       reconnectSession(liveExisting.id);
       return liveExisting.id;
-    } for (let __policyElse5 = __policyCond5 ? 0 : 1; __policyElse5-- > 0;) { for (let __policyOnce19 = (prepAction === 'reuse-healthy-existing' && existing) ? 1 : 0; __policyOnce19-- > 0;) {
-      return liveExisting.id;
-    } } } } }
+    } for (let __policyElse5 = __policyCond5 ? 0 : 1; __policyElse5-- > 0;) { if ((prepAction === 'reuse-healthy-existing' && existing)) return liveExisting.id; } } }
     const target = buildBridgeTargetFromHost(host);
     const draft = buildDraftFromTmuxSession(
       hosts,

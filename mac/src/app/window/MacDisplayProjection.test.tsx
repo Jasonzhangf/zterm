@@ -34,7 +34,6 @@ vi.mock('../runtime/MacRuntimeRegistry', () => ({
     subscribeActiveRuntimeKey: vi.fn(() => () => {}),
     setActiveRuntimeKey: vi.fn(),
     reconnectRuntime: vi.fn(() => true),
-    recoverOnlineHosts: vi.fn(() => 0),
     disconnectRuntime: vi.fn(() => true),
     sendInput: vi.fn(() => true),
     updateViewport: vi.fn(() => true),
@@ -185,6 +184,26 @@ describe('MacAppShell multi-display projection', () => {
             fullScreen: false,
           },
         }),
+        snapHalf: vi.fn().mockResolvedValue({
+          ok: true,
+          state: {
+            windowId: 'display-202',
+            displayId: 202,
+            displayLabel: '外接显示器 1',
+            collapsed: false,
+            fullScreen: false,
+          },
+        }),
+        autoFitTargets: vi.fn().mockResolvedValue({
+          ok: true,
+          state: {
+            windowId: 'display-202',
+            displayId: 202,
+            displayLabel: '外接显示器 1',
+            collapsed: false,
+            fullScreen: false,
+          },
+        }),
         toggleFullScreen: vi.fn().mockResolvedValue({
           ok: true,
           state: {
@@ -281,6 +300,21 @@ describe('MacAppShell multi-display projection', () => {
     fireEvent.click(container.querySelector('[data-testid="mac-window-fit-display-button"]')!);
     await waitFor(() => {
       expect((window as any).ztermMac.windowManager.fitToDisplay).toHaveBeenCalledTimes(1);
+    });
+
+    fireEvent.click(container.querySelector('[data-testid="mac-window-snap-half-left-button"]')!);
+    await waitFor(() => {
+      expect((window as any).ztermMac.windowManager.snapHalf).toHaveBeenCalledWith('left');
+    });
+
+    fireEvent.click(container.querySelector('[data-testid="mac-window-snap-half-right-button"]')!);
+    await waitFor(() => {
+      expect((window as any).ztermMac.windowManager.snapHalf).toHaveBeenCalledWith('right');
+    });
+
+    fireEvent.click(container.querySelector('[data-testid="mac-window-auto-fit-button"]')!);
+    await waitFor(() => {
+      expect((window as any).ztermMac.windowManager.autoFitTargets).toHaveBeenCalledTimes(1);
     });
 
     fireEvent.click(container.querySelector('[data-testid="mac-window-fullscreen-button"]')!);

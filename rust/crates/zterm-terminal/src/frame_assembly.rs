@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Terminal buffer-sync frame assembly circuits (`terminal.frame.*`), migrated from
 //! `packages/shared/src/terminal/buffer-frame-assembly/session-buffer-frame-assembly.ts`.
 //!
@@ -8,6 +9,7 @@
 //! contiguity all evaluate through this crate's table/flag circuits exported via
 //! `terminal_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{logic, mux};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -69,6 +71,10 @@ pub struct FrameAssembleRequest {
     pub current: Option<FrameStateSummary>,
     #[serde(default)]
     pub payload: Value,
+    #[serde(default)]
+    pub payload_summary: Option<Value>,
+    #[serde(default)]
+    pub payload_line_indices: Vec<Value>,
     #[serde(default)]
     pub previous_chunk: Option<Value>,
     #[serde(default)]
@@ -390,12 +396,12 @@ fn frame_metadata_exceeds_resource_limits(payload: &Value) -> bool {
         ])
 }
 
-fn chunk_lines_are_dense(payload: &Value, chunk: &ValidatedFrameChunk) -> bool {
+fn line_index_facts_from_payload(payload: &Value) -> Vec<Option<f64>> {
     let lines = field(payload.as_object(), "lines")
         .and_then(Value::as_array)
         .map(Vec::as_slice)
         .unwrap_or(&[]);
-    let indexes: Vec<Option<f64>> = lines
+    lines
         .iter()
         .map(|line| {
             let obj = line.as_object();
@@ -406,14 +412,17 @@ fn chunk_lines_are_dense(payload: &Value, chunk: &ValidatedFrameChunk) -> bool {
                 read_strict_integer(field(obj, "index")),
             )
         })
-        .collect();
+        .collect()
+}
+
+fn chunk_lines_are_dense(line_index_facts: &[Option<f64>], chunk: &ValidatedFrameChunk) -> bool {
     let expected_len = (chunk.end_index - chunk.start_index) as usize;
-    let all_present = indexes.iter().all(Option::is_some);
-    let ordered = indexes
+    let all_present = line_index_facts.iter().all(Option::is_some);
+    let ordered = line_index_facts
         .iter()
         .enumerate()
         .all(|(offset, value)| value == &Some(chunk.start_index + offset as f64));
-    logic::all(&[all_present, indexes.len() == expected_len, ordered])
+    logic::all(&[all_present, line_index_facts.len() == expected_len, ordered])
 }
 
 // ---------------------------------------------------------------------------
@@ -685,8 +694,8 @@ fn state_output_from_summary(state: &FrameStateSummary) -> FrameStateOutput {
 }
 
 fn decide_assemble(req: &FrameAssembleRequest) -> Result<FrameAssemblyAction, FrameAssemblyAction> {
-    let payload = &req.payload;
-    let payload_obj = payload.as_object();
+    let payload_meta = req.payload_summary.as_ref().unwrap_or(&req.payload);
+    let payload_obj = payload_meta.as_object();
     let current = req.current.as_ref();
     let now = req.received_at;
     let payload_revision = read_strict_integer(field(payload_obj, "revision"));
@@ -754,7 +763,7 @@ fn decide_assemble(req: &FrameAssembleRequest) -> Result<FrameAssemblyAction, Fr
         rejected(
             FrameAssemblyError::InvalidFrameMetadata,
             FrameStatePolicy::Clear,
-            rejected_frame_repair_range(retained_current, payload),
+            rejected_frame_repair_range(retained_current, payload_meta),
             repair_revision,
         )
     })?;
@@ -768,7 +777,7 @@ fn decide_assemble(req: &FrameAssembleRequest) -> Result<FrameAssemblyAction, Fr
         rejected(
             FrameAssemblyError::InvalidFrameMetadata,
             FrameStatePolicy::Clear,
-            rejected_frame_repair_range(retained_current, payload),
+            rejected_frame_repair_range(retained_current, payload_meta),
             repair_revision,
         )
     })?;
@@ -785,13 +794,13 @@ fn decide_assemble(req: &FrameAssembleRequest) -> Result<FrameAssemblyAction, Fr
         rejected(
             FrameAssemblyError::InvalidFrameMetadata,
             FrameStatePolicy::Clear,
-            payload_frame_repair_range(payload),
+            payload_frame_repair_range(payload_meta),
             repair_revision,
         )
     })?;
     reject_if(declared_one, || FrameAssemblyAction::Passthrough)?;
 
-    let chunk = validate_frame_chunk_metadata(payload);
+    let chunk = validate_frame_chunk_metadata(payload_meta);
     let invalid_chunk_interleaved = logic::all(&[
         chunk.is_none(),
         retained_current.is_some(),
@@ -807,7 +816,7 @@ fn decide_assemble(req: &FrameAssembleRequest) -> Result<FrameAssemblyAction, Fr
     let invalid_chunk_range = mux::mux2(
         invalid_chunk_interleaved,
         state_repair_range(retained_current),
-        rejected_frame_repair_range(retained_current, payload),
+        rejected_frame_repair_range(retained_current, payload_meta),
     );
     let invalid_chunk_revision = mux::mux2(
         invalid_chunk_interleaved,
@@ -852,7 +861,7 @@ fn decide_assemble(req: &FrameAssembleRequest) -> Result<FrameAssemblyAction, Fr
     let effective_state: Option<&FrameStateSummary> =
         mux::mux2(mismatch_newer, None, retained_current);
 
-    reject_if(frame_metadata_exceeds_resource_limits(payload), || {
+    reject_if(frame_metadata_exceeds_resource_limits(payload_meta), || {
         rejected(
             FrameAssemblyError::FrameResourceLimitExceeded,
             FrameStatePolicy::Clear,
@@ -864,7 +873,18 @@ fn decide_assemble(req: &FrameAssembleRequest) -> Result<FrameAssemblyAction, Fr
         )
     })?;
 
-    let dense = chunk_lines_are_dense(payload, &chunk);
+    let line_index_facts = mux::mux2_lazy(
+        req.payload_summary.is_some(),
+        (),
+        |_| {
+            req.payload_line_indices
+                .iter()
+                .map(|value| read_strict_integer(Some(value)))
+                .collect::<Vec<_>>()
+        },
+        |_| line_index_facts_from_payload(payload_meta),
+    );
+    let dense = chunk_lines_are_dense(&line_index_facts, &chunk);
     reject_if(!dense, || {
         let chunk_range = FrameRepairRange {
             start_index: chunk.frame_start_index,
@@ -897,7 +917,7 @@ fn decide_assemble(req: &FrameAssembleRequest) -> Result<FrameAssemblyAction, Fr
     let previous_equal = req
         .previous_chunk
         .as_ref()
-        .map_or(false, |previous| chunks_equal(previous, payload));
+        .map_or(false, |previous| chunks_equal(previous, &req.payload));
     reject_if(previous_present && !previous_equal, || {
         rejected(
             FrameAssemblyError::ConflictingDuplicateChunk,
@@ -947,7 +967,7 @@ fn decide_assemble(req: &FrameAssembleRequest) -> Result<FrameAssemblyAction, Fr
         .unwrap_or_default();
     summaries.push(StoredChunkSummary {
         chunk_index: chunk.frame_chunk_index,
-        payload: project_chunk_payload(payload),
+        payload: project_chunk_payload(payload_meta),
     });
     summaries.sort_by(|left, right| {
         left.chunk_index
@@ -1036,31 +1056,11 @@ pub struct FrameAssembleFacts {
     request: FrameAssembleRequest,
 }
 
-#[compile_chips(typed)]
-pub fn frame_assemble_chips(
-) -> impl CompositeChip<TerminalColdPolicy, FrameAssembleRequest, FrameAssemblyAction> {
-    StaticChain::bind_chips(
-        "terminal.frame.assemble",
-        "terminal_frame_assemble_request",
-        "terminal_frame_assemble_action",
-        [
-            Chip::new(
-                "terminal.prepare_frame_assemble_request",
-                "terminal_frame_assemble_request",
-                "terminal_frame_assemble_facts",
-                Effect::Pure,
-                chip_prepare_frame_assemble_request,
-            ),
-            Chip::new(
-                "terminal.decide_frame_assemble_action",
-                "terminal_frame_assemble_facts",
-                "terminal_frame_assemble_action",
-                Effect::Pure,
-                chip_decide_frame_assemble_action,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub frame_assemble_chips, CompositeChip<TerminalColdPolicy, FrameAssembleRequest, FrameAssemblyAction>,
+    "terminal.frame.assemble", "terminal_frame_assemble_request", "terminal_frame_assemble_facts", "terminal_frame_assemble_action",
+    ("terminal.prepare_frame_assemble_request", chip_prepare_frame_assemble_request), ("terminal.decide_frame_assemble_action", chip_decide_frame_assemble_action),
+);
 
 fn chip_prepare_frame_assemble_request(
     _cold: &TerminalColdPolicy,
@@ -1093,31 +1093,11 @@ pub struct FrameExpireFacts {
     request: FrameExpireRequest,
 }
 
-#[compile_chips(typed)]
-pub fn frame_expire_chips(
-) -> impl CompositeChip<TerminalColdPolicy, FrameExpireRequest, FrameExpireOutcome> {
-    StaticChain::bind_chips(
-        "terminal.frame.expire",
-        "terminal_frame_expire_request",
-        "terminal_frame_expire_action",
-        [
-            Chip::new(
-                "terminal.prepare_frame_expire_request",
-                "terminal_frame_expire_request",
-                "terminal_frame_expire_facts",
-                Effect::Pure,
-                chip_prepare_frame_expire_request,
-            ),
-            Chip::new(
-                "terminal.decide_frame_expire_action",
-                "terminal_frame_expire_facts",
-                "terminal_frame_expire_action",
-                Effect::Pure,
-                chip_decide_frame_expire_action,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub frame_expire_chips, CompositeChip<TerminalColdPolicy, FrameExpireRequest, FrameExpireOutcome>,
+    "terminal.frame.expire", "terminal_frame_expire_request", "terminal_frame_expire_facts", "terminal_frame_expire_action",
+    ("terminal.prepare_frame_expire_request", chip_prepare_frame_expire_request), ("terminal.decide_frame_expire_action", chip_decide_frame_expire_action),
+);
 
 fn chip_prepare_frame_expire_request(
     _cold: &TerminalColdPolicy,
@@ -1189,9 +1169,11 @@ mod tests {
     fn request(current: Option<FrameStateSummary>, payload: Value, previous: Option<Value>, received_at: f64) -> FrameAssembleRequest {
         FrameAssembleRequest {
             current,
-            payload_bytes: 128.0,
             payload,
+            payload_summary: None,
+            payload_line_indices: Vec::new(),
             previous_chunk: previous,
+            payload_bytes: 128.0,
             received_at,
         }
     }
@@ -1278,6 +1260,76 @@ mod tests {
         assert!(matches!(
             conflict,
             FrameAssemblyAction::Rejected { error: FrameAssemblyError::ConflictingDuplicateChunk, .. }
+        ));
+    }
+
+    fn payload_summary_only(payload: &Value) -> FrameAssembleRequest {
+        let mut meta = payload.as_object().unwrap().clone();
+        meta.remove("lines");
+        let indices: Vec<Value> = payload
+            .as_object()
+            .and_then(|map| map.get("lines"))
+            .and_then(Value::as_array)
+            .map(|lines| {
+                lines
+                    .iter()
+                    .map(|line| {
+                        let obj = line.as_object();
+                        field(obj, "i")
+                            .or_else(|| field(obj, "index"))
+                            .cloned()
+                            .unwrap_or(Value::Null)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        FrameAssembleRequest {
+            current: None,
+            payload: Value::Null,
+            payload_summary: Some(Value::Object(meta)),
+            payload_line_indices: indices,
+            previous_chunk: None,
+            payload_bytes: 128.0,
+            received_at: 1000.0,
+        }
+    }
+
+    #[test]
+    fn summary_only_request_keeps_frame_decisions_without_payload_lines() {
+        let first_payload = payload(11, 0, 100, 102, "new");
+        let first = run(payload_summary_only(&first_payload));
+        let current = match first {
+            FrameAssemblyAction::PendingStore { state, .. } => FrameStateSummary {
+                frame_key: state.frame_key,
+                revision: state.revision,
+                frame_start_index: state.frame_start_index,
+                frame_end_index: state.frame_end_index,
+                frame_chunk_count: state.frame_chunk_count,
+                generated_at: state.generated_at,
+                first_received_at: state.first_received_at,
+                retained_bytes: state.retained_bytes,
+                chunks: vec![StoredChunkSummary {
+                    chunk_index: 0.0,
+                    payload: project_chunk_payload(&first_payload),
+                }],
+            },
+            other => panic!("expected pending-store, got {other:?}"),
+        };
+        let second_payload = payload(11, 1, 102, 104, "new");
+        let mut second = payload_summary_only(&second_payload);
+        second.current = Some(current);
+        second.received_at = 1001.0;
+        match run(second) {
+            FrameAssemblyAction::Complete { chunk_indices, .. } => {
+                assert_eq!(chunk_indices, vec![0.0, 1.0]);
+            }
+            other => panic!("expected complete, got {other:?}"),
+        }
+        let mut invalid = payload_summary_only(&second_payload);
+        invalid.payload_line_indices = vec![serde_json::json!(102), serde_json::json!(104)];
+        assert!(matches!(
+            run(invalid),
+            FrameAssemblyAction::Rejected { error: FrameAssemblyError::InvalidChunkLines, .. }
         ));
     }
 

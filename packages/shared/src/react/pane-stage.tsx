@@ -1,4 +1,3 @@
-// @policy-table
 /**
  * 跨平台 PaneStage 容器。
  *
@@ -52,7 +51,7 @@ interface PaneStageProps<TTabId extends string> {
   landscape?: boolean;
   /** Authoritative layout. Every leaf must have a matching slot. */
   splitTree?: SplitTreeNode<SplitTreeTab>;
-  quadLayout?: 'left' | 'bottom';
+  quadLayout?: 'left' | 'right' | 'bottom' | 'top';
   /** Live resize intents; cancellation emits the original desired ratio. */
   onSplitResize?: (splitNodeId: string, ratio: number) => void;
   /** Controlled presentation only. A missing target displays the current tree. */
@@ -69,8 +68,10 @@ interface PaneStageProps<TTabId extends string> {
   onActivatePane?: (paneId: string) => void;
   /** Add a new window directly from the preview rail `+` button. */
   onPreviewRailAdd?: (edge: 'start' | 'end') => void;
-  /** Long-press drag on a preview thumbnail reorders panes. */
+  /** Long-press or mouse drag on a preview thumbnail reorders panes. */
   onPreviewRailReorder?: (fromPaneId: string, toPaneId: string) => void;
+  /** Dragging a preview thumbnail to an outer viewport edge re-docks the rail. */
+  onQuadLayoutEdgeDrop?: (edge: 'top' | 'bottom' | 'left' | 'right') => void;
   /** Emits the set of currently visible pane IDs (primary + in-viewport previews). */
   onVisiblePreviewPanesChange?: (visiblePaneIds: ReadonlySet<string>) => void;
 }
@@ -213,10 +214,10 @@ function PaneDivider<TTabId extends string>({
       data-divider-source={sourceSlot.id}
       data-divider-target={targetSlot.id}
       onPointerDown={(event) => {
-return (!visible || !onPaneRatioChange) ? (() => {
-          onActivatePane?.(sourceSlot.id);
-          return;
-        })() : (() => {
+if ((!visible || !onPaneRatioChange)) {
+onActivatePane?.(sourceSlot.id);
+return;
+}
 event.preventDefault();
 const startX = event.clientX;
 const startRatio = sourceSlot.size;
@@ -231,24 +232,18 @@ const frames = stage
 const sourceFrame = frames.find((frame) => frame.dataset.paneId === sourceSlot.id);
 const targetFrame = frames.find((frame) => frame.dataset.paneId === targetSlot.id);
 const applyLiveFlex = (nextSource: number, nextTarget: number) => {
-return (!sourceFrame || !targetFrame) ? (() => {
-            return;
-          })() : (() => {
+if ((!sourceFrame || !targetFrame)) return undefined;
 sourceFrame.style.flex = `${Math.max(0.01, nextSource)} 1 0%`;
 targetFrame.style.flex = `${Math.max(0.01, nextTarget)} 1 0%`;
-})();
+return undefined;
 };
 const previousUserSelect = document.body.style.userSelect;
 const previousCursor = document.body.style.cursor;
 document.body.style.userSelect = 'none';
 document.body.style.cursor = 'col-resize';
-((typeof event.currentTarget.setPointerCapture === 'function') ? (() => {
-          event.currentTarget.setPointerCapture(event.pointerId);
-        })() : undefined);
+if ((typeof event.currentTarget.setPointerCapture === 'function')) event.currentTarget.setPointerCapture(event.pointerId);
 const move = (e: PointerEvent) => {
-return (!stageWidth) ? (() => {
-            return;
-          })() : (() => {
+if ((!stageWidth)) return undefined;
 const delta = (e.clientX - startX) / stageWidth;
 const nextSource = Math.max(minPaneRatio, Math.min(pairRatio - minPaneRatio, startRatio + delta));
 const nextTarget = pairRatio - nextSource;
@@ -258,7 +253,7 @@ onPaneRatioChange({
             targetPaneId: targetSlot.id,
             ratio: nextSource / (nextSource + nextTarget),
           });
-})();
+return undefined;
 };
 const up = () => {
           document.body.style.userSelect = previousUserSelect;
@@ -268,7 +263,7 @@ const up = () => {
         };
 window.addEventListener('pointermove', move);
 window.addEventListener('pointerup', up);
-})();
+return undefined;
 }}
       style={containerStyle}
     >
@@ -292,32 +287,29 @@ export function PaneStage<TTabId extends string = string>({
   zoomedPaneId,
   onPreviewRailAdd,
   onPreviewRailReorder,
+  onQuadLayoutEdgeDrop,
   onVisiblePreviewPanesChange,
 }: PaneStageProps<TTabId>) {
 const profile = resolvePaneProfile({ platform, splitVisible, topInsetPx, landscape });
-return (splitTree || quadLayout) ? (() => {
-    return (
-      <PaneTreeStage
+if ((splitTree || quadLayout)) return <PaneTreeStage
         tree={splitTree}
         quadLayout={quadLayout}
         profile={profile}
         slots={slots}
         onSplitResize={onSplitResize}
+        onActivatePane={onActivatePane}
         zoomedPaneId={zoomedPaneId}
         onPreviewRailAdd={onPreviewRailAdd}
         onPreviewRailReorder={onPreviewRailReorder}
+        onQuadLayoutEdgeDrop={onQuadLayoutEdgeDrop}
         onVisiblePreviewPanesChange={onVisiblePreviewPanesChange}
         renderFrame={(slot, style, hidden) => (
           <PaneFrame slot={slot} profile={profile} style={style} hidden={hidden} onActivate={quadLayout && !slot.isActive ? undefined : onActivatePane} />
         )}
-      />
-    );
-  })() : (!splitVisible) ? (() => {
+      />;
+if ((!splitVisible)) {
 const first = slots[0];
-return (!first) ? (() => {
-      return null;
-    })() : (() => {
-return (
+return (!first) ? (null) : ((
       <main
         data-testid="pane-stage-single"
         data-stage-mode={profile.mode}
@@ -353,9 +345,8 @@ return (
           </div>
         ) : null}
       </main>
-    );
-})();
-})() : (() => {
+    ));
+}
 const visibleSplitIds = new Set(slots.filter((slot) => !slot.detachedToFloating).map((slot) => slot.id));
 return (
     <main
@@ -417,5 +408,4 @@ return (
       ) : null}
     </main>
   );
-})();
 }

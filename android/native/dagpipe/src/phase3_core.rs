@@ -1,12 +1,13 @@
 //! DAGpipe Phase 3 compile-time 4-slot `#[compile_chips(typed)]` circuits for
+//! Circuits expand to `#[compile_chips(typed)]` + `StaticChain::bind_chips` via `zterm_chip_wrapper` macros.
 //! file upload, attachment delivery, and remote screenshot runtime validation.
 //! Zero dynamic JSON-DOM `Runtime::new` / `Registry` interpretation.
 
-use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use pipeline_runtime::CompileError;
 use serde_json::{json, Map, Value};
 use std::sync::OnceLock;
+use zterm_chip_wrapper::zterm_chips_chain;
 
 const FILE_TRANSFER_THROUGHPUT_CONTRACT_JSON: &str =
     include_str!("../../../contracts/file-transfer-throughput.json");
@@ -174,39 +175,15 @@ fn chip_settle_upload_completion(
     })
 }
 
-#[compile_chips(typed)]
-pub fn file_transfer_upload_chips(
-) -> impl CompositeChip<FileTransferUploadColdPolicy, FileTransferUploadHotInput, UploadCompletionReceipt>
-{
-    StaticChain::bind_chips(
-        "daemon.file_transfer_upload.chips",
-        "upload_intent",
-        "upload_complete",
-        [
-            Chip::new(
-                "validate_upload_intent",
-                "upload_intent",
-                "validated_segment",
-                Effect::Pure,
-                chip_validate_upload_intent,
-            ),
-            Chip::new(
-                "ack_upload_segment",
-                "validated_segment",
-                "acked_segment",
-                Effect::Pure,
-                chip_ack_upload_segment,
-            ),
-            Chip::new(
-                "settle_upload_completion",
-                "acked_segment",
-                "upload_complete",
-                Effect::Pure,
-                chip_settle_upload_completion,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub file_transfer_upload_chips, CompositeChip<FileTransferUploadColdPolicy, FileTransferUploadHotInput, UploadCompletionReceipt>,
+    chain "daemon.file_transfer_upload.chips", "upload_intent", "upload_complete",
+    stages [
+        ("validate_upload_intent", "upload_intent", "validated_segment", chip_validate_upload_intent),
+        ("ack_upload_segment", "validated_segment", "acked_segment", chip_ack_upload_segment),
+        ("settle_upload_completion", "acked_segment", "upload_complete", chip_settle_upload_completion),
+    ],
+);
 
 // ---------------------------------------------------------------------------
 // 2. Attachment Delivery (`daemon.attachment_delivery.chips`)
@@ -301,41 +278,19 @@ fn chip_publish_attachment_receipt(
     })
 }
 
-#[compile_chips(typed)]
-pub fn attachment_delivery_chips() -> impl CompositeChip<
+zterm_chips_chain!(
+    pub attachment_delivery_chips, CompositeChip<
     AttachmentDeliveryColdPolicy,
     AttachmentDeliveryHotInput,
     PublishedAttachmentReceipt,
-> {
-    StaticChain::bind_chips(
-        "daemon.attachment_delivery.chips",
-        "attachment_request",
-        "attachment_published",
-        [
-            Chip::new(
-                "validate_attachment_request",
-                "attachment_request",
-                "validated_attachment",
-                Effect::Pure,
-                chip_validate_attachment_request,
-            ),
-            Chip::new(
-                "enqueue_and_dispatch_attachment",
-                "validated_attachment",
-                "dispatched_attachment",
-                Effect::Pure,
-                chip_enqueue_and_dispatch_attachment,
-            ),
-            Chip::new(
-                "publish_attachment_receipt",
-                "dispatched_attachment",
-                "attachment_published",
-                Effect::Pure,
-                chip_publish_attachment_receipt,
-            ),
-        ],
-    )
-}
+>,
+    chain "daemon.attachment_delivery.chips", "attachment_request", "attachment_published",
+    stages [
+        ("validate_attachment_request", "attachment_request", "validated_attachment", chip_validate_attachment_request),
+        ("enqueue_and_dispatch_attachment", "validated_attachment", "dispatched_attachment", chip_enqueue_and_dispatch_attachment),
+        ("publish_attachment_receipt", "dispatched_attachment", "attachment_published", chip_publish_attachment_receipt),
+    ],
+);
 
 // ---------------------------------------------------------------------------
 // 3. Remote Screenshot (`terminal.remote_screenshot.chips`)
@@ -411,39 +366,15 @@ fn chip_store_screenshot_frame(
     })
 }
 
-#[compile_chips(typed)]
-pub fn remote_screenshot_chips(
-) -> impl CompositeChip<RemoteScreenshotColdPolicy, RemoteScreenshotHotInput, StoredScreenshotReceipt>
-{
-    StaticChain::bind_chips(
-        "terminal.remote_screenshot.chips",
-        "screenshot_request",
-        "screenshot_result",
-        [
-            Chip::new(
-                "validate_screenshot_permission",
-                "screenshot_request",
-                "validated_screenshot",
-                Effect::Pure,
-                chip_validate_screenshot_permission,
-            ),
-            Chip::new(
-                "capture_screenshot_frame",
-                "validated_screenshot",
-                "captured_screenshot",
-                Effect::Pure,
-                chip_capture_screenshot_frame,
-            ),
-            Chip::new(
-                "store_screenshot_frame",
-                "captured_screenshot",
-                "screenshot_result",
-                Effect::Pure,
-                chip_store_screenshot_frame,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub remote_screenshot_chips, CompositeChip<RemoteScreenshotColdPolicy, RemoteScreenshotHotInput, StoredScreenshotReceipt>,
+    chain "terminal.remote_screenshot.chips", "screenshot_request", "screenshot_result",
+    stages [
+        ("validate_screenshot_permission", "screenshot_request", "validated_screenshot", chip_validate_screenshot_permission),
+        ("capture_screenshot_frame", "validated_screenshot", "captured_screenshot", chip_capture_screenshot_frame),
+        ("store_screenshot_frame", "captured_screenshot", "screenshot_result", chip_store_screenshot_frame),
+    ],
+);
 
 pub fn inspect_phase3_chips() -> [Inspection; 3] {
     [

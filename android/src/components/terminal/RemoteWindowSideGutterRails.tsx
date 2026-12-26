@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { remoteWindowDirectImeSignalChannel, resolveStageSideGutterLayout, type StageSideGutterLayout } from '@zterm/shared';
 import { useStoredRemoteWindowQuickPhrases } from '../../hooks/useRemoteWindowShortcutStorage';
@@ -28,85 +27,77 @@ export function useSoloRailPreviewMirror(options: {
 }) {
   const { canvasMap, targetRef, receiverMediaStream, isAtlas, subscribeDecodedFrame } = options;
   useEffect(() => {
-return (!canvasMap || !targetRef || !receiverMediaStream || isAtlas) ? (() => { return; })() : (() => {
+if ((!canvasMap || !targetRef || !receiverMediaStream || isAtlas)) return undefined;
 let lastDrawAt = 0;
 const sizeCache = new WeakMap<HTMLCanvasElement, { width: number; height: number }>();
 let observedCanvas: HTMLCanvasElement | null = null;
 const cacheNodeSize = (node: HTMLCanvasElement, rect?: { width: number; height: number }) => {
       const width = rect && rect.width > 0 ? rect.width : node.clientWidth;
       const height = rect && rect.height > 0 ? rect.height : node.clientHeight;
-      ((width > 0 && height > 0) ? (() => {
-        sizeCache.set(node, { width, height });
-      })() : undefined);
+            if ((width > 0 && height > 0)) sizeCache.set(node, { width, height });
     };
 const observer = typeof ResizeObserver === 'function'
       ? new ResizeObserver((entries) => {
-          for (const entry of entries) {
-            cacheNodeSize(entry.target as HTMLCanvasElement, entry.contentRect);
-          }
+          for (const entry of entries) cacheNodeSize(entry.target as HTMLCanvasElement, entry.contentRect);
         })
       : null;
 const ensureObserved = (node: HTMLCanvasElement) => {
-return (observedCanvas === node) ? (() => { return; })() : (() => {
-((observedCanvas && observer) ? (() => { observer.unobserve(observedCanvas); })() : undefined);
+if ((observedCanvas === node)) return undefined;
+if ((observedCanvas && observer)) observer.unobserve(observedCanvas);
 observedCanvas = node;
 cacheNodeSize(node);
 observer?.observe(node);
-})();
+return undefined;
 };
 const initialCanvas = canvasMap.get(targetRef);
-((initialCanvas) ? (() => { ensureObserved(initialCanvas); })() : undefined);
+if ((initialCanvas)) ensureObserved(initialCanvas);
 const unsubscribe = subscribeDecodedFrame(({ video, lane }) => {
-return (lane !== 'focus') ? (() => { return; })() : (video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) ? (() => { return; })() : (() => {
+if ((lane !== 'focus')) return undefined;
+if ((video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0)) return undefined;
 const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-return (lastDrawAt > 0 && now - lastDrawAt < 200) ? (() => { return; })() : (() => {
+if ((lastDrawAt > 0 && now - lastDrawAt < 200)) return undefined;
 const canvas = canvasMap.get(targetRef);
-return (!canvas) ? (() => { return; })() : (() => {
+if ((!canvas)) return undefined;
 ensureObserved(canvas);
 let cachedSize = sizeCache.get(canvas);
-((!cachedSize || cachedSize.width <= 0 || cachedSize.height <= 0) ? (() => {
-        const width = canvas.clientWidth;
-        const height = canvas.clientHeight;
-        ((width > 0 && height > 0) ? (() => {
-          cachedSize = { width, height };
-          sizeCache.set(canvas, cachedSize);
-        })() : undefined);
-      })() : undefined);
-return (!cachedSize || cachedSize.width <= 0 || cachedSize.height <= 0) ? (() => { return; })() : (() => {
+if ((!cachedSize || cachedSize.width <= 0 || cachedSize.height <= 0)) {
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+    if ((width > 0 && height > 0)) {
+    cachedSize = { width, height };
+    sizeCache.set(canvas, cachedSize);
+  }
+}
+if ((!cachedSize || cachedSize.width <= 0 || cachedSize.height <= 0)) return undefined;
 const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
 const targetW = Math.max(1, Math.round(cachedSize.width * dpr));
 const targetH = Math.max(1, Math.round(cachedSize.height * dpr));
-((canvas.width !== targetW) ? (() => { canvas.width = targetW; })() : undefined);
-((canvas.height !== targetH) ? (() => { canvas.height = targetH; })() : undefined);
+if ((canvas.width !== targetW)) canvas.width = targetW;
+if ((canvas.height !== targetH)) canvas.height = targetH;
 const ctx = canvas.getContext('2d', { alpha: false }) ?? canvas.getContext('2d');
-return (!ctx) ? (() => { return; })() : (() => {
+if ((!ctx)) return undefined;
 const fitScale = Math.min(targetW / Math.max(1, video.videoWidth), targetH / Math.max(1, video.videoHeight));
 const drawW = Math.max(1, Math.round(video.videoWidth * fitScale));
 const drawH = Math.max(1, Math.round(video.videoHeight * fitScale));
 const drawX = Math.floor((targetW - drawW) / 2);
 const drawY = Math.floor((targetH - drawH) / 2);
-((typeof ctx.fillRect === 'function') ? (() => {
+if ((typeof ctx.fillRect === 'function')) {
   ctx.fillStyle = '#0b0f17';
   ctx.fillRect(0, 0, targetW, targetH);
-})() : undefined);
+}
 ctx.drawImage(video, 0, 0, video.videoWidth, video.videoHeight, drawX, drawY, drawW, drawH);
 const contentRect = `${drawX},${drawY},${drawW},${drawH}`;
-((canvas.dataset.paneContentRect !== contentRect) ? (() => { canvas.dataset.paneContentRect = contentRect; })() : undefined);
+if ((canvas.dataset.paneContentRect !== contentRect)) canvas.dataset.paneContentRect = contentRect;
 const aspect = String(video.videoWidth / Math.max(1, video.videoHeight));
-((canvas.dataset.paneSourceAspect !== aspect) ? (() => { canvas.dataset.paneSourceAspect = aspect; })() : undefined);
-((!canvas.hasAttribute('data-preview-ready')) ? (() => { canvas.setAttribute('data-preview-ready', ''); })() : undefined);
+if ((canvas.dataset.paneSourceAspect !== aspect)) canvas.dataset.paneSourceAspect = aspect;
+if ((!canvas.hasAttribute('data-preview-ready'))) canvas.setAttribute('data-preview-ready', '');
 lastDrawAt = now;
-})();
-})();
-})();
-})();
-})();
+return undefined;
 });
 return () => {
       observer?.disconnect();
       unsubscribe();
     };
-})();
 }, [canvasMap, isAtlas, receiverMediaStream, subscribeDecodedFrame, targetRef]);
 }
 
@@ -120,9 +111,7 @@ export function useSettledDisplaySourceLatch(options: {
 }): SurfaceSize | null {
 const { target, receiverFrameSize, focusedWindowSlot, hasCompositeExpectation, hasDecodedFrame, holdFrozen = false } = options;
 const lastRef = useRef<{ targetId: string; size: SurfaceSize } | null>(null);
-return (holdFrozen && lastRef.current) ? (() => {
-    return lastRef.current.size;
-  })() : (() => {
+if ((holdFrozen && lastRef.current)) return lastRef.current.size;
 const targetId = target?.streamTargetId ?? '';
 const lastForTarget = lastRef.current?.targetId === targetId ? lastRef.current.size : null;
 const settled = target
@@ -135,11 +124,8 @@ const settled = target
         lastCommittedSize: lastForTarget,
       })
     : null;
-((!holdFrozen && target && hasDecodedFrame && settled && (!hasCompositeExpectation || Boolean(focusedWindowSlot))) ? (() => {
-    lastRef.current = { targetId, size: settled };
-  })() : undefined);
+if ((!holdFrozen && target && hasDecodedFrame && settled && (!hasCompositeExpectation || Boolean(focusedWindowSlot)))) lastRef.current = { targetId, size: settled };
 return settled;
-})();
 }
 
 export { resolveStageSideGutterLayout };
@@ -289,7 +275,7 @@ const [directImeInput, setDirectImeInput] = useState<boolean>(() =>
 const [pcKeyboardOpen, setPcKeyboardOpen] = useState(false);
 useEffect(() => remoteWindowDirectImeSignalChannel.subscribe(setDirectImeInput), []);
 useEffect(() => remoteWindowPcKeyboardStateSignalChannel.subscribe(setPcKeyboardOpen), []);
-return (layout.mode !== 'side-rails') ? (() => { return null; })() : (() => {
+if ((layout.mode !== 'side-rails')) return null;
 const normalizedSessionId = sessionId ?? undefined;
 const inputTrigger = resolveRemoteWindowInputTriggerPresentation({
     inputOpen: openCorner === 'input',
@@ -393,17 +379,17 @@ return (
             style={{ ...RAIL_BUTTON_STYLE, ...(openCorner === 'input' ? ACTIVE_BUTTON_STYLE : {}) }}
             aria-label="输入"
             onClick={() => {
-return (remoteWindowQuickInputCommandChannel.listenerCount() > 0) ? (() => {
-                remoteWindowQuickInputCommandChannel.publish({
-                  kind: 'toggle-input',
-                  sessionId: normalizedSessionId,
-                  streamId,
-                });
-                return;
-              })() : (() => {
+if ((remoteWindowQuickInputCommandChannel.listenerCount() > 0)) {
+remoteWindowQuickInputCommandChannel.publish({
+  kind: 'toggle-input',
+  sessionId: normalizedSessionId,
+  streamId,
+});
+return;
+}
 onToggleCorner('input');
 onRequestKeyboard('composer');
-})();
+return undefined;
 }}
           >
             <RemoteWindowIcon name={inputTrigger.iconName} size={16} />
@@ -501,13 +487,9 @@ onRequestKeyboard('composer');
                   onClick={() => {
                     const { text, hasTrailingEnter } = parseRemoteWindowQuickPhraseSequence(action.sequence ?? '');
                     const events: RemoteWindowInputEventPayload['event'][] = [];
-                    ((text) ? (() => {
-                      events.push({ kind: 'key', phase: 'down', key: text, code: '', text });
-                    })() : undefined);
-                    ((hasTrailingEnter) ? (() => {
-                      events.push(...keyTapEvents('Enter'));
-                    })() : undefined);
-                    ((events.length > 0) ? (() => { onQuickKey(events); })() : undefined);
+                                        if ((text)) events.push({ kind: 'key', phase: 'down', key: text, code: '', text });
+                                        if ((hasTrailingEnter)) events.push(...keyTapEvents('Enter'));
+                                        if ((events.length > 0)) onQuickKey(events);
                   }}
                 >
                   {action.label}
@@ -519,5 +501,4 @@ onRequestKeyboard('composer');
       </aside>
     </>
   );
-})();
 }

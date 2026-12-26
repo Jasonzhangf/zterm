@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useState, type SyntheticEvent } from 'react';
 import type { RemoteWindowUnlockLockState, RemoteWindowUnlockMethod } from '@zterm/shared';
 import type { RemoteWindowUnlockRequestPayload, RemoteWindowUnlockResponsePayload } from '../../lib/types';
@@ -66,7 +65,7 @@ function canSubmitAndroidUnlock(params: {
 export function extractRemoteWindowUnlockPromptFromError(
   error: unknown,
 ): Omit<RemoteWindowHostUnlockState, 'pending' | 'feedback'> | null {
-return (!error || typeof error !== 'object') ? (() => { return null; })() : (() => {
+if ((!error || typeof error !== 'object')) return null;
 const err = error as {
     name?: unknown;
     message?: unknown;
@@ -81,10 +80,7 @@ const err = error as {
     cooldownUntilMs?: unknown;
     circuitBroken?: unknown;
   };
-return (err.name !== 'WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE') ? (() => {
-    return null;
-  })() : (() => {
-return {
+return (err.name !== 'WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE') ? (null) : ({
     supported: err.unlockSupported !== false,
     hasSavedCredential: Boolean(err.hasSavedCredential),
     autoUnlockEnabled: Boolean(err.autoUnlockEnabled),
@@ -96,9 +92,7 @@ return {
     ...(typeof err.maxAttemptsBeforeCircuitBreak === 'number' ? { maxAttemptsBeforeCircuitBreak: err.maxAttemptsBeforeCircuitBreak } : {}),
     ...(typeof err.cooldownUntilMs === 'number' ? { cooldownUntilMs: err.cooldownUntilMs } : {}),
     ...(typeof err.circuitBroken === 'boolean' ? { circuitBroken: err.circuitBroken } : {}),
-  };
-})();
-})();
+  });
 }
 
 export function useRemoteWindowHostUnlock({
@@ -126,13 +120,14 @@ export function useRemoteWindowHostUnlock({
 
   const handleSubmitHostUnlock = useCallback(async (request: Omit<RemoteWindowUnlockRequestPayload, 'requestId'>) => {
 const sessionId = activeSessionId?.trim();
-return (!sessionId || !unlockRemoteHost) ? (() => { return; })() : (async () => {
+return (!sessionId || !unlockRemoteHost) ? undefined : (async () => {
 setHostUnlockPrompt((current) => (current ? { ...current, pending: true, feedback: null } : current));
 try {
       const resp = await unlockRemoteHost(sessionId, request);
-      for (let __policyOnce1 = (resp.ok && resp.unlocked) ? 1 : 0; __policyOnce1-- > 0;) {
+      if ((resp.ok && resp.unlocked)) {
         setHostUnlockPrompt(null);
-        ((phase === 'targetLocked') ? (() => { onRetryFailedStream(); })() : (() => { onReopenPicker(); })());
+                if ((phase === 'targetLocked')) onRetryFailedStream();
+        else onReopenPicker();
         return;
       }
       setHostUnlockPrompt((current) => ({
@@ -212,10 +207,7 @@ const canSubmitAndroid = canSubmitAndroidUnlock({
 });
 const canSubmitWindows = !prompt.pending && !circuitBroken && (Boolean(password.trim()) || prompt.hasSavedCredential);
 const canSubmit = isAndroidMode ? canSubmitAndroid : canSubmitWindows;
-return (!prompt.supported) ? (() => {
-    return null;
-  })() : (() => {
-return (
+return (!prompt.supported) ? (null) : ((
     <form
       data-testid="remote-window-unlock-card"
       onPointerDown={stopSurfaceInput}
@@ -225,19 +217,19 @@ return (
       onKeyUp={stopSurfaceInput}
       onSubmit={(event) => {
 event.preventDefault();
-return (!canSubmit) ? (() => { return; })() : (() => {
+if (!canSubmit) return undefined;
 onSubmit(isAndroidMode ? {
-          unlockMethod: activeMethod,
-          ...(SECRET_INPUT_METHOD_TABLE[activeMethod] && password.trim() ? { password } : {}),
-          ...(activeMethod === 'pattern' && patternPath.length > 0 ? { patternPath } : {}),
-          remember,
-          autoUnlock: remember,
-        } : {
+  unlockMethod: activeMethod,
+  ...(SECRET_INPUT_METHOD_TABLE[activeMethod] && password.trim() ? { password } : {}),
+  ...(activeMethod === 'pattern' && patternPath.length > 0 ? { patternPath } : {}),
+  remember,
+  autoUnlock: remember,
+} : {
           ...(password.trim() ? { password } : {}),
           remember,
           autoUnlock: remember,
         });
-})();
+return undefined;
 }}
       style={{
         display: 'flex',
@@ -441,6 +433,5 @@ onSubmit(isAndroidMode ? {
         </div>
       ) : null}
     </form>
-  );
-})();
+  ));
 }

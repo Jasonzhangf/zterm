@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useRef, useState, type MutableRefObject, type RefObject } from "react";
 import { AmbientButton, AmbientTextarea } from "../ambient";
 import type { QuickAction } from "../../lib/types";
@@ -82,56 +81,52 @@ const quickInputComposingRef = useRef(false);
 const lastQuickInputEnterAtRef = useRef(0);
 const submitOrSendEnter = useCallback(() => {
 const now = Date.now();
-return (now - lastQuickInputEnterAtRef.current < 80) ? (() => { return; })() : (() => {
+if ((now - lastQuickInputEnterAtRef.current < 80)) return undefined;
 lastQuickInputEnterAtRef.current = now;
-return (quickInputValueRef.current.trim()) ? (() => {
-      sendSessionDraft();
-      return;
-    })() : (() => {
+if ((quickInputValueRef.current.trim())) {
+sendSessionDraft();
+return;
+}
 onSendSequence?.("\r");
-})();
-})();
+return undefined;
 }, [onSendSequence, quickInputValueRef, sendSessionDraft]);
 const submitOrSendEnterRef = useRef(submitOrSendEnter);
 submitOrSendEnterRef.current = submitOrSendEnter;
 useEffect(() => {
-return (!open) ? (() => { return undefined; })() : (() => {
+if ((!open)) return undefined;
 const editor = quickInputTextareaRef.current;
-return (!editor) ? (() => { return undefined; })() : (() => {
+if ((!editor)) return undefined;
 const onBeforeInput = (event: InputEvent) => {
-      ((!event.isComposing
+            if ((!event.isComposing
         && !quickInputComposingRef.current
-        && isMobileImeEnterBeforeInput(event.inputType, event.data)) ? (() => {
+        && isMobileImeEnterBeforeInput(event.inputType, event.data))) {
         event.preventDefault();
         submitOrSendEnterRef.current();
-      })() : undefined);
+      }
     };
 editor.addEventListener("beforeinput", onBeforeInput);
 return () => {
       editor.removeEventListener("beforeinput", onBeforeInput);
     };
-})();
-})();
 }, [open, quickInputTextareaRef]);
 const handleQuickActionDoubleTap = useCallback(
     (actionId: string, sequence: string) => {
       const now = Date.now();
       const prev = doubleTapRef.current;
-      ((prev && prev.id === actionId && now - prev.timer < 400) ? (() => {
+            if ((prev && prev.id === actionId && now - prev.timer < 400)) {
         doubleTapRef.current = null;
         const payload = normalizeSequenceForImmediateSend(sequence);
-        ((payload) ? (() => {
+                if ((payload)) {
           onSendSequence?.(payload);
           showToast("已发送");
-        })() : undefined);
-      })() : (() => {
+        }
+      }
+      else {
         doubleTapRef.current = { id: actionId, timer: now };
         window.setTimeout(() => {
-          ((doubleTapRef.current?.id === actionId) ? (() => {
-            doubleTapRef.current = null;
-          })() : undefined);
+                    if ((doubleTapRef.current?.id === actionId)) doubleTapRef.current = null;
         }, 420);
-      })());
+      }
     },
     [onSendSequence, showToast],
   );
@@ -140,25 +135,24 @@ const handleClipboardDoubleTap = useCallback(
       const key = `clip-${index}`;
       const now = Date.now();
       const prev = doubleTapRef.current;
-      ((prev && prev.id === key && now - prev.timer < 400) ? (() => {
+            if ((prev && prev.id === key && now - prev.timer < 400)) {
         doubleTapRef.current = null;
         const payload = normalizeSequenceForImmediateSend(entry);
-        ((payload) ? (() => {
+                if ((payload)) {
           onSendSequence?.(payload);
           showToast("已发送");
-        })() : undefined);
-      })() : (() => {
+        }
+      }
+      else {
         doubleTapRef.current = { id: key, timer: now };
         window.setTimeout(() => {
-          ((doubleTapRef.current?.id === key) ? (() => {
-            doubleTapRef.current = null;
-          })() : undefined);
+                    if ((doubleTapRef.current?.id === key)) doubleTapRef.current = null;
         }, 420);
-      })());
+      }
     },
     [onSendSequence, showToast],
   );
-return (!open) ? (() => { return null; })() : (() => {
+if ((!open)) return null;
 const floatingMenuOpen = true;
 const editorOpen = false;
 return (
@@ -275,13 +269,13 @@ return (
                     persistQuickInputValue(event.target.value)
                   }
                   onKeyDown={(event) => {
-                    ((event.key === "Enter"
+                                        if ((event.key === "Enter"
                       && !event.shiftKey
                       && !event.nativeEvent.isComposing
-                      && !quickInputComposingRef.current) ? (() => {
+                      && !quickInputComposingRef.current)) {
                       event.preventDefault();
                       submitOrSendEnter();
-                    })() : undefined);
+                    }
                   }}
                   placeholder="预输入内容，按 session 持久化"
                   style={{
@@ -367,12 +361,10 @@ return (
                         key={`split-count-${count}`}
                         type="button"
                         onClick={() => {
-return (disabled) ? (() => {
-                            return;
-                          })() : (() => {
+if ((disabled)) return undefined;
 onSetSplitCount?.(count);
 setFloatingMenuOpen(false);
-})();
+return undefined;
 }}
                         disabled={disabled}
                         aria-label={`${count} 分屏`}
@@ -402,12 +394,10 @@ setFloatingMenuOpen(false);
                     <AmbientButton
                       type="button"
                       onClick={() => {
-return (isRemoteWindowTerminalOnlyAction("split-toggle")) ? (() => {
-                          return;
-                        })() : (() => {
+if ((isRemoteWindowTerminalOnlyAction("split-toggle"))) return undefined;
 onToggleSplitLayout?.();
 setFloatingMenuOpen(false);
-})();
+return undefined;
 }}
                       disabled={isRemoteWindowTerminalOnlyAction("split-toggle")}
                       aria-disabled={isRemoteWindowTerminalOnlyAction("split-toggle")}
@@ -674,5 +664,4 @@ setFloatingMenuOpen(false);
 
     </>
   );
-})();
 }

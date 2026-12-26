@@ -1,4 +1,3 @@
-// @policy-table
 import type { RuntimeDebugLogEntry } from '../lib/types';
 
 export interface TraversalRelayClientDebugSnapshotRecord {
@@ -33,29 +32,25 @@ export class TraversalRelayClientDebugStore {
 
   private getDeviceState(userId: string, deviceId: string) {
     let devices = this.userDevices.get(userId);
-    ((!devices) ? (() => {
+        if ((!devices)) {
       devices = new Map();
       this.userDevices.set(userId, devices);
-    })() : undefined);
+    }
     let state = devices.get(deviceId);
-    ((!state) ? (() => {
+        if ((!state)) {
       state = { logs: [], latestSnapshot: null };
       devices.set(deviceId, state);
-    })() : undefined);
+    }
     return state;
   }
 
   appendLogs(userId: string, deviceId: string, entries: RuntimeDebugLogEntry[]) {
 const normalizedDeviceId = deviceId.trim();
-return (!userId.trim() || !normalizedDeviceId) ? (() => {
-      return;
-    })() : (() => {
+if ((!userId.trim() || !normalizedDeviceId)) return undefined;
 const state = this.getDeviceState(userId, normalizedDeviceId);
 const ingestedAt = new Date().toISOString();
 __policyT1: for (const entry of entries) {
-      for (let __policyOnce3 = (!entry || typeof entry.scope !== 'string') ? 1 : 0; __policyOnce3-- > 0;) {
-        continue __policyT1;
-      }
+      if ((!entry || typeof entry.scope !== 'string')) continue __policyT1;
       state.logs.push({
         deviceId: normalizedDeviceId,
         ingestedAt,
@@ -66,10 +61,8 @@ __policyT1: for (const entry of entries) {
       });
     }
 const overflow = state.logs.length - MAX_LOGS_PER_DEVICE;
-((overflow > 0) ? (() => {
-      state.logs.splice(0, overflow);
-    })() : undefined);
-})();
+if ((overflow > 0)) state.logs.splice(0, overflow);
+return undefined;
 }
 
   setSnapshot(userId: string, deviceId: string, snapshot: {
@@ -78,9 +71,7 @@ const overflow = state.logs.length - MAX_LOGS_PER_DEVICE;
     snapshot: unknown;
   }) {
 const normalizedDeviceId = deviceId.trim();
-return (!userId.trim() || !normalizedDeviceId) ? (() => {
-      return;
-    })() : (() => {
+if ((!userId.trim() || !normalizedDeviceId)) return undefined;
 const state = this.getDeviceState(userId, normalizedDeviceId);
 state.latestSnapshot = {
       deviceId: normalizedDeviceId,
@@ -89,7 +80,7 @@ state.latestSnapshot = {
       reason: snapshot.reason?.trim() || undefined,
       snapshot: snapshot.snapshot,
     };
-})();
+return undefined;
 }
 
   getSnapshot(userId: string, deviceId: string) {
@@ -99,24 +90,18 @@ state.latestSnapshot = {
   listLogs(userId: string, options: ListDebugLogsOptions) {
 const normalizedDeviceId = options.deviceId.trim();
 const state = this.userDevices.get(userId)?.get(normalizedDeviceId);
-return (!state) ? (() => {
-      return [];
-    })() : (() => {
+if ((!state)) return [];
 const scopeIncludes = options.scopeIncludes?.trim().toLowerCase() || '';
 const filtered = scopeIncludes
       ? state.logs.filter((entry) => entry.scope.toLowerCase().includes(scopeIncludes))
       : state.logs;
 const limit = Math.max(1, Math.min(MAX_LOG_QUERY_LIMIT, Math.floor(options.limit || 200)));
 return filtered.slice(Math.max(0, filtered.length - limit)).reverse();
-})();
 }
 
   listDeviceSummaries(userId: string) {
 const devices = this.userDevices.get(userId);
-return (!devices) ? (() => {
-      return [];
-    })() : (() => {
-return Array.from(devices.entries()).map(([deviceId, state]) => {
+return (!devices) ? ([]) : (Array.from(devices.entries()).map(([deviceId, state]) => {
       const latestLog = state.logs[state.logs.length - 1] || null;
       return {
         deviceId,
@@ -130,7 +115,6 @@ return Array.from(devices.entries()).map(([deviceId, state]) => {
       const aKey = a.latestSnapshotAt || a.latestLogTs || '';
       const bKey = b.latestSnapshotAt || b.latestLogTs || '';
       return bKey.localeCompare(aKey);
-    });
-})();
+    }));
 }
 }

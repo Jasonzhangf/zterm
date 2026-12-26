@@ -414,7 +414,34 @@ describe('PaneStage public consumer', () => {
     render(<PaneStage platform="phone" splitVisible quadLayout="left" slots={four} onPreviewRailAdd={onAdd} />);
     const thumbB = frame('b');
     expect(thumbB.style.touchAction).toBe('pan-x');
-    fireEvent.click(screen.getByRole('button', { name: '新增窗口' }));
+    const addBtn = screen.getByRole('button', { name: '新增窗口' });
+    expect(addBtn.textContent).toBe('＋ 添加窗口');
+    fireEvent.click(addBtn);
+    expect(onAdd).toHaveBeenCalledWith('end');
+  });
+  it('scrolls a vertical left rail via touchmove even after pointercancel fires', () => {
+    width = 390; height = 560;
+    const six = Array.from({ length: 6 }, (_, idx) => ({
+      ...slots[0]!,
+      id: `v${idx + 1}`,
+      isActive: idx === 0,
+      sourceAspect: 0.9,
+      render: () => <span>{`v${idx + 1}`}</span>,
+    }));
+    const onAdd = vi.fn();
+    render(<PaneStage platform="phone" splitVisible quadLayout="left" slots={six} onPreviewRailAdd={onAdd} />);
+    const rail = screen.getByTestId('pane-stage-preview-rail');
+    const thumbB = frame('v2');
+    fireEvent.touchStart(thumbB, { touches: [{ identifier: 1, clientX: 340, clientY: 240 }] });
+    pointer(thumbB, 'pointerdown', 340, 240, 99);
+    pointer(window as unknown as Element, 'pointercancel', 340, 240, 99);
+    fireEvent.touchMove(thumbB, { touches: [{ identifier: 1, clientX: 340, clientY: 40 }] });
+    fireEvent.touchEnd(thumbB, { touches: [] });
+    expect(rail.scrollTop).toBeGreaterThan(0);
+    expect(onAdd).not.toHaveBeenCalled();
+    const addBtn = screen.getByTestId('pane-stage-preview-rail-add');
+    expect(addBtn.textContent).toBe('＋ 添加窗口');
+    fireEvent.click(addBtn);
     expect(onAdd).toHaveBeenCalledWith('end');
   });
   it('does not add an empty slot when scrolling a scrollable rail past the edge in one swipe', () => {
@@ -545,5 +572,39 @@ describe('PaneStage public consumer', () => {
     expect(restored.has('p2')).toBe(true);
     expect(restored.has('p3')).toBe(true);
     expect(restored.has('p4')).toBe(true);
+  });
+
+  it('supports mouse drag on rail thumbnails to dock onto viewport edges and reorder', () => {
+    const four = Array.from({ length: 3 }, (_, idx) => ({
+      id: `p${idx + 1}`,
+      title: `Win ${idx + 1}`,
+      size: 1 / 3,
+      isActive: idx === 0,
+      tabIds: [`t${idx + 1}`],
+      activeTabId: `t${idx + 1}`,
+      render: () => <span>{`p${idx + 1}`}</span>,
+    }));
+    const onEdgeDrop = vi.fn();
+    const onReorder = vi.fn();
+    render(
+      <PaneStage
+        platform="desktop"
+        splitVisible
+        quadLayout="bottom"
+        slots={four}
+        onQuadLayoutEdgeDrop={onEdgeDrop}
+        onPreviewRailReorder={onReorder}
+      />,
+    );
+    const stage = screen.getByTestId('pane-stage-split');
+    Object.defineProperty(stage, 'getBoundingClientRect', {
+      value: () => ({ left: 0, top: 0, width: 1000, height: 600, right: 1000, bottom: 600 }),
+    });
+    const tile = document.querySelector('[data-pane-id="p2"]') as HTMLElement;
+    fireEvent.pointerDown(tile, { pointerId: 10, pointerType: 'mouse', button: 0, clientX: 200, clientY: 50 });
+    fireEvent.pointerMove(window, { pointerId: 10, pointerType: 'mouse', clientX: 960, clientY: 300 });
+    expect(screen.getByTestId('pane-stage-edge-dock-preview').dataset.edge).toBe('right');
+    fireEvent.pointerUp(window, { pointerId: 10, pointerType: 'mouse', clientX: 960, clientY: 300 });
+    expect(onEdgeDrop).toHaveBeenCalledWith('right');
   });
 });

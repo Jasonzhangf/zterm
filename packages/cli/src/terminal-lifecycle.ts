@@ -1,4 +1,3 @@
-// @policy-table
 export type TerminalLifecycleMode =
   | 'raw'
   | 'alternate-screen'
@@ -118,7 +117,7 @@ export function createTerminalLifecycle(
     const hooks = options.hooks || {};
 
     async function runHook(stage: string, action: (() => void | Promise<void>) | undefined) {
-return (!action) ? (() => { return; })() : (async () => {
+return (!action) ? undefined : (async () => {
 try {
         await action();
       } catch (error) {
@@ -140,34 +139,22 @@ try {
 
     const changedModes = new Set(saved?.changedModes || []);
     const restoreParts: string[] = [];
-    ((changedModes.has('color')) ? (() => {
-      restoreParts.push('\x1b[0m');
-    })() : undefined);
-    ((changedModes.has('bracketed-paste')) ? (() => {
-      restoreParts.push('\x1b[?2004l');
-    })() : undefined);
-    ((changedModes.has('cursor')) ? (() => {
-      restoreParts.push('\x1b[?25h');
-    })() : undefined);
-    ((changedModes.has('alternate-screen')) ? (() => {
-      restoreParts.push('\x1b[?1049l');
-    })() : undefined);
+        if ((changedModes.has('color'))) restoreParts.push('\x1b[0m');
+        if ((changedModes.has('bracketed-paste'))) restoreParts.push('\x1b[?2004l');
+        if ((changedModes.has('cursor'))) restoreParts.push('\x1b[?25h');
+        if ((changedModes.has('alternate-screen'))) restoreParts.push('\x1b[?1049l');
 
-    ((restoreParts.length > 0) ? (() => {
-      try {
+        if ((restoreParts.length > 0)) try {
         options.output.write(restoreParts.join(''));
       } catch (error) {
         cleanupErrors.push(operationError('terminal-restore', error));
       }
-    })() : undefined);
 
-    ((changedModes.has('raw') && saved) ? (() => {
-      try {
+        if ((changedModes.has('raw') && saved)) try {
         options.tty.setRawMode(saved.rawMode);
       } catch (error) {
         cleanupErrors.push(operationError('raw-mode-restore', error));
       }
-    })() : undefined);
 
     return {
       kind: cleanupErrors.length === 0 ? 'ok' : 'failed',
@@ -184,41 +171,39 @@ try {
   }
 
   function cleanup(cause: TerminalCleanupCause = { kind: 'normal' }) {
-return (cleanupPromise) ? (() => {
-      return cleanupPromise.then((result) => ({
+if ((cleanupPromise)) return cleanupPromise.then((result) => ({
         ...result,
         alreadyCleaned: true,
       }));
-    })() : (() => {
 cleanupPromise = performCleanup(cause).then((result) => {
       cleanupResult = result;
       return result;
     });
 return cleanupPromise;
-})();
 }
 
   async function start(): Promise<TerminalLifecycleStartResult> {
-return (startPromise) ? (() => { return startPromise; })() : (async () => {
+return (startPromise) ? (startPromise) : (async () => {
 startPromise = (async () => {
-return (cleanupResult) ? (() => {
-        const error = operationError('initialization', new Error('terminal lifecycle is closed'));
-        return {
-          kind: 'failed' as const,
-          stage: 'initialization' as const,
-          error,
-          cleanup: {
-            ...cleanupResult,
-            alreadyCleaned: true,
-          },
-        };
-      })() : (async () => {
+if ((cleanupResult)) {
+const error = operationError('initialization', new Error('terminal lifecycle is closed'));
+return {
+  kind: 'failed' as const,
+  stage: 'initialization' as const,
+  error,
+  cleanup: {
+    ...cleanupResult,
+    alreadyCleaned: true,
+  },
+};
+}
+return (async () => {
 let initialRawMode = false;
 const changedModes: TerminalLifecycleMode[] = [];
 try {
         initialRawMode = options.tty.isRaw;
         options.tty.setRawMode(true);
-        ((!initialRawMode) ? (() => { changedModes.push('raw'); })() : undefined);
+                if ((!initialRawMode)) changedModes.push('raw');
 
         changedModes.push(
           'alternate-screen',
@@ -268,11 +253,8 @@ return startPromise;
       return cleanup({ kind: 'signal', signal });
     },
     handleOutputError(error) {
-return (!hasEpipeCode(error)) ? (() => {
-        throw error;
-      })() : (() => {
+if ((!hasEpipeCode(error))) throw error;
 return cleanup({ kind: 'epipe', error });
-})();
 },
   };
 }

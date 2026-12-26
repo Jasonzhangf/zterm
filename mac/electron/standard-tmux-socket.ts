@@ -1,4 +1,3 @@
-// @policy-table
 import { resolveStandardTmuxSocketPath } from '@zterm/shared/terminal/tmux-socket-path';
 
 /**
@@ -15,14 +14,7 @@ export function resolveStandardTmuxSocketArgs(options: {
   uid?: number;
   hasStandardSocket: boolean;
 }): string[] {
-return (options.platform !== 'darwin' && options.platform !== 'linux') ? (() => {
-    return [];
-  })() : (() => {
+if ((options.platform !== 'darwin' && options.platform !== 'linux')) return [];
 const { uid, homeDir } = options;
-return (uid === undefined || !homeDir || !options.hasStandardSocket) ? (() => {
-    return [];
-  })() : (() => {
-return ['-S', resolveStandardTmuxSocketPath(homeDir, uid)];
-})();
-})();
+return (uid === undefined || !homeDir || !options.hasStandardSocket) ? ([]) : (['-S', resolveStandardTmuxSocketPath(homeDir, uid)]);
 }

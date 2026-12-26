@@ -1,4 +1,3 @@
-// @policy-table
 import { memo as ReactMemo, useEffect, useState } from "react";
 import { formatDebugHz, formatDebugRate, resolveDebugStatus } from "./terminal-page-debug-helpers";
 import type { TerminalDebugOverlayProps } from "../lib/plugin-debug-console/debug-console-contract";
@@ -44,19 +43,14 @@ const TerminalDebugOverlay = ReactMemo(function TerminalDebugOverlay({
 }: TerminalDebugOverlayProps) {
 const [tick, setTick] = useState(0);
 useEffect(() => {
-return (!visible || !session) ? (() => {
-      return;
-    })() : (() => {
+if ((!visible || !session)) return undefined;
 const timer = window.setInterval(() => {
       setTick((value) => value + 1);
     }, 500);
 return () => window.clearInterval(timer);
-})();
 }, [session, visible]);
 void tick;
-return (!visible || !session) ? (() => {
-    return null;
-  })() : (() => {
+if ((!visible || !session)) return null;
 const metrics = getSessionDebugMetrics
     ? getSessionDebugMetrics(session.id) || undefined
     : undefined;
@@ -110,9 +104,7 @@ return (
 const touch = e.touches[0];
 const dx = touch.clientX - debugOverlayDragRef.current.startX;
 const dy = touch.clientY - debugOverlayDragRef.current.startY;
-return (!debugOverlayDragRef.current.dragging && Math.abs(dx) + Math.abs(dy) < 8) ? (() => {
-          return;
-        })() : (() => {
+if ((!debugOverlayDragRef.current.dragging && Math.abs(dx) + Math.abs(dy) < 8)) return undefined;
 debugOverlayDragRef.current.dragging = true;
 e.preventDefault();
 const newX = debugOverlayDragRef.current.startPosX + dx;
@@ -120,7 +112,7 @@ const newY = debugOverlayDragRef.current.startPosY + dy;
 const clampedX = Math.max(0, Math.min(newX, window.innerWidth - 192));
 const clampedY = Math.max(0, Math.min(newY, window.innerHeight - 132));
 onMove({ x: clampedX, y: clampedY });
-})();
+return undefined;
 }}
       onTouchEnd={() => {
         debugOverlayDragRef.current.dragging = false;
@@ -303,31 +295,17 @@ onMove({ x: clampedX, y: clampedY });
       </div>
     </div>
   );
-})();
 });
 
 function formatDebugBytes(bytes: number) {
 const safeValue = Math.max(0, Number.isFinite(bytes) ? bytes : 0);
-return (safeValue >= 1024 * 1024) ? (() => {
-    return `${(safeValue / (1024 * 1024)).toFixed(2)} MB`;
-  })() : (safeValue >= 1024) ? (() => {
-    return `${(safeValue / 1024).toFixed(1)} KB`;
-  })() : (() => {
-return `${Math.round(safeValue)} B`;
-})();
+return (safeValue >= 1024 * 1024) ? (`${(safeValue / (1024 * 1024)).toFixed(2)} MB`) : (safeValue >= 1024) ? (`${(safeValue / 1024).toFixed(1)} KB`) : (`${Math.round(safeValue)} B`);
 }
 
 function formatRemoteWindowInputDebugAge(lastAt: number | null) {
-return (!lastAt) ? (() => {
-    return "-";
-  })() : (() => {
+if ((!lastAt)) return "-";
 const ageMs = Math.max(0, Date.now() - lastAt);
-return (ageMs < 1000) ? (() => {
-    return `${Math.round(ageMs)}ms`;
-  })() : (() => {
-return `${Math.round(ageMs / 1000)}s`;
-})();
-})();
+return (ageMs < 1000) ? (`${Math.round(ageMs)}ms`) : (`${Math.round(ageMs / 1000)}s`);
 }
 
 function formatRemoteWindowInputResultAge(lastAt: number | null) {
@@ -337,9 +315,7 @@ function formatRemoteWindowInputResultAge(lastAt: number | null) {
 function formatIceCandidateLabel(candidate?: Session['selectedIcePair'] extends infer T
   ? T extends { local?: infer C } ? C : never
   : never) {
-return (!candidate) ? (() => {
-    return '-';
-  })() : (() => {
+if ((!candidate)) return '-';
 const address = typeof candidate.address === 'string' && candidate.address.trim()
     ? candidate.address.trim()
     : '';
@@ -350,16 +326,12 @@ return [
     address ? `${address}${port}` : '',
     protocol,
   ].filter(Boolean).join(' ');
-})();
 }
 
 function formatIcePairLabel(pair?: Session['selectedIcePair']) {
-return (!pair?.local && !pair?.remote) ? (() => {
-    return '';
-  })() : (() => {
+if ((!pair?.local && !pair?.remote)) return '';
 const rtt = typeof pair.roundTripTimeMs === 'number' ? ` · ${pair.roundTripTimeMs}ms` : '';
 return `L ${formatIceCandidateLabel(pair.local)} / R ${formatIceCandidateLabel(pair.remote)}${rtt}`;
-})();
 }
 
 export { TerminalDebugOverlay };

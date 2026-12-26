@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useRef } from 'react';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 
@@ -27,12 +26,8 @@ export function useRemoteWindowForegroundReentry({
 const isForeground = appForegroundActive !== false;
 const becameForeground = isForeground && !previousAppForegroundActiveRef.current;
 previousAppForegroundActiveRef.current = isForeground;
-return (!becameForeground || state.phase === 'closed' || state.phase === 'targetLocked') ? (() => {
-      return;
-    })() : (() => {
-((state.phase === 'targetEnumerating' || (state.phase === 'pickerOpen' && Boolean(state.errorMessage))) ? (() => {
-      onReopenPicker();
-    })() : undefined);
-})();
+if ((!becameForeground || state.phase === 'closed' || state.phase === 'targetLocked')) return undefined;
+if ((state.phase === 'targetEnumerating' || (state.phase === 'pickerOpen' && Boolean(state.errorMessage)))) onReopenPicker();
+return undefined;
 }, [appForegroundActive, onReopenPicker, state]);
 }

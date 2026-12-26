@@ -1,19 +1,19 @@
-// @policy-table
+import { MAC_PANE_TAB_BAR_VISIBILITY_RULES } from './MacTerminalPane.tables.generated';
+// @policy-pep
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TerminalTabWizardAction as TabAction, TerminalTabWizardStep as TabStep, stepWorkspaceNewTab } from '@zterm/shared/workspace/terminal-tab-wizard';
 import {
   DEFAULT_BRIDGE_PORT,
   MacTerminalView,
+  PaneTabs,
   isDesktopDisplayTarget,
-  isTouchScreenHostOrTarget,
-  resolveAndroidStageAspectRatio,
-  resolveTouchStreamLaunchPolicy,
   resolveUiSurfaceLayout,
   supportsRemoteWindowHost,
   type BridgeSettings,
   type Host,
   type PanePlatform,
   type PaneProfile,
+  type PaneTabDescriptor,
   type RemoteWindowStreamTargetManifest,
   type WorkspacePane,
 } from '@zterm/shared';
@@ -37,6 +37,7 @@ import {
 } from './workbench';
 import {
   MacRemoteWindowStage,
+  type MacPreStreamFloatingLaunchRequest,
   releaseMacRemoteStreamScope,
   resolveTargetActiveGroupStatus,
   type MacPanelDeliveryHandler,
@@ -81,24 +82,13 @@ import {
   type MacDualSwitcherPlacementIntent,
 } from '../operators/mac-ui-hierarchy-chips';
 
-// @table:decisions module=MacTerminalPane object=MacWorkbench
-export const MAC_PANE_TAB_BAR_VISIBILITY_RULES: readonly {
-  readonly splitVisible: boolean | null;
-  readonly hasMultipleTabs: boolean | null;
-  readonly isSoloRemoteStream: boolean | null;
-  readonly showInnerTabBar: boolean;
-}[] = Object.freeze([
-  { splitVisible: null, hasMultipleTabs: null, isSoloRemoteStream: null, showInnerTabBar: false },
-]);
 
 export function resolveMacPaneInnerTabBarVisible(
   splitVisible: boolean,
   isSoloRemoteStream: boolean,
-  hasMultipleTabs = false,
 ): boolean {
   return decideWorkspaceExact(MAC_PANE_TAB_BAR_VISIBILITY_RULES, {
     splitVisible,
-    hasMultipleTabs,
     isSoloRemoteStream,
   }).showInnerTabBar;
 }
@@ -118,7 +108,7 @@ export const MAC_PANE_DRAG_HIT_TRANSITION_TABLE = Object.freeze([
       hit: THit | null,
       _prevHit: THit | null,
       cb: { over?: (id: string, zone: THit['zone']) => void; leave?: (id: string) => void },
-    ) => { ((hit) ? (() => { cb.over?.(hit.targetPaneId, hit.zone); })() : undefined); },
+    ) => { if ((hit)) { cb.over?.(hit.targetPaneId, hit.zone); } },
   },
   {
     id: 'dragLeave',
@@ -127,7 +117,7 @@ export const MAC_PANE_DRAG_HIT_TRANSITION_TABLE = Object.freeze([
       _hit: THit | null,
       prevHit: THit | null,
       cb: { over?: (id: string, zone: THit['zone']) => void; leave?: (id: string) => void },
-    ) => { ((prevHit) ? (() => { cb.leave?.(prevHit.targetPaneId); })() : undefined); },
+    ) => { if ((prevHit)) { cb.leave?.(prevHit.targetPaneId); } },
   },
 ] as const);
 
@@ -206,7 +196,8 @@ export function MacTerminalPane({
   onOpenNewTab,
   onOpenNewWindow,
   onOpenHostInNewWindow,
-  onOpenHostInFloatingPortal,
+  onOpenHostInFloatingWindow,
+  onLaunchTargetInFloatingWindow,
   onOpenHostSession,
   onCommitMultiPaneBatch,
 }: {
@@ -247,6 +238,8 @@ export function MacTerminalPane({
     contentHeight: number;
     orientation: FloatingContentOrientation;
     label: string;
+    isSmallAppTarget?: boolean;
+    appScaleMode?: 'actual' | 'fit';
   }) => void;
   paneFullscreen?: boolean;
   onOpenFiles?: () => void;
@@ -326,10 +319,8 @@ export function MacTerminalPane({
   onOpenNewTab?: () => void;
   onOpenNewWindow?: () => void;
   onOpenHostInNewWindow?: (host: Host, mode: MacBindPaneHostMode) => void;
-  onOpenHostInFloatingPortal?: (
-    host: Host,
-    options?: { targetId?: string; aspectRatio?: number; contentWidth?: number; contentHeight?: number; title?: string },
-  ) => void;
+  onOpenHostInFloatingWindow?: (host: Host, mode: MacBindPaneHostMode) => void;
+  onLaunchTargetInFloatingWindow?: (paneId: string, tabId: string, request: MacPreStreamFloatingLaunchRequest) => void;
   onOpenHostSession?: (host: Host, sessionName: string) => void;
   onCommitMultiPaneBatch?: (
     items: readonly MacNewTabBatchItem[],
@@ -349,6 +340,7 @@ export function MacTerminalPane({
   const runtimeState = useMacRuntimeState(runtimeRegistry, runtimeKey);
   const [tabStep, setTabStep] = useState<ReturnType<typeof stepWorkspaceNewTab>>(TabStep.Type);
   const [choosingWeb, setChoosingWeb] = useState(false);
+  const [paneVirtualLaunchFloating, setPaneVirtualLaunchFloating] = useState(false);
   const [pendingStreamHost, setPendingStreamHost] = useState<Host | null>(null);
   const [switchingHost, setSwitchingHost] = useState(false);
   const [bindError, setBindError] = useState('');
@@ -369,56 +361,36 @@ export function MacTerminalPane({
   const targetMenuOpen = switcherMenuOpen ?? localTargetMenuOpen;
   const setTargetMenuOpen = useCallback((value: boolean | ((prev: boolean) => boolean)) => {
     const next = typeof value === 'function' ? value(targetMenuOpen) : value;
-    ((onToggleSwitcherMenu) ? (() => {
-      onToggleSwitcherMenu(next);
-    })() : (() => {
-      setLocalTargetMenuOpen(next);
-    })());
+        if ((onToggleSwitcherMenu)) onToggleSwitcherMenu(next); else setLocalTargetMenuOpen(next);
   }, [onToggleSwitcherMenu, targetMenuOpen]);
   const [switcherStep, setSwitcherStep] = useState<MacPaneSwitcherTier>('current-stream');
   const visibleHosts = useMemo(
     () => filterOnlineStreamableHosts(hosts, serverDirectoryServers, localSelfIdentity),
     [hosts, localSelfIdentity, serverDirectoryServers],
   );
-  const currentPaneHost = useMemo(() => {
-return (!activeTab) ? (() => { return null; })() : (() => {
-for (let __policyOnce1 = (activeTab.persistedHostId) ? 1 : 0; __policyOnce1-- > 0;) {
-      const byId = hosts.find((h) => h.id === activeTab.persistedHostId);
-      for (let __policyOnce4 = (byId) ? 1 : 0; __policyOnce4-- > 0;) { return byId; }
-    }
-return (activeTarget) ? (() => {
-      return hosts.find((h) => h.bridgeHost === activeTarget.bridgeHost && h.bridgePort === activeTarget.bridgePort) ?? null;
-    })() : (() => {
-return null;
-})();
-})();
-}, [activeTab, activeTarget, hosts]);
+  const currentPaneHost = useMemo(() => (!activeTab) ? (null) : (() => {
+if ((activeTab.persistedHostId)) {
+  const byId = hosts.find((h) => h.id === activeTab.persistedHostId);
+    if ((byId)) return byId;
+}
+return (activeTarget) ? (hosts.find((h) => h.bridgeHost === activeTarget.bridgeHost && h.bridgePort === activeTarget.bridgePort) ?? null) : (null);
+})(), [activeTab, activeTarget, hosts]);
   const [selectedSwitcherHostId, setSelectedSwitcherHostId] = useState<string>('');
   useEffect(() => {
-    ((currentPaneHost) ? (() => {
-      setSelectedSwitcherHostId(currentPaneHost.id);
-    })() : (() => { ((activeTab?.kind === 'local-tmux') ? (() => {
-      setSelectedSwitcherHostId('__local__');
-    })() : (() => { ((visibleHosts[0]) ? (() => {
-      setSelectedSwitcherHostId(visibleHosts[0].id);
-    })() : undefined); })()); })());
+        if ((currentPaneHost)) setSelectedSwitcherHostId(currentPaneHost.id); else if ((activeTab?.kind === 'local-tmux')) setSelectedSwitcherHostId('__local__'); else if ((visibleHosts[0])) setSelectedSwitcherHostId(visibleHosts[0].id);
   }, [activeTab?.id, activeTab?.kind, currentPaneHost, visibleHosts]);
   const targetMenuRef = useRef<HTMLDivElement | null>(null);
   const targetSwitcherBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  useEffect(() => {
-return (!switchingHost) ? (() => { return; })() : (() => {
-const onKeyDown = (event: KeyboardEvent) => {
-return (event.key !== 'Escape') ? (() => { return; })() : (() => {
+  useEffect(() => (!switchingHost) ? undefined : (() => {
+const onKeyDown = (event: KeyboardEvent) => (event.key !== 'Escape') ? undefined : (() => {
 event.preventDefault();
 event.stopPropagation();
 setSwitchingHost(false);
 })();
-};
 window.addEventListener('keydown', onKeyDown, true);
 return () => window.removeEventListener('keydown', onKeyDown, true);
-})();
-}, [switchingHost]);
+})(), [switchingHost]);
 
   const switcherPolicy = resolveMacPaneSwitcherPolicy({
     isSplitPane: Boolean(splitVisible),
@@ -427,31 +399,24 @@ return () => window.removeEventListener('keydown', onKeyDown, true);
   });
   const switcherTierSpec = resolveMacPaneSwitcherTierSpec(switcherStep);
 
-  useEffect(() => {
-return (!targetMenuOpen) ? (() => { return; })() : (() => {
+  useEffect(() => (!targetMenuOpen) ? undefined : (() => {
 const onPointerDown = (event: PointerEvent) => {
 const target = event.target as Node | null;
-return (target && (targetMenuRef.current?.contains(target) || targetSwitcherBtnRef.current?.contains(target))) ? (() => {
-        return;
-      })() : (() => {
+if ((target && (targetMenuRef.current?.contains(target) || targetSwitcherBtnRef.current?.contains(target)))) return undefined;
 setTargetMenuOpen(false);
-})();
 };
-const onKeyDown = (event: KeyboardEvent) => {
-return (event.key !== 'Escape') ? (() => { return; })() : (() => {
+const onKeyDown = (event: KeyboardEvent) => (event.key !== 'Escape') ? undefined : (() => {
 event.preventDefault();
 event.stopPropagation();
 setTargetMenuOpen(false);
 })();
-};
 window.addEventListener('pointerdown', onPointerDown, true);
 window.addEventListener('keydown', onKeyDown, true);
 return () => {
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('keydown', onKeyDown, true);
     };
-})();
-}, [targetMenuOpen, setTargetMenuOpen]);
+})(), [targetMenuOpen, setTargetMenuOpen]);
 
   const handleRequestSwitchHost = useCallback(() => {
     setBindError('');
@@ -460,9 +425,10 @@ return () => {
   }, []);
 
   const deliverTerminalExternalFile = useCallback(async (file: File) => {
-return (!runtimeKey || !file) ? (() => { return; })() : (activeTab?.kind === 'connection') ? (async () => {
+if ((!runtimeKey || !file)) return undefined;
+if ((activeTab?.kind === 'connection')) return (async () => {
 const runtime = runtimeRegistry.getRuntime(runtimeKey);
-return (!runtime) ? (() => { return; })() : (async () => {
+return (!runtime) ? undefined : (async () => {
 const rawHost = activeTarget?.bridgeHost?.trim() || '';
 const rawPort = activeTarget?.bridgePort;
 const bracketedHost = rawHost.includes(':') && !rawHost.startsWith('[') ? `[${rawHost}]` : rawHost;
@@ -482,20 +448,16 @@ try {
       }
 return;
 })();
-})() : (async () => {
+})();
+return (async () => {
 const localPath = (file as File & { path?: string }).path || file.name;
-((localPath) ? (() => {
-      runtimeRegistry.sendInput(runtimeKey, localPath);
-    })() : undefined);
+if ((localPath)) runtimeRegistry.sendInput(runtimeKey, localPath);
 })();
 }, [activeTab?.kind, activeTarget?.authToken, activeTarget?.bridgeHost, activeTarget?.bridgePort, bridgeSettings.targetAuthToken, runtimeKey, runtimeRegistry]);
-  const deliverTerminalHubFile = useCallback(async (item: { itemId: string; fileName?: string; mimeType?: string; bytesBase64?: string }) => {
-return (!runtimeKey) ? (() => { return; })() : (item.bytesBase64) ? (async () => {
+  const deliverTerminalHubFile = useCallback(async (item: { itemId: string; fileName?: string; mimeType?: string; bytesBase64?: string }) => (!runtimeKey) ? undefined : (item.bytesBase64) ? (async () => {
   const binary = atob(item.bytesBase64!);
   const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
   await deliverTerminalExternalFile(new File([bytes], item.fileName || 'transfer-file', { type: item.mimeType || 'application/octet-stream' }));
 })() : (async () => {
 const fileHubApi = typeof window !== 'undefined'
@@ -513,40 +475,34 @@ const fileHubApi = typeof window !== 'undefined'
           };
         }).ztermMac?.fileHub
       : undefined;
-return (!fileHubApi?.fetchForDelivery) ? (() => { return; })() : (async () => {
+if ((!fileHubApi?.fetchForDelivery)) return undefined;
+return (async () => {
 const fetched = await fileHubApi.fetchForDelivery!({ itemId: item.itemId, fileName: item.fileName });
-return (!fetched.ok) ? (() => { return; })() : (activeTab?.kind === 'connection') ? (async () => {
-return (!fetched.bytesBase64) ? (() => { return; })() : (async () => {
+if ((!fetched.ok)) return undefined;
+if ((activeTab?.kind === 'connection')) return (async () => (!fetched.bytesBase64) ? undefined : (async () => {
 const binary = atob(fetched.bytesBase64!);
 const bytes = new Uint8Array(binary.length);
-for (let i = 0; i < binary.length; i += 1) {
-        bytes[i] = binary.charCodeAt(i);
-      }
+for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
 const fileName = fetched.fileName || item.fileName || 'transfer-file';
 const mimeType = fetched.mimeType || item.mimeType || 'application/octet-stream';
 await deliverTerminalExternalFile(new File([bytes], fileName, { type: mimeType }));
 return;
-})();
-})() : (async () => {
+})())();
+return (async () => {
 const targetPath = fetched.localPath || fetched.fileName || item.fileName;
-((targetPath) ? (() => {
-      runtimeRegistry.sendInput(runtimeKey, targetPath);
-    })() : undefined);
+if ((targetPath)) runtimeRegistry.sendInput(runtimeKey, targetPath);
 })();
 })();
-})();
-}, [activeTab?.kind, deliverTerminalExternalFile, runtimeKey, runtimeRegistry]);
+})(), [activeTab?.kind, deliverTerminalExternalFile, runtimeKey, runtimeRegistry]);
   const terminalDnD = usePanelDropAndPaste({
     targetTitle: activeTab?.title || `P${paneIndex}`,
     disabled: activeTab?.kind === 'remote-stream' || !runtimeKey,
     allowImage: false,
     onFocusTarget: () => {
-      ((!isActivePane) ? (() => { onActivatePane(pane.id); })() : undefined);
+      if ((!isActivePane)) { onActivatePane(pane.id); }
     },
     onDeliverText: (text) => {
-      ((runtimeKey && text) ? (() => {
-        runtimeRegistry.sendInput(runtimeKey, text);
-      })() : undefined);
+            if ((runtimeKey && text)) runtimeRegistry.sendInput(runtimeKey, text);
     },
     onDeliverExternalFile: (file) => {
       void deliverTerminalExternalFile(file);
@@ -557,10 +513,7 @@ const targetPath = fetched.localPath || fetched.fileName || item.fileName;
   });
   const onRegisterDeliveryHandlerRef = useRef(onRegisterDeliveryHandler);
   onRegisterDeliveryHandlerRef.current = onRegisterDeliveryHandler;
-  useEffect(() => {
-return (activeTab?.kind === 'remote-stream') ? (() => {
-      return undefined;
-    })() : (!runtimeKey || activeTab?.kind === 'empty' || activeTab?.kind === 'web') ? (() => {
+  useEffect(() => (activeTab?.kind === 'remote-stream') ? (undefined) : (!runtimeKey || activeTab?.kind === 'empty' || activeTab?.kind === 'web') ? (() => {
       onRegisterDeliveryHandlerRef.current?.(pane.id, null);
       return undefined;
     })() : (() => {
@@ -568,18 +521,31 @@ onRegisterDeliveryHandlerRef.current?.(pane.id, {
       targetTitle: activeTab?.title || `P${paneIndex}`,
       canDeliverImage: false,
       deliverText: (text) => {
-        ((text) ? (() => { runtimeRegistry.sendInput(runtimeKey, text); })() : undefined);
+        if ((text)) { runtimeRegistry.sendInput(runtimeKey, text); }
       },
       deliverImage: () => {},
       deliverFile: deliverTerminalHubFile,
     });
 return undefined;
-})();
-}, [activeTab?.kind, activeTab?.title, deliverTerminalHubFile, pane.id, paneIndex, runtimeKey, runtimeRegistry]);
+})(), [activeTab?.kind, activeTab?.title, deliverTerminalHubFile, pane.id, paneIndex, runtimeKey, runtimeRegistry]);
   const handleStreamDeliveryHandler = useCallback((handler: MacPanelDeliveryHandler | null) => {
     onRegisterDeliveryHandler?.(pane.id, handler);
   }, [onRegisterDeliveryHandler, pane.id]);
 
+  const tabDescriptors: PaneTabDescriptor[] = pane.tabs.map((tab) => ({
+    id: tab.id,
+    title: tab.title,
+    isActive: tab.id === pane.activeTabId,
+    badge: tab.kind === 'connection'
+      ? '·'
+      : tab.kind === 'local-tmux'
+        ? 'tmux'
+        : tab.kind === 'remote-stream'
+          ? '串流'
+          : tab.kind === 'web'
+            ? 'web'
+            : undefined,
+  }));
   const [webUrlDraft, setWebUrlDraft] = useState(activeTab?.webUrl || 'https://www.google.com');
   const [webUrlActive, setWebUrlActive] = useState(activeTab?.webUrl || 'https://www.google.com');
   const webviewRef = useRef<HTMLElement & {
@@ -590,7 +556,13 @@ return undefined;
   const isElectronWebviewSupported = typeof window !== 'undefined' && Boolean((window as unknown as { ztermMac?: unknown }).ztermMac);
   const paneSurfaceRef = useRef<HTMLDivElement | null>(null);
   const [screenshotStream, setScreenshotStream] = useState<{ tabId: string; stream: PanelScreenshotStream } | null>(null);
-  const [streamContentDims, setStreamContentDims] = useState<{ width: number; height: number; source: 'video' | 'slot' | 'target' } | null>(null);
+  const [streamContentDims, setStreamContentDims] = useState<{
+    width: number;
+    height: number;
+    source: 'video' | 'slot' | 'target';
+    isSmallAppTarget?: boolean;
+    appScaleMode?: 'actual' | 'fit';
+  } | null>(null);
   useEffect(() => {
     setStreamContentDims(null);
   }, [activeTab?.id, activeTab?.remoteStreamTargetId, activeTab?.remoteStreamSlot?.targetId]);
@@ -609,45 +581,42 @@ return undefined;
       domHeight: rect?.height,
     });
   }, [activeTab?.remoteStreamSlot, streamContentDims]);
+  useEffect(() => (!onPaneContentAspectChange) ? undefined : (() => {
+if ((activeTab?.kind === 'remote-stream' && streamContentDims)) {
+  const resolved = resolvePaneFloatingAspect();
+  onPaneContentAspectChange(pane.id, {
+    aspectRatio: resolved.aspectRatio,
+    contentWidth: resolved.contentWidth,
+    contentHeight: resolved.contentHeight,
+    orientation: resolved.orientation,
+    label: resolved.label,
+    ...(typeof streamContentDims.isSmallAppTarget === 'boolean' ? { isSmallAppTarget: streamContentDims.isSmallAppTarget } : {}),
+    ...(streamContentDims.appScaleMode ? { appScaleMode: streamContentDims.appScaleMode } : {}),
+  });
+}
+})(), [activeTab?.kind, onPaneContentAspectChange, pane.id, resolvePaneFloatingAspect, streamContentDims]);
   useEffect(() => {
-return (!onPaneContentAspectChange) ? (() => { return; })() : (() => {
-((activeTab?.kind === 'remote-stream' && streamContentDims) ? (() => {
-      const resolved = resolvePaneFloatingAspect();
-      onPaneContentAspectChange(pane.id, {
-        aspectRatio: resolved.aspectRatio,
-        contentWidth: resolved.contentWidth,
-        contentHeight: resolved.contentHeight,
-        orientation: resolved.orientation,
-        label: resolved.label,
-      });
-    })() : undefined);
-})();
-}, [activeTab?.kind, onPaneContentAspectChange, pane.id, resolvePaneFloatingAspect, streamContentDims]);
-  useEffect(() => {
-    ((activeTab?.kind === 'web' && activeTab.webUrl) ? (() => {
-      setWebUrlDraft(activeTab.webUrl);
-      setWebUrlActive(activeTab.webUrl);
-    })() : undefined);
+        if ((activeTab?.kind === 'web' && activeTab.webUrl)) {
+    setWebUrlDraft(activeTab.webUrl);
+    setWebUrlActive(activeTab.webUrl);
+    }
   }, [activeTab?.id, activeTab?.kind, activeTab?.webUrl]);
 
   useEffect(() => {
 const view = webviewRef.current;
-return (!view || !isElectronWebviewSupported || activeTab?.kind !== 'web') ? (() => {
-      return;
-    })() : (() => {
-const handleNavigate = (event: Event) => {
-      const nextUrl = (event as Event & { url?: string }).url;
-      ((nextUrl) ? (() => {
-        setWebUrlDraft(nextUrl);
-      })() : undefined);
-    };
-view.addEventListener('did-navigate', handleNavigate);
-view.addEventListener('did-navigate-in-page', handleNavigate);
-return () => {
-      view.removeEventListener('did-navigate', handleNavigate);
-      view.removeEventListener('did-navigate-in-page', handleNavigate);
-    };
-})();
+if ((!view || !isElectronWebviewSupported || activeTab?.kind !== 'web')) return undefined;
+{
+  const handleNavigate = (event: Event) => {
+        const nextUrl = (event as Event & { url?: string }).url;
+                if ((nextUrl)) setWebUrlDraft(nextUrl);
+      };
+  view.addEventListener('did-navigate', handleNavigate);
+  view.addEventListener('did-navigate-in-page', handleNavigate);
+  return () => {
+        view.removeEventListener('did-navigate', handleNavigate);
+        view.removeEventListener('did-navigate-in-page', handleNavigate);
+      };
+}
 }, [activeTab?.id, activeTab?.kind, isElectronWebviewSupported]);
   const terminalLabel = activeTab?.kind === 'local-tmux'
     ? `Local tmux · ${localTmuxSessionName}`
@@ -660,98 +629,92 @@ return () => {
 
   const [paneDragGhost, setPaneDragGhost] = useState<{ x: number; y: number; title: string } | null>(null);
   const startPointerPaneDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-return (e.button !== 0 || !activeTab) ? (() => { return; })() : (() => {
-e.preventDefault();
-e.stopPropagation();
-const startX = e.clientX;
-const startY = e.clientY;
-const anchorRect = e.currentTarget.getBoundingClientRect();
-const title = activeTab.remoteStreamSlot?.title || activeTab.title || 'Panel';
-let dragging = false;
-let currentHit: { targetPaneId: string; zone: PaneDropZone } | null = null;
-const prevBodyCursor = document.body.style.cursor;
-const prevBodySelect = document.body.style.userSelect;
-const findHit = (clientX: number, clientY: number): { targetPaneId: string; zone: PaneDropZone } | null => {
-const nodes = document.querySelectorAll<HTMLElement>('[data-pane-id][data-pane-active]');
-let best: { el: HTMLElement; rect: DOMRect; paneId: string } | null = null;
-__policyT1: for (const el of Array.from(nodes)) {
-        const pid = el.getAttribute('data-pane-id');
-        for (let __policyOnce14 = (!pid) ? 1 : 0; __policyOnce14-- > 0;) { continue __policyT1; }
-        // Skip leaf wrapper duplicates; prefer the MacTerminalPane root (which has no data-testid="pane-stage-frame")
-        for (let __policyOnce15 = (el.getAttribute('data-testid') === 'pane-stage-frame') ? 1 : 0; __policyOnce15-- > 0;) { continue __policyT1; }
-        for (let __policyOnce16 = (pid === pane.id && pane.tabs.length <= 1) ? 1 : 0; __policyOnce16-- > 0;) { continue __policyT1; }
-        const r = el.getBoundingClientRect();
-        ((clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) ? (() => {
-          ((!best || (r.width * r.height) < (best.rect.width * best.rect.height)) ? (() => {
-            best = { el, rect: r, paneId: pid! };
-          })() : undefined);
-        })() : undefined);
-      }
-return (!best) ? (() => { return null; })() : (() => {
-return {
-        targetPaneId: best.paneId,
-        zone: resolvePaneDropZone(best.rect, clientX, clientY),
+if ((e.button !== 0 || !activeTab)) return undefined;
+{
+  e.preventDefault();
+  e.stopPropagation();
+  const startX = e.clientX;
+  const startY = e.clientY;
+  const anchorRect = e.currentTarget.getBoundingClientRect();
+  const title = activeTab.remoteStreamSlot?.title || activeTab.title || 'Panel';
+  let dragging = false;
+  let currentHit: { targetPaneId: string; zone: PaneDropZone } | null = null;
+  const prevBodyCursor = document.body.style.cursor;
+  const prevBodySelect = document.body.style.userSelect;
+  const findHit = (clientX: number, clientY: number): { targetPaneId: string; zone: PaneDropZone } | null => {
+  const nodes = document.querySelectorAll<HTMLElement>('[data-pane-id][data-pane-active]');
+  let best: { el: HTMLElement; rect: DOMRect; paneId: string } | null = null;
+  flowLabel1: for (const el of Array.from(nodes)) {
+          const pid = el.getAttribute('data-pane-id');
+                    if ((!pid)) continue flowLabel1;
+          // Skip leaf wrapper duplicates; prefer the MacTerminalPane root (which has no data-testid="pane-stage-frame")
+                    if ((el.getAttribute('data-testid') === 'pane-stage-frame')) continue flowLabel1;
+                    if ((pid === pane.id && pane.tabs.length <= 1)) continue flowLabel1;
+          const r = el.getBoundingClientRect();
+                    if ((clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom)) if ((!best || (r.width * r.height) < (best.rect.width * best.rect.height))) best = { el, rect: r, paneId: pid! };
+        }
+  return (!best) ? (null) : ({
+          targetPaneId: best.paneId,
+          zone: resolvePaneDropZone(best.rect, clientX, clientY),
+        });
+  };
+  const onMove = (ev: PointerEvent) => {
+  const dx = ev.clientX - startX;
+  const dy = ev.clientY - startY;
+    if ((!dragging && Math.hypot(dx, dy) < 5)) return undefined;
+  {
+        if ((!dragging)) {
+    dragging = true;
+    document.body.style.cursor = 'grabbing';
+    document.body.style.userSelect = 'none';
+    onDragStartTab?.(pane.id, activeTab.id);
+    }
+    setPaneDragGhost({ x: ev.clientX, y: ev.clientY, title });
+    const hit = findHit(ev.clientX, ev.clientY);
+    const prevHit = currentHit;
+    currentHit = hit;
+    const dragRule = MAC_PANE_DRAG_HIT_TRANSITION_TABLE.find((r) => r.when(hit, prevHit));
+    dragRule?.run(hit, prevHit, { over: onPaneDragOver, leave: onPaneDragLeave });
+  }
+  };
+  const cleanup = () => {
+        window.removeEventListener('pointermove', onMove, true);
+        window.removeEventListener('pointerup', onUp, true);
+        window.removeEventListener('pointercancel', onCancel, true);
+        window.removeEventListener('keydown', onKeyDown, true);
+        document.body.style.cursor = prevBodyCursor;
+        document.body.style.userSelect = prevBodySelect;
+        setPaneDragGhost(null);
       };
-})();
-};
-const onMove = (ev: PointerEvent) => {
-const dx = ev.clientX - startX;
-const dy = ev.clientY - startY;
-return (!dragging && Math.hypot(dx, dy) < 5) ? (() => { return; })() : (() => {
-((!dragging) ? (() => {
-        dragging = true;
-        document.body.style.cursor = 'grabbing';
-        document.body.style.userSelect = 'none';
-        onDragStartTab?.(pane.id, activeTab.id);
-      })() : undefined);
-setPaneDragGhost({ x: ev.clientX, y: ev.clientY, title });
-const hit = findHit(ev.clientX, ev.clientY);
-const prevHit = currentHit;
-currentHit = hit;
-const dragRule = MAC_PANE_DRAG_HIT_TRANSITION_TABLE.find((r) => r.when(hit, prevHit));
-dragRule?.run(hit, prevHit, { over: onPaneDragOver, leave: onPaneDragLeave });
-})();
-};
-const cleanup = () => {
-      window.removeEventListener('pointermove', onMove, true);
-      window.removeEventListener('pointerup', onUp, true);
-      window.removeEventListener('pointercancel', onCancel, true);
-      window.removeEventListener('keydown', onKeyDown, true);
-      document.body.style.cursor = prevBodyCursor;
-      document.body.style.userSelect = prevBodySelect;
-      setPaneDragGhost(null);
-    };
-const onKeyDown = (ev: KeyboardEvent) => {
-      ((ev.key === 'Escape') ? (() => {
+  const onKeyDown = (ev: KeyboardEvent) => {
+                if ((ev.key === 'Escape')) {
         ev.preventDefault();
         cleanup();
         onDragEndTab?.();
-      })() : undefined);
-    };
-const onUp = () => {
-cleanup();
-return (!dragging) ? (() => {
-        onActivatePane(pane.id);
-        return;
-      })() : (() => {
-((currentHit) ? (() => {
-        onPaneDrop?.(pane.id, activeTab.id, currentHit.targetPaneId, currentHit.zone);
-      })() : (() => {
+        }
+      };
+  const onUp = () => {
+  cleanup();
+    if ((!dragging)) {
+    onActivatePane(pane.id);
+    return;
+  }
+    if ((currentHit)) onPaneDrop?.(pane.id, activeTab.id, currentHit.targetPaneId, currentHit.zone); else onDragEndTab?.();
+  };
+  const onCancel = () => {
+        cleanup();
         onDragEndTab?.();
-      })());
-})();
-};
-const onCancel = () => {
-      cleanup();
-      onDragEndTab?.();
-    };
-window.addEventListener('pointermove', onMove, true);
-window.addEventListener('pointerup', onUp, true);
-window.addEventListener('pointercancel', onCancel, true);
-window.addEventListener('keydown', onKeyDown, true);
-})();
+      };
+  window.addEventListener('pointermove', onMove, true);
+  window.addEventListener('pointerup', onUp, true);
+  window.addEventListener('pointercancel', onCancel, true);
+  window.addEventListener('keydown', onKeyDown, true);
+}
 };
 
+  const isSoloRemoteStream = activeTab?.kind === 'remote-stream' && pane.tabs.length === 1;
+  const showInnerTabBar = resolveMacPaneInnerTabBarVisible(Boolean(splitVisible), isSoloRemoteStream);
+  const canDragActiveTab = Boolean(activeTab);
   const isActiveTabPaused = Boolean(activeTab && pausedTabIds?.has(activeTab.id));
   const microHeader = MAC_PANE_MICRO_HEADER_PROJECTION_CHIPS.run(
     DEFAULT_MAC_PANE_MICRO_HEADER_POLICY,
@@ -791,14 +754,12 @@ window.addEventListener('keydown', onKeyDown, true);
       : null;
     const prevHostKey = currentPaneHost?.id ?? activeTarget?.bridgeHost;
     try {
-      for (let __policyOnce21 = (onBindPaneHost?.(pane.id, targetHost, mode) === false) ? 1 : 0; __policyOnce21-- > 0;) { return; }
+            if ((onBindPaneHost?.(pane.id, targetHost, mode) === false)) return;
     } catch (error) {
       setBindError(error instanceof Error ? error.message : String(error));
       return;
     }
-    ((prevScope && prevHostKey !== targetHost.id && prevHostKey !== targetHost.bridgeHost) ? (() => {
-      releaseMacRemoteStreamScope(prevScope);
-    })() : undefined);
+        if ((prevScope && prevHostKey !== targetHost.id && prevHostKey !== targetHost.bridgeHost)) releaseMacRemoteStreamScope(prevScope);
     setSwitchingHost(false);
     setTargetMenuOpen(false);
   };
@@ -822,55 +783,50 @@ const action = MAC_DUAL_COLUMN_SWITCHER_ROUTE_CHIPS.run(MAC_DUAL_SWITCHER_ROUTE_
       hasLiveTargetMenuController: Boolean(panelTargetMenuState),
       mergeAppIntoGroup: mergeFlag,
     });
-return (action === 'hot-switch-live-display' && payload?.display && panelTargetMenuState) ? (() => {
-      panelTargetMenuState.selectDisplay(payload.display);
-      setTargetMenuOpen(false);
-      return;
-    })() : (action === 'hot-switch-live-app-merged' && payload?.appWin && panelTargetMenuState) ? (() => {
-      panelTargetMenuState.selectAppTarget(payload.appWin, true);
-      setTargetMenuOpen(false);
-      return;
-    })() : (action === 'hot-switch-live-app-standalone' && payload?.appWin && panelTargetMenuState) ? (() => {
-      ((payload.forceStandalone) ? (() => {
-        panelTargetMenuState.startStandaloneApp(payload.appWin);
-      })() : (() => {
-        panelTargetMenuState.selectAppTarget(payload.appWin, false);
-      })());
-      setTargetMenuOpen(false);
-      return;
-    })() : (action === 'join-live-encoder-group' && payload?.group && panelTargetMenuState) ? (() => {
-      panelTargetMenuState.joinGroup(payload.group);
-      setTargetMenuOpen(false);
-      return;
-    })() : (!targetHost) ? (() => { return; })() : (action === 'rebind-pane-remote-stream') ? (() => {
-      rebindCurrentPaneToHost(targetHost, 'stream:fullscreen');
-      return;
-    })() : (action === 'rebind-pane-tui') ? (() => {
-      rebindCurrentPaneToHost(targetHost, 'tui');
-      return;
-    })() : (action === 'split-right-remote-stream') ? (() => {
-      ((onSplitAndBindPaneHost) ? (() => {
-        onSplitAndBindPaneHost(pane.id, targetHost, 'stream:fullscreen');
-      })() : (() => {
-        onSplitPane(pane.id, 'right');
-      })());
-      setTargetMenuOpen(false);
-      return;
-    })() : (action === 'split-right-tui') ? (() => {
-      ((onSplitAndBindPaneHost) ? (() => {
-        onSplitAndBindPaneHost(pane.id, targetHost, 'tui');
-      })() : (() => {
-        onSplitPane(pane.id, 'right');
-      })());
-      setTargetMenuOpen(false);
-      return;
-    })() : (() => {
-((action === 'open-new-window-projection') ? (() => {
-      void (window as unknown as { ztermMac?: { windowManager?: { createWindow?: () => Promise<unknown> } } })
-        .ztermMac?.windowManager?.createWindow?.();
-      setTargetMenuOpen(false);
-    })() : undefined);
-})();
+if ((action === 'hot-switch-live-display' && payload?.display && panelTargetMenuState)) {
+  panelTargetMenuState.selectDisplay(payload.display);
+  setTargetMenuOpen(false);
+  return;
+}
+if ((action === 'hot-switch-live-app-merged' && payload?.appWin && panelTargetMenuState)) {
+  panelTargetMenuState.selectAppTarget(payload.appWin, true);
+  setTargetMenuOpen(false);
+  return;
+}
+if ((action === 'hot-switch-live-app-standalone' && payload?.appWin && panelTargetMenuState)) {
+    if ((payload.forceStandalone)) panelTargetMenuState.startStandaloneApp(payload.appWin); else panelTargetMenuState.selectAppTarget(payload.appWin, false);
+  setTargetMenuOpen(false);
+  return;
+}
+if ((action === 'join-live-encoder-group' && payload?.group && panelTargetMenuState)) {
+  panelTargetMenuState.joinGroup(payload.group);
+  setTargetMenuOpen(false);
+  return;
+}
+if ((!targetHost)) return undefined;
+if ((action === 'rebind-pane-remote-stream')) {
+  rebindCurrentPaneToHost(targetHost, 'stream:fullscreen');
+  return;
+}
+if ((action === 'rebind-pane-tui')) {
+  rebindCurrentPaneToHost(targetHost, 'tui');
+  return;
+}
+if ((action === 'split-right-remote-stream')) {
+    if ((onSplitAndBindPaneHost)) onSplitAndBindPaneHost(pane.id, targetHost, 'stream:fullscreen'); else onSplitPane(pane.id, 'right');
+  setTargetMenuOpen(false);
+  return;
+}
+if ((action === 'split-right-tui')) {
+    if ((onSplitAndBindPaneHost)) onSplitAndBindPaneHost(pane.id, targetHost, 'tui'); else onSplitPane(pane.id, 'right');
+  setTargetMenuOpen(false);
+  return;
+}
+if ((action === 'open-new-window-projection')) {
+  void (window as unknown as { ztermMac?: { windowManager?: { createWindow?: () => Promise<unknown> } } })
+    .ztermMac?.windowManager?.createWindow?.();
+  setTargetMenuOpen(false);
+}
 };
 
   return (
@@ -890,52 +846,41 @@ return (action === 'hot-switch-live-display' && payload?.display && panelTargetM
         outlineOffset: isBeingDragged ? '-2px' : undefined,
         transition: 'opacity 120ms ease',
       }}
-      onDragOver={(e) => {
-return (!onPaneDragOver) ? (() => { return; })() : (!e.dataTransfer.types.includes('application/x-zterm-pane-tab')) ? (() => { return; })() : (() => {
+      onDragOver={(e) => (!onPaneDragOver) ? undefined : (!e.dataTransfer.types.includes('application/x-zterm-pane-tab')) ? undefined : (() => {
 e.preventDefault();
 e.dataTransfer.dropEffect = 'move';
 const zone = resolvePaneDropZone(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY);
 onPaneDragOver(pane.id, zone);
-})();
-}}
-      onDragLeave={(e) => {
-return (!onPaneDragLeave) ? (() => { return; })() : (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) ? (() => { return; })() : (() => {
+})()}
+      onDragLeave={(e) => (!onPaneDragLeave) ? undefined : (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) ? undefined : (() => {
 onPaneDragLeave(pane.id);
-})();
-}}
+})()}
       onDrop={(e) => {
 const raw = e.dataTransfer.getData('application/x-zterm-pane-tab');
-return (!raw || !onPaneDrop) ? (() => { return; })() : (() => {
-e.preventDefault();
-const zone = resolvePaneDropZone(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY);
-try {
-          const payload = JSON.parse(raw) as { sourcePaneId?: string; sourceTabId?: string };
-          ((payload.sourcePaneId && payload.sourceTabId) ? (() => {
-            onPaneDrop(payload.sourcePaneId, payload.sourceTabId, pane.id, zone);
-          })() : undefined);
-        } catch {
-          // ignore malformed drag payload
-        }
-})();
+if ((!raw || !onPaneDrop)) return undefined;
+{
+  e.preventDefault();
+  const zone = resolvePaneDropZone(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY);
+  try {
+            const payload = JSON.parse(raw) as { sourcePaneId?: string; sourceTabId?: string };
+                        if ((payload.sourcePaneId && payload.sourceTabId)) onPaneDrop(payload.sourcePaneId, payload.sourceTabId, pane.id, zone);
+          } catch {
+            // ignore malformed drag payload
+          }
+}
 }}
-      onContextMenu={splitVisible || paneFullscreen || isFloatingWindow || !activeTab ? undefined : (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.clientY });
-      }}
+      onContextMenu={undefined}
     >
-      {splitVisible || paneFullscreen || isFloatingWindow ? (
+      {activeTab || splitVisible || paneFullscreen || isFloatingWindow ? (
         <div
           data-testid={isFloatingWindow ? 'mac-floating-window-header' : `mac-pane-rex-header-${pane.id}`}
           className={isFloatingWindow ? 'mac-pane-heading mac-pane-heading--floating' : 'mac-pane-heading'}
           style={{ position: 'relative' }}
-          onContextMenu={(event) => {
-return (!activeTab) ? (() => { return; })() : (() => {
+          onContextMenu={(event) => (!activeTab) ? undefined : (() => {
 event.preventDefault();
 event.stopPropagation();
 onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.clientY });
-})();
-}}
+})()}
         >
           <div
             data-testid={`mac-pane-move-handle-${pane.id}`}
@@ -984,15 +929,11 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                 event.stopPropagation();
                 setTargetMenuOpen((prev) => {
                   const next = !prev;
-                  ((next) ? (() => {
-                    setSwitcherStep(switcherPolicy.defaultStep);
-                    ((currentPaneHost) ? (() => {
-                      setSelectedSwitcherHostId(currentPaneHost.id);
-                    })() : (() => { ((activeTab?.kind === 'local-tmux') ? (() => {
-                      setSelectedSwitcherHostId('__local__');
-                    })() : undefined); })());
-                    panelTargetMenuState?.refreshTargets();
-                  })() : undefined);
+                                    if ((next)) {
+                  setSwitcherStep(switcherPolicy.defaultStep);
+                                    if ((currentPaneHost)) setSelectedSwitcherHostId(currentPaneHost.id); else if ((activeTab?.kind === 'local-tmux')) setSelectedSwitcherHostId('__local__');
+                  panelTargetMenuState?.refreshTargets();
+                  }
                   return next;
                 });
               }}
@@ -1474,8 +1415,22 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                       && panelTargetMenuState.launchVirtualDisplay
                       && (panelTargetMenuState.virtualDisplayPresets?.length ?? 0) > 0 ? (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                          <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
-                            虚拟屏预设
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+                            <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
+                              虚拟屏预设
+                            </span>
+                            {!isFloatingWindow && onLaunchTargetInFloatingWindow ? (
+                              <button
+                                type="button"
+                                data-testid="mac-pane-virtual-launch-floating-toggle"
+                                className={paneVirtualLaunchFloating ? 'mac-primary-button' : 'mac-secondary-button'}
+                                aria-pressed={paneVirtualLaunchFloating}
+                                onClick={() => setPaneVirtualLaunchFloating((v) => !v)}
+                                style={{ fontSize: 9, minHeight: 18, padding: '1px 5px' }}
+                              >
+                                {paneVirtualLaunchFloating ? '✓ 以浮窗启动' : '以浮窗启动'}
+                              </button>
+                            ) : null}
                           </div>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                             {panelTargetMenuState.virtualDisplayPresets!.map((preset) => {
@@ -1487,7 +1442,12 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                                 className="mac-secondary-button"
                                 data-testid={`mac-pane-virtual-preset-${presetKey}`}
                                 onClick={() => {
-                                  panelTargetMenuState.launchVirtualDisplay?.(preset.width, preset.height);
+                                  panelTargetMenuState.launchVirtualDisplay?.(
+                                    preset.width,
+                                    preset.height,
+                                    undefined,
+                                    !isFloatingWindow && onLaunchTargetInFloatingWindow ? paneVirtualLaunchFloating : false,
+                                  );
                                   setTargetMenuOpen(false);
                                 }}
                                 style={{ fontSize: 10, minHeight: 24, padding: '2px 6px' }}
@@ -1858,6 +1818,29 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
           </div>
         </div>
       ) : null}
+      {showInnerTabBar ? (
+        <div
+          data-testid={`mac-pane-drag-handle-${pane.id}`}
+          onPointerDown={(e) => ((e.target as HTMLElement | null)?.closest('button,input')) ? undefined : (() => {
+startPointerPaneDrag(e);
+})()}
+          style={{ cursor: canDragActiveTab ? 'grab' : undefined }}
+        >
+          <PaneTabs
+            platform={platform}
+            profile={profile}
+            paneId={pane.id}
+            paneIndex={paneIndex}
+            isActivePane={isActivePane}
+            tabs={tabDescriptors}
+            onSelectTab={(tabId) => onSelectTab(pane.id, tabId)}
+            onCloseTab={(tabId) => onCloseTab(pane.id, tabId)}
+            onActivatePane={onActivatePane}
+            onContextMenuTab={(tabId, anchor) => onContextMenuTab(pane.id, tabId, anchor)}
+            onRenameTab={(tabId) => onRenameTab(pane.id, tabId)}
+          />
+        </div>
+      ) : null}
       {renamingTab?.paneId === pane.id ? (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 8px', background: 'var(--shell-panelSurface)', borderBottom: '1px solid color-mix(in srgb, var(--shell-panelMuted) 30%, transparent)' }}>
           <input
@@ -1868,13 +1851,13 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
             onChange={(e) => onRenamingTabTitleChange?.(e.target.value)}
             onBlur={() => onCommitRenameTab?.()}
             onKeyDown={(e) => {
-              ((Object.prototype.hasOwnProperty.call(MAC_TAB_RENAME_KEY_ACTION_TABLE, e.key)) ? (() => {
-                e.preventDefault();
-                MAC_TAB_RENAME_KEY_ACTION_TABLE[e.key]!({
-                  commit: () => onCommitRenameTab?.(),
-                  cancel: () => onCancelRenameTab?.(),
-                });
-              })() : undefined);
+                            if ((Object.prototype.hasOwnProperty.call(MAC_TAB_RENAME_KEY_ACTION_TABLE, e.key))) {
+              e.preventDefault();
+              MAC_TAB_RENAME_KEY_ACTION_TABLE[e.key]!({
+                commit: () => onCommitRenameTab?.(),
+                cancel: () => onCancelRenameTab?.(),
+              });
+              }
             }}
             style={{ flex: 1, background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', border: '1px solid var(--shell-panelMuted)', borderRadius: 4, padding: '2px 6px', fontSize: 12 }}
           />
@@ -1950,9 +1933,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
         {...(activeTab?.kind !== 'remote-stream' ? terminalDnD.dropHandlers : {})}
         {...(activeTab?.kind !== 'remote-stream' ? terminalDnD.pasteHandler : {})}
         onPointerDownCapture={() => {
-          ((!isActivePane) ? (() => {
-            onActivatePane(pane.id);
-          })() : undefined);
+                    if ((!isActivePane)) onActivatePane(pane.id);
         }}
       >
         {activeTab?.kind !== 'remote-stream' ? (
@@ -2030,23 +2011,13 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
               onToggleSplitDirection={() => onToggleSplitDirection?.(pane.id)}
               onOpenDedicatedStreamTab={(mode, appTarget) => onOpenDedicatedStreamTab?.(pane.id, activeTab.id, mode, appTarget)}
               onOpenStandaloneAppPanels={(apps) => onOpenStandaloneAppPanels?.(pane.id, activeTab.id, apps)}
-              onOpenTargetInFloatingPortal={onOpenHostInFloatingPortal && currentPaneHost
-                ? (target) => {
-                    onOpenHostInFloatingPortal(currentPaneHost, {
-                      targetId: target.streamTargetId,
-                      aspectRatio: resolveAndroidStageAspectRatio(target),
-                      title: `${currentPaneHost.name || currentPaneHost.bridgeHost} · ${target.videoTarget.title || 'Screen'}`,
-                    });
-                  }
-                : undefined}
               onDetachPanelStandaloneApp={(target) => onDetachPanelStandaloneApp?.(pane.id, activeTab.id, target)}
               onRejoinPanelCombinedGroup={(target) => onRejoinPanelCombinedGroup?.(pane.id, activeTab.id, target)}
               onAssignPanelAppTarget={(slot) => onAssignPanelAppTarget?.(pane.id, activeTab.id, slot)}
               onStreamSnapshot={(stream) => setScreenshotStream({ tabId: activeTab.id, stream })}
               onContentAspectRatioChange={setStreamContentDims}
               onPanelTargetMenuStateChange={setPanelTargetMenuState}
-              onActiveTargetChange={(target) => {
-return (!target || !onAutoTitleTab) ? (() => { return; })() : (() => {
+              onActiveTargetChange={(target) => (!target || !onAutoTitleTab) ? undefined : (() => {
 const hostLabel = activeTab.draftTarget?.name?.trim() || activeTab.draftTarget?.bridgeHost?.trim() || 'Remote';
 const targetLabel = isDesktopDisplayTarget(target)
                   ? (target.videoTarget.title?.trim() || '显示器')
@@ -2056,11 +2027,8 @@ const targetLabel = isDesktopDisplayTarget(target)
                     ? (target.videoTarget.ownerName?.trim() || target.videoTarget.title?.trim() || 'Window')
                     : (target.videoTarget.title?.trim() || '桌面');
 const nextTitle = `${hostLabel} · ${targetLabel}`;
-((nextTitle !== activeTab.title) ? (() => {
-                  onAutoTitleTab(pane.id, activeTab.id, nextTitle);
-                })() : undefined);
-})();
-}}
+if ((nextTitle !== activeTab.title)) onAutoTitleTab(pane.id, activeTab.id, nextTitle);
+})()}
               onOpenFiles={onOpenFiles}
               onOpenTransferHub={onOpenTransferHub}
               globalNetworkPriority={globalNetworkPriority}
@@ -2071,6 +2039,9 @@ const nextTitle = `${hostLabel} · ${targetLabel}`;
                 : undefined}
               onSwitchHost={visibleHosts.length > 0 && onBindPaneHost ? handleRequestSwitchHost : undefined}
               onSplitPane={(dir) => onSplitPane(pane.id, dir)}
+              onLaunchTargetInFloatingWindow={onLaunchTargetInFloatingWindow
+                ? (request) => onLaunchTargetInFloatingWindow(pane.id, activeTab.id, request)
+                : undefined}
               onClose={() => onCloseTab(pane.id, activeTab.id)}
             />
             {switchingHost ? (
@@ -2121,10 +2092,8 @@ const nextTitle = `${hostLabel} · ${targetLabel}`;
                             ? resolveMacTabRemoteStreamScope(runtimeKey, activeTab)
                             : null;
                           const prevHostId = activeTab?.persistedHostId ?? resolveTabTarget(activeTab, hosts)?.bridgeHost;
-                          for (let __policyOnce32 = (onBindPaneHost?.(pane.id, host, 'remote-stream') === false) ? 1 : 0; __policyOnce32-- > 0;) { return; }
-                          ((prevScope && prevHostId !== host.id && prevHostId !== host.bridgeHost) ? (() => {
-                            releaseMacRemoteStreamScope(prevScope);
-                          })() : undefined);
+                                                    if ((onBindPaneHost?.(pane.id, host, 'remote-stream') === false)) return;
+                                                    if ((prevScope && prevHostId !== host.id && prevHostId !== host.bridgeHost)) releaseMacRemoteStreamScope(prevScope);
                           setSwitchingHost(false);
                         } catch (error) {
                           setBindError(error instanceof Error ? error.message : String(error));
@@ -2257,25 +2226,13 @@ const nextTitle = `${hostLabel} · ${targetLabel}`;
             relayUsername={relayUsername}
             layoutSyncBusy={layoutSyncBusy}
             onSelectTuiQuick={() => {
-              ((visibleHosts.length > 0 && onBindPaneHost) ? (() => {
-                setTabStep((current) => stepWorkspaceNewTab(current, TabAction.Terminal));
-              })() : (() => {
-                onEmptyPaneClick(pane.id);
-              })());
+                            if ((visibleHosts.length > 0 && onBindPaneHost)) setTabStep((current) => stepWorkspaceNewTab(current, TabAction.Terminal)); else onEmptyPaneClick(pane.id);
             }}
             onSelectStreamQuick={() => {
-              ((visibleHosts.length > 0 && onBindPaneHost) ? (() => {
-                setTabStep((current) => stepWorkspaceNewTab(current, TabAction.Stream));
-              })() : (() => {
-                onSelectPaneContent(pane.id, 'remote-stream');
-              })());
+                            if ((visibleHosts.length > 0 && onBindPaneHost)) setTabStep((current) => stepWorkspaceNewTab(current, TabAction.Stream)); else onSelectPaneContent(pane.id, 'remote-stream');
             }}
             onSelectWebQuick={() => {
-              ((visibleHosts.length > 0 && onBindPaneHost) ? (() => {
-                setChoosingWeb(true);
-              })() : (() => {
-                onSelectPaneContent(pane.id, 'web');
-              })());
+                            if ((visibleHosts.length > 0 && onBindPaneHost)) setChoosingWeb(true); else onSelectPaneContent(pane.id, 'web');
             }}
             onSelectLocalQuick={() => onSelectPaneContent(pane.id, 'local-shell')}
             onBindHost={(host, mode) => (onBindPaneHost ? onBindPaneHost(pane.id, host, mode) : false)}
@@ -2284,7 +2241,7 @@ const nextTitle = `${hostLabel} · ${targetLabel}`;
             onOpenNewTab={onOpenNewTab}
             onOpenNewWindow={onOpenNewWindow}
             onOpenHostInNewWindow={onOpenHostInNewWindow}
-            onOpenHostInFloatingPortal={onOpenHostInFloatingPortal}
+            onOpenHostInFloatingWindow={onOpenHostInFloatingWindow}
             onOpenRelayLogin={onOpenRelayLogin}
             onRefreshCloudLayouts={onRefreshCloudLayouts}
             onRefreshHostSharedGroups={onRefreshHostSharedGroups}
@@ -2318,11 +2275,7 @@ const nextTitle = `${hostLabel} · ${targetLabel}`;
                     type="button"
                     data-testid={`mac-empty-pane-select-${pane.id}`}
                     onClick={() => {
-                      ((visibleHosts.length > 0 && onBindPaneHost) ? (() => {
-                        setTabStep((current) => stepWorkspaceNewTab(current, TabAction.Terminal));
-                      })() : (() => {
-                        onEmptyPaneClick(pane.id);
-                      })());
+                                            if ((visibleHosts.length > 0 && onBindPaneHost)) setTabStep((current) => stepWorkspaceNewTab(current, TabAction.Terminal)); else onEmptyPaneClick(pane.id);
                     }}
                   >
                     终端 TUI
@@ -2332,11 +2285,7 @@ const nextTitle = `${hostLabel} · ${targetLabel}`;
                     type="button"
                     data-testid={`mac-empty-pane-stream-${pane.id}`}
                     onClick={() => {
-                      ((visibleHosts.length > 0 && onBindPaneHost) ? (() => {
-                        setTabStep((current) => stepWorkspaceNewTab(current, TabAction.Stream));
-                      })() : (() => {
-                        onSelectPaneContent(pane.id, 'remote-stream');
-                      })());
+                                            if ((visibleHosts.length > 0 && onBindPaneHost)) setTabStep((current) => stepWorkspaceNewTab(current, TabAction.Stream)); else onSelectPaneContent(pane.id, 'remote-stream');
                     }}
                   >
                     远程桌面串流
@@ -2346,11 +2295,7 @@ const nextTitle = `${hostLabel} · ${targetLabel}`;
                     type="button"
                     data-testid={`mac-empty-pane-web-${pane.id}`}
                     onClick={() => {
-                      ((visibleHosts.length > 0 && onBindPaneHost) ? (() => {
-                        setChoosingWeb(true);
-                      })() : (() => {
-                        onSelectPaneContent(pane.id, 'web');
-                      })());
+                                            if ((visibleHosts.length > 0 && onBindPaneHost)) setChoosingWeb(true); else onSelectPaneContent(pane.id, 'web');
                     }}
                   >
                     浏览器 Web
@@ -2394,30 +2339,13 @@ const nextTitle = `${hostLabel} · ${targetLabel}`;
                     gap: 8,
                   }}
                 >
-                  {resolveTouchStreamLaunchPolicy(
-                    isTouchScreenHostOrTarget({ hostCapabilities: pendingStreamHost.hostCapabilities }),
-                  ).showFloatingOption && onOpenHostInFloatingPortal ? (
-                    <button
-                      type="button"
-                      className="mac-primary-button"
-                      data-testid={`mac-pane-stream-type-floating-${pane.id}`}
-                      onClick={() => {
-                        onOpenHostInFloatingPortal(pendingStreamHost);
-                        setPendingStreamHost(null);
-                      }}
-                      style={{ width: '100%', padding: '10px 12px', minHeight: 44, justifyContent: 'space-between', display: 'flex', alignItems: 'center' }}
-                    >
-                      <span style={{ fontSize: 13, fontWeight: 600 }}>以悬浮窗打开（推荐触摸屏）</span>
-                      <span style={{ fontSize: 11, opacity: 0.85 }}>紧凑竖屏 · 锁定比例</span>
-                    </button>
-                  ) : null}
                   <button
                     type="button"
-                    className={resolveTouchStreamLaunchPolicy(isTouchScreenHostOrTarget({ hostCapabilities: pendingStreamHost.hostCapabilities })).showFloatingOption ? 'mac-secondary-button' : 'mac-primary-button'}
+                    className="mac-primary-button"
                     data-testid={`mac-pane-stream-type-fullscreen-${pane.id}`}
                     onClick={() => {
                       try {
-                        for (let __policyOnce40 = (onBindPaneHost?.(pane.id, pendingStreamHost, 'stream:fullscreen') === false) ? 1 : 0; __policyOnce40-- > 0;) { return; }
+                                                if ((onBindPaneHost?.(pane.id, pendingStreamHost, 'stream:fullscreen') === false)) return;
                         setPendingStreamHost(null);
                         setTabStep((current) => {
                           const next = stepWorkspaceNewTab(current, TabAction.HostCommitted);
@@ -2438,7 +2366,7 @@ const nextTitle = `${hostLabel} · ${targetLabel}`;
                     data-testid={`mac-pane-stream-type-standalone-${pane.id}`}
                     onClick={() => {
                       try {
-                        for (let __policyOnce41 = (onBindPaneHost?.(pane.id, pendingStreamHost, 'stream:standalone') === false) ? 1 : 0; __policyOnce41-- > 0;) { return; }
+                                                if ((onBindPaneHost?.(pane.id, pendingStreamHost, 'stream:standalone') === false)) return;
                         setPendingStreamHost(null);
                         setTabStep((current) => {
                           const next = stepWorkspaceNewTab(current, TabAction.HostCommitted);
@@ -2459,7 +2387,7 @@ const nextTitle = `${hostLabel} · ${targetLabel}`;
                     data-testid={`mac-pane-stream-type-browser-${pane.id}`}
                     onClick={() => {
                       try {
-                        for (let __policyOnce42 = (onBindPaneHost?.(pane.id, pendingStreamHost, 'browser') === false) ? 1 : 0; __policyOnce42-- > 0;) { return; }
+                                                if ((onBindPaneHost?.(pane.id, pendingStreamHost, 'browser') === false)) return;
                         setPendingStreamHost(null);
                         setTabStep((current) => {
                           const next = stepWorkspaceNewTab(current, TabAction.HostCommitted);
@@ -2481,7 +2409,7 @@ const nextTitle = `${hostLabel} · ${targetLabel}`;
                       data-testid={`mac-pane-stream-type-group-${pane.id}`}
                       onClick={() => {
                         try {
-                          for (let __policyOnce43 = (onBindPaneHost?.(pane.id, pendingStreamHost, 'stream:group') === false) ? 1 : 0; __policyOnce43-- > 0;) { return; }
+                                                    if ((onBindPaneHost?.(pane.id, pendingStreamHost, 'stream:group') === false)) return;
                           setPendingStreamHost(null);
                           setTabStep((current) => {
                             const next = stepWorkspaceNewTab(current, TabAction.HostCommitted);
@@ -2559,23 +2487,21 @@ const nextTitle = `${hostLabel} · ${targetLabel}`;
                       type="button"
                       className="mac-secondary-button"
                       data-testid={`mac-pane-bind-${pendingBindKind === 'tui' ? 'tui' : pendingBindKind === 'web' ? 'web' : 'stream'}-${host.id}`}
-                      onClick={() => {
-return (pendingBindKind === 'remote-stream') ? (() => {
+                      onClick={() => (pendingBindKind === 'remote-stream') ? (() => {
                           setBindError('');
                           setPendingStreamHost(host);
                           return;
                         })() : (() => {
 try {
-                          for (let __policyOnce44 = (onBindPaneHost?.(pane.id, host, pendingBindKind) === false) ? 1 : 0; __policyOnce44-- > 0;) { return; }
-                          ((pendingBindKind === 'web') ? (() => { returnToTabTypes(); })() : (() => { setTabStep((current) => {
-                            const next = stepWorkspaceNewTab(current, TabAction.HostCommitted);
-                            return next === TabStep.Opened ? TabStep.Type : next;
-                          }); })());
+                                                    if ((onBindPaneHost?.(pane.id, host, pendingBindKind) === false)) return;
+                                                    if ((pendingBindKind === 'web')) returnToTabTypes(); else setTabStep((current) => {
+                                                     const next = stepWorkspaceNewTab(current, TabAction.HostCommitted);
+                                                     return next === TabStep.Opened ? TabStep.Type : next;
+                                                   });
                         } catch (error) {
                           setBindError(error instanceof Error ? error.message : String(error));
                         }
-})();
-}}
+})()}
                       style={{
                         display: 'flex',
                         alignItems: 'center',
@@ -2619,3 +2545,5 @@ try {
     </div>
   );
 }
+
+export { MAC_PANE_TAB_BAR_VISIBILITY_RULES };

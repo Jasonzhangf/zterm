@@ -68,30 +68,40 @@ describe('MacNewTabHome', () => {
     expect(screen.getByTestId('mac-empty-pane-chooser-p1').getAttribute('data-layout-mode')).toBe('narrow');
   });
 
-  it('hides cloud shared-group auto-restore and allows one-shot multi-pane batch expansion', () => {
-    const onCommitMultiPaneBatch = vi.fn();
+  it('shows simplified single-window launcher with saved layouts and floating toggle', () => {
     const onOpenConnectionLauncher = vi.fn();
     const onOpenNewTab = vi.fn();
+    const onOpenLocalProfile = vi.fn();
+    const onBindHost = vi.fn();
+    const onOpenHostInFloatingWindow = vi.fn();
+    const h1 = makeHost('h1', 'mac-studio');
+    const h2 = makeHost('h2', 'coder2');
 
     render(
       <MacNewTabHome
         paneId="p1"
-        hosts={[makeHost('h1', 'mac-studio'), makeHost('h2', 'coder2')]}
+        hosts={[h1, h2]}
         cloudLayouts={[mockCloudGroup]}
+        layoutProfiles={[{ id: 'prof-1', name: '双屏工作台', appTabs: [], activeAppTabId: '', updatedAt: 1 }]}
         relayUsername="jason"
         onSelectTuiQuick={vi.fn()}
         onSelectStreamQuick={vi.fn()}
         onSelectWebQuick={vi.fn()}
         onSelectLocalQuick={vi.fn()}
-        onBindHost={vi.fn()}
+        onBindHost={onBindHost}
+        onOpenHostInFloatingWindow={onOpenHostInFloatingWindow}
         onOpenConnectionLauncher={onOpenConnectionLauncher}
         onOpenNewTab={onOpenNewTab}
-        onCommitMultiPaneBatch={onCommitMultiPaneBatch}
+        onOpenLocalProfile={onOpenLocalProfile}
       />,
     );
 
     expect(screen.queryByTestId('mac-new-tab-cloud-section')).toBeNull();
-    expect(screen.queryByTestId('mac-new-tab-cloud-layout-cloud-1')).toBeNull();
+    expect(screen.queryByTestId('mac-new-tab-mode-multi')).toBeNull();
+    expect(screen.queryByTestId('mac-new-tab-batch-preset')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('mac-new-tab-open-local-profile-prof-1'));
+    expect(onOpenLocalProfile).toHaveBeenCalledWith('prof-1');
 
     fireEvent.click(screen.getByTestId('mac-new-tab-add-host'));
     expect(onOpenConnectionLauncher).toHaveBeenCalledTimes(1);
@@ -99,21 +109,14 @@ describe('MacNewTabHome', () => {
     fireEvent.click(screen.getByTestId('mac-new-tab-open-another'));
     expect(onOpenNewTab).toHaveBeenCalledTimes(1);
 
-    // Switch to multi-pane mode, select 2 items, and expand atomically in one shot.
-    fireEvent.click(screen.getByTestId('mac-new-tab-mode-multi'));
-    fireEvent.click(screen.getByTestId('mac-new-tab-host-tui-h1'));
-    fireEvent.click(screen.getByTestId('mac-empty-pane-web-p1'));
-    fireEvent.change(screen.getByTestId('mac-new-tab-batch-preset'), { target: { value: 'horizontal' } });
+    // Default docked mode binds into current single window.
+    fireEvent.click(screen.getByTestId('mac-new-tab-host-standalone-h1'));
+    expect(onBindHost).toHaveBeenCalledWith(h1, 'stream:standalone');
 
-    const commitBtn = screen.getByTestId('mac-new-tab-batch-commit') as HTMLButtonElement;
-    expect(commitBtn.disabled).toBe(false);
-    expect(commitBtn.textContent).toContain('2');
-    fireEvent.click(commitBtn);
-
-    expect(onCommitMultiPaneBatch).toHaveBeenCalledTimes(1);
-    const [items, preset] = onCommitMultiPaneBatch.mock.calls[0]!;
-    expect(items).toHaveLength(2);
-    expect(preset).toBe('horizontal');
+    // Switching to floating mode opens host directly as a floating window.
+    fireEvent.click(screen.getByTestId('mac-home-launch-mode-floating'));
+    fireEvent.click(screen.getByTestId('mac-new-tab-host-standalone-h2'));
+    expect(onOpenHostInFloatingWindow).toHaveBeenCalledWith(h2, 'stream:standalone');
   });
 
   it('defaults host stream actions to fullscreen desktop, hides self/loopback/offline/linux, and omits saved shared groups', () => {
@@ -234,36 +237,5 @@ describe('MacNewTabHome', () => {
     expect(screen.getByTestId('mac-new-tab-host-context-menu')).toBeTruthy();
     fireEvent.click(screen.getByTestId('mac-new-tab-host-menu-open-fullscreen'));
     expect(onOpenHostInNewWindow).toHaveBeenCalledWith(mbaHost, 'stream:fullscreen');
-  });
-
-  it('shows direct floating window launch button for touch-screen android-host targets', () => {
-    const androidHost: Host = {
-      ...makeHost('h-plz', 'OnePlus PLZ110'),
-      daemonHostId: 'plz-box',
-      bridgeHost: '192.168.0.56',
-      bridgePort: 3333,
-      hostCapabilities: ['android-host', 'codec:h264'],
-      tags: ['online'],
-    };
-    const onOpenHostInFloatingPortal = vi.fn();
-    render(
-      <MacNewTabHome
-        paneId="p1"
-        hosts={[androidHost]}
-        onSelectTuiQuick={vi.fn()}
-        onSelectStreamQuick={vi.fn()}
-        onSelectWebQuick={vi.fn()}
-        onSelectLocalQuick={vi.fn()}
-        onBindHost={vi.fn()}
-        onOpenConnectionLauncher={vi.fn()}
-        onOpenHostInFloatingPortal={onOpenHostInFloatingPortal}
-        onCommitMultiPaneBatch={vi.fn()}
-      />,
-    );
-
-    const floatBtn = screen.getByTestId('mac-new-tab-host-floating-h-plz');
-    expect(floatBtn.textContent).toBe('悬浮窗打开');
-    fireEvent.click(floatBtn);
-    expect(onOpenHostInFloatingPortal).toHaveBeenCalledWith(androidHost);
   });
 });

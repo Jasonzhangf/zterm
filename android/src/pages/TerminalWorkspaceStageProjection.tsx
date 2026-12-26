@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MinimalIcon } from '../components/ambient';
 import {
@@ -60,13 +59,10 @@ type StreamBinding = Exclude<Extract<AndroidWorkspacePane['tabs'][number]['conte
 
 function resolveStreamBaseAppName(stream: StreamBinding): string {
 const owner = stream.ownerName?.trim();
-return (owner) ? (() => { return owner; })() : (() => {
+if ((owner)) return owner;
 const title = stream.title?.trim() ?? '';
 const firstSegment = title.split(' · ')[0]?.trim();
-return (firstSegment) ? (() => { return firstSegment; })() : (() => {
-return title || stream.targetRef;
-})();
-})();
+return (firstSegment) ? (firstSegment) : (title || stream.targetRef);
 }
 
 function resolvePreviewAppLabel(
@@ -77,11 +73,7 @@ const base = resolveStreamBaseAppName(stream);
 const title = stream.title?.trim() ?? '';
 const separatorIdx = title.indexOf(' · ');
 const suffix = separatorIdx >= 0 ? title.slice(separatorIdx + 3).trim() : '';
-return ((siblingBaseCounts.get(base) ?? 0) > 1 && suffix && suffix !== base) ? (() => {
-    return `${base} · ${suffix}`;
-  })() : (() => {
-return base;
-})();
+return ((siblingBaseCounts.get(base) ?? 0) > 1 && suffix && suffix !== base) ? (`${base} · ${suffix}`) : (base);
 }
 
 type SharedRemoteWindowSlotProps = Omit<
@@ -125,8 +117,9 @@ export interface UseTerminalWorkspaceStageProjectionOptions {
   readonly onWorkspaceLayoutChange?: (layout: AndroidWorkspaceState) => void;
   readonly onWorkspaceSelect?: (id: string) => void;
   readonly onWorkspaceAdd?: () => void;
-  readonly onAddWorkspaceContent?: (paneId: string, layoutOverride?: AndroidWorkspaceState, options?: { multiSelect?: boolean }) => void;
+  readonly onAddWorkspaceContent?: (paneId: string, layoutOverride?: AndroidWorkspaceState, options?: { multiSelect?: boolean; mode?: import('../hooks/useWorkspaceEditor').WorkspaceEditorMode }) => void;
   readonly onEditWorkspace?: () => void;
+  readonly onRevealWorkspaceAddBar?: () => void;
   readonly onWorkspaceClose?: (id: string) => void;
   readonly onWorkspaceExit?: () => void;
   readonly onWorkspaceAutoRestore?: (enabled: boolean) => void;
@@ -193,6 +186,7 @@ export function useTerminalWorkspaceStageProjection({
   onWorkspaceAdd,
   onAddWorkspaceContent,
   onEditWorkspace,
+  onRevealWorkspaceAddBar,
   onWorkspaceClose,
   onWorkspaceExit,
   onWorkspaceAutoRestore,
@@ -249,8 +243,9 @@ export function useTerminalWorkspaceStageProjection({
     viewportHeight,
     panes: visiblePaneEntries.map((entry) => entry.pane),
     savedQuadLayout: workspace.quadLayout,
+    quadFlip: workspace.quadFlip,
     savedSplitTree: workspace.splitTree,
-  }), [viewportWidth, viewportHeight, visiblePaneEntries, workspace.quadLayout, workspace.splitTree]);
+  }), [viewportWidth, viewportHeight, visiblePaneEntries, workspace.quadLayout, workspace.quadFlip, workspace.splitTree]);
   const quad = adaptive.quadLayout;
   const hasQuadOrTiled = Boolean(quad || adaptive.tiledFromQuad);
   const usePresets = Boolean(
@@ -268,9 +263,7 @@ export function useTerminalWorkspaceStageProjection({
       sessions,
     });
     onWorkspaceLayoutChange?.(plan.nextWorkspace);
-    ((plan.switchToTuiSessionId) ? (() => {
-      onSwitchSession(plan.switchToTuiSessionId);
-    })() : undefined);
+        if ((plan.switchToTuiSessionId)) onSwitchSession(plan.switchToTuiSessionId);
   };
 
   const menuActionBtnStyle = {
@@ -384,10 +377,10 @@ export function useTerminalWorkspaceStageProjection({
   const siblingBaseCounts = useMemo(() => {
     const counts = new Map<string, number>();
     __policyT1: for (const entry of visiblePaneEntries) {
-      for (let __policyOnce2 = (entry.session) ? 1 : 0; __policyOnce2-- > 0;) { continue __policyT1; }
+      if ((entry.session)) { continue __policyT1; }
       const tab = entry.pane.tabs.find((item) => item.id === entry.pane.activeTabId);
       const binding = tab?.content;
-      for (let __policyOnce3 = (!binding || binding.kind === 'tui') ? 1 : 0; __policyOnce3-- > 0;) { continue __policyT1; }
+      if ((!binding || binding.kind === 'tui')) { continue __policyT1; }
       const base = resolveStreamBaseAppName(binding as Parameters<typeof resolveStreamBaseAppName>[0]);
       counts.set(base, (counts.get(base) ?? 0) + 1);
     }
@@ -448,65 +441,65 @@ const actions = (
             )}
           </div>
         );
-return (session) ? (() => {
-          const label = session.customName || session.sessionName || session.connectionName || '终端';
-          const promote = hasQuadOrTiled && !focused ? (
-            <button
-              type="button"
-              className="workspace-promote"
-              aria-label={`切换到${label}`}
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={(event) => {
-                event.stopPropagation();
-                setActivePane(pane.id);
-                onSwitchSession(session.id);
-              }}
-            >
-              <span className="workspace-promote-label">{label}</span>
-            </button>
-          ) : null;
-          return {
-            ...entry,
-            title: label,
-            sourceAspect: 1.33,
-            detachedToFloating: Boolean(floatingPaneId && pane.id === floatingPaneId),
-            railActions: (splitVisible || onDetachPaneToFloating) ? (
-              <div
-                className="workspace-pane-actions"
-                role="toolbar"
-                aria-label={`面板 ${entry.paneIndex + 1} 布局`}
-                onPointerDown={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                }}
-                onClick={(event) => event.stopPropagation()}
-              >
-                {onDetachPaneToFloating && (
-                  <button
-                    type="button"
-                    data-testid={`pane-detach-floating-${pane.id}`}
-                    aria-label={`将${label}独立为浮窗`}
-                    title="独立为浮窗 / 悬浮球"
-                    style={{ fontSize: 11, fontWeight: 600 }}
-                    onClick={() => onDetachPaneToFloating(pane.id)}
-                  >
-                    浮
-                  </button>
-                )}
-                {splitVisible && (
-                  <button
-                    type="button"
-                    aria-label={`关闭面板 ${entry.paneIndex + 1}`}
-                    onClick={() => closePane(pane.id)}
-                  >
-                    ×
-                  </button>
-                )}
-              </div>
-            ) : undefined,
-            actions: promote ? <>{actions}{promote}</> : actions,
-          };
-        })() : (() => {
+if ((session)) {
+const label = session.customName || session.sessionName || session.connectionName || '终端';
+const promote = hasQuadOrTiled && !focused ? (
+  <button
+    type="button"
+    className="workspace-promote"
+    aria-label={`切换到${label}`}
+    onPointerDown={(event) => event.stopPropagation()}
+    onClick={(event) => {
+      event.stopPropagation();
+      setActivePane(pane.id);
+      onSwitchSession(session.id);
+    }}
+  >
+    <span className="workspace-promote-label">{label}</span>
+  </button>
+) : null;
+return {
+  ...entry,
+  title: label,
+  sourceAspect: 1.33,
+  detachedToFloating: Boolean(floatingPaneId && pane.id === floatingPaneId),
+  railActions: (splitVisible || onDetachPaneToFloating) ? (
+    <div
+      className="workspace-pane-actions"
+      role="toolbar"
+      aria-label={`面板 ${entry.paneIndex + 1} 布局`}
+      onPointerDown={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+      onClick={(event) => event.stopPropagation()}
+    >
+      {onDetachPaneToFloating && (
+        <button
+          type="button"
+          data-testid={`pane-detach-floating-${pane.id}`}
+          aria-label={`将${label}独立为浮窗`}
+          title="独立为浮窗 / 悬浮球"
+          style={{ fontSize: 11, fontWeight: 600 }}
+          onClick={() => onDetachPaneToFloating(pane.id)}
+        >
+          浮
+        </button>
+      )}
+      {splitVisible && (
+        <button
+          type="button"
+          aria-label={`关闭面板 ${entry.paneIndex + 1}`}
+          onClick={() => closePane(pane.id)}
+        >
+          ×
+        </button>
+      )}
+    </div>
+  ) : undefined,
+  actions: promote ? <>{actions}{promote}</> : actions,
+};
+}
 const stream = binding && binding.kind !== 'tui' ? binding : null;
 const appLabel = stream ? resolvePreviewAppLabel(stream, siblingBaseCounts) : '空位';
 const streamHostKey = stream ? resolveCanonicalMachineGroupKey(stream.connectionRef, workspaceHosts) : '';
@@ -519,11 +512,7 @@ const preview = group && group.primary !== pane.id;
 const overflowStandby = Boolean(hasQuadOrTiled && stream && !group);
 const single = stream && singleHosts.has(streamHostKey);
 const slot = `${workspaceId}/${group?.id ?? pane.id}`;
-const mountKey = overflowStandby
-          ? `standby-${pane.id}`
-          : preview
-            ? `preview-${pane.id}`
-            : (group?.id ?? pane.id);
+const mountKey = preview ? `preview-${pane.id}` : (group?.id ?? pane.id);
 const sameHostStreamCount = stream && !/^(?:app-window:0:display:|display:)/.test(stream.targetRef)
           ? workspace.panes.filter((p) => {
               const c = p.tabs.find((t) => t.id === p.activeTabId)?.content;
@@ -575,7 +564,8 @@ const renderActiveStreamRailPreview = stream && focused && !single
                 style={{ width: '100%', height: '100%', display: 'block' }}
                 ref={(canvas) => {
                   const targetMap = group && previews ? previews : soloRailCanvasMap;
-                  ((canvas) ? (() => { targetMap.set(stream.targetRef, canvas); })() : (() => { targetMap.delete(stream.targetRef); })());
+                                    if ((canvas)) targetMap.set(stream.targetRef, canvas);
+                  else targetMap.delete(stream.targetRef);
                 }}
               />
             )
@@ -601,8 +591,11 @@ return {
                 const paneKey = `${workspaceId}::${pane.id}`;
                 const unsubs = floatingPaneUnsubscribersRef.current;
                 const existing = unsubs.get(paneKey);
-                ((existing) ? (() => { existing(); unsubs.delete(paneKey); })() : undefined);
-                ((node) ? (() => {
+                                if ((existing)) {
+                  existing();
+                  unsubs.delete(paneKey);
+                }
+                                if ((node)) {
                   const unsub = registerFloatingLiveSurface(paneKey, {
                     getDrawable: () => {
                       const previewCanvas = preview && stream ? (previews?.get(stream.targetRef) ?? null) : null;
@@ -663,17 +656,13 @@ return {
                     getSessionContext: () => floatingPaneSessionCtxRef.current.get(paneKey) ?? null,
                   });
                   unsubs.set(paneKey, unsub);
-                })() : undefined);
+                }
               } : undefined}
               onPointerDown={(event) => {
-                (((quad && !focused) || (event.target instanceof Element && event.target.closest('button'))) ? (() => {
-                  event.stopPropagation();
-                })() : undefined);
+                                if (((quad && !focused) || (event.target instanceof Element && event.target.closest('button')))) event.stopPropagation();
               }}
               onPointerDownCapture={(event) => {
-                ((!quad && !focused && !(event.target instanceof Element && event.target.closest('button'))) ? (() => {
-                  setActivePane(pane.id);
-                })() : undefined);
+                                if ((!quad && !focused && !(event.target instanceof Element && event.target.closest('button')))) setActivePane(pane.id);
               }}
             >
               {composition.error ? (
@@ -693,9 +682,10 @@ return {
                       key={JSON.stringify([streamHostKey, stream.targetRef])}
                       data-preview-canvas="true"
                       ref={(canvas) => {
-return (!previews) ? (() => { return; })() : (() => {
-((canvas) ? (() => { previews.set(stream.targetRef, canvas); })() : (() => { previews.delete(stream.targetRef); })());
-})();
+if ((!previews)) return undefined;
+if ((canvas)) previews.set(stream.targetRef, canvas);
+else previews.delete(stream.targetRef);
+return undefined;
 }}
                     />
                   )}
@@ -729,11 +719,11 @@ return (!previews) ? (() => { return; })() : (() => {
                     grouped
                       ? (active) =>
                           setSingleHosts((previous) => {
-return (previous.has(streamHostKey) === active) ? (() => { return previous; })() : (() => {
+if ((previous.has(streamHostKey) === active)) return previous;
 const next = new Set(previous);
-((active) ? (() => { next.add(streamHostKey); })() : (() => { next.delete(streamHostKey); })());
+if ((active)) next.add(streamHostKey);
+else next.delete(streamHostKey);
 return next;
-})();
 })
                       : undefined
                   }
@@ -751,11 +741,8 @@ return next;
                   onAcceptSupportedGroup={
                     !workspaceCandidate && onWorkspaceLayoutChange
                       ? (acceptedGroup, catalogTargets) => {
-                          ((!acceptedGroup.suggested && acceptedGroup.groupId) ? (() => {
-                            pendingJoinGroupByHostRef.current.set(streamHostKey, acceptedGroup.groupId);
-                          })() : (() => {
-                            pendingJoinGroupByHostRef.current.delete(streamHostKey);
-                          })());
+                                                    if ((!acceptedGroup.suggested && acceptedGroup.groupId)) pendingJoinGroupByHostRef.current.set(streamHostKey, acceptedGroup.groupId);
+                          else pendingJoinGroupByHostRef.current.delete(streamHostKey);
                           onWorkspaceLayoutChange(
                             replaceHostGroupInWorkspaceLayout(
                               workspace,
@@ -784,7 +771,7 @@ return next;
                   }
                   consumePendingJoinGroupId={() => {
                     const value = pendingJoinGroupByHostRef.current.get(streamHostKey);
-                    ((value) ? (() => { pendingJoinGroupByHostRef.current.delete(streamHostKey); })() : undefined);
+                                        if ((value)) pendingJoinGroupByHostRef.current.delete(streamHostKey);
                     return value;
                   }}
                   atlasTargets={grouped ? group.members.map((item) => item.targetRef) : undefined}
@@ -823,22 +810,16 @@ const streamIsolation = canToggleSolo && onWorkspaceLayoutChange
                             onToggle: () => onWorkspaceLayoutChange(toggleSlotMergeIsolation(workspace, pane.id, isSoloStream)),
                           }
                         : undefined;
-return (!ctrl) ? (() => {
-return (!streamIsolation) ? (() => { return sharedRemoteWindowSlotProps.networkRouteControls; })() : (() => {
-return {
+return (!ctrl) ? ((!streamIsolation) ? (sharedRemoteWindowSlotProps.networkRouteControls) : ({
                           ...sharedRemoteWindowSlotProps.networkRouteControls,
                           streamIsolation,
-                        };
-})();
-})() : (() => {
-return {
+                        })) : ({
                         resolvedPath: ctrl.resolvedPath,
                         onUseAuto: onUseAutoSession ? () => onUseAutoSession(ctrl.id) : undefined,
                         onForceRelay: onForceRelaySession ? () => onForceRelaySession(ctrl.id) : undefined,
                         onUseWebSocket: onUseWebSocketSession ? () => onUseWebSocketSession(ctrl.id) : undefined,
                         ...(streamIsolation ? { streamIsolation } : {}),
-                      };
-})();
+                      });
 })(),
                     workspaceFocused: focused,
                     workspacePreviewVisible: focused || !quad || pane.id === floatingPaneId || (visiblePreviewPaneIds ? visiblePreviewPaneIds.has(pane.id) : true),
@@ -848,13 +829,14 @@ return {
                     onSetWorkspacePaneZoomed: splitVisible && focused && setPaneZoomed
                       ? (zoomed: boolean) => setPaneZoomed(pane.id, zoomed)
                       : undefined,
+                    onRevealWorkspaceAddBar: focused && !workspaceCandidate ? onRevealWorkspaceAddBar : undefined,
                     workspaceAtlasPreviews: grouped ? previews : undefined,
                     soloRailPreviewCanvasMap: !grouped && focused ? soloRailCanvasMap : undefined,
                     soloRailPreviewTargetRef: !grouped && focused ? stream.targetRef : undefined,
                     workspaceAtlasSelect: grouped
                       ? (id: string) => {
                           const member = group.members.find((item) => item.targetRef === id);
-                          ((member) ? (() => { setActivePane(member.paneId); })() : undefined);
+                                                    if ((member)) setActivePane(member.paneId);
                         }
                       : undefined,
                     pendingStreamLaunchIntent: focused ? pendingStreamLaunchIntent : null,
@@ -867,17 +849,14 @@ return {
                       const rawH = (typeof target.sourcePixelHeight === 'number' && target.sourcePixelHeight > 0)
                         ? target.sourcePixelHeight
                         : target.videoTarget.windowBoundsTopLeftPx?.height ?? 0;
-                      ((rawW > 0 && rawH > 0) ? (() => {
-                        const nextAspect = rawW / rawH;
-                        setPaneAspects((prev) => {
-const existing = prev[stream.targetRef];
-return (existing !== undefined && Math.abs(existing - nextAspect) <= 0.03) ? (() => { return prev; })() : (() => {
-return { ...prev, [stream.targetRef]: nextAspect };
-})();
-});
-                      })() : undefined);
-                      ((workspaceId && (!grouped || stream.targetRef === target.streamTargetId)) ? (() => {
-                        onWorkspaceStreamPlaying?.(
+                                            if ((rawW > 0 && rawH > 0)) {
+                                                const nextAspect = rawW / rawH;
+                                                setPaneAspects((prev) => {
+                        const existing = prev[stream.targetRef];
+                        return (existing !== undefined && Math.abs(existing - nextAspect) <= 0.03) ? (prev) : ({ ...prev, [stream.targetRef]: nextAspect });
+                        });
+                      }
+                                            if ((workspaceId && (!grouped || stream.targetRef === target.streamTargetId))) onWorkspaceStreamPlaying?.(
                           workspaceId,
                           pane.id,
                           tab!.id,
@@ -886,54 +865,35 @@ return { ...prev, [stream.targetRef]: nextAspect };
                           target.videoTarget.appBundleId,
                           target.videoTarget.ownerName,
                         );
-                      })() : undefined);
                       onStreamPlaying?.(sessionId, target);
                     },
                     onExplicitClose: onWorkspaceExit,
                     onInputContextChange: (context) => {
                       const paneKey = workspaceId ? `${workspaceId}::${pane.id}` : '';
-                      ((paneKey && context)
-                        ? (() => {
-                            floatingPaneSessionCtxRef.current.set(paneKey, {
-                              sessionId: context.sessionId,
-                              streamId: context.streamId,
-                              targetId: context.targetId,
-                              pasteShortcut: context.pasteShortcut,
-                            });
-                          })()
-                        : undefined);
-                      ((focused) ? (() => { handleRemoteWindowInputContextChange(context); })() : undefined);
+                                            if ((paneKey && context)) floatingPaneSessionCtxRef.current.set(paneKey, {
+                          sessionId: context.sessionId,
+                          streamId: context.streamId,
+                          targetId: context.targetId,
+                          pasteShortcut: context.pasteShortcut,
+                        });
+                                            if ((focused)) handleRemoteWindowInputContextChange(context);
                     },
                     onStreamSessionContextChange: (context) => {
                       const paneKey = workspaceId ? `${workspaceId}::${pane.id}` : '';
-                      return (!paneKey)
-                        ? undefined
-                        : (!context)
-                          ? (() => {
-                              floatingPaneSessionCtxRef.current.delete(paneKey);
-                              ((grouped && group)
-                                ? (() => {
-                                    for (const member of group.members) {
-                                      floatingPaneSessionCtxRef.current.delete(`${workspaceId}::${member.paneId}`);
-                                    }
-                                  })()
-                                : undefined);
-                            })()
-                          : (() => {
-                              floatingPaneSessionCtxRef.current.set(paneKey, context);
-                              ((grouped && group)
-                                ? (() => {
-                                    for (const member of group.members) {
-                                      floatingPaneSessionCtxRef.current.set(`${workspaceId}::${member.paneId}`, {
-                                        sessionId: context.sessionId,
-                                        streamId: context.streamId,
-                                        targetId: member.targetRef,
-                                        pasteShortcut: context.pasteShortcut,
-                                      });
-                                    }
-                                  })()
-                                : undefined);
-                            })();
+                                            if ((!paneKey)) return undefined;
+                      if ((!context)) {
+                      floatingPaneSessionCtxRef.current.delete(paneKey);
+                                            if ((grouped && group)) for (const member of group.members) floatingPaneSessionCtxRef.current.delete(`${workspaceId}::${member.paneId}`);
+                      return undefined;
+                      }
+                                            floatingPaneSessionCtxRef.current.set(paneKey, context);
+                                            if ((grouped && group)) for (const member of group.members) floatingPaneSessionCtxRef.current.set(`${workspaceId}::${member.paneId}`, {
+                            sessionId: context.sessionId,
+                            streamId: context.streamId,
+                            targetId: member.targetRef,
+                            pasteShortcut: context.pasteShortcut,
+                          });
+                      return undefined;
                     },
                     onPipSurfaceChange: focused ? reportStreamSurface : undefined,
                     onOpenStateChange: focused ? handleRemoteWindowOverlayOpenStateChange : undefined,
@@ -971,14 +931,13 @@ return { ...prev, [stream.targetRef]: nextAspect };
             </div>
           ),
         };
-})();
 });
 
   const onPreviewRailAdd = onAddWorkspaceContent
     ? () => {
-return (workspace.panes.length >= 16) ? (() => { return; })() : (() => {
-onAddWorkspaceContent(APPEND_WORKSPACE_PANE_ID, undefined, { multiSelect: true });
-})();
+if ((workspace.panes.length >= 16)) return undefined;
+onAddWorkspaceContent(APPEND_WORKSPACE_PANE_ID, undefined, { multiSelect: true, mode: 'add-pane' });
+return undefined;
 }
     : undefined;
 
@@ -986,6 +945,33 @@ onAddWorkspaceContent(APPEND_WORKSPACE_PANE_ID, undefined, { multiSelect: true }
     ? (fromPaneId: string, toPaneId: string) => {
         const panes = reorderArrayItemById(workspace.panes, fromPaneId, toPaneId);
         onWorkspaceLayoutChange(reconcileWorkspaceSplitTree({ ...workspace, panes }));
+      }
+    : undefined;
+
+  const onQuadLayoutEdgeDrop = onWorkspaceLayoutChange
+    ? (edge: 'top' | 'bottom' | 'left' | 'right') => {
+        const edgeToQuad: Record<'top' | 'bottom' | 'left' | 'right', 'left' | 'right' | 'bottom' | 'top'> = {
+          top: 'bottom',
+          bottom: 'top',
+          left: 'right',
+          right: 'left',
+        };
+        const targetQuad = edgeToQuad[edge];
+        if (workspace.quadLayout === 'auto') {
+          const isLandscape = viewportWidth > viewportHeight;
+          const activeAxisOpposite = isLandscape
+            ? (quad === 'left' && edge === 'left') || (quad === 'right' && edge === 'right')
+            : (quad === 'bottom' && edge === 'bottom') || (quad === 'top' && edge === 'top');
+          if (activeAxisOpposite) {
+            onWorkspaceLayoutChange(reconcileWorkspaceSplitTree({ ...workspace, quadFlip: !workspace.quadFlip }));
+            return;
+          }
+        }
+        onWorkspaceLayoutChange(reconcileWorkspaceSplitTree({
+          ...workspace,
+          quadLayout: targetQuad,
+          quadFlip: undefined,
+        }));
       }
     : undefined;
 
@@ -997,6 +983,7 @@ onAddWorkspaceContent(APPEND_WORKSPACE_PANE_ID, undefined, { multiSelect: true }
     stageEntries,
     onPreviewRailAdd,
     onPreviewRailReorder,
+    onQuadLayoutEdgeDrop,
   };
 }
 
