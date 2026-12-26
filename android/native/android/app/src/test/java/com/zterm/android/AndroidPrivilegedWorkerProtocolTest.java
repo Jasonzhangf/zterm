@@ -7,6 +7,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import android.view.MotionEvent;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -162,5 +163,22 @@ public final class AndroidPrivilegedWorkerProtocolTest {
         assertEquals(1, fallbackBlank.length());
         assertEquals("zterm-screen-video", fallbackBlank.getJSONObject(0).getString("trackId"));
         assertEquals(0, fallbackBlank.getJSONObject(0).getInt("epoch"));
+    }
+
+    @Test
+    public void resolvesMultiTouchMotionActionsForSingleAndMultiFingerGestures() {
+        assertEquals(MotionEvent.ACTION_DOWN, AndroidShellWorkerMain.resolveTouchMotionAction("down", 0, 1));
+        assertEquals(
+            MotionEvent.ACTION_POINTER_DOWN | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+            AndroidShellWorkerMain.resolveTouchMotionAction("down", 1, 2)
+        );
+        assertEquals(MotionEvent.ACTION_MOVE, AndroidShellWorkerMain.resolveTouchMotionAction("move", 0, 1));
+        assertEquals(MotionEvent.ACTION_MOVE, AndroidShellWorkerMain.resolveTouchMotionAction("move", 1, 2));
+        assertEquals(
+            MotionEvent.ACTION_POINTER_UP | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+            AndroidShellWorkerMain.resolveTouchMotionAction("up", 1, 2)
+        );
+        assertEquals(MotionEvent.ACTION_UP, AndroidShellWorkerMain.resolveTouchMotionAction("up", 0, 1));
+        assertEquals(MotionEvent.ACTION_CANCEL, AndroidShellWorkerMain.resolveTouchMotionAction("cancel", 0, 1));
     }
 }

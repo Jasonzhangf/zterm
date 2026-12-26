@@ -133,6 +133,7 @@ export interface AndroidThreeButtonNavBarProps {
   privacyScreenOffActive?: boolean;
   privacyMode?: 'power-off' | 'dim' | 'none';
   disabled?: boolean;
+  docked?: boolean;
   onSendAndroidAction: (action: RemoteWindowAndroidAction) => void;
   onTogglePrivacyScreenOff: (nextActive: boolean) => void;
   onOpenUnlockCard: () => void;
@@ -144,6 +145,7 @@ export function AndroidThreeButtonNavBar({
   privacyScreenOffActive = false,
   privacyMode = 'none',
   disabled = false,
+  docked = false,
   onSendAndroidAction,
   onTogglePrivacyScreenOff,
   onOpenUnlockCard,
@@ -160,9 +162,18 @@ export function AndroidThreeButtonNavBar({
   return (
     <div
       data-testid="android-three-button-nav-bar"
+      data-docked={docked ? 'true' : 'false'}
       role="navigation"
       aria-label="远程 Android 三大金刚导航栏"
-      style={{
+      style={docked ? {
+        position: 'relative',
+        flex: '0 0 auto',
+        width: '100%',
+        backgroundColor: 'rgba(2, 6, 23, 0.92)',
+        borderTop: '1px solid rgba(148, 163, 184, 0.22)',
+        backdropFilter: 'blur(12px)',
+        zIndex: 40,
+      } : {
         position: 'fixed',
         left: 0,
         right: 0,
@@ -440,8 +451,9 @@ export function useAndroidHostOverlayControls({
     pipActive,
   });
 
-  const quickBarNode = chromeMode === 'immersive-three-button' ? (
+  const quickBarNode = chromeMode === 'immersive-three-button' || chromeMode === 'standard-quickbar' ? (
     <AndroidThreeButtonNavBar
+      docked={chromeMode === 'standard-quickbar'}
       privacyScreenOffSupported={privacySupported}
       privacyScreenOffActive={privacyActive}
       privacyMode={privacyMode}
@@ -449,17 +461,7 @@ export function useAndroidHostOverlayControls({
       onSendAndroidAction={handleSendAndroidAction}
       onTogglePrivacyScreenOff={handleTogglePrivacy}
       onOpenUnlockCard={handleOpenUnlock}
-      onExitFullscreen={onExitFullscreen}
-    />
-  ) : chromeMode === 'standard-quickbar' ? (
-    <AndroidHostQuickBar
-      privacyScreenOffSupported={privacySupported}
-      privacyScreenOffActive={privacyActive}
-      privacyMode={privacyMode}
-      disabled={!interactionEnabled || !inputAuthorized}
-      onSendAndroidAction={handleSendAndroidAction}
-      onTogglePrivacyScreenOff={handleTogglePrivacy}
-      onOpenUnlockCard={handleOpenUnlock}
+      onExitFullscreen={chromeMode === 'immersive-three-button' ? onExitFullscreen : undefined}
     />
   ) : null;
 

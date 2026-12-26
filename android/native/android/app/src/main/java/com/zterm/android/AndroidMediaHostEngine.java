@@ -113,6 +113,8 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     private String streamPreference = "quality";
 
     private final Map<String, StreamSession> activeStreams = new ConcurrentHashMap<>();
+    private final Map<String, float[]> activeScrollTouchPoints = new ConcurrentHashMap<>();
+    private final Map<Integer, float[]> activeA11yPointerStarts = new ConcurrentHashMap<>();
     private final Map<Long, AndroidMediaIpcServer.ReplySender> audioSubscribers = new ConcurrentHashMap<>();
     private final AtomicBoolean audioCaptureRunning = new AtomicBoolean(false);
     private Thread audioCaptureThread = null;
@@ -1072,11 +1074,33 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 if (a11y == null) {
                     return false;
                 }
-                String phase = event.optString("phase", "");
+                String phase = event.optString("phase", "").trim().toLowerCase(java.util.Locale.ROOT);
+                int pointerId = event.optInt("pointerId", 0);
+                float x = resolveCoord(event, "normalizedX", "x", geo.width);
+                float y = resolveCoord(event, "normalizedY", "y", geo.height);
                 if ("down".equals(phase)) {
-                    float x = resolveCoord(event, "normalizedX", "x", geo.width);
-                    float y = resolveCoord(event, "normalizedY", "y", geo.height);
-                    return a11y.dispatchTap(x, y, 50L);
+                    activeA11yPointerStarts.put(pointerId, new float[]{x, y, System.currentTimeMillis()});
+                    return true;
+                }
+                if ("move".equals(phase)) {
+                    activeA11yPointerStarts.putIfAbsent(pointerId, new float[]{x, y, System.currentTimeMillis()});
+                    return true;
+                }
+                if ("up".equals(phase)) {
+                    float[] start = activeA11yPointerStarts.remove(pointerId);
+                    if (start == null) {
+                        return a11y.dispatchTap(x, y, 50L);
+                    }
+                    float dist = (float) Math.hypot(x - start[0], y - start[1]);
+                    if (dist < 18f) {
+                        return a11y.dispatchTap(x, y, 60L);
+                    }
+                    long elapsed = Math.max(80L, Math.min(800L, System.currentTimeMillis() - (long) start[2]));
+                    return a11y.dispatchSwipe(start[0], start[1], x, y, elapsed);
+                }
+                if ("cancel".equals(phase)) {
+                    activeA11yPointerStarts.remove(pointerId);
+                    return true;
                 }
                 return true;
             }
@@ -1370,10 +1394,13 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                     break;
                 }
                 case "pointer": {
-                    if (!"down".equals(event.optString("phase", ""))) {
+                    String phase = event.optString("phase", "").trim().toLowerCase(java.util.Locale.ROOT);
+                    if (!"down".equals(phase) && !"move".equals(phase) && !"up".equals(phase) && !"cancel".equals(phase)) {
                         return true;
                     }
-                    req.put("kind", "tap");
+                    req.put("kind", "touch");
+                    req.put("phase", phase);
+                    req.put("pointerId", event.optInt("pointerId", 0));
                     req.put("x", resolveCoord(event, "normalizedX", "x", geo.width));
                     req.put("y", resolveCoord(event, "normalizedY", "y", geo.height));
                     break;
@@ -1392,12 +1419,61 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                     float cy = resolveCoord(event, "normalizedY", "y", geo.height);
                     float dx = (float) event.optDouble("deltaX", 0.0);
                     float dy = (float) event.optDouble("deltaY", 0.0);
+                    String phase = event.optString("phase", "").trim().toLowerCase(java.util.Locale.ROOT);
+                    String gestureKey = event.optString("gestureId", "default");
+                    int syntheticPointerId = 9000 + Math.abs(gestureKey.hashCode() % 1000);
+                    if ("start".equals(phase)) {
+                        activeScrollTouchPoints.put(gestureKey, new float[]{cx, cy});
+                        JSONObject downReq = new JSONObject();
+                        downReq.put("kind", "touch");
+                        downReq.put("phase", "down");
+                        downReq.put("pointerId", syntheticPointerId);
+                        downReq.put("x", cx);
+                        downReq.put("y", cy);
+                        workerClient.injectInput(downReq);
+                        float nx = clamp(cx + dx, 0f, geo.width);
+                        float ny = clamp(cy + dy, 0f, geo.height);
+                        activeScrollTouchPoints.put(gestureKey, new float[]{nx, ny});
+                        req.put("kind", "touch");
+                        req.put("phase", "move");
+                        req.put("pointerId", syntheticPointerId);
+                        req.put("x", nx);
+                        req.put("y", ny);
+                        break;
+                    }
+                    if ("update".equals(phase)) {
+                        float[] cur = activeScrollTouchPoints.get(gestureKey);
+                        float sx = cur != null ? cur[0] : cx;
+                        float sy = cur != null ? cur[1] : cy;
+                        float nx = clamp(sx + dx, 0f, geo.width);
+                        float ny = clamp(sy + dy, 0f, geo.height);
+                        activeScrollTouchPoints.put(gestureKey, new float[]{nx, ny});
+                        req.put("kind", "touch");
+                        req.put("phase", "move");
+                        req.put("pointerId", syntheticPointerId);
+                        req.put("x", nx);
+                        req.put("y", ny);
+                        break;
+                    }
+                    if ("end".equals(phase) || "cancel".equals(phase)) {
+                        float[] cur = activeScrollTouchPoints.remove(gestureKey);
+                        float ex = cur != null ? cur[0] : cx;
+                        float ey = cur != null ? cur[1] : cy;
+                        req.put("kind", "touch");
+                        req.put("phase", "cancel".equals(phase) ? "cancel" : "up");
+                        req.put("pointerId", syntheticPointerId);
+                        req.put("x", ex);
+                        req.put("y", ey);
+                        break;
+                    }
+                    float mag = (float) Math.hypot(dx, dy);
+                    float scale = (mag > 0f && mag < 160f) ? (160f / mag) : 1f;
                     req.put("kind", "swipe");
                     req.put("startX", cx);
                     req.put("startY", cy);
-                    req.put("endX", clamp(cx - dx, 0f, geo.width));
-                    req.put("endY", clamp(cy - dy, 0f, geo.height));
-                    req.put("durationMs", 180L);
+                    req.put("endX", clamp(cx + dx * scale, 0f, geo.width));
+                    req.put("endY", clamp(cy + dy * scale, 0f, geo.height));
+                    req.put("durationMs", 140L);
                     break;
                 }
                 case "key": {

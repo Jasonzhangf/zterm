@@ -130,7 +130,7 @@ export function RemoteWindowLockedVideoStage({
       onWheel={onWheel}
       onKeyDown={onKeyDown}
       onKeyUp={onKeyUp}
-      style={workspaceSplit ? { ...videoSurfaceStyle, minHeight: 0, overflow: 'hidden', overscrollBehavior: 'contain' } : videoSurfaceStyle}
+      style={workspaceSplit ? { ...videoSurfaceStyle, minHeight: 0, overflow: 'hidden', overscrollBehavior: 'contain', touchAction: 'none' } : { ...videoSurfaceStyle, touchAction: 'none' }}
     >
       <div
         data-testid={effectiveEmbeddedProjectionStyle ? 'remote-window-video-projection' : undefined}

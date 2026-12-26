@@ -1448,8 +1448,9 @@ touch.setPicture(action);
         pending={focusPending ? state.targets.find(t => t.streamTargetId === dualStreamSwitch.pendingTargetId) ?? null : undefined}
         concealed={Boolean(openCorner || streamStatusOpen)}
         bottom={state.mode === 'fullscreen' ? Math.max(64, bottomDockOcclusionPx) : 16} />}
-      {lockedVideoGroupContent}{androidHost.quickBarNode}
+      {lockedVideoGroupContent}
       </div>
+      {androidHost.quickBarNode}
       {renderProjection.showDesktopCandidatePill ? <RemoteWindowDesktopCandidatePill candidateTarget={desktopCandidate.candidateTarget} bottomPx={state.mode === 'fullscreen' ? Math.max(116, (quickBarDockRef.current?.getBoundingClientRect().height || 0) + 12) : 14} onSelectWindow={desktopCandidate.handleSelectWithRemember} onDismissCandidate={() => desktopCandidate.setCandidateTarget(null)} /> : null}
       {!pipActive && state.phase === 'targetLocked' && state.mode === 'fullscreen' ? <RemoteWindowZoomResetPill scale={fullscreenViewport.scale} manualLiftPx={manualLiftPx} onReset={resetFullscreenViewport} /> : null}
       <RemoteWindowVirtualControlsOverlay active={resolveVirtualControlLayerActive({ phase: state.phase, mode: state.mode, interactionEnabled: remoteWindowInteractionEnabled, hasInputAuthority: authority.input, pipActive })} virtualMousePosRef={virtualMousePosRef} setVirtualMousePos={setVirtualMousePos} resolveSurfaceInputGeometry={resolveSurfaceInputGeometry} emitRemoteWindowActionInput={emitRemoteWindowActionInput} publishRemoteWindowInputContext={publishRemoteWindowInputContext} viewportSyncKey={`${fullscreenViewport.scale.toFixed(3)}:${fullscreenViewport.panX.toFixed(1)}:${fullscreenViewport.panY.toFixed(1)}:${state.phase === 'targetLocked' ? state.target.streamTargetId : ''}`} canvasLiftPx={manualLiftPx} onLiftCanvasBy={liftFullscreenViewportBy} onCommitCanvasLift={commitFullscreenViewport} onToggleCanvasLift={toggleFullscreenManualLift} />

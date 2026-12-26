@@ -10,6 +10,7 @@ import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Process;
 import android.os.SystemClock;
+import android.view.InputDevice;
 import android.view.InputEvent;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
@@ -103,6 +104,9 @@ public final class AndroidShellWorkerMain {
     private final AtomicReference<String> privacyMode = new AtomicReference<>("none");
     private final AtomicReference<ActiveH264Stream> activeH264Stream = new AtomicReference<>(null);
     private final Object brightnessLock = new Object();
+    private final Object touchLock = new Object();
+    private final LinkedHashMap<Integer, float[]> activeTouchPointers = new LinkedHashMap<>();
+    private long activeTouchDownTimeMs = 0L;
     private String savedBrightnessMode = null;
     private String savedBrightness = null;
     private ServerSocket serverSocket;
@@ -897,6 +901,14 @@ public final class AndroidShellWorkerMain {
             boolean ok = injectTap(x, y) || execExitZero("input", "tap", String.valueOf(Math.round(x)), String.valueOf(Math.round(y)));
             return new JSONObject().put("ok", ok).put("error", ok ? JSONObject.NULL : "tap_failed");
         }
+        if ("touch".equals(kind) || "pointer".equals(kind)) {
+            String phase = req.optString("phase", "").trim().toLowerCase(Locale.ROOT);
+            int pointerId = req.optInt("pointerId", 0);
+            float x = (float) req.optDouble("x", 0.0);
+            float y = (float) req.optDouble("y", 0.0);
+            boolean ok = injectTouchEvent(phase, pointerId, x, y);
+            return new JSONObject().put("ok", ok).put("error", ok ? JSONObject.NULL : "touch_failed");
+        }
         if ("swipe".equals(kind) || "gesture".equals(kind)) {
             float sx = (float) req.optDouble("startX", 0.0);
             float sy = (float) req.optDouble("startY", 0.0);
@@ -1178,6 +1190,7 @@ public final class AndroidShellWorkerMain {
         float[] first = computePatternNodeCoord(path.optInt(0, 0), width, height);
         long start = SystemClock.uptimeMillis();
         MotionEvent down = MotionEvent.obtain(start, start, MotionEvent.ACTION_DOWN, first[0], first[1], 0);
+        down.setSource(InputDevice.SOURCE_TOUCHSCREEN);
         try {
             if (!injectInputEvent(down)) {
                 return false;
@@ -1196,6 +1209,7 @@ public final class AndroidShellWorkerMain {
                 float cx = prev[0] + (curr[0] - prev[0]) * t;
                 float cy = prev[1] + (curr[1] - prev[1]) * t;
                 MotionEvent move = MotionEvent.obtain(start, start + elapsed, MotionEvent.ACTION_MOVE, cx, cy, 0);
+                move.setSource(InputDevice.SOURCE_TOUCHSCREEN);
                 try {
                     if (!injectInputEvent(move)) {
                         return false;
@@ -1208,10 +1222,141 @@ public final class AndroidShellWorkerMain {
         }
         float[] last = computePatternNodeCoord(path.optInt(len - 1, 0), width, height);
         MotionEvent up = MotionEvent.obtain(start, start + elapsed + 20L, MotionEvent.ACTION_UP, last[0], last[1], 0);
+        up.setSource(InputDevice.SOURCE_TOUCHSCREEN);
         try {
             return injectInputEvent(up);
         } finally {
             up.recycle();
+        }
+    }
+
+    static int resolveTouchMotionAction(String phase, int pointerIndex, int activeCountAfterUpdate) {
+        String p = phase == null ? "" : phase.trim().toLowerCase(Locale.ROOT);
+        int safeIdx = Math.max(0, pointerIndex);
+        if ("down".equals(p)) {
+            return activeCountAfterUpdate <= 1
+                ? MotionEvent.ACTION_DOWN
+                : (MotionEvent.ACTION_POINTER_DOWN | (safeIdx << MotionEvent.ACTION_POINTER_INDEX_SHIFT));
+        }
+        if ("up".equals(p)) {
+            return activeCountAfterUpdate <= 1
+                ? MotionEvent.ACTION_UP
+                : (MotionEvent.ACTION_POINTER_UP | (safeIdx << MotionEvent.ACTION_POINTER_INDEX_SHIFT));
+        }
+        if ("cancel".equals(p)) {
+            return MotionEvent.ACTION_CANCEL;
+        }
+        return MotionEvent.ACTION_MOVE;
+    }
+
+    private boolean injectTouchEvent(String phase, int pointerId, float x, float y) {
+        String p = phase == null ? "" : phase.trim().toLowerCase(Locale.ROOT);
+        synchronized (touchLock) {
+            long now = SystemClock.uptimeMillis();
+            if ("down".equals(p)) {
+                if (activeTouchPointers.isEmpty()) {
+                    activeTouchDownTimeMs = now;
+                }
+                activeTouchPointers.put(pointerId, new float[]{x, y});
+                int idx = findPointerIndex(pointerId);
+                int action = resolveTouchMotionAction("down", idx, activeTouchPointers.size());
+                return dispatchActiveTouchPointers(action, activeTouchDownTimeMs, now);
+            }
+            if ("move".equals(p)) {
+                if (!activeTouchPointers.containsKey(pointerId)) {
+                    if (activeTouchPointers.isEmpty()) {
+                        activeTouchDownTimeMs = now;
+                    }
+                    activeTouchPointers.put(pointerId, new float[]{x, y});
+                    int idx = findPointerIndex(pointerId);
+                    int action = resolveTouchMotionAction("down", idx, activeTouchPointers.size());
+                    return dispatchActiveTouchPointers(action, activeTouchDownTimeMs, now);
+                }
+                activeTouchPointers.put(pointerId, new float[]{x, y});
+                return dispatchActiveTouchPointers(MotionEvent.ACTION_MOVE, activeTouchDownTimeMs, now);
+            }
+            if ("up".equals(p)) {
+                if (!activeTouchPointers.containsKey(pointerId)) {
+                    return true;
+                }
+                activeTouchPointers.put(pointerId, new float[]{x, y});
+                int idx = findPointerIndex(pointerId);
+                int countBeforeRemove = activeTouchPointers.size();
+                int action = resolveTouchMotionAction("up", idx, countBeforeRemove);
+                boolean ok = dispatchActiveTouchPointers(action, activeTouchDownTimeMs, now);
+                activeTouchPointers.remove(pointerId);
+                if (activeTouchPointers.isEmpty()) {
+                    activeTouchDownTimeMs = 0L;
+                }
+                return ok;
+            }
+            if ("cancel".equals(p)) {
+                if (activeTouchPointers.isEmpty()) {
+                    return true;
+                }
+                boolean ok = dispatchActiveTouchPointers(MotionEvent.ACTION_CANCEL, activeTouchDownTimeMs, now);
+                activeTouchPointers.clear();
+                activeTouchDownTimeMs = 0L;
+                return ok;
+            }
+            return false;
+        }
+    }
+
+    private int findPointerIndex(int pointerId) {
+        int idx = 0;
+        for (Integer id : activeTouchPointers.keySet()) {
+            if (id == pointerId) {
+                return idx;
+            }
+            idx++;
+        }
+        return 0;
+    }
+
+    private boolean dispatchActiveTouchPointers(int action, long downTime, long eventTime) {
+        int count = activeTouchPointers.size();
+        if (count == 0) {
+            return true;
+        }
+        MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[count];
+        MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[count];
+        int i = 0;
+        for (Map.Entry<Integer, float[]> entry : activeTouchPointers.entrySet()) {
+            MotionEvent.PointerProperties pp = new MotionEvent.PointerProperties();
+            pp.id = entry.getKey();
+            pp.toolType = MotionEvent.TOOL_TYPE_FINGER;
+            props[i] = pp;
+
+            MotionEvent.PointerCoords pc = new MotionEvent.PointerCoords();
+            float[] pt = entry.getValue();
+            pc.x = pt[0];
+            pc.y = pt[1];
+            pc.pressure = 1.0f;
+            pc.size = 1.0f;
+            coords[i] = pc;
+            i++;
+        }
+        MotionEvent ev = MotionEvent.obtain(
+            downTime > 0L ? downTime : eventTime,
+            eventTime,
+            action,
+            count,
+            props,
+            coords,
+            0,
+            0,
+            1.0f,
+            1.0f,
+            0,
+            0,
+            InputDevice.SOURCE_TOUCHSCREEN,
+            0
+        );
+        try {
+            return injectInputEvent(ev);
+        } finally {
+            ev.recycle();
         }
     }
 
@@ -1233,7 +1378,9 @@ public final class AndroidShellWorkerMain {
     private static boolean injectTap(float x, float y) {
         long now = SystemClock.uptimeMillis();
         MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0);
+        down.setSource(InputDevice.SOURCE_TOUCHSCREEN);
         MotionEvent up = MotionEvent.obtain(now, now + 30L, MotionEvent.ACTION_UP, x, y, 0);
+        up.setSource(InputDevice.SOURCE_TOUCHSCREEN);
         try {
             return injectInputEvent(down) && injectInputEvent(up);
         } finally {
@@ -1246,6 +1393,7 @@ public final class AndroidShellWorkerMain {
         long start = SystemClock.uptimeMillis();
         int steps = Math.max(3, Math.min(20, (int) (durationMs / 16L)));
         MotionEvent down = MotionEvent.obtain(start, start, MotionEvent.ACTION_DOWN, sx, sy, 0);
+        down.setSource(InputDevice.SOURCE_TOUCHSCREEN);
         try {
             if (!injectInputEvent(down)) {
                 return false;
@@ -1259,6 +1407,7 @@ public final class AndroidShellWorkerMain {
             float cx = sx + (ex - sx) * t;
             float cy = sy + (ey - sy) * t;
             MotionEvent move = MotionEvent.obtain(start, eventTime, MotionEvent.ACTION_MOVE, cx, cy, 0);
+            move.setSource(InputDevice.SOURCE_TOUCHSCREEN);
             try {
                 if (!injectInputEvent(move)) {
                     return false;
@@ -1268,6 +1417,7 @@ public final class AndroidShellWorkerMain {
             }
         }
         MotionEvent up = MotionEvent.obtain(start, start + durationMs, MotionEvent.ACTION_UP, ex, ey, 0);
+        up.setSource(InputDevice.SOURCE_TOUCHSCREEN);
         try {
             return injectInputEvent(up);
         } finally {
@@ -1275,15 +1425,47 @@ public final class AndroidShellWorkerMain {
         }
     }
 
+    private static volatile Object cachedInputManager = null;
+    private static volatile Method cachedInjectInputMethod = null;
+
+    private static boolean ensureInputManagerResolved() {
+        if (cachedInputManager != null && cachedInjectInputMethod != null) {
+            return true;
+        }
+        String[] candidates = new String[]{
+            "android.hardware.input.InputManagerGlobal", // Android 14–16 (API 34–36)
+            "android.hardware.input.InputManager",       // Android 10–13 (API 29–33)
+        };
+        for (String className : candidates) {
+            try {
+                Class<?> cls = Class.forName(className);
+                Method getInstance = cls.getMethod("getInstance");
+                Object instance = getInstance.invoke(null);
+                if (instance == null) {
+                    continue;
+                }
+                Method inject = cls.getMethod("injectInputEvent", InputEvent.class, int.class);
+                cachedInputManager = instance;
+                cachedInjectInputMethod = inject;
+                System.err.println("AndroidShellWorkerMain resolved input injector via " + className);
+                return true;
+            } catch (Throwable ignored) {
+            }
+        }
+        System.err.println("AndroidShellWorkerMain failed to resolve InputManagerGlobal or InputManager");
+        return false;
+    }
+
     private static boolean injectInputEvent(InputEvent event) {
+        if (!ensureInputManagerResolved()) {
+            return false;
+        }
         try {
-            Method getInstance = InputManager.class.getMethod("getInstance");
-            Object im = getInstance.invoke(null);
-            Method inject = InputManager.class.getMethod("injectInputEvent", InputEvent.class, int.class);
             // INJECT_INPUT_EVENT_MODE_ASYNC = 0
-            Object result = inject.invoke(im, event, 0);
+            Object result = cachedInjectInputMethod.invoke(cachedInputManager, event, 0);
             return Boolean.TRUE.equals(result);
-        } catch (Throwable ignored) {
+        } catch (Throwable err) {
+            System.err.println("injectInputEvent failed: " + err.getClass().getSimpleName() + ": " + err.getMessage());
             return false;
         }
     }

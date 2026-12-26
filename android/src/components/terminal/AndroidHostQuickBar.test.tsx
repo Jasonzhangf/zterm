@@ -152,4 +152,26 @@ describe('AndroidHostQuickBar', () => {
     fireEvent.click(screen.getByTestId('android-nav-more-exit-fullscreen'));
     expect(onExitFullscreen).toHaveBeenCalledTimes(1);
   });
+
+  it('renders docked three-button nav bar for normal/split mode without fixed positioning', () => {
+    const onSendAndroidAction = vi.fn();
+    render(
+      <AndroidThreeButtonNavBar
+        docked
+        privacyScreenOffSupported
+        onSendAndroidAction={onSendAndroidAction}
+        onTogglePrivacyScreenOff={vi.fn()}
+        onOpenUnlockCard={vi.fn()}
+      />,
+    );
+
+    const bar = screen.getByTestId('android-three-button-nav-bar');
+    expect(bar.getAttribute('data-docked')).toBe('true');
+    expect(bar.style.position).toBe('relative');
+    expect(bar.style.width).toBe('100%');
+    fireEvent.click(screen.getByTestId('android-nav-home'));
+    expect(onSendAndroidAction).toHaveBeenCalledWith('home');
+    fireEvent.click(screen.getByTestId('android-nav-more'));
+    expect(screen.queryByTestId('android-nav-more-exit-fullscreen')).toBeNull();
+  });
 });
