@@ -5,7 +5,12 @@ import {
 } from '../plugins/StoragePermissionPlugin';
 import { isAndroidShareIntentSupported } from '../plugins/ShareIntentPlugin';
 import type { Host } from './types';
-import type { HubTargetOption } from '../components/hub/HubTargetCapsuleBar';
+
+export interface HubTargetOption {
+  readonly id: string;
+  readonly label: string;
+  readonly online?: boolean;
+}
 
 export const LAST_HUB_TARGET_STORAGE_KEY = 'zterm:file-hub-last-target:v1';
 

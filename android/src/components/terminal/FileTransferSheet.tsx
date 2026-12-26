@@ -6,7 +6,6 @@ import {
   resolveFileHubShareDir,
 } from "@zterm/shared";
 import { AmbientButton, AmbientInput, AmbientSelect, MinimalIcon } from "../ambient";
-import { HubTargetCapsuleBar } from "../hub/HubTargetCapsuleBar";
 import type { FileTransferSessionRuntime } from "../../lib/file-transfer-session-runtime";
 import {
   DEFAULT_LOCAL_DOWNLOAD_DIR,
@@ -18,7 +17,6 @@ import {
   normalizeLocalDisplayPath,
   compareFileEntries,
 } from "../../lib/file-transfer-sheet-helpers";
-import { readLocalFileHubConfig } from "../../lib/file-hub-config-client";
 import {
   base64ToUint8,
   buildHubTargetOptions,
@@ -186,11 +184,7 @@ const TRANSFER_ROW_STATUS_COERCE_TABLE: Readonly<Record<string, "done" | "error"
 function resolveDefaultHubShareDir(explicitShareDir?: string): string {
   const trimmed = explicitShareDir?.trim();
   if (trimmed) return trimmed;
-  const cfg = readLocalFileHubConfig();
-  return resolveFileHubShareDir(
-    cfg.defaultStorageRoot?.trim() || FILE_HUB_T2S_PHYSICAL_ROOT,
-    cfg.shareDirName?.trim() || FILE_HUB_SHARE_DIR_NAME,
-  );
+  return resolveFileHubShareDir(FILE_HUB_T2S_PHYSICAL_ROOT, FILE_HUB_SHARE_DIR_NAME);
 }
 
 function detectPlatformSourceLabel(): string {
@@ -881,15 +875,53 @@ export function FileTransferSheet({
 
           {pushHubEntry ? (
             <div style={{ padding: "0 10px 8px", flexShrink: 0 }}>
-              <HubTargetCapsuleBar
-                testId="file-transfer-push-hub-bar"
-                targets={targetOptions}
-                lastTargetId={lastTargetId}
-                busy={pushHubBusy}
-                title={`将「${pushHubEntry.name}」直转至中转站`}
-                onSelectTarget={(targetId) => void handlePushRemoteToHub(pushHubEntry, targetId)}
-                onCancel={() => setPushHubEntry(null)}
-              />
+              <div
+                data-testid="file-transfer-push-hub-bar"
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
+                  padding: "10px 12px",
+                  borderRadius: 12,
+                  background: "rgba(37, 99, 235, 0.14)",
+                  border: "1px solid rgba(96, 165, 250, 0.38)",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: "var(--zterm-panel-text, #f8fafc)" }}>
+                    {`将「${pushHubEntry.name}」直转至中转站`}
+                  </span>
+                  <AmbientButton
+                    type="button"
+                    variant="option"
+                    data-testid="file-transfer-push-hub-bar-cancel"
+                    disabled={pushHubBusy}
+                    onClick={() => setPushHubEntry(null)}
+                    style={{ minHeight: 24, padding: "0 8px", borderRadius: 999, fontSize: 11 }}
+                  >
+                    取消
+                  </AmbientButton>
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                  {targetOptions.map((target) => {
+                    const isLast = target.id === lastTargetId;
+                    return (
+                      <AmbientButton
+                        key={target.id}
+                        type="button"
+                        variant={isLast ? "accent" : "option"}
+                        data-testid={`hub-target-capsule-${target.id}`}
+                        data-last-target={isLast ? "true" : undefined}
+                        disabled={pushHubBusy}
+                        onClick={() => void handlePushRemoteToHub(pushHubEntry, target.id)}
+                        style={{ minHeight: 30, padding: "0 12px", borderRadius: 999, fontSize: 12, fontWeight: isLast ? 700 : 500 }}
+                      >
+                        {target.label}
+                      </AmbientButton>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           ) : null}
 

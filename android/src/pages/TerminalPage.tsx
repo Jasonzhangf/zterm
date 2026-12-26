@@ -1,6 +1,12 @@
 import { memo as ReactMemo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
-import { sessionSemanticOwnersMatch } from '@zterm/shared';
+import {
+  FILE_HUB_SHARE_DIR_NAME,
+  FILE_HUB_T2S_PHYSICAL_ROOT,
+  resolveFileHubShareDir,
+  sessionSemanticOwnersMatch,
+} from '@zterm/shared';
+import { readLocalFileHubConfig } from '../lib/file-hub-config-client';
 import type { Host } from '../lib/types';
 import { useTerminalPipEligibility } from '../hooks/useTerminalPipEligibility';
 import { createSessionViewportModeStore } from '../lib/session-viewport-mode-store';
@@ -1286,6 +1292,11 @@ return undefined;
         }) : null}
         renderResourceFileBrowser={(open) => {
           const runtimePort = activeFileBrowserPort ?? fileBrowserSessionPort;
+          const hubCfg = readLocalFileHubConfig();
+          const localHubShareDir = resolveFileHubShareDir(
+            hubCfg.defaultStorageRoot?.trim() || FILE_HUB_T2S_PHYSICAL_ROOT,
+            hubCfg.shareDirName?.trim() || FILE_HUB_SHARE_DIR_NAME,
+          );
           return (runtimePort && renderFileBrowser ? renderFileBrowser({
             open,
             remoteCwd: fileBrowserHostOverride ? '' : fileTransferRemoteCwd,
@@ -1301,6 +1312,7 @@ return undefined;
             hosts: workspaceHosts,
             activeHostId: normalizedActiveFileBrowserHostId,
             onSwitchHost: handleSwitchFileBrowserHost,
+            hubShareDir: localHubShareDir,
           }) : null);
         }}
         attachmentDrawerOpen={attachmentDrawerOpen}

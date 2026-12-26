@@ -3,7 +3,7 @@ import type { Host, Session } from '../types';
 import type { ClientMessage } from '../types';
 import type { FileTransferMessage } from '../file-transfer-message-runtime';
 import type { FileTransferSessionRuntime } from '../file-transfer-session-runtime';
-import type { HubTargetOption } from '../../components/hub/HubTargetCapsuleBar';
+import type { HubTargetOption } from '../quick-hub-client';
 
 export type FileBrowserCommand = Extract<ClientMessage, { type: `file-${string}` }>;
 

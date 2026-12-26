@@ -1,11 +1,7 @@
 // @policy-table
 import { AmbientButton } from '../ambient';
-
-export interface HubTargetOption {
-  readonly id: string;
-  readonly label: string;
-  readonly online?: boolean;
-}
+import type { HubTargetOption } from '../../lib/quick-hub-client';
+export type { HubTargetOption };
 
 export interface HubTargetCapsuleBarProps {
   readonly targets: readonly HubTargetOption[];
