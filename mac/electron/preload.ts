@@ -168,8 +168,13 @@ contextBridge.exposeInMainWorld('ztermMac', {
       ipcRenderer.invoke('zterm:fs:read-file-chunk', { filePath, offset, length }) as Promise<{ ok: boolean; data: ArrayBuffer; bytesRead: number; eof: boolean; error?: string }>,
     statFile: (filePath: string) =>
       ipcRenderer.invoke('zterm:fs:stat-file', { filePath }) as Promise<{ ok: boolean; size: number; error?: string }>,
-    openWriteFile: (dirPath: string, fileName: string, options?: { append?: boolean }) =>
-      ipcRenderer.invoke('zterm:fs:open-write-file', { dirPath, fileName, append: options?.append }) as Promise<{ ok: boolean; streamId?: string; path?: string; error?: string }>,
+    openWriteFile: (dirPath: string, fileName: string, options?: { append?: boolean; avoidOverwrite?: boolean }) =>
+      ipcRenderer.invoke('zterm:fs:open-write-file', {
+        dirPath,
+        fileName,
+        append: options?.append,
+        ...(options?.avoidOverwrite ? { avoidOverwrite: true } : {}),
+      }) as Promise<{ ok: boolean; streamId?: string; path?: string; error?: string }>,
     appendWriteFile: (streamId: string, data: ArrayBuffer | Uint8Array) =>
       ipcRenderer.invoke('zterm:fs:append-write-file', { streamId, data }) as Promise<{ ok: boolean; bytesWritten?: number; size?: number; error?: string }>,
     closeWriteFile: (streamId: string) =>

@@ -194,4 +194,37 @@ describe('uploadFileToRemoteDownloads', () => {
     expect(sent[0]?.payload?.avoidOverwrite).toBe(true);
     expect(sent[0]?.payload?.targetDir).toBe('~/Downloads/zterm-inbox');
   });
+
+  it('awaits file-upload-complete renamed remote path on WS fallback when listener is provided', async () => {
+    const listeners = new Set<(msg: unknown) => void>();
+    const file = new File([new Uint8Array([9, 8])], 'dup.pdf', { type: 'application/pdf' });
+
+    const res = await uploadFileToRemoteDownloads(
+      (msg) => {
+        const frame = msg as { type?: string; payload?: Record<string, unknown> };
+        if (frame.type === 'file-upload-end') {
+          queueMicrotask(() => {
+            listeners.forEach((cb) => cb({
+              type: 'file-upload-complete',
+              payload: {
+                requestId: frame.payload?.requestId,
+                filePath: '/home/u/Downloads/zterm-inbox/dup (2).pdf',
+              },
+            }));
+          });
+        }
+        return true;
+      },
+      file,
+      {
+        targetDir: '~/Downloads/zterm-inbox',
+        avoidOverwrite: true,
+        onFileTransferMessage: (cb) => {
+          listeners.add(cb);
+          return () => listeners.delete(cb);
+        },
+      },
+    );
+    expect(res.remotePath).toBe('/home/u/Downloads/zterm-inbox/dup (2).pdf');
+  });
 });

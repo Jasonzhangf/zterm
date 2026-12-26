@@ -151,6 +151,14 @@ describe('Mac local file-system adapter', () => {
     expect(await fs.promises.readFile(first.path!, 'utf8')).toBe('v1');
     expect(await fs.promises.readFile(second.path!, 'utf8')).toBe('v2');
     expect(await fs.promises.readFile(third.path!, 'utf8')).toBe('v3');
+
+    const stream1 = await service.openWriteFile(tmpDir, 'report.pdf', { avoidOverwrite: true });
+    expect(stream1.ok).toBe(true);
+    expect(stream1.path).toBe(path.join(tmpDir, 'report (4).pdf'));
+    await service.appendWriteFile(stream1.streamId!, Buffer.from('v4'));
+    await service.closeWriteFile(stream1.streamId!);
+    expect(await fs.promises.readFile(stream1.path!, 'utf8')).toBe('v4');
+    expect(await fs.promises.readFile(first.path!, 'utf8')).toBe('v1');
   });
 
   it('selects and recursively enumerates files and directories for upload', async () => {

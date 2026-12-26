@@ -2385,7 +2385,7 @@ const handleQuickDropHubUpload = useCallback(async (targetDeviceId: string) => {
   if (!current || current.files.length === 0) return;
   setQuickDropBusy(true);
   const fileHubApi = typeof window !== 'undefined' ? (window.ztermMac?.fileHub as MacFileHubCliBridgeLike | undefined) : undefined;
-  const fsApi = typeof window !== 'undefined' ? (window.ztermMac?.fs as MacFsBridgeLike | undefined) : undefined;
+  const fsApi = typeof window !== 'undefined' ? ((window.ztermMac?.fileSystem ?? window.ztermMac?.fs) as MacFsBridgeLike | undefined) : undefined;
   const hubConfig = createDefaultAccountFileHubConfig();
   const targets = formatFileHubTargetPayload(targetDeviceId);
   try {

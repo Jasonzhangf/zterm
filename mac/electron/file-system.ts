@@ -117,7 +117,7 @@ export interface MacLocalFileSystemService {
   readFile: (filePath: string) => Promise<MacLocalFileReadResult>;
   readFileChunk: (filePath: string, offset: number, length: number) => Promise<MacLocalFileReadChunkResult>;
   statFile: (filePath: string) => Promise<MacLocalFileStatResult>;
-  openWriteFile: (dirPath: string, fileName: string, options?: { append?: boolean }) => Promise<MacLocalFileWriteOpenResult>;
+  openWriteFile: (dirPath: string, fileName: string, options?: { append?: boolean; avoidOverwrite?: boolean }) => Promise<MacLocalFileWriteOpenResult>;
   appendWriteFile: (streamId: string, data: ArrayBuffer | ArrayBufferView) => Promise<MacLocalFileWriteAppendResult>;
   closeWriteFile: (streamId: string) => Promise<MacLocalFileWriteCloseResult>;
   abortWriteFile: (streamId: string) => Promise<{ ok: boolean; error?: string }>;
@@ -329,12 +329,19 @@ export function createMacLocalFileSystemService(
       }
     },
 
-    async openWriteFile(dirPath: string, fileName: string, openOptions?: { append?: boolean }): Promise<MacLocalFileWriteOpenResult> {
+    async openWriteFile(
+      dirPath: string,
+      fileName: string,
+      openOptions?: { append?: boolean; avoidOverwrite?: boolean },
+    ): Promise<MacLocalFileWriteOpenResult> {
       try {
         const resolvedDir = validatePathInput(dirPath, 'Directory path');
         const safeFileName = validateFileName(fileName);
         await fs.promises.mkdir(resolvedDir, { recursive: true });
-        const filePath = path.join(resolvedDir, safeFileName);
+        const finalName = (!openOptions?.append && openOptions?.avoidOverwrite)
+          ? resolveCollisionFreeNameLocal(resolvedDir, safeFileName)
+          : safeFileName;
+        const filePath = path.join(resolvedDir, finalName);
         const handle = await fs.promises.open(filePath, openOptions?.append ? 'a' : 'w');
         const stat = await handle.stat();
         const streamId = randomUUID();
@@ -434,8 +441,14 @@ export function registerMacFileSystemIpcHandlers(
     service.readFileChunk(payload.filePath, payload.offset, payload.length));
   ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.statFile, (_event, payload: { filePath: string }) =>
     service.statFile(payload.filePath));
-  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.openWriteFile, (_event, payload: { dirPath: string; fileName: string; append?: boolean }) =>
-    service.openWriteFile(payload.dirPath, payload.fileName, { append: payload.append }));
+  ipcMain.handle(
+    MAC_FILE_SYSTEM_CHANNELS.openWriteFile,
+    (_event, payload: { dirPath: string; fileName: string; append?: boolean; avoidOverwrite?: boolean }) =>
+      service.openWriteFile(payload.dirPath, payload.fileName, {
+        append: payload.append,
+        ...(payload.avoidOverwrite ? { avoidOverwrite: true } : {}),
+      }),
+  );
   ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.appendWriteFile, (_event, payload: { streamId: string; data: ArrayBuffer | ArrayBufferView }) =>
     service.appendWriteFile(payload.streamId, payload.data));
   ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.closeWriteFile, (_event, payload: { streamId: string }) =>

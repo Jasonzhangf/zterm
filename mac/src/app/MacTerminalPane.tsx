@@ -513,7 +513,14 @@ if ((targetPath)) runtimeRegistry.sendInput(runtimeKey, targetPath);
       const { remotePath } = await uploadFileToRemoteDownloads(
         (msg) => runtime.sendRawJson(msg),
         file,
-        { httpBaseUrl, httpToken, targetDir: '~/Downloads/zterm-inbox', avoidOverwrite: true },
+        {
+          httpBaseUrl,
+          httpToken,
+          targetDir: '~/Downloads/zterm-inbox',
+          avoidOverwrite: true,
+          onFileTransferMessage: (handler) =>
+            runtime.onServerMessage?.((msg) => handler(msg)) ?? runtime.onFileTransferMessage(handler),
+        },
       );
       uploadedPaths.push(remotePath);
       if (action === 'open-remote') {

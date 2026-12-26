@@ -376,7 +376,7 @@ describe('mac-remote-file-hub-client', () => {
     );
     expect(res).toEqual({ ok: true, localPath: '/Users/jason/Downloads/zterm/hello.txt' });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fsApi.openWriteFile).toHaveBeenCalledWith('/Users/jason/Downloads/zterm', 'hello.txt');
+    expect(fsApi.openWriteFile).toHaveBeenCalledWith('/Users/jason/Downloads/zterm', 'hello.txt', { avoidOverwrite: true });
     const total = appended.reduce((sum, part) => sum + part.byteLength, 0);
     const merged = new Uint8Array(total);
     let offset = 0;

@@ -37,7 +37,7 @@ export interface MacFsBridgeLike {
   readFile: (filePath: string) => Promise<{ ok: boolean; dataBase64: string; size: number; error?: string }>;
   readFileChunk?: (filePath: string, offset: number, length: number) => Promise<{ ok: boolean; data: ArrayBuffer; bytesRead: number; eof: boolean; error?: string }>;
   statFile?: (filePath: string) => Promise<{ ok: boolean; size: number; error?: string }>;
-  openWriteFile?: (dirPath: string, fileName: string, options?: { append?: boolean }) => Promise<{ ok: boolean; streamId?: string; path?: string; error?: string }>;
+  openWriteFile?: (dirPath: string, fileName: string, options?: { append?: boolean; avoidOverwrite?: boolean }) => Promise<{ ok: boolean; streamId?: string; path?: string; error?: string }>;
   appendWriteFile?: (streamId: string, data: ArrayBuffer | Uint8Array) => Promise<{ ok: boolean; bytesWritten?: number; size?: number; error?: string }>;
   closeWriteFile?: (streamId: string) => Promise<{ ok: boolean; path?: string; size?: number; error?: string }>;
   abortWriteFile?: (streamId: string) => Promise<{ ok: boolean; error?: string }>;
@@ -613,7 +613,7 @@ export async function downloadRemoteHubFileToLocal(
     if (http && canStreamHttp) {
       let streamId: string | undefined;
       try {
-        const opened = await fsApi.openWriteFile!(targetDir, safeName);
+        const opened = await fsApi.openWriteFile!(targetDir, safeName, { avoidOverwrite: true });
         if (!opened.ok || !opened.streamId) throw new Error(opened.error ?? '无法创建本地下载文件');
         streamId = opened.streamId;
         const activeStreamId = streamId;

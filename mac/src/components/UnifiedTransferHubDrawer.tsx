@@ -168,7 +168,7 @@ const selectedStorageIdRef = useRef(selectedStorageId);
 selectedStorageIdRef.current = selectedStorageId;
 const activeStorageRef = useRef<FileHubStorageDeviceOption | null>(null);
 const fileHubApi = typeof window !== 'undefined' ? (window.ztermMac?.fileHub as MacFileHubCliBridgeLike | undefined) : undefined;
-const fsApi = typeof window !== 'undefined' ? (window.ztermMac?.fs as MacFsBridgeLike | undefined) : undefined;
+const fsApi = typeof window !== 'undefined' ? ((window.ztermMac?.fileSystem ?? window.ztermMac?.fs) as MacFsBridgeLike | undefined) : undefined;
 const clipboardHubApi = typeof window !== 'undefined' ? window.ztermMac?.clipboardHub : undefined;
 const storageDevices = useMemo(() => {
     const byId = new Map<string, FileHubStorageDeviceOption>();

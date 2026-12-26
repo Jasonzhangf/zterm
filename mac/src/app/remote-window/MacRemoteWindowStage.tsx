@@ -2059,6 +2059,9 @@ const executePanelExternalDropAction = useCallback(async (files: readonly File[]
       httpToken,
       targetDir: '~/Downloads/zterm-inbox',
       avoidOverwrite: true,
+      onFileTransferMessage: transport.onServerMessage
+        ? (handler) => transport.onServerMessage!((msg) => handler(msg))
+        : undefined,
     });
     uploadedPaths.push(remotePath);
     if (action === 'open-remote') {

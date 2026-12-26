@@ -257,7 +257,7 @@ interface MacFsBridge {
     error?: string;
   }>;
   readFileChunk?: (filePath: string, offset: number, length: number) => Promise<{ ok: boolean; data: ArrayBuffer; bytesRead: number; eof: boolean; error?: string }>;
-  openWriteFile?: (dirPath: string, fileName: string, options?: { append?: boolean }) => Promise<{ ok: boolean; streamId?: string; path?: string; error?: string }>;
+  openWriteFile?: (dirPath: string, fileName: string, options?: { append?: boolean; avoidOverwrite?: boolean }) => Promise<{ ok: boolean; streamId?: string; path?: string; error?: string }>;
   appendWriteFile?: (streamId: string, data: ArrayBuffer | Uint8Array) => Promise<{ ok: boolean; bytesWritten?: number; size?: number; error?: string }>;
   closeWriteFile?: (streamId: string) => Promise<{ ok: boolean; path?: string; size?: number; error?: string }>;
   abortWriteFile?: (streamId: string) => Promise<{ ok: boolean; error?: string }>;
@@ -410,7 +410,7 @@ export function FileTransferSheet({
     let state = httpDownloadStatesRef.current.get(item.id);
     if (!state) {
       try {
-        const opened = await macFs.openWriteFile(item.localDir, item.fileName);
+        const opened = await macFs.openWriteFile(item.localDir, item.fileName, { avoidOverwrite: true });
         if (!opened.ok || !opened.streamId) throw new Error(opened.error || '无法创建本地下载文件');
         state = { streamId: opened.streamId, receivedBytes: 0, paused: false, controller: null };
         httpDownloadStatesRef.current.set(item.id, state);

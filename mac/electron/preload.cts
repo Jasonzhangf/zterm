@@ -184,8 +184,13 @@ contextBridge.exposeInMainWorld('ztermMac', {
       ipcRenderer.invoke('zterm:fs:read-file-chunk', { filePath, offset, length }),
     statFile: (filePath: string) =>
       ipcRenderer.invoke('zterm:fs:stat-file', { filePath }),
-    openWriteFile: (dirPath: string, fileName: string, options?: { append?: boolean }) =>
-      ipcRenderer.invoke('zterm:fs:open-write-file', { dirPath, fileName, append: options?.append }),
+    openWriteFile: (dirPath: string, fileName: string, options?: { append?: boolean; avoidOverwrite?: boolean }) =>
+      ipcRenderer.invoke('zterm:fs:open-write-file', {
+        dirPath,
+        fileName,
+        append: options?.append,
+        ...(options?.avoidOverwrite ? { avoidOverwrite: true } : {}),
+      }),
     appendWriteFile: (streamId: string, data: ArrayBuffer | Uint8Array) =>
       ipcRenderer.invoke('zterm:fs:append-write-file', { streamId, data }),
     closeWriteFile: (streamId: string) =>
