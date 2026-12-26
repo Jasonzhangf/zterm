@@ -159,6 +159,16 @@ contextBridge.exposeInMainWorld('ztermMac', {
       ipcRenderer.invoke('zterm:fs:save-file', { dirPath, fileName, dataBase64 }) as Promise<{ ok: boolean; path?: string; error?: string }>,
     readFile: (filePath: string) =>
       ipcRenderer.invoke('zterm:fs:read-file', { filePath }) as Promise<{ ok: boolean; dataBase64: string; size: number; error?: string }>,
+    readFileChunk: (filePath: string, offset: number, length: number) =>
+      ipcRenderer.invoke('zterm:fs:read-file-chunk', { filePath, offset, length }) as Promise<{ ok: boolean; data: ArrayBuffer; bytesRead: number; eof: boolean; error?: string }>,
+    openWriteFile: (dirPath: string, fileName: string, options?: { append?: boolean }) =>
+      ipcRenderer.invoke('zterm:fs:open-write-file', { dirPath, fileName, append: options?.append }) as Promise<{ ok: boolean; streamId?: string; path?: string; error?: string }>,
+    appendWriteFile: (streamId: string, data: ArrayBuffer | Uint8Array) =>
+      ipcRenderer.invoke('zterm:fs:append-write-file', { streamId, data }) as Promise<{ ok: boolean; bytesWritten?: number; size?: number; error?: string }>,
+    closeWriteFile: (streamId: string) =>
+      ipcRenderer.invoke('zterm:fs:close-write-file', { streamId }) as Promise<{ ok: boolean; path?: string; size?: number; error?: string }>,
+    abortWriteFile: (streamId: string) =>
+      ipcRenderer.invoke('zterm:fs:abort-write-file', { streamId }) as Promise<{ ok: boolean; error?: string }>,
     mkdir: (dirPath: string) =>
       ipcRenderer.invoke('zterm:fs:mkdir', { dirPath }) as Promise<{ ok: boolean; error?: string }>,
     getDownloadDir: () =>

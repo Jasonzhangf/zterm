@@ -3,6 +3,7 @@ import { MAC_STAGE_FOCUS_CLAIM_RULES, MAC_TARGET_ACTIVE_STATUS_RULES } from './M
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useWorkspaceUiShellMemory } from './useWorkspaceUiShellMemory';
 import {
+  formatDirectDaemonHttpOrigin,
   applyWorkspaceUiShellEvent,
   buildRemoteWindowPreviewSlots,
   createDefaultRemoteAppLaunchShortcuts,
@@ -1922,10 +1923,7 @@ if ((!transport)) {
   focusActiveDropTarget();
   const rawHost = hostEndpoint?.bridgeHost?.trim() || '';
   const rawPort = hostEndpoint?.bridgePort;
-  const bracketedHost = rawHost.includes(':') && !rawHost.startsWith('[') ? `[${rawHost}]` : rawHost;
-  const httpBaseUrl = bracketedHost && typeof rawPort === 'number' && rawPort > 0
-        ? `http://${bracketedHost}:${rawPort}`
-        : undefined;
+  const httpBaseUrl = formatDirectDaemonHttpOrigin(rawHost, rawPort);
   const httpToken = hostEndpoint?.authToken?.trim() || bridgeSettings?.targetAuthToken?.trim() || undefined;
   flashClipboardFeedback(`正在投递 ${file.name || '文件'} 到远端 Downloads…`, 2500);
   void uploadFileToRemoteDownloads((m) => transport.sendRawJson(m), file, { httpBaseUrl, httpToken })
@@ -2369,10 +2367,7 @@ if ((!open)) return null;
   {
     const rawHost = hostEndpoint?.bridgeHost?.trim() || '';
     const rawPort = hostEndpoint?.bridgePort;
-    const bracketedHost = rawHost.includes(':') && !rawHost.startsWith('[') ? `[${rawHost}]` : rawHost;
-    const httpBaseUrl = bracketedHost && typeof rawPort === 'number' && rawPort > 0
-                  ? `http://${bracketedHost}:${rawPort}`
-                  : undefined;
+    const httpBaseUrl = formatDirectDaemonHttpOrigin(rawHost, rawPort);
     const httpToken = hostEndpoint?.authToken?.trim() || bridgeSettings?.targetAuthToken?.trim() || undefined;
     void uploadFileRevealChunks((m) => transport.sendRawJson(m), file, { httpBaseUrl, httpToken })
                   .then((name) => flashClipboardFeedback(`已发送 ${name} 到远端下载目录并定位`, 3000))
@@ -5286,6 +5281,8 @@ if ((!open)) return null;
           <FileTransferSheet
             open
             remoteCwd=""
+            httpBaseUrl={formatDirectDaemonHttpOrigin(hostEndpoint?.bridgeHost, hostEndpoint?.bridgePort)}
+            httpToken={hostEndpoint?.authToken?.trim() || bridgeSettings?.targetAuthToken?.trim() || undefined}
             onClose={() => setFileTransferOpen(false)}
             sendJson={(msg) => transport.sendRawJson(msg)}
             onFileTransferMessage={(handler) => transport.onServerMessage?.((msg) => handler(msg)) ?? (() => {})}

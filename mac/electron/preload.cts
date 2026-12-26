@@ -175,6 +175,16 @@ contextBridge.exposeInMainWorld('ztermMac', {
     saveFile: (dirPath: string, fileName: string, dataBase64: string) =>
       ipcRenderer.invoke('zterm:fs:save-file', { dirPath, fileName, dataBase64 }),
     readFile: (filePath: string) => ipcRenderer.invoke('zterm:fs:read-file', { filePath }),
+    readFileChunk: (filePath: string, offset: number, length: number) =>
+      ipcRenderer.invoke('zterm:fs:read-file-chunk', { filePath, offset, length }),
+    openWriteFile: (dirPath: string, fileName: string, options?: { append?: boolean }) =>
+      ipcRenderer.invoke('zterm:fs:open-write-file', { dirPath, fileName, append: options?.append }),
+    appendWriteFile: (streamId: string, data: ArrayBuffer | Uint8Array) =>
+      ipcRenderer.invoke('zterm:fs:append-write-file', { streamId, data }),
+    closeWriteFile: (streamId: string) =>
+      ipcRenderer.invoke('zterm:fs:close-write-file', { streamId }),
+    abortWriteFile: (streamId: string) =>
+      ipcRenderer.invoke('zterm:fs:abort-write-file', { streamId }),
     mkdir: (dirPath: string) => ipcRenderer.invoke('zterm:fs:mkdir', { dirPath }),
     getDownloadDir: () => ipcRenderer.invoke('zterm:fs:get-download-dir'),
     selectDirectory: () => ipcRenderer.invoke('zterm:fs:select-directory'),

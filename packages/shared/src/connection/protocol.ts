@@ -69,6 +69,7 @@ import type {
 } from './remote-window-protocol';
 
 export * from './file-transfer-protocol';
+export * from './file-transfer-http-stream';
 import type {
   TerminalReliableInputPayload,
   TerminalInputAckPayload,

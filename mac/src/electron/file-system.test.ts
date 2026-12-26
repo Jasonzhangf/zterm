@@ -56,6 +56,50 @@ describe('Mac local file-system adapter', () => {
     expect(Buffer.from(read.dataBase64, 'base64').toString('utf8')).toBe('saved text');
   });
 
+  it('reads source files in raw chunks and writes downloaded bytes without base64', async () => {
+    const service = createMacLocalFileSystemService({ defaultDownloadDir: path.join(tmpDir, 'downloads') });
+    const sourcePath = path.join(tmpDir, 'source.bin');
+    await fs.promises.writeFile(sourcePath, Buffer.from([0, 1, 2, 3, 4, 5, 6, 7]));
+
+    const first = await service.readFileChunk(sourcePath, 0, 3);
+    const second = await service.readFileChunk(sourcePath, 3, 10);
+    expect(first.ok).toBe(true);
+    expect(first.bytesRead).toBe(3);
+    expect(first.eof).toBe(false);
+    expect(Array.from(new Uint8Array(first.data))).toEqual([0, 1, 2]);
+    expect(second.bytesRead).toBe(5);
+    expect(second.eof).toBe(true);
+    expect(Array.from(new Uint8Array(second.data))).toEqual([3, 4, 5, 6, 7]);
+
+    const outputDir = path.join(tmpDir, 'out');
+    const opened = await service.openWriteFile(outputDir, 'download.bin');
+    expect(opened.ok).toBe(true);
+    expect(opened.streamId).toBeTruthy();
+    const appended = await service.appendWriteFile(opened.streamId!, new Uint8Array([9, 8, 7]).buffer);
+    expect(appended).toEqual({ ok: true, bytesWritten: 3, size: 3 });
+    const closed = await service.closeWriteFile(opened.streamId!);
+    expect(closed).toEqual({ ok: true, path: path.join(outputDir, 'download.bin'), size: 3 });
+    expect(Array.from(await fs.promises.readFile(path.join(outputDir, 'download.bin')))).toEqual([9, 8, 7]);
+
+    const reopened = await service.openWriteFile(outputDir, 'download.bin', { append: true });
+    expect(reopened.ok).toBe(true);
+    await service.appendWriteFile(reopened.streamId!, new Uint8Array([6]).buffer);
+    await service.closeWriteFile(reopened.streamId!);
+    expect(Array.from(await fs.promises.readFile(path.join(outputDir, 'download.bin')))).toEqual([9, 8, 7, 6]);
+
+    const aborted = await service.openWriteFile(outputDir, 'partial.bin');
+    await service.appendWriteFile(aborted.streamId!, new Uint8Array([1]).buffer);
+    await service.abortWriteFile(aborted.streamId!);
+    await expect(fs.promises.stat(path.join(outputDir, 'partial.bin'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('rejects path traversal file names on chunked write streams', async () => {
+    const service = createMacLocalFileSystemService({ defaultDownloadDir: path.join(tmpDir, 'downloads') });
+    const opened = await service.openWriteFile(tmpDir, '../escape.bin');
+    expect(opened.ok).toBe(false);
+    expect(opened.error).toContain('Invalid file name');
+  });
+
   it('rejects path traversal file names on save', async () => {
     const service = createMacLocalFileSystemService({ defaultDownloadDir: path.join(tmpDir, 'downloads') });
     const result = await service.saveFile(tmpDir, '../escape.txt', Buffer.from('bad').toString('base64'));

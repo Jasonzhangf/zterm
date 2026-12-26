@@ -11,7 +11,7 @@ const fileName = 'sample.bin';
 const entry = { name: fileName, type: 'file' as const, size: 2, modified: 0 };
 const fixtureDirs: string[] = [];
 
-async function setupTransfer(localContents = 'CD', size = entry.size) {
+async function setupTransfer(localContents = 'CD', size = entry.size, options?: { httpBaseUrl?: string; httpToken?: string }) {
   type Frame = { type: string; payload: Record<string, unknown> };
   const frames: Frame[] = [];
   let listener: ((message: Frame) => void) | undefined;
@@ -34,6 +34,8 @@ async function setupTransfer(localContents = 'CD', size = entry.size) {
       listener = next;
       return () => { listener = undefined; };
     }}
+    httpBaseUrl={options?.httpBaseUrl}
+    httpToken={options?.httpToken}
   />);
   const receive = async (type: string, payload: Record<string, unknown>) => {
     await act(async () => {
@@ -133,5 +135,72 @@ describe('Mac FileTransferSheet', () => {
     await receive('file-download-chunk', { requestId: id, ...chunk(2, 'Qw=='), prefixSha256: proof });
     await receive('file-download-complete', { requestId: id, fileName, totalBytes: 3, prefixSha256: proof });
     await waitFor(async () => expect(await readFile(localFile, 'utf8')).toBe('ABC'));
+  });
+
+  it('downloads raw HTTP bytes directly into the local file without base64 wire frames', async () => {
+    const fetchMock = vi.fn(async () => new Response(new Uint8Array([0x41, 0x42]), {
+      status: 200,
+      headers: { 'content-length': '2' },
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { frames, saveFile, localFile } = await setupTransfer('CD', 2, {
+      httpBaseUrl: 'http://127.0.0.1:3333',
+      httpToken: 'tok',
+    });
+    fireEvent.click(within(screen.getByTestId('mac-file-remote-pane')).getByText(fileName));
+    fireEvent.click(screen.getByTestId('mac-file-download-btn'));
+    await waitFor(async () => expect(await readFile(localFile, 'utf8')).toBe('AB'));
+    expect(saveFile).not.toHaveBeenCalled();
+    expect(frames.some((frame) => frame.type === 'file-download-request')).toBe(false);
+    const url = new URL(fetchMock.mock.calls[0]![0] as string);
+    expect(url.pathname).toBe('/api/v1/files/download');
+    expect(url.searchParams.get('path')).toBe(`/fixture-source/${fileName}`);
+    expect(url.searchParams.get('token')).toBe('tok');
+  });
+
+  it('uploads raw HTTP chunks from local file reads without base64 wire frames', async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const parsed = new URL(url);
+      const requestId = parsed.searchParams.get('uploadId');
+      const totalBytes = Number(parsed.searchParams.get('totalBytes'));
+      return new Response(JSON.stringify({
+        ok: true,
+        uploadId: requestId,
+        complete: parsed.searchParams.get('final') === '1',
+        bytes: totalBytes,
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { frames } = await setupTransfer('CD', 2, {
+      httpBaseUrl: 'http://127.0.0.1:3333',
+      httpToken: 'tok',
+    });
+    const localPane = screen.getByTestId('mac-file-local-pane');
+    const localLabel = await within(localPane).findByText(fileName);
+    fireEvent.click(localLabel);
+    fireEvent.click(screen.getByTestId('mac-file-upload-btn'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByText('完成')).toBeVisible());
+    expect(frames.some((frame) => frame.type === 'file-upload-start' || frame.type === 'file-upload-chunk')).toBe(false);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const parsed = new URL(url);
+    expect(parsed.pathname).toBe('/api/v1/remote-transfer');
+    expect(parsed.searchParams.get('mode')).toBe('upload-file');
+    expect(parsed.searchParams.get('offset')).toBe('0');
+    expect(parsed.searchParams.get('final')).toBe('1');
+    expect(parsed.searchParams.get('targetDir')).toBe('/fixture-source');
+    expect(Array.from(init.body as Uint8Array)).toEqual([0x43, 0x44]);
+  });
+
+  it('falls back to the legacy WebSocket download when raw HTTP is unreachable', async () => {
+    const fetchMock = vi.fn(async () => { throw new Error('network down'); });
+    vi.stubGlobal('fetch', fetchMock);
+    const { frames } = await setupTransfer('CD', 2, {
+      httpBaseUrl: 'http://127.0.0.1:3333',
+    });
+    fireEvent.click(within(screen.getByTestId('mac-file-remote-pane')).getByText(fileName));
+    fireEvent.click(screen.getByTestId('mac-file-download-btn'));
+    await waitFor(() => expect(frames.some((frame) => frame.type === 'file-download-request')).toBe(true), { timeout: 4000 });
+    expect(fetchMock).toHaveBeenCalled();
   });
 });
