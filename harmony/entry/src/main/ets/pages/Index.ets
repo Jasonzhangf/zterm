@@ -872,6 +872,9 @@ struct Index {
     this.controller.runJavaScript(NATIVE_FOREGROUND_RESUME_SCRIPT).catch((error: Error) => {
       hilog.error(0x0000, 'ZTerm', 'Cannot notify Web foreground recovery: %{public}s', error.message);
     });
+    if (this.remoteAndroidGestureCaptureActive) {
+      this.applyRemoteAndroidGestureCapture(true);
+    }
     this.webOta?.scheduleAutoCheck('foreground');
   }
 
@@ -936,10 +939,19 @@ struct Index {
     this.remoteAndroidGestureCaptureActive = enabled;
     const win = this.appWindow;
     if (!win) {
+      hilog.info(0x0000, 'ZTerm', 'Deferring remote Android gesture capture=%{public}s until appWindow ready', String(enabled));
       return;
     }
     try {
-      win.setGestureBackEnabled(!enabled).catch((err: Error) => {
+      win.setGestureBackEnabled(!enabled).then(() => {
+        let actual = 'unknown';
+        try {
+          actual = String(win.isGestureBackEnabled());
+        } catch (readErr) {
+          actual = `err:${readErr instanceof Error ? readErr.message : String(readErr)}`;
+        }
+        hilog.info(0x0000, 'ZTerm', 'setGestureBackEnabled(%{public}s) ok, isGestureBackEnabled=%{public}s', String(!enabled), actual);
+      }).catch((err: Error) => {
         hilog.warn(0x0000, 'ZTerm', 'setGestureBackEnabled(%{public}s) failed: %{public}s', String(!enabled), err?.message || String(err));
       });
     } catch (err) {
@@ -947,7 +959,9 @@ struct Index {
       hilog.warn(0x0000, 'ZTerm', 'setGestureBackEnabled sync error: %{public}s', message);
     }
     try {
-      win.setSpecificSystemBarEnabled('navigationIndicator', !enabled, false).catch((err: Error) => {
+      win.setSpecificSystemBarEnabled('navigationIndicator', !enabled, false).then(() => {
+        hilog.info(0x0000, 'ZTerm', 'setSpecificSystemBarEnabled(navigationIndicator, %{public}s) ok', String(!enabled));
+      }).catch((err: Error) => {
         hilog.warn(0x0000, 'ZTerm', 'setSpecificSystemBarEnabled(navigationIndicator, %{public}s) failed: %{public}s', String(!enabled), err?.message || String(err));
       });
     } catch (err) {
@@ -1025,6 +1039,9 @@ struct Index {
           window.getLastWindow(this.getUIContext().getHostContext() as common.UIAbilityContext).then((win) => {
             if (!this.controllerAttached) return;
             this.appWindow = win;
+            if (this.remoteAndroidGestureCaptureActive) {
+              this.applyRemoteAndroidGestureCapture(true);
+            }
             win.on('windowSizeChange', this.onWindowSizeChange);
             try {
               win.on('keyboardHeightChange', this.onKeyboardHeightChange);

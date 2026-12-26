@@ -34,6 +34,7 @@ export interface AndroidEmulatorChromeBarProps {
   adaptiveDisplaySupported?: boolean;
   adaptiveDisplayActive?: boolean;
   disabled?: boolean;
+  safeAreaBottom?: boolean;
   audioRouteMode: RemoteAudioRouteMode;
   onAudioRouteModeChange: (mode: RemoteAudioRouteMode) => void;
   remoteTextInputFocusNonce?: number;
@@ -62,6 +63,7 @@ export function AndroidEmulatorChromeBar({
   adaptiveDisplaySupported = false,
   adaptiveDisplayActive = false,
   disabled = false,
+  safeAreaBottom = true,
   audioRouteMode,
   onAudioRouteModeChange,
   remoteTextInputFocusNonce = 0,
@@ -85,6 +87,7 @@ export function AndroidEmulatorChromeBar({
   const [moreOpen, setMoreOpen] = useState(false);
   const [audioMenuOpen, setAudioMenuOpen] = useState(false);
   const [imeBarOpen, setImeBarOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
   const [draft, setDraft] = useState('');
   const [composing, setComposing] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -163,13 +166,14 @@ export function AndroidEmulatorChromeBar({
     <div
       data-testid="android-three-button-nav-bar"
       data-emulator-bar="true"
+      data-collapsed={collapsed ? 'true' : 'false'}
       role="navigation"
       aria-label="远程 Android 模拟器底部控制栏"
       style={{
         position: 'relative',
         flex: '0 0 auto',
         width: '100%',
-        paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+        paddingBottom: safeAreaBottom ? 'env(safe-area-inset-bottom, 0px)' : 0,
         backgroundColor: '#070c16',
         borderTop: '1px solid rgba(148, 163, 184, 0.2)',
         zIndex: 60,
@@ -212,7 +216,32 @@ export function AndroidEmulatorChromeBar({
         </div>
       ) : null}
 
-      {audioMenuOpen ? (
+      {collapsed ? (
+        <button
+          type="button"
+          data-testid="android-nav-expand"
+          aria-label="展开三大金刚栏"
+          title="展开三大金刚栏"
+          onClick={() => setCollapsed(false)}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            width: '100%',
+            height: 24,
+            border: 'none',
+            background: 'transparent',
+            color: '#cbd5e1',
+            fontSize: 12,
+            letterSpacing: '0.18em',
+            cursor: 'pointer',
+          }}
+        >
+          ⌃  ◁  ○  □
+        </button>
+      ) : (
+        <>
+          {audioMenuOpen ? (
         <div
           data-testid="android-audio-route-menu"
           role="menu"
@@ -441,7 +470,7 @@ export function AndroidEmulatorChromeBar({
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
+          gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
           alignItems: 'center',
           height: 46,
         }}
@@ -546,7 +575,32 @@ export function AndroidEmulatorChromeBar({
         >
           ⋯
         </button>
+        <button
+          type="button"
+          data-testid="android-nav-collapse"
+          aria-label="收起三大金刚栏"
+          title="收起三大金刚栏"
+          onClick={() => {
+            setMoreOpen(false);
+            setAudioMenuOpen(false);
+            setImeBarOpen(false);
+            setCollapsed(true);
+          }}
+          style={{
+            height: '100%',
+            border: 'none',
+            background: 'transparent',
+            color: '#94a3b8',
+            fontSize: 18,
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          ⌄
+        </button>
       </div>
+        </>
+      )}
     </div>
   );
 }

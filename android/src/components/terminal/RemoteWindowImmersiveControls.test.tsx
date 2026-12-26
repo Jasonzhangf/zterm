@@ -89,4 +89,30 @@ describe('RemoteWindowImmersiveControls', () => {
     expect(onRemoteAndroidBack).toHaveBeenCalledTimes(1);
     unmount();
   });
+
+  it('ref-counts gesture capture so inactive siblings cannot clobber an active Android pane', () => {
+    const setImmersive = vi.fn();
+    const setRemoteAndroidGestureCapture = vi.fn();
+    (window as unknown as {
+      ZTermSystemBars?: {
+        setImmersive: (v: boolean) => void;
+        setRemoteAndroidGestureCapture: (v: boolean) => void;
+      };
+    }).ZTermSystemBars = { setImmersive, setRemoteAndroidGestureCapture };
+
+    const activeView = render(
+      <Harness active={false} androidGestureCaptureActive onExit={vi.fn()} onRemoteAndroidBack={vi.fn()} />,
+    );
+    expect(setRemoteAndroidGestureCapture).toHaveBeenLastCalledWith(true);
+
+    const inactiveSibling = render(
+      <Harness active={false} androidGestureCaptureActive={false} onExit={vi.fn()} onRemoteAndroidBack={vi.fn()} />,
+    );
+    inactiveSibling.unmount();
+    expect(setRemoteAndroidGestureCapture).toHaveBeenLastCalledWith(true);
+    expect(setRemoteAndroidGestureCapture).not.toHaveBeenCalledWith(false);
+
+    activeView.unmount();
+    expect(setRemoteAndroidGestureCapture).toHaveBeenLastCalledWith(false);
+  });
 });

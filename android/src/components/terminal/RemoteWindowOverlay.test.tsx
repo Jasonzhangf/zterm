@@ -8145,4 +8145,79 @@ describe('RemoteWindowOverlay', () => {
       cleanup();
     }
   });
+
+  it('renders decoupled flex-column stage above expanded AndroidEmulatorChromeBar in both single-pane (portaled) and workspaceSplit modes', async () => {
+    const baseAndroidTarget = makeTarget('android-display:0:display-0', 'Android Screen', 'app-window');
+    const androidTarget: RemoteWindowStreamTargetManifest = {
+      ...baseAndroidTarget,
+      videoTarget: {
+        ...baseAndroidTarget.videoTarget,
+        kind: 'android-display',
+        windowId: 'display-0',
+      },
+      capture: {
+        ...baseAndroidTarget.capture,
+        source: 'AndroidSurfaceControl',
+        coordinateSpace: 'android-display-px',
+      },
+    };
+    const startStream = vi.fn(async (_session: string, _target: unknown, streamId: string) => ({
+      streamId,
+      mediaStream: { id: 'synthetic-android-stream' } as MediaStream,
+    }));
+
+    // Single-pane: portals to document.body with height 100% (no 100dvh) and non-overlapping bar.
+    const singleView = render(
+      <WorkspaceControlsProvider onLayout={vi.fn()} blocked={false}>
+        <RemoteWindowOverlay
+          workspacePane
+          workspaceSplit={false}
+          workspaceFocused
+          workspaceSlotId="book/android-single"
+          activeSessionId="host-android-single"
+          startStream={startStream}
+          sendInput={vi.fn()}
+          requestTargets={async () => ({ requestId: 'req-a1', targets: [androidTarget] })}
+          pendingStreamLaunchIntent={{ nonce: 1, sessionId: 'host-android-single', target: androidTarget }}
+        />
+      </WorkspaceControlsProvider>,
+    );
+    const singleOverlay = await screen.findByTestId('remote-window-locked-overlay');
+    expect(singleOverlay.parentElement).toBe(document.body);
+    expect(singleOverlay.style.display).toBe('flex');
+    expect(singleOverlay.style.flexDirection).toBe('column');
+    expect(singleOverlay.style.height).toBe('100%');
+    const singleBar = screen.getByTestId('android-three-button-nav-bar');
+    expect(singleBar.getAttribute('data-emulator-bar')).toBe('true');
+    expect(singleBar.getAttribute('data-collapsed')).toBe('false');
+    expect(singleOverlay.querySelector('.rw-deck-plane')?.nextElementSibling).toBe(singleBar);
+    singleView.unmount();
+
+    // Split-pane: stays inside pane container, pushes video stage up above non-overlapping expanded bar.
+    const { container } = render(
+      <WorkspaceControlsProvider onLayout={vi.fn()} blocked={false}>
+        <RemoteWindowOverlay
+          workspacePane
+          workspaceSplit
+          workspaceFocused
+          workspaceSlotId="book/android-split"
+          activeSessionId="host-android-split"
+          startStream={startStream}
+          sendInput={vi.fn()}
+          requestTargets={async () => ({ requestId: 'req-a2', targets: [androidTarget] })}
+          pendingStreamLaunchIntent={{ nonce: 2, sessionId: 'host-android-split', target: androidTarget }}
+        />
+      </WorkspaceControlsProvider>,
+    );
+    const splitOverlay = await screen.findByTestId('remote-window-locked-overlay');
+    expect(splitOverlay.parentElement).toBe(container);
+    expect(splitOverlay.style.position).toBe('absolute');
+    expect(splitOverlay.style.display).toBe('flex');
+    expect(splitOverlay.style.flexDirection).toBe('column');
+    const splitBar = screen.getByTestId('android-three-button-nav-bar');
+    expect(splitBar.getAttribute('data-emulator-bar')).toBe('true');
+    expect(splitBar.getAttribute('data-collapsed')).toBe('false');
+    expect(splitOverlay.querySelector('.rw-deck-plane')?.nextElementSibling).toBe(splitBar);
+    expect(screen.queryByTestId('remote-window-dock')).toBeNull();
+  });
 });

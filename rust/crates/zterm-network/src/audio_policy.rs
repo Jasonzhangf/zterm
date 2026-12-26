@@ -10,6 +10,8 @@ use crate::scenario::NetworkPathClass;
 use appsdk_table_engine as table_engine;
 use serde::{Deserialize, Serialize};
 
+include!("generated/audio_policy_tables.rs");
+
 pub const AUDIO_OPUS_SAMPLE_RATE_HZ: u32 = 48_000;
 pub const AUDIO_OPUS_CHANNELS: u16 = 2;
 
@@ -112,46 +114,6 @@ impl AudioOpusProfileRule {
     }
 }
 
-// @table:decisions object=AudioOpusProfilePolicy module=audio_policy
-// Mutually disjoint rules covering every (NetworkPathClass, game_mode, high_loss) tuple.
-pub const AUDIO_OPUS_PROFILE_RULES: &[AudioOpusProfileRule] = &[
-    // High loss always wins and engages 64 kbps + FEC + DTX.
-    AudioOpusProfileRule {
-        path: None,
-        game_mode: None,
-        high_loss: Some(true),
-        spec: AUDIO_PROFILE_RELAY_FEC,
-    },
-    // Relay with low loss still uses 64 kbps + FEC + DTX.
-    AudioOpusProfileRule {
-        path: Some(NetworkPathClass::Relay),
-        game_mode: None,
-        high_loss: Some(false),
-        spec: AUDIO_PROFILE_RELAY_FEC,
-    },
-    // LAN with low loss selects 10 ms 128 kbps low-delay Opus.
-    AudioOpusProfileRule {
-        path: Some(NetworkPathClass::LanDirect),
-        game_mode: None,
-        high_loss: Some(false),
-        spec: AUDIO_PROFILE_LAN_LOW_DELAY,
-    },
-    // WAN direct with game mode and low loss selects 10 ms 128 kbps low-delay Opus.
-    AudioOpusProfileRule {
-        path: Some(NetworkPathClass::WanDirect),
-        game_mode: Some(true),
-        high_loss: Some(false),
-        spec: AUDIO_PROFILE_LAN_LOW_DELAY,
-    },
-    // Default WAN direct path uses 20 ms 96 kbps stereo + In-Band FEC.
-    AudioOpusProfileRule {
-        path: Some(NetworkPathClass::WanDirect),
-        game_mode: Some(false),
-        high_loss: Some(false),
-        spec: AUDIO_PROFILE_WAN_FEC,
-    },
-];
-
 pub fn resolve_audio_opus_profile_with_table(
     path: NetworkPathClass,
     game_mode: bool,
@@ -179,34 +141,6 @@ pub struct AudioLossHysteresisRule {
     pub max_fraction_lost_pct: u8,
     pub next_high_loss: bool,
 }
-
-// @table:decisions object=AudioLossHysteresis module=audio_policy
-pub const AUDIO_LOSS_HYSTERESIS_RULES: &[AudioLossHysteresisRule] = &[
-    AudioLossHysteresisRule {
-        currently_high_loss: false,
-        min_fraction_lost_pct: 5,
-        max_fraction_lost_pct: 100,
-        next_high_loss: true,
-    },
-    AudioLossHysteresisRule {
-        currently_high_loss: false,
-        min_fraction_lost_pct: 0,
-        max_fraction_lost_pct: 4,
-        next_high_loss: false,
-    },
-    AudioLossHysteresisRule {
-        currently_high_loss: true,
-        min_fraction_lost_pct: 2,
-        max_fraction_lost_pct: 100,
-        next_high_loss: true,
-    },
-    AudioLossHysteresisRule {
-        currently_high_loss: true,
-        min_fraction_lost_pct: 0,
-        max_fraction_lost_pct: 1,
-        next_high_loss: false,
-    },
-];
 
 pub fn step_audio_loss_hysteresis_with_table(
     currently_high_loss: bool,

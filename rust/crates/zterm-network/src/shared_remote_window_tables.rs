@@ -248,9 +248,9 @@ impl RemoteAudioCommand {
     }
 }
 
-// Facts: [streaming, desiredEnabled, active]
+// Facts: [streaming, desiredEnabled, active, routeChanged]
 
-pub fn resolve_remote_audio_command(facts: [bool; 3]) -> Result<RemoteAudioCommand, String> {
+pub fn resolve_remote_audio_command(facts: [bool; 4]) -> Result<RemoteAudioCommand, String> {
     decide(REMOTE_AUDIO_COMMAND_RULES, facts)
 }
 
@@ -435,6 +435,9 @@ mod tests {
             let f = [(bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0];
             resolve_focus_canvas_backend(f).unwrap();
             resolve_source_picker_launcher(f).unwrap();
+        }
+        for bits in 0..(1u32 << 4) {
+            let f = [(bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0, (bits & 8) != 0];
             resolve_remote_audio_command(f).unwrap();
         }
         for bits in 0..(1u32 << 5) {
@@ -467,9 +470,12 @@ mod tests {
         assert_eq!(resolve_display_app_mover([true, false]).unwrap().mode, "physical-display");
         assert_eq!(resolve_display_app_mover([false, false]).unwrap().mode, "hidden");
         assert_eq!(resolve_app_stream_routing([false, false, true, false, true]).unwrap(), AppStreamRoutingAction::StandaloneVirtualDisplay);
-        assert_eq!(resolve_remote_audio_command([true, true, false]).unwrap(), RemoteAudioCommand::Start);
-        assert_eq!(resolve_remote_audio_command([true, false, true]).unwrap(), RemoteAudioCommand::Stop);
-        assert_eq!(resolve_remote_audio_command([false, true, true]).unwrap(), RemoteAudioCommand::None);
+        assert_eq!(resolve_remote_audio_command([true, true, false, false]).unwrap(), RemoteAudioCommand::Start);
+        assert_eq!(resolve_remote_audio_command([true, true, true, true]).unwrap(), RemoteAudioCommand::Start);
+        assert_eq!(resolve_remote_audio_command([true, true, true, false]).unwrap(), RemoteAudioCommand::None);
+        assert_eq!(resolve_remote_audio_command([true, false, true, false]).unwrap(), RemoteAudioCommand::Stop);
+        assert_eq!(resolve_remote_audio_command([false, true, true, false]).unwrap(), RemoteAudioCommand::Stop);
+        assert_eq!(resolve_remote_audio_command([false, true, false, false]).unwrap(), RemoteAudioCommand::None);
         assert_eq!(resolve_stream_visibility([true, false, true, false]).unwrap().delivery_mode, StreamVisibilityMode::PreviewVisible);
         assert_eq!(resolve_stream_visibility([true, false, false, true]).unwrap().delivery_mode, StreamVisibilityMode::Active);
         assert_eq!(resolve_game_mode_profile([true, true, false, false, false, false]).unwrap().default_fps, 120);

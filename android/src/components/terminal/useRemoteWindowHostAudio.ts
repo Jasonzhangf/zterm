@@ -25,7 +25,8 @@ export interface UseRemoteWindowHostAudioOptions {
 
 /**
  * Syncs host desktop audio capture (`remote-audio-start` / `remote-audio-stop`)
- * and binds the negotiated WebRTC `audio/opus` track to the dedicated `<audio>` element.
+ * via the single `RemoteAudioStreamPolicy` PDP and binds the negotiated WebRTC
+ * `audio/opus` track to the dedicated `<audio>` element.
  */
 export function useRemoteWindowHostAudio({
   activeStreamReady,
@@ -70,34 +71,35 @@ export function useRemoteWindowHostAudio({
   useEffect(() => {
     const canStreamAudio = Boolean(activeStreamReady && inputAuthorized && activeSessionId && sendStageControl);
     const desiredEnabled = autoRemoteAudio && routeMode !== 'host-only';
-    const routeChangedWhileActive = Boolean(
-      canStreamAudio && desiredEnabled && hostRemoteAudioActiveRef.current && lastRouteModeRef.current !== routeMode,
-    );
+    const routeChanged = lastRouteModeRef.current !== null && lastRouteModeRef.current !== routeMode;
     const cmd = resolveRemoteAudioCommand({
       streaming: canStreamAudio,
       desiredEnabled,
       active: hostRemoteAudioActiveRef.current,
+      routeChanged,
     });
-    const startPayload = { routeMode, muteHost: routeMode === 'remote-mute-host' };
-    ((canStreamAudio && !desiredEnabled && activeSessionId && sendStageControl) ? (() => {
-      hostRemoteAudioActiveRef.current = false;
-      lastRouteModeRef.current = routeMode;
-      sendStageControl(activeSessionId, 'remote-audio-stop', { routeMode });
-    })() : ((cmd === 'start' || routeChangedWhileActive) && activeSessionId && sendStageControl) ? (() => {
+    const emit = (type: 'remote-audio-start' | 'remote-audio-stop', payload: Record<string, unknown>) => {
+      if (activeSessionId && sendStageControl) {
+        sendStageControl(activeSessionId, type, payload);
+      }
+    };
+    if (cmd === 'start') {
       hostRemoteAudioActiveRef.current = true;
       lastRouteModeRef.current = routeMode;
-      sendStageControl(activeSessionId, 'remote-audio-start', startPayload);
-    })() : (() => {
-      if (cmd === 'stop' && activeSessionId && sendStageControl) {
-        hostRemoteAudioActiveRef.current = false;
-        lastRouteModeRef.current = null;
-        sendStageControl(activeSessionId, 'remote-audio-stop', {});
-      } else if (!canStreamAudio && hostRemoteAudioActiveRef.current) {
-        hostRemoteAudioActiveRef.current = false;
-        lastRouteModeRef.current = null;
-        if (activeSessionId && sendStageControl) sendStageControl(activeSessionId, 'remote-audio-stop', {});
-      }
-    })());
+      emit('remote-audio-start', { routeMode, muteHost: routeMode === 'remote-mute-host' });
+      return;
+    }
+    if (cmd === 'stop') {
+      hostRemoteAudioActiveRef.current = false;
+      lastRouteModeRef.current = canStreamAudio ? routeMode : null;
+      emit('remote-audio-stop', canStreamAudio ? { routeMode } : {});
+      return;
+    }
+    // Emit initial explicit stop when disabled on a fresh ready stream so host stays unmuted.
+    if (canStreamAudio && !desiredEnabled && lastRouteModeRef.current !== routeMode) {
+      lastRouteModeRef.current = routeMode;
+      emit('remote-audio-stop', { routeMode });
+    }
   }, [activeSessionId, activeStreamReady, autoRemoteAudio, inputAuthorized, routeMode, sendStageControl]);
 
   useEffect(() => () => {

@@ -43,6 +43,7 @@ pub struct HostPrivacySnapshot {
 
 struct InnerState {
     prefs: HostPrivacyPrefs,
+    audio_route_mute_override: Option<bool>,
     curtain_active: bool,
     local_audio_muted: bool,
 }
@@ -123,6 +124,7 @@ impl HostPrivacyAudioManager {
         Self {
             inner: Mutex::new(InnerState {
                 prefs,
+                audio_route_mute_override: None,
                 curtain_active: false,
                 local_audio_muted: false,
             }),
@@ -159,14 +161,32 @@ impl HostPrivacyAudioManager {
         self.reconcile(active_stream_count)
     }
 
+    pub fn set_audio_route_mute_override(
+        &self,
+        mute_override: Option<bool>,
+        active_stream_count: usize,
+    ) -> HostPrivacySnapshot {
+        {
+            let mut guard = self.inner.lock().unwrap();
+            guard.audio_route_mute_override = mute_override;
+        }
+        self.reconcile(active_stream_count)
+    }
+
     pub fn reconcile(&self, active_stream_count: usize) -> HostPrivacySnapshot {
         let has_physical_display = cfg!(any(target_os = "macos", target_os = "windows"));
         let (curtain_delta, mute_delta, snap) = {
             let mut guard = self.inner.lock().unwrap();
+            if active_stream_count == 0 {
+                guard.audio_route_mute_override = None;
+            }
+            let effective_mute_pref = guard
+                .audio_route_mute_override
+                .unwrap_or(guard.prefs.mute_local_audio);
             let word = decide_stream_privacy_control(
                 active_stream_count,
                 guard.prefs.privacy_screen,
-                guard.prefs.mute_local_audio,
+                effective_mute_pref,
                 has_physical_display,
             );
             let curtain_delta = (word.privacy_curtain_active != guard.curtain_active)
@@ -204,6 +224,7 @@ impl HostPrivacyAudioManager {
         let (was_curtain, was_muted) = {
             let mut guard = self.inner.lock().unwrap();
             let prev = (guard.curtain_active, guard.local_audio_muted);
+            guard.audio_route_mute_override = None;
             guard.curtain_active = false;
             guard.local_audio_muted = false;
             prev

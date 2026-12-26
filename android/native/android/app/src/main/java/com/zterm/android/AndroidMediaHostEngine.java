@@ -34,9 +34,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.LockSupport;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.webrtc.AudioSource;
+import org.webrtc.AudioTrack;
 import org.webrtc.DataChannel;
 import org.webrtc.DefaultVideoDecoderFactory;
 import org.webrtc.DefaultVideoEncoderFactory;
@@ -63,6 +66,7 @@ import org.webrtc.SurfaceTextureHelper;
 import org.webrtc.VideoCodecInfo;
 import org.webrtc.VideoCodecStatus;
 import org.webrtc.VideoEncoder;
+import org.webrtc.audio.JavaAudioDeviceModule;
 import org.webrtc.VideoEncoderFactory;
 import org.webrtc.VideoFrame;
 import org.webrtc.VideoSource;
@@ -91,8 +95,9 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     private static final int MAX_DIRECT_BITRATE_BPS = 14_000_000;
     private static final long KEYFRAME_REQUEST_MIN_INTERVAL_MS = 400L;
     private static final long COLD_START_BITRATE_GUARD_MS = 3_000L;
-    private static final int AUDIO_SAMPLE_RATE = 24_000;
-    private static final byte[] ZAU1_MAGIC = new byte[]{0x5A, 0x41, 0x55, 0x31};
+    private static final int AUDIO_SAMPLE_RATE = 48_000;
+    private static final int AUDIO_CHANNELS = 2;
+    private static final long AUDIO_PACE_INTERVAL_NS = 10_000_000L;
     private static final int DIRECT_BUFFER_POOL_SIZE = 8;
     private static final int DIRECT_BUFFER_MIN_BYTES = 64 * 1024;
     private static final int DIRECT_BUFFER_MAX_POOLED_BYTES = 2 * 1024 * 1024;
@@ -108,6 +113,11 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     private final Object captureLock = new Object();
     private EglBase eglBase;
     private PeerConnectionFactory peerConnectionFactory;
+    private JavaAudioDeviceModule audioDeviceModule;
+    private AudioSource sharedAudioSource;
+    private AudioTrack sharedAudioTrack;
+    private final AndroidHostAudioPcmRing hostAudioPcmRing = new AndroidHostAudioPcmRing();
+    private final AtomicLong nextAudioPaceNs = new AtomicLong(0L);
     private SurfaceTextureHelper surfaceTextureHelper;
     private ScreenCapturerAndroid screenCapturer;
     private VideoSource videoSource;
@@ -180,6 +190,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         final AndroidMediaIpcServer.ReplySender reply;
         PeerConnection peerConnection;
         RtpSender videoSender;
+        RtpSender audioSender;
         volatile DataChannel audioDataChannel;
         volatile DataChannel inputDataChannel;
         volatile DataChannel fastInputDataChannel;
@@ -594,6 +605,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         }
 
         VideoTrack videoTrack;
+        AudioTrack audioTrack;
         PeerConnectionFactory factory;
         int actualW;
         int actualH;
@@ -601,6 +613,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         synchronized (captureLock) {
             ensureSharedPipelineLocked(targetSize[0], targetSize[1], fps, requestedMaxBitrateBps, relayOnly);
             videoTrack = sharedVideoTrack;
+            audioTrack = sharedAudioTrack;
             factory = peerConnectionFactory;
             actualW = captureWidth > 0 ? captureWidth : targetSize[0];
             actualH = captureHeight > 0 ? captureHeight : targetSize[1];
@@ -752,6 +765,9 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             Log.w(TAG, "createDataChannel zterm-input-fast ignored: " + error.getMessage());
         }
         session.videoSender = pc.addTrack(videoTrack, Collections.singletonList("zterm-android-display"));
+        if (audioTrack != null) {
+            session.audioSender = pc.addTrack(audioTrack, Collections.singletonList("zterm-android-display"));
+        }
         preferH264CodecOnTransceiver(factory, pc);
         applyVideoSenderParameters(session.videoSender, requestedMaxBitrateBps, actualFps, preference, privilegedH264Active.get(), session.relayOnly);
 
@@ -1352,22 +1368,6 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         }
     }
 
-    static byte[] encodeZau1BinaryFrame(byte[] pcm16le, int sampleRate) {
-        int rate = Math.max(8000, sampleRate);
-        int pcmLen = pcm16le.length & ~1;
-        byte[] frame = new byte[8 + pcmLen];
-        frame[0] = ZAU1_MAGIC[0];
-        frame[1] = ZAU1_MAGIC[1];
-        frame[2] = ZAU1_MAGIC[2];
-        frame[3] = ZAU1_MAGIC[3];
-        frame[4] = (byte) (rate & 0xFF);
-        frame[5] = (byte) ((rate >> 8) & 0xFF);
-        frame[6] = (byte) ((rate >> 16) & 0xFF);
-        frame[7] = (byte) ((rate >> 24) & 0xFF);
-        System.arraycopy(pcm16le, 0, frame, 8, pcmLen);
-        return frame;
-    }
-
     static String normalizeAudioRouteMode(JSONObject payload) {
         if (payload == null) {
             return "remote-mute-host";
@@ -1744,6 +1744,8 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         JSONObject payload = new JSONObject();
         payload.put("active", active);
         payload.put("sampleRate", AUDIO_SAMPLE_RATE);
+        payload.put("channels", AUDIO_CHANNELS);
+        payload.put("codec", "opus");
         payload.put("routeMode", activeAudioRouteMode);
         if (error != null) {
             payload.put("error", error);
@@ -1754,43 +1756,14 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         reply.send(msg.toString());
     }
 
-    private void broadcastAudioChunk(byte[] pcmChunk, int sampleRate) {
-        byte[] zau1 = encodeZau1BinaryFrame(pcmChunk, sampleRate);
-        boolean sentAnyDataChannel = false;
-        for (StreamSession session : activeStreams.values()) {
-            DataChannel dc = session.audioDataChannel;
-            if (dc != null && dc.state() == DataChannel.State.OPEN && dc.bufferedAmount() < 65536L) {
-                try {
-                    dc.send(new DataChannel.Buffer(ByteBuffer.wrap(zau1), true));
-                    sentAnyDataChannel = true;
-                } catch (Throwable ignored) {
-                }
-            }
-        }
-        if (sentAnyDataChannel) {
-            return;
-        }
-        try {
-            String b64 = Base64.encodeToString(pcmChunk, Base64.NO_WRAP);
-            JSONObject dataMsg = new JSONObject();
-            dataMsg.put("type", "remote-audio-data");
-            JSONObject body = new JSONObject();
-            body.put("sampleRate", sampleRate);
-            body.put("channels", 1);
-            body.put("dataBase64", b64);
-            body.put("pcmBase64", b64);
-            dataMsg.put("payload", body);
-            String serialized = dataMsg.toString();
-            for (AndroidMediaIpcServer.ReplySender sub : audioSubscribers.values()) {
-                sub.send(serialized);
-            }
-        } catch (JSONException ignored) {
-        }
-    }
-
     private synchronized boolean startAudioCaptureIfNeeded(boolean hasPriv, boolean hasProjection, boolean muteHost) {
         if (audioCaptureRunning.get()) {
             return true;
+        }
+        hostAudioPcmRing.clear();
+        nextAudioPaceNs.set(0L);
+        if (sharedAudioTrack != null) {
+            sharedAudioTrack.setEnabled(true);
         }
         if (hasPriv) {
             try {
@@ -1808,7 +1781,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                             }
                             byte[] pcm = new byte[len];
                             conn.input.readFully(pcm);
-                            broadcastAudioChunk(pcm, outRate);
+                            hostAudioPcmRing.pushPcm16(pcm, len, outRate, 1);
                         }
                     } catch (Throwable err) {
                         Log.i(TAG, "Privileged audio stream ended: " + err.getMessage());
@@ -1848,10 +1821,10 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         AudioFormat format = new AudioFormat.Builder()
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
             .setSampleRate(AUDIO_SAMPLE_RATE)
-            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+            .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
             .build();
-        int minBuf = Math.max(4096, AudioRecord.getMinBufferSize(
-            AUDIO_SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+        int minBuf = Math.max(7680, AudioRecord.getMinBufferSize(
+            AUDIO_SAMPLE_RATE, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT
         ));
         AudioRecord record;
         try {
@@ -1883,8 +1856,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 while (audioCaptureRunning.get() && !audioSubscribers.isEmpty()) {
                     int n = record.read(buf, 0, buf.length);
                     if (n > 0) {
-                        byte[] chunk = n == buf.length ? buf : java.util.Arrays.copyOf(buf, n);
-                        broadcastAudioChunk(chunk, AUDIO_SAMPLE_RATE);
+                        hostAudioPcmRing.pushPcm16(buf, n, AUDIO_SAMPLE_RATE, AUDIO_CHANNELS);
                     }
                 }
             } catch (Throwable ignored) {
@@ -1908,6 +1880,11 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
 
     private synchronized void stopAudioCapture() {
         audioCaptureRunning.set(false);
+        hostAudioPcmRing.clear();
+        nextAudioPaceNs.set(0L);
+        if (sharedAudioTrack != null) {
+            sharedAudioTrack.setEnabled(false);
+        }
         AndroidPrivilegedWorkerClient.AudioStreamConnection privConn = privilegedAudioConn;
         privilegedAudioConn = null;
         if (privConn != null) {
@@ -2359,15 +2336,57 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 PeerConnectionFactory.InitializationOptions.builder(appContext)
                     .createInitializationOptions()
             );
+            audioDeviceModule = JavaAudioDeviceModule.builder(appContext)
+                .setSampleRate(AUDIO_SAMPLE_RATE)
+                .setUseStereoInput(true)
+                .setUseHardwareAcousticEchoCanceler(false)
+                .setUseHardwareNoiseSuppressor(false)
+                .setAudioBufferCallback((audioBuffer, audioFormat, channelCount, sampleRate, bytesRead, captureTimeNs) -> {
+                    long nowNs = System.nanoTime();
+                    long targetNs = nextAudioPaceNs.get();
+                    if (targetNs == 0L || nowNs - targetNs > 50_000_000L) {
+                        targetNs = nowNs + AUDIO_PACE_INTERVAL_NS;
+                    } else {
+                        targetNs += AUDIO_PACE_INTERVAL_NS;
+                    }
+                    nextAudioPaceNs.set(targetNs);
+                    long waitNs = targetNs - nowNs;
+                    if (waitNs > 0L) {
+                        LockSupport.parkNanos(waitNs);
+                    }
+                    int dstBytes = audioBuffer.capacity();
+                    if (audioCaptureRunning.get()) {
+                        hostAudioPcmRing.drain10ms(audioBuffer, dstBytes);
+                    } else {
+                        audioBuffer.clear();
+                        for (int i = 0; i < dstBytes; i++) {
+                            audioBuffer.put((byte) 0);
+                        }
+                        audioBuffer.flip();
+                    }
+                    return System.nanoTime();
+                })
+                .createAudioDeviceModule();
+            // Never open the device microphone; host audio feeds solely from AudioPlaybackCapture/worker.
+            audioDeviceModule.setAudioRecordEnabled(false);
             DefaultVideoEncoderFactory baseEncoderFactory =
                 new DefaultVideoEncoderFactory(eglBase.getEglBaseContext(), true, true);
             VideoEncoderFactory encoderFactory = new PrivilegedH264VideoEncoderFactory(baseEncoderFactory);
             DefaultVideoDecoderFactory decoderFactory =
                 new DefaultVideoDecoderFactory(eglBase.getEglBaseContext());
             peerConnectionFactory = PeerConnectionFactory.builder()
+                .setAudioDeviceModule(audioDeviceModule)
                 .setVideoEncoderFactory(encoderFactory)
                 .setVideoDecoderFactory(decoderFactory)
                 .createPeerConnectionFactory();
+            MediaConstraints audioConstraints = new MediaConstraints();
+            audioConstraints.mandatory.add(new MediaConstraints.KeyValuePair("googEchoCancellation", "false"));
+            audioConstraints.mandatory.add(new MediaConstraints.KeyValuePair("googAutoGainControl", "false"));
+            audioConstraints.mandatory.add(new MediaConstraints.KeyValuePair("googNoiseSuppression", "false"));
+            audioConstraints.mandatory.add(new MediaConstraints.KeyValuePair("googHighpassFilter", "false"));
+            sharedAudioSource = peerConnectionFactory.createAudioSource(audioConstraints);
+            sharedAudioTrack = peerConnectionFactory.createAudioTrack("audio", sharedAudioSource);
+            sharedAudioTrack.setEnabled(audioCaptureRunning.get());
         }
         if (usePrivilegedFallback) {
             int[] capped = resolvePrivilegedCaptureSize(width, height, relayOnly);

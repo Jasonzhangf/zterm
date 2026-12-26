@@ -84,4 +84,32 @@ describe('AndroidEmulatorChromeBar', () => {
     fireEvent.click(screen.getByTestId('android-audio-route-both'));
     expect(onAudioRouteModeChange).toHaveBeenCalledWith('both');
   });
+
+  it('defaults expanded, collapses and expands only manually, and never auto-collapses on rerender', () => {
+    const props = {
+      privacyScreenOffSupported: true,
+      audioRouteMode: 'remote-mute-host' as const,
+      onAudioRouteModeChange: vi.fn(),
+      onSendAndroidAction: vi.fn(),
+      onDispatchInputEvents: vi.fn(),
+      onTogglePrivacyScreenOff: vi.fn(),
+      onOpenUnlockCard: vi.fn(),
+    };
+    const { rerender } = render(<AndroidEmulatorChromeBar {...props} safeAreaBottom={false} />);
+    const bar = screen.getByTestId('android-three-button-nav-bar');
+    expect(bar.getAttribute('data-collapsed')).toBe('false');
+    expect(screen.getByTestId('android-nav-collapse')).toBeTruthy();
+
+    rerender(<AndroidEmulatorChromeBar {...props} safeAreaBottom={false} remoteTextInputBlurNonce={1} />);
+    expect(screen.getByTestId('android-three-button-nav-bar').getAttribute('data-collapsed')).toBe('false');
+
+    fireEvent.click(screen.getByTestId('android-nav-collapse'));
+    expect(screen.getByTestId('android-three-button-nav-bar').getAttribute('data-collapsed')).toBe('true');
+    expect(screen.getByTestId('android-nav-expand')).toBeTruthy();
+    expect(screen.queryByTestId('android-nav-home')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('android-nav-expand'));
+    expect(screen.getByTestId('android-three-button-nav-bar').getAttribute('data-collapsed')).toBe('false');
+    expect(screen.getByTestId('android-nav-home')).toBeTruthy();
+  });
 });
