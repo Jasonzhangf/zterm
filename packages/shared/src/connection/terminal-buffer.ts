@@ -20,51 +20,77 @@ export function isCompactLine(line: WireIndexedLine): line is CompactIndexedLine
 }
 
 /**
+ * Read the absolute line index from either compact or legacy wire lines without
+ * expanding compact lines into TerminalCell[].
+ */
+export function wireLineIndex(line: WireIndexedLine): number | null {
+  if (!line || typeof line !== 'object') return null;
+  if (isCompactLine(line)) {
+    const raw = line.i;
+    return Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : Number.NaN;
+  }
+  const legacy = line as TerminalIndexedLine;
+  return Number.isFinite(legacy.index) ? Math.max(0, Math.floor(legacy.index)) : null;
+}
+
+/**
+ * Sorted absolute indexes for a wire line batch. Metadata owners use this instead
+ * of normalizeWireLines so compact lines stay compact until buffer apply.
+ */
+export function normalizeWireLineIndexes(lines: readonly WireIndexedLine[]): number[] {
+  const indexes: number[] = [];
+  for (const line of lines) {
+    const index = wireLineIndex(line);
+    if (index !== null) indexes.push(index);
+  }
+  return indexes.sort((left, right) => left - right);
+}
+
+/**
  * Expand a CompactIndexedLine back to TerminalCell[] for client consumption.
+ * Cells are allocated exactly once; wide-character continuation cells inherit
+ * the primary cell style so sparse spans never split a glyph.
  */
 export function expandCompactLine(
   line: CompactIndexedLine,
   cols: number,
 ): TerminalCell[] {
-  const spanLookup = new Map<number, { fg: number; bg: number; flags: number }>();
-
-    if ((line.s)) for (const [start, end, fg, bg, flags] of line.s) for (let c = start; c < end; c++) spanLookup.set(c, { fg, bg, flags: flags ?? 0 });
-
-  const cells: TerminalCell[] = Array.from({ length: cols }, (_, c) => {
-    const style = spanLookup.get(c);
-    return {
-      char: 32,
-      fg: style?.fg ?? COMPACT_DEFAULT_FG,
-      bg: style?.bg ?? COMPACT_DEFAULT_BG,
-      flags: style?.flags ?? COMPACT_DEFAULT_FLAGS,
-      width: 1,
-    };
-  });
-
-  const codePoints = [...line.t];
-  const widths = Array.isArray(line.w) ? line.w : [];
-  let col = 0;
-  for (let i = 0; i < codePoints.length && col < cols; i++) {
-    const cp = codePoints[i]!.codePointAt(0)!;
-    const w = widths[i] === 2 ? 2 : 1;
-    const style = spanLookup.get(col);
-    cells[col] = {
-      char: cp,
-      fg: style?.fg ?? COMPACT_DEFAULT_FG,
-      bg: style?.bg ?? COMPACT_DEFAULT_BG,
-      flags: style?.flags ?? COMPACT_DEFAULT_FLAGS,
-      width: w,
-    };
-        if ((w === 2 && col + 1 < cols)) cells[col + 1] = {
-        char: 32,
-        fg: style?.fg ?? COMPACT_DEFAULT_FG,
-        bg: style?.bg ?? COMPACT_DEFAULT_BG,
-        flags: style?.flags ?? COMPACT_DEFAULT_FLAGS,
-        width: 0,
-      };
-    col += w;
+  const spanLookup = new Map<number, [number, number, number, number, number]>();
+  if (line.s) {
+    for (const span of line.s) {
+      for (let c = span[0]; c < span[1]; c++) spanLookup.set(c, span);
+    }
   }
 
+  const chars = new Int32Array(cols).fill(32);
+  const widths = new Uint8Array(cols).fill(1);
+  const lineWidths = Array.isArray(line.w) ? line.w : [];
+  let col = 0;
+  let index = 0;
+  for (const char of line.t) {
+    if (col >= cols) break;
+    const w = lineWidths[index] === 2 ? 2 : 1;
+    chars[col] = char.codePointAt(0) || 32;
+    widths[col] = w;
+    if (w === 2 && col + 1 < cols) {
+      chars[col + 1] = 32;
+      widths[col + 1] = 0;
+    }
+    col += w;
+    index += 1;
+  }
+
+  const cells = new Array<TerminalCell>(cols);
+  for (let c = 0; c < cols; c++) {
+    const style = spanLookup.get(widths[c] === 0 ? c - 1 : c);
+    cells[c] = {
+      char: chars[c]!,
+      fg: style?.[2] ?? COMPACT_DEFAULT_FG,
+      bg: style?.[3] ?? COMPACT_DEFAULT_BG,
+      flags: style?.[4] ?? COMPACT_DEFAULT_FLAGS,
+      width: widths[c]!,
+    };
+  }
   return cells;
 }
 

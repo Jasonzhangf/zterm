@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { describe, expect, it, vi } from 'vitest';
-import { createSessionBufferState } from '../lib/terminal-buffer';
+import { createSessionBufferState, expandCompactLine } from '../lib/terminal-buffer';
 import type { Session, SessionBufferState, TerminalBufferPayload } from '../lib/types';
 import {
   TERMINAL_BUFFER_SYNC_FRAME_MAX_AGE_MS,
@@ -18,6 +18,7 @@ import {
 } from './session-context-buffer-runtime';
 import { buildDefaultSessionVisibleRange } from './session-visible-range-helpers';
 import { createSessionTailRefreshStore } from '../lib/session-tail-refresh-store';
+import { detectSameRevisionNonGapOverwrite } from './session-context-buffer-helpers';
 
 function makeTailRefreshStoreRef(seed?: {
   input?: Array<[string, { requestedAt: number; localRevision: number }]>;
@@ -864,6 +865,37 @@ describe('session-context-buffer-runtime inactive gating', () => {
         conflictCount: 4,
       }),
     );
+  });
+
+  it('detects same-revision overwrite on compact wire lines without expanding rows', () => {
+    const localBuffer = createSessionBufferState({
+      lines: [expandCompactLine({ i: 5, t: 'A中', w: [1, 2], s: [[1, 2, 7, 8, 3]] }, 4)],
+      startIndex: 5,
+      endIndex: 6,
+      bufferHeadStartIndex: 5,
+      bufferTailEndIndex: 6,
+      cols: 4,
+      rows: 24,
+      revision: 3,
+      cacheLines: 100,
+    });
+    const matchingPayload: TerminalBufferPayload = {
+      revision: 3,
+      startIndex: 5,
+      endIndex: 6,
+      cols: 4,
+      rows: 24,
+      cursorKeysApp: false,
+      lines: [{ i: 5, t: 'A中', w: [1, 2], s: [[1, 2, 7, 8, 3]] }],
+    };
+    expect(detectSameRevisionNonGapOverwrite({ localBuffer, payload: matchingPayload })).toBeNull();
+    expect(detectSameRevisionNonGapOverwrite({
+      localBuffer,
+      payload: {
+        ...matchingPayload,
+        lines: [{ i: 5, t: 'A中', w: [1, 2], s: [[1, 2, 9, 8, 3]] }],
+      },
+    })).toMatchObject({ conflictCount: 1, firstConflictIndex: 5, lastConflictIndex: 5 });
   });
 
   it('retains exact frame repair truth when sparse freshness rejects a passthrough payload', () => {

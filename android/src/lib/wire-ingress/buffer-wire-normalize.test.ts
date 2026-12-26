@@ -99,6 +99,28 @@ describe('client wire ingress buffer normalization', () => {
     ]);
   });
 
+  it('keeps compact wire lines and ordered wire array identity without expanding cells', () => {
+    const lines = [
+      { i: 120, t: 'row-120', w: [1], s: [[0, 3, 7, 8, 1] as [number, number, number, number, number]] },
+      { i: 121, t: '中', w: [2] },
+    ];
+    const normalized = normalizeIncomingBufferPayload({
+      revision: 12,
+      startIndex: 120,
+      endIndex: 122,
+      rows: 24,
+      cols: 80,
+      cursorKeysApp: false,
+      lines,
+    } as unknown as TerminalBufferPayload);
+
+    expect(normalized.lines).toBe(lines);
+    expect(normalized.lines[0]).toBe(lines[0]);
+    expect(normalized.lines[1]).toBe(lines[1]);
+    expect('cells' in (normalized.lines[0] as object)).toBe(false);
+    expect(normalized.lines[1]).toMatchObject({ i: 121, t: '中', w: [2] });
+  });
+
   it('bounds invalid range fields and leaves malformed optional frame identity as NaN', () => {
     const normalized = normalizeIncomingBufferPayload({
       revision: 0,

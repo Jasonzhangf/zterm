@@ -78,6 +78,43 @@ describe('shared buffer frame assembly public contract', () => {
     expect(second.kind === 'complete' ? second.payload.frameChunkCount : null).toBe(1);
   });
 
+  it('keeps compact wire chunks compact across pending, duplicate and complete transitions', () => {
+    const compactChunk = (frameChunkIndex: number, startIndex: number, endIndex: number) => ({
+      ...chunk({ frameChunkIndex, startIndex, endIndex }),
+      lines: Array.from({ length: endIndex - startIndex }, (_, offset) => ({
+        i: startIndex + offset,
+        t: `compact-${startIndex + offset}`,
+        w: [1],
+        s: [[0, 1, 7, 8, 1] as [number, number, number, number, number]],
+      })),
+    }) as unknown as TerminalBufferPayload;
+    const first = assembleBufferSyncFrameChunk(
+      null,
+      compactChunk(0, 100, 102),
+      1000,
+    );
+    expect(first.kind).toBe('pending');
+    if (first.kind !== 'pending') throw new Error(`expected pending, got ${first.kind}`);
+
+    const duplicate = assembleBufferSyncFrameChunk(
+      first.state,
+      compactChunk(0, 100, 102),
+      1001,
+    );
+    expect(duplicate.kind).toBe('pending');
+    if (duplicate.kind !== 'pending') throw new Error(`expected duplicate pending, got ${duplicate.kind}`);
+
+    const complete = assembleBufferSyncFrameChunk(
+      duplicate.state,
+      compactChunk(1, 102, 104),
+      1002,
+    );
+    expect(complete.kind).toBe('complete');
+    if (complete.kind !== 'complete') throw new Error(`expected complete, got ${complete.kind}`);
+    expect(complete.payload.lines).toHaveLength(4);
+    expect(complete.payload.lines.every((line) => 't' in line && !('cells' in line))).toBe(true);
+  });
+
   it('does not let stale or conflicting frames replace published truth', () => {
     const pending = assembleBufferSyncFrameChunk(
       null,

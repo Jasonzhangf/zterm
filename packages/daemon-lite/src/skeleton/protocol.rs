@@ -111,6 +111,76 @@ pub struct MuxConnectionState {
     pub pty: Arc<PtyManager>,
 }
 
+struct PreparedBufferSyncChunk {
+    lo: usize,
+    hi: usize,
+    start_index: usize,
+    end_index: usize,
+}
+
+struct PreparedBufferSync {
+    generated_at: u64,
+    cursor_json: String,
+    line_strs: Vec<String>,
+    chunks: Vec<PreparedBufferSyncChunk>,
+}
+
+/// Serialize one mirror snapshot's line JSON and partition chunk ranges once per
+/// revision. Every body-subscribed channel reuses the same encoded lines and
+/// generatedAt/frame identity; only the per-channel envelope is rebuilt.
+fn prepare_buffer_sync(snap: &crate::operators::pty::BufferSnapshot) -> PreparedBufferSync {
+    let generated_at = now_ms();
+    let cursor_json = serde_json::to_string(&snap.cursor).unwrap_or_else(|_| "{}".to_string());
+    let line_strs: Vec<String> = snap
+        .lines
+        .iter()
+        .map(|line| serde_json::to_string(line).unwrap_or_else(|_| "{}".to_string()))
+        .collect();
+    let total_lines_bytes: usize = line_strs.iter().map(|s| s.len() + 1).sum();
+    let envelope_budget = 512usize;
+    let chunks = if total_lines_bytes + envelope_budget <= MAX_BUFFER_SYNC_BYTES || snap.lines.len() <= 1 {
+        vec![PreparedBufferSyncChunk {
+            lo: 0,
+            hi: line_strs.len(),
+            start_index: snap.start_index,
+            end_index: snap.end_index,
+        }]
+    } else {
+        let max_lines_bytes = MAX_BUFFER_SYNC_BYTES.saturating_sub(envelope_budget).max(1024);
+        let mut ranges: Vec<(usize, usize)> = Vec::new();
+        let mut start = 0usize;
+        let mut acc_bytes = 0usize;
+        for (idx, line_json) in line_strs.iter().enumerate() {
+            let line_bytes = line_json.len() + 1;
+            if idx > start && acc_bytes + line_bytes > max_lines_bytes {
+                ranges.push((start, idx));
+                start = idx;
+                acc_bytes = line_bytes;
+            } else {
+                acc_bytes += line_bytes;
+            }
+        }
+        if start < line_strs.len() {
+            ranges.push((start, line_strs.len()));
+        }
+        ranges
+            .into_iter()
+            .map(|(lo, hi)| PreparedBufferSyncChunk {
+                lo,
+                hi,
+                start_index: snap.lines[lo].i,
+                end_index: snap.lines[hi - 1].i + 1,
+            })
+            .collect()
+    };
+    PreparedBufferSync {
+        generated_at,
+        cursor_json,
+        line_strs,
+        chunks,
+    }
+}
+
 impl MuxConnectionState {
     pub fn new(daemon_host_id: String, pty: Arc<PtyManager>) -> Self {
         Self {
@@ -690,8 +760,9 @@ impl MuxConnectionState {
             return out;
         }
         if let Some((_, snap)) = self.pty.snapshot(session_name, None) {
+            let prepared = prepare_buffer_sync(&snap);
             for att in attached {
-                out.extend(self.build_buffer_sync_frames(&att.channel_id, &snap));
+                out.extend(self.build_buffer_sync_frames_from(&att.channel_id, &snap, &prepared));
             }
         }
         out
@@ -732,27 +803,32 @@ impl MuxConnectionState {
         channel_id: &str,
         snap: &crate::operators::pty::BufferSnapshot,
     ) -> Vec<OutboundFrame> {
-        let now = now_ms();
+        let prepared = prepare_buffer_sync(snap);
+        self.build_buffer_sync_frames_from(channel_id, snap, &prepared)
+    }
+
+    fn build_buffer_sync_frames_from(
+        &self,
+        channel_id: &str,
+        snap: &crate::operators::pty::BufferSnapshot,
+        prepared: &PreparedBufferSync,
+    ) -> Vec<OutboundFrame> {
         let frame_start = snap.start_index;
         let frame_end = snap.end_index;
         let cid_json = serde_json::to_string(channel_id).unwrap_or_else(|_| "\"\"".to_string());
-        let cursor_json = serde_json::to_string(&snap.cursor).unwrap_or_else(|_| "{}".to_string());
-
-        // Pre-serialize each line ONCE so single-frame and multi-chunk paths never re-serialize lines.
-        let line_strs: Vec<String> = snap
-            .lines
-            .iter()
-            .map(|line| serde_json::to_string(line).unwrap_or_else(|_| "{}".to_string()))
-            .collect();
-        let total_lines_bytes: usize = line_strs.iter().map(|s| s.len() + 1).sum();
-        let format_chunk = |s: usize, e: usize, chunk_idx: usize, chunk_count: usize, slice: &[String]| -> OutboundFrame {
+        let cursor_json = &prepared.cursor_json;
+        let generated_at = prepared.generated_at;
+        let format_chunk = |chunk: &PreparedBufferSyncChunk, chunk_idx: usize, chunk_count: usize| -> OutboundFrame {
+            let slice = &prepared.line_strs[chunk.lo..chunk.hi];
+            let s = chunk.start_index;
+            let e = chunk.end_index;
             let mut buf = String::with_capacity(
                 320 + slice.iter().map(|l| l.len() + 1).sum::<usize>(),
             );
             use std::fmt::Write as _;
             let _ = write!(
                 buf,
-                r#"{{"type":"mux-channel-message","payload":{{"channelId":{cid_json},"message":{{"type":"buffer-sync","payload":{{"revision":{},"startIndex":{s},"endIndex":{e},"frameStartIndex":{frame_start},"frameEndIndex":{frame_end},"frameChunkIndex":{chunk_idx},"frameChunkCount":{chunk_count},"generatedAt":{now},"requestSentAt":{now},"availableStartIndex":{},"availableEndIndex":{},"cols":{},"rows":{},"cursorKeysApp":{},"cursor":{cursor_json},"lines":["#,
+                r#"{{"type":"mux-channel-message","payload":{{"channelId":{cid_json},"message":{{"type":"buffer-sync","payload":{{"revision":{},"startIndex":{s},"endIndex":{e},"frameStartIndex":{frame_start},"frameEndIndex":{frame_end},"frameChunkIndex":{chunk_idx},"frameChunkCount":{chunk_count},"generatedAt":{generated_at},"requestSentAt":{generated_at},"availableStartIndex":{},"availableEndIndex":{},"cols":{},"rows":{},"cursorKeysApp":{},"cursor":{cursor_json},"lines":["#,
                 snap.revision,
                 snap.available_start_index,
                 snap.available_end_index,
@@ -770,41 +846,15 @@ impl MuxConnectionState {
             OutboundFrame::new(true, buf)
         };
 
-        let envelope_budget = 512usize;
-        if total_lines_bytes + envelope_budget <= MAX_BUFFER_SYNC_BYTES || snap.lines.len() <= 1 {
-            return vec![format_chunk(frame_start, frame_end, 0, 1, &line_strs)];
-        }
-
-        // Partition contiguous lines into N chunks each staying <= MAX_BUFFER_SYNC_BYTES.
-        let max_lines_bytes = MAX_BUFFER_SYNC_BYTES.saturating_sub(envelope_budget).max(1024);
-        let mut ranges: Vec<(usize, usize)> = Vec::new();
-        let mut start = 0usize;
-        let mut acc_bytes = 0usize;
-        for (idx, line_json) in line_strs.iter().enumerate() {
-            let line_bytes = line_json.len() + 1;
-            if idx > start && acc_bytes + line_bytes > max_lines_bytes {
-                ranges.push((start, idx));
-                start = idx;
-                acc_bytes = line_bytes;
-            } else {
-                acc_bytes += line_bytes;
-            }
-        }
-        if start < line_strs.len() {
-            ranges.push((start, line_strs.len()));
-        }
-
-        let count = ranges.len();
-        ranges
-            .into_iter()
+        let chunk_count = prepared.chunks.len();
+        prepared
+            .chunks
+            .iter()
             .enumerate()
-            .map(|(chunk_idx, (lo, hi))| {
-                let s = snap.lines[lo].i;
-                let e = snap.lines[hi - 1].i + 1;
-                format_chunk(s, e, chunk_idx, count, &line_strs[lo..hi])
-            })
+            .map(|(chunk_idx, chunk)| format_chunk(chunk, chunk_idx, chunk_count))
             .collect()
     }
+
 }
 
 impl Drop for MuxConnectionState {
@@ -889,6 +939,52 @@ mod tests {
             covered_start = payload["endIndex"].as_u64().unwrap() as usize;
         }
         assert_eq!(covered_start, 180);
+    }
+
+    #[test]
+    fn prepared_buffer_sync_reuses_line_encoding_and_frame_identity_across_subscribers() {
+        let pty = Arc::new(PtyManager::new().expect("pty"));
+        let mux = MuxConnectionState::new("test-host".to_string(), pty);
+        let snap = crate::operators::pty::BufferSnapshot {
+            revision: 9,
+            start_index: 100,
+            end_index: 103,
+            available_start_index: 100,
+            available_end_index: 103,
+            cols: 80,
+            rows: 24,
+            cursor_keys_app: false,
+            cursor: crate::operators::pty::CursorState {
+                row_index: 1,
+                col: 2,
+                visible: true,
+            },
+            lines: (0..3)
+                .map(|idx| crate::operators::pty::CompactIndexedLine {
+                    i: 100 + idx,
+                    t: format!("row-{}", 100 + idx),
+                    w: Vec::new(),
+                    s: Vec::new(),
+                })
+                .collect(),
+        };
+        let prepared = prepare_buffer_sync(&snap);
+        let first = mux.build_buffer_sync_frames_from("c1", &snap, &prepared);
+        let second = mux.build_buffer_sync_frames_from("c2", &snap, &prepared);
+        assert_eq!(first.len(), 1);
+        assert_eq!(second.len(), 1);
+        let mut left: Value = serde_json::from_str(&first[0].text).unwrap();
+        let mut right: Value = serde_json::from_str(&second[0].text).unwrap();
+        assert_eq!(left["payload"]["channelId"], json!("c1"));
+        assert_eq!(right["payload"]["channelId"], json!("c2"));
+        left["payload"].as_object_mut().unwrap().remove("channelId");
+        right["payload"].as_object_mut().unwrap().remove("channelId");
+        assert_eq!(left["payload"], right["payload"]);
+        assert_eq!(
+            left["payload"]["message"]["payload"]["generatedAt"],
+            left["payload"]["message"]["payload"]["requestSentAt"]
+        );
+        assert_eq!(left["payload"]["message"]["payload"]["lines"][0]["t"], json!("row-100"));
     }
 
     #[test]

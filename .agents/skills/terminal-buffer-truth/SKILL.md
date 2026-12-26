@@ -47,6 +47,7 @@ tmux / Herdr / WezTerm / Rex (TerminalSourceAdapter)
 - `Protocol Schema Evolution & Capability Negotiation`（异构版本共存与能力协商）: `Rex` adapter selects binary via `terminal-backend-selection.ts::resolveRexExecutable` and enforces public API revision 24 at `whoami`; input wire stays string-only unless `connected.capabilities.reliableInput.version=1` is negotiated.
 - `Lease & Fencing Token`（租约与栅栏令牌）: `adaptive-phone` width control belongs solely to daemon's adaptive width lease owner (narrowest active cols; final release restores baseline before unconditional `set-window-option -u window-size`). `mirror-fixed` never registers a lease or resizes tmux.
 - `Level-Based Reconciliation`（电平触发调谐）: never clear local buffer on `local window invalid`, `anchor mismatch`, or `head mismatch`. Multi-chunk `buffer-sync` (`frameChunkCount > 1`) is atomic inside mandatory `resource.client_buffer_frame_assembly`.
+- `Zero-Copy Wire Ingress`: keep compact wire lines (`{i,t,w,s}`) compact through socket normalization and `client_buffer_frame_assembly`; expand to `TerminalCell[]` exactly once inside `client_sparse_buffer` apply (`normalizeWireLines`). Metadata checks (`isAuthoritativeFullTailPayload`, sparse-window checks) may read line indexes only, never expand cells. Daemon fanout (`build_updates_for_session`) serializes snapshot line JSON once per revision and reuses it across all body-subscribed channels.
 
 ## 4. Verification Ladder (L0–L5)
 
