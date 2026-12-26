@@ -1142,6 +1142,79 @@ impl TransferManager {
                 vec![]
             }
 
+            WsTransferOp::FileHubDelete => {
+                let request_id = payload
+                    .get("requestId")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let item_id = payload
+                    .get("itemId")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("")
+                    .to_string();
+                if item_id.is_empty() {
+                    return vec![wrap(
+                        false,
+                        json!({
+                            "type": "file-hub-delete-response",
+                            "payload": { "requestId": request_id, "ok": false, "error": "itemId is required" }
+                        }),
+                    )];
+                }
+                let Some(rt) = self.public_v1.get().cloned() else {
+                    return vec![wrap(
+                        false,
+                        json!({
+                            "type": "file-hub-delete-response",
+                            "payload": {
+                                "requestId": request_id,
+                                "ok": false,
+                                "error": "file hub runtime unavailable",
+                            }
+                        }),
+                    )];
+                };
+                let device = payload
+                    .get("device")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
+                let out_tx = async_out_tx.clone();
+                let cid_owned = channel_id.map(str::to_string);
+                tokio::spawn(async move {
+                    let reply = match crate::operators::file_hub::delete_hub_item_for_ws(
+                        &rt,
+                        &item_id,
+                        device.as_deref(),
+                    )
+                    .await
+                    {
+                        Ok((removed_id, file_name)) => json!({
+                            "type": "file-hub-delete-response",
+                            "payload": {
+                                "requestId": request_id,
+                                "ok": true,
+                                "removedId": removed_id,
+                                "fileName": file_name,
+                            }
+                        }),
+                        Err(err) => json!({
+                            "type": "file-hub-delete-response",
+                            "payload": {
+                                "requestId": request_id,
+                                "ok": false,
+                                "error": err,
+                            }
+                        }),
+                    };
+                    let _ = out_tx.send(wrap_mux_frame(cid_owned.as_deref(), false, reply)).await;
+                });
+                vec![]
+            }
+
             WsTransferOp::Unknown => vec![],
         }
     }
@@ -1541,9 +1614,56 @@ mod tests {
         let rel = item["hubRelPath"].as_str().unwrap();
         assert_eq!(fs::read(hub_root.join(rel)).unwrap(), b"existing");
 
-        // Verify ontology & TransferManager classify both new ops as transfer messages
+        // Verify ontology & TransferManager classify all new ops as transfer messages
         assert!(TransferManager::is_transfer_message("file-open-request"));
         assert!(TransferManager::is_transfer_message("file-hub-push-remote-request"));
+        assert!(TransferManager::is_transfer_message("file-hub-delete-request"));
+
+        // Delete the pushed manifest item via WS and confirm disk file + manifest entry removed
+        let pushed_id = item["itemId"].as_str().unwrap().to_string();
+        assert!(hub_root.join(rel).exists());
+        let del_imm = tm.handle_ws_transfer_message(
+            "t1",
+            Some("c1"),
+            Some("main"),
+            "file-hub-delete-request",
+            &json!({ "requestId": "del-1", "itemId": pushed_id }),
+            &pty,
+            &media,
+            &tx,
+        );
+        assert!(del_imm.is_empty());
+        let del_frame = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+            .await
+            .expect("timeout")
+            .expect("frame");
+        let del_env: Value = serde_json::from_str(&del_frame.text).unwrap();
+        assert_eq!(del_env["payload"]["message"]["type"], "file-hub-delete-response");
+        assert_eq!(del_env["payload"]["message"]["payload"]["ok"], true);
+        assert!(!hub_root.join(rel).exists());
+
+        // Delete a raw share:* file directly from disk via WS
+        let raw_share_file = hub_root.join("share").join("loose.txt");
+        fs::create_dir_all(raw_share_file.parent().unwrap()).unwrap();
+        fs::write(&raw_share_file, b"loose").unwrap();
+        let _ = tm.handle_ws_transfer_message(
+            "t1",
+            Some("c1"),
+            Some("main"),
+            "file-hub-delete-request",
+            &json!({ "requestId": "del-2", "itemId": "share:loose.txt" }),
+            &pty,
+            &media,
+            &tx,
+        );
+        let del2_frame = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+            .await
+            .expect("timeout")
+            .expect("frame");
+        let del2_env: Value = serde_json::from_str(&del2_frame.text).unwrap();
+        assert_eq!(del2_env["payload"]["message"]["type"], "file-hub-delete-response");
+        assert_eq!(del2_env["payload"]["message"]["payload"]["ok"], true);
+        assert!(!raw_share_file.exists());
 
         let _ = fs::remove_dir_all(&tmp);
     }

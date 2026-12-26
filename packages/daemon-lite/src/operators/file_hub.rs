@@ -2926,16 +2926,13 @@ fn resolve_pull_destination(body: &FileHubPullBody, file_name: &str) -> PathBuf 
     dir.join(sanitize_file_name(file_name, "file"))
 }
 
-pub async fn handle_item_delete(
+async fn delete_item_core(
     rt: &PublicV1Runtime,
     item_id: &str,
-    q: FileHubItemQuery,
-) -> Response {
-    let local_only = parse_bool_flag(q.local_only.as_deref(), false);
-    let backend = match resolve_backend(rt, q.device.as_deref(), local_only).await {
-        Ok(b) => b,
-        Err((status, payload)) => return (status, Json(payload)).into_response(),
-    };
+    device: Option<&str>,
+    local_only: bool,
+) -> Result<(String, String), (StatusCode, Value)> {
+    let backend = resolve_backend(rt, device, local_only).await?;
 
     match backend {
         ResolvedFileHubBackend::Local {
@@ -2961,7 +2958,10 @@ pub async fn handle_item_delete(
                     )
                     .await;
                     let Some(found) = find_item(&merged, item_id).cloned() else {
-                        return json_error(StatusCode::NOT_FOUND, "not_found", "file hub item not found");
+                        return Err((
+                            StatusCode::NOT_FOUND,
+                            json!({ "ok": false, "code": "not_found", "message": "file hub item not found" }),
+                        ));
                     };
                     found
                 }
@@ -2975,7 +2975,10 @@ pub async fn handle_item_delete(
                 c.transitions
                     .transition(FileHubState::Active, FileHubOp::Delete, &facts)
             }) {
-                return json_error(StatusCode::INTERNAL_SERVER_ERROR, "transition_rejected", err);
+                return Err((
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    json!({ "ok": false, "code": "transition_rejected", "message": err }),
+                ));
             }
 
             if let Some(rel) = target.hub_rel_path.as_deref() {
@@ -2992,7 +2995,10 @@ pub async fn handle_item_delete(
             manifest.items.retain(|i| i.item_id != target.item_id);
             manifest.updated_at = now_iso();
             if let Err(err) = write_manifest_local(&root_dir, &manifest) {
-                return json_error(StatusCode::INTERNAL_SERVER_ERROR, "manifest_write_failed", err);
+                return Err((
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    json!({ "ok": false, "code": "manifest_write_failed", "message": err }),
+                ));
             }
             drop(_guard);
 
@@ -3006,12 +3012,7 @@ pub async fn handle_item_delete(
                 }),
             );
 
-            Json(json!({
-                "ok": true,
-                "removedId": target.item_id,
-                "fileName": target.file_name,
-            }))
-            .into_response()
+            Ok((target.item_id, target.file_name))
         }
         ResolvedFileHubBackend::RemotePeer { candidates, .. } => {
             let encoded: String = url::form_urlencoded::byte_serialize(item_id.as_bytes()).collect();
@@ -3027,15 +3028,64 @@ pub async fn handle_item_delete(
                         let status = StatusCode::from_u16(resp.status().as_u16())
                             .unwrap_or(StatusCode::BAD_GATEWAY);
                         let parsed = resp.json::<Value>().await.unwrap_or_else(|_| json!({}));
-                        return (status, Json(parsed)).into_response();
+                        if status.is_success() {
+                            let removed = parsed
+                                .get("removedId")
+                                .and_then(Value::as_str)
+                                .unwrap_or(item_id)
+                                .to_string();
+                            let name = parsed
+                                .get("fileName")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string();
+                            return Ok((removed, name));
+                        }
+                        return Err((status, parsed));
                     }
                     Err(e) => {
                         last_err = e.to_string();
                     }
                 }
             }
-            json_error(StatusCode::BAD_GATEWAY, "peer_unreachable", last_err)
+            Err((
+                StatusCode::BAD_GATEWAY,
+                json!({ "ok": false, "code": "peer_unreachable", "message": last_err }),
+            ))
         }
+    }
+}
+
+pub async fn delete_hub_item_for_ws(
+    rt: &PublicV1Runtime,
+    item_id: &str,
+    device: Option<&str>,
+) -> Result<(String, String), String> {
+    delete_item_core(rt, item_id, device, false)
+        .await
+        .map_err(|(_, payload)| {
+            payload
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("file hub delete failed")
+                .to_string()
+        })
+}
+
+pub async fn handle_item_delete(
+    rt: &PublicV1Runtime,
+    item_id: &str,
+    q: FileHubItemQuery,
+) -> Response {
+    let local_only = parse_bool_flag(q.local_only.as_deref(), false);
+    match delete_item_core(rt, item_id, q.device.as_deref(), local_only).await {
+        Ok((removed_id, file_name)) => Json(json!({
+            "ok": true,
+            "removedId": removed_id,
+            "fileName": file_name,
+        }))
+        .into_response(),
+        Err((status, payload)) => (status, Json(payload)).into_response(),
     }
 }
 

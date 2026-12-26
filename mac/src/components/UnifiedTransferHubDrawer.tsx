@@ -7,12 +7,16 @@ import {
   computeClipboardContentHash,
   createDefaultAccountFileHubConfig,
   filterFileHubItemsByAudience,
+  formatFileHubShortTime,
   parseAccountFileHubConfig,
   resolveFileHubShareDir,
   resolveTransferHubDelivery,
+  sortFileHubItems,
   type AccountFileHubConfig,
   type ClipboardHistoryItem,
   type FileHubItem,
+  type FileHubSortDirection,
+  type FileHubSortField,
   type FileHubStorageDeviceOption,
   type FileHubStorageKind,
   type Host,
@@ -153,7 +157,11 @@ const [remoteStorageDevices, setRemoteStorageDevices] = useState<FileHubStorageD
 const [selectedStorageId, setSelectedStorageId] = useState<string>('');
 const [dragOver, setDragOver] = useState(false);
 const [pendingUploadEntries, setPendingUploadEntries] = useState<Array<{ filePath?: string; browserFile?: File }>>([]);
-const [showAllAudience, setShowAllAudience] = useState(false);
+const [showAllAudience, setShowAllAudience] = useState(true);
+const [sortField, setSortField] = useState<FileHubSortField>('time');
+const [sortDirection, setSortDirection] = useState<FileHubSortDirection>('desc');
+const [editMode, setEditMode] = useState(false);
+const [selectedItemIds, setSelectedItemIds] = useState<ReadonlySet<string>>(() => new Set());
 const [loading, setLoading] = useState(false);
 const [busyItemId, setBusyItemId] = useState<string | null>(null);
 const [busyAction, setBusyAction] = useState<'download' | 'remove' | null>(null);
@@ -217,13 +225,37 @@ const hasConfiguredStorage = Boolean(
   || hubConfig.defaultStorageRoot,
 );
 const audienceKeys = useMemo(() => resolveLocalMacAudienceKeys(localDeviceName), [localDeviceName]);
-const visibleFileItems = useMemo(
-  () => filterFileHubItemsByAudience(
+const visibleFileItems = useMemo(() => {
+  const filtered = filterFileHubItemsByAudience(
     fileItems.map((item) => ({ ...item, targets: item.targetDevices })),
     audienceKeys,
     showAllAudience,
-  ),
-  [fileItems, audienceKeys, showAllAudience],
+  );
+  return sortFileHubItems(filtered, sortField, sortDirection);
+}, [fileItems, audienceKeys, showAllAudience, sortField, sortDirection]);
+const handleSortFieldClick = (nextField: FileHubSortField) => {
+  if (sortField === nextField) {
+    setSortDirection((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+  } else {
+    setSortField(nextField);
+    setSortDirection(nextField === 'time' ? 'desc' : 'asc');
+  }
+};
+const toggleSelectItem = (itemId: string) => {
+  setSelectedItemIds((prev) => {
+    const next = new Set(prev);
+    if (next.has(itemId)) {
+      next.delete(itemId);
+    } else {
+      next.add(itemId);
+    }
+    return next;
+  });
+};
+const allVisibleSelected = visibleFileItems.length > 0 && visibleFileItems.every((item) => selectedItemIds.has(item.itemId));
+const selectedVisibleItems = useMemo(
+  () => visibleFileItems.filter((item) => selectedItemIds.has(item.itemId)),
+  [visibleFileItems, selectedItemIds],
 );
 const tabCounts: Readonly<Record<TransferHubItemKind, number>> = {
     text: textEntries.length,
@@ -392,34 +424,53 @@ try {
   setBusyAction(null);
 }
 };
-const handleRemoveItem = async (item: FileHubItem) => {
-setBusyItemId(item.itemId);
+const handleRemoveItems = async (targets: readonly FileHubItem[]) => {
+if (targets.length === 0) return;
+setBusyItemId(targets.length === 1 ? targets[0].itemId : '__batch__');
 setBusyAction('remove');
 setErrorText(null);
 setStatusText(null);
+let removedCount = 0;
+const errors: string[] = [];
 try {
-  const res = await removeHubFileWithFallback({
-    fileHubApi,
-    fsApi,
-    runtimeRegistry,
-    hosts,
-    selectedStorageId,
-    hubConfig,
-    activeStorage,
-    item,
-  });
-  if ((!res.ok)) {
-    setErrorText(res.error ?? `移除失败：${item.fileName}`);
-    return;
+  for (const item of targets) {
+    const res = await removeHubFileWithFallback({
+      fileHubApi,
+      fsApi,
+      runtimeRegistry,
+      hosts,
+      selectedStorageId,
+      hubConfig,
+      activeStorage,
+      item,
+    });
+    if (res.ok) {
+      removedCount += 1;
+    } else {
+      errors.push(`${item.fileName}: ${res.error ?? '删除失败'}`);
+    }
   }
-  setStatusText(`已从中转站移除：${item.fileName}`);
-  await refreshAll();
+  if (removedCount > 0) {
+    setSelectedItemIds((prev) => {
+      const next = new Set(prev);
+      for (const target of targets) next.delete(target.itemId);
+      return next;
+    });
+    setStatusText(targets.length === 1 ? `已从中转站删除：${targets[0].fileName}` : `已从中转站删除 ${removedCount} 个文件`);
+    await refreshAll();
+  }
+  if (errors.length > 0) {
+    setErrorText(`部分删除失败：${errors.join('；')}`);
+  }
 } catch (err) {
   setErrorText(err instanceof Error ? err.message : String(err));
 } finally {
   setBusyItemId(null);
   setBusyAction(null);
 }
+};
+const handleRemoveItem = async (item: FileHubItem) => {
+  await handleRemoveItems([item]);
 };
 const handleRevealDownloaded = async () => (!lastDownloadedPath || !fileHubApi?.revealPath) ? undefined : (async () => {
   await fileHubApi.revealPath!(lastDownloadedPath);
@@ -664,17 +715,112 @@ return (!open) ? (null) : ((
               />
             ) : null}
 
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11, opacity: 0.8 }}>
-              <span>{showAllAudience ? `全部中转文件 (${visibleFileItems.length})` : `发给本机 / 全部 (${visibleFileItems.length}/${fileItems.length})`}</span>
-              <button
-                type="button"
-                data-testid="unified-transfer-hub-audience-toggle"
-                className="mac-secondary-button"
-                style={{ fontSize: 10, padding: '2px 7px', minHeight: 20 }}
-                onClick={() => setShowAllAudience((v) => !v)}
-              >
-                {showAllAudience ? '只看本机' : '全部'}
-              </button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11, gap: 6, flexWrap: 'wrap' }}>
+                <span style={{ opacity: 0.8 }}>
+                  {showAllAudience ? `中转站文件 (${visibleFileItems.length})` : `发给本机 (${visibleFileItems.length}/${fileItems.length})`}
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    data-testid="unified-transfer-hub-sort-time"
+                    className={sortField === 'time' ? 'mac-primary-button' : 'mac-secondary-button'}
+                    style={{ fontSize: 10, padding: '2px 7px', minHeight: 20, whiteSpace: 'nowrap' }}
+                    onClick={() => handleSortFieldClick('time')}
+                  >
+                    按时间
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="unified-transfer-hub-sort-name"
+                    className={sortField === 'name' ? 'mac-primary-button' : 'mac-secondary-button'}
+                    style={{ fontSize: 10, padding: '2px 7px', minHeight: 20, whiteSpace: 'nowrap' }}
+                    onClick={() => handleSortFieldClick('name')}
+                  >
+                    按名称
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="unified-transfer-hub-sort-dir"
+                    className="mac-secondary-button"
+                    style={{ fontSize: 10, padding: '2px 7px', minHeight: 20, whiteSpace: 'nowrap' }}
+                    onClick={() => setSortDirection((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
+                  >
+                    {sortDirection === 'desc' ? '↓ 倒序' : '↑ 正序'}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="unified-transfer-hub-audience-toggle"
+                    className={showAllAudience ? 'mac-secondary-button' : 'mac-primary-button'}
+                    style={{ fontSize: 10, padding: '2px 7px', minHeight: 20, whiteSpace: 'nowrap' }}
+                    onClick={() => setShowAllAudience((v) => !v)}
+                  >
+                    {showAllAudience ? '只看本机' : '全部'}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="unified-transfer-hub-edit-btn"
+                    className={editMode ? 'mac-primary-button' : 'mac-secondary-button'}
+                    style={{ fontSize: 10, padding: '2px 7px', minHeight: 20, whiteSpace: 'nowrap' }}
+                    onClick={() => {
+                      setEditMode((prev) => {
+                        if (prev) setSelectedItemIds(new Set());
+                        return !prev;
+                      });
+                    }}
+                  >
+                    {editMode ? '完成' : '编辑'}
+                  </button>
+                </div>
+              </div>
+              {editMode ? (
+                <div
+                  data-testid="unified-transfer-hub-edit-bar"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 6,
+                    padding: '6px 8px',
+                    borderRadius: 8,
+                    background: 'rgba(239,68,68,0.1)',
+                    border: '1px solid rgba(239,68,68,0.32)',
+                  }}
+                >
+                  <button
+                    type="button"
+                    data-testid="unified-transfer-hub-select-all"
+                    className="mac-secondary-button"
+                    style={{ fontSize: 11, padding: '2px 8px', minHeight: 22, whiteSpace: 'nowrap' }}
+                    onClick={() => {
+                      if (allVisibleSelected) {
+                        setSelectedItemIds(new Set());
+                      } else {
+                        setSelectedItemIds(new Set(visibleFileItems.map((item) => item.itemId)));
+                      }
+                    }}
+                  >
+                    {allVisibleSelected ? '取消全选' : '全选'}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="unified-transfer-hub-delete-selected"
+                    className="mac-primary-button"
+                    disabled={selectedVisibleItems.length === 0 || busyItemId !== null}
+                    style={{
+                      fontSize: 11,
+                      padding: '2px 10px',
+                      minHeight: 22,
+                      whiteSpace: 'nowrap',
+                      background: selectedVisibleItems.length > 0 ? '#dc2626' : undefined,
+                      borderColor: selectedVisibleItems.length > 0 ? '#ef4444' : undefined,
+                    }}
+                    onClick={() => void handleRemoveItems(selectedVisibleItems)}
+                  >
+                    {busyItemId === '__batch__' ? '删除中...' : `删除所选 (${selectedVisibleItems.length})`}
+                  </button>
+                </div>
+              ) : null}
             </div>
           </div>
         )}
@@ -815,64 +961,92 @@ return (!open) ? (null) : ((
                   sourceDevice: item.sourceDevice,
                 };
                 const deliveryRule = resolveTransferHubDelivery('file');
+                const selected = selectedItemIds.has(item.itemId);
+                const shortTime = formatFileHubShortTime(item.createdAt);
+                const targetLabel = item.targetDevices.length === 0 || item.targetDevices.includes('*') || item.targetDevices.includes('all')
+                  ? '全部'
+                  : item.targetDevices.join(',');
                 return (
                   <div
                     key={item.itemId}
-                    draggable
+                    draggable={!editMode}
                     data-testid={`unified-transfer-hub-item-${item.itemId}`}
                     onDragStart={(e) => setTransferDragData(e, payload, item.fileName)}
-                    onClick={() => void handleDownloadToLocal(item, true)}
+                    onClick={() => {
+                      if (editMode) {
+                        toggleSelectItem(item.itemId);
+                        return;
+                      }
+                      void handleDownloadToLocal(item, true);
+                    }}
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
                       gap: 6,
                       padding: '8px 10px',
                       borderRadius: 8,
-                      border: '1px solid rgba(255,255,255,0.12)',
-                      background: 'rgba(255,255,255,0.04)',
+                      border: selected ? '1px solid rgba(239,68,68,0.5)' : '1px solid rgba(255,255,255,0.12)',
+                      background: selected ? 'rgba(239,68,68,0.12)' : 'rgba(255,255,255,0.04)',
                       cursor: 'pointer',
                     }}
                   >
-                    <div style={{ fontSize: 12, fontWeight: 500, wordBreak: 'break-all' }}>{item.fileName}</div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      {editMode ? (
+                        <input
+                          type="checkbox"
+                          checked={selected}
+                          data-testid={`unified-transfer-hub-select-${item.itemId}`}
+                          aria-label={`选择 ${item.fileName}`}
+                          onChange={() => toggleSelectItem(item.itemId)}
+                          onClick={(e) => e.stopPropagation()}
+                          style={{ width: 14, height: 14, flexShrink: 0, cursor: 'pointer' }}
+                        />
+                      ) : null}
+                      <div style={{ fontSize: 12, fontWeight: 500, wordBreak: 'break-all', flex: 1 }}>{item.fileName}</div>
+                    </div>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                       <span style={{ fontSize: 10, opacity: 0.62, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {formatBytes(item.bytes)} · {item.sourceDevice}
+                        {`${formatBytes(item.bytes)} · ${item.sourceDevice}${shortTime ? ` · ${shortTime}` : ''} · → ${targetLabel}`}
                       </span>
                     </div>
                     <div
                       style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap' }}
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <button
-                        type="button"
-                        data-testid={`unified-transfer-hub-download-${item.itemId}`}
-                        className="mac-secondary-button"
-                        style={{ fontSize: 11, padding: '3px 8px', whiteSpace: 'nowrap' }}
-                        disabled={busyItemId === item.itemId}
-                        onClick={() => void handleDownloadToLocal(item, true)}
-                      >
-                        {busyItemId === item.itemId && busyAction === 'download' ? '下载中...' : '下载并打开'}
-                      </button>
-                      <button
-                        type="button"
-                        data-testid={`unified-transfer-hub-deliver-${item.itemId}`}
-                        className="mac-primary-button"
-                        style={{ fontSize: 11, padding: '3px 8px', whiteSpace: 'nowrap' }}
-                        title={deliveryRule.actionLabel}
-                        aria-label={deliveryRule.actionLabel}
-                        onClick={() => handleDeliver(payload, item)}
-                      >
-                        投到当前 APP
-                      </button>
+                      {!editMode ? (
+                        <>
+                          <button
+                            type="button"
+                            data-testid={`unified-transfer-hub-download-${item.itemId}`}
+                            className="mac-secondary-button"
+                            style={{ fontSize: 11, padding: '3px 8px', whiteSpace: 'nowrap' }}
+                            disabled={busyItemId === item.itemId}
+                            onClick={() => void handleDownloadToLocal(item, true)}
+                          >
+                            {busyItemId === item.itemId && busyAction === 'download' ? '下载中...' : '下载并打开'}
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`unified-transfer-hub-deliver-${item.itemId}`}
+                            className="mac-primary-button"
+                            style={{ fontSize: 11, padding: '3px 8px', whiteSpace: 'nowrap' }}
+                            title={deliveryRule.actionLabel}
+                            aria-label={deliveryRule.actionLabel}
+                            onClick={() => handleDeliver(payload, item)}
+                          >
+                            投到当前 APP
+                          </button>
+                        </>
+                      ) : null}
                       <button
                         type="button"
                         data-testid={`unified-transfer-hub-remove-${item.itemId}`}
                         className="mac-secondary-button"
                         style={{ fontSize: 11, padding: '3px 8px', whiteSpace: 'nowrap' }}
-                        disabled={busyItemId === item.itemId}
+                        disabled={busyItemId === item.itemId || busyItemId === '__batch__'}
                         onClick={() => void handleRemoveItem(item)}
                       >
-                        {busyItemId === item.itemId && busyAction === 'remove' ? '移除中...' : '移除'}
+                        {busyItemId === item.itemId && busyAction === 'remove' ? '删除中...' : '删除'}
                       </button>
                     </div>
                   </div>
