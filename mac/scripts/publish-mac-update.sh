@@ -13,11 +13,29 @@ PUBLISH_RELAY="${ZTERM_PUBLISH_RELAY:-true}"
 cd "$MAC_DIR"
 BUILD_NUM=$(node -e '
 const fs = require("fs");
+const path = require("path");
+const updatesDir = process.argv[1];
 const pkg = JSON.parse(fs.readFileSync("./package.json", "utf8"));
-pkg.ztermBuildNumber = (Number(pkg.ztermBuildNumber) || 1) + 1;
+const pkgBuild = Number(pkg.ztermBuildNumber) || 1;
+let maxDirBuild = 0;
+if (updatesDir && fs.existsSync(updatesDir)) {
+  for (const name of fs.readdirSync(updatesDir)) {
+    const m = /^zterm-mac-\d+\.\d+\.\d+\.(\d+)-arm64\.tar\.gz$/.exec(name);
+    if (m) maxDirBuild = Math.max(maxDirBuild, Number(m[1]));
+  }
+  const latestPath = path.join(updatesDir, "mac-latest.json");
+  if (fs.existsSync(latestPath)) {
+    try {
+      const latest = JSON.parse(fs.readFileSync(latestPath, "utf8"));
+      const m = /^\d+\.\d+\.\d+\.(\d+)$/.exec(String(latest.versionName || ""));
+      if (m) maxDirBuild = Math.max(maxDirBuild, Number(m[1]));
+    } catch {}
+  }
+}
+pkg.ztermBuildNumber = Math.max(pkgBuild, maxDirBuild) + 1;
 fs.writeFileSync("./package.json", JSON.stringify(pkg, null, 2) + "\n");
 process.stdout.write(String(pkg.ztermBuildNumber));
-')
+' "$UPDATES_DIR")
 VERSION=$(node -p "JSON.parse(require('fs').readFileSync('./package.json','utf8')).version")
 VERSION_NAME="${VERSION}.${BUILD_NUM}"
 VERSION_CODE=$((1100000000 + BUILD_NUM * 10))
