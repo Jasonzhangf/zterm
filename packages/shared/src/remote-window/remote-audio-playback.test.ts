@@ -24,8 +24,10 @@ import {
 describe('remote-audio-playback & virtual-display-size', () => {
   it('computes start/stop/none audio commands via RemoteAudioStreamPolicy', () => {
     expect(resolveRemoteAudioCommand({ streaming: false, desiredEnabled: true, active: false })).toBe('none');
+    expect(resolveRemoteAudioCommand({ streaming: false, desiredEnabled: true, active: true })).toBe('stop');
     expect(resolveRemoteAudioCommand({ streaming: true, desiredEnabled: true, active: false })).toBe('start');
     expect(resolveRemoteAudioCommand({ streaming: true, desiredEnabled: true, active: true })).toBe('none');
+    expect(resolveRemoteAudioCommand({ streaming: true, desiredEnabled: true, active: true, routeChanged: true })).toBe('start');
     expect(resolveRemoteAudioCommand({ streaming: true, desiredEnabled: false, active: true })).toBe('stop');
     expect(resolveRemoteAudioCommand({ streaming: true, desiredEnabled: false, active: false })).toBe('none');
   });

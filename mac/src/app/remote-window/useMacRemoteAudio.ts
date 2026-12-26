@@ -3,8 +3,11 @@ import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import {
   bindRemoteAudioElement,
   readAutoRemoteAudioEnabled,
+  readRemoteAudioRouteMode,
   resolveRemoteAudioCommand,
   subscribeAutoRemoteAudioEnabled,
+  subscribeRemoteAudioRouteMode,
+  type RemoteAudioRouteMode,
 } from '@zterm/shared';
 import type { MacRemoteWindowTransportPort } from './MacRemoteWindowClient';
 import type { MacVirtualMicController, MacVirtualMicSnapshot } from './MacVirtualMicController';
@@ -31,19 +34,27 @@ export function useMacRemoteAudio({
   micRef,
 }: UseMacRemoteAudioOptions) {
   const [autoRemoteAudio, setAutoRemoteAudio] = useState<boolean>(() => readAutoRemoteAudioEnabled());
+  const [routeMode, setRouteMode] = useState<RemoteAudioRouteMode>(() => readRemoteAudioRouteMode());
   const autoRemoteAudioRef = useRef<boolean>(autoRemoteAudio);
   autoRemoteAudioRef.current = autoRemoteAudio;
+  const routeModeRef = useRef<RemoteAudioRouteMode>(routeMode);
+  routeModeRef.current = routeMode;
   const [remoteAudioActive, setRemoteAudioActive] = useState<boolean>(false);
+  const lastSentRouteModeRef = useRef<RemoteAudioRouteMode | null>(null);
   const autoMicTriggeredRef = useRef(false);
 
   useEffect(() => subscribeAutoRemoteAudioEnabled(setAutoRemoteAudio), []);
+  useEffect(() => subscribeRemoteAudioRouteMode(setRouteMode), []);
 
   useEffect(() => {
-    if ((!open || !streaming || !transport)) autoMicTriggeredRef.current = false;
+    if (!open || !streaming || !transport) {
+      autoMicTriggeredRef.current = false;
+      lastSentRouteModeRef.current = null;
+    }
   }, [open, streaming, transport]);
 
   useEffect(() => {
-    if ((!autoVirtualMic)) autoMicTriggeredRef.current = false;
+    if (!autoVirtualMic) autoMicTriggeredRef.current = false;
   }, [autoVirtualMic]);
 
   useEffect(() => (!open || !transport) ? (() => {
@@ -52,15 +63,16 @@ export function useMacRemoteAudio({
   })() : (() => {
     const unsub = transport.onServerMessage?.((msg) => {
       const typed = msg as { type?: string; payload?: { active?: boolean } };
-      if ((typed.type === 'remote-audio-state')) {
-        const isActive = Boolean(typed.payload?.active);
-        const allowed = autoRemoteAudioRef.current && readAutoRemoteAudioEnabled();
-        if ((isActive && !allowed)) {
-          setRemoteAudioActive(false);
-          transport.sendRawJson({ type: 'remote-audio-stop' });
-        } else {
-          setRemoteAudioActive(isActive);
-        }
+      if (typed.type !== 'remote-audio-state') return;
+      const isActive = Boolean(typed.payload?.active);
+      const allowed = autoRemoteAudioRef.current
+        && readAutoRemoteAudioEnabled()
+        && routeModeRef.current !== 'host-only';
+      if (isActive && !allowed) {
+        setRemoteAudioActive(false);
+        transport.sendRawJson({ type: 'remote-audio-stop', payload: { routeMode: routeModeRef.current } });
+      } else {
+        setRemoteAudioActive(isActive);
       }
     });
     return () => {
@@ -70,30 +82,48 @@ export function useMacRemoteAudio({
 
   useEffect(() => {
     const el = audioElRef?.current ?? null;
-    const enabled = Boolean(open && streaming && autoRemoteAudio);
+    const enabled = Boolean(open && streaming && autoRemoteAudio && routeMode !== 'host-only');
     return bindRemoteAudioElement(el, enabled ? (audioTrack ?? null) : null, enabled);
-  }, [audioElRef, audioTrack, autoRemoteAudio, open, streaming]);
+  }, [audioElRef, audioTrack, autoRemoteAudio, open, routeMode, streaming]);
 
-  useEffect(() => (!open || !transport || !streaming) ? undefined : (() => {
-    if ((autoVirtualMic && !autoMicTriggeredRef.current)) {
+  useEffect(() => {
+    if (!open || !transport || !streaming) return;
+    if (autoVirtualMic && !autoMicTriggeredRef.current) {
       autoMicTriggeredRef.current = true;
-      if ((!micSnapshot.active && !micSnapshot.pending)) void micRef.current?.start();
+      if (!micSnapshot.active && !micSnapshot.pending) void micRef.current?.start();
     }
+    const desiredEnabled = autoRemoteAudio && routeMode !== 'host-only';
+    const routeChanged = lastSentRouteModeRef.current !== null && lastSentRouteModeRef.current !== routeMode;
     const cmd = resolveRemoteAudioCommand({
-      streaming: open && streaming,
-      desiredEnabled: autoRemoteAudio,
+      streaming: true,
+      desiredEnabled,
       active: remoteAudioActive,
+      routeChanged,
     });
-    ((!autoRemoteAudio) ? (() => {
-      transport.sendRawJson({ type: 'remote-audio-stop' });
-    })() : (cmd === 'start') ? (() => {
-      transport.sendRawJson({ type: 'remote-audio-start' });
-    })() : (() => { if ((cmd === 'stop')) transport.sendRawJson({ type: 'remote-audio-stop' }); })());
-  })(), [autoRemoteAudio, autoVirtualMic, micRef, open, remoteAudioActive, streaming, transport]);
+    if (cmd === 'start') {
+      lastSentRouteModeRef.current = routeMode;
+      transport.sendRawJson({
+        type: 'remote-audio-start',
+        payload: { routeMode, muteHost: routeMode === 'remote-mute-host' },
+      });
+      return;
+    }
+    if (cmd === 'stop') {
+      lastSentRouteModeRef.current = routeMode;
+      transport.sendRawJson({ type: 'remote-audio-stop', payload: { routeMode } });
+      return;
+    }
+    if (!desiredEnabled && lastSentRouteModeRef.current !== routeMode) {
+      lastSentRouteModeRef.current = routeMode;
+      transport.sendRawJson({ type: 'remote-audio-stop', payload: { routeMode } });
+    }
+  }, [autoRemoteAudio, autoVirtualMic, micRef, micSnapshot.active, micSnapshot.pending, open, remoteAudioActive, routeMode, streaming, transport]);
 
   return {
     autoRemoteAudio,
     setAutoRemoteAudio,
+    routeMode,
+    setRouteMode,
     remoteAudioActive,
     setRemoteAudioActive,
   };

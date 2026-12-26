@@ -18,11 +18,11 @@ use zterm_network::{
     NON_LAN_MAX_REPLAY_IDR_BYTES,
 };
 use bytes::Bytes;
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::{mpsc, Mutex, Notify};
 use webrtc::api::interceptor_registry::register_default_interceptors;
 use webrtc::api::media_engine::{MediaEngine, MIME_TYPE_H264};
 use webrtc::api::setting_engine::SettingEngine;
@@ -412,10 +412,56 @@ fn wait_for_swapped_slot_or_close(
     }
 }
 
+struct DropOldestAudioQueue {
+    cap: usize,
+    buf: StdMutex<VecDeque<EncodedOpusPacket>>,
+    notify: Notify,
+}
+
+impl DropOldestAudioQueue {
+    fn new(cap: usize) -> Self {
+        Self {
+            cap: cap.max(1),
+            buf: StdMutex::new(VecDeque::with_capacity(cap.max(1))),
+            notify: Notify::new(),
+        }
+    }
+
+    fn push(&self, packet: EncodedOpusPacket) -> bool {
+        let Ok(mut guard) = self.buf.lock() else {
+            return false;
+        };
+        let mut evicted = 0usize;
+        while guard.len() >= self.cap {
+            guard.pop_front();
+            evicted += 1;
+        }
+        guard.push_back(packet);
+        drop(guard);
+        if evicted > 0 {
+            tracing::trace!(evicted, "audio RTP queue full; evicted oldest opus frame(s)");
+        }
+        self.notify.notify_one();
+        true
+    }
+
+    fn pop(&self) -> Option<EncodedOpusPacket> {
+        self.buf.lock().ok()?.pop_front()
+    }
+
+    fn notified(&self) -> tokio::sync::futures::Notified<'_> {
+        self.notify.notified()
+    }
+
+    fn close_waiters(&self) {
+        self.notify.notify_waiters();
+    }
+}
+
 pub struct WebRtcStreamSession {
     pc: Arc<RTCPeerConnection>,
     audio_dc: Arc<RTCDataChannel>,
-    audio_rtp_tx: mpsc::Sender<EncodedOpusPacket>,
+    audio_rtp_queue: Arc<DropOldestAudioQueue>,
     audio_negotiated: Arc<AtomicBool>,
     audio_high_loss: Arc<AtomicBool>,
     capture: Mutex<Option<Arc<CaptureVtSession>>>,
@@ -508,7 +554,7 @@ impl WebRtcStreamSession {
             Arc::clone(&selected_pair_label),
         )
         .await?;
-        let (audio_rtp_tx, _audio_rtp_rx) = mpsc::channel::<EncodedOpusPacket>(1);
+        let audio_rtp_queue = Arc::new(DropOldestAudioQueue::new(1));
         let audio_negotiated = Arc::new(AtomicBool::new(false));
         let audio_high_loss = Arc::new(AtomicBool::new(false));
 
@@ -606,7 +652,7 @@ impl WebRtcStreamSession {
         let session = Arc::new(Self {
             pc,
             audio_dc,
-            audio_rtp_tx,
+            audio_rtp_queue,
             audio_negotiated,
             audio_high_loss,
             capture: Mutex::new(None),
@@ -893,26 +939,36 @@ impl WebRtcStreamSession {
                 }
             }
         });
-        let (audio_rtp_tx, mut audio_rtp_rx) = mpsc::channel::<EncodedOpusPacket>(AUDIO_RTP_QUEUE_CAPACITY);
+        let audio_rtp_queue = Arc::new(DropOldestAudioQueue::new(AUDIO_RTP_QUEUE_CAPACITY));
+        let audio_queue_for_pump = Arc::clone(&audio_rtp_queue);
         let audio_track_for_pump = Arc::clone(&audio_track);
         let closed_for_audio_rtp = Arc::clone(&is_closed);
         let audio_negotiated_for_pump = Arc::clone(&audio_negotiated);
         tokio::spawn(async move {
-            while let Some(pkt) = audio_rtp_rx.recv().await {
+            loop {
                 if closed_for_audio_rtp.load(Ordering::Acquire) {
                     break;
                 }
-                if !audio_negotiated_for_pump.load(Ordering::Acquire) {
-                    continue;
+                while let Some(pkt) = audio_queue_for_pump.pop() {
+                    if closed_for_audio_rtp.load(Ordering::Acquire) {
+                        return;
+                    }
+                    if !audio_negotiated_for_pump.load(Ordering::Acquire) {
+                        continue;
+                    }
+                    let sample = Sample {
+                        data: pkt.payload,
+                        duration: pkt.duration,
+                        ..Default::default()
+                    };
+                    if let Err(error) = audio_track_for_pump.write_sample(&sample).await {
+                        tracing::debug!(%error, "audio RTP write_sample failed");
+                    }
                 }
-                let sample = Sample {
-                    data: pkt.payload,
-                    duration: pkt.duration,
-                    ..Default::default()
-                };
-                if let Err(error) = audio_track_for_pump.write_sample(&sample).await {
-                    tracing::debug!(%error, "audio RTP write_sample failed");
+                if closed_for_audio_rtp.load(Ordering::Acquire) {
+                    break;
                 }
+                audio_queue_for_pump.notified().await;
             }
         });
 
@@ -1601,7 +1657,7 @@ impl WebRtcStreamSession {
         let session = Arc::new(Self {
             pc,
             audio_dc,
-            audio_rtp_tx,
+            audio_rtp_queue,
             audio_negotiated,
             audio_high_loss,
             capture: Mutex::new(shared_capture.or(owned_capture)),
@@ -2083,23 +2139,17 @@ impl WebRtcStreamSession {
     }
 
     /// Enqueues a pre-encoded stereo Opus packet for RTP delivery without blocking.
-    /// Drops stale packets when the bounded queue is full to preserve low latency.
+    /// Evicts oldest queued frames when full so newest audio always survives.
     pub fn send_audio_opus_rtp(&self, packet: EncodedOpusPacket) -> bool {
         if !self.is_audio_rtp_ready() {
             return false;
         }
-        match self.audio_rtp_tx.try_send(packet) {
-            Ok(()) => true,
-            Err(mpsc::error::TrySendError::Full(_)) => {
-                tracing::trace!("audio RTP send queue full; dropping stale opus frame");
-                true
-            }
-            Err(mpsc::error::TrySendError::Closed(_)) => false,
-        }
+        self.audio_rtp_queue.push(packet)
     }
 
     pub async fn close(&self) {
         self.is_closed.store(true, Ordering::Release);
+        self.audio_rtp_queue.close_waiters();
         {
             let _guard = self.slot_swap.0.lock();
             self.slot_swap.1.notify_all();
@@ -2139,8 +2189,9 @@ fn enable_windows_high_res_timer() {
 #[cfg(test)]
 mod pause_tests {
     use super::{
-        parse_virtual_mic_pcm_frame, sdp_accepts_remote_audio, AtomicBool, Bytes,
-        AUDIO_FRAME_HEADER_BYTES, VIRTUAL_MIC_FRAME_MAGIC,
+        parse_virtual_mic_pcm_frame, sdp_accepts_remote_audio, AtomicBool, AudioOpusProfileKey,
+        Bytes, DropOldestAudioQueue, Duration, EncodedOpusPacket, AUDIO_FRAME_HEADER_BYTES,
+        AUDIO_RTP_QUEUE_CAPACITY, VIRTUAL_MIC_FRAME_MAGIC,
     };
     use std::sync::atomic::Ordering;
 
@@ -2195,6 +2246,24 @@ mod pause_tests {
         assert!(!sdp_accepts_remote_audio(sendonly_peer));
         let no_audio = "v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 102\r\na=recvonly\r\n";
         assert!(!sdp_accepts_remote_audio(no_audio));
+    }
+
+    #[test]
+    fn drop_oldest_audio_queue_evicts_stale_head_and_keeps_newest_frames() {
+        let queue = DropOldestAudioQueue::new(AUDIO_RTP_QUEUE_CAPACITY);
+        for i in 0u8..20 {
+            assert!(queue.push(EncodedOpusPacket {
+                payload: Bytes::from(vec![i]),
+                duration: Duration::from_millis(10),
+                profile_key: AudioOpusProfileKey::LanLowDelay,
+            }));
+        }
+        let mut drained = Vec::new();
+        while let Some(pkt) = queue.pop() {
+            drained.push(pkt.payload[0]);
+        }
+        let expected: Vec<u8> = (4..20).collect();
+        assert_eq!(drained, expected);
     }
 
     #[test]
