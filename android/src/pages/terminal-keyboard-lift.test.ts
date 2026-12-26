@@ -228,4 +228,16 @@ describe("terminal-keyboard-lift", () => {
       landscape: false,
     })).toBe(0);
   });
+
+  it("allows up to 48% keyboard lift on unfolded foldable viewports (>= 600px tall)", () => {
+    vi.stubGlobal("window", {
+      innerWidth: 780,
+      innerHeight: 740,
+      devicePixelRatio: 1,
+      document: { documentElement: { clientWidth: 780, clientHeight: 740 } },
+      visualViewport: { width: 780, height: 740, offsetTop: 0 },
+    });
+    expect(resolveKeyboardLiftPx(330, 740, false)).toBe(330);
+    expect(resolveKeyboardLiftPx(400, 740, false)).toBe(Math.round(740 * 0.48));
+  });
 });

@@ -160,4 +160,122 @@ describe('workspace multi-pane pinch fullscreen transition', () => {
     expect(onSetWorkspacePaneZoomed).toHaveBeenCalledTimes(1);
     expect(onSetWorkspacePaneZoomed).toHaveBeenCalledWith(false);
   });
+
+  it('keeps single-window pinch-out zooming video and reveals top add bar on pinch-in at base scale', async () => {
+    const target = makeTarget('app-pinch-single');
+    const mediaStream = { id: 'media-stream-pinch-single' } as MediaStream;
+    const requestTargets = vi.fn(async () => ({ requestId: 'rw-pinch-single', targets: [target] }));
+    const startStream = vi.fn(async (_sid: string, _t: RemoteWindowStreamTargetManifest, streamId: string) => ({
+      streamId,
+      mediaStream,
+    }));
+    const onRevealWorkspaceAddBar = vi.fn();
+
+    render(
+      <WorkspaceControlsProvider blocked={false} onLayout={vi.fn()}>
+        <RemoteWindowOverlay
+          workspacePane
+          workspaceSplit={false}
+          workspaceQuad={false}
+          workspaceFocused
+          workspaceSlotId="book/pinch-single"
+          onRevealWorkspaceAddBar={onRevealWorkspaceAddBar}
+          activeSessionId="session-pinch-single"
+          pendingStreamLaunchIntent={{ nonce: 1, sessionId: 'session-pinch-single', target }}
+          requestTargets={requestTargets}
+          startStream={startStream}
+        />
+      </WorkspaceControlsProvider>,
+    );
+
+    await screen.findByTestId('remote-window-video');
+    const surface = screen.getByTestId('remote-window-video-surface');
+    const zoomLayer = screen.getByTestId('remote-window-zoom-layer');
+    mockSurfaceRect(surface);
+    await flushSurfaceFrames();
+
+    // Pinch-out in single-window mode zooms video locally without revealing add bar.
+    fireEvent.pointerDown(surface, { pointerId: 11, pointerType: 'touch', clientX: 100, clientY: 100, button: 0, buttons: 1 });
+    fireEvent.pointerDown(surface, { pointerId: 12, pointerType: 'touch', clientX: 200, clientY: 100, button: 0, buttons: 1 });
+    fireEvent.pointerMove(surface, { pointerId: 11, pointerType: 'touch', clientX: 60, clientY: 100, button: 0, buttons: 1 });
+    fireEvent.pointerMove(surface, { pointerId: 12, pointerType: 'touch', clientX: 260, clientY: 100, button: 0, buttons: 1 });
+    fireEvent.pointerUp(surface, { pointerId: 11, pointerType: 'touch', clientX: 60, clientY: 100, button: 0, buttons: 0 });
+    fireEvent.pointerUp(surface, { pointerId: 12, pointerType: 'touch', clientX: 260, clientY: 100, button: 0, buttons: 0 });
+
+    await waitFor(() => {
+      expect(readScale(zoomLayer)).toBeGreaterThan(1.3);
+    });
+    expect(onRevealWorkspaceAddBar).not.toHaveBeenCalled();
+
+    // Pinch-in back to 1.0x unzooms cleanly without revealing add bar in the same stroke.
+    fireEvent.pointerDown(surface, { pointerId: 13, pointerType: 'touch', clientX: 60, clientY: 100, button: 0, buttons: 1 });
+    fireEvent.pointerDown(surface, { pointerId: 14, pointerType: 'touch', clientX: 260, clientY: 100, button: 0, buttons: 1 });
+    fireEvent.pointerMove(surface, { pointerId: 13, pointerType: 'touch', clientX: 140, clientY: 100, button: 0, buttons: 1 });
+    fireEvent.pointerMove(surface, { pointerId: 14, pointerType: 'touch', clientX: 180, clientY: 100, button: 0, buttons: 1 });
+    fireEvent.pointerUp(surface, { pointerId: 13, pointerType: 'touch', clientX: 140, clientY: 100, button: 0, buttons: 0 });
+    fireEvent.pointerUp(surface, { pointerId: 14, pointerType: 'touch', clientX: 180, clientY: 100, button: 0, buttons: 0 });
+
+    await waitFor(() => {
+      expect(readScale(zoomLayer)).toBe(1);
+    });
+    expect(onRevealWorkspaceAddBar).not.toHaveBeenCalled();
+
+    // Next pinch-in at 1.0x reveals the top add bar.
+    fireEvent.pointerDown(surface, { pointerId: 15, pointerType: 'touch', clientX: 100, clientY: 100, button: 0, buttons: 1 });
+    fireEvent.pointerDown(surface, { pointerId: 16, pointerType: 'touch', clientX: 200, clientY: 100, button: 0, buttons: 1 });
+    fireEvent.pointerMove(surface, { pointerId: 15, pointerType: 'touch', clientX: 120, clientY: 100, button: 0, buttons: 1 });
+    fireEvent.pointerMove(surface, { pointerId: 16, pointerType: 'touch', clientX: 180, clientY: 100, button: 0, buttons: 1 });
+    fireEvent.pointerUp(surface, { pointerId: 15, pointerType: 'touch', clientX: 120, clientY: 100, button: 0, buttons: 0 });
+    fireEvent.pointerUp(surface, { pointerId: 16, pointerType: 'touch', clientX: 180, clientY: 100, button: 0, buttons: 0 });
+    await flushSurfaceFrames();
+
+    expect(onRevealWorkspaceAddBar).toHaveBeenCalledTimes(1);
+  });
+
+  it('reveals top add bar on pinch-in in multi-pane non-zoomed mode', async () => {
+    const target = makeTarget('app-pinch-multi-add');
+    const mediaStream = { id: 'media-stream-pinch-multi-add' } as MediaStream;
+    const requestTargets = vi.fn(async () => ({ requestId: 'rw-pinch-multi-add', targets: [target] }));
+    const startStream = vi.fn(async (_sid: string, _t: RemoteWindowStreamTargetManifest, streamId: string) => ({
+      streamId,
+      mediaStream,
+    }));
+    const onSetWorkspacePaneZoomed = vi.fn();
+    const onRevealWorkspaceAddBar = vi.fn();
+
+    render(
+      <WorkspaceControlsProvider blocked={false} onLayout={vi.fn()}>
+        <RemoteWindowOverlay
+          workspacePane
+          workspaceSplit
+          workspaceQuad
+          workspaceFocused
+          workspaceSlotId="book/pinch-multi-add"
+          workspacePaneZoomed={false}
+          onSetWorkspacePaneZoomed={onSetWorkspacePaneZoomed}
+          onRevealWorkspaceAddBar={onRevealWorkspaceAddBar}
+          activeSessionId="session-pinch-multi-add"
+          pendingStreamLaunchIntent={{ nonce: 1, sessionId: 'session-pinch-multi-add', target }}
+          requestTargets={requestTargets}
+          startStream={startStream}
+        />
+      </WorkspaceControlsProvider>,
+    );
+
+    await screen.findByTestId('remote-window-video');
+    const surface = screen.getByTestId('remote-window-video-surface');
+    mockSurfaceRect(surface);
+    await flushSurfaceFrames();
+
+    fireEvent.pointerDown(surface, { pointerId: 21, pointerType: 'touch', clientX: 100, clientY: 100, button: 0, buttons: 1 });
+    fireEvent.pointerDown(surface, { pointerId: 22, pointerType: 'touch', clientX: 200, clientY: 100, button: 0, buttons: 1 });
+    fireEvent.pointerMove(surface, { pointerId: 21, pointerType: 'touch', clientX: 120, clientY: 100, button: 0, buttons: 1 });
+    fireEvent.pointerMove(surface, { pointerId: 22, pointerType: 'touch', clientX: 180, clientY: 100, button: 0, buttons: 1 });
+    fireEvent.pointerUp(surface, { pointerId: 21, pointerType: 'touch', clientX: 120, clientY: 100, button: 0, buttons: 0 });
+    fireEvent.pointerUp(surface, { pointerId: 22, pointerType: 'touch', clientX: 180, clientY: 100, button: 0, buttons: 0 });
+    await flushSurfaceFrames();
+
+    expect(onRevealWorkspaceAddBar).toHaveBeenCalledTimes(1);
+    expect(onSetWorkspacePaneZoomed).not.toHaveBeenCalled();
+  });
 });

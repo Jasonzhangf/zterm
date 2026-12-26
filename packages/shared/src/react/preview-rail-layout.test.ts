@@ -76,6 +76,37 @@ describe('projectProportionalPreviewRail', () => {
     expect(rightMode.mainRect.left).toBeGreaterThan(rightMode.railRect.width);
   });
 
+  it('reserves bottom dock clearance on vertical rails so addButtonRect sits above bottom corner controls', () => {
+    const slots = ['a', 'b', 'c', 'd', 'e', 'f'].map((id, idx) => ({
+      id,
+      isActive: idx === 0,
+      sourceAspect: 0.9,
+    }));
+    const leftMode = projectProportionalPreviewRail({
+      mode: 'left',
+      stageWidth: 800,
+      stageHeight: 600,
+      slots,
+      showAddButton: true,
+    });
+    expect(leftMode.scrollable).toBe(true);
+    expect(leftMode.addButtonRect).not.toBeNull();
+    const maxScroll = leftMode.trackHeight - leftMode.railRect.height;
+    const scrolledAddBottom = leftMode.addButtonRect!.top + leftMode.addButtonRect!.height - maxScroll;
+    expect(scrolledAddBottom).toBeLessThanOrEqual(600 - 64);
+
+    const rightMode = projectProportionalPreviewRail({
+      mode: 'right',
+      stageWidth: 800,
+      stageHeight: 600,
+      slots,
+      showAddButton: true,
+    });
+    const rightMaxScroll = rightMode.trackHeight - rightMode.railRect.height;
+    const rightScrolledAddBottom = rightMode.addButtonRect!.top + rightMode.addButtonRect!.height - rightMaxScroll;
+    expect(rightScrolledAddBottom).toBeLessThanOrEqual(600 - 64);
+  });
+
   it('rejects fewer than 2 slots or missing active slot', () => {
     expect(() =>
       projectProportionalPreviewRail({

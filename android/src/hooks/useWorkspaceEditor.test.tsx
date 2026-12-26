@@ -566,3 +566,46 @@ it('loads and applies a layout directly from live state', () => {
   expect(commit.mock.calls[0]![0].quadLayout).toBe('bottom');
   expect(commit.mock.calls[0]![1]).toBe('cloud-tab');
 });
+
+it('discards straight to live when backing out of add-pane picker, returns to overview for new-tab, and auto-applies single bind', () => {
+  const commit = vi.fn();
+  const { result } = renderHook(() => useWorkspaceEditor(page, commit));
+  const send = (...args: Parameters<typeof result.current.send>) => act(() => result.current.send(...args));
+
+  send('choose', { pane: '__append__', mode: 'add-pane' });
+  expect(result.current.editor?.mode).toBe('add-pane');
+  send('back');
+  expect(result.current.editor).toBeUndefined();
+
+  send('edit', { mode: 'new-tab' });
+  send('choose', { pane: page.layout.activePaneId, mode: 'new-tab' });
+  expect(result.current.editor?.pane).toBe(page.layout.activePaneId);
+  send('back');
+  expect(result.current.editor?.pane).toBeUndefined();
+  expect(result.current.editor?.mode).toBe('new-tab');
+
+  send('choose', { pane: page.layout.activePaneId, mode: 'new-tab' });
+  send('bind', {
+    content: { kind: 'tui', sessionId: 'single-tui', connectionRef: 'host-a' },
+    autoApply: true,
+  });
+  expect(commit).toHaveBeenCalledOnce();
+  expect(result.current.editor).toBeUndefined();
+});
+
+it('commits stream layout immediately without creating a candidate attempt or bumping liveKey when directCommit is true', () => {
+  const commit = vi.fn();
+  const { result } = renderHook(() => useWorkspaceEditor(page, commit, undefined, { directCommit: true }));
+  const initialLiveKey = result.current.liveKey;
+  const send = (...args: Parameters<typeof result.current.send>) => act(() => result.current.send(...args));
+
+  send('choose', { pane: '__append__', mode: 'add-pane' });
+  send('bind', {
+    content: { kind: 'stream', connectionRef: 'host-a', targetRef: 'app-window:1:10', title: 'App' },
+    autoApply: true,
+  });
+
+  expect(commit).toHaveBeenCalledOnce();
+  expect(result.current.editor).toBeUndefined();
+  expect(result.current.liveKey).toBe(initialLiveKey);
+});

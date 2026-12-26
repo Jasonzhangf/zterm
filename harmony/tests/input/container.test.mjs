@@ -49,7 +49,9 @@ test('local entry keeps keyboard and focus ownership in ArkWeb/Web', () => {
   assert.match(source, /setResponseData\(\$rawfile\('web\/' \+ path\)\)/);
   assert.match(source, /\.onControllerAttached\(\(\) => \{\s*this\.controllerAttached = true;/);
   assert.match(source, /\.keyboardAvoidMode\(WebKeyboardAvoidMode\.RESIZE_CONTENT\)/);
-  assert.doesNotMatch(source, /requestFocus|loadUrl|loadData|expandSafeArea|keyboardHeight|translate\(/);
+  assert.doesNotMatch(source, /requestFocus|loadUrl|loadData|expandSafeArea|translate\(/);
+  assert.match(source, /win\.on\('keyboardHeightChange', this\.onKeyboardHeightChange\)/);
+  assert.match(source, /zterm-harmony-keyboard-inset/);
   assert.match(source, /registerJavaScriptProxy\(this.connectionTask, 'ZTermConnectionTask', \['setRequired'\], \[\], LOCAL_APP_PERMISSION\)/);
   assert.match(source, /registerJavaScriptProxy\(this\.keyboard, 'ZTermHarmonyKeyboard', \['show', 'hide', 'showRemoteIme'\], \[\], LOCAL_APP_PERMISSION\)/);
   assert.match(source, /inputMethod\.getController\(\)\.hideTextInput\(\)/);

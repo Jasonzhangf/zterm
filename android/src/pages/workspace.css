@@ -467,6 +467,9 @@
   background: transparent;
   touch-action: manipulation;
 }
+.workspace-pane[data-preview] .workspace-promote {
+  touch-action: inherit;
+}
 .workspace-promote-label,
 .workspace-preview-label,
 .workspace-preview > span {
@@ -530,4 +533,35 @@
 .workspace-menu.workspace-split-options { width: min(156px, calc(100vw - 12px)); }
 .preview-rail-overscroll-pill {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+.workspace-pinch-top-add-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--zterm-panel-bg, #151c28);
+  border-bottom: 1px solid var(--zterm-panel-border, rgba(148, 163, 184, 0.28));
+  flex: 0 0 auto;
+  z-index: 30;
+}
+.workspace-pinch-top-add-btn,
+.workspace-pinch-top-secondary-btn,
+.workspace-pinch-top-done-btn {
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid var(--zterm-panel-border, rgba(148, 163, 184, 0.35));
+  background: var(--zterm-panel-surface, rgba(30, 41, 59, 0.92));
+  color: var(--zterm-panel-text, #f1f5f9);
+  white-space: nowrap;
+}
+.workspace-pinch-top-add-btn {
+  background: var(--zterm-settings-accent, #3b82f6);
+  color: var(--zterm-settings-accent-text, #fff);
+  border-color: transparent;
+}
+.workspace-pinch-top-done-btn {
+  margin-left: auto;
 }

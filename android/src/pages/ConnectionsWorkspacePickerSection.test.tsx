@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ConnectionsWorkspacePickerSection } from './ConnectionsWorkspacePickerSection';
 import type { Host, RemoteWindowStreamTargetManifest } from '../lib/types';
+
+afterEach(() => {
+  cleanup();
+});
 
 const host: Host = {
   id: 'host-mac-1',
@@ -169,5 +173,30 @@ describe('ConnectionsWorkspacePickerSection unified open & close actions', () =>
 
     fireEvent.click(screen.getByTestId('workspace-picker-close-app-window:4444:5555'));
     expect(onCloseWorkspacePickerTarget).toHaveBeenCalledWith(appTarget);
+  });
+
+  it('forwards launchAsFloating option when floating toggle is selected', () => {
+    const onConnectWorkspacePickerTarget = vi.fn();
+    const appTarget = makeWindowTarget('app-window:7777:8888', 'Finder', 'com.apple.finder', 'Downloads');
+
+    render(
+      <ConnectionsWorkspacePickerSection
+        {...baseProps}
+        tuiHost={undefined}
+        workspacePickerKind="stream"
+        workspacePickerTargets={[appTarget]}
+        onConnectWorkspacePickerTarget={onConnectWorkspacePickerTarget}
+      />,
+    );
+
+    const dockedBtn = screen.getByTestId('workspace-picker-launch-mode-docked');
+    const floatingBtn = screen.getByTestId('workspace-picker-launch-mode-floating');
+    expect(dockedBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(floatingBtn.getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(floatingBtn);
+    expect(floatingBtn.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByTestId('workspace-picker-target'));
+    expect(onConnectWorkspacePickerTarget).toHaveBeenCalledWith(appTarget, undefined, { launchAsFloating: true });
   });
 });

@@ -569,8 +569,9 @@ fn adaptive_stage(
             )
         });
     let is_auto = saved_quad == Some("auto");
+    let wide_for_side_rail = logic::or(landscape, logic::and(tablet, safe_width >= safe_height * 0.85));
     let auto_resolved = mux::mux2_lazy(
-        landscape,
+        wide_for_side_rail,
         (),
         |_| mux::mux2_lazy(request.quad_flip, (), |_| "right", |_| "left"),
         |_| mux::mux2_lazy(request.quad_flip, (), |_| "top", |_| "bottom"),
@@ -601,9 +602,22 @@ fn adaptive_stage(
     let is_tiled = matched.mode == "tiled-grid";
     let is_quad_left = matched.mode == "quad-left";
     let is_quad_bottom = matched.mode == "quad-bottom";
+    let is_quad_vertical = matched.mode == "quad-vertical";
+    let vertical_quad = mux::mux2_lazy(
+        effective_quad.as_deref() == Some("left"),
+        (),
+        |_| Some("bottom".to_string()),
+        |_| mux::mux2_lazy(
+            effective_quad.as_deref() == Some("right"),
+            (),
+            |_| Some("top".to_string()),
+            |_| effective_quad.clone(),
+        ),
+    );
     let quad_layout = mux::mux2_lazy(is_tiled, (), |_| Some(None), |_| None)
         .or(mux::mux2_lazy(is_quad_left, (), |_| Some(Some("left".to_string())), |_| None))
         .or(mux::mux2_lazy(is_quad_bottom, (), |_| Some(Some("bottom".to_string())), |_| None))
+        .or(mux::mux2_lazy(is_quad_vertical, (), |_| Some(vertical_quad), |_| None))
         .unwrap_or(effective_quad);
     let use_saved_split_tree = logic::and(matched.mode == "preserve", saved_quad.is_none());
     AdaptiveStageOutcome {

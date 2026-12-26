@@ -117,8 +117,9 @@ export interface UseTerminalWorkspaceStageProjectionOptions {
   readonly onWorkspaceLayoutChange?: (layout: AndroidWorkspaceState) => void;
   readonly onWorkspaceSelect?: (id: string) => void;
   readonly onWorkspaceAdd?: () => void;
-  readonly onAddWorkspaceContent?: (paneId: string, layoutOverride?: AndroidWorkspaceState, options?: { multiSelect?: boolean }) => void;
+  readonly onAddWorkspaceContent?: (paneId: string, layoutOverride?: AndroidWorkspaceState, options?: { multiSelect?: boolean; mode?: import('../hooks/useWorkspaceEditor').WorkspaceEditorMode }) => void;
   readonly onEditWorkspace?: () => void;
+  readonly onRevealWorkspaceAddBar?: () => void;
   readonly onWorkspaceClose?: (id: string) => void;
   readonly onWorkspaceExit?: () => void;
   readonly onWorkspaceAutoRestore?: (enabled: boolean) => void;
@@ -185,6 +186,7 @@ export function useTerminalWorkspaceStageProjection({
   onWorkspaceAdd,
   onAddWorkspaceContent,
   onEditWorkspace,
+  onRevealWorkspaceAddBar,
   onWorkspaceClose,
   onWorkspaceExit,
   onWorkspaceAutoRestore,
@@ -510,11 +512,7 @@ const preview = group && group.primary !== pane.id;
 const overflowStandby = Boolean(hasQuadOrTiled && stream && !group);
 const single = stream && singleHosts.has(streamHostKey);
 const slot = `${workspaceId}/${group?.id ?? pane.id}`;
-const mountKey = overflowStandby
-          ? `standby-${pane.id}`
-          : preview
-            ? `preview-${pane.id}`
-            : (group?.id ?? pane.id);
+const mountKey = preview ? `preview-${pane.id}` : (group?.id ?? pane.id);
 const sameHostStreamCount = stream && !/^(?:app-window:0:display:|display:)/.test(stream.targetRef)
           ? workspace.panes.filter((p) => {
               const c = p.tabs.find((t) => t.id === p.activeTabId)?.content;
@@ -831,6 +829,7 @@ return (!ctrl) ? ((!streamIsolation) ? (sharedRemoteWindowSlotProps.networkRoute
                     onSetWorkspacePaneZoomed: splitVisible && focused && setPaneZoomed
                       ? (zoomed: boolean) => setPaneZoomed(pane.id, zoomed)
                       : undefined,
+                    onRevealWorkspaceAddBar: focused && !workspaceCandidate ? onRevealWorkspaceAddBar : undefined,
                     workspaceAtlasPreviews: grouped ? previews : undefined,
                     soloRailPreviewCanvasMap: !grouped && focused ? soloRailCanvasMap : undefined,
                     soloRailPreviewTargetRef: !grouped && focused ? stream.targetRef : undefined,
@@ -937,7 +936,7 @@ return (!ctrl) ? ((!streamIsolation) ? (sharedRemoteWindowSlotProps.networkRoute
   const onPreviewRailAdd = onAddWorkspaceContent
     ? () => {
 if ((workspace.panes.length >= 16)) return undefined;
-onAddWorkspaceContent(APPEND_WORKSPACE_PANE_ID, undefined, { multiSelect: true });
+onAddWorkspaceContent(APPEND_WORKSPACE_PANE_ID, undefined, { multiSelect: true, mode: 'add-pane' });
 return undefined;
 }
     : undefined;

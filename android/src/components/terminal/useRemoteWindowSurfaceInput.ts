@@ -150,6 +150,7 @@ export interface UseRemoteWindowSurfaceInputParams {
   handleDoubleTapZoom: (clientX: number, clientY: number) => void;
   workspacePaneZoomed?: boolean;
   onSetWorkspacePaneZoomed?: (zoomed: boolean) => void;
+  onRevealWorkspaceAddBar?: () => void;
   pinchToFullscreenEnabled?: boolean;
   gameMode?: boolean;
   immersiveFullscreen?: boolean;
@@ -204,6 +205,7 @@ export function useRemoteWindowSurfaceInput({
   handleDoubleTapZoom,
   workspacePaneZoomed = false,
   onSetWorkspacePaneZoomed,
+  onRevealWorkspaceAddBar,
   pinchToFullscreenEnabled = false,
   gameMode = false,
   immersiveFullscreen = false,
@@ -352,15 +354,26 @@ const pinchStart =
             : surfacePinchStartRef.current;
 surfacePinchStartRef.current = pinchStart;
 const stageTransition = decideWorkspacePinchStageTransition({
-          eligible: Boolean(onSetWorkspacePaneZoomed && !adjusting && remoteWindowInteractionEnabled),
+          eligible: Boolean((onSetWorkspacePaneZoomed || onRevealWorkspaceAddBar) && !adjusting && remoteWindowInteractionEnabled),
           stageTransitionHandled: Boolean(pinchStart.stageTransitionHandled),
-          workspacePaneZoomed,
+          workspacePaneZoomed: onSetWorkspacePaneZoomed ? workspacePaneZoomed : true,
           startScale: pinchStart.startScale,
           currentScale,
           scaleRatio: eff.scaleRatio,
         });
 if ((stageTransition === 'ignore-latched-stage-transition'
           || stageTransition === 'hold-until-threshold')) return undefined;
+if ((stageTransition === 'reveal-workspace-add-bar')) {
+surfacePinchStartRef.current = {
+  pointerId: eff.pointerId,
+  startScale: 1,
+  stageTransitionHandled: true,
+};
+setFullscreenViewport({ scale: 1, panX: 0, panY: 0 });
+commitFullscreenViewport();
+onRevealWorkspaceAddBar?.();
+return;
+}
 if ((stageTransition === 'maximize-workspace-pane'
           || stageTransition === 'restore-workspace-multi-pane')) {
 surfacePinchStartRef.current = {
@@ -371,6 +384,7 @@ surfacePinchStartRef.current = {
 setFullscreenViewport({ scale: 1, panX: 0, panY: 0 });
 commitFullscreenViewport();
 onSetWorkspacePaneZoomed?.(stageTransition === 'maximize-workspace-pane');
+if ((stageTransition === 'restore-workspace-multi-pane')) { onRevealWorkspaceAddBar?.(); }
 return;
 }
 const pinchFullscreenAction = decidePinchFullscreenModeTransition({
@@ -515,6 +529,7 @@ return undefined;
     videoSurfaceRef,
     workspacePaneZoomed,
     onSetWorkspacePaneZoomed,
+    onRevealWorkspaceAddBar,
     pinchToFullscreenEnabled,
     gameMode,
     immersiveFullscreen,

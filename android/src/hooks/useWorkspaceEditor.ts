@@ -1,9 +1,10 @@
-import { CANDIDATE_GROUP_POLICY, FLOW, TERMINAL_TARGET, COMMIT, BIND_TARGET } from './useWorkspaceEditor.tables.generated';
+import { CANDIDATE_GROUP_POLICY, FLOW, PICKER_BACK_POLICY, TERMINAL_TARGET, COMMIT, BIND_TARGET } from './useWorkspaceEditor.tables.generated';
 // @policy-pep
 import { decideWorkspaceExact, decideWorkspaceRange } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { generateWorkspaceId } from '@zterm/shared';
-import type { AndroidWorkspaceState, Host, WorkspaceBookPage, WorkspaceContent } from '../lib/types';
+import type { AndroidWorkspaceState, Host, WorkspaceBookPage, WorkspaceContent, WorkspaceEditorMode } from '../lib/types';
+export type { WorkspaceEditorMode };
 import { MAX_QUAD_PANES, MIN_QUAD_PANES, reconcileWorkspaceSplitTree } from '../lib/workspace-split-tree';
 import { workspaceComposition } from '../lib/workspace-composition';
 import { releaseRecycledWindow, sameApplication } from '../pages/workspace-stream-target';
@@ -23,7 +24,7 @@ export interface WorkspaceLayoutConflict {
   readonly catalogTargets?: readonly import('../lib/types').RemoteWindowStreamTargetManifest[];
 }
 
-type Draft = { layout: AndroidWorkspaceState; page: string; newTab?: string; pane?: string; error?: string; conflict?: WorkspaceLayoutConflict };
+type Draft = { layout: AndroidWorkspaceState; page: string; newTab?: string; pane?: string; mode?: WorkspaceEditorMode; error?: string; conflict?: WorkspaceLayoutConflict };
 export type WorkspaceControl = { commit: () => Promise<void>; cancel: () => Promise<void> };
 type Attempt = {
   id: string;
@@ -168,6 +169,7 @@ export function useWorkspaceEditor(
     pane?: string; layout?: AndroidWorkspaceState; content?: WorkspaceContent;
     contents?: readonly WorkspaceContent[];
     autoApply?: boolean;
+    mode?: WorkspaceEditorMode;
     /** Complete target directory for the selected host, before picker filtering. */
     catalog?: readonly StreamContent[];
     attempt?: string; group?: string; error?: string; conflict?: WorkspaceLayoutConflict; page?: WorkspaceBookPage; control?: WorkspaceControl;
@@ -183,21 +185,29 @@ if ((data.attempt && (prev?.attempt?.id !== data.attempt || prev.page !== page.i
   let __policyActive1001 = false;
   __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('copy');
   for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
+    update({
+      page: page.id,
+      newTab: data.page && data.page.id !== page.id ? data.page.id : undefined,
+      mode: data.mode ?? 'manage',
+      layout: draftLayout(origin.layout),
+    });
+    break flowLabel1;
   }
   __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('copy-select');
   for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
           update({ page: page.id, newTab: data.page && data.page.id !== page.id ? data.page.id : undefined, pane: data.pane,
+            mode: data.mode ?? 'manage',
             layout: draftLayout(origin.layout) });
           break flowLabel1;
         }
   __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('select');
   for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-  update({ ...prev!, pane: data.pane, error: undefined, conflict: undefined });
+  update({ ...prev!, pane: data.pane, mode: data.mode ?? prev!.mode, error: undefined, conflict: undefined });
   break flowLabel1;
   }
   __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('replace');
   for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-  update({ ...prev!, layout: data.layout!, error: undefined, conflict: undefined });
+  update({ ...prev!, layout: data.layout!, mode: data.mode ?? prev!.mode, error: undefined, conflict: undefined });
   break flowLabel1;
   }
   __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('load-apply');
@@ -213,8 +223,13 @@ if ((data.attempt && (prev?.attempt?.id !== data.attempt || prev.page !== page.i
         }
   __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('overview');
   for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-  update({ ...prev!, pane: undefined });
-  break flowLabel1;
+    const backAction = decideWorkspaceExact(PICKER_BACK_POLICY, { mode: prev!.mode ?? 'manage' });
+    if (backAction.op === 'discard') {
+      update();
+    } else {
+      update({ ...prev!, pane: undefined, mode: prev!.mode });
+    }
+    break flowLabel1;
   }
   __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('discard');
   for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
@@ -247,7 +262,7 @@ if ((data.attempt && (prev?.attempt?.id !== data.attempt || prev.page !== page.i
           void Promise.allSettled(Array.from(attempt.controls.values(), control => control.cancel())).then(results => (current.current?.attempt !== cancelling) ? undefined : (() => {
   const failed = results.find(r => r.status === 'rejected');
     if ((failed)) console.warn('布局撤销通知未确认', failed.reason);
-  update({ ...prev!, notice: undefined, attempt: undefined, error: data.error, conflict: data.conflict });
+  update({ ...prev!, notice: undefined, attempt: undefined, mode: prev!.mode, error: data.error, conflict: data.conflict });
   })());
           break flowLabel1;
         }
@@ -259,7 +274,8 @@ if ((data.attempt && (prev?.attempt?.id !== data.attempt || prev.page !== page.i
                     if ((existing)) {
             const tabs = existing!.tabs.map(tab => tab.id === existing!.activeTabId ? { ...tab, content } : tab);
             const panes = layout.panes.map(p => p === existing ? { ...p, tabs } : p);
-            update({ page: prev!.page, newTab: prev!.newTab, conflict: undefined, layout: { ...layout, panes, activePaneId: existing!.id } });
+            update({ page: prev!.page, newTab: prev!.newTab, mode: prev!.mode, conflict: undefined, layout: { ...layout, panes, activePaneId: existing!.id } });
+            if (data.autoApply) send('apply');
             break flowLabel1;
           }
           const id = content.kind === 'tui' ? 'tab-' + content.sessionId : generateWorkspaceId('stream');
@@ -282,9 +298,10 @@ if ((data.attempt && (prev?.attempt?.id !== data.attempt || prev.page !== page.i
           const occupied = panes.filter(p => p.tabs.length);
           const binding = decideWorkspaceRange(BIND, { mode: layout.quadLayout ?? 'none' }, occupied.length, 'minCount', 'maxCount');
           const normalizedPanes = panes.map(p => ({ ...p, size: 1 / panes.length }));
-          update({ page: prev!.page, newTab: prev!.newTab, conflict: undefined, layout: { ...layout, panes: normalizedPanes,
+          update({ page: prev!.page, newTab: prev!.newTab, mode: prev!.mode, conflict: undefined, layout: { ...layout, panes: normalizedPanes,
             activePaneId: binding.focus === 'selected' ? boundPaneId : layout.activePaneId,
             quadLayout: binding.orientation === 'expand' ? 'auto' : layout.quadLayout } });
+          if (data.autoApply) send('apply');
           break flowLabel1;
         }
   __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('bind-batch');
@@ -350,6 +367,7 @@ if ((data.attempt && (prev?.attempt?.id !== data.attempt || prev.page !== page.i
           update({
             page: prev!.page,
             newTab: prev!.newTab,
+            mode: prev!.mode,
             conflict: undefined,
             layout: {
               ...layout,
@@ -519,4 +537,4 @@ const BIND = [
   { minCount: 2, maxCount: MAX_QUAD_PANES, mode: 'top', focus: 'retain', orientation: 'retain' },
 ] as const;
 
-export { CANDIDATE_GROUP_POLICY, FLOW, TERMINAL_TARGET, COMMIT, BIND_TARGET };
+export { CANDIDATE_GROUP_POLICY, FLOW, PICKER_BACK_POLICY, TERMINAL_TARGET, COMMIT, BIND_TARGET };

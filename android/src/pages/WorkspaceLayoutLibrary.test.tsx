@@ -209,7 +209,7 @@ it('WorkspaceHomeCloudLayouts loads cloud layouts when signed in, applies in one
   fireEvent.click(card);
   await vi.waitFor(() => expect(onApplyLayout).toHaveBeenCalledOnce());
   expect(onApplyLayout.mock.calls[0]![1]).toBe('上三下大工作台');
-  expect(onApplyLayout.mock.calls[0]![0].quadLayout).toBe('bottom');
+  expect(onApplyLayout.mock.calls[0]![0].quadLayout).toBe('auto');
   expect(loadWorkspaceLayout('上三下大工作台')).toBeTruthy();
 });
 

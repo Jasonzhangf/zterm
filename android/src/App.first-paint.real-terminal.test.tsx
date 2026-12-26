@@ -433,7 +433,7 @@ describe('App first paint regression with real TerminalPage/TerminalView', () =>
   it('releases an empty layout on WebView Back and leaves its saved layout intact', async () => {
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: '＋ 新建标签' }));
-    fireEvent.click(screen.getByRole('button', { name: '左主右缩' }));
+    fireEvent.click(screen.getByRole('button', { name: '多窗口' }));
     fireEvent.click(screen.getByRole('button', { name: '应用' }));
     expect(screen.getAllByRole('button', { name: '添加内容' })).toHaveLength(1);
     const saved = localStorage.getItem('zterm:workspace-book');

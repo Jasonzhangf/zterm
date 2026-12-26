@@ -506,6 +506,30 @@ describe('synced-layout shared contract and operators', () => {
       quadFlip: true,
     });
     expect(autoLandscapeFlipped.quadLayout).toBe('right');
+
+    const narrowPortraitLeft = resolveAdaptiveStagePresentation({
+      viewportWidth: 410,
+      viewportHeight: 920,
+      panes,
+      savedQuadLayout: 'left',
+    });
+    expect(narrowPortraitLeft.quadLayout).toBe('bottom');
+
+    const narrowPortraitRight = resolveAdaptiveStagePresentation({
+      viewportWidth: 410,
+      viewportHeight: 920,
+      panes,
+      savedQuadLayout: 'right',
+    });
+    expect(narrowPortraitRight.quadLayout).toBe('top');
+
+    const squareFoldableAuto = resolveAdaptiveStagePresentation({
+      viewportWidth: 720,
+      viewportHeight: 760,
+      panes,
+      savedQuadLayout: 'auto',
+    });
+    expect(squareFoldableAuto.quadLayout).toBe('left');
   });
 
   it('round-trips stable display target ids and fullscreen-app mode without changing legacy hashes', () => {
