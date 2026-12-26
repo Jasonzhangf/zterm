@@ -35,12 +35,15 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -106,7 +109,15 @@ public final class AndroidShellWorkerMain {
     private final Object brightnessLock = new Object();
     private final Object touchLock = new Object();
     private final LinkedHashMap<Integer, float[]> activeTouchPointers = new LinkedHashMap<>();
+    private final LinkedHashMap<Integer, Integer> clientToTouchSlot = new LinkedHashMap<>();
     private long activeTouchDownTimeMs = 0L;
+    private long lastTouchEventAtMs = 0L;
+    private final ScheduledExecutorService touchWatchdog = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "zterm-touch-watchdog");
+        t.setDaemon(true);
+        return t;
+    });
+    private volatile boolean touchWatchdogStarted = false;
     private String savedBrightnessMode = null;
     private String savedBrightness = null;
     private ServerSocket serverSocket;
@@ -191,7 +202,7 @@ public final class AndroidShellWorkerMain {
                 return;
             }
             try {
-                int clamped = Math.max(500_000, Math.min(20_000_000, bitrateBps));
+                int clamped = Math.max(300_000, Math.min(20_000_000, bitrateBps));
                 Bundle params = new Bundle();
                 params.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, clamped);
                 c.setParameters(params);
@@ -604,6 +615,7 @@ public final class AndroidShellWorkerMain {
         try {
             socket.setSoTimeout(0);
             socket.setTcpNoDelay(true);
+            socket.setSendBufferSize(65536);
             codec = configureAvcEncoder(width, height, fps, bitrateBps);
             inputSurface = codec.createInputSurface();
             mirrorDisplay = createMirrorDisplay("zterm-screen", width, height, inputSurface);
@@ -673,21 +685,33 @@ public final class AndroidShellWorkerMain {
     }
 
     private static MediaCodec configureAvcEncoder(int width, int height, int fps, int bitrateBps) throws IOException {
-        MediaCodec codec = MediaCodec.createEncoderByType("video/avc");
-        MediaFormat baseFormat = buildAvcFormat(width, height, fps, bitrateBps, true, true);
-        try {
-            codec.configure(baseFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-            return codec;
-        } catch (Throwable firstErr) {
+        int[] tiers = new int[]{1, 2, 3};
+        Throwable lastErr = null;
+        for (int tier : tiers) {
+            MediaCodec codec = MediaCodec.createEncoderByType("video/avc");
+            MediaFormat format = buildAvcFormat(width, height, fps, bitrateBps, tier);
             try {
-                codec.release();
-            } catch (Throwable ignored) {
+                codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                System.err.println(
+                    "AndroidShellWorkerMain H264 encoder configured tier=" + tier
+                        + " " + width + "x" + height + "@" + fps + "fps bitrate=" + bitrateBps
+                );
+                return codec;
+            } catch (Throwable err) {
+                lastErr = err;
+                System.err.println(
+                    "AndroidShellWorkerMain H264 encoder tier=" + tier + " failed: " + err.getMessage()
+                );
+                try {
+                    codec.release();
+                } catch (Throwable ignored) {
+                }
             }
         }
-        codec = MediaCodec.createEncoderByType("video/avc");
-        MediaFormat fallbackFormat = buildAvcFormat(width, height, fps, bitrateBps, false, false);
-        codec.configure(fallbackFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-        return codec;
+        if (lastErr instanceof IOException) {
+            throw (IOException) lastErr;
+        }
+        throw new IOException("avc_encoder_configure_failed", lastErr);
     }
 
     private static MediaFormat buildAvcFormat(
@@ -695,22 +719,24 @@ public final class AndroidShellWorkerMain {
         int height,
         int fps,
         int bitrateBps,
-        boolean withLatency,
-        boolean withBaselineProfile
+        int tier
     ) {
         MediaFormat format = MediaFormat.createVideoFormat("video/avc", width, height);
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         format.setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
-        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
-        format.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L);
+        format.setFloat("max-fps-to-encoder", (float) fps);
+        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
+        format.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 200_000L);
         format.setInteger(MediaFormat.KEY_PRIORITY, 0);
-        if (withLatency) {
-            format.setInteger(MediaFormat.KEY_LATENCY, 1);
+        format.setInteger("max-bframes", 0);
+        if (tier <= 2) {
+            format.setInteger("latency", 1);
+            format.setInteger("operating-rate", fps);
+            format.setInteger("prepend-sps-pps-to-idr-frames", 1);
         }
-        if (withBaselineProfile) {
+        if (tier == 1) {
             format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
-            format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel41);
         }
         return format;
     }
@@ -873,6 +899,8 @@ public final class AndroidShellWorkerMain {
             case "unlock_screen":
                 return handleUnlockScreen(req);
             case "shutdown":
+                cancelActiveTouchPointers();
+                touchWatchdog.shutdownNow();
                 return new JSONObject().put("ok", true).put("shuttingDown", true);
             default:
                 return new JSONObject().put("ok", false).put("error", "unknown_cmd:" + cmd);
@@ -903,6 +931,22 @@ public final class AndroidShellWorkerMain {
         }
         if ("touch".equals(kind) || "pointer".equals(kind)) {
             String phase = req.optString("phase", "").trim().toLowerCase(Locale.ROOT);
+            if ("cancel".equals(phase)) {
+                JSONArray idsArr = req.optJSONArray("pointerIds");
+                if (idsArr != null && idsArr.length() > 0) {
+                    int[] ids = new int[idsArr.length()];
+                    for (int i = 0; i < idsArr.length(); i++) {
+                        ids[i] = idsArr.optInt(i, i);
+                    }
+                    boolean ok = cancelPointerIds(ids);
+                    synchronized (touchLock) {
+                        activeTouchPointers.clear();
+                        clientToTouchSlot.clear();
+                        activeTouchDownTimeMs = 0L;
+                    }
+                    return new JSONObject().put("ok", ok).put("error", ok ? JSONObject.NULL : "cancel_failed");
+                }
+            }
             int pointerId = req.optInt("pointerId", 0);
             float x = (float) req.optDouble("x", 0.0);
             float y = (float) req.optDouble("y", 0.0);
@@ -1249,29 +1293,158 @@ public final class AndroidShellWorkerMain {
         return MotionEvent.ACTION_MOVE;
     }
 
+    static int findFreeTouchSlot(Collection<Integer> usedSlots) {
+        for (int slot = 0; slot < 16; slot++) {
+            if (usedSlots == null || !usedSlots.contains(slot)) {
+                return slot;
+            }
+        }
+        return -1;
+    }
+
+    private int allocateOrGetTouchSlot(int clientPointerId) {
+        Integer existing = clientToTouchSlot.get(clientPointerId);
+        if (existing != null) {
+            return existing;
+        }
+        int free = findFreeTouchSlot(clientToTouchSlot.values());
+        if (free < 0) {
+            activeTouchPointers.clear();
+            clientToTouchSlot.clear();
+            activeTouchDownTimeMs = 0L;
+            free = 0;
+        }
+        clientToTouchSlot.put(clientPointerId, free);
+        return free;
+    }
+
+    static boolean shouldIgnoreUnregisteredMove(boolean pointerActive) {
+        return !pointerActive;
+    }
+
+    private void ensureTouchWatchdogStarted() {
+        if (touchWatchdogStarted) {
+            return;
+        }
+        touchWatchdogStarted = true;
+        touchWatchdog.scheduleAtFixedRate(() -> {
+            synchronized (touchLock) {
+                if (activeTouchPointers.isEmpty() || lastTouchEventAtMs <= 0L) {
+                    return;
+                }
+                long idleMs = SystemClock.uptimeMillis() - lastTouchEventAtMs;
+                if (idleMs > 5_000L) {
+                    System.err.println("AndroidShellWorkerMain auto-canceling idle touch pointers count=" + activeTouchPointers.size());
+                    cancelActiveTouchPointersLocked(SystemClock.uptimeMillis());
+                }
+            }
+        }, 1_000L, 1_000L, TimeUnit.MILLISECONDS);
+    }
+
+    private void cancelActiveTouchPointers() {
+        synchronized (touchLock) {
+            cancelActiveTouchPointersLocked(SystemClock.uptimeMillis());
+        }
+    }
+
+    private void cancelActiveTouchPointersLocked(long now) {
+        if (!activeTouchPointers.isEmpty()) {
+            dispatchActiveTouchPointers(MotionEvent.ACTION_CANCEL, activeTouchDownTimeMs, now);
+            activeTouchPointers.clear();
+            clientToTouchSlot.clear();
+            activeTouchDownTimeMs = 0L;
+        }
+    }
+
+    static boolean cancelPointerIds(int[] rawPointerIds) {
+        if (rawPointerIds == null || rawPointerIds.length == 0) {
+            return true;
+        }
+        int count = rawPointerIds.length;
+        MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[count];
+        MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[count];
+        for (int i = 0; i < count; i++) {
+            MotionEvent.PointerProperties pp = new MotionEvent.PointerProperties();
+            pp.id = rawPointerIds[i];
+            pp.toolType = MotionEvent.TOOL_TYPE_FINGER;
+            props[i] = pp;
+
+            MotionEvent.PointerCoords pc = new MotionEvent.PointerCoords();
+            pc.x = 0f;
+            pc.y = 0f;
+            pc.pressure = 1.0f;
+            pc.size = 1.0f;
+            coords[i] = pc;
+        }
+        long now = SystemClock.uptimeMillis();
+        try {
+            MotionEvent ev = MotionEvent.obtain(
+                now,
+                now,
+                MotionEvent.ACTION_CANCEL,
+                count,
+                props,
+                coords,
+                0,
+                0,
+                1.0f,
+                1.0f,
+                0,
+                0,
+                InputDevice.SOURCE_TOUCHSCREEN,
+                0
+            );
+            try {
+                return injectInputEvent(ev);
+            } finally {
+                ev.recycle();
+            }
+        } catch (Throwable err) {
+            System.err.println("cancelPointerIds failed: " + err);
+            return false;
+        }
+    }
+
     private boolean injectTouchEvent(String phase, int pointerId, float x, float y) {
         String p = phase == null ? "" : phase.trim().toLowerCase(Locale.ROOT);
         synchronized (touchLock) {
+            ensureTouchWatchdogStarted();
             long now = SystemClock.uptimeMillis();
+            if ("down".equals(p) && !activeTouchPointers.isEmpty()
+                && lastTouchEventAtMs > 0L && now - lastTouchEventAtMs > 10_000L) {
+                cancelActiveTouchPointersLocked(now);
+            }
             if ("down".equals(p)) {
+                lastTouchEventAtMs = now;
                 if (activeTouchPointers.isEmpty()) {
                     activeTouchDownTimeMs = now;
                 }
+                allocateOrGetTouchSlot(pointerId);
                 activeTouchPointers.put(pointerId, new float[]{x, y});
                 int idx = findPointerIndex(pointerId);
                 int action = resolveTouchMotionAction("down", idx, activeTouchPointers.size());
-                return dispatchActiveTouchPointers(action, activeTouchDownTimeMs, now);
+                boolean ok = dispatchActiveTouchPointers(action, activeTouchDownTimeMs, now);
+                if (!ok && activeTouchPointers.size() == 1) {
+                    Integer slot = clientToTouchSlot.get(pointerId);
+                    if (slot != null) {
+                        cancelPointerIds(new int[]{slot});
+                    }
+                    ok = dispatchActiveTouchPointers(action, activeTouchDownTimeMs, now);
+                }
+                if (!ok) {
+                    activeTouchPointers.remove(pointerId);
+                    clientToTouchSlot.remove(pointerId);
+                    if (activeTouchPointers.isEmpty()) {
+                        activeTouchDownTimeMs = 0L;
+                    }
+                }
+                return ok;
             }
             if ("move".equals(p)) {
-                if (!activeTouchPointers.containsKey(pointerId)) {
-                    if (activeTouchPointers.isEmpty()) {
-                        activeTouchDownTimeMs = now;
-                    }
-                    activeTouchPointers.put(pointerId, new float[]{x, y});
-                    int idx = findPointerIndex(pointerId);
-                    int action = resolveTouchMotionAction("down", idx, activeTouchPointers.size());
-                    return dispatchActiveTouchPointers(action, activeTouchDownTimeMs, now);
+                if (shouldIgnoreUnregisteredMove(activeTouchPointers.containsKey(pointerId))) {
+                    return true;
                 }
+                lastTouchEventAtMs = now;
                 activeTouchPointers.put(pointerId, new float[]{x, y});
                 return dispatchActiveTouchPointers(MotionEvent.ACTION_MOVE, activeTouchDownTimeMs, now);
             }
@@ -1279,12 +1452,14 @@ public final class AndroidShellWorkerMain {
                 if (!activeTouchPointers.containsKey(pointerId)) {
                     return true;
                 }
+                lastTouchEventAtMs = now;
                 activeTouchPointers.put(pointerId, new float[]{x, y});
                 int idx = findPointerIndex(pointerId);
                 int countBeforeRemove = activeTouchPointers.size();
                 int action = resolveTouchMotionAction("up", idx, countBeforeRemove);
                 boolean ok = dispatchActiveTouchPointers(action, activeTouchDownTimeMs, now);
                 activeTouchPointers.remove(pointerId);
+                clientToTouchSlot.remove(pointerId);
                 if (activeTouchPointers.isEmpty()) {
                     activeTouchDownTimeMs = 0L;
                 }
@@ -1296,6 +1471,7 @@ public final class AndroidShellWorkerMain {
                 }
                 boolean ok = dispatchActiveTouchPointers(MotionEvent.ACTION_CANCEL, activeTouchDownTimeMs, now);
                 activeTouchPointers.clear();
+                clientToTouchSlot.clear();
                 activeTouchDownTimeMs = 0L;
                 return ok;
             }
@@ -1324,7 +1500,8 @@ public final class AndroidShellWorkerMain {
         int i = 0;
         for (Map.Entry<Integer, float[]> entry : activeTouchPointers.entrySet()) {
             MotionEvent.PointerProperties pp = new MotionEvent.PointerProperties();
-            pp.id = entry.getKey();
+            Integer mappedSlot = clientToTouchSlot.get(entry.getKey());
+            pp.id = Math.max(0, Math.min(15, mappedSlot != null ? mappedSlot : i));
             pp.toolType = MotionEvent.TOOL_TYPE_FINGER;
             props[i] = pp;
 
@@ -1337,26 +1514,31 @@ public final class AndroidShellWorkerMain {
             coords[i] = pc;
             i++;
         }
-        MotionEvent ev = MotionEvent.obtain(
-            downTime > 0L ? downTime : eventTime,
-            eventTime,
-            action,
-            count,
-            props,
-            coords,
-            0,
-            0,
-            1.0f,
-            1.0f,
-            0,
-            0,
-            InputDevice.SOURCE_TOUCHSCREEN,
-            0
-        );
         try {
-            return injectInputEvent(ev);
-        } finally {
-            ev.recycle();
+            MotionEvent ev = MotionEvent.obtain(
+                downTime > 0L ? downTime : eventTime,
+                eventTime,
+                action,
+                count,
+                props,
+                coords,
+                0,
+                0,
+                1.0f,
+                1.0f,
+                0,
+                0,
+                InputDevice.SOURCE_TOUCHSCREEN,
+                0
+            );
+            try {
+                return injectInputEvent(ev);
+            } finally {
+                ev.recycle();
+            }
+        } catch (Throwable err) {
+            System.err.println("dispatchActiveTouchPointers failed: " + err);
+            return false;
         }
     }
 

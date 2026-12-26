@@ -3,6 +3,7 @@ import type { RemoteWindowStreamTargetManifest } from './types';
 import {
   createRemoteWindowTouchPointerState,
   dispatchRemoteWindowTouchInputActionRuntime,
+  dispatchRemoteWindowTouchInputActionsRuntime,
   isRemoteWindowInputSupportedTarget,
   resolveRemoteWindowTouchScrollDeltaRuntime,
   resolveRemoteWindowTouchScrollFractionRuntime,
@@ -1523,5 +1524,61 @@ describe('remote-window-touch-action-runtime', () => {
       });
       expect(disabledResult.remoteEvents).toEqual([]);
     });
+  });
+
+  it('supports interactive android-display targets for pointer and android-action dispatch', () => {
+    const androidTarget = makeTarget({
+      streamTargetId: 'android-display:0:display:0',
+      streamMode: 'interactive',
+      focusPolicy: 'bring-to-focus',
+      inputRoute: 'os-event',
+      videoTarget: {
+        kind: 'android-display',
+        appBundleId: 'com.zterm.android.display',
+        pid: 0,
+        windowId: 'display:0',
+        ownerName: 'Android',
+        title: 'PLZ110',
+        windowBoundsTopLeftPx: { x: 0, y: 0, width: 1216, height: 2640 },
+        cropRectTopLeftPx: { x: 0, y: 0, width: 1216, height: 2640 },
+      },
+      inputTarget: {
+        kind: 'android-display',
+      },
+    } as Partial<RemoteWindowStreamTargetManifest>);
+
+    expect(isRemoteWindowInputSupportedTarget(androidTarget)).toBe(true);
+
+    const sendInput = vi.fn();
+    const pointerRes = dispatchRemoteWindowTouchInputActionsRuntime({
+      source: 'overlay',
+      sessionId: 'sess-1',
+      streamId: 'stream-1',
+      target: androidTarget,
+      events: [{
+        kind: 'pointer',
+        phase: 'down',
+        pointerId: 1,
+        button: 'left',
+        buttons: 1,
+        x: 500,
+        y: 1200,
+        normalizedX: 0.41,
+        normalizedY: 0.45,
+      }],
+      sendInput,
+    });
+    expect(pointerRes).toEqual({ sentCount: 1, failedCount: 0 });
+
+    const actionRes = dispatchRemoteWindowTouchInputActionsRuntime({
+      source: 'overlay',
+      sessionId: 'sess-1',
+      streamId: 'stream-1',
+      target: androidTarget,
+      events: [{ kind: 'android-action', action: 'home' }],
+      sendInput,
+    });
+    expect(actionRes).toEqual({ sentCount: 1, failedCount: 0 });
+    expect(sendInput).toHaveBeenCalledTimes(2);
   });
 });

@@ -8,6 +8,8 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.view.MotionEvent;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -180,5 +182,25 @@ public final class AndroidPrivilegedWorkerProtocolTest {
         );
         assertEquals(MotionEvent.ACTION_UP, AndroidShellWorkerMain.resolveTouchMotionAction("up", 0, 1));
         assertEquals(MotionEvent.ACTION_CANCEL, AndroidShellWorkerMain.resolveTouchMotionAction("cancel", 0, 1));
+    }
+
+    @Test
+    public void allocatesCompactTouchSlotsAndReportsFull() {
+        Set<Integer> used = new HashSet<>();
+        assertEquals(0, AndroidShellWorkerMain.findFreeTouchSlot(used));
+        for (int i = 0; i < 16; i++) {
+            int slot = AndroidShellWorkerMain.findFreeTouchSlot(used);
+            assertEquals(i, slot);
+            used.add(slot);
+        }
+        assertEquals(-1, AndroidShellWorkerMain.findFreeTouchSlot(used));
+        used.remove(5);
+        assertEquals(5, AndroidShellWorkerMain.findFreeTouchSlot(used));
+    }
+
+    @Test
+    public void ignoresUnregisteredLateMovesToAvoidPhantomDown() {
+        assertTrue(AndroidShellWorkerMain.shouldIgnoreUnregisteredMove(false));
+        assertFalse(AndroidShellWorkerMain.shouldIgnoreUnregisteredMove(true));
     }
 }

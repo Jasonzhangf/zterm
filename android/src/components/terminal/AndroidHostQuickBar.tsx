@@ -169,8 +169,10 @@ export function AndroidThreeButtonNavBar({
         position: 'relative',
         flex: '0 0 auto',
         width: '100%',
+        marginBottom: 'calc(60px + env(safe-area-inset-bottom, 0px))',
         backgroundColor: 'rgba(2, 6, 23, 0.92)',
         borderTop: '1px solid rgba(148, 163, 184, 0.22)',
+        borderBottom: '1px solid rgba(148, 163, 184, 0.22)',
         backdropFilter: 'blur(12px)',
         zIndex: 40,
       } : {

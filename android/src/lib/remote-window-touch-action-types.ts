@@ -306,10 +306,15 @@ export interface RemoteWindowTouchInputDispatchResult {
 }
 
 
+const SUPPORTED_INTERACTIVE_TARGET_KINDS: Readonly<Record<string, boolean>> = Object.freeze({
+  'app-window': true,
+  'android-display': true,
+});
+
 export function isRemoteWindowInputSupportedTarget(target: RemoteWindowStreamTargetManifest) {
   return target.streamMode === 'interactive'
-    && target.videoTarget.kind === 'app-window'
-    && target.inputTarget.kind === 'app-window'
+    && Boolean(SUPPORTED_INTERACTIVE_TARGET_KINDS[target.videoTarget.kind])
+    && target.inputTarget.kind === target.videoTarget.kind
     && target.inputRoute === 'os-event'
     && target.focusPolicy === 'bring-to-focus';
 }

@@ -169,6 +169,7 @@ describe('AndroidHostQuickBar', () => {
     expect(bar.getAttribute('data-docked')).toBe('true');
     expect(bar.style.position).toBe('relative');
     expect(bar.style.width).toBe('100%');
+    expect(bar.style.marginBottom).toContain('60px');
     fireEvent.click(screen.getByTestId('android-nav-home'));
     expect(onSendAndroidAction).toHaveBeenCalledWith('home');
     fireEvent.click(screen.getByTestId('android-nav-more'));

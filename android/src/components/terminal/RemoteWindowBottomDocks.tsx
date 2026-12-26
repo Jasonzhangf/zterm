@@ -1,5 +1,5 @@
 // @policy-table
-import { createStorageSchemaTable } from '@zterm/shared';
+import { createStorageSchemaTable, isAndroidRemoteTarget } from '@zterm/shared';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
   remoteWindowDirectImeSignalChannel,
@@ -1668,7 +1668,7 @@ return (directImeComposingRef.current || inputBlocked) ? (() => { return; })() :
           ) : null}
         </div>
       ) : null}
-      {!inputDockExpanded ? (
+      {!inputDockExpanded && !isAndroidRemoteTarget(activeTarget) ? (
         <RemoteDisplayAppMover
           activeTarget={activeTarget}
           targets={targets}
