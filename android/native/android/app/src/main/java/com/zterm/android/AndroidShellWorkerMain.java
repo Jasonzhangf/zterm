@@ -212,7 +212,7 @@ public final class AndroidShellWorkerMain {
                 return;
             }
             try {
-                int clamped = Math.max(300_000, Math.min(20_000_000, bitrateBps));
+                int clamped = Math.max(500_000, Math.min(10_000_000, bitrateBps));
                 Bundle params = new Bundle();
                 params.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, clamped);
                 c.setParameters(params);
@@ -664,7 +664,7 @@ public final class AndroidShellWorkerMain {
         int width = Math.max(160, Math.min(2640, reqW & ~15));
         int height = Math.max(160, Math.min(2640, reqH & ~15));
         int fps = Math.max(15, Math.min(60, req.optInt("fps", 60)));
-        int bitrateBps = Math.max(350_000, Math.min(8_000_000, req.optInt("bitrateBps", 2_200_000)));
+        int bitrateBps = Math.max(500_000, Math.min(10_000_000, req.optInt("bitrateBps", 3_000_000)));
 
         ActiveH264Stream prev = activeH264Stream.getAndSet(null);
         if (prev != null) {
@@ -681,7 +681,7 @@ public final class AndroidShellWorkerMain {
         try {
             socket.setSoTimeout(0);
             socket.setTcpNoDelay(true);
-            socket.setSendBufferSize(65536);
+            socket.setSendBufferSize(262_144);
             codec = configureAvcEncoder(width, height, fps, bitrateBps);
             inputSurface = codec.createInputSurface();
             mirrorDisplay = createMirrorDisplay("zterm-screen", width, height, inputSurface);
@@ -753,13 +753,13 @@ public final class AndroidShellWorkerMain {
     static String describeAvcEncoderTier(int tier) {
         switch (tier) {
             case 1:
-                return "High/L4.2/VBR/low-latency";
+                return "Baseline/L4.2/CBR/low-latency";
             case 2:
-                return "High/L4.2/CBR/low-latency";
+                return "Baseline/L4.1/CBR/low-latency";
             case 3:
                 return "Main/L4.1/CBR/low-latency";
             case 4:
-                return "Baseline/L4.1/CBR/low-latency";
+                return "Baseline/CBR";
             default:
                 return "default/bare";
         }
@@ -809,22 +809,22 @@ public final class AndroidShellWorkerMain {
         format.setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
         format.setFloat("max-fps-to-encoder", (float) fps);
-        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 10);
+        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 15);
         format.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L);
         format.setInteger(MediaFormat.KEY_PRIORITY, 0);
         format.setInteger("max-bframes", 0);
-        if (tier <= 4) {
+        if (tier <= 3) {
             format.setInteger("latency", 1);
             format.setInteger("operating-rate", fps);
             format.setInteger("prepend-sps-pps-to-idr-frames", 1);
         }
         if (tier == 1) {
-            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
+            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
             format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel42);
-            format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR);
+            format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
         } else if (tier == 2) {
-            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
-            format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel42);
+            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
+            format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel41);
             format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
         } else if (tier == 3) {
             format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileMain);
@@ -832,7 +832,6 @@ public final class AndroidShellWorkerMain {
             format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
         } else if (tier == 4) {
             format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
-            format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel41);
             format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
         }
         return format;

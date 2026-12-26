@@ -209,12 +209,14 @@ return initialRemoteWindowOverlayState;
   const exitImmersive = useCallback(() => setImmersiveFullscreen(false), []);
   const androidBackHandlerRef = useRef<(() => void) | null>(null);
   const onRemoteAndroidBack = useCallback(() => { androidBackHandlerRef.current?.(); }, []);
+  const pipActive = useRemoteWindowPipSync();
   const isLockedAndroidTarget = state.phase === 'targetLocked' && (
     state.target.videoTarget.kind === 'android-display'
     || state.target.capture.coordinateSpace === 'android-display-px'
   );
   useRemoteWindowImmersiveFullscreen(immersiveFullscreen, exitImmersive, {
     isAndroidRemoteTarget: isLockedAndroidTarget,
+    androidGestureCaptureActive: isLockedAndroidTarget && !pipActive && !workspaceSplit,
     onRemoteAndroidBack,
   });
   useEffect(() => { const a = remoteGameModeSignalChannel.subscribe(setGameMode); const b = remotePinchToFullscreenSignalChannel.subscribe(setPinchToFullscreenMode); return () => { a(); b(); }; }, []);
@@ -223,7 +225,6 @@ return initialRemoteWindowOverlayState;
   const [remoteTextInputBlurNonce, setRemoteTextInputBlurNonce] = useState(0);
   const [userQualityEpoch, setUserQualityEpoch] = useState(0);
   const pendingNetworkPriorityPreferenceRef = useRef<{ targetId: string; preference: 'lan' | 'wan' } | null>(null);
-  const pipActive = useRemoteWindowPipSync();
   const { displayOrientation, resizePolicy, setResizePolicy, audioEnabled, setAudioEnabled, qualitySettings, maxBitrateCapBps, setDisplayOrientation, commitQualitySettings: commitQualitySettingsBase } = useRemoteWindowDisplayQualityControls({ target: state.phase === 'targetLocked' ? state.target : null });
   const commitQualitySettings = useCallback((settings: Parameters<typeof commitQualitySettingsBase>[0]) => {
     setUserQualityEpoch((n) => n + 1);

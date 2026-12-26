@@ -3,8 +3,21 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RemoteWindowImmersiveExitPill, useRemoteWindowImmersiveFullscreen } from './RemoteWindowImmersiveControls';
 
-function Harness({ active, onExit }: { active: boolean; onExit: () => void }) {
-  useRemoteWindowImmersiveFullscreen(active, onExit);
+function Harness({
+  active,
+  onExit,
+  androidGestureCaptureActive,
+  onRemoteAndroidBack,
+}: {
+  active: boolean;
+  onExit: () => void;
+  androidGestureCaptureActive?: boolean;
+  onRemoteAndroidBack?: () => void;
+}) {
+  useRemoteWindowImmersiveFullscreen(active, onExit, {
+    androidGestureCaptureActive,
+    onRemoteAndroidBack,
+  });
   return active ? <RemoteWindowImmersiveExitPill onExit={onExit} /> : null;
 }
 
@@ -33,6 +46,47 @@ describe('RemoteWindowImmersiveControls', () => {
     rerender(<Harness active={false} onExit={onExit} />);
     expect(setImmersive).toHaveBeenLastCalledWith(false);
     expect(screen.queryByTestId('remote-window-immersive-exit-pill')).toBeNull();
+    unmount();
+  });
+
+  it('captures remote Android gestures independently of immersive fullscreen and forwards back events', () => {
+    const setImmersive = vi.fn();
+    const setRemoteAndroidGestureCapture = vi.fn();
+    const onExit = vi.fn();
+    const onRemoteAndroidBack = vi.fn();
+    (window as unknown as {
+      ZTermSystemBars?: {
+        setImmersive: (v: boolean) => void;
+        setRemoteAndroidGestureCapture: (v: boolean) => void;
+      };
+    }).ZTermSystemBars = { setImmersive, setRemoteAndroidGestureCapture };
+
+    const { rerender, unmount } = render(
+      <Harness
+        active={false}
+        androidGestureCaptureActive
+        onExit={onExit}
+        onRemoteAndroidBack={onRemoteAndroidBack}
+      />,
+    );
+    expect(setImmersive).toHaveBeenLastCalledWith(false);
+    expect(setRemoteAndroidGestureCapture).toHaveBeenLastCalledWith(true);
+
+    window.dispatchEvent(new CustomEvent('zterm-remote-android-back'));
+    expect(onRemoteAndroidBack).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <Harness
+        active={false}
+        androidGestureCaptureActive={false}
+        onExit={onExit}
+        onRemoteAndroidBack={onRemoteAndroidBack}
+      />,
+    );
+    expect(setRemoteAndroidGestureCapture).toHaveBeenLastCalledWith(false);
+
+    window.dispatchEvent(new CustomEvent('zterm-remote-android-back'));
+    expect(onRemoteAndroidBack).toHaveBeenCalledTimes(1);
     unmount();
   });
 });

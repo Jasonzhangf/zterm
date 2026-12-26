@@ -32,6 +32,7 @@ export function setNativeRemoteAndroidGestureCapture(active: boolean) {
 
 export interface RemoteWindowImmersiveFullscreenOptions {
   isAndroidRemoteTarget?: boolean;
+  androidGestureCaptureActive?: boolean;
   onRemoteAndroidBack?: () => void;
 }
 
@@ -41,12 +42,11 @@ export function useRemoteWindowImmersiveFullscreen(
   options?: RemoteWindowImmersiveFullscreenOptions,
 ) {
   const isAndroidRemoteTarget = Boolean(options?.isAndroidRemoteTarget);
+  const gestureCaptureEnabled = options?.androidGestureCaptureActive ?? (active && isAndroidRemoteTarget);
   const onRemoteAndroidBack = options?.onRemoteAndroidBack;
 
   useEffect(() => {
     setNativeImmersiveBars(active);
-    const gestureCaptureEnabled = active && isAndroidRemoteTarget;
-    setNativeRemoteAndroidGestureCapture(gestureCaptureEnabled);
     if (!active) return undefined;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return undefined;
@@ -55,22 +55,25 @@ export function useRemoteWindowImmersiveFullscreen(
       onExit();
       return undefined;
     };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true);
+      setNativeImmersiveBars(false);
+    };
+  }, [active, onExit]);
+
+  useEffect(() => {
+    setNativeRemoteAndroidGestureCapture(gestureCaptureEnabled);
+    if (!gestureCaptureEnabled) return undefined;
     const handleRemoteBack = () => {
       onRemoteAndroidBack?.();
     };
-    window.addEventListener('keydown', handleKeyDown, true);
-    if (gestureCaptureEnabled) {
-      window.addEventListener('zterm-remote-android-back', handleRemoteBack);
-    }
+    window.addEventListener('zterm-remote-android-back', handleRemoteBack);
     return () => {
-      window.removeEventListener('keydown', handleKeyDown, true);
-      if (gestureCaptureEnabled) {
-        window.removeEventListener('zterm-remote-android-back', handleRemoteBack);
-      }
+      window.removeEventListener('zterm-remote-android-back', handleRemoteBack);
       setNativeRemoteAndroidGestureCapture(false);
-      setNativeImmersiveBars(false);
     };
-  }, [active, isAndroidRemoteTarget, onExit, onRemoteAndroidBack]);
+  }, [gestureCaptureEnabled, onRemoteAndroidBack]);
 }
 
 export function RemoteWindowImmersiveExitPill({ onExit }: { onExit: () => void }) {
