@@ -3175,10 +3175,10 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
 .mac-floating-orb {
   width: 56px;
   height: 56px;
-  border-radius: 999px;
-  background: radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.24), rgba(15, 23, 42, 0.82) 72%);
-  border: 1.5px solid rgba(148, 163, 184, 0.45);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  border-radius: 50%;
+  background: #141c28;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  box-shadow: none;
   display: flex;
   align-items: center;
   justify-content: center;

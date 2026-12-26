@@ -42,6 +42,7 @@ import {
   createRemoteWindowAbrState,
   isAtlasSlotQuarterScaled,
   normalizeHostStreamControlDescriptor,
+  translateMacRemoteKeyEvent,
   type HostStreamControlDescriptor,
   createRpcTransactionTable,
   createStorageSchemaTable,
@@ -568,6 +569,7 @@ if ((!streamId || !activeTarget)) return undefined;
   })();
   private streamSourceKind: MacRemoteStreamSourceKind;
   private hostCapabilities: readonly string[];
+  private hostPlatform: string | null = null;
   private onGlobalNetworkPriorityChange: ((primaryNetwork: 'lan' | 'wan', updatedAtMs: number) => void) | null = null;
   constructor(
     transport: MacRemoteWindowTransportPort,
@@ -579,6 +581,7 @@ if ((!streamId || !activeTarget)) return undefined;
     preferredSelectedApps?: readonly CanonicalAppQuery[],
     preferSharedGroupRestoreOrSourceKind: boolean | MacRemoteStreamSourceKind = false,
     hostCapabilities?: readonly string[],
+    hostPlatform?: string | null,
   ) {
     this.transport = transport;
     this.streamSourceKind = isMacRemoteStreamSourceKind(preferSharedGroupRestoreOrSourceKind)
@@ -587,6 +590,7 @@ if ((!streamId || !activeTarget)) return undefined;
     this.hostCapabilities = hostCapabilities
       ?? transport.getHostCapabilities?.()
       ?? [];
+    this.hostPlatform = hostPlatform?.trim() || null;
     this.snapshot = { ...this.snapshot, hostCapabilities: this.hostCapabilities };
     this.preferredTargetId = preferredTargetId?.trim() || undefined;
     this.preferredSelectedTargetIds = preferredSelectedTargetIds ? [...preferredSelectedTargetIds] : [];
@@ -613,6 +617,10 @@ if ((prev.length === next.length && prev.every((v, i) => v === next[i]))) return
 this.hostCapabilities = next;
 this.setSnapshot({ hostCapabilities: next });
 }
+
+  setHostPlatform(platform?: string | null) {
+    this.hostPlatform = platform?.trim() || null;
+  }
 
   setHostStreamControl(control?: HostStreamControlDescriptor | null) {
 const normalized = control ? normalizeHostStreamControlDescriptor(control) : null;
@@ -1850,6 +1858,21 @@ if ((!streamId || !activeTarget || atlasExpanding || this.pendingFocusId)) retur
 if ((lane === 'reliable')) this.statsTracker.recordInput(Date.now());
 this.inputPacketLane.enqueue(event, lane);
 }
+  sendKeyboardInput(
+    event: Extract<RemoteWindowInputEventPayload['event'], { kind: 'key' }>,
+    lane: 'reliable' | 'continuous' = 'reliable',
+  ) {
+    const translated = translateMacRemoteKeyEvent(
+      event,
+      this.hostPlatform,
+      this.snapshot.activeTarget?.capture?.coordinateSpace,
+    );
+    if (!translated) return undefined;
+    this.sendInput(translated, lane);
+  }
+  requestKeyframe(): boolean {
+    return sendReceiverMediaControl(this.inputChannel, 'keyframe');
+  }
   setBrowserUserAgent(
     target: RemoteWindowStreamTargetManifest,
     userAgent: RemoteWindowBrowserUserAgent,
@@ -2283,7 +2306,19 @@ this.scheduleSilentRecovery(copy.reason);
     if ((!role)) return undefined;
   if ((role.slot === 'reliableInput')) { this.inputChannel = ev.channel; }
   if ((role.slot === 'fastInput')) { this.fastInputChannel = ev.channel; }
-  if ((ev.channel.readyState === 'open')) { this.inputPacketLane.notifyTransportEvent({ type: role.openEventType }); } else { ev.channel.onopen = () => this.inputPacketLane.notifyTransportEvent({ type: role.openEventType }); }
+  if ((ev.channel.readyState === 'open')) {
+    this.inputPacketLane.notifyTransportEvent({ type: role.openEventType });
+    if (role.slot === 'reliableInput') {
+      sendReceiverMediaControl(ev.channel, 'keyframe');
+    }
+  } else {
+    ev.channel.onopen = () => {
+      this.inputPacketLane.notifyTransportEvent({ type: role.openEventType });
+      if (role.slot === 'reliableInput') {
+        sendReceiverMediaControl(ev.channel, 'keyframe');
+      }
+    };
+  }
   ev.channel.onclose = () => this.inputPacketLane.notifyTransportEvent({ type: 'DC_CLOSED' });
 }
 };
@@ -2329,6 +2364,7 @@ if (((!isActivePeer && !isStandbyPeer) || this.snapshot.streamId !== streamId)) 
   if ((this.retryTimer !== null)) { clearTimeout(this.retryTimer); this.retryTimer = null; }
   this.clearWatchdogTimers();
   this.setSnapshot({ phase: 'streaming', reconnecting: false, mediaStream: stream, occupied: false, error: '', encoderConflict: null });
+  sendReceiverMediaControl(this.inputChannel, 'keyframe');
   this.startHeartbeatLoop(streamId);
   this.startGamepadPolling();
 }

@@ -154,6 +154,7 @@ import { MacRemoteWindowControlCenter, MacStreamPlaybackControls } from './MacRe
 import { macDiagnosticsStore } from './MacNetworkDiagnostics';
 import type { PanelScreenshotStream } from '../MacPanelScreenshot';
 import { intersectScreenshotRects, resolvePanelScreenshotAppRegions } from './panel-screenshot-app-regions';
+import { isYuvZeroGreenRgbaSample } from './video-first-frame-guard';
 export function resolveViewerCropRect(
   snapshot: Pick<MacRemoteWindowSessionSnapshot, 'tiledLayout' | 'selectedTargets' | 'activeTarget'>,
 ): {
@@ -340,7 +341,7 @@ interface MacRemoteWindowStageProps {
   preferredSelectedTargetIds?: readonly string[];
   preferredSelectedApps?: readonly MacRemoteStreamAppDescriptor[];
   thumbHostKey?: string;
-  hostEndpoint?: (Pick<EditableHost, 'bridgeHost' | 'bridgePort'> & { authToken?: string; hostCapabilities?: readonly string[]; streamControl?: HostStreamControlDescriptor }) | null;
+  hostEndpoint?: (Pick<EditableHost, 'bridgeHost' | 'bridgePort'> & { authToken?: string; hostCapabilities?: readonly string[]; hostPlatform?: string; streamControl?: HostStreamControlDescriptor }) | null;
   preferBrowserTarget?: boolean;
   transport: MacRemoteWindowTransportPort | null;
   onReconnectTransport?: () => void;
@@ -551,6 +552,7 @@ const isPanelAdjust = appModeState.mode === 'PanelAdjust';
 const inputLockedByMode = isRemoteInputLockedForMode(appModeState.mode);
 const [surfaceBounds, setSurfaceBounds] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
 const [videoDims, setVideoDims] = useState<{ width: number; height: number } | null>(null);
+const [awaitingFirstValidFrame, setAwaitingFirstValidFrame] = useState(false);
 const [uiShellMemory, setUiShellMemory] = useWorkspaceUiShellMemory();
 const controlCenterOpen = uiShellMemory.activePanel === 'CONTROL_CENTER';
 const netStatsOpen = uiShellMemory.activePanel === 'NETWORK_HUD';
@@ -895,7 +897,7 @@ if ((!open || !active || snapshot.phase !== 'streaming'
         action: `${keyAction}:sync=${autoSyncClipboard ? 1 : 0}`,
         active,
       });
-      clientRef.current?.sendInput({
+      clientRef.current?.sendKeyboardInput({
               kind: 'key', phase: p.phase, key: p.key, code: p.code,
               metaKey: p.metaKey, ctrlKey: p.ctrlKey, altKey: p.altKey, shiftKey: p.shiftKey,
               ...(hardwareKeycode ? { hardwareKeycode: true } : {}),
@@ -1012,6 +1014,7 @@ if ((cached)) {
     })),
     effectiveSourceKind,
     hostEndpointRef.current?.hostCapabilities,
+    hostEndpointRef.current?.hostPlatform,
   );
   mic = new MacVirtualMicController(
     transport,
@@ -1040,11 +1043,13 @@ return () => {
     };
 })(), [embedded, open, persistKey, sourcePersistKey, transport]);
 const hostCapsSig = (hostEndpoint?.hostCapabilities ?? []).join('|');
+const hostPlatformSig = hostEndpoint?.hostPlatform ?? '';
 const hostStreamControlSig = `${hostEndpoint?.streamControl?.digest ?? ''}:${hostEndpoint?.streamControl?.revision ?? 0}`;
 useEffect(() => {
         if ((!sourcePersistKey)) {
     clientRef.current?.setStreamSourceKind(effectiveSourceKind);
     clientRef.current?.setHostCapabilities(hostEndpointRef.current?.hostCapabilities);
+    clientRef.current?.setHostPlatform(hostEndpointRef.current?.hostPlatform);
     clientRef.current?.setHostStreamControl(hostEndpointRef.current?.streamControl ?? null);
     clientRef.current?.setPreferredTarget(
       dedicatedTargetId,
@@ -1064,7 +1069,7 @@ useEffect(() => {
       })),
     );
     }
-  }, [effectiveSourceKind, hostCapsSig, hostStreamControlSig, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, sourcePersistKey]);
+  }, [effectiveSourceKind, hostCapsSig, hostPlatformSig, hostStreamControlSig, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, sourcePersistKey]);
 const autoStartAttemptedKeyRef = useRef<string | null>(null);
 useEffect(() => {
 const livePhase = clientRef.current?.getSnapshot().phase ?? snapshot.phase;
@@ -2170,7 +2175,7 @@ if ((screenMode === 'immersive' || isLayoutPreview || isPanelAdjust || anyLocalO
   e.preventDefault();
   focusImeInput();
   const hardwareKeycode = keyboardModeRef.current === 'hardware' || Boolean(snapshot.gameMode);
-  clientRef.current?.sendInput({
+  clientRef.current?.sendKeyboardInput({
             kind: 'key',
             phase: 'down',
             key: e.key,
@@ -2211,7 +2216,7 @@ if ((e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'M
     sendImeText(e.key);
     return;
   }
-  clientRef.current?.sendInput({
+  clientRef.current?.sendKeyboardInput({
           kind: 'key',
           phase: 'down',
           key: e.key,
@@ -2369,6 +2374,71 @@ if ((!video)) return undefined;
     if ((nextStream)) void video.play().catch(() => {});
 }
 }, [snapshot.mediaStream, Boolean(viewerCropRect), isLayoutPreview]);
+useEffect(() => {
+  const nextStream = snapshot.mediaStream ?? null;
+  if (!nextStream || isLayoutPreview) {
+    setAwaitingFirstValidFrame(false);
+    return undefined;
+  }
+  const video = videoRef.current as (HTMLVideoElement & {
+    requestVideoFrameCallback?: (cb: () => void) => number;
+    cancelVideoFrameCallback?: (id: number) => void;
+  }) | null;
+  if (!video || typeof video.requestVideoFrameCallback !== 'function') {
+    setAwaitingFirstValidFrame(false);
+    return undefined;
+  }
+  let cancelled = false;
+  let frameHandle: number | null = null;
+  let lastKeyframeRequestAt = 0;
+  setAwaitingFirstValidFrame(true);
+  const safetyTimer = window.setTimeout(() => {
+    if (!cancelled) setAwaitingFirstValidFrame(false);
+  }, 2500);
+  const probeCanvas = document.createElement('canvas');
+  probeCanvas.width = 4;
+  probeCanvas.height = 4;
+  const ctx = probeCanvas.getContext('2d', { willReadFrequently: true });
+  const schedule = () => {
+    if (cancelled) return;
+    frameHandle = video.requestVideoFrameCallback!(onFrame);
+  };
+  const onFrame = () => {
+    frameHandle = null;
+    if (cancelled) return;
+    if (video.videoWidth <= 0 || video.videoHeight <= 0) {
+      schedule();
+      return;
+    }
+    if (ctx) {
+      try {
+        ctx.drawImage(video, 0, 0, 4, 4);
+        const sample = ctx.getImageData(0, 0, 4, 4).data;
+        if (isYuvZeroGreenRgbaSample(sample)) {
+          const now = Date.now();
+          if (now - lastKeyframeRequestAt >= 250) {
+            lastKeyframeRequestAt = now;
+            clientRef.current?.requestKeyframe();
+          }
+          schedule();
+          return;
+        }
+      } catch {
+        // Fall through and reveal the decoded video frame.
+      }
+    }
+    window.clearTimeout(safetyTimer);
+    setAwaitingFirstValidFrame(false);
+  };
+  schedule();
+  return () => {
+    cancelled = true;
+    window.clearTimeout(safetyTimer);
+    if (frameHandle !== null && typeof video.cancelVideoFrameCallback === 'function') {
+      video.cancelVideoFrameCallback(frameHandle);
+    }
+  };
+}, [snapshot.mediaStream, isLayoutPreview]);
 const onContentAspectRatioChangeRef = useRef(onContentAspectRatioChange);
 onContentAspectRatioChangeRef.current = onContentAspectRatioChange;
 const onLaunchTargetInFloatingWindowRef = useRef(onLaunchTargetInFloatingWindow);
@@ -3787,8 +3857,8 @@ if ((!open)) return null;
               );
             })()
           ) : stageViewport.mode === 'cropped-aspect-box' ? (
-            <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-              <div ref={croppedBoxRef} data-testid="mac-cropped-aspect-box" style={{ position: 'relative', overflow: 'hidden', width: `${stageViewport.boxW}px`, height: `${stageViewport.boxH}px`, flexShrink: 0 }}>
+            <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', background: '#070b13' }}>
+              <div ref={croppedBoxRef} data-testid="mac-cropped-aspect-box" style={{ position: 'relative', overflow: 'hidden', width: `${stageViewport.boxW}px`, height: `${stageViewport.boxH}px`, flexShrink: 0, background: '#070b13' }}>
                 <video
                   ref={videoRef}
                   autoPlay
@@ -3797,7 +3867,7 @@ if ((!open)) return null;
                   data-panel-cropped="true"
                   onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
                   onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-                  style={macAtlasHolding ? { ...stageViewport.croppedVideoStyle, opacity: 0 } : stageViewport.croppedVideoStyle}
+                  style={(macAtlasHolding || awaitingFirstValidFrame) ? { ...stageViewport.croppedVideoStyle, opacity: 0 } : stageViewport.croppedVideoStyle}
                 />
                 {macAtlasHolding ? (
                   <canvas
@@ -3810,7 +3880,7 @@ if ((!open)) return null;
               </div>
             </div>
           ) : (
-            <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', position: 'relative' }}>
+            <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', position: 'relative', background: '#070b13' }}>
               {isAndroidTarget && androidAspectRatio !== null ? (
                 <div
                   data-testid="mac-android-stage-frame"
@@ -3823,7 +3893,7 @@ if ((!open)) return null;
                     muted
                     onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
                     onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-                    style={macAtlasHolding ? { ...stageViewport.uncroppedVideoStyle, opacity: 0 } : stageViewport.uncroppedVideoStyle}
+                    style={(macAtlasHolding || awaitingFirstValidFrame) ? { ...stageViewport.uncroppedVideoStyle, opacity: 0 } : stageViewport.uncroppedVideoStyle}
                   />
                   {macAtlasHolding ? (
                     <canvas
@@ -3843,7 +3913,7 @@ if ((!open)) return null;
                     muted
                     onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
                     onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-                    style={macAtlasHolding ? { ...stageViewport.uncroppedVideoStyle, opacity: 0 } : stageViewport.uncroppedVideoStyle}
+                    style={(macAtlasHolding || awaitingFirstValidFrame) ? { ...stageViewport.uncroppedVideoStyle, opacity: 0 } : stageViewport.uncroppedVideoStyle}
                   />
                   {macAtlasHolding ? (
                     <canvas

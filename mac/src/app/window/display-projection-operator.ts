@@ -114,6 +114,7 @@ export interface MacWindowDisplayState {
   readonly floating?: boolean;
   readonly alwaysOnTop?: boolean;
   readonly floatingOrb?: boolean;
+  readonly floatingOrbOverlay?: boolean;
   readonly aspectRatio?: number | null;
   readonly chromeHeight?: number;
   readonly physicalWidth?: number;

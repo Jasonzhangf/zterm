@@ -65,6 +65,7 @@ function emitMacInputDiag(entry: {
 }
 
 export type MacRemoteKeyDownAction =
+  | 'ignore'
   | 'pass-to-ime'
   | 'refocus-ime-and-pass'
   | 'refocus-ime-and-send-text'
@@ -77,6 +78,7 @@ export type MacRemoteKeyDownRule = {
   readonly hardwarePassthrough?: boolean;
   readonly isImeInputFocused?: boolean;
   readonly isBareModifier?: boolean;
+  readonly isRepeat?: boolean;
   readonly action: MacRemoteKeyDownAction;
 };
 
@@ -87,6 +89,7 @@ export function resolveMacRemoteKeyDownAction(input: {
   hardwarePassthrough: boolean;
   isImeInputFocused: boolean;
   isBareModifier?: boolean;
+  isRepeat?: boolean;
 }): MacRemoteKeyDownAction {
   const normalized = {
     isComposing: input.isComposing,
@@ -94,6 +97,7 @@ export function resolveMacRemoteKeyDownAction(input: {
     hardwarePassthrough: input.hardwarePassthrough,
     isImeInputFocused: input.isImeInputFocused,
     isBareModifier: Boolean(input.isBareModifier),
+    isRepeat: Boolean(input.isRepeat),
   };
   return decideWorkspaceOrdered(MAC_REMOTE_KEY_DOWN_RULES, normalized).action;
 }
@@ -556,7 +560,9 @@ const action = resolveMacRemoteKeyDownAction({
       hardwarePassthrough,
       isImeInputFocused,
       isBareModifier,
+      isRepeat: Boolean(e.repeat),
     });
+if ((action === 'ignore')) return;
 if ((action === 'pass-to-ime')) return;
 if ((action === 'refocus-ime-and-pass')) {
   focusImeInput();
@@ -571,7 +577,7 @@ if ((action === 'refocus-ime-and-send-text')) {
 if ((action !== 'send-key-without-prevent')) e.preventDefault();
 if ((!isImeInputFocused)) focusImeInput();
 sentKeyDownCodesRef.current.add(e.code || e.key);
-clientRef.current?.sendInput({
+clientRef.current?.sendKeyboardInput({
       kind: 'key',
       phase: 'down',
       key: e.key,
@@ -593,7 +599,7 @@ if ((e.nativeEvent.isComposing || isComposingRef.current || e.key === 'Process' 
   const isPlainPrintable = e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey;
     if ((isPlainPrintable && !(isHardwareKeycode && Boolean(e.code)))) return;
     if ((!BARE_MODIFIER_KEYS.has(e.key))) e.preventDefault();
-  clientRef.current?.sendInput({
+  clientRef.current?.sendKeyboardInput({
         kind: 'key',
         phase: 'up',
         key: e.key,

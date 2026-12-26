@@ -2296,4 +2296,144 @@ describe('MacRemoteWindowClient', () => {
       client.dispose();
     }
   });
+
+  it('remaps Mac Command chords semantically for Windows hosts while preserving Ctrl, hardware mode, and macOS hosts', () => {
+    const sent: Array<Record<string, unknown>> = [];
+    let receive: ((msg: BridgeServerMessage) => void) | null = null;
+    const client = new MacRemoteWindowClient(
+      {
+        sendRawJson: (msg) => {
+          sent.push(msg as Record<string, unknown>);
+          return true;
+        },
+        onServerMessage: (fn) => {
+          receive = fn;
+          return () => {
+            receive = null;
+          };
+        },
+      },
+      true,
+      'win-chord-remap-test',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'fullscreen',
+      undefined,
+      'Windows x64',
+    );
+    try {
+      const winDesktop = makeTarget('win-desktop-1', 'desktop');
+      receive?.({
+        type: 'remote-window-targets-response',
+        payload: { requestId: 'r1', targets: [winDesktop] },
+      } as unknown as BridgeServerMessage);
+      client.startStream(winDesktop, { width: 1280, height: 720 });
+      sent.length = 0;
+
+      // Bare MetaLeft is dropped on Windows hosts.
+      client.sendKeyboardInput({ kind: 'key', phase: 'down', key: 'Meta', code: 'MetaLeft', metaKey: true }, 'reliable');
+      expect(sent).toHaveLength(0);
+
+      // Cmd+C / Cmd+V / Cmd+Z -> Ctrl+C / Ctrl+V / Ctrl+Z
+      client.sendKeyboardInput({ kind: 'key', phase: 'down', key: 'c', code: 'KeyC', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }, 'reliable');
+      client.sendKeyboardInput({ kind: 'key', phase: 'down', key: 'v', code: 'KeyV', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }, 'reliable');
+      client.sendKeyboardInput({ kind: 'key', phase: 'down', key: 'z', code: 'KeyZ', metaKey: true, ctrlKey: false, altKey: false, shiftKey: true }, 'reliable');
+
+      // Ctrl+C passes through unchanged.
+      client.sendKeyboardInput({ kind: 'key', phase: 'down', key: 'c', code: 'KeyC', metaKey: false, ctrlKey: true, altKey: false, shiftKey: false }, 'reliable');
+
+      // hardwareKeycode preserves MetaLeft & Cmd+C verbatim.
+      client.sendKeyboardInput({ kind: 'key', phase: 'down', key: 'Meta', code: 'MetaLeft', metaKey: true, hardwareKeycode: true }, 'reliable');
+
+      const events = sent
+        .filter((m) => m.type === 'remote-window-input')
+        .map((m) => (m.payload as { event: Record<string, unknown> }).event);
+      expect(events).toEqual([
+        expect.objectContaining({ code: 'KeyC', metaKey: false, ctrlKey: true, shiftKey: false }),
+        expect.objectContaining({ code: 'KeyV', metaKey: false, ctrlKey: true, shiftKey: false }),
+        expect.objectContaining({ code: 'KeyZ', metaKey: false, ctrlKey: true, shiftKey: true }),
+        expect.objectContaining({ code: 'KeyC', metaKey: false, ctrlKey: true, shiftKey: false }),
+        expect.objectContaining({ code: 'MetaLeft', metaKey: true, hardwareKeycode: true }),
+      ]);
+
+      // Switching hostPlatform to macOS keeps Cmd+C verbatim.
+      sent.length = 0;
+      client.setHostPlatform('macOS arm64');
+      client.sendKeyboardInput({ kind: 'key', phase: 'down', key: 'c', code: 'KeyC', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }, 'reliable');
+      const macEvents = sent
+        .filter((m) => m.type === 'remote-window-input')
+        .map((m) => (m.payload as { event: Record<string, unknown> }).event);
+      expect(macEvents).toEqual([
+        expect.objectContaining({ code: 'KeyC', metaKey: true, ctrlKey: false, shiftKey: false }),
+      ]);
+    } finally {
+      client.dispose();
+    }
+  });
+
+  it('requests an immediate keyframe when reliableInput opens and via requestKeyframe()', async () => {
+    const sentDc: string[] = [];
+    const dc: {
+      label: string;
+      readyState: string;
+      bufferedAmount: number;
+      send: (payload: string) => void;
+      onopen?: () => void;
+      onclose?: () => void;
+    } = {
+      label: 'zterm-input',
+      readyState: 'connecting',
+      bufferedAmount: 0,
+      send: (payload) => { sentDc.push(payload); },
+    };
+    const peer = {
+      connectionState: 'connected',
+      iceConnectionState: 'connected',
+      close: vi.fn(),
+      getTransceivers: () => [],
+      setRemoteDescription: async () => {},
+      createAnswer: async () => ({ type: 'answer', sdp: 'ok' }),
+      setLocalDescription: async () => {},
+      ondatachannel: undefined as undefined | ((ev: { channel: typeof dc }) => void),
+      ontrack: undefined as undefined | ((ev: unknown) => void),
+    };
+    vi.stubGlobal('RTCPeerConnection', class { constructor() { return peer; } });
+    vi.stubGlobal('MediaStream', class { constructor(public tracks: unknown[] = []) {} });
+    let receive: ((msg: BridgeServerMessage) => void) | null = null;
+    const client = new MacRemoteWindowClient({
+      sendRawJson: () => true,
+      onServerMessage: (fn) => { receive = fn; return () => { receive = null; }; },
+    });
+    try {
+      const desktop = makeTarget('desktop-kf', 'desktop');
+      client.startStream(desktop, { width: 1280, height: 720 });
+      const streamId = client.getSnapshot().streamId;
+      receive?.({
+        type: 'remote-window-stream-offer-v2',
+        payload: { streamId, offer: { type: 'offer', sdp: 'ok' } },
+      } as unknown as BridgeServerMessage);
+      await vi.waitFor(() => expect(peer.ondatachannel).toBeTypeOf('function'));
+      peer.ondatachannel!({ channel: dc });
+      expect(sentDc).toHaveLength(0);
+      dc.readyState = 'open';
+      dc.onopen?.();
+      expect(sentDc).toEqual(['zterm-media-v1:keyframe']);
+
+      expect(client.requestKeyframe()).toBe(true);
+      expect(sentDc).toHaveLength(2);
+
+      // ontrack with open reliableInput also requests an immediate keyframe.
+      peer.ontrack?.({ receiver: {}, track: { kind: 'video' }, streams: [] });
+      expect(sentDc).toEqual([
+        'zterm-media-v1:keyframe',
+        'zterm-media-v1:keyframe',
+        'zterm-media-v1:keyframe',
+      ]);
+    } finally {
+      client.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
 });

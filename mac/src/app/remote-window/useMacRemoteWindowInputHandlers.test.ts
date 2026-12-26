@@ -63,6 +63,33 @@ describe('resolveMacRemoteKeyDownAction', () => {
     })).toBe('send-key-without-prevent');
   });
 
+  it('ignores repeated bare modifier keydown events even in hardware mode', () => {
+    expect(resolveMacRemoteKeyDownAction({
+      isComposing: false,
+      isPlainPrintable: false,
+      hardwarePassthrough: false,
+      isImeInputFocused: true,
+      isBareModifier: true,
+      isRepeat: true,
+    })).toBe('ignore');
+    expect(resolveMacRemoteKeyDownAction({
+      isComposing: false,
+      isPlainPrintable: false,
+      hardwarePassthrough: true,
+      isImeInputFocused: true,
+      isBareModifier: true,
+      isRepeat: true,
+    })).toBe('ignore');
+    expect(resolveMacRemoteKeyDownAction({
+      isComposing: false,
+      isPlainPrintable: false,
+      hardwarePassthrough: false,
+      isImeInputFocused: true,
+      isBareModifier: false,
+      isRepeat: true,
+    })).toBe('prevent-and-send-key');
+  });
+
   it('prevents default AppKit handling and sends control/modifier/hardware keys', () => {
     expect(resolveMacRemoteKeyDownAction({
       isComposing: false,

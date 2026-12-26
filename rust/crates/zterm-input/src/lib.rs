@@ -7,6 +7,8 @@ mod windows_ime_table;
 pub mod windows_keyboard_table;
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub mod windows_key_injection_policy;
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub mod windows_key_planner;
 pub mod input_policy;
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub mod windows_gamepad;

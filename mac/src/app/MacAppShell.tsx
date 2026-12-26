@@ -2371,7 +2371,7 @@ const handleOpenHostSession = useCallback((host: Host, sessionName: string) => {
 const shellLayout = resolveUiSurfaceLayout({
   platform: 'mac',
   surface: 'shell',
-  presentation: windowDisplayState.floatingOrb
+  presentation: windowDisplayState.floatingOrb && !windowDisplayState.floatingOrbOverlay
     ? 'floating-orb'
     : windowDisplayState.collapsed
       ? 'collapsed'
