@@ -1198,4 +1198,75 @@ describe('MacAppShell layout (red baseline)', () => {
       expect(Array.from(tabs).filter((el) => el.classList.contains('mac-window-card')).length).toBe(2);
     });
   });
+
+  it('never overwrites a window with its own saved tabs using a stale floating bootstrap payload', async () => {
+    const winId = 'mac-stale-payload-guard-win';
+    const host = {
+      id: 'h-studio-guard',
+      name: 'Mac Studio',
+      bridgeHost: '100.66.1.82',
+      bridgePort: 3333,
+      sessionName: 'main',
+      authToken: 'tok',
+      authType: 'token' as const,
+      tags: [],
+      pinned: false,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    window.localStorage.setItem(
+      `zterm:mac-app-tabs-layout:v1:${winId}`,
+      JSON.stringify({
+        version: 2,
+        layout: {
+          activeAppTabId: 'tab-studio',
+          appTabs: [{ id: 'tab-studio', title: 'Mac Studio', activePaneId: 'p-studio', panes: [{ id: 'p-studio', activeTabId: 't-studio' }] }],
+        },
+        content: {
+          'tab-studio': {
+            'p-studio': [{
+              id: 't-studio',
+              kind: 'remote-stream',
+              title: 'Mac Studio 全屏',
+              persistedHostId: host.id,
+              sourceKind: 'fullscreen',
+              targetId: 'app-window:0:display:4',
+            }],
+          },
+        },
+      }),
+    );
+    const getFloatingPayload = vi.fn().mockResolvedValue({
+      ok: true,
+      payload: {
+        title: 'Other PC Float',
+        aspectRatio: 0.75,
+        chromeHeight: 32,
+        tab: { id: 't-other', kind: 'remote-stream', title: 'Other PC Virtual Screen' },
+      },
+    });
+    const prevZtermMac = (window as unknown as { ztermMac?: unknown }).ztermMac;
+    (window as unknown as { ztermMac?: unknown }).ztermMac = {
+      ...(prevZtermMac as Record<string, unknown> | undefined),
+      windowManager: { getFloatingPayload },
+    };
+    try {
+      render(
+        <MacAppShell
+          windowId={winId}
+          hosts={[host]}
+          isLoaded={true}
+          bridgeSettings={makeBridgeSettings()}
+          setBridgeSettings={vi.fn() as any}
+          addHost={vi.fn() as any}
+          updateHost={vi.fn()}
+        />,
+      );
+      await waitFor(() => expect(screen.getByTestId('mac-app-tab-tab-studio')).toBeTruthy());
+      expect(getFloatingPayload).not.toHaveBeenCalled();
+      expect(screen.queryByText('Other PC Virtual Screen')).toBeNull();
+    } finally {
+      (window as unknown as { ztermMac?: unknown }).ztermMac = prevZtermMac;
+    }
+  });
 });

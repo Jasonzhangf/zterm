@@ -782,6 +782,7 @@ if ((!win || win.isDestroyed())) return null;
       destroyFloatingOrbWindow(windowId);
       orbWindowStates.delete(windowId);
       floatingWindowStates.delete(windowId);
+      floatingPayloads.delete(windowId);
       pinnedWindowIds.delete(windowId);
       win.setAspectRatio?.(0);
       win.setAlwaysOnTop?.(false, 'normal');
@@ -798,6 +799,7 @@ if ((!win || win.isDestroyed())) return null;
       updateRecord(windowId, {
         bounds: nextBounds,
         floating: false,
+        floatingPayload: undefined,
         aspectRatio: undefined,
         chromeHeight: undefined,
         ...(typeof displayContext.displayId === 'number' ? { displayId: displayContext.displayId } : {}),
@@ -813,6 +815,7 @@ if ((!win || win.isDestroyed())) return null;
       orbWindowStates.delete(windowId);
       if (currentlyFloating) {
         floatingWindowStates.delete(windowId);
+        floatingPayloads.delete(windowId);
         pinnedWindowIds.delete(windowId);
         win.setAspectRatio?.(0);
         win.setVisibleOnAllWorkspaces?.(false);
@@ -845,6 +848,7 @@ if ((!win || win.isDestroyed())) return null;
       updateRecord(windowId, {
         bounds: nextBounds,
         floating: false,
+        floatingPayload: undefined,
         fullScreen: false,
         collapsed: false,
         aspectRatio: undefined,
@@ -862,6 +866,7 @@ if ((!win || win.isDestroyed())) return null;
       orbWindowStates.delete(windowId);
             if ((currentlyFloating)) {
       floatingWindowStates.delete(windowId);
+      floatingPayloads.delete(windowId);
       win.setAspectRatio?.(0);
       }
             if ((currentlyFullScreen)) {
@@ -879,6 +884,14 @@ if ((!win || win.isDestroyed())) return null;
       win.focus();
       collapsedWindowIds.add(windowId);
       fullScreenWindowIds.delete(windowId);
+      updateRecord(windowId, {
+        floating: false,
+        floatingPayload: undefined,
+        aspectRatio: undefined,
+        chromeHeight: undefined,
+        collapsed: true,
+        fullScreen: false,
+      });
       const nextState = emitWindowDisplayState(windowId, win, displayContext);
       broadcastWindowInstances();
       return nextState;
@@ -890,6 +903,7 @@ if ((!win || win.isDestroyed())) return null;
       orbWindowStates.delete(windowId);
             if ((currentlyFloating)) {
       floatingWindowStates.delete(windowId);
+      floatingPayloads.delete(windowId);
       win.setAspectRatio?.(0);
       win.setVisibleOnAllWorkspaces?.(false);
       }
@@ -909,6 +923,7 @@ if ((!win || win.isDestroyed())) return null;
       updateRecord(windowId, {
         bounds: { ...displayContext.workArea },
         floating: false,
+        floatingPayload: undefined,
         aspectRatio: undefined,
         chromeHeight: undefined,
         ...(typeof displayContext.displayId === 'number' ? { displayId: displayContext.displayId } : {}),
@@ -921,6 +936,7 @@ if ((!win || win.isDestroyed())) return null;
       orbWindowStates.delete(windowId);
             if ((currentlyFloating)) {
       floatingWindowStates.delete(windowId);
+      floatingPayloads.delete(windowId);
       win.setAspectRatio?.(0);
       win.setVisibleOnAllWorkspaces?.(false);
       }
@@ -944,7 +960,7 @@ if ((!win || win.isDestroyed())) return null;
         floating: Boolean(actionFloatingState),
         floatingOrb: orbWindowStates.has(windowId) || Boolean(actionFloatingState?.floatingOrb),
         alwaysOnTop: pinnedWindowIds.has(windowId),
-        ...(actionFloatingState ? { aspectRatio: actionFloatingState.aspectRatio, chromeHeight: actionFloatingState.chromeHeight } : { aspectRatio: undefined, chromeHeight: undefined }),
+        ...(actionFloatingState ? { aspectRatio: actionFloatingState.aspectRatio, chromeHeight: actionFloatingState.chromeHeight } : { aspectRatio: undefined, chromeHeight: undefined, floatingPayload: undefined }),
       });
       const nextState = emitWindowDisplayState(windowId, win, displayContext);
       broadcastWindowInstances();
@@ -1217,12 +1233,13 @@ geometryPersistTimers.set(windowId, setTimeout(() => {
       fullScreenWindowIds.delete(windowId);
       pinnedWindowIds.delete(windowId);
       orbWindowStates.delete(windowId);
+      const wasFloating = floatingWindowStates.has(windowId);
       floatingWindowStates.delete(windowId);
       floatingPayloads.delete(windowId);
       windowSummaries.delete(windowId);
       windows.delete(windowId);
             if ((lastFocusedWindowId === windowId)) lastFocusedWindowId = null;
-            if ((!preserveRecordsOnClose && windows.size > 0)) {
+            if ((!preserveRecordsOnClose && (windows.size > 0 || wasFloating))) {
       records.delete(windowId);
       persistRecords();
       } else persistRecords();
@@ -1723,7 +1740,10 @@ const storedRecords = options.recordStore?.load() ?? [];
 if ((storedRecords.length === 0)) return [createWindow()];
 return [...storedRecords]
           .sort((left, right) => (left.lastFocusedAt ?? 0) - (right.lastFocusedAt ?? 0) || left.windowId.localeCompare(right.windowId))
-          .map((record) => createWindowWithRecord(record));
+          .map((record) => {
+            const sanitized = record.floating ? record : { ...record, floatingPayload: undefined };
+            return createWindowWithRecord(sanitized);
+          });
 },
     restoreOrCreateWindow() {
       return focusLastFocusedWindow() ?? createWindow();
@@ -1761,7 +1781,7 @@ return [...storedRecords]
           floating: Boolean(floatingState),
           floatingOrb: false,
           alwaysOnTop: pinnedWindowIds.has(windowId),
-          ...(floatingState ? { aspectRatio: floatingState.aspectRatio, chromeHeight: floatingState.chromeHeight } : { aspectRatio: undefined, chromeHeight: undefined }),
+          ...(floatingState ? { aspectRatio: floatingState.aspectRatio, chromeHeight: floatingState.chromeHeight } : { aspectRatio: undefined, chromeHeight: undefined, floatingPayload: undefined }),
         });
       }
       preserveRecordsOnClose = true;

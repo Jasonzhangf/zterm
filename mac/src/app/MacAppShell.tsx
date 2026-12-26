@@ -1058,9 +1058,14 @@ useEffect(() => {
       return next;
     });
   };
-  !props.__initialWorkbench && fetchPayload && void fetchPayload(windowId).then((res) => {
+  const savedOwnTabs = loadMacAppTabsLayout(windowId);
+  const hasOwnSavedContent = Boolean(
+    savedOwnTabs?.appTabs?.length && hasAnyNonEmptyWorkbenchTab(savedOwnTabs.appTabs),
+  );
+  !props.__initialWorkbench && !hasOwnSavedContent && fetchPayload && void fetchPayload(windowId).then((res) => {
     const payload = res?.ok ? res.payload : null;
-    active && payload && (payload.tab || payload.layout) && applyHydratedPayload(payload);
+    const staleFloatOnNormalWindow = Boolean(payload && !props.initialFloating && payload.aspectRatio > 0);
+    active && payload && !staleFloatOnNormalWindow && (payload.tab || payload.layout) && applyHydratedPayload(payload);
   });
   return () => { active = false; };
 }, [props.__initialWorkbench, props.initialFloating, windowId]);
