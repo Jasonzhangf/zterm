@@ -749,9 +749,10 @@ describe('MacWindowManager', () => {
     expect(summary.get(fullscreen.windowId)?.fullScreen).toBe(true);
     expect(summary.get(collapsed.windowId)?.collapsed).toBe(true);
     expect(summary.get(orb.windowId)?.floating).toBe(true);
-    expect(summary.get(orb.windowId)?.floatingOrb).toBe(false);
-    const restoredOrbWindow = restoredWindows.find((window) => !window.destroyed && window.bounds.width !== 56);
-    expect(restoredOrbWindow).toBeTruthy();
+    expect(summary.get(orb.windowId)?.floatingOrb).toBe(true);
+    const restoredOrbRecord = restoredManager.getWindowRecord(orb.windowId);
+    expect(restoredOrbRecord?.bounds?.width).toBeGreaterThan(56);
+    expect(restoredOrbRecord?.bounds?.height).toBeGreaterThan(56);
   });
 
   it('uses a frameless overlay orb that restores the exact window on click, independent of the source window', () => {
@@ -823,10 +824,11 @@ describe('MacWindowManager', () => {
     expect(manager.getFloatingPayload(floating.windowId)?.title).toBe('Detached Phone');
   });
 
-  it('never leaves an orphan orb when the owner window closes and restores persisted floating content expanded', () => {
+  it('restores both main and floating windows together with floating minimized as an orb that expands on click', () => {
     const store = createMemoryMacWindowRecordStore();
     const windows: FakeWindow[] = [];
     const orbHandles: Array<{ close: ReturnType<typeof vi.fn>; isDestroyed: () => boolean }> = [];
+    const orbRestoreCallbacks: Array<() => void> = [];
     const create = () => createMacWindowManager({
       createBrowserWindow: (options) => {
         const window = new FakeWindow(options);
@@ -838,8 +840,9 @@ describe('MacWindowManager', () => {
       getDevServerUrl: () => null,
       recordStore: store,
       logger: { error: vi.fn() },
-      createFloatingOrbWindow: () => {
+      createFloatingOrbWindow: ({ onRestore }) => {
         let closed = false;
+        orbRestoreCallbacks.push(onRestore);
         const handle = { close: vi.fn(() => { closed = true; }), isDestroyed: () => closed };
         orbHandles.push(handle);
         return handle;
@@ -866,16 +869,120 @@ describe('MacWindowManager', () => {
     windows.forEach((window) => window.emit('closed'));
     windows.length = 0;
     orbHandles.length = 0;
+    orbRestoreCallbacks.length = 0;
 
     const restarted = create();
-    restarted.restoreWindows();
+    const restoredEntries = restarted.restoreWindows();
+    expect(restoredEntries).toHaveLength(2);
+    expect(restoredEntries.map((entry) => entry.windowId)).toEqual([floating.windowId, source.windowId]);
     windows.forEach((window) => window.emit('ready-to-show'));
-    const restored = windows.find((window) => !window.destroyed);
-    expect(restored).toBeTruthy();
-    expect(restored!.bounds.width).toBeGreaterThan(56);
-    expect(restored!.bounds.height).toBeGreaterThan(56);
-    expect(restarted.getWindowDisplayState(floating.windowId, displayCtx).floatingOrb).toBe(false);
+
+    const restoredFloatWin = windows[0]!;
+    const restoredMainWin = windows[1]!;
+    expect(restoredFloatWin.hide).toHaveBeenCalled();
+    expect(orbHandles).toHaveLength(1);
+    expect(restarted.getWindowDisplayState(floating.windowId, displayCtx).floatingOrb).toBe(true);
+    expect(restarted.getWindowDisplayState(floating.windowId, displayCtx).floating).toBe(true);
+    expect(restarted.getWindowDisplayState(source.windowId, displayCtx).floating).toBe(false);
+    expect(restoredMainWin.show).toHaveBeenCalled();
     expect(restarted.getFloatingPayload(floating.windowId)?.title).toBe('Persisted Float');
+
+    // Clicking the orb expands the floating window to its saved bounds without fullscreen.
+    orbRestoreCallbacks[0]!();
+    expect(orbHandles[0]!.isDestroyed()).toBe(true);
+    expect(restoredFloatWin.bounds.width).toBeGreaterThan(56);
+    expect(restoredFloatWin.bounds.height).toBeGreaterThan(56);
+    expect(restarted.getWindowDisplayState(floating.windowId, displayCtx).floatingOrb).toBe(false);
+    expect(restarted.getWindowDisplayState(floating.windowId, displayCtx).floating).toBe(true);
+    expect(restarted.getWindowDisplayState(floating.windowId, displayCtx).fullScreen).toBe(false);
+  });
+
+  it('keeps last normal window record when closed while floating stays open and ensures a main window on restore', () => {
+    const store = createMemoryMacWindowRecordStore();
+    const windows: FakeWindow[] = [];
+    const orbHandles: Array<{ close: ReturnType<typeof vi.fn>; isDestroyed: () => boolean }> = [];
+    const create = () => createMacWindowManager({
+      createBrowserWindow: (options) => {
+        const window = new FakeWindow(options);
+        windows.push(window);
+        return window;
+      },
+      preloadPath: '/tmp/preload.cjs',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      recordStore: store,
+      logger: { error: vi.fn() },
+      createFloatingOrbWindow: () => {
+        let closed = false;
+        const handle = { close: vi.fn(() => { closed = true; }), isDestroyed: () => closed };
+        orbHandles.push(handle);
+        return handle;
+      },
+    });
+    const displayCtx = {
+      displayId: 1,
+      displayLabel: '内建显示器',
+      workArea: { x: 0, y: 25, width: 1440, height: 875 },
+    };
+
+    const manager = create();
+    const main = manager.createWindow();
+    const floating = manager.createFloatingWindow({
+      title: 'Side Float',
+      tab: { id: 'tab-side', kind: 'remote-stream', title: 'Side Float' },
+      aspectRatio: 0.75,
+      chromeHeight: 32,
+      sourceWindowId: main.windowId,
+      displayContext: displayCtx,
+    });
+    // Closing the sole normal main window while a floating window stays alive MUST preserve the main record.
+    (main.window as FakeWindow).emit('closed');
+    expect(store.dump().map((r) => r.windowId).sort()).toEqual([floating.windowId, main.windowId].sort());
+
+    // Simulating OTA restart: prepareForQuit() before destroying all windows preserves every record.
+    manager.prepareForQuit();
+    (floating.window as FakeWindow).emit('closed');
+    expect(store.dump().map((r) => r.windowId).sort()).toEqual([floating.windowId, main.windowId].sort());
+
+    // If an older store had ONLY floating records, restoreWindows restores it as orb AND opens a main window.
+    const floatOnlyStore = createMemoryMacWindowRecordStore([
+      {
+        windowId: 'legacy-float-only',
+        title: 'Legacy Float',
+        workspaceId: 'workspace:legacy-float-only',
+        lastFocusedAt: 100,
+        floating: true,
+        aspectRatio: 0.75,
+        chromeHeight: 32,
+        bounds: { x: 100, y: 100, width: 420, height: 560 },
+      },
+    ]);
+    windows.length = 0;
+    orbHandles.length = 0;
+    const recovered = createMacWindowManager({
+      createBrowserWindow: (options) => {
+        const w = new FakeWindow(options);
+        windows.push(w);
+        return w;
+      },
+      preloadPath: '/tmp/preload.cjs',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      recordStore: floatOnlyStore,
+      logger: { error: vi.fn() },
+      createFloatingOrbWindow: () => {
+        let closed = false;
+        const handle = { close: vi.fn(() => { closed = true; }), isDestroyed: () => closed };
+        orbHandles.push(handle);
+        return handle;
+      },
+    });
+    const entries = recovered.restoreWindows();
+    windows.forEach((w) => w.emit('ready-to-show'));
+    expect(entries).toHaveLength(2);
+    expect(entries[0]!.windowId).toBe('legacy-float-only');
+    expect(recovered.getWindowDisplayState('legacy-float-only', displayCtx).floatingOrb).toBe(true);
+    expect(recovered.getWindowDisplayState(entries[1]!.windowId, displayCtx).floating).toBe(false);
   });
 
   it('closes the owner orb overlay when the owner window closes', () => {

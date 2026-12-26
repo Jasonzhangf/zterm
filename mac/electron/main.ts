@@ -1292,6 +1292,8 @@ if ((!windowId)) return ({ ok: false, payload: null }); return ({ ok: true, payl
     handler: (event, payload: { packageUrl: string }) =>
       installMacUpdate(payload.packageUrl, (progress) => {
                 if ((!event.sender.isDestroyed())) event.sender.send('zterm:app-update:progress', progress);
+      }, () => {
+        macWindowManager?.prepareForQuit();
       }),
   },
   {

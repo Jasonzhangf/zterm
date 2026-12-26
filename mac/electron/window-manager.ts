@@ -1018,7 +1018,7 @@ void window.loadFile(target.filePath!, { query: target.query });
     });
   }
 
-  function createWindowWithRecord(restoredRecord?: MacWindowRecord) {
+  function createWindowWithRecord(restoredRecord?: MacWindowRecord, createOptions?: { fromRestore?: boolean }) {
     const windowId = restoredRecord?.windowId || createWindowId();
     const explicitBounds = restoredRecord?.bounds;
     const isFloating = Boolean(restoredRecord?.floating);
@@ -1108,6 +1108,33 @@ void window.loadFile(target.filePath!, { query: target.query });
       window.show();
       window.focus();
       updateRecord(windowId, { collapsed: false, fullScreen: true, lastFocusedAt: now() });
+      } else if ((isFloating && Boolean(createOptions?.fromRestore))) {
+      const ctx = options.resolveDisplayContextForWindow?.(window, records.get(windowId)) ?? {
+        displayId: null,
+        displayLabel: '当前屏幕',
+        workArea: { x: 0, y: 0, width: 1440, height: 900 },
+      };
+      const readyBounds = explicitBounds && explicitBounds.width >= 320 && explicitBounds.height >= 220
+        ? explicitBounds
+        : computeFloatingWindowBounds({
+            workArea: ctx.workArea,
+            aspectRatio: floatingRatio ?? DEFAULT_FLOATING_ASPECT,
+            chromeHeight: floatingChromeHeight,
+          });
+      window.setFullScreenable?.(false);
+      window.setResizable?.(true);
+      if ((floatingMin)) window.setMinimumSize?.(floatingMin.minWidth, floatingMin.minHeight);
+      window.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true });
+      applyWindowAlwaysOnTop(window, pinnedWindowIds.has(windowId));
+      window.setAspectRatio?.(0);
+      window.setBounds?.(readyBounds);
+      updateRecord(windowId, {
+        bounds: readyBounds,
+        collapsed: false,
+        fullScreen: false,
+        lastFocusedAt: restoredRecord?.lastFocusedAt ?? now(),
+      });
+      setFloatingOrb(windowId, { orb: true, displayContext: ctx });
       } else {
             if ((explicitBounds && window.setBounds)) {
       const readyBounds = isFloating && restoredRecord?.floatingOrb
@@ -1238,8 +1265,9 @@ geometryPersistTimers.set(windowId, setTimeout(() => {
       floatingPayloads.delete(windowId);
       windowSummaries.delete(windowId);
       windows.delete(windowId);
+      const remainingNormalCount = Array.from(windows.keys()).filter((id) => !floatingWindowStates.has(id)).length;
             if ((lastFocusedWindowId === windowId)) lastFocusedWindowId = null;
-            if ((!preserveRecordsOnClose && (windows.size > 0 || wasFloating))) {
+            if ((!preserveRecordsOnClose && (wasFloating || remainingNormalCount > 0))) {
       records.delete(windowId);
       persistRecords();
       } else persistRecords();
@@ -1738,12 +1766,19 @@ if ((!win || win.isDestroyed())) return false;
     restoreWindows() {
 const storedRecords = options.recordStore?.load() ?? [];
 if ((storedRecords.length === 0)) return [createWindow()];
-return [...storedRecords]
-          .sort((left, right) => (left.lastFocusedAt ?? 0) - (right.lastFocusedAt ?? 0) || left.windowId.localeCompare(right.windowId))
+const restored = [...storedRecords]
+          .sort((left, right) => {
+            const leftFloat = left.floating ? 0 : 1;
+            const rightFloat = right.floating ? 0 : 1;
+            return leftFloat - rightFloat || (left.lastFocusedAt ?? 0) - (right.lastFocusedAt ?? 0) || left.windowId.localeCompare(right.windowId);
+          })
           .map((record) => {
             const sanitized = record.floating ? record : { ...record, floatingPayload: undefined };
-            return createWindowWithRecord(sanitized);
+            return createWindowWithRecord(sanitized, { fromRestore: true });
           });
+return storedRecords.every((r) => Boolean(r.floating))
+          ? [...restored, createWindow()]
+          : restored;
 },
     restoreOrCreateWindow() {
       return focusLastFocusedWindow() ?? createWindow();
@@ -1779,7 +1814,9 @@ return [...storedRecords]
           collapsed: collapsedWindowIds.has(windowId),
           fullScreen: fullScreenWindowIds.has(windowId),
           floating: Boolean(floatingState),
-          floatingOrb: false,
+          floatingOrb: Boolean(floatingState)
+            ? (orbWindowStates.has(windowId) || Boolean(floatingState?.floatingOrb))
+            : false,
           alwaysOnTop: pinnedWindowIds.has(windowId),
           ...(floatingState ? { aspectRatio: floatingState.aspectRatio, chromeHeight: floatingState.chromeHeight } : { aspectRatio: undefined, chromeHeight: undefined, floatingPayload: undefined }),
         });

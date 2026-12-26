@@ -406,6 +406,7 @@ return silentStagingPromise;
 export async function installMacUpdate(
   packageUrl: string,
   onProgress?: (progress: MacUpdateProgress) => void,
+  onBeforeRestart?: () => void,
 ): Promise<{ ok: boolean; error?: string }> {
 const info = getMacAppVersionInfo();
 let mem = ensureMacOtaMemory(info.versionName);
@@ -457,7 +458,7 @@ try {
     try {
       await execFileAsync('ditto', [extractedApp, targetApp]);
       try {
-        await execFileAsync('xattr', ['-cr', targetApp]);
+        await execFileAsync('xattr', ['-dr', 'com.apple.quarantine', targetApp]);
       } catch {
         // ignore xattr failures
       }
@@ -503,6 +504,7 @@ try {
     });
     relauncher.unref();
     setTimeout(() => {
+      onBeforeRestart?.();
       for (const win of BrowserWindow.getAllWindows()) {
         try {
           win.destroy();
