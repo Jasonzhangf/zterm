@@ -1,7 +1,7 @@
 import { JSDOM } from 'jsdom';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { buildDisplayVersion, computeNormalVersionCode } from '../../android/scripts/app-version.mjs';
 import androidConfig from '../../android/vite.config';
 import { verifyWeb, webDirectory } from './verify-web.mjs';
@@ -72,6 +72,14 @@ export default {
         },
       },
       async writeBundle() {
+        writeFileSync(
+          join(webDirectory, 'web-meta.json'),
+          `${JSON.stringify({
+            versionName: app.versionName,
+            versionCode: app.versionCode,
+            buildNumber,
+          })}\n`,
+        );
         console.log('Harmony Web assets verified:', await verifyWeb());
       },
     },

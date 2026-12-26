@@ -52,5 +52,22 @@ for _, name in mac_items[keep:]:
     deleted_mac += 1
 
 remaining = len(os.listdir(updates_dir))
-print(f'[relay-prune] keep={keep} deleted_android={deleted_android} deleted_mac={deleted_mac} remaining_files={remaining}')
+# 3) HarmonyOS Web-OTA archives: zterm-harmony-web-X.Y.Z.BUILD.zip
+harmony_re = re.compile(r'^zterm-harmony-web-(\d+)\.(\d+)\.(\d+)\.(\d+)\.zip$')
+harmony_items = []
+for name in entries:
+    m = harmony_re.match(name)
+    if not m:
+        continue
+    key = tuple(int(g) for g in m.groups())
+    harmony_items.append((key, name))
+
+harmony_items.sort(key=lambda x: x[0], reverse=True)
+deleted_harmony = 0
+for _, name in harmony_items[keep:]:
+    os.remove(os.path.join(updates_dir, name))
+    deleted_harmony += 1
+
+remaining = len(os.listdir(updates_dir))
+print(f'[relay-prune] keep={keep} deleted_android={deleted_android} deleted_mac={deleted_mac} deleted_harmony={deleted_harmony} remaining_files={remaining}')
 PY"
