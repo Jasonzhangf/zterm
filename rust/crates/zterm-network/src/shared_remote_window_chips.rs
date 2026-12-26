@@ -223,6 +223,7 @@ fn classify_remote_audio_command(_: &SharedRemoteWindowColdPolicy, r: SharedRemo
         jb(&r.input, "streaming"),
         jb(&r.input, "desiredEnabled"),
         jb(&r.input, "active"),
+        jb(&r.input, "routeChanged"),
     ])?;
     Ok(json!({"command": command.as_str()}))
 }

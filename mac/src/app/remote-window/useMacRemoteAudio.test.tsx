@@ -2,7 +2,7 @@
 import React, { useRef } from 'react';
 import { act, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { writeAutoRemoteAudioEnabled } from '@zterm/shared';
+import { writeAutoRemoteAudioEnabled, writeRemoteAudioRouteMode } from '@zterm/shared';
 import { useMacRemoteAudio } from './useMacRemoteAudio';
 import type { MacRemoteWindowTransportPort } from './MacRemoteWindowClient';
 
@@ -78,7 +78,23 @@ describe('useMacRemoteAudio (WebRTC RTP Opus)', () => {
     expect(audioEl.muted).toBe(false);
     expect(audioEl.srcObject).not.toBeNull();
     expect(playSpy).toHaveBeenCalledTimes(1);
-    expect(sent.some((m) => m.type === 'remote-audio-start')).toBe(true);
+    expect(sent).toContainEqual({
+      type: 'remote-audio-start',
+      payload: { routeMode: 'remote-mute-host', muteHost: true },
+    });
+
+    // Simulate host ack active=true, then switch routeMode to 'both' -> re-sends start with muteHost=false.
+    act(() => {
+      serverListener?.({ type: 'remote-audio-state', payload: { active: true, sampleRate: 48000, codec: 'opus' } });
+    });
+    sent.length = 0;
+    act(() => {
+      writeRemoteAudioRouteMode('both');
+    });
+    expect(sent).toContainEqual({
+      type: 'remote-audio-start',
+      payload: { routeMode: 'both', muteHost: false },
+    });
 
     // Toggle off -> mutes, clears srcObject, sends remote-audio-stop.
     sent.length = 0;

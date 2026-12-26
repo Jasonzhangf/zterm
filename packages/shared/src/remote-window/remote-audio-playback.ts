@@ -91,10 +91,17 @@ export function resolveRemoteAudioCommand(facts: {
   streaming: boolean;
   desiredEnabled: boolean;
   active: boolean;
+  routeChanged?: boolean;
 }): 'start' | 'stop' | 'none' {
-  return evalNetworkWasm<{ input: typeof facts }, { command: 'start' | 'stop' | 'none' }>(
+  const input = {
+    streaming: facts.streaming,
+    desiredEnabled: facts.desiredEnabled,
+    active: facts.active,
+    routeChanged: Boolean(facts.routeChanged),
+  };
+  return evalNetworkWasm<{ input: typeof input }, { command: 'start' | 'stop' | 'none' }>(
     'shared_remote_window_remote_audio_command',
-    { input: facts },
+    { input },
   ).command;
 }
 

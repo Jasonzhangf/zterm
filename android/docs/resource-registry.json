@@ -4527,7 +4527,7 @@
       "resource_id": "resource.android_media_host_engine",
       "resource_type": "platform_client_truth",
       "status": "active",
-      "identity": "Android Tier 0 MediaProjection capture, shared MediaCodec WebRTC encoder pool, AudioPlaybackCapture, loopback media IPC bridge, and remote-cu-* orchestrator for the controlled Android host.",
+      "identity": "Android Tier 0 MediaProjection capture, shared MediaCodec WebRTC encoder pool, WebRTC RTP audio/opus host audio track (fed by AudioPlaybackCapture / privileged worker via drop-oldest 48 kHz stereo PCM ring), loopback media IPC bridge, and remote-cu-* orchestrator for the controlled Android host.",
       "owner_feature": "mainline_source.android",
       "truth_store": "native/android/app/src/main/java/com/zterm/android/AndroidMediaHostEngine.java, AndroidMediaProjectionService.java, and AndroidMediaIpcServer.java",
       "allowed_operations": [
