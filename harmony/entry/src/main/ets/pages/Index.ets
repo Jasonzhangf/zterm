@@ -803,6 +803,15 @@ struct Index {
       hilog.error(0x0000, 'ZTerm', 'Cannot notify Web window resize: %{public}s', error.message);
     });
   };
+  private readonly onKeyboardHeightChange = (heightPx: number): void => {
+    if (!this.controllerAttached) return;
+    const heightVp = heightPx > 0 ? Math.max(0, Math.round(this.getUIContext().px2vp(heightPx))) : 0;
+    this.controller.runJavaScript(
+      `window.__ZTERM_HARMONY_KEYBOARD_INSET_PX=${heightVp};window.dispatchEvent(new CustomEvent('zterm-harmony-keyboard-inset',{detail:{height:${heightVp}}}));`
+    ).catch((error: Error) => {
+      hilog.warn(0x0000, 'ZTerm', 'Cannot notify Web keyboard height: %{public}s', error.message);
+    });
+  };
   @State private themeBackground: string = 'transparent';
   @StorageProp('ztermAbilityForegroundEpoch') @Watch('onAbilityForegroundChanged') private abilityForegroundEpoch: number = 0;
   @StorageProp('ztermAbilityInForeground') private abilityInForeground: boolean = true;
@@ -854,6 +863,7 @@ struct Index {
   onPageHide(): void {
     this.clipboard.cancel();
     this.keyboard.detachIfNeeded();
+    this.onKeyboardHeightChange(0);
     if (this.controllerAttached) this.controller.onInactive();
   }
 
@@ -863,6 +873,11 @@ struct Index {
     this.network.dispose();
     this.superHubDrop.dispose();
     this.appWindow?.off('windowSizeChange', this.onWindowSizeChange);
+    try {
+      this.appWindow?.off('keyboardHeightChange', this.onKeyboardHeightChange);
+    } catch {
+      // Ignore on OS builds without keyboardHeightChange unregistration.
+    }
     try {
       this.appWindow?.off('windowStatusChange', this.onWindowSizeChange);
     } catch {
@@ -933,6 +948,12 @@ struct Index {
             if (!this.controllerAttached) return;
             this.appWindow = win;
             win.on('windowSizeChange', this.onWindowSizeChange);
+            try {
+              win.on('keyboardHeightChange', this.onKeyboardHeightChange);
+            } catch (kbdErr) {
+              const message = kbdErr instanceof Error ? kbdErr.message : String(kbdErr);
+              hilog.warn(0x0000, 'ZTerm', 'Cannot subscribe keyboardHeightChange: %{public}s', message);
+            }
             try {
               win.on('windowStatusChange', this.onWindowSizeChange);
             } catch (statusErr) {

@@ -414,7 +414,34 @@ describe('PaneStage public consumer', () => {
     render(<PaneStage platform="phone" splitVisible quadLayout="left" slots={four} onPreviewRailAdd={onAdd} />);
     const thumbB = frame('b');
     expect(thumbB.style.touchAction).toBe('pan-x');
-    fireEvent.click(screen.getByRole('button', { name: '新增窗口' }));
+    const addBtn = screen.getByRole('button', { name: '新增窗口' });
+    expect(addBtn.textContent).toBe('＋ 添加窗口');
+    fireEvent.click(addBtn);
+    expect(onAdd).toHaveBeenCalledWith('end');
+  });
+  it('scrolls a vertical left rail via touchmove even after pointercancel fires', () => {
+    width = 390; height = 560;
+    const six = Array.from({ length: 6 }, (_, idx) => ({
+      ...slots[0]!,
+      id: `v${idx + 1}`,
+      isActive: idx === 0,
+      sourceAspect: 0.9,
+      render: () => <span>{`v${idx + 1}`}</span>,
+    }));
+    const onAdd = vi.fn();
+    render(<PaneStage platform="phone" splitVisible quadLayout="left" slots={six} onPreviewRailAdd={onAdd} />);
+    const rail = screen.getByTestId('pane-stage-preview-rail');
+    const thumbB = frame('v2');
+    fireEvent.touchStart(thumbB, { touches: [{ identifier: 1, clientX: 340, clientY: 240 }] });
+    pointer(thumbB, 'pointerdown', 340, 240, 99);
+    pointer(window as unknown as Element, 'pointercancel', 340, 240, 99);
+    fireEvent.touchMove(thumbB, { touches: [{ identifier: 1, clientX: 340, clientY: 40 }] });
+    fireEvent.touchEnd(thumbB, { touches: [] });
+    expect(rail.scrollTop).toBeGreaterThan(0);
+    expect(onAdd).not.toHaveBeenCalled();
+    const addBtn = screen.getByTestId('pane-stage-preview-rail-add');
+    expect(addBtn.textContent).toBe('＋ 添加窗口');
+    fireEvent.click(addBtn);
     expect(onAdd).toHaveBeenCalledWith('end');
   });
   it('does not add an empty slot when scrolling a scrollable rail past the edge in one swipe', () => {

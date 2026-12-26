@@ -324,6 +324,13 @@ export function PaneTreeStage<TTabId extends string>({
     dockEdge: 'top' | 'bottom' | 'left' | 'right' | null;
   } | null>(null);
   const suppressClickUntilRef = useRef(0);
+  const touchScrollRef = useRef<{
+    touchId: number;
+    startX: number;
+    startY: number;
+    startScroll: number;
+    active: boolean;
+  } | null>(null);
   const lastVisibleSignatureRef = useRef('');
   useLayoutEffect(() => {
     const element = container.current!;
@@ -468,6 +475,7 @@ if ((!g || g.pointerId !== event.pointerId || !qMode || !railInfo)) return;
   const deltaCross = isHoriz ? deltaY : deltaX;
   if (!g.reordering) {
     const canDragNow = g.pointerType === 'mouse'
+      && g.fromIndex >= 0
       && !g.scrolled
       && railInfo.railSlots.length >= 2
       && Boolean(reorderCb || edgeCb || activateCb);
@@ -559,11 +567,75 @@ if ((!g || g.pointerId !== event.pointerId)) return;
 }
 };
 
+    const handleTouchStart = (event: TouchEvent) => {
+      const { previewRail: railInfo, quadLayout: qMode } = latestCallbacksRef.current;
+      if (!qMode || !railInfo || !railInfo.scrollable || event.touches.length !== 1) return;
+      const targetEl = event.target instanceof Element ? event.target : null;
+      if (!targetEl || targetEl.closest('.workspace-pane-actions, [data-no-drag="true"], [data-testid="pane-stage-preview-rail-add"]')) return;
+      const frameEl = targetEl.closest<HTMLElement>('[data-pane-rail-id], [data-pane-id]');
+      const paneId = frameEl?.dataset.paneRailId ?? frameEl?.dataset.paneId;
+      const inRailSurface = Boolean(targetEl.closest('[data-testid="pane-stage-preview-rail"]'));
+      const isRailTile = Boolean(paneId && (frameEl?.dataset.paneRailId || railInfo.activeSlot.slot.id !== paneId) && railInfo.railSlots.some(slot => slot.id === paneId));
+      if (!inRailSurface && !isRailTile) return;
+      const touch = event.touches[0];
+      if (!touch) return;
+      const isHoriz = qMode === 'bottom' || qMode === 'top';
+      const startScroll = railRef.current
+        ? (isHoriz ? railRef.current.scrollLeft : railRef.current.scrollTop)
+        : 0;
+      touchScrollRef.current = {
+        touchId: touch.identifier,
+        startX: touch.clientX,
+        startY: touch.clientY,
+        startScroll,
+        active: false,
+      };
+    };
+
     const handleTouchMove = (event: TouchEvent) => {
 const g = gestureRef.current;
 const { previewRail: railInfo, quadLayout: qMode } = latestCallbacksRef.current;
-if ((!g || !qMode || !railInfo || !event.cancelable)) return;
-if ((g.reordering || g.scrolled)) {
+if ((!qMode || !railInfo)) return;
+if ((g?.reordering)) {
+  if (event.cancelable) event.preventDefault();
+  return;
+}
+const ts = touchScrollRef.current;
+if (ts && railInfo.scrollable && event.touches.length === 1) {
+  const touch = Array.from(event.touches).find(item => item.identifier === ts.touchId) ?? event.touches[0];
+  if (touch) {
+    const isHoriz = qMode === 'bottom' || qMode === 'top';
+    const deltaPrimary = isHoriz ? touch.clientX - ts.startX : touch.clientY - ts.startY;
+    const deltaCross = isHoriz ? touch.clientY - ts.startY : touch.clientX - ts.startX;
+    if (Math.abs(deltaPrimary) > PREVIEW_RAIL_LONG_PRESS_MOVE_SLOP_PX && Math.abs(deltaPrimary) >= Math.abs(deltaCross)) {
+      ts.active = true;
+      if (g?.timer !== null && g?.timer !== undefined) {
+        window.clearTimeout(g.timer);
+        g.timer = null;
+      }
+      if (g) g.scrolled = true;
+      const maxScroll = Math.max(
+        0,
+        isHoriz ? railInfo.trackWidth - railInfo.railRect.width : railInfo.trackHeight - railInfo.railRect.height,
+      );
+      const nextScroll = clamp(ts.startScroll - deltaPrimary, 0, maxScroll);
+      const railEl = railRef.current;
+      if (railEl) {
+        if (isHoriz) railEl.scrollLeft = nextScroll;
+        else railEl.scrollTop = nextScroll;
+      }
+      setRailScrollOffset(nextScroll);
+      if (event.cancelable) event.preventDefault();
+      return;
+    }
+    if (Math.abs(deltaPrimary) >= Math.abs(deltaCross) && event.cancelable) {
+      event.preventDefault();
+      return;
+    }
+  }
+}
+if ((!g || !event.cancelable)) return;
+if ((g.scrolled)) {
   event.preventDefault();
   return;
 }
@@ -580,17 +652,30 @@ if ((!railInfo.scrollable || event.touches.length !== 1)) return;
 }
 };
 
+    const handleTouchEnd = () => {
+      const ts = touchScrollRef.current;
+      if (ts?.active) suppressClickUntilRef.current = Date.now() + 260;
+      touchScrollRef.current = null;
+    };
+
     const onUp = (event: PointerEvent) => finishGesture(event, true);
     const onCancel = (event: PointerEvent) => finishGesture(event, false);
     const stageEl = container.current;
+    stageEl?.addEventListener('touchstart', handleTouchStart, { passive: true });
     stageEl?.addEventListener('touchmove', handleTouchMove, { passive: false });
+    stageEl?.addEventListener('touchend', handleTouchEnd, { passive: true });
+    stageEl?.addEventListener('touchcancel', handleTouchEnd, { passive: true });
     window.addEventListener('pointermove', handleMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onCancel);
     return () => {
             if ((gestureRef.current?.timer !== null && gestureRef.current?.timer !== undefined)) window.clearTimeout(gestureRef.current.timer);
       gestureRef.current = null;
+      touchScrollRef.current = null;
+      stageEl?.removeEventListener('touchstart', handleTouchStart);
       stageEl?.removeEventListener('touchmove', handleTouchMove);
+      stageEl?.removeEventListener('touchend', handleTouchEnd);
+      stageEl?.removeEventListener('touchcancel', handleTouchEnd);
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
@@ -603,13 +688,14 @@ if ((!targetEl || targetEl.closest('.workspace-pane-actions, [data-no-drag="true
 {
   const frameEl = targetEl.closest<HTMLElement>('[data-pane-rail-id], [data-pane-id]');
   const paneId = frameEl?.dataset.paneRailId ?? frameEl?.dataset.paneId;
-    if ((!paneId)) return;
+  const inRailSurface = Boolean(targetEl.closest('[data-testid="pane-stage-preview-rail"]'));
+    if ((!paneId && !(inRailSurface && previewRail.scrollable))) return;
   {
-    const fromIndex = previewRail.railSlots.findIndex(slot => slot.id === paneId);
-        if ((fromIndex < 0)) return;
-    if ((!frameEl?.dataset.paneRailId && previewRail.activeSlot.slot.id === paneId)) return;
+    const fromIndex = paneId ? previewRail.railSlots.findIndex(slot => slot.id === paneId) : -1;
+        if ((paneId && fromIndex < 0)) return;
+    if ((paneId && !frameEl?.dataset.paneRailId && previewRail.activeSlot.slot.id === paneId)) return;
     {
-      const canDrag = Boolean((onPreviewRailReorder || onQuadLayoutEdgeDrop || onActivatePane) && previewRail.railSlots.length >= 2);
+      const canDrag = Boolean(paneId && (onPreviewRailReorder || onQuadLayoutEdgeDrop || onActivatePane) && previewRail.railSlots.length >= 2);
       const timer = canDrag
             ? window.setTimeout(() => {
       const g = gestureRef.current;
@@ -633,7 +719,7 @@ if ((!targetEl || targetEl.closest('.workspace-pane-actions, [data-no-drag="true
       gestureRef.current = {
             pointerId: event.pointerId,
             pointerType: event.pointerType || 'touch',
-            fromId: paneId,
+            fromId: paneId ?? '__rail__',
             fromIndex,
             startX: event.clientX,
             startY: event.clientY,
@@ -742,7 +828,12 @@ if ((!previewRail!.scrollable || railRect.width <= 0 || railRect.height <= 0)) r
         data-testid="pane-stage-canvas"
         onPointerDownCapture={handleStagePointerDownCapture}
         onClickCapture={(event) => {
-                    if ((Date.now() < suppressClickUntilRef.current)) {
+          const targetEl = event.target instanceof Element ? event.target : null;
+          if (targetEl?.closest('[data-testid="pane-stage-preview-rail-add"]')) {
+            suppressClickUntilRef.current = 0;
+            return;
+          }
+          if ((Date.now() < suppressClickUntilRef.current)) {
           event.preventDefault();
           event.stopPropagation();
           suppressClickUntilRef.current = 0;
@@ -948,20 +1039,22 @@ if ((!inPreview)) return;
                 position: 'absolute',
                 ...pos,
                 ...clipStyle,
-                zIndex: clipStyle.zIndex ?? 4,
+                zIndex: clipStyle.visibility === 'hidden' ? (clipStyle.zIndex ?? 3) : 8,
                 borderRadius: profile.stage.paneRadius,
                 border: '1px dashed color-mix(in srgb, var(--zterm-panel-border, rgba(148,163,184,0.45)) 85%, transparent)',
                 background: 'color-mix(in srgb, var(--zterm-panel-surface, #1e2430) 72%, transparent)',
                 color: 'var(--zterm-panel-text, #e2e8f0)',
-                fontSize: 18,
+                fontSize: isHorizontalRail ? 18 : 13,
                 fontWeight: 600,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
+                gap: 4,
+                whiteSpace: 'nowrap',
                 cursor: 'pointer',
               }}
             >
-              ＋
+              {isHorizontalRail ? '＋' : '＋ 添加窗口'}
             </button>
           );
         })()}

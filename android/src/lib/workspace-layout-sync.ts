@@ -199,7 +199,7 @@ if ((panes.length === 1)) return ({
       size: 1 / panes.length,
     }));
   return {
-      quadLayout: 'bottom',
+      quadLayout: 'auto',
       panes: normalizedPanes,
       activePaneId: primaryPane.id,
     };

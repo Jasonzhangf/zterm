@@ -180,7 +180,8 @@ export type WorkspacePinchStageAction =
   | 'ignore-latched-stage-transition'
   | 'hold-until-threshold'
   | 'maximize-workspace-pane'
-  | 'restore-workspace-multi-pane';
+  | 'restore-workspace-multi-pane'
+  | 'reveal-workspace-add-bar';
 
 export type WorkspacePinchDirection = 'expand' | 'shrink' | 'neutral';
 

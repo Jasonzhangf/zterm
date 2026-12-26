@@ -53,6 +53,22 @@
 }
 .workspace-layout-editor button:disabled { cursor: default; opacity: .55; }
 .wle-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.wle-new-tab-step { display: grid; gap: 14px; }
+.wle-saved-disclosure {
+  border: 1px solid var(--zterm-panel-border);
+  border-radius: 12px;
+  padding: 8px 12px;
+  background: var(--zterm-panel-bg);
+}
+.wle-saved-disclosure > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--zterm-panel-muted);
+  list-style-position: inside;
+  padding: 4px 0;
+}
+.wle-saved-disclosure[open] > summary { margin-bottom: 10px; }
 .wle-quad-flip-row { display: flex; justify-content: flex-end; margin-top: 6px; }
 .workspace-layout-editor .wle-content .wle-quad-flip-btn {
   min-height: 36px;

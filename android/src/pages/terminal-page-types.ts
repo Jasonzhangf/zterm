@@ -1,3 +1,4 @@
+import type { WorkspaceEditorMode } from '../hooks/useWorkspaceEditor';
 import type { SessionRenderBufferStore } from '../lib/session-render-buffer-store';
 import type { RemoteWindowShortcutAction } from '../lib/remote-window-shortcut-actions';
 import {
@@ -90,7 +91,7 @@ export interface TerminalPageProps {
   onWorkspaceLayoutChange?: (layout: AndroidWorkspaceState) => void;
   onWorkspaceSelect?: (id: string) => void;
   onWorkspaceAdd?: () => void;
-  onAddWorkspaceContent?: (paneId: string, layoutOverride?: AndroidWorkspaceState, options?: { multiSelect?: boolean }) => void;
+  onAddWorkspaceContent?: (paneId: string, layoutOverride?: AndroidWorkspaceState, options?: { multiSelect?: boolean; mode?: WorkspaceEditorMode }) => void;
   floatingWindowActive?: boolean;
   floatingPaneId?: string | null;
   onToggleFloatingWindow?: () => void;

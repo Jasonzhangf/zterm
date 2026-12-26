@@ -4,3 +4,6 @@ import type { WorkspacePickerItemActionRow } from './ConnectionsWorkspacePickerS
 
 // @table:decisions object=VirtualDisplaySizeValidation module=connections_workspace_picker
 export const WORKSPACE_PICKER_ITEM_ACTION_RULES: readonly WorkspacePickerItemActionRow[] = Object.freeze([{ itemKind: 'tui-tmux', canClose: true }, { itemKind: 'tui-window', canClose: true }, { itemKind: 'browser-window', canClose: true }, { itemKind: 'app-window', canClose: true }, { itemKind: 'virtual-display', canClose: false }]);
+
+// @table:decisions id=connections_workspace_picker.batch_bar_policy object=WorkspaceLayoutEditor module=connections_workspace_picker
+export const BATCH_BAR_POLICY = [{ commitMode: 'add-pane', showAddToDraft: false, primaryLabel: '添加窗口（{count} 项）' }, { commitMode: 'new-tab', showAddToDraft: false, primaryLabel: '创建并打开（{count} 项）' }, { commitMode: 'manage', showAddToDraft: true, primaryLabel: '直接应用（{count} 项）' }] as const;

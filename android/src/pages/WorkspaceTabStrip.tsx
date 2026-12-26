@@ -83,7 +83,7 @@ return () => {
     ))}</div>
     <div className="workspace-stream-status" />
     <div className="workspace-tab-actions">
-      <button type="button" aria-label="新建工作区" onClick={onAdd}>
+      <button type="button" aria-label="新建标签" title="新建标签" onClick={onAdd}>
         <MinimalIcon name="plus" size={16} />
       </button>
       {onSplit && <button type="button" aria-label="分屏" aria-expanded={open === 'split'} onClick={() => setOpen('split')}>

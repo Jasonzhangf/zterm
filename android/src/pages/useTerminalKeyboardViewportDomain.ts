@@ -869,6 +869,42 @@ return () => {
   ]);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const harmonyWin = window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number };
+    const applyHarmonyInset = (rawHeight: unknown) => {
+      const height = Math.max(0, Math.round(Number(rawHeight) || 0));
+      updateKeyboardInset(height);
+      if (!quickBarEditorFocusedRef.current) updateTerminalKeyboardRequested(height > 0);
+    };
+    if (typeof harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX === 'number' && harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX > 0) {
+      applyHarmonyInset(harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX);
+    }
+    const handleHarmonyKeyboard = (event: Event) => {
+      const detail = (event as CustomEvent<{ height?: number }>).detail;
+      applyHarmonyInset(detail?.height ?? harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX ?? 0);
+    };
+    window.addEventListener('zterm-harmony-keyboard-inset', handleHarmonyKeyboard);
+    const visualViewport = !isAndroid && !Capacitor.isNativePlatform() ? window.visualViewport : null;
+    const syncVisualViewportFallback = () => {
+      if (!visualViewport || typeof harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX === 'number') return;
+      const occluded = Math.max(
+        0,
+        Math.round((window.innerHeight || 0) - ((visualViewport.height || 0) + (visualViewport.offsetTop || 0))),
+      );
+      if (occluded > 80) {
+        updateKeyboardInset(occluded);
+      } else if (occluded <= 20) {
+        updateKeyboardInset(0);
+      }
+    };
+    visualViewport?.addEventListener('resize', syncVisualViewportFallback);
+    return () => {
+      window.removeEventListener('zterm-harmony-keyboard-inset', handleHarmonyKeyboard);
+      visualViewport?.removeEventListener('resize', syncVisualViewportFallback);
+    };
+  }, [isAndroid, updateKeyboardInset, updateTerminalKeyboardRequested]);
+
+  useEffect(() => {
 if ((typeof navigator === 'undefined')) return undefined;
 const virtualKeyboard = (
       navigator as Navigator & { virtualKeyboard?: VirtualKeyboardApi }

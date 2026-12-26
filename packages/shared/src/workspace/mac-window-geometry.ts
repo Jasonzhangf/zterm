@@ -55,6 +55,7 @@ export function computeMacTargetAdaptiveWindowBounds(params: {
   workArea: MacWindowRect;
   targetCount: number;
   targetAspects: readonly number[];
+  targetNaturalSizes?: readonly { readonly width: number; readonly height: number }[];
   currentBounds?: MacWindowRect;
 }): MacWindowRect {
   const { workArea, currentBounds } = params;
@@ -81,6 +82,17 @@ export function computeMacTargetAdaptiveWindowBounds(params: {
       rawWidth = maxW * 0.78;
       const naturalH = rawWidth / aspect + chromeHeight;
       rawHeight = Math.max(maxH * 0.62, Math.min(maxH * 0.94, naturalH));
+    }
+    const natural = params.targetNaturalSizes?.[0];
+    if (
+      natural
+      && Number.isFinite(natural.width)
+      && Number.isFinite(natural.height)
+      && natural.width > 0
+      && natural.height > 0
+    ) {
+      rawWidth = Math.min(rawWidth, natural.width);
+      rawHeight = Math.min(rawHeight, natural.height + chromeHeight);
     }
   } else if (count === 2) {
     const a0 = aspects[0]!;
