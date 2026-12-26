@@ -95,7 +95,13 @@ contextBridge.exposeInMainWorld('ztermMac', {
         'zterm:window:toggle-fullscreen',
         typeof fullScreen === 'boolean' ? { fullScreen } : undefined,
       ) as Promise<{ ok: boolean; state?: unknown; error?: string }>,
-    toggleFloating: (options?: { floating?: boolean; aspectRatio?: number; chromeHeight?: number }) =>
+    toggleFloating: (options?: {
+      floating?: boolean;
+      aspectRatio?: number;
+      chromeHeight?: number;
+      preferredContentWidth?: number;
+      preferredContentHeight?: number;
+    }) =>
       ipcRenderer.invoke('zterm:window:toggle-floating', options) as Promise<{ ok: boolean; state?: unknown; error?: string }>,
     setFloatingAspectRatio: (options: { aspectRatio: number; chromeHeight?: number }) =>
       ipcRenderer.invoke('zterm:window:set-floating-aspect', options) as Promise<{ ok: boolean; state?: unknown; error?: string }>,

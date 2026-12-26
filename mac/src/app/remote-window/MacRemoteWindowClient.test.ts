@@ -2244,4 +2244,62 @@ describe('MacRemoteWindowClient', () => {
       vi.useRealTimers();
     }
   });
+
+  it('resolves and starts synthesized virtual display in standalone mode without falling back to physical primary display', () => {
+    const sent: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+    let serverHandler: ((msg: BridgeServerMessage) => void) | null = null;
+    const transport: MacRemoteWindowTransportPort = {
+      sendRawJson: (msg) => { sent.push(msg as { type: string; payload?: Record<string, unknown> }); return true; },
+      onServerMessage: (fn) => { serverHandler = fn; return () => { serverHandler = null; }; },
+      getIceServers: () => [],
+      getState: () => ({ connection: { status: 'connected', error: '' } }),
+    };
+    const physicalMain: RemoteWindowStreamTargetManifest = {
+      streamTargetId: 'app-window:0:display:1',
+      capture: { displayId: 1, displayBoundsTopLeftPx: { x: 0, y: 0, width: 1920, height: 1080 } },
+      videoTarget: {
+        kind: 'desktop-display',
+        pid: 0,
+        windowId: 'display:1',
+        title: 'Main',
+        windowBoundsTopLeftPx: { x: 0, y: 0, width: 1920, height: 1080 },
+      },
+      inputTarget: { kind: 'desktop-display', pid: 0, windowId: 'display:1' },
+    } as RemoteWindowStreamTargetManifest;
+    const virtualTemplate: RemoteWindowStreamTargetManifest = {
+      streamTargetId: 'app-window:0:display:virtual:600x800',
+      capture: { displayId: 0, displayBoundsTopLeftPx: { x: 0, y: 0, width: 600, height: 800 } },
+      videoTarget: {
+        kind: 'desktop-display',
+        pid: 0,
+        windowId: 'display:virtual:600x800',
+        appBundleId: 'com.zterm.virtual-display',
+        title: '触控扩展屏',
+        windowBoundsTopLeftPx: { x: 0, y: 0, width: 600, height: 800 },
+      },
+      inputTarget: { kind: 'desktop-display', pid: 0, windowId: 'display:virtual:600x800' },
+    } as RemoteWindowStreamTargetManifest;
+    const client = new MacRemoteWindowClient(
+      transport,
+      true,
+      'standalone-virtual-test',
+      'app-window:0:display:virtual:1440x900',
+      undefined,
+      { targetRef: 'app-window:0:display:virtual:1440x900', appBundleId: 'com.zterm.virtual-display' },
+      undefined,
+      'standalone',
+    );
+    try {
+      serverHandler!({
+        type: 'remote-window-targets-response',
+        payload: { targets: [physicalMain, virtualTemplate], activeGroups: [] },
+      } as unknown as BridgeServerMessage);
+      expect(client.getSnapshot().activeTarget?.streamTargetId).toBe('app-window:0:display:virtual:1440x900');
+      expect(client.getSnapshot().activeTarget?.videoTarget.windowBoundsTopLeftPx).toMatchObject({ width: 1440, height: 900 });
+      const startMsg = sent.find((m) => m.type === 'remote-window-stream-start-v2-request');
+      expect(startMsg).toBeDefined();
+    } finally {
+      client.dispose();
+    }
+  });
 });

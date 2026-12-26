@@ -37,6 +37,7 @@ import {
 } from './workbench';
 import {
   MacRemoteWindowStage,
+  type MacPreStreamFloatingLaunchRequest,
   releaseMacRemoteStreamScope,
   resolveTargetActiveGroupStatus,
   type MacPanelDeliveryHandler,
@@ -195,6 +196,8 @@ export function MacTerminalPane({
   onOpenNewTab,
   onOpenNewWindow,
   onOpenHostInNewWindow,
+  onOpenHostInFloatingWindow,
+  onLaunchTargetInFloatingWindow,
   onOpenHostSession,
   onCommitMultiPaneBatch,
 }: {
@@ -314,6 +317,8 @@ export function MacTerminalPane({
   onOpenNewTab?: () => void;
   onOpenNewWindow?: () => void;
   onOpenHostInNewWindow?: (host: Host, mode: MacBindPaneHostMode) => void;
+  onOpenHostInFloatingWindow?: (host: Host, mode: MacBindPaneHostMode) => void;
+  onLaunchTargetInFloatingWindow?: (paneId: string, tabId: string, request: MacPreStreamFloatingLaunchRequest) => void;
   onOpenHostSession?: (host: Host, sessionName: string) => void;
   onCommitMultiPaneBatch?: (
     items: readonly MacNewTabBatchItem[],
@@ -333,6 +338,7 @@ export function MacTerminalPane({
   const runtimeState = useMacRuntimeState(runtimeRegistry, runtimeKey);
   const [tabStep, setTabStep] = useState<ReturnType<typeof stepWorkspaceNewTab>>(TabStep.Type);
   const [choosingWeb, setChoosingWeb] = useState(false);
+  const [paneVirtualLaunchFloating, setPaneVirtualLaunchFloating] = useState(false);
   const [pendingStreamHost, setPendingStreamHost] = useState<Host | null>(null);
   const [switchingHost, setSwitchingHost] = useState(false);
   const [bindError, setBindError] = useState('');
@@ -1399,8 +1405,22 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                       && panelTargetMenuState.launchVirtualDisplay
                       && (panelTargetMenuState.virtualDisplayPresets?.length ?? 0) > 0 ? (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                          <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
-                            虚拟屏预设
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+                            <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
+                              虚拟屏预设
+                            </span>
+                            {!isFloatingWindow && onLaunchTargetInFloatingWindow ? (
+                              <button
+                                type="button"
+                                data-testid="mac-pane-virtual-launch-floating-toggle"
+                                className={paneVirtualLaunchFloating ? 'mac-primary-button' : 'mac-secondary-button'}
+                                aria-pressed={paneVirtualLaunchFloating}
+                                onClick={() => setPaneVirtualLaunchFloating((v) => !v)}
+                                style={{ fontSize: 9, minHeight: 18, padding: '1px 5px' }}
+                              >
+                                {paneVirtualLaunchFloating ? '✓ 以浮窗启动' : '以浮窗启动'}
+                              </button>
+                            ) : null}
                           </div>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                             {panelTargetMenuState.virtualDisplayPresets!.map((preset) => {
@@ -1412,7 +1432,12 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                                 className="mac-secondary-button"
                                 data-testid={`mac-pane-virtual-preset-${presetKey}`}
                                 onClick={() => {
-                                  panelTargetMenuState.launchVirtualDisplay?.(preset.width, preset.height);
+                                  panelTargetMenuState.launchVirtualDisplay?.(
+                                    preset.width,
+                                    preset.height,
+                                    undefined,
+                                    !isFloatingWindow && onLaunchTargetInFloatingWindow ? paneVirtualLaunchFloating : false,
+                                  );
                                   setTargetMenuOpen(false);
                                 }}
                                 style={{ fontSize: 10, minHeight: 24, padding: '2px 6px' }}
@@ -2004,6 +2029,9 @@ if ((nextTitle !== activeTab.title)) onAutoTitleTab(pane.id, activeTab.id, nextT
                 : undefined}
               onSwitchHost={visibleHosts.length > 0 && onBindPaneHost ? handleRequestSwitchHost : undefined}
               onSplitPane={(dir) => onSplitPane(pane.id, dir)}
+              onLaunchTargetInFloatingWindow={onLaunchTargetInFloatingWindow
+                ? (request) => onLaunchTargetInFloatingWindow(pane.id, activeTab.id, request)
+                : undefined}
               onClose={() => onCloseTab(pane.id, activeTab.id)}
             />
             {switchingHost ? (
@@ -2203,6 +2231,7 @@ if ((nextTitle !== activeTab.title)) onAutoTitleTab(pane.id, activeTab.id, nextT
             onOpenNewTab={onOpenNewTab}
             onOpenNewWindow={onOpenNewWindow}
             onOpenHostInNewWindow={onOpenHostInNewWindow}
+            onOpenHostInFloatingWindow={onOpenHostInFloatingWindow}
             onOpenRelayLogin={onOpenRelayLogin}
             onRefreshCloudLayouts={onRefreshCloudLayouts}
             onRefreshHostSharedGroups={onRefreshHostSharedGroups}

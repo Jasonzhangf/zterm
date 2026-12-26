@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { TerminalTabWizardAction as TabAction, TerminalTabWizardStep as TabStep, stepWorkspaceNewTab } from '@zterm/shared/workspace/terminal-tab-wizard';
 import { DEFAULT_BRIDGE_PORT, PaneStage, extractCanonicalAppName, resolvePaneProfile, resizePaneRatio, setActivePane } from '@zterm/shared';
+import type { MacPreStreamFloatingLaunchRequest } from './remote-window/MacRemoteWindowStage';
 import type {
   BridgeSettings,
   Host,
@@ -146,6 +147,8 @@ interface MacPaneWorkbenchProps {
   onOpenNewTab?: () => void;
   onOpenNewWindow?: () => void;
   onOpenHostInNewWindow?: (host: Host, mode: MacBindPaneHostMode) => void;
+  onOpenHostInFloatingWindow?: (host: Host, mode: MacBindPaneHostMode) => void;
+  onLaunchTargetInFloatingWindow?: (paneId: string, tabId: string, request: MacPreStreamFloatingLaunchRequest) => void;
   onOpenHostSession?: (host: Host, sessionName: string) => void;
   onCommitMultiPaneBatch?: (
     items: readonly MacNewTabBatchItem[],
@@ -206,6 +209,8 @@ export function MacPaneWorkbench({
   onOpenNewTab,
   onOpenNewWindow,
   onOpenHostInNewWindow,
+  onOpenHostInFloatingWindow,
+  onLaunchTargetInFloatingWindow,
   onOpenHostSession,
   onCommitMultiPaneBatch,
 }: MacPaneWorkbenchProps) {
@@ -832,6 +837,8 @@ return updated;
         onOpenNewTab={onOpenNewTab}
         onOpenNewWindow={onOpenNewWindow}
         onOpenHostInNewWindow={onOpenHostInNewWindow}
+        onOpenHostInFloatingWindow={onOpenHostInFloatingWindow}
+        onLaunchTargetInFloatingWindow={onLaunchTargetInFloatingWindow}
         onOpenHostSession={onOpenHostSession}
         onCommitMultiPaneBatch={onCommitMultiPaneBatch}
       />

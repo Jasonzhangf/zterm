@@ -35,6 +35,7 @@ export interface MacNewTabHomeProps {
   onOpenNewTab?: () => void;
   onOpenNewWindow?: () => void;
   onOpenHostInNewWindow?: (host: Host, mode: MacBindPaneHostMode) => void;
+  onOpenHostInFloatingWindow?: (host: Host, mode: MacBindPaneHostMode) => void;
   onOpenRelayLogin?: () => void;
   onRefreshCloudLayouts?: () => void;
   onRefreshHostSharedGroups?: () => void;
@@ -73,6 +74,7 @@ export function MacNewTabHome({
   onOpenNewTab,
   onOpenNewWindow,
   onOpenHostInNewWindow,
+  onOpenHostInFloatingWindow,
   onOpenRelayLogin,
   onRefreshCloudLayouts,
   onRefreshHostSharedGroups,
@@ -601,6 +603,20 @@ return undefined;
               >
                 在新窗口打开应用串流
               </button>
+              {onOpenHostInFloatingWindow ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="mac-new-tab-host-menu-open-floating"
+                  onClick={() => {
+                    const targetHost = hostContextMenu.host;
+                    setHostContextMenu(null);
+                    onOpenHostInFloatingWindow(targetHost, 'stream:standalone');
+                  }}
+                >
+                  在新浮窗选择应用 / 虚拟屏
+                </button>
+              ) : null}
             </>
           ) : null}
           <button

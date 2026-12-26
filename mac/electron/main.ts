@@ -14,6 +14,7 @@ import {
 } from '@zterm/shared/operators/clipboard-hub-chips';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { computeDefaultNonMaximizedBounds } from './floating-window-geometry.js';
 import { LocalTmuxManager } from './local-tmux.js';
 import {
   registerDesktopGatewayCommandTable,
@@ -254,7 +255,7 @@ if ((!focused || focused.isDestroyed())) return;
           const liveDisp = disp!;
           manager.createWindowOnDisplay({
             displayId: liveDisp.id,
-            bounds: { ...liveDisp.workArea },
+            bounds: computeDefaultNonMaximizedBounds(liveDisp.workArea),
             title: `ZTerm · ${info.label}`,
             layoutPreset: info.recommendedLayout,
           });
@@ -386,7 +387,14 @@ function createRestorePillBrowserWindow(options: {
 function handleWindowDisplayActionFromIpc(
   sender: Electron.WebContents,
   action: MacWindowActionName | 'get-state',
-  floatingOptions?: { aspectRatio?: number; chromeHeight?: number; targetCount?: number; targetAspects?: number[] },
+  floatingOptions?: {
+    aspectRatio?: number;
+    chromeHeight?: number;
+    preferredContentWidth?: number;
+    preferredContentHeight?: number;
+    targetCount?: number;
+    targetAspects?: number[];
+  },
 ) {
 if ((screenshotHelperOnlyMode || !macWindowManager)) return ({ ok: false, error: 'Window manager unavailable' });
 {
@@ -909,7 +917,7 @@ if ((!disp || !info)) return ({ ok: false, error: 'Target display not found' });
 {
   const created = macWindowManager.createWindowOnDisplay({
           displayId: disp.id,
-          bounds: { ...disp.workArea },
+          bounds: computeDefaultNonMaximizedBounds(disp.workArea),
           title: `ZTerm · ${info.label}`,
           layoutPreset: typeof payload.layoutPreset === 'string' && payload.layoutPreset.trim()
             ? payload.layoutPreset.trim()
@@ -937,7 +945,7 @@ const info = displayInfos.get(Number(t?.displayId));
 if ((!disp || !info)) return null;
 return ({
             displayId: disp.id,
-            bounds: { ...disp.workArea },
+            bounds: computeDefaultNonMaximizedBounds(disp.workArea),
             title: `ZTerm · ${info.label}`,
             layoutPreset: typeof t?.layoutPreset === 'string' && t.layoutPreset.trim()
               ? t.layoutPreset.trim()
@@ -1060,7 +1068,13 @@ return { ok: applied, instances: macWindowManager.listWindowInstances() };
   },
   {
     channel: 'zterm:window:toggle-floating',
-    handler: (event, payload?: { floating?: boolean; aspectRatio?: number; chromeHeight?: number }) => {
+    handler: (event, payload?: {
+      floating?: boolean;
+      aspectRatio?: number;
+      chromeHeight?: number;
+      preferredContentWidth?: number;
+      preferredContentHeight?: number;
+    }) => {
       const action: MacWindowActionName =
         payload?.floating === true
           ? 'enter-floating'
@@ -1070,6 +1084,8 @@ return { ok: applied, instances: macWindowManager.listWindowInstances() };
       return handleWindowDisplayActionFromIpc(event.sender, action, {
         aspectRatio: typeof payload?.aspectRatio === 'number' ? payload.aspectRatio : undefined,
         chromeHeight: typeof payload?.chromeHeight === 'number' ? payload.chromeHeight : undefined,
+        preferredContentWidth: typeof payload?.preferredContentWidth === 'number' ? payload.preferredContentWidth : undefined,
+        preferredContentHeight: typeof payload?.preferredContentHeight === 'number' ? payload.preferredContentHeight : undefined,
       });
     },
   },

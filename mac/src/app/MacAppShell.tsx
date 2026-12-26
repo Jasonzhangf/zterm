@@ -9,6 +9,7 @@ import {
   createInitialAppUpdateOtaMemory,
   createStorageSchemaTable,
   decideAppUpdateDeliveryAction,
+  extractCanonicalAppName,
   fetchHostRemoteWindowSharedGroup,
   formatBridgeEndpoint,
   isLoopbackHost,
@@ -43,7 +44,10 @@ import {
 import { FileTransferSheet } from '../components/FileTransferSheet';
 import { MacFileBrowserPanel } from './file-browser/MacFileBrowserPanel';
 import { MacPaneWorkbench } from './MacPaneWorkbench';
-import type { MacPanelDeliveryHandler } from './remote-window/MacRemoteWindowStage';
+import type {
+  MacPanelDeliveryHandler,
+  MacPreStreamFloatingLaunchRequest,
+} from './remote-window/MacRemoteWindowStage';
 import {
   createMacRuntimeRegistry,
   type MacRuntimeEnsureTarget,
@@ -626,30 +630,35 @@ const handleDetachAppTabToFloating = useCallback((targetAppTabId: string) => {
     res?.ok && setWorkbench((current) => closeAppTab(current, targetAppTabId));
   });
 }, [activeContentAspect]);
-const handleToggleWindowFloating = useCallback((floating?: boolean) => {
-    const view = ensureAppTabs(workbenchRef.current);
-    const wantsEnterFloating = floating !== false && !windowDisplayState.floating;
-    const detachActiveTab = wantsEnterFloating
-      && view.appTabs.length > 1
-      && Boolean(window.ztermMac?.windowManager?.detachPaneToFloatingWindow);
+const handleToggleWindowFloating = useCallback((
+  floating?: boolean,
+  aspectOverride?: { aspectRatio?: number; contentWidth?: number; contentHeight?: number },
+) => {
     const rect = terminalStageRef.current?.getBoundingClientRect();
     const resolved = activeContentAspect ?? resolveFloatingContentAspect({
       domWidth: rect?.width,
       domHeight: rect?.height,
     });
-    detachActiveTab
-      ? handleDetachAppTabToFloating(view.activeAppTabId)
-      : void window.ztermMac?.windowManager?.toggleFloating?.({
-          ...(typeof floating === 'boolean' ? { floating } : {}),
-          aspectRatio: resolved.aspectRatio,
-          chromeHeight: FLOATING_CHROME_HEIGHT,
-        }).then((res) => {
-                    if ((res?.ok && res.state)) {
-          lastSyncedFloatAspectRef.current = res.state.aspectRatio ?? resolved.aspectRatio;
-          setWindowDisplayState(res.state);
-          }
-        });
-  }, [activeContentAspect, handleDetachAppTabToFloating, windowDisplayState.floating]);
+    const nextAspectRatio = aspectOverride?.aspectRatio ?? resolved.aspectRatio;
+    const nextContentWidth = aspectOverride?.contentWidth ?? resolved.contentWidth;
+    const nextContentHeight = aspectOverride?.contentHeight ?? resolved.contentHeight;
+    void window.ztermMac?.windowManager?.toggleFloating?.({
+      ...(typeof floating === 'boolean' ? { floating } : {}),
+      aspectRatio: nextAspectRatio,
+      chromeHeight: FLOATING_CHROME_HEIGHT,
+      ...(typeof nextContentWidth === 'number' && Number.isFinite(nextContentWidth) && nextContentWidth > 0
+        ? { preferredContentWidth: Math.round(nextContentWidth) }
+        : {}),
+      ...(typeof nextContentHeight === 'number' && Number.isFinite(nextContentHeight) && nextContentHeight > 0
+        ? { preferredContentHeight: Math.round(nextContentHeight) }
+        : {}),
+    }).then((res) => {
+      res?.ok && res.state && (() => {
+        lastSyncedFloatAspectRef.current = res.state.aspectRatio ?? nextAspectRatio;
+        setWindowDisplayState(res.state);
+      })();
+    });
+  }, [activeContentAspect]);
 const handleToggleFloatingPinOnTop = useCallback((alwaysOnTop?: boolean) => {
     const nextPinned = typeof alwaysOnTop === 'boolean'
       ? alwaysOnTop
@@ -1335,6 +1344,105 @@ const handleOpenHostInNewWindow = (host: Host, mode: MacBindPaneHostMode) => {
     ? showShellNotice('不允许本机回环串流自己，请选择其他在线机器')
     : !focusedExisting && dispatchOpenHostInNewWindow(host, normalized);
 };
+const handleOpenHostInFloatingWindow = (host: Host, mode: MacBindPaneHostMode) => {
+  const normalized = normalizeBindPaneHostMode(mode);
+  const detachFloat = window.ztermMac?.windowManager?.detachPaneToFloatingWindow;
+  const target = toEditableHost(host);
+  const isLoopback = normalized !== 'tui' && isSelfOrLoopbackHost(host, localSelfIdentity);
+  isLoopback
+    ? showShellNotice('不允许本机回环串流自己，请选择其他在线机器')
+    : !detachFloat
+      ? dispatchOpenHostInNewWindow(host, normalized)
+      : (() => {
+          rememberTarget(target);
+          const nextTab = normalized !== 'tui'
+            ? createRemoteStreamTab(target, host.id, {
+                sourceKind: normalized === 'fullscreen' ? 'standalone' : normalized,
+                ...(normalized === 'browser' ? { preferredTargetKind: 'browser' } : {}),
+              })
+            : createConnectionTab(target, host.id);
+          const tempBase = createInitialWorkbenchState();
+          const tempWithTab = setPaneContentTab(tempBase, tempBase.workspace.activePaneId, nextTab);
+          const tempAppTab = ensureAppTabs(tempWithTab).appTabs[0]!;
+          const layout = serializeMacSessionTwoLayer({
+            appTabs: [{ ...tempAppTab, title: host.name || host.bridgeHost }],
+            activeAppTabId: tempAppTab.id,
+          });
+          void detachFloat({
+            tab: nextTab,
+            title: host.name || host.bridgeHost,
+            aspectRatio: 16 / 10,
+            chromeHeight: FLOATING_CHROME_HEIGHT,
+            preferredContentWidth: 760,
+            preferredContentHeight: 540,
+            layout,
+          });
+        })();
+};
+const handleLaunchTargetInFloatingWindow = useCallback((
+  paneId: string,
+  tabId: string,
+  request: MacPreStreamFloatingLaunchRequest,
+) => {
+  const detachFloat = window.ztermMac?.windowManager?.detachPaneToFloatingWindow;
+  const view = ensureAppTabs(workbenchRef.current);
+  const currentAppTab = view.appTabs.find((t) => t.id === view.activeAppTabId);
+  const sourcePane = workbenchRef.current.workspace.panes.find((p) => p.id === paneId);
+  const sourceTab = sourcePane?.tabs.find((t) => t.id === tabId);
+  const targetEndpoint = sourceTab ? resolveTabTarget(sourceTab, hosts) : null;
+  detachFloat && sourceTab && targetEndpoint && (() => {
+    const selected = request.selectedTargets && request.selectedTargets.length > 0
+      ? request.selectedTargets
+      : [];
+    const selectedApps = selected.map((t) => ({
+      targetId: t.streamTargetId,
+      appName: extractCanonicalAppName(t.videoTarget.ownerName || t.videoTarget.title, t.videoTarget.appBundleId) || undefined,
+      appBundleId: t.videoTarget.appBundleId || undefined,
+      title: t.videoTarget.title || undefined,
+    }));
+    const primaryAppName = extractCanonicalAppName(
+      request.target.videoTarget.ownerName || request.target.videoTarget.title,
+      request.target.videoTarget.appBundleId,
+    ) || undefined;
+    const baseTab = createRemoteStreamTab(targetEndpoint, sourceTab.persistedHostId, {
+      sourceKind: request.sourceKind === 'group' ? 'group' : 'standalone',
+    });
+    const floatingTab: MacWorkbenchTab = {
+      ...baseTab,
+      title: request.title || baseTab.title,
+      remoteStreamTargetId: request.target.streamTargetId,
+      remoteStreamIsolation: request.sourceKind === 'group' ? 'merged' : 'standalone',
+      ...(primaryAppName ? { remoteStreamAppName: primaryAppName } : {}),
+      ...(request.target.videoTarget.appBundleId ? { remoteStreamAppBundleId: request.target.videoTarget.appBundleId } : {}),
+      ...(selected.length > 0 ? { remoteStreamSelectedTargetIds: selected.map((t) => t.streamTargetId) } : {}),
+      ...(selectedApps.length > 0 ? { remoteStreamSelectedApps: selectedApps } : {}),
+    };
+    const tempBase = createInitialWorkbenchState();
+    const tempWithTab = setPaneContentTab(tempBase, tempBase.workspace.activePaneId, floatingTab);
+    const tempAppTab = ensureAppTabs(tempWithTab).appTabs[0]!;
+    const layout = serializeMacSessionTwoLayer({
+      appTabs: [{ ...tempAppTab, title: request.title || tempAppTab.title }],
+      activeAppTabId: tempAppTab.id,
+    });
+    void detachFloat({
+      tab: floatingTab,
+      title: request.title || 'ZTerm Float',
+      aspectRatio: request.aspectRatio,
+      chromeHeight: FLOATING_CHROME_HEIGHT,
+      preferredContentWidth: Math.round(request.contentWidth),
+      preferredContentHeight: Math.round(request.contentHeight),
+      layout,
+    }).then((res) => {
+      const shouldClosePlaceholder = Boolean(
+        res?.ok
+        && currentAppTab
+        && view.appTabs.length > 1
+        && !sourceTab.remoteStreamTargetId,
+      );
+      shouldClosePlaceholder && currentAppTab && setWorkbench((current) => closeAppTab(current, currentAppTab.id));
+    });
+  })();
+}, [hosts]);
 const handleSplitAndBindPaneHost = (paneId: string, host: Host, mode: MacBindPaneHostMode) => {
 const normalized = normalizeBindPaneHostMode(mode);
 if ((normalized !== 'tui' && isSelfOrLoopbackHost(host, localSelfIdentity))) throw new Error('不允许本机回环串流自己，请选择其他在线机器');
@@ -2166,22 +2274,17 @@ const handleFloatPane = useCallback((paneId: string, info: {
     contentHeight: number;
     orientation: FloatingContentOrientation;
   }) => {
-const detach = window.ztermMac?.windowManager?.detachPaneToFloatingWindow;
-if ((!detach)) return;
-{
-  const preparedTab = prepareTabForFloatingWindow(info.tab);
-  void detach({
-        tab: preparedTab,
-        title: preparedTab.title || 'ZTerm Float',
-        aspectRatio: info.aspectRatio,
-        chromeHeight: FLOATING_CHROME_HEIGHT,
-        preferredContentWidth: info.contentWidth,
-        preferredContentHeight: info.contentHeight,
-      }).then((res) => (!res?.ok) ? undefined : (() => {
-  setWorkbench((current) => detachFloatedTabFromWorkbench(current, paneId, info.tab.id));
-  })());
-}
-}, []);
+  setWorkbench((current) => (
+    current.workspace.activePaneId === paneId
+      ? current
+      : { ...current, workspace: { ...current.workspace, activePaneId: paneId } }
+  ));
+  handleToggleWindowFloating(true, {
+    aspectRatio: info.aspectRatio,
+    contentWidth: info.contentWidth,
+    contentHeight: info.contentHeight,
+  });
+}, [handleToggleWindowFloating]);
 const handleCommitMultiPaneBatch = useCallback((
     items: readonly MacNewTabBatchItem[],
     preset: MacNewTabBatchPreset,
@@ -2711,6 +2814,8 @@ if ((!onlineServer)) return hosts[0] ?? null; return hosts.find((h) => h.id === 
             onOpenNewTab={() => setWorkbench((current) => appendEmptyAppTab(current))}
             onOpenNewWindow={handleCreateIndependentWindow}
             onOpenHostInNewWindow={handleOpenHostInNewWindow}
+            onOpenHostInFloatingWindow={handleOpenHostInFloatingWindow}
+            onLaunchTargetInFloatingWindow={handleLaunchTargetInFloatingWindow}
             onOpenHostSession={handleOpenHostSession}
             onCommitMultiPaneBatch={handleCommitMultiPaneBatch}
           />

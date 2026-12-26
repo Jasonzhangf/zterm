@@ -2121,13 +2121,24 @@ const browserMatch = !streamId && sourceBehavior.preferBrowserTarget
             ?? null)
           : null;
 const exactPreferredTarget = !streamId && this.preferredTargetId
-          ? (targets.find((t) => t.streamTargetId === this.preferredTargetId) ?? null)
+          ? (isVirtualDisplayTargetId(this.preferredTargetId)
+              ? resolvePreferredDisplayTarget({
+                  targets,
+                  preferredTargetId: this.preferredTargetId,
+                  preferredAppBundleId: this.preferredApp?.appBundleId ?? null,
+                })
+              : (targets.find((t) => t.streamTargetId === this.preferredTargetId) ?? null))
+          : null;
+const preferredVirtualTarget = !streamId && this.preferredTargetId && isVirtualDisplayTargetId(this.preferredTargetId)
+          ? exactPreferredTarget
           : null;
 const focusedGroupMember = chosenGroupTargets.length >= 2 && this.preferredTargetId
           ? chosenGroupTargets.find((t) => t.streamTargetId === this.preferredTargetId)
           : undefined;
 const nextTarget = !streamId && targets.length > 0
-          ? (sourceBehavior.preferDisplayTarget
+          ? (preferredVirtualTarget
+              ? preferredVirtualTarget
+              : sourceBehavior.preferDisplayTarget
               ? displayMatch
               : sourceBehavior.preferBrowserTarget
                 ? browserMatch
@@ -2175,9 +2186,18 @@ if ((disposition === 'refresh-live-stream-targets')) {
 }
 this.setSnapshot({ phase: disposition === 'keep-stopped-catalog' ? 'stopped' : 'idle', targets, activeGroups, activeTarget: nextTarget });
 if ((disposition === 'auto-start-resolved-target' && nextTarget)) {
+  const isVirtualDisplayStart = isVirtualDisplayTargetId(nextTarget.streamTargetId)
+    || nextTarget.videoTarget.appBundleId === VIRTUAL_DISPLAY_BUNDLE_ID;
   const isDisplayStart = sourceBehavior.preferDisplayTarget || isDesktopDisplayTarget(nextTarget);
+  const adaptedSelectedTargets = isVirtualDisplayStart
+    ? (chosenGroupTargets.length > 0
+        ? chosenGroupTargets
+        : this.preferredSelectedTargetIds
+            .map((id) => targets.find((t) => t.streamTargetId === id))
+            .filter((t): t is RemoteWindowStreamTargetManifest => Boolean(t)))
+    : (!isDisplayStart && chosenGroupTargets.length >= 2 ? chosenGroupTargets : []);
   this.startStream(nextTarget, this.lastSurfaceSize, {
-    selectedTargets: !isDisplayStart && chosenGroupTargets.length >= 2 ? chosenGroupTargets : [],
+    selectedTargets: adaptedSelectedTargets,
     fullscreenApp: false,
     ...(!isDisplayStart && chosenJoinGroupId ? { joinGroupId: chosenJoinGroupId } : {}),
   });

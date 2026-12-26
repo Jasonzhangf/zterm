@@ -97,6 +97,7 @@ export interface MacRemoteWindowControlCenterProps {
   snapshot: MacRemoteWindowSessionSnapshot;
   netStats?: MacRemoteWindowNetStats | null;
   displayMode: RemoteWindowDisplayMode;
+  appScaleMode?: 'actual' | 'fit';
   autoResizeWindow: boolean;
   autoSyncClipboard: boolean;
   autoVirtualMic: boolean;
@@ -116,6 +117,7 @@ export interface MacRemoteWindowControlCenterProps {
   }) => void;
   onRoutePolicyChange: (policy: MacRemoteWindowRoutePolicy) => void;
   onToggleDisplayMode: () => void;
+  onToggleAppScaleMode?: () => void;
   onToggleAutoResizeWindow: () => void;
   onToggleClipboardSync: () => void;
   onToggleAutoVirtualMic: () => void;
@@ -143,6 +145,7 @@ export function MacRemoteWindowControlCenter({
   snapshot,
   netStats = null,
   displayMode,
+  appScaleMode = 'actual',
   autoResizeWindow,
   autoSyncClipboard,
   autoVirtualMic,
@@ -153,6 +156,7 @@ export function MacRemoteWindowControlCenter({
   onUpdateVideoOptions,
   onRoutePolicyChange,
   onToggleDisplayMode,
+  onToggleAppScaleMode,
   onToggleAutoResizeWindow,
   onToggleClipboardSync,
   onToggleAutoVirtualMic,
@@ -701,6 +705,16 @@ try {
         <button type="button" className="mac-secondary-button" onClick={onToggleDisplayMode}>
           {displayMode === 'fit' ? '窗口：适应' : '窗口：铺满'}
         </button>
+        {onToggleAppScaleMode ? (
+          <button
+            type="button"
+            className="mac-secondary-button"
+            data-testid="mac-scale-mode-toggle"
+            onClick={onToggleAppScaleMode}
+          >
+            {appScaleMode === 'actual' ? '缩放：原尺寸（不放大）' : '缩放：放大适应'}
+          </button>
+        ) : null}
         <button type="button" className="mac-secondary-button" onClick={onSyncClipboardNow}>
           立即同步剪贴板
         </button>

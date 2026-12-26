@@ -154,7 +154,10 @@ describe('MacWindowManager', () => {
     });
 
     windows[0].emit('ready-to-show');
-    expect(windows[0].maximize).toHaveBeenCalledTimes(1);
+    expect(windows[0].maximize).not.toHaveBeenCalled();
+    expect(windows[0].setBounds).toHaveBeenCalledTimes(1);
+    expect(windows[0].getBounds().width).toBeLessThanOrEqual(1440);
+    expect(windows[0].getBounds().height).toBeLessThanOrEqual(900);
     expect(windows[0].show).toHaveBeenCalledTimes(1);
     expect(windows[0].focus).toHaveBeenCalledTimes(1);
   });
@@ -1176,6 +1179,9 @@ describe('MacWindowManager', () => {
     manager.applyWindowDisplayAction(floated.windowId, 'exit-floating', displayCtx);
     expect(manager.getFloatingPayload(floated.windowId)).toBeNull();
     expect(store.dump().find((r) => r.windowId === floated.windowId)?.floatingPayload).toBeUndefined();
+    const unfloatedBounds = windows[0]!.getBounds();
+    expect(unfloatedBounds.width).toBeLessThan(displayCtx.workArea.width);
+    expect(unfloatedBounds.height).toBeLessThan(displayCtx.workArea.height);
 
     // Even if a stale floatingPayload exists in the store on a non-floating record, restoreWindows scrubs it.
     const staleStore = createMemoryMacWindowRecordStore([
@@ -1223,5 +1229,44 @@ describe('MacWindowManager', () => {
     expect(soleStore.dump()).toHaveLength(1);
     (soleFloat.window as FakeWindow).emit('closed');
     expect(soleStore.dump()).toHaveLength(0);
+  });
+
+  it('caps in-place enter-floating bounds to source preferredContentWidth/Height and exits fullscreen without maximizing', () => {
+    const windows: FakeWindow[] = [];
+    const manager = createMacWindowManager({
+      createBrowserWindow: (opts) => {
+        const w = new FakeWindow(opts);
+        windows.push(w);
+        return w;
+      },
+      preloadPath: '/tmp/preload.cjs',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      now: () => 5000,
+    });
+    const displayCtx = {
+      displayId: 1,
+      displayLabel: 'Main',
+      workArea: { x: 0, y: 25, width: 1920, height: 1055 },
+    };
+
+    const { windowId, window: win } = manager.createWindow();
+    win.emit('ready-to-show');
+    expect(win.maximize).not.toHaveBeenCalled();
+
+    manager.applyWindowDisplayAction(windowId, 'enter-fullscreen', displayCtx);
+    expect(win.fullScreen).toBe(true);
+
+    const floatedState = manager.applyWindowDisplayAction(windowId, 'enter-floating', displayCtx, {
+      aspectRatio: 420 / 600,
+      chromeHeight: 32,
+      preferredContentWidth: 420,
+      preferredContentHeight: 600,
+    });
+    expect(floatedState?.floating).toBe(true);
+    win.emit('leave-full-screen');
+    expect(win.getBounds().width).toBeLessThanOrEqual(420);
+    expect(win.getBounds().height).toBeLessThanOrEqual(632);
+    expect(win.maximize).not.toHaveBeenCalled();
   });
 });

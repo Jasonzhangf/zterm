@@ -95,6 +95,7 @@ vi.mock('./MacPaneWorkbench', () => ({
     runtimeRegistry,
     hosts,
     onBindPaneHost,
+    onFloatPane,
   }: {
     workbench: MacWorkbenchState;
     splitVisible: boolean;
@@ -102,6 +103,13 @@ vi.mock('./MacPaneWorkbench', () => ({
     runtimeRegistry: unknown;
     hosts?: Host[];
     onBindPaneHost?: (paneId: string, host: Host, mode: 'stream:fullscreen' | 'stream:standalone' | 'tui') => boolean | void;
+    onFloatPane?: (paneId: string, info: {
+      tab: unknown;
+      aspectRatio: number;
+      contentWidth: number;
+      contentHeight: number;
+      orientation: 'portrait' | 'landscape' | 'square';
+    }) => void;
   }) => {
     const frames = workbench.workspace.panes.map((p, i) => (
       <div
@@ -110,7 +118,21 @@ vi.mock('./MacPaneWorkbench', () => ({
         data-pane-id={p.id}
         data-pane-active={p.id === workbench.workspace.activePaneId ? 'true' : 'false'}
         data-pane-index={i}
-      />
+      >
+        {onFloatPane ? (
+          <button
+            type="button"
+            data-testid={`mac-pane-float-${p.id}`}
+            onClick={() => onFloatPane(p.id, {
+              tab: p.tabs[0],
+              aspectRatio: 420 / 600,
+              contentWidth: 420,
+              contentHeight: 600,
+              orientation: 'portrait',
+            })}
+          />
+        ) : null}
+      </div>
     ));
     const firstHost = hosts?.[0];
     return (
@@ -1119,11 +1141,20 @@ describe('MacAppShell layout (red baseline)', () => {
     );
     await waitFor(() => expect(screen.queryByTestId('mac-app-tab-tab-beta')).toBeNull());
 
-    // Now add a second tab back and click topbar 浮窗 -> detaches active tab instead of whole window
+    // Pane-level float button toggles floating in-place without spawning a new window.
+    const alphaTabBtn = screen.getByTestId('mac-app-tab-tab-alpha').querySelector('button');
+    expect(alphaTabBtn).toBeTruthy();
+    fireEvent.click(alphaTabBtn!);
+    await waitFor(() => expect(screen.getByTestId('mac-pane-float-p-a')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('mac-pane-float-p-a'));
+    await waitFor(() => expect(toggleFloating).toHaveBeenCalledTimes(1));
+    expect(detachPaneToFloatingWindow).not.toHaveBeenCalled();
+
+    // Now add a second tab back and click topbar float button -> still toggles floating in-place (zero new window, zero reconnect)
     fireEvent.click(screen.getByTestId('mac-app-tab-add'));
     fireEvent.click(screen.getByTestId('mac-window-float-button'));
-    await waitFor(() => expect(detachPaneToFloatingWindow).toHaveBeenCalledTimes(1));
-    expect(toggleFloating).not.toHaveBeenCalled();
+    await waitFor(() => expect(toggleFloating).toHaveBeenCalledTimes(2));
+    expect(detachPaneToFloatingWindow).not.toHaveBeenCalled();
   });
 
   it('deduplicates fullscreen desktop to existing tab with notice while allowing multi-instance standalone app tabs', async () => {
