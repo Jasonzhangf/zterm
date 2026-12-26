@@ -68,14 +68,17 @@ test('Harmony actual build entry syncs versions before invoking asset and HAP bu
   assert.match(script, /buildMode=\$BUILD_MODE/);
 });
 
-test('Vite injects the same Android identity consumed by Settings and leaves update unsupported', async () => {
+test('Vite injects the same Android identity consumed by Settings and wires Harmony OTA bridge', async () => {
   const config = await readFile(join(harmonyRoot, 'scripts', 'vite.config.ts'), 'utf8');
   const settings = await readFile(join(harmonyRoot, 'scripts', 'harmony-update-section.tsx'), 'utf8');
   const updater = await readFile(join(harmonyRoot, 'scripts', 'harmony-update.ts'), 'utf8');
   assert.match(config, /__APP_VERSION__:[\s\S]*app\.versionName/);
   assert.match(config, /__APP_BUILD_NUMBER__:[\s\S]*String\(buildNumber\)/);
   assert.match(config, /__APP_VERSION_CODE__:[\s\S]*String\(app\.versionCode\)/);
+  assert.match(config, /web-meta\.json/);
   assert.match(settings, /props\.currentVersionName/);
   assert.match(settings, /props\.currentVersionCode/);
-  assert.match(updater, /鸿蒙版暂不提供应用内升级/);
+  assert.match(settings, /自动检查并下载热更新/);
+  assert.match(updater, /ZTermHarmonyOta/);
+  assert.match(updater, /harmony-web-latest\.json/);
 });

@@ -109,6 +109,10 @@ if [[ "$PUBLISH_RELAY" == "true" ]]; then
   curl -fsS "$RELAY_MANIFEST_URL" \
     | node "$SCRIPT_DIR/verify-update-manifest-version.mjs" "$NORMAL_VERSION_CODE"
   curl -fsSI "${RELAY_MANIFEST_URL%/latest.json}/$NORMAL_APK_NAME" >/dev/null
+  if [[ -f "$ROOT_DIR/../harmony/scripts/publish-web-ota.mjs" ]]; then
+    echo "[build-android-debug] publish HarmonyOS Web-OTA to Relay"
+    node "$ROOT_DIR/../harmony/scripts/publish-web-ota.mjs"
+  fi
   if [[ -x "$ROOT_DIR/../scripts/prune-relay-updates.sh" ]]; then
     bash "$ROOT_DIR/../scripts/prune-relay-updates.sh"
   fi

@@ -9,6 +9,7 @@ import { common, wantAgent } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { SystemBarsBridge } from '../theme/SystemBarsBridge';
+import { HarmonyWebOtaManager } from '../ota/HarmonyWebOtaManager';
 
 // ArkWeb gives resource:// documents an opaque origin, so module scripts
 // cannot load. Serve only the bundled Vite files under one local origin.
@@ -264,7 +265,11 @@ class SuperHubDropBridge {
   }
 }
 
-function localResource(url: string, superHubDrop?: SuperHubDropBridge): WebResourceResponse | null {
+function localResource(
+  url: string,
+  superHubDrop?: SuperHubDropBridge,
+  webOta?: HarmonyWebOtaManager,
+): WebResourceResponse | null {
   if (!url.startsWith(APP_ORIGIN)) {
     return null;
   }
@@ -273,13 +278,18 @@ function localResource(url: string, superHubDrop?: SuperHubDropBridge): WebResou
     return superHubDrop.serveDropResource(path);
   }
   const mime = CONTENT_TYPES[path.slice(path.lastIndexOf('.') + 1)];
-  const response = new WebResourceResponse();
-  if (!mime || !/^(index\.html|assets\/[\w-]+\.[a-z0-9]+)$/.test(path)) {
+  if (!mime || path.indexOf('..') >= 0 || !/^(index\.html|web-meta\.json|assets\/[\w.-]+\.[a-z0-9]+)$/.test(path)) {
+    const response = new WebResourceResponse();
     response.setResponseCode(404);
     response.setReasonMessage('Not Found');
     response.setResponseData('');
     return response;
   }
+  const otaResponse: WebResourceResponse | null = webOta ? webOta.tryServeAsset(path, mime) : null;
+  if (otaResponse !== null) {
+    return otaResponse;
+  }
+  const response = new WebResourceResponse();
   response.setResponseCode(200);
   response.setReasonMessage('OK');
   response.setResponseMimeType(mime);
@@ -805,6 +815,7 @@ struct Index {
   private orientation: OrientationBridge = new OrientationBridge();
   private network: NetworkBridge = new NetworkBridge();
   private superHubDrop: SuperHubDropBridge = new SuperHubDropBridge();
+  private webOta: HarmonyWebOtaManager = new HarmonyWebOtaManager();
   @State private dropOverlayVisible: boolean = false;
   private appWindow: window.Window | null = null;
   private readonly onWindowSizeChange = (): void => {
@@ -859,6 +870,11 @@ struct Index {
     this.controller.runJavaScript(NATIVE_FOREGROUND_RESUME_SCRIPT).catch((error: Error) => {
       hilog.error(0x0000, 'ZTerm', 'Cannot notify Web foreground recovery: %{public}s', error.message);
     });
+    this.webOta?.scheduleAutoCheck('foreground');
+  }
+
+  aboutToAppear(): void {
+    this.webOta.init(this.getUIContext().getHostContext() as common.UIAbilityContext);
   }
 
   private onAbilityForegroundChanged(): void {
@@ -882,6 +898,7 @@ struct Index {
     this.keyboard.detachIfNeeded();
     this.network.dispose();
     this.superHubDrop.dispose();
+    this.webOta.dispose();
     this.appWindow?.off('windowSizeChange', this.onWindowSizeChange);
     try {
       this.appWindow?.off('keyboardHeightChange', this.onKeyboardHeightChange);
@@ -903,6 +920,7 @@ struct Index {
       this.controller.deleteJavaScriptRegister('ZTermHarmonyContinuation');
       this.controller.deleteJavaScriptRegister('ZTermHarmonyOrientation');
       this.controller.deleteJavaScriptRegister('ZTermHarmonyDropBridge');
+      this.controller.deleteJavaScriptRegister('ZTermHarmonyOta');
       this.controllerAttached = false;
     }
   }
@@ -931,7 +949,7 @@ struct Index {
     Stack({ alignContent: Alignment.Top }) {
       Web({ src: APP_ORIGIN + 'index.html', controller: this.controller })
         // The SDK documents null for pass-through but omits it from the callback type.
-        .onInterceptRequest((event) => localResource(event.request.getRequestUrl(), this.superHubDrop)!)
+        .onInterceptRequest((event) => localResource(event.request.getRequestUrl(), this.superHubDrop, this.webOta)!)
         .onControllerAttached(() => {
           this.controllerAttached = true;
           this.keyboard.bind((script: string) => {
@@ -948,6 +966,19 @@ struct Index {
             if (!this.controllerAttached) return;
             this.controller.runJavaScript(script).catch((_error: Error) => {});
           });
+          this.webOta.bind(
+            (script: string) => {
+              if (!this.controllerAttached) return;
+              this.controller.runJavaScript(script).catch((_error: Error) => {});
+            },
+            () => {
+              if (!this.controllerAttached) return;
+              this.controller.removeCache(true);
+              this.controller.refresh();
+            },
+          );
+          this.controller.registerJavaScriptProxy(this.webOta.getJsProxy(), 'ZTermHarmonyOta', ['getStatusJson', 'setManifestUrl', 'setAutoCheck', 'checkForUpdates', 'downloadAvailableUpdate', 'applyReadyUpdate', 'rollbackToPrevious', 'confirmBootHealthy'], [], LOCAL_APP_PERMISSION);
+          this.webOta.scheduleAutoCheck('launch');
           this.controller.registerJavaScriptProxy(this.connectionTask, 'ZTermConnectionTask', ['setRequired'], [], LOCAL_APP_PERMISSION);
           this.controller.registerJavaScriptProxy(this.keyboard, 'ZTermHarmonyKeyboard', ['show', 'hide', 'showRemoteIme'], [], LOCAL_APP_PERMISSION);
           this.controller.registerJavaScriptProxy(this.clipboard, 'ZTermHarmonyClipboard', ['readText', 'writeText'], [], LOCAL_APP_PERMISSION);
