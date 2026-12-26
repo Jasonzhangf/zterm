@@ -8,6 +8,7 @@ use crate::stream_privacy_policy::{
     DEFAULT_PRIVACY_SCREEN_ENABLED,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -43,9 +44,17 @@ pub struct HostPrivacySnapshot {
 
 struct InnerState {
     prefs: HostPrivacyPrefs,
-    audio_route_mute_override: Option<bool>,
+    audio_route_mute_leases: HashMap<u64, bool>,
     curtain_active: bool,
     local_audio_muted: bool,
+}
+
+fn aggregate_audio_route_mute_leases(leases: &HashMap<u64, bool>) -> Option<bool> {
+    if leases.is_empty() {
+        None
+    } else {
+        Some(leases.values().any(|&mute| mute))
+    }
 }
 
 pub struct HostPrivacyAudioManager {
@@ -124,7 +133,7 @@ impl HostPrivacyAudioManager {
         Self {
             inner: Mutex::new(InnerState {
                 prefs,
-                audio_route_mute_override: None,
+                audio_route_mute_leases: HashMap::new(),
                 curtain_active: false,
                 local_audio_muted: false,
             }),
@@ -161,47 +170,70 @@ impl HostPrivacyAudioManager {
         self.reconcile(active_stream_count)
     }
 
-    pub fn set_audio_route_mute_override(
+    pub fn set_audio_route_mute_lease(
         &self,
+        conn_id: u64,
         mute_override: Option<bool>,
         active_stream_count: usize,
     ) -> HostPrivacySnapshot {
         {
             let mut guard = self.inner.lock().unwrap();
-            guard.audio_route_mute_override = mute_override;
+            match mute_override {
+                Some(mute) => {
+                    guard.audio_route_mute_leases.insert(conn_id, mute);
+                }
+                None => {
+                    guard.audio_route_mute_leases.remove(&conn_id);
+                }
+            }
         }
         self.reconcile(active_stream_count)
+    }
+
+    pub fn clear_audio_route_mute_lease(
+        &self,
+        conn_id: u64,
+        active_stream_count: usize,
+    ) -> HostPrivacySnapshot {
+        self.set_audio_route_mute_lease(conn_id, None, active_stream_count)
+    }
+
+    fn reconcile_locked(
+        guard: &mut InnerState,
+        active_stream_count: usize,
+        has_physical_display: bool,
+    ) -> (Option<bool>, Option<bool>, HostPrivacySnapshot) {
+        if active_stream_count == 0 {
+            guard.audio_route_mute_leases.clear();
+        }
+        let effective_mute_pref = aggregate_audio_route_mute_leases(&guard.audio_route_mute_leases)
+            .unwrap_or(guard.prefs.mute_local_audio);
+        let word = decide_stream_privacy_control(
+            active_stream_count,
+            guard.prefs.privacy_screen,
+            effective_mute_pref,
+            has_physical_display,
+        );
+        let curtain_delta = (word.privacy_curtain_active != guard.curtain_active)
+            .then_some(word.privacy_curtain_active);
+        let mute_delta = (word.local_audio_muted != guard.local_audio_muted)
+            .then_some(word.local_audio_muted);
+        guard.curtain_active = word.privacy_curtain_active;
+        guard.local_audio_muted = word.local_audio_muted;
+        let snap = HostPrivacySnapshot {
+            privacy_screen: guard.prefs.privacy_screen,
+            mute_local_audio: guard.prefs.mute_local_audio,
+            privacy_curtain_active: guard.curtain_active,
+            local_audio_muted: guard.local_audio_muted,
+        };
+        (curtain_delta, mute_delta, snap)
     }
 
     pub fn reconcile(&self, active_stream_count: usize) -> HostPrivacySnapshot {
         let has_physical_display = cfg!(any(target_os = "macos", target_os = "windows"));
         let (curtain_delta, mute_delta, snap) = {
             let mut guard = self.inner.lock().unwrap();
-            if active_stream_count == 0 {
-                guard.audio_route_mute_override = None;
-            }
-            let effective_mute_pref = guard
-                .audio_route_mute_override
-                .unwrap_or(guard.prefs.mute_local_audio);
-            let word = decide_stream_privacy_control(
-                active_stream_count,
-                guard.prefs.privacy_screen,
-                effective_mute_pref,
-                has_physical_display,
-            );
-            let curtain_delta = (word.privacy_curtain_active != guard.curtain_active)
-                .then_some(word.privacy_curtain_active);
-            let mute_delta = (word.local_audio_muted != guard.local_audio_muted)
-                .then_some(word.local_audio_muted);
-            guard.curtain_active = word.privacy_curtain_active;
-            guard.local_audio_muted = word.local_audio_muted;
-            let snap = HostPrivacySnapshot {
-                privacy_screen: guard.prefs.privacy_screen,
-                mute_local_audio: guard.prefs.mute_local_audio,
-                privacy_curtain_active: guard.curtain_active,
-                local_audio_muted: guard.local_audio_muted,
-            };
-            (curtain_delta, mute_delta, snap)
+            Self::reconcile_locked(&mut guard, active_stream_count, has_physical_display)
         };
         if let Some(active) = curtain_delta {
             tracing::info!(active, active_stream_count, "updated host privacy screen curtain");
@@ -224,7 +256,7 @@ impl HostPrivacyAudioManager {
         let (was_curtain, was_muted) = {
             let mut guard = self.inner.lock().unwrap();
             let prev = (guard.curtain_active, guard.local_audio_muted);
-            guard.audio_route_mute_override = None;
+            guard.audio_route_mute_leases.clear();
             guard.curtain_active = false;
             guard.local_audio_muted = false;
             prev
@@ -254,6 +286,14 @@ async fn count_manual_active_streams(
 pub(crate) async fn reconcile_state(state: &std::sync::Arc<crate::encoder_pool::AppState>) {
     let count = count_manual_active_streams(state).await;
     state.privacy_audio.reconcile(count);
+}
+
+pub(crate) async fn on_ws_disconnect(
+    state: &std::sync::Arc<crate::encoder_pool::AppState>,
+    conn_id: u64,
+) {
+    let count = count_manual_active_streams(state).await;
+    state.privacy_audio.clear_audio_route_mute_lease(conn_id, count);
 }
 
 pub(crate) fn snapshot_json(snap: HostPrivacySnapshot) -> serde_json::Value {
@@ -347,5 +387,66 @@ where
             .enable_all()
             .build()?
             .block_on(fut)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_manager(mute_local_audio_pref: bool) -> HostPrivacyAudioManager {
+        HostPrivacyAudioManager {
+            inner: Mutex::new(InnerState {
+                prefs: HostPrivacyPrefs {
+                    privacy_screen: false,
+                    mute_local_audio: mute_local_audio_pref,
+                },
+                audio_route_mute_leases: HashMap::new(),
+                curtain_active: false,
+                local_audio_muted: false,
+            }),
+        }
+    }
+
+    #[test]
+    fn audio_route_mute_leases_aggregate_privacy_first_and_release_per_conn() {
+        let mgr = test_manager(false);
+        let apply = |mgr: &HostPrivacyAudioManager,
+                     conn_id: u64,
+                     mute_override: Option<bool>,
+                     active: usize| {
+            let mut guard = mgr.inner.lock().unwrap();
+            match mute_override {
+                Some(m) => {
+                    guard.audio_route_mute_leases.insert(conn_id, m);
+                }
+                None => {
+                    guard.audio_route_mute_leases.remove(&conn_id);
+                }
+            }
+            HostPrivacyAudioManager::reconcile_locked(&mut guard, active, false).2
+        };
+
+        // Conn 1 requests remote-mute-host -> muted without touching persisted pref.
+        let s1 = apply(&mgr, 1, Some(true), 2);
+        assert!(s1.local_audio_muted);
+        assert!(!s1.mute_local_audio);
+
+        // Conn 2 requests both (unmuted) while Conn 1 holds mute -> stays muted (privacy-first).
+        let s2 = apply(&mgr, 2, Some(false), 2);
+        assert!(s2.local_audio_muted);
+        assert!(!s2.mute_local_audio);
+
+        // Conn 1 disconnects -> Conn 2 lease (false) wins -> unmuted.
+        let s3 = apply(&mgr, 1, None, 1);
+        assert!(!s3.local_audio_muted);
+
+        // Persisted pref=true case: explicit unmute lease overrides until last lease releases.
+        let mgr_pref_muted = test_manager(true);
+        assert!(!apply(&mgr_pref_muted, 10, Some(false), 2).local_audio_muted);
+        assert!(apply(&mgr_pref_muted, 11, Some(true), 2).local_audio_muted);
+        assert!(!apply(&mgr_pref_muted, 11, None, 2).local_audio_muted);
+        assert!(apply(&mgr_pref_muted, 10, None, 1).local_audio_muted);
+        assert!(!apply(&mgr_pref_muted, 99, None, 0).local_audio_muted);
     }
 }

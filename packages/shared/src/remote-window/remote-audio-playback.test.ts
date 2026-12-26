@@ -29,7 +29,8 @@ describe('remote-audio-playback & virtual-display-size', () => {
     expect(resolveRemoteAudioCommand({ streaming: true, desiredEnabled: true, active: true })).toBe('none');
     expect(resolveRemoteAudioCommand({ streaming: true, desiredEnabled: true, active: true, routeChanged: true })).toBe('start');
     expect(resolveRemoteAudioCommand({ streaming: true, desiredEnabled: false, active: true })).toBe('stop');
-    expect(resolveRemoteAudioCommand({ streaming: true, desiredEnabled: false, active: false })).toBe('none');
+    expect(resolveRemoteAudioCommand({ streaming: true, desiredEnabled: false, active: false, needsInitialStop: true })).toBe('stop');
+    expect(resolveRemoteAudioCommand({ streaming: true, desiredEnabled: false, active: false, needsInitialStop: false })).toBe('none');
   });
 
   it('publishes auto-remote-audio setting updates over signal channel and cross-window storage events', () => {

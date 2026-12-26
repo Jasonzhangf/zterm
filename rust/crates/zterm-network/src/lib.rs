@@ -85,12 +85,18 @@ pub use config::{
     VtRatePolicyConfig,
 };
 pub use audio_policy::{
+    inspect_audio_opus_profile_chips, inspect_audio_route_mode_chips,
+    network_audio_opus_profile_chips, network_audio_route_mode_chips,
     resolve_audio_opus_profile, resolve_audio_opus_profile_spec_by_key,
-    resolve_audio_opus_profile_with_table, step_audio_loss_hysteresis,
+    resolve_audio_opus_profile_with_table, resolve_audio_route_mode_decision,
+    resolve_audio_route_mode_decision_with_table, step_audio_loss_hysteresis,
     step_audio_loss_hysteresis_with_table, AudioLossHysteresisRule, AudioOpusApplication,
-    AudioOpusProfileKey, AudioOpusProfileRule, AudioOpusProfileSpec, AUDIO_LOSS_HYSTERESIS_RULES,
-    AUDIO_OPUS_CHANNELS, AUDIO_OPUS_PROFILE_RULES, AUDIO_OPUS_SAMPLE_RATE_HZ,
-    AUDIO_PROFILE_LAN_LOW_DELAY, AUDIO_PROFILE_RELAY_FEC, AUDIO_PROFILE_WAN_FEC,
+    AudioOpusProfileColdPolicy, AudioOpusProfileHotInput, AudioOpusProfileKey,
+    AudioOpusProfileRule, AudioOpusProfileSpec, AudioRouteCommandKind, AudioRouteMode,
+    AudioRouteModeColdPolicy, AudioRouteModeDecision, AudioRouteModeHotInput, AudioRouteModeRule,
+    AUDIO_LOSS_HYSTERESIS_RULES, AUDIO_OPUS_CHANNELS, AUDIO_OPUS_PROFILE_RULES,
+    AUDIO_OPUS_SAMPLE_RATE_HZ, AUDIO_PROFILE_LAN_LOW_DELAY, AUDIO_PROFILE_RELAY_FEC,
+    AUDIO_PROFILE_WAN_FEC, AUDIO_ROUTE_MODE_RULES,
 };
 pub use debug_audit::{build_status_json, NetworkPolicyDebugSummary, NetworkStreamDebugContext};
 pub use qos_circuit::{
@@ -255,6 +261,7 @@ mod zero_branch_tests {
             ("traversal_socket.rs", include_str!("traversal_socket.rs")),
             ("network_diagnostics.rs", include_str!("network_diagnostics.rs")),
             ("receiver_engine.rs", include_str!("receiver_engine.rs")),
+            ("audio_policy.rs", include_str!("audio_policy.rs")),
         ];
         for (name, raw) in files {
             assert!(

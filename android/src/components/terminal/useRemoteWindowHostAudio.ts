@@ -72,11 +72,13 @@ export function useRemoteWindowHostAudio({
     const canStreamAudio = Boolean(activeStreamReady && inputAuthorized && activeSessionId && sendStageControl);
     const desiredEnabled = autoRemoteAudio && routeMode !== 'host-only';
     const routeChanged = lastRouteModeRef.current !== null && lastRouteModeRef.current !== routeMode;
+    const needsInitialStop = lastRouteModeRef.current !== routeMode;
     const cmd = resolveRemoteAudioCommand({
       streaming: canStreamAudio,
       desiredEnabled,
       active: hostRemoteAudioActiveRef.current,
       routeChanged,
+      needsInitialStop,
     });
     const emit = (type: 'remote-audio-start' | 'remote-audio-stop', payload: Record<string, unknown>) => {
       if (activeSessionId && sendStageControl) {
@@ -93,12 +95,6 @@ export function useRemoteWindowHostAudio({
       hostRemoteAudioActiveRef.current = false;
       lastRouteModeRef.current = canStreamAudio ? routeMode : null;
       emit('remote-audio-stop', canStreamAudio ? { routeMode } : {});
-      return;
-    }
-    // Emit initial explicit stop when disabled on a fresh ready stream so host stays unmuted.
-    if (canStreamAudio && !desiredEnabled && lastRouteModeRef.current !== routeMode) {
-      lastRouteModeRef.current = routeMode;
-      emit('remote-audio-stop', { routeMode });
     }
   }, [activeSessionId, activeStreamReady, autoRemoteAudio, inputAuthorized, routeMode, sendStageControl]);
 

@@ -130,4 +130,44 @@ describe('useMacRemoteAudio (WebRTC RTP Opus)', () => {
     expect(audioEl.srcObject).toBeNull();
     expect(sent.some((m) => m.type === 'remote-audio-stop')).toBe(true);
   });
+
+  it('sends remote-audio-stop via PDP when streaming stops while active', () => {
+    const sent: Array<{ type?: string; payload?: Record<string, unknown> }> = [];
+    let serverListener: ((msg: unknown) => void) | null = null;
+    const transport: MacRemoteWindowTransportPort = {
+      sendRawJson: (msg) => {
+        sent.push(msg as { type?: string; payload?: Record<string, unknown> });
+        return true;
+      },
+      onServerMessage: (cb) => {
+        serverListener = cb;
+        return () => {
+          serverListener = null;
+        };
+      },
+    };
+    writeAutoRemoteAudioEnabled(true);
+
+    function Harness({ streaming }: { streaming: boolean }) {
+      const micRef = useRef(null);
+      useMacRemoteAudio({
+        open: true,
+        streaming,
+        transport,
+        autoVirtualMic: false,
+        micSnapshot: { active: false, pending: false, error: '', level: 0, sampleRate: 16000 },
+        micRef,
+      });
+      return null;
+    }
+
+    const { rerender } = render(<Harness streaming={true} />);
+    act(() => {
+      serverListener?.({ type: 'remote-audio-state', payload: { active: true, sampleRate: 48000, codec: 'opus' } });
+    });
+
+    sent.length = 0;
+    rerender(<Harness streaming={false} />);
+    expect(sent).toContainEqual({ type: 'remote-audio-stop', payload: {} });
+  });
 });

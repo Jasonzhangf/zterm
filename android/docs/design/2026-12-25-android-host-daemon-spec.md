@@ -187,7 +187,7 @@ flowchart TD
 ### 3.5 熄屏防窥、音频与 Computer Use
 
 - **熄屏防窥**：直接复用现有 `remote-window-host-privacy-set` 与 `remote-window-host-privacy-state`。Tier 1 / Tier 2 下切换主屏背光/电源模式并保持编码流存活；Tier 0 返回明确不支持错误码。
-- **音频回传**：复用 `remote-audio-start` / `remote-audio-stop` / `remote-audio-state` / `remote-audio-data` 及 `virtual-mic-*`。
+- **音频回传**：复用 `remote-audio-start` / `remote-audio-stop` / `remote-audio-state` 控制面信令，通过 WebRTC RTP `audio/opus` 音轨（48 kHz 立体声）传输下行音频，上行虚拟麦克风复用 `virtual-mic-*` 与 `zterm-audio` DataChannel（`ZVM1`）。
 - **Agent Computer Use**：复用 `remote-cu-*` 全套消息：
   - `remote-cu-screenshot-request` -> 当前档位抓屏帧（如实携带 `secureSurfaceBlocked`）。
   - `remote-cu-tree-request` -> Accessibility 节点树或 `uiautomator` JSON 树。

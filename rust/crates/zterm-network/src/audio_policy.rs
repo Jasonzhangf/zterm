@@ -1,14 +1,19 @@
 // @chip:circuit-pure
-//! Table-driven Opus audio profile policy (`net.audio.opus_profile`).
+//! Table-driven Opus audio profile policy (`net.audio.opus_profile`) and
+//! host audio route-mode policy (`net.audio.route_mode`).
 //!
-//! Single PDP for host-to-client WebRTC RTP Opus encoding tiers. Zero
-//! handwritten `if` / `match` branches in policy evaluation: callers supply
-//! `(NetworkPathClass, game_mode, high_loss)` and `appsdk_table_engine::find_rule`
-//! selects the matching declarative row from `AUDIO_OPUS_PROFILE_RULES`.
+//! Single PDP for host-to-client WebRTC RTP Opus encoding tiers and audio
+//! route control commands. Zero handwritten `if` / `match` branches in policy
+//! evaluation: callers supply typed facts and `zterm_chips_chain!` /
+//! `appsdk_table_engine::find_rule` select the matching declarative row.
 
 use crate::scenario::NetworkPathClass;
+use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
+use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
+use pipeline_runtime::operators::cmp;
 use serde::{Deserialize, Serialize};
+use zterm_chip_wrapper::zterm_chips_chain;
 
 include!("generated/audio_policy_tables.rs");
 
@@ -176,6 +181,196 @@ pub fn resolve_audio_opus_profile_spec_by_key(key: AudioOpusProfileKey) -> Audio
     SPECS[key as usize]
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[repr(u8)]
+pub enum AudioRouteMode {
+    RemoteMuteHost,
+    Both,
+    HostOnly,
+}
+
+impl AudioRouteMode {
+    pub const fn as_str(self) -> &'static str {
+        const NAMES: [&str; 3] = ["remote-mute-host", "both", "host-only"];
+        NAMES[self as usize]
+    }
+
+    pub fn parse_str(raw: &str) -> Option<Self> {
+        const ENTRIES: [(&str, AudioRouteMode); 3] = [
+            ("remote-mute-host", AudioRouteMode::RemoteMuteHost),
+            ("both", AudioRouteMode::Both),
+            ("host-only", AudioRouteMode::HostOnly),
+        ];
+        let normalized = raw.trim().to_ascii_lowercase();
+        table_engine::find_rule(&ENTRIES, |entry| cmp::eq(entry.0, normalized.as_str()))
+            .ok()
+            .flatten()
+            .map(|entry| entry.1)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[repr(u8)]
+pub enum AudioRouteCommandKind {
+    Start,
+    Stop,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioRouteModeDecision {
+    pub route_mode: AudioRouteMode,
+    pub remote_audio_enabled: bool,
+    pub mute_override: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AudioRouteModeRule {
+    pub command: AudioRouteCommandKind,
+    pub requested_mode: Option<AudioRouteMode>,
+    pub mute_host: Option<bool>,
+    pub decision: AudioRouteModeDecision,
+}
+
+impl AudioRouteModeRule {
+    pub fn matches(
+        &self,
+        command: AudioRouteCommandKind,
+        requested_mode: Option<AudioRouteMode>,
+        mute_host: Option<bool>,
+    ) -> bool {
+        let mode_matches = self
+            .requested_mode
+            .map_or(requested_mode.is_none(), |expected| requested_mode == Some(expected));
+        let mute_matches = self.requested_mode.map_or(
+            mute_host == self.mute_host,
+            |_| self.mute_host.is_none_or(|expected| mute_host == Some(expected)),
+        );
+        cmp::eq(self.command, command) && mode_matches && mute_matches
+    }
+}
+
+const DEFAULT_AUDIO_ROUTE_STOP_DECISION: AudioRouteModeDecision = AudioRouteModeDecision {
+    route_mode: AudioRouteMode::HostOnly,
+    remote_audio_enabled: false,
+    mute_override: Some(false),
+};
+
+pub fn resolve_audio_route_mode_decision_with_table(
+    command: AudioRouteCommandKind,
+    requested_mode: Option<AudioRouteMode>,
+    mute_host: Option<bool>,
+    table: &[AudioRouteModeRule],
+) -> AudioRouteModeDecision {
+    table_engine::find_rule(table, |rule| {
+        rule.matches(command, requested_mode, mute_host)
+    })
+    .ok()
+    .flatten()
+    .map_or(DEFAULT_AUDIO_ROUTE_STOP_DECISION, |rule| rule.decision)
+}
+
+pub fn resolve_audio_route_mode_decision(
+    command: AudioRouteCommandKind,
+    requested_mode: Option<AudioRouteMode>,
+    mute_host: Option<bool>,
+) -> AudioRouteModeDecision {
+    let cold = AudioRouteModeColdPolicy {
+        rules: AUDIO_ROUTE_MODE_RULES,
+    };
+    network_audio_route_mode_chips()
+        .run(
+            &cold,
+            AudioRouteModeHotInput {
+                command,
+                requested_mode,
+                mute_host,
+            },
+        )
+        .expect("complete AUDIO_ROUTE_MODE_RULES")
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct AudioOpusProfileColdPolicy {
+    pub rules: &'static [AudioOpusProfileRule],
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct AudioOpusProfileHotInput {
+    pub path: NetworkPathClass,
+    pub game_mode: bool,
+    pub high_loss: bool,
+}
+
+fn chip_resolve_audio_opus_profile(
+    cold: &AudioOpusProfileColdPolicy,
+    input: AudioOpusProfileHotInput,
+) -> Result<AudioOpusProfileSpec, String> {
+    Ok(resolve_audio_opus_profile_with_table(
+        input.path,
+        input.game_mode,
+        input.high_loss,
+        cold.rules,
+    ))
+}
+
+zterm_chips_chain!(
+    pub network_audio_opus_profile_chips, CompositeChip<AudioOpusProfileColdPolicy, AudioOpusProfileHotInput, AudioOpusProfileSpec>,
+    pre {
+        const { assert!(std::mem::size_of::<AudioOpusProfileHotInput>() <= 128) };
+        const { assert!(std::mem::size_of::<AudioOpusProfileSpec>() <= 128) };
+    },
+    chain "net.audio.opus_profile", "audio_opus_request", "audio_opus_spec",
+    stages [
+        ("resolve_audio_opus_profile", "audio_opus_request", "audio_opus_spec", chip_resolve_audio_opus_profile),
+    ],
+);
+
+pub fn inspect_audio_opus_profile_chips() -> Inspection {
+    network_audio_opus_profile_chips().inspect()
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct AudioRouteModeColdPolicy {
+    pub rules: &'static [AudioRouteModeRule],
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct AudioRouteModeHotInput {
+    pub command: AudioRouteCommandKind,
+    pub requested_mode: Option<AudioRouteMode>,
+    pub mute_host: Option<bool>,
+}
+
+fn chip_resolve_audio_route_mode(
+    cold: &AudioRouteModeColdPolicy,
+    input: AudioRouteModeHotInput,
+) -> Result<AudioRouteModeDecision, String> {
+    Ok(resolve_audio_route_mode_decision_with_table(
+        input.command,
+        input.requested_mode,
+        input.mute_host,
+        cold.rules,
+    ))
+}
+
+zterm_chips_chain!(
+    pub network_audio_route_mode_chips, CompositeChip<AudioRouteModeColdPolicy, AudioRouteModeHotInput, AudioRouteModeDecision>,
+    pre {
+        const { assert!(std::mem::size_of::<AudioRouteModeHotInput>() <= 128) };
+        const { assert!(std::mem::size_of::<AudioRouteModeDecision>() <= 128) };
+    },
+    chain "net.audio.route_mode", "audio_route_request", "audio_route_decision",
+    stages [
+        ("resolve_audio_route_mode", "audio_route_request", "audio_route_decision", chip_resolve_audio_route_mode),
+    ],
+);
+
+pub fn inspect_audio_route_mode_chips() -> Inspection {
+    network_audio_route_mode_chips().inspect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -277,5 +472,68 @@ mod tests {
         ];
         assert!(!step_audio_loss_hysteresis_with_table(false, 5, &custom));
         assert!(step_audio_loss_hysteresis_with_table(false, 10, &custom));
+    }
+
+    #[test]
+    fn audio_route_mode_table_and_chips_resolve_and_swap() {
+        assert_eq!(AudioRouteMode::parse_str(" remote-mute-host "), Some(AudioRouteMode::RemoteMuteHost));
+        assert_eq!(AudioRouteMode::parse_str("BOTH"), Some(AudioRouteMode::Both));
+        assert_eq!(AudioRouteMode::parse_str("host-only"), Some(AudioRouteMode::HostOnly));
+        assert_eq!(AudioRouteMode::parse_str("invalid"), None);
+
+        let start_both = resolve_audio_route_mode_decision(
+            AudioRouteCommandKind::Start,
+            Some(AudioRouteMode::Both),
+            Some(true),
+        );
+        assert_eq!(start_both.route_mode, AudioRouteMode::Both);
+        assert!(start_both.remote_audio_enabled);
+        assert_eq!(start_both.mute_override, Some(false));
+
+        let start_legacy_mute = resolve_audio_route_mode_decision(
+            AudioRouteCommandKind::Start,
+            None,
+            Some(true),
+        );
+        assert_eq!(start_legacy_mute.route_mode, AudioRouteMode::RemoteMuteHost);
+        assert_eq!(start_legacy_mute.mute_override, Some(true));
+
+        let stop_both = resolve_audio_route_mode_decision(
+            AudioRouteCommandKind::Stop,
+            Some(AudioRouteMode::Both),
+            None,
+        );
+        assert!(!stop_both.remote_audio_enabled);
+        assert_eq!(stop_both.mute_override, None);
+
+        let stop_host_only = resolve_audio_route_mode_decision(
+            AudioRouteCommandKind::Stop,
+            Some(AudioRouteMode::HostOnly),
+            None,
+        );
+        assert_eq!(stop_host_only.mute_override, Some(false));
+
+        let custom = [AudioRouteModeRule {
+            command: AudioRouteCommandKind::Start,
+            requested_mode: Some(AudioRouteMode::Both),
+            mute_host: None,
+            decision: AudioRouteModeDecision {
+                route_mode: AudioRouteMode::RemoteMuteHost,
+                remote_audio_enabled: true,
+                mute_override: Some(true),
+            },
+        }];
+        assert_eq!(
+            resolve_audio_route_mode_decision_with_table(
+                AudioRouteCommandKind::Start,
+                Some(AudioRouteMode::Both),
+                None,
+                &custom,
+            )
+            .mute_override,
+            Some(true)
+        );
+        assert!(format!("{:?}", inspect_audio_opus_profile_chips().graph).contains("net.audio.opus_profile"));
+        assert!(format!("{:?}", inspect_audio_route_mode_chips().graph).contains("net.audio.route_mode"));
     }
 }
