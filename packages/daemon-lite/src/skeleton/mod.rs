@@ -420,6 +420,7 @@ async fn run_daemon_async() -> anyhow::Result<()> {
     let unlock = crate::operators::windows_unlock::WindowsUnlockManager::new(&cfg.zterm_dir, media.port());
     let catalog = remote_window_catalog::RemoteWindowCatalog::with_unlock(media.port(), unlock);
     let transfer = transfer::TransferManager::new(&cfg.zterm_dir);
+    transfer.attach_public_v1(Arc::clone(&public_v1));
     let delivery = delivery::DeliveryManager::new(&cfg.zterm_dir);
     println!(
         "zterm-daemon v{} started (hostId={}, backend={}, media={}, sessions={}, runtimeFile={})",
@@ -495,7 +496,7 @@ mod tests {
         assert_eq!(inspected["objects"].as_array().unwrap().len(), 21);
         assert_eq!(inspected["relations"].as_array().unwrap().len(), 16);
         assert_eq!(inspected["permissions"].as_array().unwrap().len(), 3);
-        assert_eq!(inspected["protocols"].as_array().unwrap().len(), 14);
+        assert_eq!(inspected["protocols"].as_array().unwrap().len(), 16);
         assert_eq!(inspected["graphs"].as_array().unwrap().len(), 15);
         assert!(inspected["execution"]["daemon.cli.dispatch"].is_array());
         assert!(inspected["execution"]["daemon.transfer.paste_image"].is_array());

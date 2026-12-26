@@ -160,4 +160,71 @@ describe('uploadFileToRemoteDownloads', () => {
     expect(sent[0]?.payload?.revealInFileManager).toBe(false);
     expect(sent[0]?.payload?.targetDir).toBe('');
   });
+
+  it('passes avoidOverwrite on both HTTP query param and WS start payload', async () => {
+    const sent: Array<{ type?: string; payload?: Record<string, unknown> }> = [];
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, remotePath: '/home/u/Downloads/zterm-inbox/doc (2).pdf' }), {
+        status: 200,
+      }),
+    );
+    const file = new File([new Uint8Array([1, 2])], 'doc.pdf', { type: 'application/pdf' });
+
+    const httpRes = await uploadFileToRemoteDownloads(
+      (msg) => { sent.push(msg as { type?: string; payload?: Record<string, unknown> }); return true; },
+      file,
+      {
+        httpBaseUrl: 'http://192.168.0.50:3333',
+        targetDir: '~/Downloads/zterm-inbox',
+        avoidOverwrite: true,
+        fetch: fetchMock as unknown as typeof fetch,
+      },
+    );
+    expect(httpRes.remotePath).toBe('/home/u/Downloads/zterm-inbox/doc (2).pdf');
+    const url = new URL((fetchMock.mock.calls[0] as [string])[0]);
+    expect(url.searchParams.get('targetDir')).toBe('~/Downloads/zterm-inbox');
+    expect(url.searchParams.get('avoidOverwrite')).toBe('1');
+
+    const wsRes = await uploadFileToRemoteDownloads(
+      (msg) => { sent.push(msg as { type?: string; payload?: Record<string, unknown> }); return true; },
+      file,
+      { targetDir: '~/Downloads/zterm-inbox', avoidOverwrite: true },
+    );
+    expect(wsRes.remotePath).toBe('~/Downloads/zterm-inbox/doc.pdf');
+    expect(sent[0]?.payload?.avoidOverwrite).toBe(true);
+    expect(sent[0]?.payload?.targetDir).toBe('~/Downloads/zterm-inbox');
+  });
+
+  it('awaits file-upload-complete renamed remote path on WS fallback when listener is provided', async () => {
+    const listeners = new Set<(msg: unknown) => void>();
+    const file = new File([new Uint8Array([9, 8])], 'dup.pdf', { type: 'application/pdf' });
+
+    const res = await uploadFileToRemoteDownloads(
+      (msg) => {
+        const frame = msg as { type?: string; payload?: Record<string, unknown> };
+        if (frame.type === 'file-upload-end') {
+          queueMicrotask(() => {
+            listeners.forEach((cb) => cb({
+              type: 'file-upload-complete',
+              payload: {
+                requestId: frame.payload?.requestId,
+                filePath: '/home/u/Downloads/zterm-inbox/dup (2).pdf',
+              },
+            }));
+          });
+        }
+        return true;
+      },
+      file,
+      {
+        targetDir: '~/Downloads/zterm-inbox',
+        avoidOverwrite: true,
+        onFileTransferMessage: (cb) => {
+          listeners.add(cb);
+          return () => listeners.delete(cb);
+        },
+      },
+    );
+    expect(res.remotePath).toBe('/home/u/Downloads/zterm-inbox/dup (2).pdf');
+  });
 });

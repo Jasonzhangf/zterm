@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createHash, webcrypto } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -17,17 +18,51 @@ async function setupTransfer(localContents = 'CD', size = entry.size, options?: 
   let listener: ((message: Frame) => void) | undefined;
   const localDir = await mkdtemp(join(tmpdir(), 'zterm-file-sheet-'));
   fixtureDirs.push(localDir);
-  const localFile = join(localDir, fileName);
-  await writeFile(localFile, localContents);
+  const localFile = join(localDir, 'zterm', fileName);
   const fileSystem = createMacLocalFileSystemService({ defaultDownloadDir: localDir });
   const saveFile = vi.fn(fileSystem.saveFile);
+  const openPath = vi.fn().mockResolvedValue({ ok: true });
+  const revealPath = vi.fn().mockResolvedValue({ ok: true });
+  const selectUploadEntries = vi.fn().mockResolvedValue({
+    ok: true,
+    entries: [{
+      localPath: join(localDir, 'up.txt'),
+      relativePath: 'sub/up.txt',
+      fileName: 'up.txt',
+      size: 2,
+    }],
+  });
+  await writeFile(join(localDir, 'up.txt'), localContents);
   Object.defineProperty(window, 'ztermMac', {
     configurable: true,
-    value: { fileSystem: { ...fileSystem, getDownloadDir: async () => fileSystem.getDownloadDir(), saveFile } },
+    value: {
+      fileSystem: {
+        ...fileSystem,
+        getDownloadDir: async () => fileSystem.getDownloadDir(),
+        saveFile,
+        selectUploadEntries,
+      },
+      fileHub: { openPath, revealPath },
+    },
   });
   render(<FileTransferSheet
     open
     remoteCwd="/fixture-source"
+    hubShareDir="/data/zterm-hub/share"
+    hosts={[{
+      id: 'coder2',
+      name: 'coder2',
+      relayDeviceId: 'coder2',
+      bridgeHost: '10.0.0.2',
+      bridgePort: 3333,
+      sessionName: 'main',
+      authType: 'password',
+      tags: [],
+      pinned: false,
+      createdAt: 1,
+    }]}
+    activeHostId="coder2"
+    onSelectHost={() => {}}
     onClose={() => {}}
     sendJson={(frame) => { frames.push(frame as Frame); return true; }}
     onFileTransferMessage={(next) => {
@@ -47,9 +82,12 @@ async function setupTransfer(localContents = 'CD', size = entry.size, options?: 
     requestId: frames[0]?.payload.requestId,
     path: '/fixture-source',
     parentPath: '/',
-    entries: [{ ...entry, size }],
+    entries: [
+      { ...entry, size },
+      { name: 'docs', type: 'directory', size: 0, modified: 0 },
+    ],
   });
-  return { frames, receive, saveFile, localDir, localFile };
+  return { frames, receive, saveFile, openPath, revealPath, selectUploadEntries, localDir, localFile };
 }
 
 afterEach(async () => {
@@ -59,17 +97,93 @@ afterEach(async () => {
   await Promise.all(fixtureDirs.splice(0).map((dir) => rm(dir, { force: true, recursive: true })));
 });
 
-describe('Mac FileTransferSheet', () => {
+describe('Mac FileTransferSheet (Pure Remote File Browser)', () => {
+  it('removes custom local file pane and supports hub shortcut, collision-free download toast, upload picker, and remote push-to-hub', async () => {
+    const { frames, receive, saveFile, openPath, revealPath, selectUploadEntries, localDir } = await setupTransfer();
+
+    // Local custom tree pane is removed
+    expect(screen.queryByTestId('mac-file-local-pane')).toBeNull();
+
+    // Hub dir shortcut navigates to configured share dir
+    fireEvent.click(screen.getByTestId('mac-file-hub-dir-btn'));
+    expect(frames.at(-1)).toMatchObject({ type: 'file-list-request', payload: { path: '/data/zterm-hub/share' } });
+
+    // Upload picker supports folders and sends avoidOverwrite + relative subdir target
+    fireEvent.click(screen.getByTestId('mac-file-upload-btn'));
+    await waitFor(() => {
+      expect(selectUploadEntries).toHaveBeenCalledOnce();
+      const start = frames.find((f) => f.type === 'file-upload-start');
+      expect(start?.payload).toMatchObject({
+        targetDir: '/fixture-source/sub',
+        fileName: 'up.txt',
+        avoidOverwrite: true,
+      });
+    });
+
+    // Push remote file directly to hub (zero local byte round-trip)
+    fireEvent.click(screen.getByTestId(`mac-file-row-push-hub-${fileName}`));
+    fireEvent.click(await screen.findByTestId('mac-file-push-hub-target-option-coder2'));
+    expect(frames.at(-1)).toMatchObject({
+      type: 'file-hub-push-remote-request',
+      payload: {
+        path: `/fixture-source/${fileName}`,
+        targets: ['coder2'],
+      },
+    });
+    await receive('file-hub-push-remote-response', {
+      requestId: frames.at(-1)!.payload.requestId,
+      ok: true,
+      item: { fileName },
+    });
+    expect(screen.getByTestId('mac-file-toast').textContent).toContain(`已转存到中转站：${fileName}`);
+
+    // Per-row download saves collision-free to ~/Downloads/zterm/ and displays non-blocking toast with Open & Finder Reveal
+    fireEvent.click(screen.getByTestId(`mac-file-row-download-${fileName}`));
+    await waitFor(() => expect(frames.some((f) => f.type === 'file-download-request')).toBe(true));
+    const dlReq = frames.find((f) => f.type === 'file-download-request')!.payload;
+    await receive('file-download-chunk', { requestId: dlReq.requestId, fileName, chunkIndex: 0, totalChunks: 1, dataBase64: 'QUI=' });
+    await receive('file-download-complete', { requestId: dlReq.requestId, fileName, totalBytes: 2 });
+
+    await waitFor(() => {
+      expect(saveFile).toHaveBeenCalledWith(join(localDir, 'zterm'), fileName, 'QUI=', { avoidOverwrite: true });
+      expect(screen.getByTestId('mac-file-toast-open-btn')).toBeTruthy();
+    });
+    fireEvent.click(screen.getByTestId('mac-file-toast-open-btn'));
+    expect(openPath).toHaveBeenCalledWith(join(localDir, 'zterm', fileName));
+    fireEvent.click(screen.getByTestId('mac-file-toast-reveal-btn'));
+    expect(revealPath).toHaveBeenCalledWith(join(localDir, 'zterm', fileName));
+  });
+
+  it('supports recursive folder download preserving directory structure', async () => {
+    const { frames, receive, localDir } = await setupTransfer();
+    fireEvent.click(screen.getByTestId('mac-file-row-download-docs'));
+    await waitFor(() => expect(frames.some((f) => f.type === 'file-list-request' && f.payload.path === '/fixture-source/docs')).toBe(true));
+    const scanReq = frames.find((f) => f.type === 'file-list-request' && f.payload.path === '/fixture-source/docs');
+    expect(scanReq).toBeTruthy();
+
+    await receive('file-list-response', {
+      requestId: scanReq!.payload.requestId,
+      path: '/fixture-source/docs',
+      parentPath: '/fixture-source',
+      entries: [{ name: 'readme.txt', type: 'file', size: 2, modified: 0 }],
+    });
+
+    const dlReq = frames.find((f) => f.type === 'file-download-request' && f.payload.remotePath === '/fixture-source/docs/readme.txt');
+    expect(dlReq).toBeTruthy();
+    await receive('file-download-chunk', { requestId: dlReq!.payload.requestId, fileName: 'readme.txt', chunkIndex: 0, totalChunks: 1, dataBase64: 'T0s=' });
+    await receive('file-download-complete', { requestId: dlReq!.payload.requestId, fileName: 'readme.txt', totalBytes: 2 });
+    await waitFor(async () => expect(await readFile(join(localDir, 'zterm', 'docs', 'readme.txt'), 'utf8')).toBe('OK'));
+  });
+
   it('restarts a partial legacy download without combining bytes from two attempts', async () => {
     const { frames, receive, saveFile, localDir, localFile } = await setupTransfer();
-    fireEvent.click(within(screen.getByTestId('mac-file-remote-pane')).getByText(fileName));
-    fireEvent.click(screen.getByTestId('mac-file-download-btn'));
+    fireEvent.click(screen.getByTestId(`mac-file-row-download-${fileName}`));
+    await waitFor(() => expect(frames.some((f) => f.type === 'file-download-request')).toBe(true));
     const requestId = frames.find((frame) => frame.type === 'file-download-request')?.payload.requestId;
     const row = within(screen.getByTestId(`mac-transfer-row-${requestId}`));
     await receive('file-download-chunk', { requestId, fileName, chunkIndex: 0, totalChunks: 2, dataBase64: 'QQ==' });
     await receive('file-download-complete', { requestId, fileName, totalBytes: 2 });
     expect(saveFile).not.toHaveBeenCalled();
-    expect(await readFile(localFile, 'utf-8')).toBe('CD');
     fireEvent.click(row.getByRole('button', { name: /断点续传/ }));
     await waitFor(() => expect(frames.at(-1)).toMatchObject({ type: 'file-download-request', payload: { startChunkIndex: 0 } }));
     const resumedId = frames.at(-1)?.payload.requestId;
@@ -81,15 +195,15 @@ describe('Mac FileTransferSheet', () => {
     await receive('file-download-complete', { requestId: resumedId, fileName, totalBytes: 2 });
     expect(await row.findByText('完成')).toBeVisible();
     expect(saveFile).toHaveBeenCalledOnce();
-    expect(saveFile).toHaveBeenCalledWith(localDir, fileName, 'QUI=');
+    expect(saveFile).toHaveBeenCalledWith(join(localDir, 'zterm'), fileName, 'QUI=', { avoidOverwrite: true });
     expect(await readFile(localFile, 'utf-8')).toBe('AB');
   });
 
   it('resumes a verified prefix and refuses suffix data without its matching proof', async () => {
     vi.stubGlobal('crypto', webcrypto);
     const { frames, receive, saveFile, localFile } = await setupTransfer();
-    fireEvent.click(within(screen.getByTestId('mac-file-remote-pane')).getByText(fileName));
-    fireEvent.click(screen.getByTestId('mac-file-download-btn'));
+    fireEvent.click(screen.getByTestId(`mac-file-row-download-${fileName}`));
+    await waitFor(() => expect(frames.some((f) => f.type === 'file-download-request')).toBe(true));
     const initial = frames.find((frame) => frame.type === 'file-download-request')!.payload;
     const emptyProof = createHash('sha256').digest('hex');
     expect(initial.prefixSha256).toBe(emptyProof);
@@ -104,7 +218,6 @@ describe('Mac FileTransferSheet', () => {
     await receive('file-download-chunk', { requestId: resumedId, fileName, chunkIndex: 1, totalChunks: 2, dataBase64: 'WQ==' });
     await receive('file-download-complete', { requestId: resumedId, fileName, totalBytes: 2, prefixSha256 });
     expect(saveFile).not.toHaveBeenCalled();
-    expect(await readFile(localFile, 'utf8')).toBe('CD');
 
     fireEvent.click(row.getByRole('button', { name: /断点续传/ }));
     await waitFor(() => expect(frames.at(-1)).toMatchObject({ payload: { startChunkIndex: 0, prefixSha256: emptyProof } }));
@@ -119,8 +232,8 @@ describe('Mac FileTransferSheet', () => {
   it('saves a verified resumed download after replacing buffered chunks beyond the first gap', async () => {
     vi.stubGlobal('crypto', webcrypto);
     const { frames, receive, localFile } = await setupTransfer('prior', 3);
-    fireEvent.click(within(screen.getByTestId('mac-file-remote-pane')).getByText(fileName));
-    fireEvent.click(screen.getByTestId('mac-file-download-btn'));
+    fireEvent.click(screen.getByTestId(`mac-file-row-download-${fileName}`));
+    await waitFor(() => expect(frames.some((f) => f.type === 'file-download-request')).toBe(true));
     const { requestId, prefixSha256: empty } = frames.find((frame) => frame.type === 'file-download-request')!.payload;
     const chunk = (chunkIndex: number, dataBase64: string) => ({ fileName, chunkIndex, totalChunks: 3, dataBase64 });
     await receive('file-download-chunk', { requestId, ...chunk(0, 'QQ=='), prefixSha256: empty });
@@ -147,8 +260,7 @@ describe('Mac FileTransferSheet', () => {
       httpBaseUrl: 'http://127.0.0.1:3333',
       httpToken: 'tok',
     });
-    fireEvent.click(within(screen.getByTestId('mac-file-remote-pane')).getByText(fileName));
-    fireEvent.click(screen.getByTestId('mac-file-download-btn'));
+    fireEvent.click(screen.getByTestId(`mac-file-row-download-${fileName}`));
     await waitFor(async () => expect(await readFile(localFile, 'utf8')).toBe('AB'));
     expect(saveFile).not.toHaveBeenCalled();
     expect(frames.some((frame) => frame.type === 'file-download-request')).toBe(false);
@@ -175,9 +287,6 @@ describe('Mac FileTransferSheet', () => {
       httpBaseUrl: 'http://127.0.0.1:3333',
       httpToken: 'tok',
     });
-    const localPane = screen.getByTestId('mac-file-local-pane');
-    const localLabel = await within(localPane).findByText(fileName);
-    fireEvent.click(localLabel);
     fireEvent.click(screen.getByTestId('mac-file-upload-btn'));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByText('完成')).toBeVisible());
@@ -188,7 +297,8 @@ describe('Mac FileTransferSheet', () => {
     expect(parsed.searchParams.get('mode')).toBe('upload-file');
     expect(parsed.searchParams.get('offset')).toBe('0');
     expect(parsed.searchParams.get('final')).toBe('1');
-    expect(parsed.searchParams.get('targetDir')).toBe('/fixture-source');
+    expect(parsed.searchParams.get('targetDir')).toBe('/fixture-source/sub');
+    expect(parsed.searchParams.get('avoidOverwrite')).toBe('1');
     expect(Array.from(init.body as Uint8Array)).toEqual([0x43, 0x44]);
   });
 
@@ -198,8 +308,7 @@ describe('Mac FileTransferSheet', () => {
     const { frames } = await setupTransfer('CD', 2, {
       httpBaseUrl: 'http://127.0.0.1:3333',
     });
-    fireEvent.click(within(screen.getByTestId('mac-file-remote-pane')).getByText(fileName));
-    fireEvent.click(screen.getByTestId('mac-file-download-btn'));
+    fireEvent.click(screen.getByTestId(`mac-file-row-download-${fileName}`));
     await waitFor(() => expect(frames.some((frame) => frame.type === 'file-download-request')).toBe(true), { timeout: 4000 });
     expect(fetchMock).toHaveBeenCalled();
   });

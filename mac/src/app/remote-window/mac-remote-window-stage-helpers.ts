@@ -247,6 +247,9 @@ export interface UploadFileRevealHttpOptions {
   readonly fetch?: typeof fetch;
   readonly targetDir?: string;
   readonly revealInFileManager?: boolean;
+  readonly avoidOverwrite?: boolean;
+  readonly onFileTransferMessage?: (handler: (msg: unknown) => void) => () => void;
+  readonly wsCompleteTimeoutMs?: number;
 }
 
 function extractRemoteSavedPath(payload: unknown): string | undefined {
@@ -275,6 +278,7 @@ async function uploadFileInternal(
   const fileName = file.name || 'attachment';
   const targetDir = options?.targetDir ?? '';
   const revealInFileManager = options?.revealInFileManager ?? defaultReveal;
+  const avoidOverwrite = options?.avoidOverwrite === true;
   const httpBaseUrl = options?.httpBaseUrl?.trim();
   const effectiveFetch = options?.fetch ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch : undefined);
 
@@ -288,6 +292,7 @@ async function uploadFileInternal(
       uploadUrl.searchParams.set('totalBytes', String(file.size));
             if ((targetDir)) uploadUrl.searchParams.set('targetDir', targetDir);
             if ((revealInFileManager)) uploadUrl.searchParams.set('revealInFileManager', '1');
+            if ((avoidOverwrite)) uploadUrl.searchParams.set('avoidOverwrite', '1');
       const headers: Record<string, string> = {
         'Content-Type': 'application/octet-stream',
       };
@@ -318,9 +323,46 @@ async function uploadFileInternal(
   const bytes = new Uint8Array(await file.arrayBuffer());
   const chunkSize = 16 * 1024;
   const chunkCount = Math.max(1, Math.ceil(bytes.byteLength / chunkSize));
+  const fallbackRemotePath = buildFallbackDownloadsPath(targetDir, fileName);
+  const completionPromise = options?.onFileTransferMessage
+    ? new Promise<string>((resolve, reject) => {
+        let settled = false;
+        let unsubscribe: (() => void) | undefined;
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          unsubscribe?.();
+          resolve(fallbackRemotePath);
+        }, options.wsCompleteTimeoutMs ?? 15_000);
+        unsubscribe = options.onFileTransferMessage!((raw) => {
+          if (settled || !raw || typeof raw !== 'object') return;
+          const msg = raw as { type?: string; payload?: Record<string, unknown> };
+          if (!msg.payload || msg.payload.requestId !== requestId) return;
+          if (msg.type === 'file-upload-complete') {
+            settled = true;
+            clearTimeout(timer);
+            unsubscribe?.();
+            resolve(extractRemoteSavedPath(msg.payload) ?? fallbackRemotePath);
+          } else if (msg.type === 'file-upload-error') {
+            settled = true;
+            clearTimeout(timer);
+            unsubscribe?.();
+            reject(new Error(typeof msg.payload.error === 'string' ? msg.payload.error : '上传失败'));
+          }
+        });
+      })
+    : null;
   sendRawJson({
     type: 'file-upload-start',
-    payload: { requestId, targetDir, fileName, fileSize: bytes.byteLength, chunkCount, revealInFileManager },
+    payload: {
+      requestId,
+      targetDir,
+      fileName,
+      fileSize: bytes.byteLength,
+      chunkCount,
+      revealInFileManager,
+      ...(avoidOverwrite ? { avoidOverwrite: true } : {}),
+    },
   });
   for (let i = 0; i < chunkCount; i += 1) {
     const slice = bytes.subarray(i * chunkSize, Math.min(bytes.byteLength, (i + 1) * chunkSize));
@@ -329,9 +371,10 @@ async function uploadFileInternal(
     sendRawJson({ type: 'file-upload-chunk', payload: { requestId, chunkIndex: i, dataBase64: btoa(binary) } });
   }
   sendRawJson({ type: 'file-upload-end', payload: { requestId } });
+  const remotePath = completionPromise ? await completionPromise : fallbackRemotePath;
   return {
     fileName,
-    remotePath: buildFallbackDownloadsPath(targetDir, fileName),
+    remotePath,
   };
 }
 

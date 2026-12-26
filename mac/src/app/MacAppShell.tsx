@@ -4,11 +4,14 @@ import ztermAppIcon from '../assets/zterm-app-icon.png';
 import { macDiagnosticsStore } from './remote-window/MacNetworkDiagnostics';
 import {
   APP_UPDATE_PERIODIC_CHECK_INTERVAL_MS,
+  FILE_HUB_SHARE_DIR_NAME,
   applyAppUpdateOtaEvent,
   buildBridgeServerPresetIdentityId,
+  createDefaultAccountFileHubConfig,
   createInitialAppUpdateOtaMemory,
   createStorageSchemaTable,
   decideAppUpdateDeliveryAction,
+  decideExternalDropOutcome,
   extractCanonicalAppName,
   fetchHostRemoteWindowSharedGroup,
   formatBridgeEndpoint,
@@ -41,13 +44,20 @@ import {
   downloadRemoteHubFileBytes,
   resolveMacHubRootPath,
   resolveMacStorageHost,
+  uploadHubFileWithFallback,
+  type MacFileHubCliBridgeLike,
+  type MacFsBridgeLike,
 } from './file-hub/mac-remote-file-hub-client';
+import { formatFileHubTargetPayload } from './file-hub/target-device-storage';
+import { QuickDropActionPopover } from '../components/QuickDropActionPopover';
+import { ZTERM_PANE_TAB_MIME, ZTERM_TRANSFER_ITEM_MIME } from './operators/panel-drop-policy';
 import { FileTransferSheet } from '../components/FileTransferSheet';
 import { MacFileBrowserPanel } from './file-browser/MacFileBrowserPanel';
 import { MacPaneWorkbench } from './MacPaneWorkbench';
 import type {
   MacPanelDeliveryHandler,
   MacPreStreamFloatingLaunchRequest,
+  MacQuickDropRequest,
 } from './remote-window/MacRemoteWindowStage';
 import {
   createMacRuntimeRegistry,
@@ -799,6 +809,38 @@ const [workbench, setWorkbench] = useState<MacWorkbenchState>(() => initialStart
 const [pausedTabIds, setPausedTabIds] = useState<Set<string>>(() => initialStartupRef.current!.pausedTabIds);
 const [startupRestoreItems, setStartupRestoreItems] = useState<MacRestorableItem[]>(() => initialStartupRef.current!.startupRestoreItems);
 const [fileBrowserOpen, setFileBrowserOpen] = useState(false);
+const [fileBrowserHostId, setFileBrowserHostId] = useState<string | null>(null);
+const [fileBrowserCwd, setFileBrowserCwd] = useState('');
+const [pendingQuickDrop, setPendingQuickDrop] = useState<{
+  readonly mode: 'panel' | 'hub-only';
+  readonly files: readonly File[];
+  readonly targetTitle?: string;
+  readonly hostId?: string;
+  readonly executePanelAction?: (action: 'open-remote' | 'paste-path-remote') => Promise<void>;
+} | null>(null);
+const [quickDropBusy, setQuickDropBusy] = useState(false);
+const [quickDropToast, setQuickDropToast] = useState<string | null>(null);
+const quickDropToastTimerRef = useRef<number | null>(null);
+const flashQuickDropToast = useCallback((message: string, durationMs = 3200) => {
+  if (quickDropToastTimerRef.current !== null) window.clearTimeout(quickDropToastTimerRef.current);
+  setQuickDropToast(message);
+  quickDropToastTimerRef.current = window.setTimeout(() => {
+    setQuickDropToast(null);
+    quickDropToastTimerRef.current = null;
+  }, durationMs);
+}, []);
+useEffect(() => () => {
+  if (quickDropToastTimerRef.current !== null) window.clearTimeout(quickDropToastTimerRef.current);
+}, []);
+const handleRequestExternalDrop = useCallback((req: MacQuickDropRequest) => {
+  setPendingQuickDrop({
+    mode: 'panel',
+    files: req.files,
+    targetTitle: req.targetTitle,
+    hostId: req.hostId,
+    executePanelAction: req.executePanelAction,
+  });
+}, []);
 const [transferHubOpen, setTransferHubOpen] = useState(false);
 const [transferHubRequestedTab, setTransferHubRequestedTab] = useState<{ tab: 'text' | 'image' | 'file'; seq: number } | null>(null);
 const [deliveryRevision, setDeliveryRevision] = useState(0);
@@ -2337,6 +2379,90 @@ const shellLayout = resolveUiSurfaceLayout({
         ? 'floating'
         : 'normal',
 });
+const handleQuickDropHubUpload = useCallback(async (targetDeviceId: string) => {
+  const current = pendingQuickDrop;
+  setPendingQuickDrop(null);
+  if (!current || current.files.length === 0) return;
+  setQuickDropBusy(true);
+  const fileHubApi = typeof window !== 'undefined' ? (window.ztermMac?.fileHub as MacFileHubCliBridgeLike | undefined) : undefined;
+  const fsApi = typeof window !== 'undefined' ? ((window.ztermMac?.fileSystem ?? window.ztermMac?.fs) as MacFsBridgeLike | undefined) : undefined;
+  const hubConfig = createDefaultAccountFileHubConfig();
+  const targets = formatFileHubTargetPayload(targetDeviceId);
+  try {
+    for (const [index, file] of current.files.entries()) {
+      const filePath = (file as File & { path?: string }).path;
+      flashQuickDropToast(`正在上传到中转站 (${index + 1}/${current.files.length})：${file.name}`, 8000);
+      const res = await uploadHubFileWithFallback({
+        fileHubApi,
+        fsApi,
+        runtimeRegistry,
+        hosts,
+        hubConfig,
+        activeStorage: null,
+        filePath: typeof filePath === 'string' && filePath.length > 0 ? filePath : undefined,
+        browserFile: file,
+        targets,
+      });
+      if (!res.ok) {
+        flashQuickDropToast(`上传失败：${res.error ?? file.name}`, 4500);
+        return;
+      }
+    }
+    flashQuickDropToast(`已上传到中转站 (${current.files.length} 个文件)`, 3200);
+  } catch (err) {
+    flashQuickDropToast(`上传失败：${err instanceof Error ? err.message : String(err)}`, 4500);
+  } finally {
+    setQuickDropBusy(false);
+  }
+}, [flashQuickDropToast, hosts, pendingQuickDrop, runtimeRegistry]);
+const handleQuickDropPanelAction = useCallback(async (action: 'open-remote' | 'paste-path-remote') => {
+  const current = pendingQuickDrop;
+  const outcome = decideExternalDropOutcome(Boolean(current?.executePanelAction), action);
+  if (outcome === 'open-hub-target-picker' && current) {
+    setPendingQuickDrop({ mode: 'hub-only', files: current.files });
+    return;
+  }
+  setPendingQuickDrop(null);
+  if (!current?.executePanelAction || outcome === 'cancel') return;
+  setQuickDropBusy(true);
+  try {
+    flashQuickDropToast(
+      outcome === 'upload-and-open-remote' ? '正在上传并请求远端打开…' : '正在上传并贴入远端路径…',
+      6000,
+    );
+    await current.executePanelAction!(action);
+    flashQuickDropToast(
+      outcome === 'upload-and-open-remote' ? '已发送远端打开请求' : '已贴入远端文件路径',
+      2800,
+    );
+  } catch (err) {
+    flashQuickDropToast(`投递失败：${err instanceof Error ? err.message : String(err)}`, 4500);
+  } finally {
+    setQuickDropBusy(false);
+  }
+}, [flashQuickDropToast, pendingQuickDrop]);
+const handleWindowExternalDragOver = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+  const types = Array.from(e.dataTransfer?.types ?? []).map((t) => t.toLowerCase());
+  const isExternalFile = types.includes('files')
+    && !types.includes(ZTERM_PANE_TAB_MIME.toLowerCase())
+    && !types.includes(ZTERM_TRANSFER_ITEM_MIME.toLowerCase());
+  if (!isExternalFile) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+}, []);
+const handleWindowExternalDrop = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+  const types = Array.from(e.dataTransfer?.types ?? []).map((t) => t.toLowerCase());
+  const isExternalFile = types.includes('files')
+    && !types.includes(ZTERM_PANE_TAB_MIME.toLowerCase())
+    && !types.includes(ZTERM_TRANSFER_ITEM_MIME.toLowerCase());
+  const files = isExternalFile ? Array.from(e.dataTransfer?.files ?? []).filter((f): f is File => Boolean(f)) : [];
+  if (!isExternalFile || files.length === 0) return;
+  e.preventDefault();
+  setPendingQuickDrop({
+    mode: 'hub-only',
+    files,
+  });
+}, []);
 if ((!isLoaded)) return <div className="mac-shell-loading">Loading workspace…</div>;
 return (
     <div
@@ -2346,6 +2472,8 @@ return (
       data-floating={windowDisplayState.floating ? 'true' : 'false'}
       data-floating-orb={windowDisplayState.floatingOrb ? 'true' : 'false'}
       data-highlighted={highlightFlashing ? 'true' : 'false'}
+      onDragOver={handleWindowExternalDragOver}
+      onDrop={handleWindowExternalDrop}
       style={highlightFlashing ? { outline: '3px solid #6366f1', outlineOffset: -3, boxShadow: 'inset 0 0 0 3px rgba(99, 102, 241, 0.45)' } : undefined}
     >
       {shellLayout.showFloatingOrb ? (
@@ -2590,7 +2718,7 @@ try {
             type="button"
             data-testid="mac-files-button"
             aria-label="文件浏览"
-            title="本机与远端文件浏览 (Files)"
+            title="远端文件浏览 (Files)"
             onClick={() => {
               setSettingsMenuOpen(false);
                         openFiles();
@@ -2606,10 +2734,10 @@ try {
             onClick={() => {
                             if ((transferHubOpen && transferHubRequestedTab?.tab === 'file')) setTransferHubOpen(false); else openTransferHubTab('file');
             }}
-            aria-label="统一中转站"
-            title="全局文字 · 全局图片 · 中转文件 (非模态可拖拽到任意面板)"
+            aria-label="文件中转站"
+            title="文件中转站 · 全局文字 · 全局图片 (非模态可拖拽到任意面板)"
           >
-            <span className="mac-action-label">中转</span>
+            <span className="mac-action-label">中转站</span>
           </button>
           <button
             className="mac-secondary-button"
@@ -2787,6 +2915,7 @@ if ((!onlineServer)) return hosts[0] ?? null; return hosts.find((h) => h.id === 
             globalNetworkPriority={globalNetworkPriority}
             onGlobalNetworkPriorityChange={handleGlobalNetworkPriorityChange}
             onRegisterPaneDelivery={handleRegisterPaneDelivery}
+            onRequestExternalDrop={handleRequestExternalDrop}
             onOpenConnectionLauncher={openLauncher}
             onToggleConnectionHub={() => setConnectionHubOpen((prev) => !prev)}
             connectionHubOpen={connectionHubOpen}
@@ -3027,15 +3156,45 @@ if ((!updater)) return;
       />
       {(() => {
 const activeRuntime = activeRuntimeKey ? runtimeRegistry.getRuntime(activeRuntimeKey) : null;
-if ((fileBrowserOpen && activeRuntime)) return (
+const storageHost = resolveMacStorageHost(hosts, null, null);
+const hubRoot = resolveMacHubRootPath(storageHost, null, null);
+const hubShareDir = `${hubRoot.replace(/\/+$/, '')}/${FILE_HUB_SHARE_DIR_NAME}`;
+const selectedHost = (fileBrowserHostId ? hosts.find((h) => h.id === fileBrowserHostId) : null) ?? null;
+const browserRuntime = selectedHost && fileBrowserOpen
+  ? runtimeRegistry.ensureRuntime(
+      {
+        kind: 'remote',
+        runtimeKey: `file-browser:${selectedHost.id}` as typeof activeRuntimeKey & string,
+        target: selectedHost,
+        connectionPlane: 'control-only',
+      },
+      { connect: true },
+    )
+  : activeRuntime;
+const effectiveTarget = selectedHost ?? activeTarget;
+if ((fileBrowserOpen && browserRuntime)) return (
             <FileTransferSheet
               open
-              remoteCwd=""
-              httpBaseUrl={formatDirectDaemonHttpOrigin(activeTarget?.bridgeHost, activeTarget?.bridgePort)}
-              httpToken={activeTarget?.authToken?.trim() || bridgeSettings.targetAuthToken?.trim() || undefined}
-              onClose={() => setFileBrowserOpen(false)}
-              sendJson={(msg) => activeRuntime.sendRawJson(msg)}
-              onFileTransferMessage={(handler) => activeRuntime.onServerMessage?.((msg) => handler(msg)) ?? activeRuntime.onFileTransferMessage(handler)}
+              remoteCwd={fileBrowserCwd}
+              httpBaseUrl={formatDirectDaemonHttpOrigin(effectiveTarget?.bridgeHost, effectiveTarget?.bridgePort)}
+              httpToken={effectiveTarget?.authToken?.trim() || bridgeSettings.targetAuthToken?.trim() || undefined}
+              hosts={hosts}
+              activeHostId={selectedHost?.id ?? null}
+              hubShareDir={hubShareDir}
+              onSelectHost={(hostId) => {
+                setFileBrowserCwd('');
+                setFileBrowserHostId(hostId);
+              }}
+              onNavigateHubDir={() => {
+                setFileBrowserCwd(hubShareDir);
+                if (storageHost) setFileBrowserHostId(storageHost.id);
+              }}
+              onClose={() => {
+                setFileBrowserOpen(false);
+                setFileBrowserCwd('');
+              }}
+              sendJson={(msg) => browserRuntime.sendRawJson(msg)}
+              onFileTransferMessage={(handler) => browserRuntime.onServerMessage?.((msg) => handler(msg)) ?? browserRuntime.onFileTransferMessage(handler)}
             />
           );
 return (
@@ -3045,6 +3204,37 @@ return (
           />
         );
 })()}
+      <QuickDropActionPopover
+        open={Boolean(pendingQuickDrop)}
+        mode={pendingQuickDrop?.mode ?? 'hub-only'}
+        targetTitle={pendingQuickDrop?.targetTitle}
+        files={pendingQuickDrop?.files ?? []}
+        hosts={hosts}
+        busy={quickDropBusy}
+        onChooseAction={(action) => { void handleQuickDropPanelAction(action); }}
+        onSendToHub={(targetId) => { void handleQuickDropHubUpload(targetId); }}
+        onCancel={() => setPendingQuickDrop(null)}
+      />
+      {quickDropToast ? (
+        <div
+          data-testid="mac-quick-drop-toast"
+          style={{
+            position: 'fixed',
+            bottom: 18,
+            right: 18,
+            zIndex: 1600,
+            padding: '8px 14px',
+            borderRadius: 10,
+            border: '1px solid rgba(96, 165, 250, 0.4)',
+            background: 'rgba(15, 23, 42, 0.94)',
+            color: '#e0f2fe',
+            fontSize: 12,
+            boxShadow: '0 10px 28px rgba(0, 0, 0, 0.4)',
+          }}
+        >
+          {quickDropToast}
+        </div>
+      ) : null}
       <UnifiedTransferHubDrawer
         open={transferHubOpen}
         requestedTab={transferHubRequestedTab}

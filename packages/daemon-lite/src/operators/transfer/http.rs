@@ -209,7 +209,23 @@ impl TransferManager {
         drop(file);
 
         let target_dir = q.target_dir.as_deref().unwrap_or("");
-        let final_path = self.resolve_final_destination(target_dir, name, mode);
+        let avoid_overwrite = q
+            .avoid_overwrite
+            .as_deref()
+            .map(|v| {
+                let t = v.trim();
+                t == "1"
+                    || t.eq_ignore_ascii_case("true")
+                    || t.eq_ignore_ascii_case("yes")
+                    || t.eq_ignore_ascii_case("on")
+            })
+            .unwrap_or(false);
+        let final_path = self.resolve_final_destination_with_collision(
+            target_dir,
+            name,
+            mode,
+            avoid_overwrite,
+        );
         if let Err(err) = tokio::fs::rename(&part_path, &final_path).await {
             // Cross-device fallback (copy + remove)
             if let Err(copy_err) = tokio::fs::copy(&part_path, &final_path).await {
@@ -282,11 +298,18 @@ impl TransferManager {
             _ => {}
         }
 
+        let final_path_str = final_path.display().to_string();
+        let final_name = final_path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| name.to_string());
         apply_cors(
             Json(json!({
                 "ok": true,
                 "uploadId": upload_id,
-                "filePath": final_path.display().to_string(),
+                "filePath": final_path_str,
+                "path": final_path_str,
+                "fileName": final_name,
                 "bytes": final_bytes,
                 "receivedBytes": final_bytes,
                 "complete": true,

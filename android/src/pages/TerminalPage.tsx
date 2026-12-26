@@ -1,5 +1,13 @@
 import { memo as ReactMemo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
+import {
+  FILE_HUB_SHARE_DIR_NAME,
+  FILE_HUB_T2S_PHYSICAL_ROOT,
+  resolveFileHubShareDir,
+  sessionSemanticOwnersMatch,
+} from '@zterm/shared';
+import { readLocalFileHubConfig } from '../lib/file-hub-config-client';
+import type { Host } from '../lib/types';
 import { useTerminalPipEligibility } from '../hooks/useTerminalPipEligibility';
 import { createSessionViewportModeStore } from '../lib/session-viewport-mode-store';
 import {
@@ -495,6 +503,59 @@ function TerminalPageComponent({
     onImagePaste,
     onFileAttach,
   });
+  const [fileBrowserHostOverride, setFileBrowserHostOverride] = useState<{
+    hostId: string;
+    sessionId: string | null;
+  } | null>(null);
+  useEffect(() => {
+    if (!fileTransferOpen) {
+      setFileBrowserHostOverride(null);
+    }
+  }, [fileTransferOpen]);
+  const handleSwitchFileBrowserHost = useCallback((host: Host) => {
+    const existingSession = sessions.find(
+      (s) => s.state === 'connected' && sessionSemanticOwnersMatch(host, s),
+    ) ?? sessions.find((s) => sessionSemanticOwnersMatch(host, s)) ?? null;
+    const preparedId = existingSession ? null : (onPrepareStreamHost?.(host) ?? null);
+    setFileBrowserHostOverride({
+      hostId: host.id,
+      sessionId: existingSession?.id ?? preparedId,
+    });
+  }, [onPrepareStreamHost, sessions]);
+  const overrideHost = useMemo(
+    () => (fileBrowserHostOverride && workspaceHosts
+      ? workspaceHosts.find((h) => h.id === fileBrowserHostOverride.hostId) ?? null
+      : null),
+    [fileBrowserHostOverride, workspaceHosts],
+  );
+  const browsedFileBrowserSession = useMemo(() => {
+    if (!fileBrowserHostOverride) return terminalActionSession;
+    if (fileBrowserHostOverride.sessionId) {
+      const byId = sessions.find((s) => s.id === fileBrowserHostOverride.sessionId);
+      if (byId) return byId;
+    }
+    if (overrideHost) {
+      return sessions.find((s) => s.state === 'connected' && sessionSemanticOwnersMatch(overrideHost, s))
+        ?? sessions.find((s) => sessionSemanticOwnersMatch(overrideHost, s))
+        ?? null;
+    }
+    return null;
+  }, [fileBrowserHostOverride, overrideHost, sessions, terminalActionSession]);
+  const activeFileBrowserPort = useMemo(() => {
+    if (!fileBrowserHostOverride) return fileBrowserSessionPort;
+    const targetSessionId = browsedFileBrowserSession?.id ?? fileBrowserHostOverride.sessionId;
+    return targetSessionId && resolveFileBrowserSessionPort
+      ? resolveFileBrowserSessionPort(targetSessionId)
+      : null;
+  }, [browsedFileBrowserSession?.id, fileBrowserHostOverride, fileBrowserSessionPort, resolveFileBrowserSessionPort]);
+  const normalizedActiveFileBrowserHostId = useMemo(() => {
+    if (fileBrowserHostOverride) return fileBrowserHostOverride.hostId;
+    if (browsedFileBrowserSession && workspaceHosts) {
+      const matched = workspaceHosts.find((h) => sessionSemanticOwnersMatch(h, browsedFileBrowserSession));
+      if (matched) return matched.id;
+    }
+    return workspaceHosts?.[0]?.id;
+  }, [browsedFileBrowserSession, fileBrowserHostOverride, workspaceHosts]);
 
   useEffect(() => {
 if ((!pendingPaneAttachIntent)) return undefined;
@@ -1229,19 +1290,31 @@ return undefined;
           browserOnly: resourceTab === 'web',
           browserEntryEnabled: false,
         }) : null}
-        renderResourceFileBrowser={(open) => (fileBrowserSessionPort && renderFileBrowser ? renderFileBrowser({
-          open,
-          remoteCwd: fileTransferRemoteCwd,
-          mode: fileTransferMode,
-          embedded: true,
-          daemonFileScopeId: fileBrowserSessionPort.daemonFileScopeId,
-          fileTransferRuntime: fileBrowserSessionPort.fileTransferRuntime,
-          onFileTransferStateChange: fileBrowserSessionPort.onFileTransferStateChange,
-          terminalShellSkin: effectiveTerminalShellSkin,
-          onClose: () => setFileTransferOpen(false),
-          sendJson: fileBrowserSessionPort.sendJson,
-          onFileTransferMessage: fileBrowserSessionPort.onFileTransferMessage,
-        }) : null)}
+        renderResourceFileBrowser={(open) => {
+          const runtimePort = activeFileBrowserPort ?? fileBrowserSessionPort;
+          const hubCfg = readLocalFileHubConfig();
+          const localHubShareDir = resolveFileHubShareDir(
+            hubCfg.defaultStorageRoot?.trim() || FILE_HUB_T2S_PHYSICAL_ROOT,
+            hubCfg.shareDirName?.trim() || FILE_HUB_SHARE_DIR_NAME,
+          );
+          return (runtimePort && renderFileBrowser ? renderFileBrowser({
+            open,
+            remoteCwd: fileBrowserHostOverride ? '' : fileTransferRemoteCwd,
+            mode: fileTransferMode,
+            embedded: true,
+            daemonFileScopeId: activeFileBrowserPort?.daemonFileScopeId ?? '',
+            fileTransferRuntime: runtimePort.fileTransferRuntime,
+            onFileTransferStateChange: runtimePort.onFileTransferStateChange,
+            terminalShellSkin: effectiveTerminalShellSkin,
+            onClose: () => setFileTransferOpen(false),
+            sendJson: activeFileBrowserPort?.sendJson,
+            onFileTransferMessage: activeFileBrowserPort?.onFileTransferMessage,
+            hosts: workspaceHosts,
+            activeHostId: normalizedActiveFileBrowserHostId,
+            onSwitchHost: handleSwitchFileBrowserHost,
+            hubShareDir: localHubShareDir,
+          }) : null);
+        }}
         attachmentDrawerOpen={attachmentDrawerOpen}
         headerTopInsetPx={headerTopInsetPx}
         getPendingAttachments={getPendingAttachments}

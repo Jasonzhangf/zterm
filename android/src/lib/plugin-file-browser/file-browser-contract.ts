@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import type { Session } from '../types';
+import type { Host, Session } from '../types';
 import type { ClientMessage } from '../types';
 import type { FileTransferMessage } from '../file-transfer-message-runtime';
 import type { FileTransferSessionRuntime } from '../file-transfer-session-runtime';
+import type { HubTargetOption } from '../quick-hub-client';
 
 export type FileBrowserCommand = Extract<ClientMessage, { type: `file-${string}` }>;
 
@@ -43,6 +44,11 @@ export interface FileBrowserUiProps {
   daemonFileScopeId?: string;
   terminalShellSkin?: 'light' | 'blue' | 'black';
   embedded?: boolean;
+  hosts?: readonly Host[];
+  activeHostId?: string;
+  onSwitchHost?: (host: Host) => void;
+  hubShareDir?: string;
+  hubTargetOptions?: readonly HubTargetOption[];
 }
 
 export interface TerminalFileBrowserSlot {

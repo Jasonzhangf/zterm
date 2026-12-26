@@ -11,6 +11,7 @@ import {
   registerActiveRemoteWindowDropTarget,
   remoteWindowDirectDropChannel,
   resolveHarmonyDropItems,
+  resolveHtml5DroppedFiles,
 } from './harmony-drop-bridge';
 
 describe('harmony-drop-bridge', () => {
@@ -76,11 +77,23 @@ describe('harmony-drop-bridge', () => {
   });
 
   it('routes SuperHub drop choices table-driven and tracks active remote window drop targets', async () => {
+    expect(decideSuperHubDropRoute(true, 'open-remote')).toBe('upload-and-open-remote');
+    expect(decideSuperHubDropRoute(true, 'paste-path-remote')).toBe('upload-and-paste-path');
+    expect(decideSuperHubDropRoute(true, 'send-hub')).toBe('open-hub-target-picker');
+    expect(decideSuperHubDropRoute(false, 'open-remote')).toBe('open-hub-target-picker');
+    expect(decideSuperHubDropRoute(false, 'paste-path-remote')).toBe('open-hub-target-picker');
+    expect(decideSuperHubDropRoute(false, 'send-hub')).toBe('open-hub-target-picker');
     expect(decideSuperHubDropRoute(true, 'direct-remote')).toBe('dispatch-remote-paste');
     expect(decideSuperHubDropRoute(false, 'direct-remote')).toBe('stage-file-hub');
     expect(decideSuperHubDropRoute(true, 'file-hub')).toBe('stage-file-hub');
     expect(decideSuperHubDropRoute(false, 'file-hub')).toBe('stage-file-hub');
     expect(decideSuperHubDropRoute(true, 'cancel')).toBe('cancel');
+
+    const dtFile = new File(['data'], 'report.pdf', { type: 'application/pdf' });
+    const dtImg = new File(['img'], 'shot.png', { type: 'image/png' });
+    const html5Items = resolveHtml5DroppedFiles({ files: [dtFile, dtImg] } as unknown as DataTransfer);
+    expect(html5Items.map((it) => it.kind)).toEqual(['file', 'image']);
+    expect(html5Items.map((it) => it.label)).toEqual(['report.pdf', 'shot.png']);
 
     expect(hasActiveRemoteWindowDropTarget()).toBe(false);
     const unregister = registerActiveRemoteWindowDropTarget();

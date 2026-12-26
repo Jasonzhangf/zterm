@@ -28,11 +28,16 @@ import { normalizeRelayBaseUrl, readMacRelayAccount } from '../server-directory/
 export interface MacFsBridgeLike {
   getDownloadDir: () => Promise<string>;
   mkdir: (dirPath: string) => Promise<{ ok: boolean; error?: string }>;
-  saveFile: (dirPath: string, fileName: string, dataBase64: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
+  saveFile: (
+    dirPath: string,
+    fileName: string,
+    dataBase64: string,
+    options?: { avoidOverwrite?: boolean },
+  ) => Promise<{ ok: boolean; path?: string; error?: string }>;
   readFile: (filePath: string) => Promise<{ ok: boolean; dataBase64: string; size: number; error?: string }>;
   readFileChunk?: (filePath: string, offset: number, length: number) => Promise<{ ok: boolean; data: ArrayBuffer; bytesRead: number; eof: boolean; error?: string }>;
   statFile?: (filePath: string) => Promise<{ ok: boolean; size: number; error?: string }>;
-  openWriteFile?: (dirPath: string, fileName: string, options?: { append?: boolean }) => Promise<{ ok: boolean; streamId?: string; path?: string; error?: string }>;
+  openWriteFile?: (dirPath: string, fileName: string, options?: { append?: boolean; avoidOverwrite?: boolean }) => Promise<{ ok: boolean; streamId?: string; path?: string; error?: string }>;
   appendWriteFile?: (streamId: string, data: ArrayBuffer | Uint8Array) => Promise<{ ok: boolean; bytesWritten?: number; size?: number; error?: string }>;
   closeWriteFile?: (streamId: string) => Promise<{ ok: boolean; path?: string; size?: number; error?: string }>;
   abortWriteFile?: (streamId: string) => Promise<{ ok: boolean; error?: string }>;
@@ -99,7 +104,7 @@ export function base64ToUint8(base64: string): Uint8Array {
   return out;
 }
 
-function joinPosixPath(base: string, segment: string): string {
+export function joinPosixPath(base: string, segment: string): string {
   const left = base.replace(/\/+$/, '');
   const right = segment.replace(/^\/+/, '');
   return left ? `${left}/${right}` : `/${right}`;
@@ -608,7 +613,7 @@ export async function downloadRemoteHubFileToLocal(
     if (http && canStreamHttp) {
       let streamId: string | undefined;
       try {
-        const opened = await fsApi.openWriteFile!(targetDir, safeName);
+        const opened = await fsApi.openWriteFile!(targetDir, safeName, { avoidOverwrite: true });
         if (!opened.ok || !opened.streamId) throw new Error(opened.error ?? '无法创建本地下载文件');
         streamId = opened.streamId;
         const activeStreamId = streamId;
@@ -634,7 +639,7 @@ export async function downloadRemoteHubFileToLocal(
       }
     }
     const bytes = await downloadBytesFromRuntime(runtime, remotePath, item.fileName);
-    const saved = await fsApi.saveFile(targetDir, safeName, uint8ToBase64Chunked(bytes));
+    const saved = await fsApi.saveFile(targetDir, safeName, uint8ToBase64Chunked(bytes), { avoidOverwrite: true });
     if (!saved.ok) return { ok: false, error: saved.error ?? `保存文件失败：${safeName}` };
     return {
       ok: true,
@@ -656,6 +661,7 @@ async function registerRemoteHubItem(
   safeName: string,
   sizeBytes: number,
   sourceDevice: string,
+  targetDevices: string[] = ['*'],
 ): Promise<RemoteHubUploadResult> {
   const nowMs = Date.now();
   const itemId = `hub-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -667,7 +673,7 @@ async function registerRemoteHubItem(
     bytes: typeof sizeBytes === 'number' && Number.isFinite(sizeBytes) ? sizeBytes : 0,
     sha256: '',
     sourceDevice,
-    targetDevices: ['*'],
+    targetDevices,
     route: 't2s-shared-hub',
     storageKind: 't2s-hub',
     storageDeviceId: storageHost.relayDeviceId ?? storageHost.id,
@@ -693,6 +699,7 @@ export async function uploadLocalFileToRemoteHub(
   shareDirName: string,
   localFile: { fileName: string; bytesBase64: string; size?: number },
   sourceDevice = 'macOS',
+  targetDevices: string[] = ['*'],
 ): Promise<RemoteHubUploadResult> {
   try {
     const runtime = await ensureStorageControlRuntime(runtimeRegistry, storageHost);
@@ -708,6 +715,7 @@ export async function uploadLocalFileToRemoteHub(
       safeName,
       typeof localFile.size === 'number' && Number.isFinite(localFile.size) ? localFile.size : bytes.length,
       sourceDevice,
+      targetDevices,
     );
   } catch (err) {
     return {
@@ -759,6 +767,7 @@ export interface MacFileHubCliBridgeLike {
   }>;
   rm?: (payload: { itemId: string }) => Promise<{ ok: boolean; removedId?: string; error?: string }>;
   revealPath?: (localPath: string) => Promise<{ ok: boolean; localPath?: string; error?: string }>;
+  openPath?: (localPath: string) => Promise<{ ok: boolean; localPath?: string; error?: string }>;
   storageList?: () => Promise<{
     ok: boolean;
     defaultStorageDeviceId?: string | null;
@@ -845,16 +854,18 @@ export interface HubUploadInput {
   activeStorage: FileHubStorageDeviceOption | null;
   filePath?: string;
   browserFile?: File;
+  targets?: string[];
 }
 
 export async function uploadHubFileWithFallback(input: HubUploadInput): Promise<{ ok: boolean; fileName: string; error?: string }> {
   const displayName = input.browserFile?.name
     || sanitizeLeafFileName(input.filePath ?? 'transfer-file');
+  const resolvedTargets = input.targets && input.targets.length > 0 ? input.targets : ['all'];
   let cliError: string | undefined;
   if (input.filePath && input.fileHubApi?.put) try {
       const cliRes = await input.fileHubApi.put({
         filePath: input.filePath,
-        targets: ['all'],
+        targets: resolvedTargets,
         route: 'auto',
         ...(input.selectedStorageId ? { device: input.selectedStorageId } : {}),
       });
@@ -961,6 +972,8 @@ export async function uploadHubFileWithFallback(input: HubUploadInput): Promise<
     rootDir,
     shareDirName,
     { fileName: displayName, bytesBase64, size },
+    'macOS',
+    resolvedTargets,
   );
   if (remoteRes.ok) return { ok: true, fileName: displayName };
   return { ok: false, fileName: displayName, error: remoteRes.error ?? cliError ?? '上传到中转站失败' };

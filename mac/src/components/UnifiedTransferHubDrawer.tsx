@@ -6,6 +6,7 @@ import {
   ZTERM_TRANSFER_ITEM_MIME,
   computeClipboardContentHash,
   createDefaultAccountFileHubConfig,
+  filterFileHubItemsByAudience,
   parseAccountFileHubConfig,
   resolveFileHubShareDir,
   resolveTransferHubDelivery,
@@ -20,6 +21,12 @@ import {
   type TransferHubItemKind,
 } from '@zterm/shared';
 
+import { MinimalIcon } from './MinimalIcon';
+import { TargetDeviceCapsuleBar } from './TargetDeviceCapsuleBar';
+import {
+  formatFileHubTargetPayload,
+  resolveLocalMacAudienceKeys,
+} from '../app/file-hub/target-device-storage';
 import type { MacRuntimeRegistry } from '../app/runtime/MacRuntimeRegistry';
 import {
   downloadHubFileToLocalWithFallback,
@@ -42,6 +49,7 @@ export interface UnifiedTransferHubDrawerProps {
   onDeliverFile?: (item: FileHubItem) => boolean | void;
   hasActiveTarget?: boolean;
   activeTargetTitle?: string;
+  localDeviceName?: string;
 }
 
 interface TransferHubTabDefinition {
@@ -130,6 +138,7 @@ export function UnifiedTransferHubDrawer({
   onDeliverFile,
   hasActiveTarget = true,
   activeTargetTitle,
+  localDeviceName,
 }: UnifiedTransferHubDrawerProps) {
 const [activeTab, setActiveTab] = useState<TransferHubItemKind>(requestedTab?.tab ?? 'text');
 useEffect(() => {
@@ -143,6 +152,8 @@ const [hubConfig, setHubConfig] = useState<AccountFileHubConfig>(() => createDef
 const [remoteStorageDevices, setRemoteStorageDevices] = useState<FileHubStorageDeviceOption[]>([]);
 const [selectedStorageId, setSelectedStorageId] = useState<string>('');
 const [dragOver, setDragOver] = useState(false);
+const [pendingUploadEntries, setPendingUploadEntries] = useState<Array<{ filePath?: string; browserFile?: File }>>([]);
+const [showAllAudience, setShowAllAudience] = useState(false);
 const [loading, setLoading] = useState(false);
 const [busyItemId, setBusyItemId] = useState<string | null>(null);
 const [busyAction, setBusyAction] = useState<'download' | 'remove' | null>(null);
@@ -157,7 +168,7 @@ const selectedStorageIdRef = useRef(selectedStorageId);
 selectedStorageIdRef.current = selectedStorageId;
 const activeStorageRef = useRef<FileHubStorageDeviceOption | null>(null);
 const fileHubApi = typeof window !== 'undefined' ? (window.ztermMac?.fileHub as MacFileHubCliBridgeLike | undefined) : undefined;
-const fsApi = typeof window !== 'undefined' ? (window.ztermMac?.fs as MacFsBridgeLike | undefined) : undefined;
+const fsApi = typeof window !== 'undefined' ? ((window.ztermMac?.fileSystem ?? window.ztermMac?.fs) as MacFsBridgeLike | undefined) : undefined;
 const clipboardHubApi = typeof window !== 'undefined' ? window.ztermMac?.clipboardHub : undefined;
 const storageDevices = useMemo(() => {
     const byId = new Map<string, FileHubStorageDeviceOption>();
@@ -200,10 +211,24 @@ const imageEntries = useMemo(
     () => mergeClipboardByKind(localClipItems, sharedClipItems, 'image'),
     [localClipItems, sharedClipItems],
   );
+const hasConfiguredStorage = Boolean(
+  storageDevices.length > 0
+  || hubConfig.defaultStorageDeviceId
+  || hubConfig.defaultStorageRoot,
+);
+const audienceKeys = useMemo(() => resolveLocalMacAudienceKeys(localDeviceName), [localDeviceName]);
+const visibleFileItems = useMemo(
+  () => filterFileHubItemsByAudience(
+    fileItems.map((item) => ({ ...item, targets: item.targetDevices })),
+    audienceKeys,
+    showAllAudience,
+  ),
+  [fileItems, audienceKeys, showAllAudience],
+);
 const tabCounts: Readonly<Record<TransferHubItemKind, number>> = {
     text: textEntries.length,
     image: imageEntries.length,
-    file: fileItems.length,
+    file: visibleFileItems.length,
   };
 const refreshAll = useCallback(async () => {
 if ((inFlightRef.current)) return undefined;
@@ -284,13 +309,16 @@ const handleUpdated = () => {
 return transferHubUpdatedSignalChannel.subscribe(handleUpdated);
 }, [open, refreshAll]);
 const uploadEntries = useCallback(
-    async (entries: ReadonlyArray<{ filePath?: string; browserFile?: File }>) => (entries.length === 0) ? undefined : (async () => {
+    async (entries: ReadonlyArray<{ filePath?: string; browserFile?: File }>, targetDeviceId = 'all') => (entries.length === 0) ? undefined : (async () => {
 setLoading(true);
 setErrorText(null);
 setStatusText(null);
 setLastDownloadedPath(null);
+const targets = formatFileHubTargetPayload(targetDeviceId);
 try {
-        for (const entry of entries) {
+        for (const [index, entry] of entries.entries()) {
+          const entryName = entry.browserFile?.name || entry.filePath?.split(/[/\\]/).pop() || 'file';
+          setStatusText(`正在上传 (${index + 1}/${entries.length})：${entryName}`);
           const res = await uploadHubFileWithFallback({
             fileHubApi,
             fsApi,
@@ -301,6 +329,7 @@ try {
             activeStorage,
             filePath: entry.filePath,
             browserFile: entry.browserFile,
+            targets,
           });
           if ((!res.ok)) {
             setErrorText(res.error ?? `上传失败：${res.fileName}`);
@@ -318,18 +347,16 @@ try {
     [fileHubApi, fsApi, runtimeRegistry, hosts, selectedStorageId, hubConfig, activeStorage, refreshAll],
   );
 const handleSelectAndPut = async () => {
-if ((!fileHubApi?.selectFiles)) {
-fileInputRef.current?.click();
-return undefined;
-}
-return (async () => {
-const picked = await fileHubApi.selectFiles!();
-return (!picked.ok || picked.paths.length === 0) ? undefined : (async () => {
-await uploadEntries(picked.paths.map((filePath) => ({ filePath })));
-})();
-})();
+  if (!fileHubApi?.selectFiles) {
+    fileInputRef.current?.click();
+    return undefined;
+  }
+  const picked = await fileHubApi.selectFiles();
+  if (!picked.ok || picked.paths.length === 0) return undefined;
+  setPendingUploadEntries(picked.paths.map((filePath) => ({ filePath })));
+  return undefined;
 };
-const handleDownloadToLocal = async (item: FileHubItem) => {
+const handleDownloadToLocal = async (item: FileHubItem, openAfter = false) => {
 setBusyItemId(item.itemId);
 setBusyAction('download');
 setErrorText(null);
@@ -353,6 +380,11 @@ try {
   const targetPath = res.localPath ?? `~/Downloads/zterm/${item.fileName}`;
   setLastDownloadedPath(res.localPath ?? null);
   setStatusText(`已下载到本机：${targetPath}`);
+  if (openAfter && res.localPath && fileHubApi?.openPath) {
+    void fileHubApi.openPath(res.localPath).then((openRes) => {
+      if (!openRes.ok && openRes.error) setErrorText(`打开失败：${openRes.error}`);
+    });
+  }
 } catch (err) {
   setErrorText(err instanceof Error ? err.message : String(err));
 } finally {
@@ -458,7 +490,20 @@ return (!open) ? (null) : ((
               {clipboardSyncedToStorage ? '已连接共享存储 · 可直接拖入任意面板' : '可直接拖入任意面板或点击投放'}
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+          <div style={{ display: 'flex', gap: 6, flexShrink: 0, alignItems: 'center' }}>
+            {onOpenSettings ? (
+              <button
+                type="button"
+                data-testid="unified-transfer-hub-open-settings"
+                className="mac-secondary-button"
+                aria-label="设置"
+                title="中转站存储设置"
+                style={{ fontSize: 11, padding: '4px 6px', minHeight: 24, display: 'inline-flex', alignItems: 'center' }}
+                onClick={onOpenSettings}
+              >
+                <MinimalIcon name="settings" size={13} />
+              </button>
+            ) : null}
             <button
               type="button"
               data-testid="unified-transfer-hub-refresh-btn"
@@ -519,62 +564,35 @@ return (!open) ? (null) : ((
 
         {activeTab === 'file' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              {storageDevices.length > 1 ? (
-                <select
-                  data-testid="unified-transfer-hub-storage-select"
-                  value={selectedStorageId}
-                  onChange={(e) => setSelectedStorageId(e.target.value)}
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    fontSize: 11,
-                    padding: '5px 8px',
-                    borderRadius: 6,
-                    border: '1px solid rgba(255,255,255,0.16)',
-                    background: 'rgba(0,0,0,0.28)',
-                    color: 'inherit',
-                  }}
-                >
-                  {storageDevices.map((dev) => (
-                    <option key={dev.deviceId} value={dev.deviceId}>
-                      [{STORAGE_KIND_LABELS[dev.storageKind]}] {dev.displayName}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <div
-                  data-testid="unified-transfer-hub-storage-pill"
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    fontSize: 11,
-                    padding: '5px 8px',
-                    borderRadius: 6,
-                    border: '1px solid rgba(255,255,255,0.14)',
-                    background: 'rgba(255,255,255,0.05)',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                  title={activeShareDir}
-                >
-                  {activeStorage
-                    ? `${activeStorage.displayName} · ${STORAGE_KIND_LABELS[activeStorage.storageKind]}`
-                    : `未声明存储设备 · ${activeShareDir}`}
-                </div>
-              )}
-              {onOpenSettings && (
-                <button
-                  type="button"
-                  className="mac-secondary-button"
-                  style={{ fontSize: 11, padding: '4px 8px', whiteSpace: 'nowrap' }}
-                  onClick={onOpenSettings}
-                >
-                  设置
-                </button>
-              )}
-            </div>
+            {!hasConfiguredStorage ? (
+              <div
+                data-testid="unified-transfer-hub-setup-hint"
+                style={{
+                  fontSize: 11,
+                  color: '#fcd34d',
+                  background: 'rgba(245,158,11,0.12)',
+                  border: '1px solid rgba(245,158,11,0.28)',
+                  padding: '6px 8px',
+                  borderRadius: 6,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 6,
+                }}
+              >
+                <span>尚未配置中转站存储设备</span>
+                {onOpenSettings ? (
+                  <button
+                    type="button"
+                    className="mac-secondary-button"
+                    style={{ fontSize: 10, padding: '2px 6px', minHeight: 20, whiteSpace: 'nowrap' }}
+                    onClick={onOpenSettings}
+                  >
+                    去设置
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
 
             <div
               data-testid="unified-transfer-hub-dropzone"
@@ -592,12 +610,12 @@ return (!open) ? (null) : ((
                     ? { filePath, browserFile: f }
                     : { browserFile: f };
                 });
-                                if ((droppedEntries.length > 0)) void uploadEntries(droppedEntries);
+                if (droppedEntries.length > 0) setPendingUploadEntries(droppedEntries);
               }}
               style={{
                 border: `1px dashed ${dragOver ? '#60a5fa' : 'rgba(255,255,255,0.24)'}`,
                 borderRadius: 8,
-                padding: '10px 12px',
+                padding: '12px',
                 textAlign: 'center',
                 background: dragOver ? 'rgba(96,165,250,0.14)' : 'rgba(255,255,255,0.03)',
               }}
@@ -615,19 +633,47 @@ return (!open) ? (null) : ((
                       : { browserFile: f };
                   });
                   e.target.value = '';
-                                    if ((picked.length > 0)) void uploadEntries(picked);
+                  if (picked.length > 0) setPendingUploadEntries(picked);
                 }}
               />
-              <div style={{ fontSize: 11, opacity: 0.85, marginBottom: 6 }}>拖入文件上传到中转站（共享存储）</div>
               <button
                 type="button"
                 data-testid="unified-transfer-hub-upload-btn"
                 className="mac-primary-button"
-                style={{ fontSize: 11, padding: '4px 10px' }}
+                style={{ fontSize: 12, padding: '6px 14px', fontWeight: 600 }}
                 onClick={() => void handleSelectAndPut()}
                 disabled={loading}
               >
-                {loading ? '处理中...' : '上传文件到中转站'}
+                {loading ? '处理中...' : '发文件到中转站'}
+              </button>
+              <div style={{ fontSize: 10, opacity: 0.72, marginTop: 6 }}>拖入 Finder 文件或点击选择后，点选目标设备即刻上传</div>
+            </div>
+
+            {pendingUploadEntries.length > 0 ? (
+              <TargetDeviceCapsuleBar
+                hosts={hosts}
+                busy={loading}
+                heading={`准备发送 ${pendingUploadEntries.length} 个文件 · 选择目标设备`}
+                testIdPrefix="unified-transfer-hub-target"
+                onSelectTarget={(targetId) => {
+                  const entries = pendingUploadEntries;
+                  setPendingUploadEntries([]);
+                  void uploadEntries(entries, targetId);
+                }}
+                onCancel={() => setPendingUploadEntries([])}
+              />
+            ) : null}
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11, opacity: 0.8 }}>
+              <span>{showAllAudience ? `全部中转文件 (${visibleFileItems.length})` : `发给本机 / 全部 (${visibleFileItems.length}/${fileItems.length})`}</span>
+              <button
+                type="button"
+                data-testid="unified-transfer-hub-audience-toggle"
+                className="mac-secondary-button"
+                style={{ fontSize: 10, padding: '2px 7px', minHeight: 20 }}
+                onClick={() => setShowAllAudience((v) => !v)}
+              >
+                {showAllAudience ? '只看本机' : '全部'}
               </button>
             </div>
           </div>
@@ -754,12 +800,12 @@ return (!open) ? (null) : ((
           )}
 
           {activeTab === 'file' && (
-            fileItems.length === 0 ? (
+            visibleFileItems.length === 0 ? (
               <div style={{ fontSize: 12, opacity: 0.6, textAlign: 'center', padding: 20 }}>
                 {loading ? '正在加载中转文件...' : '中转站暂无待取文件'}
               </div>
             ) : (
-              fileItems.map((item) => {
+              visibleFileItems.map((item) => {
                 const payload: TransferHubDeliveryPayload = {
                   kind: 'file',
                   itemId: item.itemId,
@@ -775,6 +821,7 @@ return (!open) ? (null) : ((
                     draggable
                     data-testid={`unified-transfer-hub-item-${item.itemId}`}
                     onDragStart={(e) => setTransferDragData(e, payload, item.fileName)}
+                    onClick={() => void handleDownloadToLocal(item, true)}
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
@@ -783,7 +830,7 @@ return (!open) ? (null) : ((
                       borderRadius: 8,
                       border: '1px solid rgba(255,255,255,0.12)',
                       background: 'rgba(255,255,255,0.04)',
-                      cursor: 'grab',
+                      cursor: 'pointer',
                     }}
                   >
                     <div style={{ fontSize: 12, fontWeight: 500, wordBreak: 'break-all' }}>{item.fileName}</div>
@@ -792,16 +839,19 @@ return (!open) ? (null) : ((
                         {formatBytes(item.bytes)} · {item.sourceDevice}
                       </span>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap' }}>
+                    <div
+                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap' }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <button
                         type="button"
                         data-testid={`unified-transfer-hub-download-${item.itemId}`}
                         className="mac-secondary-button"
                         style={{ fontSize: 11, padding: '3px 8px', whiteSpace: 'nowrap' }}
                         disabled={busyItemId === item.itemId}
-                        onClick={() => void handleDownloadToLocal(item)}
+                        onClick={() => void handleDownloadToLocal(item, true)}
                       >
-                        {busyItemId === item.itemId && busyAction === 'download' ? '下载中...' : '下载到本机'}
+                        {busyItemId === item.itemId && busyAction === 'download' ? '下载中...' : '下载并打开'}
                       </button>
                       <button
                         type="button"

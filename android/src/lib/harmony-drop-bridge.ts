@@ -1,6 +1,6 @@
 import { SUPERHUB_DROP_ROUTE_RULES } from './harmony-drop-bridge.tables.generated';
 // @policy-table
-import { createTypedSignalChannel } from '@zterm/shared';
+import { createTypedSignalChannel, decideExternalDropOutcome } from '@zterm/shared';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 export type HarmonyDropItem =
@@ -28,18 +28,31 @@ export interface ResolvedSuperHubDropItem {
   readonly size: number;
 }
 
-export type SuperHubDropRouteChoice = 'direct-remote' | 'file-hub' | 'cancel';
-export type SuperHubDropRouteOutcome = 'dispatch-remote-paste' | 'stage-file-hub' | 'cancel';
+export type SuperHubDropRouteChoice = 'open-remote' | 'paste-path-remote' | 'send-hub' | 'direct-remote' | 'file-hub' | 'cancel';
+export type SuperHubDropRouteOutcome =
+  | 'upload-and-open-remote'
+  | 'upload-and-paste-path'
+  | 'open-hub-target-picker'
+  | 'dispatch-remote-paste'
+  | 'stage-file-hub'
+  | 'cancel';
 
 
 export function decideSuperHubDropRoute(
   hasActiveRemoteWindow: boolean,
   choice: SuperHubDropRouteChoice,
 ): SuperHubDropRouteOutcome {
-  return decideWorkspaceExact(SUPERHUB_DROP_ROUTE_RULES, {
-    hasActiveRemoteWindow,
-    choice,
-  }).outcome;
+  return (
+    choice === 'open-remote'
+    || choice === 'paste-path-remote'
+    || choice === 'send-hub'
+    || choice === 'cancel'
+  )
+    ? decideExternalDropOutcome(hasActiveRemoteWindow, choice)
+    : decideWorkspaceExact(SUPERHUB_DROP_ROUTE_RULES, {
+        hasActiveRemoteWindow,
+        choice,
+      }).outcome;
 }
 
 interface NativeDropBridge {
@@ -205,6 +218,25 @@ export function dropItemToUploadFile(item: ResolvedSuperHubDropItem): File {
     const text = item.text ?? item.label ?? '';
     return new File([text], `clip-${Date.now()}.txt`, { type: 'text/plain;charset=utf-8' });
   })();
+}
+
+export function resolveHtml5DroppedFiles(dataTransfer: DataTransfer | null | undefined): ResolvedSuperHubDropItem[] {
+  const files = Array.from(dataTransfer?.files ?? []);
+  return files.map((file, idx) => {
+    const isImage = file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(file.name);
+    const previewUrl = isImage && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+      ? URL.createObjectURL(file)
+      : undefined;
+    return {
+      id: `html5-drop-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      kind: isImage ? 'image' : 'file',
+      label: file.name,
+      file,
+      previewUrl,
+      mimeType: file.type || (isImage ? 'image/png' : 'application/octet-stream'),
+      size: file.size,
+    };
+  });
 }
 
 export { SUPERHUB_DROP_ROUTE_RULES };

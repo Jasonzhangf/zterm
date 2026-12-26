@@ -1578,6 +1578,7 @@ pub async fn handle_item_get(
 struct UploadMeta {
     file_name: String,
     device: Option<String>,
+    source_device: Option<String>,
     target_devices: Vec<String>,
     source_app_id: Option<String>,
     target_app_id: Option<String>,
@@ -1590,7 +1591,153 @@ struct UploadMeta {
     local_only: bool,
 }
 
-async fn finalize_local_upload(
+#[derive(Debug, Clone)]
+pub struct RemotePushRequest {
+    pub file_path: PathBuf,
+    pub target_devices: Vec<String>,
+    pub device: Option<String>,
+    pub source_device: Option<String>,
+    pub message: Option<String>,
+}
+
+pub async fn push_local_file_to_hub(
+    rt: &PublicV1Runtime,
+    req: RemotePushRequest,
+) -> Result<Value, String> {
+    let meta_fs = tokio::fs::metadata(&req.file_path)
+        .await
+        .map_err(|_| format!("file not found: {}", req.file_path.display()))?;
+    if !meta_fs.is_file() {
+        return Err(format!("not a regular file: {}", req.file_path.display()));
+    }
+    let staging_dir = partial_dir(rt);
+    tokio::fs::create_dir_all(&staging_dir)
+        .await
+        .map_err(|e| format!("failed to create staging dir: {e}"))?;
+    let part_path = staging_dir.join(format!("ws-push-{}.part", uuid::Uuid::new_v4()));
+
+    let copy_res: Result<(u64, String), String> = async {
+        let mut src = tokio::fs::File::open(&req.file_path)
+            .await
+            .map_err(|e| format!("open source failed: {e}"))?;
+        let mut dst = tokio::fs::File::create(&part_path)
+            .await
+            .map_err(|e| format!("open staging failed: {e}"))?;
+        let mut hasher = Sha256::new();
+        let mut buf = vec![0u8; STREAM_COPY_BUF_BYTES];
+        let mut total = 0u64;
+        loop {
+            let n = src
+                .read(&mut buf)
+                .await
+                .map_err(|e| format!("read source failed: {e}"))?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+            dst.write_all(&buf[..n])
+                .await
+                .map_err(|e| format!("write staging failed: {e}"))?;
+            total += n as u64;
+        }
+        let _ = dst.flush().await;
+        Ok((
+            if total > 0 { total } else { meta_fs.len() },
+            format!("{:x}", hasher.finalize()),
+        ))
+    }
+    .await;
+    let (bytes, sha256) = match copy_res {
+        Ok(ok) => ok,
+        Err(err) => {
+            let _ = tokio::fs::remove_file(&part_path).await;
+            return Err(err);
+        }
+    };
+
+    let backend = match resolve_backend(rt, req.device.as_deref(), false).await {
+        Ok(b) => b,
+        Err((_, err_payload)) => {
+            let _ = tokio::fs::remove_file(&part_path).await;
+            let msg = err_payload
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("file hub backend unavailable");
+            return Err(msg.to_string());
+        }
+    };
+    let file_name = req
+        .file_path
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "upload.bin".to_string());
+    let target_csv = if req.target_devices.is_empty() {
+        None
+    } else {
+        Some(req.target_devices.join(","))
+    };
+    let upload_meta = UploadMeta {
+        file_name,
+        device: req.device,
+        source_device: req.source_device.filter(|s| !s.trim().is_empty()),
+        target_devices: parse_targets_csv(target_csv.as_deref()),
+        source_app_id: None,
+        target_app_id: None,
+        content_type: None,
+        message: req.message.filter(|s| !s.trim().is_empty()),
+        agent: None,
+        metadata: None,
+        ttl_ms: Some(DEFAULT_FILE_HUB_TTL_MS),
+        notify: true,
+        local_only: false,
+    };
+
+    let result = match backend {
+        ResolvedFileHubBackend::Local {
+            kind,
+            storage_device_id,
+            storage_display_name,
+            root_dir,
+            share_dir_name,
+        } => {
+            finalize_local_upload_value(
+                rt,
+                &part_path,
+                bytes,
+                sha256,
+                upload_meta,
+                storage_device_id,
+                storage_display_name,
+                root_dir,
+                share_dir_name,
+                kind,
+            )
+            .await
+        }
+        ResolvedFileHubBackend::RemotePeer { candidates, .. } => {
+            proxy_upload_to_remote_value(rt, &part_path, bytes, &upload_meta, &candidates).await
+        }
+    };
+    match result {
+        Ok((_, body)) => Ok(body.get("item").cloned().unwrap_or(body)),
+        Err((_, body)) => {
+            let msg = body
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("file hub push failed");
+            Err(msg.to_string())
+        }
+    }
+}
+
+fn upload_result_response(result: Result<(StatusCode, Value), (StatusCode, Value)>) -> Response {
+    match result {
+        Ok((status, body)) | Err((status, body)) => (status, Json(body)).into_response(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn finalize_local_upload_value(
     rt: &PublicV1Runtime,
     part_path: &Path,
     bytes: u64,
@@ -1601,12 +1748,19 @@ async fn finalize_local_upload(
     root_dir: PathBuf,
     share_dir_name: String,
     backend_kind: &'static str,
-) -> Response {
+) -> Result<(StatusCode, Value), (StatusCode, Value)> {
+    let err_val = |status: StatusCode, code: &str, message: String| {
+        Err((status, json!({ "ok": false, "code": code, "message": message })))
+    };
     let now = now_ms();
     let item_id = format!("hub-{:x}-{}", now, &uuid::Uuid::new_v4().simple().to_string()[..8]);
 
     let _guard = rt.file_hub_manifest_lock.lock().await;
     let existing = read_manifest_local(&root_dir);
+    let source_device = meta
+        .source_device
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| rt.device_id.clone());
     let plan = {
         file_hub_publish_pipeline().run(
             &DEFAULT_FILE_HUB_PUBLISH_POLICY,
@@ -1615,7 +1769,7 @@ async fn finalize_local_upload(
                 raw_file_name: meta.file_name,
                 bytes,
                 sha256,
-                source_device: rt.device_id.clone(),
+                source_device,
                 target_devices: meta.target_devices,
                 storage_device_id: storage_device_id.clone(),
                 storage_root: root_dir.display().to_string(),
@@ -1637,7 +1791,7 @@ async fn finalize_local_upload(
         Ok(p) => p,
         Err(err) => {
             let _ = tokio::fs::remove_file(part_path).await;
-            return json_error(StatusCode::BAD_REQUEST, "file_hub_publish_rejected", err);
+            return err_val(StatusCode::BAD_REQUEST, "file_hub_publish_rejected", err);
         }
     };
 
@@ -1646,13 +1800,13 @@ async fn finalize_local_upload(
         Ok(p) => p,
         Err(err) => {
             let _ = tokio::fs::remove_file(part_path).await;
-            return json_error(StatusCode::BAD_REQUEST, "invalid_path", err);
+            return err_val(StatusCode::BAD_REQUEST, "invalid_path", err);
         }
     };
     if let Some(parent) = final_path.parent() {
         if let Err(err) = tokio::fs::create_dir_all(parent).await {
             let _ = tokio::fs::remove_file(part_path).await;
-            return json_error(
+            return err_val(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "mkdir_failed",
                 format!("failed to create share dir: {err}"),
@@ -1663,7 +1817,7 @@ async fn finalize_local_upload(
     if let Err(rename_err) = tokio::fs::rename(part_path, &final_path).await {
         if let Err(copy_err) = tokio::fs::copy(part_path, &final_path).await {
             let _ = tokio::fs::remove_file(part_path).await;
-            return json_error(
+            return err_val(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "finalize_failed",
                 format!("move upload failed: {rename_err}; copy failed: {copy_err}"),
@@ -1673,7 +1827,7 @@ async fn finalize_local_upload(
     }
 
     if let Err(err) = write_manifest_local(&root_dir, &plan.manifest) {
-        return json_error(
+        return err_val(
             StatusCode::INTERNAL_SERVER_ERROR,
             "manifest_write_failed",
             err,
@@ -1687,30 +1841,35 @@ async fn finalize_local_upload(
 
     let encoded_id: String =
         url::form_urlencoded::byte_serialize(plan.item.item_id.as_bytes()).collect();
-    Json(json!({
-        "ok": true,
-        "complete": true,
-        "backend": backend_kind,
-        "storage": {
-            "deviceId": storage_device_id,
-            "displayName": storage_display_name,
-            "rootDir": root_dir.display().to_string(),
-            "shareDirName": share_dir_name,
-        },
-        "item": plan.item,
-        "downloadPath": format!("/v1/file-hub/items/{encoded_id}/content"),
-        "pullPath": format!("/v1/file-hub/items/{encoded_id}/pull"),
-    }))
-    .into_response()
+    Ok((
+        StatusCode::OK,
+        json!({
+            "ok": true,
+            "complete": true,
+            "backend": backend_kind,
+            "storage": {
+                "deviceId": storage_device_id,
+                "displayName": storage_display_name,
+                "rootDir": root_dir.display().to_string(),
+                "shareDirName": share_dir_name,
+            },
+            "item": plan.item,
+            "downloadPath": format!("/v1/file-hub/items/{encoded_id}/content"),
+            "pullPath": format!("/v1/file-hub/items/{encoded_id}/pull"),
+        }),
+    ))
 }
 
-async fn proxy_upload_to_remote(
+async fn proxy_upload_to_remote_value(
     rt: &PublicV1Runtime,
     part_path: &Path,
     bytes: u64,
     meta: &UploadMeta,
     candidates: &[(String, String, Option<String>)],
-) -> Response {
+) -> Result<(StatusCode, Value), (StatusCode, Value)> {
+    let err_val = |status: StatusCode, code: &str, message: String| {
+        Err((status, json!({ "ok": false, "code": code, "message": message })))
+    };
     let mut last_err = String::from("no reachable peer candidate");
     let mut response_opt: Option<reqwest::Response> = None;
 
@@ -1757,7 +1916,7 @@ async fn proxy_upload_to_remote(
                 Ok(d) => d,
                 Err(e) => {
                     let _ = tokio::fs::remove_file(part_path).await;
-                    return json_error(
+                    return err_val(
                         StatusCode::INTERNAL_SERVER_ERROR,
                         "read_staging_failed",
                         e.to_string(),
@@ -1785,7 +1944,7 @@ async fn proxy_upload_to_remote(
                 Ok(f) => f,
                 Err(e) => {
                     let _ = tokio::fs::remove_file(part_path).await;
-                    return json_error(
+                    return err_val(
                         StatusCode::INTERNAL_SERVER_ERROR,
                         "read_staging_failed",
                         e.to_string(),
@@ -1806,7 +1965,7 @@ async fn proxy_upload_to_remote(
                     Ok(n) => n,
                     Err(e) => {
                         let _ = tokio::fs::remove_file(part_path).await;
-                        return json_error(
+                        return err_val(
                             StatusCode::INTERNAL_SERVER_ERROR,
                             "read_staging_failed",
                             e.to_string(),
@@ -1859,7 +2018,7 @@ async fn proxy_upload_to_remote(
     let _ = tokio::fs::remove_file(part_path).await;
 
     let Some(resp) = response_opt else {
-        return json_error(StatusCode::BAD_GATEWAY, "peer_unreachable", last_err);
+        return err_val(StatusCode::BAD_GATEWAY, "peer_unreachable", last_err);
     };
     let status =
         StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
@@ -1871,7 +2030,11 @@ async fn proxy_upload_to_remote(
             }
         }
     }
-    (status, Json(parsed)).into_response()
+    if status.is_success() {
+        Ok((status, parsed))
+    } else {
+        Err((status, parsed))
+    }
 }
 
 pub async fn handle_items_upload(
@@ -2077,6 +2240,7 @@ pub async fn handle_items_upload(
         let upload_meta = UploadMeta {
             file_name,
             device,
+            source_device: None,
             target_devices,
             source_app_id: payload.source_app_id.or(q.source_app_id),
             target_app_id: payload.target_app_id.or(q.target_app_id),
@@ -2097,23 +2261,27 @@ pub async fn handle_items_upload(
                 root_dir,
                 share_dir_name,
             } => {
-                finalize_local_upload(
-                    rt,
-                    &part_path,
-                    bytes,
-                    sha256,
-                    upload_meta,
-                    storage_device_id,
-                    storage_display_name,
-                    root_dir,
-                    share_dir_name,
-                    kind,
+                upload_result_response(
+                    finalize_local_upload_value(
+                        rt,
+                        &part_path,
+                        bytes,
+                        sha256,
+                        upload_meta,
+                        storage_device_id,
+                        storage_display_name,
+                        root_dir,
+                        share_dir_name,
+                        kind,
+                    )
+                    .await,
                 )
-                .await
             }
             ResolvedFileHubBackend::RemotePeer { candidates, .. } => {
-                proxy_upload_to_remote(rt, &part_path, bytes, &upload_meta, &candidates)
-                    .await
+                upload_result_response(
+                    proxy_upload_to_remote_value(rt, &part_path, bytes, &upload_meta, &candidates)
+                        .await,
+                )
             }
         };
     }
@@ -2293,6 +2461,7 @@ pub async fn handle_items_upload(
     let upload_meta = UploadMeta {
         file_name,
         device: q.device.clone(),
+        source_device: None,
         target_devices: parse_targets_csv(q.target_devices.as_deref().or(q.to.as_deref())),
         source_app_id: q.source_app_id,
         target_app_id: q.target_app_id,
@@ -2321,23 +2490,27 @@ pub async fn handle_items_upload(
             root_dir,
             share_dir_name,
         } => {
-            finalize_local_upload(
-                rt,
-                &part_path,
-                final_bytes,
-                sha256,
-                upload_meta,
-                storage_device_id,
-                storage_display_name,
-                root_dir,
-                share_dir_name,
-                kind,
+            upload_result_response(
+                finalize_local_upload_value(
+                    rt,
+                    &part_path,
+                    final_bytes,
+                    sha256,
+                    upload_meta,
+                    storage_device_id,
+                    storage_display_name,
+                    root_dir,
+                    share_dir_name,
+                    kind,
+                )
+                .await,
             )
-            .await
         }
         ResolvedFileHubBackend::RemotePeer { candidates, .. } => {
-            proxy_upload_to_remote(rt, &part_path, final_bytes, &upload_meta, &candidates)
-                .await
+            upload_result_response(
+                proxy_upload_to_remote_value(rt, &part_path, final_bytes, &upload_meta, &candidates)
+                    .await,
+            )
         }
     }
 }

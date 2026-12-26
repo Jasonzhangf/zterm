@@ -133,17 +133,19 @@ declare global {
       };
       fileSystem?: {
         readdir: (dirPath: string) => Promise<{ ok: boolean; path: string; entries: Array<{ name: string; type: 'file' | 'directory'; size: number; modified: number; modifiedMs?: number; path?: string }>; error?: string }>;
-        saveFile: (dirPath: string, fileName: string, dataBase64: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
+        saveFile: (dirPath: string, fileName: string, dataBase64: string, options?: { avoidOverwrite?: boolean }) => Promise<{ ok: boolean; path?: string; error?: string }>;
         readFile: (filePath: string) => Promise<{ ok: boolean; dataBase64: string; size: number; error?: string }>;
         readFileChunk?: (filePath: string, offset: number, length: number) => Promise<{ ok: boolean; data: ArrayBuffer; bytesRead: number; eof: boolean; error?: string }>;
         statFile?: (filePath: string) => Promise<{ ok: boolean; size: number; error?: string }>;
-        openWriteFile?: (dirPath: string, fileName: string, options?: { append?: boolean }) => Promise<{ ok: boolean; streamId?: string; path?: string; error?: string }>;
+        openWriteFile?: (dirPath: string, fileName: string, options?: { append?: boolean; avoidOverwrite?: boolean }) => Promise<{ ok: boolean; streamId?: string; path?: string; error?: string }>;
         appendWriteFile?: (streamId: string, data: ArrayBuffer | Uint8Array) => Promise<{ ok: boolean; bytesWritten?: number; size?: number; error?: string }>;
         closeWriteFile?: (streamId: string) => Promise<{ ok: boolean; path?: string; size?: number; error?: string }>;
         abortWriteFile?: (streamId: string) => Promise<{ ok: boolean; error?: string }>;
         mkdir: (dirPath: string) => Promise<{ ok: boolean; error?: string }>;
         getDownloadDir: () => Promise<string>;
         selectDirectory: () => Promise<{ ok: boolean; path?: string; canceled?: boolean; error?: string }>;
+        selectUploadEntries?: () => Promise<{ ok: boolean; entries: Array<{ localPath: string; relativePath: string; fileName: string; size: number }>; canceled?: boolean; error?: string }>;
+        enumerateUploadEntries?: (paths: string[]) => Promise<{ ok: boolean; entries: Array<{ localPath: string; relativePath: string; fileName: string; size: number }>; error?: string }>;
       };
       localTmux: {
         listSessions: () => Promise<string[]>;
@@ -165,17 +167,19 @@ declare global {
       runtimeGateway: DesktopGatewayPreloadApi;
       fs?: {
         readdir: (dirPath: string) => Promise<{ ok: boolean; path: string; entries: Array<{ name: string; type: 'file' | 'directory'; size: number; modified: number; modifiedMs: number; path: string }>; error?: string }>;
-        saveFile: (dirPath: string, fileName: string, dataBase64: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
+        saveFile: (dirPath: string, fileName: string, dataBase64: string, options?: { avoidOverwrite?: boolean }) => Promise<{ ok: boolean; path?: string; error?: string }>;
         readFile: (filePath: string) => Promise<{ ok: boolean; dataBase64: string; size: number; error?: string }>;
         readFileChunk?: (filePath: string, offset: number, length: number) => Promise<{ ok: boolean; data: ArrayBuffer; bytesRead: number; eof: boolean; error?: string }>;
         statFile?: (filePath: string) => Promise<{ ok: boolean; size: number; error?: string }>;
-        openWriteFile?: (dirPath: string, fileName: string, options?: { append?: boolean }) => Promise<{ ok: boolean; streamId?: string; path?: string; error?: string }>;
+        openWriteFile?: (dirPath: string, fileName: string, options?: { append?: boolean; avoidOverwrite?: boolean }) => Promise<{ ok: boolean; streamId?: string; path?: string; error?: string }>;
         appendWriteFile?: (streamId: string, data: ArrayBuffer | Uint8Array) => Promise<{ ok: boolean; bytesWritten?: number; size?: number; error?: string }>;
         closeWriteFile?: (streamId: string) => Promise<{ ok: boolean; path?: string; size?: number; error?: string }>;
         abortWriteFile?: (streamId: string) => Promise<{ ok: boolean; error?: string }>;
         mkdir: (dirPath: string) => Promise<{ ok: boolean; error?: string }>;
         getDownloadDir: () => Promise<string>;
         selectDirectory: () => Promise<{ ok: boolean; path?: string; canceled?: boolean; error?: string }>;
+        selectUploadEntries?: () => Promise<{ ok: boolean; entries: Array<{ localPath: string; relativePath: string; fileName: string; size: number }>; canceled?: boolean; error?: string }>;
+        enumerateUploadEntries?: (paths: string[]) => Promise<{ ok: boolean; entries: Array<{ localPath: string; relativePath: string; fileName: string; size: number }>; error?: string }>;
       };
       fileHub?: {
         selectFiles: () => Promise<{ ok: boolean; paths: string[]; canceled?: boolean; error?: string }>;
@@ -228,6 +232,7 @@ declare global {
         }>;
         rm: (payload: { itemId: string }) => Promise<{ ok: boolean; removedId?: string; error?: string }>;
         revealPath?: (localPath: string) => Promise<{ ok: boolean; localPath?: string; error?: string }>;
+        openPath?: (localPath: string) => Promise<{ ok: boolean; localPath?: string; error?: string }>;
         storageList?: () => Promise<{
           ok: boolean;
           defaultStorageDeviceId?: string | null;

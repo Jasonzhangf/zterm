@@ -10,6 +10,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { SystemBarsBridge } from '../theme/SystemBarsBridge';
 import { HarmonyWebOtaManager } from '../ota/HarmonyWebOtaManager';
+import { HarmonyFileBridge } from '../files/HarmonyFileBridge';
 
 // ArkWeb gives resource:// documents an opaque origin, so module scripts
 // cannot load. Serve only the bundled Vite files under one local origin.
@@ -811,6 +812,7 @@ struct Index {
   @State private pasteVisible: boolean = false;
   private clipboard: ClipboardBridge = new ClipboardBridge((visible: boolean) => { this.pasteVisible = visible; });
   private connectionTask: ConnectionTask = new ConnectionTask(this.getUIContext().getHostContext() as common.UIAbilityContext);
+  private fileBridge: HarmonyFileBridge = new HarmonyFileBridge(this.getUIContext().getHostContext() as common.UIAbilityContext);
   private continuation: ContinuationBridge = new ContinuationBridge();
   private orientation: OrientationBridge = new OrientationBridge();
   private network: NetworkBridge = new NetworkBridge();
@@ -922,6 +924,7 @@ struct Index {
       this.controller.deleteJavaScriptRegister('ZTermHarmonyOrientation');
       this.controller.deleteJavaScriptRegister('ZTermHarmonyDropBridge');
       this.controller.deleteJavaScriptRegister('ZTermHarmonyOta');
+      this.controller.deleteJavaScriptRegister('ZTermHarmonyFileBridge');
       this.controllerAttached = false;
     }
   }
@@ -1011,6 +1014,7 @@ struct Index {
           this.controller.registerJavaScriptProxy(this.clipboard, 'ZTermHarmonyClipboard', ['readText', 'writeText'], [], LOCAL_APP_PERMISSION);
           this.controller.registerJavaScriptProxy(this.continuation, 'ZTermHarmonyContinuation', ['publishSnapshot', 'consumePending'], [], LOCAL_APP_PERMISSION);
           this.controller.registerJavaScriptProxy(this.superHubDrop, 'ZTermHarmonyDropBridge', ['release', 'consumePending'], [], LOCAL_APP_PERMISSION);
+          this.controller.registerJavaScriptProxy(this.fileBridge, 'ZTermHarmonyFileBridge', ['saveFileBase64', 'openOrShareFile'], [], LOCAL_APP_PERMISSION);
           this.orientation.bind(
             () => this.appWindow
               ? Promise.resolve(this.appWindow)

@@ -68,7 +68,7 @@ import {
   type PaneDropZone,
 } from './workspace/pane-dock-operator';
 import { MacTerminalPane } from './MacTerminalPane';
-import { releaseMacRemoteStreamScope, type MacPanelDeliveryHandler } from './remote-window/MacRemoteWindowStage';
+import { releaseMacRemoteStreamScope, type MacPanelDeliveryHandler, type MacQuickDropRequest } from './remote-window/MacRemoteWindowStage';
 import type { MacLayoutProfile } from './workspace/layout-profile-operator';
 import {
   extractSharedGroupLayoutRecord,
@@ -106,6 +106,7 @@ interface MacPaneWorkbenchProps {
   globalNetworkPriority?: { primaryNetwork: 'lan' | 'wan'; updatedAtMs: number } | null;
   onGlobalNetworkPriorityChange?: (primaryNetwork: 'lan' | 'wan', updatedAtMs: number) => void;
   onRegisterPaneDelivery?: (paneId: string, handler: MacPanelDeliveryHandler | null) => void;
+  onRequestExternalDrop?: (req: MacQuickDropRequest) => void;
   onOpenConnectionLauncher?: () => void;
   onToggleConnectionHub?: () => void;
   connectionHubOpen?: boolean;
@@ -212,6 +213,7 @@ export function MacPaneWorkbench({
   globalNetworkPriority,
   onGlobalNetworkPriorityChange,
   onRegisterPaneDelivery,
+  onRequestExternalDrop,
   windowFullScreen = false,
   onSetWindowFullScreen,
   onFloatPane,
@@ -874,6 +876,7 @@ return updated;
         globalNetworkPriority={globalNetworkPriority}
         onGlobalNetworkPriorityChange={onGlobalNetworkPriorityChange}
         onRegisterDeliveryHandler={onRegisterPaneDelivery}
+        onRequestExternalDrop={onRequestExternalDrop}
         pausedTabIds={pausedTabIds}
         onResumePausedTab={onResumePausedTab}
         onBindPaneHost={onBindPaneHost}

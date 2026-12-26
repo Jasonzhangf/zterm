@@ -138,4 +138,68 @@ describe('Mac local file-system adapter', () => {
     expect(selected).toEqual({ ok: true, path: tmpDir });
     expect(downloadDir).toBe(path.join(tmpDir, 'downloads'));
   });
+
+  it('saves files collision-free when avoidOverwrite is true', async () => {
+    const service = createMacLocalFileSystemService({ defaultDownloadDir: path.join(tmpDir, 'downloads') });
+    const first = await service.saveFile(tmpDir, 'report.pdf', Buffer.from('v1').toString('base64'), { avoidOverwrite: true });
+    const second = await service.saveFile(tmpDir, 'report.pdf', Buffer.from('v2').toString('base64'), { avoidOverwrite: true });
+    const third = await service.saveFile(tmpDir, 'report.pdf', Buffer.from('v3').toString('base64'), { avoidOverwrite: true });
+
+    expect(first.path).toBe(path.join(tmpDir, 'report.pdf'));
+    expect(second.path).toBe(path.join(tmpDir, 'report (2).pdf'));
+    expect(third.path).toBe(path.join(tmpDir, 'report (3).pdf'));
+    expect(await fs.promises.readFile(first.path!, 'utf8')).toBe('v1');
+    expect(await fs.promises.readFile(second.path!, 'utf8')).toBe('v2');
+    expect(await fs.promises.readFile(third.path!, 'utf8')).toBe('v3');
+
+    const stream1 = await service.openWriteFile(tmpDir, 'report.pdf', { avoidOverwrite: true });
+    expect(stream1.ok).toBe(true);
+    expect(stream1.path).toBe(path.join(tmpDir, 'report (4).pdf'));
+    await service.appendWriteFile(stream1.streamId!, Buffer.from('v4'));
+    await service.closeWriteFile(stream1.streamId!);
+    expect(await fs.promises.readFile(stream1.path!, 'utf8')).toBe('v4');
+    expect(await fs.promises.readFile(first.path!, 'utf8')).toBe('v1');
+  });
+
+  it('selects and recursively enumerates files and directories for upload', async () => {
+    const nestedDir = path.join(tmpDir, 'assets', 'icons');
+    await fs.promises.mkdir(nestedDir, { recursive: true });
+    await fs.promises.writeFile(path.join(tmpDir, 'assets', 'index.txt'), 'root');
+    await fs.promises.writeFile(path.join(nestedDir, 'logo.png'), 'pngdata');
+    const singleFile = path.join(tmpDir, 'standalone.md');
+    await fs.promises.writeFile(singleFile, 'hi');
+
+    const handlers = new Map<string, (...args: any[]) => unknown>();
+    const ipcMain = {
+      handle: vi.fn((channel: string, handler: (...args: any[]) => unknown) => {
+        handlers.set(channel, handler);
+      }),
+    };
+    const showOpenDialog = vi.fn().mockResolvedValue({
+      canceled: false,
+      filePaths: [path.join(tmpDir, 'assets'), singleFile],
+    });
+
+    registerMacFileSystemIpcHandlers(ipcMain as any, {
+      service: createMacLocalFileSystemService({ defaultDownloadDir: path.join(tmpDir, 'downloads') }),
+      showOpenDialog,
+    });
+
+    const selected = await handlers.get(MAC_FILE_SYSTEM_CHANNELS.selectUploadEntries)?.({}) as {
+      ok: boolean;
+      entries: Array<{ relativePath: string; fileName: string; size: number }>;
+    };
+
+    expect(showOpenDialog).toHaveBeenCalledWith(expect.objectContaining({
+      properties: ['openFile', 'openDirectory', 'multiSelections'],
+    }));
+    expect(selected.ok).toBe(true);
+    expect(selected.entries.map((e) => ({ relativePath: e.relativePath, fileName: e.fileName, size: e.size }))).toEqual(
+      expect.arrayContaining([
+        { relativePath: 'assets/index.txt', fileName: 'index.txt', size: 4 },
+        { relativePath: 'assets/icons/logo.png', fileName: 'logo.png', size: 7 },
+        { relativePath: 'standalone.md', fileName: 'standalone.md', size: 2 },
+      ]),
+    );
+  });
 });

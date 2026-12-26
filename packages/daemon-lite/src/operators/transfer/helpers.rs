@@ -321,25 +321,122 @@ pub(super) fn write_image_to_clipboard(path: &Path, mime_type: &str) -> Result<(
 }
 
 pub(super) fn reveal_file_in_manager(path: &Path) {
+    let _ = reveal_file_in_manager_checked(path);
+}
+
+pub(super) fn reveal_file_in_manager_checked(path: &Path) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        let _ = Command::new("/usr/bin/open").arg("-R").arg(path).spawn();
+        Command::new("/usr/bin/open")
+            .arg("-R")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("failed to reveal '{}': {e}", path.display()))
     }
     #[cfg(target_os = "linux")]
     {
-        if let Some(parent) = path.parent() {
-            let _ = Command::new("xdg-open").arg(parent).spawn();
-        }
+        let target = path.parent().unwrap_or(path);
+        Command::new("xdg-open")
+            .arg(target)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("failed to reveal '{}': {e}", path.display()))
     }
     #[cfg(target_os = "windows")]
     {
-        let _ = Command::new("explorer.exe")
+        Command::new("explorer.exe")
             .arg(format!("/select,{}", path.display()))
-            .spawn();
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("failed to reveal '{}': {e}", path.display()))
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
-        let _ = path;
+        Err(format!("reveal not supported on this platform for '{}'", path.display()))
+    }
+}
+
+pub(super) fn open_file_with_default_app(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("/usr/bin/open")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("failed to open '{}': {e}", path.display()))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Command::new("xdg-open")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("failed to open '{}': {e}", path.display()))
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler"])
+            .arg(path)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("failed to open '{}': {e}", path.display()))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+    {
+        Err(format!("open not supported on this platform for '{}'", path.display()))
+    }
+}
+
+const COMPOUND_ARCHIVE_EXTENSIONS: &[&str] = &[
+    ".tar.gz",
+    ".tar.bz2",
+    ".tar.xz",
+    ".tar.zst",
+    ".tar.lz",
+    ".tar.lzma",
+];
+
+fn split_stem_and_ext(file_name: &str) -> (&str, &str) {
+    let lower = file_name.to_ascii_lowercase();
+    for suffix in COMPOUND_ARCHIVE_EXTENSIONS {
+        if lower.ends_with(suffix) && file_name.len() > suffix.len() {
+            let split_at = file_name.len() - suffix.len();
+            return (&file_name[..split_at], &file_name[split_at..]);
+        }
+    }
+    match file_name.rfind('.') {
+        Some(dot) if dot > 0 && dot < file_name.len() - 1 => {
+            (&file_name[..dot], &file_name[dot..])
+        }
+        _ => (file_name, ""),
+    }
+}
+
+pub(super) fn resolve_collision_free_path(dir: &Path, file_name: &str) -> PathBuf {
+    let mut existing_lower = HashSet::new();
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            existing_lower.insert(name);
+        }
+    }
+    if !existing_lower.contains(&file_name.to_lowercase()) && !dir.join(file_name).exists() {
+        return dir.join(file_name);
+    }
+    let (stem, ext) = split_stem_and_ext(file_name);
+    let mut n: u64 = 2;
+    loop {
+        let candidate = format!("{stem} ({n}){ext}");
+        let candidate_path = dir.join(&candidate);
+        if !existing_lower.contains(&candidate.to_lowercase()) && !candidate_path.exists() {
+            return candidate_path;
+        }
+        n += 1;
     }
 }
 
@@ -383,6 +480,7 @@ pub(super) struct WsUploadSession {
     pub(super) received_chunks: HashSet<usize>,
     pub(super) contiguous_acked: usize,
     pub(super) reveal_in_file_manager: bool,
+    pub(super) avoid_overwrite: bool,
     pub(super) paste_image: Option<Value>,
 }
 
@@ -401,6 +499,7 @@ pub(super) struct PendingBinaryAttach {
     pub(super) paste_target: Option<Value>,
     pub(super) session_name: String,
     pub(super) channel_id: String,
+    pub(super) avoid_overwrite: bool,
     pub(super) buf: Vec<u8>,
 }
 
@@ -432,6 +531,8 @@ pub struct RemoteTransferQuery {
     pub paste_shortcut: Option<String>,
     #[serde(rename = "revealInFileManager")]
     pub reveal_in_file_manager: Option<String>,
+    #[serde(rename = "avoidOverwrite")]
+    pub avoid_overwrite: Option<String>,
 }
 
 #[derive(Deserialize)]

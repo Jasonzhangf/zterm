@@ -11,20 +11,23 @@ import {
   APP_DEEP_LINK_SESSION_ROUTE_TABLE,
 } from './live-tui-runtime-chips';
 import { rememberPlayingStream } from './pages/connections-page-helpers';
-import { MinimalIcon } from './components/ambient';
 import { createFileHubTransportPort, FileHubDrawer } from './pages/FileHubDrawer';
+import { QuickDropChoiceModal, type PendingQuickDropState } from './components/hub/QuickDropChoiceModal';
+import { QuickDropToast } from './components/hub/QuickDropToast';
+import {
+  buildHubTargetOptions,
+  readLastHubTarget,
+} from './lib/quick-hub-client';
 import {
   isAndroidShareIntentSupported,
   ShareIntent,
   type SharedIntentPayload,
 } from './plugins/ShareIntentPlugin';
 import {
-  decideSuperHubDropRoute,
   harmonyDropSignalChannel,
-  hasActiveRemoteWindowDropTarget,
   openFileHubSignalChannel,
-  remoteWindowDirectDropChannel,
   resolveHarmonyDropItems,
+  resolveHtml5DroppedFiles,
   type ResolvedSuperHubDropItem,
 } from './lib/harmony-drop-bridge';
 /**
@@ -250,7 +253,16 @@ export function AppContent({
   const [clipboardHubOpen, setClipboardHubOpen] = useState(false);
   const [pendingSharedPayload, setPendingSharedPayload] = useState<SharedIntentPayload | null>(null);
   const [pendingDroppedHubItems, setPendingDroppedHubItems] = useState<ResolvedSuperHubDropItem[] | null>(null);
-  const [pendingSuperHubDrop, setPendingSuperHubDrop] = useState<ResolvedSuperHubDropItem[] | null>(null);
+  const [pendingSuperHubDrop, setPendingSuperHubDrop] = useState<PendingQuickDropState | null>(null);
+  const [quickDropLastTarget, setQuickDropLastTarget] = useState<string>(() => readLastHubTarget());
+  const [quickDropBusy, setQuickDropBusy] = useState(false);
+  const [quickDropToast, setQuickDropToast] = useState<{ message: string; tone: 'info' | 'success' | 'error'; autoHideMs?: number } | null>(null);
+  const showQuickDropToast = useCallback((message: string, tone: 'info' | 'success' | 'error', autoHideMs = 4500) => {
+    setQuickDropToast({ message, tone, autoHideMs });
+  }, []);
+  const dismissQuickDropToast = useCallback((message: string) => {
+    setQuickDropToast((cur) => (cur?.message === message ? null : cur));
+  }, []);
   useEffect(() => (!isAndroidShareIntentSupported()) ? undefined : (() => {
 let disposed = false;
 void ShareIntent.getPendingShare()
@@ -275,7 +287,11 @@ return () => {
     const unsubDrop = harmonyDropSignalChannel.subscribe((rawItems) => (rawItems.length === 0) ? undefined : (() => {
 void resolveHarmonyDropItems(rawItems)
         .then((resolved) => (disposed || resolved.length === 0) ? undefined : (() => {
-setPendingSuperHubDrop(resolved);
+setPendingSuperHubDrop({
+  items: resolved,
+  forceHubOnly: false,
+  showHubPicker: false,
+});
 })())
         .catch(() => undefined);
 })());
@@ -1618,7 +1634,24 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTermin
   ]);
 
   return (
-    <div style={appRootStyle}>
+    <div
+      style={appRootStyle}
+      onDragOver={(event) => {
+        const hasFiles = Array.from(event.dataTransfer?.types ?? []).includes('Files');
+        ((hasFiles) ? event.preventDefault() : undefined);
+      }}
+      onDrop={(event) => {
+        const dropped = resolveHtml5DroppedFiles(event.dataTransfer);
+        if (dropped.length > 0) {
+          event.preventDefault();
+          setPendingSuperHubDrop({
+            items: dropped,
+            forceHubOnly: false,
+            showHubPicker: false,
+          });
+        }
+      }}
+    >
       <div style={{ width: '100%', height: '100%', overflow: 'hidden' }}>
         {pageState.kind === 'connections' && !workspacePickerOpen && (
           <main className="workspace-empty" data-testid="workspace-home">
@@ -2155,105 +2188,32 @@ if ((!origin)) return;
         onDismissAppDialog={() => setAppDialog(null)}
         permissionChecklist={permissionChecklist}
       />
+      <QuickDropToast toast={quickDropToast} onDismiss={dismissQuickDropToast} />
       {pendingSuperHubDrop ? (
-        <div
-          data-testid="superhub-drop-choice-modal"
-          role="dialog"
-          aria-modal="true"
-          aria-label="选择中转站发送去向"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 960,
-            background: 'rgba(6, 10, 18, 0.72)',
-            display: 'grid',
-            placeItems: 'center',
-            padding: 16,
-          }}
-        >
-          <div
-            style={{
-              width: 'min(100%, 360px)',
-              borderRadius: 16,
-              border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.16))',
-              background: 'var(--zterm-panel-surface, #111827)',
-              color: 'var(--zterm-panel-text, #f8fafc)',
-              padding: 16,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 12,
-            }}
-          >
-            <div style={{ fontSize: 15, fontWeight: 700 }}>
-              {`中转站内容已拖入（共 ${pendingSuperHubDrop.length} 项）`}
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 160, overflowY: 'auto' }}>
-              {pendingSuperHubDrop.map((item) => (
-                <div key={item.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
-                  {item.previewUrl ? (
-                    <img src={item.previewUrl} alt={item.label} style={{ width: 28, height: 28, borderRadius: 6, objectFit: 'cover' }} />
-                  ) : (
-                    <MinimalIcon name={item.kind === 'text' ? 'file-text' : 'file'} size={15} style={{ flexShrink: 0, color: 'var(--zterm-panel-muted)' }} />
-                  )}
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.label}</span>
-                </div>
-              ))}
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {hasActiveRemoteWindowDropTarget() ? (
-                <button
-                  type="button"
-                  data-testid="superhub-drop-direct-remote"
-                  onClick={() => {
-                    const items = pendingSuperHubDrop;
-                    const outcome = decideSuperHubDropRoute(hasActiveRemoteWindowDropTarget(), 'direct-remote');
-                    setPendingSuperHubDrop(null);
-                                        if ((outcome === 'dispatch-remote-paste')) remoteWindowDirectDropChannel.publish(items); else {
-                    setPendingDroppedHubItems(items);
-                    setFileHubOpen(true);
-                    }
-                  }}
-                  style={{ padding: '10px 12px', borderRadius: 10, fontWeight: 700, background: '#2563eb', color: '#fff', border: 'none' }}
-                >
-                  直接发送到当前远端（粘贴 / 直传）
-                </button>
-              ) : null}
-              <button
-                type="button"
-                data-testid="superhub-drop-to-file-hub"
-                onClick={() => {
-                  const items = pendingSuperHubDrop;
-                  const outcome = decideSuperHubDropRoute(hasActiveRemoteWindowDropTarget(), 'file-hub');
-                  setPendingSuperHubDrop(null);
-                                    if ((outcome === 'stage-file-hub')) {
-                  setPendingDroppedHubItems(items);
-                  setFileHubOpen(true);
-                  }
-                }}
-                style={{ padding: '10px 12px', borderRadius: 10, fontWeight: 600 }}
-              >
-                投放到 File Hub（其他机器可拉取）
-              </button>
-              <button
-                type="button"
-                data-testid="superhub-drop-cancel"
-                onClick={() => {
-                  const items = pendingSuperHubDrop;
-                  decideSuperHubDropRoute(hasActiveRemoteWindowDropTarget(), 'cancel');
-                  items.forEach((item) => {
-                                        if ((item.previewUrl)) {
-                    try { URL.revokeObjectURL(item.previewUrl); } catch { /* ignore */ }
-                    }
-                  });
-                  setPendingSuperHubDrop(null);
-                }}
-                style={{ padding: '8px 12px', borderRadius: 10 }}
-              >
-                取消
-              </button>
-            </div>
-          </div>
-        </div>
+        <QuickDropChoiceModal
+          state={pendingSuperHubDrop}
+          activeRemoteSessionId={(activeStreamSession ?? terminalActiveSession)?.id ?? null}
+          hosts={homeSavedConnections}
+          targetOptions={buildHubTargetOptions(
+            homeSavedConnections,
+            relayDevices.map((d) => ({
+              deviceId: d.deviceId,
+              deviceName: d.deviceName,
+              connected: Boolean(d.client?.connected || d.daemon?.connected),
+            })),
+          )}
+          lastTargetId={quickDropLastTarget}
+          busy={quickDropBusy}
+          sourceDevice={typeof navigator !== 'undefined' && /OpenHarmony|HarmonyOS/i.test(navigator.userAgent)
+            ? 'HarmonyOS'
+            : (isAndroidShareIntentSupported() ? 'Android' : 'Web')}
+          transport={fileHubTransport}
+          onUpdateState={setPendingSuperHubDrop}
+          onUpdateLastTarget={setQuickDropLastTarget}
+          onSetBusy={setQuickDropBusy}
+          onShowToast={showQuickDropToast}
+          onSendTerminalText={sendFocusedTerminalInput}
+        />
       ) : null}
       {!fileHubOpen && !clipboardHubOpen && !shellOverlayBlocked && (
         <HubFloatingOrb
@@ -2267,8 +2227,11 @@ if ((!origin)) return;
               mimeType: file.type || 'application/octet-stream',
               size: file.size,
             }));
-            setPendingDroppedHubItems(dropped);
-            setFileHubOpen(true);
+            setPendingSuperHubDrop({
+              items: dropped,
+              forceHubOnly: true,
+              showHubPicker: true,
+            });
           }}
         />
       )}

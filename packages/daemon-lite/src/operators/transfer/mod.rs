@@ -25,11 +25,12 @@ use helpers::*;
 use pipeline_runtime::ontology::CompositeChip;
 use crate::operators::media_bridge::MediaBridge;
 use crate::operators::pty::PtyManager;
+use crate::operators::public_v1::PublicV1Runtime;
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::mpsc;
 use zterm_chip_wrapper::zterm_chips_stages;
 
@@ -41,6 +42,7 @@ pub struct TransferManager {
     completed_uploads: Mutex<HashMap<String, CompletedUpload>>,
     completed_order: Mutex<VecDeque<String>>,
     pending_attach: Mutex<HashMap<String, PendingBinaryAttach>>,
+    public_v1: OnceLock<Arc<PublicV1Runtime>>,
 }
 
 #[derive(Debug)]
@@ -290,7 +292,12 @@ impl TransferManager {
             completed_uploads: Mutex::new(HashMap::new()),
             completed_order: Mutex::new(VecDeque::new()),
             pending_attach: Mutex::new(HashMap::new()),
+            public_v1: OnceLock::new(),
         })
+    }
+
+    pub fn attach_public_v1(&self, rt: Arc<PublicV1Runtime>) {
+        let _ = self.public_v1.set(rt);
     }
 
     pub fn is_transfer_message(msg_type: &str) -> bool {
@@ -311,21 +318,33 @@ impl TransferManager {
     }
 
     fn resolve_final_destination(&self, target_dir: &str, file_name: &str, mode: &str) -> PathBuf {
+        self.resolve_final_destination_with_collision(target_dir, file_name, mode, false)
+    }
+
+    fn resolve_final_destination_with_collision(
+        &self,
+        target_dir: &str,
+        file_name: &str,
+        mode: &str,
+        avoid_overwrite: bool,
+    ) -> PathBuf {
         let safe_name = sanitize_single_name(file_name, "upload.bin");
-        if mode == "downloads-reveal" {
+        let (dir, candidate_name) = if mode == "downloads-reveal" {
             let downloads = dirs::download_dir()
                 .or_else(|| dirs::home_dir().map(|h| h.join("Downloads")))
                 .unwrap_or_else(|| self.uploads_dir.clone());
-            let _ = fs::create_dir_all(&downloads);
-            return downloads.join(safe_name);
-        }
-        if target_dir.trim() == "zterm-paste-staging" || target_dir.trim().is_empty() {
-            let _ = fs::create_dir_all(&self.uploads_dir);
-            return self.uploads_dir.join(format!("{}-{safe_name}", now_ms()));
-        }
-        let dir = expand_user_path(target_dir);
+            (downloads, safe_name)
+        } else if target_dir.trim() == "zterm-paste-staging" || target_dir.trim().is_empty() {
+            (self.uploads_dir.clone(), format!("{}-{safe_name}", now_ms()))
+        } else {
+            (expand_user_path(target_dir), safe_name)
+        };
         let _ = fs::create_dir_all(&dir);
-        dir.join(safe_name)
+        if avoid_overwrite {
+            resolve_collision_free_path(&dir, &candidate_name)
+        } else {
+            dir.join(candidate_name)
+        }
     }
 
     pub(crate) fn prepare_paste_image_action(
@@ -859,6 +878,7 @@ mod tests {
                 target_id,
                 paste_shortcut: shortcut,
                 reveal_in_file_manager: None,
+                avoid_overwrite: None,
             };
             let target = http::build_http_paste_target("paste-image", &q);
             let err = tm

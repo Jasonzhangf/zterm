@@ -26,6 +26,7 @@ export interface UsePanelDropAndPasteOptions {
   readonly onDeliverImage?: (imagePngBase64: string) => void | Promise<void>;
   readonly onDeliverHubFile?: (itemId: string, fileName: string) => void | Promise<void>;
   readonly onDeliverExternalFile?: (file: File) => void | Promise<void>;
+  readonly onDeliverExternalFiles?: (files: File[]) => void | Promise<void>;
 }
 
 export interface UsePanelDropAndPasteResult {
@@ -109,6 +110,20 @@ function findFilesByKind(
   return { imageFile, nonImageFile };
 }
 
+function collectAllDroppedFiles(
+  items: ArrayLike<DataTransferItem> | null | undefined,
+  files: ArrayLike<File> | null | undefined,
+): File[] {
+  const fromFiles = files && files.length > 0 ? Array.from(files).filter((f): f is File => Boolean(f)) : [];
+  const fromItems = items && items.length > 0
+    ? Array.from(items).flatMap((item) => {
+        const f = item.kind === 'file' && typeof item.getAsFile === 'function' ? item.getAsFile() : null;
+        return f ? [f] : [];
+      })
+    : [];
+  return fromFiles.length > 0 ? fromFiles : fromItems;
+}
+
 export function usePanelDropAndPaste({
   targetTitle,
   disabled = false,
@@ -118,6 +133,7 @@ export function usePanelDropAndPaste({
   onDeliverImage,
   onDeliverHubFile,
   onDeliverExternalFile,
+  onDeliverExternalFiles,
 }: UsePanelDropAndPasteOptions): UsePanelDropAndPasteResult {
   const imageAllowed = allowImage !== false;
   const dragDepthRef = useRef(0);
@@ -138,7 +154,14 @@ export function usePanelDropAndPaste({
 if ((disabled)) return undefined;
 const dataTransfer = event.dataTransfer;
 if ((!dataTransfer)) return undefined;
-const action = classifyPanelDragTypes(dataTransfer.types, dataTransfer.items);
+const rawAction = classifyPanelDragTypes(dataTransfer.types, dataTransfer.items);
+const isExternalFileDrag = Boolean(
+  onDeliverExternalFiles
+  && !hasMimeType(dataTransfer.types, ZTERM_PANE_TAB_MIME)
+  && !hasMimeType(dataTransfer.types, ZTERM_TRANSFER_ITEM_MIME)
+  && (rawAction === 'paste-image' || rawAction === 'download-and-paste-path'),
+);
+const action: PanelDropAction = isExternalFileDrag ? 'download-and-paste-path' : rawAction;
 if ((action === 'paste-image' && !imageAllowed)) return undefined;
 if ((!shouldShowPanelDropOverlay(action))) return undefined;
 event.preventDefault();
@@ -146,13 +169,20 @@ dragDepthRef.current += 1;
 setDragAction(action);
 setDragActive(true);
 return undefined;
-}, [disabled, imageAllowed]);
+}, [disabled, imageAllowed, onDeliverExternalFiles]);
 
   const onDragOver = useCallback((event: ReactDragEvent<HTMLElement>) => {
 if ((disabled)) return undefined;
 const dataTransfer = event.dataTransfer;
 if ((!dataTransfer)) return undefined;
-const action = classifyPanelDragTypes(dataTransfer.types, dataTransfer.items);
+const rawAction = classifyPanelDragTypes(dataTransfer.types, dataTransfer.items);
+const isExternalFileDrag = Boolean(
+  onDeliverExternalFiles
+  && !hasMimeType(dataTransfer.types, ZTERM_PANE_TAB_MIME)
+  && !hasMimeType(dataTransfer.types, ZTERM_TRANSFER_ITEM_MIME)
+  && (rawAction === 'paste-image' || rawAction === 'download-and-paste-path'),
+);
+const action: PanelDropAction = isExternalFileDrag ? 'download-and-paste-path' : rawAction;
 if ((action === 'paste-image' && !imageAllowed)) return undefined;
 if ((!shouldShowPanelDropOverlay(action))) return undefined;
 event.preventDefault();
@@ -160,7 +190,7 @@ dataTransfer.dropEffect = 'copy';
 setDragAction((prev) => (prev === action ? prev : action));
 setDragActive((prev) => (prev ? prev : true));
 return undefined;
-}, [disabled, imageAllowed]);
+}, [disabled, imageAllowed, onDeliverExternalFiles]);
 
   const onDragLeave = useCallback((_event: ReactDragEvent<HTMLElement>) => {
 if ((dragDepthRef.current <= 0)) return undefined;
@@ -189,6 +219,16 @@ if ((transferPayload.kind === 'text')) void onDeliverText?.(transferPayload.text
 else if ((transferPayload.kind === 'image')) void onDeliverImage?.(transferPayload.imagePngBase64);
   else if ((transferPayload.kind === 'file')) void onDeliverHubFile?.(transferPayload.itemId, transferPayload.fileName);
 return;
+}
+const allExternalFiles = onDeliverExternalFiles
+  ? collectAllDroppedFiles(dataTransfer.items, dataTransfer.files)
+  : [];
+if (onDeliverExternalFiles && allExternalFiles.length > 0) {
+  event.preventDefault();
+  event.stopPropagation();
+  onFocusTarget?.();
+  void onDeliverExternalFiles(allExternalFiles);
+  return undefined;
 }
 const { imageFile, nonImageFile } = findFilesByKind(dataTransfer.items, dataTransfer.files);
 if ((imageFile)) {
@@ -220,6 +260,7 @@ return undefined;
     disabled,
     imageAllowed,
     onDeliverExternalFile,
+    onDeliverExternalFiles,
     onDeliverHubFile,
     onDeliverImage,
     onDeliverText,

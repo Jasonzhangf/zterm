@@ -568,7 +568,12 @@ return {
       };
     },
 
-    startUpload(entry: { name: string; size: number }, targetDir: string, chunkCount: number) {
+    startUpload(
+      entry: { name: string; size: number },
+      targetDir: string,
+      chunkCount: number,
+      options?: { avoidOverwrite?: boolean },
+    ) {
       const requestId = `ful-${now()}-${randomId()}`;
       uploadChunkCounts.set(requestId, chunkCount);
       uploadProgressWaiters.set(requestId, new Set());
@@ -597,6 +602,7 @@ return {
             fileName: entry.name,
             fileSize: entry.size,
             chunkCount,
+            ...(options?.avoidOverwrite ? { avoidOverwrite: true } : {}),
           } satisfies FileUploadStartPayload,
         },
         buildChunkMessage: (chunkIndex: number, dataBase64: string) => ({

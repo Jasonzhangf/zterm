@@ -172,15 +172,25 @@ contextBridge.exposeInMainWorld('ztermMac', {
   },
   fileSystem: {
     readdir: (dirPath: string) => ipcRenderer.invoke('zterm:fs:readdir', { dirPath }),
-    saveFile: (dirPath: string, fileName: string, dataBase64: string) =>
-      ipcRenderer.invoke('zterm:fs:save-file', { dirPath, fileName, dataBase64 }),
+    saveFile: (dirPath: string, fileName: string, dataBase64: string, options?: { avoidOverwrite?: boolean }) =>
+      ipcRenderer.invoke('zterm:fs:save-file', {
+        dirPath,
+        fileName,
+        dataBase64,
+        ...(options?.avoidOverwrite ? { avoidOverwrite: true } : {}),
+      }),
     readFile: (filePath: string) => ipcRenderer.invoke('zterm:fs:read-file', { filePath }),
     readFileChunk: (filePath: string, offset: number, length: number) =>
       ipcRenderer.invoke('zterm:fs:read-file-chunk', { filePath, offset, length }),
     statFile: (filePath: string) =>
       ipcRenderer.invoke('zterm:fs:stat-file', { filePath }),
-    openWriteFile: (dirPath: string, fileName: string, options?: { append?: boolean }) =>
-      ipcRenderer.invoke('zterm:fs:open-write-file', { dirPath, fileName, append: options?.append }),
+    openWriteFile: (dirPath: string, fileName: string, options?: { append?: boolean; avoidOverwrite?: boolean }) =>
+      ipcRenderer.invoke('zterm:fs:open-write-file', {
+        dirPath,
+        fileName,
+        append: options?.append,
+        ...(options?.avoidOverwrite ? { avoidOverwrite: true } : {}),
+      }),
     appendWriteFile: (streamId: string, data: ArrayBuffer | Uint8Array) =>
       ipcRenderer.invoke('zterm:fs:append-write-file', { streamId, data }),
     closeWriteFile: (streamId: string) =>
@@ -190,6 +200,9 @@ contextBridge.exposeInMainWorld('ztermMac', {
     mkdir: (dirPath: string) => ipcRenderer.invoke('zterm:fs:mkdir', { dirPath }),
     getDownloadDir: () => ipcRenderer.invoke('zterm:fs:get-download-dir'),
     selectDirectory: () => ipcRenderer.invoke('zterm:fs:select-directory'),
+    selectUploadEntries: () => ipcRenderer.invoke('zterm:file-system:select-upload-entries'),
+    enumerateUploadEntries: (paths: string[]) =>
+      ipcRenderer.invoke('zterm:file-system:enumerate-upload-entries', { paths }),
   },
   localTmux: {
     listSessions: () => ipcRenderer.invoke('zterm:local-tmux:list-sessions'),
@@ -225,6 +238,7 @@ contextBridge.exposeInMainWorld('ztermMac', {
       ipcRenderer.invoke('zterm:file-hub:fetch-for-delivery', payload),
     rm: (payload: { itemId: string }) => ipcRenderer.invoke('zterm:file-hub:rm', payload),
     revealPath: (localPath: string) => ipcRenderer.invoke('zterm:file-hub:reveal-path', { localPath }),
+    openPath: (localPath: string) => ipcRenderer.invoke('zterm:file-hub:open-path', { localPath }),
     storageList: () => ipcRenderer.invoke('zterm:file-hub:storage-list'),
     storageRegister: (payload: {
       device: string;
