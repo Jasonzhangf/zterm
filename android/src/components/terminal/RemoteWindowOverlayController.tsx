@@ -1,8 +1,5 @@
 import { isRemoteWindowVideoStatsSampleAlive, projectRemoteWindowLockedSlice } from './remote-window-overlay-projection';
-import {
-  REMOTE_WINDOW_CONTROLLER_DISPOSITION_CHIPS,
-  REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE,
-} from './remote-window-overlay-projection-policy';
+import { REMOTE_WINDOW_CONTROLLER_DISPOSITION_CHIPS, REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE } from './remote-window-overlay-projection-policy';
 import { haveGroupMembersChanged, isAtlasSlotQuarterScaled, isRemoteWindowBrowserTarget, readRemoteWindowGameMode, readRemoteWindowPinchToFullscreenMode, remoteGameModeSignalChannel, remotePinchToFullscreenSignalChannel, resolveStreamVisibilityPolicy, resolveVirtualControlLayerActive, type RemoteWindowActiveEncoderGroup, type RemoteWindowActiveEncoderGroupMember, type RemoteWindowQualityPreset } from '@zterm/shared';
 import { useRemoteWindowHostAudio } from './useRemoteWindowHostAudio'; import { useAndroidHostOverlayControls } from './AndroidHostQuickBar';
 import { useRemoteWindowGamepad } from './useRemoteWindowGamepad';
@@ -17,43 +14,19 @@ import { useRemoteWindowLifecycleEffects } from './useRemoteWindowLifecycleEffec
 import { RemoteWindowConnectingOverlay, RemoteWindowFloatingEntryButtons } from './RemoteWindowFloatingEntryButtons';
 import { RemoteWindowRuntimeStatusOverlays, useRemoteWindowRuntimeStatus } from './RemoteWindowRuntimeStatusOverlays';
 import { RemoteWindowLockedVideoStage } from './RemoteWindowLockedVideoStage';
-import type {
-  RemoteWindowCanvasLayoutV1, RemoteWindowStreamCapabilityTelemetry, RemoteWindowInputEventPayload,
-  RemoteWindowStreamTargetManifest, RemoteWindowBrowserUserAgent,
-  RemoteWindowUnlockRequestPayload, RemoteWindowUnlockResponsePayload, RemoteWindowPipSurface,
-} from '../../lib/types';
+import type { RemoteWindowCanvasLayoutV1, RemoteWindowStreamCapabilityTelemetry, RemoteWindowInputEventPayload, RemoteWindowStreamTargetManifest, RemoteWindowBrowserUserAgent, RemoteWindowUnlockRequestPayload, RemoteWindowUnlockResponsePayload, RemoteWindowPipSurface } from '../../lib/types';
 import { useRemoteWindowHostUnlock } from './RemoteWindowHostUnlockCard';
 import type { RemoteWindowControlMessage } from '../../lib/remote-window-message-runtime';
 import { ZtermDialog } from './ZtermDialog';
 import { RemoteWindowEncoderEvictDialog } from './RemoteWindowEncoderEvictDialog';
 import type { DecodedFrameCommit, RemoteWindowMediaActivitySample, RemoteWindowPlaybackBinding, RemoteWindowReceiverStartupTelemetry } from '../../lib/remote-window-receiver-runtime';
 import { resetRemoteWindowDualStreamSwitch, type RemoteWindowDualStreamState } from '../../lib/remote-window-dual-stream-runtime';
-import {
-  applyRemoteWindowFirstDecodedFrame, applyRemoteWindowTargetCatalog, beginRemoteWindowTargetEnumeration,
-  createRemoteWindowAtlasViewTracker,
-  enterRemoteWindowFullscreen, initialRemoteWindowOverlayState, projectRemoteWindowOverlayStreamView,
-  selectRemoteWindowTarget, shrinkRemoteWindowOverlay, type RemoteWindowStreamHandoffState, type RemoteWindowOverlayState,
-} from '../../lib/remote-window-overlay-runtime';
-import {
-  formatRemoteWindowCaptureSummary,
-  mapRemoteWindowBitrateTierToQualityPreset,
-  readRemoteWindowResolutionScale, writeRemoteWindowResolutionScale, readRemoteWindowBitrateTier,
-  writeRemoteWindowBitrateTier, readRemoteWindowVideoCodec, writeRemoteWindowVideoCodec,
-  type RemoteWindowResolutionScale, type RemoteWindowBitrateTier, type RemoteWindowVideoStatsSample, type RemoteWindowVideoCodecPreference,
-} from '../../lib/remote-window-video-quality';
+import { applyRemoteWindowFirstDecodedFrame, applyRemoteWindowTargetCatalog, beginRemoteWindowTargetEnumeration, createRemoteWindowAtlasViewTracker, enterRemoteWindowFullscreen, initialRemoteWindowOverlayState, projectRemoteWindowOverlayStreamView, selectRemoteWindowTarget, shrinkRemoteWindowOverlay, type RemoteWindowStreamHandoffState, type RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
+import { formatRemoteWindowCaptureSummary, mapRemoteWindowBitrateTierToQualityPreset, readRemoteWindowResolutionScale, writeRemoteWindowResolutionScale, readRemoteWindowBitrateTier, writeRemoteWindowBitrateTier, readRemoteWindowVideoCodec, writeRemoteWindowVideoCodec, type RemoteWindowResolutionScale, type RemoteWindowBitrateTier, type RemoteWindowVideoStatsSample, type RemoteWindowVideoCodecPreference } from '../../lib/remote-window-video-quality';
 import type { RemoteWindowTouchInputDebugEvent } from '../../lib/remote-window-touch-action-runtime';
 import { useRemoteWindowOverlayInput } from './useRemoteWindowOverlayInput';
-import {
-  REMOTE_WINDOW_FLOATING_BOTTOM_BASE_PX,
-  type RemoteWindowInputMode,
-} from './remote-window-overlay-constants';
-import {
-  readRemoteWindowInputMode,
-  readRemoteWindowTouchScrollFraction,
-  readRemoteWindowTouchScrollInverted,
-  writeRemoteWindowInputMode,
-  type RemoteWindowTouchScrollFraction,
-} from './remote-window-overlay-storage';
+import { REMOTE_WINDOW_FLOATING_BOTTOM_BASE_PX, type RemoteWindowInputMode } from './remote-window-overlay-constants';
+import { readRemoteWindowInputMode, readRemoteWindowTouchScrollFraction, readRemoteWindowTouchScrollInverted, writeRemoteWindowInputMode, type RemoteWindowTouchScrollFraction } from './remote-window-overlay-storage';
 import { RemoteWindowDesktopCandidatePill, useRemoteWindowDesktopCandidate } from './RemoteWindowDesktopCandidateLayer';
 import { useRemoteWindowFrozenFrame } from './useRemoteWindowFrozenFrame';
 import {
