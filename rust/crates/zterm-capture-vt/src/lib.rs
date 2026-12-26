@@ -33,7 +33,7 @@ pub enum VideoCodec {
     Hevc,
 }
 
-pub type AudioPcmCallback = Arc<dyn Fn(&[i16], u32) + Send + Sync>;
+pub type HostAudioF32Callback = Arc<dyn Fn(&[f32], u32, u16) + Send + Sync>;
 
 #[derive(Clone)]
 pub struct CaptureConfig {
@@ -52,9 +52,7 @@ pub struct CaptureConfig {
     pub crop_h: f64,
     pub shows_cursor: bool,
     pub game_mode: bool,
-    pub audio_enabled: bool,
     pub is_lan_direct: bool,
-    pub on_audio: Option<AudioPcmCallback>,
 }
 
 impl std::fmt::Debug for CaptureConfig {
@@ -87,9 +85,7 @@ impl Default for CaptureConfig {
             crop_h: 0.0,
             shows_cursor: false,
             game_mode: false,
-            audio_enabled: false,
             is_lan_direct: true,
-            on_audio: None,
         }
     }
 }
@@ -638,7 +634,7 @@ type NaluCb = extern "C" fn(*mut c_void, *const u8, usize, i64, bool, u32, u32);
 #[cfg(target_os = "macos")]
 type ErrCb = extern "C" fn(*mut c_void, *const c_char, bool);
 #[cfg(target_os = "macos")]
-type AudioCb = extern "C" fn(*mut c_void, *const i16, usize, u32);
+type HostAudioF32Cb = extern "C" fn(*mut c_void, *const f32, usize, u32, u16);
 
 // Linux x11grab uses root-window coordinates. Enable app-window capture once
 // the Linux adapter can isolate the selected drawable from the desktop.
@@ -647,12 +643,15 @@ pub const APP_WINDOW_CAPTURE_AVAILABLE: bool = !cfg!(target_os = "linux");
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
-pub use linux::{ensure_live_x11_display, try_reclaim_stale_x11_slot, CaptureVtSession};
+pub use linux::{
+    ensure_live_x11_display, try_reclaim_stale_x11_slot, CaptureVtSession,
+    HostAudioCaptureSession,
+};
 
 #[cfg(target_os = "windows")]
 mod windows;
 #[cfg(target_os = "windows")]
-pub use windows::CaptureVtSession;
+pub use windows::{CaptureVtSession, HostAudioCaptureSession};
 
 pub fn fit_canvas(budget: (u32, u32), w: f64, h: f64) -> (u32, u32) {
     if !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0) {
@@ -733,12 +732,13 @@ extern "C" {
         crop_w: f64,
         crop_h: f64,
         shows_cursor: bool,
-        on_audio: Option<AudioCb>,
-        audio_enabled: bool,
         atlas: *const u32,
         tile_count: u32,
         is_lan_direct: bool,
     ) -> *mut c_void;
+
+    fn zterm_vt_audio_start(ctx: *mut c_void, on_audio: HostAudioF32Cb) -> *mut c_void;
+    fn zterm_vt_audio_stop(handle: *mut c_void);
 
     fn zterm_vt_update(
         handle: *mut c_void,
@@ -751,8 +751,6 @@ extern "C" {
     fn zterm_vt_update_sampling_scale(handle: *mut c_void, scale_pct: u32);
     fn zterm_vt_set_game_mode(handle: *mut c_void, game_mode: bool);
     fn zterm_vt_set_lan_direct(handle: *mut c_void, is_lan_direct: bool);
-
-    fn zterm_vt_set_audio_capture_enabled(handle: *mut c_void, enabled: bool);
 
     fn zterm_vt_force_keyframe(handle: *mut c_void);
     fn zterm_vt_request_recovery_keyframe(handle: *mut c_void, recovery_bitrate_bps: u32);
@@ -899,20 +897,61 @@ struct CallbackState {
     subscribers: Arc<Mutex<Vec<Arc<LatestFrameSlot>>>>,
     last_keyframe: Mutex<Option<EncodedFrame>>,
     last_error: Mutex<Option<String>>,
-    on_audio: Option<AudioPcmCallback>,
     last_encoded_frame_ms: AtomicU64,
     pending_keyframe_since_ms: AtomicU64,
     source_stopped: AtomicBool,
 }
 
-extern "C" fn on_audio_trampoline(ctx: *mut c_void, ptr: *const i16, len: usize, sample_rate: u32) {
-    if ctx.is_null() || ptr.is_null() || len == 0 {
+struct HostAudioCallbackState {
+    on_audio: HostAudioF32Callback,
+}
+
+extern "C" fn on_host_audio_f32_trampoline(
+    ctx: *mut c_void,
+    ptr: *const f32,
+    sample_count: usize,
+    sample_rate: u32,
+    channels: u16,
+) {
+    if ctx.is_null() || ptr.is_null() || sample_count == 0 {
         return;
     }
-    let state = unsafe { &*(ctx as *const CallbackState) };
-    if let Some(cb) = &state.on_audio {
-        let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
-        cb(slice, sample_rate);
+    let state = unsafe { &*(ctx as *const HostAudioCallbackState) };
+    let slice = unsafe { std::slice::from_raw_parts(ptr, sample_count) };
+    (state.on_audio)(slice, sample_rate, channels);
+}
+
+pub struct HostAudioCaptureSession {
+    handle: *mut c_void,
+    _state: Box<HostAudioCallbackState>,
+}
+
+unsafe impl Send for HostAudioCaptureSession {}
+unsafe impl Sync for HostAudioCaptureSession {}
+
+impl HostAudioCaptureSession {
+    pub fn start(on_audio: HostAudioF32Callback) -> anyhow::Result<Self> {
+        let state = Box::new(HostAudioCallbackState { on_audio });
+        let ctx_ptr = (&*state as *const HostAudioCallbackState) as *mut c_void;
+        let handle = unsafe { zterm_vt_audio_start(ctx_ptr, on_host_audio_f32_trampoline) };
+        if handle.is_null() {
+            anyhow::bail!("zterm_vt_audio_start returned null handle");
+        }
+        Ok(Self {
+            handle,
+            _state: state,
+        })
+    }
+}
+
+impl Drop for HostAudioCaptureSession {
+    fn drop(&mut self) {
+        if !self.handle.is_null() {
+            unsafe {
+                zterm_vt_audio_stop(self.handle);
+            }
+            self.handle = std::ptr::null_mut();
+        }
     }
 }
 
@@ -1004,7 +1043,6 @@ mod frame_buf_ffi_tests {
             subscribers: Arc::new(Mutex::new(vec![Arc::clone(&slot1), Arc::clone(&slot2)])),
             last_keyframe: Mutex::new(None),
             last_error: Mutex::new(None),
-            on_audio: None,
             last_encoded_frame_ms: AtomicU64::new(0),
             pending_keyframe_since_ms: AtomicU64::new(0),
             source_stopped: AtomicBool::new(false),
@@ -1182,14 +1220,12 @@ impl CaptureVtSession {
         tiles: &[[u32; 6]],
     ) -> anyhow::Result<(Self, Arc<LatestFrameSlot>)> {
         let slot = LatestFrameSlot::new();
-        let has_audio = cfg.on_audio.is_some();
         let subscribers = Arc::new(Mutex::new(Vec::new()));
         let state = Box::new(CallbackState {
             slot: Arc::clone(&slot),
             subscribers,
             last_keyframe: Mutex::new(None),
             last_error: Mutex::new(None),
-            on_audio: cfg.on_audio.clone(),
             last_encoded_frame_ms: AtomicU64::new(0),
             pending_keyframe_since_ms: AtomicU64::new(0),
             source_stopped: AtomicBool::new(false),
@@ -1214,8 +1250,6 @@ impl CaptureVtSession {
                 cfg.crop_w,
                 cfg.crop_h,
                 cfg.shows_cursor,
-                if has_audio { Some(on_audio_trampoline) } else { None },
-                cfg.audio_enabled && has_audio,
                 tiles.as_ptr().cast(),
                 tiles.len() as u32,
                 cfg.is_lan_direct,
@@ -1504,12 +1538,6 @@ impl CaptureVtSession {
         }
     }
 
-    pub fn set_audio_capture_enabled(&self, enabled: bool) {
-        unsafe {
-            zterm_vt_set_audio_capture_enabled(self.handle, enabled);
-        }
-    }
-
     pub fn refresh_capture_region(&self) {
         unsafe {
             zterm_vt_refresh_capture(self.handle);
@@ -1633,7 +1661,6 @@ fn stopped_secondary_invalidates_cached_idr_and_late_frames() {
         subscribers: Arc::new(Mutex::new(vec![Arc::clone(&subscriber)])),
         last_keyframe: Mutex::new(None),
         last_error: Mutex::new(None),
-        on_audio: None,
         last_encoded_frame_ms: AtomicU64::new(0),
         pending_keyframe_since_ms: AtomicU64::new(0),
         source_stopped: AtomicBool::new(false),
@@ -1668,7 +1695,6 @@ fn non_terminal_error_does_not_mark_source_stopped() {
         subscribers: Arc::new(Mutex::new(Vec::new())),
         last_keyframe: Mutex::new(None),
         last_error: Mutex::new(None),
-        on_audio: None,
         last_encoded_frame_ms: AtomicU64::new(0),
         pending_keyframe_since_ms: AtomicU64::new(0),
         source_stopped: AtomicBool::new(false),
@@ -1691,7 +1717,6 @@ fn nalu_delivery_clears_wedged_pending_keyframe_timestamp() {
         subscribers: Arc::new(Mutex::new(vec![Arc::clone(&subscriber)])),
         last_keyframe: Mutex::new(None),
         last_error: Mutex::new(None),
-        on_audio: None,
         last_encoded_frame_ms: AtomicU64::new(0),
         pending_keyframe_since_ms: AtomicU64::new(now_ms.saturating_sub(6_000)),
         source_stopped: AtomicBool::new(false),
@@ -1759,6 +1784,7 @@ pub use macos::{
     cu_capture_screenshot_json, cu_dismiss_approval, cu_human_idle_seconds, cu_prompt_approval,
     cu_set_control_banner, cu_start_human_activity_monitor, run_macos_main_loop,
     set_local_audio_muted, set_privacy_screen_active, stop_macos_main_loop, CaptureVtSession,
+    HostAudioCaptureSession,
 };
 
 #[cfg(not(target_os = "macos"))]
@@ -2100,9 +2126,7 @@ mod tests {
             crop_h: 0.0,
             shows_cursor: false,
             game_mode: false,
-            audio_enabled: false,
             is_lan_direct: true,
-            on_audio: None,
         })
         .unwrap();
 

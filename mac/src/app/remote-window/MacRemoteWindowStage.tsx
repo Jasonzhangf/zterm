@@ -639,6 +639,7 @@ const [snapshot, setSnapshot] = useState<MacRemoteWindowSessionSnapshot>({
     fullscreenAppNames: [],
     streamId: null,
     mediaStream: null,
+    audioTrack: null,
     qualityPreset: 'balanced',
     resolutionMode: 'native',
     maxFrameRateFps: 60,
@@ -690,6 +691,7 @@ const flashClipboardFeedback = (msg: string, ms = 2500) => {
     setClipboardFeedback(msg);
     window.setTimeout(() => setClipboardFeedback(''), ms);
   };
+const remoteAudioElRef = useRef<HTMLAudioElement | null>(null);
 const {
     autoRemoteAudio,
     setAutoRemoteAudio,
@@ -699,7 +701,8 @@ const {
     open,
     streaming: snapshot.phase === 'streaming',
     transport,
-    clientRef,
+    audioTrack: snapshot.audioTrack ?? null,
+    audioElRef: remoteAudioElRef,
     autoVirtualMic,
     micSnapshot,
     micRef,
@@ -3669,6 +3672,13 @@ if ((!open)) return null;
                 onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
                 onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
                 style={macAtlasHolding ? { ...stageViewport.uncroppedVideoStyle, opacity: 0 } : stageViewport.uncroppedVideoStyle}
+              />
+              <audio
+                ref={remoteAudioElRef}
+                autoPlay
+                playsInline
+                data-testid="mac-remote-audio-element"
+                style={{ display: 'none' }}
               />
               {macAtlasHolding ? (
                 <canvas

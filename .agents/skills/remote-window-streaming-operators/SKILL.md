@@ -76,3 +76,13 @@ description: 跨平台远程窗口串流唯一算子契约（@zterm/shared + zte
 3. Pacer 下限与休眠粒度：`RELAY_PACER_FLOOR_BPS = 650_000`、`WAN_DIRECT_PACER_FLOOR_BPS = 1_000_000`、`WAN_DIRECT_PACER_MAX_BURST_BYTES = 32_000`、`MIN_PACER_SLEEP_MS = 3`（`rust/crates/zterm-webrtc/src/pacer.rs`），严禁抬高 Relay 下限压爆低码率手机流或对 `< 3 ms` 缺口逐包休眠。
 4. 零丢包爬升节奏：`QOS_ADAPTIVE_CEILING_PROBE_RULES`（`rust/crates/zterm-webrtc/src/qos_policy.rs`）保持保守起步（WAN 4 Mbps / Relay 1.5 Mbps）与温和探测（WAN `clean_ticks_required = 6` / `+12%`，Relay `8` / `+10%`），严禁锁死在 20–30 tick（+5%）。
 5. ICE 释放延迟：`PublicP2p` 与 `TailscaleHost` 均 `0 ms` 即时释放（`PUBLIC_P2P_PRIORITY > TAILSCALE_HOST_PRIORITY`），`Relay` `900 ms`（`rust/crates/zterm-webrtc/src/ice.rs`），严禁拖延到 800 ms / 1400 ms。
+
+## Host→Client 音频架构契约（WebRTC RTP Opus + `HostAudioHub`，2026-12-25）
+
+完整决策见 `android/docs/decisions/2026-12-25-host-audio-opus-rtp-truth.md`：
+
+1. **标准 RTP Opus 音轨**：服务端通过 `TrackLocalStaticSample` 发送 `audio/opus`（`48 kHz`、立体声 `2 ch`、PT `111`、`minptime=10;useinbandfec=1;stereo=1;sprop-stereo=1`），与视频轨共享 `stream_id = "zterm-remote-window"` 开启原生 RTCP SR Lip-Sync；静态链接 `opus2`（`static` + `bundled`），零运行时 `libopus.dylib` 依赖。
+2. **表驱动档位策略（`zterm-network::audio_policy`）**：`AUDIO_OPUS_PROFILE_RULES` 按 `(NetworkPathClass, game_mode, high_loss)` 唯一命中：`LanLowDelay`（`10 ms` / `128 kbps` / `RestrictedLowDelay`）、`WanFec`（`20 ms` / `96 kbps` / In-Band FEC）、`RelayFec`（`20 ms` / `64 kbps` / FEC + DTX），RTCP `fraction_lost` 经 `AUDIO_LOSS_HYSTERESIS_RULES`（`>= 5%` 升档，`< 2%` 恢复）驱动。
+3. **单写者 `HostAudioHub`（与视频解耦）**：`HostAudioCaptureSession` 独立于 `CaptureVtSession`，按订阅数 `0->1` / `1->0` 懒启停（macOS 独立 48 kHz 立体声 `SCStream` `queueDepth = 2` + `excludesCurrentProcessAudio = true`；Windows 事件驱动 20 ms WASAPI Process Loopback 原生 48 kHz 立体声 Float32 直通，静音帧显式补零保连续时钟；Linux 显式 `HOST_AUDIO_UNSUPPORTED_ON_LINUX`）。同档位仅编码一次并零拷贝扇出。
+4. **物理清理与 `ZVM1` 边界**：严禁恢复 WebSocket Base64 `remote-audio-data` 回退、`ZAU1` 下行 PCM 或 JS `AudioBufferSourceNode` 调度；`zterm-audio` DataChannel 仅保留给上行虚拟麦克风 `ZVM1`（保持 Android WebView 蓝牙媒体声道为 A2DP）。远端 SDP Answer 未接受 `m=audio` 时 Fail-Closed 静音。
+5. **客户端播放与观测**：客户端通过独立 `<audio autoPlay playsInline>`（`bindRemoteAudioElement`）播放音频轨，`<video>` 保持 `muted` 防首帧 autoplay 拦截；`createReceiverPlayoutController` 同步给音视频 receiver 应用预设 `playoutDelayHint`（动态卡顿膨胀仅作用视频）；Network HUD 通过 `formatRemoteAudioStatsSummary` 展示 `opus / kbps / NetEq ms / 丢包 %`。

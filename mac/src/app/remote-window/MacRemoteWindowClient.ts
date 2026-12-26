@@ -52,12 +52,14 @@ import {
   enabledRemoteWindowStreamOperations,
   evaluateFrameDispatchTable,
   extractWebRtcStatsSnapshot,
+  formatRemoteAudioStatsSummary,
   resolveActiveWebRtcCandidatePair,
-  attachRemoteAudioBinaryChannel,
+  isVirtualMicAudioDataChannel,
   readAutoRemoteAudioEnabled,
   resolveWebRtcDataChannelRole,
   sendReceiverMediaControl,
   sendVirtualMicBinaryFrame,
+  type RemoteAudioRtpSummary,
   sumReceiverInboundCounters,
   projectNetworkRouteView,
   selectBestRouteCandidate,
@@ -280,6 +282,7 @@ export interface MacRemoteWindowNetStats {
   statusLabel?: string;
   diagnosis?: string;
   decoderStalled?: boolean;
+  audio?: RemoteAudioRtpSummary | null;
 }
 export interface MacConnectionHistoryEntry {
   atMs: number;
@@ -324,6 +327,7 @@ export interface MacRemoteWindowSessionSnapshot {
   fullscreenAppNames: string[];
   streamId: string | null;
   mediaStream: MediaStream | null;
+  audioTrack?: MediaStreamTrack | null;
   qualityPreset: RemoteWindowQualityPreset;
   resolutionMode: RemoteWindowResolutionMode;
   maxFrameRateFps: MacRemoteWindowFpsOption;
@@ -444,8 +448,7 @@ export class MacRemoteWindowClient {
   private inputChannel: RTCDataChannel | null = null;
   private fastInputChannel: RTCDataChannel | null = null;
   private audioChannel: RTCDataChannel | null = null;
-  private detachAudioChannel: (() => void) | null = null;
-  private audioBinaryHandler: ((frame: ArrayBuffer | Uint8Array) => void) | null = null;
+  private lastAudioStats: { atMs: number; bytesRecv: number } | null = null;
   private pendingRemoteIceCandidates: RTCIceCandidateInit[] = [];
   private listeners = new Set<(snap: MacRemoteWindowSessionSnapshot) => void>();
   private inputSeq = 1;
@@ -534,6 +537,7 @@ if ((!streamId || !activeTarget)) return undefined;
       fullscreenAppNames: readFullscreenAppNames(),
       streamId: null,
       mediaStream: null,
+      audioTrack: null,
       qualityPreset: saved.qualityPreset ?? 'balanced',
       resolutionMode: saved.resolutionMode ?? 'native',
       maxFrameRateFps: saved.maxFrameRateFps ?? 60,
@@ -699,7 +703,7 @@ if ((this.snapshot.mediaStream && !this.userStopped)) {
   this.setSnapshot({ reconnecting: true, occupied: false, error: '', encoderConflict: null });
   return;
 }
-this.setSnapshot({ phase, reconnecting: false, streamId: null, mediaStream: null, occupied: false, error: '', encoderConflict: null });
+this.setSnapshot({ phase, reconnecting: false, streamId: null, mediaStream: null, audioTrack: null, occupied: false, error: '', encoderConflict: null });
 }
 
   private gamepadListenersBound = false;
@@ -792,16 +796,13 @@ if ((direct && direct.trim())) return direct.trim();
 }
 }
 
-  public setAudioBinaryHandler(handler: ((frame: ArrayBuffer | Uint8Array) => void) | null) {
-    this.audioBinaryHandler = handler;
-  }
-
   public sendVirtualMicPcm(pcm16: Int16Array, sampleRate: number): boolean {
     return sendVirtualMicBinaryFrame(this.audioChannel, pcm16, sampleRate);
   }
 
   private closePeerTransport() {
     this.iceTrickle?.clear();
+    this.lastAudioStats = null;
     this.iceTrickle = null;
     this.peerLifecycle?.dispose();
     this.peerLifecycle = null;
@@ -810,7 +811,6 @@ if ((direct && direct.trim())) return direct.trim();
     this.pendingRemoteIceCandidates = [];
     if ((this.inputChannel)) { try { this.inputChannel.close(); } catch { /* ignore */ } this.inputChannel = null; }
     if ((this.fastInputChannel)) { try { this.fastInputChannel.close(); } catch { /* ignore */ } this.fastInputChannel = null; }
-    if ((this.detachAudioChannel)) { this.detachAudioChannel(); this.detachAudioChannel = null; }
     if ((this.audioChannel)) { try { this.audioChannel.close(); } catch { /* ignore */ } this.audioChannel = null; }
     if ((this.pc)) { try { this.pc.close(); } catch { /* ignore */ } this.pc = null; }
   }
@@ -1564,6 +1564,26 @@ try {
         tick.mediaStalled,
         extracted.fps,
       );
+      const nowMs = Date.now();
+      const prevAudio = this.lastAudioStats;
+      const audioDtSec = prevAudio ? Math.max(0.05, (nowMs - prevAudio.atMs) / 1000) : 0;
+      const audioBitrateKbps = prevAudio && extracted.audioBytesRecv >= prevAudio.bytesRecv
+        ? ((extracted.audioBytesRecv - prevAudio.bytesRecv) * 8) / audioDtSec / 1000
+        : null;
+      this.lastAudioStats = extracted.audioPacketsRecv > 0
+        ? { atMs: nowMs, bytesRecv: extracted.audioBytesRecv }
+        : null;
+      const audio: RemoteAudioRtpSummary | null = extracted.audioPacketsRecv > 0
+        ? {
+          codec: extracted.audioCodec,
+          bitrateKbps: audioBitrateKbps,
+          jitterMs: extracted.audioJitterMs,
+          jitterBufferDelayMs: extracted.audioJitterBufferDelayMs,
+          packetsLost: extracted.audioPacketsLost,
+          packetsReceived: extracted.audioPacketsRecv,
+          concealedRatio: extracted.audioConcealedRatio,
+        }
+        : null;
       const snapshotStats = {
         downlinkBps,
         uplinkBps,
@@ -1583,6 +1603,7 @@ try {
         statusLabel: this.telemetryState.lastStatusLabel,
         diagnosis: this.telemetryState.lastDiagnosis,
         decoderStalled: tick.mediaStalled,
+        audio,
       };
       macDiagnosticsStore.recordStats(snapshotStats, {
         routePolicy: this.snapshot.routePolicy,
@@ -1902,13 +1923,13 @@ if ((confirmCleanup && this.stopRequest)) return undefined;
     phase: this.snapshot.targets.length > 0 ? 'idle' : this.snapshot.phase,
     streamId: null,
     mediaStream: null,
+    audioTrack: null,
     encoderConflict: null,
   });
 }
 }
   dispose() {
     this.inputPacketLane.dispose();
-    this.audioBinaryHandler = null;
     this.unsubscribeConnection?.();
     this.unsubscribeConnection = null;
     this.stopStream(false);
@@ -2253,19 +2274,10 @@ this.scheduleSilentRecovery(copy.reason);
           });
           this.peerLifecycle = peerLifecycle;
           pc.ondatachannel = (ev) => {
-            const detachAudio = attachRemoteAudioBinaryChannel(
-              ev.channel,
-              (frame) => {
-                                if ((readAutoRemoteAudioEnabled())) this.audioBinaryHandler?.(frame);
-              },
-              () => this.pc === pc && this.audioChannel === ev.channel,
-            );
-if ((detachAudio)) {
-  this.detachAudioChannel?.();
-  this.audioChannel = ev.channel;
-  this.detachAudioChannel = detachAudio;
-  return;
-}
+            if (isVirtualMicAudioDataChannel(ev.channel)) {
+              this.audioChannel = ev.channel;
+              return;
+            }
 {
   const role = resolveWebRtcDataChannelRole(ev.channel.label);
     if ((!role)) return undefined;
@@ -2307,6 +2319,10 @@ if (((!isActivePeer && !isStandbyPeer) || this.snapshot.streamId !== streamId)) 
   iceTrickle.clear();
   this.sourceUnavailableRetries = 0;
   this.playout.applyToReceiver(ev.receiver);
+  if (ev.track?.kind === 'audio') {
+    this.setSnapshot({ audioTrack: ev.track });
+    return undefined;
+  }
   const stream = ev.streams[0] ?? new MediaStream([ev.track]);
   const pathLabel = this.lastPathLabel || (deriveIceTransportPolicy(this.routeMemory) === 'relay' ? 'Relay TURN' : 'WebRTC Direct');
   this.dispatchRouteEvent({ type: 'ICE_CONNECTED', path: { kind: classifyPathKindFromLabel(pathLabel), label: pathLabel } });

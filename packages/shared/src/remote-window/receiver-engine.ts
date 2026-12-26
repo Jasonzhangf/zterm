@@ -320,7 +320,10 @@ export function createReceiverPlayoutController(options: {
     cleanStreakTicks = 0;
   };
   const reapply = () => {
-    for (const receiver of options.getReceivers() ?? []) if (((receiver as PlayoutReceiverLike | null)?.track?.kind === 'video')) applyToReceiver(receiver);
+    for (const receiver of options.getReceivers() ?? []) {
+      const kind = (receiver as PlayoutReceiverLike | null)?.track?.kind;
+      if (kind === 'video' || kind === 'audio') applyToReceiver(receiver);
+    }
   };
   return {
     get pathKind() {
@@ -428,32 +431,13 @@ try {
 }
 
 /**
- * Attaches a binary listener to the `"zterm-audio"` DataChannel.
- * Returns a detach callback when attached, or `null` if the channel is not `"zterm-audio"`.
+ * Identifies the `"zterm-audio"` DataChannel reserved exclusively for upstream
+ * virtual mic (`"ZVM1"`) binary frames.
  */
-export function attachRemoteAudioBinaryChannel(
+export function isVirtualMicAudioDataChannel(
   channel: AudioDataChannelLike | null | undefined,
-  onBinaryFrame: (frame: ArrayBuffer | Uint8Array) => void,
-  isCurrent: () => boolean = () => true,
-): (() => void) | null {
-if ((!channel || channel.label !== REMOTE_AUDIO_DATA_CHANNEL_LABEL)) return null;
-channel.binaryType = 'arraybuffer';
-let disposed = false;
-const handleMessage = (ev: { readonly data: unknown }) => {
-if ((disposed || !isCurrent())) return undefined;
-const { data } = ev;
-if ((data instanceof ArrayBuffer || data instanceof Uint8Array)) {
-onBinaryFrame(data);
-return;
-}
-if ((typeof Blob !== 'undefined' && data instanceof Blob)) void data.arrayBuffer().then((buf) => {
-        if ((!disposed && isCurrent())) onBinaryFrame(buf);
-  }).catch(() => {});
-return undefined;
-};
-channel.onmessage = handleMessage;
-return () => {
-    disposed = true;
-        if ((channel.onmessage === handleMessage)) channel.onmessage = null;
-  };
+): boolean {
+  if (!channel || channel.label !== REMOTE_AUDIO_DATA_CHANNEL_LABEL) return false;
+  channel.binaryType = 'arraybuffer';
+  return true;
 }

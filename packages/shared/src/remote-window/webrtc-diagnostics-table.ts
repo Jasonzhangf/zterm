@@ -63,10 +63,19 @@ export interface ExtractedWebRtcStatsSnapshot {
   fps: number | null;
   width: number;
   height: number;
+  audioBytesRecv: number;
+  audioPacketsLost: number;
+  audioPacketsRecv: number;
+  audioJitterMs: number | null;
+  audioJitterBufferDelayMs: number | null;
+  audioConcealedRatio: number | null;
+  audioCodec: string | null;
   selectedCandidatePairId: string | null;
   readonly candidatePairs: Map<string, ExtractedCandidatePairStat>;
   readonly candidates: Map<string, ExtractedCandidateStat>;
   readonly inboundVideoReports: Array<Record<string, unknown>>;
+  readonly inboundAudioReports: Array<Record<string, unknown>>;
+  readonly codecs: Map<string, string>;
 }
 
 type StatsReportMutator = (acc: ExtractedWebRtcStatsSnapshot, report: Record<string, unknown>) => void;
@@ -99,6 +108,40 @@ export const WEBRTC_STATS_REPORT_EXTRACT_TABLE: readonly WebRtcStatsExtractRule[
       ((fw !== undefined) ? (() => { acc.width = fw; })() : undefined);
       const fh = finiteNum(r.frameHeight);
       ((fh !== undefined) ? (() => { acc.height = fh; })() : undefined);
+    },
+  },
+  {
+    id: 'inbound-audio-rtp',
+    matches: (r) => r.type === 'inbound-rtp' && r.kind === 'audio',
+    apply: (acc, r) => {
+      acc.inboundAudioReports.push(r);
+      acc.audioBytesRecv += Number(r.bytesReceived ?? 0);
+      acc.audioPacketsLost += Number(r.packetsLost ?? 0);
+      acc.audioPacketsRecv += Number(r.packetsReceived ?? 0);
+      const jitter = finiteNum(r.jitter);
+      acc.audioJitterMs = jitter !== undefined ? jitter * 1000 : acc.audioJitterMs;
+      const jbDelay = finiteNum(r.jitterBufferDelay);
+      const jbEmitted = finiteNum(r.jitterBufferEmittedCount);
+      acc.audioJitterBufferDelayMs = (jbDelay !== undefined && jbEmitted !== undefined && jbEmitted > 0)
+        ? (jbDelay / jbEmitted) * 1000
+        : acc.audioJitterBufferDelayMs;
+      const concealed = finiteNum(r.concealedSamples);
+      const totalSamples = finiteNum(r.totalSamplesReceived);
+      acc.audioConcealedRatio = (concealed !== undefined && totalSamples !== undefined && totalSamples > 0)
+        ? concealed / totalSamples
+        : acc.audioConcealedRatio;
+      const mime = typeof r.codecId === 'string' ? acc.codecs.get(r.codecId) : undefined;
+      acc.audioCodec = mime ?? acc.audioCodec;
+    },
+  },
+  {
+    id: 'codec',
+    matches: (r) => r.type === 'codec' && typeof r.id === 'string' && typeof r.mimeType === 'string',
+    apply: (acc, r) => {
+      const id = String(r.id);
+      const mime = String(r.mimeType);
+      acc.codecs.set(id, mime);
+      acc.audioCodec = acc.inboundAudioReports.some((a) => a.codecId === id) ? mime : acc.audioCodec;
     },
   },
   {
@@ -169,10 +212,19 @@ export function extractWebRtcStatsSnapshot(
     fps: null,
     width: 0,
     height: 0,
+    audioBytesRecv: 0,
+    audioPacketsLost: 0,
+    audioPacketsRecv: 0,
+    audioJitterMs: null,
+    audioJitterBufferDelayMs: null,
+    audioConcealedRatio: null,
+    audioCodec: null,
     selectedCandidatePairId: null,
     candidatePairs: new Map(),
     candidates: new Map(),
     inboundVideoReports: [],
+    inboundAudioReports: [],
+    codecs: new Map(),
   };
   stats.forEach((report) => {
     const rule = WEBRTC_STATS_REPORT_EXTRACT_TABLE.find((entry) => entry.matches(report));

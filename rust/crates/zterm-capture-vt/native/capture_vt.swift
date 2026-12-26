@@ -27,11 +27,12 @@ public typealias ZtermVtErrorCallback = @convention(c) (
     Bool
 ) -> Void
 
-public typealias ZtermVtAudioCallback = @convention(c) (
+public typealias ZtermVtHostAudioF32Callback = @convention(c) (
     UnsafeMutableRawPointer?,
-    UnsafePointer<Int16>?,
+    UnsafePointer<Float32>?,
     Int,
-    UInt32
+    UInt32,
+    UInt16
 ) -> Void
 
 private let annexBStartCode: [UInt8] = [0, 0, 0, 1]
@@ -218,7 +219,6 @@ private struct SingleStreamConfigKey: Equatable {
     let fps: UInt32
     let showsCursor: Bool
     let gameMode: Bool
-    let capturesAudio: Bool
     let sourceRect: CGRect
     let bindingMode: UInt32
     let switchEpoch: UInt64
@@ -742,7 +742,6 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         let height: Int
         let rate: UInt32
         let showsCursor: Bool
-        let includeAudio: Bool
     }
     private var atlasQuality = [UInt32: AtlasQuality]()
     private var lastAppliedTileConfigs = [UInt32: AppliedTileConfig]()
@@ -764,11 +763,10 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         }
         return CIContext(options: opts)
     }()
-    // Only sampleQueue touches the latest frames, render count, audio scratch, and the coalescing timer.
+    // Only sampleQueue touches the latest frames, render count, and the coalescing timer.
     private var frames = [Int: CVPixelBuffer]()
     private var frameSeq = [Int: UInt64]()
     private var lastSingleFrame: CVPixelBuffer?
-    private var audioPcmScratch = [Int16]()
     // Raw frames remain available for instant promotion, even for a quiet
     // window. Only a new sample invalidates its materialized small preview.
     private var previews = [Int: (divisor: UInt32, seq: UInt64, image: CIImage)]()
@@ -787,7 +785,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         if pending { startup.leave() }
     }
 
-    private func tileConfig(_ tile: AtlasTile, binding: WindowCaptureBinding?, includeAudio: Bool = false) -> SCStreamConfiguration {
+    private func tileConfig(_ tile: AtlasTile, binding: WindowCaptureBinding?) -> SCStreamConfiguration {
         let cfg = SCStreamConfiguration()
         cfg.width = Int(tile.rect.width)
         cfg.height = Int(tile.rect.height)
@@ -812,14 +810,6 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         }
         let rate = min(fps, atlasQuality[tile.windowID]?.maximumFPS ?? fps)
         cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(max(rate, 1)))
-        if includeAudio {
-            if #available(macOS 13.0, *) {
-                cfg.capturesAudio = true
-                cfg.sampleRate = 24000
-                cfg.channelCount = 1
-                cfg.excludesCurrentProcessAudio = true
-            }
-        }
         return cfg
     }
 
@@ -923,18 +913,13 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                 let binding = resolveWindowCaptureBinding(window: window, displays: content.displays)
                 let modeLabel = binding.mode == ZtermDisplayIncludingWindow ? "display-including" : "desktop-independent"
                 fputs("[zterm-capture-vt] atlas tile pid=\(tile.pid) win=\(tile.windowID) filter=\(modeLabel) srcRect=\(binding.sourceRect)\n", stderr)
-                let wantAudio = index == 0 && audioCaptureEnabled && onAudio != nil
-                let source = SCStream(filter: binding.filter, configuration: tileConfig(tile, binding: binding, includeAudio: wantAudio), delegate: self)
+                let source = SCStream(filter: binding.filter, configuration: tileConfig(tile, binding: binding), delegate: self)
                 try source.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
-                if wantAudio {
-                    try? source.addStreamOutput(self, type: .audio, sampleHandlerQueue: sampleQueue)
-                }
-                prepared.append((tile, binding, source, wantAudio))
+                prepared.append((tile, binding, source, false))
             }
             lock.lock()
             if stopped { lock.unlock(); return }
             for item in prepared {
-                if item.wantAudio { audioOutputAttached = true }
                 tileBindings[item.tile.windowID] = item.binding
                 sources.append(item.source)
             }
@@ -1111,7 +1096,6 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     let ctx: UnsafeMutableRawPointer?
     let onNalu: ZtermVtNaluCallback
     let onError: ZtermVtErrorCallback?
-    var onAudio: ZtermVtAudioCallback?
     let sampleQueue = DispatchQueue(label: "com.zterm.capture-vt.samples", qos: .userInteractive)
     let startup = DispatchGroup()
     let lock = NSLock()
@@ -1136,8 +1120,6 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     var cropH: Double = 0
     var showsCursor: Bool = false
     var gameMode: Bool = false
-    var audioCaptureEnabled: Bool = false
-    private var audioOutputAttached: Bool = false
     private var lastSingleStreamConfigKey: SingleStreamConfigKey?
     var samplingScalePct: UInt32 = 100
     var forceNextKeyframe = true
@@ -1486,11 +1468,6 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
 
             let scStream = SCStream(filter: filter, configuration: cfg, delegate: self)
             try scStream.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
-            var didAttachAudio = false
-            if audioCaptureEnabled && onAudio != nil {
-                try? scStream.addStreamOutput(self, type: .audio, sampleHandlerQueue: sampleQueue)
-                didAttachAudio = true
-            }
             try await scStream.startCapture()
             fputs("[zterm-capture-vt] SCStream started \(outW)x\(outH) pid=\(targetPid) win=\(targetWindowId)\n", stderr)
 
@@ -1505,7 +1482,6 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             self.stream = scStream
             self.width = outW
             self.height = outH
-            if didAttachAudio { self.audioOutputAttached = true }
             let initRect: CGRect = (effectiveCropW > 0 && effectiveCropH > 0)
                 ? CGRect(x: cropX, y: cropY, width: effectiveCropW, height: effectiveCropH)
                 : (windowBinding?.mode == ZtermDisplayIncludingWindow ? windowBinding!.sourceRect : .zero)
@@ -1515,7 +1491,6 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                 fps: fps,
                 showsCursor: showsCursor,
                 gameMode: self.gameMode,
-                capturesAudio: self.audioCaptureEnabled && self.onAudio != nil,
                 sourceRect: initRect,
                 bindingMode: windowBinding?.mode.rawValue ?? 0,
                 switchEpoch: self.switchEpoch
@@ -1661,40 +1636,6 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         lock.unlock()
     }
 
-    func setAudioCaptureEnabled(_ enabled: Bool) {
-        lock.lock()
-        let nextEnabled = enabled && onAudio != nil
-        if stopped || nextEnabled == audioCaptureEnabled {
-            lock.unlock()
-            return
-        }
-        let needAttach = nextEnabled && !audioOutputAttached
-        let targetStream = tiles.isEmpty ? stream : sources.first
-        audioCaptureEnabled = nextEnabled
-        if !needAttach || targetStream == nil {
-            enqueueConfigurationLocked()
-            lock.unlock()
-            return
-        }
-        lock.unlock()
-        if let targetStream {
-            do {
-                try targetStream.addStreamOutput(self, type: .audio, sampleHandlerQueue: sampleQueue)
-                lock.lock()
-                audioOutputAttached = true
-                if !stopped {
-                    enqueueConfigurationLocked()
-                }
-                lock.unlock()
-            } catch {
-                fputs("[zterm-capture-vt] addStreamOutput(.audio) failed: \(error.localizedDescription)\n", stderr)
-                lock.lock()
-                audioCaptureEnabled = false
-                lock.unlock()
-            }
-        }
-    }
-
     private func buildSingleStreamConfig(
         width outW: UInt32,
         height outH: UInt32,
@@ -1727,14 +1668,6 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(max(curFps, 1)))
         cfg.queueDepth = 3
         cfg.showsCursor = curShowsCursor
-        if audioCaptureEnabled && onAudio != nil {
-            if #available(macOS 13.0, *) {
-                cfg.capturesAudio = true
-                cfg.sampleRate = 24000
-                cfg.channelCount = 1
-                cfg.excludesCurrentProcessAudio = true
-            }
-        }
         return cfg
     }
 
@@ -1745,20 +1678,18 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             let pendingUpdates: [(SCStream, UInt32, SCStreamConfiguration)] = zip(sources, tiles).sorted {
                 $0.1.windowID == atlasFocus && $1.1.windowID != atlasFocus
             }.compactMap { (source, tile) in
-                let includeAudio = tile.windowID == firstWindowID && audioCaptureEnabled && onAudio != nil
                 let rate = min(fps, atlasQuality[tile.windowID]?.maximumFPS ?? fps)
                 let signature = AppliedTileConfig(
                     width: Int(tile.rect.width),
                     height: Int(tile.rect.height),
                     rate: max(rate, 1),
-                    showsCursor: showsCursor,
-                    includeAudio: includeAudio
+                    showsCursor: showsCursor
                 )
                 if lastAppliedTileConfigs[tile.windowID] == signature {
                     return nil
                 }
                 lastAppliedTileConfigs[tile.windowID] = signature
-                let cfg = tileConfig(tile, binding: tileBindings[tile.windowID], includeAudio: includeAudio)
+                let cfg = tileConfig(tile, binding: tileBindings[tile.windowID])
                 return (source, tile.windowID, cfg)
             }
             guard !pendingUpdates.isEmpty else { return }
@@ -1802,7 +1733,6 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             fps: curFps,
             showsCursor: curShowsCursor,
             gameMode: gameMode,
-            capturesAudio: audioCaptureEnabled && onAudio != nil,
             sourceRect: effectiveRect,
             bindingMode: binding?.mode.rawValue ?? 0,
             switchEpoch: switchEpoch
@@ -2241,7 +2171,6 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         lock.lock()
         stopped = true
         lastSingleStreamConfigKey = nil
-        audioOutputAttached = false
         let atlasSources = sources
         sources.removeAll()
         tileBindings.removeAll()
@@ -2282,7 +2211,6 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                 self.previews.removeAll()
                 self.lastAtlasRenderTime = 0
                 self.allowPartialAtlas = false
-                self.audioPcmScratch.removeAll(keepingCapacity: false)
                 self.metalAtlasCompositor?.releaseResources()
                 self.metalAtlasCompositor = nil
                 self.atlasUsesNv12 = false
@@ -2292,7 +2220,6 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         } else {
             sampleQueue.async {
                 self.lastSingleFrame = nil
-                self.audioPcmScratch.removeAll(keepingCapacity: false)
                 clearDone.signal()
             }
         }
@@ -2313,143 +2240,6 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         autoreleasepool {
-            if type == .audio {
-                guard let onAudio = onAudio, CMSampleBufferDataIsReady(sampleBuffer) else { return }
-                guard let fmtDesc = CMSampleBufferGetFormatDescription(sampleBuffer),
-                      let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(fmtDesc)?.pointee else { return }
-                guard asbd.mSampleRate.isFinite, asbd.mSampleRate > 0 else { return }
-                let channels = max(1, Int(asbd.mChannelsPerFrame))
-                let isBigEndian = (asbd.mFormatFlags & kAudioFormatFlagIsBigEndian) != 0
-                let isNonInterleaved = (asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0
-                let maxBuffers = isNonInterleaved ? channels : 1
-                var blockBuf: CMBlockBuffer?
-                let ablPtr = AudioBufferList.allocate(maximumBuffers: maxBuffers)
-                defer { free(ablPtr.unsafeMutablePointer) }
-                let listSize = MemoryLayout<AudioBufferList>.size
-                    + max(0, maxBuffers - 1) * MemoryLayout<AudioBuffer>.size
-                let status = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
-                    sampleBuffer,
-                    bufferListSizeNeededOut: nil,
-                    bufferListOut: ablPtr.unsafeMutablePointer,
-                    bufferListSize: listSize,
-                    blockBufferAllocator: nil,
-                    blockBufferMemoryAllocator: nil,
-                    flags: 0,
-                    blockBufferOut: &blockBuf
-                )
-                guard status == noErr, ablPtr.count > 0, let firstData = ablPtr[0].mData else { return }
-                let firstByteCount = Int(ablPtr[0].mDataByteSize)
-                let sampleRate = UInt32(asbd.mSampleRate)
-                if (asbd.mFormatFlags & kAudioFormatFlagIsFloat) != 0 && asbd.mBitsPerChannel == 32 {
-                    let elemCount = firstByteCount / MemoryLayout<UInt32>.size
-                    guard elemCount > 0 else { return }
-                    let frameCount = (isNonInterleaved || channels == 1) ? elemCount : (elemCount / channels)
-                    guard frameCount > 0 else { return }
-                    if audioPcmScratch.count < frameCount {
-                        audioPcmScratch = [Int16](repeating: 0, count: frameCount)
-                    }
-                    if isNonInterleaved && ablPtr.count >= 2 {
-                        let usedBuffers = ablPtr.count
-                        let invCh = 1.0 / Float32(usedBuffers)
-                        for f in 0..<frameCount {
-                            var sum: Float32 = 0.0
-                            for b in 0..<usedBuffers {
-                                guard let bData = ablPtr[b].mData else { continue }
-                                let bCount = Int(ablPtr[b].mDataByteSize) / MemoryLayout<UInt32>.size
-                                guard f < bCount else { continue }
-                                let rawBits = bData.assumingMemoryBound(to: UInt32.self)[f]
-                                let sample = Float32(bitPattern: isBigEndian ? rawBits.byteSwapped : rawBits)
-                                if sample.isFinite {
-                                    sum += sample
-                                }
-                            }
-                            let clamped = max(-1.0, min(1.0, sum * invCh))
-                            audioPcmScratch[f] = Int16(clamped * 32767.0)
-                        }
-                    } else if !isNonInterleaved && channels > 1 {
-                        let rawWords = firstData.assumingMemoryBound(to: UInt32.self)
-                        let invCh = 1.0 / Float32(channels)
-                        for f in 0..<frameCount {
-                            var sum: Float32 = 0.0
-                            let base = f * channels
-                            for c in 0..<channels {
-                                let rawBits = rawWords[base + c]
-                                let sample = Float32(bitPattern: isBigEndian ? rawBits.byteSwapped : rawBits)
-                                if sample.isFinite {
-                                    sum += sample
-                                }
-                            }
-                            let clamped = max(-1.0, min(1.0, sum * invCh))
-                            audioPcmScratch[f] = Int16(clamped * 32767.0)
-                        }
-                    } else {
-                        let rawWords = firstData.assumingMemoryBound(to: UInt32.self)
-                        for i in 0..<frameCount {
-                            let rawBits = rawWords[i]
-                            let sample = Float32(bitPattern: isBigEndian ? rawBits.byteSwapped : rawBits)
-                            let safe = sample.isFinite ? max(-1.0, min(1.0, sample)) : 0.0
-                            audioPcmScratch[i] = Int16(safe * 32767.0)
-                        }
-                    }
-                    audioPcmScratch.withUnsafeBufferPointer { buf in
-                        if let base = buf.baseAddress {
-                            onAudio(ctx, base, frameCount, sampleRate)
-                        }
-                    }
-                } else if asbd.mBitsPerChannel == 16 {
-                    let elemCount = firstByteCount / MemoryLayout<Int16>.size
-                    guard elemCount > 0 else { return }
-                    let frameCount = (isNonInterleaved || channels == 1) ? elemCount : (elemCount / channels)
-                    guard frameCount > 0 else { return }
-                    if !isBigEndian && (isNonInterleaved && ablPtr.count == 1 || channels == 1) {
-                        let ptr = firstData.assumingMemoryBound(to: Int16.self)
-                        onAudio(ctx, ptr, frameCount, sampleRate)
-                        return
-                    }
-                    if audioPcmScratch.count < frameCount {
-                        audioPcmScratch = [Int16](repeating: 0, count: frameCount)
-                    }
-                    if isNonInterleaved && ablPtr.count >= 2 {
-                        let usedBuffers = ablPtr.count
-                        for f in 0..<frameCount {
-                            var sum: Int32 = 0
-                            for b in 0..<usedBuffers {
-                                guard let bData = ablPtr[b].mData else { continue }
-                                let bCount = Int(ablPtr[b].mDataByteSize) / MemoryLayout<Int16>.size
-                                guard f < bCount else { continue }
-                                let raw = bData.assumingMemoryBound(to: Int16.self)[f]
-                                let sample = isBigEndian ? Int16(bitPattern: UInt16(bitPattern: raw).byteSwapped) : raw
-                                sum += Int32(sample)
-                            }
-                            audioPcmScratch[f] = Int16(max(-32768, min(32767, sum / Int32(usedBuffers))))
-                        }
-                    } else if !isNonInterleaved && channels > 1 {
-                        let ptr = firstData.assumingMemoryBound(to: Int16.self)
-                        for f in 0..<frameCount {
-                            var sum: Int32 = 0
-                            let base = f * channels
-                            for c in 0..<channels {
-                                let raw = ptr[base + c]
-                                let sample = isBigEndian ? Int16(bitPattern: UInt16(bitPattern: raw).byteSwapped) : raw
-                                sum += Int32(sample)
-                            }
-                            audioPcmScratch[f] = Int16(max(-32768, min(32767, sum / Int32(channels))))
-                        }
-                    } else {
-                        let ptr = firstData.assumingMemoryBound(to: Int16.self)
-                        for i in 0..<frameCount {
-                            let raw = ptr[i]
-                            audioPcmScratch[i] = isBigEndian ? Int16(bitPattern: UInt16(bitPattern: raw).byteSwapped) : raw
-                        }
-                    }
-                    audioPcmScratch.withUnsafeBufferPointer { buf in
-                        if let base = buf.baseAddress {
-                            onAudio(ctx, base, frameCount, sampleRate)
-                        }
-                    }
-                }
-                return
-            }
             guard type == .screen else { return }
             guard CMSampleBufferDataIsReady(sampleBuffer),
                   let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
@@ -2562,7 +2352,6 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         }
         stopped = true
         lastSingleStreamConfigKey = nil
-        audioOutputAttached = false
         lock.unlock()
         reportError("SCStream stopped: \(error.localizedDescription)", sourceStopped: true)
         if !tiles.isEmpty {
@@ -2759,8 +2548,6 @@ public func zterm_vt_start(
     cropW: Double,
     cropH: Double,
     showsCursor: Bool,
-    onAudio: ZtermVtAudioCallback?,
-    audioEnabled: Bool,
     atlas: UnsafePointer<UInt32>?,
     tileCount: UInt32,
     isLanDirect: Bool
@@ -2784,8 +2571,6 @@ public func zterm_vt_start(
     context.cropW = cropW
     context.cropH = cropH
     context.showsCursor = showsCursor
-    context.onAudio = onAudio
-    context.audioCaptureEnabled = audioEnabled && onAudio != nil
     context.isLanDirect = isLanDirect
     if tileCount > 0 {
         guard let atlas = atlas, (2...8).contains(tileCount), width.isMultiple(of: 2),
@@ -2891,16 +2676,6 @@ public func zterm_vt_set_lan_direct(
     guard let handle = handle else { return }
     let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
     context.setLanDirect(isLanDirect)
-}
-
-@_cdecl("zterm_vt_set_audio_capture_enabled")
-public func zterm_vt_set_audio_capture_enabled(
-    handle: UnsafeMutableRawPointer?,
-    enabled: Bool
-) {
-    guard let handle = handle else { return }
-    let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
-    context.setAudioCaptureEnabled(enabled)
 }
 
 @_cdecl("zterm_vt_force_keyframe")
@@ -3437,6 +3212,274 @@ public func zterm_vt_set_privacy_screen_active(_ active: Bool) {
 @_cdecl("zterm_vt_set_local_audio_muted")
 public func zterm_vt_set_local_audio_muted(_ muted: Bool) {
     LocalAudioMuteController.shared.setMuted(muted)
+}
+
+// MARK: - Dedicated Single-Writer Host Audio Capture (48 kHz Stereo Float32)
+
+private final class HostAudioCaptureContext: NSObject, SCStreamOutput, SCStreamDelegate {
+    let ctx: UnsafeMutableRawPointer?
+    let onAudio: ZtermVtHostAudioF32Callback
+    let audioQueue = DispatchQueue(label: "com.zterm.host-audio-capture", qos: .userInteractive)
+    private let screenDropQueue = DispatchQueue(label: "com.zterm.host-audio-screen-drop", qos: .utility)
+    private let lock = NSLock()
+    private var stream: SCStream?
+    private var stopped = false
+    private var stereoScratch = [Float32]()
+    private var startError: String?
+
+    init(ctx: UnsafeMutableRawPointer?, onAudio: @escaping ZtermVtHostAudioF32Callback) {
+        self.ctx = ctx
+        self.onAudio = onAudio
+        super.init()
+    }
+
+    func startSync() -> Bool {
+        let sem = DispatchSemaphore(value: 0)
+        var ok = false
+        Task {
+            defer { sem.signal() }
+            if #available(macOS 13.0, *) {
+                do {
+                    let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+                    guard let mainDisplay = content.displays.first(where: { $0.displayID == CGMainDisplayID() })
+                        ?? content.displays.first else {
+                        self.lock.lock()
+                        self.startError = "no display available for host audio capture"
+                        self.lock.unlock()
+                        return
+                    }
+                    let filter = SCContentFilter(display: mainDisplay, excludingApplications: [], exceptingWindows: [])
+                    let cfg = SCStreamConfiguration()
+                    cfg.width = 2
+                    cfg.height = 2
+                    cfg.minimumFrameInterval = CMTime(value: 1, timescale: 1)
+                    cfg.queueDepth = 2
+                    cfg.showsCursor = false
+                    cfg.capturesAudio = true
+                    cfg.sampleRate = 48000
+                    cfg.channelCount = 2
+                    cfg.excludesCurrentProcessAudio = true
+
+                    let scStream = SCStream(filter: filter, configuration: cfg, delegate: self)
+                    try scStream.addStreamOutput(self, type: .audio, sampleHandlerQueue: self.audioQueue)
+                    // Register a tiny no-op .screen output on a separate low-priority queue so SCStream
+                    // reliably pumps audio samples without blocking audioQueue.
+                    try? scStream.addStreamOutput(self, type: .screen, sampleHandlerQueue: self.screenDropQueue)
+                    try await scStream.startCapture()
+
+                    self.lock.lock()
+                    if self.stopped {
+                        self.lock.unlock()
+                        try? await scStream.stopCapture()
+                        return
+                    }
+                    self.stream = scStream
+                    self.lock.unlock()
+                    ok = true
+                    fputs("[zterm-capture-vt] HostAudioCaptureContext started 48kHz stereo SCStream\n", stderr)
+                } catch {
+                    self.lock.lock()
+                    self.startError = error.localizedDescription
+                    self.lock.unlock()
+                    fputs("[zterm-capture-vt] HostAudioCaptureContext failed: \(error.localizedDescription)\n", stderr)
+                }
+            } else {
+                self.lock.lock()
+                self.startError = "macOS 13+ required for ScreenCaptureKit host audio capture"
+                self.lock.unlock()
+            }
+        }
+        _ = sem.wait(timeout: .now() + .seconds(5))
+        return ok
+    }
+
+    func stop() {
+        lock.lock()
+        if stopped {
+            lock.unlock()
+            return
+        }
+        stopped = true
+        let scStream = stream
+        stream = nil
+        lock.unlock()
+        if let scStream {
+            let sem = DispatchSemaphore(value: 0)
+            Task {
+                try? await scStream.stopCapture()
+                sem.signal()
+            }
+            _ = sem.wait(timeout: .now() + .seconds(3))
+        }
+        let clearDone = DispatchSemaphore(value: 0)
+        audioQueue.async {
+            self.stereoScratch.removeAll(keepingCapacity: false)
+            clearDone.signal()
+        }
+        _ = clearDone.wait(timeout: .now() + .milliseconds(500))
+        fputs("[zterm-capture-vt] HostAudioCaptureContext stopped\n", stderr)
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        fputs("[zterm-capture-vt] HostAudioCaptureContext stream stopped: \(error.localizedDescription)\n", stderr)
+        lock.lock()
+        stopped = true
+        self.stream = nil
+        lock.unlock()
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .audio else { return }
+        autoreleasepool {
+            guard CMSampleBufferDataIsReady(sampleBuffer),
+                  let fmtDesc = CMSampleBufferGetFormatDescription(sampleBuffer),
+                  let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(fmtDesc)?.pointee,
+                  asbd.mSampleRate.isFinite, asbd.mSampleRate > 0 else { return }
+
+            let channels = max(1, Int(asbd.mChannelsPerFrame))
+            let isBigEndian = (asbd.mFormatFlags & kAudioFormatFlagIsBigEndian) != 0
+            let isNonInterleaved = (asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0
+            let isFloat = (asbd.mFormatFlags & kAudioFormatFlagIsFloat) != 0
+            let maxBuffers = isNonInterleaved ? channels : 1
+
+            var blockBuf: CMBlockBuffer?
+            let ablPtr = AudioBufferList.allocate(maximumBuffers: maxBuffers)
+            defer { free(ablPtr.unsafeMutablePointer) }
+            let listSize = MemoryLayout<AudioBufferList>.size
+                + max(0, maxBuffers - 1) * MemoryLayout<AudioBuffer>.size
+            let status = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
+                sampleBuffer,
+                bufferListSizeNeededOut: nil,
+                bufferListOut: ablPtr.unsafeMutablePointer,
+                bufferListSize: listSize,
+                blockBufferAllocator: nil,
+                blockBufferMemoryAllocator: nil,
+                flags: 0,
+                blockBufferOut: &blockBuf
+            )
+            guard status == noErr, ablPtr.count > 0, let firstData = ablPtr[0].mData else { return }
+            let firstByteCount = Int(ablPtr[0].mDataByteSize)
+            let sampleRate = UInt32(asbd.mSampleRate)
+
+            let frameCount: Int
+            if isFloat && asbd.mBitsPerChannel == 32 {
+                let elemCount = firstByteCount / MemoryLayout<UInt32>.size
+                frameCount = (isNonInterleaved || channels == 1) ? elemCount : (elemCount / channels)
+            } else if asbd.mBitsPerChannel == 16 {
+                let elemCount = firstByteCount / MemoryLayout<Int16>.size
+                frameCount = (isNonInterleaved || channels == 1) ? elemCount : (elemCount / channels)
+            } else {
+                return
+            }
+            guard frameCount > 0 else { return }
+
+            let needed = frameCount * 2
+            if stereoScratch.count < needed {
+                stereoScratch = [Float32](repeating: 0, count: needed)
+            }
+
+            if isFloat && asbd.mBitsPerChannel == 32 {
+                if isNonInterleaved {
+                    let leftPtr = firstData.assumingMemoryBound(to: UInt32.self)
+                    let leftCount = firstByteCount / MemoryLayout<UInt32>.size
+                    let hasRight = ablPtr.count >= 2 && ablPtr[1].mData != nil
+                    let rightPtr = hasRight ? ablPtr[1].mData!.assumingMemoryBound(to: UInt32.self) : leftPtr
+                    let rightCount = hasRight ? (Int(ablPtr[1].mDataByteSize) / MemoryLayout<UInt32>.size) : leftCount
+                    for f in 0..<frameCount {
+                        let lBits = f < leftCount ? leftPtr[f] : 0
+                        let rBits = f < rightCount ? rightPtr[f] : lBits
+                        let l = Float32(bitPattern: isBigEndian ? lBits.byteSwapped : lBits)
+                        let r = Float32(bitPattern: isBigEndian ? rBits.byteSwapped : rBits)
+                        stereoScratch[f * 2] = l.isFinite ? max(-1.0, min(1.0, l)) : 0.0
+                        stereoScratch[f * 2 + 1] = r.isFinite ? max(-1.0, min(1.0, r)) : 0.0
+                    }
+                } else if channels >= 2 {
+                    let words = firstData.assumingMemoryBound(to: UInt32.self)
+                    for f in 0..<frameCount {
+                        let base = f * channels
+                        let lBits = words[base]
+                        let rBits = words[base + 1]
+                        let l = Float32(bitPattern: isBigEndian ? lBits.byteSwapped : lBits)
+                        let r = Float32(bitPattern: isBigEndian ? rBits.byteSwapped : rBits)
+                        stereoScratch[f * 2] = l.isFinite ? max(-1.0, min(1.0, l)) : 0.0
+                        stereoScratch[f * 2 + 1] = r.isFinite ? max(-1.0, min(1.0, r)) : 0.0
+                    }
+                } else {
+                    let words = firstData.assumingMemoryBound(to: UInt32.self)
+                    for f in 0..<frameCount {
+                        let bits = words[f]
+                        let s = Float32(bitPattern: isBigEndian ? bits.byteSwapped : bits)
+                        let safe = s.isFinite ? max(-1.0, min(1.0, s)) : 0.0
+                        stereoScratch[f * 2] = safe
+                        stereoScratch[f * 2 + 1] = safe
+                    }
+                }
+            } else {
+                // Int16 PCM -> stereo Float32
+                let scale: Float32 = 1.0 / 32768.0
+                if isNonInterleaved {
+                    let leftPtr = firstData.assumingMemoryBound(to: Int16.self)
+                    let leftCount = firstByteCount / MemoryLayout<Int16>.size
+                    let hasRight = ablPtr.count >= 2 && ablPtr[1].mData != nil
+                    let rightPtr = hasRight ? ablPtr[1].mData!.assumingMemoryBound(to: Int16.self) : leftPtr
+                    let rightCount = hasRight ? (Int(ablPtr[1].mDataByteSize) / MemoryLayout<Int16>.size) : leftCount
+                    for f in 0..<frameCount {
+                        let lRaw = f < leftCount ? leftPtr[f] : 0
+                        let rRaw = f < rightCount ? rightPtr[f] : lRaw
+                        let l = isBigEndian ? Int16(bitPattern: UInt16(bitPattern: lRaw).byteSwapped) : lRaw
+                        let r = isBigEndian ? Int16(bitPattern: UInt16(bitPattern: rRaw).byteSwapped) : rRaw
+                        stereoScratch[f * 2] = max(-1.0, min(1.0, Float32(l) * scale))
+                        stereoScratch[f * 2 + 1] = max(-1.0, min(1.0, Float32(r) * scale))
+                    }
+                } else if channels >= 2 {
+                    let ptr = firstData.assumingMemoryBound(to: Int16.self)
+                    for f in 0..<frameCount {
+                        let base = f * channels
+                        let lRaw = ptr[base]
+                        let rRaw = ptr[base + 1]
+                        let l = isBigEndian ? Int16(bitPattern: UInt16(bitPattern: lRaw).byteSwapped) : lRaw
+                        let r = isBigEndian ? Int16(bitPattern: UInt16(bitPattern: rRaw).byteSwapped) : rRaw
+                        stereoScratch[f * 2] = max(-1.0, min(1.0, Float32(l) * scale))
+                        stereoScratch[f * 2 + 1] = max(-1.0, min(1.0, Float32(r) * scale))
+                    }
+                } else {
+                    let ptr = firstData.assumingMemoryBound(to: Int16.self)
+                    for f in 0..<frameCount {
+                        let raw = ptr[f]
+                        let s = isBigEndian ? Int16(bitPattern: UInt16(bitPattern: raw).byteSwapped) : raw
+                        let val = max(-1.0, min(1.0, Float32(s) * scale))
+                        stereoScratch[f * 2] = val
+                        stereoScratch[f * 2 + 1] = val
+                    }
+                }
+            }
+
+            stereoScratch.withUnsafeBufferPointer { buf in
+                if let base = buf.baseAddress {
+                    onAudio(ctx, base, needed, sampleRate, 2)
+                }
+            }
+        }
+    }
+}
+
+@_cdecl("zterm_vt_audio_start")
+public func zterm_vt_audio_start(
+    _ ctx: UnsafeMutableRawPointer?,
+    _ onAudio: ZtermVtHostAudioF32Callback
+) -> UnsafeMutableRawPointer? {
+    let audioCtx = HostAudioCaptureContext(ctx: ctx, onAudio: onAudio)
+    if !audioCtx.startSync() {
+        return nil
+    }
+    return Unmanaged.passRetained(audioCtx).toOpaque()
+}
+
+@_cdecl("zterm_vt_audio_stop")
+public func zterm_vt_audio_stop(_ handle: UnsafeMutableRawPointer?) {
+    guard let handle = handle else { return }
+    let audioCtx = Unmanaged<HostAudioCaptureContext>.fromOpaque(handle).takeRetainedValue()
+    audioCtx.stop()
 }
 
 // MARK: - Remote Computer Use (macOS native single-frame screenshot, human activity tap, approval panel, stop banner)

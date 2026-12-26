@@ -1,3 +1,4 @@
+import { formatRemoteAudioStatsSummary, type RemoteAudioRtpSummary } from '@zterm/shared';
 import type { RemoteWindowCanvasLayoutV1, RemoteWindowStreamCapabilityTelemetry } from '../../lib/types';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import type { RemoteWindowReceiverStartupTelemetry } from '../../lib/remote-window-receiver-runtime';
@@ -24,6 +25,7 @@ export interface RemoteWindowDeveloperDiagnosticsProps {
   viewportDebugSnapshot: RemoteWindowViewportDebugSnapshot | null;
   startupTelemetry: RemoteWindowReceiverStartupTelemetry | null;
   streamCapability: RemoteWindowStreamCapabilityTelemetry | null;
+  audioStats?: RemoteAudioRtpSummary | null;
 }
 
 export function RemoteWindowDeveloperDiagnostics({
@@ -39,6 +41,7 @@ export function RemoteWindowDeveloperDiagnostics({
   viewportDebugSnapshot,
   startupTelemetry,
   streamCapability,
+  audioStats,
 }: RemoteWindowDeveloperDiagnosticsProps) {
   const resumeSnapshot = useForegroundResumeSnapshot();
   return (
@@ -58,6 +61,7 @@ export function RemoteWindowDeveloperDiagnostics({
       <div>playback: track={videoDebugSnapshot?.trackAttachedAt ?? '-'} decoded={videoDebugSnapshot?.decodedFirstFrameAt ?? '-'} playing={videoDebugSnapshot?.playingAt ?? '-'}</div>
       <div>frame: {receiverFrameSize ? `${receiverFrameSize.width}x${receiverFrameSize.height}` : '-'}</div>
       <div>video: {videoDebugSnapshot ? `${videoDebugSnapshot.videoWidth}x${videoDebugSnapshot.videoHeight} ready=${videoDebugSnapshot.readyState} frames=${videoDebugSnapshot.framesReceived}` : '-'}</div>
+      <div data-testid="remote-window-developer-diagnostics-audio">audio: {formatRemoteAudioStatsSummary(audioStats) || '-'}</div>
       <div>live: {liveDiagnostics ? `t=${liveDiagnostics.currentTime.toFixed(3)} track=${liveDiagnostics.trackState} frames=${liveDiagnostics.framesReceived}` : '-'}</div>
       <div>error: {state.streamFailureStage ? `[${state.streamFailureStage}] ` : ''}{videoDebugSnapshot?.lastError || state.streamErrorMessage || '-'}</div>
       <div>viewport: {viewportDebugSnapshot ? `${viewportDebugSnapshot.event} window=${viewportDebugSnapshot.window}` : '-'}</div>

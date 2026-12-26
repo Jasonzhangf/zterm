@@ -6,6 +6,7 @@
 //! - `ice`            : ICE candidate helper re-exports from `zterm-network`.
 //! - `qos_controller` : thin `Instant` <-> `u64 ms` shell delegating all decisions to `net.qos.tick`.
 //! - `qos_fsm`        : re-export of `zterm_network::qos_fsm`.
+pub mod audio_opus;
 pub mod pump_policy;
 pub mod qos_fsm;
 
@@ -20,10 +21,11 @@ use webrtc::ice::url::{ProtoType, SchemeType, Url};
 pub use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState;
 use zterm_protocol::{RemoteWindowIceServer, RemoteWindowStreamIceCandidate};
 
+pub use audio_opus::{EncodedOpusPacket, OpusStereoEncoder};
 pub use session::{
     build_zprb_probe_frame, parse_diag_probe_start, parse_virtual_mic_pcm_frame,
-    DiagProbeStartRequest, WebRtcStreamSession, DIAG_PROBE_DATA_CHANNEL_LABEL,
-    VIRTUAL_MIC_FRAME_MAGIC,
+    sdp_accepts_remote_audio, DiagProbeStartRequest, WebRtcStreamSession,
+    DIAG_PROBE_DATA_CHANNEL_LABEL, VIRTUAL_MIC_FRAME_MAGIC,
 };
 pub use zterm_network::{resolve_initial_encode_cap, VideoQualityPreference};
 
@@ -44,7 +46,6 @@ pub enum WebRtcEvent {
     IceCandidate(RemoteWindowStreamIceCandidate),
     StateChanged(RTCPeerConnectionState),
     DataChannelInput(Bytes),
-    AudioPcm { sample_rate: u32, pcm16le: Vec<u8> },
     VirtualMicPcm { sample_rate: u32, pcm_le: Bytes },
     SourceStopped,
     WriteSampleTimedOut { consecutive_timeouts: u32 },

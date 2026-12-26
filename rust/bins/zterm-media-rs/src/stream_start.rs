@@ -1,14 +1,13 @@
 pub(crate) use crate::stream_start_policy::*;
 use crate::encoder_pool::{
     classify_encoder_quality_lane, classify_encoding_tier, host_max_encoders,
-    publish_audio_pcm_to_subscribers, reconcile_shared_encoder, release_stream_owner,
-    schedule_desktop_stage_release_if_unused, ActiveStreamOwner, AppState, AudioSubscriberEntry,
-    AudioSubscriptionGuard, EncoderKey, EncoderQualityLane, EncodingDemand, ReservationError,
+    reconcile_shared_encoder, release_stream_owner,
+    schedule_desktop_stage_release_if_unused, ActiveStreamOwner, AppState,
+    EncoderKey, EncoderQualityLane, EncodingDemand, ReservationError,
     MIN_ENCODER_BITRATE_BPS, RELAY_MAX_BITRATE_BPS, STAGE_ATLAS_PID,
 };
 use crate::input_dispatch::handle_remote_input_envelope;
 use crate::virtual_stage::DesktopStageManager;
-use base64::Engine as _;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -1179,13 +1178,6 @@ fn reject_unavailable_source(
     reject_unavailable_source_with_groups(request, outbox, message, &[]);
 }
 
-fn audio_publish_callback(state: &Arc<AppState>) -> zterm_capture_vt::AudioPcmCallback {
-    let audio_registry = Arc::clone(&state.audio_subscribers);
-    Arc::new(move |pcm: &[i16], sample_rate: u32| {
-        publish_audio_pcm_to_subscribers(&audio_registry, pcm, sample_rate);
-    })
-}
-
 fn apply_atlas_strategy_from_state(state: &Arc<AppState>, cap: &Arc<CaptureVtSession>) {
     let atlas_strategy = state
         .desktop_stage
@@ -1275,9 +1267,7 @@ fn shared_atlas_capture_config(
         crop_h: 0.0,
         shows_cursor: applied_demand.shows_cursor,
         game_mode: applied_demand.game_mode,
-        audio_enabled,
         is_lan_direct,
-        on_audio: Some(audio_publish_callback(state)),
     }
 }
 
@@ -1902,9 +1892,7 @@ async fn downgrade_shared_group_to_h264(
         crop_h: if is_atlas { 0.0 } else { crop_rect.map(|r| r.3).unwrap_or(0.0) },
         shows_cursor: applied_demand.shows_cursor,
         game_mode: applied_demand.game_mode,
-        audio_enabled,
         is_lan_direct: false,
-        on_audio: Some(audio_publish_callback(state)),
     };
     let arc_new = match open_capture_session(capture_cfg, (dims_w, dims_h), &tiles, 8000).await {
         Ok(cap) => cap,
@@ -2189,31 +2177,22 @@ fn register_stream_audio(
     out_tx: &crate::encoder_pool::OutboundWsTx,
     webrtc: &Arc<WebRtcStreamSession>,
     enabled: bool,
-) -> (Arc<AtomicBool>, AudioSubscriptionGuard) {
-    let remote_audio_enabled = Arc::new(AtomicBool::new(enabled));
-    if let Ok(mut subs) = state.audio_subscribers.lock() {
-        subs.insert(
-            stream_id.to_string(),
-            AudioSubscriberEntry {
-                epoch,
-                enabled: Arc::clone(&remote_audio_enabled),
-                out_tx: out_tx.clone(),
-                webrtc: Some(Arc::downgrade(webrtc)),
-            },
-        );
-    }
-    let audio_subscription = AudioSubscriptionGuard {
-        stream_id: stream_id.to_string(),
-        epoch,
-        registry: Arc::clone(&state.audio_subscribers),
-    };
+    game_mode: bool,
+) -> (
+    Arc<AtomicBool>,
+    Arc<AtomicBool>,
+    crate::host_audio_hub::HostAudioSubscriptionGuard,
+) {
+    let (remote_audio_enabled, remote_audio_game_mode, audio_subscription) = state
+        .host_audio_hub
+        .subscribe(stream_id, epoch, webrtc, enabled, game_mode);
     if enabled {
         let _ = out_tx.send(json!({
             "type": "remote-audio-state",
-            "payload": { "active": true, "sampleRate": 24000 },
+            "payload": { "active": true, "sampleRate": 48000, "channels": 2, "codec": "opus" },
         }));
     }
-    (remote_audio_enabled, audio_subscription)
+    (remote_audio_enabled, remote_audio_game_mode, audio_subscription)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2539,14 +2518,8 @@ pub(crate) async fn handle_start_v2(
         let last_heartbeat_at_ms = Arc::new(std::sync::atomic::AtomicU64::new(
             crate::encoder_pool::current_epoch_ms(),
         ));
-        let remote_audio_enabled = Arc::new(AtomicBool::new(
-            crate::stream_privacy_policy::resolve_default_remote_audio_enabled(req.audio_enabled),
-        ));
-        let audio_subscription = AudioSubscriptionGuard {
-            stream_id: req.stream_id.clone(),
-            epoch,
-            registry: Arc::clone(&state.audio_subscribers),
-        };
+        let (remote_audio_enabled, remote_audio_game_mode, audio_subscription) =
+            register_stream_audio(state, &req.stream_id, epoch, out_tx, &webrtc, false, false);
         webrtc.set_heartbeat_tracker(Arc::clone(&last_heartbeat_at_ms));
         {
             let mut guard = state.active_streams.lock().await;
@@ -2597,6 +2570,7 @@ pub(crate) async fn handle_start_v2(
                     webrtc: Arc::clone(&webrtc),
                     out_tx: out_tx.clone(),
                     remote_audio_enabled,
+                    remote_audio_game_mode,
                     manual_connect: false,
                     _audio_subscription: audio_subscription,
                     _virtual_app_placements: Vec::new(),
@@ -2636,7 +2610,6 @@ pub(crate) async fn handle_start_v2(
             Arc::clone(state),
             out_tx.clone(),
             webrtc,
-            Arc::new(AtomicBool::new(false)),
             ev_rx,
         );
         return;
@@ -2767,9 +2740,6 @@ pub(crate) async fn handle_start_v2(
                         EncoderQualityLane::Balanced => VideoQualityPreference::Balanced,
                         EncoderQualityLane::Smooth => VideoQualityPreference::Smooth,
                     };
-                    if audio_default {
-                        shared_capture.set_audio_capture_enabled(true);
-                    }
                     let (ev_tx, ev_rx) = mpsc::unbounded_channel::<WebRtcEvent>();
                     tracing::info!(
                         conn_id,
@@ -2814,8 +2784,16 @@ pub(crate) async fn handle_start_v2(
                     let mut final_w = if actual_w > 0 { actual_w } else { canvas_w };
                     let mut final_h = if actual_h > 0 { actual_h } else { canvas_h };
                     let epoch = state.next_epoch.fetch_add(1, Ordering::Relaxed);
-                    let (remote_audio_enabled, audio_subscription) =
-                        register_stream_audio(state, &req.stream_id, epoch, out_tx, &webrtc, audio_default);
+                    let (remote_audio_enabled, remote_audio_game_mode, audio_subscription) =
+                        register_stream_audio(
+                            state,
+                            &req.stream_id,
+                            epoch,
+                            out_tx,
+                            &webrtc,
+                            audio_default,
+                            req.video_profile.game_mode.unwrap_or(false),
+                        );
                     let is_display = encoder_key.target_display_id > 0
                         || (encoder_key.target_pid == 0 && encoder_key.target_window_id == 0)
                         || encoder_key.target_pid == crate::encoder_pool::VIRTUAL_DISPLAY_ENCODER_PID;
@@ -2927,6 +2905,7 @@ pub(crate) async fn handle_start_v2(
                                 webrtc: Arc::clone(&webrtc),
                                 out_tx: out_tx.clone(),
                                 remote_audio_enabled: Arc::clone(&remote_audio_enabled),
+                                remote_audio_game_mode: Arc::clone(&remote_audio_game_mode),
                                 manual_connect: req.manual_connect.unwrap_or(false),
                                 _audio_subscription: audio_subscription,
                                 _virtual_app_placements: Vec::new(),
@@ -2989,7 +2968,6 @@ pub(crate) async fn handle_start_v2(
                         Arc::clone(state),
                         out_tx.clone(),
                         webrtc,
-                        remote_audio_enabled,
                         ev_rx,
                     );
                     return;
@@ -4458,9 +4436,7 @@ pub(crate) async fn handle_start_v2(
             Some("both") | Some("remote-only")
         ),
         game_mode,
-        audio_enabled: audio_default,
         is_lan_direct: init_is_lan_direct,
-        on_audio: Some(audio_publish_callback(state)),
     };
     let initial_demand = EncodingDemand {
         bitrate_bps: capture_cfg.bitrate_bps,
@@ -4530,9 +4506,6 @@ pub(crate) async fn handle_start_v2(
                 subs = existing.subscriber_count(),
                 "reusing shared hardware encoder for multi-client fan-out"
             );
-            if audio_default {
-                existing.set_audio_capture_enabled(true);
-            }
             existing
         }
         crate::ontology::ServerEncoderReuseDecision::CreateDistinctEncoder => {
@@ -4746,8 +4719,16 @@ pub(crate) async fn handle_start_v2(
     let mut canvas_w = if actual_canvas_w > 0 { actual_canvas_w } else { capture_cfg.width & !1 };
     let mut canvas_h = if actual_canvas_h > 0 { actual_canvas_h } else { capture_cfg.height & !1 };
     let epoch = state.next_epoch.fetch_add(1, Ordering::Relaxed);
-    let (remote_audio_enabled, audio_subscription) =
-        register_stream_audio(state, &req.stream_id, epoch, out_tx, &webrtc, audio_default);
+    let (remote_audio_enabled, remote_audio_game_mode, audio_subscription) =
+        register_stream_audio(
+            state,
+            &req.stream_id,
+            epoch,
+            out_tx,
+            &webrtc,
+            audio_default,
+            game_mode,
+        );
     // The independent SCWindow has no sourceRect. Retain host coordinates for
     // input and transfer, without ever applying a desktop crop to that filter.
     let input_bounds = if direct_window_capture {
@@ -4822,6 +4803,7 @@ pub(crate) async fn handle_start_v2(
                 webrtc: Arc::clone(&webrtc),
                 out_tx: out_tx.clone(),
                 remote_audio_enabled: Arc::clone(&remote_audio_enabled),
+                remote_audio_game_mode: Arc::clone(&remote_audio_game_mode),
                 manual_connect: req.manual_connect.unwrap_or(false),
                 _audio_subscription: audio_subscription,
                 _virtual_app_placements: virtual_app_placements,
@@ -5036,7 +5018,6 @@ pub(crate) async fn handle_start_v2(
         Arc::clone(state),
         out_tx.clone(),
         webrtc,
-        remote_audio_enabled,
         ev_rx,
     );
 }
@@ -5275,7 +5256,6 @@ fn spawn_webrtc_event_loop(
     state_clone: Arc<AppState>,
     out_clone: crate::encoder_pool::OutboundWsTx,
     webrtc: Arc<WebRtcStreamSession>,
-    remote_audio_enabled: Arc<AtomicBool>,
     mut ev_rx: mpsc::UnboundedReceiver<WebRtcEvent>,
 ) {
     let vmic_owner_key = format!("ws-{conn_id}");
@@ -5446,29 +5426,6 @@ fn spawn_webrtc_event_loop(
                         {
                             let _ = dc_input_tx.send((input_payload, None));
                         }
-                    }
-                }
-                WebRtcEvent::AudioPcm {
-                    sample_rate,
-                    pcm16le,
-                } => {
-                    if remote_audio_enabled.load(Ordering::Relaxed) && !pcm16le.is_empty() {
-                        if webrtc.has_open_audio_channel() {
-                            let packet =
-                                WebRtcStreamSession::encode_audio_pcm16le_frame(sample_rate, &pcm16le);
-                            if webrtc.send_audio_pcm_binary(packet) {
-                                continue;
-                            }
-                        }
-                        let b64 = base64::engine::general_purpose::STANDARD.encode(&pcm16le);
-                        let _ = out_clone.send(json!({
-                            "type": "remote-audio-data",
-                            "payload": {
-                                "sampleRate": sample_rate,
-                                "channels": 1,
-                                "dataBase64": b64,
-                            }
-                        }));
                     }
                 }
                 WebRtcEvent::VirtualMicPcm {

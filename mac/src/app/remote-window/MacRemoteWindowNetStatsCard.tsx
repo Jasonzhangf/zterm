@@ -1,5 +1,10 @@
 import type { CSSProperties } from 'react';
-import { REMOTE_WINDOW_QUALITY_PRESETS, type RemoteWindowLossAttribution, type RemoteWindowQualityPreset } from '@zterm/shared';
+import {
+  REMOTE_WINDOW_QUALITY_PRESETS,
+  formatRemoteAudioStatsSummary,
+  type RemoteWindowLossAttribution,
+  type RemoteWindowQualityPreset,
+} from '@zterm/shared';
 import { useMacFloatingHeaderDrag } from './useMacFloatingHeaderDrag';
 import type { MacConnectionHistoryEntry, MacRemoteWindowNetStats } from './MacRemoteWindowClient';
 import type { MacHostHealthMediaLoad } from '../server-directory/MacServerDirectory';
@@ -179,6 +184,15 @@ export function MacRemoteWindowNetStatsCard({
         <span style={{ opacity: 0.75 }}>帧率 / 分辨率</span>
         <span>{netStats ? `${netStats.fps ?? '--'} fps · ${netStats.width ?? '--'}×${netStats.height ?? '--'}` : '--'}</span>
       </div>
+      {(() => {
+        const audioSummary = formatRemoteAudioStatsSummary(netStats?.audio);
+        return audioSummary ? (
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }} data-testid="mac-remote-window-audio-stats">
+            <span style={{ opacity: 0.75, flexShrink: 0 }}>音频</span>
+            <span style={{ textAlign: 'right' }}>{audioSummary}</span>
+          </div>
+        ) : null;
+      })()}
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
         <span style={{ opacity: 0.75, flexShrink: 0 }}>当前通道</span>
         <span style={{ textAlign: 'right', wordBreak: 'break-all' }}>

@@ -45,6 +45,7 @@ export interface RemoteWindowVideoContentProps {
   overviewCanvasRef: RefObject<HTMLCanvasElement | null>;
   videoElementRef: RefObject<HTMLVideoElement | null>;
   overviewVideoElementRef: RefObject<HTMLVideoElement | null>;
+  audioElementRef?: RefObject<HTMLAudioElement | null>;
   focusDisplayCanvasRef?: RefObject<HTMLCanvasElement | null>;
   frozenDisplayCanvasRef?: RefObject<HTMLCanvasElement | null>;
   onVideoLifecycle: (event: 'loadedmetadata' | 'loadeddata' | 'canplay') => void;
@@ -73,6 +74,7 @@ export function RemoteWindowVideoContent({
   overviewCanvasRef,
   videoElementRef,
   overviewVideoElementRef,
+  audioElementRef,
   focusDisplayCanvasRef,
   frozenDisplayCanvasRef,
   onVideoLifecycle,
@@ -278,7 +280,7 @@ return ((streamStarted && receiverAttached) || frozenFrameAvailable || reconnect
           data-testid="remote-window-video"
           ref={videoElementRef}
           autoPlay
-          muted={!audioEnabled}
+          muted
           controls={false}
           disablePictureInPicture
           preload="auto"
@@ -309,6 +311,14 @@ return ((streamStarted && receiverAttached) || frozenFrameAvailable || reconnect
           muted
           controls={false}
           disablePictureInPicture
+          playsInline
+          style={{ display: 'none' }}
+        />
+        <audio
+          ref={audioElementRef}
+          data-testid="android-remote-audio-element"
+          autoPlay
+          muted={!audioEnabled}
           playsInline
           style={{ display: 'none' }}
         />

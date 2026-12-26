@@ -57,6 +57,7 @@ export * from './remote-window/remote-window-abr';
 export * from './remote-window/zterm-network-wasm';
 export * from './remote-window/stream-capability';
 export * from './fsm/index';
+export * from './remote-window/remote-audio-element';
 export * from './remote-window/remote-audio-playback';
 export * from './remote-window/virtual-display-size';
 export * from './remote-window/display-app-mover';
