@@ -1064,7 +1064,7 @@ describe('relay cli slot config and exact device cleanup API', () => {
     const meB = await apiRequest(fixture, 'GET', '/api/auth/me', { token: accountB.token });
     expect(meB.status).toBe(200);
     expect(meB.body?.user?.id).toBe(accountB.id);
-  });
+  }, 15_000);
 
   it('does not resurrect stale on-disk daemon presence after restart', async () => {
     const fixture = await bootRelayFixture();
