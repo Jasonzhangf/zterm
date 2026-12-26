@@ -212,7 +212,8 @@ it('keeps sparse slot IDs and only confirms a candidate once the overlay plays',
   fireEvent.doubleClick(button);
   expect(ready).toHaveBeenCalledOnce();
   view.rerender(pane('app-1', ids, [2, 4]));
-  expect(await screen.findByTestId('launch')).not.toBe(button);
+  // Render-port decoupling keeps the decode selection retained when atlasSlots reorder for identical source membership.
+  expect(await screen.findByTestId('launch')).toBe(button);
 });
 
 it.each([[0, 1], [1, 1], [2, 9], [3, 1.5]])('rejects invalid slots %i and %i', async (a, b) => {

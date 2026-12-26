@@ -1,0 +1,464 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (defaults to v<android versionName>).
+        required: false
+        type: string
+      draft:
+        description: Create or update the GitHub Release as a draft.
+        required: false
+        default: true
+        type: boolean
+      prerelease:
+        description: Mark the GitHub Release as a prerelease.
+        required: false
+        default: false
+        type: boolean
+      include_android:
+        description: Build and stage Android APK + OTA manifest.
+        required: false
+        default: true
+        type: boolean
+      include_win:
+        description: Build and stage Windows daemon zip + NSIS installer.
+        required: false
+        default: true
+        type: boolean
+      include_linux_daemon:
+        description: Build and stage Linux x64 Rust daemon archive.
+        required: false
+        default: true
+        type: boolean
+      include_darwin_daemon:
+        description: Build and stage signed macOS ARM64 Rust daemon archive (requires MAC_SIGN_P12_BASE64 + MAC_SIGN_P12_PASSWORD).
+        required: false
+        default: true
+        type: boolean
+      include_mac_app:
+        description: Build and stage signed macOS ZTerm.app archive (requires MAC_SIGN_P12_BASE64 + MAC_SIGN_P12_PASSWORD).
+        required: false
+        default: false
+        type: boolean
+      include_harmony_web:
+        description: Build and stage HarmonyOS Web-OTA bundle + manifest.
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: zterm-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Preflight & governance
+    runs-on: ubuntu-22.04
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      commit: ${{ steps.meta.outputs.commit }}
+      draft: ${{ steps.meta.outputs.draft }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Run local governance and release contract gates
+        run: pnpm run verify:local
+
+      - name: Run release preflight
+        run: node scripts/release/release.mjs preflight --allow-dirty --json
+
+      - name: Resolve release metadata
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          DEFAULT_TAG="$(node -e 'import("./scripts/release/release-contract.mjs").then(m => console.log(m.readRepoVersions(process.cwd()).defaultTag))')"
+          if [[ "${EVENT_NAME}" == "push" ]]; then
+            TAG="${REF_NAME}"
+            DRAFT="true"
+            PRERELEASE="false"
+          else
+            TAG="${INPUT_TAG:-${DEFAULT_TAG}}"
+            DRAFT="${INPUT_DRAFT:-true}"
+            PRERELEASE="${INPUT_PRERELEASE:-false}"
+          fi
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "commit=${SHA}" >> "${GITHUB_OUTPUT}"
+          echo "draft=${DRAFT}" >> "${GITHUB_OUTPUT}"
+          echo "prerelease=${PRERELEASE}" >> "${GITHUB_OUTPUT}"
+
+  build-cli-harmony:
+    name: Stage CLI & HarmonyOS Web-OTA
+    needs: preflight
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: ./.github/actions/dagpipe-sdk
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build runtime contracts & shared package
+        run: |
+          pnpm --dir packages/runtime-contracts run build
+          pnpm --dir packages/shared run build
+
+      - name: Stage CLI and optional HarmonyOS Web-OTA
+        env:
+          TAG: ${{ needs.preflight.outputs.tag }}
+          INCLUDE_HARMONY: ${{ github.event_name == 'push' || inputs.include_harmony_web }}
+        run: |
+          set -euo pipefail
+          TARGETS="cli"
+          if [[ "${INCLUDE_HARMONY}" == "true" ]]; then
+            TARGETS="cli,harmony-web"
+          fi
+          node scripts/release/release.mjs build \
+            --targets "${TARGETS}" \
+            --tag "${TAG}" \
+            --out "${RUNNER_TEMP}/stage-common"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zterm-release-stage-common
+          path: ${{ runner.temp }}/stage-common
+          if-no-files-found: error
+          retention-days: 7
+
+  build-daemon-linux:
+    name: Stage Linux x64 daemon
+    needs: preflight
+    if: ${{ github.event_name == 'push' || inputs.include_linux_daemon }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: ./.github/actions/dagpipe-sdk
+
+      - name: Stage daemon-linux-x64
+        env:
+          TAG: ${{ needs.preflight.outputs.tag }}
+        run: |
+          node scripts/release/release.mjs build \
+            --targets daemon-linux-x64 \
+            --tag "${TAG}" \
+            --out "${RUNNER_TEMP}/stage-linux"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zterm-release-stage-linux
+          path: ${{ runner.temp }}/stage-linux
+          if-no-files-found: error
+          retention-days: 7
+
+  build-win:
+    name: Stage Windows x64 daemon & installer
+    needs: preflight
+    if: ${{ github.event_name == 'push' || inputs.include_win }}
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: ./.github/actions/dagpipe-sdk
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Stage daemon-win32-x64 and win installer
+        shell: bash
+        env:
+          TAG: ${{ needs.preflight.outputs.tag }}
+        run: |
+          node scripts/release/release.mjs build \
+            --targets daemon-win32-x64,win \
+            --tag "${TAG}" \
+            --out "${RUNNER_TEMP}/stage-win"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zterm-release-stage-win
+          path: ${{ runner.temp }}/stage-win
+          if-no-files-found: error
+          retention-days: 7
+
+  build-android:
+    name: Stage Android APK & OTA manifest
+    needs: preflight
+    if: ${{ github.event_name == 'push' || inputs.include_android }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown,aarch64-linux-android
+
+      - uses: ./.github/actions/dagpipe-sdk
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Stage Android APK and OTA manifest
+        env:
+          TAG: ${{ needs.preflight.outputs.tag }}
+          ZTERM_PUBLISH_RELAY: 'false'
+        run: |
+          node scripts/release/release.mjs build \
+            --targets android \
+            --tag "${TAG}" \
+            --out "${RUNNER_TEMP}/stage-android"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zterm-release-stage-android
+          path: ${{ runner.temp }}/stage-android
+          if-no-files-found: error
+          retention-days: 7
+
+  build-macos:
+    name: Stage signed macOS artifacts
+    needs: preflight
+    if: ${{ github.event_name == 'push' || inputs.include_darwin_daemon || inputs.include_mac_app }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: ./.github/actions/dagpipe-sdk
+
+      - name: Import macOS Keychain signing certificate (fail-closed)
+        env:
+          MAC_SIGN_P12_BASE64: ${{ secrets.MAC_SIGN_P12_BASE64 }}
+          MAC_SIGN_P12_PASSWORD: ${{ secrets.MAC_SIGN_P12_PASSWORD }}
+          MAC_SIGN_IDENTITY: ${{ secrets.MAC_SIGN_IDENTITY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${MAC_SIGN_P12_BASE64}" || -z "${MAC_SIGN_P12_PASSWORD}" ]]; then
+            echo "::error::Missing MAC_SIGN_P12_BASE64 or MAC_SIGN_P12_PASSWORD secret; ad-hoc signing is forbidden." >&2
+            exit 1
+          fi
+          KEYCHAIN_PATH="${RUNNER_TEMP}/zterm-release.keychain-db"
+          CERT_PATH="${RUNNER_TEMP}/zterm-release-cert.p12"
+          KEYCHAIN_PASS="$(openssl rand -hex 24)"
+          echo "${MAC_SIGN_P12_BASE64}" | base64 --decode > "${CERT_PATH}"
+          security create-keychain -p "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
+          security set-keychain-settings -lut 21600 "${KEYCHAIN_PATH}"
+          security unlock-keychain -p "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
+          security import "${CERT_PATH}" -P "${MAC_SIGN_P12_PASSWORD}" -A -t cert -f pkcs12 -k "${KEYCHAIN_PATH}"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
+          security list-keychains -d user -s "${KEYCHAIN_PATH}" login.keychain-db
+          rm -f "${CERT_PATH}"
+          echo "ZTERM_RELEASE_KEYCHAIN=${KEYCHAIN_PATH}" >> "${GITHUB_ENV}"
+          if [[ -n "${MAC_SIGN_IDENTITY}" ]]; then
+            echo "ZTERM_MAC_SIGN_IDENTITY=${MAC_SIGN_IDENTITY}" >> "${GITHUB_ENV}"
+          fi
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Stage macOS targets
+        env:
+          TAG: ${{ needs.preflight.outputs.tag }}
+          INCLUDE_DAEMON: ${{ github.event_name == 'push' || inputs.include_darwin_daemon }}
+          INCLUDE_APP: ${{ github.event_name == 'workflow_dispatch' && inputs.include_mac_app }}
+        run: |
+          set -euo pipefail
+          TARGETS=""
+          if [[ "${INCLUDE_DAEMON}" == "true" ]]; then
+            TARGETS="daemon-darwin-arm64"
+          fi
+          if [[ "${INCLUDE_APP}" == "true" ]]; then
+            if [[ -n "${TARGETS}" ]]; then TARGETS="${TARGETS},mac"; else TARGETS="mac"; fi
+          fi
+          if [[ -z "${TARGETS}" ]]; then
+            echo "No macOS targets requested."
+            exit 0
+          fi
+          node scripts/release/release.mjs build \
+            --targets "${TARGETS}" \
+            --tag "${TAG}" \
+            --out "${RUNNER_TEMP}/stage-macos"
+
+      - name: Remove temporary macOS signing keychain
+        if: always()
+        run: |
+          if [[ -n "${ZTERM_RELEASE_KEYCHAIN:-}" && -f "${ZTERM_RELEASE_KEYCHAIN}" ]]; then
+            security delete-keychain "${ZTERM_RELEASE_KEYCHAIN}" || true
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zterm-release-stage-macos
+          path: ${{ runner.temp }}/stage-macos
+          if-no-files-found: error
+          retention-days: 7
+
+  assemble-and-publish:
+    name: Merge, verify & publish GitHub Release
+    needs:
+      - preflight
+      - build-cli-harmony
+      - build-daemon-linux
+      - build-win
+      - build-android
+      - build-macos
+    if: |
+      always() &&
+      needs.preflight.result == 'success' &&
+      needs.build-cli-harmony.result == 'success' &&
+      (needs.build-daemon-linux.result == 'success' || needs.build-daemon-linux.result == 'skipped') &&
+      (needs.build-win.result == 'success' || needs.build-win.result == 'skipped') &&
+      (needs.build-android.result == 'success' || needs.build-android.result == 'skipped') &&
+      (needs.build-macos.result == 'success' || needs.build-macos.result == 'skipped')
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download staged artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: zterm-release-stage-*
+          path: ${{ runner.temp }}/release-inputs
+
+      - name: Merge and verify release bundle
+        env:
+          TAG: ${{ needs.preflight.outputs.tag }}
+          COMMIT: ${{ needs.preflight.outputs.commit }}
+        run: |
+          set -euo pipefail
+          MERGE_ARGS=()
+          for dir in "${RUNNER_TEMP}"/release-inputs/zterm-release-stage-*; do
+            if [[ -d "${dir}" ]]; then
+              MERGE_ARGS+=(--in "${dir}")
+            fi
+          done
+          node scripts/release/release.mjs merge \
+            "${MERGE_ARGS[@]}" \
+            --out "${RUNNER_TEMP}/release-merged" \
+            --tag "${TAG}" \
+            --commit "${COMMIT}"
+          node scripts/release/release.mjs verify \
+            --dir "${RUNNER_TEMP}/release-merged" \
+            --profile partial
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zterm-release-bundle-${{ needs.preflight.outputs.tag }}
+          path: ${{ runner.temp }}/release-merged
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+          COMMIT: ${{ needs.preflight.outputs.commit }}
+          DRAFT: ${{ needs.preflight.outputs.draft }}
+          PRERELEASE: ${{ needs.preflight.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          PUB_ARGS=(--dir "${RUNNER_TEMP}/release-merged" --tag "${TAG}" --target "${COMMIT}")
+          if [[ "${DRAFT}" == "true" ]]; then
+            PUB_ARGS+=(--draft)
+          else
+            PUB_ARGS+=(--publish-live)
+          fi
+          if [[ "${PRERELEASE}" == "true" ]]; then
+            PUB_ARGS+=(--prerelease)
+          fi
+          node scripts/release/release.mjs publish "${PUB_ARGS[@]}"

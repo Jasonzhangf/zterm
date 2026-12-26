@@ -169,6 +169,7 @@ describe('mac-remote-file-hub-client', () => {
   });
 
   it('uploads a file and updates manifest, then removes it from manifest', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline in test')));
     let savedManifest = '';
     const uploadedPaths: string[] = [];
     const { registry } = createFakeRuntimeRegistry({

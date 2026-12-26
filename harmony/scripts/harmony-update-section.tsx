@@ -42,7 +42,7 @@ export function AppUpdateSection(props: SettingsUpdateUiProps) {
   const ota = readHarmonySourceTag();
   const displayVersion = ota?.versionName || props.currentVersionName;
   const displayCode = ota?.versionCode || props.currentVersionCode;
-  const actionKind = props.otaButtonView?.action ?? 'none';
+  const actionKind: string = props.otaButtonView?.action ?? 'none';
 
   return (
     <div data-testid="settings-update-section" style={settingsSectionStyle()}>

@@ -11,7 +11,9 @@ const ability = await readFile(new URL('../../entry/src/main/ets/entryability/En
 function backHandler(controller, attached) {
   const method = source.match(/  onBackPress\(\): boolean \{[\s\S]*?\n  \}/)?.[0];
   assert.ok(method, 'the entry page must handle system Back');
-  const js = method.replace('onBackPress(): boolean', 'onBackPress()');
+  const js = method
+    .replace('onBackPress(): boolean', 'onBackPress()')
+    .replace(/\(([^)]*):\s*Error\)/g, '($1)');
   const page = vm.runInNewContext(`new (class Page { ${js} })()`);
   page.controller = controller;
   page.controllerAttached = attached;
@@ -58,7 +60,7 @@ test('local entry keeps keyboard and focus ownership in ArkWeb/Web', () => {
   assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyKeyboard'\)/);
   assert.match(source, /deleteJavaScriptRegister\('ZTermConnectionTask'\)/);
   assert.match(source, /name: 'ZTermHarmonySystemBars'/);
-  assert.match(source, /methodList: \['applyTheme'\]/);
+  assert.match(source, /methodList: \['applyTheme', 'setImmersive', 'setRemoteAndroidGestureCapture'\]/);
   const permissions = Array.from(source.matchAll(/'(\{"javascriptProxyPermission":[^']+)'/g), (match) => JSON.parse(match[1]));
   assert.match(source, /permission: LOCAL_APP_PERMISSION/);
   assert.match(source, /const LOCAL_APP_PERMISSION =\s*'\{"javascriptProxyPermission":/);
@@ -495,7 +497,8 @@ test('HarmonyFileBridge saves collision-free base64 files and opens/shares with 
     .replace(/^interface [\s\S]*?^\}/gm, '')
     .replace(/export class /g, 'class ')
     .replace(/function sanitizeBaseName\(raw: string\): string/, 'function sanitizeBaseName(raw)')
-    .replace(/function splitNameAndExtension\(fileName: string\): \{ stem: string; ext: string \}/, 'function splitNameAndExtension(fileName)')
+    .replace(/function splitNameAndExtension\(fileName: string\): (?:FileNameParts|\{ stem: string; ext: string \})/, 'function splitNameAndExtension(fileName)')
+    .replace(/: FileNameParts = /g, ' = ')
     .replace(/function resolveCollisionFreeName\(existingNames: string\[\], fileName: string\): string/, 'function resolveCollisionFreeName(existingNames, fileName)')
     .replace(/const taken = new Set<string>\(\);/g, 'const taken = new Set();')
     .replace(/function inferUtd\(filePath: string, mimeType: string\): string/, 'function inferUtd(filePath, mimeType)')

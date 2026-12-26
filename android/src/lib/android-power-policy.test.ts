@@ -5,13 +5,19 @@ import { describe, expect, it } from 'vitest';
 const androidRoot = resolve(__dirname, '../../native/android/app/src/main');
 
 describe('Android background power policy', () => {
-  it('declares explicit persistent-background execution without battery-optimization bypass', () => {
+  it('declares explicit persistent-background execution for the Android host daemon', () => {
     const manifest = readFileSync(resolve(androidRoot, 'AndroidManifest.xml'), 'utf8');
+    const diagnostics = readFileSync(
+      resolve(androidRoot, 'java/com/zterm/android/AndroidHostDiagnostics.java'),
+      'utf8',
+    );
 
     expect(manifest).toContain('android.permission.WAKE_LOCK');
     expect(manifest).toContain('android.permission.FOREGROUND_SERVICE_SPECIAL_USE');
     expect(manifest).toContain('android:foregroundServiceType="specialUse"');
-    expect(manifest).not.toContain('android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS');
+    expect(manifest).toContain('android:name=".AndroidDaemonHostService"');
+    expect(manifest).toContain('android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS');
+    expect(diagnostics).toContain('isIgnoringBatteryOptimizations');
   });
 
   it('keeps Android transport and network ownership in the connection service', () => {
