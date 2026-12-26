@@ -61,6 +61,9 @@ final class AndroidUnlockManager {
     interface UnlockExecutor {
         JSONObject execute(JSONObject request) throws JSONException;
         boolean hasPrivilegedWorker();
+        default boolean hasAccessibilityUnlock() {
+            return false;
+        }
     }
 
     private final File storageDir;
@@ -122,14 +125,19 @@ final class AndroidUnlockManager {
     }
 
     JSONObject getStatusJson(boolean privilegedWorkerAvailable) throws JSONException {
+        return getStatusJson(privilegedWorkerAvailable, false);
+    }
+
+    JSONObject getStatusJson(boolean privilegedWorkerAvailable, boolean accessibilityAvailable) throws JSONException {
         syncPhysicalUnlockObservation();
         long nowMono = monoClockMs.getAsLong();
         boolean locked = probe.isKeyguardLocked();
         boolean userUnlocked = probe.isUserUnlocked();
         boolean interactive = probe.isInteractive();
         String lockState = resolveLockState(locked, userUnlocked, interactive);
+        boolean canUnlock = privilegedWorkerAvailable || accessibilityAvailable;
         JSONArray methods = new JSONArray();
-        if (privilegedWorkerAvailable) {
+        if (canUnlock) {
             methods.put("pin");
             methods.put("password");
             methods.put("pattern");
@@ -137,8 +145,8 @@ final class AndroidUnlockManager {
         }
         synchronized (lock) {
             JSONObject obj = new JSONObject();
-            obj.put("supported", privilegedWorkerAvailable);
-            obj.put("unlockSupported", privilegedWorkerAvailable);
+            obj.put("supported", canUnlock);
+            obj.put("unlockSupported", canUnlock);
             obj.put("locked", locked);
             obj.put("lockState", lockState);
             obj.put("unlockMethodsSupported", methods);
@@ -153,6 +161,15 @@ final class AndroidUnlockManager {
 
     JSONObject configurePolicy(Integer maxAttempts, boolean clearSaved, boolean privilegedWorkerAvailable)
         throws JSONException {
+        return configurePolicy(maxAttempts, clearSaved, privilegedWorkerAvailable, false);
+    }
+
+    JSONObject configurePolicy(
+        Integer maxAttempts,
+        boolean clearSaved,
+        boolean privilegedWorkerAvailable,
+        boolean accessibilityAvailable
+    ) throws JSONException {
         synchronized (lock) {
             if (maxAttempts != null) {
                 this.maxAttemptsBeforeCircuitBreak = clampMaxAttempts(maxAttempts);
@@ -166,7 +183,7 @@ final class AndroidUnlockManager {
             persistStateLocked();
         }
         notifyStatusChanged();
-        return getStatusJson(privilegedWorkerAvailable);
+        return getStatusJson(privilegedWorkerAvailable, accessibilityAvailable);
     }
 
     JSONObject attemptUnlock(JSONObject request, UnlockExecutor executor) throws JSONException {
@@ -174,24 +191,26 @@ final class AndroidUnlockManager {
             return new JSONObject().put("ok", false).put("error", "invalid_request");
         }
         boolean clearSaved = request.optBoolean("clearSaved", false);
+        boolean privileged = executor.hasPrivilegedWorker();
+        boolean a11yAvailable = executor.hasAccessibilityUnlock();
+        boolean canUnlock = privileged || a11yAvailable;
         if (clearSaved) {
             clearSavedCredentialInternal();
             notifyStatusChanged();
-            JSONObject status = getStatusJson(executor.hasPrivilegedWorker());
+            JSONObject status = getStatusJson(privileged, a11yAvailable);
             status.put("ok", true);
             status.put("cleared", true);
             return status;
         }
 
         syncPhysicalUnlockObservation();
-        boolean privileged = executor.hasPrivilegedWorker();
         boolean wakeOnly = request.optBoolean("wakeScreenOnly", false);
         if (wakeOnly) {
-            if (!privileged) {
+            if (!canUnlock) {
                 return failWithStatus("keyguard_blocked", false);
             }
             JSONObject wakeResp = executor.execute(new JSONObject().put("wakeOnly", true));
-            JSONObject status = getStatusJson(true);
+            JSONObject status = getStatusJson(privileged, a11yAvailable);
             status.put("ok", wakeResp.optBoolean("ok", false));
             status.put("unlocked", !probe.isKeyguardLocked());
             status.put("message", wakeResp.optBoolean("ok", false) ? "" : "wake_failed");
@@ -200,11 +219,11 @@ final class AndroidUnlockManager {
 
         synchronized (lock) {
             if (circuitBroken) {
-                return failWithStatus("circuit_broken", privileged);
+                return failWithStatus("circuit_broken", canUnlock);
             }
         }
 
-        if (!privileged) {
+        if (!canUnlock) {
             return failWithStatus("keyguard_blocked", false);
         }
 
@@ -256,7 +275,7 @@ final class AndroidUnlockManager {
                 saveEncryptedCredential(method, secret, patternPath);
             }
             notifyStatusChanged();
-            JSONObject status = getStatusJson(true);
+            JSONObject status = getStatusJson(privileged, a11yAvailable);
             status.put("ok", true);
             status.put("unlocked", true);
             status.put("message", "");
@@ -276,7 +295,7 @@ final class AndroidUnlockManager {
             persistStateLocked();
         }
         notifyStatusChanged();
-        return failWithStatus(isCircuitBroken() ? "circuit_broken" : "unlock_failed", true);
+        return failWithStatus(isCircuitBroken() ? "circuit_broken" : "unlock_failed", canUnlock);
     }
 
     boolean isCircuitBroken() {

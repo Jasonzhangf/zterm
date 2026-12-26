@@ -5,6 +5,8 @@ export type AndroidHostState = 'stopped' | 'starting' | 'running' | 'error';
 
 export type AndroidHostTier = 'standard' | 'shizuku-adb' | 'root';
 
+export type AndroidHostPreferredMode = 'standard' | 'shizuku' | 'root';
+
 export type AndroidHostChecklistItemStatus = 'ok' | 'warn' | 'fail';
 
 export interface AndroidHostStatus {
@@ -12,6 +14,13 @@ export interface AndroidHostStatus {
   apiLevel: number;
   state: AndroidHostState;
   tier: AndroidHostTier;
+  preferredMode?: AndroidHostPreferredMode;
+  shizukuInstalled?: boolean;
+  shizukuBinderAlive?: boolean;
+  shizukuPermissionGranted?: boolean;
+  writeSecureSettingsGranted?: boolean;
+  modeSwitchOk?: boolean;
+  modeSwitchError?: string;
   hostId: string;
   port: number;
   pid: number | null;
@@ -124,6 +133,11 @@ export interface AndroidDaemonHostPluginInterface {
   getPrivilegedActivationCommand(): Promise<AndroidHostActivationCommandResult>;
   startRootWorker(): Promise<AndroidHostStatus>;
   stopRootWorker(): Promise<AndroidHostStatus>;
+  setPreferredMode(options: { mode: AndroidHostPreferredMode }): Promise<AndroidHostStatus>;
+  enableAccessibilityAuto(options?: { openSettingsFallback?: boolean }): Promise<{ ok: boolean; enabled: boolean; method?: string; openedSettings?: boolean; error?: string }>;
+  requestShizukuPermission(): Promise<{ granted: boolean; error?: string; status: AndroidHostStatus }>;
+  startShizukuWorker(): Promise<AndroidHostStatus>;
+  stopShizukuWorker(): Promise<AndroidHostStatus>;
   getUnlockStatus(): Promise<AndroidHostUnlockStatus>;
   configureUnlockPolicy(options: AndroidHostConfigureUnlockPolicyOptions): Promise<AndroidHostUnlockStatus>;
   exportMagiskModule(): Promise<AndroidHostExportMagiskResult>;
@@ -142,6 +156,11 @@ function createWebUnsupportedStatus(): AndroidHostStatus {
     apiLevel: 0,
     state: 'stopped',
     tier: 'standard',
+    preferredMode: 'standard',
+    shizukuInstalled: false,
+    shizukuBinderAlive: false,
+    shizukuPermissionGranted: false,
+    writeSecureSettingsGranted: false,
     hostId: '',
     port: 3333,
     pid: null,
@@ -208,6 +227,19 @@ export const AndroidDaemonHostPlugin = registerPlugin<AndroidDaemonHostPluginInt
         throw new Error(WEB_UNSUPPORTED_ERROR_MESSAGE);
       },
       stopRootWorker: async () => createWebUnsupportedStatus(),
+      setPreferredMode: async () => {
+        throw new Error(WEB_UNSUPPORTED_ERROR_MESSAGE);
+      },
+      enableAccessibilityAuto: async () => ({ ok: false, enabled: false, error: WEB_UNSUPPORTED_ERROR_MESSAGE }),
+      requestShizukuPermission: async () => ({
+        granted: false,
+        error: WEB_UNSUPPORTED_ERROR_MESSAGE,
+        status: createWebUnsupportedStatus(),
+      }),
+      startShizukuWorker: async () => {
+        throw new Error(WEB_UNSUPPORTED_ERROR_MESSAGE);
+      },
+      stopShizukuWorker: async () => createWebUnsupportedStatus(),
       getUnlockStatus: async () => createWebUnsupportedUnlockStatus(),
       configureUnlockPolicy: async () => createWebUnsupportedUnlockStatus(),
       exportMagiskModule: async () => {
