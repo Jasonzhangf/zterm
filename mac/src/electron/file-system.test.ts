@@ -61,6 +61,13 @@ describe('Mac local file-system adapter', () => {
     const sourcePath = path.join(tmpDir, 'source.bin');
     await fs.promises.writeFile(sourcePath, Buffer.from([0, 1, 2, 3, 4, 5, 6, 7]));
 
+    const stat = await service.statFile(sourcePath);
+    expect(stat).toEqual({ ok: true, size: 8 });
+    const missingStat = await service.statFile(path.join(tmpDir, 'missing.bin'));
+    expect(missingStat.ok).toBe(false);
+    expect(missingStat.size).toBe(0);
+    expect(missingStat.error).toContain('ENOENT');
+
     const first = await service.readFileChunk(sourcePath, 0, 3);
     const second = await service.readFileChunk(sourcePath, 3, 10);
     expect(first.ok).toBe(true);

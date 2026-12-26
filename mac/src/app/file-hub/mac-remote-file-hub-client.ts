@@ -10,6 +10,9 @@ import {
   removeFileHubManifestItem,
   resolveFileHubShareDir,
   upsertFileHubManifestItem,
+  formatDirectDaemonHttpOrigin,
+  streamFileDownloadOverHttp,
+  streamFileUploadOverHttp,
   type AccountFileHubConfig,
   type FileHubDirectoryEntry,
   type FileHubItem,
@@ -27,6 +30,26 @@ export interface MacFsBridgeLike {
   mkdir: (dirPath: string) => Promise<{ ok: boolean; error?: string }>;
   saveFile: (dirPath: string, fileName: string, dataBase64: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
   readFile: (filePath: string) => Promise<{ ok: boolean; dataBase64: string; size: number; error?: string }>;
+  readFileChunk?: (filePath: string, offset: number, length: number) => Promise<{ ok: boolean; data: ArrayBuffer; bytesRead: number; eof: boolean; error?: string }>;
+  statFile?: (filePath: string) => Promise<{ ok: boolean; size: number; error?: string }>;
+  openWriteFile?: (dirPath: string, fileName: string, options?: { append?: boolean }) => Promise<{ ok: boolean; streamId?: string; path?: string; error?: string }>;
+  appendWriteFile?: (streamId: string, data: ArrayBuffer | Uint8Array) => Promise<{ ok: boolean; bytesWritten?: number; size?: number; error?: string }>;
+  closeWriteFile?: (streamId: string) => Promise<{ ok: boolean; path?: string; size?: number; error?: string }>;
+  abortWriteFile?: (streamId: string) => Promise<{ ok: boolean; error?: string }>;
+}
+
+interface FileHubHttpContext {
+  baseUrl: string;
+  token?: string;
+}
+
+function resolveFileHubHttpContext(storageHost: Host): FileHubHttpContext | null {
+  const baseUrl = formatDirectDaemonHttpOrigin(storageHost.bridgeHost, storageHost.bridgePort);
+  if (!baseUrl || typeof fetch !== 'function') return null;
+  return {
+    baseUrl,
+    token: storageHost.authToken?.trim() || undefined,
+  };
 }
 
 export interface RemoteHubListResult {
@@ -409,6 +432,51 @@ function uploadBytesToRuntime(
   });
 }
 
+async function downloadBytesOverHttp(
+  http: FileHubHttpContext,
+  remotePath: string,
+): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  await streamFileDownloadOverHttp({
+    baseUrl: http.baseUrl,
+    token: http.token,
+    remotePath,
+    maxRetries: 2,
+    onChunk: (chunk) => {
+      chunks.push(chunk.slice());
+      total += chunk.byteLength;
+    },
+  });
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
+async function uploadBytesOverHttp(
+  http: FileHubHttpContext,
+  remoteDir: string,
+  fileName: string,
+  bytes: Uint8Array,
+  requestId: string,
+): Promise<string> {
+  await streamFileUploadOverHttp({
+    baseUrl: http.baseUrl,
+    token: http.token,
+    requestId,
+    fileName,
+    targetDir: remoteDir,
+    totalBytes: bytes.byteLength,
+    maxRetries: 2,
+    readChunk: (offset, length) => bytes.subarray(offset, offset + length),
+  });
+  return joinPosixPath(remoteDir, fileName);
+}
+
 async function readRemoteManifestOrEmpty(
   runtime: ReturnType<MacRuntimeRegistry['ensureRuntime']>,
   rootDir: string,
@@ -488,6 +556,17 @@ export async function downloadRemoteHubFileBytes(
     const runtime = await ensureStorageControlRuntime(runtimeRegistry, storageHost);
     const relPath = item.hubRelPath?.trim() || `${FILE_HUB_SHARE_DIR_NAME}/${sanitizeLeafFileName(item.fileName)}`;
     const remotePath = joinPosixPath(rootDir, relPath);
+    const http = resolveFileHubHttpContext(storageHost);
+    if (http) try {
+        const bytes = await downloadBytesOverHttp(http, remotePath);
+        return {
+          ok: true,
+          bytes,
+          bytesBase64: uint8ToBase64Chunked(bytes),
+        };
+      } catch {
+        // Direct HTTP binary streaming is unavailable; fall back to the WebSocket chunk protocol.
+      }
     const bytes = await downloadBytesFromRuntime(runtime, remotePath, item.fileName);
     return {
       ok: true,
@@ -509,15 +588,53 @@ export async function downloadRemoteHubFileToLocal(
   item: Pick<FileHubItem, 'fileName' | 'hubRelPath'>,
   fsApi: MacFsBridgeLike,
 ): Promise<RemoteHubDownloadToLocalResult> {
-  const downloaded = await downloadRemoteHubFileBytes(runtimeRegistry, storageHost, rootDir, item);
-  if (!downloaded.ok || !downloaded.bytesBase64) return { ok: false, error: downloaded.error ?? '下载中转文件失败' };
   try {
+    const runtime = await ensureStorageControlRuntime(runtimeRegistry, storageHost);
+    const relPath = item.hubRelPath?.trim() || `${FILE_HUB_SHARE_DIR_NAME}/${sanitizeLeafFileName(item.fileName)}`;
+    const remotePath = joinPosixPath(rootDir, relPath);
     const baseDownloadDir = await fsApi.getDownloadDir();
     const targetDir = joinPosixPath(baseDownloadDir, 'zterm');
     const mk = await fsApi.mkdir(targetDir);
     if (!mk.ok) return { ok: false, error: mk.error ?? `无法创建下载目录：${targetDir}` };
     const safeName = sanitizeLeafFileName(item.fileName);
-    const saved = await fsApi.saveFile(targetDir, safeName, downloaded.bytesBase64);
+    const http = resolveFileHubHttpContext(storageHost);
+    const canStreamHttp = Boolean(
+      http
+      && typeof fetch === 'function'
+      && fsApi.openWriteFile
+      && fsApi.appendWriteFile
+      && fsApi.closeWriteFile,
+    );
+    if (http && canStreamHttp) {
+      let streamId: string | undefined;
+      try {
+        const opened = await fsApi.openWriteFile!(targetDir, safeName);
+        if (!opened.ok || !opened.streamId) throw new Error(opened.error ?? '无法创建本地下载文件');
+        streamId = opened.streamId;
+        const activeStreamId = streamId;
+        await streamFileDownloadOverHttp({
+          baseUrl: http.baseUrl,
+          token: http.token,
+          remotePath,
+          maxRetries: 2,
+          onChunk: async (chunk) => {
+            const appended = await fsApi.appendWriteFile!(activeStreamId, chunk);
+            if (!appended.ok) throw new Error(appended.error ?? '写入本地文件失败');
+          },
+        });
+        const closed = await fsApi.closeWriteFile!(activeStreamId);
+        if (!closed.ok) throw new Error(closed.error ?? '保存本地文件失败');
+        return {
+          ok: true,
+          localPath: closed.path ?? joinPosixPath(targetDir, safeName),
+        };
+      } catch {
+        if (streamId) await fsApi.abortWriteFile?.(streamId).catch(() => undefined);
+        // Direct HTTP binary streaming failed; fall back to the WebSocket chunk protocol.
+      }
+    }
+    const bytes = await downloadBytesFromRuntime(runtime, remotePath, item.fileName);
+    const saved = await fsApi.saveFile(targetDir, safeName, uint8ToBase64Chunked(bytes));
     if (!saved.ok) return { ok: false, error: saved.error ?? `保存文件失败：${safeName}` };
     return {
       ok: true,
@@ -529,6 +646,44 @@ export async function downloadRemoteHubFileToLocal(
       error: err instanceof Error ? err.message : String(err),
     };
   }
+}
+
+async function registerRemoteHubItem(
+  runtime: ReturnType<MacRuntimeRegistry['ensureRuntime']>,
+  storageHost: Host,
+  rootDir: string,
+  shareDirName: string,
+  safeName: string,
+  sizeBytes: number,
+  sourceDevice: string,
+): Promise<RemoteHubUploadResult> {
+  const nowMs = Date.now();
+  const itemId = `hub-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  const currentManifest = await readRemoteManifestOrEmpty(runtime, rootDir);
+  const prunedManifest = pruneExpiredFileHubManifest(currentManifest, nowMs);
+  const item: FileHubItem = {
+    itemId,
+    fileName: safeName,
+    bytes: typeof sizeBytes === 'number' && Number.isFinite(sizeBytes) ? sizeBytes : 0,
+    sha256: '',
+    sourceDevice,
+    targetDevices: ['*'],
+    route: 't2s-shared-hub',
+    storageKind: 't2s-hub',
+    storageDeviceId: storageHost.relayDeviceId ?? storageHost.id,
+    storageRoot: rootDir,
+    hubRelPath: buildFileHubShareRelPath(safeName, prunedManifest.items, itemId, shareDirName),
+    createdAt: new Date(nowMs).toISOString(),
+    expiresAt: new Date(nowMs + DEFAULT_FILE_HUB_TTL_MS).toISOString(),
+  };
+
+  const nextManifest = upsertFileHubManifestItem(
+    prunedManifest,
+    item,
+    nowMs,
+  );
+  await writeRemoteManifest(runtime, rootDir, nextManifest);
+  return { ok: true, item };
 }
 
 export async function uploadLocalFileToRemoteHub(
@@ -545,34 +700,15 @@ export async function uploadLocalFileToRemoteHub(
     const bytes = base64ToUint8(localFile.bytesBase64);
     const shareDir = resolveFileHubShareDir(rootDir, shareDirName);
     await uploadBytesToRuntime(runtime, shareDir, safeName, bytes);
-
-    const nowMs = Date.now();
-    const itemId = `hub-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-    const currentManifest = await readRemoteManifestOrEmpty(runtime, rootDir);
-    const prunedManifest = pruneExpiredFileHubManifest(currentManifest, nowMs);
-    const item: FileHubItem = {
-      itemId,
-      fileName: safeName,
-      bytes: typeof localFile.size === 'number' && Number.isFinite(localFile.size) ? localFile.size : bytes.length,
-      sha256: '',
+    return await registerRemoteHubItem(
+      runtime,
+      storageHost,
+      rootDir,
+      shareDirName,
+      safeName,
+      typeof localFile.size === 'number' && Number.isFinite(localFile.size) ? localFile.size : bytes.length,
       sourceDevice,
-      targetDevices: ['*'],
-      route: 't2s-shared-hub',
-      storageKind: 't2s-hub',
-      storageDeviceId: storageHost.relayDeviceId ?? storageHost.id,
-      storageRoot: rootDir,
-      hubRelPath: buildFileHubShareRelPath(safeName, prunedManifest.items, itemId, shareDirName),
-      createdAt: new Date(nowMs).toISOString(),
-      expiresAt: new Date(nowMs + DEFAULT_FILE_HUB_TTL_MS).toISOString(),
-    };
-
-    const nextManifest = upsertFileHubManifestItem(
-      prunedManifest,
-      item,
-      nowMs,
     );
-    await writeRemoteManifest(runtime, rootDir, nextManifest);
-    return { ok: true, item };
   } catch (err) {
     return {
       ok: false,
@@ -735,6 +871,73 @@ export async function uploadHubFileWithFallback(input: HubUploadInput): Promise<
       error: cliError ?? '未找到可用的中转站存储主机',
     };
 
+  const rootDir = resolveMacHubRootPath(storageHost, input.activeStorage, input.hubConfig);
+  const shareDirName = input.hubConfig.shareDirName || input.activeStorage?.shareDirName || FILE_HUB_SHARE_DIR_NAME;
+  const http = resolveFileHubHttpContext(storageHost);
+  if (http && typeof fetch === 'function') {
+    try {
+      const runtime = await ensureStorageControlRuntime(input.runtimeRegistry, storageHost);
+      const shareDir = resolveFileHubShareDir(rootDir, shareDirName);
+      const safeName = sanitizeLeafFileName(displayName);
+      const requestId = `hub-http-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      if (input.browserFile) {
+        const totalBytes = input.browserFile.size;
+        await streamFileUploadOverHttp({
+          baseUrl: http.baseUrl,
+          token: http.token,
+          requestId,
+          fileName: safeName,
+          targetDir: shareDir,
+          totalBytes,
+          maxRetries: 2,
+          readChunk: async (offset, length) => new Uint8Array(
+            await input.browserFile!.slice(offset, offset + length).arrayBuffer(),
+          ),
+        });
+        const registered = await registerRemoteHubItem(
+          runtime,
+          storageHost,
+          rootDir,
+          shareDirName,
+          safeName,
+          totalBytes,
+          'macOS',
+        );
+        if (registered.ok) return { ok: true, fileName: displayName };
+      } else if (input.filePath && input.fsApi?.readFileChunk && input.fsApi.statFile) {
+        const stat = await input.fsApi.statFile(input.filePath);
+        if (stat.ok) {
+          await streamFileUploadOverHttp({
+            baseUrl: http.baseUrl,
+            token: http.token,
+            requestId,
+            fileName: safeName,
+            targetDir: shareDir,
+            totalBytes: stat.size,
+            maxRetries: 2,
+            readChunk: async (offset, length) => {
+              const read = await input.fsApi!.readFileChunk!(input.filePath!, offset, length);
+              if (!read.ok) throw new Error(read.error ?? '读取本地文件失败');
+              return read.data;
+            },
+          });
+          const registered = await registerRemoteHubItem(
+            runtime,
+            storageHost,
+            rootDir,
+            shareDirName,
+            safeName,
+            stat.size,
+            'macOS',
+          );
+          if (registered.ok) return { ok: true, fileName: displayName };
+        }
+      }
+    } catch {
+      // Direct HTTP binary streaming failed; fall back to the WebSocket chunk protocol.
+    }
+  }
+
   let bytesBase64 = '';
   let size: number | undefined;
   try {
@@ -752,8 +955,6 @@ export async function uploadHubFileWithFallback(input: HubUploadInput): Promise<
     return { ok: false, fileName: displayName, error: err instanceof Error ? err.message : String(err) };
   }
 
-  const rootDir = resolveMacHubRootPath(storageHost, input.activeStorage, input.hubConfig);
-  const shareDirName = input.hubConfig.shareDirName || input.activeStorage?.shareDirName || FILE_HUB_SHARE_DIR_NAME;
   const remoteRes = await uploadLocalFileToRemoteHub(
     input.runtimeRegistry,
     storageHost,

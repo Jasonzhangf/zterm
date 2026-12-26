@@ -55,6 +55,7 @@ function createFakeRuntimeRegistry(handlers: {
 describe('mac-remote-file-hub-client', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     window.localStorage.clear();
   });
 
@@ -323,4 +324,204 @@ describe('mac-remote-file-hub-client', () => {
     });
     expect(dlOut).toEqual({ ok: true, localPath: '/Users/jason/Downloads/zterm/a.txt' });
   });
+
+  it('streams remote hub downloads directly to local file over raw HTTP without base64', async () => {
+    const content = new TextEncoder().encode('hello-http-hub-download');
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const parsed = new URL(url);
+      expect(parsed.pathname).toBe('/api/v1/files/download');
+      expect(parsed.searchParams.get('path')).toBe('/data/zterm-hub/share/hello.txt');
+      expect(parsed.searchParams.get('token')).toBe('tok');
+      expect(init?.method).toBe('GET');
+      const chunks = [content.slice(0, 8), content.slice(8)];
+      let index = 0;
+      return {
+        ok: true,
+        status: 200,
+        headers: {
+          get: (name: string) => (name.toLowerCase() === 'content-length' ? String(content.length) : null),
+        },
+        body: {
+          getReader: () => ({
+            read: async () => (index < chunks.length
+              ? { done: false, value: chunks[index++] }
+              : { done: true, value: undefined }),
+            releaseLock: () => undefined,
+          }),
+        },
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { registry } = createFakeRuntimeRegistry({ onSend: () => false });
+    const appended: Uint8Array[] = [];
+    const fsApi = {
+      getDownloadDir: vi.fn().mockResolvedValue('/Users/jason/Downloads'),
+      mkdir: vi.fn().mockResolvedValue({ ok: true }),
+      saveFile: vi.fn().mockResolvedValue({ ok: true, path: '/Users/jason/Downloads/zterm/hello.txt' }),
+      readFile: vi.fn(),
+      openWriteFile: vi.fn().mockResolvedValue({ ok: true, streamId: 'stream-1', path: '/Users/jason/Downloads/zterm/hello.txt' }),
+      appendWriteFile: vi.fn(async (_streamId: string, chunk: Uint8Array) => {
+        appended.push(chunk.slice());
+        return { ok: true, bytesWritten: chunk.byteLength };
+      }),
+      closeWriteFile: vi.fn().mockResolvedValue({ ok: true, path: '/Users/jason/Downloads/zterm/hello.txt' }),
+      abortWriteFile: vi.fn().mockResolvedValue({ ok: true }),
+    };
+    const res = await downloadRemoteHubFileToLocal(
+      registry,
+      makeHost(),
+      '/data/zterm-hub',
+      { fileName: 'hello.txt', hubRelPath: 'share/hello.txt' },
+      fsApi,
+    );
+    expect(res).toEqual({ ok: true, localPath: '/Users/jason/Downloads/zterm/hello.txt' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fsApi.openWriteFile).toHaveBeenCalledWith('/Users/jason/Downloads/zterm', 'hello.txt');
+    const total = appended.reduce((sum, part) => sum + part.byteLength, 0);
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const part of appended) {
+      merged.set(part, offset);
+      offset += part.byteLength;
+    }
+    expect(Array.from(merged)).toEqual(Array.from(content));
+    expect(fsApi.closeWriteFile).toHaveBeenCalledWith('stream-1');
+    expect(fsApi.abortWriteFile).not.toHaveBeenCalled();
+    expect(fsApi.saveFile).not.toHaveBeenCalled();
+  });
+
+
+  it('aborts a partial HTTP download and falls back to WebSocket chunks when HTTP fails', async () => {
+    const content = new TextEncoder().encode('fallback-content');
+    const contentB64 = uint8ToBase64Chunked(content);
+    const fetchMock = vi.fn(async () => ({ ok: false, status: 404 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { registry } = createFakeRuntimeRegistry({
+      onSend: (msg, emit) => {
+        const payload = msg.payload as Record<string, unknown>;
+        const requestId = String(payload.requestId ?? '');
+        if (msg.type === 'file-download-request') {
+          queueMicrotask(() => {
+            emit({ type: 'file-download-chunk', payload: { requestId, chunkIndex: 0, dataBase64: contentB64 } });
+            emit({ type: 'file-download-complete', payload: { requestId } });
+          });
+          return true;
+        }
+        return false;
+      },
+    });
+    const fsApi = {
+      getDownloadDir: vi.fn().mockResolvedValue('/Users/jason/Downloads'),
+      mkdir: vi.fn().mockResolvedValue({ ok: true }),
+      saveFile: vi.fn().mockResolvedValue({ ok: true, path: '/Users/jason/Downloads/zterm/hello.txt' }),
+      readFile: vi.fn(),
+      openWriteFile: vi.fn().mockResolvedValue({ ok: true, streamId: 'stream-failed', path: '/Users/jason/Downloads/zterm/hello.txt' }),
+      appendWriteFile: vi.fn().mockResolvedValue({ ok: true, bytesWritten: 0 }),
+      closeWriteFile: vi.fn().mockResolvedValue({ ok: true, path: '/Users/jason/Downloads/zterm/hello.txt' }),
+      abortWriteFile: vi.fn().mockResolvedValue({ ok: true }),
+    };
+    const res = await downloadRemoteHubFileToLocal(
+      registry,
+      makeHost(),
+      '/data/zterm-hub',
+      { fileName: 'hello.txt', hubRelPath: 'share/hello.txt' },
+      fsApi,
+    );
+    expect(res).toEqual({ ok: true, localPath: '/Users/jason/Downloads/zterm/hello.txt' });
+    expect(fsApi.abortWriteFile).toHaveBeenCalledWith('stream-failed');
+    expect(fsApi.closeWriteFile).not.toHaveBeenCalled();
+    expect(fsApi.saveFile).toHaveBeenCalledWith('/Users/jason/Downloads/zterm', 'hello.txt', contentB64);
+  });
+
+  it('streams local file hub uploads over raw HTTP from chunked fs reads without base64', async () => {
+    const content = new TextEncoder().encode('upload-http-hub-body');
+    const postedBodies: Uint8Array[] = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const parsed = new URL(url);
+      expect(parsed.pathname).toBe('/api/v1/remote-transfer');
+      expect(parsed.searchParams.get('mode')).toBe('upload-file');
+      expect(parsed.searchParams.get('name')).toBe('demo.bin');
+      expect(parsed.searchParams.get('targetDir')?.endsWith('/share')).toBe(true);
+      expect(parsed.searchParams.get('token')).toBe('tok');
+      const uploadId = parsed.searchParams.get('uploadId');
+      postedBodies.push(new Uint8Array(init?.body as Uint8Array));
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, complete: true, uploadId, bytes: content.length }),
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    let savedManifest = '';
+    const captured = createFakeRuntimeRegistry({
+      onSend: (msg, emit) => {
+        const payload = msg.payload as Record<string, unknown>;
+        const requestId = String(payload.requestId ?? '');
+        if (msg.type === 'file-download-request') {
+          queueMicrotask(() => emit({ type: 'file-download-error', payload: { requestId, error: 'not found' } }));
+          return true;
+        }
+        if (msg.type === 'file-upload-start') return true;
+        if (msg.type === 'file-upload-chunk') {
+          if (String(payload.dataBase64 ?? '').length > 0) {
+            savedManifest += new TextDecoder().decode(
+              Uint8Array.from(atob(String(payload.dataBase64)), (c) => c.charCodeAt(0)),
+            );
+          }
+          return true;
+        }
+        if (msg.type === 'file-upload-end') {
+          queueMicrotask(() => emit({ type: 'file-upload-complete', payload: { requestId } }));
+          return true;
+        }
+        return false;
+      },
+    });
+    const readFileChunk = vi.fn(async (_path: string, offset: number, length: number) => {
+      const part = content.slice(offset, offset + length);
+      return {
+        ok: true,
+        data: part.buffer.slice(part.byteOffset, part.byteOffset + part.byteLength),
+        bytesRead: part.byteLength,
+        eof: offset + part.byteLength >= content.length,
+      };
+    });
+    const fsApi = {
+      getDownloadDir: vi.fn(),
+      mkdir: vi.fn(),
+      saveFile: vi.fn(),
+      readFile: vi.fn(() => {
+        throw new Error('legacy whole-file readFile must not be used');
+      }),
+      statFile: vi.fn().mockResolvedValue({ ok: true, size: content.length }),
+      readFileChunk,
+    };
+    const hubConfig = {
+      schemaVersion: 1 as const,
+      shareDirName: 'share',
+      registeredStorageDevices: [],
+      updatedAt: '2026-12-23T00:00:00.000Z',
+    };
+    const out = await uploadHubFileWithFallback({
+      runtimeRegistry: captured.registry,
+      fsApi,
+      hosts: [makeHost()],
+      hubConfig,
+      activeStorage: null,
+      filePath: '/tmp/demo.bin',
+    });
+    expect(out).toEqual({ ok: true, fileName: 'demo.bin' });
+    expect(readFileChunk).toHaveBeenCalled();
+    expect(fsApi.readFile).not.toHaveBeenCalled();
+    const postedTotal = postedBodies.reduce((sum, part) => sum + part.byteLength, 0);
+    const posted = new Uint8Array(postedTotal);
+    let offset = 0;
+    for (const part of postedBodies) {
+      posted.set(part, offset);
+      offset += part.byteLength;
+    }
+    expect(Array.from(posted)).toEqual(Array.from(content));
+    expect(JSON.parse(savedManifest).items[0].fileName).toBe('demo.bin');
+  });
+
 });
