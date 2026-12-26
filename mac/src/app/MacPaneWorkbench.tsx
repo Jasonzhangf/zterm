@@ -131,6 +131,8 @@ interface MacPaneWorkbenchProps {
     contentHeight: number;
     orientation: FloatingContentOrientation;
     label: string;
+    isSmallAppTarget?: boolean;
+    appScaleMode?: 'actual' | 'fit';
   }) => void;
   serverDirectoryServers?: readonly MacServerDirectoryServer[];
   localSelfIdentity?: MacLocalHostIdentity | null;
@@ -164,6 +166,32 @@ interface MacPaneContextMenuState {
   tabId: string;
   left: number;
   top: number;
+}
+
+export function resolveMacSmallAppPanelStyle(
+  natural: {
+    width: number;
+    height: number;
+    isSmallAppTarget: boolean;
+    appScaleMode: 'actual' | 'fit';
+  } | undefined,
+  options: { paneFullscreen: boolean; isFloatingWindow: boolean; chromeHeight?: number },
+): { width: string; height: string; maxWidth: number; maxHeight: number } | null {
+  const chrome = options.chromeHeight ?? 36;
+  return natural
+    && natural.isSmallAppTarget
+    && natural.appScaleMode !== 'fit'
+    && !options.paneFullscreen
+    && !options.isFloatingWindow
+    && natural.width > 0
+    && natural.height > 0
+    ? {
+        width: `min(100%, ${natural.width}px)`,
+        height: `min(100%, ${natural.height + chrome}px)`,
+        maxWidth: natural.width,
+        maxHeight: natural.height + chrome,
+      }
+    : null;
 }
 
 export function MacPaneWorkbench({
@@ -233,6 +261,57 @@ export function MacPaneWorkbench({
     });
   }, [setWorkbench]);
   const [fullscreenPaneId, setFullscreenPaneId] = useState<string | null>(null);
+  const [pinchAddBarOpen, setPinchAddBarOpen] = useState(false);
+  const [addWindowOpen, setAddWindowOpen] = useState(false);
+  const [addWindowHostId, setAddWindowHostId] = useState<string>('');
+  const [addWindowFloating, setAddWindowFloating] = useState(false);
+  const [paneNaturalSizeById, setPaneNaturalSizeById] = useState<Record<string, {
+    width: number;
+    height: number;
+    isSmallAppTarget: boolean;
+    appScaleMode: 'actual' | 'fit';
+  }>>({});
+  const handlePaneContentAspectReported = useCallback((paneId: string, info: {
+    aspectRatio: number;
+    contentWidth: number;
+    contentHeight: number;
+    orientation: FloatingContentOrientation;
+    label: string;
+    isSmallAppTarget?: boolean;
+    appScaleMode?: 'actual' | 'fit';
+  }) => {
+    const nextIsSmall = Boolean(info.isSmallAppTarget);
+    const nextScaleMode = info.appScaleMode ?? 'actual';
+    const nextW = Math.round(info.contentWidth);
+    const nextH = Math.round(info.contentHeight);
+    setPaneNaturalSizeById((prev) => {
+      const existing = prev[paneId];
+      return existing
+        && existing.width === nextW
+        && existing.height === nextH
+        && existing.isSmallAppTarget === nextIsSmall
+        && existing.appScaleMode === nextScaleMode
+        ? prev
+        : {
+            ...prev,
+            [paneId]: { width: nextW, height: nextH, isSmallAppTarget: nextIsSmall, appScaleMode: nextScaleMode },
+          };
+    });
+    onPaneContentAspectChange?.(paneId, info);
+  }, [onPaneContentAspectChange]);
+  const selectedAddWindowHost = hosts.find((h) => h.id === addWindowHostId) ?? preferredHost ?? hosts[0] ?? null;
+  const openAddWindowFlow = useCallback(() => {
+    !addWindowHostId && (preferredHost?.id ?? hosts[0]?.id) && setAddWindowHostId(preferredHost?.id ?? hosts[0]!.id);
+    setAddWindowOpen(true);
+  }, [addWindowHostId, hosts, preferredHost]);
+  const submitAddWindowTarget = useCallback((mode: MacBindPaneHostMode) => {
+    selectedAddWindowHost && (() => {
+      addWindowFloating && onOpenHostInFloatingWindow
+        ? onOpenHostInFloatingWindow(selectedAddWindowHost, mode)
+        : onSplitAndBindPaneHost?.(workbench.workspace.activePaneId, selectedAddWindowHost, mode);
+      setAddWindowOpen(false);
+    })();
+  }, [addWindowFloating, onOpenHostInFloatingWindow, onSplitAndBindPaneHost, selectedAddWindowHost, workbench.workspace.activePaneId]);
   const activeFullscreenPaneId = fullscreenPaneId === activePaneId ? activePaneId : null;
   const prevWindowFullScreenRef = useRef(windowFullScreen);
   useEffect(() => {
@@ -754,14 +833,14 @@ return updated;
       listSplitTreePaneIds(workbench.paneTreeRoot).map((paneId, index) => [paneId, index + 1]),
     )), [workbench.paneTreeRoot]);
 
-  const slots: PaneSlotDefinition[] = workbench.workspace.panes.map((pane, index) => ({
-    id: pane.id,
-    title: `Pane ${index + 1}`,
-    size: pane.size,
-    isActive: pane.id === workbench.workspace.activePaneId,
-    tabIds: pane.tabs.map((t) => t.id),
-    activeTabId: pane.activeTabId,
-    render: () => (
+  const slots: PaneSlotDefinition[] = workbench.workspace.panes.map((pane, index) => {
+    const natural = paneNaturalSizeById[pane.id];
+    const smallAppPanelStyle = resolveMacSmallAppPanelStyle(natural, {
+      paneFullscreen: activeFullscreenPaneId === pane.id,
+      isFloatingWindow,
+      chromeHeight: 36,
+    });
+    const panelNode = (
       <MacTerminalPane
         pane={pane}
         paneIndex={paneIndexLookup.get(pane.id) ?? index + 1}
@@ -788,7 +867,7 @@ return updated;
         onToggleFloatingPinOnTop={onToggleFloatingPinOnTop}
         onMinimizeFloatingToOrb={onMinimizeFloatingToOrb}
         onExitFloating={onExitFloating}
-        onPaneContentAspectChange={onPaneContentAspectChange}
+        onPaneContentAspectChange={handlePaneContentAspectReported}
         paneFullscreen={activeFullscreenPaneId === pane.id}
         onOpenFiles={onOpenFiles}
         onOpenTransferHub={onOpenTransferHub}
@@ -842,8 +921,49 @@ return updated;
         onOpenHostSession={onOpenHostSession}
         onCommitMultiPaneBatch={onCommitMultiPaneBatch}
       />
-    ),
-  }));
+    );
+    return {
+      id: pane.id,
+      title: `Pane ${index + 1}`,
+      size: pane.size,
+      isActive: pane.id === workbench.workspace.activePaneId,
+      tabIds: pane.tabs.map((t) => t.id),
+      activeTabId: pane.activeTabId,
+      render: () => smallAppPanelStyle ? (
+        <div
+          style={{
+            display: 'flex',
+            width: '100%',
+            height: '100%',
+            alignItems: 'center',
+            justifyContent: 'center',
+            overflow: 'auto',
+          }}
+        >
+          <div
+            data-small-app-panel="true"
+            data-testid={`mac-small-app-panel-${pane.id}`}
+            style={{
+              width: smallAppPanelStyle.width,
+              height: smallAppPanelStyle.height,
+              maxWidth: smallAppPanelStyle.maxWidth,
+              maxHeight: smallAppPanelStyle.maxHeight,
+              margin: 'auto',
+              display: 'flex',
+              flexDirection: 'column',
+              borderRadius: 8,
+              overflow: 'hidden',
+              border: '1px solid rgba(148, 163, 184, 0.28)',
+              boxShadow: '0 8px 28px rgba(0, 0, 0, 0.32)',
+              flexShrink: 0,
+            }}
+          >
+            {panelNode}
+          </div>
+        </div>
+      ) : panelNode,
+    };
+  });
 
   return (
     <>
@@ -851,8 +971,179 @@ return updated;
         data-testid="mac-pane-workbench-surface"
         className={splitVisible && !workbench.paneTreeRoot ? 'mac-flat-stage' : undefined}
         data-zoomed={Boolean(activeFullscreenPaneId)}
+        onWheel={(event) => {
+          event.ctrlKey && event.deltaY > 12 && setPinchAddBarOpen(true);
+          event.ctrlKey && event.deltaY < -12 && pinchAddBarOpen && setPinchAddBarOpen(false);
+        }}
         style={{ position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0, width: '100%', height: '100%' }}
       >
+        {pinchAddBarOpen ? (
+          <div
+            data-testid="mac-stage-pinch-add-bar"
+            role="toolbar"
+            aria-label="排版快捷栏"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              padding: '6px 12px',
+              background: 'color-mix(in srgb, var(--shell-panelBg, #111827) 94%, transparent)',
+              borderBottom: '1px solid rgba(148, 163, 184, 0.24)',
+              flexShrink: 0,
+              zIndex: 40,
+            }}
+          >
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span
+                data-testid="mac-stage-layout-mode-pill"
+                style={{ fontSize: 12, fontWeight: 600, color: 'var(--shell-panelMuted, #94a3b8)' }}
+              >
+                {workbench.workspace.panes.length > 1 ? `多窗口 (${workbench.workspace.panes.length})` : '单窗口'}
+              </span>
+              <button
+                type="button"
+                className="mac-primary-button"
+                data-testid="mac-stage-pinch-add-button"
+                onClick={openAddWindowFlow}
+                style={{ fontSize: 12, minHeight: 26, padding: '2px 10px' }}
+              >
+                ＋ 添加窗口
+              </button>
+              {layoutProfiles && layoutProfiles.length > 0 && onOpenLocalProfile
+                ? layoutProfiles.slice(0, 3).map((profile) => (
+                    <button
+                      key={profile.id}
+                      type="button"
+                      className="mac-secondary-button"
+                      data-testid={`mac-stage-restore-profile-${profile.id}`}
+                      onClick={() => {
+                        onOpenLocalProfile(profile.id);
+                        setPinchAddBarOpen(false);
+                      }}
+                      style={{ fontSize: 11, minHeight: 24, padding: '2px 8px' }}
+                    >
+                      恢复：{profile.name}
+                    </button>
+                  ))
+                : null}
+            </div>
+            <button
+              type="button"
+              className="mac-secondary-button"
+              data-testid="mac-stage-pinch-add-done"
+              onClick={() => {
+                setAddWindowOpen(false);
+                setPinchAddBarOpen(false);
+              }}
+              style={{ fontSize: 11, minHeight: 24, padding: '2px 8px' }}
+            >
+              完成
+            </button>
+          </div>
+        ) : null}
+        {addWindowOpen ? (
+          <div
+            data-testid="mac-add-window-popover"
+            role="dialog"
+            aria-label="添加窗口"
+            style={{
+              position: 'absolute',
+              top: 44,
+              left: 12,
+              zIndex: 90,
+              width: 'min(420px, calc(100% - 24px))',
+              padding: 12,
+              borderRadius: 10,
+              background: 'var(--shell-panelBg, #111827)',
+              border: '1px solid rgba(148, 163, 184, 0.32)',
+              boxShadow: '0 16px 40px rgba(0, 0, 0, 0.45)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--shell-panelText, #e5e7eb)' }}>
+                添加窗口
+              </span>
+              <button
+                type="button"
+                className="mac-secondary-button"
+                onClick={() => setAddWindowOpen(false)}
+                style={{ fontSize: 11, minHeight: 22, padding: '2px 6px' }}
+              >
+                关闭
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 11, color: 'var(--shell-panelMuted, #94a3b8)' }}>1. 选择机器</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                {hosts.map((h) => (
+                  <button
+                    key={h.id}
+                    type="button"
+                    data-testid={`mac-add-window-host-${h.id}`}
+                    className={selectedAddWindowHost?.id === h.id ? 'mac-primary-button' : 'mac-secondary-button'}
+                    aria-pressed={selectedAddWindowHost?.id === h.id}
+                    onClick={() => setAddWindowHostId(h.id)}
+                    style={{ fontSize: 11, minHeight: 24, padding: '2px 8px' }}
+                  >
+                    {h.name || h.bridgeHost}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <span style={{ fontSize: 11, color: 'var(--shell-panelMuted, #94a3b8)' }}>2. 是否浮窗</span>
+              <button
+                type="button"
+                data-testid="mac-add-window-floating-toggle"
+                className={addWindowFloating ? 'mac-primary-button' : 'mac-secondary-button'}
+                aria-pressed={addWindowFloating}
+                onClick={() => setAddWindowFloating((v) => !v)}
+                style={{ fontSize: 11, minHeight: 24, padding: '2px 10px' }}
+              >
+                {addWindowFloating ? '独立浮窗' : '嵌入当前排版'}
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 11, color: 'var(--shell-panelMuted, #94a3b8)' }}>3. 选择目标</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                <button
+                  type="button"
+                  data-testid="mac-add-window-target-app"
+                  className="mac-primary-button"
+                  disabled={!selectedAddWindowHost}
+                  onClick={() => submitAddWindowTarget('stream:standalone')}
+                  style={{ fontSize: 11, minHeight: 26, padding: '2px 10px' }}
+                >
+                  应用 / 虚拟屏
+                </button>
+                <button
+                  type="button"
+                  data-testid="mac-add-window-target-fullscreen"
+                  className="mac-secondary-button"
+                  disabled={!selectedAddWindowHost}
+                  onClick={() => submitAddWindowTarget('stream:fullscreen')}
+                  style={{ fontSize: 11, minHeight: 26, padding: '2px 10px' }}
+                >
+                  全屏桌面
+                </button>
+                <button
+                  type="button"
+                  data-testid="mac-add-window-target-tui"
+                  className="mac-secondary-button"
+                  disabled={!selectedAddWindowHost}
+                  onClick={() => submitAddWindowTarget('tui')}
+                  style={{ fontSize: 11, minHeight: 26, padding: '2px 10px' }}
+                >
+                  终端 TUI
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
         <PaneStage
           platform={platform}
           splitVisible={splitVisible}

@@ -238,6 +238,8 @@ export function MacTerminalPane({
     contentHeight: number;
     orientation: FloatingContentOrientation;
     label: string;
+    isSmallAppTarget?: boolean;
+    appScaleMode?: 'actual' | 'fit';
   }) => void;
   paneFullscreen?: boolean;
   onOpenFiles?: () => void;
@@ -554,7 +556,13 @@ return undefined;
   const isElectronWebviewSupported = typeof window !== 'undefined' && Boolean((window as unknown as { ztermMac?: unknown }).ztermMac);
   const paneSurfaceRef = useRef<HTMLDivElement | null>(null);
   const [screenshotStream, setScreenshotStream] = useState<{ tabId: string; stream: PanelScreenshotStream } | null>(null);
-  const [streamContentDims, setStreamContentDims] = useState<{ width: number; height: number; source: 'video' | 'slot' | 'target' } | null>(null);
+  const [streamContentDims, setStreamContentDims] = useState<{
+    width: number;
+    height: number;
+    source: 'video' | 'slot' | 'target';
+    isSmallAppTarget?: boolean;
+    appScaleMode?: 'actual' | 'fit';
+  } | null>(null);
   useEffect(() => {
     setStreamContentDims(null);
   }, [activeTab?.id, activeTab?.remoteStreamTargetId, activeTab?.remoteStreamSlot?.targetId]);
@@ -582,6 +590,8 @@ if ((activeTab?.kind === 'remote-stream' && streamContentDims)) {
     contentHeight: resolved.contentHeight,
     orientation: resolved.orientation,
     label: resolved.label,
+    ...(typeof streamContentDims.isSmallAppTarget === 'boolean' ? { isSmallAppTarget: streamContentDims.isSmallAppTarget } : {}),
+    ...(streamContentDims.appScaleMode ? { appScaleMode: streamContentDims.appScaleMode } : {}),
   });
 }
 })(), [activeTab?.kind, onPaneContentAspectChange, pane.id, resolvePaneFloatingAspect, streamContentDims]);

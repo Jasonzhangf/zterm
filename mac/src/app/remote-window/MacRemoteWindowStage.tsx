@@ -347,7 +347,13 @@ interface MacRemoteWindowStageProps {
   onRejoinPanelCombinedGroup?: (target: RemoteWindowStreamTargetManifest) => void;
   onAssignPanelAppTarget?: (slot: MacRemoteTiledSlotProp) => void;
   onStreamSnapshot?: (info: PanelScreenshotStream) => void;
-  onContentAspectRatioChange?: (dims: { width: number; height: number; source: 'video' | 'slot' | 'target' }) => void;
+  onContentAspectRatioChange?: (dims: {
+    width: number;
+    height: number;
+    source: 'video' | 'slot' | 'target';
+    isSmallAppTarget?: boolean;
+    appScaleMode?: 'actual' | 'fit';
+  }) => void;
   onPanelTargetMenuStateChange?: (state: MacPanelTargetMenuState | null) => void;
   onOpenFiles?: () => void;
   onOpenTransferHub?: () => void;
@@ -2278,24 +2284,32 @@ const hasLogicalTargetBounds = Boolean(targetBounds && targetBounds.width > 0 &&
 const hasLogicalSlotOrig = Boolean(slotCrop?.origWidth && slotCrop?.origHeight && slotCrop.origWidth > 0 && slotCrop.origHeight > 0);
 const hasVideoDims = Boolean(videoDims && videoDims.width > 0 && videoDims.height > 0);
 const hasSlotCropRatio = Boolean(slotCrop && slotCrop.nw > 0 && slotCrop.nh > 0 && hasVideoDims);
+const isSmallAppTarget = Boolean(
+  (slotCrop && slotCrop.targetId)
+  || (snapshot.activeTarget && (!isDesktopDisplayTarget(snapshot.activeTarget) || isVirtualDisplayTarget(snapshot.activeTarget))),
+);
 hasLogicalSlotOrig
-  ? cb({ width: Math.round(slotCrop!.origWidth!), height: Math.round(slotCrop!.origHeight!), source: 'slot' })
+  ? cb({ width: Math.round(slotCrop!.origWidth!), height: Math.round(slotCrop!.origHeight!), source: 'slot', isSmallAppTarget, appScaleMode })
   : hasLogicalTargetBounds
-    ? cb({ width: Math.round(targetBounds!.width), height: Math.round(targetBounds!.height), source: 'target' })
+    ? cb({ width: Math.round(targetBounds!.width), height: Math.round(targetBounds!.height), source: 'target', isSmallAppTarget, appScaleMode })
     : hasSlotCropRatio
       ? cb({
           width: Math.max(1, Math.round((videoDims!.width * slotCrop!.nw) / localDpr)),
           height: Math.max(1, Math.round((videoDims!.height * slotCrop!.nh) / localDpr)),
           source: 'slot',
+          isSmallAppTarget,
+          appScaleMode,
         })
       : hasVideoDims
         ? cb({
             width: Math.max(1, Math.round(videoDims!.width / localDpr)),
             height: Math.max(1, Math.round(videoDims!.height / localDpr)),
             source: 'video',
+            isSmallAppTarget,
+            appScaleMode,
           })
         : undefined;
-}, [slotCrop, snapshot.activeTarget, videoDims]);
+}, [appScaleMode, slotCrop, snapshot.activeTarget, videoDims]);
 const getSurfaceSize = () => {
     const rect = surfaceRef.current?.getBoundingClientRect();
     return {
