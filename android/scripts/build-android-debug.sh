@@ -47,6 +47,7 @@ pnpm build
 node ./scripts/verify-web-assets-version.mjs dist "$BUILD_NUMBER"
 rm -rf "$ROOT_DIR/native/android/app/src/main/assets/public/assets"
 bash "$ROOT_DIR/scripts/build-dagpipe-android.sh"
+bash "$ROOT_DIR/scripts/build-daemon-lite-android.sh"
 npx cap sync android
 node ./scripts/verify-web-assets-version.mjs native/android/app/src/main/assets/public "$BUILD_NUMBER"
 cd "$ROOT_DIR/native/android"
@@ -59,6 +60,10 @@ cp "$APK_PATH" "$ROLLBACK_APK_PATH"
 unzip -l "$NORMAL_APK_PATH" > "$APK_CONTENTS_PATH"
 if ! grep -Fq 'lib/arm64-v8a/libzterm_dagpipe.so' "$APK_CONTENTS_PATH"; then
   echo "[build-android-debug] missing native libzterm_dagpipe.so in APK" >&2
+  exit 1
+fi
+if ! grep -Fq 'lib/arm64-v8a/libzterm_daemon_lite.so' "$APK_CONTENTS_PATH"; then
+  echo "[build-android-debug] missing native libzterm_daemon_lite.so in APK" >&2
   exit 1
 fi
 if [[ "$ANDROID_ABI_FILTERS" == "arm64-v8a" ]] && grep -Eq 'lib/(x86|x86_64|armeabi-v7a)/' "$APK_CONTENTS_PATH"; then
@@ -104,6 +109,10 @@ if [[ "$PUBLISH_RELAY" == "true" ]]; then
   curl -fsS "$RELAY_MANIFEST_URL" \
     | node "$SCRIPT_DIR/verify-update-manifest-version.mjs" "$NORMAL_VERSION_CODE"
   curl -fsSI "${RELAY_MANIFEST_URL%/latest.json}/$NORMAL_APK_NAME" >/dev/null
+  if [[ -f "$ROOT_DIR/../harmony/scripts/publish-web-ota.mjs" ]]; then
+    echo "[build-android-debug] publish HarmonyOS Web-OTA to Relay"
+    node "$ROOT_DIR/../harmony/scripts/publish-web-ota.mjs"
+  fi
   if [[ -x "$ROOT_DIR/../scripts/prune-relay-updates.sh" ]]; then
     bash "$ROOT_DIR/../scripts/prune-relay-updates.sh"
   fi

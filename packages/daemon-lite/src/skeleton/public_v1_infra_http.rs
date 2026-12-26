@@ -1,3 +1,9 @@
+use crate::config::settings::{
+    android_host_tier_and_full_fs, is_android_host_mode,
+};
+use crate::operators::android_shell_file_scope_policy::{
+    check_android_file_read_allowed, resolve_android_hub_root,
+};
 use crate::operators::public_v1::{now_iso, now_ms, PublicV1Runtime};
 use crate::skeleton::public_v1_http::unauthorized;
 use axum::extract::{Path as AxumPath, Query, State};
@@ -35,6 +41,24 @@ fn internal_error(code: &str, message: impl Into<String>) -> Response {
 }
 
 fn resolve_hub_root(rt: &PublicV1Runtime) -> PathBuf {
+    let fallback = rt.zterm_dir.join("zterm-hub");
+    if is_android_host_mode() {
+        let (tier, full_fs) = android_host_tier_and_full_fs();
+        let shared = std::env::var("ZTERM_ANDROID_FILE_ROOT")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| fallback.display().to_string());
+        let sandbox = rt.zterm_dir.display().to_string();
+        if let Ok(override_dir) = std::env::var("ZTERM_HUB_DIR") {
+            let trimmed = override_dir.trim();
+            if !trimmed.is_empty() {
+                let gated = resolve_android_hub_root(tier, full_fs, trimmed, &shared, &sandbox);
+                return PathBuf::from(gated);
+            }
+        }
+        return PathBuf::from(shared);
+    }
     if let Ok(override_dir) = std::env::var("ZTERM_HUB_DIR") {
         let trimmed = override_dir.trim();
         if !trimmed.is_empty() {
@@ -51,7 +75,7 @@ fn resolve_hub_root(rt: &PublicV1Runtime) -> PathBuf {
     if t2s_parent.is_dir() {
         return PathBuf::from(T2S_PHYSICAL_HUB_ROOT);
     }
-    rt.zterm_dir.join("zterm-hub")
+    fallback
 }
 
 fn atomic_write_json<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
@@ -235,7 +259,14 @@ async fn handle_terminal_exec(
     };
     #[cfg(not(target_os = "windows"))]
     let mut cmd = {
-        let mut c = Command::new("/bin/sh");
+        let shell = if Path::new("/bin/sh").exists() {
+            "/bin/sh"
+        } else if Path::new("/system/bin/sh").exists() {
+            "/system/bin/sh"
+        } else {
+            "/bin/sh"
+        };
+        let mut c = Command::new(shell);
         c.args(["-lc", cmd_str]);
         c
     };
@@ -368,6 +399,21 @@ async fn handle_hub_put(
     let file_name: String;
 
     if let Some(src) = body.file_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if is_android_host_mode() {
+            let (tier, full_fs) = android_host_tier_and_full_fs();
+            let sandbox = rt.zterm_dir.display().to_string();
+            if let Err(code) = check_android_file_read_allowed(tier, full_fs, src, &sandbox) {
+                return (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({
+                        "ok": false,
+                        "code": code,
+                        "message": "Android host file scope policy denied access to requested path",
+                    })),
+                )
+                    .into_response();
+            }
+        }
         let src_path = Path::new(src);
         let Ok(data) = fs::read(src_path) else {
             return bad_request("file_not_readable", &format!("cannot read {src}"));

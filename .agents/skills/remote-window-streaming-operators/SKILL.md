@@ -22,6 +22,7 @@ description: 跨平台远程窗口串流唯一算子契约（@zterm/shared + zte
 | 相对基线 RTT 拥塞判定与动态 GOP / ABR 状态机 | `packages/shared/src/remote-window/remote-window-abr.ts` | `updateBaselineRttMs`、`isBaselineRelativeRttSpike`、`isBaselineRelativeRttHealthy`、`createRemoteWindowAbrState`、`stepRemoteWindowAbr` |
 | 视频编解码器优先级排序 | `packages/shared/src/remote-window/remote-window-abr.ts` | `resolvePreferredVideoCodecOrder`、`applyPreferredVideoCodecOrder` |
 | 目标默认选择与坐标映射 | `packages/shared/src/remote-window/remote-window-semantics.ts` | `resolveDefaultRemoteWindowTarget`、`resolveRenderedMediaContentRect`、`mapRenderedMediaPointToSource` |
+| 跨端 Render Port 生命周期（编码 ⊥ 解码 ⊥ 渲染 ⊥ 容器位置） | `packages/shared/src/remote-window/render-port-registry.ts` | `createRenderPortRegistry`、`globalRenderPortRegistry`（`attachPort` / `detachPort` / `movePort` / `retainScope` / `unretainScope` / `isScopeRetained`） |
 
 ## 服务端媒体引擎契约（`rust/`）
 

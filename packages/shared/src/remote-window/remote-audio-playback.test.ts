@@ -7,9 +7,12 @@ import {
   encodeVirtualMicBinaryFrame,
   formatRemoteAudioStatsSummary,
   readAutoRemoteAudioEnabled,
+  readRemoteAudioRouteMode,
   resolveRemoteAudioCommand,
   subscribeAutoRemoteAudioEnabled,
+  subscribeRemoteAudioRouteMode,
   writeAutoRemoteAudioEnabled,
+  writeRemoteAudioRouteMode,
 } from './remote-audio-playback';
 import { isVirtualMicAudioDataChannel } from './receiver-engine';
 import {
@@ -39,6 +42,26 @@ describe('remote-audio-playback & virtual-display-size', () => {
     window.localStorage.setItem('zterm:auto-remote-audio:v1', 'false');
     window.dispatchEvent(new StorageEvent('storage', { key: 'zterm:auto-remote-audio:v1', newValue: 'false' }));
     expect(received).toEqual([true, false, true, false]);
+    unsub();
+  });
+
+  it('defaults remote audio route mode to remote-mute-host and syncs autoRemoteAudio', () => {
+    window.localStorage.removeItem('zterm:remote-audio-route-mode:v1');
+    window.localStorage.removeItem('zterm:auto-remote-audio:v1');
+    expect(readRemoteAudioRouteMode()).toBe('remote-mute-host');
+    expect(readAutoRemoteAudioEnabled()).toBe(true);
+
+    const seen: string[] = [];
+    const unsub = subscribeRemoteAudioRouteMode((mode) => seen.push(mode));
+    writeRemoteAudioRouteMode('both');
+    expect(readRemoteAudioRouteMode()).toBe('both');
+    expect(readAutoRemoteAudioEnabled()).toBe(true);
+    writeRemoteAudioRouteMode('host-only');
+    expect(readRemoteAudioRouteMode()).toBe('host-only');
+    expect(readAutoRemoteAudioEnabled()).toBe(false);
+    writeAutoRemoteAudioEnabled(true);
+    expect(readRemoteAudioRouteMode()).toBe('remote-mute-host');
+    expect(seen).toEqual(['both', 'host-only', 'remote-mute-host']);
     unsub();
   });
 

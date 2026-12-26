@@ -1166,7 +1166,9 @@ fn inject_event(
                 },
             );
         }
-        RemoteWindowInputEvent::Focus | RemoteWindowInputEvent::WindowResize { .. } => {}
+        RemoteWindowInputEvent::Focus
+        | RemoteWindowInputEvent::WindowResize { .. }
+        | RemoteWindowInputEvent::AndroidAction { .. } => {}
     }
 }
 

@@ -1465,9 +1465,10 @@ describe('App dynamic refresh matrix', () => {
     });
     expect(localStorage.getItem('zterm:workspace-book')).toBe(before);
     expect(sessionHarness.switchSession).not.toHaveBeenCalledWith('s2', { refreshSource: 'explicit-resume' });
+    expect(openTerminalPageSpy).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '应用' }));
     expect(sessionHarness.switchSession).toHaveBeenCalledWith('s2', { refreshSource: 'explicit-resume' });
-    expect(openTerminalPageSpy).not.toHaveBeenCalled();
+    expect(openTerminalPageSpy).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('新建连接')).toBeNull();
     expect(JSON.parse(localStorage.getItem('zterm:workspace-book')!).pages[0].layout.panes[0].tabs[0].content)
       .toMatchObject({ kind: 'tui', sessionId: 's2' });

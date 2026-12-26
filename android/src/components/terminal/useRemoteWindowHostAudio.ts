@@ -3,8 +3,11 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import {
   bindRemoteAudioElement,
   readAutoRemoteAudioEnabled,
+  readRemoteAudioRouteMode,
   resolveRemoteAudioCommand,
   subscribeAutoRemoteAudioEnabled,
+  subscribeRemoteAudioRouteMode,
+  type RemoteAudioRouteMode,
 } from '@zterm/shared';
 
 export interface UseRemoteWindowHostAudioOptions {
@@ -34,9 +37,12 @@ export function useRemoteWindowHostAudio({
 }: UseRemoteWindowHostAudioOptions): void {
   const [autoRemoteAudio, setAutoRemoteAudio] = useState<boolean>(() => readAutoRemoteAudioEnabled());
   const [audioTrack, setAudioTrack] = useState<MediaStreamTrack | null>(null);
+  const [routeMode, setRouteMode] = useState<RemoteAudioRouteMode>(() => readRemoteAudioRouteMode());
   const hostRemoteAudioActiveRef = useRef(false);
+  const lastRouteModeRef = useRef<RemoteAudioRouteMode | null>(null);
 
   useEffect(() => subscribeAutoRemoteAudioEnabled(setAutoRemoteAudio), []);
+  useEffect(() => subscribeRemoteAudioRouteMode(setRouteMode), []);
 
   useEffect(() => {
     const syncTrack = () => {
@@ -57,35 +63,45 @@ export function useRemoteWindowHostAudio({
 
   useEffect(() => {
     const el = audioElementRef?.current ?? null;
-    const enabled = Boolean(activeStreamReady && autoRemoteAudio);
+    const enabled = Boolean(activeStreamReady && autoRemoteAudio && routeMode !== 'host-only');
     return bindRemoteAudioElement(el, enabled ? audioTrack : null, enabled);
-  }, [activeStreamReady, audioElementRef, audioTrack, autoRemoteAudio]);
+  }, [activeStreamReady, audioElementRef, audioTrack, autoRemoteAudio, routeMode]);
 
   useEffect(() => {
     const canStreamAudio = Boolean(activeStreamReady && inputAuthorized && activeSessionId && sendStageControl);
+    const desiredEnabled = autoRemoteAudio && routeMode !== 'host-only';
+    const routeChangedWhileActive = Boolean(
+      canStreamAudio && desiredEnabled && hostRemoteAudioActiveRef.current && lastRouteModeRef.current !== routeMode,
+    );
     const cmd = resolveRemoteAudioCommand({
       streaming: canStreamAudio,
-      desiredEnabled: autoRemoteAudio,
+      desiredEnabled,
       active: hostRemoteAudioActiveRef.current,
     });
-    ((canStreamAudio && !autoRemoteAudio && activeSessionId && sendStageControl) ? (() => {
+    const startPayload = { routeMode, muteHost: routeMode === 'remote-mute-host' };
+    ((canStreamAudio && !desiredEnabled && activeSessionId && sendStageControl) ? (() => {
       hostRemoteAudioActiveRef.current = false;
-      sendStageControl(activeSessionId, 'remote-audio-stop', {});
-    })() : (cmd === 'start' && activeSessionId && sendStageControl) ? (() => {
+      lastRouteModeRef.current = routeMode;
+      sendStageControl(activeSessionId, 'remote-audio-stop', { routeMode });
+    })() : ((cmd === 'start' || routeChangedWhileActive) && activeSessionId && sendStageControl) ? (() => {
       hostRemoteAudioActiveRef.current = true;
-      sendStageControl(activeSessionId, 'remote-audio-start', {});
+      lastRouteModeRef.current = routeMode;
+      sendStageControl(activeSessionId, 'remote-audio-start', startPayload);
     })() : (() => {
-      if ((cmd === 'stop' && activeSessionId && sendStageControl)) {
+      if (cmd === 'stop' && activeSessionId && sendStageControl) {
         hostRemoteAudioActiveRef.current = false;
+        lastRouteModeRef.current = null;
         sendStageControl(activeSessionId, 'remote-audio-stop', {});
-      } else if ((!canStreamAudio && hostRemoteAudioActiveRef.current)) {
+      } else if (!canStreamAudio && hostRemoteAudioActiveRef.current) {
         hostRemoteAudioActiveRef.current = false;
-        if ((activeSessionId && sendStageControl)) sendStageControl(activeSessionId, 'remote-audio-stop', {});
+        lastRouteModeRef.current = null;
+        if (activeSessionId && sendStageControl) sendStageControl(activeSessionId, 'remote-audio-stop', {});
       }
     })());
-  }, [activeSessionId, activeStreamReady, autoRemoteAudio, inputAuthorized, sendStageControl]);
+  }, [activeSessionId, activeStreamReady, autoRemoteAudio, inputAuthorized, routeMode, sendStageControl]);
 
   useEffect(() => () => {
     hostRemoteAudioActiveRef.current = false;
+    lastRouteModeRef.current = null;
   }, []);
 }

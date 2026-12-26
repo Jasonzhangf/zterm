@@ -683,11 +683,16 @@ export function WorkspaceFloatingWindowOverlay({
             onClick={() => onDispatchEvent('close')}
             style={{
               ...headerButtonBase,
-              width: 26,
+              minWidth: 32,
+              height: 28,
               padding: 0,
-              fontSize: 14,
+              border: '1px solid rgba(248, 113, 113, 0.55)',
+              background: 'rgba(239, 68, 68, 0.22)',
+              color: '#fecaca',
+              fontSize: 16,
+              fontWeight: 700,
               lineHeight: 1,
-              color: '#cbd5e1',
+              touchAction: 'manipulation',
             }}
           >
             ×

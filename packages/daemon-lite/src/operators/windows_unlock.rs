@@ -17,37 +17,85 @@ pub struct UnlockMeta {
     pub username: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct UnlockStatus {
+    #[serde(default)]
     pub supported: bool,
+    #[serde(default)]
     pub locked: bool,
+    #[serde(default)]
     pub has_saved_credential: bool,
+    #[serde(default)]
     pub auto_unlock_enabled: bool,
+    #[serde(default)]
     pub username: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unlock_methods_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consecutive_failures: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_attempts_before_circuit_break: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cooldown_until_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub circuit_broken: Option<bool>,
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct UnlockRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub username: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remember: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_unlock: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clear_saved: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unlock_method: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern_path: Option<Vec<u8>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake_screen_only: Option<bool>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct UnlockResponse {
+    #[serde(default)]
     pub request_id: String,
+    #[serde(default)]
     pub ok: bool,
+    #[serde(default)]
     pub unlocked: bool,
+    #[serde(default)]
     pub has_saved_credential: bool,
+    #[serde(default)]
     pub auto_unlock_enabled: bool,
+    #[serde(default)]
     pub username: String,
+    #[serde(default)]
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unlock_methods_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consecutive_failures: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_attempts_before_circuit_break: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cooldown_until_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub circuit_broken: Option<bool>,
 }
 
 #[allow(dead_code)]
@@ -88,16 +136,13 @@ impl UnlockRequests {
             let reply = match route.map(|r| (r.kind, r.response_type)) {
                 Some((UnlockMessageKind::StatusRequest, resp_type)) => {
                     let st = mgr.status().await;
+                    let mut payload = serde_json::to_value(&st).unwrap_or_else(|_| json!({}));
+                    if let Some(obj) = payload.as_object_mut() {
+                        obj.insert("requestId".to_string(), json!(req_id));
+                    }
                     json!({
                         "type": resp_type,
-                        "payload": {
-                            "requestId": req_id,
-                            "supported": st.supported,
-                            "locked": st.locked,
-                            "hasSavedCredential": st.has_saved_credential,
-                            "autoUnlockEnabled": st.auto_unlock_enabled,
-                            "username": st.username,
-                        }
+                        "payload": payload
                     })
                 }
                 _ => {
@@ -130,6 +175,8 @@ impl UnlockRequests {
 pub struct WindowsUnlockManager {
     zterm_dir: PathBuf,
     media_port: u16,
+    external_media_host: bool,
+    ipc_token: String,
     http_client: reqwest::Client,
     last_auto_attempt: Mutex<Option<Instant>>,
     unlock_in_flight: tokio::sync::Mutex<()>,
@@ -141,6 +188,12 @@ const UNLOCK_ONCE_FILE: &str = "unlock-once.dpapi";
 
 impl WindowsUnlockManager {
     pub fn new(zterm_dir: &Path, media_port: u16) -> Arc<Self> {
+        let external_media_host = crate::config::settings::env_flag_enabled("ZTERM_EXTERNAL_MEDIA_HOST");
+        let ipc_token = if external_media_host {
+            crate::operators::media_bridge::load_or_create_media_ipc_token(zterm_dir)
+        } else {
+            String::new()
+        };
         let http_client = reqwest::Client::builder()
             .timeout(Duration::from_millis(800))
             .build()
@@ -148,6 +201,25 @@ impl WindowsUnlockManager {
         Arc::new(Self {
             zterm_dir: zterm_dir.to_path_buf(),
             media_port,
+            external_media_host,
+            ipc_token,
+            http_client,
+            last_auto_attempt: Mutex::new(None),
+            unlock_in_flight: tokio::sync::Mutex::new(()),
+        })
+    }
+
+    #[cfg(test)]
+    pub fn new_external_for_test(zterm_dir: &Path, media_port: u16, ipc_token: String) -> Arc<Self> {
+        let http_client = reqwest::Client::builder()
+            .timeout(Duration::from_millis(1500))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
+        Arc::new(Self {
+            zterm_dir: zterm_dir.to_path_buf(),
+            media_port,
+            external_media_host: true,
+            ipc_token,
             http_client,
             last_auto_attempt: Mutex::new(None),
             unlock_in_flight: tokio::sync::Mutex::new(()),
@@ -206,6 +278,9 @@ impl WindowsUnlockManager {
     }
 
     pub async fn status(&self) -> UnlockStatus {
+        if self.external_media_host {
+            return self.fetch_external_unlock_status().await;
+        }
         let meta = self.read_meta();
         let locked = cfg!(windows) && !self.is_interactive_desktop_ready().await;
         UnlockStatus {
@@ -214,7 +289,86 @@ impl WindowsUnlockManager {
             has_saved_credential: meta.has_saved_credential,
             auto_unlock_enabled: meta.auto_unlock_enabled,
             username: meta.username,
+            ..Default::default()
         }
+    }
+
+    async fn fetch_external_unlock_status(&self) -> UnlockStatus {
+        if self.media_port == 0 || self.ipc_token.is_empty() {
+            return UnlockStatus::default();
+        }
+        let url = format!("http://127.0.0.1:{}/api/unlock/status", self.media_port);
+        let Ok(resp) = self
+            .http_client
+            .get(&url)
+            .bearer_auth(&self.ipc_token)
+            .timeout(Duration::from_millis(1500))
+            .send()
+            .await
+        else {
+            return UnlockStatus::default();
+        };
+        if !resp.status().is_success() {
+            return UnlockStatus::default();
+        }
+        resp.json::<UnlockStatus>().await.unwrap_or_default()
+    }
+
+    async fn post_external_unlock_request(&self, req: UnlockRequest) -> UnlockResponse {
+        let request_id = req.request_id.clone().unwrap_or_default();
+        if self.media_port == 0 || self.ipc_token.is_empty() {
+            return UnlockResponse {
+                request_id,
+                ok: false,
+                unlocked: false,
+                message: "Android 解锁服务不可用".to_string(),
+                ..Default::default()
+            };
+        }
+        let url = format!("http://127.0.0.1:{}/api/unlock", self.media_port);
+        // Never log req.password, req.pattern_path, or self.ipc_token.
+        let resp = match self
+            .http_client
+            .post(&url)
+            .bearer_auth(&self.ipc_token)
+            .json(&req)
+            .timeout(Duration::from_secs(5))
+            .send()
+            .await
+        {
+            Ok(r) => r,
+            Err(_) => {
+                return UnlockResponse {
+                    request_id,
+                    ok: false,
+                    unlocked: false,
+                    message: "无法连接 Android 解锁服务".to_string(),
+                    ..Default::default()
+                };
+            }
+        };
+        let status = resp.status();
+        if !status.is_success() {
+            return UnlockResponse {
+                request_id,
+                ok: false,
+                unlocked: false,
+                message: format!("Android 解锁服务返回 HTTP {}", status.as_u16()),
+                ..Default::default()
+            };
+        }
+        let mut parsed = resp.json::<UnlockResponse>().await.unwrap_or_else(|_| {
+            UnlockResponse {
+                ok: false,
+                unlocked: false,
+                message: "Android 解锁服务响应格式无效".to_string(),
+                ..Default::default()
+            }
+        });
+        if parsed.request_id.is_empty() {
+            parsed.request_id = request_id;
+        }
+        parsed
     }
 
     pub async fn try_auto_unlock_if_enabled(&self) -> bool {
@@ -263,6 +417,9 @@ impl WindowsUnlockManager {
     }
 
     pub async fn handle_unlock_request(&self, req: UnlockRequest) -> UnlockResponse {
+        if self.external_media_host {
+            return self.post_external_unlock_request(req).await;
+        }
         let request_id = req.request_id.clone().unwrap_or_default();
         let mut meta = self.read_meta();
         let plan = evaluate_unlock_request_pipeline()
@@ -308,6 +465,7 @@ impl WindowsUnlockManager {
                     auto_unlock_enabled: false,
                     username: meta.username,
                     message: "已清除保存的 Windows 自动解锁凭据".to_string(),
+                    ..Default::default()
                 };
             }
             UnlockRequestAction::RejectUnsupportedPlatform => {
@@ -319,6 +477,7 @@ impl WindowsUnlockManager {
                     auto_unlock_enabled: meta.auto_unlock_enabled,
                     username: meta.username,
                     message: "当前主机不是 Windows，不需要远程锁屏解锁".to_string(),
+                    ..Default::default()
                 };
             }
             UnlockRequestAction::RejectEmptyPassword => {
@@ -330,6 +489,7 @@ impl WindowsUnlockManager {
                     auto_unlock_enabled: meta.auto_unlock_enabled,
                     username: target_user,
                     message: "Windows 登录密码不能为空".to_string(),
+                    ..Default::default()
                 };
             }
             UnlockRequestAction::RejectMissingCredential => {
@@ -341,6 +501,7 @@ impl WindowsUnlockManager {
                     auto_unlock_enabled: false,
                     username: target_user,
                     message: "请先输入 Windows 登录密码".to_string(),
+                    ..Default::default()
                 };
             }
             UnlockRequestAction::EncryptAndUnlock => {
@@ -361,6 +522,7 @@ impl WindowsUnlockManager {
                         auto_unlock_enabled: meta.auto_unlock_enabled,
                         username: target_user,
                         message: format!("加密保存 Windows 凭据失败: {err}"),
+                        ..Default::default()
                     };
                 }
                 if plan.remember {
@@ -391,6 +553,7 @@ impl WindowsUnlockManager {
                 auto_unlock_enabled: meta.auto_unlock_enabled,
                 username: meta.username,
                 message: rule.message.to_string(),
+                ..Default::default()
             };
         }
 
@@ -407,6 +570,7 @@ impl WindowsUnlockManager {
                 auto_unlock_enabled: meta.auto_unlock_enabled,
                 username: meta.username,
                 message: rule.message.to_string(),
+                ..Default::default()
             };
         }
 
@@ -429,6 +593,7 @@ impl WindowsUnlockManager {
             auto_unlock_enabled: meta.auto_unlock_enabled,
             username: meta.username,
             message: rule.message.to_string(),
+            ..Default::default()
         }
     }
 }
@@ -1263,5 +1428,150 @@ mod tests {
             )
             .unwrap();
         assert_eq!(manual.persist_mode, CredentialPersistMode::PersistentManual);
+    }
+
+    #[tokio::test]
+    async fn external_android_unlock_delegates_with_bearer_passes_extended_fields_and_fails_closed() {
+        use axum::{http::HeaderMap, http::StatusCode, routing::{get, post}, Json, Router};
+        let dir = std::env::temp_dir().join(format!("zterm-android-unlock-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let captured = Arc::new(Mutex::new(None::<Value>));
+        let captured_srv = Arc::clone(&captured);
+        let expected_auth = "Bearer secret-ipc-token".to_string();
+        let auth_get = expected_auth.clone();
+        let auth_post = expected_auth.clone();
+
+        let app = Router::new()
+            .route(
+                "/api/unlock/status",
+                get(move |headers: HeaderMap| {
+                    let expected = auth_get.clone();
+                    async move {
+                        let got = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("");
+                        if got != expected {
+                            return (StatusCode::UNAUTHORIZED, Json(json!({ "error": "unauthorized" })));
+                        }
+                        (
+                            StatusCode::OK,
+                            Json(json!({
+                                "supported": true,
+                                "locked": true,
+                                "hasSavedCredential": false,
+                                "autoUnlockEnabled": false,
+                                "username": "android",
+                                "lockState": "locked-afu",
+                                "unlockMethodsSupported": ["pin", "password", "pattern", "swipe"],
+                                "consecutiveFailures": 1,
+                                "maxAttemptsBeforeCircuitBreak": 3,
+                                "cooldownUntilMs": 999999,
+                                "circuitBroken": false
+                            })),
+                        )
+                    }
+                }),
+            )
+            .route(
+                "/api/unlock",
+                post(move |headers: HeaderMap, Json(body): Json<Value>| {
+                    let expected = auth_post.clone();
+                    let cap = Arc::clone(&captured_srv);
+                    async move {
+                        let got = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("");
+                        if got != expected {
+                            return (StatusCode::UNAUTHORIZED, Json(json!({ "error": "unauthorized" })));
+                        }
+                        *cap.lock().unwrap() = Some(body);
+                        (
+                            StatusCode::OK,
+                            Json(json!({
+                                "requestId": "u-1",
+                                "ok": true,
+                                "unlocked": true,
+                                "hasSavedCredential": false,
+                                "autoUnlockEnabled": false,
+                                "username": "android",
+                                "message": "unlocked",
+                                "lockState": "unlocked",
+                                "consecutiveFailures": 0,
+                                "maxAttemptsBeforeCircuitBreak": 3,
+                                "circuitBroken": false
+                            })),
+                        )
+                    }
+                }),
+            );
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let mgr = WindowsUnlockManager::new_external_for_test(&dir, port, "secret-ipc-token".to_string());
+        let st = mgr.status().await;
+        assert!(st.supported);
+        assert!(st.locked);
+        assert_eq!(st.lock_state.as_deref(), Some("locked-afu"));
+        assert_eq!(
+            st.unlock_methods_supported,
+            Some(vec!["pin".into(), "password".into(), "pattern".into(), "swipe".into()])
+        );
+        assert_eq!(st.consecutive_failures, Some(1));
+        assert_eq!(st.max_attempts_before_circuit_break, Some(3));
+        assert_eq!(st.cooldown_until_ms, Some(999999));
+        assert_eq!(st.circuit_broken, Some(false));
+
+        let resp = mgr
+            .handle_unlock_request(UnlockRequest {
+                request_id: Some("u-1".to_string()),
+                unlock_method: Some("pattern".to_string()),
+                pattern_path: Some(vec![0, 1, 2, 5, 8]),
+                wake_screen_only: Some(false),
+                remember: Some(false),
+                ..Default::default()
+            })
+            .await;
+        assert!(resp.ok);
+        assert!(resp.unlocked);
+        assert_eq!(resp.lock_state.as_deref(), Some("unlocked"));
+        assert_eq!(resp.consecutive_failures, Some(0));
+
+        let sent = captured.lock().unwrap().clone().expect("captured body");
+        assert_eq!(sent["unlockMethod"], "pattern");
+        assert_eq!(sent["patternPath"], json!([0, 1, 2, 5, 8]));
+        assert_eq!(sent["wakeScreenOnly"], false);
+
+        // Wrong token must fail closed cleanly without leaking token
+        let unauth_mgr = WindowsUnlockManager::new_external_for_test(&dir, port, "wrong-token".to_string());
+        let unauth_resp = unauth_mgr
+            .handle_unlock_request(UnlockRequest {
+                request_id: Some("u-401".to_string()),
+                password: Some("my-super-secret-pin".to_string()),
+                ..Default::default()
+            })
+            .await;
+        assert!(!unauth_resp.ok);
+        assert!(!unauth_resp.unlocked);
+        assert!(unauth_resp.message.contains("401"));
+        assert!(!unauth_resp.message.contains("my-super-secret-pin"));
+        assert!(!unauth_resp.message.contains("wrong-token"));
+
+        server.abort();
+
+        // Unreachable port must fail closed cleanly without leaking secrets
+        let dead_mgr = WindowsUnlockManager::new_external_for_test(&dir, port, "secret-ipc-token".to_string());
+        let dead_st = dead_mgr.status().await;
+        assert!(!dead_st.supported);
+        let dead_resp = dead_mgr
+            .handle_unlock_request(UnlockRequest {
+                request_id: Some("u-dead".to_string()),
+                password: Some("my-super-secret-pin".to_string()),
+                ..Default::default()
+            })
+            .await;
+        assert!(!dead_resp.ok);
+        assert!(!dead_resp.unlocked);
+        assert!(!dead_resp.message.contains("my-super-secret-pin"));
+        assert!(!dead_resp.message.contains("secret-ipc-token"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

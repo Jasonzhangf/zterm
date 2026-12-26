@@ -3292,6 +3292,26 @@
       "from_module": "client.app_shell",
       "to_module": "client.monitor_probe",
       "status": "active"
+    },
+    {
+      "from_module": "client.app_shell",
+      "to_module": "client.android_host_daemon",
+      "status": "active"
+    },
+    {
+      "from_module": "client.android_host_daemon",
+      "to_module": "client.connection_home",
+      "status": "active"
+    },
+    {
+      "from_module": "client.android_host_daemon",
+      "to_module": "client.runtime",
+      "status": "active"
+    },
+    {
+      "from_module": "client.android_host_daemon",
+      "to_module": "client.settings_update",
+      "status": "active"
     }
   ]
 }

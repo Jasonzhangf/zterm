@@ -436,11 +436,32 @@ async fn dagpipe_inspect() -> impl IntoResponse {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn query_tcc_permissions() -> (bool, bool) {
+    #[link(name = "ApplicationServices", kind = "framework")]
+    extern "C" {
+        fn AXIsProcessTrusted() -> bool;
+    }
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGPreflightScreenCaptureAccess() -> bool;
+    }
+    unsafe { (AXIsProcessTrusted(), CGPreflightScreenCaptureAccess()) }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn query_tcc_permissions() -> (bool, bool) {
+    (true, true)
+}
+
 async fn health() -> impl IntoResponse {
+    let (accessibility_trusted, screen_capture_trusted) = query_tcc_permissions();
     Json(json!({
         "ok": true,
         "engine": "rust-vt",
         "version": env!("CARGO_PKG_VERSION"),
+        "accessibilityTrusted": accessibility_trusted,
+        "screenCaptureTrusted": screen_capture_trusted,
     }))
 }
 

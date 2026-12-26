@@ -34,6 +34,7 @@ interface UseOpenTabRestoreRuntimeSyncOptions {
   bridgeSettings: BridgeSettings;
   hosts: Host[];
   hostsLoaded: boolean;
+  allowColdRestoreTui?: boolean;
   restoreSwitchReason: OpenTabRuntimeSwitchReason;
   runtimeActiveSessionId: string | null;
   createSession: (
@@ -67,6 +68,7 @@ export function useOpenTabRestoreRuntimeSync(options: UseOpenTabRestoreRuntimeSy
     bridgeSettings,
     hosts,
     hostsLoaded,
+    allowColdRestoreTui = true,
     restoreSwitchReason,
     runtimeActiveSessionId,
     createSession,
@@ -81,7 +83,7 @@ export function useOpenTabRestoreRuntimeSync(options: UseOpenTabRestoreRuntimeSy
   } = options;
 
   useEffect(() => {
-if ((!hostsLoaded)) return undefined;
+if (!hostsLoaded || allowColdRestoreTui === false) return undefined;
 let cancelled = false;
 const run = async () => {
 let currentOpenTabState = openTabStateRef.current;
@@ -246,6 +248,7 @@ return () => {
     bridgeSettings,
     hosts,
     hostsLoaded,
+    allowColdRestoreTui,
     restoreSwitchReason,
     applyOpenTabState,
     runtimeActiveSessionId,

@@ -1,4 +1,9 @@
 use crate::config::DaemonConfig;
+use crate::operators::android_shell_file_scope_policy::resolve_android_full_fs_enabled;
+use crate::operators::android_host_tier_policy::{
+    resolve_android_host_tier, shell_backends_for_tier, AndroidHostTier, AndroidHostTierFacts,
+    MIN_ANDROID_HOST_API_LEVEL,
+};
 use crate::operators::delivery::DeliveryManager;
 use crate::operators::media_bridge::MediaBridge;
 use crate::operators::net_probe::{detect_lan_ip, detect_tailscale_ip};
@@ -129,6 +134,119 @@ fn build_storage_registered_app(
     })
 }
 
+fn build_android_host_registered_app_from_facts(
+    enabled: bool,
+    facts: AndroidHostTierFacts,
+    explicit_tier: Option<AndroidHostTier>,
+    termux_available: bool,
+    tmux_available: bool,
+    full_fs_enabled: bool,
+    now_iso: &str,
+) -> Option<crate::operators::public_v1::RegisteredApp> {
+    if !enabled {
+        return None;
+    }
+    let effective_facts = match explicit_tier {
+        Some(AndroidHostTier::Standard) => AndroidHostTierFacts {
+            root_ready: false,
+            shizuku_ready: false,
+            adb_worker_ready: false,
+            ..facts
+        },
+        Some(AndroidHostTier::ShizukuAdb) => AndroidHostTierFacts {
+            root_ready: false,
+            ..facts
+        },
+        Some(AndroidHostTier::Unsupported) => AndroidHostTierFacts {
+            api_level: 0,
+            ..facts
+        },
+        Some(AndroidHostTier::Root) | None => facts,
+    };
+    let resolved = resolve_android_host_tier(effective_facts);
+    let effective_tier = resolved.tier;
+    let effective_caps: Vec<String> = resolved
+        .capabilities
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect();
+    let shell_backends: Vec<String> =
+        shell_backends_for_tier(effective_tier, termux_available, tmux_available)
+            .into_iter()
+            .map(|s| s.to_string())
+            .collect();
+    Some(crate::operators::public_v1::RegisteredApp {
+        app_id: "zterm-android-host".to_string(),
+        instance_id: "android-host".to_string(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        protocol_version: 1,
+        status: "online".to_string(),
+        capabilities: effective_caps,
+        metadata: Some(json!({
+            "hostTier": effective_tier.as_str(),
+            "apiLevel": facts.api_level,
+            "unlockSupported": resolved.unlock_supported,
+            "privacyScreenOffSupported": resolved.privacy_screen_off_supported,
+            "rootModuleInstalled": resolved.root_module_installed,
+            "shellBackends": shell_backends,
+            "fullFsEnabled": resolve_android_full_fs_enabled(effective_tier, full_fs_enabled),
+        })),
+        updated_at: now_iso.to_string(),
+    })
+}
+
+fn env_flag_enabled(key: &str) -> bool {
+    crate::config::settings::env_flag_enabled(key)
+}
+
+fn build_android_host_registered_app(
+    now_iso: &str,
+) -> Option<crate::operators::public_v1::RegisteredApp> {
+    let enabled = cfg!(target_os = "android") || env_flag_enabled("ZTERM_ANDROID_HOST_ENABLED");
+    if !enabled {
+        return None;
+    }
+    let api_level = std::env::var("ZTERM_ANDROID_API_LEVEL")
+        .ok()
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .unwrap_or(MIN_ANDROID_HOST_API_LEVEL);
+    let explicit_tier = std::env::var("ZTERM_ANDROID_HOST_TIER")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(|s| AndroidHostTier::parse(&s));
+    let root_ready = env_flag_enabled("ZTERM_ANDROID_ROOT_READY")
+        || explicit_tier == Some(AndroidHostTier::Root);
+    let shizuku_ready = env_flag_enabled("ZTERM_ANDROID_SHIZUKU_READY")
+        || explicit_tier == Some(AndroidHostTier::ShizukuAdb);
+    let adb_worker_ready = env_flag_enabled("ZTERM_ANDROID_ADB_WORKER_READY");
+    let accessibility_ready = env_flag_enabled("ZTERM_ANDROID_ACCESSIBILITY_READY");
+    let module_installed = env_flag_enabled("ZTERM_ANDROID_ROOT_MODULE_INSTALLED");
+    let termux_available = env_flag_enabled("ZTERM_ANDROID_TERMUX_AVAILABLE")
+        || std::env::var("ZTERM_ANDROID_SHELL")
+            .ok()
+            .is_some_and(|s| s.contains("com.termux"));
+    let tmux_available = env_flag_enabled("ZTERM_ANDROID_TMUX_AVAILABLE");
+    let full_fs_enabled = env_flag_enabled("ZTERM_ANDROID_FULL_FS_ENABLED");
+    let facts = AndroidHostTierFacts {
+        api_level,
+        accessibility_ready,
+        shizuku_ready,
+        adb_worker_ready,
+        root_ready,
+        module_installed,
+    };
+    build_android_host_registered_app_from_facts(
+        enabled,
+        facts,
+        explicit_tier,
+        termux_available,
+        tmux_available,
+        full_fs_enabled,
+        now_iso,
+    )
+}
+
 async fn build_directory_update(
     cfg: &DaemonConfig,
     pty: &PtyManager,
@@ -197,6 +315,9 @@ async fn build_directory_update(
     let mut apps = public_v1.registered_apps_snapshot();
     if let Some(storage_app) = build_storage_registered_app(cfg, &now_iso) {
         apps.push(storage_app);
+    }
+    if let Some(android_host_app) = build_android_host_registered_app(&now_iso) {
+        apps.push(android_host_app);
     }
     let mut stream_control_digest: Option<String> = None;
     if media.is_available() {
@@ -297,16 +418,30 @@ pub async fn run_relay_loop(
 
     let mut reconnect_attempt: u32 = 0;
     loop {
-        let tokens = match login_relay(&base, &relay.username, &relay.password).await {
-            Ok(t) => t,
-            Err(err) => {
-                eprintln!("relay login error: {err}");
-                public_v1.set_relay_connected(false);
-                let delay = resolve_relay_reconnect_delay_ms(reconnect_attempt);
-                reconnect_attempt = reconnect_attempt.saturating_add(1);
-                tokio::time::sleep(Duration::from_millis(delay)).await;
-                continue;
+        let tokens = if !relay.password.is_empty() && !relay.username.is_empty() {
+            match login_relay(&base, &relay.username, &relay.password).await {
+                Ok(t) => t,
+                Err(err) => {
+                    eprintln!("relay login error: {err}");
+                    public_v1.set_relay_connected(false);
+                    let delay = resolve_relay_reconnect_delay_ms(reconnect_attempt);
+                    reconnect_attempt = reconnect_attempt.saturating_add(1);
+                    tokio::time::sleep(Duration::from_millis(delay)).await;
+                    continue;
+                }
             }
+        } else if !relay.access_token.is_empty() {
+            RelayLoginTokens {
+                access_token: relay.access_token.clone(),
+                refresh_token: None,
+                expires_at: None,
+                user: None,
+            }
+        } else {
+            eprintln!("relay login error: missing relay password and accessToken");
+            public_v1.set_relay_connected(false);
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            continue;
         };
         public_v1.update_relay_auth(
             base.clone(),
@@ -582,6 +717,81 @@ mod tests {
         assert_eq!(serialized["metadata"]["storageKind"], "nas");
         assert_eq!(serialized["metadata"]["defaultStorageRoot"], "/tmp/zfsv3/nvme11/data/zterm-hub");
         assert_eq!(serialized["metadata"]["shareSubdir"], "share");
+    }
+
+    #[test]
+    fn android_host_registered_app_publishes_tier_and_capability_metadata() {
+        let disabled = build_android_host_registered_app_from_facts(
+            false,
+            AndroidHostTierFacts {
+                api_level: 34,
+                accessibility_ready: true,
+                shizuku_ready: false,
+                adb_worker_ready: false,
+                root_ready: false,
+                module_installed: false,
+            },
+            None,
+            false,
+            false,
+            false,
+            "2026-12-25T00:00:00Z",
+        );
+        assert!(disabled.is_none());
+
+        let app = build_android_host_registered_app_from_facts(
+            true,
+            AndroidHostTierFacts {
+                api_level: 34,
+                accessibility_ready: true,
+                shizuku_ready: false,
+                adb_worker_ready: false,
+                root_ready: true,
+                module_installed: true,
+            },
+            None,
+            true,
+            true,
+            true,
+            "2026-12-25T00:00:00Z",
+        )
+        .expect("android host app");
+        let serialized = serde_json::to_value(&app).expect("serialize");
+        assert_eq!(serialized["appId"], "zterm-android-host");
+        assert_eq!(serialized["metadata"]["hostTier"], "root");
+        assert_eq!(serialized["metadata"]["apiLevel"], 34);
+        assert_eq!(serialized["metadata"]["unlockSupported"], true);
+        assert_eq!(serialized["metadata"]["privacyScreenOffSupported"], true);
+        assert_eq!(serialized["metadata"]["rootModuleInstalled"], true);
+        assert_eq!(
+            serialized["metadata"]["shellBackends"],
+            json!(["sh", "termux", "su", "tmux"])
+        );
+        assert_eq!(serialized["metadata"]["fullFsEnabled"], true);
+
+        let std_app = build_android_host_registered_app_from_facts(
+            true,
+            AndroidHostTierFacts {
+                api_level: 33,
+                accessibility_ready: true,
+                shizuku_ready: false,
+                adb_worker_ready: false,
+                root_ready: false,
+                module_installed: false,
+            },
+            Some(AndroidHostTier::Standard),
+            false,
+            true,
+            true,
+            "2026-12-25T00:00:00Z",
+        )
+        .expect("standard android host app");
+        let std_json = serde_json::to_value(&std_app).expect("serialize");
+        assert_eq!(std_json["metadata"]["hostTier"], "standard");
+        assert_eq!(std_json["metadata"]["unlockSupported"], false);
+        assert_eq!(std_json["metadata"]["privacyScreenOffSupported"], false);
+        assert_eq!(std_json["metadata"]["shellBackends"], json!(["sh"]));
+        assert_eq!(std_json["metadata"]["fullFsEnabled"], false);
     }
 
     #[test]

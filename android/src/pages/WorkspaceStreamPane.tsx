@@ -4,6 +4,7 @@ import { decideWorkspaceExact, decideWorkspaceStreamMember } from '@zterm/shared
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   encoderBudgetConflictSignalChannel,
+  globalRenderPortRegistry,
   isDesktopDisplayTarget,
   sessionSemanticOwnersMatch,
   type EncoderBudgetConflictSignalPayload,
@@ -141,12 +142,24 @@ if ((kinds.length !== ids.length)) throw new Error('分区窗口类型与位置�
 export function WorkspaceStreamPane(props: Props) {
   const { content, atlasTargets } = props;
   const [attempt, setAttempt] = useState(0);
-  // Reordering the same pane set or choosing a different primary must not
-  // destroy the receiver. Membership changes invalidate all pending reads.
+  // Decode scope depends ONLY on source identity, never on panel container slot position.
   const ids = atlasTargets ?? [content.targetRef];
   const kinds = props.atlasKinds ?? ids.map(() => content.kind);
   const canonicalHostKey = resolveCanonicalMachineGroupKey(content.connectionRef, props.workspaceHosts);
-  const key = JSON.stringify([canonicalHostKey, kinds.length, ids.map((id, index) => [id, props.atlasSlots?.[index], kinds[index]]).sort(), attempt]);
+  const sourceScope = JSON.stringify([
+    canonicalHostKey,
+    kinds.length,
+    ids.map((id, index) => [id, kinds[index]]).sort(),
+  ]);
+  const containerKind = ids.length > 1 ? 'split-panel' : 'tab-panel';
+  useEffect(() => {
+    const portId = `android-slot:${props.slot}`;
+    globalRenderPortRegistry.attachPort(portId, sourceScope, containerKind);
+    return () => {
+      globalRenderPortRegistry.detachPort(portId);
+    };
+  }, [containerKind, props.slot, sourceScope]);
+  const key = JSON.stringify([sourceScope, attempt]);
   return <WorkspaceStreamSelection key={key} {...props} atlasTargets={ids} atlasKinds={kinds} canonicalHostKey={canonicalHostKey}
     retry={() => setAttempt(value => value + 1)} retrying={attempt > 0} />;
 }

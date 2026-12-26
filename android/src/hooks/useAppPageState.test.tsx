@@ -379,4 +379,26 @@ describe('useAppPageState', () => {
     expect(syncSavedHostToServerPreset).toHaveBeenCalledWith(hostData);
     expect(result.current.pageState.kind).toBe('connections');
   });
+
+  it('does not auto-jump to terminal when allowPersistedTerminalAutoJump is false', () => {
+    localStorage.setItem(STORAGE_KEYS.ACTIVE_PAGE, JSON.stringify({ kind: 'terminal' }));
+    const ensureTerminalPageVisible = vi.fn();
+
+    const { result } = renderHook(() => useAppPageState({
+      hosts: [],
+      sessions: [sessionS1],
+      runtimeActiveSessionId: 's1',
+      allowPersistedTerminalAutoJump: false,
+      addHost: vi.fn(),
+      updateHost: vi.fn(),
+      deleteHost: vi.fn(),
+      ensureTerminalPageVisible,
+    }));
+
+    expect(result.current.pageState.kind).toBe('connections');
+    expect(ensureTerminalPageVisible).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.ACTIVE_PAGE) || '{}')).toEqual({
+      kind: 'connections',
+    });
+  });
 });

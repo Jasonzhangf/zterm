@@ -666,3 +666,164 @@ describe('file transfer wire chunk contract', () => {
     expect(frame.length).toBeLessThanOrEqual(FILE_TRANSFER_WIRE_FRAME_MAX_CHARS);
   });
 });
+
+describe('android host protocol extensions (backward compatible)', () => {
+  it('accepts android-display targets with rotation and FLAG_SECURE metadata while keeping legacy manifests valid', () => {
+    const legacyManifest: import('./protocol').RemoteWindowStreamTargetManifest = {
+      streamTargetId: 'legacy-desktop-0',
+      videoTarget: {
+        kind: 'app-window',
+        appBundleId: 'com.example.App',
+        pid: 42,
+        windowId: 'win-42',
+        title: 'Legacy Window',
+        windowBoundsTopLeftPx: { x: 0, y: 0, width: 1280, height: 720 },
+      },
+      inputTarget: { kind: 'app-window' },
+      streamMode: 'interactive',
+      focusPolicy: 'bring-to-focus',
+      inputRoute: 'os-event',
+      capture: {
+        source: 'ScreenCaptureKit',
+        coordinateSpace: 'macos-top-left-px',
+        scale: 2,
+        createdAt: '2026-12-25T00:00:00.000Z',
+      },
+    };
+    expect(legacyManifest.displayRotationDeg).toBeUndefined();
+    expect(legacyManifest.secureSurfaceBlocked).toBeUndefined();
+
+    const androidManifest: import('./protocol').RemoteWindowStreamTargetManifest = {
+      streamTargetId: 'android-display:0',
+      displayRotationDeg: 90,
+      secureSurfaceBlocked: true,
+      videoTarget: {
+        kind: 'android-display',
+        appBundleId: 'com.zterm.android',
+        pid: 0,
+        windowId: '0',
+        title: 'Android Display',
+        windowBoundsTopLeftPx: { x: 0, y: 0, width: 1080, height: 2400 },
+      },
+      inputTarget: { kind: 'app-window' },
+      streamMode: 'interactive',
+      focusPolicy: 'no-focus-steal',
+      inputRoute: 'os-event',
+      capture: {
+        source: 'AndroidMediaProjection',
+        coordinateSpace: 'android-display-px',
+        displayId: '0',
+        scale: 1,
+        createdAt: '2026-12-25T00:00:00.000Z',
+      },
+    };
+    const surfaceControlManifest: import('./protocol').RemoteWindowStreamTargetManifest = {
+      ...androidManifest,
+      displayRotationDeg: 270,
+      secureSurfaceBlocked: false,
+      capture: {
+        ...androidManifest.capture,
+        source: 'AndroidSurfaceControl',
+      },
+    };
+
+    expect(androidManifest.videoTarget.kind).toBe('android-display');
+    expect(androidManifest.capture.source).toBe('AndroidMediaProjection');
+    expect(androidManifest.capture.coordinateSpace).toBe('android-display-px');
+    expect(androidManifest.displayRotationDeg).toBe(90);
+    expect(androidManifest.secureSurfaceBlocked).toBe(true);
+    expect(surfaceControlManifest.capture.source).toBe('AndroidSurfaceControl');
+    expect(surfaceControlManifest.displayRotationDeg).toBe(270);
+  });
+
+  it('supports all AndroidAction input variants on RemoteWindowInputEventPayload', () => {
+    const actions: import('./protocol').RemoteWindowAndroidAction[] = [
+      'back',
+      'home',
+      'recents',
+      'notifications',
+      'quick-settings',
+      'power',
+      'lock',
+      'volume-up',
+      'volume-down',
+      'rotate',
+    ];
+    for (const action of actions) {
+      const payload: import('./protocol').RemoteWindowInputEventPayload = {
+        streamId: 'android-stream-1',
+        targetId: 'android-display:0',
+        deliveryKind: 'action',
+        event: {
+          kind: 'android-action',
+          action,
+        },
+      };
+      expect(payload.event).toEqual({ kind: 'android-action', action });
+    }
+  });
+
+  it('keeps legacy unlock payloads valid and accepts optional Android lock/unlock metadata', () => {
+    const legacyStatus: import('./protocol').RemoteWindowUnlockStatusResponsePayload = {
+      requestId: 'u-1',
+      supported: true,
+      locked: true,
+      hasSavedCredential: false,
+      autoUnlockEnabled: false,
+      username: 'user',
+    };
+    expect(legacyStatus.lockState).toBeUndefined();
+    expect(legacyStatus.circuitBroken).toBeUndefined();
+
+    const androidStatus: import('./protocol').RemoteWindowUnlockStatusResponsePayload = {
+      ...legacyStatus,
+      lockState: 'locked-afu',
+      unlockMethodsSupported: ['pin', 'password', 'pattern', 'swipe'],
+      consecutiveFailures: 2,
+      maxAttemptsBeforeCircuitBreak: 3,
+      cooldownUntilMs: 123456,
+      circuitBroken: false,
+    };
+    expect(androidStatus.lockState).toBe('locked-afu');
+    expect(androidStatus.unlockMethodsSupported).toEqual(['pin', 'password', 'pattern', 'swipe']);
+
+    const legacyReq: import('./protocol').RemoteWindowUnlockRequestPayload = {
+      requestId: 'u-2',
+      password: 'secret',
+    };
+    expect(legacyReq.unlockMethod).toBeUndefined();
+
+    const androidPatternReq: import('./protocol').RemoteWindowUnlockRequestPayload = {
+      requestId: 'u-3',
+      unlockMethod: 'pattern',
+      patternPath: [0, 1, 2, 5, 8],
+      wakeScreenOnly: false,
+    };
+    expect(androidPatternReq.patternPath).toEqual([0, 1, 2, 5, 8]);
+  });
+
+  it('models AndroidHostCapabilityMetadata inside RelayRegisteredApp.metadata', () => {
+    const metadata: import('./relay-directory').AndroidHostCapabilityMetadata = {
+      hostTier: 'root',
+      apiLevel: 34,
+      unlockSupported: true,
+      privacyScreenOffSupported: true,
+      rootModuleInstalled: true,
+      shellBackends: ['sh', 'su', 'tmux'],
+      fullFsEnabled: false,
+    };
+    const app: import('./relay-directory').RelayRegisteredApp = {
+      appId: 'zterm-android-host',
+      instanceId: 'android-1',
+      version: '0.1.6',
+      protocolVersion: 1,
+      status: 'online',
+      capabilities: ['remote-window', 'file-hub', 'shell'],
+      metadata: { ...metadata },
+      updatedAt: '2026-12-25T00:00:00.000Z',
+    };
+    expect(app.metadata?.hostTier).toBe('root');
+    expect(app.metadata?.apiLevel).toBe(34);
+    expect(app.metadata?.fullFsEnabled).toBe(false);
+  });
+});

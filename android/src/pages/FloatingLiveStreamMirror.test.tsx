@@ -352,4 +352,56 @@ describe('FloatingLiveStreamMirror', () => {
     expect(screen.queryByTestId('remote-window-virtual-space-layer')).toBeNull();
     unregister();
   });
+
+  it('transitions a cross-tab floating mirror to live interactive rendering when its detached host registers and hides virtual mouse on android-display', () => {
+    const onCloseFloating = vi.fn();
+    const onRetryFloating = vi.fn();
+    const sendInput = vi.fn();
+    render(
+      <FloatingLiveStreamMirror
+        paneKey="ws-other::pane-android"
+        mode="window"
+        title="Android"
+        onActiveWorkspace={false}
+        connectingLiveHost
+        onRetryFloating={onRetryFloating}
+        onCloseFloating={onCloseFloating}
+        sendInput={sendInput}
+      />,
+    );
+
+    expect(screen.getByTestId('floating-live-mirror-fallback').textContent).toContain('正在连接浮窗画面');
+    fireEvent.click(screen.getByTestId('floating-live-mirror-retry-btn'));
+    expect(onRetryFloating).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('floating-live-mirror-close-btn'));
+    expect(onCloseFloating).toHaveBeenCalledTimes(1);
+
+    const sourceCanvas = document.createElement('canvas');
+    sourceCanvas.width = 720;
+    sourceCanvas.height = 1312;
+    let unregister = () => {};
+    act(() => {
+      unregister = registerFloatingLiveSurface('ws-other::pane-android', {
+        getDrawable: () => sourceCanvas,
+        getSessionContext: () => ({
+          sessionId: 'sess-android',
+          streamId: 'stream-android',
+          targetId: 'android-display:0:display:0',
+        }),
+      });
+    });
+
+    expect(screen.queryByTestId('floating-live-mirror-fallback')).toBeNull();
+    expect(screen.queryByTestId('virtual-mouse-collapsed-ball')).toBeNull();
+
+    const mirrorCanvas = screen.getByTestId('floating-live-mirror-canvas') as HTMLCanvasElement;
+    vi.spyOn(mirrorCanvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 180, 328));
+    fireEvent.pointerDown(mirrorCanvas, { pointerId: 3, clientX: 90, clientY: 164, button: 0 });
+    expect(sendInput).toHaveBeenCalledWith('sess-android', expect.objectContaining({
+      streamId: 'stream-android',
+      targetId: 'android-display:0:display:0',
+      event: expect.objectContaining({ kind: 'pointer', phase: 'down' }),
+    }));
+    unregister();
+  });
 });

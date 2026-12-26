@@ -1,6 +1,6 @@
 import { OFFLINE_INPUT_DISPATCH_RULES } from './RemoteWindowBottomDocks.tables.generated';
 // @policy-pep
-import { createStorageSchemaTable } from '@zterm/shared';
+import { createStorageSchemaTable, isAndroidRemoteTarget } from '@zterm/shared';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
   remoteWindowDirectImeSignalChannel,
@@ -1519,7 +1519,7 @@ if ((event.key === 'Enter' && !event.shiftKey)) {
           ) : null}
         </div>
       ) : null}
-      {!inputDockExpanded ? (
+      {!inputDockExpanded && !isAndroidRemoteTarget(activeTarget) ? (
         <RemoteDisplayAppMover
           activeTarget={activeTarget}
           targets={targets}

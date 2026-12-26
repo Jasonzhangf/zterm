@@ -9,6 +9,7 @@ export const MAC_FILE_SYSTEM_CHANNELS = {
   saveFile: 'zterm:fs:save-file',
   readFile: 'zterm:fs:read-file',
   readFileChunk: 'zterm:fs:read-file-chunk',
+  statFile: 'zterm:fs:stat-file',
   openWriteFile: 'zterm:fs:open-write-file',
   appendWriteFile: 'zterm:fs:append-write-file',
   closeWriteFile: 'zterm:fs:close-write-file',
@@ -44,6 +45,12 @@ export interface MacLocalFileReadResult {
 export interface MacLocalFileSaveResult {
   ok: boolean;
   path?: string;
+  error?: string;
+}
+
+export interface MacLocalFileStatResult {
+  ok: boolean;
+  size: number;
   error?: string;
 }
 
@@ -88,6 +95,7 @@ export interface MacLocalFileSystemService {
   saveFile: (dirPath: string, fileName: string, dataBase64: string) => Promise<MacLocalFileSaveResult>;
   readFile: (filePath: string) => Promise<MacLocalFileReadResult>;
   readFileChunk: (filePath: string, offset: number, length: number) => Promise<MacLocalFileReadChunkResult>;
+  statFile: (filePath: string) => Promise<MacLocalFileStatResult>;
   openWriteFile: (dirPath: string, fileName: string, options?: { append?: boolean }) => Promise<MacLocalFileWriteOpenResult>;
   appendWriteFile: (streamId: string, data: ArrayBuffer | ArrayBufferView) => Promise<MacLocalFileWriteAppendResult>;
   closeWriteFile: (streamId: string) => Promise<MacLocalFileWriteCloseResult>;
@@ -234,6 +242,16 @@ export function createMacLocalFileSystemService(
       }
     },
 
+    async statFile(filePath: string): Promise<MacLocalFileStatResult> {
+      try {
+        const resolvedPath = validatePathInput(filePath, 'File path');
+        const stat = await fs.promises.stat(resolvedPath);
+        return { ok: true, size: stat.size };
+      } catch (error) {
+        return { ok: false, size: 0, error: errorToMessage(error) };
+      }
+    },
+
     async openWriteFile(dirPath: string, fileName: string, openOptions?: { append?: boolean }): Promise<MacLocalFileWriteOpenResult> {
       try {
         const resolvedDir = validatePathInput(dirPath, 'Directory path');
@@ -316,6 +334,8 @@ export function registerMacFileSystemIpcHandlers(
     service.readFile(payload.filePath));
   ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.readFileChunk, (_event, payload: { filePath: string; offset: number; length: number }) =>
     service.readFileChunk(payload.filePath, payload.offset, payload.length));
+  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.statFile, (_event, payload: { filePath: string }) =>
+    service.statFile(payload.filePath));
   ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.openWriteFile, (_event, payload: { dirPath: string; fileName: string; append?: boolean }) =>
     service.openWriteFile(payload.dirPath, payload.fileName, { append: payload.append }));
   ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.appendWriteFile, (_event, payload: { streamId: string; data: ArrayBuffer | ArrayBufferView }) =>

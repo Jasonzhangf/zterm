@@ -1,7 +1,7 @@
 import { ORIENTATION_DISPLAY_POLICY, VIEWPORT_AUTO_PAN_RESET_TABLE } from './useRemoteWindowViewport.tables.generated';
 // @policy-pep
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { resolveGameModeCapturePolicy } from '@zterm/shared';
+import { isAndroidRemoteTarget, resolveGameModeCapturePolicy } from '@zterm/shared';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import { REMOTE_WINDOW_FULLSCREEN_MAX_SCALE } from './remote-window-overlay-constants';
@@ -113,8 +113,12 @@ export function useRemoteWindowViewport({
     ? lockedBaseSurfaceSizeRef.current
     : surfaceSize;
   // Only free splits extend the surface for vertical scrolling. Quad panes
-  // use the actual measured bounds for drawing, zoom and pointer mapping.
-  const widthFit = workspaceSplit && !workspaceQuad && !workspacePaneZoomed && !pipActive && state.phase === 'targetLocked' && state.mode === 'fullscreen';
+  // and Android touch-screen targets always use 'fit' auto-fit bounds so
+  // portrait phones are never cropped or swallowed by local scroll-panning.
+  const isAndroidTarget = state.phase === 'targetLocked' && isAndroidRemoteTarget(state.target);
+  const isAndroidTargetRef = useRef(isAndroidTarget);
+  isAndroidTargetRef.current = isAndroidTarget;
+  const widthFit = !isAndroidTarget && workspaceSplit && !workspaceQuad && !workspacePaneZoomed && !pipActive && state.phase === 'targetLocked' && state.mode === 'fullscreen';
   const splitSource = widthFit
     ? resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, focusedWindowSlotRef.current)
     : null;
@@ -156,9 +160,11 @@ return (!rect || rect.width <= 0 || rect.height <= 0) ? (surfaceSize) : ({ width
     const displaySourceSize = state.phase === 'targetLocked'
       ? resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, focusedWindowSlotRef.current)
       : null;
-    const displayMode = state.phase === 'targetLocked' && state.mode === 'fullscreen'
-      ? fullscreenDisplayModeRef.current
-      : initialFullscreenDisplayMode;
+    const displayMode: FullscreenDisplayMode = isAndroidTargetRef.current
+      ? 'fit'
+      : (state.phase === 'targetLocked' && state.mode === 'fullscreen'
+        ? fullscreenDisplayModeRef.current
+        : initialFullscreenDisplayMode);
     const clamped = lockFullscreenViewportRef.current
       ? initialFullscreenViewport
       : (() => {
@@ -346,7 +352,9 @@ if ((!surface)) return undefined;
       const { projection, policy } = resolveOrientationProjectionPolicy(effectiveWorkspaceQuad);
             if ((currentState.mode === 'fullscreen' && measuredOrientationRef.current !== projection)) {
       measuredOrientationRef.current = projection;
-      const mode = policy.mode === 'saved' ? portraitDisplayModeRef.current : policy.mode;
+      const mode: FullscreenDisplayMode = isAndroidTargetRef.current
+        ? 'fit'
+        : (policy.mode === 'saved' ? portraitDisplayModeRef.current : policy.mode);
       setLandscapeFullscreen(policy.edgeToEdge);
       verticalAlignRef.current = policy.verticalAlign;
       setVerticalAlign(policy.verticalAlign);
@@ -370,7 +378,9 @@ if ((!surface)) return undefined;
               receiverFrameSizeRef.current,
               focusedWindowSlotRef.current,
             );
-      const displayMode = currentState.mode === 'fullscreen' ? fullscreenDisplayModeRef.current : initialFullscreenDisplayMode;
+      const displayMode: FullscreenDisplayMode = isAndroidTargetRef.current
+        ? 'fit'
+        : (currentState.mode === 'fullscreen' ? fullscreenDisplayModeRef.current : initialFullscreenDisplayMode);
       const resolvedSurface = widthFit
               ? resolveSplitProjectionSurface(effectiveBaseSurface, displaySourceSize)
               : effectiveBaseSurface;
@@ -597,9 +607,14 @@ if ((totalLiftPx <= 0)) {
     ? Math.round(-fullscreenViewport.panY)
     : 0;
 
+  const effectiveDisplayMode: FullscreenDisplayMode = isAndroidTarget ? 'fit' : fullscreenDisplayMode;
+  useEffect(() => {
+    fullscreenDisplayModeRef.current = isAndroidTarget ? 'fit' : fullscreenDisplayModeRef.current;
+  }, [isAndroidTarget]);
+
   return {
     commitFullscreenViewport,
-    fullscreenDisplayMode,
+    fullscreenDisplayMode: effectiveDisplayMode,
     fullscreenDisplayModeRef,
     fullscreenViewport,
     fullscreenViewportRef,

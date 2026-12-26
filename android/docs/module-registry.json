@@ -1790,6 +1790,11 @@
         "src/components/terminal/remote-window-overlay-projection-policy.ts",
         "src/lib/remote-window-receiver-plan-chips.ts",
         "src/components/terminal/four-corner-menu-policy.ts",
+        "src/components/terminal/AndroidHostQuickBar.tsx",
+        "src/components/terminal/AndroidHostQuickBar.test.tsx",
+        "src/components/terminal/AndroidEmulatorChromeBar.tsx",
+        "src/components/terminal/AndroidEmulatorChromeBar.test.tsx",
+        "src/components/terminal/RemoteWindowHostUnlockCard.test.tsx",
         "src/lib/floating-live-surface-registry.ts",
         "src/contexts/session-remote-window-chips.tables.generated.ts",
         "src/components/terminal/remote-window-bottom-docks-policy.tables.generated.ts",
@@ -3002,6 +3007,58 @@
       "status": "active",
       "owned_paths": [
         "src/modules/monitor/"
+      ]
+    },
+    {
+      "module_id": "client.android_host_daemon",
+      "runtime_side": "client",
+      "level": 1,
+      "parent_module_id": "client.runtime",
+      "owner_feature": "mainline_source.android",
+      "responsibility": "Own the Android Host / Daemon Capacitor plugin bridge and Settings UI projection (status, tier badge, security toggles, and ROM checklist); the embedded daemon binary remains the single truth owner for host runtime state.",
+      "owned_resources": [
+        "resource.android_daemon_host_service",
+        "resource.android_host_settings_projection",
+        "resource.android_media_host_engine",
+        "resource.android_control_accessibility_service",
+        "resource.android_input_control_lease",
+        "resource.android_privileged_worker",
+        "resource.android_root_worker_launcher",
+        "resource.android_unlock_manager",
+        "resource.android_magisk_module_exporter"
+      ],
+      "consumed_resources": [
+        "resource.runtime_home",
+        "resource.ui_projection"
+      ],
+      "pending_resources": [],
+      "public_interfaces": [
+        "src/plugins/AndroidDaemonHostPlugin.ts",
+        "src/components/settings/AndroidHostSettingsSection.tsx"
+      ],
+      "forbidden_resources": [
+        "resource.open_tab",
+        "resource.active_session",
+        "resource.tmux_session",
+        "resource.mirror_store",
+        "resource.client_sparse_buffer",
+        "resource.renderer_window"
+      ],
+      "canonical_docs": [
+        "docs/design/2026-12-25-android-host-daemon-spec.md",
+        "docs/modules/project-modules.md"
+      ],
+      "required_gates": [
+        "src/components/settings/AndroidHostSettingsSection.test.tsx",
+        "src/lib/module-registry-truth.test.ts",
+        "src/lib/edge-registry-truth.test.ts",
+        "src/lib/module-import-graph-truth.test.ts"
+      ],
+      "status": "active",
+      "owned_paths": [
+        "src/plugins/AndroidDaemonHostPlugin.ts",
+        "src/components/settings/AndroidHostSettingsSection.tsx",
+        "src/components/settings/AndroidHostSettingsSection.test.tsx"
       ]
     }
   ]
