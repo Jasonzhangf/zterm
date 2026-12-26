@@ -53,6 +53,7 @@ public class MainActivity extends BridgeActivity {
     private int nativeThumbLy = 0;
     private int nativeThumbRx = 0;
     private int nativeThumbRy = 0;
+    private volatile boolean immersiveBarsActive = false;
     private volatile boolean remoteAndroidGestureCaptureActive = false;
     private OnBackPressedCallback remoteAndroidBackCallback;
 
@@ -160,6 +161,7 @@ public class MainActivity extends BridgeActivity {
 
                 @JavascriptInterface
                 public void setImmersive(final boolean immersive) {
+                    immersiveBarsActive = immersive;
                     runOnUiThread(() -> {
                         Window w = getWindow();
                         if (w == null) return;
@@ -169,6 +171,10 @@ public class MainActivity extends BridgeActivity {
                             if (immersive) {
                                 c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
                                 c.hide(WindowInsetsCompat.Type.systemBars());
+                            } else if (remoteAndroidGestureCaptureActive) {
+                                c.show(WindowInsetsCompat.Type.statusBars());
+                                c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                                c.hide(WindowInsetsCompat.Type.navigationBars());
                             } else {
                                 c.show(WindowInsetsCompat.Type.systemBars());
                             }
@@ -184,15 +190,14 @@ public class MainActivity extends BridgeActivity {
                             remoteAndroidBackCallback.setEnabled(active);
                         }
                         Window w = getWindow();
-                        if (w != null) {
-                            WindowCompat.setDecorFitsSystemWindows(w, !active);
+                        if (w != null && !immersiveBarsActive) {
                             WindowInsetsControllerCompat c = WindowCompat.getInsetsController(w, w.getDecorView());
                             if (c != null) {
                                 if (active) {
                                     c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                                    c.hide(WindowInsetsCompat.Type.systemBars());
+                                    c.hide(WindowInsetsCompat.Type.navigationBars());
                                 } else {
-                                    c.show(WindowInsetsCompat.Type.systemBars());
+                                    c.show(WindowInsetsCompat.Type.navigationBars());
                                 }
                             }
                         }
@@ -292,8 +297,9 @@ public class MainActivity extends BridgeActivity {
         float density = getResources().getDisplayMetrics().density;
         int edgeWidthPx = Math.max(1, Math.round(48f * density));
         int maxBandHeightPx = Math.max(1, Math.min(height, Math.round(200f * density)));
-        int top = Math.max(0, (height - maxBandHeightPx) / 2);
-        int bottom = Math.min(height, top + maxBandHeightPx);
+        // Prioritize the lower-middle thumb swipe zone (45%–85% of viewport height).
+        int bottom = Math.min(height, Math.round(height * 0.85f));
+        int top = Math.max(0, bottom - maxBandHeightPx);
         Rect leftEdge = new Rect(0, top, Math.min(edgeWidthPx, width), bottom);
         Rect rightEdge = new Rect(Math.max(0, width - edgeWidthPx), top, width, bottom);
         ViewCompat.setSystemGestureExclusionRects(targetView, Arrays.asList(leftEdge, rightEdge));
@@ -696,6 +702,14 @@ public class MainActivity extends BridgeActivity {
             return true;
         }
         return super.dispatchGenericMotionEvent(event);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && remoteAndroidGestureCaptureActive && getBridge() != null && getBridge().getWebView() != null) {
+            applyRemoteAndroidGestureExclusions(getBridge().getWebView(), true);
+        }
     }
 
     @Override

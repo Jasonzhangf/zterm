@@ -81,11 +81,14 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     private static final String TAG = "ZTermMediaHostEngine";
     private static final String TARGET_DISPLAY_ID = "display:0";
     private static final int DEFAULT_FPS = 60;
-    private static final int DEFAULT_MAX_BITRATE_BPS = 6_000_000;
+    private static final int DEFAULT_MAX_BITRATE_BPS = 5_000_000;
     private static final int DEFAULT_RELAY_MAX_BITRATE_BPS = 2_500_000;
-    private static final int MIN_PASSTHROUGH_BITRATE_BPS = 350_000;
-    private static final int MAX_RELAY_BITRATE_BPS = 3_500_000;
-    private static final int MAX_DIRECT_BITRATE_BPS = 10_000_000;
+    private static final int MIN_INITIAL_DIRECT_BITRATE_BPS = 3_000_000;
+    private static final int MIN_INITIAL_RELAY_BITRATE_BPS = 1_800_000;
+    private static final int MIN_PASSTHROUGH_BITRATE_BPS = 500_000;
+    private static final int MAX_RELAY_BITRATE_BPS = 3_200_000;
+    private static final int MAX_DIRECT_BITRATE_BPS = 8_000_000;
+    private static final long KEYFRAME_REQUEST_MIN_INTERVAL_MS = 1_000L;
     private static final int AUDIO_SAMPLE_RATE = 24_000;
     private static final byte[] ZAU1_MAGIC = new byte[]{0x5A, 0x41, 0x55, 0x31};
     private static final int DIRECT_BUFFER_POOL_SIZE = 8;
@@ -121,6 +124,16 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     private AndroidPrivilegedWorkerClient.H264StreamConnection h264StreamConn = null;
     private volatile byte[] cachedH264ConfigBytes = null;
     private volatile long lastBitrateControlAtMs = 0L;
+    private final AtomicLong h264StreamGeneration = new AtomicLong(0L);
+    private final AtomicBoolean pendingKeyframeControl = new AtomicBoolean(false);
+    private final java.util.concurrent.atomic.AtomicInteger pendingBitrateControlBps =
+        new java.util.concurrent.atomic.AtomicInteger(0);
+    private final AtomicBoolean h264ControlDispatchScheduled = new AtomicBoolean(false);
+    private final ExecutorService h264ControlExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "zterm-h264-ctrl");
+        t.setDaemon(true);
+        return t;
+    });
     private JavaI420Buffer latestPrivilegedBuffer = null;
     private final Object nonRootDimLock = new Object();
     private Integer savedNonRootBrightnessMode = null;
@@ -553,7 +566,9 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         int requestedW = profile != null ? profile.optInt("maxCaptureWidth", geo.width) : geo.width;
         int requestedH = profile != null ? profile.optInt("maxCaptureHeight", geo.height) : geo.height;
         int rawRequestedMaxBitrateBps = profile != null ? profile.optInt("maxBitrateBps", DEFAULT_MAX_BITRATE_BPS) : DEFAULT_MAX_BITRATE_BPS;
-        int requestedMaxBitrateBps = resolveEffectiveBitrateBudget(rawRequestedMaxBitrateBps, relayOnly);
+        int requestedMaxBitrateBps = usePrivilegedOnly
+            ? resolveInitialPrivilegedBitrateBudget(rawRequestedMaxBitrateBps, relayOnly)
+            : resolveEffectiveBitrateBudget(rawRequestedMaxBitrateBps, relayOnly);
         String preference = profile != null ? profile.optString("preference", "quality") : "quality";
         this.streamPreference = preference;
         int clientFps = Math.max(15, Math.min(60, profile != null ? profile.optInt("maxFrameRateFps", DEFAULT_FPS) : DEFAULT_FPS));
@@ -841,8 +856,8 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         int sdpMaxKbps = session.relayOnly
             ? Math.max(800, session.maxBitrateBps / 1000)
             : Math.max(1000, session.maxBitrateBps / 1000);
-        int sdpMinKbps = session.relayOnly ? 350 : 400;
-        int sdpStartKbps = Math.min(session.relayOnly ? 1000 : 1500, sdpMaxKbps);
+        int sdpMinKbps = session.relayOnly ? 500 : 500;
+        int sdpStartKbps = Math.min(session.relayOnly ? 1800 : 3000, sdpMaxKbps);
         String answerSdp = injectStartBitrateSdp(answer.optString("sdp", ""), sdpStartKbps, sdpMinKbps, sdpMaxKbps);
         SessionDescription remoteDesc = new SessionDescription(
             SessionDescription.Type.ANSWER,
@@ -853,10 +868,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             public void onSetSuccess() {
                 applyVideoSenderParameters(session.videoSender, session.maxBitrateBps, session.fps, streamPreference, privilegedH264Active.get(), session.relayOnly);
                 if (privilegedH264Active.get() && isPrivilegedWorkerActive()) {
-                    try {
-                        workerClient.sendH264StreamControl(true, session.maxBitrateBps, false);
-                    } catch (Throwable ignored) {
-                    }
+                    scheduleH264ControlAsync(true, session.maxBitrateBps);
                 }
                 List<IceCandidate> buffered;
                 synchronized (session.pendingRemoteIceCandidates) {
@@ -1454,10 +1466,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 }
                 if (text.startsWith("zterm-media-v1:keyframe")) {
                     if (isPrivilegedWorkerActive()) {
-                        try {
-                            workerClient.sendH264StreamControl(true, 0, false);
-                        } catch (Throwable ignored) {
-                        }
+                        scheduleH264ControlAsync(true, 0);
                     }
                     sendTextOnDataChannel(dc, "zterm-media-v1:" + session.framesSent.get());
                     return;
@@ -1557,7 +1566,24 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                         true
                     );
                     if (privilegedH264Active.get() && isPrivilegedWorkerActive()) {
-                        forwardBitrateToWorkerThrottled(session.maxBitrateBps);
+                        if (Math.min(captureWidth, captureHeight) > 720) {
+                            final int relayBitrate = session.maxBitrateBps;
+                            h264ControlExecutor.execute(() -> {
+                                DisplayGeometry updatedGeo = queryDisplayGeometry();
+                                int[] relayCap = resolvePrivilegedCaptureSize(updatedGeo.width, updatedGeo.height, true);
+                                synchronized (captureLock) {
+                                    if (videoSource != null && !activeStreams.isEmpty()
+                                        && isPrivilegedWorkerActive() && !AndroidMediaProjectionService.hasGrant()
+                                        && Math.min(captureWidth, captureHeight) > 720) {
+                                        captureWidth = relayCap[0];
+                                        captureHeight = relayCap[1];
+                                        tryStartPrivilegedH264CapturerLocked(videoSource, relayCap[0], relayCap[1], captureFps, relayBitrate);
+                                    }
+                                }
+                            });
+                        } else {
+                            forwardBitrateToWorkerThrottled(session.maxBitrateBps);
+                        }
                     }
                     Log.i(TAG, "ICE switched to relay; clamped stream=" + session.streamId + " maxBps=" + session.maxBitrateBps);
                 }
@@ -2358,7 +2384,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             screenCapturer.startCapture(captureWidth, captureHeight, captureFps);
             sharedCaptureSource = "AndroidMediaProjection";
         } else {
-            videoSource = peerConnectionFactory.createVideoSource(true);
+            videoSource = peerConnectionFactory.createVideoSource(false);
             sharedCaptureSource = "AndroidSurfaceControl";
             boolean h264Started = tryStartPrivilegedH264CapturerLocked(videoSource, captureWidth, captureHeight, captureFps, initialBitrateBps);
             if (!h264Started) {
@@ -2379,17 +2405,51 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         return false;
     }
 
+    private void scheduleH264ControlAsync(boolean requestKeyframe, int bitrateBps) {
+        if (requestKeyframe) {
+            pendingKeyframeControl.set(true);
+        }
+        if (bitrateBps > 0) {
+            pendingBitrateControlBps.set(bitrateBps);
+        }
+        if (!h264ControlDispatchScheduled.compareAndSet(false, true)) {
+            return;
+        }
+        h264ControlExecutor.execute(() -> {
+            try {
+                while (true) {
+                    boolean needKey = pendingKeyframeControl.getAndSet(false);
+                    int nextBitrate = pendingBitrateControlBps.getAndSet(0);
+                    if (!needKey && nextBitrate <= 0) {
+                        break;
+                    }
+                    if (!isPrivilegedWorkerActive() || !privilegedH264Active.get()) {
+                        continue;
+                    }
+                    try {
+                        int clamped = nextBitrate > 0
+                            ? resolveEffectiveBitrateBudget(nextBitrate, hasRelayOnlySession())
+                            : 0;
+                        workerClient.sendH264StreamControl(needKey, clamped, false);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            } finally {
+                h264ControlDispatchScheduled.set(false);
+                if (pendingKeyframeControl.get() || pendingBitrateControlBps.get() > 0) {
+                    scheduleH264ControlAsync(false, 0);
+                }
+            }
+        });
+    }
+
     private void forwardBitrateToWorkerThrottled(int bitrateBps) {
         long now = System.currentTimeMillis();
         if (now - lastBitrateControlAtMs < 250L) {
             return;
         }
         lastBitrateControlAtMs = now;
-        try {
-            int clamped = resolveEffectiveBitrateBudget(bitrateBps, hasRelayOnlySession());
-            workerClient.sendH264StreamControl(false, clamped, false);
-        } catch (Throwable ignored) {
-        }
+        scheduleH264ControlAsync(false, bitrateBps);
     }
 
     private boolean tryStartPrivilegedH264CapturerLocked(
@@ -2402,7 +2462,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         stopPrivilegedFrameCapturerLocked();
         AndroidPrivilegedWorkerClient.H264StreamConnection conn;
         try {
-            int clampedBitrate = resolveEffectiveBitrateBudget(bitrateBps, hasRelayOnlySession());
+            int clampedBitrate = resolveInitialPrivilegedBitrateBudget(bitrateBps, hasRelayOnlySession());
             conn = workerClient.openH264Stream(targetW, targetH, fps, clampedBitrate);
         } catch (Throwable error) {
             Log.w(TAG, "Privileged H264 stream unavailable, falling back to screencap: " + error.getMessage());
@@ -2410,6 +2470,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         }
 
         h264StreamConn = conn;
+        final long streamGen = h264StreamGeneration.incrementAndGet();
         captureWidth = conn.width;
         captureHeight = conn.height;
         captureFps = conn.fps;
@@ -2463,7 +2524,8 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                         conn.height,
                         frameBytes,
                         isKey,
-                        seq
+                        seq,
+                        streamGen
                     );
                     VideoFrame frame = new VideoFrame(encodedBuf, 0, System.nanoTime());
                     synchronized (privilegedFrameDeliveryLock) {
@@ -2517,14 +2579,16 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         private final byte[] annexB;
         private final boolean keyFrame;
         private final long frameSeq;
+        private final long streamGeneration;
         private int refCount = 1;
 
-        EncodedH264FrameBuffer(int width, int height, byte[] annexB, boolean keyFrame, long frameSeq) {
+        EncodedH264FrameBuffer(int width, int height, byte[] annexB, boolean keyFrame, long frameSeq, long streamGeneration) {
             this.width = width;
             this.height = height;
             this.annexB = annexB;
             this.keyFrame = keyFrame;
             this.frameSeq = frameSeq;
+            this.streamGeneration = streamGeneration;
         }
 
         byte[] getAnnexB() {
@@ -2537,6 +2601,10 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
 
         long getFrameSeq() {
             return frameSeq;
+        }
+
+        long getStreamGeneration() {
+            return streamGeneration;
         }
 
         @Override
@@ -2605,21 +2673,19 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         private int height;
         private boolean awaitingKeyframe = true;
         private long lastEmittedSeq = -1L;
+        private long activeStreamGeneration = -1L;
         private long lastKeyframeRequestMs = 0L;
 
-        private void requestKeyframeThrottled() {
+        private void requestKeyframeThrottled(boolean immediate) {
             if (!isPrivilegedWorkerActive()) {
                 return;
             }
             long now = System.currentTimeMillis();
-            if (now - lastKeyframeRequestMs < 200L) {
+            if (!immediate && lastKeyframeRequestMs != 0L && now - lastKeyframeRequestMs < KEYFRAME_REQUEST_MIN_INTERVAL_MS) {
                 return;
             }
             lastKeyframeRequestMs = now;
-            try {
-                workerClient.sendH264StreamControl(true, 0, false);
-            } catch (Throwable ignored) {
-            }
+            scheduleH264ControlAsync(true, 0);
         }
 
         @Override
@@ -2634,7 +2700,9 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             this.height = settings != null ? settings.height : 0;
             this.awaitingKeyframe = true;
             this.lastEmittedSeq = -1L;
-            requestKeyframeThrottled();
+            this.activeStreamGeneration = -1L;
+            this.lastKeyframeRequestMs = 0L;
+            requestKeyframeThrottled(true);
             return VideoCodecStatus.OK;
         }
 
@@ -2643,6 +2711,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             this.callback = null;
             this.awaitingKeyframe = true;
             this.lastEmittedSeq = -1L;
+            this.activeStreamGeneration = -1L;
             return VideoCodecStatus.OK;
         }
 
@@ -2655,7 +2724,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 for (EncodedImage.FrameType ft : info.frameTypes) {
                     if (ft == EncodedImage.FrameType.VideoFrameKey) {
                         awaitingKeyframe = true;
-                        requestKeyframeThrottled();
+                        requestKeyframeThrottled(false);
                         break;
                     }
                 }
@@ -2665,12 +2734,21 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 return VideoCodecStatus.OK;
             }
             EncodedH264FrameBuffer h264 = (EncodedH264FrameBuffer) buf;
+            if (h264.getStreamGeneration() != activeStreamGeneration) {
+                activeStreamGeneration = h264.getStreamGeneration();
+                lastEmittedSeq = -1L;
+                awaitingKeyframe = !h264.isKeyFrame();
+                if (awaitingKeyframe) {
+                    requestKeyframeThrottled(true);
+                    return VideoCodecStatus.OK;
+                }
+            }
             if (h264.isKeyFrame()) {
                 awaitingKeyframe = false;
                 lastEmittedSeq = h264.getFrameSeq();
             } else if (awaitingKeyframe || (lastEmittedSeq >= 0L && h264.getFrameSeq() != lastEmittedSeq + 1L)) {
                 awaitingKeyframe = true;
-                requestKeyframeThrottled();
+                requestKeyframeThrottled(false);
                 return VideoCodecStatus.OK;
             } else {
                 lastEmittedSeq = h264.getFrameSeq();
@@ -2886,6 +2964,8 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     private void stopPrivilegedFrameCapturerLocked() {
         privilegedCapturerRunning.set(false);
         privilegedH264Active.set(false);
+        pendingKeyframeControl.set(false);
+        pendingBitrateControlBps.set(0);
         AndroidPrivilegedWorkerClient.H264StreamConnection conn = h264StreamConn;
         h264StreamConn = null;
         if (conn != null) {
@@ -3149,14 +3229,20 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         return Math.max(MIN_PASSTHROUGH_BITRATE_BPS, Math.min(maxCap, raw));
     }
 
+    static int resolveInitialPrivilegedBitrateBudget(int requestedMaxBitrateBps, boolean relayOnly) {
+        int effective = resolveEffectiveBitrateBudget(requestedMaxBitrateBps, relayOnly);
+        int floor = relayOnly ? MIN_INITIAL_RELAY_BITRATE_BPS : MIN_INITIAL_DIRECT_BITRATE_BPS;
+        return Math.max(floor, effective);
+    }
+
     static int[] resolvePrivilegedCaptureSize(int displayW, int displayH) {
         return resolvePrivilegedCaptureSize(displayW, displayH, false);
     }
 
     static int[] resolvePrivilegedCaptureSize(int displayW, int displayH, boolean relayOnly) {
         boolean portrait = displayH >= displayW;
-        int shortSide = relayOnly ? 864 : 1080;
-        int longSide = relayOnly ? 1920 : 2400;
+        int shortSide = relayOnly ? 720 : 864;
+        int longSide = relayOnly ? 1600 : 1920;
         return fitWithin(displayW, displayH, portrait ? shortSide : longSide, portrait ? longSide : shortSide);
     }
 
@@ -3249,9 +3335,9 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         DisplayGeometry updatedGeo = queryDisplayGeometry();
         boolean anyRelay = hasRelayOnlySession();
         int[] cap = resolvePrivilegedCaptureSize(updatedGeo.width, updatedGeo.height, anyRelay);
-        int activeBitrate = resolveEffectiveBitrateBudget(DEFAULT_MAX_BITRATE_BPS, anyRelay);
+        int activeBitrate = resolveInitialPrivilegedBitrateBudget(DEFAULT_MAX_BITRATE_BPS, anyRelay);
         for (StreamSession s : activeStreams.values()) {
-            activeBitrate = Math.min(activeBitrate, s.maxBitrateBps);
+            activeBitrate = Math.min(activeBitrate, resolveInitialPrivilegedBitrateBudget(s.maxBitrateBps, anyRelay));
         }
         synchronized (captureLock) {
             if (videoSource != null && !activeStreams.isEmpty() && isPrivilegedWorkerActive() && !AndroidMediaProjectionService.hasGrant()) {

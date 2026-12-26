@@ -894,6 +894,7 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    this.applyRemoteAndroidGestureCapture(false);
     this.clipboard.cancel();
     this.keyboard.detachIfNeeded();
     this.network.dispose();
@@ -926,6 +927,32 @@ struct Index {
   }
 
   private remoteAndroidGestureCaptureActive: boolean = false;
+
+  private applyRemoteAndroidGestureCapture(active: boolean): void {
+    const enabled = Boolean(active);
+    this.remoteAndroidGestureCaptureActive = enabled;
+    const win = this.appWindow;
+    if (!win) {
+      return;
+    }
+    try {
+      win.setGestureBackEnabled(!enabled).catch((err: Error) => {
+        hilog.warn(0x0000, 'ZTerm', 'setGestureBackEnabled(%{public}s) failed: %{public}s', String(!enabled), err?.message || String(err));
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      hilog.warn(0x0000, 'ZTerm', 'setGestureBackEnabled sync error: %{public}s', message);
+    }
+    try {
+      win.setSpecificSystemBarEnabled('navigationIndicator', !enabled, false).catch((err: Error) => {
+        hilog.warn(0x0000, 'ZTerm', 'setSpecificSystemBarEnabled(navigationIndicator, %{public}s) failed: %{public}s', String(!enabled), err?.message || String(err));
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      hilog.warn(0x0000, 'ZTerm', 'setSpecificSystemBarEnabled sync error: %{public}s', message);
+    }
+    hilog.info(0x0000, 'ZTerm', 'Remote Android gesture capture=%{public}s', String(enabled));
+  }
 
   // Controller history is the only history owner. Before attachment or at the
   // root, let the system perform its normal Back action.
@@ -1026,10 +1053,7 @@ struct Index {
               }
             },
             setRemoteAndroidGestureCapture: (active: boolean) => {
-              this.remoteAndroidGestureCaptureActive = Boolean(active);
-              if (this.appWindow) {
-                this.appWindow.setWindowSystemBarEnable(active ? [] : ['status', 'navigation']).catch((_error: Error) => {});
-              }
+              this.applyRemoteAndroidGestureCapture(Boolean(active));
             }
           },
           name: 'ZTermHarmonySystemBars',
