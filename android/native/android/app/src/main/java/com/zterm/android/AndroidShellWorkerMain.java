@@ -212,7 +212,7 @@ public final class AndroidShellWorkerMain {
                 return;
             }
             try {
-                int clamped = Math.max(500_000, Math.min(10_000_000, bitrateBps));
+                int clamped = Math.max(500_000, Math.min(14_000_000, bitrateBps));
                 Bundle params = new Bundle();
                 params.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, clamped);
                 c.setParameters(params);
@@ -664,7 +664,7 @@ public final class AndroidShellWorkerMain {
         int width = Math.max(160, Math.min(2640, reqW & ~15));
         int height = Math.max(160, Math.min(2640, reqH & ~15));
         int fps = Math.max(15, Math.min(60, req.optInt("fps", 60)));
-        int bitrateBps = Math.max(500_000, Math.min(10_000_000, req.optInt("bitrateBps", 3_000_000)));
+        int bitrateBps = Math.max(500_000, Math.min(14_000_000, req.optInt("bitrateBps", 5_000_000)));
 
         ActiveH264Stream prev = activeH264Stream.getAndSet(null);
         if (prev != null) {

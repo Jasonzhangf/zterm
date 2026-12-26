@@ -449,6 +449,7 @@ export interface UseAndroidHostOverlayControlsOptions {
   inputAuthorized: boolean;
   pipActive: boolean;
   minimalChrome?: boolean;
+  safeAreaBottom?: boolean;
   immersiveFullscreen?: boolean;
   remoteTextInputFocusNonce?: number;
   remoteTextInputBlurNonce?: number;
@@ -490,6 +491,7 @@ export function useAndroidHostOverlayControls({
   inputAuthorized,
   pipActive,
   minimalChrome = false,
+  safeAreaBottom = true,
   immersiveFullscreen = false,
   remoteTextInputFocusNonce = 0,
   remoteTextInputBlurNonce = 0,
@@ -666,6 +668,7 @@ export function useAndroidHostOverlayControls({
       adaptiveDisplaySupported={adaptiveDisplaySupported}
       adaptiveDisplayActive={adaptiveDisplayActive}
       disabled={!interactionEnabled || !inputAuthorized}
+      safeAreaBottom={safeAreaBottom}
       audioRouteMode={audioRouteMode}
       onAudioRouteModeChange={handleAudioRouteModeChange}
       remoteTextInputFocusNonce={remoteTextInputFocusNonce}

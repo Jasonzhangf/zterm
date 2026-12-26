@@ -22,6 +22,8 @@ function setNativeImmersiveBars(active: boolean) {
   }
 }
 
+const activeRemoteAndroidGestureTokens = new Set<symbol>();
+
 export function setNativeRemoteAndroidGestureCapture(active: boolean) {
   try {
     getSystemBarsBridge()?.setRemoteAndroidGestureCapture?.(active);
@@ -63,15 +65,20 @@ export function useRemoteWindowImmersiveFullscreen(
   }, [active, onExit]);
 
   useEffect(() => {
-    setNativeRemoteAndroidGestureCapture(gestureCaptureEnabled);
     if (!gestureCaptureEnabled) return undefined;
+    const token = Symbol('remote-android-gesture');
+    activeRemoteAndroidGestureTokens.add(token);
+    setNativeRemoteAndroidGestureCapture(true);
     const handleRemoteBack = () => {
       onRemoteAndroidBack?.();
     };
     window.addEventListener('zterm-remote-android-back', handleRemoteBack);
     return () => {
       window.removeEventListener('zterm-remote-android-back', handleRemoteBack);
-      setNativeRemoteAndroidGestureCapture(false);
+      activeRemoteAndroidGestureTokens.delete(token);
+      if (activeRemoteAndroidGestureTokens.size === 0) {
+        setNativeRemoteAndroidGestureCapture(false);
+      }
     };
   }, [gestureCaptureEnabled, onRemoteAndroidBack]);
 }

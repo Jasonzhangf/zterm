@@ -85,14 +85,16 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     private static final String TAG = "ZTermMediaHostEngine";
     private static final String TARGET_DISPLAY_ID = "display:0";
     private static final int DEFAULT_FPS = 60;
-    private static final int DEFAULT_MAX_BITRATE_BPS = 5_000_000;
-    private static final int DEFAULT_RELAY_MAX_BITRATE_BPS = 2_500_000;
-    private static final int MIN_INITIAL_DIRECT_BITRATE_BPS = 3_000_000;
-    private static final int MIN_INITIAL_RELAY_BITRATE_BPS = 1_800_000;
-    private static final int MIN_PASSTHROUGH_BITRATE_BPS = 500_000;
-    private static final int MAX_RELAY_BITRATE_BPS = 3_200_000;
-    private static final int MAX_DIRECT_BITRATE_BPS = 8_000_000;
-    private static final long KEYFRAME_REQUEST_MIN_INTERVAL_MS = 1_000L;
+    private static final int DEFAULT_MAX_BITRATE_BPS = 8_000_000;
+    private static final int DEFAULT_RELAY_MAX_BITRATE_BPS = 3_000_000;
+    private static final int MIN_INITIAL_DIRECT_BITRATE_BPS = 5_000_000;
+    private static final int MIN_DYNAMIC_DIRECT_BITRATE_BPS = 1_500_000;
+    private static final int MIN_INITIAL_RELAY_BITRATE_BPS = 2_000_000;
+    private static final int MIN_PASSTHROUGH_BITRATE_BPS = 800_000;
+    private static final int MAX_RELAY_BITRATE_BPS = 4_000_000;
+    private static final int MAX_DIRECT_BITRATE_BPS = 14_000_000;
+    private static final long KEYFRAME_REQUEST_MIN_INTERVAL_MS = 400L;
+    private static final long COLD_START_BITRATE_GUARD_MS = 3_000L;
     private static final int AUDIO_SAMPLE_RATE = 48_000;
     private static final int AUDIO_CHANNELS = 2;
     private static final long AUDIO_PACE_INTERVAL_NS = 10_000_000L;
@@ -870,10 +872,10 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             return;
         }
         int sdpMaxKbps = session.relayOnly
-            ? Math.max(800, session.maxBitrateBps / 1000)
-            : Math.max(1000, session.maxBitrateBps / 1000);
-        int sdpMinKbps = session.relayOnly ? 500 : 500;
-        int sdpStartKbps = Math.min(session.relayOnly ? 1800 : 3000, sdpMaxKbps);
+            ? Math.max(1200, session.maxBitrateBps / 1000)
+            : Math.max(2000, session.maxBitrateBps / 1000);
+        int sdpMinKbps = session.relayOnly ? 800 : 1500;
+        int sdpStartKbps = Math.min(session.relayOnly ? 2200 : 5000, sdpMaxKbps);
         String answerSdp = injectStartBitrateSdp(answer.optString("sdp", ""), sdpStartKbps, sdpMinKbps, sdpMaxKbps);
         SessionDescription remoteDesc = new SessionDescription(
             SessionDescription.Type.ANSWER,
@@ -975,7 +977,11 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             StreamSession session = activeStreams.get(payload.optString("streamId", ""));
             if (session != null && profile != null) {
                 int rawNextMaxBps = profile.optInt("maxBitrateBps", session.maxBitrateBps);
-                int nextMaxBps = resolveEffectiveBitrateBudget(rawNextMaxBps, session.relayOnly);
+                boolean isRelay = session.relayOnly || session.selectedRelayPair;
+                boolean userInitiated = profile.optBoolean("userInitiated", false);
+                int nextMaxBps = (privilegedH264Active.get() && !userInitiated)
+                    ? resolveInitialPrivilegedBitrateBudget(rawNextMaxBps, isRelay)
+                    : resolveEffectiveBitrateBudget(rawNextMaxBps, isRelay);
                 int nextFps = profile.optInt("maxFrameRateFps", session.fps);
                 String nextPref = profile.optString("preference", streamPreference);
                 this.streamPreference = nextPref;
@@ -1504,6 +1510,13 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         }
         int rounded = ((needed + DIRECT_BUFFER_MIN_BYTES - 1) / DIRECT_BUFFER_MIN_BYTES) * DIRECT_BUFFER_MIN_BYTES;
         return ByteBuffer.allocateDirect(rounded);
+    }
+
+    static ByteBuffer wrapExactDirectSlice(ByteBuffer parent, byte[] data) {
+        parent.clear();
+        parent.put(data);
+        parent.flip();
+        return parent.slice();
     }
 
     static void releaseDirectBuffer(ByteBuffer buf) {
@@ -2694,6 +2707,43 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         private long lastEmittedSeq = -1L;
         private long activeStreamGeneration = -1L;
         private long lastKeyframeRequestMs = 0L;
+        private long initEncodeAtMs = 0L;
+        private long statsWindowStartMs = 0L;
+        private long statEmitted = 0L;
+        private long statKeys = 0L;
+        private long statDroppedSeqGap = 0L;
+        private long statDroppedAwaitKey = 0L;
+        private long statPliRequests = 0L;
+        private long statTotalBytes = 0L;
+        private int statLastRateBps = 0;
+
+        private void maybeLogStats(long now) {
+            if (statsWindowStartMs == 0L) {
+                statsWindowStartMs = now;
+                return;
+            }
+            long elapsed = now - statsWindowStartMs;
+            if (elapsed < 2_000L) {
+                return;
+            }
+            long avgBytes = statEmitted > 0L ? (statTotalBytes / statEmitted) : 0L;
+            double fps = (statEmitted * 1000.0) / Math.max(1L, elapsed);
+            long kbps = (statTotalBytes * 8L) / Math.max(1L, elapsed);
+            Log.i(TAG, "PassthroughH264 stats fps=" + String.format(java.util.Locale.US, "%.1f", fps)
+                + " emitted=" + statEmitted + " keys=" + statKeys
+                + " avgB=" + avgBytes + " kbps=" + kbps
+                + " droppedSeqGap=" + statDroppedSeqGap
+                + " droppedAwaitKey=" + statDroppedAwaitKey
+                + " pliReq=" + statPliRequests
+                + " lastRateBps=" + statLastRateBps);
+            statsWindowStartMs = now;
+            statEmitted = 0L;
+            statKeys = 0L;
+            statDroppedSeqGap = 0L;
+            statDroppedAwaitKey = 0L;
+            statPliRequests = 0L;
+            statTotalBytes = 0L;
+        }
 
         private void requestKeyframeThrottled(boolean immediate) {
             if (!isPrivilegedWorkerActive()) {
@@ -2704,6 +2754,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 return;
             }
             lastKeyframeRequestMs = now;
+            statPliRequests++;
             scheduleH264ControlAsync(true, 0);
         }
 
@@ -2721,6 +2772,14 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             this.lastEmittedSeq = -1L;
             this.activeStreamGeneration = -1L;
             this.lastKeyframeRequestMs = 0L;
+            this.initEncodeAtMs = System.currentTimeMillis();
+            this.statsWindowStartMs = this.initEncodeAtMs;
+            this.statEmitted = 0L;
+            this.statKeys = 0L;
+            this.statDroppedSeqGap = 0L;
+            this.statDroppedAwaitKey = 0L;
+            this.statPliRequests = 0L;
+            this.statTotalBytes = 0L;
             requestKeyframeThrottled(true);
             return VideoCodecStatus.OK;
         }
@@ -2739,6 +2798,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             if (callback == null || frame == null) {
                 return VideoCodecStatus.OK;
             }
+            long nowMs = System.currentTimeMillis();
             if (info != null && info.frameTypes != null) {
                 for (EncodedImage.FrameType ft : info.frameTypes) {
                     if (ft == EncodedImage.FrameType.VideoFrameKey) {
@@ -2758,16 +2818,25 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 lastEmittedSeq = -1L;
                 awaitingKeyframe = !h264.isKeyFrame();
                 if (awaitingKeyframe) {
+                    statDroppedAwaitKey++;
                     requestKeyframeThrottled(true);
+                    maybeLogStats(nowMs);
                     return VideoCodecStatus.OK;
                 }
             }
             if (h264.isKeyFrame()) {
                 awaitingKeyframe = false;
                 lastEmittedSeq = h264.getFrameSeq();
-            } else if (awaitingKeyframe || (lastEmittedSeq >= 0L && h264.getFrameSeq() != lastEmittedSeq + 1L)) {
+            } else if (awaitingKeyframe) {
+                statDroppedAwaitKey++;
+                requestKeyframeThrottled(false);
+                maybeLogStats(nowMs);
+                return VideoCodecStatus.OK;
+            } else if (lastEmittedSeq >= 0L && h264.getFrameSeq() != lastEmittedSeq + 1L) {
+                statDroppedSeqGap++;
                 awaitingKeyframe = true;
                 requestKeyframeThrottled(false);
+                maybeLogStats(nowMs);
                 return VideoCodecStatus.OK;
             } else {
                 lastEmittedSeq = h264.getFrameSeq();
@@ -2777,10 +2846,11 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 return VideoCodecStatus.OK;
             }
             ByteBuffer direct = acquireDirectBuffer(data.length);
-            direct.put(data);
-            direct.flip();
+            // CRITICAL: libwebrtc JNI reads GetDirectBufferCapacity() rather than limit().
+            // Passing a sliced view gives exact capacity == data.length while reusing the pool.
+            ByteBuffer exactView = wrapExactDirectSlice(direct, data);
             EncodedImage encoded = EncodedImage.builder()
-                .setBuffer(direct, () -> releaseDirectBuffer(direct))
+                .setBuffer(exactView, () -> releaseDirectBuffer(direct))
                 .setEncodedWidth(h264.getWidth() > 0 ? h264.getWidth() : width)
                 .setEncodedHeight(h264.getHeight() > 0 ? h264.getHeight() : height)
                 .setCaptureTimeNs(frame.getTimestampNs())
@@ -2789,22 +2859,38 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 .createEncodedImage();
             try {
                 callback.onEncodedFrame(encoded, new CodecSpecificInfoH264());
+                statEmitted++;
+                statTotalBytes += data.length;
+                if (h264.isKeyFrame()) {
+                    statKeys++;
+                }
                 for (StreamSession s : activeStreams.values()) {
                     s.framesSent.incrementAndGet();
                 }
             } finally {
                 encoded.release();
             }
+            maybeLogStats(nowMs);
             return VideoCodecStatus.OK;
+        }
+
+        private void forwardRateIfAllowed(int sumBps) {
+            if (sumBps <= 0) {
+                return;
+            }
+            statLastRateBps = sumBps;
+            int minGuard = hasRelayOnlySession() ? MIN_INITIAL_RELAY_BITRATE_BPS : MIN_INITIAL_DIRECT_BITRATE_BPS;
+            long ageMs = System.currentTimeMillis() - initEncodeAtMs;
+            if (initEncodeAtMs > 0L && ageMs < COLD_START_BITRATE_GUARD_MS && sumBps < minGuard) {
+                return;
+            }
+            forwardBitrateToWorkerThrottled(sumBps);
         }
 
         @Override
         public VideoCodecStatus setRateAllocation(BitrateAllocation allocation, int framerate) {
             if (allocation != null && isPrivilegedWorkerActive()) {
-                int sumBps = allocation.getSum();
-                if (sumBps > 0) {
-                    forwardBitrateToWorkerThrottled(sumBps);
-                }
+                forwardRateIfAllowed(allocation.getSum());
             }
             return VideoCodecStatus.OK;
         }
@@ -2812,10 +2898,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         @Override
         public VideoCodecStatus setRates(RateControlParameters rcParameters) {
             if (rcParameters != null && rcParameters.bitrate != null && isPrivilegedWorkerActive()) {
-                int sumBps = rcParameters.bitrate.getSum();
-                if (sumBps > 0) {
-                    forwardBitrateToWorkerThrottled(sumBps);
-                }
+                forwardRateIfAllowed(rcParameters.bitrate.getSum());
             }
             return VideoCodecStatus.OK;
         }
@@ -2989,6 +3072,14 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         h264StreamConn = null;
         if (conn != null) {
             conn.close();
+            if (isPrivilegedWorkerActive()) {
+                h264ControlExecutor.execute(() -> {
+                    try {
+                        workerClient.sendH264StreamControl(false, 0, true);
+                    } catch (Throwable ignored) {
+                    }
+                });
+            }
         }
         cachedH264ConfigBytes = null;
         Thread cap = privilegedCapturerThread;
@@ -3243,9 +3334,10 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
 
     static int resolveEffectiveBitrateBudget(int requestedMaxBitrateBps, boolean relayOnly) {
         int fallback = relayOnly ? DEFAULT_RELAY_MAX_BITRATE_BPS : DEFAULT_MAX_BITRATE_BPS;
+        int minCap = relayOnly ? MIN_PASSTHROUGH_BITRATE_BPS : MIN_DYNAMIC_DIRECT_BITRATE_BPS;
         int maxCap = relayOnly ? MAX_RELAY_BITRATE_BPS : MAX_DIRECT_BITRATE_BPS;
         int raw = requestedMaxBitrateBps > 0 ? requestedMaxBitrateBps : fallback;
-        return Math.max(MIN_PASSTHROUGH_BITRATE_BPS, Math.min(maxCap, raw));
+        return Math.max(minCap, Math.min(maxCap, raw));
     }
 
     static int resolveInitialPrivilegedBitrateBudget(int requestedMaxBitrateBps, boolean relayOnly) {
@@ -3260,8 +3352,8 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
 
     static int[] resolvePrivilegedCaptureSize(int displayW, int displayH, boolean relayOnly) {
         boolean portrait = displayH >= displayW;
-        int shortSide = relayOnly ? 720 : 864;
-        int longSide = relayOnly ? 1600 : 1920;
+        int shortSide = relayOnly ? 720 : 960;
+        int longSide = relayOnly ? 1600 : 2080;
         return fitWithin(displayW, displayH, portrait ? shortSide : longSide, portrait ? longSide : shortSide);
     }
 
@@ -3411,7 +3503,9 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             int maxBps = isPassthrough
                 ? resolveEffectiveBitrateBudget(requestedMaxBitrateBps, relayOnly)
                 : Math.max(3_000_000, Math.min(16_000_000, requestedMaxBitrateBps > 0 ? requestedMaxBitrateBps : DEFAULT_MAX_BITRATE_BPS));
-            int minBps = isPassthrough ? MIN_PASSTHROUGH_BITRATE_BPS : Math.min(maxBps, 1_500_000);
+            int minBps = isPassthrough
+                ? (relayOnly ? MIN_PASSTHROUGH_BITRATE_BPS : MIN_DYNAMIC_DIRECT_BITRATE_BPS)
+                : Math.min(maxBps, 1_500_000);
             int clampedFps = isPassthrough ? 120 : Math.max(15, Math.min(60, maxFps));
             if (params.encodings != null) {
                 for (RtpParameters.Encoding enc : params.encodings) {

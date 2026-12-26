@@ -214,9 +214,10 @@ return initialRemoteWindowOverlayState;
     state.target.videoTarget.kind === 'android-display'
     || state.target.capture.coordinateSpace === 'android-display-px'
   );
+  const androidBottomBarActive = isLockedAndroidTarget && !pipActive;
   useRemoteWindowImmersiveFullscreen(immersiveFullscreen, exitImmersive, {
     isAndroidRemoteTarget: isLockedAndroidTarget,
-    androidGestureCaptureActive: isLockedAndroidTarget && !pipActive && !workspaceSplit,
+    androidGestureCaptureActive: androidBottomBarActive && workspaceFocused,
     onRemoteAndroidBack,
   });
   useEffect(() => { const a = remoteGameModeSignalChannel.subscribe(setGameMode); const b = remotePinchToFullscreenSignalChannel.subscribe(setPinchToFullscreenMode); return () => { a(); b(); }; }, []);
@@ -1270,7 +1271,7 @@ return browserOnly ? candidates.filter(isRemoteWindowBrowserTarget) : candidates
           ? { testId: 'remote-window-atlas-focus-error', title: '窗口切换失败', detail: dualStreamSwitch.error.message }
           : null
     : null;
-  const androidMinimalChrome = isLockedAndroidTarget && !pipActive && !workspaceSplit; const androidHost = useAndroidHostOverlayControls({ target: state.phase === 'targetLocked' ? state.target : null, streamId: currentLockedStreamId, sessionId: activeSessionId, stageSurfaceSize: baseSurfaceSize, interactionEnabled: remoteWindowInteractionEnabled, inputAuthorized: authority.input, pipActive, minimalChrome: androidMinimalChrome, immersiveFullscreen, remoteTextInputFocusNonce, remoteTextInputBlurNonce, onToggleAppSwitch: () => toggleCorner('target'), onToggleNetworkHud: () => setNetworkHudOpen(!networkHudOpen), onToggleMore: toggleStreamStatus, onScreenshot: handleRemoteWindowScreenshot, onShrink: handleShrink, onClose: workspacePane && onExplicitClose ? onExplicitClose : handleExplicitClose, onExitFullscreen: exitImmersive, dispatchEvents: dispatchRemoteWindowInputEvents, sendStageControl, onOpenUnlock: handleUnlockRequired, onFallbackWheel: handleVideoSurfaceWheel });
+  const androidMinimalChrome = androidBottomBarActive && !workspaceSplit; const androidHost = useAndroidHostOverlayControls({ target: state.phase === 'targetLocked' ? state.target : null, streamId: currentLockedStreamId, sessionId: activeSessionId, stageSurfaceSize: baseSurfaceSize, interactionEnabled: remoteWindowInteractionEnabled, inputAuthorized: authority.input, pipActive, minimalChrome: androidBottomBarActive, safeAreaBottom: !workspaceSplit, immersiveFullscreen, remoteTextInputFocusNonce, remoteTextInputBlurNonce, onToggleAppSwitch: () => toggleCorner('target'), onToggleNetworkHud: () => setNetworkHudOpen(!networkHudOpen), onToggleMore: toggleStreamStatus, onScreenshot: handleRemoteWindowScreenshot, onShrink: handleShrink, onClose: workspacePane && onExplicitClose ? onExplicitClose : handleExplicitClose, onExitFullscreen: exitImmersive, dispatchEvents: dispatchRemoteWindowInputEvents, sendStageControl, onOpenUnlock: handleUnlockRequired, onFallbackWheel: handleVideoSurfaceWheel });
   androidBackHandlerRef.current = () => androidHost.handleSendAndroidAction('back');
   const lockedVideoGroupContent = state.phase === 'targetLocked' ? (
     <RemoteWindowLockedVideoStage
@@ -1408,15 +1409,15 @@ return undefined;
       data-dual-stream-phase={dualStreamSwitch.phase}
       data-display-mode={state.mode === 'fullscreen' ? fullscreenDisplayMode : initialFullscreenDisplayMode}
       data-surface-mode={renderProjection.surfaceMode}
-      style={pipActive ? renderProjection.overlayContainerStyle : androidMinimalChrome ? { ...renderProjection.overlayContainerStyle, position: 'fixed', inset: 0, width: '100vw', height: '100dvh', zIndex: 9990, paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 0, borderRadius: 0, display: 'flex', flexDirection: 'column', background: '#000' } : immersiveFullscreen ? { ...renderProjection.overlayContainerStyle, position: 'fixed', inset: 0, width: '100vw', height: '100vh', zIndex: 9999, paddingTop: 0, paddingBottom: 0, borderRadius: 0 } : workspacePane ? { ...renderProjection.overlayContainerStyle, position: 'absolute', inset: 0, width: '100%', height: '100%', paddingTop: 0, paddingBottom: 0, borderRadius: 0 } : renderProjection.overlayContainerStyle}
+      style={pipActive ? renderProjection.overlayContainerStyle : androidMinimalChrome ? { ...renderProjection.overlayContainerStyle, position: 'fixed', inset: 0, width: '100%', height: '100%', zIndex: 9990, paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 0, borderRadius: 0, display: 'flex', flexDirection: 'column', background: '#000' } : androidBottomBarActive ? { ...renderProjection.overlayContainerStyle, position: 'absolute', inset: 0, width: '100%', height: '100%', paddingTop: 0, paddingBottom: 0, borderRadius: 0, display: 'flex', flexDirection: 'column', background: '#000' } : immersiveFullscreen ? { ...renderProjection.overlayContainerStyle, position: 'fixed', inset: 0, width: '100vw', height: '100vh', zIndex: 9999, paddingTop: 0, paddingBottom: 0, borderRadius: 0 } : workspacePane ? { ...renderProjection.overlayContainerStyle, position: 'absolute', inset: 0, width: '100%', height: '100%', paddingTop: 0, paddingBottom: 0, borderRadius: 0 } : renderProjection.overlayContainerStyle}
     >
       {immersiveFullscreen && !isLockedAndroidTarget ? <RemoteWindowImmersiveExitPill onExit={exitImmersive} /> : null}
       {inputError ? <div role="alert" data-testid="remote-window-input-error" style={{ position: 'absolute', top: 48, left: 12, right: 12, zIndex: 120, padding: 10, background: 'var(--zterm-panel-bg)', color: 'var(--zterm-panel-text)' }}>输入失败：{inputError}</div> : null}
-      {!pipActive && !immersiveFullscreen && !androidMinimalChrome && toolbarProps && (workspacePane
+      {!pipActive && !immersiveFullscreen && !androidBottomBarActive && toolbarProps && (workspacePane
         ? <WorkspaceToolbarBinding {...toolbarProps} ref={lockedToolbarRef} />
         : <RemoteWindowLockedToolbar {...toolbarProps} ref={lockedToolbarRef} />)}
-      <div className="rw-deck-plane" style={pipActive ? { width: '100%', height: '100%', position: 'relative', flex: '1 1 auto' } : androidMinimalChrome ? { width: '100%', minHeight: 0, position: 'relative', flex: '1 1 0', overflow: 'hidden' } : landscapeFullscreen && !workspacePane && !immersiveFullscreen ? { marginTop: styles.fullscreenOverlay.paddingTop } : undefined}>
-      {!immersiveFullscreen && !androidMinimalChrome && renderProjection.showLockedToolbar && remoteWindowInteractionEnabled && <RemoteWindowDeck
+      <div className="rw-deck-plane" style={pipActive ? { width: '100%', height: '100%', position: 'relative', flex: '1 1 auto' } : androidBottomBarActive ? { width: '100%', minHeight: 0, position: 'relative', flex: '1 1 0', overflow: 'hidden' } : landscapeFullscreen && !workspacePane && !immersiveFullscreen ? { marginTop: styles.fullscreenOverlay.paddingTop } : undefined}>
+      {!immersiveFullscreen && !androidBottomBarActive && renderProjection.showLockedToolbar && remoteWindowInteractionEnabled && <RemoteWindowDeck
         active={state.target} atlas={Boolean(workspaceAtlasTargets)} siblings={siblings} select={selectSibling} thumbnails={compositeThumbCanvasRefs}
         pending={focusPending ? state.targets.find(t => t.streamTargetId === dualStreamSwitch.pendingTargetId) ?? null : undefined}
         concealed={Boolean(openCorner || streamStatusOpen)}
@@ -1424,8 +1425,8 @@ return undefined;
       {lockedVideoGroupContent}
       </div>
       {androidHost.renderQuickBar({ content: openCorner === 'target' ? lockedAppSwitchContent : streamStatusOpen ? lockedMoreContent(null) : undefined, title: openCorner === 'target' ? '切换标签' : streamStatusOpen ? '画质与设置' : undefined, onDismiss: openCorner === 'target' ? closeCorner : closeStreamStatus })}
-      {!androidMinimalChrome && renderProjection.showDesktopCandidatePill ? <RemoteWindowDesktopCandidatePill candidateTarget={desktopCandidate.candidateTarget} bottomPx={state.mode === 'fullscreen' ? Math.max(116, (quickBarDockRef.current?.getBoundingClientRect().height || 0) + 12) : 14} onSelectWindow={desktopCandidate.handleSelectWithRemember} onDismissCandidate={() => desktopCandidate.setCandidateTarget(null)} /> : null}
-      {!pipActive && !androidMinimalChrome && state.phase === 'targetLocked' && state.mode === 'fullscreen' ? <RemoteWindowZoomResetPill scale={fullscreenViewport.scale} manualLiftPx={manualLiftPx} onReset={resetFullscreenViewport} /> : null}
+      {!androidBottomBarActive && renderProjection.showDesktopCandidatePill ? <RemoteWindowDesktopCandidatePill candidateTarget={desktopCandidate.candidateTarget} bottomPx={state.mode === 'fullscreen' ? Math.max(116, (quickBarDockRef.current?.getBoundingClientRect().height || 0) + 12) : 14} onSelectWindow={desktopCandidate.handleSelectWithRemember} onDismissCandidate={() => desktopCandidate.setCandidateTarget(null)} /> : null}
+      {!pipActive && !androidBottomBarActive && state.phase === 'targetLocked' && state.mode === 'fullscreen' ? <RemoteWindowZoomResetPill scale={fullscreenViewport.scale} manualLiftPx={manualLiftPx} onReset={resetFullscreenViewport} /> : null}
       <RemoteWindowVirtualControlsOverlay active={resolveVirtualControlLayerActive({ phase: state.phase, mode: state.mode, interactionEnabled: remoteWindowInteractionEnabled, hasInputAuthority: authority.input, pipActive, isAndroidTarget: isLockedAndroidTarget })} virtualMousePosRef={virtualMousePosRef} setVirtualMousePos={setVirtualMousePos} resolveSurfaceInputGeometry={resolveSurfaceInputGeometry} emitRemoteWindowActionInput={emitRemoteWindowActionInput} publishRemoteWindowInputContext={publishRemoteWindowInputContext} viewportSyncKey={`${fullscreenViewport.scale.toFixed(3)}:${fullscreenViewport.panX.toFixed(1)}:${fullscreenViewport.panY.toFixed(1)}:${state.phase === 'targetLocked' ? state.target.streamTargetId : ''}`} canvasLiftPx={manualLiftPx} onLiftCanvasBy={liftFullscreenViewportBy} onCommitCanvasLift={commitFullscreenViewport} onToggleCanvasLift={toggleFullscreenManualLift} />
       {renderProjection.showNetworkHud ? <RemoteWindowNetworkHud
         transportLabel={formatRemoteWindowRouteLatency(routeLatencyFacts) || (networkQuality?.effectiveType ?? '连接监控')}
@@ -1442,10 +1443,10 @@ return undefined;
           <div data-testid="remote-window-resize-handle-right" data-no-drag="true" onPointerDown={(e) => handleFloatingResizeStart(e, 'right-bottom')} onPointerMove={handleFloatingResizeMove} onPointerUp={handleFloatingResizeEnd} onPointerCancel={handleFloatingResizeEnd} style={styles.floatingResizeHandleRight} />
         </>
       ) : null}
-      {!immersiveFullscreen && !androidMinimalChrome && renderProjection.showBottomDock && authority.controls && stageGutterLayout.mode === 'side-rails' && (
+      {!immersiveFullscreen && !androidBottomBarActive && renderProjection.showBottomDock && authority.controls && stageGutterLayout.mode === 'side-rails' && (
         <RemoteWindowSideGutterRails layout={stageGutterLayout} inputMode={inputMode} inputSupported={isRemoteWindowInputSupported(state.target)} networkHudOpen={networkHudOpen} moreOpen={streamStatusOpen} openCorner={openCorner} screenshotBusy={screenshotBusy} onScreenshot={handleRemoteWindowScreenshot} onToggleInputMode={() => handleSelectInputMode(inputMode === 'touch' ? 'mouse' : 'touch')} onToggleNetworkHud={() => setNetworkHudOpen(!networkHudOpen)} onToggleCorner={toggleCorner} onToggleMore={toggleStreamStatus} onRequestKeyboard={handleRequestKeyboard} onQuickKey={authority.input && activeSessionId && currentLockedStreamId && currentLockedTarget ? (events) => { void dispatchRemoteWindowInputEvents([...events]); } : undefined} sessionId={activeSessionId} streamId={state.streamId} canImagePaste={Boolean(authority.input && onImagePaste && !navigation?.blocked)} canFileAttach={Boolean(authority.input && onFileAttach && !navigation?.blocked)} pasteShortcut={effectivePasteShortcut} coordinateSpace={state.target.capture.coordinateSpace} />
       )}
-      {!immersiveFullscreen && !androidMinimalChrome && renderProjection.showBottomDock && authority.controls ? (
+      {!immersiveFullscreen && !androidBottomBarActive && renderProjection.showBottomDock && authority.controls ? (
         <Dock
           suppressCornerTriggers={stageGutterLayout.mode === 'side-rails'}
           leftRailInsetPx={stageGutterLayout.mode === 'side-rails' ? stageGutterLayout.leftRailWidth + 12 : 0}
@@ -1477,7 +1478,7 @@ return undefined;
       ) : null}
     </div>
   ) : null;
-  const lockedContentProjection = (pipActive || immersiveFullscreen) && (embedded || workspacePane || immersiveFullscreen) && typeof document !== 'undefined' && document.body
+  const lockedContentProjection = (pipActive || immersiveFullscreen || androidMinimalChrome) && (embedded || workspacePane || immersiveFullscreen || androidMinimalChrome) && typeof document !== 'undefined' && document.body
     ? createPortal(lockedContent, document.body)
     : embedded && embeddedLockedPortalHost
       ? createPortal(lockedContent, embeddedLockedPortalHost)
