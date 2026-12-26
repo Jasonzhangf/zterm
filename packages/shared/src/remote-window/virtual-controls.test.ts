@@ -160,6 +160,16 @@ describe('virtual-controls shared semantic owner', () => {
         pipActive: false,
       }),
     ).toBe(false);
+    expect(
+      resolveVirtualControlLayerActive({
+        phase: 'targetLocked',
+        mode: 'fullscreen',
+        interactionEnabled: true,
+        hasInputAuthority: true,
+        pipActive: false,
+        isAndroidTarget: true,
+      }),
+    ).toBe(false);
   });
 
   it('routes short-press drag vs long-press drag declaratively across virtual widgets', () => {

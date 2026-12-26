@@ -105,6 +105,8 @@ public final class AndroidShellWorkerMain {
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean privacyActive = new AtomicBoolean(false);
     private final AtomicReference<String> privacyMode = new AtomicReference<>("none");
+    private final AtomicBoolean displaySizeOverridden = new AtomicBoolean(false);
+    private final Object displaySizeLock = new Object();
     private final AtomicReference<ActiveH264Stream> activeH264Stream = new AtomicReference<>(null);
     private final Object brightnessLock = new Object();
     private final Object touchLock = new Object();
@@ -255,9 +257,11 @@ public final class AndroidShellWorkerMain {
             return;
         }
         AndroidShellWorkerMain worker = new AndroidShellWorkerMain(parsed);
+        Runtime.getRuntime().addShutdownHook(new Thread(worker::restoreDisplaySizeIfOverridden, "zterm-wm-restore"));
         try {
             worker.runBlocking(worker::dispatchRequest);
         } catch (IOException error) {
+            worker.restoreDisplaySizeIfOverridden();
             System.err.println("AndroidShellWorkerMain failed: " + error.getMessage());
             System.exit(1);
         }
@@ -593,12 +597,12 @@ public final class AndroidShellWorkerMain {
     }
 
     private void handleStartH264Stream(Socket socket, OutputStream rawOut, PrintWriter writer, JSONObject req) {
-        int reqW = req.optInt("width", 1080);
-        int reqH = req.optInt("height", 2340);
-        int width = Math.max(160, Math.min(2400, reqW & ~15));
+        int reqW = req.optInt("width", 720);
+        int reqH = req.optInt("height", 1568);
+        int width = Math.max(160, Math.min(2640, reqW & ~15));
         int height = Math.max(160, Math.min(2640, reqH & ~15));
         int fps = Math.max(15, Math.min(60, req.optInt("fps", 60)));
-        int bitrateBps = Math.max(2_000_000, Math.min(16_000_000, req.optInt("bitrateBps", 6_000_000)));
+        int bitrateBps = Math.max(350_000, Math.min(8_000_000, req.optInt("bitrateBps", 2_200_000)));
 
         ActiveH264Stream prev = activeH264Stream.getAndSet(null);
         if (prev != null) {
@@ -726,7 +730,7 @@ public final class AndroidShellWorkerMain {
         format.setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
         format.setFloat("max-fps-to-encoder", (float) fps);
-        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
+        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 4);
         format.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 200_000L);
         format.setInteger(MediaFormat.KEY_PRIORITY, 0);
         format.setInteger("max-bframes", 0);
@@ -737,6 +741,7 @@ public final class AndroidShellWorkerMain {
         }
         if (tier == 1) {
             format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
+            format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
         }
         return format;
     }
@@ -870,7 +875,7 @@ public final class AndroidShellWorkerMain {
             case "ping": {
                 int uid = Process.myUid();
                 int pid = Process.myPid();
-                JSONArray caps = new JSONArray(Arrays.asList("inject_input", "set_display_power", "wake_screen", "h264_stream", "capture_frame", "dump_ui_tree", "unlock_screen"));
+                JSONArray caps = new JSONArray(Arrays.asList("inject_input", "set_display_power", "set_display_size", "wake_screen", "h264_stream", "capture_frame", "dump_ui_tree", "unlock_screen"));
                 return new JSONObject()
                     .put("ok", true)
                     .put("uid", uid)
@@ -886,6 +891,10 @@ public final class AndroidShellWorkerMain {
                 return handleWakeScreen();
             case "h264_stream_control":
                 return handleH264StreamControl(req);
+            case "set_display_size":
+                return handleSetDisplaySize(req.optInt("width", 0), req.optInt("height", 0));
+            case "reset_display_size":
+                return handleResetDisplaySize();
             case "set_display_power":
                 return handleSetDisplayPower(
                     req.optBoolean("screenOff", false),
@@ -900,6 +909,7 @@ public final class AndroidShellWorkerMain {
                 return handleUnlockScreen(req);
             case "shutdown":
                 cancelActiveTouchPointers();
+                restoreDisplaySizeIfOverridden();
                 touchWatchdog.shutdownNow();
                 return new JSONObject().put("ok", true).put("shuttingDown", true);
             default:
@@ -992,6 +1002,76 @@ public final class AndroidShellWorkerMain {
             stream.setBitrateBps(bitrateBps);
         }
         return new JSONObject().put("ok", true);
+    }
+
+    static int[] computeAdaptiveDisplaySize(int physW, int physH, int viewportW, int viewportH) {
+        if (physW <= 0 || physH <= 0 || viewportW <= 0 || viewportH <= 0) {
+            return new int[]{Math.max(0, physW), Math.max(0, physH)};
+        }
+        int shortSide = Math.min(physW, physH);
+        int longSide = Math.max(physW, physH);
+        double targetAspect = Math.max(0.42, Math.min(1.80, (double) viewportW / (double) viewportH));
+        double physAspect = (double) physW / (double) physH;
+        if (Math.abs(targetAspect - physAspect) / physAspect <= 0.04) {
+            return new int[]{physW, physH};
+        }
+        int outW;
+        int outH;
+        if (targetAspect <= 1.0) {
+            outW = Math.max(544, shortSide & ~15);
+            outH = Math.max(720, Math.min(longSide, ((int) Math.round(outW / targetAspect)) & ~15));
+        } else {
+            outH = Math.max(544, shortSide & ~15);
+            outW = Math.max(720, Math.min(longSide, ((int) Math.round(outH * targetAspect)) & ~15));
+        }
+        return new int[]{outW, outH};
+    }
+
+    private JSONObject handleSetDisplaySize(int width, int height) throws JSONException {
+        if (width < 540 || width > 2640 || height < 540 || height > 2640) {
+            return new JSONObject().put("ok", false).put("error", "invalid_display_size");
+        }
+        int alignedW = width & ~15;
+        int alignedH = height & ~15;
+        synchronized (displaySizeLock) {
+            boolean ok = execExitZero("wm", "size", alignedW + "x" + alignedH);
+            if (ok) {
+                displaySizeOverridden.set(true);
+            }
+            System.err.println("AndroidShellWorkerMain wm size " + alignedW + "x" + alignedH + " ok=" + ok);
+            return new JSONObject()
+                .put("ok", ok)
+                .put("width", alignedW)
+                .put("height", alignedH)
+                .put("error", ok ? JSONObject.NULL : "wm_size_failed");
+        }
+    }
+
+    private JSONObject handleResetDisplaySize() throws JSONException {
+        synchronized (displaySizeLock) {
+            boolean ok = execExitZero("wm", "size", "reset");
+            if (ok) {
+                displaySizeOverridden.set(false);
+            }
+            System.err.println("AndroidShellWorkerMain wm size reset ok=" + ok);
+            return new JSONObject()
+                .put("ok", ok)
+                .put("reset", ok)
+                .put("error", ok ? JSONObject.NULL : "wm_size_reset_failed");
+        }
+    }
+
+    void restoreDisplaySizeIfOverridden() {
+        synchronized (displaySizeLock) {
+            if (!displaySizeOverridden.get()) {
+                return;
+            }
+            boolean ok = execExitZero("wm", "size", "reset");
+            if (ok) {
+                displaySizeOverridden.set(false);
+            }
+            System.err.println("AndroidShellWorkerMain restoreDisplaySizeIfOverridden ok=" + ok);
+        }
     }
 
     private JSONObject handleWakeScreen() throws JSONException {

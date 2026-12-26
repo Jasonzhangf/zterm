@@ -76,4 +76,31 @@ public class AndroidMediaHostEngineProtocolTest {
         assertFalse(AndroidMediaHostEngine.startsWithSpsNal(new byte[]{0, 0, 0, 1}));
         assertFalse(AndroidMediaHostEngine.startsWithSpsNal(null));
     }
+
+    @Test
+    public void resolveEffectiveBitrateBudget_capsRelayAndDirectAppropriately() {
+        assertEquals(2_500_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(10_000_000, true));
+        assertEquals(1_800_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(0, true));
+        assertEquals(350_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(100_000, true));
+        assertEquals(4_500_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(10_000_000, false));
+        assertEquals(2_800_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(-1, false));
+        assertEquals(1_200_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(1_200_000, true));
+    }
+
+    @Test
+    public void resolvePrivilegedCaptureSize_capsShortSideTo720Aligned() {
+        int[] portrait = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(1216, 2640);
+        assertEquals(720, portrait[0]);
+        assertEquals(1552, portrait[1]);
+        assertEquals(0, portrait[0] % 16);
+        assertEquals(0, portrait[1] % 16);
+
+        int[] landscape = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(2640, 1216);
+        assertEquals(1552, landscape[0]);
+        assertEquals(720, landscape[1]);
+
+        int[] wide = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(1216, 1952);
+        assertEquals(720, wide[0]);
+        assertEquals(1152, wide[1]);
+    }
 }

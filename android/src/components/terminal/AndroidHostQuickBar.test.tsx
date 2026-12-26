@@ -153,26 +153,43 @@ describe('AndroidHostQuickBar', () => {
     expect(onExitFullscreen).toHaveBeenCalledTimes(1);
   });
 
-  it('renders docked three-button nav bar for normal/split mode without fixed positioning', () => {
+  it('renders docked three-button nav bar as collapsed floating pill that expands and toggles adaptive display', () => {
     const onSendAndroidAction = vi.fn();
+    const onToggleAdaptiveDisplay = vi.fn();
     render(
       <AndroidThreeButtonNavBar
         docked
         privacyScreenOffSupported
+        adaptiveDisplaySupported
+        adaptiveDisplayActive
         onSendAndroidAction={onSendAndroidAction}
         onTogglePrivacyScreenOff={vi.fn()}
+        onToggleAdaptiveDisplay={onToggleAdaptiveDisplay}
         onOpenUnlockCard={vi.fn()}
       />,
     );
 
-    const bar = screen.getByTestId('android-three-button-nav-bar');
-    expect(bar.getAttribute('data-docked')).toBe('true');
-    expect(bar.style.position).toBe('relative');
-    expect(bar.style.width).toBe('100%');
-    expect(bar.style.marginBottom).toContain('60px');
+    const collapsed = screen.getByTestId('android-three-button-nav-bar');
+    expect(collapsed.getAttribute('data-docked')).toBe('true');
+    expect(collapsed.getAttribute('data-collapsed')).toBe('true');
+    expect(collapsed.style.position).toBe('absolute');
+    expect(screen.queryByTestId('android-nav-home')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('android-nav-expand-pill'));
+    const expanded = screen.getByTestId('android-three-button-nav-bar');
+    expect(expanded.getAttribute('data-collapsed')).toBe('false');
+    expect(expanded.style.position).toBe('absolute');
     fireEvent.click(screen.getByTestId('android-nav-home'));
     expect(onSendAndroidAction).toHaveBeenCalledWith('home');
+
     fireEvent.click(screen.getByTestId('android-nav-more'));
     expect(screen.queryByTestId('android-nav-more-exit-fullscreen')).toBeNull();
+    const adaptBtn = screen.getByTestId('android-nav-more-adapt-display');
+    expect(adaptBtn.textContent).toBe('原生比例');
+    fireEvent.click(adaptBtn);
+    expect(onToggleAdaptiveDisplay).toHaveBeenCalledWith(false);
+
+    fireEvent.click(screen.getByTestId('android-nav-collapse'));
+    expect(screen.getByTestId('android-nav-expand-pill')).toBeTruthy();
   });
 });

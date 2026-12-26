@@ -332,6 +332,17 @@ final class AndroidPrivilegedWorkerClient {
         return sendAuthenticated(req);
     }
 
+    JSONObject setDisplaySize(int width, int height) throws JSONException {
+        return sendAuthenticated(new JSONObject()
+            .put("cmd", "set_display_size")
+            .put("width", width)
+            .put("height", height));
+    }
+
+    JSONObject resetDisplaySize() throws JSONException {
+        return sendAuthenticated(new JSONObject().put("cmd", "reset_display_size"));
+    }
+
     H264StreamConnection openH264Stream(int width, int height, int fps, int bitrateBps) throws IOException, JSONException {
         int targetPort;
         String targetToken;

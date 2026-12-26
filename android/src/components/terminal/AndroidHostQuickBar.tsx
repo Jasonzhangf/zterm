@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode, type WheelEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type WheelEvent } from 'react';
 import {
   ANDROID_FULLSCREEN_THREE_BUTTON_ACTIONS,
   ANDROID_HOST_QUICK_ACTIONS,
@@ -132,10 +132,13 @@ export interface AndroidThreeButtonNavBarProps {
   privacyScreenOffSupported: boolean;
   privacyScreenOffActive?: boolean;
   privacyMode?: 'power-off' | 'dim' | 'none';
+  adaptiveDisplaySupported?: boolean;
+  adaptiveDisplayActive?: boolean;
   disabled?: boolean;
   docked?: boolean;
   onSendAndroidAction: (action: RemoteWindowAndroidAction) => void;
   onTogglePrivacyScreenOff: (nextActive: boolean) => void;
+  onToggleAdaptiveDisplay?: (nextActive: boolean) => void;
   onOpenUnlockCard: () => void;
   onExitFullscreen?: () => void;
 }
@@ -144,14 +147,23 @@ export function AndroidThreeButtonNavBar({
   privacyScreenOffSupported,
   privacyScreenOffActive = false,
   privacyMode = 'none',
+  adaptiveDisplaySupported = false,
+  adaptiveDisplayActive = false,
   disabled = false,
   docked = false,
   onSendAndroidAction,
   onTogglePrivacyScreenOff,
+  onToggleAdaptiveDisplay,
   onOpenUnlockCard,
   onExitFullscreen,
 }: AndroidThreeButtonNavBarProps) {
+  const [expanded, setExpanded] = useState(!docked);
   const [moreOpen, setMoreOpen] = useState(false);
+  useEffect(() => {
+    if (!docked) {
+      setExpanded(true);
+    }
+  }, [docked]);
   const extraActions = ANDROID_HOST_QUICK_ACTIONS.filter(
     (item) => item.action !== 'back' && item.action !== 'home' && item.action !== 'recents',
   );
@@ -159,22 +171,68 @@ export function AndroidThreeButtonNavBar({
     ? (privacyMode === 'dim' ? '恢复亮度' : '恢复亮屏')
     : '熄屏/调暗';
 
+  if (docked && !expanded) {
+    return (
+      <div
+        data-testid="android-three-button-nav-bar"
+        data-docked="true"
+        data-collapsed="true"
+        role="navigation"
+        aria-label="远程 Android 备用导航"
+        style={{
+          position: 'absolute',
+          right: 12,
+          bottom: 'calc(68px + env(safe-area-inset-bottom, 0px))',
+          zIndex: 45,
+          pointerEvents: 'auto',
+        }}
+      >
+        <button
+          type="button"
+          data-testid="android-nav-expand-pill"
+          aria-label="展开备用导航栏"
+          title="展开备用导航栏"
+          onClick={() => setExpanded(true)}
+          style={{
+            height: 32,
+            padding: '0 12px',
+            borderRadius: 999,
+            border: '1px solid rgba(148, 163, 184, 0.36)',
+            backgroundColor: 'rgba(15, 23, 42, 0.72)',
+            color: '#f1f5f9',
+            fontSize: 12,
+            fontWeight: 600,
+            letterSpacing: '0.06em',
+            backdropFilter: 'blur(10px)',
+            boxShadow: '0 4px 14px rgba(0, 0, 0, 0.32)',
+            cursor: 'pointer',
+          }}
+        >
+          ◁○□
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div
       data-testid="android-three-button-nav-bar"
       data-docked={docked ? 'true' : 'false'}
+      data-collapsed="false"
       role="navigation"
       aria-label="远程 Android 三大金刚导航栏"
       style={docked ? {
-        position: 'relative',
-        flex: '0 0 auto',
-        width: '100%',
-        marginBottom: 'calc(60px + env(safe-area-inset-bottom, 0px))',
-        backgroundColor: 'rgba(2, 6, 23, 0.92)',
-        borderTop: '1px solid rgba(148, 163, 184, 0.22)',
-        borderBottom: '1px solid rgba(148, 163, 184, 0.22)',
+        position: 'absolute',
+        left: 12,
+        right: 12,
+        bottom: 'calc(68px + env(safe-area-inset-bottom, 0px))',
+        borderRadius: 16,
+        backgroundColor: 'rgba(2, 6, 23, 0.88)',
+        border: '1px solid rgba(148, 163, 184, 0.28)',
         backdropFilter: 'blur(12px)',
-        zIndex: 40,
+        boxShadow: '0 10px 26px rgba(0, 0, 0, 0.44)',
+        zIndex: 45,
+        pointerEvents: 'auto',
       } : {
         position: 'fixed',
         left: 0,
@@ -225,6 +283,26 @@ export function AndroidThreeButtonNavBar({
               {item.shortLabel}
             </button>
           ))}
+          {adaptiveDisplaySupported && onToggleAdaptiveDisplay ? (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="android-nav-more-adapt-display"
+              disabled={disabled}
+              onClick={() => {
+                setMoreOpen(false);
+                onToggleAdaptiveDisplay(!adaptiveDisplayActive);
+              }}
+              style={{
+                ...quickBarButtonStyle,
+                borderColor: adaptiveDisplayActive ? 'rgba(56, 189, 248, 0.6)' : 'rgba(148, 163, 184, 0.3)',
+                backgroundColor: adaptiveDisplayActive ? 'rgba(14, 165, 233, 0.24)' : 'rgba(15, 23, 42, 0.82)',
+                opacity: disabled ? 0.5 : 1,
+              }}
+            >
+              {adaptiveDisplayActive ? '原生比例' : '适配屏幕'}
+            </button>
+          ) : null}
           <button
             type="button"
             role="menuitem"
@@ -282,9 +360,9 @@ export function AndroidThreeButtonNavBar({
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+          gridTemplateColumns: docked ? 'repeat(5, minmax(0, 1fr))' : 'repeat(4, minmax(0, 1fr))',
           alignItems: 'center',
-          height: 46,
+          height: 44,
         }}
       >
         {ANDROID_FULLSCREEN_THREE_BUTTON_ACTIONS.map((item) => (
@@ -329,6 +407,29 @@ export function AndroidThreeButtonNavBar({
         >
           ⋯
         </button>
+        {docked ? (
+          <button
+            type="button"
+            data-testid="android-nav-collapse"
+            aria-label="收起导航栏"
+            title="收起导航栏"
+            onClick={() => {
+              setMoreOpen(false);
+              setExpanded(false);
+            }}
+            style={{
+              height: '100%',
+              border: 'none',
+              background: 'transparent',
+              color: '#cbd5e1',
+              fontSize: 15,
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            ✕
+          </button>
+        ) : null}
       </div>
     </div>
   );
@@ -338,6 +439,7 @@ export interface UseAndroidHostOverlayControlsOptions {
   target: RemoteWindowStreamTargetManifest | null;
   streamId: string | null;
   sessionId?: string | null;
+  stageSurfaceSize?: { width: number; height: number } | null;
   interactionEnabled: boolean;
   inputAuthorized: boolean;
   pipActive: boolean;
@@ -346,7 +448,7 @@ export interface UseAndroidHostOverlayControlsOptions {
   dispatchEvents: (events: Array<RemoteWindowInputEventPayload['event']>) => boolean | Promise<unknown> | void;
   sendStageControl?: (
     sessionId: string,
-    type: 'remote-window-host-privacy-set',
+    type: 'remote-window-host-privacy-set' | 'remote-window-stage-relayout-request',
     payload: Record<string, unknown>,
   ) => boolean | void;
   onOpenUnlock: (prompt: {
@@ -363,6 +465,7 @@ export function useAndroidHostOverlayControls({
   target,
   streamId,
   sessionId,
+  stageSurfaceSize = null,
   interactionEnabled,
   inputAuthorized,
   pipActive,
@@ -379,8 +482,11 @@ export function useAndroidHostOverlayControls({
   handleWheel: (event: WheelEvent<HTMLDivElement>) => void;
 } {
   const isAndroidTarget = isAndroidRemoteTarget(target);
+  const adaptiveDisplaySupported = isAndroidTarget && target?.capture.source === 'AndroidSurfaceControl';
   const [privacyActive, setPrivacyActive] = useState(false);
   const [privacyMode, setPrivacyMode] = useState<'power-off' | 'dim' | 'none'>('none');
+  const [adaptiveDisplayActive, setAdaptiveDisplayActive] = useState(true);
+  const lastRelayoutAspectRef = useRef<{ streamId: string; aspect: number } | null>(null);
   const privacySupported = isAndroidTarget && (
     target?.capture.source === 'AndroidSurfaceControl'
     || target?.capture.source === 'AndroidMediaProjection'
@@ -389,7 +495,69 @@ export function useAndroidHostOverlayControls({
   useEffect(() => {
     setPrivacyActive(false);
     setPrivacyMode('none');
+    setAdaptiveDisplayActive(true);
+    lastRelayoutAspectRef.current = null;
   }, [streamId]);
+
+  useEffect(() => {
+    if (
+      !adaptiveDisplaySupported
+      || !adaptiveDisplayActive
+      || !streamId
+      || !sessionId
+      || !sendStageControl
+      || !stageSurfaceSize
+      || stageSurfaceSize.width < 120
+      || stageSurfaceSize.height < 120
+    ) {
+      return;
+    }
+    const aspect = stageSurfaceSize.width / stageSurfaceSize.height;
+    const prev = lastRelayoutAspectRef.current;
+    if (prev && prev.streamId === streamId && Math.abs(aspect - prev.aspect) <= 0.04) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      lastRelayoutAspectRef.current = { streamId, aspect };
+      sendStageControl(sessionId, 'remote-window-stage-relayout-request', {
+        requestId: `android-adapt-display-${Date.now()}`,
+        streamId,
+        viewportWidth: Math.round(stageSurfaceSize.width),
+        viewportHeight: Math.round(stageSurfaceSize.height),
+        reset: false,
+      });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [adaptiveDisplayActive, adaptiveDisplaySupported, sendStageControl, sessionId, stageSurfaceSize, streamId]);
+
+  const handleToggleAdaptiveDisplay = useCallback((nextActive: boolean) => {
+    setAdaptiveDisplayActive(nextActive);
+    if (!adaptiveDisplaySupported || !streamId || !sessionId || !sendStageControl) {
+      return;
+    }
+    if (!nextActive) {
+      lastRelayoutAspectRef.current = null;
+      sendStageControl(sessionId, 'remote-window-stage-relayout-request', {
+        requestId: `android-adapt-reset-${Date.now()}`,
+        streamId,
+        reset: true,
+      });
+      return;
+    }
+    if (stageSurfaceSize && stageSurfaceSize.width >= 120 && stageSurfaceSize.height >= 120) {
+      lastRelayoutAspectRef.current = {
+        streamId,
+        aspect: stageSurfaceSize.width / stageSurfaceSize.height,
+      };
+      sendStageControl(sessionId, 'remote-window-stage-relayout-request', {
+        requestId: `android-adapt-display-${Date.now()}`,
+        streamId,
+        viewportWidth: Math.round(stageSurfaceSize.width),
+        viewportHeight: Math.round(stageSurfaceSize.height),
+        reset: false,
+      });
+    }
+  }, [adaptiveDisplaySupported, sendStageControl, sessionId, stageSurfaceSize, streamId]);
 
   const handleSendAndroidAction = useCallback((action: RemoteWindowAndroidAction) => {
     if (!isAndroidTarget || !interactionEnabled || !inputAuthorized) {
@@ -459,9 +627,12 @@ export function useAndroidHostOverlayControls({
       privacyScreenOffSupported={privacySupported}
       privacyScreenOffActive={privacyActive}
       privacyMode={privacyMode}
+      adaptiveDisplaySupported={adaptiveDisplaySupported}
+      adaptiveDisplayActive={adaptiveDisplayActive}
       disabled={!interactionEnabled || !inputAuthorized}
       onSendAndroidAction={handleSendAndroidAction}
       onTogglePrivacyScreenOff={handleTogglePrivacy}
+      onToggleAdaptiveDisplay={handleToggleAdaptiveDisplay}
       onOpenUnlockCard={handleOpenUnlock}
       onExitFullscreen={chromeMode === 'immersive-three-button' ? onExitFullscreen : undefined}
     />

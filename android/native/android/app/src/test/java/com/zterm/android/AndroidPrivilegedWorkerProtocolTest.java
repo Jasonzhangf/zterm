@@ -203,4 +203,35 @@ public final class AndroidPrivilegedWorkerProtocolTest {
         assertTrue(AndroidShellWorkerMain.shouldIgnoreUnregisteredMove(false));
         assertFalse(AndroidShellWorkerMain.shouldIgnoreUnregisteredMove(true));
     }
+
+    @Test
+    public void computesAdaptiveDisplaySizeForDifferentPhoneAspectRatios() {
+        // Nearly matching aspect (within 4%) keeps physical size unchanged.
+        assertArrayEquals(
+            new int[]{1216, 2640},
+            AndroidShellWorkerMain.computeAdaptiveDisplaySize(1216, 2640, 1132, 2444)
+        );
+        // Mate X8 folded with top toolbar (~1132x2100 -> aspect 0.539)
+        int[] mateFolded = AndroidShellWorkerMain.computeAdaptiveDisplaySize(1216, 2640, 1132, 2100);
+        assertEquals(1216, mateFolded[0]);
+        assertEquals(2256, mateFolded[1]);
+        assertEquals(0, mateFolded[0] % 16);
+        assertEquals(0, mateFolded[1] % 16);
+
+        // Pura X View wide (~1320x2120 -> aspect 0.623)
+        int[] puraWide = AndroidShellWorkerMain.computeAdaptiveDisplaySize(1216, 2640, 1320, 2120);
+        assertEquals(1216, puraWide[0]);
+        assertEquals(1952, puraWide[1]);
+
+        // Mate X8 unfolded near-square (~2200x2400 -> aspect 0.917)
+        int[] unfolded = AndroidShellWorkerMain.computeAdaptiveDisplaySize(1216, 2640, 2200, 2400);
+        assertEquals(1216, unfolded[0]);
+        assertEquals(1312, unfolded[1]);
+
+        // Landscape wide clamp
+        int[] landscape = AndroidShellWorkerMain.computeAdaptiveDisplaySize(1216, 2640, 2400, 1080);
+        assertEquals(1216, landscape[1]);
+        assertTrue(landscape[0] >= 720 && landscape[0] <= 2640);
+        assertEquals(0, landscape[0] % 16);
+    }
 }
