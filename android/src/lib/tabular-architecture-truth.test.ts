@@ -146,6 +146,7 @@ describe('tabular architecture truth gate (structural invariants & live table_to
       'packages/shared/src/fsm/storage-schema-table.ts',
       'android/src/lib/browser-storage.ts',
       'android/src/traversal-relay/auth-page.ts',
+      'android/src/traversal-relay/console-page.ts',
     ];
     const runtimeFiles = RUNTIME_STORAGE_GATE_DIRS.flatMap((dir) => collectProdTsFiles(dir));
     const storageOffenders: string[] = [];

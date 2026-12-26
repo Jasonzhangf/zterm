@@ -13,6 +13,12 @@ import {
   type TraversalRelayPublicUser,
 } from './store';
 import {
+  DeviceQuotaExceededError,
+  RelayDeviceMergeError,
+  RelayDeviceNotFoundError,
+} from './sqlite-store';
+import { CasdoorAuthError } from './casdoor-auth';
+import {
   SlotConfigPersistenceError,
   SlotConfigUnavailableError,
 } from './slot-config-store';
@@ -40,6 +46,19 @@ const configured = asString(process.env.ZTERM_TRAVERSAL_STORE_PATH);
 if ((configured)) return configured;
 const baseDir = asString(process.env.ZTERM_TRAVERSAL_DATA_DIR) || join(homedir(), '.zterm', 'traversal-relay');
 return join(baseDir, 'store.json');
+}
+
+export function resolveSqlitePath(storePath: string) {
+  const configured = asString(process.env.ZTERM_RELAY_SQLITE_PATH);
+  if (configured) return configured;
+  return join(dirname(storePath), 'relay.db');
+}
+
+export function resolveDefaultDeviceQuota(): number {
+  const raw = asString(process.env.ZTERM_DEVICE_QUOTA_DEFAULT);
+  if (!raw) return 5;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 5;
 }
 
 export function resolveUpdatesDir(storePath: string) {
@@ -219,6 +238,30 @@ serveJson(response, {
   error: { code: error.code, message: error.message },
 }, error.statusCode);
 return;
+}
+if (error instanceof DeviceQuotaExceededError) {
+  serveJson(response, {
+    ok: false,
+    code: error.code,
+    error: { code: error.code, message: error.message, used: error.used, limit: error.limit },
+  }, error.statusCode);
+  return;
+}
+if (error instanceof RelayDeviceNotFoundError || error instanceof RelayDeviceMergeError) {
+  serveJson(response, {
+    ok: false,
+    code: error.code,
+    error: { code: error.code, message: error.message },
+  }, error.statusCode);
+  return;
+}
+if (error instanceof CasdoorAuthError) {
+  serveJson(response, {
+    ok: false,
+    code: error.code,
+    error: { code: error.code, message: error.message },
+  }, error.statusCode);
+  return;
 }
 console.error('relay api request failed', error);
 serveJson(response, {

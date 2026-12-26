@@ -307,7 +307,7 @@ describe('traversal relay server directory contract', () => {
 
     expect(broadcastSource).toContain("type: 'devices-snapshot'");
     expect(broadcastSource).toContain("type: 'directory-snapshot'");
-    expect(broadcastSource).toContain('store.getAccountDirectory(userId)');
+    expect(broadcastSource).toContain('dataOps.getAccountDirectory(userId)');
   });
 
   it('keeps relay device stream heartbeat on typed control envelopes', () => {
@@ -340,7 +340,7 @@ describe('traversal relay server directory contract', () => {
     const hostSource = source.slice(hostStart, hostEnd);
 
     expect(hostSource).toContain("envelope.type === 'directory-update'");
-    expect(hostSource).toContain('store.publishDaemonDirectory');
+    expect(hostSource).toContain('dataOps.publishDaemonDirectory');
     expect(hostSource).toContain('broadcastDevices(user.id)');
     expect(hostSource).toContain("envelope.type !== 'relay-signal'");
   });
@@ -351,8 +351,8 @@ describe('traversal relay server directory contract', () => {
     const hostEnd = source.indexOf('function registerClient');
     const hostSource = source.slice(hostStart, hostEnd);
 
-    expect(hostSource).toContain('store.clearOtherDaemonHostBindings');
-    expect(hostSource.indexOf('store.clearOtherDaemonHostBindings')).toBeLessThan(
+    expect(hostSource).toContain('dataOps.clearOtherDaemonHostBindings');
+    expect(hostSource.indexOf('dataOps.clearOtherDaemonHostBindings')).toBeLessThan(
       hostSource.indexOf('hosts.set(key, host)'),
     );
   });

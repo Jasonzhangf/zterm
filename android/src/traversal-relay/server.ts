@@ -48,7 +48,25 @@ import {
   serveJson,
   writeCorsHeaders,
 } from './server-helpers';
-import { buildAuthPage } from './auth-page';
+import { buildAuthPage, buildCasdoorRedirectPage } from './auth-page';
+import { buildConsolePage } from './console-page';
+import {
+  CasdoorAuthError,
+  CasdoorClient,
+  CasdoorTokenVerifier,
+  resolveCasdoorConfigFromEnv,
+  type CasdoorRole,
+} from './casdoor-auth';
+import {
+  issueTurnCredentials,
+  resolveTurnCredentialConfigFromEnv,
+  type IssuedTurnCredentials,
+} from './turn-credentials';
+import {
+  DeviceQuotaExceededError,
+  RelaySqliteStore,
+  type AdminUserSummary,
+} from './sqlite-store';
 import {
   ApiRouteError,
   assertSlotBindingIdentities,
@@ -59,10 +77,11 @@ import {
   rejectUnknownBodyKeys,
   requireMachineString,
   resolveBasePath,
+  resolveDefaultDeviceQuota,
   resolveHost,
   resolvePort,
+  resolveSqlitePath,
   resolveStorePath,
-  resolveTurnConfig,
   resolveUpdatesDir,
   sendSlotConfigSuccess,
   validateCleanupDeviceIds,
@@ -179,24 +198,114 @@ function buildWebSocketBaseUrl(request: IncomingMessage) {
 const PORT = resolvePort();
 const HOST = resolveHost();
 const STORE_PATH = resolveStorePath();
+const SQLITE_PATH = resolveSqlitePath(STORE_PATH);
+const DEFAULT_DEVICE_QUOTA = resolveDefaultDeviceQuota();
 const UPDATES_DIR = resolveUpdatesDir(STORE_PATH);
 const BASE_PATH = resolveBasePath();
-const TURN_CONFIG = resolveTurnConfig();
+const TURN_CREDENTIAL_CONFIG = resolveTurnCredentialConfigFromEnv();
+const CASDOOR_ENV = resolveCasdoorConfigFromEnv();
+const IS_CASDOOR_MODE = CASDOOR_ENV.mode === 'casdoor';
+if (IS_CASDOOR_MODE && !CASDOOR_ENV.config) {
+  throw new Error('ZTERM_AUTH_MODE=casdoor requires ZTERM_CASDOOR_ENDPOINT, ZTERM_CASDOOR_CLIENT_ID, and ZTERM_CASDOOR_CLIENT_SECRET');
+}
+const CASDOOR_CONFIG = CASDOOR_ENV.config;
+const casdoorClient = CASDOOR_CONFIG ? new CasdoorClient(CASDOOR_CONFIG) : null;
+const casdoorVerifier = CASDOOR_CONFIG ? new CasdoorTokenVerifier(CASDOOR_CONFIG) : null;
+const USE_SQLITE = IS_CASDOOR_MODE || Boolean(asString(process.env.ZTERM_RELAY_SQLITE_PATH));
 const RELAY_CLIENT_PEER_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
-const store = new TraversalRelayStore(STORE_PATH);
+const RELAY_WS_CLOSE_DEVICE_QUOTA = 4003;
+const RELAY_WS_CLOSE_DEVICE_REMOVED = 4010;
+const store = USE_SQLITE ? null : new TraversalRelayStore(STORE_PATH);
+const sqliteStore = USE_SQLITE ? new RelaySqliteStore(SQLITE_PATH, { defaultMaxDevices: DEFAULT_DEVICE_QUOTA }) : null;
 mkdirSync(UPDATES_DIR, { recursive: true });
-const slotConfigStore = new RelaySlotConfigStore(
+const slotConfigStore = USE_SQLITE ? null : new RelaySlotConfigStore(
   join(dirname(STORE_PATH), 'cli-slot-config.json'),
 );
-const layoutSyncStore = new RelayLayoutSyncStore(
+const layoutSyncStore = USE_SQLITE ? null : new RelayLayoutSyncStore(
   join(dirname(STORE_PATH), 'synced-layouts.json'),
 );
-const fileHubConfigStore = new RelayFileHubConfigStore(
+const fileHubConfigStore = USE_SQLITE ? null : new RelayFileHubConfigStore(
   join(dirname(STORE_PATH), 'file-hub-config.json'),
 );
-const networkPolicyStore = new RelayNetworkPolicyStore(
+const networkPolicyStore = USE_SQLITE ? null : new RelayNetworkPolicyStore(
   join(dirname(STORE_PATH), 'network-policy.json'),
 );
+
+interface RelayRequestUser extends TraversalRelayPublicUser {
+  role: CasdoorRole;
+  email: string;
+}
+
+const dataOps = {
+  summary: () => (sqliteStore ? sqliteStore.summary() : store!.summary()),
+  listDevices: (userId: string) => (sqliteStore ? sqliteStore.listDevices(userId) : store!.listDevices(userId)),
+  getAccountDirectory: (userId: string) => (sqliteStore ? sqliteStore.getAccountDirectory(userId) : store!.getAccountDirectory(userId)),
+  resolveDeviceId: (userId: string, rawDeviceId: string) => (sqliteStore ? sqliteStore.resolveCanonicalDeviceId(userId, rawDeviceId) : asString(rawDeviceId)),
+  setClientConnected: (opts: { userId: string; deviceId: string; deviceName?: string; platform?: string; appVersion?: string; connected: boolean }) => (
+    sqliteStore ? sqliteStore.setClientConnected(opts) : store!.setClientConnected(opts)
+  ),
+  setDaemonConnected: (opts: { userId: string; deviceId: string; hostId: string; deviceName?: string; platform?: string; appVersion?: string; daemonVersion?: string; connected: boolean }) => (
+    sqliteStore ? sqliteStore.setDaemonConnected(opts) : store!.setDaemonConnected(opts)
+  ),
+  clearOtherDaemonHostBindings: (opts: { userId: string; deviceId: string; hostId: string }) => (
+    sqliteStore ? sqliteStore.clearOtherDaemonHostBindings(opts) : store!.clearOtherDaemonHostBindings(opts)
+  ),
+  publishDaemonDirectory: (opts: Parameters<TraversalRelayStore['publishDaemonDirectory']>[0]) => (
+    sqliteStore ? sqliteStore.publishDaemonDirectory(opts) : store!.publishDaemonDirectory(opts)
+  ),
+  cleanupOfflineDevices: (userId: string, deviceIds: string[], isPhysicallyConnected: (deviceId: string, daemonHostId: string) => boolean) => (
+    sqliteStore ? sqliteStore.cleanupOfflineDevices(userId, deviceIds, isPhysicallyConnected) : store!.cleanupOfflineDevices(userId, deviceIds, isPhysicallyConnected)
+  ),
+  listMachines: (userId: string) => (sqliteStore ? sqliteStore.listMachines(userId) : store!.listMachines(userId)),
+  createEnrollChallenge: (userId: string, deviceId: string) => (sqliteStore ? sqliteStore.createEnrollChallenge(userId, deviceId) : store!.createEnrollChallenge(userId, deviceId)),
+  verifyEnrollChallenge: (opts: Parameters<TraversalRelayStore['verifyEnrollChallenge']>[0]) => (sqliteStore ? sqliteStore.verifyEnrollChallenge(opts) : store!.verifyEnrollChallenge(opts)),
+  createPossessionChallenge: (userId: string, machineId: string) => (sqliteStore ? sqliteStore.createPossessionChallenge(userId, machineId) : store!.createPossessionChallenge(userId, machineId)),
+  verifyPossessionChallenge: (opts: Parameters<TraversalRelayStore['verifyPossessionChallenge']>[0]) => (sqliteStore ? sqliteStore.verifyPossessionChallenge(opts) : store!.verifyPossessionChallenge(opts)),
+  revokeMachine: (userId: string, machineId: string) => (sqliteStore ? sqliteStore.revokeMachine(userId, machineId) : store!.revokeMachine(userId, machineId)),
+  readCliSlots: (userId: string) => (sqliteStore ? sqliteStore.readCliSlots(userId) : slotConfigStore!.read(userId)),
+  replaceAllCliSlots: (userId: string, slots: Parameters<RelaySlotConfigStore['replaceAll']>[1]) => (sqliteStore ? sqliteStore.replaceAllCliSlots(userId, slots) : slotConfigStore!.replaceAll(userId, slots)),
+  replaceCliSlot: (userId: string, slot: number, binding: Parameters<RelaySlotConfigStore['replaceSlot']>[2]) => (sqliteStore ? sqliteStore.replaceCliSlot(userId, slot, binding) : slotConfigStore!.replaceSlot(userId, slot, binding)),
+  listLayouts: (userId: string) => (sqliteStore ? sqliteStore.listSyncedLayouts(userId) : layoutSyncStore!.listLayouts(userId)),
+  getLayout: (userId: string, layoutId: string) => (sqliteStore ? sqliteStore.getSyncedLayout(userId, layoutId) : layoutSyncStore!.getLayout(userId, layoutId)),
+  createLayout: (userId: string, input: Parameters<RelayLayoutSyncStore['createLayout']>[1]) => (sqliteStore ? sqliteStore.createSyncedLayout(userId, input) : layoutSyncStore!.createLayout(userId, input)),
+  updateLayout: (userId: string, layoutId: string, input: Parameters<RelayLayoutSyncStore['updateLayout']>[2]) => (sqliteStore ? sqliteStore.updateSyncedLayout(userId, layoutId, input) : layoutSyncStore!.updateLayout(userId, layoutId, input)),
+  deleteLayout: (userId: string, layoutId: string, input?: Parameters<RelayLayoutSyncStore['deleteLayout']>[2]) => (sqliteStore ? sqliteStore.deleteSyncedLayout(userId, layoutId, input) : layoutSyncStore!.deleteLayout(userId, layoutId, input)),
+  readFileHubConfig: (userId: string) => (sqliteStore ? sqliteStore.readFileHubConfig(userId) : fileHubConfigStore!.read(userId)),
+  writeFileHubConfig: (userId: string, body: unknown) => (sqliteStore ? sqliteStore.writeFileHubConfig(userId, body) : fileHubConfigStore!.write(userId, body)),
+  readNetworkPolicy: (userId: string) => (sqliteStore ? sqliteStore.readNetworkPolicy(userId) : networkPolicyStore!.read(userId)),
+  writeNetworkPolicy: (userId: string, body: unknown) => (sqliteStore ? sqliteStore.writeNetworkPolicy(userId, body) : networkPolicyStore!.write(userId, body)),
+};
+
+function requireSqliteStore(): RelaySqliteStore {
+  if (!sqliteStore) {
+    throw new ApiRouteError(501, 'sqlite_required', 'This endpoint requires SQLite storage mode');
+  }
+  return sqliteStore;
+}
+
+function requireAdminUser(user: RelayRequestUser): void {
+  if (user.role !== 'admin') {
+    throw new ApiRouteError(403, 'forbidden', 'Administrator role is required');
+  }
+}
+
+function resolveTargetUserId(caller: RelayRequestUser, requestedUserId: unknown): string {
+  const raw = asString(requestedUserId);
+  if (!raw || raw === caller.id) return caller.id;
+  if (caller.role !== 'admin') {
+    throw new ApiRouteError(403, 'forbidden', 'Cannot modify devices owned by another user');
+  }
+  return raw;
+}
+
+function resolveTurnForUser(userId: string): IssuedTurnCredentials | null {
+  return issueTurnCredentials(TURN_CREDENTIAL_CONFIG, userId);
+}
+
+function buildQuotaForUser(userId: string) {
+  if (!sqliteStore) return { used: store!.listDevices(userId).length, limit: null, unlimited: true, remaining: null };
+  return sqliteStore.getDeviceQuotaStatus(userId, DEFAULT_DEVICE_QUOTA);
+}
 const hosts = new Map<string, RelayHostConnection>();
 const clients = new Map<string, RelayClientConnection>();
 const idleClients = new Map<string, RelayClientConnection>();
@@ -235,7 +344,9 @@ function buildHealthSnapshot(request: IncomingMessage) {
       host: HOST,
       port: PORT,
     },
-    store: store.summary(),
+    store: dataOps.summary(),
+    authMode: CASDOOR_ENV.mode,
+    storageMode: USE_SQLITE ? 'sqlite' : 'json',
     updates: {
       dir: UPDATES_DIR,
       manifestPresent: existsSync(join(UPDATES_DIR, 'latest.json')),
@@ -262,30 +373,37 @@ return (absolutePath !== updatesRoot && !absolutePath.startsWith(`${updatesRoot}
 }
 
 function buildHealthTurnSnapshot() {
-return (!TURN_CONFIG) ? (null) : ({
+  if (!TURN_CREDENTIAL_CONFIG || TURN_CREDENTIAL_CONFIG.urls.length === 0) return null;
+  const mode = TURN_CREDENTIAL_CONFIG.sharedSecret ? 'ephemeral' : 'static';
+  return {
     configured: true,
-    url: TURN_CONFIG.url,
-    username: TURN_CONFIG.username ? 'configured' : '',
-    credential: TURN_CONFIG.credential ? 'configured' : '',
-  });
+    url: TURN_CREDENTIAL_CONFIG.urls[0],
+    mode,
+    ttlSeconds: TURN_CREDENTIAL_CONFIG.ttlSeconds ?? 7200,
+    username: mode === 'ephemeral' ? 'ephemeral' : (TURN_CREDENTIAL_CONFIG.staticUsername ? 'configured' : ''),
+    credential: (TURN_CREDENTIAL_CONFIG.sharedSecret || TURN_CREDENTIAL_CONFIG.staticCredential) ? 'configured' : '',
+  };
 }
 
 function buildAuthPayload(
   request: IncomingMessage,
-  user: TraversalRelayPublicUser,
+  user: RelayRequestUser,
   accessToken?: string,
   refreshToken?: string,
   expiresAt?: string,
 ) {
   return {
     ok: true,
+    authMode: CASDOOR_ENV.mode,
+    ...(CASDOOR_CONFIG ? { casdoorOrigin: CASDOOR_CONFIG.endpoint, casdoorOrg: CASDOOR_CONFIG.organization } : {}),
     accessToken,
     ...(refreshToken ? { refreshToken } : {}),
     ...(expiresAt ? { expiresAt } : {}),
     user,
-    devices: store.listDevices(user.id),
-    directory: store.getAccountDirectory(user.id),
-    turn: TURN_CONFIG,
+    quota: buildQuotaForUser(user.id),
+    devices: dataOps.listDevices(user.id),
+    directory: dataOps.getAccountDirectory(user.id),
+    turn: resolveTurnForUser(user.id),
     relayBaseUrl: buildPublicBaseUrl(request),
     signalBaseUrl: buildPublicBaseUrl(request),
     ws: {
@@ -297,8 +415,8 @@ function buildAuthPayload(
 }
 
 function broadcastDevices(userId: string) {
-  const devices = store.listDevices(userId);
-  const directory = store.getAccountDirectory(userId);
+  const devices = dataOps.listDevices(userId);
+  const directory = dataOps.getAccountDirectory(userId);
   flowLabel1: for (const connection of deviceStreams.values()) {
     if ((connection.userId !== userId)) continue flowLabel1;
     sendDeviceEnvelope(connection.socket, {
@@ -312,12 +430,81 @@ function broadcastDevices(userId: string) {
   }
 }
 
-function authenticateBearerRequest(request: IncomingMessage): TraversalRelayPublicUser {
-const accessToken = extractBearerAccessToken(request);
-if ((!accessToken)) throw new ApiRouteError(401, 'auth_invalid', 'bearer authentication is required');
-const user = store.authenticate(accessToken);
-if ((!user)) throw new ApiRouteError(401, 'auth_invalid', 'invalid access token');
-return user;
+async function resolveCasdoorRequestUser(accessToken: string): Promise<RelayRequestUser> {
+  if (!casdoorVerifier || !sqliteStore) {
+    throw new ApiRouteError(500, 'auth_misconfigured', 'Casdoor verifier is not configured');
+  }
+  const identity = await casdoorVerifier.verifyToken(accessToken);
+  const check = casdoorVerifier.isIdentityAllowed(identity);
+  if (!check.allowed) {
+    throw new ApiRouteError(401, check.reason ?? 'auth_invalid', `Token rejected: ${check.reason ?? 'unauthorized'}`);
+  }
+  let mapping = sqliteStore.getUserMappingByCasdoorSub(identity.sub)
+    ?? sqliteStore.getUserMappingByUsername(identity.username);
+  if (!mapping) {
+    mapping = sqliteStore.upsertUserMapping({
+      userId: identity.userId,
+      casdoorSub: identity.sub,
+      username: identity.username,
+      email: identity.email,
+      role: identity.role,
+      disabled: identity.isForbidden,
+    });
+  } else if (
+    mapping.casdoorSub !== identity.sub
+    || (identity.email && mapping.email !== identity.email)
+    || mapping.role !== identity.role
+  ) {
+    mapping = sqliteStore.upsertUserMapping({
+      userId: mapping.userId,
+      casdoorSub: identity.sub,
+      username: mapping.username,
+      email: identity.email || mapping.email,
+      role: identity.role,
+    });
+  }
+  if (mapping.disabled) {
+    casdoorVerifier.markUserDisabled(mapping.userId, true);
+    casdoorVerifier.markUserDisabled(identity.sub, true);
+    throw new ApiRouteError(403, 'user_disabled', 'User account is disabled');
+  }
+  return {
+    id: mapping.userId,
+    username: mapping.username,
+    email: mapping.email,
+    role: mapping.role,
+    createdAt: mapping.createdAt,
+  };
+}
+
+async function authenticateAccessToken(accessToken: string): Promise<RelayRequestUser | null> {
+  if (!accessToken) return null;
+  if (IS_CASDOOR_MODE) {
+    try {
+      return await resolveCasdoorRequestUser(accessToken);
+    } catch {
+      return null;
+    }
+  }
+  const user = store?.authenticate(accessToken) ?? null;
+  if (!user) return null;
+  return { ...user, role: 'user', email: '' };
+}
+
+async function authenticateBearerRequest(request: IncomingMessage): Promise<RelayRequestUser> {
+  const accessToken = extractBearerAccessToken(request);
+  if (!accessToken) throw new ApiRouteError(401, 'auth_invalid', 'bearer authentication is required');
+  if (IS_CASDOOR_MODE) {
+    try {
+      return await resolveCasdoorRequestUser(accessToken);
+    } catch (error) {
+      if (error instanceof ApiRouteError || error instanceof CasdoorAuthError) throw error;
+      throw new ApiRouteError(401, 'auth_invalid', error instanceof Error ? error.message : 'invalid access token');
+    }
+  }
+  const user = store?.authenticate(accessToken) ?? null;
+  if (!user) throw new ApiRouteError(401, 'auth_invalid', 'invalid access token');
+  return { ...user, role: 'user', email: '' };
 }
 
 function decodeLayoutIdFromPathTail(pathTail: string): string {
@@ -354,7 +541,7 @@ interface RelayHttpRouteCtx {
   url: URL;
   pathname: string;
   pathTail: string;
-  user: TraversalRelayPublicUser;
+  user: RelayRequestUser;
   body: Record<string, unknown>;
 }
 
@@ -523,19 +710,51 @@ return undefined;
       }),
   },
   {
+    id: 'console-page', methods: ['GET'], exactPaths: ['/console'], auth: 'public',
+    handle: ({ response }) => serveHtml(response, buildConsolePage({
+      basePath: BASE_PATH,
+      casdoorEndpoint: CASDOOR_CONFIG?.endpoint ?? '',
+      casdoorClientId: CASDOOR_CONFIG?.clientId ?? '',
+      casdoorOrg: CASDOOR_CONFIG?.organization ?? 'zterm',
+      routePath,
+      ...(CASDOOR_CONFIG?.redirectUri ? { redirectUri: CASDOOR_CONFIG.redirectUri } : {}),
+    })),
+  },
+  {
     id: 'auth-page-login', methods: ['GET'], exactPaths: ['/', '/login'], auth: 'public',
-    handle: ({ response }) => serveHtml(response, buildAuthPage('login', routePath, BASE_PATH)),
+    handle: ({ response }) => {
+      if (IS_CASDOOR_MODE) {
+        serveHtml(response, buildCasdoorRedirectPage(routePath('/console'), '正在前往 ZTerm 统一登录控制台…'));
+        return;
+      }
+      serveHtml(response, buildAuthPage('login', routePath, BASE_PATH));
+    },
   },
   {
     id: 'auth-page-register', methods: ['GET'], exactPaths: ['/register'], auth: 'public',
-    handle: ({ response }) => serveHtml(response, buildAuthPage('register', routePath, BASE_PATH)),
+    handle: ({ response }) => {
+      if (IS_CASDOOR_MODE && casdoorClient) {
+        serveHtml(response, buildCasdoorRedirectPage(casdoorClient.buildSignupUrl(), '正在前往 Casdoor 邀请码注册页面…'));
+        return;
+      }
+      serveHtml(response, buildAuthPage('register', routePath, BASE_PATH));
+    },
   },
   {
     id: 'auth-register', methods: ['POST'], exactPaths: ['/api/auth/register'], auth: 'public',
     handle: async ({ request, response }) => {
+      if (IS_CASDOOR_MODE && casdoorClient) {
+        serveJson(response, {
+          ok: false,
+          code: 'invite_signup_required',
+          message: 'Public direct registration is disabled; use the Casdoor invite-code signup page.',
+          signupUrl: casdoorClient.buildSignupUrl(),
+        }, 403);
+        return;
+      }
       try {
         const body = await readJsonBody<{ username?: string; password?: string }>(request);
-        serveJson(response, { ok: true, user: store.register(asString(body.username), asString(body.password)) }, 201);
+        serveJson(response, { ok: true, user: store!.register(asString(body.username), asString(body.password)) }, 201);
       } catch (error) {
         serveJson(response, { ok: false, message: error instanceof Error ? error.message : String(error) }, 400);
       }
@@ -546,10 +765,52 @@ return undefined;
     handle: async ({ request, response }) => {
       try {
         const body = await readJsonBody<{ username?: string; password?: string }>(request);
-        const login = store.login(asString(body.username), asString(body.password));
-        serveJson(response, buildAuthPayload(request, login.user, login.token, login.refreshToken, login.expiresAt));
+        if (IS_CASDOOR_MODE && casdoorClient) {
+          const tokens = await casdoorClient.loginWithPassword(asString(body.username), asString(body.password));
+          const user = await resolveCasdoorRequestUser(tokens.accessToken);
+          const expiresAt = typeof tokens.expiresIn === 'number'
+            ? new Date(Date.now() + tokens.expiresIn * 1000).toISOString()
+            : undefined;
+          serveJson(response, buildAuthPayload(request, user, tokens.accessToken, tokens.refreshToken, expiresAt));
+          return;
+        }
+        const login = store!.login(asString(body.username), asString(body.password));
+        serveJson(response, buildAuthPayload(request, { ...login.user, role: 'user', email: '' }, login.token, login.refreshToken, login.expiresAt));
       } catch (error) {
+        if (error instanceof ApiRouteError || error instanceof CasdoorAuthError) {
+          handleApiRouteError(response, error);
+          return;
+        }
         serveJson(response, { ok: false, message: error instanceof Error ? error.message : String(error) }, 401);
+      }
+    },
+  },
+  {
+    id: 'auth-oidc-exchange', methods: ['POST'], exactPaths: ['/api/auth/oidc/exchange'], auth: 'public',
+    handle: async ({ request, response }) => {
+      if (!IS_CASDOOR_MODE || !casdoorClient) {
+        serveJson(response, { ok: false, code: 'oidc_not_enabled', message: 'OIDC exchange requires Casdoor auth mode' }, 404);
+        return;
+      }
+      try {
+        const body = await readJsonBody<{ code?: string; codeVerifier?: string; redirectUri?: string }>(request);
+        const code = asString(body.code);
+        const codeVerifier = asString(body.codeVerifier);
+        if (!code || !codeVerifier) {
+          throw new ApiRouteError(400, 'invalid_oidc_request', 'code and codeVerifier are required');
+        }
+        const tokens = await casdoorClient.exchangeOidcCode({
+          code,
+          codeVerifier,
+          redirectUri: asString(body.redirectUri) || undefined,
+        });
+        const user = await resolveCasdoorRequestUser(tokens.accessToken);
+        const expiresAt = typeof tokens.expiresIn === 'number'
+          ? new Date(Date.now() + tokens.expiresIn * 1000).toISOString()
+          : undefined;
+        serveJson(response, buildAuthPayload(request, user, tokens.accessToken, tokens.refreshToken, expiresAt));
+      } catch (error) {
+        handleApiRouteError(response, error);
       }
     },
   },
@@ -559,11 +820,20 @@ return undefined;
       try {
         const body = await readJsonBody<{ refreshToken?: string }>(request).catch(() => ({} as { refreshToken?: string }));
         const rawToken = asString(body.refreshToken) || extractBearerAccessToken(request);
-                if ((!rawToken)) throw new ApiRouteError(401, 'auth_invalid', 'refreshToken is required');
-        const refreshed = store.refreshToken(rawToken);
-        serveJson(response, buildAuthPayload(request, refreshed.user, refreshed.token, refreshed.refreshToken, refreshed.expiresAt));
+        if ((!rawToken)) throw new ApiRouteError(401, 'auth_invalid', 'refreshToken is required');
+        if (IS_CASDOOR_MODE && casdoorClient) {
+          const tokens = await casdoorClient.refreshAccessToken(rawToken);
+          const user = await resolveCasdoorRequestUser(tokens.accessToken);
+          const expiresAt = typeof tokens.expiresIn === 'number'
+            ? new Date(Date.now() + tokens.expiresIn * 1000).toISOString()
+            : undefined;
+          serveJson(response, buildAuthPayload(request, user, tokens.accessToken, tokens.refreshToken ?? rawToken, expiresAt));
+          return;
+        }
+        const refreshed = store!.refreshToken(rawToken);
+        serveJson(response, buildAuthPayload(request, { ...refreshed.user, role: 'user', email: '' }, refreshed.token, refreshed.refreshToken, refreshed.expiresAt));
       } catch (error) {
-                if ((error instanceof ApiRouteError)) handleApiRouteError(response, error);
+        if ((error instanceof ApiRouteError || error instanceof CasdoorAuthError)) handleApiRouteError(response, error);
         else serveJson(response, { ok: false, code: 'auth_invalid', message: error instanceof Error ? error.message : String(error) }, 401);
       }
     },
@@ -572,7 +842,11 @@ return undefined;
     id: 'auth-logout', methods: ['POST'], exactPaths: ['/api/auth/logout'], auth: 'bearer-strict',
     handle: ({ request, response, user }) => {
       const accessToken = extractBearerAccessToken(request)!;
-      store.revokeToken(accessToken);
+      if (IS_CASDOOR_MODE && casdoorVerifier) {
+        casdoorVerifier.markTokenRevoked(accessToken, Math.floor(Date.now() / 1000) + 86400);
+      } else {
+        store!.revokeToken(accessToken);
+      }
       serveJson(response, { ok: true, user: { id: user.id } });
     },
   },
@@ -581,18 +855,156 @@ return undefined;
     handle: ({ request, response, user }) => serveJson(response, buildAuthPayload(request, user)),
   },
   {
+    id: 'turn-credentials', methods: ['GET'], exactPaths: ['/api/turn'], auth: 'bearer-strict',
+    handle: ({ response, user }) => {
+      const turn = resolveTurnForUser(user.id);
+      if (!turn) {
+        serveJson(response, { ok: false, code: 'turn_not_configured', message: 'TURN is not configured' }, 404);
+        return;
+      }
+      serveJson(response, { ok: true, turn });
+    },
+  },
+  {
+    id: 'casdoor-webhook', methods: ['POST'], exactPaths: ['/api/internal/casdoor-webhook'], auth: 'public',
+    handle: async ({ request, response }) => {
+      if (!IS_CASDOOR_MODE || !casdoorClient || !casdoorVerifier || !sqliteStore) {
+        serveJson(response, { ok: false, code: 'webhook_disabled', message: 'Casdoor webhook requires Casdoor mode' }, 404);
+        return;
+      }
+      if (!casdoorClient.verifyWebhookSecret(request.headers)) {
+        serveJson(response, { ok: false, code: 'unauthorized', message: 'Invalid webhook secret' }, 401);
+        return;
+      }
+      const body = await readJsonBody<Record<string, unknown>>(request).catch(() => ({}));
+      const event = casdoorClient.parseWebhookEvent(body);
+      const matchedUserIds = new Set<string>();
+      for (const key of event.subjectKeys) {
+        const bySub = sqliteStore.getUserMappingByCasdoorSub(key);
+        if (bySub) matchedUserIds.add(bySub.userId);
+        const byName = sqliteStore.getUserMappingByUsername(key);
+        if (byName) matchedUserIds.add(byName.userId);
+        const byId = sqliteStore.getUserMapping(key);
+        if (byId) matchedUserIds.add(byId.userId);
+      }
+      let disconnectedSockets = 0;
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (event.kind === 'disable' || event.kind === 'delete') {
+        for (const key of event.subjectKeys) casdoorVerifier.markUserDisabled(key, true);
+        for (const targetUserId of matchedUserIds) {
+          const mapping = sqliteStore.getUserMapping(targetUserId);
+          if (mapping) {
+            casdoorVerifier.markUserDisabled(mapping.userId, true);
+            if (mapping.casdoorSub) casdoorVerifier.markUserDisabled(mapping.casdoorSub, true);
+            casdoorVerifier.markUserDisabled(mapping.username, true);
+            sqliteStore.upsertUserMapping({
+              userId: mapping.userId,
+              casdoorSub: mapping.casdoorSub,
+              username: mapping.username,
+              disabled: true,
+            });
+          }
+          disconnectedSockets += disconnectAllUserSockets(targetUserId, 4001, 'account disabled');
+          sqliteStore.appendAuditLog({
+            actorUserId: 'casdoor-webhook',
+            actorUsername: 'casdoor',
+            action: `webhook.${event.kind}`,
+            targetUserId,
+            detail: { action: event.action, disconnectedSockets },
+          });
+        }
+      } else if (event.kind === 'enable') {
+        for (const key of event.subjectKeys) casdoorVerifier.markUserDisabled(key, false);
+        for (const targetUserId of matchedUserIds) {
+          const mapping = sqliteStore.getUserMapping(targetUserId);
+          if (mapping) {
+            casdoorVerifier.markUserDisabled(mapping.userId, false);
+            if (mapping.casdoorSub) casdoorVerifier.markUserDisabled(mapping.casdoorSub, false);
+            casdoorVerifier.markUserDisabled(mapping.username, false);
+            sqliteStore.upsertUserMapping({
+              userId: mapping.userId,
+              casdoorSub: mapping.casdoorSub,
+              username: mapping.username,
+              disabled: false,
+            });
+          }
+        }
+      } else if (event.kind === 'logout') {
+        for (const key of event.subjectKeys) casdoorVerifier.markUserRevokedAfter(key, nowSec);
+        for (const targetUserId of matchedUserIds) {
+          const mapping = sqliteStore.getUserMapping(targetUserId);
+          if (mapping) {
+            casdoorVerifier.markUserRevokedAfter(mapping.userId, nowSec);
+            if (mapping.casdoorSub) casdoorVerifier.markUserRevokedAfter(mapping.casdoorSub, nowSec);
+            casdoorVerifier.markUserRevokedAfter(mapping.username, nowSec);
+          }
+          disconnectedSockets += disconnectAllUserSockets(targetUserId, 4001, 'session logged out');
+        }
+      }
+      serveJson(response, {
+        ok: true,
+        event: event.kind,
+        matchedUsers: matchedUserIds.size,
+        disconnectedSockets,
+      });
+    },
+  },
+  {
     id: 'devices-list', methods: ['GET'], exactPaths: ['/api/devices'], auth: 'token-or-query',
-    handle: ({ response, user }) => serveJson(response, { ok: true, user, devices: store.listDevices(user.id) }),
+    handle: ({ response, user }) => serveJson(response, {
+      ok: true,
+      user,
+      quota: buildQuotaForUser(user.id),
+      devices: dataOps.listDevices(user.id),
+    }),
+  },
+  {
+    id: 'devices-merge', methods: ['POST'], exactPaths: ['/api/devices/merge'], auth: 'bearer-strict',
+    bodySchema: { allowedKeys: ['targetDeviceId', 'sourceDeviceIds', 'userId'], errorCode: 'invalid_device_merge' },
+    handle: ({ response, user, body }) => {
+      const db = requireSqliteStore();
+      const targetUserId = resolveTargetUserId(user, body.userId);
+      const targetDeviceId = asString(body.targetDeviceId);
+      const sourceDeviceIds = Array.isArray(body.sourceDeviceIds)
+        ? body.sourceDeviceIds.map((entry) => asString(entry)).filter(Boolean)
+        : [];
+      const result = db.mergeDevices({
+        userId: targetUserId,
+        targetDeviceId,
+        sourceDeviceIds,
+      });
+      for (const sourceId of result.mergedSourceIds) {
+        disconnectDeviceSockets(targetUserId, sourceId, RELAY_WS_CLOSE_DEVICE_REMOVED, 'device merged into primary');
+      }
+      db.appendAuditLog({
+        actorUserId: user.id,
+        actorUsername: user.username,
+        action: 'device.merge',
+        targetUserId,
+        targetDeviceId: result.targetDevice.deviceId,
+        detail: {
+          mergedSourceIds: result.mergedSourceIds,
+          absorbedHostIds: result.absorbedHostIds,
+          rewrittenSlotCount: result.rewrittenSlotCount,
+        },
+      });
+      broadcastDevices(targetUserId);
+      serveJson(response, {
+        ok: true,
+        ...result,
+        quota: buildQuotaForUser(targetUserId),
+      });
+    },
   },
   {
     id: 'machines-list', methods: ['GET'], exactPaths: ['/api/machines'], auth: 'token-or-query',
-    handle: ({ response, user }) => serveJson(response, { ok: true, user, machines: store.listMachines(user.id) }),
+    handle: ({ response, user }) => serveJson(response, { ok: true, user, machines: dataOps.listMachines(user.id) }),
   },
   {
     id: 'machines-enroll-challenge', methods: ['POST'], exactPaths: ['/api/machines/enroll/challenge'], auth: 'bearer-strict',
     bodySchema: { allowedKeys: ['deviceId'], errorCode: 'invalid_machine_request' },
     handle: ({ response, user, body }) => {
-      const challenge = store.createEnrollChallenge(user.id, requireMachineString(body, 'deviceId'));
+      const challenge = dataOps.createEnrollChallenge(user.id, requireMachineString(body, 'deviceId'));
       serveJson(response, { ok: true, ...challenge });
     },
   },
@@ -600,7 +1012,7 @@ return undefined;
     id: 'machines-enroll-verify', methods: ['POST'], exactPaths: ['/api/machines/enroll/verify'], auth: 'bearer-strict',
     bodySchema: { allowedKeys: ['requestId', 'challenge', 'deviceToken', 'displayName'], errorCode: 'invalid_machine_request' },
     handle: ({ response, user, body }) => {
-      const machine = store.verifyEnrollChallenge({
+      const machine = dataOps.verifyEnrollChallenge({
         userId: user.id,
         requestId: requireMachineString(body, 'requestId'),
         challenge: requireMachineString(body, 'challenge'),
@@ -614,7 +1026,7 @@ return undefined;
     id: 'machines-possession-challenge', methods: ['POST'], exactPaths: ['/api/machines/possession/challenge'], auth: 'bearer-strict',
     bodySchema: { allowedKeys: ['machineId'], errorCode: 'invalid_machine_request' },
     handle: ({ response, user, body }) => {
-      const challenge = store.createPossessionChallenge(user.id, requireMachineString(body, 'machineId'));
+      const challenge = dataOps.createPossessionChallenge(user.id, requireMachineString(body, 'machineId'));
       serveJson(response, { ok: true, ...challenge });
     },
   },
@@ -622,7 +1034,7 @@ return undefined;
     id: 'machines-possession-verify', methods: ['POST'], exactPaths: ['/api/machines/possession/verify'], auth: 'bearer-strict',
     bodySchema: { allowedKeys: ['requestId', 'challenge', 'deviceToken'], errorCode: 'invalid_machine_request' },
     handle: ({ response, user, body }) => {
-      const machine = store.verifyPossessionChallenge({
+      const machine = dataOps.verifyPossessionChallenge({
         userId: user.id,
         requestId: requireMachineString(body, 'requestId'),
         challenge: requireMachineString(body, 'challenge'),
@@ -638,14 +1050,14 @@ if ((!pathTail || pathTail.includes('/'))) throw new ApiRouteError(404, 'machine
 let machineId = '';
 try { machineId = decodeURIComponent(pathTail); }
       catch { throw new ApiRouteError(400, 'invalid_machine_request', 'machineId is invalid'); }
-const machine = store.revokeMachine(user.id, machineId);
+const machine = dataOps.revokeMachine(user.id, machineId);
 serveJson(response, { ok: true, machineId: machine.machineId, status: machine.status });
 return undefined;
 },
   },
   {
     id: 'cli-slots-get', methods: ['GET'], exactPaths: ['/api/cli/slots'], auth: 'bearer-strict',
-    handle: ({ response, user }) => sendSlotConfigSuccess(response, user, slotConfigStore.read(user.id)),
+    handle: ({ response, user }) => sendSlotConfigSuccess(response, user, dataOps.readCliSlots(user.id)),
   },
   {
     id: 'cli-slots-put-all', methods: ['PUT'], exactPaths: ['/api/cli/slots'], auth: 'bearer-strict',
@@ -654,7 +1066,7 @@ return undefined;
 if ((body.schemaVersion !== CLI_SLOT_CONFIG_SCHEMA_VERSION)) throw new SlotConfigValidationError('schemaVersion', `must be ${CLI_SLOT_CONFIG_SCHEMA_VERSION}`);
 const slots = parseSyncedSlots(body.slots);
 for (const slot of slots) assertSlotBindingIdentities(slot);
-sendSlotConfigSuccess(response, user, slotConfigStore.replaceAll(user.id, slots));
+sendSlotConfigSuccess(response, user, dataOps.replaceAllCliSlots(user.id, slots));
 return undefined;
 },
   },
@@ -667,14 +1079,14 @@ if ((body.schemaVersion !== CLI_SLOT_CONFIG_SCHEMA_VERSION)) throw new SlotConfi
 const binding = parseSyncedSlotBinding(body.binding);
 assertSlotBindingIdentities(binding);
 parseSyncedSlot({ ...binding, slot });
-sendSlotConfigSuccess(response, user, slotConfigStore.replaceSlot(user.id, slot, binding));
+sendSlotConfigSuccess(response, user, dataOps.replaceCliSlot(user.id, slot, binding));
 return undefined;
 },
   },
   {
     id: 'layouts-list', methods: ['GET'], exactPaths: ['/api/layouts'], auth: 'bearer-strict',
     handle: ({ response, user }) => {
-      serveJson(response, { ok: true, layouts: layoutSyncStore.listLayouts(user.id) });
+      serveJson(response, { ok: true, layouts: dataOps.listLayouts(user.id) });
     },
   },
   {
@@ -682,7 +1094,7 @@ return undefined;
     bodySchema: { allowedKeys: ['name', 'primaryItemId', 'items', 'updatedByDeviceId'], errorCode: 'invalid_layout_sync' },
     handle: ({ response, user, body }) => {
       const updatedByDeviceId = typeof body.updatedByDeviceId === 'string' ? body.updatedByDeviceId : undefined;
-      const layout = layoutSyncStore.createLayout(user.id, {
+      const layout = dataOps.createLayout(user.id, {
         draft: {
           name: body.name as string,
           primaryItemId: body.primaryItemId as string,
@@ -697,7 +1109,7 @@ return undefined;
     id: 'layouts-get-one', methods: ['GET'], prefixPath: '/api/layouts/', auth: 'bearer-strict',
     handle: ({ response, user, pathTail }) => {
       const layoutId = decodeLayoutIdFromPathTail(pathTail);
-      serveJson(response, { ok: true, layout: layoutSyncStore.getLayout(user.id, layoutId) });
+      serveJson(response, { ok: true, layout: dataOps.getLayout(user.id, layoutId) });
     },
   },
   {
@@ -709,7 +1121,7 @@ return undefined;
         ? parsePositiveExpectedVersion(body.expectedVersion, 'expectedVersion must be a positive integer')
         : undefined;
       const updatedByDeviceId = typeof body.updatedByDeviceId === 'string' ? body.updatedByDeviceId : undefined;
-      const layout = layoutSyncStore.updateLayout(user.id, layoutId, {
+      const layout = dataOps.updateLayout(user.id, layoutId, {
         draft: {
           name: body.name as string,
           primaryItemId: body.primaryItemId as string,
@@ -729,7 +1141,7 @@ return undefined;
       const expectedVersion = rawExpected !== null
         ? parsePositiveExpectedVersion(Number(rawExpected), 'expectedVersion query param must be a positive integer')
         : undefined;
-      const deleted = layoutSyncStore.deleteLayout(user.id, layoutId, {
+      const deleted = dataOps.deleteLayout(user.id, layoutId, {
         ...(expectedVersion !== undefined ? { expectedVersion } : {}),
       });
       serveJson(response, { ok: true, ...deleted });
@@ -738,7 +1150,7 @@ return undefined;
   {
     id: 'file-hub-config-get', methods: ['GET'], exactPaths: ['/api/file-hub/config'], auth: 'bearer-strict',
     handle: ({ response, user }) => {
-      serveJson(response, { ok: true, config: fileHubConfigStore.read(user.id) });
+      serveJson(response, { ok: true, config: dataOps.readFileHubConfig(user.id) });
     },
   },
   {
@@ -757,7 +1169,7 @@ return undefined;
     },
     handle: ({ response, user, body }) => {
       try {
-        const config = fileHubConfigStore.write(user.id, body);
+        const config = dataOps.writeFileHubConfig(user.id, body);
         serveJson(response, { ok: true, config });
       } catch (error) {
         throw new ApiRouteError(
@@ -771,7 +1183,7 @@ return undefined;
   {
     id: 'network-policy-get', methods: ['GET'], exactPaths: ['/api/network/policy'], auth: 'bearer-strict',
     handle: ({ response, user }) => {
-      serveJson(response, { ok: true, policy: networkPolicyStore.read(user.id) });
+      serveJson(response, { ok: true, policy: dataOps.readNetworkPolicy(user.id) });
     },
   },
   {
@@ -782,8 +1194,8 @@ return undefined;
     },
     handle: ({ response, user, body }) => {
       try {
-        const result = networkPolicyStore.write(user.id, body);
-                if ((result.applied)) broadcastGlobalNetworkPolicy(user.id, result.policy);
+        const result = dataOps.writeNetworkPolicy(user.id, body);
+        if ((result.applied)) broadcastGlobalNetworkPolicy(user.id, result.policy);
         serveJson(response, { ok: true, applied: result.applied, policy: result.policy });
       } catch (error) {
         throw new ApiRouteError(
@@ -799,20 +1211,162 @@ return undefined;
     bodySchema: { allowedKeys: ['deviceIds'], errorCode: 'invalid_device_set' },
     handle: ({ response, user, body }) => {
       const deviceIds = validateCleanupDeviceIds(body.deviceIds);
-      const result = store.cleanupOfflineDevices(
+      const result = dataOps.cleanupOfflineDevices(
         user.id, deviceIds,
         (deviceId, daemonHostId) => isDevicePhysicallyConnected(user.id, deviceId, daemonHostId),
       );
-            if ((result.removedDeviceIds.length > 0)) try { broadcastDevices(user.id); }
+      if ((result.removedDeviceIds.length > 0)) try { broadcastDevices(user.id); }
         catch (error) { console.warn('device cleanup committed but directory notification failed', error); }
       serveJson(response, { ok: true, user: { id: user.id }, removedDeviceIds: result.removedDeviceIds, absentDeviceIds: result.absentDeviceIds });
+    },
+  },
+  {
+    id: 'devices-patch-one', methods: ['PATCH'], prefixPath: '/api/devices/', auth: 'bearer-strict',
+    bodySchema: { allowedKeys: ['deviceName', 'alias', 'note', 'userId'], errorCode: 'invalid_device_update' },
+    handle: ({ response, user, pathTail, body }) => {
+      const db = requireSqliteStore();
+      if (!pathTail || pathTail.includes('/')) {
+        throw new ApiRouteError(404, 'device_not_found', 'Device not found');
+      }
+      const rawDeviceId = decodeURIComponent(pathTail);
+      const targetUserId = resolveTargetUserId(user, body.userId);
+      const device = db.updateDeviceMeta({
+        userId: targetUserId,
+        deviceId: rawDeviceId,
+        ...(typeof body.deviceName === 'string' ? { deviceName: body.deviceName } : {}),
+        ...(typeof body.alias === 'string' ? { alias: body.alias } : {}),
+        ...(typeof body.note === 'string' ? { note: body.note } : {}),
+      });
+      db.appendAuditLog({
+        actorUserId: user.id,
+        actorUsername: user.username,
+        action: 'device.update',
+        targetUserId,
+        targetDeviceId: device.deviceId,
+        detail: {
+          ...(typeof body.deviceName === 'string' ? { deviceName: device.deviceName } : {}),
+          ...(typeof body.alias === 'string' ? { alias: device.alias } : {}),
+          ...(typeof body.note === 'string' ? { note: device.note } : {}),
+        },
+      });
+      broadcastDevices(targetUserId);
+      serveJson(response, { ok: true, device });
+    },
+  },
+  {
+    id: 'devices-delete-one', methods: ['DELETE'], prefixPath: '/api/devices/', auth: 'bearer-strict',
+    handle: ({ response, user, pathTail, url }) => {
+      const db = requireSqliteStore();
+      if (!pathTail || pathTail.includes('/')) {
+        throw new ApiRouteError(404, 'device_not_found', 'Device not found');
+      }
+      const rawDeviceId = decodeURIComponent(pathTail);
+      const targetUserId = resolveTargetUserId(user, url.searchParams.get('userId'));
+      const canonicalDeviceId = db.resolveCanonicalDeviceId(targetUserId, rawDeviceId);
+      const disconnectedSockets = disconnectDeviceSockets(
+        targetUserId,
+        canonicalDeviceId,
+        RELAY_WS_CLOSE_DEVICE_REMOVED,
+        'device deleted',
+      );
+      const result = db.deleteDevice({ userId: targetUserId, deviceId: canonicalDeviceId });
+      db.appendAuditLog({
+        actorUserId: user.id,
+        actorUsername: user.username,
+        action: 'device.delete',
+        targetUserId,
+        targetDeviceId: result.deletedDeviceId,
+        detail: { detachedSlots: result.detachedSlots, disconnectedSockets },
+      });
+      broadcastDevices(targetUserId);
+      serveJson(response, {
+        ok: true,
+        ...result,
+        disconnectedSockets,
+        quota: buildQuotaForUser(targetUserId),
+      });
+    },
+  },
+  {
+    id: 'admin-users-list', methods: ['GET'], exactPaths: ['/api/admin/users'], auth: 'bearer-strict',
+    handle: ({ response, user }) => {
+      requireAdminUser(user);
+      const db = requireSqliteStore();
+      const users: AdminUserSummary[] = db.listAdminUsers(DEFAULT_DEVICE_QUOTA);
+      serveJson(response, { ok: true, users });
+    },
+  },
+  {
+    id: 'admin-user-quota', methods: ['PATCH'], prefixPath: '/api/admin/users/', suffixPath: '/quota', auth: 'bearer-strict',
+    bodySchema: { allowedKeys: ['maxDevices'], errorCode: 'invalid_quota_request' },
+    handle: ({ response, user, pathTail, body }) => {
+      requireAdminUser(user);
+      const db = requireSqliteStore();
+      const targetUserId = decodeURIComponent(pathTail);
+      const rawMax = body.maxDevices;
+      const maxDevices = rawMax === null ? null : (typeof rawMax === 'number' && Number.isInteger(rawMax) && rawMax > 0 ? rawMax : undefined);
+      if (maxDevices === undefined) {
+        throw new ApiRouteError(400, 'invalid_quota_request', 'maxDevices must be a positive integer or null');
+      }
+      const mapping = db.setUserQuota(targetUserId, maxDevices);
+      db.appendAuditLog({
+        actorUserId: user.id,
+        actorUsername: user.username,
+        action: 'admin.user.quota',
+        targetUserId: mapping.userId,
+        detail: { maxDevices },
+      });
+      serveJson(response, { ok: true, user: mapping, quota: db.getDeviceQuotaStatus(mapping.userId, DEFAULT_DEVICE_QUOTA) });
+    },
+  },
+  {
+    id: 'admin-user-kick', methods: ['POST'], prefixPath: '/api/admin/users/', suffixPath: '/kick', auth: 'bearer-strict',
+    handle: ({ response, user, pathTail }) => {
+      requireAdminUser(user);
+      const db = requireSqliteStore();
+      const targetUserId = decodeURIComponent(pathTail);
+      const disconnectedSockets = disconnectAllUserSockets(targetUserId, 4001, 'kicked by administrator');
+      db.appendAuditLog({
+        actorUserId: user.id,
+        actorUsername: user.username,
+        action: 'admin.user.kick',
+        targetUserId,
+        detail: { disconnectedSockets },
+      });
+      serveJson(response, { ok: true, targetUserId, disconnectedSockets });
+    },
+  },
+  {
+    id: 'admin-devices-list', methods: ['GET'], exactPaths: ['/api/admin/devices'], auth: 'bearer-strict',
+    handle: ({ response, user, url }) => {
+      requireAdminUser(user);
+      const db = requireSqliteStore();
+      const userId = asString(url.searchParams.get('userId')) || undefined;
+      const search = asString(url.searchParams.get('search')) || undefined;
+      serveJson(response, { ok: true, devices: db.listAllDevices({ userId, search }) });
+    },
+  },
+  {
+    id: 'admin-audit-logs', methods: ['GET'], exactPaths: ['/api/admin/audit-logs'], auth: 'bearer-strict',
+    handle: ({ response, user, url }) => {
+      requireAdminUser(user);
+      const db = requireSqliteStore();
+      const limit = Number.parseInt(asString(url.searchParams.get('limit')) || '100', 10);
+      const offset = Number.parseInt(asString(url.searchParams.get('offset')) || '0', 10);
+      const targetUserId = asString(url.searchParams.get('targetUserId')) || undefined;
+      const result = db.listAuditLogs({
+        limit: Number.isFinite(limit) ? limit : 100,
+        offset: Number.isFinite(offset) ? offset : 0,
+        targetUserId,
+      });
+      serveJson(response, { ok: true, ...result });
     },
   },
   {
     id: 'directory-get', methods: ['GET'], exactPaths: ['/api/directory'], auth: 'token-or-query',
     handle: ({ response, url, user }) => {
       const appId = asString(url.searchParams.get('appId'));
-      serveJson(response, { ok: true, user, directory: filterRelayDirectoryByAppId(store.getAccountDirectory(user.id), appId || null) });
+      serveJson(response, { ok: true, user, directory: filterRelayDirectoryByAppId(dataOps.getAccountDirectory(user.id), appId || null) });
     },
   },
   {
@@ -892,7 +1446,7 @@ return null;
 
 async function dispatchRelayHttpRouteTable(request: IncomingMessage, response: ServerResponse): Promise<void> {
   writeCorsHeaders(response);
-  response.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,POST,PUT,DELETE,OPTIONS');
+  response.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS');
   const method = request.method || 'GET';
   const url = new URL(request.url || '/', resolveRequestOrigin(request));
   const pathname = url.pathname;
@@ -934,7 +1488,7 @@ async function dispatchRelayHttpRouteTable(request: IncomingMessage, response: S
                 url,
                 pathname,
                 pathTail: matchedPathTail,
-                user: null as unknown as TraversalRelayPublicUser,
+                user: null as unknown as RelayRequestUser,
                 body: {},
               });
               return;
@@ -942,7 +1496,7 @@ async function dispatchRelayHttpRouteTable(request: IncomingMessage, response: S
     case ('authenticate-token-or-query'):
       {
         const accessToken = extractAccessToken(request, url);
-              const user = accessToken ? store.authenticate(accessToken) : null;
+              const user = accessToken ? await authenticateAccessToken(accessToken) : null;
               if ((!user)) {
                 serveJson(response, { ok: false, message: 'unauthorized' }, 401);
                 return;
@@ -962,7 +1516,7 @@ async function dispatchRelayHttpRouteTable(request: IncomingMessage, response: S
     case ('authenticate-bearer-and-validate-body'):
       {
         try {
-                const user = authenticateBearerRequest(request);
+                const user = await authenticateBearerRequest(request);
                 const schema = matchedRow!.bodySchema!;
                 const body = await readBoundedJsonObject(request, schema.errorCode);
                 rejectUnknownBodyKeys(body, [...schema.allowedKeys], schema.errorCode);
@@ -983,7 +1537,7 @@ async function dispatchRelayHttpRouteTable(request: IncomingMessage, response: S
     case ('authenticate-bearer-only'):
       {
         try {
-                const user = authenticateBearerRequest(request);
+                const user = await authenticateBearerRequest(request);
                 await matchedRow!.handle({
                   request,
                   response,
@@ -1134,12 +1688,94 @@ function broadcastGlobalNetworkPolicy(userId: string, policy: GlobalNetworkPrior
       });
 }
 
+function disconnectMatchingSockets(options: {
+  userId: string;
+  deviceId?: string;
+  code: number;
+  reason: string;
+  markOffline: boolean;
+}): number {
+  let closed = 0;
+  const safeReason = options.reason.slice(0, 120);
+  const matches = (entry: { userId: string; deviceId: string }) => (
+    entry.userId === options.userId && (options.deviceId === undefined || entry.deviceId === options.deviceId)
+  );
+  const closeIfOpen = (socket: WebSocket) => {
+    if (socket.readyState < WebSocket.CLOSING) {
+      socket.close(options.code, safeReason);
+      closed += 1;
+    }
+  };
+  for (const [key, host] of [...hosts.entries()]) {
+    if (!matches(host)) continue;
+    hosts.delete(key);
+    removeLivePresence(liveDaemonDevices, key, host.userId, host.deviceId);
+    if (options.markOffline) {
+      dataOps.setDaemonConnected({
+        userId: host.userId,
+        deviceId: host.deviceId,
+        hostId: host.hostId,
+        daemonVersion: host.daemonVersion,
+        connected: false,
+      });
+    } else {
+      closeHostPeers(host.userId, host.hostId, safeReason);
+    }
+    closeIfOpen(host.socket);
+  }
+  for (const client of [...clients.values()]) {
+    if (!matches(client)) continue;
+    clients.delete(client.peerId);
+    if (client.idleTimer) {
+      clearTimeout(client.idleTimer);
+      client.idleTimer = null;
+    }
+    closeIfOpen(client.socket);
+  }
+  for (const [leaseKey, client] of [...idleClients.entries()]) {
+    if (!matches(client)) continue;
+    idleClients.delete(leaseKey);
+    if (client.idleTimer) {
+      clearTimeout(client.idleTimer);
+      client.idleTimer = null;
+    }
+    closeIfOpen(client.socket);
+  }
+  for (const [connId, stream] of [...deviceStreams.entries()]) {
+    if (!matches(stream)) continue;
+    deviceStreams.delete(connId);
+    if (stream.deviceId) {
+      removeLivePresence(liveClientDevices, connId, stream.userId, stream.deviceId);
+      if (options.markOffline) {
+        dataOps.setClientConnected({
+          userId: stream.userId,
+          deviceId: stream.deviceId,
+          deviceName: stream.deviceName,
+          platform: stream.platform,
+          appVersion: stream.appVersion,
+          connected: false,
+        });
+      }
+    }
+    closeIfOpen(stream.socket);
+  }
+  return closed;
+}
+
+function disconnectDeviceSockets(userId: string, canonicalDeviceId: string, code: number, reason: string): number {
+  return disconnectMatchingSockets({ userId, deviceId: canonicalDeviceId, code, reason, markOffline: false });
+}
+
+function disconnectAllUserSockets(userId: string, code: number, reason: string): number {
+  return disconnectMatchingSockets({ userId, code, reason, markOffline: true });
+}
+
 function closeHost(host: RelayHostConnection, reason: string) {
 const key = hostKey(host.userId, host.hostId);
 if ((hosts.get(key) !== host)) return undefined;
 hosts.delete(key);
 const hasOtherDaemon = removeLivePresence(liveDaemonDevices, key, host.userId, host.deviceId);
-store.setDaemonConnected({
+dataOps.setDaemonConnected({
     userId: host.userId,
     deviceId: host.deviceId,
     hostId: host.hostId,
@@ -1156,11 +1792,10 @@ function closeHostPeers(userId: string, hostId: string, reason: string) {
   clearIdleClientPeersForHost(userId, hostId, reason);
 }
 
-function registerHost(ws: WebSocket, request: IncomingMessage, url: URL) {
-const accessToken = extractAccessToken(request, url);
-const user = accessToken ? store.authenticate(accessToken) : null;
+function registerHost(ws: WebSocket, _request: IncomingMessage, url: URL, user: RelayRequestUser | null) {
 const hostId = asString(url.searchParams.get('hostId'));
-const deviceId = asString(url.searchParams.get('deviceId'));
+const rawDeviceId = asString(url.searchParams.get('deviceId'));
+const deviceId = user && rawDeviceId ? dataOps.resolveDeviceId(user.id, rawDeviceId) : rawDeviceId;
 const deviceName = asString(url.searchParams.get('deviceName'));
 const platform = asString(url.searchParams.get('platform'));
 const appVersion = asString(url.searchParams.get('appVersion'));
@@ -1178,7 +1813,32 @@ ws.send(JSON.stringify({ type: 'relay-error', reason: 'unauthorized host registr
 ws.close(4001, 'unauthorized');
 return;
 }
-store.clearOtherDaemonHostBindings({
+try {
+  dataOps.setDaemonConnected({
+    userId: user.id,
+    deviceId,
+    hostId,
+    deviceName,
+    platform,
+    appVersion,
+    daemonVersion,
+    connected: true,
+  });
+} catch (error) {
+  if (error instanceof DeviceQuotaExceededError) {
+    ws.send(JSON.stringify({
+      type: 'relay-error',
+      code: error.code,
+      reason: error.message,
+      used: error.used,
+      limit: error.limit,
+    }));
+    ws.close(RELAY_WS_CLOSE_DEVICE_QUOTA, 'device quota exceeded');
+    return;
+  }
+  throw error;
+}
+dataOps.clearOtherDaemonHostBindings({
     userId: user.id,
     deviceId,
     hostId,
@@ -1198,19 +1858,9 @@ if ((admitAction === 'replace-existing-host-and-register' && replacedHost)) {
     if ((replacedHost.socket.readyState < WebSocket.CLOSING)) replacedHost.socket.close(1012, 'host relay replaced');
 }
 addLivePresence(liveDaemonDevices, key, user.id, deviceId);
-store.setDaemonConnected({
-    userId: user.id,
-    deviceId,
-    hostId,
-    deviceName,
-    platform,
-    appVersion,
-    daemonVersion,
-    connected: true,
-  });
 broadcastDevices(user.id);
 sendHostEnvelope(ws, { type: 'relay-ready', hostId });
-const currentNetworkPolicy = networkPolicyStore.read(user.id);
+const currentNetworkPolicy = dataOps.readNetworkPolicy(user.id);
 if ((currentNetworkPolicy)) sendHostEnvelope(ws, {
     type: 'global-network-policy-update',
     payload: currentNetworkPolicy as unknown as Record<string, unknown>,
@@ -1241,7 +1891,7 @@ ws.on('message', (raw) => {
 
       if ((routeAction === 'apply-directory-update' && envelope.type === 'directory-update')) {
         validateRelayDirectoryUpdatePayload(envelope.directory);
-        store.publishDaemonDirectory({
+        dataOps.publishDaemonDirectory({
           userId: user.id,
           deviceId,
           hostId,
@@ -1277,11 +1927,10 @@ ws.on('error', () => closeHost(host, 'host relay websocket error'));
 return undefined;
 }
 
-function registerClient(ws: WebSocket, request: IncomingMessage, url: URL) {
-const accessToken = extractAccessToken(request, url);
-const user = accessToken ? store.authenticate(accessToken) : null;
+function registerClient(ws: WebSocket, _request: IncomingMessage, url: URL, user: RelayRequestUser | null) {
 const hostId = asString(url.searchParams.get('hostId'));
-const deviceId = asString(url.searchParams.get('deviceId'));
+const rawDeviceId = asString(url.searchParams.get('deviceId'));
+const deviceId = user && rawDeviceId ? dataOps.resolveDeviceId(user.id, rawDeviceId) : rawDeviceId;
 const missingIdentity = !user || !hostId || !deviceId;
 const host = !missingIdentity ? hosts.get(hostKey(user.id, hostId)) : undefined;
 const leaseKey = !missingIdentity ? clientPeerLeaseKey(user.id, hostId, deviceId) : null;
@@ -1363,16 +2012,15 @@ return undefined;
 return undefined;
 }
 
-function registerDeviceStream(ws: WebSocket, request: IncomingMessage, url: URL) {
-const accessToken = extractAccessToken(request, url);
-const user = accessToken ? store.authenticate(accessToken) : null;
+function registerDeviceStream(ws: WebSocket, _request: IncomingMessage, url: URL, user: RelayRequestUser | null) {
 if ((!user)) {
 sendDeviceEnvelope(ws, { type: 'relay-error', reason: 'unauthorized devices stream' });
 ws.close(4001, 'unauthorized');
 return;
 }
 const connectionId = randomUUID();
-const deviceId = asString(url.searchParams.get('deviceId'));
+const rawDeviceId = asString(url.searchParams.get('deviceId'));
+const deviceId = rawDeviceId ? dataOps.resolveDeviceId(user.id, rawDeviceId) : '';
 const deviceName = asString(url.searchParams.get('deviceName'));
 const platform = asString(url.searchParams.get('platform'));
 const appVersion = asString(url.searchParams.get('appVersion'));
@@ -1386,36 +2034,53 @@ const connection: DeviceStreamConnection = {
     platform,
     appVersion,
   };
-deviceStreams.set(connectionId, connection);
 if ((deviceId)) {
+  try {
+    dataOps.setClientConnected({
+      userId: user.id,
+      deviceId,
+      deviceName,
+      platform,
+      appVersion,
+      connected: true,
+    });
+  } catch (error) {
+    if (error instanceof DeviceQuotaExceededError) {
+      ws.send(JSON.stringify({
+        type: 'relay-error',
+        code: error.code,
+        reason: error.message,
+        used: error.used,
+        limit: error.limit,
+      }));
+      ws.close(RELAY_WS_CLOSE_DEVICE_QUOTA, 'device quota exceeded');
+      return;
+    }
+    throw error;
+  }
+  deviceStreams.set(connectionId, connection);
   addLivePresence(liveClientDevices, connectionId, user.id, deviceId);
-  store.setClientConnected({
-    userId: user.id,
-    deviceId,
-    deviceName,
-    platform,
-    appVersion,
-    connected: true,
-  });
+} else {
+  deviceStreams.set(connectionId, connection);
 }
 broadcastDevices(user.id);
 sendDeviceEnvelope(ws, {
     type: 'devices-snapshot',
-    payload: { devices: store.listDevices(user.id) },
+    payload: { devices: dataOps.listDevices(user.id) },
   });
 sendDeviceEnvelope(ws, {
     type: 'directory-snapshot',
-    payload: { directory: store.getAccountDirectory(user.id) },
+    payload: { directory: dataOps.getAccountDirectory(user.id) },
   });
-const initialNetworkPolicy = networkPolicyStore.read(user.id);
+const initialNetworkPolicy = dataOps.readNetworkPolicy(user.id);
 if ((initialNetworkPolicy)) sendDeviceEnvelope(ws, {
     type: 'global-network-policy-update',
     payload: initialNetworkPolicy as unknown as Record<string, unknown>,
   });
 const sendDeviceSnapshots = () => {
-    sendDeviceEnvelope(ws, { type: 'devices-snapshot', payload: { devices: store.listDevices(user.id) } });
-    sendDeviceEnvelope(ws, { type: 'directory-snapshot', payload: { directory: store.getAccountDirectory(user.id) } });
-    const latestNetworkPolicy = networkPolicyStore.read(user.id);
+    sendDeviceEnvelope(ws, { type: 'devices-snapshot', payload: { devices: dataOps.listDevices(user.id) } });
+    sendDeviceEnvelope(ws, { type: 'directory-snapshot', payload: { directory: dataOps.getAccountDirectory(user.id) } });
+    const latestNetworkPolicy = dataOps.readNetworkPolicy(user.id);
         if ((latestNetworkPolicy)) sendDeviceEnvelope(ws, {
         type: 'global-network-policy-update',
         payload: latestNetworkPolicy as unknown as Record<string, unknown>,
@@ -1435,16 +2100,25 @@ const RELAY_DEVICE_WS_FRAME_TABLE: readonly FrameDispatchRow<DevicePresenceInput
       handle: (message) => {
 const decision = evaluateDeviceFrame('devices-request');
 if ((decision.action === 'update-presence-and-broadcast')) {
-store.setClientConnected({
-  userId: user.id,
-  deviceId: decision.effectiveDeviceId,
-  deviceName: asString(message.payload?.deviceName) || connection.deviceName,
-  platform: asString(message.payload?.platform) || connection.platform,
-  appVersion: asString(message.payload?.appVersion) || connection.appVersion,
-  connected: true,
-});
+try {
+  dataOps.setClientConnected({
+    userId: user.id,
+    deviceId: dataOps.resolveDeviceId(user.id, decision.effectiveDeviceId),
+    deviceName: asString(message.payload?.deviceName) || connection.deviceName,
+    platform: asString(message.payload?.platform) || connection.platform,
+    appVersion: asString(message.payload?.appVersion) || connection.appVersion,
+    connected: true,
+  });
+} catch (error) {
+  if (error instanceof DeviceQuotaExceededError) {
+    ws.send(JSON.stringify({ type: 'relay-error', code: error.code, reason: error.message, used: error.used, limit: error.limit }));
+    ws.close(RELAY_WS_CLOSE_DEVICE_QUOTA, 'device quota exceeded');
+    return;
+  }
+  throw error;
+}
 broadcastDevices(user.id);
-const reqNetworkPolicy = networkPolicyStore.read(user.id);
+const reqNetworkPolicy = dataOps.readNetworkPolicy(user.id);
 if ((reqNetworkPolicy)) sendDeviceEnvelope(ws, {
     type: 'global-network-policy-update',
     payload: reqNetworkPolicy as unknown as Record<string, unknown>,
@@ -1458,19 +2132,34 @@ return undefined;
     {
       on: 'device-meta',
       handle: (message) => {
-const decision = evaluateDeviceFrame('device-meta', asString(message.payload?.deviceId));
+const rawPayloadDeviceId = asString(message.payload?.deviceId);
+const resolvedPayloadDeviceId = rawPayloadDeviceId ? dataOps.resolveDeviceId(user.id, rawPayloadDeviceId) : '';
+const decision = evaluateDeviceFrame('device-meta', resolvedPayloadDeviceId);
 if ((decision.action === 'reject-missing-device-id')) throw new Error('deviceId is required for device-meta');
+const canonicalEffectiveId = dataOps.resolveDeviceId(user.id, decision.effectiveDeviceId);
+try {
+  dataOps.setClientConnected({
+    userId: user.id, deviceId: canonicalEffectiveId,
+    deviceName: asString(message.payload?.deviceName) || connection.deviceName,
+    platform: asString(message.payload?.platform) || connection.platform,
+    appVersion: asString(message.payload?.appVersion) || connection.appVersion,
+    connected: true,
+  });
+} catch (error) {
+  if (error instanceof DeviceQuotaExceededError) {
+    ws.send(JSON.stringify({ type: 'relay-error', code: error.code, reason: error.message, used: error.used, limit: error.limit }));
+    ws.close(RELAY_WS_CLOSE_DEVICE_QUOTA, 'device quota exceeded');
+    return;
+  }
+  throw error;
+}
 if ((decision.shouldBindConnectionDeviceId)) {
-  connection.deviceId = decision.effectiveDeviceId;
-  addLivePresence(liveClientDevices, connection.id, user.id, decision.effectiveDeviceId);
+  connection.deviceId = canonicalEffectiveId;
+  addLivePresence(liveClientDevices, connection.id, user.id, canonicalEffectiveId);
 }
 connection.deviceName = asString(message.payload?.deviceName) || connection.deviceName;
 connection.platform = asString(message.payload?.platform) || connection.platform;
 connection.appVersion = asString(message.payload?.appVersion) || connection.appVersion;
-store.setClientConnected({
-          userId: user.id, deviceId: connection.deviceId, deviceName: connection.deviceName,
-          platform: connection.platform, appVersion: connection.appVersion, connected: true,
-        });
 broadcastDevices(user.id);
 return undefined;
 },
@@ -1491,7 +2180,8 @@ return undefined;
     {
       on: 'client-debug-log',
       handle: (message) => {
-const payloadDeviceId = asString(message.payload?.deviceId);
+const rawPayloadDeviceId = asString(message.payload?.deviceId);
+const payloadDeviceId = rawPayloadDeviceId ? dataOps.resolveDeviceId(user.id, rawPayloadDeviceId) : '';
 const relayDeviceId = connection.deviceId;
 const decision = evaluateDeviceFrame('client-debug-log', payloadDeviceId);
 if ((decision.errorKind === 'missing-device-id')) throw new Error('deviceId is required for client-debug-log');
@@ -1503,7 +2193,8 @@ return undefined;
     {
       on: 'client-debug-snapshot',
       handle: (message) => {
-const payloadDeviceId = asString(message.payload?.deviceId);
+const rawPayloadDeviceId = asString(message.payload?.deviceId);
+const payloadDeviceId = rawPayloadDeviceId ? dataOps.resolveDeviceId(user.id, rawPayloadDeviceId) : '';
 const relayDeviceId = connection.deviceId;
 const decision = evaluateDeviceFrame('client-debug-snapshot', payloadDeviceId);
 if ((decision.errorKind === 'missing-device-id')) throw new Error('deviceId is required for client-debug-snapshot');
@@ -1532,7 +2223,7 @@ const finalize = () => {
     deviceStreams.delete(connectionId);
         if ((connection.deviceId)) {
       const stillConnected = removeLivePresence(liveClientDevices, connectionId, user.id, connection.deviceId);
-      store.setClientConnected({
+      dataOps.setClientConnected({
         userId: user.id,
         deviceId: connection.deviceId,
         deviceName: connection.deviceName,
@@ -1550,7 +2241,7 @@ return undefined;
 
 const RELAY_WS_UPGRADE_ROUTE_TABLE: ReadonlyArray<{
   readonly path: string;
-  readonly register: (ws: WebSocket, request: IncomingMessage, url: URL) => void;
+  readonly register: (ws: WebSocket, request: IncomingMessage, url: URL, user: RelayRequestUser | null) => void;
 }> = [
   { path: '/ws/host', register: registerHost },
   { path: '/ws/devices', register: registerDeviceStream },
@@ -1558,20 +2249,29 @@ const RELAY_WS_UPGRADE_ROUTE_TABLE: ReadonlyArray<{
 ];
 
 server.on('upgrade', (request, socket, head) => {
-const url = new URL(request.url || '/', resolveRequestOrigin(request));
-const route = RELAY_WS_UPGRADE_ROUTE_TABLE.find((row) => url.pathname === routePath(row.path));
-if ((!route)) {
-socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
-socket.destroy();
-return;
-}
-wss.handleUpgrade(request, socket, head, (ws) => route.register(ws, request, url));
-return undefined;
+  const url = new URL(request.url || '/', resolveRequestOrigin(request));
+  const route = RELAY_WS_UPGRADE_ROUTE_TABLE.find((row) => url.pathname === routePath(row.path));
+  if ((!route)) {
+    socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+  const accessToken = extractAccessToken(request, url);
+  const authPromise = accessToken ? authenticateAccessToken(accessToken) : Promise.resolve(null);
+  authPromise.then((user) => {
+    if (socket.destroyed) return;
+    wss.handleUpgrade(request, socket, head, (ws) => route.register(ws, request, url, user));
+  }).catch(() => {
+    if (socket.destroyed) return;
+    wss.handleUpgrade(request, socket, head, (ws) => route.register(ws, request, url, null));
+  });
 });
 
 server.listen(PORT, HOST, () => {
   console.log(`[${new Date().toISOString()}] zterm traversal relay listening on http://${HOST}:${PORT}${BASE_PATH || ''}`);
+  console.log(`  - auth mode: ${CASDOOR_ENV.mode} (storage: ${USE_SQLITE ? 'sqlite' : 'json'})`);
   console.log(`  - health: http://${HOST}:${PORT}${routePath('/health')}`);
+  console.log(`  - console: http://${HOST}:${PORT}${routePath('/console')}`);
   console.log(`  - login page: http://${HOST}:${PORT}${routePath('/login')}`);
   console.log(`  - register: POST http://${HOST}:${PORT}${routePath('/api/auth/register')}`);
   console.log(`  - login: POST http://${HOST}:${PORT}${routePath('/api/auth/login')}`);
@@ -1579,6 +2279,6 @@ server.listen(PORT, HOST, () => {
   console.log(`  - devices ws: ws://${HOST}:${PORT}${routePath('/ws/devices')}?token=<access>&deviceId=<deviceId>`);
   console.log(`  - host ws: ws://${HOST}:${PORT}${routePath('/ws/host')}?token=<access>&hostId=<hostId>&deviceId=<deviceId>`);
   console.log(`  - client ws: ws://${HOST}:${PORT}${routePath('/ws/client')}?token=<access>&hostId=<hostId>&deviceId=<deviceId>`);
-  console.log(`  - store: ${STORE_PATH}`);
-  console.log(`  - turn: ${TURN_CONFIG ? TURN_CONFIG.url : 'disabled'}`);
+  console.log(`  - store: ${USE_SQLITE ? SQLITE_PATH : STORE_PATH}`);
+  console.log(`  - turn: ${TURN_CREDENTIAL_CONFIG ? `${TURN_CREDENTIAL_CONFIG.urls[0]} (${TURN_CREDENTIAL_CONFIG.sharedSecret ? 'ephemeral' : 'static'})` : 'disabled'}`);
 });
