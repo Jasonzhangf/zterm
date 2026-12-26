@@ -42,7 +42,7 @@ export function AppUpdateSection(props: SettingsUpdateUiProps) {
   const ota = readHarmonySourceTag();
   const displayVersion = ota?.versionName || props.currentVersionName;
   const displayCode = ota?.versionCode || props.currentVersionCode;
-  const actionKind = props.otaButtonView?.action ?? 'none';
+  const actionKind: string = props.otaButtonView?.action ?? 'none';
 
   return (
     <div data-testid="settings-update-section" style={settingsSectionStyle()}>
@@ -87,7 +87,7 @@ export function AppUpdateSection(props: SettingsUpdateUiProps) {
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
             <AmbientButton
               onClick={() => {
-                if (actionKind === 'downloadAndInstall') {
+                if (actionKind === 'download' || actionKind === 'install') {
                   props.onInstallUpdate();
                 } else {
                   props.onCheckForUpdate();

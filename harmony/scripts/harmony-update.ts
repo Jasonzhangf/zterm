@@ -158,7 +158,19 @@ const unavailableUpdate = {
   rollbackToPreviousVersion: unavailableAsync,
 } satisfies ReturnType<typeof androidUseAppUpdate>;
 
-export function useAppUpdate(_options: UseAppUpdateOptions = {}): ReturnType<typeof androidUseAppUpdate> {
+export interface HarmonyOtaButtonView {
+  label: string;
+  tone: 'neutral' | 'info' | 'success' | 'warning' | 'danger';
+  disabled: boolean;
+  action: 'none' | 'check' | 'download' | 'install';
+  tooltip: string;
+}
+
+type HarmonyUseAppUpdateReturn = Omit<ReturnType<typeof androidUseAppUpdate>, 'otaButtonView'> & {
+  otaButtonView: HarmonyOtaButtonView;
+};
+
+export function useAppUpdate(_options: UseAppUpdateOptions = {}): HarmonyUseAppUpdateReturn {
   const bridge = getHarmonyBridge();
   if (!bridge) {
     return unavailableUpdate;
@@ -292,7 +304,7 @@ export function useAppUpdate(_options: UseAppUpdateOptions = {}): ReturnType<typ
           label: `立即应用 ${status?.readyVersionName || ''}`.trim(),
           tone: 'success' as const,
           disabled: false,
-          action: 'downloadAndInstall' as const,
+          action: 'install' as const,
           tooltip: '重载以应用已校验的热更新',
         }
       : hasNewVersion
@@ -300,7 +312,7 @@ export function useAppUpdate(_options: UseAppUpdateOptions = {}): ReturnType<typ
             label: `下载更新 ${manifest?.versionName || ''}`.trim(),
             tone: 'info' as const,
             disabled: false,
-            action: 'downloadAndInstall' as const,
+            action: 'download' as const,
             tooltip: '下载并校验鸿蒙热更新包',
           }
         : {
@@ -362,5 +374,5 @@ export function useAppUpdate(_options: UseAppUpdateOptions = {}): ReturnType<typ
     backgroundDownload,
     readyUpdatePromptVisible,
     rollbackToPreviousVersion,
-  } satisfies ReturnType<typeof androidUseAppUpdate>;
+  } satisfies HarmonyUseAppUpdateReturn;
 }
