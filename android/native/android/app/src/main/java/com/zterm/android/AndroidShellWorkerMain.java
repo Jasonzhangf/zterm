@@ -1030,6 +1030,10 @@ public final class AndroidShellWorkerMain {
         return null;
     }
 
+    JSONObject dispatchRequestDirect(JSONObject req) throws JSONException {
+        return dispatchRequest(req);
+    }
+
     private JSONObject dispatchRequest(JSONObject req) throws JSONException {
         String cmd = req.optString("cmd", "").trim().toLowerCase(Locale.ROOT);
         switch (cmd) {
@@ -1072,6 +1076,8 @@ public final class AndroidShellWorkerMain {
                 return handleDumpUiTree(req.optInt("maxDepth", 6), req.optInt("maxNodes", 250));
             case "unlock_screen":
                 return handleUnlockScreen(req);
+            case "enable_accessibility":
+                return handleEnableAccessibility(req);
             case "shutdown":
                 cancelActiveTouchPointers();
                 restoreDisplaySizeIfOverridden();
@@ -1580,6 +1586,55 @@ public final class AndroidShellWorkerMain {
                 displaySizeOverridden.set(false);
             }
             System.err.println("AndroidShellWorkerMain restoreDisplaySizeIfOverridden ok=" + ok + " densityOk=" + densityOk);
+        }
+    }
+
+    private JSONObject handleEnableAccessibility(JSONObject req) throws JSONException {
+        String pkg = req.optString("packageName", "com.zterm.android").trim();
+        if (pkg.isEmpty()) {
+            pkg = "com.zterm.android";
+        }
+        String comp = req.optString("componentName", AndroidAccessibilityAutoEnabler.SERVICE_COMPONENT).trim();
+        if (comp.isEmpty()) {
+            comp = AndroidAccessibilityAutoEnabler.SERVICE_COMPONENT;
+        }
+        boolean grantOk = execExitZero("pm", "grant", pkg, "android.permission.WRITE_SECURE_SETTINGS");
+        String existing = readCmdStdout("settings", "get", "secure", "enabled_accessibility_services");
+        String merged = AndroidAccessibilityAutoEnabler.buildMergedEnabledServicesValue(existing, comp);
+        boolean putSvcOk = execExitZero("settings", "put", "secure", "enabled_accessibility_services", merged);
+        boolean putEnOk = execExitZero("settings", "put", "secure", "accessibility_enabled", "1");
+        return new JSONObject()
+            .put("ok", putSvcOk && putEnOk)
+            .put("grantOk", grantOk)
+            .put("enabledServices", merged);
+    }
+
+    private static String readCmdStdout(String... cmd) {
+        java.lang.Process proc = null;
+        try {
+            proc = new ProcessBuilder(cmd).redirectErrorStream(false).start();
+            StringBuilder sb = new StringBuilder();
+            try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                new java.io.InputStreamReader(proc.getInputStream(), java.nio.charset.StandardCharsets.UTF_8)
+            )) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    if (sb.length() > 0) {
+                        sb.append('\n');
+                    }
+                    sb.append(line);
+                }
+            }
+            if (!proc.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                proc.destroyForcibly();
+            }
+            return sb.toString().trim();
+        } catch (Throwable ignored) {
+            return "";
+        } finally {
+            if (proc != null) {
+                proc.destroy();
+            }
         }
     }
 

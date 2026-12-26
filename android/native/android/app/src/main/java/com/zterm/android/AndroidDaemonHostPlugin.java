@@ -213,6 +213,88 @@ public class AndroidDaemonHostPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void setPreferredMode(PluginCall call) {
+        Context context = getContext();
+        String mode = call.getString("mode", AndroidDaemonHostService.MODE_STANDARD);
+        new Thread(() -> {
+            try {
+                org.json.JSONObject resp = AndroidDaemonHostService.setPreferredMode(context, mode);
+                JSObject out = JSObject.fromJSONObject(AndroidDaemonHostService.buildStatusSnapshot(context).toJson());
+                out.put("modeSwitchOk", resp.optBoolean("ok", true));
+                if (resp.has("error")) {
+                    out.put("modeSwitchError", resp.optString("error", ""));
+                }
+                call.resolve(out);
+            } catch (Throwable error) {
+                call.reject(error.getMessage() != null ? error.getMessage() : "set_preferred_mode_failed");
+            }
+        }, "zterm-mode-switch").start();
+    }
+
+    @PluginMethod
+    public void enableAccessibilityAuto(PluginCall call) {
+        Context context = getContext();
+        boolean openSettingsFallback = Boolean.TRUE.equals(call.getBoolean("openSettingsFallback", true));
+        new Thread(() -> {
+            try {
+                org.json.JSONObject resp = AndroidDaemonHostService.enableAccessibilityAuto(context, openSettingsFallback);
+                call.resolve(JSObject.fromJSONObject(resp));
+            } catch (Throwable error) {
+                call.reject(error.getMessage() != null ? error.getMessage() : "enable_accessibility_failed");
+            }
+        }, "zterm-enable-a11y").start();
+    }
+
+    @PluginMethod
+    public void requestShizukuPermission(PluginCall call) {
+        Context context = getContext();
+        AndroidDaemonHostService.requestShizukuPermission((granted, error) -> {
+            try {
+                JSObject out = new JSObject();
+                out.put("granted", granted);
+                if (error != null) {
+                    out.put("error", error);
+                }
+                out.put("status", JSObject.fromJSONObject(
+                    AndroidDaemonHostService.buildStatusSnapshot(context).toJson()
+                ));
+                call.resolve(out);
+            } catch (JSONException jsonErr) {
+                call.reject("shizuku_permission_serialization_failed");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void startShizukuWorker(PluginCall call) {
+        Context context = getContext();
+        new Thread(() -> {
+            try {
+                org.json.JSONObject resp = AndroidDaemonHostService.startShizukuWorker(context);
+                if (!resp.optBoolean("ok", false)) {
+                    call.reject(resp.optString("error", "shizuku_worker_start_failed"));
+                    return;
+                }
+                resolveStatus(call, context);
+            } catch (Throwable error) {
+                call.reject(error.getMessage() != null ? error.getMessage() : "shizuku_worker_start_failed");
+            }
+        }, "zterm-shizuku-worker-start").start();
+    }
+
+    @PluginMethod
+    public void stopShizukuWorker(PluginCall call) {
+        Context context = getContext();
+        new Thread(() -> {
+            try {
+                AndroidDaemonHostService.stopShizukuWorker(context);
+            } catch (Throwable ignored) {
+            }
+            resolveStatus(call, context);
+        }, "zterm-shizuku-worker-stop").start();
+    }
+
+    @PluginMethod
     public void getUnlockStatus(PluginCall call) {
         try {
             call.resolve(JSObject.fromJSONObject(AndroidDaemonHostService.getUnlockStatusJson(getContext())));

@@ -283,4 +283,34 @@ public final class AndroidDaemonHostServiceTest {
         assertNotNull(json.getString("id"));
         assertEquals("rom_autostart", json.getString("id"));
     }
+
+    @Test
+    public void normalizePreferredModeAndAccessibilityAutoEnablerMerge() {
+        assertEquals("standard", AndroidDaemonHostService.normalizePreferredMode(null));
+        assertEquals("standard", AndroidDaemonHostService.normalizePreferredMode(""));
+        assertEquals("standard", AndroidDaemonHostService.normalizePreferredMode("unknown"));
+        assertEquals("shizuku", AndroidDaemonHostService.normalizePreferredMode("SHIZUKU"));
+        assertEquals("shizuku", AndroidDaemonHostService.normalizePreferredMode("shizuku-adb"));
+        assertEquals("root", AndroidDaemonHostService.normalizePreferredMode("ROOT"));
+
+        String comp = AndroidAccessibilityAutoEnabler.SERVICE_COMPONENT;
+        assertEquals(comp, AndroidAccessibilityAutoEnabler.buildMergedEnabledServicesValue(null, comp));
+        assertEquals(comp, AndroidAccessibilityAutoEnabler.buildMergedEnabledServicesValue("null", comp));
+        assertEquals(
+            "com.other/.Svc:" + comp,
+            AndroidAccessibilityAutoEnabler.buildMergedEnabledServicesValue("com.other/.Svc", comp)
+        );
+        // Does not duplicate existing short or full entry
+        assertEquals(
+            "com.other/.Svc:" + AndroidAccessibilityAutoEnabler.SERVICE_COMPONENT_SHORT,
+            AndroidAccessibilityAutoEnabler.buildMergedEnabledServicesValue(
+                "com.other/.Svc:" + AndroidAccessibilityAutoEnabler.SERVICE_COMPONENT_SHORT,
+                comp
+            )
+        );
+        assertEquals(
+            comp,
+            AndroidAccessibilityAutoEnabler.buildMergedEnabledServicesValue(comp, comp)
+        );
+    }
 }
