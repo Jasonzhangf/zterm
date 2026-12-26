@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState, type PointerEvent, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type MutableRefObject, type PointerEvent, type RefObject } from 'react';
 import { transferHubUpdatedSignalChannel } from '@zterm/shared';
+import { MinimalIcon } from '../components/MinimalIcon';
 import {
   intersectScreenshotRects,
   type ScreenshotAppRegion,
@@ -218,10 +219,14 @@ export function MacPanelScreenshot({
   paneId,
   surface,
   stream,
+  hideFloatingTrigger = false,
+  triggerRef,
 }: {
   paneId: string;
   surface: RefObject<HTMLDivElement | null>;
   stream?: PanelScreenshotStream | null;
+  hideFloatingTrigger?: boolean;
+  triggerRef?: MutableRefObject<(() => void) | null>;
 }) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const arrowMarkerId = `mac-shot-arrow-${uid}`;
@@ -310,6 +315,10 @@ if ((transition('edit'))) {
 }
 return undefined;
 }
+
+  if (triggerRef) {
+    triggerRef.current = startContainerCapture;
+  }
 
   function appRegions(): ScreenshotAppRegion[] {
     const pane = surface.current?.getBoundingClientRect();
@@ -538,17 +547,21 @@ try {
 
   return (
     <>
-      {phase === 'idle' && (
+      {phase === 'idle' && (!hideFloatingTrigger || message) && (
         <div className="mac-shot-menu" onPointerDown={onStop} onClick={onStop}>
-          <button
-            type="button"
-            className="mac-secondary-button"
-            data-testid={testId('trigger')}
-            disabled={saving}
-            onClick={startContainerCapture}
-          >
-            📷 截屏
-          </button>
+          {!hideFloatingTrigger ? (
+            <button
+              type="button"
+              className="mac-secondary-button"
+              data-testid={testId('trigger')}
+              disabled={saving}
+              onClick={startContainerCapture}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+            >
+              <MinimalIcon name="screenshot" size={13} />
+              <span>截屏</span>
+            </button>
+          ) : null}
           {message && (
             <div className="mac-shot-card" data-testid={testId(savedImage ? 'save-prompt' : 'toast')}>
               <span role="status">{message}</span>

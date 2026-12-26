@@ -17,7 +17,7 @@ function statusFor(
   workspace: WindowsWorkspaceState,
 ): WindowsStatusSnapshot {
 const activeTab = resolveActiveTab(workspace);
-if ((!activeTab?.target)) return { sessionName: 'No session', state: 'idle', error: '', geometry: '', revision: 'rev -' };
+if ((!activeTab?.target)) return { sessionName: '未选择会话', state: 'idle', error: '', geometry: '', revision: '' };
 const session = registry.get(activeTab.id);
 const snapshot = session?.getSnapshot();
 return {
@@ -25,7 +25,7 @@ return {
     state: snapshot?.status ?? 'idle',
     error: snapshot?.error ?? '',
     geometry: snapshot ? `${snapshot.buffer.cols} x ${snapshot.buffer.rows}` : '',
-    revision: snapshot ? `rev ${snapshot.buffer.revision}` : 'rev -',
+    revision: snapshot ? `rev ${snapshot.buffer.revision}` : '',
   };
 }
 
@@ -50,11 +50,11 @@ export function WindowsSessionStatus({
 
   return (
     <footer className="windows-statusbar" data-status={status.state} data-tone={statusView.tone} data-testid="windows-statusbar">
-      <span className="statusbar-segment">{profile?.name ?? 'No profile'}</span>
-      <span className="statusbar-segment">{profile ? `${profile.bridgeHost}:${profile.bridgePort}` : 'No target'}</span>
+      <span className="statusbar-segment">{profile?.name ?? '未选择配置'}</span>
+      <span className="statusbar-segment">{profile ? `${profile.bridgeHost}:${profile.bridgePort}` : '未配置目标'}</span>
       <span className="statusbar-segment">{status.sessionName}</span>
       <span className="statusbar-segment">{statusView.label}</span>
-      <span className="statusbar-segment">{status.revision}</span>
+      {status.revision ? <span className="statusbar-segment">{status.revision}</span> : null}
       {status.geometry ? <span className="statusbar-segment">{status.geometry}</span> : null}
       {status.error ? (
         <span className="statusbar-segment statusbar-error">{status.error}</span>

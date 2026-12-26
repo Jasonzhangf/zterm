@@ -284,6 +284,7 @@ describe('MacAppShell multi-display projection', () => {
     const workspaceMain = container.querySelector('.mac-workspace-main') as HTMLElement;
     expect(workspaceMain).toBeTruthy();
 
+    fireEvent.click(container.querySelector('[data-testid="mac-window-layout-menu-toggle"]')!);
     fireEvent.click(container.querySelector('[data-testid="mac-window-collapse-button"]')!);
     await waitFor(() => {
       expect(container.querySelector('[data-testid="mac-display-collapsed-pill"]')).toBeTruthy();
@@ -297,26 +298,31 @@ describe('MacAppShell multi-display projection', () => {
       expect(workspaceMain.style.display).not.toBe('none');
     });
 
+    fireEvent.click(container.querySelector('[data-testid="mac-window-layout-menu-toggle"]')!);
     fireEvent.click(container.querySelector('[data-testid="mac-window-fit-display-button"]')!);
     await waitFor(() => {
       expect((window as any).ztermMac.windowManager.fitToDisplay).toHaveBeenCalledTimes(1);
     });
 
+    fireEvent.click(container.querySelector('[data-testid="mac-window-layout-menu-toggle"]')!);
     fireEvent.click(container.querySelector('[data-testid="mac-window-snap-half-left-button"]')!);
     await waitFor(() => {
       expect((window as any).ztermMac.windowManager.snapHalf).toHaveBeenCalledWith('left');
     });
 
+    fireEvent.click(container.querySelector('[data-testid="mac-window-layout-menu-toggle"]')!);
     fireEvent.click(container.querySelector('[data-testid="mac-window-snap-half-right-button"]')!);
     await waitFor(() => {
       expect((window as any).ztermMac.windowManager.snapHalf).toHaveBeenCalledWith('right');
     });
 
+    fireEvent.click(container.querySelector('[data-testid="mac-window-layout-menu-toggle"]')!);
     fireEvent.click(container.querySelector('[data-testid="mac-window-auto-fit-button"]')!);
     await waitFor(() => {
       expect((window as any).ztermMac.windowManager.autoFitTargets).toHaveBeenCalledTimes(1);
     });
 
+    fireEvent.click(container.querySelector('[data-testid="mac-window-layout-menu-toggle"]')!);
     fireEvent.click(container.querySelector('[data-testid="mac-window-fullscreen-button"]')!);
     await waitFor(() => {
       expect((window as any).ztermMac.windowManager.toggleFullScreen).toHaveBeenCalledWith(undefined);
@@ -353,6 +359,8 @@ describe('MacAppShell multi-display projection', () => {
 
     expect(container.querySelector('.mac-shell-root')).toBeTruthy();
     expect(container.querySelector('[data-testid="mac-display-projection-button"]')).toBeNull();
+    expect(container.querySelector('[data-testid="mac-window-layout-menu-toggle"]')).toBeTruthy();
+    fireEvent.click(container.querySelector('[data-testid="mac-window-layout-menu-toggle"]')!);
     expect(container.querySelector('[data-testid="mac-window-collapse-button"]')).toBeTruthy();
     expect(container.querySelector('[data-testid="mac-window-fit-display-button"]')).toBeTruthy();
     expect(container.querySelector('[data-testid="mac-window-fullscreen-button"]')).toBeTruthy();

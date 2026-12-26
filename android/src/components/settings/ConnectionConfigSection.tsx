@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_BRIDGE_PORT } from '../../lib/mobile-config';
 import { useTraversalRelayAccount } from '../../hooks/useTraversalRelayAccount';
 import {
@@ -27,6 +27,8 @@ interface ConnectionConfigSectionProps {
   onSettingsChange: (updater: (current: BridgeSettings) => BridgeSettings) => void;
   onRemoveDefaultServer: () => void;
   onRelaySettingsChange: (settings: TraversalRelayClientSettings | undefined) => void;
+  defaultExpanded?: boolean;
+  focusRelayLogin?: boolean;
 }
 
 interface ConnectionEntry {
@@ -148,6 +150,8 @@ export function ConnectionConfigSection({
   onSettingsChange,
   onRemoveDefaultServer,
   onRelaySettingsChange,
+  defaultExpanded = false,
+  focusRelayLogin = false,
 }: ConnectionConfigSectionProps) {
   const {
     account,
@@ -182,7 +186,30 @@ export function ConnectionConfigSection({
     () => account?.username || settings.traversalRelay?.username || '',
   );
   const [loginPassword, setLoginPassword] = useState('');
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  const relayAccountInputRef = useRef<HTMLInputElement | null>(null);
+  const relayCardRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!focusRelayLogin || loggedIn) {
+      return undefined;
+    }
+    setExpanded(true);
+    const scrollToLogin = () => {
+      const card = relayCardRef.current;
+      const input = relayAccountInputRef.current;
+      card?.scrollIntoView?.({ block: 'start', behavior: 'auto' });
+      input?.focus({ preventScroll: true });
+    };
+    const raf = window.requestAnimationFrame(scrollToLogin);
+    const t1 = window.setTimeout(scrollToLogin, 180);
+    const t2 = window.setTimeout(scrollToLogin, 420);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [focusRelayLogin, loggedIn]);
 
   // Unified entries
   const canonicalizedSettings = canonicalizeBridgeServerPresets(settings.servers);
@@ -264,11 +291,13 @@ onRelaySettingsChange(result.relaySettings);
 
       {/* Relay account card */}
       <div
+        ref={relayCardRef}
         style={{
           border: `1px solid ${mobileTheme.colors.lightBorder}`,
           borderRadius: '8px',
           backgroundColor: 'var(--zterm-settings-surface)',
           overflow: 'hidden',
+          scrollMarginTop: '96px',
         }}
       >
         <div
@@ -361,6 +390,7 @@ onRelaySettingsChange(result.relaySettings);
                 账号
               </label>
               <AmbientInput
+                ref={relayAccountInputRef}
                 id="relay-account"
                 aria-label="Relay 账号"
                 autoComplete="username"

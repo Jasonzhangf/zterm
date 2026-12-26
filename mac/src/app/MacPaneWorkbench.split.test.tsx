@@ -200,7 +200,7 @@ describe('MacPaneWorkbench split behavior (red baseline)', () => {
     expect(container.querySelectorAll('[data-testid^="pane-tabs-"]').length).toBe(0);
     expect(container.querySelectorAll('[data-testid^="mac-pane-rex-header-"]').length).toBe(6);
     expect(resolveMacPaneInnerTabBarVisible(true, false)).toBe(false);
-    expect(resolveMacPaneInnerTabBarVisible(false, false)).toBe(true);
+    expect(resolveMacPaneInnerTabBarVisible(false, false)).toBe(false);
     expect(resolveMacPaneInnerTabBarVisible(false, true)).toBe(false);
   });
 

@@ -338,7 +338,7 @@ export function WorkspaceLayoutEditor({
           {editorMode === 'manage' && !editingMultiSelect && editing?.details && (
             <span title={editing.details.title}>将替换 · {editing.details.title}</span>
           )}
-          {editorMode === 'manage' && onExit && (
+          {editorMode === 'manage' && !onBack && onExit && (
             <button type="button" className="wle-nav wle-exit" disabled={busy} onClick={onExit}>退出布局</button>
           )}
         </header>

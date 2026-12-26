@@ -143,7 +143,7 @@ describe('ConnectionPropertiesPage', () => {
     fireEvent.click(toggle);
     expect((screen.getByLabelText('Connection share link') as HTMLTextAreaElement).value).toBe('draft-link');
     fireEvent.click(toggle);
-    fireEvent.click(screen.getByText('Save'));
+    fireEvent.click(screen.getByText('保存'));
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ name: 'Draft Mac' }));
   });
 
@@ -189,8 +189,8 @@ describe('ConnectionPropertiesPage', () => {
     fireEvent.click(screen.getByText('RTC First'));
     fireEvent.change(screen.getByPlaceholderText('your-host.ts.net 或 100.x.y.z'), { target: { value: 'mac.tailnet.ts.net' } });
     fireEvent.change(screen.getByPlaceholderText('例如：tmux attach -t main'), { target: { value: 'htop' } });
-    fireEvent.click(screen.getByText('Pin this connection to the top'));
-    fireEvent.click(screen.getByText('Save'));
+    fireEvent.click(screen.getByText('置顶此连接'));
+    fireEvent.click(screen.getByText('保存'));
 
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -243,7 +243,7 @@ describe('ConnectionPropertiesPage', () => {
     });
 
     await screen.findByText('main');
-    fireEvent.click(screen.getByText('Save'));
+    fireEvent.click(screen.getByText('保存'));
 
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -307,7 +307,7 @@ describe('ConnectionPropertiesPage', () => {
     expect(screen.getByText('bridgeHost: 100.64.0.10')).toBeTruthy();
     expect(screen.getByText('authToken: 已绑定')).toBeTruthy();
 
-    fireEvent.click(screen.getByText('Save'));
+    fireEvent.click(screen.getByText('保存'));
 
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -454,7 +454,7 @@ describe('ConnectionPropertiesPage', () => {
     });
 
     await screen.findByText('main');
-    fireEvent.click(screen.getByText('Save'));
+    fireEvent.click(screen.getByText('保存'));
 
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -556,7 +556,7 @@ describe('ConnectionPropertiesPage', () => {
       );
     });
     await screen.findByText('main');
-    fireEvent.click(screen.getByText('Save'));
+    fireEvent.click(screen.getByText('保存'));
 
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -620,7 +620,7 @@ describe('ConnectionPropertiesPage', () => {
       target: { value: '100.86.84.63' },
     });
     fireEvent.change(screen.getByPlaceholderText('daemon 的共享 token'), { target: { value: 'token-new' } });
-    fireEvent.click(screen.getByText('Save'));
+    fireEvent.click(screen.getByText('保存'));
 
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -652,7 +652,7 @@ describe('ConnectionPropertiesPage', () => {
     });
     fireEvent.change(screen.getByPlaceholderText('daemon 的共享 token'), { target: { value: 'token-a' } });
     fireEvent.click(screen.getByText('RTC First'));
-    fireEvent.click(screen.getByText('Save'));
+    fireEvent.click(screen.getByText('保存'));
 
     expect(screen.getByTestId('zterm-dialog-message').textContent).toContain(
       'RTC First 模式下请先选择一个在线的 Relay Daemon 设备',

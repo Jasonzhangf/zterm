@@ -604,7 +604,7 @@ describe('MacAppShell layout (red baseline)', () => {
   it('opens the local file browser only from an explicit shell command without touching runtime connect', () => {
     const { container } = renderShell(createInitialWorkbenchState());
     const filesButton = Array.from(container.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('Files'),
+      button.getAttribute('data-testid') === 'mac-files-button',
     ) as HTMLButtonElement | undefined;
 
     expect(filesButton).toBeTruthy();
@@ -743,7 +743,7 @@ describe('MacAppShell layout (red baseline)', () => {
     ensureRuntimeMock.mockClear();
 
     fireEvent.click(Array.from(container.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('Discover sessions'),
+      button.textContent?.includes('发现会话'),
     )!);
 
     await waitFor(() => {
@@ -752,7 +752,7 @@ describe('MacAppShell layout (red baseline)', () => {
     expect(ensureRuntimeMock).not.toHaveBeenCalled();
 
     fireEvent.click(Array.from(container.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('Save & connect'),
+      button.textContent?.includes('保存并连接'),
     )!);
 
     await waitFor(() => expect(ensureRuntimeMock).toHaveBeenCalledWith(expect.objectContaining({
@@ -1152,6 +1152,7 @@ describe('MacAppShell layout (red baseline)', () => {
 
     // Now add a second tab back and click topbar float button -> still toggles floating in-place (zero new window, zero reconnect)
     fireEvent.click(screen.getByTestId('mac-app-tab-add'));
+    fireEvent.click(screen.getByTestId('mac-window-layout-menu-toggle'));
     fireEvent.click(screen.getByTestId('mac-window-float-button'));
     await waitFor(() => expect(toggleFloating).toHaveBeenCalledTimes(2));
     expect(detachPaneToFloatingWindow).not.toHaveBeenCalled();

@@ -34,7 +34,7 @@ interface MacServerDirectoryRailProps {
 }
 
 function sessionSourceLabel(session: MacServerDirectorySession) {
-return (session.isOpen) ? ('open') : (session.source === 'live' ? 'live' : 'saved');
+return (session.isOpen) ? ('已打开') : (session.source === 'live' ? '在线' : '已保存');
 }
 
 export const SERVER_DIRECTORY_RENAME_KEY_TABLE: Readonly<
@@ -105,8 +105,8 @@ return () => {
   return (
     <aside className="mac-server-rail" data-testid="mac-server-directory">
       <div className="mac-server-rail-header">
-        <span>Servers</span>
-        <button className="mac-chip-button" type="button" onClick={onOpenConnectionLauncher}>
+        <span>主机列表</span>
+        <button className="mac-chip-button" type="button" onClick={onOpenConnectionLauncher} aria-label="添加主机">
           +
         </button>
       </div>
@@ -116,16 +116,16 @@ return () => {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 4,
+          gap: 6,
           padding: '6px 8px',
-          margin: '0 8px 6px',
+          margin: '0 4px 6px',
           borderRadius: 8,
-          background: 'rgba(255,255,255,0.04)',
-          border: '1px solid rgba(255,255,255,0.08)',
+          background: 'color-mix(in srgb, var(--shell-panelBg) 72%, transparent)',
+          border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)',
         }}
       >
-        <span style={{ fontSize: 10, color: '#94a3b8', whiteSpace: 'nowrap' }}>策略</span>
-        <div style={{ display: 'flex', gap: 3 }}>
+        <span style={{ fontSize: 10, color: 'var(--shell-panelMuted)', whiteSpace: 'nowrap', flexShrink: 0 }}>策略</span>
+        <div style={{ display: 'flex', gap: 3, flexWrap: 'nowrap' }}>
           {MAC_NETWORK_POLICY_OPTIONS.map((opt) => {
             const active = networkPolicy === opt.id;
             return (
@@ -143,10 +143,10 @@ return () => {
                   padding: '2px 6px',
                   borderRadius: 5,
                   cursor: 'pointer',
-                  border: active ? '1px solid rgba(59,130,246,0.65)' : '1px solid transparent',
-                  background: active ? 'rgba(59,130,246,0.22)' : 'transparent',
-                  color: active ? '#93c5fd' : '#94a3b8',
-                  fontWeight: active ? 700 : 500,
+                  border: active ? '1px solid #2563eb' : '1px solid transparent',
+                  background: active ? '#2563eb' : 'transparent',
+                  color: active ? '#ffffff' : 'var(--shell-panelMuted)',
+                  fontWeight: active ? 600 : 500,
                   whiteSpace: 'nowrap',
                 }}
               >

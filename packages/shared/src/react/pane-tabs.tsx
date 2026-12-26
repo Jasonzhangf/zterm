@@ -75,13 +75,13 @@ const baseTabStyle = (header: PaneHeaderTokens, active: boolean): CSSProperties 
   minHeight: header.tabMinHeight,
   borderRadius: header.tabRadius,
   outline: 'none',
-  border: '1px solid var(--zterm-panel-border, rgba(255, 255, 255, 0.12))',
+  border: '1px solid var(--zterm-panel-border, color-mix(in srgb, var(--shell-panelMuted, rgba(255, 255, 255, 0.45)) 28%, transparent))',
   backgroundColor: active
-    ? 'var(--zterm-panel-active, rgba(59, 122, 255, 0.18))'
-    : 'var(--zterm-panel-surface, rgba(255, 255, 255, 0.04))',
+    ? 'var(--shell-panelActive, var(--zterm-panel-active, rgba(59, 122, 255, 0.18)))'
+    : 'var(--shell-panelSurface, var(--zterm-panel-surface, rgba(255, 255, 255, 0.04)))',
   color: active
-    ? 'var(--zterm-panel-active-text, #cfe0ff)'
-    : 'var(--zterm-panel-text, rgba(231, 238, 252, 0.92))',
+    ? 'var(--shell-panelActiveText, var(--zterm-panel-active-text, #cfe0ff))'
+    : 'var(--shell-panelText, var(--zterm-panel-text, rgba(231, 238, 252, 0.92)))',
   fontSize: header.tabFontSize,
   fontWeight: 700,
   padding: active ? header.tabActivePadding : header.tabIdlePadding,
@@ -151,8 +151,8 @@ export function PaneTabs(props: PaneTabsProps) {
               borderRadius: header.backButtonRadius,
               border: 'none',
               outline: 'none',
-              backgroundColor: 'rgba(255, 255, 255, 0.08)',
-              color: 'inherit',
+              backgroundColor: 'color-mix(in srgb, var(--shell-panelText, var(--zterm-panel-text, #e7eefc)) 8%, transparent)',
+              color: 'var(--shell-panelText, var(--zterm-panel-text, inherit))',
               fontSize: header.backButtonFontSize,
               cursor: 'pointer',
               flexShrink: 0,
@@ -204,10 +204,12 @@ export function PaneTabs(props: PaneTabsProps) {
             padding: header.panePadding,
             borderRadius: header.paneRadius,
             border: splitVisible && !isDesktopSplit
-              ? `1px solid ${isActivePane ? 'rgba(83, 139, 255, 0.38)' : 'rgba(255,255,255,0.06)'}`
+              ? `1px solid ${isActivePane ? 'color-mix(in srgb, var(--shell-panelActiveText, var(--zterm-panel-accent, #538bff)) 38%, transparent)' : 'var(--zterm-panel-border, color-mix(in srgb, var(--shell-panelMuted, rgba(255, 255, 255, 0.45)) 18%, transparent))'}`
               : 'none',
             backgroundColor: splitVisible && !isDesktopSplit
-              ? (isActivePane ? 'rgba(19, 28, 43, 0.92)' : 'rgba(16, 21, 31, 0.82)')
+              ? (isActivePane
+                ? 'color-mix(in srgb, var(--shell-panelSurface, var(--zterm-panel-surface, #131c2b)) 92%, transparent)'
+                : 'color-mix(in srgb, var(--shell-panelBg, var(--zterm-panel-bg, #10151f)) 82%, transparent)')
               : 'transparent',
           }}
         >
@@ -224,8 +226,12 @@ export function PaneTabs(props: PaneTabsProps) {
                 padding: '0 6px',
                 fontSize: '9px',
                 fontWeight: 900,
-                backgroundColor: isActivePane ? 'rgba(113, 164, 255, 0.16)' : 'rgba(255,255,255,0.06)',
-                color: isActivePane ? '#8db7ff' : 'rgba(231,238,252,0.72)',
+                backgroundColor: isActivePane
+                  ? 'var(--shell-panelActive, var(--zterm-panel-active, rgba(113, 164, 255, 0.16)))'
+                  : 'color-mix(in srgb, var(--shell-panelText, var(--zterm-panel-text, #e7eefc)) 8%, transparent)',
+                color: isActivePane
+                  ? 'var(--shell-panelActiveText, var(--zterm-panel-active-text, #8db7ff))'
+                  : 'var(--shell-panelMuted, var(--zterm-panel-muted, rgba(231, 238, 252, 0.72)))',
                 flexShrink: 0,
                 lineHeight: 1,
                 letterSpacing: '0.01em',
@@ -348,8 +354,8 @@ return undefined;
         borderRadius: header.plusButtonRadius,
         border: 'none',
         outline: 'none',
-        backgroundColor: 'rgba(255, 255, 255, 0.08)',
-        color: 'inherit',
+        backgroundColor: 'color-mix(in srgb, var(--shell-panelText, var(--zterm-panel-text, #e7eefc)) 8%, transparent)',
+        color: 'var(--shell-panelText, var(--zterm-panel-text, inherit))',
         fontSize: header.plusButtonFontSize,
         cursor: 'pointer',
         flexShrink: 0,
@@ -509,7 +515,7 @@ return undefined;
               fontSize: '10px',
               lineHeight: 1,
               backgroundColor: 'rgba(31, 214, 122, 0.18)',
-              color: '#7ff1cc',
+              color: 'var(--shell-panelActiveText, var(--zterm-panel-text, #7ff1cc))',
               flexShrink: 0,
             }}
           >
@@ -563,8 +569,8 @@ return undefined;
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
-            backgroundColor: 'rgba(255, 255, 255, 0.14)',
-            color: 'inherit',
+            backgroundColor: 'color-mix(in srgb, var(--shell-panelText, var(--zterm-panel-text, #e7eefc)) 14%, transparent)',
+            color: 'var(--shell-panelText, var(--zterm-panel-text, inherit))',
             fontSize: '13px',
             lineHeight: 1,
             fontWeight: 900,

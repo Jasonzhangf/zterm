@@ -433,6 +433,29 @@ useEffect(() => {
     applyMacShellTheme(appPreferences.themeMode);
   }, [appPreferences.themeMode]);
 const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
+const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
+const serverDrawerBtnRef = useRef<HTMLButtonElement | null>(null);
+const layoutMenuBtnRef = useRef<HTMLButtonElement | null>(null);
+const layoutMenuRef = useRef<HTMLDivElement | null>(null);
+const [serverDrawerAnchor, setServerDrawerAnchor] = useState<{ top: number; right: number }>({ top: 44, right: 8 });
+const [layoutMenuAnchor, setLayoutMenuAnchor] = useState<{ top: number; right: number }>({ top: 44, right: 8 });
+useEffect(() => {
+  if (!layoutMenuOpen) return undefined;
+  const onPointerDown = (event: PointerEvent) => {
+    const target = event.target as Node | null;
+    if (target && (layoutMenuRef.current?.contains(target) || layoutMenuBtnRef.current?.contains(target))) return;
+    setLayoutMenuOpen(false);
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') setLayoutMenuOpen(false);
+  };
+  window.addEventListener('pointerdown', onPointerDown, true);
+  window.addEventListener('keydown', onKeyDown, true);
+  return () => {
+    window.removeEventListener('pointerdown', onPointerDown, true);
+    window.removeEventListener('keydown', onKeyDown, true);
+  };
+}, [layoutMenuOpen]);
 const [connectionHubOpen, setConnectionHubOpen] = useState(false);
 const [localDisplays, setLocalDisplays] = useState<MacLocalDisplayInfo[]>([]);
 const [windowInstances, setWindowInstances] = useState<MacWindowInstanceSummaryInfo[]>([]);
@@ -2695,6 +2718,7 @@ try {
 
         <div className="mac-topbar-zone mac-topbar-zone--servers" data-testid="mac-topbar-server-pills">
           <button
+            ref={serverDrawerBtnRef}
             className="mac-secondary-button"
             type="button"
             data-testid="mac-server-drawer-toggle"
@@ -2702,11 +2726,19 @@ try {
             title="展开或收起服务器目录与网络策略抽屉"
             onClick={() => {
               setSettingsMenuOpen(false);
+              setLayoutMenuOpen(false);
+              const rect = serverDrawerBtnRef.current?.getBoundingClientRect();
+              if (rect && typeof window !== 'undefined') {
+                setServerDrawerAnchor({
+                  top: Math.max(40, Math.round(rect.bottom + 6)),
+                  right: Math.max(8, Math.round(window.innerWidth - rect.right)),
+                });
+              }
               setServerDrawerOpen((v) => !v);
             }}
           >
             <span className="mac-action-label">主机</span>
-            <span aria-hidden="true" style={{ fontSize: 9, opacity: 0.75 }}>▾</span>
+            <MinimalIcon name="chevron-down" size={12} />
           </button>
         </div>
 
@@ -2718,121 +2750,51 @@ try {
             type="button"
             data-testid="mac-files-button"
             aria-label="文件浏览"
-            title="远端文件浏览 (Files)"
+            title="远端文件浏览"
             onClick={() => {
               setSettingsMenuOpen(false);
+              setLayoutMenuOpen(false);
                         openFiles();
             }}
           >
             <MinimalIcon name="folder" /><span className="mac-action-label">文件</span>
-            <span className="mac-sr-only">Files</span>
           </button>
           <button
             className="mac-secondary-button"
             type="button"
             data-testid="mac-file-hub-button"
             onClick={() => {
-                            if ((transferHubOpen && transferHubRequestedTab?.tab === 'file')) setTransferHubOpen(false); else openTransferHubTab('file');
+              setLayoutMenuOpen(false);
+              if (transferHubOpen) setTransferHubOpen(false); else openTransferHubTab('file');
             }}
-            aria-label="中转站文件列表"
-            title="中转站文件列表 · 全局文字 · 全局图片 (非模态可拖拽到任意面板)"
+            aria-label="中转站"
+            title="全局中转站 · 文字 · 图片 · 文件 (可拖拽到任意面板)"
           >
             <span className="mac-action-label">中转站</span>
           </button>
           <button
+            ref={layoutMenuBtnRef}
             className="mac-secondary-button"
             type="button"
-            data-testid="mac-clipboard-hub-button"
+            data-testid="mac-window-layout-menu-toggle"
+            aria-expanded={layoutMenuOpen}
+            title="窗口置顶、浮窗、分屏贴靠与全屏布局"
             onClick={() => {
-                            if ((transferHubOpen && transferHubRequestedTab?.tab === 'text')) setTransferHubOpen(false); else openTransferHubTab('text');
+              setSettingsMenuOpen(false);
+              setServerDrawerOpen(false);
+              const rect = layoutMenuBtnRef.current?.getBoundingClientRect();
+              if (rect && typeof window !== 'undefined') {
+                setLayoutMenuAnchor({
+                  top: Math.max(40, Math.round(rect.bottom + 6)),
+                  right: Math.max(8, Math.round(window.innerWidth - rect.right)),
+                });
+              }
+              setLayoutMenuOpen((v) => !v);
             }}
-            aria-label="剪贴板与快捷短语"
-            title="本机/共享剪贴板与快捷短语"
           >
-            <span className="mac-action-label">剪贴板</span>
-          </button>
-          <button
-            className={windowDisplayState.alwaysOnTop ? 'mac-primary-button' : 'mac-secondary-button'}
-            type="button"
-            data-testid="mac-window-pin-button"
-            title={windowDisplayState.alwaysOnTop ? '当前窗口已置顶，点击取消置顶' : '将当前窗口钉在最前'}
-            aria-pressed={Boolean(windowDisplayState.alwaysOnTop)}
-            onClick={() => handleToggleFloatingPinOnTop()}
-          >
-            <span className="mac-action-label">{windowDisplayState.alwaysOnTop ? '已钉最前' : '钉最前'}</span>
-          </button>
-          <button
-            className="mac-secondary-button"
-            type="button"
-            data-testid="mac-window-float-button"
-            title={windowDisplayState.floating ? '解除浮窗并恢复常规窗口' : '切换为紧凑浮窗模式'}
-            aria-pressed={Boolean(windowDisplayState.floating)}
-            onClick={() => handleToggleWindowFloating()}
-          >
-            <span className="mac-action-label">{windowDisplayState.floating ? '解浮' : '浮窗'}</span>
-          </button>
-          <button
-            className="mac-secondary-button"
-            type="button"
-            data-testid="mac-window-orb-button"
-            title="一键缩成悬浮球，点击立即展开回到原位"
-            onClick={() => handleToggleFloatingOrb(true)}
-          >
-            <span className="mac-action-label">缩球</span>
-          </button>
-          <button
-            className="mac-secondary-button"
-            type="button"
-            data-testid="mac-window-collapse-button"
-            title="收起成当前屏幕顶部悬浮小按钮，再次点击即可放大还原"
-            onClick={handleToggleWindowCollapse}
-          >
-            <span className="mac-action-label">收起</span>
-          </button>
-          <button
-            className="mac-secondary-button"
-            type="button"
-            data-testid="mac-window-snap-half-left-button"
-            title="将窗口贴靠到当前屏幕左半屏"
-            onClick={() => handleSnapWindowHalf('left')}
-          >
-            <span className="mac-action-label">左半</span>
-          </button>
-          <button
-            className="mac-secondary-button"
-            type="button"
-            data-testid="mac-window-snap-half-right-button"
-            title="将窗口贴靠到当前屏幕右半屏"
-            onClick={() => handleSnapWindowHalf('right')}
-          >
-            <span className="mac-action-label">右半</span>
-          </button>
-          <button
-            className="mac-secondary-button"
-            type="button"
-            data-testid="mac-window-auto-fit-button"
-            title="按当前目标数量与宽高比自适应窗口与窗格排版"
-            onClick={handleAutoFitWindowToTargets}
-          >
-            <span className="mac-action-label">自适应</span>
-          </button>
-          <button
-            className="mac-secondary-button"
-            type="button"
-            data-testid="mac-window-fit-display-button"
-            title="按当前所在屏幕工作区尺寸放回铺满"
-            onClick={handleFitWindowToDisplay}
-          >
-            <span className="mac-action-label">铺满</span>
-          </button>
-          <button
-            className="mac-secondary-button"
-            type="button"
-            data-testid="mac-window-fullscreen-button"
-            title={windowDisplayState.fullScreen ? '退出全屏并还原到当前屏幕' : '将本窗口在本屏幕进入全屏'}
-            onClick={() => handleSetWindowFullScreen()}
-          >
-            <span className="mac-action-label">{windowDisplayState.fullScreen ? '退全屏' : '全屏'}</span>
+            <MinimalIcon name="layout-quad" size={13} />
+            <span className="mac-action-label">布局</span>
+            <MinimalIcon name="chevron-down" size={12} />
           </button>
           <button
             className="mac-secondary-button"
@@ -2844,6 +2806,7 @@ try {
             onClick={() => {
               setFileBrowserOpen(false);
               setServerDrawerOpen(false);
+              setLayoutMenuOpen(false);
               setSettingsMenuOpen((v) => !v);
             }}
           >
@@ -2851,16 +2814,116 @@ try {
           </button>
         </div>
       </header>
+      {layoutMenuOpen && !windowDisplayState.collapsed ? (
+        <div
+          ref={layoutMenuRef}
+          className="mac-topbar-popover"
+          data-testid="mac-window-layout-menu"
+          role="menu"
+          style={{ top: layoutMenuAnchor.top, right: layoutMenuAnchor.right, width: 228 }}
+        >
+          <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)', padding: '0 4px' }}>窗口形态</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 5 }}>
+            <button
+              className={windowDisplayState.alwaysOnTop ? 'mac-primary-button' : 'mac-secondary-button'}
+              type="button"
+              data-testid="mac-window-pin-button"
+              aria-pressed={Boolean(windowDisplayState.alwaysOnTop)}
+              style={{ minHeight: 28, fontSize: 11 }}
+              onClick={() => { handleToggleFloatingPinOnTop(); setLayoutMenuOpen(false); }}
+            >
+              {windowDisplayState.alwaysOnTop ? '已钉最前' : '钉最前'}
+            </button>
+            <button
+              className="mac-secondary-button"
+              type="button"
+              data-testid="mac-window-float-button"
+              aria-pressed={Boolean(windowDisplayState.floating)}
+              style={{ minHeight: 28, fontSize: 11 }}
+              onClick={() => { handleToggleWindowFloating(); setLayoutMenuOpen(false); }}
+            >
+              {windowDisplayState.floating ? '解浮' : '浮窗'}
+            </button>
+            <button
+              className="mac-secondary-button"
+              type="button"
+              data-testid="mac-window-orb-button"
+              style={{ minHeight: 28, fontSize: 11 }}
+              onClick={() => { handleToggleFloatingOrb(true); setLayoutMenuOpen(false); }}
+            >
+              缩球
+            </button>
+            <button
+              className="mac-secondary-button"
+              type="button"
+              data-testid="mac-window-collapse-button"
+              style={{ minHeight: 28, fontSize: 11 }}
+              onClick={() => { handleToggleWindowCollapse(); setLayoutMenuOpen(false); }}
+            >
+              收起
+            </button>
+          </div>
+          <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)', padding: '4px 4px 0' }}>屏幕位置与尺寸</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 5 }}>
+            <button
+              className="mac-secondary-button"
+              type="button"
+              data-testid="mac-window-snap-half-left-button"
+              style={{ minHeight: 28, fontSize: 11 }}
+              onClick={() => { handleSnapWindowHalf('left'); setLayoutMenuOpen(false); }}
+            >
+              左半屏
+            </button>
+            <button
+              className="mac-secondary-button"
+              type="button"
+              data-testid="mac-window-snap-half-right-button"
+              style={{ minHeight: 28, fontSize: 11 }}
+              onClick={() => { handleSnapWindowHalf('right'); setLayoutMenuOpen(false); }}
+            >
+              右半屏
+            </button>
+            <button
+              className="mac-secondary-button"
+              type="button"
+              data-testid="mac-window-auto-fit-button"
+              style={{ minHeight: 28, fontSize: 11 }}
+              onClick={() => { handleAutoFitWindowToTargets(); setLayoutMenuOpen(false); }}
+            >
+              自适应
+            </button>
+            <button
+              className="mac-secondary-button"
+              type="button"
+              data-testid="mac-window-fit-display-button"
+              style={{ minHeight: 28, fontSize: 11 }}
+              onClick={() => { handleFitWindowToDisplay(); setLayoutMenuOpen(false); }}
+            >
+              铺满
+            </button>
+          </div>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-window-fullscreen-button"
+            style={{ minHeight: 28, fontSize: 11, width: '100%' }}
+            onClick={() => { handleSetWindowFullScreen(); setLayoutMenuOpen(false); }}
+          >
+            {windowDisplayState.fullScreen ? '退出全屏' : '全屏'}
+          </button>
+        </div>
+      ) : null}
       <div
         data-testid="mac-server-drawer-overlay"
         style={{
           position: 'fixed',
-          top: 38,
-          left: 8,
+          top: serverDrawerAnchor.top,
+          right: serverDrawerAnchor.right,
+          left: 'auto',
           zIndex: 1320,
-          maxHeight: 'calc(100vh - 48px)',
+          maxHeight: 'calc(100vh - 54px)',
           display: serverDrawerOpen && !windowDisplayState.collapsed ? 'flex' : 'none',
-          boxShadow: '0 18px 44px rgba(0, 0, 0, 0.48)',
+          boxShadow: '0 18px 44px rgba(0, 0, 0, 0.36)',
           borderRadius: 10,
         }}
       >
@@ -2990,6 +3053,10 @@ if ((!onlineServer)) return hosts[0] ?? null; return hosts.find((h) => h.id === 
         onOpenFiles={openFiles}
         onNewWindow={handleCreateWindow}
         onOpenConnectionLauncher={openLauncher}
+        terminalThemeId={bridgeSettings.terminalThemeId}
+        onChangeTerminalThemeId={(nextThemeId) => {
+          setBridgeSettings((current) => ({ ...current, terminalThemeId: nextThemeId }));
+        }}
       >
         <button
           className="mac-secondary-button mac-toolbar-tooltip-btn"

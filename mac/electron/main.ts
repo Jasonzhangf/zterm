@@ -1813,11 +1813,6 @@ function resolveConfiguredStorageMount(): { mountRoot: string; shareDirName: str
           };
       }
     }
-    const t2sMountBase = path.join(homedir(), 'Mounts', 't2s-nvme11');
-    for (let __policyOnce52 = (existsSync(t2sMountBase)) ? 1 : 0; __policyOnce52-- > 0;) return {
-        mountRoot: path.join(t2sMountBase, 'zterm-hub'),
-        shareDirName: 'share',
-      };
     return null;
   } catch {
     return null;
