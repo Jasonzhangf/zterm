@@ -115,6 +115,23 @@ describe('shared buffer frame assembly public contract', () => {
     expect(complete.payload.lines.every((line) => 't' in line && !('cells' in line))).toBe(true);
   });
 
+  it('does not serialize wire line cells for non-duplicate frame chunks', () => {
+    const explosive = chunk({ frameChunkIndex: 0, startIndex: 100, endIndex: 102 });
+    const withExplosiveCells = {
+      ...explosive,
+      lines: explosive.lines.map((line) => ({
+        index: line.index,
+        cells: [{
+          toJSON() {
+            throw new Error('frame assembly must not serialize wire cells for new chunks');
+          },
+        }],
+      })),
+    } as unknown as TerminalBufferPayload;
+    const pending = assembleBufferSyncFrameChunk(null, withExplosiveCells, 1000);
+    expect(pending.kind).toBe('pending');
+  });
+
   it('does not let stale or conflicting frames replace published truth', () => {
     const pending = assembleBufferSyncFrameChunk(
       null,
