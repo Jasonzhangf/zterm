@@ -134,7 +134,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=${VAR_DIR} ${ETC_DIR} ${OPT_DIR}/logs
+ReadWritePaths=${VAR_DIR} ${ETC_DIR} ${OPT_DIR}/logs ${OPT_DIR}/tmp
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=casdoor
@@ -187,7 +187,7 @@ fi
 
 log "Ensuring directories exist"
 install -d -m 700 -o "$SERVICE_USER" -g "$SERVICE_USER" "$OPT_DIR" "$ETC_DIR" "$VAR_DIR"
-install -d -m 755 -o "$SERVICE_USER" -g "$SERVICE_USER" "$OPT_DIR/conf" "$OPT_DIR/logs"
+install -d -m 755 -o "$SERVICE_USER" -g "$SERVICE_USER" "$OPT_DIR/conf" "$OPT_DIR/logs" "$OPT_DIR/tmp"
 
 TMP_DIR="$(mktemp -d /tmp/casdoor-install.XXXXXX)"
 TARBALL_PATH="$CASDOOR_TARBALL"

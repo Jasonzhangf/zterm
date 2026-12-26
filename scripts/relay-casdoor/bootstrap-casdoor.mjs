@@ -75,10 +75,12 @@ const config = {
   jasonEmail: readEnv('ZTERM_JASON_EMAIL', '2094423@qq.com'),
   jasonPassword: readEnv('ZTERM_JASON_PASSWORD'),
   forceJasonPassword: readEnv('ZTERM_JASON_FORCE_PASSWORD') === 'true',
+  newAdminPassword: readEnv('CASDOOR_NEW_ADMIN_PASSWORD'),
 };
 
 const REDIRECT_URIS = [
   'https://relay.codewhisper.cc/relay/console',
+  'https://relay.codewhisper.cc:18443/relay/console',
   'https://claw.codewhisper.cc:18443/relay/console',
   'http://127.0.0.1:19090/relay/console',
 ];
@@ -223,6 +225,7 @@ function redactedSummary(actions) {
       passwordAction: actions.passwordAction,
       action: actions.adminUser,
     },
+    builtInAdminPasswordRotated: actions.builtInAdminPasswordRotated,
   };
 }
 
@@ -294,6 +297,7 @@ async function main() {
           webhook: 'dry-run',
           adminUser: 'dry-run',
           passwordAction: config.forceJasonPassword ? 'would-update' : 'set-on-create-or-preserve',
+          builtInAdminPasswordRotated: Boolean(config.newAdminPassword),
         }),
         null,
         2,
@@ -363,6 +367,34 @@ async function main() {
     cookie,
   });
 
+  let builtInAdminPasswordRotated = false;
+  if (config.newAdminPassword && config.newAdminPassword !== config.adminPassword) {
+    const form = new URLSearchParams({
+      userOwner: config.adminOrg,
+      userName: config.adminUser,
+      oldPassword: config.adminPassword,
+      newPassword: config.newAdminPassword,
+    });
+    const resp = await fetch(`${config.endpoint}/api/set-password`, {
+      method: 'POST',
+      headers: {
+        Cookie: cookie,
+        Accept: 'application/json',
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: form.toString(),
+    });
+    const text = await resp.text();
+    let json = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      throw new Error(`Casdoor /api/set-password returned non-JSON HTTP ${resp.status}`);
+    }
+    assertCasdoorOk('rotate built-in admin password', { response: resp, json });
+    builtInAdminPasswordRotated = true;
+  }
+
   process.stdout.write(
     `${JSON.stringify(
       redactedSummary({
@@ -371,6 +403,7 @@ async function main() {
         webhook: webhookAction,
         adminUser: adminUserAction,
         passwordAction,
+        builtInAdminPasswordRotated,
       }),
       null,
       2,

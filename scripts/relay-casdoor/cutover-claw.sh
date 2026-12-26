@@ -85,6 +85,11 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Ensure Node v22.22.0 is preferred when available for node:sqlite.
+if [[ -d /root/.nvm/versions/node/v22.22.0/bin ]]; then
+  export PATH="/root/.nvm/versions/node/v22.22.0/bin:${PATH}"
+fi
+
 PREFLIGHT_FAILED=0
 
 find_staged_tarball() {
@@ -266,19 +271,21 @@ log "Step 2/7: Stopping zterm-traversal-relay.service"
 systemctl stop zterm-traversal-relay.service
 
 log "Step 3/7: Installing staged relay package: ${RELAY_TARBALL}"
-npm install -g "$RELAY_TARBALL"
+if [[ -x /usr/bin/npm ]]; then
+  npm_config_prefix=/usr /usr/bin/npm install -g "$RELAY_TARBALL"
+else
+  npm install -g "$RELAY_TARBALL"
+fi
 
 log "Step 4/7: Migrating store.json + sidecar JSON files to SQLite (${SQLITE_PATH})"
 STORE_JSON="${RELAY_VAR_DIR}/store.json"
 if [[ -f "$STORE_JSON" ]]; then
-  if command -v migrate-store-to-sqlite >/dev/null 2>&1; then
+  if command -v zterm-relay-server >/dev/null 2>&1; then
+    zterm-relay-server migrate --store "$STORE_JSON" --sqlite "$SQLITE_PATH" --backup-dir "$BACKUP_DIR"
+  elif command -v migrate-store-to-sqlite >/dev/null 2>&1; then
     migrate-store-to-sqlite --store "$STORE_JSON" --sqlite "$SQLITE_PATH" --backup-dir "$BACKUP_DIR"
-  elif command -v zterm-relay-server >/dev/null 2>&1 && zterm-relay-server --help 2>&1 | grep -q 'migrate-store-to-sqlite'; then
-    zterm-relay-server migrate-store-to-sqlite --store "$STORE_JSON" --sqlite "$SQLITE_PATH" --backup-dir "$BACKUP_DIR"
-  elif [[ -f "${STAGING_DIR}/migrate-store-to-sqlite.mjs" ]]; then
-    node "${STAGING_DIR}/migrate-store-to-sqlite.mjs" --store "$STORE_JSON" --sqlite "$SQLITE_PATH" --backup-dir "$BACKUP_DIR"
   else
-    die "migrate-store-to-sqlite CLI not found; restore from ${BACKUP_DIR} before restarting"
+    die "zterm-relay-server migrate entrypoint not found; restore from ${BACKUP_DIR} before restarting"
   fi
   chmod 600 "$SQLITE_PATH" || true
 else
@@ -304,7 +311,11 @@ if [[ -f "$TURNSERVER_CONF" ]]; then
     printf 'use-auth-secret\n'
     printf 'static-auth-secret=%s\n' "$TURN_SECRET"
   } >> "$TURN_TMP"
-  install -m 600 -o root -g root "$TURN_TMP" "$TURNSERVER_CONF"
+  if getent group turnserver >/dev/null 2>&1; then
+    install -m 640 -o root -g turnserver "$TURN_TMP" "$TURNSERVER_CONF"
+  else
+    install -m 600 -o root -g root "$TURN_TMP" "$TURNSERVER_CONF"
+  fi
 else
   warn "${TURNSERVER_CONF} not found; skipping coturn config update"
 fi
