@@ -79,11 +79,11 @@ public class AndroidMediaHostEngineProtocolTest {
 
     @Test
     public void resolveEffectiveBitrateBudget_capsRelayAndDirectAppropriately() {
-        assertEquals(2_800_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(10_000_000, true));
-        assertEquals(2_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(0, true));
+        assertEquals(3_500_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(10_000_000, true));
+        assertEquals(2_500_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(0, true));
         assertEquals(350_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(100_000, true));
-        assertEquals(5_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(10_000_000, false));
-        assertEquals(3_500_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(-1, false));
+        assertEquals(10_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(12_000_000, false));
+        assertEquals(6_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(-1, false));
         assertEquals(1_200_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(1_200_000, true));
     }
 
@@ -109,19 +109,86 @@ public class AndroidMediaHostEngineProtocolTest {
     }
 
     @Test
-    public void resolvePrivilegedCaptureSize_capsShortSideTo720Aligned() {
-        int[] portrait = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(1216, 2640);
-        assertEquals(720, portrait[0]);
-        assertEquals(1552, portrait[1]);
-        assertEquals(0, portrait[0] % 16);
-        assertEquals(0, portrait[1] % 16);
+    public void resolvePrivilegedCaptureSize_selectsDirect1080pAndRelay864pAligned() {
+        int[] directPortrait = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(1216, 2640);
+        assertEquals(1072, directPortrait[0]);
+        assertEquals(2336, directPortrait[1]);
+        assertEquals(0, directPortrait[0] % 16);
+        assertEquals(0, directPortrait[1] % 16);
 
-        int[] landscape = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(2640, 1216);
-        assertEquals(1552, landscape[0]);
-        assertEquals(720, landscape[1]);
+        int[] directLandscape = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(2640, 1216, false);
+        assertEquals(2336, directLandscape[0]);
+        assertEquals(1072, directLandscape[1]);
 
-        int[] wide = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(1216, 1952);
-        assertEquals(720, wide[0]);
-        assertEquals(1152, wide[1]);
+        int[] directWide = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(1216, 1952, false);
+        assertEquals(1072, directWide[0]);
+        assertEquals(1728, directWide[1]);
+
+        int[] relayPortrait = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(1216, 2640, true);
+        assertEquals(864, relayPortrait[0]);
+        assertEquals(1872, relayPortrait[1]);
+        assertEquals(0, relayPortrait[0] % 16);
+        assertEquals(0, relayPortrait[1] % 16);
+
+        int[] relayLandscape = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(2640, 1216, true);
+        assertEquals(1872, relayLandscape[0]);
+        assertEquals(864, relayLandscape[1]);
+    }
+
+    @Test
+    public void parseDataChannelInputEnvelope_handlesWrappedBareReliableFastAndInvalid() throws Exception {
+        String wrapped = "{\"type\":\"remote-window-input\",\"control\":{\"sequence\":\"seq-7\"},"
+            + "\"payload\":{\"event\":{\"kind\":\"pointer\",\"phase\":\"down\",\"normalizedX\":0.5,\"normalizedY\":0.5}}}";
+        AndroidMediaHostEngine.ParsedDcInput rel = AndroidMediaHostEngine.parseDataChannelInputEnvelope(
+            wrapped, true, "stream-9", "android-display:0:display:0"
+        );
+        assertTrue(rel != null);
+        assertEquals("seq-7", rel.control.getString("sequence"));
+        assertEquals("reliable", rel.control.getString("lane"));
+        assertEquals("stream-9", rel.payload.getString("streamId"));
+        assertEquals("android-display:0:display:0", rel.payload.getString("targetId"));
+
+        String bare = "{\"streamId\":\"stream-2\",\"event\":{\"kind\":\"pointer\",\"phase\":\"move\"}}";
+        AndroidMediaHostEngine.ParsedDcInput fast = AndroidMediaHostEngine.parseDataChannelInputEnvelope(
+            bare, false, "fallback-s", "fallback-t"
+        );
+        assertTrue(fast != null);
+        assertEquals("continuous", fast.control.getString("lane"));
+        assertEquals("stream-2", fast.payload.getString("streamId"));
+        assertEquals("fallback-t", fast.payload.getString("targetId"));
+
+        assertTrue(AndroidMediaHostEngine.parseDataChannelInputEnvelope("not json", true) == null);
+        assertTrue(AndroidMediaHostEngine.parseDataChannelInputEnvelope("{\"payload\":{\"streamId\":\"s\"}}", true) == null);
+        assertTrue(AndroidMediaHostEngine.parseDataChannelInputEnvelope("", false) == null);
+    }
+
+    @Test
+    public void directBufferPool_reusesReleasedBuffersAndSkipsOversized() {
+        java.nio.ByteBuffer first = AndroidMediaHostEngine.acquireDirectBuffer(32 * 1024);
+        assertTrue(first.isDirect());
+        assertTrue(first.capacity() >= 64 * 1024);
+        first.put((byte) 42);
+        AndroidMediaHostEngine.releaseDirectBuffer(first);
+
+        java.nio.ByteBuffer reused = AndroidMediaHostEngine.acquireDirectBuffer(32 * 1024);
+        assertTrue(reused == first);
+        assertEquals(0, reused.position());
+
+        java.nio.ByteBuffer huge = java.nio.ByteBuffer.allocateDirect(3 * 1024 * 1024);
+        AndroidMediaHostEngine.releaseDirectBuffer(huge);
+        java.nio.ByteBuffer next = AndroidMediaHostEngine.acquireDirectBuffer(64 * 1024);
+        assertTrue(next != huge);
+        AndroidMediaHostEngine.releaseDirectBuffer(next);
+    }
+
+    @Test
+    public void describeAvcEncoderTier_followsHighMainBaselineBareLadder() {
+        assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(1).contains("High"));
+        assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(1).contains("VBR"));
+        assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(2).contains("High"));
+        assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(2).contains("CBR"));
+        assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(3).contains("Main"));
+        assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(4).contains("Baseline"));
+        assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(5).contains("bare"));
     }
 }
