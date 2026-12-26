@@ -153,10 +153,12 @@ describe('FileHubDrawer (Quick File Hub)', () => {
     expect(screen.queryByText('附言（可选）')).toBeNull();
     expect(screen.queryByTestId('android-file-hub-host-select')).toBeNull();
 
-    // Audience filter defaults to items targeting all or this device, with 1-click「全部」toggle.
+    // Defaults to full File Hub file list (both items visible), with optional「只看本机」toggle.
     await waitFor(() => {
       expect(screen.getByText('report.pdf')).toBeTruthy();
+      expect(screen.getByText('mac-only.dmg')).toBeTruthy();
     });
+    fireEvent.click(screen.getByTestId('android-file-hub-audience-toggle'));
     expect(screen.queryByText('mac-only.dmg')).toBeNull();
     fireEvent.click(screen.getByTestId('android-file-hub-audience-toggle'));
     expect(screen.getByText('mac-only.dmg')).toBeTruthy();
@@ -289,5 +291,160 @@ describe('FileHubDrawer (Quick File Hub)', () => {
     fireEvent.click(screen.getByTestId('android-file-hub-open-settings'));
     expect(onClose).toHaveBeenCalledOnce();
     expect(onOpenSettings).toHaveBeenCalledOnce();
+  });
+
+  it('sorts by time and name (asc/desc) and batch-deletes manifest and share:* items in edit mode', async () => {
+    const manifest: FileHubManifest = {
+      schemaVersion: 'zterm-file-hub/v1',
+      updatedAt: '2026-12-22T00:00:00.000Z',
+      items: [
+        {
+          itemId: 'item-old',
+          fileName: 'z-old.txt',
+          bytes: 10,
+          sha256: '1',
+          sourceDevice: 'MacStudio',
+          targetDevices: ['*'],
+          route: 't2s-shared-hub',
+          storageKind: 't2s-hub',
+          hubRelPath: 'share/z-old.txt',
+          createdAt: '2026-12-10T08:00:00.000Z',
+        },
+        {
+          itemId: 'item-new',
+          fileName: 'a-new.txt',
+          bytes: 20,
+          sha256: '2',
+          sourceDevice: 'MacStudio',
+          targetDevices: ['MacBook'],
+          route: 't2s-shared-hub',
+          storageKind: 't2s-hub',
+          hubRelPath: 'share/a-new.txt',
+          createdAt: '2026-12-22T12:00:00.000Z',
+        },
+      ],
+    };
+
+    const deleteRequests: string[] = [];
+    const listeners = new Set<(msg: Record<string, unknown>) => void>();
+    const transport: FileHubTransportPort = {
+      prepareHostSession: vi.fn(async () => 'stream-t2s'),
+      subscribeFileTransferMessages: (h) => {
+        listeners.add(h);
+        return () => listeners.delete(h);
+      },
+      sendMessage: vi.fn((_sessionId, msg) => {
+        const msgType = String(msg.type);
+        const payload = (msg.payload ?? {}) as Record<string, unknown>;
+        const reqId = String(payload.requestId ?? '');
+        if (msgType === 'file-download-request') {
+          const body = JSON.stringify(manifest);
+          queueMicrotask(() => {
+            for (const h of listeners) {
+              h({
+                type: 'file-download-chunk',
+                payload: {
+                  requestId: reqId,
+                  chunkIndex: 0,
+                  totalChunks: 1,
+                  fileName: FILE_HUB_MANIFEST_NAME,
+                  dataBase64: encodeBase64(body),
+                },
+              });
+              h({
+                type: 'file-download-complete',
+                payload: { requestId: reqId, fileName: FILE_HUB_MANIFEST_NAME, totalBytes: body.length },
+              });
+            }
+          });
+        } else if (msgType === 'file-list-request') {
+          queueMicrotask(() => {
+            for (const h of listeners) {
+              h({
+                type: 'file-list-response',
+                payload: {
+                  requestId: reqId,
+                  path: '',
+                  entries: [
+                    { name: 'b-loose.bin', type: 'file', size: 30, modified: Date.parse('2026-12-18T10:00:00.000Z') },
+                  ],
+                },
+              });
+            }
+          });
+        } else if (msgType === 'file-hub-delete-request') {
+          const itemId = String(payload.itemId ?? '');
+          deleteRequests.push(itemId);
+          queueMicrotask(() => {
+            for (const h of listeners) {
+              h({
+                type: 'file-hub-delete-response',
+                payload: { requestId: reqId, ok: true, removedId: itemId, fileName: itemId },
+              });
+            }
+          });
+        }
+        return true;
+      }),
+    };
+
+    render(
+      <FileHubDrawer
+        open
+        hosts={[makeHost('t2s', 't2s', '100.77.11.8')]}
+        transport={transport}
+        onClose={() => undefined}
+      />,
+    );
+
+    const rowTestIds = () =>
+      screen
+        .getAllByTestId(/^file-hub-item-/)
+        .map((el) => el.getAttribute('data-testid'));
+
+    await waitFor(() => {
+      expect(rowTestIds()).toHaveLength(3);
+    });
+    // Default: time desc (a-new -> b-loose -> z-old)
+    expect(rowTestIds()).toEqual([
+      'file-hub-item-item-new',
+      'file-hub-item-share:b-loose.bin',
+      'file-hub-item-item-old',
+    ]);
+
+    // Toggle direction -> time asc
+    fireEvent.click(screen.getByTestId('android-file-hub-sort-dir'));
+    expect(rowTestIds()).toEqual([
+      'file-hub-item-item-old',
+      'file-hub-item-share:b-loose.bin',
+      'file-hub-item-item-new',
+    ]);
+
+    // Sort by name asc -> a-new, b-loose, z-old
+    fireEvent.click(screen.getByTestId('android-file-hub-sort-name'));
+    expect(rowTestIds()).toEqual([
+      'file-hub-item-item-new',
+      'file-hub-item-share:b-loose.bin',
+      'file-hub-item-item-old',
+    ]);
+
+    // Sort by name desc -> z-old, b-loose, a-new
+    fireEvent.click(screen.getByTestId('android-file-hub-sort-name'));
+    expect(rowTestIds()).toEqual([
+      'file-hub-item-item-old',
+      'file-hub-item-share:b-loose.bin',
+      'file-hub-item-item-new',
+    ]);
+
+    // Edit mode: select manifest item + raw share:* item and batch delete
+    fireEvent.click(screen.getByTestId('android-file-hub-edit-btn'));
+    expect(screen.getByTestId('android-file-hub-edit-bar')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('file-hub-select-item-old'));
+    fireEvent.click(screen.getByTestId('file-hub-select-share:b-loose.bin'));
+    fireEvent.click(screen.getByTestId('android-file-hub-delete-selected'));
+
+    await waitFor(() => {
+      expect(deleteRequests).toEqual(['item-old', 'share:b-loose.bin']);
+    });
   });
 });

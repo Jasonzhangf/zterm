@@ -16,6 +16,7 @@ pub enum WsTransferOp {
     FileDownloadRequest,
     FileOpen,
     FileHubPushRemote,
+    FileHubDelete,
     Unknown,
 }
 

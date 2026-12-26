@@ -496,7 +496,7 @@ mod tests {
         assert_eq!(inspected["objects"].as_array().unwrap().len(), 21);
         assert_eq!(inspected["relations"].as_array().unwrap().len(), 16);
         assert_eq!(inspected["permissions"].as_array().unwrap().len(), 3);
-        assert_eq!(inspected["protocols"].as_array().unwrap().len(), 16);
+        assert_eq!(inspected["protocols"].as_array().unwrap().len(), 17);
         assert_eq!(inspected["graphs"].as_array().unwrap().len(), 15);
         assert!(inspected["execution"]["daemon.cli.dispatch"].is_array());
         assert!(inspected["execution"]["daemon.transfer.paste_image"].is_array());

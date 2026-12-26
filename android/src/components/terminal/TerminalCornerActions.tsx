@@ -61,7 +61,7 @@ return () => document.removeEventListener('pointerdown', dismissOutside, true);
 
   const actions: Record<Corner, MenuAction[]> = {
     'bottom-left': [
-      ...(onOpenFileHub ? [{ id: 'file-hub', label: '文件中转站', run: onOpenFileHub }] : []),
+      ...(onOpenFileHub ? [{ id: 'file-hub', label: '中转站文件列表', run: onOpenFileHub }] : []),
       ...(onOpenClipboardHub ? [{ id: 'clipboard-hub', label: '剪贴板与短语', run: onOpenClipboardHub }] : []),
       { id: 'file-browser', label: '文件浏览器', run: onOpenFileBrowser },
       ...(!toolsContent ? [{ id: 'tools', label: '文件与工具', run: onOpenTools }] : []),

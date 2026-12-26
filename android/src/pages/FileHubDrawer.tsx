@@ -8,16 +8,21 @@ import {
   isTailscaleEndpointHost,
   buildFileHubShareRelPath,
   filterFileHubItemsByAudience,
+  formatDirectDaemonHttpOrigin,
+  formatFileHubShortTime,
   mergeFileHubManifestWithShareEntries,
   mergeFileHubStorageDeviceOptions,
   pruneExpiredFileHubManifest,
   removeFileHubManifestItem,
   resolveFileHubShareDir,
+  sortFileHubItems,
   upsertFileHubManifestItem,
   type AccountFileHubConfig,
   type FileHubDirectoryEntry,
   type FileHubItem,
   type FileHubManifest,
+  type FileHubSortDirection,
+  type FileHubSortField,
   type FileHubStorageDeviceOption,
 } from '@zterm/shared';
 import { FILE_TRANSFER_WIRE_CHUNK_BYTES } from '@zterm/shared/protocol';
@@ -524,7 +529,11 @@ export function FileHubDrawer({
   const currentDeviceKeys = useMemo(() => getCurrentDeviceKeys(), []);
 
   const [items, setItems] = useState<FileHubItem[]>([]);
-  const [showAllItems, setShowAllItems] = useState(false);
+  const [showAllItems, setShowAllItems] = useState(true);
+  const [sortField, setSortField] = useState<FileHubSortField>('time');
+  const [sortDirection, setSortDirection] = useState<FileHubSortDirection>('desc');
+  const [editMode, setEditMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [pendingSendFiles, setPendingSendFiles] = useState<PendingHubFile[]>([]);
   const [lastTargetId, setLastTargetId] = useState<string>(() => readLastHubTarget());
   const [loading, setLoading] = useState(false);
@@ -877,31 +886,130 @@ export function FileHubDrawer({
     }
   };
 
-  const handleRemoveItem = async (item: FileHubItem) => {
-    if (!activeHost || !transport || item.itemId.startsWith('share:')) return;
-    setBusyId(item.itemId);
+  const sendWsFileHubDelete = useCallback((
+    sessionId: string,
+    itemId: string,
+    hubRoot: string,
+    shareDirName: string,
+  ): Promise<{ ok: boolean; error?: string }> => new Promise((resolve) => {
+    if (!transport) {
+      resolve({ ok: false, error: '文件传输通道尚未就绪' });
+      return;
+    }
+    const requestId = `fhdel-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const timer = window.setTimeout(() => {
+      unsub();
+      resolve({ ok: false, error: '删除请求超时' });
+    }, 10_000);
+    const unsub = transport.subscribeFileTransferMessages((msg) => {
+      if (String(msg.type) !== 'file-hub-delete-response') return;
+      const payload = (msg.payload && typeof msg.payload === 'object' ? msg.payload : {}) as Record<string, unknown>;
+      if (String(payload.requestId ?? '') !== requestId) return;
+      window.clearTimeout(timer);
+      unsub();
+      resolve({
+        ok: payload.ok === true,
+        error: typeof payload.error === 'string' ? payload.error : undefined,
+      });
+    });
+    const sent = transport.sendMessage(sessionId, {
+      type: 'file-hub-delete-request',
+      payload: { requestId, itemId, rootDir: hubRoot, shareDirName },
+    });
+    if (!sent) {
+      window.clearTimeout(timer);
+      unsub();
+      resolve({ ok: false, error: '发送删除请求失败' });
+    }
+  }), [transport]);
+
+  const handleRemoveItems = async (targets: readonly FileHubItem[]) => {
+    if (!activeHost || targets.length === 0) return;
+    setBusyId(targets.length === 1 ? targets[0].itemId : '__batch__');
     setErrorText(null);
+    setStatusText(null);
+    let deletedCount = 0;
+    const errors: string[] = [];
+    let sessionId: string | null = null;
     try {
-      const hubRoot = item.storageRoot || activeHubRoot || resolveHubRootForHost(activeHost, activeStorageOption, hubConfig);
-      const sessionId = await transport.prepareHostSession(activeHost);
-      const bytes = await downloadHubBytesViaTransport(
-        transport,
-        sessionId,
-        `${hubRoot}/${FILE_HUB_MANIFEST_NAME}`,
-        FILE_HUB_MANIFEST_NAME,
-      );
-      const manifest = JSON.parse(new TextDecoder().decode(bytes)) as FileHubManifest;
-      const updated = removeFileHubManifestItem(manifest, item.itemId);
-      const encoded = new TextEncoder().encode(`${JSON.stringify(updated, null, 2)}\n`);
-      await uploadHubChunksViaTransport(
-        transport,
-        sessionId,
-        hubRoot,
-        FILE_HUB_MANIFEST_NAME,
-        encoded.length,
-        async (offset, length) => uint8ToBase64(encoded.subarray(offset, offset + length)),
-      );
-      setItems([...updated.items]);
+      const origin = formatDirectDaemonHttpOrigin(activeHost.bridgeHost, activeHost.bridgePort);
+      for (const item of targets) {
+        let deleted = false;
+        let lastErr = '';
+        if (origin && typeof fetch === 'function') {
+          try {
+            const headers: Record<string, string> = activeHost.authToken
+              ? { Authorization: `Bearer ${activeHost.authToken}` }
+              : {};
+            const resp = await fetch(
+              `${origin}/v1/file-hub/items/${encodeURIComponent(item.itemId)}`,
+              { method: 'DELETE', headers },
+            );
+            if (resp.ok) {
+              deleted = true;
+            } else {
+              lastErr = `HTTP ${resp.status}`;
+            }
+          } catch (err) {
+            lastErr = err instanceof Error ? err.message : String(err);
+          }
+        }
+        if (!deleted && transport) {
+          if (!sessionId) {
+            sessionId = await transport.prepareHostSession(activeHost);
+          }
+          const hubRoot = item.storageRoot || activeHubRoot || resolveHubRootForHost(activeHost, activeStorageOption, hubConfig);
+          const wsRes = await sendWsFileHubDelete(sessionId, item.itemId, hubRoot, activeShareDirName);
+          if (wsRes.ok) {
+            deleted = true;
+          } else {
+            lastErr = wsRes.error ?? lastErr;
+          }
+          if (!deleted && !item.itemId.startsWith('share:')) {
+            try {
+              const bytes = await downloadHubBytesViaTransport(
+                transport,
+                sessionId,
+                `${hubRoot}/${FILE_HUB_MANIFEST_NAME}`,
+                FILE_HUB_MANIFEST_NAME,
+              );
+              const manifest = JSON.parse(new TextDecoder().decode(bytes)) as FileHubManifest;
+              const updated = removeFileHubManifestItem(manifest, item.itemId);
+              const encoded = new TextEncoder().encode(`${JSON.stringify(updated, null, 2)}\n`);
+              await uploadHubChunksViaTransport(
+                transport,
+                sessionId,
+                hubRoot,
+                FILE_HUB_MANIFEST_NAME,
+                encoded.length,
+                async (offset, length) => uint8ToBase64(encoded.subarray(offset, offset + length)),
+              );
+              deleted = true;
+            } catch (err) {
+              lastErr = err instanceof Error ? err.message : String(err);
+            }
+          }
+        }
+        if (deleted) {
+          deletedCount += 1;
+        } else {
+          errors.push(`${item.fileName}: ${lastErr || '删除失败'}`);
+        }
+      }
+      if (deletedCount > 0) {
+        setSelectedIds((prev) => {
+          const next = new Set(prev);
+          for (const target of targets) next.delete(target.itemId);
+          return next;
+        });
+        const removedSet = new Set(targets.map((t) => t.itemId));
+        setItems((prev) => prev.filter((item) => !removedSet.has(item.itemId)));
+        setStatusText(`已删除 ${deletedCount} 个文件`);
+        void refreshList();
+      }
+      if (errors.length > 0) {
+        setErrorText(`部分删除失败：${errors.join('；')}`);
+      }
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : String(err));
     } finally {
@@ -909,13 +1017,44 @@ export function FileHubDrawer({
     }
   };
 
-  const visibleItems = useMemo(
-    () => filterFileHubItemsByAudience(
+  const handleRemoveItem = async (item: FileHubItem) => {
+    await handleRemoveItems([item]);
+  };
+
+  const handleSortFieldClick = (nextField: FileHubSortField) => {
+    if (sortField === nextField) {
+      setSortDirection((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setSortField(nextField);
+      setSortDirection(nextField === 'time' ? 'desc' : 'asc');
+    }
+  };
+
+  const visibleItems = useMemo(() => {
+    const filtered = filterFileHubItemsByAudience(
       items.map((item) => ({ ...item, targets: item.targetDevices })),
       currentDeviceKeys,
       showAllItems,
-    ),
-    [items, currentDeviceKeys, showAllItems],
+    );
+    return sortFileHubItems(filtered, sortField, sortDirection);
+  }, [items, currentDeviceKeys, showAllItems, sortField, sortDirection]);
+
+  const toggleSelectItem = (itemId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(itemId)) {
+        next.delete(itemId);
+      } else {
+        next.add(itemId);
+      }
+      return next;
+    });
+  };
+
+  const allVisibleSelected = visibleItems.length > 0 && visibleItems.every((item) => selectedIds.has(item.itemId));
+  const selectedVisibleItems = useMemo(
+    () => visibleItems.filter((item) => selectedIds.has(item.itemId)),
+    [visibleItems, selectedIds],
   );
 
   if (!open) return null;
@@ -1046,7 +1185,7 @@ export function FileHubDrawer({
                 onClose();
                 onOpenSettings?.();
               }}
-              style={{ minHeight: 32, padding: '0 12px', borderRadius: 8, fontSize: 12 }}
+              style={{ minHeight: 32, padding: '0 12px', borderRadius: 8, fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
             >
               去设置
             </AmbientButton>
@@ -1108,19 +1247,115 @@ export function FileHubDrawer({
           </div>
         ) : null}
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 2px' }}>
-          <span style={{ fontSize: 12, opacity: 0.72 }}>
-            {showAllItems ? `全部文件 (${visibleItems.length})` : `给本机的文件 (${visibleItems.length})`}
-          </span>
-          <AmbientButton
-            type="button"
-            variant={showAllItems ? 'accent' : 'option'}
-            data-testid="android-file-hub-audience-toggle"
-            onClick={() => setShowAllItems((prev) => !prev)}
-            style={{ minHeight: 26, padding: '0 10px', borderRadius: 999, fontSize: 11 }}
-          >
-            {showAllItems ? '只看给我' : '全部'}
-          </AmbientButton>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '0 2px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 12, opacity: 0.78 }}>
+              {showAllItems ? `中转站文件 (${visibleItems.length})` : `给本机的文件 (${visibleItems.length}/${items.length})`}
+            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+              <AmbientButton
+                type="button"
+                variant={sortField === 'time' ? 'accent' : 'option'}
+                data-testid="android-file-hub-sort-time"
+                onClick={() => handleSortFieldClick('time')}
+                style={{ minHeight: 26, padding: '0 8px', borderRadius: 999, fontSize: 11, whiteSpace: 'nowrap', flexShrink: 0 }}
+              >
+                按时间
+              </AmbientButton>
+              <AmbientButton
+                type="button"
+                variant={sortField === 'name' ? 'accent' : 'option'}
+                data-testid="android-file-hub-sort-name"
+                onClick={() => handleSortFieldClick('name')}
+                style={{ minHeight: 26, padding: '0 8px', borderRadius: 999, fontSize: 11, whiteSpace: 'nowrap', flexShrink: 0 }}
+              >
+                按名称
+              </AmbientButton>
+              <AmbientButton
+                type="button"
+                variant="option"
+                data-testid="android-file-hub-sort-dir"
+                onClick={() => setSortDirection((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
+                style={{ minHeight: 26, padding: '0 8px', borderRadius: 999, fontSize: 11, whiteSpace: 'nowrap', flexShrink: 0 }}
+              >
+                {sortDirection === 'desc' ? '↓ 倒序' : '↑ 正序'}
+              </AmbientButton>
+              <AmbientButton
+                type="button"
+                variant={showAllItems ? 'option' : 'accent'}
+                data-testid="android-file-hub-audience-toggle"
+                onClick={() => setShowAllItems((prev) => !prev)}
+                style={{ minHeight: 26, padding: '0 8px', borderRadius: 999, fontSize: 11, whiteSpace: 'nowrap', flexShrink: 0 }}
+              >
+                {showAllItems ? '只看本机' : '全部'}
+              </AmbientButton>
+              <AmbientButton
+                type="button"
+                variant={editMode ? 'accent' : 'option'}
+                data-testid="android-file-hub-edit-btn"
+                onClick={() => {
+                  setEditMode((prev) => {
+                    if (prev) setSelectedIds(new Set());
+                    return !prev;
+                  });
+                }}
+                style={{ minHeight: 26, padding: '0 9px', borderRadius: 999, fontSize: 11, whiteSpace: 'nowrap', flexShrink: 0 }}
+              >
+                {editMode ? '完成' : '编辑'}
+              </AmbientButton>
+            </div>
+          </div>
+
+          {editMode ? (
+            <div
+              data-testid="android-file-hub-edit-bar"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                padding: '6px 10px',
+                borderRadius: 10,
+                background: 'rgba(239,68,68,0.1)',
+                border: '1px solid rgba(239,68,68,0.32)',
+              }}
+            >
+              <AmbientButton
+                type="button"
+                variant="option"
+                data-testid="android-file-hub-select-all"
+                onClick={() => {
+                  if (allVisibleSelected) {
+                    setSelectedIds(new Set());
+                  } else {
+                    setSelectedIds(new Set(visibleItems.map((item) => item.itemId)));
+                  }
+                }}
+                style={{ minHeight: 28, padding: '0 10px', borderRadius: 8, fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
+              >
+                {allVisibleSelected ? '取消全选' : '全选'}
+              </AmbientButton>
+              <AmbientButton
+                type="button"
+                variant="accent"
+                data-testid="android-file-hub-delete-selected"
+                disabled={selectedVisibleItems.length === 0 || busyId !== null}
+                onClick={() => void handleRemoveItems(selectedVisibleItems)}
+                style={{
+                  minHeight: 28,
+                  padding: '0 12px',
+                  borderRadius: 8,
+                  fontSize: 12,
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                  background: selectedVisibleItems.length > 0 ? '#dc2626' : undefined,
+                  borderColor: selectedVisibleItems.length > 0 ? '#ef4444' : undefined,
+                }}
+              >
+                {busyId === '__batch__' ? '删除中...' : `删除所选 (${selectedVisibleItems.length})`}
+              </AmbientButton>
+            </div>
+          ) : null}
         </div>
 
         <div style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 8, minHeight: 120 }}>
@@ -1129,63 +1364,87 @@ export function FileHubDrawer({
               {loading ? '正在读取中转站...' : '暂无文件'}
             </div>
           ) : (
-            visibleItems.map((item) => (
-              <div
-                key={item.itemId}
-                data-testid={`file-hub-item-${item.itemId}`}
-                onClick={() => { if (busyId !== item.itemId) void handlePullAndInvoke(item, 'open'); }}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                  padding: '10px 12px',
-                  borderRadius: 12,
-                  background: 'rgba(255,255,255,0.05)',
-                  border: '1px solid rgba(255,255,255,0.1)',
-                  cursor: busyId === item.itemId ? 'wait' : 'pointer',
-                }}
-              >
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {item.fileName}
+            visibleItems.map((item) => {
+              const selected = selectedIds.has(item.itemId);
+              const shortTime = formatFileHubShortTime(item.createdAt);
+              const targetLabel = item.targetDevices.length === 0 || item.targetDevices.includes('*') || item.targetDevices.includes('all')
+                ? '全部'
+                : item.targetDevices.join(',');
+              return (
+                <div
+                  key={item.itemId}
+                  data-testid={`file-hub-item-${item.itemId}`}
+                  onClick={() => {
+                    if (editMode) {
+                      toggleSelectItem(item.itemId);
+                      return;
+                    }
+                    if (busyId !== item.itemId) void handlePullAndInvoke(item, 'open');
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    padding: '10px 12px',
+                    borderRadius: 12,
+                    background: selected ? 'rgba(239,68,68,0.12)' : 'rgba(255,255,255,0.05)',
+                    border: selected ? '1px solid rgba(239,68,68,0.5)' : '1px solid rgba(255,255,255,0.1)',
+                    cursor: busyId === item.itemId ? 'wait' : 'pointer',
+                  }}
+                >
+                  {editMode ? (
+                    <input
+                      type="checkbox"
+                      checked={selected}
+                      data-testid={`file-hub-select-${item.itemId}`}
+                      aria-label={`选择 ${item.fileName}`}
+                      onChange={() => toggleSelectItem(item.itemId)}
+                      onClick={(e) => e.stopPropagation()}
+                      style={{ width: 18, height: 18, flexShrink: 0, cursor: 'pointer' }}
+                    />
+                  ) : null}
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {item.fileName}
+                    </div>
+                    <div style={{ fontSize: 11, opacity: 0.68, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {`${formatHubBytes(item.bytes)} · ${item.sourceDevice}${shortTime ? ` · ${shortTime}` : ''} · → ${targetLabel}`}
+                    </div>
                   </div>
-                  <div style={{ fontSize: 11, opacity: 0.68 }}>
-                    {`${formatHubBytes(item.bytes)} · ${item.sourceDevice}`}
-                  </div>
-                </div>
-                <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                  <AmbientButton
-                    type="button"
-                    variant="option"
-                    data-testid={`file-hub-share-${item.itemId}`}
-                    disabled={busyId === item.itemId}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void handlePullAndInvoke(item, 'share');
-                    }}
-                    style={{ padding: '5px 9px', borderRadius: 8, fontSize: 12, minHeight: 28 }}
-                  >
-                    分享
-                  </AmbientButton>
-                  {!item.itemId.startsWith('share:') ? (
+                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                    {!editMode ? (
+                      <AmbientButton
+                        type="button"
+                        variant="option"
+                        data-testid={`file-hub-share-${item.itemId}`}
+                        disabled={busyId === item.itemId}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handlePullAndInvoke(item, 'share');
+                        }}
+                        style={{ padding: '5px 9px', borderRadius: 8, fontSize: 12, minHeight: 28, whiteSpace: 'nowrap' }}
+                      >
+                        分享
+                      </AmbientButton>
+                    ) : null}
                     <AmbientButton
                       type="button"
                       variant="option"
                       data-testid={`file-hub-delete-${item.itemId}`}
-                      disabled={busyId === item.itemId}
+                      disabled={busyId === item.itemId || busyId === '__batch__'}
                       onClick={(e) => {
                         e.stopPropagation();
                         void handleRemoveItem(item);
                       }}
-                      style={{ padding: '5px 8px', borderRadius: 8, fontSize: 12, minHeight: 28 }}
+                      style={{ padding: '5px 8px', borderRadius: 8, fontSize: 12, minHeight: 28, whiteSpace: 'nowrap' }}
                     >
-                      删
+                      删除
                     </AmbientButton>
-                  ) : null}
+                  </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       </div>

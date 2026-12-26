@@ -389,11 +389,14 @@ describe('UnifiedTransferHubDrawer', () => {
 
     render(<UnifiedTransferHubDrawer open requestedTab={{ tab: 'file', seq: 1 }} onClose={vi.fn()} />);
 
+    // Defaults to showing all File Hub items; toggle filters to current device.
     await waitFor(() => {
       expect(screen.getByText('mac-doc.pdf')).toBeTruthy();
-      expect(screen.queryByText('phone-only.apk')).toBeNull();
+      expect(screen.getByText('phone-only.apk')).toBeTruthy();
     });
 
+    fireEvent.click(screen.getByTestId('unified-transfer-hub-audience-toggle'));
+    expect(screen.queryByText('phone-only.apk')).toBeNull();
     fireEvent.click(screen.getByTestId('unified-transfer-hub-audience-toggle'));
     expect(screen.getByText('phone-only.apk')).toBeTruthy();
 
@@ -401,6 +404,99 @@ describe('UnifiedTransferHubDrawer', () => {
     await waitFor(() => {
       expect(getMock).toHaveBeenCalledWith({ itemId: 'item-mac' });
       expect(openPathMock).toHaveBeenCalledWith('/Users/jason/Downloads/zterm/mac-doc.pdf');
+    });
+  });
+
+  it('sorts file hub list by time and name (asc/desc) and batch-deletes in edit mode', async () => {
+    const fileListMock = vi.fn().mockResolvedValue({
+      ok: true,
+      manifest: {
+        schemaVersion: 'zterm-file-hub/v1',
+        updatedAt: '2026-12-25T00:00:00.000Z',
+        items: [
+          {
+            itemId: 'item-old',
+            fileName: 'z-old.txt',
+            bytes: 10,
+            sha256: '1',
+            sourceDevice: 'coder2',
+            targetDevices: ['*'],
+            route: 't2s-shared-hub',
+            storageKind: 't2s-hub',
+            hubRelPath: 'share/z-old.txt',
+            createdAt: '2026-12-10T08:00:00.000Z',
+          },
+          {
+            itemId: 'item-new',
+            fileName: 'a-new.txt',
+            bytes: 20,
+            sha256: '2',
+            sourceDevice: 'coder2',
+            targetDevices: ['pixel-9'],
+            route: 't2s-shared-hub',
+            storageKind: 't2s-hub',
+            hubRelPath: 'share/a-new.txt',
+            createdAt: '2026-12-22T12:00:00.000Z',
+          },
+        ],
+      },
+    });
+    const rmMock = vi.fn().mockResolvedValue({ ok: true });
+
+    Object.defineProperty(window, 'ztermMac', {
+      configurable: true,
+      writable: true,
+      value: {
+        platform: 'mac',
+        fileHub: {
+          list: fileListMock,
+          rm: rmMock,
+          selectFiles: vi.fn().mockResolvedValue({ ok: false, canceled: true, paths: [] }),
+        },
+      },
+    });
+
+    render(<UnifiedTransferHubDrawer open requestedTab={{ tab: 'file', seq: 1 }} onClose={vi.fn()} />);
+
+    const rowTestIds = () =>
+      screen
+        .getAllByTestId(/^unified-transfer-hub-item-/)
+        .map((el) => el.getAttribute('data-testid'));
+
+    await waitFor(() => {
+      expect(rowTestIds()).toHaveLength(2);
+    });
+    expect(rowTestIds()).toEqual([
+      'unified-transfer-hub-item-item-new',
+      'unified-transfer-hub-item-item-old',
+    ]);
+
+    fireEvent.click(screen.getByTestId('unified-transfer-hub-sort-dir'));
+    expect(rowTestIds()).toEqual([
+      'unified-transfer-hub-item-item-old',
+      'unified-transfer-hub-item-item-new',
+    ]);
+
+    fireEvent.click(screen.getByTestId('unified-transfer-hub-sort-name'));
+    expect(rowTestIds()).toEqual([
+      'unified-transfer-hub-item-item-new',
+      'unified-transfer-hub-item-item-old',
+    ]);
+
+    fireEvent.click(screen.getByTestId('unified-transfer-hub-sort-name'));
+    expect(rowTestIds()).toEqual([
+      'unified-transfer-hub-item-item-old',
+      'unified-transfer-hub-item-item-new',
+    ]);
+
+    fireEvent.click(screen.getByTestId('unified-transfer-hub-edit-btn'));
+    expect(screen.getByTestId('unified-transfer-hub-edit-bar')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('unified-transfer-hub-select-all'));
+    fireEvent.click(screen.getByTestId('unified-transfer-hub-delete-selected'));
+
+    await waitFor(() => {
+      expect(rmMock).toHaveBeenCalledWith({ itemId: 'item-old' });
+      expect(rmMock).toHaveBeenCalledWith({ itemId: 'item-new' });
     });
   });
 });

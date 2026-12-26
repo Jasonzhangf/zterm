@@ -79,6 +79,7 @@ if (
   message.type !== 'remote-screenshot-status'
   && message.type !== 'file-open-response'
   && message.type !== 'file-hub-push-remote-response'
+  && message.type !== 'file-hub-delete-response'
 ) {
   const application = runtime.applyMessage(message).then(() => {
     for (const listener of Array.from(stateListeners)) listener();
