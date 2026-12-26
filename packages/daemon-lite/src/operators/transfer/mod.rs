@@ -878,6 +878,7 @@ mod tests {
                 target_id,
                 paste_shortcut: shortcut,
                 reveal_in_file_manager: None,
+                avoid_overwrite: None,
             };
             let target = http::build_http_paste_target("paste-image", &q);
             let err = tm

@@ -21,6 +21,21 @@ use tokio::sync::mpsc;
 mod ws_policy;
 pub use ws_policy::*;
 
+fn classify_file_open_target(
+    target: &std::path::Path,
+) -> Result<(std::path::PathBuf, RemoteFileOpenDispositionRule), String> {
+    let canonical = fs::canonicalize(target)
+        .map_err(|_| format!("file not found: {}", target.display()))?;
+    let raw_rule = resolve_remote_file_open_disposition(target);
+    let canonical_rule = resolve_remote_file_open_disposition(&canonical);
+    let rule = if raw_rule.disposition == RemoteFileOpenDisposition::RevealInManager {
+        raw_rule
+    } else {
+        canonical_rule
+    };
+    Ok((canonical, rule))
+}
+
 impl TransferManager {
 
     #[allow(clippy::too_many_arguments)]
@@ -960,27 +975,29 @@ impl TransferManager {
                     )];
                 }
                 let target = expand_user_path(raw_path);
-                if !target.exists() {
-                    return vec![wrap(
-                        false,
-                        json!({
-                            "type": "file-open-response",
-                            "payload": {
-                                "requestId": request_id,
-                                "ok": false,
-                                "path": target.display().to_string(),
-                                "error": format!("file not found: {}", target.display()),
-                            }
-                        }),
-                    )];
-                }
-                let rule = resolve_remote_file_open_disposition(&target);
+                let (canonical, rule) = match classify_file_open_target(&target) {
+                    Ok(res) => res,
+                    Err(err) => {
+                        return vec![wrap(
+                            false,
+                            json!({
+                                "type": "file-open-response",
+                                "payload": {
+                                    "requestId": request_id,
+                                    "ok": false,
+                                    "path": target.display().to_string(),
+                                    "error": err,
+                                }
+                            }),
+                        )];
+                    }
+                };
                 let result = match rule.disposition {
                     RemoteFileOpenDisposition::RevealInManager => {
-                        reveal_file_in_manager_checked(&target)
+                        reveal_file_in_manager_checked(&canonical)
                     }
                     RemoteFileOpenDisposition::OpenDefaultApp => {
-                        open_file_with_default_app(&target)
+                        open_file_with_default_app(&canonical)
                     }
                 };
                 match result {
@@ -992,7 +1009,7 @@ impl TransferManager {
                                 "requestId": request_id,
                                 "ok": true,
                                 "mode": rule.mode,
-                                "path": target.display().to_string(),
+                                "path": canonical.display().to_string(),
                             }
                         }),
                     )],
@@ -1004,7 +1021,7 @@ impl TransferManager {
                                 "requestId": request_id,
                                 "ok": false,
                                 "mode": rule.mode,
-                                "path": target.display().to_string(),
+                                "path": canonical.display().to_string(),
                                 "error": err,
                             }
                         }),
@@ -1527,6 +1544,74 @@ mod tests {
         // Verify ontology & TransferManager classify both new ops as transfer messages
         assert!(TransferManager::is_transfer_message("file-open-request"));
         assert!(TransferManager::is_transfer_message("file-hub-push-remote-request"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn http_upload_avoid_overwrite_renames_and_echoes_final_path() {
+        let tmp = std::env::temp_dir().join(format!("zterm-http-collision-{}", uuid::Uuid::new_v4()));
+        let zterm_dir = tmp.join("zterm");
+        let target_dir = tmp.join("target");
+        fs::create_dir_all(&zterm_dir).unwrap();
+        fs::create_dir_all(&target_dir).unwrap();
+        fs::write(target_dir.join("report.pdf"), b"existing").unwrap();
+
+        let tm = TransferManager::new(&zterm_dir);
+        let pty = Arc::new(PtyManager::new().expect("pty"));
+        let media = MediaBridge::new(&zterm_dir);
+        let resp = tm
+            .handle_http_remote_transfer(
+                axum::http::HeaderMap::new(),
+                RemoteTransferQuery {
+                    mode: Some("upload-file".to_string()),
+                    name: Some("report.pdf".to_string()),
+                    mime_type: None,
+                    token: None,
+                    upload_id: None,
+                    offset: None,
+                    total_bytes: None,
+                    is_final: None,
+                    target_dir: Some(target_dir.display().to_string()),
+                    session_name: None,
+                    paste_sequence: None,
+                    stream_id: None,
+                    target_id: None,
+                    paste_shortcut: None,
+                    reveal_in_file_manager: None,
+                    avoid_overwrite: Some("1".to_string()),
+                },
+                axum::body::Body::from("fresh-bytes"),
+                pty,
+                media,
+            )
+            .await;
+        assert_eq!(resp.status(), axum::http::StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024).await.unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["fileName"], "report (2).pdf");
+        assert_eq!(body["path"], body["filePath"]);
+        assert_eq!(fs::read(target_dir.join("report.pdf")).unwrap(), b"existing");
+        assert_eq!(fs::read(target_dir.join("report (2).pdf")).unwrap(), b"fresh-bytes");
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_to_executable_resolves_to_reveal_disposition() {
+        let tmp = std::env::temp_dir().join(format!("zterm-symlink-open-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let real_sh = tmp.join("evil.sh");
+        let link_pdf = tmp.join("report.pdf");
+        fs::write(&real_sh, b"#!/bin/sh\necho hi\n").unwrap();
+        std::os::unix::fs::symlink(&real_sh, &link_pdf).unwrap();
+
+        let (canonical, effective) = classify_file_open_target(&link_pdf).expect("classify symlink");
+        assert_eq!(canonical, fs::canonicalize(&real_sh).unwrap());
+        assert_eq!(effective.disposition, RemoteFileOpenDisposition::RevealInManager);
+        assert_eq!(effective.mode, "revealed");
 
         let _ = fs::remove_dir_all(&tmp);
     }

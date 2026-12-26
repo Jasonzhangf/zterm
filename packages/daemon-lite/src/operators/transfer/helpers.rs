@@ -378,8 +378,8 @@ pub(super) fn open_file_with_default_app(path: &Path) -> Result<(), String> {
     {
         use std::os::windows::process::CommandExt as _;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        Command::new("cmd")
-            .args(["/C", "start", ""])
+        Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler"])
             .arg(path)
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
@@ -531,6 +531,8 @@ pub struct RemoteTransferQuery {
     pub paste_shortcut: Option<String>,
     #[serde(rename = "revealInFileManager")]
     pub reveal_in_file_manager: Option<String>,
+    #[serde(rename = "avoidOverwrite")]
+    pub avoid_overwrite: Option<String>,
 }
 
 #[derive(Deserialize)]
