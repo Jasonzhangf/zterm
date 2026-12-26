@@ -58,6 +58,15 @@ jobs:
       - name: Repo layout gate
         run: pnpm run test:repo-layout
 
+      - &cache-table-engine
+        name: Cache appsdk-table-engine binary
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/appsdk-table-engine
+            ~/.cargo/bin/.appsdk-table-engine.rev
+          key: appsdk-table-engine-${{ runner.os }}-${{ hashFiles('rust/crates/zterm-core/Cargo.toml') }}
+
       - &install-table-engine
         name: Install AppSDK gate engine from the shared core revision
         run: bash scripts/setup/install-table-engine.sh
@@ -470,11 +479,7 @@ jobs:
       - name: Run empirical verification static gate
         run: pnpm run test:empirical-verification
 
-      - name: Link AppSDK / DAGPipe SDK for daemon-lite
-        run: |
-          git clone https://github.com/Jasonzhangf/appsdk.git "$RUNNER_TEMP/appsdk"
-          git -C "$RUNNER_TEMP/appsdk" checkout 5fbcede8f4499fc5942e17e3045a2f1a61b88032
-          DAGPIPE_SDK_PATH="$RUNNER_TEMP/appsdk/dagpipe" bash android/scripts/ensure-dagpipe-sdk.sh
+      - uses: ./.github/actions/dagpipe-sdk
 
       - name: Run isolated daemon/tmux empirical smoke
         run: |
@@ -499,6 +504,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - *cache-table-engine
       - *install-table-engine
       - name: Evaluate module results
         shell: bash

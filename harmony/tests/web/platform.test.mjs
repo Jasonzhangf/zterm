@@ -21,7 +21,7 @@ test('production Harmony assets use AppScope identity and exclude APK update flo
   assert(text.includes(String(expectedVersionCode)), 'Android versionCode missing from Settings production assets');
   assert(text.includes('HarmonyOS 版本'), 'Harmony identity UI missing');
   assert(text.includes('鸿蒙版暂不提供应用内升级'), 'Explicit unsupported upgrade UI missing');
-  for (const forbidden of ['更新清单地址', '启动时自动检查更新', 'downloadAndInstall', 'backupCurrentApk', 'startBackgroundDownload', 'installDownloadedApk', 'rollbackToBackup']) {
+  for (const forbidden of ['更新清单地址', '启动时自动检查更新', 'AppUpdatePlugin', 'canRequestPackageInstalls', 'openInstallPermissionSettings', 'backupCurrentApk', 'startBackgroundDownload', 'installDownloadedApk', 'rollbackToBackup']) {
     assert(!text.includes(forbidden), `Android update flow retained: ${forbidden}`);
   }
 });

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { FILE_HUB_MANIFEST_NAME, type FileHubManifest } from '@zterm/shared';
 import { FileHubDrawer, type FileHubTransportPort } from './FileHubDrawer';
@@ -30,8 +30,13 @@ function encodeBase64(text: string): string {
 }
 
 describe('FileHubDrawer (Quick File Hub)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline in test')));
+  });
+
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     window.localStorage.clear();
     delete (window as Window & { ZTermHarmonyFileBridge?: unknown }).ZTermHarmonyFileBridge;
   });

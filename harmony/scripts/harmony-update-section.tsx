@@ -87,7 +87,7 @@ export function AppUpdateSection(props: SettingsUpdateUiProps) {
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
             <AmbientButton
               onClick={() => {
-                if (actionKind === 'download' || actionKind === 'install') {
+                if (actionKind === 'downloadAndInstall') {
                   props.onInstallUpdate();
                 } else {
                   props.onCheckForUpdate();

@@ -7,7 +7,6 @@
 use crate::operators::android_host_tier_policy::{parse_ascii_lower_enum, AndroidHostTier};
 use pipeline_runtime::operators::logic;
 use serde::{Deserialize, Serialize};
-use std::path::{Component, Path};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -255,6 +254,24 @@ pub fn decide_shell_backend(
     )
 }
 
+fn posix_path_within_prefix(path: &str, prefix: &str) -> bool {
+    let trimmed = prefix.trim();
+    let without_trailing = trimmed.trim_end_matches('/');
+    let is_root = logic::and(!trimmed.is_empty(), without_trailing.is_empty());
+    let has_exact_match = path == without_trailing;
+    let has_child_match = logic::and(
+        path.starts_with(without_trailing),
+        path.as_bytes().get(without_trailing.len()) == Some(&b'/'),
+    );
+    logic::any(&[
+        logic::and(is_root, path.starts_with('/')),
+        logic::and(
+            !without_trailing.is_empty(),
+            logic::any(&[has_exact_match, has_child_match]),
+        ),
+    ])
+}
+
 pub fn decide_file_path_scope_with_table(
     table: &AndroidShellFileScopePolicyTable,
     host_tier: AndroidHostTier,
@@ -263,24 +280,23 @@ pub fn decide_file_path_scope_with_table(
     app_sandbox_root: &str,
 ) -> ShellFileScopeDecision {
     let trimmed = requested_path.trim();
-    let path = Path::new(trimmed);
     let has_null = trimmed.contains('\0');
     let has_backslash = trimmed.contains('\\');
-    let has_parent = path.components().any(|c| c == Component::ParentDir);
+    let has_parent = trimmed.split('/').any(|seg| seg == "..");
     let path_is_traversal = logic::any(&[trimmed.is_empty(), has_null, has_backslash, has_parent]);
-    let path_is_absolute = path.is_absolute();
+    let path_is_absolute = trimmed.starts_with('/');
     let path_in_shared_storage = logic::and(
         !path_is_traversal,
         table
             .shared_storage_prefixes
             .iter()
-            .any(|prefix| path.starts_with(Path::new(prefix))),
+            .any(|prefix| posix_path_within_prefix(trimmed, prefix)),
     );
     let sandbox_trimmed = app_sandbox_root.trim();
     let path_in_app_sandbox = logic::all(&[
         !path_is_traversal,
         !sandbox_trimmed.is_empty(),
-        path.starts_with(Path::new(sandbox_trimmed)),
+        posix_path_within_prefix(trimmed, sandbox_trimmed),
     ]);
 
     table_engine::decide(
@@ -477,6 +493,42 @@ mod tests {
                 SANDBOX
             ),
             ShellFileScopeDecision::DenyScope
+        );
+        assert_eq!(
+            decide_file_path_scope(
+                AndroidHostTier::Standard,
+                false,
+                "/storage/emulated/0",
+                SANDBOX
+            ),
+            ShellFileScopeDecision::Allow
+        );
+        assert_eq!(
+            decide_file_path_scope(
+                AndroidHostTier::Standard,
+                false,
+                "/storage/emulated/0/a.txt",
+                SANDBOX
+            ),
+            ShellFileScopeDecision::Allow
+        );
+        assert_eq!(
+            decide_file_path_scope(
+                AndroidHostTier::Standard,
+                false,
+                "/sdcard/",
+                SANDBOX
+            ),
+            ShellFileScopeDecision::Allow
+        );
+        assert_eq!(
+            decide_file_path_scope(
+                AndroidHostTier::Root,
+                true,
+                "/data/adb",
+                SANDBOX
+            ),
+            ShellFileScopeDecision::Allow
         );
     }
 
