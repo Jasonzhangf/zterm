@@ -14,6 +14,8 @@ pub enum WsTransferOp {
     PasteImage,
     AttachFileStart,
     FileDownloadRequest,
+    FileOpen,
+    FileHubPushRemote,
     Unknown,
 }
 
@@ -74,6 +76,47 @@ pub struct DirEntryKindRule {
     pub is_symlink: Option<bool>,
     pub is_dir: Option<bool>,
     pub kind: &'static str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteFileOpenDisposition {
+    OpenDefaultApp,
+    RevealInManager,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct RemoteFileOpenDispositionRule {
+    pub is_executable: bool,
+    pub disposition: RemoteFileOpenDisposition,
+    pub mode: &'static str,
+}
+
+pub const REMOTE_FILE_EXECUTABLE_EXTENSIONS: &[&str] = &[
+    "sh", "command", "bash", "zsh", "csh", "fish",
+    "exe", "bat", "cmd", "com", "ps1", "vbs", "msi",
+    "dmg", "pkg", "app", "apk", "hap", "deb", "rpm",
+    "run", "appimage", "jar", "scr", "pif",
+];
+
+pub fn resolve_remote_file_open_disposition(path: &std::path::Path) -> RemoteFileOpenDispositionRule {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    let is_executable = REMOTE_FILE_EXECUTABLE_EXTENSIONS.iter().any(|e| *e == ext.as_str());
+    table_engine::decide(
+        REMOTE_FILE_OPEN_DISPOSITION_RULES,
+        table_engine::Mode::Unique,
+        |r| r.is_executable == is_executable,
+        |r| Ok(*r),
+    )
+    .map(|p| p[0])
+    .unwrap_or(RemoteFileOpenDispositionRule {
+        is_executable: false,
+        disposition: RemoteFileOpenDisposition::OpenDefaultApp,
+        mode: "opened",
+    })
 }
 
 

@@ -81,6 +81,7 @@ export interface FileUploadStartPayload {
   fileSize: number;
   chunkCount: number;
   resume?: boolean;
+  avoidOverwrite?: boolean;
   revealInFileManager?: boolean;
   pasteImage?: PasteImageUploadMetadata;
 }
@@ -114,6 +115,8 @@ export interface FileUploadProgressPayload {
 export interface FileUploadCompletePayload {
   requestId: string;
   filePath: string;
+  path?: string;
+  fileName?: string;
   bytes: number;
 }
 
@@ -199,10 +202,40 @@ export interface PasteImagePayload {
   };
 }
 
+export interface FileOpenRequestPayload {
+  requestId: string;
+  path: string;
+}
+
+export interface FileOpenResponsePayload {
+  requestId: string;
+  ok: boolean;
+  mode?: 'opened' | 'revealed';
+  path?: string;
+  error?: string;
+}
+
+export interface FileHubPushRemoteRequestPayload {
+  requestId: string;
+  path: string;
+  targets?: string[];
+  device?: string;
+  sourceDevice?: string;
+  message?: string;
+}
+
+export interface FileHubPushRemoteResponsePayload {
+  requestId: string;
+  ok: boolean;
+  item?: unknown;
+  error?: string;
+}
+
 export interface AttachFileStartPayload {
   name: string;
   mimeType: string;
   byteLength: number;
+  avoidOverwrite?: boolean;
   pasteTarget?:
     | {
         kind: 'remote-window';

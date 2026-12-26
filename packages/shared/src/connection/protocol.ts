@@ -13,6 +13,10 @@ import type {
   FileListResponsePayload,
   FileListErrorPayload,
   FileDownloadRequestPayload,
+  FileOpenRequestPayload,
+  FileOpenResponsePayload,
+  FileHubPushRemoteRequestPayload,
+  FileHubPushRemoteResponsePayload,
   FileUploadStartPayload,
   FileUploadChunkPayload,
   FileUploadEndPayload,
@@ -165,6 +169,8 @@ export type BridgeClientMessage =
   | { type: 'file-list-request'; payload: FileListRequestPayload }
   | { type: 'file-create-directory-request'; payload: FileCreateDirectoryRequestPayload }
   | { type: 'file-download-request'; payload: FileDownloadRequestPayload }
+  | { type: 'file-open-request'; payload: FileOpenRequestPayload }
+  | { type: 'file-hub-push-remote-request'; payload: FileHubPushRemoteRequestPayload }
   | { type: 'file-upload-start'; payload: FileUploadStartPayload }
   | { type: 'file-upload-chunk'; payload: FileUploadChunkPayload }
   | { type: 'file-upload-end'; payload: FileUploadEndPayload }
@@ -273,6 +279,8 @@ export type BridgeServerControlMessage =
   | { type: 'file-download-chunk'; payload: FileDownloadChunkPayload }
   | { type: 'file-download-complete'; payload: FileDownloadCompletePayload }
   | { type: 'file-download-error'; payload: FileDownloadErrorPayload }
+  | { type: 'file-open-response'; payload: FileOpenResponsePayload }
+  | { type: 'file-hub-push-remote-response'; payload: FileHubPushRemoteResponsePayload }
   | { type: 'file-list-response'; payload: FileListResponsePayload }
   | { type: 'file-list-error'; payload: FileListErrorPayload }
   | { type: 'file-upload-progress'; payload: FileUploadProgressPayload }
@@ -378,6 +386,8 @@ const TARGET_TRANSFER_PAYLOAD_VALIDATORS = {
   'file-upload-end': (_payload: Record<string, unknown>) => true,
   'file-list-request': (payload: Record<string, unknown>) => Boolean(asNonEmptyString(payload.path)),
   'file-download-request': (payload: Record<string, unknown>) => Boolean(asNonEmptyString(payload.remotePath)),
+  'file-open-request': (payload: Record<string, unknown>) => Boolean(asNonEmptyString(payload.path)),
+  'file-hub-push-remote-request': (payload: Record<string, unknown>) => Boolean(asNonEmptyString(payload.path)),
   'paste-image-from-upload': (_payload: Record<string, unknown>) => true,
 } satisfies Partial<Record<BridgeClientMessage['type'], (payload: Record<string, unknown>) => boolean>>;
 type TerminalMuxTargetTransferMessage = Extract<BridgeClientMessage, {
@@ -453,6 +463,8 @@ export type TerminalMuxTargetServerMessageType =
   | 'file-upload-progress'
   | 'file-upload-complete'
   | 'file-upload-error'
+  | 'file-open-response'
+  | 'file-hub-push-remote-response'
   | 'image-pasted';
 
 export type TerminalMuxTargetServerMessage = Extract<
@@ -518,6 +530,8 @@ export const TERMINAL_MUX_CHANNEL_CLIENT_MESSAGE_TYPES = [
   'file-list-request',
   'file-create-directory-request',
   'file-download-request',
+  'file-open-request',
+  'file-hub-push-remote-request',
   'file-upload-start',
   'file-upload-chunk',
   'file-upload-end',

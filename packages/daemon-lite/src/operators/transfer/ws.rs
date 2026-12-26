@@ -36,6 +36,11 @@ impl TransferManager {
         async_out_tx: &mpsc::Sender<OutboundFrame>,
     ) -> Vec<OutboundFrame> {
         let wrap = |msg: Value| wrap_mux_frame(channel_id, false, msg);
+        let fp_owned = file_path.display().to_string();
+        let fn_owned = file_path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let classified = super::classify_paste_target(paste_target);
         if classified.is_remote_window {
             if !classified.has_remote_window_target {
@@ -63,7 +68,7 @@ impl TransferManager {
             let media_clone = Arc::clone(media);
             let out_tx = async_out_tx.clone();
             let cid_owned = channel_id.map(str::to_string);
-            let fp_owned = file_path.display().to_string();
+            let fn_clone = fn_owned.clone();
             tokio::spawn(async move {
                 let reply = match media_clone
                     .request_paste_with_receipt(&msg, &request_id, super::REMOTE_PASTE_RECEIPT_TIMEOUT)
@@ -71,7 +76,7 @@ impl TransferManager {
                 {
                     Ok(()) => json!({
                         "type": "file-attached",
-                        "payload": { "filePath": fp_owned, "bytes": bytes_len }
+                        "payload": { "filePath": fp_owned, "path": fp_owned, "fileName": fn_clone, "name": fn_clone, "bytes": bytes_len }
                     }),
                     Err(err) => json!({
                         "type": "error",
@@ -86,7 +91,7 @@ impl TransferManager {
             reveal_file_in_manager(file_path);
             return vec![wrap(json!({
                 "type": "file-attached",
-                "payload": { "filePath": file_path.display().to_string(), "bytes": bytes_len }
+                "payload": { "filePath": fp_owned, "path": fp_owned, "fileName": fn_owned, "name": fn_owned, "bytes": bytes_len }
             }))];
         }
         if classified.has_unsupported_target_kind {
@@ -105,7 +110,7 @@ impl TransferManager {
         match pty.write_input(sess, escaped.as_bytes()) {
             Ok(()) => vec![wrap(json!({
                 "type": "file-attached",
-                "payload": { "filePath": file_path.display().to_string(), "bytes": bytes_len }
+                "payload": { "filePath": fp_owned, "path": fp_owned, "fileName": fn_owned, "name": fn_owned, "bytes": bytes_len }
             }))],
             Err(err) => vec![wrap(json!({
                 "type": "error",
@@ -378,6 +383,11 @@ impl TransferManager {
                     .get("revealInFileManager")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
+                let avoid_overwrite = payload
+                    .get("avoidOverwrite")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false)
+                    && !resume;
                 let paste_image = payload.get("pasteImage").cloned();
 
                 let _ = fs::create_dir_all(&self.partial_dir);
@@ -412,6 +422,7 @@ impl TransferManager {
                     received_chunks,
                     contiguous_acked: resumed_chunks,
                     reveal_in_file_manager,
+                    avoid_overwrite,
                     paste_image,
                 };
                 self.active_ws_uploads
@@ -536,7 +547,12 @@ impl TransferManager {
                     .and_then(|v| v.as_str())
                     .unwrap_or(&sess.file_name);
                 let mode = resolve_upload_finalize_mode(&sess.target_dir);
-                let final_path = self.resolve_final_destination(&sess.target_dir, effective_name, mode);
+                let final_path = self.resolve_final_destination_with_collision(
+                    &sess.target_dir,
+                    effective_name,
+                    mode,
+                    sess.avoid_overwrite,
+                );
                 if sess.file_size > 0 {
                     if let Ok(f) = OpenOptions::new().write(true).open(&sess.part_path) {
                         let _ = f.set_len(sess.file_size);
@@ -569,13 +585,20 @@ impl TransferManager {
                     },
                 );
 
+                let final_path_str = final_path.display().to_string();
+                let final_name = final_path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| sess.file_name.clone());
                 vec![wrap(
                     false,
                     json!({
                         "type": "file-upload-complete",
                         "payload": {
                             "requestId": request_id,
-                            "filePath": final_path.display().to_string(),
+                            "filePath": final_path_str,
+                            "path": final_path_str,
+                            "fileName": final_name,
                             "bytes": bytes,
                         }
                     }),
@@ -723,12 +746,21 @@ impl TransferManager {
                     .get("byteLength")
                     .and_then(|v| v.as_u64())
                     .unwrap_or(0) as usize;
+                let avoid_overwrite = payload
+                    .get("avoidOverwrite")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
                 let paste_target = payload.get("pasteTarget").cloned();
                 let key = format!("{}:{}", transport_id, channel_id.unwrap_or("target"));
 
                 if byte_length == 0 {
                     let mode = dispatch_plan.dest_mode;
-                    let final_path = self.resolve_final_destination("", &name, mode);
+                    let final_path = self.resolve_final_destination_with_collision(
+                        "",
+                        &name,
+                        mode,
+                        avoid_overwrite,
+                    );
                     if let Err(err) = fs::write(&final_path, &[]) {
                         return vec![wrap(
                             false,
@@ -759,6 +791,7 @@ impl TransferManager {
                         paste_target,
                         session_name: session_name.unwrap_or("").to_string(),
                         channel_id: channel_id.unwrap_or("").to_string(),
+                        avoid_overwrite,
                         buf: Vec::with_capacity(byte_length.min(4 * 1024 * 1024)),
                     },
                 );
@@ -910,6 +943,188 @@ impl TransferManager {
                 vec![]
             }
 
+            WsTransferOp::FileOpen => {
+                let request_id = payload
+                    .get("requestId")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let raw_path = payload.get("path").and_then(|v| v.as_str()).unwrap_or("").trim();
+                if raw_path.is_empty() {
+                    return vec![wrap(
+                        false,
+                        json!({
+                            "type": "file-open-response",
+                            "payload": { "requestId": request_id, "ok": false, "error": "path is required" }
+                        }),
+                    )];
+                }
+                let target = expand_user_path(raw_path);
+                if !target.exists() {
+                    return vec![wrap(
+                        false,
+                        json!({
+                            "type": "file-open-response",
+                            "payload": {
+                                "requestId": request_id,
+                                "ok": false,
+                                "path": target.display().to_string(),
+                                "error": format!("file not found: {}", target.display()),
+                            }
+                        }),
+                    )];
+                }
+                let rule = resolve_remote_file_open_disposition(&target);
+                let result = match rule.disposition {
+                    RemoteFileOpenDisposition::RevealInManager => {
+                        reveal_file_in_manager_checked(&target)
+                    }
+                    RemoteFileOpenDisposition::OpenDefaultApp => {
+                        open_file_with_default_app(&target)
+                    }
+                };
+                match result {
+                    Ok(()) => vec![wrap(
+                        false,
+                        json!({
+                            "type": "file-open-response",
+                            "payload": {
+                                "requestId": request_id,
+                                "ok": true,
+                                "mode": rule.mode,
+                                "path": target.display().to_string(),
+                            }
+                        }),
+                    )],
+                    Err(err) => vec![wrap(
+                        false,
+                        json!({
+                            "type": "file-open-response",
+                            "payload": {
+                                "requestId": request_id,
+                                "ok": false,
+                                "mode": rule.mode,
+                                "path": target.display().to_string(),
+                                "error": err,
+                            }
+                        }),
+                    )],
+                }
+            }
+
+            WsTransferOp::FileHubPushRemote => {
+                let request_id = payload
+                    .get("requestId")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let raw_path = payload.get("path").and_then(|v| v.as_str()).unwrap_or("").trim();
+                if raw_path.is_empty() {
+                    return vec![wrap(
+                        false,
+                        json!({
+                            "type": "file-hub-push-remote-response",
+                            "payload": { "requestId": request_id, "ok": false, "error": "path is required" }
+                        }),
+                    )];
+                }
+                let target = expand_user_path(raw_path);
+                let meta_ok = fs::metadata(&target).map(|m| m.is_file()).unwrap_or(false);
+                if !meta_ok {
+                    return vec![wrap(
+                        false,
+                        json!({
+                            "type": "file-hub-push-remote-response",
+                            "payload": {
+                                "requestId": request_id,
+                                "ok": false,
+                                "error": format!("file not found or not a regular file: {}", target.display()),
+                            }
+                        }),
+                    )];
+                }
+                let Some(rt) = self.public_v1.get().cloned() else {
+                    return vec![wrap(
+                        false,
+                        json!({
+                            "type": "file-hub-push-remote-response",
+                            "payload": {
+                                "requestId": request_id,
+                                "ok": false,
+                                "error": "file hub runtime unavailable",
+                            }
+                        }),
+                    )];
+                };
+                let parsed_targets: Vec<String> = payload
+                    .get("targets")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let target_devices = if parsed_targets.is_empty() {
+                    vec!["all".to_string()]
+                } else {
+                    parsed_targets
+                };
+                let device = payload
+                    .get("device")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
+                let source_device = payload
+                    .get("sourceDevice")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
+                let message = payload
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
+
+                let out_tx = async_out_tx.clone();
+                let cid_owned = channel_id.map(str::to_string);
+                tokio::spawn(async move {
+                    let req = crate::operators::file_hub::RemotePushRequest {
+                        file_path: target,
+                        target_devices,
+                        device,
+                        source_device,
+                        message,
+                    };
+                    let reply = match crate::operators::file_hub::push_local_file_to_hub(&rt, req).await {
+                        Ok(item) => json!({
+                            "type": "file-hub-push-remote-response",
+                            "payload": {
+                                "requestId": request_id,
+                                "ok": true,
+                                "item": item,
+                            }
+                        }),
+                        Err(err) => json!({
+                            "type": "file-hub-push-remote-response",
+                            "payload": {
+                                "requestId": request_id,
+                                "ok": false,
+                                "error": err,
+                            }
+                        }),
+                    };
+                    let _ = out_tx.send(wrap_mux_frame(cid_owned.as_deref(), false, reply)).await;
+                });
+                vec![]
+            }
+
             WsTransferOp::Unknown => vec![],
         }
     }
@@ -950,7 +1165,12 @@ impl TransferManager {
                 .and_then(|v| v.as_str()),
         );
         let _ = &done.mime_type;
-        let final_path = self.resolve_final_destination("", &done.name, mode);
+        let final_path = self.resolve_final_destination_with_collision(
+            "",
+            &done.name,
+            mode,
+            done.avoid_overwrite,
+        );
         let write_len = done.byte_length.min(done.buf.len());
         let cid = (!done.channel_id.is_empty()).then_some(done.channel_id.as_str());
         match fs::write(&final_path, &done.buf[..write_len]) {
@@ -1082,6 +1302,233 @@ mod tests {
         assert!(is_safe_path_segment("a..b", false));
         assert!(!is_safe_path_segment("a..b", true));
         assert!(is_safe_path_segment("ok.apk", true));
+    }
+
+    #[test]
+    fn remote_file_open_disposition_matches_all_executable_extensions() {
+        let expected = [
+            "sh", "command", "bash", "zsh", "csh", "fish",
+            "exe", "bat", "cmd", "com", "ps1", "vbs", "msi",
+            "dmg", "pkg", "app", "apk", "hap", "deb", "rpm",
+            "run", "appimage", "jar", "scr", "pif",
+        ];
+        assert_eq!(REMOTE_FILE_EXECUTABLE_EXTENSIONS, &expected);
+        for ext in expected {
+            let p_lower = std::path::PathBuf::from(format!("file.{ext}"));
+            let p_upper = std::path::PathBuf::from(format!("FILE.{}", ext.to_ascii_uppercase()));
+            assert_eq!(
+                resolve_remote_file_open_disposition(&p_lower).disposition,
+                RemoteFileOpenDisposition::RevealInManager
+            );
+            assert_eq!(resolve_remote_file_open_disposition(&p_lower).mode, "revealed");
+            assert_eq!(
+                resolve_remote_file_open_disposition(&p_upper).disposition,
+                RemoteFileOpenDisposition::RevealInManager
+            );
+        }
+        for safe in ["report.pdf", "photo.PNG", "README", ".bashrc", "archive.tar.gz"] {
+            let p = std::path::PathBuf::from(safe);
+            assert_eq!(
+                resolve_remote_file_open_disposition(&p).disposition,
+                RemoteFileOpenDisposition::OpenDefaultApp
+            );
+            assert_eq!(resolve_remote_file_open_disposition(&p).mode, "opened");
+        }
+    }
+
+    #[test]
+    fn collision_free_path_handles_case_extensionless_dot_and_compound_names() {
+        let tmp = std::env::temp_dir().join(format!("zterm-collision-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("report.pdf"), b"a").unwrap();
+        fs::write(tmp.join("report (2).pdf"), b"b").unwrap();
+        assert_eq!(
+            resolve_collision_free_path(&tmp, "report.pdf").file_name().unwrap(),
+            "report (3).pdf"
+        );
+        assert_eq!(
+            resolve_collision_free_path(&tmp, "REPORT.PDF").file_name().unwrap(),
+            "REPORT (3).PDF"
+        );
+        fs::write(tmp.join("README"), b"c").unwrap();
+        assert_eq!(
+            resolve_collision_free_path(&tmp, "README").file_name().unwrap(),
+            "README (2)"
+        );
+        fs::write(tmp.join(".env"), b"d").unwrap();
+        assert_eq!(
+            resolve_collision_free_path(&tmp, ".env").file_name().unwrap(),
+            ".env (2)"
+        );
+        fs::write(tmp.join("archive.tar.gz"), b"e").unwrap();
+        assert_eq!(
+            resolve_collision_free_path(&tmp, "archive.tar.gz").file_name().unwrap(),
+            "archive (2).tar.gz"
+        );
+        assert_eq!(
+            resolve_collision_free_path(&tmp, "fresh.txt").file_name().unwrap(),
+            "fresh.txt"
+        );
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn ws_upload_avoid_overwrite_and_file_open_and_push_remote_contracts() {
+        let tmp = std::env::temp_dir().join(format!("zterm-quick-hub-test-{}", uuid::Uuid::new_v4()));
+        let zterm_dir = tmp.join("zterm");
+        let target_dir = tmp.join("target");
+        let hub_root = tmp.join("hub");
+        fs::create_dir_all(&zterm_dir).unwrap();
+        fs::create_dir_all(&target_dir).unwrap();
+        fs::create_dir_all(&hub_root).unwrap();
+
+        let tm = TransferManager::new(&zterm_dir);
+        let pty = Arc::new(PtyManager::new().expect("pty"));
+        let media = MediaBridge::new(&zterm_dir);
+        let (tx, mut rx) = mpsc::channel::<OutboundFrame>(16);
+
+        // Pre-create report.pdf so avoidOverwrite allocates report (2).pdf
+        fs::write(target_dir.join("report.pdf"), b"existing").unwrap();
+        let _ = tm.handle_ws_transfer_message(
+            "t1",
+            Some("c1"),
+            Some("main"),
+            "file-upload-start",
+            &json!({
+                "requestId": "up-no-clobber",
+                "targetDir": target_dir.display().to_string(),
+                "fileName": "report.pdf",
+                "fileSize": 3,
+                "chunkCount": 1,
+                "avoidOverwrite": true,
+            }),
+            &pty,
+            &media,
+            &tx,
+        );
+        let _ = tm.handle_ws_transfer_message(
+            "t1",
+            Some("c1"),
+            Some("main"),
+            "file-upload-chunk",
+            &json!({
+                "requestId": "up-no-clobber",
+                "chunkIndex": 0,
+                "dataBase64": BASE64.encode(b"new"),
+            }),
+            &pty,
+            &media,
+            &tx,
+        );
+        let done = tm.handle_ws_transfer_message(
+            "t1",
+            Some("c1"),
+            Some("main"),
+            "file-upload-end",
+            &json!({ "requestId": "up-no-clobber" }),
+            &pty,
+            &media,
+            &tx,
+        );
+        let env: Value = serde_json::from_str(&done[0].text).unwrap();
+        let payload = &env["payload"]["message"]["payload"];
+        assert_eq!(env["payload"]["message"]["type"], "file-upload-complete");
+        assert_eq!(payload["fileName"], "report (2).pdf");
+        assert_eq!(payload["path"], payload["filePath"]);
+        assert_eq!(fs::read(target_dir.join("report.pdf")).unwrap(), b"existing");
+        assert_eq!(fs::read(target_dir.join("report (2).pdf")).unwrap(), b"new");
+
+        // file-open-request returns explicit error when file is missing
+        let missing = tm.handle_ws_transfer_message(
+            "t1",
+            Some("c1"),
+            Some("main"),
+            "file-open-request",
+            &json!({ "requestId": "open-miss", "path": target_dir.join("nope.pdf").display().to_string() }),
+            &pty,
+            &media,
+            &tx,
+        );
+        let open_env: Value = serde_json::from_str(&missing[0].text).unwrap();
+        assert_eq!(open_env["payload"]["message"]["type"], "file-open-response");
+        assert_eq!(open_env["payload"]["message"]["payload"]["ok"], false);
+
+        // file-hub-push-remote-request without attached runtime fails cleanly
+        let no_rt = tm.handle_ws_transfer_message(
+            "t1",
+            Some("c1"),
+            Some("main"),
+            "file-hub-push-remote-request",
+            &json!({
+                "requestId": "push-no-rt",
+                "path": target_dir.join("report.pdf").display().to_string(),
+            }),
+            &pty,
+            &media,
+            &tx,
+        );
+        let no_rt_env: Value = serde_json::from_str(&no_rt[0].text).unwrap();
+        assert_eq!(no_rt_env["payload"]["message"]["type"], "file-hub-push-remote-response");
+        assert_eq!(no_rt_env["payload"]["message"]["payload"]["ok"], false);
+
+        // Attach PublicV1Runtime configured with local mount hub and push directly
+        let cfg = crate::config::DaemonConfig {
+            zterm_dir: zterm_dir.clone(),
+            config_path: zterm_dir.join("config.json"),
+            host: "127.0.0.1".to_string(),
+            port: 0,
+            auth_token: "tok".to_string(),
+            daemon_host_id: "host-a".to_string(),
+            device_id: "dev-a".to_string(),
+            relay: None,
+            storage: None,
+        };
+        let rt = crate::operators::public_v1::PublicV1Runtime::new(&cfg, 0);
+        let hub_cfg = json!({
+            "localMountRoot": hub_root.display().to_string(),
+        });
+        assert!(crate::operators::file_hub::save_config(&rt, hub_cfg).await.is_ok());
+        tm.attach_public_v1(rt);
+
+        let immediate = tm.handle_ws_transfer_message(
+            "t1",
+            Some("c1"),
+            Some("main"),
+            "file-hub-push-remote-request",
+            &json!({
+                "requestId": "push-1",
+                "path": target_dir.join("report.pdf").display().to_string(),
+                "targets": ["mac-mini"],
+                "sourceDevice": "remote-linux-1",
+                "message": "direct push",
+            }),
+            &pty,
+            &media,
+            &tx,
+        );
+        assert!(immediate.is_empty());
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+            .await
+            .expect("timeout")
+            .expect("frame");
+        let push_env: Value = serde_json::from_str(&frame.text).unwrap();
+        assert_eq!(push_env["payload"]["message"]["type"], "file-hub-push-remote-response");
+        let push_payload = &push_env["payload"]["message"]["payload"];
+        assert_eq!(push_payload["requestId"], "push-1");
+        assert_eq!(push_payload["ok"], true);
+        let item = &push_payload["item"];
+        assert_eq!(item["fileName"], "report.pdf");
+        assert_eq!(item["sourceDevice"], "remote-linux-1");
+        assert_eq!(item["targetDevices"], json!(["mac-mini"]));
+        assert_eq!(item["message"], "direct push");
+        let rel = item["hubRelPath"].as_str().unwrap();
+        assert_eq!(fs::read(hub_root.join(rel)).unwrap(), b"existing");
+
+        // Verify ontology & TransferManager classify both new ops as transfer messages
+        assert!(TransferManager::is_transfer_message("file-open-request"));
+        assert!(TransferManager::is_transfer_message("file-hub-push-remote-request"));
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }
 

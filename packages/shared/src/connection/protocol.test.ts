@@ -665,6 +665,40 @@ describe('file transfer wire chunk contract', () => {
     expect(FILE_TRANSFER_WIRE_CHUNK_BYTES).toBe(16 * 1024);
     expect(frame.length).toBeLessThanOrEqual(FILE_TRANSFER_WIRE_FRAME_MAX_CHARS);
   });
+
+  it('registers file-open and file-hub-push-remote target and channel envelopes', () => {
+    const openReq = {
+      type: 'file-open-request',
+      payload: { requestId: 'open-1', path: '/tmp/report.pdf' },
+    } satisfies TerminalMuxTargetClientMessage;
+    const pushReq = {
+      type: 'file-hub-push-remote-request',
+      payload: { requestId: 'push-1', path: '/tmp/report.pdf', targets: ['mac-mini'], sourceDevice: 'dev-a', message: 'hi' },
+    } satisfies TerminalMuxTargetClientMessage;
+
+    expect(isTerminalMuxClientFrame(buildTerminalMuxTargetMessage(openReq))).toBe(true);
+    expect(isTerminalMuxClientFrame(buildTerminalMuxChannelMessage('ch-1', openReq))).toBe(true);
+    expect(isTerminalMuxClientFrame(buildTerminalMuxTargetMessage(pushReq))).toBe(true);
+    expect(isTerminalMuxClientFrame(buildTerminalMuxChannelMessage('ch-1', pushReq))).toBe(true);
+
+    expect(isTerminalMuxClientFrame({
+      type: 'mux-target-message',
+      payload: { message: { type: 'file-open-request', payload: { requestId: 'open-2', path: '' } } },
+    })).toBe(false);
+    expect(isTerminalMuxClientFrame({
+      type: 'mux-target-message',
+      payload: { message: { type: 'file-hub-push-remote-request', payload: { requestId: 'push-2', path: '   ' } } },
+    })).toBe(false);
+
+    expect(isTerminalMuxServerFrame({
+      type: 'mux-target-message',
+      payload: { message: { type: 'file-open-response', payload: { requestId: 'open-1', ok: true, mode: 'opened', path: '/tmp/report.pdf' } } },
+    })).toBe(true);
+    expect(isTerminalMuxServerFrame({
+      type: 'mux-target-message',
+      payload: { message: { type: 'file-hub-push-remote-response', payload: { requestId: 'push-1', ok: true, item: { itemId: 'hub-1' } } } },
+    })).toBe(true);
+  });
 });
 
 describe('android host protocol extensions (backward compatible)', () => {
