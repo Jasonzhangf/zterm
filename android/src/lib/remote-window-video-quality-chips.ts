@@ -60,6 +60,8 @@ export interface RemoteWindowNetworkQualityInput {
   saveData?: boolean | null;
 }
 
+import type { RemoteAudioRtpSummary } from '@zterm/shared';
+
 export interface RemoteWindowVideoStatsSample {
   sampledAtMs: number;
   lane?: 'focus' | 'overview' | null;
@@ -85,6 +87,7 @@ export interface RemoteWindowVideoStatsSample {
   remoteCandidateIp?: string | null;
   peerConnectionState?: string | null;
   iceConnectionState?: string | null;
+  audio?: RemoteAudioRtpSummary | null;
 }
 
 export type RemoteWindowVideoPressureCause =

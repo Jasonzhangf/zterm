@@ -894,8 +894,6 @@ impl CaptureVtSession {
         cfg
     }
 
-    pub fn set_audio_capture_enabled(&self, _enabled: bool) {}
-
     pub fn refresh_capture_region(&self) {
         if let Some(c) = self.inner.child.lock().unwrap().as_mut() {
             let _ = c.kill();
@@ -987,6 +985,14 @@ impl Drop for CaptureVtSession {
 }
 
 pub fn set_privacy_screen_active(_active: bool) {}
+
+pub struct HostAudioCaptureSession;
+
+impl HostAudioCaptureSession {
+    pub fn start(_on_audio: crate::HostAudioF32Callback) -> anyhow::Result<Self> {
+        anyhow::bail!("HOST_AUDIO_UNSUPPORTED_ON_LINUX")
+    }
+}
 
 pub fn set_local_audio_muted(muted: bool) {
     let val = if muted { "1" } else { "0" };

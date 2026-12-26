@@ -734,7 +734,37 @@ struct WindowsCaptureInner {
 pub struct CaptureVtSession {
     inner: Arc<WindowsCaptureInner>,
     worker: Option<std::thread::JoinHandle<()>>,
-    audio_worker: Option<std::thread::JoinHandle<()>>,
+}
+
+pub struct HostAudioCaptureSession {
+    stop_flag: Arc<AtomicBool>,
+    worker: Option<std::thread::JoinHandle<()>>,
+}
+
+unsafe impl Send for HostAudioCaptureSession {}
+unsafe impl Sync for HostAudioCaptureSession {}
+
+impl HostAudioCaptureSession {
+    pub fn start(on_audio: crate::HostAudioF32Callback) -> anyhow::Result<Self> {
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        let worker_stop = Arc::clone(&stop_flag);
+        let worker = std::thread::Builder::new()
+            .name("zterm-wasapi-host-audio".to_string())
+            .spawn(move || run_wasapi_loopback(worker_stop, on_audio))?;
+        Ok(Self {
+            stop_flag,
+            worker: Some(worker),
+        })
+    }
+}
+
+impl Drop for HostAudioCaptureSession {
+    fn drop(&mut self) {
+        self.stop_flag.store(true, Ordering::Release);
+        if let Some(handle) = self.worker.take() {
+            let _ = handle.join();
+        }
+    }
 }
 
 unsafe impl Send for CaptureVtSession {}
@@ -2257,65 +2287,147 @@ impl Drop for WasapiComInit {
     }
 }
 
-fn downmix_resample_to_24k_mono(
+const TARGET_AUDIO_RATE_HZ: u32 = 48_000;
+const AUDCLNT_STREAMFLAGS_LOOPBACK: u32 = 0x0002_0000;
+const AUDCLNT_STREAMFLAGS_EVENTCALLBACK: u32 = 0x0004_0000;
+const AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY: u32 = 0x0800_0000;
+const AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM: u32 = 0x8000_0000;
+
+/// Simple single-pole low-pass filter per channel for anti-aliased fallback resampling.
+struct StereoLpf {
+    alpha: f32,
+    y_l: f32,
+    y_r: f32,
+}
+
+impl StereoLpf {
+    fn new(src_rate: u32, target_rate: u32) -> Self {
+        if src_rate <= target_rate {
+            return Self { alpha: 1.0, y_l: 0.0, y_r: 0.0 };
+        }
+        let cutoff = (target_rate as f32) * 0.45;
+        let rc = 1.0 / (core::f32::consts::TAU * cutoff);
+        let dt = 1.0 / (src_rate as f32);
+        let alpha = (dt / (rc + dt)).clamp(0.01, 1.0);
+        Self { alpha, y_l: 0.0, y_r: 0.0 }
+    }
+
+    #[inline]
+    fn filter(&mut self, l: f32, r: f32) -> (f32, f32) {
+        self.y_l += self.alpha * (l - self.y_l);
+        self.y_r += self.alpha * (r - self.y_r);
+        (self.y_l, self.y_r)
+    }
+}
+
+fn convert_to_48k_stereo_f32(
     data: *const u8,
     frames: usize,
     channels: usize,
     src_rate: u32,
     is_float32: bool,
     bits_per_sample: u16,
-    out: &mut Vec<i16>,
+    lpf: &mut StereoLpf,
+    scratch: &mut Vec<f32>,
+    out: &mut Vec<f32>,
 ) {
     out.clear();
     if frames == 0 || channels == 0 || src_rate == 0 {
         return;
     }
-    let mono_sample = |idx: usize| -> f32 {
-        let mut sum = 0.0f32;
-        if is_float32 && bits_per_sample == 32 {
-            let ptr = unsafe { core::slice::from_raw_parts(data as *const f32, frames * channels) };
-            for ch in 0..channels {
-                sum += ptr[idx * channels + ch];
+    // Fast zero-resample path: native 48 kHz stereo IEEE Float32.
+    if src_rate == TARGET_AUDIO_RATE_HZ && channels == 2 && is_float32 && bits_per_sample == 32 {
+        let slice = unsafe { core::slice::from_raw_parts(data as *const f32, frames * 2) };
+        out.extend_from_slice(slice);
+        for s in out.iter_mut() {
+            if !s.is_finite() {
+                *s = 0.0;
+            } else if *s < -1.0 {
+                *s = -1.0;
+            } else if *s > 1.0 {
+                *s = 1.0;
             }
-        } else if bits_per_sample == 16 {
-            let ptr = unsafe { core::slice::from_raw_parts(data as *const i16, frames * channels) };
-            for ch in 0..channels {
-                sum += f32::from(ptr[idx * channels + ch]) / 32768.0;
-            }
-        }
-        (sum / channels as f32).clamp(-1.0, 1.0)
-    };
-    const TARGET_RATE: u32 = 24_000;
-    if src_rate == TARGET_RATE {
-        out.reserve(frames);
-        for i in 0..frames {
-            out.push((mono_sample(i) * 32767.0).round() as i16);
         }
         return;
     }
-    let out_len = ((frames as u64 * u64::from(TARGET_RATE)) / u64::from(src_rate)).max(1) as usize;
-    out.reserve(out_len);
-    let step = f64::from(src_rate) / f64::from(TARGET_RATE);
-    for o in 0..out_len {
+    let read_lr = |idx: usize| -> (f32, f32) {
+        if is_float32 && bits_per_sample == 32 {
+            let ptr = unsafe { core::slice::from_raw_parts(data as *const f32, frames * channels) };
+            let l = ptr[idx * channels];
+            let r = if channels >= 2 { ptr[idx * channels + 1] } else { l };
+            (
+                if l.is_finite() { l.clamp(-1.0, 1.0) } else { 0.0 },
+                if r.is_finite() { r.clamp(-1.0, 1.0) } else { 0.0 },
+            )
+        } else if bits_per_sample == 16 {
+            let ptr = unsafe { core::slice::from_raw_parts(data as *const i16, frames * channels) };
+            let l = f32::from(ptr[idx * channels]) / 32768.0;
+            let r = if channels >= 2 { f32::from(ptr[idx * channels + 1]) / 32768.0 } else { l };
+            (l.clamp(-1.0, 1.0), r.clamp(-1.0, 1.0))
+        } else {
+            (0.0, 0.0)
+        }
+    };
+    if src_rate == TARGET_AUDIO_RATE_HZ {
+        out.reserve(frames * 2);
+        for i in 0..frames {
+            let (l, r) = read_lr(i);
+            out.push(l);
+            out.push(r);
+        }
+        return;
+    }
+    // Anti-aliased fallback resampling for non-48 kHz device loopback.
+    scratch.clear();
+    scratch.reserve(frames * 2);
+    for i in 0..frames {
+        let (l, r) = read_lr(i);
+        let (fl, fr) = lpf.filter(l, r);
+        scratch.push(fl);
+        scratch.push(fr);
+    }
+    let out_frames = ((frames as u64 * u64::from(TARGET_AUDIO_RATE_HZ)) / u64::from(src_rate)).max(1) as usize;
+    out.reserve(out_frames * 2);
+    let step = f64::from(src_rate) / f64::from(TARGET_AUDIO_RATE_HZ);
+    for o in 0..out_frames {
         let src_pos = (o as f64) * step;
         let idx0 = (src_pos.floor() as usize).min(frames - 1);
         let idx1 = (idx0 + 1).min(frames - 1);
         let frac = (src_pos - idx0 as f64) as f32;
-        let s = mono_sample(idx0) * (1.0 - frac) + mono_sample(idx1) * frac;
-        out.push((s * 32767.0).round() as i16);
+        let l = scratch[idx0 * 2] * (1.0 - frac) + scratch[idx1 * 2] * frac;
+        let r = scratch[idx0 * 2 + 1] * (1.0 - frac) + scratch[idx1 * 2 + 1] * frac;
+        out.push(l.clamp(-1.0, 1.0));
+        out.push(r.clamp(-1.0, 1.0));
     }
 }
 
-fn run_wasapi_loopback(inner: Arc<WindowsCaptureInner>, on_audio: crate::AudioPcmCallback) {
+fn run_wasapi_loopback(stop_flag: Arc<AtomicBool>, on_audio: crate::HostAudioF32Callback) {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateEventW(
+            attrs: *const core::ffi::c_void,
+            manual_reset: i32,
+            initial_state: i32,
+            name: *const u16,
+        ) -> isize;
+        fn WaitForSingleObject(handle: isize, ms: u32) -> u32;
+    }
+
     let Some(_com) = WasapiComInit::init() else {
-        tracing::warn!("WASAPI loopback CoInitializeEx failed; continuing video without audio");
+        tracing::warn!("WASAPI loopback CoInitializeEx failed; host audio disabled");
         return;
     };
     unsafe {
         let process_loopback = try_open_process_loopback_client();
-        let (client, wfx, is_float32, init_flags) = if let Some((pl_client, pl_wfx)) = process_loopback {
-            // AUDCLNT_STREAMFLAGS_LOOPBACK | AUTOCONVERTPCM | SRC_DEFAULT_QUALITY
-            (pl_client, pl_wfx, true, 0x0002_0000_u32 | 0x8000_0000_u32 | 0x0800_0000_u32)
+        let (client, wfx, is_float32, base_flags) = if let Some((pl_client, pl_wfx)) = process_loopback {
+            (
+                pl_client,
+                pl_wfx,
+                true,
+                AUDCLNT_STREAMFLAGS_LOOPBACK
+                    | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
+                    | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+            )
         } else {
             let mut enum_raw: *mut core::ffi::c_void = core::ptr::null_mut();
             if CoCreateInstance(
@@ -2327,7 +2439,7 @@ fn run_wasapi_loopback(inner: Arc<WindowsCaptureInner>, on_audio: crate::AudioPc
             ) < 0
                 || enum_raw.is_null()
             {
-                tracing::warn!("WASAPI IMMDeviceEnumerator unavailable; continuing video without audio");
+                tracing::warn!("WASAPI IMMDeviceEnumerator unavailable; host audio disabled");
                 return;
             }
             let enumerator = WasapiComPtr(enum_raw);
@@ -2374,16 +2486,15 @@ fn run_wasapi_loopback(inner: Arc<WindowsCaptureInner>, on_audio: crate::AudioPc
             let is_float32 = if wfx.w_format_tag == 3 {
                 true
             } else if wfx.w_format_tag == 0xFFFE && wfx.cb_size >= 22 {
-                // SubFormat GUID offset in WAVEFORMATEXTENSIBLE is +24 bytes from start (+20..24 data1)
                 let sub_data1 = *((mix_fmt as *const u8).add(24) as *const u32);
                 sub_data1 == 3
             } else {
                 false
             };
             CoTaskMemFree(mix_fmt as *const core::ffi::c_void);
-            (client, wfx, is_float32, 0x0002_0000_u32)
+            (client, wfx, is_float32, AUDCLNT_STREAMFLAGS_LOOPBACK)
         };
-        let is_process_loopback = (init_flags & 0x8000_0000_u32) != 0;
+        let is_process_loopback = (base_flags & AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM) != 0;
         let client_vtbl = *(client.0 as *const *const *const core::ffi::c_void);
         let initialize: extern "system" fn(
             *mut core::ffi::c_void,
@@ -2398,28 +2509,69 @@ fn run_wasapi_loopback(inner: Arc<WindowsCaptureInner>, on_audio: crate::AudioPc
             core::mem::transmute(*client_vtbl.add(10));
         let stop_client: extern "system" fn(*mut core::ffi::c_void) -> i32 =
             core::mem::transmute(*client_vtbl.add(11));
+        let set_event_handle: extern "system" fn(*mut core::ffi::c_void, isize) -> i32 =
+            core::mem::transmute(*client_vtbl.add(13));
         let get_service: extern "system" fn(
             *mut core::ffi::c_void,
             *const AudioGuid,
             *mut *mut core::ffi::c_void,
         ) -> i32 = core::mem::transmute(*client_vtbl.add(14));
 
-        // Initialize 100ms shared loopback buffer (1_000_000 100ns units).
-        let init_hr = initialize(
-            client.0,
-            0,
-            init_flags,
-            1_000_000,
-            0,
-            &wfx,
-            core::ptr::null(),
-        );
-        if init_hr < 0 {
-            tracing::warn!(init_hr, is_process_loopback, "WASAPI Initialize loopback failed");
-            return;
+        // 20 ms shared loopback buffer (200_000 100ns units). Prefer event-driven capture;
+        // fall back cleanly to 5 ms sleep if driver rejects EVENTCALLBACK.
+        let mut event_handle: isize = 0;
+        let mut use_event_driven = false;
+        let ev = CreateEventW(core::ptr::null(), 0, 0, core::ptr::null());
+        if ev != 0 {
+            let hr_ev = initialize(
+                client.0,
+                0,
+                base_flags | AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+                200_000,
+                0,
+                &wfx,
+                core::ptr::null(),
+            );
+            if hr_ev >= 0 && set_event_handle(client.0, ev) >= 0 {
+                event_handle = ev;
+                use_event_driven = true;
+            } else {
+                CloseHandle(ev);
+                let init_hr = initialize(
+                    client.0,
+                    0,
+                    base_flags,
+                    200_000,
+                    0,
+                    &wfx,
+                    core::ptr::null(),
+                );
+                if init_hr < 0 {
+                    tracing::warn!(init_hr, is_process_loopback, "WASAPI Initialize loopback failed");
+                    return;
+                }
+            }
+        } else {
+            let init_hr = initialize(
+                client.0,
+                0,
+                base_flags,
+                200_000,
+                0,
+                &wfx,
+                core::ptr::null(),
+            );
+            if init_hr < 0 {
+                tracing::warn!(init_hr, is_process_loopback, "WASAPI Initialize loopback failed");
+                return;
+            }
         }
+
         let mut cap_raw: *mut core::ffi::c_void = core::ptr::null_mut();
         if get_service(client.0, &IID_IAUDIO_CAPTURE_CLIENT, &mut cap_raw) < 0 || cap_raw.is_null() {
+            if event_handle != 0 {
+                CloseHandle(event_handle);
+            }
             tracing::warn!("WASAPI GetService IAudioCaptureClient failed");
             return;
         }
@@ -2439,28 +2591,26 @@ fn run_wasapi_loopback(inner: Arc<WindowsCaptureInner>, on_audio: crate::AudioPc
             core::mem::transmute(*cap_vtbl.add(5));
 
         if start_client(client.0) < 0 {
+            if event_handle != 0 {
+                CloseHandle(event_handle);
+            }
             tracing::warn!("WASAPI Start failed");
             return;
         }
-        if is_process_loopback {
-            tracing::info!(
-                channels = wfx.n_channels,
-                sample_rate = wfx.n_samples_per_sec,
-                bits = wfx.w_bits_per_sample,
-                "WASAPI process-loopback audio capture started (mute-independent)"
-            );
-        } else {
-            tracing::info!(
-                channels = wfx.n_channels,
-                sample_rate = wfx.n_samples_per_sec,
-                bits = wfx.w_bits_per_sample,
-                is_float32,
-                "WASAPI loopback audio capture started"
-            );
-        }
-        let mut pcm_out: Vec<i16> = Vec::with_capacity(1024);
+        tracing::info!(
+            channels = wfx.n_channels,
+            sample_rate = wfx.n_samples_per_sec,
+            bits = wfx.w_bits_per_sample,
+            is_float32,
+            is_process_loopback,
+            use_event_driven,
+            "WASAPI host audio capture started (48 kHz stereo f32)"
+        );
+        let mut lpf = StereoLpf::new(wfx.n_samples_per_sec, TARGET_AUDIO_RATE_HZ);
+        let mut resample_scratch: Vec<f32> = Vec::with_capacity(2048);
+        let mut stereo_out: Vec<f32> = Vec::with_capacity(2048);
         const AUDCLNT_BUFFERFLAGS_SILENT: u32 = 0x2;
-        while !inner.stop_flag.load(Ordering::Relaxed) {
+        while !stop_flag.load(Ordering::Acquire) {
             let mut packet_frames: u32 = 0;
             while get_next_packet_size(capture.0, &mut packet_frames) >= 0 && packet_frames > 0 {
                 let mut data_ptr: *mut u8 = core::ptr::null_mut();
@@ -2477,25 +2627,48 @@ fn run_wasapi_loopback(inner: Arc<WindowsCaptureInner>, on_audio: crate::AudioPc
                 {
                     break;
                 }
-                if (flags & AUDCLNT_BUFFERFLAGS_SILENT) == 0 && !data_ptr.is_null() && num_frames > 0 {
-                    downmix_resample_to_24k_mono(
-                        data_ptr,
-                        num_frames as usize,
-                        wfx.n_channels as usize,
-                        wfx.n_samples_per_sec,
-                        is_float32,
-                        wfx.w_bits_per_sample,
-                        &mut pcm_out,
-                    );
-                    if !pcm_out.is_empty() && pcm_out.iter().any(|&s| s != 0) {
-                        on_audio(&pcm_out, 24_000);
+                if num_frames > 0 {
+                    if (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0 || data_ptr.is_null() {
+                        // Emit explicit zeroed stereo frames so Opus maintains continuous clock cadence.
+                        let out_frames = if wfx.n_samples_per_sec == TARGET_AUDIO_RATE_HZ {
+                            num_frames as usize
+                        } else {
+                            ((u64::from(num_frames) * u64::from(TARGET_AUDIO_RATE_HZ))
+                                / u64::from(wfx.n_samples_per_sec.max(1)))
+                            .max(1) as usize
+                        };
+                        stereo_out.clear();
+                        stereo_out.resize(out_frames * 2, 0.0);
+                        on_audio(&stereo_out, TARGET_AUDIO_RATE_HZ, 2);
+                    } else {
+                        convert_to_48k_stereo_f32(
+                            data_ptr,
+                            num_frames as usize,
+                            wfx.n_channels as usize,
+                            wfx.n_samples_per_sec,
+                            is_float32,
+                            wfx.w_bits_per_sample,
+                            &mut lpf,
+                            &mut resample_scratch,
+                            &mut stereo_out,
+                        );
+                        if !stereo_out.is_empty() {
+                            on_audio(&stereo_out, TARGET_AUDIO_RATE_HZ, 2);
+                        }
                     }
                 }
                 let _ = release_buffer(capture.0, num_frames);
             }
-            std::thread::sleep(Duration::from_millis(10));
+            if use_event_driven {
+                WaitForSingleObject(event_handle, 20);
+            } else {
+                std::thread::sleep(Duration::from_millis(5));
+            }
         }
         let _ = stop_client(client.0);
+        if event_handle != 0 {
+            CloseHandle(event_handle);
+        }
     }
 }
 
@@ -2568,19 +2741,11 @@ impl CaptureVtSession {
             live_force_keyframe: AtomicBool::new(false),
             child: Mutex::new(None),
         });
-        let on_audio_cb = inner.cfg.lock().ok().and_then(|c| c.on_audio.clone());
-        let audio_worker = on_audio_cb.and_then(|cb| {
-            let audio_inner = Arc::clone(&inner);
-            std::thread::Builder::new()
-                .name("zterm-audio-win".to_string())
-                .spawn(move || run_wasapi_loopback(audio_inner, cb))
-                .ok()
-        });
         let worker_inner = Arc::clone(&inner);
         let worker = std::thread::Builder::new()
             .name("zterm-capture-win".to_string())
             .spawn(move || run_capture_loop(worker_inner))?;
-        Ok((Self { inner, worker: Some(worker), audio_worker }, slot))
+        Ok((Self { inner, worker: Some(worker) }, slot))
     }
 
     pub fn source_slot(&self) -> std::sync::Weak<LatestFrameSlot> {
@@ -2955,8 +3120,6 @@ impl CaptureVtSession {
         }
     }
 
-    pub fn set_audio_capture_enabled(&self, _enabled: bool) {}
-
     pub fn refresh_capture_region(&self) {
         self.request_ffmpeg_restart();
     }
@@ -3034,9 +3197,6 @@ impl Drop for CaptureVtSession {
             let _ = c.kill();
         }
         if let Some(handle) = self.worker.take() {
-            let _ = handle.join();
-        }
-        if let Some(handle) = self.audio_worker.take() {
             let _ = handle.join();
         }
     }
@@ -3217,7 +3377,7 @@ mod tests {
             live_force_keyframe: AtomicBool::new(false),
             child: Mutex::new(None),
         });
-        let session = CaptureVtSession { inner: Arc::clone(&inner), worker: None, audio_worker: None };
+        let session = CaptureVtSession { inner: Arc::clone(&inner), worker: None };
         // Within 8s cooldown, congestion updates do not kill/restart ffmpeg.
         session.apply_congestion_encoding(4_000_000, 30);
         assert!(!inner.intentional_restart.load(Ordering::Acquire));

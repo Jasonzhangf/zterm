@@ -16,16 +16,15 @@ import {
   type RemoteWindowStreamMediaBinding,
 } from '@zterm/shared/protocol';
 import {
-  attachRemoteAudioBinaryChannel,
   classifyReceiverCandidatePathKind,
   createLocalIceTrickleGate,
   createReceiverPeerLifecycleMonitor,
   createReceiverPlayoutController,
   createReceiverStatsTracker,
   isAndroidRemoteTarget,
+  isVirtualMicAudioDataChannel,
   negotiateRemoteWindowReceiverOffer,
   readReceiverInboundCounters,
-  readAutoRemoteAudioEnabled,
   readRemoteWindowGameMode,
   resolveActiveWebRtcCandidatePair,
   resolveReceiverPeerHealth,
@@ -38,7 +37,6 @@ import {
   type ReceiverPeerLostEvent,
   type ReceiverPlayoutController,
   type ReceiverStatsTracker,
-  type RemoteAudioPlaybackController,
   type RemoteWindowQualityPreset,
   extractWebRtcStatsSnapshot,
 } from '@zterm/shared';
@@ -156,8 +154,9 @@ interface ActiveRemoteWindowReceiverStream {
   mediaProbeSupported: boolean;
   fastInputChannel: RTCDataChannel | null;
   audioChannel: RTCDataChannel | null;
-  detachAudioChannel: (() => void) | null;
   sendVmicGlobal: RemoteAudioSendVmicFn | null;
+  audioTrack: MediaStreamTrack | null;
+  lastAudioStats: { atMs: number; bytesRecv: number } | null;
   mediaStream: MediaStream;
   overviewMediaStream: MediaStream | null;
   cleanupDone: boolean;
@@ -280,7 +279,7 @@ export function createRemoteWindowReceiverRuntime(input?: {
   nowMs?: () => number;
   onDecodedFrameCommit?: (commit: DecodedFrameCommit) => void;
   onConnectionLost?: (event: { streamId: string; reason: string }) => void;
-  onAudioBinaryFrame?: (frame: ArrayBuffer | Uint8Array, streamId: string) => void;
+  onAudioTrack?: (track: MediaStreamTrack, streamId: string) => void;
 }) {
   const activeStreams = new Map<string, ActiveRemoteWindowReceiverStream>();
   const trackTimeoutMs = Math.max(1, Math.floor(input?.trackTimeoutMs ?? REMOTE_WINDOW_RECEIVER_TRACK_TIMEOUT_MS));
@@ -392,10 +391,8 @@ if ((entry.cleanupDone)) return false;
   }
   entry.fastInputChannel = null;
   }
-    if ((entry.detachAudioChannel)) {
-  entry.detachAudioChannel();
-  entry.detachAudioChannel = null;
-  }
+  entry.audioTrack = null;
+  entry.lastAudioStats = null;
     if ((entry.sendVmicGlobal && typeof window !== 'undefined')) {
   const win = window as unknown as { __ztermRemoteAudioSendVmic?: RemoteAudioSendVmicFn };
     if ((win.__ztermRemoteAudioSendVmic === entry.sendVmicGlobal)) win.__ztermRemoteAudioSendVmic = undefined;
@@ -479,8 +476,22 @@ entry.rejectTrack?.(error);
   const attachTrack = (
     entry: ActiveRemoteWindowReceiverStream,
     event: RTCTrackEvent,
-  ) => (!isCurrent(entry) || event.track?.kind !== 'video') ? undefined : (() => {
-entry.playout.applyToReceiver(event.receiver);
+  ) => {
+    if (!isCurrent(entry)) return undefined;
+    if (event.track?.kind === 'audio') {
+      entry.playout.applyToReceiver(event.receiver);
+      entry.audioTrack = event.track;
+      if (typeof entry.mediaStream.addTrack === 'function') {
+        const existing = new Set(entry.mediaStream.getTracks?.() ?? []);
+        if (!existing.has(event.track)) {
+          entry.mediaStream.addTrack(event.track);
+        }
+      }
+      input?.onAudioTrack?.(event.track, entry.streamId);
+      return undefined;
+    }
+    if (event.track?.kind !== 'video') return undefined;
+    entry.playout.applyToReceiver(event.receiver);
 const eventStream = Array.isArray(event.streams) ? event.streams[0] : undefined;
 let binding: RemoteWindowStreamMediaBinding | undefined;
 if ((entry.protocolVersion === 2)) {
@@ -534,6 +545,12 @@ if (((isOverview ? entry.overviewTrackAttached : entry.trackAttached))) {
   }
   {
         if ((eventStream)) laneAdapter.bindEventStream(entry, eventStream); else laneAdapter.appendTrack(entry, event.track);
+        if (laneKey === 'focus' && entry.audioTrack && typeof entry.mediaStream.addTrack === 'function') {
+          const existingFocusTracks = entry.mediaStream.getTracks?.() ?? [];
+          if (!existingFocusTracks.includes(entry.audioTrack)) {
+            entry.mediaStream.addTrack(entry.audioTrack);
+          }
+        }
     laneAdapter.markAttached(entry, Date.now());
     const lane = isOverview ? 'overview' : 'focus';
     const mediaPlanVersion = entry.protocolVersion;
@@ -569,7 +586,7 @@ if (((isOverview ? entry.overviewTrackAttached : entry.trackAttached))) {
     }
   }
 }
-})();
+};
 
   const assertCurrent = (entry: ActiveRemoteWindowReceiverStream) => (!isCurrent(entry)) ? (() => {
       throw new Error('Remote window stream was closed before receiver setup completed');
@@ -645,8 +662,9 @@ const entry: ActiveRemoteWindowReceiverStream = {
         mediaProbeSupported: false,
         fastInputChannel: null,
         audioChannel: null,
-        detachAudioChannel: null,
         sendVmicGlobal: null,
+        audioTrack: null,
+        lastAudioStats: null,
         mediaStream,
         overviewMediaStream: null,
         cleanupDone: false,
@@ -735,31 +753,16 @@ if ((!isCurrent(entry) || !event.candidate)) return;
 };
         peerConnection.ontrack = (event) => attachTrack(entry, event);
         peerConnection.ondatachannel = (event) => (!isCurrent(entry)) ? undefined : (() => {
-const detachAudio = attachRemoteAudioBinaryChannel(
-            event.channel,
-            (frame) => (input?.onAudioBinaryFrame) ? (() => {
-                input.onAudioBinaryFrame(frame, entry.streamId);
-                return;
-              })() : (() => {
-const player = typeof window !== 'undefined' && readAutoRemoteAudioEnabled()
-                ? (window as unknown as { __ztermRemoteAudioPlayer?: RemoteAudioPlaybackController }).__ztermRemoteAudioPlayer
-                : undefined;
-player?.pushPcm16Binary(frame);
-})(),
-            () => isCurrent(entry) && event.channel === entry.audioChannel,
-          );
-if ((detachAudio)) {
-  entry.detachAudioChannel?.();
+if (isVirtualMicAudioDataChannel(event.channel)) {
   entry.audioChannel = event.channel;
-  entry.detachAudioChannel = detachAudio;
-    if ((typeof window !== 'undefined')) {
-  const sendVmic: RemoteAudioSendVmicFn = (pcm16, sampleRate) => (
-    isCurrent(entry) && entry.audioChannel === event.channel
-      ? sendVirtualMicBinaryFrame(entry.audioChannel, pcm16, sampleRate)
-      : false
-  );
-  entry.sendVmicGlobal = sendVmic;
-  (window as unknown as { __ztermRemoteAudioSendVmic?: RemoteAudioSendVmicFn }).__ztermRemoteAudioSendVmic = sendVmic;
+  if (typeof window !== 'undefined') {
+    const sendVmic: RemoteAudioSendVmicFn = (pcm16, sampleRate) => (
+      isCurrent(entry) && entry.audioChannel === event.channel
+        ? sendVirtualMicBinaryFrame(entry.audioChannel, pcm16, sampleRate)
+        : false
+    );
+    entry.sendVmicGlobal = sendVmic;
+    (window as unknown as { __ztermRemoteAudioSendVmic?: RemoteAudioSendVmicFn }).__ztermRemoteAudioSendVmic = sendVmic;
   }
   return;
 }
@@ -1162,6 +1165,25 @@ if ((!inbound)) return sample;
     sample.framesDropped = tick.deltas.framesDroppedDelta;
     sample.freezeCount = tick.deltas.freezeDelta;
     sample.jitterBufferDelayMs = tick.deltas.jitterBufferDelayMs;
+    const prevAudio = entry.lastAudioStats;
+    const audioDtSec = prevAudio ? Math.max(0.05, (sample.sampledAtMs - prevAudio.atMs) / 1000) : 0;
+    const audioBitrateKbps = prevAudio && extracted.audioBytesRecv >= prevAudio.bytesRecv
+      ? ((extracted.audioBytesRecv - prevAudio.bytesRecv) * 8) / audioDtSec / 1000
+      : null;
+    entry.lastAudioStats = extracted.audioPacketsRecv > 0
+      ? { atMs: sample.sampledAtMs, bytesRecv: extracted.audioBytesRecv }
+      : null;
+    sample.audio = extracted.audioPacketsRecv > 0
+      ? {
+        codec: extracted.audioCodec,
+        bitrateKbps: audioBitrateKbps,
+        jitterMs: extracted.audioJitterMs,
+        jitterBufferDelayMs: extracted.audioJitterBufferDelayMs,
+        packetsLost: extracted.audioPacketsLost,
+        packetsReceived: extracted.audioPacketsRecv,
+        concealedRatio: extracted.audioConcealedRatio,
+      }
+      : null;
     entry.playout.observeNetworkSample({
             jitterMs: tick.deltas.jitterBufferDelayMs,
             lossPct: tick.deltas.packetLossRatio === null ? 0 : tick.deltas.packetLossRatio * 100,

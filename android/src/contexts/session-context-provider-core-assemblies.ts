@@ -445,20 +445,6 @@ if ((payload.message.type === 'virtual-mic-state')) {
     remoteWindowMessageRuntimeRef.current.dispatch(rawMsg, ws);
     return true;
   }
-  if (((rawMsg as { type?: string }).type === 'remote-audio-data')) {
-    const audio = (rawMsg as { payload?: unknown }).payload as { dataBase64?: string; sampleRate?: number };
-        if ((audio?.dataBase64)) void import('@zterm/shared').then(({ RemoteAudioPlaybackController, readAutoRemoteAudioEnabled }) => {
-      const win = window as unknown as { __ztermRemoteAudioPlayer?: InstanceType<typeof RemoteAudioPlaybackController> };
-            if ((!readAutoRemoteAudioEnabled())) {
-        win.__ztermRemoteAudioPlayer?.dispose();
-        win.__ztermRemoteAudioPlayer = undefined;
-        return;
-      }
-            if ((!win.__ztermRemoteAudioPlayer)) win.__ztermRemoteAudioPlayer = new RemoteAudioPlaybackController();
-      win.__ztermRemoteAudioPlayer.pushPcm16Base64(audio.dataBase64!, audio.sampleRate || 24000);
-    });
-    return true;
-  }
   return settleSessionTmuxTargetRequestRuntime({
           pendingRequestsRef: tmuxTargetRequestsRef,
           requestId: payload.requestId,

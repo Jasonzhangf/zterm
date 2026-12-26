@@ -45,6 +45,7 @@ pub mod remote_window_policy;
 pub mod remote_window_semantics;
 pub mod workspace_synced_layout;
 pub mod atlas_bandwidth_policy;
+pub mod audio_policy;
 pub mod shared_remote_window_tables;
 pub mod cli_client;
 pub mod cli_hub;
@@ -82,6 +83,14 @@ pub use config::{
     NetworkPolicyError, NetworkPolicyLockFile, NetworkPolicyOverrideFile, NetworkPolicyPayload,
     PacerPolicyConfig, PolicyLockStatus, ProbePolicyConfig, QueuePolicyConfig, StartupPolicyConfig,
     VtRatePolicyConfig,
+};
+pub use audio_policy::{
+    resolve_audio_opus_profile, resolve_audio_opus_profile_spec_by_key,
+    resolve_audio_opus_profile_with_table, step_audio_loss_hysteresis,
+    step_audio_loss_hysteresis_with_table, AudioLossHysteresisRule, AudioOpusApplication,
+    AudioOpusProfileKey, AudioOpusProfileRule, AudioOpusProfileSpec, AUDIO_LOSS_HYSTERESIS_RULES,
+    AUDIO_OPUS_CHANNELS, AUDIO_OPUS_PROFILE_RULES, AUDIO_OPUS_SAMPLE_RATE_HZ,
+    AUDIO_PROFILE_LAN_LOW_DELAY, AUDIO_PROFILE_RELAY_FEC, AUDIO_PROFILE_WAN_FEC,
 };
 pub use debug_audit::{build_status_json, NetworkPolicyDebugSummary, NetworkStreamDebugContext};
 pub use qos_circuit::{

@@ -1,30 +1,40 @@
 // @vitest-environment jsdom
+import { useRef } from 'react';
 import { act, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { writeAutoRemoteAudioEnabled } from '@zterm/shared';
 import { useRemoteWindowHostAudio } from './useRemoteWindowHostAudio';
 
-describe('useRemoteWindowHostAudio', () => {
-  const origAudioContext = (window as unknown as { AudioContext?: unknown }).AudioContext;
+describe('useRemoteWindowHostAudio (WebRTC RTP Opus)', () => {
+  const origMediaStream = (globalThis as { MediaStream?: unknown }).MediaStream;
 
   afterEach(() => {
-    (window as unknown as { AudioContext?: unknown }).AudioContext = origAudioContext;
-    delete (window as unknown as { __ztermRemoteAudioPlayer?: unknown }).__ztermRemoteAudioPlayer;
+    (globalThis as { MediaStream?: unknown }).MediaStream = origMediaStream;
     writeAutoRemoteAudioEnabled(true);
   });
 
-  it('sends remote-audio-stop on connect when disabled and syncs cross-window storage changes', () => {
-    const closeSpy = vi.fn(() => Promise.resolve());
-    const audioCtorSpy = vi.fn(() => ({
-      state: 'running',
-      currentTime: 0,
-      destination: {},
-      resume: vi.fn(() => Promise.resolve()),
-      close: closeSpy,
-      createBuffer: vi.fn(),
-      createBufferSource: vi.fn(),
-    }));
-    (window as unknown as { AudioContext?: unknown }).AudioContext = audioCtorSpy;
+  it('binds negotiated audio track to <audio>, mutes when disabled, and sends start/stop control', () => {
+    (globalThis as { MediaStream?: unknown }).MediaStream = class {
+      tracks: MediaStreamTrack[];
+      constructor(tracks: MediaStreamTrack[]) {
+        this.tracks = tracks;
+      }
+      getAudioTracks() {
+        return this.tracks;
+      }
+    };
+    const playSpy = vi.fn().mockResolvedValue(undefined);
+    const audioEl = {
+      muted: true,
+      srcObject: null as unknown,
+      play: playSpy,
+    } as unknown as HTMLAudioElement;
+    const track = { id: 'android-opus-1', kind: 'audio' } as MediaStreamTrack;
+    const mediaStream = {
+      getAudioTracks: () => [track],
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    } as unknown as MediaStream;
 
     const sent: Array<{ sessionId: string; type: string }> = [];
     const sendStageControl = (sessionId: string, type: 'remote-audio-start' | 'remote-audio-stop') => {
@@ -34,10 +44,13 @@ describe('useRemoteWindowHostAudio', () => {
     writeAutoRemoteAudioEnabled(false);
 
     function Harness() {
+      const audioElementRef = useRef<HTMLAudioElement | null>(audioEl);
       useRemoteWindowHostAudio({
         activeStreamReady: true,
         inputAuthorized: true,
         activeSessionId: 's1',
+        mediaStream,
+        audioElementRef,
         sendStageControl,
       });
       return null;
@@ -45,7 +58,8 @@ describe('useRemoteWindowHostAudio', () => {
 
     render(<Harness />);
     expect(sent).toEqual([{ sessionId: 's1', type: 'remote-audio-stop' }]);
-    expect(audioCtorSpy).not.toHaveBeenCalled();
+    expect(audioEl.muted).toBe(true);
+    expect(audioEl.srcObject).toBeNull();
 
     sent.length = 0;
     act(() => {
@@ -53,7 +67,8 @@ describe('useRemoteWindowHostAudio', () => {
       window.dispatchEvent(new StorageEvent('storage', { key: 'zterm:auto-remote-audio:v1', newValue: 'true' }));
     });
     expect(sent).toEqual([{ sessionId: 's1', type: 'remote-audio-start' }]);
-    expect(audioCtorSpy).toHaveBeenCalledTimes(1);
+    expect(audioEl.muted).toBe(false);
+    expect(playSpy).toHaveBeenCalledTimes(1);
 
     sent.length = 0;
     act(() => {
@@ -61,7 +76,7 @@ describe('useRemoteWindowHostAudio', () => {
       window.dispatchEvent(new StorageEvent('storage', { key: 'zterm:auto-remote-audio:v1', newValue: 'false' }));
     });
     expect(sent).toEqual([{ sessionId: 's1', type: 'remote-audio-stop' }]);
-    expect(closeSpy).toHaveBeenCalledTimes(1);
-    expect((window as unknown as { __ztermRemoteAudioPlayer?: unknown }).__ztermRemoteAudioPlayer).toBeUndefined();
+    expect(audioEl.muted).toBe(true);
+    expect(audioEl.srcObject).toBeNull();
   });
 });

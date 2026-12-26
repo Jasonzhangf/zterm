@@ -1,22 +1,20 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
+import { bindRemoteAudioElement } from './remote-audio-element';
 import {
-  REMOTE_AUDIO_BINARY_MAGIC,
   REMOTE_AUDIO_HEADER_BYTES,
-  RemoteAudioPlaybackController,
   VIRTUAL_MIC_BINARY_MAGIC,
   encodeVirtualMicBinaryFrame,
-  parseRemoteAudioBinaryFrame,
+  formatRemoteAudioStatsSummary,
   readAutoRemoteAudioEnabled,
   readRemoteAudioRouteMode,
-  remoteAutoAudioSignalChannel,
   resolveRemoteAudioCommand,
   subscribeAutoRemoteAudioEnabled,
   subscribeRemoteAudioRouteMode,
   writeAutoRemoteAudioEnabled,
   writeRemoteAudioRouteMode,
 } from './remote-audio-playback';
-import { attachRemoteAudioBinaryChannel } from './receiver-engine';
+import { isVirtualMicAudioDataChannel } from './receiver-engine';
 import {
   readSavedVirtualDisplayDimensions,
   validateVirtualDisplayDimensions,
@@ -77,117 +75,61 @@ describe('remote-audio-playback & virtual-display-size', () => {
     expect(writeSavedVirtualDisplayDimensions(333, 800)).toBe(false);
   });
 
-  function buildAudioFrame(sampleRate: number, samples: number[]): ArrayBuffer {
-    const buf = new ArrayBuffer(REMOTE_AUDIO_HEADER_BYTES + samples.length * 2);
-    const bytes = new Uint8Array(buf);
-    bytes.set(REMOTE_AUDIO_BINARY_MAGIC, 0);
-    const view = new DataView(buf);
-    view.setUint32(4, sampleRate, true);
-    for (let i = 0; i < samples.length; i += 1) {
-      view.setInt16(REMOTE_AUDIO_HEADER_BYTES + i * 2, samples[i], true);
-    }
-    return buf;
-  }
-
-  it('parses aligned ZAU1 frames zero-copy and handles unaligned views safely', () => {
-    const samples = [0, 16384, -16384, -32768, 32767];
-    const aligned = buildAudioFrame(48000, samples);
-    const parsed = parseRemoteAudioBinaryFrame(aligned);
-    expect(parsed).not.toBeNull();
-    expect(parsed?.sampleRate).toBe(48000);
-    expect(Array.from(parsed!.samples)).toEqual(samples);
-    expect(parsed!.samples.buffer).toBe(aligned);
-    expect(parsed!.samples.byteOffset).toBe(REMOTE_AUDIO_HEADER_BYTES);
-
-    // Unaligned view (byteOffset = 1) must still decode identical samples safely.
-    const padded = new Uint8Array(aligned.byteLength + 1);
-    padded.set(new Uint8Array(aligned), 1);
-    const unalignedView = padded.subarray(1);
-    const parsedUnaligned = parseRemoteAudioBinaryFrame(unalignedView);
-    expect(parsedUnaligned?.sampleRate).toBe(48000);
-    expect(Array.from(parsedUnaligned!.samples)).toEqual(samples);
-  });
-
-  it('rejects malformed ZAU1 frames (magic, length, odd payload, low rate)', () => {
-    const badMagic = new Uint8Array(buildAudioFrame(24000, [100]));
-    badMagic[0] = 0x00;
-    expect(parseRemoteAudioBinaryFrame(badMagic)).toBeNull();
-    expect(parseRemoteAudioBinaryFrame(new Uint8Array(7))).toBeNull();
-    expect(parseRemoteAudioBinaryFrame(buildAudioFrame(24000, []))).toBeNull();
-    expect(parseRemoteAudioBinaryFrame(new Uint8Array(buildAudioFrame(24000, [100])).slice(0, 9))).toBeNull();
-    expect(parseRemoteAudioBinaryFrame(buildAudioFrame(4000, [100]))).toBeNull();
-  });
-
-  it('schedules binary PCM16 frames directly in RemoteAudioPlaybackController without atob', () => {
-    const start = vi.fn();
-    const connect = vi.fn();
-    let capturedChannel: Float32Array | null = null;
-    const createBuffer = vi.fn((channels: number, length: number, sampleRate: number) => {
-      capturedChannel = new Float32Array(length);
-      return {
-        numberOfChannels: channels,
-        length,
-        sampleRate,
-        duration: length / sampleRate,
-        getChannelData: () => capturedChannel!,
-      };
-    });
-    const fakeCtx = {
-      state: 'running',
-      currentTime: 1.0,
-      destination: {},
-      createBuffer,
-      createBufferSource: () => ({ buffer: null, connect, start }),
-      resume: vi.fn().mockResolvedValue(undefined),
-      close: vi.fn().mockResolvedValue(undefined),
-    };
-    const prev = (window as unknown as { AudioContext?: unknown }).AudioContext;
-    (window as unknown as { AudioContext?: unknown }).AudioContext = class {
-      constructor() {
-        return fakeCtx;
+  it('binds a WebRTC audio track to <audio> and cleans up srcObject on dispose', () => {
+    const fakeStreamCtor = class {
+      tracks: MediaStreamTrack[];
+      constructor(tracks: MediaStreamTrack[]) {
+        this.tracks = tracks;
+      }
+      getAudioTracks() {
+        return this.tracks;
       }
     };
-    const atobSpy = vi.spyOn(globalThis, 'atob');
+    const prevMediaStream = (globalThis as { MediaStream?: unknown }).MediaStream;
+    (globalThis as { MediaStream?: unknown }).MediaStream = fakeStreamCtor;
     try {
-      const player = new RemoteAudioPlaybackController();
-      expect(player.pushPcm16Binary(new ArrayBuffer(4))).toBe(false);
-      expect(createBuffer).not.toHaveBeenCalled();
-
-      const frame = buildAudioFrame(48000, [0, 16384, -32768]);
-      expect(player.pushPcm16Binary(frame)).toBe(true);
-      expect(atobSpy).not.toHaveBeenCalled();
-      expect(createBuffer).toHaveBeenCalledWith(1, 3, 48000);
-      expect(Array.from(capturedChannel!)).toEqual([0, 0.5, -1]);
-      expect(connect).toHaveBeenCalledWith(fakeCtx.destination);
-      expect(start).toHaveBeenCalledTimes(1);
-      player.dispose();
-      expect(fakeCtx.close).toHaveBeenCalledTimes(1);
+      const play = vi.fn().mockResolvedValue(undefined);
+      const audioEl = {
+        muted: true,
+        srcObject: null as unknown,
+        play,
+      } as unknown as HTMLAudioElement;
+      const track = { id: 'audio-track-1', kind: 'audio' } as MediaStreamTrack;
+      const dispose = bindRemoteAudioElement(audioEl, track, true);
+      expect(audioEl.muted).toBe(false);
+      expect(play).toHaveBeenCalledTimes(1);
+      expect((audioEl.srcObject as { getAudioTracks: () => MediaStreamTrack[] }).getAudioTracks()).toEqual([track]);
+      dispose();
+      expect(audioEl.muted).toBe(true);
+      expect(audioEl.srcObject).toBeNull();
     } finally {
-      atobSpy.mockRestore();
-      (window as unknown as { AudioContext?: unknown }).AudioContext = prev;
+      (globalThis as { MediaStream?: unknown }).MediaStream = prevMediaStream;
     }
   });
 
-  it('attaches and cleanly detaches only the zterm-audio DataChannel', () => {
-    const other = { label: 'zterm-input', binaryType: 'blob' as BinaryType, onmessage: null as ((ev: { data: unknown }) => void) | null };
-    expect(attachRemoteAudioBinaryChannel(other, () => {})).toBeNull();
-    expect(other.onmessage).toBeNull();
+  it('formats audio RTP stats summary cleanly', () => {
+    expect(formatRemoteAudioStatsSummary(null)).toBe('');
+    expect(
+      formatRemoteAudioStatsSummary({
+        codec: 'audio/opus',
+        bitrateKbps: 127.6,
+        jitterMs: 3.1,
+        jitterBufferDelayMs: 14.4,
+        packetsLost: 1,
+        packetsReceived: 99,
+        concealedRatio: 0.005,
+      }),
+    ).toBe('opus · 128 kbps · NetEq 14 ms · 丢包 1%');
+  });
 
-    const received: Array<ArrayBuffer | Uint8Array> = [];
-    let current = true;
-    const audioChannel = { label: 'zterm-audio', binaryType: 'blob' as BinaryType, onmessage: null as ((ev: { data: unknown }) => void) | null };
-    const detach = attachRemoteAudioBinaryChannel(audioChannel, (f) => received.push(f), () => current);
-    expect(detach).not.toBeNull();
+  it('identifies only zterm-audio DataChannel for upstream virtual mic frames', () => {
+    const other = { label: 'zterm-input', binaryType: 'blob' as BinaryType, onmessage: null };
+    expect(isVirtualMicAudioDataChannel(other)).toBe(false);
+    expect(other.binaryType).toBe('blob');
+
+    const audioChannel = { label: 'zterm-audio', binaryType: 'blob' as BinaryType, onmessage: null };
+    expect(isVirtualMicAudioDataChannel(audioChannel)).toBe(true);
     expect(audioChannel.binaryType).toBe('arraybuffer');
-
-    const frame = buildAudioFrame(24000, [100, -100]);
-    audioChannel.onmessage?.({ data: frame });
-    expect(received).toHaveLength(1);
-    current = false;
-    audioChannel.onmessage?.({ data: frame });
-    expect(received).toHaveLength(1);
-    detach?.();
-    expect(audioChannel.onmessage).toBeNull();
   });
 
   it('encodes ZVM1 binary virtual mic frames with single allocation and zero btoa', () => {

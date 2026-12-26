@@ -1,5 +1,6 @@
 //! Per-subscriber WebRTC stream session lifecycle (peer connection, RTP/RTCP pumps, QoS wiring).
 
+use crate::audio_opus::EncodedOpusPacket;
 use crate::h265_payloader::{H265RtpPacketizer, DEFAULT_H265_RTP_MTU};
 use crate::ice::{
     allow_ipv6_ice, extract_host_private_lan_prefix, is_ipv6_ice_candidate, is_lan_direct_pair_str,
@@ -10,12 +11,13 @@ use crate::pacer::{compute_stream_pacer_bps, RtpPacerBuilder};
 use crate::qos_controller::VideoQosController;
 use crate::{VideoQualityPreference, WebRtcEvent};
 use zterm_network::{
-    classify_network_path, resolve_initial_encode_cap, resolve_pli_recovery_cap_bps,
-    resolve_pli_recovery_plan, resolve_stream_startup_rate, resolve_subscriber_qos_apply_mode,
-    should_lock_full_resolution, PliRecoveryAction, SubscriberQosApplyMode,
+    classify_network_path, resolve_audio_opus_profile, resolve_initial_encode_cap,
+    resolve_pli_recovery_cap_bps, resolve_pli_recovery_plan, resolve_stream_startup_rate,
+    resolve_subscriber_qos_apply_mode, should_lock_full_resolution, step_audio_loss_hysteresis,
+    AudioOpusProfileKey, PliRecoveryAction, SubscriberQosApplyMode,
     NON_LAN_MAX_REPLAY_IDR_BYTES,
 };
-use bytes::{BufMut, Bytes, BytesMut};
+use bytes::Bytes;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
@@ -50,6 +52,60 @@ use zterm_capture_vt::{CaptureConfig, CaptureVtSession, LatestFrameSlot, VideoCo
 use zterm_protocol::{RemoteWindowIceServer, RemoteWindowStreamIceCandidate};
 
 const MIME_TYPE_H265: &str = "video/H265";
+const MIME_TYPE_OPUS: &str = "audio/opus";
+const REMOTE_MEDIA_STREAM_ID: &str = "zterm-remote-window";
+const OPUS_SDP_FMTP: &str = "minptime=10;useinbandfec=1;stereo=1;sprop-stereo=1";
+
+fn register_opus_audio_codec(m: &mut MediaEngine) -> anyhow::Result<()> {
+    m.register_codec(
+        RTCRtpCodecParameters {
+            capability: RTCRtpCodecCapability {
+                mime_type: MIME_TYPE_OPUS.to_owned(),
+                clock_rate: 48_000,
+                channels: 2,
+                sdp_fmtp_line: OPUS_SDP_FMTP.to_owned(),
+                ..Default::default()
+            },
+            payload_type: 111,
+            ..Default::default()
+        },
+        RTPCodecType::Audio,
+    )?;
+    Ok(())
+}
+
+/// Returns `true` only when the remote SDP answer accepts at least one `m=audio`
+/// section with a non-zero port and a receive-capable direction (`sendrecv`/`recvonly`).
+pub fn sdp_accepts_remote_audio(answer_sdp: &str) -> bool {
+    let mut in_audio = false;
+    let mut audio_port_open = false;
+    let mut audio_direction_ok = true;
+    for raw_line in answer_sdp.lines() {
+        let line = raw_line.trim();
+        if let Some(rest) = line.strip_prefix("m=") {
+            if in_audio && audio_port_open && audio_direction_ok {
+                return true;
+            }
+            if let Some(after_audio) = rest.strip_prefix("audio ") {
+                in_audio = true;
+                let port = after_audio
+                    .split_whitespace()
+                    .next()
+                    .and_then(|p| p.parse::<u16>().ok())
+                    .unwrap_or(0);
+                audio_port_open = port > 0;
+                audio_direction_ok = true;
+            } else {
+                in_audio = false;
+            }
+        } else if in_audio {
+            if line == "a=inactive" || line == "a=sendonly" {
+                audio_direction_ok = false;
+            }
+        }
+    }
+    in_audio && audio_port_open && audio_direction_ok
+}
 
 fn register_h264_video_codecs(m: &mut MediaEngine) -> anyhow::Result<()> {
     let feedback = vec![
@@ -113,7 +169,7 @@ enum VideoTrackSink {
     Hevc(Arc<TrackLocalStaticRTP>),
 }
 
-/// Dedicated low-latency WebRTC DataChannel label for binary PCM16LE audio.
+/// Dedicated WebRTC DataChannel label reserved for upstream virtual mic (`ZVM1`).
 pub const AUDIO_DATA_CHANNEL_LABEL: &str = "zterm-audio";
 /// Dedicated unreliable, unordered WebRTC DataChannel label for multi-packet-size diagnostics.
 pub const DIAG_PROBE_DATA_CHANNEL_LABEL: &str = "zterm-diag-probe";
@@ -285,14 +341,12 @@ async fn attach_diag_probe_channel(
     }));
     Ok(diag_dc)
 }
-/// 4-byte ASCII magic header (`"ZAU1"`) prefixing every binary audio frame.
-pub const AUDIO_FRAME_MAGIC: [u8; 4] = [0x5A, 0x41, 0x55, 0x31];
 /// 4-byte ASCII magic header (`"ZVM1"`) prefixing every upstream binary virtual mic frame.
 pub const VIRTUAL_MIC_FRAME_MAGIC: [u8; 4] = [0x5A, 0x56, 0x4D, 0x31];
 /// Fixed byte size of `[magic: 4][sample_rate_le: 4]`.
 pub const AUDIO_FRAME_HEADER_BYTES: usize = 8;
-/// Bounded queue depth for non-blocking binary audio sends (~320-640ms at 10-20ms frames).
-const AUDIO_SEND_QUEUE_CAPACITY: usize = 32;
+/// Bounded queue depth for non-blocking Opus RTP audio sends (160–320 ms at 10–20 ms frames).
+const AUDIO_RTP_QUEUE_CAPACITY: usize = 16;
 
 /// Parses an upstream `"ZVM1"` binary virtual mic frame:
 /// `[0x5A, 0x56, 0x4D, 0x31][sample_rate: u32 LE][pcm16le samples...]`.
@@ -361,7 +415,9 @@ fn wait_for_swapped_slot_or_close(
 pub struct WebRtcStreamSession {
     pc: Arc<RTCPeerConnection>,
     audio_dc: Arc<RTCDataChannel>,
-    audio_tx: mpsc::Sender<Bytes>,
+    audio_rtp_tx: mpsc::Sender<EncodedOpusPacket>,
+    audio_negotiated: Arc<AtomicBool>,
+    audio_high_loss: Arc<AtomicBool>,
     capture: Mutex<Option<Arc<CaptureVtSession>>>,
     lan_capture: StdMutex<Option<std::sync::Weak<CaptureVtSession>>>,
     active_cap: Arc<StdMutex<Option<std::sync::Weak<CaptureVtSession>>>>,
@@ -452,7 +508,9 @@ impl WebRtcStreamSession {
             Arc::clone(&selected_pair_label),
         )
         .await?;
-        let (audio_tx, _audio_rx) = mpsc::channel::<Bytes>(1);
+        let (audio_rtp_tx, _audio_rtp_rx) = mpsc::channel::<EncodedOpusPacket>(1);
+        let audio_negotiated = Arc::new(AtomicBool::new(false));
+        let audio_high_loss = Arc::new(AtomicBool::new(false));
 
         let ice_tx = event_tx.clone();
         let prefixes_for_local = Arc::clone(&local_lan_prefixes);
@@ -548,7 +606,9 @@ impl WebRtcStreamSession {
         let session = Arc::new(Self {
             pc,
             audio_dc,
-            audio_tx,
+            audio_rtp_tx,
+            audio_negotiated,
+            audio_high_loss,
             capture: Mutex::new(None),
             lan_capture: StdMutex::new(None),
             active_cap: Arc::new(StdMutex::new(None)),
@@ -671,11 +731,11 @@ impl WebRtcStreamSession {
         let selected_pair_label = Arc::new(StdMutex::new(String::new()));
         let mut m = MediaEngine::default();
         if codec == VideoCodec::Hevc {
-            m.register_default_codecs()?;
             register_h265_codec(&mut m)?;
         } else {
             register_h264_video_codecs(&mut m)?;
         }
+        register_opus_audio_codec(&mut m)?;
         let mut registry = Registry::new();
         registry = register_default_interceptors(registry, &mut m)?;
         registry.add(Box::new(RtpPacerBuilder {
@@ -757,7 +817,7 @@ impl WebRtcStreamSession {
         };
         let pc = Arc::new(api.new_peer_connection(config).await?);
 
-        let video_sink = match codec {
+        let (video_sink, rtp_sender) = match codec {
             VideoCodec::Hevc => {
                 let track = Arc::new(TrackLocalStaticRTP::new(
                     RTCRtpCodecCapability {
@@ -767,10 +827,12 @@ impl WebRtcStreamSession {
                         ..Default::default()
                     },
                     "video".to_string(),
-                    "zterm-remote-window".to_string(),
+                    REMOTE_MEDIA_STREAM_ID.to_string(),
                 ));
-                pc.add_track(Arc::clone(&track) as Arc<dyn TrackLocal + Send + Sync>).await?;
-                VideoTrackSink::Hevc(track)
+                let sender = pc
+                    .add_track(Arc::clone(&track) as Arc<dyn TrackLocal + Send + Sync>)
+                    .await?;
+                (VideoTrackSink::Hevc(track), sender)
             }
             VideoCodec::H264 => {
                 let track = Arc::new(TrackLocalStaticSample::new(
@@ -779,18 +841,80 @@ impl WebRtcStreamSession {
                         ..Default::default()
                     },
                     "video".to_string(),
-                    "zterm-remote-window".to_string(),
+                    REMOTE_MEDIA_STREAM_ID.to_string(),
                 ));
-                pc.add_track(Arc::clone(&track) as Arc<dyn TrackLocal + Send + Sync>).await?;
-                VideoTrackSink::H264(track)
+                let sender = pc
+                    .add_track(Arc::clone(&track) as Arc<dyn TrackLocal + Send + Sync>)
+                    .await?;
+                (VideoTrackSink::H264(track), sender)
             }
         };
-        let rtp_sender = pc
-            .get_senders()
-            .await
-            .into_iter()
-            .next()
-            .ok_or_else(|| anyhow::anyhow!("missing video RTCRtpSender after add_track"))?;
+
+        let audio_track = Arc::new(TrackLocalStaticSample::new(
+            RTCRtpCodecCapability {
+                mime_type: MIME_TYPE_OPUS.to_owned(),
+                clock_rate: 48_000,
+                channels: 2,
+                sdp_fmtp_line: OPUS_SDP_FMTP.to_owned(),
+                ..Default::default()
+            },
+            "audio".to_string(),
+            REMOTE_MEDIA_STREAM_ID.to_string(),
+        ));
+        let audio_rtp_sender = pc
+            .add_track(Arc::clone(&audio_track) as Arc<dyn TrackLocal + Send + Sync>)
+            .await?;
+        let audio_negotiated = Arc::new(AtomicBool::new(false));
+        let audio_high_loss = Arc::new(AtomicBool::new(false));
+        let audio_high_loss_rtcp = Arc::clone(&audio_high_loss);
+        let audio_closed_rtcp = Arc::clone(&is_closed);
+        tokio::spawn(async move {
+            let mut currently_high = false;
+            while let Ok((packets, _)) = audio_rtp_sender.read_rtcp().await {
+                if audio_closed_rtcp.load(Ordering::Acquire) {
+                    break;
+                }
+                let mut max_lost_pct: Option<u8> = None;
+                for pkt in packets {
+                    if let Some(rr) = pkt.as_any().downcast_ref::<webrtc::rtcp::receiver_report::ReceiverReport>() {
+                        for report in &rr.reports {
+                            let pct = ((u16::from(report.fraction_lost) * 100) / 256).min(100) as u8;
+                            max_lost_pct = Some(max_lost_pct.map_or(pct, |prev| prev.max(pct)));
+                        }
+                    }
+                }
+                if let Some(pct) = max_lost_pct {
+                    let next_high = step_audio_loss_hysteresis(currently_high, pct);
+                    if next_high != currently_high {
+                        currently_high = next_high;
+                        audio_high_loss_rtcp.store(next_high, Ordering::Release);
+                        tracing::info!(fraction_lost_pct = pct, high_loss = next_high, "audio RTCP loss state updated");
+                    }
+                }
+            }
+        });
+        let (audio_rtp_tx, mut audio_rtp_rx) = mpsc::channel::<EncodedOpusPacket>(AUDIO_RTP_QUEUE_CAPACITY);
+        let audio_track_for_pump = Arc::clone(&audio_track);
+        let closed_for_audio_rtp = Arc::clone(&is_closed);
+        let audio_negotiated_for_pump = Arc::clone(&audio_negotiated);
+        tokio::spawn(async move {
+            while let Some(pkt) = audio_rtp_rx.recv().await {
+                if closed_for_audio_rtp.load(Ordering::Acquire) {
+                    break;
+                }
+                if !audio_negotiated_for_pump.load(Ordering::Acquire) {
+                    continue;
+                }
+                let sample = Sample {
+                    data: pkt.payload,
+                    duration: pkt.duration,
+                    ..Default::default()
+                };
+                if let Err(error) = audio_track_for_pump.write_sample(&sample).await {
+                    tracing::debug!(%error, "audio RTP write_sample failed");
+                }
+            }
+        });
 
         let session_epoch = Instant::now();
         let last_overflow_ms = Arc::new(AtomicU64::new(0));
@@ -1167,22 +1291,6 @@ impl WebRtcStreamSession {
             }
             Box::pin(async {})
         }));
-        let (audio_tx, mut audio_rx) = mpsc::channel::<Bytes>(AUDIO_SEND_QUEUE_CAPACITY);
-        let audio_dc_for_pump = Arc::clone(&audio_dc);
-        let closed_for_audio = Arc::clone(&is_closed);
-        tokio::spawn(async move {
-            while let Some(packet) = audio_rx.recv().await {
-                if closed_for_audio.load(Ordering::Acquire) {
-                    break;
-                }
-                if audio_dc_for_pump.ready_state() != RTCDataChannelState::Open {
-                    continue;
-                }
-                if let Err(error) = audio_dc_for_pump.send(&packet).await {
-                    tracing::debug!(%error, "binary audio datachannel send failed");
-                }
-            }
-        });
 
         let _diag_dc = attach_diag_probe_channel(
             &pc,
@@ -1493,7 +1601,9 @@ impl WebRtcStreamSession {
         let session = Arc::new(Self {
             pc,
             audio_dc,
-            audio_tx,
+            audio_rtp_tx,
+            audio_negotiated,
+            audio_high_loss,
             capture: Mutex::new(shared_capture.or(owned_capture)),
             lan_capture: StdMutex::new(lan_cap_weak),
             active_cap: Arc::clone(&active_cap),
@@ -1721,8 +1831,11 @@ impl WebRtcStreamSession {
                 "webrtc deferred remote SDP ICE candidates"
             );
         }
+        let accepted_audio = sdp_accepts_remote_audio(&normalized_sdp);
         let desc = RTCSessionDescription::answer(normalized_sdp)?;
         self.pc.set_remote_description(desc).await?;
+        self.audio_negotiated.store(accepted_audio, Ordering::Release);
+        tracing::info!(accepted_audio, "webrtc remote SDP answer applied (audio capability gate)");
         *self.remote_desc_set.lock().await = true;
         let pending = {
             let mut guard = self.pending_candidates.lock().await;
@@ -1953,58 +2066,32 @@ impl WebRtcStreamSession {
         }
     }
 
-    /// Encodes mono `i16` PCM samples into the binary `"ZAU1"` wire frame.
-    /// Layout: `[0x5A, 0x41, 0x55, 0x31][sample_rate: u32 LE][pcm16le samples...]`.
-    pub fn encode_audio_pcm_frame(sample_rate: u32, pcm: &[i16]) -> Bytes {
-        let rate = sample_rate.max(8000);
-        let mut buf = BytesMut::with_capacity(AUDIO_FRAME_HEADER_BYTES + std::mem::size_of_val(pcm));
-        buf.put_slice(&AUDIO_FRAME_MAGIC);
-        buf.put_u32_le(rate);
-        #[cfg(target_endian = "little")]
-        {
-            let raw = unsafe {
-                std::slice::from_raw_parts(pcm.as_ptr().cast::<u8>(), std::mem::size_of_val(pcm))
-            };
-            buf.put_slice(raw);
-        }
-        #[cfg(not(target_endian = "little"))]
-        {
-            for &sample in pcm {
-                buf.put_i16_le(sample);
-            }
-        }
-        buf.freeze()
-    }
-
-    /// Encodes already-packed little-endian mono PCM16 bytes into the binary `"ZAU1"` wire frame.
-    /// Any trailing odd byte is dropped so the payload always contains complete `i16` samples.
-    pub fn encode_audio_pcm16le_frame(sample_rate: u32, pcm16le: &[u8]) -> Bytes {
-        let rate = sample_rate.max(8000);
-        let even_len = pcm16le.len() & !1;
-        let mut buf = BytesMut::with_capacity(AUDIO_FRAME_HEADER_BYTES + even_len);
-        buf.put_slice(&AUDIO_FRAME_MAGIC);
-        buf.put_u32_le(rate);
-        buf.put_slice(&pcm16le[..even_len]);
-        buf.freeze()
-    }
-
-    pub fn has_open_audio_channel(&self) -> bool {
+    /// Returns `true` only when the peer connection is connected, open, and
+    /// SDP negotiation accepted the Opus `m=audio` track (Fail-Closed otherwise).
+    pub fn is_audio_rtp_ready(&self) -> bool {
         !self.is_closed.load(Ordering::Acquire)
-            && self.audio_dc.ready_state() == RTCDataChannelState::Open
+            && self.is_connected.load(Ordering::Acquire)
+            && self.audio_negotiated.load(Ordering::Acquire)
     }
 
-    /// Enqueues a pre-encoded `"ZAU1"` binary audio frame without blocking the audio callback.
-    /// Returns `true` when the frame was queued or intentionally dropped due to full low-latency
-    /// queue (preventing fallback flood over the WebSocket control channel), and `false` when
-    /// the binary DataChannel is unavailable/closed.
-    pub fn send_audio_pcm_binary(&self, packet: Bytes) -> bool {
-        if !self.has_open_audio_channel() {
+    pub fn desired_audio_profile_key(&self, game_mode: bool) -> AudioOpusProfileKey {
+        let effective_relay = self.relay_only || self.is_relay_pair.load(Ordering::Acquire);
+        let lan_direct = self.is_lan_direct.load(Ordering::Acquire);
+        let high_loss = self.audio_high_loss.load(Ordering::Acquire);
+        let path = classify_network_path(effective_relay, lan_direct);
+        resolve_audio_opus_profile(path, game_mode, high_loss).key
+    }
+
+    /// Enqueues a pre-encoded stereo Opus packet for RTP delivery without blocking.
+    /// Drops stale packets when the bounded queue is full to preserve low latency.
+    pub fn send_audio_opus_rtp(&self, packet: EncodedOpusPacket) -> bool {
+        if !self.is_audio_rtp_ready() {
             return false;
         }
-        match self.audio_tx.try_send(packet) {
+        match self.audio_rtp_tx.try_send(packet) {
             Ok(()) => true,
             Err(mpsc::error::TrySendError::Full(_)) => {
-                tracing::trace!("binary audio send queue full; dropping stale frame");
+                tracing::trace!("audio RTP send queue full; dropping stale opus frame");
                 true
             }
             Err(mpsc::error::TrySendError::Closed(_)) => false,
@@ -2052,8 +2139,8 @@ fn enable_windows_high_res_timer() {
 #[cfg(test)]
 mod pause_tests {
     use super::{
-        parse_virtual_mic_pcm_frame, AtomicBool, Bytes, WebRtcStreamSession,
-        AUDIO_FRAME_HEADER_BYTES, AUDIO_FRAME_MAGIC, VIRTUAL_MIC_FRAME_MAGIC,
+        parse_virtual_mic_pcm_frame, sdp_accepts_remote_audio, AtomicBool, Bytes,
+        AUDIO_FRAME_HEADER_BYTES, VIRTUAL_MIC_FRAME_MAGIC,
     };
     use std::sync::atomic::Ordering;
 
@@ -2088,40 +2175,26 @@ mod pause_tests {
 
     #[test]
     fn parse_virtual_mic_pcm_frame_rejects_invalid_inputs() {
-        assert!(parse_virtual_mic_pcm_frame(&build_vmic_frame(AUDIO_FRAME_MAGIC, 16_000, &[0, 0])).is_none());
+        assert!(parse_virtual_mic_pcm_frame(&build_vmic_frame(*b"ZAU1", 16_000, &[0, 0])).is_none());
         assert!(parse_virtual_mic_pcm_frame(&Bytes::from_static(b"ZVM1\x80\x3e\x00")).is_none());
         assert!(parse_virtual_mic_pcm_frame(&build_vmic_frame(VIRTUAL_MIC_FRAME_MAGIC, 16_000, &[1, 2, 3])).is_none());
         assert!(parse_virtual_mic_pcm_frame(&build_vmic_frame(VIRTUAL_MIC_FRAME_MAGIC, 7_999, &[0, 0])).is_none());
     }
 
     #[test]
-    fn encode_audio_pcm_frame_round_trips_magic_rate_and_samples() {
-        let samples: [i16; 4] = [0, 1000, -1000, i16::MIN];
-        let frame = WebRtcStreamSession::encode_audio_pcm_frame(48_000, &samples);
-        assert_eq!(frame.len(), AUDIO_FRAME_HEADER_BYTES + samples.len() * 2);
-        assert_eq!(&frame[..4], &AUDIO_FRAME_MAGIC);
-        assert_eq!(u32::from_le_bytes(frame[4..8].try_into().unwrap()), 48_000);
-        let decoded: Vec<i16> = frame[8..]
-            .chunks_exact(2)
-            .map(|c| i16::from_le_bytes([c[0], c[1]]))
-            .collect();
-        assert_eq!(decoded, samples);
-
-        let low_rate = WebRtcStreamSession::encode_audio_pcm_frame(4_000, &[42]);
-        assert_eq!(u32::from_le_bytes(low_rate[4..8].try_into().unwrap()), 8_000);
-    }
-
-    #[test]
-    fn encode_audio_pcm16le_frame_trims_odd_byte_and_matches_i16_encoder() {
-        let samples: [i16; 2] = [1000, -1000];
-        let mut raw = Vec::new();
-        for s in samples {
-            raw.extend_from_slice(&s.to_le_bytes());
-        }
-        raw.push(0xFF);
-        let from_le = WebRtcStreamSession::encode_audio_pcm16le_frame(24_000, &raw);
-        let from_i16 = WebRtcStreamSession::encode_audio_pcm_frame(24_000, &samples);
-        assert_eq!(from_le, from_i16);
+    fn sdp_accepts_remote_audio_fails_closed_on_rejected_or_inactive() {
+        let accepted_recvonly = "v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 102\r\na=recvonly\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=recvonly\r\n";
+        assert!(sdp_accepts_remote_audio(accepted_recvonly));
+        let accepted_sendrecv = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendrecv\r\n";
+        assert!(sdp_accepts_remote_audio(accepted_sendrecv));
+        let rejected_port_zero = "v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 102\r\nm=audio 0 UDP/TLS/RTP/SAVPF 111\r\n";
+        assert!(!sdp_accepts_remote_audio(rejected_port_zero));
+        let inactive = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=inactive\r\n";
+        assert!(!sdp_accepts_remote_audio(inactive));
+        let sendonly_peer = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendonly\r\n";
+        assert!(!sdp_accepts_remote_audio(sendonly_peer));
+        let no_audio = "v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 102\r\na=recvonly\r\n";
+        assert!(!sdp_accepts_remote_audio(no_audio));
     }
 
     #[test]

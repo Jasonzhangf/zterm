@@ -1248,6 +1248,7 @@ describe('MacRemoteWindowClient', () => {
       createAnswer: async () => ({ type: 'answer', sdp: 'ok' }),
       setLocalDescription: async () => {},
       ondatachannel: undefined as undefined | ((ev: { channel: typeof audioChannel }) => void),
+      ontrack: undefined as undefined | ((ev: { track: { id: string; kind: string }; receiver: object; streams: MediaStream[] }) => void),
     };
     vi.stubGlobal('RTCPeerConnection', class { constructor() { return peer; } });
     let receive: (msg: BridgeServerMessage) => void = () => {};
@@ -1255,9 +1256,7 @@ describe('MacRemoteWindowClient', () => {
       sendRawJson: () => true,
       onServerMessage: (fn) => { receive = fn; return () => {}; },
     });
-    const receivedFrames: Array<ArrayBuffer | Uint8Array> = [];
     try {
-      client.setAudioBinaryHandler((frame) => receivedFrames.push(frame));
       const target = makeTarget('12', 'app-window');
       client.startStream(target, { width: 900, height: 600 });
       const streamId = client.getSnapshot().streamId;
@@ -1267,18 +1266,14 @@ describe('MacRemoteWindowClient', () => {
       } as unknown as BridgeServerMessage);
       await vi.waitFor(() => expect(peer.ondatachannel).toBeTypeOf('function'));
       peer.ondatachannel!({ channel: audioChannel });
+      // zterm-audio DC is reserved for upstream ZVM1; downstream frames are not attached.
+      expect(audioChannel.onmessage).toBeNull();
 
-      const frame = new ArrayBuffer(12);
-      new Uint8Array(frame).set([0x5a, 0x41, 0x55, 0x31], 0);
-      new DataView(frame).setUint32(4, 24000, true);
-
-      writeAutoRemoteAudioEnabled(false);
-      audioChannel.onmessage?.({ data: frame });
-      expect(receivedFrames).toHaveLength(0);
-
-      writeAutoRemoteAudioEnabled(true);
-      audioChannel.onmessage?.({ data: frame });
-      expect(receivedFrames).toHaveLength(1);
+      // WebRTC RTP audio track updates snapshot.audioTrack without clobbering mediaStream.
+      const fakeAudioTrack = { id: 'opus-audio-1', kind: 'audio' };
+      peer.ontrack?.({ track: fakeAudioTrack, receiver: {}, streams: [] });
+      expect(client.getSnapshot().audioTrack).toBe(fakeAudioTrack);
+      expect(client.getSnapshot().mediaStream).toBeNull();
     } finally {
       writeAutoRemoteAudioEnabled(true);
       client.dispose();
@@ -2039,7 +2034,6 @@ describe('MacRemoteWindowClient', () => {
         onclose: null as (() => void) | null,
         close() {},
       };
-      client.setAudioBinaryHandler(null);
       lastPc?.ondatachannel?.({ channel: fakeChannel });
       const frame = new Uint8Array(12);
       frame.set([0x5a, 0x41, 0x55, 0x31], 0);

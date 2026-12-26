@@ -11,6 +11,7 @@ mod encoder_fsm;
 mod encoder_pool;
 mod encoder_pool_policy;
 mod encoder_recovery_policy;
+mod host_audio_hub;
 mod host_privacy_audio;
 mod host_stream_control;
 mod host_stream_control_policy;
@@ -245,7 +246,7 @@ async fn async_main() -> anyhow::Result<()> {
         virtual_display_resize_gate: Mutex::new(()),
         input: InputExecutor::spawn(),
         vmic: VirtualMicManager::new(),
-        audio_subscribers: Arc::new(std::sync::Mutex::new(HashMap::new())),
+        host_audio_hub: host_audio_hub::HostAudioHub::new(),
         privacy_audio: host_privacy_audio::HostPrivacyAudioManager::new(),
         computer_use,
     });
@@ -1134,6 +1135,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             let prev_paused = active.video_paused;
                             let user_initiated = q.video_profile.user_initiated.unwrap_or(false);
                             active.demand = demand;
+                            active.remote_audio_game_mode.store(game_mode, Ordering::Relaxed);
                             active.video_paused = paused;
                             active.last_heartbeat_at_ms.store(encoder_pool::current_epoch_ms(), Ordering::Relaxed);
                             active.quality_lane = encoder_pool::classify_encoder_quality_lane(
@@ -2743,66 +2745,34 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 }
             }
             "remote-audio-start" => {
-                let keys: Vec<encoder_pool::EncoderKey> = {
+                {
                     let guard = state.active_streams.lock().await;
-                    let mut out_keys = Vec::new();
                     for active in guard.values() {
                         if active.owner_conn_id == conn_id {
                             active.remote_audio_enabled.store(true, Ordering::Relaxed);
-                            if !out_keys.contains(&active.encoder_key) {
-                                out_keys.push(active.encoder_key);
-                            }
                             let _ = out_tx.send(json!({
                                 "type": "remote-audio-state",
-                                "payload": { "active": true, "sampleRate": 24000 },
+                                "payload": { "active": true, "sampleRate": 48000, "channels": 2, "codec": "opus" },
                             }));
                         }
                     }
-                    out_keys
-                };
-                if !keys.is_empty() {
-                    let encoders = state.shared_encoders.lock().await;
-                    for key in keys {
-                        if let Some(cap) = encoders.get(&key) {
-                            cap.set_audio_capture_enabled(true);
-                        }
-                    }
                 }
+                state.host_audio_hub.reconcile_capture();
             }
             "remote-audio-stop" => {
-                let disable_keys: Vec<encoder_pool::EncoderKey> = {
+                {
                     let guard = state.active_streams.lock().await;
-                    let mut affected = Vec::new();
                     for active in guard.values() {
                         if active.owner_conn_id == conn_id {
                             active.remote_audio_enabled.store(false, Ordering::Relaxed);
-                            if !affected.contains(&active.encoder_key) {
-                                affected.push(active.encoder_key);
-                            }
                             let _ = out_tx.send(json!({
                                 "type": "remote-audio-state",
-                                "payload": { "active": false, "sampleRate": 24000 },
+                                "payload": { "active": false, "sampleRate": 48000, "channels": 2, "codec": "opus" },
                             }));
                         }
                     }
-                    affected
-                        .into_iter()
-                        .filter(|key| {
-                            !guard.values().any(|a| {
-                                a.encoder_key == *key
-                                    && a.remote_audio_enabled.load(Ordering::Relaxed)
-                            })
-                        })
-                        .collect()
-                };
-                if !disable_keys.is_empty() {
-                    let encoders = state.shared_encoders.lock().await;
-                    for key in disable_keys {
-                        if let Some(cap) = encoders.get(&key) {
-                            cap.set_audio_capture_enabled(false);
-                        }
-                    }
                 }
+                state.host_audio_hub.reconcile_capture();
             }
             other => {
                 if !state.computer_use.handle_ws_if_matching(other, &envelope, conn_id, &state, &out_tx).await {

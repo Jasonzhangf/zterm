@@ -275,6 +275,7 @@ return initialRemoteWindowOverlayState;
     longPressTimerRef.current = null;
   } }, []);
   const [receiverMediaStream, setReceiverMediaStream] = useState<MediaStream | null>(null);
+  const remoteAudioElementRef = useRef<HTMLAudioElement | null>(null);
   const [overviewMediaStream, setOverviewMediaStream] = useState<MediaStream | null>(null);
   const [playbackBindingsByLane, setPlaybackBindingsByLane] = useState<ReadonlyMap<'focus' | 'overview', RemoteWindowPlaybackBinding>>(() => new Map());
   const [receiverDecodedCommit, setReceiverDecodedCommit] = useState<((commit: DecodedFrameCommit) => boolean) | null>(null);
@@ -932,6 +933,8 @@ return undefined;
     activeStreamReady: lockedSlice.activeStreamReady,
     inputAuthorized: authority.input,
     activeSessionId,
+    mediaStream: receiverMediaStream,
+    audioElementRef: remoteAudioElementRef,
     sendStageControl,
   });
   const latestTargetsRef = useRef<readonly RemoteWindowStreamTargetManifest[]>([]);
@@ -1207,6 +1210,7 @@ return undefined;
       overviewCanvasRef={compositeOverviewCanvasRef}
       videoElementRef={videoElementRef}
       overviewVideoElementRef={overviewVideoElementRef}
+      audioElementRef={remoteAudioElementRef}
       focusDisplayCanvasRef={focusDisplayCanvasRef}
       frozenDisplayCanvasRef={frozenDisplayCanvasRef}
       onVideoLifecycle={(event) => {
@@ -1321,7 +1325,7 @@ return browserOnly ? candidates.filter(isRemoteWindowBrowserTarget) : candidates
       onBitrateTierChange={(next) => { setBitrateTier(next); writeRemoteWindowBitrateTier(next); setPlayoutPresetRef.current?.(mapRemoteWindowBitrateTierToQualityPreset(next)); commitQualitySettings({ preference: next === 'smooth' ? 'smooth' : 'quality', maxBitrateCapMbps: null, maxFrameRateFps: qualitySettings.maxFrameRateFps }); }}
       computedCaptureSummary={formatRemoteWindowCaptureSummary({ target: state.target, resolutionScale, bitrateTier, maxBitrateCapMbps: qualitySettings.maxBitrateCapMbps, maxFrameRateFps: qualitySettings.maxFrameRateFps })} networkHudOpen={networkHudOpen} onNetworkHudOpenChange={setNetworkHudOpen}
       videoCodec={videoCodec} onVideoCodecChange={(c) => { setVideoCodec(c); writeRemoteWindowVideoCodec(c); }} connectedGamepads={connectedGamepads} onGameModeChange={() => { setPlayoutPresetRef.current?.(mapRemoteWindowBitrateTierToQualityPreset(bitrateTier)); }} onStageRelayout={activeSessionId && sendStageControl ? () => sendStageControl(activeSessionId, 'remote-window-stage-relayout-request', { requestId: `android-stage-relayout-${Date.now()}` }) : undefined} onStageFontScaleChange={activeSessionId && sendStageControl ? (tier, tiers, atlasPrimarySecondaryScaling, atlasBandwidthStrategy) => sendStageControl(activeSessionId, 'remote-window-stage-font-scale-request', { requestId: `android-stage-font-${Date.now()}`, tier, tiers, ...(typeof atlasPrimarySecondaryScaling === 'boolean' ? { atlasPrimarySecondaryScaling } : {}), ...(atlasBandwidthStrategy ? { atlasBandwidthStrategy } : {}) }) : undefined} onHostPrivacyChange={activeSessionId && sendStageControl ? (patch) => sendStageControl(activeSessionId, 'remote-window-host-privacy-set', patch) : undefined}
-      developerDiagnostics={<RemoteWindowDeveloperDiagnostics activeSessionId={activeSessionId} appForegroundActive={appForegroundActive !== false} canvasLayout={canvasLayout} liveDiagnostics={liveDiag} receiverAttached={Boolean(receiverMediaStream)} receiverFrameSize={receiverFrameSize} state={state} videoDebugSnapshot={videoDebugSnapshot} videoHasPlayed={videoHasPlayed} viewportDebugSnapshot={viewportDebugSnapshot} startupTelemetry={receiverStartupTelemetry} streamCapability={streamCapability} />}
+      developerDiagnostics={<RemoteWindowDeveloperDiagnostics activeSessionId={activeSessionId} appForegroundActive={appForegroundActive !== false} canvasLayout={canvasLayout} liveDiagnostics={liveDiag} receiverAttached={Boolean(receiverMediaStream)} receiverFrameSize={receiverFrameSize} state={state} videoDebugSnapshot={videoDebugSnapshot} videoHasPlayed={videoHasPlayed} viewportDebugSnapshot={viewportDebugSnapshot} startupTelemetry={receiverStartupTelemetry} streamCapability={streamCapability} audioStats={lastStatsSample?.audio ?? null} />}
     />
   ) : null;
   const toolbarProps: RemoteWindowLockedToolbarProps | null = state.phase === 'targetLocked'

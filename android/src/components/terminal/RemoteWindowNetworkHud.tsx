@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  formatRemoteAudioStatsSummary,
   readSharedNetworkHudOpen,
   remoteNetworkHudSignalChannel,
   writeSharedNetworkHudOpen,
@@ -205,6 +206,11 @@ export function RemoteWindowNetworkHud({
       <div>上限：{targetMbps}</div>
       {frameSize && <div>解码：{frameSize.width} × {frameSize.height}</div>}
       <div>丢包：{lossPct} · {fps} · RTT {rtt}</div>
+      {sample?.audio ? (
+        <div data-testid="remote-window-network-hud-audio">
+          音频：{formatRemoteAudioStatsSummary(sample.audio)}
+        </div>
+      ) : null}
       {resumeSnapshot.epoch > 0 ? (
         <div data-testid="remote-window-network-hud-resume" style={{ fontSize: 11, opacity: 0.9 }}>
           恢复：{resumeSnapshot.waitingResource} · {resumeElapsedMs}ms

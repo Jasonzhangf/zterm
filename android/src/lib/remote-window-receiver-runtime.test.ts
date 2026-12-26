@@ -2269,4 +2269,61 @@ describe('remote window receiver runtime', () => {
       reason: 'Client network changed with closed data channel',
     });
   });
+
+  it('accepts negotiated audio track alongside v2 video lane without failing lane lookup', async () => {
+    MockRTCPeerConnection.reset();
+    const onAudioTrack = vi.fn();
+    const runtime = createRemoteWindowReceiverRuntime({
+      peerConnectionFactory: (configuration) => new MockRTCPeerConnection(configuration) as unknown as RTCPeerConnection,
+      mediaStreamFactory: () => new MockMediaStream() as unknown as MediaStream,
+      onAudioTrack,
+    });
+    const pending = runtime.startStream({
+      streamId: 'stream-with-audio',
+      target: makeTarget(),
+      protocolVersion: 2,
+      sendIceCandidate: vi.fn(),
+      sendAnswer: vi.fn(),
+      startRemote: vi.fn(async () => ({
+        requestId: 'rw-audio',
+        streamId: 'stream-with-audio',
+        targetId: 'pane-1',
+        mediaPlan: 'single-focus' as const,
+        mediaPlanVersion: 2 as const,
+        offer: { type: 'offer' as const, sdp: 'host-offer' },
+        mediaBindings: [{
+          role: 'focus' as const,
+          epoch: 0,
+          mediaStreamId: 'zterm-remote-window',
+          trackId: 'sender-focus-track',
+        }],
+        capture: {
+          source: 'ScreenCaptureKit' as const,
+          frameWidth: 640,
+          frameHeight: 360,
+          frameRate: 30,
+          targetKind: 'iterm2-pane' as const,
+        },
+        transport: { kind: 'webrtc-video' as const },
+      })),
+    });
+    await flushMicrotasks(20);
+    const peer = MockRTCPeerConnection.instances[0]!;
+    const audioTrack = { id: 'opus-audio-track', kind: 'audio', stop: vi.fn() } as unknown as MediaStreamTrack;
+    peer.ontrack?.({
+      track: audioTrack,
+      receiver: { track: audioTrack },
+      streams: [],
+    } as unknown as RTCTrackEvent);
+    expect(onAudioTrack).toHaveBeenCalledWith(audioTrack, 'stream-with-audio');
+    expect((audioTrack.stop as ReturnType<typeof vi.fn>)).not.toHaveBeenCalled();
+
+    const videoTrack = new MockMediaTrack();
+    videoTrack.id = 'receiver-focus-track-audio';
+    peer.emitVideoTrack(new MockMediaStream([videoTrack]), '0');
+    const resolved = await pending;
+    expect(runtime.getActiveStreamIds()).toEqual(['stream-with-audio']);
+    expect(resolved.mediaStream.getTracks()).toContain(videoTrack);
+    expect(resolved.mediaStream.getTracks()).toContain(audioTrack);
+  });
 });

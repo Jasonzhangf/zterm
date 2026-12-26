@@ -69,7 +69,6 @@ const TARGET_LANE_MEDIA_REPLY_TYPES: &[&str] = &[
     "remote-window-launch-result",
     "virtual-mic-state",
     "remote-audio-state",
-    "remote-audio-data",
     "remote-window-host-privacy-state",
     "remote-window-atlas-layout",
     "remote-window-atlas-expanding",
