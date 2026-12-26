@@ -475,10 +475,153 @@ test('Harmony entry supports App Continuation, desktop orientation, and forwards
   assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyContinuation'\)/);
   assert.match(source, /registerJavaScriptProxy\(this\.orientation, 'ZTermHarmonyOrientation', \['setOrientation'\], \[\], LOCAL_APP_PERMISSION\)/);
   assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyOrientation'\)/);
+  assert.match(source, /registerJavaScriptProxy\(this\.fileBridge, 'ZTermHarmonyFileBridge', \['saveFileBase64', 'openOrShareFile'\], \[\], LOCAL_APP_PERMISSION\)/);
+  assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyFileBridge'\)/);
   assert.match(source, /window\.Orientation\.LANDSCAPE[\s\S]*window\.Orientation\.PORTRAIT[\s\S]*window\.Orientation\.FOLLOW_DESKTOP/);
   assert.match(source, /win\.on\('windowSizeChange', this\.onWindowSizeChange\)/);
   assert.match(source, /win\.on\('windowStatusChange', this\.onWindowSizeChange\)/);
   assert.match(source, /\.onPageEnd\(\(\) => \{/);
   assert.match(source, /this\.appWindow\?\.off\('windowSizeChange', this\.onWindowSizeChange\)/);
   assert.match(source, /window\.dispatchEvent\(new Event\('resize'\)\)/);
+});
+
+test('HarmonyFileBridge saves collision-free base64 files and opens/shares with viewData fallback', async () => {
+  const fileBridgeSource = await readFile(
+    new URL('../../entry/src/main/ets/files/HarmonyFileBridge.ets', import.meta.url),
+    'utf8',
+  );
+  const stripped = fileBridgeSource
+    .replace(/^import .*$/gm, '')
+    .replace(/^interface [\s\S]*?^\}/gm, '')
+    .replace(/export class /g, 'class ')
+    .replace(/function sanitizeBaseName\(raw: string\): string/, 'function sanitizeBaseName(raw)')
+    .replace(/function splitNameAndExtension\(fileName: string\): \{ stem: string; ext: string \}/, 'function splitNameAndExtension(fileName)')
+    .replace(/function resolveCollisionFreeName\(existingNames: string\[\], fileName: string\): string/, 'function resolveCollisionFreeName(existingNames, fileName)')
+    .replace(/const taken = new Set<string>\(\);/g, 'const taken = new Set();')
+    .replace(/function inferUtd\(filePath: string, mimeType: string\): string/, 'function inferUtd(filePath, mimeType)')
+    .replace(/private context: common\.UIAbilityContext;/, '')
+    .replace(/constructor\(context: common\.UIAbilityContext\)/, 'constructor(context)')
+    .replace(/private ensureDownloadsDir\(\): string/, 'ensureDownloadsDir()')
+    .replace(/private startViewAbility\(uri: string, mimeType: string\): void/, 'startViewAbility(uri, mimeType)')
+    .replace(/saveFileBase64\(fileName: string, dataBase64: string, mimeType: string\): string/, 'saveFileBase64(fileName, dataBase64, mimeType)')
+    .replace(/openOrShareFile\(filePath: string, mimeType: string, mode: string\): string/, 'openOrShareFile(filePath, mimeType, mode)')
+    .replace(/let fd: number = -1;/g, 'let fd = -1;')
+    .replace(/let existing: string\[\] = \[\];/g, 'let existing = [];')
+    .replace(/const want: Want = /g, 'const want = ')
+    .replace(/const invalid: SaveFileResult = /g, 'const invalid = ')
+    .replace(/const okResult: SaveFileResult = /g, 'const okResult = ')
+    .replace(/const failResult: SaveFileResult = /g, 'const failResult = ')
+    .replace(/const invalid: ActionResult = /g, 'const invalid = ')
+    .replace(/const missing: ActionResult = /g, 'const missing = ')
+    .replace(/const okResult: ActionResult = /g, 'const okResult = ')
+    .replace(/const failResult: ActionResult = /g, 'const failResult = ')
+    .replace(/\(error: Error\)/g, '(error)')
+    .replace(/\(shareError: Error\)/g, '(shareError)');
+
+  const files = new Map();
+  const existingDirs = new Set();
+  const startedWants = [];
+  const shareCalls = [];
+  let failShareKit = false;
+
+  const fileIo = {
+    OpenMode: { CREATE: 1, READ_WRITE: 2, TRUNC: 4 },
+    accessSync(dir) { return existingDirs.has(dir); },
+    mkdirSync(dir) { existingDirs.add(dir); },
+    listFileSync(dir) {
+      const prefix = `${dir}/`;
+      return [...files.keys()].filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length));
+    },
+    openSync(path) { files.set(path, new Uint8Array(0)); return { fd: path }; },
+    writeSync(fd, buf) { files.set(fd, new Uint8Array(buf)); },
+    closeSync() {},
+    statSync(path) {
+      if (!files.has(path)) throw new Error('ENOENT');
+      return { size: files.get(path).byteLength };
+    },
+  };
+  const util = {
+    Base64Helper: class {
+      decodeSync(b64) { return new Uint8Array(Buffer.from(b64, 'base64')); }
+    },
+  };
+  const fileUri = {
+    getUriFromPath(p) { return `file://app${p}`; },
+  };
+  const uniformTypeDescriptor = {
+    UniformDataType: { GENERAL_FILE: 'general.file' },
+    getUniformDataTypeByMIMEType() { return 'com.adobe.pdf'; },
+    getUniformDataTypeByFilenameExtension() { return 'general.plain-text'; },
+  };
+  const systemShare = {
+    SelectionMode: { SINGLE: 0 },
+    SharePreviewMode: { DEFAULT: 0 },
+    SharedData: class { constructor(data) { this.data = data; } },
+    ShareController: class {
+      constructor(sharedData) { this.sharedData = sharedData; }
+      show(_ctx, opts) {
+        if (failShareKit) throw new Error('ShareKit unavailable');
+        shareCalls.push({ data: this.sharedData.data, opts });
+        return Promise.resolve();
+      }
+    },
+  };
+  const wantConstant = { Flags: { FLAG_AUTH_READ_URI_PERMISSION: 1 } };
+  const hilog = { info() {}, warn() {}, error() {} };
+  const context = {
+    filesDir: '/data/storage/el2/base/haps/entry/files',
+    startAbility(want) { startedWants.push(want); return Promise.resolve(); },
+  };
+
+  const bridge = vm.runInNewContext(`${stripped}; new HarmonyFileBridge(context);`, {
+    context,
+    fileIo,
+    fileUri,
+    util,
+    uniformTypeDescriptor,
+    systemShare,
+    wantConstant,
+    hilog,
+  });
+
+  const saved1 = JSON.parse(bridge.saveFileBase64('../report.pdf', Buffer.from('one').toString('base64'), 'application/pdf'));
+  assert.equal(saved1.ok, true);
+  assert.equal(saved1.fileName, 'report.pdf');
+  assert.equal(saved1.path, '/data/storage/el2/base/haps/entry/files/downloads/report.pdf');
+
+  const saved2 = JSON.parse(bridge.saveFileBase64('REPORT.pdf', Buffer.from('two').toString('base64'), 'application/pdf'));
+  assert.equal(saved2.ok, true);
+  assert.equal(saved2.fileName, 'REPORT (2).pdf');
+  assert.equal(Buffer.from(files.get(saved1.path)).toString('utf8'), 'one');
+  assert.equal(Buffer.from(files.get(saved2.path)).toString('utf8'), 'two');
+
+  const noExt1 = JSON.parse(bridge.saveFileBase64('README', Buffer.from('a').toString('base64'), 'text/plain'));
+  const noExt2 = JSON.parse(bridge.saveFileBase64('README', Buffer.from('b').toString('base64'), 'text/plain'));
+  assert.equal(noExt1.fileName, 'README');
+  assert.equal(noExt2.fileName, 'README (2)');
+
+  // Share mode uses ShareKit when available.
+  const shareOk = JSON.parse(bridge.openOrShareFile(saved1.path, 'application/pdf', 'share'));
+  assert.equal(shareOk.ok, true);
+  assert.equal(shareCalls.length, 1);
+  assert.equal(shareCalls[0].data.uri, `file://app${saved1.path}`);
+  assert.equal(startedWants.length, 0);
+
+  // Share mode falls back to ohos.want.action.viewData if ShareKit throws.
+  failShareKit = true;
+  const shareFallback = JSON.parse(bridge.openOrShareFile(saved1.path, 'application/pdf', 'share'));
+  assert.equal(shareFallback.ok, true);
+  assert.equal(startedWants.length, 1);
+  assert.equal(startedWants[0].action, 'ohos.want.action.viewData');
+  assert.equal(startedWants[0].uri, `file://app${saved1.path}`);
+
+  // Open mode launches ohos.want.action.viewData directly.
+  const openRes = JSON.parse(bridge.openOrShareFile(saved2.path, 'application/pdf', 'open'));
+  assert.equal(openRes.ok, true);
+  assert.equal(startedWants.length, 2);
+  assert.equal(startedWants[1].uri, `file://app${saved2.path}`);
+
+  // Missing file returns explicit error.
+  const missingRes = JSON.parse(bridge.openOrShareFile('/does/not/exist.pdf', 'application/pdf', 'open'));
+  assert.equal(missingRes.ok, false);
 });

@@ -1241,6 +1241,8 @@ return undefined;
           onClose: () => setFileTransferOpen(false),
           sendJson: fileBrowserSessionPort.sendJson,
           onFileTransferMessage: fileBrowserSessionPort.onFileTransferMessage,
+          hosts: workspaceHosts,
+          activeHostId: terminalActionSession?.daemonHostId || terminalActionSession?.id,
         }) : null)}
         attachmentDrawerOpen={attachmentDrawerOpen}
         headerTopInsetPx={headerTopInsetPx}

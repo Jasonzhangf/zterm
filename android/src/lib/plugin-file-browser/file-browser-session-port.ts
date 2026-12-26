@@ -75,7 +75,11 @@ const pendingMessageApplications = new Set<Promise<unknown>>();
 let disposed = false;
 const unsubscribe = subscribe((message) => {
 if ((disposed)) return undefined;
-if ((message.type !== 'remote-screenshot-status')) {
+if (
+  message.type !== 'remote-screenshot-status'
+  && message.type !== 'file-open-response'
+  && message.type !== 'file-hub-push-remote-response'
+) {
   const application = runtime.applyMessage(message).then(() => {
     for (const listener of Array.from(stateListeners)) listener();
   });
