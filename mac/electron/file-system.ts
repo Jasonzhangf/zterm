@@ -17,7 +17,23 @@ export const MAC_FILE_SYSTEM_CHANNELS = {
   mkdir: 'zterm:fs:mkdir',
   getDownloadDir: 'zterm:fs:get-download-dir',
   selectDirectory: 'zterm:fs:select-directory',
+  selectUploadEntries: 'zterm:file-system:select-upload-entries',
+  enumerateUploadEntries: 'zterm:file-system:enumerate-upload-entries',
 } as const;
+
+export interface MacUploadEntry {
+  localPath: string;
+  relativePath: string;
+  fileName: string;
+  size: number;
+}
+
+export interface MacUploadEntriesSelectResult {
+  ok: boolean;
+  entries: MacUploadEntry[];
+  canceled?: boolean;
+  error?: string;
+}
 
 export interface MacLocalFileEntry {
   name: string;
@@ -92,7 +108,12 @@ export interface MacLocalDirectorySelectResult {
 
 export interface MacLocalFileSystemService {
   readdir: (dirPath: string) => Promise<MacLocalDirectoryReadResult>;
-  saveFile: (dirPath: string, fileName: string, dataBase64: string) => Promise<MacLocalFileSaveResult>;
+  saveFile: (
+    dirPath: string,
+    fileName: string,
+    dataBase64: string,
+    options?: { avoidOverwrite?: boolean },
+  ) => Promise<MacLocalFileSaveResult>;
   readFile: (filePath: string) => Promise<MacLocalFileReadResult>;
   readFileChunk: (filePath: string, offset: number, length: number) => Promise<MacLocalFileReadChunkResult>;
   statFile: (filePath: string) => Promise<MacLocalFileStatResult>;
@@ -102,6 +123,7 @@ export interface MacLocalFileSystemService {
   abortWriteFile: (streamId: string) => Promise<{ ok: boolean; error?: string }>;
   mkdir: (dirPath: string) => Promise<{ ok: boolean; error?: string }>;
   getDownloadDir: () => string;
+  enumerateUploadEntries: (paths: readonly string[]) => Promise<MacUploadEntriesSelectResult>;
 }
 
 interface MacFileSystemServiceOptions {
@@ -134,6 +156,53 @@ export function resolveDefaultMacDownloadDir() {
     // ignore
   }
   return os.homedir();
+}
+
+const COMPOUND_ARCHIVE_SUFFIXES = ['.tar.gz', '.tar.bz2', '.tar.xz', '.tar.zst', '.tar.lz', '.tar.lzma'] as const;
+
+function splitBaseAndExt(fileName: string): { base: string; ext: string } {
+  const lower = fileName.toLowerCase();
+  const compound = COMPOUND_ARCHIVE_SUFFIXES.find((suffix) => lower.endsWith(suffix) && fileName.length > suffix.length);
+  const dot = fileName.lastIndexOf('.');
+  return compound
+    ? { base: fileName.slice(0, fileName.length - compound.length), ext: fileName.slice(fileName.length - compound.length) }
+    : dot > 0 && dot < fileName.length - 1
+      ? { base: fileName.slice(0, dot), ext: fileName.slice(dot) }
+      : { base: fileName, ext: '' };
+}
+
+function resolveCollisionFreeNameLocal(dirPath: string, fileName: string, attempt = 1): string {
+  const { base, ext } = splitBaseAndExt(fileName);
+  const candidate = attempt <= 1 ? fileName : `${base} (${attempt})${ext}`;
+  return !fs.existsSync(path.join(dirPath, candidate))
+    ? candidate
+    : resolveCollisionFreeNameLocal(dirPath, fileName, attempt + 1);
+}
+
+async function collectUploadEntriesFromPath(
+  resolvedPath: string,
+  relativePrefix: string,
+  out: MacUploadEntry[],
+): Promise<void> {
+  const stat = await fs.promises.stat(resolvedPath);
+  return stat.isDirectory()
+    ? (async () => {
+        const children = await fs.promises.readdir(resolvedPath, { withFileTypes: true });
+        for (const child of children) {
+          const childPath = path.join(resolvedPath, child.name);
+          const childRel = relativePrefix ? `${relativePrefix}/${child.name}` : child.name;
+          await collectUploadEntriesFromPath(childPath, childRel, out);
+        }
+      })()
+    : (async () => {
+        const fileName = path.basename(resolvedPath);
+        out.push({
+          localPath: resolvedPath,
+          relativePath: relativePrefix || fileName,
+          fileName,
+          size: stat.size,
+        });
+      })();
 }
 
 export function createMacLocalFileSystemService(
@@ -189,12 +258,20 @@ export function createMacLocalFileSystemService(
       }
     },
 
-    async saveFile(dirPath: string, fileName: string, dataBase64: string): Promise<MacLocalFileSaveResult> {
+    async saveFile(
+      dirPath: string,
+      fileName: string,
+      dataBase64: string,
+      saveOptions?: { avoidOverwrite?: boolean },
+    ): Promise<MacLocalFileSaveResult> {
       try {
         const resolvedDir = validatePathInput(dirPath, 'Directory path');
         const safeFileName = validateFileName(fileName);
         await fs.promises.mkdir(resolvedDir, { recursive: true });
-        const filePath = path.join(resolvedDir, safeFileName);
+        const finalName = saveOptions?.avoidOverwrite
+          ? resolveCollisionFreeNameLocal(resolvedDir, safeFileName)
+          : safeFileName;
+        const filePath = path.join(resolvedDir, finalName);
         const buffer = Buffer.from(dataBase64, 'base64');
         await fs.promises.writeFile(filePath, buffer);
         return { ok: true, path: filePath };
@@ -314,6 +391,19 @@ export function createMacLocalFileSystemService(
     getDownloadDir() {
       return defaultDownloadDir;
     },
+
+    async enumerateUploadEntries(paths: readonly string[]): Promise<MacUploadEntriesSelectResult> {
+      try {
+        const entries: MacUploadEntry[] = [];
+        for (const rawPath of paths) {
+          const resolved = validatePathInput(rawPath, 'Upload path');
+          await collectUploadEntriesFromPath(resolved, path.basename(resolved), entries);
+        }
+        return { ok: true, entries };
+      } catch (error) {
+        return { ok: false, entries: [], error: errorToMessage(error) };
+      }
+    },
   };
 }
 
@@ -328,8 +418,16 @@ export function registerMacFileSystemIpcHandlers(
 
   ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.readdir, (_event, payload: { dirPath: string }) =>
     service.readdir(payload.dirPath));
-  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.saveFile, (_event, payload: { dirPath: string; fileName: string; dataBase64: string }) =>
-    service.saveFile(payload.dirPath, payload.fileName, payload.dataBase64));
+  ipcMain.handle(
+    MAC_FILE_SYSTEM_CHANNELS.saveFile,
+    (_event, payload: { dirPath: string; fileName: string; dataBase64: string; avoidOverwrite?: boolean }) =>
+      service.saveFile(
+        payload.dirPath,
+        payload.fileName,
+        payload.dataBase64,
+        payload.avoidOverwrite ? { avoidOverwrite: true } : undefined,
+      ),
+  );
   ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.readFile, (_event, payload: { filePath: string }) =>
     service.readFile(payload.filePath));
   ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.readFileChunk, (_event, payload: { filePath: string; offset: number; length: number }) =>
@@ -347,6 +445,23 @@ export function registerMacFileSystemIpcHandlers(
   ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.mkdir, (_event, payload: { dirPath: string }) =>
     service.mkdir(payload.dirPath));
   ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.getDownloadDir, () => service.getDownloadDir());
+  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.enumerateUploadEntries, (_event, payload: { paths: string[] }) =>
+    service.enumerateUploadEntries(Array.isArray(payload?.paths) ? payload.paths : []));
+  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.selectUploadEntries, async () => (!options.showOpenDialog) ? ({
+      ok: false,
+      entries: [],
+      error: 'File selection is unavailable',
+    } satisfies MacUploadEntriesSelectResult) : (async () => {
+      const result = await options.showOpenDialog!({
+        title: '选择要上传的文件或文件夹',
+        properties: ['openFile', 'openDirectory', 'multiSelections'],
+      });
+      return (result.canceled || result.filePaths.length === 0) ? ({
+        ok: false,
+        canceled: true,
+        entries: [],
+      } satisfies MacUploadEntriesSelectResult) : service.enumerateUploadEntries(result.filePaths);
+    })());
   ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.selectDirectory, async () => (!options.showOpenDialog) ? ({
         ok: false,
         error: 'Directory selection is unavailable',

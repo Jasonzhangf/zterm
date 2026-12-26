@@ -155,8 +155,13 @@ contextBridge.exposeInMainWorld('ztermMac', {
   fileSystem: {
     readdir: (dirPath: string) =>
       ipcRenderer.invoke('zterm:fs:readdir', { dirPath }) as Promise<{ ok: boolean; path: string; entries: Array<{ name: string; type: string; size: number; modified: number; modifiedMs?: number; path?: string }>; error?: string }>,
-    saveFile: (dirPath: string, fileName: string, dataBase64: string) =>
-      ipcRenderer.invoke('zterm:fs:save-file', { dirPath, fileName, dataBase64 }) as Promise<{ ok: boolean; path?: string; error?: string }>,
+    saveFile: (dirPath: string, fileName: string, dataBase64: string, options?: { avoidOverwrite?: boolean }) =>
+      ipcRenderer.invoke('zterm:fs:save-file', {
+        dirPath,
+        fileName,
+        dataBase64,
+        ...(options?.avoidOverwrite ? { avoidOverwrite: true } : {}),
+      }) as Promise<{ ok: boolean; path?: string; error?: string }>,
     readFile: (filePath: string) =>
       ipcRenderer.invoke('zterm:fs:read-file', { filePath }) as Promise<{ ok: boolean; dataBase64: string; size: number; error?: string }>,
     readFileChunk: (filePath: string, offset: number, length: number) =>
@@ -177,6 +182,10 @@ contextBridge.exposeInMainWorld('ztermMac', {
       ipcRenderer.invoke('zterm:fs:get-download-dir') as Promise<string>,
     selectDirectory: () =>
       ipcRenderer.invoke('zterm:fs:select-directory') as Promise<{ ok: boolean; path?: string; canceled?: boolean; error?: string }>,
+    selectUploadEntries: () =>
+      ipcRenderer.invoke('zterm:file-system:select-upload-entries') as Promise<{ ok: boolean; entries: Array<{ localPath: string; relativePath: string; fileName: string; size: number }>; canceled?: boolean; error?: string }>,
+    enumerateUploadEntries: (paths: string[]) =>
+      ipcRenderer.invoke('zterm:file-system:enumerate-upload-entries', { paths }) as Promise<{ ok: boolean; entries: Array<{ localPath: string; relativePath: string; fileName: string; size: number }>; error?: string }>,
   },
   localTmux: {
     listSessions: () => ipcRenderer.invoke('zterm:local-tmux:list-sessions') as Promise<string[]>,
@@ -362,6 +371,8 @@ contextBridge.exposeInMainWorld('ztermMac', {
       ipcRenderer.invoke('zterm:file-hub:rm', payload) as Promise<{ ok: boolean; removedId?: string; error?: string }>,
     revealPath: (localPath: string) =>
       ipcRenderer.invoke('zterm:file-hub:reveal-path', { localPath }) as Promise<{ ok: boolean; localPath?: string; error?: string }>,
+    openPath: (localPath: string) =>
+      ipcRenderer.invoke('zterm:file-hub:open-path', { localPath }) as Promise<{ ok: boolean; localPath?: string; error?: string }>,
     storageList: () =>
       ipcRenderer.invoke('zterm:file-hub:storage-list') as Promise<{
         ok: boolean;

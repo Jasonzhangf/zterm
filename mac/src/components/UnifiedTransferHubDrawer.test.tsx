@@ -186,10 +186,9 @@ describe('UnifiedTransferHubDrawer', () => {
     fireEvent.click(screen.getByTestId('unified-transfer-hub-deliver-img-shared-1'));
     expect(onDeliverImage).toHaveBeenCalledWith('iVBORw0KGgoAAAANSUhEUg==');
 
-    // Switch to file tab, verify storage switcher + drag + deliver
+    // Switch to file tab, verify stripped config + drag + deliver
     fireEvent.click(screen.getByTestId('unified-transfer-hub-tab-file'));
-    const storageSelect = (await screen.findByTestId('unified-transfer-hub-storage-select')) as HTMLSelectElement;
-    expect(storageSelect.value).toBe('t2s');
+    expect(screen.queryByTestId('unified-transfer-hub-storage-select')).toBeNull();
     const fileDt = makeDataTransferMock();
     fireEvent.dragStart(screen.getByTestId('unified-transfer-hub-item-file-1'), { dataTransfer: fileDt });
     expect(JSON.parse(fileDt.getData(ZTERM_TRANSFER_ITEM_MIME))).toMatchObject({
@@ -316,7 +315,7 @@ describe('UnifiedTransferHubDrawer', () => {
     const downloadBtn = await screen.findByTestId('unified-transfer-hub-download-hub-dl-1');
     fireEvent.click(downloadBtn);
     await waitFor(() => {
-      expect(saveFile).toHaveBeenCalledWith('/Users/jason/Downloads/zterm', 'build.zip', payloadB64);
+      expect(saveFile).toHaveBeenCalledWith('/Users/jason/Downloads/zterm', 'build.zip', payloadB64, { avoidOverwrite: true });
       expect(screen.getByText(/已下载到本机：\/Users\/jason\/Downloads\/zterm\/build\.zip/)).toBeTruthy();
     });
 
@@ -324,9 +323,84 @@ describe('UnifiedTransferHubDrawer', () => {
     expect(revealPath).toHaveBeenCalledWith('/Users/jason/Downloads/zterm/build.zip');
 
     fireEvent.click(screen.getByTestId('unified-transfer-hub-upload-btn'));
+    const targetCapsule = await screen.findByTestId('unified-transfer-hub-target-option-all');
+    fireEvent.click(targetCapsule);
     await waitFor(() => {
       expect(readFile).toHaveBeenCalledWith('/tmp/build.zip');
       expect(screen.getByText(/已上传到中转站：build\.zip/)).toBeTruthy();
+    });
+  });
+
+  it('filters file hub items by audience via shared policy, toggles all, and calls openPath when clicking an item row', async () => {
+    const fileListMock = vi.fn().mockResolvedValue({
+      ok: true,
+      manifest: {
+        schemaVersion: 'zterm-file-hub/v1',
+        updatedAt: '2026-12-25T00:00:00.000Z',
+        items: [
+          {
+            itemId: 'item-mac',
+            fileName: 'mac-doc.pdf',
+            bytes: 1024,
+            sha256: 'aaa',
+            sourceDevice: 'coder2',
+            targetDevices: ['macOS'],
+            route: 't2s-shared-hub',
+            storageKind: 't2s-hub',
+            hubRelPath: 'share/mac-doc.pdf',
+            createdAt: '2026-12-25T00:00:00.000Z',
+          },
+          {
+            itemId: 'item-phone',
+            fileName: 'phone-only.apk',
+            bytes: 2048,
+            sha256: 'bbb',
+            sourceDevice: 'coder2',
+            targetDevices: ['pixel-9'],
+            route: 't2s-shared-hub',
+            storageKind: 't2s-hub',
+            hubRelPath: 'share/phone-only.apk',
+            createdAt: '2026-12-25T00:00:00.000Z',
+          },
+        ],
+      },
+    });
+    const getMock = vi.fn().mockResolvedValue({
+      ok: true,
+      localPath: '/Users/jason/Downloads/zterm/mac-doc.pdf',
+    });
+    const openPathMock = vi.fn().mockResolvedValue({ ok: true });
+
+    Object.defineProperty(window, 'ztermMac', {
+      configurable: true,
+      writable: true,
+      value: {
+        platform: 'mac',
+        fileHub: {
+          list: fileListMock,
+          get: getMock,
+          openPath: openPathMock,
+          revealPath: vi.fn().mockResolvedValue({ ok: true }),
+          rm: vi.fn().mockResolvedValue({ ok: true }),
+          selectFiles: vi.fn().mockResolvedValue({ ok: false, canceled: true, paths: [] }),
+        },
+      },
+    });
+
+    render(<UnifiedTransferHubDrawer open requestedTab={{ tab: 'file', seq: 1 }} onClose={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('mac-doc.pdf')).toBeTruthy();
+      expect(screen.queryByText('phone-only.apk')).toBeNull();
+    });
+
+    fireEvent.click(screen.getByTestId('unified-transfer-hub-audience-toggle'));
+    expect(screen.getByText('phone-only.apk')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('unified-transfer-hub-item-item-mac'));
+    await waitFor(() => {
+      expect(getMock).toHaveBeenCalledWith({ itemId: 'item-mac' });
+      expect(openPathMock).toHaveBeenCalledWith('/Users/jason/Downloads/zterm/mac-doc.pdf');
     });
   });
 });

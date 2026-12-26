@@ -41,6 +41,7 @@ import {
   releaseMacRemoteStreamScope,
   resolveTargetActiveGroupStatus,
   type MacPanelDeliveryHandler,
+  type MacQuickDropRequest,
   type MacPanelTargetMenuState,
   type MacRemoteTiledSlotProp,
 } from './remote-window/MacRemoteWindowStage';
@@ -154,6 +155,7 @@ export function MacTerminalPane({
   globalNetworkPriority,
   onGlobalNetworkPriorityChange,
   onRegisterDeliveryHandler,
+  onRequestExternalDrop,
   pausedTabIds,
   onResumePausedTab,
   onBindPaneHost,
@@ -247,6 +249,7 @@ export function MacTerminalPane({
   globalNetworkPriority?: { primaryNetwork: 'lan' | 'wan'; updatedAtMs: number } | null;
   onGlobalNetworkPriorityChange?: (primaryNetwork: 'lan' | 'wan', updatedAtMs: number) => void;
   onRegisterDeliveryHandler?: (paneId: string, handler: MacPanelDeliveryHandler | null) => void;
+  onRequestExternalDrop?: (req: MacQuickDropRequest) => void;
   pausedTabIds?: ReadonlySet<string>;
   onResumePausedTab?: (tabId: string) => void;
   onBindPaneHost?: (paneId: string, host: Host, mode: MacBindPaneHostMode) => boolean | void;
@@ -494,6 +497,39 @@ if ((targetPath)) runtimeRegistry.sendInput(runtimeKey, targetPath);
 })();
 })();
 })(), [activeTab?.kind, deliverTerminalExternalFile, runtimeKey, runtimeRegistry]);
+  const executeTerminalExternalDropAction = useCallback(async (files: readonly File[], action: 'open-remote' | 'paste-path-remote') => {
+    if (!runtimeKey || files.length === 0) return;
+    const runtime = runtimeRegistry.getRuntime(runtimeKey);
+    if (!runtime) return;
+    const rawHost = activeTarget?.bridgeHost?.trim() || '';
+    const rawPort = activeTarget?.bridgePort;
+    const bracketedHost = rawHost.includes(':') && !rawHost.startsWith('[') ? `[${rawHost}]` : rawHost;
+    const httpBaseUrl = bracketedHost && typeof rawPort === 'number' && rawPort > 0
+      ? `http://${bracketedHost}:${rawPort}`
+      : undefined;
+    const httpToken = activeTarget?.authToken?.trim() || bridgeSettings.targetAuthToken?.trim() || undefined;
+    const uploadedPaths: string[] = [];
+    for (const file of files) {
+      const { remotePath } = await uploadFileToRemoteDownloads(
+        (msg) => runtime.sendRawJson(msg),
+        file,
+        { httpBaseUrl, httpToken, targetDir: '~/Downloads/zterm-inbox', avoidOverwrite: true },
+      );
+      uploadedPaths.push(remotePath);
+      if (action === 'open-remote') {
+        runtime.sendRawJson({
+          type: 'file-open-request',
+          payload: {
+            requestId: `fopen-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            path: remotePath,
+          },
+        });
+      }
+    }
+    if (action === 'paste-path-remote' && uploadedPaths.length > 0) {
+      runtimeRegistry.sendInput(runtimeKey, uploadedPaths.join(' '));
+    }
+  }, [activeTarget?.authToken, activeTarget?.bridgeHost, activeTarget?.bridgePort, bridgeSettings.targetAuthToken, runtimeKey, runtimeRegistry]);
   const terminalDnD = usePanelDropAndPaste({
     targetTitle: activeTab?.title || `P${paneIndex}`,
     disabled: activeTab?.kind === 'remote-stream' || !runtimeKey,
@@ -507,6 +543,16 @@ if ((targetPath)) runtimeRegistry.sendInput(runtimeKey, targetPath);
     onDeliverExternalFile: (file) => {
       void deliverTerminalExternalFile(file);
     },
+    onDeliverExternalFiles: (onRequestExternalDrop && activeTab?.kind === 'connection')
+      ? (files) => {
+          onRequestExternalDrop({
+            files,
+            targetTitle: activeTab?.title || `P${paneIndex}`,
+            hostId: activeTab?.persistedHostId ?? undefined,
+            executePanelAction: (action) => executeTerminalExternalDropAction(files, action),
+          });
+        }
+      : undefined,
     onDeliverHubFile: (itemId, fileName) => {
       void deliverTerminalHubFile({ itemId, fileName });
     },
@@ -2034,6 +2080,7 @@ if ((nextTitle !== activeTab.title)) onAutoTitleTab(pane.id, activeTab.id, nextT
               globalNetworkPriority={globalNetworkPriority}
               onGlobalNetworkPriorityChange={onGlobalNetworkPriorityChange}
               onRegisterDeliveryHandler={handleStreamDeliveryHandler}
+              onRequestExternalDrop={onRequestExternalDrop}
               onNonRenderedContextMenu={onNonRenderedContextMenu
                 ? (anchor) => onNonRenderedContextMenu(pane.id, activeTab.id, anchor)
                 : undefined}

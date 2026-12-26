@@ -247,6 +247,7 @@ export interface UploadFileRevealHttpOptions {
   readonly fetch?: typeof fetch;
   readonly targetDir?: string;
   readonly revealInFileManager?: boolean;
+  readonly avoidOverwrite?: boolean;
 }
 
 function extractRemoteSavedPath(payload: unknown): string | undefined {
@@ -275,6 +276,7 @@ async function uploadFileInternal(
   const fileName = file.name || 'attachment';
   const targetDir = options?.targetDir ?? '';
   const revealInFileManager = options?.revealInFileManager ?? defaultReveal;
+  const avoidOverwrite = options?.avoidOverwrite === true;
   const httpBaseUrl = options?.httpBaseUrl?.trim();
   const effectiveFetch = options?.fetch ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch : undefined);
 
@@ -288,6 +290,7 @@ async function uploadFileInternal(
       uploadUrl.searchParams.set('totalBytes', String(file.size));
             if ((targetDir)) uploadUrl.searchParams.set('targetDir', targetDir);
             if ((revealInFileManager)) uploadUrl.searchParams.set('revealInFileManager', '1');
+            if ((avoidOverwrite)) uploadUrl.searchParams.set('avoidOverwrite', '1');
       const headers: Record<string, string> = {
         'Content-Type': 'application/octet-stream',
       };
@@ -320,7 +323,15 @@ async function uploadFileInternal(
   const chunkCount = Math.max(1, Math.ceil(bytes.byteLength / chunkSize));
   sendRawJson({
     type: 'file-upload-start',
-    payload: { requestId, targetDir, fileName, fileSize: bytes.byteLength, chunkCount, revealInFileManager },
+    payload: {
+      requestId,
+      targetDir,
+      fileName,
+      fileSize: bytes.byteLength,
+      chunkCount,
+      revealInFileManager,
+      ...(avoidOverwrite ? { avoidOverwrite: true } : {}),
+    },
   });
   for (let i = 0; i < chunkCount; i += 1) {
     const slice = bytes.subarray(i * chunkSize, Math.min(bytes.byteLength, (i + 1) * chunkSize));

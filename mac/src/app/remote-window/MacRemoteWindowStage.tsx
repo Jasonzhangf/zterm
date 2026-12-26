@@ -298,6 +298,13 @@ function buildRemoteTargetChangeInfo(
   };
 }
 
+export interface MacQuickDropRequest {
+  readonly files: readonly File[];
+  readonly targetTitle: string;
+  readonly hostId?: string;
+  readonly executePanelAction: (action: 'open-remote' | 'paste-path-remote') => Promise<void>;
+}
+
 export interface MacPanelDeliveryHandler {
   readonly targetTitle: string;
   readonly canDeliverImage?: boolean;
@@ -373,6 +380,7 @@ interface MacRemoteWindowStageProps {
   globalNetworkPriority?: { primaryNetwork: 'lan' | 'wan'; updatedAtMs: number } | null;
   onGlobalNetworkPriorityChange?: (primaryNetwork: 'lan' | 'wan', updatedAtMs: number) => void;
   onRegisterDeliveryHandler?: (handler: MacPanelDeliveryHandler | null) => void;
+  onRequestExternalDrop?: (req: MacQuickDropRequest) => void;
   onNonRenderedContextMenu?: (anchor: { left: number; top: number }) => void;
   onSwitchHost?: () => void;
   onSplitPane?: (direction: 'up' | 'down' | 'left' | 'right') => void;
@@ -426,7 +434,7 @@ return true;
 })());
 }
 
-export function MacRemoteWindowStage({ open, active = true, embedded = false, isFloatingWindow = false, persistKey, preferSharedGroupRestore = false, streamSourceKind, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onRejoinPanelCombinedGroup, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onOpenTransferHub, globalNetworkPriority, onGlobalNetworkPriorityChange, onRegisterDeliveryHandler, onNonRenderedContextMenu, onSwitchHost, onSplitPane, onLaunchTargetInFloatingWindow, onClose }: MacRemoteWindowStageProps) {
+export function MacRemoteWindowStage({ open, active = true, embedded = false, isFloatingWindow = false, persistKey, preferSharedGroupRestore = false, streamSourceKind, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onRejoinPanelCombinedGroup, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onOpenTransferHub, globalNetworkPriority, onGlobalNetworkPriorityChange, onRegisterDeliveryHandler, onRequestExternalDrop, onNonRenderedContextMenu, onSwitchHost, onSplitPane, onLaunchTargetInFloatingWindow, onClose }: MacRemoteWindowStageProps) {
 const stageLayout = resolveUiSurfaceLayout({
   platform: 'mac',
   surface: 'remote-stream',
@@ -2030,6 +2038,46 @@ if ((item.bytesBase64)) {
   })();
 }
 }, [deliverExternalFileToActiveTarget]);
+const executePanelExternalDropAction = useCallback(async (files: readonly File[], action: 'open-remote' | 'paste-path-remote') => {
+  if (!transport || files.length === 0) {
+    flashClipboardFeedback('远端控制通道未连接，无法投递文件');
+    return;
+  }
+  focusActiveDropTarget();
+  const rawHost = hostEndpoint?.bridgeHost?.trim() || '';
+  const rawPort = hostEndpoint?.bridgePort;
+  const bracketedHost = rawHost.includes(':') && !rawHost.startsWith('[') ? `[${rawHost}]` : rawHost;
+  const httpBaseUrl = bracketedHost && typeof rawPort === 'number' && rawPort > 0
+    ? `http://${bracketedHost}:${rawPort}`
+    : undefined;
+  const httpToken = hostEndpoint?.authToken?.trim() || bridgeSettings?.targetAuthToken?.trim() || undefined;
+  const uploadedPaths: string[] = [];
+  for (const file of files) {
+    flashClipboardFeedback(`正在上传 ${file.name || '文件'} 到远端 inbox…`, 2500);
+    const { remotePath } = await uploadFileToRemoteDownloads((m) => transport.sendRawJson(m), file, {
+      httpBaseUrl,
+      httpToken,
+      targetDir: '~/Downloads/zterm-inbox',
+      avoidOverwrite: true,
+    });
+    uploadedPaths.push(remotePath);
+    if (action === 'open-remote') {
+      transport.sendRawJson({
+        type: 'file-open-request',
+        payload: {
+          requestId: `fopen-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          path: remotePath,
+        },
+      });
+    }
+  }
+  if (action === 'paste-path-remote' && uploadedPaths.length > 0) {
+    deliverTextToActiveTarget(uploadedPaths.join(' '));
+    flashClipboardFeedback(`已上传并贴入路径 (${uploadedPaths.length})`, 3000);
+  } else {
+    flashClipboardFeedback(`已上传并请求远端打开 (${uploadedPaths.length})`, 3000);
+  }
+}, [bridgeSettings?.targetAuthToken, deliverTextToActiveTarget, focusActiveDropTarget, hostEndpoint?.authToken, hostEndpoint?.bridgeHost, hostEndpoint?.bridgePort, transport]);
 const panelDnD = usePanelDropAndPaste({
     targetTitle: activeDropTargetTitle,
     disabled: !open,
@@ -2040,6 +2088,15 @@ const panelDnD = usePanelDropAndPaste({
       void deliverHubFileToActiveTarget({ itemId, fileName });
     },
     onDeliverExternalFile: deliverExternalFileToActiveTarget,
+    onDeliverExternalFiles: onRequestExternalDrop
+      ? (files) => {
+          onRequestExternalDrop({
+            files,
+            targetTitle: activeDropTargetTitle,
+            executePanelAction: (action) => executePanelExternalDropAction(files, action),
+          });
+        }
+      : undefined,
   });
 const onRegisterDeliveryHandlerRef = useRef(onRegisterDeliveryHandler);
 onRegisterDeliveryHandlerRef.current = onRegisterDeliveryHandler;

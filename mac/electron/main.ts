@@ -1521,6 +1521,18 @@ try {
     },
   },
   {
+    channel: 'zterm:file-hub:open-path',
+    handler: async (_event, payload: { localPath?: string }) => {
+      const target = typeof payload?.localPath === 'string' ? payload.localPath.trim() : '';
+      return (!target || !existsSync(target)) ? { ok: false, localPath: target, error: '文件不存在' } : (async () => {
+        const openError = await shell.openPath(target);
+        return openError
+          ? { ok: false, localPath: target, error: openError }
+          : { ok: true, localPath: target };
+      })();
+    },
+  },
+  {
     channel: 'zterm:file-hub:storage-list',
     handler: async () => runZtermHubCli(['storage', 'list']),
   },

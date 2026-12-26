@@ -165,7 +165,7 @@ describe('mac-remote-file-hub-client', () => {
     );
     expect(res).toEqual({ ok: true, localPath: '/Users/jason/Downloads/zterm/hello.txt' });
     expect(fsApi.mkdir).toHaveBeenCalledWith('/Users/jason/Downloads/zterm');
-    expect(fsApi.saveFile).toHaveBeenCalledWith('/Users/jason/Downloads/zterm', 'hello.txt', contentB64);
+    expect(fsApi.saveFile).toHaveBeenCalledWith('/Users/jason/Downloads/zterm', 'hello.txt', contentB64, { avoidOverwrite: true });
   });
 
   it('uploads a file and updates manifest, then removes it from manifest', async () => {
@@ -430,7 +430,7 @@ describe('mac-remote-file-hub-client', () => {
     expect(res).toEqual({ ok: true, localPath: '/Users/jason/Downloads/zterm/hello.txt' });
     expect(fsApi.abortWriteFile).toHaveBeenCalledWith('stream-failed');
     expect(fsApi.closeWriteFile).not.toHaveBeenCalled();
-    expect(fsApi.saveFile).toHaveBeenCalledWith('/Users/jason/Downloads/zterm', 'hello.txt', contentB64);
+    expect(fsApi.saveFile).toHaveBeenCalledWith('/Users/jason/Downloads/zterm', 'hello.txt', contentB64, { avoidOverwrite: true });
   });
 
   it('streams local file hub uploads over raw HTTP from chunked fs reads without base64', async () => {
