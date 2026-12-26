@@ -87,20 +87,22 @@ export function useMacRemoteAudio({
   }, [audioElRef, audioTrack, autoRemoteAudio, open, routeMode, streaming]);
 
   useEffect(() => {
-    if (!open || !transport || !streaming) return;
-    if (autoVirtualMic && !autoMicTriggeredRef.current) {
+    const canStreamAudio = Boolean(open && transport && streaming);
+    if (canStreamAudio && autoVirtualMic && !autoMicTriggeredRef.current) {
       autoMicTriggeredRef.current = true;
       if (!micSnapshot.active && !micSnapshot.pending) void micRef.current?.start();
     }
     const desiredEnabled = autoRemoteAudio && routeMode !== 'host-only';
     const routeChanged = lastSentRouteModeRef.current !== null && lastSentRouteModeRef.current !== routeMode;
+    const needsInitialStop = lastSentRouteModeRef.current !== routeMode;
     const cmd = resolveRemoteAudioCommand({
-      streaming: true,
+      streaming: canStreamAudio,
       desiredEnabled,
       active: remoteAudioActive,
       routeChanged,
+      needsInitialStop,
     });
-    if (cmd === 'start') {
+    if (cmd === 'start' && transport) {
       lastSentRouteModeRef.current = routeMode;
       transport.sendRawJson({
         type: 'remote-audio-start',
@@ -109,13 +111,16 @@ export function useMacRemoteAudio({
       return;
     }
     if (cmd === 'stop') {
-      lastSentRouteModeRef.current = routeMode;
-      transport.sendRawJson({ type: 'remote-audio-stop', payload: { routeMode } });
-      return;
-    }
-    if (!desiredEnabled && lastSentRouteModeRef.current !== routeMode) {
-      lastSentRouteModeRef.current = routeMode;
-      transport.sendRawJson({ type: 'remote-audio-stop', payload: { routeMode } });
+      lastSentRouteModeRef.current = canStreamAudio ? routeMode : null;
+      if (transport) {
+        transport.sendRawJson({
+          type: 'remote-audio-stop',
+          payload: canStreamAudio ? { routeMode } : {},
+        });
+      }
+      if (!canStreamAudio) {
+        setRemoteAudioActive(false);
+      }
     }
   }, [autoRemoteAudio, autoVirtualMic, micRef, micSnapshot.active, micSnapshot.pending, open, remoteAudioActive, routeMode, streaming, transport]);
 

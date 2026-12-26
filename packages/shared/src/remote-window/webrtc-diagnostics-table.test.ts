@@ -20,7 +20,7 @@ describe('webrtc-diagnostics-table', () => {
   });
 
   it('extracts video inbound-rtp, transport, and active candidate-pair via table rules', () => {
-    expect(WEBRTC_STATS_REPORT_EXTRACT_TABLE.length).toBe(5);
+    expect(WEBRTC_STATS_REPORT_EXTRACT_TABLE.length).toBe(7);
     const reports = [
       { id: 'in1', type: 'inbound-rtp', kind: 'video', bytesReceived: 120000, packetsLost: 2, packetsReceived: 98, freezeCount: 1, pliCount: 3, framesDecoded: 145, framesPerSecond: 59.6, frameWidth: 1800, frameHeight: 2000 },
       { id: 'out1', type: 'outbound-rtp', bytesSent: 4096 },

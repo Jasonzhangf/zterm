@@ -2746,48 +2746,55 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
             }
             "remote-audio-start" => {
                 let payload = envelope.get("payload");
-                let route_mode = payload
+                let requested_mode = payload
                     .and_then(|p| p.get("routeMode"))
                     .and_then(|v| v.as_str())
-                    .map(|s| s.trim().to_ascii_lowercase())
-                    .filter(|s| matches!(s.as_str(), "remote-mute-host" | "both" | "host-only"))
-                    .unwrap_or_else(|| {
-                        if payload.and_then(|p| p.get("muteHost")).and_then(|v| v.as_bool()).unwrap_or(true) {
-                            "remote-mute-host".to_string()
-                        } else {
-                            "both".to_string()
-                        }
-                    });
+                    .and_then(zterm_network::AudioRouteMode::parse_str);
+                let mute_host = payload.and_then(|p| p.get("muteHost")).and_then(|v| v.as_bool());
+                let decision = zterm_network::resolve_audio_route_mode_decision(
+                    zterm_network::AudioRouteCommandKind::Start,
+                    requested_mode,
+                    mute_host,
+                );
                 let active_stream_count = {
                     let guard = state.active_streams.lock().await;
-                    let enabled = route_mode != "host-only";
                     for active in guard.values() {
                         if active.owner_conn_id == conn_id {
-                            active.remote_audio_enabled.store(enabled, Ordering::Relaxed);
+                            active
+                                .remote_audio_enabled
+                                .store(decision.remote_audio_enabled, Ordering::Relaxed);
                             let _ = out_tx.send(json!({
                                 "type": "remote-audio-state",
-                                "payload": { "active": enabled, "sampleRate": 48000, "channels": 2, "codec": "opus", "routeMode": route_mode },
+                                "payload": {
+                                    "active": decision.remote_audio_enabled,
+                                    "sampleRate": 48000,
+                                    "channels": 2,
+                                    "codec": "opus",
+                                    "routeMode": decision.route_mode.as_str(),
+                                },
                             }));
                         }
                     }
                     guard.values().filter(|a| a.manual_connect).count()
                 };
-                let mute_override = match route_mode.as_str() {
-                    "remote-mute-host" => Some(true),
-                    "both" | "host-only" => Some(false),
-                    _ => None,
-                };
-                state.privacy_audio.set_audio_route_mute_override(mute_override, active_stream_count);
+                state.privacy_audio.set_audio_route_mute_lease(
+                    conn_id,
+                    decision.mute_override,
+                    active_stream_count,
+                );
                 state.host_audio_hub.reconcile_capture();
             }
             "remote-audio-stop" => {
-                let route_mode = envelope
+                let requested_mode = envelope
                     .get("payload")
                     .and_then(|p| p.get("routeMode"))
                     .and_then(|v| v.as_str())
-                    .map(|s| s.trim().to_ascii_lowercase())
-                    .filter(|s| matches!(s.as_str(), "remote-mute-host" | "both" | "host-only"))
-                    .unwrap_or_else(|| "host-only".to_string());
+                    .and_then(zterm_network::AudioRouteMode::parse_str);
+                let decision = zterm_network::resolve_audio_route_mode_decision(
+                    zterm_network::AudioRouteCommandKind::Stop,
+                    requested_mode,
+                    None,
+                );
                 let active_stream_count = {
                     let guard = state.active_streams.lock().await;
                     for active in guard.values() {
@@ -2795,14 +2802,23 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             active.remote_audio_enabled.store(false, Ordering::Relaxed);
                             let _ = out_tx.send(json!({
                                 "type": "remote-audio-state",
-                                "payload": { "active": false, "sampleRate": 48000, "channels": 2, "codec": "opus", "routeMode": route_mode },
+                                "payload": {
+                                    "active": false,
+                                    "sampleRate": 48000,
+                                    "channels": 2,
+                                    "codec": "opus",
+                                    "routeMode": decision.route_mode.as_str(),
+                                },
                             }));
                         }
                     }
                     guard.values().filter(|a| a.manual_connect).count()
                 };
-                let clear_override = if route_mode == "host-only" { Some(false) } else { None };
-                state.privacy_audio.set_audio_route_mute_override(clear_override, active_stream_count);
+                state.privacy_audio.set_audio_route_mute_lease(
+                    conn_id,
+                    decision.mute_override,
+                    active_stream_count,
+                );
                 state.host_audio_hub.reconcile_capture();
             }
             other => {
@@ -2831,7 +2847,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
     for removed in owned {
         release_stream_owner(removed, &state).await;
     }
-    host_privacy_audio::reconcile_state(&state).await;
+    host_privacy_audio::on_ws_disconnect(&state, conn_id).await;
     writer.abort();
 }
 

@@ -79,4 +79,46 @@ describe('useRemoteWindowHostAudio (WebRTC RTP Opus)', () => {
     expect(audioEl.muted).toBe(true);
     expect(audioEl.srcObject).toBeNull();
   });
+
+  it('switches routeMode via single PDP and sends stop on stream disconnect', () => {
+    const sent: Array<{ sessionId: string; type: string; payload: Record<string, unknown> }> = [];
+    const sendStageControl = (
+      sessionId: string,
+      type: 'remote-audio-start' | 'remote-audio-stop',
+      payload: Record<string, unknown>,
+    ) => {
+      sent.push({ sessionId, type, payload });
+    };
+    writeAutoRemoteAudioEnabled(true);
+
+    function Harness({ ready }: { ready: boolean }) {
+      useRemoteWindowHostAudio({
+        activeStreamReady: ready,
+        inputAuthorized: true,
+        activeSessionId: 's2',
+        sendStageControl,
+      });
+      return null;
+    }
+
+    const { rerender } = render(<Harness ready={true} />);
+    expect(sent).toEqual([
+      { sessionId: 's2', type: 'remote-audio-start', payload: { routeMode: 'remote-mute-host', muteHost: true } },
+    ]);
+
+    sent.length = 0;
+    act(() => {
+      window.localStorage.setItem('zterm:remote-audio-route-mode:v1', 'both');
+      window.dispatchEvent(new StorageEvent('storage', { key: 'zterm:remote-audio-route-mode:v1', newValue: 'both' }));
+    });
+    expect(sent).toEqual([
+      { sessionId: 's2', type: 'remote-audio-start', payload: { routeMode: 'both', muteHost: false } },
+    ]);
+
+    sent.length = 0;
+    rerender(<Harness ready={false} />);
+    expect(sent).toEqual([
+      { sessionId: 's2', type: 'remote-audio-stop', payload: {} },
+    ]);
+  });
 });
