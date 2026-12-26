@@ -1,4 +1,4 @@
-import { WORKSPACE_PICKER_ITEM_ACTION_RULES } from './ConnectionsWorkspacePickerSection.tables.generated';
+import { BATCH_BAR_POLICY, WORKSPACE_PICKER_ITEM_ACTION_RULES } from './ConnectionsWorkspacePickerSection.tables.generated';
 // @policy-pep
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useState } from 'react';
@@ -22,6 +22,7 @@ import type {
   Host,
   RemoteWindowStreamTargetManifest,
   TraversalRelayDeviceSnapshot,
+  WorkspaceEditorMode,
 } from '../lib/types';
 import {
   getHostEndpoint,
@@ -156,6 +157,7 @@ export interface ConnectionsWorkspacePickerSectionProps {
   readonly workspaceVirtualAdaptedAppId: string;
   readonly workspaceVirtualError: string | null;
   readonly multiSelectMode?: boolean;
+  readonly commitMode?: WorkspaceEditorMode;
   readonly selectedBatchItems?: readonly WorkspacePickerBatchItem[];
   readonly batchCommitBusy?: boolean;
   readonly onToggleBatchItem?: (item: WorkspacePickerBatchItem) => void;
@@ -169,6 +171,7 @@ export interface ConnectionsWorkspacePickerSectionProps {
   readonly onConnectWorkspacePickerTarget: (
     target: RemoteWindowStreamTargetManifest,
     explicitKind?: WorkspaceStreamTargetKind,
+    options?: { launchAsFloating?: boolean },
   ) => void;
   readonly onCloseWorkspacePickerTarget?: (target: RemoteWindowStreamTargetManifest) => void;
   readonly onLaunchWorkspacePickerTarget?: (
@@ -178,7 +181,7 @@ export interface ConnectionsWorkspacePickerSectionProps {
   readonly closingTargetId?: string | null;
   readonly closingTuiSessionKey?: string | null;
   readonly launchingTargetBusy?: boolean;
-  readonly onConfirmWorkspaceVirtualDisplay: () => void;
+  readonly onConfirmWorkspaceVirtualDisplay: (options?: { launchAsFloating?: boolean }) => void;
   readonly onSetWorkspaceVirtualPreset: (preset: string) => void;
   readonly onSetWorkspaceVirtualAdaptedAppId: (targetId: string) => void;
   readonly onSetWorkspaceVirtualWidth: (width: string) => void;
@@ -218,6 +221,7 @@ export function ConnectionsWorkspacePickerSection({
   workspaceVirtualAdaptedAppId,
   workspaceVirtualError,
   multiSelectMode = false,
+  commitMode = 'manage',
   selectedBatchItems = [],
   batchCommitBusy = false,
   onToggleBatchItem,
@@ -248,6 +252,7 @@ export function ConnectionsWorkspacePickerSection({
 }: ConnectionsWorkspacePickerSectionProps) {
   const [launchAppName, setLaunchAppName] = useState('');
   const [launchShortcutKey, setLaunchShortcutKey] = useState('');
+  const [launchAsFloating, setLaunchAsFloating] = useState(false);
   const [showAllLaunchShortcuts, setShowAllLaunchShortcuts] = useState(false);
   const [appLaunchShortcuts, setAppLaunchShortcuts] = useState<RemoteAppLaunchShortcut[]>(() =>
     readRemoteAppLaunchShortcuts());
@@ -326,6 +331,41 @@ export function ConnectionsWorkspacePickerSection({
               取消
             </AmbientButton>
           </header>
+          {source ? (
+            <div
+              data-testid="workspace-picker-launch-mode"
+              role="group"
+              aria-label="窗口打开方式"
+              style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}
+            >
+              <AmbientButton
+                type="button"
+                data-testid="workspace-picker-launch-mode-docked"
+                aria-pressed={!launchAsFloating}
+                onClick={() => setLaunchAsFloating(false)}
+                style={{
+                  ...homeAction,
+                  minHeight: 36,
+                  outline: !launchAsFloating ? '2px solid currentColor' : undefined,
+                }}
+              >
+                嵌入排版
+              </AmbientButton>
+              <AmbientButton
+                type="button"
+                data-testid="workspace-picker-launch-mode-floating"
+                aria-pressed={launchAsFloating}
+                onClick={() => setLaunchAsFloating(true)}
+                style={{
+                  ...homeAction,
+                  minHeight: 36,
+                  outline: launchAsFloating ? '2px solid currentColor' : undefined,
+                }}
+              >
+                独立浮窗
+              </AmbientButton>
+            </div>
+          ) : null}
           {!source ? (
             <div data-testid="workspace-picker-host-list" style={{ display: 'grid', gap: 8, minWidth: 0 }}>
               {orderedSavedConnections.map((host) => {
@@ -561,7 +601,7 @@ export function ConnectionsWorkspacePickerSection({
                           type="button"
                           data-testid="workspace-picker-tui-window-target"
                           aria-pressed={multiSelectMode ? order > 0 : undefined}
-                          onClick={() => onConnectWorkspacePickerTarget(target, 'stream')}
+                          onClick={() => onConnectWorkspacePickerTarget(target, 'stream', { launchAsFloating })}
                           style={{
                             ...homeAction,
                             width: '100%',
@@ -845,7 +885,7 @@ export function ConnectionsWorkspacePickerSection({
                               type="button"
                               data-testid="workspace-picker-target"
                               aria-pressed={multiSelectMode ? order > 0 : undefined}
-                              onClick={() => onConnectWorkspacePickerTarget(target)}
+                              onClick={() => onConnectWorkspacePickerTarget(target, undefined, { launchAsFloating })}
                               style={{
                                 ...homeAction,
                                 display: 'grid',
@@ -1067,7 +1107,7 @@ export function ConnectionsWorkspacePickerSection({
                     ) : null}
                     <AmbientButton
                       type="button"
-                      onClick={onConfirmWorkspaceVirtualDisplay}
+                      onClick={() => onConfirmWorkspaceVirtualDisplay({ launchAsFloating })}
                       style={{ ...homeAction, gridColumn: '1 / -1' }}
                     >
                       选择 {workspaceVirtualWidth}×{workspaceVirtualHeight}
@@ -1128,30 +1168,40 @@ export function ConnectionsWorkspacePickerSection({
             </div>
           )}
           <div style={{ display: 'flex', gap: 8 }}>
-            <AmbientButton
-              type="button"
-              data-testid="workspace-picker-batch-add"
-              disabled={batchCommitBusy || selectedBatchItems.length === 0}
-              onClick={() => onCommitBatch({ autoApply: false })}
-              style={{ ...homeAction, flex: 1 }}
-            >
-              加入布局
-            </AmbientButton>
-            <AmbientButton
-              type="button"
-              data-testid="workspace-picker-batch-apply"
-              disabled={batchCommitBusy || selectedBatchItems.length === 0}
-              onClick={() => onCommitBatch({ autoApply: true })}
-              style={{
-                ...homeAction,
-                flex: 1.4,
-                background: 'var(--zterm-settings-accent, #3b82f6)',
-                color: 'var(--zterm-settings-accent-text, #fff)',
-                borderColor: 'transparent',
-              }}
-            >
-              {batchCommitBusy ? '应用中…' : `直接应用（${selectedBatchItems.length} 项）`}
-            </AmbientButton>
+            {(() => {
+              const batchBar = decideWorkspaceExact(BATCH_BAR_POLICY, { commitMode });
+              const primaryLabel = batchBar.primaryLabel.replace('{count}', String(selectedBatchItems.length));
+              return (
+                <>
+                  {batchBar.showAddToDraft && (
+                    <AmbientButton
+                      type="button"
+                      data-testid="workspace-picker-batch-add"
+                      disabled={batchCommitBusy || selectedBatchItems.length === 0}
+                      onClick={() => onCommitBatch({ autoApply: false })}
+                      style={{ ...homeAction, flex: 1 }}
+                    >
+                      加入布局
+                    </AmbientButton>
+                  )}
+                  <AmbientButton
+                    type="button"
+                    data-testid="workspace-picker-batch-apply"
+                    disabled={batchCommitBusy || selectedBatchItems.length === 0}
+                    onClick={() => onCommitBatch({ autoApply: true })}
+                    style={{
+                      ...homeAction,
+                      flex: batchBar.showAddToDraft ? 1.4 : 1,
+                      background: 'var(--zterm-settings-accent, #3b82f6)',
+                      color: 'var(--zterm-settings-accent-text, #fff)',
+                      borderColor: 'transparent',
+                    }}
+                  >
+                    {batchCommitBusy ? '应用中…' : primaryLabel}
+                  </AmbientButton>
+                </>
+              );
+            })()}
           </div>
         </div>
       ) : null}
@@ -1159,4 +1209,4 @@ export function ConnectionsWorkspacePickerSection({
   );
 }
 
-export { WORKSPACE_PICKER_ITEM_ACTION_RULES };
+export { BATCH_BAR_POLICY, WORKSPACE_PICKER_ITEM_ACTION_RULES };

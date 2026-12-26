@@ -159,7 +159,12 @@ const layoutViewportWidth = Math.max(
       Math.max(window.innerWidth || 0, window.document?.documentElement?.clientWidth || 0),
     ),
   );
-const keyboardLiftCapRatio = layoutViewportWidth > layoutViewportHeight ? 0.38 : 0.45;
+const isSquareFoldable = layoutViewportWidth >= 600
+  && layoutViewportHeight >= 600
+  && Math.max(layoutViewportWidth, layoutViewportHeight) / Math.min(layoutViewportWidth, layoutViewportHeight) <= 1.25;
+const keyboardLiftCapRatio = isSquareFoldable
+  ? 0.48
+  : (layoutViewportWidth > layoutViewportHeight ? 0.38 : 0.45);
 const keyboardLiftCapPx = Math.max(0, Math.round(layoutViewportHeight * keyboardLiftCapRatio));
 const safeCappedInset = keyboardLiftCapPx > 0
     ? Math.min(normalizedReportedInset, keyboardLiftCapPx)

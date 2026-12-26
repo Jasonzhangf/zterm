@@ -162,5 +162,14 @@ describe('display-projection-operator', () => {
     expect(twoLandscape.width).toBeLessThanOrEqual(workArea.width);
     expect(twoLandscape.height).toBeLessThanOrEqual(workArea.height);
     expect(twoLandscape.width).toBeGreaterThanOrEqual(520);
+
+    const cappedSingle = computeMacTargetAdaptiveWindowBounds({
+      workArea: { x: 0, y: 25, width: 2560, height: 1415 },
+      targetCount: 1,
+      targetAspects: [960 / 720],
+      targetNaturalSizes: [{ width: 960, height: 720 }],
+    });
+    expect(cappedSingle.width).toBe(960);
+    expect(cappedSingle.height).toBe(720 + 68);
   });
 });

@@ -78,6 +78,7 @@ import {
   decideConnectionsWorkspaceTargetAdmission,
 } from './connections-page-policy';
 import { useConnectionsHostHealthProbe } from './useConnectionsHostHealthProbe';
+import type { WorkspaceEditorMode } from '../lib/types';
 import {
   ConnectionsWorkspacePickerSection,
   type WorkspacePickerBatchItem,
@@ -101,6 +102,7 @@ const homeTitle = {
 interface ConnectionsPageProps {
   workspacePicker?: boolean;
   workspacePickerMultiSelect?: boolean;
+  workspacePickerCommitMode?: WorkspaceEditorMode;
   onCommitWorkspaceBatch?: (
     items: readonly WorkspacePickerBatchItem[],
     options?: { autoApply?: boolean },
@@ -128,7 +130,10 @@ interface ConnectionsPageProps {
     target: RemoteWindowStreamTargetManifest,
     kind?: 'stream' | 'host-browser',
     catalog?: RemoteWindowStreamTargetManifest[],
-    options?: { routingMode?: 'merge-multi-app' | 'standalone-virtual-display' | 'direct-solo-app' },
+    options?: {
+      routingMode?: 'merge-multi-app' | 'standalone-virtual-display' | 'direct-solo-app';
+      launchAsFloating?: boolean;
+    },
   ) => void;
   workspaceExistingHostApps?: {
     hostAppCount: (host: Host) => number;
@@ -147,6 +152,7 @@ interface ConnectionsPageProps {
 export function ConnectionsPage({
   workspacePicker = false,
   workspacePickerMultiSelect = false,
+  workspacePickerCommitMode = 'manage',
   onCommitWorkspaceBatch,
   onDismissPicker,
   initialEntryMode = 'tui',
@@ -889,6 +895,7 @@ return undefined;
 const connectWorkspacePickerTarget = (
     target: RemoteWindowStreamTargetManifest,
     explicitKind?: WorkspaceStreamTargetKind,
+    options?: { launchAsFloating?: boolean },
   ) => {
 const selectedKind = explicitKind ?? (workspacePickerKind && workspacePickerKind !== 'tui' ? workspacePickerKind : null);
 const host = source;
@@ -915,6 +922,16 @@ return;
 if ((admission.action === 'connect-target' && admission.resolvedTarget && catalogSessionId)) {
       const liveTarget = admission.resolvedTarget!;
       const liveCatalogSessionId = catalogSessionId!;
+      if ((options?.launchAsFloating)) {
+        onConnectStreamTarget?.(
+          liveCatalogSessionId,
+          liveTarget,
+          selectedKind,
+          currentStreamTargets ?? undefined,
+          { routingMode: 'direct-solo-app', launchAsFloating: true },
+        );
+        return undefined;
+      }
       if ((multiSelectActive)) {
         const category = explicitKind ?? selectedKind;
         const appLabel = formatRemoteWindowAppName(liveTarget);
@@ -994,7 +1011,7 @@ try {
       setLaunchingTargetBusy(false);
     }
 })();
-const confirmWorkspaceVirtualDisplay = () => {
+const confirmWorkspaceVirtualDisplay = (options?: { launchAsFloating?: boolean }) => {
 const host = source;
 const selectedKind = workspacePickerKind;
 if ((!host || !workspaceVirtualCandidate || (selectedKind !== 'stream' && selectedKind !== 'host-browser'))) return undefined;
@@ -1017,6 +1034,16 @@ const sessionId = catalogSessionId;
 if ((!sessionId)) {
 setWorkspaceVirtualError('主机连接已变化，请重新选择主机。');
 return;
+}
+if ((options?.launchAsFloating)) {
+onConnectStreamTarget?.(
+  sessionId,
+  target,
+  selectedKind,
+  currentStreamTargets ?? undefined,
+  { routingMode: 'standalone-virtual-display', launchAsFloating: true },
+);
+return undefined;
 }
 if ((multiSelectActive)) {
 toggleBatchItem({
@@ -1121,6 +1148,7 @@ return (workspacePicker) ? ((
         workspaceVirtualAdaptedAppId={workspaceVirtualAdaptedAppId}
         workspaceVirtualError={workspaceVirtualError}
         multiSelectMode={multiSelectActive}
+        commitMode={workspacePickerCommitMode}
         selectedBatchItems={selectedBatchItems}
         batchCommitBusy={batchCommitBusy}
         onToggleBatchItem={toggleBatchItem}

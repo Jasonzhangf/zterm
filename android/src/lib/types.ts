@@ -5,6 +5,7 @@
  */
 
 export type RemoteWindowPipSurface = 'closed' | 'blocked' | { width: number; height: number };
+export type WorkspaceEditorMode = 'manage' | 'new-tab' | 'add-pane';
 
 import type {
   RelayEndpointCandidate,

@@ -327,6 +327,28 @@ describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circu
       }),
     ).toBe('restore-workspace-multi-pane');
 
+    expect(
+      decideWorkspacePinchStageTransition({
+        eligible: true,
+        stageTransitionHandled: false,
+        workspacePaneZoomed: false,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 0.8,
+      }),
+    ).toBe('reveal-workspace-add-bar');
+
+    expect(
+      decideWorkspacePinchStageTransition({
+        eligible: true,
+        stageTransitionHandled: false,
+        workspacePaneZoomed: false,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 0.9,
+      }),
+    ).toBe('hold-until-threshold');
+
     const replacedTable = WORKSPACE_PINCH_STAGE_TRANSITION_TABLE.map((row) =>
       row.action === 'maximize-workspace-pane'
         ? { ...row, action: 'hold-until-threshold' as const }

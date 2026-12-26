@@ -1310,4 +1310,82 @@ describe('ConnectionsPage workspace app & browser routing policy', () => {
     expect(opts).toEqual({ autoApply: true });
     expect(items.map((item: { category: string }) => item.category)).toEqual(['stream', 'host-browser', 'tui']);
   });
+
+  it('hides draft-only 加入布局 button and formats CTA label for add-pane and new-tab commit modes', async () => {
+    const host: Host = {
+      id: 'h-modes',
+      name: 'Mode Host',
+      bridgeHost: '100.64.0.9',
+      bridgePort: 3333,
+      authType: 'password',
+      authToken: 'tok',
+      sessionName: 'main',
+      tags: [],
+      pinned: false,
+      createdAt: 1,
+      lastConnected: 1,
+    };
+    const session = {
+      id: 'sess-modes',
+      hostId: host.id,
+      connectionName: host.name,
+      bridgeHost: host.bridgeHost,
+      bridgePort: host.bridgePort,
+      sessionName: '__zterm_stream_control__',
+      title: 'control',
+      state: 'connected' as const,
+      hasReceivedBuffer: false,
+      createdAt: 1,
+      lastActivity: 1,
+    };
+    const appTarget = {
+      streamTargetId: 'app-window:30:3',
+      videoTarget: {
+        kind: 'app-window' as const,
+        pid: 30,
+        windowId: '3',
+        appBundleId: 'com.google.antigravity',
+        ownerName: 'Antigravity',
+        title: 'Antigravity',
+        windowBoundsTopLeftPx: { x: 0, y: 0, width: 1200, height: 800 },
+      },
+      inputTarget: { kind: 'app-window' as const },
+      streamMode: 'interactive' as const,
+      focusPolicy: 'bring-to-focus' as const,
+      inputRoute: 'os-event' as const,
+      capture: { source: 'ScreenCaptureKit' as const, coordinateSpace: 'macos-top-left-px' as const, scale: 1, createdAt: '2026-12-19T00:00:00Z' },
+    };
+    const { rerender } = render(
+      <ConnectionsPage
+        workspacePicker
+        workspacePickerMultiSelect
+        workspacePickerCommitMode="add-pane"
+        onCommitWorkspaceBatch={vi.fn()}
+        savedConnections={[host]}
+        streamControlSessions={[session]}
+        onRequestStreamTargets={async () => ({ requestId: 'r-mode', targets: [appTarget] })}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByText(host.name));
+    const cards = await screen.findAllByTestId('workspace-picker-target');
+    fireEvent.click(cards[0]!);
+    expect(screen.queryByTestId('workspace-picker-batch-add')).toBeNull();
+    expect(screen.getByTestId('workspace-picker-batch-apply').textContent).toBe('添加窗口（1 项）');
+
+    rerender(
+      <ConnectionsPage
+        workspacePicker
+        workspacePickerMultiSelect
+        workspacePickerCommitMode="new-tab"
+        onCommitWorkspaceBatch={vi.fn()}
+        savedConnections={[host]}
+        streamControlSessions={[session]}
+        onRequestStreamTargets={async () => ({ requestId: 'r-mode', targets: [appTarget] })}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId('workspace-picker-batch-add')).toBeNull();
+    expect(screen.getByTestId('workspace-picker-batch-apply').textContent).toBe('创建并打开（1 项）');
+  });
 });

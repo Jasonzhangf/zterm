@@ -64,6 +64,7 @@ import {
 } from '../lib/terminal-shell-skin';
 import { runtimeDebug } from '../lib/runtime-debug';
 import { useTerminalWorkspace } from '../hooks/useTerminalWorkspace';
+import { APPEND_WORKSPACE_PANE_ID } from '../hooks/useWorkspaceEditor';
 import {
   resolveTerminalLayoutProfile,
 } from '../lib/terminal-layout-profile';
@@ -936,6 +937,10 @@ return undefined;
   };
 
   const [visiblePreviewPaneIds, setVisiblePreviewPaneIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [workspaceAddBarOpen, setWorkspaceAddBarOpen] = useState(false);
+  useEffect(() => {
+    setWorkspaceAddBarOpen(false);
+  }, [workspaceId]);
   const {
     quad,
     splitTree: adaptiveSplitTree,
@@ -978,6 +983,7 @@ return undefined;
     onWorkspaceAdd,
     onAddWorkspaceContent,
     onEditWorkspace,
+    onRevealWorkspaceAddBar: workspaceLayout && !workspaceCandidate ? () => setWorkspaceAddBarOpen(true) : undefined,
     onWorkspaceClose,
     onWorkspaceExit,
     onWorkspaceAutoRestore,
@@ -1020,6 +1026,41 @@ return undefined;
       {tabs ? (
         <div className="workspace-header" style={isAndroid ? { paddingTop: headerTopInsetPx + 4 } : undefined}>
           {tabs}
+        </div>
+      ) : null}
+      {workspaceAddBarOpen && workspaceLayout && !workspaceCandidate ? (
+        <div
+          className="workspace-pinch-top-add-bar"
+          data-testid="workspace-pinch-top-add-bar"
+          role="toolbar"
+          aria-label="布局快捷操作"
+        >
+          <button
+            type="button"
+            className="workspace-pinch-top-add-btn"
+            data-testid="workspace-pinch-top-add-button"
+            onClick={() => onAddWorkspaceContent?.(APPEND_WORKSPACE_PANE_ID, undefined, { multiSelect: true, mode: 'add-pane' })}
+          >
+            ＋ 添加窗口
+          </button>
+          {onEditWorkspace ? (
+            <button
+              type="button"
+              className="workspace-pinch-top-secondary-btn"
+              data-testid="workspace-pinch-top-restore-button"
+              onClick={onEditWorkspace}
+            >
+              恢复排版
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="workspace-pinch-top-done-btn"
+            data-testid="workspace-pinch-top-done-button"
+            onClick={() => setWorkspaceAddBarOpen(false)}
+          >
+            完成
+          </button>
         </div>
       ) : null}
       {remoteWindowInputNotice ? (

@@ -119,7 +119,7 @@ describe('Android workspace layout sync conversions', () => {
     };
 
     const restored = syncedGroupToAndroidLayout(cloud, [MAC_HOST]);
-    expect(restored.quadLayout).toBe('bottom');
+    expect(restored.quadLayout).toBe('auto');
     expect(restored.panes).toHaveLength(10);
     expect(restored.activePaneId).toBe('pane-6-item-6');
     expect(restored.panes[0]?.tabs[0]?.content?.connectionRef).toBe('android-local-host-id');

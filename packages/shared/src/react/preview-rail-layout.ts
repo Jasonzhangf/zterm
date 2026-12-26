@@ -24,6 +24,7 @@ export interface ProportionalRailPolicyRow {
   readonly maxTileViewportRatio: number;
   readonly maxTileAspectRatio: number;
   readonly addTileLengthPx: number;
+  readonly endClearancePx: number;
   readonly defaultAspect: number;
 }
 
@@ -137,7 +138,7 @@ export function projectProportionalPreviewRail(params: {
         ? { left: cursor, top: 0, width: rule.addTileLengthPx, height: railThickness }
         : { left: 0, top: cursor, width: railThickness, height: rule.addTileLengthPx })
     : null;
-  cursor += hasAddButton ? rule.addTileLengthPx + gap : 0;
+  cursor += hasAddButton ? rule.addTileLengthPx + rule.endClearancePx + gap : 0;
 
   const contentSpan = Math.max(0, cursor - gap);
   const scrollable = contentSpan > primaryViewport + 1;

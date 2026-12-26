@@ -1233,7 +1233,7 @@ export function resolveAdaptiveStagePresentation<TTab extends SplitTreeTab = Spl
       widthClass: 'phone' | 'tablet' | 'desktop';
       landscape: boolean;
       tiledEligible: boolean;
-      mode: 'tiled-grid' | 'quad-left' | 'quad-bottom' | 'preserve';
+      mode: 'tiled-grid' | 'quad-left' | 'quad-bottom' | 'quad-vertical' | 'preserve';
       quadLayout?: ResolvedQuadLayoutMode;
       useSavedSplitTree: boolean;
       tiledFromQuad: boolean;

@@ -478,6 +478,115 @@ describe('Wave 13 & Wave 22C Mac Chip Spec Conformance (RemoteWindowClient, Stag
       ).boxW,
     ).toBe(400);
 
+    // Desktop default no-upscale (1:1 cap) for cropped-aspect-box and uncropped actual-1to1
+    const largeSurfaceCropped = MAC_STAGE_VIEWPORT_GEOMETRY_CHIPS.run(DEFAULT_MAC_STAGE_VIEWPORT_POLICY, {
+      hasSourcePersistKey: false,
+      hasSlotCropProp: true,
+      isLayoutPreview: false,
+      isActual1to1: true,
+      appScaleMode: 'actual' as const,
+      displayMode: 'fit' as const,
+      dpr: 2,
+      surfaceWidth: 2560,
+      surfaceHeight: 1440,
+      videoWidth: 1920,
+      videoHeight: 2110,
+      activeSlotOrigWidth: 960,
+      activeSlotOrigHeight: 1055,
+      viewerCropRect: { nx: 0, ny: 0, nw: 1, nh: 1 },
+      fallbackMaskCropRect: null,
+    });
+    expect(largeSurfaceCropped.mode).toBe('cropped-aspect-box');
+    expect(largeSurfaceCropped.boxW).toBe(960);
+    expect(largeSurfaceCropped.boxH).toBe(1055);
+    expect(largeSurfaceCropped.scale).toBe(1);
+
+    const largeSurfaceUncropped = MAC_STAGE_VIEWPORT_GEOMETRY_CHIPS.run(DEFAULT_MAC_STAGE_VIEWPORT_POLICY, {
+      hasSourcePersistKey: false,
+      hasSlotCropProp: false,
+      isLayoutPreview: false,
+      isActual1to1: true,
+      appScaleMode: 'actual' as const,
+      displayMode: 'fit' as const,
+      dpr: 2,
+      surfaceWidth: 2560,
+      surfaceHeight: 1440,
+      videoWidth: 1920,
+      videoHeight: 2110,
+      activeWindowWidth: 960,
+      activeWindowHeight: 1055,
+      viewerCropRect: null,
+      fallbackMaskCropRect: null,
+    });
+    expect(largeSurfaceUncropped.mode).toBe('actual-1to1');
+    expect(largeSurfaceUncropped.uncroppedVideoStyle).toMatchObject({
+      width: '960px',
+      height: '1055px',
+      maxWidth: '100%',
+      maxHeight: '100%',
+    });
+
+    const smallSurfaceCropped = MAC_STAGE_VIEWPORT_GEOMETRY_CHIPS.run(DEFAULT_MAC_STAGE_VIEWPORT_POLICY, {
+      hasSourcePersistKey: false,
+      hasSlotCropProp: true,
+      isLayoutPreview: false,
+      isActual1to1: true,
+      appScaleMode: 'actual' as const,
+      displayMode: 'fit' as const,
+      dpr: 2,
+      surfaceWidth: 600,
+      surfaceHeight: 800,
+      videoWidth: 1920,
+      videoHeight: 2110,
+      activeSlotOrigWidth: 960,
+      activeSlotOrigHeight: 1055,
+      viewerCropRect: { nx: 0, ny: 0, nw: 1, nh: 1 },
+      fallbackMaskCropRect: null,
+    });
+    expect(smallSurfaceCropped.boxW).toBeLessThanOrEqual(600);
+    expect(smallSurfaceCropped.scale).toBeLessThan(1);
+
+    const abrDownscaledCropped = MAC_STAGE_VIEWPORT_GEOMETRY_CHIPS.run(DEFAULT_MAC_STAGE_VIEWPORT_POLICY, {
+      hasSourcePersistKey: false,
+      hasSlotCropProp: true,
+      isLayoutPreview: false,
+      isActual1to1: true,
+      appScaleMode: 'actual' as const,
+      displayMode: 'fit' as const,
+      dpr: 2,
+      surfaceWidth: 2560,
+      surfaceHeight: 1440,
+      videoWidth: 960,
+      videoHeight: 1055,
+      activeSlotOrigWidth: 960,
+      activeSlotOrigHeight: 1055,
+      viewerCropRect: { nx: 0, ny: 0, nw: 1, nh: 1 },
+      fallbackMaskCropRect: null,
+    });
+    expect(abrDownscaledCropped.boxW).toBe(960);
+    expect(abrDownscaledCropped.boxH).toBe(1055);
+    expect(abrDownscaledCropped.scale).toBe(1);
+
+    const manualZoomFitCropped = MAC_STAGE_VIEWPORT_GEOMETRY_CHIPS.run(DEFAULT_MAC_STAGE_VIEWPORT_POLICY, {
+      hasSourcePersistKey: false,
+      hasSlotCropProp: true,
+      isLayoutPreview: false,
+      isActual1to1: false,
+      appScaleMode: 'fit' as const,
+      displayMode: 'fit' as const,
+      dpr: 2,
+      surfaceWidth: 2560,
+      surfaceHeight: 1440,
+      videoWidth: 1920,
+      videoHeight: 2110,
+      activeSlotOrigWidth: 960,
+      activeSlotOrigHeight: 1055,
+      viewerCropRect: { nx: 0, ny: 0, nw: 1, nh: 1 },
+      fallbackMaskCropRect: null,
+    });
+    expect(manualZoomFitCropped.scale).toBeGreaterThan(1);
+    expect(manualZoomFitCropped.boxH).toBe(1440);
+
     const keyHot = {
       phase: 'down' as const,
       key: 'v',
