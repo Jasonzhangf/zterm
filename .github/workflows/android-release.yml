@@ -1,3 +1,6 @@
+# Legacy Android + Node daemon release workflow.
+# Superseded by .github/workflows/release.yml and scripts/release.sh.
+# Kept temporarily because scripts/check-repo-layout.mjs lists this path.
 name: Android Release
 
 on:

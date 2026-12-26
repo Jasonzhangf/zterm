@@ -73,6 +73,7 @@ android/tmp-daemon-probe.cjs
 # Build artifacts
 android/release-dist/
 update-dist/
+/dist-release/
 
 # Local AppSDK/worktree probes; never release or stage generated scratch trees.
 /.appsdk-fresh-test-013/
