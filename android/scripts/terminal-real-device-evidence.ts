@@ -389,6 +389,7 @@ async function ensureWebViewTerminalPage(
   let tuiRequested = false;
   let sessionRequested = false;
   let layoutApplied = false;
+  let batchApplyRequested = false;
   const deadline = Date.now() + 45_000;
   while (Date.now() <= deadline) {
     try {
@@ -477,6 +478,7 @@ async function ensureWebViewTerminalPage(
           const tuiAlreadyRequested = ${tuiRequested ? 'true' : 'false'};
           const sessionAlreadyRequested = ${sessionRequested ? 'true' : 'false'};
           const layoutAlreadyApplied = ${layoutApplied ? 'true' : 'false'};
+          const batchApplyAlreadyRequested = ${batchApplyRequested ? 'true' : 'false'};
           if (!layoutAlreadyApplied && (document.body.innerText || '').includes('分区布局')) {
             const applyButton = buttons.find((candidate) => (candidate.textContent || '').trim() === '应用');
             if (applyButton instanceof HTMLButtonElement) {
@@ -507,6 +509,13 @@ async function ensureWebViewTerminalPage(
               return { terminalPage: false, action: 'open-new-session' };
             }
           }
+          if (sessionAlreadyRequested && !batchApplyAlreadyRequested) {
+            const batchApplyButton = document.querySelector('[data-testid="workspace-picker-batch-apply"]');
+            if (batchApplyButton instanceof HTMLButtonElement && !batchApplyButton.disabled) {
+              batchApplyButton.click();
+              return { terminalPage: false, action: 'apply-batch' };
+            }
+          }
           return { terminalPage: false, action: 'idle' };
         })()`,
       );
@@ -529,6 +538,9 @@ async function ensureWebViewTerminalPage(
       }
       if (action === 'apply-layout') {
         layoutApplied = true;
+      }
+      if (action === 'apply-batch') {
+        batchApplyRequested = true;
       }
     } catch (error) {
       if (!attemptedAction) {
