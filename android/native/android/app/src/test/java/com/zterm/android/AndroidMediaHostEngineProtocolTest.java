@@ -79,21 +79,44 @@ public class AndroidMediaHostEngineProtocolTest {
 
     @Test
     public void resolveEffectiveBitrateBudget_capsRelayAndDirectAppropriately() {
-        assertEquals(3_200_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(10_000_000, true));
-        assertEquals(2_500_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(0, true));
-        assertEquals(500_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(100_000, true));
-        assertEquals(8_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(12_000_000, false));
-        assertEquals(5_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(-1, false));
+        assertEquals(4_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(10_000_000, true));
+        assertEquals(3_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(0, true));
+        assertEquals(800_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(100_000, true));
+        assertEquals(14_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(20_000_000, false));
+        assertEquals(8_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(-1, false));
+        assertEquals(1_500_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(500_000, false));
         assertEquals(1_200_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(1_200_000, true));
     }
 
     @Test
     public void resolveInitialPrivilegedBitrateBudget_preventsLowInitialStarvation() {
-        assertEquals(3_000_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(1_532_667, false));
-        assertEquals(5_000_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(5_000_000, false));
-        assertEquals(8_000_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(12_000_000, false));
-        assertEquals(1_800_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(1_200_000, true));
-        assertEquals(3_200_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(6_000_000, true));
+        assertEquals(5_000_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(1_532_667, false));
+        assertEquals(8_000_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(8_000_000, false));
+        assertEquals(14_000_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(20_000_000, false));
+        assertEquals(2_000_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(1_200_000, true));
+        assertEquals(4_000_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(6_000_000, true));
+    }
+
+    @Test
+    public void wrapExactDirectSlice_exposesExactCapacityForLibwebrtcJni() {
+        byte[] payload = new byte[2048];
+        for (int i = 0; i < payload.length; i++) {
+            payload[i] = (byte) (i & 0xFF);
+        }
+        java.nio.ByteBuffer parent = AndroidMediaHostEngine.acquireDirectBuffer(payload.length);
+        assertTrue(parent.isDirect());
+        assertTrue(parent.capacity() >= 64 * 1024);
+
+        java.nio.ByteBuffer view = AndroidMediaHostEngine.wrapExactDirectSlice(parent, payload);
+        assertTrue(view.isDirect());
+        assertEquals(payload.length, view.capacity());
+        assertEquals(payload.length, view.remaining());
+        assertEquals(0, view.position());
+        byte[] readBack = new byte[payload.length];
+        view.get(readBack);
+        org.junit.Assert.assertArrayEquals(payload, readBack);
+
+        AndroidMediaHostEngine.releaseDirectBuffer(parent);
     }
 
     @Test
@@ -118,20 +141,20 @@ public class AndroidMediaHostEngineProtocolTest {
     }
 
     @Test
-    public void resolvePrivilegedCaptureSize_selectsDirect864pAndRelay720pAligned() {
+    public void resolvePrivilegedCaptureSize_selectsDirect960pAndRelay720pAligned() {
         int[] directPortrait = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(1216, 2640);
-        assertEquals(864, directPortrait[0]);
-        assertEquals(1872, directPortrait[1]);
+        assertEquals(944, directPortrait[0]);
+        assertEquals(2080, directPortrait[1]);
         assertEquals(0, directPortrait[0] % 16);
         assertEquals(0, directPortrait[1] % 16);
 
         int[] directLandscape = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(2640, 1216, false);
-        assertEquals(1872, directLandscape[0]);
-        assertEquals(864, directLandscape[1]);
+        assertEquals(2080, directLandscape[0]);
+        assertEquals(944, directLandscape[1]);
 
         int[] directWide = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(1216, 1952, false);
-        assertEquals(864, directWide[0]);
-        assertEquals(1376, directWide[1]);
+        assertEquals(960, directWide[0]);
+        assertEquals(1536, directWide[1]);
 
         int[] relayPortrait = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(1216, 2640, true);
         assertEquals(720, relayPortrait[0]);
