@@ -787,7 +787,13 @@ export async function removeRemoteHubItem(
         : {};
       const resp = await fetch(
         `${origin}/v1/file-hub/items/${encodeURIComponent(itemId)}`,
-        { method: 'DELETE', headers },
+        {
+          method: 'DELETE',
+          headers,
+          signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+            ? AbortSignal.timeout(4000)
+            : undefined,
+        },
       );
       if (resp.ok) {
         return { ok: true, removedId: itemId };

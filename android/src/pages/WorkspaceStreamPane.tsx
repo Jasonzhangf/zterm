@@ -159,7 +159,10 @@ export function WorkspaceStreamPane(props: Props) {
       globalRenderPortRegistry.detachPort(portId);
     };
   }, [containerKind, props.slot, sourceScope]);
-  const key = JSON.stringify([sourceScope, attempt]);
+  const slotLayoutKey = props.atlasSlots
+    ? ids.map((id, index) => [id, props.atlasSlots?.[index]]).sort()
+    : null;
+  const key = JSON.stringify([sourceScope, slotLayoutKey, attempt]);
   return <WorkspaceStreamSelection key={key} {...props} atlasTargets={ids} atlasKinds={kinds} canonicalHostKey={canonicalHostKey}
     retry={() => setAttempt(value => value + 1)} retrying={attempt > 0} />;
 }

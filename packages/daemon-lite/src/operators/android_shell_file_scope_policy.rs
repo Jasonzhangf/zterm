@@ -7,7 +7,6 @@
 use crate::operators::android_host_tier_policy::{parse_ascii_lower_enum, AndroidHostTier};
 use pipeline_runtime::operators::logic;
 use serde::{Deserialize, Serialize};
-use std::path::{Component, Path};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -255,6 +254,22 @@ pub fn decide_shell_backend(
     )
 }
 
+fn posix_path_has_prefix(path: &str, prefix: &str) -> bool {
+    let norm = prefix.trim_end_matches('/');
+    let root_match = logic::and(norm.is_empty(), path.starts_with('/'));
+    let exact_or_child = logic::and(
+        !norm.is_empty(),
+        logic::any(&[
+            path == norm,
+            logic::and(
+                path.starts_with(norm),
+                path.as_bytes().get(norm.len()).copied() == Some(b'/'),
+            ),
+        ]),
+    );
+    logic::any(&[root_match, exact_or_child])
+}
+
 pub fn decide_file_path_scope_with_table(
     table: &AndroidShellFileScopePolicyTable,
     host_tier: AndroidHostTier,
@@ -263,24 +278,23 @@ pub fn decide_file_path_scope_with_table(
     app_sandbox_root: &str,
 ) -> ShellFileScopeDecision {
     let trimmed = requested_path.trim();
-    let path = Path::new(trimmed);
     let has_null = trimmed.contains('\0');
     let has_backslash = trimmed.contains('\\');
-    let has_parent = path.components().any(|c| c == Component::ParentDir);
+    let has_parent = trimmed.split('/').any(|seg| seg == "..");
     let path_is_traversal = logic::any(&[trimmed.is_empty(), has_null, has_backslash, has_parent]);
-    let path_is_absolute = path.is_absolute();
+    let path_is_absolute = trimmed.starts_with('/');
     let path_in_shared_storage = logic::and(
         !path_is_traversal,
         table
             .shared_storage_prefixes
             .iter()
-            .any(|prefix| path.starts_with(Path::new(prefix))),
+            .any(|prefix| posix_path_has_prefix(trimmed, prefix)),
     );
     let sandbox_trimmed = app_sandbox_root.trim();
     let path_in_app_sandbox = logic::all(&[
         !path_is_traversal,
         !sandbox_trimmed.is_empty(),
-        path.starts_with(Path::new(sandbox_trimmed)),
+        posix_path_has_prefix(trimmed, sandbox_trimmed),
     ]);
 
     table_engine::decide(
