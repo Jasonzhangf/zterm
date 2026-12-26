@@ -3,8 +3,9 @@ import type {
   TerminalBufferPayload,
   TerminalCell,
   TerminalCursorState,
+  WireIndexedLine,
 } from '../types';
-import { normalizeWireLines } from '../terminal-buffer';
+import { isCompactLine, wireLineIndex } from '../terminal-buffer';
 
 function normalizeOptionalFrameInteger(value: unknown): number | undefined {
 return (value === undefined) ? (undefined) : (typeof value === 'number' && Number.isSafeInteger(value)
@@ -95,11 +96,51 @@ export function normalizeIncomingBufferPayload(input: TerminalBufferPayload): Te
     rows,
     cursorKeysApp: Boolean(input.cursorKeysApp),
     cursor: normalizeTerminalCursorState(input.cursor),
-    lines: Array.isArray(input.lines)
-      ? normalizeWireLines(input.lines, cols).map((line) => ({
-          index: line.index,
-          cells: normalizeTerminalCellRow(line.cells),
-        }))
-      : [],
+    lines: normalizeIncomingWireLines(input.lines),
   };
+}
+
+function normalizeIncomingWireLines(input: unknown): WireIndexedLine[] {
+  if (!Array.isArray(input)) return [];
+  // Modern daemon frames are all compact and already ordered: preserve the wire
+  // array and line objects so frame assembly never receives expanded cell copies.
+  let allCompactOrdered = input.length > 0;
+  let previousIndex = Number.NEGATIVE_INFINITY;
+  for (const candidate of input) {
+    const line = candidate as WireIndexedLine;
+    if (!line || typeof line !== 'object' || !isCompactLine(line)) {
+      allCompactOrdered = false;
+      break;
+    }
+    const index = wireLineIndex(line);
+    if (index === null || Number.isNaN(index) || index < previousIndex) {
+      allCompactOrdered = false;
+      break;
+    }
+    previousIndex = index;
+  }
+  if (allCompactOrdered) return input as WireIndexedLine[];
+
+  const normalized: Array<{ index: number; line: WireIndexedLine }> = [];
+  for (const candidate of input) {
+    const line = candidate as WireIndexedLine;
+    if (!line || typeof line !== 'object') continue;
+    if (isCompactLine(line)) {
+      const index = wireLineIndex(line);
+      if (index === null) continue;
+      normalized.push({ index, line });
+      continue;
+    }
+    const rawIndex = (line as { index?: unknown }).index;
+    if (typeof rawIndex !== 'number' || !Number.isFinite(rawIndex)) continue;
+    normalized.push({
+      index: Math.max(0, Math.floor(rawIndex)),
+      line: {
+        index: Math.max(0, Math.floor(rawIndex)),
+        cells: normalizeTerminalCellRow((line as { cells?: unknown }).cells),
+      },
+    });
+  }
+  normalized.sort((left, right) => left.index - right.index);
+  return normalized.map((entry) => entry.line);
 }

@@ -1,5 +1,7 @@
 import {
-  normalizeWireLines,
+  isCompactLine,
+  normalizeWireLineIndexes,
+  wireLineIndex,
 } from '../lib/terminal-buffer';
 import type {
   SessionBufferState,
@@ -311,7 +313,7 @@ return undefined;
 }
 
 export function getWireLineIndex(line: TerminalBufferPayload['lines'][number]) {
-return (!line) ? (null) : ('i' in line && Number.isFinite(line.i)) ? (Math.max(0, Math.floor(line.i))) : ('index' in line && Number.isFinite(line.index)) ? (Math.max(0, Math.floor(line.index))) : (null);
+return wireLineIndex(line);
 }
 
 export function isSparsePayloadWindow(payload: TerminalBufferPayload) {
@@ -344,23 +346,90 @@ export function localIndexIsGap(buffer: SessionBufferState, absoluteIndex: numbe
   return false;
 }
 
+function compactCellMatches(
+  cell: TerminalCell | undefined,
+  char: number,
+  width: number,
+  spans: readonly [number, number, number, number, number][] | undefined,
+  styleCol: number,
+) {
+  if (!cell) return false;
+  let fg = 256;
+  let bg = 256;
+  let flags = 0;
+  if (spans) {
+    for (let index = spans.length - 1; index >= 0; index -= 1) {
+      const span = spans[index]!;
+      if (span[0] <= styleCol && styleCol < span[1]) {
+        fg = span[2] ?? 256;
+        bg = span[3] ?? 256;
+        flags = span[4] ?? 0;
+        break;
+      }
+    }
+  }
+  return cell.char === char
+    && cell.fg === fg
+    && cell.bg === bg
+    && cell.flags === flags
+    && cell.width === width;
+}
+
+function compactLineRowEquals(
+  line: Extract<TerminalBufferPayload['lines'][number], { t: string }>,
+  cols: number,
+  localRow: TerminalCell[],
+) {
+  if (localRow.length !== cols) return false;
+  const widths = Array.isArray(line.w) ? line.w : [];
+  let textOffset = 0;
+  let codePointIndex = 0;
+  let col = 0;
+  while (textOffset < line.t.length && col < cols) {
+    const codePoint = line.t.codePointAt(textOffset) || 32;
+    const width = widths[codePointIndex] === 2 ? 2 : 1;
+    if (!compactCellMatches(localRow[col], codePoint, width, line.s, col)) return false;
+    if (width === 2 && col + 1 < cols) {
+      if (!compactCellMatches(localRow[col + 1], 32, 0, line.s, col)) return false;
+    }
+    col += width;
+    codePointIndex += 1;
+    textOffset += codePoint > 0xffff ? 2 : 1;
+  }
+  for (; col < cols; col += 1) {
+    if (!compactCellMatches(localRow[col], 32, 1, line.s, col)) return false;
+  }
+  return true;
+}
+
 export function detectSameRevisionNonGapOverwrite(options: {
   localBuffer: SessionBufferState;
   payload: TerminalBufferPayload;
 }) {
 const startIndex = Math.max(0, Math.floor(options.payload.startIndex || 0));
 const endIndex = Math.max(startIndex, Math.floor(options.payload.endIndex || startIndex));
+const cols = options.payload.cols || options.localBuffer.cols || 80;
 let conflictCount = 0;
 let firstConflictIndex: number | null = null;
 let lastConflictIndex: number | null = null;
-__policyT2: for (const line of normalizeWireLines(options.payload.lines || [], options.payload.cols || options.localBuffer.cols || 80)) {
-    if ((line.index < options.localBuffer.startIndex || line.index >= options.localBuffer.endIndex)) continue __policyT2;
-    if ((localIndexIsGap(options.localBuffer, line.index))) continue __policyT2;
-    const localRow = options.localBuffer.lines[line.index - options.localBuffer.startIndex];
-        if ((localRow && !terminalRowsEqual(localRow, line.cells))) {
+__policyT2: for (const line of options.payload.lines || []) {
+    const lineIndex = getWireLineIndex(line);
+    if (lineIndex === null || !Number.isFinite(lineIndex)) continue __policyT2;
+    if ((lineIndex < options.localBuffer.startIndex || lineIndex >= options.localBuffer.endIndex)) continue __policyT2;
+    if ((localIndexIsGap(options.localBuffer, lineIndex))) continue __policyT2;
+    const localRow = options.localBuffer.lines[lineIndex - options.localBuffer.startIndex];
+    if (!localRow) continue __policyT2;
+    const matches = isCompactLine(line)
+      ? compactLineRowEquals(line, cols, localRow)
+      : terminalRowsEqual(localRow, line.cells || []);
+        if (!matches) {
       conflictCount += 1;
-            if ((firstConflictIndex === null)) firstConflictIndex = line.index;
-      lastConflictIndex = line.index;
+      firstConflictIndex = firstConflictIndex === null
+        ? lineIndex
+        : Math.min(firstConflictIndex, lineIndex);
+      lastConflictIndex = lastConflictIndex === null
+        ? lineIndex
+        : Math.max(lastConflictIndex, lineIndex);
     }
   }
 return (conflictCount === 0) ? (null) : ({
@@ -444,9 +513,7 @@ export function isAuthoritativeFullTailPayload(options: {
     && endIndex > startIndex
     && payload.lines.length > 0;
   const lineIndexes = shouldNormalize
-    ? normalizeWireLines(payload.lines, payload.cols || options.localBuffer.cols || 80).map(
-        (line) => line.index,
-      )
+    ? normalizeWireLineIndexes(payload.lines)
     : [];
   const normalizedLinesContiguous =
     shouldNormalize
