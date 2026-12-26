@@ -872,6 +872,7 @@ export function resolveVirtualControlLayerActive(input: {
   interactionEnabled: boolean;
   hasInputAuthority: boolean;
   pipActive: boolean;
+  isAndroidTarget?: boolean;
 }): boolean {
   return (
     input.phase === 'targetLocked'
@@ -879,6 +880,7 @@ export function resolveVirtualControlLayerActive(input: {
     && input.interactionEnabled
     && input.hasInputAuthority
     && !input.pipActive
+    && !input.isAndroidTarget
   );
 }
 

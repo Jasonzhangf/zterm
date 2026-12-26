@@ -207,11 +207,18 @@ fn atlas_present(facts: &Value) -> bool {
     facts.get("atlas").map_or(false, |v| v.is_array())
 }
 
+const SUPPORTED_INTERACTIVE_TARGET_KINDS: [&str; 2] = ["app-window", "android-display"];
+
 fn input_supported(facts: &Value) -> bool {
     let target = facts.get("state").and_then(|state| state.get("target")).cloned().unwrap_or(Value::Null);
+    let video_kind = target.get("videoTarget").and_then(|v| v.get("kind")).and_then(Value::as_str);
+    let input_kind = target.get("inputTarget").and_then(|v| v.get("kind")).and_then(Value::as_str);
+    let kind_supported = video_kind
+        .map(|kind| SUPPORTED_INTERACTIVE_TARGET_KINDS.contains(&kind))
+        .unwrap_or(false)
+        && video_kind == input_kind;
     js(&target, "streamMode") == "interactive"
-        && target.get("videoTarget").and_then(|v| v.get("kind")).and_then(Value::as_str) == Some("app-window")
-        && target.get("inputTarget").and_then(|v| v.get("kind")).and_then(Value::as_str) == Some("app-window")
+        && kind_supported
         && js(&target, "inputRoute") == "os-event"
         && js(&target, "focusPolicy") == "bring-to-focus"
 }
@@ -466,3 +473,67 @@ zterm_chips_typed!(
         Chip::new("android_connection_service.decide", "connection_service_classified", "connection_service_next", Effect::Pure, decide_connection_service_transition),
     ])
 );
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn android_display_facts(workspace: bool, stream_mode: &str, input_kind: &str) -> Value {
+        json!({
+            "workspace": workspace,
+            "workspaceSlotId": "page/group",
+            "candidate": false,
+            "focused": true,
+            "blocked": false,
+            "session": "host",
+            "state": {
+                "phase": "targetLocked",
+                "streamId": "stream-1",
+                "streamStatus": "streaming",
+                "streamStarted": true,
+                "streamHandoff": false,
+                "target": {
+                    "streamTargetId": "android-display:0:display:0",
+                    "streamMode": stream_mode,
+                    "inputRoute": "os-event",
+                    "focusPolicy": "bring-to-focus",
+                    "videoTarget": { "kind": "android-display" },
+                    "inputTarget": { "kind": input_kind },
+                },
+            },
+            "focus": {
+                "phase": "focus-committed",
+                "revision": 3,
+                "focusStreamId": "stream-1",
+                "activeTargetId": "android-display:0:display:0",
+                "pendingTargetId": "",
+                "unresolvedAcceptance": false,
+                "workspaceReceipt": {
+                    "slotId": "page/group",
+                    "sessionId": "host",
+                    "streamId": "stream-1",
+                    "revision": 3,
+                },
+            },
+        })
+    }
+
+    #[test]
+    fn android_display_is_editable_in_standalone_and_focused_workspace() {
+        let standalone = workspace_focus_conditions(&android_display_facts(false, "interactive", "android-display"));
+        assert_eq!(standalone["bound-editable"], json!(true));
+        assert_eq!(standalone["bound-not-editable"], json!(false));
+
+        let workspace = workspace_focus_conditions(&android_display_facts(true, "interactive", "android-display"));
+        assert_eq!(workspace["bound-editable"], json!(true));
+        assert_eq!(workspace["bound-not-editable"], json!(false));
+
+        let non_interactive = workspace_focus_conditions(&android_display_facts(false, "view-only", "android-display"));
+        assert_eq!(non_interactive["bound-editable"], json!(false));
+        assert_eq!(non_interactive["bound-not-editable"], json!(true));
+
+        let mismatched_kind = workspace_focus_conditions(&android_display_facts(false, "interactive", "app-window"));
+        assert_eq!(mismatched_kind["bound-editable"], json!(false));
+        assert_eq!(mismatched_kind["bound-not-editable"], json!(true));
+    }
+}

@@ -112,6 +112,8 @@ interface UseOpenTabRuntimeOptions {
   networkIdentity?: NetworkIdentityRuntime;
   /** Native Android transport owner suppresses duplicate foreground resampling. */
   foregroundResamplesNetworkIdentity?: boolean;
+  /** Gate cold-start TUI session restoration and auto-navigation on workspace TUI usage. */
+  allowColdRestoreTui?: boolean;
 }
 
 export interface OpenTabRuntimeRefs {
@@ -187,6 +189,7 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
     pruneSessionGroupSelectionToRemoteTruth,
     onForegroundActiveChange,
     onForegroundResume,
+    allowColdRestoreTui = true,
   } = options;
   const networkIdentity = options.networkIdentity;
 
@@ -491,6 +494,7 @@ void auditOpenTabsAgainstRemoteSessions('connect').catch((error) => {
     bridgeSettings,
     hosts,
     hostsLoaded,
+    allowColdRestoreTui,
     restoreSwitchReason,
     runtimeActiveSessionId: runtimeTuiActiveSessionId,
     runtimeSessionStructure,
@@ -504,12 +508,12 @@ void auditOpenTabsAgainstRemoteSessions('connect').catch((error) => {
     createSession,
   });
 
-  useEffect(() => (!openTabState.activeSessionId) ? undefined : (suppressAutoTerminalNavigationRef.current) ? (() => {
+  useEffect(() => (!openTabState.activeSessionId || allowColdRestoreTui === false) ? undefined : (suppressAutoTerminalNavigationRef.current) ? (() => {
       suppressAutoTerminalNavigationRef.current = false;
       return;
     })() : (() => {
 ensureTerminalPageVisible();
-})(), [ensureTerminalPageVisible, openTabState.activeSessionId]);
+})(), [allowColdRestoreTui, ensureTerminalPageVisible, openTabState.activeSessionId]);
 
   const bumpFollowResetEpoch = useCallback(() => {
     setFollowResetEpoch((current) => current + 1);

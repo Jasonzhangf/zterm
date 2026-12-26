@@ -8,7 +8,7 @@ import {
   type SetStateAction,
   type WheelEvent as ReactWheelEvent,
 } from 'react';
-import { readRemoteWindowGameMode, readRemoteWindowKeyboardMode } from '@zterm/shared';
+import { isAndroidRemoteTarget, readRemoteWindowGameMode, readRemoteWindowKeyboardMode } from '@zterm/shared';
 import type {
   RemoteWindowInputEventPayload,
 } from '../../lib/types';
@@ -21,6 +21,7 @@ import {
 } from '../../lib/remote-window-touch-action-types';
 import {
   buildRemoteWindowClickInputEventRuntime,
+  buildRemoteWindowPointerInputEventRuntime,
   createRemoteWindowTouchPointerState,
   resolveRemoteWindowTouchLongPressRuntime,
   resolveRemoteWindowTouchPairPointerDownRuntime,
@@ -216,8 +217,9 @@ export function useRemoteWindowSurfaceInput({
 }: UseRemoteWindowSurfaceInputParams) {
   const adjusting = touchMode === 'adjust';
   const splitScrollSurface = baseSurfaceSize?.clipHeight !== undefined ? baseSurfaceSize : null;
-  const localPan = useCallback(() => adjusting || !!splitScrollSurface || (touchMode !== 'direct' && fullscreenViewportRef.current.scale > 1.01),
-    [adjusting, touchMode, fullscreenViewportRef, splitScrollSurface]);
+  const directAndroidTouch = state.phase === 'targetLocked' && isAndroidRemoteTarget(state.target) && !adjusting;
+  const localPan = useCallback(() => !directAndroidTouch && (adjusting || !!splitScrollSurface || (touchMode !== 'direct' && fullscreenViewportRef.current.scale > 1.01)),
+    [adjusting, directAndroidTouch, touchMode, fullscreenViewportRef, splitScrollSurface]);
   const resolveSurfaceInputGeometry = useCallback((): RemoteWindowTouchSurfaceGeometry | null => {
 if ((state.phase !== 'targetLocked')) return null;
 const surface = videoSurfaceRef.current;
@@ -612,13 +614,62 @@ return undefined;
     virtualMousePosRef,
   ]);
 
+  const emitDirectAndroidPointer = useCallback((
+    event: ReactPointerEvent<HTMLDivElement>,
+    phase: 'down' | 'move' | 'up',
+  ) => {
+    const geometry = resolveSurfaceInputGeometry();
+    const pointerEvent = geometry
+      ? buildRemoteWindowPointerInputEventRuntime({
+          pointer: pointerSampleFromReactEvent(event),
+          geometry,
+          phase,
+          button: phase === 'move' ? 'none' : 'left',
+          buttons: phase === 'up' ? 0 : 1,
+        })
+      : null;
+    pointerEvent && dispatchRemoteWindowInputEvents([pointerEvent]);
+  }, [dispatchRemoteWindowInputEvents, resolveSurfaceInputGeometry]);
+
+  const handleDirectAndroidPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    requestBoundVideoPlayback();
+    (window as unknown as { __ztermRemoteAudioPlayer?: { unlock?: (sr?: number) => void } })
+      .__ztermRemoteAudioPlayer?.unlock?.(24000);
+    publishRemoteWindowInputContext();
+    setPicture('operate');
+    event.currentTarget.focus();
+    setPointerCaptureSafely(event.currentTarget, event.pointerId);
+    surfacePointersRef.current.set(event.pointerId, { clientX: event.clientX, clientY: event.clientY });
+    clearLongPressTimer();
+    emitDirectAndroidPointer(event, 'down');
+    event.preventDefault();
+    event.stopPropagation();
+  }, [clearLongPressTimer, emitDirectAndroidPointer, publishRemoteWindowInputContext, requestBoundVideoPlayback, setPicture, surfacePointersRef]);
+
+  const handleDirectAndroidPointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    surfacePointersRef.current.set(event.pointerId, { clientX: event.clientX, clientY: event.clientY });
+    emitDirectAndroidPointer(event, 'move');
+    event.preventDefault();
+    event.stopPropagation();
+  }, [emitDirectAndroidPointer, surfacePointersRef]);
+
+  const handleDirectAndroidPointerEnd = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    clearLongPressTimer();
+    emitDirectAndroidPointer(event, 'up');
+    surfacePointersRef.current.delete(event.pointerId);
+    releasePointerCaptureSafely(event.currentTarget, event.pointerId);
+    event.preventDefault();
+    event.stopPropagation();
+  }, [clearLongPressTimer, emitDirectAndroidPointer, surfacePointersRef]);
+
   const handleVideoSurfacePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-if ((state.phase !== 'targetLocked' || !remoteWindowInteractionEnabled)) return undefined;
-if ((event.pointerType === 'touch' && !touchReady)) return undefined;
-if ((surfaceGestureRef.current?.mode === 'actionDrag')) {
-event.preventDefault();
-event.stopPropagation();
-return;
+if (state.phase !== 'targetLocked' || !remoteWindowInteractionEnabled) return undefined;
+if (event.pointerType === 'touch' && !touchReady) return undefined;
+if (directAndroidTouch && event.pointerType === 'touch') return handleDirectAndroidPointerDown(event);
+if (surfaceGestureRef.current?.mode === 'actionDrag') {
+  event.preventDefault();
+  event.stopPropagation();
+  return;
 }
 requestBoundVideoPlayback();
 if ((event.pointerType === 'mouse' && event.button > 2)) return undefined;
@@ -718,7 +769,9 @@ return undefined;
     applyRemoteWindowTouchLocalEffect,
     applyRemoteWindowTouchPointerResult,
     clearLongPressTimer,
+    directAndroidTouch,
     fullscreenViewportRef,
+    handleDirectAndroidPointerDown,
     handleLongPressTimer,
     localPan,
     adjusting,
@@ -741,7 +794,8 @@ return undefined;
   const handleVideoSurfacePointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
 if ((state.phase !== 'targetLocked' || !remoteWindowInteractionEnabled)) return undefined;
 const previous = surfacePointersRef.current.get(event.pointerId);
-if ((!previous)) return undefined;
+if (!previous) return undefined;
+if (directAndroidTouch && event.pointerType === 'touch') return handleDirectAndroidPointerMove(event);
 surfacePointersRef.current.set(event.pointerId, {
       clientX: event.clientX,
       clientY: event.clientY,
@@ -867,8 +921,10 @@ return undefined;
     applyRemoteWindowTouchLocalEffect,
     applyRemoteWindowTouchPointerResult,
     clearLongPressTimer,
+    directAndroidTouch,
     dispatchRemoteWindowInputEvents,
     fullscreenViewportRef,
+    handleDirectAndroidPointerMove,
     inputModeRef,
     remoteWindowInteractionEnabled,
     resolveSurfaceInputGeometry,
@@ -887,7 +943,8 @@ return undefined;
   ]);
 
   const handleVideoSurfacePointerUp = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-if ((!surfacePointersRef.current.has(event.pointerId))) return undefined;
+if (!surfacePointersRef.current.has(event.pointerId)) return undefined;
+if (directAndroidTouch && event.pointerType === 'touch') return handleDirectAndroidPointerEnd(event);
 clearLongPressTimer();
 const gesture = surfaceGestureRef.current;
 if ((gesture)) surfacePointersRef.current.set(event.pointerId, {
@@ -1083,9 +1140,11 @@ return undefined;
     applyRemoteWindowTouchPointerResult,
     clearLongPressTimer,
     commitFullscreenViewport,
+    directAndroidTouch,
     dispatchRemoteWindowInputEvents,
     emitRemoteWindowActionInput,
     fullscreenViewportRef,
+    handleDirectAndroidPointerEnd,
     handleDoubleTapZoom,
     localPan,
     adjusting,
@@ -1105,7 +1164,8 @@ return undefined;
   ]);
 
   const handleVideoSurfacePointerCancel = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-if ((!surfacePointersRef.current.has(event.pointerId))) return undefined;
+if (!surfacePointersRef.current.has(event.pointerId)) return undefined;
+if (directAndroidTouch && event.pointerType === 'touch') return handleDirectAndroidPointerEnd(event);
 clearLongPressTimer();
 if ((virtualMouseGestureRef.current?.pointerId === event.pointerId)) {
 const vm = virtualMouseGestureRef.current;
@@ -1157,7 +1217,9 @@ return undefined;
 }, [
     applyRemoteWindowTouchPointerResult,
     clearLongPressTimer,
+    directAndroidTouch,
     emitRemoteWindowActionInput,
+    handleDirectAndroidPointerEnd,
     resolveSurfaceInputGeometry,
     surfaceGestureRef,
     surfaceLocalPanStartRef,

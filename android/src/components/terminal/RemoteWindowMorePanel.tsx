@@ -17,6 +17,7 @@ import {
   readAtlasPrimarySecondaryScaling,
   readAutoRemoteAudioEnabled,
   readAutoVirtualMicEnabled,
+  readRemoteAudioRouteMode,
   readRemoteWindowGameMode,
   readRemoteWindowKeyboardMode,
   readRemoteWindowPinchToFullscreenMode,
@@ -24,6 +25,9 @@ import {
   readSelectedStageFontTier,
   readStageFontTierConfig,
   subscribeAutoRemoteAudioEnabled,
+  subscribeRemoteAudioRouteMode,
+  writeRemoteAudioRouteMode,
+  type RemoteAudioRouteMode,
   remoteGameModeSignalChannel,
   remotePinchToFullscreenSignalChannel,
   remoteVirtualControlsCommandChannel,
@@ -372,6 +376,8 @@ export function RemoteWindowMorePanel({
   const [draftPreference, setDraftPreference] = useState<RemoteWindowVideoPreference>(qualitySettings.preference);
   const [autoVirtualMic, setAutoVirtualMic] = useState<boolean>(() => readAutoVirtualMicEnabled());
   const [autoRemoteAudio, setAutoRemoteAudio] = useState<boolean>(() => readAutoRemoteAudioEnabled());
+  const [audioRouteMode, setAudioRouteMode] = useState<RemoteAudioRouteMode>(() => readRemoteAudioRouteMode());
+  useEffect(() => subscribeRemoteAudioRouteMode(setAudioRouteMode), []);
   const audioEnabled = audioEnabledProp ?? autoRemoteAudio;
   const [hostPrivacyScreen, setHostPrivacyScreen] = useState<boolean>(true);
   const [hostMuteLocalAudio, setHostMuteLocalAudio] = useState<boolean>(true);
@@ -1149,6 +1155,25 @@ export function RemoteWindowMorePanel({
                   }}
                 />
               </div>
+              <label style={styles.moreField}>
+                <span>声音路由策略</span>
+                <AmbientSelect
+                  aria-label="声音路由策略"
+                  data-testid="android-audio-route-select"
+                  value={audioRouteMode}
+                  onChange={(event) => {
+                    const next = event.currentTarget.value as RemoteAudioRouteMode;
+                    setAudioRouteMode(next);
+                    writeRemoteAudioRouteMode(next);
+                    onAudioEnabledChange?.(next !== 'host-only');
+                  }}
+                  style={styles.bitrateSelect}
+                >
+                  <option value="remote-mute-host" style={{ background: '#182230', color: '#f3f6fb' }}>远端播放（静音宿主）</option>
+                  <option value="both" style={{ background: '#182230', color: '#f3f6fb' }}>双端同时播放</option>
+                  <option value="host-only" style={{ background: '#182230', color: '#f3f6fb' }}>仅宿主播放</option>
+                </AmbientSelect>
+              </label>
               {onStageRelayout || onStageFontScaleChange ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '8px 0', borderTop: '1px solid rgba(148,163,184,0.16)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', fontWeight: 700 }}>

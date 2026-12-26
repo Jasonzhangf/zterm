@@ -863,8 +863,8 @@ return undefined;
     getRemoteWindowInputDebug,
   });
 
-  const effectiveStreamSession = streamSession ?? activeSession;
-  const effectiveStreamSessionId = effectiveStreamSession?.id ?? uiSessionId;
+  const effectiveStreamSession = workspaceLayout ? streamSession : (streamSession ?? activeSession);
+  const effectiveStreamSessionId = effectiveStreamSession?.id ?? (workspaceLayout ? null : uiSessionId);
   const reportStreamSurface = useTerminalPipEligibility({
     blocked: Boolean(pipBlocked || !renderTerminalShell || sessionPickerDebugMode
       || attachmentDrawerOpen || scheduleOpen || terminalDialog
@@ -1072,14 +1072,14 @@ return undefined;
       ) : null}
       {renderTerminalShell ? renderTerminalShell({
         networkBanner: {
-          connectionIssueVisible,
+          connectionIssueVisible: Boolean(uiSession && connectionIssueVisible),
           activeSessionState: uiSession?.state,
           activeSessionLastError: uiSession?.lastError,
           authFailure: connectionAuthFailure,
           onOpenSettings,
         },
         reconnectDialog: {
-          visible: reconnectDialogVisible,
+          visible: Boolean(uiSession && reconnectDialogVisible),
           onRetry: uiSession && onUseAutoSession ? () => onUseAutoSession(uiSession.id) : undefined,
           onOpenConnections,
         },

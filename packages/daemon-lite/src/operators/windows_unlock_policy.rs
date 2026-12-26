@@ -255,3 +255,6 @@ zterm_chips_stages!(
 pub(crate) fn evaluate_unlock_request_inspection() -> pipeline_runtime::ontology::Inspection {
     evaluate_unlock_request_pipeline().inspect()
 }
+
+#[allow(unused_imports)]
+pub use crate::operators::host_unlock_policy::*;

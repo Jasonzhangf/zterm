@@ -26,6 +26,7 @@ import type {
   SettingsUpdateUiSlot,
 } from '../lib/plugin-settings-update/settings-update-contract';
 import { ConnectionConfigSection } from '../components/settings/ConnectionConfigSection';
+import { AndroidHostSettingsSection } from '../components/settings/AndroidHostSettingsSection';
 import { FileHubSettingsSection } from '../components/settings/FileHubSettingsSection';
 import type { VirtualMicPttKey } from '@zterm/shared/protocol';
 import {
@@ -66,15 +67,19 @@ import {
   MIN_TERMINAL_CACHE_LINES,
   evaluateVisibleFormSections,
   readAutoRemoteAudioEnabled,
+  readRemoteAudioRouteMode,
   subscribeAutoRemoteAudioEnabled,
+  subscribeRemoteAudioRouteMode,
   runFourLayerNetworkDiagnostics,
   uploadFourLayerDiagnosticsReport,
   writeAutoRemoteAudioEnabled,
+  writeRemoteAudioRouteMode,
   type BridgeSettingsWriteResult,
   type ConfigFormFieldRow,
   type ConfigFormSectionRow,
   type DiagnosticsUploadResult,
   type FourLayerDiagnosticsReport,
+  type RemoteAudioRouteMode,
 } from '@zterm/shared';
 import type { AppUpdatePreferencesWriteResult } from '../lib/app-update-runtime';
 import {
@@ -155,6 +160,8 @@ interface SettingsFormCtx {
   setRemoteScrollInverted: React.Dispatch<React.SetStateAction<boolean>>;
   autoRemoteAudio: boolean;
   setAutoRemoteAudio: React.Dispatch<React.SetStateAction<boolean>>;
+  audioRouteMode: RemoteAudioRouteMode;
+  setAudioRouteMode: React.Dispatch<React.SetStateAction<RemoteAudioRouteMode>>;
   runtimeDebugEnabled: boolean;
   setRuntimeDebugEnabledState: React.Dispatch<React.SetStateAction<boolean>>;
 }
@@ -163,6 +170,11 @@ const SKIN_FORM_OPTS = TERMINAL_SHELL_SKIN_OPTIONS.filter((o) => o.id !== 'blue'
 const GROUP_LAYOUT_OPTS = TERMINAL_SESSION_GROUP_LAYOUT_OPTIONS.map((o) => ({ id: o.id, label: getTerminalSessionGroupLayoutLabel(o.id), description: o.description }));
 const VIDEO_PREF_OPTS = REMOTE_WINDOW_VIDEO_PREFERENCES.map((p) => ({ id: p, label: p === 'smooth' ? '流畅优先' : '清晰优先' }));
 const SCROLL_FRAC_OPTS = REMOTE_WINDOW_TOUCH_SCROLL_FRACTION_OPTIONS.map((f) => ({ id: String(f), label: f === 1 ? '整屏' : `${Math.round(f * 100)}%` }));
+const AUDIO_ROUTE_OPTS = [
+  { id: 'remote-mute-host', label: '远端播放（静音宿主）' },
+  { id: 'both', label: '双端同时播放' },
+  { id: 'host-only', label: '仅宿主播放' },
+];
 
 const SETTINGS_FORM_SCHEMA_TABLE: readonly ConfigFormSectionRow<SettingsCategoryId, SettingsFormCtx>[] = [
   { id: 'terminal-font-size', category: 'terminal', title: '终端字号', descriptionLines: ['选择终端正文显示字号，当前默认字号为最小。'],
@@ -217,6 +229,9 @@ const SETTINGS_FORM_SCHEMA_TABLE: readonly ConfigFormSectionRow<SettingsCategory
         getChecked: (c) => c.autoRemoteAudio,
         formatLabel: (chk) => (chk ? '默认开启远端声音' : '默认关闭远端声音'),
         onToggle: (next, c) => { c.setAutoRemoteAudio(next); writeAutoRemoteAudioEnabled(next); } },
+      { kind: 'select', id: 'audioRouteMode', fieldHeading: '声音路由策略', options: AUDIO_ROUTE_OPTS,
+        getValue: (c) => c.audioRouteMode,
+        onChange: (v, c) => { const next = v as RemoteAudioRouteMode; c.setAudioRouteMode(next); writeRemoteAudioRouteMode(next); } },
     ] },
   { id: 'system-runtime-debug', category: 'system', title: '调试日志（daemon）',
     descriptionLines: ['打开后，客户端会临时通过当前已连接的会话 WebSocket 上送 runtime debug 日志到 daemon，默认 10 分钟后自动停止。关闭后立即停止上送。'],
@@ -511,7 +526,9 @@ try {
   const [remoteScrollFraction, setRemoteScrollFraction] = useState<number>(() => readRemoteWindowTouchScrollFraction());
   const [remoteScrollInverted, setRemoteScrollInverted] = useState<boolean>(() => readRemoteWindowTouchScrollInverted());
   const [autoRemoteAudio, setAutoRemoteAudio] = useState<boolean>(() => readAutoRemoteAudioEnabled());
+  const [audioRouteMode, setAudioRouteMode] = useState<RemoteAudioRouteMode>(() => readRemoteAudioRouteMode());
   useEffect(() => subscribeAutoRemoteAudioEnabled(setAutoRemoteAudio), []);
+  useEffect(() => subscribeRemoteAudioRouteMode(setAudioRouteMode), []);
   const livePreviewPatchRef = useRef<Partial<Pick<BridgeSettings, 'terminalThemeId' | 'terminalShellSkin' | 'raisedControls'>> | null>(null);
   const updateDraftEditedRef = useRef(false);
   const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>(() =>
@@ -596,7 +613,7 @@ return undefined;
     draft, setDraft, livePreviewPatchRef, onTerminalShellSkinChange, onRaisedControlsChange,
     remoteWindowVideoPreference, setRemoteWindowVideoPreference,
     remoteScrollFraction, setRemoteScrollFraction, remoteScrollInverted, setRemoteScrollInverted,
-    autoRemoteAudio, setAutoRemoteAudio,
+    autoRemoteAudio, setAutoRemoteAudio, audioRouteMode, setAudioRouteMode,
     runtimeDebugEnabled, setRuntimeDebugEnabledState,
   };
 
@@ -742,6 +759,7 @@ return undefined;
             relayDevices={relayDevices}
             mutedColor={settingsTheme.muted}
           />
+          <AndroidHostSettingsSection mutedColor={settingsTheme.muted} />
         </SettingsGroup>
         ) : null}
 

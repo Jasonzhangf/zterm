@@ -42,6 +42,7 @@ interface UseAppPageStateOptions {
   ensureTerminalPageVisible: () => void;
   syncSavedHostToServerPreset?: (host: Omit<Host, 'id' | 'createdAt'>) => void;
   restoreWorkspaceOnLaunch?: boolean;
+  allowPersistedTerminalAutoJump?: boolean;
 }
 
 export interface AppPageStateResult {
@@ -70,10 +71,12 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
     ensureTerminalPageVisible,
     syncSavedHostToServerPreset,
     restoreWorkspaceOnLaunch,
+    allowPersistedTerminalAutoJump = true,
   } = options;
 
   const initialPersistedTerminalPageRef = useRef<boolean | null>(null);
     if ((initialPersistedTerminalPageRef.current === null)) initialPersistedTerminalPageRef.current = restoreWorkspaceOnLaunch !== false &&
+      allowPersistedTerminalAutoJump !== false &&
       APP_PAGE_STATE_STORAGE_TABLE.activePage.read()?.kind === 'terminal';
   const activeSession = useMemo(
     () => sessions.find((session) => session.id === runtimeActiveSessionId
@@ -84,7 +87,12 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
   const [pageState, setPageState] = useState<AppPageState>(() =>
     restoreWorkspaceOnLaunch
       ? openTerminalPage()
-      : readPersistedPageState({ allowTerminal: restoreWorkspaceOnLaunch !== false && initialActiveSessionOwnsTerminal }),
+      : readPersistedPageState({
+          allowTerminal:
+            restoreWorkspaceOnLaunch !== false
+            && allowPersistedTerminalAutoJump !== false
+            && initialActiveSessionOwnsTerminal,
+        }),
   );
   const navMemoryRef = useRef<AppPageNavMemory>(
     deriveAppPageNavMemory(pageState, initialActiveSessionOwnsTerminal ? runtimeActiveSessionId : null),

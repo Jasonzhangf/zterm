@@ -22,6 +22,7 @@ import {
   createReceiverPeerLifecycleMonitor,
   createReceiverPlayoutController,
   createReceiverStatsTracker,
+  isAndroidRemoteTarget,
   negotiateRemoteWindowReceiverOffer,
   readReceiverInboundCounters,
   readAutoRemoteAudioEnabled,
@@ -653,7 +654,7 @@ const entry: ActiveRemoteWindowReceiverStream = {
         playout: createReceiverPlayoutController({
           getReceivers: () => peerConnection.getReceivers?.() ?? [],
           readPreset: () => entry.playoutPreset ?? mapRemoteWindowBitrateTierToQualityPreset(readRemoteWindowBitrateTier()),
-          readGameMode: readRemoteWindowGameMode,
+          readGameMode: () => readRemoteWindowGameMode() || isAndroidRemoteTarget(options.target),
         }),
         iceTrickle: createLocalIceTrickleGate({
           readIceConnectionState: () => peerConnection.iceConnectionState,

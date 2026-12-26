@@ -7,6 +7,7 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.os.Bundle;
@@ -20,12 +21,15 @@ import android.view.Window;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import java.util.Arrays;
+import java.util.Collections;
 
 /**
  * MainActivity - Capacitor main Activity
@@ -49,6 +53,8 @@ public class MainActivity extends BridgeActivity {
     private int nativeThumbLy = 0;
     private int nativeThumbRx = 0;
     private int nativeThumbRy = 0;
+    private volatile boolean remoteAndroidGestureCaptureActive = false;
+    private OnBackPressedCallback remoteAndroidBackCallback;
 
 
     @Override
@@ -67,6 +73,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PickedImageUriPlugin.class);
         registerPlugin(StoragePermissionPlugin.class);
         registerPlugin(AndroidConnectionServicePlugin.class);
+        registerPlugin(AndroidDaemonHostPlugin.class);
         registerPlugin(DagpipeCorePlugin.class);
         registerPlugin(ScreenOrientationPlugin.class);
         registerPlugin(NetworkIdentityPlugin.class);
@@ -75,6 +82,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ShareIntentPlugin.class);
         super.onCreate(savedInstanceState);
         Log.i(TAG, "onCreate()");
+        AndroidDaemonHostService.startIfPreviouslyEnabled(this);
         Window window = getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(0xFF1E1E1E));
@@ -91,6 +99,25 @@ public class MainActivity extends BridgeActivity {
         }
         if (getBridge() != null && getBridge().getWebView() != null) {
             final WebView wv = getBridge().getWebView();
+            remoteAndroidBackCallback = new OnBackPressedCallback(false) {
+                @Override
+                public void handleOnBackPressed() {
+                    if (getBridge() != null && getBridge().getWebView() != null) {
+                        getBridge().getWebView().post(() ->
+                            getBridge().getWebView().evaluateJavascript(
+                                "window.dispatchEvent(new CustomEvent('zterm-remote-android-back'));",
+                                null
+                            )
+                        );
+                    }
+                }
+            };
+            getOnBackPressedDispatcher().addCallback(this, remoteAndroidBackCallback);
+            wv.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                if (remoteAndroidGestureCaptureActive) {
+                    applyRemoteAndroidGestureExclusions(wv, true);
+                }
+            });
             if (webViewCacheUpgradePending) {
                 wv.clearCache(true);
                 wv.reload();
@@ -145,6 +172,32 @@ public class MainActivity extends BridgeActivity {
                             } else {
                                 c.show(WindowInsetsCompat.Type.systemBars());
                             }
+                        }
+                    });
+                }
+
+                @JavascriptInterface
+                public void setRemoteAndroidGestureCapture(final boolean active) {
+                    remoteAndroidGestureCaptureActive = active;
+                    runOnUiThread(() -> {
+                        if (remoteAndroidBackCallback != null) {
+                            remoteAndroidBackCallback.setEnabled(active);
+                        }
+                        Window w = getWindow();
+                        if (w != null) {
+                            WindowCompat.setDecorFitsSystemWindows(w, !active);
+                            WindowInsetsControllerCompat c = WindowCompat.getInsetsController(w, w.getDecorView());
+                            if (c != null) {
+                                if (active) {
+                                    c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                                    c.hide(WindowInsetsCompat.Type.systemBars());
+                                } else {
+                                    c.show(WindowInsetsCompat.Type.systemBars());
+                                }
+                            }
+                        }
+                        if (getBridge() != null && getBridge().getWebView() != null) {
+                            applyRemoteAndroidGestureExclusions(getBridge().getWebView(), active);
                         }
                     });
                 }
@@ -221,6 +274,29 @@ public class MainActivity extends BridgeActivity {
             });
             ViewCompat.requestApplyInsets(wv);
         }
+    }
+
+    private void applyRemoteAndroidGestureExclusions(View targetView, boolean active) {
+        if (targetView == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return;
+        }
+        if (!active) {
+            ViewCompat.setSystemGestureExclusionRects(targetView, Collections.emptyList());
+            return;
+        }
+        int width = targetView.getWidth();
+        int height = targetView.getHeight();
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+        float density = getResources().getDisplayMetrics().density;
+        int edgeWidthPx = Math.max(1, Math.round(48f * density));
+        int maxBandHeightPx = Math.max(1, Math.min(height, Math.round(200f * density)));
+        int top = Math.max(0, (height - maxBandHeightPx) / 2);
+        int bottom = Math.min(height, top + maxBandHeightPx);
+        Rect leftEdge = new Rect(0, top, Math.min(edgeWidthPx, width), bottom);
+        Rect rightEdge = new Rect(Math.max(0, width - edgeWidthPx), top, width, bottom);
+        ViewCompat.setSystemGestureExclusionRects(targetView, Arrays.asList(leftEdge, rightEdge));
     }
 
     private void injectNativeSafeTopPx(WebView wv, int topCssPx) {

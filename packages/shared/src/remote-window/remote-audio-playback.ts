@@ -4,7 +4,10 @@ import { evalNetworkWasm } from './zterm-network-wasm';
 
 export const AUTO_VIRTUAL_MIC_STORAGE_KEY = 'zterm:auto-virtual-mic:v1';
 export const AUTO_REMOTE_AUDIO_STORAGE_KEY = 'zterm:auto-remote-audio:v1';
+export const REMOTE_AUDIO_ROUTE_MODE_STORAGE_KEY = 'zterm:remote-audio-route-mode:v1';
 export const NETWORK_HUD_OPEN_STORAGE_KEY = 'zterm:remote-window:network-hud-v1';
+export type RemoteAudioRouteMode = 'remote-mute-host' | 'both' | 'host-only';
+const VALID_REMOTE_AUDIO_ROUTE_MODES = new Set<string>(['remote-mute-host', 'both', 'host-only']);
 export const REMOTE_AUDIO_DATA_CHANNEL_LABEL = 'zterm-audio';
 /** 4-byte ASCII magic header (`"ZAU1"`) prefixing every binary audio frame. */
 export const REMOTE_AUDIO_BINARY_MAGIC = new Uint8Array([0x5a, 0x41, 0x55, 0x31]);
@@ -87,6 +90,7 @@ export function parseRemoteAudioBinaryFrame(
 }
 
 export const remoteAutoAudioSignalChannel = createTypedSignalChannel<boolean>();
+export const remoteAudioRouteModeSignalChannel = createTypedSignalChannel<RemoteAudioRouteMode>();
 export const remoteNetworkHudSignalChannel = createTypedSignalChannel<boolean>();
 
 export const REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE = createStorageSchemaTable({
@@ -99,6 +103,18 @@ export const REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE = createStorageSchemaTable({
     kind: 'boolean',
     key: AUTO_REMOTE_AUDIO_STORAGE_KEY,
     fallback: true,
+  },
+  remoteAudioRouteMode: {
+    kind: 'custom',
+    key: REMOTE_AUDIO_ROUTE_MODE_STORAGE_KEY,
+    fallback: 'remote-mute-host' as RemoteAudioRouteMode,
+    parse: (raw) => {
+      const value = raw?.trim() ?? '';
+      return VALID_REMOTE_AUDIO_ROUTE_MODES.has(value)
+        ? (value as RemoteAudioRouteMode)
+        : 'remote-mute-host';
+    },
+    serialize: (val) => val,
   },
   networkHudOpen: {
     kind: 'boolean',
@@ -125,12 +141,52 @@ export const writeAutoVirtualMicEnabled = (enabled: boolean): void => {
   REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.autoVirtualMic.write(enabled);
 };
 
+export const readRemoteAudioRouteMode = (): RemoteAudioRouteMode => {
+  const autoEnabled = REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.autoRemoteAudio.read();
+  const mode = REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.remoteAudioRouteMode.read();
+  return !autoEnabled
+    ? 'host-only'
+    : (mode === 'host-only' ? 'remote-mute-host' : mode);
+};
+
+export const writeRemoteAudioRouteMode = (mode: RemoteAudioRouteMode): void => {
+  const next: RemoteAudioRouteMode = VALID_REMOTE_AUDIO_ROUTE_MODES.has(mode)
+    ? mode
+    : 'remote-mute-host';
+  REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.remoteAudioRouteMode.write(next);
+  const autoEnabled = next !== 'host-only';
+  REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.autoRemoteAudio.write(autoEnabled);
+  remoteAudioRouteModeSignalChannel.publish(next);
+  remoteAutoAudioSignalChannel.publish(autoEnabled);
+};
+
+export const subscribeRemoteAudioRouteMode = (listener: (mode: RemoteAudioRouteMode) => void): (() => void) => {
+  const unsubChannel = remoteAudioRouteModeSignalChannel.subscribe(listener);
+  const onStorage = (event: StorageEvent) => {
+    event.key === REMOTE_AUDIO_ROUTE_MODE_STORAGE_KEY || event.key === AUTO_REMOTE_AUDIO_STORAGE_KEY
+      ? listener(readRemoteAudioRouteMode())
+      : undefined;
+  };
+  const hasWindow = typeof window !== 'undefined' && typeof window.addEventListener === 'function';
+  hasWindow ? window.addEventListener('storage', onStorage) : undefined;
+  return () => {
+    unsubChannel();
+    hasWindow ? window.removeEventListener('storage', onStorage) : undefined;
+  };
+};
+
 export const readAutoRemoteAudioEnabled = (): boolean =>
   REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.autoRemoteAudio.read();
 
 export const writeAutoRemoteAudioEnabled = (enabled: boolean): void => {
   REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.autoRemoteAudio.write(enabled);
+  const currentMode = REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.remoteAudioRouteMode.read();
+  const nextMode: RemoteAudioRouteMode = enabled
+    ? (currentMode === 'host-only' ? 'remote-mute-host' : currentMode)
+    : 'host-only';
+  REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.remoteAudioRouteMode.write(nextMode);
   remoteAutoAudioSignalChannel.publish(enabled);
+  remoteAudioRouteModeSignalChannel.publish(nextMode);
 };
 
 export const subscribeAutoRemoteAudioEnabled = (listener: (enabled: boolean) => void): (() => void) => {

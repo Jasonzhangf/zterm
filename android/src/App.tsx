@@ -3,6 +3,7 @@ import {
   canSessionSendConnectedControl,
   generateWorkspaceId,
   isSessionOpenRuntimeEntry,
+  resolveAndroidStageAspectRatio,
   sessionSemanticOwnersMatch,
 } from '@zterm/shared';
 import {
@@ -77,7 +78,7 @@ import {
 import { useFileBrowserSessionPortOwner } from './lib/plugin-file-browser/file-browser-session-port';
 import { buildAppUpdateManifestCandidates } from './lib/app-update-relay-manifest';
 import type { AppUpdateManifestCandidate, AppUpdateRouteSnapshot } from './lib/app-update';
-import { openConnectionsPage, openTerminalPage } from './lib/page-state';
+import { openConnectionsPage, openStreamPage, openTerminalPage } from './lib/page-state';
 import {
   buildHarmonyContinuationSnapshot,
   consumeHarmonyContinuationSnapshot,
@@ -111,6 +112,7 @@ import type { WorkspacePickerBatchItem } from './pages/ConnectionsWorkspacePicke
 import { setQuadLayout } from './lib/workspace-split-tree';
 import { getFloatingLiveSurface } from './lib/floating-live-surface-registry';
 import { FloatingLiveStreamMirror } from './pages/FloatingLiveStreamMirror';
+import { DetachedFloatingStreamHost } from './pages/DetachedFloatingStreamHost';
 import {
   CLOSED_BUSINESS_FLOATING_STATE,
   WorkspaceFloatingWindowOverlay,
@@ -490,15 +492,18 @@ void networkIdentity.resample().catch((error: unknown) => {
   ), [onRemoteWindowMessage]);
   const { remoteWindowShortcutActions, setRemoteWindowShortcutActions } = useRemoteWindowShortcutStorage(subscribeRemoteWindowShortcuts);
   useEffect(() => {
-const sid = state.activeSessionId;
-if ((!sid)) return;
+const controlSession = state.sessions.find(
+  (s) => s.sessionName === '__zterm_stream_control__' && canSessionSendConnectedControl(s),
+);
+const sid = controlSession?.id ?? state.activeSessionId;
+if (!sid) return;
 {
   const sess = state.sessions.find((s) => s.id === sid);
-    if ((!canSessionSendConnectedControl(sess))) return;
+  if (!canSessionSendConnectedControl(sess)) return;
   sendMessageRaw(sid, {
-        type: 'remote-window-shortcuts-get-request',
-        payload: { requestId: `android-shortcuts-get-${Date.now()}` },
-      });
+    type: 'remote-window-shortcuts-get-request',
+    payload: { requestId: `android-shortcuts-get-${Date.now()}` },
+  });
 }
 }, [sendMessageRaw, state.activeSessionId, state.sessions]);
   const shortcutFrequencyStorage = useShortcutFrequencyStorage();
@@ -531,6 +536,7 @@ if ((!sid)) return;
     };
   }, []);
   const [floatingMeasuredAspect, setFloatingMeasuredAspect] = useState<number | null>(null);
+  const [detachedFloatingRetryNonce, setDetachedFloatingRetryNonce] = useState(0);
   useEffect(() => {
     setFloatingMeasuredAspect(null);
   }, [floatingEntity.targetKey]);
@@ -560,6 +566,14 @@ if ((!sid)) return;
   }, []);
   const hasWorkspace = exitedWorkspace || book.pages.length > 1 || book.pages.some(page =>
     page.layout.panes.length > 1 || page.layout.panes.some(pane => pane.tabs.length > 0));
+  const hasWorkspaceTuiPane = book.pages.some(page =>
+    page.layout.panes.some(pane => pane.tabs.some(tab => tab.content?.kind === 'tui')));
+  const activeWorkspaceHasTuiPane = activePage.layout.panes.some(pane =>
+    pane.tabs.some(tab => tab.content?.kind === 'tui'));
+  const hasWorkspaceStreamOnly = !hasWorkspaceTuiPane && book.pages.some(page =>
+    page.layout.panes.some(pane => pane.tabs.some(tab => tab.content && tab.content.kind !== 'tui')));
+  const activeWorkspaceStreamOnly = !activeWorkspaceHasTuiPane && activePage.layout.panes.some(pane =>
+    pane.tabs.some(tab => tab.content && tab.content.kind !== 'tui'));
   const workspaceTabs = useMemo(() => book.pages.map(page => {
     const pane = page.layout.panes.find(item => item.id === page.layout.activePaneId);
     const content = pane?.tabs.find(tab => tab.id === pane.activeTabId)?.content;
@@ -617,6 +631,16 @@ if ((!sid)) return;
     ));
   }, []);
 
+  const ensureWorkspacePageVisible = useCallback((layoutOverride?: AndroidWorkspaceState) => {
+    const layout = layoutOverride ?? activePage.layout;
+    const layoutHasTui = layout.panes.some((pane) => pane.tabs.some((tab) => tab.content?.kind === 'tui'));
+    setPageState((current) => (
+      layoutHasTui
+        ? (current.kind === 'terminal' ? current : openTerminalPage())
+        : (current.kind === 'stream' ? current : openStreamPage())
+    ));
+  }, [activePage.layout]);
+
 
   const {
     pageState,
@@ -639,6 +663,7 @@ if ((!sid)) return;
     deleteHost,
     ensureTerminalPageVisible,
     restoreWorkspaceOnLaunch: Boolean(initialStream) || (book.autoRestore && hasWorkspace),
+    allowPersistedTerminalAutoJump: !initialStream && !activeWorkspaceStreamOnly,
     syncSavedHostToServerPreset: (hostData) => {
       persistBridgeSettings((current) => upsertBridgeServer(current, {
         name: hostData.name, targetHost: hostData.bridgeHost, targetPort: hostData.bridgePort, authToken: hostData.authToken,
@@ -708,6 +733,7 @@ if ((!parsed.ok)) return parsed;
     hosts: homeSavedConnections,
     hostsLoaded,
     restoreSwitchReason: (pageState.kind === 'terminal' || hadPersistedTerminalPage) ? 'explicit-resume' : 'restore-sync',
+    allowColdRestoreTui: !initialStream && !hasWorkspaceStreamOnly,
     sessions,
     sessionGroups,
     relayDevices,
@@ -1061,6 +1087,7 @@ if ((!content || content.kind === 'tui')) return []; if ((resolveCanonicalMachin
     catalog?: import('./lib/types').RemoteWindowStreamTargetManifest[],
     options?: {
       routingMode?: 'merge-multi-app' | 'standalone-virtual-display' | 'direct-solo-app';
+      openInFloatingWindow?: boolean;
       launchAsFloating?: boolean;
     },
   ) => {
@@ -1097,7 +1124,7 @@ if ((!origin || origin.workspaceId !== activePage.id || editor?.pane !== origin.
         if ((unwrappedAny)) edit('change', { layout: { ...editor.layout, panes: nextPanes } });
     }
     const selection = workspaceStreamSelection(host.id, target, kind, {
-          streamIsolation: options?.routingMode === 'direct-solo-app' || options?.launchAsFloating ? 'solo' : undefined,
+          streamIsolation: options?.routingMode === 'direct-solo-app' || options?.launchAsFloating || options?.openInFloatingWindow ? 'solo' : undefined,
         });
     if ((options?.launchAsFloating)) {
       pendingFloatAfterCommitRef.current = {
@@ -1111,6 +1138,21 @@ if ((!origin || origin.workspaceId !== activePage.id || editor?.pane !== origin.
           catalog: catalog?.map(item => workspaceStreamSelection(host.id, item, kind)),
           autoApply: Boolean(origin.autoApplySingle || options?.launchAsFloating),
         });
+    if (options?.openInFloatingWindow) {
+      const next = reduceBusinessFloatingWindowMode({ mode: 'closed', lastOpenMode: 'window' }, 'detach');
+      setFloatingMeasuredAspect(resolveAndroidStageAspectRatio(target));
+      setFloatingEntity({
+        mode: next.mode,
+        lastOpenMode: next.lastOpenMode,
+        targetKey: `${activePage.id}::${editor.pane}`,
+        targetIdentity: {
+          kind: selection.kind,
+          hostId: host.id,
+          targetId: target.streamTargetId,
+          title: target.videoTarget.title || host.name,
+        },
+      });
+    }
     workspacePickerOriginRef.current = null;
   }
 }
@@ -1119,7 +1161,7 @@ if ((!origin || origin.workspaceId !== activePage.id || editor?.pane !== origin.
   const dismissWorkspacePicker = () => {
     workspacePickerOriginRef.current = null;
     edit('back');
-    if ((pageState.kind !== 'terminal' && pageState.kind !== 'stream')) { ensureTerminalPageVisible(); }
+    if (pageState.kind !== 'terminal' && pageState.kind !== 'stream') { ensureWorkspacePageVisible(editor?.layout); }
   };
   const exitWorkspace = useCallback(() => {
     // Capture current frame before unmounting receivers, keeping tabs intact.
@@ -1225,8 +1267,8 @@ workspacePickerOriginRef.current = null;
       paneId,
       multiSelect: options?.multiSelect,
     };
-        if ((layoutOverride)) edit('choose', { page: { ...activePage, layout: layoutOverride }, pane: paneId, mode: options?.mode }); else edit('choose', { pane: paneId, mode: options?.mode });
-    ensureTerminalPageVisible();
+    if (layoutOverride) edit('choose', { page: { ...activePage, layout: layoutOverride }, pane: paneId, mode: options?.mode }); else edit('choose', { pane: paneId, mode: options?.mode });
+    ensureWorkspacePageVisible(layoutOverride ?? activePage.layout);
   };
   useEffect(() => {
         if ((editor && editor.page !== activePage.id)) {
@@ -1239,7 +1281,8 @@ workspacePickerOriginRef.current = null;
     workspacePickerOriginRef.current = null;
     discard();
     workspaceBook.selectWorkspace(id);
-    ensureTerminalPageVisible();
+    const targetPage = book.pages.find((page) => page.id === id);
+    ensureWorkspacePageVisible(targetPage?.layout);
   };
   const addWorkspace = () => {
         if ((pageState.kind !== 'connections')) captureActiveWorkspaceTabThumbnail(activePage.id);
@@ -1250,7 +1293,7 @@ workspacePickerOriginRef.current = null;
       panes: [{ id: pane, size: 1, activeTabId: '', tabs: [] }],
     }, 'auto');
     edit('edit', { page: { id, title: '', layout: starter }, mode: 'new-tab' });
-    ensureTerminalPageVisible();
+    ensureWorkspacePageVisible(starter);
   };
   const handleChooseNewTabArrangement = (quadLayout: AndroidWorkspaceState['quadLayout']) => {
     if (!editor) return;
@@ -1267,7 +1310,7 @@ workspacePickerOriginRef.current = null;
     };
     edit('change', { layout: nextLayout, mode: 'new-tab' });
     edit('choose', { pane: nextLayout.activePaneId, mode: 'new-tab' });
-    ensureTerminalPageVisible();
+    ensureWorkspacePageVisible(nextLayout);
   };
   const chooseHostFromHome = () => {
     const id = generateWorkspaceId('workspace');
@@ -1285,7 +1328,7 @@ workspacePickerOriginRef.current = null;
       },
       pane,
     });
-    ensureTerminalPageVisible();
+    ensureWorkspacePageVisible(starter);
   };
   const applySavedLayoutFromHome = (layout: AndroidWorkspaceState, name: string) => {
     const id = hasWorkspace ? generateWorkspaceId('workspace') : activePage.id;
@@ -1293,7 +1336,7 @@ workspacePickerOriginRef.current = null;
       page: { id, title: name, layout },
       layout,
     });
-    ensureTerminalPageVisible();
+    ensureWorkspacePageVisible(layout);
   };
   const attachTui = (sessionId: string) => {
 const origin = workspacePickerOriginRef.current;
@@ -1478,7 +1521,7 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTermin
       ? detachPaneToFloating(activePage.id, activePage.layout.activePaneId)
       : floatingEntity.mode === 'orb'
         ? dispatchFloatingEvent('tap-orb')
-        : dispatchFloatingEvent('minimize-orb'), [activePage.id, activePage.layout.activePaneId, detachPaneToFloating, dispatchFloatingEvent, floatingEntity.mode]);
+        : dispatchFloatingEvent('close'), [activePage.id, activePage.layout.activePaneId, detachPaneToFloating, dispatchFloatingEvent, floatingEntity.mode]);
 
   const handleSwitchFloatingSource = useCallback((nextKey: string) => {
     const nextCandidate = allFloatingCandidates.find((item) => item.key === nextKey);
@@ -1526,8 +1569,14 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTermin
     [allFloatingCandidates],
   );
 
-  const floatingControlsActive = (floatingEntity.mode === 'window' || floatingEntity.mode === 'expanded')
+  const floatingControlsActive = floatingEntity.mode === 'expanded'
     && Boolean(activeFloatingCandidate)
+    && pageState.kind !== 'settings';
+
+  const detachedCrossTabStreamActive = floatingEntity.mode !== 'closed'
+    && Boolean(activeFloatingCandidate)
+    && activeFloatingCandidate!.workspaceId !== activePage.id
+    && Boolean(activeFloatingCandidate!.content && activeFloatingCandidate!.content.kind !== 'tui')
     && pageState.kind !== 'settings';
 
   const floatingStreamContent = useMemo(() => (!activeFloatingCandidate || floatingEntity.mode === 'closed')
@@ -1539,7 +1588,14 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTermin
             mode={floatingEntity.mode}
             title={activeFloatingCandidate.title}
             onActiveWorkspace={activeFloatingCandidate.workspaceId === activePage.id}
-            onJumpToWorkspace={() => selectWorkspace(activeFloatingCandidate.workspaceId)}
+            connectingLiveHost={detachedCrossTabStreamActive}
+            onJumpToWorkspace={() => {
+              const targetWorkspaceId = activeFloatingCandidate.workspaceId;
+              dispatchFloatingEvent('close');
+              selectWorkspace(targetWorkspaceId);
+            }}
+            onRetryFloating={detachedCrossTabStreamActive ? () => setDetachedFloatingRetryNonce((n) => n + 1) : undefined}
+            onCloseFloating={() => dispatchFloatingEvent('close')}
             onMeasuredAspect={setFloatingMeasuredAspect}
             sendInput={sendRemoteWindowInput}
           />
@@ -1554,6 +1610,8 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTermin
         ), [
     activeFloatingCandidate,
     activePage.id,
+    detachedCrossTabStreamActive,
+    dispatchFloatingEvent,
     floatingEntity.mode,
     selectWorkspace,
     sendRemoteWindowInput,
@@ -1572,7 +1630,7 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTermin
               onApplyLayout={applySavedLayoutFromHome}
               onOpenSettings={handleOpenSettingsPage}
             />
-            {hasWorkspace && <button type="button" className="workspace-primary" onClick={ensureTerminalPageVisible}>恢复上次布局</button>}
+            {hasWorkspace && <button type="button" className="workspace-primary" onClick={() => ensureWorkspacePageVisible()}>恢复上次布局</button>}
             <button
               type="button"
               data-testid="workspace-home-choose-host"
@@ -1961,16 +2019,20 @@ if ((!origin)) return;
             onShortcutActionsChange={setShortcutActions}
             onRemoteWindowShortcutActionsChange={(nextActions) => {
               setRemoteWindowShortcutActions(nextActions);
-                            if ((terminalActiveSession?.id)) {
-              const customItems = nextActions.filter((a) => !a.builtIn);
-              sendMessageRaw(terminalActiveSession.id, {
-                type: 'remote-window-shortcuts-sync-request',
-                payload: {
-                  requestId: `android-shortcuts-sync-${Date.now()}`,
-                  items: customItems,
-                  updatedAt: Date.now(),
-                },
-              });
+              const shortcutControlId = activeStreamSession?.id
+                ?? streamControlSessions.find((s) => s.state === 'connected')?.id
+                ?? terminalActiveSession?.id
+                ?? null;
+              if (shortcutControlId) {
+                const customItems = nextActions.filter((a) => !a.builtIn);
+                sendMessageRaw(shortcutControlId, {
+                  type: 'remote-window-shortcuts-sync-request',
+                  payload: {
+                    requestId: `android-shortcuts-sync-${Date.now()}`,
+                    items: customItems,
+                    updatedAt: Date.now(),
+                  },
+                });
               }
             }}
             renderDebugConsole={renderDebugConsole}
@@ -2004,6 +2066,30 @@ if ((!origin)) return;
           </div>))}
           </WorkspaceControlsProvider>
         )}
+        {detachedCrossTabStreamActive && activeFloatingCandidate?.content && activeFloatingCandidate.content.kind !== 'tui' ? (
+          <DetachedFloatingStreamHost
+            key={`${activeFloatingCandidate.key}::${detachedFloatingRetryNonce}`}
+            paneKey={activeFloatingCandidate.key}
+            content={activeFloatingCandidate.content}
+            workspaceControls={streamControlSessions}
+            workspaceHosts={homeSavedConnections}
+            onPrepareStreamHost={handlePrepareStreamHost}
+            renderRemoteWindow={renderRemoteWindow}
+            onRequestRemoteWindowStreamStart={requestRemoteWindowStreamStart}
+            appForegroundActive={appForegroundActive}
+            requestTargets={requestRemoteWindowTargets}
+            updateStreamQuality={updateRemoteWindowStreamQuality}
+            setBrowserUserAgentRequest={setRemoteWindowBrowserUserAgent}
+            updateFocus={updateRemoteWindowFocus}
+            stopStream={stopRemoteWindowStream}
+            closeRemoteWindowStream={closeRemoteWindowStream}
+            unlockRemoteHost={unlockRemoteWindowHost}
+            sendInput={sendRemoteWindowInput}
+            resizeTargetWindow={resizeRemoteWindowTarget}
+            sendStageControl={handleSendRemoteWindowStageControl}
+            onRemoteWindowMessage={onRemoteWindowMessage}
+          />
+        ) : null}
         {floatingEntity.mode !== 'closed' && activeFloatingCandidate && pageState.kind !== 'settings' ? (
           <div style={shellOverlayBlocked ? { display: 'none' } : undefined}>
             <WorkspaceFloatingWindowOverlay

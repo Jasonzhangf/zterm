@@ -1,6 +1,6 @@
 // @policy-pep
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
-import { getFloatingLiveSurface } from '../lib/floating-live-surface-registry';
+import { getFloatingLiveSurface, subscribeFloatingLiveSurface } from '../lib/floating-live-surface-registry';
 import type { RemoteWindowTouchSurfaceGeometry } from '../lib/remote-window-touch-action-types';
 import type { RemoteWindowInputEventPayload } from '../lib/types';
 import type { BusinessFloatingMode } from './WorkspaceFloatingWindowOverlay';
@@ -13,7 +13,10 @@ export interface FloatingLiveStreamMirrorProps {
   readonly mode: Exclude<BusinessFloatingMode, 'closed'>;
   readonly title: string;
   readonly onActiveWorkspace: boolean;
+  readonly connectingLiveHost?: boolean;
   readonly onJumpToWorkspace?: () => void;
+  readonly onRetryFloating?: () => void;
+  readonly onCloseFloating?: () => void;
   readonly onMeasuredAspect?: (aspect: number) => void;
   readonly sendInput?: (sessionId: string, payload: RemoteWindowInputEventPayload) => unknown;
 }
@@ -106,7 +109,10 @@ export function FloatingLiveStreamMirror({
   mode,
   title,
   onActiveWorkspace,
+  connectingLiveHost = false,
   onJumpToWorkspace,
+  onRetryFloating,
+  onCloseFloating,
   onMeasuredAspect,
   sendInput,
 }: FloatingLiveStreamMirrorProps) {
@@ -153,7 +159,16 @@ export function FloatingLiveStreamMirror({
       }
     };
     syncDrawableFlag();
-        if ((!renderDecision.runRafBlit)) return undefined;
+    const unsubRegistry = subscribeFloatingLiveSurface(paneKey, syncDrawableFlag);
+    const pollId = !renderDecision.runRafBlit && (mode === 'window' || mode === 'expanded')
+      ? window.setInterval(syncDrawableFlag, 250)
+      : null;
+    if (!renderDecision.runRafBlit) {
+      return () => {
+        unsubRegistry();
+        if (pollId !== null) window.clearInterval(pollId);
+      };
+    }
     {
       let rafId: number | null = null;
       let cancelled = false;
@@ -203,10 +218,12 @@ export function FloatingLiveStreamMirror({
       rafId = window.requestAnimationFrame(blitFrame);
       return () => {
         cancelled = true;
-        ((rafId !== null) ? window.cancelAnimationFrame(rafId) : undefined);
+        unsubRegistry();
+        if (pollId !== null) window.clearInterval(pollId);
+        if (rafId !== null) window.cancelAnimationFrame(rafId);
       };
     }
-  }, [paneKey, renderDecision.runRafBlit]);
+  }, [mode, paneKey, renderDecision.runRafBlit]);
 
   const resolveFloatingSurfaceGeometry = useCallback((): RemoteWindowTouchSurfaceGeometry | null => {
     const canvas = canvasRef.current;
@@ -405,7 +422,7 @@ export function FloatingLiveStreamMirror({
         }}
       />
       <RemoteWindowVirtualControlsOverlay
-        active={renderDecision.interactive}
+        active={renderDecision.interactive && !Boolean(getFloatingLiveSurface(paneKey)?.getSessionContext()?.targetId?.startsWith('android-display:'))}
         virtualMousePosRef={virtualMousePosRef}
         setVirtualMousePos={setVirtualMousePos}
         resolveSurfaceInputGeometry={resolveFloatingSurfaceGeometry}
@@ -566,27 +583,69 @@ export function FloatingLiveStreamMirror({
             fontSize: 12,
           }}
         >
-          <span>{`${title} 在其他工作区标签中`}</span>
-          {onJumpToWorkspace ? (
-            <button
-              type="button"
-              data-testid="floating-live-mirror-jump-btn"
-              onClick={onJumpToWorkspace}
-              style={{
-                height: 32,
-                padding: '0 12px',
-                borderRadius: 8,
-                border: '1px solid rgba(148, 163, 184, 0.45)',
-                background: '#1e293b',
-                color: '#f8fafc',
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              切回原标签继续查看
-            </button>
-          ) : null}
+          <span>{connectingLiveHost ? `${title} 正在连接浮窗画面…` : `${title} 在其他工作区标签中`}</span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
+            {onJumpToWorkspace ? (
+              <button
+                type="button"
+                data-testid="floating-live-mirror-jump-btn"
+                onClick={onJumpToWorkspace}
+                style={{
+                  height: 32,
+                  padding: '0 12px',
+                  borderRadius: 8,
+                  border: '1px solid rgba(148, 163, 184, 0.45)',
+                  background: '#1e293b',
+                  color: '#f8fafc',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                切回原标签继续查看
+              </button>
+            ) : null}
+            {onRetryFloating ? (
+              <button
+                type="button"
+                data-testid="floating-live-mirror-retry-btn"
+                onClick={onRetryFloating}
+                style={{
+                  height: 32,
+                  padding: '0 12px',
+                  borderRadius: 8,
+                  border: '1px solid rgba(56, 189, 248, 0.55)',
+                  background: 'rgba(14, 165, 233, 0.22)',
+                  color: '#bae6fd',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                重试
+              </button>
+            ) : null}
+            {onCloseFloating ? (
+              <button
+                type="button"
+                data-testid="floating-live-mirror-close-btn"
+                onClick={onCloseFloating}
+                style={{
+                  height: 32,
+                  padding: '0 12px',
+                  borderRadius: 8,
+                  border: '1px solid rgba(248, 113, 113, 0.55)',
+                  background: 'rgba(239, 68, 68, 0.22)',
+                  color: '#fecaca',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                关闭浮窗
+              </button>
+            ) : null}
+          </div>
         </div>
       ) : null}
     </div>

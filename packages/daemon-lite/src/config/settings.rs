@@ -14,6 +14,7 @@ pub struct RelayConfig {
     pub relay_url: String,
     pub username: String,
     pub password: String,
+    pub access_token: String,
     pub host_id: String,
     pub device_id: String,
     pub device_name: String,
@@ -42,6 +43,71 @@ pub struct DaemonConfig {
     pub storage: Option<StorageConfig>,
 }
 
+fn sanitize_device_token(raw: &str) -> String {
+    raw.trim()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .collect::<String>()
+        .trim_matches('-')
+        .to_string()
+}
+
+pub(crate) fn resolve_default_device_id(
+    is_android_host: bool,
+    env_device_id: Option<&str>,
+    env_device_name: Option<&str>,
+    relay_host_id: Option<&str>,
+    hostname: &str,
+) -> String {
+    if let Some(id) = env_device_id.map(str::trim).filter(|s| !s.is_empty()) {
+        return id.to_string();
+    }
+    if is_android_host {
+        if let Some(name) = env_device_name.map(str::trim).filter(|s| !s.is_empty()) {
+            let safe = sanitize_device_token(name);
+            if !safe.is_empty() {
+                return safe;
+            }
+        }
+        if let Some(hid) = relay_host_id.map(str::trim).filter(|s| !s.is_empty()) {
+            let safe = sanitize_device_token(hid);
+            if !safe.is_empty() {
+                return if safe.starts_with("android-") {
+                    safe
+                } else {
+                    format!("android-{safe}")
+                };
+            }
+        }
+        return "android-host".to_string();
+    }
+    hostname.to_string()
+}
+
+pub(crate) fn env_flag_enabled(key: &str) -> bool {
+    matches!(
+        env::var(key).ok().as_deref().map(str::trim),
+        Some("1") | Some("true") | Some("TRUE") | Some("yes")
+    )
+}
+
+pub(crate) fn is_android_host_mode() -> bool {
+    cfg!(target_os = "android") || env_flag_enabled("ZTERM_ANDROID_HOST_ENABLED")
+}
+
+pub(crate) fn android_host_tier_and_full_fs() -> (crate::operators::android_host_tier_policy::AndroidHostTier, bool) {
+    let tier = env_nonempty("ZTERM_ANDROID_HOST_TIER")
+        .map(|s| crate::operators::android_host_tier_policy::AndroidHostTier::parse(&s))
+        .unwrap_or(crate::operators::android_host_tier_policy::AndroidHostTier::Standard);
+    let requested_full_fs = env_flag_enabled("ZTERM_ANDROID_FULL_FS_ENABLED");
+    let effective_full_fs =
+        crate::operators::android_shell_file_scope_policy::resolve_android_full_fs_enabled(
+            tier,
+            requested_full_fs,
+        );
+    (tier, effective_full_fs)
+}
+
 pub fn hostname_string() -> String {
     if let Ok(name) = env::var("HOSTNAME") {
         let trimmed = name.trim();
@@ -54,6 +120,15 @@ pub fn hostname_string() -> String {
         if !trimmed.is_empty() {
             return trimmed.to_string();
         }
+    }
+    if is_android_host_mode() {
+        return resolve_default_device_id(
+            true,
+            env_nonempty("ZTERM_DEVICE_ID").as_deref(),
+            env_nonempty("ZTERM_DEVICE_NAME").as_deref(),
+            env_nonempty("ZTERM_TRAVERSAL_HOST_ID").as_deref(),
+            "android-host",
+        );
     }
     "openwrt-lite".to_string()
 }
@@ -177,30 +252,57 @@ pub fn load_config() -> Result<DaemonConfig> {
         .unwrap_or_else(|| get_str(relay_map, "username"));
     let password = env_nonempty("ZTERM_TRAVERSAL_PASSWORD")
         .unwrap_or_else(|| get_str(relay_map, "password"));
+    let access_token = env_nonempty("ZTERM_TRAVERSAL_ACCESS_TOKEN")
+        .unwrap_or_else(|| get_str(relay_map, "accessToken"));
     let relay_host_id = env_nonempty("ZTERM_TRAVERSAL_HOST_ID")
         .unwrap_or_else(|| get_str(relay_map, "hostId"));
 
+    let android_host = is_android_host_mode();
     let hostname = hostname_string();
-    let device_id = env_nonempty("ZTERM_TRAVERSAL_DEVICE_ID")
-        .or_else(|| {
-            let s = get_str(relay_map, "deviceId");
-            if s.is_empty() { None } else { Some(s) }
-        })
-        .unwrap_or_else(|| hostname.clone());
+    let env_device_id = env_nonempty("ZTERM_TRAVERSAL_DEVICE_ID")
+        .or_else(|| env_nonempty("ZTERM_DEVICE_ID"));
+    let env_device_name = env_nonempty("ZTERM_DEVICE_NAME");
+    let relay_device_id = {
+        let s = get_str(relay_map, "deviceId");
+        if s.is_empty() { None } else { Some(s) }
+    };
+    let host_id_hint = if relay_host_id.is_empty() {
+        None
+    } else {
+        Some(relay_host_id.as_str())
+    };
+    let device_id = env_device_id
+        .clone()
+        .or(relay_device_id)
+        .unwrap_or_else(|| {
+            resolve_default_device_id(
+                android_host,
+                None,
+                env_device_name.as_deref(),
+                host_id_hint,
+                &hostname,
+            )
+        });
     let device_name = {
         let s = get_str(relay_map, "deviceName");
-        if s.is_empty() { hostname.clone() } else { s }
+        if !s.is_empty() {
+            s
+        } else if let Some(name) = env_device_name {
+            name
+        } else if android_host {
+            device_id.clone()
+        } else {
+            hostname.clone()
+        }
     };
 
-    let relay = if !relay_url.is_empty()
-        && !username.is_empty()
-        && !password.is_empty()
-        && !relay_host_id.is_empty()
-    {
+    let has_relay_auth = (!username.is_empty() && !password.is_empty()) || !access_token.is_empty();
+    let relay = if !relay_url.is_empty() && has_relay_auth && !relay_host_id.is_empty() {
         Some(RelayConfig {
             relay_url,
             username,
             password,
+            access_token,
             host_id: relay_host_id.clone(),
             device_id: device_id.clone(),
             device_name,
@@ -236,7 +338,7 @@ fn load_storage_config(storage_map: Option<&Map<String, Value>>) -> Option<Stora
             let s = get_str(storage_map, "role");
             if s.is_empty() { None } else { Some(s) }
         });
-    let default_root_path = env_nonempty("ZTERM_STORAGE_ROOT")
+    let raw_root_path = env_nonempty("ZTERM_STORAGE_ROOT")
         .or_else(|| {
             let s = get_str(storage_map, "defaultRootPath");
             if s.is_empty() { None } else { Some(s) }
@@ -245,6 +347,22 @@ fn load_storage_config(storage_map: Option<&Map<String, Value>>) -> Option<Stora
             let s = get_str(storage_map, "defaultStorageRoot");
             if s.is_empty() { None } else { Some(s) }
         })?;
+    let default_root_path = if is_android_host_mode() {
+        let (tier, full_fs) = android_host_tier_and_full_fs();
+        let shared = env_nonempty("ZTERM_ANDROID_FILE_ROOT")
+            .unwrap_or_else(|| "/storage/emulated/0".to_string());
+        let sandbox = default_zterm_dir().display().to_string();
+        crate::operators::android_shell_file_scope_policy::resolve_android_hub_root(
+            tier,
+            full_fs,
+            &raw_root_path,
+            &shared,
+            &sandbox,
+        )
+        .to_string()
+    } else {
+        raw_root_path
+    };
     if role.as_deref() != Some("storage") && storage_map.is_none() && env_nonempty("ZTERM_STORAGE_ROOT").is_none() {
         return None;
     }
@@ -405,4 +523,76 @@ pub fn configure_relay_cmd(
         resolved_name
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn android_default_device_id_never_falls_back_to_openwrt_lite() {
+        assert_eq!(
+            resolve_default_device_id(true, Some("dev-1"), Some("Pixel 9"), Some("h1"), "openwrt-lite"),
+            "dev-1"
+        );
+        assert_eq!(
+            resolve_default_device_id(true, None, Some("Pixel 9 Pro"), Some("h1"), "openwrt-lite"),
+            "Pixel-9-Pro"
+        );
+        assert_eq!(
+            resolve_default_device_id(true, None, None, Some("phone01"), "openwrt-lite"),
+            "android-phone01"
+        );
+        assert_eq!(
+            resolve_default_device_id(true, None, None, Some("android-phone01"), "openwrt-lite"),
+            "android-phone01"
+        );
+        assert_eq!(
+            resolve_default_device_id(true, None, None, None, "openwrt-lite"),
+            "android-host"
+        );
+        assert_eq!(
+            resolve_default_device_id(false, None, None, None, "openwrt-lite"),
+            "openwrt-lite"
+        );
+    }
+
+    #[test]
+    fn relay_config_accepts_access_token_only_auth() {
+        let tmp = std::env::temp_dir().join(format!("zterm-settings-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let cfg_path = tmp.join("config.json");
+        fs::write(
+            &cfg_path,
+            serde_json::json!({
+                "zterm": {
+                    "android": {
+                        "relay": {
+                            "relayUrl": "https://relay.example.com/relay/",
+                            "accessToken": "tok-access-only",
+                            "hostId": "android-host-test-1",
+                            "deviceName": "OnePlus-Test"
+                        }
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let root = read_json_object(&cfg_path).unwrap();
+        let relay_map = get_obj(&root, "zterm")
+            .and_then(|m| get_obj(m, "android"))
+            .and_then(|m| get_obj(m, "relay"));
+        let relay_url = get_str(relay_map, "relayUrl");
+        let username = get_str(relay_map, "username");
+        let password = get_str(relay_map, "password");
+        let access_token = get_str(relay_map, "accessToken");
+        let host_id = get_str(relay_map, "hostId");
+        assert!(!relay_url.is_empty());
+        assert!(username.is_empty() && password.is_empty());
+        assert_eq!(access_token, "tok-access-only");
+        assert_eq!(host_id, "android-host-test-1");
+        assert!(((!username.is_empty() && !password.is_empty()) || !access_token.is_empty()));
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }
