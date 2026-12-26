@@ -98,7 +98,7 @@ test('Harmony updater delegates check, download, apply, rollback, and manifest n
     assert.equal(captured.runtimeVersionCode, 1100037800);
     assert.equal(captured.hasNewVersion, true);
     assert.equal(captured.readyUpdatePromptVisible, true);
-    assert.equal(captured.otaButtonView.action, 'install');
+    assert.equal(captured.otaButtonView.action, 'downloadAndInstall');
     captured.applyRelayManifestSource('https://relay.codewhisper.cc:18443/relay/updates/latest.json');
     captured.setPreferences({ autoCheckOnLaunch: false });
     void captured.checkForUpdates();

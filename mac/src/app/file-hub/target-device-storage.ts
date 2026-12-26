@@ -1,7 +1,18 @@
 // @policy-table
-import type { Host } from '@zterm/shared';
+import { createStorageSchemaTable, type Host } from '@zterm/shared';
 
 export const LAST_FILE_HUB_TARGET_STORAGE_KEY = 'zterm:file-hub:last-target:v1';
+
+const FILE_HUB_TARGET_STORAGE = createStorageSchemaTable({
+  lastTarget: {
+    kind: 'custom',
+    key: LAST_FILE_HUB_TARGET_STORAGE_KEY,
+    fallback: 'all',
+    parse: (raw: string | null) => (typeof raw === 'string' && raw.trim() ? raw.trim() : 'all'),
+    serialize: (value: string) => value.trim() || 'all',
+    onWriteError: 'ignore',
+  },
+});
 
 export interface FileHubTargetCapsuleOption {
   readonly id: string;
@@ -10,26 +21,11 @@ export interface FileHubTargetCapsuleOption {
 }
 
 export function readLastFileHubTarget(): string {
-  try {
-    const raw = typeof localStorage !== 'undefined'
-      ? localStorage.getItem(LAST_FILE_HUB_TARGET_STORAGE_KEY)
-      : null;
-    const trimmed = typeof raw === 'string' ? raw.trim() : '';
-    return trimmed || 'all';
-  } catch {
-    return 'all';
-  }
+  return FILE_HUB_TARGET_STORAGE.lastTarget.read();
 }
 
 export function writeLastFileHubTarget(targetId: string): void {
-  const normalized = targetId.trim() || 'all';
-  try {
-    typeof localStorage !== 'undefined'
-      ? localStorage.setItem(LAST_FILE_HUB_TARGET_STORAGE_KEY, normalized)
-      : undefined;
-  } catch {
-    // Ignore storage quota/privacy failures
-  }
+  FILE_HUB_TARGET_STORAGE.lastTarget.write(targetId);
 }
 
 export function buildFileHubTargetOptions(hosts: readonly Host[]): FileHubTargetCapsuleOption[] {

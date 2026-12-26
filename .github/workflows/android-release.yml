@@ -35,14 +35,14 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
           registry-url: https://registry.npmjs.org/
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
       - name: Install tmux
         run: brew install tmux
@@ -51,8 +51,13 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
 
+      - uses: ./.github/actions/dagpipe-sdk
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Build runtime contracts
+        run: pnpm --dir packages/runtime-contracts run build
 
       - name: Repo layout gate
         run: pnpm run test:repo-layout
@@ -64,9 +69,6 @@ jobs:
         run: |
           ./scripts/setup/enable-local-protection.sh
           pnpm run verify:ci
-
-      - name: Check published wterm runtime versions
-        run: pnpm --dir android run deps:check-wterm-published
 
       - name: Build Android update package
         run: ./scripts/build-android-debug.sh

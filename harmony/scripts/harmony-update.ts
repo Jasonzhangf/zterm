@@ -218,7 +218,7 @@ export function useAppUpdate(_options: UseAppUpdateOptions = {}): ReturnType<typ
     }
     const refreshed = parseStatus(bridge.getStatusJson());
     if (refreshed) setStatus(refreshed);
-    return { ok: true, persistedKeys: ['autoCheckOnLaunch', 'manifestUrl'] };
+    return { ok: true as const, preferences: next, persistedKeys: ['autoCheckOnLaunch', 'manifestUrl'] };
   }, [bridge, preferences]);
 
   const applyRelayManifestSource = useCallback((relayBaseOrUrl: string) => {
@@ -242,17 +242,20 @@ export function useAppUpdate(_options: UseAppUpdateOptions = {}): ReturnType<typ
   const startUpdate = useCallback(async () => {
     if (readyCode > 0) {
       bridge.applyReadyUpdate();
-      return;
+      return true;
     }
     bridge.downloadAvailableUpdate();
+    return true;
   }, [bridge, readyCode]);
 
   const installReadyUpdate = useCallback(async () => {
     bridge.applyReadyUpdate();
+    return true;
   }, [bridge]);
 
   const rollbackToPreviousVersion = useCallback(async () => {
     bridge.rollbackToPrevious();
+    return true;
   }, [bridge]);
 
   const backgroundDownload = status?.downloading
@@ -287,17 +290,17 @@ export function useAppUpdate(_options: UseAppUpdateOptions = {}): ReturnType<typ
     : readyCode > 0
       ? {
           label: `立即应用 ${status?.readyVersionName || ''}`.trim(),
-          tone: 'primary' as const,
+          tone: 'info' as const,
           disabled: false,
-          action: 'install' as const,
+          action: 'downloadAndInstall' as const,
           tooltip: '重载以应用已校验的热更新',
         }
       : hasNewVersion
         ? {
             label: `下载更新 ${manifest?.versionName || ''}`.trim(),
-            tone: 'primary' as const,
+            tone: 'info' as const,
             disabled: false,
-            action: 'download' as const,
+            action: 'downloadAndInstall' as const,
             tooltip: '下载并校验鸿蒙热更新包',
           }
         : {

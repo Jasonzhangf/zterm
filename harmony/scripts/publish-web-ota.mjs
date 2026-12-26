@@ -5,15 +5,26 @@ import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+
+const { values: cliArgs } = parseArgs({
+  options: {
+    'web-dir': { type: 'string' },
+    'dist-dir': { type: 'string' },
+    'build-only': { type: 'boolean', default: false },
+    'skip-build': { type: 'boolean', default: false },
+  },
+  strict: true,
+});
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const harmonyRoot = resolve(scriptDir, '..');
 const repoRoot = resolve(harmonyRoot, '..');
-const webDir = resolve(harmonyRoot, 'entry/src/main/resources/rawfile/web');
-const distDir = resolve(harmonyRoot, 'update-dist');
+const webDir = cliArgs['web-dir'] ? resolve(cliArgs['web-dir']) : resolve(harmonyRoot, 'entry/src/main/resources/rawfile/web');
+const distDir = cliArgs['dist-dir'] ? resolve(cliArgs['dist-dir']) : resolve(harmonyRoot, 'update-dist');
 
-const buildOnly = process.argv.includes('--build-only');
-const skipBuild = process.argv.includes('--skip-build');
+const buildOnly = cliArgs['build-only'];
+const skipBuild = cliArgs['skip-build'];
 
 const RELAY_SSH_HOST = process.env.ZTERM_RELAY_SSH_HOST || '159.75.134.56';
 const RELAY_SSH_USER = process.env.ZTERM_RELAY_SSH_USER || 'root';

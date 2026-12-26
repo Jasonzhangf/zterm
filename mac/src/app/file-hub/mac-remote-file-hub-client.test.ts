@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Host } from '@zterm/shared';
 import type { MacRuntimeRegistry } from '../runtime/MacRuntimeRegistry';
 import {
@@ -53,6 +53,10 @@ function createFakeRuntimeRegistry(handlers: {
 }
 
 describe('mac-remote-file-hub-client', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline in test')));
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
