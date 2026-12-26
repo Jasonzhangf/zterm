@@ -298,6 +298,7 @@ describe('Mac FileTransferSheet (Pure Remote File Browser)', () => {
     expect(parsed.searchParams.get('offset')).toBe('0');
     expect(parsed.searchParams.get('final')).toBe('1');
     expect(parsed.searchParams.get('targetDir')).toBe('/fixture-source/sub');
+    expect(parsed.searchParams.get('avoidOverwrite')).toBe('1');
     expect(Array.from(init.body as Uint8Array)).toEqual([0x43, 0x44]);
   });
 

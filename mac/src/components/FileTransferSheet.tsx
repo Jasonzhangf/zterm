@@ -480,6 +480,16 @@ export function FileTransferSheet({
         startOffset: uploadState.uploadedBytes,
         maxRetries: 2,
         signal: controller.signal,
+        fetch: (input, init) => {
+          const rawUrl = typeof input === 'string'
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url;
+          const uploadUrl = new URL(rawUrl);
+          uploadUrl.searchParams.set('avoidOverwrite', '1');
+          return fetch(uploadUrl.toString(), init);
+        },
         readChunk: async (offset, length) => {
           const read = await macFs.readFileChunk!(fullLocalPath, offset, length);
           if (!read.ok) throw new Error(read.error || '读取本地文件失败');
