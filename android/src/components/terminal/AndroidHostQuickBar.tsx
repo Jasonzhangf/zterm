@@ -503,6 +503,7 @@ export function useAndroidHostOverlayControls({
     if (
       !adaptiveDisplaySupported
       || !adaptiveDisplayActive
+      || !interactionEnabled
       || !streamId
       || !sessionId
       || !sendStageControl
@@ -528,7 +529,7 @@ export function useAndroidHostOverlayControls({
       });
     }, 300);
     return () => clearTimeout(timer);
-  }, [adaptiveDisplayActive, adaptiveDisplaySupported, sendStageControl, sessionId, stageSurfaceSize, streamId]);
+  }, [adaptiveDisplayActive, adaptiveDisplaySupported, interactionEnabled, sendStageControl, sessionId, stageSurfaceSize, streamId]);
 
   const handleToggleAdaptiveDisplay = useCallback((nextActive: boolean) => {
     setAdaptiveDisplayActive(nextActive);

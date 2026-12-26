@@ -112,6 +112,7 @@ import type { WorkspacePickerBatchItem } from './pages/ConnectionsWorkspacePicke
 import { setQuadLayout } from './lib/workspace-split-tree';
 import { getFloatingLiveSurface } from './lib/floating-live-surface-registry';
 import { FloatingLiveStreamMirror } from './pages/FloatingLiveStreamMirror';
+import { DetachedFloatingStreamHost } from './pages/DetachedFloatingStreamHost';
 import {
   CLOSED_BUSINESS_FLOATING_STATE,
   WorkspaceFloatingWindowOverlay,
@@ -562,6 +563,7 @@ sendMessageRaw(sid, {
     };
   }, []);
   const [floatingMeasuredAspect, setFloatingMeasuredAspect] = useState<number | null>(null);
+  const [detachedFloatingRetryNonce, setDetachedFloatingRetryNonce] = useState(0);
   useEffect(() => {
     setFloatingMeasuredAspect(null);
   }, [floatingEntity.targetKey]);
@@ -1590,7 +1592,7 @@ setExitedWorkspace(false);
       ? detachPaneToFloating(activePage.id, activePage.layout.activePaneId)
       : floatingEntity.mode === 'orb'
         ? dispatchFloatingEvent('tap-orb')
-        : dispatchFloatingEvent('minimize-orb');
+        : dispatchFloatingEvent('close');
   }, [activePage.id, activePage.layout.activePaneId, detachPaneToFloating, dispatchFloatingEvent, floatingEntity.mode]);
 
   const handleSwitchFloatingSource = useCallback((nextKey: string) => {
@@ -1640,8 +1642,14 @@ setExitedWorkspace(false);
     [allFloatingCandidates],
   );
 
-  const floatingControlsActive = (floatingEntity.mode === 'window' || floatingEntity.mode === 'expanded')
+  const floatingControlsActive = floatingEntity.mode === 'expanded'
     && Boolean(activeFloatingCandidate)
+    && pageState.kind !== 'settings';
+
+  const detachedCrossTabStreamActive = floatingEntity.mode !== 'closed'
+    && Boolean(activeFloatingCandidate)
+    && activeFloatingCandidate!.workspaceId !== activePage.id
+    && Boolean(activeFloatingCandidate!.content && activeFloatingCandidate!.content.kind !== 'tui')
     && pageState.kind !== 'settings';
 
   const floatingStreamContent = useMemo(() => {
@@ -1654,7 +1662,14 @@ setExitedWorkspace(false);
             mode={floatingEntity.mode}
             title={activeFloatingCandidate.title}
             onActiveWorkspace={activeFloatingCandidate.workspaceId === activePage.id}
-            onJumpToWorkspace={() => selectWorkspace(activeFloatingCandidate.workspaceId)}
+            connectingLiveHost={detachedCrossTabStreamActive}
+            onJumpToWorkspace={() => {
+              const targetWorkspaceId = activeFloatingCandidate.workspaceId;
+              dispatchFloatingEvent('close');
+              selectWorkspace(targetWorkspaceId);
+            }}
+            onRetryFloating={detachedCrossTabStreamActive ? () => setDetachedFloatingRetryNonce((n) => n + 1) : undefined}
+            onCloseFloating={() => dispatchFloatingEvent('close')}
             onMeasuredAspect={setFloatingMeasuredAspect}
             sendInput={sendRemoteWindowInput}
           />
@@ -1670,6 +1685,8 @@ setExitedWorkspace(false);
   }, [
     activeFloatingCandidate,
     activePage.id,
+    detachedCrossTabStreamActive,
+    dispatchFloatingEvent,
     floatingEntity.mode,
     selectWorkspace,
     sendRemoteWindowInput,
@@ -2129,6 +2146,30 @@ workspacePickerOriginRef.current = null;
           </div>))}
           </WorkspaceControlsProvider>
         )}
+        {detachedCrossTabStreamActive && activeFloatingCandidate?.content && activeFloatingCandidate.content.kind !== 'tui' ? (
+          <DetachedFloatingStreamHost
+            key={`${activeFloatingCandidate.key}::${detachedFloatingRetryNonce}`}
+            paneKey={activeFloatingCandidate.key}
+            content={activeFloatingCandidate.content}
+            workspaceControls={streamControlSessions}
+            workspaceHosts={homeSavedConnections}
+            onPrepareStreamHost={handlePrepareStreamHost}
+            renderRemoteWindow={renderRemoteWindow}
+            onRequestRemoteWindowStreamStart={requestRemoteWindowStreamStart}
+            appForegroundActive={appForegroundActive}
+            requestTargets={requestRemoteWindowTargets}
+            updateStreamQuality={updateRemoteWindowStreamQuality}
+            setBrowserUserAgentRequest={setRemoteWindowBrowserUserAgent}
+            updateFocus={updateRemoteWindowFocus}
+            stopStream={stopRemoteWindowStream}
+            closeRemoteWindowStream={closeRemoteWindowStream}
+            unlockRemoteHost={unlockRemoteWindowHost}
+            sendInput={sendRemoteWindowInput}
+            resizeTargetWindow={resizeRemoteWindowTarget}
+            sendStageControl={handleSendRemoteWindowStageControl}
+            onRemoteWindowMessage={onRemoteWindowMessage}
+          />
+        ) : null}
         {floatingEntity.mode !== 'closed' && activeFloatingCandidate && pageState.kind !== 'settings' ? (
           <div style={shellOverlayBlocked ? { display: 'none' } : undefined}>
             <WorkspaceFloatingWindowOverlay

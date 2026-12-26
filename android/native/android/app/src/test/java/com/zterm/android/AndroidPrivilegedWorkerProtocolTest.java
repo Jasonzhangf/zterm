@@ -234,4 +234,23 @@ public final class AndroidPrivilegedWorkerProtocolTest {
         assertTrue(landscape[0] >= 720 && landscape[0] <= 2640);
         assertEquals(0, landscape[0] % 16);
     }
+
+    @Test
+    public void computesAdaptiveDensityAndParsesPhysicalWmOutputs() {
+        assertEquals(476, AndroidShellWorkerMain.computeAdaptiveDensity(1216, 2640, 560, 1216, 2240));
+        assertEquals(560, AndroidShellWorkerMain.computeAdaptiveDensity(1216, 2640, 560, 1216, 2640));
+        assertEquals(240, AndroidShellWorkerMain.computeAdaptiveDensity(1216, 2640, 560, 400, 600));
+        assertEquals(
+            416,
+            AndroidShellWorkerMain.computeAdaptiveDensity(1216, 2640, 560, 1216, 1952)
+        );
+        assertArrayEquals(
+            new int[]{1216, 2640},
+            AndroidShellWorkerMain.parsePhysicalDisplaySize("Physical size: 1216x2640\nOverride size: 1216x2240\n")
+        );
+        assertEquals(
+            560,
+            AndroidShellWorkerMain.parsePhysicalDisplayDensity("Physical density: 560\nOverride density: 476\n")
+        );
+    }
 }

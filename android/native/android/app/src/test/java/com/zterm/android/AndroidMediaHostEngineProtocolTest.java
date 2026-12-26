@@ -79,11 +79,11 @@ public class AndroidMediaHostEngineProtocolTest {
 
     @Test
     public void resolveEffectiveBitrateBudget_capsRelayAndDirectAppropriately() {
-        assertEquals(2_500_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(10_000_000, true));
-        assertEquals(1_800_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(0, true));
+        assertEquals(2_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(10_000_000, true));
+        assertEquals(1_500_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(0, true));
         assertEquals(350_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(100_000, true));
-        assertEquals(4_500_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(10_000_000, false));
-        assertEquals(2_800_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(-1, false));
+        assertEquals(3_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(10_000_000, false));
+        assertEquals(2_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(-1, false));
         assertEquals(1_200_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(1_200_000, true));
     }
 

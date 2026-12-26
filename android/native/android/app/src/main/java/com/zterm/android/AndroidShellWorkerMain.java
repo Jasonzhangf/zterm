@@ -730,7 +730,7 @@ public final class AndroidShellWorkerMain {
         format.setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
         format.setFloat("max-fps-to-encoder", (float) fps);
-        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 4);
+        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 10);
         format.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 200_000L);
         format.setInteger(MediaFormat.KEY_PRIORITY, 0);
         format.setInteger("max-bframes", 0);
@@ -746,29 +746,98 @@ public final class AndroidShellWorkerMain {
         return format;
     }
 
-    private static int[] queryPhysicalDisplaySize() {
-        try {
-            java.lang.Process proc = new ProcessBuilder("wm", "size").redirectErrorStream(true).start();
-            String out = new String(readAllBytes(proc.getInputStream()), StandardCharsets.UTF_8);
-            proc.waitFor();
+    static int[] parsePhysicalDisplaySize(String out) {
+        if (out != null) {
             String[] lines = out.split("\\r?\\n");
+            for (String raw : lines) {
+                String line = raw.trim();
+                if (line.startsWith("Physical size:")) {
+                    String val = line.substring("Physical size:".length()).trim();
+                    String[] dims = val.split("x");
+                    if (dims.length == 2) {
+                        try {
+                            int w = Integer.parseInt(dims[0].trim());
+                            int h = Integer.parseInt(dims[1].trim());
+                            if (w > 0 && h > 0) {
+                                return new int[]{w, h};
+                            }
+                        } catch (NumberFormatException ignored) {
+                        }
+                    }
+                }
+            }
             for (int i = lines.length - 1; i >= 0; i--) {
                 String line = lines[i].trim();
                 int colon = line.lastIndexOf(':');
                 if (colon >= 0) {
                     String[] dims = line.substring(colon + 1).trim().split("x");
                     if (dims.length == 2) {
-                        int w = Integer.parseInt(dims[0].trim());
-                        int h = Integer.parseInt(dims[1].trim());
-                        if (w > 0 && h > 0) {
-                            return new int[]{w, h};
+                        try {
+                            int w = Integer.parseInt(dims[0].trim());
+                            int h = Integer.parseInt(dims[1].trim());
+                            if (w > 0 && h > 0) {
+                                return new int[]{w, h};
+                            }
+                        } catch (NumberFormatException ignored) {
                         }
                     }
                 }
             }
+        }
+        return new int[]{1080, 2400};
+    }
+
+    static int parsePhysicalDisplayDensity(String out) {
+        if (out != null) {
+            String[] lines = out.split("\\r?\\n");
+            for (String raw : lines) {
+                String line = raw.trim();
+                if (line.startsWith("Physical density:")) {
+                    try {
+                        int d = Integer.parseInt(line.substring("Physical density:".length()).trim());
+                        if (d > 0) {
+                            return d;
+                        }
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+        }
+        return 480;
+    }
+
+    static int computeAdaptiveDensity(int physW, int physH, int physDensity, int targetW, int targetH) {
+        if (physW <= 0 || physH <= 0 || physDensity <= 0 || targetW <= 0 || targetH <= 0) {
+            return physDensity;
+        }
+        double scale = Math.min((double) targetW / (double) physW, (double) targetH / (double) physH);
+        if (scale >= 0.98) {
+            return physDensity;
+        }
+        int rounded = (int) Math.round((physDensity * scale) / 4.0) * 4;
+        return Math.max(240, Math.min(physDensity, rounded));
+    }
+
+    private static int[] queryPhysicalDisplaySize() {
+        try {
+            java.lang.Process proc = new ProcessBuilder("wm", "size").redirectErrorStream(true).start();
+            String out = new String(readAllBytes(proc.getInputStream()), StandardCharsets.UTF_8);
+            proc.waitFor();
+            return parsePhysicalDisplaySize(out);
         } catch (Throwable ignored) {
         }
         return new int[]{1080, 2400};
+    }
+
+    private static int queryPhysicalDisplayDensity() {
+        try {
+            java.lang.Process proc = new ProcessBuilder("wm", "density").redirectErrorStream(true).start();
+            String out = new String(readAllBytes(proc.getInputStream()), StandardCharsets.UTF_8);
+            proc.waitFor();
+            return parsePhysicalDisplayDensity(out);
+        } catch (Throwable ignored) {
+        }
+        return 480;
     }
 
     private static MirrorDisplayHandle createMirrorDisplay(String name, int width, int height, Surface surface) {
@@ -1034,15 +1103,29 @@ public final class AndroidShellWorkerMain {
         int alignedW = width & ~15;
         int alignedH = height & ~15;
         synchronized (displaySizeLock) {
+            int[] phys = queryPhysicalDisplaySize();
+            int physDensity = queryPhysicalDisplayDensity();
+            int targetDensity = computeAdaptiveDensity(phys[0], phys[1], physDensity, alignedW, alignedH);
             boolean ok = execExitZero("wm", "size", alignedW + "x" + alignedH);
+            boolean densityOk = true;
             if (ok) {
+                if (targetDensity != physDensity) {
+                    densityOk = execExitZero("wm", "density", String.valueOf(targetDensity));
+                } else {
+                    densityOk = execExitZero("wm", "density", "reset");
+                }
                 displaySizeOverridden.set(true);
             }
-            System.err.println("AndroidShellWorkerMain wm size " + alignedW + "x" + alignedH + " ok=" + ok);
+            System.err.println(
+                "AndroidShellWorkerMain wm size " + alignedW + "x" + alignedH
+                    + " density=" + targetDensity + " (phys=" + phys[0] + "x" + phys[1] + "@" + physDensity + ")"
+                    + " ok=" + ok + " densityOk=" + densityOk
+            );
             return new JSONObject()
                 .put("ok", ok)
                 .put("width", alignedW)
                 .put("height", alignedH)
+                .put("density", targetDensity)
                 .put("error", ok ? JSONObject.NULL : "wm_size_failed");
         }
     }
@@ -1050,14 +1133,15 @@ public final class AndroidShellWorkerMain {
     private JSONObject handleResetDisplaySize() throws JSONException {
         synchronized (displaySizeLock) {
             boolean ok = execExitZero("wm", "size", "reset");
-            if (ok) {
+            boolean densityOk = execExitZero("wm", "density", "reset");
+            if (ok && densityOk) {
                 displaySizeOverridden.set(false);
             }
-            System.err.println("AndroidShellWorkerMain wm size reset ok=" + ok);
+            System.err.println("AndroidShellWorkerMain wm size/density reset ok=" + ok + " densityOk=" + densityOk);
             return new JSONObject()
-                .put("ok", ok)
-                .put("reset", ok)
-                .put("error", ok ? JSONObject.NULL : "wm_size_reset_failed");
+                .put("ok", ok && densityOk)
+                .put("reset", ok && densityOk)
+                .put("error", (ok && densityOk) ? JSONObject.NULL : "wm_size_reset_failed");
         }
     }
 
@@ -1067,10 +1151,11 @@ public final class AndroidShellWorkerMain {
                 return;
             }
             boolean ok = execExitZero("wm", "size", "reset");
-            if (ok) {
+            boolean densityOk = execExitZero("wm", "density", "reset");
+            if (ok && densityOk) {
                 displaySizeOverridden.set(false);
             }
-            System.err.println("AndroidShellWorkerMain restoreDisplaySizeIfOverridden ok=" + ok);
+            System.err.println("AndroidShellWorkerMain restoreDisplaySizeIfOverridden ok=" + ok + " densityOk=" + densityOk);
         }
     }
 

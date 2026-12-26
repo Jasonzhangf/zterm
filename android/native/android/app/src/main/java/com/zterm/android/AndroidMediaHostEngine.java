@@ -75,11 +75,11 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     private static final String TAG = "ZTermMediaHostEngine";
     private static final String TARGET_DISPLAY_ID = "display:0";
     private static final int DEFAULT_FPS = 60;
-    private static final int DEFAULT_MAX_BITRATE_BPS = 2_800_000;
-    private static final int DEFAULT_RELAY_MAX_BITRATE_BPS = 1_800_000;
+    private static final int DEFAULT_MAX_BITRATE_BPS = 2_000_000;
+    private static final int DEFAULT_RELAY_MAX_BITRATE_BPS = 1_500_000;
     private static final int MIN_PASSTHROUGH_BITRATE_BPS = 350_000;
-    private static final int MAX_RELAY_BITRATE_BPS = 2_500_000;
-    private static final int MAX_DIRECT_BITRATE_BPS = 4_500_000;
+    private static final int MAX_RELAY_BITRATE_BPS = 2_000_000;
+    private static final int MAX_DIRECT_BITRATE_BPS = 3_000_000;
     private static final int AUDIO_SAMPLE_RATE = 24_000;
 
     private final Context appContext;
@@ -736,7 +736,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             ? Math.max(800, session.maxBitrateBps / 1000)
             : Math.max(1000, session.maxBitrateBps / 1000);
         int sdpMinKbps = session.relayOnly ? 350 : 400;
-        int sdpStartKbps = Math.min(session.relayOnly ? 1200 : 2000, sdpMaxKbps);
+        int sdpStartKbps = Math.min(session.relayOnly ? 1000 : 1500, sdpMaxKbps);
         String answerSdp = injectStartBitrateSdp(answer.optString("sdp", ""), sdpStartKbps, sdpMinKbps, sdpMaxKbps);
         SessionDescription remoteDesc = new SessionDescription(
             SessionDescription.Type.ANSWER,
