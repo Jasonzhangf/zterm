@@ -1033,4 +1033,88 @@ describe('MacWindowManager', () => {
     expect(win.getBounds().x).toBeGreaterThanOrEqual(1440);
     expect(manager.getFloatingPayload(created.windowId)?.title).toBe('Detached Workspace Tab');
   });
+
+  it('clears floatingPayload on exit-floating, fit-display, and enter-fullscreen and drops closed floating window records', () => {
+    const store = createMemoryMacWindowRecordStore();
+    const windows: FakeWindow[] = [];
+    const create = () => createMacWindowManager({
+      createBrowserWindow: (opts) => {
+        const w = new FakeWindow(opts);
+        windows.push(w);
+        return w;
+      },
+      preloadPath: '/tmp/preload.js',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      recordStore: store,
+      now: () => 9000,
+    });
+    const displayCtx = {
+      displayId: 1,
+      displayLabel: 'Main',
+      workArea: { x: 0, y: 25, width: 1440, height: 875 },
+    };
+
+    const manager = create();
+    const floated = manager.createFloatingWindow({
+      title: 'Windows Virtual Screen',
+      tab: { id: 'tab-win', kind: 'remote-stream', title: 'Windows Virtual Screen' },
+      aspectRatio: 0.75,
+      chromeHeight: 32,
+      displayContext: displayCtx,
+    });
+    expect(manager.getFloatingPayload(floated.windowId)?.title).toBe('Windows Virtual Screen');
+
+    // Transitioning out of floating clears payload immediately and persists without it.
+    manager.applyWindowDisplayAction(floated.windowId, 'exit-floating', displayCtx);
+    expect(manager.getFloatingPayload(floated.windowId)).toBeNull();
+    expect(store.dump().find((r) => r.windowId === floated.windowId)?.floatingPayload).toBeUndefined();
+
+    // Even if a stale floatingPayload exists in the store on a non-floating record, restoreWindows scrubs it.
+    const staleStore = createMemoryMacWindowRecordStore([
+      {
+        windowId: 'stale-win',
+        title: 'Mac Studio',
+        workspaceId: 'workspace:stale-win',
+        lastFocusedAt: 1,
+        floating: false,
+        fullScreen: true,
+        floatingPayload: {
+          tab: { id: 'other-pc', kind: 'remote-stream', title: 'Other PC' },
+          title: 'Other PC',
+          aspectRatio: 0.75,
+          chromeHeight: 32,
+        },
+      },
+    ]);
+    const scrubbedManager = createMacWindowManager({
+      createBrowserWindow: (opts) => new FakeWindow(opts),
+      preloadPath: '/tmp/preload.js',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      recordStore: staleStore,
+    });
+    scrubbedManager.restoreWindows();
+    expect(scrubbedManager.getFloatingPayload('stale-win')).toBeNull();
+
+    // Explicitly closing even the SOLE floating window deletes its persisted record.
+    const soleStore = createMemoryMacWindowRecordStore();
+    const soleManager = createMacWindowManager({
+      createBrowserWindow: (opts) => new FakeWindow(opts),
+      preloadPath: '/tmp/preload.js',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      recordStore: soleStore,
+    });
+    const soleFloat = soleManager.createFloatingWindow({
+      title: 'Temp Float',
+      tab: { id: 'temp-float', kind: 'remote-stream', title: 'Temp Float' },
+      aspectRatio: 0.75,
+      chromeHeight: 32,
+      displayContext: displayCtx,
+    });
+    expect(soleStore.dump()).toHaveLength(1);
+    (soleFloat.window as FakeWindow).emit('closed');
+    expect(soleStore.dump()).toHaveLength(0);
+  });
 });

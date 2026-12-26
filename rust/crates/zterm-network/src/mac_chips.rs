@@ -337,8 +337,9 @@ classify_value!(
             .or((next.as_deref() == Some("error")).then_some("error")).unwrap_or("other");
         let peer_state = os(&i, "peerConnectionState");
         let ice_state = os(&i, "peerIceConnectionState");
-        let dead_states = ["failed", "closed"];
+        let dead_states = ["failed", "closed", "disconnected"];
         let peer_dead = !jb(&i, "hasPeerConnection")
+            || jb(&i, "reconnecting")
             || peer_state.as_deref().map_or(false, |s| dead_states.contains(&s))
             || ice_state.as_deref().map_or(false, |s| dead_states.contains(&s));
         let phase = js(&i, "phase");
@@ -347,7 +348,7 @@ classify_value!(
         let dead_restart = has_active && ["error", "connecting", "streaming"].contains(&phase.as_str()) && peer_dead;
         let surface = !jb(&i, "hasPeerConnection") && phase != "streaming";
         let route_state = js(&i, "routeState");
-        let reset_eligible = ["IDLE", "FAILED_EXHAUSTED", "FALLBACK_RELAY"].contains(&route_state.as_str());
+        let reset_eligible = jb(&i, "reconnecting") || phase == "error" || ["IDLE", "FAILED_EXHAUSTED", "FALLBACK_RELAY"].contains(&route_state.as_str());
         Ok(json!({"table": r.table, "statusClass": status, "userStopped": jb(&i, "userStopped"), "needsTargetCatalogReload": reload, "needsDeadStreamRestart": dead_restart, "canSurfaceTransportError": surface, "routeMemoryResetEligible": reset_eligible}))
     },
 );

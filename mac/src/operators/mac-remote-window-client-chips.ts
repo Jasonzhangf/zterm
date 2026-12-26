@@ -82,6 +82,7 @@ export interface MacRwTransportRecoveryHotInput {
   readonly phase: MacRemoteWindowPhase;
   readonly hasActiveTarget: boolean;
   readonly hasPeerConnection: boolean;
+  readonly reconnecting?: boolean;
   readonly peerConnectionState?: string | null;
   readonly peerIceConnectionState?: string | null;
   readonly routeState: string;

@@ -2053,4 +2053,195 @@ describe('MacRemoteWindowClient', () => {
       (globalThis as unknown as { RTCPeerConnection?: unknown }).RTCPeerConnection = prevPc;
     }
   });
+
+  it('probes stream heartbeat on WS reconnect while streaming and restarts only when ack times out', async () => {
+    vi.useFakeTimers();
+    const sent: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+    let serverHandler: ((msg: BridgeServerMessage) => void) | null = null;
+    let connStatus: 'connected' | 'disconnected' | 'error' = 'connected';
+    const stateListeners = new Set<() => void>();
+    const setConnStatus = (next: typeof connStatus) => {
+      connStatus = next;
+      stateListeners.forEach((fn) => fn());
+    };
+    const transport: MacRemoteWindowTransportPort = {
+      sendRawJson: (msg) => { sent.push(msg as { type: string; payload?: Record<string, unknown> }); return true; },
+      onServerMessage: (fn) => { serverHandler = fn; return () => { serverHandler = null; }; },
+      getIceServers: () => [],
+      getState: () => ({ connection: { status: connStatus, error: '' } }),
+      subscribe: (fn) => { stateListeners.add(fn); return () => { stateListeners.delete(fn); }; },
+      reconnect: vi.fn(),
+    };
+    const prevPc = (globalThis as unknown as { RTCPeerConnection?: unknown }).RTCPeerConnection;
+    class HealthyPc {
+      iceConnectionState = 'connected';
+      connectionState = 'connected';
+      remoteDescription: unknown = { type: 'offer' };
+      ontrack: ((ev: { streams: unknown[]; track: unknown; receiver: unknown }) => void) | null = null;
+      ondatachannel: ((ev: { channel: unknown }) => void) | null = null;
+      onicecandidate: ((ev: { candidate: unknown }) => void) | null = null;
+      oniceconnectionstatechange: (() => void) | null = null;
+      onconnectionstatechange: (() => void) | null = null;
+      setRemoteDescription() { return Promise.resolve(); }
+      createAnswer() { return Promise.resolve({ type: 'answer', sdp: 'v=0' }); }
+      setLocalDescription() { return Promise.resolve(); }
+      addIceCandidate() { return Promise.resolve(); }
+      getReceivers() { return []; }
+      getStats() { return Promise.resolve(new Map()); }
+      close() {}
+    }
+    (globalThis as unknown as { RTCPeerConnection?: unknown }).RTCPeerConnection = HealthyPc;
+    const target: RemoteWindowStreamTargetManifest = {
+      streamTargetId: 'display:4',
+      videoTarget: { kind: 'desktop-display', pid: 0, windowId: 'display:4', title: 'Main', ownerName: 'Desktop' },
+      inputTarget: { kind: 'desktop-display', pid: 0, windowId: 'display:4' },
+    } as RemoteWindowStreamTargetManifest;
+    const client = new MacRemoteWindowClient(transport, { hostKey: 'hb-probe-test', clientInstanceId: 'mac-hb' });
+    try {
+      client.startStream(target, { width: 1280, height: 720 });
+      const firstReq = sent.filter((m) => m.type === 'remote-window-stream-start-v2-request').at(-1)!;
+      const firstStreamId = String(firstReq.payload!.streamId);
+      serverHandler!({
+        type: 'remote-window-stream-offer-v2',
+        payload: { requestId: firstReq.payload!.requestId, streamId: firstStreamId, offer: { type: 'offer', sdp: 'v=0' } },
+      } as unknown as BridgeServerMessage);
+      await Promise.resolve();
+      await Promise.resolve();
+      const pc = (client as unknown as { pc: HealthyPc }).pc;
+      pc.ontrack?.({ streams: [{}], track: {}, receiver: {} });
+      expect(client.getSnapshot().phase).toBe('streaming');
+
+      // Case 1: daemon stayed alive -> heartbeat-ack cancels restart.
+      sent.length = 0;
+      setConnStatus('disconnected');
+      setConnStatus('connected');
+      const hb1 = sent.find((m) => m.type === 'remote-window-stream-heartbeat');
+      expect(hb1?.payload?.streamId).toBe(firstStreamId);
+      serverHandler!({
+        type: 'remote-window-stream-heartbeat-ack',
+        payload: { streamId: firstStreamId, ts: Date.now() },
+      } as unknown as BridgeServerMessage);
+      vi.advanceTimersByTime(3000);
+      expect(sent.filter((m) => m.type === 'remote-window-stream-start-v2-request')).toHaveLength(0);
+
+      // Case 2: daemon restarted -> no heartbeat-ack -> restarts stream after 2500ms.
+      sent.length = 0;
+      setConnStatus('disconnected');
+      setConnStatus('connected');
+      expect(sent.find((m) => m.type === 'remote-window-stream-heartbeat')?.payload?.streamId).toBe(firstStreamId);
+      vi.advanceTimersByTime(2600);
+      const restarted = sent.filter((m) => m.type === 'remote-window-stream-start-v2-request');
+      expect(restarted).toHaveLength(1);
+    } finally {
+      client.dispose();
+      (globalThis as unknown as { RTCPeerConnection?: unknown }).RTCPeerConnection = prevPc;
+      vi.useRealTimers();
+    }
+  });
+
+  it('fires offer watchdog when reconnecting with frozen frame and no peer connection', () => {
+    vi.useFakeTimers();
+    const sent: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+    const reconnect = vi.fn();
+    const transport: MacRemoteWindowTransportPort = {
+      sendRawJson: (msg) => { sent.push(msg as { type: string; payload?: Record<string, unknown> }); return true; },
+      onServerMessage: () => () => {},
+      getIceServers: () => [],
+      getState: () => ({ connection: { status: 'connected', error: '' } }),
+      reconnect,
+    };
+    const target: RemoteWindowStreamTargetManifest = {
+      streamTargetId: 'display:4',
+      videoTarget: { kind: 'desktop-display', pid: 0, windowId: 'display:4', title: 'Main', ownerName: 'Desktop' },
+      inputTarget: { kind: 'desktop-display', pid: 0, windowId: 'display:4' },
+    } as RemoteWindowStreamTargetManifest;
+    const client = new MacRemoteWindowClient(transport, { hostKey: 'frozen-watchdog-test', clientInstanceId: 'mac-fw' });
+    try {
+      (client as unknown as { setSnapshot: (p: Record<string, unknown>) => void }).setSnapshot({
+        phase: 'streaming',
+        activeTarget: target,
+        mediaStream: {} as MediaStream,
+      });
+      client.startStream(target, { width: 1280, height: 720 }, { retry: true, takeover: true });
+      expect(client.getSnapshot().reconnecting).toBe(true);
+      expect(client.getSnapshot().phase).toBe('streaming');
+
+      vi.advanceTimersByTime(10_000);
+      expect(reconnect).toHaveBeenCalled();
+    } finally {
+      client.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('polls control-plane reconnect when daemon stays down during silent recovery', () => {
+    vi.useFakeTimers();
+    const reconnect = vi.fn();
+    const transport: MacRemoteWindowTransportPort = {
+      sendRawJson: () => false,
+      onServerMessage: () => () => {},
+      getIceServers: () => [],
+      getState: () => ({ connection: { status: 'error', error: 'down' } }),
+      reconnect,
+    };
+    const target: RemoteWindowStreamTargetManifest = {
+      streamTargetId: 'display:4',
+      videoTarget: { kind: 'desktop-display', pid: 0, windowId: 'display:4', title: 'Main', ownerName: 'Desktop' },
+      inputTarget: { kind: 'desktop-display', pid: 0, windowId: 'display:4' },
+    } as RemoteWindowStreamTargetManifest;
+    const client = new MacRemoteWindowClient(transport, { hostKey: 'poll-reconnect-test', clientInstanceId: 'mac-poll' });
+    try {
+      (client as unknown as { setSnapshot: (p: Record<string, unknown>) => void }).setSnapshot({
+        phase: 'streaming',
+        activeTarget: target,
+      });
+      (client as unknown as { scheduleSilentRecovery: (r: string) => void }).scheduleSilentRecovery('down');
+      expect(reconnect).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(4100);
+      expect(reconnect).toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(4100);
+      expect(reconnect).toHaveBeenCalledTimes(3);
+    } finally {
+      client.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('refreshes targets on transient remote_window_source_unavailable while reconnecting instead of clearing activeTarget', () => {
+    vi.useFakeTimers();
+    const sent: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+    let serverHandler: ((msg: BridgeServerMessage) => void) | null = null;
+    const transport: MacRemoteWindowTransportPort = {
+      sendRawJson: (msg) => { sent.push(msg as { type: string; payload?: Record<string, unknown> }); return true; },
+      onServerMessage: (fn) => { serverHandler = fn; return () => { serverHandler = null; }; },
+      getIceServers: () => [],
+      getState: () => ({ connection: { status: 'connected', error: '' } }),
+    };
+    const target: RemoteWindowStreamTargetManifest = {
+      streamTargetId: 'display:4',
+      videoTarget: { kind: 'desktop-display', pid: 0, windowId: 'display:4', title: 'Main', ownerName: 'Desktop' },
+      inputTarget: { kind: 'desktop-display', pid: 0, windowId: 'display:4' },
+    } as RemoteWindowStreamTargetManifest;
+    const client = new MacRemoteWindowClient(transport, { hostKey: 'src-unavail-rec-test', clientInstanceId: 'mac-su' });
+    try {
+      (client as unknown as { setSnapshot: (p: Record<string, unknown>) => void }).setSnapshot({
+        phase: 'streaming',
+        reconnecting: true,
+        activeTarget: target,
+        streamId: 'old-stream',
+        mediaStream: {} as MediaStream,
+      });
+      serverHandler!({
+        type: 'remote-window-error',
+        payload: { code: 'remote_window_source_unavailable', streamId: 'old-stream', message: 'catalog reloading' },
+      } as unknown as BridgeServerMessage);
+      expect(client.getSnapshot().activeTarget?.streamTargetId).toBe('display:4');
+      expect(client.getSnapshot().reconnecting).toBe(true);
+      vi.advanceTimersByTime(1600);
+      expect(sent.some((m) => m.type === 'remote-window-targets-request')).toBe(true);
+    } finally {
+      client.dispose();
+      vi.useRealTimers();
+    }
+  });
 });
