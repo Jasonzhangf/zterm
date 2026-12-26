@@ -6,6 +6,15 @@ type LocalTmuxRequestPayload = { knownRevision: number; localStartIndex: number;
 
 contextBridge.exposeInMainWorld('ztermMac', {
   platform: 'mac',
+  onSystemWake: (listener: (payload: { reason: string }) => void) => {
+    const handler = (_event: unknown, payload: { reason: string }) => {
+      listener(payload);
+    };
+    ipcRenderer.on('zterm:system-wake', handler);
+    return () => {
+      ipcRenderer.removeListener('zterm:system-wake', handler);
+    };
+  },
   windowManager: {
     createWindow: () => ipcRenderer.invoke('zterm:window:create'),
     createWindowOnDisplay: (displayId: number, layoutPreset?: string) =>

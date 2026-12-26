@@ -125,4 +125,90 @@ public final class AndroidRouteDecisionEngineTest {
             AndroidRouteDecisionEngine.decideForegroundResumeAction(
                 AndroidConnectionServiceSnapshot.State.IDLE, false, true, false));
     }
+
+    @Test
+    public void networkTransitionProbeTableCoversVpnAndHardNetworkTransitions() {
+        assertEquals(
+            AndroidRouteDecisionEngine.NetworkTransitionAction.SOFT_PROBE_KEEP_ALIVE,
+            AndroidRouteDecisionEngine.decideNetworkTransitionAction(
+                "vpn-overlay-added", AndroidConnectionServiceSnapshot.State.MUX_READY, true, true));
+        assertEquals(
+            AndroidRouteDecisionEngine.NetworkTransitionAction.SOFT_PROBE_KEEP_ALIVE,
+            AndroidRouteDecisionEngine.decideNetworkTransitionAction(
+                "vpn-overlay-removed", AndroidConnectionServiceSnapshot.State.CHANNELS_READY, true, true));
+        assertEquals(
+            AndroidRouteDecisionEngine.NetworkTransitionAction.SOFT_PROBE_KEEP_ALIVE,
+            AndroidRouteDecisionEngine.decideNetworkTransitionAction(
+                "vpn-overlay-added", AndroidConnectionServiceSnapshot.State.HEALTHY, true, true));
+        assertEquals(
+            AndroidRouteDecisionEngine.NetworkTransitionAction.RETIRE_IMMEDIATELY,
+            AndroidRouteDecisionEngine.decideNetworkTransitionAction(
+                "vpn-overlay-added", AndroidConnectionServiceSnapshot.State.CONNECTING, true, true));
+        assertEquals(
+            AndroidRouteDecisionEngine.NetworkTransitionAction.RETIRE_IMMEDIATELY,
+            AndroidRouteDecisionEngine.decideNetworkTransitionAction(
+                "vpn-overlay-added", AndroidConnectionServiceSnapshot.State.MUX_READY, false, true));
+        assertEquals(
+            AndroidRouteDecisionEngine.NetworkTransitionAction.RETIRE_IMMEDIATELY,
+            AndroidRouteDecisionEngine.decideNetworkTransitionAction(
+                "default-network-changed", AndroidConnectionServiceSnapshot.State.HEALTHY, true, true));
+        assertEquals(
+            AndroidRouteDecisionEngine.NetworkTransitionAction.RETIRE_IMMEDIATELY,
+            AndroidRouteDecisionEngine.decideNetworkTransitionAction(
+                "default-network-lost", AndroidConnectionServiceSnapshot.State.HEALTHY, true, true));
+    }
+
+    @Test
+    public void networkFingerprintTableMapsAllTransportsAndVpnCombinations() {
+        assertEquals("unknown", AndroidRouteDecisionEngine.resolveNetworkFingerprint(
+            false, false, false, false, false));
+        assertEquals("wifi", AndroidRouteDecisionEngine.resolveNetworkFingerprint(
+            true, true, false, false, false));
+        assertEquals("wifi+vpn", AndroidRouteDecisionEngine.resolveNetworkFingerprint(
+            true, true, false, false, true));
+        assertEquals("cellular", AndroidRouteDecisionEngine.resolveNetworkFingerprint(
+            true, false, true, false, false));
+        assertEquals("cellular+vpn", AndroidRouteDecisionEngine.resolveNetworkFingerprint(
+            true, false, true, false, true));
+        assertEquals("ethernet", AndroidRouteDecisionEngine.resolveNetworkFingerprint(
+            true, false, false, true, false));
+        assertEquals("ethernet+vpn", AndroidRouteDecisionEngine.resolveNetworkFingerprint(
+            true, false, false, true, true));
+        assertEquals("unknown", AndroidRouteDecisionEngine.resolveNetworkFingerprint(
+            true, false, false, false, false));
+    }
+
+    @Test
+    public void profileStoreRecallsWinningRouteByNetworkFingerprintWithEpochIsolatedFailures() {
+        AndroidRouteProfileStore store = new AndroidRouteProfileStore();
+        long t0 = 100_000L;
+
+        // On cellular+vpn (epoch 1), rtc-direct failed and rtc-relay won.
+        store.recordFailure("mac-studio", "rtc-direct", 1L, t0);
+        store.recordSuccess("mac-studio", "rtc-relay", "relay://mac", 55L, 1L, t0 + 500L, "cellular+vpn");
+
+        // User moves to home wifi (epoch 2) where lan wins and overwrites the latest profile.
+        store.recordSuccess("mac-studio", "lan", "ws://192.168.0.3:3333", 4L, 2L, t0 + 2_000L, "wifi");
+        assertEquals("lan", store.readProfile("mac-studio").lastGoodPath);
+        assertEquals("lan", store.readProfile("mac-studio", "wifi").lastGoodPath);
+        assertFalse(AndroidRouteDecisionEngine.shouldFastPathRelay(
+            store, "mac-studio", 2L, t0 + 2_500L, "wifi"));
+
+        // Returning to cellular+vpn on a brand-new epoch (epoch 3) recalls rtc-relay immediately,
+        // while failure cooldown remains strictly isolated to epoch 1.
+        AndroidRouteProfileStore.RouteProfile recalled = store.readProfile("mac-studio", "cellular+vpn");
+        assertNotNull(recalled);
+        assertEquals("rtc-relay", recalled.lastGoodPath);
+        assertEquals("cellular+vpn", recalled.networkFingerprint);
+        assertFalse(store.hasRecentFailure("mac-studio", "rtc-direct", 3L, t0 + 3_000L));
+        assertTrue(AndroidRouteDecisionEngine.shouldFastPathRelay(
+            store, "mac-studio", 3L, t0 + 3_000L, "cellular+vpn"));
+        assertFalse(AndroidRouteDecisionEngine.shouldFastPathRelay(
+            store, "mac-studio", 3L, t0 + 3_000L));
+
+        // Unknown fingerprint never leaks another network's cached profile.
+        assertNull(store.readProfile("mac-studio", "unknown"));
+        assertNull(store.readProfile("mac-studio", null));
+        assertNull(store.readProfile("mac-studio", "ethernet"));
+    }
 }

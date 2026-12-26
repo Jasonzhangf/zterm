@@ -32,6 +32,7 @@ final class AndroidPrivilegedWorkerClient {
     private final Runnable statusChangedCallback;
     private final Object lock = new Object();
     private final Object inputSocketLock = new Object();
+    private final Object controlSocketLock = new Object();
 
     private File configDir = null;
     private boolean connected = false;
@@ -46,17 +47,27 @@ final class AndroidPrivilegedWorkerClient {
     private PrintWriter inputWriter = null;
     private BufferedReader inputReader = null;
     private int inputSocketPort = -1;
+    private Socket controlSocket = null;
+    private PrintWriter controlWriter = null;
+    private BufferedReader controlReader = null;
+    private int controlSocketPort = -1;
 
     static final class AudioStreamConnection implements AutoCloseable {
         final Socket socket;
         final DataInputStream input;
         final int sampleRate;
+        final int channels;
         final String source;
 
         AudioStreamConnection(Socket socket, DataInputStream input, int sampleRate, String source) {
+            this(socket, input, sampleRate, 1, source);
+        }
+
+        AudioStreamConnection(Socket socket, DataInputStream input, int sampleRate, int channels, String source) {
             this.socket = socket;
             this.input = input;
             this.sampleRate = sampleRate;
+            this.channels = Math.max(1, channels);
             this.source = source;
         }
 
@@ -271,6 +282,7 @@ final class AndroidPrivilegedWorkerClient {
             clearSavedCredentials(dirToClear);
         }
         closePersistentInputSocket();
+        closePersistentControlSocket();
         if (shutdownRemote && targetPort > 0 && !targetToken.isEmpty()) {
             try {
                 sendRpc(targetPort, targetToken, new JSONObject().put("cmd", "shutdown"));
@@ -312,6 +324,13 @@ final class AndroidPrivilegedWorkerClient {
         JSONObject req = new JSONObject(inputPayload.toString());
         req.put("cmd", "inject_input");
         return sendPersistentInput(req);
+    }
+
+    boolean injectInputFireAndForget(JSONObject inputPayload) throws JSONException {
+        JSONObject req = new JSONObject(inputPayload.toString());
+        req.put("cmd", "inject_input");
+        req.put("noReply", true);
+        return sendPersistentInputNoReply(req);
     }
 
     JSONObject queryImeState() throws JSONException {
@@ -377,6 +396,7 @@ final class AndroidPrivilegedWorkerClient {
                 socket,
                 dis,
                 ack.optInt("sampleRate", sampleRate),
+                ack.optInt("channels", 1),
                 ack.optString("source", "remote_submix")
             );
         } catch (Throwable error) {
@@ -408,6 +428,121 @@ final class AndroidPrivilegedWorkerClient {
                 }
             }
         }
+    }
+
+    private void closePersistentControlSocket() {
+        synchronized (controlSocketLock) {
+            Socket s = this.controlSocket;
+            this.controlSocket = null;
+            this.controlWriter = null;
+            this.controlReader = null;
+            this.controlSocketPort = -1;
+            if (s != null) {
+                try {
+                    s.close();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
+    private boolean sendPersistentInputNoReply(JSONObject req) throws JSONException {
+        int targetPort;
+        String targetToken;
+        synchronized (lock) {
+            if (!connected || targetTokenEmpty(token)) {
+                return false;
+            }
+            targetPort = this.port;
+            targetToken = this.token;
+        }
+        req.put("token", targetToken);
+        String payload = req.toString();
+        for (int attempt = 0; attempt < 2; attempt++) {
+            synchronized (inputSocketLock) {
+                try {
+                    if (inputSocket == null || inputSocket.isClosed() || inputSocketPort != targetPort
+                        || inputWriter == null || inputReader == null) {
+                        closePersistentInputSocket();
+                        Socket s = new Socket();
+                        s.connect(new InetSocketAddress("127.0.0.1", targetPort), CONNECT_TIMEOUT_MS);
+                        s.setTcpNoDelay(true);
+                        s.setSoTimeout(READ_TIMEOUT_MS);
+                        this.inputSocket = s;
+                        this.inputSocketPort = targetPort;
+                        this.inputWriter = new PrintWriter(
+                            new OutputStreamWriter(s.getOutputStream(), StandardCharsets.UTF_8), true
+                        );
+                        this.inputReader = new BufferedReader(
+                            new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8)
+                        );
+                    }
+                    inputWriter.println(payload);
+                    if (inputWriter.checkError()) {
+                        throw new IOException("input_socket_write_error");
+                    }
+                    return true;
+                } catch (IOException error) {
+                    closePersistentInputSocket();
+                    if (attempt == 1) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private JSONObject sendPersistentControl(JSONObject req) throws JSONException {
+        int targetPort;
+        String targetToken;
+        synchronized (lock) {
+            if (!connected || targetTokenEmpty(token)) {
+                return new JSONObject().put("ok", false).put("error", "privileged_worker_not_connected");
+            }
+            targetPort = this.port;
+            targetToken = this.token;
+        }
+        req.put("token", targetToken);
+        String payload = req.toString();
+        for (int attempt = 0; attempt < 2; attempt++) {
+            synchronized (controlSocketLock) {
+                try {
+                    if (controlSocket == null || controlSocket.isClosed() || controlSocketPort != targetPort
+                        || controlWriter == null || controlReader == null) {
+                        closePersistentControlSocket();
+                        Socket s = new Socket();
+                        s.connect(new InetSocketAddress("127.0.0.1", targetPort), CONNECT_TIMEOUT_MS);
+                        s.setTcpNoDelay(true);
+                        s.setSoTimeout(READ_TIMEOUT_MS);
+                        this.controlSocket = s;
+                        this.controlSocketPort = targetPort;
+                        this.controlWriter = new PrintWriter(
+                            new OutputStreamWriter(s.getOutputStream(), StandardCharsets.UTF_8), true
+                        );
+                        this.controlReader = new BufferedReader(
+                            new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8)
+                        );
+                    }
+                    controlWriter.println(payload);
+                    if (controlWriter.checkError()) {
+                        throw new IOException("control_socket_write_error");
+                    }
+                    String line = controlReader.readLine();
+                    if (line == null || line.trim().isEmpty()) {
+                        throw new IOException("control_socket_empty_response");
+                    }
+                    return new JSONObject(line);
+                } catch (IOException error) {
+                    closePersistentControlSocket();
+                    if (attempt == 1) {
+                        disconnect(false);
+                        return new JSONObject().put("ok", false).put("error", "worker_unreachable");
+                    }
+                }
+            }
+        }
+        return new JSONObject().put("ok", false).put("error", "worker_unreachable");
     }
 
     private JSONObject sendPersistentInput(JSONObject req) throws JSONException {
@@ -505,7 +640,7 @@ final class AndroidPrivilegedWorkerClient {
         if (stop) {
             req.put("stop", true);
         }
-        return sendAuthenticated(req);
+        return sendPersistentControl(req);
     }
 
     JSONObject setDisplaySize(int width, int height) throws JSONException {

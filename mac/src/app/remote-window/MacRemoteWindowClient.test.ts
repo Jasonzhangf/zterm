@@ -1043,13 +1043,13 @@ describe('MacRemoteWindowClient', () => {
       expect(dcSent).toContain('zterm-media-v1:keyframe');
 
       const startCountBefore = sent.filter((m) => m.type === 'remote-window-stream-start-v2-request').length;
-      // Under the 10s L2 congestion gate, ticks through ~8.2s keep requesting keyframes without killing the stream.
-      for (let i = 0; i < 3; i++) {
+      // Under the 7s / 5-tick decode-stall gate, ticks through ~5.1s stall duration keep requesting keyframes without killing the stream.
+      for (let i = 0; i < 2; i++) {
         await vi.advanceTimersByTimeAsync(2000);
         await client.getNetworkStats();
       }
       expect(sent.filter((m) => m.type === 'remote-window-stream-start-v2-request').length).toBe(startCountBefore);
-      // At >= 10s stall duration, escalate once via background Make-Before-Break takeover reconnect.
+      // At >= 7s stall duration and >= 5 stalled ticks, escalate once via background Make-Before-Break takeover reconnect.
       await vi.advanceTimersByTimeAsync(2000);
       await client.getNetworkStats();
       const startReqs = sent.filter((m) => m.type === 'remote-window-stream-start-v2-request');
@@ -2434,6 +2434,82 @@ describe('MacRemoteWindowClient', () => {
     } finally {
       client.dispose();
       vi.unstubAllGlobals();
+    }
+  });
+
+  it('schedules a 400ms in-place restartIce on disconnected and cancels when recovered or disposed', async () => {
+    vi.useFakeTimers();
+    let connStatus: 'connected' | 'disconnected' = 'connected';
+    const restartIce = vi.fn();
+    const peer = {
+      connectionState: 'connected',
+      iceConnectionState: 'connected',
+      close: vi.fn(),
+      restartIce,
+      getTransceivers: () => [],
+      getReceivers: () => [],
+      setRemoteDescription: async () => {},
+      createAnswer: async () => ({ type: 'answer', sdp: 'ok' }),
+      setLocalDescription: async () => {},
+      onconnectionstatechange: undefined as undefined | (() => void),
+      oniceconnectionstatechange: undefined as undefined | (() => void),
+      ontrack: undefined as undefined | ((ev: unknown) => void),
+    };
+    vi.stubGlobal('RTCPeerConnection', class { constructor() { return peer; } });
+    vi.stubGlobal('MediaStream', class { constructor(public tracks: unknown[] = []) {} });
+    let receive: ((msg: BridgeServerMessage) => void) | null = null;
+    const client = new MacRemoteWindowClient({
+      sendRawJson: () => true,
+      onServerMessage: (fn) => { receive = fn; return () => { receive = null; }; },
+      getState: () => ({ connection: { status: connStatus, error: '' } }),
+    });
+    try {
+      const desktop = makeTarget('desktop-ice-restart', 'desktop');
+      client.startStream(desktop, { width: 1280, height: 720 });
+      const streamId = client.getSnapshot().streamId;
+      receive?.({
+        type: 'remote-window-stream-offer-v2',
+        payload: { streamId, offer: { type: 'offer', sdp: 'ok' } },
+      } as unknown as BridgeServerMessage);
+      await vi.waitFor(() => expect(peer.onconnectionstatechange).toBeTypeOf('function'));
+
+      // Case 1: transient blip recovers before 400ms -> no restartIce.
+      peer.connectionState = 'disconnected';
+      peer.onconnectionstatechange?.();
+      vi.advanceTimersByTime(300);
+      peer.connectionState = 'connected';
+      peer.onconnectionstatechange?.();
+      vi.advanceTimersByTime(200);
+      expect(restartIce).toHaveBeenCalledTimes(0);
+
+      // Case 2: control transport disconnected -> no restartIce.
+      connStatus = 'disconnected';
+      peer.connectionState = 'disconnected';
+      peer.onconnectionstatechange?.();
+      vi.advanceTimersByTime(500);
+      expect(restartIce).toHaveBeenCalledTimes(0);
+
+      // Case 3: sustained disconnected with connected control transport -> restartIce at 400ms.
+      connStatus = 'connected';
+      peer.connectionState = 'disconnected';
+      peer.onconnectionstatechange?.();
+      vi.advanceTimersByTime(399);
+      expect(restartIce).toHaveBeenCalledTimes(0);
+      vi.advanceTimersByTime(1);
+      expect(restartIce).toHaveBeenCalledTimes(1);
+
+      // Case 4: dispose before timer fires cancels restartIce.
+      peer.connectionState = 'connected';
+      peer.onconnectionstatechange?.();
+      peer.connectionState = 'disconnected';
+      peer.onconnectionstatechange?.();
+      client.dispose();
+      vi.advanceTimersByTime(500);
+      expect(restartIce).toHaveBeenCalledTimes(1);
+    } finally {
+      client.dispose();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
     }
   });
 });

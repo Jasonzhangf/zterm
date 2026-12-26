@@ -93,15 +93,21 @@ public class AndroidConnectionService extends Service {
     private static final long HEARTBEAT_WAKELOCK_LEASE_MS = 3_500L;
     private static final long FOREGROUND_RESUME_SILENCE_MS = 2_000L;
     private static final long FOREGROUND_RESUME_PROBE_TIMEOUT_MS = 1_000L;
+    static final long VPN_SOFT_PROBE_TIMEOUT_MS = 500L;
     private static final long ROUTE_PROBE_FOREGROUND_INTERVAL_MS = 45_000L;
     private static final long ROUTE_PROBE_BACKGROUND_INTERVAL_MS = 120_000L;
     private static final long STANDBY_REPLY_TIMEOUT_MS = 3_000L;
     private static final int HEARTBEAT_MISSES_BEFORE_RECONNECT = 2;
-    private static final long INITIAL_BACKOFF_MS = 1_000L;
-    private static final long MAX_BACKOFF_MS = 30_000L;
+    static final long INITIAL_BACKOFF_MS = 300L;
+    static final long MAX_BACKOFF_MS = 15_000L;
     /** WakeLock must outlast max backoff + full heartbeat budget + margin. */
-    private static final long NETWORK_RECOVERY_WAKELOCK_TIMEOUT_MS =
+    static final long NETWORK_RECOVERY_WAKELOCK_TIMEOUT_MS =
         MAX_BACKOFF_MS + HEARTBEAT_MISSES_BEFORE_RECONNECT * HEARTBEAT_INTERVAL_MS + 5_000L;
+
+    static long computeBackoffDelayMs(int backoffIndex) {
+        int clampedShift = Math.max(0, Math.min(backoffIndex, 6));
+        return Math.min(INITIAL_BACKOFF_MS * (1L << clampedShift), MAX_BACKOFF_MS);
+    }
     static final int SEND_RETRY_MAX = 3;
     static final long SEND_RETRY_DELAY_MS = 200L;
     static final long PHYSICAL_ERROR_DEBOUNCE_MS = 5_000L;
@@ -175,6 +181,7 @@ public class AndroidConnectionService extends Service {
     private android.net.ConnectivityManager.NetworkCallback networkCallback;
     private android.net.Network activeDefaultNetwork;
     private boolean activeNetworkHasVpn;
+    private volatile String activeNetworkFingerprint = "unknown";
     private long networkGeneration;
     private OkHttpClient httpClient;
     private final Map<String, TargetRuntime> targets = new ConcurrentHashMap<>();
@@ -500,20 +507,56 @@ public class AndroidConnectionService extends Service {
         networkCallback = null;
         activeDefaultNetwork = null;
         activeNetworkHasVpn = false;
+        activeNetworkFingerprint = "unknown";
+    }
+
+    static String computeNetworkFingerprint(@Nullable android.net.NetworkCapabilities capabilities) {
+        if (capabilities == null) {
+            return AndroidRouteDecisionEngine.resolveNetworkFingerprint(
+                false, false, false, false, false);
+        }
+        return AndroidRouteDecisionEngine.resolveNetworkFingerprint(
+            true,
+            capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI),
+            capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR),
+            capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET),
+            capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN));
+    }
+
+    @Nullable
+    private android.net.NetworkCapabilities readNetworkCapabilities(android.net.Network network) {
+        if (connectivityManager == null || network == null) {
+            return null;
+        }
+        try {
+            return connectivityManager.getNetworkCapabilities(network);
+        } catch (RuntimeException error) {
+            return null;
+        }
     }
 
     private void notifyNetworkTopologyChange(String reason) {
         networkGeneration += 1L;
-        if (httpClient != null) httpClient.connectionPool().evictAll();
         acquireWakeLock(NETWORK_RECOVERY_WAKELOCK_TIMEOUT_MS);
-        for (TargetRuntime runtime : targets.values()) runtime.retireForNetworkChange(reason);
+        boolean anyHardRetire = false;
+        for (TargetRuntime runtime : targets.values()) {
+            if (!runtime.handleNetworkTopologyChange(reason)) {
+                anyHardRetire = true;
+            }
+        }
+        if (anyHardRetire && httpClient != null) {
+            httpClient.connectionPool().evictAll();
+        }
     }
 
     private void onDefaultNetworkAvailable(android.net.Network network) {
         postToWorker(() -> {
             if (Objects.equals(activeDefaultNetwork, network)) return;
             activeDefaultNetwork = network;
-            activeNetworkHasVpn = false;
+            android.net.NetworkCapabilities capabilities = readNetworkCapabilities(network);
+            activeNetworkHasVpn = capabilities != null
+                && capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN);
+            activeNetworkFingerprint = computeNetworkFingerprint(capabilities);
             notifyNetworkTopologyChange("default-network-changed");
         });
     }
@@ -523,6 +566,7 @@ public class AndroidConnectionService extends Service {
             if (!Objects.equals(activeDefaultNetwork, network)) return;
             activeDefaultNetwork = null;
             activeNetworkHasVpn = false;
+            activeNetworkFingerprint = "unknown";
             notifyNetworkTopologyChange("default-network-lost");
         });
     }
@@ -531,6 +575,7 @@ public class AndroidConnectionService extends Service {
         android.net.Network network, android.net.NetworkCapabilities capabilities) {
         postToWorker(() -> {
             if (!Objects.equals(activeDefaultNetwork, network)) return;
+            activeNetworkFingerprint = computeNetworkFingerprint(capabilities);
             boolean hasVpn = capabilities != null
                 && capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN);
             if (hasVpn == activeNetworkHasVpn) {
@@ -1093,6 +1138,8 @@ public class AndroidConnectionService extends Service {
         volatile long lastPingIntervalMs = HEARTBEAT_INTERVAL_MS;
         volatile long lastMuxRttMs = -1L;
         private volatile Runnable foregroundResumeProbeTimeoutTask;
+        private volatile Runnable networkTransitionProbeTimeoutTask;
+        private volatile String networkTransitionProbeReason;
         private final Map<String, StandbyMux> standby = new LinkedHashMap<>();
         volatile long transportNetworkGeneration;
         /**
@@ -1190,6 +1237,100 @@ public class AndroidConnectionService extends Service {
             }
         }
 
+        private void cancelNetworkTransitionProbeTimeout() {
+            Runnable task = networkTransitionProbeTimeoutTask;
+            if (task != null) {
+                networkTransitionProbeTimeoutTask = null;
+                networkTransitionProbeReason = null;
+                if (workerHandler != null) {
+                    workerHandler.removeCallbacks(task);
+                }
+            }
+        }
+
+        private void completeNetworkTransitionProbeIfActive(long activityAt) {
+            if (networkTransitionProbeTimeoutTask == null) {
+                return;
+            }
+            cancelNetworkTransitionProbeTimeout();
+            final String expectedGeneration = generation;
+            if (stopped || expectedGeneration == null) {
+                return;
+            }
+            if (committedCandidate != null && committedCandidate.candidate != null) {
+                routeProfileStore.recordSuccess(
+                    target.targetKey,
+                    committedCandidate.path,
+                    committedCandidate.endpoint,
+                    lastMuxRttMs,
+                    networkEpoch,
+                    activityAt,
+                    activeNetworkFingerprint);
+            }
+            if (workerHandler != null && isMuxReady()) {
+                workerHandler.post(() -> runStandbyRouteProbeOnce(expectedGeneration));
+            }
+        }
+
+        boolean handleNetworkTopologyChange(String reason) {
+            if (stopped) {
+                return false;
+            }
+            AndroidConnectionServiceSnapshot.State state = stateMachine == null
+                ? null : stateMachine.readSnapshot().state;
+            boolean hasTransport = socket != null || rtcBackend != null;
+            boolean hasGeneration = generation != null;
+            AndroidRouteDecisionEngine.NetworkTransitionAction action =
+                AndroidRouteDecisionEngine.decideNetworkTransitionAction(
+                    reason, state, hasTransport, hasGeneration);
+            if (action == AndroidRouteDecisionEngine.NetworkTransitionAction.SOFT_PROBE_KEEP_ALIVE) {
+                probeOnNetworkTransition(reason);
+                return true;
+            }
+            retireForNetworkChange(reason);
+            return false;
+        }
+
+        void probeOnNetworkTransition(String reason) {
+            cancelForegroundResumeProbeTimeout();
+            cancelNetworkTransitionProbeTimeout();
+            final String expectedGeneration = generation;
+            final String probeReason = reason == null ? "vpn-overlay-change" : reason;
+            if (stopped || expectedGeneration == null || (socket == null && rtcBackend == null)) {
+                retireForNetworkChange(probeReason);
+                return;
+            }
+            final java.util.concurrent.atomic.AtomicReference<Runnable> taskRef =
+                new java.util.concurrent.atomic.AtomicReference<>();
+            Runnable timeoutTask = () -> {
+                if (networkTransitionProbeTimeoutTask != taskRef.get()) {
+                    return;
+                }
+                networkTransitionProbeTimeoutTask = null;
+                networkTransitionProbeReason = null;
+                if (stopped || !expectedGeneration.equals(generation)
+                    || (socket == null && rtcBackend == null)) {
+                    return;
+                }
+                retireForNetworkChange(probeReason);
+            };
+            taskRef.set(timeoutTask);
+            networkTransitionProbeTimeoutTask = timeoutTask;
+            networkTransitionProbeReason = probeReason;
+            if (workerHandler != null) {
+                workerHandler.postDelayed(timeoutTask, VPN_SOFT_PROBE_TIMEOUT_MS);
+            }
+            acquireWakeLock(HEARTBEAT_WAKELOCK_LEASE_MS);
+            long probeSentAt = System.currentTimeMillis();
+            lastPingAt = probeSentAt;
+            try {
+                send(muxFrame("mux-ping", new JSONObject().put("sentAt", probeSentAt)));
+            } catch (JSONException error) {
+                cancelNetworkTransitionProbeTimeout();
+                retireForNetworkChange(probeReason);
+            }
+        }
+
         void probeOnForegroundResume() {
             if (stopped || stateMachine == null) {
                 return;
@@ -1198,7 +1339,8 @@ public class AndroidConnectionService extends Service {
             publishSnapshot(snapshot);
             long now = System.currentTimeMillis();
             boolean silenceExceeded = (now - lastActivityAt) >= FOREGROUND_RESUME_SILENCE_MS;
-            boolean probePending = foregroundResumeProbeTimeoutTask != null;
+            boolean probePending = foregroundResumeProbeTimeoutTask != null
+                || networkTransitionProbeTimeoutTask != null;
             AndroidRouteDecisionEngine.ForegroundResumeAction action =
                 AndroidRouteDecisionEngine.decideForegroundResumeAction(
                     snapshot.state, backoffPending, silenceExceeded, probePending);
@@ -1321,10 +1463,27 @@ public class AndroidConnectionService extends Service {
             // within the same network epoch and rtc-relay was the last successful path.
             boolean launchedAnyDirect = false;
             boolean launchedRtcDirect = false;
+            long nowMs = System.currentTimeMillis();
+            String currentFingerprint = activeNetworkFingerprint;
             boolean fastPathRelay = AndroidRouteDecisionEngine.shouldFastPathRelay(
-                routeProfileStore, target.targetKey, networkEpoch, System.currentTimeMillis());
+                routeProfileStore, target.targetKey, networkEpoch, nowMs, currentFingerprint);
+            AndroidRouteProfileStore.RouteProfile recalledProfile =
+                routeProfileStore.readProfile(target.targetKey, currentFingerprint);
+            int recalledTier = (recalledProfile != null && !fastPathRelay)
+                ? directTierIndex(recalledProfile.lastGoodPath) : -1;
+            if (recalledTier >= 0
+                && launchDirectTier(recalledTier, candidateTimeouts, candidateSockets, candidateDiagnostics)) {
+                launchedAnyDirect = true;
+                if ("rtc-direct".equals(DIRECT_TIER_ORDER[recalledTier])) {
+                    launchedRtcDirect = true;
+                    fastPathTier = recalledTier;
+                }
+            }
 
             for (int i = 0; i < DIRECT_TIER_ORDER.length; i += 1) {
+                if (i == recalledTier) {
+                    continue;
+                }
                 if ("rtc-direct".equals(DIRECT_TIER_ORDER[i])) {
                     if (fastPathRelay) {
                         continue;
@@ -1493,7 +1652,8 @@ public class AndroidConnectionService extends Service {
             committedCandidate = diagnostic;
             long nowMs = System.currentTimeMillis();
             routeProfileStore.recordSuccess(
-                target.targetKey, candidate.path, endpointFor(candidate), lastMuxRttMs, networkEpoch, nowMs);
+                target.targetKey, candidate.path, endpointFor(candidate), lastMuxRttMs,
+                networkEpoch, nowMs, activeNetworkFingerprint);
             diagnostic.selected = true;
             diagnostic.succeed(nowMs);
             String existingIcePair = candidate.rtc && stateMachine != null
@@ -2186,6 +2346,11 @@ public class AndroidConnectionService extends Service {
         private void routeOptimizationProbeTick(final String expectedGeneration) {
             if (stopped || !expectedGeneration.equals(generation) || !isMuxReady()) return;
             scheduleRouteOptimizationProbe();
+            runStandbyRouteProbeOnce(expectedGeneration);
+        }
+
+        private void runStandbyRouteProbeOnce(final String expectedGeneration) {
+            if (stopped || !expectedGeneration.equals(generation) || !isMuxReady()) return;
             if (httpClient == null || routePolicy.mode != AndroidConnectionServiceRoutePolicy.Mode.AUTO
                 || committedCandidate == null || !nonEmpty(target.daemonHostId)) return;
             Set<String> eligible = new HashSet<>();
@@ -2312,6 +2477,19 @@ public class AndroidConnectionService extends Service {
                 lastMuxRttMs = Math.max(0L, pongNow - pongSentAt);
             }
             lastPingAt = 0L;
+            boolean hadVpnProbe = networkTransitionProbeTimeoutTask != null;
+            completeNetworkTransitionProbeIfActive(pongNow);
+            if (!hadVpnProbe && committedCandidate != null && committedCandidate.candidate != null
+                && lastMuxRttMs >= 0L && !"unknown".equals(activeNetworkFingerprint)) {
+                routeProfileStore.recordSuccess(
+                    target.targetKey,
+                    committedCandidate.path,
+                    committedCandidate.endpoint,
+                    lastMuxRttMs,
+                    networkEpoch,
+                    pongNow,
+                    activeNetworkFingerprint);
+            }
             if (!hasReconnectingTarget()) {
                 releaseWakeLock();
             }
@@ -2482,6 +2660,7 @@ public class AndroidConnectionService extends Service {
             heartbeatMisses = 0;
             cancelForegroundResumeProbeTimeout();
             lastActivityAt = System.currentTimeMillis();
+            completeNetworkTransitionProbeIfActive(lastActivityAt);
             physicalErrorFirstAtMillis = 0L;
             physicalErrorProjected = false;
             stateMachine.dispatch(AndroidConnectionServiceEvent.serverActivity(
@@ -3393,7 +3572,7 @@ public class AndroidConnectionService extends Service {
             }
             backoffPending = true;
             final long scheduledBackoffGen = ++backoffTimerGeneration;
-            long delay = Math.min(INITIAL_BACKOFF_MS * (1L << Math.min(backoffIndex, 5)), MAX_BACKOFF_MS);
+            long delay = computeBackoffDelayMs(backoffIndex);
             backoffIndex += 1;
             nextRetryAt = System.currentTimeMillis() + delay;
             workerHandler.postDelayed(() -> {
@@ -3553,6 +3732,7 @@ public class AndroidConnectionService extends Service {
                 return;
             }
             cancelForegroundResumeProbeTimeout();
+            cancelNetworkTransitionProbeTimeout();
             long nowMillis = System.currentTimeMillis();
             if (physicalErrorFirstAtMillis == 0L) {
                 physicalErrorFirstAtMillis = nowMillis;
@@ -3662,6 +3842,7 @@ public class AndroidConnectionService extends Service {
         private void retireFatalGeneration(String code, String message, boolean auth) {
             if (stopped || generation == null) return;
             cancelForegroundResumeProbeTimeout();
+            cancelNetworkTransitionProbeTimeout();
             stopStandby();
             closeQuietly(socket);
             socket = null;
@@ -3693,6 +3874,7 @@ public class AndroidConnectionService extends Service {
 
         private void resetAttemptState() {
             cancelForegroundResumeProbeTimeout();
+            cancelNetworkTransitionProbeTimeout();
             closeUncommittedCandidates("reset-attempt",
                 committedCandidate == null ? null : committedCandidate.candidateId);
             generation = null;
@@ -3716,6 +3898,7 @@ public class AndroidConnectionService extends Service {
         void close(String reason) {
             stopped = true;
             cancelForegroundResumeProbeTimeout();
+            cancelNetworkTransitionProbeTimeout();
             stopStandby();
             backoffPending = false;
             backoffTimerGeneration += 1;
@@ -3744,6 +3927,7 @@ public class AndroidConnectionService extends Service {
 
         private void closeCurrent(String reason) {
             cancelForegroundResumeProbeTimeout();
+            cancelNetworkTransitionProbeTimeout();
             stopStandby();
             closeUncommittedCandidates(reason, committedCandidate == null ? null : committedCandidate.candidateId);
             WebSocket current = socket;

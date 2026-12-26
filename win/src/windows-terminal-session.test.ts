@@ -443,3 +443,152 @@ describe('windows terminal visible range request gate', () => {
     expect(canRequestWindowsVisibleRange(connectedAfterMirror)).toBe(true);
   });
 });
+
+describe('windows terminal session recovery & fast liveness probes', () => {
+  beforeEach(() => {
+    MockWebSocket.instances = [];
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    vi.stubGlobal('crypto', { randomUUID: () => 'open-request-id' });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  function openAndConnect(socket: MockWebSocket): string {
+    socket.open();
+    const ready = buildTerminalMuxReady({ daemonHostId: 'host-1' });
+    socket.receive(ready);
+    const catalogReq = JSON.parse(socket.sent[1]!);
+    socket.receive(buildTerminalMuxServerTargetMessage({
+      type: 'sessions',
+      payload: {
+        sessions: ['default'],
+        sessionCatalog: [{ name: 'default', backend: 'herdr', stableId: 'pane-1' }],
+      },
+    }, catalogReq.payload.requestId));
+    const open = JSON.parse(socket.sent[2]!);
+    const channelId = open.payload.channelId as string;
+    socket.receive({ type: 'mux-channel-opened', payload: { channelId, sessionName: 'default', stableId: 'pane-1' } });
+    socket.receive(buildTerminalMuxServerChannelMessage(channelId, {
+      type: 'connected',
+      payload: { sessionId: 'session-1' },
+    }));
+    return channelId;
+  }
+
+  it('closes zombie socket and reconnects when heartbeat pong times out at 14s', () => {
+    vi.useFakeTimers();
+    const nowSpy = vi.spyOn(Date, 'now');
+    let now = 1_000;
+    nowSpy.mockImplementation(() => now);
+    const session = createWindowsTerminalSession();
+    try {
+      session.connect({ bridgeHost: '127.0.0.1', bridgePort: 3333, sessionName: 'default' });
+      const first = MockWebSocket.latest();
+      const channelId = openAndConnect(first);
+
+      // Server pong at +7s keeps the connection alive.
+      now += 7_000;
+      first.receive(buildTerminalMuxServerChannelMessage(channelId, { type: 'pong' }));
+      vi.advanceTimersByTime(8_000);
+      expect(first.closed).toBe(false);
+
+      // Silence past 14s closes the zombie socket and immediately reconnects.
+      now += 14_001;
+      vi.advanceTimersByTime(8_000);
+      expect(first.closed).toBe(true);
+      expect(MockWebSocket.instances).toHaveLength(2);
+    } finally {
+      session.dispose();
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('retries persistently after initial connect at capped 10s backoff until manual disconnect', () => {
+    vi.useFakeTimers();
+    const session = createWindowsTerminalSession();
+    try {
+      session.connect({ bridgeHost: '127.0.0.1', bridgePort: 3333, sessionName: 'default' });
+      let socket = MockWebSocket.latest();
+      openAndConnect(socket);
+
+      // Retry well past legacy 5-attempt cap; backoff caps at 10_000ms.
+      for (let i = 0; i < 8; i += 1) {
+        const before = MockWebSocket.instances.length;
+        socket.close();
+        vi.advanceTimersByTime(10_000);
+        expect(MockWebSocket.instances).toHaveLength(before + 1);
+        socket = MockWebSocket.latest();
+      }
+
+      const beforeDisconnect = MockWebSocket.instances.length;
+      session.disconnect();
+      vi.advanceTimersByTime(60_000);
+      expect(MockWebSocket.instances).toHaveLength(beforeDisconnect);
+      expect(session.getSnapshot().status).toBe('idle');
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it('wakes backoff on online, runs 1200ms visibilitychange probe, and cleans up listeners on dispose', () => {
+    vi.useFakeTimers();
+    const nowSpy = vi.spyOn(Date, 'now');
+    let now = 10_000;
+    nowSpy.mockImplementation(() => now);
+    const windowTarget = new EventTarget();
+    const docTarget = new EventTarget();
+    const removeWindowSpy = vi.spyOn(windowTarget, 'removeEventListener');
+    const removeDocSpy = vi.spyOn(docTarget, 'removeEventListener');
+    Object.defineProperty(docTarget, 'visibilityState', { configurable: true, get: () => 'visible' });
+    vi.stubGlobal('window', windowTarget);
+    vi.stubGlobal('document', docTarget);
+
+    const session = createWindowsTerminalSession();
+    try {
+      session.connect({ bridgeHost: '127.0.0.1', bridgePort: 3333, sessionName: 'default' });
+      const first = MockWebSocket.latest();
+      const channelId = openAndConnect(first);
+
+      // Case 1: visibilitychange after >=2s silence sends mux-ping; mux-pong cancels zombie reconnect.
+      first.sent = [];
+      now += 2_500;
+      docTarget.dispatchEvent(new Event('visibilitychange'));
+      expect(first.sent.some((raw) => raw.includes('"type":"mux-ping"'))).toBe(true);
+      now += 200;
+      first.receive({ type: 'mux-pong', payload: { sentAt: now - 200, receivedAt: now } });
+      vi.advanceTimersByTime(1_200);
+      expect(first.closed).toBe(false);
+      expect(MockWebSocket.instances).toHaveLength(1);
+
+      // Case 2: online after >=2s silence with no pong reconnects at 1200ms.
+      first.sent = [];
+      now += 2_500;
+      windowTarget.dispatchEvent(new Event('online'));
+      expect(first.sent.some((raw) => raw.includes('"type":"mux-ping"'))).toBe(true);
+      vi.advanceTimersByTime(1_199);
+      expect(first.closed).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(first.closed).toBe(true);
+      expect(MockWebSocket.instances).toHaveLength(2);
+
+      // Case 3: online wakes backoff immediately.
+      const second = MockWebSocket.latest();
+      second.close();
+      expect(MockWebSocket.instances).toHaveLength(2);
+      windowTarget.dispatchEvent(new Event('online'));
+      expect(MockWebSocket.instances).toHaveLength(3);
+
+      session.dispose();
+      expect(removeWindowSpy).toHaveBeenCalledWith('online', expect.any(Function));
+      expect(removeDocSpy).toHaveBeenCalledWith('visibilitychange', expect.any(Function));
+      windowTarget.dispatchEvent(new Event('online'));
+      expect(MockWebSocket.instances).toHaveLength(3);
+    } finally {
+      session.dispose();
+      nowSpy.mockRestore();
+    }
+  });
+});

@@ -511,6 +511,7 @@ if ((!streamId || !activeTarget)) return undefined;
   private pendingFocusId: string | null = null;
   private offerWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
   private connectingWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+  private iceRestartTimer: ReturnType<typeof setTimeout> | null = null;
   private userStopped = false;
   private connectionHistory: MacConnectionHistoryEntry[] = [];
   private lastLoggedPathKey: string | null = null;
@@ -661,6 +662,12 @@ this.setSnapshot({
   private mapRoutePolicyToFsm(policy: MacRemoteWindowRoutePolicy): NetworkRouteUserPolicy {
     return MAC_ROUTE_POLICY_TO_FSM_TABLE[policy] ?? 'auto';
   }
+  private clearIceRestartTimer() {
+    if (this.iceRestartTimer !== null) {
+      clearTimeout(this.iceRestartTimer);
+      this.iceRestartTimer = null;
+    }
+  }
   private clearWatchdogTimers() {
     if ((this.offerWatchdogTimer !== null)) { clearTimeout(this.offerWatchdogTimer); this.offerWatchdogTimer = null; }
     if ((this.connectingWatchdogTimer !== null)) { clearTimeout(this.connectingWatchdogTimer); this.connectingWatchdogTimer = null; }
@@ -668,6 +675,7 @@ this.setSnapshot({
   }
   private clearRecoveryTimers() {
     this.clearWatchdogTimers();
+    this.clearIceRestartTimer();
     if ((this.retryTimer !== null)) { clearTimeout(this.retryTimer); this.retryTimer = null; }
     if ((this.controlReconnectPollTimer !== null)) { clearTimeout(this.controlReconnectPollTimer); this.controlReconnectPollTimer = null; }
     this.stopHeartbeatLoop();
@@ -809,6 +817,7 @@ if ((direct && direct.trim())) return direct.trim();
   }
 
   private closePeerTransport() {
+    this.clearIceRestartTimer();
     this.iceTrickle?.clear();
     this.lastAudioStats = null;
     this.iceTrickle = null;
@@ -2370,10 +2379,41 @@ if (((!isActivePeer && !isStandbyPeer) || this.snapshot.streamId !== streamId)) 
 }
 };
           pc.oniceconnectionstatechange = () => {
-            if ((isCurrentPeer(pc))) { peerLifecycle.observe('ice'); }
+            if (!isCurrentPeer(pc)) return;
+            const iceState = pc.iceConnectionState;
+            if (iceState === 'connected' || iceState === 'completed' || iceState === 'failed' || iceState === 'closed') {
+              this.clearIceRestartTimer();
+            }
+            peerLifecycle.observe('ice');
           };
           pc.onconnectionstatechange = () => {
-            if ((isCurrentPeer(pc))) { peerLifecycle.observe('connection'); }
+            if (!isCurrentPeer(pc)) return;
+            const connState = pc.connectionState;
+            if (connState === 'disconnected') {
+              const transportStatus = this.transport.getState?.().connection?.status;
+              const controlConnected = !transportStatus || transportStatus === 'connected';
+              if (!this.userStopped && controlConnected && this.iceRestartTimer === null) {
+                this.iceRestartTimer = setTimeout(() => {
+                  this.iceRestartTimer = null;
+                  if (!isCurrentPeer(pc) || this.userStopped || pc.connectionState !== 'disconnected') return;
+                  const latestStatus = this.transport.getState?.().connection?.status;
+                  if (latestStatus && latestStatus !== 'connected') return;
+                  // Note: remote-window media signaling in daemon-lite/media-rs is strictly
+                  // host-offers (remote-window-stream-offer-v2) / client-answers
+                  // (remote-window-stream-answer-v2), so we trigger local in-place
+                  // restartIce() without emitting an unsupported client-side offer frame.
+                  this.recordHistory('mode', 'ICE 短暂断开，尝试原地 restartIce 恢复');
+                  try {
+                    pc.restartIce?.();
+                  } catch (err) {
+                    console.warn('[MacRemoteWindowClient] restartIce failed:', err);
+                  }
+                }, 400);
+              }
+            } else {
+              this.clearIceRestartTimer();
+            }
+            peerLifecycle.observe('connection');
           };
           const answer = await negotiateRemoteWindowReceiverOffer(pc, offer, {
             preferredCodec: this.snapshot.preferredCodec ?? 'auto',

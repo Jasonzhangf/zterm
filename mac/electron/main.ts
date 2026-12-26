@@ -422,6 +422,14 @@ if ((screenshotHelperOnlyMode)) return;
 }
 }
 
+function broadcastSystemWake(reason: 'resume' | 'unlock-screen'): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) {
+      win.webContents.send('zterm:system-wake', { reason });
+    }
+  }
+}
+
 const capturedShortcutWebContents = new Set<number>();
 const interceptedDownCodes = new Map<number, Set<string>>();
 let hotkeyTapChild: ChildProcess | null = null;
@@ -2077,8 +2085,14 @@ app.whenReady().then(async () => {
   captureCurrentClipboardEntry();
   clipboardPollTimer = setInterval(captureCurrentClipboardEntry, 1500);
 
-  powerMonitor.on('resume', () => restartHotkeyTapAfterWake());
-  powerMonitor.on('unlock-screen', () => restartHotkeyTapAfterWake());
+  powerMonitor.on('resume', () => {
+    restartHotkeyTapAfterWake();
+    broadcastSystemWake('resume');
+  });
+  powerMonitor.on('unlock-screen', () => {
+    restartHotkeyTapAfterWake();
+    broadcastSystemWake('unlock-screen');
+  });
 
     if ((!screenshotHelperOnlyMode)) {
   writeMacInputDiag({ src: 'app-ready', action: 'ax-enabled' });

@@ -145,14 +145,30 @@ public final class AndroidShellWorkerMain {
         }
     }
 
+    static void writeH264FrameHeader(byte[] dst, int offset, byte flags, int payloadLength, long ptsUs) {
+        int clampedLen = Math.max(0, payloadLength);
+        dst[offset] = H264_FRAME_MAGIC;
+        dst[offset + 1] = flags;
+        dst[offset + 2] = 0;
+        dst[offset + 3] = 0;
+        dst[offset + 4] = (byte) ((clampedLen >>> 24) & 0xFF);
+        dst[offset + 5] = (byte) ((clampedLen >>> 16) & 0xFF);
+        dst[offset + 6] = (byte) ((clampedLen >>> 8) & 0xFF);
+        dst[offset + 7] = (byte) (clampedLen & 0xFF);
+        dst[offset + 8] = (byte) ((ptsUs >>> 56) & 0xFF);
+        dst[offset + 9] = (byte) ((ptsUs >>> 48) & 0xFF);
+        dst[offset + 10] = (byte) ((ptsUs >>> 40) & 0xFF);
+        dst[offset + 11] = (byte) ((ptsUs >>> 32) & 0xFF);
+        dst[offset + 12] = (byte) ((ptsUs >>> 24) & 0xFF);
+        dst[offset + 13] = (byte) ((ptsUs >>> 16) & 0xFF);
+        dst[offset + 14] = (byte) ((ptsUs >>> 8) & 0xFF);
+        dst[offset + 15] = (byte) (ptsUs & 0xFF);
+    }
+
     static byte[] encodeH264FrameHeader(byte flags, int payloadLength, long ptsUs) {
-        ByteBuffer buf = ByteBuffer.allocate(H264_HEADER_BYTES);
-        buf.put(H264_FRAME_MAGIC);
-        buf.put(flags);
-        buf.putShort((short) 0);
-        buf.putInt(Math.max(0, payloadLength));
-        buf.putLong(ptsUs);
-        return buf.array();
+        byte[] buf = new byte[H264_HEADER_BYTES];
+        writeH264FrameHeader(buf, 0, flags, payloadLength, ptsUs);
+        return buf;
     }
 
     static H264FrameHeader parseH264FrameHeader(byte[] header) {
@@ -643,12 +659,15 @@ public final class AndroidShellWorkerMain {
                     return;
                 }
                 JSONObject response;
+                boolean noReply = req.optBoolean("noReply", false);
                 try {
                     response = handler.handle(req);
                 } catch (Throwable error) {
                     response = new JSONObject().put("ok", false).put("error", String.valueOf(error.getMessage()));
                 }
-                writer.println(response.toString());
+                if (!noReply) {
+                    writer.println(response.toString());
+                }
                 if (response.optBoolean("shuttingDown", false)) {
                     stop();
                     break;
@@ -665,6 +684,8 @@ public final class AndroidShellWorkerMain {
         int height = Math.max(160, Math.min(2640, reqH & ~15));
         int fps = Math.max(15, Math.min(60, req.optInt("fps", 60)));
         int bitrateBps = Math.max(500_000, Math.min(10_000_000, req.optInt("bitrateBps", 3_000_000)));
+        String requestedCodec = req.optString("codec", "H264").trim().toUpperCase(Locale.ROOT);
+        String actualCodec = "HEVC".equals(requestedCodec) ? "HEVC" : "H264";
 
         ActiveH264Stream prev = activeH264Stream.getAndSet(null);
         if (prev != null) {
@@ -682,7 +703,17 @@ public final class AndroidShellWorkerMain {
             socket.setSoTimeout(0);
             socket.setTcpNoDelay(true);
             socket.setSendBufferSize(262_144);
-            codec = configureAvcEncoder(width, height, fps, bitrateBps);
+            if ("HEVC".equals(actualCodec)) {
+                try {
+                    codec = configureHevcEncoder(width, height, fps, bitrateBps);
+                } catch (Throwable hevcErr) {
+                    System.err.println("AndroidShellWorkerMain HEVC unavailable, falling back to H264: " + hevcErr.getMessage());
+                    actualCodec = "H264";
+                    codec = configureAvcEncoder(width, height, fps, bitrateBps);
+                }
+            } else {
+                codec = configureAvcEncoder(width, height, fps, bitrateBps);
+            }
             inputSurface = codec.createInputSurface();
             mirrorDisplay = createMirrorDisplay("zterm-screen", width, height, inputSurface);
             if (mirrorDisplay == null) {
@@ -700,11 +731,11 @@ public final class AndroidShellWorkerMain {
                 .put("height", height)
                 .put("fps", fps)
                 .put("bitrateBps", bitrateBps)
-                .put("codec", "H264");
+                .put("codec", actualCodec);
             writer.println(ack.toString());
             writer.flush();
 
-            DataOutputStream dataOut = new DataOutputStream(rawOut);
+            byte[] frameBuf = new byte[H264_HEADER_BYTES + 256 * 1024];
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             while (running.get() && !stream.stopRequested.get() && !socket.isClosed()) {
                 int outIndex = codec.dequeueOutputBuffer(info, 25_000L);
@@ -719,14 +750,16 @@ public final class AndroidShellWorkerMain {
                             if ((info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0) {
                                 flags |= H264_FLAG_KEYFRAME;
                             }
-                            byte[] payload = new byte[info.size];
+                            int totalBytes = H264_HEADER_BYTES + info.size;
+                            if (totalBytes > frameBuf.length) {
+                                frameBuf = new byte[Math.max(totalBytes, frameBuf.length * 2)];
+                            }
+                            writeH264FrameHeader(frameBuf, 0, flags, info.size, info.presentationTimeUs);
                             outBuf.position(info.offset);
                             outBuf.limit(info.offset + info.size);
-                            outBuf.get(payload);
-                            byte[] header = encodeH264FrameHeader(flags, payload.length, info.presentationTimeUs);
-                            dataOut.write(header);
-                            dataOut.write(payload);
-                            dataOut.flush();
+                            outBuf.get(frameBuf, H264_HEADER_BYTES, info.size);
+                            rawOut.write(frameBuf, 0, totalBytes);
+                            rawOut.flush();
                         }
                     } finally {
                         codec.releaseOutputBuffer(outIndex, false);
@@ -753,16 +786,33 @@ public final class AndroidShellWorkerMain {
     static String describeAvcEncoderTier(int tier) {
         switch (tier) {
             case 1:
-                return "Baseline/L4.2/CBR/low-latency";
+                return "High/L4.2/CBR_FD/low-latency";
             case 2:
-                return "Baseline/L4.1/CBR/low-latency";
-            case 3:
                 return "Main/L4.1/CBR/low-latency";
+            case 3:
+                return "Baseline/L4.1/CBR/low-latency";
             case 4:
                 return "Baseline/CBR";
             default:
                 return "default/bare";
         }
+    }
+
+    static int resolvePreferredCbrBitrateMode(int sdkInt) {
+        if (sdkInt >= 31) {
+            return MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR_FD;
+        }
+        return MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR;
+    }
+
+    static int resolveAvcOperatingRate(int fps, int tier) {
+        if (tier == 1) {
+            return Short.MAX_VALUE;
+        }
+        if (tier == 2) {
+            return Math.max(fps, fps * 4);
+        }
+        return fps;
     }
 
     private static MediaCodec configureAvcEncoder(int width, int height, int fps, int bitrateBps) throws IOException {
@@ -797,6 +847,36 @@ public final class AndroidShellWorkerMain {
         throw new IOException("avc_encoder_configure_failed", lastErr);
     }
 
+    private static MediaCodec configureHevcEncoder(int width, int height, int fps, int bitrateBps) throws IOException {
+        int[] tiers = new int[]{1, 2, 3};
+        Throwable lastErr = null;
+        for (int tier : tiers) {
+            MediaCodec codec = MediaCodec.createEncoderByType("video/hevc");
+            MediaFormat format = buildHevcFormat(width, height, fps, bitrateBps, tier);
+            try {
+                codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                System.err.println(
+                    "AndroidShellWorkerMain HEVC encoder configured tier=" + tier
+                        + " " + width + "x" + height + "@" + fps + "fps bitrate=" + bitrateBps
+                );
+                return codec;
+            } catch (Throwable err) {
+                lastErr = err;
+                System.err.println(
+                    "AndroidShellWorkerMain HEVC encoder tier=" + tier + " failed: " + err.getMessage()
+                );
+                try {
+                    codec.release();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        if (lastErr instanceof IOException) {
+            throw (IOException) lastErr;
+        }
+        throw new IOException("hevc_encoder_configure_failed", lastErr);
+    }
+
     static MediaFormat buildAvcFormat(
         int width,
         int height,
@@ -810,28 +890,60 @@ public final class AndroidShellWorkerMain {
         format.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
         format.setFloat("max-fps-to-encoder", (float) fps);
         format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 15);
-        format.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L);
+        format.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 500_000L);
         format.setInteger(MediaFormat.KEY_PRIORITY, 0);
         format.setInteger("max-bframes", 0);
         if (tier <= 3) {
             format.setInteger("latency", 1);
-            format.setInteger("operating-rate", fps);
+            format.setInteger("operating-rate", resolveAvcOperatingRate(fps, tier));
             format.setInteger("prepend-sps-pps-to-idr-frames", 1);
         }
         if (tier == 1) {
-            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
+            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
             format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel42);
-            format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
+            format.setInteger(MediaFormat.KEY_BITRATE_MODE, resolvePreferredCbrBitrateMode(android.os.Build.VERSION.SDK_INT));
         } else if (tier == 2) {
-            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
+            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileMain);
             format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel41);
             format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
         } else if (tier == 3) {
-            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileMain);
+            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
             format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel41);
             format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
         } else if (tier == 4) {
             format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
+            format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
+        }
+        return format;
+    }
+
+    static MediaFormat buildHevcFormat(
+        int width,
+        int height,
+        int fps,
+        int bitrateBps,
+        int tier
+    ) {
+        MediaFormat format = MediaFormat.createVideoFormat("video/hevc", width, height);
+        format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+        format.setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps);
+        format.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
+        format.setFloat("max-fps-to-encoder", (float) fps);
+        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 15);
+        format.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 500_000L);
+        format.setInteger(MediaFormat.KEY_PRIORITY, 0);
+        format.setInteger("max-bframes", 0);
+        if (tier <= 2) {
+            format.setInteger("latency", 1);
+            format.setInteger("operating-rate", tier == 1 ? Short.MAX_VALUE : Math.max(fps, fps * 4));
+            format.setInteger("prepend-sps-pps-to-idr-frames", 1);
+        }
+        if (tier == 1) {
+            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain);
+            format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.HEVCMainTierLevel41);
+            format.setInteger(MediaFormat.KEY_BITRATE_MODE, resolvePreferredCbrBitrateMode(android.os.Build.VERSION.SDK_INT));
+        } else if (tier == 2) {
+            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain);
             format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
         }
         return format;
@@ -1161,9 +1273,13 @@ public final class AndroidShellWorkerMain {
             if (text.isEmpty()) {
                 return new JSONObject().put("ok", true);
             }
-            boolean ok = isSimplePrintableAscii(text)
-                ? execExitZero("input", "text", text.replace(" ", "%s"))
-                : injectUnicodeTextViaClipboard(text);
+            boolean ok = false;
+            if (isSimplePrintableAscii(text)) {
+                ok = injectAsciiTextViaKeyMap(text);
+                if (!ok) {
+                    ok = execExitZero("input", "text", text.replace(" ", "%s"));
+                }
+            }
             if (!ok) {
                 ok = injectUnicodeTextViaClipboard(text);
             }
@@ -1188,6 +1304,27 @@ public final class AndroidShellWorkerMain {
             }
         }
         return true;
+    }
+
+    private static boolean injectAsciiTextViaKeyMap(String text) {
+        try {
+            KeyCharacterMap kcm = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD);
+            if (kcm == null) {
+                return false;
+            }
+            KeyEvent[] events = kcm.getEvents(text.toCharArray());
+            if (events == null || events.length == 0) {
+                return false;
+            }
+            for (KeyEvent event : events) {
+                if (!injectInputEvent(event)) {
+                    return false;
+                }
+            }
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private boolean injectUnicodeTextViaClipboard(String text) {
@@ -1397,7 +1534,8 @@ public final class AndroidShellWorkerMain {
         AudioRecord record = null;
         int captureRate = 48_000;
         int channelConfig = AudioFormat.CHANNEL_IN_STEREO;
-        int outSampleRate = 24_000;
+        int outSampleRate = 48_000;
+        int outChannels = 2;
         try {
             socket.setSoTimeout(0);
             socket.setTcpNoDelay(true);
@@ -1419,6 +1557,7 @@ public final class AndroidShellWorkerMain {
                 captureRate = 16_000;
                 channelConfig = AudioFormat.CHANNEL_IN_MONO;
                 outSampleRate = 16_000;
+                outChannels = 1;
                 minBuf = Math.max(4096, AudioRecord.getMinBufferSize(captureRate, channelConfig, AudioFormat.ENCODING_PCM_16BIT));
                 record = new AudioRecord(
                     MediaRecorder.AudioSource.REMOTE_SUBMIX,
@@ -1442,26 +1581,21 @@ public final class AndroidShellWorkerMain {
                 .put("ok", true)
                 .put("streaming", true)
                 .put("sampleRate", outSampleRate)
-                .put("channels", 1)
+                .put("channels", outChannels)
                 .put("source", "remote_submix");
             writer.println(ack.toString());
             writer.flush();
-            System.err.println("AndroidShellWorkerMain audio stream started capture=" + captureRate + "Hz out=" + outSampleRate + "Hz muteHost=" + muteHost);
+            System.err.println("AndroidShellWorkerMain audio stream started capture=" + captureRate + "Hz out=" + outSampleRate + "Hz ch=" + outChannels + " muteHost=" + muteHost);
 
             DataOutputStream dataOut = new DataOutputStream(rawOut);
-            int readSize = captureRate == 48_000 ? 3840 : 640; // 20ms chunk
+            int readSize = captureRate == 48_000 ? 1920 : 320; // 10ms chunk
             byte[] buf = new byte[readSize];
             while (running.get() && !stream.stopRequested.get() && !socket.isClosed()) {
                 int n = record.read(buf, 0, buf.length);
                 if (n > 0) {
-                    byte[] pcm = captureRate == 48_000
-                        ? downsampleStereo48kToMono24k(buf, n)
-                        : (n == buf.length ? buf : Arrays.copyOf(buf, n));
-                    if (pcm.length > 0) {
-                        dataOut.writeInt(pcm.length);
-                        dataOut.write(pcm);
-                        dataOut.flush();
-                    }
+                    dataOut.writeInt(n);
+                    dataOut.write(buf, 0, n);
+                    dataOut.flush();
                 } else if (n < 0) {
                     throw new IOException("audio_record_read_error_" + n);
                 }

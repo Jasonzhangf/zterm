@@ -182,14 +182,15 @@ public class AndroidMediaHostEngineProtocolTest {
     }
 
     @Test
-    public void describeAvcEncoderTier_followsBaselineMainCbrZeroVbrLadder() {
-        assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(1).contains("Baseline"));
+    public void describeAvcEncoderTier_followsHighMainBaselineCbrZeroVbrLadder() {
+        assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(1).contains("High"));
         assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(1).contains("L4.2"));
         assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(1).contains("CBR"));
-        assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(2).contains("Baseline"));
+        assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(2).contains("Main"));
         assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(2).contains("L4.1"));
         assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(2).contains("CBR"));
-        assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(3).contains("Main"));
+        assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(3).contains("Baseline"));
+        assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(3).contains("L4.1"));
         assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(3).contains("CBR"));
         assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(4).contains("Baseline"));
         assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(4).contains("CBR"));
@@ -197,5 +198,76 @@ public class AndroidMediaHostEngineProtocolTest {
         for (int tier = 1; tier <= 5; tier++) {
             assertFalse(AndroidShellWorkerMain.describeAvcEncoderTier(tier).contains("VBR"));
         }
+        assertEquals(Short.MAX_VALUE, AndroidShellWorkerMain.resolveAvcOperatingRate(60, 1));
+        assertEquals(240, AndroidShellWorkerMain.resolveAvcOperatingRate(60, 2));
+        assertEquals(60, AndroidShellWorkerMain.resolveAvcOperatingRate(60, 3));
+        assertEquals(
+            android.media.MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR_FD,
+            AndroidShellWorkerMain.resolvePreferredCbrBitrateMode(31)
+        );
+        assertEquals(
+            android.media.MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR,
+            AndroidShellWorkerMain.resolvePreferredCbrBitrateMode(30)
+        );
+    }
+
+    @Test
+    public void ptsAnchor_tracksMonotonicHardwareCadenceAndReanchorsSafely() {
+        AndroidMediaHostEngine.PtsAnchor anchor = new AndroidMediaHostEngine.PtsAnchor();
+        long t0 = anchor.resolveCaptureTimeNs(1_000_000L, 1L, 50_000_000_000L);
+        assertEquals(50_000_000_000L, t0);
+
+        // Normal 16.667ms hardware frame step
+        long t1 = anchor.resolveCaptureTimeNs(1_016_667L, 1L, 50_099_000_000L);
+        assertEquals(50_016_667_000L, t1);
+
+        // Backwards PTS jump re-anchors to current wall/mono time
+        long t2 = anchor.resolveCaptureTimeNs(500_000L, 1L, 51_000_000_000L);
+        assertEquals(51_000_000_000L, t2);
+
+        // >10s forward jump re-anchors safely
+        long t3 = anchor.resolveCaptureTimeNs(12_000_000L, 1L, 62_000_000_000L);
+        assertEquals(62_000_000_000L, t3);
+
+        // Generation bump re-anchors
+        long t4 = anchor.resolveCaptureTimeNs(12_016_667L, 2L, 70_000_000_000L);
+        assertEquals(70_000_000_000L, t4);
+
+        // Negative PTS falls back to nowNs
+        assertEquals(71_000_000_000L, anchor.resolveCaptureTimeNs(-1L, 2L, 71_000_000_000L));
+    }
+
+    @Test
+    public void cachedIdrFrame_matchesOnlySameDimensionsAndGeneration() {
+        byte[] idr = new byte[]{0, 0, 0, 1, 0x67, 0x42, 0, 0, 0, 1, 0x65, (byte) 0x88};
+        AndroidMediaHostEngine.CachedIdrFrame cached =
+            new AndroidMediaHostEngine.CachedIdrFrame(idr, 864, 1872, 7L);
+        assertTrue(cached.matches(864, 1872, 7L));
+        assertFalse(cached.matches(720, 1552, 7L));
+        assertFalse(cached.matches(864, 1920, 7L));
+        assertFalse(cached.matches(864, 1872, 8L));
+        assertFalse(new AndroidMediaHostEngine.CachedIdrFrame(new byte[0], 864, 1872, 7L).matches(864, 1872, 7L));
+    }
+
+    @Test
+    public void shouldWakeForInputEvent_skipsPointerMoveButKeepsInteractiveTriggers() {
+        assertFalse(AndroidMediaHostEngine.shouldWakeForInputEvent("pointer", "move", ""));
+        assertFalse(AndroidMediaHostEngine.shouldWakeForInputEvent("scroll", "update", ""));
+        assertFalse(AndroidMediaHostEngine.shouldWakeForInputEvent("scroll", "end", ""));
+        assertTrue(AndroidMediaHostEngine.shouldWakeForInputEvent("click", "", ""));
+        assertTrue(AndroidMediaHostEngine.shouldWakeForInputEvent("pointer", "down", ""));
+        assertTrue(AndroidMediaHostEngine.shouldWakeForInputEvent("gesture", "", ""));
+        assertTrue(AndroidMediaHostEngine.shouldWakeForInputEvent("scroll", "start", ""));
+        assertTrue(AndroidMediaHostEngine.shouldWakeForInputEvent("android-action", "", "wake"));
+    }
+
+    @Test
+    public void buildHevcFormat_declaresExpectedMethodAndMainProfileKeys() throws Exception {
+        java.nio.file.Path source = java.nio.file.Paths.get("src/main/java/com/zterm/android/AndroidShellWorkerMain.java");
+        String content = new String(java.nio.file.Files.readAllBytes(source), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(content.contains("static MediaFormat buildHevcFormat("));
+        assertTrue(content.contains("\"video/hevc\""));
+        assertTrue(content.contains("HEVCProfileMain"));
+        assertTrue(content.contains("500_000L"));
     }
 }
