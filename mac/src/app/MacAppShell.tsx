@@ -12,6 +12,7 @@ import {
   extractCanonicalAppName,
   fetchHostRemoteWindowSharedGroup,
   formatBridgeEndpoint,
+  formatDirectDaemonHttpOrigin,
   isLoopbackHost,
   isTailscaleEndpointHost,
   parseEndpointHost,
@@ -3030,6 +3031,8 @@ if ((fileBrowserOpen && activeRuntime)) return (
             <FileTransferSheet
               open
               remoteCwd=""
+              httpBaseUrl={formatDirectDaemonHttpOrigin(activeTarget?.bridgeHost, activeTarget?.bridgePort)}
+              httpToken={activeTarget?.authToken?.trim() || bridgeSettings.targetAuthToken?.trim() || undefined}
               onClose={() => setFileBrowserOpen(false)}
               sendJson={(msg) => activeRuntime.sendRawJson(msg)}
               onFileTransferMessage={(handler) => activeRuntime.onServerMessage?.((msg) => handler(msg)) ?? activeRuntime.onFileTransferMessage(handler)}

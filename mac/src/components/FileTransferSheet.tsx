@@ -9,6 +9,8 @@ import {
   reassembleDownloadBase64,
   resolveParentDirectoryPath,
   sliceBase64UploadChunks,
+  streamFileDownloadOverHttp,
+  streamFileUploadOverHttp,
   truncateTransferName as truncateName,
   type FileDownloadChunkPayload,
   type FileDownloadCompletePayload,
@@ -149,6 +151,28 @@ interface FileTransferSheetProps {
   sendJson: (msg: unknown) => void;
   onFileTransferMessage?: (handler: (msg: unknown) => void) => () => void;
   onSendPathToAgent?: (fullPath: string) => void;
+  httpBaseUrl?: string;
+  httpToken?: string;
+}
+
+interface HttpDownloadState {
+  streamId: string;
+  receivedBytes: number;
+  paused: boolean;
+  controller: AbortController | null;
+}
+
+interface HttpUploadState {
+  uploadedBytes: number;
+  paused: boolean;
+  controller: AbortController | null;
+}
+
+const HTTP_PROGRESS_CHUNK_BYTES = 16_384;
+
+function transferProgressChunks(transferredBytes: number, totalBytes: number): number {
+  const totalChunks = Math.max(1, Math.ceil(totalBytes / HTTP_PROGRESS_CHUNK_BYTES));
+  return Math.max(0, Math.min(totalChunks, Math.ceil(transferredBytes / HTTP_PROGRESS_CHUNK_BYTES)));
 }
 
 interface LocalFileEntry {
@@ -158,14 +182,21 @@ interface LocalFileEntry {
   modified: number;
 }
 
-function getMacFs() {
-  return (window as unknown as { ztermMac?: { fileSystem?: {
-    readdir: (dirPath: string) => Promise<{ ok: boolean; path?: string; entries: LocalFileEntry[]; error?: string }>;
-    saveFile: (dirPath: string, fileName: string, dataBase64: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
-    readFile: (filePath: string) => Promise<{ ok: boolean; dataBase64: string; size: number; error?: string }>;
-    mkdir: (dirPath: string) => Promise<{ ok: boolean; error?: string }>;
-    getDownloadDir: () => Promise<string>;
-  } } }).ztermMac?.fileSystem;
+interface MacFsBridge {
+  readdir: (dirPath: string) => Promise<{ ok: boolean; path?: string; entries: LocalFileEntry[]; error?: string }>;
+  saveFile: (dirPath: string, fileName: string, dataBase64: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
+  readFile: (filePath: string) => Promise<{ ok: boolean; dataBase64: string; size: number; error?: string }>;
+  mkdir: (dirPath: string) => Promise<{ ok: boolean; error?: string }>;
+  getDownloadDir: () => Promise<string>;
+  readFileChunk?: (filePath: string, offset: number, length: number) => Promise<{ ok: boolean; data: ArrayBuffer; bytesRead: number; eof: boolean; error?: string }>;
+  openWriteFile?: (dirPath: string, fileName: string, options?: { append?: boolean }) => Promise<{ ok: boolean; streamId?: string; path?: string; error?: string }>;
+  appendWriteFile?: (streamId: string, data: ArrayBuffer | Uint8Array) => Promise<{ ok: boolean; bytesWritten?: number; size?: number; error?: string }>;
+  closeWriteFile?: (streamId: string) => Promise<{ ok: boolean; path?: string; size?: number; error?: string }>;
+  abortWriteFile?: (streamId: string) => Promise<{ ok: boolean; error?: string }>;
+}
+
+function getMacFs(): MacFsBridge | undefined {
+  return (window as unknown as { ztermMac?: { fileSystem?: MacFsBridge } }).ztermMac?.fileSystem;
 }
 
 export function FileTransferSheet({
@@ -175,6 +206,8 @@ export function FileTransferSheet({
   sendJson,
   onFileTransferMessage,
   onSendPathToAgent,
+  httpBaseUrl,
+  httpToken,
 }: FileTransferSheetProps) {
 const sendJsonRef = useRef(sendJson);
 useEffect(() => { sendJsonRef.current = sendJson; }, [sendJson]);
@@ -197,6 +230,12 @@ const [download] = useState(createFileDownloadRuntime);
 const activeListRequestRef = useRef<string | null>(null);
 const uploadChunksByIdRef = useRef<Map<string, string[]>>(new Map());
 const pausedIdsRef = useRef<Set<string>>(new Set());
+const httpDownloadStatesRef = useRef<Map<string, HttpDownloadState>>(new Map());
+const httpUploadStatesRef = useRef<Map<string, HttpUploadState>>(new Map());
+const httpBaseUrlRef = useRef(httpBaseUrl?.trim() || '');
+const httpTokenRef = useRef(httpToken?.trim() || undefined);
+useEffect(() => { httpBaseUrlRef.current = httpBaseUrl?.trim() || ''; }, [httpBaseUrl]);
+useEffect(() => { httpTokenRef.current = httpToken?.trim() || undefined; }, [httpToken]);
 const showToast = useCallback((msg: string) => {
     setNotice(msg);
     window.setTimeout(() => setNotice(''), 2400);
@@ -354,8 +393,190 @@ for (let i = startChunkIndex; i < chunks.length; i += 1) {
 sendJsonRef.current({ type: 'file-upload-end', payload: { requestId: item.id } as FileUploadEndPayload });
 })();
 }, []);
+const supportsHttpDownload = useCallback(() => {
+  const fs = getMacFs();
+  return Boolean(
+    httpBaseUrlRef.current
+    && typeof fetch === 'function'
+    && fs?.openWriteFile
+    && fs?.appendWriteFile
+    && fs?.closeWriteFile,
+  );
+}, []);
+const supportsHttpUpload = useCallback(() => {
+  const fs = getMacFs();
+  return Boolean(httpBaseUrlRef.current && typeof fetch === 'function' && fs?.readFileChunk);
+}, []);
+const updateTransferHttpProgress = useCallback((id: string, transferredBytes: number, totalBytes: number) => {
+  setTransfers((prev) => prev.map((t) => t.id === id
+    ? {
+        ...t,
+        totalChunks: Math.max(1, Math.ceil(totalBytes / HTTP_PROGRESS_CHUNK_BYTES)),
+        completedChunks: transferProgressChunks(transferredBytes, totalBytes),
+        status: t.status === 'paused' ? 'paused' : 'transferring',
+      }
+    : t));
+}, []);
+const runHttpDownload = useCallback(async (item: ResumableTransferItem): Promise<boolean> => {
+  const macFs = getMacFs();
+  const baseUrl = httpBaseUrlRef.current;
+  if (!baseUrl || typeof fetch !== 'function' || !macFs?.openWriteFile || !macFs.appendWriteFile || !macFs.closeWriteFile) {
+    return false;
+  }
+  let state = httpDownloadStatesRef.current.get(item.id);
+  if (!state) {
+    try {
+      const opened = await macFs.openWriteFile(item.localDir, item.fileName);
+      if (!opened.ok || !opened.streamId) throw new Error(opened.error || '无法创建本地下载文件');
+      state = { streamId: opened.streamId, receivedBytes: 0, paused: false, controller: null };
+      httpDownloadStatesRef.current.set(item.id, state);
+    } catch {
+      return false;
+    }
+  }
+  const streamState = state;
+  const controller = new AbortController();
+  streamState.controller = controller;
+  streamState.paused = false;
+  try {
+    await streamFileDownloadOverHttp({
+      baseUrl,
+      token: httpTokenRef.current,
+      remotePath: item.remotePath,
+      expectedBytes: item.totalBytes,
+      startOffset: streamState.receivedBytes,
+      maxRetries: 2,
+      signal: controller.signal,
+      onChunk: async (chunk) => {
+        const appended = await macFs.appendWriteFile!(streamState.streamId, chunk);
+        if (!appended.ok) throw new Error(appended.error || '写入本地文件失败');
+        streamState.receivedBytes += chunk.byteLength;
+        updateTransferHttpProgress(item.id, streamState.receivedBytes, item.totalBytes);
+      },
+    });
+    if (streamState.paused) return true;
+    const closed = await macFs.closeWriteFile(streamState.streamId);
+    httpDownloadStatesRef.current.delete(item.id);
+    if (!closed.ok) throw new Error(closed.error || '保存本地文件失败');
+    const totalChunks = Math.max(1, Math.ceil(item.totalBytes / HTTP_PROGRESS_CHUNK_BYTES));
+    setTransfers((prev) => prev.map((t) => (t.id === item.id
+      ? { ...t, totalChunks, completedChunks: totalChunks, status: 'done', error: undefined }
+      : t)));
+    if (!localPath || item.localDir === localPath) void loadLocalDir(item.localDir, showHiddenLocal);
+    showToast(`已下载: ${item.fileName}`);
+    return true;
+  } catch {
+    if (streamState.paused) return true;
+    httpDownloadStatesRef.current.delete(item.id);
+    await macFs.abortWriteFile?.(streamState.streamId).catch(() => undefined);
+    return false;
+  }
+}, [loadLocalDir, localPath, showHiddenLocal, showToast, updateTransferHttpProgress]);
+const runHttpUpload = useCallback(async (item: ResumableTransferItem, fullLocalPath: string): Promise<boolean> => {
+  const macFs = getMacFs();
+  const baseUrl = httpBaseUrlRef.current;
+  if (!baseUrl || typeof fetch !== 'function' || !macFs?.readFileChunk) {
+    return false;
+  }
+  let state = httpUploadStatesRef.current.get(item.id);
+  if (!state) {
+    state = { uploadedBytes: 0, paused: false, controller: null };
+    httpUploadStatesRef.current.set(item.id, state);
+  }
+  const uploadState = state;
+  const controller = new AbortController();
+  uploadState.controller = controller;
+  uploadState.paused = false;
+  try {
+    await streamFileUploadOverHttp({
+      baseUrl,
+      token: httpTokenRef.current,
+      requestId: item.id,
+      fileName: item.fileName,
+      targetDir: item.remotePath,
+      totalBytes: item.totalBytes,
+      startOffset: uploadState.uploadedBytes,
+      maxRetries: 2,
+      signal: controller.signal,
+      readChunk: async (offset, length) => {
+        const read = await macFs.readFileChunk!(fullLocalPath, offset, length);
+        if (!read.ok) throw new Error(read.error || '读取本地文件失败');
+        return read.data;
+      },
+      onProgress: ({ transferredBytes }) => {
+        uploadState.uploadedBytes = transferredBytes;
+        updateTransferHttpProgress(item.id, transferredBytes, item.totalBytes);
+      },
+    });
+    if (uploadState.paused) return true;
+    httpUploadStatesRef.current.delete(item.id);
+    const totalChunks = Math.max(1, Math.ceil(item.totalBytes / HTTP_PROGRESS_CHUNK_BYTES));
+    setTransfers((prev) => prev.map((t) => (t.id === item.id
+      ? { ...t, totalChunks, completedChunks: totalChunks, status: 'done', error: undefined }
+      : t)));
+    requestRemoteList(remotePath, showHiddenRemote);
+    showToast(`已上传: ${item.fileName}`);
+    return true;
+  } catch {
+    if (uploadState.paused) return true;
+    httpUploadStatesRef.current.delete(item.id);
+    return false;
+  }
+}, [remotePath, showHiddenRemote, requestRemoteList, showToast, updateTransferHttpProgress]);
+const runLegacyUpload = useCallback(async (
+  liveEntry: LocalFileEntry,
+  fullLocalPath: string,
+  targetDir: string,
+  existingItem?: ResumableTransferItem,
+) => {
+  const macFs = getMacFs();
+  const requestId = existingItem?.id || `ful-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  try {
+    if (!macFs) throw new Error('本机文件系统桥接不可用');
+    const readResult = await macFs.readFile(fullLocalPath);
+    if (!readResult.ok) throw new Error(readResult.error || '读取本地文件失败');
+    const chunks = sliceBase64UploadChunks(readResult.dataBase64);
+    uploadChunksByIdRef.current.set(requestId, chunks);
+    const item: ResumableTransferItem = {
+      id: requestId,
+      fileName: liveEntry.name,
+      direction: 'upload',
+      remotePath: targetDir,
+      localDir: localPath,
+      totalBytes: liveEntry.size,
+      totalChunks: chunks.length,
+      completedChunks: 0,
+      status: 'transferring',
+    };
+    if (existingItem) {
+      setTransfers((prev) => prev.map((t) => (t.id === requestId
+        ? { ...t, totalChunks: chunks.length, completedChunks: 0, status: 'transferring', error: undefined }
+        : t)));
+    } else {
+      setTransfers((prev) => [item, ...prev]);
+    }
+    await pumpUploadChunks(item, 0);
+  } catch (err) {
+    const errorItem: ResumableTransferItem = {
+      id: requestId,
+      fileName: liveEntry.name,
+      direction: 'upload',
+      remotePath: targetDir,
+      localDir: localPath,
+      totalBytes: liveEntry.size,
+      totalChunks: existingItem?.totalChunks || 1,
+      completedChunks: 0,
+      status: 'error',
+      error: err instanceof Error ? err.message : String(err),
+    };
+    setTransfers((prev) => (existingItem
+      ? prev.map((t) => (t.id === requestId ? { ...t, status: 'error', error: errorItem.error } : t))
+      : [errorItem, ...prev]));
+  }
+}, [localPath, pumpUploadChunks]);
 const handleDownloadSelected = useCallback(() => {
 if ((selectedRemote.size === 0)) return undefined;
+const useHttp = supportsHttpDownload();
 __policyT1: for (const name of selectedRemote) {
       const entry = remoteEntries.find((e) => e.name === name);
       if ((!entry || entry.type !== 'file')) { continue __policyT1; }
@@ -374,11 +595,17 @@ __policyT1: for (const name of selectedRemote) {
         status: 'transferring',
       };
       setTransfers((prev) => [item, ...prev]);
-      sendJsonRef.current({ type: 'file-download-request', payload: download.start(item) });
+      if (useHttp) {
+        void runHttpDownload(item).then((ok) => {
+          if (!ok) sendJsonRef.current({ type: 'file-download-request', payload: download.start(item) });
+        });
+      } else {
+        sendJsonRef.current({ type: 'file-download-request', payload: download.start(item) });
+      }
     }
 setSelectedRemote(new Set());
 return undefined;
-}, [download, selectedRemote, remoteEntries, remotePath, localPath]);
+}, [download, runHttpDownload, selectedRemote, remoteEntries, remotePath, localPath, supportsHttpDownload]);
 const handleUploadSelected = useCallback(async () => {
 const macFs = getMacFs();
 return (!macFs || selectedLocal.size === 0) ? undefined : (async () => {
@@ -390,17 +617,14 @@ return;
 return (async () => {
 const names = Array.from(selectedLocal);
 setSelectedLocal(new Set());
+const useHttp = supportsHttpUpload();
 __policyT2: for (const name of names) {
       const entry = localEntries.find((e) => e.name === name);
       if ((!entry || entry.type !== 'file')) { continue __policyT2; }
       const liveEntry = entry!;
-      const requestId = `ful-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const fullLocalPath = localPath === '/' ? `/${name}` : `${localPath}/${name}`;
-      try {
-        const readResult = await macFs.readFile(fullLocalPath);
-                if ((!readResult.ok)) throw new Error(readResult.error || '读取本地文件失败');
-        const chunks = sliceBase64UploadChunks(readResult.dataBase64);
-        uploadChunksByIdRef.current.set(requestId, chunks);
+      if (useHttp) {
+        const requestId = `ful-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         const item: ResumableTransferItem = {
           id: requestId,
           fileName: name,
@@ -408,40 +632,69 @@ __policyT2: for (const name of names) {
           remotePath: targetDir,
           localDir: localPath,
           totalBytes: liveEntry.size,
-          totalChunks: chunks.length,
+          totalChunks: Math.max(1, Math.ceil(liveEntry.size / HTTP_PROGRESS_CHUNK_BYTES)),
           completedChunks: 0,
           status: 'transferring',
         };
         setTransfers((prev) => [item, ...prev]);
-        await pumpUploadChunks(item, 0);
-      } catch (err) {
-        setTransfers((prev) => [{
-          id: requestId,
-          fileName: name,
-          direction: 'upload',
-          remotePath: targetDir,
-          localDir: localPath,
-          totalBytes: liveEntry.size,
-          totalChunks: 1,
-          completedChunks: 0,
-          status: 'error',
-          error: err instanceof Error ? err.message : String(err),
-        }, ...prev]);
+        void runHttpUpload(item, fullLocalPath).then((ok) => {
+          if (!ok) void runLegacyUpload(liveEntry, fullLocalPath, targetDir, item);
+        });
+      } else {
+        await runLegacyUpload(liveEntry, fullLocalPath, targetDir);
       }
     }
 })();
 })();
-}, [selectedLocal, localEntries, localPath, remotePath, pumpUploadChunks, showToast]);
+}, [selectedLocal, localEntries, localPath, remotePath, runHttpUpload, runLegacyUpload, showToast, supportsHttpUpload]);
 const handlePauseTransfer = useCallback((item: ResumableTransferItem) => {
+    const httpDownload = httpDownloadStatesRef.current.get(item.id);
+    if (httpDownload) {
+      httpDownload.paused = true;
+      httpDownload.controller?.abort();
+      setTransfers((prev) => prev.map((t) => (t.id === item.id ? { ...t, status: 'paused' } : t)));
+      return;
+    }
+    const httpUpload = httpUploadStatesRef.current.get(item.id);
+    if (item.direction === 'upload' && httpUpload) {
+      httpUpload.paused = true;
+      httpUpload.controller?.abort();
+      setTransfers((prev) => prev.map((t) => (t.id === item.id ? { ...t, status: 'paused' } : t)));
+      return;
+    }
     for (const __policyCond2 of [(item.direction === 'download')]) { if (__policyCond2) if ((!download.pause(item.id))) { return; } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) pausedIdsRef.current.add(item.id); }
     setTransfers((prev) => prev.map((t) => (t.id === item.id ? { ...t, status: 'paused' } : t)));
   }, [download]);
 const handleResumeTransfer = useCallback((item: ResumableTransferItem) => {
 if ((item.direction === 'upload')) {
+const httpUpload = httpUploadStatesRef.current.get(item.id);
+if (httpUpload) {
+  httpUpload.paused = false;
+  setTransfers((prev) => prev.map((t) => (t.id === item.id ? { ...t, status: 'transferring', error: undefined } : t)));
+  const fullLocalPath = item.localDir === '/' ? `/${item.fileName}` : `${item.localDir}/${item.fileName}`;
+  const liveEntry: LocalFileEntry = { name: item.fileName, type: 'file', size: item.totalBytes, modified: 0 };
+  void runHttpUpload(item, fullLocalPath).then((ok) => {
+    if (!ok) void runLegacyUpload(liveEntry, fullLocalPath, item.remotePath, item);
+  });
+  return;
+}
 pausedIdsRef.current.delete(item.id);
 setTransfers((prev) => prev.map((t) => (t.id === item.id ? { ...t, status: 'transferring', error: undefined } : t)));
 void pumpUploadChunks(item, item.completedChunks);
 return;
+}
+const httpDownload = httpDownloadStatesRef.current.get(item.id);
+if (httpDownload) {
+  httpDownload.paused = false;
+  setTransfers((prev) => prev.map((t) => (t.id === item.id ? { ...t, status: 'transferring', error: undefined } : t)));
+  void runHttpDownload(item).then((ok) => {
+    if (!ok) {
+      const fallbackItem: ResumableTransferItem = { ...item, completedChunks: 0 };
+      const payload = download.start(fallbackItem);
+      sendJsonRef.current({ type: 'file-download-request', payload });
+    }
+  });
+  return;
 }
 void download.resume(item.id).then((payload) => {
 if ((!payload)) return undefined;
@@ -454,7 +707,7 @@ return undefined;
       showDownloadError({ id: item.id, error: error instanceof Error ? error.message : String(error) });
     });
 return undefined;
-}, [download, pumpUploadChunks, showDownloadError]);
+}, [download, pumpUploadChunks, runHttpDownload, runHttpUpload, runLegacyUpload, showDownloadError]);
 if ((!open)) return null;
 const localParent = resolveParentDirectoryPath(localPath);
 return (
