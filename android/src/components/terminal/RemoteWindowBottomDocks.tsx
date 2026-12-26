@@ -1981,6 +1981,34 @@ if ((!sequence)) return undefined;
                     >
                       <RemoteWindowIcon name="file-hub" size={15} /> 中转站{stagedHubItems.length > 0 ? `(${stagedHubItems.length})` : ''}
                     </button>
+                    <button
+                      type="button"
+                      aria-label="打开中转站文件列表"
+                      data-testid="remote-window-tools-file-hub-list-btn"
+                      data-no-drag="true"
+                      onClick={() => {
+                        setTransferHubOpen(false);
+                        if (openCorner === 'tools') onToggleCorner?.('tools');
+                        openFileHubSignalChannel.publish(undefined);
+                      }}
+                      style={{
+                        ...pillBaseStyle,
+                        position: 'static',
+                        minHeight: 32,
+                        height: 32,
+                        borderRadius: 8,
+                        padding: '0 10px',
+                        fontSize: 13,
+                        fontWeight: 600,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 5,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <RemoteWindowIcon name="file-hub" size={15} /> 文件列表
+                    </button>
                     {decideFourCornerToolSurface({
                       workspace: Boolean(workspace),
                       hasTopNetworkHud: Boolean(workspace),

@@ -173,3 +173,68 @@ export function filterFileHubItemsByAudience<T extends { readonly targets?: read
     return showAll || matchesAllOrEmpty || matchesCurrentDevice;
   });
 }
+
+export type FileHubSortField = 'time' | 'name';
+
+export type FileHubSortDirection = 'asc' | 'desc';
+
+export interface FileHubSortRule {
+  readonly field: FileHubSortField;
+  readonly direction: FileHubSortDirection;
+  readonly primary: 'time' | 'name';
+  readonly sign: 1 | -1;
+}
+
+// @table:decisions id=quick_transfer_policy.file_hub_sort module=quick_transfer_policy object=TransferHubItemDeliveryPolicy
+export const FILE_HUB_SORT_RULES: readonly FileHubSortRule[] = Object.freeze([
+  { field: 'time', direction: 'asc', primary: 'time', sign: 1 },
+  { field: 'time', direction: 'desc', primary: 'time', sign: -1 },
+  { field: 'name', direction: 'asc', primary: 'name', sign: 1 },
+  { field: 'name', direction: 'desc', primary: 'name', sign: -1 },
+]);
+
+function parseHubItemTimestamp(item: { readonly createdAt?: string; readonly updatedAt?: string }): number {
+  const raw = item.updatedAt || item.createdAt || '';
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function compareHubItemNames(leftName: string, rightName: string): number {
+  return leftName.localeCompare(rightName, undefined, { numeric: true, sensitivity: 'base' });
+}
+
+export function sortFileHubItems<
+  T extends {
+    readonly fileName: string;
+    readonly createdAt?: string;
+    readonly updatedAt?: string;
+    readonly itemId?: string;
+  },
+>(
+  items: readonly T[],
+  field: FileHubSortField,
+  direction: FileHubSortDirection,
+): T[] {
+  const rule = decideWorkspaceExact(FILE_HUB_SORT_RULES, { field, direction });
+  return [...items].sort((a, b) => {
+    const timeA = parseHubItemTimestamp(a);
+    const timeB = parseHubItemTimestamp(b);
+    const timeDiff = timeA - timeB;
+    const nameDiff = compareHubItemNames(a.fileName, b.fileName);
+    const primaryDiff = rule.primary === 'time' ? timeDiff : nameDiff;
+    const signedPrimary = primaryDiff * rule.sign;
+    const tieBreak = rule.primary === 'time' ? nameDiff : -timeDiff;
+    const idDiff = (a.itemId ?? '').localeCompare(b.itemId ?? '');
+    return signedPrimary !== 0 ? signedPrimary : (tieBreak !== 0 ? tieBreak : idDiff);
+  });
+}
+
+export function formatFileHubShortTime(iso?: string): string {
+  const raw = iso?.trim() ?? '';
+  const parsed = raw ? Date.parse(raw) : Number.NaN;
+  const date = Number.isFinite(parsed) ? new Date(parsed) : null;
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return date
+    ? `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+    : '';
+}

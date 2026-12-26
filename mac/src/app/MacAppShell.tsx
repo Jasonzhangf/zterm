@@ -2734,8 +2734,8 @@ try {
             onClick={() => {
                             if ((transferHubOpen && transferHubRequestedTab?.tab === 'file')) setTransferHubOpen(false); else openTransferHubTab('file');
             }}
-            aria-label="文件中转站"
-            title="文件中转站 · 全局文字 · 全局图片 (非模态可拖拽到任意面板)"
+            aria-label="中转站文件列表"
+            title="中转站文件列表 · 全局文字 · 全局图片 (非模态可拖拽到任意面板)"
           >
             <span className="mac-action-label">中转站</span>
           </button>

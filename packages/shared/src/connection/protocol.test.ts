@@ -698,6 +698,21 @@ describe('file transfer wire chunk contract', () => {
       type: 'mux-target-message',
       payload: { message: { type: 'file-hub-push-remote-response', payload: { requestId: 'push-1', ok: true, item: { itemId: 'hub-1' } } } },
     })).toBe(true);
+
+    const deleteReq = {
+      type: 'file-hub-delete-request',
+      payload: { requestId: 'del-1', itemId: 'hub-1', rootDir: '/tmp/hub', shareDirName: 'share' },
+    } satisfies TerminalMuxTargetClientMessage;
+    expect(isTerminalMuxClientFrame(buildTerminalMuxTargetMessage(deleteReq))).toBe(true);
+    expect(isTerminalMuxClientFrame(buildTerminalMuxChannelMessage('ch-1', deleteReq))).toBe(true);
+    expect(isTerminalMuxClientFrame({
+      type: 'mux-target-message',
+      payload: { message: { type: 'file-hub-delete-request', payload: { requestId: 'del-2', itemId: '   ' } } },
+    })).toBe(false);
+    expect(isTerminalMuxServerFrame({
+      type: 'mux-target-message',
+      payload: { message: { type: 'file-hub-delete-response', payload: { requestId: 'del-1', ok: true, removedId: 'hub-1', fileName: 'report.pdf' } } },
+    })).toBe(true);
   });
 });
 

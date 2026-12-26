@@ -6,7 +6,10 @@ import {
   decideExternalDropOutcome,
   decideRemoteFileOpenDisposition,
   filterFileHubItemsByAudience,
+  formatFileHubShortTime,
   resolveCollisionFreeFileName,
+  sortFileHubItems,
+  FILE_HUB_SORT_RULES,
 } from './quick-transfer-policy';
 
 describe('quick-transfer-policy', () => {
@@ -78,5 +81,35 @@ describe('quick-transfer-policy', () => {
     expect(filterFileHubItemsByAudience(items, [], false).map((x) => x.id)).toEqual([
       '1', '2', '3', '4',
     ]);
+  });
+
+  it('sorts file hub items by time or natural name in asc/desc without mutating input', () => {
+    expect(FILE_HUB_SORT_RULES).toHaveLength(4);
+    const items = [
+      { itemId: 'c', fileName: 'img10.png', createdAt: '2026-12-20T10:00:00Z' },
+      { itemId: 'a', fileName: 'alpha.pdf', createdAt: '2026-12-22T08:00:00Z' },
+      { itemId: 'b', fileName: 'img2.png', createdAt: '2026-12-21T09:00:00Z' },
+      { itemId: 'd', fileName: 'Beta.txt' },
+    ] as const;
+
+    const originalOrder = items.map((i) => i.itemId);
+    expect(sortFileHubItems(items, 'time', 'desc').map((i) => i.itemId)).toEqual(['a', 'b', 'c', 'd']);
+    expect(sortFileHubItems(items, 'time', 'asc').map((i) => i.itemId)).toEqual(['d', 'c', 'b', 'a']);
+    expect(sortFileHubItems(items, 'name', 'asc').map((i) => i.fileName)).toEqual([
+      'alpha.pdf',
+      'Beta.txt',
+      'img2.png',
+      'img10.png',
+    ]);
+    expect(sortFileHubItems(items, 'name', 'desc').map((i) => i.fileName)).toEqual([
+      'img10.png',
+      'img2.png',
+      'Beta.txt',
+      'alpha.pdf',
+    ]);
+    expect(items.map((i) => i.itemId)).toEqual(originalOrder);
+    expect(formatFileHubShortTime('2026-12-25T10:05:00')).toBe('12-25 10:05');
+    expect(formatFileHubShortTime('')).toBe('');
+    expect(formatFileHubShortTime('not-a-date')).toBe('');
   });
 });

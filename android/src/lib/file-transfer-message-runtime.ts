@@ -18,6 +18,7 @@ export const FILE_TRANSFER_MESSAGE_TYPES = Object.freeze([
   'file-upload-error',
   'file-open-response',
   'file-hub-push-remote-response',
+  'file-hub-delete-response',
 ] as const);
 
 export type FileTransferMessageType = (typeof FILE_TRANSFER_MESSAGE_TYPES)[number];
@@ -76,6 +77,7 @@ export const FILE_TRANSFER_DISPATCH_TABLE: {
   'file-upload-error': { phase: 'upload' },
   'file-open-response': { phase: 'status' },
   'file-hub-push-remote-response': { phase: 'status' },
+  'file-hub-delete-response': { phase: 'status' },
 });
 
 export function createFileTransferMessageRuntime(input: FileTransferMessageRuntimeCallbacks) {

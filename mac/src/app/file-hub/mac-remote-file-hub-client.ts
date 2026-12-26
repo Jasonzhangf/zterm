@@ -725,14 +725,87 @@ export async function uploadLocalFileToRemoteHub(
   }
 }
 
+export async function sendFileHubDeleteRequest(
+  runtime: ReturnType<MacRuntimeRegistry['ensureRuntime']>,
+  input: { itemId: string; rootDir: string; shareDirName?: string },
+): Promise<RemoteHubRemoveResult> {
+  const requestId = `fhdel-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      unsub();
+      resolve({ ok: false, error: '删除请求超时' });
+    }, 10_000);
+    const unsub = runtime.onFileTransferMessage((raw) => {
+      if (settled) return;
+      const msg = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+      if (msg.type !== 'file-hub-delete-response') return;
+      const payload = (msg.payload && typeof msg.payload === 'object' ? msg.payload : {}) as Record<string, unknown>;
+      if (String(payload.requestId ?? '') !== requestId) return;
+      settled = true;
+      clearTimeout(timer);
+      unsub();
+      if (payload.ok === true) {
+        resolve({ ok: true, removedId: typeof payload.removedId === 'string' ? payload.removedId : input.itemId });
+      } else {
+        resolve({ ok: false, error: typeof payload.error === 'string' ? payload.error : '删除失败' });
+      }
+    });
+    const sent = runtime.sendRawJson({
+      type: 'file-hub-delete-request',
+      payload: {
+        requestId,
+        itemId: input.itemId,
+        rootDir: input.rootDir,
+        ...(input.shareDirName ? { shareDirName: input.shareDirName } : {}),
+      },
+    });
+    if (!sent && !settled) {
+      settled = true;
+      clearTimeout(timer);
+      unsub();
+      resolve({ ok: false, error: '文件传输连接未就绪' });
+    }
+  });
+}
+
 export async function removeRemoteHubItem(
   runtimeRegistry: MacRuntimeRegistry,
   storageHost: Host,
   rootDir: string,
   itemId: string,
+  shareDirName?: string,
 ): Promise<RemoteHubRemoveResult> {
+  let httpError: string | undefined;
+  const origin = formatDirectDaemonHttpOrigin(storageHost.bridgeHost, storageHost.bridgePort);
+  if (origin && typeof fetch === 'function') {
+    try {
+      const headers: Record<string, string> = storageHost.authToken
+        ? { Authorization: `Bearer ${storageHost.authToken}` }
+        : {};
+      const resp = await fetch(
+        `${origin}/v1/file-hub/items/${encodeURIComponent(itemId)}`,
+        { method: 'DELETE', headers },
+      );
+      if (resp.ok) {
+        return { ok: true, removedId: itemId };
+      }
+      httpError = `HTTP ${resp.status}`;
+    } catch (err) {
+      httpError = err instanceof Error ? err.message : String(err);
+    }
+  }
   try {
     const runtime = await ensureStorageControlRuntime(runtimeRegistry, storageHost);
+    const wsRes = await sendFileHubDeleteRequest(runtime, { itemId, rootDir, shareDirName });
+    if (wsRes.ok) {
+      return wsRes;
+    }
+    if (itemId.startsWith('share:')) {
+      return { ok: false, error: wsRes.error ?? httpError ?? '删除失败' };
+    }
     const currentManifest = await readRemoteManifestOrEmpty(runtime, rootDir);
     const nextManifest = removeFileHubManifestItem(currentManifest, itemId);
     await writeRemoteManifest(runtime, rootDir, nextManifest);
@@ -740,7 +813,7 @@ export async function removeRemoteHubItem(
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : String(err),
+      error: err instanceof Error ? err.message : (httpError ?? String(err)),
     };
   }
 }

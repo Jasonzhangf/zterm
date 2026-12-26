@@ -231,6 +231,22 @@ export interface FileHubPushRemoteResponsePayload {
   error?: string;
 }
 
+export interface FileHubDeleteRequestPayload {
+  requestId: string;
+  itemId: string;
+  device?: string;
+  rootDir?: string;
+  shareDirName?: string;
+}
+
+export interface FileHubDeleteResponsePayload {
+  requestId: string;
+  ok: boolean;
+  removedId?: string;
+  fileName?: string;
+  error?: string;
+}
+
 export interface AttachFileStartPayload {
   name: string;
   mimeType: string;
