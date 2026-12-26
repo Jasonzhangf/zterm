@@ -202,7 +202,7 @@ export interface MacPanelTargetMenuState {
   isCombinedGroup?: boolean;
   hasVirtualDisplaySupport?: boolean;
   virtualDisplayPresets?: readonly (VirtualDisplayResolutionPreset | HostVirtualDisplayPreset)[];
-  launchVirtualDisplay?: (width: number, height: number, adaptTargetId?: string) => void;
+  launchVirtualDisplay?: (width: number, height: number, adaptTargetId?: string, launchInFloating?: boolean) => void;
   editCurrentGroup?: () => void;
   canDetachStandalone?: boolean;
   onDetachStandalone?: () => void;
@@ -293,6 +293,16 @@ export interface MacPanelDeliveryHandler {
   readonly deliverFile: (item: { itemId: string; fileName?: string; mimeType?: string; bytesBase64?: string }) => Promise<void> | void;
 }
 
+export interface MacPreStreamFloatingLaunchRequest {
+  target: RemoteWindowStreamTargetManifest;
+  selectedTargets?: readonly RemoteWindowStreamTargetManifest[];
+  title: string;
+  contentWidth: number;
+  contentHeight: number;
+  aspectRatio: number;
+  sourceKind: MacRemoteStreamSourceKind;
+}
+
 interface MacRemoteWindowStageProps {
   open: boolean;
   active?: boolean;
@@ -347,6 +357,7 @@ interface MacRemoteWindowStageProps {
   onNonRenderedContextMenu?: (anchor: { left: number; top: number }) => void;
   onSwitchHost?: () => void;
   onSplitPane?: (direction: 'up' | 'down' | 'left' | 'right') => void;
+  onLaunchTargetInFloatingWindow?: (request: MacPreStreamFloatingLaunchRequest) => void;
   onClose: () => void;
 }
 const embeddedStreamCache = new Map<string, {
@@ -366,9 +377,15 @@ export function releaseMacRemoteStreamScope(scope: string): void {
 export const MAC_REMOTE_WINDOW_STAGE_STORAGE_TABLE = createStorageSchemaTable({
   appScaleMode: {
     kind: 'enum',
-    key: 'zterm:mac-rw-app-scale:v2',
-    fallback: 'fit' as 'actual' | 'fit',
+    key: 'zterm:mac-rw-app-scale:v3',
+    fallback: 'actual' as 'actual' | 'fit',
     allowed: ['actual', 'fit'] as const,
+  },
+  virtualAppLaunchSurface: {
+    kind: 'enum',
+    key: 'zterm:mac-rw-launch-surface:v1',
+    fallback: 'tab' as 'tab' | 'floating',
+    allowed: ['tab', 'floating'] as const,
   },
 });
 
@@ -390,7 +407,7 @@ return true;
 })());
 }
 
-export function MacRemoteWindowStage({ open, active = true, embedded = false, isFloatingWindow = false, persistKey, preferSharedGroupRestore = false, streamSourceKind, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onRejoinPanelCombinedGroup, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onOpenTransferHub, globalNetworkPriority, onGlobalNetworkPriorityChange, onRegisterDeliveryHandler, onNonRenderedContextMenu, onSwitchHost, onSplitPane, onClose }: MacRemoteWindowStageProps) {
+export function MacRemoteWindowStage({ open, active = true, embedded = false, isFloatingWindow = false, persistKey, preferSharedGroupRestore = false, streamSourceKind, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onRejoinPanelCombinedGroup, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onOpenTransferHub, globalNetworkPriority, onGlobalNetworkPriorityChange, onRegisterDeliveryHandler, onNonRenderedContextMenu, onSwitchHost, onSplitPane, onLaunchTargetInFloatingWindow, onClose }: MacRemoteWindowStageProps) {
 const stageLayout = resolveUiSurfaceLayout({
   platform: 'mac',
   surface: 'remote-stream',
@@ -484,6 +501,13 @@ const [displayMode, setDisplayMode] = useState<RemoteWindowDisplayMode>('fit');
 const [appScaleMode, setAppScaleMode] = useState<'actual' | 'fit'>(() =>
     MAC_REMOTE_WINDOW_STAGE_STORAGE_TABLE.appScaleMode.read(),
   );
+const [virtualAppLaunchSurface, setVirtualAppLaunchSurface] = useState<'tab' | 'floating'>(() =>
+    MAC_REMOTE_WINDOW_STAGE_STORAGE_TABLE.virtualAppLaunchSurface.read(),
+  );
+const setLaunchSurface = useCallback((next: 'tab' | 'floating') => {
+    setVirtualAppLaunchSurface(next);
+    MAC_REMOTE_WINDOW_STAGE_STORAGE_TABLE.virtualAppLaunchSurface.write(next);
+  }, []);
 const localViewScope = useId();
 const adjustKey = sourcePersistKey || persistKey || localViewScope;
 const [appModeState, setAppModeState] = useState<MacAppStreamModeState>(() => getSharedAppStreamModeState(adjustKey));
@@ -1060,10 +1084,11 @@ const enrichedTiledSlots: MacRemoteTiledSlotProp[] = effectiveTiledSlots.map((s)
     const matched = snapshot.selectedTargets.find((t) => t.streamTargetId === s.targetId)
       ?? snapshot.targets.find((t) => t.streamTargetId === s.targetId);
     const bounds = matched?.videoTarget?.windowBoundsTopLeftPx;
-    const origWidth = (matched?.sourcePixelWidth && matched.sourcePixelWidth > 0 ? Math.round(matched.sourcePixelWidth) : undefined)
-      ?? (bounds && Number.isFinite(bounds.width) && bounds.width > 0 ? Math.round(bounds.width) : undefined);
-    const origHeight = (matched?.sourcePixelHeight && matched.sourcePixelHeight > 0 ? Math.round(matched.sourcePixelHeight) : undefined)
-      ?? (bounds && Number.isFinite(bounds.height) && bounds.height > 0 ? Math.round(bounds.height) : undefined);
+    const localDpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 2;
+    const origWidth = (bounds && Number.isFinite(bounds.width) && bounds.width > 0 ? Math.round(bounds.width) : undefined)
+      ?? (matched?.sourcePixelWidth && matched.sourcePixelWidth > 0 ? Math.round(matched.sourcePixelWidth / localDpr) : undefined);
+    const origHeight = (bounds && Number.isFinite(bounds.height) && bounds.height > 0 ? Math.round(bounds.height) : undefined)
+      ?? (matched?.sourcePixelHeight && matched.sourcePixelHeight > 0 ? Math.round(matched.sourcePixelHeight / localDpr) : undefined);
     return {
       targetId: s.targetId,
       pid: s.pid,
@@ -1277,7 +1302,7 @@ if ((!macAtlasHolding || wasHolding)) return undefined;
 const viewerCropRect = macAtlasHolding
     ? (lastCommittedCropRectRef.current ?? rawViewerCropRect)
     : rawViewerCropRect;
-const isActual1to1 = isAppMode && appScaleMode === 'actual';
+const isActual1to1 = appScaleMode === 'actual' && displayMode !== 'fill';
 const activeBounds = snapshot.activeTarget?.videoTarget?.windowBoundsTopLeftPx;
 const stageViewport = MAC_STAGE_VIEWPORT_GEOMETRY_CHIPS.run(DEFAULT_MAC_STAGE_VIEWPORT_POLICY, {
     hasSourcePersistKey: Boolean(sourcePersistKey),
@@ -1468,25 +1493,38 @@ onPanelTargetMenuStateChangeRef.current?.({
       hasVirtualDisplaySupport: Boolean(virtualTemplate),
       virtualDisplayPresets: hostVirtualDisplayPresets,
       launchVirtualDisplay: virtualTemplate
-        ? (w: number, h: number, adaptTargetId?: string) => (validateVirtualDisplayDimensions(w, h)) ? undefined : (() => {
+        ? (w: number, h: number, adaptTargetId?: string, launchInFloating?: boolean) => (validateVirtualDisplayDimensions(w, h)) ? undefined : (() => {
 setVirtualWidth(String(w));
 setVirtualHeight(String(h));
 writeSavedVirtualDisplayDimensions(w, h);
-dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
-lastTiledSigRef.current = '';
 const adaptedApp = adaptTargetId
               ? appTargets.find((t) => t.streamTargetId === adaptTargetId) ?? null
               : null;
 const sized = buildSizedVirtualDisplayTarget(virtualTemplate, w, h, adaptedApp);
-clientRef.current?.setStreamSourceKind('fullscreen');
-onRemoteStreamTargetChangeRef.current?.(
-  buildRemoteTargetChangeInfo(sized, [sized], 'standalone', 'fullscreen'),
-);
-clientRef.current?.startStream(sized, { width: w, height: h }, {
-              selectedTargets: adaptedApp ? [adaptedApp] : [],
-              fullscreenApp: false,
-              manualConnect: true,
-            });
+const shouldLaunchFloating = Boolean((launchInFloating ?? (virtualAppLaunchSurface === 'floating')) && !isFloatingWindow && onLaunchTargetInFloatingWindowRef.current);
+shouldLaunchFloating
+  ? onLaunchTargetInFloatingWindowRef.current?.({
+      target: sized,
+      ...(adaptedApp ? { selectedTargets: [adaptedApp] } : {}),
+      title: sized.videoTarget.title || `虚拟屏 ${w}×${h}`,
+      contentWidth: Math.round(w),
+      contentHeight: Math.round(h),
+      aspectRatio: w / Math.max(1, h),
+      sourceKind: 'standalone',
+    })
+  : (() => {
+      dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
+      lastTiledSigRef.current = '';
+      clientRef.current?.setStreamSourceKind('fullscreen');
+      onRemoteStreamTargetChangeRef.current?.(
+        buildRemoteTargetChangeInfo(sized, [sized], 'standalone', 'fullscreen'),
+      );
+      clientRef.current?.startStream(sized, { width: w, height: h }, {
+        selectedTargets: adaptedApp ? [adaptedApp] : [],
+        fullscreenApp: false,
+        manualConnect: true,
+      });
+    })();
 })()
         : undefined,
       editCurrentGroup: () => {
@@ -2224,28 +2262,39 @@ if ((!video)) return undefined;
 }, [snapshot.mediaStream, Boolean(viewerCropRect), isLayoutPreview]);
 const onContentAspectRatioChangeRef = useRef(onContentAspectRatioChange);
 onContentAspectRatioChangeRef.current = onContentAspectRatioChange;
+const onLaunchTargetInFloatingWindowRef = useRef(onLaunchTargetInFloatingWindow);
+onLaunchTargetInFloatingWindowRef.current = onLaunchTargetInFloatingWindow;
 useEffect(() => {
   setVideoDims(null);
 }, [snapshot.activeTarget?.streamTargetId]);
 useEffect(() => {
 const cb = onContentAspectRatioChangeRef.current;
 if ((!cb)) return undefined;
-if ((slotCrop?.origWidth && slotCrop?.origHeight && slotCrop.origWidth > 0 && slotCrop.origHeight > 0)) {
-  cb({ width: slotCrop.origWidth, height: slotCrop.origHeight, source: 'slot' });
-  return;
-}
-if ((slotCrop && slotCrop.nw > 0 && slotCrop.nh > 0 && videoDims && videoDims.width > 0 && videoDims.height > 0)) {
-  cb({ width: Math.round(videoDims.width * slotCrop.nw), height: Math.round(videoDims.height * slotCrop.nh), source: 'slot' });
-  return;
-}
-if ((videoDims && videoDims.width > 0 && videoDims.height > 0)) {
-  cb({ width: videoDims.width, height: videoDims.height, source: 'video' });
-  return;
-}
-{
-  const targetBounds = snapshot.activeTarget?.videoTarget?.cropRectTopLeftPx ?? snapshot.activeTarget?.videoTarget?.windowBoundsTopLeftPx;
-    if ((targetBounds && targetBounds.width > 0 && targetBounds.height > 0)) cb({ width: targetBounds.width, height: targetBounds.height, source: 'target' });
-}
+const localDpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0
+  ? window.devicePixelRatio
+  : 1;
+const targetBounds = snapshot.activeTarget?.videoTarget?.cropRectTopLeftPx ?? snapshot.activeTarget?.videoTarget?.windowBoundsTopLeftPx;
+const hasLogicalTargetBounds = Boolean(targetBounds && targetBounds.width > 0 && targetBounds.height > 0);
+const hasLogicalSlotOrig = Boolean(slotCrop?.origWidth && slotCrop?.origHeight && slotCrop.origWidth > 0 && slotCrop.origHeight > 0);
+const hasVideoDims = Boolean(videoDims && videoDims.width > 0 && videoDims.height > 0);
+const hasSlotCropRatio = Boolean(slotCrop && slotCrop.nw > 0 && slotCrop.nh > 0 && hasVideoDims);
+hasLogicalSlotOrig
+  ? cb({ width: Math.round(slotCrop!.origWidth!), height: Math.round(slotCrop!.origHeight!), source: 'slot' })
+  : hasLogicalTargetBounds
+    ? cb({ width: Math.round(targetBounds!.width), height: Math.round(targetBounds!.height), source: 'target' })
+    : hasSlotCropRatio
+      ? cb({
+          width: Math.max(1, Math.round((videoDims!.width * slotCrop!.nw) / localDpr)),
+          height: Math.max(1, Math.round((videoDims!.height * slotCrop!.nh) / localDpr)),
+          source: 'slot',
+        })
+      : hasVideoDims
+        ? cb({
+            width: Math.max(1, Math.round(videoDims!.width / localDpr)),
+            height: Math.max(1, Math.round(videoDims!.height / localDpr)),
+            source: 'video',
+          })
+        : undefined;
 }, [slotCrop, snapshot.activeTarget, videoDims]);
 const getSurfaceSize = () => {
     const rect = surfaceRef.current?.getBoundingClientRect();
@@ -2547,6 +2596,7 @@ if ((!open)) return null;
                   snapshot={snapshot}
                   netStats={netStats}
                   displayMode={displayMode}
+                  appScaleMode={appScaleMode}
                   autoResizeWindow={autoResizeWindow}
                   autoSyncClipboard={autoSyncClipboard}
                   autoVirtualMic={autoVirtualMic}
@@ -2560,6 +2610,13 @@ if ((!open)) return null;
                                         if ((snapshot.activeTarget)) clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), railAnchorRect ? { takeover: true } : undefined);
                   }}
                   onToggleDisplayMode={() => setDisplayMode((m) => (m === 'fit' ? 'fill' : 'fit'))}
+                  onToggleAppScaleMode={() => {
+                    setAppScaleMode((prev) => {
+                      const next = prev === 'actual' ? 'fit' : 'actual';
+                      MAC_REMOTE_WINDOW_STAGE_STORAGE_TABLE.appScaleMode.write(next);
+                      return next;
+                    });
+                  }}
                   onToggleAutoResizeWindow={() => setAutoResizeWindow((v) => !v)}
                   onToggleClipboardSync={toggleClipboardSync}
                   onToggleAutoVirtualMic={() => {
@@ -2722,19 +2779,32 @@ if ((!open)) return null;
       setVirtualWidth(String(w));
       setVirtualHeight(String(h));
       writeSavedVirtualDisplayDimensions(w, h);
-      dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
-      lastTiledSigRef.current = '';
-      onTiledSlotsChangeRef.current?.([]);
       const sized = buildSizedVirtualDisplayTarget(virtualTemplate, w, h, adaptedApp);
-      clientRef.current?.setStreamSourceKind('fullscreen');
-      onRemoteStreamTargetChangeRef.current?.(
-        buildRemoteTargetChangeInfo(sized, [sized], 'standalone', 'fullscreen'),
-      );
-      clientRef.current?.startStream(sized, { width: w, height: h }, {
-                        selectedTargets: adaptedApp ? [adaptedApp] : [],
-                        fullscreenApp: false,
-                        manualConnect: true,
-                      });
+      const launchInFloating = Boolean(virtualAppLaunchSurface === 'floating' && !isFloatingWindow && onLaunchTargetInFloatingWindow);
+      launchInFloating
+        ? onLaunchTargetInFloatingWindow?.({
+            target: sized,
+            ...(adaptedApp ? { selectedTargets: [adaptedApp] } : {}),
+            title: sized.videoTarget.title || `虚拟屏 ${w}×${h}`,
+            contentWidth: Math.round(w),
+            contentHeight: Math.round(h),
+            aspectRatio: w / Math.max(1, h),
+            sourceKind: 'standalone',
+          })
+        : (() => {
+            dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
+            lastTiledSigRef.current = '';
+            onTiledSlotsChangeRef.current?.([]);
+            clientRef.current?.setStreamSourceKind('fullscreen');
+            onRemoteStreamTargetChangeRef.current?.(
+              buildRemoteTargetChangeInfo(sized, [sized], 'standalone', 'fullscreen'),
+            );
+            clientRef.current?.startStream(sized, { width: w, height: h }, {
+              selectedTargets: adaptedApp ? [adaptedApp] : [],
+              fullscreenApp: false,
+              manualConnect: true,
+            });
+          })();
     }
     };
     const launchCustomVirtual = () => {
@@ -2753,8 +2823,34 @@ if ((!open)) return null;
                         border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 26%, transparent)',
                       }}
                     >
-                      <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelText)' }}>
-                        虚拟适配屏
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                        <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelText)' }}>
+                          虚拟适配屏
+                        </span>
+                        {!isFloatingWindow && onLaunchTargetInFloatingWindow ? (
+                          <div style={{ display: 'inline-flex', gap: 4 }}>
+                            <button
+                              type="button"
+                              data-testid="mac-virtual-launch-mode-tab"
+                              className={virtualAppLaunchSurface === 'tab' ? 'mac-primary-button' : 'mac-secondary-button'}
+                              aria-pressed={virtualAppLaunchSurface === 'tab'}
+                              style={{ fontSize: 10, minHeight: 22, padding: '2px 6px' }}
+                              onClick={() => setLaunchSurface('tab')}
+                            >
+                              当前标签页
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="mac-virtual-launch-mode-floating"
+                              className={virtualAppLaunchSurface === 'floating' ? 'mac-primary-button' : 'mac-secondary-button'}
+                              aria-pressed={virtualAppLaunchSurface === 'floating'}
+                              style={{ fontSize: 10, minHeight: 22, padding: '2px 6px' }}
+                              onClick={() => setLaunchSurface('floating')}
+                            >
+                              独立浮窗串流
+                            </button>
+                          </div>
+                        ) : null}
                       </div>
                       {appCandidates.length > 0 && (
                         <select
@@ -3686,6 +3782,24 @@ if ((!open)) return null;
     const pickedWindows = pickerCardSelectedIds
       .map((id) => selectableWindows.find((w) => w.streamTargetId === id))
       .filter((w): w is RemoteWindowStreamTargetManifest => Boolean(w));
+    const resolveTargetLogicalDims = (target: RemoteWindowStreamTargetManifest): { width: number; height: number } => {
+      const localDpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 2;
+      const bounds = target.videoTarget.windowBoundsTopLeftPx;
+      const w = bounds && Number.isFinite(bounds.width) && bounds.width > 0
+        ? Math.round(bounds.width)
+        : target.sourcePixelWidth && target.sourcePixelWidth > 0
+          ? Math.round(target.sourcePixelWidth / localDpr)
+          : 760;
+      const h = bounds && Number.isFinite(bounds.height) && bounds.height > 0
+        ? Math.round(bounds.height)
+        : target.sourcePixelHeight && target.sourcePixelHeight > 0
+          ? Math.round(target.sourcePixelHeight / localDpr)
+          : 540;
+      return { width: Math.max(160, w), height: Math.max(120, h) };
+    };
+    const launchInFloatingSurface = Boolean(
+      !isFloatingWindow && onLaunchTargetInFloatingWindow && virtualAppLaunchSurface === 'floating',
+    );
                 return (
                   <div
                     data-testid="mac-stream-source-picker-card"
@@ -3752,12 +3866,54 @@ if ((!open)) return null;
                           ))}
                         </div>
                       ) : null}
+                      {!isFloatingWindow && onLaunchTargetInFloatingWindow ? (
+                        <div
+                          data-testid="mac-picker-launch-mode-bar"
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            padding: '6px 8px',
+                            borderRadius: 8,
+                            background: 'var(--shell-panelBg)',
+                            border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 26%, transparent)',
+                          }}
+                        >
+                          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelText)' }}>
+                            虚拟屏 / 应用串流方式
+                          </span>
+                          <div style={{ display: 'inline-flex', gap: 4 }}>
+                            <button
+                              type="button"
+                              data-testid="mac-picker-launch-mode-tab"
+                              className={virtualAppLaunchSurface === 'tab' ? 'mac-primary-button' : 'mac-secondary-button'}
+                              aria-pressed={virtualAppLaunchSurface === 'tab'}
+                              style={{ fontSize: 11, minHeight: 24, padding: '2px 8px' }}
+                              onClick={() => setLaunchSurface('tab')}
+                            >
+                              当前标签页
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="mac-picker-launch-mode-floating"
+                              className={virtualAppLaunchSurface === 'floating' ? 'mac-primary-button' : 'mac-secondary-button'}
+                              aria-pressed={virtualAppLaunchSurface === 'floating'}
+                              style={{ fontSize: 11, minHeight: 24, padding: '2px 8px' }}
+                              onClick={() => setLaunchSurface('floating')}
+                            >
+                              独立浮窗串流
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
                       {virtualDisplayTemplate && hostVirtualDisplayPresets.length > 0 ? (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
                           {hostVirtualDisplayPresets.slice(0, 4).map((preset) => (
                             <button
                               key={`${preset.width}x${preset.height}`}
                               type="button"
+                              data-testid={`mac-picker-virtual-${preset.width}x${preset.height}`}
                               className="mac-secondary-button"
                               style={{ fontSize: 11, padding: '4px 8px' }}
                               onClick={() => {
@@ -3765,14 +3921,25 @@ if ((!open)) return null;
                                 const h = preset.height;
                                 writeSavedVirtualDisplayDimensions(w, h);
                                 const sized = buildSizedVirtualDisplayTarget(virtualDisplayTemplate, w, h, null);
-                                clientRef.current?.setStreamSourceKind('fullscreen');
-                                onRemoteStreamTargetChangeRef.current?.(
-                                  buildRemoteTargetChangeInfo(sized, [sized], 'standalone', 'fullscreen'),
-                                );
-                                dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
-                                lastTiledSigRef.current = '';
-                                onTiledSlotsChangeRef.current?.([]);
-                                clientRef.current?.startStream(sized, { width: w, height: h }, { selectedTargets: [], fullscreenApp: false, manualConnect: true });
+                                launchInFloatingSurface
+                                  ? onLaunchTargetInFloatingWindow?.({
+                                      target: sized,
+                                      title: sized.videoTarget.title || `虚拟屏 ${w}×${h}`,
+                                      contentWidth: Math.round(w),
+                                      contentHeight: Math.round(h),
+                                      aspectRatio: w / Math.max(1, h),
+                                      sourceKind: 'standalone',
+                                    })
+                                  : (() => {
+                                      clientRef.current?.setStreamSourceKind('fullscreen');
+                                      onRemoteStreamTargetChangeRef.current?.(
+                                        buildRemoteTargetChangeInfo(sized, [sized], 'standalone', 'fullscreen'),
+                                      );
+                                      dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
+                                      lastTiledSigRef.current = '';
+                                      onTiledSlotsChangeRef.current?.([]);
+                                      clientRef.current?.startStream(sized, { width: w, height: h }, { selectedTargets: [], fullscreenApp: false, manualConnect: true });
+                                    })();
                               }}
                             >
                               虚拟屏 {preset.width}×{preset.height}
@@ -3836,6 +4003,47 @@ if ((!open)) return null;
                                     onClick={() => {
     const surface = getSurfaceSize();
     const isAutoBrowser = win.videoTarget.windowId === 'browser:auto';
+    const winDims = resolveTargetLogicalDims(win);
+    const launchFloatingApp = () => {
+      onLaunchTargetInFloatingWindow?.({
+        target: win,
+        selectedTargets: [win],
+        title: winLabel,
+        contentWidth: winDims.width,
+        contentHeight: winDims.height,
+        aspectRatio: winDims.width / Math.max(1, winDims.height),
+        sourceKind: 'standalone',
+      });
+    };
+    const launchFloatingAutoBrowser = () => {
+      const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
+        ? Math.min(2, Math.max(1, window.devicePixelRatio))
+        : 1;
+      const rawW = Math.max(320, Math.round(Math.max(surface.width, 320) * dpr));
+      const rawH = Math.max(320, Math.round(Math.max(surface.height, 320) * dpr));
+      const longSide = Math.max(rawW, rawH);
+      const scale = longSide > 1280 ? 1280 / longSide : 1;
+      const w = Math.max(320, Math.round(rawW * scale)) & ~1;
+      const h = Math.max(320, Math.round(rawH * scale)) & ~1;
+      const sized = buildSizedVirtualDisplayTarget(virtualDisplayTemplate!, w, h, win);
+      onLaunchTargetInFloatingWindow?.({
+        target: sized,
+        selectedTargets: [win],
+        title: sized.videoTarget.title || winLabel,
+        contentWidth: w,
+        contentHeight: h,
+        aspectRatio: w / Math.max(1, h),
+        sourceKind: 'standalone',
+      });
+    };
+    if ((launchInFloatingSurface && isAutoBrowser && virtualDisplayTemplate)) {
+      launchFloatingAutoBrowser();
+      return;
+    }
+    if ((launchInFloatingSurface)) {
+      launchFloatingApp();
+      return;
+    }
         if ((isAutoBrowser && virtualDisplayTemplate)) {
       const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
         ? Math.min(2, Math.max(1, window.devicePixelRatio))
@@ -3893,10 +4101,23 @@ if ((!open)) return null;
                                     title="单独起一路独立串流"
                                     style={{ fontSize: 10, padding: '3px 7px', flexShrink: 0 }}
                                     onClick={() => {
-                                      onRemoteStreamTargetChangeRef.current?.(
-                                        buildRemoteTargetChangeInfo(win, [win], 'standalone'),
-                                      );
-                                      clientRef.current?.selectStreamTargets([win], getSurfaceSize());
+                                      const winDims = resolveTargetLogicalDims(win);
+                                      launchInFloatingSurface
+                                        ? onLaunchTargetInFloatingWindow?.({
+                                            target: win,
+                                            selectedTargets: [win],
+                                            title: winLabel,
+                                            contentWidth: winDims.width,
+                                            contentHeight: winDims.height,
+                                            aspectRatio: winDims.width / Math.max(1, winDims.height),
+                                            sourceKind: 'standalone',
+                                          })
+                                        : (() => {
+                                            onRemoteStreamTargetChangeRef.current?.(
+                                              buildRemoteTargetChangeInfo(win, [win], 'standalone'),
+                                            );
+                                            clientRef.current?.selectStreamTargets([win], getSurfaceSize());
+                                          })();
                                     }}
                                   >
                                     独立流
@@ -3913,9 +4134,25 @@ if ((!open)) return null;
                                 data-testid="mac-picker-start-group"
                                 style={{ flex: 1, fontSize: 11, padding: '6px 8px' }}
                                 onClick={() => {
+                                  const first = pickedWindows[0]!;
+                                  const firstDims = resolveTargetLogicalDims(first);
                                   setPickerCardSelectedIds([]);
-                                  dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
-                                  clientRef.current?.selectStreamTargets(pickedWindows, getSurfaceSize());
+                                  launchInFloatingSurface
+                                    ? onLaunchTargetInFloatingWindow?.({
+                                        target: first,
+                                        selectedTargets: pickedWindows,
+                                        title: pickedWindows.length > 1
+                                          ? `App 组合 (${pickedWindows.length})`
+                                          : (first.videoTarget.ownerName || first.videoTarget.title || first.streamTargetId),
+                                        contentWidth: firstDims.width,
+                                        contentHeight: firstDims.height,
+                                        aspectRatio: firstDims.width / Math.max(1, firstDims.height),
+                                        sourceKind: pickedWindows.length > 1 ? 'group' : 'standalone',
+                                      })
+                                    : (() => {
+                                        dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
+                                        clientRef.current?.selectStreamTargets(pickedWindows, getSurfaceSize());
+                                      })();
                                 }}
                               >
                                 {pickedWindows.length > 1 ? `合并为 App 组合 (${pickedWindows.length})` : `串流所选窗口 (${pickedWindows.length})`}
@@ -3926,7 +4163,23 @@ if ((!open)) return null;
                                 data-testid="mac-picker-start-standalone"
                                 style={{ fontSize: 11, padding: '6px 8px' }}
                                 onClick={() => {
+    const first = pickedWindows[0]!;
     setPickerCardSelectedIds([]);
+    if ((launchInFloatingSurface)) {
+      pickedWindows.forEach((w) => {
+        const wDims = resolveTargetLogicalDims(w);
+        onLaunchTargetInFloatingWindow?.({
+          target: w,
+          selectedTargets: [w],
+          title: w.videoTarget.ownerName || w.videoTarget.title || w.streamTargetId,
+          contentWidth: wDims.width,
+          contentHeight: wDims.height,
+          aspectRatio: wDims.width / Math.max(1, wDims.height),
+          sourceKind: 'standalone',
+        });
+      });
+      return;
+    }
     dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
         if ((pickedWindows.length > 1 && onOpenStandaloneAppPanels)) {
       onOpenStandaloneAppPanels(pickedWindows.map((w) => ({
@@ -3938,9 +4191,9 @@ if ((!open)) return null;
       return;
     }
     onRemoteStreamTargetChangeRef.current?.(
-                                    buildRemoteTargetChangeInfo(pickedWindows[0]!, [pickedWindows[0]!], 'standalone'),
+                                    buildRemoteTargetChangeInfo(first, [first], 'standalone'),
                                   );
-    clientRef.current?.selectStreamTargets([pickedWindows[0]!], getSurfaceSize());
+    clientRef.current?.selectStreamTargets([first], getSurfaceSize());
     }}
                               >
                                 {pickedWindows.length > 1 ? `分别独立起流 (${pickedWindows.length})` : '独立起流'}

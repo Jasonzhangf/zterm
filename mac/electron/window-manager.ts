@@ -10,6 +10,7 @@ import {
   DEFAULT_FLOATING_CHROME_HEIGHT,
   FLOATING_ASPECT_UPDATE_DEADBAND,
   clampFloatingAspectRatio,
+  computeDefaultNonMaximizedBounds,
   computeFloatingMinSize,
   computeFloatingWindowBounds,
   snapBoundsToAspectRatio,
@@ -276,7 +277,14 @@ export interface MacWindowManager {
     windowId: string,
     action: MacWindowActionName,
     displayContext: MacWindowDisplayContext,
-    floatingOptions?: { aspectRatio?: number; chromeHeight?: number; targetCount?: number; targetAspects?: number[] },
+    floatingOptions?: {
+      aspectRatio?: number;
+      chromeHeight?: number;
+      preferredContentWidth?: number;
+      preferredContentHeight?: number;
+      targetCount?: number;
+      targetAspects?: number[];
+    },
   ): MacWindowDisplayState | null;
   restoreWindows(): Array<{ windowId: string; window: MacManagedWindow }>;
   restoreOrCreateWindow(): { windowId: string; window: MacManagedWindow };
@@ -519,6 +527,8 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
     floatingOrb: boolean;
     restoreBounds?: Rectangle;
     orbSavedBounds?: Rectangle;
+    maxContentWidth?: number;
+    maxContentHeight?: number;
   }>();
   const floatingPayloads = new Map<string, MacFloatingWindowBootstrapPayload>();
   const restorePills = new Map<string, MacRestorePillHandle>();
@@ -704,7 +714,14 @@ if ((win && typeof win.isFullScreen === 'function')) return Boolean(win.isFullSc
     windowId: string,
     action: MacWindowActionName,
     displayContext: MacWindowDisplayContext,
-    floatingOptions?: { aspectRatio?: number; chromeHeight?: number; targetCount?: number; targetAspects?: number[] },
+    floatingOptions?: {
+      aspectRatio?: number;
+      chromeHeight?: number;
+      preferredContentWidth?: number;
+      preferredContentHeight?: number;
+      targetCount?: number;
+      targetAspects?: number[];
+    },
   ): MacWindowDisplayState | null {
 const win = windows.get(windowId);
 if ((!win || win.isDestroyed())) return null;
@@ -743,10 +760,24 @@ if ((!win || win.isDestroyed())) return null;
         0,
         Math.round(floatingOptions?.chromeHeight ?? existingFloat?.chromeHeight ?? DEFAULT_FLOATING_CHROME_HEIGHT),
       );
+      const maxContentWidth = typeof floatingOptions?.preferredContentWidth === 'number'
+        && Number.isFinite(floatingOptions.preferredContentWidth)
+        && floatingOptions.preferredContentWidth > 0
+        ? Math.round(floatingOptions.preferredContentWidth)
+        : existingFloat?.maxContentWidth;
+      const maxContentHeight = typeof floatingOptions?.preferredContentHeight === 'number'
+        && Number.isFinite(floatingOptions.preferredContentHeight)
+        && floatingOptions.preferredContentHeight > 0
+        ? Math.round(floatingOptions.preferredContentHeight)
+        : existingFloat?.maxContentHeight;
       const floatBounds = computeFloatingWindowBounds({
         workArea: displayContext.workArea,
         aspectRatio: ratio,
         chromeHeight,
+        preferredContentWidth: floatingOptions?.preferredContentWidth,
+        preferredContentHeight: floatingOptions?.preferredContentHeight,
+        maxContentWidth,
+        maxContentHeight,
         anchorBounds: restoreBounds,
       });
       collapsedWindowIds.delete(windowId);
@@ -759,6 +790,8 @@ if ((!win || win.isDestroyed())) return null;
         alwaysOnTop: nextAlwaysOnTop,
         floatingOrb: false,
         restoreBounds,
+        ...(maxContentWidth ? { maxContentWidth } : {}),
+        ...(maxContentHeight ? { maxContentHeight } : {}),
       });
       updateRecord(windowId, {
         bounds: floatBounds,
@@ -792,7 +825,7 @@ if ((!win || win.isDestroyed())) return null;
       win.setMinimumSize?.(640, 420);
       const nextBounds = existingFloat?.restoreBounds
         ? { ...existingFloat.restoreBounds }
-        : { ...displayContext.workArea };
+        : computeDefaultNonMaximizedBounds(displayContext.workArea);
       win.setBounds?.(nextBounds);
       win.show();
       win.focus();
@@ -1150,7 +1183,14 @@ void window.loadFile(target.filePath!, { query: target.query });
           })
         : explicitBounds;
       window.setBounds(readyBounds);
-      } else if ((!isFloating)) window.maximize();
+      } else if ((!isFloating)) {
+      const ctx = options.resolveDisplayContextForWindow?.(window, records.get(windowId)) ?? {
+        displayId: null,
+        displayLabel: '当前屏幕',
+        workArea: { x: 0, y: 0, width: 1440, height: 900 },
+      };
+      window.setBounds?.(computeDefaultNonMaximizedBounds(ctx.workArea));
+      }
             if ((isFloating && floatingRatio)) {
       window.setFullScreenable?.(false);
       window.setResizable?.(true);
@@ -1303,12 +1343,24 @@ geometryPersistTimers.set(windowId, setTimeout(() => {
     const newId = createWindowId();
     const ratio = clampFloatingAspectRatio(request.aspectRatio);
     const chromeHeight = Math.max(0, Math.round(request.chromeHeight ?? DEFAULT_FLOATING_CHROME_HEIGHT));
+    const maxContentWidth = typeof request.preferredContentWidth === 'number'
+      && Number.isFinite(request.preferredContentWidth)
+      && request.preferredContentWidth > 0
+      ? Math.round(request.preferredContentWidth)
+      : undefined;
+    const maxContentHeight = typeof request.preferredContentHeight === 'number'
+      && Number.isFinite(request.preferredContentHeight)
+      && request.preferredContentHeight > 0
+      ? Math.round(request.preferredContentHeight)
+      : undefined;
     const bounds = computeFloatingWindowBounds({
       workArea: request.displayContext.workArea,
       aspectRatio: ratio,
       chromeHeight,
       preferredContentWidth: request.preferredContentWidth,
       preferredContentHeight: request.preferredContentHeight,
+      maxContentWidth,
+      maxContentHeight,
     });
     const payload: MacFloatingWindowBootstrapPayload = {
       tab: request.tab,
@@ -1331,6 +1383,14 @@ geometryPersistTimers.set(windowId, setTimeout(() => {
       chromeHeight,
       floatingPayload: payload,
     });
+    const createdState = floatingWindowStates.get(newId);
+    if (createdState && (maxContentWidth || maxContentHeight)) {
+      floatingWindowStates.set(newId, {
+        ...createdState,
+        ...(maxContentWidth ? { maxContentWidth } : {}),
+        ...(maxContentHeight ? { maxContentHeight } : {}),
+      });
+    }
     return created;
   }
 
@@ -1396,7 +1456,14 @@ if ((!win || win.isDestroyed() || !existing)) return null;
     if ((!ratioChanged && !chromeChanged)) return getWindowDisplayState(windowId, opts.displayContext);
   if ((existing.floatingOrb)) {
     const nextSavedBounds = existing.orbSavedBounds
-      ? snapBoundsToAspectRatio(existing.orbSavedBounds, nextRatio, nextChrome, opts.displayContext.workArea)
+      ? snapBoundsToAspectRatio(
+          existing.orbSavedBounds,
+          nextRatio,
+          nextChrome,
+          opts.displayContext.workArea,
+          existing.maxContentWidth,
+          existing.maxContentHeight,
+        )
       : undefined;
     floatingWindowStates.set(windowId, {
       ...existing,
@@ -1410,9 +1477,18 @@ if ((!win || win.isDestroyed() || !existing)) return null;
   }
   {
     const minSize = computeFloatingMinSize(nextRatio, nextChrome, opts.displayContext.workArea);
-    win.setMinimumSize?.(minSize.minWidth, minSize.minHeight);
+    const clampedMinW = existing.maxContentWidth ? Math.min(minSize.minWidth, existing.maxContentWidth) : minSize.minWidth;
+    const clampedMinH = existing.maxContentHeight ? Math.min(minSize.minHeight, existing.maxContentHeight + nextChrome) : minSize.minHeight;
+    win.setMinimumSize?.(Math.max(160, clampedMinW), Math.max(120 + nextChrome, clampedMinH));
     win.setAspectRatio?.(nextRatio, { width: 0, height: nextChrome });
-    const nextBounds = snapBoundsToAspectRatio(win.getBounds(), nextRatio, nextChrome, opts.displayContext.workArea);
+    const nextBounds = snapBoundsToAspectRatio(
+      win.getBounds(),
+      nextRatio,
+      nextChrome,
+      opts.displayContext.workArea,
+      existing.maxContentWidth,
+      existing.maxContentHeight,
+    );
     win.setBounds?.(nextBounds);
     floatingWindowStates.set(windowId, {
           ...existing,

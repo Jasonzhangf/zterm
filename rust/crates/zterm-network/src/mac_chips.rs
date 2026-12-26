@@ -469,10 +469,18 @@ fn compute_stage_viewport_metrics(_: &MacColdPolicy, f: Value) -> Result<Value, 
         let nw = jf(c, "nw"); let nh = jf(c, "nh");
         let vw = jf(i, "videoWidth"); let vh = jf(i, "videoHeight");
         let active_w = jf(i, "activeSlotOrigWidth"); let active_h = jf(i, "activeSlotOrigHeight");
-        let rw = mux::mux2_lazy((vw > 0.0), (), |_| js_round((vw * nw) / dpr), |_| 0.0);
-        let rh = mux::mux2_lazy((vh > 0.0), (), |_| js_round((vh * nh) / dpr), |_| 0.0);
-        let orig_w = (rw != 0.0).then_some(rw).or((active_w != 0.0).then_some(active_w)).unwrap_or(jf(cold, "defaultCropWidth"));
-        let orig_h = (rh != 0.0).then_some(rh).or((active_h != 0.0).then_some(active_h)).unwrap_or(jf(cold, "defaultCropHeight"));
+        let raw_rw = mux::mux2_lazy((vw > 0.0), (), |_| (vw * nw) / dpr, |_| 0.0);
+        let raw_rh = mux::mux2_lazy((vh > 0.0), (), |_| (vh * nh) / dpr, |_| 0.0);
+        let has_active = active_w > 0.0 && active_h > 0.0;
+        let has_rw_rh = raw_rw > 0.0 && raw_rh > 0.0;
+        let capped_from_video = mux::mux2_lazy(has_active && has_rw_rh, (), |_| {
+            let nat_scale = (active_w / raw_rw).min(active_h / raw_rh);
+            Some((1.0_f64.max(js_round(raw_rw * nat_scale)), 1.0_f64.max(js_round(raw_rh * nat_scale))))
+        }, |_| None);
+        let (orig_w, orig_h) = capped_from_video
+            .or(has_active.then_some((active_w, active_h)))
+            .or(has_rw_rh.then_some((1.0_f64.max(js_round(raw_rw)), 1.0_f64.max(js_round(raw_rh)))))
+            .unwrap_or((jf(cold, "defaultCropWidth"), jf(cold, "defaultCropHeight")));
         let sw = jf(i, "surfaceWidth"); let sh = jf(i, "surfaceHeight");
         let raw_crop = ((sw > 0.0).then_some(sw).unwrap_or(orig_w) / orig_w).min((sh > 0.0).then_some(sh).unwrap_or(orig_h) / orig_h);
         let s = mux::mux2_lazy(jb(i, "isActual1to1"), (), |_| 1.0_f64.min(raw_crop), |_| raw_crop);
@@ -489,8 +497,12 @@ fn compute_stage_viewport_metrics(_: &MacColdPolicy, f: Value) -> Result<Value, 
     }).unwrap_or(json!({"objectFit": "fill"}));
     let vw = jf(i, "videoWidth"); let vh = jf(i, "videoHeight");
     let aw = jf(i, "activeWindowWidth"); let ah = jf(i, "activeWindowHeight");
-    let logical_w = mux::mux2_lazy((vw > 0.0), (), |_| Some( js_round(vw / dpr)), |_| None).or(mux::mux2_lazy((aw > 0.0), (), |_| Some( js_round(aw)), |_| None)).filter(|w| *w != 0.0);
-    let logical_h = mux::mux2_lazy((vh > 0.0), (), |_| Some( js_round(vh / dpr)), |_| None).or(mux::mux2_lazy((ah > 0.0), (), |_| Some( js_round(ah)), |_| None)).filter(|h| *h != 0.0);
+    let logical_w = mux::mux2_lazy((aw > 0.0), (), |_| Some(js_round(aw)), |_| None)
+        .or(mux::mux2_lazy((vw > 0.0), (), |_| Some(js_round(vw / dpr)), |_| None))
+        .filter(|w| *w != 0.0);
+    let logical_h = mux::mux2_lazy((ah > 0.0), (), |_| Some(js_round(ah)), |_| None)
+        .or(mux::mux2_lazy((vh > 0.0), (), |_| Some(js_round(vh / dpr)), |_| None))
+        .filter(|h| *h != 0.0);
     let uncropped = mux::mux2_lazy(jb(i, "isActual1to1"), (), |_| json!({
         "width": logical_w.map(|w| format!("{}px", js_num(w))).unwrap_or("auto".to_string()),
         "height": logical_h.map(|h| format!("{}px", js_num(h))).unwrap_or("auto".to_string()),
@@ -1857,5 +1869,50 @@ mod tests {
         assert_eq!(label("192.168.1.2"), json!("lan"));
         assert_eq!(label("100.64.bad"), json!("public"));
         assert_eq!(label("192.168.bad"), json!("public"));
+    }
+
+    #[test]
+    fn stage_viewport_metrics_preserve_logical_1to1_under_abr_downscale() {
+        let cold = json!({
+            "defaultPreviewWidth": 1280.0,
+            "defaultPreviewHeight": 720.0,
+            "previewPaddingPx": 16.0,
+            "minSurfaceForPaddingPx": 100.0,
+            "minPreviewWidthPx": 160.0,
+            "minPreviewHeightPx": 120.0,
+            "defaultCropWidth": 800.0,
+            "defaultCropHeight": 600.0
+        });
+        let result = compute_stage_viewport_metrics(
+            &DEFAULT_MAC_COLD_POLICY,
+            json!({
+                "cold": cold,
+                "mode": "cropped-aspect-box",
+                "input": {
+                    "hasSourcePersistKey": false,
+                    "hasSlotCropProp": false,
+                    "isLayoutPreview": false,
+                    "isActual1to1": true,
+                    "appScaleMode": "actual",
+                    "displayMode": "fit",
+                    "dpr": 2.0,
+                    "surfaceWidth": 1600.0,
+                    "surfaceHeight": 1400.0,
+                    "videoWidth": 960.0,
+                    "videoHeight": 1055.0,
+                    "activeSlotOrigWidth": 960.0,
+                    "activeSlotOrigHeight": 1055.0,
+                    "activeWindowWidth": 960.0,
+                    "activeWindowHeight": 1055.0,
+                    "viewerCropRect": { "nx": 0.0, "ny": 0.0, "nw": 1.0, "nh": 1.0 }
+                }
+            }),
+        )
+        .unwrap();
+        assert_eq!(result["boxW"], json!(960.0));
+        assert_eq!(result["boxH"], json!(1055.0));
+        assert_eq!(result["scale"], json!(1.0));
+        assert_eq!(result["uncroppedVideoStyle"]["width"], json!("960px"));
+        assert_eq!(result["uncroppedVideoStyle"]["height"], json!("1055px"));
     }
 }

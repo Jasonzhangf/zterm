@@ -69,7 +69,13 @@ contextBridge.exposeInMainWorld('ztermMac', {
       ipcRenderer.invoke('zterm:window:auto-fit-targets', payload),
     toggleFullScreen: (fullScreen?: boolean) =>
       ipcRenderer.invoke('zterm:window:toggle-fullscreen', typeof fullScreen === 'boolean' ? { fullScreen } : undefined),
-    toggleFloating: (options?: { floating?: boolean; aspectRatio?: number; chromeHeight?: number }) =>
+    toggleFloating: (options?: {
+      floating?: boolean;
+      aspectRatio?: number;
+      chromeHeight?: number;
+      preferredContentWidth?: number;
+      preferredContentHeight?: number;
+    }) =>
       ipcRenderer.invoke('zterm:window:toggle-floating', options),
     setFloatingAspectRatio: (options: { aspectRatio: number; chromeHeight?: number }) =>
       ipcRenderer.invoke('zterm:window:set-floating-aspect', options),

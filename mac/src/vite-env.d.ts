@@ -83,7 +83,13 @@ declare global {
           fullScreen?: boolean,
         ) => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
         toggleFloating?: (
-          options?: { floating?: boolean; aspectRatio?: number; chromeHeight?: number },
+          options?: {
+            floating?: boolean;
+            aspectRatio?: number;
+            chromeHeight?: number;
+            preferredContentWidth?: number;
+            preferredContentHeight?: number;
+          },
         ) => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
         setFloatingAspectRatio?: (
           options: { aspectRatio: number; chromeHeight?: number },
