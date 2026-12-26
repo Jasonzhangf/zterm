@@ -17,6 +17,11 @@ interface ActionResult {
   error?: string;
 }
 
+interface FileNameParts {
+  stem: string;
+  ext: string;
+}
+
 function sanitizeBaseName(raw: string): string {
   const normalized = raw.replace(/\\/g, '/');
   const slash = normalized.lastIndexOf('/');
@@ -28,12 +33,14 @@ function sanitizeBaseName(raw: string): string {
   return cleaned;
 }
 
-function splitNameAndExtension(fileName: string): { stem: string; ext: string } {
+function splitNameAndExtension(fileName: string): FileNameParts {
   const dot = fileName.lastIndexOf('.');
   if (dot > 0 && dot < fileName.length - 1) {
-    return { stem: fileName.slice(0, dot), ext: fileName.slice(dot) };
+    const split: FileNameParts = { stem: fileName.slice(0, dot), ext: fileName.slice(dot) };
+    return split;
   }
-  return { stem: fileName, ext: '' };
+  const plain: FileNameParts = { stem: fileName, ext: '' };
+  return plain;
 }
 
 function resolveCollisionFreeName(existingNames: string[], fileName: string): string {
@@ -81,7 +88,7 @@ function inferUtd(filePath: string, mimeType: string): string {
       // Fallback to generic data type.
     }
   }
-  return uniformTypeDescriptor.UniformDataType.GENERAL_FILE;
+  return uniformTypeDescriptor.UniformDataType.FILE;
 }
 
 export class HarmonyFileBridge {
