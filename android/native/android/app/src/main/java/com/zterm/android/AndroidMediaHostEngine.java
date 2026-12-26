@@ -641,19 +641,29 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         }, constraints);
     }
 
+    static JSONArray buildInitialFocusMediaBindings(String trackId) throws JSONException {
+        String resolvedTrackId = (trackId != null && !trackId.trim().isEmpty())
+            ? trackId.trim()
+            : "zterm-screen-video";
+        JSONObject binding = new JSONObject();
+        binding.put("role", "focus");
+        binding.put("epoch", 0);
+        binding.put("mediaStreamId", "zterm-android-display");
+        binding.put("trackId", resolvedTrackId);
+        JSONArray bindings = new JSONArray();
+        bindings.put(binding);
+        return bindings;
+    }
+
     private void sendStreamOfferV2(StreamSession session, SessionDescription sdp) {
         try {
             JSONObject offerObj = new JSONObject();
             offerObj.put("type", sdp.type.canonicalForm());
             offerObj.put("sdp", sdp.description);
 
-            JSONObject binding = new JSONObject();
-            binding.put("role", "focus");
-            binding.put("epoch", 1);
-            binding.put("mediaStreamId", "zterm-android-display");
-            binding.put("trackId", sharedVideoTrack != null ? sharedVideoTrack.id() : "zterm-screen-video");
-            JSONArray bindings = new JSONArray();
-            bindings.put(binding);
+            JSONArray bindings = buildInitialFocusMediaBindings(
+                sharedVideoTrack != null ? sharedVideoTrack.id() : null
+            );
 
             JSONObject capture = new JSONObject();
             capture.put("source", sharedCaptureSource);

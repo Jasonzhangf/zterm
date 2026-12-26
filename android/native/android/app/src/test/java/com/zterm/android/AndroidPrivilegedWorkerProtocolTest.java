@@ -8,6 +8,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.util.concurrent.atomic.AtomicInteger;
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.Test;
@@ -140,5 +141,26 @@ public final class AndroidPrivilegedWorkerProtocolTest {
         } finally {
             worker.stop();
         }
+    }
+
+    @Test
+    public void buildsInitialFocusMediaBindingWithEpochZeroAndFallbackTrackId() throws JSONException {
+        JSONArray explicit = AndroidMediaHostEngine.buildInitialFocusMediaBindings("zterm-screen-video");
+        assertEquals(1, explicit.length());
+        JSONObject b1 = explicit.getJSONObject(0);
+        assertEquals("focus", b1.getString("role"));
+        assertEquals(0, b1.getInt("epoch"));
+        assertEquals("zterm-android-display", b1.getString("mediaStreamId"));
+        assertEquals("zterm-screen-video", b1.getString("trackId"));
+
+        JSONArray fallbackNull = AndroidMediaHostEngine.buildInitialFocusMediaBindings(null);
+        assertEquals(1, fallbackNull.length());
+        assertEquals("zterm-screen-video", fallbackNull.getJSONObject(0).getString("trackId"));
+        assertEquals(0, fallbackNull.getJSONObject(0).getInt("epoch"));
+
+        JSONArray fallbackBlank = AndroidMediaHostEngine.buildInitialFocusMediaBindings("   ");
+        assertEquals(1, fallbackBlank.length());
+        assertEquals("zterm-screen-video", fallbackBlank.getJSONObject(0).getString("trackId"));
+        assertEquals(0, fallbackBlank.getJSONObject(0).getInt("epoch"));
     }
 }
