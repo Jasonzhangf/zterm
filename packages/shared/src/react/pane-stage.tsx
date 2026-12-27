@@ -133,7 +133,7 @@ function PaneFrame<TTabId extends string>({
       : slot.isActive
         ? 'var(--shell-panelBg, var(--zterm-panel-bg, #05070b))'
         : 'var(--shell-panelSurface, var(--zterm-panel-surface, #252a31))',
-    boxShadow: isDesktopSplit && slot.isActive ? 'inset 0 0 0 1px rgba(125, 162, 224, 0.55)' : undefined,
+    border: isDesktopSplit && slot.isActive ? '1px solid var(--design-outline-strong, rgba(125, 162, 224, 0.55))' : undefined,
     cursor: profile.gesture.dragResizeEnabled && !slot.isActive ? 'pointer' : undefined,
     ...style,
     ...(hidden ? { display: 'none' } : {}),

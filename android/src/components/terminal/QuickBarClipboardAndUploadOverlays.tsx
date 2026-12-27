@@ -50,7 +50,7 @@ export function QuickBarClipboardAndUploadOverlays({
           <div
             style={{
               width: "min(92vw, 360px)",
-              borderRadius: "16px",
+              borderRadius: "10px",
               border: "1px solid var(--amb-panel-border)",
               background: "var(--amb-panel-surface)",
               color: "var(--amb-panel-text)",
@@ -58,11 +58,10 @@ export function QuickBarClipboardAndUploadOverlays({
               display: "flex",
               flexDirection: "column",
               gap: "10px",
-              boxShadow: "0 16px 36px var(--amb-panel-shadow)",
             }}
             onClick={(event) => event.stopPropagation()}
           >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "15px", fontWeight: 700 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "15px", fontWeight: 600 }}>
               <span>发送到对端剪贴板</span>
               <AmbientButton
                 type="button"
@@ -103,7 +102,7 @@ export function QuickBarClipboardAndUploadOverlays({
                   background: "var(--amb-panel-active)",
                   color: "var(--amb-panel-accent)",
                   fontSize: "13px",
-                  fontWeight: 700,
+                  fontWeight: 600,
                   cursor: "pointer",
                 }}
               >
@@ -143,11 +142,10 @@ export function QuickBarClipboardAndUploadOverlays({
             color: "var(--amb-panel-text)",
             border: "1px solid var(--amb-panel-border)",
             padding: "12px 24px",
-            borderRadius: "16px",
+            borderRadius: "10px",
             fontSize: "15px",
-            fontWeight: 700,
+            fontWeight: 600,
             pointerEvents: "none",
-            boxShadow: "0 12px 30px var(--amb-panel-shadow)",
           }}
         >
           {toastMessage}
@@ -165,11 +163,10 @@ export function QuickBarClipboardAndUploadOverlays({
             minWidth: "220px",
             maxWidth: "min(86vw, 320px)",
             padding: "12px 14px",
-            borderRadius: "16px",
+            borderRadius: "10px",
             border: "1px solid var(--amb-panel-border)",
             background: "var(--amb-panel-surface)",
             color: "var(--amb-panel-text)",
-            boxShadow: "0 12px 30px var(--amb-panel-shadow)",
             pointerEvents: "none",
             display: "flex",
             alignItems: "center",
@@ -192,7 +189,7 @@ export function QuickBarClipboardAndUploadOverlays({
             <div
               style={{
                 fontSize: "13px",
-                fontWeight: 800,
+                fontWeight: 600,
                 color: "var(--amb-panel-text)",
                 whiteSpace: "nowrap",
               }}

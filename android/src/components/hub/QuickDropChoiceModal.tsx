@@ -87,7 +87,7 @@ export function QuickDropChoiceModal({
       <div
         style={{
           width: 'min(100%, 380px)',
-          borderRadius: 16,
+          borderRadius: 10,
           border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.16))',
           background: 'var(--zterm-panel-surface, #111827)',
           color: 'var(--zterm-panel-text, #f8fafc)',
@@ -97,7 +97,7 @@ export function QuickDropChoiceModal({
           gap: 12,
         }}
       >
-        <div style={{ fontSize: 15, fontWeight: 700 }}>
+        <div style={{ fontSize: 15, fontWeight: 600 }}>
           {`已拖入 ${state.items.length} 项内容`}
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 150, overflowY: 'auto' }}>
@@ -176,7 +176,7 @@ export function QuickDropChoiceModal({
                   onShowToast(msg, errors.length > 0 ? 'error' : 'success');
                 }).finally(() => revokePreviewUrls(items));
               }}
-              style={{ padding: '11px 12px', borderRadius: 10, fontWeight: 700, background: '#2563eb', color: '#fff', border: 'none' }}
+              style={{ padding: '11px 12px', borderRadius: 10, fontWeight: 600, background: '#2563eb', color: '#fff', border: 'none' }}
             >
               发过去直接打开
             </button>

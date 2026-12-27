@@ -74,11 +74,9 @@ const overlayStyle: React.CSSProperties = {
     borderRadius: "10px",
     border: `1.5px solid ${metrics?.bufferPullActive ? "var(--zterm-panel-accent-border)" : "var(--zterm-panel-border)"}`,
     background: "color-mix(in srgb, var(--zterm-panel-surface) 86%, transparent)",
-    boxShadow: "var(--zterm-settings-shadow)",
     color: "var(--zterm-panel-muted)",
-    fontSize: "8px",
+    fontSize: "11px",
     lineHeight: 1.25,
-    backdropFilter: "blur(8px)",
     pointerEvents: "auto",
     display: "flex",
     flexDirection: "column",
@@ -118,7 +116,7 @@ return undefined;
         debugOverlayDragRef.current.dragging = false;
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "4px", fontWeight: 700 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "4px", fontWeight: 600 }}>
         <span>状态</span>
         <AmbientButton
           type="button"
@@ -132,7 +130,7 @@ return undefined;
             borderRadius: "999px",
             background: "var(--zterm-panel-field, var(--zterm-panel-surface))",
             color: "var(--zterm-panel-text)",
-            fontSize: "9px",
+            fontSize: "11px",
             lineHeight: "12px",
             cursor: "pointer",
           }}

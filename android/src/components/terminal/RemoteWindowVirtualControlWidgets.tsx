@@ -66,7 +66,6 @@ function buildShellGlass(panelAlpha: number): CSSProperties {
     background: `rgba(21, 28, 40, ${panelAlpha})`,
     border: '1px solid color-mix(in srgb, var(--zterm-panel-text, #f1f5f9) 24%, transparent)',
     color: 'var(--zterm-panel-text, #f1f5f9)',
-    boxShadow: '0 6px 20px rgba(0, 0, 0, 0.35)',
   };
 }
 
@@ -177,7 +176,7 @@ if ((widget.kind === 'virtual-mouse')) return (widget.collapsed) ? ((
         style={{
           width: VIRTUAL_MOUSE_EXPANDED_WIDTH_PX,
           height: VIRTUAL_MOUSE_EXPANDED_HEIGHT_PX,
-          borderRadius: 36,
+          borderRadius: 10,
           ...shellGlass,
           background: `color-mix(in srgb, rgba(24, 34, 52, ${panelAlpha}) 84%, rgba(226,232,240,0.18))`,
           position: 'relative',
@@ -216,7 +215,7 @@ if ((widget.kind === 'virtual-mouse')) return (widget.collapsed) ? ((
               pointerEvents: 'none',
             }}
           />
-          <span style={{ fontSize: 10, opacity: 0.72, pointerEvents: 'none' }}>移动</span>
+          <span style={{ fontSize: 11, opacity: 0.72, pointerEvents: 'none' }}>移动</span>
         </div>
 
         {/* Top Left / Right Click Buttons */}
@@ -323,7 +322,7 @@ return undefined;
             style={{
               width: 34,
               height: 54,
-              borderRadius: 17,
+              borderRadius: 10,
               border: '1px solid color-mix(in srgb, currentColor 38%, transparent)',
               background: 'var(--zterm-panel-bg, #151c28)',
               display: 'flex',
@@ -349,7 +348,7 @@ return undefined;
                 border: 'none',
                 background: 'transparent',
                 color: 'inherit',
-                fontSize: 9,
+                fontSize: 11,
                 lineHeight: 1,
                 cursor: 'pointer',
                 padding: 0,
@@ -392,7 +391,7 @@ return undefined;
                 border: 'none',
                 background: 'transparent',
                 color: 'inherit',
-                fontSize: 9,
+                fontSize: 11,
                 lineHeight: 1,
                 cursor: 'pointer',
                 padding: 0,
@@ -528,7 +527,7 @@ return undefined;
                     ? 'var(--zterm-settings-accent, #60a5fa)'
                     : 'var(--zterm-panel-bg, #151c28)',
                   color: canvasLiftPx > 1 ? 'var(--zterm-settings-accent-text, #0f172a)' : 'inherit',
-                  fontSize: 10,
+                  fontSize: 11,
                   fontWeight: 600,
                   lineHeight: 1,
                   display: 'inline-flex',
@@ -560,7 +559,7 @@ return undefined;
           >
             −
           </button>
-          <span style={{ fontSize: 10, opacity: 0.65, pointerEvents: 'none' }}>拖动</span>
+          <span style={{ fontSize: 11, opacity: 0.65, pointerEvents: 'none' }}>拖动</span>
           <button
             type="button"
             data-testid="virtual-mouse-edit-trigger"
@@ -610,7 +609,7 @@ return undefined;
         style={{
           width: 42,
           height: 100,
-          borderRadius: 21,
+          borderRadius: 10,
           ...shellGlass,
           display: 'flex',
           flexDirection: 'column',
@@ -749,7 +748,7 @@ return undefined;
               ? 'var(--zterm-settings-accent, #60a5fa)'
               : 'color-mix(in srgb, currentColor 12%, transparent)',
             color: pressedControlId === 'Enter' ? 'var(--zterm-settings-accent-text, #0f172a)' : 'inherit',
-            fontSize: 10,
+            fontSize: 11,
             fontWeight: 600,
             cursor: 'pointer',
           }}

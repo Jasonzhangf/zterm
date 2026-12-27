@@ -146,7 +146,7 @@ const renderWindowCard = (inst: MacWindowInstanceSummaryInfo, defaultPreset: Mac
             {isCurrentWindow ? (
               <span
                 style={{
-                  fontSize: 10,
+                  fontSize: 11,
                   padding: '2px 6px',
                   borderRadius: 999,
                   background: 'rgba(99, 102, 241, 0.24)',
@@ -157,14 +157,14 @@ const renderWindowCard = (inst: MacWindowInstanceSummaryInfo, defaultPreset: Mac
               </span>
             ) : null}
             {inst.alwaysOnTop ? (
-              <span style={{ fontSize: 10, padding: '1px 5px', borderRadius: 999, background: 'rgba(14, 165, 233, 0.2)', color: '#7dd3fc' }}>置顶</span>
+              <span style={{ fontSize: 11, padding: '1px 5px', borderRadius: 999, background: 'rgba(14, 165, 233, 0.2)', color: '#7dd3fc' }}>置顶</span>
             ) : null}
             {inst.floatingOrb ? (
-              <span style={{ fontSize: 10, opacity: 0.85 }}>悬浮球</span>
+              <span style={{ fontSize: 11, opacity: 0.85 }}>悬浮球</span>
             ) : inst.fullScreen ? (
-              <span style={{ fontSize: 10, opacity: 0.8 }}>全屏</span>
+              <span style={{ fontSize: 11, opacity: 0.8 }}>全屏</span>
             ) : inst.collapsed ? (
-              <span style={{ fontSize: 10, opacity: 0.8 }}>已收起</span>
+              <span style={{ fontSize: 11, opacity: 0.8 }}>已收起</span>
             ) : null}
           </div>
         </div>
@@ -187,7 +187,7 @@ const renderWindowCard = (inst: MacWindowInstanceSummaryInfo, defaultPreset: Mac
                   P{idx + 1} · {KIND_LABELS[pane.kind]} · {pane.hostName || pane.title || pane.targetLabel || '未绑定'}
                 </span>
                 {pane.targetLabel || pane.hostEndpoint ? (
-                  <span style={{ fontSize: 10, opacity: 0.85, flexShrink: 0 }}>
+                  <span style={{ fontSize: 11, opacity: 0.85, flexShrink: 0 }}>
                     {pane.targetLabel || pane.hostEndpoint}
                   </span>
                 ) : null}
@@ -257,11 +257,10 @@ return (
         maxWidth: 'calc(100vw - 24px)',
         maxHeight: 'calc(100vh - 90px)',
         overflowY: 'auto',
-        borderRadius: 12,
+        borderRadius: 10,
         border: '1px solid var(--shell-border, rgba(148, 163, 184, 0.28))',
         background: 'var(--shell-panelSurface, #161b26)',
         color: 'var(--shell-panelText, #e2e8f0)',
-        boxShadow: '0 18px 44px rgba(0, 0, 0, 0.44)',
         padding: 14,
         display: 'flex',
         flexDirection: 'column',

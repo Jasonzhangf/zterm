@@ -17,14 +17,14 @@ export function AppearanceSection({ pinned, onPinnedChange }: AppearanceSectionP
           width: '100%',
           minHeight: '58px',
           padding: '0 16px',
-          borderRadius: '20px',
+          borderRadius: '10px',
           border: `1px solid ${mobileTheme.colors.lightBorder}`,
           backgroundColor: pinned ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-settings-field)',
           color: pinned ? 'var(--zterm-settings-accent)' : 'var(--zterm-settings-text)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          fontWeight: 700,
+          fontWeight: 600,
           cursor: 'pointer',
         }}
       >

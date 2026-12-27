@@ -26,7 +26,7 @@ export function RemoteWindowInputNoticeBanner({
         zIndex: 141,
         pointerEvents: 'none',
         padding: '9px 12px',
-        borderRadius: '12px',
+        borderRadius: '8px',
         border: `1px solid ${notice.tone === 'error'
           ? 'var(--zterm-settings-danger-border)'
           : 'var(--zterm-settings-border)'}`,
@@ -34,13 +34,12 @@ export function RemoteWindowInputNoticeBanner({
           ? 'var(--zterm-settings-danger-soft)'
           : 'var(--zterm-settings-surface)',
         color: 'var(--zterm-settings-text)',
-        boxShadow: 'var(--zterm-settings-shadow)',
       }}
     >
       <div
         style={{
           fontSize: '13px',
-          fontWeight: 800,
+          fontWeight: 600,
           color: notice.tone === 'error'
             ? 'var(--zterm-settings-danger)'
             : 'var(--zterm-settings-warning, var(--zterm-settings-text))',

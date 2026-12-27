@@ -160,7 +160,6 @@ function buildPanelGlass(panelAlpha: number): CSSProperties {
     background: `rgba(21, 28, 40, ${panelAlpha})`,
     border: '1px solid color-mix(in srgb, var(--zterm-panel-text, #f1f5f9) 24%, transparent)',
     color: 'var(--zterm-panel-text, #f1f5f9)',
-    boxShadow: '0 6px 20px rgba(0, 0, 0, 0.35)',
   };
 }
 
@@ -1081,7 +1080,7 @@ if ((!active)) return null;
                   alignItems: 'center',
                   gap: 6,
                   padding: '8px 12px',
-                  borderRadius: 18,
+                  borderRadius: 10,
                   ...shellGlass,
                   pointerEvents: 'auto',
                 }}
@@ -1187,7 +1186,7 @@ if ((!active)) return null;
                             ? '2px solid var(--zterm-settings-accent, #60a5fa)'
                             : '1.5px dashed var(--zterm-settings-accent, #60a5fa)',
                           outlineOffset: 3,
-                          borderRadius: 18,
+                          borderRadius: 10,
                         }
                       : {}),
                   }}
@@ -1202,7 +1201,7 @@ if ((!active)) return null;
                         transform: 'translateX(-50%)',
                         padding: '1px 6px',
                         borderRadius: 999,
-                        fontSize: 10,
+                        fontSize: 11,
                         fontWeight: 600,
                         whiteSpace: 'nowrap',
                         background: 'var(--zterm-settings-accent, #60a5fa)',

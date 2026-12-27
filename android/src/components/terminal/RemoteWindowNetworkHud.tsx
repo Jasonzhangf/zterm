@@ -85,8 +85,6 @@ const hudPillStyle = (active: boolean) => ({
   fontSize: 11,
   fontWeight: active ? 600 : 500,
   whiteSpace: 'nowrap' as const,
-  textShadow: 'none',
-  boxShadow: 'none',
   WebkitFontSmoothing: 'antialiased' as const,
   border: active ? '1px solid transparent' : '1px solid var(--zterm-panel-border)',
   background: active ? 'var(--zterm-settings-accent)' : 'var(--zterm-panel-surface)',
@@ -201,14 +199,12 @@ export function RemoteWindowNetworkHud({
         overflow: 'auto',
         overflowWrap: 'anywhere',
         padding: '10px 12px',
-        borderRadius: 12,
+        borderRadius: 8,
         border: '1px solid var(--zterm-panel-border)',
         background: 'var(--zterm-panel-bg)',
         color: 'var(--zterm-panel-text)',
         fontSize: 12,
         lineHeight: 1.5,
-        textShadow: 'none',
-        boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
         ...hudDrag.panelStyle,
       }}
     >
@@ -224,7 +220,7 @@ export function RemoteWindowNetworkHud({
           ...hudDrag.headerDragProps.style,
         }}
       >
-        <span style={{ fontWeight: 700, color: 'var(--zterm-settings-accent)' }}>{transportLabel || '连接监控'}</span>
+        <span style={{ fontWeight: 600, color: 'var(--zterm-settings-accent)' }}>{transportLabel || '连接监控'}</span>
         <AmbientButton
           type="button"
           data-testid="remote-window-network-hud-close"
@@ -263,7 +259,7 @@ export function RemoteWindowNetworkHud({
                 borderRadius: 6,
                 background: 'transparent',
                 color: 'var(--zterm-panel-text)',
-                fontSize: 10,
+                fontSize: 11,
                 padding: '1px 6px',
                 cursor: 'pointer',
               }}
@@ -336,7 +332,7 @@ export function RemoteWindowNetworkHud({
         >
           {onSelectNetworkPriority ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--zterm-panel-muted)', textShadow: 'none' }}>当前单元网络策略</span>
+              <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--zterm-panel-muted)' }}>当前单元网络策略</span>
               <div style={{ display: 'flex', gap: 4 }}>
                 {HUD_NETWORK_PRIORITY_OPTIONS.map((opt) => {
                   const active = activeNetworkPriority === opt.id;
@@ -358,7 +354,7 @@ export function RemoteWindowNetworkHud({
           ) : null}
           {networkRouteControls?.streamIsolation ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--zterm-panel-muted)', textShadow: 'none' }}>当前码流模式</span>
+              <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--zterm-panel-muted)' }}>当前码流模式</span>
               <div style={{ display: 'flex', gap: 4 }}>
                 {HUD_STREAM_ISOLATION_OPTIONS.map((opt) => {
                   const active = networkRouteControls.streamIsolation!.isSolo === opt.isSolo;

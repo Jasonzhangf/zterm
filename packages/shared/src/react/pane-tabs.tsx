@@ -83,7 +83,7 @@ const baseTabStyle = (header: PaneHeaderTokens, active: boolean): CSSProperties 
     ? 'var(--shell-panelActiveText, var(--zterm-panel-active-text, #cfe0ff))'
     : 'var(--shell-panelText, var(--zterm-panel-text, rgba(231, 238, 252, 0.92)))',
   fontSize: header.tabFontSize,
-  fontWeight: 700,
+  fontWeight: 600,
   padding: active ? header.tabActivePadding : header.tabIdlePadding,
   whiteSpace: 'nowrap',
   overflow: 'hidden',
@@ -175,8 +175,8 @@ export function PaneTabs(props: PaneTabsProps) {
                   borderRadius: 8,
                   backgroundColor: '#ff4d4f',
                   color: '#fff',
-                  fontSize: 10,
-                  fontWeight: 700,
+                  fontSize: 11,
+                  fontWeight: 600,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -224,8 +224,8 @@ export function PaneTabs(props: PaneTabsProps) {
                 alignItems: 'center',
                 justifyContent: 'center',
                 padding: '0 6px',
-                fontSize: '9px',
-                fontWeight: 900,
+                fontSize: '11px',
+                fontWeight: 600,
                 backgroundColor: isActivePane
                   ? 'var(--shell-panelActive, var(--zterm-panel-active, rgba(113, 164, 255, 0.16)))'
                   : 'color-mix(in srgb, var(--shell-panelText, var(--zterm-panel-text, #e7eefc)) 8%, transparent)',
@@ -258,7 +258,6 @@ export function PaneTabs(props: PaneTabsProps) {
               touchAction: 'manipulation',
               WebkitTapHighlightColor: 'transparent',
               outline: 'none',
-              boxShadow: 'none',
               userSelect: 'none',
               minHeight: header.paneScrollerMinHeight,
             }}
@@ -512,7 +511,7 @@ return undefined;
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
-              fontSize: '10px',
+              fontSize: '11px',
               lineHeight: 1,
               backgroundColor: 'rgba(31, 214, 122, 0.18)',
               color: 'var(--shell-panelActiveText, var(--zterm-panel-text, #7ff1cc))',
@@ -573,7 +572,7 @@ return undefined;
             color: 'var(--shell-panelText, var(--zterm-panel-text, inherit))',
             fontSize: '13px',
             lineHeight: 1,
-            fontWeight: 900,
+            fontWeight: 600,
             zIndex: 2,
             pointerEvents: 'auto',
           }}

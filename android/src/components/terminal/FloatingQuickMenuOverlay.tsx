@@ -180,10 +180,9 @@ return (
               zIndex: 130,
               width: "min(320px, calc(100vw - 24px))",
               maxHeight: `min(500px, calc(100dvh - ${Math.max(156, keyboardInsetPx + 64)}px))`,
-              borderRadius: "18px",
+              borderRadius: "10px",
               backgroundColor: "var(--amb-panel-bg)",
               color: "var(--amb-panel-text)",
-              boxShadow: "0 20px 50px var(--amb-panel-shadow)",
               display: "flex",
               flexDirection: "column",
               minHeight: 0,
@@ -209,7 +208,7 @@ return (
                 }}
               >
                 <div>
-                  <div style={{ fontSize: "15px", fontWeight: 800 }}>
+                  <div style={{ fontSize: "15px", fontWeight: 600 }}>
                     快捷输入
                   </div>
                   {copyDebugLabel ? (
@@ -235,7 +234,7 @@ return (
                     backgroundColor: "var(--amb-panel-bg)",
                     color: "var(--amb-panel-text)",
                     fontSize: "18px",
-                    fontWeight: 800,
+                    fontWeight: 600,
                     cursor: "pointer",
                     flexShrink: 0,
                   }}
@@ -248,10 +247,9 @@ return (
               <div
                 className="zterm-quick-input-editor-shell"
                 style={{
-                  borderRadius: "18px",
+                  borderRadius: "10px",
                   border: "1px solid var(--amb-panel-border)",
                   backgroundColor: "var(--amb-panel-bg)",
-                  boxShadow: "none",
                   padding: "6px",
                 }}
               >
@@ -284,7 +282,7 @@ return (
                     maxHeight: "160px",
                     resize: "vertical",
                     padding: "9px 10px",
-                    borderRadius: "12px",
+                    borderRadius: "8px",
                     border: "1px solid var(--amb-panel-border)",
                     backgroundColor: "var(--amb-panel-surface)",
                     color: "var(--amb-panel-text)",
@@ -306,10 +304,10 @@ return (
                     flex: 1,
                     minHeight: "36px",
                     border: "1px solid var(--amb-panel-accent-border)",
-                    borderRadius: "12px",
+                    borderRadius: "8px",
                     backgroundColor: "var(--amb-panel-active)",
                     color: "var(--amb-panel-accent)",
-                    fontWeight: 800,
+                    fontWeight: 600,
                     opacity: !activeSessionId ? 0.45 : 1,
                     cursor: !activeSessionId ? "not-allowed" : "pointer",
                   }}
@@ -324,10 +322,10 @@ return (
                     flex: 1,
                     minHeight: "36px",
                     border: "1px solid var(--amb-panel-accent-border)",
-                    borderRadius: "12px",
+                    borderRadius: "8px",
                     backgroundColor: "var(--amb-panel-active)",
                     color: "var(--amb-panel-accent)",
-                    fontWeight: 800,
+                    fontWeight: 600,
                   }}
                 >
                   发送
@@ -374,14 +372,14 @@ return undefined;
                           minHeight: "34px",
                           padding: "0 10px",
                           border: `1px solid ${active ? "var(--amb-panel-accent-border)" : "var(--amb-panel-border)"}`,
-                          borderRadius: "14px",
+                          borderRadius: "8px",
                           backgroundColor: active
                             ? "var(--amb-panel-active)"
                             : disabled
                               ? "var(--amb-panel-bg)"
                             : "var(--amb-panel-bg)",
                           color: disabled ? "var(--amb-panel-muted)" : active ? "var(--amb-panel-accent)" : "var(--amb-panel-text)",
-                          fontWeight: 800,
+                          fontWeight: 600,
                           opacity: disabled ? 0.58 : 1,
                           cursor: disabled ? "not-allowed" : "pointer",
                         }}
@@ -405,7 +403,7 @@ return undefined;
                         flex: 1,
                         minHeight: "40px",
                         border: "1px solid var(--amb-panel-accent-border)",
-                        borderRadius: "14px",
+                        borderRadius: "8px",
                         backgroundColor: isRemoteWindowTerminalOnlyAction("split-toggle")
                           ? "var(--amb-panel-bg)"
                           : splitVisible
@@ -414,7 +412,7 @@ return undefined;
                         color: isRemoteWindowTerminalOnlyAction("split-toggle")
                           ? "var(--amb-panel-muted)"
                           : splitVisible ? "var(--amb-panel-accent)" : "var(--amb-panel-text)",
-                        fontWeight: 800,
+                        fontWeight: 600,
                         opacity: isRemoteWindowTerminalOnlyAction("split-toggle") ? 0.58 : 1,
                         cursor: isRemoteWindowTerminalOnlyAction("split-toggle") ? "not-allowed" : "pointer",
                       }}
@@ -434,10 +432,10 @@ return undefined;
                       width: "110px",
                       minHeight: "34px",
                       border: "1px solid var(--amb-panel-border)",
-                      borderRadius: "14px",
+                      borderRadius: "8px",
                       backgroundColor: "var(--amb-panel-bg)",
                       color: "var(--amb-panel-text)",
-                      fontWeight: 700,
+                      fontWeight: 600,
                     }}
                   >
                     切换副屏
@@ -455,7 +453,7 @@ return undefined;
                   flex: 1,
                   minWidth: 0,
                   padding: "3px",
-                  borderRadius: "13px",
+                  borderRadius: "8px",
                   backgroundColor: "var(--amb-panel-bg)",
                   border: "1px solid var(--amb-panel-border)",
                 }}
@@ -534,7 +532,7 @@ return undefined;
                             minWidth: 0,
                             minHeight: "36px",
                             border: "none",
-                            borderRadius: "14px",
+                            borderRadius: "8px",
                             backgroundColor: "var(--amb-panel-bg)",
                             color: "var(--amb-panel-text)",
                             padding: "0 10px",
@@ -543,7 +541,7 @@ return undefined;
                             alignItems: "center",
                             justifyContent: "space-between",
                             gap: "8px",
-                            fontWeight: 700,
+                            fontWeight: 600,
                             cursor: "pointer",
                           }}
                         >
@@ -571,7 +569,7 @@ return undefined;
                           style={{
                             width: "36px",
                             height: "36px",
-                            borderRadius: "12px",
+                            borderRadius: "8px",
                             border: "none",
                             backgroundColor: "var(--amb-panel-bg)",
                             color: "var(--amb-panel-text)",
@@ -596,10 +594,10 @@ return undefined;
                     style={{
                       minHeight: "40px",
                       border: "none",
-                      borderRadius: "14px",
+                      borderRadius: "8px",
                       backgroundColor: "var(--amb-panel-bg)",
                       color: "var(--amb-panel-text)",
-                      fontWeight: 800,
+                      fontWeight: 600,
                     }}
                   >
                     {clipboardBusy ? "读取中…" : "读取系统剪贴板"}
@@ -626,7 +624,7 @@ return undefined;
                           width: "100%",
                           minHeight: "46px",
                           border: "none",
-                          borderRadius: "14px",
+                          borderRadius: "8px",
                           backgroundColor: "var(--amb-panel-bg)",
                           color: "var(--amb-panel-text)",
                           padding: "10px 14px",

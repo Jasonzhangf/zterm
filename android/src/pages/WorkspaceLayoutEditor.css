@@ -58,7 +58,7 @@
 .wle-new-tab-step { display: grid; gap: 14px; }
 .wle-saved-disclosure {
   border: 1px solid var(--zterm-panel-border);
-  border-radius: 12px;
+  border-radius: 10px;
   padding: 8px 12px;
   background: var(--zterm-panel-bg);
 }
@@ -98,7 +98,7 @@
   min-width: 0;
   padding: 12px;
   background: var(--zterm-panel-bg);
-  border-radius: 16px;
+  border-radius: 10px;
   border: 1px solid var(--zterm-panel-border);
 }
 .wle-slots article[data-main="true"] { border-color: var(--zterm-settings-accent); }
@@ -166,7 +166,7 @@
   width: 100%;
   min-height: 44px;
   padding: 8px 12px;
-  border-radius: 12px;
+  border-radius: 10px;
   border: 1px solid var(--zterm-panel-border);
   background: var(--zterm-panel-surface);
   color: var(--zterm-panel-text);

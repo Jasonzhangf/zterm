@@ -17,6 +17,8 @@ export * from './connection/tmux-sessions';
 export * from './connection/remote-window-shared-group-probe';
 export * from './connection/protocol';
 export * from './connection/file-transfer-http-stream';
+export * from './connection/multipath-file-transfer-policy';
+export * from './connection/multipath-file-transfer';
 export * from './connection/relay-directory';
 export * from './connection/bridge-connection';
 export * from './react/use-host-storage';

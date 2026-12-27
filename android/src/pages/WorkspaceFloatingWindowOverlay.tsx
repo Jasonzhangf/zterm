@@ -490,11 +490,10 @@ export function WorkspaceFloatingWindowOverlay({
           width: clampedWidth,
           height: totalHeight,
           zIndex: 85,
-          borderRadius: 12,
+          borderRadius: 8,
           overflow: 'hidden' as const,
           background: '#0f172a',
           border: 'none',
-          boxShadow: '0 0 0 1px rgba(148, 163, 184, 0.35), 0 18px 42px rgba(0, 0, 0, 0.55)',
           display: 'flex',
           flexDirection: 'column' as const,
         };
@@ -534,7 +533,6 @@ export function WorkspaceFloatingWindowOverlay({
               borderRadius: 999,
               border: '1.5px solid rgba(255, 255, 255, 0.28)',
               background: 'rgba(15, 23, 42, 0.85)',
-              boxShadow: '0 10px 24px rgba(0, 0, 0, 0.48)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -562,14 +560,13 @@ export function WorkspaceFloatingWindowOverlay({
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
-              fontSize: 10,
+              fontSize: 11,
               lineHeight: '14px',
               padding: '1px 6px',
               borderRadius: 999,
               background: 'rgba(15, 23, 42, 0.88)',
               color: '#f8fafc',
               border: '1px solid rgba(255, 255, 255, 0.18)',
-              boxShadow: '0 2px 8px rgba(0, 0, 0, 0.35)',
               pointerEvents: 'none',
             }}
           >
@@ -690,7 +687,7 @@ export function WorkspaceFloatingWindowOverlay({
               background: 'rgba(239, 68, 68, 0.22)',
               color: '#fecaca',
               fontSize: 16,
-              fontWeight: 700,
+              fontWeight: 600,
               lineHeight: 1,
               touchAction: 'manipulation',
             }}
@@ -748,7 +745,7 @@ export function WorkspaceFloatingWindowOverlay({
                 height: 34,
                 cursor: 'nwse-resize',
                 touchAction: 'none',
-                background: 'linear-gradient(135deg, transparent 58%, rgba(56, 189, 248, 0.85) 58%, rgba(56, 189, 248, 0.85) 68%, transparent 68%, transparent 78%, rgba(56, 189, 248, 0.9) 78%)',
+                background: 'color-mix(in srgb, var(--zterm-panel-accent) 55%, transparent)',
               }}
             />
           ) : null}

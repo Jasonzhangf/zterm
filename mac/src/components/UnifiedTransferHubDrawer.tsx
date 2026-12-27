@@ -527,11 +527,9 @@ return (!open) ? (null) : ((
           flexDirection: 'column',
           gap: 10,
           padding: 12,
-          borderRadius: 12,
+          borderRadius: 10,
           border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 28%, transparent)',
           background: 'var(--shell-panelSurface)',
-          backdropFilter: 'blur(16px)',
-          boxShadow: '0 20px 50px rgba(0, 0, 0, 0.35)',
           color: 'var(--shell-panelText)',
           overflow: 'hidden',
         }}
@@ -610,7 +608,7 @@ return (!open) ? (null) : ((
                 type="button"
                 data-testid="unified-transfer-hub-reveal-btn"
                 className="mac-secondary-button"
-                style={{ fontSize: 10, padding: '2px 6px', whiteSpace: 'nowrap', flexShrink: 0 }}
+                style={{ fontSize: 11, padding: '2px 6px', whiteSpace: 'nowrap', flexShrink: 0 }}
                 onClick={() => void handleRevealDownloaded()}
               >
                 在 Finder 中显示
@@ -647,7 +645,7 @@ return (!open) ? (null) : ((
                   <button
                     type="button"
                     className="mac-secondary-button"
-                    style={{ fontSize: 10, padding: '2px 6px', minHeight: 20, whiteSpace: 'nowrap' }}
+                    style={{ fontSize: 11, padding: '2px 6px', minHeight: 20, whiteSpace: 'nowrap' }}
                     onClick={onOpenSettings}
                   >
                     去设置
@@ -708,7 +706,7 @@ return (!open) ? (null) : ((
               >
                 {loading && !hasLoadedOnce ? '加载中...' : loading ? '处理中...' : '发文件到中转站'}
               </button>
-              <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)', marginTop: 6 }}>拖入 Finder 文件或点击选择后，点选目标设备即刻上传</div>
+              <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', marginTop: 6 }}>拖入 Finder 文件或点击选择后，点选目标设备即刻上传</div>
             </div>
 
             {pendingUploadEntries.length > 0 ? (
@@ -738,7 +736,7 @@ return (!open) ? (null) : ((
                     data-testid="unified-transfer-hub-sort-time"
                     aria-pressed={sortField === 'time'}
                     className={sortField === 'time' ? 'mac-primary-button' : 'mac-secondary-button'}
-                    style={{ fontSize: 10, padding: '2px 7px', minHeight: 20, whiteSpace: 'nowrap' }}
+                    style={{ fontSize: 11, padding: '2px 7px', minHeight: 20, whiteSpace: 'nowrap' }}
                     onClick={() => handleSortFieldClick('time')}
                   >
                     按时间
@@ -748,7 +746,7 @@ return (!open) ? (null) : ((
                     data-testid="unified-transfer-hub-sort-name"
                     aria-pressed={sortField === 'name'}
                     className={sortField === 'name' ? 'mac-primary-button' : 'mac-secondary-button'}
-                    style={{ fontSize: 10, padding: '2px 7px', minHeight: 20, whiteSpace: 'nowrap' }}
+                    style={{ fontSize: 11, padding: '2px 7px', minHeight: 20, whiteSpace: 'nowrap' }}
                     onClick={() => handleSortFieldClick('name')}
                   >
                     按名称
@@ -757,7 +755,7 @@ return (!open) ? (null) : ((
                     type="button"
                     data-testid="unified-transfer-hub-sort-dir"
                     className="mac-secondary-button"
-                    style={{ fontSize: 10, padding: '2px 7px', minHeight: 20, whiteSpace: 'nowrap' }}
+                    style={{ fontSize: 11, padding: '2px 7px', minHeight: 20, whiteSpace: 'nowrap' }}
                     onClick={() => setSortDirection((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
                   >
                     {sortDirection === 'desc' ? '↓ 倒序' : '↑ 正序'}
@@ -767,7 +765,7 @@ return (!open) ? (null) : ((
                     data-testid="unified-transfer-hub-audience-toggle"
                     aria-pressed={!showAllAudience}
                     className={showAllAudience ? 'mac-secondary-button' : 'mac-primary-button'}
-                    style={{ fontSize: 10, padding: '2px 7px', minHeight: 20, whiteSpace: 'nowrap' }}
+                    style={{ fontSize: 11, padding: '2px 7px', minHeight: 20, whiteSpace: 'nowrap' }}
                     onClick={() => setShowAllAudience((v) => !v)}
                   >
                     {showAllAudience ? '只看本机' : '全部'}
@@ -777,7 +775,7 @@ return (!open) ? (null) : ((
                     data-testid="unified-transfer-hub-edit-btn"
                     aria-pressed={editMode}
                     className={editMode ? 'mac-primary-button' : 'mac-secondary-button'}
-                    style={{ fontSize: 10, padding: '2px 7px', minHeight: 20, whiteSpace: 'nowrap' }}
+                    style={{ fontSize: 11, padding: '2px 7px', minHeight: 20, whiteSpace: 'nowrap' }}
                     onClick={() => {
                       setEditMode((prev) => {
                         if (prev) setSelectedItemIds(new Set());
@@ -877,7 +875,7 @@ return (!open) ? (null) : ((
                       {text}
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                      <span style={{ fontSize: 10, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {entry.shared ? '全局' : '本机'} · {entry.sourceDevice}
                       </span>
                       {hasActiveTarget ? (
@@ -943,7 +941,7 @@ return (!open) ? (null) : ((
                       }}
                     />
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                      <span style={{ fontSize: 10, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {entry.shared ? '全局' : '本机'} · {entry.sourceDevice}
                       </span>
                       {hasActiveTarget ? (
@@ -1026,7 +1024,7 @@ return (!open) ? (null) : ((
                       <div style={{ fontSize: 12, fontWeight: 500, wordBreak: 'break-all', flex: 1 }}>{item.fileName}</div>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                      <span style={{ fontSize: 10, opacity: 0.62, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <span style={{ fontSize: 11, opacity: 0.62, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {`${formatBytes(item.bytes)} · ${item.sourceDevice}${shortTime ? ` · ${shortTime}` : ''} · → ${targetLabel}`}
                       </span>
                     </div>

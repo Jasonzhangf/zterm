@@ -201,7 +201,7 @@ return undefined;
             : actionDisplayLabel.length > 3
               ? '11px'
               : '14px',
-        fontWeight: 700,
+        fontWeight: 600,
         cursor: disabled ? 'not-allowed' : 'pointer',
         flexShrink: 0,
         appearance: 'none',
@@ -256,7 +256,7 @@ return undefined;
               ? '48px'
               : '34px',
         fontSize: compact ? '12px' : '13px',
-        fontWeight: 800,
+        fontWeight: 600,
         cursor: disabled ? 'not-allowed' : 'pointer',
         touchAction: 'manipulation',
         flexShrink: 0,

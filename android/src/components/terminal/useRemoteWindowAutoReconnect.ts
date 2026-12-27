@@ -24,6 +24,7 @@ export interface UseRemoteWindowAutoReconnectOptions {
   receiverAttached?: boolean;
   videoHasPlayed?: boolean;
   activeRoutePathLabel?: string | null;
+  hasDirectIpRoute?: boolean;
   onProbeActiveStreamLiveness?: () => Promise<boolean>;
   onEscalateRecovery?: (attempt: number) => boolean | void;
   onRetryTarget: (
@@ -42,6 +43,7 @@ export function useRemoteWindowAutoReconnect({
   receiverAttached = true,
   videoHasPlayed = true,
   activeRoutePathLabel = null,
+  hasDirectIpRoute = false,
   onProbeActiveStreamLiveness,
   onEscalateRecovery,
   onRetryTarget,
@@ -118,13 +120,20 @@ return undefined;
       || state.streamErrorMessage?.includes('已锁屏'),
     ));
   const isErrorOrWaiting = state.phase === 'targetLocked' && state.streamStatus === 'error' && !autoReconnectSuppressed;
+  const directRouteAvailable = Boolean(hasDirectIpRoute)
+    || Boolean(
+      activeRoutePathLabel?.trim()
+      && classifyPathKindFromLabel(activeRoutePathLabel) !== 'relay',
+    );
+  const browserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  const effectiveOnline = !browserOffline || sessionTransportReady || directRouteAvailable;
   const recoveryDecision = reduceRemoteWindowRecoveryDecision({
     type: 'sync',
     locked: state.phase === 'targetLocked',
     streamStatus: state.phase === 'targetLocked' ? state.streamStatus : null,
     hasSession: Boolean(activeSessionId?.trim()),
     transportReady: sessionTransportReady,
-    online: typeof navigator === 'undefined' || navigator.onLine !== false,
+    online: effectiveOnline,
     attempt: reconnectAttempt,
   });
   const retryExhausted = isErrorOrWaiting && recoveryDecision.phase === 'exhausted';
@@ -233,7 +242,7 @@ const decision = reduceRemoteWindowRecoveryDecision({
       streamStatus: state.phase === 'targetLocked' ? state.streamStatus : null,
       hasSession: Boolean(activeSessionId?.trim()),
       transportReady: sessionTransportReady,
-      online: typeof navigator === 'undefined' || navigator.onLine !== false,
+      online: effectiveOnline,
       attempt: reconnectAttempt,
     });
 if ((decision.resetAttempt)) {
@@ -356,12 +365,12 @@ return undefined;
   // Reveal the manual action once automatic attempts are exhausted.
   const silentRetryActive = isErrorOrWaiting && !retryExhausted;
 
-  const browserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  const showOfflineWaitCopy = browserOffline && !sessionTransportReady && !directRouteAvailable;
   const reconnectStatusText = isErrorOrWaiting
     ? retryExhausted
       ? '自动重连已停止，可手动重试'
       : waitingForNetworkOnline
-        ? browserOffline
+        ? showOfflineWaitCopy
           ? '网络已断开，等待网络恢复后自动重连...'
           : '正在恢复主机连接...'
         : `正在自动重连 (${reconnectAttempt + 1})...`

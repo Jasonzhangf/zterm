@@ -135,7 +135,6 @@ return createPortal(
         inset: 0,
         zIndex: 240,
         backgroundColor: 'var(--zterm-sheet-overlay)',
-        backdropFilter: 'blur(10px)',
         display: 'flex',
         alignItems: 'flex-end',
         paddingBottom: overlayBottomInsetStyle,
@@ -146,10 +145,9 @@ return createPortal(
           width: '100%',
           height: overlaySheetHeightStyle,
           maxHeight: overlaySheetHeightStyle,
-          borderRadius: '26px 26px 0 0',
+          borderRadius: '10px 10px 0 0',
           backgroundColor: 'var(--zterm-panel-bg)',
           color: 'var(--zterm-panel-text)',
-          boxShadow: '0 20px 50px var(--zterm-panel-shadow)',
           display: 'flex',
           flexDirection: 'column',
           minHeight: 0,
@@ -195,7 +193,7 @@ return createPortal(
               <div style={{ width: '34px', height: '34px', flexShrink: 0 }} />
             )}
             <div style={{ flex: 1 }}>
-              <div style={{ fontSize: '20px', fontWeight: 800, textAlign: 'center' }}>
+              <div style={{ fontSize: '20px', fontWeight: 600, textAlign: 'center' }}>
                 {mode === 'form'
                   ? (editingId ? '编辑串流快捷键' : '添加串流快捷键')
                   : '串流快捷按键设置'}
@@ -256,7 +254,7 @@ return createPortal(
 
               <div
                 style={{
-                  borderRadius: '20px',
+                  borderRadius: '10px',
                   backgroundColor: 'var(--zterm-panel-surface)',
                   border: '1px solid var(--zterm-panel-border)',
                   overflow: 'hidden',
@@ -272,7 +270,7 @@ return createPortal(
                   }}
                 >
                   <div>
-                    <div style={{ fontSize: '16px', fontWeight: 800 }}>串流快捷栏按键</div>
+                    <div style={{ fontSize: '16px', fontWeight: 600 }}>串流快捷栏按键</div>
                     <div style={{ fontSize: '12px', color: 'var(--zterm-panel-muted)', marginTop: '4px' }}>
                       共 {actions.length} 个按键，按顺序显示在串流工具栏第一行
                     </div>
@@ -287,7 +285,7 @@ return createPortal(
                       border: 'none',
                       backgroundColor: 'color-mix(in srgb, var(--zterm-panel-accent) 14%, transparent)',
                       color: 'var(--zterm-panel-accent)',
-                      fontWeight: 800,
+                      fontWeight: 600,
                       cursor: 'pointer',
                       flexShrink: 0,
                     }}
@@ -319,7 +317,7 @@ return createPortal(
                         cursor: 'pointer',
                       }}
                     >
-                      <div style={{ fontSize: '16px', fontWeight: 700, color: 'var(--zterm-panel-text)' }}>
+                      <div style={{ fontSize: '16px', fontWeight: 600, color: 'var(--zterm-panel-text)' }}>
                         {action.label}
                       </div>
                       <div style={{ fontSize: '12px', color: 'var(--zterm-panel-muted)', marginTop: '2px' }}>
@@ -373,7 +371,7 @@ return createPortal(
           ) : (
             <div
               style={{
-                borderRadius: '24px',
+                borderRadius: '10px',
                 backgroundColor: 'var(--zterm-panel-surface)',
                 border: '1px solid var(--zterm-panel-border)',
                 padding: '18px',
@@ -393,7 +391,7 @@ return createPortal(
                   display: 'grid',
                   gridTemplateColumns: '1fr 1fr',
                   gap: '8px',
-                  borderRadius: '18px',
+                  borderRadius: '10px',
                   backgroundColor: 'var(--zterm-panel-bg)',
                   padding: '6px',
                 }}
@@ -402,11 +400,11 @@ return createPortal(
                   onClick={() => setTab('keyboard')}
                   style={{
                     minHeight: '44px',
-                    borderRadius: '14px',
+                    borderRadius: '8px',
                     border: 'none',
                     backgroundColor: tab === 'keyboard' ? 'var(--zterm-panel-surface)' : 'transparent',
                     color: tab === 'keyboard' ? 'var(--zterm-panel-accent)' : 'var(--zterm-panel-text)',
-                    fontWeight: 800,
+                    fontWeight: 600,
                     cursor: 'pointer',
                   }}
                 >
@@ -416,11 +414,11 @@ return createPortal(
                   onClick={() => setTab('common')}
                   style={{
                     minHeight: '44px',
-                    borderRadius: '14px',
+                    borderRadius: '8px',
                     border: 'none',
                     backgroundColor: tab === 'common' ? 'var(--zterm-panel-surface)' : 'transparent',
                     color: tab === 'common' ? 'var(--zterm-panel-accent)' : 'var(--zterm-panel-text)',
-                    fontWeight: 800,
+                    fontWeight: 600,
                     cursor: 'pointer',
                   }}
                 >
@@ -484,10 +482,10 @@ return createPortal(
                         minWidth: '84px',
                         minHeight: '40px',
                         border: 'none',
-                        borderRadius: '14px',
+                        borderRadius: '8px',
                         backgroundColor: 'color-mix(in srgb, var(--zterm-panel-accent) 14%, transparent)',
                         color: 'var(--zterm-panel-accent)',
-                        fontWeight: 800,
+                        fontWeight: 600,
                         cursor: 'pointer',
                       }}
                     >
@@ -532,10 +530,10 @@ return createPortal(
                   width: '100%',
                   minHeight: '52px',
                   border: '1px solid var(--zterm-panel-accent-border)',
-                  borderRadius: '16px',
+                  borderRadius: '10px',
                   backgroundColor: 'var(--zterm-panel-active)',
                   color: 'var(--zterm-panel-accent)',
-                  fontWeight: 800,
+                  fontWeight: 600,
                   fontSize: '18px',
                   cursor: canSave ? 'pointer' : 'not-allowed',
                   opacity: canSave ? 1 : 0.55,

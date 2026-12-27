@@ -241,7 +241,6 @@ return (!open) ? (null) : ((
         inset: 0,
         zIndex: 120,
         backgroundColor: "var(--zterm-sheet-overlay)",
-        backdropFilter: "blur(10px)",
         display: "flex",
         alignItems: "flex-end",
         paddingBottom: overlayBottomInsetStyle,
@@ -252,10 +251,9 @@ return (!open) ? (null) : ((
           width: "100%",
           height: overlaySheetHeightStyle,
           maxHeight: overlaySheetHeightStyle,
-          borderRadius: "26px 26px 0 0",
+          borderRadius: "10px 10px 0 0",
           backgroundColor: "var(--amb-panel-bg)",
           color: "var(--amb-panel-text)",
-          boxShadow: "0 20px 50px var(--amb-panel-shadow)",
           display: "flex",
           flexDirection: "column",
           minHeight: 0,
@@ -297,7 +295,7 @@ return (!open) ? (null) : ((
               ×
             </AmbientButton>
             <div style={{ flex: 1 }}>
-              <div style={{ fontSize: "20px", fontWeight: 800 }}>
+              <div style={{ fontSize: "20px", fontWeight: 600 }}>
                 快捷输入设置
               </div>
             </div>
@@ -329,7 +327,7 @@ return (!open) ? (null) : ((
             }}
           >
             <div>
-              <div style={{ fontSize: "14px", fontWeight: 700 }}>
+              <div style={{ fontSize: "14px", fontWeight: 600 }}>
                 当前快捷输入
               </div>
             </div>
@@ -342,7 +340,7 @@ return (!open) ? (null) : ((
                 border: "none",
                 backgroundColor: "color-mix(in srgb, var(--zterm-panel-accent) 14%, transparent)",
                 color: "var(--zterm-panel-accent)",
-                fontWeight: 800,
+                fontWeight: 600,
                 cursor: "pointer",
                 flexShrink: 0,
               }}
@@ -353,7 +351,7 @@ return (!open) ? (null) : ((
 
           <div
             style={{
-              borderRadius: "20px",
+              borderRadius: "10px",
               backgroundColor: "var(--zterm-panel-surface)",
               border: "1px solid var(--zterm-panel-border)",
               overflow: "hidden",
@@ -454,7 +452,7 @@ return (!open) ? (null) : ((
           {(editingId !== null || draftActions.length === 0) && (
             <div
               style={{
-                borderRadius: "20px",
+                borderRadius: "10px",
                 backgroundColor: "var(--zterm-panel-surface)",
                 border: "1px solid var(--zterm-panel-border)",
                 padding: "16px",
@@ -464,7 +462,7 @@ return (!open) ? (null) : ((
               }}
             >
               <div>
-                <div style={{ fontSize: "16px", fontWeight: 700 }}>
+                <div style={{ fontSize: "16px", fontWeight: 600 }}>
                   {editingIndex >= 0 ? "编辑快捷输入" : "新增快捷输入"}
                 </div>
               </div>
@@ -494,10 +492,10 @@ return (!open) ? (null) : ((
                     width: "100%",
                     minHeight: "44px",
                     border: "none",
-                    borderRadius: "14px",
+                    borderRadius: "8px",
                     backgroundColor: "var(--zterm-panel-bg)",
                     color: "var(--zterm-panel-text)",
-                    fontWeight: 700,
+                    fontWeight: 600,
                     cursor: "pointer",
                   }}
                 >

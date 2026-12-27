@@ -139,7 +139,7 @@
   min-width: 0;
   min-height: 64px;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: 10px;
   border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
   background: color-mix(in srgb, currentColor 6%, transparent);
   text-align: left;
@@ -164,7 +164,7 @@
 }
 .workspace-home-cloud-badge {
   flex: none;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   padding: 1px 6px;
   border-radius: 999px;
@@ -185,7 +185,7 @@
   justify-content: space-between;
   gap: 10px;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: 10px;
   border: 1px dashed color-mix(in srgb, currentColor 20%, transparent);
   background: color-mix(in srgb, currentColor 4%, transparent);
   font-size: 12px;
@@ -209,14 +209,13 @@
 }
 .workspace-home-tab-card {
   position: relative;
-  border-radius: 12px;
+  border-radius: 10px;
   border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
   background: color-mix(in srgb, currentColor 6%, transparent);
   overflow: hidden;
 }
 .workspace-home-tab-card[data-active="true"] {
   border-color: var(--zterm-settings-accent, currentColor);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--zterm-settings-accent, currentColor) 45%, transparent);
 }
 .workspace-empty .workspace-home-tab-open {
   display: flex;
@@ -279,7 +278,7 @@
 }
 .workspace-home-tab-badge {
   flex: none;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   padding: 1px 5px;
   border-radius: 999px;
@@ -375,7 +374,7 @@
 .workspace-empty h1 { font-size: 22px; margin: 0 0 8px; }
 .workspace-empty > button, .workspace-menu button { padding: 10px 16px; min-height: 44px; width: min(100%, 280px); }
 .workspace-backdrop { position: fixed; inset: 0; z-index: 20000; display: grid; place-items: center; background: #0008; }
-.workspace-menu { width: min(340px, 94vw); height: auto; max-height: 85dvh; border-radius: 20px; gap: 8px; }
+.workspace-menu { width: min(340px, 94vw); height: auto; max-height: 85dvh; border-radius: 10px; gap: 8px; }
 .workspace-pane { position: relative; overflow: hidden; width: 100%; height: 100%; min-width: 0; min-height: 0; contain: layout paint; }
 .zterm-terminal-shell[data-workspace-id] { position: relative; }
 [data-workspace-controls] { position: absolute; inset: 0; pointer-events: none; z-index: 140; }
@@ -401,7 +400,6 @@
   border-radius: 10px;
   background: color-mix(in srgb, var(--zterm-panel-bg) 92%, transparent);
   color: var(--zterm-panel-text);
-  box-shadow: inset 0 0 0 1px var(--zterm-panel-border);
 }
 .workspace-pane-actions button {
   display: grid;
@@ -423,7 +421,6 @@
   top: 0;
   right: 0;
   background: transparent;
-  box-shadow: none;
 }
 [data-pane-active] .workspace-pane-actions > button.workspace-pane-close-btn:only-child {
   place-items: start end;
@@ -437,7 +434,6 @@
   border-radius: 50%;
   font: 13px/var(--close-size, 16px) system-ui;
   background: color-mix(in srgb, var(--zterm-panel-bg) 92%, transparent);
-  box-shadow: inset 0 0 0 1px var(--zterm-panel-border);
 }
 .workspace-preview {
   position: absolute;
@@ -506,7 +502,6 @@
   background: rgba(15, 23, 42, 0.78);
   color: #f8fafc;
   border: 1px solid rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(6px);
 }
 .workspace-preview[data-single-window] small {
   font-size: 11px;
@@ -554,7 +549,6 @@
   border: 1px solid var(--zterm-panel-border, rgba(148, 163, 184, 0.35));
   font-size: 12px;
   font-weight: 600;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
   pointer-events: none;
   white-space: nowrap;
 }
@@ -564,12 +558,11 @@
   max-height: calc(50dvh - 8px);
   padding: 6px;
   gap: 4px;
-  border-radius: 14px;
+  border-radius: 10px;
   overflow-wrap: anywhere;
 }
 .workspace-menu.workspace-split-options { width: min(156px, calc(100vw - 12px)); }
 .preview-rail-overscroll-pill {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
 }
 .workspace-pinch-top-add-bar {
   display: flex;

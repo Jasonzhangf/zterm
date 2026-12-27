@@ -3,8 +3,7 @@ import {
   useState,
   type ButtonHTMLAttributes,
   type CSSProperties,
-  type PointerEvent,
-} from 'react';
+  type PointerEvent } from 'react';
 
 export type AmbientButtonVariant =
   | 'quickbar'
@@ -36,29 +35,15 @@ export interface AmbientButtonProps extends ButtonHTMLAttributes<HTMLButtonEleme
 }
 
 const commonButtonStyle: CSSProperties = {
-  border: '1px solid var(--zterm-skeu-edge-dark)',
-  backgroundColor: 'var(--zterm-skeu-material)',
-  color: 'var(--zterm-skeu-text)',
-  textShadow: 'var(--zterm-skeu-text-shadow, none)',
-  boxShadow: [
-    'inset 1px 1px 0 var(--zterm-skeu-edge-light)',
-    'inset -1px -1px 0 color-mix(in srgb, var(--zterm-skeu-edge-dark) 58%, transparent)',
-    '0 4px 10px var(--zterm-skeu-shadow-soft)',
-  ].join(', '),
-  transition:
-    'box-shadow 160ms cubic-bezier(0.2, 0, 0, 1), background-color 160ms cubic-bezier(0.2, 0, 0, 1), color 160ms cubic-bezier(0.2, 0, 0, 1), transform 160ms cubic-bezier(0.2, 0, 0, 1)',
-};
+  border: '1px solid var(--zterm-settings-border)',
+  backgroundColor: 'var(--zterm-settings-surface)',
+  color: 'var(--zterm-settings-text)',
+  transition: 'background-color 140ms ease, border-color 140ms ease, color 140ms ease' };
 
 const accentButtonStyle: CSSProperties = {
-  border: '1px solid var(--zterm-settings-accent-border)',
-  backgroundColor: 'var(--zterm-skeu-material)',
-  color: 'var(--zterm-settings-accent)',
-  boxShadow: [
-    'inset 1px 1px 0 var(--zterm-skeu-edge-light)',
-    'inset -1px -1px 0 var(--zterm-skeu-edge-light)',
-    '0 4px 10px var(--zterm-skeu-shadow-soft)',
-  ].join(', '),
-};
+  border: '1px solid var(--zterm-settings-accent)',
+  backgroundColor: 'var(--zterm-settings-accent)',
+  color: 'var(--zterm-settings-accent-text)' };
 
 interface AmbientButtonVariantSpec {
   readonly accent?: boolean;
@@ -76,16 +61,14 @@ export const AMBIENT_BUTTON_VARIANT_SPEC_TABLE: Readonly<
       minWidth: '44px',
       height: '40px',
       padding: '0 10px',
-      borderRadius: '12px',
+      borderRadius: '8px',
       fontSize: '14px',
-      fontWeight: 900,
+      fontWeight: 650,
       flex: '0 0 auto',
       display: 'inline-flex',
       alignItems: 'center',
       justifyContent: 'center',
-      gap: '6px',
-    },
-  },
+      gap: '6px' } },
   'settings-disclosure': {
     style: {
       width: '100%',
@@ -94,7 +77,7 @@ export const AMBIENT_BUTTON_VARIANT_SPEC_TABLE: Readonly<
       minHeight: '44px',
       boxSizing: 'border-box',
       padding: '10px 12px',
-      borderRadius: '12px',
+      borderRadius: '8px',
       backgroundColor: 'var(--zterm-settings-surface)',
       color: 'var(--zterm-settings-text)',
       display: 'flex',
@@ -104,48 +87,39 @@ export const AMBIENT_BUTTON_VARIANT_SPEC_TABLE: Readonly<
       gap: '8px 12px',
       textAlign: 'left',
       whiteSpace: 'normal',
-      overflowWrap: 'anywhere',
-    },
-  },
+      overflowWrap: 'anywhere' } },
   'settings-back': {
-    style: { width: '44px', height: '44px', borderRadius: '14px', fontSize: '22px', cursor: 'pointer' },
-  },
+    style: { width: '44px', height: '44px', borderRadius: '8px', fontSize: '22px', cursor: 'pointer' } },
   'settings-save': {
     accent: true,
     style: {
       minWidth: 'clamp(84px, 18vw, 96px)',
       height: '44px',
-      borderRadius: '14px',
-      fontWeight: 800,
+      borderRadius: '8px',
+      fontWeight: 600,
       fontSize: '14px',
       padding: '0 14px',
-      cursor: 'pointer',
-    },
-  },
+      cursor: 'pointer' } },
   'settings-segment': {
     selectableSurface: true,
-    style: { flex: 1, minHeight: '40px', borderRadius: '12px', fontWeight: 800, cursor: 'pointer' },
-  },
+    style: { flex: 1, minHeight: '40px', borderRadius: '8px', fontWeight: 600, cursor: 'pointer' } },
   'settings-toggle': {
     selectableSurface: true,
     style: {
       minHeight: '40px',
       width: '100%',
-      borderRadius: '12px',
-      fontWeight: 800,
+      borderRadius: '8px',
+      fontWeight: 600,
       fontSize: '15px',
       cursor: 'pointer',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
-      gap: '8px',
-    },
-  },
+      gap: '8px' } },
   'settings-skin-option': {
     selectableSurface: true,
     selectableBorder: true,
-    style: { minHeight: '64px', borderRadius: '14px', cursor: 'pointer', textAlign: 'left', padding: '10px 12px' },
-  },
+    style: { minHeight: '64px', borderRadius: '8px', cursor: 'pointer', textAlign: 'left', padding: '10px 12px' } },
   'terminal-pane-menu': {
     selectableSurface: true,
     selectableBorder: true,
@@ -153,11 +127,9 @@ export const AMBIENT_BUTTON_VARIANT_SPEC_TABLE: Readonly<
       minHeight: '34px',
       borderRadius: '10px',
       fontSize: '12px',
-      fontWeight: 700,
+      fontWeight: 600,
       textAlign: 'left',
-      padding: '0 12px',
-    },
-  },
+      padding: '0 12px' } },
   'terminal-route-badge': {
     style: {
       position: 'absolute',
@@ -165,43 +137,37 @@ export const AMBIENT_BUTTON_VARIANT_SPEC_TABLE: Readonly<
       top: '50%',
       transform: 'translateY(-50%)',
       zIndex: 2,
-      minHeight: '18px',
-      padding: '2px 6px',
-      borderRadius: '999px',
-      fontSize: '9px',
-      fontWeight: 900,
+      minHeight: '32px',
+      padding: '0 8px',
+      borderRadius: '6px',
+      fontSize: '11px',
+      fontWeight: 650,
       lineHeight: 1.2,
-      cursor: 'pointer',
-    },
-  },
+      cursor: 'pointer' } },
   accent: {
     accent: true,
     style: {
       width: '40px',
       height: '40px',
-      borderRadius: '12px',
+      borderRadius: '8px',
       lineHeight: 1,
       flex: '0 0 auto',
       display: 'inline-flex',
       alignItems: 'center',
-      justifyContent: 'center',
-    },
-  },
+      justifyContent: 'center' } },
   'accent-wide': {
     accent: true,
     style: {
       marginTop: '6px',
       minHeight: '40px',
       padding: '0 14px',
-      borderRadius: '12px',
+      borderRadius: '8px',
       fontSize: '14px',
-      fontWeight: 800,
+      fontWeight: 600,
       display: 'inline-flex',
       alignItems: 'center',
       gap: '8px',
-      cursor: 'pointer',
-    },
-  },
+      cursor: 'pointer' } },
   'active-session': {
     selectableSurface: true,
     selectableBorder: true,
@@ -209,15 +175,13 @@ export const AMBIENT_BUTTON_VARIANT_SPEC_TABLE: Readonly<
       width: '100%',
       minHeight: '68px',
       padding: '10px 12px',
-      borderRadius: '16px',
+      borderRadius: '8px',
       display: 'grid',
       gridTemplateColumns: 'auto 1fr auto',
       alignItems: 'center',
       gap: '12px',
       textAlign: 'left',
-      minWidth: 0,
-    },
-  },
+      minWidth: 0 } },
   'saved-open': {
     style: {
       flex: '1 1 12rem',
@@ -226,63 +190,49 @@ export const AMBIENT_BUTTON_VARIANT_SPEC_TABLE: Readonly<
       border: '1px solid transparent',
       backgroundColor: 'transparent',
       color: 'inherit',
-      boxShadow: 'none',
       display: 'grid',
       gridTemplateColumns: 'auto minmax(0, 1fr)',
       alignItems: 'center',
       gap: '12px',
       textAlign: 'left',
-      minWidth: 0,
-    },
-  },
+      minWidth: 0 } },
   back: {
-    style: { width: '44px', height: '44px', borderRadius: '14px', fontSize: '22px', cursor: 'pointer' },
-  },
+    style: { width: '44px', height: '44px', borderRadius: '8px', fontSize: '22px', cursor: 'pointer' } },
   save: {
     accent: true,
     style: {
       minWidth: '84px',
       height: '44px',
-      borderRadius: '14px',
-      fontWeight: 800,
+      borderRadius: '8px',
+      fontWeight: 600,
       fontSize: '14px',
       padding: '0 14px',
-      cursor: 'pointer',
-    },
-  },
+      cursor: 'pointer' } },
   'compact-accent': {
     accent: true,
-    style: { borderRadius: '12px', minHeight: '38px', padding: '0 12px', fontWeight: 900, fontSize: '14px', cursor: 'pointer' },
-  },
+    style: { borderRadius: '8px', minHeight: '38px', padding: '0 12px', fontWeight: 650, fontSize: '14px', cursor: 'pointer' } },
   'compact-accent-shadow': {
     accent: true,
-    style: { borderRadius: '12px', minHeight: '38px', padding: '0 14px', fontWeight: 800, fontSize: '14px', cursor: 'pointer' },
-  },
+    style: { borderRadius: '8px', minHeight: '38px', padding: '0 14px', fontWeight: 600, fontSize: '14px', cursor: 'pointer' } },
   option: {
     selectableSurface: true,
-    style: { borderRadius: '12px', padding: '10px 12px', cursor: 'pointer', textAlign: 'left' },
-  },
+    style: { borderRadius: '8px', padding: '10px 12px', cursor: 'pointer', textAlign: 'left' } },
   'option-strong': {
     selectableSurface: true,
-    style: { borderRadius: '12px', padding: '10px 12px', cursor: 'pointer', fontWeight: 700 },
-  },
+    style: { borderRadius: '8px', padding: '10px 12px', cursor: 'pointer', fontWeight: 600 } },
   discover: {
     accent: true,
-    style: { minWidth: '120px', minHeight: '38px', borderRadius: '12px', fontWeight: 800, cursor: 'pointer' },
-  },
+    style: { minWidth: '120px', minHeight: '38px', borderRadius: '8px', fontWeight: 600, cursor: 'pointer' } },
   outline: {
     style: {
       minHeight: '38px',
-      borderRadius: '12px',
-      border: '1px solid var(--zterm-skeu-edge-dark)',
-      backgroundColor: 'var(--zterm-skeu-material)',
-      color: 'var(--zterm-skeu-text)',
-      fontWeight: 800,
+      borderRadius: '8px',
+      border: '1px solid var(--zterm-settings-border)',
+      backgroundColor: 'var(--zterm-settings-surface)',
+      color: 'var(--zterm-settings-text)',
+      fontWeight: 600,
       padding: '0 14px',
-      cursor: 'pointer',
-    },
-  },
-});
+      cursor: 'pointer' } } });
 
 function hasFlatMaterial(variant: AmbientButtonVariant, style: CSSProperties | undefined) {
   return (
@@ -305,17 +255,14 @@ function resolveVariantStyle(
     ...(spec.selectableBorder
       ? {
           border: `1px solid ${
-            selected ? 'var(--zterm-settings-accent-border)' : 'var(--zterm-skeu-edge-dark)'
-          }`,
-        }
+            selected ? 'var(--zterm-settings-accent-border)' : 'var(--zterm-settings-border)'
+          }` }
       : null),
     ...(spec.selectableSurface
       ? {
-          backgroundColor: selected ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-skeu-material)',
-          color: selected ? 'var(--zterm-settings-accent)' : 'var(--zterm-skeu-text)',
-        }
-      : null),
-  };
+          backgroundColor: selected ? 'var(--zterm-settings-accent-soft)' : 'var(--zterm-settings-surface)',
+          color: 'var(--zterm-settings-text)' }
+      : null) };
 }
 
 export const AmbientButton = forwardRef<HTMLButtonElement, AmbientButtonProps>(
@@ -375,8 +322,7 @@ export const AmbientButton = forwardRef<HTMLButtonElement, AmbientButtonProps>(
           ...geometryOverride,
           ...(variant === 'settings-save' && disabled ? { opacity: 0.72 } : null),
           ...style,
-          cursor: disabled ? 'not-allowed' : 'pointer',
-        }}
+          cursor: disabled ? 'not-allowed' : 'pointer' }}
         {...props}
       />
     );

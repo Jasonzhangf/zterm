@@ -100,7 +100,7 @@ const homeAction = {
   height: 'auto', minHeight: '44px', maxWidth: '100%', whiteSpace: 'normal', overflowWrap: 'anywhere',
 } as const;
 const homeTitle = {
-  display: 'block', fontSize: '15px', fontWeight: 900, whiteSpace: 'normal', overflowWrap: 'anywhere',
+  display: 'block', fontSize: '15px', fontWeight: 600, whiteSpace: 'normal', overflowWrap: 'anywhere',
 } as const;
 
 interface ConnectionsPageProps {
@@ -1203,7 +1203,6 @@ return (workspacePicker) ? ((
             margin: `calc(${mobileTheme.safeArea.top} * -1) -14px 0`,
             padding: `${mobileTheme.safeArea.top} 14px 10px`,
             backgroundColor: 'color-mix(in srgb, var(--zterm-settings-background) 94%, transparent)',
-            backdropFilter: 'blur(14px)',
             borderBottom: `1px solid ${mobileTheme.colors.lightBorder}`,
             display: 'flex',
             alignItems: 'center',
@@ -1217,14 +1216,13 @@ return (workspacePicker) ? ((
               style={{
                 width: '40px',
                 height: '40px',
-                borderRadius: '12px',
+                borderRadius: '8px',
                 backgroundColor: 'var(--zterm-skeu-material-active)',
                 color: 'var(--zterm-settings-accent)',
                 display: 'grid',
                 placeItems: 'center',
                 fontSize: '18px',
                 fontWeight: 950,
-                boxShadow: 'var(--zterm-settings-shadow)',
                 flex: '0 0 auto',
               }}
             >
@@ -1285,13 +1283,13 @@ return (workspacePicker) ? ((
             justifyContent: 'space-between',
             gap: '8px',
             padding: '6px 10px',
-            borderRadius: '12px',
+            borderRadius: '8px',
             border: '1px solid var(--zterm-panel-border)',
             background: 'var(--zterm-panel-surface)',
             minWidth: 0,
           }}
         >
-          <span style={{ fontSize: '12px', fontWeight: 800, color: mobileTheme.colors.lightMuted, whiteSpace: 'nowrap' }}>
+          <span style={{ fontSize: '12px', fontWeight: 600, color: mobileTheme.colors.lightMuted, whiteSpace: 'nowrap' }}>
             网络策略
           </span>
           <div style={{ display: 'flex', flexWrap: 'wrap', flex: '1 1 12rem', gap: '4px', minWidth: 0 }}>
@@ -1333,7 +1331,7 @@ return (workspacePicker) ? ((
             className="zterm-skeu-card"
             style={{
               padding: '10px 12px',
-              borderRadius: '14px',
+              borderRadius: '8px',
               border: '1px solid var(--zterm-panel-accent-border)',
               background: 'var(--zterm-panel-surface)',
               display: 'flex',
@@ -1366,7 +1364,7 @@ return (workspacePicker) ? ((
                   padding: '0 10px',
                   borderRadius: '9px',
                   fontSize: '12px',
-                  fontWeight: 700,
+                  fontWeight: 600,
                   border: autoResumeStream ? '1px solid var(--zterm-panel-accent-border)' : '1px solid var(--zterm-panel-border)',
                   background: autoResumeStream ? 'var(--zterm-panel-active)' : 'transparent',
                   color: autoResumeStream ? 'var(--zterm-panel-accent)' : mobileTheme.colors.lightMuted,
@@ -1383,7 +1381,7 @@ return (workspacePicker) ? ((
                   padding: '0 14px',
                   borderRadius: '9px',
                   fontSize: '12px',
-                  fontWeight: 800,
+                  fontWeight: 600,
                   border: '1px solid var(--zterm-panel-accent-border)',
                   background: 'var(--zterm-panel-active)',
                   color: 'var(--zterm-panel-accent)',
@@ -1423,7 +1421,7 @@ return (workspacePicker) ? ((
                   <>
                     <div style={sectionHeaderStyle}>
                       <h2 style={sectionTitleStyle}>可串流机器</h2>
-                      <span style={{ color: mobileTheme.colors.lightMuted, fontSize: '12px', fontWeight: 800 }}>
+                      <span style={{ color: mobileTheme.colors.lightMuted, fontSize: '12px', fontWeight: 600 }}>
                         {streamableMachines.length}
                       </span>
                     </div>
@@ -1455,7 +1453,7 @@ return (workspacePicker) ? ((
                               border: selected ? '1px solid var(--zterm-panel-accent-border)' : '1px solid var(--zterm-panel-border)',
                               background: selected ? 'var(--zterm-panel-active)' : 'var(--zterm-panel-surface)',
                               color: selected ? 'var(--zterm-panel-accent)' : 'var(--zterm-panel-text)',
-                              fontWeight: 800,
+                              fontWeight: 600,
                               fontSize: '13px',
                             }}
                           >
@@ -1471,7 +1469,7 @@ return (workspacePicker) ? ((
                     data-testid="stream-entry-status"
                     style={{
                       padding: '10px 12px',
-                      borderRadius: '12px',
+                      borderRadius: '8px',
                       border: '1px solid var(--zterm-panel-border)',
                       background: 'var(--zterm-panel-surface)',
                       display: 'flex',
@@ -1503,7 +1501,7 @@ return (workspacePicker) ? ((
                           });
                           onOpenSettings();
                         }}
-                        style={{ ...homeAction, padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 800 }}
+                        style={{ ...homeAction, padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 600 }}
                       >
                         网络诊断
                       </AmbientButton>
@@ -1512,7 +1510,7 @@ return (workspacePicker) ? ((
                           type="button"
                           data-testid="stream-entry-retry-connect"
                           onClick={() => triggerPrepareStreamHost(resolvedStreamMachine)}
-                          style={{ ...homeAction, padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 800 }}
+                          style={{ ...homeAction, padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 600 }}
                         >
                           重试
                         </AmbientButton>
@@ -1533,7 +1531,7 @@ return (workspacePicker) ? ((
                             data-testid="stream-entry-refresh-targets"
                             disabled={!streamCatalog.availableOperations.includes('readCatalog')}
                             onClick={() => { void loadStreamTargets(resolvedStreamSessionId); }}
-                            style={{ ...homeAction, padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 800 }}
+                            style={{ ...homeAction, padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 600 }}
                           >
                             {streamCatalog.state === 'checking' ? '加载中…' : '刷新'}
                           </AmbientButton>
@@ -1541,7 +1539,7 @@ return (workspacePicker) ? ((
                         <AmbientButton
                           type="button"
                           onClick={dismissStreamCatalog}
-                          style={{ ...homeAction, padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 700 }}
+                          style={{ ...homeAction, padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 600 }}
                         >
                           收起
                         </AmbientButton>
@@ -1579,7 +1577,7 @@ return (workspacePicker) ? ((
                                 flex: 1,
                                 minWidth: 0,
                                 padding: '12px 14px',
-                                borderRadius: '14px',
+                                borderRadius: '8px',
                                 border: '1px solid var(--zterm-panel-border)',
                                 background: 'var(--zterm-panel-surface)',
                                 color: 'var(--zterm-panel-text)',
@@ -1596,7 +1594,7 @@ return (workspacePicker) ? ((
                                   {isDesktop ? '全屏桌面' : '应用窗口'}{bounds ? ` · ${Math.round(bounds.width)}×${Math.round(bounds.height)}` : ''}
                                 </span>
                               </span>
-                              <span style={{ fontSize: '12px', fontWeight: 900, color: 'var(--zterm-panel-accent)', whiteSpace: 'nowrap' }}>
+                              <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--zterm-panel-accent)', whiteSpace: 'nowrap' }}>
                                 进入串流 →
                               </span>
                             </AmbientButton>
@@ -1619,12 +1617,12 @@ return (workspacePicker) ? ((
                                   ...homeAction,
                                   flexShrink: 0,
                                   padding: '0 12px',
-                                  borderRadius: '14px',
+                                  borderRadius: '8px',
                                   border: '1px solid var(--zterm-panel-accent)',
                                   background: 'var(--zterm-panel-surface)',
                                   color: 'var(--zterm-panel-accent)',
                                   fontSize: '12px',
-                                  fontWeight: 800,
+                                  fontWeight: 600,
                                   whiteSpace: 'nowrap',
                                 }}
                               >

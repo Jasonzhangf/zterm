@@ -90,7 +90,6 @@ export function RemoteWindowImmersiveExitPill({ onExit }: { onExit: () => void }
         transform: 'translateX(-50%)',
         zIndex: 10020,
         background: 'rgba(15, 20, 28, 0.42)',
-        backdropFilter: 'blur(6px)',
         border: '1px solid rgba(255, 255, 255, 0.16)',
         borderRadius: 999,
         color: 'rgba(255, 255, 255, 0.86)',

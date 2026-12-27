@@ -151,7 +151,7 @@ const FIXED_CLUSTER_STYLE = {
   flexShrink: 0,
   alignItems: "center",
   padding: `2px ${FIXED_CLUSTER_PADDING_X}px`,
-  borderRadius: "12px",
+  borderRadius: "8px",
   border: "1px solid var(--zterm-panel-border)",
   width: `${QUICK_BAR_FIXED_COLUMNS * FIXED_BUTTON_MIN_WIDTH + (QUICK_BAR_FIXED_COLUMNS - 1) * QUICK_BAR_ROW_GAP + FIXED_CLUSTER_PADDING_X * 2}px`,
 } as const;

@@ -166,7 +166,7 @@ function SingleTrackMonitorOverlay({
           zIndex: 250,
         }}
       >
-        <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--zterm-panel-text, #f2f5fa)' }}>
+        <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--zterm-panel-text, #f2f5fa)' }}>
           系统监控
         </span>
         <button
@@ -181,7 +181,7 @@ function SingleTrackMonitorOverlay({
             background: 'rgba(16, 20, 28, 0.88)',
             color: '#38d47d',
             fontSize: 13,
-            fontWeight: 700,
+            fontWeight: 600,
             cursor: 'pointer',
             flexShrink: 0,
           }}

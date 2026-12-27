@@ -78,7 +78,7 @@ const EMPTY_SHORTCUT_ACTIONS: ConfigShareShortcutAction[] = [];
 function SectionTitle({ title, subtitle }: { title: string; subtitle?: string }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-      <div style={{ fontSize: '15px', fontWeight: 800, color: mobileTheme.colors.lightText }}>{title}</div>
+      <div style={{ fontSize: '15px', fontWeight: 600, color: mobileTheme.colors.lightText }}>{title}</div>
       {subtitle && <div style={{ fontSize: '12px', color: mobileTheme.colors.lightMuted, lineHeight: 1.5 }}>{subtitle}</div>}
     </div>
   );
@@ -437,7 +437,6 @@ return (!rendered) ? (null) : ((
           borderTopRightRadius: '28px',
           backgroundColor: 'var(--zterm-settings-background)',
           padding: `${mobileTheme.safeArea.top} 16px ${mobileTheme.safeArea.bottom}`,
-          boxShadow: mobileTheme.shadow.strong,
           display: 'flex',
           flexDirection: 'column',
           gap: '16px',
@@ -445,7 +444,7 @@ return (!rendered) ? (null) : ((
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: '21px', fontWeight: 800, color: mobileTheme.colors.lightText }}>
+            <div style={{ fontSize: '21px', fontWeight: 600, color: mobileTheme.colors.lightText }}>
               {mode === 'quick-tab' ? 'Quick New Tab' : mode === 'edit-group' ? 'Edit Server Group' : 'New Connection'}
             </div>
             <div style={{ marginTop: '4px', fontSize: '13px', color: mobileTheme.colors.lightMuted, lineHeight: 1.5 }}>
@@ -461,12 +460,11 @@ return (!rendered) ? (null) : ((
             style={{
               width: '42px',
               height: '42px',
-              borderRadius: '14px',
+              borderRadius: '8px',
               border: 'none',
             backgroundColor: 'var(--zterm-settings-surface)',
               color: 'var(--zterm-settings-text)',
               fontSize: '20px',
-              boxShadow: mobileTheme.shadow.soft,
             }}
           >
             ×
@@ -476,10 +474,9 @@ return (!rendered) ? (null) : ((
         {mode === 'new-connection' && (
           <div
             style={{
-              borderRadius: '22px',
+              borderRadius: '10px',
               padding: '16px',
               backgroundColor: 'var(--zterm-settings-surface)',
-              boxShadow: mobileTheme.shadow.soft,
               display: 'flex',
               flexDirection: 'column',
               gap: '12px',
@@ -495,11 +492,11 @@ return (!rendered) ? (null) : ((
               onClick={() => onSelectCleanSession(selectedTarget)}
               style={{
                 border: 'none',
-                borderRadius: '18px',
+                borderRadius: '10px',
                 padding: '14px',
                 backgroundColor: 'var(--zterm-skeu-material)',
                 color: 'var(--zterm-settings-text)',
-                fontWeight: 800,
+                fontWeight: 600,
                 textAlign: 'left',
               }}
             >
@@ -521,10 +518,9 @@ return (!rendered) ? (null) : ((
         {relayDevicesAvailable && (
           <div
             style={{
-              borderRadius: '22px',
+              borderRadius: '10px',
               padding: '16px',
               backgroundColor: 'var(--zterm-settings-surface)',
-              boxShadow: mobileTheme.shadow.soft,
               display: 'flex',
               flexDirection: 'column',
               gap: '12px',
@@ -562,10 +558,9 @@ return (!rendered) ? (null) : ((
 
         <div
           style={{
-            borderRadius: '22px',
+            borderRadius: '10px',
             padding: '16px',
             backgroundColor: 'var(--zterm-settings-surface)',
-            boxShadow: mobileTheme.shadow.soft,
             display: 'flex',
             flexDirection: 'column',
             gap: '12px',
@@ -586,7 +581,7 @@ return (!rendered) ? (null) : ((
             disabled={targetInputLocked}
             style={{
               minHeight: '48px',
-              borderRadius: '16px',
+              borderRadius: '10px',
               border: `1px solid ${mobileTheme.colors.lightBorder}`,
               padding: '0 14px',
               fontSize: '15px',
@@ -605,11 +600,11 @@ return (!rendered) ? (null) : ((
                   }}
                   style={{
                     minHeight: '42px',
-                    borderRadius: '14px',
+                    borderRadius: '8px',
                     border: `1px solid ${newSessionBackend === backend ? mobileTheme.colors.accent : mobileTheme.colors.lightBorder}`,
                     backgroundColor: newSessionBackend === backend ? 'color-mix(in srgb, var(--zterm-settings-accent) 18%, transparent)' : 'var(--zterm-settings-field)',
                     color: mobileTheme.colors.lightText,
-                    fontWeight: 800,
+                    fontWeight: 600,
                     padding: '0 10px',
                   }}
                 >
@@ -630,7 +625,7 @@ return (!rendered) ? (null) : ((
               style={{
                 width: '136px',
                 minHeight: '48px',
-                borderRadius: '16px',
+                borderRadius: '10px',
                 border: `1px solid ${mobileTheme.colors.lightBorder}`,
                 padding: '0 14px',
                 fontSize: '15px',
@@ -645,7 +640,7 @@ return (!rendered) ? (null) : ((
                 flex: 1,
                 minWidth: 0,
                 minHeight: '48px',
-                borderRadius: '16px',
+                borderRadius: '10px',
                 border: `1px solid ${mobileTheme.colors.lightBorder}`,
                 padding: '0 14px',
                 fontSize: '15px',
@@ -655,7 +650,7 @@ return (!rendered) ? (null) : ((
 
         <div
           style={{
-              borderRadius: '16px',
+              borderRadius: '10px',
               padding: '12px 14px',
               backgroundColor: 'var(--zterm-settings-field)',
               display: 'flex',
@@ -665,7 +660,7 @@ return (!rendered) ? (null) : ((
             }}
           >
             <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: mobileTheme.colors.lightText, fontWeight: 700 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: mobileTheme.colors.lightText, fontWeight: 600 }}>
                 <span
                   style={{
                     width: '8px',
@@ -698,11 +693,10 @@ return (!rendered) ? (null) : ((
                   minWidth: '84px',
                   height: '38px',
                   border: '1px solid var(--zterm-settings-accent-border)',
-                  borderRadius: '12px',
+                  borderRadius: '8px',
                   backgroundColor: 'var(--zterm-skeu-material)',
                   color: 'var(--zterm-settings-accent)',
-                  fontWeight: 800,
-                  boxShadow: mobileTheme.shadow.soft,
+                  fontWeight: 600,
                 }}
               >
                 {discoveryState === 'done' ? 'Reconnect' : 'Connect'}
@@ -714,11 +708,10 @@ return (!rendered) ? (null) : ((
                     minWidth: '72px',
                     height: '38px',
                     border: 'none',
-                    borderRadius: '12px',
+                    borderRadius: '8px',
                     backgroundColor: 'var(--zterm-settings-surface)',
                     color: mobileTheme.colors.lightText,
-                    fontWeight: 700,
-                    boxShadow: mobileTheme.shadow.soft,
+                    fontWeight: 600,
                   }}
                 >
                   Refresh
@@ -747,20 +740,19 @@ return (!rendered) ? (null) : ((
                     border: active
                       ? '1px solid var(--zterm-settings-accent-border)'
                       : '1px solid var(--zterm-skeu-edge-dark)',
-                    borderRadius: '16px',
+                    borderRadius: '10px',
                     padding: '10px 12px',
                     backgroundColor: active ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-settings-field)',
                     color: active ? 'var(--zterm-settings-accent)' : 'var(--zterm-settings-text)',
-                    boxShadow: mobileTheme.shadow.soft,
                     textAlign: 'left',
                   }}
                 >
-                  <div style={{ fontWeight: 800 }}>{server.name}</div>
+                  <div style={{ fontWeight: 600 }}>{server.name}</div>
                   <div style={{ fontSize: '11px', opacity: 0.78 }}>{bridgeLabel}</div>
                   {daemonHostId ? (
-                    <div style={{ fontSize: '10px', opacity: 0.72 }}>{daemonLabel}</div>
+                    <div style={{ fontSize: '11px', opacity: 0.72 }}>{daemonLabel}</div>
                   ) : null}
-                  <div style={{ fontSize: '10px', opacity: 0.72 }}>{targetBadge} · {server.authToken ? 'Auth' : 'No auth'}</div>
+                  <div style={{ fontSize: '11px', opacity: 0.72 }}>{targetBadge} · {server.authToken ? 'Auth' : 'No auth'}</div>
                 </AmbientButton>
               );
             })}
@@ -800,7 +792,7 @@ return (!rendered) ? (null) : ((
             data-testid="session-picker-action-error"
             style={{
               padding: '10px 14px',
-              borderRadius: '12px',
+              borderRadius: '8px',
               backgroundColor: 'var(--zterm-settings-danger-soft)',
               color: mobileTheme.colors.danger,
               fontSize: '12px',
@@ -813,10 +805,9 @@ return (!rendered) ? (null) : ((
 
         <div
           style={{
-            borderRadius: '22px',
+            borderRadius: '10px',
             padding: '16px',
             backgroundColor: 'var(--zterm-settings-surface)',
-            boxShadow: mobileTheme.shadow.soft,
             display: 'flex',
             flexDirection: 'column',
             gap: '14px',
@@ -867,11 +858,11 @@ return (!rendered) ? (null) : ((
                     style={{
                       width: '38px',
                       height: '38px',
-                      borderRadius: '12px',
+                      borderRadius: '8px',
                       border: selected ? `2px solid ${mobileTheme.colors.accent}` : `1px solid ${mobileTheme.colors.lightBorder}`,
                       backgroundColor: selected ? 'color-mix(in srgb, var(--zterm-settings-accent) 18%, transparent)' : 'var(--zterm-settings-field)',
                       color: selected ? mobileTheme.colors.accent : mobileTheme.colors.lightMuted,
-                      fontWeight: 900,
+                      fontWeight: 600,
                       flexShrink: 0,
                     }}
                   >
@@ -891,7 +882,7 @@ return undefined;
                   style={{
                     flex: 1,
                     border: 'none',
-                    borderRadius: '18px',
+                    borderRadius: '10px',
                     padding: '12px 14px',
                     backgroundColor: missingRemote
                       ? 'var(--zterm-settings-field)'
@@ -902,7 +893,7 @@ return undefined;
                           : 'var(--zterm-settings-field)',
                     color: mobileTheme.colors.lightText,
                     textAlign: 'left',
-                    fontWeight: 800,
+                    fontWeight: 600,
                   }}
                 >
                   <div data-testid="tmux-session-name">{row.displayName}</div>
@@ -921,10 +912,10 @@ return undefined;
                       minWidth: '56px',
                       height: '44px',
                       border: 'none',
-                      borderRadius: '14px',
+                      borderRadius: '8px',
                       backgroundColor: 'var(--zterm-skeu-material)',
                       color: 'var(--zterm-settings-accent)',
-                      fontWeight: 800,
+                      fontWeight: 600,
                     }}
                   >
                     Enter
@@ -936,10 +927,10 @@ return undefined;
                       minWidth: '56px',
                       height: '44px',
                       border: 'none',
-                      borderRadius: '14px',
+                      borderRadius: '8px',
                       backgroundColor: 'var(--zterm-skeu-material)',
                       color: 'var(--zterm-settings-accent)',
-                      fontWeight: 800,
+                      fontWeight: 600,
                     }}
                   >
                     Open
@@ -962,7 +953,7 @@ return undefined;
                     width: '44px',
                     height: '44px',
                     border: 'none',
-                    borderRadius: '14px',
+                    borderRadius: '8px',
                     backgroundColor: 'var(--zterm-settings-field)',
                     color: 'var(--zterm-settings-text)',
                   }}
@@ -986,7 +977,7 @@ return undefined;
                     minWidth: row.openTab ? '58px' : '44px',
                     height: '44px',
                     border: 'none',
-                    borderRadius: '14px',
+                    borderRadius: '8px',
                     backgroundColor: 'var(--zterm-settings-danger-soft)',
                     color: mobileTheme.colors.danger,
                   }}
@@ -1011,10 +1002,10 @@ return undefined;
               style={{
                 minHeight: '48px',
                 border: '1px solid var(--zterm-settings-accent-border)',
-                borderRadius: '16px',
+                borderRadius: '10px',
                 backgroundColor: 'var(--zterm-skeu-material)',
                 color: 'var(--zterm-settings-accent)',
-                fontWeight: 800,
+                fontWeight: 600,
               }}
             >
               {isEditGroupMode
@@ -1033,7 +1024,7 @@ return undefined;
               style={{
                 flex: 1,
                 minWidth: 0,
-                borderRadius: '16px',
+                borderRadius: '10px',
                 border: `1px solid ${mobileTheme.colors.lightBorder}`,
                 padding: '12px 14px',
                 fontSize: '14px',
@@ -1045,10 +1036,10 @@ return undefined;
               style={{
                 minWidth: '88px',
                 border: '1px solid var(--zterm-settings-accent-border)',
-                borderRadius: '16px',
+                borderRadius: '10px',
                 backgroundColor: 'var(--zterm-skeu-material)',
                 color: 'var(--zterm-settings-accent)',
-                fontWeight: 800,
+                fontWeight: 600,
               }}
             >
               Create
@@ -1059,10 +1050,9 @@ return undefined;
         {mode !== 'new-connection' && (
           <div
             style={{
-              borderRadius: '22px',
+              borderRadius: '10px',
               padding: '16px',
               backgroundColor: 'var(--zterm-settings-surface)',
-              boxShadow: mobileTheme.shadow.soft,
               display: 'flex',
               flexDirection: 'column',
               gap: '12px',
@@ -1073,11 +1063,11 @@ return undefined;
               onClick={() => onSelectCleanSession(selectedTarget)}
               style={{
                 border: 'none',
-                borderRadius: '18px',
+                borderRadius: '10px',
                 padding: '14px',
                 backgroundColor: 'var(--zterm-skeu-material)',
                 color: 'var(--zterm-settings-text)',
-                fontWeight: 800,
+                fontWeight: 600,
                 textAlign: 'left',
               }}
             >
@@ -1107,7 +1097,7 @@ return undefined;
             backgroundColor: 'var(--zterm-sheet-overlay)',
           }}
         >
-          <div style={{ width: 'min(420px, 100%)', borderRadius: '24px', padding: '20px', backgroundColor: 'var(--zterm-settings-surface)', boxShadow: mobileTheme.shadow.soft }}>
+          <div style={{ width: 'min(420px, 100%)', borderRadius: '10px', padding: '20px', backgroundColor: 'var(--zterm-settings-surface)' }}>
             <SectionTitle title="选择新 session backend" subtitle="只创建单一 terminal surface；Herdr 不映射 pane、tab 或 workspace。" />
             <div style={{ display: 'grid', gap: '10px', marginTop: '16px' }}>
               {(['tmux', 'herdr'] as const).map((backend) => (
@@ -1119,12 +1109,12 @@ return undefined;
                     setBackendChoiceOpen(false);
                     void handleCreateSession(backend);
                   }}
-                  style={{ border: backend === 'herdr' ? '1px solid var(--zterm-skeu-edge-dark)' : '1px solid var(--zterm-settings-accent-border)', borderRadius: '16px', padding: '14px', backgroundColor: backend === 'herdr' ? 'var(--zterm-settings-field)' : 'var(--zterm-skeu-material)', color: backend === 'herdr' ? 'var(--zterm-settings-text)' : 'var(--zterm-settings-accent)', fontWeight: 800, textAlign: 'left' }}
+                  style={{ border: backend === 'herdr' ? '1px solid var(--zterm-skeu-edge-dark)' : '1px solid var(--zterm-settings-accent-border)', borderRadius: '10px', padding: '14px', backgroundColor: backend === 'herdr' ? 'var(--zterm-settings-field)' : 'var(--zterm-skeu-material)', color: backend === 'herdr' ? 'var(--zterm-settings-text)' : 'var(--zterm-settings-accent)', fontWeight: 600, textAlign: 'left' }}
                 >
                   {backend === 'tmux' ? 'tmux — existing tmux backend' : 'Herdr — official single-session backend'}
                 </AmbientButton>
               ))}
-              <AmbientButton type="button" onClick={() => setBackendChoiceOpen(false)} style={{ border: '1px solid var(--zterm-settings-border)', borderRadius: '16px', padding: '12px', backgroundColor: 'var(--zterm-settings-field)', color: 'var(--zterm-settings-text)' }}>取消</AmbientButton>
+              <AmbientButton type="button" onClick={() => setBackendChoiceOpen(false)} style={{ border: '1px solid var(--zterm-settings-border)', borderRadius: '10px', padding: '12px', backgroundColor: 'var(--zterm-settings-field)', color: 'var(--zterm-settings-text)' }}>取消</AmbientButton>
             </div>
           </div>
         </div>

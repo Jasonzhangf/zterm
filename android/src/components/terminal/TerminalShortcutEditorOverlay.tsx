@@ -84,7 +84,6 @@ return (
               inset: 0,
               zIndex: 240,
               backgroundColor: "var(--zterm-sheet-overlay)",
-              backdropFilter: "blur(10px)",
               display: "flex",
               alignItems: "flex-end",
               paddingBottom: overlayBottomInsetStyle,
@@ -95,10 +94,9 @@ return (
                 width: "100%",
                 height: overlaySheetHeightStyle,
                 maxHeight: overlaySheetHeightStyle,
-                borderRadius: "26px 26px 0 0",
+                borderRadius: "10px 10px 0 0",
                 backgroundColor: "var(--zterm-panel-bg)",
                 color: "var(--zterm-panel-text)",
-                boxShadow: "0 20px 50px var(--zterm-panel-shadow)",
                 display: "flex",
                 flexDirection: "column",
                 minHeight: 0,
@@ -151,7 +149,7 @@ return (
                   <div
                     style={{
                       fontSize: "20px",
-                      fontWeight: 800,
+                      fontWeight: 600,
                       textAlign: "center",
                     }}
                   >
@@ -208,7 +206,7 @@ return (
                   }}
                 >
                   <div>
-                    <div style={{ fontSize: "14px", fontWeight: 700 }}>
+                    <div style={{ fontSize: "14px", fontWeight: 600 }}>
                       当前滚动快捷键
                     </div>
                     <div
@@ -232,7 +230,7 @@ return (
                       <div
                         key={row}
                         style={{
-                          borderRadius: "20px",
+                          borderRadius: "10px",
                           backgroundColor: "var(--zterm-panel-surface)",
                           border: "1px solid var(--zterm-panel-border)",
                           overflow: "hidden",
@@ -249,7 +247,7 @@ return (
                           }}
                         >
                           <div>
-                            <div style={{ fontSize: "16px", fontWeight: 800 }}>
+                            <div style={{ fontSize: "16px", fontWeight: 600 }}>
                               {rowMeta.title}
                             </div>
                             <div
@@ -271,7 +269,7 @@ return (
                               border: "none",
                               backgroundColor: "color-mix(in srgb, var(--zterm-panel-accent) 14%, transparent)",
                               color: "var(--zterm-panel-accent)",
-                              fontWeight: 800,
+                              fontWeight: 600,
                               cursor: "pointer",
                               flexShrink: 0,
                             }}
@@ -458,7 +456,7 @@ return (
               ) : (
                 <div
                   style={{
-                    borderRadius: "24px",
+                    borderRadius: "10px",
                     backgroundColor: "var(--zterm-panel-surface)",
                     border: "1px solid var(--zterm-panel-border)",
                     padding: "18px",
@@ -477,7 +475,7 @@ return (
                   />
                   <div
                     style={{
-                      borderRadius: "16px",
+                      borderRadius: "10px",
                       backgroundColor: "var(--zterm-panel-bg)",
                       padding: "12px 14px",
                       display: "flex",
@@ -488,7 +486,7 @@ return (
                     <div
                       style={{
                         fontSize: "13px",
-                        fontWeight: 800,
+                        fontWeight: 600,
                         color: "var(--amb-panel-accent)",
                       }}
                     >
@@ -509,7 +507,7 @@ return (
                       display: "grid",
                       gridTemplateColumns: "1fr 1fr",
                       gap: "8px",
-                      borderRadius: "18px",
+                      borderRadius: "10px",
                       backgroundColor: "var(--zterm-panel-bg)",
                       padding: "6px",
                     }}
@@ -518,7 +516,7 @@ return (
                       onClick={() => setShortcutEditorTab("keyboard")}
                       style={{
                         minHeight: "44px",
-                        borderRadius: "14px",
+                        borderRadius: "8px",
                         border: "none",
                         backgroundColor:
                           shortcutEditorTab === "keyboard"
@@ -528,12 +526,8 @@ return (
                           shortcutEditorTab === "keyboard"
                             ? "var(--zterm-panel-accent)"
                             : "var(--zterm-panel-text)",
-                        fontWeight: 800,
+                        fontWeight: 600,
                         cursor: "pointer",
-                        boxShadow:
-                          shortcutEditorTab === "keyboard"
-                            ? "0 1px 2px color-mix(in srgb, var(--zterm-panel-text) 10%, transparent)"
-                            : "none",
                       }}
                     >
                       键盘按键
@@ -542,7 +536,7 @@ return (
                       onClick={() => setShortcutEditorTab("common")}
                       style={{
                         minHeight: "44px",
-                        borderRadius: "14px",
+                        borderRadius: "8px",
                         border: "none",
                         backgroundColor:
                           shortcutEditorTab === "common"
@@ -552,12 +546,8 @@ return (
                           shortcutEditorTab === "common"
                             ? "var(--zterm-panel-accent)"
                             : "var(--zterm-panel-text)",
-                        fontWeight: 800,
+                        fontWeight: 600,
                         cursor: "pointer",
-                        boxShadow:
-                          shortcutEditorTab === "common"
-                            ? "0 1px 2px color-mix(in srgb, var(--zterm-panel-text) 10%, transparent)"
-                            : "none",
                       }}
                     >
                       系统操作
@@ -656,10 +646,10 @@ return (
                             minWidth: "84px",
                             minHeight: "40px",
                             border: "none",
-                            borderRadius: "14px",
+                            borderRadius: "8px",
                             backgroundColor: "color-mix(in srgb, var(--zterm-panel-accent) 14%, transparent)",
                             color: "var(--zterm-panel-accent)",
-                            fontWeight: 800,
+                            fontWeight: 600,
                             cursor: "pointer",
                           }}
                         >
@@ -739,10 +729,10 @@ return (
                       width: "100%",
                       minHeight: "52px",
                       border: "1px solid var(--zterm-panel-accent-border)",
-                      borderRadius: "16px",
+                      borderRadius: "10px",
                       backgroundColor: "var(--zterm-panel-active)",
                       color: "var(--zterm-panel-accent)",
-                      fontWeight: 800,
+                      fontWeight: 600,
                       fontSize: "18px",
                       cursor:
                         !draftShortcutBuild.sequence ||

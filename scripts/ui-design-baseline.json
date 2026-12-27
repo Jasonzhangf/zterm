@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "note": "Ratchet baseline for scripts/check-ui-design.mjs (DESIGN.md §7). Only tighten via --write-baseline; never raise.",
+  "totals": {
+    "css-box-shadow": 0,
+    "css-text-shadow": 0,
+    "css-backdrop-filter": 0,
+    "css-gradient": 0,
+    "css-filter-blur": 0,
+    "css-font-size-small": 0,
+    "css-font-weight-heavy": 0,
+    "css-radius-large": 0,
+    "inline-box-shadow": 0,
+    "inline-text-shadow": 0,
+    "inline-backdrop": 0,
+    "inline-gradient": 0,
+    "inline-font-size-small": 0,
+    "inline-font-weight-heavy": 0,
+    "inline-radius-large": 0
+  },
+  "byPlatform": {}
+}

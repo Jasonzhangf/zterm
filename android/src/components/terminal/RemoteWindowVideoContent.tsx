@@ -251,7 +251,7 @@ return ((streamStarted && receiverAttached) || frozenFrameAvailable || reconnect
               alignItems: 'center',
               gap: 8,
               padding: '12px 16px',
-              borderRadius: 12,
+              borderRadius: 8,
               border: '1px solid var(--zterm-panel-border)',
             }}
           >

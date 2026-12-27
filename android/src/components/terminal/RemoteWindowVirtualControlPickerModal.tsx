@@ -291,7 +291,7 @@ return undefined;
           width: 'min(480px, 100%)',
           maxHeight: '84dvh',
           overflowY: 'auto',
-          borderRadius: 16,
+          borderRadius: 10,
           padding: 14,
           background: 'var(--zterm-panel-bg, #151c28)',
           border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.16))',
@@ -312,7 +312,7 @@ return undefined;
         <div
           style={{
             padding: 10,
-            borderRadius: 12,
+            borderRadius: 8,
             border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.14))',
             background: 'color-mix(in srgb, currentColor 4%, transparent)',
             display: 'flex',
@@ -321,7 +321,7 @@ return undefined;
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 12, fontWeight: 700 }}>自定义任意浮钮</span>
+            <span style={{ fontSize: 12, fontWeight: 600 }}>自定义任意浮钮</span>
             <div style={{ display: 'flex', gap: 4 }}>
               {(
                 [

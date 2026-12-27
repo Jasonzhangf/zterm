@@ -133,11 +133,11 @@ export function buildConsolePage(options: ConsolePageOptions): string {
         width: 34px;
         height: 34px;
         border-radius: 10px;
-        background: linear-gradient(135deg, #4b81c7 0%, #27538e 100%);
+        background: #27538e;
         display: flex;
         align-items: center;
         justify-content: center;
-        font-weight: 800;
+        font-weight: 600;
         font-size: 15px;
         color: #fff;
         letter-spacing: 0.5px;
@@ -427,7 +427,7 @@ export function buildConsolePage(options: ConsolePageOptions): string {
         justify-content: space-between;
         gap: 16px;
         flex-wrap: wrap;
-        background: linear-gradient(120deg, rgba(75, 129, 199, 0.14), rgba(17, 26, 45, 0.96));
+        background: #111a2d;
         border: 1px solid rgba(75, 129, 199, 0.35);
         border-radius: var(--radius);
         padding: 16px 18px;

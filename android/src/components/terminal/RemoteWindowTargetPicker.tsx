@@ -92,7 +92,6 @@ export function RemoteWindowTargetPicker({
       ...(embedded ? {
         position: 'absolute', left: 0, right: 0, top: 0, bottom: 0,
         maxHeight: 'none', height: 'auto', border: 0, borderRadius: 0,
-        boxShadow: 'none', backdropFilter: 'none',
       } : {}),
     }}>
       {embedded ? <div data-testid="remote-window-embedded-picker-header" style={{ ...styles.panelHeader, padding: '8px 12px' }}>
