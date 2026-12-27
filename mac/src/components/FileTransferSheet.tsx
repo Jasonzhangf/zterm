@@ -887,12 +887,11 @@ export function FileTransferSheet({
           height: '82vh',
           background: '#0f172a',
           border: '1px solid rgba(148, 163, 184, 0.28)',
-          borderRadius: 14,
+          borderRadius: 10,
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
           color: '#f1f5f9',
-          boxShadow: '0 24px 64px rgba(0,0,0,0.75)',
         }}
       >
         <input

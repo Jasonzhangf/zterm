@@ -48,13 +48,12 @@ return (
           overflowY: 'auto',
           background: '#0f172a',
           border: '1px solid rgba(148, 163, 184, 0.28)',
-          borderRadius: 14,
+          borderRadius: 10,
           padding: 18,
           color: '#f8fafc',
           display: 'flex',
           flexDirection: 'column',
           gap: 12,
-          boxShadow: '0 24px 60px rgba(0,0,0,0.7)',
         }}
       >
         <div style={{ fontSize: 15, fontWeight: 600 }}>恢复上次布局的连接</div>

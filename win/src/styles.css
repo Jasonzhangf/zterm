@@ -89,7 +89,7 @@ button, input, select { font: inherit; letter-spacing: 0; }
   gap: 6px;
   color: var(--shell-panelMuted);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
 }
 .profile-row {
   display: grid;
@@ -337,7 +337,6 @@ button, input, select { font: inherit; letter-spacing: 0; }
   border-radius: 8px;
   background: var(--shell-panelSurface);
   color: var(--shell-panelText);
-  box-shadow: 0 14px 36px rgb(0 0 0 / 28%);
 }
 .windows-pane-context-menu button {
   display: block;
@@ -369,7 +368,6 @@ button, input, select { font: inherit; letter-spacing: 0; }
   border-radius: 10px;
   background: var(--shell-panelSurface);
   color: var(--shell-panelText);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
 }
 .windows-pane-toolbar { background: var(--shell-panelSurface); color: var(--shell-panelText); }
 .connection-panel { top: auto; bottom: var(--bar); }
@@ -587,7 +585,7 @@ button, input, select { font: inherit; letter-spacing: 0; }
   background-color: var(--shell-panelActive);
   color: var(--shell-panelActiveText);
 }
-.file-browser-kind { color: var(--shell-panelMuted); font-size: 10px; }
+.file-browser-kind { color: var(--shell-panelMuted); font-size: 11px; }
 .file-browser-name { min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-browser-size, .file-browser-empty { color: var(--shell-panelMuted); font-size: 12px; }
 .file-browser-preview h2 { margin: 0 0 8px; font-size: 13px; color: var(--shell-panelText); }

@@ -97,13 +97,12 @@ export function MacRemoteWindowNetStatsCard({
         background: 'var(--shell-panelSurface)',
         color: 'var(--shell-panelText)',
         border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
-        borderRadius: 12,
+        borderRadius: 10,
         padding: 12,
         display: 'flex',
         flexDirection: 'column',
         gap: 6,
         fontSize: 12,
-        boxShadow: '0 16px 40px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
         ...style,
         ...headerDrag.panelStyle,
       }}
@@ -129,7 +128,7 @@ export function MacRemoteWindowNetStatsCard({
             borderBottom: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)',
           }}
         >
-          <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.78, textShadow: 'none' }}>当前单元网络策略</span>
+          <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.78 }}>当前单元网络策略</span>
           <div style={{ display: 'flex', gap: 4 }}>
             {NETWORK_PRIORITY_OPTIONS.map((opt) => {
               const active = activeNetworkPriority === opt.id;
@@ -151,8 +150,6 @@ export function MacRemoteWindowNetStatsCard({
                     fontWeight: active ? 600 : 500,
                     whiteSpace: 'nowrap',
                     cursor: 'pointer',
-                    textShadow: 'none',
-                    boxShadow: 'none',
                     WebkitFontSmoothing: 'antialiased',
                     background: active ? 'var(--shell-panelActive)' : 'var(--shell-panelBg)',
                     color: active ? 'var(--shell-panelActiveText)' : 'var(--shell-panelMuted)',
@@ -238,7 +235,7 @@ export function MacRemoteWindowNetStatsCard({
                 {diag.attributionLabel}
               </span>
             </div>
-            <div style={{ fontSize: 10, opacity: 0.82, lineHeight: 1.35 }}>
+            <div style={{ fontSize: 11, opacity: 0.82, lineHeight: 1.35 }}>
               {diag.diagnosisText}
             </div>
           </div>
@@ -271,7 +268,7 @@ export function MacRemoteWindowNetStatsCard({
         <div style={{ marginTop: 4, paddingTop: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', display: 'flex', flexDirection: 'column', gap: 3 }}>
           <span style={{ opacity: 0.75, fontSize: 11 }}>最近连接历史</span>
           {history.map((item, idx) => (
-            <div key={`${item.atMs}-${idx}`} style={{ fontSize: 10, opacity: 0.85, display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+            <div key={`${item.atMs}-${idx}`} style={{ fontSize: 11, opacity: 0.85, display: 'flex', justifyContent: 'space-between', gap: 6 }}>
               <span style={{ color: item.kind === 'error' || item.kind === 'disconnected' ? '#f87171' : item.kind === 'congestion' ? '#fbbf24' : '#93c5fd', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {item.detail}
               </span>

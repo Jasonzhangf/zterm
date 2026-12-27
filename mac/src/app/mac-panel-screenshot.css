@@ -27,7 +27,6 @@
   border-radius: 8px;
   background: var(--shell-panelSurface);
   color: var(--shell-panelText);
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--shell-panelText) 20%, transparent);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
@@ -85,7 +84,7 @@
 
 .mac-shot-selection {
   pointer-events: auto;
-  box-shadow: 0 0 0 9999px rgb(2 6 23 / 44%);
+  outline: 9999px solid rgb(2 6 23 / 44%);
 }
 
 .mac-shot-handle {

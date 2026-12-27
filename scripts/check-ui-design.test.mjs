@@ -150,6 +150,16 @@ test("CLI writes a baseline and then blocks a new violation in a fixture", () =>
   assert.match(improved.stdout, /improved css-box-shadow: 1 -> 0/);
 });
 
+test("functional terminal renderer glyph rasterization is excluded from UI style scanning", () => {
+  const root = createFixture({
+    "packages/shared/src/terminal/cell-render.ts": "export const s = { background: 'linear-gradient(#000,#111)' };\n",
+    "packages/shared/src/ui/Example.tsx": "export const s = { background: 'linear-gradient(#000,#111)' };\n",
+  });
+  const result = scanUiDesign(root);
+  assert.equal(result.totals["inline-gradient"], 1);
+  assert.equal(result.byPlatform.shared["inline-gradient"], 1);
+});
+
 test("the real repository baseline exists and matches the current scan", () => {
   const root = resolve(dirname(script), "..");
   const baseline = JSON.parse(readFileSync(join(root, BASELINE_RELATIVE_PATH), "utf8"));

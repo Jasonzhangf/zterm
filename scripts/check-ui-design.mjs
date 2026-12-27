@@ -10,6 +10,11 @@ export const BASELINE_RELATIVE_PATH = "scripts/ui-design-baseline.json";
 export const SCAN_ROOTS = ["mac/src", "win/src", "android/src", "packages/shared/src"];
 export const SOURCE_EXTENSIONS = [".css", ".tsx", ".ts"];
 
+// Functional renderer files are not UI styling. cell-render.ts uses CSS gradients as the
+// pixel/quadrant rasterization primitive for Unicode block elements (U+2580..U+259F),
+// so it is excluded from the decorative gradient rules.
+export const FUNCTIONAL_RENDERER_FILES = new Set(["packages/shared/src/terminal/cell-render.ts"]);
+
 const SKIP_DIRECTORIES = new Set([
   "node_modules",
   "dist",
@@ -123,7 +128,7 @@ export function listScannedFiles(root) {
         if (!SKIP_DIRECTORIES.has(entry.name)) visit(absolutePath);
         continue;
       }
-      if (entry.isFile() && isScannedFile(entry.name)) files.push(absolutePath);
+      if (entry.isFile() && isScannedFile(entry.name) && !FUNCTIONAL_RENDERER_FILES.has(relative(root, absolutePath).split(sep).join("/"))) files.push(absolutePath);
     }
   };
   for (const scanRoot of SCAN_ROOTS) {

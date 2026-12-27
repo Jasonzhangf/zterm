@@ -33,7 +33,7 @@ const frameStyle: CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   minHeight: 0,
-  background: 'linear-gradient(180deg, rgba(15, 20, 31, 0.98) 0%, rgba(10, 14, 24, 0.98) 100%)',
+  background: 'rgba(12, 16, 26, 0.98)',
 };
 
 const headerStyle: CSSProperties = {
@@ -54,8 +54,8 @@ const indexStyle: CSSProperties = {
   borderRadius: '999px',
   background: 'rgba(61, 126, 255, 0.18)',
   color: '#cfe0ff',
-  fontWeight: 700,
-  fontSize: '9px',
+  fontWeight: 600,
+  fontSize: '11px',
 };
 
 const bodyStyle: CSSProperties = {
@@ -81,7 +81,7 @@ function PaneFrame({ index, slot, children, showDivider }: PaneColumnFrameProps)
             <span style={indexStyle}>{String(index + 1).padStart(2, '0')}</span>
             <div style={{ minWidth: 0 }}>
               <h2 style={{ margin: 0, fontSize: '13px', lineHeight: 1.15 }}>{slot.title}</h2>
-              <p style={{ margin: '1px 0 0', color: '#8393a8', lineHeight: 1.25, fontSize: '10px' }}>{slot.subtitle}</p>
+              <p style={{ margin: '1px 0 0', color: '#8393a8', lineHeight: 1.25, fontSize: '11px' }}>{slot.subtitle}</p>
             </div>
           </div>
           {slot.badge ? (
@@ -92,8 +92,8 @@ function PaneFrame({ index, slot, children, showDivider }: PaneColumnFrameProps)
                 padding: '3px 7px',
                 background: 'rgba(59, 204, 160, 0.14)',
                 color: '#7ff1cc',
-                fontSize: '9px',
-                fontWeight: 700,
+                fontSize: '11px',
+                fontWeight: 600,
               }}
             >
               {slot.badge}
@@ -120,7 +120,7 @@ export function PaneColumnGrid({ columns, slots, columnTemplate }: PaneColumnGri
         gridTemplateColumns: template,
         gap: 0,
         overflow: 'hidden',
-        borderRadius: '14px',
+        borderRadius: '10px',
         border: '1px solid rgba(255, 255, 255, 0.08)',
         background: 'rgba(8, 10, 15, 0.9)',
       }}

@@ -50,9 +50,7 @@ export function PermissionChecklistModal({
         alignItems: 'center',
         justifyContent: 'center',
         padding: '16px',
-        backgroundColor: 'rgba(8, 12, 20, 0.78)',
-        backdropFilter: 'blur(8px)',
-        WebkitBackdropFilter: 'blur(8px)',
+        backgroundColor: 'rgba(0, 0, 0, 0.62)',
       }}
     >
       <div
@@ -63,21 +61,27 @@ export function PermissionChecklistModal({
           display: 'flex',
           flexDirection: 'column',
           gap: '14px',
-          borderRadius: '20px',
+          borderRadius: '10px',
           padding: '20px',
-          backgroundColor: '#111827',
-          color: '#f8fafc',
-          border: '1px solid rgba(148, 163, 184, 0.24)',
-          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.55)',
+          backgroundColor: 'var(--design-surface, #14171a)',
+          color: 'var(--design-text, #eceef0)',
+          border: '1px solid var(--design-outline, #252a30)',
           fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px' }}>
           <div>
-            <div style={{ fontSize: '18px', fontWeight: 700, lineHeight: 1.3, color: hasLostPermissions ? '#fca5a5' : '#f8fafc' }}>
+            <div
+              style={{
+                fontSize: '18px',
+                fontWeight: 600,
+                lineHeight: 1.3,
+                color: hasLostPermissions ? 'var(--design-danger, #ee8178)' : 'var(--design-text, #eceef0)',
+              }}
+            >
               {hasLostPermissions ? `${platformLabel} 权限丢失 · 请立即维护` : `${platformLabel} 权限检查`}
             </div>
-            <div style={{ marginTop: '4px', fontSize: '13px', lineHeight: 1.5, color: '#94a3b8' }}>
+            <div style={{ marginTop: '4px', fontSize: '13px', lineHeight: 1.5, color: 'var(--design-text-muted, #9aa1aa)' }}>
               {hasLostPermissions
                 ? '检测到之前已授予的权限被系统收回或中断，可能导致后台冻结、视频卡顿或远程控制失效，请重新开启。'
                 : '请先一次性激活所需权限，避免使用过程中频繁弹窗中断。'}
@@ -91,9 +95,11 @@ export function PermissionChecklistModal({
               borderRadius: '999px',
               fontSize: '12px',
               fontWeight: 600,
-              backgroundColor: summary.allGranted ? 'rgba(34, 197, 94, 0.16)' : 'rgba(245, 158, 11, 0.16)',
-              color: summary.allGranted ? '#4ade80' : '#fbbf24',
-              border: `1px solid ${summary.allGranted ? 'rgba(34, 197, 94, 0.35)' : 'rgba(245, 158, 11, 0.35)'}`,
+              backgroundColor: summary.allGranted
+                ? 'color-mix(in srgb, var(--design-success, #63c79b) 16%, transparent)'
+                : 'color-mix(in srgb, var(--design-warning, #e0b35e) 16%, transparent)',
+              color: summary.allGranted ? 'var(--design-success, #63c79b)' : 'var(--design-warning, #e0b35e)',
+              border: `1px solid ${summary.allGranted ? 'var(--design-success, #63c79b)' : 'var(--design-warning, #e0b35e)'}`,
             }}
           >
             {summary.grantedCount} / {summary.total}
@@ -113,19 +119,24 @@ export function PermissionChecklistModal({
             const satisfied = isPermissionSatisfied(item.status);
             const isLost = !satisfied && lostSet.has(item.id);
             const statusColor = satisfied
-              ? '#4ade80'
+              ? 'var(--design-success, #63c79b)'
               : isLost
-                ? '#f87171'
+                ? 'var(--design-danger, #ee8178)'
                 : item.status === 'checking'
-                  ? '#94a3b8'
-                  : '#fbbf24';
+                  ? 'var(--design-text-muted, #9aa1aa)'
+                  : 'var(--design-warning, #e0b35e)';
             const statusBg = satisfied
-              ? 'rgba(34, 197, 94, 0.14)'
+              ? 'color-mix(in srgb, var(--design-success, #63c79b) 16%, transparent)'
               : isLost
-                ? 'rgba(239, 68, 68, 0.18)'
+                ? 'color-mix(in srgb, var(--design-danger, #ee8178) 18%, transparent)'
                 : item.status === 'checking'
-                  ? 'rgba(148, 163, 184, 0.14)'
-                  : 'rgba(245, 158, 11, 0.14)';
+                  ? 'color-mix(in srgb, var(--design-text-muted, #9aa1aa) 16%, transparent)'
+                  : 'color-mix(in srgb, var(--design-warning, #e0b35e) 16%, transparent)';
+            const itemBorder = satisfied
+              ? 'var(--design-success, #63c79b)'
+              : isLost
+                ? 'var(--design-danger, #ee8178)'
+                : 'var(--design-outline-strong, #3b434c)';
 
             return (
               <button
@@ -144,10 +155,12 @@ export function PermissionChecklistModal({
                   justifyContent: 'space-between',
                   gap: '12px',
                   padding: '12px 14px',
-                  borderRadius: '14px',
-                  border: `1px solid ${satisfied ? 'rgba(34, 197, 94, 0.28)' : isLost ? 'rgba(239, 68, 68, 0.55)' : 'rgba(245, 158, 11, 0.32)'}`,
-                  backgroundColor: satisfied ? 'rgba(15, 23, 42, 0.6)' : isLost ? 'rgba(69, 10, 10, 0.45)' : 'rgba(30, 41, 59, 0.85)',
-                  color: '#f8fafc',
+                  borderRadius: '8px',
+                  border: `1px solid ${itemBorder}`,
+                  backgroundColor: isLost
+                    ? 'color-mix(in srgb, var(--design-danger, #ee8178) 12%, var(--design-surface, #14171a))'
+                    : 'var(--design-surface-raised, #1b1f24)',
+                  color: 'var(--design-text, #eceef0)',
                   cursor: satisfied || item.requesting || isActivatingAll ? 'default' : 'pointer',
                   opacity: item.requesting ? 0.78 : 1,
                 }}
@@ -165,11 +178,11 @@ export function PermissionChecklistModal({
                     />
                     <span style={{ fontSize: '14px', fontWeight: 600 }}>{item.title}</span>
                   </div>
-                  <div style={{ marginTop: '4px', fontSize: '12px', lineHeight: 1.45, color: '#94a3b8' }}>
+                  <div style={{ marginTop: '4px', fontSize: '12px', lineHeight: 1.45, color: 'var(--design-text-muted, #9aa1aa)' }}>
                     {item.description}
                   </div>
                   {!satisfied && item.detail ? (
-                    <div style={{ marginTop: '4px', fontSize: '11px', lineHeight: 1.4, color: '#fca5a5' }}>
+                    <div style={{ marginTop: '4px', fontSize: '11px', lineHeight: 1.4, color: 'var(--design-danger, #ee8178)' }}>
                       {item.detail}
                     </div>
                   ) : null}
@@ -189,7 +202,7 @@ export function PermissionChecklistModal({
                     {isLost ? '权限已丢失' : formatPermissionStatusLabel(item.status, item.requesting)}
                   </span>
                   {!satisfied && item.status !== 'checking' ? (
-                    <span style={{ fontSize: '11px', color: '#60a5fa', fontWeight: 600 }}>
+                    <span style={{ fontSize: '11px', color: 'var(--design-accent, #7fa8cc)', fontWeight: 600 }}>
                       {item.requesting ? '等待审批…' : '点击申请'}
                     </span>
                   ) : null}
@@ -208,12 +221,12 @@ export function PermissionChecklistModal({
               style={{
                 width: '100%',
                 minHeight: '44px',
-                borderRadius: '12px',
-                border: 'none',
-                backgroundColor: '#22c55e',
-                color: '#052e16',
+                borderRadius: '8px',
+                border: '1px solid var(--design-outline-strong, #3b434c)',
+                backgroundColor: 'var(--design-primary, #eceef0)',
+                color: 'var(--design-on-primary, #0d0f11)',
                 fontSize: '14px',
-                fontWeight: 700,
+                fontWeight: 600,
                 cursor: 'pointer',
               }}
             >
@@ -228,12 +241,12 @@ export function PermissionChecklistModal({
               style={{
                 width: '100%',
                 minHeight: '44px',
-                borderRadius: '12px',
-                border: 'none',
-                backgroundColor: '#3b82f6',
-                color: '#ffffff',
+                borderRadius: '8px',
+                border: '1px solid var(--design-outline-strong, #3b434c)',
+                backgroundColor: 'var(--design-primary, #eceef0)',
+                color: 'var(--design-on-primary, #0d0f11)',
                 fontSize: '14px',
-                fontWeight: 700,
+                fontWeight: 600,
                 cursor: isActivatingAll || isChecking ? 'wait' : 'pointer',
                 opacity: isActivatingAll || isChecking ? 0.72 : 1,
               }}
@@ -253,10 +266,10 @@ export function PermissionChecklistModal({
               style={{
                 flex: 1,
                 minHeight: '38px',
-                borderRadius: '10px',
-                border: '1px solid rgba(148, 163, 184, 0.25)',
-                backgroundColor: 'rgba(30, 41, 59, 0.7)',
-                color: '#e2e8f0',
+                borderRadius: '8px',
+                border: '1px solid var(--design-outline, #252a30)',
+                backgroundColor: 'var(--design-surface-raised, #1b1f24)',
+                color: 'var(--design-text, #eceef0)',
                 fontSize: '13px',
                 fontWeight: 600,
                 cursor: isChecking || isActivatingAll ? 'wait' : 'pointer',
@@ -272,10 +285,10 @@ export function PermissionChecklistModal({
                 style={{
                   flex: 1,
                   minHeight: '38px',
-                  borderRadius: '10px',
-                  border: '1px solid rgba(148, 163, 184, 0.2)',
+                  borderRadius: '8px',
+                  border: '1px solid var(--design-outline, #252a30)',
                   backgroundColor: 'transparent',
-                  color: '#94a3b8',
+                  color: 'var(--design-text-muted, #9aa1aa)',
                   fontSize: '13px',
                   fontWeight: 600,
                   cursor: 'pointer',

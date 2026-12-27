@@ -37,7 +37,6 @@ export function TargetDeviceCapsuleBar({
         borderRadius: 10,
         border: '1px solid rgba(96, 165, 250, 0.35)',
         background: 'rgba(15, 23, 42, 0.96)',
-        boxShadow: '0 10px 28px rgba(0, 0, 0, 0.35)',
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
