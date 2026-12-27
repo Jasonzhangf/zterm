@@ -183,6 +183,7 @@ public class AndroidConnectionService extends Service {
     private boolean activeNetworkHasVpn;
     private volatile String activeNetworkFingerprint = "unknown";
     private long networkGeneration;
+    private FallbackCachingDns fallbackCachingDns;
     private OkHttpClient httpClient;
     private final Map<String, TargetRuntime> targets = new ConcurrentHashMap<>();
     final AndroidRouteProfileStore routeProfileStore = new AndroidRouteProfileStore();
@@ -253,8 +254,10 @@ public class AndroidConnectionService extends Service {
         notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         registerNetworkCallback();
         ensureNotificationChannel();
+        fallbackCachingDns = FallbackCachingDns.create(this);
         httpClient = new OkHttpClient.Builder()
             .protocols(java.util.Collections.singletonList(okhttp3.Protocol.HTTP_1_1))
+            .dns(fallbackCachingDns)
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
             .pingInterval(0, TimeUnit.MILLISECONDS)
@@ -1280,9 +1283,10 @@ public class AndroidConnectionService extends Service {
                 ? null : stateMachine.readSnapshot().state;
             boolean hasTransport = socket != null || rtcBackend != null;
             boolean hasGeneration = generation != null;
+            String activePath = committedCandidate == null ? null : committedCandidate.path;
             AndroidRouteDecisionEngine.NetworkTransitionAction action =
                 AndroidRouteDecisionEngine.decideNetworkTransitionAction(
-                    reason, state, hasTransport, hasGeneration);
+                    reason, state, hasTransport, hasGeneration, activePath);
             if (action == AndroidRouteDecisionEngine.NetworkTransitionAction.SOFT_PROBE_KEEP_ALIVE) {
                 probeOnNetworkTransition(reason);
                 return true;

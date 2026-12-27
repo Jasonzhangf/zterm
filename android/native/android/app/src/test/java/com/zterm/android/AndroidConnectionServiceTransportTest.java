@@ -4557,4 +4557,79 @@ public final class AndroidConnectionServiceTransportTest {
             AndroidConnectionService.resetForTests();
         }
     }
+
+    private static Object newCommittedDiagnostic(Object runtime, String path, String url) throws Exception {
+        Class<?> candidateClass = Class.forName(
+            AndroidConnectionService.class.getName() + "$TargetRuntime$RouteCandidate");
+        java.lang.reflect.Constructor<?> candidateCtor =
+            candidateClass.getDeclaredConstructor(String.class, String.class);
+        candidateCtor.setAccessible(true);
+        Object candidate = candidateCtor.newInstance(path, url);
+        Class<?> diagClass = Class.forName(
+            AndroidConnectionService.class.getName() + "$TargetRuntime$RouteCandidateDiagnostic");
+        java.lang.reflect.Constructor<?> diagCtor =
+            diagClass.getDeclaredConstructor(runtime.getClass(), candidateClass);
+        diagCtor.setAccessible(true);
+        return diagCtor.newInstance(runtime, candidate);
+    }
+
+    @Test
+    public void defaultNetworkLostSoftProbesDirectLanAndTailscaleButRetiresRelay() throws Exception {
+        AndroidConnectionService.resetForTests();
+        try {
+            for (String directPath : new String[]{"lan", "tailscale"}) {
+                AndroidConnectionService svc = new AndroidConnectionService();
+                setField(svc, "workerHandler", new Handler(Looper.getMainLooper()));
+                List<String> sent = new ArrayList<>();
+                Object runtime = newRuntime(svc);
+                AndroidConnectionStateMachine sm = readyStateMachine();
+                setField(runtime, "stateMachine", sm);
+                setField(runtime, "generation", "gen-1");
+                setField(runtime, "transportNetworkGeneration", 0L);
+                setField(runtime, "networkEpoch", 0L);
+                setField(runtime, "socket", fakeSocket(sent, true));
+                setField(runtime, "committedCandidate",
+                    newCommittedDiagnostic(runtime, directPath, "ws://192.168.1.50:3333"));
+
+                Method handleTopology = runtime.getClass().getDeclaredMethod(
+                    "handleNetworkTopologyChange", String.class);
+                handleTopology.setAccessible(true);
+                assertEquals(directPath + " should soft-probe on default-network-lost",
+                    Boolean.TRUE, handleTopology.invoke(runtime, "default-network-lost"));
+                assertEquals("gen-1", field(runtime, "generation"));
+                assertEquals(1, sent.size());
+                assertEquals("mux-ping", new JSONObject(sent.get(0)).getString("type"));
+
+                Method handleMuxPong = runtime.getClass().getDeclaredMethod("handleMuxPong", JSONObject.class);
+                handleMuxPong.setAccessible(true);
+                handleMuxPong.invoke(runtime, new JSONObject().put("sentAt", System.currentTimeMillis() - 5L));
+                assertEquals(null, field(runtime, "networkTransitionProbeTimeoutTask"));
+                assertEquals(AndroidConnectionServiceSnapshot.State.HEALTHY, sm.readSnapshot().state);
+            }
+
+            AndroidConnectionService relaySvc = new AndroidConnectionService();
+            setField(relaySvc, "workerHandler", new Handler(Looper.getMainLooper()));
+            setField(relaySvc, "httpClient", newWebSocketFactory(request -> fakeSocket(new ArrayList<>(), true)));
+            List<String> relaySent = new ArrayList<>();
+            Object relayRuntime = newRuntime(relaySvc);
+            AndroidConnectionStateMachine relaySm = readyStateMachine();
+            setField(relayRuntime, "stateMachine", relaySm);
+            setField(relayRuntime, "generation", "gen-1");
+            setField(relayRuntime, "transportNetworkGeneration", 0L);
+            setField(relayRuntime, "networkEpoch", 0L);
+            setField(relayRuntime, "socket", fakeSocket(relaySent, true));
+            setField(relayRuntime, "committedCandidate",
+                newCommittedDiagnostic(relayRuntime, "rtc-relay", "wss://relay.example/ws"));
+
+            Method handleTopology = relayRuntime.getClass().getDeclaredMethod(
+                "handleNetworkTopologyChange", String.class);
+            handleTopology.setAccessible(true);
+            assertEquals("rtc-relay should retire immediately on default-network-lost",
+                Boolean.FALSE, handleTopology.invoke(relayRuntime, "default-network-lost"));
+            assertTrue(relaySent.isEmpty());
+            assertFalse("gen-1".equals(field(relayRuntime, "generation")));
+        } finally {
+            AndroidConnectionService.resetForTests();
+        }
+    }
 }

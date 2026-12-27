@@ -11,7 +11,7 @@ import {
   mergeHostWithClientControlDirectory,
 } from './client-control-directory-runtime';
 import type { BridgeTransportSocket } from './traversal/types';
-import { isLikelyTailscaleHost, isPrivateLanIpv4Host, parseEndpointHost } from './network-target';
+import { enrichHostWithLastKnownDirectIps, isLikelyTailscaleHost, isPrivateLanIpv4Host, parseEndpointHost } from './network-target';
 
 export type AndroidConnectionServiceTraversalSettings = Partial<Pick<
   BridgeSettings,
@@ -22,9 +22,11 @@ export function buildAndroidConnectionServiceTarget(
   rawHost: Host,
   settings?: AndroidConnectionServiceTraversalSettings,
 ): AndroidConnectionServiceTarget {
-  const host = mergeHostWithClientControlDirectory(
-    rawHost,
-    defaultClientControlDirectoryRuntime,
+  const host = enrichHostWithLastKnownDirectIps(
+    mergeHostWithClientControlDirectory(
+      rawHost,
+      defaultClientControlDirectoryRuntime,
+    ),
   );
   const confirmedRelaySettings = defaultClientControlDirectoryRuntime.readRelaySettings();
   const traversalRelay = settings?.traversalRelay || confirmedRelaySettings || undefined;
