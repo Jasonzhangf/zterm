@@ -50,17 +50,17 @@ function inferUtd(filePath: string, mimeType: string): string {
   const dot = filePath.lastIndexOf('.');
   const hasExtension = dot >= 0 && dot + 1 < filePath.length;
   const plan: UtdLookupPlan = decideUtdLookupPlan({ mimeType: safeMime, hasExtension });
-  const resolvers: Record<UtdLookupPlan, readonly (() => string)[]> = {
-    MIME_THEN_EXT_THEN_GENERIC: [
+  const resolvers = new Map<UtdLookupPlan, readonly (() => string)[]>([
+    ['MIME_THEN_EXT_THEN_GENERIC', [
       (): string => lookupUtdByMime(safeMime),
       (): string => lookupUtdByExtension(filePath),
-    ],
-    EXT_THEN_GENERIC: [
+    ]],
+    ['EXT_THEN_GENERIC', [
       (): string => lookupUtdByExtension(filePath),
-    ],
-    GENERIC_ONLY: [],
-  };
-  const resolved = resolvers[plan]
+    ]],
+    ['GENERIC_ONLY', []],
+  ]);
+  const resolved = (resolvers.get(plan) ?? [])
     .map((step: () => string): string => step())
     .find((id: string): boolean => id.length > 0);
   return resolved ?? uniformTypeDescriptor.UniformDataType.FILE;
@@ -147,14 +147,15 @@ export class HarmonyFileBridge {
         isString,
         trimmedLength: isString ? fileName.trim().length : 0,
       });
-      const handlers: Record<SaveFileInputAction, () => string> = {
-        REJECT_MISSING_NAME: (): string => {
+      const handlers = new Map<SaveFileInputAction, () => string>([
+        ['REJECT_MISSING_NAME', (): string => {
           const invalid: SaveFileResult = { ok: false, path: '', fileName: '', error: 'fileName is required' };
           return JSON.stringify(invalid);
-        },
-        SAVE: (): string => this.persistBase64File(fileName, dataBase64, mimeType),
-      };
-      return handlers[action]();
+        }],
+        ['SAVE', (): string => this.persistBase64File(fileName, dataBase64, mimeType)],
+      ]);
+      const fallback: SaveFileResult = { ok: false, path: '', fileName: '', error: 'fileName is required' };
+      return handlers.get(action)?.() ?? JSON.stringify(fallback);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       hilog.error(0x0000, 'ZTerm', 'Harmony saveFileBase64 failed: %{public}s', message);
@@ -200,23 +201,24 @@ export class HarmonyFileBridge {
         fileSizeValid,
         mode: mode === 'share' ? 'share' : 'open',
       });
-      const handlers: Record<OpenOrShareAction, () => string> = {
-        REJECT_MISSING_PATH: (): string => {
+      const handlers = new Map<OpenOrShareAction, () => string>([
+        ['REJECT_MISSING_PATH', (): string => {
           const invalid: ActionResult = { ok: false, error: 'filePath is required' };
           return JSON.stringify(invalid);
-        },
-        REJECT_INVALID_FILE: (): string => {
+        }],
+        ['REJECT_INVALID_FILE', (): string => {
           const missing: ActionResult = { ok: false, error: 'file is invalid' };
           return JSON.stringify(missing);
-        },
-        SHARE_WITH_VIEW_FALLBACK: (): string => this.shareWithFallback(filePath, mimeType),
-        VIEW_ONLY: (): string => {
+        }],
+        ['SHARE_WITH_VIEW_FALLBACK', (): string => this.shareWithFallback(filePath, mimeType)],
+        ['VIEW_ONLY', (): string => {
           this.startViewAbility(fileUri.getUriFromPath(filePath), mimeType || '');
           const okResult: ActionResult = { ok: true };
           return JSON.stringify(okResult);
-        },
-      };
-      return handlers[action]();
+        }],
+      ]);
+      const fallback: ActionResult = { ok: false, error: 'filePath is required' };
+      return handlers.get(action)?.() ?? JSON.stringify(fallback);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       hilog.error(0x0000, 'ZTerm', 'Harmony openOrShareFile failed: %{public}s', message);

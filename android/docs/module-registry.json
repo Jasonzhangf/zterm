@@ -88,6 +88,9 @@
         "src/lib/session-attachment-store.ts",
         "src/lib/terminal-mouse-wheel-sgr.ts",
         "src/lib/terminal-viewport-metrics.ts",
+        "src/lib/harmony-continuation-policy.ts",
+        "src/lib/harmony-continuation-policy.test.ts",
+        "src/lib/harmony-device-profile.ts",
         "src/plugins/",
         "src/lib/image-viewer-touch-table.tables.generated.ts"
       ]

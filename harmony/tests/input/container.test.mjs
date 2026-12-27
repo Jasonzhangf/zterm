@@ -509,7 +509,7 @@ test('Harmony entry supports App Continuation, desktop orientation, and forwards
   assert.match(ability, /setPreferredOrientation\(window\.Orientation\.FOLLOW_DESKTOP\)/);
   assert.match(ability, /enableLandscapeMultiWindow\(\)/);
 
-  assert.match(source, /registerJavaScriptProxy\(this\.continuation, 'ZTermHarmonyContinuation', \['publishSnapshot', 'consumePending'\], \[\], LOCAL_APP_PERMISSION\)/);
+  assert.match(source, /registerJavaScriptProxy\(this\.continuation, 'ZTermHarmonyContinuation', \['publishSnapshot', 'consumePending', 'getDeviceProfileJson'\], \[\], LOCAL_APP_PERMISSION\)/);
   assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyContinuation'\)/);
   assert.match(source, /registerJavaScriptProxy\(this\.orientation, 'ZTermHarmonyOrientation', \['setOrientation'\], \[\], LOCAL_APP_PERMISSION\)/);
   assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyOrientation'\)/);
@@ -517,10 +517,19 @@ test('Harmony entry supports App Continuation, desktop orientation, and forwards
   assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyFileBridge'\)/);
   assert.match(source, /window\.Orientation\.LANDSCAPE[\s\S]*window\.Orientation\.PORTRAIT[\s\S]*window\.Orientation\.FOLLOW_DESKTOP/);
   assert.match(source, /win\.on\('windowSizeChange', this\.onWindowSizeChange\)/);
-  assert.match(source, /win\.on\('windowStatusChange', this\.onWindowSizeChange\)/);
+  assert.match(source, /win\.on\('windowStatusChange', this\.onWindowStatusChange\)/);
   assert.match(source, /\.onPageEnd\(\(\) => \{/);
   assert.match(source, /this\.appWindow\?\.off\('windowSizeChange', this\.onWindowSizeChange\)/);
+  assert.match(source, /this\.appWindow\?\.off\('windowStatusChange', this\.onWindowStatusChange\)/);
   assert.match(source, /window\.dispatchEvent\(new Event\('resize'\)\)/);
+  assert.match(source, /zterm-harmony-device-profile/);
+  assert.match(source, /zterm-harmony-continuation/);
+  assert.match(source, /\.enableWebAVSession\(false\)/);
+  assert.match(source, /\.mediaOptions\(\{ resumeInterval: 0, audioExclusive: false \}\)/);
+  assert.match(source, /mediaSession\.metadata = null/);
+  assert.match(source, /mediaSession\.playbackState = 'none'/);
+  assert.match(ability, /wantConstant\.Params\.SUPPORT_CONTINUE_PAGE_STACK_KEY\] = false/);
+  assert.match(ability, /deviceInfo\.deviceType/);
 });
 
 test('HarmonyFileBridge saves collision-free base64 files and opens/shares with viewData fallback', async () => {

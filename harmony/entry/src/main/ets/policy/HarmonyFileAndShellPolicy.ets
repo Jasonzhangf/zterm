@@ -169,14 +169,6 @@ export interface DropRecordKindFacts {
   fileUriType: string;
 }
 
-export interface DropRecordKindPredicateFacts {
-  plainTextType: string;
-  hyperlinkType: string;
-  imageType: string;
-  fileType: string;
-  fileUriType: string;
-}
-
 export type DropRecordMatchKey = 'PLAIN_TEXT' | 'HYPERLINK' | 'IMAGE_OR_CONTAINS' | 'FILE_OR_URI' | 'DEFAULT';
 
 export interface DropRecordKindRule {
@@ -192,9 +184,17 @@ export const DROP_RECORD_KIND_RULES: readonly DropRecordKindRule[] = [
   { match: 'DEFAULT', kind: 'IGNORE' },
 ];
 
+export interface DropRecordTypeRefs {
+  plainTextType: string;
+  hyperlinkType: string;
+  imageType: string;
+  fileType: string;
+  fileUriType: string;
+}
+
 export function classifyDropRecordKind(
   primaryType: string,
-  facts: DropRecordKindPredicateFacts,
+  facts: DropRecordTypeRefs,
   rules: readonly DropRecordKindRule[] = DROP_RECORD_KIND_RULES,
 ): DropRecordKind {
   const matchPredicates = new Map<DropRecordMatchKey, boolean>([
@@ -354,4 +354,92 @@ export function inferDropMime(name: string, fallbackMime: string): string {
 
 export function isImageFileName(name: string): boolean {
   return IMAGE_FILE_NAME_RE.test(name);
+}
+
+export type HarmonyDeviceFormFactor = 'phone' | 'foldable-wide' | 'tablet' | 'desktop';
+
+export interface HarmonyDeviceProfile {
+  deviceType: string;
+  formFactor: HarmonyDeviceFormFactor;
+  widthVp: number;
+  heightVp: number;
+  landscape: boolean;
+  windowStatus: string;
+}
+
+export interface HarmonyDeviceFormFactorFacts {
+  deviceType: string;
+  widthVp: number;
+  heightVp: number;
+}
+
+export interface HarmonyDeviceFormFactorRule {
+  match: 'DESKTOP_DEVICE' | 'WIDE_DESKTOP_VP' | 'TABLET_DEVICE' | 'TABLET_VP' | 'FOLDABLE_WIDE_VP' | 'DEFAULT';
+  formFactor: HarmonyDeviceFormFactor;
+}
+
+const KNOWN_HARMONY_DEVICE_TYPES: Record<string, string> = {
+  'phone': 'phone',
+  'tablet': 'tablet',
+  '2in1': '2in1',
+  'car': 'car',
+  'tv': 'tv',
+  'wearable': 'wearable',
+  'default': 'default',
+};
+
+export const HARMONY_DEVICE_FORM_FACTOR_RULES: readonly HarmonyDeviceFormFactorRule[] = [
+  { match: 'DESKTOP_DEVICE', formFactor: 'desktop' },
+  { match: 'WIDE_DESKTOP_VP', formFactor: 'desktop' },
+  { match: 'TABLET_DEVICE', formFactor: 'tablet' },
+  { match: 'TABLET_VP', formFactor: 'tablet' },
+  { match: 'FOLDABLE_WIDE_VP', formFactor: 'foldable-wide' },
+  { match: 'DEFAULT', formFactor: 'phone' },
+];
+
+export function normalizeHarmonyDeviceType(raw: string): string {
+  const key = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  return KNOWN_HARMONY_DEVICE_TYPES[key] ?? 'default';
+}
+
+export function decideHarmonyDeviceFormFactor(
+  facts: HarmonyDeviceFormFactorFacts,
+  rules: readonly HarmonyDeviceFormFactorRule[] = HARMONY_DEVICE_FORM_FACTOR_RULES,
+): HarmonyDeviceFormFactor {
+  const deviceType = normalizeHarmonyDeviceType(facts.deviceType);
+  const widthVp = Number.isFinite(facts.widthVp) && facts.widthVp > 0 ? Math.round(facts.widthVp) : 0;
+  const heightVp = Number.isFinite(facts.heightVp) && facts.heightVp > 0 ? Math.round(facts.heightVp) : 0;
+  const predicates = new Map<string, boolean>([
+    ['DESKTOP_DEVICE', deviceType === '2in1' || deviceType === 'tv'],
+    ['WIDE_DESKTOP_VP', widthVp >= 1024],
+    ['TABLET_DEVICE', deviceType === 'tablet'],
+    ['TABLET_VP', widthVp >= 768],
+    ['FOLDABLE_WIDE_VP', widthVp >= 560 && heightVp >= 420],
+    ['DEFAULT', true],
+  ]);
+  const matched = rules.find((rule: HarmonyDeviceFormFactorRule): boolean => predicates.get(rule.match) === true);
+  return matched ? matched.formFactor : 'phone';
+}
+
+export function buildHarmonyDeviceProfile(
+  deviceType: string,
+  widthVp: number,
+  heightVp: number,
+  windowStatus: string = '',
+): HarmonyDeviceProfile {
+  const normalizedDeviceType = normalizeHarmonyDeviceType(deviceType);
+  const safeWidthVp = Number.isFinite(widthVp) && widthVp > 0 ? Math.round(widthVp) : 0;
+  const safeHeightVp = Number.isFinite(heightVp) && heightVp > 0 ? Math.round(heightVp) : 0;
+  return {
+    deviceType: normalizedDeviceType,
+    formFactor: decideHarmonyDeviceFormFactor({
+      deviceType: normalizedDeviceType,
+      widthVp: safeWidthVp,
+      heightVp: safeHeightVp,
+    }),
+    widthVp: safeWidthVp,
+    heightVp: safeHeightVp,
+    landscape: safeWidthVp > safeHeightVp,
+    windowStatus: typeof windowStatus === 'string' ? windowStatus : '',
+  };
 }
