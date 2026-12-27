@@ -1347,7 +1347,7 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     view.unmount();
   });
 
-  it('switches bottom quick strip between 1 row and 2 rows based on portrait layout and blank space (table-driven)', () => {
+  it('switches bottom quick strip between 1 row and 2 rows with fixed semantic rows, scroll tracks, and + custom shortcut entry', () => {
     const sendInput = vi.fn().mockReturnValue(true);
     const props = createProps({
       sendInput,
@@ -1363,17 +1363,62 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     expect(strip.getAttribute('data-quick-strip-rows')).toBe('2');
     const row1 = within(strip).getByTestId('remote-window-bottom-quick-phrases-row-1');
     const row2 = within(strip).getByTestId('remote-window-bottom-quick-phrases-row-2');
+    // Fixed Row 1: browser nav (chrome fixture) + transfers + clipboard
     expect(within(row1).getByTestId('remote-window-quick-browser-back')).toBeTruthy();
     expect(within(row1).getByTestId('remote-window-quick-strip-image')).toBeTruthy();
     expect(within(row1).getByTestId('remote-window-quick-strip-file')).toBeTruthy();
-    expect(within(row2).getByTestId('remote-window-quick-clipboard-copy')).toBeTruthy();
-    expect(within(row2).getByTestId('remote-window-quick-clipboard-paste')).toBeTruthy();
+    expect(within(row1).getByTestId('remote-window-quick-clipboard-copy')).toBeTruthy();
+    expect(within(row1).getByTestId('remote-window-quick-clipboard-paste')).toBeTruthy();
+    // Fixed Row 2: built-in quick phrases (and custom actions), with + pinned outside scroll track
+    expect(within(row2).getByTestId('remote-window-quick-phrase-rw-preset-continue')).toBeTruthy();
     expect(within(row2).getByTestId('remote-window-quick-phrase-rw-preset-approve')).toBeTruthy();
+    const addBtn = within(strip).getByTestId('remote-window-quick-strip-add');
+    expect(row2.contains(addBtn)).toBe(false);
+    // Scroll tracks are left-anchored with explicit horizontal pan-x scrolling
+    expect(row1.style.justifyContent).toBe('flex-start');
+    expect(row1.style.overflowX).toBe('auto');
+    expect(row1.style.touchAction).toBe('pan-x');
+    expect(row2.style.justifyContent).toBe('flex-start');
+    expect(row2.style.overflowX).toBe('auto');
+    expect(row2.style.touchAction).toBe('pan-x');
+
+    // Adding a custom phrase AND custom key combo appends to Row 2 without shifting Row 1.
+    const defaults = createDefaultRemoteWindowShortcutActions();
+    act(() => {
+      writeStoredRemoteWindowShortcutActions([
+        ...defaults,
+        { id: 'custom-phrase-1', label: '打包发布', sequence: 'pnpm build\r', order: defaults.length, builtIn: false },
+        { id: 'custom-combo-1', label: '截图', keyInput: { key: '4', code: 'Digit4', metaKey: true, shiftKey: true }, order: defaults.length + 1, builtIn: false },
+      ]);
+    });
+    expect(within(row1).getByTestId('remote-window-quick-strip-image')).toBeTruthy();
+    expect(within(row1).getByTestId('remote-window-quick-clipboard-paste')).toBeTruthy();
+    expect(within(row2).getByTestId('remote-window-quick-phrase-custom-phrase-1')).toBeTruthy();
+    const comboBtn = within(row2).getByTestId('remote-window-quick-phrase-custom-combo-1');
+    sendInput.mockClear();
+    fireEvent.click(comboBtn);
+    expect(sendInput.mock.calls.map(([, input]) => [input.event.phase, input.event.key, input.event.code, input.event.metaKey, input.event.shiftKey]))
+      .toEqual([
+        ['down', '4', 'Digit4', true, true],
+        ['up', '4', 'Digit4', true, true],
+      ]);
+
+    // Clicking + opens RemoteWindowShortcutEditorOverlay in create form mode.
+    fireEvent.click(addBtn);
+    const editor = screen.getByTestId('remote-window-shortcut-editor-overlay');
+    expect(within(editor).getByPlaceholderText('快捷键名称 / 显示名称')).toBeTruthy();
+    fireEvent.click(within(editor).getByLabelText('关闭串流快捷键设置'));
+
+    // Reset stored shortcuts for subsequent tests.
+    act(() => {
+      writeStoredRemoteWindowShortcutActions(defaults);
+    });
 
     // Wide unfolded foldable -> 1 row.
     view.rerender(<RemoteWindowBottomDocks {...props} stageWidthPx={760} stageHeightPx={700} bottomBlankPx={120} />);
     expect(screen.getByTestId('remote-window-bottom-quick-phrases').getAttribute('data-quick-strip-rows')).toBe('1');
     expect(screen.queryByTestId('remote-window-bottom-quick-phrases-row-1')).toBeNull();
+    expect(within(screen.getByTestId('remote-window-bottom-quick-phrases')).getByTestId('remote-window-quick-strip-add')).toBeTruthy();
 
     // Landscape floating -> 1 row.
     view.rerender(<RemoteWindowBottomDocks {...props} landscapeFloating />);

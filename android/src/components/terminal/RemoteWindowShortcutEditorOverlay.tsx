@@ -23,6 +23,7 @@ import {
 
 interface RemoteWindowShortcutEditorOverlayProps {
   open: boolean;
+  initialMode?: 'list' | 'form';
   actions: RemoteWindowShortcutAction[];
   onChange: (nextActions: RemoteWindowShortcutAction[]) => void;
   onReset: () => void;
@@ -33,6 +34,7 @@ interface RemoteWindowShortcutEditorOverlayProps {
 
 export function RemoteWindowShortcutEditorOverlay({
   open,
+  initialMode = 'list',
   actions,
   onChange,
   onReset,
@@ -40,21 +42,19 @@ export function RemoteWindowShortcutEditorOverlay({
   overlayBottomInsetStyle,
   overlaySheetHeightStyle,
 }: RemoteWindowShortcutEditorOverlayProps) {
-const [mode, setMode] = useState<'list' | 'form'>('list');
+const [mode, setMode] = useState<'list' | 'form'>(initialMode);
 const [tab, setTab] = useState<'keyboard' | 'common'>('keyboard');
 const [editingId, setEditingId] = useState<string | null>(null);
 const [draftLabel, setDraftLabel] = useState('');
 const [draftTokens, setDraftTokens] = useState<RemoteWindowShortcutToken[]>([]);
 const [draftTextInput, setDraftTextInput] = useState('');
 useEffect(() => {
-        if ((!open)) {
-      setMode('list');
-      setEditingId(null);
-      setDraftLabel('');
-      setDraftTokens([]);
-      setDraftTextInput('');
-    }
-  }, [open]);
+  setMode(open ? initialMode : 'list');
+  setEditingId(null);
+  setDraftLabel('');
+  setDraftTokens([]);
+  setDraftTextInput('');
+}, [open, initialMode]);
 const built = useMemo(
     () => buildRemoteWindowShortcutFromTokens(draftTokens),
     [draftTokens],

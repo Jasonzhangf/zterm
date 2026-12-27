@@ -525,7 +525,7 @@ test('Harmony entry supports App Continuation, desktop orientation, and forwards
   assert.match(source, /zterm-harmony-device-profile/);
   assert.match(source, /zterm-harmony-continuation/);
   assert.match(source, /\.enableWebAVSession\(false\)/);
-  assert.match(source, /\.mediaOptions\(\{ resumeInterval: 0, audioExclusive: false \}\)/);
+  assert.match(source, /\.mediaOptions\(\{ resumeInterval: 0, audioExclusive: false, audioSessionType: AudioSessionType\.AMBIENT \}\)/);
   assert.match(source, /mediaSession\.metadata = null/);
   assert.match(source, /mediaSession\.playbackState = 'none'/);
   assert.match(ability, /wantConstant\.Params\.SUPPORT_CONTINUE_PAGE_STACK_KEY\] = false/);

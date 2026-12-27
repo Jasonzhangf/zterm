@@ -15,12 +15,17 @@ import { RemoteDisplayAppMover } from './RemoteDisplayAppMover';
 import { RemoteTransferHubPanel, type StagedTransferHubItem } from './RemoteTransferHubPanel';
 import { RemoteWindowIcon } from './remote-window-icons';
 import { RemoteWindowPcKeyboard } from './RemoteWindowPcKeyboard';
+import { RemoteWindowShortcutEditorOverlay } from './RemoteWindowShortcutEditorOverlay';
 import {
   openFileHubSignalChannel,
   registerActiveRemoteWindowDropTarget,
   remoteWindowDirectDropChannel,
 } from '../../lib/harmony-drop-bridge';
-import { useStoredRemoteWindowQuickPhrases } from '../../hooks/useRemoteWindowShortcutStorage';
+import {
+  useStoredRemoteWindowStripActions,
+  writeStoredRemoteWindowShortcutActions,
+} from '../../hooks/useRemoteWindowShortcutStorage';
+import { createDefaultRemoteWindowShortcutActions } from '../../lib/remote-window-shortcut-actions';
 import type { RemoteWindowInputEventPayload, RemoteWindowStreamTargetManifest } from '../../lib/types';
 import type { SharedDragHandlers } from './draggable-bubble-shared';
 import { useStreamCornerDrag } from './useStreamCornerDrag';
@@ -59,7 +64,6 @@ import {
   resolveRemoteWindowBrowserNavShortcuts,
   resolveRemoteWindowHostClipboardShortcuts,
   decideBottomQuickStripLayout,
-  splitBottomQuickStripItems,
   resolveRemoteWindowInputTriggerPresentation,
   type PcKeyboardModifiers,
   type PcKeyboardOverlayEvent,
@@ -299,7 +303,8 @@ export function RemoteWindowBottomDocks({
   onFileAttach,
   renderStreamQuickBar,
 }: RemoteWindowBottomDocksProps) {
-  const quickPhraseActions = useStoredRemoteWindowQuickPhrases();
+  const { allActions: allStoredShortcuts, stripActions: quickPhraseActions } = useStoredRemoteWindowStripActions();
+  const [quickStripEditorOpen, setQuickStripEditorOpen] = useState(false);
   const [localInputExpanded, setLocalInputExpanded] = useState(false);
   const [transferHubOpen, setTransferHubOpen] = useState(false);
   const [stagedHubItems, setStagedHubItems] = useState<StagedTransferHubItem[]>([]);
@@ -1347,7 +1352,7 @@ if ((cmd.kind === 'toggle-input')) h.triggerInputCornerToggle(); else if ((cmd.k
     landscapeFloating,
     hasSideRails: leftRailInsetPx > 0 || rightRailInsetPx > 0,
   });
-  const quickStripNodes: ReactNode[] = showBottomQuickStrip ? [
+  const quickStripPrimaryNodes: ReactNode[] = showBottomQuickStrip ? [
     ...(sendInput ? browserNavShortcuts.map((item) => (
       <button
         key={`browser-${item.actionId}`}
@@ -1487,12 +1492,45 @@ sendInput(activeSessionId, {
         {item.label}
       </button>
     )) : []),
-    ...(sendInput ? quickPhraseActions.map((action) => (
-      <button
-        key={`phrase-${action.id}`}
-        type="button"
-        data-testid={`remote-window-quick-phrase-${action.id}`}
-        onClick={() => {
+  ] : [];
+  const quickStripUserNodes: ReactNode[] = showBottomQuickStrip && sendInput ? quickPhraseActions.map((action) => (
+    <button
+      key={`phrase-${action.id}`}
+      type="button"
+      data-testid={`remote-window-quick-phrase-${action.id}`}
+      onClick={() => {
+const keyInput = action.keyInput;
+const dispatchKey = () => (!activeSessionId || !streamId || !keyInput) ? undefined : (() => {
+sendInput(activeSessionId, {
+            streamId,
+            targetId: activeTarget.streamTargetId,
+            event: {
+              kind: 'key',
+              phase: 'down',
+              key: keyInput.key,
+              code: keyInput.code,
+              ctrlKey: Boolean(keyInput.ctrlKey),
+              shiftKey: Boolean(keyInput.shiftKey),
+              altKey: Boolean(keyInput.altKey),
+              metaKey: Boolean(keyInput.metaKey),
+            },
+          });
+sendInput(activeSessionId, {
+            streamId,
+            targetId: activeTarget.streamTargetId,
+            event: {
+              kind: 'key',
+              phase: 'up',
+              key: keyInput.key,
+              code: keyInput.code,
+              ctrlKey: Boolean(keyInput.ctrlKey),
+              shiftKey: Boolean(keyInput.shiftKey),
+              altKey: Boolean(keyInput.altKey),
+              metaKey: Boolean(keyInput.metaKey),
+            },
+          });
+})();
+const dispatchPhrase = () => {
 const sequence = action.sequence ?? '';
 if ((!sequence)) return undefined;
 {
@@ -1511,25 +1549,69 @@ if ((!sequence)) return undefined;
     sendInput,
   });
 }
+};
+return keyInput ? dispatchKey() : dispatchPhrase();
 }}
-        style={{
-          minHeight: 30,
-          padding: quickStripLayout.buttonPadding,
-          borderRadius: 8,
-          fontSize: 12,
-          fontWeight: 650,
-          whiteSpace: 'nowrap',
-          border: '1px solid var(--zterm-panel-border)',
-          background: 'transparent',
-          color: 'var(--zterm-panel-text)',
-          flexShrink: 0,
-        }}
-      >
-        {action.label}
-      </button>
-    )) : []),
-  ] : [];
-  const quickStripRows = splitBottomQuickStripItems(quickStripNodes, quickStripLayout.rows);
+      style={{
+        minHeight: 30,
+        padding: quickStripLayout.buttonPadding,
+        borderRadius: 8,
+        fontSize: 12,
+        fontWeight: 650,
+        whiteSpace: 'nowrap',
+        border: '1px solid var(--zterm-panel-border)',
+        background: 'transparent',
+        color: 'var(--zterm-panel-text)',
+        flexShrink: 0,
+        cursor: 'pointer',
+      }}
+    >
+      {action.label}
+    </button>
+  )) : [];
+  const quickStripScrollTrackStyle = {
+    display: 'flex',
+    flexDirection: 'row' as const,
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+    flex: 1,
+    minWidth: 0,
+    gap: 5,
+    overflowX: 'auto' as const,
+    overflowY: 'hidden' as const,
+    overscrollBehaviorX: 'contain' as const,
+    touchAction: 'pan-x' as const,
+    scrollbarWidth: 'none' as const,
+  };
+  const quickStripAddButton = sendInput ? (
+    <button
+      type="button"
+      data-testid="remote-window-quick-strip-add"
+      aria-label="添加快捷短语或组合键"
+      title="添加自定义短语或组合键"
+      onClick={() => setQuickStripEditorOpen(true)}
+      style={{
+        minWidth: 30,
+        minHeight: 30,
+        height: 30,
+        padding: '0 8px',
+        borderRadius: 8,
+        fontSize: 15,
+        fontWeight: 700,
+        lineHeight: 1,
+        border: '1px solid var(--zterm-panel-border)',
+        background: 'var(--zterm-panel-active)',
+        color: 'var(--zterm-panel-text)',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexShrink: 0,
+        cursor: 'pointer',
+      }}
+    >
+      +
+    </button>
+  ) : null;
 
   const windowButtons = quickSlots.map((slot) => {
 const target = slot.targets[0];
@@ -1827,44 +1909,62 @@ onToggleQuickBar();
           data-testid="remote-window-bottom-quick-phrases"
           data-quick-strip-rows={String(quickStripLayout.rows)}
           data-no-drag="true"
+          onPointerDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          onTouchMove={(e) => e.stopPropagation()}
           style={{
             position: 'absolute',
             zIndex: 112,
-            left: '50%',
+            left: layout.horizontalInsetPx + 82 + leftRailInsetPx,
+            right: layout.horizontalInsetPx + 82 + rightRailInsetPx,
             bottom: layout.shortcutPillBottom + quickStripLayout.bottomOffsetPx,
-            transform: 'translateX(-50%)',
             height: quickStripLayout.rows === 2 ? 'auto' : 38,
-            display: 'inline-flex',
+            boxSizing: 'border-box',
+            display: 'flex',
             flexDirection: quickStripLayout.rows === 2 ? 'column' : 'row',
-            alignItems: 'center',
+            alignItems: quickStripLayout.rows === 2 ? 'stretch' : 'center',
             gap: quickStripLayout.rows === 2 ? quickStripLayout.rowGapPx : 6,
             padding: quickStripLayout.containerPadding,
             borderRadius: 10,
             border: '1px solid var(--zterm-panel-border)',
             background: 'var(--zterm-panel-surface)',
-            maxWidth: `calc(100% - ${quickStripLayout.cornerClearancePx + leftRailInsetPx + rightRailInsetPx}px)`,
-            overflowX: 'auto',
-            scrollbarWidth: 'none',
+            overflow: 'hidden',
           }}
         >
           {quickStripLayout.rows === 2 ? (
-            quickStripRows.map((rowNodes, rowIdx) => (
+            <>
               <div
-                key={`quick-strip-row-${rowIdx + 1}`}
-                data-testid={`remote-window-bottom-quick-phrases-row-${rowIdx + 1}`}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 5,
-                  width: 'max-content',
-                }}
+                data-testid="remote-window-bottom-quick-phrases-row-1"
+                style={quickStripScrollTrackStyle}
               >
-                {rowNodes}
+                {quickStripPrimaryNodes}
               </div>
-            ))
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                <div
+                  data-testid="remote-window-bottom-quick-phrases-row-2"
+                  style={quickStripScrollTrackStyle}
+                >
+                  {quickStripUserNodes}
+                </div>
+                {quickStripAddButton ? (
+                  <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0, paddingLeft: 5, borderLeft: '1px solid var(--zterm-panel-border)' }}>
+                    {quickStripAddButton}
+                  </div>
+                ) : null}
+              </div>
+            </>
           ) : (
-            quickStripNodes
+            <>
+              <div style={quickStripScrollTrackStyle}>
+                {quickStripPrimaryNodes}
+                {quickStripUserNodes}
+              </div>
+              {quickStripAddButton ? (
+                <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0, paddingLeft: 5, borderLeft: '1px solid var(--zterm-panel-border)' }}>
+                  {quickStripAddButton}
+                </div>
+              ) : null}
+            </>
           )}
         </div>
       ) : null}
@@ -2620,6 +2720,16 @@ if ((!plan.shouldDispatch || !activeSessionId || !streamId || !sendInput)) retur
           />
         );
       })() : null}
+      <RemoteWindowShortcutEditorOverlay
+        open={quickStripEditorOpen}
+        initialMode="form"
+        actions={allStoredShortcuts}
+        onChange={writeStoredRemoteWindowShortcutActions}
+        onReset={() => writeStoredRemoteWindowShortcutActions(createDefaultRemoteWindowShortcutActions())}
+        onClose={() => setQuickStripEditorOpen(false)}
+        overlayBottomInsetStyle={`${Math.max(12, layout.shortcutPillBottom)}px`}
+        overlaySheetHeightStyle="min(72vh, 520px)"
+      />
     </>
   );
 }
