@@ -244,9 +244,22 @@ async function closeOwnedSockets() {
   }
 }
 
+const relaySocketEnvelopes = new WeakMap<WebSocket, unknown[]>();
+const relaySocketEnvelopeWaiters = new WeakMap<WebSocket, Set<() => void>>();
+
 async function openRelaySocket(url: string) {
   const socket = new WebSocket(url);
   socket.on('error', () => undefined);
+  const envelopes: unknown[] = [];
+  relaySocketEnvelopes.set(socket, envelopes);
+  socket.on('message', (raw) => {
+    try {
+      envelopes.push(JSON.parse(String(raw)));
+    } catch {
+      return;
+    }
+    for (const wake of relaySocketEnvelopeWaiters.get(socket) ?? []) wake();
+  });
   await new Promise<void>((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error(`websocket open timeout: ${url}`)), 15_000);
     timeout.unref?.();
@@ -269,6 +282,9 @@ function waitForEnvelope<T extends Record<string, any>>(
   timeoutMs = 15_000,
 ) {
   return new Promise<T>((resolve, reject) => {
+    const envelopes = relaySocketEnvelopes.get(socket) ?? [];
+    const waiters = relaySocketEnvelopeWaiters.get(socket) ?? new Set<() => void>();
+    relaySocketEnvelopeWaiters.set(socket, waiters);
     const timeout = setTimeout(() => {
       cleanup();
       reject(new Error('relay websocket envelope timeout'));
@@ -277,20 +293,16 @@ function waitForEnvelope<T extends Record<string, any>>(
 
     const cleanup = () => {
       clearTimeout(timeout);
-      socket.off('message', onMessage);
+      waiters.delete(tryResolve);
       socket.off('error', onError);
       socket.off('close', onClose);
     };
-    const onMessage = (raw: WebSocket.RawData) => {
-      let envelope: T;
-      try {
-        envelope = JSON.parse(String(raw)) as T;
-      } catch {
-        return;
-      }
-      if (!predicate(envelope)) return;
+    const tryResolve = () => {
+      const index = envelopes.findIndex((envelope) => predicate(envelope as T));
+      if (index < 0) return;
+      const [matched] = envelopes.splice(index, 1);
       cleanup();
-      resolve(envelope);
+      resolve(matched as T);
     };
     const onError = (error: Error) => {
       cleanup();
@@ -301,9 +313,14 @@ function waitForEnvelope<T extends Record<string, any>>(
       reject(new Error(`websocket closed while waiting: ${code} ${reason.toString()}`));
     };
 
-    socket.on('message', onMessage);
+    waiters.add(tryResolve);
     socket.once('error', onError);
     socket.once('close', onClose);
+    tryResolve();
+    if (socket.readyState === WebSocket.CLOSED) {
+      cleanup();
+      reject(new Error('websocket closed while waiting: connection already closed'));
+    }
   });
 }
 
