@@ -1,10 +1,12 @@
 import {
   computeClipboardContentHash,
   decideClipboardIdempotentSync,
+  normalizeQuickPhraseItems,
   upsertClipboardHistoryEntry,
   type ClipboardEntryKind,
   type ClipboardHistoryItem,
   type ClipboardSyncLoopAction,
+  type QuickPhraseItem,
 } from '@zterm/shared';
 import { getBrowserStorage } from './browser-storage';
 import type { Host } from './types';
@@ -194,4 +196,50 @@ return next;
 export function clearLocalClipboardStack(): ClipboardHistoryItem[] {
   writeLocalClipboardStack([]);
   return [];
+}
+
+async function requireOkResponse(
+  response: { ok: boolean; status: number },
+  label: string,
+): Promise<void> {
+  return response.ok
+    ? undefined
+    : Promise.reject(new Error(`${label} failed: HTTP ${response.status}`));
+}
+
+export async function fetchQuickPhrases(host: Host): Promise<QuickPhraseItem[]> {
+  const baseUrl = resolveClipboardHubBaseUrl(host);
+  return (!baseUrl || typeof fetch !== 'function')
+    ? []
+    : (async () => {
+        const response = await fetch(`${baseUrl}/v1/quick-phrases`, {
+          method: 'GET',
+          headers: buildAuthHeaders(host),
+        });
+        await requireOkResponse(response, 'quick phrases fetch');
+        const data = (await response.json()) as { ok?: unknown; phrases?: unknown };
+        return normalizeQuickPhraseItems(data?.phrases);
+      })();
+}
+
+export async function pushQuickPhrases(
+  host: Host,
+  phrases: readonly QuickPhraseItem[],
+): Promise<QuickPhraseItem[]> {
+  const baseUrl = resolveClipboardHubBaseUrl(host);
+  return (!baseUrl || typeof fetch !== 'function')
+    ? []
+    : (async () => {
+        const response = await fetch(`${baseUrl}/v1/quick-phrases`, {
+          method: 'PUT',
+          headers: {
+            ...buildAuthHeaders(host),
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ phrases: normalizeQuickPhraseItems(phrases) }),
+        });
+        await requireOkResponse(response, 'quick phrases push');
+        const data = (await response.json()) as { ok?: unknown; phrases?: unknown };
+        return normalizeQuickPhraseItems(data?.phrases);
+      })();
 }

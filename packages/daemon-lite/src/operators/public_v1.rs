@@ -1295,6 +1295,100 @@ mod tests {
             .unwrap();
         assert_eq!(cons_b["message"]["consumed"], true);
 
+        // 5b. evo-audio-input registers on B like any other app; fail_fast audio
+        //     frames on topic `evo.asr.stream` deliver immediately when online
+        //     and are rejected without queueing when the voice node is offline.
+        let evo_reg_b: Value = client
+            .post(format!("http://127.0.0.1:{port_b}/v1/apps/register"))
+            .bearer_auth("tok-b")
+            .json(&json!({
+                "appId": "evo-audio-input",
+                "instanceId": "evo-mac-studio",
+                "version": "0.1.0",
+                "protocolVersion": 1,
+                "status": "online",
+                "capabilities": [
+                    "asr.offload.v1",
+                    "asr.frames.opus",
+                    "lexicon.sync.v1",
+                    "quick-phrases.sync.v1"
+                ],
+                "leaseTtlMs": 60000
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(evo_reg_b["ok"], true);
+        assert_eq!(evo_reg_b["app"]["appId"], "evo-audio-input");
+
+        let audio_frame: Value = client
+            .post(format!("http://127.0.0.1:{port_a}/v1/messages/send"))
+            .bearer_auth("tok-a")
+            .json(&json!({
+                "targetDeviceId": "dev-b",
+                "peerBaseUrl": format!("http://127.0.0.1:{port_b}"),
+                "envelope": {
+                    "sourceAppId": "zterm-android",
+                    "targetAppId": "evo-audio-input",
+                    "topic": "evo.asr.stream",
+                    "contentType": "application/octet-stream",
+                    "body": { "encoding": "opus", "seq": 1, "data": "T2dnUwACAAAAAAAA" },
+                    "deliveryMode": "fail_fast",
+                    "ttlMs": 5000
+                }
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(audio_frame["ok"], true);
+        assert_eq!(audio_frame["status"], "delivered");
+        assert_eq!(audio_frame["queued"], false);
+        let audio_msg_id = audio_frame["messageId"].as_str().unwrap().to_string();
+
+        let audio_status: Value = client
+            .get(format!("http://127.0.0.1:{port_b}/v1/messages/{audio_msg_id}/status"))
+            .bearer_auth("tok-b")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(audio_status["message"]["envelope"]["topic"], "evo.asr.stream");
+        assert_eq!(audio_status["message"]["envelope"]["deliveryMode"], "fail_fast");
+
+        let audio_offline: Value = client
+            .post(format!("http://127.0.0.1:{port_a}/v1/messages/send"))
+            .bearer_auth("tok-a")
+            .json(&json!({
+                "targetDeviceId": "dev-a",
+                "peerBaseUrl": format!("http://127.0.0.1:{port_a}"),
+                "envelope": {
+                    "sourceAppId": "zterm-android",
+                    "targetAppId": "evo-audio-input",
+                    "topic": "evo.asr.stream",
+                    "contentType": "application/octet-stream",
+                    "body": { "encoding": "opus", "seq": 2, "data": "T2dnUwACAAAAAAAA" },
+                    "deliveryMode": "fail_fast",
+                    "ttlMs": 5000
+                }
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(audio_offline["ok"], false);
+        assert_eq!(audio_offline["status"], "target_app_offline");
+        assert_eq!(audio_offline["queued"], false);
+
         // 6. Send to unreachable peer with fail_fast -> peer_unreachable, queued=false
         let unreach: Value = client
             .post(format!("http://127.0.0.1:{port_a}/v1/messages/send"))

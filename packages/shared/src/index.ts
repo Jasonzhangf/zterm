@@ -18,6 +18,7 @@ export * from './connection/remote-window-shared-group-probe';
 export * from './connection/protocol';
 export * from './connection/file-transfer-http-stream';
 export * from './connection/relay-directory';
+export * from './connection/evo-audio-bus';
 export * from './connection/bridge-connection';
 export * from './react/use-host-storage';
 export * from './react/use-bridge-settings-storage';

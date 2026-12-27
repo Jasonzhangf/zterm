@@ -66,8 +66,9 @@ All `/v1/*` requests require `Authorization: Bearer <localToken>` (or `?token=<l
 | `/v1/hub/items/{itemId}` | `DELETE` | Remove an item from File Hub and its manifest. |
 | `/v1/clipboard` | `GET` | Query `scope=local|shared` clipboard history with `filter=mixed-chronological|text-only|images-only`. |
 | `/v1/clipboard/share` | `POST` | Publish a text or PNG image entry to shared clipboard (`shared-clipboard.json`). |
-| `/v1/phrases` | `GET` / `POST` | List or upsert reusable quick phrases (`quick-phrases.json`). |
-| `/v1/phrases/{phraseId}` | `DELETE` | Remove a quick phrase. |
+| `/v1/phrases` | `GET` / `POST` | List or upsert reusable quick phrases (`quick-phrases.json`). `GET` hides soft-deleted tombstones; `POST` accepts `shortcutCode` and stamps `updatedAtMs`. |
+| `/v1/phrases/{phraseId}` | `DELETE` | Soft-delete a quick phrase (writes a LWW tombstone instead of dropping the record). |
+| `/v1/quick-phrases` | `GET` / `PUT` | Cross-device quick-phrase sync (LWW by `phraseId` + `updatedAtMs`, tombstone-safe). `PUT` accepts a bare `QuickPhraseItem[]` or `{ "phrases": [...] }`, merges into `quick-phrases.json`, and emits SSE `quick_phrases_updated`. |
 
 ## 4. Delivery & Offline Semantics
 
@@ -166,3 +167,61 @@ Apps subscribed to `GET /v1/messages/stream?appId=<id>` receive:
 
 - `event: file_hub_item`: emitted locally on publish and on remote peers via `file_hub.item_available` (`{ item, downloadPath, pullPath, updatedAt }`).
 - `event: file_hub_item_removed`: emitted on local deletion (`{ removedId, fileName, updatedAt }`).
+
+## 7. EVO-audio-input Voice Node & Same-Account Push Topics
+
+`evo-audio-input` is a first-class app on the same interconnects; nothing in
+`/v1/apps/register` or `/v1/directory` needs a special whitelist.
+
+1. **Register the Mac Studio voice node** (appId `evo-audio-input`):
+
+```bash
+curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"appId":"evo-audio-input","instanceId":"evo-mac-studio","version":"0.1.0","protocolVersion":1,"status":"online","capabilities":["asr.offload.v1","asr.frames.opus","lexicon.sync.v1","quick-phrases.sync.v1"],"leaseTtlMs":60000}' \
+  "$BASE_URL/v1/apps/register"
+
+# Any signed-in phone discovers it from the same account directory
+curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/directory?appId=evo-audio-input"
+```
+
+2. **Stream Opus audio frames (`fail_fast` passthrough)**: send envelopes on
+   topic `evo.asr.stream` with `deliveryMode: "fail_fast"` so an offline node
+   fails immediately instead of queueing stale audio. Frames ≤ 30 KiB (≈ 40 ms
+   Opus chunks) fit the existing 1 MiB `/v1/messages/send` body budget.
+
+```bash
+curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"targetDeviceId":"<mac-studio-device-id>","envelope":{"sourceAppId":"zterm-android","targetAppId":"evo-audio-input","topic":"evo.asr.stream","contentType":"application/octet-stream","body":{"encoding":"opus","seq":1,"data":"<base64>"},"deliveryMode":"fail_fast","ttlMs":5000}}' \
+  "$BASE_URL/v1/messages/send"
+```
+
+3. **Same-account device push topics**. The relay account API exposes
+   `GET /api/quick-phrases` / `PUT /api/quick-phrases` (same LWW payload as the
+   daemon endpoint) and `POST /api/app/topic-push` (`{ "topic", "body" }`,
+   bearer-strict) which fans out `{ type: "app-topic-push", payload: { topic,
+   body, sentAtMs } }` to every connected device stream of the account. Only
+   these topics are accepted:
+
+   | Topic | Publisher | Payload |
+   | --- | --- | --- |
+   | `zterm.quick-phrases.push` | Relay `PUT /api/quick-phrases` (automatic) | `{ phrases: QuickPhraseItem[] }` |
+   | `zterm.clipboard.push` | Daemon / peers via `POST /api/app/topic-push` | `{ items: ClipboardHistoryItem[] }` |
+   | `evo.lexicon.delta` | EVO node via `POST /api/app/topic-push` | `{ term, pinyin, score }` |
+
+   Android (`traversal-relay-client.ts`) exposes `subscribeAppTopicPush()` and
+   `getLatestAppTopicPush()`; `ClipboardHubDrawer` applies pushes directly and
+   no longer polls `/v1/clipboard-hub/items` every 3 seconds.
+
+## 8. Desktop Gateway 语音文本注入与 ZTerm 改字回传
+
+### 8.1 `desktop.injectVoiceInput`（Mac Electron Desktop Gateway）
+
+- 命令：`desktop.injectVoiceInput`（`MAC_DESKTOP_GATEWAY_COMMAND_TABLE`、`packages/desktop-gateway` 的 `DesktopPlatformCommand` / `DesktopCommandResult` 均已声明）。
+- 请求参数：`{ sessionName: string; text: string; phase?: "draft" | "final"; final?: boolean; sessionId?: string; targetPaneId?: string }`（`sessionName` 与 `text` 必填；`targetPaneId` 非空时注入目标为 `sessionName:targetPaneId`）。
+- 行为：通过 `sendInputToSession`（tmux）先发送 `C-u`（`\x15`）清除行内上一次草稿/终稿，再写入字面量 `text`；**不自动发送回车**，由用户核对/微调后手动提交。`phase: "draft"` 与 `"final"` 走同一注入通道（草稿以最新一次覆盖前一次）。
+- 返回：`{ ok: true, sessionName, phase, final, sessionId?, textLength, injectedAtMs }`。
+
+### 8.2 改字回传 EVO 词库（Android 终端提交钩子）
+
+- 模块：`android/src/lib/evo-reinforce-client.ts`。
+- 语音终稿上屏（sessionId 形如 `evo-s-...`）后调用 `rememberVoiceCommit(sessionId, evoSessionId, committedText)` 记录基线；终端命令栏提交（`handleSendSessionDraft`）时 `maybePostReinforceDiff` 消费该记录，若提交文本与基线不同，异步 `POST http://127.0.0.1:18960/v1/reinforce/diff`，载荷 `{ session_id, committed_text, edited_text }`（地址与路径取 `@zterm/shared` 常量 `EVO_NODE_DEFAULT_BASE_URL` / `EVO_NODE_REINFORCE_DIFF_PATH`），失败静默不阻塞终端输入。
