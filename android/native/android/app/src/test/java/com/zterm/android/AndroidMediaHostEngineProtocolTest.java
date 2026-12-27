@@ -3,6 +3,7 @@ package com.zterm.android;
 import org.json.JSONObject;
 import org.junit.Test;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -223,6 +224,27 @@ public class AndroidMediaHostEngineProtocolTest {
         java.nio.ByteBuffer next = AndroidMediaHostEngine.acquireDirectBuffer(64 * 1024);
         assertTrue(next != huge);
         AndroidMediaHostEngine.releaseDirectBuffer(next);
+    }
+
+    @Test
+    public void sliceExactPayload_exposesExactCapacityAndSharesBackingMemory() {
+        java.nio.ByteBuffer parent = java.nio.ByteBuffer.allocateDirect(64 * 1024);
+        byte[] payload = new byte[4096];
+        for (int i = 0; i < payload.length; i++) {
+            payload[i] = (byte) (i * 31);
+        }
+        parent.put(payload);
+        parent.flip();
+
+        java.nio.ByteBuffer view = AndroidMediaHostEngine.sliceExactPayload(parent, payload.length);
+        assertTrue(view.isDirect());
+        assertEquals(payload.length, view.capacity());
+        assertEquals(payload.length, view.remaining());
+        byte[] copied = new byte[view.remaining()];
+        view.get(copied);
+        assertArrayEquals(payload, copied);
+        view.put(0, (byte) 99);
+        assertEquals(99, parent.get(0));
     }
 
     @Test
