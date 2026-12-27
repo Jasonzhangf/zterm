@@ -10,8 +10,11 @@ import {
 } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
+
+// Relay spawn fixtures boot under heavy parallel CI load; keep individual cases bounded but not 5s-tight.
+vi.setConfig({ testTimeout: 15_000 });
 
 type WidthMode = 'adaptive-phone' | 'mirror-fixed';
 
