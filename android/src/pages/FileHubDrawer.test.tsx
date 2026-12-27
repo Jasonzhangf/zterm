@@ -299,6 +299,7 @@ describe('FileHubDrawer (Quick File Hub)', () => {
   });
 
   it('sorts by time and name (asc/desc) and batch-deletes manifest and share:* items in edit mode', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline in test')));
     const manifest: FileHubManifest = {
       schemaVersion: 'zterm-file-hub/v1',
       updatedAt: '2026-12-22T00:00:00.000Z',
