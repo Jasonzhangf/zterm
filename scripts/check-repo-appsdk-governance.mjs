@@ -350,6 +350,269 @@ function resolveTableToolPath() {
   return null;
 }
 
+export function findBalancedBlock(text, openPos, openCh, closeCh) {
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  for (let i = openPos; i < text.length; i++) {
+    const c = text[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (c === "\\") esc = true;
+      else if (c === '"') inStr = false;
+      continue;
+    }
+    if (c === '"') inStr = true;
+    else if (c === openCh) depth++;
+    else if (c === closeCh) {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function extractQuotedLiterals(src) {
+  const out = [];
+  const re = /"([^"]+)"/g;
+  let m;
+  while ((m = re.exec(src)) !== null) out.push(m[1]);
+  return out;
+}
+
+export function checkMacroAwareCircuitsAndRegistry(root) {
+  const errors = [];
+  const registryPath = join(root, "rust/crates/zterm-network/src/chips_registry.rs");
+  if (!existsSync(registryPath)) {
+    errors.push("missing canonical @table:chips registry at rust/crates/zterm-network/src/chips_registry.rs");
+    return errors;
+  }
+  const regText = readFileSync(registryPath, "utf8");
+  if (!regText.includes("@table:chips")) {
+    errors.push("rust/crates/zterm-network/src/chips_registry.rs missing @table:chips marker");
+    return errors;
+  }
+  const registered = new Map();
+  for (const m of regText.matchAll(/chip_id:\s*"([^"]+)"/g)) {
+    const cid = m[1];
+    if (registered.has(cid)) {
+      errors.push(`duplicate chip_id "${cid}" in @table:chips registry`);
+    } else {
+      registered.set(cid, true);
+    }
+  }
+
+  const seenCircuits = new Map();
+  const scanRoots = ["rust/crates", "rust/bins", "packages/daemon-lite/src", "android/native/dagpipe/src"];
+  for (const dirRel of scanRoots) {
+    walkTree(
+      join(root, dirRel),
+      () => {},
+      (filePath, fileName) => {
+        if (!fileName.endsWith(".rs")) return;
+        const rel = relative(root, filePath).replace(/\\/g, "/");
+        if (
+          rel.includes("zterm-chip-wrapper")
+          || rel.includes("/tests/")
+          || rel.endsWith("chips_registry.rs")
+        ) {
+          return;
+        }
+        const prod = readFileSync(filePath, "utf8").split("#[cfg(test)]")[0];
+        const code = stripRustCommentsAndStringsPreserveQuotes(prod);
+
+        const recordCircuit = (cid, cin, cout, stages) => {
+          if (seenCircuits.has(cid)) {
+            errors.push(`duplicate circuit "${cid}" in ${rel} (already declared in ${seenCircuits.get(cid)})`);
+          } else {
+            seenCircuits.set(cid, rel);
+          }
+          if (!registered.has(cid)) {
+            errors.push(`unregistered circuit "${cid}" in ${rel} (missing from @table:chips registry)`);
+          }
+          if (stages.length < 2) {
+            errors.push(`single-chip or empty shell circuit "${cid}" in ${rel} (${stages.length} stage(s)); minimum is 2`);
+            return;
+          }
+          const avail = new Set([cin]);
+          for (const [stageName, stageIn, stageOut] of stages) {
+            if (!avail.has(stageIn)) {
+              errors.push(`broken input wire in circuit "${cid}" (${rel}): stage "${stageName}" expects "${stageIn}" (available: ${[...avail].join(", ")})`);
+            }
+            avail.add(stageOut);
+          }
+          if (!avail.has(cout)) {
+            errors.push(`missing exit wire in circuit "${cid}" (${rel}): exit "${cout}" is never produced`);
+          }
+        };
+
+        const macroRe = /\bzterm_chips_(linear|chain|stages)!\s*\(/g;
+        let mm;
+        while ((mm = macroRe.exec(code)) !== null) {
+          const kind = mm[1];
+          const end = findBalancedBlock(code, mm.index + mm[0].length - 1, "(", ")");
+          if (end === -1) continue;
+          const body = code.slice(mm.index + mm[0].length, end);
+          const lits = extractQuotedLiterals(body);
+          if (kind === "linear" && lits.length >= 6) {
+            const [cid, cin, cmid, cout, s1, s2] = lits;
+            recordCircuit(cid, cin, cout, [[s1, cin, cmid], [s2, cmid, cout]]);
+          } else if ((kind === "chain" || kind === "stages") && lits.length >= 3) {
+            const [cid, cin, cout] = lits;
+            let searchFrom = 0;
+            if (kind === "chain") {
+              const sIdx = body.indexOf("stages");
+              if (sIdx >= 0) searchFrom = sIdx;
+            } else {
+              const cm = /\bchain\s+"[^"]+"\s*,\s*"[^"]+"\s*,\s*"[^"]+"\s*,/.exec(body);
+              if (cm) searchFrom = cm.index + cm[0].length;
+            }
+            const brStart = body.indexOf("[", searchFrom);
+            const brEnd = brStart >= 0 ? findBalancedBlock(body, brStart, "[", "]") : -1;
+            const stages = [];
+            if (brStart >= 0 && brEnd > brStart) {
+              const inner = body.slice(brStart + 1, brEnd);
+              let pos = 0;
+              while (pos < inner.length) {
+                const tp = inner.indexOf("(", pos);
+                if (tp === -1) break;
+                const te = findBalancedBlock(inner, tp, "(", ")");
+                if (te === -1) break;
+                const tl = extractQuotedLiterals(inner.slice(tp + 1, te));
+                if (tl.length >= 3) stages.push([tl[0], tl[1], tl[2]]);
+                pos = te + 1;
+              }
+            }
+            recordCircuit(cid, cin, cout, stages);
+          }
+        }
+
+        const directRe = /StaticChain\s*::\s*bind_chips\s*\(/g;
+        let dm;
+        while ((dm = directRe.exec(code)) !== null) {
+          const end = findBalancedBlock(code, dm.index + dm[0].length - 1, "(", ")");
+          if (end === -1) continue;
+          const body = code.slice(dm.index + dm[0].length, end);
+          const lits = extractQuotedLiterals(body);
+          if (lits.length < 3) continue;
+          const [cid, cin, cout] = lits;
+          const brStart = body.indexOf("[");
+          const brEnd = brStart >= 0 ? findBalancedBlock(body, brStart, "[", "]") : -1;
+          const stages = [];
+          if (brStart >= 0 && brEnd > brStart) {
+            const inner = body.slice(brStart + 1, brEnd);
+            const chipRe = /Chip\s*::\s*new\s*\(/g;
+            let cm;
+            while ((cm = chipRe.exec(inner)) !== null) {
+              const ce = findBalancedBlock(inner, cm.index + cm[0].length - 1, "(", ")");
+              if (ce === -1) continue;
+              const tl = extractQuotedLiterals(inner.slice(cm.index + cm[0].length, ce));
+              if (tl.length >= 3) stages.push([tl[0], tl[1], tl[2]]);
+            }
+          }
+          recordCircuit(cid, cin, cout, stages);
+        }
+      },
+    );
+  }
+
+  for (const cid of registered.keys()) {
+    if (!seenCircuits.has(cid)) {
+      errors.push(`dead registered chip "${cid}" in @table:chips registry (no matching live circuit)`);
+    }
+  }
+  return errors;
+}
+
+function stripRustCommentsAndStringsPreserveQuotes(src) {
+  let out = "";
+  let i = 0;
+  while (i < src.length) {
+    if (src[i] === "/" && src[i + 1] === "/") {
+      while (i < src.length && src[i] !== "\n") i++;
+      continue;
+    }
+    if (src[i] === "/" && src[i + 1] === "*") {
+      i += 2;
+      while (i + 1 < src.length && !(src[i] === "*" && src[i + 1] === "/")) {
+        if (src[i] === "\n") out += "\n";
+        i++;
+      }
+      i += 2;
+      continue;
+    }
+    if (src[i] === '"') {
+      out += '"';
+      i++;
+      while (i < src.length) {
+        if (src[i] === "\\") {
+          out += src[i] + (src[i + 1] ?? "");
+          i += 2;
+          continue;
+        }
+        out += src[i];
+        if (src[i] === '"') {
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    out += src[i];
+    i++;
+  }
+  return out;
+}
+
+export const ALLOWED_NON_EDGE_DEAD_END_OBJECTS = new Set([
+  "EncoderLifecycle",
+  "AppPageNavEnabledOps",
+  "AppPageNavTransitions",
+  "AppUpdateOtaEnabledOps",
+  "ClientTransportMuxEnabledOps",
+  "ClientTransportMuxTransitions",
+  "FileTransferEnabledOps",
+  "FileTransferTransitions",
+  "NetworkTransportPlaneEnabledOps",
+  "NetworkTransportPlaneTransitions",
+  "HostStreamCatalogOperation",
+  "RemoteWindowStreamEnabledOps",
+  "RemoteWindowStreamTransitions",
+  "TerminalFollowScrollEnabledOps",
+  "TerminalFollowScrollTransitions",
+  "VideoRenderPipelineEnabledOps",
+  "VideoRenderPipelineTransitions",
+  "ViewportZoomPanEnabledOps",
+  "ViewportZoomPanTransitions",
+  "WorkspaceUiShellEnabledOps",
+  "WorkspaceUiShellTransitions",
+]);
+
+export function collectBlockingTableAuditIssues(audit) {
+  const blocking = [];
+  for (const err of audit.errors ?? []) {
+    if (err.code === "DEAD_END_STATE") {
+      const obj = String(err.target || "").split(".")[0];
+      if (ALLOWED_NON_EDGE_DEAD_END_OBJECTS.has(obj)) continue;
+    }
+    blocking.push(`[ERROR] ${err.code} | ${err.target} | ${err.detail}`);
+  }
+  for (const warn of audit.warnings ?? []) {
+    if (warn.code === "WILD_STATE_WRITE" || warn.code === "WILD_STATE_BRANCH") {
+      const target = String(warn.target || "");
+      if (
+        target.startsWith("packages/cli/scripts/")
+        || target.startsWith("android/native/android/app/src/main/assets/native-bridge.js:")
+      ) {
+        continue;
+      }
+      blocking.push(`[WARN] ${warn.code} | ${warn.target} | ${warn.detail}`);
+    }
+  }
+  return blocking;
+}
+
 export function checkRepoAppsdkGovernance(root, options = {}) {
   const { requireAppsdkCli = false, runExternalTools = true } = options;
   const errors = [];
@@ -528,6 +791,10 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
     }
   }
 
+  if (runExternalTools || existsSync(join(root, "rust/crates/zterm-network/src/chips_registry.rs"))) {
+    errors.push(...checkMacroAwareCircuitsAndRegistry(root));
+  }
+
   if (runExternalTools) {
     const appsdkBin = resolveBin("APPSDK_BIN", "appsdk");
     if (!appsdkBin) {
@@ -573,6 +840,25 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
           }
         } catch (err) {
           errors.push(`failed to parse repo-wide table_tool.py JSON output: ${err.message}`);
+        }
+      }
+
+      const auditRes = spawnSync(
+        "python3",
+        [tableTool, "audit", "--root", root, "--live", "--check-code", "--json"],
+        { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
+      );
+      if (auditRes.error) {
+        errors.push(`failed to spawn table_tool.py audit: ${auditRes.error.message}`);
+      } else {
+        try {
+          const audit = JSON.parse(auditRes.stdout);
+          const blocking = collectBlockingTableAuditIssues(audit);
+          if (blocking.length > 0) {
+            errors.push(`repo-wide table_tool.py audit found ${blocking.length} blocking issue(s):\n${blocking.slice(0, 20).join("\n")}`);
+          }
+        } catch (err) {
+          errors.push(`failed to parse table_tool.py audit JSON output: ${err.message}`);
         }
       }
     }

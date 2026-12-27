@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
+import type { NativeLocalAddressesSnapshot } from "@zterm/shared";
 
 import { NetworkIdentitySnapshotError } from "../lib/network-identity";
 import type { NetworkInterfaceFingerprint } from "../lib/network-identity";
@@ -11,6 +12,11 @@ export interface NetworkIdentitySnapshot {
 
 export interface NetworkIdentityPluginShape {
   snapshot(): Promise<NetworkIdentitySnapshot>;
+  localAddresses(): Promise<NativeLocalAddressesSnapshot>;
+}
+
+interface HarmonyNetworkBridge {
+  getLocalAddressesJson?: () => string;
 }
 
 export function requireNativeNetworkInterfaces(
@@ -44,6 +50,29 @@ return (async () => {
 const snapshot = await NetworkIdentityNative.snapshot();
 return requireNativeNetworkInterfaces(snapshot);
 })();
+}
+
+export async function readNativeLocalNetworkAddresses(): Promise<NativeLocalAddressesSnapshot> {
+  const defaultOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+  const fallback: NativeLocalAddressesSnapshot = {
+    connected: defaultOnline,
+    connectionType: 'unknown',
+    addresses: [],
+  };
+  const harmonyBridge = (globalThis as typeof globalThis & { ZTermHarmonyNetwork?: HarmonyNetworkBridge }).ZTermHarmonyNetwork;
+  try {
+    const rawHarmony = harmonyBridge?.getLocalAddressesJson?.();
+    const parsedHarmony = typeof rawHarmony === 'string' && rawHarmony.length > 0
+      ? (JSON.parse(rawHarmony) as NativeLocalAddressesSnapshot)
+      : null;
+    return parsedHarmony && Array.isArray(parsedHarmony.addresses)
+      ? parsedHarmony
+      : isNativeNetworkIdentitySupported()
+        ? await NetworkIdentityNative.localAddresses()
+        : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 export const NetworkIdentityPlugin = NetworkIdentityNative;

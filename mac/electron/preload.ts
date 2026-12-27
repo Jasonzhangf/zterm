@@ -126,6 +126,7 @@ contextBridge.exposeInMainWorld('ztermMac', {
       preferredContentWidth?: number;
       preferredContentHeight?: number;
       layout?: unknown;
+      initialOrb?: boolean;
     }) => ipcRenderer.invoke('zterm:window:detach-pane-floating', payload) as Promise<{ ok: boolean; windowId?: string; error?: string }>,
     detachTabToWindow: (payload: {
       title: string;

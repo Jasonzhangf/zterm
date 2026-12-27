@@ -23,37 +23,49 @@ export function getTableEngineWasmInstantiationCount(): number {
   return wasmInstantiationCount;
 }
 
+function ensureBinding(): Binding {
+  wasmModule ??= new WebAssembly.Module(
+    Uint8Array.from(atob(wasm), c => c.charCodeAt(0)),
+  );
+  const created = (): Binding => {
+    wasmInstantiationCount += 1;
+    return new WebAssembly.Instance(wasmModule!, {
+      facts: {
+        state: (i: number) => active.state(i),
+        event: (i: number) => active.event(i),
+        guard: (i: number) => active.guard(i),
+        operation: (i: number, j: number) => active.operation(i, j),
+      },
+    }).exports as Binding;
+  };
+  binding ??= created();
+  return binding;
+}
+
+function resetBindingOnTrap(error: unknown): void {
+  const isTrap = error instanceof WebAssembly.RuntimeError;
+  binding = isTrap ? undefined : binding;
+}
+
 function withFacts<T>(facts: Facts, run: (engine: Binding) => T): T {
   const previous = active;
   active = facts;
   try {
-    ((!binding) ? (() => {
-      wasmModule ??= new WebAssembly.Module(
-        Uint8Array.from(atob(wasm), c => c.charCodeAt(0)),
-      );
-      wasmInstantiationCount += 1;
-      binding = new WebAssembly.Instance(wasmModule, {
-        facts: {
-          state: (i: number) => active.state(i),
-          event: (i: number) => active.event(i),
-          guard: (i: number) => active.guard(i),
-          operation: (i: number, j: number) => active.operation(i, j),
-        },
-      }).exports as Binding;
-    })() : undefined);
-    return run(binding);
+    return run(ensureBinding());
   } catch (error) {
-    ((error instanceof WebAssembly.RuntimeError) ? (() => {
-      binding = undefined;
-    })() : undefined);
+    resetBindingOnTrap(error);
     throw error;
   } finally {
     active = previous;
   }
 }
 
+function raiseError(message: string): never {
+  throw new Error(message);
+}
+
 function checked(result: number): number {
-return (result === -2) ? (() => { throw new Error('TABLE_RULE_AMBIGUOUS'); })() : (() => result)();
+  return result === -2 ? raiseError('TABLE_RULE_AMBIGUOUS') : result;
 }
 
 export function lookupRow<R>(
@@ -69,8 +81,8 @@ export function lookupRow<R>(
 export function decideRow<R>(
   rows: readonly R[], predicate: (row: R) => boolean, mode: 'unique' | 'ordered' = 'unique',
 ): R {
-const row = lookupRow(rows, predicate, mode);
-return (row === undefined) ? (() => { throw new Error('TABLE_NO_MATCH'); })() : (() => row)();
+  const row = lookupRow(rows, predicate, mode);
+  return row === undefined ? raiseError('TABLE_NO_MATCH') : row;
 }
 
 export interface FsmTableEnabledOp<TOp extends string = string> {
@@ -131,14 +143,57 @@ function matchesFrom<TState extends string>(
   from: TState | readonly TState[] | '*',
   currentState: TState,
 ): boolean {
-return (from === '*') ? (() => { return true; })() : (Array.isArray(from)) ? (() => { return (from as readonly TState[]).includes(currentState); })() : (() => from === currentState)();
+  return from === '*'
+    ? true
+    : Array.isArray(from)
+      ? (from as readonly TState[]).includes(currentState)
+      : from === currentState;
 }
 
 function matchesOn<TEventType extends string>(
   on: TEventType | readonly TEventType[],
   eventType: TEventType,
 ): boolean {
-return (Array.isArray(on)) ? (() => { return (on as readonly TEventType[]).includes(eventType); })() : (() => on === eventType)();
+  return Array.isArray(on)
+    ? (on as readonly TEventType[]).includes(eventType)
+    : on === eventType;
+}
+
+function applyMatchedRow<
+  TState extends string,
+  TMemory extends { state: TState },
+  TEvent extends { type: string },
+  TCtx,
+  TAction,
+>(
+  row: FsmTransitionRow<TState, TMemory, TEvent, TCtx, TAction>,
+  memory: TMemory,
+  event: TEvent,
+  ctx: TCtx,
+): FsmTableEvalResult<TState, TMemory, TAction> {
+  const refused = () => ({
+    matched: true,
+    memory,
+    actions: [] as readonly TAction[],
+    refusedReason: typeof row.refuse === 'function' ? row.refuse(memory, event, ctx) : row.refuse,
+  });
+  const applyTransition = () => {
+    const nextState: TState = row.to === undefined
+      ? memory.state
+      : typeof row.to === 'function'
+        ? (row.to as (m: TMemory, e: TEvent, c: TCtx) => TState)(memory, event, ctx)
+        : row.to;
+    const nextMemory = row.reduce
+      ? row.reduce(memory, event, ctx, nextState)
+      : ({ ...memory, state: nextState } as TMemory);
+    const actions = row.actions === undefined
+      ? []
+      : typeof row.actions === 'function'
+        ? row.actions(nextMemory, event, ctx, nextState)
+        : row.actions;
+    return { matched: true, memory: nextMemory, actions };
+  };
+  return row.refuse !== undefined ? refused() : applyTransition();
 }
 
 export function evaluateFsmTable<
@@ -155,48 +210,44 @@ export function evaluateFsmTable<
   defaultRefuseReason?: (memory: TMemory, event: TEvent) => string,
   mode: 'unique' | 'ordered' = 'unique',
 ): FsmTableEvalResult<TState, TMemory, TAction> {
-const index = withFacts({
+  const index = withFacts({
     state: i => matchesFrom(table[i].from, memory.state),
     event: i => matchesOn(table[i].on, event.type),
     guard: i => table[i].guard?.(memory, event, ctx) ?? true,
     operation: () => false,
   }, engine => engine.select_rule(table.length, mode === 'ordered'));
-const row = table[checked(index)];
-return (row) ? (() => (row.refuse !== undefined) ? (() => {
-      const reason = typeof row.refuse === 'function' ? row.refuse(memory, event, ctx) : row.refuse;
-      return {
-        matched: true,
+  const row = table[checked(index)];
+  return row
+    ? applyMatchedRow(row, memory, event, ctx)
+    : {
+        matched: false,
         memory,
         actions: [],
-        refusedReason: reason,
+        refusedReason: defaultRefuseReason
+          ? defaultRefuseReason(memory, event)
+          : 'event ' + event.type + ' refused in state ' + memory.state,
       };
-    })() : (() => {
-const nextState: TState = row.to === undefined
-      ? memory.state
-      : typeof row.to === 'function'
-        ? (row.to as (m: TMemory, e: TEvent, c: TCtx) => TState)(memory, event, ctx)
-        : row.to;
-const nextMemory = row.reduce
-      ? row.reduce(memory, event, ctx, nextState)
-      : ({ ...memory, state: nextState } as TMemory);
-const actions = row.actions === undefined
-      ? []
-      : typeof row.actions === 'function'
-        ? row.actions(nextMemory, event, ctx, nextState)
-        : row.actions;
-return {
-      matched: true,
-      memory: nextMemory,
-      actions,
-    };
-})())() : (() => ({
-    matched: false,
-    memory,
-    actions: [],
-    refusedReason: defaultRefuseReason
-      ? defaultRefuseReason(memory, event)
-      : `event ${event.type} refused in state ${memory.state}`,
-  }))();
+}
+
+function projectEnabledOpRow<
+  TState extends string,
+  TMemory extends { state: TState },
+  TOp extends string,
+  TCtx,
+>(
+  row: FsmEnabledOpRow<TState, TMemory, TOp, TCtx>,
+  enabled: boolean,
+  memory: TMemory,
+  ctx: TCtx,
+): FsmTableEnabledOp<TOp> {
+  const disabledResult = (): FsmTableEnabledOp<TOp> => ({
+    op: row.op,
+    enabled: false,
+    reason: typeof row.disabledReason === 'function'
+      ? row.disabledReason(memory, ctx)
+      : row.disabledReason,
+  });
+  return enabled ? { op: row.op, enabled: true } : disabledResult();
 }
 
 export function evaluateEnabledOpsTable<
@@ -215,15 +266,7 @@ export function evaluateEnabledOpsTable<
     guard: i => table[i].guard?.(memory, ctx) ?? true,
     event: () => true,
   }, engine => table.map((_, i) => checked(engine.enabled(table.length, i))));
-  return table.map((row, i) => {
-const enabled = permissions[i] === 1;
-return (enabled) ? (() => ({ op: row.op, enabled: true }))() : (() => {
-const reason = typeof row.disabledReason === 'function'
-      ? row.disabledReason(memory, ctx)
-      : row.disabledReason;
-return { op: row.op, enabled: false, reason };
-})();
-});
+  return table.map((row, i) => projectEnabledOpRow(row, permissions[i] === 1, memory, ctx));
 }
 
 export interface FsmEnabledOp<TOp extends string = string> {
@@ -236,5 +279,5 @@ export function isFsmOpEnabled<TOp extends string>(
   ops: readonly FsmEnabledOp<TOp>[] | undefined | null,
   op: TOp,
 ): boolean {
-return (!ops) ? (() => { return false; })() : (() => ops.some((entry) => entry.op === op && entry.enabled))();
+  return Boolean(ops && ops.some((entry) => entry.op === op && entry.enabled));
 }

@@ -42,42 +42,49 @@ function hostToSyncedRef(host: Host): SyncedHostRef {
   });
 }
 
-function tabToSyncedTarget(tab: MacWorkbenchTab, host: Host | null): SyncedWindowTarget | null {
-return (tab.kind === 'empty') ? (() => { return null; })() : (tab.kind === 'remote-stream') ? (() => {
-const rawTitle = (tab.remoteStreamSlot?.title || tab.title || '').trim();
-const targetId = tab.remoteStreamTargetId?.trim() || '';
-const isDisplayTarget = resolveMacRemoteStreamSourceKind(tab) === 'fullscreen';
-return (isDisplayTarget) ? (() => ({
-        kind: 'display',
-        displayName: rawTitle || '显示器',
+function failSync(message: string): never {
+  throw new Error(message);
+}
+
+function remoteStreamTabToSyncedTarget(tab: MacWorkbenchTab): SyncedWindowTarget {
+  const rawTitle = (tab.remoteStreamSlot?.title || tab.title || '').trim();
+  const targetId = tab.remoteStreamTargetId?.trim() || '';
+  const isDisplayTarget = resolveMacRemoteStreamSourceKind(tab) === 'fullscreen';
+  const splitParts = rawTitle.split(' · ');
+  const appName = (
+    tab.remoteStreamAppName?.trim()
+    || extractCanonicalAppName(splitParts[0] || tab.draftTarget?.name || 'Remote Window', tab.remoteStreamAppBundleId)
+    || splitParts[0]
+    || 'Remote Window'
+  ).trim();
+  const windowTitle = splitParts.length > 1 ? splitParts.slice(1).join(' · ').trim() : undefined;
+  const mode = tab.remoteStreamMode === 'fullscreen-app' ? 'fullscreen-app' as const : undefined;
+  return isDisplayTarget
+    ? { kind: 'display', displayName: rawTitle || '显示器', ...(targetId ? { targetId } : {}) }
+    : {
+        kind: 'window',
+        ...(tab.remoteStreamAppBundleId?.trim() ? { appBundleId: tab.remoteStreamAppBundleId.trim() } : {}),
+        appName,
+        ...(windowTitle ? { windowTitle } : {}),
         ...(targetId ? { targetId } : {}),
-      }))() : (() => {
-const splitParts = rawTitle.split(' · ');
-const appName = (
-      tab.remoteStreamAppName?.trim()
-      || extractCanonicalAppName(splitParts[0] || tab.draftTarget?.name || 'Remote Window', tab.remoteStreamAppBundleId)
-      || splitParts[0]
-      || 'Remote Window'
-    ).trim();
-const windowTitle = splitParts.length > 1 ? splitParts.slice(1).join(' · ').trim() : undefined;
-const mode = tab.remoteStreamMode === 'fullscreen-app' ? 'fullscreen-app' as const : undefined;
-return {
-      kind: 'window',
-      ...(tab.remoteStreamAppBundleId?.trim() ? { appBundleId: tab.remoteStreamAppBundleId.trim() } : {}),
-      appName,
-      ...(windowTitle ? { windowTitle } : {}),
-      ...(targetId ? { targetId } : {}),
-      ...(mode ? { mode } : {}),
+        ...(mode ? { mode } : {}),
+      };
+}
+
+function tabToSyncedTarget(tab: MacWorkbenchTab, host: Host | null): SyncedWindowTarget | null {
+  const terminalTarget = (): SyncedWindowTarget => {
+    const sessionName = (tab.sessionName || tab.localSessionName || host?.sessionName || '').trim();
+    return {
+      kind: 'terminal',
+      ...(sessionName ? { sessionName } : {}),
+      backend: host?.terminalBackend === 'herdr' ? 'herdr' : 'tmux',
     };
-})();
-})() : (() => {
-const sessionName = (tab.sessionName || tab.localSessionName || host?.sessionName || '').trim();
-return {
-    kind: 'terminal',
-    ...(sessionName ? { sessionName } : {}),
-    backend: host?.terminalBackend === 'herdr' ? 'herdr' : 'tmux',
   };
-})();
+  return tab.kind === 'empty'
+    ? null
+    : tab.kind === 'remote-stream'
+      ? remoteStreamTabToSyncedTarget(tab)
+      : terminalTarget();
 }
 
 function syncedHostGroupKey(host: SyncedHostRef): string {
@@ -91,17 +98,18 @@ function serializePaneTreeToSynced(
   node: SplitTreeNode<MacWorkbenchTab> | undefined,
   paneToItemId: ReadonlyMap<string, string>,
 ): SyncedSplitTreeNode | undefined {
-return (!node) ? (() => { return undefined; })() : (node.type === 'leaf') ? (() => {
-    const itemId = paneToItemId.get(node.pane.id);
-    return itemId ? { type: 'leaf', itemId } : undefined;
-  })() : (() => {
-const first = serializePaneTreeToSynced(node.first, paneToItemId);
-const second = serializePaneTreeToSynced(node.second, paneToItemId);
-return (!first || !second) ? (() => { return undefined; })() : (() => {
-const ratio = Number.isFinite(node.ratio) ? Math.max(0.15, Math.min(0.85, node.ratio)) : 0.5;
-return { type: 'split', direction: node.direction, ratio, first, second };
-})();
-})();
+  const serializeSplit = (splitNode: Extract<SplitTreeNode<MacWorkbenchTab>, { type: 'split' }>): SyncedSplitTreeNode | undefined => {
+    const first = serializePaneTreeToSynced(splitNode.first, paneToItemId);
+    const second = serializePaneTreeToSynced(splitNode.second, paneToItemId);
+    const ratio = Number.isFinite(splitNode.ratio) ? Math.max(0.15, Math.min(0.85, splitNode.ratio)) : 0.5;
+    return first && second ? { type: 'split', direction: splitNode.direction, ratio, first, second } : undefined;
+  };
+  const leafItemId = node?.type === 'leaf' ? paneToItemId.get(node.pane.id) : undefined;
+  return !node
+    ? undefined
+    : node.type === 'leaf'
+      ? (leafItemId ? { type: 'leaf', itemId: leafItemId } : undefined)
+      : serializeSplit(node);
 }
 
 function materializeSyncedSplitTree(
@@ -109,86 +117,84 @@ function materializeSyncedSplitTree(
   paneByItemId: ReadonlyMap<string, WorkspacePane<MacWorkbenchTab>>,
   keyPrefix: string,
 ): SplitTreeNode<MacWorkbenchTab> | null {
-return (node.type === 'leaf') ? (() => {
-const pane = paneByItemId.get(node.itemId);
-return (!pane) ? (() => { return null; })() : (() => ({ id: `leaf-${pane.id}`, type: 'leaf', pane }))();
-})() : (() => {
-const first = materializeSyncedSplitTree(node.first, paneByItemId, `${keyPrefix}l`);
-const second = materializeSyncedSplitTree(node.second, paneByItemId, `${keyPrefix}r`);
-return (!first || !second) ? (() => { return null; })() : (() => ({
-    id: `${keyPrefix}-${node.direction}`,
-    type: 'split',
-    direction: node.direction,
-    ratio: Math.max(0.15, Math.min(0.85, node.ratio)),
-    first,
-    second,
-  }))();
-})();
+  const buildSplit = (splitNode: Extract<SyncedSplitTreeNode, { type: 'split' }>): SplitTreeNode<MacWorkbenchTab> | null => {
+    const first = materializeSyncedSplitTree(splitNode.first, paneByItemId, keyPrefix + 'l');
+    const second = materializeSyncedSplitTree(splitNode.second, paneByItemId, keyPrefix + 'r');
+    return first && second
+      ? {
+          id: keyPrefix + '-' + splitNode.direction,
+          type: 'split',
+          direction: splitNode.direction,
+          ratio: Math.max(0.15, Math.min(0.85, splitNode.ratio)),
+          first,
+          second,
+        }
+      : null;
+  };
+  const leafPane = node.type === 'leaf' ? paneByItemId.get(node.itemId) : undefined;
+  return node.type === 'leaf'
+    ? (leafPane ? { id: 'leaf-' + leafPane.id, type: 'leaf', pane: leafPane } : null)
+    : buildSplit(node);
 }
 
 export function macLayoutProfileToSyncedDraft(
   profile: MacLayoutProfile,
   hosts: readonly Host[],
 ): SyncedWindowGroupDraft {
-return (!profile.appTabs.length) ? (() => {
-    throw new Error('当前布局为空，无法上传同步');
-  })() : (() => {
-const items: SyncedWindowItem[] = [];
-const windows: SyncedLayoutTabWindow[] = [];
-const seenItemIds = new Set<string>();
-const activeAppTabId = profile.activeAppTabId || profile.appTabs[0]?.id;
-let primaryItemId = '';
-profile.appTabs.forEach((appTab) => {
-  const appTabActivePane = appTab.workspace.panes.find((pane) => pane.id === appTab.workspace.activePaneId)
-    ?? appTab.workspace.panes[0];
-  const windowItemIds: string[] = [];
-  let windowActiveItemId: string | undefined;
-  appTab.workspace.panes.forEach((pane) => {
-    pane.tabs.forEach((tab) => {
-      (tab.kind === 'empty' || items.length >= SYNCED_LAYOUT_MAX_ITEMS) ? undefined : (() => {
-        const resolved = resolveTabTarget(tab, hosts as Host[]);
-        const hostEntity = hosts.find((h) => h.id === tab.persistedHostId) ?? null;
-        const target = tabToSyncedTarget(tab, hostEntity);
-        (!target) ? undefined : (() => {
-          const baseId = (tab.id || `${appTab.id}-${pane.id}-${items.length + 1}`).trim();
-          const id = seenItemIds.has(baseId) ? `${baseId}-${items.length + 1}` : baseId;
-          seenItemIds.add(id);
-          const hostRef = hostEntity
-            ? hostToSyncedRef(hostEntity)
-            : toSyncedHostRef({
-                daemonHostId: tab.kind === 'local-tmux' ? 'local-mac' : undefined,
-                hostname: resolved?.bridgeHost || (tab.kind === 'local-tmux' ? 'localhost' : 'unknown'),
-                displayName: resolved?.name || (tab.kind === 'local-tmux' ? 'Local Mac' : tab.title),
-              });
-          items.push({ id, host: hostRef, target: target! });
-          windowItemIds.push(id);
-          ((pane.id === appTabActivePane?.id && tab.id === appTabActivePane?.activeTabId) ? (() => {
-            windowActiveItemId = id;
-          })() : undefined);
-          ((appTab.id === activeAppTabId && pane.id === appTabActivePane?.id && tab.id === appTabActivePane?.activeTabId) ? (() => {
-            primaryItemId = id;
-          })() : undefined);
-        })();
-      })();
+  const assertNonEmpty = profile.appTabs.length > 0 ? () => undefined : () => failSync('当前布局为空，无法上传同步');
+  assertNonEmpty();
+  const items: SyncedWindowItem[] = [];
+  const windows: SyncedLayoutTabWindow[] = [];
+  const seenItemIds = new Set<string>();
+  const activeAppTabId = profile.activeAppTabId || profile.appTabs[0]?.id;
+  let primaryItemId = '';
+  profile.appTabs.forEach((appTab) => {
+    const appTabActivePane = appTab.workspace.panes.find((pane) => pane.id === appTab.workspace.activePaneId)
+      ?? appTab.workspace.panes[0];
+    const windowItemIds: string[] = [];
+    let windowActiveItemId: string | undefined;
+    appTab.workspace.panes.forEach((pane) => {
+      pane.tabs
+        .filter((tab) => tab.kind !== 'empty')
+        .forEach((tab) => {
+          const resolved = resolveTabTarget(tab, hosts as Host[]);
+          const hostEntity = hosts.find((h) => h.id === tab.persistedHostId) ?? null;
+          const target = items.length < SYNCED_LAYOUT_MAX_ITEMS ? tabToSyncedTarget(tab, hostEntity) : null;
+          const pushItem = (resolvedTarget: SyncedWindowTarget) => {
+            const baseId = (tab.id || appTab.id + '-' + pane.id + '-' + String(items.length + 1)).trim();
+            const id = seenItemIds.has(baseId) ? baseId + '-' + String(items.length + 1) : baseId;
+            seenItemIds.add(id);
+            const hostRef = hostEntity
+              ? hostToSyncedRef(hostEntity)
+              : toSyncedHostRef({
+                  daemonHostId: tab.kind === 'local-tmux' ? 'local-mac' : undefined,
+                  hostname: resolved?.bridgeHost || (tab.kind === 'local-tmux' ? 'localhost' : 'unknown'),
+                  displayName: resolved?.name || (tab.kind === 'local-tmux' ? 'Local Mac' : tab.title),
+                });
+            items.push({ id, host: hostRef, target: resolvedTarget });
+            windowItemIds.push(id);
+            const isPaneActive = pane.id === appTabActivePane?.id && tab.id === appTabActivePane?.activeTabId;
+            windowActiveItemId = isPaneActive ? id : windowActiveItemId;
+            primaryItemId = appTab.id === activeAppTabId && isPaneActive ? id : primaryItemId;
+          };
+          const step = target ? () => pushItem(target) : () => undefined;
+          step();
+        });
     });
+    const appendWindow = windowItemIds.length > 0
+      ? () => windows.push({
+          id: appTab.id,
+          ...(appTab.title?.trim() ? { title: appTab.title.trim() } : {}),
+          ...(appTab.floating === true ? { floating: true } : {}),
+          itemIds: windowItemIds,
+          ...(windowActiveItemId ? { activeItemId: windowActiveItemId } : {}),
+        })
+      : () => undefined;
+    appendWindow();
   });
-  (windowItemIds.length > 0) ? windows.push({
-    id: appTab.id,
-    ...(appTab.title?.trim() ? { title: appTab.title.trim() } : {}),
-    ...(appTab.floating === true ? { floating: true } : {}),
-    itemIds: windowItemIds,
-    ...(windowActiveItemId ? { activeItemId: windowActiveItemId } : {}),
-  }) : undefined;
-});
-return (items.length === 0) ? (() => {
-    throw new Error('当前布局没有可同步的连接或窗口');
-  })() : (() => ({
-    name: profile.name.trim(),
-    primaryItemId: primaryItemId || items[0]!.id,
-    items,
-    windows,
-  }))();
-})();
+  return items.length > 0
+    ? { name: profile.name.trim(), primaryItemId: primaryItemId || items[0]!.id, items, windows }
+    : failSync('当前布局没有可同步的连接或窗口');
 }
 
 export function syncedGroupToMacLayoutProfile(
@@ -356,13 +362,14 @@ export function syncedGroupToMacLayoutProfile(
     };
   };
 
-  const built = (group.windows && group.windows.length > 0) ? (() => {
-    const windowed = group.windows.map((window, idx) => buildWindowedTab(window, idx));
+  const buildWindowedResult = () => {
+    const windowed = group.windows!.map((window, idx) => buildWindowedTab(window, idx));
     const appTabs = windowed.map(({ appTab }) => appTab);
     const primaryWindow = windowed.find(({ paneByItemId }) => paneByItemId.has(group.primaryItemId)) ?? windowed[0];
     return { appTabs, activeAppTabId: primaryWindow?.appTab.id ?? appTabs[0]!.id };
-  })() : (() => {
-    const appTabId = existingProfile?.activeAppTabId || existingProfile?.appTabs[0]?.id || `apptab-${group.id}`;
+  };
+  const buildFlatResult = () => {
+    const appTabId = existingProfile?.activeAppTabId || existingProfile?.appTabs[0]?.id || 'apptab-' + group.id;
     const builtPanes = buildPanes(group.items, group.primaryItemId);
     const rawAppTab: MacAppTab = {
       id: appTabId,
@@ -380,7 +387,8 @@ export function syncedGroupToMacLayoutProfile(
       ? { ...rawAppTab, paneTreeRoot: restoredTree }
       : arrangeMacAppTabForPresentation(rawAppTab, presentation);
     return { appTabs: [arranged], activeAppTabId: arranged.id };
-  })();
+  };
+  const built = group.windows && group.windows.length > 0 ? buildWindowedResult() : buildFlatResult();
   const binding: LocalSyncedLayoutBinding = {
     cloudId: group.id,
     lastSyncedVersion: group.version,

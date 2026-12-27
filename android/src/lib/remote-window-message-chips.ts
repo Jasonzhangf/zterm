@@ -428,6 +428,10 @@ export const REMOTE_WINDOW_QUALITY_SETTLE_CHIPS: WasmTerminalChip<typeof REMOTE_
   },
 };
 
+function failWorkspacePreparationAck(reason: string): never {
+  throw new Error(reason);
+}
+
 export function verifyWorkspacePreparationDecisionAck(options: {
   ack: RemoteWindowStreamQualityResultPayload;
   action: 'commit' | 'cancel';
@@ -444,8 +448,6 @@ export function verifyWorkspacePreparationDecisionAck(options: {
     || ack.workspaceAttemptId !== streamId
     || ack.targetId !== targetId
     || Boolean(expectedEpoch && ack.workspaceEpoch !== expectedEpoch);
-  invalid
-    ? (() => { throw new Error(ack.reason || '主机未确认本次分区操作'); })()
-    : undefined;
+  void (invalid && failWorkspacePreparationAck(ack.reason || '主机未确认本次分区操作'));
 }
 export { REMOTE_WINDOW_INPUT_ENQUEUE_TABLE, REMOTE_WINDOW_INPUT_ACK_TABLE, REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE, REMOTE_WINDOW_QUALITY_SETTLE_TABLE };

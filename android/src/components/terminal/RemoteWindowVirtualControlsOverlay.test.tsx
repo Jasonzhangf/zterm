@@ -381,7 +381,7 @@ describe('RemoteWindowVirtualControlsOverlay', () => {
       // 2b-ii. Long-pressing expanded mouse body/left-button engages drag selection (buttons: 1) and releases once on pointerup
       emit.mockClear();
       fireEvent.pointerDown(bodyLeftBtn, { pointerId: 2310, clientX: 240, clientY: 500 });
-      act(() => { vi.advanceTimersByTime(360); });
+      act(() => { vi.advanceTimersByTime(520); });
       fireEvent.pointerMove(bodyLeftBtn, { pointerId: 2310, clientX: 200, clientY: 460 });
       fireEvent.pointerUp(bodyLeftBtn, { pointerId: 2310, clientX: 200, clientY: 460 });
       fireEvent.click(bodyLeftBtn);

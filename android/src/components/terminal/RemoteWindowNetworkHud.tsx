@@ -4,8 +4,10 @@ import {
   readSharedNetworkHudOpen,
   remoteNetworkHudSignalChannel,
   writeSharedNetworkHudOpen,
+  type LocalNetworkEndpointsSnapshot,
 } from '@zterm/shared';
 import { AmbientButton } from '../ambient';
+import { useLocalNetworkEndpoints } from '../../hooks/useLocalNetworkEndpoints';
 import { useForegroundResumeSnapshot } from '../../lib/foreground-resume-telemetry';
 import type { RemoteWindowVideoPreference } from '../../lib/types';
 import type { RemoteWindowBitrateTier, RemoteWindowVideoStatsSample } from '../../lib/remote-window-video-quality';
@@ -29,6 +31,8 @@ export function useRemoteWindowNetworkHud(): [boolean, (open: boolean) => void] 
 }
 
 export interface RemoteWindowNetworkHudProps {
+  connected?: boolean;
+  localNetworkEndpoints?: LocalNetworkEndpointsSnapshot;
   transportLabel: string;
   streamStatusText: string;
   sample: RemoteWindowVideoStatsSample | null;
@@ -46,6 +50,8 @@ export interface RemoteWindowNetworkHudProps {
   onSelectNetworkPriority?: (next: 'lan' | 'wan') => void;
   onOpenSettings?: () => void;
   onClose: () => void;
+  topOffsetPx?: number;
+  maxHeight?: string;
 }
 
 const HUD_NETWORK_PRIORITY_OPTIONS: readonly { readonly id: 'lan' | 'wan'; readonly label: string }[] = [
@@ -96,7 +102,25 @@ const hasDecoded = typeof decodedFps === 'number' && Number.isFinite(decodedFps)
 return (hasRendered && hasDecoded && decodedFps - renderedFps >= 8) ? (`渲染 ${Math.round(renderedFps)} FPS (解码 ${Math.round(decodedFps)})`) : (hasRendered) ? (`${Math.round(renderedFps)} FPS`) : (hasDecoded) ? (`${Math.round(decodedFps)} FPS`) : ('--');
 }
 
+const NETWORK_TYPE_LABEL_MAP = new Map<string, string>([
+  ['wifi', 'Wi-Fi'],
+  ['cellular', '蜂窝网络'],
+  ['ethernet', '以太网'],
+  ['vpn', 'VPN'],
+  ['none', '离线'],
+]);
+
+function formatIpList(
+  ips: readonly string[],
+  probing: boolean,
+  emptyLabel: string,
+): string {
+  return ips.length > 0 ? ips.join(', ') : probing ? '检测中…' : emptyLabel;
+}
+
 export function RemoteWindowNetworkHud({
+  connected = true,
+  localNetworkEndpoints,
   transportLabel,
   streamStatusText,
   sample,
@@ -114,6 +138,8 @@ export function RemoteWindowNetworkHud({
   onSelectNetworkPriority,
   onOpenSettings,
   onClose,
+  topOffsetPx = 62,
+  maxHeight,
 }: RemoteWindowNetworkHudProps) {
   const downlinkMbps = typeof sample?.receivedBitrateBps === 'number' && Number.isFinite(sample.receivedBitrateBps)
     ? `${(sample.receivedBitrateBps / 1_000_000).toFixed(2)} Mbps`
@@ -129,14 +155,22 @@ export function RemoteWindowNetworkHud({
     ? `${Math.round(sample.rttMs)} ms`
     : '--';
   const hasQuickControls = Boolean(
-    onSelectNetworkPriority
-    || networkRouteControls?.streamIsolation
-    || onBitrateTierChange
-    || onPreferenceChange
-    || networkRouteControls
-    || onVideoRouteModeChange
-    || onOpenSettings,
+    connected
+    && (
+      onSelectNetworkPriority
+      || networkRouteControls?.streamIsolation
+      || onBitrateTierChange
+      || onPreferenceChange
+      || networkRouteControls
+      || onVideoRouteModeChange
+      || onOpenSettings
+    ),
   );
+  const probedEndpoints = useLocalNetworkEndpoints(!localNetworkEndpoints);
+  const effectiveEndpoints = localNetworkEndpoints ?? probedEndpoints.snapshot;
+  const networkBadgeLabel = effectiveEndpoints.online
+    ? (NETWORK_TYPE_LABEL_MAP.get(effectiveEndpoints.connectionType) ?? '在线')
+    : '离线';
   const resolvedPath = networkRouteControls?.resolvedPath ?? '';
   const controlProjection = projectControlConnectionRoute(resolvedPath);
   const videoProjection = projectVideoConnectionRoute(sample, videoRouteMode);
@@ -158,12 +192,12 @@ export function RemoteWindowNetworkHud({
       onClickCapture={hudDrag.bodyDragProps.onClickCapture}
       style={{
         position: 'absolute',
-        top: 62,
+        top: topOffsetPx,
         right: 12,
         zIndex: 142,
         boxSizing: 'border-box',
         width: 'min(272px, calc(100% - 24px))',
-        maxHeight: 'calc(100% - 68px)',
+        maxHeight: maxHeight ?? `calc(100% - ${topOffsetPx + 6}px)`,
         overflow: 'auto',
         overflowWrap: 'anywhere',
         padding: '10px 12px',
@@ -201,20 +235,91 @@ export function RemoteWindowNetworkHud({
           ×
         </AmbientButton>
       </div>
-      <div>状态：{streamStatusText}</div>
-      <div>接收：{downlinkMbps}</div>
-      <div>上限：{targetMbps}</div>
-      {frameSize && <div>解码：{frameSize.width} × {frameSize.height}</div>}
-      <div>丢包：{lossPct} · {fps} · RTT {rtt}</div>
-      {sample?.audio ? (
-        <div data-testid="remote-window-network-hud-audio">
-          音频：{formatRemoteAudioStatsSummary(sample.audio)}
+      <div data-testid="remote-window-network-hud-connection-status">状态：{streamStatusText}</div>
+      <div
+        data-testid="remote-window-network-hud-local-ips"
+        style={{
+          marginTop: 6,
+          padding: '6px 8px',
+          borderRadius: 8,
+          border: '1px solid color-mix(in srgb, var(--zterm-panel-border) 70%, transparent)',
+          background: 'color-mix(in srgb, var(--zterm-panel-text) 4%, transparent)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 2,
+          fontSize: 11,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 2 }}>
+          <span style={{ fontWeight: 650, color: 'var(--zterm-panel-muted)' }}>本机网络 · {networkBadgeLabel}</span>
+          {!localNetworkEndpoints ? (
+            <button
+              type="button"
+              data-testid="remote-window-network-hud-refresh-ip"
+              onClick={probedEndpoints.refresh}
+              disabled={effectiveEndpoints.probing}
+              style={{
+                border: '1px solid var(--zterm-panel-border)',
+                borderRadius: 6,
+                background: 'transparent',
+                color: 'var(--zterm-panel-text)',
+                fontSize: 10,
+                padding: '1px 6px',
+                cursor: 'pointer',
+              }}
+            >
+              {effectiveEndpoints.probing ? '检测中…' : '刷新'}
+            </button>
+          ) : null}
         </div>
-      ) : null}
-      {resumeSnapshot.epoch > 0 ? (
-        <div data-testid="remote-window-network-hud-resume" style={{ fontSize: 11, opacity: 0.9 }}>
-          恢复：{resumeSnapshot.waitingResource} · {resumeElapsedMs}ms
-          {resumeSnapshot.triggerReason ? ` (${resumeSnapshot.triggerReason})` : ''}
+        <div data-testid="remote-window-network-hud-ip-tailscale">
+          Tailscale：{formatIpList(effectiveEndpoints.tailscaleIps, effectiveEndpoints.probing, '未检测到')}
+        </div>
+        <div data-testid="remote-window-network-hud-ip-lan">
+          局域网：{formatIpList(effectiveEndpoints.lanIps, effectiveEndpoints.probing, '未检测到')}
+        </div>
+        <div data-testid="remote-window-network-hud-ip-public">
+          公网 IP：{formatIpList(effectiveEndpoints.publicIps, effectiveEndpoints.probing, '未获取')}
+        </div>
+      </div>
+      {connected ? (
+        <>
+          <div>接收：{downlinkMbps}</div>
+          <div>上限：{targetMbps}</div>
+          {frameSize && <div>解码：{frameSize.width} × {frameSize.height}</div>}
+          <div>丢包：{lossPct} · {fps} · RTT {rtt}</div>
+          {sample?.audio ? (
+            <div data-testid="remote-window-network-hud-audio">
+              音频：{formatRemoteAudioStatsSummary(sample.audio)}
+            </div>
+          ) : null}
+          {resumeSnapshot.epoch > 0 ? (
+            <div data-testid="remote-window-network-hud-resume" style={{ fontSize: 11, opacity: 0.9 }}>
+              恢复：{resumeSnapshot.waitingResource} · {resumeElapsedMs}ms
+              {resumeSnapshot.triggerReason ? ` (${resumeSnapshot.triggerReason})` : ''}
+            </div>
+          ) : null}
+        </>
+      ) : onOpenSettings ? (
+        <div style={{ marginTop: 8 }}>
+          <AmbientButton
+            type="button"
+            data-testid="remote-window-network-hud-open-settings"
+            onClick={() => {
+              onClose();
+              onOpenSettings();
+            }}
+            style={{
+              width: '100%',
+              minHeight: 32,
+              height: 32,
+              borderRadius: 8,
+              fontSize: 12,
+              fontWeight: 650,
+            }}
+          >
+            网络策略与 4 层诊断设置
+          </AmbientButton>
         </div>
       ) : null}
       {hasQuickControls ? (
@@ -301,6 +406,7 @@ export function RemoteWindowNetworkHud({
           ) : null}
         </div>
       ) : null}
+      {connected ? (
       <details
         data-testid={advancedLayerSpec.testId}
         open={advancedLayerSpec.defaultOpen || undefined}
@@ -427,6 +533,7 @@ export function RemoteWindowNetworkHud({
           ) : null}
         </div>
       </details>
+      ) : null}
     </div>
   );
 }

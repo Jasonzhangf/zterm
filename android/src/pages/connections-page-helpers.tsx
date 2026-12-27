@@ -129,13 +129,14 @@ export interface ServerUsageRecord {
   pinned?: boolean;
 }
 
+function failCorruptRecordMap(): never {
+  throw new TypeError('corrupt JSON record map');
+}
+
 function parseJsonRecordMap<T>(raw: string | null): Record<string, T> {
-  return !raw ? {} : (() => {
-    const parsed = JSON.parse(raw) as unknown;
-    return !parsed || typeof parsed !== 'object' || Array.isArray(parsed)
-      ? (() => { throw new TypeError('corrupt JSON record map'); })()
-      : parsed as Record<string, T>;
-  })();
+  const parsed: unknown = raw ? JSON.parse(raw) : {};
+  const invalid = !parsed || typeof parsed !== 'object' || Array.isArray(parsed);
+  return invalid ? failCorruptRecordMap() : parsed as Record<string, T>;
 }
 
 export const STREAM_CATALOG_RETRY_DELAYS_MS = [350, 600, 1000, 1200, 1500, 1500] as const;
@@ -441,11 +442,9 @@ export function getHostEndpoint(
   const publicIpv4Candidate = host.ipv4Host?.trim() && !isPrivateLanIpv4Host(host.ipv4Host)
     ? host.ipv4Host.trim()
     : '';
+  const relayHostId = host.daemonHostId?.trim() || host.relayHostId?.trim();
   const relayCandidate = bridgeHost && isPrivateLanIpv4Host(bridgeHost) && hasRelayRtcCandidate(host)
-    ? (() => {
-      const id = host.daemonHostId?.trim() || host.relayHostId?.trim();
-      return id ? `Relay · ${id}` : 'Relay 自动线路';
-    })()
+    ? (relayHostId ? `Relay · ${relayHostId}` : 'Relay 自动线路')
     : null;
   const fallbackHost =
     bridgeHost || tailscaleCandidate || publicIpv4Candidate || host.daemonHostId?.trim() || host.relayHostId?.trim() || 'server';

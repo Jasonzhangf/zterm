@@ -71,6 +71,8 @@ import {
   type LastStreamSessionRecord,
   type ServerUsageRecord,
 } from './connections-page-helpers';
+import { resolveConnectionsContainerMaxWidthPx } from '../lib/harmony-continuation-policy';
+import { readHarmonyDeviceProfile, subscribeHarmonyDeviceProfile } from '../lib/harmony-device-profile';
 import {
   decideConnectionsStreamCatalogPostLoad,
   decideConnectionsStreamMachineActivation,
@@ -184,6 +186,12 @@ export function ConnectionsPage({
   onFocusSettingsButtonConsumed,
 }: ConnectionsPageProps) {
 const settingsEntryRef = useRef<HTMLButtonElement>(null);
+const [viewportProfile, setViewportProfile] = useState(() => readHarmonyDeviceProfile());
+useEffect(() => subscribeHarmonyDeviceProfile(setViewportProfile), []);
+const responsiveContentStyle = useMemo(() => ({
+  ...contentStyle,
+  width: `min(100%, ${resolveConnectionsContainerMaxWidthPx(viewportProfile.widthVp, viewportProfile.heightVp, viewportProfile.deviceType)}px)`,
+}), [viewportProfile.deviceType, viewportProfile.heightVp, viewportProfile.widthVp]);
 const [serverAliases, setServerAliases] = useState<Record<string, string>>(() => readServerAliases());
 const [serverUsage, setServerUsage] = useState<Record<string, ServerUsageRecord>>(() => readServerUsage());
 const [editingAliasKey, setEditingAliasKey] = useState<string | null>(null);
@@ -1185,7 +1193,7 @@ return (workspacePicker) ? ((
       className="connections-home-shell"
       style={{ ...pageStyle, minWidth: 0, overflowWrap: 'anywhere' }}
     >
-      <div style={contentStyle}>
+      <div style={responsiveContentStyle}>
         <header
           data-testid="connections-home-header"
           style={{

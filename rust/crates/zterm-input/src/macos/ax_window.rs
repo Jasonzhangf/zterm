@@ -195,13 +195,10 @@ fn is_fullscreen_dock_backdrop(
     rect: (f64, f64, f64, f64),
     display_bounds: Option<(f64, f64, f64, f64)>,
 ) -> bool {
-    if owner != Some("Dock") {
-        return false;
-    }
-    let Some((_, _, dw, dh)) = display_bounds else {
-        return false;
-    };
-    dw > 0.0 && dh > 0.0 && rect.2 >= dw * 0.9 && rect.3 >= dh * 0.9
+    owner == Some("Dock")
+        && display_bounds.is_some_and(|(_, _, dw, dh)| {
+            dw > 0.0 && dh > 0.0 && rect.2 >= dw * 0.9 && rect.3 >= dh * 0.9
+        })
 }
 
 fn classify_window_at_point_candidate(
@@ -216,29 +213,25 @@ fn classify_window_at_point_candidate(
     screen_y: f64,
     display_bounds: Option<(f64, f64, f64, f64)>,
 ) -> WindowHitCandidate {
-    if layer < 0 || alpha <= 0.01 || pid <= 0 || pid == self_pid || wid == 0 {
-        return WindowHitCandidate::Skip;
-    }
+    let valid_base = layer >= 0 && alpha > 0.01 && pid > 0 && pid != self_pid && wid != 0;
     let contains = screen_x >= rect.0
         && screen_x <= rect.0 + rect.2
         && screen_y >= rect.1
         && screen_y <= rect.1 + rect.3;
-    if !contains {
-        return WindowHitCandidate::Skip;
-    }
-    if layer > 0 {
-        if is_fullscreen_dock_backdrop(owner, rect, display_bounds) {
-            return WindowHitCandidate::Skip;
-        }
-        if rect.2 >= 16.0 && rect.3 >= 16.0 {
-            return WindowHitCandidate::BlockOverlay;
-        }
-        return WindowHitCandidate::Skip;
-    }
-    if rect.2 < 40.0 || rect.3 < 40.0 {
-        return WindowHitCandidate::Skip;
-    }
-    WindowHitCandidate::Hit(pid, wid)
+    let overlay_candidate = (layer > 0)
+        .then(|| {
+            (!is_fullscreen_dock_backdrop(owner, rect, display_bounds)
+                && rect.2 >= 16.0
+                && rect.3 >= 16.0)
+                .then_some(WindowHitCandidate::BlockOverlay)
+                .unwrap_or(WindowHitCandidate::Skip)
+        });
+    let normal_candidate = (rect.2 >= 40.0 && rect.3 >= 40.0)
+        .then_some(WindowHitCandidate::Hit(pid, wid))
+        .unwrap_or(WindowHitCandidate::Skip);
+    (valid_base && contains)
+        .then(|| overlay_candidate.unwrap_or(normal_candidate))
+        .unwrap_or(WindowHitCandidate::Skip)
 }
 
 #[test]
@@ -337,23 +330,19 @@ pub fn window_at_point(screen_x: f64, screen_y: f64) -> Option<(i32, u32)> {
             }
             let mut owner_buf = [0i8; 256];
             let owner_val = CFDictionaryGetValue(dict, key_owner);
-            let owner = if !owner_val.is_null()
+            let owner = (!owner_val.is_null()
                 && CFStringGetCString(
                     owner_val,
                     owner_buf.as_mut_ptr(),
                     owner_buf.len() as isize,
                     K_CF_STRING_ENCODING_UTF8,
-                )
-            {
-                Some(
-                    std::ffi::CStr::from_ptr(owner_buf.as_ptr())
-                        .to_string_lossy()
-                        .trim()
-                        .to_string(),
-                )
-            } else {
-                None
-            };
+                ))
+            .then(|| {
+                std::ffi::CStr::from_ptr(owner_buf.as_ptr())
+                    .to_string_lossy()
+                    .trim()
+                    .to_string()
+            });
             match classify_window_at_point_candidate(
                 layer,
                 alpha,

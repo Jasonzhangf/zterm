@@ -817,18 +817,7 @@ public final class AndroidShellWorkerMain {
     }
 
     static String describeAvcEncoderTier(int tier) {
-        switch (tier) {
-            case 1:
-                return "High/L4.2/VBR-or-CBR/low-latency";
-            case 2:
-                return "High/L4.1/CBR/low-latency";
-            case 3:
-                return "Main/L4.1/CBR/low-latency";
-            case 4:
-                return "Baseline/L4.1/CBR";
-            default:
-                return "default/bare";
-        }
+        return AndroidMediaHostPolicy.describeAvcEncoderTier(tier);
     }
 
     static int resolvePreferredCbrBitrateMode(int sdkInt) {
@@ -1261,8 +1250,8 @@ public final class AndroidShellWorkerMain {
 
     private JSONObject dispatchRequest(JSONObject req) throws JSONException {
         String cmd = req.optString("cmd", "").trim().toLowerCase(Locale.ROOT);
-        switch (cmd) {
-            case "ping": {
+        switch (AndroidMediaHostPolicy.routeWorkerCommand(cmd)) {
+            case PING: {
                 int uid = Process.myUid();
                 int pid = Process.myPid();
                 JSONArray caps = new JSONArray(Arrays.asList("inject_input", "set_display_power", "set_display_size", "wake_screen", "h264_stream", "audio_stream", "query_ime_state", "capture_frame", "dump_ui_tree", "unlock_screen"));
@@ -1276,40 +1265,41 @@ public final class AndroidShellWorkerMain {
                     .put("privacyMode", privacyMode.get())
                     .put("capabilities", caps);
             }
-            case "inject_input":
+            case INJECT_INPUT:
                 return handleInjectInput(req);
-            case "query_ime_state":
+            case QUERY_IME_STATE:
                 return handleQueryImeState();
-            case "set_host_audio_mute":
+            case SET_HOST_AUDIO_MUTE:
                 return handleSetHostAudioMute(req.optBoolean("muted", false));
-            case "wake_screen":
+            case WAKE_SCREEN:
                 return handleWakeScreen();
-            case "h264_stream_control":
+            case H264_STREAM_CONTROL:
                 return handleH264StreamControl(req);
-            case "set_display_size":
+            case SET_DISPLAY_SIZE:
                 return handleSetDisplaySize(req.optInt("width", 0), req.optInt("height", 0));
-            case "reset_display_size":
+            case RESET_DISPLAY_SIZE:
                 return handleResetDisplaySize();
-            case "set_display_power":
+            case SET_DISPLAY_POWER:
                 return handleSetDisplayPower(
                     req.optBoolean("screenOff", false),
                     req.optBoolean("preferDim", false),
                     req.optBoolean("allowDimFallback", true)
                 );
-            case "capture_frame":
+            case CAPTURE_FRAME:
                 return handleCaptureFrame();
-            case "dump_ui_tree":
+            case DUMP_UI_TREE:
                 return handleDumpUiTree(req.optInt("maxDepth", 6), req.optInt("maxNodes", 250));
-            case "unlock_screen":
+            case UNLOCK_SCREEN:
                 return handleUnlockScreen(req);
-            case "enable_accessibility":
+            case ENABLE_ACCESSIBILITY:
                 return handleEnableAccessibility(req);
-            case "shutdown":
+            case SHUTDOWN:
                 cancelActiveTouchPointers();
                 restoreDisplaySizeIfOverridden();
                 restoreHostAudioVolumeIfMuted();
                 touchWatchdog.shutdownNow();
                 return new JSONObject().put("ok", true).put("shuttingDown", true);
+            case UNKNOWN:
             default:
                 return new JSONObject().put("ok", false).put("error", "unknown_cmd:" + cmd);
         }

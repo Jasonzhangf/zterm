@@ -48,15 +48,20 @@ rmSync(npmPackageDir, { recursive: true, force: true });
 mkdirSync(resolve(npmPackageDir, 'bin'), { recursive: true });
 mkdirSync(runtimeDir, { recursive: true });
 
-cliRequire('esbuild').buildSync({
-  entryPoints: [resolve(projectRoot, 'src/traversal-relay/server.ts')],
-  bundle: true,
-  platform: 'node',
-  format: 'cjs',
-  target: 'node20',
-  outfile: resolve(runtimeDir, 'server.cjs'),
-  external: ['bufferutil', 'utf-8-validate'],
-});
+function bundleNodeCjs(entryRelPath, outFileName) {
+  cliRequire('esbuild').buildSync({
+    entryPoints: [resolve(projectRoot, entryRelPath)],
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    target: 'node22',
+    outfile: resolve(runtimeDir, outFileName),
+    external: ['bufferutil', 'utf-8-validate', 'node:sqlite'],
+  });
+}
+
+bundleNodeCjs('src/traversal-relay/server.ts', 'server.cjs');
+bundleNodeCjs('src/traversal-relay/migrate-store-to-sqlite.ts', 'migrate-store-to-sqlite.cjs');
 
 writeFileSync(resolve(runtimeDir, 'smoke.cjs'), `#!/usr/bin/env node
 'use strict';
@@ -130,6 +135,10 @@ PACKAGE_ROOT="$(cd -P "$(dirname "$SOURCE")/.." >/dev/null 2>&1 && pwd)"
 if [[ "\${1:-}" == "smoke" ]]; then
   shift
   exec node "$PACKAGE_ROOT/runtime/smoke.cjs" "$@"
+fi
+if [[ "\${1:-}" == "migrate" ]]; then
+  shift
+  exec node "$PACKAGE_ROOT/runtime/migrate-store-to-sqlite.cjs" "$@"
 fi
 exec node "$PACKAGE_ROOT/runtime/server.cjs" "$@"
 `);
@@ -245,12 +254,13 @@ writeFileSync(resolve(npmPackageDir, 'package.json'), `${JSON.stringify({
     registry: 'https://registry.npmjs.org/',
   },
   engines: {
-    node: '>=20',
+    node: '>=22.5.0',
   },
   keywords: ['zterm', 'relay', 'turn', 'webrtc', 'signaling'],
 }, null, 2)}\n`);
 
 requirePath(resolve(runtimeDir, 'server.cjs'), 'missing runtime/server.cjs');
+requirePath(resolve(runtimeDir, 'migrate-store-to-sqlite.cjs'), 'missing runtime/migrate-store-to-sqlite.cjs');
 requirePath(resolve(runtimeDir, 'smoke.cjs'), 'missing runtime/smoke.cjs');
 requirePath(resolve(npmPackageDir, 'bin/zterm-relay-server'), 'missing bin/zterm-relay-server');
 

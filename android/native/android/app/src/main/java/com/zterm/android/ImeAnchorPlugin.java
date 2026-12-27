@@ -32,6 +32,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 @CapacitorPlugin(name = "ImeAnchor")
@@ -181,45 +182,48 @@ public class ImeAnchorPlugin extends Plugin {
                 }
                 setTerminalAnchorInputEnabled(false);
             }
-            if (active && getBridge() != null && getBridge().getWebView() != null) {
-                View webView = getBridge().getWebView();
-                if (!webView.hasFocus()) {
-                    webView.requestFocusFromTouch();
-                    webView.requestFocus();
-                }
-                if (showKeyboard) {
-                    showWebViewSoftKeyboard(webView);
-                }
-            }
+            Optional.ofNullable(active ? getBridge() : null)
+                .map(bridge -> bridge.getWebView())
+                .ifPresent(webView -> {
+                    Optional.of(webView)
+                        .filter(view -> !view.hasFocus())
+                        .ifPresent(view -> {
+                            view.requestFocusFromTouch();
+                            view.requestFocus();
+                        });
+                    Optional.of(webView)
+                        .filter(ignored -> showKeyboard)
+                        .ifPresent(this::showWebViewSoftKeyboard);
+                });
             call.resolve(buildState("setEditorActive"));
         });
     }
 
     private void showWebViewSoftKeyboard(View webView) {
-        InputMethodManager imm =
-            (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
-        if (imm == null) {
-            return;
-        }
-        boolean shown = imm.showSoftInput(webView, InputMethodManager.SHOW_IMPLICIT);
-        Log.i(TAG, "showWebViewSoftKeyboard(): initial shown=" + shown
-            + " hasFocus=" + webView.hasFocus()
-            + " windowFocus=" + webView.hasWindowFocus());
-        mainHandler.postDelayed(() -> {
-            if (lastKeyboardVisible || pendingShowRequest || !webView.hasWindowFocus()) {
-                return;
-            }
-            if (!webView.hasFocus()) {
-                webView.requestFocusFromTouch();
-                webView.requestFocus();
-            }
-            InputMethodManager fallbackImm =
-                (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
-            if (fallbackImm != null) {
-                boolean fallbackShown = fallbackImm.showSoftInput(webView, InputMethodManager.SHOW_FORCED);
-                Log.i(TAG, "showWebViewSoftKeyboard(): fallback forced shown=" + fallbackShown);
-            }
-        }, 120);
+        Optional.ofNullable(
+            (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE)
+        ).ifPresent(imm -> {
+            boolean shown = imm.showSoftInput(webView, InputMethodManager.SHOW_IMPLICIT);
+            Log.i(TAG, "showWebViewSoftKeyboard(): initial shown=" + shown
+                + " hasFocus=" + webView.hasFocus()
+                + " windowFocus=" + webView.hasWindowFocus());
+            mainHandler.postDelayed(() -> Optional.of(webView)
+                .filter(view -> !lastKeyboardVisible && !pendingShowRequest && view.hasWindowFocus())
+                .ifPresent(view -> {
+                    Optional.of(view)
+                        .filter(v -> !v.hasFocus())
+                        .ifPresent(v -> {
+                            v.requestFocusFromTouch();
+                            v.requestFocus();
+                        });
+                    Optional.ofNullable(
+                        (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE)
+                    ).ifPresent(fallbackImm -> {
+                        boolean fallbackShown = fallbackImm.showSoftInput(view, InputMethodManager.SHOW_FORCED);
+                        Log.i(TAG, "showWebViewSoftKeyboard(): fallback forced shown=" + fallbackShown);
+                    });
+                }), 120);
+        });
     }
 
     private void ensureImeAnchor() {

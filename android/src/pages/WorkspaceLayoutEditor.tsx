@@ -54,6 +54,16 @@ interface Props {
   relayAccessToken?: string;
 }
 
+function updateTabStreamIsolation(
+  tab: AndroidWorkspacePane['tabs'][number],
+  merged: boolean,
+): AndroidWorkspacePane['tabs'][number] {
+  const content = tab.content;
+  const nextContent = content && content.kind !== 'tui' ? { ...content } : null;
+  void (nextContent && (merged ? delete nextContent.streamIsolation : (nextContent.streamIsolation = 'solo')));
+  return nextContent ? { ...tab, content: nextContent } : tab;
+}
+
 export function toggleSlotMergeIsolation(
   layout: AndroidWorkspaceState,
   paneId: string,
@@ -64,16 +74,9 @@ export function toggleSlotMergeIsolation(
     panes: layout.panes.map((pane) => (
       pane.id !== paneId ? pane : {
         ...pane,
-        tabs: pane.tabs.map((tab) => {
-          const content = tab.content;
-          return tab.id === pane.activeTabId && content && content.kind !== 'tui'
-            ? (() => {
-                const nextContent = { ...content };
-                merged ? delete nextContent.streamIsolation : (nextContent.streamIsolation = 'solo');
-                return { ...tab, content: nextContent };
-              })()
-            : tab;
-        }),
+        tabs: pane.tabs.map((tab) => (
+          tab.id === pane.activeTabId ? updateTabStreamIsolation(tab, merged) : tab
+        )),
       }
     )),
   };
@@ -81,17 +84,17 @@ export function toggleSlotMergeIsolation(
 
 function describePane(pane: AndroidWorkspacePane, hostName: Props['hostName']) {
   const tab = pane.tabs.find(item => item.id === pane.activeTabId);
-  return tab ? (() => {
-    const item = tab.content;
-    const ref = item?.connectionRef;
-    const host = ref && (hostName?.(ref) || ref);
-    const kind = item?.kind ?? 'tui';
-    const type = { tui: '终端', stream: '窗口串流', 'host-browser': '浏览器' }[kind];
-    const title = !item || item.kind === 'tui'
+  const item = tab?.content;
+  const ref = item?.connectionRef;
+  const host = ref && (hostName?.(ref) || ref);
+  const kind = item?.kind ?? 'tui';
+  const type = { tui: '终端', stream: '窗口串流', 'host-browser': '浏览器' }[kind];
+  const title = !tab
+    ? ''
+    : !item || item.kind === 'tui'
       ? tab.sessionId
       : formatCompactWorkspaceTabLabel(item, item.ownerName || item.title || item.targetRef);
-    return { title, subtitle: [host, type].filter(Boolean).join(' · ') };
-  })() : null;
+  return tab ? { title, subtitle: [host, type].filter(Boolean).join(' · ') } : null;
 }
 
 function renderArrangementDiagram(lines: string) {

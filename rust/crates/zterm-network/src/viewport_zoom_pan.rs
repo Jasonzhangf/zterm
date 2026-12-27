@@ -330,7 +330,8 @@ fn reduce_transition(
     let is_action = |action: u8| rule.action == action;
 
     let _ = mux::mux2_lazy(is_action(ACTION_SET_PIP_LOCKED), (), |_| Some( {
-        next.state = STATE_PIP_LOCKED.to_string();
+        let next_state = STATE_PIP_LOCKED.to_string();
+        next.state = next_state;
         next.scale = 1.0;
         next.pan_x = 0.0;
         next.pan_y = 0.0;

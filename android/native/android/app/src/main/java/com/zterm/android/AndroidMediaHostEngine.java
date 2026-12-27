@@ -486,108 +486,101 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         String requestId = payload.optString("requestId", envelope.optString("requestId", ""));
 
         try {
-            switch (type) {
-                case "remote-window-stream-start-v2-request":
+            switch (AndroidMediaHostPolicy.routeControlMessage(type)) {
+                case STREAM_START_V2:
                     handleStreamStartV2(connId, requestId, payload, replySender);
                     break;
-                case "remote-window-stream-answer-v2":
+                case STREAM_ANSWER_V2:
                     handleStreamAnswerV2(payload, replySender);
                     break;
-                case "remote-window-stream-ice-candidate":
+                case ICE_CANDIDATE:
                     handleIceCandidate(payload);
                     break;
-                case "remote-window-stream-quality-request":
+                case QUALITY_REQUEST:
                     handleQualityRequest(requestId, payload, replySender);
                     break;
-                case "remote-window-stream-heartbeat":
+                case HEARTBEAT:
                     handleHeartbeat(requestId, payload, replySender);
                     break;
-                case "remote-window-stream-stop-request":
+                case STREAM_STOP:
                     handleStreamStop(requestId, payload, replySender);
                     break;
-                case "remote-window-stream-update-focus":
+                case STREAM_UPDATE_FOCUS:
                     handleStreamUpdateFocus(requestId, payload, replySender);
                     break;
-                case "remote-window-shortcuts-get-request":
-                case "remote-window-shortcuts-sync-request":
+                case SHORTCUTS_GET:
                     handleShortcutsGet(requestId, replySender);
                     break;
-                case "remote-clipboard-get":
+                case CLIPBOARD_GET:
                     handleClipboardGet(requestId, payload, replySender);
                     break;
-                case "remote-clipboard-set":
+                case CLIPBOARD_SET:
                     handleClipboardSet(payload);
                     break;
-                case "remote-clipboard-paste":
+                case CLIPBOARD_PASTE:
                     handleClipboardPaste(requestId, payload, replySender);
                     break;
-                case "remote-window-launch-request":
+                case LAUNCH_UNSUPPORTED:
                     sendTypedPayload(replySender, "remote-window-launch-result", requestId, "unsupported");
                     break;
-                case "remote-window-close-request":
+                case CLOSE_UNSUPPORTED:
                     sendTypedPayload(replySender, "remote-window-close-result", requestId, "unsupported");
                     break;
-                case "virtual-mic-start":
-                case "virtual-mic-stop":
+                case VIRTUAL_MIC_STATE:
                     sendVirtualMicState(replySender);
                     break;
-                case "virtual-mic-audio":
-                case "virtual-mic-ptt-down":
-                case "virtual-mic-ptt-up":
+                case VIRTUAL_MIC_IGNORE:
                     Log.d(TAG, "Ignoring virtual-mic message on Android host: " + type);
                     break;
-                case "remote-cu-config-set":
+                case CU_CONFIG_UNSUPPORTED:
                     sendCuResult(replySender, "remote-cu-config-result", requestId, false, "unsupported_on_android");
                     break;
-                case "remote-cu-handoff-request":
+                case CU_HANDOFF_UNSUPPORTED:
                     sendCuResult(replySender, "remote-cu-handoff-result", requestId, false, "unsupported_on_android");
                     break;
-                case "remote-window-stage-relayout-request":
+                case STAGE_RELAYOUT:
                     handleStageRelayout(requestId, payload, replySender);
                     break;
-                case "remote-window-encoder-priority-request":
-                case "remote-window-stage-font-scale-request":
-                case "remote-window-move-app-to-display-request":
-                case "remote-window-stream-switch-target":
-                case "remote-window-shortcuts-save-request":
+                case DESKTOP_ONLY_IGNORE:
                     Log.d(TAG, "Ignoring desktop-only message on Android host: " + type);
                     break;
-                case "remote-window-input":
+                case REMOTE_INPUT:
                     handleRemoteInput(connId, envelope.optJSONObject("control"), payload, replySender);
                     break;
-                case "remote-audio-start":
+                case AUDIO_START:
                     handleAudioStart(connId, payload, replySender);
                     break;
-                case "remote-audio-stop":
+                case AUDIO_STOP:
                     handleAudioStop(connId, replySender);
                     break;
-                case "remote-window-host-privacy-set":
+                case HOST_PRIVACY_SET:
                     handleHostPrivacySet(requestId, payload, replySender);
                     break;
-                case "remote-cu-status-request":
+                case CU_STATUS:
                     handleCuStatus(requestId, replySender);
                     break;
-                case "remote-cu-claim-request":
+                case CU_CLAIM:
                     handleCuClaim(connId, requestId, payload, replySender);
                     break;
-                case "remote-cu-heartbeat":
+                case CU_HEARTBEAT:
                     handleCuHeartbeat(connId, requestId, payload, replySender);
                     break;
-                case "remote-cu-release-request":
+                case CU_RELEASE:
                     handleCuRelease(connId, requestId, payload, replySender);
                     break;
-                case "remote-cu-abort-request":
+                case CU_ABORT:
                     handleCuAbort(requestId, payload, replySender);
                     break;
-                case "remote-cu-screenshot-request":
+                case CU_SCREENSHOT:
                     handleCuScreenshot(requestId, payload, replySender);
                     break;
-                case "remote-cu-tree-request":
+                case CU_TREE:
                     handleCuTree(requestId, payload, replySender);
                     break;
-                case "remote-cu-act-request":
+                case CU_ACT:
                     handleCuAct(connId, requestId, payload, replySender);
                     break;
+                case UNSUPPORTED:
                 default:
                     sendError(replySender, requestId, "", "unsupported_message_type", "Unsupported on Android Tier 0: " + type);
                     break;
@@ -1405,10 +1398,10 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         }
         AndroidControlAccessibilityService a11y = AndroidControlAccessibilityService.getActiveInstance();
 
-        switch (kind) {
-            case "android-action":
+        switch (AndroidMediaHostPolicy.routeInputEventKind(kind)) {
+            case ANDROID_ACTION:
                 return AndroidControlAccessibilityService.performAndroidAction(event.optString("action", ""), appContext);
-            case "click": {
+            case CLICK: {
                 if (a11y == null) {
                     return false;
                 }
@@ -1416,7 +1409,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 float y = resolveCoord(event, "normalizedY", "y", geo.height);
                 return a11y.dispatchTap(x, y, 60L);
             }
-            case "pointer": {
+            case POINTER: {
                 if (a11y == null) {
                     return false;
                 }
@@ -1450,7 +1443,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 }
                 return true;
             }
-            case "gesture": {
+            case GESTURE: {
                 if (a11y == null) {
                     return false;
                 }
@@ -1461,7 +1454,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 long dur = event.optLong("durationMs", 240L);
                 return a11y.dispatchSwipe(sx, sy, ex, ey, dur);
             }
-            case "scroll": {
+            case SCROLL: {
                 if (a11y == null) {
                     return false;
                 }
@@ -1473,7 +1466,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 float endY = clamp(cy - dy, 0f, geo.height);
                 return a11y.dispatchSwipe(cx, cy, endX, endY, 180L);
             }
-            case "key": {
+            case KEY: {
                 if (a11y == null) {
                     return false;
                 }
@@ -1487,52 +1480,22 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 }
                 return true;
             }
-            case "focus":
+            case FOCUS:
                 return true;
+            case UNSUPPORTED:
             default:
                 return false;
         }
     }
 
     static Integer resolveNamedAndroidKeyCode(String key) {
-        if (key == null || key.isEmpty()) {
-            return null;
-        }
-        switch (key) {
-            case "Backspace":
-                return 67; // KEYCODE_DEL
-            case "Enter":
-            case "Return":
-                return 66; // KEYCODE_ENTER
-            case "Tab":
-                return 61; // KEYCODE_TAB
-            case "Delete":
-                return 112; // KEYCODE_FORWARD_DEL
-            case "ArrowUp":
-                return 19; // KEYCODE_DPAD_UP
-            case "ArrowDown":
-                return 20; // KEYCODE_DPAD_DOWN
-            case "ArrowLeft":
-                return 21; // KEYCODE_DPAD_LEFT
-            case "ArrowRight":
-                return 22; // KEYCODE_DPAD_RIGHT
-            case "Space":
-            case " ":
-                return 62; // KEYCODE_SPACE
-            default:
-                return null;
-        }
+        return AndroidMediaHostPolicy.resolveNamedAndroidKeyCode(key == null ? "" : key);
     }
 
     static String normalizeAudioRouteMode(JSONObject payload) {
-        if (payload == null) {
-            return "remote-mute-host";
-        }
-        String raw = payload.optString("routeMode", "").trim().toLowerCase(java.util.Locale.ROOT);
-        if ("both".equals(raw) || "host-only".equals(raw) || "remote-mute-host".equals(raw)) {
-            return raw;
-        }
-        return payload.optBoolean("muteHost", true) ? "remote-mute-host" : "both";
+        String raw = payload == null ? "" : payload.optString("routeMode", "").trim().toLowerCase(java.util.Locale.ROOT);
+        boolean muteHost = payload == null || payload.optBoolean("muteHost", true);
+        return AndroidMediaHostPolicy.normalizeAudioRouteMode(raw, muteHost);
     }
 
     static final class ParsedDcInput {
@@ -1746,20 +1709,33 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 Log.i(TAG, "ICE selected pair stream=" + session.streamId + " local=" + localType + " remote=" + remoteType + " rttMs=" + rttMs);
                 boolean isRelay = "relay".equalsIgnoreCase(localType) || "relay".equalsIgnoreCase(remoteType);
                 boolean isLanDirect = !isRelay && isLanDirectCandidatePair(localType, remoteType, rttMs);
-                if (!session.relayOnly && isLanDirect && !session.selectedLanDirect) {
-                    session.selectedLanDirect = true;
-                    session.maxBitrateBps = resolveEffectiveBitrateBudget(Math.max(session.maxBitrateBps, 16_000_000), false);
-                    session.fps = Math.max(session.fps, 60);
-                    applyVideoSenderParameters(
-                        session.videoSender,
-                        session.maxBitrateBps,
-                        session.fps,
-                        streamPreference,
-                        privilegedH264Active.get(),
-                        false
-                    );
-                    if (privilegedH264Active.get() && isPrivilegedWorkerActive()) {
-                        if (Math.min(captureWidth, captureHeight) < 1072 || captureFps < 60) {
+                boolean privActive = privilegedH264Active.get() && isPrivilegedWorkerActive();
+                AndroidMediaHostPolicy.IceAdaptationAction iceAction = AndroidMediaHostPolicy.decideIceAdaptation(
+                    session.relayOnly,
+                    isLanDirect,
+                    session.selectedLanDirect,
+                    isRelay,
+                    session.selectedRelayPair,
+                    privActive,
+                    Math.min(captureWidth, captureHeight) < 1072 || captureFps < 60,
+                    Math.min(captureWidth, captureHeight) > 720 || captureFps > 30
+                );
+                switch (iceAction) {
+                    case UPGRADE_LAN_RESTART_CAPTURE:
+                    case UPGRADE_LAN_BITRATE_ONLY:
+                    case UPGRADE_LAN_SENDER_ONLY:
+                        session.selectedLanDirect = true;
+                        session.maxBitrateBps = resolveEffectiveBitrateBudget(Math.max(session.maxBitrateBps, 16_000_000), false);
+                        session.fps = Math.max(session.fps, 60);
+                        applyVideoSenderParameters(
+                            session.videoSender,
+                            session.maxBitrateBps,
+                            session.fps,
+                            streamPreference,
+                            privActive,
+                            false
+                        );
+                        if (iceAction == AndroidMediaHostPolicy.IceAdaptationAction.UPGRADE_LAN_RESTART_CAPTURE) {
                             final int lanBitrate = session.maxBitrateBps;
                             h264ControlExecutor.execute(() -> {
                                 DisplayGeometry updatedGeo = refreshDisplayGeometry();
@@ -1775,24 +1751,25 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                                     }
                                 }
                             });
-                        } else {
+                        } else if (iceAction == AndroidMediaHostPolicy.IceAdaptationAction.UPGRADE_LAN_BITRATE_ONLY) {
                             forwardBitrateToWorkerThrottled(session.maxBitrateBps);
                         }
-                    }
-                    Log.i(TAG, "ICE selected LAN direct; upgraded stream=" + session.streamId + " maxBps=" + session.maxBitrateBps + " fps=" + session.fps);
-                } else if (!session.relayOnly && isRelay && !session.selectedRelayPair) {
-                    session.selectedRelayPair = true;
-                    session.maxBitrateBps = resolveEffectiveBitrateBudget(session.maxBitrateBps, true);
-                    applyVideoSenderParameters(
-                        session.videoSender,
-                        session.maxBitrateBps,
-                        session.fps,
-                        streamPreference,
-                        privilegedH264Active.get(),
-                        true
-                    );
-                    if (privilegedH264Active.get() && isPrivilegedWorkerActive()) {
-                        if (Math.min(captureWidth, captureHeight) > 720 || captureFps > 30) {
+                        Log.i(TAG, "ICE selected LAN direct; upgraded stream=" + session.streamId + " maxBps=" + session.maxBitrateBps + " fps=" + session.fps);
+                        break;
+                    case CLAMP_RELAY_RESTART_CAPTURE:
+                    case CLAMP_RELAY_BITRATE_ONLY:
+                    case CLAMP_RELAY_SENDER_ONLY:
+                        session.selectedRelayPair = true;
+                        session.maxBitrateBps = resolveEffectiveBitrateBudget(session.maxBitrateBps, true);
+                        applyVideoSenderParameters(
+                            session.videoSender,
+                            session.maxBitrateBps,
+                            session.fps,
+                            streamPreference,
+                            privActive,
+                            true
+                        );
+                        if (iceAction == AndroidMediaHostPolicy.IceAdaptationAction.CLAMP_RELAY_RESTART_CAPTURE) {
                             final int relayBitrate = session.maxBitrateBps;
                             h264ControlExecutor.execute(() -> {
                                 DisplayGeometry updatedGeo = refreshDisplayGeometry();
@@ -1809,11 +1786,14 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                                     }
                                 }
                             });
-                        } else {
+                        } else if (iceAction == AndroidMediaHostPolicy.IceAdaptationAction.CLAMP_RELAY_BITRATE_ONLY) {
                             forwardBitrateToWorkerThrottled(session.maxBitrateBps);
                         }
-                    }
-                    Log.i(TAG, "ICE switched to relay; clamped stream=" + session.streamId + " maxBps=" + session.maxBitrateBps);
+                        Log.i(TAG, "ICE switched to relay; clamped stream=" + session.streamId + " maxBps=" + session.maxBitrateBps);
+                        break;
+                    case NOOP:
+                    default:
+                        break;
                 }
             });
         } catch (Throwable err) {
@@ -1899,12 +1879,14 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
 
     private void handleAudioStart(long connId, JSONObject payload, AndroidMediaIpcServer.ReplySender reply) throws JSONException {
         String routeMode = normalizeAudioRouteMode(payload);
-        boolean muteHost = "remote-mute-host".equals(routeMode);
+        boolean muteHost = AndroidMediaHostPolicy.decideAudioRouteAction(routeMode)
+            == AndroidMediaHostPolicy.AudioRouteAction.REMOTE_MUTE_HOST;
         boolean modeChanged = !routeMode.equals(activeAudioRouteMode) || muteHost != activeAudioMuteHost;
         activeAudioRouteMode = routeMode;
         activeAudioMuteHost = muteHost;
 
-        if ("host-only".equals(routeMode)) {
+        if (AndroidMediaHostPolicy.decideAudioRouteAction(routeMode)
+            == AndroidMediaHostPolicy.AudioRouteAction.HOST_ONLY) {
             audioSubscribers.remove(connId);
             if (audioSubscribers.isEmpty()) {
                 stopAudioCapture();
@@ -2219,18 +2201,18 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         try {
             boolean fireAndForget = false;
             JSONObject req = new JSONObject();
-            switch (kind) {
-                case "android-action":
+            switch (AndroidMediaHostPolicy.routeInputEventKind(kind)) {
+                case ANDROID_ACTION:
                     req.put("kind", "android-action");
                     req.put("action", event.optString("action", ""));
                     break;
-                case "click": {
+                case CLICK: {
                     req.put("kind", "tap");
                     req.put("x", resolveCoord(event, "normalizedX", "x", geo.width));
                     req.put("y", resolveCoord(event, "normalizedY", "y", geo.height));
                     break;
                 }
-                case "pointer": {
+                case POINTER: {
                     String phase = event.optString("phase", "").trim().toLowerCase(java.util.Locale.ROOT);
                     if (!"down".equals(phase) && !"move".equals(phase) && !"up".equals(phase) && !"cancel".equals(phase)) {
                         return true;
@@ -2243,7 +2225,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                     fireAndForget = isContinuous && "move".equals(phase);
                     break;
                 }
-                case "gesture": {
+                case GESTURE: {
                     req.put("kind", "swipe");
                     req.put("startX", resolveCoord(event, "startNormalizedX", "startX", geo.width));
                     req.put("startY", resolveCoord(event, "startNormalizedY", "startY", geo.height));
@@ -2252,7 +2234,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                     req.put("durationMs", event.optLong("durationMs", 240L));
                     break;
                 }
-                case "scroll": {
+                case SCROLL: {
                     float cx = resolveCoord(event, "normalizedX", "x", geo.width);
                     float cy = resolveCoord(event, "normalizedY", "y", geo.height);
                     float dx = (float) event.optDouble("deltaX", 0.0);
@@ -2314,7 +2296,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                     req.put("durationMs", 140L);
                     break;
                 }
-                case "key": {
+                case KEY: {
                     String text = event.optString("text", "");
                     if (!text.isEmpty()) {
                         AndroidControlAccessibilityService a11y = AndroidControlAccessibilityService.getActiveInstance();
@@ -2339,7 +2321,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                     }
                     return true;
                 }
-                case "focus":
+                case FOCUS:
                     return true;
                 default:
                     return false;
@@ -2474,9 +2456,8 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         JSONObject res = new JSONObject();
         String kind = step.optString("kind", step.optString("type", "")).trim().toLowerCase();
         DisplayGeometry geo = queryDisplayGeometry();
-        switch (kind) {
-            case "click":
-            case "tap": {
+        switch (AndroidMediaHostPolicy.routeCuStepKind(kind)) {
+            case TAP: {
                 float x = resolveCoord(step, "normalizedX", "x", geo.width);
                 float y = resolveCoord(step, "normalizedY", "y", geo.height);
                 if (isPrivilegedWorkerActive()) {
@@ -2492,7 +2473,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 boolean ok = a11y.dispatchTap(x, y, step.optLong("durationMs", 60L));
                 return res.put("ok", ok).put("error", ok ? JSONObject.NULL : "tap_failed");
             }
-            case "swipe": {
+            case SWIPE: {
                 float sx = resolveCoord(step, "startNormalizedX", "startX", geo.width);
                 float sy = resolveCoord(step, "startNormalizedY", "startY", geo.height);
                 float ex = resolveCoord(step, "endNormalizedX", "endX", geo.width);
@@ -2512,8 +2493,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 boolean ok = a11y.dispatchSwipe(sx, sy, ex, ey, dur);
                 return res.put("ok", ok).put("error", ok ? JSONObject.NULL : "swipe_failed");
             }
-            case "text":
-            case "type": {
+            case TEXT: {
                 String text = step.optString("text", "");
                 if (isPrivilegedWorkerActive()) {
                     JSONObject resp = workerClient.injectInput(new JSONObject().put("kind", "text").put("text", text));
@@ -2527,8 +2507,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 boolean ok = a11y.commitTextToFocusedNode(text);
                 return res.put("ok", ok).put("error", ok ? JSONObject.NULL : "text_commit_failed");
             }
-            case "action":
-            case "android-action": {
+            case ACTION: {
                 String action = step.optString("action", "");
                 if (isPrivilegedWorkerActive()) {
                     JSONObject resp = workerClient.injectInput(new JSONObject().put("kind", "android-action").put("action", action));
@@ -3626,20 +3605,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                         width = size.x;
                         height = size.y;
                     }
-                    switch (display.getRotation()) {
-                        case Surface.ROTATION_90:
-                            rotationDeg = 90;
-                            break;
-                        case Surface.ROTATION_180:
-                            rotationDeg = 180;
-                            break;
-                        case Surface.ROTATION_270:
-                            rotationDeg = 270;
-                            break;
-                        default:
-                            rotationDeg = 0;
-                            break;
-                    }
+                    rotationDeg = AndroidMediaHostPolicy.resolveDisplayRotationDeg(display.getRotation());
                 }
             }
         } catch (Throwable ignored) {

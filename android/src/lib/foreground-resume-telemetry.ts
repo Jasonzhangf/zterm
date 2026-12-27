@@ -140,9 +140,7 @@ export function markForegroundResumeWsState(
   currentSnapshot.epoch <= 0 || (() => {
     const ts = nowOr(options?.now);
     const nextPhase: ForegroundResumePhase = options?.reconnecting ? 'reconnecting-ws' : currentSnapshot.phase;
-    options?.reconnecting && wsReconnectStartedAt === 0
-      ? (() => { wsReconnectStartedAt = ts; })()
-      : undefined;
+    wsReconnectStartedAt = options?.reconnecting && wsReconnectStartedAt === 0 ? ts : wsReconnectStartedAt;
     emitSnapshot({
       ...currentSnapshot,
       phase: nextPhase,
@@ -176,9 +174,7 @@ export function markForegroundResumeWsSettled(options?: {
       ...(options?.wsReadyState !== undefined ? { wsReadyState: formatWsReadyStateLabel(options.wsReadyState) } : {}),
     };
     const nextPhase: ForegroundResumePhase = options?.ok === false ? 'reconnecting-ws' : 'probing-media';
-    options?.ok === false && wsReconnectStartedAt === 0
-      ? (() => { wsReconnectStartedAt = ts; })()
-      : undefined;
+    wsReconnectStartedAt = options?.ok === false && wsReconnectStartedAt === 0 ? ts : wsReconnectStartedAt;
     emitSnapshot({
       ...currentSnapshot,
       phase: nextPhase,
@@ -231,7 +227,7 @@ export function markForegroundResumeMediaState(options: {
 export function markForegroundResumeWebRtcStart(reason?: string, now?: number): void {
   currentSnapshot.epoch <= 0 || currentSnapshot.phase === 'ready' || (() => {
     const ts = nowOr(now);
-    webrtcStartedAt === 0 ? (() => { webrtcStartedAt = ts; })() : undefined;
+    webrtcStartedAt = webrtcStartedAt === 0 ? ts : webrtcStartedAt;
     emitSnapshot({
       ...currentSnapshot,
       phase: 'renegotiating-webrtc',

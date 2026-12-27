@@ -43,6 +43,23 @@ export function useStoredRemoteWindowQuickPhrases(): RemoteWindowShortcutAction[
   return actions.filter((action) => Boolean(action.sequence) && !action.keyInput);
 }
 
+export function useStoredRemoteWindowStripActions(): {
+  allActions: RemoteWindowShortcutAction[];
+  stripActions: RemoteWindowShortcutAction[];
+} {
+  const [allActions, setAllActions] = useState<RemoteWindowShortcutAction[]>(() => readStoredRemoteWindowShortcutActions());
+
+  useEffect(() => remoteWindowShortcutActionsSignalChannel.subscribe((next) => {
+      setAllActions(next.map((item) => ({ ...item })));
+    }), []);
+
+  const stripActions = allActions.filter((action) => (
+    (Boolean(action.sequence) && !action.keyInput)
+    || (!action.builtIn && Boolean(action.keyInput))
+  ));
+  return { allActions, stripActions };
+}
+
 export function useRemoteWindowShortcutStorage(
   subscribe: (handler: (items: SyncedRemoteWindowShortcutItem[]) => void) => () => void,
 ) {

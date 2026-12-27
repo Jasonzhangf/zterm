@@ -523,26 +523,22 @@ export function resolveRemoteWindowTargetResizeSize(options: {
   const height = Math.max(120, Math.round(width / targetAspect));
   const display = target?.capture.displayBoundsTopLeftPx;
   const validDisplay = target && display && display.width > 0 && display.height > 0 ? display : null;
-  const limit = validDisplay
-    ? (() => {
-      const origin = target!.videoTarget.windowBoundsTopLeftPx;
-      return {
-        maxWidth: Math.floor(validDisplay.x + validDisplay.width - origin.x),
-        maxHeight: Math.floor(validDisplay.y + validDisplay.height - origin.y),
-      };
-    })()
+  const origin = target?.videoTarget.windowBoundsTopLeftPx;
+  const limit = validDisplay && origin
+    ? {
+      maxWidth: Math.floor(validDisplay.x + validDisplay.width - origin.x),
+      maxHeight: Math.floor(validDisplay.y + validDisplay.height - origin.y),
+    }
     : null;
+  const scale = limit
+    ? Math.min(1, limit.maxWidth / Math.max(1, width), limit.maxHeight / Math.max(1, height))
+    : 1;
   return limit && (limit.maxWidth < 120 || limit.maxHeight < 120)
     ? null
-    : (() => {
-      const scale = limit
-        ? Math.min(1, limit.maxWidth / Math.max(1, width), limit.maxHeight / Math.max(1, height))
-        : 1;
-      return {
-        width: Math.round(width * scale),
-        height: Math.round(height * scale),
-      };
-    })();
+    : {
+      width: Math.round(width * scale),
+      height: Math.round(height * scale),
+    };
 }
 
 export function parseCssPx(value: string | null | undefined) {
@@ -551,31 +547,35 @@ export function parseCssPx(value: string | null | undefined) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+function measureOverlayInnerSize(overlay: HTMLElement | null, toolbar: HTMLElement | null): SurfaceSize | null {
+  const overlayRect = overlay?.getBoundingClientRect();
+  const hasOverlay = Boolean(overlayRect && overlayRect.width > 0 && overlayRect.height > 0);
+  const computed = hasOverlay && typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+    ? window.getComputedStyle(overlay as HTMLElement)
+    : null;
+  const toolbarRect = toolbar?.getBoundingClientRect();
+  const toolbarHeight = toolbarRect && toolbarRect.height > 0 ? toolbarRect.height : 0;
+  const width = hasOverlay
+    ? overlayRect!.width - parseCssPx(computed?.paddingLeft) - parseCssPx(computed?.paddingRight)
+    : 0;
+  const height = hasOverlay
+    ? overlayRect!.height - parseCssPx(computed?.paddingTop) - parseCssPx(computed?.paddingBottom) - toolbarHeight
+    : 0;
+  return width > 0 && height > 0 ? { width, height } : null;
+}
+
 export function resolveRemoteWindowFullscreenFillReferenceSize(options: {
   overlay: HTMLElement | null;
   toolbar: HTMLElement | null;
   surface: HTMLElement | null;
   fallbackSurfaceSize: SurfaceSize | null;
 }): SurfaceSize | null {
-  const overlayRect = options.overlay?.getBoundingClientRect();
-  const overlaySize = overlayRect && overlayRect.width > 0 && overlayRect.height > 0
-    ? (() => {
-      const computed = typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
-        ? window.getComputedStyle(options.overlay as HTMLElement)
-        : null;
-      const toolbarRect = options.toolbar?.getBoundingClientRect();
-      const toolbarHeight = toolbarRect && toolbarRect.height > 0 ? toolbarRect.height : 0;
-      const width = overlayRect.width - parseCssPx(computed?.paddingLeft) - parseCssPx(computed?.paddingRight);
-      const height = overlayRect.height - parseCssPx(computed?.paddingTop) - parseCssPx(computed?.paddingBottom) - toolbarHeight;
-      return width > 0 && height > 0 ? { width, height } : null;
-    })()
-    : null;
-  return overlaySize ?? (() => {
-    const surfaceRect = options.surface?.getBoundingClientRect();
-    return surfaceRect && surfaceRect.width > 0 && surfaceRect.height > 0
+  const overlaySize = measureOverlayInnerSize(options.overlay, options.toolbar);
+  const surfaceRect = overlaySize ? null : options.surface?.getBoundingClientRect();
+  return overlaySize
+    ?? (surfaceRect && surfaceRect.width > 0 && surfaceRect.height > 0
       ? { width: surfaceRect.width, height: surfaceRect.height }
-      : options.fallbackSurfaceSize;
-  })();
+      : options.fallbackSurfaceSize);
 }
 
 export interface RemoteWindowGeometryLatchRow {

@@ -1294,4 +1294,68 @@ describe('MacWindowManager', () => {
     expect(win.getBounds().height).toBeLessThanOrEqual(632);
     expect(win.maximize).not.toHaveBeenCalled();
   });
+
+  it('spawns a detached floating window directly as an orb without hiding the source window', () => {
+    const windows: FakeWindow[] = [];
+    const createdOrbs: Array<{ windowId: string; title?: string; restore: () => void }> = [];
+    const manager = createMacWindowManager({
+      createBrowserWindow: (opts) => {
+        const w = new FakeWindow(opts);
+        windows.push(w);
+        return w;
+      },
+      preloadPath: '/tmp/preload.cjs',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      now: () => 6000,
+      createFloatingOrbWindow: ({ windowId, title, onRestore }) => {
+        createdOrbs.push({ windowId, title, restore: onRestore });
+        return { close: vi.fn(), isDestroyed: () => false };
+      },
+    });
+    const displayCtx = {
+      displayId: 1,
+      displayLabel: 'Main',
+      workArea: { x: 0, y: 25, width: 1440, height: 875 },
+    };
+
+    const source = manager.createWindow();
+    const sourceWin = source.window as FakeWindow;
+    sourceWin.emit('ready-to-show');
+    sourceWin.hide.mockClear();
+
+    const orbFloat = manager.createFloatingWindow({
+      title: 'Detached App',
+      tab: { id: 't-1', kind: 'connection', title: 'Detached App' },
+      aspectRatio: 420 / 600,
+      chromeHeight: 32,
+      preferredContentWidth: 420,
+      preferredContentHeight: 600,
+      sourceWindowId: source.windowId,
+      initialOrb: true,
+      displayContext: displayCtx,
+    });
+    const orbWin = orbFloat.window as FakeWindow;
+    orbWin.emit('ready-to-show');
+
+    // Source main window stays untouched and visible.
+    expect(sourceWin.hide).not.toHaveBeenCalled();
+    expect(manager.getWindowDisplayState(source.windowId, displayCtx).floating).toBe(false);
+    expect(manager.getWindowDisplayState(source.windowId, displayCtx).floatingOrb).toBe(false);
+
+    // Detached floating window starts directly as an orb with its own title.
+    expect(orbWin.hide).toHaveBeenCalledTimes(1);
+    expect(manager.getWindowDisplayState(orbFloat.windowId, displayCtx).floating).toBe(true);
+    expect(manager.getWindowDisplayState(orbFloat.windowId, displayCtx).floatingOrb).toBe(true);
+    expect(createdOrbs).toHaveLength(1);
+    expect(createdOrbs[0]!.windowId).toBe(orbFloat.windowId);
+    expect(createdOrbs[0]!.title).toBe('Detached App');
+
+    // Restoring the orb opens the detached floating window at compact bounds without touching source.
+    createdOrbs[0]!.restore();
+    expect(manager.getWindowDisplayState(orbFloat.windowId, displayCtx).floatingOrb).toBe(false);
+    expect(orbWin.getBounds().width).toBeLessThanOrEqual(420);
+    expect(orbWin.getBounds().height).toBeLessThanOrEqual(632);
+    expect(sourceWin.hide).not.toHaveBeenCalled();
+  });
 });

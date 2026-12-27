@@ -179,9 +179,8 @@ export class ClientControlCenter {
     owner: ClientControlCommandOwner<R, E>,
     requiredCapability?: ControlCapabilityId,
   ): void {
-    this.owners.has(commandType)
-      ? (() => { throw new Error(`duplicate command owner: ${commandType}`); })()
-      : undefined;
+    const failDuplicate = (): never => { throw new Error(`duplicate command owner: ${commandType}`); };
+    void (this.owners.has(commandType) && failDuplicate());
     this.owners.set(commandType, owner);
     this.requiredCapabilities.set(commandType, requiredCapability ?? '');
   }
@@ -362,37 +361,30 @@ export class ClientControlCenter {
       return result as unknown as ControlOutcome<unknown, unknown>;
     } catch (error) {
       const deadlineExceeded = error instanceof ControlDeadlineError;
-      deadlineExceeded && idempotencyKey
-        ? this.idempotentOutcomes.delete(idempotencyKey)
-        : undefined;
+      void (deadlineExceeded && idempotencyKey && this.idempotentOutcomes.delete(idempotencyKey));
+      this.recordAudit(command, subject, deadlineExceeded ? 'timeout' : 'error', startedAtMs);
+      const message = error instanceof Error ? error.message : String(error);
       return deadlineExceeded
-        ? (() => {
-            this.recordAudit(command, subject, 'timeout', startedAtMs);
-            return errorControlOutcome({
-              code: 'deadline_exceeded',
-              commandType,
-              deadlineMs: timeoutMs,
-              chain: createControlErrorChain(
-                'deadline_exceeded',
-                `control deadline exceeded: ${commandType}`,
-                'client.control_center',
-              ),
-            });
-          })()
-        : (() => {
-            this.recordAudit(command, subject, 'error', startedAtMs);
-            const message = error instanceof Error ? error.message : String(error);
-            return errorControlOutcome({
-              code: 'handler_failed',
-              commandType,
-              message,
-              chain: createControlErrorChain(
-                'handler_failed',
-                message,
-                'client.control_center',
-              ),
-            });
-          })();
+        ? errorControlOutcome({
+          code: 'deadline_exceeded',
+          commandType,
+          deadlineMs: timeoutMs,
+          chain: createControlErrorChain(
+            'deadline_exceeded',
+            `control deadline exceeded: ${commandType}`,
+            'client.control_center',
+          ),
+        })
+        : errorControlOutcome({
+          code: 'handler_failed',
+          commandType,
+          message,
+          chain: createControlErrorChain(
+            'handler_failed',
+            message,
+            'client.control_center',
+          ),
+        });
     } finally {
       timer !== undefined ? clearTimeout(timer) : undefined;
     }

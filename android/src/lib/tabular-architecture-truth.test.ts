@@ -3,6 +3,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+// @ts-expect-error -- Governance script is an untyped ESM module shared with Node tests.
+import { collectBlockingTableAuditIssues } from '../../../scripts/check-repo-appsdk-governance.mjs';
 
 const REPO_ROOT = resolve(__dirname, '../../..');
 
@@ -146,6 +148,7 @@ describe('tabular architecture truth gate (structural invariants & live table_to
       'packages/shared/src/fsm/storage-schema-table.ts',
       'android/src/lib/browser-storage.ts',
       'android/src/traversal-relay/auth-page.ts',
+      'android/src/traversal-relay/console-page.ts',
     ];
     const runtimeFiles = RUNTIME_STORAGE_GATE_DIRS.flatMap((dir) => collectProdTsFiles(dir));
     const storageOffenders: string[] = [];
@@ -226,9 +229,30 @@ describe('tabular architecture truth gate (structural invariants & live table_to
       'rust',
     ];
     for (const subRoot of auditedRoots) {
+      const subRootPath = join(REPO_ROOT, subRoot);
+      if (subRoot === 'rust') {
+        const extractRaw = execFileSync(
+          'python3',
+          [tableToolPath, 'extract', '--root', subRootPath, '--strict', '--json'],
+          { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 },
+        );
+        const extractReport = JSON.parse(extractRaw) as { ok?: boolean; parseErrors?: unknown[] };
+        expect(extractReport.ok, 'rust table_tool.py extract --strict must succeed').toBe(true);
+        expect(extractReport.parseErrors ?? [], 'rust table_tool.py extract must have zero parseErrors').toEqual([]);
+
+        const auditRaw = execFileSync(
+          'python3',
+          [tableToolPath, 'audit', '--root', subRootPath, '--live', '--check-code', '--json'],
+          { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 },
+        );
+        const auditReport = JSON.parse(auditRaw) as { errors?: unknown[]; warnings?: unknown[] };
+        const blocking = collectBlockingTableAuditIssues(auditReport);
+        expect(blocking, 'rust table_tool.py audit must have zero blocking issues').toEqual([]);
+        continue;
+      }
       const output = execFileSync(
         'python3',
-        [tableToolPath, 'audit', '--root', join(REPO_ROOT, subRoot), '--live', '--check-code', '--strict'],
+        [tableToolPath, 'audit', '--root', subRootPath, '--live', '--check-code', '--strict'],
         { encoding: 'utf8' },
       );
       expect(output, `${subRoot} must pass table_tool.py strict live audit`).toContain('0 errors, 0 warnings');

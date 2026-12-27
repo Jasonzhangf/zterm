@@ -303,16 +303,22 @@ pub struct AudioOpusProfileHotInput {
     pub high_loss: bool,
 }
 
-fn chip_resolve_audio_opus_profile(
+fn chip_match_audio_opus_profile_rule(
     cold: &AudioOpusProfileColdPolicy,
     input: AudioOpusProfileHotInput,
+) -> Result<Option<AudioOpusProfileRule>, String> {
+    let matched = table_engine::find_rule(cold.rules, |rule| {
+        rule.matches(input.path, input.game_mode, input.high_loss)
+    })
+    .map_err(str::to_string)?;
+    Ok(matched.copied())
+}
+
+fn chip_project_audio_opus_profile_spec(
+    _cold: &AudioOpusProfileColdPolicy,
+    matched: Option<AudioOpusProfileRule>,
 ) -> Result<AudioOpusProfileSpec, String> {
-    Ok(resolve_audio_opus_profile_with_table(
-        input.path,
-        input.game_mode,
-        input.high_loss,
-        cold.rules,
-    ))
+    Ok(matched.map_or(AUDIO_PROFILE_RELAY_FEC, |rule| rule.spec))
 }
 
 zterm_chips_chain!(
@@ -323,7 +329,8 @@ zterm_chips_chain!(
     },
     chain "net.audio.opus_profile", "audio_opus_request", "audio_opus_spec",
     stages [
-        ("resolve_audio_opus_profile", "audio_opus_request", "audio_opus_spec", chip_resolve_audio_opus_profile),
+        ("match_audio_opus_profile_rule", "audio_opus_request", "matched_opus_rule", chip_match_audio_opus_profile_rule),
+        ("project_audio_opus_profile_spec", "matched_opus_rule", "audio_opus_spec", chip_project_audio_opus_profile_spec),
     ],
 );
 
@@ -343,16 +350,29 @@ pub struct AudioRouteModeHotInput {
     pub mute_host: Option<bool>,
 }
 
-fn chip_resolve_audio_route_mode(
+#[derive(Debug, Clone, Copy)]
+struct MatchedAudioRouteMode {
+    decision: AudioRouteModeDecision,
+}
+
+fn chip_match_audio_route_mode_rule(
     cold: &AudioRouteModeColdPolicy,
     input: AudioRouteModeHotInput,
+) -> Result<MatchedAudioRouteMode, String> {
+    let decision = table_engine::find_rule(cold.rules, |rule| {
+        rule.matches(input.command, input.requested_mode, input.mute_host)
+    })
+    .ok()
+    .flatten()
+    .map_or(DEFAULT_AUDIO_ROUTE_STOP_DECISION, |rule| rule.decision);
+    Ok(MatchedAudioRouteMode { decision })
+}
+
+fn chip_project_audio_route_mode_decision(
+    _cold: &AudioRouteModeColdPolicy,
+    matched: MatchedAudioRouteMode,
 ) -> Result<AudioRouteModeDecision, String> {
-    Ok(resolve_audio_route_mode_decision_with_table(
-        input.command,
-        input.requested_mode,
-        input.mute_host,
-        cold.rules,
-    ))
+    Ok(matched.decision)
 }
 
 zterm_chips_chain!(
@@ -363,7 +383,8 @@ zterm_chips_chain!(
     },
     chain "net.audio.route_mode", "audio_route_request", "audio_route_decision",
     stages [
-        ("resolve_audio_route_mode", "audio_route_request", "audio_route_decision", chip_resolve_audio_route_mode),
+        ("match_audio_route_mode_rule", "audio_route_request", "matched_route_rule", chip_match_audio_route_mode_rule),
+        ("project_audio_route_mode_decision", "matched_route_rule", "audio_route_decision", chip_project_audio_route_mode_decision),
     ],
 );
 

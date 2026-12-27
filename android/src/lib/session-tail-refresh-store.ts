@@ -89,14 +89,12 @@ export function isVisibleNonGapRepairInFlight(
   nowMs: number,
   staleMs: number,
 ): boolean {
-  return entry ? (() => {
-    const ageMs = nowMs - Math.max(0, Math.floor(entry.lastDispatchAt || 0));
-    const facts = {
-      withinFreshDispatchWindow: entry.status === 'dispatched' && ageMs >= 0 && ageMs < staleMs,
-      default: true,
-    };
-    return decideWorkspaceStateFact(VISIBLE_NON_GAP_REPAIR_DECISION_TABLE, entry.status, facts).op === 'suppress_duplicate_dispatch';
-  })() : false;
+  const ageMs = entry ? nowMs - Math.max(0, Math.floor(entry.lastDispatchAt || 0)) : 0;
+  const facts = {
+    withinFreshDispatchWindow: Boolean(entry && entry.status === 'dispatched' && ageMs >= 0 && ageMs < staleMs),
+    default: true,
+  };
+  return Boolean(entry && decideWorkspaceStateFact(VISIBLE_NON_GAP_REPAIR_DECISION_TABLE, entry.status, facts).op === 'suppress_duplicate_dispatch');
 }
 
 export function canFulfillVisibleNonGapRepair(entry: VisibleNonGapRepairLedgerState): boolean {

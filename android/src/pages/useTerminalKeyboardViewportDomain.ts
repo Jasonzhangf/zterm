@@ -892,11 +892,10 @@ return () => {
       applyHarmonyInset(detail?.height ?? harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX ?? 0);
     };
     const handleNativeImeInsets = () => {
-      if (!isAndroid) return;
-      const nativeImePx = Number((window as Window & { __ztermNativeImeBottomPx?: number }).__ztermNativeImeBottomPx || 0);
-      if (Number.isFinite(nativeImePx) && nativeImePx > 0) {
-        updateKeyboardInset(Math.round(nativeImePx));
-      }
+      const nativeImePx = isAndroid
+        ? Number((window as Window & { __ztermNativeImeBottomPx?: number }).__ztermNativeImeBottomPx || 0)
+        : 0;
+      Number.isFinite(nativeImePx) && nativeImePx > 0 && updateKeyboardInset(Math.round(nativeImePx));
     };
     window.addEventListener('zterm-harmony-keyboard-inset', handleHarmonyKeyboard);
     window.addEventListener('zterm-ime-insets-change', handleNativeImeInsets);

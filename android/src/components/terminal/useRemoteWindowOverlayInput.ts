@@ -21,17 +21,15 @@ export function useRemoteWindowOverlayInput({ sessionId, streamId, target, layou
   const desktopCandidateTapRef = useRef<((x: number, y: number) => void) | null>(null);
   const dispatchRemoteWindowInputEvents = useCallback((events: RemoteWindowInputEventPayload['event'][]) => {
 if ((!sessionId || !streamId || !target)) return false;
-if (lastTappedNormalizedYRef) {
-  for (const event of events) {
-    if (
-      (event.kind === 'click' || (event.kind === 'pointer' && (event.phase === 'down' || event.phase === 'up')))
-      && typeof event.normalizedY === 'number'
-      && Number.isFinite(event.normalizedY)
-    ) {
-      lastTappedNormalizedYRef.current = Math.max(0, Math.min(1, event.normalizedY));
-    }
-  }
-}
+const latestTapEvent = [...events].reverse().find(
+  (event): event is Extract<RemoteWindowInputEventPayload['event'], { kind: 'click' | 'pointer' }> =>
+    (event.kind === 'click' || (event.kind === 'pointer' && (event.phase === 'down' || event.phase === 'up')))
+    && typeof event.normalizedY === 'number'
+    && Number.isFinite(event.normalizedY),
+);
+lastTappedNormalizedYRef
+  && latestTapEvent
+  && (lastTappedNormalizedYRef.current = Math.max(0, Math.min(1, latestTapEvent.normalizedY)));
 if ((desktopCandidateTapRef.current && isDesktopDisplayTarget(target))) __policyT1: for (const event of events) {
         if ((event.kind !== 'pointer' || (event.phase !== 'down' && event.phase !== 'up'))) { continue __policyT1; }
         const pointerEvent = event as Extract<typeof event, { kind: 'pointer' }>;

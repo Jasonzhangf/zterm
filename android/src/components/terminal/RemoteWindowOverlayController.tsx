@@ -841,7 +841,7 @@ return undefined;
   const lastAutoResizedKeyRef = useRef<string | null>(null);
   const captureFrozenFrameNowRef = useRef<(() => boolean) | null>(null); const captureFrozenFrameNow = useCallback(() => captureFrozenFrameNowRef.current?.() ?? false, []);
   const imeOpenForAspectResize = Math.max(0, Math.round(keyboardOcclusionPx)) > 0 || Math.max(0, Math.round(bottomInsetPx)) > Math.max(0, Math.round(bottomChromeInsetPx));
-  useEffect(() => { if (!imeOpenForAspectResize) lastTappedNormalizedYRef.current = null; }, [imeOpenForAspectResize]);
+  useEffect(() => { lastTappedNormalizedYRef.current = imeOpenForAspectResize ? lastTappedNormalizedYRef.current : null; }, [imeOpenForAspectResize]);
   useEffect(() => { lastTappedNormalizedYRef.current = null; }, [currentLockedTarget?.streamTargetId]);
   const unkeyboardedFullscreenHeightRef = useRef<number | null>(null);
   if (!pipActive && (isRemoteWindowLockedInFullscreen(state) || immersiveFullscreen) && !imeOpenForAspectResize && typeof window !== 'undefined' && window.innerHeight > 0) unkeyboardedFullscreenHeightRef.current = window.innerHeight;
@@ -1458,6 +1458,9 @@ return undefined;
           suppressCornerTriggers={stageGutterLayout.mode === 'side-rails'}
           leftRailInsetPx={stageGutterLayout.mode === 'side-rails' ? stageGutterLayout.leftRailWidth + 12 : 0}
           rightRailInsetPx={stageGutterLayout.mode === 'side-rails' ? stageGutterLayout.rightRailWidth + 12 : 0}
+          stageWidthPx={lockedBaseSurface?.width ?? 0}
+          stageHeightPx={lockedBaseSurface?.height ?? 0}
+          bottomBlankPx={lockedBaseSurface && lockedBaseRect ? Math.max(0, Math.round(lockedBaseSurface.height - (lockedBaseRect.top + lockedBaseRect.height))) : undefined}
           openCorner={openCorner} onInputExpandedChange={cornerNavigation.setInputExpanded}
           onToggleCorner={toggleCorner}
           moreOpen={streamStatusOpen}

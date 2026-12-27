@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { useAppUpdate as androidUseAppUpdate, UseAppUpdateOptions } from '../../android/src/hooks/useAppUpdate';
 import { APP_VERSION_CODE } from '../../android/src/lib/app-version';
 import { DEFAULT_APP_UPDATE_PREFERENCES, type AppUpdateManifest, type AppUpdatePreferences } from '../../android/src/lib/app-update';
+import { normalizeHarmonyManifestUrl, projectHarmonyOtaUi } from '../src/operators/harmony-ota-ui-policy';
 
 export const HARMONY_UPDATE_UNAVAILABLE = '鸿蒙版暂不提供应用内升级';
 const unavailable = () => { throw new Error(HARMONY_UPDATE_UNAVAILABLE); };
@@ -109,19 +110,6 @@ function toAppManifest(payload: HarmonyOtaManifestPayload | null): AppUpdateMani
     notes: Array.isArray(payload.notes) ? payload.notes : [],
     publishedAt: payload.publishedAt,
   };
-}
-
-function normalizeHarmonyManifestUrl(relayBaseOrUrl: string): string {
-  const trimmed = relayBaseOrUrl.trim().replace(/\/+$/, '');
-  if (!trimmed) return '';
-  if (trimmed.endsWith('/harmony-web-latest.json')) return trimmed;
-  if (trimmed.endsWith('/latest.json')) {
-    return `${trimmed.slice(0, -'/latest.json'.length)}/harmony-web-latest.json`;
-  }
-  if (trimmed.endsWith('/updates')) {
-    return `${trimmed}/harmony-web-latest.json`;
-  }
-  return `${trimmed}/updates/harmony-web-latest.json`;
 }
 
 // Fail-closed fallback when the native ArkTS bridge is absent (e.g. non-Harmony unit sandboxes).
@@ -258,58 +246,22 @@ export function useAppUpdate(_options: UseAppUpdateOptions = {}): ReturnType<typ
     return true;
   }, [bridge]);
 
-  const backgroundDownload = status?.downloading
-    ? {
-        status: 'downloading' as const,
-        downloadedBytes: status.downloadedBytes,
-        totalBytes: status.totalBytes,
-        percent: status.percent,
-      }
-    : readyCode > 0
-      ? {
-          status: 'ready' as const,
-          downloadedBytes: status?.totalBytes ?? 0,
-          totalBytes: status?.totalBytes ?? 0,
-          percent: 100,
-        }
-      : {
-          status: status?.lastError ? ('error' as const) : ('idle' as const),
-          downloadedBytes: 0,
-          totalBytes: 0,
-          percent: 0,
-        };
-
-  const otaButtonView = status?.downloading
-    ? {
-        label: `下载更新中 ${status.percent}%`,
-        tone: 'neutral' as const,
-        disabled: true,
-        action: 'none' as const,
-        tooltip: '正在后台下载鸿蒙热更新包',
-      }
-    : readyCode > 0
-      ? {
-          label: `立即应用 ${status?.readyVersionName || ''}`.trim(),
-          tone: 'info' as const,
-          disabled: false,
-          action: 'downloadAndInstall' as const,
-          tooltip: '重载以应用已校验的热更新',
-        }
-      : hasNewVersion
-        ? {
-            label: `下载更新 ${manifest?.versionName || ''}`.trim(),
-            tone: 'info' as const,
-            disabled: false,
-            action: 'downloadAndInstall' as const,
-            tooltip: '下载并校验鸿蒙热更新包',
-          }
-        : {
-            label: status?.checking ? '检查中…' : '检查更新',
-            tone: 'neutral' as const,
-            disabled: Boolean(status?.checking),
-            action: 'check' as const,
-            tooltip: '检查 Relay 热更新清单',
-          };
+  const uiProjection = projectHarmonyOtaUi({
+    hasBridge: true,
+    checking: Boolean(status?.checking),
+    downloading: Boolean(status?.downloading),
+    downloadedBytes: status?.downloadedBytes ?? 0,
+    totalBytes: status?.totalBytes ?? 0,
+    percent: status?.percent ?? 0,
+    readyVersionCode: readyCode,
+    readyVersionName: status?.readyVersionName ?? '',
+    hasNewVersion,
+    availableVersionName: manifest?.versionName ?? '',
+    lastCheckedAt: status?.lastCheckedAt ?? 0,
+    hasError: Boolean(status?.lastError),
+  });
+  const backgroundDownload = uiProjection.backgroundDownload;
+  const otaButtonView = uiProjection.otaButtonView;
 
   const rollbackToPreviousEntry = status?.canRollback
     ? {
@@ -330,7 +282,7 @@ export function useAppUpdate(_options: UseAppUpdateOptions = {}): ReturnType<typ
     checking: Boolean(status?.checking),
     installing: Boolean(status?.downloading),
     lastError: status?.lastError || null,
-    updateStage: status?.downloading ? 'downloading' : readyCode > 0 ? 'ready' : status?.checking ? 'checking' : 'idle',
+    updateStage: uiProjection.updateStage,
     rollbackBackup: null,
     isBackingUp: false,
     isRollingBack: false,

@@ -3,19 +3,47 @@ import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from '
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const cliRootArgIdx = process.argv.indexOf('--root');
+const root = cliRootArgIdx >= 0 && process.argv[cliRootArgIdx + 1]
+  ? resolve(process.argv[cliRootArgIdx + 1])
+  : resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const baselinePath = join(root, 'scripts/policy-zero-handwritten-baseline.json');
 const PURE_CIRCUIT_HEADER = `// ${'@chip'}:${'circuit-pure'}`;
 
+const IGNORED_DIRS = new Set([
+  'target',
+  'node_modules',
+  '.git',
+  'build',
+  '.gradle',
+  'dist',
+  'dist-electron',
+  'vendor',
+  'sdk',
+  '__tests__',
+  'tests',
+]);
+
 function walk(dir, suffix, out = []) {
+  if (!existsSync(dir)) return out;
   for (const name of readdirSync(dir)) {
-    if (name === 'target' || name === 'node_modules' || name === '.git' || name === 'build' || name === '.gradle') continue;
+    if (IGNORED_DIRS.has(name)) continue;
     const path = join(dir, name);
     const stat = statSync(path);
     if (stat.isDirectory()) walk(path, suffix, out);
     else if (name.endsWith(suffix)) out.push(path);
   }
   return out;
+}
+
+function isTestOrGenerated(rel) {
+  return (
+    /\.(?:test|spec)\./.test(rel)
+    || /\.generated\./.test(rel)
+    || /Test\.java$/.test(rel)
+    || rel.includes('/tests/')
+    || rel.includes('/__tests__/')
+  );
 }
 
 function stripCommentsAndStrings(src) {
@@ -150,12 +178,37 @@ const TS_POLICY_ROOTS = [
   ['ios/src', '.tsx'],
 ];
 
+const UNMARKED_PROD_ROOTS = [
+  ['android/native/android/app/src/main/java/com/zterm/android', '.java'],
+  ['harmony/entry/src/main/ets', '.ets'],
+  ['harmony/src', '.ts'],
+  ['harmony/src', '.ets'],
+  ['rust/crates', '.rs'],
+  ['rust/bins', '.rs'],
+  ['packages/cli/src', '.ts'],
+  ['packages/daemon-lite/src', '.rs'],
+  ['packages/desktop-gateway/src', '.ts'],
+  ['packages/ios-host/src', '.ts'],
+  ['packages/runtime-contracts/src', '.ts'],
+  ['packages/shared/src', '.ts'],
+  ['packages/shared/src', '.tsx'],
+  ['android/src', '.ts'],
+  ['android/src', '.tsx'],
+  ['mac/src', '.ts'],
+  ['mac/src', '.tsx'],
+  ['mac/electron', '.ts'],
+  ['win/src', '.ts'],
+  ['win/src', '.tsx'],
+  ['ios/src', '.ts'],
+  ['ios/src', '.tsx'],
+];
+
 function collectMarkedTsPolicyCounts() {
   const counts = {};
   for (const [dir, suffix] of TS_POLICY_ROOTS) {
     for (const file of walk(join(root, dir), suffix)) {
       const rel = relative(root, file);
-      if (/\.(?:test|spec)\./.test(rel)) continue;
+      if (isTestOrGenerated(rel)) continue;
       const raw = readFileSync(file, 'utf8');
       if (!raw.split('\n').slice(0, 3).some((line) => line.trim() === '// @policy-table')) continue;
       const code = stripJavaOrTsCommentsAndStrings(raw);
@@ -169,11 +222,13 @@ function collectMarkedTsPolicyCounts() {
 
 function collectTsHiddenBranchCounts() {
   const counts = {};
+  const markedPolicyTableHidden = {};
   for (const [dir, suffix] of TS_POLICY_ROOTS) {
     for (const file of walk(join(root, dir), suffix)) {
       const rel = relative(root, file);
-      if (/\.(?:test|spec)\./.test(rel)) continue;
+      if (isTestOrGenerated(rel)) continue;
       const raw = readFileSync(file, 'utf8');
+      const isPolicyTable = raw.split('\n').slice(0, 3).some((line) => line.trim() === '// @policy-table');
       const code = stripJavaOrTsCommentsAndStrings(raw);
       // Catch mechanical rewrites that hide handwritten decisions from the keyword gate:
       // `if` rewritten as a one-shot `for` / ternary IIFE / generated `__policy*` variable.
@@ -181,20 +236,66 @@ function collectTsHiddenBranchCounts() {
       const hiddenIife = countToken(code, /\?\s*\(\(\)\s*=>/g);
       const conditionalLoop = countToken(code, /\bfor\s*\([^;]*\?[^;]*:\s*\d+\s*;/g);
       const total = hiddenId + hiddenIife + conditionalLoop;
-      if (total > 0) counts[rel] = { total, hiddenId, hiddenIife, conditionalLoop };
+      if (total > 0) {
+        counts[rel] = { total, hiddenId, hiddenIife, conditionalLoop };
+        if (isPolicyTable) {
+          markedPolicyTableHidden[rel] = { total, hiddenId, hiddenIife, conditionalLoop };
+        }
+      }
     }
   }
-  return counts;
+  return { counts, markedPolicyTableHidden };
+}
+
+function collectUnmarkedBranchCounts() {
+  const counts = {};
+  for (const [dir, suffix] of UNMARKED_PROD_ROOTS) {
+    for (const file of walk(join(root, dir), suffix)) {
+      const rel = relative(root, file).replace(/\\/g, '/');
+      if (isTestOrGenerated(rel)) continue;
+      const raw = readFileSync(file, 'utf8');
+      const header = raw.split('\n').slice(0, 3).map((line) => line.trim());
+      // Skip files already enforced by the strict marked-policy gates above.
+      if (suffix === '.rs') {
+        if (raw.startsWith(PURE_CIRCUIT_HEADER) || raw.includes('@table:decisions') || raw.includes('#[compile_chips')) {
+          continue;
+        }
+        const prod = raw.split('#[cfg(test)]')[0];
+        const code = stripCommentsAndStrings(prod);
+        const token = countToken(code, /\b(?:if|else|match|for|while|loop)\b/g);
+        if (token > 0) counts[rel] = { total: token };
+      } else {
+        if (header.some((line) => line === '// @policy-table')) continue;
+        const code = stripJavaOrTsCommentsAndStrings(raw);
+        const token = countToken(code, /(?<![$\w])(?:if|else|switch|for|while)\b/g);
+        if (token > 0) counts[rel] = { total: token };
+      }
+    }
+  }
+  return Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b)));
 }
 
 const current = collectRustPolicyCounts();
 const currentJava = collectMarkedPolicyCounts('android/native/android/app/src/main/java', '.java', '// @policy-table');
 const currentArkts = { ...collectMarkedPolicyCounts('harmony', '.ets', '// @policy-table'), ...collectMarkedPolicyCounts('harmony', '.ts', '// @policy-table') };
 const currentTs = collectMarkedTsPolicyCounts();
-const currentTsHidden = collectTsHiddenBranchCounts();
+const { counts: currentTsHidden, markedPolicyTableHidden: currentMarkedTsHidden } = collectTsHiddenBranchCounts();
+const currentUnmarked = collectUnmarkedBranchCounts();
+
 if (process.argv.includes('--update')) {
-  writeFileSync(baselinePath, `${JSON.stringify({ schema: 3, rustPolicyFiles: current, javaPolicyFiles: currentJava, arktsPolicyFiles: currentArkts, tsPolicyFiles: currentTs, hiddenBranchFiles: currentTsHidden }, null, 2)}\n`);
-  console.log(`[zero-handwritten-policy] baseline updated (rust=${Object.keys(current).length}, java=${Object.keys(currentJava).length}, arkts=${Object.keys(currentArkts).length}, ts=${Object.keys(currentTs).length}, hidden=${Object.keys(currentTsHidden).length} files)`);
+  writeFileSync(
+    baselinePath,
+    `${JSON.stringify({
+      schema: 4,
+      rustPolicyFiles: current,
+      javaPolicyFiles: currentJava,
+      arktsPolicyFiles: currentArkts,
+      tsPolicyFiles: currentTs,
+      hiddenBranchFiles: currentTsHidden,
+      unmarkedBranchFiles: currentUnmarked,
+    }, null, 2)}\n`,
+  );
+  console.log(`[zero-handwritten-policy] baseline updated (rust=${Object.keys(current).length}, java=${Object.keys(currentJava).length}, arkts=${Object.keys(currentArkts).length}, ts=${Object.keys(currentTs).length}, hidden=${Object.keys(currentTsHidden).length}, unmarked=${Object.keys(currentUnmarked).length} files)`);
   process.exit(0);
 }
 
@@ -208,6 +309,7 @@ const javaBaseline = parsedBaseline.javaPolicyFiles ?? {};
 const arktsBaseline = parsedBaseline.arktsPolicyFiles ?? {};
 const tsBaseline = parsedBaseline.tsPolicyFiles ?? {};
 const hiddenBaseline = parsedBaseline.hiddenBranchFiles ?? {};
+const unmarkedBaseline = parsedBaseline.unmarkedBranchFiles ?? {};
 const failures = [];
 function checkCounts(kind, currentCounts, baselineCounts) {
   for (const [file, counts] of Object.entries(currentCounts)) {
@@ -217,7 +319,9 @@ function checkCounts(kind, currentCounts, baselineCounts) {
         ? `then=${counts.then}, or_else=${counts.orElse}, if/match=${counts.branch}`
         : counts.hiddenId !== undefined
           ? `hiddenId=${counts.hiddenId}, hiddenIife=${counts.hiddenIife}, conditionalLoop=${counts.conditionalLoop}`
-          : `if/else/switch=${counts.total}`;
+          : kind === 'unmarked'
+            ? `control-flow=${counts.total}`
+            : `if/else/switch=${counts.total}`;
       failures.push(`${kind} ${file}: ${counts.total} > baseline ${allowed} (${detail})`);
     }
   }
@@ -227,6 +331,12 @@ checkCounts('java', currentJava, javaBaseline);
 checkCounts('arkts', currentArkts, arktsBaseline);
 checkCounts('ts', currentTs, tsBaseline);
 checkCounts('hidden-ts', currentTsHidden, hiddenBaseline);
+checkCounts('unmarked', currentUnmarked, unmarkedBaseline);
+// Marked `// @policy-table` files have a hard-zero ceiling for hidden-branch scaffolds
+// regardless of what is listed in hiddenBranchFiles.
+for (const [file, counts] of Object.entries(currentMarkedTsHidden)) {
+  failures.push(`hidden-policy-table ${file}: ${counts.total} > hard-zero 0 (hiddenId=${counts.hiddenId}, hiddenIife=${counts.hiddenIife}, conditionalLoop=${counts.conditionalLoop})`);
+}
 if (failures.length > 0) {
   console.error('[zero-handwritten-policy] handwritten policy branches increased:');
   for (const line of failures) console.error(`  - ${line}`);
@@ -234,4 +344,4 @@ if (failures.length > 0) {
   process.exit(1);
 }
 function total(counts) { return Object.values(counts).reduce((sum, item) => sum + item.total, 0); }
-console.log(`[zero-handwritten-policy] ok (rust=${Object.keys(current).length} files/${total(current)} tokens, java=${Object.keys(currentJava).length} files/${total(currentJava)} tokens, arkts=${Object.keys(currentArkts).length} files/${total(currentArkts)} tokens, ts=${Object.keys(currentTs).length} files/${total(currentTs)} tokens, hidden-debt=${Object.keys(currentTsHidden).length} files/${total(currentTsHidden)} tokens; no regressions)`);
+console.log(`[zero-handwritten-policy] ok (rust=${Object.keys(current).length} files/${total(current)} tokens, java=${Object.keys(currentJava).length} files/${total(currentJava)} tokens, arkts=${Object.keys(currentArkts).length} files/${total(currentArkts)} tokens, ts=${Object.keys(currentTs).length} files/${total(currentTs)} tokens, hidden-debt=${Object.keys(currentTsHidden).length} files/${total(currentTsHidden)} tokens, unmarked-debt=${Object.keys(currentUnmarked).length} files/${total(currentUnmarked)} tokens; no regressions)`);

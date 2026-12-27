@@ -3,6 +3,7 @@ import { APP_PACKAGE_NAME } from '../../android/src/lib/app-version';
 import { SettingsSectionTitle, settingsSectionStyle } from '../../android/src/components/settings/SettingsSection';
 import { AmbientButton } from '../../android/src/components/ambient';
 import { HARMONY_UPDATE_UNAVAILABLE } from './harmony-update';
+import { projectHarmonyOtaUi } from '../src/operators/harmony-ota-ui-policy';
 
 interface HarmonyWindow extends Window {
   ZTermHarmonyOta?: {
@@ -68,15 +69,20 @@ export function AppUpdateSection(props: SettingsUpdateUiProps) {
   const displayCode = ota?.versionCode || props.currentVersionCode;
   const actionKind = props.otaButtonView?.action ?? 'none';
   const showInstallCta = actionKind === 'downloadAndInstall';
-  const isUpToDate = Boolean(
-    ota
-    && ota.lastCheckedAt > 0
-    && !props.updateChecking
-    && !props.updateInstalling
-    && !props.hasNewVersion
-    && !ota.readyVersionName
-    && !props.updateError,
-  );
+  const isUpToDate = projectHarmonyOtaUi({
+    hasBridge: Boolean(ota),
+    checking: Boolean(props.updateChecking),
+    downloading: Boolean(props.updateInstalling),
+    downloadedBytes: 0,
+    totalBytes: 0,
+    percent: ota?.percent ?? 0,
+    readyVersionCode: ota?.readyVersionName ? 1 : 0,
+    readyVersionName: ota?.readyVersionName ?? '',
+    hasNewVersion: Boolean(props.hasNewVersion),
+    availableVersionName: props.latestManifest?.versionName ?? '',
+    lastCheckedAt: ota?.lastCheckedAt ?? 0,
+    hasError: Boolean(props.updateError),
+  }).isUpToDate;
   const checkedTime = ota && ota.lastCheckedAt > 0 ? formatCheckedTime(ota.lastCheckedAt) : '';
 
   return (

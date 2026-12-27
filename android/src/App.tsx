@@ -84,9 +84,13 @@ import type { AppUpdateManifestCandidate, AppUpdateRouteSnapshot } from './lib/a
 import { openConnectionsPage, openStreamPage, openTerminalPage } from './lib/page-state';
 import { SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE } from './lib/mobile-ui';
 import {
+  adaptHarmonyContinuationSnapshotForTarget,
   buildHarmonyContinuationSnapshot,
   consumeHarmonyContinuationSnapshot,
+  decideHarmonyContinuationRouteAction,
   publishHarmonyContinuationSnapshot,
+  readHarmonyDeviceProfile,
+  subscribeHarmonyContinuation,
 } from './lib/harmony-continuation';
 import { subscribeNativeForegroundResume } from './lib/native-lifecycle-channel';
 import { formatCompactWorkspaceTabLabel } from './pages/workspace-tab-label';
@@ -1388,20 +1392,41 @@ workspacePickerOriginRef.current = null;
       route: pageState.kind,
       workspaceId: activePage.id,
       workspace: activePage.layout,
+      sourceDevice: readHarmonyDeviceProfile(),
     }));
   }, [pageState.kind, activePage.id, activePage.layout]);
 
   const applyPendingHarmonyContinuation = useCallback(() => {
-const snapshot = consumeHarmonyContinuationSnapshot();
-if ((!snapshot)) return;
-workspaceBook.restoreWorkspace(snapshot.workspaceId, snapshot.workspace);
-setExitedWorkspace(false);
-if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTerminalPageVisible();
-}, [ensureTerminalPageVisible, workspaceBook.restoreWorkspace]);
+    const snapshot = consumeHarmonyContinuationSnapshot();
+    if ((!snapshot)) return;
+    const adapted = adaptHarmonyContinuationSnapshotForTarget(snapshot, readHarmonyDeviceProfile());
+    workspaceBook.restoreWorkspace(adapted.workspaceId, adapted.workspace);
+    const routeAction = decideHarmonyContinuationRouteAction(adapted.route);
+    const routeHandlers: Record<typeof routeAction, () => void> = {
+      'open-terminal': () => {
+        setExitedWorkspace(false);
+        ensureTerminalPageVisible();
+      },
+      'open-settings': () => {
+        setExitedWorkspace(true);
+        handleOpenSettingsPage();
+      },
+      'open-connections': () => {
+        setExitedWorkspace(true);
+        handleOpenConnectionsPage();
+      },
+    };
+    routeHandlers[routeAction]();
+  }, [ensureTerminalPageVisible, handleOpenConnectionsPage, handleOpenSettingsPage, workspaceBook.restoreWorkspace]);
 
   useEffect(() => {
     applyPendingHarmonyContinuation();
-    return subscribeNativeForegroundResume(applyPendingHarmonyContinuation);
+    const unsubResume = subscribeNativeForegroundResume(applyPendingHarmonyContinuation);
+    const unsubContinuation = subscribeHarmonyContinuation(applyPendingHarmonyContinuation);
+    return () => {
+      unsubResume();
+      unsubContinuation();
+    };
   }, [applyPendingHarmonyContinuation]);
 
   const appTheme = useAppThemeCssVars(bridgeSettings.terminalShellSkin, bridgeSettings.raisedControls);

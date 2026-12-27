@@ -635,7 +635,10 @@ const handleDetachAppTabToWindow = useCallback((targetAppTabId: string, displayI
     res?.ok && setWorkbench((current) => closeAppTab(current, targetAppTabId));
   });
 }, []);
-const handleDetachAppTabToFloating = useCallback((targetAppTabId: string) => {
+const handleDetachAppTabToFloating = useCallback((
+  targetAppTabId: string,
+  options?: { initialOrb?: boolean },
+) => {
   const detachFloat = window.ztermMac?.windowManager?.detachPaneToFloatingWindow;
   const view = ensureAppTabs(workbenchRef.current);
   const targetTab = view.appTabs.find((t) => t.id === targetAppTabId);
@@ -660,6 +663,7 @@ const handleDetachAppTabToFloating = useCallback((targetAppTabId: string) => {
     preferredContentWidth: Math.min(820, resolved.contentWidth),
     preferredContentHeight: Math.min(540, resolved.contentHeight),
     layout,
+    ...(options?.initialOrb ? { initialOrb: true } : {}),
   }).then((res) => {
     res?.ok && setWorkbench((current) => closeAppTab(current, targetAppTabId));
   });
@@ -2333,6 +2337,55 @@ if ((saveAction === 'update-host-and-close-launcher' && editingHostId)) {
   setWorkbench((current) => setLauncherOpen(current, false));
 }
 };
+const executeDetachPaneToFloating = (
+  detachFloat: NonNullable<NonNullable<typeof window.ztermMac>['windowManager']>['detachPaneToFloatingWindow'],
+  paneId: string,
+  info: {
+    tab: MacWorkbenchTab;
+    aspectRatio: number;
+    contentWidth: number;
+    contentHeight: number;
+    orientation: FloatingContentOrientation;
+  },
+  options?: { initialOrb?: boolean },
+) => {
+  const preparedTab = prepareTabForFloatingWindow(info.tab);
+  const tempBase = createInitialWorkbenchState();
+  const tempWithTab = setPaneContentTab(tempBase, tempBase.workspace.activePaneId, preparedTab);
+  const tempAppTab = ensureAppTabs(tempWithTab).appTabs[0]!;
+  const title = info.tab.title || 'ZTerm Float';
+  const layout = serializeMacSessionTwoLayer({
+    appTabs: [{ ...tempAppTab, title }],
+    activeAppTabId: tempAppTab.id,
+  });
+  void detachFloat!({
+    tab: preparedTab,
+    title,
+    aspectRatio: info.aspectRatio,
+    chromeHeight: FLOATING_CHROME_HEIGHT,
+    preferredContentWidth: Math.round(info.contentWidth),
+    preferredContentHeight: Math.round(info.contentHeight),
+    layout,
+    ...(options?.initialOrb ? { initialOrb: true } : {}),
+  }).then((res) => {
+    res?.ok && setWorkbench((current) => detachFloatedTabFromWorkbench(current, paneId, info.tab.id));
+  });
+};
+const handleDetachPaneToFloating = useCallback((
+  paneId: string,
+  info: {
+    tab: MacWorkbenchTab;
+    aspectRatio: number;
+    contentWidth: number;
+    contentHeight: number;
+    orientation: FloatingContentOrientation;
+  },
+  options?: { initialOrb?: boolean },
+) => {
+  const detachFloat = window.ztermMac?.windowManager?.detachPaneToFloatingWindow;
+  void (detachFloat && info.tab.kind !== 'empty'
+    && executeDetachPaneToFloating(detachFloat, paneId, info, options));
+}, []);
 const handleFloatPane = useCallback((paneId: string, info: {
     tab: MacWorkbenchTab;
     aspectRatio: number;
@@ -2340,17 +2393,39 @@ const handleFloatPane = useCallback((paneId: string, info: {
     contentHeight: number;
     orientation: FloatingContentOrientation;
   }) => {
-  setWorkbench((current) => (
-    current.workspace.activePaneId === paneId
-      ? current
-      : { ...current, workspace: { ...current.workspace, activePaneId: paneId } }
-  ));
-  handleToggleWindowFloating(true, {
-    aspectRatio: info.aspectRatio,
-    contentWidth: info.contentWidth,
-    contentHeight: info.contentHeight,
-  });
-}, [handleToggleWindowFloating]);
+  handleDetachPaneToFloating(paneId, info, { initialOrb: false });
+}, [handleDetachPaneToFloating]);
+const handleOrbPane = useCallback((paneId: string, info: {
+    tab: MacWorkbenchTab;
+    aspectRatio: number;
+    contentWidth: number;
+    contentHeight: number;
+    orientation: FloatingContentOrientation;
+  }) => {
+  handleDetachPaneToFloating(paneId, info, { initialOrb: true });
+}, [handleDetachPaneToFloating]);
+const handleDetachActiveTabToFloating = useCallback((initialOrb: boolean) => {
+  const current = workbenchRef.current;
+  const activePane = current.workspace.panes.find((p) => p.id === current.workspace.activePaneId)
+    ?? current.workspace.panes[0];
+  const activeTab = activePane?.tabs.find((t) => t.id === activePane.activeTabId)
+    ?? activePane?.tabs[0];
+  const canDetach = Boolean(activePane && activeTab && activeTab.kind !== 'empty');
+  const rect = canDetach ? terminalStageRef.current?.getBoundingClientRect() : undefined;
+  const resolved = canDetach
+    ? (activeContentAspect ?? resolveFloatingContentAspect({
+      domWidth: rect?.width,
+      domHeight: rect?.height,
+    }))
+    : null;
+  void (canDetach && resolved && handleDetachPaneToFloating(activePane!.id, {
+    tab: activeTab!,
+    aspectRatio: resolved.aspectRatio,
+    contentWidth: resolved.contentWidth,
+    contentHeight: resolved.contentHeight,
+    orientation: resolved.orientation,
+  }, { initialOrb }));
+}, [activeContentAspect, handleDetachPaneToFloating]);
 const handleCommitMultiPaneBatch = useCallback((
     items: readonly MacNewTabBatchItem[],
     preset: MacNewTabBatchPreset,
@@ -2487,6 +2562,12 @@ const handleWindowExternalDrop = useCallback((e: React.DragEvent<HTMLDivElement>
   });
 }, []);
 if ((!isLoaded)) return <div className="mac-shell-loading">Loading workspace…</div>;
+const activePaneForMenu = workbench.workspace.panes.find((p) => p.id === workbench.workspace.activePaneId)
+  ?? workbench.workspace.panes[0];
+const activeTabForMenu = activePaneForMenu?.tabs.find((t) => t.id === activePaneForMenu.activeTabId)
+  ?? activePaneForMenu?.tabs[0];
+const canDetachActiveTabForMenu = Boolean(activeTabForMenu && activeTabForMenu.kind !== 'empty');
+const isFloatingWinForMenu = Boolean(windowDisplayState.floating);
 return (
     <div
       className="mac-shell-root"
@@ -2838,18 +2919,22 @@ try {
               className="mac-secondary-button"
               type="button"
               data-testid="mac-window-float-button"
-              aria-pressed={Boolean(windowDisplayState.floating)}
+              disabled={!isFloatingWinForMenu && !canDetachActiveTabForMenu}
+              title={isFloatingWinForMenu ? '解除浮窗并恢复常规窗口' : '将当前标签/面板移出为独立浮窗，主窗口保持不变'}
+              aria-pressed={isFloatingWinForMenu}
               style={{ minHeight: 28, fontSize: 11 }}
-              onClick={() => { handleToggleWindowFloating(); setLayoutMenuOpen(false); }}
+              onClick={() => { void (isFloatingWinForMenu ? handleToggleWindowFloating(false) : handleDetachActiveTabToFloating(false)); setLayoutMenuOpen(false); }}
             >
-              {windowDisplayState.floating ? '解浮' : '浮窗'}
+              {isFloatingWinForMenu ? '解浮' : '浮窗'}
             </button>
             <button
               className="mac-secondary-button"
               type="button"
               data-testid="mac-window-orb-button"
+              disabled={!isFloatingWinForMenu && !canDetachActiveTabForMenu}
+              title={isFloatingWinForMenu ? '将当前浮窗缩成悬浮球' : '将当前标签/面板缩成独立悬浮球，主窗口保持不变'}
               style={{ minHeight: 28, fontSize: 11 }}
-              onClick={() => { handleToggleFloatingOrb(true); setLayoutMenuOpen(false); }}
+              onClick={() => { void (isFloatingWinForMenu ? handleToggleFloatingOrb(true) : handleDetachActiveTabToFloating(true)); setLayoutMenuOpen(false); }}
             >
               缩球
             </button>
@@ -2985,11 +3070,12 @@ if ((!onlineServer)) return hosts[0] ?? null; return hosts.find((h) => h.id === 
             windowFullScreen={windowDisplayState.fullScreen}
             onSetWindowFullScreen={handleSetWindowFullScreen}
             onFloatPane={handleFloatPane}
+            onOrbPane={!windowDisplayState.floating ? handleOrbPane : undefined}
             isFloatingWindow={Boolean(windowDisplayState.floating && !windowDisplayState.collapsed)}
             floatingPinnedOnTop={Boolean(windowDisplayState.alwaysOnTop)}
             floatingAspectLabel={activeContentAspect?.label ?? null}
             onToggleFloatingPinOnTop={handleToggleFloatingPinOnTop}
-            onMinimizeFloatingToOrb={() => handleToggleFloatingOrb(true)}
+            onMinimizeFloatingToOrb={windowDisplayState.floating ? () => handleToggleFloatingOrb(true) : undefined}
             onExitFloating={() => handleToggleWindowFloating(false)}
             onPaneContentAspectChange={handlePaneContentAspectChange}
             serverDirectoryServers={serverDirectoryProjection.servers}
@@ -3499,6 +3585,18 @@ syncRelayHosts(next);
             }}
           >
             移出为独立浮窗
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="mac-app-tab-detach-orb"
+            onClick={() => {
+              const targetId = appTabMenu.appTabId;
+              setAppTabMenu(null);
+              handleDetachAppTabToFloating(targetId, { initialOrb: true });
+            }}
+          >
+            缩成悬浮球
           </button>
           <button
             type="button"

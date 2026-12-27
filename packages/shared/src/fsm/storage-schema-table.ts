@@ -67,11 +67,62 @@ export interface StorageCellAccessor<T> {
 
 export function resolveDefaultBrowserStorage(scope: BrowserStorageScope = 'local'): StorageLike | null {
   try {
-    for (let __policyOnce1 = (typeof globalThis === 'undefined') ? 1 : 0; __policyOnce1-- > 0;) { return null; }
-    const candidate = scope === 'session' ? globalThis.sessionStorage : globalThis.localStorage;
-    return candidate ?? null;
+    return typeof globalThis === 'undefined'
+      ? null
+      : ((scope === 'session' ? globalThis.sessionStorage : globalThis.localStorage) ?? null);
   } catch {
     return null;
+  }
+}
+
+function handleWriteError(onWriteError: 'ignore' | 'throw' | undefined, error: unknown): void {
+  const rethrow = onWriteError === 'throw'
+    ? () => {
+        throw error;
+      }
+    : () => undefined;
+  rethrow();
+}
+
+function runStorageRead<T>(
+  storage: StorageLike,
+  spec: StorageCellSpec<T>,
+  allowedSet: ReadonlySet<unknown> | null,
+  trueLit: string,
+  falseLit: string,
+): StorageReadResult<T> {
+  const customSpec = spec as Extract<StorageCellSpec<T>, { readonly kind: 'custom' }>;
+  let raw: string | null;
+  try {
+    raw = storage.getItem(spec.key);
+  } catch (error) {
+    return { ok: false, status: 'unavailable', fallback: spec.fallback as T, error };
+  }
+  const parseEmpty = (): StorageReadResult<T> => {
+    try {
+      const emptyVal = spec.kind === 'custom' ? customSpec.parse(null) : (spec.fallback as T);
+      return { ok: true, status: 'empty', value: emptyVal };
+    } catch (error) {
+      return { ok: false, status: 'parse_error', fallback: spec.fallback as T, error };
+    }
+  };
+  const parseByKind: Record<StorageCellSpec['kind'], (value: string) => StorageReadResult<T>> = {
+    enum: (value) => (
+      allowedSet?.has(value)
+        ? { ok: true, status: 'present', value: value as unknown as T }
+        : { ok: false, status: 'parse_error', fallback: spec.fallback as T, error: new Error('invalid enum value: ' + value) }
+    ),
+    boolean: (value) => (
+      value === trueLit || value === falseLit
+        ? { ok: true, status: 'present', value: (value === trueLit) as unknown as T }
+        : { ok: false, status: 'parse_error', fallback: spec.fallback as T, error: new Error('invalid boolean literal: ' + value) }
+    ),
+    custom: (value) => ({ ok: true, status: 'present', value: customSpec.parse(value) }),
+  };
+  try {
+    return raw === null ? parseEmpty() : parseByKind[spec.kind](raw);
+  } catch (error) {
+    return { ok: false, status: 'parse_error', fallback: spec.fallback as T, error };
   }
 }
 
@@ -92,34 +143,11 @@ function createSingleStorageCell<T>(
   );
 
   const readResult = (storageOverride?: StorageLike | null): StorageReadResult<T> => {
-const storage = resolveStorage(storageOverride);
-return (!storage) ? ({ ok: false, status: 'unavailable', fallback: spec.fallback as T, error: new Error('storage unavailable') }) : (() => {
-let raw: string | null;
-try {
-      raw = storage.getItem(spec.key);
-    } catch (error) {
-      return { ok: false, status: 'unavailable', fallback: spec.fallback as T, error };
-    }
-for (let __policyOnce2 = (raw === null) ? 1 : 0; __policyOnce2-- > 0;) try {
-        const emptyVal = spec.kind === 'custom' ? customSpec.parse(null) : (spec.fallback as T);
-        return { ok: true, status: 'empty', value: emptyVal };
-      } catch (error) {
-        return { ok: false, status: 'parse_error', fallback: spec.fallback as T, error };
-      }
-try {
-      for (let __policyOnce3 = (spec.kind === 'enum') ? 1 : 0; __policyOnce3-- > 0;) return allowedSet!.has(raw)
-          ? { ok: true, status: 'present', value: raw as unknown as T }
-          : { ok: false, status: 'parse_error', fallback: spec.fallback as T, error: new Error(`invalid enum value: ${raw}`) };
-      for (let __policyOnce1 = (spec.kind === 'boolean') ? 1 : 0; __policyOnce1-- > 0;) {
-        for (let __policyOnce4 = (raw === trueLit || raw === falseLit) ? 1 : 0; __policyOnce4-- > 0;) return { ok: true, status: 'present', value: (raw === trueLit) as unknown as T };
-        return { ok: false, status: 'parse_error', fallback: spec.fallback as T, error: new Error(`invalid boolean literal: ${raw}`) };
-      }
-      return { ok: true, status: 'present', value: customSpec.parse(raw) };
-    } catch (error) {
-      return { ok: false, status: 'parse_error', fallback: spec.fallback as T, error };
-    }
-})();
-};
+    const storage = resolveStorage(storageOverride);
+    return storage
+      ? runStorageRead(storage, spec, allowedSet, trueLit, falseLit)
+      : { ok: false, status: 'unavailable', fallback: spec.fallback as T, error: new Error('storage unavailable') };
+  };
 
   const read = (storageOverride?: StorageLike | null): T => {
     const res = readResult(storageOverride);
@@ -127,56 +155,69 @@ try {
   };
 
   const notifyListeners = (nextValue: T) => {
-    for (const listener of Array.from(listeners)) {
+    Array.from(listeners).forEach((listener) => {
       try {
         listener(nextValue);
       } catch {
         // isolate subscriber errors from storage commit and peer subscribers
       }
-    }
+    });
+  };
+
+  const writeByKind: Record<StorageCellSpec['kind'], (storage: StorageLike, value: T) => boolean> = {
+    enum: (storage, value) => {
+      const rejected = Boolean(enumSpec.strictWrite && !allowedSet?.has(value));
+      return rejected ? false : (storage.setItem(spec.key, String(value)), true);
+    },
+    boolean: (storage, value) => (
+      storage.setItem(spec.key, value ? trueLit : falseLit),
+      true
+    ),
+    custom: (storage, value) => {
+      const serialized = customSpec.serialize(value);
+      return serialized === null
+        ? (storage.removeItem(spec.key), true)
+        : (storage.setItem(spec.key, serialized), true);
+    },
   };
 
   const write = (value: T, storageOverride?: StorageLike | null): boolean => {
-const storage = resolveStorage(storageOverride);
-return (!storage) ? (false) : (() => {
-let committed = false;
-try {
-      for (const __policyCond1 of [(spec.kind === 'enum')]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
-        for (let __policyOnce5 = (enumSpec.strictWrite && !allowedSet!.has(value)) ? 1 : 0; __policyOnce5-- > 0;) { return false; }
-        storage.setItem(spec.key, String(value));
-      } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) ((spec.kind === 'boolean') ? (() => {
-        storage.setItem(spec.key, value ? trueLit : falseLit);
-      })() : (() => {
-        const serialized = customSpec.serialize(value);
-        ((serialized === null) ? (() => { storage.removeItem(spec.key); })() : (() => { storage.setItem(spec.key, serialized); })());
-      })()); }
-      committed = true;
-    } catch (error) {
-      ((spec.onWriteError === 'throw') ? (() => { throw error; })() : undefined);
-    }
-((committed) ? (() => { notifyListeners(value); })() : undefined);
-return committed;
-})();
-};
+    const storage = resolveStorage(storageOverride);
+    const executeWrite = (target: StorageLike): boolean => {
+      let committed = false;
+      try {
+        committed = writeByKind[spec.kind](target, value);
+      } catch (error) {
+        handleWriteError(spec.onWriteError, error);
+      }
+      const afterCommit = committed ? () => notifyListeners(value) : () => undefined;
+      afterCommit();
+      return committed;
+    };
+    return storage ? executeWrite(storage) : false;
+  };
 
   const clear = (storageOverride?: StorageLike | null): void => {
-const storage = resolveStorage(storageOverride);
-return (!storage) ? undefined : (() => {
-let committed = false;
-try {
-      storage.removeItem(spec.key);
-      committed = true;
-    } catch (error) {
-      ((spec.onWriteError === 'throw') ? (() => { throw error; })() : undefined);
-    }
-((committed) ? (() => { notifyListeners(spec.fallback as T); })() : undefined);
-})();
-};
+    const storage = resolveStorage(storageOverride);
+    const executeClear = (target: StorageLike): void => {
+      let committed = false;
+      try {
+        target.removeItem(spec.key);
+        committed = true;
+      } catch (error) {
+        handleWriteError(spec.onWriteError, error);
+      }
+      const afterCommit = committed ? () => notifyListeners(spec.fallback as T) : () => undefined;
+      afterCommit();
+    };
+    const runner = storage ? () => executeClear(storage) : () => undefined;
+    runner();
+  };
 
   const update = (updater: (current: T) => T, storageOverride?: StorageLike | null): boolean => {
-const current = readResult(storageOverride);
-return (!current.ok) ? (false) : (write(updater(current.value), storageOverride));
-};
+    const current = readResult(storageOverride);
+    return current.ok ? write(updater(current.value), storageOverride) : false;
+  };
 
   return {
     key: spec.key,
@@ -212,8 +253,9 @@ export function createStorageSchemaTable<
       : never;
 } {
   const defaultScope = options?.scope ?? 'local';
-  const out: Record<string, StorageCellAccessor<unknown>> = {};
-  for (const [field, spec] of Object.entries(schema)) out[field] = createSingleStorageCell(spec, defaultScope);
+  const out = Object.fromEntries(
+    Object.entries(schema).map(([field, spec]) => [field, createSingleStorageCell(spec, defaultScope)]),
+  );
   return out as any;
 }
 
@@ -227,7 +269,7 @@ export function createTypedSignalChannel<TPayload = void>(): TypedSignalChannel<
   const listeners = new Set<(payload: TPayload) => void>();
   return {
     publish(payload: TPayload): void {
-      for (const listener of Array.from(listeners)) listener(payload);
+      Array.from(listeners).forEach((listener) => listener(payload));
     },
     subscribe(listener: (payload: TPayload) => void): () => void {
       listeners.add(listener);

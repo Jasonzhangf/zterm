@@ -297,16 +297,11 @@ function classifyRelayUrlHostFacts(rawInput: unknown): CliAccountRelayUrlValidat
     hasNoQueryOrHash: false,
     normalizedUrl: '',
   };
-  return parsed ? (() => {
-    const isHttpOrHttpsProtocol =
-      parsed.protocol === 'http:' || parsed.protocol === 'https:';
-    const hasNoQueryOrHash =
-      parsed.search.length === 0 && parsed.hash.length === 0;
-    const normalizedPath = parsed.pathname.endsWith('/')
-      ? parsed.pathname
-      : `${parsed.pathname}/`;
-    const normalized = new URL(parsed.toString());
-    normalized.pathname = normalizedPath;
+  const buildParsedUrlResult = (url: URL) => {
+    const isHttpOrHttpsProtocol = url.protocol === 'http:' || url.protocol === 'https:';
+    const hasNoQueryOrHash = url.search.length === 0 && url.hash.length === 0;
+    const normalized = new URL(url.toString());
+    normalized.pathname = url.pathname.endsWith('/') ? url.pathname : url.pathname + '/';
     return {
       hasNonEmptyString: true,
       isParseableUrl: true,
@@ -314,7 +309,8 @@ function classifyRelayUrlHostFacts(rawInput: unknown): CliAccountRelayUrlValidat
       hasNoQueryOrHash,
       normalizedUrl: normalized.toString(),
     };
-  })() : refused;
+  };
+  return parsed ? buildParsedUrlResult(parsed) : refused;
 }
 
 export const CLI_ACCOUNT_RELAY_URL_VALIDATE_CHIPS: WasmCliAccountClientChip<

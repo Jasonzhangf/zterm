@@ -176,23 +176,19 @@ export function resolveKeyboardLiftPx(
   viewportAlreadyResized?: boolean,
 ) {
 const safeReportedInset = Math.max(0, Math.round(reportedKeyboardInset || 0));
-if ((safeReportedInset <= 0 || typeof window === "undefined")) return 0;
-const resolvedLayoutViewportHeight = Math.max(
-    0,
-    Math.round(layoutViewportHeightOverride ?? resolveLayoutViewportHeight()),
-  );
-const layoutViewportHeight =
-    layoutViewportHeightOverride == null
-      ? Math.max(
-          resolvedLayoutViewportHeight,
-          Math.max(0, Math.round(window.innerHeight || 0)),
-        )
-      : resolvedLayoutViewportHeight;
-const safeCappedInset = resolveKeyboardOcclusionCssPx(
-    safeReportedInset,
-    layoutViewportHeight,
-  );
-const visualViewport = window.visualViewport;
+const canMeasure = safeReportedInset > 0 && typeof window !== "undefined";
+const resolvedLayoutViewportHeight = canMeasure
+  ? Math.max(0, Math.round(layoutViewportHeightOverride ?? resolveLayoutViewportHeight()))
+  : 0;
+const layoutViewportHeight = canMeasure
+  ? (layoutViewportHeightOverride == null
+      ? Math.max(resolvedLayoutViewportHeight, Math.max(0, Math.round(window.innerHeight || 0)))
+      : resolvedLayoutViewportHeight)
+  : 0;
+const safeCappedInset = canMeasure
+  ? resolveKeyboardOcclusionCssPx(safeReportedInset, layoutViewportHeight)
+  : 0;
+const visualViewport = safeCappedInset > 0 && typeof window !== "undefined" ? window.visualViewport : null;
 if ((!visualViewport)) return safeCappedInset;
 const visualViewportHeight = Math.max(0, Math.round(visualViewport.height || 0));
 const visualViewportOffsetTop = Math.max(0, Math.round(visualViewport.offsetTop || 0));

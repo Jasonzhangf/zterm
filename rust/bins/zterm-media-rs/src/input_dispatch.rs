@@ -910,16 +910,14 @@ async fn dispatch_input(
                         if let Some(key) = focused_key {
                             crate::encoder_pool::reconcile_shared_encoder(key, state).await;
                         }
-                        if hit_differs {
-                            if let Some((hp, hw)) = hit {
-                                let focused = tokio::task::spawn_blocking(move || {
-                                    zterm_input::focus_specific_window(hp, hw)
-                                })
-                                .await
-                                .unwrap_or(false);
-                                if focused {
-                                    tokio::time::sleep(Duration::from_millis(15)).await;
-                                }
+                        if let Some((hp, hw)) = hit.filter(|_| hit_differs) {
+                            let focused = tokio::task::spawn_blocking(move || {
+                                zterm_input::focus_specific_window(hp, hw)
+                            })
+                            .await
+                            .unwrap_or(false);
+                            if focused {
+                                tokio::time::sleep(Duration::from_millis(15)).await;
                             }
                         }
                     }

@@ -12,6 +12,7 @@ mod encoder_pool;
 mod encoder_pool_policy;
 mod encoder_recovery_policy;
 mod host_audio_hub;
+mod host_audio_hub_policy;
 mod host_privacy_audio;
 mod host_stream_control;
 mod host_stream_control_policy;

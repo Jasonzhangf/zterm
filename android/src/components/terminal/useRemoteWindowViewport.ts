@@ -62,15 +62,28 @@ function resolveTapAnchoredLiftPanY(
   overlapPx: number,
   effectiveLiftAllowancePx: number,
 ): number {
-  if (clampedTapNormY === null) {
-    return overlapPx > 0 ? -Math.min(overlapPx, effectiveLiftAllowancePx) : 0;
-  }
-  const tapY = baseRect.top + clampedTapNormY * baseRect.height;
+  const tapY = baseRect.top + (clampedTapNormY ?? 1) * baseRect.height;
   const targetMaxY = Math.max(36, visibleBottomPx - 44);
   const neededLift = tapY > targetMaxY ? Math.min(overlapPx, Math.round(tapY - targetMaxY)) : 0;
   const topSafeCap = Math.max(0, Math.round(tapY - 24));
   const safeLift = Math.min(neededLift, topSafeCap);
-  return safeLift > 0 ? -Math.min(safeLift, effectiveLiftAllowancePx) : 0;
+  return clampedTapNormY === null
+    ? (overlapPx > 0 ? -Math.min(overlapPx, effectiveLiftAllowancePx) : 0)
+    : (safeLift > 0 ? -Math.min(safeLift, effectiveLiftAllowancePx) : 0);
+}
+
+function selectTallestPreImeSurface(
+  history: Array<{ width: number; height: number; atMs: number }>,
+  now: number,
+  refWidth: number,
+): SurfaceSize | null {
+  const tallest = history
+    .filter((entry) => now - entry.atMs <= 800 && (refWidth <= 0 || Math.abs(entry.width - refWidth) <= 4))
+    .reduce<{ width: number; height: number; atMs: number } | null>(
+      (best, entry) => (!best || entry.height > best.height ? entry : best),
+      null,
+    );
+  return tallest ? { width: tallest.width, height: tallest.height } : null;
 }
 
 function decideViewportAutoPanReset(input: {
@@ -140,20 +153,14 @@ export function useRemoteWindowViewport({
     pruned.push({ width: size.width, height: size.height, atMs: now });
     preImeSurfaceHistoryRef.current = pruned.slice(-16);
   };
-  if (imeLiftActive && !prevImeLiftActiveRef.current) {
-    const now = Date.now();
-    const refWidth = surfaceSize?.width ?? lockedBaseSurfaceSizeRef.current?.width ?? 0;
-    const candidates = preImeSurfaceHistoryRef.current.filter(
-      (entry) => now - entry.atMs <= 800 && (refWidth <= 0 || Math.abs(entry.width - refWidth) <= 4),
-    );
-    const tallest = candidates.reduce<{ width: number; height: number; atMs: number } | null>(
-      (best, entry) => (!best || entry.height > best.height ? entry : best),
-      null,
-    );
-    if (tallest) {
-      lockedBaseSurfaceSizeRef.current = { width: tallest.width, height: tallest.height };
-    }
-  }
+  const restoredPreImeSurface = imeLiftActive && !prevImeLiftActiveRef.current
+    ? selectTallestPreImeSurface(
+        preImeSurfaceHistoryRef.current,
+        Date.now(),
+        surfaceSize?.width ?? lockedBaseSurfaceSizeRef.current?.width ?? 0,
+      )
+    : null;
+  lockedBaseSurfaceSizeRef.current = restoredPreImeSurface ?? lockedBaseSurfaceSizeRef.current;
   prevImeLiftActiveRef.current = imeLiftActive;
   if ((!imeLiftActive && !pipActive && surfaceSize)) {
     recordPreImeSurface(surfaceSize);

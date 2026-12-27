@@ -3569,6 +3569,7 @@ if ((!open)) return null;
             outline: 'none',
             background: 'var(--shell-panelBg)',
             cursor: snapshot.cursorMode === 'remote-only' ? 'none' : 'default',
+            touchAction: 'none',
             ...(isActual1to1 ? { display: 'flex', alignItems: 'center', justifyContent: 'center' } : {}),
           }}
           {...surfaceHandlers}
