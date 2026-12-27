@@ -18,7 +18,8 @@ import {
   type WheelEvent as ReactWheelEvent,
 } from 'react';
 import {
-    readRemoteWindowGameMode,
+  isAndroidRemoteTarget,
+  readRemoteWindowGameMode,
   resolveRemoteWindowDisplaySourceSize,
   resolveRemoteWindowNormalizedPoint,
   resolveRemoteWindowSourceRect,
@@ -46,6 +47,36 @@ function isCurrentInputOwner(owner: InputOwner): boolean {
 
 const BARE_MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
 const IME_VERIFICATION_ECHO_MS = 1500;
+const TOUCH_SCROLL_SLOP_PX = 8;
+const TOUCH_LONG_PRESS_MS = 500;
+
+type ActiveTouchGesture =
+  | {
+      mode: 'pending';
+      pointerId: number;
+      startClientX: number;
+      startClientY: number;
+      lastClientX: number;
+      lastClientY: number;
+      startPoint: InputPoint;
+      timer: number | null;
+      owner: InputOwner;
+    }
+  | {
+      mode: 'scroll';
+      pointerId: number;
+      gestureId: string;
+      lastClientX: number;
+      lastClientY: number;
+      lastPoint: InputPoint;
+      owner: InputOwner;
+    }
+  | {
+      mode: 'drag';
+      pointerId: number;
+      lastPoint: InputPoint;
+      owner: InputOwner;
+    };
 
 function emitMacInputDiag(entry: {
   src: string;
@@ -154,6 +185,7 @@ export function useMacRemoteWindowInputHandlers({
     point: InputPoint;
     owner: InputOwner;
   } | null>(null);
+  const activeTouchGestureRef = useRef<ActiveTouchGesture | null>(null);
   const wheelGestureRef = useRef<{ id: string; timer: number; point: InputPoint; owner: InputOwner } | null>(null);
   const targetId = activeTarget?.streamTargetId;
 
@@ -185,6 +217,58 @@ stale.owner.client.sendInput({
     }, 'reliable');
 }, []);
 
+  const settleTouchGesture = useCallback((mode: 'cancel' | 'up', pointOverride?: InputPoint) => {
+    const touch = activeTouchGestureRef.current;
+    if (!touch) return;
+    activeTouchGestureRef.current = null;
+    if (touch.mode === 'pending' && touch.timer !== null) {
+      window.clearTimeout(touch.timer);
+      touch.timer = null;
+    }
+    if (!isCurrentInputOwner(touch.owner)) return;
+    if (touch.mode === 'pending') {
+      if (mode === 'up') {
+        const pt = pointOverride ?? touch.startPoint;
+        touch.owner.client.sendInput({
+          kind: 'click',
+          pointerId: touch.pointerId || 1,
+          button: 'left',
+          clickCount: 1,
+          moveCursor: false,
+          ...pt,
+        }, 'reliable');
+      }
+      return;
+    }
+    if (touch.mode === 'scroll') {
+      const pt = pointOverride ?? touch.lastPoint;
+      touch.owner.client.sendInput({
+        kind: 'scroll',
+        phase: 'end',
+        gestureId: touch.gestureId,
+        unit: 'pixel',
+        deltaX: 0,
+        deltaY: 0,
+        moveCursor: false,
+        ...pt,
+      }, 'continuous');
+      return;
+    }
+    const pt = pointOverride ?? touch.lastPoint;
+    touch.owner.client.sendInput({
+      kind: 'pointer',
+      phase: 'up',
+      pointerId: touch.pointerId || 1,
+      button: 'left',
+      buttons: 0,
+      shiftKey: false,
+      altKey: false,
+      ctrlKey: false,
+      metaKey: false,
+      ...pt,
+    }, 'reliable');
+  }, []);
+
   const finishWheelGesture = useCallback(() => {
 const wheel = wheelGestureRef.current;
 if ((!wheel)) return;
@@ -206,6 +290,7 @@ wheel.owner.client.sendInput({
   // Settle the old binding before the stage's passive transport cleanup swaps clients.
   useLayoutEffect(() => () => {
       forceReleaseStalePointer();
+      settleTouchGesture('cancel');
       finishWheelGesture();
             if ((echoClearTimerRef.current !== null)) {
       window.clearTimeout(echoClearTimerRef.current!);
@@ -216,7 +301,7 @@ wheel.owner.client.sendInput({
       lastCompositionCommitRef.current = { text: '', at: 0 };
       sentKeyDownCodesRef.current.clear();
       lastPointerMoveSentRef.current = -Infinity;
-    }, [disabled, finishWheelGesture, forceReleaseStalePointer, phase, streamId, targetId, transport]);
+    }, [disabled, finishWheelGesture, forceReleaseStalePointer, phase, settleTouchGesture, streamId, targetId, transport]);
 
   const isHardwareKeycode = keyboardMode === 'hardware' || readRemoteWindowGameMode();
   const focusImeInput = useCallback(() => {
@@ -271,6 +356,7 @@ clientRef.current?.sendInput({
 
   const releaseAllRemoteModifiers = useCallback(() => {
     forceReleaseStalePointer();
+    settleTouchGesture('cancel');
     finishWheelGesture();
         if ((echoClearTimerRef.current !== null)) {
     window.clearTimeout(echoClearTimerRef.current!);
@@ -295,7 +381,7 @@ clientRef.current?.sendInput({
       altKey: false,
       shiftKey: false,
     }, 'reliable');
-  }, [active, clientRef, disabled, finishWheelGesture, forceReleaseStalePointer, imeInputRef, sendImeText]);
+  }, [active, clientRef, disabled, finishWheelGesture, forceReleaseStalePointer, imeInputRef, sendImeText, settleTouchGesture]);
 
   useEffect(() => {
         if ((!active)) releaseAllRemoteModifiers();
@@ -377,7 +463,14 @@ if ((!surface || !activeTarget)) return null;
 })(), [activeTarget, centeredVideo, disabled, displayMode, surfaceRef, videoRef]);
 
   const releaseRemotePointer = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-const pointer = activeRemotePointerRef.current;
+    const touch = activeTouchGestureRef.current;
+    if (touch && touch.pointerId === event.pointerId) {
+      const pt = event.type === 'pointerup' ? mapPointerPoint(event.clientX, event.clientY) ?? undefined : undefined;
+      settleTouchGesture(event.type === 'pointerup' ? 'up' : 'cancel', pt);
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      return;
+    }
+    const pointer = activeRemotePointerRef.current;
 if ((!pointer || pointer.pointerId !== event.pointerId)) return;
 activeRemotePointerRef.current = null;
 if ((isCurrentInputOwner(pointer.owner))) pointer.owner.client.sendInput({
@@ -393,7 +486,7 @@ if ((isCurrentInputOwner(pointer.owner))) pointer.owner.client.sendInput({
     ...(event.type === 'pointerup' ? mapPointerPoint(event.clientX, event.clientY) ?? pointer.point : pointer.point),
   }, 'reliable');
 if ((event.currentTarget.hasPointerCapture?.(event.pointerId))) event.currentTarget.releasePointerCapture(event.pointerId);
-}, [mapPointerPoint]);
+}, [mapPointerPoint, settleTouchGesture]);
 
   const handleSurfaceFocus = useCallback((e: ReactFocusEvent<HTMLDivElement>) => {
     onStageFocusedChange(true);
@@ -420,7 +513,56 @@ focusImeInput();
 const owner = getInputOwner();
 if ((!owner)) return;
 {
-    if ((activeRemotePointerRef.current)) {
+  const isTouchScrollTarget = e.pointerType === 'touch' && !isAndroidRemoteTarget(activeTarget);
+  if (isTouchScrollTarget) {
+    if (activeTouchGestureRef.current) settleTouchGesture('cancel');
+    isComposingRef.current = false;
+    const pt = mapPointerPoint(e.clientX, e.clientY);
+    if (!pt) return;
+    const pointerId = e.pointerId || 1;
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    const pending: ActiveTouchGesture = {
+      mode: 'pending',
+      pointerId: e.pointerId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      lastClientX: e.clientX,
+      lastClientY: e.clientY,
+      startPoint: pt,
+      timer: null,
+      owner,
+    };
+    pending.timer = window.setTimeout(() => {
+      const current = activeTouchGestureRef.current;
+      if (!current || current.mode !== 'pending' || current.pointerId !== pending.pointerId) return;
+      current.timer = null;
+      if (!isCurrentInputOwner(current.owner)) {
+        activeTouchGestureRef.current = null;
+        return;
+      }
+      activeTouchGestureRef.current = {
+        mode: 'drag',
+        pointerId: current.pointerId,
+        lastPoint: current.startPoint,
+        owner: current.owner,
+      };
+      current.owner.client.sendInput({
+        kind: 'pointer',
+        phase: 'down',
+        pointerId,
+        button: 'left',
+        buttons: 1,
+        shiftKey: false,
+        altKey: false,
+        ctrlKey: false,
+        metaKey: false,
+        ...current.startPoint,
+      }, 'reliable');
+    }, TOUCH_LONG_PRESS_MS);
+    activeTouchGestureRef.current = pending;
+    return;
+  }
+  if ((activeRemotePointerRef.current)) {
   // Never lock out future clicks if a prior pointerup was missed (e.g. off-window drag or blur).
   forceReleaseStalePointer();
   }
@@ -446,12 +588,92 @@ if ((!owner)) return;
         }, 'reliable');
   }
 }
-}, [forceReleaseStalePointer, getInputOwner, imeInputRef, mapPointerPoint]);
+}, [activeTarget, forceReleaseStalePointer, getInputOwner, imeInputRef, mapPointerPoint, settleTouchGesture]);
 
   const handlePointerMove = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
 const owner = getInputOwner();
 if ((!owner)) return;
 {
+  const touch = activeTouchGestureRef.current;
+  if (touch && touch.pointerId === e.pointerId) {
+    if (!isCurrentInputOwner(touch.owner)) {
+      settleTouchGesture('cancel');
+      return;
+    }
+    if (touch.mode === 'pending') {
+      const totalDist = Math.hypot(e.clientX - touch.startClientX, e.clientY - touch.startClientY);
+      if (totalDist < TOUCH_SCROLL_SLOP_PX) return;
+      if (touch.timer !== null) {
+        window.clearTimeout(touch.timer);
+        touch.timer = null;
+      }
+      const pt = mapPointerPoint(e.clientX, e.clientY) ?? touch.startPoint;
+      const deltaX = -(e.clientX - touch.lastClientX);
+      const deltaY = -(e.clientY - touch.lastClientY);
+      const gestureId = `mac-touch-scroll-${e.pointerId}-${Date.now()}`;
+      activeTouchGestureRef.current = {
+        mode: 'scroll',
+        pointerId: e.pointerId,
+        gestureId,
+        lastClientX: e.clientX,
+        lastClientY: e.clientY,
+        lastPoint: pt,
+        owner: touch.owner,
+      };
+      if (deltaX !== 0 || deltaY !== 0) {
+        touch.owner.client.sendInput({
+          kind: 'scroll',
+          phase: 'start',
+          gestureId,
+          unit: 'pixel',
+          deltaX,
+          deltaY,
+          moveCursor: false,
+          ...pt,
+        }, 'continuous');
+      }
+      return;
+    }
+    if (touch.mode === 'scroll') {
+      const deltaX = -(e.clientX - touch.lastClientX);
+      const deltaY = -(e.clientY - touch.lastClientY);
+      if (deltaX === 0 && deltaY === 0) return;
+      const pt = mapPointerPoint(e.clientX, e.clientY) ?? touch.lastPoint;
+      touch.lastClientX = e.clientX;
+      touch.lastClientY = e.clientY;
+      touch.lastPoint = pt;
+      touch.owner.client.sendInput({
+        kind: 'scroll',
+        phase: 'update',
+        gestureId: touch.gestureId,
+        unit: 'pixel',
+        deltaX,
+        deltaY,
+        moveCursor: false,
+        ...pt,
+      }, 'continuous');
+      return;
+    }
+    const now = performance.now();
+    if (now - lastPointerMoveSentRef.current < 16) return;
+    const pt = mapPointerPoint(e.clientX, e.clientY);
+    if (!pt) return;
+    touch.lastPoint = pt;
+    lastPointerMoveSentRef.current = now;
+    touch.owner.client.sendInput({
+      kind: 'pointer',
+      phase: 'move',
+      pointerId: e.pointerId || 1,
+      button: 'left',
+      buttons: 1,
+      shiftKey: e.shiftKey,
+      altKey: e.altKey,
+      ctrlKey: e.ctrlKey,
+      metaKey: e.metaKey,
+      ...pt,
+    }, 'continuous');
+    return;
+  }
   const active = activeRemotePointerRef.current;
     if ((e.buttons && (active?.pointerId !== e.pointerId || !isCurrentInputOwner(active.owner)))) return;
   {
@@ -480,7 +702,7 @@ if ((!owner)) return;
     }
   }
 }
-}, [getInputOwner, mapPointerPoint]);
+}, [getInputOwner, mapPointerPoint, settleTouchGesture]);
 
   const handleContextMenu = useCallback((e: ReactMouseEvent<HTMLDivElement>) => {
 const targetEl = e.target as HTMLElement | null;

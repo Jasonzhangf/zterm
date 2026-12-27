@@ -96,6 +96,21 @@ pub enum WindowsMouseStep {
     Button(u32),
 }
 
+pub fn compute_windows_wheel_delta(unit: &str, delta: f64, invert: bool) -> i32 {
+    if !delta.is_finite() || delta.abs() <= 0.01 {
+        return 0;
+    }
+    // Win32 WHEEL_DELTA is 120 per notch (~3 lines or ~40px, matching Linux xdotool).
+    let scale = if unit == "line" { 40.0 } else { 3.0 };
+    let signed = if invert { -delta } else { delta } * scale;
+    let rounded = if signed > 0.0 {
+        signed.round().max(1.0)
+    } else {
+        signed.round().min(-1.0)
+    };
+    (rounded as i32).clamp(-1200, 1200)
+}
+
 pub fn build_windows_mouse_sequence(
     phase: &str,
     button: &str,
@@ -298,6 +313,21 @@ mod tests {
         assert!(is_win32_editable_surface("Chrome_WidgetWin_1", true, true));
         assert!(!is_win32_editable_surface("Chrome_WidgetWin_1", false, true));
         assert!(!is_win32_editable_surface("Edit", true, false));
+    }
+
+    #[test]
+    fn windows_wheel_delta_scales_pixels_lines_and_preserves_small_scrolls() {
+        assert_eq!(compute_windows_wheel_delta("pixel", 10.0, true), -30);
+        assert_eq!(compute_windows_wheel_delta("pixel", -10.0, true), 30);
+        assert_eq!(compute_windows_wheel_delta("pixel", 10.0, false), 30);
+        assert_eq!(compute_windows_wheel_delta("pixel", 0.2, true), -1);
+        assert_eq!(compute_windows_wheel_delta("pixel", -0.2, true), 1);
+        assert_eq!(compute_windows_wheel_delta("line", 3.0, true), -120);
+        assert_eq!(compute_windows_wheel_delta("pixel", 10_000.0, true), -1200);
+        assert_eq!(compute_windows_wheel_delta("pixel", -10_000.0, true), 1200);
+        assert_eq!(compute_windows_wheel_delta("pixel", 0.0, true), 0);
+        assert_eq!(compute_windows_wheel_delta("pixel", f64::NAN, true), 0);
+        assert_eq!(compute_windows_wheel_delta("pixel", 0.005, true), 0);
     }
 
     #[test]
