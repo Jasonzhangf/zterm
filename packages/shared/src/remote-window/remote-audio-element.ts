@@ -3,6 +3,20 @@
  * to a dedicated `<audio>` element so `<video>` can remain `muted` and playback
  * stays inside the browser/WebView native C++ NetEq jitter buffer.
  */
+function detachAudioElement(audioEl: HTMLAudioElement): void {
+  audioEl.muted = true;
+  try {
+    audioEl.pause?.();
+  } catch {
+    // ignore detached media element errors
+  }
+  try {
+    audioEl.srcObject = null;
+  } catch {
+    // ignore detached media element errors
+  }
+}
+
 export function bindRemoteAudioElement(
   audioEl: HTMLAudioElement | null | undefined,
   audioTrack: MediaStreamTrack | null | undefined,
@@ -11,13 +25,10 @@ export function bindRemoteAudioElement(
   if (!audioEl) {
     return () => {};
   }
-  if (!audioTrack) {
-    audioEl.muted = true;
-    try {
-      audioEl.srcObject = null;
-    } catch {
-      // ignore detached media element errors
-    }
+  // Never attach a muted MediaStream to <audio> when audio is disabled; HarmonyOS
+  // ArkWeb otherwise activates a system AVSession lock-screen media player card.
+  if (!audioTrack || !enabled) {
+    detachAudioElement(audioEl);
     return () => {};
   }
   const currentStream = audioEl.srcObject as MediaStream | null;
@@ -29,16 +40,11 @@ export function bindRemoteAudioElement(
   if (!hasSameTrack && typeof MediaStream !== 'undefined') {
     audioEl.srcObject = new MediaStream([audioTrack]);
   }
-  audioEl.muted = !enabled;
-  if (enabled && typeof audioEl.play === 'function') {
+  audioEl.muted = false;
+  if (typeof audioEl.play === 'function') {
     void audioEl.play()?.catch?.(() => {});
   }
   return () => {
-    audioEl.muted = true;
-    try {
-      audioEl.srcObject = null;
-    } catch {
-      // ignore detached media element errors
-    }
+    detachAudioElement(audioEl);
   };
 }

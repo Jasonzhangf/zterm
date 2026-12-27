@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RemoteWindowStreamTargetManifest } from '../lib/types';
 import {
+  computeAdaptiveVirtualDisplaySize,
   computePhoneVirtualDisplaySize,
   measureStreamContainerViewport,
   resolveWorkspaceStreamTarget,
@@ -264,4 +265,24 @@ it('resolves saved desktop display references to a live Windows desktop target',
   };
   expect(resolveWorkspaceStreamTarget([winDesktop], 'app-window:0:display:1', 'stream')).toBe(winDesktop);
   expect(resolveWorkspaceStreamTarget([winDesktop], 'display:1', 'stream')).toBe(winDesktop);
+});
+
+it('scales adaptive virtual display max long edge across phone, tablet, and HarmonyOS 2-in-1 desktop', () => {
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = { devicePixelRatio: 2 };
+  try {
+    const phone = computeAdaptiveVirtualDisplaySize(412, 915, 'phone');
+    const tablet = computeAdaptiveVirtualDisplaySize(900, 1200, 'tablet');
+    const desktop = computeAdaptiveVirtualDisplaySize(1440, 900, '2in1');
+    expect(Math.max(phone.width, phone.height)).toBeLessThanOrEqual(1280);
+    expect(Math.max(tablet.width, tablet.height)).toBeGreaterThan(1280);
+    expect(Math.max(tablet.width, tablet.height)).toBeLessThanOrEqual(1920);
+    expect(Math.max(desktop.width, desktop.height)).toBeGreaterThan(1920);
+    expect(Math.max(desktop.width, desktop.height)).toBeLessThanOrEqual(2560);
+    expect(desktop.width).toBeGreaterThan(desktop.height);
+    expect(desktop.width % 2).toBe(0);
+    expect(desktop.height % 2).toBe(0);
+  } finally {
+    (globalThis as { window?: unknown }).window = prevWindow;
+  }
 });

@@ -17,8 +17,9 @@ import { resolveWorkspaceHostByConnectionRef } from '../lib/workspace-persistenc
 import { resolveCanonicalMachineGroupKey } from '../lib/workspace-composition';
 import { subscribeNativeForegroundResume, subscribeNativeNetworkChange } from '../lib/native-lifecycle-channel';
 import type { TerminalPageProps } from './terminal-page-types';
+import { readHarmonyDeviceProfile, subscribeHarmonyDeviceProfile } from '../lib/harmony-continuation';
 import {
-  computePhoneVirtualDisplaySize,
+  computeAdaptiveVirtualDisplaySize,
   isWorkspaceVirtualDisplayTarget,
   measureStreamContainerViewport,
   resolveWorkspaceStreamTarget,
@@ -27,31 +28,34 @@ import {
   type WorkspaceStreamTargetKind,
 } from './workspace-stream-target';
 
-function adaptPhoneBrowserTargetIfNeeded(
+function adaptVirtualDisplayTargetIfNeeded(
   targets: readonly RemoteWindowStreamTargetManifest[],
   resolvedTarget: RemoteWindowStreamTargetManifest | null,
   kind: WorkspaceStreamTargetKind,
   grouped: boolean,
 ): RemoteWindowStreamTargetManifest | null {
 const isAutoBrowser = resolvedTarget?.videoTarget.windowId === 'browser:auto';
-const isVirtualBrowser = Boolean(resolvedTarget && isWorkspaceVirtualDisplayTarget(resolvedTarget));
-if ((!resolvedTarget
-    || grouped
-    || kind !== 'host-browser'
-    || (!isAutoBrowser && !isVirtualBrowser)
-    || typeof window === 'undefined')) return resolvedTarget;
+const isVirtualDisplay = Boolean(resolvedTarget && isWorkspaceVirtualDisplayTarget(resolvedTarget));
+const shouldAdaptVirtual = Boolean(
+  resolvedTarget
+  && !grouped
+  && typeof window !== 'undefined'
+  && ((kind === 'host-browser' && (isAutoBrowser || isVirtualDisplay)) || (kind === 'stream' && isVirtualDisplay)),
+);
+if (!shouldAdaptVirtual) return resolvedTarget;
 {
   const virtualTemplates = targets.filter(isWorkspaceVirtualDisplayTarget);
-    if ((virtualTemplates.length !== 1)) return resolvedTarget;
+  if ((virtualTemplates.length !== 1)) return resolvedTarget;
   {
+    const profile = readHarmonyDeviceProfile();
     const container = measureStreamContainerViewport();
-    const nextSize = computePhoneVirtualDisplaySize(container.width, container.height);
-    return (isVirtualBrowser
-        && resolvedTarget.videoTarget.windowBoundsTopLeftPx?.width === nextSize.width
-        && resolvedTarget.videoTarget.windowBoundsTopLeftPx?.height === nextSize.height) ? (resolvedTarget) : (resolveWorkspaceVirtualDisplaySize(
+    const nextSize = computeAdaptiveVirtualDisplaySize(container.width, container.height, profile.deviceType);
+    return (isVirtualDisplay
+        && resolvedTarget!.videoTarget.windowBoundsTopLeftPx?.width === nextSize.width
+        && resolvedTarget!.videoTarget.windowBoundsTopLeftPx?.height === nextSize.height) ? (resolvedTarget) : (resolveWorkspaceVirtualDisplaySize(
         virtualTemplates[0]!,
         nextSize,
-        resolvedTarget.adaptedAppTarget ?? (isAutoBrowser ? resolvedTarget : null),
+        resolvedTarget!.adaptedAppTarget ?? (isAutoBrowser ? resolvedTarget : null),
       ) ?? resolvedTarget);
   }
 }
@@ -232,7 +236,7 @@ catalogTargetsRef.current = targets;
 const selection = grouped ? resolveGroup(targets, members, slots, kinds, bindings) : undefined;
 const baseTarget = selection ? selection.windows[selection.refs.indexOf(primary)] ?? selection.windows[0]
         : resolveWorkspaceStreamTarget(targets, primary, kinds[0], bindings[0]);
-const target = adaptPhoneBrowserTargetIfNeeded(targets, baseTarget, kinds[0], grouped);
+const target = adaptVirtualDisplayTargetIfNeeded(targets, baseTarget, kinds[0], grouped);
 if ((!target)) throw new Error('当前主机没有可用的应用窗口，请打开应用后重试');
 setGroup(selection);
 setLaunch({ nonce: Date.now(), sessionId: connectedId, target });
@@ -247,6 +251,29 @@ const focus = currentMember?.streamTargetId ?? savedFocus;
 const focused = singleWindow ? currentMember : undefined;
 const savedRef = (id: string) => group ? group.refs[group.windows.findIndex(item => item.streamTargetId === id)] : primary;
 const [notice, setNotice] = useState('');
+useEffect(() => {
+  const canAdapt = !grouped && !workspaceCandidate && Boolean(launch) && Boolean(connectedId) && Boolean(launch && isWorkspaceVirtualDisplayTarget(launch.target));
+  let timer: number | null = null;
+  const applyResize = () => {
+    timer = null;
+    const targets = catalogTargetsRef.current;
+    const next = mounted.current && targets.length > 0 && launch
+      ? adaptVirtualDisplayTargetIfNeeded(targets, launch.target, kinds[0], false)
+      : null;
+    void (next && launch && connectedId && next.streamTargetId !== launch.target.streamTargetId
+      && setLaunch({ nonce: Date.now(), sessionId: connectedId, target: next }));
+  };
+  const unsub = canAdapt
+    ? subscribeHarmonyDeviceProfile(() => {
+      void (timer !== null && window.clearTimeout(timer));
+      timer = window.setTimeout(applyResize, 200);
+    })
+    : () => {};
+  return () => {
+    unsub();
+    void (timer !== null && window.clearTimeout(timer));
+  };
+}, [connectedId, grouped, kinds, launch, workspaceCandidate]);
 useEffect(() => (!launch || workspaceCandidate) ? undefined : (() => {
 const changes = members.flatMap((id, i) => {
 const target = group ? group.windows[group.refs.indexOf(id)] : launch.target;
@@ -372,7 +399,7 @@ const applyEscalatedTargets = (sessionId: string, targets: RemoteWindowStreamTar
   const selection = grouped ? resolveGroup(targets, members, slots, kinds, bindings) : undefined;
   const baseTarget = selection ? selection.windows[selection.refs.indexOf(primary)] ?? selection.windows[0]
     : resolveWorkspaceStreamTarget(targets, primary, kinds[0], bindings[0]);
-  const target = adaptPhoneBrowserTargetIfNeeded(targets, baseTarget, kinds[0], grouped);
+  const target = adaptVirtualDisplayTargetIfNeeded(targets, baseTarget, kinds[0], grouped);
   return target
     ? (setGroup(selection), setLaunch({ nonce: Date.now(), sessionId, target }))
     : triggerControlRecover(true);
@@ -482,7 +509,7 @@ if ((message || !intent || !renderRemoteWindow || !onRequestRemoteWindowStreamSt
             ?? (kind === 'host-browser' && selected.adaptedAppTarget
               ? resolveWorkspaceStreamTarget(targets, selected.adaptedAppTarget.streamTargetId, kind, saved)
               : null);
-    return adaptPhoneBrowserTargetIfNeeded(targets, base, kind, grouped);
+    return adaptVirtualDisplayTargetIfNeeded(targets, base, kind, grouped);
   }
   },
       hostId: host?.daemonHostId || content.connectionRef,

@@ -317,7 +317,7 @@ return ((streamStarted && receiverAttached) || frozenFrameAvailable || reconnect
         <audio
           ref={audioElementRef}
           data-testid="android-remote-audio-element"
-          autoPlay
+          autoPlay={audioEnabled}
           muted={!audioEnabled}
           playsInline
           style={{ display: 'none' }}
