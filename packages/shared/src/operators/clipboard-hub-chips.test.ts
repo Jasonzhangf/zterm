@@ -17,6 +17,17 @@ import {
 } from './clipboard-hub-chips';
 
 describe('clipboard hub and quick phrases chips', () => {
+  it('matches legacy UTF-16 markers and publishes a change in only the low surrogate', () => {
+    // Captured from df371fe61, before the code-point iteration regression.
+    const legacyGrin = 'text:2:e5e45a0a241b88d8';
+    const grin = computeClipboardContentHash('text', '😀');
+    const beam = computeClipboardContentHash('text', '😁');
+    expect(grin).toBe(legacyGrin);
+    expect(beam).toBe('text:2:e5e45b0a241b8a8b');
+    expect(decideClipboardIdempotentSync({ contentHash: grin, lastAppliedFromHubHash: legacyGrin })).toBe('ignore-hub-echo');
+    expect(decideClipboardIdempotentSync({ contentHash: beam, lastSyncedHash: grin })).toBe('publish-to-hub');
+  });
+
   const textOld: ClipboardHistoryItem = {
     entryId: 'e1',
     kind: 'text',

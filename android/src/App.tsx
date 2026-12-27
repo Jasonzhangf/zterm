@@ -1108,16 +1108,20 @@ if ((!origin || origin.workspaceId !== activePage.id || editor?.pane !== origin.
           autoApply: Boolean(origin.autoApplySingle || options?.launchAsFloating) });
     if (options?.openInFloatingWindow) {
       const next = reduceBusinessFloatingWindowMode({ mode: 'closed', lastOpenMode: 'window' }, 'detach');
+      const targetKey = `${activePage.id}::${editor.pane}`;
+      const canonicalHostId = resolveCanonicalMachineGroupKey(host.id, homeSavedConnections);
       setFloatingMeasuredAspect(resolveAndroidStageAspectRatio(target));
       setFloatingEntity({
         mode: next.mode,
         lastOpenMode: next.lastOpenMode,
-        targetKey: `${activePage.id}::${editor.pane}`,
-        targetIdentity: {
-          kind: selection.kind,
-          hostId: host.id,
-          targetId: target.streamTargetId,
-          title: target.videoTarget.title || host.name } });
+        targetKey,
+        targetIdentity: extractFloatingTargetIdentity({
+          key: targetKey,
+          hostId: canonicalHostId,
+          title: formatCompactWorkspaceTabLabel(selection, selection.ownerName || selection.title || target.videoTarget.title || host.name),
+          content: selection,
+        }),
+      });
     }
     workspacePickerOriginRef.current = null;
   }
@@ -1382,16 +1386,28 @@ workspacePickerOriginRef.current = null;
       const sourceAspect = content && content.kind !== 'tui'
         ? (content.kind === 'host-browser' ? 1.25 : 16 / 10)
         : 1.33;
+      const hostId = content && content.kind !== 'tui'
+        ? resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections)
+        : session?.daemonHostId?.trim()
+          ? `daemon:${session.daemonHostId.trim()}`
+          : session?.hostId?.trim()
+            ? resolveCanonicalMachineGroupKey(session.hostId, homeSavedConnections)
+            : content?.connectionRef
+              ? resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections)
+              : session?.bridgeHost?.trim() && session.bridgePort
+                ? `endpoint:${session.bridgeHost.trim()}:${session.bridgePort}`
+                : undefined;
       return (!content && !session) ? [] : [{
         key: `${page.id}::${pane.id}`,
         workspaceId: page.id,
         paneId: pane.id,
+        hostId,
         title,
         content: content ?? null,
         session,
         sourceAspect }];
     }));
-  }, [activePage.id, book.pages, terminalSessions]);
+  }, [activePage.id, book.pages, homeSavedConnections, terminalSessions]);
 
   const activeFloatingCandidate = useMemo(
     () => (floatingEntity.mode !== 'closed' && (floatingEntity.targetKey || floatingEntity.targetIdentity))
@@ -1403,7 +1419,11 @@ workspacePickerOriginRef.current = null;
   useEffect(() => {
         if ((floatingEntity.mode !== 'closed' && activeFloatingCandidate)) {
     const nextIdentity = extractFloatingTargetIdentity(activeFloatingCandidate);
-    const needsReanchor = floatingEntity.targetKey !== activeFloatingCandidate.key || !floatingEntity.targetIdentity;
+    const needsReanchor = floatingEntity.targetKey !== activeFloatingCandidate.key
+      || !floatingEntity.targetIdentity
+      || (!floatingEntity.targetIdentity.hostId && Boolean(nextIdentity.hostId))
+      || (!floatingEntity.targetIdentity.targetId && Boolean(nextIdentity.targetId))
+      || (!floatingEntity.targetIdentity.ownerName && Boolean(nextIdentity.ownerName));
         if ((needsReanchor)) setFloatingEntity((prev) => ({
       ...prev,
       targetKey: activeFloatingCandidate.key,

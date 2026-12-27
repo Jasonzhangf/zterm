@@ -36,6 +36,11 @@ export const MIB_BYTES = 1024 * 1024;
 export const KIB_BYTES = 1024;
 export const MULTIPATH_CHUNK_SIZE_BYTES = 16 * KIB_BYTES;
 export const MULTIPATH_MAX_IN_FLIGHT_CHUNKS = 16;
+// HTTP v2 defaults for daemons that predate the optional init limit fields.
+export const MULTIPATH_UPLOAD_LIMITS = Object.freeze({
+  maxTotalChunks: 65_536,
+  maxTotalBytes: 8 * 1024 * MIB_BYTES,
+});
 
 export const MULTIPATH_PATH_RANK_TABLE: readonly MultiPathRankRule[] = Object.freeze([
   { kind: 'lan', tierRank: 1, defaultGoodputMbps: 200 },

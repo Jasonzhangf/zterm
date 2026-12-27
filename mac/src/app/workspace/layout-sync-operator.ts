@@ -152,6 +152,7 @@ export function macLayoutProfileToSyncedDraft(
     const appTabActivePane = appTab.workspace.panes.find((pane) => pane.id === appTab.workspace.activePaneId)
       ?? appTab.workspace.panes[0];
     const windowItemIds: string[] = [];
+    const paneToItemId = new Map<string, string>();
     let windowActiveItemId: string | undefined;
     appTab.workspace.panes.forEach((pane) => {
       pane.tabs
@@ -173,6 +174,7 @@ export function macLayoutProfileToSyncedDraft(
                 });
             items.push({ id, host: hostRef, target: resolvedTarget });
             windowItemIds.push(id);
+            paneToItemId.set(pane.id, id);
             const isPaneActive = pane.id === appTabActivePane?.id && tab.id === appTabActivePane?.activeTabId;
             windowActiveItemId = isPaneActive ? id : windowActiveItemId;
             primaryItemId = appTab.id === activeAppTabId && isPaneActive ? id : primaryItemId;
@@ -181,12 +183,16 @@ export function macLayoutProfileToSyncedDraft(
           step();
         });
     });
+    const desktopSplitTree = windowItemIds.length > 1 && paneToItemId.size === windowItemIds.length
+      ? serializePaneTreeToSynced(appTab.paneTreeRoot, paneToItemId)
+      : undefined;
     const appendWindow = windowItemIds.length > 0
       ? () => windows.push({
           id: appTab.id,
           ...(appTab.title?.trim() ? { title: appTab.title.trim() } : {}),
           ...(appTab.floating === true ? { floating: true } : {}),
           itemIds: windowItemIds,
+          ...(desktopSplitTree ? { desktopSplitTree } : {}),
           ...(windowActiveItemId ? { activeItemId: windowActiveItemId } : {}),
         })
       : () => undefined;
@@ -356,8 +362,11 @@ export function syncedGroupToMacLayoutProfile(
         activePaneId: built.primaryPane.id,
       },
     };
+    const restoredTree = presentation === 'auto' && window.desktopSplitTree
+      ? materializeSyncedSplitTree(window.desktopSplitTree, built.paneByItemId, appTabId)
+      : null;
     return {
-      appTab: arrangeMacAppTabForPresentation(rawAppTab, presentation),
+      appTab: restoredTree ? { ...rawAppTab, paneTreeRoot: restoredTree } : arrangeMacAppTabForPresentation(rawAppTab, presentation),
       paneByItemId: built.paneByItemId,
     };
   };

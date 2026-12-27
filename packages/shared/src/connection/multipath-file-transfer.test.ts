@@ -44,6 +44,39 @@ describe('multipath-file-transfer', () => {
     expect(selectMultiPathConcurrency(ranked[5], MULTIPATH_CONCURRENCY_TABLE)).toBe(2);
   });
 
+  it.each([16384, 1024])('bounds uploads before init at 65536 chunks of %i bytes', async (chunkSize) => {
+    const fetch = vi.fn(async () => new Response(null, { status: 404 }));
+    const totalBytes = chunkSize * 65536;
+    const options = {
+      paths: [{ id: 'lan', baseUrl: 'http://lan', kind: 'lan' }] as const,
+      transferId: 'limit', fileName: 'limit.bin', readChunk: vi.fn(), chunkSize, fetch,
+    };
+    await expect(runMultiPathResumableUpload({ ...options, totalBytes }))
+      .rejects.toBeInstanceOf(TransferProtocolUnsupportedError);
+    await expect(runMultiPathResumableUpload({ ...options, totalBytes: totalBytes + 1 }))
+      .rejects.toThrow(RangeError);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(options.readChunk).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ maxTotalBytes: 1023 }, RangeError],
+    [{ maxTotalChunks: 1 }, RangeError],
+    [{ totalChunks: 65537 }, TransferProtocolUnsupportedError],
+  ] as const)('checks negotiated upload limits before reading: %j', async (limits, error) => {
+    const readChunk = vi.fn();
+    const fetch = vi.fn(async () => Response.json({
+      ok: true, protocolVersion: 2, capabilities: ['chunked-resumable', 'finalize-idempotent'],
+      chunkSize: 512, totalChunks: 2, completedChunks: [], ...limits,
+    }));
+    await expect(runMultiPathResumableUpload({
+      paths: [{ id: 'lan', baseUrl: 'http://lan', kind: 'lan' }],
+      transferId: 'negotiated', fileName: 'limit.bin', totalBytes: 1024, readChunk, fetch,
+    })).rejects.toBeInstanceOf(error);
+    expect(readChunk).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('steals remaining upload chunks onto Path B when Path A fails mid-transfer', async () => {
     const chunkSize = 1024;
     const payload = makePayload(chunkSize * 8 + 250);

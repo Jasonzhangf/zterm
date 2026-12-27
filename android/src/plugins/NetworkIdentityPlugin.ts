@@ -53,25 +53,22 @@ return requireNativeNetworkInterfaces(snapshot);
 }
 
 export async function readNativeLocalNetworkAddresses(): Promise<NativeLocalAddressesSnapshot> {
-  const defaultOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
-  const fallback: NativeLocalAddressesSnapshot = {
-    connected: defaultOnline,
+  const unavailable: NativeLocalAddressesSnapshot = {
+    connected: false,
     connectionType: 'unknown',
     addresses: [],
   };
   const harmonyBridge = (globalThis as typeof globalThis & { ZTermHarmonyNetwork?: HarmonyNetworkBridge }).ZTermHarmonyNetwork;
   try {
-    const rawHarmony = harmonyBridge?.getLocalAddressesJson?.();
-    const parsedHarmony = typeof rawHarmony === 'string' && rawHarmony.length > 0
-      ? (JSON.parse(rawHarmony) as NativeLocalAddressesSnapshot)
-      : null;
-    return parsedHarmony && Array.isArray(parsedHarmony.addresses)
-      ? parsedHarmony
-      : isNativeNetworkIdentitySupported()
-        ? await NetworkIdentityNative.localAddresses()
-        : fallback;
+    if (harmonyBridge) {
+      const raw = harmonyBridge.getLocalAddressesJson?.();
+      const snapshot = raw && JSON.parse(raw);
+      return Array.isArray(snapshot?.addresses) ? snapshot : unavailable;
+    }
+    if (isNativeNetworkIdentitySupported()) return await NetworkIdentityNative.localAddresses();
+    return { ...unavailable, connected: typeof navigator !== 'undefined' && navigator.onLine === true };
   } catch {
-    return fallback;
+    return unavailable;
   }
 }
 

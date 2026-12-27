@@ -80,6 +80,7 @@ export interface SyncedLayoutTabWindow {
   floating?: boolean;
   itemIds: string[];
   activeItemId?: string;
+  desktopSplitTree?: SyncedSplitTreeNode;
 }
 
 export interface SyncedWindowGroupDraft {
@@ -306,13 +307,24 @@ export function parseSyncedWindowItem(value: unknown, field = 'item'): SyncedWin
   };
 }
 
+function parseWindowSplitTree(value: unknown, ids: ReadonlySet<string>, field: string): SyncedSplitTreeNode {
+  const tree = parseSyncedSplitTreeNode(value, ids, field);
+  const leaves = (node: SyncedSplitTreeNode): string[] => node.type === 'leaf'
+    ? [node.itemId] : [...leaves(node.first), ...leaves(node.second)];
+  const items = leaves(tree);
+  if (items.length !== ids.size || new Set(items).size !== ids.size) {
+    throw new LayoutSyncValidationError(field, 'each window item must occur exactly once');
+  }
+  return tree;
+}
+
 function parseSyncedLayoutTabWindow(
   value: unknown,
   validItemIds: ReadonlySet<string>,
   field: string,
 ): SyncedLayoutTabWindow {
   const record = requireRecord(value, field);
-  assertAllowedKeys(record, ['id', 'title', 'floating', 'itemIds', 'activeItemId'], field);
+  assertAllowedKeys(record, ['id', 'title', 'floating', 'itemIds', 'activeItemId', 'desktopSplitTree'], field);
   const id = requireSafeString(record.id, `${field}.id`, 128, true);
   const title = optionalSafeString(record.title, `${field}.title`, 512, true);
     if ((record.floating !== undefined && typeof record.floating !== 'boolean')) throw new LayoutSyncValidationError(`${field}.floating`, 'must be a boolean');
@@ -347,6 +359,9 @@ function parseSyncedLayoutTabWindow(
     ...(record.floating === true ? { floating: true } : {}),
     itemIds,
     ...(activeItemId ? { activeItemId } : {}),
+    ...(record.desktopSplitTree !== undefined
+      ? { desktopSplitTree: parseWindowSplitTree(record.desktopSplitTree, localSeen, `${field}.desktopSplitTree`) }
+      : {}),
   };
 }
 
@@ -629,6 +644,7 @@ export function computeSyncedLayoutContentHash(draft: SyncedWindowGroupDraft): s
         floating: win.floating ?? false,
         itemIds: [...win.itemIds],
         activeItemId: win.activeItemId ?? null,
+        ...(win.desktopSplitTree ? { desktopSplitTree: win.desktopSplitTree } : {}),
       })),
     } : {}),
   };

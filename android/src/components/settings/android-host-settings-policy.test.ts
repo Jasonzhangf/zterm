@@ -4,12 +4,14 @@ import {
   DEFAULT_ANDROID_HOST_PREFERENCES,
   HOST_START_GATE_RULES,
   PORT_DRAFT_VALIDATION_RULES,
+} from './android-host-settings-policy';
+import {
   buildAndroidHostStartOptions,
   parseAndroidHostPortDraft,
   readAndroidHostLocalPreferences,
   resolveAndroidHostStartGate,
   writeAndroidHostLocalPreferences,
-} from './android-host-settings-policy';
+} from './android-host-settings-runtime';
 
 function makeStatus(overrides: Partial<AndroidHostStatus> = {}): AndroidHostStatus {
   return {

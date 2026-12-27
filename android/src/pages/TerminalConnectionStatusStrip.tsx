@@ -29,7 +29,7 @@ const connectionRouteOptionStyle = {
   background: 'var(--zterm-panel-surface)',
   color: 'var(--zterm-panel-text)',
   fontSize: '12px',
-  fontWeight: 850,
+  fontWeight: 600,
   textAlign: 'left',
   padding: '0 10px',
 } as const;
@@ -287,7 +287,7 @@ return undefined;
           border: '1px solid var(--zterm-panel-border)',
           color: 'var(--zterm-panel-muted)',
           fontSize: '11px',
-          fontWeight: 850,
+          fontWeight: 600,
           lineHeight: 1,
           textAlign: 'center',
         }}
@@ -303,7 +303,7 @@ return undefined;
           alignItems: 'center',
           color: 'var(--zterm-panel-muted)',
           fontSize: '11px',
-          fontWeight: 750,
+          fontWeight: 600,
           lineHeight: 1.05,
         }}
       >

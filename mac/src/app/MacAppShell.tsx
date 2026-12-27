@@ -2051,15 +2051,7 @@ const target = layoutProfiles.find((p) => p.id === profileId);
 if ((!target)) return;
 {
   const floatingAppTabs = target.appTabs.filter((tab) => tab.floating === true);
-  const dockedAppTabs = target.appTabs.filter((tab) => tab.floating !== true);
-  const mainAppTabs = dockedAppTabs.length > 0 ? dockedAppTabs : target.appTabs;
-  const activeMainTab = mainAppTabs.find((tab) => tab.id === target.activeAppTabId) ?? mainAppTabs[0];
-  const profileForMain = {
-    ...target,
-    appTabs: mainAppTabs,
-    ...(activeMainTab ? { activeAppTabId: activeMainTab.id } : {}),
-  };
-  const nextWb = applyMacLayoutProfileToWorkbench(workbench, profileForMain);
+  const nextWb = applyMacLayoutProfileToWorkbench(workbench, target);
   setWorkbench(nextWb);
   floatingAppTabs.forEach((appTab) => {
     const detach = window.ztermMac?.windowManager?.detachPaneToFloatingWindow;

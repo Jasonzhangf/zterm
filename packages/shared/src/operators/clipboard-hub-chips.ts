@@ -73,7 +73,8 @@ export function upsertClipboardHistoryEntry(
 
 function hashClipboardRaw(kind: ClipboardEntryKind, raw: string): string {
   const prime = 0x100000001b3n;
-  const hash = Array.from(raw).reduce(
+  // Clipboard peers hash UTF-16 code units, including both halves of surrogate pairs.
+  const hash = raw.split('').reduce(
     (acc, ch) => BigInt.asUintN(64, (acc ^ BigInt(ch.charCodeAt(0))) * prime),
     0xcbf29ce484222325n,
   );

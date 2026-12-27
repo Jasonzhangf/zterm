@@ -124,7 +124,7 @@ export const styles: Record<string, CSSProperties> = {
     border: '1px solid var(--zterm-panel-border)',
     background: 'var(--zterm-panel-surface)',
     color: 'var(--zterm-panel-text)',
-    fontWeight: 850,
+    fontWeight: 600,
   },
   headerIconButton: {
     flex: '0 0 auto',
@@ -221,7 +221,7 @@ export const styles: Record<string, CSSProperties> = {
     background: 'var(--zterm-panel-surface)',
     color: 'var(--zterm-panel-text)',
     fontSize: 12,
-    fontWeight: 850,
+    fontWeight: 600,
     outline: 'none',
   },
   touchScrollFractionSelect: {
@@ -233,7 +233,7 @@ export const styles: Record<string, CSSProperties> = {
     background: 'var(--zterm-panel-surface)',
     color: 'var(--zterm-panel-text)',
     fontSize: 12,
-    fontWeight: 850,
+    fontWeight: 600,
     outline: 'none',
   },
   screenshotToast: {
@@ -284,7 +284,7 @@ export const styles: Record<string, CSSProperties> = {
     background: 'var(--zterm-panel-surface)',
     color: 'var(--zterm-panel-accent)',
     fontSize: 11,
-    fontWeight: 950,
+    fontWeight: 600,
     lineHeight: 1,
   },
   screenshotResultIconError: {
@@ -310,7 +310,7 @@ export const styles: Record<string, CSSProperties> = {
     whiteSpace: 'nowrap',
     color: 'var(--zterm-panel-muted)',
     fontSize: 11,
-    fontWeight: 750,
+    fontWeight: 600,
     lineHeight: 1.2,
   },
   errorBox: {
@@ -375,7 +375,7 @@ export const styles: Record<string, CSSProperties> = {
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
     fontSize: 13,
-    fontWeight: 850,
+    fontWeight: 600,
   },
   targetMeta: {
     gridColumn: '2 / 3',
@@ -569,7 +569,7 @@ export const styles: Record<string, CSSProperties> = {
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
     fontSize: 12,
-    fontWeight: 850,
+    fontWeight: 600,
   },
   activeAppSwitch: {
     position: 'relative',
@@ -674,7 +674,7 @@ export const styles: Record<string, CSSProperties> = {
     whiteSpace: 'nowrap',
     color: 'var(--zterm-panel-muted)',
     fontSize: 11,
-    fontWeight: 750,
+    fontWeight: 600,
   },
   appSwitchTargetClose: {
     justifySelf: 'end',
@@ -754,7 +754,7 @@ export const styles: Record<string, CSSProperties> = {
     background: 'var(--zterm-panel-surface)',
     color: 'var(--zterm-panel-text)',
     fontSize: 12,
-    fontWeight: 850,
+    fontWeight: 600,
   },
   moreField: {
     minHeight: 48,
@@ -780,7 +780,7 @@ export const styles: Record<string, CSSProperties> = {
     gap: 2,
     color: 'var(--zterm-panel-danger)',
     fontSize: 12,
-    fontWeight: 850,
+    fontWeight: 600,
   },
   moreDangerHint: {
     // Danger-on-soft only reaches ~4.0:1 and muted only ~3.6:1 on the light

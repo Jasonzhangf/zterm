@@ -94,7 +94,7 @@ next starts; do not skip ahead on optimism.
 
 ### T4: Receiver credit flow control
 
-- Replace fixed 8-chunk window with dynamic credit from daemon.
+- Replace Android’s fixed 16-chunk cumulative ACK upload window (8 is the native download batch size) with dynamic credit from daemon.
 - Daemon sends `WINDOW_UPDATE(requestId, availableChunks)` after each batch.
 - Sender blocks when credit reaches 0; resumes on next update.
 - Tests: verify sender pauses when credit exhausted; resumes on update.

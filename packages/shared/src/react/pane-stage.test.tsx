@@ -32,6 +32,20 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); capture.mockClear(); release.mockClear(); });
 
 describe('PaneStage public consumer', () => {
+  it('moves desktop focus without consuming pane content space', () => {
+    const view = render(<PaneStage platform="desktop" splitVisible slots={slots} />);
+    const check = (active: string) => {
+      for (const { id } of slots) {
+        const { style } = frame(id);
+        expect(style.border).toBe('');
+        expect(style.outline).toEqual(id === active ? expect.stringContaining('1px solid') : 'none');
+        if (id === active) expect(style.outlineOffset).toBe('-1px');
+      }
+    };
+    check('a');
+    view.rerender(<PaneStage platform="desktop" splitVisible slots={slots.map(slot => ({ ...slot, isActive: slot.id === 'b' }))} />);
+    check('b');
+  });
   it('keeps the full-width primary within stable preview rail limits across focus and aspect changes', async () => {
     width = 516; height = 750;
     const aspects = { a: 0.9, b: 2, c: 1.5, d: 1 } as const;
