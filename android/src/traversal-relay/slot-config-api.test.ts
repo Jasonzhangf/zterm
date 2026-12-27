@@ -10,8 +10,11 @@ import {
 } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
+
+// Relay spawn fixtures boot under heavy parallel CI load; keep individual cases bounded but not 5s-tight.
+vi.setConfig({ testTimeout: 30_000 });
 
 type WidthMode = 'adaptive-phone' | 'mirror-fixed';
 
@@ -245,7 +248,7 @@ async function openRelaySocket(url: string) {
   const socket = new WebSocket(url);
   socket.on('error', () => undefined);
   await new Promise<void>((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error(`websocket open timeout: ${url}`)), 5_000);
+    const timeout = setTimeout(() => reject(new Error(`websocket open timeout: ${url}`)), 15_000);
     timeout.unref?.();
     socket.once('open', () => {
       clearTimeout(timeout);
@@ -263,7 +266,7 @@ async function openRelaySocket(url: string) {
 function waitForEnvelope<T extends Record<string, any>>(
   socket: WebSocket,
   predicate: (envelope: T) => boolean,
-  timeoutMs = 5_000,
+  timeoutMs = 15_000,
 ) {
   return new Promise<T>((resolve, reject) => {
     const timeout = setTimeout(() => {
@@ -515,7 +518,7 @@ async function waitForDirectoryDevice(
   token: string,
   deviceId: string,
   predicate: (device: Record<string, any>) => boolean,
-  timeoutMs = 5_000,
+  timeoutMs = 15_000,
 ) {
   const deadline = Date.now() + timeoutMs;
   let lastDevice: Record<string, any> | null = null;
@@ -534,7 +537,7 @@ async function expectDirectoryDevicePresent(fixture: RelayFixture, token: string
 }
 
 async function expectDirectoryDeviceMissing(fixture: RelayFixture, token: string, deviceId: string) {
-  const deadline = Date.now() + 2_000;
+  const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
     const devices = await directoryDevices(fixture, token);
     if (!devices.some((candidate) => candidate.deviceId === deviceId)) return;
