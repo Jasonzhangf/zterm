@@ -131,10 +131,9 @@ const looksLikePhysicalPixels = reportedRatio > 0.55 && cssRatio >= 0.18 && cssR
 return looksLikePhysicalPixels ? cssInset : safeReportedInset;
 }
 
-export function resolveKeyboardLiftPx(
+export function resolveKeyboardOcclusionCssPx(
   reportedKeyboardInset: number,
   layoutViewportHeightOverride?: number,
-  viewportAlreadyResized?: boolean,
 ) {
 const safeReportedInset = Math.max(0, Math.round(reportedKeyboardInset || 0));
 if ((safeReportedInset <= 0 || typeof window === "undefined")) return 0;
@@ -166,9 +165,33 @@ const keyboardLiftCapRatio = isSquareFoldable
   ? 0.48
   : (layoutViewportWidth > layoutViewportHeight ? 0.38 : 0.45);
 const keyboardLiftCapPx = Math.max(0, Math.round(layoutViewportHeight * keyboardLiftCapRatio));
-const safeCappedInset = keyboardLiftCapPx > 0
+return keyboardLiftCapPx > 0
     ? Math.min(normalizedReportedInset, keyboardLiftCapPx)
     : normalizedReportedInset;
+}
+
+export function resolveKeyboardLiftPx(
+  reportedKeyboardInset: number,
+  layoutViewportHeightOverride?: number,
+  viewportAlreadyResized?: boolean,
+) {
+const safeReportedInset = Math.max(0, Math.round(reportedKeyboardInset || 0));
+if ((safeReportedInset <= 0 || typeof window === "undefined")) return 0;
+const resolvedLayoutViewportHeight = Math.max(
+    0,
+    Math.round(layoutViewportHeightOverride ?? resolveLayoutViewportHeight()),
+  );
+const layoutViewportHeight =
+    layoutViewportHeightOverride == null
+      ? Math.max(
+          resolvedLayoutViewportHeight,
+          Math.max(0, Math.round(window.innerHeight || 0)),
+        )
+      : resolvedLayoutViewportHeight;
+const safeCappedInset = resolveKeyboardOcclusionCssPx(
+    safeReportedInset,
+    layoutViewportHeight,
+  );
 const visualViewport = window.visualViewport;
 if ((!visualViewport)) return safeCappedInset;
 const visualViewportHeight = Math.max(0, Math.round(visualViewport.height || 0));

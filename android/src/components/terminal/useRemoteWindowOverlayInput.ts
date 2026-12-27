@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, type MutableRefObject } from 'react';
 import type { RemoteWindowInputEventPayload, RemoteWindowStreamTargetManifest } from '../../lib/types';
 import {
   dispatchRemoteWindowTouchInputActionsRuntime,
@@ -14,12 +14,24 @@ interface OverlayInput {
   layoutGeneration?: number;
   sendInput?: SendDockInput;
   onDebug?: (event: RemoteWindowTouchInputDebugEvent) => void;
+  lastTappedNormalizedYRef?: MutableRefObject<number | null>;
 }
 
-export function useRemoteWindowOverlayInput({ sessionId, streamId, target, layoutGeneration, sendInput, onDebug }: OverlayInput) {
+export function useRemoteWindowOverlayInput({ sessionId, streamId, target, layoutGeneration, sendInput, onDebug, lastTappedNormalizedYRef }: OverlayInput) {
   const desktopCandidateTapRef = useRef<((x: number, y: number) => void) | null>(null);
   const dispatchRemoteWindowInputEvents = useCallback((events: RemoteWindowInputEventPayload['event'][]) => {
 if ((!sessionId || !streamId || !target)) return false;
+if (lastTappedNormalizedYRef) {
+  for (const event of events) {
+    if (
+      (event.kind === 'click' || (event.kind === 'pointer' && (event.phase === 'down' || event.phase === 'up')))
+      && typeof event.normalizedY === 'number'
+      && Number.isFinite(event.normalizedY)
+    ) {
+      lastTappedNormalizedYRef.current = Math.max(0, Math.min(1, event.normalizedY));
+    }
+  }
+}
 if ((desktopCandidateTapRef.current && isDesktopDisplayTarget(target))) __policyT1: for (const event of events) {
         if ((event.kind !== 'pointer' || (event.phase !== 'down' && event.phase !== 'up'))) { continue __policyT1; }
         const pointerEvent = event as Extract<typeof event, { kind: 'pointer' }>;
@@ -45,6 +57,6 @@ try {
       });
       return false;
     }
-}, [sessionId, streamId, target, layoutGeneration, sendInput, onDebug]);
+}, [sessionId, streamId, target, layoutGeneration, sendInput, onDebug, lastTappedNormalizedYRef]);
   return { dispatchRemoteWindowInputEvents, desktopCandidateTapRef };
 }

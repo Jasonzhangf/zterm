@@ -308,6 +308,7 @@ class KeyboardBridge {
   private nativeAttached: boolean = false;
   private listenersBound: boolean = false;
   private sessionGen: number = 0;
+  private keyboardHeightPx: number = 0;
   private shadowText: string = '';
   private previewText: string = '';
   private previewRangeStart: number = 0;
@@ -409,6 +410,10 @@ class KeyboardBridge {
     this.uiContext = uiContext ?? null;
   }
 
+  updateKeyboardHeight(heightPx: number): void {
+    this.keyboardHeightPx = heightPx > 0 ? Math.round(heightPx) : 0;
+  }
+
   hide(): void {
     this.sessionGen += 1;
     this.resetImeBuffer();
@@ -463,50 +468,6 @@ class KeyboardBridge {
     await controller.attach(true, textConfig, inputMethod.RequestKeyboardReason.TOUCH);
   }
 
-  private async attachRemoteImeSession(gen: number): Promise<void> {
-    if (this.nativeAttached) {
-      this.detachIfNeeded();
-    }
-    if (typeof setTimeout === 'function') {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 40);
-      });
-    }
-    if (gen !== this.sessionGen) return;
-    const controller = inputMethod.getController();
-    const textConfig: inputMethod.TextConfig = {
-      inputAttribute: {
-        textInputType: inputMethod.TextInputType.TEXT,
-        enterKeyType: inputMethod.EnterKeyType.SEND,
-      },
-    };
-    try {
-      this.resetImeBuffer();
-      this.bindNativeListeners(controller);
-      await this.attachNativeSession(controller, textConfig);
-      if (gen !== this.sessionGen) {
-        this.detachNativeListeners(controller);
-        controller.stopInputSession().catch((_error: Error) => {});
-        return;
-      }
-      this.nativeAttached = true;
-      await controller.showTextInput(inputMethod.RequestKeyboardReason.TOUCH).catch((_showErr: Error) => {});
-      if (typeof setTimeout === 'function') {
-        setTimeout(() => {
-          if (gen === this.sessionGen && this.nativeAttached) {
-            inputMethod.getController().showTextInput(inputMethod.RequestKeyboardReason.TOUCH).catch((_retryErr: Error) => {});
-          }
-        }, 60);
-      }
-      hilog.info(0x0000, 'ZTerm', 'Remote IME attach succeeded (uiContext=%{public}s)', String(this.uiContext !== null));
-    } catch (attachError) {
-      if (gen !== this.sessionGen) return;
-      this.nativeAttached = false;
-      this.detachNativeListeners(controller);
-      throw attachError as Error;
-    }
-  }
-
   private detachNativeListeners(controller: inputMethod.InputMethodController): void {
     if (!this.listenersBound) return;
     this.listenersBound = false;
@@ -558,6 +519,7 @@ class KeyboardBridge {
     if (this.nativeAttached) {
       this.detachIfNeeded();
     }
+    let showErrorToThrow: Error | null = null;
     try {
       await controller.showTextInput(inputMethod.RequestKeyboardReason.TOUCH);
       if (gen !== this.sessionGen) return;
@@ -572,9 +534,25 @@ class KeyboardBridge {
         if (gen !== this.sessionGen) return;
         await controller.showTextInput(inputMethod.RequestKeyboardReason.TOUCH);
       }
-      return;
+      if (!isRemoteIme || this.keyboardHeightPx > 0) {
+        return;
+      }
+      // On cold remote-IME taps, ArkWeb may resolve showTextInput() as a silent
+      // no-op when no editable DOM node was bound to IMF yet. Confirm keyboard
+      // height before trusting it; otherwise fall back to native IMF attach.
+      if (typeof setTimeout === 'function') {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 120);
+        });
+        if (gen !== this.sessionGen) return;
+        if (this.keyboardHeightPx > 0) {
+          return;
+        }
+      }
+      hilog.info(0x0000, 'ZTerm', 'showRemoteIme -> showTextInput resolved without keyboard; falling back to native IMF attach');
     } catch (showError) {
       if (gen !== this.sessionGen) return;
+      showErrorToThrow = showError as Error;
       // Allow ArkWeb a brief frame to finish binding IMF after programmatic focus.
       if (typeof setTimeout === 'function') {
         await new Promise<void>((resolve) => {
@@ -586,36 +564,46 @@ class KeyboardBridge {
           if (isRemoteIme) {
             hilog.info(0x0000, 'ZTerm', 'showRemoteIme -> showTextInput succeeded');
           }
-          return;
+          if (!isRemoteIme || this.keyboardHeightPx > 0) {
+            return;
+          }
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, 120);
+          });
+          if (gen !== this.sessionGen) return;
+          if (this.keyboardHeightPx > 0) {
+            return;
+          }
         } catch (_retryError) {
           if (gen !== this.sessionGen) return;
           // Fall through to ArkUI IMF session attach for direct-IME / unbound DOM.
         }
       }
-      try {
-        this.resetImeBuffer();
-        this.bindNativeListeners(controller);
-        await this.attachNativeSession(controller, {
-          inputAttribute: {
-            textInputType: inputMethod.TextInputType.TEXT,
-            enterKeyType: inputMethod.EnterKeyType.SEND,
-          },
-        });
-        if (gen !== this.sessionGen) {
-          this.detachNativeListeners(controller);
-          controller.stopInputSession().catch((_error: Error) => {});
-          return;
-        }
-        this.nativeAttached = true;
-      } catch (attachError) {
-        if (gen !== this.sessionGen) return;
-        this.nativeAttached = false;
+    }
+    try {
+      this.resetImeBuffer();
+      this.bindNativeListeners(controller);
+      await this.attachNativeSession(controller, {
+        inputAttribute: {
+          textInputType: inputMethod.TextInputType.TEXT,
+          enterKeyType: inputMethod.EnterKeyType.SEND,
+        },
+      });
+      if (gen !== this.sessionGen) {
         this.detachNativeListeners(controller);
-        if (attachError instanceof TypeError) {
-          throw showError as Error;
-        }
-        throw attachError as Error;
+        controller.stopInputSession().catch((_error: Error) => {});
+        return;
       }
+      this.nativeAttached = true;
+      await controller.showTextInput(inputMethod.RequestKeyboardReason.TOUCH).catch((_showErr: Error) => {});
+    } catch (attachError) {
+      if (gen !== this.sessionGen) return;
+      this.nativeAttached = false;
+      this.detachNativeListeners(controller);
+      if (attachError instanceof TypeError && showErrorToThrow !== null) {
+        throw showErrorToThrow;
+      }
+      throw attachError as Error;
     }
   }
 }
@@ -827,6 +815,7 @@ struct Index {
     });
   };
   private readonly onKeyboardHeightChange = (heightPx: number): void => {
+    this.keyboard.updateKeyboardHeight(heightPx);
     if (!this.controllerAttached) return;
     const heightVp = heightPx > 0 ? Math.max(0, Math.round(this.getUIContext().px2vp(heightPx))) : 0;
     this.controller.runJavaScript(

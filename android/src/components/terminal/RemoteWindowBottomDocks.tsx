@@ -9,6 +9,7 @@ import {
 } from '@zterm/shared';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
+import { Capacitor } from '@capacitor/core';
 import { Keyboard } from '@capacitor/keyboard';
 import { ImeAnchor } from '../../plugins/ImeAnchorPlugin';
 import { RemoteDisplayAppMover } from './RemoteDisplayAppMover';
@@ -110,16 +111,31 @@ const action = decideRemoteWindowComposerIme({
     hasHarmonyShowBridge: typeof bridge?.show === 'function',
   });
 if ((action === 'none')) return undefined;
-if ((options?.remoteTriggered)) void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
+if ((options?.remoteTriggered && action !== 'arkweb')) void ImeAnchor?.setEditorActive?.({ active: true, showKeyboard: true })?.catch?.(() => undefined);
 isFocusingComposer = true;
 try {
     editor.focus({ preventScroll: true });
+    const end = editor.value.length;
+    try { editor.setSelectionRange(end, end); } catch { /* ignore selection errors */ }
   } finally {
     isFocusingComposer = false;
   }
 if ((document.activeElement !== editor)) return undefined;
 if ((action === 'arkweb')) {
-  if ((options?.remoteTriggered && bridge?.showRemoteIme)) { bridge.showRemoteIme(); } else { bridge!.show(); }
+  if ((options?.remoteTriggered && bridge?.showRemoteIme)) {
+    bridge.showRemoteIme();
+    if (typeof window !== 'undefined') {
+      window.setTimeout(() => {
+        const inset = Number((window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number }).__ZTERM_HARMONY_KEYBOARD_INSET_PX || 0);
+        if (document.activeElement === editor && inset <= 0) {
+          editor.focus({ preventScroll: true });
+          bridge.showRemoteIme?.();
+        }
+      }, 140);
+    }
+  } else {
+    bridge!.show();
+  }
   return;
 }
 void Keyboard.show().catch(() => undefined);
@@ -361,14 +377,36 @@ return () => {
   const summonDirectImeOnly = useCallback(() => {
     setInputDockExpanded(false);
     setPcKeyboardOpen(false);
+    const bridge = keyboardBridge();
+    if (bridge?.showRemoteIme) {
+      const proxy = directImeProxyRef.current;
+      if (proxy && !inputBlocked) {
+        resetDirectImeProxyValue(proxy);
+        proxy.focus({ preventScroll: true });
+      }
+      onRequestKeyboard();
+      bridge.showRemoteIme();
+      if (typeof window !== 'undefined') {
+        window.setTimeout(() => {
+          const inset = Number((window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number }).__ZTERM_HARMONY_KEYBOARD_INSET_PX || 0);
+          if (proxy && !inputBlocked && document.activeElement === proxy && inset <= 0) {
+            bridge.showRemoteIme?.();
+          }
+        }, 140);
+      }
+      return;
+    }
+    if (Capacitor.isNativePlatform()) {
+      onRequestKeyboard();
+      return;
+    }
     const proxy = directImeProxyRef.current;
-        if ((proxy && !inputBlocked)) {
-    resetDirectImeProxyValue(proxy);
-    proxy.focus({ preventScroll: true });
+    if (proxy && !inputBlocked) {
+      resetDirectImeProxyValue(proxy);
+      proxy.focus({ preventScroll: true });
     }
     onRequestKeyboard();
-    const bridge = keyboardBridge();
-    if ((bridge?.showRemoteIme)) { bridge.showRemoteIme(); } else { showKeyboard(); }
+    showKeyboard();
   }, [inputBlocked, onRequestKeyboard, setInputDockExpanded]);
 
   useLayoutEffect(() => (remoteTextInputFocusNonce <= 0 || remoteTextInputFocusNonce === lastRemoteTextInputFocusNonceRef.current) ? (undefined) : (() => {

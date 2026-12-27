@@ -143,7 +143,7 @@ export interface RemoteWindowOverlayProps extends
     payload: Record<string, unknown>,
   ) => boolean | void;
   onInputDebug?: (event: RemoteWindowTouchInputDebugEvent) => void;
-  bottomInsetPx?: number; bottomChromeInsetPx?: number; embedded?: boolean; embeddedFullscreen?: boolean; onExitEmbeddedFullscreen?: () => void; onCloseEmbedded?: () => void;
+  bottomInsetPx?: number; bottomChromeInsetPx?: number; keyboardOcclusionPx?: number; embedded?: boolean; embeddedFullscreen?: boolean; onExitEmbeddedFullscreen?: () => void; onCloseEmbedded?: () => void;
   onOpenResourceDrawer?: (tab: 'web' | 'stream') => void;
   onOpenStateChange?: (open: boolean) => void;
   onExplicitClose?: () => void;
@@ -173,7 +173,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   resolveLaunchTarget, activeSessionId, hostId, sessionTransportReady = true, appForegroundActive = true, streamInvalidation = null, routeLatencyFacts = null,
   requestTargets, startStream, updateStreamQuality, setBrowserUserAgentRequest, updateFocus, stopStream, closeRemoteWindowStream, unlockRemoteHost, requestScreenshot,
   sendInput: sendConfirmedInput, resizeTargetWindow, sendStageControl, onInputDebug,
-  bottomInsetPx = 0, bottomChromeInsetPx = 0, embedded = false, embeddedFullscreen = false, onExitEmbeddedFullscreen, onCloseEmbedded,
+  bottomInsetPx = 0, bottomChromeInsetPx = 0, keyboardOcclusionPx = 0, embedded = false, embeddedFullscreen = false, onExitEmbeddedFullscreen, onCloseEmbedded,
   onOpenResourceDrawer, onOpenStateChange, onExplicitClose, onPipSurfaceChange, onBodySubscriptionSuppressedChange, onInputContextChange, onStreamSessionContextChange, onRequestKeyboard,
   onVideoDebug, onRemoteWindowMessage, onImagePaste, onFileAttach,
   virtualMicActive = false, virtualMicPending = false, onToggleVirtualMic, onChangeHostOrTarget, workspaceMenuActions, networkRouteControls,
@@ -522,6 +522,7 @@ return true;
   useEffect(() => {
         if ((!remoteWindowInteractionEnabled)) settleGestureSequence();
   }, [remoteWindowInteractionEnabled, settleGestureSequence]);
+  const lastTappedNormalizedYRef = useRef<number | null>(null);
   const {
     commitFullscreenViewport,
     fullscreenDisplayMode,
@@ -539,7 +540,7 @@ return true;
     workspaceSplit, workspaceQuad, workspacePaneZoomed,
     gameMode,
     state, receiverFrameSize, focusedWindowSlotRef, videoSurfaceRef, floatingOverlayRef,
-    bottomInsetPx, bottomChromeInsetPx, quickBarDockRef,
+    bottomInsetPx, bottomChromeInsetPx, keyboardOcclusionPx, lastTappedNormalizedYRef, quickBarDockRef,
     extraBottomDockHeightPx: bottomDockOcclusionPx,
     pipActive, onResetGestures: resetSurfaceGestures,
   });
@@ -636,7 +637,7 @@ return undefined;
 }, [atlasTarget, authority.request, dualStreamSwitch, state, switchRemoteWindowFocus]);
   const { dispatchRemoteWindowInputEvents, desktopCandidateTapRef } = useRemoteWindowOverlayInput({
     sessionId: activeSessionId, streamId: currentLockedStreamId, target: currentLockedTarget,
-    layoutGeneration: canvasLayout?.layoutGeneration, sendInput, onDebug: onInputDebug,
+    layoutGeneration: canvasLayout?.layoutGeneration, sendInput, onDebug: onInputDebug, lastTappedNormalizedYRef,
   });
   const { connectedGamepads } = useRemoteWindowGamepad({
     active: Boolean(lockedSlice.activeStreamReady && authority.input), appForegroundActive, dispatchEvents: dispatchRemoteWindowInputEvents,
@@ -839,7 +840,9 @@ return undefined;
 
   const lastAutoResizedKeyRef = useRef<string | null>(null);
   const captureFrozenFrameNowRef = useRef<(() => boolean) | null>(null); const captureFrozenFrameNow = useCallback(() => captureFrozenFrameNowRef.current?.() ?? false, []);
-  const imeOpenForAspectResize = Math.max(0, Math.round(bottomInsetPx)) > Math.max(0, Math.round(bottomChromeInsetPx));
+  const imeOpenForAspectResize = Math.max(0, Math.round(keyboardOcclusionPx)) > 0 || Math.max(0, Math.round(bottomInsetPx)) > Math.max(0, Math.round(bottomChromeInsetPx));
+  useEffect(() => { if (!imeOpenForAspectResize) lastTappedNormalizedYRef.current = null; }, [imeOpenForAspectResize]);
+  useEffect(() => { lastTappedNormalizedYRef.current = null; }, [currentLockedTarget?.streamTargetId]);
   const unkeyboardedFullscreenHeightRef = useRef<number | null>(null);
   if (!pipActive && (isRemoteWindowLockedInFullscreen(state) || immersiveFullscreen) && !imeOpenForAspectResize && typeof window !== 'undefined' && window.innerHeight > 0) unkeyboardedFullscreenHeightRef.current = window.innerHeight;
   const { handleCanvasProjectionError, handleBrowserUserAgentChange } = useRemoteWindowLifecycleEffects({

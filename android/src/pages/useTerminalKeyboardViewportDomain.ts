@@ -20,6 +20,7 @@ import {
 import {
   isKeyboardViewportAlreadyResized,
   resolveCurrentLayoutViewportHeight,
+  resolveKeyboardOcclusionCssPx,
   resolveLayoutViewportHeight,
   resolveTerminalHeaderTopInsetPx,
   resolveWindowWidth,
@@ -99,24 +100,25 @@ export function useTerminalKeyboardViewportDomain({
   const androidImeFocusRouteKeyRef = useRef<string | null>(null);
   const terminalFocusRetryTimeoutsRef = useRef<number[]>([]);
   const stableLayoutViewportHeightRef = useRef(resolveLayoutViewportHeight());
+  const keyboardInsetRef = useRef(keyboardInset);
+  keyboardInsetRef.current = keyboardInset;
 
   useEffect(() => {
     quickBarEditorFocusedRef.current = quickBarEditorFocused;
   }, [quickBarEditorFocused]);
 
   const captureStableLayoutViewportHeight = useCallback(() => {
-if ((!isAndroid)) return undefined;
 const layoutHeight = resolveLayoutViewportHeight();
-if ((layoutHeight > 0)) stableLayoutViewportHeightRef.current = Math.max(
-    stableLayoutViewportHeightRef.current,
-    layoutHeight,
-  );
+if ((layoutHeight > 0)) {
+  stableLayoutViewportHeightRef.current = keyboardInsetRef.current === 0
+    ? layoutHeight
+    : Math.max(stableLayoutViewportHeightRef.current, layoutHeight);
+}
 return undefined;
-}, [isAndroid]);
+}, []);
 
   const rawShellHeight = resolveLayoutViewportHeight();
   const keyboardViewportAlreadyResized =
-    isAndroid &&
     keyboardInset > 0 &&
     isKeyboardViewportAlreadyResized(
       keyboardInset,
@@ -134,10 +136,16 @@ return undefined;
     },
   );
   const shellHeight = shellHeightPlan.shellHeight;
+  const keyboardOcclusionPx = resolveKeyboardOcclusionCssPx(
+    keyboardInset,
+    Math.max(stableLayoutViewportHeightRef.current, shellHeight),
+  );
 
   useEffect(() => {
-        if ((shellHeightPlan.syncStableHeight)) stableLayoutViewportHeightRef.current = rawShellHeight;
-  }, [rawShellHeight, shellHeightPlan.syncStableHeight]);
+    if (shellHeightPlan.syncStableHeight && keyboardInset === 0 && rawShellHeight > 0) {
+      stableLayoutViewportHeightRef.current = rawShellHeight;
+    }
+  }, [keyboardInset, rawShellHeight, shellHeightPlan.syncStableHeight]);
 
   const updateTerminalKeyboardRequested = useCallback((next: boolean) => {
     terminalKeyboardRequestedRef.current = next;
@@ -883,7 +891,15 @@ return () => {
       const detail = (event as CustomEvent<{ height?: number }>).detail;
       applyHarmonyInset(detail?.height ?? harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX ?? 0);
     };
+    const handleNativeImeInsets = () => {
+      if (!isAndroid) return;
+      const nativeImePx = Number((window as Window & { __ztermNativeImeBottomPx?: number }).__ztermNativeImeBottomPx || 0);
+      if (Number.isFinite(nativeImePx) && nativeImePx > 0) {
+        updateKeyboardInset(Math.round(nativeImePx));
+      }
+    };
     window.addEventListener('zterm-harmony-keyboard-inset', handleHarmonyKeyboard);
+    window.addEventListener('zterm-ime-insets-change', handleNativeImeInsets);
     const visualViewport = !isAndroid && !Capacitor.isNativePlatform() ? window.visualViewport : null;
     const syncVisualViewportFallback = () => {
       if (!visualViewport || typeof harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX === 'number') return;
@@ -900,6 +916,7 @@ return () => {
     visualViewport?.addEventListener('resize', syncVisualViewportFallback);
     return () => {
       window.removeEventListener('zterm-harmony-keyboard-inset', handleHarmonyKeyboard);
+      window.removeEventListener('zterm-ime-insets-change', handleNativeImeInsets);
       visualViewport?.removeEventListener('resize', syncVisualViewportFallback);
     };
   }, [isAndroid, updateKeyboardInset, updateTerminalKeyboardRequested]);
@@ -932,6 +949,7 @@ return () => {
     terminalKeyboardRequestedRef,
     androidImeVisible,
     keyboardInset,
+    keyboardOcclusionPx,
     quickBarEditorFocused,
     viewportWidth,
     currentLayoutViewportHeight,

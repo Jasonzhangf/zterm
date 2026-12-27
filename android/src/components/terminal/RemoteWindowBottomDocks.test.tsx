@@ -3,6 +3,7 @@ import { remoteWindowDirectImeSignalChannel, remoteWindowInputAckSignalChannel }
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Capacitor } from '@capacitor/core';
 import { Keyboard } from '@capacitor/keyboard';
 import { ImeAnchor } from '../../plugins/ImeAnchorPlugin';
 import { RemoteWindowBottomDocks } from './RemoteWindowBottomDocks';
@@ -1718,5 +1719,47 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     );
     const panel = screen.getByTestId('remote-window-corner-panel-tools');
     expect(within(panel).queryByTestId('remote-window-quickbar-window-strip')).toBeNull();
+  });
+
+  it('requests Android ImeAnchor.setEditorActive with showKeyboard=true on remote-triggered composer open', () => {
+    vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true);
+    const setEditorActiveSpy = vi.mocked(ImeAnchor.setEditorActive);
+    setEditorActiveSpy.mockClear();
+    const props = createProps({ onInputExpandedChange: vi.fn(), openCorner: 'input' });
+    const { rerender } = render(<RemoteWindowBottomDocks {...props} />);
+    rerender(<RemoteWindowBottomDocks {...props} remoteTextInputFocusNonce={1} />);
+    expect(setEditorActiveSpy).toHaveBeenCalledWith({ active: true, showKeyboard: true });
+  });
+
+  it('does not race Keyboard.show() against onRequestKeyboard() in Android direct-IME mode', () => {
+    vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true);
+    const onRequestKeyboard = vi.fn();
+    const keyboardShowSpy = vi.mocked(Keyboard.show);
+    keyboardShowSpy.mockClear();
+    window.localStorage.setItem('zterm:remote-window-direct-ime:v1', '1');
+    const props = createProps({ onRequestKeyboard });
+    const { rerender } = render(<RemoteWindowBottomDocks {...props} />);
+    rerender(<RemoteWindowBottomDocks {...props} remoteTextInputFocusNonce={1} />);
+    expect(onRequestKeyboard).toHaveBeenCalledTimes(1);
+    expect(keyboardShowSpy).not.toHaveBeenCalled();
+  });
+
+  it('retries showRemoteIme on HarmonyOS after 140ms when remote composer opens with zero keyboard inset', () => {
+    vi.useFakeTimers();
+    try {
+      const show = vi.fn();
+      const showRemoteIme = vi.fn();
+      const hide = vi.fn();
+      vi.stubGlobal('ZTermHarmonyKeyboard', { show, hide, showRemoteIme });
+      vi.stubGlobal('__ZTERM_HARMONY_KEYBOARD_INSET_PX', 0);
+      const props = createProps({ onInputExpandedChange: vi.fn(), openCorner: 'input' });
+      const { rerender } = render(<RemoteWindowBottomDocks {...props} />);
+      rerender(<RemoteWindowBottomDocks {...props} remoteTextInputFocusNonce={1} />);
+      expect(showRemoteIme).toHaveBeenCalledTimes(1);
+      act(() => { vi.advanceTimersByTime(150); });
+      expect(showRemoteIme).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
