@@ -1,7 +1,12 @@
 import {
   evaluateFrameDispatchTable,
   type FrameDispatchRow,
+  type MultiPathEndpoint,
 } from '@zterm/shared';
+import {
+  extractMultiPathTransferEndpoints,
+  type MultiPathSessionEndpointInput,
+} from './file-transfer-multipath-runtime';
 import type {
   FileDownloadChunkPayload,
   FileDownloadCompletePayload,
@@ -83,6 +88,8 @@ export interface FileTransferSessionRuntimeDeps {
   now?: () => number;
   randomId?: () => string;
   binaryPath?: 'lan' | 'tailscale';
+  multiPathEndpoints?: readonly MultiPathEndpoint[];
+  sessionEndpointHint?: MultiPathSessionEndpointInput;
   downloadStore?: FileTransferDownloadStore;
   fetchBinaryFile?: (options: {
     requestId: string;
@@ -125,6 +132,9 @@ function createDefaultState(): FileTransferSessionRuntimeState {
 
 export function createFileTransferSessionRuntime(deps?: FileTransferSessionRuntimeDeps) {
   const binaryDownloadEnabled = deps?.binaryPath === 'lan' || deps?.binaryPath === 'tailscale';
+  const multiPathEndpoints: readonly MultiPathEndpoint[] =
+    deps?.multiPathEndpoints
+    ?? (deps?.sessionEndpointHint ? extractMultiPathTransferEndpoints(deps.sessionEndpointHint) : []);
   let state = createDefaultState();
   let activeListRequestId: string | null = null;
   let sessionGeneration = 0;
@@ -343,6 +353,10 @@ return Math.min(Math.max(acknowledgedChunks, 0), totalChunks);
 
     getCurrentDownloadGeneration() {
       return sessionGeneration;
+    },
+
+    getMultiPathEndpoints() {
+      return multiPathEndpoints;
     },
 
     open(initialRemotePath: string, scopeId = '') {

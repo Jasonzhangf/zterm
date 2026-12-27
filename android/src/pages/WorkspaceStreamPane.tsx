@@ -18,6 +18,7 @@ import { resolveCanonicalMachineGroupKey } from '../lib/workspace-composition';
 import { subscribeNativeForegroundResume, subscribeNativeNetworkChange } from '../lib/native-lifecycle-channel';
 import type { TerminalPageProps } from './terminal-page-types';
 import { readHarmonyDeviceProfile, subscribeHarmonyDeviceProfile } from '../lib/harmony-continuation';
+import { hasDirectIpEndpoint } from '../lib/network-target';
 import {
   computeAdaptiveVirtualDisplaySize,
   isWorkspaceVirtualDisplayTarget,
@@ -337,7 +338,7 @@ const clearControlRecoverTimer = () => {
 };
 const triggerControlRecover = (forceReconnect = false) => {
   const { host: h, launch: l, session: s, onPrepareStreamHost: prepare } = latestRecoveryRef.current;
-  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false && !(h && hasDirectIpEndpoint(h));
   const busyOrReady = !forceReconnect && (s?.state === 'connected' || s?.state === 'connecting' || s?.state === 'reconnecting');
   const blocked = !h || !l || !prepare || workspaceCandidate || offline || busyOrReady;
   const nextId = blocked ? undefined : prepare(h, forceReconnect ? { forceReconnect: true } : undefined);

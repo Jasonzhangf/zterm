@@ -192,10 +192,10 @@ pub(super) fn shell_escape_path(path: &Path) -> String {
 pub(super) fn cors_headers() -> [(&'static str, &'static str); 4] {
     [
         ("access-control-allow-origin", "*"),
-        ("access-control-allow-methods", "GET, POST, HEAD, OPTIONS"),
+        ("access-control-allow-methods", "GET, POST, PUT, HEAD, OPTIONS"),
         (
             "access-control-allow-headers",
-            "Authorization, Content-Type, Range, X-Upload-Id",
+            "Authorization, Content-Type, Range, X-Upload-Id, X-Chunk-Sha256, X-File-Sha256",
         ),
         (
             "access-control-expose-headers",

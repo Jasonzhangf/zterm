@@ -510,11 +510,20 @@ return undefined;
     }));
 
   const applyTransportDiagnostics = (sessionId: string, socket: BridgeTransportSocket) => {
+    const matchedSession = options.stateRef.current.sessions.find((session) => session.id === sessionId);
     applyTransportDiagnosticsRuntime({
       sessionId,
       socket,
       updateSessionSync,
       runtimeDebug: options.runtimeDebug,
+      hostTarget: matchedSession
+        ? {
+            hostId: matchedSession.hostId,
+            daemonHostId: matchedSession.daemonHostId,
+            bridgeHost: matchedSession.bridgeHost,
+            bridgePort: matchedSession.bridgePort,
+          }
+        : undefined,
     });
   };
 

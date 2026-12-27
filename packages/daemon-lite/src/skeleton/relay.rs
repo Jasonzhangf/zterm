@@ -17,10 +17,11 @@ use anyhow::{Context, Result};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
-use tokio_tungstenite::{connect_async, tungstenite::Message};
+use tokio_tungstenite::tungstenite::Message;
 
 #[derive(Debug, Clone)]
 pub(crate) enum RelaySignalPayload {
@@ -57,6 +58,9 @@ fn format_relay_signal_envelope(peer_id: &str, msg: RelaySignalPayload) -> Strin
     }
 }
 
+#[path = "relay_dns_cache.rs"]
+mod relay_dns_cache;
+
 #[path = "relay_policy.rs"]
 mod relay_policy;
 use relay_policy::*;
@@ -68,17 +72,21 @@ struct RelayLoginTokens {
     user: Option<Value>,
 }
 
-async fn login_relay(base: &str, username: &str, password: &str) -> Result<RelayLoginTokens> {
+async fn login_relay(
+    base: &str,
+    username: &str,
+    password: &str,
+    dns_cache_path: &Path,
+) -> Result<RelayLoginTokens> {
     let login_url = url::Url::parse(base)?.join("api/auth/login")?.to_string();
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
-        .build()?;
-    let resp = client
-        .post(&login_url)
-        .json(&json!({ "username": username, "password": password }))
-        .send()
-        .await
-        .with_context(|| format!("relay login request failed: {login_url}"))?;
+    let payload = json!({ "username": username, "password": password });
+    let resp = relay_dns_cache::post_json_with_dns_fallback(
+        &login_url,
+        &payload,
+        Duration::from_secs(15),
+        dns_cache_path,
+    )
+    .await?;
     if !resp.status().is_success() {
         let status = resp.status();
         let body = resp.text().await.unwrap_or_default();
@@ -414,13 +422,14 @@ pub async fn run_relay_loop(
         }
     };
     let base = normalize_relay_base(&relay.relay_url);
+    let dns_cache_path = relay_dns_cache::relay_dns_cache_path(&cfg.zterm_dir);
     println!("traversal relay: {base} (host={})", relay.host_id);
 
     let mut reconnect_attempt: u32 = 0;
     let mut skip_next_backoff = false;
     loop {
         let tokens = if !relay.password.is_empty() && !relay.username.is_empty() {
-            match login_relay(&base, &relay.username, &relay.password).await {
+            match login_relay(&base, &relay.username, &relay.password, &dns_cache_path).await {
                 Ok(t) => t,
                 Err(err) => {
                     eprintln!("relay login error: {err}");
@@ -476,8 +485,11 @@ pub async fn run_relay_loop(
             .append_pair("appVersion", env!("CARGO_PKG_VERSION"))
             .append_pair("daemonVersion", env!("CARGO_PKG_VERSION"));
 
-        let ws_stream = match connect_async(ws_url.as_str()).await {
-            Ok((stream, _)) => stream,
+        let ws_stream =
+            match relay_dns_cache::connect_ws_with_dns_fallback(ws_url.as_str(), &dns_cache_path)
+                .await
+            {
+                Ok((stream, _)) => stream,
             Err(err) => {
                 eprintln!("relay ws connect error: {err}");
                 let delay = resolve_relay_reconnect_delay_ms(reconnect_attempt);
