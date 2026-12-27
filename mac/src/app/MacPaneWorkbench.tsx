@@ -120,6 +120,13 @@ interface MacPaneWorkbenchProps {
     contentHeight: number;
     orientation: FloatingContentOrientation;
   }) => void;
+  onOrbPane?: (paneId: string, info: {
+    tab: MacWorkbenchTab;
+    aspectRatio: number;
+    contentWidth: number;
+    contentHeight: number;
+    orientation: FloatingContentOrientation;
+  }) => void;
   isFloatingWindow?: boolean;
   floatingPinnedOnTop?: boolean;
   floatingAspectLabel?: string | null;
@@ -217,6 +224,7 @@ export function MacPaneWorkbench({
   windowFullScreen = false,
   onSetWindowFullScreen,
   onFloatPane,
+  onOrbPane,
   isFloatingWindow = false,
   floatingPinnedOnTop = true,
   floatingAspectLabel = null,
@@ -863,6 +871,7 @@ return updated;
         onSplitPane={handleSplitPaneDirect}
         onTogglePaneFullscreen={handleTogglePaneFullscreen}
         onFloatPane={onFloatPane}
+        onOrbPane={onOrbPane}
         isFloatingWindow={isFloatingWindow}
         floatingPinnedOnTop={floatingPinnedOnTop}
         floatingAspectLabel={floatingAspectLabel}

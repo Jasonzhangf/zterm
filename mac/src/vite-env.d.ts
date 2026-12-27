@@ -108,6 +108,7 @@ declare global {
           preferredContentWidth?: number;
           preferredContentHeight?: number;
           layout?: unknown;
+          initialOrb?: boolean;
         }) => Promise<{ ok: boolean; windowId?: string; error?: string }>;
         detachTabToWindow?: (payload: {
           title: string;

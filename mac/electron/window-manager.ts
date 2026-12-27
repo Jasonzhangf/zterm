@@ -205,6 +205,7 @@ export interface CreateMacWindowManagerOptions {
   }): MacRestorePillHandle;
   createFloatingOrbWindow?(options: {
     windowId: string;
+    title?: string;
     bounds: Rectangle;
     onRestore: () => void;
     onClosed?: () => void;
@@ -232,6 +233,7 @@ export interface MacWindowManager {
     preferredContentHeight?: number;
     sourceWindowId?: string;
     layout?: unknown;
+    initialOrb?: boolean;
     displayContext: MacWindowDisplayContext;
   }): { windowId: string; window: MacManagedWindow };
   createDetachedWindow(request: {
@@ -1141,7 +1143,7 @@ void window.loadFile(target.filePath!, { query: target.query });
       window.show();
       window.focus();
       updateRecord(windowId, { collapsed: false, fullScreen: true, lastFocusedAt: now() });
-      } else if ((isFloating && Boolean(createOptions?.fromRestore))) {
+      } else if ((isFloating && (Boolean(createOptions?.fromRestore) || Boolean(restoredRecord?.floatingOrb)))) {
       const ctx = options.resolveDisplayContextForWindow?.(window, records.get(windowId)) ?? {
         displayId: null,
         displayLabel: '当前屏幕',
@@ -1338,6 +1340,7 @@ geometryPersistTimers.set(windowId, setTimeout(() => {
     preferredContentHeight?: number;
     sourceWindowId?: string;
     layout?: unknown;
+    initialOrb?: boolean;
     displayContext: MacWindowDisplayContext;
   }) {
     const newId = createWindowId();
@@ -1379,6 +1382,7 @@ geometryPersistTimers.set(windowId, setTimeout(() => {
       lastFocusedAt: now(),
       displayId: request.displayContext.displayId ?? undefined,
       floating: true,
+      floatingOrb: Boolean(request.initialOrb),
       aspectRatio: ratio,
       chromeHeight,
       floatingPayload: payload,
@@ -1577,6 +1581,7 @@ if ((!win || win.isDestroyed() || !existing)) return null;
         let orbHandle: MacRestorePillHandle;
         orbHandle = options.createFloatingOrbWindow!({
           windowId,
+          title: records.get(windowId)?.title || 'ZTerm',
           bounds: orbBounds,
           onRestore: () => {
             setFloatingOrb(windowId, { orb: false, displayContext: resolveLatestContext() });
