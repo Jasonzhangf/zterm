@@ -80,6 +80,20 @@ export const MULTI_WINDOW_SQUARE_PACK_TABLE: readonly NearSquareGridSpec[] = [
   { count: 6, cols: 3, rows: 2 },
 ] as const;
 
+function pickBestNearSquareGrid(n: number, cellW: number, cellH: number): { cols: number; rows: number } {
+  const safeW = Math.max(1, cellW);
+  const safeH = Math.max(1, cellH);
+  const candidates = Array.from({ length: n }, (_, idx) => {
+    const cols = idx + 1;
+    const rows = Math.ceil(n / cols);
+    const totalW = cols * safeW;
+    const totalH = rows * safeH;
+    const score = totalW * totalH * (1 + 0.35 * Math.abs(Math.log(totalW / totalH)));
+    return { cols, rows, score };
+  });
+  return candidates.reduce((best, item) => (item.score < best.score ? item : best));
+}
+
 export function resolveNearSquareGrid(
   windowCount: number,
   cellW = 10,
@@ -89,29 +103,7 @@ export function resolveNearSquareGrid(
   const tableHit = MULTI_WINDOW_SQUARE_PACK_TABLE.find((entry) => entry.count === n);
   return tableHit && Math.abs(cellW / Math.max(1, cellH) - 10 / 12) < 0.05
     ? { cols: tableHit.cols, rows: tableHit.rows }
-    : (() => {
-      const safeW = Math.max(1, cellW);
-      const safeH = Math.max(1, cellH);
-      let bestCols = 1;
-      let bestRows = n;
-      let bestScore = Number.POSITIVE_INFINITY;
-      for (let cols = 1; cols <= n; cols += 1) {
-        const rows = Math.ceil(n / cols);
-        const totalW = cols * safeW;
-        const totalH = rows * safeH;
-        const area = totalW * totalH;
-        const aspectPenalty = 1 + 0.35 * Math.abs(Math.log(totalW / totalH));
-        const score = area * aspectPenalty;
-        score < bestScore
-          ? (() => {
-            bestScore = score;
-            bestCols = cols;
-            bestRows = rows;
-          })()
-          : undefined;
-      }
-      return { cols: bestCols, rows: bestRows };
-    })();
+    : pickBestNearSquareGrid(n, cellW, cellH);
 }
 
 export function isTargetInAtlasLayout(
@@ -436,6 +428,69 @@ export function projectAtlasInputPoint(params: {
  * `RemoteWindowCanvasLayoutV1` so canvas-based clients (Android) reuse their
  * single crop/input pipeline when multiple apps share 1 Stage Atlas encoder.
  */
+function buildCanvasLayoutFromTiled(
+  layout: RemoteWindowTiledLayout,
+  options?: {
+    layoutGeneration?: number;
+    atlasBounds?: { w: number; h: number } | null;
+    focusTargetId?: string | null;
+    activePid?: number | null;
+    allowedTargetIds?: ReadonlyArray<string>;
+  },
+): RemoteWindowCanvasLayoutV1 | null {
+  const allowedSet = options?.allowedTargetIds && options.allowedTargetIds.length > 0
+    ? new Set(options.allowedTargetIds)
+    : null;
+  const focusSlot = options?.focusTargetId
+    ? layout.slots.find((s) => s.targetId === options.focusTargetId)
+    : undefined;
+  const effectivePid = options?.activePid && options.activePid > 0
+    ? options.activePid
+    : (focusSlot && focusSlot.pid > 0 ? focusSlot.pid : null);
+
+  // Strictly filter out any slots outside the current transmission page (e.g., unrelated apps).
+  const pageSlots = layout.slots.filter((slot) => (
+    allowedSet
+      ? (allowedSet.has(slot.targetId) || (effectivePid !== null && slot.pid === effectivePid))
+      : (effectivePid === null || slot.pid === effectivePid)
+  ));
+  const effectiveSlots = pageSlots.length > 0 ? pageSlots : layout.slots;
+  const hasSubFrameCrop = effectiveSlots.some((s) => s.nw < 0.995 || s.nh < 0.995);
+  const atlasBoundsKnown = Boolean(
+    options?.atlasBounds
+    && options.atlasBounds.w > 0
+    && options.atlasBounds.h > 0,
+  );
+  const canvasW = Math.max(1, Math.round(options?.atlasBounds?.w || 10_000));
+  const canvasH = Math.max(1, Math.round(options?.atlasBounds?.h || 10_000));
+  const resolvedFocusId = (options?.focusTargetId && effectiveSlots.some((s) => s.targetId === options.focusTargetId))
+    ? options.focusTargetId
+    : (effectiveSlots[0]?.targetId || '');
+  return effectiveSlots.length < 2 && !hasSubFrameCrop
+    ? null
+    : {
+      version: 1,
+      layoutGeneration: Math.max(1, Math.round(options?.layoutGeneration ?? 1)),
+      atlasBoundsKnown,
+      canvasSize: { width: canvasW, height: canvasH },
+      focusTargetId: resolvedFocusId,
+      windows: effectiveSlots.map((slot, idx) => {
+        const rect = {
+          x: Math.round(slot.nx * canvasW),
+          y: Math.round(slot.ny * canvasH),
+          width: Math.max(1, Math.round(slot.nw * canvasW)),
+          height: Math.max(1, Math.round(slot.nh * canvasH)),
+        };
+        return {
+          windowId: slot.targetId,
+          sourceRectTopLeftPx: rect,
+          canvasRectPx: rect,
+          zIndex: idx,
+        };
+      }),
+    };
+}
+
 export function projectTiledLayoutToCanvasLayout(
   tiledLayout: RemoteWindowTiledLayout | null | undefined,
   options?: {
@@ -447,60 +502,7 @@ export function projectTiledLayoutToCanvasLayout(
   },
 ): RemoteWindowCanvasLayoutV1 | null {
   const hasSlots = Boolean(tiledLayout && Array.isArray(tiledLayout.slots) && tiledLayout.slots.length > 0);
-  return hasSlots ? (() => {
-    const layout = tiledLayout!;
-    const allowedSet = options?.allowedTargetIds && options.allowedTargetIds.length > 0
-      ? new Set(options.allowedTargetIds)
-      : null;
-    const focusSlot = options?.focusTargetId
-      ? layout.slots.find((s) => s.targetId === options.focusTargetId)
-      : undefined;
-    const effectivePid = options?.activePid && options.activePid > 0
-      ? options.activePid
-      : (focusSlot && focusSlot.pid > 0 ? focusSlot.pid : null);
-
-    // Strictly filter out any slots outside the current transmission page (e.g., unrelated apps).
-    const pageSlots = layout.slots.filter((slot) => (
-      allowedSet
-        ? (allowedSet.has(slot.targetId) || (effectivePid !== null && slot.pid === effectivePid))
-        : (effectivePid === null || slot.pid === effectivePid)
-    ));
-    const effectiveSlots = pageSlots.length > 0 ? pageSlots : layout.slots;
-    const hasSubFrameCrop = effectiveSlots.some((s) => s.nw < 0.995 || s.nh < 0.995);
-    return effectiveSlots.length < 2 && !hasSubFrameCrop ? null : (() => {
-      const atlasBoundsKnown = Boolean(
-        options?.atlasBounds
-        && options.atlasBounds.w > 0
-        && options.atlasBounds.h > 0,
-      );
-      const canvasW = Math.max(1, Math.round(options?.atlasBounds?.w || 10_000));
-      const canvasH = Math.max(1, Math.round(options?.atlasBounds?.h || 10_000));
-      const resolvedFocusId = (options?.focusTargetId && effectiveSlots.some((s) => s.targetId === options.focusTargetId))
-        ? options.focusTargetId
-        : (effectiveSlots[0]?.targetId || '');
-      return {
-        version: 1,
-        layoutGeneration: Math.max(1, Math.round(options?.layoutGeneration ?? 1)),
-        atlasBoundsKnown,
-        canvasSize: { width: canvasW, height: canvasH },
-        focusTargetId: resolvedFocusId,
-        windows: effectiveSlots.map((slot, idx) => {
-          const rect = {
-            x: Math.round(slot.nx * canvasW),
-            y: Math.round(slot.ny * canvasH),
-            width: Math.max(1, Math.round(slot.nw * canvasW)),
-            height: Math.max(1, Math.round(slot.nh * canvasH)),
-          };
-          return {
-            windowId: slot.targetId,
-            sourceRectTopLeftPx: rect,
-            canvasRectPx: rect,
-            zIndex: idx,
-          };
-        }),
-      };
-    })();
-  })() : null;
+  return hasSlots ? buildCanvasLayoutFromTiled(tiledLayout!, options) : null;
 }
 
 export const ATLAS_FRAME_COMMIT_GATE_DEFAULT_ASPECT_TOLERANCE = 0.08;

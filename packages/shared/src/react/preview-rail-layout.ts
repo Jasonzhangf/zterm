@@ -48,8 +48,12 @@ export interface ProportionalPreviewRailResult {
 }
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+const failLayout = (message: string): never => {
+  throw new Error(message);
+};
 const raiseIf = (condition: boolean, message: string): void => {
-  condition ? (() => { throw new Error(message); })() : undefined;
+  const check = condition ? () => failLayout(message) : () => undefined;
+  check();
 };
 
 export function normalizePreviewSourceAspect(raw: number | undefined, fallback = 1): number {

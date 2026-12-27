@@ -96,22 +96,21 @@ export function resolveMacRemoteStreamSourceKind(
   const explicit = tab && isMacRemoteStreamSourceKind(tab.remoteStreamSourceKind)
     ? tab.remoteStreamSourceKind
     : null;
-  return !tab
-    ? 'group'
-    : explicit ?? (() => {
-        const isBrowser = tab.preferredTargetKind === 'browser';
-        const targetId = tab.remoteStreamTargetId ?? '';
-        const isDesktopDisplay = tab.remoteStreamMode === 'desktop'
-          || isDesktopDisplayTargetId(targetId);
-        const isStandalone = tab.remoteStreamIsolation === 'standalone'
-          || tab.remoteStreamMode === 'fullscreen-app';
-        return decideWorkspaceExact(MAC_LEGACY_STREAM_SOURCE_RULES, {
-          hasExplicitSourceKind: false,
-          isBrowser,
-          isDesktopDisplay,
-          isStandalone,
-        }).resolved;
-      })();
+  const deriveLegacy = (legacyTab: MacLegacyStreamSourceTabLike): MacRemoteStreamSourceKind => {
+    const isBrowser = legacyTab.preferredTargetKind === 'browser';
+    const targetId = legacyTab.remoteStreamTargetId ?? '';
+    const isDesktopDisplay = legacyTab.remoteStreamMode === 'desktop'
+      || isDesktopDisplayTargetId(targetId);
+    const isStandalone = legacyTab.remoteStreamIsolation === 'standalone'
+      || legacyTab.remoteStreamMode === 'fullscreen-app';
+    return decideWorkspaceExact(MAC_LEGACY_STREAM_SOURCE_RULES, {
+      hasExplicitSourceKind: false,
+      isBrowser,
+      isDesktopDisplay,
+      isStandalone,
+    }).resolved;
+  };
+  return !tab ? 'group' : (explicit ?? deriveLegacy(tab));
 }
 
 export interface MacTargetSourceKindFacts {

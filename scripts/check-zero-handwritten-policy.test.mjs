@@ -73,6 +73,21 @@ test('rejects hidden __policyOnce and ternary IIFE scaffolds in TS files', () =>
   }
 });
 
+test('rejects hidden scaffolds in @policy-table files even when listed in hiddenBranchFiles baseline', () => {
+  const rel = 'packages/shared/src/policy-hidden.ts';
+  const root = makeFixture(
+    { schema: 4, hiddenBranchFiles: { [rel]: { total: 99, hiddenId: 99, hiddenIife: 99, conditionalLoop: 99 } } },
+    { [rel]: '// @policy-table\nexport function f(a: boolean) { return a ? (() => 1)() : 0; }' },
+  );
+  try {
+    const res = runGate(root);
+    assert.equal(res.status, 1);
+    assert.match(res.stderr, /hidden-policy-table packages\/shared\/src\/policy-hidden\.ts: 1 > hard-zero 0/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('passes when unmarked file stays within baseline and ignores tests', () => {
   const rel = 'packages/shared/src/existing.ts';
   const root = makeFixture(

@@ -42,21 +42,18 @@ export function resolveGameModeCapturePolicy(gameMode: boolean): GameModeCapture
   );
 }
 
+function computeDisplayPixels(screen: Screen): { widthPx: number; heightPx: number } | null {
+  const dpr = Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
+  const rawW = Number(screen.width) * dpr;
+  const rawH = Number(screen.height) * dpr;
+  return Number.isFinite(rawW) && Number.isFinite(rawH) && rawW > 0 && rawH > 0
+    ? { widthPx: Math.round(rawW), heightPx: Math.round(rawH) }
+    : null;
+}
+
 export function readClientTargetDisplayPixels(): { widthPx: number; heightPx: number } | null {
   const screen = typeof window === 'undefined' ? null : window.screen;
-  return screen ? (() => {
-    const dpr = Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0
-      ? window.devicePixelRatio
-      : 1;
-    const rawW = Number(screen.width) * dpr;
-    const rawH = Number(screen.height) * dpr;
-    return Number.isFinite(rawW) && Number.isFinite(rawH) && rawW > 0 && rawH > 0
-      ? {
-          widthPx: Math.round(rawW),
-          heightPx: Math.round(rawH),
-        }
-      : null;
-  })() : null;
+  return screen ? computeDisplayPixels(screen) : null;
 }
 
 export function resolveGameModeCaptureBounds(options: {
@@ -124,18 +121,20 @@ export interface WebGamepadLike {
 
 export type RemoteGamepadInputEvent = Extract<RemoteWindowInputEventPayload['event'], { kind: 'gamepad' }>;
 
+function scaleGamepadAxisValue(value: number, invertY: boolean, deadzone: number): number {
+  const clamped = Math.max(-1, Math.min(1, value));
+  const rescaled = ((Math.abs(clamped) - deadzone) / (1 - deadzone)) * Math.sign(clamped);
+  const oriented = invertY ? -rescaled : rescaled;
+  return Math.abs(clamped) < deadzone
+    ? 0
+    : oriented >= 0
+      ? Math.min(32767, Math.round(oriented * 32767))
+      : Math.max(-32768, Math.round(oriented * 32768));
+}
+
 export function normalizeGamepadAxis(value: number | undefined, invertY: boolean, deadzone = 0.08): number {
   return typeof value === 'number' && Number.isFinite(value)
-    ? (() => {
-        const clamped = Math.max(-1, Math.min(1, value));
-        const rescaled = ((Math.abs(clamped) - deadzone) / (1 - deadzone)) * Math.sign(clamped);
-        const oriented = invertY ? -rescaled : rescaled;
-        return Math.abs(clamped) < deadzone
-          ? 0
-          : oriented >= 0
-            ? Math.min(32767, Math.round(oriented * 32767))
-            : Math.max(-32768, Math.round(oriented * 32768));
-      })()
+    ? scaleGamepadAxisValue(value, invertY, deadzone)
     : 0;
 }
 

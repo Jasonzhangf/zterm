@@ -11,18 +11,6 @@
       "hiddenIife": 2,
       "conditionalLoop": 0
     },
-    "android/src/components/terminal/remote-window-overlay-geometry.ts": {
-      "total": 3,
-      "hiddenId": 0,
-      "hiddenIife": 3,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/remote-window-overlay-helpers.ts": {
-      "total": 3,
-      "hiddenId": 0,
-      "hiddenIife": 3,
-      "conditionalLoop": 0
-    },
     "android/src/components/terminal/remote-window-overlay-projection.ts": {
       "total": 4,
       "hiddenId": 0,
@@ -95,12 +83,6 @@
       "hiddenIife": 2,
       "conditionalLoop": 5
     },
-    "android/src/contexts/session-transport-failure-chips.ts": {
-      "total": 9,
-      "hiddenId": 0,
-      "hiddenIife": 9,
-      "conditionalLoop": 0
-    },
     "android/src/hooks/session-open-action-chips.ts": {
       "total": 12,
       "hiddenId": 8,
@@ -143,31 +125,7 @@
       "hiddenIife": 1,
       "conditionalLoop": 0
     },
-    "android/src/lib/control-center/client-control-center.ts": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
-      "conditionalLoop": 0
-    },
-    "android/src/lib/file-transfer-session-chips.ts": {
-      "total": 8,
-      "hiddenId": 0,
-      "hiddenIife": 8,
-      "conditionalLoop": 0
-    },
     "android/src/lib/file-transfer-session-runtime.ts": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
-      "conditionalLoop": 0
-    },
-    "android/src/lib/foreground-resume-telemetry.ts": {
-      "total": 3,
-      "hiddenId": 0,
-      "hiddenIife": 3,
-      "conditionalLoop": 0
-    },
-    "android/src/lib/harmony-drop-bridge.ts": {
       "total": 2,
       "hiddenId": 0,
       "hiddenIife": 2,
@@ -191,12 +149,6 @@
       "hiddenIife": 1,
       "conditionalLoop": 0
     },
-    "android/src/lib/remote-window-message-chips.ts": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
     "android/src/lib/remote-window-message-runtime.ts": {
       "total": 1,
       "hiddenId": 0,
@@ -208,18 +160,6 @@
       "hiddenId": 24,
       "hiddenIife": 1,
       "conditionalLoop": 12
-    },
-    "android/src/lib/remote-window-video-quality-chips.ts": {
-      "total": 8,
-      "hiddenId": 0,
-      "hiddenIife": 8,
-      "conditionalLoop": 0
-    },
-    "android/src/lib/session-tail-refresh-store.ts": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
     },
     "android/src/lib/shell-skeleton/event-bus.ts": {
       "total": 1,
@@ -239,41 +179,17 @@
       "hiddenIife": 0,
       "conditionalLoop": 2
     },
-    "android/src/lib/workspace-composition.ts": {
-      "total": 3,
-      "hiddenId": 0,
-      "hiddenIife": 3,
-      "conditionalLoop": 0
-    },
-    "android/src/lib/workspace-split-tree.ts": {
-      "total": 6,
-      "hiddenId": 0,
-      "hiddenIife": 6,
-      "conditionalLoop": 0
-    },
     "android/src/pages/useTerminalKeyboardViewportDomain.ts": {
       "total": 6,
       "hiddenId": 5,
       "hiddenIife": 0,
       "conditionalLoop": 1
     },
-    "android/src/pages/workspace-stream-target.ts": {
-      "total": 5,
-      "hiddenId": 0,
-      "hiddenIife": 5,
-      "conditionalLoop": 0
-    },
     "android/src/plugins/DeviceClipboardPlugin.ts": {
       "total": 6,
       "hiddenId": 5,
       "hiddenIife": 0,
       "conditionalLoop": 1
-    },
-    "android/src/traversal-relay/relay-server-chips.ts": {
-      "total": 3,
-      "hiddenId": 0,
-      "hiddenIife": 3,
-      "conditionalLoop": 0
     },
     "android/src/traversal-relay/store.ts": {
       "total": 1,
@@ -347,22 +263,10 @@
       "hiddenIife": 5,
       "conditionalLoop": 0
     },
-    "android/src/pages/WorkspaceLayoutEditor.tsx": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
-      "conditionalLoop": 0
-    },
     "android/src/pages/WorkspaceStreamPane.tsx": {
       "total": 3,
       "hiddenId": 0,
       "hiddenIife": 3,
-      "conditionalLoop": 0
-    },
-    "android/src/pages/connections-page-helpers.tsx": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
       "conditionalLoop": 0
     },
     "packages/cli/src/application-connection.ts": {
@@ -383,12 +287,6 @@
       "hiddenIife": 2,
       "conditionalLoop": 0
     },
-    "packages/cli/src/operators/cli-account-client-chips.ts": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
     "packages/cli/src/remote-transfer.ts": {
       "total": 6,
       "hiddenId": 5,
@@ -406,36 +304,6 @@
       "hiddenId": 2,
       "hiddenIife": 0,
       "conditionalLoop": 1
-    },
-    "packages/desktop-gateway/src/desktop-platform-contracts.ts": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
-      "conditionalLoop": 0
-    },
-    "packages/desktop-gateway/src/operators/command-pipeline.ts": {
-      "total": 5,
-      "hiddenId": 0,
-      "hiddenIife": 5,
-      "conditionalLoop": 0
-    },
-    "packages/ios-host/src/ios-capacitor-adapter.ts": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
-      "conditionalLoop": 0
-    },
-    "packages/ios-host/src/ios-device-lifecycle.ts": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
-      "conditionalLoop": 0
-    },
-    "packages/ios-host/src/ios-permissions.ts": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
-      "conditionalLoop": 0
     },
     "packages/shared/src/connection/bridge-connection.ts": {
       "total": 3,
@@ -467,42 +335,6 @@
       "hiddenIife": 0,
       "conditionalLoop": 1
     },
-    "packages/shared/src/operators/clipboard-hub-chips.ts": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
-    "packages/shared/src/react/preview-rail-layout.ts": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
-    "packages/shared/src/remote-window/atlas-view-switch-fsm.ts": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
-      "conditionalLoop": 0
-    },
-    "packages/shared/src/remote-window/game-mode-policy.ts": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
-      "conditionalLoop": 0
-    },
-    "packages/shared/src/remote-window/host-stream-control.ts": {
-      "total": 5,
-      "hiddenId": 0,
-      "hiddenIife": 5,
-      "conditionalLoop": 0
-    },
-    "packages/shared/src/remote-window/remote-audio-playback.ts": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
-      "conditionalLoop": 0
-    },
     "packages/shared/src/remote-window/remote-window-abr.ts": {
       "total": 3,
       "hiddenId": 2,
@@ -510,12 +342,6 @@
       "conditionalLoop": 1
     },
     "packages/shared/src/remote-window/remote-window-browser.ts": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
-    "packages/shared/src/remote-window/stage-layout-config.ts": {
       "total": 1,
       "hiddenId": 0,
       "hiddenIife": 1,
@@ -551,24 +377,6 @@
       "hiddenIife": 2,
       "conditionalLoop": 0
     },
-    "mac/src/app/operators/mac-host-visibility-policy.ts": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
-    "mac/src/app/operators/panel-drop-policy.ts": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
-    "mac/src/app/operators/panel-screenshot-editor-policy.ts": {
-      "total": 5,
-      "hiddenId": 0,
-      "hiddenIife": 5,
-      "conditionalLoop": 0
-    },
     "mac/src/app/remote-window/MacRemoteWindowClient.ts": {
       "total": 3,
       "hiddenId": 0,
@@ -592,24 +400,6 @@
       "hiddenId": 5,
       "hiddenIife": 0,
       "conditionalLoop": 1
-    },
-    "mac/src/app/workspace/window-instance-guard.ts": {
-      "total": 3,
-      "hiddenId": 0,
-      "hiddenIife": 3,
-      "conditionalLoop": 0
-    },
-    "mac/src/lib/bridge-transport-table.ts": {
-      "total": 6,
-      "hiddenId": 0,
-      "hiddenIife": 6,
-      "conditionalLoop": 0
-    },
-    "mac/src/operators/mac-source-policy.ts": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
     },
     "mac/src/app/MacAppShell.tsx": {
       "total": 8,
@@ -639,12 +429,6 @@
       "total": 24,
       "hiddenId": 0,
       "hiddenIife": 24,
-      "conditionalLoop": 0
-    },
-    "mac/src/app/window/MacDisplayProjectionPopover.tsx": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
       "conditionalLoop": 0
     },
     "mac/electron/local-tmux.ts": {

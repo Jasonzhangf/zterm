@@ -34,6 +34,10 @@ export function decodeBase64Text(chunks: string[]): string {
   return text;
 }
 
+function failTransfer(message: string): never {
+  throw new Error(message);
+}
+
 export function buildOrderedPreviewChunks(input: {
   chunks: Map<number, string>;
   expectedChunks: number | null;
@@ -41,32 +45,22 @@ export function buildOrderedPreviewChunks(input: {
 }): string[] {
   const expectedChunks =
     input.expectedChunks ?? (input.expectedBytes === 0 ? 0 : input.chunks.size);
-  !Number.isInteger(expectedChunks)
+  const countInvalid = !Number.isInteger(expectedChunks)
     || expectedChunks < 0
-    || input.chunks.size !== expectedChunks
-    ? (() => {
-      throw new Error(
-        `incomplete text preview: received ${input.chunks.size} of ${expectedChunks} chunks`,
-      );
-    })()
-    : undefined;
-  let observedBytes = 0;
-  const orderedChunks: string[] = [];
-  for (let index = 0; index < expectedChunks; index += 1) {
+    || input.chunks.size !== expectedChunks;
+  void (countInvalid && failTransfer(
+    `incomplete text preview: received ${input.chunks.size} of ${expectedChunks} chunks`,
+  ));
+  const orderedChunks = Array.from({ length: expectedChunks }, (_, index) => {
     const chunk = input.chunks.get(index);
-    const safeChunk = typeof chunk === 'string'
+    return typeof chunk === 'string'
       ? chunk
-      : (() => { throw new Error(`incomplete text preview: missing chunk ${index}`); })();
-    observedBytes += decodeBase64Bytes(safeChunk).length;
-    orderedChunks.push(safeChunk);
-  }
-  observedBytes !== input.expectedBytes
-    ? (() => {
-      throw new Error(
-        `text preview size mismatch: received ${observedBytes} bytes, expected ${input.expectedBytes}`,
-      );
-    })()
-    : undefined;
+      : failTransfer(`incomplete text preview: missing chunk ${index}`);
+  });
+  const observedBytes = orderedChunks.reduce((sum, chunk) => sum + decodeBase64Bytes(chunk).length, 0);
+  void (observedBytes !== input.expectedBytes && failTransfer(
+    `text preview size mismatch: received ${observedBytes} bytes, expected ${input.expectedBytes}`,
+  ));
   return orderedChunks;
 }
 
@@ -589,32 +583,22 @@ export function startBinaryFastPathDownloadExecution(options: {
     .then(() => {
       binarySettled = true;
       releaseBinaryController();
-      !options.isBinaryCurrent()
-        ? (() => {
-          void options.downloadStore?.abort({
-            destination: options.resolvedDestination,
-          });
+      const finalizeBinary = () => options.downloadStore
+        ?.complete({
+          destination: options.resolvedDestination,
+          totalBytes: options.totalBytes,
+        })
+        .then(() => {
+          void (options.isBinaryCurrent() && options.onCompleted());
           options.deleteDownloadSession();
-        })()
-        : (() => {
-          void options.downloadStore
-            ?.complete({
-              destination: options.resolvedDestination,
-              totalBytes: options.totalBytes,
-            })
-            .then(() => {
-              options.isBinaryCurrent()
-                ? (() => {
-                  options.onCompleted();
-                  options.deleteDownloadSession();
-                })()
-                : options.deleteDownloadSession();
-            })
-            .catch((completeError) => {
-              binarySettled = false;
-              finishBinaryFailure(completeError);
-            });
-        })();
+        })
+        .catch((completeError) => {
+          binarySettled = false;
+          finishBinaryFailure(completeError);
+        });
+      void (options.isBinaryCurrent()
+        ? finalizeBinary()
+        : (options.downloadStore?.abort({ destination: options.resolvedDestination }), options.deleteDownloadSession()));
     })
     .catch((error) => {
       !binarySettled ? finishBinaryFailure(error) : undefined;
@@ -638,15 +622,13 @@ export async function executePersistCompletedDownload(options: {
   let completionOwnedCleanup = false;
   let disposedAfterPersist = false;
   try {
-    const validationError = options.validationError;
-    validationError ? (() => { throw new Error(validationError); })() : undefined;
+    void (options.validationError && failTransfer(options.validationError));
     const downloadStore = options.downloadStore
-      ?? (() => { throw new Error('download persistence capability unavailable'); })();
+      ?? failTransfer('download persistence capability unavailable');
     const requestDestination = options.requestDestination
-      ?? (() => { throw new Error(`download destination missing for ${options.requestId}`); })();
-    requestDestination.scopeId !== options.requestScopeId
-      ? (() => { throw new Error(`download scope changed for ${options.requestId}`); })()
-      : undefined;
+      ?? failTransfer(`download destination missing for ${options.requestId}`);
+    void (requestDestination.scopeId !== options.requestScopeId
+      && failTransfer(`download scope changed for ${options.requestId}`));
     await downloadStore.persist({
       requestId: options.requestId,
       fileName: options.fileName,

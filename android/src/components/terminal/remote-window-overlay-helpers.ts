@@ -110,18 +110,17 @@ export function triggerAutoMobileBrowserUa(options: {
     && target
     && isRemoteWindowCdpBrowserTarget(target),
   );
-  canTrigger && lastStreamIdRef.current !== streamId ? (() => {
-    lastStreamIdRef.current = streamId!;
-    setBrowserUserAgent('mobile');
-    setBrowserUserAgentStatus('pending');
-    setBrowserUserAgentError(null);
-    void setBrowserUserAgentRequest!(activeSessionId!, target!, 'mobile')
-      .then(() => setBrowserUserAgentStatus('applied'))
-      .catch((e: unknown) => {
-        setBrowserUserAgentStatus('rejected');
-        setBrowserUserAgentError(e instanceof Error ? e.message : String(e));
-      });
-  })() : undefined;
+  const shouldTrigger = canTrigger && lastStreamIdRef.current !== streamId;
+  void (shouldTrigger && (lastStreamIdRef.current = streamId!));
+  void (shouldTrigger && setBrowserUserAgent('mobile'));
+  void (shouldTrigger && setBrowserUserAgentStatus('pending'));
+  void (shouldTrigger && setBrowserUserAgentError(null));
+  void (shouldTrigger && setBrowserUserAgentRequest!(activeSessionId!, target!, 'mobile')
+    .then(() => setBrowserUserAgentStatus('applied'))
+    .catch((e: unknown) => {
+      setBrowserUserAgentStatus('rejected');
+      setBrowserUserAgentError(e instanceof Error ? e.message : String(e));
+    }));
 }
 
 export function formatInputRoute(target: RemoteWindowStreamTargetManifest) {
@@ -190,28 +189,26 @@ export function toOverlayTouchGesture(
   currentViewport: FullscreenViewportState,
   localPanStart: { pointerId: number; startPanX: number; startPanY: number } | null,
 ): SurfacePointerGesture | null {
+  const start = localPanStart || {
+    pointerId: gesture.pointerId,
+    startPanX: currentViewport.panX,
+    startPanY: currentViewport.panY,
+  };
   return gesture.mode === 'idle'
     ? null
     : gesture.mode === 'localPan'
-      ? (() => {
-        const start = localPanStart || {
-          pointerId: gesture.pointerId,
-          startPanX: currentViewport.panX,
-          startPanY: currentViewport.panY,
-        };
-        return {
-          mode: 'pan',
-          pointerId: gesture.pointerId,
-          startClientX: gesture.startClientX,
-          startClientY: gesture.startClientY,
-          startAtMs: gesture.startAtMs,
-          lastClientX: gesture.lastClientX,
-          lastClientY: gesture.lastClientY,
-          startPanX: start.startPanX,
-          startPanY: start.startPanY,
-          moved: gesture.moved,
-        };
-      })()
+      ? {
+        mode: 'pan',
+        pointerId: gesture.pointerId,
+        startClientX: gesture.startClientX,
+        startClientY: gesture.startClientY,
+        startAtMs: gesture.startAtMs,
+        lastClientX: gesture.lastClientX,
+        lastClientY: gesture.lastClientY,
+        startPanX: start.startPanX,
+        startPanY: start.startPanY,
+        moved: gesture.moved,
+      }
       : gesture;
 }
 
@@ -402,18 +399,16 @@ export function projectRemoteWindowCompositeFocus(
       : null;
   const effectiveFocusedId =
     focusedWindowId ?? (state.phase === 'targetLocked' ? state.target.streamTargetId : null);
+  const lockedTargets = state.phase === 'targetLocked' ? state.targets : [];
+  const matchesTargetWindowId = (windowId: string) =>
+    lockedTargets.some((t) => t.streamTargetId === windowId && t.videoTarget.windowId === effectiveFocusedId);
   const focusedWindowSlot = compositeLayout
     ? (compositeLayout.windows.find((w) =>
         Boolean(effectiveFocusedId)
         && (
           w.windowId === effectiveFocusedId
           || w.windowId.endsWith(`:${effectiveFocusedId}`)
-          || (state.phase === 'targetLocked'
-            ? (() => {
-              const matchedTarget = state.targets.find((t) => t.streamTargetId === w.windowId);
-              return Boolean(matchedTarget && matchedTarget.videoTarget.windowId === effectiveFocusedId);
-            })()
-            : false)
+          || matchesTargetWindowId(w.windowId)
         )) ?? compositeLayout.windows[0] ?? null)
     : null;
   return { compositeLayout, effectiveFocusedId, focusedWindowSlot };

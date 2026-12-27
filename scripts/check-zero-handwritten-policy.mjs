@@ -222,11 +222,13 @@ function collectMarkedTsPolicyCounts() {
 
 function collectTsHiddenBranchCounts() {
   const counts = {};
+  const markedPolicyTableHidden = {};
   for (const [dir, suffix] of TS_POLICY_ROOTS) {
     for (const file of walk(join(root, dir), suffix)) {
       const rel = relative(root, file);
       if (isTestOrGenerated(rel)) continue;
       const raw = readFileSync(file, 'utf8');
+      const isPolicyTable = raw.split('\n').slice(0, 3).some((line) => line.trim() === '// @policy-table');
       const code = stripJavaOrTsCommentsAndStrings(raw);
       // Catch mechanical rewrites that hide handwritten decisions from the keyword gate:
       // `if` rewritten as a one-shot `for` / ternary IIFE / generated `__policy*` variable.
@@ -234,10 +236,15 @@ function collectTsHiddenBranchCounts() {
       const hiddenIife = countToken(code, /\?\s*\(\(\)\s*=>/g);
       const conditionalLoop = countToken(code, /\bfor\s*\([^;]*\?[^;]*:\s*\d+\s*;/g);
       const total = hiddenId + hiddenIife + conditionalLoop;
-      if (total > 0) counts[rel] = { total, hiddenId, hiddenIife, conditionalLoop };
+      if (total > 0) {
+        counts[rel] = { total, hiddenId, hiddenIife, conditionalLoop };
+        if (isPolicyTable) {
+          markedPolicyTableHidden[rel] = { total, hiddenId, hiddenIife, conditionalLoop };
+        }
+      }
     }
   }
-  return counts;
+  return { counts, markedPolicyTableHidden };
 }
 
 function collectUnmarkedBranchCounts() {
@@ -272,7 +279,7 @@ const current = collectRustPolicyCounts();
 const currentJava = collectMarkedPolicyCounts('android/native/android/app/src/main/java', '.java', '// @policy-table');
 const currentArkts = { ...collectMarkedPolicyCounts('harmony', '.ets', '// @policy-table'), ...collectMarkedPolicyCounts('harmony', '.ts', '// @policy-table') };
 const currentTs = collectMarkedTsPolicyCounts();
-const currentTsHidden = collectTsHiddenBranchCounts();
+const { counts: currentTsHidden, markedPolicyTableHidden: currentMarkedTsHidden } = collectTsHiddenBranchCounts();
 const currentUnmarked = collectUnmarkedBranchCounts();
 
 if (process.argv.includes('--update')) {
@@ -325,6 +332,11 @@ checkCounts('arkts', currentArkts, arktsBaseline);
 checkCounts('ts', currentTs, tsBaseline);
 checkCounts('hidden-ts', currentTsHidden, hiddenBaseline);
 checkCounts('unmarked', currentUnmarked, unmarkedBaseline);
+// Marked `// @policy-table` files have a hard-zero ceiling for hidden-branch scaffolds
+// regardless of what is listed in hiddenBranchFiles.
+for (const [file, counts] of Object.entries(currentMarkedTsHidden)) {
+  failures.push(`hidden-policy-table ${file}: ${counts.total} > hard-zero 0 (hiddenId=${counts.hiddenId}, hiddenIife=${counts.hiddenIife}, conditionalLoop=${counts.conditionalLoop})`);
+}
 if (failures.length > 0) {
   console.error('[zero-handwritten-policy] handwritten policy branches increased:');
   for (const line of failures) console.error(`  - ${line}`);
