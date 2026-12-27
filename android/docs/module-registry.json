@@ -3062,7 +3062,9 @@
       "owned_paths": [
         "src/plugins/AndroidDaemonHostPlugin.ts",
         "src/components/settings/AndroidHostSettingsSection.tsx",
-        "src/components/settings/AndroidHostSettingsSection.test.tsx"
+        "src/components/settings/AndroidHostSettingsSection.test.tsx",
+        "src/components/settings/android-host-settings-policy.ts",
+        "src/components/settings/android-host-settings-policy.test.ts"
       ]
     }
   ]

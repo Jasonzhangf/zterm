@@ -485,18 +485,6 @@
       "hiddenIife": 0,
       "conditionalLoop": 1
     },
-    "packages/shared/src/fsm/storage-schema-table.ts": {
-      "total": 33,
-      "hiddenId": 19,
-      "hiddenIife": 6,
-      "conditionalLoop": 8
-    },
-    "packages/shared/src/fsm/table-engine.ts": {
-      "total": 11,
-      "hiddenId": 0,
-      "hiddenIife": 11,
-      "conditionalLoop": 0
-    },
     "packages/shared/src/operators/clipboard-hub-chips.ts": {
       "total": 1,
       "hiddenId": 0,
@@ -543,12 +531,6 @@
       "total": 1,
       "hiddenId": 0,
       "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
-    "packages/shared/src/remote-window/remote-window-semantics.ts": {
-      "total": 8,
-      "hiddenId": 0,
-      "hiddenIife": 8,
       "conditionalLoop": 0
     },
     "packages/shared/src/remote-window/stage-layout-config.ts": {
@@ -920,7 +902,7 @@
       "total": 6
     },
     "android/src/components/settings/AndroidHostSettingsSection.tsx": {
-      "total": 48
+      "total": 35
     },
     "android/src/components/settings/AppUpdateSection.tsx": {
       "total": 1
@@ -2552,7 +2534,7 @@
       "total": 37
     },
     "rust/bins/zterm-media-rs/src/host_audio_hub.rs": {
-      "total": 26
+      "total": 24
     },
     "rust/bins/zterm-media-rs/src/host_privacy_audio.rs": {
       "total": 26
