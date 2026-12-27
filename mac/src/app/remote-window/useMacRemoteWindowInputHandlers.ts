@@ -153,6 +153,7 @@ export function useMacRemoteWindowInputHandlers({
   const [imeAnchor] = useState<{ left: number; top: number }>({ left: 24, top: 24 });
   const lastPointerMoveSentRef = useRef(0);
   const activeRemotePointerRef = useRef<{
+    domPointerId: number;
     pointerId: number;
     button: 'left' | 'middle' | 'right';
     point: InputPoint;
@@ -163,11 +164,11 @@ export function useMacRemoteWindowInputHandlers({
 
   const getInputOwner = useCallback((): InputOwner | null => {
 const client = clientRef.current;
-if ((!client || !streamId || !targetId || disabled || phase !== 'streaming')) return null;
-{
-  const owner = { client, streamId, targetId };
-  return isCurrentInputOwner(owner) ? owner : null;
-}
+if ((!client || !streamId || disabled || phase !== 'streaming')) return null;
+const snap = client.getSnapshot();
+const liveTargetId = snap.activeTarget?.streamTargetId ?? targetId;
+if ((!liveTargetId || snap.streamId !== streamId)) return null;
+return { client, streamId: snap.streamId, targetId: liveTargetId };
 }, [clientRef, disabled, phase, streamId, targetId]);
 
   const forceReleaseStalePointer = useCallback(() => {
@@ -382,7 +383,7 @@ if ((!surface || !activeTarget)) return null;
 
   const releaseRemotePointer = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
 const pointer = activeRemotePointerRef.current;
-if ((!pointer || pointer.pointerId !== event.pointerId)) return;
+if ((!pointer || pointer.domPointerId !== event.pointerId)) return;
 activeRemotePointerRef.current = null;
 if ((isCurrentInputOwner(pointer.owner))) pointer.owner.client.sendInput({
     kind: 'pointer',
@@ -396,7 +397,7 @@ if ((isCurrentInputOwner(pointer.owner))) pointer.owner.client.sendInput({
     metaKey: event.metaKey,
     ...(event.type === 'pointerup' ? mapPointerPoint(event.clientX, event.clientY) ?? pointer.point : pointer.point),
   }, 'reliable');
-if ((event.currentTarget.hasPointerCapture?.(event.pointerId))) event.currentTarget.releasePointerCapture(event.pointerId);
+if ((event.currentTarget.hasPointerCapture?.(pointer.domPointerId))) event.currentTarget.releasePointerCapture(pointer.domPointerId);
 }, [mapPointerPoint]);
 
   const handleSurfaceFocus = useCallback((e: ReactFocusEvent<HTMLDivElement>) => {
@@ -433,13 +434,14 @@ if ((!owner)) return;
     if ((!pt)) return;
   {
     const button = e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left';
-    activeRemotePointerRef.current = { pointerId: e.pointerId, button, point: pt, owner };
+    const wirePointerId = e.pointerId || 1;
+    activeRemotePointerRef.current = { domPointerId: e.pointerId, pointerId: wirePointerId, button, point: pt, owner };
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
         if ((!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey)) for (const modCode of ['ControlLeft', 'ControlRight', 'MetaLeft', 'MetaRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight']) sentKeyDownCodesRef.current.delete(modCode);
     owner.client.sendInput({
           kind: 'pointer',
           phase: 'down',
-          pointerId: e.pointerId || 1,
+          pointerId: wirePointerId,
           button,
           buttons: e.buttons || (e.button === 2 ? 2 : e.button === 1 ? 4 : 1),
           shiftKey: e.shiftKey,
@@ -457,7 +459,7 @@ const owner = getInputOwner();
 if ((!owner)) return;
 {
   const active = activeRemotePointerRef.current;
-    if ((e.buttons && (active?.pointerId !== e.pointerId || !isCurrentInputOwner(active.owner)))) return;
+    if ((e.buttons && (active?.domPointerId !== e.pointerId || !isCurrentInputOwner(active.owner)))) return;
   {
     const now = performance.now();
         if ((now - lastPointerMoveSentRef.current < 16)) return;
@@ -465,7 +467,7 @@ if ((!owner)) return;
       const pt = mapPointerPoint(e.clientX, e.clientY);
             if ((!pt)) return;
       {
-        if ((active?.pointerId === e.pointerId)) { active.point = pt; }
+        if ((active?.domPointerId === e.pointerId)) { active.point = pt; }
         lastPointerMoveSentRef.current = now;
         const button = (e.buttons & 2) ? 'right' : (e.buttons & 4) ? 'middle' : 'left';
         owner.client.sendInput({

@@ -118,6 +118,32 @@ fn inject_ascii_via_hid_keycodes(
     true
 }
 
+const MIN_CLICK_DWELL: std::time::Duration = std::time::Duration::from_millis(12);
+
+fn should_ignore_stale_unpressed_move(phase: &str, buttons: i32, has_held_buttons: bool) -> bool {
+    phase == "move" && buttons == 0 && has_held_buttons
+}
+
+fn remaining_click_dwell(
+    last_down_at: Option<std::time::Instant>,
+    now: std::time::Instant,
+    min_dwell: std::time::Duration,
+) -> std::time::Duration {
+    let Some(down_at) = last_down_at else {
+        return std::time::Duration::ZERO;
+    };
+    let elapsed = now.saturating_duration_since(down_at);
+    min_dwell.saturating_sub(elapsed)
+}
+
+fn configure_event_source(source: CGEventSourceRef) {
+    if !source.is_null() {
+        unsafe {
+            CGEventSourceSetLocalEventsSuppressionInterval(source, 0.0);
+        }
+    }
+}
+
 struct ClickStateTracker {
     last_down_at: Option<std::time::Instant>,
     last_down_x: f64,
@@ -125,6 +151,8 @@ struct ClickStateTracker {
     last_btn: u8,
     click_state: i64,
     event_number: i64,
+    last_cursor_pos: Option<(f64, f64)>,
+    last_down_posted_at: Option<std::time::Instant>,
 }
 
 impl ClickStateTracker {
@@ -136,6 +164,8 @@ impl ClickStateTracker {
             last_btn: 0,
             click_state: 1,
             event_number: 1,
+            last_cursor_pos: None,
+            last_down_posted_at: None,
         }
     }
 
@@ -279,6 +309,7 @@ fn clear_held_modifiers(
 
 fn run_input_loop(rx: mpsc::Receiver<InputCommand>) {
     let source = unsafe { CGEventSourceCreate(K_CG_EVENT_SOURCE_STATE_PRIVATE) };
+    configure_event_source(source);
     let mut held_keys: HashSet<CGKeyCode> = HashSet::new();
     let mut auto_mods: HashSet<CGKeyCode> = HashSet::new();
     let mut held_buttons: HashSet<u8> = HashSet::new();
@@ -430,6 +461,9 @@ fn execute_event(
             meta_key,
             ..
         } => {
+            if should_ignore_stale_unpressed_move(phase, *buttons, !held_buttons.is_empty()) {
+                return;
+            }
             reconcile_modifiers(source, held_keys, auto_mods, *shift_key, *alt_key, *ctrl_key, *meta_key);
             let (cg_btn, btn_id) = mouse_button(button);
             let ev_type = mouse_event_type(phase, button, *buttons);
@@ -438,6 +472,15 @@ fn execute_event(
                 click_tracker.on_down(btn_id, *x, *y)
             } else {
                 if phase == "up" {
+                    let wait = remaining_click_dwell(
+                        click_tracker.last_down_posted_at,
+                        std::time::Instant::now(),
+                        MIN_CLICK_DWELL,
+                    );
+                    if !wait.is_zero() {
+                        std::thread::sleep(wait);
+                    }
+                    click_tracker.last_down_posted_at = None;
                     held_buttons.remove(&btn_id);
                 }
                 click_tracker.current()
@@ -447,7 +490,28 @@ fn execute_event(
                     && x.is_finite()
                     && y.is_finite()
                 {
-                    CGWarpMouseCursorPosition(CGPoint { x: *x, y: *y });
+                    let pt = CGPoint { x: *x, y: *y };
+                    CGWarpMouseCursorPosition(pt);
+                    CGAssociateMouseAndMouseCursorPosition(true);
+                    if phase == "down" {
+                        let needs_hover_move = click_tracker
+                            .last_cursor_pos
+                            .is_none_or(|(lx, ly)| (lx - *x).abs() > 1.0 || (ly - *y).abs() > 1.0);
+                        if needs_hover_move {
+                            let move_ev = CGEventCreateMouseEvent(
+                                source,
+                                K_CG_EVENT_MOUSE_MOVED,
+                                pt,
+                                K_CG_MOUSE_BUTTON_LEFT,
+                            );
+                            if !move_ev.is_null() {
+                                CGEventSetFlags(move_ev, flags_from_held_keys(held_keys));
+                                post_tagged_cg_event(K_CG_HID_EVENT_TAP, move_ev);
+                                CFRelease(move_ev);
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(2));
+                        }
+                    }
                 }
                 let ev = CGEventCreateMouseEvent(source, ev_type, CGPoint { x: *x, y: *y }, cg_btn);
                 if !ev.is_null() {
@@ -459,6 +523,12 @@ fn execute_event(
                     post_tagged_cg_event(K_CG_HID_EVENT_TAP, ev);
                     CFRelease(ev);
                 }
+            }
+            if phase == "down" {
+                click_tracker.last_down_posted_at = Some(std::time::Instant::now());
+            }
+            if x.is_finite() && y.is_finite() {
+                click_tracker.last_cursor_pos = Some((*x, *y));
             }
         }
         RemoteWindowInputEvent::Click {
@@ -474,21 +544,31 @@ fn execute_event(
             let point = CGPoint { x: *x, y: *y };
             let count = click_count.unwrap_or(1).clamp(1, 3);
             unsafe {
-                CGWarpMouseCursorPosition(point);
-                for _ in 0..count {
+                if x.is_finite() && y.is_finite() {
+                    CGWarpMouseCursorPosition(point);
+                    CGAssociateMouseAndMouseCursorPosition(true);
+                }
+                for idx in 0..count {
+                    let click_state = (idx + 1) as i64;
                     let down = CGEventCreateMouseEvent(source, down_type, point, cg_btn);
                     if !down.is_null() {
+                        CGEventSetIntegerValueField(down, K_CG_MOUSE_EVENT_CLICK_STATE, click_state);
                         CGEventSetFlags(down, flags_from_held_keys(held_keys));
                         post_tagged_cg_event(K_CG_HID_EVENT_TAP, down);
                         CFRelease(down);
                     }
+                    std::thread::sleep(MIN_CLICK_DWELL);
                     let up = CGEventCreateMouseEvent(source, up_type, point, cg_btn);
                     if !up.is_null() {
+                        CGEventSetIntegerValueField(up, K_CG_MOUSE_EVENT_CLICK_STATE, click_state);
                         CGEventSetFlags(up, flags_from_held_keys(held_keys));
                         post_tagged_cg_event(K_CG_HID_EVENT_TAP, up);
                         CFRelease(up);
                     }
                 }
+            }
+            if x.is_finite() && y.is_finite() {
+                click_tracker.last_cursor_pos = Some((*x, *y));
             }
         }
         RemoteWindowInputEvent::Scroll {
@@ -509,6 +589,7 @@ fn execute_event(
             unsafe {
                 if x.is_finite() && y.is_finite() {
                     CGWarpMouseCursorPosition(CGPoint { x: *x, y: *y });
+                    CGAssociateMouseAndMouseCursorPosition(true);
                 }
                 let ev = CGEventCreateScrollWheelEvent2(source, units, 2, wheel1, wheel2, 0);
                 if !ev.is_null() {
@@ -516,6 +597,9 @@ fn execute_event(
                     post_tagged_cg_event(K_CG_HID_EVENT_TAP, ev);
                     CFRelease(ev);
                 }
+            }
+            if x.is_finite() && y.is_finite() {
+                click_tracker.last_cursor_pos = Some((*x, *y));
             }
         }
         RemoteWindowInputEvent::Key {
@@ -845,6 +929,7 @@ pub fn inject_direct_cu_input(
     if source.is_null() {
         return Err("cg_event_source_create_failed".to_string());
     }
+    configure_event_source(source);
     let mut held_keys: HashSet<CGKeyCode> = HashSet::new();
     let mut auto_mods: HashSet<CGKeyCode> = HashSet::new();
     let mut held_buttons: HashSet<u8> = HashSet::new();
@@ -949,5 +1034,30 @@ mod tests {
         ));
         assert!(is_hardware_keycode_vm_process_path("/Applications/UTM.app/Contents/MacOS/UTM"));
         assert!(!is_hardware_keycode_vm_process_path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"));
+    }
+
+    #[test]
+    fn ignores_stale_unpressed_moves_while_button_held_and_computes_min_click_dwell() {
+        assert!(should_ignore_stale_unpressed_move("move", 0, true));
+        assert!(!should_ignore_stale_unpressed_move("move", 0, false));
+        assert!(!should_ignore_stale_unpressed_move("move", 1, true));
+        assert!(!should_ignore_stale_unpressed_move("down", 0, true));
+        assert!(!should_ignore_stale_unpressed_move("up", 0, true));
+
+        let t0 = Instant::now();
+        let min_dwell = std::time::Duration::from_millis(12);
+        assert_eq!(remaining_click_dwell(None, t0, min_dwell), std::time::Duration::ZERO);
+        assert_eq!(
+            remaining_click_dwell(Some(t0), t0 + std::time::Duration::from_millis(3), min_dwell),
+            std::time::Duration::from_millis(9)
+        );
+        assert_eq!(
+            remaining_click_dwell(Some(t0), t0 + std::time::Duration::from_millis(12), min_dwell),
+            std::time::Duration::ZERO
+        );
+        assert_eq!(
+            remaining_click_dwell(Some(t0), t0 + std::time::Duration::from_millis(25), min_dwell),
+            std::time::Duration::ZERO
+        );
     }
 }

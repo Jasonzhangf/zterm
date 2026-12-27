@@ -359,6 +359,7 @@ function createRestorePillBrowserWindow(options: {
     alwaysOnTop: true,
     skipTaskbar: true,
     hasShadow: true,
+    acceptFirstMouse: true,
     backgroundColor: '#0f172a',
     title: `ZTerm · ${options.displayLabel}`,
     webPreferences: {

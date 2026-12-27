@@ -912,10 +912,14 @@ async fn dispatch_input(
                         }
                         if hit_differs {
                             if let Some((hp, hw)) = hit {
-                                let _ = tokio::task::spawn_blocking(move || {
-                                    zterm_input::focus_specific_window(hp, hw);
+                                let focused = tokio::task::spawn_blocking(move || {
+                                    zterm_input::focus_specific_window(hp, hw)
                                 })
-                                .await;
+                                .await
+                                .unwrap_or(false);
+                                if focused {
+                                    tokio::time::sleep(Duration::from_millis(15)).await;
+                                }
                             }
                         }
                     }

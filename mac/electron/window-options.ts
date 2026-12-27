@@ -9,5 +9,6 @@ export function createMainWindowOptions(): BrowserWindowConstructorOptions {
     show: false,
     backgroundColor: '#10131b',
     title: 'ZTerm',
+    acceptFirstMouse: true,
   };
 }
