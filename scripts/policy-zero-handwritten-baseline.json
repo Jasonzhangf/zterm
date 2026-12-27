@@ -209,12 +209,6 @@
       "hiddenIife": 1,
       "conditionalLoop": 12
     },
-    "android/src/lib/remote-window-touch-pair-runtime.ts": {
-      "total": 18,
-      "hiddenId": 8,
-      "hiddenIife": 6,
-      "conditionalLoop": 4
-    },
     "android/src/lib/remote-window-video-quality-chips.ts": {
       "total": 8,
       "hiddenId": 0,
@@ -250,12 +244,6 @@
       "hiddenId": 0,
       "hiddenIife": 3,
       "conditionalLoop": 0
-    },
-    "android/src/lib/workspace-persistence.ts": {
-      "total": 56,
-      "hiddenId": 6,
-      "hiddenIife": 43,
-      "conditionalLoop": 7
     },
     "android/src/lib/workspace-split-tree.ts": {
       "total": 6,
@@ -443,12 +431,6 @@
       "hiddenIife": 2,
       "conditionalLoop": 0
     },
-    "packages/ios-host/src/ios-host-contract.ts": {
-      "total": 15,
-      "hiddenId": 0,
-      "hiddenIife": 15,
-      "conditionalLoop": 0
-    },
     "packages/ios-host/src/ios-permissions.ts": {
       "total": 2,
       "hiddenId": 0,
@@ -539,18 +521,6 @@
       "hiddenIife": 1,
       "conditionalLoop": 0
     },
-    "packages/shared/src/remote-window/virtual-controls.ts": {
-      "total": 28,
-      "hiddenId": 14,
-      "hiddenIife": 7,
-      "conditionalLoop": 7
-    },
-    "packages/shared/src/remote-window/webrtc-diagnostics-table.ts": {
-      "total": 13,
-      "hiddenId": 6,
-      "hiddenIife": 4,
-      "conditionalLoop": 3
-    },
     "packages/shared/src/schedule/next-fire.ts": {
       "total": 38,
       "hiddenId": 25,
@@ -615,18 +585,6 @@
       "total": 1,
       "hiddenId": 0,
       "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
-    "mac/src/app/workspace/layout-profile-operator.ts": {
-      "total": 20,
-      "hiddenId": 4,
-      "hiddenIife": 14,
-      "conditionalLoop": 2
-    },
-    "mac/src/app/workspace/layout-sync-operator.ts": {
-      "total": 14,
-      "hiddenId": 0,
-      "hiddenIife": 14,
       "conditionalLoop": 0
     },
     "mac/src/app/workspace/mac-session-layout-persistence.ts": {
