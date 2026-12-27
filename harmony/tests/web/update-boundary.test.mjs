@@ -114,3 +114,79 @@ test('Harmony updater delegates check, download, apply, rollback, and manifest n
   `], { cwd: repoRoot, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
 });
+
+test('Harmony update section renders explicit check button, up-to-date feedback, and install CTA when available', () => {
+  const result = spawnSync(tsxBin, ['--eval', `
+    import assert from 'node:assert/strict';
+    import React from 'react';
+    import { renderToStaticMarkup } from 'react-dom/server';
+    const makeStatus = (overrides = {}) => ({
+      source: 'ota',
+      effectiveVersionName: '0.1.6.3805',
+      effectiveVersionCode: 1100038050,
+      percent: 0,
+      readyVersionName: '',
+      canRollback: false,
+      lastCheckedAt: Date.UTC(2026, 11, 26, 10, 30),
+      ...overrides,
+    });
+    const baseProps = {
+      currentVersionName: '0.1.6.3805',
+      currentVersionCode: 1100038050,
+      updateDraft: { manifestUrl: '', autoCheckOnLaunch: true, ignoreUntilManualCheck: false },
+      latestManifest: null,
+      updateChecking: false,
+      updateInstalling: false,
+      updateError: null,
+      hasNewVersion: false,
+      hasUpdateIgnorePolicy: false,
+      manifestCandidates: [],
+      onUpdateDraftChange: () => {},
+      onCheckForUpdate: () => {},
+      onInstallUpdate: () => {},
+      onResetUpdateIgnorePolicy: () => {},
+      configExporting: false,
+      configImporting: false,
+    };
+    Object.assign(globalThis, {
+      React,
+      __APP_VERSION__: '0.1.6.3805',
+      __APP_BASE_VERSION__: '0.1.6.3805',
+      __APP_BUILD_NUMBER__: '3805',
+      __APP_VERSION_CODE__: '1100038050',
+      __APP_PACKAGE_NAME__: 'com.zterm.mobile',
+    });
+    const { AppUpdateSection } = require('./harmony/scripts/harmony-update-section.tsx');
+
+    // Up-to-date state
+    globalThis.window = { ZTermHarmonyOta: { getStatusJson: () => JSON.stringify(makeStatus()) } };
+    const upToDateHtml = renderToStaticMarkup(React.createElement(AppUpdateSection, {
+      ...baseProps,
+      otaButtonView: { label: '检查更新', tone: 'neutral', disabled: false, action: 'check', tooltip: '' },
+    }));
+    assert(upToDateHtml.includes('检查更新'));
+    assert(upToDateHtml.includes('当前已是最新版本'));
+    assert(!upToDateHtml.includes('harmony-ota-install-button'));
+
+    // Update available state
+    globalThis.window = { ZTermHarmonyOta: { getStatusJson: () => JSON.stringify(makeStatus({ readyVersionName: '0.1.6.3806' })) } };
+    const availableHtml = renderToStaticMarkup(React.createElement(AppUpdateSection, {
+      ...baseProps,
+      hasNewVersion: true,
+      latestManifest: {
+        versionName: '0.1.6.3806',
+        versionCode: 1100038060,
+        apkUrl: 'zterm-harmony-web-0.1.6.3806.zip',
+        sha256: 'a'.repeat(64),
+        notes: [],
+        publishedAt: '2026-12-27T01:00:00Z',
+      },
+      otaButtonView: { label: '立即应用 0.1.6.3806', tone: 'info', disabled: false, action: 'downloadAndInstall', tooltip: '' },
+    }));
+    assert(availableHtml.includes('检查更新'));
+    assert(availableHtml.includes('立即应用 0.1.6.3806'));
+    assert(availableHtml.includes('最新版本 0.1.6.3806'));
+    assert(!availableHtml.includes('当前已是最新版本'));
+  `], { cwd: repoRoot, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+});

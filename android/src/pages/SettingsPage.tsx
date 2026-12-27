@@ -86,11 +86,14 @@ import type { AppUpdatePreferencesWriteResult } from '../lib/app-update-runtime'
 import {
   normalizeSessionDrawerFilterConfig,
 } from '../lib/plugin-session-drawer/session-drawer-visibility';
+import { APP_PACKAGE_NAME } from '../lib/app-version';
 import {
   decideSettingsDiagUploadTarget,
   decideSettingsLivePreviewReconcile,
+  decideSettingsPlatformCapabilities,
   decideSettingsSaveCommitResult,
   decideSettingsUpdateManifestSync,
+  detectSettingsPlatform,
 } from './settings-page-policy';
 
 interface SettingsPageProps {
@@ -330,12 +333,14 @@ return (
   );
 }
 
-function DeclarativeFormSections({ activeCategory, groupCategory, ctx, muted }: {
-  activeCategory: SettingsCategoryId; groupCategory: SettingsCategoryId; ctx: SettingsFormCtx; muted: string;
+function DeclarativeFormSections({ activeCategory, groupCategory, ctx, muted, excludedIds }: {
+  activeCategory: SettingsCategoryId; groupCategory: SettingsCategoryId; ctx: SettingsFormCtx; muted: string; excludedIds?: ReadonlySet<string>;
 }) {
   return (
     <>
-      {evaluateVisibleFormSections(SETTINGS_FORM_SCHEMA_TABLE, activeCategory, groupCategory, ctx).map((row) => (
+      {evaluateVisibleFormSections(SETTINGS_FORM_SCHEMA_TABLE, activeCategory, groupCategory, ctx)
+        .filter((row) => !excludedIds?.has(row.id))
+        .map((row) => (
         <div key={row.id} style={settingsSectionStyle()}>
           {row.title ? <SettingsSectionTitle>{row.title}</SettingsSectionTitle> : null}
           {row.descriptionLines?.length ? (
@@ -576,6 +581,25 @@ try {
     SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.expandRelayLogin.consume(),
   );
   const isNativeAndroid = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+  const platformCapabilities = useMemo(
+    () => decideSettingsPlatformCapabilities(detectSettingsPlatform({
+      isNativeAndroid,
+      appPackageName: APP_PACKAGE_NAME,
+    })),
+    [isNativeAndroid],
+  );
+  const excludedFormIds = useMemo(
+    () => (platformCapabilities.showVoicePttKey ? undefined : new Set(['voice-ptt-key'])),
+    [platformCapabilities.showVoicePttKey],
+  );
+  const visibleCategories = useMemo(
+    () => SETTINGS_CATEGORIES.map((category) => (
+      category.id === 'input'
+        ? { ...category, label: platformCapabilities.inputCategoryLabel }
+        : category
+    )),
+    [platformCapabilities.inputCategoryLabel],
+  );
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const effectiveSkin = useEffectiveTerminalShellSkin(draft.terminalShellSkin);
   const settingsTheme = resolveSettingsTheme(effectiveSkin);
@@ -733,7 +757,7 @@ return undefined;
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: `12px ${settingsViewportPadding} calc(max(32px, ${mobileTheme.safeArea.bottom}) + max(var(--zterm-native-ime-bottom, 0px), env(keyboard-inset-height, 0px)) + 24px)`, width: '100%', maxWidth: '72rem', margin: '0 auto', boxSizing: 'border-box', minWidth: 0 }}>
         <nav aria-label="设置分类" className="zterm-settings-category-nav">
-          {SETTINGS_CATEGORIES.map((category) => {
+          {visibleCategories.map((category) => {
             const selected = activeCategory === category.id;
             return (
               <AmbientButton
@@ -756,7 +780,7 @@ return undefined;
           title="连接与升级"
           subtitle={`${draft.servers.length} 台服务器 · 版本 ${currentVersionName}`}
           badge={hasNewVersion ? '有新版本' : undefined}
-          defaultOpen
+          defaultOpen={expandRelayLoginRef.current}
           forceOpen={activeCategory === 'connection'}
         >
           {renderSettingsUpdate ? renderSettingsUpdate({
@@ -804,7 +828,7 @@ return undefined;
             relayDevices={relayDevices}
             mutedColor={settingsTheme.muted}
           />
-          {isNativeAndroid && onOpenPermissionChecklist ? (
+          {platformCapabilities.showAndroidPermissionChecklist && onOpenPermissionChecklist ? (
             <AmbientButton
               type="button"
               data-testid="settings-open-permission-checklist"
@@ -844,7 +868,9 @@ return undefined;
               </span>
             </AmbientButton>
           ) : null}
-          {isNativeAndroid ? <AndroidHostSettingsSection mutedColor={settingsTheme.muted} /> : null}
+          {platformCapabilities.showAndroidHost ? (
+            <AndroidHostSettingsSection mutedColor={settingsTheme.muted} collapsible />
+          ) : null}
         </SettingsGroup>
         ) : null}
 
@@ -852,7 +878,6 @@ return undefined;
         <SettingsGroup
           title="终端与外观"
           subtitle={`${draft.terminalWidthMode === 'adaptive-phone' ? '适应手机屏宽' : '保持远端宽度'} · 缓存 ${draft.terminalCacheLines} 行`}
-          defaultOpen
           forceOpen={activeCategory === 'terminal'}
         >
         <TerminalThemeSection
@@ -865,19 +890,23 @@ return undefined;
           }}
         />
 
-        <DeclarativeFormSections activeCategory={activeCategory} groupCategory="terminal" ctx={formCtx} muted={settingsTheme.muted} />
+        <DeclarativeFormSections activeCategory={activeCategory} groupCategory="terminal" ctx={formCtx} muted={settingsTheme.muted} excludedIds={excludedFormIds} />
         </SettingsGroup>
         ) : null}
 
         {(activeCategory === 'all' || activeCategory === 'input') ? (
-        <SettingsGroup title="输入与语音" subtitle={draft.shortcutSmartSort ? '智能排序已开启' : '按默认顺序排列快捷键'} forceOpen={activeCategory === 'input'}>
-          <DeclarativeFormSections activeCategory={activeCategory} groupCategory="input" ctx={formCtx} muted={settingsTheme.muted} />
+        <SettingsGroup
+          title={platformCapabilities.inputGroupTitle}
+          subtitle={draft.shortcutSmartSort ? '智能排序已开启' : '按默认顺序排列快捷键'}
+          forceOpen={activeCategory === 'input'}
+        >
+          <DeclarativeFormSections activeCategory={activeCategory} groupCategory="input" ctx={formCtx} muted={settingsTheme.muted} excludedIds={excludedFormIds} />
         </SettingsGroup>
         ) : null}
 
         {(activeCategory === 'all' || activeCategory === 'remote-window') ? (
         <SettingsGroup title="远程窗口" subtitle={`${remoteWindowVideoPreference === 'smooth' ? '流畅优先' : '清晰优先'} · 滚动 ${remoteScrollFraction === 1 ? '整屏' : `${Math.round(remoteScrollFraction * 100)}%`}`} forceOpen={activeCategory === 'remote-window'}>
-          <DeclarativeFormSections activeCategory={activeCategory} groupCategory="remote-window" ctx={formCtx} muted={settingsTheme.muted} />
+          <DeclarativeFormSections activeCategory={activeCategory} groupCategory="remote-window" ctx={formCtx} muted={settingsTheme.muted} excludedIds={excludedFormIds} />
         </SettingsGroup>
         ) : null}
 
@@ -885,6 +914,7 @@ return undefined;
         <SettingsGroup
           title="系统与诊断"
           subtitle={runtimeDebugEnabled ? '调试日志已开启' : '4 层网络诊断 · 调试日志'}
+          defaultOpen={diagAutoRunRef.current}
           forceOpen={activeCategory === 'system'}
         >
           <div style={settingsSectionStyle()}>

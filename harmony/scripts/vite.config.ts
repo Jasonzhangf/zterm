@@ -19,6 +19,7 @@ if (typeof app.bundleName !== 'string' || !app.bundleName || app.versionName !==
 const platformModules = new Map([
   ['hooks/useAppUpdate', 'harmony-update.ts'],
   ['components/settings/AppUpdateSection', 'harmony-update-section.tsx'],
+  ['components/settings/AndroidHostSettingsSection', 'harmony-host-unavailable.tsx'],
   ['lib/android-permission-checklist', 'harmony-permissions.ts'],
 ].map(([source, replacement]) => [
   fileURLToPath(new URL(`../../android/src/${source}`, import.meta.url)),

@@ -17,6 +17,7 @@ import { SettingsSectionTitle, settingsInputStyle, settingsSectionStyle } from '
 
 export interface AndroidHostSettingsSectionProps {
   mutedColor: string;
+  collapsible?: boolean;
 }
 
 interface AndroidHostLocalPreferences {
@@ -206,7 +207,39 @@ function buildStartOptions(
   return options;
 }
 
-export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSectionProps) {
+export function AndroidHostSettingsSection({ mutedColor, collapsible = false }: AndroidHostSettingsSectionProps) {
+  const [expanded, setExpanded] = useState(!collapsible);
+  if (collapsible) {
+    return (
+      <div style={settingsSectionStyle()} data-testid="settings-android-host-disclosure">
+        <AmbientButton
+          variant="settings-disclosure"
+          type="button"
+          data-testid="settings-android-host-expand"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((current) => !current)}
+          style={{
+            border: '1px solid var(--zterm-settings-border)',
+          }}
+        >
+          <div style={{ minWidth: 0, flex: '1 1 160px' }}>
+            <div style={{ fontSize: '15px', fontWeight: 900 }}>Android 被控端 / Daemon 模式</div>
+            <div style={{ marginTop: '5px', fontSize: '12px', color: 'var(--zterm-settings-muted)', lineHeight: 1.45 }}>
+              开启后可被其他设备远程控制与访问终端
+            </div>
+          </div>
+          <span style={{ flex: '0 0 auto', fontSize: '12px', fontWeight: 800, color: 'var(--zterm-settings-accent)' }}>
+            {expanded ? '收起' : '展开'}
+          </span>
+        </AmbientButton>
+        {expanded ? <AndroidHostSettingsPanel mutedColor={mutedColor} /> : null}
+      </div>
+    );
+  }
+  return <AndroidHostSettingsPanel mutedColor={mutedColor} />;
+}
+
+function AndroidHostSettingsPanel({ mutedColor }: { mutedColor: string }) {
   const [status, setStatus] = useState<AndroidHostStatus | null>(null);
   const [checklist, setChecklist] = useState<AndroidHostRomChecklist | null>(null);
   const [prefs, setPrefs] = useState<AndroidHostLocalPreferences>(() => readLocalPreferences());

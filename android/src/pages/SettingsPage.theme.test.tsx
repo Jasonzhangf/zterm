@@ -511,19 +511,56 @@ describe('SettingsPage terminal theme selection', () => {
 
     const groups = screen.getAllByTestId('settings-group');
     expect(groups.map((group) => group.hasAttribute('open'))).toEqual([
-      true,
-      true,
+      false,
+      false,
       false,
       false,
       false,
     ]);
 
     fireEvent.click(within(groups[0]!).getByText('连接与升级'));
+    expect(groups[0]!.hasAttribute('open')).toBe(true);
+    fireEvent.click(within(groups[0]!).getByText('连接与升级'));
     expect(groups[0]!.hasAttribute('open')).toBe(false);
 
     fireEvent.click(screen.getByRole('button', { name: '调试日志（daemon）已关闭' }));
     expect(groups[0]!.hasAttribute('open')).toBe(false);
     expect(groups[2]!.hasAttribute('open')).toBe(false);
+  });
+
+  it('hides Android host, permission checklist, and voice PTT key on HarmonyOS runtime', () => {
+    const win = window as Window & { ZTermHarmonyOta?: unknown };
+    win.ZTermHarmonyOta = { getStatusJson: () => '{}' };
+    try {
+      render(
+        <SettingsPage
+          settings={baseSettings}
+          currentVersionName="0.1.6.3805"
+          currentVersionCode={1100038050}
+          updatePreferences={baseUpdatePreferences}
+          latestManifest={null}
+          updateChecking={false}
+          updateInstalling={false}
+          updateError={null}
+          hasNewVersion={false}
+          hasUpdateIgnorePolicy={false}
+          permissionPendingCount={2}
+          onOpenPermissionChecklist={vi.fn()}
+          onSave={vi.fn(successfulBridgeSettings)}
+          onUpdatePreferencesChange={vi.fn(successfulUpdatePreferences)}
+          onCheckForUpdate={vi.fn()}
+          onInstallUpdate={vi.fn()}
+          onResetUpdateIgnorePolicy={vi.fn()}
+          onBack={vi.fn()}
+        />,
+      );
+      expect(screen.queryByTestId('settings-android-host-disclosure')).toBeNull();
+      expect(screen.queryByTestId('settings-open-permission-checklist')).toBeNull();
+      expect(screen.queryByText('语音输入快捷键')).toBeNull();
+      expect(screen.getByRole('button', { name: '快捷键' })).toBeTruthy();
+    } finally {
+      delete win.ZTermHarmonyOta;
+    }
   });
 
   it('shows the fixed Relay service without exposing a configurable base-url field', () => {
