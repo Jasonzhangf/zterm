@@ -13,6 +13,7 @@ import {
   RELIABLE_INPUT_POLICY_APPLICATION_TABLE,
   RELIABLE_INPUT_PUMP_TRANSPORT_GATE_CHIPS,
   RELIABLE_INPUT_PUMP_TRANSPORT_GATE_TABLE,
+  type ReliableInputSettlementMode,
 } from './reliable-input-queue-chips';
 
 export const TERMINAL_RELIABLE_INPUT_RETRY_MS = 500;
@@ -434,9 +435,13 @@ const readTransportSafely = (): ReliableInputTransportSnapshot => {
       };
     }
   };
-const applyRetry = (event: ReliableInputPolicyEvent, item: ReliableInputItem, delayMs: number) => {
+const RELIABLE_INPUT_RETRY_TARGET_STATE = {
+  'requeue-retry': 'queued',
+} as const satisfies Partial<Record<ReliableInputSettlementMode, ReliableInputItem['state']>>;
+
+const applyRetry = (event: ReliableInputPolicyEvent, item: ReliableInputItem, delayMs: number, nextState: ReliableInputItem['state']) => {
     item.attempt += 1;
-    item.state = 'queued';
+    item.state = nextState;
     item.sentAt = null;
     item.channel = null;
     item.generation = null;
@@ -486,6 +491,7 @@ const applyPolicy = (
                     event,
                     item,
                     action.action === 'retry' ? action.delayMs : safeRetryDelayMs,
+                    RELIABLE_INPUT_RETRY_TARGET_STATE[applicationPlan.settlementMode],
                   );
                   return {
                     retryDelayMs: delayMs,

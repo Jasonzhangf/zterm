@@ -1129,17 +1129,21 @@ pub fn evaluate_client_route_transition(
     let (rollback_enabled, rollback_reason) = find_enabled_op(&ops, NetworkRouteOp::RollbackSwitch);
     let (auto_recover_enabled, _) = find_enabled_op(&ops, NetworkRouteOp::AutoRecoverToDirect);
 
-    let mut probe_attempt_mem = memory.clone();
-    probe_attempt_mem.state = NetworkRouteState::ProbingDirectFirst;
-    probe_attempt_mem.attempt_in_phase = memory.attempt_in_phase.saturating_add(1);
+    let probe_attempt_mem = NetworkRouteMemory {
+        state: NetworkRouteState::ProbingDirectFirst,
+        attempt_in_phase: memory.attempt_in_phase.saturating_add(1),
+        ..memory.clone()
+    };
     let (auto_fallback_next_attempt, _) = find_enabled_op(
         &enabled_client_route_operations(&probe_attempt_mem, ctx),
         NetworkRouteOp::AutoFallbackToRelay,
     );
 
-    let mut probe_degraded_mem = memory.clone();
-    probe_degraded_mem.state = NetworkRouteState::DegradedObserving;
-    probe_degraded_mem.degraded_streak = memory.degraded_streak.saturating_add(1);
+    let probe_degraded_mem = NetworkRouteMemory {
+        state: NetworkRouteState::DegradedObserving,
+        degraded_streak: memory.degraded_streak.saturating_add(1),
+        ..memory.clone()
+    };
     let (auto_fallback_next_degraded, _) = find_enabled_op(
         &enabled_client_route_operations(&probe_degraded_mem, ctx),
         NetworkRouteOp::AutoFallbackToRelay,

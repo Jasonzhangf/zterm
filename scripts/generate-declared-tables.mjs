@@ -15,7 +15,7 @@ import { createRequire } from 'node:module';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const requireFromAndroid = createRequire(path.join(ROOT, 'android/package.json'));
-const ts = requireFromAndroid('typescript');
+let ts;
 
 const SCHEMA_DIR = path.join(ROOT, 'tables/declared');
 const RUST_SCHEMA_DIR = path.join(ROOT, 'tables/declared-rust');
@@ -172,6 +172,7 @@ function typeIdentifiers(typeText) {
 }
 
 function extractInlineTables() {
+  ts = requireFromAndroid('typescript');
   fs.mkdirSync(SCHEMA_DIR, { recursive: true });
   const files = SOURCE_ROOTS.flatMap((root) => walk(path.join(ROOT, root)));
   let migratedFiles = 0;
