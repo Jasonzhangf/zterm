@@ -123,7 +123,7 @@ return undefined;
 export function resolveMuxChannelClosedWithControlStatusRuntime(
   options: ResolveMuxChannelClosedOptions,
 ) {
-  executeResolveMuxChannelClosedWithControlStatus(options);
+  return executeResolveMuxChannelClosedWithControlStatus(options);
 }
 
 export function retireRejectedExactChannelRuntime(options: RetireRejectedExactChannelOptions) {

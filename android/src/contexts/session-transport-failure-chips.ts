@@ -246,28 +246,39 @@ function handleMuxControlStatusOutcome(
   }));
 }
 
-function handleMuxControlStatusError(
+async function queryMuxControlStatus(
   options: ResolveMuxChannelClosedOptions,
   readCurrentClosedChannel: () => { sessionName?: string } | null,
-  error: unknown,
-): void {
-  const active = Boolean(readCurrentClosedChannel());
-  const message = error instanceof Error ? error.message : String(error);
-  void (active && options.runtimeDebug('session.mux.channel-closed.control-status.failed', {
-    sessionId: options.sessionId,
-    error: message,
-  }));
-  void (active && options.shouldReconnectNow && options.scheduleReconnect(options.sessionId, options.reason, true));
+): Promise<void> {
+  let sessionNames: string[] | null;
+  try {
+    sessionNames = await options.queryTargetSessions();
+  } catch (error) {
+    sessionNames = null;
+    options.runtimeDebug('session.mux.channel-closed.control-status.failed', {
+      sessionId: options.sessionId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+  const latestClosed = readCurrentClosedChannel();
+  const currentSessionName = latestClosed?.sessionName || options.sessionName;
+  const outcome = MUX_CHANNEL_CONTROL_STATUS_CHIPS.run(MUX_CHANNEL_CONTROL_STATUS_TABLE, {
+    channelCurrent: Boolean(latestClosed),
+    sessionNames,
+    currentSessionName,
+    shouldReconnectNow: options.shouldReconnectNow,
+  });
+  handleMuxControlStatusOutcome(options, currentSessionName, outcome);
 }
 
 function dispatchMuxChannelClosedDisposition(
   options: ResolveMuxChannelClosedOptions,
   readCurrentClosedChannel: () => { sessionName?: string } | null,
   disposition: ReturnType<typeof MUX_CHANNEL_CLOSE_CHIPS.run>,
-): void {
+): void | Promise<void> {
   const isIdle = disposition.action === 'idle-no-body-demand';
   const isExact = disposition.action === 'exact-reconnect' || disposition.action === 'exact-idle';
-  const isQuery = disposition.action !== 'stale-ignore' && !isIdle && !isExact;
+  const isQuery = disposition.action === 'query-control-sessions';
   void (isIdle && options.updateSessionSync(
     options.sessionId,
     buildSessionIdleAfterReconnectBlockedUpdates(options.reason),
@@ -293,19 +304,7 @@ function dispatchMuxChannelClosedDisposition(
     options.sessionId,
     buildSessionIdleAfterReconnectBlockedUpdates(options.reason),
   ));
-  void (isQuery && options.queryTargetSessions()
-    .then((sessionNames) => {
-      const latestClosed = readCurrentClosedChannel();
-      const currentSessionName = latestClosed?.sessionName || options.sessionName;
-      const outcome = MUX_CHANNEL_CONTROL_STATUS_CHIPS.run(MUX_CHANNEL_CONTROL_STATUS_TABLE, {
-        channelCurrent: Boolean(latestClosed),
-        sessionNames,
-        currentSessionName,
-        shouldReconnectNow: options.shouldReconnectNow,
-      });
-      handleMuxControlStatusOutcome(options, currentSessionName, outcome);
-    })
-    .catch((error) => handleMuxControlStatusError(options, readCurrentClosedChannel, error)));
+  return isQuery ? queryMuxControlStatus(options, readCurrentClosedChannel) : undefined;
 }
 
 export interface RetireRejectedExactChannelOptions {

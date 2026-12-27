@@ -37,6 +37,15 @@ describe('local-network-endpoints', () => {
     ).toBe('ignore');
   });
 
+  it('uses rule priority for unverified CGNAT discovery', () => {
+    const entry = { address: '100.64.0.1', interfaceName: 'rmnet0' };
+    expect(classifyLocalNetworkIp(entry.address, undefined, entry)).toBe('ignore');
+    expect(classifyLocalNetworkIp(entry.address, [
+      { id: 'ipv4-tailscale-cgnat', category: 'tailscale' },
+      { id: 'ipv4-unverified-cgnat', category: 'ignore' },
+    ], entry)).toBe('tailscale');
+  });
+
   it('deduplicates and orders IPv4 before IPv6 per bucket', () => {
     const snap = buildLocalNetworkEndpointsSnapshot({
       online: true,
@@ -97,9 +106,23 @@ describe('local-network-endpoints', () => {
       gatherIceCandidates: vi.fn().mockRejectedValue(new Error('stun timeout')),
       now: () => 9999,
     });
+    expect(offline.online).toBe(false);
     expect(offline.tailscaleIps).toEqual([]);
     expect(offline.lanIps).toEqual([]);
     expect(offline.publicIps).toEqual([]);
     expect(offline.updatedAt).toBe(9999);
   });
+});
+
+it('excludes carrier and unverified ICE CGNAT from Tailscale and public addresses', () => {
+  const snapshot = buildLocalNetworkEndpointsSnapshot({
+    online: true, connectionType: 'cellular', addresses: [
+      {address: '100.64.0.1', interfaceName: 'rmnet0', vpn: false, source: 'native'},
+      {address: '100.65.0.1', source: 'ice-host'},
+      {address: '100.127.255.254', source: 'ice-srflx'},
+      {address: '100.66.0.1', interfaceName: 'tailscale0'},
+    ],
+  });
+  expect(snapshot.tailscaleIps).toEqual(['100.66.0.1']);
+  expect(snapshot.publicIps).toEqual([]);
 });

@@ -54,7 +54,7 @@ export function buildLocalNetworkEndpointsSnapshot(input: {
 }): LocalNetworkEndpointsSnapshot {
   const classified = input.addresses.map((entry) => ({
     ip: normalizeLocalNetworkIp(entry.address),
-    category: classifyLocalNetworkIp(entry.address),
+    category: classifyLocalNetworkIp(entry.address, undefined, entry),
   }));
   return {
     online: Boolean(input.online),
@@ -103,7 +103,7 @@ export async function probeLocalNetworkEndpoints(
   const defaultOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
 
   const nativePromise: Promise<NativeLocalAddressesSnapshot> = readNative
-    ? readNative().catch(() => ({ connected: defaultOnline, connectionType: 'unknown', addresses: [] }))
+    ? Promise.resolve().then(readNative).catch(() => ({ connected: false, connectionType: 'unknown', addresses: [] }))
     : Promise.resolve({ connected: defaultOnline, connectionType: 'unknown', addresses: [] });
 
   const stunPromise = gatherFn(stunServers, 'all', timeoutMs)
