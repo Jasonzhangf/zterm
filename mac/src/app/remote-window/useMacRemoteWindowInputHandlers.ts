@@ -36,6 +36,14 @@ import {
   resolveMacStageContextMenuAction,
   resolveStageRenderedMediaRect,
 } from './mac-stage-context-menu-policy';
+import {
+  decideMacTouchLongPress,
+  decideMacTouchMove,
+  decideMacTouchPointerDown,
+  decideMacTouchSettle,
+  isPointBlockedByCroppedBox,
+  resolvePanelVideoAtPoint,
+} from './mac-touch-gesture-policy';
 
 type InputPoint = NonNullable<ReturnType<typeof resolveRemoteWindowNormalizedPoint>>;
 type InputOwner = { client: MacRemoteWindowClient; streamId: string; targetId: string };
@@ -223,54 +231,53 @@ stale.owner.client.sendInput({
 
   const settleTouchGesture = useCallback((mode: 'cancel' | 'up', pointOverride?: InputPoint) => {
     const touch = activeTouchGestureRef.current;
-    if (!touch) return;
+    const ownerCurrent = touch ? isCurrentInputOwner(touch.owner) : false;
+    const decision = decideMacTouchSettle({
+      hasTouch: Boolean(touch),
+      touchMode: touch ? touch.mode : 'none',
+      isCurrentOwner: ownerCurrent,
+      settleMode: mode,
+    });
     activeTouchGestureRef.current = null;
-    if (touch.mode === 'pending' && touch.timer !== null) {
+    if (touch && decision.clearTimer && touch.mode === 'pending' && touch.timer !== null) {
       window.clearTimeout(touch.timer);
       touch.timer = null;
     }
-    if (!isCurrentInputOwner(touch.owner)) return;
-    if (touch.mode === 'pending') {
-      if (mode === 'up') {
-        const pt = pointOverride ?? touch.startPoint;
-        touch.owner.client.sendInput({
-          kind: 'click',
-          pointerId: touch.pointerId || 1,
-          button: 'left',
-          clickCount: 1,
-          moveCursor: false,
-          ...pt,
-        }, 'reliable');
-      }
-      return;
-    }
-    if (touch.mode === 'scroll') {
-      const pt = pointOverride ?? touch.lastPoint;
-      touch.owner.client.sendInput({
+    if (!touch || decision.action === 'noop') return;
+    const pt = pointOverride ?? (touch.mode === 'pending' ? touch.startPoint : touch.lastPoint);
+    const dispatchByAction: Record<'click' | 'scroll-end' | 'pointer-up', () => void> = {
+      click: () => touch.owner.client.sendInput({
+        kind: 'click',
+        pointerId: touch.pointerId || 1,
+        button: 'left',
+        clickCount: 1,
+        moveCursor: false,
+        ...pt,
+      }, 'reliable'),
+      'scroll-end': () => touch.owner.client.sendInput({
         kind: 'scroll',
         phase: 'end',
-        gestureId: touch.gestureId,
+        gestureId: touch.mode === 'scroll' ? touch.gestureId : '',
         unit: 'pixel',
         deltaX: 0,
         deltaY: 0,
         moveCursor: false,
         ...pt,
-      }, 'continuous');
-      return;
-    }
-    const pt = pointOverride ?? touch.lastPoint;
-    touch.owner.client.sendInput({
-      kind: 'pointer',
-      phase: 'up',
-      pointerId: touch.pointerId || 1,
-      button: 'left',
-      buttons: 0,
-      shiftKey: false,
-      altKey: false,
-      ctrlKey: false,
-      metaKey: false,
-      ...pt,
-    }, 'reliable');
+      }, 'continuous'),
+      'pointer-up': () => touch.owner.client.sendInput({
+        kind: 'pointer',
+        phase: 'up',
+        pointerId: touch.pointerId || 1,
+        button: 'left',
+        buttons: 0,
+        shiftKey: false,
+        altKey: false,
+        ctrlKey: false,
+        metaKey: false,
+        ...pt,
+      }, 'reliable'),
+    };
+    dispatchByAction[decision.action]();
   }, []);
 
   const finishWheelGesture = useCallback(() => {
@@ -409,20 +416,11 @@ const surface = surfaceRef.current;
 if ((!surface || !activeTarget)) return null;
 {
   const surfaceRect = surface.getBoundingClientRect();
-  let video = videoRef.current;
   const panelVideos = surface.querySelectorAll?.('video[data-panel-video]') as NodeListOf<HTMLVideoElement> | undefined;
-  for (let __policyOnce1 = (panelVideos && panelVideos.length > 0) ? 1 : 0; __policyOnce1-- > 0;) flowLabel1: for (const pv of Array.from(panelVideos!)) {
-          const host = pv.parentElement;
-                    if ((!host)) continue flowLabel1;
-          const r = host!.getBoundingClientRect();
-                    if ((clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom)) {
-            video = pv;
-            break flowLabel1;
-          }
-        }
-    if ((video && video.dataset?.panelCropped === 'true')) {
+  const video = resolvePanelVideoAtPoint(panelVideos, clientX, clientY, videoRef.current);
+  if ((video && video.dataset?.panelCropped === 'true')) {
     const boxRect = croppedBoxRef?.current?.getBoundingClientRect();
-    for (let __policyOnce5 = (boxRect && boxRect.width > 0 && boxRect.height > 0 && !isPointInsideRect(clientX, clientY, boxRect)) ? 1 : 0; __policyOnce5-- > 0;) return null;
+    if (isPointBlockedByCroppedBox(clientX, clientY, boxRect)) return null;
     const vRect = video!.getBoundingClientRect();
         if ((vRect.width > 0 && vRect.height > 0)) {
       const contentRect = {
@@ -517,8 +515,11 @@ focusImeInput();
 const owner = getInputOwner();
 if ((!owner)) return;
 {
-  const isTouchScrollTarget = e.pointerType === 'touch' && !isAndroidRemoteTarget(activeTarget);
-  if (isTouchScrollTarget) {
+  const pointerDownAction = decideMacTouchPointerDown({
+    isTouchPointer: e.pointerType === 'touch',
+    isAndroidTarget: isAndroidRemoteTarget(activeTarget),
+  });
+  if (pointerDownAction === 'touch-gesture') {
     if (activeTouchGestureRef.current) settleTouchGesture('cancel');
     isComposingRef.current = false;
     const pt = mapPointerPoint(e.clientX, e.clientY);
@@ -538,9 +539,16 @@ if ((!owner)) return;
     };
     pending.timer = window.setTimeout(() => {
       const current = activeTouchGestureRef.current;
-      if (!current || current.mode !== 'pending' || current.pointerId !== pending.pointerId) return;
+      const matchesPending = Boolean(
+        current && current.mode === 'pending' && current.pointerId === pending.pointerId,
+      );
+      const longPressAction = decideMacTouchLongPress({
+        matchesPendingPointer: matchesPending,
+        isCurrentOwner: matchesPending && current ? isCurrentInputOwner(current.owner) : false,
+      });
+      if (longPressAction === 'noop' || !current || current.mode !== 'pending') return;
       current.timer = null;
-      if (!isCurrentInputOwner(current.owner)) {
+      if (longPressAction === 'clear-stale') {
         activeTouchGestureRef.current = null;
         return;
       }
@@ -600,82 +608,91 @@ if ((!owner)) return;
 {
   const touch = activeTouchGestureRef.current;
   if (touch && touch.pointerId === e.pointerId) {
-    if (!isCurrentInputOwner(touch.owner)) {
-      settleTouchGesture('cancel');
-      return;
-    }
-    if (touch.mode === 'pending') {
-      const totalDist = Math.hypot(e.clientX - touch.startClientX, e.clientY - touch.startClientY);
-      if (totalDist < TOUCH_SCROLL_SLOP_PX) return;
-      if (touch.timer !== null) {
-        window.clearTimeout(touch.timer);
-        touch.timer = null;
-      }
-      const pt = mapPointerPoint(e.clientX, e.clientY) ?? touch.startPoint;
-      const deltaX = -(e.clientX - touch.lastClientX);
-      const deltaY = -(e.clientY - touch.lastClientY);
-      const gestureId = `mac-touch-scroll-${e.pointerId}-${Date.now()}`;
-      activeTouchGestureRef.current = {
-        mode: 'scroll',
-        pointerId: e.pointerId,
-        gestureId,
-        lastClientX: e.clientX,
-        lastClientY: e.clientY,
-        lastPoint: pt,
-        owner: touch.owner,
-      };
-      if (deltaX !== 0 || deltaY !== 0) {
+    const now = performance.now();
+    const deltaX = touch.mode === 'drag' ? 0 : -(e.clientX - touch.lastClientX);
+    const deltaY = touch.mode === 'drag' ? 0 : -(e.clientY - touch.lastClientY);
+    const exceededSlop = touch.mode === 'pending'
+      && Math.hypot(e.clientX - touch.startClientX, e.clientY - touch.startClientY) >= TOUCH_SCROLL_SLOP_PX;
+    const moveAction = decideMacTouchMove({
+      isCurrentOwner: isCurrentInputOwner(touch.owner),
+      touchMode: touch.mode,
+      exceededSlop,
+      hasDelta: deltaX !== 0 || deltaY !== 0,
+      throttled: now - lastPointerMoveSentRef.current < 16,
+    });
+    const moveHandlers: Record<typeof moveAction, () => void> = {
+      'cancel-stale-owner': () => settleTouchGesture('cancel'),
+      'ignore-slop': () => undefined,
+      'ignore-zero-scroll': () => undefined,
+      'throttle-drag': () => undefined,
+      'start-scroll': () => {
+        if (touch.mode !== 'pending') return;
+        if (touch.timer !== null) {
+          window.clearTimeout(touch.timer);
+          touch.timer = null;
+        }
+        const pt = mapPointerPoint(e.clientX, e.clientY) ?? touch.startPoint;
+        const gestureId = `mac-touch-scroll-${e.pointerId}-${Date.now()}`;
+        activeTouchGestureRef.current = {
+          mode: 'scroll',
+          pointerId: e.pointerId,
+          gestureId,
+          lastClientX: e.clientX,
+          lastClientY: e.clientY,
+          lastPoint: pt,
+          owner: touch.owner,
+        };
+        if (deltaX !== 0 || deltaY !== 0) {
+          touch.owner.client.sendInput({
+            kind: 'scroll',
+            phase: 'start',
+            gestureId,
+            unit: 'pixel',
+            deltaX,
+            deltaY,
+            moveCursor: false,
+            ...pt,
+          }, 'continuous');
+        }
+      },
+      'update-scroll': () => {
+        if (touch.mode !== 'scroll') return;
+        const pt = mapPointerPoint(e.clientX, e.clientY) ?? touch.lastPoint;
+        touch.lastClientX = e.clientX;
+        touch.lastClientY = e.clientY;
+        touch.lastPoint = pt;
         touch.owner.client.sendInput({
           kind: 'scroll',
-          phase: 'start',
-          gestureId,
+          phase: 'update',
+          gestureId: touch.gestureId,
           unit: 'pixel',
           deltaX,
           deltaY,
           moveCursor: false,
           ...pt,
         }, 'continuous');
-      }
-      return;
-    }
-    if (touch.mode === 'scroll') {
-      const deltaX = -(e.clientX - touch.lastClientX);
-      const deltaY = -(e.clientY - touch.lastClientY);
-      if (deltaX === 0 && deltaY === 0) return;
-      const pt = mapPointerPoint(e.clientX, e.clientY) ?? touch.lastPoint;
-      touch.lastClientX = e.clientX;
-      touch.lastClientY = e.clientY;
-      touch.lastPoint = pt;
-      touch.owner.client.sendInput({
-        kind: 'scroll',
-        phase: 'update',
-        gestureId: touch.gestureId,
-        unit: 'pixel',
-        deltaX,
-        deltaY,
-        moveCursor: false,
-        ...pt,
-      }, 'continuous');
-      return;
-    }
-    const now = performance.now();
-    if (now - lastPointerMoveSentRef.current < 16) return;
-    const pt = mapPointerPoint(e.clientX, e.clientY);
-    if (!pt) return;
-    touch.lastPoint = pt;
-    lastPointerMoveSentRef.current = now;
-    touch.owner.client.sendInput({
-      kind: 'pointer',
-      phase: 'move',
-      pointerId: e.pointerId || 1,
-      button: 'left',
-      buttons: 1,
-      shiftKey: e.shiftKey,
-      altKey: e.altKey,
-      ctrlKey: e.ctrlKey,
-      metaKey: e.metaKey,
-      ...pt,
-    }, 'continuous');
+      },
+      'move-drag': () => {
+        if (touch.mode !== 'drag') return;
+        const pt = mapPointerPoint(e.clientX, e.clientY);
+        if (!pt) return;
+        touch.lastPoint = pt;
+        lastPointerMoveSentRef.current = now;
+        touch.owner.client.sendInput({
+          kind: 'pointer',
+          phase: 'move',
+          pointerId: e.pointerId || 1,
+          button: 'left',
+          buttons: 1,
+          shiftKey: e.shiftKey,
+          altKey: e.altKey,
+          ctrlKey: e.ctrlKey,
+          metaKey: e.metaKey,
+          ...pt,
+        }, 'continuous');
+      },
+    };
+    moveHandlers[moveAction]();
     return;
   }
   const active = activeRemotePointerRef.current;

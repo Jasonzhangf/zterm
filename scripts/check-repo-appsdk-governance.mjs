@@ -565,6 +565,54 @@ function stripRustCommentsAndStringsPreserveQuotes(src) {
   return out;
 }
 
+export const ALLOWED_NON_EDGE_DEAD_END_OBJECTS = new Set([
+  "EncoderLifecycle",
+  "AppPageNavEnabledOps",
+  "AppPageNavTransitions",
+  "AppUpdateOtaEnabledOps",
+  "ClientTransportMuxEnabledOps",
+  "ClientTransportMuxTransitions",
+  "FileTransferEnabledOps",
+  "FileTransferTransitions",
+  "NetworkTransportPlaneEnabledOps",
+  "NetworkTransportPlaneTransitions",
+  "HostStreamCatalogOperation",
+  "RemoteWindowStreamEnabledOps",
+  "RemoteWindowStreamTransitions",
+  "TerminalFollowScrollEnabledOps",
+  "TerminalFollowScrollTransitions",
+  "VideoRenderPipelineEnabledOps",
+  "VideoRenderPipelineTransitions",
+  "ViewportZoomPanEnabledOps",
+  "ViewportZoomPanTransitions",
+  "WorkspaceUiShellEnabledOps",
+  "WorkspaceUiShellTransitions",
+]);
+
+export function collectBlockingTableAuditIssues(audit) {
+  const blocking = [];
+  for (const err of audit.errors ?? []) {
+    if (err.code === "DEAD_END_STATE") {
+      const obj = String(err.target || "").split(".")[0];
+      if (ALLOWED_NON_EDGE_DEAD_END_OBJECTS.has(obj)) continue;
+    }
+    blocking.push(`[ERROR] ${err.code} | ${err.target} | ${err.detail}`);
+  }
+  for (const warn of audit.warnings ?? []) {
+    if (warn.code === "WILD_STATE_WRITE" || warn.code === "WILD_STATE_BRANCH") {
+      const target = String(warn.target || "");
+      if (
+        target.startsWith("packages/cli/scripts/")
+        || target.startsWith("android/native/android/app/src/main/assets/native-bridge.js:")
+      ) {
+        continue;
+      }
+      blocking.push(`[WARN] ${warn.code} | ${warn.target} | ${warn.detail}`);
+    }
+  }
+  return blocking;
+}
+
 export function checkRepoAppsdkGovernance(root, options = {}) {
   const { requireAppsdkCli = false, runExternalTools = true } = options;
   const errors = [];
@@ -795,29 +843,6 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
         }
       }
 
-      const ALLOWED_NON_EDGE_DEAD_END_OBJECTS = new Set([
-        "EncoderLifecycle",
-        "AppPageNavEnabledOps",
-        "AppPageNavTransitions",
-        "AppUpdateOtaEnabledOps",
-        "ClientTransportMuxEnabledOps",
-        "ClientTransportMuxTransitions",
-        "FileTransferEnabledOps",
-        "FileTransferTransitions",
-        "NetworkTransportPlaneEnabledOps",
-        "NetworkTransportPlaneTransitions",
-        "HostStreamCatalogOperation",
-        "RemoteWindowStreamEnabledOps",
-        "RemoteWindowStreamTransitions",
-        "TerminalFollowScrollEnabledOps",
-        "TerminalFollowScrollTransitions",
-        "VideoRenderPipelineEnabledOps",
-        "VideoRenderPipelineTransitions",
-        "ViewportZoomPanEnabledOps",
-        "ViewportZoomPanTransitions",
-        "WorkspaceUiShellEnabledOps",
-        "WorkspaceUiShellTransitions",
-      ]);
       const auditRes = spawnSync(
         "python3",
         [tableTool, "audit", "--root", root, "--live", "--check-code", "--json"],
@@ -828,26 +853,7 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
       } else {
         try {
           const audit = JSON.parse(auditRes.stdout);
-          const blocking = [];
-          for (const err of audit.errors ?? []) {
-            if (err.code === "DEAD_END_STATE") {
-              const obj = String(err.target || "").split(".")[0];
-              if (ALLOWED_NON_EDGE_DEAD_END_OBJECTS.has(obj)) continue;
-            }
-            blocking.push(`[ERROR] ${err.code} | ${err.target} | ${err.detail}`);
-          }
-          for (const warn of audit.warnings ?? []) {
-            if (warn.code === "WILD_STATE_WRITE" || warn.code === "WILD_STATE_BRANCH") {
-              const target = String(warn.target || "");
-              if (
-                target.startsWith("packages/cli/scripts/")
-                || target.startsWith("android/native/android/app/src/main/assets/native-bridge.js:")
-              ) {
-                continue;
-              }
-              blocking.push(`[WARN] ${warn.code} | ${warn.target} | ${warn.detail}`);
-            }
-          }
+          const blocking = collectBlockingTableAuditIssues(audit);
           if (blocking.length > 0) {
             errors.push(`repo-wide table_tool.py audit found ${blocking.length} blocking issue(s):\n${blocking.slice(0, 20).join("\n")}`);
           }

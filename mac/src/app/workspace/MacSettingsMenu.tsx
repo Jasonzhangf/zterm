@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   FILE_HUB_SHARE_DIR_NAME,
   TERMINAL_THEME_OPTIONS,
+  createStorageSchemaTable,
   normalizeTerminalThemeId,
   parseAccountFileHubConfig,
   resolveFileHubShareDir,
@@ -20,23 +21,30 @@ import {
 const MAC_TERMINAL_FONT_SIZE_KEY = 'zterm:mac-terminal-font-size:v1';
 const TERMINAL_FONT_SIZE_OPTIONS = [12, 13, 14, 15, 16, 18] as const;
 
+const MAC_TERMINAL_FONT_SIZE_STORAGE = createStorageSchemaTable({
+  fontSize: {
+    kind: 'custom',
+    key: MAC_TERMINAL_FONT_SIZE_KEY,
+    fallback: 14,
+    parse: (raw: string | null): number => {
+      const parsed = raw ? Number.parseInt(raw, 10) : 14;
+      return Number.isFinite(parsed) && parsed >= 12 && parsed <= 18 ? parsed : 14;
+    },
+    serialize: (value: number): string => String(value),
+  },
+});
+
 function readTerminalFontSize(): number {
-  try {
-    const raw = window.localStorage.getItem(MAC_TERMINAL_FONT_SIZE_KEY);
-    const parsed = raw ? Number.parseInt(raw, 10) : 14;
-    return Number.isFinite(parsed) && parsed >= 12 && parsed <= 18 ? parsed : 14;
-  } catch {
-    return 14;
-  }
+  return MAC_TERMINAL_FONT_SIZE_STORAGE.fontSize.read();
 }
 
 function applyTerminalFontSize(size: number): void {
   try {
     document.documentElement.style.setProperty('--mac-terminal-font-size', `${size}px`);
-    window.localStorage.setItem(MAC_TERMINAL_FONT_SIZE_KEY, String(size));
   } catch {
-    // ignore storage errors
+    // ignore DOM style errors
   }
+  MAC_TERMINAL_FONT_SIZE_STORAGE.fontSize.write(size);
 }
 
 type SettingsTabId = 'account' | 'appearance' | 'streaming' | 'hub' | 'about';

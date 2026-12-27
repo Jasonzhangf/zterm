@@ -6,6 +6,14 @@ import type {
   PermissionChecklistAdapter,
   PermissionItemConfig,
 } from '@zterm/shared';
+import {
+  decideBatteryOptimizationCheck,
+  decideBatteryOptimizationRequest,
+  decideHostAccessibilityCheck,
+  decideHostCaptureCheck,
+  decideHostCaptureRequestStrategy,
+  decideNotificationPermissionStatus,
+} from './android-permission-checklist-policy';
 import { APP_VERSION } from './app-version';
 import {
   AndroidDaemonHostPlugin,
@@ -38,16 +46,6 @@ export interface AndroidPermissionChecklistDeps {
   subscribeHostStatusChange?: (onChange: () => void) => () => void;
 }
 
-function mapNotificationStatus(display?: string): PermissionCheckResult {
-  if (display === 'granted') {
-    return { status: 'granted' };
-  }
-  if (display === 'denied') {
-    return { status: 'denied', detail: '可在系统通知设置中重新开启' };
-  }
-  return { status: 'missing' };
-}
-
 function isHostActive(status: AndroidHostStatus | null | undefined): boolean {
   return Boolean(status && (status.state === 'running' || status.state === 'starting'));
 }
@@ -66,8 +64,8 @@ export const ANDROID_PERMISSION_SPEC_TABLE: readonly AndroidPermissionSpecRow[] 
       description: '用于保活连接状态提醒与附件/文件消息推送',
       required: true,
     },
-    check: async (deps) => mapNotificationStatus((await deps.checkNotifications()).display),
-    request: async (deps) => mapNotificationStatus((await deps.requestNotifications()).display),
+    check: async (deps) => decideNotificationPermissionStatus((await deps.checkNotifications()).display),
+    request: async (deps) => decideNotificationPermissionStatus((await deps.requestNotifications()).display),
   },
   {
     item: {
@@ -78,39 +76,42 @@ export const ANDROID_PERMISSION_SPEC_TABLE: readonly AndroidPermissionSpecRow[] 
       opensSystemSettings: true,
     },
     check: async (deps) => {
-      if (!deps.getRomChecklist) {
-        return { status: 'unsupported' };
+      const checklist = deps.getRomChecklist ? await deps.getRomChecklist() : null;
+      const battery = checklist?.items.find((entry) => entry.id === 'battery_optimization');
+      const romHint = checklist?.items.find((entry) => entry.id === 'rom_autostart');
+      const action = decideBatteryOptimizationCheck({
+        hasRomChecklist: Boolean(checklist),
+        hasBatteryItem: Boolean(battery),
+        batteryOk: battery?.status === 'ok',
+        hasRomHint: Boolean(romHint?.detail),
+      });
+      switch (action) {
+        case 'unsupported':
+          return { status: 'unsupported' };
+        case 'granted':
+          return { status: 'granted' };
+        case 'missing-with-rom-hint':
+          return { status: 'missing', detail: `未忽略电池优化。${romHint?.detail ?? ''}` };
+        case 'missing-default':
+          return { status: 'missing', detail: '点击后将请求忽略电池优化，避免后台冻结或被杀' };
       }
-      const checklist = await deps.getRomChecklist();
-      const battery = checklist.items.find((entry) => entry.id === 'battery_optimization');
-      if (!battery) {
-        return { status: 'unsupported' };
-      }
-      if (battery.status === 'ok') {
-        return { status: 'granted' };
-      }
-      const romHint = checklist.items.find((entry) => entry.id === 'rom_autostart');
-      return {
-        status: 'missing',
-        detail: romHint?.detail
-          ? `未忽略电池优化。${romHint.detail}`
-          : '点击后将请求忽略电池优化，避免后台冻结或被杀',
-      };
     },
     request: async (deps) => {
       await deps.openPermissionSettings?.('battery');
-      if (!deps.getRomChecklist) {
-        return { status: 'unsupported' };
+      const checklist = deps.getRomChecklist ? await deps.getRomChecklist() : null;
+      const battery = checklist?.items.find((entry) => entry.id === 'battery_optimization');
+      const action = decideBatteryOptimizationRequest({
+        hasRomChecklist: Boolean(checklist),
+        batteryOk: battery?.status === 'ok',
+      });
+      switch (action) {
+        case 'unsupported':
+          return { status: 'unsupported' };
+        case 'granted':
+          return { status: 'granted' };
+        case 'missing':
+          return { status: 'missing', detail: '请在系统电池设置中设为无限制/允许完全后台行为后返回' };
       }
-      const checklist = await deps.getRomChecklist();
-      const battery = checklist.items.find((entry) => entry.id === 'battery_optimization');
-      if (battery?.status === 'ok') {
-        return { status: 'granted' };
-      }
-      return {
-        status: 'missing',
-        detail: '请在系统电池设置中设为无限制/允许完全后台行为后返回',
-      };
     },
   },
   {
@@ -122,32 +123,38 @@ export const ANDROID_PERMISSION_SPEC_TABLE: readonly AndroidPermissionSpecRow[] 
       opensSystemSettings: true,
     },
     check: async (deps) => {
-      if (!deps.getHostStatus) {
-        return { status: 'unsupported' };
+      const status = deps.getHostStatus ? await deps.getHostStatus() : null;
+      const action = decideHostCaptureCheck({
+        hasGetHostStatus: Boolean(deps.getHostStatus),
+        hostActive: isHostActive(status),
+        hasCaptureReady: Boolean(status?.privilegedWorkerConnected || status?.mediaProjectionGranted),
+      });
+      switch (action) {
+        case 'unsupported':
+          return { status: 'unsupported' };
+        case 'granted':
+          return { status: 'granted' };
+        case 'missing':
+          return { status: 'missing', detail: '特权采集服务或屏幕采集授权已中断，请重新激活' };
       }
-      const status = await deps.getHostStatus();
-      if (!isHostActive(status)) {
-        return { status: 'unsupported' };
-      }
-      if (status.privilegedWorkerConnected || status.mediaProjectionGranted) {
-        return { status: 'granted' };
-      }
-      return {
-        status: 'missing',
-        detail: '特权采集服务或屏幕采集授权已中断，请重新激活',
-      };
     },
     request: async (deps) => {
-      if (!deps.getHostStatus) {
+      const status = deps.getHostStatus ? await deps.getHostStatus() : null;
+      const strategy = decideHostCaptureRequestStrategy({
+        hasGetHostStatus: Boolean(deps.getHostStatus),
+        prefersRoot: Boolean(status && (status.preferredMode === 'root' || status.rootAvailable)),
+        prefersShizukuReady: Boolean(status && status.preferredMode === 'shizuku' && status.shizukuPermissionGranted),
+      });
+      if (strategy === 'unsupported') {
         return { status: 'unsupported' };
       }
-      const status = await deps.getHostStatus();
-      if (status.preferredMode === 'root' || status.rootAvailable) {
+      if (strategy === 'try-root-then-projection') {
         const next = await deps.startRootWorker?.();
         if (next?.privilegedWorkerConnected) {
           return { status: 'granted' };
         }
-      } else if (status.preferredMode === 'shizuku' && status.shizukuPermissionGranted) {
+      }
+      if (strategy === 'try-shizuku-then-projection') {
         const next = await deps.startShizukuWorker?.();
         if (next?.privilegedWorkerConnected) {
           return { status: 'granted' };
@@ -172,20 +179,21 @@ export const ANDROID_PERMISSION_SPEC_TABLE: readonly AndroidPermissionSpecRow[] 
       opensSystemSettings: true,
     },
     check: async (deps) => {
-      if (!deps.getHostStatus) {
-        return { status: 'unsupported' };
+      const status = deps.getHostStatus ? await deps.getHostStatus() : null;
+      const action = decideHostAccessibilityCheck({
+        hasGetHostStatus: Boolean(deps.getHostStatus),
+        hostActive: isHostActive(status),
+        privilegedWorkerConnected: Boolean(status?.privilegedWorkerConnected),
+        accessibilityEnabled: Boolean(status?.accessibilityEnabled),
+      });
+      switch (action) {
+        case 'unsupported':
+          return { status: 'unsupported' };
+        case 'granted':
+          return { status: 'granted' };
+        case 'missing':
+          return { status: 'missing', detail: '无障碍服务已被系统关闭，请重新开启以恢复触摸控制' };
       }
-      const status = await deps.getHostStatus();
-      if (!isHostActive(status) || status.privilegedWorkerConnected) {
-        return { status: 'unsupported' };
-      }
-      if (status.accessibilityEnabled) {
-        return { status: 'granted' };
-      }
-      return {
-        status: 'missing',
-        detail: '无障碍服务已被系统关闭，请重新开启以恢复触摸控制',
-      };
     },
     request: async (deps) => {
       const result = await deps.enableAccessibilityAuto?.();

@@ -3,7 +3,12 @@ use std::collections::HashSet;
 use pipeline_runtime::operators::lut;
 
 use crate::windows_key_injection_policy::{
-    decide_windows_key_injection, WindowsKeyInjectionFacts, WindowsKeyInjectionMode,
+    decide_windows_key_injection, WindowsKeyInjectionFacts,
+};
+use crate::windows_key_planner_policy::{
+    decide_stale_modifier_reconcile, decide_synth_modifier_needed,
+    decide_windows_chord_emit_strategy, decide_windows_key_plan_action, WindowsChordEmitStrategy,
+    WindowsKeyPlanAction, WindowsKeyPlanFacts,
 };
 use crate::windows_keyboard_table::{
     dom_code_to_windows_scancode, is_windows_modifier_vk, windows_modifier_group_for_vk,
@@ -83,26 +88,25 @@ impl WindowsKeyInjectionState {
             (WindowsModifierGroup::Meta, meta_key),
             (WindowsModifierGroup::Shift, shift_key),
         ];
-        for (group, flag_opt) in flags {
-            if flag_opt != Some(false) {
-                continue;
-            }
-            let stale: Vec<(u16, u16, bool)> = self
-                .held_modifiers
-                .iter()
-                .copied()
-                .filter(|(vk, _, _)| windows_modifier_group_for_vk(*vk) == Some(group))
-                .collect();
-            for entry in stale {
-                self.held_modifiers.remove(&entry);
-                out.push(WindowsKeyAction::VirtualKey {
-                    vk: entry.0,
-                    scan: entry.1,
-                    extended: entry.2,
-                    key_up: true,
-                });
-            }
-        }
+        let stale: Vec<(u16, u16, bool)> = flags
+            .into_iter()
+            .filter(|(_, flag_opt)| decide_stale_modifier_reconcile(*flag_opt == Some(false)))
+            .flat_map(|(group, _)| {
+                self.held_modifiers
+                    .iter()
+                    .copied()
+                    .filter(move |(vk, _, _)| windows_modifier_group_for_vk(*vk) == Some(group))
+            })
+            .collect();
+        stale.into_iter().for_each(|entry| {
+            self.held_modifiers.remove(&entry);
+            out.push(WindowsKeyAction::VirtualKey {
+                vk: entry.0,
+                scan: entry.1,
+                extended: entry.2,
+                key_up: true,
+            });
+        });
     }
 
     pub fn release_all_actions(&mut self) -> Vec<WindowsKeyAction> {
@@ -151,96 +155,116 @@ impl WindowsKeyInjectionState {
     }
 
     pub fn plan_key_event(&mut self, input: WindowsKeyEventInput<'_>) -> Vec<WindowsKeyAction> {
-        if input.code == "ReleaseAll" {
-            return self.release_all_actions();
-        }
         let is_down = input.phase != "up";
         let has_mod = input.ctrl_key.unwrap_or(false)
             || input.alt_key.unwrap_or(false)
             || input.meta_key.unwrap_or(false);
+        let has_text = input.text.is_some_and(|s| !s.is_empty());
         let mapped = dom_code_to_windows_scancode(input.code, input.key);
         let is_modifier_key = mapped.is_some_and(|(vk, _, _)| is_windows_modifier_vk(vk));
         let mode = decide_windows_key_injection(WindowsKeyInjectionFacts {
             hardware_keycode: input.hardware_keycode.unwrap_or(false),
             is_modifier_key,
             has_modifier: has_mod,
-            has_text: input.text.is_some_and(|s| !s.is_empty()),
+            has_text,
             has_scancode: mapped.is_some(),
         });
+        let plan_action = decide_windows_key_plan_action(WindowsKeyPlanFacts {
+            is_release_all: input.code == "ReleaseAll",
+            mode,
+            has_mapped: mapped.is_some(),
+            is_down,
+            has_text,
+            hardware_cap_reached: self.held_hardware_keys.len() >= 32,
+        });
         let mut actions = Vec::new();
-        match mode {
-            WindowsKeyInjectionMode::HardwareScancode => {
+        match plan_action {
+            WindowsKeyPlanAction::ReleaseAll => return self.release_all_actions(),
+            WindowsKeyPlanAction::HardwareDownRecord => {
                 if let Some((vk, scan, extended)) = mapped {
-                    if is_down {
-                        if self.held_hardware_keys.len() < 32 {
-                            self.held_hardware_keys.insert((vk, scan, extended));
-                        }
-                    } else {
-                        self.held_hardware_keys.remove(&(vk, scan, extended));
-                    }
+                    self.held_hardware_keys.insert((vk, scan, extended));
                     actions.push(WindowsKeyAction::ScancodeKey {
                         scan,
                         extended,
-                        key_up: !is_down,
+                        key_up: false,
                     });
                 }
             }
-            WindowsKeyInjectionMode::ModifierKey => {
+            WindowsKeyPlanAction::HardwareDownUnrecorded => {
+                if let Some((_, scan, extended)) = mapped {
+                    actions.push(WindowsKeyAction::ScancodeKey {
+                        scan,
+                        extended,
+                        key_up: false,
+                    });
+                }
+            }
+            WindowsKeyPlanAction::HardwareUp => {
                 if let Some((vk, scan, extended)) = mapped {
-                    if is_down {
-                        if self.held_modifiers.insert((vk, scan, extended)) {
-                            actions.push(WindowsKeyAction::VirtualKey {
-                                vk,
-                                scan,
-                                extended,
-                                key_up: false,
-                            });
-                        }
-                    } else {
-                        self.held_modifiers.remove(&(vk, scan, extended));
+                    self.held_hardware_keys.remove(&(vk, scan, extended));
+                    actions.push(WindowsKeyAction::ScancodeKey {
+                        scan,
+                        extended,
+                        key_up: true,
+                    });
+                }
+            }
+            WindowsKeyPlanAction::ModifierDownIfNew => {
+                if let Some((vk, scan, extended)) = mapped {
+                    if self.held_modifiers.insert((vk, scan, extended)) {
                         actions.push(WindowsKeyAction::VirtualKey {
                             vk,
                             scan,
                             extended,
-                            key_up: true,
+                            key_up: false,
                         });
                     }
                 }
             }
-            WindowsKeyInjectionMode::UnicodeText => {
-                if is_down {
-                    if let Some(txt) = input.text.filter(|s| !s.is_empty()) {
-                        actions.push(WindowsKeyAction::UnicodeText(txt.to_string()));
-                    }
+            WindowsKeyPlanAction::ModifierUp => {
+                if let Some((vk, scan, extended)) = mapped {
+                    self.held_modifiers.remove(&(vk, scan, extended));
+                    actions.push(WindowsKeyAction::VirtualKey {
+                        vk,
+                        scan,
+                        extended,
+                        key_up: true,
+                    });
                 }
             }
-            WindowsKeyInjectionMode::ModifiedChord => {
+            WindowsKeyPlanAction::EmitUnicodeText => {
+                if let Some(txt) = input.text.filter(|s| !s.is_empty()) {
+                    actions.push(WindowsKeyAction::UnicodeText(txt.to_string()));
+                }
+            }
+            WindowsKeyPlanAction::ChordDown => {
                 if let Some((vk, scan, extended)) = mapped {
-                    if is_down {
-                        self.reconcile_stale_modifiers(
-                            input.ctrl_key,
-                            input.alt_key,
-                            input.meta_key,
-                            input.shift_key,
-                            &mut actions,
-                        );
-                        let wanted = [
-                            (WindowsModifierGroup::Ctrl, input.ctrl_key.unwrap_or(false)),
-                            (WindowsModifierGroup::Alt, input.alt_key.unwrap_or(false)),
-                            (WindowsModifierGroup::Meta, input.meta_key.unwrap_or(false)),
-                            (WindowsModifierGroup::Shift, input.shift_key.unwrap_or(false)),
-                        ];
-                        let mut synth_mods = Vec::new();
-                        for (group, is_wanted) in wanted {
-                            if is_wanted && !self.group_is_held(group) {
-                                if let Ok(Some(spec)) =
-                                    lut::lookup_value(WINDOWS_MODIFIER_GROUP_DEFAULTS, &group)
-                                {
-                                    synth_mods.push(spec);
-                                }
-                            }
-                        }
-                        if synth_mods.is_empty() {
+                    self.reconcile_stale_modifiers(
+                        input.ctrl_key,
+                        input.alt_key,
+                        input.meta_key,
+                        input.shift_key,
+                        &mut actions,
+                    );
+                    let wanted = [
+                        (WindowsModifierGroup::Ctrl, input.ctrl_key.unwrap_or(false)),
+                        (WindowsModifierGroup::Alt, input.alt_key.unwrap_or(false)),
+                        (WindowsModifierGroup::Meta, input.meta_key.unwrap_or(false)),
+                        (WindowsModifierGroup::Shift, input.shift_key.unwrap_or(false)),
+                    ];
+                    let synth_mods: Vec<(u16, u16, bool)> = wanted
+                        .into_iter()
+                        .filter(|(group, is_wanted)| {
+                            decide_synth_modifier_needed(*is_wanted, self.group_is_held(*group))
+                        })
+                        .filter_map(|(group, _)| {
+                            lut::lookup_value(WINDOWS_MODIFIER_GROUP_DEFAULTS, &group)
+                                .ok()
+                                .flatten()
+                        })
+                        .collect();
+                    match decide_windows_chord_emit_strategy(!synth_mods.is_empty()) {
+                        WindowsChordEmitStrategy::HoldAndEmitKeyDown => {
                             self.held_chord_keys.insert((vk, scan, extended));
                             actions.push(WindowsKeyAction::VirtualKey {
                                 vk,
@@ -248,15 +272,16 @@ impl WindowsKeyInjectionState {
                                 extended,
                                 key_up: false,
                             });
-                        } else {
-                            for &(mvk, mscan, mext) in &synth_mods {
-                                actions.push(WindowsKeyAction::VirtualKey {
+                        }
+                        WindowsChordEmitStrategy::SynthesizeWrappedChordTap => {
+                            actions.extend(synth_mods.iter().copied().map(|(mvk, mscan, mext)| {
+                                WindowsKeyAction::VirtualKey {
                                     vk: mvk,
                                     scan: mscan,
                                     extended: mext,
                                     key_up: false,
-                                });
-                            }
+                                }
+                            }));
                             actions.push(WindowsKeyAction::SleepMs(15));
                             actions.push(WindowsKeyAction::VirtualKey {
                                 vk,
@@ -272,16 +297,21 @@ impl WindowsKeyInjectionState {
                                 key_up: true,
                             });
                             actions.push(WindowsKeyAction::SleepMs(15));
-                            for &(mvk, mscan, mext) in synth_mods.iter().rev() {
-                                actions.push(WindowsKeyAction::VirtualKey {
+                            actions.extend(synth_mods.iter().rev().copied().map(
+                                |(mvk, mscan, mext)| WindowsKeyAction::VirtualKey {
                                     vk: mvk,
                                     scan: mscan,
                                     extended: mext,
                                     key_up: true,
-                                });
-                            }
+                                },
+                            ));
                         }
-                    } else if self.held_chord_keys.remove(&(vk, scan, extended)) {
+                    }
+                }
+            }
+            WindowsKeyPlanAction::ChordUpIfHeld => {
+                if let Some((vk, scan, extended)) = mapped {
+                    if self.held_chord_keys.remove(&(vk, scan, extended)) {
                         actions.push(WindowsKeyAction::VirtualKey {
                             vk,
                             scan,
@@ -291,25 +321,34 @@ impl WindowsKeyInjectionState {
                     }
                 }
             }
-            WindowsKeyInjectionMode::VirtualKeyWithScancode => {
+            WindowsKeyPlanAction::VirtualKeyDown => {
                 if let Some((vk, scan, extended)) = mapped {
-                    if is_down {
-                        self.reconcile_stale_modifiers(
-                            input.ctrl_key,
-                            input.alt_key,
-                            input.meta_key,
-                            input.shift_key,
-                            &mut actions,
-                        );
-                    }
+                    self.reconcile_stale_modifiers(
+                        input.ctrl_key,
+                        input.alt_key,
+                        input.meta_key,
+                        input.shift_key,
+                        &mut actions,
+                    );
                     actions.push(WindowsKeyAction::VirtualKey {
                         vk,
                         scan,
                         extended,
-                        key_up: !is_down,
+                        key_up: false,
                     });
                 }
             }
+            WindowsKeyPlanAction::VirtualKeyUp => {
+                if let Some((vk, scan, extended)) = mapped {
+                    actions.push(WindowsKeyAction::VirtualKey {
+                        vk,
+                        scan,
+                        extended,
+                        key_up: true,
+                    });
+                }
+            }
+            WindowsKeyPlanAction::Noop => {}
         }
         actions
     }

@@ -635,12 +635,6 @@
       "hiddenIife": 1,
       "conditionalLoop": 0
     },
-    "mac/src/app/remote-window/useMacRemoteWindowInputHandlers.ts": {
-      "total": 6,
-      "hiddenId": 4,
-      "hiddenIife": 0,
-      "conditionalLoop": 2
-    },
     "mac/src/app/workspace/layout-profile-operator.ts": {
       "total": 20,
       "hiddenId": 4,
@@ -1415,7 +1409,7 @@
       "total": 3
     },
     "android/src/lib/android-permission-checklist.ts": {
-      "total": 28
+      "total": 18
     },
     "android/src/lib/app-update-relay-manifest.ts": {
       "total": 17
@@ -2012,7 +2006,7 @@
       "total": 17
     },
     "mac/src/app/remote-window/useMacRemoteWindowInputHandlers.ts": {
-      "total": 90
+      "total": 79
     },
     "mac/src/app/remote-window/useMacRemoteWindowTelemetry.ts": {
       "total": 10
@@ -2336,7 +2330,7 @@
       "total": 4
     },
     "packages/shared/src/connection/file-transfer-http-stream.ts": {
-      "total": 52
+      "total": 44
     },
     "packages/shared/src/connection/mux-framing.ts": {
       "total": 5
@@ -2669,7 +2663,7 @@
       "total": 29
     },
     "rust/crates/zterm-input/src/windows_key_planner.rs": {
-      "total": 33
+      "total": 19
     },
     "rust/crates/zterm-input/src/windows.rs": {
       "total": 161
