@@ -173,12 +173,12 @@ function resolveDownloadUrl(manifestUrl: string, zipUrl: string): string {
   const lastSlash = cleanManifest.lastIndexOf('/');
   const baseDir = lastSlash >= 0 ? cleanManifest.slice(0, lastSlash + 1) : '';
   const mode: OtaDownloadUrlMode = resolveDownloadUrlMode({ zipUrl, hasBaseSlash: lastSlash >= 0 });
-  const resolvers: Record<OtaDownloadUrlMode, string> = {
-    AS_IS: zipUrl,
-    JOIN_TRIM_LEADING_SLASH: baseDir + zipUrl.slice(1),
-    JOIN_DIRECT: baseDir + zipUrl,
-  };
-  return resolvers[mode];
+  const resolvers = new Map<OtaDownloadUrlMode, string>([
+    ['AS_IS', zipUrl],
+    ['JOIN_TRIM_LEADING_SLASH', baseDir + zipUrl.slice(1)],
+    ['JOIN_DIRECT', baseDir + zipUrl],
+  ]);
+  return resolvers.get(mode) ?? baseDir + zipUrl;
 }
 
 function removePathSafe(targetPath: string): void {
@@ -366,10 +366,10 @@ export class HarmonyWebOtaManager {
       this.state.pendingVerifyFailures = 0;
       this.saveState();
     };
-    const handlers: Record<OtaBootReconcileAction, () => void> = {
-      CLEAR_BUNDLED_SUPERSEDED: clearActiveState,
-      CLEAR_MISSING_ACTIVE_DIR: clearActiveState,
-      ROLLBACK_BOOT_LOOP: (): void => {
+    const handlers = new Map<OtaBootReconcileAction, () => void>([
+      ['CLEAR_BUNDLED_SUPERSEDED', clearActiveState],
+      ['CLEAR_MISSING_ACTIVE_DIR', clearActiveState],
+      ['ROLLBACK_BOOT_LOOP', (): void => {
         this.state.pendingVerifyFailures += 1;
         hilog.warn(
           HILOG_DOMAIN,
@@ -379,14 +379,14 @@ export class HarmonyWebOtaManager {
           this.state.pendingVerifyFailures,
         );
         this.applyRollbackState('检测到启动异常，已自动回滚到上一版本');
-      },
-      RECORD_BOOT_ATTEMPT: (): void => {
+      }],
+      ['RECORD_BOOT_ATTEMPT', (): void => {
         this.state.pendingVerifyFailures += 1;
         this.saveState();
-      },
-      KEEP_ACTIVE: (): void => {},
-    };
-    handlers[action]();
+      }],
+      ['KEEP_ACTIVE', (): void => {}],
+    ]);
+    handlers.get(action)?.();
   }
 
   private applyRollbackState(errorMessage: string): void {
@@ -549,9 +549,9 @@ export class HarmonyWebOtaManager {
       elapsedSinceForegroundCheckMs: now - this.lastForegroundCheckAt,
       cooldownMs: FOREGROUND_CHECK_COOLDOWN_MS,
     });
-    const handlers: Record<OtaAutoCheckAction, () => void> = {
-      SKIP: (): void => {},
-      SCHEDULE_LAUNCH_DELAY: (): void => {
+    const handlers = new Map<OtaAutoCheckAction, () => void>([
+      ['SKIP', (): void => {}],
+      ['SCHEDULE_LAUNCH_DELAY', (): void => {
         if (this.launchTimerId >= 0) {
           clearTimeout(this.launchTimerId);
         }
@@ -561,13 +561,13 @@ export class HarmonyWebOtaManager {
             this.checkForUpdates(true);
           }
         }, LAUNCH_CHECK_DELAY_MS);
-      },
-      CHECK_IMMEDIATE: (): void => {
+      }],
+      ['CHECK_IMMEDIATE', (): void => {
         this.lastForegroundCheckAt = now;
         this.checkForUpdates(true);
-      },
-    };
-    handlers[action]();
+      }],
+    ]);
+    handlers.get(action)?.();
   }
 
   checkForUpdates(autoDownload: boolean): void {
@@ -599,16 +599,16 @@ export class HarmonyWebOtaManager {
         autoDownload,
         alreadyReady: manifest !== null && this.readyVersionCode === manifest.versionCode,
       });
-      const handlers: Record<OtaManifestCheckOutcome, () => Promise<void>> = {
-        HTTP_ERROR: async (): Promise<void> => {
+      const handlers = new Map<OtaManifestCheckOutcome, () => Promise<void>>([
+        ['HTTP_ERROR', async (): Promise<void> => {
           this.state.lastError = `检查更新失败 (HTTP ${response.responseCode})`;
           this.saveState();
-        },
-        INVALID_MANIFEST: async (): Promise<void> => {
+        }],
+        ['INVALID_MANIFEST', async (): Promise<void> => {
           this.state.lastError = '更新清单格式无效';
           this.saveState();
-        },
-        AVAILABLE_AUTO_DOWNLOAD: async (): Promise<void> => {
+        }],
+        ['AVAILABLE_AUTO_DOWNLOAD', async (): Promise<void> => {
           const available = manifest as OtaManifest;
           hilog.info(
             HILOG_DOMAIN,
@@ -624,8 +624,8 @@ export class HarmonyWebOtaManager {
           this.checking = false;
           this.notifyWeb();
           await this.runDownloadAndStage(available);
-        },
-        AVAILABLE_NOTIFY_ONLY: async (): Promise<void> => {
+        }],
+        ['AVAILABLE_NOTIFY_ONLY', async (): Promise<void> => {
           const available = manifest as OtaManifest;
           hilog.info(
             HILOG_DOMAIN,
@@ -638,14 +638,15 @@ export class HarmonyWebOtaManager {
           this.availableManifest = available;
           this.state.lastError = '';
           this.saveState();
-        },
-        UP_TO_DATE: async (): Promise<void> => {
+        }],
+        ['UP_TO_DATE', async (): Promise<void> => {
           this.availableManifest = null;
           this.state.lastError = '';
           this.saveState();
-        },
-      };
-      await handlers[outcome]();
+        }],
+      ]);
+      const handler = handlers.get(outcome);
+      void (handler && await handler());
     } catch (error) {
       this.state.lastError = `检查更新失败: ${error instanceof Error ? error.message : String(error)}`;
       hilog.warn(HILOG_DOMAIN, HILOG_TAG, '%{public}s', this.state.lastError);
@@ -728,13 +729,13 @@ export class HarmonyWebOtaManager {
         shaMatches,
         stageHasIndexHtml,
       });
-      const gateHandlers: Record<OtaStageGateAction, () => void> = {
-        HTTP_ERROR: (): void => {
+      const gateHandlers = new Map<OtaStageGateAction, () => void>([
+        ['HTTP_ERROR', (): void => {
           removePathSafe(tmpZip);
           this.state.lastError = `下载更新失败 (HTTP ${statusCode})`;
           this.saveState();
-        },
-        SHA_MISMATCH: (): void => {
+        }],
+        ['SHA_MISMATCH', (): void => {
           removePathSafe(tmpZip);
           this.state.lastError = '更新包 SHA-256 校验失败';
           hilog.error(
@@ -745,14 +746,14 @@ export class HarmonyWebOtaManager {
             actualSha,
           );
           this.saveState();
-        },
-        MISSING_INDEX_HTML: (): void => {
+        }],
+        ['MISSING_INDEX_HTML', (): void => {
           removePathSafe(stageDir);
           removePathSafe(tmpZip);
           this.state.lastError = '更新包缺少 index.html';
           this.saveState();
-        },
-        ACTIVATE: (): void => {
+        }],
+        ['ACTIVATE', (): void => {
           removePathSafe(targetDir);
           fileIo.renameSync(stageDir, targetDir);
           removePathSafe(tmpZip);
@@ -777,9 +778,9 @@ export class HarmonyWebOtaManager {
             manifest.versionName,
             manifest.versionCode,
           );
-        },
-      };
-      gateHandlers[gateAction]();
+        }],
+      ]);
+      gateHandlers.get(gateAction)?.();
     } catch (error) {
       if (outFile !== null) {
         try {

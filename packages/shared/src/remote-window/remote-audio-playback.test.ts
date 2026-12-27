@@ -105,6 +105,20 @@ describe('remote-audio-playback & virtual-display-size', () => {
       dispose();
       expect(audioEl.muted).toBe(true);
       expect(audioEl.srcObject).toBeNull();
+
+      const pause = vi.fn();
+      const disabledPlay = vi.fn().mockResolvedValue(undefined);
+      const disabledEl = {
+        muted: false,
+        srcObject: new fakeStreamCtor([track]) as unknown,
+        play: disabledPlay,
+        pause,
+      } as unknown as HTMLAudioElement;
+      bindRemoteAudioElement(disabledEl, track, false);
+      expect(disabledEl.muted).toBe(true);
+      expect(disabledEl.srcObject).toBeNull();
+      expect(pause).toHaveBeenCalledTimes(1);
+      expect(disabledPlay).not.toHaveBeenCalled();
     } finally {
       (globalThis as { MediaStream?: unknown }).MediaStream = prevMediaStream;
     }

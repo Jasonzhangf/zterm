@@ -261,3 +261,41 @@ test('harmony-ota-ui-policy normalizes manifest URLs and projects UI state with 
     assert.equal(swapped.otaButtonView.disabled, true);
   `);
 });
+
+test('HarmonyFileAndShellPolicy classifies device form factors and builds continuation profiles with table swaps', () => {
+  runTsx(`
+    import assert from 'node:assert/strict';
+    import { readFileSync } from 'node:fs';
+    import ts from 'typescript';
+
+    function loadEts(relPath) {
+      const src = readFileSync(relPath, 'utf8');
+      const transpiled = ts.transpileModule(src, {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+      }).outputText;
+      const mod = { exports: {} };
+      new Function('exports', 'module', 'require', transpiled)(mod.exports, mod, require);
+      return mod.exports;
+    }
+
+    const p = loadEts('harmony/entry/src/main/ets/policy/HarmonyFileAndShellPolicy.ets');
+    assert.equal(p.normalizeHarmonyDeviceType('2in1'), '2in1');
+    assert.equal(p.normalizeHarmonyDeviceType('unknown'), 'default');
+    assert.deepEqual(p.buildHarmonyDeviceProfile('phone', 390, 844, '1'), {
+      deviceType: 'phone', formFactor: 'phone', widthVp: 390, heightVp: 844, landscape: false, windowStatus: '1',
+    });
+    assert.deepEqual(p.buildHarmonyDeviceProfile('phone', 680, 720, '2'), {
+      deviceType: 'phone', formFactor: 'foldable-wide', widthVp: 680, heightVp: 720, landscape: false, windowStatus: '2',
+    });
+    assert.deepEqual(p.buildHarmonyDeviceProfile('tablet', 900, 1200, '1'), {
+      deviceType: 'tablet', formFactor: 'tablet', widthVp: 900, heightVp: 1200, landscape: false, windowStatus: '1',
+    });
+    assert.deepEqual(p.buildHarmonyDeviceProfile('2in1', 1440, 900, '1'), {
+      deviceType: '2in1', formFactor: 'desktop', widthVp: 1440, heightVp: 900, landscape: true, windowStatus: '1',
+    });
+    assert.equal(p.decideHarmonyDeviceFormFactor(
+      { deviceType: 'phone', widthVp: 390, heightVp: 844 },
+      [{ match: 'DEFAULT', formFactor: 'desktop' }],
+    ), 'desktop');
+  `);
+});

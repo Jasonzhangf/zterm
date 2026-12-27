@@ -6,13 +6,14 @@ import { fileIo } from '@kit.CoreFileKit';
 import { UIContext, window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { common, wantAgent } from '@kit.AbilityKit';
-import { pasteboard } from '@kit.BasicServicesKit';
+import { deviceInfo, pasteboard } from '@kit.BasicServicesKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { SystemBarsBridge } from '../theme/SystemBarsBridge';
 import { HarmonyWebOtaManager } from '../ota/HarmonyWebOtaManager';
 import { HarmonyFileBridge } from '../files/HarmonyFileBridge';
 import {
   HARMONY_CONTENT_TYPES,
+  buildHarmonyDeviceProfile,
   classifyDropRecordKind,
   decideBackPressAction,
   inferDropMime,
@@ -54,6 +55,22 @@ if (location.origin === 'http://zterm.localhost' && window === window.top) {
       }
     }
   };
+  const mediaSession = typeof navigator !== 'undefined' && navigator.mediaSession;
+  mediaSession && (() => {
+    try {
+      mediaSession.metadata = null;
+      mediaSession.playbackState = 'none';
+      ['play', 'pause', 'seekbackward', 'seekforward', 'previoustrack', 'nexttrack'].forEach((action) => {
+        try {
+          mediaSession.setActionHandler(action, null);
+        } catch (_err) {
+          // Ignore unsupported mediaSession actions.
+        }
+      });
+    } catch (_err) {
+      // Ignore read-only mediaSession implementations.
+    }
+  })();
 }
 `;
 const NATIVE_FOREGROUND_RESUME_SCRIPT =
@@ -181,36 +198,36 @@ class SuperHubDropBridge {
           fileType: uniformTypeDescriptor.UniformDataType.FILE,
           fileUriType: uniformTypeDescriptor.UniformDataType.FILE_URI,
         });
-        const handlers: Record<DropRecordKind, () => void> = {
-          TEXT: (): void => {
+        const handlers = new Map<DropRecordKind, () => void>([
+          ['TEXT', (): void => {
             const textRecord = record as unifiedDataChannel.PlainText;
             if (textRecord.textContent && textRecord.textContent.length > 0) {
               items.push({ kind: 'text', text: textRecord.textContent });
             }
-          },
-          HYPERLINK: (): void => {
+          }],
+          ['HYPERLINK', (): void => {
             const linkRecord = record as unifiedDataChannel.Hyperlink;
             if (linkRecord.url && linkRecord.url.length > 0) {
               items.push({ kind: 'text', text: linkRecord.url });
             }
-          },
-          IMAGE: (): void => {
+          }],
+          ['IMAGE', (): void => {
             const imgRecord = record as unifiedDataChannel.Image;
             const stored = this.storeUri(imgRecord.imageUri || imgRecord.uri || '', 'image');
             if (stored) {
               items.push(stored);
             }
-          },
-          FILE: (): void => {
+          }],
+          ['FILE', (): void => {
             const fileRecord = record as unifiedDataChannel.File;
             const stored = this.storeUri(fileRecord.uri || '', 'file');
             if (stored) {
               items.push(stored);
             }
-          },
-          IGNORE: (): void => {},
-        };
-        handlers[kind]();
+          }],
+          ['IGNORE', (): void => {}],
+        ]);
+        handlers.get(kind)?.();
       }
       if (items.length === 0) {
         return;
@@ -262,17 +279,17 @@ function localResource(
     hasDropBridge: Boolean(superHubDrop),
     hasMime: Boolean(mime),
   });
-  const handlers: Record<LocalResourceRoute, () => WebResourceResponse | null> = {
-    PASS_THROUGH: (): WebResourceResponse | null => null,
-    SERVE_DROP: (): WebResourceResponse | null => (superHubDrop as SuperHubDropBridge).serveDropResource(path),
-    NOT_FOUND: (): WebResourceResponse | null => {
+  const handlers = new Map<LocalResourceRoute, () => WebResourceResponse | null>([
+    ['PASS_THROUGH', (): WebResourceResponse | null => null],
+    ['SERVE_DROP', (): WebResourceResponse | null => (superHubDrop as SuperHubDropBridge).serveDropResource(path)],
+    ['NOT_FOUND', (): WebResourceResponse | null => {
       const response = new WebResourceResponse();
       response.setResponseCode(404);
       response.setReasonMessage('Not Found');
       response.setResponseData('');
       return response;
-    },
-    SERVE_APP_ASSET: (): WebResourceResponse | null => {
+    }],
+    ['SERVE_APP_ASSET', (): WebResourceResponse | null => {
       const otaResponse: WebResourceResponse | null = webOta ? webOta.tryServeAsset(path, mime) : null;
       if (otaResponse !== null) {
         return otaResponse;
@@ -283,9 +300,9 @@ function localResource(
       response.setResponseMimeType(mime);
       response.setResponseData($rawfile('web/' + path));
       return response;
-    },
-  };
-  return handlers[route]();
+    }],
+  ]);
+  return handlers.get(route)?.() ?? null;
 }
 
 // ArkWeb owns the focused editor, composition and keyboard avoidance. A tap
@@ -706,12 +723,12 @@ class OrientationBridge {
   }
 
   setOrientation(mode: string): void {
-    const orientationMap: Record<OrientationKey, window.Orientation> = {
-      LANDSCAPE: window.Orientation.LANDSCAPE,
-      PORTRAIT: window.Orientation.PORTRAIT,
-      FOLLOW_DESKTOP: window.Orientation.FOLLOW_DESKTOP,
-    };
-    const targetMode = orientationMap[resolveOrientationKey(mode)];
+    const orientationMap = new Map<OrientationKey, window.Orientation>([
+      ['LANDSCAPE', window.Orientation.LANDSCAPE],
+      ['PORTRAIT', window.Orientation.PORTRAIT],
+      ['FOLLOW_DESKTOP', window.Orientation.FOLLOW_DESKTOP],
+    ]);
+    const targetMode = orientationMap.get(resolveOrientationKey(mode)) ?? window.Orientation.FOLLOW_DESKTOP;
     const winPromise = this.resolveWindow
       ? this.resolveWindow()
       : Promise.reject(new Error('Harmony window unavailable'));
@@ -724,6 +741,8 @@ class OrientationBridge {
 }
 
 class ContinuationBridge {
+  private deviceProfileJson: string = '';
+
   publishSnapshot(snapshotJson: string): void {
     if (typeof snapshotJson !== 'string' || snapshotJson.length === 0) return;
     AppStorage.setOrCreate('ztermContinuationState', snapshotJson);
@@ -735,6 +754,16 @@ class ContinuationBridge {
       AppStorage.setOrCreate('ztermPendingContinuation', '');
     }
     return pending;
+  }
+
+  setDeviceProfileJson(profileJson: string): void {
+    this.deviceProfileJson = typeof profileJson === 'string' && profileJson.length > 0
+      ? profileJson
+      : this.deviceProfileJson;
+  }
+
+  getDeviceProfileJson(): string {
+    return this.deviceProfileJson;
   }
 }
 
@@ -811,11 +840,32 @@ struct Index {
   private webOta: HarmonyWebOtaManager = new HarmonyWebOtaManager();
   @State private dropOverlayVisible: boolean = false;
   private appWindow: window.Window | null = null;
+  private lastWindowStatus: string = '';
   private readonly onWindowSizeChange = (): void => {
     if (!this.controllerAttached) return;
-    this.controller.runJavaScript("window.dispatchEvent(new Event('resize'))").catch((error: Error) => {
+    let widthVp = 0;
+    let heightVp = 0;
+    try {
+      const rect = this.appWindow?.getWindowProperties().windowRect;
+      widthVp = rect && rect.width > 0 ? Math.round(this.getUIContext().px2vp(rect.width)) : 0;
+      heightVp = rect && rect.height > 0 ? Math.round(this.getUIContext().px2vp(rect.height)) : 0;
+    } catch {
+      widthVp = 0;
+      heightVp = 0;
+    }
+    const profileJson = JSON.stringify(
+      buildHarmonyDeviceProfile(deviceInfo.deviceType, widthVp, heightVp, this.lastWindowStatus),
+    );
+    this.continuation.setDeviceProfileJson(profileJson);
+    this.controller.runJavaScript(
+      `window.__ZTERM_HARMONY_DEVICE_PROFILE=${profileJson};window.dispatchEvent(new CustomEvent('zterm-harmony-device-profile',{detail:${profileJson}}));window.dispatchEvent(new Event('resize'));`
+    ).catch((error: Error) => {
       hilog.error(0x0000, 'ZTerm', 'Cannot notify Web window resize: %{public}s', error.message);
     });
+  };
+  private readonly onWindowStatusChange = (status: window.WindowStatusType): void => {
+    this.lastWindowStatus = String(status);
+    this.onWindowSizeChange();
   };
   private readonly onKeyboardHeightChange = (heightPx: number): void => {
     if (!this.controllerAttached) return;
@@ -829,6 +879,13 @@ struct Index {
   @State private themeBackground: string = 'transparent';
   @StorageProp('ztermAbilityForegroundEpoch') @Watch('onAbilityForegroundChanged') private abilityForegroundEpoch: number = 0;
   @StorageProp('ztermAbilityInForeground') private abilityInForeground: boolean = true;
+  @StorageProp('ztermContinuationEpoch') @Watch('onContinuationEpochChanged') private continuationEpoch: number = 0;
+  private onContinuationEpochChanged(): void {
+    const ready = this.controllerAttached && this.continuationEpoch > 0;
+    ready && this.controller.runJavaScript("window.dispatchEvent(new Event('zterm-harmony-continuation'))").catch((error: Error) => {
+      hilog.warn(0x0000, 'ZTerm', 'Cannot notify Web continuation: %{public}s', error.message);
+    });
+  }
   private lastResumeNotifiedAt: number = 0;
   private systemBars: SystemBarsBridge = new SystemBarsBridge(async (light: boolean, background: string, foreground: string) => {
     const name = this.getUIContext().getWindowName();
@@ -900,7 +957,7 @@ struct Index {
       // Ignore on OS builds without keyboardHeightChange unregistration.
     }
     try {
-      this.appWindow?.off('windowStatusChange', this.onWindowSizeChange);
+      this.appWindow?.off('windowStatusChange', this.onWindowStatusChange);
     } catch {
       // Ignore on OS builds without windowStatusChange unregistration.
     }
@@ -957,22 +1014,22 @@ struct Index {
       pasteVisible: this.pasteVisible,
       canGoBack: this.controllerAttached && this.controller.accessBackward(),
     });
-    const handlers: Record<BackPressAction, () => boolean> = {
-      DISPATCH_REMOTE_BACK: (): boolean => {
+    const handlers = new Map<BackPressAction, () => boolean>([
+      ['DISPATCH_REMOTE_BACK', (): boolean => {
         this.controller.runJavaScript("window.dispatchEvent(new CustomEvent('zterm-remote-android-back'));").catch((_error: Error) => {});
         return true;
-      },
-      CANCEL_PASTE: (): boolean => {
+      }],
+      ['CANCEL_PASTE', (): boolean => {
         this.clipboard.cancel();
         return true;
-      },
-      SYSTEM_BACK: (): boolean => false,
-      WEB_BACKWARD: (): boolean => {
+      }],
+      ['SYSTEM_BACK', (): boolean => false],
+      ['WEB_BACKWARD', (): boolean => {
         this.controller.backward();
         return true;
-      },
-    };
-    return handlers[action]();
+      }],
+    ]);
+    return handlers.get(action)?.() ?? false;
   }
 
   build() {
@@ -1012,7 +1069,7 @@ struct Index {
           this.controller.registerJavaScriptProxy(this.connectionTask, 'ZTermConnectionTask', ['setRequired'], [], LOCAL_APP_PERMISSION);
           this.controller.registerJavaScriptProxy(this.keyboard, 'ZTermHarmonyKeyboard', ['show', 'hide', 'showRemoteIme'], [], LOCAL_APP_PERMISSION);
           this.controller.registerJavaScriptProxy(this.clipboard, 'ZTermHarmonyClipboard', ['readText', 'writeText'], [], LOCAL_APP_PERMISSION);
-          this.controller.registerJavaScriptProxy(this.continuation, 'ZTermHarmonyContinuation', ['publishSnapshot', 'consumePending'], [], LOCAL_APP_PERMISSION);
+          this.controller.registerJavaScriptProxy(this.continuation, 'ZTermHarmonyContinuation', ['publishSnapshot', 'consumePending', 'getDeviceProfileJson'], [], LOCAL_APP_PERMISSION);
           this.controller.registerJavaScriptProxy(this.superHubDrop, 'ZTermHarmonyDropBridge', ['release', 'consumePending'], [], LOCAL_APP_PERMISSION);
           this.controller.registerJavaScriptProxy(this.fileBridge, 'ZTermHarmonyFileBridge', ['saveFileBase64', 'openOrShareFile'], [], LOCAL_APP_PERMISSION);
           this.orientation.bind(
@@ -1033,7 +1090,7 @@ struct Index {
               hilog.warn(0x0000, 'ZTerm', 'Cannot subscribe keyboardHeightChange: %{public}s', message);
             }
             try {
-              win.on('windowStatusChange', this.onWindowSizeChange);
+              win.on('windowStatusChange', this.onWindowStatusChange);
             } catch (statusErr) {
               const message = statusErr instanceof Error ? statusErr.message : String(statusErr);
               hilog.warn(0x0000, 'ZTerm', 'Cannot subscribe windowStatusChange: %{public}s', message);
@@ -1069,6 +1126,9 @@ struct Index {
         // This is ArkWeb's default: resize both viewports. The existing Web
         // viewport owner handles layout; do not add native IME offsets/focus.
         .keyboardAvoidMode(WebKeyboardAvoidMode.RESIZE_CONTENT)
+        // Terminal/remote-window app must never appear as a lock-screen or Control Center player.
+        .enableWebAVSession(false)
+        .mediaOptions({ resumeInterval: 0, audioExclusive: false })
         .javaScriptAccess(true)
         .domStorageAccess(true)
         .fileAccess(false)
