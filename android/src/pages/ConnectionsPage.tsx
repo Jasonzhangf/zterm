@@ -1222,14 +1222,14 @@ return (workspacePicker) ? ((
                 display: 'grid',
                 placeItems: 'center',
                 fontSize: '18px',
-                fontWeight: 950,
+                fontWeight: 600,
                 flex: '0 0 auto',
               }}
             >
               &gt;_
             </div>
             <div style={{ minWidth: 0 }}>
-              <h1 style={{ margin: 0, fontSize: '22px', lineHeight: 1.05, fontWeight: 920, letterSpacing: 0 }}>
+              <h1 style={{ margin: 0, fontSize: '22px', lineHeight: 1.05, fontWeight: 600, letterSpacing: 0 }}>
                 zterm
               </h1>
             </div>
@@ -1405,7 +1405,7 @@ return (workspacePicker) ? ((
                   textAlign: 'center',
                 }}
               >
-                <div style={{ fontSize: '15px', fontWeight: 850 }}>暂无已连接的可串流机器</div>
+                <div style={{ fontSize: '15px', fontWeight: 600 }}>暂无已连接的可串流机器</div>
                 <div style={{ fontSize: '13px', color: mobileTheme.colors.lightMuted }}>
                   请先添加或连接一台 Mac 或桌面主机，再选择桌面或应用窗口进行串流。
                 </div>

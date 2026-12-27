@@ -13,7 +13,9 @@ export const SOURCE_EXTENSIONS = [".css", ".tsx", ".ts", ".ets"];
 // Functional renderer files are not UI styling. cell-render.ts uses CSS gradients as the
 // pixel/quadrant rasterization primitive for Unicode block elements (U+2580..U+259F),
 // so it is excluded from the decorative gradient rules.
-export const FUNCTIONAL_RENDERER_FILES = new Set(["packages/shared/src/terminal/cell-render.ts"]);
+const RULE_EXEMPTIONS = new Map([
+  ["packages/shared/src/terminal/cell-render.ts", new Set(["inline-gradient", "css-gradient"])],
+]);
 
 const SKIP_DIRECTORIES = new Set([
   "node_modules",
@@ -78,6 +80,12 @@ function countInlineNumeric(source, property, predicate) {
 }
 
 // Keep this table in sync with DESIGN.md §7.
+function countHeavyWeights(source, pattern) {
+  return Array.from(source.matchAll(pattern)).filter(([, weight]) =>
+    /^bold(?:er)?$/i.test(weight) || Number(weight) >= 700
+  ).length;
+}
+
 export const UI_DESIGN_RULES = [
   { id: "css-box-shadow", kind: "css", description: "CSS box-shadow", count: (source) => countMatches(source, /box-shadow\s*:/gi) },
   { id: "css-text-shadow", kind: "css", description: "CSS text-shadow", count: (source) => countMatches(source, /text-shadow\s*:/gi) },
@@ -85,14 +93,14 @@ export const UI_DESIGN_RULES = [
   { id: "css-gradient", kind: "css", description: "CSS linear/radial/conic gradient", count: (source) => countMatches(source, /(?:linear|radial|conic)-gradient\(/gi) },
   { id: "css-filter-blur", kind: "css", description: "CSS filter blur/brightness", count: (source) => countMatches(source, /(?<!backdrop-)filter\s*:\s*[^;{}]*(?:blur|brightness)\(/gi) },
   { id: "css-font-size-small", kind: "css", description: "CSS font-size below 11px", count: countCssFontSizeSmall },
-  { id: "css-font-weight-heavy", kind: "css", description: "CSS font-weight 700+", count: (source) => countMatches(source, /font-weight\s*:\s*(?:700|800|900|bold|bolder)\b/gi) },
+  { id: "css-font-weight-heavy", kind: "css", description: "CSS font-weight 700+", count: (source) => countHeavyWeights(source, /font-weight\s*:\s*(\d+(?:\.\d+)?|bold(?:er)?)\b/gi) },
   { id: "css-radius-large", kind: "css", description: "CSS border-radius 12-99px", count: countCssRadiusLarge },
   { id: "inline-box-shadow", kind: "inline", description: "inline boxShadow", count: (source) => countMatches(source, /\bboxShadow\s*:/g) },
   { id: "inline-text-shadow", kind: "inline", description: "inline textShadow", count: (source) => countMatches(source, /\btextShadow\s*:/g) },
   { id: "inline-backdrop", kind: "inline", description: "inline backdropFilter", count: (source) => countMatches(source, /\bbackdropFilter\b/g) },
   { id: "inline-gradient", kind: "inline", description: "inline gradient", count: (source) => countMatches(source, /(?:linear|radial|conic)-gradient\(/g) },
   { id: "inline-font-size-small", kind: "inline", description: "inline fontSize below 11", count: (source) => countInlineNumeric(source, "fontSize", (value) => value < 11) },
-  { id: "inline-font-weight-heavy", kind: "inline", description: "inline fontWeight 700+", count: (source) => countMatches(source, /\bfontWeight\s*:\s*['"]?(?:700|800|900|bold|bolder)['"]?/g) },
+  { id: "inline-font-weight-heavy", kind: "inline", description: "inline fontWeight 700+", count: (source) => countHeavyWeights(source, /\bfontWeight\s*:\s*['"]?(\d+(?:\.\d+)?|bold(?:er)?)\b/gi) },
   { id: "inline-radius-large", kind: "inline", description: "inline borderRadius 12-99", count: (source) => countInlineNumeric(source, "borderRadius", (value) => value >= 12 && value < 100) },
 ];
 
@@ -111,11 +119,12 @@ export function platformOf(relativePath) {
 
 export function countSourceText(relativePath, source) {
   const isCss = relativePath.endsWith(".css");
+  const exemptions = RULE_EXEMPTIONS.get(relativePath);
   const counts = {};
   for (const rule of UI_DESIGN_RULES) {
     // Component files also embed CSS in template literals (style blocks, injected HTML,
     // ArkTS style strings), so CSS rules apply to every scanned source file, not only .css.
-    if (isCss && rule.kind !== "css") continue;
+    if (exemptions?.has(rule.id) || (isCss && rule.kind !== "css")) continue;
     const total = rule.count(source);
     if (total > 0) counts[rule.id] = total;
   }
@@ -132,7 +141,7 @@ export function listScannedFiles(root) {
         if (!SKIP_DIRECTORIES.has(entry.name)) visit(absolutePath);
         continue;
       }
-      if (entry.isFile() && isScannedFile(entry.name) && !FUNCTIONAL_RENDERER_FILES.has(relative(root, absolutePath).split(sep).join("/"))) files.push(absolutePath);
+      if (entry.isFile() && isScannedFile(entry.name)) files.push(absolutePath);
     }
   };
   for (const scanRoot of SCAN_ROOTS) {
@@ -182,24 +191,13 @@ function main() {
   const root = DEFAULT_ROOT;
   const current = scanUiDesign(root);
 
-  if (args.includes("--write-baseline")) {
-    const baseline = {
-      schema: 1,
-      note: "Ratchet baseline for scripts/check-ui-design.mjs (DESIGN.md §7). Only tighten via --write-baseline; never raise.",
-      totals: current.totals,
-      byPlatform: current.byPlatform,
-    };
-    writeFileSync(join(root, BASELINE_RELATIVE_PATH), `${JSON.stringify(baseline, null, 2)}\n`);
-    console.log(`[ui-design] baseline written: ${sumCounts(current.totals)} violations across ${UI_DESIGN_RULES.length} rules`);
-    process.exit(0);
-  }
-
   const baselinePath = join(root, BASELINE_RELATIVE_PATH);
-  if (!existsSync(baselinePath)) {
+  const initialized = existsSync(baselinePath);
+  if (!initialized && !args.includes("--write-baseline")) {
     console.error(`[ui-design] missing baseline ${BASELINE_RELATIVE_PATH}; run node scripts/check-ui-design.mjs --write-baseline`);
     process.exit(1);
   }
-  const baseline = JSON.parse(readFileSync(baselinePath, "utf8"));
+  const baseline = initialized ? JSON.parse(readFileSync(baselinePath, "utf8")) : current;
   const { ok, regressions, improvements } = compareUiDesign(current, baseline);
 
   if (args.includes("--json")) {
@@ -217,6 +215,18 @@ function main() {
     }
     process.exit(1);
   }
+  if (args.includes("--write-baseline")) {
+    const baseline = {
+      schema: 1,
+      note: "Ratchet baseline for scripts/check-ui-design.mjs (DESIGN.md §7). Only tighten via --write-baseline; never raise.",
+      totals: current.totals,
+      byPlatform: current.byPlatform,
+    };
+    writeFileSync(baselinePath, `${JSON.stringify(baseline, null, 2)}\n`);
+    console.log(`[ui-design] baseline written: ${sumCounts(current.totals)} violations across ${UI_DESIGN_RULES.length} rules`);
+    process.exit(0);
+  }
+
   console.log(
     `[ui-design] gate passed: ${sumCounts(current.totals)} violations, at baseline (${sumCounts(baseline.totals ?? {})})`,
   );

@@ -371,7 +371,7 @@ function SettingsGroup({
     >
       <summary style={{ minWidth: 0, width: '100%', boxSizing: 'border-box' }}>
         <span style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0, flex: 1 }}>
-          <span style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px', fontSize: '16px', fontWeight: 750, overflowWrap: 'anywhere' }}>
+          <span style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px', fontSize: '16px', fontWeight: 600, overflowWrap: 'anywhere' }}>
             {title}
             {badge ? (
               <span style={{ fontSize: '12px', padding: '2px 8px', borderRadius: '999px', background: 'color-mix(in srgb, var(--zterm-settings-accent) 18%, transparent)', color: 'var(--zterm-settings-accent)' }}>

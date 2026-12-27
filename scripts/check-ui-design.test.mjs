@@ -146,6 +146,11 @@ test("CLI writes a baseline and then blocks a new violation in a fixture", () =>
   assert.match(pass.stdout, /gate passed/);
 
   writeFileSync(join(root, "mac/src/styles.css"), ".a { box-shadow: 0 1px 2px #000; }\n.b { backdrop-filter: blur(4px); }\n");
+  const baselinePath = join(root, BASELINE_RELATIVE_PATH);
+  const saved = readFileSync(baselinePath, 'utf8');
+  const rejected = runFixture(root, ['--write-baseline']);
+  assert.equal(rejected.status, 1);
+  assert.equal(readFileSync(baselinePath, 'utf8'), saved);
   const fail = runFixture(root);
   assert.equal(fail.status, 1);
   assert.match(fail.stderr, /css-backdrop-filter: baseline 0, now 1/);
@@ -154,16 +159,28 @@ test("CLI writes a baseline and then blocks a new violation in a fixture", () =>
   const improved = runFixture(root);
   assert.equal(improved.status, 0);
   assert.match(improved.stdout, /improved css-box-shadow: 1 -> 0/);
+  assert.equal(runFixture(root, ['--write-baseline']).status, 0);
+  assert.equal(JSON.parse(readFileSync(baselinePath)).totals['css-box-shadow'], 0);
+});
+
+test('numeric weight threshold covers fractional and intermediate weights', () => {
+  for (const weight of [699, 700, 750, 810.5, 1000]) {
+    const counts = countSourceText('mac/src/a.tsx', `font-weight: ${weight}; fontWeight: '${weight}'`);
+    for (const kind of ['css', 'inline']) assert.equal(counts[`${kind}-font-weight-heavy`] ?? 0, Number(weight >= 700));
+  }
 });
 
 test("functional terminal renderer glyph rasterization is excluded from UI style scanning", () => {
   const root = createFixture({
-    "packages/shared/src/terminal/cell-render.ts": "export const s = { background: 'linear-gradient(#000,#111)' };\n",
+    "packages/shared/src/terminal/cell-render.ts": "export const s = { boxShadow: 1, fontWeight: 800, background: 'linear-gradient(#000,#111)' };\n",
     "packages/shared/src/ui/Example.tsx": "export const s = { background: 'linear-gradient(#000,#111)' };\n",
   });
   const result = scanUiDesign(root);
   assert.equal(result.totals["inline-gradient"], 1);
   assert.equal(result.byPlatform.shared["inline-gradient"], 1);
+  assert.equal(result.totals['css-gradient'], 1);
+  assert.equal(result.totals['inline-box-shadow'], 1);
+  assert.equal(result.totals['inline-font-weight-heavy'], 1);
 });
 
 test("the real repository baseline exists and matches the current scan", () => {
