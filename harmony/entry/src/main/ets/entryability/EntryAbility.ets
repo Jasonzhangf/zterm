@@ -1,12 +1,18 @@
-import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { AbilityConstant, UIAbility, Want, wantConstant } from '@kit.AbilityKit';
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import {
+  ABILITY_IN_FOREGROUND_KEY,
+  backgroundConnectionTaskCoordinator,
+} from '../policy/BackgroundConnectionTaskCoordinator';
 
 const CONTINUATION_STATE_KEY = 'ztermContinuationState';
 const PENDING_CONTINUATION_KEY = 'ztermPendingContinuation';
 const CONTINUATION_PARAM_KEY = 'ztermContinuation';
+const CONTINUATION_EPOCH_KEY = 'ztermContinuationEpoch';
+const CONTINUATION_SOURCE_DEVICE_KEY = 'ztermContinuationSourceDevice';
 const ABILITY_FOREGROUND_EPOCH_KEY = 'ztermAbilityForegroundEpoch';
-const ABILITY_IN_FOREGROUND_KEY = 'ztermAbilityInForeground';
 
 function storeIncomingContinuation(want: Want, launchParam: AbilityConstant.LaunchParam): void {
   if (launchParam.launchReason !== AbilityConstant.LaunchReason.CONTINUATION) {
@@ -14,7 +20,13 @@ function storeIncomingContinuation(want: Want, launchParam: AbilityConstant.Laun
   }
   const raw = want.parameters?.[CONTINUATION_PARAM_KEY];
   if (typeof raw === 'string' && raw.length > 0) {
+    const sourceDevice = want.parameters?.[CONTINUATION_SOURCE_DEVICE_KEY];
+    const sourceLabel = typeof sourceDevice === 'string' && sourceDevice.length > 0 ? sourceDevice : 'unknown';
+    AppStorage.setOrCreate(CONTINUATION_SOURCE_DEVICE_KEY, sourceLabel);
     AppStorage.setOrCreate(PENDING_CONTINUATION_KEY, raw);
+    const prevEpoch = AppStorage.get<number>(CONTINUATION_EPOCH_KEY) ?? 0;
+    AppStorage.setOrCreate(CONTINUATION_EPOCH_KEY, prevEpoch + 1);
+    hilog.info(0x0000, 'ZTerm', 'Continuation received from %{public}s to %{public}s', sourceLabel, deviceInfo.deviceType);
   }
 }
 
@@ -37,10 +49,14 @@ export default class EntryAbility extends UIAbility {
   }
 
   onContinue(wantParam: Record<string, Object>): AbilityConstant.OnContinueResult {
+    // ArkWeb is a single-page shell whose route/workspace restores from ztermContinuation.
+    wantParam[wantConstant.Params.SUPPORT_CONTINUE_PAGE_STACK_KEY] = false;
+    wantParam[CONTINUATION_SOURCE_DEVICE_KEY] = deviceInfo.deviceType;
     const snapshot = AppStorage.get<string>(CONTINUATION_STATE_KEY);
     if (typeof snapshot === 'string' && snapshot.length > 0) {
       wantParam[CONTINUATION_PARAM_KEY] = snapshot;
     }
+    hilog.info(0x0000, 'ZTerm', 'Continuation requested from source device=%{public}s', deviceInfo.deviceType);
     return AbilityConstant.OnContinueResult.AGREE;
   }
 
@@ -73,9 +89,11 @@ export default class EntryAbility extends UIAbility {
     const previous = AppStorage.get<number>(ABILITY_FOREGROUND_EPOCH_KEY) ?? 0;
     AppStorage.setOrCreate(ABILITY_IN_FOREGROUND_KEY, true);
     AppStorage.setOrCreate(ABILITY_FOREGROUND_EPOCH_KEY, previous + 1);
+    backgroundConnectionTaskCoordinator.sync(this.context);
   }
 
   onBackground(): void {
     AppStorage.setOrCreate(ABILITY_IN_FOREGROUND_KEY, false);
+    backgroundConnectionTaskCoordinator.sync(this.context);
   }
 }

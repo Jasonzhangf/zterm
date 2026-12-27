@@ -5,7 +5,7 @@ import {
   evalNetworkWasm,
   isRemoteWindowBrowserTarget,
 } from '@zterm/shared';
-import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
+import { decideWorkspaceExact, decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { MinimalIconName } from '@zterm/shared/ui/minimal-icons';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 
@@ -584,6 +584,107 @@ export function resolveRemoteWindowBrowserNavShortcuts(input: {
       effectivePasteShortcut,
     }),
   ];
+}
+
+export interface BottomQuickStripLayoutFacts {
+  readonly stageWidthPx: number;
+  readonly stageHeightPx: number;
+  readonly bottomBlankPx?: number;
+  readonly itemCount: number;
+  readonly landscapeFloating: boolean;
+  readonly hasSideRails: boolean;
+}
+
+export interface BottomQuickStripLayoutRule {
+  readonly portraitNarrow: boolean;
+  readonly hasVerticalSpace: boolean;
+  readonly enoughItems: boolean;
+  readonly suppressedByWideOrRails: boolean;
+  readonly rows: 1 | 2;
+  readonly containerPadding: string;
+  readonly buttonPadding: string;
+  readonly rowGapPx: number;
+  readonly bottomOffsetPx: number;
+  readonly cornerClearancePx: number;
+}
+
+const BOTTOM_QUICK_STRIP_SINGLE_ROW_STYLE = {
+  rows: 1 as const,
+  containerPadding: '0 6px',
+  buttonPadding: '0 10px',
+  rowGapPx: 0,
+  bottomOffsetPx: 4,
+  cornerClearancePx: 176,
+};
+
+const BOTTOM_QUICK_STRIP_TWO_ROW_STYLE = {
+  rows: 2 as const,
+  containerPadding: '5px 6px',
+  buttonPadding: '0 8px',
+  rowGapPx: 5,
+  bottomOffsetPx: 0,
+  cornerClearancePx: 164,
+};
+
+export const REMOTE_WINDOW_BOTTOM_QUICK_STRIP_LAYOUT_TABLE: readonly BottomQuickStripLayoutRule[] = [
+  { portraitNarrow: true, hasVerticalSpace: true, enoughItems: true, suppressedByWideOrRails: false, ...BOTTOM_QUICK_STRIP_TWO_ROW_STYLE },
+  { portraitNarrow: true, hasVerticalSpace: true, enoughItems: true, suppressedByWideOrRails: true, ...BOTTOM_QUICK_STRIP_SINGLE_ROW_STYLE },
+  { portraitNarrow: true, hasVerticalSpace: true, enoughItems: false, suppressedByWideOrRails: false, ...BOTTOM_QUICK_STRIP_SINGLE_ROW_STYLE },
+  { portraitNarrow: true, hasVerticalSpace: true, enoughItems: false, suppressedByWideOrRails: true, ...BOTTOM_QUICK_STRIP_SINGLE_ROW_STYLE },
+  { portraitNarrow: true, hasVerticalSpace: false, enoughItems: true, suppressedByWideOrRails: false, ...BOTTOM_QUICK_STRIP_SINGLE_ROW_STYLE },
+  { portraitNarrow: true, hasVerticalSpace: false, enoughItems: true, suppressedByWideOrRails: true, ...BOTTOM_QUICK_STRIP_SINGLE_ROW_STYLE },
+  { portraitNarrow: true, hasVerticalSpace: false, enoughItems: false, suppressedByWideOrRails: false, ...BOTTOM_QUICK_STRIP_SINGLE_ROW_STYLE },
+  { portraitNarrow: true, hasVerticalSpace: false, enoughItems: false, suppressedByWideOrRails: true, ...BOTTOM_QUICK_STRIP_SINGLE_ROW_STYLE },
+  { portraitNarrow: false, hasVerticalSpace: true, enoughItems: true, suppressedByWideOrRails: false, ...BOTTOM_QUICK_STRIP_SINGLE_ROW_STYLE },
+  { portraitNarrow: false, hasVerticalSpace: true, enoughItems: true, suppressedByWideOrRails: true, ...BOTTOM_QUICK_STRIP_SINGLE_ROW_STYLE },
+  { portraitNarrow: false, hasVerticalSpace: true, enoughItems: false, suppressedByWideOrRails: false, ...BOTTOM_QUICK_STRIP_SINGLE_ROW_STYLE },
+  { portraitNarrow: false, hasVerticalSpace: true, enoughItems: false, suppressedByWideOrRails: true, ...BOTTOM_QUICK_STRIP_SINGLE_ROW_STYLE },
+  { portraitNarrow: false, hasVerticalSpace: false, enoughItems: true, suppressedByWideOrRails: false, ...BOTTOM_QUICK_STRIP_SINGLE_ROW_STYLE },
+  { portraitNarrow: false, hasVerticalSpace: false, enoughItems: true, suppressedByWideOrRails: true, ...BOTTOM_QUICK_STRIP_SINGLE_ROW_STYLE },
+  { portraitNarrow: false, hasVerticalSpace: false, enoughItems: false, suppressedByWideOrRails: false, ...BOTTOM_QUICK_STRIP_SINGLE_ROW_STYLE },
+  { portraitNarrow: false, hasVerticalSpace: false, enoughItems: false, suppressedByWideOrRails: true, ...BOTTOM_QUICK_STRIP_SINGLE_ROW_STYLE },
+];
+
+const BOTTOM_QUICK_STRIP_VERTICAL_SPACE_RULES = [
+  { hasMeasuredBlank: true, measuredBlankEnough: true, hasVerticalSpace: true },
+  { hasMeasuredBlank: true, measuredBlankEnough: false, hasVerticalSpace: false },
+  { hasMeasuredBlank: false, heightEnough: true, hasVerticalSpace: true },
+  { hasMeasuredBlank: false, heightEnough: false, hasVerticalSpace: false },
+] as const;
+
+export function decideBottomQuickStripLayout(
+  facts: BottomQuickStripLayoutFacts,
+  table: readonly BottomQuickStripLayoutRule[] = REMOTE_WINDOW_BOTTOM_QUICK_STRIP_LAYOUT_TABLE,
+): BottomQuickStripLayoutRule {
+  const width = Math.max(0, facts.stageWidthPx);
+  const height = Math.max(0, facts.stageHeightPx);
+  const hasMeasuredBlank = typeof facts.bottomBlankPx === 'number' && Number.isFinite(facts.bottomBlankPx);
+  const portraitNarrow = width > 0 && width < 560 && (height <= 0 || height > width);
+  const hasVerticalSpace = decideWorkspaceOrdered(BOTTOM_QUICK_STRIP_VERTICAL_SPACE_RULES, {
+    hasMeasuredBlank,
+    measuredBlankEnough: Number(facts.bottomBlankPx) >= 72,
+    heightEnough: height >= 520 && height >= width * 1.15,
+  }).hasVerticalSpace;
+  const enoughItems = facts.itemCount >= 4;
+  const suppressedByWideOrRails = Boolean(facts.landscapeFloating || facts.hasSideRails);
+  return decideWorkspaceExact(table, {
+    portraitNarrow,
+    hasVerticalSpace,
+    enoughItems,
+    suppressedByWideOrRails,
+  });
+}
+
+export function splitBottomQuickStripItems<T>(
+  items: readonly T[],
+  rows: 1 | 2,
+): readonly (readonly T[])[] {
+  const splitIndex = Math.ceil(items.length / 2);
+  const partitions: Record<1 | 2, readonly (readonly T[])[]> = {
+    1: [items],
+    2: [items.slice(0, splitIndex), items.slice(splitIndex)],
+  };
+  return partitions[rows];
 }
 
 export function isRemoteWindowBrowserStreamTarget(input: {

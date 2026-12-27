@@ -161,17 +161,16 @@ try {
   return (
     <div
       style={{
-        borderRadius: '22px',
+        borderRadius: '10px',
         padding: '16px',
         backgroundColor: 'var(--zterm-settings-surface)',
-        boxShadow: mobileTheme.shadow.soft,
         display: 'flex',
         flexDirection: 'column',
         gap: '12px',
       }}
     >
       <div>
-        <div style={{ fontSize: '14px', fontWeight: 900, color: mobileTheme.colors.lightText }}>
+        <div style={{ fontSize: '14px', fontWeight: 600, color: mobileTheme.colors.lightText }}>
           导入 / 分享连接
         </div>
         <div style={{ marginTop: '3px', fontSize: '12px', color: mobileTheme.colors.lightMuted }}>
@@ -185,11 +184,11 @@ try {
           style={{
             minHeight: '40px',
             padding: '0 14px',
-            borderRadius: '14px',
+            borderRadius: '8px',
             border: '1px solid var(--zterm-settings-accent-border)',
             backgroundColor: 'var(--zterm-skeu-material)',
             color: 'var(--zterm-settings-accent)',
-            fontWeight: 800,
+            fontWeight: 600,
           }}
         >
           导入链接
@@ -200,11 +199,11 @@ try {
           style={{
             minHeight: '40px',
             padding: '0 14px',
-            borderRadius: '14px',
+            borderRadius: '8px',
             border: 'none',
             backgroundColor: 'var(--zterm-settings-field)',
             color: 'var(--zterm-settings-text)',
-            fontWeight: 800,
+            fontWeight: 600,
           }}
         >
           扫描二维码图片
@@ -231,7 +230,7 @@ try {
         style={{
           width: '100%',
           border: `1px solid ${mobileTheme.colors.lightBorder}`,
-          borderRadius: '18px',
+          borderRadius: '10px',
           padding: '12px 14px',
           backgroundColor: 'var(--zterm-settings-field)',
           color: 'var(--zterm-settings-text)',
@@ -256,7 +255,7 @@ try {
       {selectedShareLink && (
         <div style={{ display: 'grid', gap: '10px' }}>
           <div>
-            <div style={{ fontSize: '15px', fontWeight: 900, color: mobileTheme.colors.lightText }}>
+            <div style={{ fontSize: '15px', fontWeight: 600, color: mobileTheme.colors.lightText }}>
               {shareTitle}
             </div>
             <div style={{ marginTop: '4px', fontSize: '12px', color: mobileTheme.colors.lightMuted }}>
@@ -269,9 +268,8 @@ try {
             style={{
               width: '216px',
               minHeight: '216px',
-              borderRadius: '24px',
+              borderRadius: '10px',
               backgroundColor: 'var(--zterm-settings-surface)',
-              boxShadow: mobileTheme.shadow.soft,
               border: '1px solid var(--zterm-settings-accent-border)',
               display: 'grid',
               placeItems: 'center',
@@ -288,7 +286,7 @@ try {
             style={{
               width: '100%',
               border: `1px solid ${mobileTheme.colors.lightBorder}`,
-              borderRadius: '18px',
+              borderRadius: '10px',
               padding: '12px 14px',
               backgroundColor: 'var(--zterm-settings-field)',
               color: 'var(--zterm-settings-text)',
@@ -306,11 +304,11 @@ try {
                 style={{
                   minHeight: '40px',
                   padding: '0 14px',
-                  borderRadius: '14px',
+                  borderRadius: '8px',
                   border: `1px solid ${mobileTheme.colors.lightBorder}`,
                   backgroundColor: 'var(--zterm-settings-field)',
                   color: 'var(--zterm-settings-text)',
-                  fontWeight: 800,
+                  fontWeight: 600,
                 }}
               >
                 改为分享全部连接
@@ -322,11 +320,11 @@ try {
               style={{
                 minHeight: '40px',
                 padding: '0 14px',
-                borderRadius: '14px',
+                borderRadius: '8px',
                 border: '1px solid var(--zterm-settings-accent-border)',
                 backgroundColor: 'var(--zterm-skeu-material)',
                 color: 'var(--zterm-settings-accent)',
-                fontWeight: 800,
+                fontWeight: 600,
               }}
             >
               复制分享链接
@@ -341,7 +339,7 @@ try {
       )}
 
       <div style={{ display: 'grid', gap: '8px' }}>
-        <div style={{ fontSize: '13px', fontWeight: 800, color: mobileTheme.colors.lightText }}>
+        <div style={{ fontSize: '13px', fontWeight: 600, color: mobileTheme.colors.lightText }}>
           可选：只分享某一个连接
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
@@ -358,15 +356,14 @@ try {
                 }}
                 style={{
                   border: active ? '2px solid var(--zterm-settings-accent)' : 'none',
-                  borderRadius: '16px',
+                  borderRadius: '10px',
                   padding: active ? '8px 10px' : '10px 12px',
                   backgroundColor: active ? 'color-mix(in srgb, var(--zterm-settings-accent) 10%, transparent)' : 'var(--zterm-settings-field)',
                   color: mobileTheme.colors.lightText,
-                  boxShadow: mobileTheme.shadow.soft,
                   textAlign: 'left',
                 }}
               >
-                <div style={{ fontWeight: 800 }}>{host.name}</div>
+                <div style={{ fontWeight: 600 }}>{host.name}</div>
                 <div style={{ fontSize: '11px', opacity: 0.78 }}>{host.bridgeHost}:{host.bridgePort}</div>
               </AmbientButton>
             );

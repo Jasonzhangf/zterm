@@ -88,8 +88,12 @@
         "src/lib/session-attachment-store.ts",
         "src/lib/terminal-mouse-wheel-sgr.ts",
         "src/lib/terminal-viewport-metrics.ts",
+        "src/lib/harmony-continuation-policy.ts",
+        "src/lib/harmony-continuation-policy.test.ts",
+        "src/lib/harmony-device-profile.ts",
         "src/plugins/",
-        "src/lib/image-viewer-touch-table.tables.generated.ts"
+        "src/lib/image-viewer-touch-table.tables.generated.ts",
+        "src/lib/harmony-continuation-math.ts"
       ]
     },
     {
@@ -495,6 +499,8 @@
         "src/App.dynamic-refresh.test.tsx",
         "src/lib/android-permission-checklist.ts",
         "src/lib/android-permission-checklist.test.ts",
+        "src/lib/android-permission-checklist-policy.ts",
+        "src/lib/android-permission-checklist-policy.test.ts",
         "src/components/terminal/SessionScheduleSheet.tsx",
         "src/components/terminal/TerminalCornerActions.tsx",
         "src/hooks/useAppPageState.ts",
@@ -1743,6 +1749,7 @@
         "src/components/terminal/RemoteWindowAppSwitch.test.tsx",
         "src/components/terminal/RemoteWindowMorePanel.tsx",
         "src/components/terminal/RemoteWindowNetworkHud.tsx",
+        "src/hooks/useLocalNetworkEndpoints.ts",
         "src/components/terminal/remote-window-network-route-policy.ts",
         "src/components/terminal/RemoteWindowDeck.tsx",
         "src/components/terminal/RemoteWindowBottomDocks.test.tsx",
@@ -1889,6 +1896,7 @@
         "src/lib/file-transfer-native-store-port.ts",
         "src/lib/file-transfer-path-runtime.ts",
         "src/lib/file-transfer-binary-download-runtime.ts",
+        "src/lib/file-transfer-multipath-runtime.ts",
         "src/lib/quick-hub-client.ts",
         "src/hooks/useZtermVerificationIntent.ts",
         "src/lib/zterm-verification-queue.ts",
@@ -3060,7 +3068,10 @@
       "owned_paths": [
         "src/plugins/AndroidDaemonHostPlugin.ts",
         "src/components/settings/AndroidHostSettingsSection.tsx",
-        "src/components/settings/AndroidHostSettingsSection.test.tsx"
+        "src/components/settings/AndroidHostSettingsSection.test.tsx",
+        "src/components/settings/android-host-settings-policy.ts",
+        "src/components/settings/android-host-settings-policy.test.ts",
+        "src/components/settings/android-host-settings-runtime.ts"
       ]
     }
   ]

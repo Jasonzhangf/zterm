@@ -56,7 +56,7 @@ export function AppUpdateSection({
       <SettingsSectionTitle>版本与升级</SettingsSectionTitle>
 
       <div>
-        <div style={{ marginBottom: '8px', fontSize: '14px', fontWeight: 700 }}>更新清单地址</div>
+        <div style={{ marginBottom: '8px', fontSize: '14px', fontWeight: 600 }}>更新清单地址</div>
         <AmbientInput
           type="url"
           value={updateDraft.manifestUrl}
@@ -103,14 +103,14 @@ export function AppUpdateSection({
                     height: 'auto',
                     minHeight: '44px',
                     padding: '6px 12px',
-                    borderRadius: '12px',
+                    borderRadius: '8px',
                     border: selected
                       ? '1px solid var(--zterm-settings-accent-border)'
                       : '1px solid var(--zterm-skeu-edge-dark)',
                     backgroundColor: selected ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-settings-field)',
                     color: selected ? 'var(--zterm-settings-accent)' : 'var(--zterm-settings-text)',
                     fontSize: '14px',
-                    fontWeight: 700,
+                    fontWeight: 600,
                     cursor: 'pointer',
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -196,11 +196,11 @@ export function AppUpdateSection({
           style={{
             minHeight: '44px',
             padding: '0 16px',
-            borderRadius: '14px',
+            borderRadius: '8px',
             border: '1px solid var(--zterm-settings-accent-border)',
             backgroundColor: 'var(--zterm-skeu-material)',
             color: 'var(--zterm-settings-accent)',
-            fontWeight: 800,
+            fontWeight: 600,
             cursor: updateChecking ? 'wait' : 'pointer',
             opacity: updateChecking ? 0.72 : 1,
           }}
@@ -213,11 +213,11 @@ export function AppUpdateSection({
           style={{
             minHeight: '44px',
             padding: '0 16px',
-            borderRadius: '14px',
+            borderRadius: '8px',
             border: 'none',
             backgroundColor: 'var(--zterm-settings-field)',
             color: 'var(--zterm-settings-accent)',
-            fontWeight: 800,
+            fontWeight: 600,
             cursor: installDisabled ? 'not-allowed' : 'pointer',
             opacity: installDisabled ? 0.55 : 1,
           }}
@@ -230,11 +230,11 @@ export function AppUpdateSection({
           style={{
             minHeight: '44px',
             padding: '0 16px',
-            borderRadius: '14px',
+            borderRadius: '8px',
             border: 'none',
             backgroundColor: 'var(--zterm-settings-field)',
             color: 'var(--zterm-settings-text)',
-            fontWeight: 800,
+            fontWeight: 600,
             cursor: configExporting || configImporting ? 'wait' : 'pointer',
             opacity: configExporting || configImporting ? 0.55 : 1,
           }}
@@ -247,11 +247,11 @@ export function AppUpdateSection({
           style={{
             minHeight: '44px',
             padding: '0 16px',
-            borderRadius: '14px',
+            borderRadius: '8px',
             border: 'none',
             backgroundColor: 'var(--zterm-settings-field)',
             color: 'var(--zterm-settings-text)',
-            fontWeight: 800,
+            fontWeight: 600,
             cursor: configImporting || configExporting ? 'wait' : 'pointer',
             opacity: configImporting || configExporting ? 0.55 : 1,
           }}
@@ -265,11 +265,11 @@ export function AppUpdateSection({
             style={{
               minHeight: '44px',
               padding: '0 16px',
-              borderRadius: '14px',
+              borderRadius: '8px',
               border: 'none',
               backgroundColor: 'var(--zterm-settings-field)',
               color: 'var(--zterm-settings-text)',
-              fontWeight: 800,
+              fontWeight: 600,
               cursor: isRollingBack ? 'wait' : 'pointer',
               opacity: isRollingBack ? 0.55 : 1,
             }}
@@ -284,11 +284,11 @@ export function AppUpdateSection({
             style={{
               minHeight: '44px',
               padding: '0 16px',
-              borderRadius: '14px',
+              borderRadius: '8px',
               border: 'none',
               backgroundColor: 'var(--zterm-settings-field)',
               color: 'var(--zterm-settings-text)',
-              fontWeight: 800,
+              fontWeight: 600,
               cursor: isRollingBack ? 'wait' : 'pointer',
               opacity: isRollingBack ? 0.55 : 1,
             }}
@@ -304,11 +304,11 @@ export function AppUpdateSection({
             style={{
               minHeight: '44px',
               padding: '0 16px',
-              borderRadius: '14px',
+              borderRadius: '8px',
               border: 'none',
               backgroundColor: 'var(--zterm-settings-field, #eef2f8)',
               color: 'var(--zterm-settings-text)',
-              fontWeight: 700,
+              fontWeight: 600,
               cursor: 'pointer',
             }}
           >

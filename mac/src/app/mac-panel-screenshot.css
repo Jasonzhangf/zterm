@@ -27,7 +27,6 @@
   border-radius: 8px;
   background: var(--shell-panelSurface);
   color: var(--shell-panelText);
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--shell-panelText) 20%, transparent);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
@@ -85,7 +84,7 @@
 
 .mac-shot-selection {
   pointer-events: auto;
-  box-shadow: 0 0 0 9999px rgb(2 6 23 / 44%);
+  outline: 9999px solid rgb(2 6 23 / 44%);
 }
 
 .mac-shot-handle {
@@ -115,9 +114,9 @@
 }
 
 .mac-shot-toolbar button[aria-pressed='true'] {
-  border-color: #fb5252;
-  background: color-mix(in srgb, #fb5252 18%, var(--shell-panelSurface));
-  color: #ffc2c2;
+  border-color: var(--shell-panelMuted);
+  background: var(--shell-panelActive);
+  color: var(--shell-panelActiveText);
 }
 
 .mac-shot-dim {

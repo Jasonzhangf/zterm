@@ -257,11 +257,11 @@ export function normalizeStageFontTierConfig(
   raw?: LegacyStageFontTierInput | null,
 ): RemoteWindowStageFontTierConfig {
   const defaults = createDefaultStageFontTierConfig();
-  return raw && typeof raw === 'object' ? (() => {
-    const hasNewKeys = Boolean(raw.small || raw.medium);
-    const smallCand = raw.small ?? raw.standard;
-    const mediumCand = raw.medium ?? (hasNewKeys ? undefined : raw.large);
-    const largeCand = hasNewKeys ? raw.large : raw.xlarge;
+  const buildFromRaw = (input: LegacyStageFontTierInput): RemoteWindowStageFontTierConfig => {
+    const hasNewKeys = Boolean(input.small || input.medium);
+    const smallCand = input.small ?? input.standard;
+    const mediumCand = input.medium ?? (hasNewKeys ? undefined : input.large);
+    const largeCand = hasNewKeys ? input.large : input.xlarge;
     return {
       small: {
         width: clampDim(smallCand?.width, defaults.small.width, 240, 2400),
@@ -276,7 +276,8 @@ export function normalizeStageFontTierConfig(
         height: clampDim(largeCand?.height, defaults.large.height, 288, 2880),
       },
     };
-  })() : defaults;
+  };
+  return raw && typeof raw === 'object' ? buildFromRaw(raw) : defaults;
 }
 
 export function resolveStageFontTierDimensions(

@@ -1,6 +1,7 @@
 import { MAC_BRIDGE_SERVER_MESSAGE_PROTOCOL_SPEC } from './bridge-transport-table.tables.generated';
 // @policy-table
 import { isBridgeAuthFailure, type BridgeServerMessage, type SessionScheduleState } from '@zterm/shared';
+import { handleFileDownloadChunk, handleFileDownloadComplete, handleFileDownloadError, handleRemoteScreenshotStatus } from './mac-bridge-screenshot-dispatch';
 
 export interface PendingRemoteScreenshotRecord {
   fileName: string;
@@ -137,89 +138,27 @@ export const MAC_BRIDGE_SERVER_MESSAGE_DISPATCH_TABLE: {
       lastEvent: message.payload,
     }));
   },
-  'remote-screenshot-status': (message, ctx) => {
-    const payload = message.payload;
-    const pending = ctx.pendingRemoteScreenshots.get(payload.requestId);
-    pending ? (() => {
-      pending.phase = payload.phase;
-      pending.fileName = payload.fileName || pending.fileName;
-      pending.totalBytes = Math.max(0, Math.floor(payload.totalBytes || pending.totalBytes || 0));
-      ctx.armRemoteScreenshotTimeout(payload.requestId);
-      pending.onStatus({
-        phase: payload.phase,
-        fileName: payload.fileName || pending.fileName || undefined,
-        totalBytes: pending.totalBytes,
-        errorMessage: payload.errorMessage,
-      });
-      payload.phase === 'failed' ? (() => {
-        ctx.pendingRemoteScreenshots.delete(payload.requestId);
-        ctx.clearRemoteScreenshotTimeout(pending);
-        pending.onError(new Error(payload.errorMessage || 'Remote screenshot failed'));
-      })() : undefined;
-    })() : undefined;
-  },
-  'file-download-chunk': (message, ctx) => {
-    const payload = message.payload;
-    const pending = ctx.pendingRemoteScreenshots.get(payload.requestId);
-    pending ? (() => {
-      pending.phase = 'transferring';
-      pending.fileName = payload.fileName || pending.fileName;
-      pending.chunks.set(payload.chunkIndex, payload.dataBase64);
-      ctx.armRemoteScreenshotTimeout(payload.requestId);
-      pending.onChunk({
-        requestId: payload.requestId,
-        fileName: payload.fileName || pending.fileName || undefined,
-        chunkIndex: payload.chunkIndex,
-        dataBase64: payload.dataBase64,
-        totalChunks: payload.totalChunks,
-      });
-    })() : undefined;
-  },
-  'file-download-complete': (message, ctx) => {
-    const payload = message.payload;
-    const pending = ctx.pendingRemoteScreenshots.get(payload.requestId);
-    pending ? (() => {
-      ctx.pendingRemoteScreenshots.delete(payload.requestId);
-      ctx.clearRemoteScreenshotTimeout(pending);
-      const ordered: string[] = [];
-      for (let index = 0; index < pending.chunks.size; index += 1) {
-        const chunk = pending.chunks.get(index);
-        chunk ? ordered.push(chunk) : undefined;
-      }
-      pending.onComplete({
-        requestId: payload.requestId,
-        fileName: payload.fileName || pending.fileName || `remote-screenshot-${Date.now()}.png`,
-        totalBytes: Math.max(0, Math.floor(payload.totalBytes || pending.totalBytes || 0)),
-        dataBase64Parts: ordered,
-      });
-    })() : undefined;
-  },
-  'file-download-error': (message, ctx) => {
-    const payload = message.payload;
-    const pending = ctx.pendingRemoteScreenshots.get(payload.requestId);
-    pending ? (() => {
-      ctx.pendingRemoteScreenshots.delete(payload.requestId);
-      ctx.clearRemoteScreenshotTimeout(pending);
-      pending.onError(new Error(payload.error || 'File download failed'));
-    })() : undefined;
-  },
+  'remote-screenshot-status': handleRemoteScreenshotStatus,
+  'file-download-chunk': handleFileDownloadChunk,
+  'file-download-complete': handleFileDownloadComplete,
+  'file-download-error': handleFileDownloadError,
 });
 
 export function dispatchMacBridgeServerMessage(
   message: BridgeServerMessage,
   ctx: MacBridgeServerMessageDispatchContext,
 ): boolean {
-  return Object.prototype.hasOwnProperty.call(MAC_BRIDGE_SERVER_MESSAGE_DISPATCH_TABLE, message.type)
-    ? (() => {
-        const key = message.type as HandledMacBridgeMessageType;
-        const handler = MAC_BRIDGE_SERVER_MESSAGE_DISPATCH_TABLE[key] as (
-          msg: BridgeServerMessage,
-          context: MacBridgeServerMessageDispatchContext,
-        ) => void;
-        handler(message, ctx);
-        return true;
-      })()
-    : false;
+  const known = Object.prototype.hasOwnProperty.call(MAC_BRIDGE_SERVER_MESSAGE_DISPATCH_TABLE, message.type);
+  const invoke = () => {
+    const key = message.type as HandledMacBridgeMessageType;
+    const handler = MAC_BRIDGE_SERVER_MESSAGE_DISPATCH_TABLE[key] as (
+      msg: BridgeServerMessage,
+      context: MacBridgeServerMessageDispatchContext,
+    ) => void;
+    handler(message, ctx);
+    return true;
+  };
+  return known ? invoke() : false;
 }
 
 export type MacBridgeErrorDisposition = 'fatal-error' | 'business-error' | 'recoverable-error';

@@ -4440,4 +4440,198 @@ public final class AndroidConnectionServiceTransportTest {
             AndroidConnectionService.resetForTests();
         }
     }
+
+    @Test
+    public void fastReconnectBackoffStartsAt300msCapsAt15sAndKeepsFlowWatermarks() {
+        assertEquals(300L, AndroidConnectionService.INITIAL_BACKOFF_MS);
+        assertEquals(15_000L, AndroidConnectionService.MAX_BACKOFF_MS);
+        assertEquals(500L, AndroidConnectionService.VPN_SOFT_PROBE_TIMEOUT_MS);
+        assertEquals(40_000L, AndroidConnectionService.NETWORK_RECOVERY_WAKELOCK_TIMEOUT_MS);
+        assertEquals(300L, AndroidConnectionService.computeBackoffDelayMs(0));
+        assertEquals(600L, AndroidConnectionService.computeBackoffDelayMs(1));
+        assertEquals(1_200L, AndroidConnectionService.computeBackoffDelayMs(2));
+        assertEquals(2_400L, AndroidConnectionService.computeBackoffDelayMs(3));
+        assertEquals(4_800L, AndroidConnectionService.computeBackoffDelayMs(4));
+        assertEquals(9_600L, AndroidConnectionService.computeBackoffDelayMs(5));
+        assertEquals(15_000L, AndroidConnectionService.computeBackoffDelayMs(6));
+        assertEquals(15_000L, AndroidConnectionService.computeBackoffDelayMs(12));
+        assertEquals(128 * 1024L, AndroidConnectionService.SEND_FLOW_HIGH_WATER_BYTES);
+        assertEquals(64 * 1024L, AndroidConnectionService.SEND_FLOW_LOW_WATER_BYTES);
+    }
+
+    @Test
+    public void vpnTransitionSoftProbesHealthyOpenSessionAndKeepsAliveOnPongOrRetiresOnTimeout()
+        throws Exception {
+        AndroidConnectionService.resetForTests();
+        try {
+            // 1. vpn-overlay-added on MUX_READY sends mux-ping without tearing down live socket,
+            //    blocks competing foreground-resume probe, and stays alive when pong arrives.
+            AndroidConnectionService keepAliveService = new AndroidConnectionService();
+            setField(keepAliveService, "workerHandler", new Handler(Looper.getMainLooper()));
+            setField(keepAliveService, "activeNetworkFingerprint", "wifi+vpn");
+            List<String> keepAliveSent = new ArrayList<>();
+            Object keepAliveRuntime = newRuntime(keepAliveService);
+            AndroidConnectionStateMachine keepAliveSm = readyStateMachine();
+            setField(keepAliveRuntime, "stateMachine", keepAliveSm);
+            setField(keepAliveRuntime, "generation", "gen-1");
+            setField(keepAliveRuntime, "transportNetworkGeneration", 0L);
+            setField(keepAliveRuntime, "networkEpoch", 0L);
+            setField(keepAliveRuntime, "socket", fakeSocket(keepAliveSent, true));
+            setField(keepAliveRuntime, "lastActivityAt", System.currentTimeMillis() - 5_000L);
+
+            Method handleTopology = keepAliveRuntime.getClass().getDeclaredMethod(
+                "handleNetworkTopologyChange", String.class);
+            handleTopology.setAccessible(true);
+            Object softProbed = handleTopology.invoke(keepAliveRuntime, "vpn-overlay-added");
+
+            assertEquals(Boolean.TRUE, softProbed);
+            assertEquals("gen-1", field(keepAliveRuntime, "generation"));
+            assertEquals(AndroidConnectionServiceSnapshot.State.MUX_READY, keepAliveSm.readSnapshot().state);
+            assertEquals(1, keepAliveSent.size());
+            assertEquals("mux-ping", new JSONObject(keepAliveSent.get(0)).getString("type"));
+            Runnable vpnProbeTask = (Runnable) field(keepAliveRuntime, "networkTransitionProbeTimeoutTask");
+            assertNotNull(vpnProbeTask);
+
+            // Foreground resume while VPN soft probe is in flight must not send a second competing probe.
+            Method probeResume = keepAliveRuntime.getClass().getDeclaredMethod("probeOnForegroundResume");
+            probeResume.setAccessible(true);
+            probeResume.invoke(keepAliveRuntime);
+            assertEquals("foreground resume must defer to active VPN soft probe", 1, keepAliveSent.size());
+            assertEquals(null, field(keepAliveRuntime, "foregroundResumeProbeTimeoutTask"));
+
+            // Pong cancels the 500ms VPN probe timeout and leaves the healthy generation untouched.
+            Method handleMuxPong = keepAliveRuntime.getClass().getDeclaredMethod("handleMuxPong", JSONObject.class);
+            handleMuxPong.setAccessible(true);
+            handleMuxPong.invoke(keepAliveRuntime, new JSONObject().put("sentAt", System.currentTimeMillis() - 12L));
+            assertEquals(null, field(keepAliveRuntime, "networkTransitionProbeTimeoutTask"));
+            vpnProbeTask.run();
+            assertEquals("gen-1", field(keepAliveRuntime, "generation"));
+            assertEquals(AndroidConnectionServiceSnapshot.State.HEALTHY, keepAliveSm.readSnapshot().state);
+
+            // 2. vpn-overlay-removed whose 500ms probe times out retires and rotates generation immediately.
+            AndroidConnectionService timeoutService = new AndroidConnectionService();
+            setField(timeoutService, "workerHandler", new Handler(Looper.getMainLooper()));
+            setField(timeoutService, "httpClient", newWebSocketFactory(request -> fakeSocket(new ArrayList<>(), true)));
+            setField(timeoutService, "activeNetworkFingerprint", "wifi");
+            List<String> timeoutSent = new ArrayList<>();
+            Object timeoutRuntime = newRuntime(timeoutService);
+            AndroidConnectionStateMachine timeoutSm = readyStateMachine();
+            setField(timeoutRuntime, "stateMachine", timeoutSm);
+            setField(timeoutRuntime, "generation", "gen-1");
+            setField(timeoutRuntime, "transportNetworkGeneration", 0L);
+            setField(timeoutRuntime, "networkEpoch", 0L);
+            setField(timeoutRuntime, "socket", fakeSocket(timeoutSent, true));
+            setField(timeoutRuntime, "lastActivityAt", System.currentTimeMillis() - 5_000L);
+
+            assertEquals(Boolean.TRUE, handleTopology.invoke(timeoutRuntime, "vpn-overlay-removed"));
+            assertEquals(1, timeoutSent.size());
+            Runnable timeoutTask = (Runnable) field(timeoutRuntime, "networkTransitionProbeTimeoutTask");
+            assertNotNull(timeoutTask);
+
+            timeoutTask.run();
+
+            assertEquals(AndroidConnectionServiceSnapshot.State.CONNECTING, timeoutSm.readSnapshot().state);
+            assertFalse("generation must rotate after VPN soft-probe timeout",
+                "gen-1".equals(field(timeoutRuntime, "generation")));
+            assertEquals(null, field(timeoutRuntime, "networkTransitionProbeTimeoutTask"));
+
+            // 3. Hard default-network-changed bypasses soft probe and retires immediately.
+            AndroidConnectionService hardService = new AndroidConnectionService();
+            setField(hardService, "workerHandler", new Handler(Looper.getMainLooper()));
+            setField(hardService, "httpClient", newWebSocketFactory(request -> fakeSocket(new ArrayList<>(), true)));
+            List<String> hardSent = new ArrayList<>();
+            Object hardRuntime = newRuntime(hardService);
+            AndroidConnectionStateMachine hardSm = readyStateMachine();
+            setField(hardRuntime, "stateMachine", hardSm);
+            setField(hardRuntime, "generation", "gen-1");
+            setField(hardRuntime, "transportNetworkGeneration", 0L);
+            setField(hardRuntime, "networkEpoch", 0L);
+            setField(hardRuntime, "socket", fakeSocket(hardSent, true));
+
+            assertEquals(Boolean.FALSE, handleTopology.invoke(hardRuntime, "default-network-changed"));
+            assertTrue("hard default-network swap must not send soft probe", hardSent.isEmpty());
+            assertFalse("hard default-network swap must rotate generation immediately",
+                "gen-1".equals(field(hardRuntime, "generation")));
+            assertEquals(AndroidConnectionServiceSnapshot.State.CONNECTING, hardSm.readSnapshot().state);
+        } finally {
+            AndroidConnectionService.resetForTests();
+        }
+    }
+
+    private static Object newCommittedDiagnostic(Object runtime, String path, String url) throws Exception {
+        Class<?> candidateClass = Class.forName(
+            AndroidConnectionService.class.getName() + "$TargetRuntime$RouteCandidate");
+        java.lang.reflect.Constructor<?> candidateCtor =
+            candidateClass.getDeclaredConstructor(String.class, String.class);
+        candidateCtor.setAccessible(true);
+        Object candidate = candidateCtor.newInstance(path, url);
+        Class<?> diagClass = Class.forName(
+            AndroidConnectionService.class.getName() + "$TargetRuntime$RouteCandidateDiagnostic");
+        java.lang.reflect.Constructor<?> diagCtor =
+            diagClass.getDeclaredConstructor(runtime.getClass(), candidateClass);
+        diagCtor.setAccessible(true);
+        return diagCtor.newInstance(runtime, candidate);
+    }
+
+    @Test
+    public void defaultNetworkLostSoftProbesDirectPathsButRetiresTailscaleAndRelay() throws Exception {
+        AndroidConnectionService.resetForTests();
+        try {
+            for (String directPath : new String[]{"lan", "ipv4", "ipv6"}) {
+                AndroidConnectionService svc = new AndroidConnectionService();
+                setField(svc, "workerHandler", new Handler(Looper.getMainLooper()));
+                List<String> sent = new ArrayList<>();
+                Object runtime = newRuntime(svc);
+                AndroidConnectionStateMachine sm = readyStateMachine();
+                setField(runtime, "stateMachine", sm);
+                setField(runtime, "generation", "gen-1");
+                setField(runtime, "transportNetworkGeneration", 0L);
+                setField(runtime, "networkEpoch", 0L);
+                setField(runtime, "socket", fakeSocket(sent, true));
+                setField(runtime, "committedCandidate",
+                    newCommittedDiagnostic(runtime, directPath, "ws://192.168.1.50:3333"));
+
+                Method handleTopology = runtime.getClass().getDeclaredMethod(
+                    "handleNetworkTopologyChange", String.class);
+                handleTopology.setAccessible(true);
+                assertEquals(directPath + " should soft-probe on default-network-lost",
+                    Boolean.TRUE, handleTopology.invoke(runtime, "default-network-lost"));
+                assertEquals("gen-1", field(runtime, "generation"));
+                assertEquals(1, sent.size());
+                assertEquals("mux-ping", new JSONObject(sent.get(0)).getString("type"));
+
+                Method handleMuxPong = runtime.getClass().getDeclaredMethod("handleMuxPong", JSONObject.class);
+                handleMuxPong.setAccessible(true);
+                handleMuxPong.invoke(runtime, new JSONObject().put("sentAt", System.currentTimeMillis() - 5L));
+                assertEquals(null, field(runtime, "networkTransitionProbeTimeoutTask"));
+                assertEquals(AndroidConnectionServiceSnapshot.State.HEALTHY, sm.readSnapshot().state);
+            }
+
+            for (String nonDirectPath : new String[]{"tailscale", "rtc-relay"}) {
+                AndroidConnectionService relaySvc = new AndroidConnectionService();
+                setField(relaySvc, "workerHandler", new Handler(Looper.getMainLooper()));
+                setField(relaySvc, "httpClient", newWebSocketFactory(request -> fakeSocket(new ArrayList<>(), true)));
+                List<String> relaySent = new ArrayList<>();
+                Object relayRuntime = newRuntime(relaySvc);
+                AndroidConnectionStateMachine relaySm = readyStateMachine();
+                setField(relayRuntime, "stateMachine", relaySm);
+                setField(relayRuntime, "generation", "gen-1");
+                setField(relayRuntime, "transportNetworkGeneration", 0L);
+                setField(relayRuntime, "networkEpoch", 0L);
+                setField(relayRuntime, "socket", fakeSocket(relaySent, true));
+                setField(relayRuntime, "committedCandidate",
+                    newCommittedDiagnostic(relayRuntime, nonDirectPath, "wss://relay.example/ws"));
+
+                Method handleTopology = relayRuntime.getClass().getDeclaredMethod(
+                    "handleNetworkTopologyChange", String.class);
+                handleTopology.setAccessible(true);
+                assertEquals(nonDirectPath + " should retire immediately on default-network-lost",
+                    Boolean.FALSE, handleTopology.invoke(relayRuntime, "default-network-lost"));
+                assertTrue(relaySent.isEmpty());
+                assertFalse("gen-1".equals(field(relayRuntime, "generation")));
+            }
+        } finally {
+            AndroidConnectionService.resetForTests();
+        }
+    }
 }

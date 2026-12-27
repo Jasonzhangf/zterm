@@ -1,55 +1,33 @@
-@import "./ambient.css";
-
-/* Depth is independent of the palette. This layer takes precedence over the
- * legacy ambient controls' important declarations, including pressed states. */
-@layer control-depth {
-  html[data-control-depth="flat"] :is(
-    button, input, textarea, select, summary, [role="button"],
-    .ambient, .zterm-skeu-card, .zterm-skeu-sheet, .zterm-skeu-well,
-    .zterm-skeu-raised, .zterm-neo-header, .zterm-neo-drawer, .zterm-file-sheet,
-    .zterm-quick-input-panel, .zterm-quick-input-editor-shell,
-    .connections-home-shell, [data-testid="connections-home-header"],
-    [data-testid="settings-scroll"], [data-testid="settings-scroll"] *,
-    [data-testid="connection-properties-scroll"], [data-testid="connection-properties-scroll"] *,
-    [data-testid="resource-bottom-sheet"], [data-testid="zterm-dialog-panel"],
-    [data-testid="rename-dialog"] > div, .stream-keyboard,
-    [data-testid="remote-window-input-fav-dock"], [data-testid="remote-window-net-stats-card"],
-    [data-testid="remote-window-upload-preview-overlay"], [data-testid="remote-window-toolbar-dropdown"],
-    .zshell-overlay-surface, .zshell-config-sheet, .zshell-corner-dot
-  ) {
-    box-shadow: none !important;
-    text-shadow: none !important;
-  }
-  html[data-control-depth="flat"] :is(
-    .connections-home-shell, [data-testid="settings-scroll"], [data-testid="connection-properties-scroll"],
-    .zterm-neo-header, .zterm-neo-header button, .zterm-neo-drawer, .amb-button, .amb-surface
-  ) { background-image: none !important; }
-  html[data-control-depth="flat"] :is(.amb-button, .zterm-skeu-raised, .zterm-neo-header button):active,
-  html[data-control-depth="flat"] [data-amb-pressed="true"] { transform: none !important; }
-  html[data-control-depth="flat"] :is(.zterm-skeu-card, .zterm-settings-group > [data-settings-group-content] > div) {
-    background-color: var(--zterm-panel-bg) !important;
-    border: 1px solid var(--zterm-panel-border) !important;
-  }
-  html[data-control-depth="flat"] .amb-button:not([data-amb-flat="true"]):is([data-selected="true"], [aria-pressed="true"], :enabled:active) {
-    background-color: var(--zterm-panel-active) !important;
-    color: var(--zterm-panel-active-text) !important;
-    border-color: currentColor !important;
-  }
-}
-html[data-control-depth="raised"] :is(.stream-action, .stream-entry, .zshell-root button):enabled {
-  text-shadow: var(--zterm-skeu-text-shadow);
-  box-shadow: inset 1px 1px 0 var(--zterm-skeu-edge-light),
-    inset -1px -1px 0 var(--zterm-skeu-edge-dark), 0 3px 8px var(--zterm-skeu-shadow-soft);
-}
-html[data-control-depth="raised"] :is(.stream-action, .stream-entry, .zshell-root button):enabled:is(:active, [aria-pressed="true"], [data-active="true"], [data-amb-pressed="true"]) {
-  box-shadow: var(--zterm-skeu-inset-shadow);
-}
-html[data-control-depth="raised"] .stream-toolbar [aria-haspopup][aria-expanded="true"] {
-  box-shadow: var(--zterm-skeu-inset-shadow);
-}
+@import "./zterm-controls.css";
 
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
+}
+
+.zterm-settings-category-nav {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 2px;
+}
+.zterm-settings-category-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.single-track-monitor-overlay {
+  display: flex;
+  flex-direction: column;
+}
+.single-track-monitor-overlay .zshell-root {
+  position: relative;
+  inset: auto;
+  flex: 1 1 0;
+  min-height: 0;
 }
 
 * {
@@ -136,7 +114,6 @@ a:focus,
 summary:focus,
 label:focus {
   outline: none;
-  box-shadow: none;
 }
 
 [data-zterm-input-modality="keyboard"] button:focus-visible,
@@ -159,7 +136,6 @@ label:focus {
 .zterm-connection-status-strip:focus,
 .zterm-connection-status-strip:focus-visible {
   outline: none;
-  box-shadow: none;
 }
 
 .zterm-connection-status-strip[data-keyboard-focus="true"]:focus,
@@ -201,7 +177,7 @@ label:focus {
   cursor: pointer;
   color: var(--zterm-settings-text, #172033);
   font-size: 20px;
-  font-weight: 800;
+  font-weight: 600;
   list-style: none;
 }
 
@@ -243,7 +219,7 @@ label:focus {
   border: none;
   font: inherit;
   cursor: pointer;
-  transition: transform 90ms cubic-bezier(0.2, 0.8, 0.2, 1), background 120ms ease, color 120ms ease, box-shadow 120ms ease;
+  transition: transform 90ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 120ms ease, color 120ms ease;
 }
 .stream-action {
   flex: none;
@@ -281,7 +257,6 @@ label:focus {
 }
 .stream-keyboard button[data-pressed="true"] {
   transform: scale(0.92);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--zterm-panel-active-text) 28%, transparent);
 }
 @keyframes stream-key-preview-pop {
   0% {
@@ -305,12 +280,11 @@ label:focus {
   background: var(--zterm-panel-active);
   color: var(--zterm-panel-active-text);
   border: 1px solid color-mix(in srgb, var(--zterm-panel-border) 70%, transparent);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.38);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-size: 18px;
-  font-weight: 700;
+  font-weight: 600;
   white-space: nowrap;
   pointer-events: none;
   z-index: 20;
@@ -352,142 +326,137 @@ label:focus {
  * body portals all read one ramp. The black skin overrides this base later. */
 .zterm-terminal-shell,
 [data-terminal-shell-skin] {
-  /* GitHub Light / system grouped-background values keep the light shell off
-   * pure white while preserving familiar neutral terminal contrast. */
-  --zterm-shell-bg: #f0f2f4;
-  --zterm-stage-bg: #f4f4f4;
-  --zterm-stage-text: #1f2328;
-  --zterm-stage-muted: #57606a;
+  /* DESIGN.md §3.2 light baseline (neutral warm-gray flat surfaces). */
+  --zterm-shell-bg: #ededE8;
+  --zterm-stage-bg: #f0f0ec;
+  --zterm-stage-text: #1a1c1e;
+  --zterm-stage-muted: #656b72;
   --zterm-panel-bg: var(--light-panelBg);
   --zterm-panel-surface: var(--light-panelSurface);
   --zterm-panel-active: var(--light-panelActive);
   --zterm-panel-text: var(--light-panelText);
   --zterm-panel-active-text: var(--light-panelActiveText);
   --zterm-panel-muted: var(--light-panelMuted);
-  --zterm-panel-border: rgba(31, 35, 40, 0.12);
-  --zterm-panel-accent: #111315;
-  --zterm-panel-accent-soft: rgba(17, 19, 21, 0.12);
-  --zterm-panel-accent-border: rgba(17, 19, 21, 0.36);
-  --zterm-panel-danger: #c43e4d;
-  --zterm-panel-danger-soft: rgba(196, 62, 77, 0.12);
-  --zterm-panel-danger-border: rgba(196, 62, 77, 0.34);
-  --zterm-panel-shadow: rgba(14, 19, 33, 0.18);
-  --zterm-neo-header-bg: linear-gradient(180deg, var(--zterm-skeu-material-hover) 0%, var(--zterm-skeu-material) 100%);
-  --zterm-neo-border: rgba(17, 19, 21, 0.16);
-  --zterm-neo-base: #eef0f2;
-  --zterm-neo-raised-bg: linear-gradient(145deg, var(--zterm-skeu-material-hover) 0%, var(--zterm-skeu-material) 100%);
-  --zterm-neo-active: #ffffff;
-  --zterm-neo-pressed: #e6e9ec;
-  --zterm-neo-highlight: rgba(255, 255, 255, 0.86);
-  --zterm-neo-inset: rgba(125, 139, 159, 0.22);
-  --zterm-neo-shadow: rgba(14, 19, 33, 0.16);
-  --zterm-neo-text: #24292f;
-  --zterm-neo-text-shadow: none;
-  --zterm-neo-active-text: #111315;
-  --zterm-neo-accent: #111315;
-  --zterm-neo-focus: rgba(17, 19, 21, 0.58);
-  --zterm-fixed-cluster-bg: #e7eaee;
-  --zterm-fixed-cluster-border: rgba(82, 96, 116, 0.12);
-  --zterm-fixed-cluster-shadow: rgba(78, 91, 108, 0.10);
-  --zterm-sheet-overlay: rgba(43, 52, 65, 0.24);
-  --zterm-dialog-info: var(--zterm-panel-accent);
-  --zterm-dialog-info-soft: var(--zterm-panel-accent-soft);
-  --zterm-dialog-info-border: var(--zterm-panel-accent-border);
-  --zterm-dialog-success: #1f9d5d;
-  --zterm-dialog-success-soft: rgba(31, 157, 93, 0.12);
-  --zterm-dialog-success-border: rgba(31, 157, 93, 0.34);
-  --zterm-dialog-warning: #a45a00;
-  --zterm-dialog-warning-soft: rgba(164, 90, 0, 0.12);
-  --zterm-dialog-warning-border: rgba(164, 90, 0, 0.34);
+  --zterm-panel-border: #e2e2dc;
+  --zterm-panel-accent: #1a1c1e;
+  --zterm-panel-accent-soft: rgba(26, 28, 30, 0.08);
+  --zterm-panel-accent-border: #c8c8c0;
+  --zterm-panel-danger: #b4233a;
+  --zterm-panel-danger-soft: rgba(180, 35, 58, 0.10);
+  --zterm-panel-danger-border: rgba(180, 35, 58, 0.30);
+  --zterm-panel-shadow: transparent;
+  --zterm-neo-header-bg: var(--zterm-panel-surface);
+  --zterm-neo-border: #e2e2dc;
+  --zterm-neo-base: #f5f5f2;
+  --zterm-neo-raised-bg: var(--zterm-panel-surface);
+  --zterm-neo-active: #e3e4e0;
+  --zterm-neo-pressed: #d8dad4;
+  --zterm-neo-highlight: transparent;
+  --zterm-neo-inset: transparent;
+  --zterm-neo-shadow: transparent;
+  --zterm-neo-text: #1a1c1e;
+  --zterm-neo-active-text: #1a1c1e;
+  --zterm-neo-accent: #1a1c1e;
+  --zterm-neo-focus: #3f6f95;
+  --zterm-fixed-cluster-bg: #e3e4e0;
+  --zterm-fixed-cluster-border: #e2e2dc;
+  --zterm-fixed-cluster-shadow: transparent;
+  --zterm-sheet-overlay: rgba(16, 18, 20, 0.32);
+  --zterm-dialog-info: #3f6f95;
+  --zterm-dialog-info-soft: rgba(63, 111, 149, 0.12);
+  --zterm-dialog-info-border: rgba(63, 111, 149, 0.34);
+  --zterm-dialog-success: #116337;
+  --zterm-dialog-success-soft: rgba(17, 99, 55, 0.12);
+  --zterm-dialog-success-border: rgba(17, 99, 55, 0.34);
+  --zterm-dialog-warning: #784b00;
+  --zterm-dialog-warning-soft: rgba(120, 75, 0, 0.12);
+  --zterm-dialog-warning-border: rgba(120, 75, 0, 0.34);
   --zterm-dialog-error: var(--zterm-panel-danger);
-  --zterm-dialog-error-soft: rgba(196, 62, 77, 0.12);
-  --zterm-dialog-error-border: rgba(196, 62, 77, 0.34);
-  --zterm-dialog-accent-text: #07110b;
+  --zterm-dialog-error-soft: rgba(180, 35, 58, 0.10);
+  --zterm-dialog-error-border: rgba(180, 35, 58, 0.30);
+  --zterm-dialog-accent-text: #ffffff;
   --zterm-video-bg: var(--zterm-stage-bg);
-  /* Full-surface skeuomorphic material. Controls, cards and sheets consume
-   * these roles so light/black share one depth model instead of page-local
-   * shadows. The terminal renderer owns its own canvas colors. */
-  --zterm-skeu-material: #eef0f2;
-  --zterm-skeu-material-hover: #f5f6f8;
-  --zterm-skeu-material-active: #ffffff;
-  --zterm-skeu-material-pressed: #e6e9ec;
-  --zterm-skeu-well: #e7eaed;
-  --zterm-skeu-well-deep: #dfe3e7;
-  --zterm-skeu-edge-light: rgba(255, 255, 255, 0.94);
-  --zterm-skeu-edge-dark: rgba(17, 19, 21, 0.16);
-  --zterm-skeu-shadow-soft: rgba(17, 19, 21, 0.12);
-  --zterm-skeu-shadow-strong: rgba(17, 19, 21, 0.18);
-  --zterm-skeu-inset-shadow: inset 0 2px 5px rgba(17, 19, 21, 0.16);
-  --zterm-skeu-text-shadow: none;
-  --zterm-skeu-text: #111315;
+  /* Flat control aliases (DESIGN.md §2): legacy skeu role names resolve to
+   * neutral flat surfaces, 1px outlines and no shadows. */
+  --zterm-skeu-material: var(--zterm-panel-surface);
+  --zterm-skeu-material-hover: var(--zterm-panel-active);
+  --zterm-skeu-material-active: var(--zterm-panel-active);
+  --zterm-skeu-material-pressed: #d8dad4;
+  --zterm-skeu-well: var(--zterm-panel-bg);
+  --zterm-skeu-well-deep: var(--zterm-panel-active);
+  --zterm-skeu-edge-light: transparent;
+  --zterm-skeu-edge-dark: var(--zterm-panel-border);
+  --zterm-skeu-shadow-soft: transparent;
+  --zterm-skeu-shadow-strong: transparent;
+  --zterm-skeu-inset-shadow: none;
+  --zterm-skeu-text: var(--zterm-panel-text);
 }
 
 /* Graphite ramp: every tier stays off pure black and keeps a visible step from
  * its neighbours, so shell -> stage -> panel -> surface -> active reads as
  * depth instead of one black slab with a bright edge. */
 [data-terminal-shell-skin="black"] {
-  --zterm-shell-bg: #0b0d11;
-  --zterm-stage-bg: #0e1116;
-  --zterm-stage-text: #f2f5fa;
-  --zterm-stage-muted: #a7afbc;
+  /* DESIGN.md §3.1 dark baseline on the graphite ramp (shell < stage < panel < surface < active). */
+  --zterm-shell-bg: #07080a;
+  --zterm-stage-bg: #0a0c0e;
+  --zterm-stage-text: #eceef0;
+  --zterm-stage-muted: #9aa1aa;
   --zterm-panel-bg: var(--black-panelBg);
   --zterm-panel-surface: var(--black-panelSurface);
   --zterm-panel-active: var(--black-panelActive);
   --zterm-panel-text: var(--black-panelText);
   --zterm-panel-active-text: var(--black-panelActiveText);
   --zterm-panel-muted: var(--black-panelMuted);
-  --zterm-panel-border: rgba(245, 247, 251, 0.14);
-  --zterm-panel-accent: #f2f5fa;
-  --zterm-panel-accent-soft: rgba(242, 245, 250, 0.14);
-  --zterm-panel-accent-border: rgba(242, 245, 250, 0.38);
-  --zterm-panel-danger: #ff7a86;
-  --zterm-panel-danger-soft: rgba(255, 122, 134, 0.14);
-  --zterm-panel-danger-border: rgba(255, 122, 134, 0.38);
-  --zterm-panel-shadow: rgba(0, 0, 0, 0.62);
-  --zterm-neo-header-bg: linear-gradient(180deg, var(--zterm-skeu-material-hover) 0%, var(--zterm-skeu-material) 100%);
-  --zterm-neo-border: rgba(245, 247, 251, 0.14);
-  --zterm-neo-base: #20252d;
-  --zterm-neo-raised-bg: linear-gradient(145deg, var(--zterm-skeu-material-hover) 0%, var(--zterm-skeu-material) 100%);
-  --zterm-neo-active: #29313b;
-  --zterm-neo-pressed: #171b21;
-  --zterm-neo-highlight: rgba(255, 255, 255, 0.26);
-  --zterm-neo-inset: rgba(0, 0, 0, 0.42);
-  --zterm-neo-shadow: rgba(0, 0, 0, 0.62);
-  --zterm-neo-text: #eef2f7;
-  --zterm-neo-text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.62);
-  --zterm-neo-active-text: #ffffff;
-  --zterm-neo-accent: #f2f5fa;
-  --zterm-neo-focus: rgba(242, 245, 250, 0.64);
-  --zterm-fixed-cluster-bg: #1c2129;
-  --zterm-fixed-cluster-border: rgba(255, 255, 255, 0.14);
-  --zterm-fixed-cluster-shadow: rgba(0, 0, 0, 0.46);
+  --zterm-panel-border: #252a30;
+  --zterm-panel-accent: #eceef0;
+  --zterm-panel-accent-soft: rgba(236, 238, 240, 0.12);
+  --zterm-panel-accent-border: #3b434c;
+  --zterm-panel-danger: #ee8178;
+  --zterm-panel-danger-soft: rgba(238, 129, 120, 0.14);
+  --zterm-panel-danger-border: rgba(238, 129, 120, 0.38);
+  --zterm-panel-shadow: transparent;
+  --zterm-neo-header-bg: var(--zterm-panel-surface);
+  --zterm-neo-border: #252a30;
+  --zterm-neo-base: #14171a;
+  --zterm-neo-raised-bg: var(--zterm-panel-surface);
+  --zterm-neo-active: #2c3034;
+  --zterm-neo-pressed: #1b1f24;
+  --zterm-neo-highlight: transparent;
+  --zterm-neo-inset: transparent;
+  --zterm-neo-shadow: transparent;
+  --zterm-neo-text: #eceef0;
+  --zterm-neo-active-text: #eceef0;
+  --zterm-neo-accent: #eceef0;
+  --zterm-neo-focus: #9ec0df;
+  --zterm-fixed-cluster-bg: #1b1f24;
+  --zterm-fixed-cluster-border: #252a30;
+  --zterm-fixed-cluster-shadow: transparent;
   --zterm-sheet-overlay: rgba(0, 0, 0, 0.72);
-  --zterm-dialog-info: var(--zterm-panel-accent);
-  --zterm-dialog-info-soft: rgba(56, 212, 125, 0.14);
-  --zterm-dialog-info-border: rgba(56, 212, 125, 0.38);
-  --zterm-dialog-success: #d9f0e4;
-  --zterm-dialog-success-soft: rgba(217, 240, 228, 0.14);
-  --zterm-dialog-success-border: rgba(217, 240, 228, 0.38);
-  --zterm-dialog-warning: #ffb454;
-  --zterm-dialog-warning-soft: rgba(255, 180, 84, 0.14);
-  --zterm-dialog-warning-border: rgba(255, 180, 84, 0.38);
+  --zterm-dialog-info: #86b8dc;
+  --zterm-dialog-info-soft: rgba(134, 184, 220, 0.14);
+  --zterm-dialog-info-border: rgba(134, 184, 220, 0.38);
+  --zterm-dialog-success: #63c79b;
+  --zterm-dialog-success-soft: rgba(99, 199, 155, 0.14);
+  --zterm-dialog-success-border: rgba(99, 199, 155, 0.38);
+  --zterm-dialog-warning: #e0b35e;
+  --zterm-dialog-warning-soft: rgba(224, 179, 94, 0.14);
+  --zterm-dialog-warning-border: rgba(224, 179, 94, 0.38);
   --zterm-dialog-error: var(--zterm-panel-danger);
-  --zterm-dialog-error-soft: rgba(255, 122, 134, 0.14);
-  --zterm-dialog-error-border: rgba(255, 122, 134, 0.38);
-  --zterm-dialog-accent-text: #07110b;
-  --zterm-skeu-material: #20252d;
-  --zterm-skeu-material-hover: #282e37;
-  --zterm-skeu-material-active: #29313b;
-  --zterm-skeu-material-pressed: #171b21;
-  --zterm-skeu-well: #15191f;
-  --zterm-skeu-well-deep: #101318;
-  --zterm-skeu-edge-light: rgba(255, 255, 255, 0.20);
-  --zterm-skeu-edge-dark: rgba(0, 0, 0, 0.62);
-  --zterm-skeu-shadow-soft: rgba(0, 0, 0, 0.44);
-  --zterm-skeu-shadow-strong: rgba(0, 0, 0, 0.68);
-  --zterm-skeu-inset-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.76);
-  --zterm-skeu-text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.68);
-  --zterm-skeu-text: #f2f5fa;
+  --zterm-dialog-error-soft: rgba(238, 129, 120, 0.14);
+  --zterm-dialog-error-border: rgba(238, 129, 120, 0.38);
+  --zterm-dialog-accent-text: #0d0f11;
+  --zterm-skeu-material: var(--zterm-panel-surface);
+  --zterm-skeu-material-hover: #1b1f24;
+  --zterm-skeu-material-active: var(--zterm-panel-active);
+  --zterm-skeu-material-pressed: #2c3034;
+  --zterm-skeu-well: var(--zterm-panel-bg);
+  --zterm-skeu-well-deep: #0a0c0e;
+  --zterm-skeu-edge-light: transparent;
+  --zterm-skeu-edge-dark: var(--zterm-panel-border);
+  --zterm-skeu-shadow-soft: transparent;
+  --zterm-skeu-shadow-strong: transparent;
+  --zterm-skeu-inset-shadow: none;
+  --zterm-skeu-text: var(--zterm-panel-text);
 }
 
 .zterm-neo-header,
@@ -500,8 +469,6 @@ label:focus {
 }
 
 .zterm-neo-drawer .amb-button[data-amb-flat="true"] {
-  box-shadow: none !important;
-  text-shadow: none !important;
 }
 
 .zterm-neo-drawer .amb-button[data-amb-flat="true"]:active {
@@ -509,8 +476,6 @@ label:focus {
 }
 
 .zterm-neo-drawer .amb-field {
-  box-shadow: none !important;
-  text-shadow: none !important;
 }
 
 .zterm-neo-drawer [data-testid="terminal-session-drawer-host-rail"]::-webkit-scrollbar {
@@ -518,7 +483,6 @@ label:focus {
 }
 
 .zterm-neo-drawer .zterm-session-drawer-icon-button {
-  box-shadow: none !important;
 }
 
 .zterm-neo-drawer .zterm-session-drawer-icon-button:hover,
@@ -547,7 +511,6 @@ label:focus {
   background: var(--zterm-skeu-material) !important;
   color: var(--zterm-skeu-text) !important;
   border-color: var(--zterm-skeu-edge-dark) !important;
-  box-shadow: 0 18px 42px var(--zterm-skeu-shadow-strong) !important;
 }
 
 .zterm-connection-route-menu button,
@@ -560,15 +523,11 @@ label:focus {
 .zterm-copy-menu {
   background: var(--zterm-skeu-material) !important;
   border-color: var(--zterm-skeu-edge-dark) !important;
-  box-shadow: 0 14px 32px var(--zterm-skeu-shadow-strong) !important;
 }
 
 .zterm-neo-header {
   background: var(--zterm-neo-header-bg) !important;
   border-bottom: 1px solid var(--zterm-neo-border) !important;
-  box-shadow:
-    inset 0 1px 0 var(--zterm-skeu-edge-light),
-    0 8px 18px var(--zterm-skeu-shadow-soft);
 }
 
 .zterm-neo-header > div {
@@ -581,11 +540,6 @@ label:focus {
   border-color: var(--zterm-skeu-edge-dark) !important;
   background: var(--zterm-skeu-material) !important;
   color: var(--zterm-settings-text) !important;
-  text-shadow: var(--zterm-skeu-text-shadow) !important;
-  box-shadow:
-    inset 1px 1px 0 var(--zterm-skeu-edge-light),
-    inset -1px -1px 0 color-mix(in srgb, var(--zterm-skeu-edge-dark) 58%, transparent),
-    0 3px 8px var(--zterm-skeu-shadow-soft) !important;
 }
 
 .zterm-neo-header [data-tab-id][data-tab-active="true"],
@@ -593,21 +547,13 @@ label:focus {
   border-color: var(--zterm-settings-accent-border) !important;
   background: var(--zterm-skeu-material-active) !important;
   color: var(--zterm-settings-accent) !important;
-  box-shadow:
-    inset 2px 2px 5px color-mix(in srgb, var(--zterm-skeu-edge-dark) 64%, transparent),
-    inset -1px -1px 0 var(--zterm-skeu-edge-light),
-    0 0 0 1px color-mix(in srgb, var(--zterm-settings-accent) 16%, transparent) !important;
 }
 
 .zterm-neo-header button {
   border-color: var(--zterm-neo-border) !important;
-  border-radius: 12px !important;
+  border-radius: 10px !important;
   background: var(--zterm-neo-raised-bg) !important;
   color: var(--neo-text) !important;
-  box-shadow:
-    inset 1px 1px 0 var(--zterm-skeu-edge-light),
-    inset -1px -1px 0 color-mix(in srgb, var(--zterm-skeu-edge-dark) 58%, transparent),
-    0 4px 10px var(--zterm-skeu-shadow-soft) !important;
 }
 
 .zterm-neo-header button[aria-selected="true"],
@@ -616,10 +562,6 @@ label:focus {
 .zterm-neo-header button[aria-current="true"] {
   background: var(--zterm-neo-active) !important;
   color: var(--zterm-neo-active-text) !important;
-  box-shadow:
-    inset 2px 2px 5px color-mix(in srgb, var(--zterm-skeu-edge-dark) 64%, transparent),
-    inset -1px -1px 0 var(--zterm-skeu-edge-light),
-    0 2px 6px var(--zterm-skeu-shadow-soft) !important;
 }
 
 .zterm-neo-header button[aria-label="关闭当前 tab"] {
@@ -628,7 +570,6 @@ label:focus {
 
 .zterm-neo-header button:active {
   transform: translateY(1px);
-  box-shadow: var(--zterm-skeu-inset-shadow) !important;
 }
 
 .zterm-neo-quickbar[data-quickbar-surface="expanded"] {
@@ -644,7 +585,6 @@ label:focus {
   background: var(--zterm-skeu-material) !important;
   color: var(--zterm-skeu-text) !important;
   border-color: var(--zterm-skeu-edge-dark) !important;
-  box-shadow: 0 20px 50px var(--zterm-skeu-shadow-strong) !important;
 }
 
 .zterm-quick-input-editor-shell,
@@ -668,10 +608,6 @@ label:focus {
 .zterm-quick-input-panel button[data-active="true"] {
   background: var(--zterm-skeu-material-active) !important;
   color: var(--zterm-panel-accent) !important;
-  box-shadow:
-    inset 2px 2px 5px color-mix(in srgb, var(--zterm-skeu-edge-dark) 64%, transparent),
-    inset -1px -1px 0 var(--zterm-skeu-edge-light),
-    0 0 0 1px color-mix(in srgb, var(--zterm-panel-accent) 16%, transparent) !important;
 }
 
 .zterm-quick-input-panel > div:first-child {
@@ -690,7 +626,6 @@ label:focus {
   background: var(--zterm-skeu-material) !important;
   color: var(--zterm-skeu-text) !important;
   border-color: var(--zterm-skeu-edge-dark) !important;
-  box-shadow: 0 -16px 40px var(--zterm-skeu-shadow-strong) !important;
 }
 
 .zterm-file-sheet [data-file-sheet-surface="true"],
@@ -710,10 +645,6 @@ label:focus {
 /* Pointer/touch activation must not leave a persistent keyboard focus ring. */
 .zterm-neo-header button:focus:not(:focus-visible) {
   outline: none;
-  box-shadow:
-    inset 1px 1px 0 var(--neo-highlight),
-    inset -2px -3px 5px var(--zterm-neo-inset),
-    4px 5px 8px var(--neo-shadow) !important;
 }
 
 /* Settings group content reveal. */
@@ -775,8 +706,8 @@ label:focus {
 [data-tmux-picker-panel][data-state="open"] { transform: translateY(0); opacity: 1; }
 [data-tmux-picker-panel][data-state="closing"] { transform: translateY(12%); opacity: 0; }
 
-[data-settings-save-status][data-state="saved"] { color: #1f9d5d; font-weight: 700; }
-[data-settings-save-status][data-state="saving"] { color: var(--zterm-settings-muted); font-weight: 700; }
+[data-settings-save-status][data-state="saved"] { color: #1f9d5d; font-weight: 600; }
+[data-settings-save-status][data-state="saving"] { color: var(--zterm-settings-muted); font-weight: 600; }
 
 /* Ambient Phase 2 校准：让 .ambient 光影生效，同时避免控件高度/阴影抢占可读区域。 */
 .ambient-control {
@@ -803,9 +734,7 @@ label:focus {
 .connections-home-shell,
 [data-testid="settings-scroll"],
 [data-testid="connection-properties-scroll"] {
-  background:
-    radial-gradient(120% 80% at 50% -20%, color-mix(in srgb, var(--zterm-skeu-edge-light) 36%, transparent), transparent 62%),
-    var(--zterm-settings-background) !important;
+  background: var(--zterm-settings-background) !important;
 }
 
 [data-testid="connections-home-header"],
@@ -813,9 +742,6 @@ label:focus {
 [data-testid="connection-properties-scroll"] > div:first-child {
   background: color-mix(in srgb, var(--zterm-settings-background) 92%, transparent) !important;
   border-bottom-color: var(--zterm-skeu-edge-dark) !important;
-  box-shadow:
-    inset 0 1px 0 var(--zterm-skeu-edge-light),
-    0 8px 18px var(--zterm-skeu-shadow-soft) !important;
 }
 
 .zterm-skeu-card,
@@ -827,50 +753,34 @@ label:focus {
 [data-testid="rename-dialog"] > div {
   background: var(--zterm-skeu-material) !important;
   border-color: var(--zterm-skeu-edge-dark) !important;
-  box-shadow:
-    inset 1px 1px 0 var(--zterm-skeu-edge-light),
-    inset -1px -1px 0 color-mix(in srgb, var(--zterm-skeu-edge-dark) 58%, transparent),
-    0 6px 14px var(--zterm-skeu-shadow-soft),
-    0 18px 34px var(--zterm-skeu-shadow-strong) !important;
 }
 
 .zterm-skeu-card {
-  border-radius: 18px !important;
+  border-radius: 10px !important;
   border: 1px solid var(--zterm-skeu-edge-dark) !important;
 }
 
 .zterm-skeu-sheet {
-  border-radius: 22px !important;
+  border-radius: 10px !important;
   border: 1px solid var(--zterm-skeu-edge-dark) !important;
 }
 
 .zterm-settings-group > summary {
   background: var(--zterm-skeu-material) !important;
   border: 1px solid var(--zterm-skeu-edge-dark) !important;
-  border-radius: 16px !important;
+  border-radius: 10px !important;
   padding-inline: 14px !important;
-  box-shadow:
-    inset 1px 1px 0 var(--zterm-skeu-edge-light),
-    inset -1px -1px 0 color-mix(in srgb, var(--zterm-skeu-edge-dark) 58%, transparent),
-    0 5px 12px var(--zterm-skeu-shadow-soft) !important;
 }
 
 .zterm-settings-group[open] > summary {
   border-bottom-left-radius: 10px !important;
   border-bottom-right-radius: 10px !important;
   background: var(--zterm-skeu-material-active) !important;
-  box-shadow:
-    inset 2px 2px 5px color-mix(in srgb, var(--zterm-skeu-edge-dark) 64%, transparent),
-    inset -1px -1px 0 var(--zterm-skeu-edge-light),
-    0 2px 6px var(--zterm-skeu-shadow-soft) !important;
 }
 
 .zterm-settings-group > [data-settings-group-content] {
-  border-radius: 18px;
+  border-radius: 10px;
   background: color-mix(in srgb, var(--zterm-skeu-well) 82%, var(--zterm-settings-background)) !important;
-  box-shadow:
-    inset 0 2px 6px color-mix(in srgb, var(--zterm-skeu-edge-dark) 72%, transparent),
-    inset 0 -1px 0 var(--zterm-skeu-edge-light) !important;
 }
 
 .zterm-skeu-well,
@@ -884,8 +794,6 @@ label:focus {
   background: var(--zterm-skeu-well) !important;
   color: var(--zterm-skeu-text) !important;
   border-color: var(--zterm-skeu-edge-dark) !important;
-  box-shadow: var(--zterm-skeu-inset-shadow) !important;
-  text-shadow: none !important;
 }
 
 .zterm-skeu-raised,
@@ -898,11 +806,6 @@ label:focus {
   background: var(--zterm-skeu-material) !important;
   color: var(--zterm-skeu-text) !important;
   border-color: var(--zterm-skeu-edge-dark) !important;
-  text-shadow: var(--zterm-skeu-text-shadow) !important;
-  box-shadow:
-    inset 1px 1px 0 var(--zterm-skeu-edge-light),
-    inset -1px -1px 0 color-mix(in srgb, var(--zterm-skeu-edge-dark) 58%, transparent),
-    0 4px 10px var(--zterm-skeu-shadow-soft) !important;
 }
 
 .zterm-skeu-raised[data-selected="true"] {
@@ -913,7 +816,6 @@ label:focus {
 
 .zterm-skeu-raised[data-amb-pressed="true"] {
   background: var(--zterm-skeu-material-pressed) !important;
-  box-shadow: var(--zterm-skeu-inset-shadow) !important;
   transform: translateY(1px);
 }
 
@@ -931,7 +833,6 @@ label:focus {
 [data-testid="zterm-dialog-panel"] button:active,
 [data-testid="rename-dialog"] button:active {
   background: var(--zterm-skeu-material-pressed) !important;
-  box-shadow: var(--zterm-skeu-inset-shadow) !important;
   transform: translateY(1px);
 }
 
@@ -941,10 +842,6 @@ label:focus {
   background: var(--zterm-skeu-material-active) !important;
   color: var(--zterm-panel-accent) !important;
   border-color: var(--zterm-panel-accent-border) !important;
-  box-shadow:
-    inset 2px 2px 5px color-mix(in srgb, var(--zterm-skeu-edge-dark) 64%, transparent),
-    inset -1px -1px 0 var(--zterm-skeu-edge-light),
-    0 0 0 1px color-mix(in srgb, var(--zterm-panel-accent) 16%, transparent) !important;
 }
 
 .zterm-skeu-raised:disabled,
@@ -954,7 +851,6 @@ label:focus {
 [data-testid="rename-dialog"] button:disabled {
   cursor: not-allowed;
   opacity: 0.48;
-  box-shadow: var(--zterm-skeu-inset-shadow) !important;
 }
 
 [data-zterm-input-modality="keyboard"] .zterm-skeu-raised:focus-visible,
@@ -982,5 +878,4 @@ html[data-zterm-pip="1"] [data-testid="terminal-status-strip"] {
 /* Keep Network HUD text razor-sharp without skeuomorphic drop-shadow ghosting */
 [data-testid="remote-window-network-hud"],
 [data-testid="remote-window-network-hud"] button {
-  text-shadow: none !important;
 }

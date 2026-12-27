@@ -82,7 +82,6 @@ export function QuickDropActionPopover({
         inset: 0,
         zIndex: 1550,
         background: 'rgba(2, 6, 23, 0.56)',
-        backdropFilter: 'blur(4px)',
         display: 'grid',
         placeItems: 'center',
         padding: 16,
@@ -93,7 +92,7 @@ export function QuickDropActionPopover({
         style={{
           width: 420,
           maxWidth: '94vw',
-          borderRadius: 14,
+          borderRadius: 10,
           border: '1px solid rgba(148, 163, 184, 0.34)',
           background: '#0f172a',
           color: '#f8fafc',
@@ -101,7 +100,6 @@ export function QuickDropActionPopover({
           display: 'flex',
           flexDirection: 'column',
           gap: 12,
-          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.65)',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>

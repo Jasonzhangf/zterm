@@ -2,6 +2,7 @@ import { buildTerminalMuxReady } from '../../../../packages/shared/src/connectio
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TraversalSocket } from './socket';
 import {
+  DIRECT_FIRST_STAGGER_WINDOW_MS,
   RTC_DIRECT_CANDIDATE_TIMEOUT_MS,
   RTC_DIRECT_OPEN_STABILITY_MS,
   RTC_DISCONNECTED_GRACE_MS,
@@ -906,7 +907,7 @@ describe('TraversalSocket reconnect', () => {
     socket.close();
   });
 
-  it('keeps rtc-direct long enough for P2P before falling through to the next route', async () => {
+  it('keeps rtc-direct alive for its full P2P budget while staggering rtc-relay in parallel at 600ms', async () => {
     const socket = createRelayRtcSocket();
     await flushMicrotasks();
 
@@ -917,12 +918,19 @@ describe('TraversalSocket reconnect', () => {
     await flushMicrotasks();
 
     expect(MockRTCPeerConnection.instances).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(RTC_DIRECT_CANDIDATE_TIMEOUT_MS - 1);
+    await vi.advanceTimersByTimeAsync(DIRECT_FIRST_STAGGER_WINDOW_MS - 1);
     expect(MockWebSocket.instances).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
     await flushMicrotasks();
+    expect(MockWebSocket.instances).toHaveLength(2);
+    expect(socket.getDiagnostics().attempts.some((item) => item.path === 'rtc-direct' && item.stage === 'error')).toBe(false);
 
-    expect(MockWebSocket.instances.length).toBeGreaterThan(1);
+    await vi.advanceTimersByTimeAsync(RTC_DIRECT_CANDIDATE_TIMEOUT_MS - DIRECT_FIRST_STAGGER_WINDOW_MS - 1);
+    expect(socket.getDiagnostics().attempts.some((item) => item.path === 'rtc-direct' && item.stage === 'error')).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await flushMicrotasks();
+
+    expect(socket.getDiagnostics().attempts.some((item) => item.path === 'rtc-direct' && item.stage === 'error')).toBe(true);
     expect(socket.getDiagnostics()).toMatchObject({
       stage: 'connecting',
       reason: expect.stringContaining('connect timeout'),
@@ -1071,7 +1079,7 @@ describe('TraversalSocket reconnect', () => {
     socket.close();
   });
 
-  it('allows rtc-direct to publish open after the data channel opens near the candidate deadline', async () => {
+  it('allows rtc-direct to publish open near its deadline and closes the staggered rtc-relay attempt', async () => {
     const socket = createRelayRtcSocket();
     const onopen = vi.fn();
     socket.onopen = onopen;
@@ -1082,7 +1090,13 @@ describe('TraversalSocket reconnect', () => {
     await flushMicrotasks();
     await flushMicrotasks();
 
-    await vi.advanceTimersByTimeAsync(4999);
+    await vi.advanceTimersByTimeAsync(DIRECT_FIRST_STAGGER_WINDOW_MS - 1);
+    expect(MockWebSocket.instances).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await flushMicrotasks();
+    expect(MockWebSocket.instances).toHaveLength(2);
+
+    await vi.advanceTimersByTimeAsync(4999 - DIRECT_FIRST_STAGGER_WINDOW_MS);
     MockRTCPeerConnection.instances[0].channel.triggerOpen();
     await flushMicrotasks();
     expect(socket.readyState).toBe(WebSocket.CONNECTING);
@@ -1094,7 +1108,8 @@ describe('TraversalSocket reconnect', () => {
 
     expect(onopen).toHaveBeenCalledTimes(1);
     expect(socket.readyState).toBe(WebSocket.OPEN);
-    expect(MockWebSocket.instances).toHaveLength(1);
+    expect(MockWebSocket.instances).toHaveLength(2);
+    expect(MockWebSocket.instances[1].readyState).toBe(MockWebSocket.CLOSED);
     expect(socket.getDiagnostics()).toMatchObject({
       stage: 'open',
       resolvedPath: 'rtc-direct',
@@ -1643,9 +1658,18 @@ describe('TraversalSocket reconnect', () => {
     socket.onclose = onclose;
     await flushMicrotasks();
 
-    // The 8000ms relay attempt and the contracted 3000ms direct attempt
-    // must both exhaust their budgets before the plan closes.
-    await vi.advanceTimersByTimeAsync(10999);
+    // Quarantined rtc-direct starts at 0ms with a contracted 3000ms budget;
+    // rtc-relay starts in parallel after the 600ms stagger window with an
+    // 8000ms budget (8600ms total instead of 11000ms sequential).
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(socket.getDiagnostics().attempts.some((item) => item.path === 'rtc-direct' && item.stage === 'error')).toBe(false);
+    expect(onclose).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await flushMicrotasks();
+    expect(socket.getDiagnostics().attempts.some((item) => item.path === 'rtc-direct' && item.stage === 'error')).toBe(true);
+    expect(onclose).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(DIRECT_FIRST_STAGGER_WINDOW_MS + 8000 - 3000 - 1);
     expect(onclose).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     await flushMicrotasks();
@@ -1881,7 +1905,7 @@ describe('tailscale candidate dynamic verification', () => {
     vi.stubGlobal('RTCPeerConnection', MockRTCPeerConnection);
   });
 
-  it('keeps a connecting Tailscale candidate alive until its own probe deadline', async () => {
+  it('keeps a connecting Tailscale candidate alive until its own probe deadline while staggering IPv4 at 600ms', async () => {
     const socket = new TraversalSocket({
       bridgeHost: '203.0.113.10',
       bridgePort: 3333,
@@ -1897,12 +1921,19 @@ describe('tailscale candidate dynamic verification', () => {
     socket.onclose = onclose;
     await flushMicrotasks();
 
-    // A Tailscale IP is not admitted from cached health. The real authenticated
-    // candidate attempt remains the dynamic reachability check.
-    await vi.advanceTimersByTimeAsync(1999);
+    // A Tailscale IP is not admitted from cached health. IPv4 does not start
+    // before the 600ms stagger window, then races in parallel while Tailscale
+    // remains alive through its full 2000ms probe deadline.
+    await vi.advanceTimersByTimeAsync(DIRECT_FIRST_STAGGER_WINDOW_MS - 1);
+    await flushMicrotasks();
+    expect(socket.getDiagnostics().attempts.some((item) => item.path === 'ipv4')).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await flushMicrotasks();
+    expect(socket.getDiagnostics().attempts.some((item) => item.path === 'ipv4' && item.stage === 'connecting')).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(1999 - DIRECT_FIRST_STAGGER_WINDOW_MS);
     await flushMicrotasks();
     expect(socket.getDiagnostics().attempts.some((item) => item.path === 'tailscale' && item.stage === 'error')).toBe(false);
-    expect(socket.getDiagnostics().attempts.some((item) => item.path === 'ipv4')).toBe(false);
     expect(onclose).not.toHaveBeenCalled();
 
     socket.close();
@@ -1937,7 +1968,7 @@ describe('tailscale candidate dynamic verification', () => {
     socket.close();
   });
 
-  it('advances to direct IPv4 at 2000ms and ignores a late Tailscale open', async () => {
+  it('staggers direct IPv4 at 600ms, times out Tailscale at 2000ms, and ignores a late Tailscale open', async () => {
     const socket = new TraversalSocket({
       bridgeHost: '203.0.113.10',
       bridgePort: 3333,
@@ -1958,12 +1989,19 @@ describe('tailscale candidate dynamic verification', () => {
     const lateOpen = tailscaleWs?.onopen;
     expect(lateOpen).toBeTypeOf('function');
 
-    await vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(DIRECT_FIRST_STAGGER_WINDOW_MS - 1);
+    await flushMicrotasks();
+    expect(socket.getDiagnostics().attempts.some((item) => item.path === 'ipv4')).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await flushMicrotasks();
+    expect(socket.getDiagnostics().attempts.some((item) => item.path === 'ipv4' && item.stage === 'connecting')).toBe(true);
+    expect(socket.getDiagnostics().attempts.some((item) => item.path === 'tailscale' && item.stage === 'connecting')).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(2000 - DIRECT_FIRST_STAGGER_WINDOW_MS);
     await flushMicrotasks();
 
-    // Tier-first: the higher-tier Tailscale candidate is probed first. After
-    // it times out, the batch advances to the lower-tier direct IPv4 candidate
-    // instead of admitting it into the same earlier race.
+    // Tier-first with 600ms parallel stagger: Tailscale times out at 2000ms
+    // while IPv4 (launched at 600ms) keeps racing until its own 2400ms deadline.
     expect(socket.getDiagnostics().attempts.filter((item) => item.stage === 'error')).toHaveLength(1);
     expect(socket.getDiagnostics().attempts.some((item) => item.path === 'tailscale' && item.stage === 'error')).toBe(true);
     expect(socket.getDiagnostics().attempts.some((item) => item.path === 'ipv4' && item.stage === 'connecting')).toBe(true);
@@ -1975,7 +2013,7 @@ describe('tailscale candidate dynamic verification', () => {
     expect(onopen).not.toHaveBeenCalled();
     expect(socket.getDiagnostics().attempts.some((item) => item.path === 'ipv4' && item.stage === 'connecting')).toBe(true);
 
-    await vi.advanceTimersByTimeAsync(1799);
+    await vi.advanceTimersByTimeAsync(DIRECT_FIRST_STAGGER_WINDOW_MS + 1800 - 2000 - 1);
     expect(onclose).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     await flushMicrotasks();

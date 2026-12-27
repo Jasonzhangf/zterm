@@ -62,18 +62,19 @@ pub enum NetworkRouteEvent {
 
 #[derive(Debug, Clone, Copy)]
 pub struct RouteTransitionRule {
-    pub from_state: Option<NetworkRouteState>,
-    pub event: NetworkRouteEvent,
+    pub from: NetworkRouteState,
+    pub any_from: bool,
+    pub op: NetworkRouteEvent,
     pub user_policy: Option<NetworkRouteUserPolicy>,
     pub relay_available: Option<bool>,
-    pub next_state: NetworkRouteState,
+    pub to: NetworkRouteState,
     pub ice_transport_relay_only: bool,
-    pub rule_id: &'static str,
+    pub guard: &'static str,
 }
 
 impl RouteTransitionRule {
-    pub const fn new(from_state: Option<NetworkRouteState>, event: NetworkRouteEvent, user_policy: Option<NetworkRouteUserPolicy>, relay_available: Option<bool>, next_state: NetworkRouteState, ice_transport_relay_only: bool, rule_id: &'static str) -> Self {
-        Self { from_state, event, user_policy, relay_available, next_state, ice_transport_relay_only, rule_id }
+    pub const fn new(from: NetworkRouteState, any_from: bool, op: NetworkRouteEvent, user_policy: Option<NetworkRouteUserPolicy>, relay_available: Option<bool>, to: NetworkRouteState, ice_transport_relay_only: bool, guard: &'static str) -> Self {
+        Self { from, any_from, op, user_policy, relay_available, to, ice_transport_relay_only, guard }
     }
 }
 
@@ -132,8 +133,8 @@ fn chip_evaluate_route_transition(
         cold.transitions,
         |r| {
             logic::and4(
-                r.from_state.is_none_or(|s| cmp::eq(s, facts.from_state)),
-                cmp::eq(r.event, facts.event),
+                logic::or(r.any_from, cmp::eq(r.from, facts.from_state)),
+                cmp::eq(r.op, facts.event),
                 r.user_policy.is_none_or(|p| cmp::eq(p, facts.user_policy)),
                 r.relay_available
                     .is_none_or(|v| cmp::eq(v, facts.relay_available)),
@@ -143,9 +144,9 @@ fn chip_evaluate_route_transition(
     )
     .map_err(str::to_string)?;
     Ok(NetworkRouteDecision {
-        next_state: row.next_state,
+        next_state: row.to,
         ice_transport_relay_only: row.ice_transport_relay_only,
-        rule_id: row.rule_id,
+        rule_id: row.guard,
     })
 }
 

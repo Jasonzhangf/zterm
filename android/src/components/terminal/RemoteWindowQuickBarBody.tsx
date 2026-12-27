@@ -97,7 +97,7 @@ const MAC_TILE_BTN_STYLE = {
 
 const MAC_CATEGORY_LABEL_STYLE = {
   fontSize: 11,
-  fontWeight: 700,
+  fontWeight: 600,
   color: 'var(--zterm-panel-muted)',
   letterSpacing: '0.03em',
 } as const;
@@ -120,7 +120,7 @@ const REMOTE_WINDOW_BUTTON_STYLE = {
   padding: '0 var(--rw-key-inset, 13px)',
   minHeight: 0,
   fontSize: 'var(--rw-key-font, 14px)',
-  fontWeight: 700,
+  fontWeight: 600,
   whiteSpace: 'nowrap' as const,
   flexShrink: 0,
   touchAction: 'manipulation' as const,
@@ -313,7 +313,7 @@ return undefined;
         {!preferTextLabel && symbolSpec?.iconName ? (
           <>
             <RemoteWindowIcon name={symbolSpec.iconName} size={symbolSpec.shortLabel ? 15 : 16} />
-            {symbolSpec.shortLabel ? <span style={{ fontSize: 11, fontWeight: 700, lineHeight: 1 }}>{symbolSpec.shortLabel}</span> : null}
+            {symbolSpec.shortLabel ? <span style={{ fontSize: 11, fontWeight: 600, lineHeight: 1 }}>{symbolSpec.shortLabel}</span> : null}
           </>
         ) : (preferTextLabel ? textLabel : displayLabel)}
       </AmbientButton>
@@ -336,7 +336,7 @@ return (
           gridTemplateRows: 'repeat(2, var(--rw-key-height, 36px))',
           gap: 5,
           padding: 4,
-          borderRadius: 12,
+          borderRadius: 8,
           border: 'none',
           background: 'color-mix(in srgb, var(--zterm-panel-text) 4%, transparent)',
           boxSizing: 'border-box',
@@ -475,7 +475,7 @@ return (collapsed) ? ((
       ref={(node) => {
                 if ((node)) onMeasuredHeightChange?.(node.getBoundingClientRect().height);
       }}
-      style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 5, minWidth: 0, padding: '7px 8px', border: '1px solid var(--zterm-panel-border)', borderRadius: 16, background: 'var(--zterm-panel-bg)', color: 'var(--zterm-panel-text)', boxSizing: 'border-box' }}
+      style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 5, minWidth: 0, padding: '7px 8px', border: '1px solid var(--zterm-panel-border)', borderRadius: 10, background: 'var(--zterm-panel-bg)', color: 'var(--zterm-panel-text)', boxSizing: 'border-box' }}
     >
       {clipboardNotice && <span role="status" style={{ fontSize: 12 }}>{clipboardNotice}</span>}
       {!shortcutsOnly && (uploadPreviews.length > 0 || transferStatus) ? (
@@ -492,11 +492,10 @@ return (collapsed) ? ((
             flexDirection: 'column',
             gap: 4,
             padding: '6px 8px',
-            borderRadius: 12,
+            borderRadius: 8,
             border: '1px solid var(--zterm-panel-border)',
             background: 'var(--zterm-panel-bg)',
             color: 'var(--zterm-panel-text)',
-            boxShadow: 'var(--zterm-settings-shadow)',
           }}
         >
           {uploadPreviews.length > 0 ? (
@@ -532,10 +531,10 @@ return (collapsed) ? ((
                     />
                   ) : null}
                   <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2 }}>
-                    <span style={{ fontSize: 11, fontWeight: 700, maxWidth: 92, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <span style={{ fontSize: 11, fontWeight: 600, maxWidth: 92, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {item.status === 'uploading' ? '传图中…' : item.status === 'done' ? '✓ 已粘贴' : '失败'}
                     </span>
-                    <span style={{ fontSize: 10, maxWidth: 92, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <span style={{ fontSize: 11, maxWidth: 92, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {item.error || item.name}
                     </span>
                   </div>
@@ -741,11 +740,11 @@ return (collapsed) ? ((
           <AmbientInput ref={draftInputRef} aria-label="发送到串流窗口" value={draft} onFocus={() => setInputFocused(true)} onBlur={() => setInputFocused(false)} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => {           if ((event.key === 'Enter')) {
             event.preventDefault();
             submitDraft();
-          } }} placeholder="输入并发送到远程窗口" style={{ flex: 1, minWidth: 0, height: 44, padding: '0 11px', border: '1px solid var(--zterm-settings-border)', borderRadius: 14, background: 'var(--zterm-settings-field)', color: 'var(--zterm-panel-text)', outline: 'none', boxSizing: 'border-box' }} />
+          } }} placeholder="输入并发送到远程窗口" style={{ flex: 1, minWidth: 0, height: 44, padding: '0 11px', border: '1px solid var(--zterm-settings-border)', borderRadius: 8, background: 'var(--zterm-settings-field)', color: 'var(--zterm-panel-text)', outline: 'none', boxSizing: 'border-box' }} />
           <AmbientButton variant="quickbar" className="stream-send" type="button" aria-label="发送文本" onPointerDown={(event) => event.preventDefault()} onClick={submitDraft} style={REMOTE_WINDOW_BUTTON_STYLE}>发送</AmbientButton>
         </div>
       ) : null}
-      <span style={{ fontSize: 10, opacity: 0.45, textAlign: 'right', display: 'none' }}>inset {Math.round(keyboardInsetPx)}px</span>
+      <span style={{ fontSize: 11, opacity: 0.45, textAlign: 'right', display: 'none' }}>inset {Math.round(keyboardInsetPx)}px</span>
     </div>
   ));
 }

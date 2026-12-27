@@ -7,6 +7,21 @@ import {
   streamFileDownloadOverHttp,
   streamFileUploadOverHttp,
 } from './file-transfer-http-stream';
+import {
+  HTTP_DOWNLOAD_COMPLETION_RULES,
+  HTTP_DOWNLOAD_RESPONSE_RULES,
+  HTTP_DOWNLOAD_STREAM_ERROR_RULES,
+  HTTP_ORIGIN_FORMAT_RULES,
+  HTTP_UPLOAD_ERROR_RULES,
+  HTTP_UPLOAD_RESPONSE_RULES,
+  computeHttpTransferRetryDelayMs,
+  decideHttpDownloadCompletion,
+  decideHttpDownloadResponse,
+  decideHttpDownloadStreamError,
+  decideHttpOriginFormat,
+  decideHttpUploadError,
+  decideHttpUploadResponse,
+} from './file-transfer-http-stream-policy';
 
 describe('file transfer HTTP binary stream', () => {
   it('formats direct daemon origins without duplicating brackets', () => {
@@ -186,5 +201,66 @@ describe('file transfer HTTP binary stream', () => {
 
   it('uses the configured default raw chunk size', () => {
     expect(FILE_TRANSFER_HTTP_CHUNK_BYTES).toBe(512 * 1024);
+  });
+
+  it('evaluates HTTP transfer policy tables and reacts to swapped rules', () => {
+    expect(computeHttpTransferRetryDelayMs(1)).toBe(250);
+    expect(computeHttpTransferRetryDelayMs(10)).toBe(1500);
+
+    const originFacts = { hasHost: true, validPort: true, isHttpScheme: false, needsBrackets: true };
+    expect(decideHttpOriginFormat(originFacts)).toBe('bracket-ipv6');
+    const swappedOrigin = HTTP_ORIGIN_FORMAT_RULES.map((row) => (
+      row.needsBrackets === true ? { ...row, action: 'invalid' as const } : row
+    ));
+    expect(decideHttpOriginFormat(originFacts, swappedOrigin)).toBe('invalid');
+
+    const uploadRespFacts = {
+      responseOk: false,
+      status: 409,
+      canRetry: true,
+      uploadIdMatches: false,
+      isFinal: false,
+      finalizeValid: false,
+    };
+    expect(decideHttpUploadResponse(uploadRespFacts)).toBe('retry-from-persisted');
+    const swappedUploadResp = HTTP_UPLOAD_RESPONSE_RULES.map((row) => (
+      row.status === 409 ? { ...row, action: 'throw-http' as const } : row
+    ));
+    expect(decideHttpUploadResponse(uploadRespFacts, swappedUploadResp)).toBe('throw-http');
+
+    expect(decideHttpUploadError({ aborted: false, canRetry: true })).toBe('retry');
+    const swappedUploadErr = HTTP_UPLOAD_ERROR_RULES.map((row) => ({ ...row, action: 'rethrow' as const }));
+    expect(decideHttpUploadError({ aborted: false, canRetry: true }, swappedUploadErr)).toBe('rethrow');
+
+    const dlRespFacts = {
+      responseOk: true,
+      offsetPositive: true,
+      status: 200,
+      hasTotalBytes: false,
+      hasContentLength: true,
+    };
+    expect(decideHttpDownloadResponse(dlRespFacts)).toBe('throw-range-ignored');
+    const swappedDlResp = HTTP_DOWNLOAD_RESPONSE_RULES.map((row) => (
+      row.offsetPositive === true && row.status === 200 ? { ...row, action: 'proceed' as const } : row
+    ));
+    expect(decideHttpDownloadResponse(dlRespFacts, swappedDlResp)).toBe('proceed');
+
+    expect(decideHttpDownloadStreamError({ aborted: false, supportsRangeResume: true, canRetry: true })).toBe('retry');
+    const swappedDlErr = HTTP_DOWNLOAD_STREAM_ERROR_RULES.map((row) => ({ ...row, action: 'rethrow' as const }));
+    expect(decideHttpDownloadStreamError({ aborted: false, supportsRangeResume: true, canRetry: true }, swappedDlErr)).toBe('rethrow');
+
+    const dlDoneFacts = {
+      streamFailed: false,
+      hasTotalBytes: true,
+      offsetLessThanTotal: true,
+      offsetEqualsTotal: false,
+      supportsRangeResume: true,
+      canRetry: true,
+    };
+    expect(decideHttpDownloadCompletion(dlDoneFacts)).toBe('retry');
+    const swappedDlDone = HTTP_DOWNLOAD_COMPLETION_RULES.map((row) => (
+      row.offsetLessThanTotal === true ? { ...row, action: 'throw-mismatch' as const } : row
+    ));
+    expect(decideHttpDownloadCompletion(dlDoneFacts, swappedDlDone)).toBe('throw-mismatch');
   });
 });

@@ -1,6 +1,36 @@
 pub use crate::windows_key_injection_policy::*;
+pub use crate::windows_key_planner::*;
 
 use pipeline_runtime::operators::lut;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowsModifierGroup {
+    Ctrl,
+    Alt,
+    Meta,
+    Shift,
+}
+
+pub const WINDOWS_MODIFIER_VK_GROUPS: &[(u16, WindowsModifierGroup)] = &[
+    (0xA2, WindowsModifierGroup::Ctrl),
+    (0xA3, WindowsModifierGroup::Ctrl),
+    (0xA4, WindowsModifierGroup::Alt),
+    (0xA5, WindowsModifierGroup::Alt),
+    (0x5B, WindowsModifierGroup::Meta),
+    (0x5C, WindowsModifierGroup::Meta),
+    (0xA0, WindowsModifierGroup::Shift),
+    (0xA1, WindowsModifierGroup::Shift),
+];
+
+pub fn windows_modifier_group_for_vk(vk: u16) -> Option<WindowsModifierGroup> {
+    lut::lookup_value(WINDOWS_MODIFIER_VK_GROUPS, &vk)
+        .ok()
+        .flatten()
+}
+
+pub fn is_windows_modifier_vk(vk: u16) -> bool {
+    windows_modifier_group_for_vk(vk).is_some()
+}
 
 // @table:decisions object=WindowsScancode module=zterm_input
 
@@ -245,6 +275,7 @@ mod tests {
         assert_eq!(
             decide_windows_key_injection(WindowsKeyInjectionFacts {
                 hardware_keycode: true,
+                is_modifier_key: false,
                 has_modifier: false,
                 has_text: true,
                 has_scancode: true,
@@ -254,6 +285,17 @@ mod tests {
         assert_eq!(
             decide_windows_key_injection(WindowsKeyInjectionFacts {
                 hardware_keycode: false,
+                is_modifier_key: true,
+                has_modifier: true,
+                has_text: false,
+                has_scancode: true,
+            }),
+            WindowsKeyInjectionMode::ModifierKey
+        );
+        assert_eq!(
+            decide_windows_key_injection(WindowsKeyInjectionFacts {
+                hardware_keycode: false,
+                is_modifier_key: false,
                 has_modifier: false,
                 has_text: true,
                 has_scancode: true,
@@ -263,6 +305,7 @@ mod tests {
         assert_eq!(
             decide_windows_key_injection(WindowsKeyInjectionFacts {
                 hardware_keycode: false,
+                is_modifier_key: false,
                 has_modifier: true,
                 has_text: false,
                 has_scancode: true,
@@ -272,6 +315,7 @@ mod tests {
         assert_eq!(
             decide_windows_key_injection(WindowsKeyInjectionFacts {
                 hardware_keycode: false,
+                is_modifier_key: false,
                 has_modifier: false,
                 has_text: false,
                 has_scancode: true,

@@ -210,20 +210,20 @@ impl ScenarioConflictOp {
 
 #[derive(Debug, Clone, Copy)]
 pub struct ScenarioTransitionRule {
-    pub from_state: Option<ScenarioFsmState>,
-    pub event: ScenarioFsmEvent,
+    pub from: Option<ScenarioFsmState>,
+    pub op: ScenarioFsmEvent,
     pub path_class: Option<NetworkPathClass>,
     pub shared_with_lan: Option<bool>,
     pub explicit_lan_primary: Option<bool>,
     pub is_atlas: Option<bool>,
-    pub next_state: ScenarioFsmState,
+    pub to: ScenarioFsmState,
     pub conflict_op: ScenarioConflictOp,
-    pub rule_id: &'static str,
+    pub guard: &'static str,
 }
 
 impl ScenarioTransitionRule {
-    pub const fn new(from_state: Option<ScenarioFsmState>, event: ScenarioFsmEvent, path_class: Option<NetworkPathClass>, shared_with_lan: Option<bool>, explicit_lan_primary: Option<bool>, is_atlas: Option<bool>, next_state: ScenarioFsmState, conflict_op: ScenarioConflictOp, rule_id: &'static str) -> Self {
-        Self { from_state, event, path_class, shared_with_lan, explicit_lan_primary, is_atlas, next_state, conflict_op, rule_id }
+    pub const fn new(from: Option<ScenarioFsmState>, op: ScenarioFsmEvent, path_class: Option<NetworkPathClass>, shared_with_lan: Option<bool>, explicit_lan_primary: Option<bool>, is_atlas: Option<bool>, to: ScenarioFsmState, conflict_op: ScenarioConflictOp, guard: &'static str) -> Self {
+        Self { from, op, path_class, shared_with_lan, explicit_lan_primary, is_atlas, to, conflict_op, guard }
     }
 }
 
@@ -326,8 +326,8 @@ fn chip_transition_scenario_fsm(
         cold.transitions,
         table_engine::Mode::Ordered,
         |r| {
-            r.from_state.is_none_or(|s| s == hot.from_state)
-                && r.event == hot.event
+            r.from.is_none_or(|s| s == hot.from_state)
+                && r.op == hot.event
                 && r.path_class.is_none_or(|p| p == classified.class)
                 && r.shared_with_lan.is_none_or(|v| v == hot.shared_with_other_tier)
                 && r.explicit_lan_primary
@@ -342,10 +342,10 @@ fn chip_transition_scenario_fsm(
         .ok_or_else(|| "SCENARIO_FSM_NO_MATCH".to_string())?;
     Ok(ScenarioTransitioned {
         prev_state: hot.from_state,
-        next_state: row.next_state,
+        next_state: row.to,
         path_class: classified.class,
         conflict_op: row.conflict_op,
-        rule_id: row.rule_id,
+        rule_id: row.guard,
     })
 }
 

@@ -34,7 +34,7 @@ export function TerminalThemeSection({
             minWidth: 0,
             fontSize: '13px',
             color: 'var(--zterm-settings-muted)',
-            fontWeight: 700,
+            fontWeight: 600,
             overflowWrap: 'anywhere',
           }}
         >
@@ -69,7 +69,7 @@ export function TerminalThemeSection({
                   boxSizing: 'border-box',
                   display: 'block',
                   padding: '10px 12px',
-                  borderRadius: '14px',
+                  borderRadius: '8px',
                   border: active
                     ? '2px solid var(--zterm-settings-accent)'
                     : '1px solid var(--zterm-settings-border)',
@@ -77,7 +77,6 @@ export function TerminalThemeSection({
                     ? 'color-mix(in srgb, var(--zterm-settings-accent) 10%, var(--zterm-settings-surface))'
                     : 'var(--zterm-settings-surface)',
                   color: 'var(--zterm-settings-text)',
-                  textShadow: 'none',
                   textAlign: 'left',
                   whiteSpace: 'normal',
                   overflowWrap: 'anywhere',
@@ -93,9 +92,9 @@ export function TerminalThemeSection({
                     gap: '4px 8px',
                   }}
                 >
-                  <span style={{ minWidth: 0, fontSize: '14px', fontWeight: 800 }}>{terminalThemeLabel(theme)}</span>
+                  <span style={{ minWidth: 0, fontSize: '14px', fontWeight: 600 }}>{terminalThemeLabel(theme)}</span>
                   {active ? (
-                    <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--zterm-settings-accent)' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--zterm-settings-accent)' }}>
                       已选中
                     </span>
                   ) : null}

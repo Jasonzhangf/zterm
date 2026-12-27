@@ -21,6 +21,16 @@ const IS_LITTLE_ENDIAN = new Uint8Array(new Uint16Array([0x0102]).buffer)[0] ===
  * `[0x5A,0x56,0x4D,0x31][sampleRate:u32 LE][i16 LE...]`.
  * Zero `btoa` or intermediate string allocations.
  */
+function writePcm16BigEndianToLittleEndian(
+  frame: Uint8Array,
+  pcm16: Int16Array,
+  pcmByteLen: number,
+): Uint8Array {
+  const pcmView = new DataView(frame.buffer, frame.byteOffset + REMOTE_AUDIO_HEADER_BYTES, pcmByteLen);
+  pcm16.forEach((sample, i) => pcmView.setInt16(i * 2, sample, true));
+  return frame;
+}
+
 export function encodeVirtualMicBinaryFrame(
   pcm16: Int16Array | Uint8Array,
   sampleRate: number,
@@ -30,27 +40,15 @@ export function encodeVirtualMicBinaryFrame(
   const frame = new Uint8Array(REMOTE_AUDIO_HEADER_BYTES + pcmByteLen);
   frame.set(VIRTUAL_MIC_BINARY_MAGIC, 0);
   new DataView(frame.buffer, frame.byteOffset, REMOTE_AUDIO_HEADER_BYTES).setUint32(4, rate, true);
+  const copyDirect = (bytes: Uint8Array): Uint8Array => {
+    frame.set(bytes, REMOTE_AUDIO_HEADER_BYTES);
+    return frame;
+  };
   return pcm16 instanceof Uint8Array
-    ? (() => {
-      frame.set(
-        pcmByteLen === pcm16.byteLength ? pcm16 : pcm16.subarray(0, pcmByteLen),
-        REMOTE_AUDIO_HEADER_BYTES,
-      );
-      return frame;
-    })()
+    ? copyDirect(pcmByteLen === pcm16.byteLength ? pcm16 : pcm16.subarray(0, pcmByteLen))
     : IS_LITTLE_ENDIAN
-      ? (() => {
-        frame.set(
-          new Uint8Array(pcm16.buffer, pcm16.byteOffset, pcmByteLen),
-          REMOTE_AUDIO_HEADER_BYTES,
-        );
-        return frame;
-      })()
-      : (() => {
-        const pcmView = new DataView(frame.buffer, frame.byteOffset + REMOTE_AUDIO_HEADER_BYTES, pcmByteLen);
-        for (let i = 0; i < pcm16.length; i += 1) pcmView.setInt16(i * 2, pcm16[i]!, true);
-        return frame;
-      })();
+      ? copyDirect(new Uint8Array(pcm16.buffer, pcm16.byteOffset, pcmByteLen))
+      : writePcm16BigEndianToLittleEndian(frame, pcm16, pcmByteLen);
 }
 
 export const remoteAutoAudioSignalChannel = createTypedSignalChannel<boolean>();
@@ -195,6 +193,12 @@ export interface RemoteAudioRtpSummary {
   readonly concealedRatio: number | null;
 }
 
+function formatAudioLossSegment(audio: RemoteAudioRtpSummary): string {
+  const totalPkts = audio.packetsReceived + Math.max(0, audio.packetsLost);
+  const lossPct = totalPkts > 0 ? (Math.max(0, audio.packetsLost) / totalPkts) * 100 : 0;
+  return totalPkts > 0 ? '丢包 ' + lossPct.toFixed(lossPct < 1 ? 1 : 0) + '%' : '';
+}
+
 export const formatRemoteAudioStatsSummary = (
   audio: RemoteAudioRtpSummary | null | undefined,
 ): string => (
@@ -203,15 +207,11 @@ export const formatRemoteAudioStatsSummary = (
     : [
       (audio.codec || 'opus').replace(/^audio\//i, ''),
       audio.bitrateKbps !== null && Number.isFinite(audio.bitrateKbps) && audio.bitrateKbps > 0
-        ? `${Math.round(audio.bitrateKbps)} kbps`
+        ? String(Math.round(audio.bitrateKbps)) + ' kbps'
         : '',
       audio.jitterBufferDelayMs !== null && Number.isFinite(audio.jitterBufferDelayMs)
-        ? `NetEq ${Math.round(audio.jitterBufferDelayMs)} ms`
+        ? 'NetEq ' + String(Math.round(audio.jitterBufferDelayMs)) + ' ms'
         : '',
-      (() => {
-        const totalPkts = audio.packetsReceived + Math.max(0, audio.packetsLost);
-        const lossPct = totalPkts > 0 ? (Math.max(0, audio.packetsLost) / totalPkts) * 100 : 0;
-        return totalPkts > 0 ? `丢包 ${lossPct.toFixed(lossPct < 1 ? 1 : 0)}%` : '';
-      })(),
+      formatAudioLossSegment(audio),
     ].filter(Boolean).join(' · ')
 );

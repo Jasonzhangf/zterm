@@ -132,16 +132,15 @@ return (
             flexDirection: 'column',
             gap: 8,
             padding: 10,
-            borderRadius: 14,
+            borderRadius: 8,
             background: 'var(--zterm-panel-bg)',
             color: 'var(--zterm-panel-text)',
             border: '1px solid var(--zterm-panel-border)',
-            boxShadow: 'var(--zterm-settings-shadow)',
             boxSizing: 'border-box',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <span style={{ fontSize: 12, fontWeight: 700 }}>{mode.panelTitle}</span>
+            <span style={{ fontSize: 12, fontWeight: 600 }}>{mode.panelTitle}</span>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               {onRefreshTargets ? (
                 <button
@@ -226,7 +225,7 @@ return (
                       }}
                     >
                       <span style={{ minWidth: 0, display: 'grid', gap: 2 }}>
-                        <span style={{ fontSize: 13, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <span style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {appName}
                         </span>
                         <span style={{ fontSize: 11, color: 'var(--zterm-panel-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -241,7 +240,7 @@ return (
                           background: 'var(--zterm-settings-accent)',
                           color: 'var(--zterm-settings-accent-text, #fff)',
                           fontSize: 11,
-                          fontWeight: 700,
+                          fontWeight: 600,
                         }}
                       >
                         {mode.itemActionLabel}
@@ -299,9 +298,8 @@ return (
           border: '1px solid var(--zterm-panel-border)',
           background: 'var(--zterm-panel-bg)',
           color: 'var(--zterm-panel-text)',
-          boxShadow: 'var(--zterm-settings-shadow)',
           fontSize: 12,
-          fontWeight: 700,
+          fontWeight: 600,
           cursor: 'pointer',
         }}
       >

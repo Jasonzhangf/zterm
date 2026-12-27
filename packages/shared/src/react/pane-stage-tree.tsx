@@ -14,6 +14,14 @@ import { projectProportionalPreviewRail } from './preview-rail-layout';
 
 export type ScrollableTileClipMode = 'reorder' | 'offscreen' | 'partial' | 'visible';
 
+const RAIL_OWN_EDGE_BY_QUAD: Readonly<Record<'bottom' | 'top' | 'left' | 'right', 'top' | 'bottom' | 'right' | 'left'>> = Object.freeze({
+  bottom: 'top',
+  top: 'bottom',
+  left: 'right',
+  right: 'left',
+});
+const PREVIEW_RAIL_DRAG_CUSHION_PX = 24;
+
 
 type Size = { width: number; height: number };
 type Rect = Size & { left: number; top: number };
@@ -208,7 +216,7 @@ if ((delta === undefined)) return;
       onDoubleClick={event => { event.preventDefault(); event.stopPropagation(); if ((!drag.current)) { onChange?.(split.id, .5); } }}
     >
       <span aria-hidden="true" style={lineStyle} />
-      {dragging ? <output style={{ position: 'absolute', pointerEvents: 'none', padding: 4, borderRadius: 4, color: 'var(--zterm-text, #fff)', background: 'var(--zterm-surface, #18202c)' }}>{Math.round(split.shownRatio * 100)}%</output> : null}
+      {dragging ? <output style={{ position: 'absolute', pointerEvents: 'none', padding: 4, borderRadius: 4, color: 'var(--shell-panelText, var(--zterm-text, #fff))', background: 'var(--shell-panelSurface, var(--zterm-surface, #18202c))' }}>{Math.round(split.shownRatio * 100)}%</output> : null}
     </div>
   );
 }
@@ -233,15 +241,15 @@ function projectQuad<TTabId extends string>(
   panes: Map<string, Rect>,
   showAddButton: boolean,
 ): QuadPreviewRailLayout<TTabId> {
+  const rawMainIndex = slots.findIndex((slot) => slot.isActive);
+  const mainIndex = rawMainIndex >= 0 ? rawMainIndex : 0;
   const projected = projectProportionalPreviewRail({
     mode,
-    slots: slots.map((slot) => ({ id: slot.id, isActive: slot.isActive, sourceAspect: slot.sourceAspect })),
+    slots: slots.map((slot, index) => ({ id: slot.id, isActive: index === mainIndex, sourceAspect: slot.sourceAspect })),
     stageWidth: size.width,
     stageHeight: size.height,
     showAddButton,
   });
-  const rawMainIndex = slots.findIndex((slot) => slot.isActive);
-  const mainIndex = rawMainIndex >= 0 ? rawMainIndex : 0;
   const main = slots[mainIndex]!;
   panes.set(main.id, projected.mainRect);
   const railSlots = [...slots];
@@ -344,7 +352,7 @@ export function PaneTreeStage<TTabId extends string>({
     return () => observer.disconnect();
   }, []);
   const visibleSlots = slots.filter((slot) => !slot.detachedToFloating);
-  const quadLayout = rawQuadLayout && visibleSlots.length >= 2 ? rawQuadLayout : undefined;
+  const quadLayout = rawQuadLayout && visibleSlots.length >= 2 && visibleSlots.length <= 16 ? rawQuadLayout : undefined;
   const isHorizontalRail = quadLayout === 'bottom' || quadLayout === 'top';
   const isDesktop = profile.platform === 'desktop';
   const seam = resolveTreeSeamPolicy(isDesktop);
@@ -422,22 +430,40 @@ if ((sig !== lastVisibleSignatureRef.current)) {
   };
 
   useEffect(() => {
+    const isInsidePreviewRailBand = (clientX: number, clientY: number): boolean => {
+      const stageEl = container.current;
+      const { previewRail: railInfo } = latestCallbacksRef.current;
+      if (!stageEl || !railInfo) return false;
+      const rect = stageEl.getBoundingClientRect();
+      const lx = clientX - rect.left;
+      const ly = clientY - rect.top;
+      const r = railInfo.railRect;
+      return (
+        lx >= r.left - PREVIEW_RAIL_DRAG_CUSHION_PX
+        && lx <= r.left + r.width + PREVIEW_RAIL_DRAG_CUSHION_PX
+        && ly >= r.top - PREVIEW_RAIL_DRAG_CUSHION_PX
+        && ly <= r.top + r.height + PREVIEW_RAIL_DRAG_CUSHION_PX
+      );
+    };
+
     const resolveDockEdge = (
       clientX: number,
       clientY: number,
     ): 'top' | 'bottom' | 'left' | 'right' | null => {
       const stageEl = container.current;
-      if (!stageEl) return null;
+      const { quadLayout: qMode } = latestCallbacksRef.current;
+      if (!stageEl || !qMode || isInsidePreviewRailBand(clientX, clientY)) return null;
       const rect = stageEl.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return null;
       const relX = (clientX - rect.left) / rect.width;
       const relY = (clientY - rect.top) / rect.height;
       const edgeFrac = 0.18;
-      if (relY >= 0 && relY <= edgeFrac) return 'top';
-      if (relY >= 1 - edgeFrac && relY <= 1) return 'bottom';
-      if (relX >= 0 && relX <= edgeFrac) return 'left';
-      if (relX >= 1 - edgeFrac && relX <= 1) return 'right';
-      return null;
+      let edge: 'top' | 'bottom' | 'left' | 'right' | null = null;
+      if (relY >= 0 && relY <= edgeFrac) edge = 'top';
+      else if (relY >= 1 - edgeFrac && relY <= 1) edge = 'bottom';
+      else if (relX >= 0 && relX <= edgeFrac) edge = 'left';
+      else if (relX >= 1 - edgeFrac && relX <= 1) edge = 'right';
+      return edge && edge === RAIL_OWN_EDGE_BY_QUAD[qMode] ? null : edge;
     };
 
     const isInsideMainPane = (clientX: number, clientY: number): boolean => {
@@ -518,8 +544,9 @@ if ((!g || g.pointerId !== event.pointerId || !qMode || !railInfo)) return;
         fromIndex: g.fromIndex,
       })
     : g.fromIndex;
-  const dockEdge = edgeCb ? resolveDockEdge(event.clientX, event.clientY) : null;
-  const dropMain = !dockEdge && Boolean(activateCb)
+  const inRailBand = isInsidePreviewRailBand(event.clientX, event.clientY);
+  const dockEdge = (!inRailBand && edgeCb) ? resolveDockEdge(event.clientX, event.clientY) : null;
+  const dropMain = !inRailBand && !dockEdge && Boolean(activateCb)
     && g.fromId !== railInfo.activeSlot.slot.id
     && isInsideMainPane(event.clientX, event.clientY);
   g.targetIndex = targetIndex;
@@ -752,14 +779,14 @@ if ((reorderState?.fromId === slotId)) {
   return {
     transform: `${translate} scale(1.04)`,
     zIndex: 30,
-    boxShadow: '0 0 0 2px var(--zterm-settings-accent, #3b82f6)',
+    outline: '2px solid var(--design-focus, #7fa8cc)',
     opacity: 0.92,
     touchAction,
   };
 }
 if ((reorderState && previewRail && !reorderState.dropMain && !reorderState.dockEdge && reorderState.targetIndex !== reorderState.fromIndex
       && previewRail.railSlots[reorderState.targetIndex]?.id === slotId)) return ({
-        boxShadow: '0 0 0 2px var(--zterm-settings-accent, #3b82f6)',
+        outline: '2px solid var(--design-focus, #7fa8cc)',
         opacity: 0.85,
         touchAction,
       });
@@ -904,14 +931,14 @@ if ((!inPreview)) return;
           const activeSlotStyle: CSSProperties = {
             position: 'absolute',
             ...laidOut.pos,
-            ...previewTransformStyle(activeRailSlot.id, previewRail.scrollable, true),
             ...laidOut.clipStyle,
             zIndex: laidOut.clipStyle.zIndex ?? 4,
+            ...previewTransformStyle(activeRailSlot.id, previewRail.scrollable, true),
             boxSizing: 'border-box',
             borderRadius: profile.stage.paneRadius,
-            background: '#05070b',
+            background: 'var(--shell-panelBg, var(--zterm-panel-bg, #05070b))',
             overflow: 'hidden',
-            color: 'var(--zterm-panel-text, #e2e8f0)',
+            color: 'var(--shell-panelText, var(--zterm-panel-text, #e2e8f0))',
             userSelect: 'none',
           };
           return (
@@ -941,7 +968,8 @@ if ((!inPreview)) return;
                   position: 'absolute',
                   inset: 0,
                   borderRadius: profile.stage.paneRadius,
-                  boxShadow: 'inset 0 0 0 2px var(--zterm-settings-accent, #3b82f6)',
+                  border: '2px solid var(--design-focus, #7fa8cc)',
+                  boxSizing: 'border-box',
                   pointerEvents: 'none',
                   zIndex: 2,
                 }}
@@ -956,7 +984,7 @@ if ((!inPreview)) return;
                   bottom: 3,
                   padding: '1px 4px',
                   borderRadius: 4,
-                  fontSize: 10,
+                  fontSize: 11,
                   fontWeight: 600,
                   lineHeight: 1.2,
                   whiteSpace: 'nowrap',
@@ -965,9 +993,9 @@ if ((!inPreview)) return;
                   textAlign: 'left',
                   pointerEvents: 'none',
                   zIndex: 3,
-                  background: 'color-mix(in srgb, var(--zterm-panel-bg, #0f172a) 82%, transparent)',
-                  color: 'var(--zterm-panel-text, #e2e8f0)',
-                  border: '1px solid color-mix(in srgb, var(--zterm-settings-accent, #3b82f6) 65%, transparent)',
+                  background: 'color-mix(in srgb, var(--shell-panelBg, var(--zterm-panel-bg, #0f172a)) 82%, transparent)',
+                  color: 'var(--shell-panelText, var(--zterm-panel-text, #e2e8f0))',
+                  border: '1px solid color-mix(in srgb, var(--design-text, #e2e8f0) 45%, transparent)',
                 }}
               >
                 {activeRailSlot.title}
@@ -989,14 +1017,13 @@ if ((!inPreview)) return;
                     return {
                       position: 'absolute',
                       ...pos,
-                      ...previewTransformStyle(slot.id, previewRail?.scrollable ?? false, true),
                       ...clipStyle,
+                      ...previewTransformStyle(slot.id, previewRail?.scrollable ?? false, true),
                     };
                   })()
                 : {
                     position: 'absolute',
                     ...panes.get(slot.id)!,
-                    ...previewTransformStyle(slot.id, false),
                   };
           return (
             <Fragment key={slot.mountKey ?? slot.id}>
@@ -1042,8 +1069,8 @@ if ((!inPreview)) return;
                 zIndex: clipStyle.visibility === 'hidden' ? (clipStyle.zIndex ?? 3) : 8,
                 borderRadius: profile.stage.paneRadius,
                 border: '1px dashed color-mix(in srgb, var(--zterm-panel-border, rgba(148,163,184,0.45)) 85%, transparent)',
-                background: 'color-mix(in srgb, var(--zterm-panel-surface, #1e2430) 72%, transparent)',
-                color: 'var(--zterm-panel-text, #e2e8f0)',
+                background: 'color-mix(in srgb, var(--shell-panelSurface, var(--zterm-panel-surface, #1e2430)) 72%, transparent)',
+                color: 'var(--shell-panelText, var(--zterm-panel-text, #e2e8f0))',
                 fontSize: isHorizontalRail ? 18 : 13,
                 fontWeight: 600,
                 display: 'flex',
@@ -1068,8 +1095,8 @@ if ((!inPreview)) return;
               width: panes.get(previewRail.activeSlot.slot.id)!.width,
               height: panes.get(previewRail.activeSlot.slot.id)!.height,
               borderRadius: profile.stage.paneRadius,
-              border: '2px dashed var(--zterm-settings-accent, #3b82f6)',
-              background: 'color-mix(in srgb, var(--zterm-settings-accent, #3b82f6) 14%, transparent)',
+              border: '2px dashed color-mix(in srgb, var(--design-text, #e2e8f0) 50%, transparent)',
+              background: 'color-mix(in srgb, var(--design-text, #e2e8f0) 10%, transparent)',
               pointerEvents: 'none',
               zIndex: 25,
               boxSizing: 'border-box',
@@ -1090,8 +1117,8 @@ if ((!inPreview)) return;
                     ? { left: 0, top: 0, bottom: 0, width: '18%' }
                     : { right: 0, top: 0, bottom: 0, width: '18%' }),
               borderRadius: profile.stage.paneRadius,
-              border: '2px solid var(--zterm-settings-accent, #3b82f6)',
-              background: 'color-mix(in srgb, var(--zterm-settings-accent, #3b82f6) 24%, transparent)',
+              border: '2px solid color-mix(in srgb, var(--design-text, #e2e8f0) 50%, transparent)',
+              background: 'color-mix(in srgb, var(--design-text, #e2e8f0) 14%, transparent)',
               pointerEvents: 'none',
               zIndex: 26,
               boxSizing: 'border-box',

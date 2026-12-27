@@ -53,7 +53,6 @@ return (
         justifyContent: 'center',
         padding: '18px',
         backgroundColor: 'var(--zterm-sheet-overlay)',
-        backdropFilter: 'blur(6px)',
       }}
       onPointerDown={(event) => {
         event.stopPropagation();
@@ -67,16 +66,15 @@ return (
         aria-label={title}
         style={{
           width: 'min(100%, 360px)',
-          borderRadius: '16px',
+          borderRadius: '10px',
           padding: '18px',
           boxSizing: 'border-box',
           background: 'var(--zterm-panel-bg, #101622)',
           color: 'var(--zterm-panel-text, #f5f7fb)',
           border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.14))',
-          boxShadow: 'var(--zterm-settings-shadow)',
         }}
       >
-        <div style={{ fontSize: '16px', fontWeight: 800 }}>{title}</div>
+        <div style={{ fontSize: '16px', fontWeight: 600 }}>{title}</div>
         <AmbientInput
           ref={inputRef}
           aria-label={inputLabel}
@@ -101,7 +99,7 @@ return (
             marginTop: '14px',
             boxSizing: 'border-box',
             padding: '0 12px',
-            borderRadius: '12px',
+            borderRadius: '8px',
             border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.18))',
             background: 'var(--zterm-settings-field)',
             color: 'var(--zterm-panel-text, #f5f7fb)',
@@ -132,11 +130,11 @@ return (
               minHeight: '40px',
               padding: '0 16px',
               border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.16))',
-              borderRadius: '12px',
+              borderRadius: '8px',
               background: 'transparent',
               color: 'var(--zterm-panel-muted, #aab4c8)',
               fontSize: '14px',
-              fontWeight: 800,
+              fontWeight: 600,
             }}
           >
             取消
@@ -150,11 +148,11 @@ return (
               minHeight: '40px',
               padding: '0 18px',
               border: '1px solid var(--zterm-settings-accent-border)',
-              borderRadius: '12px',
+              borderRadius: '8px',
               background: 'var(--zterm-skeu-material)',
               color: 'var(--zterm-settings-accent)',
               fontSize: '14px',
-              fontWeight: 900,
+              fontWeight: 600,
               opacity: value.trim() ? 1 : 0.45,
             }}
           >

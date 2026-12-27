@@ -944,52 +944,83 @@ pub fn resize_app_window(pid: i32, width: f64, height: f64) -> bool {
 
 fn run_input_loop(rx: mpsc::Receiver<InputCommand>) {
     let mut gamepad = crate::windows_gamepad::VigemGamepadManager::new();
-    let mut held_hardware_keys: std::collections::HashSet<(u16, u16, bool)> = std::collections::HashSet::new();
+    let mut key_state = crate::windows_keyboard_table::WindowsKeyInjectionState::default();
     while let Ok(cmd) = rx.recv() {
         match cmd {
             InputCommand::Shutdown => {
-                release_all_inputs(&mut gamepad, &mut held_hardware_keys);
+                release_all_inputs(&mut gamepad, &mut key_state);
                 break;
             }
             InputCommand::ReleaseAll => {
-                release_all_inputs(&mut gamepad, &mut held_hardware_keys);
+                release_all_inputs(&mut gamepad, &mut key_state);
             }
             InputCommand::InjectOrdered { event, done } => {
-                inject_event(event, &mut gamepad, &mut held_hardware_keys);
+                inject_event(event, &mut gamepad, &mut key_state);
                 done();
             }
             InputCommand::Inject { event } => {
-                inject_event(event, &mut gamepad, &mut held_hardware_keys);
+                inject_event(event, &mut gamepad, &mut key_state);
             }
         }
     }
 }
 
+fn execute_windows_key_actions(actions: Vec<crate::windows_keyboard_table::WindowsKeyAction>) {
+    use crate::windows_keyboard_table::WindowsKeyAction;
+    let mut batch: Vec<Input> = Vec::new();
+    for action in actions {
+        match action {
+            WindowsKeyAction::ScancodeKey {
+                scan,
+                extended,
+                key_up,
+            } => {
+                let ext_flag = if extended { KEYEVENTF_EXTENDEDKEY } else { 0 };
+                let up_flag = if key_up { KEYEVENTF_KEYUP } else { 0 };
+                batch.push(key_input(0, scan, KEYEVENTF_SCANCODE | up_flag | ext_flag));
+            }
+            WindowsKeyAction::VirtualKey {
+                vk,
+                scan,
+                extended,
+                key_up,
+            } => {
+                let ext_flag = if extended { KEYEVENTF_EXTENDEDKEY } else { 0 };
+                let up_flag = if key_up { KEYEVENTF_KEYUP } else { 0 };
+                batch.push(key_input(vk, scan, up_flag | ext_flag));
+            }
+            WindowsKeyAction::UnicodeText(txt) => {
+                for u in txt.encode_utf16() {
+                    batch.push(key_input(0, u, KEYEVENTF_UNICODE));
+                    batch.push(key_input(0, u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
+                }
+            }
+            WindowsKeyAction::SleepMs(ms) => {
+                if !batch.is_empty() {
+                    let _ = send_inputs(&batch);
+                    batch.clear();
+                }
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+            }
+        }
+    }
+    if !batch.is_empty() {
+        let _ = send_inputs(&batch);
+    }
+}
+
 fn release_all_inputs(
     gamepad: &mut crate::windows_gamepad::VigemGamepadManager,
-    held_hardware_keys: &mut std::collections::HashSet<(u16, u16, bool)>,
+    key_state: &mut crate::windows_keyboard_table::WindowsKeyInjectionState,
 ) {
-    let mut releases: Vec<Input> = held_hardware_keys
-        .drain()
-        .map(|(_vk, scan, ext)| {
-            let ext_flag = if ext { KEYEVENTF_EXTENDEDKEY } else { 0 };
-            key_input(0, scan, KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP | ext_flag)
-        })
-        .collect();
-    releases.extend([
-        key_input(0x10, 0x2A, KEYEVENTF_KEYUP),
-        key_input(0x11, 0x1D, KEYEVENTF_KEYUP),
-        key_input(0x12, 0x38, KEYEVENTF_KEYUP),
-        key_input(0x5B, 0x5B, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY),
-    ]);
-    send_inputs(&releases);
+    execute_windows_key_actions(key_state.release_all_actions());
     gamepad.release_all();
 }
 
 fn inject_event(
     event: RemoteWindowInputEvent,
     gamepad: &mut crate::windows_gamepad::VigemGamepadManager,
-    held_hardware_keys: &mut std::collections::HashSet<(u16, u16, bool)>,
+    key_state: &mut crate::windows_keyboard_table::WindowsKeyInjectionState,
 ) {
     match event {
         RemoteWindowInputEvent::Pointer { phase, x, y, button, .. } => {
@@ -1034,17 +1065,17 @@ fn inject_event(
                 send_inputs(&batch);
             }
         }
-        RemoteWindowInputEvent::Scroll { x, y, delta_x, delta_y, .. } => {
+        RemoteWindowInputEvent::Scroll { unit, x, y, delta_x, delta_y, .. } => {
             let (ax, ay) = to_abs_virtual(x, y);
             let move_flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
             let mut batch = vec![mouse_input(ax, ay, 0, move_flags)];
-            if delta_y.abs() > 0.01 {
-                let wheel = ((-delta_y).round() as i32).clamp(-1200, 1200) as u32;
-                batch.push(mouse_input(0, 0, wheel, MOUSEEVENTF_WHEEL));
+            let wheel = crate::windows_ime_table::compute_windows_wheel_delta(&unit, delta_y, true);
+            if wheel != 0 {
+                batch.push(mouse_input(0, 0, wheel as u32, MOUSEEVENTF_WHEEL));
             }
-            if delta_x.abs() > 0.01 {
-                let hwheel = (delta_x.round() as i32).clamp(-1200, 1200) as u32;
-                batch.push(mouse_input(0, 0, hwheel, MOUSEEVENTF_HWHEEL));
+            let hwheel = crate::windows_ime_table::compute_windows_wheel_delta(&unit, delta_x, false);
+            if hwheel != 0 {
+                batch.push(mouse_input(0, 0, hwheel as u32, MOUSEEVENTF_HWHEEL));
             }
             send_inputs(&batch);
         }
@@ -1060,86 +1091,18 @@ fn inject_event(
             meta_key,
             ..
         } => {
-            let is_down = phase != "up";
-            let has_mod = ctrl_key.unwrap_or(false) || alt_key.unwrap_or(false) || meta_key.unwrap_or(false);
-            let mapped = crate::windows_keyboard_table::dom_code_to_windows_scancode(&code, &key);
-            let mode = crate::windows_keyboard_table::decide_windows_key_injection(
-                crate::windows_keyboard_table::WindowsKeyInjectionFacts {
-                    hardware_keycode: hardware_keycode.unwrap_or(false),
-                    has_modifier: has_mod,
-                    has_text: text.as_deref().is_some_and(|s| !s.is_empty()),
-                    has_scancode: mapped.is_some(),
-                },
-            );
-            match mode {
-                crate::windows_keyboard_table::WindowsKeyInjectionMode::HardwareScancode => {
-                    if let Some((vk, scan, ext)) = mapped {
-                        let ext_flag = if ext { KEYEVENTF_EXTENDEDKEY } else { 0 };
-                        let flags = if is_down {
-                            if held_hardware_keys.len() < 32 {
-                                held_hardware_keys.insert((vk, scan, ext));
-                            }
-                            KEYEVENTF_SCANCODE | ext_flag
-                        } else {
-                            held_hardware_keys.remove(&(vk, scan, ext));
-                            KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP | ext_flag
-                        };
-                        send_inputs(&[key_input(0, scan, flags)]);
-                    }
-                }
-                crate::windows_keyboard_table::WindowsKeyInjectionMode::UnicodeText => {
-                    if is_down {
-                        if let Some(txt) = text.as_deref().filter(|s| !s.is_empty()) {
-                            let mut batch = Vec::new();
-                            for u in txt.encode_utf16() {
-                                batch.push(key_input(0, u, KEYEVENTF_UNICODE));
-                                batch.push(key_input(0, u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
-                            }
-                            send_inputs(&batch);
-                        }
-                    }
-                }
-                crate::windows_keyboard_table::WindowsKeyInjectionMode::ModifiedChord => {
-                    if is_down {
-                        if let Some((vk, scan, ext)) = mapped {
-                            let ext_flag = if ext { KEYEVENTF_EXTENDEDKEY } else { 0 };
-                            let mut mod_downs = Vec::new();
-                            let mut mod_ups = Vec::new();
-                            if ctrl_key.unwrap_or(false) {
-                                mod_downs.push(key_input(0xA2, 0x1D, 0));
-                                mod_ups.push(key_input(0xA2, 0x1D, KEYEVENTF_KEYUP));
-                            }
-                            if alt_key.unwrap_or(false) {
-                                mod_downs.push(key_input(0xA4, 0x38, 0));
-                                mod_ups.push(key_input(0xA4, 0x38, KEYEVENTF_KEYUP));
-                            }
-                            if meta_key.unwrap_or(false) {
-                                mod_downs.push(key_input(0x5B, 0x5B, KEYEVENTF_EXTENDEDKEY));
-                                mod_ups.push(key_input(0x5B, 0x5B, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY));
-                            }
-                            if shift_key.unwrap_or(false) {
-                                mod_downs.push(key_input(0xA0, 0x2A, 0));
-                                mod_ups.push(key_input(0xA0, 0x2A, KEYEVENTF_KEYUP));
-                            }
-                            mod_ups.reverse();
-                            let _ = send_inputs(&mod_downs);
-                            std::thread::sleep(std::time::Duration::from_millis(15));
-                            let _ = send_inputs(&[key_input(vk, scan, ext_flag)]);
-                            std::thread::sleep(std::time::Duration::from_millis(25));
-                            let _ = send_inputs(&[key_input(vk, scan, KEYEVENTF_KEYUP | ext_flag)]);
-                            std::thread::sleep(std::time::Duration::from_millis(15));
-                            let _ = send_inputs(&mod_ups);
-                        }
-                    }
-                }
-                crate::windows_keyboard_table::WindowsKeyInjectionMode::VirtualKeyWithScancode => {
-                    if let Some((vk, scan, ext)) = mapped {
-                        let ext_flag = if ext { KEYEVENTF_EXTENDEDKEY } else { 0 };
-                        let flags = if is_down { ext_flag } else { KEYEVENTF_KEYUP | ext_flag };
-                        let _ = send_inputs(&[key_input(vk, scan, flags)]);
-                    }
-                }
-            }
+            let actions = key_state.plan_key_event(crate::windows_keyboard_table::WindowsKeyEventInput {
+                phase: &phase,
+                key: &key,
+                code: &code,
+                text: text.as_deref(),
+                hardware_keycode,
+                shift_key,
+                alt_key,
+                ctrl_key,
+                meta_key,
+            });
+            execute_windows_key_actions(actions);
         }
         RemoteWindowInputEvent::Gamepad {
             pad_index,

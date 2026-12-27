@@ -5,4 +5,4 @@ export const MAC_PANE_TAB_BAR_VISIBILITY_RULES: readonly {
   readonly splitVisible: boolean | null;
   readonly isSoloRemoteStream: boolean | null;
   readonly showInnerTabBar: boolean;
-}[] = Object.freeze([{ splitVisible: true, isSoloRemoteStream: null, showInnerTabBar: false }, { splitVisible: false, isSoloRemoteStream: true, showInnerTabBar: false }, { splitVisible: false, isSoloRemoteStream: false, showInnerTabBar: true }]);
+}[] = Object.freeze([{ splitVisible: true, isSoloRemoteStream: null, showInnerTabBar: false }, { splitVisible: false, isSoloRemoteStream: true, showInnerTabBar: false }, { splitVisible: false, isSoloRemoteStream: false, showInnerTabBar: false }]);

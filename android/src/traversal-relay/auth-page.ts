@@ -1,3 +1,94 @@
+function escapeHtmlText(value: string): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function safeInlineJson(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+function sanitizeRedirectUrl(rawUrl: string): string {
+  const trimmed = String(rawUrl ?? '').trim();
+  const isHttp = /^https?:\/\//i.test(trimmed);
+  const isRelative = trimmed.startsWith('/') && !trimmed.startsWith('//');
+  return isHttp || isRelative ? trimmed : '/';
+}
+
+export function buildCasdoorRedirectPage(targetUrl: string, fallbackMessage?: string): string {
+  const safeTarget = sanitizeRedirectUrl(targetUrl);
+  const escapedTarget = escapeHtmlText(safeTarget);
+  const message = fallbackMessage?.trim()
+    ? fallbackMessage.trim()
+    : '正在跳转到统一账号登录中心…';
+  const escapedMessage = escapeHtmlText(message);
+  return `<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="refresh" content="0;url=${escapedTarget}" />
+    <title>ZTerm Relay 登录跳转</title>
+    <style>
+      :root { color-scheme: dark; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #0b1220;
+        color: #e5eefb;
+        font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        padding: 24px;
+        box-sizing: border-box;
+      }
+      .card {
+        max-width: 440px;
+        width: 100%;
+        background: #111a2d;
+        border: 1px solid #1e2d4a;
+        border-radius: 8px;
+        padding: 28px 24px;
+        text-align: center;
+
+      }
+      h1 { margin: 0 0 10px; font-size: 20px; font-weight: 600; }
+      p { margin: 0 0 20px; font-size: 14px; color: #9fb2d1; line-height: 1.6; }
+      a.btn {
+        display: inline-block;
+        padding: 11px 20px;
+        border-radius: 10px;
+        background: #eceef0;
+        color: #0d0f11;
+        text-decoration: none;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      a.btn:hover { background: #5a8fd4; }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <h1>ZTerm Relay</h1>
+      <p>${escapedMessage}</p>
+      <a class="btn" href="${escapedTarget}" rel="noopener noreferrer">如果未自动跳转，请点击这里</a>
+    </main>
+    <script>
+      window.location.replace(${safeInlineJson(safeTarget)});
+    </script>
+  </body>
+</html>`;
+}
+
 export function buildAuthPage(mode: 'login' | 'register', routePath: (path: string) => string, basePath: string) {
   const pageTitle = mode === 'login' ? 'ZTerm Relay Login' : 'ZTerm Relay Register';
   return `<!doctype html>
@@ -17,16 +108,16 @@ export function buildAuthPage(mode: 'login' | 'register', routePath: (path: stri
       .tab { padding:10px 14px; border-radius: 10px; background:#162033; color:#dce8fb; text-decoration:none; }
       .tab.active { background:#2c486d; }
       .grid { display:grid; grid-template-columns: minmax(300px, 380px) 1fr; gap:18px; }
-      .card { background:#111a2d; border:1px solid #1d2a45; border-radius:16px; padding:18px; box-shadow:0 16px 40px rgba(0,0,0,.25); }
+      .card { background:#14171a; border:1px solid #252a30; border-radius:8px; padding:18px; }
       label { display:block; font-size:13px; color:#9fb2d1; margin-bottom:8px; }
-      input { width:100%; box-sizing:border-box; padding:12px 14px; border-radius:12px; border:1px solid #2a3a5c; background:#0b1322; color:#f3f7ff; margin-bottom:12px; }
-      button { width:100%; padding:12px 14px; border:none; border-radius:12px; background:#4b81c7; color:white; font-weight:700; cursor:pointer; }
+      input { width:100%; box-sizing:border-box; padding:12px 14px; border-radius:6px; border:1px solid #3b434c; background:#1b1f24; color:#eceef0; margin-bottom:12px; }
+      button { width:100%; padding:12px 14px; border:none; border-radius:6px; background:#eceef0; color:#0d0f11; font-weight:600; cursor:pointer; }
       button.secondary { background:#26354f; }
       .stack { display:flex; flex-direction:column; gap:12px; }
       .hint { font-size:12px; color:#8da0bd; line-height:1.6; }
-      .status { padding:10px 12px; border-radius:12px; background:#0b1322; color:#b9c7de; white-space:pre-wrap; word-break:break-word; min-height:44px; }
+      .status { padding:10px 12px; border-radius:6px; background:#1b1f24; color:#9aa1aa; white-space:pre-wrap; word-break:break-word; min-height:44px; }
       .device-list { display:flex; flex-direction:column; gap:10px; margin-top:12px; }
-      .device { background:#0b1322; border:1px solid #223152; border-radius:12px; padding:12px; }
+      .device { background:#1b1f24; border:1px solid #252a30; border-radius:6px; padding:12px; }
       .device h3 { margin:0 0 8px; font-size:15px; }
       .meta { display:grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap:6px 12px; font-size:12px; color:#9fb2d1; }
       code { color:#cfe0ff; }

@@ -54,6 +54,16 @@ interface Props {
   relayAccessToken?: string;
 }
 
+function updateTabStreamIsolation(
+  tab: AndroidWorkspacePane['tabs'][number],
+  merged: boolean,
+): AndroidWorkspacePane['tabs'][number] {
+  const content = tab.content;
+  const nextContent = content && content.kind !== 'tui' ? { ...content } : null;
+  void (nextContent && (merged ? delete nextContent.streamIsolation : (nextContent.streamIsolation = 'solo')));
+  return nextContent ? { ...tab, content: nextContent } : tab;
+}
+
 export function toggleSlotMergeIsolation(
   layout: AndroidWorkspaceState,
   paneId: string,
@@ -64,16 +74,9 @@ export function toggleSlotMergeIsolation(
     panes: layout.panes.map((pane) => (
       pane.id !== paneId ? pane : {
         ...pane,
-        tabs: pane.tabs.map((tab) => {
-          const content = tab.content;
-          return tab.id === pane.activeTabId && content && content.kind !== 'tui'
-            ? (() => {
-                const nextContent = { ...content };
-                merged ? delete nextContent.streamIsolation : (nextContent.streamIsolation = 'solo');
-                return { ...tab, content: nextContent };
-              })()
-            : tab;
-        }),
+        tabs: pane.tabs.map((tab) => (
+          tab.id === pane.activeTabId ? updateTabStreamIsolation(tab, merged) : tab
+        )),
       }
     )),
   };
@@ -81,17 +84,17 @@ export function toggleSlotMergeIsolation(
 
 function describePane(pane: AndroidWorkspacePane, hostName: Props['hostName']) {
   const tab = pane.tabs.find(item => item.id === pane.activeTabId);
-  return tab ? (() => {
-    const item = tab.content;
-    const ref = item?.connectionRef;
-    const host = ref && (hostName?.(ref) || ref);
-    const kind = item?.kind ?? 'tui';
-    const type = { tui: '终端', stream: '窗口串流', 'host-browser': '浏览器' }[kind];
-    const title = !item || item.kind === 'tui'
+  const item = tab?.content;
+  const ref = item?.connectionRef;
+  const host = ref && (hostName?.(ref) || ref);
+  const kind = item?.kind ?? 'tui';
+  const type = { tui: '终端', stream: '窗口串流', 'host-browser': '浏览器' }[kind];
+  const title = !tab
+    ? ''
+    : !item || item.kind === 'tui'
       ? tab.sessionId
       : formatCompactWorkspaceTabLabel(item, item.ownerName || item.title || item.targetRef);
-    return { title, subtitle: [host, type].filter(Boolean).join(' · ') };
-  })() : null;
+  return tab ? { title, subtitle: [host, type].filter(Boolean).join(' · ') } : null;
 }
 
 function renderArrangementDiagram(lines: string) {
@@ -208,15 +211,22 @@ export function WorkspaceLayoutEditor({
     <footer className="wle-footer">
       <button type="button" disabled={back?.op === 'inform'} onClick={onCancel}>取消</button>
       {conflictUi.footerMode === 'accept-supported' && primarySupportedGroup && conflict && onAcceptConflictGroup ? (
-        <button
-          type="button"
-          className="wle-apply"
-          data-testid="workspace-layout-conflict-confirm"
-          disabled={busy}
-          onClick={() => onAcceptConflictGroup(primarySupportedGroup, conflict)}
-        >
-          是，使用已支持组合
-        </button>
+        <>
+          {error ? (
+            <button type="button" disabled={busy || !allowed} onClick={onApply}>
+              {busy ? '应用中…' : '重新应用'}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="wle-apply"
+            data-testid="workspace-layout-conflict-confirm"
+            disabled={busy}
+            onClick={() => onAcceptConflictGroup(primarySupportedGroup, conflict)}
+          >
+            是，使用已支持组合
+          </button>
+        </>
       ) : (
         <button type="button" className="wle-apply" disabled={busy || !allowed} onClick={onApply}>
           {busy ? '应用中…' : error && apply.label === '应用' ? '重新应用' : format(apply.label)}
@@ -338,7 +348,7 @@ export function WorkspaceLayoutEditor({
           {editorMode === 'manage' && !editingMultiSelect && editing?.details && (
             <span title={editing.details.title}>将替换 · {editing.details.title}</span>
           )}
-          {editorMode === 'manage' && onExit && (
+          {editorMode === 'manage' && !onBack && onExit && (
             <button type="button" className="wle-nav wle-exit" disabled={busy} onClick={onExit}>退出布局</button>
           )}
         </header>

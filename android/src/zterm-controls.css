@@ -1,0 +1,84 @@
+/*
+ * zterm flat control shim — replaces the vendored ambient.css material library.
+ * DESIGN.md §2/§4/§5: flat fills, 1px outlines, neutral selection, 6/8/10 radius,
+ * no shadows/gradients/blur; every color comes from the theme owners
+ * (--design-* / --zterm-panel-* / --zterm-settings-*).
+ */
+:root {
+  --amb-chamfer: 0px;
+  --amb-chamfer-width: 0px;
+  --amb-fillet: 0px;
+  --amb-fillet-width: 0px;
+}
+
+/* Panel aliases consumed by terminal quick-bar overlays. */
+[data-terminal-shell-skin] {
+  --amb-panel-bg: var(--zterm-panel-bg);
+  --amb-panel-surface: var(--zterm-panel-surface);
+  --amb-panel-active: var(--zterm-panel-active);
+  --amb-panel-text: var(--zterm-panel-text);
+  --amb-panel-muted: var(--zterm-panel-muted);
+  --amb-panel-border: var(--zterm-panel-border);
+  --amb-panel-accent: var(--zterm-panel-text);
+  --amb-panel-accent-border: var(--zterm-panel-border);
+  --amb-panel-shadow: transparent;
+}
+
+.ambient,
+.ambient-control {
+  font-family: inherit;
+  color: var(--zterm-settings-text);
+}
+
+.amb-surface,
+.amb-field,
+.amb-button,
+.amb-select {
+  border: 1px solid var(--zterm-settings-border);
+  background-color: var(--zterm-settings-surface);
+  color: var(--zterm-settings-text);
+  border-radius: 8px;
+  background-image: none;
+}
+
+.amb-button,
+.amb-select {
+  min-height: 32px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 500;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.amb-button:disabled,
+.amb-select:disabled,
+.amb-field:disabled {
+  color: var(--zterm-settings-muted);
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.amb-button[data-selected="true"],
+.amb-button[aria-pressed="true"],
+.amb-button:not([data-amb-flat="true"]):enabled:active,
+.amb-button[data-amb-pressed="true"] {
+  background-color: var(--zterm-panel-active);
+  border-color: var(--zterm-settings-border);
+  color: var(--zterm-settings-text);
+}
+
+.amb-button:not(:disabled):hover,
+.amb-select:not(:disabled):hover {
+  border-color: var(--design-outline-strong, var(--zterm-settings-border));
+}
+
+.amb-field:focus-visible,
+.amb-select:focus-visible,
+.amb-button:focus-visible {
+  outline: 2px solid var(--design-focus, var(--zterm-settings-accent));
+  outline-offset: 2px;
+}
+
+.amb-field::placeholder {
+  color: var(--zterm-settings-muted);
+}

@@ -4,7 +4,8 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SettingsPage } from './SettingsPage';
 import { AppUpdateSection } from '../components/settings/AppUpdateSection';
-import { normalizeBridgeSettings, type BridgeSettings } from '../lib/bridge-settings';
+
+import type { BridgeSettings } from '../lib/bridge-settings';
 import type { AppUpdatePreferences } from '../lib/app-update';
 import { DEFAULT_TERMINAL_CACHE_LINES } from '../lib/mobile-config';
 import { RUNTIME_DEBUG_STORAGE_KEY } from '../lib/runtime-debug';
@@ -76,8 +77,8 @@ describe('SettingsPage terminal theme selection', () => {
   });
 
   it('keeps the dark shell accent monochrome', () => {
-    expect(resolveSettingsTheme('black').accent).toBe('#f2f5fa');
-    expect(resolveSettingsTheme('blue').accent).toBe('#f2f5fa');
+    expect(resolveSettingsTheme('black').accent).toBe('#eceef0');
+    expect(resolveSettingsTheme('blue').accent).toBe('#eceef0');
   });
 
   it('renders update version metadata with settings tokens in the dark shell', () => {
@@ -339,7 +340,6 @@ describe('SettingsPage terminal theme selection', () => {
   it('persists terminal shell skin through settings save', () => {
     const onSave = vi.fn(successfulBridgeSettings);
     const onTerminalShellSkinChange = vi.fn();
-    const onRaisedControlsChange = vi.fn();
     const renderSettingsPage = (settings: BridgeSettings) => (
       <SettingsPage
         settings={settings}
@@ -366,7 +366,6 @@ describe('SettingsPage terminal theme selection', () => {
         onResetUpdateIgnorePolicy={vi.fn()}
         onTerminalThemeChange={vi.fn()}
         onTerminalShellSkinChange={onTerminalShellSkinChange}
-        onRaisedControlsChange={onRaisedControlsChange}
         onBack={vi.fn()}
       />
     );
@@ -374,11 +373,7 @@ describe('SettingsPage terminal theme selection', () => {
     const view = render(renderSettingsPage(baseSettings));
 
     fireEvent.click(screen.getByRole('button', { name: '适应手机屏宽' }));
-    expect(screen.getByRole('button', { name: '平面' }).getAttribute('aria-pressed')).toBe('true');
-    fireEvent.click(screen.getByRole('button', { name: '立体' }));
-    expect(onRaisedControlsChange).toHaveBeenCalledWith(true);
-    expect(normalizeBridgeSettings({ ...baseSettings, raisedControls: true }).raisedControls).toBe(true);
-    expect(normalizeBridgeSettings(baseSettings).raisedControls).toBe(false);
+    expect(screen.queryByRole('button', { name: '立体' })).toBeNull();
     expect(screen.getByText('全白底')).toBeTruthy();
     expect(screen.getByText('全黑底')).toBeTruthy();
     expect(screen.queryByText('全蓝底')).toBeNull();
@@ -390,14 +385,12 @@ describe('SettingsPage terminal theme selection', () => {
     view.rerender(renderSettingsPage({
       ...baseSettings,
       terminalShellSkin: 'black',
-      raisedControls: true,
     }));
 
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
       terminalWidthMode: 'adaptive-phone',
       terminalShellSkin: 'black',
-      raisedControls: true,
     }));
   });
 
@@ -511,19 +504,56 @@ describe('SettingsPage terminal theme selection', () => {
 
     const groups = screen.getAllByTestId('settings-group');
     expect(groups.map((group) => group.hasAttribute('open'))).toEqual([
-      true,
-      true,
+      false,
+      false,
       false,
       false,
       false,
     ]);
 
     fireEvent.click(within(groups[0]!).getByText('连接与升级'));
+    expect(groups[0]!.hasAttribute('open')).toBe(true);
+    fireEvent.click(within(groups[0]!).getByText('连接与升级'));
     expect(groups[0]!.hasAttribute('open')).toBe(false);
 
     fireEvent.click(screen.getByRole('button', { name: '调试日志（daemon）已关闭' }));
     expect(groups[0]!.hasAttribute('open')).toBe(false);
     expect(groups[2]!.hasAttribute('open')).toBe(false);
+  });
+
+  it('hides Android host, permission checklist, and voice PTT key on HarmonyOS runtime', () => {
+    const win = window as Window & { ZTermHarmonyOta?: unknown };
+    win.ZTermHarmonyOta = { getStatusJson: () => '{}' };
+    try {
+      render(
+        <SettingsPage
+          settings={baseSettings}
+          currentVersionName="0.1.6.3805"
+          currentVersionCode={1100038050}
+          updatePreferences={baseUpdatePreferences}
+          latestManifest={null}
+          updateChecking={false}
+          updateInstalling={false}
+          updateError={null}
+          hasNewVersion={false}
+          hasUpdateIgnorePolicy={false}
+          permissionPendingCount={2}
+          onOpenPermissionChecklist={vi.fn()}
+          onSave={vi.fn(successfulBridgeSettings)}
+          onUpdatePreferencesChange={vi.fn(successfulUpdatePreferences)}
+          onCheckForUpdate={vi.fn()}
+          onInstallUpdate={vi.fn()}
+          onResetUpdateIgnorePolicy={vi.fn()}
+          onBack={vi.fn()}
+        />,
+      );
+      expect(screen.queryByTestId('settings-android-host-disclosure')).toBeNull();
+      expect(screen.queryByTestId('settings-open-permission-checklist')).toBeNull();
+      expect(screen.queryByText('语音输入快捷键')).toBeNull();
+      expect(screen.getByRole('button', { name: '快捷键' })).toBeTruthy();
+    } finally {
+      delete win.ZTermHarmonyOta;
+    }
   });
 
   it('shows the fixed Relay service without exposing a configurable base-url field', () => {

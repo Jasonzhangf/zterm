@@ -57,11 +57,30 @@ interface WindowsPaneContextMenuState {
 }
 
 const SPLIT_DIRECTIONS: ReadonlyArray<{ value: SplitTreePlacement; label: string }> = [
-  { value: 'right', label: 'Right' },
-  { value: 'left', label: 'Left' },
-  { value: 'down', label: 'Down' },
-  { value: 'up', label: 'Up' },
+  { value: 'right', label: '向右' },
+  { value: 'left', label: '向左' },
+  { value: 'down', label: '向下' },
+  { value: 'up', label: '向上' },
 ];
+
+const SIDEBAR_EMPTY_COPY: Record<'loading' | 'error' | 'filtered' | 'idle', { title: string; hint: string }> = {
+  loading: {
+    title: '正在加载会话',
+    hint: '正在从当前主机获取会话列表…',
+  },
+  error: {
+    title: '无法加载会话',
+    hint: '请检查主机连接设置后点击「刷新」。',
+  },
+  filtered: {
+    title: '没有匹配的会话',
+    hint: '请清空筛选关键字，或直接新建会话。',
+  },
+  idle: {
+    title: '尚未加载会话',
+    hint: '点击右上角「刷新」拉取会话，或点击右下角「连接设置」配置主机。',
+  },
+};
 
 type ShellPanel = 'layout' | 'targets' | 'files' | 'connection';
 
@@ -235,8 +254,16 @@ export function WindowsSidebar({
   useEffect(() => {
         if ((pendingCloseSession && !visibleSessions.includes(pendingCloseSession))) setPendingCloseSession(null);
   }, [pendingCloseSession, visibleSessions]);
+  const emptyStateKey: 'loading' | 'error' | 'filtered' | 'idle' = controlSnapshot.status === 'loading'
+    ? 'loading'
+    : controlSnapshot.status === 'error'
+      ? 'error'
+      : filter.trim().length > 0 && controlSnapshot.sessions.length > 0
+        ? 'filtered'
+        : 'idle';
+  const emptyStateCopy = SIDEBAR_EMPTY_COPY[emptyStateKey];
   return (
-    <aside className="windows-sidebar" aria-label="连接与 Session" data-testid="windows-sidebar">
+    <aside className="windows-sidebar" aria-label="连接与会话" data-testid="windows-sidebar">
       {workspace.panes.some(pane => pane.tabs.some(tab => tab.target)) && (
         <nav className="sidebar-section" aria-label="已打开的窗口">
           <div className="sidebar-title">当前窗口</div>
@@ -250,7 +277,7 @@ export function WindowsSidebar({
         </nav>
       )}
       <div className="sidebar-section">
-        <div className="sidebar-title">Hosts</div>
+        <div className="sidebar-title">主机</div>
         {store.getSnapshot().profiles.map((profile) => (
           <label key={profile.id} className={`profile-row${profile.id === activeProfileId ? ' active' : ''}`}>
             <input
@@ -266,25 +293,30 @@ export function WindowsSidebar({
       </div>
       <div className="sidebar-section">
         <div className="sidebar-title">
-          <span>Sessions</span>
+          <span>会话</span>
           <button className="secondary small" disabled={controlSnapshot.status === 'loading'} onClick={onRefresh}>刷新</button>
         </div>
         {controlSnapshot.error ? <div className="control-error">{controlSnapshot.error}</div> : null}
-        <input ref={searchRef} aria-label="搜索 Session" placeholder="filter sessions" value={filter}
+        <input ref={searchRef} aria-label="搜索会话" placeholder="筛选会话" value={filter}
           onFocus={() => onFieldFocusChange(true)} onBlur={() => onFieldFocusChange(false)}
           onChange={(event) => onFilterChange(event.target.value)} />
         <div className="session-create-row">
-          <input aria-label="新建 Session" placeholder="new-session" value={newSessionName}
+          <input aria-label="新建会话" placeholder="输入新会话名称" value={newSessionName}
             onFocus={() => onFieldFocusChange(true)} onBlur={() => onFieldFocusChange(false)}
             onChange={(event) => onNewSessionNameChange(event.target.value)} />
           <button className="secondary small" disabled={!normalizeWindowsNewSessionName(newSessionName) || controlSnapshot.status === 'loading'} onClick={onCreateSession}>新建</button>
         </div>
-        <div className="session-list" aria-label="Session 列表">
-          {visibleSessions.length === 0 ? <div className="session-empty">{controlSnapshot.status === 'loading' ? '加载中' : '未加载'}</div> : null}
+        <div className="session-list" aria-label="会话列表">
+          {visibleSessions.length === 0 ? (
+            <div className="session-empty empty-state" data-testid="windows-sidebar-empty">
+              <div className="empty-state-title">{emptyStateCopy.title}</div>
+              <div className="empty-state-hint">{emptyStateCopy.hint}</div>
+            </div>
+          ) : null}
           {visibleSessions.map((sessionName) => (
             pendingCloseSession === sessionName ? (
               <div className="file-browser-confirm session-close-confirm" key={sessionName} data-testid={`windows-session-close-confirm-${sessionName}`}>
-                <span>关闭远程 Session {sessionName}？</span>
+                <span>关闭远程会话 {sessionName}？</span>
                 <span className="workspace-toolbar-actions">
                   <button type="button" className="secondary small" aria-label={`取消关闭 ${sessionName}`} onClick={() => setPendingCloseSession(null)}>取消</button>
                   <button type="button" className="secondary small" aria-label={`确认关闭 ${sessionName}`} onClick={() => { setPendingCloseSession(null); onCloseSession(sessionName); }}>确认关闭</button>
@@ -369,7 +401,7 @@ function WindowsTerminalPane({
           />
         ) : (
           <button className="terminal-empty" type="button" data-testid={`windows-empty-pane-select-${pane.id}`} onClick={onEmptyPaneClick}>
-            Choose a session
+            选择会话
           </button>
         )}
       </div>
@@ -396,7 +428,7 @@ export function WindowsWorkspaceStage({
     const activeTab = pane.tabs.find((tab) => tab.id === pane.activeTabId) ?? pane.tabs[0]!;
     return {
       id: pane.id,
-      title: `Pane ${paneIndex + 1}`,
+      title: `窗格 ${paneIndex + 1}`,
       size: pane.size,
       isActive: pane.id === workspace.activePaneId,
       tabIds: pane.tabs.map((tab) => tab.id),
@@ -651,28 +683,28 @@ return undefined;
           )}
           {(winShellLayout.showToolbar || panel === 'layout') && (
             <div className="windows-pane-toolbar" role="group" aria-label="窗格布局">
-              <select aria-label="Split direction" value={splitDirection}
+              <select aria-label="分屏方向" value={splitDirection}
                 onChange={event => setSplitDirection(event.target.value as SplitTreePlacement)}>
                 {SPLIT_DIRECTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
               </select>
               <button className="title-command" data-testid="windows-split-current-tab"
-                title="Split current session into a new pane" aria-label="Split current session into a new pane"
+                title="将当前会话分屏到新窗格" aria-label="将当前会话分屏到新窗格"
                 disabled={!activeTab?.target} onClick={() => {
 if ((!activeTab?.target)) return undefined;
 setWorkspace(splitWindowsWorkspace(workspace, activeTab.target, splitDirection));
 dismissPanel();
 return undefined;
-}}>分屏当前 Session</button>
+}}>分屏当前会话</button>
               <button className="title-command" data-testid="windows-split-new-session"
-                title="Open a new empty pane and choose a session" aria-label="Open a new empty pane and choose a session"
+                title="新建空白窗格并选择会话" aria-label="新建空白窗格并选择会话"
                 onClick={() => splitEmpty(splitDirection)}>新建分屏</button>
-              <button className="title-command" aria-label="Close active pane" onClick={() => {
+              <button className="title-command" aria-label="关闭当前窗格" onClick={() => {
                 setWorkspace(closeWindowsWorkspacePane(workspace, workspace.activePaneId));
                 dismissPanel();
               }}>关闭窗格</button>
             </div>
           )}
-          <button className="title-command" aria-label={workspace.zoomedPaneId ? 'Restore pane layout' : 'Maximize active pane'}
+          <button className="title-command" aria-label={workspace.zoomedPaneId ? '恢复窗格布局' : '放大当前窗格'}
             onClick={() => {
               dismissPanel();
               setWorkspace(zoomWindowsWorkspacePane(workspace, workspace.zoomedPaneId ? null : workspace.activePaneId));
@@ -721,13 +753,13 @@ return undefined;
       {contextMenu ? (
         <div ref={contextMenuRef} className="windows-pane-context-menu" data-testid="windows-pane-context-menu" role="menu" style={{ left: contextMenu.left, top: contextMenu.top }}>
           <button type="button" role="menuitem" onClick={handleChangeContextSession}>
-            Change session
+            切换会话
           </button>
           {workspace.panes
             .filter((pane) => pane.id !== contextMenu.paneId)
             .map((pane) => (
               <button key={pane.id} type="button" role="menuitem" onClick={() => handleMoveContextTab(pane.id)}>
-                Move to P{workspace.panes.findIndex((candidate) => candidate.id === pane.id) + 1}
+                移动到 P{workspace.panes.findIndex((candidate) => candidate.id === pane.id) + 1}
               </button>
             ))}
         </div>
@@ -743,7 +775,7 @@ return undefined;
           onClick={() => {
             setPendingSessionReplacement(null);
             setPanel(panel === 'files' ? null : 'files');
-          }}>Files</button>
+          }}>文件</button>
         <div className="dock-center">
           {!compact && (
             <WindowsTerminalShortcuts
@@ -765,25 +797,25 @@ return undefined;
       <WindowsFileBrowserPanel open={panel === 'files'} onClose={dismissPanel} />
       {panel === 'connection' && profileDraft ? (
         <aside className="connection-panel" aria-label="连接设置" role="complementary">
-          <div className="panel-title">连接 Profile</div>
+          <div className="panel-title">连接配置</div>
           <label>名称<input value={profileDraft.name} onChange={(event) => setProfileDraft({ ...profileDraft, name: event.target.value })} /></label>
           <label>主机<input value={profileDraft.bridgeHost} onChange={(event) => setProfileDraft({ ...profileDraft, bridgeHost: event.target.value })} /></label>
           <label>端口<input type="number" value={profileDraft.bridgePort} onChange={(event) => setProfileDraft({ ...profileDraft, bridgePort: Number(event.target.value) })} /></label>
-          <label>Session<input value={profileDraft.sessionName} onChange={(event) => setProfileDraft({ ...profileDraft, sessionName: event.target.value })} /></label>
+          <label>会话<input value={profileDraft.sessionName} onChange={(event) => setProfileDraft({ ...profileDraft, sessionName: event.target.value })} /></label>
           <label>Token<input type="password" value={profileDraft.authToken || ''} onChange={(event) => setProfileDraft({ ...profileDraft, authToken: event.target.value || undefined })} /></label>
           {draftError ? <div className="control-error">{draftError}</div> : null}
           <div className="panel-actions">
             <button className="secondary" type="button" onClick={() => splitEmpty('right')}>空分屏</button>
             <button className="secondary" disabled={!canConnect} onClick={() => openTarget(true)}>分屏连接</button>
-            <button className="primary" disabled={!canConnect} onClick={() => openTarget(false)}>连接</button>
             <button className="secondary" type="button" onClick={() => { setProfileDraft(null); dismissPanel(); }}>取消</button>
-            <button className="primary" disabled={Boolean(draftError)} onClick={() => {
+            <button className="secondary" disabled={Boolean(draftError)} onClick={() => {
 if ((draftError)) return undefined;
 profileStore.saveProfile(profileDraft);
 setProfileDraft(null);
 dismissPanel();
 return undefined;
 }}>保存</button>
+            <button className="primary" disabled={!canConnect} onClick={() => openTarget(false)}>连接</button>
           </div>
         </aside>
       ) : null}

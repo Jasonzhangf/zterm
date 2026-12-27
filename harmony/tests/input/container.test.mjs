@@ -1,20 +1,49 @@
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import test from 'node:test';
 
+const require = createRequire(import.meta.url);
+const ts = require('../../../android/node_modules/typescript');
+
+function transpileArkTs(code, options = {}) {
+  const withoutImports = code
+    .replace(/^import\s+[\s\S]*?\s+from\s+['"][^'"]+['"];?\s*$/gm, '')
+    .replace(/^import\s+.*$/gm, '');
+  const { outputText, diagnostics } = ts.transpileModule(withoutImports, {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: options.module ?? ts.ModuleKind.None,
+    },
+    reportDiagnostics: true,
+  });
+  const errors = (diagnostics ?? []).filter((d) => d.category === ts.DiagnosticCategory.Error);
+  if (errors.length > 0) {
+    throw new Error(`ArkTS transpile failed: ${errors.map((e) => ts.flattenDiagnosticMessageText(e.messageText, '\n')).join('; ')}`);
+  }
+  return outputText;
+}
+
 const source = await readFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url), 'utf8');
 const ability = await readFile(new URL('../../entry/src/main/ets/entryability/EntryAbility.ets', import.meta.url), 'utf8');
+const fileAndShellPolicySource = await readFile(new URL('../../entry/src/main/ets/policy/HarmonyFileAndShellPolicy.ets', import.meta.url), 'utf8');
+const fileAndShellPolicyMod = { exports: {} };
+new Function('exports', 'module', transpileArkTs(fileAndShellPolicySource, { module: ts.ModuleKind.CommonJS }))(
+  fileAndShellPolicyMod.exports,
+  fileAndShellPolicyMod,
+);
+const fileAndShellPolicy = fileAndShellPolicyMod.exports;
 
 // ArkUI rendering requires a device. Execute the actual Back handler separately
 // to verify forwarding and zero side effects before controller attachment.
 function backHandler(controller, attached) {
   const method = source.match(/  onBackPress\(\): boolean \{[\s\S]*?\n  \}/)?.[0];
   assert.ok(method, 'the entry page must handle system Back');
-  const js = method
-    .replace('onBackPress(): boolean', 'onBackPress()')
-    .replace(/\(([^)]*):\s*Error\)/g, '($1)');
-  const page = vm.runInNewContext(`new (class Page { ${js} })()`);
+  const js = transpileArkTs(`class Page { ${method} }`);
+  const page = vm.runInNewContext(`${js}; new Page()`, {
+    decideBackPressAction: fileAndShellPolicy.decideBackPressAction,
+  });
   page.controller = controller;
   page.controllerAttached = attached;
   return () => page.onBackPress();
@@ -55,10 +84,19 @@ test('local entry keeps keyboard and focus ownership in ArkWeb/Web', () => {
   assert.match(source, /win\.on\('keyboardHeightChange', this\.onKeyboardHeightChange\)/);
   assert.match(source, /zterm-harmony-keyboard-inset/);
   assert.match(source, /registerJavaScriptProxy\(this.connectionTask, 'ZTermConnectionTask', \['setRequired'\], \[\], LOCAL_APP_PERMISSION\)/);
+  assert.match(source, /registerJavaScriptProxy\(this\.network, 'ZTermHarmonyNetwork', \['getLocalAddressesJson'\], \[\], LOCAL_APP_PERMISSION\)/);
+  assert.match(source, /registerJavaScriptProxy\(this\.mediaBridge, 'ZTermHarmonyMedia', \['setAudioMuted'\], \[\], LOCAL_APP_PERMISSION\)/);
+  assert.match(source, /this\.mediaBridge\.setAudioMuted\(true\)/);
+  assert.match(source, /\.enableWebAVSession\(false\)/);
+  assert.match(source, /\.mediaOptions\(\{/);
+  assert.match(source, /pauseAllMedia\(\)/);
+  assert.match(source, /resumeAllMedia\(\)/);
   assert.match(source, /registerJavaScriptProxy\(this\.keyboard, 'ZTermHarmonyKeyboard', \['show', 'hide', 'showRemoteIme'\], \[\], LOCAL_APP_PERMISSION\)/);
   assert.match(source, /inputMethod\.getController\(\)\.hideTextInput\(\)/);
   assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyKeyboard'\)/);
   assert.match(source, /deleteJavaScriptRegister\('ZTermConnectionTask'\)/);
+  assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyNetwork'\)/);
+  assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyMedia'\)/);
   assert.match(source, /name: 'ZTermHarmonySystemBars'/);
   assert.match(source, /methodList: \['applyTheme', 'setImmersive', 'setRemoteAndroidGestureCapture'\]/);
   const permissions = Array.from(source.matchAll(/'(\{"javascriptProxyPermission":[^']+)'/g), (match) => JSON.parse(match[1]));
@@ -473,7 +511,7 @@ test('Harmony entry supports App Continuation, desktop orientation, and forwards
   assert.match(ability, /setPreferredOrientation\(window\.Orientation\.FOLLOW_DESKTOP\)/);
   assert.match(ability, /enableLandscapeMultiWindow\(\)/);
 
-  assert.match(source, /registerJavaScriptProxy\(this\.continuation, 'ZTermHarmonyContinuation', \['publishSnapshot', 'consumePending'\], \[\], LOCAL_APP_PERMISSION\)/);
+  assert.match(source, /registerJavaScriptProxy\(this\.continuation, 'ZTermHarmonyContinuation', \['publishSnapshot', 'consumePending', 'getDeviceProfileJson'\], \[\], LOCAL_APP_PERMISSION\)/);
   assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyContinuation'\)/);
   assert.match(source, /registerJavaScriptProxy\(this\.orientation, 'ZTermHarmonyOrientation', \['setOrientation'\], \[\], LOCAL_APP_PERMISSION\)/);
   assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyOrientation'\)/);
@@ -481,10 +519,19 @@ test('Harmony entry supports App Continuation, desktop orientation, and forwards
   assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyFileBridge'\)/);
   assert.match(source, /window\.Orientation\.LANDSCAPE[\s\S]*window\.Orientation\.PORTRAIT[\s\S]*window\.Orientation\.FOLLOW_DESKTOP/);
   assert.match(source, /win\.on\('windowSizeChange', this\.onWindowSizeChange\)/);
-  assert.match(source, /win\.on\('windowStatusChange', this\.onWindowSizeChange\)/);
+  assert.match(source, /win\.on\('windowStatusChange', this\.onWindowStatusChange\)/);
   assert.match(source, /\.onPageEnd\(\(\) => \{/);
   assert.match(source, /this\.appWindow\?\.off\('windowSizeChange', this\.onWindowSizeChange\)/);
+  assert.match(source, /this\.appWindow\?\.off\('windowStatusChange', this\.onWindowStatusChange\)/);
   assert.match(source, /window\.dispatchEvent\(new Event\('resize'\)\)/);
+  assert.match(source, /zterm-harmony-device-profile/);
+  assert.match(source, /zterm-harmony-continuation/);
+  assert.match(source, /\.enableWebAVSession\(false\)/);
+  assert.match(source, /\.mediaOptions\(\{ resumeInterval: 0, audioExclusive: false, audioSessionType: AudioSessionType\.AMBIENT \}\)/);
+  assert.match(source, /mediaSession\.metadata = null/);
+  assert.match(source, /mediaSession\.playbackState = 'none'/);
+  assert.match(ability, /wantConstant\.Params\.SUPPORT_CONTINUE_PAGE_STACK_KEY\] = false/);
+  assert.match(ability, /deviceInfo\.deviceType/);
 });
 
 test('HarmonyFileBridge saves collision-free base64 files and opens/shares with viewData fallback', async () => {
@@ -492,34 +539,7 @@ test('HarmonyFileBridge saves collision-free base64 files and opens/shares with 
     new URL('../../entry/src/main/ets/files/HarmonyFileBridge.ets', import.meta.url),
     'utf8',
   );
-  const stripped = fileBridgeSource
-    .replace(/^import .*$/gm, '')
-    .replace(/^interface [\s\S]*?^\}/gm, '')
-    .replace(/export class /g, 'class ')
-    .replace(/function sanitizeBaseName\(raw: string\): string/, 'function sanitizeBaseName(raw)')
-    .replace(/function splitNameAndExtension\(fileName: string\): (?:FileNameParts|\{ stem: string; ext: string \})/, 'function splitNameAndExtension(fileName)')
-    .replace(/: FileNameParts = /g, ' = ')
-    .replace(/function resolveCollisionFreeName\(existingNames: string\[\], fileName: string\): string/, 'function resolveCollisionFreeName(existingNames, fileName)')
-    .replace(/const taken = new Set<string>\(\);/g, 'const taken = new Set();')
-    .replace(/function inferUtd\(filePath: string, mimeType: string\): string/, 'function inferUtd(filePath, mimeType)')
-    .replace(/private context: common\.UIAbilityContext;/, '')
-    .replace(/constructor\(context: common\.UIAbilityContext\)/, 'constructor(context)')
-    .replace(/private ensureDownloadsDir\(\): string/, 'ensureDownloadsDir()')
-    .replace(/private startViewAbility\(uri: string, mimeType: string\): void/, 'startViewAbility(uri, mimeType)')
-    .replace(/saveFileBase64\(fileName: string, dataBase64: string, mimeType: string\): string/, 'saveFileBase64(fileName, dataBase64, mimeType)')
-    .replace(/openOrShareFile\(filePath: string, mimeType: string, mode: string\): string/, 'openOrShareFile(filePath, mimeType, mode)')
-    .replace(/let fd: number = -1;/g, 'let fd = -1;')
-    .replace(/let existing: string\[\] = \[\];/g, 'let existing = [];')
-    .replace(/const want: Want = /g, 'const want = ')
-    .replace(/const invalid: SaveFileResult = /g, 'const invalid = ')
-    .replace(/const okResult: SaveFileResult = /g, 'const okResult = ')
-    .replace(/const failResult: SaveFileResult = /g, 'const failResult = ')
-    .replace(/const invalid: ActionResult = /g, 'const invalid = ')
-    .replace(/const missing: ActionResult = /g, 'const missing = ')
-    .replace(/const okResult: ActionResult = /g, 'const okResult = ')
-    .replace(/const failResult: ActionResult = /g, 'const failResult = ')
-    .replace(/\(error: Error\)/g, '(error)')
-    .replace(/\(shareError: Error\)/g, '(shareError)');
+  const stripped = transpileArkTs(fileBridgeSource.replace(/export class /g, 'class '));
 
   const files = new Map();
   const existingDirs = new Set();
@@ -577,6 +597,7 @@ test('HarmonyFileBridge saves collision-free base64 files and opens/shares with 
   };
 
   const bridge = vm.runInNewContext(`${stripped}; new HarmonyFileBridge(context);`, {
+    ...fileAndShellPolicy,
     context,
     fileIo,
     fileUri,

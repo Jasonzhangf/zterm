@@ -17,10 +17,11 @@ use anyhow::{Context, Result};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
-use tokio_tungstenite::{connect_async, tungstenite::Message};
+use tokio_tungstenite::tungstenite::Message;
 
 #[derive(Debug, Clone)]
 pub(crate) enum RelaySignalPayload {
@@ -57,6 +58,9 @@ fn format_relay_signal_envelope(peer_id: &str, msg: RelaySignalPayload) -> Strin
     }
 }
 
+#[path = "relay_dns_cache.rs"]
+mod relay_dns_cache;
+
 #[path = "relay_policy.rs"]
 mod relay_policy;
 use relay_policy::*;
@@ -68,17 +72,21 @@ struct RelayLoginTokens {
     user: Option<Value>,
 }
 
-async fn login_relay(base: &str, username: &str, password: &str) -> Result<RelayLoginTokens> {
+async fn login_relay(
+    base: &str,
+    username: &str,
+    password: &str,
+    dns_cache_path: &Path,
+) -> Result<RelayLoginTokens> {
     let login_url = url::Url::parse(base)?.join("api/auth/login")?.to_string();
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
-        .build()?;
-    let resp = client
-        .post(&login_url)
-        .json(&json!({ "username": username, "password": password }))
-        .send()
-        .await
-        .with_context(|| format!("relay login request failed: {login_url}"))?;
+    let payload = json!({ "username": username, "password": password });
+    let resp = relay_dns_cache::post_json_with_dns_fallback(
+        &login_url,
+        &payload,
+        Duration::from_secs(15),
+        dns_cache_path,
+    )
+    .await?;
     if !resp.status().is_success() {
         let status = resp.status();
         let body = resp.text().await.unwrap_or_default();
@@ -414,19 +422,26 @@ pub async fn run_relay_loop(
         }
     };
     let base = normalize_relay_base(&relay.relay_url);
+    let dns_cache_path = relay_dns_cache::relay_dns_cache_path(&cfg.zterm_dir);
     println!("traversal relay: {base} (host={})", relay.host_id);
 
     let mut reconnect_attempt: u32 = 0;
+    let mut skip_next_backoff = false;
     loop {
         let tokens = if !relay.password.is_empty() && !relay.username.is_empty() {
-            match login_relay(&base, &relay.username, &relay.password).await {
+            match login_relay(&base, &relay.username, &relay.password, &dns_cache_path).await {
                 Ok(t) => t,
                 Err(err) => {
                     eprintln!("relay login error: {err}");
                     public_v1.set_relay_connected(false);
                     let delay = resolve_relay_reconnect_delay_ms(reconnect_attempt);
                     reconnect_attempt = reconnect_attempt.saturating_add(1);
-                    tokio::time::sleep(Duration::from_millis(delay)).await;
+                    tokio::select! {
+                        _ = tokio::time::sleep(Duration::from_millis(delay)) => {}
+                        _ = public_v1.relay_reconnect.notified() => {
+                            reconnect_attempt = 0;
+                        }
+                    }
                     continue;
                 }
             }
@@ -470,11 +485,21 @@ pub async fn run_relay_loop(
             .append_pair("appVersion", env!("CARGO_PKG_VERSION"))
             .append_pair("daemonVersion", env!("CARGO_PKG_VERSION"));
 
-        let ws_stream = match connect_async(ws_url.as_str()).await {
-            Ok((stream, _)) => stream,
+        let ws_stream =
+            match relay_dns_cache::connect_ws_with_dns_fallback(ws_url.as_str(), &dns_cache_path)
+                .await
+            {
+                Ok((stream, _)) => stream,
             Err(err) => {
                 eprintln!("relay ws connect error: {err}");
-                tokio::time::sleep(Duration::from_secs(3)).await;
+                let delay = resolve_relay_reconnect_delay_ms(reconnect_attempt);
+                reconnect_attempt = reconnect_attempt.saturating_add(1);
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_millis(delay)) => {}
+                    _ = public_v1.relay_reconnect.notified() => {
+                        reconnect_attempt = 0;
+                    }
+                }
                 continue;
             }
         };
@@ -495,18 +520,18 @@ pub async fn run_relay_loop(
             signal_out_tx.clone(),
         );
         let mut ws_relay_peers: HashMap<String, mpsc::Sender<Value>> = HashMap::new();
-        let mut ping_tick = tokio::time::interval(Duration::from_secs(15));
+        let mut ping_tick = tokio::time::interval(Duration::from_secs(8));
         let mut publish_tick = tokio::time::interval(Duration::from_secs(30));
         let mut control_watch_tick = tokio::time::interval(Duration::from_secs(5));
         let mut last_stream_control_digest: Option<String> = None;
         let mut last_rx = tokio::time::Instant::now();
-        const RELAY_RX_TIMEOUT: Duration = Duration::from_secs(35);
+        const RELAY_RX_TIMEOUT: Duration = Duration::from_secs(20);
 
         loop {
             tokio::select! {
                 _ = ping_tick.tick() => {
                     if last_rx.elapsed() > RELAY_RX_TIMEOUT {
-                        eprintln!("relay ws heartbeat timeout (>35s without pong/rx), reconnecting...");
+                        eprintln!("relay ws heartbeat timeout (>20s without pong/rx), reconnecting...");
                         break;
                     }
                     if write.send(Message::Ping(vec![])).await.is_err() {
@@ -547,6 +572,12 @@ pub async fn run_relay_loop(
                     if write.send(Message::Text(update.to_string())).await.is_err() {
                         break;
                     }
+                }
+                _ = public_v1.relay_reconnect.notified() => {
+                    eprintln!("relay reconnect requested, reconnecting immediately...");
+                    reconnect_attempt = 0;
+                    skip_next_backoff = true;
+                    break;
                 }
                 Some((peer_id, msg)) = signal_out_rx.recv() => {
                     let env = format_relay_signal_envelope(&peer_id, msg);
@@ -638,10 +669,20 @@ pub async fn run_relay_loop(
         }
 
         public_v1.set_relay_connected(false);
+        if skip_next_backoff {
+            skip_next_backoff = false;
+            eprintln!("relay ws reconnecting immediately...");
+            continue;
+        }
         let delay = resolve_relay_reconnect_delay_ms(reconnect_attempt);
         reconnect_attempt = reconnect_attempt.saturating_add(1);
         eprintln!("relay ws disconnected, reconnecting in {delay}ms...");
-        tokio::time::sleep(Duration::from_millis(delay)).await;
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_millis(delay)) => {}
+            _ = public_v1.relay_reconnect.notified() => {
+                reconnect_attempt = 0;
+            }
+        }
     }
 }
 
@@ -806,9 +847,9 @@ mod tests {
         let parsed_val: Value = serde_json::from_str(&env_val).expect("valid value envelope json");
         assert_eq!(parsed_raw, parsed_val);
 
-        assert_eq!(resolve_relay_reconnect_delay_ms(0), 500);
-        assert_eq!(resolve_relay_reconnect_delay_ms(1), 1_000);
-        assert_eq!(resolve_relay_reconnect_delay_ms(2), 2_000);
+        assert_eq!(resolve_relay_reconnect_delay_ms(0), 300);
+        assert_eq!(resolve_relay_reconnect_delay_ms(1), 600);
+        assert_eq!(resolve_relay_reconnect_delay_ms(2), 1_200);
         assert_eq!(resolve_relay_reconnect_delay_ms(3), 3_000);
         assert_eq!(resolve_relay_reconnect_delay_ms(10), 3_000);
 

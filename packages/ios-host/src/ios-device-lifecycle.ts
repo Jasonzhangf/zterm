@@ -23,22 +23,26 @@ export function isIosDeviceLifecycleSignal(value: unknown): value is IosDeviceLi
   return IOS_DEVICE_LIFECYCLE_SIGNAL_CHIP.run({ value }).valid;
 }
 
+function failLifecycle(message: string): never {
+  throw new TypeError(message);
+}
+
 /** Projects a Capacitor AppState change into a typed iOS device lifecycle signal. */
 export function projectAppStateChange(appState: {
   isActive: boolean;
   isMultiTasking: boolean;
   batteryLevel?: number;
 }): IosDeviceLifecycleSignal {
-const hasState = typeof appState === 'object' && appState !== null;
-return (!hasState) ? (() => { throw new TypeError('appState is required'); })() : (() => {
-const projection = IOS_APP_STATE_PROJECTION_CHIP.run({
-    hasState,
-    isActive: appState.isActive === true,
-    batteryLevelPresent: appState.batteryLevel !== undefined,
-    batteryLevel: appState.batteryLevel ?? 0,
-  });
-return (projection.invalid) ? (() => { throw new TypeError('appState is required'); })() : (() => projection.signal)();
-})();
+  const hasState = typeof appState === 'object' && appState !== null;
+  const projection = hasState
+    ? IOS_APP_STATE_PROJECTION_CHIP.run({
+        hasState,
+        isActive: appState.isActive === true,
+        batteryLevelPresent: appState.batteryLevel !== undefined,
+        batteryLevel: appState.batteryLevel ?? 0,
+      })
+    : null;
+  return !projection || projection.invalid ? failLifecycle('appState is required') : projection.signal;
 }
 
 export interface IosDeviceLifecycleBridge {

@@ -109,7 +109,6 @@ export interface BridgeSettings {
   terminalCacheLines: number;
   terminalThemeId: TerminalThemeId;
   terminalShellSkin?: TerminalShellSkin;
-  raisedControls?: boolean;
   terminalFontSize?: TerminalFontSize;
   terminalWidthMode: TerminalWidthMode;
   terminalSessionGroupLayoutMode?: TerminalSessionGroupLayoutMode;
@@ -153,7 +152,6 @@ export const DEFAULT_BRIDGE_SETTINGS: BridgeSettings = {
   terminalCacheLines: DEFAULT_TERMINAL_CACHE_LINES,
   terminalThemeId: DEFAULT_TERMINAL_THEME_ID,
   terminalShellSkin: 'auto',
-  raisedControls: false,
   terminalFontSize: 'minimum',
   terminalWidthMode: 'adaptive-phone',
   terminalSessionGroupLayoutMode: 'auto',
@@ -725,7 +723,6 @@ return {
     terminalCacheLines,
     terminalThemeId,
     terminalShellSkin,
-    raisedControls: candidate.raisedControls === true,
     terminalFontSize,
     terminalWidthMode,
     terminalSessionGroupLayoutMode,

@@ -141,12 +141,10 @@ const CONTAINER_STYLE: CSSProperties = {
   gap: 4,
   maxWidth: 'calc(100% - 24px)',
   padding: '6px 8px',
-  borderRadius: 12,
+  borderRadius: 10,
   border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 36%, transparent)',
   background: 'color-mix(in srgb, var(--shell-panelSurface) 94%, transparent)',
   color: 'var(--shell-panelText)',
-  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.34)',
-  backdropFilter: 'blur(12px)',
   pointerEvents: 'auto',
 };
 
@@ -546,7 +544,6 @@ export function MacAndroidHostStageOverlay({
             border: '1px solid rgba(148, 163, 184, 0.34)',
             background: 'rgba(15, 23, 42, 0.95)',
             color: '#e2e8f0',
-            boxShadow: '0 10px 28px rgba(0, 0, 0, 0.42)',
             pointerEvents: 'auto',
           }}
         >
@@ -558,7 +555,7 @@ export function MacAndroidHostStageOverlay({
                   data-testid="mac-android-lock-state-badge"
                   data-lock-state={unlockStatus?.lockState}
                   style={{
-                    fontSize: 10,
+                    fontSize: 11,
                     fontWeight: 600,
                     padding: '1px 6px',
                     borderRadius: 999,
@@ -675,7 +672,7 @@ export function MacAndroidHostStageOverlay({
                   className="mac-secondary-button"
                   data-testid="mac-android-pattern-clear"
                   disabled={circuitBroken || patternDots.length === 0}
-                  style={{ fontSize: 10, padding: '2px 6px' }}
+                  style={{ fontSize: 11, padding: '2px 6px' }}
                   onClick={() => setPatternDots([])}
                 >
                   重置图案

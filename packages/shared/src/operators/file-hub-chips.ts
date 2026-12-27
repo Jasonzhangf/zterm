@@ -3,7 +3,7 @@ import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 import type { RelayDirectoryDevice } from '../connection/relay-directory.js';
 
 export const FILE_HUB_T2S_DIR_NAME = 'zterm-hub';
-export const FILE_HUB_T2S_PHYSICAL_ROOT = '/tmp/zfsv3/nvme11/18675515367a/data/zterm-hub';
+export const FILE_HUB_T2S_PHYSICAL_ROOT = '/srv/zterm-hub';
 export const FILE_HUB_SHARE_DIR_NAME = 'share';
 export const FILE_HUB_STORAGE_APP_ID = 'zterm-storage';
 export const FILE_HUB_STORAGE_CAPABILITY = 'file-hub-storage';

@@ -313,4 +313,27 @@ public final class AndroidDaemonHostServiceTest {
             AndroidAccessibilityAutoEnabler.buildMergedEnabledServicesValue(comp, comp)
         );
     }
+
+    @Test
+    public void readSavedAuthTokenAndShouldNotifyRelayReconnect() throws Exception {
+        File ztermDir = tempFolder.newFolder(".zterm-auth");
+        assertEquals("", AndroidDaemonHostService.readSavedAuthToken(ztermDir));
+        assertFalse(AndroidDaemonHostService.shouldNotifyRelayReconnect(false, false));
+        assertFalse(AndroidDaemonHostService.shouldNotifyRelayReconnect(true, true));
+        assertTrue(AndroidDaemonHostService.shouldNotifyRelayReconnect(true, false));
+
+        File cfg = new File(ztermDir, "config.json");
+        JSONObject root = new JSONObject()
+            .put("zterm", new JSONObject()
+                .put("android", new JSONObject()
+                    .put("daemon", new JSONObject().put("authToken", " tok-android-1 "))));
+        Files.write(cfg.toPath(), root.toString().getBytes(StandardCharsets.UTF_8));
+        assertEquals("tok-android-1", AndroidDaemonHostService.readSavedAuthToken(ztermDir));
+
+        JSONObject mobileRoot = new JSONObject()
+            .put("mobile", new JSONObject()
+                .put("daemon", new JSONObject().put("authToken", "tok-mobile-2")));
+        Files.write(cfg.toPath(), mobileRoot.toString().getBytes(StandardCharsets.UTF_8));
+        assertEquals("tok-mobile-2", AndroidDaemonHostService.readSavedAuthToken(ztermDir));
+    }
 }

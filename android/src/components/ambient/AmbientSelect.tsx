@@ -12,20 +12,19 @@ export const AMBIENT_SELECT_VARIANT_STYLE_TABLE: Readonly<
 > = Object.freeze({
   settings: {
     width: '100%',
+    height: 'auto',
     minHeight: '44px',
-    borderRadius: '12px',
-    border: '1px solid var(--zterm-skeu-edge-dark)',
-    colorScheme: 'dark',
-    backgroundColor: 'var(--zterm-skeu-well)',
-    color: 'var(--zterm-skeu-text)',
-    boxShadow: 'var(--zterm-skeu-inset-shadow)',
-    textShadow: 'none',
+    lineHeight: '22px',
+    verticalAlign: 'middle',
+    borderRadius: '8px',
+    border: '1px solid var(--zterm-settings-border)',
+    colorScheme: 'inherit',
+    backgroundColor: 'var(--zterm-settings-field)',
+    color: 'var(--zterm-settings-text)',
     fontSize: '15px',
-    padding: '0 12px',
+    padding: '10px 12px',
     boxSizing: 'border-box',
-    minWidth: 0,
-  },
-});
+    minWidth: 0 } });
 
 export const AmbientSelect = forwardRef<HTMLSelectElement, AmbientSelectProps>(
   function AmbientSelect({ variant = 'settings', style, className, ...props }, ref) {
@@ -37,8 +36,7 @@ export const AmbientSelect = forwardRef<HTMLSelectElement, AmbientSelectProps>(
         className={ambientClass}
         style={{
           ...materialStyle,
-          ...stripAmbientFieldMaterial(style),
-        }}
+          ...stripAmbientFieldMaterial(style) }}
         {...props}
       />
     );

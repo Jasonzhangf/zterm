@@ -156,15 +156,17 @@ export function installHarmonyDropBridge(): void {
   })();
 }
 
+function failDropFetch(status: number): never {
+  throw new Error(`读取中转站内容失败 (HTTP ${status})`);
+}
+
 export async function fetchHarmonyDropFile(
   item: Extract<HarmonyDropItem, { kind: 'image' | 'file' }>,
 ): Promise<File> {
   const hw = typeof window !== 'undefined' ? (window as HarmonyWindow) : undefined;
   try {
     const res = await fetch(item.url);
-    !res.ok
-      ? (() => { throw new Error(`读取中转站内容失败 (HTTP ${res.status})`); })()
-      : undefined;
+    void (!res.ok && failDropFetch(res.status));
     const blob = await res.blob();
     const mimeType = item.mimeType || blob.type || (item.kind === 'image' ? 'image/png' : 'application/octet-stream');
     return new File([blob], item.name, { type: mimeType });
@@ -214,10 +216,8 @@ export async function resolveHarmonyDropItems(
 }
 
 export function dropItemToUploadFile(item: ResolvedSuperHubDropItem): File {
-  return item.file ?? (() => {
-    const text = item.text ?? item.label ?? '';
-    return new File([text], `clip-${Date.now()}.txt`, { type: 'text/plain;charset=utf-8' });
-  })();
+  const text = item.text ?? item.label ?? '';
+  return item.file ?? new File([text], `clip-${Date.now()}.txt`, { type: 'text/plain;charset=utf-8' });
 }
 
 export function resolveHtml5DroppedFiles(dataTransfer: DataTransfer | null | undefined): ResolvedSuperHubDropItem[] {

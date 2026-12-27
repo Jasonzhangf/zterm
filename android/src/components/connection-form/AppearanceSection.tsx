@@ -9,7 +9,7 @@ interface AppearanceSectionProps {
 
 export function AppearanceSection({ pinned, onPinnedChange }: AppearanceSectionProps) {
   return (
-    <ConnectionSection title="Appearance" description="Visual emphasis and card placement preferences.">
+    <ConnectionSection title="外观" description="卡片显示位置与视觉重点。">
       <AmbientButton
         type="button"
         onClick={() => onPinnedChange(!pinned)}
@@ -17,34 +17,20 @@ export function AppearanceSection({ pinned, onPinnedChange }: AppearanceSectionP
           width: '100%',
           minHeight: '58px',
           padding: '0 16px',
-          borderRadius: '20px',
+          borderRadius: '10px',
           border: `1px solid ${mobileTheme.colors.lightBorder}`,
           backgroundColor: pinned ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-settings-field)',
           color: pinned ? 'var(--zterm-settings-accent)' : 'var(--zterm-settings-text)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          fontWeight: 700,
+          fontWeight: 600,
           cursor: 'pointer',
         }}
       >
-        <span>Pin this connection to the top</span>
-        <span>{pinned ? 'ON' : 'OFF'}</span>
+        <span>置顶此连接</span>
+        <span>{pinned ? '已开启' : '已关闭'}</span>
       </AmbientButton>
-
-      <div
-        style={{
-          borderRadius: '20px',
-          padding: '14px 16px',
-          backgroundColor: 'var(--zterm-settings-field)',
-          color: 'var(--zterm-settings-muted)',
-          fontSize: '13px',
-          lineHeight: 1.5,
-        }}
-      >
-        Icon theme, terminal preview style, and card artwork stay as future extension fields. For now this section locks the
-        mobile information architecture and keeps pinned state in the new layout.
-      </div>
     </ConnectionSection>
   );
 }

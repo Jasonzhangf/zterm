@@ -841,7 +841,7 @@ return undefined;
   const captureFrozenFrameNowRef = useRef<(() => boolean) | null>(null); const captureFrozenFrameNow = useCallback(() => captureFrozenFrameNowRef.current?.() ?? false, []);
   const imeOpenForAspectResize = Math.max(0, Math.round(bottomInsetPx)) > Math.max(0, Math.round(bottomChromeInsetPx));
   const unkeyboardedFullscreenHeightRef = useRef<number | null>(null);
-    if ((!pipActive && isRemoteWindowLockedInFullscreen(state) && !imeOpenForAspectResize && typeof window !== 'undefined' && window.innerHeight > 0)) unkeyboardedFullscreenHeightRef.current = window.innerHeight;
+  if (!pipActive && (isRemoteWindowLockedInFullscreen(state) || immersiveFullscreen) && !imeOpenForAspectResize && typeof window !== 'undefined' && window.innerHeight > 0) unkeyboardedFullscreenHeightRef.current = window.innerHeight;
   const { handleCanvasProjectionError, handleBrowserUserAgentChange } = useRemoteWindowLifecycleEffects({
     activeSessionId,
     appForegroundActive,
@@ -1246,7 +1246,7 @@ return browserOnly ? candidates.filter(isRemoteWindowBrowserTarget) : candidates
     transform: `translate(${floatingOffset.x}px, ${floatingOffset.y}px)`,
   };
   const embeddedOverlayStyle = { ...styles.floatingOverlay,
-    position: 'relative' as const, inset: 'auto', right: 'auto', bottom: 'auto', width: '100%', maxWidth: 'none', maxHeight: 'none', height: '100%', flex: '1 1 auto', border: 0, borderRadius: 0, boxShadow: 'none', zIndex: 'auto' };
+    position: 'relative' as const, inset: 'auto', right: 'auto', bottom: 'auto', width: '100%', maxWidth: 'none', maxHeight: 'none', height: '100%', flex: '1 1 auto', border: 0, borderRadius: 0, zIndex: 'auto' };
   const fullscreenOverlayStyle = imeOpenForAspectResize && unkeyboardedFullscreenHeightRef.current
     ? { ...styles.fullscreenOverlay, top: 0, bottom: 'auto', height: `${unkeyboardedFullscreenHeightRef.current}px`, paddingBottom: 0 }
     : { ...styles.fullscreenOverlay, paddingBottom: 0 };
@@ -1408,9 +1408,14 @@ return undefined;
       data-dual-stream-phase={dualStreamSwitch.phase}
       data-display-mode={state.mode === 'fullscreen' ? fullscreenDisplayMode : initialFullscreenDisplayMode}
       data-surface-mode={renderProjection.surfaceMode}
-      style={pipActive ? renderProjection.overlayContainerStyle : androidMinimalChrome ? { ...renderProjection.overlayContainerStyle, position: 'fixed', inset: 0, width: '100vw', height: '100dvh', zIndex: 9990, paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 0, borderRadius: 0, display: 'flex', flexDirection: 'column', background: '#000' } : immersiveFullscreen ? { ...renderProjection.overlayContainerStyle, position: 'fixed', inset: 0, width: '100vw', height: '100vh', zIndex: 9999, paddingTop: 0, paddingBottom: 0, borderRadius: 0 } : workspacePane ? { ...renderProjection.overlayContainerStyle, position: 'absolute', inset: 0, width: '100%', height: '100%', paddingTop: 0, paddingBottom: 0, borderRadius: 0 } : renderProjection.overlayContainerStyle}
+      style={pipActive ? renderProjection.overlayContainerStyle : androidMinimalChrome ? { ...renderProjection.overlayContainerStyle, position: 'fixed', inset: 0, width: '100vw', height: '100dvh', zIndex: 9990, paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 0, borderRadius: 0, display: 'flex', flexDirection: 'column', background: '#000' } : immersiveFullscreen ? { ...renderProjection.overlayContainerStyle, position: 'fixed', top: 0, left: 0, right: 0, bottom: imeOpenForAspectResize && unkeyboardedFullscreenHeightRef.current ? 'auto' : 0, width: '100vw', height: imeOpenForAspectResize && unkeyboardedFullscreenHeightRef.current ? `${unkeyboardedFullscreenHeightRef.current}px` : '100vh', zIndex: 9999, paddingTop: 0, paddingBottom: 0, borderRadius: 0 } : workspacePane ? { ...renderProjection.overlayContainerStyle, position: 'absolute', inset: 0, width: '100%', height: '100%', paddingTop: 0, paddingBottom: 0, borderRadius: 0 } : renderProjection.overlayContainerStyle}
     >
       {immersiveFullscreen && !isLockedAndroidTarget ? <RemoteWindowImmersiveExitPill onExit={exitImmersive} /> : null}
+      {immersiveFullscreen && !pipActive && !androidMinimalChrome && streamStatusOpen ? (
+        <div data-testid="remote-window-immersive-more-anchor" style={{ position: 'fixed', top: 0, left: 0, right: 0, height: 'max(48px, calc(env(safe-area-inset-top, 0px) + 44px))', zIndex: 10010, pointerEvents: 'none' }}>
+          <div style={{ position: 'relative', width: '100%', height: '100%', pointerEvents: 'auto' }}>{lockedMoreContent(null)}</div>
+        </div>
+      ) : null}
       {inputError ? <div role="alert" data-testid="remote-window-input-error" style={{ position: 'absolute', top: 48, left: 12, right: 12, zIndex: 120, padding: 10, background: 'var(--zterm-panel-bg)', color: 'var(--zterm-panel-text)' }}>输入失败：{inputError}</div> : null}
       {!pipActive && !immersiveFullscreen && !androidMinimalChrome && toolbarProps && (workspacePane
         ? <WorkspaceToolbarBinding {...toolbarProps} ref={lockedToolbarRef} />
@@ -1445,11 +1450,14 @@ return undefined;
       {!immersiveFullscreen && !androidMinimalChrome && renderProjection.showBottomDock && authority.controls && stageGutterLayout.mode === 'side-rails' && (
         <RemoteWindowSideGutterRails layout={stageGutterLayout} inputMode={inputMode} inputSupported={isRemoteWindowInputSupported(state.target)} networkHudOpen={networkHudOpen} moreOpen={streamStatusOpen} openCorner={openCorner} screenshotBusy={screenshotBusy} onScreenshot={handleRemoteWindowScreenshot} onToggleInputMode={() => handleSelectInputMode(inputMode === 'touch' ? 'mouse' : 'touch')} onToggleNetworkHud={() => setNetworkHudOpen(!networkHudOpen)} onToggleCorner={toggleCorner} onToggleMore={toggleStreamStatus} onRequestKeyboard={handleRequestKeyboard} onQuickKey={authority.input && activeSessionId && currentLockedStreamId && currentLockedTarget ? (events) => { void dispatchRemoteWindowInputEvents([...events]); } : undefined} sessionId={activeSessionId} streamId={state.streamId} canImagePaste={Boolean(authority.input && onImagePaste && !navigation?.blocked)} canFileAttach={Boolean(authority.input && onFileAttach && !navigation?.blocked)} pasteShortcut={effectivePasteShortcut} coordinateSpace={state.target.capture.coordinateSpace} />
       )}
-      {!immersiveFullscreen && !androidMinimalChrome && renderProjection.showBottomDock && authority.controls ? (
+      {!pipActive && !androidMinimalChrome && (renderProjection.showBottomDock || immersiveFullscreen) && authority.controls ? (
         <Dock
           suppressCornerTriggers={stageGutterLayout.mode === 'side-rails'}
           leftRailInsetPx={stageGutterLayout.mode === 'side-rails' ? stageGutterLayout.leftRailWidth + 12 : 0}
           rightRailInsetPx={stageGutterLayout.mode === 'side-rails' ? stageGutterLayout.rightRailWidth + 12 : 0}
+          stageWidthPx={lockedBaseSurface?.width ?? 0}
+          stageHeightPx={lockedBaseSurface?.height ?? 0}
+          bottomBlankPx={lockedBaseSurface && lockedBaseRect ? Math.max(0, Math.round(lockedBaseSurface.height - (lockedBaseRect.top + lockedBaseRect.height))) : undefined}
           openCorner={openCorner} onInputExpandedChange={cornerNavigation.setInputExpanded}
           onToggleCorner={toggleCorner}
           moreOpen={streamStatusOpen}
@@ -1529,7 +1537,7 @@ setStartRefusedReason(result?.refusedReason ?? null);
 return undefined;
 }}
       />
-      <style>{`[data-testid="remote-window-control-strip"]::-webkit-scrollbar{display:none}@keyframes zterm-remote-window-shot-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}@keyframes zterm-remote-window-shot-pop{from{transform:translate(-50%,-6px) scale(.96);opacity:0}to{transform:translate(-50%,0) scale(1);opacity:1}}@keyframes zterm-remote-window-shot-pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--zterm-panel-accent) 28%,transparent)}70%{box-shadow:0 0 0 10px transparent}100%{box-shadow:0 0 0 0 transparent}}`}</style>
+      <style>{`[data-testid="remote-window-control-strip"]::-webkit-scrollbar{display:none}@keyframes zterm-remote-window-shot-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}@keyframes zterm-remote-window-shot-pop{from{transform:translate(-50%,-6px) scale(.96);opacity:0}to{transform:translate(-50%,0) scale(1);opacity:1}}@keyframes zterm-remote-window-shot-pulse{0%{opacity:1}50%{opacity:.72}100%{opacity:1}}`}</style>
     </>
   );
 });

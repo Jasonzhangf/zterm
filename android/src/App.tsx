@@ -4,32 +4,27 @@ import {
   generateWorkspaceId,
   isSessionOpenRuntimeEntry,
   resolveAndroidStageAspectRatio,
-  sessionSemanticOwnersMatch,
-} from '@zterm/shared';
+  sessionSemanticOwnersMatch } from '@zterm/shared';
 import {
   APP_DEEP_LINK_SESSION_ROUTE_CHIPS,
-  APP_DEEP_LINK_SESSION_ROUTE_TABLE,
-} from './live-tui-runtime-chips';
+  APP_DEEP_LINK_SESSION_ROUTE_TABLE } from './live-tui-runtime-chips';
 import { rememberPlayingStream } from './pages/connections-page-helpers';
 import { createFileHubTransportPort, FileHubDrawer } from './pages/FileHubDrawer';
 import { QuickDropChoiceModal, type PendingQuickDropState } from './components/hub/QuickDropChoiceModal';
 import { QuickDropToast } from './components/hub/QuickDropToast';
 import {
   buildHubTargetOptions,
-  readLastHubTarget,
-} from './lib/quick-hub-client';
+  readLastHubTarget } from './lib/quick-hub-client';
 import {
   isAndroidShareIntentSupported,
   ShareIntent,
-  type SharedIntentPayload,
-} from './plugins/ShareIntentPlugin';
+  type SharedIntentPayload } from './plugins/ShareIntentPlugin';
 import {
   harmonyDropSignalChannel,
   openFileHubSignalChannel,
   resolveHarmonyDropItems,
   resolveHtml5DroppedFiles,
-  type ResolvedSuperHubDropItem,
-} from './lib/harmony-drop-bridge';
+  type ResolvedSuperHubDropItem } from './lib/harmony-drop-bridge';
 /**
  * App - 主应用入口
  * 只负责页面级切换与跨页 orchestration。
@@ -40,8 +35,7 @@ import type { MutableRefObject } from 'react';
 import { Capacitor } from '@capacitor/core';
 import {
   parseConnectionConfigShareLink,
-  usePermissionChecklist,
-} from '@zterm/shared';
+  usePermissionChecklist } from '@zterm/shared';
 import { createAndroidPermissionChecklistAdapter } from './lib/android-permission-checklist';
 import { buildAppRootContainerStyle, useAppThemeCssVars } from './pages/useAppThemeCssVars';
 import { useAppDebugSnapshot } from './pages/useAppDebugSnapshot';
@@ -69,24 +63,26 @@ import { buildVerificationSessionTarget, useVerificationSessionOpen, type Verifi
 import { updateBridgeSettingsTerminalWidthMode } from './lib/terminal-width-mode-manager';
 import { upsertBridgeServer } from './lib/bridge-settings';
 import {
-  type ZtermVerificationDownloadTarget,
-} from './lib/zterm-verification-queue';
+  type ZtermVerificationDownloadTarget } from './lib/zterm-verification-queue';
 import { applyTraversalRelaySettings } from './lib/traversal-relay-client';
 import { APP_VERSION, APP_VERSION_CODE } from './lib/app-version';
 import {
   isDagpipeNativeCapable,
   runDagpipePhase6Control,
-  runDagpipePhase6Composition,
-} from './lib/dagpipe-native-client';
+  runDagpipePhase6Composition } from './lib/dagpipe-native-client';
 import { useFileBrowserSessionPortOwner } from './lib/plugin-file-browser/file-browser-session-port';
 import { buildAppUpdateManifestCandidates } from './lib/app-update-relay-manifest';
 import type { AppUpdateManifestCandidate, AppUpdateRouteSnapshot } from './lib/app-update';
 import { openConnectionsPage, openStreamPage, openTerminalPage } from './lib/page-state';
+import { SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE } from './lib/mobile-ui';
 import {
+  adaptHarmonyContinuationSnapshotForTarget,
   buildHarmonyContinuationSnapshot,
   consumeHarmonyContinuationSnapshot,
+  decideHarmonyContinuationRouteAction,
   publishHarmonyContinuationSnapshot,
-} from './lib/harmony-continuation';
+  readHarmonyDeviceProfile,
+  subscribeHarmonyContinuation } from './lib/harmony-continuation';
 import { subscribeNativeForegroundResume } from './lib/native-lifecycle-channel';
 import { formatCompactWorkspaceTabLabel } from './pages/workspace-tab-label';
 import {
@@ -95,8 +91,7 @@ import {
   removeWorkspaceTabThumbnail,
   startWorkspaceTabThumbnailAutoRefresh,
   subscribeWorkspaceTabThumbnails,
-  triggerWorkspaceTabThumbnailCapture,
-} from './lib/workspace-tab-thumbnails';
+  triggerWorkspaceTabThumbnailCapture } from './lib/workspace-tab-thumbnails';
 import { ConnectionsPage } from './pages/ConnectionsPage';
 import { ClipboardHubDrawer } from './pages/ClipboardHubDrawer';
 import { HubFloatingOrb } from './components/hub/HubFloatingOrb';
@@ -125,8 +120,7 @@ import {
   reduceBusinessFloatingWindowMode,
   writePersistedBusinessFloatingState,
   type BusinessFloatingEvent,
-  type PersistedBusinessFloatingState,
-} from './pages/WorkspaceFloatingWindowOverlay';
+  type PersistedBusinessFloatingState } from './pages/WorkspaceFloatingWindowOverlay';
 import { WorkspaceControlsProvider, WorkspaceControls, decideWorkspaceBack, useWorkspaceNavigation } from './components/terminal/WorkspaceControls';
 import { projectHomeSavedConnections } from './lib/home-connection-projection';
 import type { AndroidWorkspaceState, Host, TerminalWidthMode, TraversalRelayDeviceSnapshot, WorkspaceContent } from './lib/types';
@@ -152,33 +146,27 @@ import { PluginHostControlNode } from './lib/plugin-host/plugin-host-control-nod
 import {
   DEBUG_CONSOLE_UI_SLOT_ID,
   type TerminalDebugOverlayProps,
-  type TerminalDebugOverlaySlot,
-} from './lib/plugin-debug-console/debug-console-contract';
+  type TerminalDebugOverlaySlot } from './lib/plugin-debug-console/debug-console-contract';
 import {
   FILE_BROWSER_UI_SLOT_ID,
   type FileBrowserUiProps,
-  type TerminalFileBrowserSlot,
-} from './lib/plugin-file-browser/file-browser-contract';
+  type TerminalFileBrowserSlot } from './lib/plugin-file-browser/file-browser-contract';
 import {
   SETTINGS_UPDATE_UI_SLOT_ID,
   type SettingsUpdateUiProps,
-  type SettingsUpdateUiSlot,
-} from './lib/plugin-settings-update/settings-update-contract';
+  type SettingsUpdateUiSlot } from './lib/plugin-settings-update/settings-update-contract';
 import {
   REMOTE_WINDOW_UI_SLOT_ID,
   type RemoteWindowUiProps,
-  type TerminalRemoteWindowSlot,
-} from './lib/plugin-remote-window/remote-window-contract';
+  type TerminalRemoteWindowSlot } from './lib/plugin-remote-window/remote-window-contract';
 import {
   QUICKBAR_UI_SLOT_ID,
   type QuickBarUiProps,
-  type TerminalQuickBarSlot,
-} from './lib/plugin-quickbar/quickbar-contract';
+  type TerminalQuickBarSlot } from './lib/plugin-quickbar/quickbar-contract';
 import {
   TERMINAL_SHELL_UI_SLOT_ID,
   type TerminalShellUiProps,
-  type TerminalShellUiSlot,
-} from './lib/plugin-terminal-shell/terminal-shell-contract';
+  type TerminalShellUiSlot } from './lib/plugin-terminal-shell/terminal-shell-contract';
 
 interface AppContentProps {
   initialStream?: WorkspaceStreamSelection;
@@ -191,6 +179,7 @@ interface AppContentProps {
   networkIdentity?: NetworkIdentityRuntime;
   shellOverlayBlocked?: boolean;
   onOpenMonitor?: () => void;
+  onRegisterOpenSettings?: (openSettings: () => void) => void;
   onRelayDevicesSnapshot?: (devices: TraversalRelayDeviceSnapshot[]) => void;
   renderDebugConsole?: TerminalDebugOverlaySlot['render'];
   renderFileBrowser?: TerminalFileBrowserSlot['render'];
@@ -238,14 +227,14 @@ export function AppContent({
   networkIdentity,
   shellOverlayBlocked = false,
   onOpenMonitor,
+  onRegisterOpenSettings,
   onRelayDevicesSnapshot,
   renderDebugConsole,
   renderFileBrowser,
   renderSettingsUpdate,
   renderRemoteWindow,
   renderQuickBar,
-  renderTerminalShell,
-}: AppContentProps) {
+  renderTerminalShell }: AppContentProps) {
   const focusHomeSettings = useRef(false);
   const workspacePickerOriginRef = useRef<{ workspaceId: string; paneId: string; hostId?: string; multiSelect?: boolean; autoApplySingle?: boolean } | null>(null);
   const [pendingPaneAttachIntent, setPendingPaneAttachIntent] = useState<{ sessionIds: string[]; paneId: string; nonce: number } | null>(null);
@@ -290,8 +279,7 @@ void resolveHarmonyDropItems(rawItems)
 setPendingSuperHubDrop({
   items: resolved,
   forceHubOnly: false,
-  showHubPicker: false,
-});
+  showHubPicker: false });
 })())
         .catch(() => undefined);
 })());
@@ -327,8 +315,7 @@ setPendingSuperHubDrop({
     setAppDialog({
       tone: 'error',
       title: '设置保存失败',
-      message: error instanceof Error ? error.message : String(error),
-    });
+      message: error instanceof Error ? error.message : String(error) });
   }, [setAppDialog]);
   const persistBridgeSettings = useCallback<typeof setBridgeSettings>((next) => {
     const result = setBridgeSettings(next);
@@ -349,15 +336,13 @@ setPendingSuperHubDrop({
       showCancel: true,
       onConfirm: () => {
         openSettingsPageRef.current?.();
-      },
-    });
+      } });
   }, []);
   const { relayDevices, refreshControlDirectory } = useRelayDeviceStream({
     bridgeSettings,
     setBridgeSettings,
     onPersistenceError: reportBridgeSettingsPersistenceFailure,
-    onAuthenticationInvalidated: reportRelayAuthenticationInvalidated,
-  });
+    onAuthenticationInvalidated: reportRelayAuthenticationInvalidated });
   useEffect(() => {
     onRelayDevicesSnapshot?.(relayDevices);
   }, [onRelayDevicesSnapshot, relayDevices]);
@@ -403,19 +388,16 @@ setPendingSuperHubDrop({
     rollbackBackup,
     isRollingBack,
     rollbackToPreviousVersion,
-    rollbackToPreviousEntry,
-  } = useAppUpdate({
+    rollbackToPreviousEntry } = useAppUpdate({
     getActiveSessionRoute: () => appUpdateRouteRef.current,
-    getManifestCandidates: () => appUpdateManifestCandidatesRef.current,
-  });
+    getManifestCandidates: () => appUpdateManifestCandidatesRef.current });
 
   const {
     exporting: configExporting,
     importing: configImporting,
     lastError: _configExportError,
     exportConfig,
-    importConfig,
-  } = useConfigExport();
+    importConfig } = useConfigExport();
 
   useEffect(() => {
 const wsHostUrl = bridgeSettings.traversalRelay?.wsHostUrl?.trim() || '';
@@ -477,15 +459,13 @@ applyRelayManifestSource(wsHostUrl);
     runScheduleJobNow,
     getSessionScheduleState,
     getSessionRenderBufferStore,
-    getPendingAttachments,
-  } = useSession();
+    getPendingAttachments } = useSession();
   useEffect(() => (!networkIdentity) ? undefined : (() => {
 void networkIdentity.resample().catch((error: unknown) => {
       const snapshotError = projectNetworkIdentitySnapshotError(error);
       reportTargetNetworkProbeError({
         type: 'TargetNetworkProbeError04NativeSnapshot',
-        message: snapshotError.message,
-      });
+        message: snapshotError.message });
     });
 })(), [networkIdentity, reportTargetNetworkProbeError]);
   useAttachmentNotifications({ getPendingAttachments });
@@ -518,8 +498,7 @@ if (!sid) return;
   if (!canSessionSendConnectedControl(sess)) return;
   sendMessageRaw(sid, {
     type: 'remote-window-shortcuts-get-request',
-    payload: { requestId: `android-shortcuts-get-${Date.now()}` },
-  });
+    payload: { requestId: `android-shortcuts-get-${Date.now()}` } });
 }
 }, [sendMessageRaw, state.activeSessionId, state.sessions]);
   const shortcutFrequencyStorage = useShortcutFrequencyStorage();
@@ -558,14 +537,12 @@ if (!sid) return;
   }, [floatingEntity.targetKey]);
   const [floatingViewport, setFloatingViewport] = useState<{ width: number; height: number }>(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 390,
-    height: typeof window !== 'undefined' ? window.innerHeight : 844,
-  }));
+    height: typeof window !== 'undefined' ? window.innerHeight : 844 }));
   useEffect(() => {
     const syncViewport = () => {
       setFloatingViewport({
         width: window.innerWidth,
-        height: window.innerHeight,
-      });
+        height: window.innerHeight });
     };
     window.addEventListener('resize', syncViewport);
     return () => window.removeEventListener('resize', syncViewport);
@@ -596,8 +573,7 @@ if (!sid) return;
     return {
       id: page.id,
       title: formatCompactWorkspaceTabLabel(content, page.title),
-      active: page.id === activePage.id,
-    };
+      active: page.id === activePage.id };
   }), [book.pages, activePage.id]);
   const homeWorkspaceCards = useMemo(() => book.pages.map((page) => {
     const pane = page.layout.panes.find((item) => item.id === page.layout.activePaneId);
@@ -624,20 +600,17 @@ if (!sid) return;
       title,
       active: page.id === activePage.id,
       subtitle,
-      thumbnailUrl: workspaceTabThumbnails[page.id]?.dataUrl ?? null,
-    };
+      thumbnailUrl: workspaceTabThumbnails[page.id]?.dataUrl ?? null };
   }), [activePage.id, book.pages, homeSavedConnections, workspaceTabThumbnails]);
   const fileBrowserSessionPortOwner = useFileBrowserSessionPortOwner({
     send: sendMessageRaw,
-    subscribe: onFileTransferMessage,
-  });
+    subscribe: onFileTransferMessage });
 
   useBackgroundLiveSessionHandoff({
     appForegroundActive,
     liveSessionIds: state.liveSessionIds || [],
     setActiveBodySubscriptionSuppressed,
-    setLiveSessionIds,
-  });
+    setLiveSessionIds });
 
   const ensureTerminalPageVisible = useCallback(() => {
     setPageState((current) => (
@@ -669,8 +642,7 @@ if (!sid) return;
     handleSaveHost,
     handleCancelHostForm,
     handleOpenConnectionsPage,
-    handleOpenSettingsPage,
-  } = useAppPageState({
+    handleOpenSettingsPage } = useAppPageState({
     hosts,
     sessions,
     runtimeActiveSessionId: state.activeSessionId,
@@ -683,11 +655,17 @@ if (!sid) return;
     syncSavedHostToServerPreset: (hostData) => {
       persistBridgeSettings((current) => upsertBridgeServer(current, {
         name: hostData.name, targetHost: hostData.bridgeHost, targetPort: hostData.bridgePort, authToken: hostData.authToken,
-        relayHostId: hostData.daemonHostId || hostData.relayHostId, relayDeviceId: hostData.relayDeviceId, relayDeviceName: hostData.name,
-      }));
-    },
-  });
+        relayHostId: hostData.daemonHostId || hostData.relayHostId, relayDeviceId: hostData.relayDeviceId, relayDeviceName: hostData.name }));
+    } });
   openSettingsPageRef.current = handleOpenSettingsPage;
+  useEffect(() => {
+    onRegisterOpenSettings?.(handleOpenSettingsPage);
+  }, [handleOpenSettingsPage, onRegisterOpenSettings]);
+  const handleOpenRelayLoginSettings = useCallback(() => {
+    SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.initialCategory.write('connection');
+    SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.expandRelayLogin.write(true);
+    handleOpenSettingsPage();
+  }, [handleOpenSettingsPage]);
 
   const handleImportConnectionShareLink = useCallback((input: string) => {
 const parsed = parseConnectionConfigShareLink(input);
@@ -698,8 +676,7 @@ if ((!parsed.ok)) return parsed;
   if ((parsed.shortcutActions.length > 0)) { setShortcutActions(parsed.shortcutActions); }
   const persistenceResult = persistBridgeSettings((current) => importedHosts.reduce((settings, importedHost) => upsertBridgeServer(settings, {
         name: importedHost.name, targetHost: importedHost.bridgeHost, targetPort: importedHost.bridgePort, authToken: importedHost.authToken,
-        relayHostId: importedHost.daemonHostId || importedHost.relayHostId, relayDeviceId: importedHost.relayDeviceId, relayDeviceName: importedHost.name,
-      }), current));
+        relayHostId: importedHost.daemonHostId || importedHost.relayHostId, relayDeviceId: importedHost.relayDeviceId, relayDeviceName: importedHost.name }), current));
     if ((!persistenceResult || !persistenceResult.ok)) {
     const error = persistenceResult?.error || new Error('桥接设置持久化未返回结果');
     return { ok: false as const, error: error instanceof Error ? error.message : String(error) };
@@ -711,8 +688,7 @@ if ((!parsed.ok)) return parsed;
           importedHosts.length === 1 ? importedHosts[0]!.name : `${importedHosts.length} 个连接`,
           parsed.quickActions.length > 0 ? `${parsed.quickActions.length} 个文本快捷指令` : '',
           parsed.shortcutActions.length > 0 ? `${parsed.shortcutActions.length} 个终端快捷键` : '',
-        ].filter(Boolean).join('，'),
-      };
+        ].filter(Boolean).join('，') };
 }
 }, [persistBridgeSettings, setPageState, setQuickActions, setShortcutActions, upsertHost]);
 
@@ -727,8 +703,7 @@ if ((!parsed.ok)) return parsed;
     openSessionDeepLinkRef,
     handleStoppedSessionNotificationRef,
     setPendingVerificationSessionTarget,
-    setAppDialog,
-  });
+    setAppDialog });
 
   const {
     openTabState,
@@ -742,8 +717,7 @@ if ((!parsed.ok)) return parsed;
     handleMoveSession,
     handleRenameSession,
     handleCloseSession: closeRuntimeTab,
-    auditOpenTabsAgainstRemoteSessions,
-  } = useOpenTabRuntime({
+    auditOpenTabsAgainstRemoteSessions } = useOpenTabRuntime({
     fromLiveShell: Boolean(initialStream),
     bridgeSettings,
     hosts: homeSavedConnections,
@@ -774,12 +748,10 @@ if ((!parsed.ok)) return parsed;
     networkIdentity,
     foregroundResamplesNetworkIdentity: !(
       Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android'
-    ),
-  });
+    ) });
 
   const resolveFileBrowserSessionPort = useCallback((sessionId: string) => fileBrowserSessionPortOwner.resolve({
-      session: terminalSessions.find((session) => session.id === sessionId),
-    }), [fileBrowserSessionPortOwner, terminalSessions]);
+      session: terminalSessions.find((session) => session.id === sessionId) }), [fileBrowserSessionPortOwner, terminalSessions]);
 
   useEffect(() => {
     fileBrowserSessionPortOwner.reconcile(terminalSessions.map((session) => session.id));
@@ -789,8 +761,7 @@ if ((!parsed.ok)) return parsed;
     ? {
         resolvedPath: terminalActiveSession.resolvedPath || null,
         resolvedRelayTransport: terminalActiveSession.resolvedRelayTransport || null,
-        resolvedEndpoint: terminalActiveSession.resolvedEndpoint || null,
-      }
+        resolvedEndpoint: terminalActiveSession.resolvedEndpoint || null }
     : undefined;
   appUpdateManifestCandidatesRef.current = buildAppUpdateManifestCandidates(bridgeSettings, relayDevices);
 
@@ -802,8 +773,7 @@ markSessionGroupEntered({
       bridgeHost: session.bridgeHost,
       bridgePort: session.bridgePort,
       daemonHostId: session.daemonHostId,
-      authToken: session.authToken,
-    }, session.sessionName);
+      authToken: session.authToken }, session.sessionName);
 }, [markSessionGroupEntered, runtimeRefs.sessionsRef]);
 
   const handleCloseSession = useCallback((sessionId: string, source?: string) => {
@@ -830,8 +800,7 @@ markSessionGroupEntered({
     updateInstalling,
     updateError,
     latestManifest,
-    availableManifest,
-  });
+    availableManifest });
 
   const handleOpenConnectionsPageWithAudit = useCallback((entryMode?: 'stream') => {
     handleOpenConnectionsPage(entryMode);
@@ -859,8 +828,7 @@ markSessionGroupEntered({
     handleSessionDraftSend,
     sessionRenderBufferStore,
     shortcutFrequencyMap,
-    handleShortcutUse,
-  } = useTerminalShellActions({
+    handleShortcutUse } = useTerminalShellActions({
     sendInput,
     updateSessionViewport,
     sendTerminalResize,
@@ -872,8 +840,7 @@ markSessionGroupEntered({
     runtimeRefs,
     handleSwitchSession: handleSwitchSessionWithHistory,
     bridgeSettings,
-    shortcutFrequencyStorage,
-  });
+    shortcutFrequencyStorage });
   const handleTerminalWidthModeChange = useCallback((sessionId: string, mode: TerminalWidthMode, cols?: number | null) => {
     persistBridgeSettings((current) => updateBridgeSettingsTerminalWidthMode(current, mode));
     sendTerminalWidthModeChange(sessionId, mode, cols);
@@ -897,8 +864,7 @@ markSessionGroupEntered({
     handleUseAutoSession,
     handleUseWebSocketSession,
     handlePrepareStreamHost,
-    closePicker,
-  } = useSessionOpenActions({
+    closePicker } = useSessionOpenActions({
     bridgeSettings,
     setBridgeSettings: persistBridgeSettings,
     hosts,
@@ -925,26 +891,22 @@ const normalizedPaneId = paneId.trim();
 if ((normalizedSessionIds.length === 0 || !normalizedPaneId)) {
   console.error('[App] Refused to queue pane-attach intent without explicit sessionIds/paneId.', {
     sessionIds,
-    paneId,
-  });
+    paneId });
   return;
 }
 setPendingPaneAttachIntent({
         sessionIds: normalizedSessionIds,
         paneId: normalizedPaneId,
-        nonce: Date.now(),
-      });
+        nonce: Date.now() });
 },
     onError: (message) => {
       setAppDialog({
         tone: 'error',
         title: '连接失败',
-        message,
-      });
+        message });
     },
     setPageState,
-    auditOpenTabsAgainstRemoteSessions,
-  });
+    auditOpenTabsAgainstRemoteSessions });
   const fileHubTransport = useMemo(() => createFileHubTransportPort({
     findConnectedSessionId: (host) =>
       runtimeRefs.sessionsRef.current.find(
@@ -954,8 +916,7 @@ setPendingPaneAttachIntent({
     getSessionState: (sid) => getSession(sid),
     subscribeSessionStatus: subscribeSessionStatusSignal,
     sendMessage: (sessionId, msg) => sendMessageRaw(sessionId, msg),
-    subscribeFileTransferMessages: onFileTransferMessage,
-  }), [getSession, handlePrepareStreamHost, onFileTransferMessage, runtimeRefs.sessionsRef, sendMessageRaw]);
+    subscribeFileTransferMessages: onFileTransferMessage }), [getSession, handlePrepareStreamHost, onFileTransferMessage, runtimeRefs.sessionsRef, sendMessageRaw]);
   const { openVerificationSession } = useVerificationSessionOpen();
   openVerificationSessionRef.current = openVerificationSession;
   handleOpenSingleTmuxSessionRef.current = handleOpenSingleTmuxSession;
@@ -974,10 +935,8 @@ openVerificationSession({
         setAppDialog({
           tone: 'error',
           title: '验证下载失败',
-          message,
-        });
-      },
-    });
+          message });
+      } });
 ensureTerminalPageVisible();
 })(), [
     ensureTerminalPageVisible,
@@ -1006,8 +965,7 @@ ensureTerminalPageVisible();
       : undefined;
     const matchingHost = trimmedTarget ? hosts.find((h) => buildTransportTargetKey(h) === trimmedTarget) : undefined;
     const route = APP_DEEP_LINK_SESSION_ROUTE_CHIPS.run(APP_DEEP_LINK_SESSION_ROUTE_TABLE, {
-      targetKey, channelId, sessionName, matchingSessionId: matchingSession?.id ?? null, matchingHostFound: Boolean(matchingHost),
-    });
+      targetKey, channelId, sessionName, matchingSessionId: matchingSession?.id ?? null, matchingHostFound: Boolean(matchingHost) });
         if ((route.action === 'switch-existing-session' && route.matchingSessionId)) {
     handleSwitchSessionWithHistory(route.matchingSessionId);
     ensureTerminalPageVisible();
@@ -1092,8 +1050,7 @@ if ((!content || content.kind === 'tui')) return []; if ((resolveCanonicalMachin
       hostAppCount: (host: Host) =>
         hostContents(host).filter((content) => (/^(?:app-window:0:display:(?!virtual:)|display:(?!virtual:))/.test(content.targetRef)) ? (false) : (/^(?:app-window:0:display:virtual:|display:virtual:)/.test(content.targetRef) && !content.adaptedAppRef) ? (false) : (true)).length,
       hostVirtualDisplayInUse: (host: Host) =>
-        hostContents(host).some((content) => /^(?:app-window:0:display:virtual:|display:virtual:)/.test(content.targetRef)),
-    };
+        hostContents(host).some((content) => /^(?:app-window:0:display:virtual:|display:virtual:)/.test(content.targetRef)) };
   }, [editor?.layout, editor?.pane, homeSavedConnections]);
 
   const handleConnectStreamTarget = (
@@ -1131,29 +1088,24 @@ if ((!origin || origin.workspaceId !== activePage.id || editor?.pane !== origin.
                   targetRef: content.adaptedAppRef,
                   ...(content.adaptedAppBundleId ? { appBundleId: content.adaptedAppBundleId } : {}),
                   ...(content.adaptedAppOwnerName ? { ownerName: content.adaptedAppOwnerName } : {}),
-                  ...(content.adaptedAppTitle ? { title: content.adaptedAppTitle } : {}),
-                },
-              };
+                  ...(content.adaptedAppTitle ? { title: content.adaptedAppTitle } : {}) } };
     });
     return { ...pane, tabs: nextTabs };
     })());
         if ((unwrappedAny)) edit('change', { layout: { ...editor.layout, panes: nextPanes } });
     }
     const selection = workspaceStreamSelection(host.id, target, kind, {
-          streamIsolation: options?.routingMode === 'direct-solo-app' || options?.launchAsFloating || options?.openInFloatingWindow ? 'solo' : undefined,
-        });
+          streamIsolation: options?.routingMode === 'direct-solo-app' || options?.launchAsFloating || options?.openInFloatingWindow ? 'solo' : undefined });
     if ((options?.launchAsFloating)) {
       pendingFloatAfterCommitRef.current = {
         workspaceId: editor?.newTab ?? activePage.id,
         connectionRef: selection.connectionRef,
-        targetRef: selection.targetRef,
-      };
+        targetRef: selection.targetRef };
     }
     edit('bind', {
           content: selection,
           catalog: catalog?.map(item => workspaceStreamSelection(host.id, item, kind)),
-          autoApply: Boolean(origin.autoApplySingle || options?.launchAsFloating),
-        });
+          autoApply: Boolean(origin.autoApplySingle || options?.launchAsFloating) });
     if (options?.openInFloatingWindow) {
       const next = reduceBusinessFloatingWindowMode({ mode: 'closed', lastOpenMode: 'window' }, 'detach');
       setFloatingMeasuredAspect(resolveAndroidStageAspectRatio(target));
@@ -1165,9 +1117,7 @@ if ((!origin || origin.workspaceId !== activePage.id || editor?.pane !== origin.
           kind: selection.kind,
           hostId: host.id,
           targetId: target.streamTargetId,
-          title: target.videoTarget.title || host.name,
-        },
-      });
+          title: target.videoTarget.title || host.name } });
     }
     workspacePickerOriginRef.current = null;
   }
@@ -1221,8 +1171,7 @@ flowLabel3: for (const item of items) {
             selection: item.kind === 'tui-remote' ? { name: item.sessionName } : { create: true },
             current: () => workspacePickerOriginRef.current === origin,
             opened: (sessionId) => resolve(sessionId),
-            onFailed: (message) => reject(new Error(message)),
-          });
+            onFailed: (message) => reject(new Error(message)) });
         });
                 if ((workspacePickerOriginRef.current !== origin)) return;
         contents.push({ kind: 'tui', sessionId: openedSessionId, connectionRef: item.host.id });
@@ -1255,9 +1204,7 @@ if ((hostsToUnwrap.size > 0 && editor?.layout)) {
                 targetRef: content.adaptedAppRef,
                 ...(content.adaptedAppBundleId ? { appBundleId: content.adaptedAppBundleId } : {}),
                 ...(content.adaptedAppOwnerName ? { ownerName: content.adaptedAppOwnerName } : {}),
-                ...(content.adaptedAppTitle ? { title: content.adaptedAppTitle } : {}),
-              },
-            };
+                ...(content.adaptedAppTitle ? { title: content.adaptedAppTitle } : {}) } };
   });
           return { ...pane, tabs: nextTabs };
         });
@@ -1266,8 +1213,7 @@ if ((hostsToUnwrap.size > 0 && editor?.layout)) {
 edit('bind-batch', {
       contents,
       catalog: catalogMap.size > 0 ? Array.from(catalogMap.values()) : undefined,
-      autoApply: options?.autoApply,
-    });
+      autoApply: options?.autoApply });
 workspacePickerOriginRef.current = null;
 })();
 })();
@@ -1281,8 +1227,7 @@ workspacePickerOriginRef.current = null;
     workspacePickerOriginRef.current = {
       workspaceId: activePage.id,
       paneId,
-      multiSelect: options?.multiSelect,
-    };
+      multiSelect: options?.multiSelect };
     if (layoutOverride) edit('choose', { page: { ...activePage, layout: layoutOverride }, pane: paneId, mode: options?.mode }); else edit('choose', { pane: paneId, mode: options?.mode });
     ensureWorkspacePageVisible(layoutOverride ?? activePage.layout);
   };
@@ -1306,8 +1251,7 @@ workspacePickerOriginRef.current = null;
     const pane = `pane-${id}`;
     const starter = setQuadLayout({
       activePaneId: pane,
-      panes: [{ id: pane, size: 1, activeTabId: '', tabs: [] }],
-    }, 'auto');
+      panes: [{ id: pane, size: 1, activeTabId: '', tabs: [] }] }, 'auto');
     edit('edit', { page: { id, title: '', layout: starter }, mode: 'new-tab' });
     ensureWorkspacePageVisible(starter);
   };
@@ -1316,14 +1260,12 @@ workspacePickerOriginRef.current = null;
     const nextLayout: AndroidWorkspaceState = {
       ...editor.layout,
       quadLayout,
-      quadFlip: undefined,
-    };
+      quadFlip: undefined };
     workspacePickerOriginRef.current = {
       workspaceId: activePage.id,
       paneId: nextLayout.activePaneId,
       multiSelect: quadLayout !== undefined,
-      autoApplySingle: quadLayout === undefined,
-    };
+      autoApplySingle: quadLayout === undefined };
     edit('change', { layout: nextLayout, mode: 'new-tab' });
     edit('choose', { pane: nextLayout.activePaneId, mode: 'new-tab' });
     ensureWorkspacePageVisible(nextLayout);
@@ -1333,25 +1275,21 @@ workspacePickerOriginRef.current = null;
     const pane = `pane-${id}`;
     const starter = setQuadLayout({
       activePaneId: pane,
-      panes: [{ id: pane, size: 1, activeTabId: '', tabs: [] }],
-    }, 'auto');
+      panes: [{ id: pane, size: 1, activeTabId: '', tabs: [] }] }, 'auto');
     workspacePickerOriginRef.current = { workspaceId: activePage.id, paneId: pane, multiSelect: true };
     edit('choose', {
       page: {
         id,
         title: '',
-        layout: starter,
-      },
-      pane,
-    });
+        layout: starter },
+      pane });
     ensureWorkspacePageVisible(starter);
   };
   const applySavedLayoutFromHome = (layout: AndroidWorkspaceState, name: string) => {
     const id = hasWorkspace ? generateWorkspaceId('workspace') : activePage.id;
     edit('load', {
       page: { id, title: name, layout },
-      layout,
-    });
+      layout });
     ensureWorkspacePageVisible(layout);
   };
   const attachTui = (sessionId: string) => {
@@ -1377,23 +1315,42 @@ workspacePickerOriginRef.current = null;
       route: pageState.kind,
       workspaceId: activePage.id,
       workspace: activePage.layout,
-    }));
+      sourceDevice: readHarmonyDeviceProfile() }));
   }, [pageState.kind, activePage.id, activePage.layout]);
 
   const applyPendingHarmonyContinuation = useCallback(() => {
-const snapshot = consumeHarmonyContinuationSnapshot();
-if ((!snapshot)) return;
-workspaceBook.restoreWorkspace(snapshot.workspaceId, snapshot.workspace);
-setExitedWorkspace(false);
-if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTerminalPageVisible();
-}, [ensureTerminalPageVisible, workspaceBook.restoreWorkspace]);
+    const snapshot = consumeHarmonyContinuationSnapshot();
+    if ((!snapshot)) return;
+    const adapted = adaptHarmonyContinuationSnapshotForTarget(snapshot, readHarmonyDeviceProfile());
+    workspaceBook.restoreWorkspace(adapted.workspaceId, adapted.workspace);
+    const routeAction = decideHarmonyContinuationRouteAction(adapted.route);
+    const routeHandlers: Record<typeof routeAction, () => void> = {
+      'open-terminal': () => {
+        setExitedWorkspace(false);
+        ensureTerminalPageVisible();
+      },
+      'open-settings': () => {
+        setExitedWorkspace(true);
+        handleOpenSettingsPage();
+      },
+      'open-connections': () => {
+        setExitedWorkspace(true);
+        handleOpenConnectionsPage();
+      } };
+    routeHandlers[routeAction]();
+  }, [ensureTerminalPageVisible, handleOpenConnectionsPage, handleOpenSettingsPage, workspaceBook.restoreWorkspace]);
 
   useEffect(() => {
     applyPendingHarmonyContinuation();
-    return subscribeNativeForegroundResume(applyPendingHarmonyContinuation);
+    const unsubResume = subscribeNativeForegroundResume(applyPendingHarmonyContinuation);
+    const unsubContinuation = subscribeHarmonyContinuation(applyPendingHarmonyContinuation);
+    return () => {
+      unsubResume();
+      unsubContinuation();
+    };
   }, [applyPendingHarmonyContinuation]);
 
-  const appTheme = useAppThemeCssVars(bridgeSettings.terminalShellSkin, bridgeSettings.raisedControls);
+  const appTheme = useAppThemeCssVars(bridgeSettings.terminalShellSkin);
   const appRootStyle = useMemo(() => buildAppRootContainerStyle(appTheme), [appTheme]);
   const hostEditor = pageState.kind === 'connection-properties' ? (
     <ConnectionPropertiesPage
@@ -1432,8 +1389,7 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTermin
         title,
         content: content ?? null,
         session,
-        sourceAspect,
-      }];
+        sourceAspect }];
     }));
   }, [activePage.id, book.pages, terminalSessions]);
 
@@ -1451,8 +1407,7 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTermin
         if ((needsReanchor)) setFloatingEntity((prev) => ({
       ...prev,
       targetKey: activeFloatingCandidate.key,
-      targetIdentity: nextIdentity,
-    }));
+      targetIdentity: nextIdentity }));
     }
   }, [activeFloatingCandidate, floatingEntity.mode, floatingEntity.targetIdentity, floatingEntity.targetKey]);
 
@@ -1491,8 +1446,7 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTermin
       mode: next.mode,
       lastOpenMode: next.lastOpenMode,
       targetKey: next.clearTarget ? null : prevTargetKey,
-      targetIdentity: next.clearTarget ? null : prevIdentity,
-    });
+      targetIdentity: next.clearTarget ? null : prevIdentity });
         if ((next.clearTarget && prevTargetKey)) {
     const [wsId, paneId] = prevTargetKey.split('::');
     const page = wsId ? book.pages.find((item) => item.id === wsId) : null;
@@ -1511,8 +1465,7 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTermin
         mode: next.mode,
         lastOpenMode: next.lastOpenMode,
         targetKey,
-        targetIdentity: extractFloatingTargetIdentity(candidate),
-      });
+        targetIdentity: extractFloatingTargetIdentity(candidate) });
       switchBackgroundAwayFromDetachedPane(workspaceId, paneId);
     }
   }, [allFloatingCandidates, switchBackgroundAwayFromDetachedPane]);
@@ -1548,8 +1501,7 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTermin
         mode: next.mode,
         lastOpenMode: next.lastOpenMode,
         targetKey: nextKey,
-        targetIdentity: extractFloatingTargetIdentity(nextCandidate),
-      };
+        targetIdentity: extractFloatingTargetIdentity(nextCandidate) };
     });
     switchBackgroundAwayFromDetachedPane(nextCandidate.workspaceId, nextCandidate.paneId);
   }, [allFloatingCandidates, switchBackgroundAwayFromDetachedPane]);
@@ -1580,8 +1532,7 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTermin
       workspaceId: item.workspaceId,
       paneId: item.paneId,
       title: item.title,
-      sourceAspect: getFloatingLiveSurface(item.key)?.getSourceAspect?.() ?? item.sourceAspect,
-    })),
+      sourceAspect: getFloatingLiveSurface(item.key)?.getSourceAspect?.() ?? item.sourceAspect })),
     [allFloatingCandidates],
   );
 
@@ -1647,8 +1598,7 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTermin
           setPendingSuperHubDrop({
             items: dropped,
             forceHubOnly: false,
-            showHubPicker: false,
-          });
+            showHubPicker: false });
         }
       }}
     >
@@ -1661,9 +1611,9 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTermin
               relayBaseUrl={bridgeSettings.traversalRelay?.relayBaseUrl}
               relayAccessToken={bridgeSettings.traversalRelay?.accessToken}
               onApplyLayout={applySavedLayoutFromHome}
-              onOpenSettings={handleOpenSettingsPage}
+              onOpenSettings={handleOpenRelayLoginSettings}
             />
-            {hasWorkspace && <button type="button" className="workspace-primary" onClick={() => ensureWorkspacePageVisible()}>恢复上次布局</button>}
+            {hasWorkspace && <button type="button" className="workspace-secondary" onClick={() => ensureWorkspacePageVisible()}>恢复上次布局</button>}
             <button
               type="button"
               data-testid="workspace-home-choose-host"
@@ -1695,7 +1645,9 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTermin
                           {card.thumbnailUrl ? (
                             <img src={card.thumbnailUrl} alt={`${card.title} 缩略图`} />
                           ) : (
-                            <span className="workspace-home-tab-placeholder">{card.title}</span>
+                            <span className="workspace-home-tab-placeholder">
+                              {card.subtitle === '空白标签' ? '待添加内容' : '暂无缩略图'}
+                            </span>
                           )}
                         </div>
                         <div className="workspace-home-tab-meta">
@@ -1726,7 +1678,7 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTermin
             )}
             <label><input type="checkbox" checked={book.autoRestore}
               onChange={event => workspaceBook.setAutoRestore(event.currentTarget.checked)} /> 启动时恢复上次布局</label>
-            <button type="button" data-testid="workspace-home-file-hub" onClick={() => setFileHubOpen(true)}>文件中转站 (T2S Hub)</button>
+            <button type="button" data-testid="workspace-home-file-hub" onClick={() => setFileHubOpen(true)}>文件中转站</button>
             {onOpenMonitor ? (
               <button type="button" data-testid="workspace-home-monitor" onClick={onOpenMonitor}>系统监控</button>
             ) : null}
@@ -1748,6 +1700,8 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTermin
             relayDevices={relayDevices}
             currentVersionName={APP_VERSION}
             currentVersionCode={APP_VERSION_CODE}
+            permissionPendingCount={permissionChecklist.summary.pendingCount}
+            onOpenPermissionChecklist={permissionChecklist.open}
             updatePreferences={appUpdatePreferences}
             latestManifest={latestManifest}
             updateChecking={updateChecking}
@@ -1762,8 +1716,7 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTermin
                 turnServerUrl: '',
                 turnUsername: '',
                 turnCredential: '',
-                terminalWidthMode: updateBridgeSettingsTerminalWidthMode(next, next.terminalWidthMode).terminalWidthMode,
-              }))}
+                terminalWidthMode: updateBridgeSettingsTerminalWidthMode(next, next.terminalWidthMode).terminalWidthMode }))}
             onRelaySettingsChange={(relaySettings) => {
               const wasSignedIn = Boolean(bridgeSettings.traversalRelay?.accessToken?.trim());
               const nowSignedIn = Boolean(relaySettings?.accessToken?.trim());
@@ -1779,16 +1732,14 @@ if ((!persistenceResult.ok)) {
     title: '设置保存失败',
     message: persistenceResult.error instanceof Error
       ? persistenceResult.error.message
-      : String(persistenceResult.error),
-  });
+      : String(persistenceResult.error) });
   return;
 }
 void checkForUpdates({
                 manual: true,
                 manifestUrlOverride: nextPreferences.manifestUrl,
                 activeSessionRoute: appUpdateRouteRef.current,
-                manifestCandidates,
-              });
+                manifestCandidates });
 }}
             onInstallUpdate={() => {
               void startBackgroundUpdate();
@@ -1799,15 +1750,13 @@ void checkForUpdates({
                   setAppDialog({
                     tone: 'success',
                     title: '配置已导出',
-                    message: result.uri || result.path,
-                  });
+                    message: result.uri || result.path });
                   return;
                 })() : (() => {
 setAppDialog({
                   tone: 'error',
                   title: '配置导出失败',
-                  message: result.error,
-                });
+                  message: result.error });
 })());
             }}
             onImportConfig={() => {
@@ -1815,16 +1764,14 @@ setAppDialog({
                   setAppDialog({
                     tone: 'success',
                     title: '配置已导入',
-                    message: result.path,
-                  });
+                    message: result.path });
                   globalThis.location?.reload();
                   return;
                 })() : (() => {
 setAppDialog({
                   tone: 'error',
                   title: '配置导入失败',
-                  message: result.error,
-                });
+                  message: result.error });
 })());
             }}
             configExporting={configExporting}
@@ -1841,17 +1788,12 @@ setAppDialog({
             onTerminalThemeChange={(themeId) => {
               persistBridgeSettings((current) => ({
                 ...current,
-                terminalThemeId: themeId,
-              }));
+                terminalThemeId: themeId }));
             }}
             onTerminalShellSkinChange={(skin) => {
               persistBridgeSettings((current) => ({
                 ...current,
-                terminalShellSkin: skin,
-              }));
-            }}
-            onRaisedControlsChange={(raisedControls) => {
-              persistBridgeSettings((current) => ({ ...current, raisedControls }));
+                terminalShellSkin: skin }));
             }}
             renderSettingsUpdate={renderSettingsUpdate}
             onBack={handleSettingsBackToConnections}
@@ -1921,8 +1863,7 @@ if ((!origin)) return;
                     opened: sessionId => (workspacePickerOriginRef.current !== request) ? undefined : (() => {
   edit('bind', { content: { kind: 'tui', sessionId, connectionRef: request.hostId }, autoApply: Boolean(request.autoApplySingle) });
   workspacePickerOriginRef.current = null;
-  })(),
-                  });
+  })() });
 }
 }}
               onPrepareStreamHost={handlePrepareStreamHost}
@@ -2063,9 +2004,7 @@ if ((!origin)) return;
                   payload: {
                     requestId: `android-shortcuts-sync-${Date.now()}`,
                     items: customItems,
-                    updatedAt: Date.now(),
-                  },
-                });
+                    updatedAt: Date.now() } });
               }
             }}
             renderDebugConsole={renderDebugConsole}
@@ -2150,8 +2089,7 @@ if ((!origin)) return;
           customName: tab.customName,
           bridgeHost: tab.bridgeHost,
           bridgePort: tab.bridgePort,
-          daemonHostId: tab.daemonHostId,
-        }))}
+          daemonHostId: tab.daemonHostId }))}
         activeTabId={openTabState.activeSessionId}
         pickerTarget={pickerTarget}
         pickerInitialSessions={pickerInitialSessions}
@@ -2199,8 +2137,7 @@ if ((!origin)) return;
             relayDevices.map((d) => ({
               deviceId: d.deviceId,
               deviceName: d.deviceName,
-              connected: Boolean(d.client?.connected || d.daemon?.connected),
-            })),
+              connected: Boolean(d.client?.connected || d.daemon?.connected) })),
           )}
           lastTargetId={quickDropLastTarget}
           busy={quickDropBusy}
@@ -2215,7 +2152,7 @@ if ((!origin)) return;
           onSendTerminalText={sendFocusedTerminalInput}
         />
       ) : null}
-      {!fileHubOpen && !clipboardHubOpen && !shellOverlayBlocked && (
+      {pageState.kind === 'terminal' && !workspacePickerOpen && !fileHubOpen && !clipboardHubOpen && !shellOverlayBlocked && (
         <HubFloatingOrb
           onOpenHub={() => setFileHubOpen(true)}
           onDropFiles={(files) => {
@@ -2225,13 +2162,11 @@ if ((!origin)) return;
               label: file.name,
               file,
               mimeType: file.type || 'application/octet-stream',
-              size: file.size,
-            }));
+              size: file.size }));
             setPendingSuperHubDrop({
               items: dropped,
               forceHubOnly: true,
-              showHubPicker: true,
-            });
+              showHubPicker: true });
           }}
         />
       )}
@@ -2312,14 +2247,10 @@ if ((!pluginHostRef.current
                       commandType,
                       owner,
                       subject,
-                      payload,
-                    },
-                    'arc.control_policy': { allowControl: true },
-                  },
-                });
+                      payload },
+                    'arc.control_policy': { allowControl: true } } });
   if ((!result.ok)) return ({ ok: false, error: result.error }); return (async () => ({ ok: true }))();
-  },
-            }
+  } }
           : {},
       );
   runtimeRoot.bind({ portId: 'plugin-host', value: nextPluginHost });
@@ -2359,8 +2290,7 @@ void controlCenter.execute({
           ),
           subject: 'app-shell',
           capabilities: ['plugin-host:dispose'],
-          idempotencyKey: 'plugin-host.dispose:app-unmount',
-        }).then((result) => {
+          idempotencyKey: 'plugin-host.dispose:app-unmount' }).then((result) => {
                     if ((!result.ok)) console.error('[zterm:control-center] plugin-host dispose failed', result.error);
         }).catch((error) => {
           console.error('[zterm:control-center] plugin-host dispose failed', error);
@@ -2387,15 +2317,11 @@ void runDagpipePhase6Composition({
       inputs: {
         'arc.composition_request': {
           runtimeId: 'app-shell',
-          ports: ['plugin-host', 'control-center'],
-        },
+          ports: ['plugin-host', 'control-center'] },
         'arc.plugin_manifest': {
           pluginId: 'zterm-core',
           capabilities: [],
-          uiSlots: [],
-        },
-      },
-    }).then((result) => (!result.ok) ? (() => {
+          uiSlots: [] } } }).then((result) => (!result.ok) ? (() => {
         setPluginRuntimeError(new Error(String(result.error)));
         return;
       })() : (() => {
@@ -2409,8 +2335,7 @@ const networkIdentityRuntime = useMemo(() => (
       ? createNetworkIdentityRuntime({
         sampleInterfaces: pluginHost.readCapability<typeof readNativeNetworkIdentitySnapshot>(
           'network:sample-interfaces',
-        ),
-      })
+        ) })
       : undefined
   ), [pluginHost, pluginRuntimeReady]);
 const readReadyUiSlot = <P,>(slotId: string) =>
@@ -2437,8 +2362,7 @@ return {
   settingsUpdateRender,
   remoteWindowRender,
   quickBarRender,
-  terminalShellRender,
-};
+  terminalShellRender };
 }
 
 export function AppPluginRuntimeErrorView({ error }: { error: Error }) {
@@ -2452,8 +2376,7 @@ export function AppPluginRuntimeErrorView({ error }: { error: Error }) {
         display: 'grid',
         placeItems: 'center',
         backgroundColor: '#16191f',
-        color: '#f5f7fb',
-      }}
+        color: '#f5f7fb' }}
     >
       <section style={{ width: 'min(100%, 420px)', display: 'grid', gap: '12px' }}>
         <h1 style={{ margin: 0, fontSize: '20px' }}>应用初始化失败</h1>
@@ -2469,8 +2392,7 @@ export function AppPluginRuntimeErrorView({ error }: { error: Error }) {
             borderRadius: '8px',
             background: '#38d47d',
             color: '#07110b',
-            fontWeight: 700,
-          }}
+            fontWeight: 600 }}
         >
           重新加载
         </button>

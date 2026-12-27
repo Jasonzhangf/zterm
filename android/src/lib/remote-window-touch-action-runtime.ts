@@ -23,7 +23,6 @@ import {
   resolveRemoteWindowTouchWheelDeltaRuntime,
   withLocalEffect,
   withRemoteEvents,
-  REMOTE_WINDOW_TOUCH_DRAG_HOLD_MS,
   REMOTE_WINDOW_TOUCH_DRAG_THRESHOLD_PX,
   REMOTE_WINDOW_TOUCH_SCROLL_DEFAULT_FRACTION,
   type RemoteWindowTouchActionSource,
@@ -225,37 +224,6 @@ if ((Math.hypot(totalDeltaX, totalDeltaY) < REMOTE_WINDOW_TOUCH_DRAG_THRESHOLD_P
         lastClientY: pointer.clientY,
       }, true);
 if ((options.touchMode && pointer.pointerType === 'touch')) {
-if ((pointer.timeMs - state.startAtMs >= REMOTE_WINDOW_TOUCH_DRAG_HOLD_MS)) {
-const downEvent = buildRemoteWindowPointerInputEventRuntime({
-  pointer: {
-    ...pointer,
-    clientX: state.startClientX,
-    clientY: state.startClientY,
-    buttons: 1,
-  },
-  geometry: options.geometry,
-  phase: 'down',
-  button: 'left',
-  buttons: 1,
-});
-const moveEvent = buildRemoteWindowPointerInputEventRuntime({
-  pointer: { ...pointer, buttons: 1 },
-  geometry: options.geometry,
-  phase: 'move',
-  button: 'none',
-  buttons: 1,
-});
-return withRemoteEvents({
-  mode: 'actionDrag',
-  pointerId: state.pointerId,
-  button: 'left',
-  startClientX: state.startClientX,
-  startClientY: state.startClientY,
-  lastClientX: pointer.clientX,
-  lastClientY: pointer.clientY,
-  startAtMs: state.startAtMs,
-}, [downEvent, moveEvent].filter((event): event is RemoteWindowInputEventPayload['event'] => Boolean(event)));
-}
 const rawDeltaX = pointer.clientX - state.lastClientX;
 const rawDeltaY = pointer.clientY - state.lastClientY;
 const { deltaX, deltaY } = resolveRemoteWindowPairScrollDeltaRuntime({

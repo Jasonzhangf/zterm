@@ -39,6 +39,7 @@ declare global {
   interface Window {
     ztermMac: {
       platform: 'mac';
+      onSystemWake?: (listener: (payload: { reason: string }) => void) => () => void;
       panelScreenshot?: PanelScreenshotApi;
       windowManager?: {
         createWindow: () => Promise<{ ok: boolean; windowId?: string; error?: string }>;
@@ -108,6 +109,7 @@ declare global {
           preferredContentWidth?: number;
           preferredContentHeight?: number;
           layout?: unknown;
+          initialOrb?: boolean;
         }) => Promise<{ ok: boolean; windowId?: string; error?: string }>;
         detachTabToWindow?: (payload: {
           title: string;

@@ -562,11 +562,9 @@ if ((decision.action === 'fire-shortcut')) fireShortcut(sc);
           minHeight: collapsed ? 32 : undefined,
           background: 'var(--shell-panelSurface)',
           color: 'var(--shell-panelText)',
-          backdropFilter: 'blur(12px)',
           border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
           borderRadius: collapsed ? 999 : 14,
           zIndex: 1250,
-          boxShadow: '0 8px 28px color-mix(in srgb, var(--shell-panelText) 20%, transparent)',
           width: collapsed ? 'auto' : 440,
           maxWidth: 'calc(100% - 24px)',
           boxSizing: 'border-box',
@@ -586,13 +584,12 @@ if ((decision.action === 'fire-shortcut')) fireShortcut(sc);
               maxWidth: 'calc(100vw - 24px)',
               background: 'var(--shell-panelSurface)',
               border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
-              borderRadius: 12,
+              borderRadius: 10,
               padding: 12,
               zIndex: 1320,
               display: 'flex',
               flexDirection: 'column',
               gap: 8,
-              boxShadow: '0 18px 48px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
               color: 'var(--shell-panelText)',
               fontSize: 13,
             }}
@@ -681,13 +678,12 @@ if ((decision.action === 'fire-shortcut')) fireShortcut(sc);
               maxHeight: 360,
               background: 'var(--shell-panelSurface)',
               border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
-              borderRadius: 12,
+              borderRadius: 10,
               padding: 12,
               zIndex: 1300,
               display: 'flex',
               flexDirection: 'column',
               gap: 8,
-              boxShadow: '0 18px 48px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
               color: 'var(--shell-panelText)',
             }}
           >
@@ -832,7 +828,7 @@ if ((decision.action === 'fire-shortcut')) fireShortcut(sc);
                     ⠿
                   </span>
                   <MinimalIcon name="keyboard" size={15} />
-                  <span style={{ fontSize: 13, fontWeight: 700 }}>快捷键</span>
+                  <span style={{ fontSize: 13, fontWeight: 600 }}>快捷键</span>
                 </div>
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                   <button
@@ -979,7 +975,7 @@ if ((decision.action === 'fire-shortcut')) fireShortcut(sc);
                   <div
                     style={{
                       fontSize: 11,
-                      fontWeight: 700,
+                      fontWeight: 600,
                       color: 'var(--shell-panelMuted)',
                       letterSpacing: 0.3,
                     }}

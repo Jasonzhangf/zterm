@@ -479,7 +479,7 @@ describe('Mac architecture truth', () => {
     expect(functionMap).toContain('`mac.quick_connect` | `ConnectionLauncher`');
     expect(testDesign).toContain('MAC-19-QuickConnectDiscovery');
     expect(launcherSource).toContain('sessionFetcher = fetchTmuxSessions');
-    expect(launcherSource).toContain('Discover sessions');
+    expect(launcherSource).toContain('发现会话');
     expect(launcherSource).not.toContain('openConnectionInWorkbench');
     expect(launcherSource).not.toContain('createMacRuntimeRegistry');
     expect(appShellSource).toContain('onSaveDraft={handleSaveDraft}');

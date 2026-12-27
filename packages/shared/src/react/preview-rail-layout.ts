@@ -48,9 +48,9 @@ export interface ProportionalPreviewRailResult {
 }
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-const raiseIf = (condition: boolean, message: string): void => {
-  condition ? (() => { throw new Error(message); })() : undefined;
-};
+function raiseIf(condition: boolean, message: string): void {
+  if (condition) throw new Error(message);
+}
 
 export function normalizePreviewSourceAspect(raw: number | undefined, fallback = 1): number {
   return typeof raw === 'number' && Number.isFinite(raw) && raw > 0

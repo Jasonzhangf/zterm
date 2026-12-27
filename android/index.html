@@ -4,9 +4,10 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <meta name="theme-color" content="#0b1220" />
-    <meta name="color-scheme" content="dark light" />
-    <title>zterm</title>
+    <meta name="theme-color" content="#0b1220" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f0f2f4" media="(prefers-color-scheme: light)" />
+    <meta name="color-scheme" content="light dark" />
+    <title>ZTerm</title>
     <style>
       html, body, #root {
         margin: 0;
@@ -27,6 +28,12 @@
         font-size: 13px;
         letter-spacing: 0.4px;
         z-index: 0;
+      }
+      @media (prefers-color-scheme: light) {
+        html, body, #root, #boot-splash {
+          background: #f0f2f4;
+          color: #111315;
+        }
       }
       #boot-splash::before {
         content: "";

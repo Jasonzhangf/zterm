@@ -120,6 +120,13 @@ interface MacPaneWorkbenchProps {
     contentHeight: number;
     orientation: FloatingContentOrientation;
   }) => void;
+  onOrbPane?: (paneId: string, info: {
+    tab: MacWorkbenchTab;
+    aspectRatio: number;
+    contentWidth: number;
+    contentHeight: number;
+    orientation: FloatingContentOrientation;
+  }) => void;
   isFloatingWindow?: boolean;
   floatingPinnedOnTop?: boolean;
   floatingAspectLabel?: string | null;
@@ -217,6 +224,7 @@ export function MacPaneWorkbench({
   windowFullScreen = false,
   onSetWindowFullScreen,
   onFloatPane,
+  onOrbPane,
   isFloatingWindow = false,
   floatingPinnedOnTop = true,
   floatingAspectLabel = null,
@@ -863,6 +871,7 @@ return updated;
         onSplitPane={handleSplitPaneDirect}
         onTogglePaneFullscreen={handleTogglePaneFullscreen}
         onFloatPane={onFloatPane}
+        onOrbPane={onOrbPane}
         isFloatingWindow={isFloatingWindow}
         floatingPinnedOnTop={floatingPinnedOnTop}
         floatingAspectLabel={floatingAspectLabel}
@@ -957,7 +966,6 @@ return updated;
               borderRadius: 8,
               overflow: 'hidden',
               border: '1px solid rgba(148, 163, 184, 0.28)',
-              boxShadow: '0 8px 28px rgba(0, 0, 0, 0.32)',
               flexShrink: 0,
             }}
           >
@@ -1060,14 +1068,13 @@ return updated;
               borderRadius: 10,
               background: 'var(--shell-panelBg, #111827)',
               border: '1px solid rgba(148, 163, 184, 0.32)',
-              boxShadow: '0 16px 40px rgba(0, 0, 0, 0.45)',
               display: 'flex',
               flexDirection: 'column',
               gap: 10,
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--shell-panelText, #e5e7eb)' }}>
+              <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--shell-panelText, #e5e7eb)' }}>
                 添加窗口
               </span>
               <button
@@ -1198,7 +1205,7 @@ return updated;
                       ? 'rgba(59, 130, 246, 0.30)'
                       : 'rgba(15, 23, 42, 0.38)',
                     border: rect.isMovedTarget
-                      ? '2px solid #38bdf8'
+                      ? '2px solid var(--shell-panelMuted)'
                       : '1.5px dashed rgba(148, 163, 184, 0.72)',
                     display: 'flex',
                     flexDirection: 'column',
@@ -1211,7 +1218,7 @@ return updated;
                   <span
                     style={{
                       fontSize: 12,
-                      fontWeight: 700,
+                      fontWeight: 600,
                       color: rect.isMovedTarget ? '#eff6ff' : '#cbd5e1',
                       background: rect.isMovedTarget ? 'rgba(30, 64, 175, 0.92)' : 'rgba(15, 23, 42, 0.84)',
                       padding: '4px 10px',

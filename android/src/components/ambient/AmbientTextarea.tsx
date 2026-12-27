@@ -9,24 +9,20 @@ export interface AmbientTextareaProps extends TextareaHTMLAttributes<HTMLTextAre
 
 const BASE_TEXTAREA_STYLE: CSSProperties = {
   width: '100%',
-  borderRadius: '12px',
-  border: '1px solid var(--zterm-skeu-edge-dark)',
-  backgroundColor: 'var(--zterm-skeu-well)',
-  color: 'var(--zterm-skeu-text)',
-  boxShadow: 'var(--zterm-skeu-inset-shadow)',
-  textShadow: 'none',
+  borderRadius: '8px',
+  border: '1px solid var(--zterm-settings-border)',
+  backgroundColor: 'var(--zterm-settings-field)',
+  color: 'var(--zterm-settings-text)',
   fontSize: '15px',
   padding: '10px 12px',
   boxSizing: 'border-box',
-  minWidth: 0,
-};
+  minWidth: 0 };
 
 export const AMBIENT_TEXTAREA_VARIANT_STYLE_TABLE: Readonly<
   Record<AmbientTextareaVariant, CSSProperties>
 > = Object.freeze({
   settings: { ...BASE_TEXTAREA_STYLE, minHeight: '48px' },
-  'settings-multiline': { ...BASE_TEXTAREA_STYLE, minHeight: '84px', resize: 'vertical' },
-});
+  'settings-multiline': { ...BASE_TEXTAREA_STYLE, minHeight: '84px', resize: 'vertical' } });
 
 export const AmbientTextarea = forwardRef<HTMLTextAreaElement, AmbientTextareaProps>(
   function AmbientTextarea({ variant = 'settings', style, className, ...props }, ref) {
@@ -38,8 +34,7 @@ export const AmbientTextarea = forwardRef<HTMLTextAreaElement, AmbientTextareaPr
         className={ambientClass}
         style={{
           ...materialStyle,
-          ...stripAmbientFieldMaterial(style),
-        }}
+          ...stripAmbientFieldMaterial(style) }}
         {...props}
       />
     );

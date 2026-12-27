@@ -206,36 +206,39 @@ export function resolveDynamicPlayoutDelay(
   );
 }
 
+function assignReceiverNumericHint(
+  receiver: { playoutDelayHint?: number | null; jitterBufferTarget?: number | null },
+  key: 'playoutDelayHint' | 'jitterBufferTarget',
+  value: number,
+): void {
+  try {
+    const supported = key in receiver;
+    receiver[key] = supported ? value : receiver[key];
+  } catch {
+    // ignore unsupported WebRTC implementation
+  }
+}
+
 export function applyVideoReceiverPlayoutBuffer(
   receiver: unknown,
   preset: RemoteWindowQualityPreset | 'quality' = 'balanced',
   pathKind: RemoteWindowPlayoutPathKind = 'unknown',
   gameMode = false,
 ): number {
-const delaySec = gameMode
+  const delaySec = gameMode
     ? resolveGameModePolicy(true, pathKind).playoutDelaySec
     : evalPlayoutDelay(pathKind, preset);
-return (!receiver || typeof receiver !== 'object') ? (() => delaySec)() : (() => {
-const rtpReceiver = receiver as {
-    playoutDelayHint?: number | null;
-    jitterBufferTarget?: number | null;
-  };
-try {
-    (('playoutDelayHint' in rtpReceiver) ? (() => {
-      rtpReceiver.playoutDelayHint = delaySec;
-    })() : undefined);
-  } catch {
-    // ignore unsupported WebRTC implementation
-  }
-try {
-    (('jitterBufferTarget' in rtpReceiver) ? (() => {
-      rtpReceiver.jitterBufferTarget = Math.round(delaySec * 1000);
-    })() : undefined);
-  } catch {
-    // ignore unsupported WebRTC implementation
-  }
-return delaySec;
-})();
+  const target = receiver && typeof receiver === 'object'
+    ? (receiver as { playoutDelayHint?: number | null; jitterBufferTarget?: number | null })
+    : null;
+  const apply = target
+    ? () => {
+        assignReceiverNumericHint(target, 'playoutDelayHint', delaySec);
+        assignReceiverNumericHint(target, 'jitterBufferTarget', Math.round(delaySec * 1000));
+      }
+    : () => undefined;
+  apply();
+  return delaySec;
 }
 
 export function isDesktopDisplayTargetId(value: string | null | undefined): boolean {
@@ -249,10 +252,12 @@ return id.startsWith('display:')
 export function isDesktopDisplayTarget(
   target: RemoteWindowStreamTargetManifest | null | undefined,
 ): boolean {
-return (!target) ? (() => false)() : (() => evalNetworkWasm<{ target: RemoteWindowStreamTargetManifest; groupByPid: boolean }, { isDesktop: boolean }>(
-    'window_semantics_target',
-    { target, groupByPid: false },
-  ).isDesktop)();
+  return target
+    ? evalNetworkWasm<{ target: RemoteWindowStreamTargetManifest; groupByPid: boolean }, { isDesktop: boolean }>(
+        'window_semantics_target',
+        { target, groupByPid: false },
+      ).isDesktop
+    : false;
 }
 
 export function remoteWindowTargetArea(target: RemoteWindowStreamTargetManifest): number {
@@ -641,16 +646,17 @@ export function resolveRemoteWindowVideoProfile(
   };
 }
 
+function formatBundleIdTail(bundleId: string): string {
+  const parts = bundleId.split('.').filter(Boolean);
+  const tail = parts[parts.length - 1];
+  return tail ? tail.charAt(0).toUpperCase() + tail.slice(1) : bundleId;
+}
+
 export function formatRemoteWindowAppName(target: RemoteWindowStreamTargetManifest): string {
-return isDesktopDisplayTarget(target) ? (() => '全屏桌面')() : (() => {
-const owner = target.videoTarget.ownerName?.trim();
-return (owner) ? (() => owner)() : (() => {
-const bundleId = target.videoTarget.appBundleId?.trim();
-return (bundleId) ? (() => {
-const parts = bundleId.split('.').filter(Boolean);
-const tail = parts[parts.length - 1];
-return (tail) ? (() => tail.charAt(0).toUpperCase() + tail.slice(1))() : (() => bundleId)();
-})() : (() => target.videoTarget.title?.trim() || target.streamTargetId)();
-})();
-})();
+  const owner = target.videoTarget.ownerName?.trim();
+  const bundleId = target.videoTarget.appBundleId?.trim();
+  const fallback = target.videoTarget.title?.trim() || target.streamTargetId;
+  return isDesktopDisplayTarget(target)
+    ? '全屏桌面'
+    : (owner || (bundleId ? formatBundleIdTail(bundleId) : fallback));
 }

@@ -27,9 +27,11 @@ it('keeps the window chooser and pane actions reachable from the real shell', as
   const first = initialTabButton!.dataset.testid!.replace('mac-app-tab-', '');
   fireEvent.click(header.getByRole('button', { name: '布局与设置' }));
   const settings = within(view.getByTestId('mac-settings-menu'));
+  expect(settings.getByTestId('mac-settings-relay-account-btn')).toBeVisible();
+  fireEvent.click(settings.getByTestId('mac-settings-tab-about'));
   expect(settings.getByTestId('mac-save-layout-button')).toBeVisible();
   expect(settings.getByTestId('mac-check-update-button')).toBeVisible();
-  expect(settings.getByTestId('mac-settings-relay-account-btn')).toBeVisible();
+  fireEvent.click(settings.getByTestId('mac-settings-tab-appearance'));
   fireEvent.click(settings.getByTestId('mac-theme-mode-light'));
   expect(document.documentElement.dataset.shellTheme).toBe('light');
   expect(document.documentElement.style.colorScheme).toBe('light');
@@ -39,6 +41,7 @@ it('keeps the window chooser and pane actions reachable from the real shell', as
   fireEvent.click(settings.getByTestId('mac-theme-mode-system'));
   expect(['light', 'black']).toContain(document.documentElement.dataset.shellTheme);
   // Save a layout profile, verify presentation selector and inline rename work cleanly
+  fireEvent.click(settings.getByTestId('mac-settings-tab-account'));
   fireEvent.change(settings.getByTestId('mac-profile-name-input'), { target: { value: 'Work Desk' } });
   fireEvent.click(settings.getByTestId('mac-profile-save-btn'));
   expect(settings.getByText(/Work Desk/)).toBeVisible();
@@ -66,5 +69,5 @@ it('keeps the window chooser and pane actions reachable from the real shell', as
   fireEvent.click(header.getByRole('button', { name: '布局与设置' }));
   fireEvent.click(within(view.getByTestId('mac-settings-menu')).getByRole('button', { name: '+ 管理/添加机器' }));
   expect(view.queryByTestId('mac-file-browser-panel')).toBeNull();
-  expect(await view.findByRole('heading', { name: 'Open connection' })).toBeVisible();
+  expect(await view.findByRole('heading', { name: '打开连接' })).toBeVisible();
 });

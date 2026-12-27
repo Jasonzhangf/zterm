@@ -142,6 +142,7 @@ export function MacTerminalPane({
   onSplitPane,
   onTogglePaneFullscreen,
   onFloatPane,
+  onOrbPane,
   isFloatingWindow = false,
   floatingPinnedOnTop = true,
   floatingAspectLabel = null,
@@ -222,6 +223,13 @@ export function MacTerminalPane({
   onSplitPane: (paneId: string, direction: MacPaneSplitDirection) => void;
   onTogglePaneFullscreen?: (paneId: string) => void;
   onFloatPane?: (paneId: string, info: {
+    tab: MacWorkbenchTab;
+    aspectRatio: number;
+    contentWidth: number;
+    contentHeight: number;
+    orientation: FloatingContentOrientation;
+  }) => void;
+  onOrbPane?: (paneId: string, info: {
     tab: MacWorkbenchTab;
     aspectRatio: number;
     contentWidth: number;
@@ -601,6 +609,15 @@ return undefined;
   }));
   const [webUrlDraft, setWebUrlDraft] = useState(activeTab?.webUrl || 'https://www.google.com');
   const [webUrlActive, setWebUrlActive] = useState(activeTab?.webUrl || 'https://www.google.com');
+  const [webLoadState, setWebLoadState] = useState<'loading' | 'loaded' | 'error' | 'timeout'>('loading');
+  const [webReloadNonce, setWebReloadNonce] = useState(0);
+  const webShotTriggerRef = useRef<(() => void) | null>(null);
+  const [statusPopoverOpen, setStatusPopoverOpen] = useState(false);
+  const statusPopoverBtnRef = useRef<HTMLButtonElement | null>(null);
+  const statusPopoverRef = useRef<HTMLDivElement | null>(null);
+  const terminalCanvasRef = useRef<HTMLDivElement | null>(null);
+  const [terminalCanvasHeight, setTerminalCanvasHeight] = useState(0);
+  const lastLocalResizeRef = useRef<{ runtimeKey: string; cols: number; rows: number } | null>(null);
   const webviewRef = useRef<HTMLElement & {
     goBack?: () => void;
     goForward?: () => void;
@@ -656,6 +673,15 @@ if ((activeTab?.kind === 'remote-stream' && streamContentDims)) {
   }, [activeTab?.id, activeTab?.kind, activeTab?.webUrl]);
 
   useEffect(() => {
+    if (activeTab?.kind !== 'web') return undefined;
+    setWebLoadState('loading');
+    const timer = window.setTimeout(() => {
+      setWebLoadState((current) => (current === 'loading' ? 'timeout' : current));
+    }, 12_000);
+    return () => window.clearTimeout(timer);
+  }, [activeTab?.id, activeTab?.kind, webUrlActive, webReloadNonce]);
+
+  useEffect(() => {
 const view = webviewRef.current;
 if ((!view || !isElectronWebviewSupported || activeTab?.kind !== 'web')) return undefined;
 {
@@ -663,14 +689,73 @@ if ((!view || !isElectronWebviewSupported || activeTab?.kind !== 'web')) return 
         const nextUrl = (event as Event & { url?: string }).url;
                 if ((nextUrl)) setWebUrlDraft(nextUrl);
       };
+  const handleStartLoad = () => setWebLoadState('loading');
+  const handleFinishLoad = () => setWebLoadState('loaded');
+  const handleFailLoad = (event: Event) => {
+    const errCode = (event as Event & { errorCode?: number }).errorCode;
+    if (errCode !== -3) setWebLoadState('error');
+  };
   view.addEventListener('did-navigate', handleNavigate);
   view.addEventListener('did-navigate-in-page', handleNavigate);
+  view.addEventListener('did-start-loading', handleStartLoad);
+  view.addEventListener('did-finish-load', handleFinishLoad);
+  view.addEventListener('did-fail-load', handleFailLoad);
   return () => {
         view.removeEventListener('did-navigate', handleNavigate);
         view.removeEventListener('did-navigate-in-page', handleNavigate);
+        view.removeEventListener('did-start-loading', handleStartLoad);
+        view.removeEventListener('did-finish-load', handleFinishLoad);
+        view.removeEventListener('did-fail-load', handleFailLoad);
       };
 }
-}, [activeTab?.id, activeTab?.kind, isElectronWebviewSupported]);
+}, [activeTab?.id, activeTab?.kind, isElectronWebviewSupported, webReloadNonce]);
+
+  useEffect(() => {
+    if (!statusPopoverOpen) return undefined;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && (statusPopoverRef.current?.contains(target) || statusPopoverBtnRef.current?.contains(target))) return;
+      setStatusPopoverOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setStatusPopoverOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [statusPopoverOpen]);
+
+  useEffect(() => {
+    const el = terminalCanvasRef.current;
+    if (!el || activeTab?.kind !== 'local-tmux' || !runtimeKey) return undefined;
+    const measureAndResize = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 100 || rect.height < 60) return;
+      setTerminalCanvasHeight(Math.round(rect.height));
+      if (runtimeState.connection.status !== 'connected') return;
+      const fontSizeRaw = typeof window !== 'undefined'
+        ? Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--mac-terminal-font-size') || '14')
+        : 14;
+      const fontSize = Number.isFinite(fontSizeRaw) && fontSizeRaw >= 10 ? fontSizeRaw : 14;
+      const charW = fontSize * 0.6;
+      const lineH = Math.max(17, Math.round(fontSize * 1.22));
+      const nextCols = Math.max(80, Math.floor(rect.width / charW));
+      const nextRows = Math.max(24, Math.floor(rect.height / lineH));
+      const prev = lastLocalResizeRef.current;
+      if (!prev || prev.runtimeKey !== runtimeKey || prev.cols !== nextCols || prev.rows !== nextRows) {
+        lastLocalResizeRef.current = { runtimeKey, cols: nextCols, rows: nextRows };
+        runtimeRegistry.resizeTerminal(runtimeKey, nextCols, nextRows);
+      }
+    };
+    measureAndResize();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measureAndResize);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [activeTab?.kind, runtimeKey, runtimeRegistry, runtimeState.connection.status]);
   const terminalLabel = activeTab?.kind === 'local-tmux'
     ? `Local tmux · ${localTmuxSessionName}`
     : activeTarget
@@ -678,6 +763,19 @@ if ((!view || !isElectronWebviewSupported || activeTab?.kind !== 'web')) return 
       : '';
   const hasTerminal = Boolean(activeTarget || localTmuxSessionName);
   const terminalSizeLabel = `${runtimeState.render.cols || 0}x${runtimeState.render.rows || 0}`;
+  const isLocalShortBuffer = Boolean(
+    activeTab?.kind === 'local-tmux'
+    && (runtimeState.render.startIndex ?? 0) === 0
+    && (runtimeState.render.lines?.length ?? 0) <= Math.max(24, Math.ceil((terminalCanvasHeight || 720) / 17)),
+  );
+  const localizedConnectionStatus =
+    runtimeState.connection.status === 'connected'
+      ? '已连接'
+      : runtimeState.connection.status === 'connecting'
+        ? '连接中'
+        : runtimeState.connection.status === 'error'
+          ? '连接错误'
+          : '已断开';
   const connectionError = 'error' in runtimeState.connection ? runtimeState.connection.error : '';
 
   const [paneDragGhost, setPaneDragGhost] = useState<{ x: number; y: number; title: string } | null>(null);
@@ -924,7 +1022,7 @@ if ((!raw || !onPaneDrop)) return undefined;
 }}
       onContextMenu={undefined}
     >
-      {activeTab || splitVisible || paneFullscreen || isFloatingWindow ? (
+      {(activeTab && activeTab.kind !== 'empty') || splitVisible || paneFullscreen || isFloatingWindow ? (
         <div
           data-testid={isFloatingWindow ? 'mac-floating-window-header' : `mac-pane-rex-header-${pane.id}`}
           className={isFloatingWindow ? 'mac-pane-heading mac-pane-heading--floating' : 'mac-pane-heading'}
@@ -954,11 +1052,11 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
           >
             {!isFloatingWindow ? (
               <>
-                <span style={{ opacity: 0.72, fontSize: 10, letterSpacing: '-1px' }}>⋮⋮</span>
+                <span style={{ opacity: 0.72, fontSize: 11, letterSpacing: '-1px' }}>⋮⋮</span>
                 <span
                   style={{
-                    fontSize: 10,
-                    fontWeight: 700,
+                    fontSize: 11,
+                    fontWeight: 600,
                     padding: '0 4px',
                     borderRadius: 4,
                     background: 'color-mix(in srgb, var(--shell-panelMuted) 20%, transparent)',
@@ -1018,7 +1116,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
               />
               <span
                 style={{
-                  fontSize: 9,
+                  fontSize: 11,
                   padding: '0 4px',
                   borderRadius: 4,
                   border: '1px solid color-mix(in srgb, currentColor 28%, transparent)',
@@ -1034,9 +1132,9 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                   : `${microHeader.serverLabel} · ${microHeader.targetLabel}`}
               </span>
               {microHeader.extraTabCount > 0 && splitVisible ? (
-                <span style={{ fontSize: 9, opacity: 0.72, flexShrink: 0 }}>+{microHeader.extraTabCount}</span>
+                <span style={{ fontSize: 11, opacity: 0.72, flexShrink: 0 }}>+{microHeader.extraTabCount}</span>
               ) : null}
-              <span aria-hidden="true" style={{ opacity: 0.72, fontSize: 9, flexShrink: 0 }}>▾</span>
+              <span aria-hidden="true" style={{ opacity: 0.72, fontSize: 11, flexShrink: 0 }}>▾</span>
             </button>
           </div>
           {targetMenuOpen ? (() => {
@@ -1068,7 +1166,6 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                 border: '1px solid var(--shell-border, rgba(148, 163, 184, 0.32))',
                 background: 'var(--shell-panelSurface, #161b26)',
                 color: 'var(--shell-panelText, #e2e8f0)',
-                boxShadow: '0 16px 40px rgba(0, 0, 0, 0.48)',
                 display: 'flex',
                 flexDirection: 'column',
                 overflow: 'hidden',
@@ -1084,13 +1181,13 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                       <button
                         type="button"
                         className="mac-secondary-button"
-                        style={{ minHeight: 22, padding: '0 6px', fontSize: 10 }}
+                        style={{ minHeight: 22, padding: '0 6px', fontSize: 11 }}
                         onClick={() => setSwitcherStep(switcherTierSpec.backTier!)}
                       >
                         {switcherTierSpec.backLabel}
                       </button>
                     ) : <span />}
-                    <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--shell-panelMuted)' }}>
+                    <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
                       {switcherTierSpec.title} ({visibleHosts.length})
                     </span>
                   </div>
@@ -1128,10 +1225,11 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                           cursor: 'pointer',
                         }}
                       >
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
-                          {isCurrent ? '● ' : ''}{host.name || host.bridgeHost}
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
+                          {isCurrent ? <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 999, background: 'currentColor', flexShrink: 0 }} /> : null}
+                          <span>{host.name || host.bridgeHost}</span>
                         </span>
-                        <span style={{ fontSize: 10, opacity: 0.72, flexShrink: 0 }}>
+                        <span style={{ fontSize: 11, opacity: 0.72, flexShrink: 0 }}>
                           {canStream ? '屏 ›' : 'TUI ›'}
                         </span>
                       </button>
@@ -1161,8 +1259,11 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                       cursor: 'pointer',
                     }}
                   >
-                    <span>{activeTab?.kind === 'local-tmux' ? '● ' : ''}本机 Shell</span>
-                    <span style={{ fontSize: 10, opacity: 0.72 }}>tmux ›</span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      {activeTab?.kind === 'local-tmux' ? <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 999, background: 'currentColor', flexShrink: 0 }} /> : null}
+                      <span>本机 Shell</span>
+                    </span>
+                    <span style={{ fontSize: 11, opacity: 0.72 }}>tmux ›</span>
                   </button>
                 </div>
               ) : (
@@ -1177,13 +1278,13 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                         type="button"
                         className="mac-secondary-button"
                         data-testid={`mac-pane-switcher-back-${pane.id}`}
-                        style={{ minHeight: 22, padding: '0 6px', fontSize: 10, flexShrink: 0 }}
+                        style={{ minHeight: 22, padding: '0 6px', fontSize: 11, flexShrink: 0 }}
                         onClick={() => setSwitcherStep(switcherTierSpec.backTier!)}
                       >
                         {switcherTierSpec.backLabel}
                       </button>
                     ) : (
-                      <span style={{ fontSize: 11, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <span style={{ fontSize: 11, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {selectedSwitcherHostId === '__local__'
                           ? '本机终端与浏览器'
                           : (selectedSwitcherHost?.name || switcherTierSpec.title)}
@@ -1195,7 +1296,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                         className="mac-secondary-button"
                         data-testid={`mac-pane-target-refresh-${pane.id}`}
                         onClick={() => panelTargetMenuState.refreshTargets()}
-                        style={{ minHeight: 20, padding: '0 6px', fontSize: 10, flexShrink: 0 }}
+                        style={{ minHeight: 20, padding: '0 6px', fontSize: 11, flexShrink: 0 }}
                       >
                         刷新
                       </button>
@@ -1277,7 +1378,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
 
                       {panelTargetMenuState.appTargets.length > 0 ? (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                          <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
+                          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
                             本机应用 ({panelTargetMenuState.appTargets.length})
                           </div>
                           {panelTargetMenuState.appTargets.map((win) => {
@@ -1311,14 +1412,14 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                                     {winLabel}
                                   </span>
                                   {winSubTitle ? (
-                                    <span style={{ display: 'block', fontSize: 9, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    <span style={{ display: 'block', fontSize: 11, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                       {winSubTitle}
                                     </span>
                                   ) : null}
                                 </span>
                                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
                                   {activeStatus.label ? (
-                                    <span style={{ fontSize: 9, padding: '1px 4px', borderRadius: 4, background: 'rgba(16, 185, 129, 0.18)', color: '#6ee7b7' }}>
+                                    <span style={{ fontSize: 11, padding: '1px 4px', borderRadius: 4, background: 'rgba(16, 185, 129, 0.18)', color: '#6ee7b7' }}>
                                       {activeStatus.label}
                                     </span>
                                   ) : null}
@@ -1364,7 +1465,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                           data-testid={`mac-pane-active-groups-${pane.id}`}
                           style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingBottom: 4, borderBottom: '1px solid rgba(148, 163, 184, 0.16)' }}
                         >
-                          <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
+                          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
                             正在串流的编码组 ({panelTargetMenuState.activeGroups.length})
                           </div>
                           {panelTargetMenuState.activeGroups.map((group) => {
@@ -1382,7 +1483,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                                   background: 'var(--shell-panelBg)',
                                 }}
                               >
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, fontSize: 10 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, fontSize: 11 }}>
                                   <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                     {group.title}
                                   </span>
@@ -1391,7 +1492,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                                   </span>
                                 </div>
                                 {isAppGroup && group.members.length > 0 ? (
-                                  <div style={{ fontSize: 9, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                     {group.members.map((m) => m.title).join(' · ')}
                                   </div>
                                 ) : null}
@@ -1399,7 +1500,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                                   <button
                                     type="button"
                                     className="mac-primary-button"
-                                    style={{ flex: 1, fontSize: 10, minHeight: 22, padding: '2px 6px' }}
+                                    style={{ flex: 1, fontSize: 11, minHeight: 22, padding: '2px 6px' }}
                                     onClick={() =>
                                       dispatchDualSwitcherSelection('inplace', 'active-group', selectedSwitcherHost, { group })
                                     }
@@ -1410,7 +1511,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                                     <button
                                       type="button"
                                       className="mac-secondary-button"
-                                      style={{ fontSize: 10, minHeight: 22, padding: '2px 6px' }}
+                                      style={{ fontSize: 11, minHeight: 22, padding: '2px 6px' }}
                                       onClick={() => {
                                         panelTargetMenuState.editGroup(group);
                                         setTargetMenuOpen(false);
@@ -1428,7 +1529,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
 
                       {switcherTierSpec.showDisplays && panelTargetMenuState.displays.length > 0 ? (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                          <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
+                          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
                             物理显示器 ({panelTargetMenuState.displays.length})
                           </div>
                           {panelTargetMenuState.displays.map((disp) => {
@@ -1469,7 +1570,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                       && (panelTargetMenuState.virtualDisplayPresets?.length ?? 0) > 0 ? (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
-                            <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
+                            <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
                               虚拟屏预设
                             </span>
                             {!isFloatingWindow && onLaunchTargetInFloatingWindow ? (
@@ -1479,7 +1580,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                                 className={paneVirtualLaunchFloating ? 'mac-primary-button' : 'mac-secondary-button'}
                                 aria-pressed={paneVirtualLaunchFloating}
                                 onClick={() => setPaneVirtualLaunchFloating((v) => !v)}
-                                style={{ fontSize: 9, minHeight: 18, padding: '1px 5px' }}
+                                style={{ fontSize: 11, minHeight: 18, padding: '1px 5px' }}
                               >
                                 {paneVirtualLaunchFloating ? '✓ 以浮窗启动' : '以浮窗启动'}
                               </button>
@@ -1503,7 +1604,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                                   );
                                   setTargetMenuOpen(false);
                                 }}
-                                style={{ fontSize: 10, minHeight: 24, padding: '2px 6px' }}
+                                style={{ fontSize: 11, minHeight: 24, padding: '2px 6px' }}
                               >
                                 {preset.label}
                               </button>
@@ -1519,7 +1620,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                             type="button"
                             className="mac-secondary-button"
                             onClick={() => dispatchDualSwitcherSelection('inplace', 'server-tui', selectedSwitcherHost)}
-                            style={{ flex: 1, fontSize: 10, minHeight: 24 }}
+                            style={{ flex: 1, fontSize: 11, minHeight: 24 }}
                           >
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                               <MinimalIcon name="terminal" size={12} />
@@ -1530,7 +1631,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                             type="button"
                             className="mac-secondary-button"
                             onClick={() => dispatchDualSwitcherSelection('split-right', 'server-stream', selectedSwitcherHost)}
-                            style={{ flex: 1, fontSize: 10, minHeight: 24 }}
+                            style={{ flex: 1, fontSize: 11, minHeight: 24 }}
                           >
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                               <MinimalIcon name="split" size={12} />
@@ -1555,10 +1656,10 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                   ) : selectedSwitcherHost ? (
                     <>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                        <div style={{ fontSize: 12, fontWeight: 700 }}>
+                        <div style={{ fontSize: 12, fontWeight: 600 }}>
                           {selectedSwitcherHost.name || selectedSwitcherHost.bridgeHost}
                         </div>
-                        <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)' }}>
+                        <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>
                           {selectedSwitcherHost.bridgeHost}:{selectedSwitcherHost.bridgePort}
                         </div>
                       </div>
@@ -1682,7 +1783,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                     data-testid="mac-floating-pin-button"
                     aria-pressed={floatingPinnedOnTop}
                     title={floatingPinnedOnTop ? '当前已钉在最前，点击取消' : '点击钉在最前（跨全屏应用置顶）'}
-                    style={{ minHeight: 22, padding: '0 7px', fontSize: 10 }}
+                    style={{ minHeight: 22, padding: '0 7px', fontSize: 11 }}
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -1698,7 +1799,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                     className="mac-secondary-button"
                     data-testid="mac-floating-orb-button"
                     title="缩小为悬浮小球"
-                    style={{ minHeight: 22, padding: '0 7px', fontSize: 10 }}
+                    style={{ minHeight: 22, padding: '0 7px', fontSize: 11 }}
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -1714,7 +1815,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                     className="mac-secondary-button"
                     data-testid="mac-floating-unfloat-button"
                     title="退出浮窗并恢复常规窗口尺寸"
-                    style={{ minHeight: 22, padding: '0 7px', fontSize: 10 }}
+                    style={{ minHeight: 22, padding: '0 7px', fontSize: 11 }}
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -1790,21 +1891,82 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
             >
               <MinimalIcon name={resolveMacPaneHeaderActionSpec('split-down').icon} size={16} />
             </button>
-            {onMinimizeFloatingToOrb ? (
+            {hasTerminal ? (
+              <button
+                ref={statusPopoverBtnRef}
+                type="button"
+                className="mac-pane-icon-btn"
+                data-testid={`mac-terminal-status-toggle-${pane.id}`}
+                aria-label={`连接状态：${localizedConnectionStatus}`}
+                aria-expanded={statusPopoverOpen}
+                data-tooltip={`${localizedConnectionStatus} · ${terminalSizeLabel}`}
+                title={`${localizedConnectionStatus} · ${terminalSizeLabel}（点击展开重连/断开）`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setStatusPopoverOpen((v) => !v);
+                }}
+              >
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: 999,
+                    background: runtimeState.connection.status === 'connected'
+                      ? '#22c55e'
+                      : runtimeState.connection.status === 'connecting'
+                        ? '#f59e0b'
+                        : runtimeState.connection.status === 'error'
+                          ? '#ef4444'
+                          : '#64748b',
+                    display: 'inline-block',
+                  }}
+                />
+              </button>
+            ) : null}
+            {activeTab?.kind === 'web' ? (
+              <button
+                type="button"
+                className="mac-pane-icon-btn"
+                data-testid={`mac-pane-shot-trigger-${pane.id}`}
+                aria-label="截屏"
+                data-tooltip="截取当前网页画面"
+                title="截取当前网页画面"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  webShotTriggerRef.current?.();
+                }}
+              >
+                <MinimalIcon name="screenshot" size={14} />
+              </button>
+            ) : null}
+            {((onOrbPane && activeTab && activeTab.kind !== 'empty') || (!onOrbPane && onMinimizeFloatingToOrb)) ? (
               <button
                 type="button"
                 className="mac-pane-icon-btn"
                 data-testid={`mac-pane-orb-${pane.id}`}
                 aria-label="缩成悬浮球"
-                data-tooltip="一键缩成悬浮球，点击展开回到原位"
-                title="一键缩成悬浮球，点击展开回到原位"
+                data-tooltip="将当前面板缩成独立悬浮球，主窗口保持不变"
+                title="将当前面板缩成独立悬浮球，主窗口保持不变"
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={(event) => {
                   event.stopPropagation();
-                  onMinimizeFloatingToOrb();
+                  const canDetachOrb = Boolean(onOrbPane && activeTab && activeTab.kind !== 'empty');
+                  const resolved = canDetachOrb ? resolvePaneFloatingAspect() : null;
+                  void (canDetachOrb && resolved
+                    ? onOrbPane!(pane.id, {
+                        tab: activeTab!,
+                        aspectRatio: resolved.aspectRatio,
+                        contentWidth: resolved.contentWidth,
+                        contentHeight: resolved.contentHeight,
+                        orientation: resolved.orientation,
+                      })
+                    : onMinimizeFloatingToOrb?.());
                 }}
               >
-                <span aria-hidden="true" style={{ fontSize: 12, lineHeight: 1 }}>●</span>
+                <MinimalIcon name="circle" size={13} />
               </button>
             ) : null}
             {onFloatPane && activeTab && activeTab.kind !== 'empty' ? (
@@ -1871,6 +2033,60 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
           </div>
         </div>
       ) : null}
+      {statusPopoverOpen && hasTerminal ? (
+        <div
+          ref={statusPopoverRef}
+          className="mac-terminal-status-popover"
+          data-testid={`mac-terminal-status-popover-${pane.id}`}
+          style={{
+            top: statusPopoverBtnRef.current ? statusPopoverBtnRef.current.getBoundingClientRect().bottom + 6 : 44,
+            left: statusPopoverBtnRef.current
+              ? Math.max(8, Math.min(statusPopoverBtnRef.current.getBoundingClientRect().right - 220, (typeof window !== 'undefined' ? window.innerWidth : 1280) - 228))
+              : 8,
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span className={`mac-runtime-pill ${runtimeState.connection.status}`}>{localizedConnectionStatus}</span>
+            <span className="mac-terminal-size" style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>{terminalSizeLabel}</span>
+          </div>
+          {terminalLabel ? (
+            <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {terminalLabel}
+            </div>
+          ) : null}
+          {connectionError ? <div className="mac-terminal-error" style={{ fontSize: 11, padding: '6px 8px' }}>{connectionError}</div> : null}
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              className="mac-secondary-button"
+              type="button"
+              data-testid={`mac-terminal-reconnect-${pane.id}`}
+              disabled={!runtimeKey}
+              style={{ flex: 1, minHeight: 28, fontSize: 12 }}
+              onClick={() => {
+                runtimeRegistry.reconnectRuntime(runtimeKey);
+                setStatusPopoverOpen(false);
+              }}
+            >
+              重连
+            </button>
+            <button
+              className="mac-secondary-button"
+              type="button"
+              data-testid={`mac-terminal-disconnect-${pane.id}`}
+              disabled={!runtimeKey}
+              style={{ flex: 1, minHeight: 28, fontSize: 12 }}
+              onClick={() => {
+                runtimeRegistry.disconnectRuntime(runtimeKey);
+                setStatusPopoverOpen(false);
+              }}
+            >
+              断开
+            </button>
+          </div>
+        </div>
+      ) : null}
       {showInnerTabBar ? (
         <div
           data-testid={`mac-pane-drag-handle-${pane.id}`}
@@ -1932,7 +2148,6 @@ startPointerPaneDrag(e);
             color: '#e0f2fe',
             fontSize: 12,
             fontWeight: 600,
-            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.5)',
           }}
         >
           ✥ 移动 · {paneDragGhost.title}
@@ -1960,7 +2175,7 @@ startPointerPaneDrag(e);
           <span
             style={{
               fontSize: 12,
-              fontWeight: 700,
+              fontWeight: 600,
               color: '#eff6ff',
               background: 'rgba(30, 64, 175, 0.9)',
               padding: '4px 10px',
@@ -2001,6 +2216,8 @@ startPointerPaneDrag(e);
           key={activeTab?.id}
           paneId={pane.id}
           surface={paneSurfaceRef}
+          hideFloatingTrigger={activeTab?.kind === 'web'}
+          triggerRef={activeTab?.kind === 'web' ? webShotTriggerRef : undefined}
           stream={activeTab?.kind === 'remote-stream' && screenshotStream?.tabId === activeTab.id ? screenshotStream.stream : null}
         />
         {activeTab && pausedTabIds?.has(activeTab.id) ? (
@@ -2187,18 +2404,22 @@ if ((nextTitle !== activeTab.title)) onAutoTitleTab(pane.id, activeTab.id, nextT
                   : `https://${webUrlDraft.trim()}`;
                 setWebUrlDraft(normalized);
                 setWebUrlActive(normalized);
+                setWebLoadState('loading');
+                setWebReloadNonce((n) => n + 1);
               }}
               className="mac-web-controls"
+              style={{ minHeight: 34, height: 'auto', padding: '4px 6px' }}
             >
               {isElectronWebviewSupported ? (
                 <>
-                  <button type="button" className="mac-secondary-button" style={{ fontSize: 12, padding: '2px 7px' }} title="后退" onClick={() => webviewRef.current?.goBack?.()}>←</button>
-                  <button type="button" className="mac-secondary-button" style={{ fontSize: 12, padding: '2px 7px' }} title="前进" onClick={() => webviewRef.current?.goForward?.()}>→</button>
-                  <button type="button" className="mac-secondary-button" style={{ fontSize: 12, padding: '2px 7px' }} title="刷新" onClick={() => webviewRef.current?.reload?.()}>↻</button>
+                  <button type="button" className="mac-secondary-button" style={{ fontSize: 12, padding: '2px 7px', minHeight: 26 }} title="后退" onClick={() => webviewRef.current?.goBack?.()}>←</button>
+                  <button type="button" className="mac-secondary-button" style={{ fontSize: 12, padding: '2px 7px', minHeight: 26 }} title="前进" onClick={() => webviewRef.current?.goForward?.()}>→</button>
+                  <button type="button" className="mac-secondary-button" style={{ fontSize: 12, padding: '2px 7px', minHeight: 26 }} title="刷新" onClick={() => { setWebLoadState('loading'); setWebReloadNonce((n) => n + 1); webviewRef.current?.reload?.(); }}>↻</button>
                 </>
               ) : null}
               <input
                 type="text"
+                placeholder="输入网址"
                 value={webUrlDraft}
                 onChange={(e) => setWebUrlDraft(e.target.value)}
                 style={{
@@ -2206,26 +2427,71 @@ if ((nextTitle !== activeTab.title)) onAutoTitleTab(pane.id, activeTab.id, nextT
                   minWidth: 0,
                   background: 'var(--shell-panelBg)',
                   color: 'var(--shell-panelText)',
-                  border: '1px solid var(--shell-panelMuted)',
+                  border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 42%, transparent)',
                   borderRadius: 6,
                   padding: '4px 8px',
                   fontSize: 12,
                 }}
               />
-              <button type="submit" className="mac-secondary-button" style={{ fontSize: 12 }}>
+              <button type="submit" className="mac-primary-button" style={{ fontSize: 12, minHeight: 26, padding: '0 10px' }}>
                 前往
               </button>
             </form>
+            {webLoadState !== 'loaded' ? (
+              <div
+                data-testid={`mac-web-status-banner-${pane.id}`}
+                role="status"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  padding: '5px 10px',
+                  fontSize: 11,
+                  background: webLoadState === 'loading'
+                    ? 'var(--shell-panelActive)'
+                    : 'color-mix(in srgb, #f59e0b 16%, var(--shell-panelSurface))',
+                  color: 'var(--shell-panelText)',
+                  borderBottom: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)',
+                }}
+              >
+                <span>
+                  {webLoadState === 'loading'
+                    ? `正在加载 ${webUrlActive}…`
+                    : webLoadState === 'timeout'
+                      ? '网页加载超时或受阻，请检查网络后重试。'
+                      : '网页加载失败，请检查网址或网络连接。'}
+                </span>
+                {webLoadState !== 'loading' ? (
+                  <button
+                    type="button"
+                    className="mac-secondary-button"
+                    style={{ fontSize: 11, minHeight: 22, padding: '0 8px', whiteSpace: 'nowrap' }}
+                    onClick={() => {
+                      setWebLoadState('loading');
+                      setWebReloadNonce((n) => n + 1);
+                      webviewRef.current?.reload?.();
+                    }}
+                  >
+                    重试
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
             {isElectronWebviewSupported ? (
               <webview
+                key={`wv-${webReloadNonce}`}
                 ref={webviewRef}
                 src={webUrlActive}
                 style={{ flex: 1, width: '100%', height: '100%', border: 'none', background: '#ffffff' }}
               />
             ) : (
               <iframe
+                key={`if-${webReloadNonce}`}
                 title={activeTab.title}
                 src={webUrlActive}
+                onLoad={() => setWebLoadState('loaded')}
+                onError={() => setWebLoadState('error')}
                 style={{ flex: 1, width: '100%', border: 'none', background: '#ffffff' }}
                 sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
               />
@@ -2233,35 +2499,16 @@ if ((nextTitle !== activeTab.title)) onAutoTitleTab(pane.id, activeTab.id, nextT
           </div>
         ) : hasTerminal ? (
           <>
-            <div className="mac-terminal-meta">
-              <span className={`mac-runtime-pill ${runtimeState.connection.status}`}>{runtimeState.connection.status}</span>
-              <span>{terminalLabel}</span>
-              <span className="mac-terminal-size">{terminalSizeLabel}</span>
-              {connectionError ? <span className="mac-terminal-error">{connectionError}</span> : null}
-              <button
-                className="mac-terminal-control"
-                type="button"
-                data-testid={`mac-terminal-reconnect-${pane.id}`}
-                disabled={!runtimeKey}
-                onClick={() => runtimeRegistry.reconnectRuntime(runtimeKey)}
-              >
-                Reconnect
-              </button>
-              <button
-                className="mac-terminal-control"
-                type="button"
-                data-testid={`mac-terminal-disconnect-${pane.id}`}
-                disabled={!runtimeKey}
-                onClick={() => runtimeRegistry.disconnectRuntime(runtimeKey)}
-              >
-                Disconnect
-              </button>
-            </div>
-            <div className="mac-terminal-canvas">
+            <div
+              ref={terminalCanvasRef}
+              className="mac-terminal-canvas"
+              data-short-buffer={isLocalShortBuffer ? 'true' : undefined}
+            >
               <MacTerminalView
                 projection={runtimeState.render}
                 active={isActivePane}
                 allowDomFocus
+                themeId={bridgeSettings.terminalThemeId}
                 onInput={(data: string) => runtimeRegistry.sendInput(runtimeKey, data)}
                 onResize={(cols: number, rows: number) => runtimeRegistry.resizeTerminal(runtimeKey, cols, rows)}
                 onViewportChange={(viewState) => runtimeRegistry.updateViewport(runtimeKey, viewState as any)}

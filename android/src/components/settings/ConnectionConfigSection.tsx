@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_BRIDGE_PORT } from '../../lib/mobile-config';
 import { useTraversalRelayAccount } from '../../hooks/useTraversalRelayAccount';
 import {
@@ -27,6 +27,8 @@ interface ConnectionConfigSectionProps {
   onSettingsChange: (updater: (current: BridgeSettings) => BridgeSettings) => void;
   onRemoveDefaultServer: () => void;
   onRelaySettingsChange: (settings: TraversalRelayClientSettings | undefined) => void;
+  defaultExpanded?: boolean;
+  focusRelayLogin?: boolean;
 }
 
 interface ConnectionEntry {
@@ -148,6 +150,8 @@ export function ConnectionConfigSection({
   onSettingsChange,
   onRemoveDefaultServer,
   onRelaySettingsChange,
+  defaultExpanded = false,
+  focusRelayLogin = false,
 }: ConnectionConfigSectionProps) {
   const {
     account,
@@ -182,7 +186,30 @@ export function ConnectionConfigSection({
     () => account?.username || settings.traversalRelay?.username || '',
   );
   const [loginPassword, setLoginPassword] = useState('');
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  const relayAccountInputRef = useRef<HTMLInputElement | null>(null);
+  const relayCardRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!focusRelayLogin || loggedIn) {
+      return undefined;
+    }
+    setExpanded(true);
+    const scrollToLogin = () => {
+      const card = relayCardRef.current;
+      const input = relayAccountInputRef.current;
+      card?.scrollIntoView?.({ block: 'start', behavior: 'auto' });
+      input?.focus({ preventScroll: true });
+    };
+    const raf = window.requestAnimationFrame(scrollToLogin);
+    const t1 = window.setTimeout(scrollToLogin, 180);
+    const t2 = window.setTimeout(scrollToLogin, 420);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [focusRelayLogin, loggedIn]);
 
   // Unified entries
   const canonicalizedSettings = canonicalizeBridgeServerPresets(settings.servers);
@@ -245,7 +272,7 @@ onRelaySettingsChange(result.relaySettings);
         }}
       >
         <div style={{ minWidth: 0, flex: '1 1 160px' }}>
-          <div style={{ fontSize: '15px', fontWeight: 900 }}>连接配置</div>
+          <div style={{ fontSize: '15px', fontWeight: 600 }}>连接配置</div>
           <div
             data-testid="settings-connection-config-summary"
             style={{ marginTop: '5px', fontSize: '12px', color: 'var(--zterm-settings-muted)', lineHeight: 1.45 }}
@@ -253,7 +280,7 @@ onRelaySettingsChange(result.relaySettings);
             {connectionSummary}
           </div>
         </div>
-        <span style={{ flex: '0 0 auto', fontSize: '12px', fontWeight: 800, color: 'var(--zterm-settings-accent)' }}>
+        <span style={{ flex: '0 0 auto', fontSize: '12px', fontWeight: 600, color: 'var(--zterm-settings-accent)' }}>
           {expanded ? '收起' : '展开'}
         </span>
       </AmbientButton>
@@ -264,11 +291,13 @@ onRelaySettingsChange(result.relaySettings);
 
       {/* Relay account card */}
       <div
+        ref={relayCardRef}
         style={{
           border: `1px solid ${mobileTheme.colors.lightBorder}`,
           borderRadius: '8px',
           backgroundColor: 'var(--zterm-settings-surface)',
           overflow: 'hidden',
+          scrollMarginTop: '96px',
         }}
       >
         <div
@@ -283,11 +312,11 @@ onRelaySettingsChange(result.relaySettings);
         >
           <div>
             <div style={{ fontSize: '12px', color: mobileTheme.colors.lightMuted }}>Relay</div>
-            <div data-testid="settings-relay-fixed-host" style={{ marginTop: '3px', fontSize: '14px', fontWeight: 800 }}>
+            <div data-testid="settings-relay-fixed-host" style={{ marginTop: '3px', fontSize: '14px', fontWeight: 600 }}>
               {relayHost}
             </div>
           </div>
-          <div style={{ fontSize: '11px', fontWeight: 800, color: loggedIn ? 'var(--zterm-settings-accent)' : 'var(--zterm-settings-muted)' }}>
+          <div style={{ fontSize: '11px', fontWeight: 600, color: loggedIn ? 'var(--zterm-settings-accent)' : 'var(--zterm-settings-muted)' }}>
             {loggedIn ? '已登录' : '可选'}
           </div>
         </div>
@@ -333,7 +362,7 @@ onRelaySettingsChange(result.relaySettings);
                 border: '1px solid var(--zterm-settings-border)',
                 backgroundColor: 'var(--zterm-settings-surface)',
                 color: 'var(--zterm-settings-danger, #a22c3f)',
-                fontWeight: 800,
+                fontWeight: 600,
                 fontSize: '14px',
                 cursor: 'pointer',
               }}
@@ -357,10 +386,11 @@ onRelaySettingsChange(result.relaySettings);
                 gap: '12px',
               }}
             >
-              <label htmlFor="relay-account" style={{ fontSize: '13px', fontWeight: 700 }}>
+              <label htmlFor="relay-account" style={{ fontSize: '13px', fontWeight: 600 }}>
                 账号
               </label>
               <AmbientInput
+                ref={relayAccountInputRef}
                 id="relay-account"
                 aria-label="Relay 账号"
                 autoComplete="username"
@@ -378,7 +408,7 @@ onRelaySettingsChange(result.relaySettings);
                 gap: '12px',
               }}
             >
-              <label htmlFor="relay-password" style={{ fontSize: '13px', fontWeight: 700 }}>
+              <label htmlFor="relay-password" style={{ fontSize: '13px', fontWeight: 600 }}>
                 密码
               </label>
               <AmbientInput
@@ -402,7 +432,7 @@ onRelaySettingsChange(result.relaySettings);
                 backgroundColor: 'var(--zterm-skeu-material)',
                 color: 'var(--zterm-settings-accent)',
                 fontSize: '14px',
-                fontWeight: 800,
+                fontWeight: 600,
                 opacity: busy || !loginUsername.trim() || !loginPassword ? 0.55 : 1,
                 cursor: busy || !loginUsername.trim() || !loginPassword ? 'not-allowed' : 'pointer',
               }}
@@ -427,9 +457,9 @@ onRelaySettingsChange(result.relaySettings);
 
       {/* Add new bridge preset */}
       <div style={{ display: 'grid', gap: '10px' }}>
-        <div style={{ fontSize: '15px', fontWeight: 900 }}>添加直连服务器</div>
+        <div style={{ fontSize: '15px', fontWeight: 600 }}>添加直连服务器</div>
         <div style={{ display: 'grid', gap: '8px' }}>
-          <label style={{ display: 'grid', gap: '5px', fontSize: '13px', fontWeight: 700 }}>
+          <label style={{ display: 'grid', gap: '5px', fontSize: '13px', fontWeight: 600 }}>
             名称
             <AmbientInput
               aria-label="服务器名称"
@@ -440,7 +470,7 @@ onRelaySettingsChange(result.relaySettings);
             />
           </label>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-            <label style={{ display: 'grid', minWidth: 0, flex: '2 1 9rem', gap: '5px', fontSize: '13px', fontWeight: 700 }}>
+            <label style={{ display: 'grid', minWidth: 0, flex: '2 1 9rem', gap: '5px', fontSize: '13px', fontWeight: 600 }}>
               主机
               <AmbientInput
                 aria-label="服务器地址"
@@ -450,7 +480,7 @@ onRelaySettingsChange(result.relaySettings);
                 style={settingsInputStyle()}
               />
             </label>
-            <label style={{ display: 'grid', minWidth: 0, flex: '1 1 6rem', gap: '5px', fontSize: '13px', fontWeight: 700 }}>
+            <label style={{ display: 'grid', minWidth: 0, flex: '1 1 6rem', gap: '5px', fontSize: '13px', fontWeight: 600 }}>
               端口
               <AmbientInput
                 aria-label="服务器端口"
@@ -461,7 +491,7 @@ onRelaySettingsChange(result.relaySettings);
               />
             </label>
           </div>
-          <label style={{ display: 'grid', gap: '5px', fontSize: '13px', fontWeight: 700 }}>
+          <label style={{ display: 'grid', gap: '5px', fontSize: '13px', fontWeight: 600 }}>
             认证 Token
             <AmbientInput
               aria-label="服务器认证令牌"
@@ -471,7 +501,7 @@ onRelaySettingsChange(result.relaySettings);
               style={settingsInputStyle()}
             />
           </label>
-          <label style={{ display: 'grid', gap: '5px', fontSize: '13px', fontWeight: 700 }}>
+          <label style={{ display: 'grid', gap: '5px', fontSize: '13px', fontWeight: 600 }}>
             守护进程 ID（Daemon ID）
             <AmbientInput
               aria-label="守护进程 ID（Daemon ID）"
@@ -487,11 +517,11 @@ onRelaySettingsChange(result.relaySettings);
             disabled={!canAddServer}
             style={{
               minHeight: '48px',
-              borderRadius: '16px',
+              borderRadius: '10px',
               border: '1px solid var(--zterm-skeu-edge-dark)',
               backgroundColor: canAddServer ? 'var(--zterm-skeu-material)' : 'var(--zterm-settings-field, #d9e1ea)',
               color: canAddServer ? 'var(--zterm-settings-accent)' : 'var(--zterm-settings-muted)',
-              fontWeight: 800,
+              fontWeight: 600,
               cursor: canAddServer ? 'pointer' : 'not-allowed',
             }}
           >
@@ -521,12 +551,11 @@ return (
       overflowWrap: 'anywhere',
       whiteSpace: 'normal',
       border: '1px solid var(--zterm-skeu-edge-dark)',
-      borderRadius: '20px',
+      borderRadius: '10px',
       padding: '14px 16px',
       textAlign: 'left',
       backgroundColor: active ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-settings-surface)',
       color: active ? 'var(--zterm-settings-accent)' : 'var(--zterm-settings-text)',
-      boxShadow: mobileTheme.shadow.soft,
       cursor: 'pointer',
       display: 'flex',
       justifyContent: 'space-between',
@@ -535,7 +564,7 @@ return (
     }}
   >
     <div style={{ minWidth: 0 }}>
-      <div style={{ fontWeight: 800, fontSize: '14px' }}>{entry.server.name}</div>
+      <div style={{ fontWeight: 600, fontSize: '14px' }}>{entry.server.name}</div>
       <div style={{ fontSize: '12px', opacity: 0.8, marginTop: '3px' }}>{entry.bridgeLabel}</div>
       {entry.daemonLabel ? (
         <div style={{ fontSize: '11px', opacity: 0.74, marginTop: '3px' }}>{entry.daemonLabel}</div>
@@ -557,12 +586,11 @@ return (
                 data-testid="settings-relay-online-entry"
                 style={{
                   border: '1px solid color-mix(in srgb, var(--zterm-settings-accent) 42%, transparent)',
-                  borderRadius: '20px',
+                  borderRadius: '10px',
                   padding: '14px 16px',
                   textAlign: 'left',
                 backgroundColor: 'var(--zterm-settings-surface)',
                 color: 'var(--zterm-settings-text)',
-                  boxShadow: mobileTheme.shadow.soft,
                   display: 'flex',
                   justifyContent: 'space-between',
                   gap: '12px',
@@ -573,7 +601,7 @@ return (
                   <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
                     <span style={{
                       fontSize: '11px',
-                      fontWeight: 800,
+                      fontWeight: 600,
                       padding: '2px 7px',
                       borderRadius: '999px',
                       backgroundColor: 'color-mix(in srgb, var(--zterm-settings-accent) 18%, transparent)',
@@ -587,7 +615,7 @@ return (
                       <span style={{ fontSize: '11px', color: mobileTheme.colors.lightMuted }}>未绑定</span>
                     )}
                   </div>
-                  <div style={{ fontWeight: 800, fontSize: '14px', marginTop: '5px' }}>{entry.displayLabel}</div>
+                  <div style={{ fontWeight: 600, fontSize: '14px', marginTop: '5px' }}>{entry.displayLabel}</div>
                   <div style={{ fontSize: '11px', opacity: 0.74, marginTop: '3px' }}>
                     守护进程 ID（hostId）: {entry.canonicalHostId}
                   </div>
@@ -614,11 +642,11 @@ return (
           onClick={onRemoveDefaultServer}
           style={{
             height: '52px',
-            borderRadius: '18px',
+            borderRadius: '10px',
             border: 'none',
             backgroundColor: 'color-mix(in srgb, var(--zterm-settings-danger, #a22c3f) 16%, transparent)',
             color: mobileTheme.colors.danger,
-            fontWeight: 800,
+            fontWeight: 600,
             cursor: 'pointer',
           }}
         >

@@ -79,8 +79,9 @@ describe('settings disclosures through SettingsPage', () => {
     renderSettingsPage({ terminalShellSkin: skin });
 
     const connection = screen.getByTestId('settings-connection-config-expand');
+    const fileHub = screen.getByTestId('settings-file-hub-expand');
     const theme = screen.getByRole('button', { name: /终端配色/ });
-    for (const disclosure of [connection, theme]) {
+    for (const disclosure of [connection, fileHub, theme]) {
       // These properties must survive AmbientButton's inline style precedence.
       expect(disclosure.style.height).toBe('auto');
       expect(disclosure.style.minHeight).toBe('44px');

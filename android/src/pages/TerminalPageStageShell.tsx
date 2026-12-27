@@ -419,7 +419,7 @@ return () => document.removeEventListener('keydown', dismiss, true);
                     justifyContent: "center",
                     gap: "6px",
                     fontSize: "13px",
-                    fontWeight: 800,
+                    fontWeight: 600,
                   }}
                 >
                   <span style={{ color: "var(--zterm-stage-text)" }}>Pane {paneIndex + 1}</span>
@@ -548,7 +548,7 @@ return undefined;
                 gap: "10px",
               }}
             >
-              <div style={{ fontSize: "18px", fontWeight: 700 }}>
+              <div style={{ fontSize: "18px", fontWeight: 600 }}>
                 No terminal attached
               </div>
               <div style={{ fontSize: "14px" }}>

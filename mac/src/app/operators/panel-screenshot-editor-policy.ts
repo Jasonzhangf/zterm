@@ -6,6 +6,7 @@ import {
 } from '@zterm/shared';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { ScreenshotRect } from '../remote-window/panel-screenshot-app-regions';
+import { drawArrowAnnotation, drawBoxAnnotation, drawBrushSmear, drawMosaicBlock } from './panel-screenshot-editor-runtime';
 
 export type ScreenshotAnnotationToolId =
   | 'crop'
@@ -189,140 +190,8 @@ export function buildSharedScreenshotItem(
   };
 }
 
-const FALLBACK_MOSAIC_PALETTE = Object.freeze(['#1e293b', '#334155', '#0f172a', '#475569']);
-
-function drawMosaicBlock(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  cellSize: number,
-): void {
-  const ix = Math.max(0, Math.floor(x));
-  const iy = Math.max(0, Math.floor(y));
-  const iw = Math.max(1, Math.ceil(w));
-  const ih = Math.max(1, Math.ceil(h));
-  const cw = ctx.canvas.width;
-  const ch = ctx.canvas.height;
-  const clampedW = Math.min(iw, Math.max(0, cw - ix));
-  const clampedH = Math.min(ih, Math.max(0, ch - iy));
-  clampedW <= 0 || clampedH <= 0 ? undefined : (() => {
-    let pixels: Uint8ClampedArray | null = null;
-    try {
-      pixels = ctx.getImageData(ix, iy, clampedW, clampedH).data;
-    } catch {
-      pixels = null;
-    }
-
-    for (let row = 0; row < clampedH; row += cellSize) for (let col = 0; col < clampedW; col += cellSize) {
-        const tileW = Math.min(cellSize, clampedW - col);
-        const tileH = Math.min(cellSize, clampedH - row);
-        pixels ? (() => {
-          let r = 0;
-          let g = 0;
-          let b = 0;
-          let count = 0;
-          const data = pixels!;
-          for (let py = row; py < row + tileH; py += 1) for (let px = col; px < col + tileW; px += 1) {
-              const idx = (py * clampedW + px) * 4;
-              r += data[idx] ?? 0;
-              g += data[idx + 1] ?? 0;
-              b += data[idx + 2] ?? 0;
-              count += 1;
-            }
-          const avgR = Math.round(r / Math.max(1, count));
-          const avgG = Math.round(g / Math.max(1, count));
-          const avgB = Math.round(b / Math.max(1, count));
-          ctx.fillStyle = `rgb(${avgR}, ${avgG}, ${avgB})`;
-        })() : (() => {
-          const idx = (Math.floor(row / cellSize) + Math.floor(col / cellSize)) % FALLBACK_MOSAIC_PALETTE.length;
-          ctx.fillStyle = FALLBACK_MOSAIC_PALETTE[idx]!;
-        })();
-        ctx.fillRect(ix + col, iy + row, tileW, tileH);
-      }
-  })();
-}
-
-function drawArrowAnnotation(
-  ctx: CanvasRenderingContext2D,
-  start: ScreenshotPoint,
-  end: ScreenshotPoint,
-  color: string,
-  lineWidth: number,
-  scale: number,
-): void {
-  const dx = end.x - start.x;
-  const dy = end.y - start.y;
-  const len = Math.hypot(dx, dy);
-  len < 1 ? undefined : (() => {
-    const angle = Math.atan2(dy, dx);
-    const headLength = Math.max(12 * scale, lineWidth * 4.2);
-    const headWidth = headLength * 0.62;
-    const shaftEndX = end.x - Math.cos(angle) * (headLength * 0.65);
-    const shaftEndY = end.y - Math.sin(angle) * (headLength * 0.65);
-
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.fillStyle = color;
-    ctx.lineWidth = lineWidth;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(start.x, start.y);
-    ctx.lineTo(shaftEndX, shaftEndY);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(end.x, end.y);
-    ctx.lineTo(
-      end.x - headLength * Math.cos(angle) + headWidth * Math.sin(angle),
-      end.y - headLength * Math.sin(angle) - headWidth * Math.cos(angle),
-    );
-    ctx.lineTo(
-      end.x - headLength * Math.cos(angle) - headWidth * Math.sin(angle),
-      end.y - headLength * Math.sin(angle) + headWidth * Math.cos(angle),
-    );
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  })();
-}
-
-function drawBrushSmear(
-  ctx: CanvasRenderingContext2D,
-  points: readonly ScreenshotPoint[],
-  radius: number,
-  color: string,
-  scale: number,
-): void {
-  points.length === 0 ? undefined : (() => {
-    ctx.save();
-    ctx.fillStyle = color;
-    ctx.strokeStyle = color;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = Math.max(2, radius * 2);
-
-    points.length === 1 ? (() => {
-      ctx.beginPath();
-      ctx.arc(points[0]!.x, points[0]!.y, Math.max(1, radius), 0, Math.PI * 2);
-      ctx.fill();
-    })() : (() => {
-      ctx.beginPath();
-      ctx.moveTo(points[0]!.x, points[0]!.y);
-      for (let i = 1; i < points.length; i += 1) ctx.lineTo(points[i]!.x, points[i]!.y);
-      ctx.stroke();
-    })();
-
-    // Paint opaque mosaic speckles along the smear so redaction reads unmistakably.
-    const tileSize = Math.max(6, Math.round(8 * scale));
-    for (let i = 0; i < points.length; i += 1) {
-      const pt = points[i]!;
-      ctx.fillStyle = FALLBACK_MOSAIC_PALETTE[i % FALLBACK_MOSAIC_PALETTE.length]!;
-      ctx.fillRect(pt.x - tileSize / 2, pt.y - tileSize / 2, tileSize, tileSize);
-    }
-    ctx.restore();
-  })();
+function failScreenshot(message: string): never {
+  throw new Error(message);
 }
 
 export async function compositeScreenshotAnnotations(
@@ -338,11 +207,10 @@ export async function compositeScreenshotAnnotations(
     height: Math.max(1, containerSize.height),
   };
   const clampedCrop = clampRectToBounds(cropRect, safeContainer);
-  clampedCrop.width < 1 || clampedCrop.height < 1
-    ? (() => {
-      throw new Error('裁切区域无效或已离开面板。');
-    })()
-    : undefined;
+  const ensureCropValid = clampedCrop.width < 1 || clampedCrop.height < 1
+    ? () => failScreenshot('裁切区域无效或已离开面板。')
+    : () => undefined;
+  ensureCropValid();
 
   const img = new Image();
   await new Promise<void>((resolve, reject) => {
@@ -356,7 +224,6 @@ export async function compositeScreenshotAnnotations(
   const scaleX = naturalW / safeContainer.width;
   const scaleY = naturalH / safeContainer.height;
   const scale = (scaleX + scaleY) / 2;
-
   const sx = Math.max(0, Math.round(clampedCrop.left * scaleX));
   const sy = Math.max(0, Math.round(clampedCrop.top * scaleY));
   const sw = Math.max(1, Math.min(naturalW - sx, Math.round(clampedCrop.width * scaleX)));
@@ -365,9 +232,7 @@ export async function compositeScreenshotAnnotations(
   const canvas = document.createElement('canvas');
   canvas.width = sw;
   canvas.height = sh;
-  const ctx = canvas.getContext('2d') ?? (() => {
-    throw new Error('无法创建离屏画布上下文');
-  })();
+  const ctx = canvas.getContext('2d') ?? failScreenshot('无法创建离屏画布上下文');
 
   ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
 
@@ -376,44 +241,44 @@ export async function compositeScreenshotAnnotations(
     y: (pt.y - clampedCrop.top) * scaleY,
   });
 
-  for (const annotation of annotations) annotation.kind === 'redact-block'
-      ? drawMosaicBlock(
-        ctx,
-        (annotation.rect.left - clampedCrop.left) * scaleX,
-        (annotation.rect.top - clampedCrop.top) * scaleY,
-        annotation.rect.width * scaleX,
-        annotation.rect.height * scaleY,
-        Math.max(8, Math.round(12 * scale)),
-      )
-      : annotation.kind === 'redact-brush'
-        ? drawBrushSmear(
+  annotations.forEach((annotation) => {
+    const drawAnnotation = annotation.kind === 'redact-block'
+      ? () => drawMosaicBlock(
           ctx,
-          annotation.points.map(toCanvas),
-          (annotation.radius ?? 14) * scale,
-          annotation.color ?? '#0f172a',
-          scale,
+          (annotation.rect.left - clampedCrop.left) * scaleX,
+          (annotation.rect.top - clampedCrop.top) * scaleY,
+          annotation.rect.width * scaleX,
+          annotation.rect.height * scaleY,
+          Math.max(8, Math.round(12 * scale)),
         )
+      : annotation.kind === 'redact-brush'
+        ? () => drawBrushSmear(
+            ctx,
+            annotation.points.map(toCanvas),
+            (annotation.radius ?? 14) * scale,
+            annotation.color ?? '#0f172a',
+            scale,
+          )
         : annotation.kind === 'box'
-          ? (() => {
-            ctx.save();
-            ctx.strokeStyle = annotation.color ?? '#fb5252';
-            ctx.lineWidth = Math.max(2, (annotation.strokeWidth ?? 3) * scale);
-            ctx.strokeRect(
+          ? () => drawBoxAnnotation(
+              ctx,
               (annotation.rect.left - clampedCrop.left) * scaleX,
               (annotation.rect.top - clampedCrop.top) * scaleY,
               annotation.rect.width * scaleX,
               annotation.rect.height * scaleY,
+              annotation.color ?? '#fb5252',
+              Math.max(2, (annotation.strokeWidth ?? 3) * scale),
+            )
+          : () => drawArrowAnnotation(
+              ctx,
+              toCanvas(annotation.start),
+              toCanvas(annotation.end),
+              annotation.color ?? '#fb5252',
+              Math.max(2.5, (annotation.strokeWidth ?? 3.5) * scale),
+              scale,
             );
-            ctx.restore();
-          })()
-          : drawArrowAnnotation(
-            ctx,
-            toCanvas(annotation.start),
-            toCanvas(annotation.end),
-            annotation.color ?? '#fb5252',
-            Math.max(2.5, (annotation.strokeWidth ?? 3.5) * scale),
-            scale,
-          );
+    drawAnnotation();
+  });
 
   return stripPngDataUrlPrefix(canvas.toDataURL('image/png'));
 }

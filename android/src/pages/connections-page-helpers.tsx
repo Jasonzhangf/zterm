@@ -129,13 +129,14 @@ export interface ServerUsageRecord {
   pinned?: boolean;
 }
 
+function failCorruptRecordMap(): never {
+  throw new TypeError('corrupt JSON record map');
+}
+
 function parseJsonRecordMap<T>(raw: string | null): Record<string, T> {
-  return !raw ? {} : (() => {
-    const parsed = JSON.parse(raw) as unknown;
-    return !parsed || typeof parsed !== 'object' || Array.isArray(parsed)
-      ? (() => { throw new TypeError('corrupt JSON record map'); })()
-      : parsed as Record<string, T>;
-  })();
+  const parsed: unknown = raw ? JSON.parse(raw) : {};
+  const invalid = !parsed || typeof parsed !== 'object' || Array.isArray(parsed);
+  return invalid ? failCorruptRecordMap() : parsed as Record<string, T>;
 }
 
 export const STREAM_CATALOG_RETRY_DELAYS_MS = [350, 600, 1000, 1200, 1500, 1500] as const;
@@ -324,7 +325,7 @@ export const sectionHeaderStyle: CSSProperties = {
 export const sectionTitleStyle: CSSProperties = {
   margin: 0,
   fontSize: '14px',
-  fontWeight: 900,
+  fontWeight: 600,
   lineHeight: 1.1,
   letterSpacing: 0,
 };
@@ -441,11 +442,9 @@ export function getHostEndpoint(
   const publicIpv4Candidate = host.ipv4Host?.trim() && !isPrivateLanIpv4Host(host.ipv4Host)
     ? host.ipv4Host.trim()
     : '';
+  const relayHostId = host.daemonHostId?.trim() || host.relayHostId?.trim();
   const relayCandidate = bridgeHost && isPrivateLanIpv4Host(bridgeHost) && hasRelayRtcCandidate(host)
-    ? (() => {
-      const id = host.daemonHostId?.trim() || host.relayHostId?.trim();
-      return id ? `Relay · ${id}` : 'Relay 自动线路';
-    })()
+    ? (relayHostId ? `Relay · ${relayHostId}` : 'Relay 自动线路')
     : null;
   const fallbackHost =
     bridgeHost || tailscaleCandidate || publicIpv4Candidate || host.daemonHostId?.trim() || host.relayHostId?.trim() || 'server';
@@ -512,7 +511,7 @@ export function ServerGlyph({ label, active = false }: { label: string; active?:
       style={{
         width: '42px',
         height: '42px',
-        borderRadius: '14px',
+        borderRadius: '8px',
         backgroundColor: active ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-settings-field)',
         color: active ? 'var(--zterm-settings-accent)' : 'var(--zterm-settings-text)',
         display: 'grid',
@@ -520,7 +519,6 @@ export function ServerGlyph({ label, active = false }: { label: string; active?:
         fontSize: active ? '17px' : '15px',
         fontWeight: 950,
         flex: '0 0 auto',
-        boxShadow: active ? 'var(--zterm-settings-shadow)' : 'none',
       }}
     >
       {active ? '>_' : getServerMark(label)}

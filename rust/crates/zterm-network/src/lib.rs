@@ -9,6 +9,7 @@
 
 include!("generated/lib_tables.rs");
 mod chip_decide;
+pub mod chips_registry;
 pub mod client_abr;
 pub mod client_route;
 pub mod config;

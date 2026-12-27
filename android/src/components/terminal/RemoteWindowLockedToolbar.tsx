@@ -473,7 +473,7 @@ return undefined;
               background: 'var(--zterm-panel-surface)',
               color: 'var(--zterm-panel-text)',
               fontSize: 13,
-              fontWeight: 900,
+              fontWeight: 600,
               letterSpacing: -1,
               cursor: 'grab',
               touchAction: 'none',
@@ -531,7 +531,6 @@ return undefined;
                   borderRadius: 10,
                   overflow: 'hidden',
                   background: 'var(--zterm-panel-bg)',
-                  boxShadow: 'var(--zterm-settings-shadow)',
                 } : {}),
               }}
             >
@@ -658,11 +657,11 @@ return undefined;
       .rw-corner-layout-panel {
         width: min(252px, 65vw); border: 1px solid var(--zterm-panel-border);
         background: var(--zterm-panel-bg); border-radius: 10px; overflow: hidden;
-        box-shadow: var(--zterm-settings-shadow); color: var(--zterm-panel-text);
+        color: var(--zterm-panel-text);
       }
       .rw-corner-layout-panel > button, .rw-corner-target-card > button[aria-expanded="true"] {
         width: 100%; border: 0 !important; border-radius: 0 !important;
-        background: transparent !important; box-shadow: none !important;
+        background: transparent !important;
       }
       .rw-layout-actions {
         display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -670,7 +669,7 @@ return undefined;
       }
       .rw-layout-actions button { min-height: 44px; min-width: 0; border-radius: 9px; }
       .rw-layout-actions [data-testid="remote-window-input-mode-toggle"], .rw-corner-layout-exit { grid-column: 1 / -1; }
-      .rw-corner-target-card .rw-corner-target-list { position: static !important; inset: auto !important; width: 100% !important; max-height: min(52vh, 420px) !important; overflow-y: auto !important; gap: 6px !important; padding: 6px !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
+      .rw-corner-target-card .rw-corner-target-list { position: static !important; inset: auto !important; width: 100% !important; max-height: min(52vh, 420px) !important; overflow-y: auto !important; gap: 6px !important; padding: 6px !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; }
       @media (orientation: landscape) {
         [data-testid="remote-window-floating-drag-handle"] { display: none !important; }
       }`}</style>
@@ -723,7 +722,6 @@ return undefined;
                 borderRadius: 10,
                 background: 'var(--zterm-panel-bg)',
                 border: '1px solid var(--zterm-panel-border)',
-                boxShadow: 'var(--zterm-settings-shadow)',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 2,

@@ -11,6 +11,9 @@
 //! - Fail-closed: subscribers whose SDP answer did not accept `m=audio` never
 //!   receive packets and never trigger legacy PCM / WebSocket fallbacks.
 
+use crate::host_audio_hub_policy::{
+    decide_host_audio_capture_action, decide_host_audio_frame_accepted, HostAudioCaptureAction,
+};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -143,55 +146,59 @@ impl HostAudioHub {
             Ok(g) => g,
             Err(_) => return,
         };
-        if want_capture && cap_guard.is_none() {
-            let subscribers = Arc::clone(&self.subscribers);
-            let encoders = Arc::clone(&self.encoders);
-            let cb: HostAudioF32Callback = Arc::new(move |samples: &[f32], sample_rate: u32, channels: u16| {
-                if samples.is_empty() || sample_rate != 48_000 || channels != 2 {
-                    return;
-                }
-                let ready: Vec<(Arc<WebRtcStreamSession>, AudioOpusProfileKey)> = {
-                    let Ok(guard) = subscribers.lock() else { return; };
-                    guard
-                        .values()
-                        .filter(|e| e.enabled.load(Ordering::Relaxed))
-                        .filter_map(|e| {
-                            let session = e.webrtc.upgrade()?;
-                            if !session.is_audio_rtp_ready() {
-                                return None;
-                            }
-                            let key = session.desired_audio_profile_key(e.game_mode.load(Ordering::Relaxed));
-                            Some((session, key))
-                        })
-                        .collect()
-                };
-                if ready.is_empty() {
-                    return;
-                }
-                let sinks: Vec<(Arc<dyn AudioRtpSink>, AudioOpusProfileKey)> = ready
-                    .into_iter()
-                    .map(|(s, k)| (s as Arc<dyn AudioRtpSink>, k))
-                    .collect();
-                fanout_stereo_f32_to_sinks(&encoders, samples, &sinks);
-            });
-            match (self.capture_starter)(cb) {
-                Ok(session) => {
-                    *cap_guard = Some(session);
-                    tracing::info!(
-                        enabled_subs = self.enabled_subscriber_count(),
-                        "HostAudioHub started single-writer 48 kHz stereo capture"
-                    );
-                }
-                Err(error) => {
-                    tracing::warn!(%error, "HostAudioHub failed to start host audio capture");
+        match decide_host_audio_capture_action(want_capture, cap_guard.is_some()) {
+            HostAudioCaptureAction::StartCapture => {
+                let subscribers = Arc::clone(&self.subscribers);
+                let encoders = Arc::clone(&self.encoders);
+                let cb: HostAudioF32Callback = Arc::new(move |samples: &[f32], sample_rate: u32, channels: u16| {
+                    if !decide_host_audio_frame_accepted(samples.len(), sample_rate, channels) {
+                        return;
+                    }
+                    let ready: Vec<(Arc<WebRtcStreamSession>, AudioOpusProfileKey)> = {
+                        let Ok(guard) = subscribers.lock() else { return; };
+                        guard
+                            .values()
+                            .filter(|e| e.enabled.load(Ordering::Relaxed))
+                            .filter_map(|e| {
+                                let session = e.webrtc.upgrade()?;
+                                if !session.is_audio_rtp_ready() {
+                                    return None;
+                                }
+                                let key = session.desired_audio_profile_key(e.game_mode.load(Ordering::Relaxed));
+                                Some((session, key))
+                            })
+                            .collect()
+                    };
+                    if ready.is_empty() {
+                        return;
+                    }
+                    let sinks: Vec<(Arc<dyn AudioRtpSink>, AudioOpusProfileKey)> = ready
+                        .into_iter()
+                        .map(|(s, k)| (s as Arc<dyn AudioRtpSink>, k))
+                        .collect();
+                    fanout_stereo_f32_to_sinks(&encoders, samples, &sinks);
+                });
+                match (self.capture_starter)(cb) {
+                    Ok(session) => {
+                        *cap_guard = Some(session);
+                        tracing::info!(
+                            enabled_subs = self.enabled_subscriber_count(),
+                            "HostAudioHub started single-writer 48 kHz stereo capture"
+                        );
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "HostAudioHub failed to start host audio capture");
+                    }
                 }
             }
-        } else if !want_capture && cap_guard.is_some() {
-            *cap_guard = None;
-            if let Ok(mut enc_guard) = self.encoders.lock() {
-                enc_guard.clear();
+            HostAudioCaptureAction::StopCapture => {
+                *cap_guard = None;
+                if let Ok(mut enc_guard) = self.encoders.lock() {
+                    enc_guard.clear();
+                }
+                tracing::info!("HostAudioHub stopped single-writer host audio capture (0 subscribers)");
             }
-            tracing::info!("HostAudioHub stopped single-writer host audio capture (0 subscribers)");
+            HostAudioCaptureAction::Noop => {}
         }
     }
 }

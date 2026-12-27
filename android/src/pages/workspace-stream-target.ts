@@ -1,5 +1,6 @@
 import { APPLICATION_BINDINGS } from './workspace-stream-target.tables.generated';
 // @policy-table
+import { resolveVirtualDisplayMaxLongEdge } from '../lib/harmony-continuation-policy';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 /// <reference path="../../../packages/shared/src/workspace/workspace-core-wasm.d.ts" />
 import { workspaceDisplaySize } from 'virtual:zterm-workspace-core';
@@ -90,6 +91,93 @@ export type SavedApplication = {
 };
 
 
+function resolveVirtualDisplayStreamTarget(
+  targets: readonly RemoteWindowStreamTargetManifest[],
+  streamTargetId: string,
+  kind: WorkspaceStreamTargetKind,
+  saved?: SavedApplication,
+  reserved: ReadonlySet<string> = new Set(),
+): RemoteWindowStreamTargetManifest | null {
+  const size = /^app-window:0:display:virtual:([1-9]\d{2,3})x([1-9]\d{2,3})$/.exec(streamTargetId);
+  const templates = targets.filter(isWorkspaceVirtualDisplayTarget);
+  const template = size && templates.length === 1 ? templates[0]! : null;
+  const adaptedApp = template && saved?.adaptedAppRef
+    ? resolveWorkspaceStreamTarget(
+      targets,
+      saved.adaptedAppRef,
+      kind,
+      {
+        appBundleId: saved.adaptedAppBundleId,
+        ownerName: saved.adaptedAppOwnerName,
+        title: saved.adaptedAppTitle,
+      },
+      reserved,
+    )
+    : null;
+  const requestedSize = size ? { width: Number(size[1]), height: Number(size[2]) } : null;
+  const resized = template && requestedSize && !saved?.adaptedAppRef && kind === 'stream'
+    ? resolveWorkspaceVirtualDisplaySize(template, requestedSize)
+    : null;
+  return !template || !requestedSize
+    ? null
+    : saved?.adaptedAppRef
+      ? (adaptedApp ? resolveWorkspaceVirtualDisplaySize(template, requestedSize, adaptedApp) : null)
+      : resized && template.streamTargetId === streamTargetId
+        ? template
+        : resized;
+}
+
+function resolveDesktopStreamCandidate(
+  eligible: readonly RemoteWindowStreamTargetManifest[],
+  streamTargetId: string,
+): RemoteWindowStreamTargetManifest | null {
+  const desktops = eligible.filter((t) => isDesktopDisplayTarget(t) && !isWorkspaceVirtualDisplayTarget(t));
+  const suffix = streamTargetId.replace(/^app-window:0:/, '');
+  const bySuffix = desktops.filter((t) => t.videoTarget.windowId === suffix || t.streamTargetId.endsWith(suffix));
+  return bySuffix.length === 1 ? bySuffix[0]! : (desktops.length === 1 ? desktops[0]! : null);
+}
+
+function resolveStandardStreamTarget(
+  targets: readonly RemoteWindowStreamTargetManifest[],
+  streamTargetId: string,
+  kind: WorkspaceStreamTargetKind,
+  saved?: SavedApplication,
+  reserved: ReadonlySet<string> = new Set(),
+): RemoteWindowStreamTargetManifest | null {
+  const eligible = targets.filter(target => kind !== 'host-browser' || isRemoteWindowBrowserTarget(target));
+  const isDesktopRef = /^(?:app-window:0:display:|display:)/.test(streamTargetId);
+  const identity = (t: RemoteWindowStreamTargetManifest) =>
+    sameApplication({ ...saved, targetRef: streamTargetId }, { ...t.videoTarget, targetRef: t.streamTargetId });
+  const exact = eligible.filter(t => t.streamTargetId === streamTargetId && identity(t) !== false);
+  const desktopMatch = exact.length === 0 && isDesktopRef && kind === 'stream'
+    ? resolveDesktopStreamCandidate(eligible, streamTargetId)
+    : null;
+  const exactOffScreen = exact.length === 1 && exact[0]!.videoTarget.isOnScreen === false;
+  // The host lists windows front-to-back. Keep distinct live siblings reserved
+  // for their own slots. Never substitute a desktop, composite or another host.
+  const canonicalCandidate = desktopMatch ?? resolveCanonicalAppTarget({
+    saved: {
+      targetRef: streamTargetId,
+      appBundleId: saved?.appBundleId || (exact.length === 1 ? exact[0]!.videoTarget.appBundleId : undefined),
+      ownerName: saved?.ownerName || (exact.length === 1 ? exact[0]!.videoTarget.ownerName : undefined),
+      title: saved?.title,
+    },
+    targets: eligible,
+    reserved,
+  });
+  const available = canonicalCandidate !== null && (!exactOffScreen || canonicalCandidate.videoTarget.isOnScreen === true);
+  const rule = decideWorkspaceExact(APPLICATION_BINDINGS, {
+    exact: Math.min(exact.length, 2),
+    exactOffScreen,
+    available,
+  });
+  return rule.action === 'keep'
+    ? exact[0]!
+    : rule.action === 'rebind'
+      ? canonicalCandidate
+      : null;
+}
+
 export function resolveWorkspaceStreamTarget(
   targets: readonly RemoteWindowStreamTargetManifest[],
   streamTargetId: string,
@@ -98,78 +186,8 @@ export function resolveWorkspaceStreamTarget(
   reserved: ReadonlySet<string> = new Set(),
 ): RemoteWindowStreamTargetManifest | null {
   return streamTargetId.startsWith('app-window:0:' + VIRTUAL_DISPLAY_TARGET_PREFIX)
-    ? (() => {
-      const size = /^app-window:0:display:virtual:([1-9]\d{2,3})x([1-9]\d{2,3})$/.exec(streamTargetId);
-      const templates = targets.filter(isWorkspaceVirtualDisplayTarget);
-      return !size || templates.length !== 1 ? null : (() => {
-        const template = templates[0]!;
-        return saved?.adaptedAppRef ? (() => {
-          const adaptedApp = resolveWorkspaceStreamTarget(
-            targets,
-            saved!.adaptedAppRef!,
-            kind,
-            {
-              appBundleId: saved!.adaptedAppBundleId,
-              ownerName: saved!.adaptedAppOwnerName,
-              title: saved!.adaptedAppTitle,
-            },
-            reserved,
-          );
-          return adaptedApp
-            ? resolveWorkspaceVirtualDisplaySize(
-              template,
-              { width: Number(size![1]), height: Number(size![2]) },
-              adaptedApp,
-            )
-            : null;
-        })() : kind === 'stream' ? (() => {
-          const resized = resolveWorkspaceVirtualDisplaySize(
-            template,
-            { width: Number(size![1]), height: Number(size![2]) },
-          );
-          return resized && template.streamTargetId === streamTargetId ? template : resized;
-        })() : null;
-      })();
-    })()
-    : (() => {
-      const eligible = targets.filter(target => kind !== 'host-browser' || isRemoteWindowBrowserTarget(target));
-      const isDesktopRef = /^(?:app-window:0:display:|display:)/.test(streamTargetId);
-      const identity = (t: RemoteWindowStreamTargetManifest) =>
-        sameApplication({ ...saved, targetRef: streamTargetId }, { ...t.videoTarget, targetRef: t.streamTargetId });
-      const exact = eligible.filter(t => t.streamTargetId === streamTargetId && identity(t) !== false);
-      const desktopMatch = exact.length === 0 && isDesktopRef && kind === 'stream'
-        ? (() => {
-            const desktops = eligible.filter((t) => isDesktopDisplayTarget(t) && !isWorkspaceVirtualDisplayTarget(t));
-            const suffix = streamTargetId.replace(/^app-window:0:/, '');
-            const bySuffix = desktops.filter((t) => t.videoTarget.windowId === suffix || t.streamTargetId.endsWith(suffix));
-            return bySuffix.length === 1 ? bySuffix[0]! : (desktops.length === 1 ? desktops[0]! : null);
-          })()
-        : null;
-      const exactOffScreen = exact.length === 1 && exact[0]!.videoTarget.isOnScreen === false;
-      // The host lists windows front-to-back. Keep distinct live siblings reserved
-      // for their own slots. Never substitute a desktop, composite or another host.
-      const canonicalCandidate = desktopMatch ?? resolveCanonicalAppTarget({
-        saved: {
-          targetRef: streamTargetId,
-          appBundleId: saved?.appBundleId || (exact.length === 1 ? exact[0]!.videoTarget.appBundleId : undefined),
-          ownerName: saved?.ownerName || (exact.length === 1 ? exact[0]!.videoTarget.ownerName : undefined),
-          title: saved?.title,
-        },
-        targets: eligible,
-        reserved,
-      });
-      const available = canonicalCandidate !== null && (!exactOffScreen || canonicalCandidate.videoTarget.isOnScreen === true);
-      const rule = decideWorkspaceExact(APPLICATION_BINDINGS, {
-        exact: Math.min(exact.length, 2),
-        exactOffScreen,
-        available,
-      });
-      return rule.action === 'keep'
-        ? exact[0]!
-        : rule.action === 'rebind'
-          ? canonicalCandidate
-          : null;
-    })();
+    ? resolveVirtualDisplayStreamTarget(targets, streamTargetId, kind, saved, reserved)
+    : resolveStandardStreamTarget(targets, streamTargetId, kind, saved, reserved);
 }
 
 const DISPLAY_SIZE_MESSAGES = [
@@ -183,43 +201,47 @@ export function validateWorkspaceVirtualDisplaySize(size: { width: number; heigh
   return DISPLAY_SIZE_MESSAGES[workspaceDisplaySize(size.width, size.height)];
 }
 
+function measureBestDomViewport(): { width: number; height: number } | null {
+  const candidates = typeof document === 'undefined'
+    ? []
+    : Array.from(document.querySelectorAll<HTMLElement>(
+      '[data-testid="workspace-stream-pane"], [data-pane-active] .workspace-pane:not([data-preview]), .workspace-pane:not([data-preview]), [data-testid="remote-window-stage"]',
+    ));
+  const best = candidates
+    .map((candidate) => {
+      const width = candidate.clientWidth;
+      const height = candidate.clientHeight;
+      return { width, height, area: width * height };
+    })
+    .filter((candidate) => candidate.width > 100 && candidate.height > 100)
+    .reduce<{ width: number; height: number; area: number } | null>(
+      (acc, candidate) => (!acc || candidate.area > acc.area ? candidate : acc),
+      null,
+    );
+  return best ? { width: best.width, height: best.height } : null;
+}
+
+function measureWindowFallbackViewport(): { width: number; height: number } {
+  const hasWindow = typeof window !== 'undefined' && window.innerWidth > 0 && window.innerHeight > 0;
+  const isPortraitPhone = hasWindow && window.innerWidth <= 600 && window.innerHeight > window.innerWidth;
+  return hasWindow
+    ? {
+      width: window.innerWidth,
+      height: isPortraitPhone ? Math.max(320, Math.round(window.innerHeight * 0.67)) : window.innerHeight,
+    }
+    : { width: 412, height: 614 };
+}
+
 export function measureStreamContainerViewport(el?: HTMLElement | null): { width: number; height: number } {
   return el && el.clientWidth > 100 && el.clientHeight > 100
     ? { width: el.clientWidth, height: el.clientHeight }
-    : (() => {
-      const measuredBest = typeof document === 'undefined' ? null : (() => {
-        const candidates = document.querySelectorAll<HTMLElement>(
-          '[data-testid="workspace-stream-pane"], [data-pane-active] .workspace-pane:not([data-preview]), .workspace-pane:not([data-preview]), [data-testid="remote-window-stage"]',
-        );
-        return Array.from(candidates)
-          .map((candidate) => {
-            const width = candidate.clientWidth;
-            const height = candidate.clientHeight;
-            return { width, height, area: width * height };
-          })
-          .filter((candidate) => candidate.width > 100 && candidate.height > 100)
-          .reduce<{ width: number; height: number; area: number } | null>(
-            (best, candidate) => (!best || candidate.area > best.area ? candidate : best),
-            null,
-          );
-      })();
-      return measuredBest
-        ? { width: measuredBest.width, height: measuredBest.height }
-        : typeof window !== 'undefined' && window.innerWidth > 0 && window.innerHeight > 0
-          ? (() => {
-            const isPortraitPhone = window.innerWidth <= 600 && window.innerHeight > window.innerWidth;
-            return {
-              width: window.innerWidth,
-              height: isPortraitPhone ? Math.max(320, Math.round(window.innerHeight * 0.67)) : window.innerHeight,
-            };
-          })()
-          : { width: 412, height: 614 };
-    })();
+    : (measureBestDomViewport() ?? measureWindowFallbackViewport());
 }
 
-export function computePhoneVirtualDisplaySize(
+export function computeAdaptiveVirtualDisplaySize(
   containerWidth: number,
   containerHeight: number,
+  deviceType?: string,
 ): { width: number; height: number } {
   const safeW = Number.isFinite(containerWidth) && containerWidth > 0 ? containerWidth : 412;
   const safeH = Number.isFinite(containerHeight) && containerHeight > 0 ? containerHeight : 915;
@@ -228,13 +250,20 @@ export function computePhoneVirtualDisplaySize(
     : 1;
   const rawW = Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.round(safeW * dpr));
   const rawH = Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.round(safeH * dpr));
-  const maxLong = 1280;
+  const maxLong = resolveVirtualDisplayMaxLongEdge(safeW, safeH, deviceType);
   const minLong = 360;
   const longSide = Math.max(rawW, rawH);
   const scale = longSide > maxLong ? maxLong / longSide : (longSide < minLong ? minLong / longSide : 1);
   const scaledW = Math.min(maxLong, Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.round(rawW * scale)));
   const scaledH = Math.min(maxLong, Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.round(rawH * scale)));
   return { width: scaledW & ~1, height: scaledH & ~1 };
+}
+
+export function computePhoneVirtualDisplaySize(
+  containerWidth: number,
+  containerHeight: number,
+): { width: number; height: number } {
+  return computeAdaptiveVirtualDisplaySize(containerWidth, containerHeight, 'phone');
 }
 
 export function resolveWorkspaceVirtualDisplaySize(

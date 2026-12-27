@@ -12,9 +12,9 @@ const harmonyRoot = resolve(scriptDir, '../..');
 const publishScript = join(harmonyRoot, 'scripts/publish-web-ota.mjs');
 
 test('publish-web-ota --build-only packages web-meta.json into zip and writes matching harmony-web-latest.json sha256', () => {
-  const workDir = mkdtempSync(join(tmpdir(), 'zterm-harmony-ota-test-'));
-  const webDir = join(workDir, 'web');
-  const distDir = join(workDir, 'update-dist');
+  const tempRoot = mkdtempSync(join(tmpdir(), 'zterm-harmony-ota-'));
+  const webDir = join(tempRoot, 'web');
+  const distDir = join(tempRoot, 'dist');
   try {
     mkdirSync(join(webDir, 'assets'), { recursive: true });
     writeFileSync(join(webDir, 'index.html'), '<!doctype html><html><body><div id="root"></div></body></html>\n');
@@ -25,7 +25,7 @@ test('publish-web-ota --build-only packages web-meta.json into zip and writes ma
     );
     execFileSync(
       process.execPath,
-      [publishScript, '--build-only', '--skip-build', '--web-dir', webDir, '--out-dir', distDir],
+      [publishScript, '--web-dir', webDir, '--dist-dir', distDir, '--build-only', '--skip-build'],
       { cwd: harmonyRoot, stdio: 'pipe' },
     );
 
@@ -42,6 +42,6 @@ test('publish-web-ota --build-only packages web-meta.json into zip and writes ma
     const actualSha = createHash('sha256').update(readFileSync(zipPath)).digest('hex');
     assert.equal(manifest.sha256, actualSha);
   } finally {
-    rmSync(workDir, { recursive: true, force: true });
+    rmSync(tempRoot, { recursive: true, force: true });
   }
 });

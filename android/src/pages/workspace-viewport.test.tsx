@@ -77,6 +77,25 @@ it('keeps the top tab bar free of inline RTT/Mbps telemetry while allowing the f
   expect(view.container.querySelector('.rw-deck')).toBeNull();
 });
 
+it('keeps the top-bar network button clickable before any host is connected', () => {
+  const onToggle = vi.fn();
+  render(
+    <WorkspaceTabStrip
+      tabs={[{ id: 't1', title: '工作区 1', active: true }]}
+      onSelect={vi.fn()}
+      onAdd={vi.fn()}
+      hasActiveConnection={false}
+      networkHudOpen={false}
+      onToggleNetworkHud={onToggle}
+    />,
+  );
+  const btn = screen.getByTestId('workspace-network-hud-toggle');
+  expect(btn.getAttribute('aria-disabled')).toBeNull();
+  fireEvent.click(btn);
+  expect(onToggle).toHaveBeenCalledTimes(1);
+  expect(screen.queryByTestId('workspace-network-hud-hint')).toBeNull();
+});
+
 it('keeps the workspace canvas origin flush with its measured stage when returning to one pane', () => {
   const appCss = readFileSync('src/index.css', 'utf8');
   const workspaceCss = readFileSync('src/pages/workspace.css', 'utf8');

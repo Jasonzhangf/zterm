@@ -255,7 +255,7 @@ return undefined;
             data-testid="remote-window-unlock-lock-state"
             style={{
               fontSize: 11,
-              fontWeight: 700,
+              fontWeight: 600,
               padding: '1px 6px',
               borderRadius: 999,
               color: lockStateMeta.color,
@@ -361,11 +361,11 @@ return undefined;
                     width: 44,
                     height: 44,
                     borderRadius: 999,
-                    border: selected ? '2px solid #38bdf8' : '1px solid rgba(148, 163, 184, 0.4)',
+                    border: selected ? '2px solid var(--zterm-panel-active-text)' : '1px solid rgba(148, 163, 184, 0.4)',
                     background: selected ? 'rgba(56, 189, 248, 0.28)' : 'rgba(2, 6, 23, 0.8)',
                     color: '#f8fafc',
                     fontSize: 12,
-                    fontWeight: 700,
+                    fontWeight: 600,
                     cursor: prompt.pending || circuitBroken ? 'not-allowed' : 'pointer',
                   }}
                 >

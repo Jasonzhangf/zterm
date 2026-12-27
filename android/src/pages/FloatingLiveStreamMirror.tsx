@@ -1,7 +1,22 @@
 // @policy-pep
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
 import { getFloatingLiveSurface, subscribeFloatingLiveSurface } from '../lib/floating-live-surface-registry';
-import type { RemoteWindowTouchSurfaceGeometry } from '../lib/remote-window-touch-action-types';
+import {
+  REMOTE_WINDOW_LONG_PRESS_MS,
+  createRemoteWindowTouchPointerState,
+  resolveRemoteWindowTouchLongPressRuntime,
+  resolveRemoteWindowTouchPointerCancelRuntime,
+  resolveRemoteWindowTouchPointerDownRuntime,
+  resolveRemoteWindowTouchPointerMoveRuntime,
+  resolveRemoteWindowTouchPointerUpRuntime,
+  type RemoteWindowTouchPointerSample,
+  type RemoteWindowTouchPointerState,
+  type RemoteWindowTouchSurfaceGeometry,
+} from '../lib/remote-window-touch-action-runtime';
+import {
+  readRemoteWindowTouchScrollFraction,
+  readRemoteWindowTouchScrollInverted,
+} from '../components/terminal/remote-window-overlay-storage';
 import type { RemoteWindowInputEventPayload } from '../lib/types';
 import type { BusinessFloatingMode } from './WorkspaceFloatingWindowOverlay';
 import { RemoteWindowVirtualControlsOverlay } from '../components/terminal/RemoteWindowVirtualControlsOverlay';
@@ -121,6 +136,8 @@ export function FloatingLiveStreamMirror({
   const virtualMousePosRef = useRef<VirtualMousePosition>({ normX: 0.5, normY: 0.5 });
   const [, setVirtualMousePos] = useState<VirtualMousePosition>({ normX: 0.5, normY: 0.5 });
   const activePointerIdRef = useRef<number | null>(null);
+  const touchGestureRef = useRef<RemoteWindowTouchPointerState>(createRemoteWindowTouchPointerState());
+  const touchLongPressTimerRef = useRef<number | null>(null);
   const lastReportedAspectRef = useRef<number | null>(null);
   const onMeasuredAspectRef = useRef(onMeasuredAspect);
   onMeasuredAspectRef.current = onMeasuredAspect;
@@ -135,10 +152,22 @@ export function FloatingLiveStreamMirror({
     onActiveWorkspace,
   });
 
+  const clearTouchLongPressTimer = useCallback(() => {
+    if (touchLongPressTimerRef.current !== null) {
+      window.clearTimeout(touchLongPressTimerRef.current);
+      touchLongPressTimerRef.current = null;
+    }
+  }, []);
+
   useEffect(() => {
     lastReportedAspectRef.current = null;
     activePointerIdRef.current = null;
-  }, [paneKey]);
+    clearTouchLongPressTimer();
+    touchGestureRef.current = createRemoteWindowTouchPointerState();
+    return () => {
+      clearTouchLongPressTimer();
+    };
+  }, [clearTouchLongPressTimer, paneKey]);
 
   useEffect(() => {
         if ((inputOpen && renderDecision.interactive)) inputRef.current?.focus();
@@ -304,6 +333,95 @@ export function FloatingLiveStreamMirror({
         })()
       : sendKeyToFloating('Enter', 'Enter');
 
+  const isTouchGestureMode = (event: ReactPointerEvent<HTMLCanvasElement>): boolean => {
+    const targetId = getFloatingLiveSurface(paneKey)?.getSessionContext()?.targetId ?? '';
+    return event.pointerType === 'touch' && !targetId.startsWith('android-display:');
+  };
+
+  const toTouchSample = (event: ReactPointerEvent<HTMLCanvasElement>): RemoteWindowTouchPointerSample => ({
+    pointerId: event.pointerId,
+    pointerType: event.pointerType || 'touch',
+    clientX: event.clientX,
+    clientY: event.clientY,
+    button: event.button,
+    buttons: event.buttons,
+    timeMs: Date.now(),
+  });
+
+  const dispatchTouchPointer = (
+    event: ReactPointerEvent<HTMLCanvasElement>,
+    phase: 'down' | 'move' | 'up' | 'cancel',
+  ) => {
+    event.stopPropagation();
+    const geometry = resolveFloatingSurfaceGeometry();
+    if (!geometry) return;
+    const sample = toTouchSample(event);
+    const scrollFraction = readRemoteWindowTouchScrollFraction();
+    const invertGestureDirection = readRemoteWindowTouchScrollInverted();
+
+    if (phase === 'down') {
+      event.preventDefault();
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+      const result = resolveRemoteWindowTouchPointerDownRuntime({
+        state: touchGestureRef.current,
+        pointer: sample,
+        geometry,
+        zoomedProjection: false,
+        touchMode: true,
+      });
+      touchGestureRef.current = result.nextState;
+      for (const remoteEvent of result.remoteEvents) emitFloatingActionInput(remoteEvent, 'reliable');
+      clearTouchLongPressTimer();
+      touchLongPressTimerRef.current = window.setTimeout(() => {
+        touchLongPressTimerRef.current = null;
+        const current = touchGestureRef.current;
+        if (current.mode !== 'actionPending' || current.pointerId !== sample.pointerId) return;
+        const liveGeometry = resolveFloatingSurfaceGeometry();
+        if (!liveGeometry) return;
+        const held = resolveRemoteWindowTouchLongPressRuntime({ state: current, geometry: liveGeometry });
+        touchGestureRef.current = held.nextState;
+        for (const remoteEvent of held.remoteEvents) emitFloatingActionInput(remoteEvent, 'reliable');
+      }, REMOTE_WINDOW_LONG_PRESS_MS);
+      return;
+    }
+
+    if (phase === 'move') {
+      const current = touchGestureRef.current;
+      if (current.mode === 'idle') return;
+      const result = resolveRemoteWindowTouchPointerMoveRuntime({
+        state: current,
+        pointer: sample,
+        geometry,
+        touchMode: true,
+        scrollFraction,
+        invertGestureDirection,
+      });
+      if (result.nextState.mode !== 'actionPending') clearTouchLongPressTimer();
+      touchGestureRef.current = result.nextState;
+      if (result.consumed) event.preventDefault();
+      for (const remoteEvent of result.remoteEvents) {
+        emitFloatingActionInput(remoteEvent, remoteEvent.kind === 'scroll' ? 'continuous' : 'reliable');
+      }
+      return;
+    }
+
+    clearTouchLongPressTimer();
+    const current = touchGestureRef.current;
+    const result = phase === 'cancel'
+      ? resolveRemoteWindowTouchPointerCancelRuntime({ state: current, pointer: sample, geometry })
+      : resolveRemoteWindowTouchPointerUpRuntime({
+          state: current,
+          pointer: { ...sample, buttons: 0 },
+          geometry,
+          scrollFraction,
+          invertGestureDirection,
+          touchMode: true,
+        });
+    touchGestureRef.current = result.nextState;
+    event.currentTarget.releasePointerCapture?.(event.pointerId);
+    for (const remoteEvent of result.remoteEvents) emitFloatingActionInput(remoteEvent, 'reliable');
+  };
+
   const dispatchPointer = (
     event: ReactPointerEvent<HTMLCanvasElement>,
     phase: 'down' | 'move' | 'up',
@@ -408,10 +526,10 @@ export function FloatingLiveStreamMirror({
         ref={canvasRef}
         data-testid="floating-live-mirror-canvas"
         aria-label={title}
-        onPointerDown={(e) => dispatchPointer(e, 'down')}
-        onPointerMove={(e) => dispatchPointer(e, 'move')}
-        onPointerUp={(e) => dispatchPointer(e, 'up')}
-        onPointerCancel={(e) => dispatchPointer(e, 'up')}
+        onPointerDown={(e) => isTouchGestureMode(e) ? dispatchTouchPointer(e, 'down') : dispatchPointer(e, 'down')}
+        onPointerMove={(e) => isTouchGestureMode(e) ? dispatchTouchPointer(e, 'move') : dispatchPointer(e, 'move')}
+        onPointerUp={(e) => isTouchGestureMode(e) ? dispatchTouchPointer(e, 'up') : dispatchPointer(e, 'up')}
+        onPointerCancel={(e) => isTouchGestureMode(e) ? dispatchTouchPointer(e, 'cancel') : dispatchPointer(e, 'up')}
         onWheel={handleWheel}
         style={{
           display: 'block',
@@ -451,7 +569,7 @@ export function FloatingLiveStreamMirror({
             background: 'rgba(15, 23, 42, 0.88)',
             color: '#e0f2fe',
             fontSize: 11,
-            fontWeight: 700,
+            fontWeight: 600,
             cursor: 'pointer',
             zIndex: 5,
           }}

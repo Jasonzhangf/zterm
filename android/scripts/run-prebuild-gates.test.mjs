@@ -153,3 +153,32 @@ test('keeps developer-machine-only gates out of the CI profile', () => {
     'CI profile must not run the terminal contracts suite',
   );
 });
+
+test('CI profile skips plain parallel Android vitest commands while retaining non-vitest, serial, and shared checks', () => {
+  const invoked = [];
+  const exitCode = runPrebuildGates({
+    profile: 'ci',
+    packageJson: {
+      scripts: {
+        parallelAndroid: 'pnpm exec vitest run src/a.test.ts',
+        serialAndroid: 'pnpm exec vitest run src/b.test.ts --no-file-parallelism',
+        sharedPkg: 'pnpm --dir ../packages/shared exec vitest run src/c.test.ts',
+        nonVitest: 'node --test ./scripts/d.test.mjs',
+      },
+    },
+    gateNames: ['parallelAndroid', 'serialAndroid', 'sharedPkg', 'nonVitest'],
+    androidRoot,
+    run(command) {
+      invoked.push(command);
+      return { status: 0 };
+    },
+    write() {},
+  });
+
+  assert.equal(exitCode, 0);
+  assert.deepEqual(invoked, [
+    'pnpm exec vitest run src/b.test.ts --no-file-parallelism',
+    'pnpm --dir ../packages/shared exec vitest run src/c.test.ts',
+    'node --test ./scripts/d.test.mjs',
+  ]);
+});

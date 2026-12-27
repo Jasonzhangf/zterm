@@ -28,6 +28,7 @@ export function WorkspaceTabStrip({
   moreOpen?: boolean;
   networkHudOpen?: boolean;
   onToggleNetworkHud?: () => void;
+  hasActiveConnection?: boolean;
   floatingWindowActive?: boolean;
   onToggleFloatingWindow?: () => void;
 }) {
@@ -137,7 +138,7 @@ return () => {
           onClick={onToggleNetworkHud}
         >
           <MinimalIcon name="network-wave" size={15} />
-          <span>网络</span>
+          <span className="workspace-action-label">网络</span>
         </button>
       )}
       {(actions || onOpenMore) && (

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { SHELL_PALETTE } from '@zterm/shared/react/shell-palette';
 import {
   resolveEffectiveTerminalShellSkin,
   resolveNextTerminalShellBoundaryDelayMs,
@@ -36,7 +37,7 @@ describe('terminal shell skin resolution', () => {
   it('defines one shared panel token contract for every shell skin', () => {
     const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
     for (const selector of [
-      '.zterm-terminal-shell,\n[data-terminal-shell-skin] {',
+      '[data-terminal-shell-skin] {',
       '[data-terminal-shell-skin="black"] {',
     ]) {
       const start = css.indexOf(selector);
@@ -49,29 +50,33 @@ describe('terminal shell skin resolution', () => {
       expect(block).toContain('--zterm-panel-muted:');
       expect(block).toContain('--zterm-panel-border:');
       expect(block).toContain('--zterm-neo-raised-bg:');
-      expect(block).toContain('--zterm-neo-text-shadow:');
     }
     const blackStart = css.indexOf('[data-terminal-shell-skin="black"] {');
     const blackEnd = css.indexOf('}', blackStart);
     const blackBlock = css.slice(blackStart, blackEnd);
-    expect(blackBlock).toContain('--zterm-neo-raised-bg: linear-gradient(');
-    expect(blackBlock).toContain('--zterm-neo-highlight: rgba(255, 255, 255, 0.26);');
+    expect(blackBlock).toContain('--zterm-neo-raised-bg: var(--zterm-panel-surface);');
+    expect(blackBlock).toContain('--zterm-neo-highlight: transparent;');
     expect(css).toContain('.zterm-neo-drawer');
     expect(css).toContain('.zterm-connection-route-menu');
     expect(css).toContain('.zterm-neo-quickbar[data-quickbar-surface="expanded"]');
-    expect(css).toContain('text-shadow: var(--zterm-skeu-text-shadow) !important;');
-    expect(css).not.toContain('0 -1px 0 rgba(31, 35, 40, 0.24),');
+    expect(css).not.toMatch(/text-shadow\s*:/);
+    expect(css).not.toMatch(/box-shadow\s*:/);
+    expect(css).not.toContain('linear-gradient(');
   });
 
-  it('keeps the black ambient panel deeper than the previous graphite tier', () => {
-    const ambientCss = readFileSync(new URL('../ambient.css', import.meta.url), 'utf8');
-    const blackStart = ambientCss.indexOf('[data-terminal-shell-skin="black"] {');
-    expect(blackStart).toBeGreaterThanOrEqual(0);
-    const blackEnd = ambientCss.indexOf('}', blackStart);
-    const blackBlock = ambientCss.slice(blackStart, blackEnd);
+  it('keeps the black control panel deeper than the shell and readable on its surface', () => {
+    const controlsCss = readFileSync(new URL('../zterm-controls.css', import.meta.url), 'utf8');
+    expect(controlsCss).toContain('--amb-panel-bg: var(--zterm-panel-bg);');
+    expect(controlsCss).toContain('--amb-panel-surface: var(--zterm-panel-surface);');
+    expect(controlsCss).toContain('--amb-panel-text: var(--zterm-panel-text);');
+    expect(controlsCss).toContain('--amb-panel-border: var(--zterm-panel-border);');
 
+    const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
+    const blackStart = css.indexOf('[data-terminal-shell-skin="black"] {');
+    const blackEnd = css.indexOf('}', blackStart);
+    const blackBlock = css.slice(blackStart, blackEnd);
     const tokenValue = (name: string) => {
-      const match = blackBlock.match(new RegExp(`--${name}:(#[0-9a-f]{6});`));
+      const match = blackBlock.match(new RegExp(`--${name}: (#[0-9a-f]{6});`));
       expect(match, `missing --${name}`).not.toBeNull();
       return match?.[1] ?? '';
     };
@@ -83,12 +88,13 @@ describe('terminal shell skin resolution', () => {
       return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
     };
 
-    const panelBg = tokenValue('amb-panel-bg');
-    const panelSurface = tokenValue('amb-panel-surface');
-    const panelText = tokenValue('amb-panel-text');
+    const shellBg = tokenValue('zterm-shell-bg');
+    const panelBg = tokenValue('zterm-stage-bg');
+    const panelText = SHELL_PALETTE.black.panelText;
     expect(luminance(panelBg)).toBeLessThan(0.01);
-    expect(luminance(panelSurface)).toBeGreaterThan(luminance(panelBg));
-    expect(luminance(panelText)).toBeGreaterThan(luminance(panelBg) * 12);
-    expect(blackBlock).toContain('--amb-panel-border:rgba(245,247,251,.14)');
+    expect(luminance(panelBg)).toBeGreaterThan(luminance(shellBg));
+    expect((luminance(panelText) + 0.05) / (luminance(panelBg) + 0.05)).toBeGreaterThan(7);
+    expect(blackBlock).toContain('--zterm-panel-border: #252a30;');
+    expect(blackBlock).toContain('--zterm-panel-text: var(--black-panelText);');
   });
 });

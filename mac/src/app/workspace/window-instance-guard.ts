@@ -45,37 +45,42 @@ export interface ActiveWindowRegistryEntry {
 
 export type ActiveWindowRegistrySnapshot = Record<string, ActiveWindowRegistryEntry>;
 
+type RemoteStreamTargetTab = Pick<
+  MacWorkbenchTab,
+  | 'kind'
+  | 'persistedHostId'
+  | 'sessionName'
+  | 'draftTarget'
+  | 'remoteStreamSourceKind'
+  | 'remoteStreamMode'
+  | 'remoteStreamTargetId'
+  | 'remoteStreamIsolation'
+  | 'preferredTargetKind'
+>;
+
+function resolveRemoteStreamKey(tab: RemoteStreamTargetTab, hosts: Host[]): string | null {
+  const sourceKind = resolveMacRemoteStreamSourceKind(tab as MacWorkbenchTab);
+  const persistedHostId = tab.persistedHostId?.trim();
+  const target = persistedHostId ? null : resolveTabTarget(tab as MacWorkbenchTab, hosts);
+  const daemonHostId = target?.daemonHostId?.trim();
+  const relayHostId = target?.relayHostId?.trim();
+  return persistedHostId
+    ? 'remote-stream:' + persistedHostId + ':' + sourceKind
+    : !target
+      ? null
+      : daemonHostId
+        ? 'remote-stream:daemon:' + daemonHostId + ':' + sourceKind
+        : relayHostId
+          ? 'remote-stream:relay:' + relayHostId + ':' + sourceKind
+          : 'remote-stream:' + target.bridgeHost + ':' + String(target.bridgePort) + ':' + sourceKind;
+}
+
 export function buildRemoteStreamInstanceTargetKey(
-  tab: Pick<
-    MacWorkbenchTab,
-    | 'kind'
-    | 'persistedHostId'
-    | 'sessionName'
-    | 'draftTarget'
-    | 'remoteStreamSourceKind'
-    | 'remoteStreamMode'
-    | 'remoteStreamTargetId'
-    | 'remoteStreamIsolation'
-    | 'preferredTargetKind'
-  >,
+  tab: RemoteStreamTargetTab,
   hosts: Host[],
 ): string | null {
-  return tab.kind !== 'remote-stream' ? null : (() => {
-    const sourceKind = resolveMacRemoteStreamSourceKind(tab);
-    const persistedHostId = tab.persistedHostId?.trim();
-    const target = persistedHostId ? null : resolveTabTarget(tab as MacWorkbenchTab, hosts);
-    const daemonHostId = target?.daemonHostId?.trim();
-    const relayHostId = target?.relayHostId?.trim();
-    return persistedHostId
-      ? `remote-stream:${persistedHostId}:${sourceKind}`
-      : !target
-        ? null
-        : daemonHostId
-          ? `remote-stream:daemon:${daemonHostId}:${sourceKind}`
-          : relayHostId
-            ? `remote-stream:relay:${relayHostId}:${sourceKind}`
-            : `remote-stream:${target.bridgeHost}:${target.bridgePort}:${sourceKind}`;
-  })();
+  if (tab.kind !== 'remote-stream') return null;
+  return resolveRemoteStreamKey(tab, hosts);
 }
 
 export function collectActiveWindowTargetKeys(
@@ -83,13 +88,15 @@ export function collectActiveWindowTargetKeys(
   hosts: Host[],
   pausedTabIds: ReadonlySet<string>,
 ): string[] {
-  const keys = new Set<string>();
   const { appTabs } = ensureAppTabs(workbench);
-  for (const appTab of appTabs) for (const pane of appTab.workspace.panes) for (const tab of pane.tabs) tab.kind === 'remote-stream' && !pausedTabIds.has(tab.id) ? (() => {
-          const key = buildRemoteStreamInstanceTargetKey(tab, hosts);
-          key ? keys.add(key) : undefined;
-        })() : undefined;
-  return Array.from(keys);
+  return Array.from(new Set(
+    appTabs
+      .flatMap((appTab) => appTab.workspace.panes)
+      .flatMap((pane) => pane.tabs)
+      .filter((tab) => tab.kind === 'remote-stream' && !pausedTabIds.has(tab.id))
+      .map((tab) => buildRemoteStreamInstanceTargetKey(tab, hosts))
+      .filter((key): key is string => Boolean(key)),
+  ));
 }
 
 export function collectPausedDuplicateStreamTabIds(
@@ -97,67 +104,74 @@ export function collectPausedDuplicateStreamTabIds(
   hosts: Host[],
   otherActiveTargets: ReadonlySet<string>,
 ): Set<string> {
-  const paused = new Set<string>();
-  return otherActiveTargets.size === 0 ? paused : (() => {
-    const { appTabs } = ensureAppTabs(workbench);
-    for (const appTab of appTabs) for (const pane of appTab.workspace.panes) for (const tab of pane.tabs) tab.kind === 'remote-stream' ? (() => {
-            const key = buildRemoteStreamInstanceTargetKey(tab, hosts);
-            key && otherActiveTargets.has(key) ? paused.add(tab.id) : undefined;
-          })() : undefined;
-    return paused;
-  })();
+  const { appTabs } = ensureAppTabs(workbench);
+  return otherActiveTargets.size === 0
+    ? new Set()
+    : new Set(
+        appTabs
+          .flatMap((appTab) => appTab.workspace.panes)
+          .flatMap((pane) => pane.tabs)
+          .filter((tab) => {
+            const key = tab.kind === 'remote-stream' ? buildRemoteStreamInstanceTargetKey(tab, hosts) : null;
+            return Boolean(key && otherActiveTargets.has(key));
+          })
+          .map((tab) => tab.id),
+      );
 }
 
 type RegistryStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+function parseRegistryEntries(raw: string, nowMs: number): ActiveWindowRegistrySnapshot {
+  const parsed = JSON.parse(raw) as Record<string, unknown>;
+  return !parsed || typeof parsed !== 'object'
+    ? {}
+    : Object.entries(parsed).reduce<ActiveWindowRegistrySnapshot>((clean, [winId, entry]) => {
+        const typedEntry = entry && typeof entry === 'object' ? (entry as ActiveWindowRegistryEntry) : null;
+        const updatedAt = Number(typedEntry?.updatedAt);
+        const targets = typedEntry?.targets;
+        return !typedEntry
+          || !Number.isFinite(updatedAt)
+          || nowMs - updatedAt > MAC_ACTIVE_WINDOW_HEARTBEAT_TTL_MS
+          || !Array.isArray(targets)
+          ? clean
+          : {
+              ...clean,
+              [winId]: {
+                updatedAt,
+                targets: targets.filter((t): t is string => typeof t === 'string' && t.length > 0),
+              },
+            };
+      }, {});
+}
 
 function readRegistrySnapshot(
   storage: RegistryStorage | null | undefined,
   nowMs: number,
 ): ActiveWindowRegistrySnapshot {
-  return !storage ? {} : (() => {
-    try {
-      const raw = storage.getItem(MAC_ACTIVE_WINDOW_TARGETS_STORAGE_KEY);
-      return !raw ? {} : (() => {
-        const parsed = JSON.parse(raw) as Record<string, unknown>;
-        return !parsed || typeof parsed !== 'object'
-          ? {}
-          : Object.entries(parsed).reduce<ActiveWindowRegistrySnapshot>((clean, [winId, entry]) => {
-            const typedEntry = entry && typeof entry === 'object' ? entry as ActiveWindowRegistryEntry : null;
-            const updatedAt = Number(typedEntry?.updatedAt);
-            const targets = typedEntry?.targets;
-            return !typedEntry
-              || !Number.isFinite(updatedAt)
-              || nowMs - updatedAt > MAC_ACTIVE_WINDOW_HEARTBEAT_TTL_MS
-              || !Array.isArray(targets)
-              ? clean
-              : {
-                ...clean,
-                [winId]: {
-                  updatedAt,
-                  targets: targets.filter((t): t is string => typeof t === 'string' && t.length > 0),
-                },
-              };
-          }, {});
-      })();
-    } catch {
-      return {};
-    }
-  })();
+  try {
+    const raw = storage?.getItem(MAC_ACTIVE_WINDOW_TARGETS_STORAGE_KEY) ?? null;
+    return raw ? parseRegistryEntries(raw, nowMs) : {};
+  } catch {
+    return {};
+  }
 }
 
 function writeRegistrySnapshot(
   storage: RegistryStorage | null | undefined,
   snapshot: ActiveWindowRegistrySnapshot,
 ) {
-  !storage ? undefined : (() => {
+  const persist = (target: RegistryStorage) => {
     try {
-      Object.keys(snapshot).length === 0
-        ? storage.removeItem(MAC_ACTIVE_WINDOW_TARGETS_STORAGE_KEY)
-        : storage.setItem(MAC_ACTIVE_WINDOW_TARGETS_STORAGE_KEY, JSON.stringify(snapshot));
+      const action = Object.keys(snapshot).length === 0
+        ? () => target.removeItem(MAC_ACTIVE_WINDOW_TARGETS_STORAGE_KEY)
+        : () => target.setItem(MAC_ACTIVE_WINDOW_TARGETS_STORAGE_KEY, JSON.stringify(snapshot));
+      action();
     } catch {
       // Best-effort cross-window registry; ignore storage quota errors.
     }
-  })();
+  };
+  const step = storage ? () => persist(storage) : () => undefined;
+  step();
 }
 
 export function hasOtherLiveMacWindows(
@@ -204,10 +218,9 @@ export function unregisterActiveWindowTargets(
   nowMs = Date.now(),
 ): void {
   const snapshot = readRegistrySnapshot(storage, nowMs);
-  windowId in snapshot ? (() => {
-    delete snapshot[windowId];
-    writeRegistrySnapshot(storage, snapshot);
-  })() : undefined;
+  const exists = windowId in snapshot;
+  void (exists && delete snapshot[windowId]);
+  void (exists && writeRegistrySnapshot(storage, snapshot));
 }
 
 export function findOtherActiveWindowForTarget(

@@ -89,24 +89,55 @@ describe('remote-audio-playback & virtual-display-size', () => {
       }
     };
     const prevMediaStream = (globalThis as { MediaStream?: unknown }).MediaStream;
+    const prevHarmonyMedia = (globalThis as { ZTermHarmonyMedia?: unknown }).ZTermHarmonyMedia;
+    const setAudioMuted = vi.fn();
     (globalThis as { MediaStream?: unknown }).MediaStream = fakeStreamCtor;
+    (globalThis as { ZTermHarmonyMedia?: unknown }).ZTermHarmonyMedia = { setAudioMuted };
     try {
       const play = vi.fn().mockResolvedValue(undefined);
+      const pause = vi.fn();
       const audioEl = {
         muted: true,
         srcObject: null as unknown,
         play,
+        pause,
       } as unknown as HTMLAudioElement;
       const track = { id: 'audio-track-1', kind: 'audio' } as MediaStreamTrack;
+      const disposeDisabled = bindRemoteAudioElement(audioEl, track, false);
+      expect(audioEl.muted).toBe(true);
+      expect(audioEl.srcObject).toBeNull();
+      expect(play).not.toHaveBeenCalled();
+      expect(pause).toHaveBeenCalledTimes(1);
+      expect(setAudioMuted).toHaveBeenLastCalledWith(true);
+      disposeDisabled();
+
       const dispose = bindRemoteAudioElement(audioEl, track, true);
       expect(audioEl.muted).toBe(false);
       expect(play).toHaveBeenCalledTimes(1);
+      expect(setAudioMuted).toHaveBeenLastCalledWith(false);
       expect((audioEl.srcObject as { getAudioTracks: () => MediaStreamTrack[] }).getAudioTracks()).toEqual([track]);
       dispose();
       expect(audioEl.muted).toBe(true);
       expect(audioEl.srcObject).toBeNull();
+      expect(setAudioMuted).toHaveBeenLastCalledWith(true);
+
+      const disabledPause = vi.fn();
+      const disabledPlay = vi.fn().mockResolvedValue(undefined);
+      const disabledEl = {
+        muted: false,
+        srcObject: new fakeStreamCtor([track]) as unknown,
+        play: disabledPlay,
+        pause: disabledPause,
+      } as unknown as HTMLAudioElement;
+      bindRemoteAudioElement(disabledEl, track, false);
+      expect(disabledEl.muted).toBe(true);
+      expect(disabledEl.srcObject).toBeNull();
+      expect(disabledPause).toHaveBeenCalledTimes(1);
+      expect(disabledPlay).not.toHaveBeenCalled();
+      expect(setAudioMuted).toHaveBeenLastCalledWith(true);
     } finally {
       (globalThis as { MediaStream?: unknown }).MediaStream = prevMediaStream;
+      (globalThis as { ZTermHarmonyMedia?: unknown }).ZTermHarmonyMedia = prevHarmonyMedia;
     }
   });
 

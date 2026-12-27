@@ -247,6 +247,7 @@ pub struct PublicV1Runtime {
     pub(crate) inner: Mutex<InnerState>,
     pub(crate) sse_tx: broadcast::Sender<SseBroadcastItem>,
     pub directory_changed: Notify,
+    pub relay_reconnect: Notify,
 }
 
 impl PublicV1Runtime {
@@ -327,6 +328,7 @@ impl PublicV1Runtime {
             }),
             sse_tx,
             directory_changed: Notify::new(),
+            relay_reconnect: Notify::new(),
         });
 
         let _ = rt.write_runtime_discovery_file();
@@ -442,9 +444,13 @@ impl PublicV1Runtime {
 
                     for entry in guard.apps.values_mut() {
                         if entry.app.status != "offline" && entry.expires_at_ms <= now {
-                            entry.app.status = "offline".to_string();
-                            entry.app.updated_at = now_iso();
-                            changed_apps = true;
+                            if let Ok(next_status) =
+                                crate::config::ontology::transition_app_lease_expire(&entry.app.status)
+                            {
+                                entry.app.status = next_status.to_string();
+                                entry.app.updated_at = now_iso();
+                                changed_apps = true;
+                            }
                         }
                     }
 
@@ -900,12 +906,16 @@ impl PublicV1Runtime {
                     && !msg.consumed
                     && msg.status == "target_app_offline"
                 {
-                    msg.status = "delivered".to_string();
-                    msg.stage = "delivered_to_app".to_string();
-                    msg.queued = false;
-                    msg.updated_at = now_iso();
-                    to_emit.push(msg.clone());
-                    dirty = true;
+                    if let Ok(next_status) =
+                        crate::config::ontology::transition_inbound_delivery_ready(&msg.status)
+                    {
+                        msg.status = next_status.to_string();
+                        msg.stage = "delivered_to_app".to_string();
+                        msg.queued = false;
+                        msg.updated_at = now_iso();
+                        to_emit.push(msg.clone());
+                        dirty = true;
+                    }
                 }
             }
             if dirty {

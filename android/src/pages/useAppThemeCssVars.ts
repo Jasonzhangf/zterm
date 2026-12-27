@@ -1,88 +1,80 @@
 import { useLayoutEffect } from 'react';
 import { SHELL_PALETTE } from '@zterm/shared/react/shell-palette';
+import { applyDesignTokens, DESIGN_TOKENS, type DesignTokenRole } from '@zterm/shared/react/design-tokens';
 import { useEffectiveTerminalShellSkin } from '../lib/terminal-shell-skin';
 import { resolveSettingsTheme } from '../lib/mobile-ui';
 
-const statusText = (dark: boolean) => dark
-  ? { success: '#d9f0e4', warning: '#ffb454' }
-  : { success: '#116337', warning: '#784b00' };
+function hexToRgba(hex: string, alpha: number): string {
+  const value = hex.replace('#', '');
+  const r = parseInt(value.slice(0, 2), 16);
+  const g = parseInt(value.slice(2, 4), 16);
+  const b = parseInt(value.slice(4, 6), 16);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+function buildThemeVariables(appTheme: ReturnType<typeof resolveSettingsTheme>): Record<string, string> {
+  const tokens = DESIGN_TOKENS[appTheme.isDark ? 'dark' : 'light'];
+  const statusEntries = (['success', 'warning', 'danger'] as const).flatMap((role) => {
+    const color: string = tokens[role as DesignTokenRole];
+    return [
+      [`--zterm-settings-${role}`, color],
+      [`--zterm-settings-${role}-soft`, hexToRgba(color, 0.14)],
+      [`--zterm-dialog-${role}`, color],
+      [`--zterm-dialog-${role}-soft`, hexToRgba(color, 0.14)],
+      [`--zterm-dialog-${role}-border`, hexToRgba(color, 0.38)],
+    ] as const;
+  });
+  // Flat baseline (DESIGN.md §2): selection is a neutral fill, never an accent wash.
+  const selectionFill = `color-mix(in srgb, ${tokens.text} 8%, transparent)`;
+  const infoEntries = [
+    ['--zterm-dialog-info', tokens.accent],
+    ['--zterm-dialog-info-soft', `color-mix(in srgb, ${tokens.accent} 14%, transparent)`],
+    ['--zterm-dialog-info-border', `color-mix(in srgb, ${tokens.accent} 38%, transparent)`],
+  ] as const;
+  return {
+    '--zterm-settings-background': appTheme.background,
+    '--zterm-settings-surface': appTheme.surface,
+    '--zterm-settings-field': appTheme.field,
+    '--zterm-settings-text': appTheme.text,
+    '--zterm-settings-muted': appTheme.muted,
+    '--zterm-settings-border': appTheme.border,
+    '--zterm-settings-accent': appTheme.accent,
+    '--zterm-settings-accent-text': appTheme.accentText,
+    '--zterm-settings-accent-soft': selectionFill,
+    '--zterm-settings-accent-border': tokens.outlineStrong,
+    '--zterm-settings-danger-border': hexToRgba(tokens.danger, 0.38),
+    '--zterm-settings-video-bg': '#000000',
+    '--zterm-settings-shadow': 'none',
+    '--zterm-dialog-error': tokens.danger,
+    '--zterm-dialog-error-soft': hexToRgba(tokens.danger, 0.14),
+    '--zterm-dialog-error-border': hexToRgba(tokens.danger, 0.38),
+    '--zterm-dialog-accent-text': tokens.onPrimary,
+    ...Object.fromEntries(statusEntries),
+    ...Object.fromEntries(infoEntries) };
+}
 
 /**
  * Single owner for deriving the active app theme from `terminalShellSkin`,
- * writing root CSS custom properties, and syncing Android system bar light mode.
+ * writing root CSS custom properties (legacy --zterm-settings-* plus canonical
+ * --design-*), and syncing Android system bar light mode.
  */
-export function useAppThemeCssVars(terminalShellSkin: Parameters<typeof resolveSettingsTheme>[0], raisedControls = false) {
+export function useAppThemeCssVars(terminalShellSkin: Parameters<typeof resolveSettingsTheme>[0]) {
   const appTheme = resolveSettingsTheme(useEffectiveTerminalShellSkin(terminalShellSkin));
 
   useLayoutEffect(() => {
     const root = document.documentElement;
     for (const [skin, palette] of Object.entries(SHELL_PALETTE)) for (const [role, value] of Object.entries(palette)) root.style.setProperty(`--${skin}-${role}`, value);
-    const isBlack = appTheme.isDark;
-    const themeVariables: Record<string, string> = {
-      '--zterm-settings-background': appTheme.background,
-      '--zterm-settings-surface': appTheme.surface,
-      '--zterm-settings-field': appTheme.field,
-      '--zterm-settings-text': appTheme.text,
-      '--zterm-settings-muted': appTheme.muted,
-      '--zterm-settings-border': appTheme.border,
-      '--zterm-settings-accent': appTheme.accent,
-      '--zterm-settings-accent-text': appTheme.accentText,
-      '--zterm-settings-accent-soft': `color-mix(in srgb, ${appTheme.accent} 14%, transparent)`,
-      '--zterm-settings-accent-border': `color-mix(in srgb, ${appTheme.accent} 38%, transparent)`,
-      '--zterm-settings-success': statusText(isBlack).success,
-      '--zterm-settings-success-soft': isBlack
-        ? 'rgba(217,240,228,0.14)'
-        : 'rgba(31,143,85,0.12)',
-      '--zterm-settings-warning': statusText(isBlack).warning,
-      '--zterm-settings-warning-soft': isBlack
-        ? 'rgba(255,180,84,0.14)'
-        : 'rgba(143,91,0,0.12)',
-      '--zterm-settings-danger': appTheme.danger,
-      '--zterm-settings-danger-soft': isBlack
-        ? 'rgba(255,122,134,0.14)'
-        : 'rgba(180,35,58,0.10)',
-      '--zterm-settings-danger-border': isBlack
-        ? 'rgba(255,122,134,0.38)'
-        : 'rgba(180,35,58,0.30)',
-      '--zterm-settings-video-bg': isBlack ? '#10141a' : '#050608',
-      '--zterm-settings-shadow': appTheme.shadow,
-      '--zterm-dialog-info': appTheme.accent,
-      '--zterm-dialog-info-soft': `color-mix(in srgb, ${appTheme.accent} 14%, transparent)`,
-      '--zterm-dialog-info-border': `color-mix(in srgb, ${appTheme.accent} 38%, transparent)`,
-      '--zterm-dialog-success': statusText(isBlack).success,
-      '--zterm-dialog-success-soft': isBlack
-        ? 'rgba(217,240,228,0.14)'
-        : 'rgba(31,143,85,0.12)',
-      '--zterm-dialog-success-border': isBlack
-        ? 'rgba(217,240,228,0.38)'
-        : 'rgba(31,143,85,0.30)',
-      '--zterm-dialog-warning': statusText(isBlack).warning,
-      '--zterm-dialog-warning-soft': isBlack
-        ? 'rgba(255,180,84,0.14)'
-        : 'rgba(143,91,0,0.12)',
-      '--zterm-dialog-warning-border': isBlack
-        ? 'rgba(255,180,84,0.38)'
-        : 'rgba(143,91,0,0.30)',
-      '--zterm-dialog-error': appTheme.danger,
-      '--zterm-dialog-error-soft': isBlack
-        ? 'rgba(255,122,134,0.14)'
-        : 'rgba(180,35,58,0.10)',
-      '--zterm-dialog-error-border': isBlack
-        ? 'rgba(255,122,134,0.38)'
-        : 'rgba(180,35,58,0.30)',
-      '--zterm-dialog-accent-text': isBlack ? '#111315' : '#ffffff',
-    };
-    for (const [name, value] of Object.entries(themeVariables)) root.style.setProperty(name, value);
-    root.style.colorScheme = isBlack ? 'dark' : 'light';
-    root.dataset.terminalShellSkin = isBlack ? 'black' : 'light';
-    root.dataset.controlDepth = raisedControls ? 'raised' : 'flat';
+    applyDesignTokens(root, appTheme.isDark ? 'dark' : 'light');
+    for (const [name, value] of Object.entries(buildThemeVariables(appTheme))) root.style.setProperty(name, value);
+    root.style.colorScheme = appTheme.isDark ? 'dark' : 'light';
+    root.dataset.terminalShellSkin = appTheme.isDark ? 'black' : 'light';
     try {
       (window as unknown as { ZTermSystemBars?: { setLight?: (light: boolean) => void } })
-        .ZTermSystemBars?.setLight?.(!isBlack);
+        .ZTermSystemBars?.setLight?.(!appTheme.isDark);
     } catch {
       // ignore outside Android WebView
     }
-  }, [appTheme, raisedControls]);
+  }, [appTheme]);
 
   return appTheme;
 }
@@ -95,36 +87,9 @@ export function buildAppRootContainerStyle(
     inset: 0,
     backgroundColor: appTheme.background,
     color: appTheme.text,
-    '--zterm-settings-background': appTheme.background,
-    '--zterm-settings-surface': appTheme.surface,
-    '--zterm-settings-field': appTheme.field,
-    '--zterm-settings-text': appTheme.text,
-    '--zterm-settings-muted': appTheme.muted,
-    '--zterm-settings-border': appTheme.border,
-    '--zterm-settings-accent': appTheme.accent,
-    '--zterm-settings-accent-text': appTheme.accentText,
-    '--zterm-settings-accent-soft': `color-mix(in srgb, ${appTheme.accent} 14%, transparent)`,
-    '--zterm-settings-accent-border': `color-mix(in srgb, ${appTheme.accent} 38%, transparent)`,
-    '--zterm-settings-success': statusText(appTheme.isDark).success,
-    '--zterm-settings-success-soft': appTheme.isDark
-      ? 'rgba(217,240,228,0.14)'
-      : 'rgba(31,143,85,0.12)',
-    '--zterm-settings-warning': statusText(appTheme.isDark).warning,
-    '--zterm-settings-warning-soft': appTheme.isDark
-      ? 'rgba(255,180,84,0.14)'
-      : 'rgba(143,91,0,0.12)',
-    '--zterm-settings-danger': appTheme.danger,
-    '--zterm-settings-danger-soft': appTheme.isDark
-      ? 'rgba(255,122,134,0.14)'
-      : 'rgba(180,35,58,0.10)',
-    '--zterm-settings-danger-border': appTheme.isDark
-      ? 'rgba(255,122,134,0.38)'
-      : 'rgba(180,35,58,0.30)',
-    '--zterm-settings-video-bg': appTheme.isDark ? '#10141a' : '#050608',
-    '--zterm-settings-shadow': appTheme.shadow,
+    ...buildThemeVariables(appTheme),
     display: 'flex',
     justifyContent: 'center',
     overflow: 'hidden',
-    overscrollBehavior: 'none',
-  };
+    overscrollBehavior: 'none' };
 }

@@ -144,16 +144,16 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }
 
+function safeParseDropJson(rawJson: string | null | undefined): unknown {
+  try {
+    return typeof rawJson === 'string' && rawJson.trim().length > 0 ? JSON.parse(rawJson) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function parseTransferDropPayload(rawJson: string | null | undefined): TransferDropPayload | null {
-  const parsed = typeof rawJson === 'string' && rawJson.trim().length > 0
-    ? (() => {
-      try {
-        return JSON.parse(rawJson) as unknown;
-      } catch {
-        return null;
-      }
-    })()
-    : null;
+  const parsed = safeParseDropJson(rawJson);
   const record = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : null;
   return !record
     ? null

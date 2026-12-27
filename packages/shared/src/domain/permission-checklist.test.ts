@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   applyPermissionCheckResults,
   buildInitialPermissionItems,
+  buildLostPermissionSignature,
+  detectLostPermissionIds,
   formatPermissionStatusLabel,
+  mergePersistedGrantedIds,
   shouldAutoOpenPermissionChecklist,
   summarizePermissionChecklist,
 } from './permission-checklist';
@@ -81,6 +84,43 @@ describe('permission-checklist domain operator', () => {
         hasChecked: true,
         allGranted: false,
         dismissedForCurrentInstall: false,
+      }),
+    ).toBe(false);
+  });
+
+  it('detects lost permissions and re-opens even when dismissed for current install', () => {
+    const items = applyPermissionCheckResults(buildInitialPermissionItems(configs), {
+      notifications: { status: 'granted' },
+      microphone: { status: 'missing' },
+      storage: { status: 'checking' },
+    });
+
+    const lost = detectLostPermissionIds(['microphone', 'storage'], items);
+    expect(lost).toEqual(['microphone']);
+    expect(mergePersistedGrantedIds(['microphone'], items)).toEqual(['microphone', 'notifications']);
+    expect(buildLostPermissionSignature(['storage', 'microphone'])).toBe('microphone,storage');
+
+    expect(
+      shouldAutoOpenPermissionChecklist({
+        enabled: true,
+        hasChecked: true,
+        allGranted: false,
+        dismissedForCurrentInstall: true,
+        lostPermissionCount: 1,
+        currentLostSignature: 'microphone',
+        dismissedLostSignature: null,
+      }),
+    ).toBe(true);
+
+    expect(
+      shouldAutoOpenPermissionChecklist({
+        enabled: true,
+        hasChecked: true,
+        allGranted: false,
+        dismissedForCurrentInstall: true,
+        lostPermissionCount: 1,
+        currentLostSignature: 'microphone',
+        dismissedLostSignature: 'microphone',
       }),
     ).toBe(false);
   });

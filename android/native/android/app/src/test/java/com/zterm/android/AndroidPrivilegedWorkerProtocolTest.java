@@ -277,4 +277,81 @@ public final class AndroidPrivilegedWorkerProtocolTest {
         assertEquals(2, mono.length);
         assertEquals(100, (mono[0] & 0xFF) | (mono[1] << 8));
     }
+
+    @Test
+    public void writeH264FrameHeader_matchesEncodeAndAvoidsExtraCopy() {
+        byte flags = (byte) (AndroidShellWorkerMain.H264_FLAG_KEYFRAME | AndroidShellWorkerMain.H264_FLAG_CONFIG);
+        byte[] expected = AndroidShellWorkerMain.encodeH264FrameHeader(flags, 123456, 987654321012L);
+        byte[] scratch = new byte[AndroidShellWorkerMain.H264_HEADER_BYTES + 64];
+        AndroidShellWorkerMain.writeH264FrameHeader(scratch, 0, flags, 123456, 987654321012L);
+        for (int i = 0; i < AndroidShellWorkerMain.H264_HEADER_BYTES; i++) {
+            assertEquals(expected[i], scratch[i]);
+        }
+    }
+
+    @Test
+    public void noReplyInputAndPersistentH264ControlWorkOverLoopbackWorker() throws Exception {
+        String token = "worker-tok-noreply";
+        AtomicInteger injectCalls = new AtomicInteger(0);
+        AtomicInteger controlCalls = new AtomicInteger(0);
+        java.util.concurrent.CountDownLatch noReplyLatch = new java.util.concurrent.CountDownLatch(1);
+        AndroidShellWorkerMain worker = new AndroidShellWorkerMain(new AndroidShellWorkerMain.WorkerArgs(0, token));
+
+        int port = worker.startAsync(req -> {
+            String cmd = req.optString("cmd", "");
+            if ("ping".equals(cmd)) {
+                return new JSONObject().put("ok", true).put("uid", 2000).put("tier", "shizuku-adb");
+            }
+            if ("inject_input".equals(cmd)) {
+                injectCalls.incrementAndGet();
+                if (req.optBoolean("noReply", false)) {
+                    noReplyLatch.countDown();
+                }
+                return new JSONObject().put("ok", true);
+            }
+            if ("h264_stream_control".equals(cmd)) {
+                controlCalls.incrementAndGet();
+                return new JSONObject().put("ok", true);
+            }
+            if ("shutdown".equals(cmd)) {
+                return new JSONObject().put("ok", true).put("shuttingDown", true);
+            }
+            return new JSONObject().put("ok", false).put("error", "unexpected");
+        });
+
+        try {
+            AndroidPrivilegedWorkerClient client = new AndroidPrivilegedWorkerClient(null);
+            assertTrue(client.connect(port, token).optBoolean("ok", false));
+
+            // Fire-and-forget move followed by synchronous tap on same persistent input socket.
+            assertTrue(client.injectInputFireAndForget(new JSONObject().put("kind", "touch").put("phase", "move").put("x", 10).put("y", 20)));
+            assertTrue(noReplyLatch.await(2, java.util.concurrent.TimeUnit.SECONDS));
+            JSONObject tapResp = client.injectInput(new JSONObject().put("kind", "tap").put("x", 10).put("y", 20));
+            assertTrue(tapResp.optBoolean("ok", false));
+            assertEquals(2, injectCalls.get());
+
+            // Multiple control requests reuse persistent control socket.
+            assertTrue(client.sendH264StreamControl(true, 2_000_000, false).optBoolean("ok", false));
+            assertTrue(client.sendH264StreamControl(false, 2_500_000, false).optBoolean("ok", false));
+            assertEquals(2, controlCalls.get());
+
+            client.disconnect(true);
+        } finally {
+            worker.stop();
+        }
+    }
+
+    @Test
+    public void audioStreamConnection_carriesChannelsAndDefaultsToMono() {
+        AndroidPrivilegedWorkerClient.AudioStreamConnection stereo =
+            new AndroidPrivilegedWorkerClient.AudioStreamConnection(null, null, 48_000, 2, "remote_submix");
+        assertEquals(48_000, stereo.sampleRate);
+        assertEquals(2, stereo.channels);
+        assertEquals("remote_submix", stereo.source);
+
+        AndroidPrivilegedWorkerClient.AudioStreamConnection monoCompat =
+            new AndroidPrivilegedWorkerClient.AudioStreamConnection(null, null, 16_000, "remote_submix");
+        assertEquals(16_000, monoCompat.sampleRate);
+        assertEquals(1, monoCompat.channels);
+    }
 }

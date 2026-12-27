@@ -69,7 +69,7 @@ describe('RelayFileHubConfigStore and /api/file-hub/config', () => {
         defaultStorageDeviceId: 't2s',
         defaultStorageRoot: '/tmp/zfsv3/nvme11/data/zterm-hub',
         shareDirName: '/share/',
-        localMountRoot: '~/Mounts/t2s-nvme11/zterm-hub',
+        localMountRoot: '~/zterm-hub',
         registeredStorageDevices: [
           {
             deviceId: 't2s',

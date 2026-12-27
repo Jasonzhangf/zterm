@@ -62,7 +62,7 @@ describe('ConnectionLauncher QuickConnect discovery', () => {
     );
 
     const discoverButton = Array.from(container.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('Discover sessions'),
+      button.textContent?.includes('发现会话'),
     ) as HTMLButtonElement | undefined;
     expect(discoverButton).toBeTruthy();
     fireEvent.click(discoverButton!);
@@ -78,7 +78,7 @@ describe('ConnectionLauncher QuickConnect discovery', () => {
     expect(beta?.checked).toBe(true);
 
     const openButton = Array.from(container.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('Save & connect'),
+      button.textContent?.includes('保存并连接'),
     ) as HTMLButtonElement | undefined;
     expect(openButton).toBeTruthy();
     fireEvent.click(openButton!);
@@ -109,7 +109,7 @@ describe('ConnectionLauncher QuickConnect discovery', () => {
     );
 
     const discoverButton = Array.from(container.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('Discover sessions'),
+      button.textContent?.includes('发现会话'),
     ) as HTMLButtonElement | undefined;
     fireEvent.click(discoverButton!);
 
@@ -135,19 +135,19 @@ describe('ConnectionLauncher QuickConnect discovery', () => {
     );
 
     fireEvent.click(Array.from(container.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('Discover sessions'),
+      button.textContent?.includes('发现会话'),
     )!);
     expect(await findByText('beta')).toBeTruthy();
 
     const hostInput = Array.from(container.querySelectorAll('label')).find((label) =>
-      label.textContent?.includes('Bridge host'),
+      label.textContent?.includes('主机地址'),
     )?.querySelector('input') as HTMLInputElement | null;
     expect(hostInput).toBeTruthy();
     fireEvent.change(hostInput!, { target: { value: '127.0.0.2' } });
 
     expect(container.querySelector('input[name="mac-quick-session-beta"]')).toBeNull();
     fireEvent.click(Array.from(container.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('Save & connect'),
+      button.textContent?.includes('保存并连接'),
     )!);
 
     expect(onSaveDraft).toHaveBeenCalledWith(expect.objectContaining({

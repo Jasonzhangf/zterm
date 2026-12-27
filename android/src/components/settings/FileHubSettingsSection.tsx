@@ -19,6 +19,7 @@ export interface FileHubSettingsSectionProps {
   savedConnections?: readonly Host[];
   relayDevices?: readonly TraversalRelayDeviceSnapshot[];
   mutedColor: string;
+  defaultExpanded?: boolean;
 }
 
 function formatKindLabel(kind: FileHubStorageKind): string {
@@ -29,7 +30,9 @@ export function FileHubSettingsSection({
   savedConnections = [],
   relayDevices = [],
   mutedColor,
+  defaultExpanded = false,
 }: FileHubSettingsSectionProps) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [hubConfig, setHubConfig] = useState<AccountFileHubConfig>(() => readLocalFileHubConfig());
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>(() => readLocalFileHubConfig().defaultStorageDeviceId ?? '');
   const [rootDraft, setRootDraft] = useState<string>(() => readLocalFileHubConfig().defaultStorageRoot ?? FILE_HUB_T2S_PHYSICAL_ROOT);
@@ -195,10 +198,40 @@ try {
 })();
 };
 
+  const fileHubSummary = activeStorage
+    ? `默认存储 · ${activeStorage.displayName}`
+    : '未配置存储设备 · 点击展开设置';
+
   return (
     <div style={settingsSectionStyle()} data-testid="file-hub-settings-section">
+      <AmbientButton
+        variant="settings-disclosure"
+        type="button"
+        data-testid="settings-file-hub-expand"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((current) => !current)}
+        style={{
+          border: '1px solid var(--zterm-settings-border)',
+        }}
+      >
+        <div style={{ minWidth: 0, flex: '1 1 160px' }}>
+          <div style={{ fontSize: '15px', fontWeight: 600 }}>默认存储设备与共享目录</div>
+          <div
+            data-testid="settings-file-hub-summary"
+            style={{ marginTop: '5px', fontSize: '12px', color: 'var(--zterm-settings-muted)', lineHeight: 1.45 }}
+          >
+            {fileHubSummary}
+          </div>
+        </div>
+        <span style={{ flex: '0 0 auto', fontSize: '12px', fontWeight: 600, color: 'var(--zterm-settings-accent)' }}>
+          {expanded ? '收起' : '展开'}
+        </span>
+      </AmbientButton>
+
+      {expanded ? (
+        <>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-        <SettingsSectionTitle>默认存储设备与共享目录</SettingsSectionTitle>
+        <SettingsSectionTitle>存储设备与目录配置</SettingsSectionTitle>
         {registerableHosts.length > 0 ? (
           <AmbientButton
             type="button"
@@ -222,7 +255,7 @@ try {
           data-testid="settings-file-hub-empty"
           style={{
             padding: '10px 12px',
-            borderRadius: '12px',
+            borderRadius: '8px',
             border: '1px solid var(--zterm-settings-border, #d5dde6)',
             fontSize: '13px',
             color: mutedColor,
@@ -235,7 +268,7 @@ try {
           data-testid="settings-file-hub-single-default"
           style={{
             padding: '10px 12px',
-            borderRadius: '12px',
+            borderRadius: '8px',
             border: '1px solid var(--zterm-settings-border, #d5dde6)',
             fontSize: '13px',
             display: 'flex',
@@ -320,14 +353,14 @@ try {
           style={{
             marginTop: '6px',
             padding: '10px',
-            borderRadius: '12px',
+            borderRadius: '8px',
             border: '1px solid var(--zterm-settings-border, #d5dde6)',
             display: 'flex',
             flexDirection: 'column',
             gap: '8px',
           }}
         >
-          <div style={{ fontSize: '13px', fontWeight: 700 }}>标注其他设备为存储节点</div>
+          <div style={{ fontSize: '13px', fontWeight: 600 }}>标注其他设备为存储节点</div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
             <AmbientSelect
               value={registerHostId || registerableHosts[0]?.id || ''}
@@ -382,6 +415,8 @@ try {
       ) : null}
       {errorMessage ? (
         <div style={{ fontSize: '12px', color: '#ef4444' }}>{errorMessage}</div>
+      ) : null}
+        </>
       ) : null}
     </div>
   );

@@ -7,6 +7,7 @@ include!("generated/windows_key_injection_policy_tables.rs");
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowsKeyInjectionMode {
     HardwareScancode,
+    ModifierKey,
     UnicodeText,
     ModifiedChord,
     VirtualKeyWithScancode,
@@ -15,6 +16,7 @@ pub enum WindowsKeyInjectionMode {
 #[derive(Debug, Clone, Copy)]
 pub struct WindowsKeyInjectionFacts {
     pub hardware_keycode: bool,
+    pub is_modifier_key: bool,
     pub has_modifier: bool,
     pub has_text: bool,
     pub has_scancode: bool,
@@ -23,6 +25,7 @@ pub struct WindowsKeyInjectionFacts {
 #[derive(Debug, Clone, Copy)]
 pub struct WindowsKeyInjectionRule {
     pub hardware_keycode: Option<bool>,
+    pub is_modifier_key: Option<bool>,
     pub has_modifier: Option<bool>,
     pub has_text: Option<bool>,
     pub has_scancode: Option<bool>,

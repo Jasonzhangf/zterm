@@ -68,4 +68,26 @@ public class AndroidHostAudioPcmRingTest {
         assertFalse("remote-audio-data fallback must be removed", content.contains("remote-audio-data"));
         assertFalse("broadcastAudioChunk must be removed", content.contains("broadcastAudioChunk"));
     }
+
+    @Test
+    public void passesThrough48kStereo10msFramesWithoutResampling() {
+        AndroidHostAudioPcmRing ring = new AndroidHostAudioPcmRing();
+        byte[] frame10ms = new byte[1920]; // 480 frames * 2 channels * 2 bytes
+        ByteBuffer bb = ByteBuffer.wrap(frame10ms).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < 480; i++) {
+            bb.putShort((short) (1000 + i));
+            bb.putShort((short) (-1000 - i));
+        }
+
+        ring.pushPcm16(frame10ms, frame10ms.length, 48_000, 2);
+        assertEquals(1920, ring.availableBytes());
+        assertEquals(0, ring.droppedBytes());
+
+        ByteBuffer out = ByteBuffer.allocate(1920).order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(1920, ring.drain10ms(out, 1920));
+        assertEquals((short) 1000, out.getShort(0));
+        assertEquals((short) -1000, out.getShort(2));
+        assertEquals((short) 1479, out.getShort(1916));
+        assertEquals((short) -1479, out.getShort(1918));
+    }
 }

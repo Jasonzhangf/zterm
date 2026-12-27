@@ -15,7 +15,7 @@ export function ConnectionSection({
     <section
       className="zterm-skeu-card"
       style={{
-        borderRadius: '18px',
+        borderRadius: '10px',
         padding: '20px',
         display: 'flex',
         flexDirection: 'column',
@@ -23,7 +23,7 @@ export function ConnectionSection({
       }}
     >
       <div>
-        <div style={{ fontSize: '18px', fontWeight: 800, color: 'var(--zterm-settings-text)' }}>{title}</div>
+        <div style={{ fontSize: '18px', fontWeight: 600, color: 'var(--zterm-settings-text)' }}>{title}</div>
         {description && (
           <div style={{ marginTop: '6px', fontSize: '13px', color: 'var(--zterm-settings-muted)' }}>{description}</div>
         )}
@@ -40,7 +40,7 @@ export function FieldLabel({ children }: { children: ReactNode }) {
         display: 'block',
         marginBottom: '8px',
         fontSize: '13px',
-        fontWeight: 700,
+        fontWeight: 600,
         color: 'var(--zterm-settings-text)',
       }}
     >
@@ -54,7 +54,7 @@ export function inputStyle(extra?: CSSProperties): CSSProperties {
     width: '100%',
     minHeight: '52px',
     padding: '14px 16px',
-    borderRadius: '18px',
+    borderRadius: '10px',
     border: `1px solid ${mobileTheme.colors.lightBorder}`,
     backgroundColor: 'var(--zterm-settings-field)',
     color: 'var(--zterm-settings-text)',
@@ -65,7 +65,7 @@ export function inputStyle(extra?: CSSProperties): CSSProperties {
 }
 
 export function TagList({ tags, onRemove }: { tags: string[]; onRemove: (tag: string) => void }) {
-return (tags.length === 0) ? (<div style={{ fontSize: '13px', color: 'var(--zterm-settings-muted)' }}>No tags yet</div>) : ((
+return (tags.length === 0) ? (<div style={{ fontSize: '13px', color: 'var(--zterm-settings-muted)' }}>暂无标签</div>) : ((
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
       {tags.map((tag) => (
         <AmbientButton
@@ -78,7 +78,7 @@ return (tags.length === 0) ? (<div style={{ fontSize: '13px', color: 'var(--zter
             padding: '8px 12px',
             backgroundColor: 'var(--zterm-settings-field)',
             color: 'var(--zterm-settings-text)',
-            fontWeight: 700,
+            fontWeight: 600,
             cursor: 'pointer',
           }}
         >

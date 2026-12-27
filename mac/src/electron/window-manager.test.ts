@@ -86,7 +86,7 @@ class FakeWindow implements MacManagedWindow {
   }
 
   on(
-    event: 'focus' | 'closed' | 'ready-to-show' | 'minimize' | 'restore' | 'enter-full-screen' | 'leave-full-screen',
+    event: 'focus' | 'closed' | 'ready-to-show' | 'minimize' | 'restore' | 'show' | 'enter-full-screen' | 'leave-full-screen',
     listener: () => void,
   ): this {
     const listeners = this.listeners.get(event) ?? [];
@@ -373,6 +373,7 @@ describe('MacWindowManager', () => {
       floating: false,
       alwaysOnTop: false,
       floatingOrb: false,
+      floatingOrbOverlay: false,
       aspectRatio: null,
     });
     expect(win.alwaysOnTop).toBe(true);
@@ -389,6 +390,7 @@ describe('MacWindowManager', () => {
       floating: false,
       alwaysOnTop: false,
       floatingOrb: false,
+      floatingOrbOverlay: false,
       aspectRatio: null,
     });
     expect(win.alwaysOnTop).toBe(false);
@@ -813,16 +815,39 @@ describe('MacWindowManager', () => {
 
     const orbState = manager.setFloatingOrb(floating.windowId, { orb: true, displayContext: displayCtx });
     expect(orbState?.floatingOrb).toBe(true);
+    expect(orbState?.floatingOrbOverlay).toBe(true);
     expect(floatingWin.hide).toHaveBeenCalledTimes(1);
     expect(orbHandles).toHaveLength(1);
     expect(floatingWin.getBounds()).toEqual(savedBounds);
 
+    // Async macOS deminiaturize/restore or show events must not resurface the hidden floating window.
+    floatingWin.emit('restore');
+    floatingWin.emit('show');
+    expect(floatingWin.hide).toHaveBeenCalledTimes(3);
+
     // Clicking the orb restores the same window at its saved bounds with content intact.
     orbRestoreCallbacks[0]!();
     expect(orbHandles[0]!.closed).toBe(true);
-    expect(manager.getWindowDisplayState(floating.windowId, displayCtx).floatingOrb).toBe(false);
+    const restoredState = manager.getWindowDisplayState(floating.windowId, displayCtx);
+    expect(restoredState.floatingOrb).toBe(false);
+    expect(restoredState.floatingOrbOverlay).toBe(false);
     expect(floatingWin.show).toHaveBeenCalled();
     expect(floatingWin.focus).toHaveBeenCalled();
+
+    // Minimizing a floating window in overlay mode spawns the orb first and keeps the window hidden across async restore.
+    floatingWin.hide.mockClear();
+    floatingWin.restore.mockClear();
+    floatingWin.emit('minimize');
+    expect(orbHandles).toHaveLength(2);
+    expect(floatingWin.hide).toHaveBeenCalled();
+    expect(floatingWin.restore).toHaveBeenCalledTimes(1);
+    expect(manager.getWindowDisplayState(floating.windowId, displayCtx).floatingOrbOverlay).toBe(true);
+    floatingWin.emit('restore');
+    expect(floatingWin.hide.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(floatingWin.getBounds()).toEqual(savedBounds);
+    orbRestoreCallbacks[1]!();
+    expect(manager.getWindowDisplayState(floating.windowId, displayCtx).floatingOrb).toBe(false);
+    expect(manager.getWindowDisplayState(floating.windowId, displayCtx).floatingOrbOverlay).toBe(false);
     expect(floatingWin.getBounds()).toEqual(savedBounds);
     expect(manager.getFloatingPayload(floating.windowId)?.title).toBe('Detached Phone');
   });
@@ -1268,5 +1293,69 @@ describe('MacWindowManager', () => {
     expect(win.getBounds().width).toBeLessThanOrEqual(420);
     expect(win.getBounds().height).toBeLessThanOrEqual(632);
     expect(win.maximize).not.toHaveBeenCalled();
+  });
+
+  it('spawns a detached floating window directly as an orb without hiding the source window', () => {
+    const windows: FakeWindow[] = [];
+    const createdOrbs: Array<{ windowId: string; title?: string; restore: () => void }> = [];
+    const manager = createMacWindowManager({
+      createBrowserWindow: (opts) => {
+        const w = new FakeWindow(opts);
+        windows.push(w);
+        return w;
+      },
+      preloadPath: '/tmp/preload.cjs',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      now: () => 6000,
+      createFloatingOrbWindow: ({ windowId, title, onRestore }) => {
+        createdOrbs.push({ windowId, title, restore: onRestore });
+        return { close: vi.fn(), isDestroyed: () => false };
+      },
+    });
+    const displayCtx = {
+      displayId: 1,
+      displayLabel: 'Main',
+      workArea: { x: 0, y: 25, width: 1440, height: 875 },
+    };
+
+    const source = manager.createWindow();
+    const sourceWin = source.window as FakeWindow;
+    sourceWin.emit('ready-to-show');
+    sourceWin.hide.mockClear();
+
+    const orbFloat = manager.createFloatingWindow({
+      title: 'Detached App',
+      tab: { id: 't-1', kind: 'connection', title: 'Detached App' },
+      aspectRatio: 420 / 600,
+      chromeHeight: 32,
+      preferredContentWidth: 420,
+      preferredContentHeight: 600,
+      sourceWindowId: source.windowId,
+      initialOrb: true,
+      displayContext: displayCtx,
+    });
+    const orbWin = orbFloat.window as FakeWindow;
+    orbWin.emit('ready-to-show');
+
+    // Source main window stays untouched and visible.
+    expect(sourceWin.hide).not.toHaveBeenCalled();
+    expect(manager.getWindowDisplayState(source.windowId, displayCtx).floating).toBe(false);
+    expect(manager.getWindowDisplayState(source.windowId, displayCtx).floatingOrb).toBe(false);
+
+    // Detached floating window starts directly as an orb with its own title.
+    expect(orbWin.hide).toHaveBeenCalledTimes(1);
+    expect(manager.getWindowDisplayState(orbFloat.windowId, displayCtx).floating).toBe(true);
+    expect(manager.getWindowDisplayState(orbFloat.windowId, displayCtx).floatingOrb).toBe(true);
+    expect(createdOrbs).toHaveLength(1);
+    expect(createdOrbs[0]!.windowId).toBe(orbFloat.windowId);
+    expect(createdOrbs[0]!.title).toBe('Detached App');
+
+    // Restoring the orb opens the detached floating window at compact bounds without touching source.
+    createdOrbs[0]!.restore();
+    expect(manager.getWindowDisplayState(orbFloat.windowId, displayCtx).floatingOrb).toBe(false);
+    expect(orbWin.getBounds().width).toBeLessThanOrEqual(420);
+    expect(orbWin.getBounds().height).toBeLessThanOrEqual(632);
+    expect(sourceWin.hide).not.toHaveBeenCalled();
   });
 });

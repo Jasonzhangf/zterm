@@ -8,10 +8,7 @@ const FILE_HUB_TARGET_STORAGE = createStorageSchemaTable({
     kind: 'custom',
     key: LAST_FILE_HUB_TARGET_STORAGE_KEY,
     fallback: 'all',
-    parse: (raw: string | null) => {
-      const trimmed = typeof raw === 'string' ? raw.trim() : '';
-      return trimmed || 'all';
-    },
+    parse: (raw: string | null) => (typeof raw === 'string' && raw.trim() ? raw.trim() : 'all'),
     serialize: (value: string) => value.trim() || 'all',
     onWriteError: 'ignore',
   },
@@ -28,7 +25,7 @@ export function readLastFileHubTarget(): string {
 }
 
 export function writeLastFileHubTarget(targetId: string): void {
-  FILE_HUB_TARGET_STORAGE.lastTarget.write(targetId.trim() || 'all');
+  FILE_HUB_TARGET_STORAGE.lastTarget.write(targetId);
 }
 
 export function buildFileHubTargetOptions(hosts: readonly Host[]): FileHubTargetCapsuleOption[] {

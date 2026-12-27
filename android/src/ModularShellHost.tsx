@@ -15,6 +15,9 @@ import {
 } from './lib/shell-skeleton';
 import type { TraversalRelayDeviceSnapshot } from './lib/types';
 import { createMonitorShellModuleConfig } from './modules/monitor';
+import { MockMonitorStage } from './modules/monitor/MockMonitorViews';
+import { SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE } from './lib/mobile-ui';
+import { resolveEffectiveTerminalShellSkin } from './lib/terminal-shell-skin';
 
 export type SingleTrackShellSurface = 'workspace' | 'monitor';
 
@@ -44,11 +47,13 @@ function SingleTrackMonitorOverlay({
   relayDevicesRef,
   viewportOverride,
   onReturnToWorkspace,
+  onOpenLogin,
 }: {
   readonly bridgeSettings: BridgeSettings;
   readonly relayDevicesRef: MutableRefObject<TraversalRelayDeviceSnapshot[]>;
   readonly viewportOverride?: { readonly widthPx: number; readonly heightPx: number };
   readonly onReturnToWorkspace: () => void;
+  readonly onOpenLogin: () => void;
 }) {
   const latestBridgeSettingsRef = useRef(bridgeSettings);
   latestBridgeSettingsRef.current = bridgeSettings;
@@ -85,7 +90,12 @@ function SingleTrackMonitorOverlay({
 
   const runtime = useMemo(() => {
     const eventBus = new TypedEventBus<ShellControlEventMap>();
-    const monitorModule = createMonitorShellModuleConfig({ probe: monitorProbe });
+    const monitorModule = createMonitorShellModuleConfig({
+      probe: monitorProbe,
+      StageComponent: (stageProps) => (
+        <MockMonitorStage {...stageProps} onOpenLogin={onOpenLogin} />
+      ),
+    });
     const modules: readonly AnyShellModuleConfig[] = [monitorModule];
     const operatorRegistry = new OperatorRegistry();
     const getViewportProfile = () =>
@@ -101,14 +111,17 @@ function SingleTrackMonitorOverlay({
         services: { monitorProbe },
       }),
     );
+    const initialThemeMode = resolveEffectiveTerminalShellSkin(latestBridgeSettingsRef.current.terminalShellSkin) === 'light'
+      ? 'light'
+      : 'dark';
     const workspaceOperator = new WorkspaceOperator({
       eventBus,
       initialModuleId: 'monitor',
-      initialThemeMode: 'dark',
+      initialThemeMode,
     });
     const overlayOperator = new ShellOverlayOperator(eventBus);
     return { eventBus, modules, operatorRegistry, workspaceOperator, overlayOperator };
-  }, [monitorProbe, viewportOverride]);
+  }, [monitorProbe, onOpenLogin, viewportOverride]);
 
   useEffect(() => {
     void runtime.operatorRegistry.startAll();
@@ -132,6 +145,7 @@ function SingleTrackMonitorOverlay({
   return (
     <div
       data-testid="single-track-monitor-overlay"
+      className="single-track-monitor-overlay"
       style={{
         position: 'fixed',
         inset: 0,
@@ -139,6 +153,42 @@ function SingleTrackMonitorOverlay({
         background: 'var(--zterm-shell-bg, #0d1117)',
       }}
     >
+      <header
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+          flex: '0 0 auto',
+          padding: 'max(8px, var(--zterm-native-safe-top, 0px), env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px))',
+          borderBottom: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.12))',
+          background: 'var(--zterm-shell-bg, #0d1117)',
+          zIndex: 250,
+        }}
+      >
+        <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--zterm-panel-text, #f2f5fa)' }}>
+          系统监控
+        </span>
+        <button
+          type="button"
+          data-testid="single-track-return-workspace-btn"
+          onClick={onReturnToWorkspace}
+          style={{
+            minHeight: 36,
+            padding: '0 14px',
+            borderRadius: 999,
+            border: '1px solid rgba(56, 212, 125, 0.45)',
+            background: 'rgba(16, 20, 28, 0.88)',
+            color: '#38d47d',
+            fontSize: 13,
+            fontWeight: 600,
+            cursor: 'pointer',
+            flexShrink: 0,
+          }}
+        >
+          返回工作台
+        </button>
+      </header>
       <UnifiedFourCornerShell
         modules={runtime.modules}
         eventBus={runtime.eventBus}
@@ -147,29 +197,6 @@ function SingleTrackMonitorOverlay({
         overlayOperator={runtime.overlayOperator}
         viewportOverride={viewportOverride}
       />
-      <button
-        type="button"
-        data-testid="single-track-return-workspace-btn"
-        onClick={onReturnToWorkspace}
-        style={{
-          position: 'fixed',
-          top: 'max(10px, env(safe-area-inset-top, 0px))',
-          right: 'max(12px, env(safe-area-inset-right, 0px))',
-          zIndex: 250,
-          height: 32,
-          padding: '0 12px',
-          borderRadius: 999,
-          border: '1px solid rgba(56, 212, 125, 0.45)',
-          background: 'rgba(16, 20, 28, 0.88)',
-          color: '#38d47d',
-          fontSize: 12,
-          fontWeight: 700,
-          cursor: 'pointer',
-          backdropFilter: 'blur(12px)',
-        }}
-      >
-        返回工作台
-      </button>
     </div>
   );
 }
@@ -178,11 +205,18 @@ export function ModularShellHost({ viewportOverride }: ModularShellHostProps = {
   const runtime = useAppRuntimeHost();
   const [activeSurface, setActiveSurface] = useState<SingleTrackShellSurface>('workspace');
   const relayDevicesRef = useRef<TraversalRelayDeviceSnapshot[]>([]);
+  const openSettingsFromMonitorRef = useRef<(() => void) | null>(null);
   const handleRelayDevicesSnapshot = useCallback((devices: TraversalRelayDeviceSnapshot[]) => {
     relayDevicesRef.current = devices;
   }, []);
   const handleOpenMonitor = useCallback(() => setActiveSurface('monitor'), []);
   const handleReturnToWorkspace = useCallback(() => setActiveSurface('workspace'), []);
+  const handleOpenLoginFromMonitor = useCallback(() => {
+    SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.initialCategory.write('connection');
+    SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.expandRelayLogin.write(true);
+    setActiveSurface('workspace');
+    openSettingsFromMonitorRef.current?.();
+  }, []);
   const surfaceSpec = resolveSingleTrackSurface(activeSurface);
 
   return (runtime.pluginRuntimeError) ? (<AppPluginRuntimeErrorView error={runtime.pluginRuntimeError} />) : ((
@@ -204,6 +238,7 @@ export function ModularShellHost({ viewportOverride }: ModularShellHostProps = {
           networkIdentity={runtime.networkIdentityRuntime}
           shellOverlayBlocked={surfaceSpec.workspaceBlocked}
           onOpenMonitor={handleOpenMonitor}
+          onRegisterOpenSettings={(fn) => { openSettingsFromMonitorRef.current = fn; }}
           onRelayDevicesSnapshot={handleRelayDevicesSnapshot}
           renderDebugConsole={runtime.debugConsoleRender}
           renderFileBrowser={runtime.fileBrowserRender}
@@ -218,6 +253,7 @@ export function ModularShellHost({ viewportOverride }: ModularShellHostProps = {
             relayDevicesRef={relayDevicesRef}
             viewportOverride={viewportOverride}
             onReturnToWorkspace={handleReturnToWorkspace}
+            onOpenLogin={handleOpenLoginFromMonitor}
           />
         ) : null}
       </SessionProvider>

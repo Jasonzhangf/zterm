@@ -258,4 +258,47 @@ pub fn resolve_ws_route(wire_type: &str) -> Result<Option<&'static WsProtocolRou
     table_engine::find_rule(WS_PROTOCOL_ROUTES, |r| r.wire == wire_type)
 }
 
+pub fn transition_app_lease_expire(current_status: &str) -> Result<&'static str, &'static str> {
+    let from = if current_status == "offline" {
+        AppLeaseState::Offline
+    } else {
+        AppLeaseState::Active
+    };
+    let next = app_lease_chip()?.transitions.transition(
+        from,
+        AppLeaseOp::Expire,
+        &AppLeaseFacts {
+            has_valid_identity: true,
+            ttl_within_bounds: true,
+        },
+    )?;
+    Ok(match next {
+        AppLeaseState::Offline => "offline",
+        AppLeaseState::Active => "online",
+        AppLeaseState::Unregistered => "unregistered",
+    })
+}
+
+pub fn transition_inbound_delivery_ready(current_status: &str) -> Result<&'static str, &'static str> {
+    let from = match current_status {
+        "target_app_offline" => DeliveryState::Queued,
+        "delivered" => DeliveryState::Delivered,
+        "acknowledged" => DeliveryState::Acknowledged,
+        _ => DeliveryState::Queued,
+    };
+    let next = delivery_chip()?.transitions.transition(
+        from,
+        DeliveryOp::DeliverAsset,
+        &DeliveryTransitionFacts {
+            non_empty_payload: true,
+        },
+    )?;
+    Ok(match next {
+        DeliveryState::Delivered => "delivered",
+        DeliveryState::Queued => "target_app_offline",
+        DeliveryState::Acknowledged => "acknowledged",
+        DeliveryState::Missing => "missing",
+    })
+}
+
 

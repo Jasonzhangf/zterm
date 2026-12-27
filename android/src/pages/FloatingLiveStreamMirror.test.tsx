@@ -114,13 +114,13 @@ describe('FloatingLiveStreamMirror', () => {
     expect(drawImage).toHaveBeenCalledTimes(1);
     expect(clearRect).not.toHaveBeenCalled();
 
-    // Pointer clicks forward to the original pane session/stream/target.
-    fireEvent.pointerDown(mirrorCanvas, { pointerId: 7, pointerType: 'touch', clientX: 160, clientY: 90, button: 0 });
-    fireEvent.pointerUp(mirrorCanvas, { pointerId: 7, pointerType: 'touch', clientX: 160, clientY: 90, button: 0 });
+    // Touch tap emits left click instead of raw pointer down/up.
+    fireEvent.pointerDown(mirrorCanvas, { pointerId: 7, pointerType: 'touch', clientX: 160, clientY: 90, button: 0, buttons: 1 });
+    fireEvent.pointerUp(mirrorCanvas, { pointerId: 7, pointerType: 'touch', clientX: 160, clientY: 90, button: 0, buttons: 0 });
     expect(sendInput).toHaveBeenCalledWith('sess-1', expect.objectContaining({
       streamId: 'stream-1',
       targetId: 'win-1',
-      event: expect.objectContaining({ kind: 'pointer', phase: 'down', normalizedX: 0.5, normalizedY: 0.5 }),
+      event: expect.objectContaining({ kind: 'click', button: 'left', normalizedX: 0.5, normalizedY: 0.5 }),
     }));
 
     // Orb mode stops scheduling rAF blits.
@@ -403,5 +403,66 @@ describe('FloatingLiveStreamMirror', () => {
       event: expect.objectContaining({ kind: 'pointer', phase: 'down' }),
     }));
     unregister();
+  });
+
+  it('recognizes vertical touch swipe as scroll, stationary 500ms long-press as drag selection, and preserves mouse drag', () => {
+    vi.useFakeTimers();
+    try {
+      const sourceCanvas = document.createElement('canvas');
+      sourceCanvas.width = 640;
+      sourceCanvas.height = 360;
+      const unregister = registerFloatingLiveSurface('ws-1::pane-touch', {
+        getDrawable: () => sourceCanvas,
+        getSessionContext: () => ({ sessionId: 'sess-t', streamId: 'stream-t', targetId: 'win-t' }),
+      });
+      const sendInput = vi.fn();
+      render(
+        <FloatingLiveStreamMirror
+          paneKey="ws-1::pane-touch"
+          mode="window"
+          title="Touch App"
+          onActiveWorkspace
+          sendInput={sendInput}
+        />,
+      );
+      const mirrorCanvas = screen.getByTestId('floating-live-mirror-canvas') as HTMLCanvasElement;
+      vi.spyOn(mirrorCanvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 320, 180));
+
+      // Vertical touch swipe (even after 300ms delay) emits scroll with zero pointer down events.
+      fireEvent.pointerDown(mirrorCanvas, { pointerId: 41, pointerType: 'touch', clientX: 160, clientY: 120, button: 0, buttons: 1 });
+      act(() => { vi.advanceTimersByTime(300); });
+      fireEvent.pointerMove(mirrorCanvas, { pointerId: 41, pointerType: 'touch', clientX: 160, clientY: 60, button: 0, buttons: 1 });
+      fireEvent.pointerUp(mirrorCanvas, { pointerId: 41, pointerType: 'touch', clientX: 160, clientY: 60, button: 0, buttons: 0 });
+      const swipeEvents = sendInput.mock.calls.map((call) => call[1].event);
+      expect(swipeEvents.some((ev) => ev.kind === 'scroll' && ev.phase === 'start')).toBe(true);
+      expect(swipeEvents.some((ev) => ev.kind === 'pointer')).toBe(false);
+
+      // Stationary 520ms long-press then move emits left-button drag selection.
+      sendInput.mockClear();
+      fireEvent.pointerDown(mirrorCanvas, { pointerId: 42, pointerType: 'touch', clientX: 120, clientY: 90, button: 0, buttons: 1 });
+      act(() => { vi.advanceTimersByTime(520); });
+      fireEvent.pointerMove(mirrorCanvas, { pointerId: 42, pointerType: 'touch', clientX: 180, clientY: 110, button: 0, buttons: 1 });
+      fireEvent.pointerUp(mirrorCanvas, { pointerId: 42, pointerType: 'touch', clientX: 180, clientY: 110, button: 0, buttons: 0 });
+      expect(sendInput.mock.calls.map((call) => call[1].event)).toEqual([
+        expect.objectContaining({ kind: 'pointer', phase: 'down', button: 'left', buttons: 1 }),
+        expect.objectContaining({ kind: 'pointer', phase: 'move', buttons: 1 }),
+        expect.objectContaining({ kind: 'pointer', phase: 'up', button: 'left', buttons: 0 }),
+      ]);
+
+      // Mouse pointer drag continues emitting pointer down/move/up immediately.
+      sendInput.mockClear();
+      fireEvent.pointerDown(mirrorCanvas, { pointerId: 43, pointerType: 'mouse', clientX: 80, clientY: 45, button: 0, buttons: 1 });
+      fireEvent.pointerMove(mirrorCanvas, { pointerId: 43, pointerType: 'mouse', clientX: 160, clientY: 90, button: 0, buttons: 1 });
+      fireEvent.pointerUp(mirrorCanvas, { pointerId: 43, pointerType: 'mouse', clientX: 160, clientY: 90, button: 0, buttons: 0 });
+      expect(sendInput.mock.calls.map((call) => call[1].event)).toEqual([
+        expect.objectContaining({ kind: 'pointer', phase: 'down', button: 'left', buttons: 1 }),
+        expect.objectContaining({ kind: 'pointer', phase: 'move', buttons: 1 }),
+        expect.objectContaining({ kind: 'pointer', phase: 'up', button: 'left', buttons: 0 }),
+      ]);
+
+      unregister();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

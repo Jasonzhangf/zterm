@@ -247,10 +247,22 @@ export function runPrebuildGates({
     ? [...PREBUILD_GATE_SCRIPTS, ...CI_ONLY_GATE_SCRIPTS]
       .filter((name) => !LOCAL_ONLY_GATE_SCRIPTS.includes(name))
     : [...PREBUILD_GATE_SCRIPTS]);
-  const { plan, duplicates } = collectGatePlan({ scripts, gateNames, androidRoot });
+  const { plan: fullPlan, duplicates } = collectGatePlan({ scripts, gateNames, androidRoot });
+  // In CI, `ci.yml` runs the full Android Vitest suite right after `test:ci-gates`,
+  // so skip plain parallel Android Vitest invocations here to avoid running them twice.
+  const plan = profile === 'ci'
+    ? fullPlan.filter((item) => !(
+      item.kind === 'vitest'
+      && item.workingDirectory === '.'
+      && !item.options.includes('--no-file-parallelism')
+    ))
+    : fullPlan;
   const failures = [];
 
   write(`Android ${profile} gate inventory: ${duplicates.length} duplicate file references assigned to one owner`);
+  if (profile === 'ci' && plan.length !== fullPlan.length) {
+    write(`Android ci gate dedup: skipped ${fullPlan.length - plan.length} parallel Android vitest commands (covered by full Vitest suite)`);
+  }
   for (const duplicate of duplicates) {
     write(`- ${duplicate.file}: ${duplicate.owners.join(' -> ')}`);
   }

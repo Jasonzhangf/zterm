@@ -72,6 +72,7 @@ fn chip_decide_windows_key_mode(
         table_engine::Mode::Unique,
         |row| {
             row.hardware_keycode.is_none_or(|v| v == facts.hardware_keycode)
+                && row.is_modifier_key.is_none_or(|v| v == facts.is_modifier_key)
                 && row.has_modifier.is_none_or(|v| v == facts.has_modifier)
                 && row.has_text.is_none_or(|v| v == facts.has_text)
                 && row.has_scancode.is_none_or(|v| v == facts.has_scancode)
@@ -1264,32 +1265,80 @@ mod tests {
     }
 
     #[test]
-    fn windows_key_injection_circuit_covers_all_6_rows() {
-        let cases = [
-            ((true, false, false, true), WindowsKeyInjectionMode::HardwareScancode),
-            ((true, true, true, true), WindowsKeyInjectionMode::HardwareScancode),
-            ((true, false, true, false), WindowsKeyInjectionMode::UnicodeText),
-            ((true, false, false, false), WindowsKeyInjectionMode::VirtualKeyWithScancode),
-            ((false, false, true, false), WindowsKeyInjectionMode::UnicodeText),
-            ((false, true, true, true), WindowsKeyInjectionMode::ModifiedChord),
-            ((false, false, false, false), WindowsKeyInjectionMode::VirtualKeyWithScancode),
-        ];
-        for ((hw, m, txt, sc), expected) in cases {
-            assert_eq!(
-                windows_key_injection_chips()
-                    .run(
-                        &DEFAULT_WINDOWS_KEY_INJECTION_COLD_POLICY,
-                        WindowsKeyInjectionFacts {
-                            hardware_keycode: hw,
-                            has_modifier: m,
-                            has_text: txt,
-                            has_scancode: sc,
-                        },
-                    )
-                    .unwrap(),
-                expected
-            );
+    fn windows_key_injection_circuit_covers_all_32_combinations_uniquely() {
+        for hw in [false, true] {
+            for is_mod in [false, true] {
+                for has_mod in [false, true] {
+                    for has_txt in [false, true] {
+                        for has_sc in [false, true] {
+                            let expected = match (hw, is_mod, has_mod, has_txt, has_sc) {
+                                (true, _, _, _, true) => WindowsKeyInjectionMode::HardwareScancode,
+                                (true, _, _, true, false) => WindowsKeyInjectionMode::UnicodeText,
+                                (true, _, _, false, false) => {
+                                    WindowsKeyInjectionMode::VirtualKeyWithScancode
+                                }
+                                (false, true, _, _, _) => WindowsKeyInjectionMode::ModifierKey,
+                                (false, false, false, true, _) => {
+                                    WindowsKeyInjectionMode::UnicodeText
+                                }
+                                (false, false, true, _, _) => {
+                                    WindowsKeyInjectionMode::ModifiedChord
+                                }
+                                (false, false, false, false, _) => {
+                                    WindowsKeyInjectionMode::VirtualKeyWithScancode
+                                }
+                            };
+                            assert_eq!(
+                                windows_key_injection_chips()
+                                    .run(
+                                        &DEFAULT_WINDOWS_KEY_INJECTION_COLD_POLICY,
+                                        WindowsKeyInjectionFacts {
+                                            hardware_keycode: hw,
+                                            is_modifier_key: is_mod,
+                                            has_modifier: has_mod,
+                                            has_text: has_txt,
+                                            has_scancode: has_sc,
+                                        },
+                                    )
+                                    .unwrap(),
+                                expected,
+                                "hw={hw} is_mod={is_mod} has_mod={has_mod} has_txt={has_txt} has_sc={has_sc}"
+                            );
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    #[test]
+    fn windows_key_injection_circuit_respects_swapped_policy_table() {
+        const SWAPPED_RULES: &[WindowsKeyInjectionRule] = &[WindowsKeyInjectionRule {
+            hardware_keycode: None,
+            is_modifier_key: None,
+            has_modifier: None,
+            has_text: None,
+            has_scancode: None,
+            mode: WindowsKeyInjectionMode::ModifierKey,
+        }];
+        let swapped = WindowsKeyInjectionColdPolicy {
+            rules: SWAPPED_RULES,
+        };
+        assert_eq!(
+            windows_key_injection_chips()
+                .run(
+                    &swapped,
+                    WindowsKeyInjectionFacts {
+                        hardware_keycode: false,
+                        is_modifier_key: false,
+                        has_modifier: true,
+                        has_text: false,
+                        has_scancode: true,
+                    },
+                )
+                .unwrap(),
+            WindowsKeyInjectionMode::ModifierKey
+        );
     }
 
     #[test]

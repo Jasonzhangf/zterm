@@ -374,7 +374,7 @@ function createRestorePillBrowserWindow(options: {
     }
   });
   const safeLabel = escapeHtmlText(options.displayLabel || '当前屏幕');
-  const html = `<!doctype html><html><body style="margin:0;background:#0f172a;color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;overflow:hidden;"><button type="button" onclick="window.location.href='zterm-pill://restore'" style="width:100%;height:100%;border:1px solid rgba(56,189,248,0.55);border-radius:10px;background:linear-gradient(135deg,#0f172a,#1e293b);color:#f8fafc;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:space-between;padding:0 12px;"><span>${safeLabel}</span><span style="color:#38bdf8;">点击展开</span></button></body></html>`;
+  const html = `<!doctype html><html><body style="margin:0;background:#0f172a;color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;overflow:hidden;"><button type="button" onclick="window.location.href='zterm-pill://restore'" style="width:100%;height:100%;border:1px solid rgba(248,250,252,0.28);border-radius:10px;background:#0f172a;color:#f8fafc;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:space-between;padding:0 12px;"><span>${safeLabel}</span><span style="color:#cbd5e1;">点击展开</span></button></body></html>`;
   void pill.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
   return {
     close: () => {
@@ -420,6 +420,14 @@ if ((screenshotHelperOnlyMode)) return;
   for (const win of BrowserWindow.getAllWindows())   if ((!win.isDestroyed())) win.webContents.send('zterm:displays:changed', displays);
   macWindowManager?.broadcastDisplayState();
 }
+}
+
+function broadcastSystemWake(reason: 'resume' | 'unlock-screen'): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) {
+      win.webContents.send('zterm:system-wake', { reason });
+    }
+  }
 }
 
 const capturedShortcutWebContents = new Set<number>();
@@ -1160,6 +1168,7 @@ if ((!win || win.isDestroyed() || !windowId)) return ({ ok: false, error: 'Windo
         preferredContentWidth?: number;
         preferredContentHeight?: number;
         layout?: unknown;
+        initialOrb?: boolean;
       },
     ) => (screenshotHelperOnlyMode || !macWindowManager) ? (({ ok: false, error: 'Window manager unavailable' })) : (() => {
 const sourceWin = BrowserWindow.fromWebContents(event.sender);
@@ -1182,6 +1191,7 @@ const created = macWindowManager.createFloatingWindow({
         preferredContentHeight: typeof payload.preferredContentHeight === 'number' ? payload.preferredContentHeight : undefined,
         sourceWindowId,
         layout: payload.layout,
+        initialOrb: Boolean(payload.initialOrb),
         displayContext: ctx,
       });
 return { ok: true, windowId: created.windowId };
@@ -1813,11 +1823,6 @@ function resolveConfiguredStorageMount(): { mountRoot: string; shareDirName: str
           };
       }
     }
-    const t2sMountBase = path.join(homedir(), 'Mounts', 't2s-nvme11');
-    for (let __policyOnce52 = (existsSync(t2sMountBase)) ? 1 : 0; __policyOnce52-- > 0;) return {
-        mountRoot: path.join(t2sMountBase, 'zterm-hub'),
-        shareDirName: 'share',
-      };
     return null;
   } catch {
     return null;
@@ -2082,8 +2087,14 @@ app.whenReady().then(async () => {
   captureCurrentClipboardEntry();
   clipboardPollTimer = setInterval(captureCurrentClipboardEntry, 1500);
 
-  powerMonitor.on('resume', () => restartHotkeyTapAfterWake());
-  powerMonitor.on('unlock-screen', () => restartHotkeyTapAfterWake());
+  powerMonitor.on('resume', () => {
+    restartHotkeyTapAfterWake();
+    broadcastSystemWake('resume');
+  });
+  powerMonitor.on('unlock-screen', () => {
+    restartHotkeyTapAfterWake();
+    broadcastSystemWake('unlock-screen');
+  });
 
     if ((!screenshotHelperOnlyMode)) {
   writeMacInputDiag({ src: 'app-ready', action: 'ax-enabled' });

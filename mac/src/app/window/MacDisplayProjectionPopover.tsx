@@ -34,7 +34,6 @@ useEffect(() => {
       return kept.length > 0 ? kept : displays.map((d) => d.displayId);
     });
   }, [displays]);
-return (!open) ? (() => { return null; })() : (() => {
 const toggleDisplay = (displayId: number) => {
     setSelectedIds((prev) =>
       prev.includes(displayId) ? prev.filter((id) => id !== displayId) : [...prev, displayId],
@@ -48,7 +47,7 @@ const buildTargets = (ids: readonly number[]) =>
         layoutPreset: layoutOverrides[displayId] ?? display?.recommendedLayout ?? 'single',
       };
     });
-return (
+return !open ? null : (
     <div
       data-testid="mac-display-projection-popover"
       role="dialog"
@@ -62,11 +61,10 @@ return (
         maxWidth: 'calc(100vw - 24px)',
         maxHeight: 'calc(100vh - 80px)',
         overflowY: 'auto',
-        borderRadius: 12,
+        borderRadius: 10,
         border: '1px solid var(--shell-border, rgba(148, 163, 184, 0.28))',
         background: 'var(--shell-panelSurface, #161b26)',
         color: 'var(--shell-panelText, #e2e8f0)',
-        boxShadow: '0 18px 44px rgba(0, 0, 0, 0.38)',
         padding: 14,
         display: 'flex',
         flexDirection: 'column',
@@ -132,10 +130,10 @@ return (
                     />
                     <span>{disp.label}</span>
                     {disp.isPrimary ? (
-                      <span style={{ fontSize: 10, opacity: 0.78 }}>[主屏]</span>
+                      <span style={{ fontSize: 11, opacity: 0.78 }}>[主屏]</span>
                     ) : null}
                     {disp.projectedWindowId ? (
-                      <span style={{ fontSize: 10, color: '#34d399' }}>已投影</span>
+                      <span style={{ fontSize: 11, color: '#34d399' }}>已投影</span>
                     ) : null}
                   </label>
                   <span style={{ fontSize: 11, color: 'var(--shell-panelMuted, #94a3b8)' }}>
@@ -245,5 +243,4 @@ return (
       </div>
     </div>
   );
-})();
 }

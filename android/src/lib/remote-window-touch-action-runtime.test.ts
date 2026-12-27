@@ -8,6 +8,7 @@ import {
   resolveRemoteWindowTouchScrollDeltaRuntime,
   resolveRemoteWindowTouchScrollFractionRuntime,
   resolveRemoteWindowTouchWheelDeltaRuntime,
+  resolveRemoteWindowTouchLongPressRuntime,
   resolveRemoteWindowTouchPointerCancelRuntime,
   resolveRemoteWindowTouchPointerDownRuntime,
   resolveRemoteWindowTouchPointerMoveRuntime,
@@ -394,16 +395,21 @@ describe('remote-window-touch-action-runtime', () => {
       geometry,
       zoomedProjection: false,
     });
-    const move = resolveRemoteWindowTouchPointerMoveRuntime({
+    const held = resolveRemoteWindowTouchLongPressRuntime({
       state: down.nextState,
-      pointer: pointer({ pointerId: 12, clientX: 130, clientY: 54, timeMs: 1_300 }),
+      geometry,
+    });
+    expect(held.remoteEvents.map((event) => event.kind === 'pointer' ? event.phase : null)).toEqual(['down']);
+    const move = resolveRemoteWindowTouchPointerMoveRuntime({
+      state: held.nextState,
+      pointer: pointer({ pointerId: 12, clientX: 130, clientY: 54, timeMs: 1_520 }),
       geometry,
       touchMode: true,
     });
-    expect(move.remoteEvents.map((event) => event.kind === 'pointer' ? event.phase : null)).toEqual(['down', 'move']);
+    expect(move.remoteEvents.map((event) => event.kind === 'pointer' ? event.phase : null)).toEqual(['move']);
     const release = resolveRemoteWindowTouchPointerUpRuntime({
       state: move.nextState,
-      pointer: pointer({ pointerId: 12, clientX: 130, clientY: 54, buttons: 0, timeMs: 6_300 }),
+      pointer: pointer({ pointerId: 12, clientX: 130, clientY: 54, buttons: 0, timeMs: 6_520 }),
       geometry,
     });
 
@@ -552,9 +558,13 @@ describe('remote-window-touch-action-runtime', () => {
       geometry,
       zoomedProjection: false,
     });
-    const move = resolveRemoteWindowTouchPointerMoveRuntime({
+    const held = resolveRemoteWindowTouchLongPressRuntime({
       state: down.nextState,
-      pointer: pointer({ pointerId: 11, clientX: 130, clientY: 72, timeMs: 1_300 }),
+      geometry,
+    });
+    const move = resolveRemoteWindowTouchPointerMoveRuntime({
+      state: held.nextState,
+      pointer: pointer({ pointerId: 11, clientX: 130, clientY: 72, timeMs: 1_520 }),
       geometry,
       touchMode: true,
     });
@@ -627,6 +637,37 @@ describe('remote-window-touch-action-runtime', () => {
       });
       expect(up.nextState.mode).toBe('idle');
       expect(up.remoteEvents).toEqual([]);
+    });
+
+    it('keeps a delayed vertical touch swipe as scroll instead of drag selection before stationary long-press fires', () => {
+      const down = resolveRemoteWindowTouchPointerDownRuntime({
+        state: createRemoteWindowTouchPointerState(),
+        pointer: pointer({ clientX: 110, clientY: 40, timeMs: 1_000 }),
+        geometry,
+        zoomedProjection: false,
+        touchMode: true,
+      });
+      const delayedSwipe = resolveRemoteWindowTouchPointerMoveRuntime({
+        state: down.nextState,
+        pointer: pointer({ clientX: 110, clientY: 75, timeMs: 1_300 }),
+        geometry,
+        touchMode: true,
+      });
+      expect(delayedSwipe.nextState.mode).toBe('actionScroll');
+      expect(delayedSwipe.remoteEvents).toEqual([
+        expect.objectContaining({ kind: 'scroll', phase: 'start' }),
+      ]);
+      const continuedSwipe = resolveRemoteWindowTouchPointerMoveRuntime({
+        state: delayedSwipe.nextState,
+        pointer: pointer({ clientX: 110, clientY: 105, timeMs: 1_450 }),
+        geometry,
+        touchMode: true,
+      });
+      expect(continuedSwipe.nextState.mode).toBe('actionScroll');
+      expect(continuedSwipe.remoteEvents).toEqual([
+        expect.objectContaining({ kind: 'scroll', phase: 'update' }),
+      ]);
+      expect(continuedSwipe.remoteEvents.some((ev) => ev.kind === 'pointer')).toBe(false);
     });
 
     it('leaves long-press timing to the single overlay arena timer owner', () => {

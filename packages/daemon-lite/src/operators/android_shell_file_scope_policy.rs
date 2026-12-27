@@ -254,20 +254,22 @@ pub fn decide_shell_backend(
     )
 }
 
-fn posix_path_has_prefix(path: &str, prefix: &str) -> bool {
-    let norm = prefix.trim_end_matches('/');
-    let root_match = logic::and(norm.is_empty(), path.starts_with('/'));
-    let exact_or_child = logic::and(
-        !norm.is_empty(),
-        logic::any(&[
-            path == norm,
-            logic::and(
-                path.starts_with(norm),
-                path.as_bytes().get(norm.len()).copied() == Some(b'/'),
-            ),
-        ]),
+fn posix_path_within_prefix(path: &str, prefix: &str) -> bool {
+    let trimmed = prefix.trim();
+    let without_trailing = trimmed.trim_end_matches('/');
+    let is_root = logic::and(!trimmed.is_empty(), without_trailing.is_empty());
+    let has_exact_match = path == without_trailing;
+    let has_child_match = logic::and(
+        path.starts_with(without_trailing),
+        path.as_bytes().get(without_trailing.len()) == Some(&b'/'),
     );
-    logic::any(&[root_match, exact_or_child])
+    logic::any(&[
+        logic::and(is_root, path.starts_with('/')),
+        logic::and(
+            !without_trailing.is_empty(),
+            logic::any(&[has_exact_match, has_child_match]),
+        ),
+    ])
 }
 
 pub fn decide_file_path_scope_with_table(
@@ -288,13 +290,13 @@ pub fn decide_file_path_scope_with_table(
         table
             .shared_storage_prefixes
             .iter()
-            .any(|prefix| posix_path_has_prefix(trimmed, prefix)),
+            .any(|prefix| posix_path_within_prefix(trimmed, prefix)),
     );
     let sandbox_trimmed = app_sandbox_root.trim();
     let path_in_app_sandbox = logic::all(&[
         !path_is_traversal,
         !sandbox_trimmed.is_empty(),
-        posix_path_has_prefix(trimmed, sandbox_trimmed),
+        posix_path_within_prefix(trimmed, sandbox_trimmed),
     ]);
 
     table_engine::decide(
@@ -491,6 +493,42 @@ mod tests {
                 SANDBOX
             ),
             ShellFileScopeDecision::DenyScope
+        );
+        assert_eq!(
+            decide_file_path_scope(
+                AndroidHostTier::Standard,
+                false,
+                "/storage/emulated/0",
+                SANDBOX
+            ),
+            ShellFileScopeDecision::Allow
+        );
+        assert_eq!(
+            decide_file_path_scope(
+                AndroidHostTier::Standard,
+                false,
+                "/storage/emulated/0/a.txt",
+                SANDBOX
+            ),
+            ShellFileScopeDecision::Allow
+        );
+        assert_eq!(
+            decide_file_path_scope(
+                AndroidHostTier::Standard,
+                false,
+                "/sdcard/",
+                SANDBOX
+            ),
+            ShellFileScopeDecision::Allow
+        );
+        assert_eq!(
+            decide_file_path_scope(
+                AndroidHostTier::Root,
+                true,
+                "/data/adb",
+                SANDBOX
+            ),
+            ShellFileScopeDecision::Allow
         );
     }
 
