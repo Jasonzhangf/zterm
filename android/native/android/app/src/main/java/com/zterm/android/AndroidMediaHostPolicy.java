@@ -351,7 +351,7 @@ final class AndroidMediaHostPolicy {
             "namedAndroidKeyCode",
             AndroidRouteHostFacts.facts("key", key)
         );
-        return result instanceof Number ? ((Number) result).intValue() : null;
+        return AndroidPolicyTable.toNullableInt(result);
     }
 
     static ControlMessageRoute routeControlMessage(String type) {

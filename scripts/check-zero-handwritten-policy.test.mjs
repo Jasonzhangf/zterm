@@ -20,87 +20,115 @@ function makeFixture(baseline, files = {}) {
   return dir;
 }
 
-function runGate(root) {
-  return spawnSync(process.execPath, [gateScript, '--root', root], { encoding: 'utf8' });
+function runGate(root, args = []) {
+  return spawnSync(process.execPath, [gateScript, '--root', root, ...args], { encoding: 'utf8' });
 }
 
-test('rejects a brand-new unmarked Java, ArkTS, Rust, or TS file with handwritten branches', () => {
+const EMPTY_BASELINE = { schema: 5, rustPolicyFiles: {}, policyExpressionFiles: {}, hiddenBranchFiles: {} };
+
+test('rejects a brand-new marked policy file containing if, ternary, closure, or hidden decision helpers', () => {
   const cases = [
-    ['android/native/android/app/src/main/java/com/zterm/android/NewHostPolicy.java', 'class NewHostPolicy { int f(boolean a) { if (a) { return 1; } else { return 2; } } }'],
-    ['harmony/entry/src/main/ets/ota/NewOta.ets', 'export function f(a: boolean): number { if (a) { return 1; } return 0; }'],
-    ['rust/crates/zterm-network/src/new_logic.rs', 'pub fn f(a: bool) -> u8 { if a { 1 } else { 2 } }'],
-    ['packages/shared/src/new-policy.ts', 'export function f(a: boolean) { if (a) return 1; else return 2; }'],
+    ['android/src/new-policy.ts', '// @policy-table\nexport function f(a: boolean) { if (a) return 1; return 0; }'],
+    ['packages/shared/src/new-policy.ts', '// @policy-table\nexport function f(a: boolean) { return a ? 1 : 0; }'],
+    ['mac/src/new-policy.ts', '// @policy-table\nexport const rules = [1].map((v) => v);'],
+    ['win/src/new-policy.ts', '// @policy-table\nexport function f(a: boolean) { assertCondition(a); return 1; }'],
   ];
   for (const [rel, content] of cases) {
-    const root = makeFixture({ schema: 4, unmarkedBranchFiles: {} }, { [rel]: content });
+    const root = makeFixture(EMPTY_BASELINE, { [rel]: content });
     try {
       const res = runGate(root);
       assert.equal(res.status, 1, `expected exit 1 for ${rel}, got ${res.status}: ${res.stdout}${res.stderr}`);
-      assert.match(res.stderr, new RegExp(rel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+      assert.match(res.stderr, new RegExp(`policy-expression ${rel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:`));
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
   }
 });
 
-test('rejects branch count increases in an existing unmarked file', () => {
-  const rel = 'packages/shared/src/existing.ts';
-  const root = makeFixture(
-    { schema: 4, unmarkedBranchFiles: { [rel]: { total: 1 } } },
-    { [rel]: 'export function f(a: boolean, b: boolean) { if (a) return 1; if (b) return 2; return 0; }' },
-  );
-  try {
-    const res = runGate(root);
-    assert.equal(res.status, 1);
-    assert.match(res.stderr, /unmarked packages\/shared\/src\/existing\.ts: 2 > baseline 1/);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('rejects hidden __policyOnce and ternary IIFE scaffolds in TS files', () => {
-  const rel = 'packages/shared/src/hidden.ts';
-  const root = makeFixture(
-    { schema: 4, hiddenBranchFiles: {}, unmarkedBranchFiles: { [rel]: { total: 1 } } },
-    { [rel]: 'export function f(a: boolean) { for (let __policyOnce1 = a ? 1 : 0; __policyOnce1 > 0; __policyOnce1--) {} return a ? (() => 1)() : 0; }' },
-  );
-  try {
-    const res = runGate(root);
-    assert.equal(res.status, 1);
-    assert.match(res.stderr, /hidden-ts packages\/shared\/src\/hidden\.ts:/);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('rejects hidden scaffolds in @policy-table files even when listed in hiddenBranchFiles baseline', () => {
-  const rel = 'packages/shared/src/policy-hidden.ts';
-  const root = makeFixture(
-    { schema: 4, hiddenBranchFiles: { [rel]: { total: 99, hiddenId: 99, hiddenIife: 99, conditionalLoop: 99 } } },
-    { [rel]: '// @policy-table\nexport function f(a: boolean) { return a ? (() => 1)() : 0; }' },
-  );
-  try {
-    const res = runGate(root);
-    assert.equal(res.status, 1);
-    assert.match(res.stderr, /hidden-policy-table packages\/shared\/src\/policy-hidden\.ts: 1 > hard-zero 0/);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('passes when unmarked file stays within baseline and ignores tests', () => {
-  const rel = 'packages/shared/src/existing.ts';
-  const root = makeFixture(
-    { schema: 4, unmarkedBranchFiles: { [rel]: { total: 2 } } },
-    {
-      [rel]: 'export function f(a: boolean) { if (a) return 1; return 0; }',
-      'packages/shared/src/existing.test.ts': 'if (true) { console.log(1); }',
-    },
-  );
+test('ignores unmarked runtime files so there is no whole-repo keyword ratchet', () => {
+  const rel = 'packages/shared/src/runtime.ts';
+  const root = makeFixture(EMPTY_BASELINE, {
+    [rel]: 'export function f(a: boolean) { if (a) return 1; return a ? 2 : 0; }',
+  });
   try {
     const res = runGate(root);
     assert.equal(res.status, 0, res.stderr);
-    assert.match(res.stdout, /unmarked-debt=1 files\/1 tokens/);
+    assert.match(res.stdout, /policy-expression-debt=0 files\/0 tokens/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('allows legacy policy debt within baseline and rejects any growth', () => {
+  const rel = 'packages/shared/src/legacy-policy.ts';
+  const baseline = {
+    schema: 5,
+    rustPolicyFiles: {},
+    policyExpressionFiles: { [rel]: { total: 2, ternary: 1, closure: 1 } },
+    hiddenBranchFiles: {},
+  };
+  const within = makeFixture(baseline, {
+    [rel]: '// @policy-table\nexport function f(a: boolean) { return a ? 1 : 0; }\nexport const g = (a: number) => a;',
+  });
+  const grown = makeFixture(baseline, {
+    [rel]: '// @policy-table\nexport function f(a: boolean) { if (a) return 1; return a ? 2 : 0; }\nexport const g = (a: number) => a;',
+  });
+  try {
+    const ok = runGate(within);
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.match(ok.stdout, /policy-expression-debt=1 files\/2 tokens/);
+    const bad = runGate(grown);
+    assert.equal(bad.status, 1);
+    assert.match(bad.stderr, /policy-expression packages\/shared\/src\/legacy-policy\.ts: 3 > allowed 2/);
+  } finally {
+    rmSync(within, { recursive: true, force: true });
+    rmSync(grown, { recursive: true, force: true });
+  }
+});
+
+test('rejects hidden __policyOnce and ternary IIFE scaffolds in marked policy files even when baselined', () => {
+  const rel = 'packages/shared/src/hidden-policy.ts';
+  const root = makeFixture(
+    {
+      schema: 5,
+      rustPolicyFiles: {},
+      policyExpressionFiles: {},
+      hiddenBranchFiles: { [rel]: { total: 99, hiddenId: 99, hiddenIife: 99, conditionalLoop: 99 } },
+    },
+    { [rel]: '// @policy-table\nexport function f(a: boolean) { for (let __policyOnce1 = a ? 1 : 0; __policyOnce1 > 0; __policyOnce1--) {} return a ? (() => 1)() : 0; }' },
+  );
+  try {
+    const res = runGate(root);
+    assert.equal(res.status, 1);
+    assert.match(res.stderr, /hidden-policy-table packages\/shared\/src\/hidden-policy\.ts:/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('rejects handwritten branches in marked Rust pure-circuit policy files', () => {
+  const rel = 'rust/crates/zterm-network/src/new_logic.rs';
+  const root = makeFixture(EMPTY_BASELINE, {
+    [rel]: '// @chip:circuit-pure\npub fn f(a: bool) -> u8 { if a { 1 } else { 2 } }',
+  });
+  try {
+    const res = runGate(root);
+    assert.equal(res.status, 1);
+    assert.match(res.stderr, /rust-policy rust\/crates\/zterm-network\/src\/new_logic\.rs:/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('refuses --update that expands policy-expression or hidden debt without --allow-debt-increase', () => {
+  const rel = 'packages/shared/src/new-policy.ts';
+  const root = makeFixture(EMPTY_BASELINE, {
+    [rel]: '// @policy-table\nexport function f(a: boolean) { if (a) return 1; return 0; }',
+  });
+  try {
+    const res = runGate(root, ['--update']);
+    assert.equal(res.status, 1);
+    assert.match(res.stderr, /refusing to expand debt baseline/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

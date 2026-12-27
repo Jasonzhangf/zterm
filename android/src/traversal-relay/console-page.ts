@@ -81,7 +81,9 @@ export function buildConsolePage(options: ConsolePageOptions): string {
         --text: #e5eefb;
         --muted: #93a6c5;
         --subtle: #6e83a6;
-        --accent: #4b81c7;
+        --accent: #7fa8cc;
+        --selection: #2c3034;
+        --selection-border: #3b434c;
         --accent-hover: #5e94da;
         --accent-soft: rgba(75, 129, 199, 0.16);
         --ok: #34d399;
@@ -124,9 +126,9 @@ export function buildConsolePage(options: ConsolePageOptions): string {
         max-width: 440px;
         background: var(--surface);
         border: 1px solid var(--border);
-        border-radius: 18px;
+        border-radius: 10px;
         padding: 32px 26px;
-        box-shadow: var(--shadow);
+
       }
       .brand-row { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
       .brand-dot {
@@ -142,7 +144,7 @@ export function buildConsolePage(options: ConsolePageOptions): string {
         color: #fff;
         letter-spacing: 0.5px;
       }
-      .auth-card h1 { margin: 0; font-size: 21px; font-weight: 700; }
+      .auth-card h1 { margin: 0; font-size: 21px; font-weight: 600; }
       .auth-subtitle { margin: 6px 0 22px; color: var(--muted); font-size: 13px; line-height: 1.6; }
       .auth-actions { display: flex; flex-direction: column; gap: 10px; }
       details.fallback-box {
@@ -173,11 +175,11 @@ export function buildConsolePage(options: ConsolePageOptions): string {
         background: var(--surface);
         border: 1px solid var(--border);
         border-radius: var(--radius);
-        box-shadow: var(--shadow);
+
         margin-bottom: 18px;
       }
       .topbar-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
-      .topbar-title { font-size: 17px; font-weight: 700; margin: 0; }
+      .topbar-title { font-size: 17px; font-weight: 600; margin: 0; }
       .topbar-sub { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
       .topbar-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
@@ -218,7 +220,7 @@ export function buildConsolePage(options: ConsolePageOptions): string {
         cursor: pointer;
         font-size: 13px;
       }
-      .subtab-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+      .subtab-btn.active { background: var(--selection); border-color: var(--selection-border); color: #eceef0; }
 
       /* Buttons */
       .btn {
@@ -229,8 +231,8 @@ export function buildConsolePage(options: ConsolePageOptions): string {
         padding: 9px 15px;
         border-radius: 10px;
         border: 1px solid transparent;
-        background: var(--accent);
-        color: #fff;
+        background: #eceef0;
+        color: #0d0f11;
         font-weight: 600;
         font-size: 13px;
         cursor: pointer;
@@ -272,7 +274,7 @@ export function buildConsolePage(options: ConsolePageOptions): string {
         flex-wrap: wrap;
         margin-bottom: 14px;
       }
-      .card-title { margin: 0; font-size: 15px; font-weight: 700; }
+      .card-title { margin: 0; font-size: 15px; font-weight: 600; }
       .muted { color: var(--muted); font-size: 12px; }
 
       /* Inputs */
@@ -288,7 +290,7 @@ export function buildConsolePage(options: ConsolePageOptions): string {
       }
       .input:focus, .select:focus, .textarea:focus {
         border-color: var(--accent);
-        box-shadow: 0 0 0 2px rgba(75, 129, 199, 0.24);
+        outline: 2px solid var(--accent); outline-offset: 1px;
       }
       .textarea { resize: vertical; min-height: 74px; }
       .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -350,7 +352,7 @@ export function buildConsolePage(options: ConsolePageOptions): string {
         background: #17233b;
         border: 1px solid var(--border-strong);
         color: var(--text);
-        box-shadow: var(--shadow);
+
         font-size: 13px;
       }
       .toast.error { border-color: rgba(248, 113, 113, 0.55); background: #2d1820; color: #fecaca; }
@@ -454,9 +456,9 @@ export function buildConsolePage(options: ConsolePageOptions): string {
         overflow-y: auto;
         background: var(--surface);
         border: 1px solid var(--border-strong);
-        border-radius: 16px;
+        border-radius: 8px;
         padding: 22px;
-        box-shadow: var(--shadow);
+
       }
       .modal h3 { margin: 0 0 10px; font-size: 17px; }
       .modal-body { display: flex; flex-direction: column; gap: 12px; margin-bottom: 18px; }

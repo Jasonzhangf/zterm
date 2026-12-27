@@ -3,6 +3,12 @@ import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 import throughputContract from '../../contracts/file-transfer-throughput.json';
 import {
+  MULTIPATH_CHUNK_SIZE_BYTES,
+  MULTIPATH_MAX_IN_FLIGHT_CHUNKS,
+  MULTIPATH_TRANSFER_PROTOCOL_VERSION,
+  MULTIPATH_REQUIRED_CAPABILITIES,
+} from '@zterm/shared';
+import {
   FILE_TRANSFER_NATIVE_WRITE_BATCH_CHUNKS,
   FILE_TRANSFER_UPLOAD_WINDOW_CHUNKS,
 } from './file-transfer-throughput-runtime';
@@ -36,6 +42,13 @@ describe('file-transfer throughput contract', () => {
     expect(FILE_TRANSFER_NATIVE_WRITE_BATCH_CHUNKS).toBe(
       throughputContract.native_write_batch_chunks,
     );
+    expect(MULTIPATH_CHUNK_SIZE_BYTES).toBe(16 * 1024);
+    expect(MULTIPATH_MAX_IN_FLIGHT_CHUNKS).toBe(throughputContract.upload_window_chunks);
+    expect(MULTIPATH_TRANSFER_PROTOCOL_VERSION).toBe(2);
+    expect([...MULTIPATH_REQUIRED_CAPABILITIES]).toEqual([
+      'chunked-resumable',
+      'finalize-idempotent',
+    ]);
     expect(buildGradle).toContain(
       "file('../../../contracts/file-transfer-throughput.json')",
     );

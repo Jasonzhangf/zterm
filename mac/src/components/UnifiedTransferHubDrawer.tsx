@@ -590,7 +590,7 @@ return (!open) ? (null) : ((
                   fontSize: 12,
                   padding: '5px 6px',
                   whiteSpace: 'nowrap',
-                  ...(isActive ? { background: '#2563eb', color: '#ffffff', borderColor: '#2563eb', fontWeight: 600 } : {}),
+                  ...(isActive ? { background: 'var(--shell-panelActive)', color: 'var(--shell-panelActiveText)', borderColor: 'var(--shell-panelMuted)', fontWeight: 600 } : {}),
                 }}
                 onClick={() => setActiveTab(tab.id)}
               >
@@ -673,11 +673,11 @@ return (!open) ? (null) : ((
                 if (droppedEntries.length > 0) setPendingUploadEntries(droppedEntries);
               }}
               style={{
-                border: `1px dashed ${dragOver ? '#2563eb' : 'color-mix(in srgb, var(--shell-panelMuted) 42%, transparent)'}`,
+                border: `1px dashed ${dragOver ? 'var(--shell-panelMuted)' : 'color-mix(in srgb, var(--shell-panelMuted) 42%, transparent)'}`,
                 borderRadius: 8,
                 padding: '12px',
                 textAlign: 'center',
-                background: dragOver ? 'color-mix(in srgb, #2563eb 12%, transparent)' : 'color-mix(in srgb, var(--shell-panelBg) 60%, transparent)',
+                background: dragOver ? 'var(--shell-panelActive)' : 'color-mix(in srgb, var(--shell-panelBg) 60%, transparent)',
               }}
             >
               <input

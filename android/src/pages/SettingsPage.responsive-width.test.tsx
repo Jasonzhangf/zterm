@@ -166,10 +166,11 @@ describe('SettingsPage responsive width', () => {
     expect(cards.style.gridTemplateColumns).toContain('100%');
     const width = screen.getByRole('button', { name: '保持远端宽度' });
     expect(width.parentElement!.style.flexWrap).toBe('wrap');
-    for (const name of ['立体', '全黑底']) {
-      fireEvent.click(screen.getByRole('button', { name: new RegExp(name) }));
+    for (const name of ['全白底', '全黑底']) {
+      expect(screen.getByRole('button', { name: new RegExp(name) })).toBeTruthy();
     }
-    expect(screen.getByRole('button', { name: '立体', pressed: true })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /全黑底/ }));
     expect(screen.getByRole('button', { name: /全黑底/, pressed: true })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /全白底/, pressed: false })).toBeTruthy();
   });
 });

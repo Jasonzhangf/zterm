@@ -101,4 +101,16 @@ final class AndroidRouteHostFacts {
         }
         return facts;
     }
+
+    static String enumName(Object value) {
+        if (value == null) return null;
+        return value.toString();
+    }
+
+    static AndroidRouteProfileStore.RouteProfile readFingerprintProfile(
+        AndroidRouteProfileStore store, String targetKey, String networkFingerprint
+    ) {
+        if (store == null) return null;
+        return store.readProfile(targetKey, networkFingerprint);
+    }
 }

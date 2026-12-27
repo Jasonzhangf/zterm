@@ -2,26 +2,15 @@ import {
   extractNormalizedEndpointHost,
   isPrivateLanIpv4Host as isSharedPrivateLanIpv4Host,
   isTailscaleEndpointHost,
+  resolveDefaultBrowserStorage,
+  type StorageLike,
 } from '@zterm/shared';
 import type { RelayEndpointCandidate } from '@zterm/shared/relay-directory';
 import type { Host } from '@zterm/shared/types';
-
-export interface DirectIpStorageLike {
-  getItem: (key: string) => string | null;
-  setItem: (key: string, value: string) => void;
-  removeItem: (key: string) => void;
-}
+export type DirectIpStorageLike = StorageLike;
 
 function getDefaultDirectIpStorage(): DirectIpStorageLike | null {
-  const candidate = typeof window !== 'undefined'
-    ? (window.localStorage as Partial<DirectIpStorageLike> | undefined)
-    : undefined;
-  return candidate
-    && typeof candidate.getItem === 'function'
-    && typeof candidate.setItem === 'function'
-    && typeof candidate.removeItem === 'function'
-    ? (candidate as DirectIpStorageLike)
-    : null;
+  return resolveDefaultBrowserStorage('local');
 }
 
 export const LAST_KNOWN_DIRECT_IP_STORAGE_KEY = 'zterm:lastKnownDirectIps:v1';

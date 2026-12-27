@@ -44,7 +44,7 @@ import {
   isRecord,
   normalizeKey,
   requireValue,
-} from './casdoor-auth-policy';
+} from './casdoor-auth-helpers';
 import {
   SyncedLayoutConflictError,
   SyncedLayoutNotFoundError,
@@ -65,10 +65,17 @@ import {
   RELAY_OFFLINE_DEVICE_CLEANUP_TABLE,
 } from './relay-store-chips';
 import {
-  computeQuotaStatus,
   decideDeviceMergePlan,
   decideDeviceMutationAdmission,
   decideDeviceQuotaAdmission,
+  type DeviceQuotaStatus,
+  type RelayUserRole,
+  type SqliteDeviceMergeAction,
+  type SqliteDeviceMutationAction,
+  type SqliteDeviceQuotaAction,
+} from './sqlite-store-policy';
+import {
+  computeQuotaStatus,
   hasNonEmptyJsonArray,
   latestTimestamp,
   normalizeMaxDevices,
@@ -78,12 +85,7 @@ import {
   normalizeUpdatedAtMs,
   parseJsonArray,
   safeParseJson,
-  type DeviceQuotaStatus,
-  type RelayUserRole,
-  type SqliteDeviceMergeAction,
-  type SqliteDeviceMutationAction,
-  type SqliteDeviceQuotaAction,
-} from './sqlite-store-policy';
+} from './sqlite-store-helpers';
 import {
   DeviceCleanupRejectedError,
   MachineIdentityError,
@@ -99,7 +101,7 @@ import {
 interface SqliteStatementSync {
   run(...params: unknown[]): { changes: number | bigint; lastInsertRowid: number | bigint };
   get(...params: unknown[]): unknown;
-  all(...params: unknown[]): unknown[];
+  all<T = unknown>(...params: unknown[]): T[];
 }
 
 interface SqliteDatabaseSync {
@@ -946,7 +948,7 @@ export class RelaySqliteStore {
         GROUP BY u.user_id
         ORDER BY u.role ASC, u.username ASC
       `)
-      .all() as unknown as RawAdminUserRow[];
+      .all<RawAdminUserRow>();
 
     return rows.map((row) => {
       const role = normalizeRole(row.role);
@@ -990,7 +992,7 @@ export class RelaySqliteStore {
         ${whereClause}
         ORDER BY d.updated_at DESC, d.device_id ASC
       `)
-      .all(...params) as unknown as RawAdminDeviceRow[];
+      .all<RawAdminDeviceRow>(...params);
 
     return rows.map((row) => ({
       ...mapDeviceSnapshot(row),
@@ -1013,7 +1015,7 @@ export class RelaySqliteStore {
   public listDeviceAliases(userId: string): RelayDeviceAliasRecord[] {
     const rows = this.db
       .prepare('SELECT * FROM device_aliases WHERE user_id = ? ORDER BY created_at DESC, alias_device_id ASC')
-      .all(userId) as unknown as RawAliasRow[];
+      .all<RawAliasRow>(userId);
     return rows.map(mapAliasRow);
   }
 
@@ -1259,7 +1261,7 @@ export class RelaySqliteStore {
       );
       const aliases = this.db
         .prepare('SELECT alias_device_id FROM device_aliases WHERE user_id = ? AND target_device_id = ?')
-        .all(options.userId, canonicalId) as unknown as Array<{ alias_device_id: string }>;
+        .all<{ alias_device_id: string }>(options.userId, canonicalId);
       const removedIds = new Set<string>([canonicalId, ...aliases.map((row) => row.alias_device_id)]);
       this.db.prepare('DELETE FROM devices WHERE user_id = ? AND device_id = ?').run(options.userId, canonicalId);
       this.db
@@ -1483,7 +1485,7 @@ export class RelaySqliteStore {
     const placeholders = requestedDeviceIds.map(() => '?').join(', ');
     const rows = this.db
       .prepare(`SELECT * FROM devices WHERE device_id IN (${placeholders})`)
-      .all(...requestedDeviceIds) as unknown as RawDeviceRow[];
+      .all<RawDeviceRow>(...requestedDeviceIds);
 
     const ownedRowsByDeviceId = new Map<string, Array<{ daemonConnected: boolean; daemonHostId: string; clientConnected: boolean }>>();
     const foreignDeviceIds = new Set<string>();
@@ -1541,7 +1543,7 @@ export class RelaySqliteStore {
     this.requireUserRow(userId);
     const rows = this.db
       .prepare('SELECT * FROM devices WHERE user_id = ? ORDER BY updated_at DESC, device_id ASC')
-      .all(userId) as unknown as RawDeviceRow[];
+      .all<RawDeviceRow>(userId);
     return rows.map(mapDeviceSnapshot);
   }
 
@@ -1549,7 +1551,7 @@ export class RelaySqliteStore {
     const user = this.requireUserRow(userId);
     const rows = this.db
       .prepare('SELECT * FROM devices WHERE user_id = ? ORDER BY updated_at DESC, device_id ASC')
-      .all(user.user_id) as unknown as RawDeviceRow[];
+      .all<RawDeviceRow>(user.user_id);
     return {
       schemaVersion: 1,
       user: { id: user.user_id, username: user.username },
@@ -1730,7 +1732,7 @@ export class RelaySqliteStore {
     this.requireUserRow(userId);
     const rows = this.db
       .prepare('SELECT * FROM machines WHERE owner_account_id = ? ORDER BY updated_at DESC, machine_id ASC')
-      .all(userId) as unknown as RawMachineRow[];
+      .all<RawMachineRow>(userId);
     return rows.map((row) => toMachineSnapshot(mapMachineRecord(row)));
   }
 
@@ -1767,7 +1769,7 @@ export class RelaySqliteStore {
       .get(...filterParams) as { cnt: number };
     const rows = this.db
       .prepare(`SELECT * FROM audit_logs ${whereClause} ORDER BY id DESC LIMIT ? OFFSET ?`)
-      .all(...filterParams, limit, offset) as unknown as RawAuditRow[];
+      .all<RawAuditRow>(...filterParams, limit, offset);
     return {
       entries: rows.map(mapAuditRow),
       total: Number(totalRow.cnt ?? 0),
@@ -1814,7 +1816,7 @@ export class RelaySqliteStore {
   public listSyncedLayouts(userId: string): SyncedWindowGroup[] {
     const rows = this.db
       .prepare('SELECT payload_json FROM synced_layouts WHERE user_id = ?')
-      .all(userId) as unknown as Array<{ payload_json: string }>;
+      .all<{ payload_json: string }>(userId);
     return rows
       .map((row) => parseSyncedWindowGroup(JSON.parse(row.payload_json), 'synced_layouts.payload_json'))
       .sort((left, right) => right.updatedAt - left.updatedAt || left.name.localeCompare(right.name));

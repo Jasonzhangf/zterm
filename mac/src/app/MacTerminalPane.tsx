@@ -2449,7 +2449,7 @@ if ((nextTitle !== activeTab.title)) onAutoTitleTab(pane.id, activeTab.id, nextT
                   padding: '5px 10px',
                   fontSize: 11,
                   background: webLoadState === 'loading'
-                    ? 'color-mix(in srgb, #2563eb 14%, var(--shell-panelSurface))'
+                    ? 'var(--shell-panelActive)'
                     : 'color-mix(in srgb, #f59e0b 16%, var(--shell-panelSurface))',
                   color: 'var(--shell-panelText)',
                   borderBottom: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)',

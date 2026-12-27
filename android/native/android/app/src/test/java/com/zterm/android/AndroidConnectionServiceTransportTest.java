@@ -4574,10 +4574,10 @@ public final class AndroidConnectionServiceTransportTest {
     }
 
     @Test
-    public void defaultNetworkLostSoftProbesDirectLanAndTailscaleButRetiresRelay() throws Exception {
+    public void defaultNetworkLostSoftProbesDirectPathsButRetiresTailscaleAndRelay() throws Exception {
         AndroidConnectionService.resetForTests();
         try {
-            for (String directPath : new String[]{"lan", "tailscale"}) {
+            for (String directPath : new String[]{"lan", "ipv4", "ipv6"}) {
                 AndroidConnectionService svc = new AndroidConnectionService();
                 setField(svc, "workerHandler", new Handler(Looper.getMainLooper()));
                 List<String> sent = new ArrayList<>();
@@ -4607,27 +4607,29 @@ public final class AndroidConnectionServiceTransportTest {
                 assertEquals(AndroidConnectionServiceSnapshot.State.HEALTHY, sm.readSnapshot().state);
             }
 
-            AndroidConnectionService relaySvc = new AndroidConnectionService();
-            setField(relaySvc, "workerHandler", new Handler(Looper.getMainLooper()));
-            setField(relaySvc, "httpClient", newWebSocketFactory(request -> fakeSocket(new ArrayList<>(), true)));
-            List<String> relaySent = new ArrayList<>();
-            Object relayRuntime = newRuntime(relaySvc);
-            AndroidConnectionStateMachine relaySm = readyStateMachine();
-            setField(relayRuntime, "stateMachine", relaySm);
-            setField(relayRuntime, "generation", "gen-1");
-            setField(relayRuntime, "transportNetworkGeneration", 0L);
-            setField(relayRuntime, "networkEpoch", 0L);
-            setField(relayRuntime, "socket", fakeSocket(relaySent, true));
-            setField(relayRuntime, "committedCandidate",
-                newCommittedDiagnostic(relayRuntime, "rtc-relay", "wss://relay.example/ws"));
+            for (String nonDirectPath : new String[]{"tailscale", "rtc-relay"}) {
+                AndroidConnectionService relaySvc = new AndroidConnectionService();
+                setField(relaySvc, "workerHandler", new Handler(Looper.getMainLooper()));
+                setField(relaySvc, "httpClient", newWebSocketFactory(request -> fakeSocket(new ArrayList<>(), true)));
+                List<String> relaySent = new ArrayList<>();
+                Object relayRuntime = newRuntime(relaySvc);
+                AndroidConnectionStateMachine relaySm = readyStateMachine();
+                setField(relayRuntime, "stateMachine", relaySm);
+                setField(relayRuntime, "generation", "gen-1");
+                setField(relayRuntime, "transportNetworkGeneration", 0L);
+                setField(relayRuntime, "networkEpoch", 0L);
+                setField(relayRuntime, "socket", fakeSocket(relaySent, true));
+                setField(relayRuntime, "committedCandidate",
+                    newCommittedDiagnostic(relayRuntime, nonDirectPath, "wss://relay.example/ws"));
 
-            Method handleTopology = relayRuntime.getClass().getDeclaredMethod(
-                "handleNetworkTopologyChange", String.class);
-            handleTopology.setAccessible(true);
-            assertEquals("rtc-relay should retire immediately on default-network-lost",
-                Boolean.FALSE, handleTopology.invoke(relayRuntime, "default-network-lost"));
-            assertTrue(relaySent.isEmpty());
-            assertFalse("gen-1".equals(field(relayRuntime, "generation")));
+                Method handleTopology = relayRuntime.getClass().getDeclaredMethod(
+                    "handleNetworkTopologyChange", String.class);
+                handleTopology.setAccessible(true);
+                assertEquals(nonDirectPath + " should retire immediately on default-network-lost",
+                    Boolean.FALSE, handleTopology.invoke(relayRuntime, "default-network-lost"));
+                assertTrue(relaySent.isEmpty());
+                assertFalse("gen-1".equals(field(relayRuntime, "generation")));
+            }
         } finally {
             AndroidConnectionService.resetForTests();
         }

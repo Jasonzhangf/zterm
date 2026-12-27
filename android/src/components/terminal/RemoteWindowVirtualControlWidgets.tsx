@@ -420,8 +420,8 @@ return undefined;
               height: 20,
               borderRadius: 6,
               border: '1px solid color-mix(in srgb, currentColor 35%, transparent)',
-              background: dragLockActive ? 'var(--zterm-settings-accent, #60a5fa)' : 'var(--zterm-panel-bg, #151c28)',
-              color: dragLockActive ? 'var(--zterm-settings-accent-text, #0f172a)' : 'inherit',
+              background: dragLockActive ? 'var(--zterm-panel-active)' : 'var(--zterm-panel-bg, #151c28)',
+              color: dragLockActive ? 'var(--zterm-panel-active-text)' : 'inherit',
               fontSize: 11,
               lineHeight: 1,
               cursor: 'pointer',
@@ -572,7 +572,7 @@ return undefined;
               event.stopPropagation();
                             if ((!dragging && !isTapSuppressed(widget.id))) onToggleEditor();
             }}
-            style={editing ? { ...miniPillStyle, background: 'var(--zterm-settings-accent, #60a5fa)', color: 'var(--zterm-settings-accent-text, #0f172a)', border: 'none' } : miniPillStyle}
+            style={editing ? { ...miniPillStyle, background: 'var(--zterm-panel-active)', color: 'var(--zterm-panel-active-text)', border: '1px solid var(--zterm-panel-border)' } : miniPillStyle}
             title={editing ? '关闭编辑' : '开启编辑'}
           >
             ✥
@@ -700,7 +700,7 @@ return undefined;
                 height: 34,
                 borderRadius: 999,
                 border: 'none',
-                background: pressed ? 'color-mix(in srgb, var(--zterm-settings-accent, #60a5fa) 32%, transparent)' : 'transparent',
+                background: pressed ? 'var(--zterm-panel-active)' : 'transparent',
                 color: 'inherit',
                 fontSize: 16,
                 fontWeight: 600,
@@ -837,8 +837,8 @@ return undefined;
         ...shellGlass,
         ...(active || isPressed
           ? {
-              background: 'var(--zterm-settings-accent, #60a5fa)',
-              color: 'var(--zterm-settings-accent-text, #0f172a)',
+              background: 'var(--zterm-panel-active)',
+              color: 'var(--zterm-panel-active-text)',
             }
           : {}),
         fontSize: 12,

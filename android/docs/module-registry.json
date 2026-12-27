@@ -92,7 +92,8 @@
         "src/lib/harmony-continuation-policy.test.ts",
         "src/lib/harmony-device-profile.ts",
         "src/plugins/",
-        "src/lib/image-viewer-touch-table.tables.generated.ts"
+        "src/lib/image-viewer-touch-table.tables.generated.ts",
+        "src/lib/harmony-continuation-math.ts"
       ]
     },
     {
@@ -3069,7 +3070,8 @@
         "src/components/settings/AndroidHostSettingsSection.tsx",
         "src/components/settings/AndroidHostSettingsSection.test.tsx",
         "src/components/settings/android-host-settings-policy.ts",
-        "src/components/settings/android-host-settings-policy.test.ts"
+        "src/components/settings/android-host-settings-policy.test.ts",
+        "src/components/settings/android-host-settings-runtime.ts"
       ]
     }
   ]

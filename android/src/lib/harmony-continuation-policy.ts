@@ -1,4 +1,8 @@
 // @policy-table
+import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
+import { normalizeHarmonyDeviceType, positiveRounded } from './harmony-continuation-math';
+
+export { normalizeHarmonyDeviceType } from './harmony-continuation-math';
 
 export type HarmonyDeviceFormFactor = 'phone' | 'foldable-wide' | 'tablet' | 'desktop';
 
@@ -45,24 +49,23 @@ export const HARMONY_FORM_FACTOR_CLASSIFICATION_RULES: readonly HarmonyFormFacto
   { match: 'default', formFactor: 'phone' },
 ]);
 
-const KNOWN_DEVICE_TYPES: Readonly<Record<string, string>> = Object.freeze({
-  phone: 'phone',
-  tablet: 'tablet',
-  '2in1': '2in1',
-  car: 'car',
-  tv: 'tv',
-  wearable: 'wearable',
-  default: 'default',
-});
-
-export function normalizeHarmonyDeviceType(raw: unknown): string {
-  const key = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
-  return KNOWN_DEVICE_TYPES[key] ?? 'default';
+export interface HarmonyFormFactorMatchRule {
+  readonly desktopDevice?: boolean;
+  readonly desktopWidth?: boolean;
+  readonly tabletDevice?: boolean;
+  readonly tabletWidth?: boolean;
+  readonly foldableWideWidth?: boolean;
+  readonly match: HarmonyFormFactorRule['match'];
 }
 
-function positiveRounded(raw: number, fallback: number): number {
-  return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : fallback;
-}
+export const HARMONY_FORM_FACTOR_MATCH_RULES: readonly HarmonyFormFactorMatchRule[] = Object.freeze([
+  { desktopDevice: true, match: 'desktop-device' },
+  { desktopWidth: true, match: 'desktop-width' },
+  { tabletDevice: true, match: 'tablet-device' },
+  { tabletWidth: true, match: 'tablet-width' },
+  { foldableWideWidth: true, match: 'foldable-wide-width' },
+  { match: 'default' },
+]);
 
 export function classifyViewportFormFactor(
   widthVp: number,
@@ -73,16 +76,15 @@ export function classifyViewportFormFactor(
   const normalizedDevice = normalizeHarmonyDeviceType(deviceType);
   const w = positiveRounded(widthVp, 0);
   const h = positiveRounded(heightVp, 0);
-  const predicates: Record<HarmonyFormFactorRule['match'], boolean> = {
-    'desktop-device': normalizedDevice === '2in1' || normalizedDevice === 'tv',
-    'desktop-width': w >= 1024,
-    'tablet-device': normalizedDevice === 'tablet',
-    'tablet-width': w >= 768,
-    'foldable-wide-width': w >= 560 && h >= 420,
+  const match = decideWorkspaceOrdered(HARMONY_FORM_FACTOR_MATCH_RULES, {
+    desktopDevice: normalizedDevice === '2in1' || normalizedDevice === 'tv',
+    desktopWidth: w >= 1024,
+    tabletDevice: normalizedDevice === 'tablet',
+    tabletWidth: w >= 768,
+    foldableWideWidth: w >= 560 && h >= 420,
     default: true,
-  };
-  const matched = rules.find((rule) => predicates[rule.match]);
-  return matched ? matched.formFactor : 'phone';
+  }).match;
+  return decideWorkspaceOrdered(rules, { match }).formFactor;
 }
 
 export function isWideFormFactor(formFactor: HarmonyDeviceFormFactor): boolean {
@@ -153,19 +155,16 @@ export function decideHarmonyContinuationAdaptation(
   facts: HarmonyContinuationAdaptationFacts,
   rules: readonly HarmonyContinuationAdaptationRule[] = HARMONY_CONTINUATION_ADAPTATION_RULES,
 ): HarmonyContinuationAdaptationDecision {
-  const singlePane = facts.paneCount === 1;
-  const multiPane = facts.paneCount >= 2;
-  const multiTabActivePane = facts.activePaneTabCount >= 2;
-  const matched = rules.find((rule) => (
-    (rule.targetWide === undefined || rule.targetWide === facts.targetWide)
-    && (rule.targetCanSplitSinglePane === undefined || rule.targetCanSplitSinglePane === facts.targetCanSplitSinglePane)
-    && (rule.singlePane === undefined || rule.singlePane === singlePane)
-    && (rule.multiPane === undefined || rule.multiPane === multiPane)
-    && (rule.multiTabActivePane === undefined || rule.multiTabActivePane === multiTabActivePane)
-    && (rule.savedQuadLayout === undefined || rule.savedQuadLayout === facts.savedQuadLayout)
-  ));
+  const matched = decideWorkspaceOrdered(rules, {
+    targetWide: facts.targetWide,
+    targetCanSplitSinglePane: facts.targetCanSplitSinglePane,
+    singlePane: facts.paneCount === 1,
+    multiPane: facts.paneCount >= 2,
+    multiTabActivePane: facts.activePaneTabCount >= 2,
+    savedQuadLayout: facts.savedQuadLayout,
+  });
   return {
-    action: matched ? matched.action : 'preserve',
+    action: matched.action,
     recomputeVirtualDisplays: facts.hasVirtualDisplayTarget || facts.sourceFormFactor !== facts.targetFormFactor,
   };
 }
@@ -188,8 +187,7 @@ export function decideHarmonyContinuationRouteAction(
   route: HarmonyContinuationRouteKind,
   rules: readonly HarmonyContinuationRouteRule[] = HARMONY_CONTINUATION_ROUTE_TABLE,
 ): ContinuationRouteAction {
-  const matched = rules.find((rule) => rule.route === undefined || rule.route === route);
-  return matched ? matched.action : 'open-connections';
+  return decideWorkspaceOrdered(rules, { route }).action;
 }
 
 export interface VirtualDisplayTierRule {
@@ -204,26 +202,14 @@ export const ADAPTIVE_VIRTUAL_DISPLAY_TIER_RULES: readonly VirtualDisplayTierRul
   { maxLongEdgePx: 1280 },
 ]);
 
-function resolveByFormFactor<TRule extends { readonly formFactor?: HarmonyDeviceFormFactor }, TValue>(
-  widthVp: number,
-  heightVp: number,
-  deviceType: string | undefined,
-  rules: readonly TRule[],
-  select: (rule: TRule) => TValue,
-  fallback: TValue,
-): TValue {
-  const formFactor = classifyViewportFormFactor(widthVp, heightVp, deviceType);
-  const matched = rules.find((rule) => rule.formFactor === undefined || rule.formFactor === formFactor);
-  return matched ? select(matched) : fallback;
-}
-
 export function resolveVirtualDisplayMaxLongEdge(
   widthVp: number,
   heightVp: number,
   deviceType?: string,
   rules: readonly VirtualDisplayTierRule[] = ADAPTIVE_VIRTUAL_DISPLAY_TIER_RULES,
 ): number {
-  return resolveByFormFactor(widthVp, heightVp, deviceType, rules, (rule) => rule.maxLongEdgePx, 1280);
+  const formFactor = classifyViewportFormFactor(widthVp, heightVp, deviceType);
+  return decideWorkspaceOrdered(rules, { formFactor }).maxLongEdgePx ?? 1280;
 }
 
 export interface ConnectionsContainerWidthRule {
@@ -244,5 +230,6 @@ export function resolveConnectionsContainerMaxWidthPx(
   deviceType?: string,
   rules: readonly ConnectionsContainerWidthRule[] = CONNECTIONS_CONTAINER_WIDTH_RULES,
 ): number {
-  return resolveByFormFactor(widthVp, heightVp, deviceType, rules, (rule) => rule.maxWidthPx, 760);
+  const formFactor = classifyViewportFormFactor(widthVp, heightVp, deviceType);
+  return decideWorkspaceOrdered(rules, { formFactor }).maxWidthPx ?? 760;
 }

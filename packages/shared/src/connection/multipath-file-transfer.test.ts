@@ -4,11 +4,14 @@ import {
   MULTIPATH_CHUNK_SIZE_TABLE,
   MULTIPATH_CONCURRENCY_TABLE,
   MULTIPATH_PATH_RANK_TABLE,
+  MULTIPATH_CHUNK_SIZE_BYTES,
+  MULTIPATH_MAX_IN_FLIGHT_CHUNKS,
   rankMultiPathCandidates,
   runMultiPathResumableDownload,
   runMultiPathResumableUpload,
   selectMultiPathChunkSize,
   selectMultiPathConcurrency,
+  TransferProtocolUnsupportedError,
   type MultiPathEndpoint,
 } from './multipath-file-transfer';
 
@@ -27,12 +30,17 @@ describe('multipath-file-transfer', () => {
       { id: 'v4-1', baseUrl: 'http://1.2.3.4:3333', kind: 'ipv4', rttMs: 40 },
     ];
     const ranked = rankMultiPathCandidates(paths, MULTIPATH_PATH_RANK_TABLE);
-    expect(ranked.map((p) => p.id)).toEqual(['lan-fast', 'lan-slow', 'ts-1', 'v4-1', 'rtc-1', 'relay-1']);
-    expect(selectMultiPathChunkSize([ranked[0]], MULTIPATH_CHUNK_SIZE_TABLE)).toBe(4 * 1024 * 1024);
-    expect(selectMultiPathChunkSize([ranked[5]], MULTIPATH_CHUNK_SIZE_TABLE)).toBe(256 * 1024);
+    expect(ranked.map((p) => p.id)).toEqual(['lan-fast', 'lan-slow', 'v4-1', 'rtc-1', 'ts-1', 'relay-1']);
+    expect(MULTIPATH_CHUNK_SIZE_BYTES).toBe(16 * 1024);
+    expect(MULTIPATH_MAX_IN_FLIGHT_CHUNKS).toBe(16);
+    for (const endpoint of ranked) {
+      expect(selectMultiPathChunkSize([endpoint], MULTIPATH_CHUNK_SIZE_TABLE)).toBe(16 * 1024);
+    }
     expect(selectMultiPathConcurrency(ranked[0], MULTIPATH_CONCURRENCY_TABLE)).toBe(6);
     expect(selectMultiPathConcurrency(ranked[1], MULTIPATH_CONCURRENCY_TABLE)).toBe(4);
-    expect(selectMultiPathConcurrency(ranked[3], MULTIPATH_CONCURRENCY_TABLE)).toBe(3);
+    expect(selectMultiPathConcurrency(ranked[2], MULTIPATH_CONCURRENCY_TABLE)).toBe(3);
+    expect(selectMultiPathConcurrency(ranked[3], MULTIPATH_CONCURRENCY_TABLE)).toBe(2);
+    expect(selectMultiPathConcurrency(ranked[4], MULTIPATH_CONCURRENCY_TABLE)).toBe(6);
     expect(selectMultiPathConcurrency(ranked[5], MULTIPATH_CONCURRENCY_TABLE)).toBe(2);
   });
 
@@ -58,6 +66,8 @@ describe('multipath-file-transfer', () => {
             completedChunks: Array.from(completed).sort((a, b) => a - b),
             missingChunks: Array.from({ length: totalChunks }, (_, i) => i).filter((i) => !completed.has(i)),
             receivedBytes: 0,
+            protocolVersion: 2,
+            capabilities: ['chunked-resumable', 'finalize-idempotent'],
           }),
           { status: 200 },
         );
@@ -69,7 +79,8 @@ describe('multipath-file-transfer', () => {
           pathAFailures += 1;
           throw new Error('path-a link dropped');
         }
-        const bytes = init?.body as Uint8Array;
+        const rawBody = init?.body;
+        const bytes = rawBody instanceof ArrayBuffer ? new Uint8Array(rawBody) : new Uint8Array(rawBody as ArrayBufferLike);
         stored.set(bytes, idx * chunkSize);
         completed.add(idx);
         pathCounts.set(host, (pathCounts.get(host) ?? 0) + 1);
@@ -134,6 +145,8 @@ describe('multipath-file-transfer', () => {
             completedChunks: [0, 2, 4],
             missingChunks: [1, 3],
             receivedBytes: 3 * chunkSize,
+            protocolVersion: 2,
+            capabilities: ['chunked-resumable', 'finalize-idempotent'],
           }),
           { status: 200 },
         );
@@ -235,6 +248,52 @@ describe('multipath-file-transfer', () => {
     expect(result.totalChunks).toBe(8);
     expect(sinkOffsets.length).toBe(8);
     expect(assembled).toEqual(payload);
+  });
+
+  it('fails closed when the init endpoint speaks an unsupported chunked protocol', async () => {
+    let initCalls = 0;
+    const fakeFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/v1/transfer/init') {
+        initCalls += 1;
+        return new Response(JSON.stringify({ ok: false }), { status: 404 });
+      }
+      return new Response('not found', { status: 404 });
+    });
+    await expect(runMultiPathResumableUpload({
+      paths: [
+        { id: 'lan-a', baseUrl: 'http://lan-a:3333', kind: 'lan' },
+        { id: 'lan-b', baseUrl: 'http://lan-b:3333', kind: 'lan' },
+      ],
+      transferId: 'xfer-proto',
+      fileName: 'proto.bin',
+      totalBytes: 4,
+      readChunk: (offset, length) => makePayload(length),
+      fetch: fakeFetch as unknown as typeof fetch,
+    })).rejects.toBeInstanceOf(TransferProtocolUnsupportedError);
+    expect(initCalls).toBe(1);
+  });
+
+  it('fails closed when init response omits required capabilities', async () => {
+    const fakeFetch = vi.fn(async () => new Response(JSON.stringify({
+      ok: true,
+      transferId: 'xfer-caps',
+      chunkSize: 16 * 1024,
+      totalChunks: 1,
+      completedChunks: [],
+      missingChunks: [0],
+      receivedBytes: 0,
+      protocolVersion: 2,
+      capabilities: ['chunked-resumable'],
+    }), { status: 200 }));
+    await expect(runMultiPathResumableUpload({
+      paths: [{ id: 'lan-a', baseUrl: 'http://lan-a:3333', kind: 'lan' }],
+      transferId: 'xfer-caps',
+      fileName: 'caps.bin',
+      totalBytes: 4,
+      readChunk: (offset, length) => makePayload(length),
+      fetch: fakeFetch as unknown as typeof fetch,
+    })).rejects.toBeInstanceOf(TransferProtocolUnsupportedError);
   });
 
   it('MissingChunkQueue keeps work-stealing invariant idempotent', () => {
