@@ -1660,6 +1660,18 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         return ByteBuffer.allocateDirect(rounded);
     }
 
+    /**
+     * Return a zero-copy view whose capacity equals the encoded payload length.
+     * libwebrtc JNI (JavaToNativeEncodedImage) uses GetDirectBufferCapacity(),
+     * not limit(), so handing it the pooled parent buffer would send stale bytes.
+     */
+    static ByteBuffer sliceExactPayload(ByteBuffer parent, int length) {
+        ByteBuffer dup = parent.duplicate();
+        dup.position(0);
+        dup.limit(Math.min(length, dup.capacity()));
+        return dup.slice();
+    }
+
     static void releaseDirectBuffer(ByteBuffer buf) {
         if (buf == null || !buf.isDirect() || buf.capacity() > DIRECT_BUFFER_MAX_POOLED_BYTES) {
             return;
@@ -2921,10 +2933,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             if (directBuf == null || length <= 0) {
                 return null;
             }
-            ByteBuffer dup = directBuf.duplicate();
-            dup.position(0);
-            dup.limit(Math.min(length, dup.capacity()));
-            return dup;
+            return sliceExactPayload(directBuf, length);
         }
 
         int getLength() {
@@ -3053,8 +3062,9 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             ByteBuffer direct = acquireDirectBuffer(cached.annexB.length);
             direct.put(cached.annexB);
             direct.flip();
+            ByteBuffer exactView = sliceExactPayload(direct, cached.annexB.length);
             EncodedImage encoded = EncodedImage.builder()
-                .setBuffer(direct, () -> releaseDirectBuffer(direct))
+                .setBuffer(exactView, () -> releaseDirectBuffer(direct))
                 .setEncodedWidth(cached.width)
                 .setEncodedHeight(cached.height)
                 .setCaptureTimeNs(System.nanoTime())
