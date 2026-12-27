@@ -222,6 +222,15 @@ test('HarmonyFileAndShellPolicy covers file sanitization, collision naming, rout
     assert.equal(p.decideBackgroundConnectionTaskActive({ required: true, inForeground: true }, [
       { required: true, active: true },
     ]), true);
+
+    // PageHide keeps Web/media alive while connection task protection is required + table swap
+    assert.equal(p.decidePageHideWebSuspendAction({ controllerAttached: false, keepConnectionAlive: false }), 'NONE');
+    assert.equal(p.decidePageHideWebSuspendAction({ controllerAttached: false, keepConnectionAlive: true }), 'NONE');
+    assert.equal(p.decidePageHideWebSuspendAction({ controllerAttached: true, keepConnectionAlive: true }), 'KEEP_ALIVE');
+    assert.equal(p.decidePageHideWebSuspendAction({ controllerAttached: true, keepConnectionAlive: false }), 'SUSPEND_MEDIA_AND_WEB');
+    assert.equal(p.decidePageHideWebSuspendAction({ controllerAttached: true, keepConnectionAlive: true }, [
+      { action: 'SUSPEND_MEDIA_AND_WEB' },
+    ]), 'SUSPEND_MEDIA_AND_WEB');
   `);
 });
 

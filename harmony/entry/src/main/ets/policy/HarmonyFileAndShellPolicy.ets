@@ -335,6 +335,36 @@ export function decideBackgroundConnectionTaskActive(
   return matched ? matched.active : false;
 }
 
+export type PageHideWebSuspendAction = 'NONE' | 'KEEP_ALIVE' | 'SUSPEND_MEDIA_AND_WEB';
+
+export interface PageHideWebSuspendFacts {
+  controllerAttached: boolean;
+  keepConnectionAlive: boolean;
+}
+
+export interface PageHideWebSuspendRule {
+  controllerAttached?: boolean;
+  keepConnectionAlive?: boolean;
+  action: PageHideWebSuspendAction;
+}
+
+export const PAGE_HIDE_WEB_SUSPEND_TABLE: readonly PageHideWebSuspendRule[] = [
+  { controllerAttached: false, action: 'NONE' },
+  { controllerAttached: true, keepConnectionAlive: true, action: 'KEEP_ALIVE' },
+  { action: 'SUSPEND_MEDIA_AND_WEB' },
+];
+
+export function decidePageHideWebSuspendAction(
+  facts: PageHideWebSuspendFacts,
+  rules: readonly PageHideWebSuspendRule[] = PAGE_HIDE_WEB_SUSPEND_TABLE,
+): PageHideWebSuspendAction {
+  const matched = rules.find((rule: PageHideWebSuspendRule): boolean => (
+    (rule.controllerAttached === undefined || rule.controllerAttached === facts.controllerAttached) &&
+    (rule.keepConnectionAlive === undefined || rule.keepConnectionAlive === facts.keepConnectionAlive)
+  ));
+  return matched ? matched.action : 'SUSPEND_MEDIA_AND_WEB';
+}
+
 export function inferDropName(uri: string, fallback: string): string {
   const clean = uri.split(/[?#]/)[0];
   const slash = clean.lastIndexOf('/');

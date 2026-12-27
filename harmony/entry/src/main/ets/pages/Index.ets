@@ -19,6 +19,7 @@ import {
   buildHarmonyDeviceProfile,
   classifyDropRecordKind,
   decideBackPressAction,
+  decidePageHideWebSuspendAction,
   inferDropMime,
   inferDropName,
   isImageFileName,
@@ -675,6 +676,7 @@ class ConnectionTask {
   setRequired(required: boolean): void {
     if (typeof required !== 'boolean') return;
     AppStorage.setOrCreate(CONNECTION_TASK_REQUIRED_KEY, required);
+    required && backgroundConnectionTaskCoordinator.warmUp(this.context);
     backgroundConnectionTaskCoordinator.sync(this.context);
   }
 }
@@ -1001,7 +1003,12 @@ struct Index {
     this.clipboard.cancel();
     this.keyboard.detachIfNeeded();
     this.onKeyboardHeightChange(0);
-    if (this.controllerAttached) {
+    const keepConnectionAlive = Boolean(AppStorage.get<boolean>(CONNECTION_TASK_REQUIRED_KEY) ?? false);
+    const suspendAction = decidePageHideWebSuspendAction({
+      controllerAttached: this.controllerAttached,
+      keepConnectionAlive,
+    });
+    if (suspendAction === 'SUSPEND_MEDIA_AND_WEB') {
       try {
         this.controller.pauseAllMedia();
       } catch {

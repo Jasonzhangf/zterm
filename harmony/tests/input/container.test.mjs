@@ -27,6 +27,7 @@ function transpileArkTs(code, options = {}) {
 
 const source = await readFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url), 'utf8');
 const ability = await readFile(new URL('../../entry/src/main/ets/entryability/EntryAbility.ets', import.meta.url), 'utf8');
+const coordinatorSource = await readFile(new URL('../../entry/src/main/ets/policy/BackgroundConnectionTaskCoordinator.ets', import.meta.url), 'utf8');
 const fileAndShellPolicySource = await readFile(new URL('../../entry/src/main/ets/policy/HarmonyFileAndShellPolicy.ets', import.meta.url), 'utf8');
 const fileAndShellPolicyMod = { exports: {} };
 new Function('exports', 'module', transpileArkTs(fileAndShellPolicySource, { module: ts.ModuleKind.CommonJS }))(
@@ -91,6 +92,10 @@ test('local entry keeps keyboard and focus ownership in ArkWeb/Web', () => {
   assert.match(source, /\.mediaOptions\(\{/);
   assert.match(source, /pauseAllMedia\(\)/);
   assert.match(source, /resumeAllMedia\(\)/);
+  assert.match(source, /decidePageHideWebSuspendAction\(/);
+  assert.match(coordinatorSource, /requestSuspendDelay\(/);
+  assert.match(coordinatorSource, /warmUp\(/);
+  assert.match(coordinatorSource, /MULTI_DEVICE_CONNECTION/);
   assert.match(source, /registerJavaScriptProxy\(this\.keyboard, 'ZTermHarmonyKeyboard', \['show', 'hide', 'showRemoteIme'\], \[\], LOCAL_APP_PERMISSION\)/);
   assert.match(source, /inputMethod\.getController\(\)\.hideTextInput\(\)/);
   assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyKeyboard'\)/);
