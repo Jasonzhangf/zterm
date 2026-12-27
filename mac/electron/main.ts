@@ -1168,6 +1168,7 @@ if ((!win || win.isDestroyed() || !windowId)) return ({ ok: false, error: 'Windo
         preferredContentWidth?: number;
         preferredContentHeight?: number;
         layout?: unknown;
+        initialOrb?: boolean;
       },
     ) => (screenshotHelperOnlyMode || !macWindowManager) ? (({ ok: false, error: 'Window manager unavailable' })) : (() => {
 const sourceWin = BrowserWindow.fromWebContents(event.sender);
@@ -1190,6 +1191,7 @@ const created = macWindowManager.createFloatingWindow({
         preferredContentHeight: typeof payload.preferredContentHeight === 'number' ? payload.preferredContentHeight : undefined,
         sourceWindowId,
         layout: payload.layout,
+        initialOrb: Boolean(payload.initialOrb),
         displayContext: ctx,
       });
 return { ok: true, windowId: created.windowId };
