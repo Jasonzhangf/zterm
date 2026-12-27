@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   buildConnectionConfigShareLink,
@@ -99,6 +99,9 @@ export function ConnectionPropertiesPage({
   const [shareState, setShareState] = useState<'idle' | 'copied' | 'error'>('idle');
   const [shareError, setShareError] = useState('');
   const [formDialog, setFormDialog] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{ name?: string; bridgeHost?: string }>({});
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const bridgeHostInputRef = useRef<HTMLInputElement | null>(null);
   const { devices: relayDevices, refresh: refreshRelayDevices } = useTraversalRelayDaemonDevices(
     Boolean(bridgeSettings.traversalRelay?.accessToken),
   );
@@ -241,13 +244,18 @@ return undefined;
 
   const handleSave = () => {
 if ((!form.name.trim())) {
-setFormDialog('请填写必填字段：名称');
-return;
+  setFieldErrors({ name: '请填写连接名称' });
+  nameInputRef.current?.focus();
+  nameInputRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+  return;
 }
 if ((!form.bridgeHost.trim())) {
-setFormDialog('请填写必填字段：bridge 主机地址');
-return;
+  setFieldErrors({ bridgeHost: '请填写桥接主机地址' });
+  bridgeHostInputRef.current?.focus();
+  bridgeHostInputRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+  return;
 }
+setFieldErrors({});
 if ((form.transportMode === 'webrtc'
       && bridgeSettings.traversalRelay?.accessToken
       && !form.relayHostId.trim())) {
@@ -419,15 +427,22 @@ try {
           style={{ minHeight: '44px', height: 'auto', padding: '6px 14px' }}
           onClick={handleSave}
         >
-          Save
+          保存
         </AmbientButton>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', width: '100%', maxWidth: '60rem', margin: '0 auto', boxSizing: 'border-box', padding: `12px ${settingsViewportPadding} max(32px, ${mobileTheme.safeArea.bottom})` }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', width: '100%', maxWidth: '60rem', margin: '0 auto', boxSizing: 'border-box', padding: `12px ${settingsViewportPadding} calc(max(32px, ${mobileTheme.safeArea.bottom}) + var(--zterm-native-ime-bottom, 0px))` }}>
         <div style={{ display: 'grid', ...settingsCardGrid }}>
           <GeneralSection
             name={form.name}
-            onNameChange={(name) => setForm((current) => ({ ...current, name }))}
+            nameError={fieldErrors.name}
+            nameInputRef={nameInputRef}
+            onNameChange={(name) => {
+              setForm((current) => ({ ...current, name }));
+              if (name.trim() && fieldErrors.name) {
+                setFieldErrors((prev) => ({ ...prev, name: undefined }));
+              }
+            }}
             tagInput={tagInput}
             onTagInputChange={setTagInput}
             onAddTag={handleAddTag}
@@ -436,7 +451,14 @@ try {
           />
           <ConnectionSectionFields
             bridgeHost={form.bridgeHost}
-            onBridgeHostChange={handleBridgeHostChange}
+            bridgeHostError={fieldErrors.bridgeHost}
+            bridgeHostInputRef={bridgeHostInputRef}
+            onBridgeHostChange={(val) => {
+              handleBridgeHostChange(val);
+              if (val.trim() && fieldErrors.bridgeHost) {
+                setFieldErrors((prev) => ({ ...prev, bridgeHost: undefined }));
+              }
+            }}
             bridgePort={form.bridgePort}
             onBridgePortChange={(bridgePort) => setForm((current) => ({ ...current, bridgePort }))}
             authToken={form.authToken}

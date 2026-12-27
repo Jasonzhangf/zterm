@@ -7,12 +7,14 @@ import test from 'node:test';
 const require = createRequire(import.meta.url);
 const ts = require('../../../android/node_modules/typescript');
 
-function transpileArkTs(code) {
-  const withoutImports = code.replace(/^import .*$/gm, '');
+function transpileArkTs(code, options = {}) {
+  const withoutImports = code
+    .replace(/^import\s+[\s\S]*?\s+from\s+['"][^'"]+['"];?\s*$/gm, '')
+    .replace(/^import\s+.*$/gm, '');
   const { outputText, diagnostics } = ts.transpileModule(withoutImports, {
     compilerOptions: {
       target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.None,
+      module: options.module ?? ts.ModuleKind.None,
     },
     reportDiagnostics: true,
   });
@@ -25,6 +27,13 @@ function transpileArkTs(code) {
 
 const source = await readFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url), 'utf8');
 const ability = await readFile(new URL('../../entry/src/main/ets/entryability/EntryAbility.ets', import.meta.url), 'utf8');
+const fileAndShellPolicySource = await readFile(new URL('../../entry/src/main/ets/policy/HarmonyFileAndShellPolicy.ets', import.meta.url), 'utf8');
+const fileAndShellPolicyMod = { exports: {} };
+new Function('exports', 'module', transpileArkTs(fileAndShellPolicySource, { module: ts.ModuleKind.CommonJS }))(
+  fileAndShellPolicyMod.exports,
+  fileAndShellPolicyMod,
+);
+const fileAndShellPolicy = fileAndShellPolicyMod.exports;
 
 // ArkUI rendering requires a device. Execute the actual Back handler separately
 // to verify forwarding and zero side effects before controller attachment.
@@ -32,7 +41,9 @@ function backHandler(controller, attached) {
   const method = source.match(/  onBackPress\(\): boolean \{[\s\S]*?\n  \}/)?.[0];
   assert.ok(method, 'the entry page must handle system Back');
   const js = transpileArkTs(`class Page { ${method} }`);
-  const page = vm.runInNewContext(`${js}; new Page()`);
+  const page = vm.runInNewContext(`${js}; new Page()`, {
+    decideBackPressAction: fileAndShellPolicy.decideBackPressAction,
+  });
   page.controller = controller;
   page.controllerAttached = attached;
   return () => page.onBackPress();
@@ -568,6 +579,7 @@ test('HarmonyFileBridge saves collision-free base64 files and opens/shares with 
   };
 
   const bridge = vm.runInNewContext(`${stripped}; new HarmonyFileBridge(context);`, {
+    ...fileAndShellPolicy,
     context,
     fileIo,
     fileUri,

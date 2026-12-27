@@ -266,7 +266,9 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
       />,
     );
     const paneId = workbench.workspace.panes[0].id;
-    expect(container.querySelector(`[data-testid="pane-tabs-${paneId}"]`)).toBeTruthy();
+    // Single-layer tab rule: unsplit pane never renders nested PaneTabs
+    expect(container.querySelector(`[data-testid="pane-tabs-${paneId}"]`)).toBeNull();
+    expect(container.querySelector(`[data-testid="mac-pane-rex-header-${paneId}"]`)).toBeTruthy();
   });
 
   it('does not connect targets from pane rendering on rerender', () => {
@@ -315,8 +317,11 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
       />,
     );
 
+    const paneId = workbench.workspace.panes[0].id;
     expect(registry.getRuntimeState).toHaveBeenCalledWith('local-tmux:rcc');
     expect(registry.ensureRuntime).not.toHaveBeenCalled();
+    expect(container.querySelector(`[data-testid="mac-terminal-status-toggle-${paneId}"]`)).toBeTruthy();
+    fireEvent.click(container.querySelector(`[data-testid="mac-terminal-status-toggle-${paneId}"]`)!);
     expect(container.textContent).toContain('Local tmux · rcc');
     expect(container.textContent).toContain('80x24');
   });
@@ -338,7 +343,9 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
     );
 
     const paneId = workbench.workspace.panes[0].id;
+    fireEvent.click(container.querySelector(`[data-testid="mac-terminal-status-toggle-${paneId}"]`)!);
     fireEvent.click(container.querySelector(`[data-testid="mac-terminal-reconnect-${paneId}"]`)!);
+    fireEvent.click(container.querySelector(`[data-testid="mac-terminal-status-toggle-${paneId}"]`)!);
     fireEvent.click(container.querySelector(`[data-testid="mac-terminal-disconnect-${paneId}"]`)!);
 
     expect(registry.reconnectRuntime).toHaveBeenCalledWith('local-tmux:zterm_mac_goal_a');
@@ -371,9 +378,11 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
       />,
     );
 
-    expect(container.querySelector('.mac-runtime-pill')?.textContent).toBe('error');
+    const paneId = workbench.workspace.panes[0].id;
+    fireEvent.click(container.querySelector(`[data-testid="mac-terminal-status-toggle-${paneId}"]`)!);
+    expect(container.querySelector('.mac-runtime-pill')?.textContent).toBe('连接错误');
     expect(container.querySelector('.mac-terminal-error')?.textContent).toContain('daemon refused session');
-    expect(container.textContent).not.toContain('connected\nLocal tmux · zterm_mac_goal_a');
+    expect(container.textContent).not.toContain('已连接Local tmux · zterm_mac_goal_a');
   });
 
   it('routes visible terminal input to the active tab runtime key only', () => {
@@ -413,12 +422,10 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
         bridgeSettings={makeBridgeSettings()}
       />,
     );
-    // shared PaneTabs 渲染的 tab button
-    const tabB = container.querySelector('[data-tab-id]:not([data-tab-active="true"])') as HTMLElement | null;
-    expect(tabB).toBeTruthy();
-    fireEvent.click(tabB!);
-    // MacPaneWorkbench onSelectTab 触发 setWorkbench
-    // 红测只验证 setWorkbench 被调用（具体 transition 留给 workbench 测）
+    // Single-layer tab rule hides nested PaneTabs; pane header owns the context menu trigger.
+    const paneId = workbench.workspace.panes[0].id;
+    expect(container.querySelector(`[data-testid="pane-tabs-${paneId}"]`)).toBeNull();
+    expect(container.querySelector(`[data-testid="mac-pane-rex-header-${paneId}"]`)).toBeTruthy();
   });
 
   it('closing the active pane routes through workbench owner and keeps activePaneId valid', () => {
@@ -464,10 +471,11 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
         bridgeSettings={makeBridgeSettings()}
       />,
     );
-    const tab = container.querySelector('[data-tab-id]') as HTMLElement | null;
-    expect(tab).toBeTruthy();
+    const paneId = workbench.workspace.panes[0].id;
+    const header = container.querySelector(`[data-testid="mac-pane-rex-header-${paneId}"]`) as HTMLElement | null;
+    expect(header).toBeTruthy();
     // desktop 上 right-click 不应被 prevent
-    fireEvent.contextMenu(tab!, { clientX: 100, clientY: 200 });
+    fireEvent.contextMenu(header!, { clientX: 100, clientY: 200 });
     expect(container.querySelector('[data-testid="mac-pane-context-menu"]')).toBeTruthy();
   });
 
@@ -485,14 +493,15 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
         bridgeSettings={makeBridgeSettings()}
       />,
     );
-    const tab = container.querySelector('[data-tab-id]') as HTMLElement;
+    const paneId = workbench.workspace.panes[0].id;
+    const header = container.querySelector(`[data-testid="mac-pane-rex-header-${paneId}"]`) as HTMLElement;
 
-    fireEvent.contextMenu(tab, { clientX: 100, clientY: 200 });
+    fireEvent.contextMenu(header, { clientX: 100, clientY: 200 });
     expect(container.querySelector('[data-testid="mac-pane-context-menu"]')).toBeTruthy();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(container.querySelector('[data-testid="mac-pane-context-menu"]')).toBeNull();
 
-    fireEvent.contextMenu(tab, { clientX: 100, clientY: 200 });
+    fireEvent.contextMenu(header, { clientX: 100, clientY: 200 });
     expect(container.querySelector('[data-testid="mac-pane-context-menu"]')).toBeTruthy();
     fireEvent.pointerDown(document.body);
     expect(container.querySelector('[data-testid="mac-pane-context-menu"]')).toBeNull();
@@ -514,7 +523,7 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
       />,
     );
 
-    fireEvent.contextMenu(container.querySelector('[data-tab-id]')!, { clientX: 100, clientY: 200 });
+    fireEvent.contextMenu(container.querySelector(`[data-testid="mac-pane-rex-header-${pane.id}"]`)!, { clientX: 100, clientY: 200 });
     expect(container.querySelector('[data-testid="mac-pane-context-menu"]')).toBeTruthy();
 
     workbench = closeTab(workbench, pane.activeTabId);
@@ -580,7 +589,7 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
       />,
     );
 
-    fireEvent.contextMenu(container.querySelector('[data-tab-id]')!, { clientX: 100, clientY: 200 });
+    fireEvent.contextMenu(container.querySelector(`[data-testid="mac-pane-rex-header-${pane.id}"]`)!, { clientX: 100, clientY: 200 });
     fireEvent.click(container.querySelector('[data-testid="mac-pane-change-session"]')!);
 
     expect(nextWorkbench.workspace.activePaneId).toBe(pane.id);

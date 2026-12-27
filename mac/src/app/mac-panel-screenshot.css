@@ -115,9 +115,9 @@
 }
 
 .mac-shot-toolbar button[aria-pressed='true'] {
-  border-color: #fb5252;
-  background: color-mix(in srgb, #fb5252 18%, var(--shell-panelSurface));
-  color: #ffc2c2;
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #ffffff;
 }
 
 .mac-shot-dim {

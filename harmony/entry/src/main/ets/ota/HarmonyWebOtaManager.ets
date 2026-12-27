@@ -6,15 +6,32 @@ import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { util } from '@kit.ArkTS';
 
+import {
+  ALLOWED_ASSET_PATTERN,
+  DEFAULT_MANIFEST_URL,
+  FOREGROUND_CHECK_COOLDOWN_MS,
+  LAUNCH_CHECK_DELAY_MS,
+  MAX_BOOT_FAILURES,
+  PROGRESS_THROTTLE_MS,
+  SHA256_CHUNK_BYTES,
+  decideAssetServePolicy,
+  decideAutoCheckAction,
+  decideBootReconcileAction,
+  decideManifestCheckOutcome,
+  decideRollbackTarget,
+  decideStageGateAction,
+  isManifestPayloadValid,
+  resolveDownloadUrlMode,
+  resolveEffectiveOtaSource,
+  type OtaAutoCheckAction,
+  type OtaBootReconcileAction,
+  type OtaDownloadUrlMode,
+  type OtaManifestCheckOutcome,
+  type OtaStageGateAction,
+} from '../policy/HarmonyWebOtaPolicy';
+
 const HILOG_TAG = 'ZTermHarmonyOta';
 const HILOG_DOMAIN = 0x0000;
-const DEFAULT_MANIFEST_URL = 'https://relay.codewhisper.cc:18443/relay/updates/harmony-web-latest.json';
-const FOREGROUND_CHECK_COOLDOWN_MS = 300_000;
-const LAUNCH_CHECK_DELAY_MS = 3_000;
-const SHA256_CHUNK_BYTES = 64 * 1024;
-const ALLOWED_ASSET_PATTERN = /^(index\.html|web-meta\.json|assets\/[\w.-]+\.[a-z0-9]+)$/;
-const PROGRESS_THROTTLE_MS = 300;
-const MAX_BOOT_FAILURES = 2;
 
 export interface OtaManifest {
   versionName: string;
@@ -133,7 +150,7 @@ function parseManifest(raw: string): OtaManifest | null {
         }
       }
     }
-    if (!versionName || !Number.isFinite(versionCode) || versionCode <= 0 || !zipUrl || sha256.length !== 64) {
+    if (!isManifestPayloadValid({ versionName, versionCode, zipUrl, sha256 })) {
       return null;
     }
     return {
@@ -152,16 +169,16 @@ function parseManifest(raw: string): OtaManifest | null {
 }
 
 function resolveDownloadUrl(manifestUrl: string, zipUrl: string): string {
-  if (zipUrl.startsWith('https://') || zipUrl.startsWith('http://')) {
-    return zipUrl;
-  }
   const cleanManifest = manifestUrl.split('?')[0];
   const lastSlash = cleanManifest.lastIndexOf('/');
-  if (lastSlash < 0) {
-    return zipUrl;
-  }
-  const baseDir = cleanManifest.slice(0, lastSlash + 1);
-  return zipUrl.startsWith('/') ? baseDir + zipUrl.slice(1) : baseDir + zipUrl;
+  const baseDir = lastSlash >= 0 ? cleanManifest.slice(0, lastSlash + 1) : '';
+  const mode: OtaDownloadUrlMode = resolveDownloadUrlMode({ zipUrl, hasBaseSlash: lastSlash >= 0 });
+  const resolvers: Record<OtaDownloadUrlMode, string> = {
+    AS_IS: zipUrl,
+    JOIN_TRIM_LEADING_SLASH: baseDir + zipUrl.slice(1),
+    JOIN_DIRECT: baseDir + zipUrl,
+  };
+  return resolvers[mode];
 }
 
 function removePathSafe(targetPath: string): void {
@@ -332,40 +349,28 @@ export class HarmonyWebOtaManager {
   }
 
   private reconcileOnBoot(): void {
-    // Bundled HAP takes precedence if its version is equal or newer than the active OTA.
-    if (
-      this.bundledMeta.versionCode > 0 &&
-      this.state.activeVersionCode > 0 &&
-      this.bundledMeta.versionCode >= this.state.activeVersionCode
-    ) {
+    const action: OtaBootReconcileAction = decideBootReconcileAction({
+      bundledVersionCode: this.bundledMeta.versionCode,
+      activeVersionCode: this.state.activeVersionCode,
+      hasActiveDir: this.state.activeDir.length > 0,
+      activeDirHasIndex: this.state.activeDir.length > 0 && dirHasIndexHtml(this.baseDir + '/' + this.state.activeDir),
+      pendingVerifyVersionCode: this.state.pendingVerifyVersionCode,
+      pendingVerifyFailures: this.state.pendingVerifyFailures,
+      maxBootFailures: MAX_BOOT_FAILURES,
+    });
+    const clearActiveState = (): void => {
       this.state.activeDir = '';
       this.state.activeVersionCode = 0;
       this.state.activeVersionName = '';
       this.state.pendingVerifyVersionCode = 0;
       this.state.pendingVerifyFailures = 0;
       this.saveState();
-      return;
-    }
-
-    // Verify activeDir still exists on disk.
-    if (this.state.activeDir && !dirHasIndexHtml(this.baseDir + '/' + this.state.activeDir)) {
-      this.state.activeDir = '';
-      this.state.activeVersionCode = 0;
-      this.state.activeVersionName = '';
-      this.state.pendingVerifyVersionCode = 0;
-      this.state.pendingVerifyFailures = 0;
-      this.saveState();
-      return;
-    }
-
-    // Boot-loop crash protection: rollback after consecutive unconfirmed launches.
-    if (
-      this.state.activeDir &&
-      this.state.pendingVerifyVersionCode > 0 &&
-      this.state.pendingVerifyVersionCode === this.state.activeVersionCode
-    ) {
-      this.state.pendingVerifyFailures += 1;
-      if (this.state.pendingVerifyFailures >= MAX_BOOT_FAILURES) {
+    };
+    const handlers: Record<OtaBootReconcileAction, () => void> = {
+      CLEAR_BUNDLED_SUPERSEDED: clearActiveState,
+      CLEAR_MISSING_ACTIVE_DIR: clearActiveState,
+      ROLLBACK_BOOT_LOOP: (): void => {
+        this.state.pendingVerifyFailures += 1;
         hilog.warn(
           HILOG_DOMAIN,
           HILOG_TAG,
@@ -374,25 +379,28 @@ export class HarmonyWebOtaManager {
           this.state.pendingVerifyFailures,
         );
         this.applyRollbackState('检测到启动异常，已自动回滚到上一版本');
-        return;
-      }
-      this.saveState();
-    }
+      },
+      RECORD_BOOT_ATTEMPT: (): void => {
+        this.state.pendingVerifyFailures += 1;
+        this.saveState();
+      },
+      KEEP_ACTIVE: (): void => {},
+    };
+    handlers[action]();
   }
 
   private applyRollbackState(errorMessage: string): void {
-    const canRestorePrev =
-      this.state.previousDir.length > 0 &&
-      dirHasIndexHtml(this.baseDir + '/' + this.state.previousDir);
-    if (canRestorePrev) {
-      this.state.activeDir = this.state.previousDir;
-      this.state.activeVersionCode = this.state.previousVersionCode;
-      this.state.activeVersionName = this.state.previousVersionName;
-    } else {
-      this.state.activeDir = '';
-      this.state.activeVersionCode = 0;
-      this.state.activeVersionName = '';
-    }
+    const rollback = decideRollbackTarget({
+      hasActiveDir: this.state.activeDir.length > 0,
+      hasValidPreviousDir:
+        this.state.previousDir.length > 0 &&
+        dirHasIndexHtml(this.baseDir + '/' + this.state.previousDir),
+      bundledVersionCode: this.bundledMeta.versionCode,
+    });
+    const restorePrev = rollback.target === 'RESTORE_PREVIOUS';
+    this.state.activeDir = restorePrev ? this.state.previousDir : '';
+    this.state.activeVersionCode = restorePrev ? this.state.previousVersionCode : 0;
+    this.state.activeVersionName = restorePrev ? this.state.previousVersionName : '';
     this.state.previousDir = '';
     this.state.previousVersionCode = 0;
     this.state.previousVersionName = '';
@@ -404,29 +412,46 @@ export class HarmonyWebOtaManager {
     this.saveState();
   }
 
+  private effectiveSource() {
+    return resolveEffectiveOtaSource({
+      activeVersionCode: this.state.activeVersionCode,
+      bundledVersionCode: this.bundledMeta.versionCode,
+      hasActiveName: this.state.activeVersionName.length > 0,
+      hasActiveDir: this.state.activeDir.length > 0,
+    });
+  }
+
   private effectiveVersionCode(): number {
-    return this.state.activeVersionCode > this.bundledMeta.versionCode
+    return this.effectiveSource().useActiveCode
       ? this.state.activeVersionCode
       : this.bundledMeta.versionCode;
   }
 
   private effectiveVersionName(): string {
-    return this.state.activeVersionCode > this.bundledMeta.versionCode && this.state.activeVersionName
+    return this.effectiveSource().useActiveName
       ? this.state.activeVersionName
       : this.bundledMeta.versionName;
   }
 
   private canRollback(): boolean {
-    if (this.state.activeDir.length === 0) return false;
-    if (this.state.previousDir.length > 0 && dirHasIndexHtml(this.baseDir + '/' + this.state.previousDir)) {
-      return true;
-    }
-    return this.bundledMeta.versionCode > 0;
+    return decideRollbackTarget({
+      hasActiveDir: this.state.activeDir.length > 0,
+      hasValidPreviousDir:
+        this.state.previousDir.length > 0 &&
+        dirHasIndexHtml(this.baseDir + '/' + this.state.previousDir),
+      bundledVersionCode: this.bundledMeta.versionCode,
+    }).canRollback;
   }
 
   tryServeAsset(path: string, mime: string): WebResourceResponse | null {
-    if (!this.state.activeDir || !this.baseDir) return null;
-    if (path.indexOf('..') >= 0 || !ALLOWED_ASSET_PATTERN.test(path)) return null;
+    const decision = decideAssetServePolicy({
+      hasActiveDir: this.state.activeDir.length > 0,
+      hasBaseDir: this.baseDir.length > 0,
+      hasTraversal: path.indexOf('..') >= 0,
+      matchesAllowedPattern: ALLOWED_ASSET_PATTERN.test(path),
+      path,
+    });
+    if (!decision.allow) return null;
     const filePath = this.baseDir + '/' + this.state.activeDir + '/' + path;
     try {
       if (!fileIo.accessSync(filePath)) return null;
@@ -442,7 +467,7 @@ export class HarmonyWebOtaManager {
         response.setResponseCode(200);
         response.setReasonMessage('OK');
         response.setResponseMimeType(mime);
-        if (path === 'index.html' || path === 'web-meta.json') {
+        if (decision.noStore) {
           response.setResponseHeader([
             { headerKey: 'Cache-Control', headerValue: 'no-store' },
           ]);
@@ -458,7 +483,8 @@ export class HarmonyWebOtaManager {
   }
 
   getStatus(): OtaStatus {
-    const usingOta = this.state.activeVersionCode > this.bundledMeta.versionCode && this.state.activeDir.length > 0;
+    const effective = this.effectiveSource();
+    const usingOta = effective.source === 'ota';
     const percent = this.totalBytes > 0
       ? Math.min(100, Math.round((this.downloadedBytes * 100) / this.totalBytes))
       : 0;
@@ -515,23 +541,33 @@ export class HarmonyWebOtaManager {
   }
 
   scheduleAutoCheck(reason: string): void {
-    if (this.disposed || !this.state.autoCheck) return;
-    if (reason === 'launch') {
-      if (this.launchTimerId >= 0) {
-        clearTimeout(this.launchTimerId);
-      }
-      this.launchTimerId = setTimeout(() => {
-        this.launchTimerId = -1;
-        if (!this.disposed && this.state.autoCheck) {
-          this.checkForUpdates(true);
-        }
-      }, LAUNCH_CHECK_DELAY_MS);
-      return;
-    }
     const now = Date.now();
-    if (now - this.lastForegroundCheckAt < FOREGROUND_CHECK_COOLDOWN_MS) return;
-    this.lastForegroundCheckAt = now;
-    this.checkForUpdates(true);
+    const action: OtaAutoCheckAction = decideAutoCheckAction({
+      disposed: this.disposed,
+      autoCheck: this.state.autoCheck,
+      reason,
+      elapsedSinceForegroundCheckMs: now - this.lastForegroundCheckAt,
+      cooldownMs: FOREGROUND_CHECK_COOLDOWN_MS,
+    });
+    const handlers: Record<OtaAutoCheckAction, () => void> = {
+      SKIP: (): void => {},
+      SCHEDULE_LAUNCH_DELAY: (): void => {
+        if (this.launchTimerId >= 0) {
+          clearTimeout(this.launchTimerId);
+        }
+        this.launchTimerId = setTimeout(() => {
+          this.launchTimerId = -1;
+          if (!this.disposed && this.state.autoCheck) {
+            this.checkForUpdates(true);
+          }
+        }, LAUNCH_CHECK_DELAY_MS);
+      },
+      CHECK_IMMEDIATE: (): void => {
+        this.lastForegroundCheckAt = now;
+        this.checkForUpdates(true);
+      },
+    };
+    handlers[action]();
   }
 
   checkForUpdates(autoDownload: boolean): void {
@@ -552,42 +588,64 @@ export class HarmonyWebOtaManager {
         readTimeout: 15_000,
       });
       this.state.lastCheckedAt = Date.now();
-      if (response.responseCode < 200 || response.responseCode >= 300) {
-        this.state.lastError = `检查更新失败 (HTTP ${response.responseCode})`;
-        this.saveState();
-        return;
-      }
       const raw = typeof response.result === 'string' ? response.result : String(response.result);
-      const manifest = parseManifest(raw);
-      if (!manifest) {
-        this.state.lastError = '更新清单格式无效';
-        this.saveState();
-        return;
-      }
+      const manifest = response.responseCode >= 200 && response.responseCode < 300 ? parseManifest(raw) : null;
       const currentCode = this.effectiveVersionCode();
-      hilog.info(
-        HILOG_DOMAIN,
-        HILOG_TAG,
-        'checked manifest=%{public}s/%{public}d current=%{public}d',
-        manifest.versionName,
-        manifest.versionCode,
-        currentCode,
-      );
-      if (manifest.versionCode > currentCode) {
-        this.availableManifest = manifest;
-        this.state.lastError = '';
-        this.saveState();
-        if (autoDownload && this.readyVersionCode !== manifest.versionCode) {
+      const outcome: OtaManifestCheckOutcome = decideManifestCheckOutcome({
+        statusCode: response.responseCode,
+        manifestValid: manifest !== null,
+        manifestVersionCode: manifest ? manifest.versionCode : 0,
+        currentVersionCode: currentCode,
+        autoDownload,
+        alreadyReady: manifest !== null && this.readyVersionCode === manifest.versionCode,
+      });
+      const handlers: Record<OtaManifestCheckOutcome, () => Promise<void>> = {
+        HTTP_ERROR: async (): Promise<void> => {
+          this.state.lastError = `检查更新失败 (HTTP ${response.responseCode})`;
+          this.saveState();
+        },
+        INVALID_MANIFEST: async (): Promise<void> => {
+          this.state.lastError = '更新清单格式无效';
+          this.saveState();
+        },
+        AVAILABLE_AUTO_DOWNLOAD: async (): Promise<void> => {
+          const available = manifest as OtaManifest;
+          hilog.info(
+            HILOG_DOMAIN,
+            HILOG_TAG,
+            'checked manifest=%{public}s/%{public}d current=%{public}d',
+            available.versionName,
+            available.versionCode,
+            currentCode,
+          );
+          this.availableManifest = available;
+          this.state.lastError = '';
+          this.saveState();
           this.checking = false;
           this.notifyWeb();
-          await this.runDownloadAndStage(manifest);
-          return;
-        }
-      } else {
-        this.availableManifest = null;
-        this.state.lastError = '';
-        this.saveState();
-      }
+          await this.runDownloadAndStage(available);
+        },
+        AVAILABLE_NOTIFY_ONLY: async (): Promise<void> => {
+          const available = manifest as OtaManifest;
+          hilog.info(
+            HILOG_DOMAIN,
+            HILOG_TAG,
+            'checked manifest=%{public}s/%{public}d current=%{public}d',
+            available.versionName,
+            available.versionCode,
+            currentCode,
+          );
+          this.availableManifest = available;
+          this.state.lastError = '';
+          this.saveState();
+        },
+        UP_TO_DATE: async (): Promise<void> => {
+          this.availableManifest = null;
+          this.state.lastError = '';
+          this.saveState();
+        },
+      };
+      await handlers[outcome]();
     } catch (error) {
       this.state.lastError = `检查更新失败: ${error instanceof Error ? error.message : String(error)}`;
       hilog.warn(HILOG_DOMAIN, HILOG_TAG, '%{public}s', this.state.lastError);
@@ -657,64 +715,71 @@ export class HarmonyWebOtaManager {
       fileIo.closeSync(openedFile);
       outFile = null;
 
-      if (statusCode < 200 || statusCode >= 300) {
-        removePathSafe(tmpZip);
-        this.state.lastError = `下载更新失败 (HTTP ${statusCode})`;
-        this.saveState();
-        return;
+      const httpOk = statusCode >= 200 && statusCode < 300;
+      const actualSha = httpOk ? this.computeFileSha256(tmpZip) : '';
+      const shaMatches = httpOk && actualSha === manifest.sha256.toLowerCase();
+      if (shaMatches) {
+        ensureDir(stageDir);
+        await zlib.decompressFile(tmpZip, stageDir);
       }
+      const stageHasIndexHtml = shaMatches && dirHasIndexHtml(stageDir);
+      const gateAction: OtaStageGateAction = decideStageGateAction({
+        statusCode,
+        shaMatches,
+        stageHasIndexHtml,
+      });
+      const gateHandlers: Record<OtaStageGateAction, () => void> = {
+        HTTP_ERROR: (): void => {
+          removePathSafe(tmpZip);
+          this.state.lastError = `下载更新失败 (HTTP ${statusCode})`;
+          this.saveState();
+        },
+        SHA_MISMATCH: (): void => {
+          removePathSafe(tmpZip);
+          this.state.lastError = '更新包 SHA-256 校验失败';
+          hilog.error(
+            HILOG_DOMAIN,
+            HILOG_TAG,
+            'sha256 mismatch expected=%{public}s actual=%{public}s',
+            manifest.sha256,
+            actualSha,
+          );
+          this.saveState();
+        },
+        MISSING_INDEX_HTML: (): void => {
+          removePathSafe(stageDir);
+          removePathSafe(tmpZip);
+          this.state.lastError = '更新包缺少 index.html';
+          this.saveState();
+        },
+        ACTIVATE: (): void => {
+          removePathSafe(targetDir);
+          fileIo.renameSync(stageDir, targetDir);
+          removePathSafe(tmpZip);
 
-      // Fail-closed SHA-256 verification before unpacking.
-      const actualSha = this.computeFileSha256(tmpZip);
-      if (actualSha !== manifest.sha256.toLowerCase()) {
-        removePathSafe(tmpZip);
-        this.state.lastError = '更新包 SHA-256 校验失败';
-        hilog.error(
-          HILOG_DOMAIN,
-          HILOG_TAG,
-          'sha256 mismatch expected=%{public}s actual=%{public}s',
-          manifest.sha256,
-          actualSha,
-        );
-        this.saveState();
-        return;
-      }
-
-      ensureDir(stageDir);
-      await zlib.decompressFile(tmpZip, stageDir);
-      if (!dirHasIndexHtml(stageDir)) {
-        removePathSafe(stageDir);
-        removePathSafe(tmpZip);
-        this.state.lastError = '更新包缺少 index.html';
-        this.saveState();
-        return;
-      }
-
-      // Atomic activation.
-      removePathSafe(targetDir);
-      fileIo.renameSync(stageDir, targetDir);
-      removePathSafe(tmpZip);
-
-      this.state.previousDir = this.state.activeDir;
-      this.state.previousVersionCode = this.state.activeVersionCode;
-      this.state.previousVersionName = this.state.activeVersionName;
-      this.state.activeDir = targetDirName;
-      this.state.activeVersionCode = manifest.versionCode;
-      this.state.activeVersionName = manifest.versionName;
-      this.state.pendingVerifyVersionCode = manifest.versionCode;
-      this.state.pendingVerifyFailures = 0;
-      this.state.lastError = '';
-      this.readyVersionCode = manifest.versionCode;
-      this.readyVersionName = manifest.versionName;
-      this.availableManifest = null;
-      this.saveState();
-      hilog.info(
-        HILOG_DOMAIN,
-        HILOG_TAG,
-        'staged and activated OTA %{public}s/%{public}d',
-        manifest.versionName,
-        manifest.versionCode,
-      );
+          this.state.previousDir = this.state.activeDir;
+          this.state.previousVersionCode = this.state.activeVersionCode;
+          this.state.previousVersionName = this.state.activeVersionName;
+          this.state.activeDir = targetDirName;
+          this.state.activeVersionCode = manifest.versionCode;
+          this.state.activeVersionName = manifest.versionName;
+          this.state.pendingVerifyVersionCode = manifest.versionCode;
+          this.state.pendingVerifyFailures = 0;
+          this.state.lastError = '';
+          this.readyVersionCode = manifest.versionCode;
+          this.readyVersionName = manifest.versionName;
+          this.availableManifest = null;
+          this.saveState();
+          hilog.info(
+            HILOG_DOMAIN,
+            HILOG_TAG,
+            'staged and activated OTA %{public}s/%{public}d',
+            manifest.versionName,
+            manifest.versionCode,
+          );
+        },
+      };
+      gateHandlers[gateAction]();
     } catch (error) {
       if (outFile !== null) {
         try {

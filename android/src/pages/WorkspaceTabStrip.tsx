@@ -15,6 +15,7 @@ export function WorkspaceTabStrip({
   moreOpen = false,
   networkHudOpen = false,
   onToggleNetworkHud,
+  hasActiveConnection = true,
   floatingWindowActive = false,
   onToggleFloatingWindow,
 }: {
@@ -28,13 +29,20 @@ export function WorkspaceTabStrip({
   moreOpen?: boolean;
   networkHudOpen?: boolean;
   onToggleNetworkHud?: () => void;
+  hasActiveConnection?: boolean;
   floatingWindowActive?: boolean;
   onToggleFloatingWindow?: () => void;
 }) {
   const [open, setOpen] = useState<'split' | 'menu' | null>(null);
+  const [networkHint, setNetworkHint] = useState<string | null>(null);
   const active = useRef<HTMLButtonElement>(null);
   const strip = useRef<HTMLElement>(null);
   const current = tabs.find(tab => tab.active);
+  useEffect(() => {
+    if (!networkHint) return undefined;
+    const timer = window.setTimeout(() => setNetworkHint(null), 2200);
+    return () => window.clearTimeout(timer);
+  }, [networkHint]);
   useEffect(() => { active.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }, [current?.id, current?.title]);
   useEffect(() => {
 if ((!open)) return undefined;
@@ -118,9 +126,10 @@ return () => {
         <button
           type="button"
           data-testid="workspace-network-hud-toggle"
-          aria-label={networkHudOpen ? '隐藏网络状态浮窗' : '显示网络状态浮窗'}
-          aria-pressed={Boolean(networkHudOpen)}
-          title={networkHudOpen ? '隐藏网络状态浮窗' : '显示网络状态浮窗'}
+          aria-label={!hasActiveConnection ? '尚未连接主机' : networkHudOpen ? '隐藏网络状态浮窗' : '显示网络状态浮窗'}
+          aria-pressed={Boolean(hasActiveConnection && networkHudOpen)}
+          aria-disabled={!hasActiveConnection || undefined}
+          title={!hasActiveConnection ? '尚未连接主机' : networkHudOpen ? '隐藏网络状态浮窗' : '显示网络状态浮窗'}
           style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -128,17 +137,30 @@ return () => {
             gap: 3,
             padding: '0 8px',
             fontSize: 12,
-            ...(networkHudOpen ? {
+            ...(!hasActiveConnection ? { opacity: 0.48 } : {}),
+            ...(hasActiveConnection && networkHudOpen ? {
               background: 'var(--zterm-settings-accent)',
               color: 'var(--zterm-settings-accent-text)',
               borderColor: 'transparent',
             } : {}),
           }}
-          onClick={onToggleNetworkHud}
+          onClick={() => {
+            if (!hasActiveConnection) {
+              setNetworkHint('尚未连接主机');
+              return;
+            }
+            onToggleNetworkHud();
+          }}
         >
           <MinimalIcon name="network-wave" size={15} />
-          <span>网络</span>
+          <span className="workspace-action-label">网络</span>
         </button>
+      )}
+      {networkHint && createPortal(
+        <div role="status" className="workspace-network-hint" data-testid="workspace-network-hud-hint">
+          {networkHint}
+        </div>,
+        document.body,
       )}
       {(actions || onOpenMore) && (
         <button

@@ -12,6 +12,7 @@ import { resolveRemoteWindowGeometrySnapshot } from './remote-window-overlay-pro
 import { RemoteWindowQuickBarBody } from './RemoteWindowQuickBarBody';
 import { createRemoteWindowMessageRuntime } from '../../lib/remote-window-message-runtime';
 import { writeRemoteWindowHostApp, writeRemoteWindowNetworkHudOpen } from './remote-window-overlay-storage';
+import { writeRemoteWindowPinchToFullscreenMode } from '@zterm/shared';
 import { writeRemoteWindowResolutionScale } from '../../lib/remote-window-video-quality';
 import { sendRemoteWindowInputRuntime, updateRemoteWindowFocusRuntime } from '../../contexts/session-context-remote-window-runtime';
 import type {
@@ -8141,6 +8142,114 @@ describe('RemoteWindowOverlay', () => {
         expect(panY).toBeLessThan(-100);
       });
     } finally {
+      writeRemoteWindowPinchToFullscreenMode(false);
+      rectSpy.mockRestore();
+      cleanup();
+    }
+  });
+
+  it('keeps input composer, shortcuts, remote IME focus, and unkeyboarded height locked in immersive fullscreen', async () => {
+    vi.stubGlobal('innerWidth', 412);
+    vi.stubGlobal('innerHeight', 915);
+    writeRemoteWindowPinchToFullscreenMode(true);
+    const messageRuntime = createRemoteWindowMessageRuntime();
+    const target = makeTarget('app-immersive-ime', 'ImmersiveApp', 'app-window');
+    const startStream = vi.fn(async (_session: string, _target: unknown, streamId: string) => ({
+      streamId,
+      mediaStream: { id: 'synthetic-immersive-ime' } as MediaStream,
+    }));
+    const sendInput = vi.fn();
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.dataset?.testid === 'remote-window-video-surface') {
+        return new DOMRect(0, 0, 412, 915);
+      }
+      return new DOMRect(0, 0, 412, 48);
+    });
+    const renderImmersiveOverlay = (bottomInsetPx: number) => (
+      <RemoteWindowOverlay
+        activeSessionId="host-immersive-ime"
+        startStream={startStream}
+        sendInput={sendInput}
+        bottomInsetPx={bottomInsetPx}
+        bottomChromeInsetPx={0}
+        onRemoteWindowMessage={messageRuntime.subscribe}
+        requestTargets={async () => ({ requestId: 'req-immersive-ime', targets: [target] })}
+        pendingStreamLaunchIntent={{
+          nonce: 1,
+          sessionId: 'host-immersive-ime',
+          target,
+        }}
+      />
+    );
+    try {
+      const { rerender } = render(renderImmersiveOverlay(0));
+      const surface = await screen.findByTestId('remote-window-video-surface');
+      const streamId = startStream.mock.calls[0]?.[2];
+      expect(typeof streamId).toBe('string');
+
+      // Enter fullscreen mode first, then pinch outward to enter immersive fullscreen.
+      const fullscreenBtn = screen.queryByTestId('remote-window-fullscreen-btn');
+      if (fullscreenBtn) {
+        fireEvent.click(fullscreenBtn);
+      }
+      const pinch = pinchMove(surface, 'out');
+      await releasePair(surface, pinch.firstPointerId, pinch.secondPointerId, pinch.firstEndX, pinch.secondEndX, pinch.y);
+
+      const exitPill = await screen.findByTestId('remote-window-immersive-exit-pill');
+      expect(exitPill).toBeTruthy();
+      expect(screen.queryByTestId('remote-window-locked-toolbar')).toBeNull();
+
+      // Input button, tools button, and bottom quick shortcuts stay mounted in immersive fullscreen.
+      const inputBtn = await screen.findByTestId('remote-window-input-fav-toggle-pill');
+      const toolsBtn = await screen.findByTestId('remote-window-quickbar-toggle-pill');
+      expect(inputBtn).toBeTruthy();
+      expect(toolsBtn).toBeTruthy();
+      expect(screen.getByTestId('remote-window-bottom-quick-phrases')).toBeTruthy();
+
+      // Tapping 输入 opens standalone input composer and PC keyboard toggle.
+      fireEvent.click(inputBtn);
+      expect(await screen.findByTestId('remote-window-standalone-input')).toBeTruthy();
+      expect(await screen.findByTestId('remote-window-pc-keyboard-pill')).toBeTruthy();
+
+      // Collapse input composer, then simulate remote text-input focus ACK.
+      fireEvent.click(screen.getByTestId('remote-window-input-collapse-bar'));
+      await waitFor(() => {
+        expect(screen.queryByTestId('remote-window-standalone-input')).toBeNull();
+      });
+      act(() => {
+        messageRuntime.dispatch({
+          type: 'remote-window-input-ack',
+          control: {
+            version: 1,
+            sequence: 'immersive-ime-focus-1',
+            accepted: true,
+            retryable: false,
+            duplicate: false,
+            receivedAtMs: 1,
+          },
+          payload: {
+            streamId,
+            targetId: target.streamTargetId,
+            textInputFocused: true,
+          },
+        });
+      });
+      await screen.findByTestId('remote-window-standalone-input');
+
+      // When system IME opens in immersive fullscreen, container height stays locked at unkeyboarded height (915px).
+      rerender(renderImmersiveOverlay(300));
+      const overlay = screen.getByTestId('remote-window-locked-overlay');
+      expect(overlay.style.height).toBe('915px');
+      expect(overlay.style.bottom).toBe('auto');
+
+      // Opening Settings from Tools renders the anchored settings panel inside immersive fullscreen.
+      fireEvent.click(toolsBtn);
+      const moreBtn = await screen.findByTestId('remote-window-more-toggle');
+      fireEvent.click(moreBtn);
+      expect(await screen.findByTestId('remote-window-stream-status-panel')).toBeTruthy();
+      expect(screen.getByTestId('remote-window-immersive-more-anchor')).toBeTruthy();
+    } finally {
+      writeRemoteWindowPinchToFullscreenMode(false);
       rectSpy.mockRestore();
       cleanup();
     }

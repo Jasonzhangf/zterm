@@ -227,36 +227,26 @@ export function resolveHostStreamCapable(
       || hasRelayMediaOnline
       || serverDirEntry?.supportsStream === true,
     );
-    return typeof effectiveHealth === 'boolean'
-      ? (() => {
-          const decidedByHealth = decideWorkspaceOrdered(MAC_HOST_STREAM_CAPABILITY_RULES, {
-            isSelfOrLoopback,
-            isLiteOrRouter,
-            hasHealthMedia: true,
-            healthMediaAvailable: effectiveHealth,
-            hasExplicitMediaCap,
-            isDesktopPlatform: platformClass.isDesktop,
-            isHeadlessOrMobilePlatform: platformClass.isHeadlessOrMobile,
-            hasEmptyPlatformNonLite: platformClass.isEmpty && !isLiteOrRouter,
-          }).supportsStream;
-          return isLiteOrRouter
-            ? false
-            : resolveHostStreamCapability({
-              platform,
-              daemonVersion,
-              healthMediaAvailable: decidedByHealth,
-            });
-        })()
-      : decideWorkspaceOrdered(MAC_HOST_STREAM_CAPABILITY_RULES, {
-          isSelfOrLoopback,
-          isLiteOrRouter,
-          hasHealthMedia: false,
-          healthMediaAvailable: false,
-          hasExplicitMediaCap,
-          isDesktopPlatform: platformClass.isDesktop,
-          isHeadlessOrMobilePlatform: platformClass.isHeadlessOrMobile,
-          hasEmptyPlatformNonLite: platformClass.isEmpty && !isLiteOrRouter,
-        }).supportsStream;
+    const hasHealthMedia = typeof effectiveHealth === 'boolean';
+    const decided = decideWorkspaceOrdered(MAC_HOST_STREAM_CAPABILITY_RULES, {
+      isSelfOrLoopback,
+      isLiteOrRouter,
+      hasHealthMedia,
+      healthMediaAvailable: hasHealthMedia ? effectiveHealth : false,
+      hasExplicitMediaCap,
+      isDesktopPlatform: platformClass.isDesktop,
+      isHeadlessOrMobilePlatform: platformClass.isHeadlessOrMobile,
+      hasEmptyPlatformNonLite: platformClass.isEmpty && !isLiteOrRouter,
+    }).supportsStream;
+    return hasHealthMedia
+      ? (isLiteOrRouter
+        ? false
+        : resolveHostStreamCapability({
+          platform,
+          daemonVersion,
+          healthMediaAvailable: decided,
+        }))
+      : decided;
   })();
 }
 
@@ -298,7 +288,7 @@ export function filterOnlineStreamableHosts(
       relayHostId: dir?.relayHostId ?? host.relayHostId,
       relayDeviceId: host.relayDeviceId,
     }, localIdentity);
-    return isSelf ? false : (() => {
+    const evaluateNonSelf = (): boolean => {
       const isOnline = resolveMacHostOnlineStatus({
         isLoopback: false,
         hasRelayPresence: false,
@@ -311,7 +301,8 @@ export function filterOnlineStreamableHosts(
       });
       const supportsStream = resolveHostStreamCapable(host, dir, undefined, undefined, localIdentity);
       return resolveMacHostListingVisibility({ isOnline, supportsStream }).visible;
-    })();
+    };
+    return isSelf ? false : evaluateNonSelf();
   });
 }
 

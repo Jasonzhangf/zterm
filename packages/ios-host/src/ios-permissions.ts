@@ -28,12 +28,16 @@ function isPermissionState(value: unknown): value is IosPermissionState {
   return IOS_PERMISSION_VALIDATION_CHIP.run({ field: 'state', value }).valid;
 }
 
+function failPermission(message: string): never {
+  throw new TypeError(message);
+}
+
 export function validatePermissionKind(kind: unknown): IosPermissionKind {
-return (!isPermissionKind(kind)) ? (() => { throw new TypeError(`invalid permission kind: ${String(kind)}`); })() : (() => kind)();
+  return isPermissionKind(kind) ? kind : failPermission('invalid permission kind: ' + String(kind));
 }
 
 export function validatePermissionState(state: unknown): IosPermissionState {
-return (!isPermissionState(state)) ? (() => { throw new TypeError(`invalid permission state: ${String(state)}`); })() : (() => state)();
+  return isPermissionState(state) ? state : failPermission('invalid permission state: ' + String(state));
 }
 
 /** Projects a native permission state to a typed permission status. */

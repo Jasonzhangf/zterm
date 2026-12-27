@@ -103,11 +103,11 @@ export const WEBRTC_STATS_REPORT_EXTRACT_TABLE: readonly WebRtcStatsExtractRule[
       acc.framesDecoded += Number(r.framesDecoded ?? 0);
       acc.framesDropped += Number(r.framesDropped ?? 0);
       const fps = finiteNum(r.framesPerSecond);
-      ((fps !== undefined) ? (() => { acc.fps = Math.round(fps); })() : undefined);
+      acc.fps = fps !== undefined ? Math.round(fps) : acc.fps;
       const fw = finiteNum(r.frameWidth);
-      ((fw !== undefined) ? (() => { acc.width = fw; })() : undefined);
+      acc.width = fw !== undefined ? fw : acc.width;
       const fh = finiteNum(r.frameHeight);
-      ((fh !== undefined) ? (() => { acc.height = fh; })() : undefined);
+      acc.height = fh !== undefined ? fh : acc.height;
     },
   },
   {
@@ -238,16 +238,9 @@ export function resolveActiveWebRtcCandidatePair(
   explicitPairId?: string | null,
 ): ExtractedCandidatePairStat | undefined {
   const pairId = explicitPairId ?? snapshot.selectedCandidatePairId;
-  for (let __policyOnce1 = (pairId) ? 1 : 0; __policyOnce1-- > 0;) {
-    const direct = snapshot.candidatePairs.get(pairId!);
-    for (let __policyOnce4 = (direct) ? 1 : 0; __policyOnce4-- > 0;) { return direct; }
-  }
+  const direct = pairId ? snapshot.candidatePairs.get(pairId) : undefined;
   const all = Array.from(snapshot.candidatePairs.values());
-  for (const predicate of CANDIDATE_PAIR_FALLBACK_PRIORITY_TABLE) {
-    const matched = all.find(predicate);
-    for (let __policyOnce5 = (matched) ? 1 : 0; __policyOnce5-- > 0;) { return matched; }
-  }
-  return undefined;
+  return direct ?? CANDIDATE_PAIR_FALLBACK_PRIORITY_TABLE.map((predicate) => all.find(predicate)).find(Boolean);
 }
 
 export type WebRtcPeerConnectionLifecycleAction =
@@ -273,5 +266,5 @@ export const WEBRTC_PEER_CONNECTION_STATE_ACTION_TABLE: Readonly<
 export function resolveWebRtcPeerConnectionStateAction(
   connectionState: string | null | undefined,
 ): WebRtcPeerConnectionLifecycleAction {
-return (!connectionState) ? (() => { return 'ignore' as WebRtcPeerConnectionLifecycleAction; })() : (() => WEBRTC_PEER_CONNECTION_STATE_ACTION_TABLE[connectionState] ?? 'ignore')();
+  return connectionState ? (WEBRTC_PEER_CONNECTION_STATE_ACTION_TABLE[connectionState] ?? 'ignore') : 'ignore';
 }

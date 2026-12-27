@@ -89,6 +89,7 @@ export interface MacWindowDisplayState {
   floating?: boolean;
   alwaysOnTop?: boolean;
   floatingOrb?: boolean;
+  floatingOrbOverlay?: boolean;
   aspectRatio?: number | null;
   chromeHeight?: number;
   physicalWidth?: number;
@@ -109,6 +110,7 @@ export interface MacManagedWindow {
       | 'closed'
       | 'minimize'
       | 'restore'
+      | 'show'
       | 'enter-full-screen'
       | 'leave-full-screen'
       | 'moved'
@@ -671,6 +673,7 @@ if ((win && typeof win.isFullScreen === 'function')) return Boolean(win.isFullSc
       floating: Boolean(floatingState),
       alwaysOnTop: pinnedWindowIds.has(windowId),
       floatingOrb: orbWindowStates.has(windowId) || Boolean(floatingState?.floatingOrb),
+      floatingOrbOverlay: floatingOrbWindows.has(windowId),
       aspectRatio: floatingState ? floatingState.aspectRatio : null,
       ...(floatingState ? { chromeHeight: floatingState.chromeHeight } : {}),
       ...(typeof displayMeta.physicalWidth === 'number' ? { physicalWidth: displayMeta.physicalWidth } : {}),
@@ -1233,8 +1236,17 @@ broadcastWindowInstances();
           displayLabel: '当前屏幕',
           workArea: { x: 0, y: 0, width: 1440, height: 900 },
         };
-        window.restore?.();
-        setFloatingOrb(windowId, { orb: true, displayContext: ctx });
+        const useOverlayOrb = Boolean(options.createFloatingOrbWindow && window.hide);
+        if (useOverlayOrb) {
+          setFloatingOrb(windowId, { orb: true, displayContext: ctx });
+          window.restore?.();
+          if (orbWindowStates.has(windowId) && floatingOrbWindows.has(windowId)) {
+            window.hide?.();
+          }
+        } else {
+          window.restore?.();
+          setFloatingOrb(windowId, { orb: true, displayContext: ctx });
+        }
       })() : (!options.createRestorePillWindow) ? undefined : (() => {
 destroyRestorePill(windowId);
 const ctx = options.resolveDisplayContextForWindow?.(window, records.get(windowId));
@@ -1255,8 +1267,17 @@ if ((!ctx)) return;
 }
 })());
     window.on('restore', () => {
+      if (orbWindowStates.has(windowId) && floatingOrbWindows.has(windowId)) {
+        window.hide?.();
+        return;
+      }
       destroyRestorePill(windowId);
       emitWindowDisplayState(windowId, window);
+    });
+    window.on('show', () => {
+      if (orbWindowStates.has(windowId) && floatingOrbWindows.has(windowId)) {
+        window.hide?.();
+      }
     });
     window.on('enter-full-screen', () => {
       destroyRestorePill(windowId);
@@ -1596,9 +1617,9 @@ if ((!win || win.isDestroyed() || !existing)) return null;
         floatingOrbWindows.set(windowId, orbHandle);
         } else {
         win.setMinimumSize?.(56, 56);
+        win.setBounds?.(orbBounds);
         win.setResizable?.(false);
         applyWindowAlwaysOnTop(win, true);
-        win.setBounds?.(orbBounds);
         win.show();
         updateRecord(windowId, { floatingOrb: true });
         }

@@ -935,6 +935,84 @@ mod watchdog_tests {
         );
     }
 
+    #[test]
+    fn stream_start_failure_policy_table_and_tcc_classifier_are_exhaustive() {
+        for is_group in [false, true] {
+            for has_live in [false, true] {
+                let tcc = resolve_stream_start_failure_plan(
+                    StreamStartFailureKind::ScreenRecordingPermissionDenied,
+                    is_group,
+                    has_live,
+                );
+                assert_eq!(tcc.code, "remote_window_screen_recording_denied");
+                assert!(!tcc.attach_live_groups);
+                assert!(!tcc.allow_suggested_group);
+
+                let budget = resolve_stream_start_failure_plan(
+                    StreamStartFailureKind::EncoderBudgetExceeded,
+                    is_group,
+                    has_live,
+                );
+                assert_eq!(budget.code, "remote_window_encoder_budget_exceeded");
+                assert_eq!(budget.attach_live_groups, has_live);
+                assert!(!budget.allow_suggested_group);
+
+                let group_conflict = resolve_stream_start_failure_plan(
+                    StreamStartFailureKind::GroupConflict,
+                    is_group,
+                    has_live,
+                );
+                if is_group {
+                    assert_eq!(group_conflict.code, "remote_window_group_conflict");
+                    assert!(group_conflict.attach_live_groups);
+                    assert!(group_conflict.allow_suggested_group);
+                } else {
+                    assert_eq!(group_conflict.code, "remote_window_source_unavailable");
+                    assert!(!group_conflict.attach_live_groups);
+                    assert!(!group_conflict.allow_suggested_group);
+                }
+
+                let pending = resolve_stream_start_failure_plan(
+                    StreamStartFailureKind::ForeignPendingLayout,
+                    is_group,
+                    has_live,
+                );
+                if is_group && has_live {
+                    assert_eq!(pending.code, "remote_window_group_conflict");
+                    assert!(pending.attach_live_groups);
+                } else {
+                    assert_eq!(pending.code, "remote_window_source_unavailable");
+                    assert!(!pending.attach_live_groups);
+                }
+                assert!(!pending.allow_suggested_group);
+
+                for (kind, expected_code) in [
+                    (StreamStartFailureKind::SourceUnavailable, "remote_window_source_unavailable"),
+                    (StreamStartFailureKind::StartFailed, "remote_window_start_failed"),
+                    (StreamStartFailureKind::TurnUnavailable, "remote_window_turn_unavailable"),
+                    (
+                        StreamStartFailureKind::SubscriptionBudgetExceeded,
+                        "remote_window_subscription_budget_exceeded",
+                    ),
+                    (StreamStartFailureKind::EncoderPolicyError, "remote_window_encoder_policy_error"),
+                ] {
+                    let plan = resolve_stream_start_failure_plan(kind, is_group, has_live);
+                    assert_eq!(plan.code, expected_code);
+                    assert!(!plan.attach_live_groups);
+                    assert!(!plan.allow_suggested_group);
+                }
+            }
+        }
+
+        assert!(is_screen_recording_tcc_error(
+            "ScreenCaptureKit start failed: The user declined TCCs for application, window, display capture"
+        ));
+        assert!(is_screen_recording_tcc_error("Screen Recording permission required"));
+        assert!(is_screen_recording_tcc_error("Display capture not permitted"));
+        assert!(!is_screen_recording_tcc_error("Window closed by user"));
+        assert!(!is_screen_recording_tcc_error("ICE negotiation timeout"));
+    }
+
     #[tokio::test]
     async fn clone_atlas_meta_to_key_does_not_self_deadlock() {
         let old_key = EncoderKey {
@@ -1080,13 +1158,18 @@ async fn clone_atlas_meta_to_key(
     }
 }
 
-async fn collect_current_active_groups(state: &Arc<AppState>) -> Vec<Value> {
+struct EncoderBudgetErrorExtra {
+    max_encoders: usize,
+    active_streams: Vec<Value>,
+}
+
+async fn collect_current_live_groups(state: &Arc<AppState>) -> Vec<Value> {
     let cached_windows = state.targets_cache.lock().ok().and_then(|guard| {
         guard
             .as_ref()
             .and_then(|(_, val)| val.get("windows").and_then(Value::as_array).cloned())
     });
-    crate::collect_active_encoder_groups(state, cached_windows.as_deref()).await
+    crate::collect_live_active_encoder_groups(state, cached_windows.as_deref()).await
 }
 
 fn send_window_error(outbox: &crate::encoder_pool::OutboundWsTx, payload: Value) {
@@ -1118,56 +1201,56 @@ fn send_stream_error(
     send_window_error(outbox, stream_error_payload(request, code, message));
 }
 
-fn send_stream_error_with_active_groups(
-    request: &RemoteWindowStreamStartRequestV2Payload,
-    outbox: &crate::encoder_pool::OutboundWsTx,
-    code: &str,
-    message: &str,
-    active_groups: &[Value],
-) {
-    let mut payload = stream_error_payload(request, code, message);
-    if !active_groups.is_empty() {
-        payload["activeGroups"] = json!(active_groups);
-    }
-    send_window_error(outbox, payload);
-}
-
-async fn send_stream_start_failed(
+#[allow(clippy::too_many_arguments)]
+async fn emit_stream_start_failure(
     request: &RemoteWindowStreamStartRequestV2Payload,
     outbox: &crate::encoder_pool::OutboundWsTx,
     state: &Arc<AppState>,
+    kind: StreamStartFailureKind,
+    is_group_request: bool,
     message: &str,
+    empty_groups_message: Option<&str>,
+    suggested_members: Option<Vec<(i32, u32, String, String)>>,
+    encoder_budget_extra: Option<EncoderBudgetErrorExtra>,
 ) {
-    let active_groups = collect_current_active_groups(state).await;
-    send_stream_error_with_active_groups(
-        request,
-        outbox,
-        "remote_window_start_failed",
-        message,
-        &active_groups,
-    );
-}
-
-fn reject_unavailable_source_with_groups(
-    request: &RemoteWindowStreamStartRequestV2Payload,
-    outbox: &crate::encoder_pool::OutboundWsTx,
-    message: &str,
-    active_groups: &[Value],
-) {
+    let live_groups = match kind {
+        StreamStartFailureKind::EncoderBudgetExceeded
+        | StreamStartFailureKind::GroupConflict
+        | StreamStartFailureKind::ForeignPendingLayout => collect_current_live_groups(state).await,
+        _ => Vec::new(),
+    };
+    let plan = resolve_stream_start_failure_plan(kind, is_group_request, !live_groups.is_empty());
+    let conflict_groups = if plan.allow_suggested_group {
+        build_conflict_groups_with_suggestion(live_groups, suggested_members)
+    } else if plan.attach_live_groups {
+        live_groups
+    } else {
+        Vec::new()
+    };
+    let effective_message = if conflict_groups.is_empty() {
+        empty_groups_message.unwrap_or(message)
+    } else {
+        message
+    };
     tracing::warn!(
         request_id = %request.request_id,
         stream_id = %request.stream_id,
-        message,
-        active_group_count = active_groups.len(),
+        code = plan.code,
+        ?kind,
+        is_group_request,
+        active_group_count = conflict_groups.len(),
+        message = effective_message,
         "rejecting remote window stream start"
     );
-    send_stream_error_with_active_groups(
-        request,
-        outbox,
-        "remote_window_source_unavailable",
-        message,
-        active_groups,
-    );
+    let mut payload = stream_error_payload(request, plan.code, effective_message);
+    if !conflict_groups.is_empty() {
+        payload["activeGroups"] = json!(conflict_groups);
+    }
+    if let Some(extra) = encoder_budget_extra {
+        payload["maxEncoders"] = json!(extra.max_encoders);
+        payload["activeStreams"] = json!(extra.active_streams);
+    }
+    send_window_error(outbox, payload);
 }
 
 fn reject_unavailable_source(
@@ -1175,7 +1258,74 @@ fn reject_unavailable_source(
     outbox: &crate::encoder_pool::OutboundWsTx,
     message: &str,
 ) {
-    reject_unavailable_source_with_groups(request, outbox, message, &[]);
+    tracing::warn!(
+        request_id = %request.request_id,
+        stream_id = %request.stream_id,
+        message,
+        "rejecting remote window stream start"
+    );
+    send_stream_error(request, outbox, "remote_window_source_unavailable", message);
+}
+
+const SCREEN_RECORDING_DENIED_MESSAGE: &str =
+    "主机未授予“屏幕录制”权限，请在主机「系统设置 → 隐私与安全性 → 屏幕录制」中允许 ZTerm 并重启服务。";
+
+async fn handle_capture_open_error(
+    request: &RemoteWindowStreamStartRequestV2Payload,
+    outbox: &crate::encoder_pool::OutboundWsTx,
+    state: &Arc<AppState>,
+    err: CaptureOpenError,
+) {
+    let err_str = err.to_string();
+    tracing::warn!(
+        request_id = %request.request_id,
+        stream_id = %request.stream_id,
+        error = %err_str,
+        is_startup = err.is_startup(),
+        "could not open selected capture source"
+    );
+    if is_screen_recording_tcc_error(&err_str)
+        || (cfg!(target_os = "macos") && !crate::query_tcc_permissions().1)
+    {
+        emit_stream_start_failure(
+            request,
+            outbox,
+            state,
+            StreamStartFailureKind::ScreenRecordingPermissionDenied,
+            false,
+            SCREEN_RECORDING_DENIED_MESSAGE,
+            None,
+            None,
+            None,
+        )
+        .await;
+    } else if err.is_startup() {
+        emit_stream_start_failure(
+            request,
+            outbox,
+            state,
+            StreamStartFailureKind::SourceUnavailable,
+            false,
+            "无法打开所选来源，请刷新来源列表后重试。",
+            None,
+            None,
+            None,
+        )
+        .await;
+    } else {
+        emit_stream_start_failure(
+            request,
+            outbox,
+            state,
+            StreamStartFailureKind::StartFailed,
+            false,
+            &err_str,
+            None,
+            None,
+            None,
+        )
+        .await;
+    }
 }
 
 fn apply_atlas_strategy_from_state(state: &Arc<AppState>, cap: &Arc<CaptureVtSession>) {
@@ -2761,7 +2911,18 @@ pub(crate) async fn handle_start_v2(
                     {
                         Ok(res) => res,
                         Err(err) => {
-                            send_stream_start_failed(&req, out_tx, state, &err.to_string()).await;
+                            emit_stream_start_failure(
+                                &req,
+                                out_tx,
+                                state,
+                                StreamStartFailureKind::StartFailed,
+                                false,
+                                &err.to_string(),
+                                None,
+                                None,
+                                None,
+                            )
+                            .await;
                             return;
                         }
                     };
@@ -3045,8 +3206,18 @@ pub(crate) async fn handle_start_v2(
     let numbers = match atlas_request {
         Ok(request) => request,
         Err(message) => {
-            let active_groups = collect_current_active_groups(state).await;
-            reject_unavailable_source_with_groups(&req, out_tx, message, &active_groups);
+            emit_stream_start_failure(
+                &req,
+                out_tx,
+                state,
+                StreamStartFailureKind::SourceUnavailable,
+                false,
+                message,
+                None,
+                None,
+                None,
+            )
+            .await;
             return;
         }
     };
@@ -3056,8 +3227,18 @@ pub(crate) async fn handle_start_v2(
             return;
         }
         let Some(CaptureSource::Window { pid, id }) = source else {
-            let active_groups = collect_current_active_groups(state).await;
-            reject_unavailable_source_with_groups(&req, out_tx, "组合串流需要选择主窗口。", &active_groups);
+            emit_stream_start_failure(
+                &req,
+                out_tx,
+                state,
+                StreamStartFailureKind::SourceUnavailable,
+                false,
+                "组合串流需要选择主窗口。",
+                None,
+                None,
+                None,
+            )
+            .await;
             return;
         };
         // Do not release the previous stream, wake the display or change placement until
@@ -3074,24 +3255,38 @@ pub(crate) async fn handle_start_v2(
             }
         };
         if effective_multi_targets.len() != req.selected_targets.len() {
-            let active_groups = collect_current_active_groups(state).await;
-            reject_unavailable_source_with_groups(&req, out_tx, "组合串流只接受应用窗口。", &active_groups);
+            emit_stream_start_failure(
+                &req,
+                out_tx,
+                state,
+                StreamStartFailureKind::SourceUnavailable,
+                false,
+                "组合串流只接受应用窗口。",
+                None,
+                None,
+                None,
+            )
+            .await;
             return;
         }
         let Some(plan) = crate::workspace_atlas::prepare(&catalog,&primary,&effective_multi_targets,&numbers) else {
-            let active_groups = collect_current_active_groups(state).await;
             let suggested = crate::workspace_atlas::build_supported_group_suggestion(
                 &catalog,
                 &primary,
                 &effective_multi_targets,
             );
-            let conflict_groups = build_conflict_groups_with_suggestion(active_groups, suggested);
-            let msg = if conflict_groups.is_empty() {
-                "当前组合与主机限制冲突（最多支持 1+4 共 5 个窗口），请刷新窗口列表后重试。"
-            } else {
-                "当前组合与主机已支持的组合冲突（最多支持 1+4 共 5 个窗口），是否选择已经支持的这个组合？"
-            };
-            reject_unavailable_source_with_groups(&req, out_tx, msg, &conflict_groups);
+            emit_stream_start_failure(
+                &req,
+                out_tx,
+                state,
+                StreamStartFailureKind::GroupConflict,
+                true,
+                "当前组合超过主机限制（最多支持 1+4 共 5 个窗口），是否选择主机已支持的组合？",
+                Some("当前组合超过主机限制（最多支持 1+4 共 5 个窗口），请调整所选窗口后重试。"),
+                suggested,
+                None,
+            )
+            .await;
             return;
         };
         // The stage raises its first requested window, independent of canonical tile order.
@@ -3237,8 +3432,18 @@ pub(crate) async fn handle_start_v2(
             }
             crate::ontology::ServerReentryDecision::RejectForeignPendingWorkspace => {
                 drop(guard);
-                let active_groups = collect_current_active_groups(state).await;
-                reject_unavailable_source_with_groups(&req, out_tx, "主机正在等待其他设备的布局确认，是否选择已经支持的组合？", &active_groups);
+                emit_stream_start_failure(
+                    &req,
+                    out_tx,
+                    state,
+                    StreamStartFailureKind::ForeignPendingLayout,
+                    workspace,
+                    "主机正在等待其他设备的布局确认，是否选择已支持的组合？",
+                    Some("主机正在等待其他设备的布局确认，请稍后重试。"),
+                    None,
+                    None,
+                )
+                .await;
                 return;
             }
             crate::ontology::ServerReentryDecision::ReleaseSameConnAndRestart => {
@@ -3836,27 +4041,28 @@ pub(crate) async fn handle_start_v2(
                     })
                     .collect()
             };
-            let active_groups = collect_current_active_groups(state).await;
             tracing::warn!(
                 max_encoders,
                 active_encoders,
                 requested_pid = enc_pid,
                 requested_wid = enc_wid,
-                active_group_count = active_groups.len(),
                 "rejecting stream start: host encoder budget exceeded"
             );
-            let mut payload = json!({
-                "requestId": req.request_id,
-                "streamId": req.stream_id,
-                "code": "remote_window_encoder_budget_exceeded",
-                "message": format!("当前主机编码资源已满（上限 {max_encoders} 路独立编码），是否选择已经支持的组合？"),
-                "maxEncoders": max_encoders,
-                "activeStreams": active_streams_summary,
-            });
-            if !active_groups.is_empty() {
-                payload["activeGroups"] = json!(active_groups);
-            }
-            send_window_error(out_tx, payload);
+            emit_stream_start_failure(
+                &req,
+                out_tx,
+                state,
+                StreamStartFailureKind::EncoderBudgetExceeded,
+                workspace,
+                &format!("当前主机编码资源已满（上限 {max_encoders} 路独立编码），是否选择已经支持的组合？"),
+                Some(&format!("当前主机编码资源已满（上限 {max_encoders} 路独立编码），请先关闭其他串流后重试。")),
+                None,
+                Some(EncoderBudgetErrorExtra {
+                    max_encoders,
+                    active_streams: active_streams_summary,
+                }),
+            )
+            .await;
             return;
         }
     };
@@ -3877,8 +4083,18 @@ pub(crate) async fn handle_start_v2(
             Err(_) => StageTransitionPendingDecision::Reject,
         };
         if decision == StageTransitionPendingDecision::Reject {
-            let active_groups = collect_current_active_groups(state).await;
-            reject_unavailable_source_with_groups(&req, out_tx, "主机正在等待上一份布局确认，是否选择已经支持的组合？", &active_groups);
+            emit_stream_start_failure(
+                &req,
+                out_tx,
+                state,
+                StreamStartFailureKind::ForeignPendingLayout,
+                workspace,
+                "主机正在等待上一份布局确认，是否选择已支持的组合？",
+                Some("主机正在等待上一份布局确认，请稍后重试。"),
+                None,
+                None,
+            )
+            .await;
             return;
         }
     }
@@ -4006,8 +4222,18 @@ pub(crate) async fn handle_start_v2(
                     // dedicated source, so the desktop crop fallback does not apply here.
                     let Some(atlas) = confirmed else {
                         schedule_desktop_stage_release_if_unused(state).await;
-                        let active_groups = collect_current_active_groups(state).await;
-                        reject_unavailable_source_with_groups(&req, out_tx, "无法确认窗口权限、位置或原始像素尺寸，是否选择已经支持的组合？", &active_groups);
+                        emit_stream_start_failure(
+                            &req,
+                            out_tx,
+                            state,
+                            StreamStartFailureKind::SourceUnavailable,
+                            false,
+                            "无法确认窗口权限、位置或原始像素尺寸，请刷新窗口列表。",
+                            None,
+                            None,
+                            None,
+                        )
+                        .await;
                         return;
                     };
                     tiled_layout = Some(atlas.layout);
@@ -4186,8 +4412,18 @@ pub(crate) async fn handle_start_v2(
                                 "workspace_atlas plan.confirm rejected native live bounds"
                             );
                             schedule_desktop_stage_release_if_unused(state).await;
-                            let active_groups = collect_current_active_groups(state).await;
-                            reject_unavailable_source_with_groups(&req, out_tx, "窗口状态已变化，是否选择已经支持的组合？", &active_groups);
+                            emit_stream_start_failure(
+                                &req,
+                                out_tx,
+                                state,
+                                StreamStartFailureKind::SourceUnavailable,
+                                false,
+                                "窗口状态已变化，请刷新窗口列表后重试。",
+                                None,
+                                None,
+                                None,
+                            )
+                            .await;
                             return;
                         };
                         tiled_layout = Some(atlas.layout);
@@ -4215,8 +4451,18 @@ pub(crate) async fn handle_start_v2(
                     }
                     StageFallbackAction::RejectUnavailable | StageFallbackAction::UseStaged => {
                         schedule_desktop_stage_release_if_unused(state).await;
-                        let active_groups = collect_current_active_groups(state).await;
-                        reject_unavailable_source_with_groups(&req, out_tx, "所选窗口已关闭或无法唤起，是否选择已经支持的组合？", &active_groups);
+                        emit_stream_start_failure(
+                            &req,
+                            out_tx,
+                            state,
+                            StreamStartFailureKind::SourceUnavailable,
+                            false,
+                            "所选窗口已关闭或无法唤起，请刷新窗口列表。",
+                            None,
+                            None,
+                            None,
+                        )
+                        .await;
                         return;
                     }
                 }
@@ -4372,8 +4618,18 @@ pub(crate) async fn handle_start_v2(
     } else if let Some((canvas, _)) = &atlas_capture {
         *canvas
     } else if workspace {
-        let active_groups = collect_current_active_groups(state).await;
-        reject_unavailable_source_with_groups(&req, out_tx, "主机窗口组合不可用，是否选择已经支持的组合？", &active_groups);
+        emit_stream_start_failure(
+            &req,
+            out_tx,
+            state,
+            StreamStartFailureKind::SourceUnavailable,
+            false,
+            "主机窗口组合暂不可用，请刷新窗口列表后重试。",
+            None,
+            None,
+            None,
+        )
+        .await;
         return;
     } else if let Some((_cx, _cy, cw, ch)) = crop_rect.or(display_bounds) {
         zterm_capture_vt::fit_canvas((capture_width, capture_height), cw, ch)
@@ -4528,6 +4784,24 @@ pub(crate) async fn handle_start_v2(
                 ?encoder_key,
                 "active encoder key had incompatible subscribers; allocating distinct encoder instead of refusing"
             );
+            if cfg!(target_os = "macos") && !crate::query_tcc_permissions().1 {
+                if workspace || crop_rect.is_some() {
+                    schedule_desktop_stage_release_if_unused(state).await;
+                }
+                emit_stream_start_failure(
+                    &req,
+                    out_tx,
+                    state,
+                    StreamStartFailureKind::ScreenRecordingPermissionDenied,
+                    false,
+                    SCREEN_RECORDING_DENIED_MESSAGE,
+                    None,
+                    None,
+                    None,
+                )
+                .await;
+                return;
+            }
             let startup_timeout_ms = if tiles.is_empty() { 5000 } else { 8000 };
             let arc_cap = match open_capture_session(capture_cfg.clone(), capture_budget, &tiles, startup_timeout_ms).await {
                 Ok(cap) => cap,
@@ -4535,19 +4809,7 @@ pub(crate) async fn handle_start_v2(
                     if workspace || crop_rect.is_some() {
                         schedule_desktop_stage_release_if_unused(state).await;
                     }
-                    if err.is_startup() {
-                        let active_groups = collect_current_active_groups(state).await;
-                        tracing::warn!(%err, "could not open selected capture source");
-                        reject_unavailable_source_with_groups(&req, out_tx, "无法打开所选来源。请刷新来源列表。", &active_groups);
-                    } else {
-                        tracing::warn!(
-                            request_id = %req.request_id,
-                            stream_id = %req.stream_id,
-                            error = %err,
-                            "capture start failed for distinct encoder"
-                        );
-                        send_stream_start_failed(&req, out_tx, state, &err.to_string()).await;
-                    }
+                    handle_capture_open_error(&req, out_tx, state, err).await;
                     return;
                 }
             };
@@ -4588,6 +4850,24 @@ pub(crate) async fn handle_start_v2(
                 }
                 crate::encoder_pool::drop_captures_blocking(evicted).await;
             }
+            if cfg!(target_os = "macos") && !crate::query_tcc_permissions().1 {
+                if workspace || crop_rect.is_some() {
+                    schedule_desktop_stage_release_if_unused(state).await;
+                }
+                emit_stream_start_failure(
+                    &req,
+                    out_tx,
+                    state,
+                    StreamStartFailureKind::ScreenRecordingPermissionDenied,
+                    false,
+                    SCREEN_RECORDING_DENIED_MESSAGE,
+                    None,
+                    None,
+                    None,
+                )
+                .await;
+                return;
+            }
             let startup_timeout_ms = if tiles.is_empty() { 5000 } else { 8000 };
             let arc_cap = match open_capture_session(capture_cfg.clone(), capture_budget, &tiles, startup_timeout_ms).await {
                 Ok(cap) => cap,
@@ -4595,19 +4875,7 @@ pub(crate) async fn handle_start_v2(
                     if workspace || crop_rect.is_some() {
                         schedule_desktop_stage_release_if_unused(state).await;
                     }
-                    if err.is_startup() {
-                        let active_groups = collect_current_active_groups(state).await;
-                        tracing::warn!(%err, "could not open selected capture source");
-                        reject_unavailable_source_with_groups(&req, out_tx, "无法打开所选来源。请刷新来源列表。", &active_groups);
-                    } else {
-                        tracing::warn!(
-                            request_id = %req.request_id,
-                            stream_id = %req.stream_id,
-                            error = %err,
-                            "capture start failed"
-                        );
-                        send_stream_start_failed(&req, out_tx, state, &err.to_string()).await;
-                    }
+                    handle_capture_open_error(&req, out_tx, state, err).await;
                     return;
                 }
             };

@@ -625,7 +625,7 @@ describe('MacAppShell layout (red baseline)', () => {
   it('opens the local file browser only from an explicit shell command without touching runtime connect', () => {
     const { container } = renderShell(createInitialWorkbenchState());
     const filesButton = Array.from(container.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('Files'),
+      button.getAttribute('data-testid') === 'mac-files-button',
     ) as HTMLButtonElement | undefined;
 
     expect(filesButton).toBeTruthy();
@@ -764,7 +764,7 @@ describe('MacAppShell layout (red baseline)', () => {
     ensureRuntimeMock.mockClear();
 
     fireEvent.click(Array.from(container.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('Discover sessions'),
+      button.textContent?.includes('发现会话'),
     )!);
 
     await waitFor(() => {
@@ -773,7 +773,7 @@ describe('MacAppShell layout (red baseline)', () => {
     expect(ensureRuntimeMock).not.toHaveBeenCalled();
 
     fireEvent.click(Array.from(container.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('Save & connect'),
+      button.textContent?.includes('保存并连接'),
     )!);
 
     await waitFor(() => expect(ensureRuntimeMock).toHaveBeenCalledWith(expect.objectContaining({
@@ -1177,7 +1177,8 @@ describe('MacAppShell layout (red baseline)', () => {
     expect(toggleFloating).not.toHaveBeenCalled();
     expect(setFloatingOrb).not.toHaveBeenCalled();
 
-    // Empty sole tab disables topbar float and orb buttons so main window is never hidden/floated.
+    // Empty sole tab disables layout-menu float and orb buttons so main window is never hidden/floated.
+    fireEvent.click(screen.getByTestId('mac-window-layout-menu-toggle'));
     const floatBtn = screen.getByTestId('mac-window-float-button') as HTMLButtonElement;
     const orbBtn = screen.getByTestId('mac-window-orb-button') as HTMLButtonElement;
     expect(floatBtn.disabled).toBe(true);
@@ -1269,7 +1270,8 @@ describe('MacAppShell layout (red baseline)', () => {
     expect(screen.getByTestId('mac-app-tab-tab-two')).toBeTruthy();
     expect(setFloatingOrb).not.toHaveBeenCalled();
 
-    // 3. Topbar 缩球 button detaches ONLY active tab-two to an orb; never calls setFloatingOrb on main window.
+    // 3. Layout menu 缩球 button detaches ONLY active tab-two to an orb; never calls setFloatingOrb on main window.
+    fireEvent.click(screen.getByTestId('mac-window-layout-menu-toggle'));
     fireEvent.click(screen.getByTestId('mac-window-orb-button'));
     await waitFor(() => expect(detachPaneToFloatingWindow).toHaveBeenCalledTimes(3));
     expect(detachPaneToFloatingWindow).toHaveBeenLastCalledWith(

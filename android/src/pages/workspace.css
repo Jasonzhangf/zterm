@@ -3,16 +3,25 @@
   align-items: center;
   min-width: 0;
   gap: 4px;
-  flex: 1 1 auto;
   color: var(--zterm-panel-text, #ebedf3);
 }
+.workspace-strip {
+  flex: 1 1 auto;
+}
 .workspace-tabs {
+  flex: 1 1 0;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
   touch-action: pan-x;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
+}
+.workspace-tab-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
 }
 .workspace-strip button, .workspace-menu button, .workspace-empty button {
   color: inherit;
@@ -62,9 +71,9 @@
   border-radius: 0;
   background: transparent;
   min-width: 34px;
-  max-width: 74px;
+  max-width: 96px;
   padding: 0 4px 0 8px;
-  min-height: 34px;
+  min-height: 36px;
 }
 .workspace-tab-item .workspace-tab-select[aria-current="page"] {
   background: transparent;
@@ -74,9 +83,9 @@
   border: 0;
   border-radius: 0;
   background: transparent;
-  min-width: 22px;
-  width: 22px;
-  min-height: 34px;
+  min-width: 24px;
+  width: 24px;
+  min-height: 36px;
   padding: 0;
   font-size: 13px;
   opacity: 0.72;
@@ -309,6 +318,11 @@
   background: var(--zterm-settings-accent);
   color: var(--zterm-settings-accent-text);
 }
+.workspace-empty .workspace-secondary {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  color: var(--zterm-panel-text, #ebedf3);
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+}
 .workspace-binding-notice {
   position: absolute;
   inset: 4px 15% auto;
@@ -405,18 +419,18 @@
 .workspace-pane-actions button:active { background: color-mix(in srgb, currentColor 14%, transparent); }
 .workspace-pane-actions button[aria-pressed=true] { color: var(--zterm-settings-accent-text); background: var(--zterm-settings-accent); }
 /* Keep the original hit areas while reducing the visible close badges. */
-[data-pane-active] .workspace-pane-actions:has(> button:only-child) {
+[data-pane-active] .workspace-pane-actions:has(> button.workspace-pane-close-btn:only-child) {
   top: 0;
   right: 0;
   background: transparent;
   box-shadow: none;
 }
-[data-pane-active] .workspace-pane-actions > button:only-child {
+[data-pane-active] .workspace-pane-actions > button.workspace-pane-close-btn:only-child {
   place-items: start end;
   padding: 2px;
   font-size: 0;
 }
-[data-pane-active] .workspace-pane-actions > button:only-child::before {
+[data-pane-active] .workspace-pane-actions > button.workspace-pane-close-btn:only-child::before {
   content: '×';
   width: var(--close-size, 16px);
   height: var(--close-size, 16px);
@@ -518,8 +532,31 @@
 .workspace-strip { container-type: inline-size; }
 .workspace-strip svg { vertical-align: middle; }
 .workspace-split-label { margin-inline-start: 5px; }
+@container (max-width: 390px) {
+  .workspace-tab-actions .workspace-action-label { display: none; }
+  .workspace-tab-actions button { padding-inline: 6px !important; min-width: 32px; }
+  .workspace-tab-item .workspace-tab-select { max-width: 82px; padding: 0 3px 0 7px; }
+}
 @container (max-width: 310px) {
   .workspace-split-label { display: none; }
+}
+.workspace-network-hint {
+  position: fixed;
+  top: calc(max(var(--zterm-native-safe-top, 0px), env(safe-area-inset-top, 0px)) + 52px);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 32px);
+  z-index: 21000;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--zterm-panel-surface, #1e293b);
+  color: var(--zterm-panel-text, #f8fafc);
+  border: 1px solid var(--zterm-panel-border, rgba(148, 163, 184, 0.35));
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+  white-space: nowrap;
 }
 .workspace-menu.workspace-popover {
   position: absolute;

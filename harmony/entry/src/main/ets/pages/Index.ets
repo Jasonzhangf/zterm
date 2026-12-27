@@ -11,6 +11,20 @@ import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { SystemBarsBridge } from '../theme/SystemBarsBridge';
 import { HarmonyWebOtaManager } from '../ota/HarmonyWebOtaManager';
 import { HarmonyFileBridge } from '../files/HarmonyFileBridge';
+import {
+  HARMONY_CONTENT_TYPES,
+  classifyDropRecordKind,
+  decideBackPressAction,
+  inferDropMime,
+  inferDropName,
+  isImageFileName,
+  resolveOrientationKey,
+  routeLocalResourceRequest,
+  type BackPressAction,
+  type DropRecordKind,
+  type LocalResourceRoute,
+  type OrientationKey,
+} from '../policy/HarmonyFileAndShellPolicy';
 
 // ArkWeb gives resource:// documents an opaque origin, so module scripts
 // cannot load. Serve only the bundled Vite files under one local origin.
@@ -46,12 +60,6 @@ const NATIVE_FOREGROUND_RESUME_SCRIPT =
   'window.ZTermNativeLifecycle && window.ZTermNativeLifecycle.notifyForegroundResume()';
 const NATIVE_NETWORK_CHANGE_SCRIPT =
   'window.ZTermNativeLifecycle && window.ZTermNativeLifecycle.notifyNetworkChange && window.ZTermNativeLifecycle.notifyNetworkChange()';
-const CONTENT_TYPES: Record<string, string> = {
-  'html': 'text/html', 'js': 'text/javascript', 'css': 'text/css', 'png': 'image/png',
-  'svg': 'image/svg+xml', 'wasm': 'application/wasm', 'woff2': 'font/woff2',
-  'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'webp': 'image/webp', 'gif': 'image/gif',
-  'bmp': 'image/bmp', 'pdf': 'application/pdf', 'txt': 'text/plain', 'json': 'application/json'
-};
 
 interface StoredDropEntry {
   buffer: ArrayBuffer;
@@ -71,35 +79,6 @@ interface HarmonyDropPayloadItem {
 
 const MAX_SUPERHUB_DROP_BYTES = 32 * 1024 * 1024;
 const DROP_ENTRY_TTL_MS = 120_000;
-
-function inferDropName(uri: string, fallback: string): string {
-  const clean = uri.split(/[?#]/)[0];
-  const slash = clean.lastIndexOf('/');
-  if (slash >= 0 && slash + 1 < clean.length) {
-    try {
-      return decodeURIComponent(clean.slice(slash + 1));
-    } catch {
-      return clean.slice(slash + 1);
-    }
-  }
-  return fallback;
-}
-
-function inferDropMime(name: string, fallbackMime: string): string {
-  const dot = name.lastIndexOf('.');
-  if (dot >= 0 && dot + 1 < name.length) {
-    const ext = name.slice(dot + 1).toLowerCase();
-    const mapped = CONTENT_TYPES[ext];
-    if (mapped) {
-      return mapped;
-    }
-  }
-  return fallbackMime;
-}
-
-function isImageFileName(name: string): boolean {
-  return /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(name);
-}
 
 class SuperHubDropBridge {
   private entries: Map<string, StoredDropEntry> = new Map();
@@ -195,40 +174,43 @@ class SuperHubDropBridge {
       const items: HarmonyDropPayloadItem[] = [];
       for (let i = 0; i < records.length; i++) {
         const record = records[i];
-        const primaryType = record.getType();
-        if (primaryType === uniformTypeDescriptor.UniformDataType.PLAIN_TEXT) {
-          const textRecord = record as unifiedDataChannel.PlainText;
-          if (textRecord.textContent && textRecord.textContent.length > 0) {
-            items.push({ kind: 'text', text: textRecord.textContent });
-          }
-          continue;
-        }
-        if (primaryType === uniformTypeDescriptor.UniformDataType.HYPERLINK) {
-          const linkRecord = record as unifiedDataChannel.Hyperlink;
-          if (linkRecord.url && linkRecord.url.length > 0) {
-            items.push({ kind: 'text', text: linkRecord.url });
-          }
-          continue;
-        }
-        if (primaryType === uniformTypeDescriptor.UniformDataType.IMAGE || primaryType.indexOf('image') >= 0) {
-          const imgRecord = record as unifiedDataChannel.Image;
-          const uri = imgRecord.imageUri || imgRecord.uri || '';
-          const stored = this.storeUri(uri, 'image');
-          if (stored) {
-            items.push(stored);
-          }
-          continue;
-        }
-        if (
-          primaryType === uniformTypeDescriptor.UniformDataType.FILE
-          || primaryType === uniformTypeDescriptor.UniformDataType.FILE_URI
-        ) {
-          const fileRecord = record as unifiedDataChannel.File;
-          const stored = this.storeUri(fileRecord.uri || '', 'file');
-          if (stored) {
-            items.push(stored);
-          }
-        }
+        const kind: DropRecordKind = classifyDropRecordKind(record.getType(), {
+          plainTextType: uniformTypeDescriptor.UniformDataType.PLAIN_TEXT,
+          hyperlinkType: uniformTypeDescriptor.UniformDataType.HYPERLINK,
+          imageType: uniformTypeDescriptor.UniformDataType.IMAGE,
+          fileType: uniformTypeDescriptor.UniformDataType.FILE,
+          fileUriType: uniformTypeDescriptor.UniformDataType.FILE_URI,
+        });
+        const handlers: Record<DropRecordKind, () => void> = {
+          TEXT: (): void => {
+            const textRecord = record as unifiedDataChannel.PlainText;
+            if (textRecord.textContent && textRecord.textContent.length > 0) {
+              items.push({ kind: 'text', text: textRecord.textContent });
+            }
+          },
+          HYPERLINK: (): void => {
+            const linkRecord = record as unifiedDataChannel.Hyperlink;
+            if (linkRecord.url && linkRecord.url.length > 0) {
+              items.push({ kind: 'text', text: linkRecord.url });
+            }
+          },
+          IMAGE: (): void => {
+            const imgRecord = record as unifiedDataChannel.Image;
+            const stored = this.storeUri(imgRecord.imageUri || imgRecord.uri || '', 'image');
+            if (stored) {
+              items.push(stored);
+            }
+          },
+          FILE: (): void => {
+            const fileRecord = record as unifiedDataChannel.File;
+            const stored = this.storeUri(fileRecord.uri || '', 'file');
+            if (stored) {
+              items.push(stored);
+            }
+          },
+          IGNORE: (): void => {},
+        };
+        handlers[kind]();
       }
       if (items.length === 0) {
         return;
@@ -271,31 +253,39 @@ function localResource(
   superHubDrop?: SuperHubDropBridge,
   webOta?: HarmonyWebOtaManager,
 ): WebResourceResponse | null {
-  if (!url.startsWith(APP_ORIGIN)) {
-    return null;
-  }
-  const path = url.slice(APP_ORIGIN.length).split(/[?#]/)[0];
-  if (path.startsWith('__harmony_drop/') && superHubDrop) {
-    return superHubDrop.serveDropResource(path);
-  }
-  const mime = CONTENT_TYPES[path.slice(path.lastIndexOf('.') + 1)];
-  if (!mime || path.indexOf('..') >= 0 || !/^(index\.html|web-meta\.json|assets\/[\w.-]+\.[a-z0-9]+)$/.test(path)) {
-    const response = new WebResourceResponse();
-    response.setResponseCode(404);
-    response.setReasonMessage('Not Found');
-    response.setResponseData('');
-    return response;
-  }
-  const otaResponse: WebResourceResponse | null = webOta ? webOta.tryServeAsset(path, mime) : null;
-  if (otaResponse !== null) {
-    return otaResponse;
-  }
-  const response = new WebResourceResponse();
-  response.setResponseCode(200);
-  response.setReasonMessage('OK');
-  response.setResponseMimeType(mime);
-  response.setResponseData($rawfile('web/' + path));
-  return response;
+  const startsWithAppOrigin = url.startsWith(APP_ORIGIN);
+  const path = startsWithAppOrigin ? url.slice(APP_ORIGIN.length).split(/[?#]/)[0] : '';
+  const mime = HARMONY_CONTENT_TYPES[path.slice(path.lastIndexOf('.') + 1)];
+  const route: LocalResourceRoute = routeLocalResourceRequest({
+    startsWithAppOrigin,
+    path,
+    hasDropBridge: Boolean(superHubDrop),
+    hasMime: Boolean(mime),
+  });
+  const handlers: Record<LocalResourceRoute, () => WebResourceResponse | null> = {
+    PASS_THROUGH: (): WebResourceResponse | null => null,
+    SERVE_DROP: (): WebResourceResponse | null => (superHubDrop as SuperHubDropBridge).serveDropResource(path),
+    NOT_FOUND: (): WebResourceResponse | null => {
+      const response = new WebResourceResponse();
+      response.setResponseCode(404);
+      response.setReasonMessage('Not Found');
+      response.setResponseData('');
+      return response;
+    },
+    SERVE_APP_ASSET: (): WebResourceResponse | null => {
+      const otaResponse: WebResourceResponse | null = webOta ? webOta.tryServeAsset(path, mime) : null;
+      if (otaResponse !== null) {
+        return otaResponse;
+      }
+      const response = new WebResourceResponse();
+      response.setResponseCode(200);
+      response.setReasonMessage('OK');
+      response.setResponseMimeType(mime);
+      response.setResponseData($rawfile('web/' + path));
+      return response;
+    },
+  };
+  return handlers[route]();
 }
 
 // ArkWeb owns the focused editor, composition and keyboard avoidance. A tap
@@ -716,11 +706,12 @@ class OrientationBridge {
   }
 
   setOrientation(mode: string): void {
-    const targetMode = mode === 'landscape'
-      ? window.Orientation.LANDSCAPE
-      : mode === 'portrait'
-        ? window.Orientation.PORTRAIT
-        : window.Orientation.FOLLOW_DESKTOP;
+    const orientationMap: Record<OrientationKey, window.Orientation> = {
+      LANDSCAPE: window.Orientation.LANDSCAPE,
+      PORTRAIT: window.Orientation.PORTRAIT,
+      FOLLOW_DESKTOP: window.Orientation.FOLLOW_DESKTOP,
+    };
+    const targetMode = orientationMap[resolveOrientationKey(mode)];
     const winPromise = this.resolveWindow
       ? this.resolveWindow()
       : Promise.reject(new Error('Harmony window unavailable'));
@@ -960,19 +951,28 @@ struct Index {
   // Controller history is the only history owner. Before attachment or at the
   // root, let the system perform its normal Back action.
   onBackPress(): boolean {
-    if (this.remoteAndroidGestureCaptureActive && this.controllerAttached) {
-      this.controller.runJavaScript("window.dispatchEvent(new CustomEvent('zterm-remote-android-back'));").catch((_error: Error) => {});
-      return true;
-    }
-    if (this.pasteVisible) {
-      this.clipboard.cancel();
-      return true;
-    }
-    if (!this.controllerAttached || !this.controller.accessBackward()) {
-      return false;
-    }
-    this.controller.backward();
-    return true;
+    const action: BackPressAction = decideBackPressAction({
+      remoteAndroidGestureCaptureActive: this.remoteAndroidGestureCaptureActive,
+      controllerAttached: this.controllerAttached,
+      pasteVisible: this.pasteVisible,
+      canGoBack: this.controllerAttached && this.controller.accessBackward(),
+    });
+    const handlers: Record<BackPressAction, () => boolean> = {
+      DISPATCH_REMOTE_BACK: (): boolean => {
+        this.controller.runJavaScript("window.dispatchEvent(new CustomEvent('zterm-remote-android-back'));").catch((_error: Error) => {});
+        return true;
+      },
+      CANCEL_PASTE: (): boolean => {
+        this.clipboard.cancel();
+        return true;
+      },
+      SYSTEM_BACK: (): boolean => false,
+      WEB_BACKWARD: (): boolean => {
+        this.controller.backward();
+        return true;
+      },
+    };
+    return handlers[action]();
   }
 
   build() {

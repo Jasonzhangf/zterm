@@ -436,7 +436,7 @@ describe('Wave 13 & Wave 22C Mac Chip Spec Conformance (RemoteWindowClient, Stag
     };
     expect(MAC_RW_SILENT_RECOVERY_CHIPS.run(DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY, recHot)).toEqual({
       action: 'reconnect-transport-and-retry',
-      retryDelayMs: 800,
+      retryDelayMs: 300,
       triggerTransportReconnect: true,
     });
     expect(

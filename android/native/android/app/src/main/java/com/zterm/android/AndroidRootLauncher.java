@@ -55,9 +55,9 @@ final class AndroidRootLauncher {
     }
 
     static String buildWorkerShellCommand(int port, String tokenFilePath) {
-        return "CLASSPATH=$(pm path com.zterm.android | cut -d: -f2) "
-            + "exec app_process /system/bin com.zterm.android.AndroidShellWorkerMain "
-            + "--port " + port + " --token-file '" + tokenFilePath.replace("'", "'\\''") + "'";
+        return "APK_PATH=$(pm path com.zterm.android | cut -d: -f2); "
+            + "CLASSPATH=\"$APK_PATH\" exec app_process /system/bin com.zterm.android.AndroidShellWorkerMain "
+            + "--port " + port + " --apk-path \"$APK_PATH\" --token-file '" + tokenFilePath.replace("'", "'\\''") + "'";
     }
 
     JSONObject startRootWorker(Context context, AndroidPrivilegedWorkerClient workerClient, int preferredPort)

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RemoteWindowActiveEncoderGroup } from '../connection/remote-window-protocol';
 import {
+  classifyRemoteWindowConflictError,
   formatSupportedGroupMembers,
   haveGroupMembersChanged,
   orderSupportedGroupsForPrompt,
@@ -109,5 +110,33 @@ describe('group-sync operators', () => {
       removedIds: ['app-window:10:1'],
       changed: true,
     });
+  });
+
+  it('classifyRemoteWindowConflictError enforces single-entry conflict classification', () => {
+    const sampleGroups = [{ groupId: 'app-group:-11:100:0' }];
+    expect(classifyRemoteWindowConflictError({
+      code: 'remote_window_encoder_budget_exceeded',
+      activeGroups: [],
+    })).toEqual({ isConflict: true, conflictKind: 'encoder-budget', nonRetryable: true });
+    expect(classifyRemoteWindowConflictError({
+      code: 'remote_window_group_conflict',
+      activeGroups: sampleGroups,
+    })).toEqual({ isConflict: true, conflictKind: 'group-conflict', nonRetryable: true });
+    expect(classifyRemoteWindowConflictError({
+      code: 'remote_window_group_conflict',
+      activeGroups: [],
+    })).toEqual({ isConflict: false, conflictKind: 'none', nonRetryable: false });
+    expect(classifyRemoteWindowConflictError({
+      code: 'remote_window_screen_recording_denied',
+      activeGroups: sampleGroups,
+    })).toEqual({ isConflict: false, conflictKind: 'none', nonRetryable: true });
+    expect(classifyRemoteWindowConflictError({
+      code: 'remote_window_source_unavailable',
+      activeGroups: sampleGroups,
+    })).toEqual({ isConflict: false, conflictKind: 'none', nonRetryable: false });
+    expect(classifyRemoteWindowConflictError({
+      code: 'remote_window_start_failed',
+      activeGroups: sampleGroups,
+    })).toEqual({ isConflict: false, conflictKind: 'none', nonRetryable: false });
   });
 });

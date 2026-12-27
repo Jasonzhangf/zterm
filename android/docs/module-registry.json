@@ -495,6 +495,8 @@
         "src/App.dynamic-refresh.test.tsx",
         "src/lib/android-permission-checklist.ts",
         "src/lib/android-permission-checklist.test.ts",
+        "src/lib/android-permission-checklist-policy.ts",
+        "src/lib/android-permission-checklist-policy.test.ts",
         "src/components/terminal/SessionScheduleSheet.tsx",
         "src/components/terminal/TerminalCornerActions.tsx",
         "src/hooks/useAppPageState.ts",
@@ -3060,7 +3062,9 @@
       "owned_paths": [
         "src/plugins/AndroidDaemonHostPlugin.ts",
         "src/components/settings/AndroidHostSettingsSection.tsx",
-        "src/components/settings/AndroidHostSettingsSection.test.tsx"
+        "src/components/settings/AndroidHostSettingsSection.test.tsx",
+        "src/components/settings/android-host-settings-policy.ts",
+        "src/components/settings/android-host-settings-policy.test.ts"
       ]
     }
   ]

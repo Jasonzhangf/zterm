@@ -113,6 +113,8 @@ return undefined;
       || state.streamErrorMessage?.includes('remote_window_takeover')
       || state.streamErrorMessage?.includes('编码资源已满')
       || state.streamErrorMessage?.includes('remote_window_encoder_budget_exceeded')
+      || state.streamErrorMessage?.includes('remote_window_screen_recording_denied')
+      || state.streamErrorMessage?.includes('屏幕录制')
       || state.streamErrorMessage?.includes('已锁屏'),
     ));
   const isErrorOrWaiting = state.phase === 'targetLocked' && state.streamStatus === 'error' && !autoReconnectSuppressed;

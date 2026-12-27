@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   ALL_GOVERNED_APPSDK_UNITS,
+  checkMacroAwareCircuitsAndRegistry,
   checkRepoAppsdkGovernance,
   COMPILE_TIME_CHIP_JS_FILES,
   COMPILE_TIME_CHIP_RUST_FILES,
@@ -112,6 +113,35 @@ test("full-repo gate rejects runtime FixedChips regressions and forbidden layer 
     assert.ok(broken.errors.some((e) => e.includes("hollow () slot in Rust CompositeChip")));
     assert.ok(broken.errors.some((e) => e.includes("hollow undefined, number, number slot in TypeScript CompositeChip")));
     assert.ok(broken.errors.some((e) => e.includes("legacy dynamic SESE .graph.json forbidden")));
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
+test("macro-aware circuit gate enforces @table:chips registration, 2+ stages, and valid wires", () => {
+  const fixture = mkdtempSync(join(tmpdir(), "zterm-macro-circuit-"));
+  try {
+    writeFixture(
+      fixture,
+      "rust/crates/zterm-network/src/chips_registry.rs",
+      '// @table:chips module=chip_registry\npub const CHIP_REGISTRY: &[ChipRegistryRow] = &[\n  ChipRegistryRow { chip_id: "good.circuit" },\n  ChipRegistryRow { chip_id: "dead.circuit" },\n  ChipRegistryRow { chip_id: "single.shell" },\n  ChipRegistryRow { chip_id: "broken.wire" },\n];\n',
+    );
+    writeFixture(
+      fixture,
+      "rust/crates/zterm-network/src/sample.rs",
+      [
+        'zterm_chips_linear!(good, CompositeChip<C, A, B>, "good.circuit", "in", "mid", "out", ("s1", f1), ("s2", f2));',
+        'zterm_chips_linear!(unreg, CompositeChip<C, A, B>, "unregistered.circuit", "in", "mid", "out", ("s1", f1), ("s2", f2));',
+        'zterm_chips_chain!(single, CompositeChip<C, A, B>, chain "single.shell", "in", "out", stages [ ("only", "in", "out", f1) ]);',
+        'zterm_chips_chain!(bad, CompositeChip<C, A, B>, chain "broken.wire", "in", "out", stages [ ("s1", "in", "mid", f1), ("s2", "missing", "out", f2) ]);',
+      ].join("\n"),
+    );
+    const errs = checkMacroAwareCircuitsAndRegistry(fixture);
+    assert.ok(errs.some((e) => e.includes('unregistered circuit "unregistered.circuit"')), errs.join("\n"));
+    assert.ok(errs.some((e) => e.includes('dead registered chip "dead.circuit"')), errs.join("\n"));
+    assert.ok(errs.some((e) => e.includes('single-chip or empty shell circuit "single.shell"')), errs.join("\n"));
+    assert.ok(errs.some((e) => e.includes('broken input wire in circuit "broken.wire"')), errs.join("\n"));
+    assert.ok(!errs.some((e) => e.includes("good.circuit")), errs.join("\n"));
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }

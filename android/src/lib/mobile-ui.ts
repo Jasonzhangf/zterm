@@ -135,6 +135,13 @@ export const SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE = createStorageSchemaTabl
       fallback: 'all' as SettingsNavigationCategoryId,
       allowed: ['all', 'connection', 'terminal', 'input', 'remote-window', 'system'] as const,
     },
+    expandRelayLogin: {
+      kind: 'boolean',
+      key: 'zterm:settings-expand-relay-login',
+      fallback: false,
+      trueLiteral: '1',
+      falseLiteral: '0',
+    },
     diagAutoRun: {
       kind: 'boolean',
       key: 'zterm:diag-auto-run',

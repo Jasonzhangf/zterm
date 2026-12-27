@@ -8,6 +8,10 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Environment;
@@ -15,6 +19,7 @@ import android.os.IBinder;
 import android.os.PowerManager;
 import android.system.Os;
 import android.util.Log;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 import java.io.BufferedReader;
@@ -25,6 +30,8 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -37,6 +44,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -66,6 +76,7 @@ public class AndroidDaemonHostService extends Service {
     static final long RESTART_WINDOW_MS = 60_000L;
     static final long RESTART_BACKOFF_MS = 1_500L;
     static final long STOP_WAIT_TIMEOUT_MS = 3_000L;
+    static final long NETWORK_RECONNECT_DEBOUNCE_MS = 300L;
 
     static final String ACTION_START = "com.zterm.android.DAEMON_HOST_START";
     static final String ACTION_STOP = "com.zterm.android.DAEMON_HOST_STOP";
@@ -162,6 +173,10 @@ public class AndroidDaemonHostService extends Service {
     private int mediaIpcPort = 0;
     private PowerManager.WakeLock hostWakeLock = null;
     private WifiManager.WifiLock hostWifiLock = null;
+    private ConnectivityManager.NetworkCallback networkCallback = null;
+    private ScheduledExecutorService networkReconnectExecutor = null;
+    private ScheduledFuture<?> pendingReconnectFuture = null;
+    private final Object networkCallbackLock = new Object();
 
     static final class HostLaunchOptions {
         final int port;
@@ -534,10 +549,7 @@ public class AndroidDaemonHostService extends Service {
 
     static String normalizePreferredMode(String rawMode) {
         String candidate = trimOrEmpty(rawMode).toLowerCase(Locale.ROOT);
-        if ("shizuku-adb".equals(candidate)) {
-            return MODE_SHIZUKU;
-        }
-        return VALID_MODES.contains(candidate) ? candidate : MODE_STANDARD;
+        return AndroidHostLifecyclePolicy.normalizePreferredMode(candidate, VALID_MODES.contains(candidate));
     }
 
     static String getPreferredMode(Context context) {
@@ -564,16 +576,26 @@ public class AndroidDaemonHostService extends Service {
                 .apply();
         }
         JSONObject result = new JSONObject().put("ok", true).put("mode", mode);
-        if (MODE_STANDARD.equals(mode)) {
+        boolean shizukuBound = false;
+        try {
+            shizukuBound = SHARED_SHIZUKU_LAUNCHER.isServiceBound();
+        } catch (Throwable ignored) {
+        }
+        boolean workerConnected = SHARED_WORKER_CLIENT.isConnected();
+        boolean workerTierRoot = workerConnected && "root".equals(SHARED_WORKER_CLIENT.getActiveTier());
+        AndroidHostLifecyclePolicy.ModeSwitchPlan plan = AndroidHostLifecyclePolicy.resolveModeSwitchPlan(
+            mode, shizukuBound, workerConnected, workerTierRoot
+        );
+        if (plan.stopShizuku) {
             try {
-                if (SHARED_SHIZUKU_LAUNCHER.isServiceBound()) {
-                    SHARED_SHIZUKU_LAUNCHER.stopShizukuWorker(context, SHARED_WORKER_CLIENT);
-                }
+                SHARED_SHIZUKU_LAUNCHER.stopShizukuWorker(context, SHARED_WORKER_CLIENT);
             } catch (Throwable ignored) {
             }
-            if (SHARED_WORKER_CLIENT.isConnected()) {
-                SHARED_ROOT_LAUNCHER.stopRootWorker(SHARED_WORKER_CLIENT);
-            }
+        }
+        if (plan.stopRoot) {
+            SHARED_ROOT_LAUNCHER.stopRootWorker(SHARED_WORKER_CLIENT);
+        }
+        if (plan.autoEnableA11y) {
             try {
                 JSONObject a11y = AndroidAccessibilityAutoEnabler.tryAutoEnable(
                     context, null, SHARED_SHIZUKU_LAUNCHER, false
@@ -581,23 +603,16 @@ public class AndroidDaemonHostService extends Service {
                 result.put("accessibility", a11y);
             } catch (Throwable ignored) {
             }
-        } else if (MODE_SHIZUKU.equals(mode)) {
-            if (SHARED_WORKER_CLIENT.isConnected() && "root".equals(SHARED_WORKER_CLIENT.getActiveTier())) {
-                SHARED_ROOT_LAUNCHER.stopRootWorker(SHARED_WORKER_CLIENT);
-            }
+        }
+        if (plan.startShizuku) {
             JSONObject shizukuResp = startShizukuWorker(context);
             result.put("worker", shizukuResp);
             result.put("ok", shizukuResp.optBoolean("ok", false));
             if (!shizukuResp.optBoolean("ok", false)) {
                 result.put("error", shizukuResp.optString("error", "shizuku_worker_start_failed"));
             }
-        } else if (MODE_ROOT.equals(mode)) {
-            try {
-                if (SHARED_SHIZUKU_LAUNCHER.isServiceBound()) {
-                    SHARED_SHIZUKU_LAUNCHER.stopShizukuWorker(context, SHARED_WORKER_CLIENT);
-                }
-            } catch (Throwable ignored) {
-            }
+        }
+        if (plan.startRoot) {
             JSONObject rootResp = startRootWorker(context);
             result.put("worker", rootResp);
             result.put("ok", rootResp.optBoolean("ok", false));
@@ -726,7 +741,8 @@ public class AndroidDaemonHostService extends Service {
                 }
             }
         }
-        if (pruned.size() >= maxRestarts) {
+        if (AndroidHostLifecyclePolicy.decideRestartIntensity(pruned.size(), maxRestarts)
+            == AndroidHostLifecyclePolicy.RestartDecisionAction.CIRCUIT_BREAK) {
             return new RestartDecision(false, pruned.size(), pruned);
         }
         pruned.add(nowMs);
@@ -1246,10 +1262,29 @@ public class AndroidDaemonHostService extends Service {
         if (!SHARED_WORKER_CLIENT.isConnected()) {
             final Context appCtx = getApplicationContext();
             new Thread(() -> {
-                if (SHARED_WORKER_CLIENT.tryReconnectSaved(ztermDir)) {
-                    return;
-                }
                 String mode = getPreferredMode(appCtx);
+                String expectedApk = appCtx.getApplicationInfo() != null ? appCtx.getApplicationInfo().sourceDir : "";
+                if (SHARED_WORKER_CLIENT.tryReconnectSaved(ztermDir)) {
+                    if (!SHARED_WORKER_CLIENT.isWorkerStale(expectedApk)) {
+                        return;
+                    }
+                    Log.i(TAG, "Privileged worker codePath is stale after APK update; restarting worker");
+                    boolean canRelaunchRoot = (MODE_ROOT.equals(mode) || "root".equals(SHARED_WORKER_CLIENT.getActiveTier()))
+                        && AndroidRootLauncher.isSuBinaryAvailable();
+                    boolean canRelaunchShizuku = MODE_SHIZUKU.equals(mode)
+                        && SHARED_SHIZUKU_LAUNCHER.isBinderAlive()
+                        && SHARED_SHIZUKU_LAUNCHER.isPermissionGranted();
+                    if (!canRelaunchRoot && !canRelaunchShizuku) {
+                        return;
+                    }
+                    SHARED_WORKER_CLIENT.disconnect(true);
+                    try {
+                        Thread.sleep(250L);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
                 try {
                     if (MODE_ROOT.equals(mode) && AndroidRootLauncher.isSuBinaryAvailable()) {
                         startRootWorker(appCtx);
@@ -1266,6 +1301,7 @@ public class AndroidDaemonHostService extends Service {
             }, "zterm-priv-reconnect").start();
         }
         acquireKeepAliveLocks();
+        ensureNetworkCallbackRegistered();
         ensureMediaIpcServerStarted();
         startSupervisor(binary, opts);
         return START_STICKY;
@@ -1288,6 +1324,7 @@ public class AndroidDaemonHostService extends Service {
             sup.interrupt();
         }
         destroyProcessCleanly(proc, STOP_WAIT_TIMEOUT_MS);
+        unregisterNetworkCallback();
         stopMediaIpcServer();
         releaseKeepAliveLocks();
         if (sup != null) {
@@ -1356,6 +1393,7 @@ public class AndroidDaemonHostService extends Service {
         Process proc = daemonProcess;
         daemonProcess = null;
         destroyProcessCleanly(proc, STOP_WAIT_TIMEOUT_MS);
+        unregisterNetworkCallback();
         stopMediaIpcServer();
         releaseKeepAliveLocks();
         recordStoppedState();
@@ -1714,6 +1752,158 @@ public class AndroidDaemonHostService extends Service {
             return "";
         }
         return sb.toString();
+    }
+
+    static String readSavedAuthToken(File ztermDir) {
+        if (ztermDir == null) {
+            return "";
+        }
+        File configFile = new File(ztermDir, "config.json");
+        if (!configFile.exists() || !configFile.isFile()) {
+            return "";
+        }
+        try {
+            JSONObject root = readJsonObjectQuietly(configFile);
+            JSONObject ztermObj = root.optJSONObject("zterm");
+            JSONObject androidObj = ztermObj != null ? ztermObj.optJSONObject("android") : null;
+            JSONObject daemonObj = androidObj != null ? androidObj.optJSONObject("daemon") : null;
+            if (daemonObj != null) {
+                String token = daemonObj.optString("authToken", "").trim();
+                if (!token.isEmpty()) {
+                    return token;
+                }
+            }
+            JSONObject mobileObj = root.optJSONObject("mobile");
+            JSONObject mobileDaemon = mobileObj != null ? mobileObj.optJSONObject("daemon") : null;
+            if (mobileDaemon != null) {
+                return mobileDaemon.optString("authToken", "").trim();
+            }
+        } catch (Throwable ignored) {
+        }
+        return "";
+    }
+
+    static boolean shouldNotifyRelayReconnect(boolean daemonRunning, boolean stopping) {
+        return daemonRunning && !stopping;
+    }
+
+    static int postRelayReconnect(int port, String authToken) {
+        int safePort = validatePort(port);
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL("http://127.0.0.1:" + safePort + "/v1/relay/reconnect");
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(1_500);
+            conn.setReadTimeout(2_000);
+            conn.setDoOutput(false);
+            conn.setFixedLengthStreamingMode(0);
+            if (authToken != null && !authToken.trim().isEmpty()) {
+                conn.setRequestProperty("Authorization", "Bearer " + authToken.trim());
+            }
+            return conn.getResponseCode();
+        } catch (Throwable ignored) {
+            return -1;
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
+    }
+
+    private void ensureNetworkCallbackRegistered() {
+        synchronized (networkCallbackLock) {
+            if (networkCallback != null) {
+                return;
+            }
+            try {
+                ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+                if (cm == null) {
+                    return;
+                }
+                if (networkReconnectExecutor == null || networkReconnectExecutor.isShutdown()) {
+                    networkReconnectExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
+                        Thread t = new Thread(r, "zterm-daemon-net-reconnect");
+                        t.setDaemon(true);
+                        return t;
+                    });
+                }
+                ConnectivityManager.NetworkCallback cb = new ConnectivityManager.NetworkCallback() {
+                    @Override
+                    public void onAvailable(@NonNull Network network) {
+                        scheduleRelayReconnect("available");
+                    }
+
+                    @Override
+                    public void onLost(@NonNull Network network) {
+                        scheduleRelayReconnect("lost");
+                    }
+
+                    @Override
+                    public void onCapabilitiesChanged(@NonNull Network network, @NonNull NetworkCapabilities caps) {
+                        scheduleRelayReconnect("capabilities");
+                    }
+                };
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    cm.registerDefaultNetworkCallback(cb);
+                } else {
+                    cm.registerNetworkCallback(new NetworkRequest.Builder().build(), cb);
+                }
+                networkCallback = cb;
+            } catch (Throwable error) {
+                Log.w(TAG, "Failed to register network callback: " + error.getClass().getSimpleName());
+            }
+        }
+    }
+
+    private void unregisterNetworkCallback() {
+        ConnectivityManager.NetworkCallback cb;
+        ScheduledExecutorService exec;
+        synchronized (networkCallbackLock) {
+            if (pendingReconnectFuture != null) {
+                pendingReconnectFuture.cancel(false);
+                pendingReconnectFuture = null;
+            }
+            cb = networkCallback;
+            networkCallback = null;
+            exec = networkReconnectExecutor;
+            networkReconnectExecutor = null;
+        }
+        if (cb != null) {
+            try {
+                ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+                if (cm != null) {
+                    cm.unregisterNetworkCallback(cb);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (exec != null) {
+            exec.shutdownNow();
+        }
+    }
+
+    private void scheduleRelayReconnect(String reason) {
+        if (!shouldNotifyRelayReconnect(daemonProcess != null, stopping)) {
+            return;
+        }
+        synchronized (networkCallbackLock) {
+            if (networkReconnectExecutor == null || networkReconnectExecutor.isShutdown()) {
+                return;
+            }
+            if (pendingReconnectFuture != null) {
+                pendingReconnectFuture.cancel(false);
+            }
+            pendingReconnectFuture = networkReconnectExecutor.schedule(() -> {
+                if (!shouldNotifyRelayReconnect(daemonProcess != null, stopping)) {
+                    return;
+                }
+                int port = activeOptions != null ? activeOptions.port : DEFAULT_PORT;
+                String authToken = readSavedAuthToken(getDaemonZtermDir(this));
+                int status = postRelayReconnect(port, authToken);
+                Log.i(TAG, "Triggered daemon relay reconnect (" + reason + ") status=" + status);
+            }, NETWORK_RECONNECT_DEBOUNCE_MS, TimeUnit.MILLISECONDS);
+        }
     }
 
     private static String trimOrEmpty(String value) {

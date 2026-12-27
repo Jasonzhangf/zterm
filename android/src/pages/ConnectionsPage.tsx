@@ -1234,7 +1234,7 @@ return (workspacePicker) ? ((
                 variant="settings"
                 data-connections-file-hub-entry="true"
                 aria-label="文件中转站"
-                title="跨端文件中转站 (T2S Hub)"
+                title="跨端文件中转站"
                 onClick={onOpenFileHub}
                 style={homeAction}
               >

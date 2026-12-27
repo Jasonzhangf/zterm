@@ -250,8 +250,9 @@ button {
   align-items: center;
   gap: 8px;
   padding: 5px 6px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  background: rgba(14, 18, 28, 0.96);
+  border-bottom: 1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent);
+  background: var(--shell-panelSurface);
+  color: var(--shell-panelText);
 }
 
 .shell-pane-number {
@@ -290,7 +291,7 @@ button {
 }
 
 .shell-pane-tab.active {
-  background: rgba(131, 160, 210, 0.12);
+  background: var(--shell-panelActive);
 }
 
 .shell-pane-tab > button {
@@ -302,7 +303,7 @@ button {
   height: 26px;
   padding: 0 8px;
   border-radius: 7px;
-  color: #d6e2f4;
+  color: var(--shell-panelText);
   background: transparent;
   cursor: pointer;
 }
@@ -1064,6 +1065,8 @@ button {
   container: mac-workspace / inline-size;
   width: 100%;
   height: 100%;
+  max-height: 100%;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1171,39 +1174,53 @@ textarea:focus-visible {
 }
 
 .mac-primary-button {
-  color: #f1f5f9;
-  border: 1px solid rgba(226, 232, 240, 0.32);
-  background: rgba(226, 232, 240, 0.1);
+  color: #ffffff;
+  border: 1px solid #2563eb;
+  background: #2563eb;
+  font-weight: 600;
 }
 
-.mac-primary-button:hover {
-  background: rgba(226, 232, 240, 0.16);
-  border-color: rgba(226, 232, 240, 0.46);
+.mac-primary-button:hover:not(:disabled) {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+
+.mac-primary-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .mac-secondary-button,
 .mac-chip-button {
-  color: #cbd5e1;
-  border: 1px solid rgba(148, 163, 184, 0.16);
-  background: rgba(255, 255, 255, 0.03);
+  color: var(--shell-panelText);
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 28%, transparent);
+  background: color-mix(in srgb, var(--shell-panelSurface) 90%, transparent);
 }
 
-.mac-secondary-button:hover,
-.mac-chip-button:hover {
-  color: #f1f5f9;
-  border-color: rgba(148, 163, 184, 0.32);
-  background: rgba(255, 255, 255, 0.06);
+.mac-secondary-button:hover:not(:disabled),
+.mac-chip-button:hover:not(:disabled) {
+  color: var(--shell-panelActiveText);
+  border-color: color-mix(in srgb, var(--shell-panelMuted) 48%, transparent);
+  background: var(--shell-panelActive);
+}
+
+.mac-secondary-button[aria-pressed="true"],
+.mac-chip-button[aria-pressed="true"] {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #2563eb;
 }
 
 .mac-tab-strip {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 34px;
+  min-height: 36px;
   padding: 3px 8px;
   border-radius: 8px;
-  border: 1px solid rgba(170, 188, 214, 0.1);
-  background: rgba(9, 13, 22, 0.9);
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent);
+  background: var(--shell-panelSurface);
   overflow-x: auto;
   flex-shrink: 0;
 }
@@ -1335,6 +1352,7 @@ textarea:focus-visible {
   flex: 1;
   min-height: 0;
   min-width: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: row;
   gap: 6px;
@@ -1342,17 +1360,18 @@ textarea:focus-visible {
 }
 
 .mac-server-rail {
-  flex: 0 0 210px;
-  width: 210px;
-  min-width: 180px;
+  flex: 0 0 272px;
+  width: 272px;
+  min-width: 260px;
   min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 8px;
   border-radius: 8px;
-  border: 1px solid rgba(170, 188, 214, 0.08);
-  background: #191f27;
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 26%, transparent);
+  background: var(--shell-panelSurface);
+  color: var(--shell-panelText);
 }
 
 .mac-server-rail-header {
@@ -1361,7 +1380,7 @@ textarea:focus-visible {
   justify-content: space-between;
   gap: 8px;
   min-height: 32px;
-  color: #dce6f5;
+  color: var(--shell-panelText);
   font-size: 12px;
   text-transform: uppercase;
 }
@@ -1528,7 +1547,7 @@ textarea:focus-visible {
   width: 24px;
   height: 24px;
   border-radius: 999px;
-  color: #dce6f5;
+  color: var(--shell-panelText);
   background: transparent;
 }
 
@@ -1536,13 +1555,14 @@ textarea:focus-visible {
   flex: 1;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 0;
   padding: 0;
   border-radius: 0;
   border: 0;
-  background: #05070b;
+  background: var(--shell-panelBg);
 }
 
 .mac-compact-panes {
@@ -1704,27 +1724,27 @@ textarea:focus-visible {
   border-radius: 0;
   overflow: hidden;
   border: 0;
-  background: #05070b;
+  background: var(--shell-panelBg);
 }
 
 [data-pane-active="true"] .mac-terminal-surface {
-  background: #05070b;
+  background: var(--shell-panelBg);
 }
 
 [data-pane-active="false"] .mac-terminal-surface {
-  background: #05070b;
+  background: var(--shell-panelBg);
   border-color: transparent;
 }
 
 [data-pane-active="false"] .mac-terminal-meta {
-  color: #8d98a8;
-  background: #20252d;
+  color: var(--shell-panelMuted);
+  background: var(--shell-panelSurface);
 }
 
 [data-pane-active="false"] .mac-terminal-canvas,
 [data-pane-active="false"] .terminal-surface,
 [data-pane-active="false"] .mac-terminal-projection {
-  background: #05070b;
+  background: var(--shell-panelBg);
 }
 
 .mac-terminal-canvas {
@@ -1733,6 +1753,14 @@ textarea:focus-visible {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+.mac-terminal-canvas[data-short-buffer="true"] .term-grid {
+  padding-top: 4px !important;
+}
+
+.mac-terminal-projection {
+  font-size: var(--mac-terminal-font-size, 14px) !important;
 }
 
 .mac-terminal-empty {
@@ -2023,39 +2051,37 @@ textarea:focus-visible {
 .mac-launcher-editor {
   min-height: 0;
   min-width: 0;
-  overflow: auto;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 12px;
   padding: 14px;
   border-radius: 14px;
-  border: 1px solid rgba(170, 188, 214, 0.1);
-  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent);
+  background: color-mix(in srgb, var(--shell-panelBg) 60%, transparent);
 }
 
 .mac-section-title {
   font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  font-weight: 600;
   color: var(--shell-panelMuted);
 }
 
 .mac-saved-list {
-  flex: 1;
-  min-height: 0;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  overflow: auto;
+  gap: 8px;
 }
 
 .mac-saved-card {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px;
+  gap: 8px;
+  padding: 10px 12px;
   border-radius: 12px;
-  border: 1px solid rgba(170, 188, 214, 0.08);
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 20%, transparent);
   background: var(--shell-panelBg);
 }
 
@@ -2718,8 +2744,8 @@ textarea:focus-visible {
   flex-direction: column;
   border-radius: 12px;
   overflow: hidden;
-  background: #05070c;
-  border: 1px solid rgba(170, 188, 214, 0.08);
+  background: var(--shell-panelBg);
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 18%, transparent);
 }
 
 .terminal-surface.live {
@@ -2799,20 +2825,143 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
 }
 .mac-shell-loading, .mac-empty-stage span, .mac-terminal-meta,
 [data-pane-active="false"] .mac-terminal-meta { color: var(--shell-panelMuted); }
-.mac-shell-header button, .mac-compact-panes button, .mac-pane-context-menu button,
-.mac-web-controls button, .mac-terminal-empty button, .mac-launcher button,
-.mac-file-browser-panel :is(.mac-secondary-button, .mac-primary-button, .mac-chip-button),
-.mac-settings-card button, .mac-workspace-dock > .mac-secondary-button {
+.mac-shell-header .mac-secondary-button,
+.mac-shell-header .mac-chip-button,
+.mac-compact-panes button, .mac-pane-context-menu button,
+.mac-web-controls button, .mac-terminal-empty .mac-secondary-button, .mac-launcher .mac-secondary-button, .mac-launcher .mac-chip-button,
+.mac-file-browser-panel :is(.mac-secondary-button, .mac-chip-button),
+.mac-settings-card .mac-secondary-button, .mac-workspace-dock > .mac-secondary-button {
   background: var(--shell-panelBg);
   color: var(--shell-panelText);
 }
-.mac-shell-header button:hover, .mac-workspace-dock button:hover, .mac-settings-card button:hover,
+.mac-shell-header .mac-secondary-button:hover:not(:disabled),
+.mac-workspace-dock .mac-secondary-button:hover:not(:disabled),
+.mac-settings-card .mac-secondary-button:hover:not(:disabled),
 .mac-compact-panes [aria-pressed="true"], .mac-pane-context-menu button:hover,
-.mac-terminal-empty button:hover, .mac-web-controls button:hover, .mac-launcher button:hover,
+.mac-terminal-empty .mac-secondary-button:hover:not(:disabled),
+.mac-web-controls button:hover, .mac-launcher .mac-secondary-button:hover:not(:disabled),
 .mac-terminal-control:hover, .mac-pane-heading button:hover {
   background: var(--shell-panelActive);
   color: var(--shell-panelActiveText);
   border-color: currentColor;
+}
+.mac-shell-root .mac-primary-button,
+.mac-launcher .mac-primary-button,
+.mac-settings-card .mac-primary-button,
+.mac-file-browser-panel .mac-primary-button,
+.mac-terminal-empty .mac-primary-button,
+.mac-shot-card .mac-primary-button {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #2563eb;
+}
+.mac-shell-root .mac-primary-button:hover:not(:disabled),
+.mac-launcher .mac-primary-button:hover:not(:disabled),
+.mac-settings-card .mac-primary-button:hover:not(:disabled),
+.mac-file-browser-panel .mac-primary-button:hover:not(:disabled),
+.mac-terminal-empty .mac-primary-button:hover:not(:disabled),
+.mac-shot-card .mac-primary-button:hover:not(:disabled) {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+.mac-shell-header .mac-secondary-button[aria-pressed="true"],
+.mac-settings-card .mac-secondary-button[aria-pressed="true"],
+.mac-settings-card .mac-settings-tab[aria-selected="true"] {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #2563eb;
+}
+.mac-settings-card {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--shell-panelMuted) 42%, transparent) transparent;
+}
+.mac-settings-card::-webkit-scrollbar {
+  width: 6px;
+}
+.mac-settings-card::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--shell-panelMuted) 42%, transparent);
+  border-radius: 999px;
+}
+.mac-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  padding: 2px 0;
+}
+.mac-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 34px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.mac-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+.mac-switch-track {
+  width: 34px;
+  height: 18px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--shell-panelMuted) 36%, transparent);
+  transition: background-color 140ms ease;
+  display: flex;
+  align-items: center;
+  padding: 2px;
+}
+.mac-switch input:checked + .mac-switch-track {
+  background: #2563eb;
+}
+.mac-switch-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+  transition: transform 140ms ease;
+}
+.mac-switch input:checked + .mac-switch-track .mac-switch-thumb {
+  transform: translateX(16px);
+}
+.mac-topbar-popover {
+  position: fixed;
+  z-index: 1330;
+  min-width: 180px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 28%, transparent);
+  background: var(--shell-panelSurface);
+  color: var(--shell-panelText);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mac-terminal-status-popover {
+  position: fixed;
+  z-index: 1340;
+  min-width: 210px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 30%, transparent);
+  background: var(--shell-panelSurface);
+  color: var(--shell-panelText);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.38);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+}
+.mac-shell-header button {
+  min-height: 28px;
 }
 .mac-shell-root :is(button, input, select):focus-visible {
   outline: 2px solid currentColor;
@@ -3175,10 +3324,10 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
 .mac-floating-orb {
   width: 56px;
   height: 56px;
-  border-radius: 999px;
-  background: radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.24), rgba(15, 23, 42, 0.82) 72%);
-  border: 1.5px solid rgba(148, 163, 184, 0.45);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  border-radius: 50%;
+  background: #141c28;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  box-shadow: none;
   display: flex;
   align-items: center;
   justify-content: center;

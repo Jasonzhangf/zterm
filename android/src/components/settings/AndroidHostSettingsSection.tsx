@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getBrowserStorage } from '../../lib/browser-storage';
 import { readTraversalRelayAccountState } from '../../lib/traversal-relay-client';
 import {
   AndroidDaemonHostPlugin,
@@ -7,40 +6,28 @@ import {
   type AndroidHostExportMagiskResult,
   type AndroidHostPreferredMode,
   type AndroidHostRomChecklist,
-  type AndroidHostStartOptions,
   type AndroidHostState,
   type AndroidHostStatus,
   type AndroidHostTier,
 } from '../../plugins/AndroidDaemonHostPlugin';
 import { AmbientButton, AmbientInput } from '../ambient';
+import {
+  DEFAULT_ANDROID_HOST_PORT,
+  buildAndroidHostStartOptions,
+  parseAndroidHostPortDraft,
+  readAndroidHostLocalPreferences,
+  resolveAndroidHostStartGate,
+  writeAndroidHostLocalPreferences,
+  type AndroidHostLocalPreferences,
+} from './android-host-settings-policy';
 import { SettingsSectionTitle, settingsInputStyle, settingsSectionStyle } from './SettingsSection';
 
 export interface AndroidHostSettingsSectionProps {
   mutedColor: string;
+  collapsible?: boolean;
 }
 
-interface AndroidHostLocalPreferences {
-  portDraft: string;
-  deviceNameDraft: string;
-  useRelayAccount: boolean;
-  unattendedDirectConnect: boolean;
-  remoteShellEnabled: boolean;
-  fullFsEnabled: boolean;
-}
-
-const HOST_PREFERENCES_STORAGE_KEY = 'zterm:android-host-preferences:v1';
-const MIN_ANDROID_HOST_API_LEVEL = 29;
-const DEFAULT_ANDROID_HOST_PORT = 3333;
 const UNLOCK_MAX_ATTEMPT_OPTIONS: readonly number[] = [1, 2, 3];
-
-const DEFAULT_PREFERENCES: AndroidHostLocalPreferences = {
-  portDraft: String(DEFAULT_ANDROID_HOST_PORT),
-  deviceNameDraft: '',
-  useRelayAccount: true,
-  unattendedDirectConnect: true,
-  remoteShellEnabled: true,
-  fullFsEnabled: false,
-};
 
 const HOST_STATE_META: Record<AndroidHostState, { label: string; color: string; bg: string }> = {
   running: { label: '运行中', color: '#22c55e', bg: 'rgba(34, 197, 94, 0.16)' },
@@ -71,145 +58,42 @@ const HOST_MODE_OPTIONS: ReadonlyArray<{
   { mode: 'root', label: 'Root 模式', hint: 'UID 0 完整控制、锁屏抓屏、声音与防窥' },
 ];
 
-const SHELL_BACKEND_BY_TIER: Record<AndroidHostTier, string> = {
-  standard: 'sh',
-  'shizuku-adb': 'shell',
-  root: 'su',
-};
-
-function readLocalPreferences(): AndroidHostLocalPreferences {
-  const storage = getBrowserStorage();
-  const raw = storage?.getItem(HOST_PREFERENCES_STORAGE_KEY);
-  if (!raw) {
-    return DEFAULT_PREFERENCES;
+export function AndroidHostSettingsSection({ mutedColor, collapsible = false }: AndroidHostSettingsSectionProps) {
+  const [expanded, setExpanded] = useState(!collapsible);
+  if (collapsible) {
+    return (
+      <div style={settingsSectionStyle()} data-testid="settings-android-host-disclosure">
+        <AmbientButton
+          variant="settings-disclosure"
+          type="button"
+          data-testid="settings-android-host-expand"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((current) => !current)}
+          style={{
+            border: '1px solid var(--zterm-settings-border)',
+          }}
+        >
+          <div style={{ minWidth: 0, flex: '1 1 160px' }}>
+            <div style={{ fontSize: '15px', fontWeight: 900 }}>Android 被控端 / Daemon 模式</div>
+            <div style={{ marginTop: '5px', fontSize: '12px', color: 'var(--zterm-settings-muted)', lineHeight: 1.45 }}>
+              开启后可被其他设备远程控制与访问终端
+            </div>
+          </div>
+          <span style={{ flex: '0 0 auto', fontSize: '12px', fontWeight: 800, color: 'var(--zterm-settings-accent)' }}>
+            {expanded ? '收起' : '展开'}
+          </span>
+        </AmbientButton>
+        {expanded ? <AndroidHostSettingsPanel mutedColor={mutedColor} /> : null}
+      </div>
+    );
   }
-  try {
-    const parsed = JSON.parse(raw) as Partial<AndroidHostLocalPreferences>;
-    return {
-      portDraft: typeof parsed.portDraft === 'string' ? parsed.portDraft : DEFAULT_PREFERENCES.portDraft,
-      deviceNameDraft: typeof parsed.deviceNameDraft === 'string' ? parsed.deviceNameDraft : DEFAULT_PREFERENCES.deviceNameDraft,
-      useRelayAccount: typeof parsed.useRelayAccount === 'boolean' ? parsed.useRelayAccount : DEFAULT_PREFERENCES.useRelayAccount,
-      unattendedDirectConnect: typeof parsed.unattendedDirectConnect === 'boolean'
-        ? parsed.unattendedDirectConnect
-        : DEFAULT_PREFERENCES.unattendedDirectConnect,
-      remoteShellEnabled: typeof parsed.remoteShellEnabled === 'boolean'
-        ? parsed.remoteShellEnabled
-        : DEFAULT_PREFERENCES.remoteShellEnabled,
-      fullFsEnabled: typeof parsed.fullFsEnabled === 'boolean' ? parsed.fullFsEnabled : DEFAULT_PREFERENCES.fullFsEnabled,
-    };
-  } catch {
-    return DEFAULT_PREFERENCES;
-  }
+  return <AndroidHostSettingsPanel mutedColor={mutedColor} />;
 }
 
-function writeLocalPreferences(prefs: AndroidHostLocalPreferences): void {
-  const storage = getBrowserStorage();
-  try {
-    storage?.setItem(HOST_PREFERENCES_STORAGE_KEY, JSON.stringify(prefs));
-  } catch {
-    // Ignore storage quota errors in restricted WebViews.
-  }
-}
-
-interface HostStartGateResult {
-  allowed: boolean;
-  reason: string | null;
-}
-
-const HOST_START_GATE_RULES: ReadonlyArray<{
-  matches: (status: AndroidHostStatus) => boolean;
-  reason: (status: AndroidHostStatus) => string;
-}> = [
-  {
-    matches: (status) => !status.supported,
-    reason: (status) => status.errorMessage || '当前平台不支持 Android 被控端 / Daemon 模式。',
-  },
-  {
-    matches: (status) => status.apiLevel > 0 && status.apiLevel < MIN_ANDROID_HOST_API_LEVEL,
-    reason: (status) => `当前系统版本为 API ${status.apiLevel}，被控端模式要求 Android 10+（API ${MIN_ANDROID_HOST_API_LEVEL}+）；旧版本仅可作为主控端使用。`,
-  },
-  {
-    matches: (status) => status.apiLevel === 0,
-    reason: () => `无法确认 Android API 版本，被控端模式要求 Android 10+（API ${MIN_ANDROID_HOST_API_LEVEL}+）。`,
-  },
-  {
-    matches: (status) => !status.binaryPresent,
-    reason: () => '未检测到 libzterm_daemon_lite.so 运行时二进制文件，请使用包含 Daemon 的 APK 构建。',
-  },
-];
-
-function resolveHostStartGate(status: AndroidHostStatus | null): HostStartGateResult {
-  if (!status) {
-    return { allowed: false, reason: null };
-  }
-  const matched = HOST_START_GATE_RULES.find((rule) => rule.matches(status));
-  return matched
-    ? { allowed: false, reason: matched.reason(status) }
-    : { allowed: true, reason: null };
-}
-
-function parsePortDraft(raw: string): { ok: true; port?: number } | { ok: false; error: string } {
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    return { ok: true };
-  }
-  if (!/^\d+$/.test(trimmed)) {
-    return { ok: false, error: '本地端口必须是 1 到 65535 之间的整数。' };
-  }
-  const port = Number(trimmed);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    return { ok: false, error: '本地端口必须在 1 到 65535 之间。' };
-  }
-  return { ok: true, port };
-}
-
-function buildStartOptions(
-  status: AndroidHostStatus,
-  prefs: AndroidHostLocalPreferences,
-  port: number | undefined,
-): AndroidHostStartOptions {
-  const isRoot = status.tier === 'root';
-  const relayAccount = prefs.useRelayAccount ? readTraversalRelayAccountState() : null;
-  const resolvedDeviceName = prefs.deviceNameDraft.trim() || relayAccount?.deviceName?.trim() || '';
-  const options: AndroidHostStartOptions = {
-    tier: status.tier,
-    shellBackend: prefs.remoteShellEnabled ? SHELL_BACKEND_BY_TIER[status.tier] : 'none',
-    fullFsEnabled: isRoot && prefs.fullFsEnabled,
-    disableRelay: !prefs.useRelayAccount,
-  };
-  if (typeof port === 'number') {
-    options.port = port;
-  }
-  if (resolvedDeviceName) {
-    options.deviceName = resolvedDeviceName;
-  }
-  if (prefs.useRelayAccount && relayAccount) {
-    if (relayAccount.deviceId?.trim()) {
-      const clientDeviceId = relayAccount.deviceId.trim();
-      options.hostId = clientDeviceId.startsWith('android-host-')
-        ? clientDeviceId
-        : `android-host-${clientDeviceId}`;
-    }
-    if (relayAccount.relayBaseUrl?.trim()) {
-      options.relayUrl = relayAccount.relayBaseUrl.trim();
-    }
-    if (relayAccount.username?.trim()) {
-      options.relayUsername = relayAccount.username.trim();
-    }
-    if (relayAccount.password) {
-      options.relayPassword = relayAccount.password;
-    }
-    if (relayAccount.accessToken?.trim()) {
-      options.relayAccessToken = relayAccount.accessToken.trim();
-    }
-  }
-  return options;
-}
-
-export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSectionProps) {
+function AndroidHostSettingsPanel({ mutedColor }: { mutedColor: string }) {
   const [status, setStatus] = useState<AndroidHostStatus | null>(null);
   const [checklist, setChecklist] = useState<AndroidHostRomChecklist | null>(null);
-  const [prefs, setPrefs] = useState<AndroidHostLocalPreferences>(() => readLocalPreferences());
+  const [prefs, setPrefs] = useState<AndroidHostLocalPreferences>(() => readAndroidHostLocalPreferences());
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'info' | 'error'; message: string } | null>(null);
@@ -223,7 +107,7 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
   const updatePrefs = useCallback((patch: Partial<AndroidHostLocalPreferences>) => {
     setPrefs((current) => {
       const next = { ...current, ...patch };
-      writeLocalPreferences(next);
+      writeAndroidHostLocalPreferences(next);
       return next;
     });
   }, []);
@@ -276,7 +160,7 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
     };
   }, []);
 
-  const startGate = useMemo(() => resolveHostStartGate(status), [status]);
+  const startGate = useMemo(() => resolveAndroidHostStartGate(status), [status]);
   const isActive = status?.state === 'running' || status?.state === 'starting';
   const isRootTier = status?.tier === 'root';
   const rootWorkerRunning = Boolean(status?.tier === 'root' && status?.privilegedWorkerConnected);
@@ -319,7 +203,7 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
       return;
     }
 
-    const parsedPort = parsePortDraft(prefs.portDraft);
+    const parsedPort = parseAndroidHostPortDraft(prefs.portDraft);
     if (!parsedPort.ok) {
       setFeedback({ kind: 'error', message: parsedPort.error });
       return;
@@ -328,7 +212,8 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
     setBusy(true);
     const seqBeforeStart = statusEventSeqRef.current;
     try {
-      const options = buildStartOptions(status, prefs, parsedPort.port);
+      const relayAccount = prefs.useRelayAccount ? readTraversalRelayAccountState() : null;
+      const options = buildAndroidHostStartOptions(status, prefs, parsedPort.port, relayAccount);
       const nextStatus = await AndroidDaemonHostPlugin.startHost(options);
       if (statusEventSeqRef.current === seqBeforeStart) {
         setStatus(nextStatus);
@@ -459,7 +344,7 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
     if (busy) {
       return;
     }
-    const parsedPort = parsePortDraft(workerPortDraft);
+    const parsedPort = parseAndroidHostPortDraft(workerPortDraft);
     if (!parsedPort.ok || typeof parsedPort.port !== 'number') {
       setFeedback({ kind: 'error', message: parsedPort.ok ? '请输入 Worker 本地端口。' : parsedPort.error });
       return;

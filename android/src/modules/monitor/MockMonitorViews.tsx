@@ -17,7 +17,10 @@ return (level === 'healthy') ? ('#38d47d') : (level === 'degraded') ? ('#f5a623'
 export function MockMonitorStage({
   projection,
   dispatchIntent,
-}: StageComponentProps<MonitorShellProjection, MonitorModuleIntent>) {
+  onOpenLogin,
+}: StageComponentProps<MonitorShellProjection, MonitorModuleIntent> & {
+  readonly onOpenLogin?: () => void;
+}) {
 const [selectedWebUiId, setSelectedWebUiId] = useState<string | null>(null);
 const { snapshot, categoryFilter, viewMode, lastDiagnostic } = projection;
 const showRcc = categoryFilter === 'all' || categoryFilter === 'rcc';
@@ -143,8 +146,8 @@ return <div
         padding: '62px 16px 64px',
         boxSizing: 'border-box',
         overflowY: 'auto',
-        background: '#0d121a',
-        color: '#e6eefc',
+        background: 'var(--zterm-shell-bg, #0d121a)',
+        color: 'var(--zterm-panel-text, #e6eefc)',
       }}
     >
       <div style={{ maxWidth: '920px', margin: '0 auto', display: 'grid', gap: '12px' }}>
@@ -162,23 +165,72 @@ return <div
               基础设施健康监控（RCC · 路由器 · VPS）
             </div>
             <div style={{ fontSize: '12px', color: '#98a2b3' }}>
-              筛选: {categoryFilter.toUpperCase()} · 在线节点 {projection.totalNodeCount} · 自动刷新{' '}
+              筛选: {categoryFilter.toUpperCase()} · 已配置节点 {projection.totalNodeCount} · 自动刷新{' '}
               {projection.autoRefreshSec === 0 ? '手动' : `${projection.autoRefreshSec}s`}
             </div>
           </div>
-          <span
+          {projection.totalNodeCount > 0 ? (
+            <span
+              style={{
+                padding: '3px 10px',
+                borderRadius: '999px',
+                fontSize: '12px',
+                fontWeight: 700,
+                border: `1px solid ${healthColor(snapshot.overallHealth)}`,
+                color: healthColor(snapshot.overallHealth),
+              }}
+            >
+              {snapshot.overallHealth.toUpperCase()}
+            </span>
+          ) : (
+            <span
+              style={{
+                padding: '3px 10px',
+                borderRadius: '999px',
+                fontSize: '12px',
+                fontWeight: 700,
+                border: '1px solid rgba(148,163,184,0.4)',
+                color: '#98a2b3',
+              }}
+            >
+              未配置
+            </span>
+          )}
+        </div>
+
+        {projection.totalNodeCount === 0 ? (
+          <div
+            data-testid="monitor-unconfigured-empty"
             style={{
-              padding: '3px 10px',
-              borderRadius: '999px',
-              fontSize: '12px',
-              fontWeight: 700,
-              border: `1px solid ${healthColor(snapshot.overallHealth)}`,
-              color: healthColor(snapshot.overallHealth),
+              padding: '24px 18px',
+              borderRadius: '14px',
+              background: 'var(--zterm-panel-surface, rgba(255,255,255,0.04))',
+              border: '1px dashed var(--zterm-panel-border, rgba(148,163,184,0.32))',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              textAlign: 'center',
+              gap: '10px',
             }}
           >
-            {snapshot.overallHealth.toUpperCase()}
-          </span>
-        </div>
+            <strong style={{ fontSize: '14px', color: 'var(--zterm-panel-text, #e6eefc)' }}>尚未配置监控节点</strong>
+            <div style={{ fontSize: '12px', color: 'var(--zterm-panel-muted, #98a2b3)', lineHeight: 1.6, maxWidth: '360px' }}>
+              登录 Relay 账号或配置 RCC / 路由器 / VPS 探针地址后，即可在此查看实时健康状态。
+            </div>
+            {onOpenLogin ? (
+              <button
+                type="button"
+                className="zshell-btn"
+                data-testid="monitor-empty-login-btn"
+                data-active="true"
+                style={{ minHeight: '44px', padding: '0 20px', fontSize: '13px', fontWeight: 700 }}
+                onClick={onOpenLogin}
+              >
+                去登录
+              </button>
+            ) : null}
+          </div>
+        ) : null}
 
         {lastDiagnostic ? (
           <div

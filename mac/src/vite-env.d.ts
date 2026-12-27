@@ -39,6 +39,7 @@ declare global {
   interface Window {
     ztermMac: {
       platform: 'mac';
+      onSystemWake?: (listener: (payload: { reason: string }) => void) => () => void;
       panelScreenshot?: PanelScreenshotApi;
       windowManager?: {
         createWindow: () => Promise<{ ok: boolean; windowId?: string; error?: string }>;

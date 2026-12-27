@@ -1,19 +1,61 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   FILE_HUB_SHARE_DIR_NAME,
-  FILE_HUB_T2S_PHYSICAL_ROOT,
+  TERMINAL_THEME_OPTIONS,
+  createStorageSchemaTable,
+  normalizeTerminalThemeId,
   parseAccountFileHubConfig,
   resolveFileHubShareDir,
   type AccountFileHubConfig,
   type FileHubStorageDeviceOption,
   type FileHubStorageKind,
   type Host,
+  type TerminalThemeId,
   readAutoRemoteAudioEnabled,
   readAutoVirtualMicEnabled,
   subscribeAutoRemoteAudioEnabled,
   writeAutoRemoteAudioEnabled,
   writeAutoVirtualMicEnabled,
 } from '@zterm/shared';
+
+const MAC_TERMINAL_FONT_SIZE_KEY = 'zterm:mac-terminal-font-size:v1';
+const TERMINAL_FONT_SIZE_OPTIONS = [12, 13, 14, 15, 16, 18] as const;
+
+const MAC_TERMINAL_FONT_SIZE_STORAGE = createStorageSchemaTable({
+  fontSize: {
+    kind: 'custom',
+    key: MAC_TERMINAL_FONT_SIZE_KEY,
+    fallback: 14,
+    parse: (raw: string | null): number => {
+      const parsed = raw ? Number.parseInt(raw, 10) : 14;
+      return Number.isFinite(parsed) && parsed >= 12 && parsed <= 18 ? parsed : 14;
+    },
+    serialize: (value: number): string => String(value),
+  },
+});
+
+function readTerminalFontSize(): number {
+  return MAC_TERMINAL_FONT_SIZE_STORAGE.fontSize.read();
+}
+
+function applyTerminalFontSize(size: number): void {
+  try {
+    document.documentElement.style.setProperty('--mac-terminal-font-size', `${size}px`);
+  } catch {
+    // ignore DOM style errors
+  }
+  MAC_TERMINAL_FONT_SIZE_STORAGE.fontSize.write(size);
+}
+
+type SettingsTabId = 'account' | 'appearance' | 'streaming' | 'hub' | 'about';
+
+const SETTINGS_TABS: ReadonlyArray<{ readonly id: SettingsTabId; readonly label: string }> = Object.freeze([
+  { id: 'account', label: '账号' },
+  { id: 'appearance', label: '外观与终端' },
+  { id: 'streaming', label: '串流' },
+  { id: 'hub', label: '中转站' },
+  { id: 'about', label: '关于' },
+]);
 import type {
   DesktopPresentationArrangement,
   SyncedWindowGroup,
@@ -152,6 +194,8 @@ interface MacSettingsMenuProps {
   onOpenFiles: () => void;
   onNewWindow: () => void;
   onOpenConnectionLauncher: () => void;
+  terminalThemeId?: string;
+  onChangeTerminalThemeId?: (themeId: TerminalThemeId) => void;
 }
 
 export function MacSettingsMenu({
@@ -185,7 +229,11 @@ export function MacSettingsMenu({
   onOpenFiles,
   onNewWindow,
   onOpenConnectionLauncher,
+  terminalThemeId,
+  onChangeTerminalThemeId,
 }: MacSettingsMenuProps) {
+const [activeSettingsTab, setActiveSettingsTab] = useState<SettingsTabId>('account');
+const [terminalFontSize, setTerminalFontSize] = useState<number>(() => readTerminalFontSize());
 const [profileNameDraft, setProfileNameDraft] = useState('');
 const [renamingProfileId, setRenamingProfileId] = useState<string | null>(null);
 const [renamingProfileDraft, setRenamingProfileDraft] = useState('');
@@ -196,9 +244,9 @@ const [autoAudio, setAutoAudio] = useState<boolean>(() => readAutoRemoteAudioEna
 const [clipboardSync, setClipboardSync] = useState<boolean>(readClipboardSyncEnabled);
 const [hubStorageDevices, setHubStorageDevices] = useState<FileHubStorageDeviceOption[]>([]);
 const [hubSelectedDeviceId, setHubSelectedDeviceId] = useState('');
-const [hubRootDraft, setHubRootDraft] = useState(FILE_HUB_T2S_PHYSICAL_ROOT);
+const [hubRootDraft, setHubRootDraft] = useState('');
 const [hubShareDirDraft, setHubShareDirDraft] = useState(FILE_HUB_SHARE_DIR_NAME);
-const [hubMountDraft, setHubMountDraft] = useState('~/Mounts/t2s-nvme11/zterm-hub');
+const [hubMountDraft, setHubMountDraft] = useState('');
 const [hubSaving, setHubSaving] = useState(false);
 const [hubRegisterOpen, setHubRegisterOpen] = useState(false);
 const [hubRegisterHostId, setHubRegisterHostId] = useState('');
@@ -206,6 +254,9 @@ const [hubRegisterKind, setHubRegisterKind] = useState<FileHubStorageKind>('nas'
 const [hubStatusMsg, setHubStatusMsg] = useState<string | null>(null);
 const [hubErrorMsg, setHubErrorMsg] = useState<string | null>(null);
 useEffect(() => subscribeAutoRemoteAudioEnabled(setAutoAudio), []);
+useEffect(() => {
+  applyTerminalFontSize(terminalFontSize);
+}, [terminalFontSize]);
 const applyHubSnapshot = useCallback(
     (parsedConfig: AccountFileHubConfig, remoteDevices: readonly FileHubStorageDeviceOption[]) => {
       const byId = new Map<string, FileHubStorageDeviceOption>();
@@ -232,7 +283,7 @@ const applyHubSnapshot = useCallback(
         ?? '';
       setHubSelectedDeviceId((prev) => (prev && list.some((d) => d.deviceId === prev) ? prev : preferred));
       const chosen = list.find((d) => d.deviceId === preferred) ?? list[0];
-            if ((parsedConfig.defaultStorageRoot || chosen?.defaultRootPath)) setHubRootDraft(parsedConfig.defaultStorageRoot || chosen?.defaultRootPath || FILE_HUB_T2S_PHYSICAL_ROOT);
+            if ((parsedConfig.defaultStorageRoot || chosen?.defaultRootPath)) setHubRootDraft(parsedConfig.defaultStorageRoot || chosen?.defaultRootPath || '');
             if ((parsedConfig.shareDirName || chosen?.shareDirName)) setHubShareDirDraft(parsedConfig.shareDirName || chosen?.shareDirName || FILE_HUB_SHARE_DIR_NAME);
             if ((parsedConfig.localMountRoot !== undefined)) setHubMountDraft(parsedConfig.localMountRoot);
       else if ((chosen?.localMountPath)) setHubMountDraft(chosen.localMountPath);
@@ -300,16 +351,17 @@ return (
         style={{
           position: 'fixed',
           top: 44,
-          left: 8,
-          width: 'min(380px, 100cqi - 16px)',
+          right: 8,
+          left: 'auto',
+          width: 'min(460px, 100cqi - 16px)',
           maxHeight: 'calc(100vh - 60px)',
           overflowY: 'auto',
           background: 'var(--shell-panelSurface)',
-          border: '1px solid rgba(148, 163, 184, 0.25)',
+          border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 28%, transparent)',
           borderRadius: 12,
-          padding: 14,
+          padding: 16,
           color: 'var(--shell-panelText)',
-          boxShadow: '0 20px 50px rgba(0,0,0,0.65)',
+          boxShadow: '0 20px 50px rgba(0,0,0,0.38)',
           display: 'flex',
           flexDirection: 'column',
           gap: 14,
@@ -318,17 +370,42 @@ return (
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <span style={{ fontSize: 14, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <MinimalIcon name="settings" size={15} /> 项目设置与布局 Profile
+            <MinimalIcon name="settings" size={15} /> 设置
           </span>
-          <button type="button" className="mac-secondary-button" onClick={onClose} style={{ minHeight: 26, padding: '0 8px' }}>
+          <button type="button" className="mac-secondary-button" onClick={onClose} style={{ minHeight: 26, padding: '0 10px' }}>
             关闭
           </button>
         </div>
 
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>{children}</div>
+        <div role="tablist" aria-label="设置分类" style={{ display: 'flex', gap: 4, flexWrap: 'wrap', paddingBottom: 4, borderBottom: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)' }}>
+          {SETTINGS_TABS.map((tab) => {
+            const active = activeSettingsTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-testid={`mac-settings-tab-${tab.id}`}
+                className="mac-secondary-button mac-settings-tab"
+                onClick={() => setActiveSettingsTab(tab.id)}
+                style={{
+                  minHeight: 28,
+                  padding: '0 10px',
+                  fontSize: 12,
+                  fontWeight: active ? 600 : 500,
+                }}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
 
-        {/* Section 0a: Appearance Theme */}
-        <section style={SECTION_STYLE}>
+        {activeSettingsTab === 'appearance' ? (
+        <>
+        {/* Appearance Theme */}
+        <section style={{ ...SECTION_STYLE, borderTop: 'none', paddingTop: 0 }}>
           <span style={{ fontWeight: 600 }}>外观主题</span>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {MAC_SETTINGS_THEME_OPTIONS.map(([mode, label]) => {
@@ -343,11 +420,8 @@ return (
                   onClick={() => onUpdatePreferences({ ...preferences, themeMode: mode })}
                   style={{
                     flex: '1 1 76px',
-                    minHeight: 28,
-                    fontSize: 11,
-                    background: active ? 'var(--shell-panelActive)' : undefined,
-                    color: active ? 'var(--shell-panelActiveText)' : undefined,
-                    border: active ? '1px solid currentColor' : undefined,
+                    minHeight: 30,
+                    fontSize: 12,
                   }}
                 >
                   {label}
@@ -357,8 +431,75 @@ return (
           </div>
         </section>
 
-        {/* Section 0: ZTerm Relay Account */}
-        <section style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingTop: 8, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 26%, transparent)' }}>
+        {/* Terminal Font Size & Theme */}
+        <section style={SECTION_STYLE}>
+          <span style={{ fontWeight: 600 }}>终端字号</span>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {TERMINAL_FONT_SIZE_OPTIONS.map((size) => (
+              <button
+                key={size}
+                type="button"
+                className="mac-secondary-button"
+                data-testid={`mac-terminal-font-size-${size}`}
+                aria-pressed={terminalFontSize === size}
+                onClick={() => setTerminalFontSize(size)}
+                style={{ minHeight: 28, minWidth: 44, fontSize: 12, padding: '0 8px' }}
+              >
+                {size}px
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {onChangeTerminalThemeId ? (
+          <section style={SECTION_STYLE}>
+            <span style={{ fontWeight: 600 }}>终端配色</span>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {TERMINAL_THEME_OPTIONS.map((preset) => {
+                const active = normalizeTerminalThemeId(terminalThemeId) === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className="mac-secondary-button"
+                    data-testid={`mac-terminal-theme-${preset.id}`}
+                    aria-pressed={active}
+                    onClick={() => onChangeTerminalThemeId(preset.id)}
+                    style={{
+                      flex: '1 1 110px',
+                      minHeight: 30,
+                      fontSize: 11,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: 10,
+                        height: 10,
+                        borderRadius: 999,
+                        background: preset.background,
+                        border: '1px solid rgba(148, 163, 184, 0.5)',
+                        flexShrink: 0,
+                      }}
+                    />
+                    <span>{preset.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
+        </>
+        ) : null}
+
+        {activeSettingsTab === 'account' ? (
+        <>
+        {/* ZTerm Relay Account */}
+        <section style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2, overflowWrap: 'anywhere' }}>
             <span style={{ fontWeight: 600 }}>ZTerm 账号同步</span>
             <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>
@@ -714,9 +855,13 @@ return (
             </div>
           )}
         </section>
+        </>
+        ) : null}
 
-        {/* Section 2: Startup Restore Preferences */}
-        <section style={SECTION_STYLE}>
+        {activeSettingsTab === 'streaming' ? (
+        <>
+        {/* Startup Restore Preferences */}
+        <section style={{ ...SECTION_STYLE, borderTop: 'none', paddingTop: 0 }}>
           <span style={{ fontWeight: 600 }}>启动恢复策略</span>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {MAC_SETTINGS_RESTORE_MODE_OPTIONS.map(([mode, label]) => (
@@ -737,21 +882,27 @@ return (
               </button>
             ))}
           </div>
-          <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <label className="mac-switch-row">
             <span>启动默认勾选恢复 TUI 终端</span>
-            <input
-              type="checkbox"
-              checked={preferences.autoRestoreTui}
-              onChange={(e) => onUpdatePreferences({ ...preferences, autoRestoreTui: e.target.checked })}
-            />
+            <span className="mac-switch">
+              <input
+                type="checkbox"
+                checked={preferences.autoRestoreTui}
+                onChange={(e) => onUpdatePreferences({ ...preferences, autoRestoreTui: e.target.checked })}
+              />
+              <span className="mac-switch-track"><span className="mac-switch-thumb" /></span>
+            </span>
           </label>
-          <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <label className="mac-switch-row">
             <span>启动默认勾选恢复桌面串流</span>
-            <input
-              type="checkbox"
-              checked={preferences.autoRestoreStream}
-              onChange={(e) => onUpdatePreferences({ ...preferences, autoRestoreStream: e.target.checked })}
-            />
+            <span className="mac-switch">
+              <input
+                type="checkbox"
+                checked={preferences.autoRestoreStream}
+                onChange={(e) => onUpdatePreferences({ ...preferences, autoRestoreStream: e.target.checked })}
+              />
+              <span className="mac-switch-track"><span className="mac-switch-thumb" /></span>
+            </span>
           </label>
           {preferences.lastConfirmedLayoutSignature ? (
             <button
@@ -766,51 +917,63 @@ return (
           ) : null}
         </section>
 
-        {/* Section 3: Standard Quick Defaults */}
+        {/* Standard Quick Defaults */}
         <section style={SECTION_STYLE}>
           <span style={{ fontWeight: 600 }}>默认快捷配置</span>
-          <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <label className="mac-switch-row">
             <span>串流后自动同步剪贴板</span>
-            <input
-              type="checkbox"
-              checked={clipboardSync}
-              onChange={(e) => {
-                const next = e.target.checked;
-                setClipboardSync(next);
-                writeClipboardSyncEnabled(next);
-              }}
-            />
+            <span className="mac-switch">
+              <input
+                type="checkbox"
+                checked={clipboardSync}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setClipboardSync(next);
+                  writeClipboardSyncEnabled(next);
+                }}
+              />
+              <span className="mac-switch-track"><span className="mac-switch-thumb" /></span>
+            </span>
           </label>
-          <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <label className="mac-switch-row">
             <span>串流后默认开启麦克风透传</span>
-            <input
-              type="checkbox"
-              checked={autoMic}
-              onChange={(e) => {
-                const next = e.target.checked;
-                setAutoMic(next);
-                writeAutoVirtualMicEnabled(next);
-              }}
-            />
+            <span className="mac-switch">
+              <input
+                type="checkbox"
+                checked={autoMic}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setAutoMic(next);
+                  writeAutoVirtualMicEnabled(next);
+                }}
+              />
+              <span className="mac-switch-track"><span className="mac-switch-thumb" /></span>
+            </span>
           </label>
-          <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <label className="mac-switch-row">
             <span>串流后默认播放远端声音</span>
-            <input
-              type="checkbox"
-              checked={autoAudio}
-              onChange={(e) => {
-                const next = e.target.checked;
-                setAutoAudio(next);
-                writeAutoRemoteAudioEnabled(next);
-              }}
-            />
+            <span className="mac-switch">
+              <input
+                type="checkbox"
+                checked={autoAudio}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setAutoAudio(next);
+                  writeAutoRemoteAudioEnabled(next);
+                }}
+              />
+              <span className="mac-switch-track"><span className="mac-switch-thumb" /></span>
+            </span>
           </label>
         </section>
+        </>
+        ) : null}
 
-        {/* Section 3b: File Hub Standard Storage Settings */}
+        {activeSettingsTab === 'hub' ? (
+        /* File Hub Standard Storage Settings */
         <section
           data-testid="mac-settings-file-hub-section"
-          style={SECTION_STYLE}
+          style={{ ...SECTION_STYLE, borderTop: 'none', paddingTop: 0 }}
         >
           {(() => {
             const registeredIds = new Set(hubStorageDevices.map((d) => d.deviceId));
@@ -839,7 +1002,11 @@ setHubErrorMsg(null);
 setHubStatusMsg(null);
 try {
                 const deviceId = (hubSelectedDeviceId || activeStorage?.deviceId || '').trim();
-                const rootPath = hubRootDraft.trim() || FILE_HUB_T2S_PHYSICAL_ROOT;
+                const rootPath = hubRootDraft.trim();
+                if (!rootPath) {
+                  setHubErrorMsg('请先填写存储根目录');
+                  return;
+                }
                 const shareDirName = hubShareDirDraft.trim() || FILE_HUB_SHARE_DIR_NAME;
                 const res = await hubApi!.configSet!({
                   deviceId: deviceId || undefined,
@@ -874,7 +1041,11 @@ return;
 return (async () => {
 const chosenHost = registerableHosts.find((h) => h.id === hubRegisterHostId) ?? registerableHosts[0];
 const device = chosenHost ? (chosenHost.relayDeviceId ?? chosenHost.id) : hubSelectedDeviceId.trim();
-const rootPath = hubRootDraft.trim() || FILE_HUB_T2S_PHYSICAL_ROOT;
+const rootPath = hubRootDraft.trim();
+if ((!rootPath)) {
+setHubErrorMsg('请先填写存储根目录');
+return;
+}
 if ((!device)) {
 setHubErrorMsg('请选择要标注的存储设备');
 return;
@@ -942,7 +1113,7 @@ try {
                     data-testid="mac-settings-file-hub-empty"
                     style={{ fontSize: 11, padding: '6px 8px', borderRadius: 6, border: '1px solid rgba(148,163,184,0.22)' }}
                   >
-                    暂未发现存储类设备，请先在 T2S 等 NAS 上标注存储角色或点击右上角“+ 标注存储设备”。
+                    暂未发现存储类设备，请先在 NAS 或存储服务器上标注存储角色，或点击右上角“+ 标注存储设备”。
                   </div>
                 ) : fileHubView.mode === 'single-default' ? (
                   <div
@@ -988,32 +1159,41 @@ try {
                     </select>
                   </label>
                 )}
-                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 6 }}>
-                  <input
-                    type="text"
-                    data-testid="mac-settings-file-hub-root-input"
-                    value={hubRootDraft}
-                    onChange={(e) => setHubRootDraft(e.target.value)}
-                    placeholder={FILE_HUB_T2S_PHYSICAL_ROOT}
-                    style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid rgba(148,163,184,0.25)', background: 'transparent', color: 'inherit', fontSize: 11 }}
-                  />
-                  <input
-                    type="text"
-                    data-testid="mac-settings-file-hub-share-input"
-                    value={hubShareDirDraft}
-                    onChange={(e) => setHubShareDirDraft(e.target.value)}
-                    placeholder={FILE_HUB_SHARE_DIR_NAME}
-                    style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid rgba(148,163,184,0.25)', background: 'transparent', color: 'inherit', fontSize: 11 }}
-                  />
+                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 8 }}>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>存储根目录</span>
+                    <input
+                      type="text"
+                      data-testid="mac-settings-file-hub-root-input"
+                      value={hubRootDraft}
+                      onChange={(e) => setHubRootDraft(e.target.value)}
+                      placeholder="/srv/zterm-hub"
+                      style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 35%, transparent)', background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', fontSize: 12 }}
+                    />
+                  </label>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>共享子目录名</span>
+                    <input
+                      type="text"
+                      data-testid="mac-settings-file-hub-share-input"
+                      value={hubShareDirDraft}
+                      onChange={(e) => setHubShareDirDraft(e.target.value)}
+                      placeholder={FILE_HUB_SHARE_DIR_NAME}
+                      style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 35%, transparent)', background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', fontSize: 12 }}
+                    />
+                  </label>
                 </div>
-                <input
-                  type="text"
-                  data-testid="mac-settings-file-hub-mount-input"
-                  value={hubMountDraft}
-                  onChange={(e) => setHubMountDraft(e.target.value)}
-                  placeholder="~/Mounts/t2s-nvme11/zterm-hub"
-                  style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid rgba(148,163,184,0.25)', background: 'transparent', color: 'inherit', fontSize: 11 }}
-                />
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>本机挂载路径（可选）</span>
+                  <input
+                    type="text"
+                    data-testid="mac-settings-file-hub-mount-input"
+                    value={hubMountDraft}
+                    onChange={(e) => setHubMountDraft(e.target.value)}
+                    placeholder="~/zterm-hub"
+                    style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 35%, transparent)', background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', fontSize: 12 }}
+                  />
+                </label>
                 {fileHubView.showRegisterForm ? (
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                     <select
@@ -1046,29 +1226,54 @@ try {
                     </button>
                   </div>
                 ) : null}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <span style={{ fontSize: 10, color: 'var(--shell-panelMuted)', overflowWrap: 'anywhere' }}>
-                    共享目录：{resolveFileHubShareDir(hubRootDraft || FILE_HUB_T2S_PHYSICAL_ROOT, hubShareDirDraft)}
-                  </span>
-                  <button
-                    type="button"
-                    className="mac-secondary-button"
-                    data-testid="mac-settings-file-hub-save"
-                    disabled={hubSaving}
-                    onClick={() => void handleSaveHubDefault()}
-                    style={{ minHeight: 26, fontSize: 11, whiteSpace: 'nowrap' }}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <span
+                    style={{
+                      fontSize: 11,
+                      color: 'var(--shell-panelMuted)',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                    title={hubRootDraft.trim() ? resolveFileHubShareDir(hubRootDraft.trim(), hubShareDirDraft) : '未配置存储根目录'}
                   >
-                    {hubSaving ? '保存中...' : '保存默认配置'}
-                  </button>
+                    {hubRootDraft.trim()
+                      ? `共享目录：${resolveFileHubShareDir(hubRootDraft.trim(), hubShareDirDraft)}`
+                      : '共享目录：请先填写存储根目录'}
+                  </span>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <button
+                      type="button"
+                      className="mac-primary-button"
+                      data-testid="mac-settings-file-hub-save"
+                      disabled={hubSaving}
+                      onClick={() => void handleSaveHubDefault()}
+                      style={{ minHeight: 28, fontSize: 12, whiteSpace: 'nowrap' }}
+                    >
+                      {hubSaving ? '保存中...' : '保存默认配置'}
+                    </button>
+                  </div>
                 </div>
-                {hubStatusMsg ? <div style={{ fontSize: 11, color: '#86efac' }}>{hubStatusMsg}</div> : null}
-                {hubErrorMsg ? <div style={{ fontSize: 11, color: '#fca5a5' }}>{hubErrorMsg}</div> : null}
+                {hubStatusMsg ? <div style={{ fontSize: 11, color: '#16a34a' }}>{hubStatusMsg}</div> : null}
+                {hubErrorMsg ? <div style={{ fontSize: 11, color: '#dc2626' }}>{hubErrorMsg}</div> : null}
               </>
             );
           })()}
         </section>
+        ) : null}
 
-        {/* Section 4: Standard Project Actions */}
+        {activeSettingsTab === 'about' ? (
+          <section style={{ ...SECTION_STYLE, borderTop: 'none', paddingTop: 0 }}>
+            <span style={{ fontWeight: 600 }}>工作区与版本</span>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{children}</div>
+            <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>
+              ZTerm macOS 桌面客户端
+            </span>
+          </section>
+        ) : null}
+
+        {/* Standard Project Actions */}
+        {activeSettingsTab === 'account' ? (
         <section style={{ display: 'flex', flexWrap: 'wrap', gap: 6, paddingTop: 8, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 26%, transparent)' }}>
           <button
             type="button"
@@ -1095,6 +1300,7 @@ try {
             新建窗口
           </button>
         </section>
+        ) : null}
       </div>
     </div>
   );

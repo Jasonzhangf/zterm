@@ -86,7 +86,7 @@ class FakeWindow implements MacManagedWindow {
   }
 
   on(
-    event: 'focus' | 'closed' | 'ready-to-show' | 'minimize' | 'restore' | 'enter-full-screen' | 'leave-full-screen',
+    event: 'focus' | 'closed' | 'ready-to-show' | 'minimize' | 'restore' | 'show' | 'enter-full-screen' | 'leave-full-screen',
     listener: () => void,
   ): this {
     const listeners = this.listeners.get(event) ?? [];
@@ -373,6 +373,7 @@ describe('MacWindowManager', () => {
       floating: false,
       alwaysOnTop: false,
       floatingOrb: false,
+      floatingOrbOverlay: false,
       aspectRatio: null,
     });
     expect(win.alwaysOnTop).toBe(true);
@@ -389,6 +390,7 @@ describe('MacWindowManager', () => {
       floating: false,
       alwaysOnTop: false,
       floatingOrb: false,
+      floatingOrbOverlay: false,
       aspectRatio: null,
     });
     expect(win.alwaysOnTop).toBe(false);
@@ -813,16 +815,39 @@ describe('MacWindowManager', () => {
 
     const orbState = manager.setFloatingOrb(floating.windowId, { orb: true, displayContext: displayCtx });
     expect(orbState?.floatingOrb).toBe(true);
+    expect(orbState?.floatingOrbOverlay).toBe(true);
     expect(floatingWin.hide).toHaveBeenCalledTimes(1);
     expect(orbHandles).toHaveLength(1);
     expect(floatingWin.getBounds()).toEqual(savedBounds);
 
+    // Async macOS deminiaturize/restore or show events must not resurface the hidden floating window.
+    floatingWin.emit('restore');
+    floatingWin.emit('show');
+    expect(floatingWin.hide).toHaveBeenCalledTimes(3);
+
     // Clicking the orb restores the same window at its saved bounds with content intact.
     orbRestoreCallbacks[0]!();
     expect(orbHandles[0]!.closed).toBe(true);
-    expect(manager.getWindowDisplayState(floating.windowId, displayCtx).floatingOrb).toBe(false);
+    const restoredState = manager.getWindowDisplayState(floating.windowId, displayCtx);
+    expect(restoredState.floatingOrb).toBe(false);
+    expect(restoredState.floatingOrbOverlay).toBe(false);
     expect(floatingWin.show).toHaveBeenCalled();
     expect(floatingWin.focus).toHaveBeenCalled();
+
+    // Minimizing a floating window in overlay mode spawns the orb first and keeps the window hidden across async restore.
+    floatingWin.hide.mockClear();
+    floatingWin.restore.mockClear();
+    floatingWin.emit('minimize');
+    expect(orbHandles).toHaveLength(2);
+    expect(floatingWin.hide).toHaveBeenCalled();
+    expect(floatingWin.restore).toHaveBeenCalledTimes(1);
+    expect(manager.getWindowDisplayState(floating.windowId, displayCtx).floatingOrbOverlay).toBe(true);
+    floatingWin.emit('restore');
+    expect(floatingWin.hide.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(floatingWin.getBounds()).toEqual(savedBounds);
+    orbRestoreCallbacks[1]!();
+    expect(manager.getWindowDisplayState(floating.windowId, displayCtx).floatingOrb).toBe(false);
+    expect(manager.getWindowDisplayState(floating.windowId, displayCtx).floatingOrbOverlay).toBe(false);
     expect(floatingWin.getBounds()).toEqual(savedBounds);
     expect(manager.getFloatingPayload(floating.windowId)?.title).toBe('Detached Phone');
   });

@@ -2,6 +2,16 @@
 // These bypass the base64 JSON wire path for direct daemon connections while
 // keeping the existing WebSocket chunk protocol as the fallback transport.
 
+import {
+  computeHttpTransferRetryDelayMs,
+  decideHttpDownloadCompletion,
+  decideHttpDownloadResponse,
+  decideHttpDownloadStreamError,
+  decideHttpOriginFormat,
+  decideHttpUploadError,
+  decideHttpUploadResponse,
+} from './file-transfer-http-stream-policy';
+
 export const FILE_TRANSFER_HTTP_CHUNK_BYTES = 512 * 1024;
 export const FILE_TRANSFER_HTTP_MAX_RETRIES = 6;
 
@@ -10,19 +20,36 @@ export interface FileTransferHttpProgress {
   totalBytes: number;
 }
 
+function applyOptionalSearchParams(
+  url: URL,
+  entries: ReadonlyArray<readonly [string, string | undefined]>,
+): void {
+  entries
+    .filter((entry): entry is readonly [string, string] => Boolean(entry[1]))
+    .forEach(([key, value]) => url.searchParams.set(key, value));
+}
+
 export function formatDirectDaemonHttpOrigin(
   host: string | undefined,
   port: number | undefined,
 ): string | undefined {
   const rawHost = host?.trim() || '';
-  if (!rawHost || !Number.isFinite(port) || (port ?? 0) <= 0) {
-    return undefined;
+  const action = decideHttpOriginFormat({
+    hasHost: Boolean(rawHost),
+    validPort: Number.isFinite(port) && (port ?? 0) > 0,
+    isHttpScheme: /^https?:\/\//i.test(rawHost),
+    needsBrackets: rawHost.includes(':') && !rawHost.startsWith('['),
+  });
+  switch (action) {
+    case 'invalid':
+      return undefined;
+    case 'strip-slash':
+      return rawHost.replace(/\/+$/, '');
+    case 'bracket-ipv6':
+      return `http://[${rawHost}]:${Math.floor(port!)}`;
+    case 'plain-host':
+      return `http://${rawHost}:${Math.floor(port!)}`;
   }
-  if (/^https?:\/\//i.test(rawHost)) {
-    return rawHost.replace(/\/+$/, '');
-  }
-  const bracketed = rawHost.includes(':') && !rawHost.startsWith('[') ? `[${rawHost}]` : rawHost;
-  return `http://${bracketed}:${Math.floor(port!)}`;
 }
 
 export function buildFileTransferHttpDownloadUrl(input: {
@@ -32,9 +59,7 @@ export function buildFileTransferHttpDownloadUrl(input: {
 }): string {
   const url = new URL('/api/v1/files/download', input.baseUrl);
   url.searchParams.set('path', input.remotePath);
-  if (input.token) {
-    url.searchParams.set('token', input.token);
-  }
+  applyOptionalSearchParams(url, [['token', input.token]]);
   return url.toString();
 }
 
@@ -58,15 +83,11 @@ export function buildFileTransferHttpUploadUrl(input: {
   url.searchParams.set('totalBytes', String(input.totalBytes));
   url.searchParams.set('offset', String(input.offset));
   url.searchParams.set('final', input.final ? '1' : '0');
-  if (input.targetDir) {
-    url.searchParams.set('targetDir', input.targetDir);
-  }
-  if (input.revealInFileManager) {
-    url.searchParams.set('revealInFileManager', '1');
-  }
-  if (input.token) {
-    url.searchParams.set('token', input.token);
-  }
+  applyOptionalSearchParams(url, [
+    ['targetDir', input.targetDir],
+    ['revealInFileManager', input.revealInFileManager ? '1' : undefined],
+    ['token', input.token],
+  ]);
   return url.toString();
 }
 
@@ -180,36 +201,47 @@ export async function streamFileUploadOverHttp(
         body: length > 0 ? chunk as unknown as BodyInit : undefined,
         signal: options.signal,
       });
-      if (!response.ok) {
-        if (response.status === 409 && attempt < maxRetries) {
-          attempt += 1;
-          const persisted = await queryUploadedBytes({
-            baseUrl: options.baseUrl,
-            token: options.token,
-            requestId: options.requestId,
-            fetchImpl,
-          });
-          if (persisted !== null && persisted <= totalBytes) {
-            offset = persisted;
-            options.onProgress?.({ transferredBytes: offset, totalBytes });
-            continue;
+      const receipt = response.ok
+        ? await response.json() as {
+            ok?: boolean;
+            complete?: boolean;
+            uploadId?: string;
+            bytes?: number;
           }
+        : undefined;
+      const action = decideHttpUploadResponse({
+        responseOk: response.ok,
+        status: response.status,
+        canRetry: attempt < maxRetries,
+        uploadIdMatches: receipt?.uploadId === options.requestId,
+        isFinal,
+        finalizeValid: receipt?.ok === true && receipt?.complete === true && receipt?.bytes === totalBytes,
+      });
+      if (action === 'retry-from-persisted') {
+        attempt += 1;
+        const persisted = await queryUploadedBytes({
+          baseUrl: options.baseUrl,
+          token: options.token,
+          requestId: options.requestId,
+          fetchImpl,
+        });
+        if (persisted !== null && persisted <= totalBytes) {
+          offset = persisted;
+          options.onProgress?.({ transferredBytes: offset, totalBytes });
+          continue;
         }
         throw new Error(`HTTP ${response.status}`);
       }
-      const receipt = await response.json() as {
-        ok?: boolean;
-        complete?: boolean;
-        uploadId?: string;
-        bytes?: number;
-      };
-      if (receipt?.uploadId !== options.requestId) {
+      if (action === 'throw-http') {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      if (action === 'throw-id-mismatch') {
         throw new Error('upload receipt request id mismatch');
       }
-      if (isFinal) {
-        if (receipt.ok !== true || receipt.complete !== true || receipt.bytes !== totalBytes) {
-          throw new Error(`upload finalize failed: received ${receipt.bytes ?? 'unknown'} of ${totalBytes} bytes`);
-        }
+      if (action === 'throw-finalize') {
+        throw new Error(`upload finalize failed: received ${receipt?.bytes ?? 'unknown'} of ${totalBytes} bytes`);
+      }
+      if (action === 'finalize') {
         offset = totalBytes;
         options.onProgress?.({ transferredBytes: offset, totalBytes });
         finalized = true;
@@ -219,10 +251,7 @@ export async function streamFileUploadOverHttp(
         options.onProgress?.({ transferredBytes: offset, totalBytes });
       }
     } catch (error) {
-      if (options.signal?.aborted) {
-        throw error;
-      }
-      if (attempt >= maxRetries) {
+      if (decideHttpUploadError({ aborted: Boolean(options.signal?.aborted), canRetry: attempt < maxRetries }) === 'rethrow') {
         throw error;
       }
       attempt += 1;
@@ -236,7 +265,7 @@ export async function streamFileUploadOverHttp(
         offset = persisted;
         options.onProgress?.({ transferredBytes: offset, totalBytes });
       }
-      await sleep(Math.min(250 * attempt, 1500));
+      await sleep(computeHttpTransferRetryDelayMs(attempt));
     }
   }
 
@@ -295,29 +324,34 @@ export async function streamFileDownloadOverHttp(
         signal: options.signal,
       });
     } catch (error) {
-      if (options.signal?.aborted || attempt >= maxRetries) {
+      if (decideHttpUploadError({ aborted: Boolean(options.signal?.aborted), canRetry: attempt < maxRetries }) === 'rethrow') {
         throw error;
       }
       attempt += 1;
-      await sleep(Math.min(250 * attempt, 1500));
+      await sleep(computeHttpTransferRetryDelayMs(attempt));
       continue;
-    }
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
-    if (offset > 0 && response.status === 200) {
-      throw new Error('server ignored download range request');
     }
     const contentLengthHeader = response.headers?.get?.('content-length');
     const responseLength = contentLengthHeader ? Number(contentLengthHeader) : undefined;
-    if (totalBytes === undefined) {
-      if (response.status === 206 && responseLength !== undefined && Number.isFinite(responseLength)) {
-        const contentRange = response.headers?.get?.('content-range') || '';
-        const totalMatch = /\/\s*(\d+)\s*$/.exec(contentRange);
-        totalBytes = totalMatch ? Number(totalMatch[1]) : undefined;
-      } else if (responseLength !== undefined && Number.isFinite(responseLength)) {
-        totalBytes = responseLength;
-      }
+    const responseAction = decideHttpDownloadResponse({
+      responseOk: response.ok,
+      offsetPositive: offset > 0,
+      status: response.status,
+      hasTotalBytes: totalBytes !== undefined,
+      hasContentLength: responseLength !== undefined && Number.isFinite(responseLength),
+    });
+    if (responseAction === 'throw-http') {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    if (responseAction === 'throw-range-ignored') {
+      throw new Error('server ignored download range request');
+    }
+    if (responseAction === 'proceed-total-content-range') {
+      const contentRange = response.headers?.get?.('content-range') || '';
+      const totalMatch = /\/\s*(\d+)\s*$/.exec(contentRange);
+      totalBytes = totalMatch ? Number(totalMatch[1]) : undefined;
+    } else if (responseAction === 'proceed-total-content-length') {
+      totalBytes = responseLength;
     }
     const supportsRangeResume =
       response.status === 206
@@ -357,10 +391,11 @@ export async function streamFileDownloadOverHttp(
         }
       }
     } catch (error) {
-      if (options.signal?.aborted) {
-        throw error;
-      }
-      if (!supportsRangeResume || attempt >= maxRetries) {
+      if (decideHttpDownloadStreamError({
+        aborted: Boolean(options.signal?.aborted),
+        supportsRangeResume,
+        canRetry: attempt < maxRetries,
+      }) === 'rethrow') {
         throw error;
       }
       streamFailed = true;
@@ -368,16 +403,22 @@ export async function streamFileDownloadOverHttp(
     } finally {
       reader?.releaseLock?.();
     }
-    if (streamFailed) {
-      await sleep(Math.min(250 * attempt, 1500));
+    const completionAction = decideHttpDownloadCompletion({
+      streamFailed,
+      hasTotalBytes: totalBytes !== undefined,
+      offsetLessThanTotal: totalBytes !== undefined && offset < totalBytes,
+      offsetEqualsTotal: totalBytes !== undefined && offset === totalBytes,
+      supportsRangeResume,
+      canRetry: attempt < maxRetries,
+    });
+    if (completionAction === 'retry') {
+      if (!streamFailed) {
+        attempt += 1;
+      }
+      await sleep(computeHttpTransferRetryDelayMs(attempt));
       continue;
     }
-    if (totalBytes !== undefined && offset < totalBytes && supportsRangeResume && attempt < maxRetries) {
-      attempt += 1;
-      await sleep(Math.min(250 * attempt, 1500));
-      continue;
-    }
-    if (totalBytes !== undefined && offset !== totalBytes) {
+    if (completionAction === 'throw-mismatch') {
       throw new Error(`download size mismatch: received ${offset}, expected ${totalBytes}`);
     }
     return { bytes: offset };

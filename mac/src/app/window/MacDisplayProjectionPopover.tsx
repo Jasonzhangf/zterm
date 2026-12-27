@@ -34,7 +34,6 @@ useEffect(() => {
       return kept.length > 0 ? kept : displays.map((d) => d.displayId);
     });
   }, [displays]);
-return (!open) ? (() => { return null; })() : (() => {
 const toggleDisplay = (displayId: number) => {
     setSelectedIds((prev) =>
       prev.includes(displayId) ? prev.filter((id) => id !== displayId) : [...prev, displayId],
@@ -48,7 +47,7 @@ const buildTargets = (ids: readonly number[]) =>
         layoutPreset: layoutOverrides[displayId] ?? display?.recommendedLayout ?? 'single',
       };
     });
-return (
+return !open ? null : (
     <div
       data-testid="mac-display-projection-popover"
       role="dialog"
@@ -245,5 +244,4 @@ return (
       </div>
     </div>
   );
-})();
 }

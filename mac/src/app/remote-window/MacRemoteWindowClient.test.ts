@@ -1043,13 +1043,13 @@ describe('MacRemoteWindowClient', () => {
       expect(dcSent).toContain('zterm-media-v1:keyframe');
 
       const startCountBefore = sent.filter((m) => m.type === 'remote-window-stream-start-v2-request').length;
-      // Under the 10s L2 congestion gate, ticks through ~8.2s keep requesting keyframes without killing the stream.
-      for (let i = 0; i < 3; i++) {
+      // Under the 7s / 5-tick decode-stall gate, ticks through ~5.1s stall duration keep requesting keyframes without killing the stream.
+      for (let i = 0; i < 2; i++) {
         await vi.advanceTimersByTimeAsync(2000);
         await client.getNetworkStats();
       }
       expect(sent.filter((m) => m.type === 'remote-window-stream-start-v2-request').length).toBe(startCountBefore);
-      // At >= 10s stall duration, escalate once via background Make-Before-Break takeover reconnect.
+      // At >= 7s stall duration and >= 5 stalled ticks, escalate once via background Make-Before-Break takeover reconnect.
       await vi.advanceTimersByTimeAsync(2000);
       await client.getNetworkStats();
       const startReqs = sent.filter((m) => m.type === 'remote-window-stream-start-v2-request');
@@ -1446,7 +1446,7 @@ describe('MacRemoteWindowClient', () => {
         payload: {
           requestId: 'req-conflict',
           streamId: failedStreamId,
-          code: 'remote_window_source_unavailable',
+          code: 'remote_window_group_conflict',
           message: '是否选择已经支持的这个组合？',
           activeGroups: [activeGroup],
         },
@@ -1458,6 +1458,40 @@ describe('MacRemoteWindowClient', () => {
         appA.streamTargetId,
         appB.streamTargetId,
       ]);
+
+      // Unrelated source-unavailable errors with activeGroups must never open encoderConflict.
+      client.dismissEncoderConflict();
+      client.startStream(appA, { width: 1280, height: 800 }, { selectedTargets: [appA, appB] });
+      const nonConflictStreamId = client.getSnapshot().streamId!;
+      await receive({
+        type: 'remote-window-error',
+        payload: {
+          requestId: 'req-unavailable',
+          streamId: nonConflictStreamId,
+          code: 'remote_window_source_unavailable',
+          message: '无法打开所选来源，请刷新来源列表后重试。',
+          activeGroups: [activeGroup],
+        },
+      } as unknown as BridgeServerMessage);
+      expect(client.getSnapshot().encoderConflict).toBeNull();
+
+      // Screen recording permission denial must stop silent recovery and never open encoderConflict.
+      client.startStream(appA, { width: 1280, height: 800 }, { selectedTargets: [appA] });
+      const tccDeniedStreamId = client.getSnapshot().streamId!;
+      await receive({
+        type: 'remote-window-error',
+        payload: {
+          requestId: 'req-tcc',
+          streamId: tccDeniedStreamId,
+          code: 'remote_window_screen_recording_denied',
+          message: '主机未授予“屏幕录制”权限。',
+          activeGroups: [activeGroup],
+        },
+      } as unknown as BridgeServerMessage);
+      expect(client.getSnapshot().encoderConflict).toBeNull();
+      expect(client.getSnapshot().phase).toBe('error');
+      expect(client.getSnapshot().reconnecting).toBe(false);
+      expect(client.getSnapshot().error).toContain('屏幕录制');
 
       sent.length = 0;
       client.acceptSupportedGroupConflict(activeGroup, { width: 1280, height: 800 });
@@ -2294,6 +2328,222 @@ describe('MacRemoteWindowClient', () => {
       expect(startMsg).toBeDefined();
     } finally {
       client.dispose();
+    }
+  });
+
+  it('remaps Mac Command chords semantically for Windows hosts while preserving Ctrl, hardware mode, and macOS hosts', () => {
+    const sent: Array<Record<string, unknown>> = [];
+    let receive: ((msg: BridgeServerMessage) => void) | null = null;
+    const client = new MacRemoteWindowClient(
+      {
+        sendRawJson: (msg) => {
+          sent.push(msg as Record<string, unknown>);
+          return true;
+        },
+        onServerMessage: (fn) => {
+          receive = fn;
+          return () => {
+            receive = null;
+          };
+        },
+      },
+      true,
+      'win-chord-remap-test',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'fullscreen',
+      undefined,
+      'Windows x64',
+    );
+    try {
+      const winDesktop = makeTarget('win-desktop-1', 'desktop');
+      receive?.({
+        type: 'remote-window-targets-response',
+        payload: { requestId: 'r1', targets: [winDesktop] },
+      } as unknown as BridgeServerMessage);
+      client.startStream(winDesktop, { width: 1280, height: 720 });
+      sent.length = 0;
+
+      // Bare MetaLeft is dropped on Windows hosts.
+      client.sendKeyboardInput({ kind: 'key', phase: 'down', key: 'Meta', code: 'MetaLeft', metaKey: true }, 'reliable');
+      expect(sent).toHaveLength(0);
+
+      // Cmd+C / Cmd+V / Cmd+Z -> Ctrl+C / Ctrl+V / Ctrl+Z
+      client.sendKeyboardInput({ kind: 'key', phase: 'down', key: 'c', code: 'KeyC', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }, 'reliable');
+      client.sendKeyboardInput({ kind: 'key', phase: 'down', key: 'v', code: 'KeyV', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }, 'reliable');
+      client.sendKeyboardInput({ kind: 'key', phase: 'down', key: 'z', code: 'KeyZ', metaKey: true, ctrlKey: false, altKey: false, shiftKey: true }, 'reliable');
+
+      // Ctrl+C passes through unchanged.
+      client.sendKeyboardInput({ kind: 'key', phase: 'down', key: 'c', code: 'KeyC', metaKey: false, ctrlKey: true, altKey: false, shiftKey: false }, 'reliable');
+
+      // hardwareKeycode preserves MetaLeft & Cmd+C verbatim.
+      client.sendKeyboardInput({ kind: 'key', phase: 'down', key: 'Meta', code: 'MetaLeft', metaKey: true, hardwareKeycode: true }, 'reliable');
+
+      const events = sent
+        .filter((m) => m.type === 'remote-window-input')
+        .map((m) => (m.payload as { event: Record<string, unknown> }).event);
+      expect(events).toEqual([
+        expect.objectContaining({ code: 'KeyC', metaKey: false, ctrlKey: true, shiftKey: false }),
+        expect.objectContaining({ code: 'KeyV', metaKey: false, ctrlKey: true, shiftKey: false }),
+        expect.objectContaining({ code: 'KeyZ', metaKey: false, ctrlKey: true, shiftKey: true }),
+        expect.objectContaining({ code: 'KeyC', metaKey: false, ctrlKey: true, shiftKey: false }),
+        expect.objectContaining({ code: 'MetaLeft', metaKey: true, hardwareKeycode: true }),
+      ]);
+
+      // Switching hostPlatform to macOS keeps Cmd+C verbatim.
+      sent.length = 0;
+      client.setHostPlatform('macOS arm64');
+      client.sendKeyboardInput({ kind: 'key', phase: 'down', key: 'c', code: 'KeyC', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }, 'reliable');
+      const macEvents = sent
+        .filter((m) => m.type === 'remote-window-input')
+        .map((m) => (m.payload as { event: Record<string, unknown> }).event);
+      expect(macEvents).toEqual([
+        expect.objectContaining({ code: 'KeyC', metaKey: true, ctrlKey: false, shiftKey: false }),
+      ]);
+    } finally {
+      client.dispose();
+    }
+  });
+
+  it('requests an immediate keyframe when reliableInput opens and via requestKeyframe()', async () => {
+    const sentDc: string[] = [];
+    const dc: {
+      label: string;
+      readyState: string;
+      bufferedAmount: number;
+      send: (payload: string) => void;
+      onopen?: () => void;
+      onclose?: () => void;
+    } = {
+      label: 'zterm-input',
+      readyState: 'connecting',
+      bufferedAmount: 0,
+      send: (payload) => { sentDc.push(payload); },
+    };
+    const peer = {
+      connectionState: 'connected',
+      iceConnectionState: 'connected',
+      close: vi.fn(),
+      getTransceivers: () => [],
+      setRemoteDescription: async () => {},
+      createAnswer: async () => ({ type: 'answer', sdp: 'ok' }),
+      setLocalDescription: async () => {},
+      ondatachannel: undefined as undefined | ((ev: { channel: typeof dc }) => void),
+      ontrack: undefined as undefined | ((ev: unknown) => void),
+    };
+    vi.stubGlobal('RTCPeerConnection', class { constructor() { return peer; } });
+    vi.stubGlobal('MediaStream', class { constructor(public tracks: unknown[] = []) {} });
+    let receive: ((msg: BridgeServerMessage) => void) | null = null;
+    const client = new MacRemoteWindowClient({
+      sendRawJson: () => true,
+      onServerMessage: (fn) => { receive = fn; return () => { receive = null; }; },
+    });
+    try {
+      const desktop = makeTarget('desktop-kf', 'desktop');
+      client.startStream(desktop, { width: 1280, height: 720 });
+      const streamId = client.getSnapshot().streamId;
+      receive?.({
+        type: 'remote-window-stream-offer-v2',
+        payload: { streamId, offer: { type: 'offer', sdp: 'ok' } },
+      } as unknown as BridgeServerMessage);
+      await vi.waitFor(() => expect(peer.ondatachannel).toBeTypeOf('function'));
+      peer.ondatachannel!({ channel: dc });
+      expect(sentDc).toHaveLength(0);
+      dc.readyState = 'open';
+      dc.onopen?.();
+      expect(sentDc).toEqual(['zterm-media-v1:keyframe']);
+
+      expect(client.requestKeyframe()).toBe(true);
+      expect(sentDc).toHaveLength(2);
+
+      // ontrack with open reliableInput also requests an immediate keyframe.
+      peer.ontrack?.({ receiver: {}, track: { kind: 'video' }, streams: [] });
+      expect(sentDc).toEqual([
+        'zterm-media-v1:keyframe',
+        'zterm-media-v1:keyframe',
+        'zterm-media-v1:keyframe',
+      ]);
+    } finally {
+      client.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('schedules a 400ms in-place restartIce on disconnected and cancels when recovered or disposed', async () => {
+    vi.useFakeTimers();
+    let connStatus: 'connected' | 'disconnected' = 'connected';
+    const restartIce = vi.fn();
+    const peer = {
+      connectionState: 'connected',
+      iceConnectionState: 'connected',
+      close: vi.fn(),
+      restartIce,
+      getTransceivers: () => [],
+      getReceivers: () => [],
+      setRemoteDescription: async () => {},
+      createAnswer: async () => ({ type: 'answer', sdp: 'ok' }),
+      setLocalDescription: async () => {},
+      onconnectionstatechange: undefined as undefined | (() => void),
+      oniceconnectionstatechange: undefined as undefined | (() => void),
+      ontrack: undefined as undefined | ((ev: unknown) => void),
+    };
+    vi.stubGlobal('RTCPeerConnection', class { constructor() { return peer; } });
+    vi.stubGlobal('MediaStream', class { constructor(public tracks: unknown[] = []) {} });
+    let receive: ((msg: BridgeServerMessage) => void) | null = null;
+    const client = new MacRemoteWindowClient({
+      sendRawJson: () => true,
+      onServerMessage: (fn) => { receive = fn; return () => { receive = null; }; },
+      getState: () => ({ connection: { status: connStatus, error: '' } }),
+    });
+    try {
+      const desktop = makeTarget('desktop-ice-restart', 'desktop');
+      client.startStream(desktop, { width: 1280, height: 720 });
+      const streamId = client.getSnapshot().streamId;
+      receive?.({
+        type: 'remote-window-stream-offer-v2',
+        payload: { streamId, offer: { type: 'offer', sdp: 'ok' } },
+      } as unknown as BridgeServerMessage);
+      await vi.waitFor(() => expect(peer.onconnectionstatechange).toBeTypeOf('function'));
+
+      // Case 1: transient blip recovers before 400ms -> no restartIce.
+      peer.connectionState = 'disconnected';
+      peer.onconnectionstatechange?.();
+      vi.advanceTimersByTime(300);
+      peer.connectionState = 'connected';
+      peer.onconnectionstatechange?.();
+      vi.advanceTimersByTime(200);
+      expect(restartIce).toHaveBeenCalledTimes(0);
+
+      // Case 2: control transport disconnected -> no restartIce.
+      connStatus = 'disconnected';
+      peer.connectionState = 'disconnected';
+      peer.onconnectionstatechange?.();
+      vi.advanceTimersByTime(500);
+      expect(restartIce).toHaveBeenCalledTimes(0);
+
+      // Case 3: sustained disconnected with connected control transport -> restartIce at 400ms.
+      connStatus = 'connected';
+      peer.connectionState = 'disconnected';
+      peer.onconnectionstatechange?.();
+      vi.advanceTimersByTime(399);
+      expect(restartIce).toHaveBeenCalledTimes(0);
+      vi.advanceTimersByTime(1);
+      expect(restartIce).toHaveBeenCalledTimes(1);
+
+      // Case 4: dispose before timer fires cancels restartIce.
+      peer.connectionState = 'connected';
+      peer.onconnectionstatechange?.();
+      peer.connectionState = 'disconnected';
+      peer.onconnectionstatechange?.();
+      client.dispose();
+      vi.advanceTimersByTime(500);
+      expect(restartIce).toHaveBeenCalledTimes(1);
+    } finally {
+      client.dispose();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
     }
   });
 });

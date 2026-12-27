@@ -128,7 +128,11 @@ function PaneFrame<TTabId extends string>({
     borderRadius: isDesktopSplit ? 0 : stageTokens.paneRadius,
     overflow: 'hidden',
     outline: 'none',
-    backgroundColor: isDesktopSplit ? '#05070b' : slot.isActive ? '#05070b' : '#252a31',
+    backgroundColor: isDesktopSplit
+      ? 'var(--shell-panelBg, var(--zterm-panel-bg, #05070b))'
+      : slot.isActive
+        ? 'var(--shell-panelBg, var(--zterm-panel-bg, #05070b))'
+        : 'var(--shell-panelSurface, var(--zterm-panel-surface, #252a31))',
     boxShadow: isDesktopSplit && slot.isActive ? 'inset 0 0 0 1px rgba(125, 162, 224, 0.55)' : undefined,
     cursor: profile.gesture.dragResizeEnabled && !slot.isActive ? 'pointer' : undefined,
     ...style,

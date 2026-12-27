@@ -111,4 +111,28 @@ describe('monitor-probe / MockMonitorProbeAdapter & MonitorContractOperator', ()
       globalThis.fetch = originalFetch;
     }
   });
+
+  it('LiveMonitorProbeAdapter leaves rccNodes empty when neither rccHealthUrl nor relay is configured', async () => {
+    const probe = createLiveMonitorProbeAdapter({
+      getConfig: () => ({
+        routerNodes: [],
+        vpsNodes: [],
+        enableCrossModuleAlertBadge: true,
+        pollIntervalSec: 15,
+      }),
+      getRelaySnapshot: () => ({
+        relayConfigured: false,
+        onlineDeviceCount: 0,
+        totalDeviceCount: 0,
+        avgRttMs: 0,
+      }),
+    });
+
+    expect(probe.getSnapshot().rccNodes).toEqual([]);
+    const refreshed = await probe.refreshNow();
+    expect(refreshed.rccNodes).toEqual([]);
+    expect(refreshed.routers).toEqual([]);
+    expect(refreshed.vpsNodes).toEqual([]);
+    probe.dispose();
+  });
 });

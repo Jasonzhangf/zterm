@@ -1,5 +1,5 @@
 {
-  "schema": 3,
+  "schema": 4,
   "rustPolicyFiles": {},
   "javaPolicyFiles": {},
   "arktsPolicyFiles": {},
@@ -9,18 +9,6 @@
       "total": 2,
       "hiddenId": 0,
       "hiddenIife": 2,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/remote-window-overlay-geometry.ts": {
-      "total": 3,
-      "hiddenId": 0,
-      "hiddenIife": 3,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/remote-window-overlay-helpers.ts": {
-      "total": 3,
-      "hiddenId": 0,
-      "hiddenIife": 3,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/remote-window-overlay-projection.ts": {
@@ -45,12 +33,6 @@
       "total": 3,
       "hiddenId": 0,
       "hiddenIife": 3,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/useRemoteWindowHostAudio.ts": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/useRemoteWindowPlayback.ts": {
@@ -101,12 +83,6 @@
       "hiddenIife": 2,
       "conditionalLoop": 5
     },
-    "android/src/contexts/session-transport-failure-chips.ts": {
-      "total": 9,
-      "hiddenId": 0,
-      "hiddenIife": 9,
-      "conditionalLoop": 0
-    },
     "android/src/hooks/session-open-action-chips.ts": {
       "total": 12,
       "hiddenId": 8,
@@ -149,31 +125,7 @@
       "hiddenIife": 1,
       "conditionalLoop": 0
     },
-    "android/src/lib/control-center/client-control-center.ts": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
-      "conditionalLoop": 0
-    },
-    "android/src/lib/file-transfer-session-chips.ts": {
-      "total": 8,
-      "hiddenId": 0,
-      "hiddenIife": 8,
-      "conditionalLoop": 0
-    },
     "android/src/lib/file-transfer-session-runtime.ts": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
-      "conditionalLoop": 0
-    },
-    "android/src/lib/foreground-resume-telemetry.ts": {
-      "total": 3,
-      "hiddenId": 0,
-      "hiddenIife": 3,
-      "conditionalLoop": 0
-    },
-    "android/src/lib/harmony-drop-bridge.ts": {
       "total": 2,
       "hiddenId": 0,
       "hiddenIife": 2,
@@ -197,12 +149,6 @@
       "hiddenIife": 1,
       "conditionalLoop": 0
     },
-    "android/src/lib/remote-window-message-chips.ts": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
     "android/src/lib/remote-window-message-runtime.ts": {
       "total": 1,
       "hiddenId": 0,
@@ -210,28 +156,10 @@
       "conditionalLoop": 0
     },
     "android/src/lib/remote-window-receiver-runtime.ts": {
-      "total": 38,
+      "total": 37,
       "hiddenId": 24,
-      "hiddenIife": 2,
-      "conditionalLoop": 12
-    },
-    "android/src/lib/remote-window-touch-pair-runtime.ts": {
-      "total": 18,
-      "hiddenId": 8,
-      "hiddenIife": 6,
-      "conditionalLoop": 4
-    },
-    "android/src/lib/remote-window-video-quality-chips.ts": {
-      "total": 8,
-      "hiddenId": 0,
-      "hiddenIife": 8,
-      "conditionalLoop": 0
-    },
-    "android/src/lib/session-tail-refresh-store.ts": {
-      "total": 1,
-      "hiddenId": 0,
       "hiddenIife": 1,
-      "conditionalLoop": 0
+      "conditionalLoop": 12
     },
     "android/src/lib/shell-skeleton/event-bus.ts": {
       "total": 1,
@@ -251,47 +179,17 @@
       "hiddenIife": 0,
       "conditionalLoop": 2
     },
-    "android/src/lib/workspace-composition.ts": {
-      "total": 3,
-      "hiddenId": 0,
-      "hiddenIife": 3,
-      "conditionalLoop": 0
-    },
-    "android/src/lib/workspace-persistence.ts": {
-      "total": 56,
-      "hiddenId": 6,
-      "hiddenIife": 43,
-      "conditionalLoop": 7
-    },
-    "android/src/lib/workspace-split-tree.ts": {
-      "total": 6,
-      "hiddenId": 0,
-      "hiddenIife": 6,
-      "conditionalLoop": 0
-    },
     "android/src/pages/useTerminalKeyboardViewportDomain.ts": {
       "total": 6,
       "hiddenId": 5,
       "hiddenIife": 0,
       "conditionalLoop": 1
     },
-    "android/src/pages/workspace-stream-target.ts": {
-      "total": 5,
-      "hiddenId": 0,
-      "hiddenIife": 5,
-      "conditionalLoop": 0
-    },
     "android/src/plugins/DeviceClipboardPlugin.ts": {
       "total": 6,
       "hiddenId": 5,
       "hiddenIife": 0,
       "conditionalLoop": 1
-    },
-    "android/src/traversal-relay/relay-server-chips.ts": {
-      "total": 3,
-      "hiddenId": 0,
-      "hiddenIife": 3,
-      "conditionalLoop": 0
     },
     "android/src/traversal-relay/store.ts": {
       "total": 1,
@@ -313,9 +211,9 @@
     },
     "android/src/components/terminal/FileTransferSheet.tsx": {
       "total": 6,
-      "hiddenId": 5,
-      "hiddenIife": 0,
-      "conditionalLoop": 1
+      "hiddenId": 0,
+      "hiddenIife": 6,
+      "conditionalLoop": 0
     },
     "android/src/components/terminal/RemoteWindowBottomDocks.tsx": {
       "total": 5,
@@ -359,34 +257,16 @@
       "hiddenIife": 0,
       "conditionalLoop": 5
     },
-    "android/src/pages/FileHubDrawer.tsx": {
-      "total": 6,
-      "hiddenId": 5,
-      "hiddenIife": 0,
-      "conditionalLoop": 1
-    },
     "android/src/pages/FloatingLiveStreamMirror.tsx": {
       "total": 5,
       "hiddenId": 0,
       "hiddenIife": 5,
       "conditionalLoop": 0
     },
-    "android/src/pages/WorkspaceLayoutEditor.tsx": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
-      "conditionalLoop": 0
-    },
     "android/src/pages/WorkspaceStreamPane.tsx": {
       "total": 3,
       "hiddenId": 0,
       "hiddenIife": 3,
-      "conditionalLoop": 0
-    },
-    "android/src/pages/connections-page-helpers.tsx": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
       "conditionalLoop": 0
     },
     "packages/cli/src/application-connection.ts": {
@@ -407,12 +287,6 @@
       "hiddenIife": 2,
       "conditionalLoop": 0
     },
-    "packages/cli/src/operators/cli-account-client-chips.ts": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
     "packages/cli/src/remote-transfer.ts": {
       "total": 6,
       "hiddenId": 5,
@@ -430,42 +304,6 @@
       "hiddenId": 2,
       "hiddenIife": 0,
       "conditionalLoop": 1
-    },
-    "packages/desktop-gateway/src/desktop-platform-contracts.ts": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
-      "conditionalLoop": 0
-    },
-    "packages/desktop-gateway/src/operators/command-pipeline.ts": {
-      "total": 5,
-      "hiddenId": 0,
-      "hiddenIife": 5,
-      "conditionalLoop": 0
-    },
-    "packages/ios-host/src/ios-capacitor-adapter.ts": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
-      "conditionalLoop": 0
-    },
-    "packages/ios-host/src/ios-device-lifecycle.ts": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
-      "conditionalLoop": 0
-    },
-    "packages/ios-host/src/ios-host-contract.ts": {
-      "total": 15,
-      "hiddenId": 0,
-      "hiddenIife": 15,
-      "conditionalLoop": 0
-    },
-    "packages/ios-host/src/ios-permissions.ts": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
-      "conditionalLoop": 0
     },
     "packages/shared/src/connection/bridge-connection.ts": {
       "total": 3,
@@ -497,54 +335,6 @@
       "hiddenIife": 0,
       "conditionalLoop": 1
     },
-    "packages/shared/src/fsm/storage-schema-table.ts": {
-      "total": 33,
-      "hiddenId": 19,
-      "hiddenIife": 6,
-      "conditionalLoop": 8
-    },
-    "packages/shared/src/fsm/table-engine.ts": {
-      "total": 11,
-      "hiddenId": 0,
-      "hiddenIife": 11,
-      "conditionalLoop": 0
-    },
-    "packages/shared/src/operators/clipboard-hub-chips.ts": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
-    "packages/shared/src/react/preview-rail-layout.ts": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
-    "packages/shared/src/remote-window/atlas-view-switch-fsm.ts": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
-      "conditionalLoop": 0
-    },
-    "packages/shared/src/remote-window/game-mode-policy.ts": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
-      "conditionalLoop": 0
-    },
-    "packages/shared/src/remote-window/host-stream-control.ts": {
-      "total": 5,
-      "hiddenId": 0,
-      "hiddenIife": 5,
-      "conditionalLoop": 0
-    },
-    "packages/shared/src/remote-window/remote-audio-playback.ts": {
-      "total": 6,
-      "hiddenId": 0,
-      "hiddenIife": 6,
-      "conditionalLoop": 0
-    },
     "packages/shared/src/remote-window/remote-window-abr.ts": {
       "total": 3,
       "hiddenId": 2,
@@ -556,30 +346,6 @@
       "hiddenId": 0,
       "hiddenIife": 1,
       "conditionalLoop": 0
-    },
-    "packages/shared/src/remote-window/remote-window-semantics.ts": {
-      "total": 8,
-      "hiddenId": 0,
-      "hiddenIife": 8,
-      "conditionalLoop": 0
-    },
-    "packages/shared/src/remote-window/stage-layout-config.ts": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
-    "packages/shared/src/remote-window/virtual-controls.ts": {
-      "total": 28,
-      "hiddenId": 14,
-      "hiddenIife": 7,
-      "conditionalLoop": 7
-    },
-    "packages/shared/src/remote-window/webrtc-diagnostics-table.ts": {
-      "total": 13,
-      "hiddenId": 6,
-      "hiddenIife": 4,
-      "conditionalLoop": 3
     },
     "packages/shared/src/schedule/next-fire.ts": {
       "total": 38,
@@ -611,24 +377,6 @@
       "hiddenIife": 2,
       "conditionalLoop": 0
     },
-    "mac/src/app/operators/mac-host-visibility-policy.ts": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
-    "mac/src/app/operators/panel-drop-policy.ts": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
-    "mac/src/app/operators/panel-screenshot-editor-policy.ts": {
-      "total": 5,
-      "hiddenId": 0,
-      "hiddenIife": 5,
-      "conditionalLoop": 0
-    },
     "mac/src/app/remote-window/MacRemoteWindowClient.ts": {
       "total": 3,
       "hiddenId": 0,
@@ -642,27 +390,9 @@
       "conditionalLoop": 2
     },
     "mac/src/app/remote-window/useMacRemoteAudio.ts": {
-      "total": 3,
+      "total": 1,
       "hiddenId": 0,
-      "hiddenIife": 3,
-      "conditionalLoop": 0
-    },
-    "mac/src/app/remote-window/useMacRemoteWindowInputHandlers.ts": {
-      "total": 6,
-      "hiddenId": 4,
-      "hiddenIife": 0,
-      "conditionalLoop": 2
-    },
-    "mac/src/app/workspace/layout-profile-operator.ts": {
-      "total": 20,
-      "hiddenId": 4,
-      "hiddenIife": 14,
-      "conditionalLoop": 2
-    },
-    "mac/src/app/workspace/layout-sync-operator.ts": {
-      "total": 14,
-      "hiddenId": 0,
-      "hiddenIife": 14,
+      "hiddenIife": 1,
       "conditionalLoop": 0
     },
     "mac/src/app/workspace/mac-session-layout-persistence.ts": {
@@ -670,24 +400,6 @@
       "hiddenId": 5,
       "hiddenIife": 0,
       "conditionalLoop": 1
-    },
-    "mac/src/app/workspace/window-instance-guard.ts": {
-      "total": 3,
-      "hiddenId": 0,
-      "hiddenIife": 3,
-      "conditionalLoop": 0
-    },
-    "mac/src/lib/bridge-transport-table.ts": {
-      "total": 6,
-      "hiddenId": 0,
-      "hiddenIife": 6,
-      "conditionalLoop": 0
-    },
-    "mac/src/operators/mac-source-policy.ts": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
     },
     "mac/src/app/MacAppShell.tsx": {
       "total": 8,
@@ -719,18 +431,6 @@
       "hiddenIife": 24,
       "conditionalLoop": 0
     },
-    "mac/src/app/window/MacDisplayProjectionPopover.tsx": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
-    "mac/src/components/FileTransferSheet.tsx": {
-      "total": 6,
-      "hiddenId": 5,
-      "hiddenIife": 0,
-      "conditionalLoop": 1
-    },
     "mac/electron/local-tmux.ts": {
       "total": 6,
       "hiddenId": 5,
@@ -744,10 +444,10 @@
       "conditionalLoop": 1
     },
     "mac/electron/main.ts": {
-      "total": 34,
-      "hiddenId": 20,
+      "total": 31,
+      "hiddenId": 18,
       "hiddenIife": 4,
-      "conditionalLoop": 10
+      "conditionalLoop": 9
     },
     "mac/electron/permissions.ts": {
       "total": 6,
@@ -778,6 +478,1982 @@
       "hiddenId": 0,
       "hiddenIife": 6,
       "conditionalLoop": 0
+    }
+  },
+  "unmarkedBranchFiles": {
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidAccessibilityAutoEnabler.java": {
+      "total": 25
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidConnectionCommand.java": {
+      "total": 15
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidConnectionService.java": {
+      "total": 484
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidConnectionServiceChannelMessageEvent.java": {
+      "total": 4
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidConnectionServiceEvent.java": {
+      "total": 3
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidConnectionServiceEventEnvelope.java": {
+      "total": 13
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidConnectionServiceListener.java": {
+      "total": 1
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidConnectionServicePlugin.java": {
+      "total": 18
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidConnectionServiceServerFrameEvent.java": {
+      "total": 3
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidConnectionServiceSnapshot.java": {
+      "total": 11
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidConnectionServiceTarget.java": {
+      "total": 25
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidControlAccessibilityService.java": {
+      "total": 66
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidDaemonHostPlugin.java": {
+      "total": 11
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidDaemonHostService.java": {
+      "total": 148
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidHostAudioPcmRing.java": {
+      "total": 14
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidHostDiagnostics.java": {
+      "total": 30
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidInputLeaseManager.java": {
+      "total": 16
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidMagiskModuleExporter.java": {
+      "total": 6
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidMediaHostEngine.java": {
+      "total": 429
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidMediaIpcServer.java": {
+      "total": 67
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidMediaProjectionService.java": {
+      "total": 17
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidPolicyTable.java": {
+      "total": 76
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidPrivilegedWorkerClient.java": {
+      "total": 64
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidRootLauncher.java": {
+      "total": 13
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidRouteHostFacts.java": {
+      "total": 24
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidRouteProfileStore.java": {
+      "total": 12
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidRtcTransportBackend.java": {
+      "total": 127
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidShellWorkerMain.java": {
+      "total": 282
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidShizukuLauncher.java": {
+      "total": 29
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidShizukuWorkerService.java": {
+      "total": 8
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AndroidUnlockManager.java": {
+      "total": 39
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/AppUpdatePlugin.java": {
+      "total": 113
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/DagpipeCorePlugin.java": {
+      "total": 2
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/DeviceClipboardPlugin.java": {
+      "total": 4
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/ImeAnchorPlugin.java": {
+      "total": 61
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/ImeUtf8Chunker.java": {
+      "total": 5
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/MainActivity.java": {
+      "total": 99
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/NetworkIdentityPlugin.java": {
+      "total": 13
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/PickedImageUriPlugin.java": {
+      "total": 19
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/RemoteWindowPipPlugin.java": {
+      "total": 2
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/ScreenOrientationPlugin.java": {
+      "total": 4
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/ShareIntentPlugin.java": {
+      "total": 43
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/StorageFilePublishLogic.java": {
+      "total": 3
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/StorageFileReadLogic.java": {
+      "total": 6
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/StorageFileWriteLogic.java": {
+      "total": 5
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/StoragePermissionPlugin.java": {
+      "total": 148
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/VirtualMicAudioPlugin.java": {
+      "total": 14
+    },
+    "android/native/android/app/src/main/java/com/zterm/android/VirtualMicForegroundService.java": {
+      "total": 7
+    },
+    "android/src/App.tsx": {
+      "total": 112
+    },
+    "android/src/components/ambient/ambient-field-style.ts": {
+      "total": 1
+    },
+    "android/src/components/ambient/AmbientButton.tsx": {
+      "total": 5
+    },
+    "android/src/components/ambient/input-modality-runtime.ts": {
+      "total": 2
+    },
+    "android/src/components/hub/HubFloatingOrb.tsx": {
+      "total": 8
+    },
+    "android/src/components/hub/QuickDropChoiceModal.tsx": {
+      "total": 6
+    },
+    "android/src/components/settings/AndroidHostSettingsSection.tsx": {
+      "total": 35
+    },
+    "android/src/components/settings/AppUpdateSection.tsx": {
+      "total": 1
+    },
+    "android/src/components/settings/ConnectionConfigSection.tsx": {
+      "total": 8
+    },
+    "android/src/components/settings/FileHubSettingsSection.tsx": {
+      "total": 13
+    },
+    "android/src/components/terminal/AndroidEmulatorChromeBar.tsx": {
+      "total": 13
+    },
+    "android/src/components/terminal/AndroidHostQuickBar.tsx": {
+      "total": 12
+    },
+    "android/src/components/terminal/attachment-drawer-helpers.ts": {
+      "total": 3
+    },
+    "android/src/components/terminal/AttachmentDrawer.tsx": {
+      "total": 36
+    },
+    "android/src/components/terminal/draggable-bubble-shared.ts": {
+      "total": 20
+    },
+    "android/src/components/terminal/FileTransferPreviewPanel.tsx": {
+      "total": 3
+    },
+    "android/src/components/terminal/FileTransferSheet.tsx": {
+      "total": 25
+    },
+    "android/src/components/terminal/FloatingQuickMenuOverlay.tsx": {
+      "total": 17
+    },
+    "android/src/components/terminal/focus-canvas-gpu-renderer.ts": {
+      "total": 19
+    },
+    "android/src/components/terminal/QuickActionEditorOverlay.tsx": {
+      "total": 9
+    },
+    "android/src/components/terminal/QuickBarActionButtons.tsx": {
+      "total": 19
+    },
+    "android/src/components/terminal/QuickBarVirtualMicPttButton.tsx": {
+      "total": 4
+    },
+    "android/src/components/terminal/remote-window-canvas-profile.ts": {
+      "total": 2
+    },
+    "android/src/components/terminal/remote-window-overlay-projection.ts": {
+      "total": 19
+    },
+    "android/src/components/terminal/remote-window-overlay-storage.ts": {
+      "total": 3
+    },
+    "android/src/components/terminal/RemoteDisplayAppMover.tsx": {
+      "total": 8
+    },
+    "android/src/components/terminal/RemoteScreenshotSheet.tsx": {
+      "total": 9
+    },
+    "android/src/components/terminal/RemoteTransferHubPanel.tsx": {
+      "total": 2
+    },
+    "android/src/components/terminal/RemoteWindowAppSwitch.tsx": {
+      "total": 11
+    },
+    "android/src/components/terminal/RemoteWindowBottomDocks.tsx": {
+      "total": 176
+    },
+    "android/src/components/terminal/RemoteWindowDeck.tsx": {
+      "total": 15
+    },
+    "android/src/components/terminal/RemoteWindowDesktopCandidateLayer.tsx": {
+      "total": 17
+    },
+    "android/src/components/terminal/RemoteWindowEncoderEvictDialog.tsx": {
+      "total": 5
+    },
+    "android/src/components/terminal/RemoteWindowFloatingEntryButtons.tsx": {
+      "total": 4
+    },
+    "android/src/components/terminal/RemoteWindowHostUnlockCard.tsx": {
+      "total": 5
+    },
+    "android/src/components/terminal/RemoteWindowImmersiveControls.tsx": {
+      "total": 3
+    },
+    "android/src/components/terminal/RemoteWindowLockedToolbar.tsx": {
+      "total": 23
+    },
+    "android/src/components/terminal/RemoteWindowMorePanel.tsx": {
+      "total": 10
+    },
+    "android/src/components/terminal/RemoteWindowNetworkHud.tsx": {
+      "total": 1
+    },
+    "android/src/components/terminal/RemoteWindowOverlayController.tsx": {
+      "total": 43
+    },
+    "android/src/components/terminal/RemoteWindowPcKeyboard.tsx": {
+      "total": 16
+    },
+    "android/src/components/terminal/RemoteWindowQuickBarBody.tsx": {
+      "total": 27
+    },
+    "android/src/components/terminal/RemoteWindowRuntimeStatusOverlays.tsx": {
+      "total": 10
+    },
+    "android/src/components/terminal/RemoteWindowShortcutEditorOverlay.tsx": {
+      "total": 7
+    },
+    "android/src/components/terminal/RemoteWindowSideGutterRails.tsx": {
+      "total": 27
+    },
+    "android/src/components/terminal/RemoteWindowVideoContent.tsx": {
+      "total": 2
+    },
+    "android/src/components/terminal/RemoteWindowVirtualControlPickerModal.tsx": {
+      "total": 30
+    },
+    "android/src/components/terminal/RemoteWindowVirtualControlsOverlay.tsx": {
+      "total": 90
+    },
+    "android/src/components/terminal/RemoteWindowVirtualControlWidgets.tsx": {
+      "total": 51
+    },
+    "android/src/components/terminal/RenameDialog.tsx": {
+      "total": 6
+    },
+    "android/src/components/terminal/resource-drawer-gesture-runtime.ts": {
+      "total": 6
+    },
+    "android/src/components/terminal/ResourceBottomSheet.tsx": {
+      "total": 13
+    },
+    "android/src/components/terminal/SessionScheduleSheet.tsx": {
+      "total": 9
+    },
+    "android/src/components/terminal/terminal-quickbar-helpers.tsx": {
+      "total": 3
+    },
+    "android/src/components/terminal/terminal-view-helpers.ts": {
+      "total": 2
+    },
+    "android/src/components/terminal/TerminalCornerActions.tsx": {
+      "total": 5
+    },
+    "android/src/components/terminal/TerminalQuickBar.tsx": {
+      "total": 31
+    },
+    "android/src/components/terminal/TerminalShortcutEditorOverlay.tsx": {
+      "total": 1
+    },
+    "android/src/components/terminal/TerminalTabSwipeSurface.tsx": {
+      "total": 7
+    },
+    "android/src/components/terminal/useDraggableFloatingPanel.ts": {
+      "total": 23
+    },
+    "android/src/components/terminal/useFileTransferPreviewDomain.ts": {
+      "total": 35
+    },
+    "android/src/components/terminal/useQuickBarActionDispatcher.ts": {
+      "total": 23
+    },
+    "android/src/components/terminal/useQuickBarClipboard.ts": {
+      "total": 8
+    },
+    "android/src/components/terminal/useQuickBarSwipeGesture.ts": {
+      "total": 12
+    },
+    "android/src/components/terminal/useQuickBarTransferActions.ts": {
+      "total": 24
+    },
+    "android/src/components/terminal/useRemoteWindowAutoReconnect.ts": {
+      "total": 35
+    },
+    "android/src/components/terminal/useRemoteWindowBackNavigation.ts": {
+      "total": 28
+    },
+    "android/src/components/terminal/useRemoteWindowCatalog.ts": {
+      "total": 17
+    },
+    "android/src/components/terminal/useRemoteWindowCloseFlow.ts": {
+      "total": 8
+    },
+    "android/src/components/terminal/useRemoteWindowCompositeCanvas.ts": {
+      "total": 74
+    },
+    "android/src/components/terminal/useRemoteWindowControlMessages.ts": {
+      "total": 38
+    },
+    "android/src/components/terminal/useRemoteWindowDisplayQualityControls.ts": {
+      "total": 2
+    },
+    "android/src/components/terminal/useRemoteWindowFloatingGeometry.ts": {
+      "total": 24
+    },
+    "android/src/components/terminal/useRemoteWindowFocusSwitch.ts": {
+      "total": 2
+    },
+    "android/src/components/terminal/useRemoteWindowForegroundReentry.ts": {
+      "total": 2
+    },
+    "android/src/components/terminal/useRemoteWindowFrozenFrame.ts": {
+      "total": 9
+    },
+    "android/src/components/terminal/useRemoteWindowGamepad.ts": {
+      "total": 35
+    },
+    "android/src/components/terminal/useRemoteWindowHostAudio.ts": {
+      "total": 4
+    },
+    "android/src/components/terminal/useRemoteWindowLifecycleEffects.ts": {
+      "total": 38
+    },
+    "android/src/components/terminal/useRemoteWindowLockedPortal.ts": {
+      "total": 5
+    },
+    "android/src/components/terminal/useRemoteWindowOverlayInput.ts": {
+      "total": 6
+    },
+    "android/src/components/terminal/useRemoteWindowPipSync.ts": {
+      "total": 4
+    },
+    "android/src/components/terminal/useRemoteWindowPlayback.ts": {
+      "total": 87
+    },
+    "android/src/components/terminal/useRemoteWindowQuality.ts": {
+      "total": 44
+    },
+    "android/src/components/terminal/useRemoteWindowScreenshot.ts": {
+      "total": 1
+    },
+    "android/src/components/terminal/useRemoteWindowSelectionAdmission.ts": {
+      "total": 13
+    },
+    "android/src/components/terminal/useRemoteWindowStreamStarter.ts": {
+      "total": 43
+    },
+    "android/src/components/terminal/useRemoteWindowSurfaceInput.ts": {
+      "total": 116
+    },
+    "android/src/components/terminal/useRemoteWindowTouchMode.ts": {
+      "total": 3
+    },
+    "android/src/components/terminal/useRemoteWindowViewport.ts": {
+      "total": 28
+    },
+    "android/src/components/terminal/useStreamCornerDrag.ts": {
+      "total": 5
+    },
+    "android/src/components/terminal/useTerminalCopyLongPress.ts": {
+      "total": 12
+    },
+    "android/src/components/terminal/useTerminalDomInputBridge.ts": {
+      "total": 4
+    },
+    "android/src/components/terminal/useTerminalShortcutEditorController.ts": {
+      "total": 9
+    },
+    "android/src/components/terminal/useTerminalViewportSyncEffects.ts": {
+      "total": 23
+    },
+    "android/src/components/terminal/WorkspaceControls.tsx": {
+      "total": 24
+    },
+    "android/src/components/terminal/ZtermDialog.tsx": {
+      "total": 18
+    },
+    "android/src/components/TerminalView.tsx": {
+      "total": 30
+    },
+    "android/src/components/tmux/tmux-session-picker-helpers.ts": {
+      "total": 6
+    },
+    "android/src/components/tmux/tmux-session-picker-rows.ts": {
+      "total": 2
+    },
+    "android/src/components/tmux/TmuxPickerConfigShareSection.tsx": {
+      "total": 12
+    },
+    "android/src/components/tmux/TmuxSessionPickerSheet.tsx": {
+      "total": 18
+    },
+    "android/src/components/useMirrorFixedZoomPan.ts": {
+      "total": 45
+    },
+    "android/src/contexts/session-buffer-planner-helpers.ts": {
+      "total": 1
+    },
+    "android/src/contexts/session-context-activity-runtime.ts": {
+      "total": 18
+    },
+    "android/src/contexts/session-context-buffer-helpers.ts": {
+      "total": 67
+    },
+    "android/src/contexts/session-context-buffer-runtime.ts": {
+      "total": 54
+    },
+    "android/src/contexts/session-context-core.ts": {
+      "total": 5
+    },
+    "android/src/contexts/session-context-infra-facade-runtime.ts": {
+      "total": 19
+    },
+    "android/src/contexts/session-context-infra-runtime.ts": {
+      "total": 9
+    },
+    "android/src/contexts/session-context-input-runtime.ts": {
+      "total": 16
+    },
+    "android/src/contexts/session-context-interaction-runtime.ts": {
+      "total": 5
+    },
+    "android/src/contexts/session-context-lifecycle.ts": {
+      "total": 44
+    },
+    "android/src/contexts/session-context-open-intent-store.ts": {
+      "total": 3
+    },
+    "android/src/contexts/session-context-provider-core-assemblies.ts": {
+      "total": 26
+    },
+    "android/src/contexts/session-context-provider-facade-assemblies.ts": {
+      "total": 2
+    },
+    "android/src/contexts/session-context-public-facade-runtime.ts": {
+      "total": 6
+    },
+    "android/src/contexts/session-context-public-runtime.ts": {
+      "total": 10
+    },
+    "android/src/contexts/session-context-pull-runtime.ts": {
+      "total": 12
+    },
+    "android/src/contexts/session-context-remote-window-runtime.ts": {
+      "total": 30
+    },
+    "android/src/contexts/session-context-session-orchestration-runtime.ts": {
+      "total": 1
+    },
+    "android/src/contexts/session-context-session-runtime.ts": {
+      "total": 36
+    },
+    "android/src/contexts/session-context-socket-message-runtime.ts": {
+      "total": 13
+    },
+    "android/src/contexts/session-context-socket-runtime.ts": {
+      "total": 17
+    },
+    "android/src/contexts/session-context-target-network-probe-runtime.ts": {
+      "total": 10
+    },
+    "android/src/contexts/session-context-tmux-management-runtime.ts": {
+      "total": 8
+    },
+    "android/src/contexts/session-context-transfer-runtime.ts": {
+      "total": 88
+    },
+    "android/src/contexts/session-context-transport-lifecycle-runtime.ts": {
+      "total": 2
+    },
+    "android/src/contexts/session-context-transport-open-runtime.ts": {
+      "total": 31
+    },
+    "android/src/contexts/session-context-transport-orchestration-runtime.ts": {
+      "total": 38
+    },
+    "android/src/contexts/session-transport-open-helpers.ts": {
+      "total": 9
+    },
+    "android/src/contexts/SessionContext.tsx": {
+      "total": 7
+    },
+    "android/src/hooks/session-open-action-chips.ts": {
+      "total": 31
+    },
+    "android/src/hooks/useAppPageState.ts": {
+      "total": 13
+    },
+    "android/src/hooks/useAppUpdate.ts": {
+      "total": 14
+    },
+    "android/src/hooks/useAttachmentNotifications.ts": {
+      "total": 7
+    },
+    "android/src/hooks/useConfigExport.ts": {
+      "total": 8
+    },
+    "android/src/hooks/useOpenTabLifecycleEffects.ts": {
+      "total": 19
+    },
+    "android/src/hooks/useOpenTabRestoreRuntimeSync.ts": {
+      "total": 16
+    },
+    "android/src/hooks/useOpenTabRuntime.ts": {
+      "total": 16
+    },
+    "android/src/hooks/useQuickActionStorage.ts": {
+      "total": 1
+    },
+    "android/src/hooks/useRelayDeviceStream.ts": {
+      "total": 11
+    },
+    "android/src/hooks/useRemoteWindowShortcutStorage.ts": {
+      "total": 1
+    },
+    "android/src/hooks/useScreenOrientationLock.ts": {
+      "total": 11
+    },
+    "android/src/hooks/useSessionDraftStorage.ts": {
+      "total": 1
+    },
+    "android/src/hooks/useSessionHistoryStorage.ts": {
+      "total": 17
+    },
+    "android/src/hooks/useSessionOpenActions.ts": {
+      "total": 45
+    },
+    "android/src/hooks/useSessionTransportSwitchActions.ts": {
+      "total": 8
+    },
+    "android/src/hooks/useShortcutActionStorage.ts": {
+      "total": 1
+    },
+    "android/src/hooks/useShortcutFrequencyStorage.ts": {
+      "total": 11
+    },
+    "android/src/hooks/useTerminalShellActions.ts": {
+      "total": 6
+    },
+    "android/src/hooks/useTerminalWorkspace.ts": {
+      "total": 57
+    },
+    "android/src/hooks/useTraversalRelayAccount.ts": {
+      "total": 5
+    },
+    "android/src/hooks/useTraversalRelayDaemonDevices.ts": {
+      "total": 1
+    },
+    "android/src/hooks/useVerificationSessionOpen.ts": {
+      "total": 1
+    },
+    "android/src/hooks/useWorkspaceBook.ts": {
+      "total": 12
+    },
+    "android/src/hooks/useWorkspaceEditor.ts": {
+      "total": 61
+    },
+    "android/src/hooks/useWorkspaceEditorBack.ts": {
+      "total": 10
+    },
+    "android/src/hooks/useZtermVerificationIntent.ts": {
+      "total": 1
+    },
+    "android/src/lib/android-apk-smoke-device-bridge-target.ts": {
+      "total": 10
+    },
+    "android/src/lib/android-apk-smoke-printable-dump.ts": {
+      "total": 6
+    },
+    "android/src/lib/android-apk-smoke-runtime-freshness.ts": {
+      "total": 3
+    },
+    "android/src/lib/android-apk-smoke-runtime-verifier.ts": {
+      "total": 2
+    },
+    "android/src/lib/android-apk-smoke-webview-leveldb-path.ts": {
+      "total": 2
+    },
+    "android/src/lib/android-connection-service-commands.ts": {
+      "total": 17
+    },
+    "android/src/lib/android-connection-service-factory.ts": {
+      "total": 2
+    },
+    "android/src/lib/android-connection-service-snapshot.ts": {
+      "total": 1
+    },
+    "android/src/lib/android-connection-service-socket.ts": {
+      "total": 70
+    },
+    "android/src/lib/android-notification-deep-link.ts": {
+      "total": 3
+    },
+    "android/src/lib/android-permission-checklist.ts": {
+      "total": 18
+    },
+    "android/src/lib/app-update-relay-manifest.ts": {
+      "total": 17
+    },
+    "android/src/lib/app-update-runtime.ts": {
+      "total": 35
+    },
+    "android/src/lib/app-update.ts": {
+      "total": 8
+    },
+    "android/src/lib/browser-storage.ts": {
+      "total": 1
+    },
+    "android/src/lib/client-control-directory-runtime.ts": {
+      "total": 7
+    },
+    "android/src/lib/client-control-plane-transport.ts": {
+      "total": 10
+    },
+    "android/src/lib/client-daemon-connection.ts": {
+      "total": 7
+    },
+    "android/src/lib/client-debug-snapshot.ts": {
+      "total": 2
+    },
+    "android/src/lib/clipboard-hub-sync-client.ts": {
+      "total": 12
+    },
+    "android/src/lib/composition-root/client-composition-root.ts": {
+      "total": 3
+    },
+    "android/src/lib/config-export.ts": {
+      "total": 6
+    },
+    "android/src/lib/connection-service/mux-frame-codec.ts": {
+      "total": 4
+    },
+    "android/src/lib/connection-task.ts": {
+      "total": 4
+    },
+    "android/src/lib/dagpipe-native-client.ts": {
+      "total": 2
+    },
+    "android/src/lib/file-hub-config-client.ts": {
+      "total": 7
+    },
+    "android/src/lib/file-transfer-binary-download-runtime.ts": {
+      "total": 32
+    },
+    "android/src/lib/file-transfer-local-edit-copy-storage.ts": {
+      "total": 2
+    },
+    "android/src/lib/file-transfer-message-runtime.ts": {
+      "total": 2
+    },
+    "android/src/lib/file-transfer-native-store-port.ts": {
+      "total": 11
+    },
+    "android/src/lib/file-transfer-session-runtime.ts": {
+      "total": 48
+    },
+    "android/src/lib/file-transfer-sheet-helpers.ts": {
+      "total": 7
+    },
+    "android/src/lib/file-transfer-throughput-runtime.ts": {
+      "total": 11
+    },
+    "android/src/lib/floating-live-surface-registry.ts": {
+      "total": 5
+    },
+    "android/src/lib/frozen-list-order.ts": {
+      "total": 12
+    },
+    "android/src/lib/harmony-continuation.ts": {
+      "total": 9
+    },
+    "android/src/lib/home-connection-projection.ts": {
+      "total": 26
+    },
+    "android/src/lib/mobile-config.ts": {
+      "total": 2
+    },
+    "android/src/lib/mobile-ui.ts": {
+      "total": 8
+    },
+    "android/src/lib/monitor-probe/live-monitor-probe.ts": {
+      "total": 15
+    },
+    "android/src/lib/monitor-probe/mock-monitor-probe.ts": {
+      "total": 9
+    },
+    "android/src/lib/native-lifecycle-channel.ts": {
+      "total": 4
+    },
+    "android/src/lib/network-identity.ts": {
+      "total": 6
+    },
+    "android/src/lib/notification-helper.ts": {
+      "total": 3
+    },
+    "android/src/lib/open-tab-intent.ts": {
+      "total": 20
+    },
+    "android/src/lib/open-tab-persistence.ts": {
+      "total": 21
+    },
+    "android/src/lib/open-tab-restore.ts": {
+      "total": 31
+    },
+    "android/src/lib/page-state.ts": {
+      "total": 3
+    },
+    "android/src/lib/plugin-file-browser/file-browser-session-port.ts": {
+      "total": 16
+    },
+    "android/src/lib/plugin-host/plugin-host-control-node.ts": {
+      "total": 1
+    },
+    "android/src/lib/plugin-host/plugin-host-runtime.ts": {
+      "total": 27
+    },
+    "android/src/lib/plugin-session-drawer/session-drawer-visibility.ts": {
+      "total": 9
+    },
+    "android/src/lib/quick-drop-executor.ts": {
+      "total": 11
+    },
+    "android/src/lib/quick-hub-client.ts": {
+      "total": 18
+    },
+    "android/src/lib/reconnect-host-fallback.ts": {
+      "total": 6
+    },
+    "android/src/lib/reconnect-host-probe.ts": {
+      "total": 2
+    },
+    "android/src/lib/relay-account-directory.ts": {
+      "total": 23
+    },
+    "android/src/lib/relay-device-stream-runtime.ts": {
+      "total": 39
+    },
+    "android/src/lib/relay-host-recent-connection.ts": {
+      "total": 6
+    },
+    "android/src/lib/reliable-input/reliable-input-queue.ts": {
+      "total": 21
+    },
+    "android/src/lib/remote-screenshot-preview-runtime.ts": {
+      "total": 5
+    },
+    "android/src/lib/remote-screenshot-runtime.ts": {
+      "total": 15
+    },
+    "android/src/lib/remote-tab-audit.ts": {
+      "total": 9
+    },
+    "android/src/lib/remote-window-frozen-frame-buffer.ts": {
+      "total": 15
+    },
+    "android/src/lib/remote-window-input-mapping.ts": {
+      "total": 10
+    },
+    "android/src/lib/remote-window-message-runtime.ts": {
+      "total": 58
+    },
+    "android/src/lib/remote-window-overlay-runtime.ts": {
+      "total": 58
+    },
+    "android/src/lib/remote-window-quality-controller.ts": {
+      "total": 3
+    },
+    "android/src/lib/remote-window-receiver-runtime.ts": {
+      "total": 131
+    },
+    "android/src/lib/remote-window-shortcut-actions.ts": {
+      "total": 28
+    },
+    "android/src/lib/remote-window-touch-action-runtime.ts": {
+      "total": 28
+    },
+    "android/src/lib/remote-window-touch-action-types.ts": {
+      "total": 4
+    },
+    "android/src/lib/remote-window-video-quality.ts": {
+      "total": 31
+    },
+    "android/src/lib/runtime-debug-http-exporter.ts": {
+      "total": 11
+    },
+    "android/src/lib/runtime-debug-sequence.ts": {
+      "total": 8
+    },
+    "android/src/lib/runtime-debug.ts": {
+      "total": 26
+    },
+    "android/src/lib/server-identity.ts": {
+      "total": 13
+    },
+    "android/src/lib/session-activity-notify.ts": {
+      "total": 7
+    },
+    "android/src/lib/session-attachment-fetch-runtime.ts": {
+      "total": 19
+    },
+    "android/src/lib/session-attachment-store.ts": {
+      "total": 15
+    },
+    "android/src/lib/session-debug-metrics-store.ts": {
+      "total": 9
+    },
+    "android/src/lib/session-head-store.ts": {
+      "total": 7
+    },
+    "android/src/lib/session-heartbeat-store.ts": {
+      "total": 2
+    },
+    "android/src/lib/session-open-helpers.ts": {
+      "total": 9
+    },
+    "android/src/lib/session-picker.ts": {
+      "total": 6
+    },
+    "android/src/lib/session-pull-state-helpers.ts": {
+      "total": 6
+    },
+    "android/src/lib/session-reconnect-helpers.ts": {
+      "total": 2
+    },
+    "android/src/lib/session-reconnect-store.ts": {
+      "total": 9
+    },
+    "android/src/lib/session-render-buffer-store.ts": {
+      "total": 22
+    },
+    "android/src/lib/session-render-gate.ts": {
+      "total": 28
+    },
+    "android/src/lib/session-semantic-identity.ts": {
+      "total": 5
+    },
+    "android/src/lib/session-transport-runtime.ts": {
+      "total": 39
+    },
+    "android/src/lib/session-viewport-mode-store.ts": {
+      "total": 5
+    },
+    "android/src/lib/shell-skeleton/event-bus.ts": {
+      "total": 25
+    },
+    "android/src/lib/shell-skeleton/module-config.ts": {
+      "total": 22
+    },
+    "android/src/lib/shell-skeleton/operator-contract.ts": {
+      "total": 19
+    },
+    "android/src/lib/shell-skeleton/overlay-operator.ts": {
+      "total": 4
+    },
+    "android/src/lib/shell-skeleton/UnifiedFourCornerShell.tsx": {
+      "total": 8
+    },
+    "android/src/lib/shell-skeleton/viewport-profile.ts": {
+      "total": 2
+    },
+    "android/src/lib/shell-skeleton/workspace-operator.ts": {
+      "total": 8
+    },
+    "android/src/lib/terminal-buffer-debug.ts": {
+      "total": 1
+    },
+    "android/src/lib/terminal-channel-mux-runtime.ts": {
+      "total": 33
+    },
+    "android/src/lib/terminal-follow-scroll-runtime.ts": {
+      "total": 6
+    },
+    "android/src/lib/terminal-input-normalization.ts": {
+      "total": 5
+    },
+    "android/src/lib/terminal-mirror-fixed-pan-storage.ts": {
+      "total": 3
+    },
+    "android/src/lib/terminal-quickbar-logic.ts": {
+      "total": 12
+    },
+    "android/src/lib/terminal-shell-skin.ts": {
+      "total": 11
+    },
+    "android/src/lib/terminal-tab-swipe-gesture.ts": {
+      "total": 3
+    },
+    "android/src/lib/terminal-viewport-metrics.ts": {
+      "total": 1
+    },
+    "android/src/lib/tmux-sessions.ts": {
+      "total": 31
+    },
+    "android/src/lib/traversal-relay-client.ts": {
+      "total": 47
+    },
+    "android/src/lib/traversal-relay-devices.ts": {
+      "total": 8
+    },
+    "android/src/lib/two-finger-wheel-decision.ts": {
+      "total": 5
+    },
+    "android/src/lib/use-terminal-renderer-window.ts": {
+      "total": 12
+    },
+    "android/src/lib/virtual-mic/virtual-mic-client.ts": {
+      "total": 19
+    },
+    "android/src/lib/wire-ingress/buffer-wire-normalize.ts": {
+      "total": 10
+    },
+    "android/src/lib/workspace-layout-sync.ts": {
+      "total": 12
+    },
+    "android/src/lib/workspace-tab-thumbnails.ts": {
+      "total": 30
+    },
+    "android/src/lib/zterm-verification-queue.ts": {
+      "total": 2
+    },
+    "android/src/main.tsx": {
+      "total": 7
+    },
+    "android/src/ModularShellHost.tsx": {
+      "total": 2
+    },
+    "android/src/modules/monitor/manifest.ts": {
+      "total": 4
+    },
+    "android/src/modules/monitor/MockMonitorViews.tsx": {
+      "total": 3
+    },
+    "android/src/pages/ClipboardHubDrawer.tsx": {
+      "total": 32
+    },
+    "android/src/pages/ConnectionPropertiesPage.tsx": {
+      "total": 19
+    },
+    "android/src/pages/connections-page-policy.ts": {
+      "total": 3
+    },
+    "android/src/pages/ConnectionsPage.tsx": {
+      "total": 103
+    },
+    "android/src/pages/ConnectionsSavedServersSection.tsx": {
+      "total": 1
+    },
+    "android/src/pages/ConnectionsWorkspacePickerSection.tsx": {
+      "total": 4
+    },
+    "android/src/pages/DetachedFloatingStreamHost.tsx": {
+      "total": 7
+    },
+    "android/src/pages/FileHubDrawer.tsx": {
+      "total": 96
+    },
+    "android/src/pages/FloatingLiveStreamMirror.tsx": {
+      "total": 37
+    },
+    "android/src/pages/SettingsPage.tsx": {
+      "total": 17
+    },
+    "android/src/pages/terminal-copy-selection.ts": {
+      "total": 7
+    },
+    "android/src/pages/terminal-keyboard-lift.ts": {
+      "total": 16
+    },
+    "android/src/pages/terminal-page-debug-helpers.ts": {
+      "total": 2
+    },
+    "android/src/pages/terminal-page-helpers.ts": {
+      "total": 2
+    },
+    "android/src/pages/terminal-page-shell-ui.tsx": {
+      "total": 1
+    },
+    "android/src/pages/TerminalConnectionStatusStrip.tsx": {
+      "total": 20
+    },
+    "android/src/pages/TerminalPage.tsx": {
+      "total": 25
+    },
+    "android/src/pages/TerminalPageDebugOverlay.tsx": {
+      "total": 6
+    },
+    "android/src/pages/TerminalPageStageShell.tsx": {
+      "total": 8
+    },
+    "android/src/pages/TerminalWorkspaceStageProjection.tsx": {
+      "total": 35
+    },
+    "android/src/pages/useAppDebugSnapshot.ts": {
+      "total": 4
+    },
+    "android/src/pages/useAppThemeCssVars.ts": {
+      "total": 3
+    },
+    "android/src/pages/useAppUrlAndNotificationListeners.ts": {
+      "total": 16
+    },
+    "android/src/pages/useConnectionsHostHealthProbe.ts": {
+      "total": 12
+    },
+    "android/src/pages/useTerminalConnectionBannerDomain.ts": {
+      "total": 10
+    },
+    "android/src/pages/useTerminalFileAndResourceDomain.ts": {
+      "total": 4
+    },
+    "android/src/pages/useTerminalKeyboardViewportDomain.ts": {
+      "total": 92
+    },
+    "android/src/pages/useTerminalPageCopyRuntime.ts": {
+      "total": 6
+    },
+    "android/src/pages/useTerminalPagePaneAndDrawerActions.ts": {
+      "total": 13
+    },
+    "android/src/pages/useTerminalPageQuickBarNode.ts": {
+      "total": 1
+    },
+    "android/src/pages/useTerminalRemoteScreenshotDomain.ts": {
+      "total": 4
+    },
+    "android/src/pages/useTerminalRemoteWindowDebug.ts": {
+      "total": 8
+    },
+    "android/src/pages/useTerminalRemoteWindowInputBridge.ts": {
+      "total": 15
+    },
+    "android/src/pages/WorkspaceLayoutEditor.tsx": {
+      "total": 3
+    },
+    "android/src/pages/WorkspaceLayoutLibrary.tsx": {
+      "total": 27
+    },
+    "android/src/pages/WorkspaceStreamPane.tsx": {
+      "total": 32
+    },
+    "android/src/pages/WorkspaceTabStrip.tsx": {
+      "total": 7
+    },
+    "android/src/plugins/AndroidConnectionServicePlugin.ts": {
+      "total": 1
+    },
+    "android/src/plugins/DeviceClipboardPlugin.ts": {
+      "total": 4
+    },
+    "android/src/plugins/NetworkIdentityPlugin.ts": {
+      "total": 4
+    },
+    "android/src/plugins/ScreenOrientationPlugin.ts": {
+      "total": 1
+    },
+    "android/src/plugins/VirtualMicAudioPlugin.ts": {
+      "total": 13
+    },
+    "android/src/traversal-relay/client-debug-store.ts": {
+      "total": 8
+    },
+    "android/src/traversal-relay/file-hub-config-store.ts": {
+      "total": 6
+    },
+    "android/src/traversal-relay/http-api-helpers.ts": {
+      "total": 20
+    },
+    "android/src/traversal-relay/layout-sync-store.ts": {
+      "total": 18
+    },
+    "android/src/traversal-relay/network-policy-store.ts": {
+      "total": 10
+    },
+    "android/src/traversal-relay/server-helpers.ts": {
+      "total": 3
+    },
+    "android/src/traversal-relay/server.ts": {
+      "total": 96
+    },
+    "android/src/traversal-relay/slot-config-store.ts": {
+      "total": 15
+    },
+    "android/src/traversal-relay/store.ts": {
+      "total": 58
+    },
+    "android/src/vitest.setup.ts": {
+      "total": 3
+    },
+    "harmony/entry/src/main/ets/entryability/EntryAbility.ets": {
+      "total": 6
+    },
+    "harmony/entry/src/main/ets/ota/HarmonyWebOtaManager.ets": {
+      "total": 44
+    },
+    "harmony/entry/src/main/ets/pages/Index.ets": {
+      "total": 86
+    },
+    "mac/electron/file-system.ts": {
+      "total": 11
+    },
+    "mac/electron/floating-orb-window.ts": {
+      "total": 7
+    },
+    "mac/electron/floating-window-geometry.ts": {
+      "total": 14
+    },
+    "mac/electron/ipc-rate-guard.ts": {
+      "total": 19
+    },
+    "mac/electron/local-tmux.ts": {
+      "total": 72
+    },
+    "mac/electron/mac-updater.ts": {
+      "total": 37
+    },
+    "mac/electron/main.ts": {
+      "total": 156
+    },
+    "mac/electron/permissions.ts": {
+      "total": 5
+    },
+    "mac/electron/screenshot-helper.ts": {
+      "total": 11
+    },
+    "mac/electron/standard-tmux-socket.ts": {
+      "total": 1
+    },
+    "mac/electron/window-manager.ts": {
+      "total": 114
+    },
+    "mac/src/app/file-browser/MacFileBrowserPanel.tsx": {
+      "total": 18
+    },
+    "mac/src/app/file-hub/mac-remote-file-hub-client.ts": {
+      "total": 98
+    },
+    "mac/src/app/MacAppShell.tsx": {
+      "total": 188
+    },
+    "mac/src/app/MacPanelScreenshot.tsx": {
+      "total": 60
+    },
+    "mac/src/app/MacPaneWorkbench.tsx": {
+      "total": 50
+    },
+    "mac/src/app/MacTerminalPane.tsx": {
+      "total": 105
+    },
+    "mac/src/app/remote-window/mac-remote-app-mode-machine.ts": {
+      "total": 4
+    },
+    "mac/src/app/remote-window/mac-remote-window-stage-helpers.ts": {
+      "total": 33
+    },
+    "mac/src/app/remote-window/MacFloatingQuickBar.tsx": {
+      "total": 21
+    },
+    "mac/src/app/remote-window/MacNetworkDiagnostics.ts": {
+      "total": 30
+    },
+    "mac/src/app/remote-window/MacRemoteRightUtilityRail.tsx": {
+      "total": 21
+    },
+    "mac/src/app/remote-window/MacRemoteWindowClient.ts": {
+      "total": 252
+    },
+    "mac/src/app/remote-window/MacRemoteWindowNetStatsCard.tsx": {
+      "total": 1
+    },
+    "mac/src/app/remote-window/MacRemoteWindowStage.tsx": {
+      "total": 226
+    },
+    "mac/src/app/remote-window/MacVirtualMicController.ts": {
+      "total": 20
+    },
+    "mac/src/app/remote-window/panel-screenshot-app-regions.ts": {
+      "total": 12
+    },
+    "mac/src/app/remote-window/remote-operations.ts": {
+      "total": 1
+    },
+    "mac/src/app/remote-window/useMacFloatingHeaderDrag.ts": {
+      "total": 12
+    },
+    "mac/src/app/remote-window/useMacRemoteAudio.ts": {
+      "total": 11
+    },
+    "mac/src/app/remote-window/useMacRemoteClipboardSync.ts": {
+      "total": 17
+    },
+    "mac/src/app/remote-window/useMacRemoteWindowInputHandlers.ts": {
+      "total": 79
+    },
+    "mac/src/app/remote-window/useMacRemoteWindowTelemetry.ts": {
+      "total": 10
+    },
+    "mac/src/app/remote-window/usePanelDropAndPaste.ts": {
+      "total": 51
+    },
+    "mac/src/app/remote-window/video-first-frame-guard.ts": {
+      "total": 4
+    },
+    "mac/src/app/runtime/MacRuntimeRegistry.ts": {
+      "total": 26
+    },
+    "mac/src/app/server-directory/MacRelayAccount.ts": {
+      "total": 12
+    },
+    "mac/src/app/server-directory/MacRelayLoginModal.tsx": {
+      "total": 3
+    },
+    "mac/src/app/server-directory/MacServerDirectory.ts": {
+      "total": 19
+    },
+    "mac/src/app/server-directory/MacServerDirectoryRail.tsx": {
+      "total": 11
+    },
+    "mac/src/app/window/display-projection-operator.ts": {
+      "total": 3
+    },
+    "mac/src/app/window/MacLocalConnectionHubPopover.tsx": {
+      "total": 3
+    },
+    "mac/src/app/workspace/mac-session-layout-persistence.ts": {
+      "total": 47
+    },
+    "mac/src/app/workspace/MacNewTabHome.tsx": {
+      "total": 6
+    },
+    "mac/src/app/workspace/MacSettingsMenu.tsx": {
+      "total": 28
+    },
+    "mac/src/app/workspace/MacStartupRestoreModal.tsx": {
+      "total": 3
+    },
+    "mac/src/app/workspace/pane-dock-operator.ts": {
+      "total": 20
+    },
+    "mac/src/app/workspace/shared-group-layout-memory.ts": {
+      "total": 28
+    },
+    "mac/src/app/workspace/workbench-model.ts": {
+      "total": 102
+    },
+    "mac/src/app/workspace/workbench-profile.ts": {
+      "total": 13
+    },
+    "mac/src/app/workspace/workspace-store.ts": {
+      "total": 30
+    },
+    "mac/src/components/ConnectionLauncher.tsx": {
+      "total": 4
+    },
+    "mac/src/components/FileTransferSheet.tsx": {
+      "total": 74
+    },
+    "mac/src/components/PanelDropOverlay.tsx": {
+      "total": 1
+    },
+    "mac/src/components/QuickDropActionPopover.tsx": {
+      "total": 2
+    },
+    "mac/src/components/UnifiedTransferHubDrawer.tsx": {
+      "total": 50
+    },
+    "mac/src/lib/bridge-transport.ts": {
+      "total": 60
+    },
+    "mac/src/lib/local-tmux-transport.ts": {
+      "total": 9
+    },
+    "mac/src/lib/mac-permission-checklist.ts": {
+      "total": 1
+    },
+    "mac/src/lib/mac-theme.ts": {
+      "total": 2
+    },
+    "mac/src/lib/terminal-buffer-store.ts": {
+      "total": 2
+    },
+    "mac/src/lib/terminal-runtime.ts": {
+      "total": 32
+    },
+    "mac/src/main.tsx": {
+      "total": 1
+    },
+    "mac/src/operators/mac-floating-window-policy.ts": {
+      "total": 4
+    },
+    "mac/src/test/setup.ts": {
+      "total": 4
+    },
+    "packages/cli/src/account-client.ts": {
+      "total": 40
+    },
+    "packages/cli/src/account-state.ts": {
+      "total": 10
+    },
+    "packages/cli/src/ansi-projection.ts": {
+      "total": 24
+    },
+    "packages/cli/src/app-connection.ts": {
+      "total": 25
+    },
+    "packages/cli/src/app-target-resolution.ts": {
+      "total": 19
+    },
+    "packages/cli/src/application-connection.ts": {
+      "total": 6
+    },
+    "packages/cli/src/commands/api-doc.ts": {
+      "total": 2
+    },
+    "packages/cli/src/commands/app-messaging.ts": {
+      "total": 47
+    },
+    "packages/cli/src/commands/auth.ts": {
+      "total": 51
+    },
+    "packages/cli/src/commands/cli-context.ts": {
+      "total": 24
+    },
+    "packages/cli/src/commands/cp.ts": {
+      "total": 28
+    },
+    "packages/cli/src/commands/cu.ts": {
+      "total": 43
+    },
+    "packages/cli/src/commands/deliver.ts": {
+      "total": 32
+    },
+    "packages/cli/src/commands/hub.ts": {
+      "total": 166
+    },
+    "packages/cli/src/commands/remote-ops.ts": {
+      "total": 61
+    },
+    "packages/cli/src/commands/shell.ts": {
+      "total": 9
+    },
+    "packages/cli/src/commands/skill.ts": {
+      "total": 9
+    },
+    "packages/cli/src/commands/slot-cli.ts": {
+      "total": 49
+    },
+    "packages/cli/src/commands/slot-sync.ts": {
+      "total": 46
+    },
+    "packages/cli/src/commands/slots.ts": {
+      "total": 77
+    },
+    "packages/cli/src/commands/sync-transfer.ts": {
+      "total": 59
+    },
+    "packages/cli/src/commands/sync.ts": {
+      "total": 75
+    },
+    "packages/cli/src/commands/system.ts": {
+      "total": 21
+    },
+    "packages/cli/src/connection-route.ts": {
+      "total": 5
+    },
+    "packages/cli/src/connection.ts": {
+      "total": 69
+    },
+    "packages/cli/src/daemon-management.ts": {
+      "total": 26
+    },
+    "packages/cli/src/directory-cache.ts": {
+      "total": 4
+    },
+    "packages/cli/src/exec-session.ts": {
+      "total": 46
+    },
+    "packages/cli/src/external-rtc-evidence.ts": {
+      "total": 6
+    },
+    "packages/cli/src/fixture-entry.ts": {
+      "total": 2
+    },
+    "packages/cli/src/local-input.ts": {
+      "total": 30
+    },
+    "packages/cli/src/main.ts": {
+      "total": 11
+    },
+    "packages/cli/src/mirror-consumer.ts": {
+      "total": 53
+    },
+    "packages/cli/src/node-websocket.ts": {
+      "total": 5
+    },
+    "packages/cli/src/prompts.ts": {
+      "total": 22
+    },
+    "packages/cli/src/release.ts": {
+      "total": 12
+    },
+    "packages/cli/src/remote-transfer.ts": {
+      "total": 35
+    },
+    "packages/cli/src/renderer-window.ts": {
+      "total": 13
+    },
+    "packages/cli/src/slot-store.ts": {
+      "total": 41
+    },
+    "packages/cli/src/terminal-lifecycle.ts": {
+      "total": 10
+    },
+    "packages/cli/src/terminal-session.ts": {
+      "total": 60
+    },
+    "packages/daemon-lite/src/config/settings.rs": {
+      "total": 65
+    },
+    "packages/daemon-lite/src/main.rs": {
+      "total": 6
+    },
+    "packages/daemon-lite/src/operators/ansi.rs": {
+      "total": 47
+    },
+    "packages/daemon-lite/src/operators/clipboard_hub.rs": {
+      "total": 15
+    },
+    "packages/daemon-lite/src/operators/delivery.rs": {
+      "total": 66
+    },
+    "packages/daemon-lite/src/operators/file_hub.rs": {
+      "total": 265
+    },
+    "packages/daemon-lite/src/operators/net_probe.rs": {
+      "total": 12
+    },
+    "packages/daemon-lite/src/operators/pty.rs": {
+      "total": 28
+    },
+    "packages/daemon-lite/src/operators/public_v1.rs": {
+      "total": 91
+    },
+    "packages/daemon-lite/src/operators/tmux.rs": {
+      "total": 54
+    },
+    "packages/daemon-lite/src/operators/transfer/helpers.rs": {
+      "total": 45
+    },
+    "packages/daemon-lite/src/operators/transfer/http.rs": {
+      "total": 41
+    },
+    "packages/daemon-lite/src/operators/transfer/mod.rs": {
+      "total": 20
+    },
+    "packages/daemon-lite/src/operators/transfer/ws.rs": {
+      "total": 70
+    },
+    "packages/daemon-lite/src/operators/windows_unlock.rs": {
+      "total": 6
+    },
+    "packages/daemon-lite/src/skeleton/mod.rs": {
+      "total": 16
+    },
+    "packages/daemon-lite/src/skeleton/protocol.rs": {
+      "total": 58
+    },
+    "packages/daemon-lite/src/skeleton/public_v1_http.rs": {
+      "total": 52
+    },
+    "packages/daemon-lite/src/skeleton/public_v1_infra_http.rs": {
+      "total": 68
+    },
+    "packages/daemon-lite/src/skeleton/relay.rs": {
+      "total": 58
+    },
+    "packages/daemon-lite/src/skeleton/webrtc.rs": {
+      "total": 102
+    },
+    "packages/daemon-lite/src/skeleton/ws.rs": {
+      "total": 89
+    },
+    "packages/desktop-gateway/src/desktop-gateway-handler.ts": {
+      "total": 1
+    },
+    "packages/ios-host/src/ios-ime.ts": {
+      "total": 1
+    },
+    "packages/runtime-contracts/src/operators/chips.ts": {
+      "total": 19
+    },
+    "packages/shared/src/connection/app-protocol.ts": {
+      "total": 34
+    },
+    "packages/shared/src/connection/bridge-connection.ts": {
+      "total": 26
+    },
+    "packages/shared/src/connection/bridge-endpoint.ts": {
+      "total": 2
+    },
+    "packages/shared/src/connection/bridge-settings.ts": {
+      "total": 28
+    },
+    "packages/shared/src/connection/bridge-url.ts": {
+      "total": 5
+    },
+    "packages/shared/src/connection/cli-slot-config.ts": {
+      "total": 23
+    },
+    "packages/shared/src/connection/connection-config-share.ts": {
+      "total": 12
+    },
+    "packages/shared/src/connection/connection-target.ts": {
+      "total": 4
+    },
+    "packages/shared/src/connection/file-transfer-http-stream.ts": {
+      "total": 44
+    },
+    "packages/shared/src/connection/mux-framing.ts": {
+      "total": 5
+    },
+    "packages/shared/src/connection/protocol.ts": {
+      "total": 14
+    },
+    "packages/shared/src/connection/relay-directory.ts": {
+      "total": 1
+    },
+    "packages/shared/src/connection/remote-window-protocol.ts": {
+      "total": 5
+    },
+    "packages/shared/src/connection/remote-window-shared-group-probe.ts": {
+      "total": 13
+    },
+    "packages/shared/src/connection/terminal-buffer.ts": {
+      "total": 49
+    },
+    "packages/shared/src/connection/terminal-session-protocol.ts": {
+      "total": 6
+    },
+    "packages/shared/src/connection/testing/mux-frames.ts": {
+      "total": 2
+    },
+    "packages/shared/src/connection/tmux-sessions.ts": {
+      "total": 13
+    },
+    "packages/shared/src/connection/traversal/browser-platform.ts": {
+      "total": 1
+    },
+    "packages/shared/src/connection/traversal/config.ts": {
+      "total": 36
+    },
+    "packages/shared/src/connection/traversal/multi-path-prober.ts": {
+      "total": 6
+    },
+    "packages/shared/src/connection/traversal/route-diagnostics.ts": {
+      "total": 6
+    },
+    "packages/shared/src/connection/traversal/route-health-cache.ts": {
+      "total": 14
+    },
+    "packages/shared/src/connection/traversal/socket-backends.ts": {
+      "total": 55
+    },
+    "packages/shared/src/connection/traversal/socket.ts": {
+      "total": 116
+    },
+    "packages/shared/src/connection/traversal/standby-mux.ts": {
+      "total": 13
+    },
+    "packages/shared/src/diagnostics/network-diagnostics.ts": {
+      "total": 72
+    },
+    "packages/shared/src/domain/permission-checklist.ts": {
+      "total": 6
+    },
+    "packages/shared/src/files/file-browser-core.ts": {
+      "total": 3
+    },
+    "packages/shared/src/files/file-transfer-resume.ts": {
+      "total": 30
+    },
+    "packages/shared/src/fsm/deadline-lease-table.ts": {
+      "total": 9
+    },
+    "packages/shared/src/fsm/rpc-transaction-table.ts": {
+      "total": 23
+    },
+    "packages/shared/src/node/shared-config.ts": {
+      "total": 12
+    },
+    "packages/shared/src/operators/file-hub-chips.ts": {
+      "total": 9
+    },
+    "packages/shared/src/react/pane-stage-tree.tsx": {
+      "total": 118
+    },
+    "packages/shared/src/react/pane-stage.tsx": {
+      "total": 6
+    },
+    "packages/shared/src/react/pane-tabs.tsx": {
+      "total": 10
+    },
+    "packages/shared/src/react/shell-palette.ts": {
+      "total": 1
+    },
+    "packages/shared/src/react/use-bridge-settings-storage.ts": {
+      "total": 6
+    },
+    "packages/shared/src/react/use-host-storage.ts": {
+      "total": 2
+    },
+    "packages/shared/src/react/use-permission-checklist.ts": {
+      "total": 21
+    },
+    "packages/shared/src/remote-window/app-launch-shortcuts.ts": {
+      "total": 6
+    },
+    "packages/shared/src/remote-window/input-packet-lane.ts": {
+      "total": 15
+    },
+    "packages/shared/src/remote-window/last-stream-target.ts": {
+      "total": 5
+    },
+    "packages/shared/src/remote-window/receiver-engine.ts": {
+      "total": 22
+    },
+    "packages/shared/src/remote-window/remote-audio-element.ts": {
+      "total": 4
+    },
+    "packages/shared/src/remote-window/remote-window-abr.ts": {
+      "total": 9
+    },
+    "packages/shared/src/remote-window/remote-window-browser.ts": {
+      "total": 7
+    },
+    "packages/shared/src/remote-window/remote-window-shortcuts.ts": {
+      "total": 5
+    },
+    "packages/shared/src/remote-window/render-port-registry.ts": {
+      "total": 15
+    },
+    "packages/shared/src/remote-window/stream-capability.ts": {
+      "total": 2
+    },
+    "packages/shared/src/remote-window/zterm-network-wasm.ts": {
+      "total": 9
+    },
+    "packages/shared/src/schedule/next-fire.ts": {
+      "total": 38
+    },
+    "packages/shared/src/shortcuts/terminal-shortcut-composer.ts": {
+      "total": 18
+    },
+    "packages/shared/src/terminal/buffer-frame-assembly/session-buffer-frame-assembly-state.ts": {
+      "total": 3
+    },
+    "packages/shared/src/terminal/buffer-frame-assembly/session-buffer-frame-assembly.ts": {
+      "total": 18
+    },
+    "packages/shared/src/terminal/cell-render.ts": {
+      "total": 22
+    },
+    "packages/shared/src/terminal/color.ts": {
+      "total": 1
+    },
+    "packages/shared/src/terminal/debug-contract.ts": {
+      "total": 11
+    },
+    "packages/shared/src/terminal/input-chunking.ts": {
+      "total": 6
+    },
+    "packages/shared/src/terminal/mac-terminal-view.tsx": {
+      "total": 17
+    },
+    "packages/shared/src/terminal/node-contract.ts": {
+      "total": 2
+    },
+    "packages/shared/src/terminal/plugin-capability-registry.ts": {
+      "total": 4
+    },
+    "packages/shared/src/terminal/plugin-ui-slot-registry.ts": {
+      "total": 4
+    },
+    "packages/shared/src/terminal/reliable-input/reliable-input-queue.ts": {
+      "total": 66
+    },
+    "packages/shared/src/terminal/renderer.ts": {
+      "total": 37
+    },
+    "packages/shared/src/terminal/renderer/cursor.ts": {
+      "total": 5
+    },
+    "packages/shared/src/terminal/renderer/follow.ts": {
+      "total": 24
+    },
+    "packages/shared/src/terminal/renderer/row.ts": {
+      "total": 11
+    },
+    "packages/shared/src/terminal/renderer/viewport.ts": {
+      "total": 4
+    },
+    "packages/shared/src/terminal/visible-range.ts": {
+      "total": 2
+    },
+    "packages/shared/src/terminal/zterm-terminal-wasm.ts": {
+      "total": 9
+    },
+    "packages/shared/src/workspace/group-sync.ts": {
+      "total": 1
+    },
+    "packages/shared/src/workspace/mac-window-geometry.ts": {
+      "total": 15
+    },
+    "packages/shared/src/workspace/split-tree-workspace.ts": {
+      "total": 15
+    },
+    "packages/shared/src/workspace/synced-layout.ts": {
+      "total": 61
+    },
+    "packages/shared/src/workspace/terminal-tab-wizard.tsx": {
+      "total": 3
+    },
+    "packages/shared/src/workspace/workspace-model.ts": {
+      "total": 11
+    },
+    "rust/bins/zterm-hotkey-tap/src/main.rs": {
+      "total": 33
+    },
+    "rust/bins/zterm-media-rs/src/browser_launch.rs": {
+      "total": 48
+    },
+    "rust/bins/zterm-media-rs/src/computer_use.rs": {
+      "total": 81
+    },
+    "rust/bins/zterm-media-rs/src/encoder_pool.rs": {
+      "total": 37
+    },
+    "rust/bins/zterm-media-rs/src/host_audio_hub.rs": {
+      "total": 24
+    },
+    "rust/bins/zterm-media-rs/src/host_privacy_audio.rs": {
+      "total": 26
+    },
+    "rust/bins/zterm-media-rs/src/host_stream_control.rs": {
+      "total": 8
+    },
+    "rust/bins/zterm-media-rs/src/input_dispatch.rs": {
+      "total": 146
+    },
+    "rust/bins/zterm-media-rs/src/linux_browser_pin.rs": {
+      "total": 13
+    },
+    "rust/bins/zterm-media-rs/src/main.rs": {
+      "total": 50
+    },
+    "rust/bins/zterm-media-rs/src/stream_start.rs": {
+      "total": 27
+    },
+    "rust/bins/zterm-media-rs/src/virtual_display.rs": {
+      "total": 70
+    },
+    "rust/bins/zterm-media-rs/src/virtual_stage.rs": {
+      "total": 20
+    },
+    "rust/bins/zterm-media-rs/src/workspace_access.rs": {
+      "total": 4
+    },
+    "rust/bins/zterm-media-rs/src/workspace_atlas.rs": {
+      "total": 48
+    },
+    "rust/bins/zterm-media-rs/src/workspace_attempt.rs": {
+      "total": 20
+    },
+    "rust/crates/zterm-capture-vt/build.rs": {
+      "total": 3
+    },
+    "rust/crates/zterm-capture-vt/src/lib.rs": {
+      "total": 8
+    },
+    "rust/crates/zterm-capture-vt/src/linux_capture_plan.rs": {
+      "total": 27
+    },
+    "rust/crates/zterm-capture-vt/src/linux.rs": {
+      "total": 119
+    },
+    "rust/crates/zterm-capture-vt/src/virtual_display.rs": {
+      "total": 129
+    },
+    "rust/crates/zterm-capture-vt/src/windows_capture_chips_tests.rs": {
+      "total": 12
+    },
+    "rust/crates/zterm-capture-vt/src/windows_identity.rs": {
+      "total": 4
+    },
+    "rust/crates/zterm-capture-vt/src/windows_wgc_nv12.rs": {
+      "total": 117
+    },
+    "rust/crates/zterm-capture-vt/src/windows.rs": {
+      "total": 299
+    },
+    "rust/crates/zterm-clipboard/build.rs": {
+      "total": 1
+    },
+    "rust/crates/zterm-clipboard/src/lib.rs": {
+      "total": 26
+    },
+    "rust/crates/zterm-core/examples/table_binding.rs": {
+      "total": 4
+    },
+    "rust/crates/zterm-core/src/lib.rs": {
+      "total": 4
+    },
+    "rust/crates/zterm-core/src/workspace_display.rs": {
+      "total": 1
+    },
+    "rust/crates/zterm-core/src/workspace_profile_wasm.rs": {
+      "total": 2
+    },
+    "rust/crates/zterm-core/src/workspace_profile.rs": {
+      "total": 14
+    },
+    "rust/crates/zterm-core/src/workspace.rs": {
+      "total": 2
+    },
+    "rust/crates/zterm-input/src/lib.rs": {
+      "total": 10
+    },
+    "rust/crates/zterm-input/src/linux.rs": {
+      "total": 87
+    },
+    "rust/crates/zterm-input/src/macos/ax_automator.rs": {
+      "total": 85
+    },
+    "rust/crates/zterm-input/src/macos/ax_window.rs": {
+      "total": 294
+    },
+    "rust/crates/zterm-input/src/macos/ffi.rs": {
+      "total": 1
+    },
+    "rust/crates/zterm-input/src/macos/keymap.rs": {
+      "total": 7
+    },
+    "rust/crates/zterm-input/src/macos/mod.rs": {
+      "total": 94
+    },
+    "rust/crates/zterm-input/src/windows_gamepad.rs": {
+      "total": 29
+    },
+    "rust/crates/zterm-input/src/windows_key_planner.rs": {
+      "total": 19
+    },
+    "rust/crates/zterm-input/src/windows.rs": {
+      "total": 161
+    },
+    "rust/crates/zterm-network/examples/network_wasm.rs": {
+      "total": 12
+    },
+    "rust/crates/zterm-network/src/atlas_bandwidth_policy.rs": {
+      "total": 1
+    },
+    "rust/crates/zterm-network/src/chip_decide.rs": {
+      "total": 1
+    },
+    "rust/crates/zterm-network/src/config.rs": {
+      "total": 29
+    },
+    "rust/crates/zterm-network/src/policy_table.rs": {
+      "total": 73
+    },
+    "rust/crates/zterm-protocol/src/lib.rs": {
+      "total": 3
+    },
+    "rust/crates/zterm-terminal/examples/terminal_wasm.rs": {
+      "total": 9
+    },
+    "rust/crates/zterm-virtual-mic/build.rs": {
+      "total": 1
+    },
+    "rust/crates/zterm-virtual-mic/src/lib.rs": {
+      "total": 19
+    },
+    "rust/crates/zterm-webrtc/src/audio_opus.rs": {
+      "total": 7
+    },
+    "rust/crates/zterm-webrtc/src/h265_payloader.rs": {
+      "total": 23
+    },
+    "rust/crates/zterm-webrtc/src/pacer.rs": {
+      "total": 9
+    },
+    "rust/crates/zterm-webrtc/src/session.rs": {
+      "total": 215
+    },
+    "win/src/main.tsx": {
+      "total": 1
+    },
+    "win/src/windows-profile-store.ts": {
+      "total": 5
+    },
+    "win/src/windows-terminal-registry.ts": {
+      "total": 6
+    },
+    "win/src/windows-terminal-session.ts": {
+      "total": 36
+    },
+    "win/src/windows-workspace.ts": {
+      "total": 9
+    },
+    "win/src/WindowsDesktopApp.tsx": {
+      "total": 33
+    },
+    "win/src/WindowsFileBrowserPanel.tsx": {
+      "total": 16
+    },
+    "win/src/WindowsStatusBar.tsx": {
+      "total": 1
     }
   }
 }

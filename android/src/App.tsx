@@ -82,6 +82,7 @@ import { useFileBrowserSessionPortOwner } from './lib/plugin-file-browser/file-b
 import { buildAppUpdateManifestCandidates } from './lib/app-update-relay-manifest';
 import type { AppUpdateManifestCandidate, AppUpdateRouteSnapshot } from './lib/app-update';
 import { openConnectionsPage, openStreamPage, openTerminalPage } from './lib/page-state';
+import { SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE } from './lib/mobile-ui';
 import {
   buildHarmonyContinuationSnapshot,
   consumeHarmonyContinuationSnapshot,
@@ -191,6 +192,7 @@ interface AppContentProps {
   networkIdentity?: NetworkIdentityRuntime;
   shellOverlayBlocked?: boolean;
   onOpenMonitor?: () => void;
+  onRegisterOpenSettings?: (openSettings: () => void) => void;
   onRelayDevicesSnapshot?: (devices: TraversalRelayDeviceSnapshot[]) => void;
   renderDebugConsole?: TerminalDebugOverlaySlot['render'];
   renderFileBrowser?: TerminalFileBrowserSlot['render'];
@@ -238,6 +240,7 @@ export function AppContent({
   networkIdentity,
   shellOverlayBlocked = false,
   onOpenMonitor,
+  onRegisterOpenSettings,
   onRelayDevicesSnapshot,
   renderDebugConsole,
   renderFileBrowser,
@@ -688,6 +691,14 @@ if (!sid) return;
     },
   });
   openSettingsPageRef.current = handleOpenSettingsPage;
+  useEffect(() => {
+    onRegisterOpenSettings?.(handleOpenSettingsPage);
+  }, [handleOpenSettingsPage, onRegisterOpenSettings]);
+  const handleOpenRelayLoginSettings = useCallback(() => {
+    SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.initialCategory.write('connection');
+    SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.expandRelayLogin.write(true);
+    handleOpenSettingsPage();
+  }, [handleOpenSettingsPage]);
 
   const handleImportConnectionShareLink = useCallback((input: string) => {
 const parsed = parseConnectionConfigShareLink(input);
@@ -1661,9 +1672,9 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTermin
               relayBaseUrl={bridgeSettings.traversalRelay?.relayBaseUrl}
               relayAccessToken={bridgeSettings.traversalRelay?.accessToken}
               onApplyLayout={applySavedLayoutFromHome}
-              onOpenSettings={handleOpenSettingsPage}
+              onOpenSettings={handleOpenRelayLoginSettings}
             />
-            {hasWorkspace && <button type="button" className="workspace-primary" onClick={() => ensureWorkspacePageVisible()}>恢复上次布局</button>}
+            {hasWorkspace && <button type="button" className="workspace-secondary" onClick={() => ensureWorkspacePageVisible()}>恢复上次布局</button>}
             <button
               type="button"
               data-testid="workspace-home-choose-host"
@@ -1695,7 +1706,9 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTermin
                           {card.thumbnailUrl ? (
                             <img src={card.thumbnailUrl} alt={`${card.title} 缩略图`} />
                           ) : (
-                            <span className="workspace-home-tab-placeholder">{card.title}</span>
+                            <span className="workspace-home-tab-placeholder">
+                              {card.subtitle === '空白标签' ? '待添加内容' : '暂无缩略图'}
+                            </span>
                           )}
                         </div>
                         <div className="workspace-home-tab-meta">
@@ -1726,7 +1739,7 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTermin
             )}
             <label><input type="checkbox" checked={book.autoRestore}
               onChange={event => workspaceBook.setAutoRestore(event.currentTarget.checked)} /> 启动时恢复上次布局</label>
-            <button type="button" data-testid="workspace-home-file-hub" onClick={() => setFileHubOpen(true)}>文件中转站 (T2S Hub)</button>
+            <button type="button" data-testid="workspace-home-file-hub" onClick={() => setFileHubOpen(true)}>文件中转站</button>
             {onOpenMonitor ? (
               <button type="button" data-testid="workspace-home-monitor" onClick={onOpenMonitor}>系统监控</button>
             ) : null}
@@ -1748,6 +1761,8 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTermin
             relayDevices={relayDevices}
             currentVersionName={APP_VERSION}
             currentVersionCode={APP_VERSION_CODE}
+            permissionPendingCount={permissionChecklist.summary.pendingCount}
+            onOpenPermissionChecklist={permissionChecklist.open}
             updatePreferences={appUpdatePreferences}
             latestManifest={latestManifest}
             updateChecking={updateChecking}
@@ -2215,7 +2230,7 @@ if ((!origin)) return;
           onSendTerminalText={sendFocusedTerminalInput}
         />
       ) : null}
-      {!fileHubOpen && !clipboardHubOpen && !shellOverlayBlocked && (
+      {pageState.kind === 'terminal' && !workspacePickerOpen && !fileHubOpen && !clipboardHubOpen && !shellOverlayBlocked && (
         <HubFloatingOrb
           onOpenHub={() => setFileHubOpen(true)}
           onDropFiles={(files) => {

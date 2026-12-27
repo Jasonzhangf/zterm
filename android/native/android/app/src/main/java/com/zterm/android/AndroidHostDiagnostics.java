@@ -87,8 +87,7 @@ final class AndroidHostDiagnostics {
             }
             return buildAppDetailsIntent(context);
         });
-        table.put(ACTION_BATTERY, context ->
-            new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+        table.put(ACTION_BATTERY, context -> buildBatteryOptimizationIntent(context));
         table.put(ACTION_STORAGE, context -> {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 return new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
@@ -337,6 +336,11 @@ final class AndroidHostDiagnostics {
             return true;
         }
         // Fallback for OEMs or API levels where app-scoped intents are missing.
+        if (ACTION_BATTERY.equals(key)) {
+            if (tryStartSettingsIntent(context, new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))) {
+                return true;
+            }
+        }
         if (ACTION_STORAGE.equals(key) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             if (tryStartSettingsIntent(context, new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))) {
                 return true;
@@ -359,6 +363,14 @@ final class AndroidHostDiagnostics {
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    static Intent buildBatteryOptimizationIntent(Context context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !checkIgnoringBatteryOptimizations(context)) {
+            return new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                .setData(packageUri(context));
+        }
+        return new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
     }
 
     private static Uri packageUri(Context context) {

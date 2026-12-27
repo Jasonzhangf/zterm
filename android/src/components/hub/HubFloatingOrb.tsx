@@ -160,11 +160,11 @@ return undefined;
         alignItems: 'center',
         justifyContent: 'center',
         border: dragHover
-          ? '2px solid #60a5fa'
-          : '1px solid color-mix(in srgb, var(--zterm-panel-border, rgba(255,255,255,0.24)) 85%, transparent)',
+          ? '2px solid #93c5fd'
+          : '1px solid rgba(255, 255, 255, 0.28)',
         background: dragHover
-          ? 'rgba(37, 99, 235, 0.92)'
-          : 'color-mix(in srgb, var(--zterm-panel-bg, #0f172a) 88%, transparent)',
+          ? 'rgba(37, 99, 235, 0.96)'
+          : 'rgba(30, 41, 59, 0.92)',
         color: '#f8fafc',
         boxShadow: dragHover
           ? '0 0 0 6px rgba(59, 130, 246, 0.28), 0 12px 28px rgba(0, 0, 0, 0.45)'

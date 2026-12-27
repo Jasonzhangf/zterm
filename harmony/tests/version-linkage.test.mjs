@@ -72,6 +72,7 @@ test('Vite injects the same Android identity consumed by Settings and wires Harm
   const config = await readFile(join(harmonyRoot, 'scripts', 'vite.config.ts'), 'utf8');
   const settings = await readFile(join(harmonyRoot, 'scripts', 'harmony-update-section.tsx'), 'utf8');
   const updater = await readFile(join(harmonyRoot, 'scripts', 'harmony-update.ts'), 'utf8');
+  const updaterPolicy = await readFile(join(harmonyRoot, 'src', 'operators', 'harmony-ota-ui-policy.ts'), 'utf8');
   assert.match(config, /__APP_VERSION__:[\s\S]*app\.versionName/);
   assert.match(config, /__APP_BUILD_NUMBER__:[\s\S]*String\(buildNumber\)/);
   assert.match(config, /__APP_VERSION_CODE__:[\s\S]*String\(app\.versionCode\)/);
@@ -80,5 +81,6 @@ test('Vite injects the same Android identity consumed by Settings and wires Harm
   assert.match(settings, /props\.currentVersionCode/);
   assert.match(settings, /自动检查并下载热更新/);
   assert.match(updater, /ZTermHarmonyOta/);
-  assert.match(updater, /harmony-web-latest\.json/);
+  assert.match(updater, /normalizeHarmonyManifestUrl/);
+  assert.match(updaterPolicy, /harmony-web-latest\.json/);
 });

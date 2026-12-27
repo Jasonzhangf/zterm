@@ -116,22 +116,28 @@ final class AndroidAccessibilityAutoEnabler {
         boolean openSettingsFallback
     ) throws JSONException {
         JSONObject result = new JSONObject();
-        if (AndroidControlAccessibilityService.isServiceActive()) {
+        boolean alreadyEnabled = AndroidControlAccessibilityService.isServiceActive();
+        boolean hasContext = context != null;
+        boolean writeSecureGranted = hasContext && isWriteSecureSettingsGranted(context);
+        boolean hasPrivilegedWorker = workerClient != null && workerClient.isConnected();
+        boolean shizukuReady = shizukuLauncher != null && shizukuLauncher.isBinderAlive() && shizukuLauncher.isPermissionGranted();
+        AndroidHostLifecyclePolicy.A11yEnableStrategy strategy = AndroidHostLifecyclePolicy.decideA11yEnableStrategy(
+            alreadyEnabled, hasContext, writeSecureGranted, hasPrivilegedWorker, shizukuReady, openSettingsFallback
+        );
+        if (strategy == AndroidHostLifecyclePolicy.A11yEnableStrategy.ALREADY_ENABLED) {
             return result.put("ok", true).put("enabled", true).put("method", "already-active");
         }
-        if (context == null) {
+        if (strategy == AndroidHostLifecyclePolicy.A11yEnableStrategy.CONTEXT_UNAVAILABLE) {
             return result.put("ok", false).put("enabled", false).put("error", "context_unavailable");
         }
-
-        if (isWriteSecureSettingsGranted(context)) {
+        if (writeSecureGranted) {
             boolean wrote = writeSecureSettings(context);
             boolean active = wrote && waitForServiceActive(900L);
             if (wrote) {
                 return result.put("ok", true).put("enabled", active).put("method", "secure-settings");
             }
         }
-
-        if (workerClient != null && workerClient.isConnected()) {
+        if (hasPrivilegedWorker) {
             try {
                 JSONObject resp = workerClient.enableAccessibility(context.getPackageName(), SERVICE_COMPONENT);
                 if (resp.optBoolean("ok", false)) {
@@ -143,15 +149,13 @@ final class AndroidAccessibilityAutoEnabler {
             } catch (Throwable ignored) {
             }
         }
-
-        if (shizukuLauncher != null && shizukuLauncher.isBinderAlive() && shizukuLauncher.isPermissionGranted()) {
+        if (shizukuReady) {
             boolean ok = shizukuLauncher.grantSecureSettingsAndEnableAccessibility(context);
             if (ok) {
                 boolean active = waitForServiceActive(1_100L);
                 return result.put("ok", true).put("enabled", active).put("method", "shizuku");
             }
         }
-
         if (openSettingsFallback) {
             boolean opened = openAccessibilitySettingsHighlighted(context);
             return result
@@ -160,7 +164,6 @@ final class AndroidAccessibilityAutoEnabler {
                 .put("openedSettings", opened)
                 .put("method", "settings-intent");
         }
-
         return result
             .put("ok", false)
             .put("enabled", false)

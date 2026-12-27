@@ -1,4 +1,4 @@
-import { SETTINGS_DIAG_UPLOAD_TARGET_TABLE, SETTINGS_UPDATE_MANIFEST_SYNC_TABLE, SETTINGS_LIVE_PREVIEW_RECONCILE_TABLE, SETTINGS_SAVE_COMMIT_TABLE } from './settings-page-policy.tables.generated';
+import { SETTINGS_DIAG_UPLOAD_TARGET_TABLE, SETTINGS_UPDATE_MANIFEST_SYNC_TABLE, SETTINGS_LIVE_PREVIEW_RECONCILE_TABLE, SETTINGS_SAVE_COMMIT_TABLE, SETTINGS_PLATFORM_CAPABILITIES_TABLE } from './settings-page-policy.tables.generated';
 // @policy-table
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { AppUpdatePreferences } from '../lib/app-update';
@@ -269,4 +269,64 @@ export function decideSettingsSaveCommitResult(
         };
 }
 
-export { SETTINGS_DIAG_UPLOAD_TARGET_TABLE, SETTINGS_UPDATE_MANIFEST_SYNC_TABLE, SETTINGS_LIVE_PREVIEW_RECONCILE_TABLE, SETTINGS_SAVE_COMMIT_TABLE };
+// ---------------------------------------------------------------------------
+// 5. Settings Platform Capabilities (@table:decisions + decideWorkspaceExact)
+// ---------------------------------------------------------------------------
+
+export type SettingsPlatformKind = 'android-native' | 'harmony' | 'web';
+
+export interface SettingsPlatformCapabilitiesRow {
+  readonly platform: SettingsPlatformKind;
+  readonly showAndroidHost: boolean;
+  readonly showAndroidPermissionChecklist: boolean;
+  readonly showVoicePttKey: boolean;
+  readonly inputCategoryLabel: string;
+  readonly inputGroupTitle: string;
+}
+
+export interface SettingsPlatformCapabilities {
+  readonly platform: SettingsPlatformKind;
+  readonly showAndroidHost: boolean;
+  readonly showAndroidPermissionChecklist: boolean;
+  readonly showVoicePttKey: boolean;
+  readonly inputCategoryLabel: string;
+  readonly inputGroupTitle: string;
+}
+
+export interface DetectSettingsPlatformInput {
+  readonly isNativeAndroid: boolean;
+  readonly appPackageName?: string;
+  readonly userAgent?: string;
+  readonly hasHarmonyOtaBridge?: boolean;
+  readonly hasHarmonySystemBarsBridge?: boolean;
+}
+
+export function detectSettingsPlatform(input: DetectSettingsPlatformInput): SettingsPlatformKind {
+  const ua = input.userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '');
+  const win = typeof window !== 'undefined'
+    ? (window as Window & { ZTermHarmonyOta?: unknown; ZTermHarmonySystemBars?: unknown })
+    : undefined;
+  const hasOta = input.hasHarmonyOtaBridge ?? Boolean(win?.ZTermHarmonyOta);
+  const hasBars = input.hasHarmonySystemBarsBridge ?? Boolean(win?.ZTermHarmonySystemBars);
+  const isHarmony = hasOta
+    || hasBars
+    || /OpenHarmony|HarmonyOS/i.test(ua)
+    || input.appPackageName === 'com.zterm.mobile';
+  return isHarmony ? 'harmony' : input.isNativeAndroid ? 'android-native' : 'web';
+}
+
+export function decideSettingsPlatformCapabilities(
+  platform: SettingsPlatformKind,
+): SettingsPlatformCapabilities {
+  const row = decideWorkspaceExact(SETTINGS_PLATFORM_CAPABILITIES_TABLE, { platform });
+  return {
+    platform: row.platform,
+    showAndroidHost: row.showAndroidHost,
+    showAndroidPermissionChecklist: row.showAndroidPermissionChecklist,
+    showVoicePttKey: row.showVoicePttKey,
+    inputCategoryLabel: row.inputCategoryLabel,
+    inputGroupTitle: row.inputGroupTitle,
+  };
+}
+
+export { SETTINGS_DIAG_UPLOAD_TARGET_TABLE, SETTINGS_UPDATE_MANIFEST_SYNC_TABLE, SETTINGS_LIVE_PREVIEW_RECONCILE_TABLE, SETTINGS_SAVE_COMMIT_TABLE, SETTINGS_PLATFORM_CAPABILITIES_TABLE };

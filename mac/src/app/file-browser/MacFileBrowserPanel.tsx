@@ -7,6 +7,7 @@ import {
   resolveFileBrowserParentPath,
   type FileBrowserEntry,
 } from '@zterm/shared';
+import { MinimalIcon } from '../../components/MinimalIcon';
 
 type MacFileSystemApi = NonNullable<Window['ztermMac']['fileSystem']>;
 
@@ -73,22 +74,22 @@ const [loading, setLoading] = useState(false);
 const [directoryError, setDirectoryError] = useState('');
 const [preview, setPreview] = useState<PreviewState>({
     kind: 'empty',
-    message: 'No file selected',
+    message: '未选择文件',
   });
 const openDirectory = useCallback(async (targetPath: string) => {
 const normalizedPath = normalizeFileBrowserPath(targetPath);
 if ((!fsApi)) {
-setDirectoryError('Local file system bridge is unavailable');
+setDirectoryError('本地文件系统桥接不可用');
 return;
 }
 if ((!normalizedPath)) {
-setDirectoryError('Directory path is required');
+setDirectoryError('请输入目录路径');
 return;
 }
 return (async () => {
 setLoading(true);
 setDirectoryError('');
-setPreview({ kind: 'empty', message: 'No file selected' });
+setPreview({ kind: 'empty', message: '未选择文件' });
 setSelectedPath('');
 try {
       const result = await fsApi.readdir(normalizedPath);
@@ -101,7 +102,7 @@ try {
         : {
             ok: false,
             path: result.path || normalizedPath,
-            error: result.error || 'Unable to read directory',
+            error: result.error || '无法读取目录',
           });
       if ((projection.kind === 'error')) {
         setEntries([]);
@@ -137,12 +138,12 @@ setEntries([]);
 setCurrentPath('');
 setSelectedPath('');
 setDirectoryError('');
-setPreview({ kind: 'empty', message: 'No file selected' });
+setPreview({ kind: 'empty', message: '未选择文件' });
 return undefined;
 }, [initialPath, open, openDirectory]);
 const readTextPreview = useCallback(async (entry: FileBrowserEntry, confirmedLargeText = false) => {
 if ((!fsApi)) {
-setPreview({ kind: 'error', fileName: entry.name, message: 'Local file system bridge is unavailable' });
+setPreview({ kind: 'error', fileName: entry.name, message: '本地文件系统桥接不可用' });
 return;
 }
 return (async () => {
@@ -151,7 +152,7 @@ if ((decision.kind === 'confirm-large-text')) {
 setPreview({
   kind: 'confirm-large-text',
   entry,
-  message: `${formatBytes(decision.sizeBytes)} requires confirmation`,
+  message: `文件大小 ${formatBytes(decision.sizeBytes)}，需要确认后预览`,
 });
 return;
 }
@@ -213,26 +214,27 @@ void openDirectory(result.path!);
 };
 const parentPath = currentPath ? resolveFileBrowserParentPath(currentPath) : null;
 return (!open) ? (null) : ((
-    <section className="mac-file-browser-panel" role="dialog" aria-label="Local file browser" data-testid="mac-file-browser-panel">
+    <section className="mac-file-browser-panel" role="dialog" aria-label="本地文件浏览" data-testid="mac-file-browser-panel">
       <div className="mac-file-browser-toolbar">
         <div className="mac-file-browser-path-row">
           <input
-            aria-label="Local path"
+            aria-label="本地路径"
+            placeholder="输入目录路径"
             className="mac-file-browser-path-input"
             value={pathInput}
             onChange={(event) => setPathInput(event.target.value)}
           />
           <button className="mac-secondary-button" type="button" onClick={() => void openDirectory(pathInput)}>
-            Open
+            打开
           </button>
           <button className="mac-secondary-button" type="button" onClick={handleChooseDirectory}>
-            Choose
+            选择目录
           </button>
           <button className="mac-secondary-button" type="button" disabled={!parentPath} onClick={() => parentPath && void openDirectory(parentPath)}>
-            Parent
+            上一级
           </button>
-          <button className="mac-chip-button" type="button" onClick={onClose} aria-label="Close file browser">
-            x
+          <button className="mac-chip-button" type="button" onClick={onClose} aria-label="关闭文件浏览器" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0 6px' }}>
+            <MinimalIcon name="close" size={14} />
           </button>
         </div>
         {currentPath ? <span className="mac-file-browser-current">{currentPath}</span> : null}
@@ -240,9 +242,9 @@ return (!open) ? (null) : ((
 
       <div className="mac-file-browser-body">
         <div className="mac-file-browser-list" data-testid="mac-file-browser-list">
-          {loading ? <div className="mac-file-browser-empty">Loading</div> : null}
+          {loading ? <div className="mac-file-browser-empty">加载中…</div> : null}
           {!loading && directoryError ? <div className="mac-file-browser-error" data-testid="mac-file-browser-error">{directoryError}</div> : null}
-          {!loading && !directoryError && entries.length === 0 ? <div className="mac-file-browser-empty">No entries</div> : null}
+          {!loading && !directoryError && entries.length === 0 ? <div className="mac-file-browser-empty">暂无条目</div> : null}
           {!loading && !directoryError ? entries.map((entry) => (
             <button
               key={`${entry.type}:${entry.name}`}
@@ -252,7 +254,7 @@ return (!open) ? (null) : ((
               data-selected={selectedPath === (entry.path ?? '') ? 'true' : 'false'}
               onClick={() => handleEntryClick(entry)}
             >
-              <span className="mac-file-browser-entry-kind">{entry.type === 'directory' ? 'dir' : 'file'}</span>
+              <span className="mac-file-browser-entry-kind">{entry.type === 'directory' ? '目录' : '文件'}</span>
               <span className="mac-file-browser-entry-name">{entry.name}</span>
               {entry.type === 'file' ? <span className="mac-file-browser-entry-size">{formatBytes(entry.sizeBytes)}</span> : null}
             </button>
@@ -261,7 +263,7 @@ return (!open) ? (null) : ((
 
         <div className="mac-file-browser-preview" data-testid="mac-file-browser-preview">
           {preview.kind === 'empty' ? <span className="mac-file-browser-empty">{preview.message}</span> : null}
-          {preview.kind === 'loading' ? <span className="mac-file-browser-empty">Loading {preview.fileName}</span> : null}
+          {preview.kind === 'loading' ? <span className="mac-file-browser-empty">正在加载 {preview.fileName}</span> : null}
           {preview.kind === 'text' ? (
             <>
               <div className="mac-file-browser-preview-title">{preview.fileName}</div>
@@ -277,7 +279,7 @@ return (!open) ? (null) : ((
                 data-testid="mac-file-preview-confirm"
                 onClick={() => void readTextPreview(preview.entry, true)}
               >
-                Preview
+                预览
               </button>
             </div>
           ) : null}
