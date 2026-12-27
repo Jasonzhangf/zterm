@@ -762,6 +762,27 @@ class ContinuationBridge {
   }
 }
 
+interface HarmonyLocalAddressItem {
+  address: string;
+  interfaceName: string;
+  family: string;
+  vpn: boolean;
+  transport: string;
+}
+
+interface HarmonyLocalAddressesPayload {
+  connected: boolean;
+  connectionType: string;
+  addresses: HarmonyLocalAddressItem[];
+}
+
+const HARMONY_BEARER_LABELS = new Map<connection.NetBearType, string>([
+  [connection.NetBearType.BEARER_WIFI, 'wifi'],
+  [connection.NetBearType.BEARER_CELLULAR, 'cellular'],
+  [connection.NetBearType.BEARER_ETHERNET, 'ethernet'],
+  [connection.NetBearType.BEARER_VPN, 'vpn'],
+]);
+
 class NetworkBridge {
   private netCon: connection.NetConnection | null = null;
   private runJs: ((script: string) => void) | null = null;
@@ -802,6 +823,56 @@ class NetworkBridge {
       this.debounceTimer = -1;
       this.runJs?.(NATIVE_NETWORK_CHANGE_SCRIPT);
     }, 150);
+  }
+
+  getLocalAddressesJson(): string {
+    try {
+      const nets = connection.getAllNetsSync();
+      const defaultNet = connection.getDefaultNetSync();
+      const defaultCaps = defaultNet.netId > 0 ? connection.getNetCapabilitiesSync(defaultNet) : null;
+      const defaultBearers = defaultCaps?.bearerTypes ?? [];
+      const defaultType = defaultBearers.length > 0
+        ? (HARMONY_BEARER_LABELS.get(defaultBearers[0]) ?? 'unknown')
+        : 'none';
+      const addresses: HarmonyLocalAddressItem[] = nets.reduce<HarmonyLocalAddressItem[]>((acc, net) => {
+        try {
+          const props = connection.getConnectionPropertiesSync(net);
+          const caps = connection.getNetCapabilitiesSync(net);
+          const bearers = caps.bearerTypes ?? [];
+          const isVpn = bearers.includes(connection.NetBearType.BEARER_VPN);
+          const transport = bearers.length > 0 ? (HARMONY_BEARER_LABELS.get(bearers[0]) ?? 'unknown') : 'unknown';
+          const ifaceName = props.interfaceName ?? '';
+          const mapped = (props.linkAddresses ?? [])
+            .map((linkAddr): HarmonyLocalAddressItem => {
+              const rawAddr = linkAddr.address?.address ?? '';
+              return {
+                address: rawAddr,
+                interfaceName: ifaceName,
+                family: rawAddr.indexOf(':') >= 0 ? 'ipv6' : 'ipv4',
+                vpn: isVpn,
+                transport,
+              };
+            })
+            .filter((item) => item.address.length > 0);
+          return acc.concat(mapped);
+        } catch {
+          return acc;
+        }
+      }, []);
+      const payload: HarmonyLocalAddressesPayload = {
+        connected: defaultNet.netId > 0 || addresses.length > 0,
+        connectionType: defaultType,
+        addresses,
+      };
+      return JSON.stringify(payload);
+    } catch {
+      const emptyPayload: HarmonyLocalAddressesPayload = {
+        connected: false,
+        connectionType: 'unknown',
+        addresses: [],
+      };
+      return JSON.stringify(emptyPayload);
+    }
   }
 
   dispose(): void {
@@ -982,6 +1053,7 @@ struct Index {
       this.controller.deleteJavaScriptRegister('ZTermHarmonyDropBridge');
       this.controller.deleteJavaScriptRegister('ZTermHarmonyOta');
       this.controller.deleteJavaScriptRegister('ZTermHarmonyFileBridge');
+      this.controller.deleteJavaScriptRegister('ZTermHarmonyNetwork');
       this.controllerAttached = false;
     }
   }
@@ -1083,6 +1155,7 @@ struct Index {
           this.controller.registerJavaScriptProxy(this.continuation, 'ZTermHarmonyContinuation', ['publishSnapshot', 'consumePending', 'getDeviceProfileJson'], [], LOCAL_APP_PERMISSION);
           this.controller.registerJavaScriptProxy(this.superHubDrop, 'ZTermHarmonyDropBridge', ['release', 'consumePending'], [], LOCAL_APP_PERMISSION);
           this.controller.registerJavaScriptProxy(this.fileBridge, 'ZTermHarmonyFileBridge', ['saveFileBase64', 'openOrShareFile'], [], LOCAL_APP_PERMISSION);
+          this.controller.registerJavaScriptProxy(this.network, 'ZTermHarmonyNetwork', ['getLocalAddressesJson'], [], LOCAL_APP_PERMISSION);
           this.orientation.bind(
             () => this.appWindow
               ? Promise.resolve(this.appWindow)
