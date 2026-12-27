@@ -549,10 +549,7 @@ public class AndroidDaemonHostService extends Service {
 
     static String normalizePreferredMode(String rawMode) {
         String candidate = trimOrEmpty(rawMode).toLowerCase(Locale.ROOT);
-        if ("shizuku-adb".equals(candidate)) {
-            return MODE_SHIZUKU;
-        }
-        return VALID_MODES.contains(candidate) ? candidate : MODE_STANDARD;
+        return AndroidHostLifecyclePolicy.normalizePreferredMode(candidate, VALID_MODES.contains(candidate));
     }
 
     static String getPreferredMode(Context context) {
@@ -579,16 +576,26 @@ public class AndroidDaemonHostService extends Service {
                 .apply();
         }
         JSONObject result = new JSONObject().put("ok", true).put("mode", mode);
-        if (MODE_STANDARD.equals(mode)) {
+        boolean shizukuBound = false;
+        try {
+            shizukuBound = SHARED_SHIZUKU_LAUNCHER.isServiceBound();
+        } catch (Throwable ignored) {
+        }
+        boolean workerConnected = SHARED_WORKER_CLIENT.isConnected();
+        boolean workerTierRoot = workerConnected && "root".equals(SHARED_WORKER_CLIENT.getActiveTier());
+        AndroidHostLifecyclePolicy.ModeSwitchPlan plan = AndroidHostLifecyclePolicy.resolveModeSwitchPlan(
+            mode, shizukuBound, workerConnected, workerTierRoot
+        );
+        if (plan.stopShizuku) {
             try {
-                if (SHARED_SHIZUKU_LAUNCHER.isServiceBound()) {
-                    SHARED_SHIZUKU_LAUNCHER.stopShizukuWorker(context, SHARED_WORKER_CLIENT);
-                }
+                SHARED_SHIZUKU_LAUNCHER.stopShizukuWorker(context, SHARED_WORKER_CLIENT);
             } catch (Throwable ignored) {
             }
-            if (SHARED_WORKER_CLIENT.isConnected()) {
-                SHARED_ROOT_LAUNCHER.stopRootWorker(SHARED_WORKER_CLIENT);
-            }
+        }
+        if (plan.stopRoot) {
+            SHARED_ROOT_LAUNCHER.stopRootWorker(SHARED_WORKER_CLIENT);
+        }
+        if (plan.autoEnableA11y) {
             try {
                 JSONObject a11y = AndroidAccessibilityAutoEnabler.tryAutoEnable(
                     context, null, SHARED_SHIZUKU_LAUNCHER, false
@@ -596,23 +603,16 @@ public class AndroidDaemonHostService extends Service {
                 result.put("accessibility", a11y);
             } catch (Throwable ignored) {
             }
-        } else if (MODE_SHIZUKU.equals(mode)) {
-            if (SHARED_WORKER_CLIENT.isConnected() && "root".equals(SHARED_WORKER_CLIENT.getActiveTier())) {
-                SHARED_ROOT_LAUNCHER.stopRootWorker(SHARED_WORKER_CLIENT);
-            }
+        }
+        if (plan.startShizuku) {
             JSONObject shizukuResp = startShizukuWorker(context);
             result.put("worker", shizukuResp);
             result.put("ok", shizukuResp.optBoolean("ok", false));
             if (!shizukuResp.optBoolean("ok", false)) {
                 result.put("error", shizukuResp.optString("error", "shizuku_worker_start_failed"));
             }
-        } else if (MODE_ROOT.equals(mode)) {
-            try {
-                if (SHARED_SHIZUKU_LAUNCHER.isServiceBound()) {
-                    SHARED_SHIZUKU_LAUNCHER.stopShizukuWorker(context, SHARED_WORKER_CLIENT);
-                }
-            } catch (Throwable ignored) {
-            }
+        }
+        if (plan.startRoot) {
             JSONObject rootResp = startRootWorker(context);
             result.put("worker", rootResp);
             result.put("ok", rootResp.optBoolean("ok", false));
@@ -741,7 +741,8 @@ public class AndroidDaemonHostService extends Service {
                 }
             }
         }
-        if (pruned.size() >= maxRestarts) {
+        if (AndroidHostLifecyclePolicy.decideRestartIntensity(pruned.size(), maxRestarts)
+            == AndroidHostLifecyclePolicy.RestartDecisionAction.CIRCUIT_BREAK) {
             return new RestartDecision(false, pruned.size(), pruned);
         }
         pruned.add(nowMs);

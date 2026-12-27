@@ -108,16 +108,7 @@ final class AndroidUnlockManager {
     }
 
     static String resolveLockState(boolean keyguardLocked, boolean userUnlocked, boolean interactive) {
-        if (!keyguardLocked) {
-            return "unlocked";
-        }
-        if (!userUnlocked) {
-            return "locked-bfu";
-        }
-        if (!interactive) {
-            return "screen-off";
-        }
-        return "locked-afu";
+        return AndroidHostUnlockPolicy.resolveLockState(keyguardLocked, userUnlocked, interactive);
     }
 
     static int clampMaxAttempts(int value) {
@@ -187,66 +178,67 @@ final class AndroidUnlockManager {
     }
 
     JSONObject attemptUnlock(JSONObject request, UnlockExecutor executor) throws JSONException {
-        if (request == null) {
-            return new JSONObject().put("ok", false).put("error", "invalid_request");
-        }
-        boolean clearSaved = request.optBoolean("clearSaved", false);
-        boolean privileged = executor.hasPrivilegedWorker();
-        boolean a11yAvailable = executor.hasAccessibilityUnlock();
+        boolean requestNull = request == null;
+        boolean clearSaved = !requestNull && request.optBoolean("clearSaved", false);
+        boolean privileged = !requestNull && executor.hasPrivilegedWorker();
+        boolean a11yAvailable = !requestNull && executor.hasAccessibilityUnlock();
         boolean canUnlock = privileged || a11yAvailable;
-        if (clearSaved) {
-            clearSavedCredentialInternal();
-            notifyStatusChanged();
-            JSONObject status = getStatusJson(privileged, a11yAvailable);
-            status.put("ok", true);
-            status.put("cleared", true);
-            return status;
+        boolean wakeOnly = !requestNull && request.optBoolean("wakeScreenOnly", false);
+        if (!requestNull && !clearSaved) {
+            syncPhysicalUnlockObservation();
         }
-
-        syncPhysicalUnlockObservation();
-        boolean wakeOnly = request.optBoolean("wakeScreenOnly", false);
-        if (wakeOnly) {
-            if (!canUnlock) {
-                return failWithStatus("keyguard_blocked", false);
-            }
-            JSONObject wakeResp = executor.execute(new JSONObject().put("wakeOnly", true));
-            JSONObject status = getStatusJson(privileged, a11yAvailable);
-            status.put("ok", wakeResp.optBoolean("ok", false));
-            status.put("unlocked", !probe.isKeyguardLocked());
-            status.put("message", wakeResp.optBoolean("ok", false) ? "" : "wake_failed");
-            return status;
-        }
-
+        boolean broken;
         synchronized (lock) {
-            if (circuitBroken) {
+            broken = circuitBroken;
+        }
+        String method = requestNull ? "pin" : request.optString("unlockMethod", request.optString("method", "pin")).trim().toLowerCase();
+        String secret = requestNull ? "" : request.optString("password", request.optString("secret", ""));
+        JSONArray patternPath = requestNull ? null : request.optJSONArray("patternPath");
+        boolean remember = !requestNull && request.optBoolean("remember", false);
+        boolean isSwipe = "swipe".equals(method);
+        boolean hasInlineSecret = !secret.isEmpty() || (patternPath != null && patternPath.length() > 0);
+        boolean isBfu = !requestNull && !clearSaved && !wakeOnly && !broken && canUnlock && !probe.isUserUnlocked();
+        JSONObject saved = (!requestNull && !clearSaved && !wakeOnly && !broken && canUnlock && !isSwipe && !hasInlineSecret && !isBfu)
+            ? loadDecryptedCredential()
+            : null;
+        AndroidHostUnlockPolicy.UnlockAdmissionAction admission = AndroidHostUnlockPolicy.decideUnlockAdmission(
+            requestNull, clearSaved, wakeOnly, broken, canUnlock, isSwipe, hasInlineSecret, isBfu, saved != null
+        );
+        switch (admission) {
+            case INVALID_REQUEST:
+                return new JSONObject().put("ok", false).put("error", "invalid_request");
+            case CLEAR_SAVED:
+                clearSavedCredentialInternal();
+                notifyStatusChanged();
+                JSONObject clearedStatus = getStatusJson(privileged, a11yAvailable);
+                clearedStatus.put("ok", true).put("cleared", true);
+                return clearedStatus;
+            case WAKE_BLOCKED:
+                return failWithStatus("keyguard_blocked", false);
+            case WAKE_ONLY:
+                JSONObject wakeResp = executor.execute(new JSONObject().put("wakeOnly", true));
+                JSONObject wakeStatus = getStatusJson(privileged, a11yAvailable);
+                wakeStatus.put("ok", wakeResp.optBoolean("ok", false));
+                wakeStatus.put("unlocked", !probe.isKeyguardLocked());
+                wakeStatus.put("message", wakeResp.optBoolean("ok", false) ? "" : "wake_failed");
+                return wakeStatus;
+            case CIRCUIT_BROKEN:
                 return failWithStatus("circuit_broken", canUnlock);
-            }
-        }
-
-        if (!canUnlock) {
-            return failWithStatus("keyguard_blocked", false);
-        }
-
-        String method = request.optString("unlockMethod", request.optString("method", "pin")).trim().toLowerCase();
-        String secret = request.optString("password", request.optString("secret", ""));
-        JSONArray patternPath = request.optJSONArray("patternPath");
-        boolean remember = request.optBoolean("remember", false);
-        boolean usedSaved = false;
-
-        boolean isBfu = !probe.isUserUnlocked();
-        if (secret.isEmpty() && (patternPath == null || patternPath.length() == 0) && !"swipe".equals(method)) {
-            if (isBfu) {
+            case KEYGUARD_BLOCKED:
+                return failWithStatus("keyguard_blocked", false);
+            case LOCKED_BFU_NO_CE_CREDENTIALS:
                 return failWithStatus("locked_bfu_no_ce_credentials", true);
-            }
-            JSONObject saved = loadDecryptedCredential();
-            if (saved == null) {
+            case MISSING_CREDENTIALS:
                 return failWithStatus("missing_credentials", true);
-            }
-            method = saved.optString("method", method);
-            secret = saved.optString("secret", "");
-            patternPath = saved.optJSONArray("patternPath");
-            usedSaved = true;
+            case EXECUTE_SAVED:
+                method = saved.optString("method", method);
+                secret = saved.optString("secret", "");
+                patternPath = saved.optJSONArray("patternPath");
+                break;
+            case EXECUTE_INLINE:
+                break;
         }
+        boolean usedSaved = admission == AndroidHostUnlockPolicy.UnlockAdmissionAction.EXECUTE_SAVED;
 
         int[] size = probe.getDisplaySize();
         JSONObject rpcPayload = new JSONObject()
@@ -286,7 +278,8 @@ final class AndroidUnlockManager {
         synchronized (lock) {
             consecutiveFailures += 1;
             wasLocked = true;
-            if (consecutiveFailures >= maxAttemptsBeforeCircuitBreak) {
+            if (AndroidHostUnlockPolicy.decideFailureOutcome(consecutiveFailures, maxAttemptsBeforeCircuitBreak)
+                == AndroidHostUnlockPolicy.UnlockFailureOutcome.TRIP_CIRCUIT_BREAKER) {
                 circuitBroken = true;
                 cooldownUntilMonoMs = 0L;
             } else {

@@ -803,7 +803,7 @@
       "total": 11
     },
     "android/native/android/app/src/main/java/com/zterm/android/AndroidDaemonHostService.java": {
-      "total": 153
+      "total": 148
     },
     "android/native/android/app/src/main/java/com/zterm/android/AndroidHostAudioPcmRing.java": {
       "total": 14
@@ -812,16 +812,16 @@
       "total": 30
     },
     "android/native/android/app/src/main/java/com/zterm/android/AndroidInputLeaseManager.java": {
-      "total": 34
+      "total": 16
     },
     "android/native/android/app/src/main/java/com/zterm/android/AndroidMagiskModuleExporter.java": {
       "total": 6
     },
     "android/native/android/app/src/main/java/com/zterm/android/AndroidMediaHostEngine.java": {
-      "total": 436
+      "total": 429
     },
     "android/native/android/app/src/main/java/com/zterm/android/AndroidMediaIpcServer.java": {
-      "total": 71
+      "total": 67
     },
     "android/native/android/app/src/main/java/com/zterm/android/AndroidMediaProjectionService.java": {
       "total": 17
@@ -845,7 +845,7 @@
       "total": 127
     },
     "android/native/android/app/src/main/java/com/zterm/android/AndroidShellWorkerMain.java": {
-      "total": 283
+      "total": 282
     },
     "android/native/android/app/src/main/java/com/zterm/android/AndroidShizukuLauncher.java": {
       "total": 29
@@ -854,7 +854,7 @@
       "total": 8
     },
     "android/native/android/app/src/main/java/com/zterm/android/AndroidUnlockManager.java": {
-      "total": 49
+      "total": 39
     },
     "android/native/android/app/src/main/java/com/zterm/android/AppUpdatePlugin.java": {
       "total": 113

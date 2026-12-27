@@ -99,21 +99,12 @@ final class AndroidInputLeaseManager {
     }
 
     private static String normalizeMode(String rawMode) {
-        if (rawMode == null) {
-            return MODE_CONTROL;
-        }
-        String lower = rawMode.trim().toLowerCase(java.util.Locale.ROOT);
-        if ("read_only".equals(lower) || "read-only".equals(lower) || "observe".equals(lower)) {
-            return MODE_READ_ONLY;
-        }
-        return MODE_CONTROL;
+        String lower = rawMode == null ? "" : rawMode.trim().toLowerCase(java.util.Locale.ROOT);
+        return AndroidInputLeasePolicy.normalizeMode(rawMode == null, lower);
     }
 
     LeaseResult claim(String requesterId, String rawMode, long ttlMs, boolean takeover) {
         String normalizedRequester = requesterId == null ? "" : requesterId.trim();
-        if (normalizedRequester.isEmpty()) {
-            return new LeaseResult(false, "invalid_requester", "", "", MODE_CONTROL, getCurrentFencingToken(), 0L);
-        }
         String mode = normalizeMode(rawMode);
         long boundedTtl = clampTtl(ttlMs);
         LeaseResult result;
@@ -121,21 +112,32 @@ final class AndroidInputLeaseManager {
         synchronized (lock) {
             long now = clockMs.getAsLong();
             pruneExpiredLocked(now);
-            if (localPaused && MODE_CONTROL.equals(mode)) {
-                return new LeaseResult(false, "local_paused", "", holderClientId != null ? holderClientId : "", mode, fencingToken, 0L);
-            }
             boolean hasActiveHolder = activeLeaseId != null && holderClientId != null;
-            if (hasActiveHolder && !holderClientId.equals(normalizedRequester) && !takeover) {
-                return new LeaseResult(false, "lease_held_by_other", activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
+            boolean sameHolder = hasActiveHolder && holderClientId.equals(normalizedRequester);
+            AndroidInputLeasePolicy.ClaimAction action = AndroidInputLeasePolicy.decideClaim(
+                normalizedRequester.isEmpty(), localPaused, MODE_CONTROL.equals(mode), hasActiveHolder, sameHolder, takeover
+            );
+            switch (action) {
+                case REJECT_INVALID_REQUESTER:
+                    return new LeaseResult(false, "invalid_requester", "", "", MODE_CONTROL, fencingToken, 0L);
+                case REJECT_LOCAL_PAUSED:
+                    return new LeaseResult(false, "local_paused", "", holderClientId != null ? holderClientId : "", mode, fencingToken, 0L);
+                case REJECT_HELD_BY_OTHER:
+                    return new LeaseResult(false, "lease_held_by_other", activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
+                case GRANT_TAKEOVER:
+                case GRANT_CLAIM:
+                    fencingToken += 1L;
+                    activeLeaseId = "lease-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+                    holderClientId = normalizedRequester;
+                    holderMode = mode;
+                    expiresAtMonoMs = now + boundedTtl;
+                    lastReason = action == AndroidInputLeasePolicy.ClaimAction.GRANT_TAKEOVER ? "takeover" : "claimed";
+                    result = new LeaseResult(true, null, activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
+                    changed = true;
+                    break;
+                default:
+                    throw new IllegalStateException("Unhandled claim action: " + action);
             }
-            fencingToken += 1L;
-            activeLeaseId = "lease-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-            holderClientId = normalizedRequester;
-            holderMode = mode;
-            expiresAtMonoMs = now + boundedTtl;
-            lastReason = takeover && hasActiveHolder ? "takeover" : "claimed";
-            result = new LeaseResult(true, null, activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
-            changed = true;
         }
         if (changed) {
             notifyListener();
@@ -148,20 +150,27 @@ final class AndroidInputLeaseManager {
         synchronized (lock) {
             long now = clockMs.getAsLong();
             pruneExpiredLocked(now);
-            if (activeLeaseId == null || holderClientId == null) {
-                return new LeaseResult(false, "lease_expired", "", "", MODE_CONTROL, fencingToken, 0L);
+            boolean hasActiveHolder = activeLeaseId != null && holderClientId != null;
+            boolean leaseIdMatches = leaseId == null || leaseId.isEmpty() || leaseId.equals(activeLeaseId);
+            boolean requesterMatches = requesterId == null || requesterId.isEmpty() || requesterId.equals(holderClientId);
+            AndroidInputLeasePolicy.RenewAction action = AndroidInputLeasePolicy.decideRenew(
+                hasActiveHolder, incomingToken == fencingToken, leaseIdMatches, requesterMatches
+            );
+            switch (action) {
+                case REJECT_EXPIRED:
+                    return new LeaseResult(false, "lease_expired", "", "", MODE_CONTROL, fencingToken, 0L);
+                case REJECT_STALE_TOKEN:
+                    return new LeaseResult(false, "fencing_token_stale", activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
+                case REJECT_LEASE_ID_MISMATCH:
+                    return new LeaseResult(false, "lease_id_mismatch", activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
+                case REJECT_HELD_BY_OTHER:
+                    return new LeaseResult(false, "lease_held_by_other", activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
+                case RENEW:
+                    expiresAtMonoMs = now + boundedTtl;
+                    return new LeaseResult(true, null, activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
+                default:
+                    throw new IllegalStateException("Unhandled renew action: " + action);
             }
-            if (incomingToken != fencingToken) {
-                return new LeaseResult(false, "fencing_token_stale", activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
-            }
-            if (leaseId != null && !leaseId.isEmpty() && !leaseId.equals(activeLeaseId)) {
-                return new LeaseResult(false, "lease_id_mismatch", activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
-            }
-            if (requesterId != null && !requesterId.isEmpty() && !requesterId.equals(holderClientId)) {
-                return new LeaseResult(false, "lease_held_by_other", activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
-            }
-            expiresAtMonoMs = now + boundedTtl;
-            return new LeaseResult(true, null, activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
         }
     }
 
@@ -171,26 +180,34 @@ final class AndroidInputLeaseManager {
         synchronized (lock) {
             long now = clockMs.getAsLong();
             pruneExpiredLocked(now);
-            if (activeLeaseId == null) {
-                return new LeaseResult(true, null, "", "", MODE_CONTROL, fencingToken, 0L);
+            boolean hasActiveHolder = activeLeaseId != null;
+            boolean leaseIdMatches = leaseId == null || leaseId.isEmpty() || leaseId.equals(activeLeaseId);
+            boolean requesterMatches = requesterId == null || requesterId.isEmpty() || requesterId.equals(holderClientId);
+            AndroidInputLeasePolicy.ReleaseAction action = AndroidInputLeasePolicy.decideRelease(
+                hasActiveHolder, incomingToken > 0L, incomingToken == fencingToken, leaseIdMatches, requesterMatches
+            );
+            switch (action) {
+                case NOOP_ALREADY_FREE:
+                    return new LeaseResult(true, null, "", "", MODE_CONTROL, fencingToken, 0L);
+                case REJECT_STALE_TOKEN:
+                    return new LeaseResult(false, "fencing_token_stale", activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
+                case REJECT_LEASE_ID_MISMATCH:
+                    return new LeaseResult(false, "lease_id_mismatch", activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
+                case REJECT_HELD_BY_OTHER:
+                    return new LeaseResult(false, "lease_held_by_other", activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
+                case RELEASE:
+                    fencingToken += 1L;
+                    activeLeaseId = null;
+                    holderClientId = null;
+                    holderMode = MODE_CONTROL;
+                    expiresAtMonoMs = 0L;
+                    lastReason = "released";
+                    result = new LeaseResult(true, null, "", "", MODE_CONTROL, fencingToken, 0L);
+                    changed = true;
+                    break;
+                default:
+                    throw new IllegalStateException("Unhandled release action: " + action);
             }
-            if (incomingToken > 0L && incomingToken != fencingToken) {
-                return new LeaseResult(false, "fencing_token_stale", activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
-            }
-            if (leaseId != null && !leaseId.isEmpty() && !leaseId.equals(activeLeaseId)) {
-                return new LeaseResult(false, "lease_id_mismatch", activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
-            }
-            if (requesterId != null && !requesterId.isEmpty() && !requesterId.equals(holderClientId)) {
-                return new LeaseResult(false, "lease_held_by_other", activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
-            }
-            fencingToken += 1L;
-            activeLeaseId = null;
-            holderClientId = null;
-            holderMode = MODE_CONTROL;
-            expiresAtMonoMs = 0L;
-            lastReason = "released";
-            result = new LeaseResult(true, null, "", "", MODE_CONTROL, fencingToken, 0L);
-            changed = true;
         }
         if (changed) {
             notifyListener();
@@ -229,39 +246,49 @@ final class AndroidInputLeaseManager {
         synchronized (lock) {
             long now = clockMs.getAsLong();
             pruneExpiredLocked(now);
-            if (localPaused) {
-                return new LeaseResult(false, "local_paused", activeLeaseId != null ? activeLeaseId : "", holderClientId != null ? holderClientId : "", holderMode, fencingToken, expiresAtMonoMs);
-            }
-            if (activeLeaseId == null || holderClientId == null) {
-                if (!autoClaimIfFree || normalizedRequester.isEmpty()) {
+            boolean hasActiveHolder = activeLeaseId != null && holderClientId != null;
+            boolean leaseIdMatches = leaseId == null || leaseId.isEmpty() || leaseId.equals(activeLeaseId);
+            boolean requesterMatches = normalizedRequester.isEmpty() || normalizedRequester.equals(holderClientId);
+            AndroidInputLeasePolicy.WriteAccessAction action = AndroidInputLeasePolicy.decideWriteAccess(
+                localPaused,
+                hasActiveHolder,
+                autoClaimIfFree,
+                normalizedRequester.isEmpty(),
+                incomingToken > 0L,
+                incomingToken == fencingToken,
+                MODE_READ_ONLY.equals(holderMode),
+                leaseIdMatches,
+                requesterMatches
+            );
+            switch (action) {
+                case REJECT_LOCAL_PAUSED:
+                    return new LeaseResult(false, "local_paused", activeLeaseId != null ? activeLeaseId : "", holderClientId != null ? holderClientId : "", holderMode, fencingToken, expiresAtMonoMs);
+                case REJECT_EXPIRED:
                     return new LeaseResult(false, "lease_expired", "", "", MODE_CONTROL, fencingToken, 0L);
-                }
-                if (incomingToken > 0L && incomingToken != fencingToken) {
-                    return new LeaseResult(false, "fencing_token_stale", "", "", MODE_CONTROL, fencingToken, 0L);
-                }
-                fencingToken += 1L;
-                activeLeaseId = "lease-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-                holderClientId = normalizedRequester;
-                holderMode = MODE_CONTROL;
-                expiresAtMonoMs = now + DEFAULT_LEASE_TTL_MS;
-                lastReason = "auto_claimed";
-                result = new LeaseResult(true, null, activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
-                changed = true;
-            } else {
-                if (MODE_READ_ONLY.equals(holderMode)) {
+                case REJECT_STALE_TOKEN:
+                    return new LeaseResult(false, "fencing_token_stale", activeLeaseId != null ? activeLeaseId : "", holderClientId != null ? holderClientId : "", holderMode, fencingToken, expiresAtMonoMs);
+                case AUTO_CLAIM:
+                    fencingToken += 1L;
+                    activeLeaseId = "lease-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+                    holderClientId = normalizedRequester;
+                    holderMode = MODE_CONTROL;
+                    expiresAtMonoMs = now + DEFAULT_LEASE_TTL_MS;
+                    lastReason = "auto_claimed";
+                    result = new LeaseResult(true, null, activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
+                    changed = true;
+                    break;
+                case REJECT_READ_ONLY:
                     return new LeaseResult(false, "lease_read_only", activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
-                }
-                if (incomingToken > 0L && incomingToken != fencingToken) {
-                    return new LeaseResult(false, "fencing_token_stale", activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
-                }
-                if (leaseId != null && !leaseId.isEmpty() && !leaseId.equals(activeLeaseId)) {
+                case REJECT_LEASE_ID_MISMATCH:
                     return new LeaseResult(false, "lease_id_mismatch", activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
-                }
-                if (!normalizedRequester.isEmpty() && !holderClientId.equals(normalizedRequester)) {
+                case REJECT_HELD_BY_OTHER:
                     return new LeaseResult(false, "lease_held_by_other", activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
-                }
-                expiresAtMonoMs = now + DEFAULT_LEASE_TTL_MS;
-                result = new LeaseResult(true, null, activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
+                case ALLOW_WRITE:
+                    expiresAtMonoMs = now + DEFAULT_LEASE_TTL_MS;
+                    result = new LeaseResult(true, null, activeLeaseId, holderClientId, holderMode, fencingToken, expiresAtMonoMs);
+                    break;
+                default:
+                    throw new IllegalStateException("Unhandled write access action: " + action);
             }
         }
         if (changed) {

@@ -184,72 +184,64 @@ final class AndroidMediaIpcServer {
                 }
             }
 
-            if ("GET".equals(method) && "/api/status".equals(path)) {
-                JSONObject status = handler.buildStatusJson();
-                writeHttpResponse(out, "200 OK", "application/json", status.toString());
-                return;
-            }
-
-            if ("GET".equals(method) && "/api/targets".equals(path)) {
-                JSONObject targets = handler.buildTargetsJson();
-                writeHttpResponse(out, "200 OK", "application/json", targets.toString());
-                return;
-            }
-
-            if ("GET".equals(method) && "/api/unlock/status".equals(path)) {
-                if (!verifyBearerAuth(headers.get("authorization"))) {
-                    writeHttpResponse(out, "401 Unauthorized", "application/json", "{\"error\":\"unauthorized\"}");
+            switch (AndroidMediaHostPolicy.routeIpcEndpoint(method, path)) {
+                case GET_STATUS:
+                    writeHttpResponse(out, "200 OK", "application/json", handler.buildStatusJson().toString());
+                    return;
+                case GET_TARGETS:
+                    writeHttpResponse(out, "200 OK", "application/json", handler.buildTargetsJson().toString());
+                    return;
+                case GET_UNLOCK_STATUS:
+                    if (!verifyBearerAuth(headers.get("authorization"))) {
+                        writeHttpResponse(out, "401 Unauthorized", "application/json", "{\"error\":\"unauthorized\"}");
+                        return;
+                    }
+                    writeHttpResponse(out, "200 OK", "application/json", handler.buildUnlockStatusJson().toString());
+                    return;
+                case POST_UNLOCK: {
+                    if (!verifyBearerAuth(headers.get("authorization"))) {
+                        writeHttpResponse(out, "401 Unauthorized", "application/json", "{\"error\":\"unauthorized\"}");
+                        return;
+                    }
+                    int contentLength = parseContentLength(headers.get("content-length"));
+                    if (contentLength < 0 || contentLength > 64 * 1024) {
+                        writeHttpResponse(out, "400 Bad Request", "application/json", "{\"error\":\"invalid_content_length\"}");
+                        return;
+                    }
+                    byte[] bodyBytes = readExact(in, contentLength);
+                    JSONObject reqBody = bodyBytes.length > 0
+                        ? new JSONObject(new String(bodyBytes, StandardCharsets.UTF_8))
+                        : new JSONObject();
+                    writeHttpResponse(out, "200 OK", "application/json", handler.handleUnlockRequest(reqBody).toString());
                     return;
                 }
-                JSONObject unlockStatus = handler.buildUnlockStatusJson();
-                writeHttpResponse(out, "200 OK", "application/json", unlockStatus.toString());
-                return;
+                case GET_WS: {
+                    String providedToken = extractQueryParam(query, "token");
+                    if (!tokensEqualConstantTime(expectedToken, providedToken)) {
+                        writeHttpResponse(out, "401 Unauthorized", "application/json", "{\"error\":\"unauthorized\"}");
+                        return;
+                    }
+                    String wsKey = headers.get("sec-websocket-key");
+                    if (wsKey == null || wsKey.isEmpty()) {
+                        writeHttpResponse(out, "400 Bad Request", "application/json", "{\"error\":\"missing_websocket_key\"}");
+                        return;
+                    }
+                    String accept = computeWebSocketAccept(wsKey);
+                    String response = "HTTP/1.1 101 Switching Protocols\r\n"
+                        + "Upgrade: websocket\r\n"
+                        + "Connection: Upgrade\r\n"
+                        + "Sec-WebSocket-Accept: " + accept + "\r\n\r\n";
+                    out.write(response.getBytes(StandardCharsets.US_ASCII));
+                    out.flush();
+                    wsConnId = nextConnId.getAndIncrement();
+                    runWebSocketLoop(wsConnId, in, out);
+                    return;
+                }
+                case NOT_FOUND:
+                default:
+                    writeHttpResponse(out, "404 Not Found", "application/json", "{\"error\":\"not_found\"}");
+                    return;
             }
-
-            if ("POST".equals(method) && "/api/unlock".equals(path)) {
-                if (!verifyBearerAuth(headers.get("authorization"))) {
-                    writeHttpResponse(out, "401 Unauthorized", "application/json", "{\"error\":\"unauthorized\"}");
-                    return;
-                }
-                int contentLength = parseContentLength(headers.get("content-length"));
-                if (contentLength < 0 || contentLength > 64 * 1024) {
-                    writeHttpResponse(out, "400 Bad Request", "application/json", "{\"error\":\"invalid_content_length\"}");
-                    return;
-                }
-                byte[] bodyBytes = readExact(in, contentLength);
-                JSONObject reqBody = bodyBytes.length > 0
-                    ? new JSONObject(new String(bodyBytes, StandardCharsets.UTF_8))
-                    : new JSONObject();
-                JSONObject unlockResp = handler.handleUnlockRequest(reqBody);
-                writeHttpResponse(out, "200 OK", "application/json", unlockResp.toString());
-                return;
-            }
-
-            if ("GET".equals(method) && "/ws".equals(path)) {
-                String providedToken = extractQueryParam(query, "token");
-                if (!tokensEqualConstantTime(expectedToken, providedToken)) {
-                    writeHttpResponse(out, "401 Unauthorized", "application/json", "{\"error\":\"unauthorized\"}");
-                    return;
-                }
-                String wsKey = headers.get("sec-websocket-key");
-                if (wsKey == null || wsKey.isEmpty()) {
-                    writeHttpResponse(out, "400 Bad Request", "application/json", "{\"error\":\"missing_websocket_key\"}");
-                    return;
-                }
-                String accept = computeWebSocketAccept(wsKey);
-                String response = "HTTP/1.1 101 Switching Protocols\r\n"
-                    + "Upgrade: websocket\r\n"
-                    + "Connection: Upgrade\r\n"
-                    + "Sec-WebSocket-Accept: " + accept + "\r\n\r\n";
-                out.write(response.getBytes(StandardCharsets.US_ASCII));
-                out.flush();
-
-                wsConnId = nextConnId.getAndIncrement();
-                runWebSocketLoop(wsConnId, in, out);
-                return;
-            }
-
-            writeHttpResponse(out, "404 Not Found", "application/json", "{\"error\":\"not_found\"}");
         } catch (Throwable ignored) {
         } finally {
             if (wsConnId > 0L) {
