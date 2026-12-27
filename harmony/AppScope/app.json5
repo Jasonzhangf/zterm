@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.zterm.mobile",
     "vendor": "ZTerm",
-    "versionCode": 1100038100,
-    "versionName": "0.1.6.3810",
+    "versionCode": 1100038110,
+    "versionName": "0.1.6.3811",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }

@@ -241,15 +241,15 @@ function projectQuad<TTabId extends string>(
   panes: Map<string, Rect>,
   showAddButton: boolean,
 ): QuadPreviewRailLayout<TTabId> {
+  const rawMainIndex = slots.findIndex((slot) => slot.isActive);
+  const mainIndex = rawMainIndex >= 0 ? rawMainIndex : 0;
   const projected = projectProportionalPreviewRail({
     mode,
-    slots: slots.map((slot) => ({ id: slot.id, isActive: slot.isActive, sourceAspect: slot.sourceAspect })),
+    slots: slots.map((slot, index) => ({ id: slot.id, isActive: index === mainIndex, sourceAspect: slot.sourceAspect })),
     stageWidth: size.width,
     stageHeight: size.height,
     showAddButton,
   });
-  const rawMainIndex = slots.findIndex((slot) => slot.isActive);
-  const mainIndex = rawMainIndex >= 0 ? rawMainIndex : 0;
   const main = slots[mainIndex]!;
   panes.set(main.id, projected.mainRect);
   const railSlots = [...slots];
@@ -352,7 +352,7 @@ export function PaneTreeStage<TTabId extends string>({
     return () => observer.disconnect();
   }, []);
   const visibleSlots = slots.filter((slot) => !slot.detachedToFloating);
-  const quadLayout = rawQuadLayout && visibleSlots.length >= 2 ? rawQuadLayout : undefined;
+  const quadLayout = rawQuadLayout && visibleSlots.length >= 2 && visibleSlots.length <= 16 ? rawQuadLayout : undefined;
   const isHorizontalRail = quadLayout === 'bottom' || quadLayout === 'top';
   const isDesktop = profile.platform === 'desktop';
   const seam = resolveTreeSeamPolicy(isDesktop);

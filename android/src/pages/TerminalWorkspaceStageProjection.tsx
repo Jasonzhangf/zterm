@@ -34,6 +34,7 @@ import { WorkspaceTabStrip } from './WorkspaceTabStrip';
 import { WorkspaceStreamPane } from './WorkspaceStreamPane';
 import { toggleSlotMergeIsolation } from './WorkspaceLayoutEditor';
 import { useWorkspaceStreamSettingsBridge } from '../components/terminal/WorkspaceControls';
+import { RemoteWindowNetworkHud } from '../components/terminal/RemoteWindowNetworkHud';
 import { decideTerminalPaneClose } from './terminal-page-policy';
 import { resolveFourCornerLayerSpec } from '../components/terminal/four-corner-menu-policy';
 import {
@@ -1023,11 +1024,36 @@ return undefined;
       }
     : undefined;
 
+  const activeConnectionSession = activeSessionId
+    ? sessions.find((item) => item.id === activeSessionId) ?? null
+    : null;
+  const standaloneStatusText = activeConnectionSession
+    ? (activeConnectionSession.state === 'connected'
+      ? `已连接 · ${activeConnectionSession.connectionName || activeConnectionSession.bridgeHost || '主机'}`
+      : activeConnectionSession.state === 'connecting'
+        ? `连接中 · ${activeConnectionSession.connectionName || activeConnectionSession.bridgeHost || '主机'}`
+        : `未连接 · ${activeConnectionSession.connectionName || activeConnectionSession.bridgeHost || '主机'}`)
+    : '未连接主机';
+  const standaloneNetworkHud = networkHudOpen && !streamSettingsBridge.hasStreamToolbar ? (
+    <RemoteWindowNetworkHud
+      connected={false}
+      topOffsetPx={8}
+      maxHeight="calc(100dvh - 140px)"
+      transportLabel="网络状态"
+      streamStatusText={standaloneStatusText}
+      sample={null}
+      targetBitrateBps={null}
+      onOpenSettings={onOpenSettings}
+      onClose={() => writeSharedNetworkHudOpen(false)}
+    />
+  ) : null;
+
   return {
     quad,
     splitTree: adaptive.splitTree,
     panePlatform: adaptive.platform,
     tabs,
+    standaloneNetworkHud,
     stageEntries,
     onPreviewRailAdd,
     onPreviewRailReorder,

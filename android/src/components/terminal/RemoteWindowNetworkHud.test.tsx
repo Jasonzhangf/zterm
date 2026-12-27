@@ -220,4 +220,57 @@ describe('RemoteWindowNetworkHud quick controls', () => {
     fireEvent.click(screen.getByTestId('remote-window-network-hud-isolation-shared'));
     expect(onToggle).toHaveBeenCalledTimes(2);
   });
+
+  it('shows Tailscale, LAN, and public IPs both before connecting (compact) and after connecting', () => {
+    const onOpenSettings = vi.fn();
+    const endpoints = {
+      online: true,
+      connectionType: 'wifi',
+      tailscaleIps: ['100.77.11.8'],
+      lanIps: ['192.168.0.56'],
+      publicIps: ['159.75.134.56'],
+      probing: false,
+      updatedAt: 1000,
+    };
+    const { rerender } = render(
+      <RemoteWindowNetworkHud
+        connected={false}
+        localNetworkEndpoints={endpoints}
+        transportLabel="网络状态"
+        streamStatusText="未连接主机"
+        sample={null}
+        targetBitrateBps={null}
+        onOpenSettings={onOpenSettings}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('remote-window-network-hud-connection-status').textContent).toContain('未连接主机');
+    expect(screen.getByTestId('remote-window-network-hud-local-ips').textContent).toContain('Wi-Fi');
+    expect(screen.getByTestId('remote-window-network-hud-ip-tailscale').textContent).toContain('100.77.11.8');
+    expect(screen.getByTestId('remote-window-network-hud-ip-lan').textContent).toContain('192.168.0.56');
+    expect(screen.getByTestId('remote-window-network-hud-ip-public').textContent).toContain('159.75.134.56');
+    expect(screen.queryByTestId('remote-window-network-hud-advanced')).toBeNull();
+    expect(screen.getByTestId('remote-window-network-hud').textContent).not.toContain('接收：--');
+
+    fireEvent.click(screen.getByTestId('remote-window-network-hud-open-settings'));
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <RemoteWindowNetworkHud
+        connected
+        localNetworkEndpoints={endpoints}
+        transportLabel="WebRTC"
+        streamStatusText="已连接"
+        sample={{ rttMs: 28, receivedBitrateBps: 2_500_000, framesPerSecond: 60, receivedPacketLossRatio: 0 } as never}
+        targetBitrateBps={4_000_000}
+        onOpenSettings={onOpenSettings}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('remote-window-network-hud-ip-tailscale').textContent).toContain('100.77.11.8');
+    expect(screen.getByTestId('remote-window-network-hud-ip-lan').textContent).toContain('192.168.0.56');
+    expect(screen.getByTestId('remote-window-network-hud-ip-public').textContent).toContain('159.75.134.56');
+    expect(screen.getByTestId('remote-window-network-hud').textContent).toContain('2.50 Mbps');
+    expect(screen.getByTestId('remote-window-network-hud-advanced')).toBeTruthy();
+  });
 });
