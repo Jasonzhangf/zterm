@@ -1,5 +1,6 @@
 import { useLayoutEffect } from 'react';
 import { SHELL_PALETTE } from '@zterm/shared/react/shell-palette';
+import { applyDesignTokens } from '@zterm/shared/react/design-tokens';
 import { useEffectiveTerminalShellSkin } from '../lib/terminal-shell-skin';
 import { resolveSettingsTheme } from '../lib/mobile-ui';
 
@@ -18,6 +19,7 @@ export function useAppThemeCssVars(terminalShellSkin: Parameters<typeof resolveS
     const root = document.documentElement;
     for (const [skin, palette] of Object.entries(SHELL_PALETTE)) for (const [role, value] of Object.entries(palette)) root.style.setProperty(`--${skin}-${role}`, value);
     const isBlack = appTheme.isDark;
+    applyDesignTokens(root, isBlack ? 'dark' : 'light');
     const themeVariables: Record<string, string> = {
       '--zterm-settings-background': appTheme.background,
       '--zterm-settings-surface': appTheme.surface,
