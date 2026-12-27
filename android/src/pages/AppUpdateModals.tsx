@@ -47,11 +47,10 @@ export function AppUpdateModals({
           <div
             style={{
               width: 'min(420px, calc(100vw - 24px))',
-              borderRadius: '24px',
+              borderRadius: '10px',
               backgroundColor: 'var(--zterm-settings-surface)',
               color: 'var(--zterm-settings-text)',
               border: '1px solid var(--zterm-settings-border)',
-              boxShadow: 'var(--zterm-settings-shadow)',
               padding: '22px',
               display: 'flex',
               flexDirection: 'column',
@@ -59,7 +58,7 @@ export function AppUpdateModals({
             }}
           >
             <div>
-              <div style={{ fontSize: '22px', fontWeight: 800 }}>发现新版本</div>
+              <div style={{ fontSize: '22px', fontWeight: 600 }}>发现新版本</div>
               <div style={{ marginTop: '6px', fontSize: '14px', lineHeight: 1.6, color: 'var(--zterm-settings-muted)' }}>
                 支持后台断点续传下载，无需停留在此界面，下载完成后会自动提示安装。
               </div>
@@ -67,7 +66,7 @@ export function AppUpdateModals({
 
             <div
               style={{
-                borderRadius: '18px',
+                borderRadius: '10px',
                 backgroundColor: 'var(--zterm-settings-field)',
                 padding: '14px 16px',
                 display: 'flex',
@@ -75,7 +74,7 @@ export function AppUpdateModals({
                 gap: '6px',
               }}
             >
-              <div style={{ fontSize: '14px', fontWeight: 700 }}>Remote: {availableManifest.versionName}</div>
+              <div style={{ fontSize: '14px', fontWeight: 600 }}>Remote: {availableManifest.versionName}</div>
               <div style={{ fontSize: '13px', color: 'var(--zterm-settings-muted)' }}>versionCode {availableManifest.versionCode}</div>
               {availableManifest.notes.map((item, index) => (
                 <div key={`${item}-${index}`} style={{ fontSize: '13px', color: 'var(--zterm-settings-text)' }}>
@@ -96,11 +95,11 @@ export function AppUpdateModals({
                 disabled={updateInstalling || backgroundDownload.status === 'downloading'}
                 style={{
                   minHeight: '46px',
-                  borderRadius: '16px',
+                  borderRadius: '10px',
                   border: '1px solid var(--zterm-settings-accent-border)',
                   backgroundColor: 'var(--zterm-skeu-material)',
                   color: 'var(--zterm-settings-accent)',
-                  fontWeight: 800,
+                  fontWeight: 600,
                   cursor: updateInstalling ? 'wait' : 'pointer',
                 }}
               >
@@ -112,11 +111,11 @@ export function AppUpdateModals({
                 onClick={() => onSkipCurrentVersion(availableManifest)}
                 style={{
                   minHeight: '42px',
-                  borderRadius: '14px',
+                  borderRadius: '8px',
                   border: 'none',
                   backgroundColor: 'var(--zterm-settings-field)',
                   color: 'var(--zterm-settings-text)',
-                  fontWeight: 700,
+                  fontWeight: 600,
                 }}
               >
                 跳过当前版本
@@ -125,11 +124,11 @@ export function AppUpdateModals({
                 onClick={onIgnoreUntilManualCheck}
                 style={{
                   minHeight: '42px',
-                  borderRadius: '14px',
+                  borderRadius: '8px',
                   border: 'none',
                   backgroundColor: 'var(--zterm-settings-field)',
                   color: 'var(--zterm-settings-text)',
-                  fontWeight: 700,
+                  fontWeight: 600,
                 }}
               >
                 一直忽略，直到手动检查
@@ -138,11 +137,11 @@ export function AppUpdateModals({
                 onClick={onDismissAvailableManifest}
                 style={{
                   minHeight: '40px',
-                  borderRadius: '14px',
+                  borderRadius: '8px',
                   border: '1px solid var(--zterm-settings-border)',
                   backgroundColor: 'var(--zterm-settings-surface)',
                   color: 'var(--zterm-settings-muted)',
-                  fontWeight: 700,
+                  fontWeight: 600,
                 }}
               >
                 先不处理
@@ -170,11 +169,10 @@ export function AppUpdateModals({
           <div
             style={{
               width: 'min(420px, calc(100vw - 24px))',
-              borderRadius: '24px',
+              borderRadius: '10px',
               backgroundColor: 'var(--zterm-settings-surface)',
               color: 'var(--zterm-settings-text)',
               border: '1px solid var(--zterm-settings-border)',
-              boxShadow: 'var(--zterm-settings-shadow)',
               padding: '22px',
               display: 'flex',
               flexDirection: 'column',
@@ -182,7 +180,7 @@ export function AppUpdateModals({
             }}
           >
             <div>
-              <div style={{ fontSize: '20px', fontWeight: 800 }}>新版本已下载就绪</div>
+              <div style={{ fontSize: '20px', fontWeight: 600 }}>新版本已下载就绪</div>
               <div style={{ marginTop: '6px', fontSize: '14px', lineHeight: 1.6, color: 'var(--zterm-settings-muted)' }}>
                 ZTerm {backgroundDownload.versionName || ''} 已在后台静默下载并完成 SHA-256 校验，是否现在升级？
               </div>
@@ -192,11 +190,11 @@ export function AppUpdateModals({
                 onClick={onInstallReadyUpdate}
                 style={{
                   minHeight: '46px',
-                  borderRadius: '16px',
+                  borderRadius: '10px',
                   border: '1px solid var(--zterm-settings-accent-border)',
                   backgroundColor: 'var(--zterm-skeu-material)',
                   color: 'var(--zterm-settings-accent)',
-                  fontWeight: 800,
+                  fontWeight: 600,
                 }}
               >
                 立即升级
@@ -205,11 +203,11 @@ export function AppUpdateModals({
                 onClick={onDismissReadyUpdate}
                 style={{
                   minHeight: '40px',
-                  borderRadius: '14px',
+                  borderRadius: '8px',
                   border: '1px solid var(--zterm-settings-border)',
                   backgroundColor: 'var(--zterm-settings-surface)',
                   color: 'var(--zterm-settings-muted)',
-                  fontWeight: 700,
+                  fontWeight: 600,
                 }}
               >
                 稍后升级

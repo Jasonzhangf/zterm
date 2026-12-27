@@ -569,7 +569,7 @@ export function FloatingLiveStreamMirror({
             background: 'rgba(15, 23, 42, 0.88)',
             color: '#e0f2fe',
             fontSize: 11,
-            fontWeight: 700,
+            fontWeight: 600,
             cursor: 'pointer',
             zIndex: 5,
           }}

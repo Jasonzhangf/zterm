@@ -3,22 +3,20 @@ import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { buildAppRootContainerStyle, useAppThemeCssVars } from './useAppThemeCssVars';
 
-function Shell({ skin, raised }: { skin: string; raised?: boolean }) {
-  return <main style={buildAppRootContainerStyle(useAppThemeCssVars(skin, raised))} />;
+function Shell({ skin }: { skin: string }) {
+  return <main style={buildAppRootContainerStyle(useAppThemeCssVars(skin))} />;
 }
 
-it('keeps depth independent of color changes across the app and portals', () => {
+it('has a single flat depth across color changes and emits no shadow tokens', () => {
   const view = render(<Shell skin="light" />);
-  const root = document.documentElement.dataset;
-  expect(root.controlDepth).toBe('flat');
-  view.rerender(<Shell skin="light" raised />);
-  expect(root.controlDepth).toBe('raised');
-  view.rerender(<Shell skin="black" raised />);
-  expect(root.controlDepth).toBe('raised');
-  expect(root.terminalShellSkin).toBe('black');
-  view.rerender(<Shell skin="black" raised={false} />);
-  expect(root.controlDepth).toBe('flat');
-  expect(root.terminalShellSkin).toBe('black');
+  const root = document.documentElement;
+  expect(root.dataset.controlDepth).toBeUndefined();
+  expect(root.dataset.terminalShellSkin).toBe('light');
+  expect(root.style.getPropertyValue('--zterm-settings-shadow')).toBe('none');
+  view.rerender(<Shell skin="black" />);
+  expect(root.dataset.controlDepth).toBeUndefined();
+  expect(root.dataset.terminalShellSkin).toBe('black');
+  expect(root.style.getPropertyValue('--zterm-settings-shadow')).toBe('none');
 });
 
 function channels(hex: string) {
@@ -40,7 +38,7 @@ it('changes the auto shell at the same boundary as the terminal', () => {
     expect(document.documentElement.style.colorScheme).toBe('light');
     act(() => { vi.advanceTimersByTime(1100); });
     expect(document.documentElement.style.colorScheme).toBe('dark');
-    expect(getByRole('main').style.getPropertyValue('--zterm-settings-background')).toBe('#16191f');
+    expect(getByRole('main').style.getPropertyValue('--zterm-settings-background')).toBe('#0d0f11');
   } finally {
     cleanup();
     vi.useRealTimers();

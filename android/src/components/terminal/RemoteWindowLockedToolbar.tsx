@@ -473,7 +473,7 @@ return undefined;
               background: 'var(--zterm-panel-surface)',
               color: 'var(--zterm-panel-text)',
               fontSize: 13,
-              fontWeight: 900,
+              fontWeight: 600,
               letterSpacing: -1,
               cursor: 'grab',
               touchAction: 'none',
@@ -531,7 +531,6 @@ return undefined;
                   borderRadius: 10,
                   overflow: 'hidden',
                   background: 'var(--zterm-panel-bg)',
-                  boxShadow: 'var(--zterm-settings-shadow)',
                 } : {}),
               }}
             >
@@ -723,7 +722,6 @@ return undefined;
                 borderRadius: 10,
                 background: 'var(--zterm-panel-bg)',
                 border: '1px solid var(--zterm-panel-border)',
-                boxShadow: 'var(--zterm-settings-shadow)',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 2,

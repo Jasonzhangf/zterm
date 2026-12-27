@@ -68,7 +68,7 @@ export function RemoteTransferHubPanel({
         flexDirection: 'column',
         gap: 6,
         padding: 8,
-        borderRadius: 12,
+        borderRadius: 8,
         border: '1px solid var(--zterm-panel-border)',
         background: 'color-mix(in srgb, var(--zterm-panel-surface) 92%, transparent)',
         minWidth: 0,
@@ -239,7 +239,7 @@ export function RemoteTransferHubPanel({
               >
                 {item.label}
               </span>
-              <span style={{ fontSize: 10, color: item.status === 'error' ? '#f87171' : 'var(--zterm-panel-muted)', flexShrink: 0 }}>
+              <span style={{ fontSize: 11, color: item.status === 'error' ? '#f87171' : 'var(--zterm-panel-muted)', flexShrink: 0 }}>
                 {item.status === 'sending' ? '发送中' : item.status === 'done' ? '已发送' : item.status === 'error' ? '失败' : '就绪'}
               </span>
               <button

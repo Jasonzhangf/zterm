@@ -27,7 +27,7 @@ export function QuickDropToast({ toast, onDismiss }: QuickDropToastProps) {
         zIndex: 1300,
         maxWidth: 'min(92vw, 420px)',
         padding: '10px 14px',
-        borderRadius: 12,
+        borderRadius: 8,
         fontSize: 13,
         fontWeight: 600,
         color: '#f8fafc',
@@ -37,7 +37,6 @@ export function QuickDropToast({ toast, onDismiss }: QuickDropToastProps) {
             ? 'rgba(21, 128, 61, 0.94)'
             : 'rgba(30, 41, 59, 0.94)',
         border: '1px solid rgba(255,255,255,0.16)',
-        boxShadow: '0 10px 28px rgba(0,0,0,0.42)',
         pointerEvents: 'none',
       }}
     >

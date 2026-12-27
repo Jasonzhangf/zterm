@@ -89,7 +89,7 @@ return undefined;
           padding: "2px",
           borderRadius: "10px",
           fontSize: "11px",
-          fontWeight: 800,
+          fontWeight: 600,
           lineHeight: 1.1,
           display: "flex",
           flexDirection: "column",
@@ -102,7 +102,7 @@ return undefined;
         }}
       >
         <span>语音</span>
-        <span style={{ fontSize: "9px", opacity: 0.8 }}>
+        <span style={{ fontSize: "11px", opacity: 0.8 }}>
           {selectedPttKeyMeta.shortLabel}
         </span>
       </AmbientButton>

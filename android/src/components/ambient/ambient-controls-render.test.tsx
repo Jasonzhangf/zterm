@@ -186,15 +186,16 @@ describe('ambient shared controls render owner DOM', () => {
     expect(select?.style.minHeight).toBe('38px');
     expect(textarea?.style.minHeight).toBe('76px');
     for (const control of [input, select, textarea]) {
-      expect(control?.style.border).toContain('var(--zterm-skeu-edge-dark)');
-      expect(control?.style.backgroundColor).toBe('var(--zterm-skeu-well)');
-      expect(control?.style.color).toBe('var(--zterm-skeu-text)');
-      expect(control?.style.boxShadow).toContain('var(--zterm-skeu-inset-shadow)');
-      expect(control?.style.textShadow).toContain('none');
+      expect(control?.style.border).toContain('var(--zterm-settings-border)');
+      expect(control?.style.backgroundColor).toBe('var(--zterm-settings-field)');
+      expect(control?.style.color).toBe('var(--zterm-settings-text)');
+      expect(control?.style.borderRadius).toBe('8px');
+      expect(control?.style.boxShadow).toBe('');
+      expect(control?.style.textShadow).toBe('');
     }
   });
 
-  it('keeps accent buttons on the active skin material instead of inverting the theme', () => {
+  it('keeps accent buttons on the flat primary fill with its paired text color', () => {
     const { container } = render(
       <>
         <AmbientButton aria-label="accent" variant="accent">Accent</AmbientButton>
@@ -204,9 +205,11 @@ describe('ambient shared controls render owner DOM', () => {
     );
 
     for (const button of Array.from(container.querySelectorAll('button'))) {
-      expect(button.style.backgroundColor).toBe('var(--zterm-skeu-material)');
-      expect(button.style.color).toBe('var(--zterm-settings-accent)');
-      expect(button.style.border).toContain('var(--zterm-settings-accent-border)');
+      expect(button.style.backgroundColor).toBe('var(--zterm-settings-accent)');
+      expect(button.style.color).toBe('var(--zterm-settings-accent-text)');
+      expect(button.style.border).toContain('1px solid var(--zterm-settings-accent)');
+      expect(button.style.boxShadow).toBe('');
+      expect(button.style.textShadow).toBe('');
     }
   });
 

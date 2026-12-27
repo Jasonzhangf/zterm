@@ -12,7 +12,7 @@ export const settingsCardGrid: CSSProperties = {
 
 export function settingsSectionStyle(): CSSProperties {
   return {
-    borderRadius: '18px',
+    borderRadius: '10px',
     padding: settingsCardPadding,
     display: 'flex',
     flexDirection: 'column',
@@ -28,7 +28,7 @@ export function settingsInputStyle(): CSSProperties {
   return {
     width: '100%',
     minHeight: '44px',
-    borderRadius: '12px',
+    borderRadius: '8px',
     border: '1px solid var(--zterm-settings-border, #d5dde6)',
     backgroundColor: 'var(--zterm-settings-field, #ffffff)',
     color: 'var(--zterm-settings-text)',
@@ -40,5 +40,5 @@ export function settingsInputStyle(): CSSProperties {
 }
 
 export function SettingsSectionTitle({ children }: { children: ReactNode }) {
-  return <div style={{ fontSize: '16px', fontWeight: 800 }}>{children}</div>;
+  return <div style={{ fontSize: '16px', fontWeight: 600 }}>{children}</div>;
 }

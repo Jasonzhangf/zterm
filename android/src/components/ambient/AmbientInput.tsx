@@ -13,18 +13,14 @@ export const AMBIENT_INPUT_VARIANT_STYLE_TABLE: Readonly<
   settings: {
     width: '100%',
     minHeight: '44px',
-    borderRadius: '12px',
-    border: '1px solid var(--zterm-skeu-edge-dark)',
-    backgroundColor: 'var(--zterm-skeu-well)',
-    color: 'var(--zterm-skeu-text)',
-    boxShadow: 'var(--zterm-skeu-inset-shadow)',
-    textShadow: 'none',
+    borderRadius: '8px',
+    border: '1px solid var(--zterm-settings-border)',
+    backgroundColor: 'var(--zterm-settings-field)',
+    color: 'var(--zterm-settings-text)',
     fontSize: '15px',
     padding: '0 12px',
     boxSizing: 'border-box',
-    minWidth: 0,
-  },
-});
+    minWidth: 0 } });
 
 const CHECKBOX_GEOMETRY_STYLE: CSSProperties = {
   width: '18px',
@@ -33,8 +29,7 @@ const CHECKBOX_GEOMETRY_STYLE: CSSProperties = {
   minHeight: '18px',
   padding: 0,
   margin: 0,
-  flex: '0 0 18px',
-};
+  flex: '0 0 18px' };
 
 export const AmbientInput = forwardRef<HTMLInputElement, AmbientInputProps>(
   function AmbientInput({ variant = 'settings', style, className, ...props }, ref) {
@@ -47,8 +42,7 @@ export const AmbientInput = forwardRef<HTMLInputElement, AmbientInputProps>(
         style={{
           ...materialStyle,
           ...(props.type === 'checkbox' ? CHECKBOX_GEOMETRY_STYLE : null),
-          ...stripAmbientFieldMaterial(style),
-        }}
+          ...stripAmbientFieldMaterial(style) }}
         {...props}
       />
     );

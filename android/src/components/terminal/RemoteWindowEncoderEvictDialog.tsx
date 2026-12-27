@@ -78,7 +78,7 @@ return (
           maxWidth: 380,
           maxHeight: '85vh',
           overflowY: 'auto',
-          borderRadius: 16,
+          borderRadius: 10,
           padding: 16,
           backgroundColor: 'var(--zterm-panel-bg, #161b22)',
           border: '1px solid var(--zterm-panel-border, rgba(148,163,184,0.22))',

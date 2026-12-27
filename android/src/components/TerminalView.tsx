@@ -1282,7 +1282,6 @@ return undefined;
         WebkitUserSelect: copyModeActive ? "none" : undefined,
         padding: "0",
         borderRadius: "0",
-        boxShadow: "none",
         ["--term-font-family" as string]: TERMINAL_FONT_STACK,
         ["--term-font-size" as string]: `${fontSize}px`,
         ["--term-row-height" as string]: resolvedRowHeight || rowHeight,

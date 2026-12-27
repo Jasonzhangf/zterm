@@ -331,7 +331,7 @@ export function RemoteWindowMorePanel({
   };
   const detailsSummaryStyle = {
     fontSize: 11,
-    fontWeight: 700,
+    fontWeight: 600,
     color: 'var(--zterm-panel-muted)',
     cursor: 'pointer' as const,
     listStylePosition: 'inside' as const,
@@ -348,13 +348,13 @@ export function RemoteWindowMorePanel({
     gap: 10,
     padding: 12,
     marginTop: 12,
-    borderRadius: 12,
+    borderRadius: 8,
     border: '1px solid var(--zterm-panel-border)',
     background: 'color-mix(in srgb, var(--zterm-panel-surface) 88%, transparent)',
   };
   const sectionTitleStyle = {
     fontSize: 12,
-    fontWeight: 700,
+    fontWeight: 600,
     letterSpacing: '0.01em',
     color: 'var(--zterm-panel-text)',
     paddingBottom: 6,
@@ -618,7 +618,7 @@ export function RemoteWindowMorePanel({
         onDoubleClick={moreDrag.headerDragProps.onDoubleClick}
         style={{ ...styles.morePanelHeader, ...moreDrag.headerDragProps.style }}
       >
-        <span style={{ fontSize: 14, fontWeight: 700 }}>{workspaceMenuActions ? '工作区与串流设置' : '串流设置'}</span>
+        <span style={{ fontSize: 14, fontWeight: 600 }}>{workspaceMenuActions ? '工作区与串流设置' : '串流设置'}</span>
         <AmbientButton
           type="button"
           data-testid="remote-window-more-close"
@@ -713,7 +713,7 @@ export function RemoteWindowMorePanel({
           ) : null}
           {quickTools ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 6, borderTop: '1px solid color-mix(in srgb, var(--zterm-panel-border) 60%, transparent)' }}>
-              <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)' }}>画面与操作</span>
+              <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--zterm-panel-muted)' }}>画面与操作</span>
               <div role="group" aria-label="串流快捷操作" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {quickTools}
               </div>
@@ -1063,7 +1063,7 @@ export function RemoteWindowMorePanel({
                   color: 'var(--zterm-panel-text)',
                 }}
               >
-                <summary style={{ fontWeight: 700, cursor: 'pointer', listStylePosition: 'inside' }}>触控手势说明</summary>
+                <summary style={{ fontWeight: 600, cursor: 'pointer', listStylePosition: 'inside' }}>触控手势说明</summary>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 2, paddingTop: 6, opacity: 0.9 }}>
                   <div>单击：远端鼠标左键单击</div>
                   <div>双击：远端鼠标左键双击（全屏不误放大）</div>
@@ -1176,7 +1176,7 @@ export function RemoteWindowMorePanel({
               </label>
               {onStageRelayout || onStageFontScaleChange ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '8px 0', borderTop: '1px solid rgba(148,163,184,0.16)' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', fontWeight: 700 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', fontWeight: 600 }}>
                     <span>全局 APP 排布（10:12 · 服务器同步）</span>
                     {onStageRelayout ? (
                       <AmbientButton

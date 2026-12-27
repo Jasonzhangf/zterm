@@ -20,7 +20,6 @@ export const transferSheetContainerStyle = {
   border: "1px solid var(--zterm-panel-border)",
   background: "var(--zterm-panel-bg)",
   color: "var(--zterm-panel-text)",
-  boxShadow: "0 -16px 40px var(--zterm-panel-shadow)",
   overflow: "hidden",
 };
 
@@ -40,7 +39,7 @@ return (!avoidSide) ? (baseStyle) : ({
     width: "min(50vw, 560px)",
     height: mode === "browser" ? "auto" : "calc(100vh - 24px)",
     maxHeight: "calc(100vh - 24px)",
-    borderRadius: "20px",
+    borderRadius: "10px",
     borderTopLeftRadius: "20px",
     borderTopRightRadius: "20px",
   });

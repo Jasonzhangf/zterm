@@ -53,7 +53,7 @@ export function GeneralSection({
             placeholder="例如：home-lab"
             style={inputStyle({ flex: 1, minWidth: 0 })}
           />
-          <AmbientButton type="button" onClick={onAddTag} style={{ ...inputStyle({ width: '84px', flexShrink: 0 }), fontWeight: 700, cursor: 'pointer' }}>
+          <AmbientButton type="button" onClick={onAddTag} style={{ ...inputStyle({ width: '84px', flexShrink: 0 }), fontWeight: 600, cursor: 'pointer' }}>
             添加
           </AmbientButton>
         </div>

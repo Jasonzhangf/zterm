@@ -386,9 +386,8 @@ return undefined;
               left: resolvedFloatingPos.left,
               top: resolvedFloatingPos.top,
               width: floatingWidth,
-              borderRadius: 14,
+              borderRadius: 8,
               border: '1px solid color-mix(in srgb, var(--zterm-panel-border) 70%, transparent)',
-              boxShadow: '0 14px 36px rgba(0, 0, 0, 0.45)',
               padding: '8px 8px 10px',
             }
           : {
@@ -559,7 +558,7 @@ return undefined;
                   <RemoteWindowIcon name={card.iconName} size={13} />
                   <span>{card.bottom}</span>
                 </span>
-                <span style={{ fontSize: 10, color: 'var(--zterm-panel-muted)', whiteSpace: 'nowrap' }}>{card.top}</span>
+                <span style={{ fontSize: 11, color: 'var(--zterm-panel-muted)', whiteSpace: 'nowrap' }}>{card.top}</span>
               </button>
             );
           })}

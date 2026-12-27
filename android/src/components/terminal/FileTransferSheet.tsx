@@ -142,7 +142,7 @@ const actionButtonStyle = (bg: string, color: string) => ({
 
 const sectionLabelStyle = {
   fontSize: "13px",
-  fontWeight: 700,
+  fontWeight: 600,
   color: SHEET_TEXT,
   padding: "4px 10px 2px",
   flexShrink: 0,
@@ -734,13 +734,13 @@ export function FileTransferSheet({
           data-layout={avoidSide ? "side" : "bottom"}
           data-preview-open={previewOpen ? "true" : undefined}
           style={embedded
-            ? { ...buildTransferSheetContainerStyle(null, "browser"), width: "100%", height: "100%", maxHeight: "none", border: 0, borderRadius: 0, boxShadow: "none" }
+            ? { ...buildTransferSheetContainerStyle(null, "browser"), width: "100%", height: "100%", maxHeight: "none", border: 0, borderRadius: 0 }
             : buildTransferSheetContainerStyle(avoidSide, "browser")}
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}
           <div style={headerStyle}>
-            <div style={{ fontSize: "17px", fontWeight: 800, color: SHEET_TEXT }}>
+            <div style={{ fontSize: "17px", fontWeight: 600, color: SHEET_TEXT }}>
               远程文件
             </div>
             <AmbientButton
@@ -827,7 +827,7 @@ export function FileTransferSheet({
               style={{
                 margin: "0 10px 8px",
                 padding: "10px 12px",
-                borderRadius: "12px",
+                borderRadius: "8px",
                 border: `1px solid ${SHEET_BORDER}`,
                 color: SHEET_MUTED,
                 background: SHEET_SURFACE,
@@ -882,7 +882,7 @@ export function FileTransferSheet({
                   flexDirection: "column",
                   gap: 8,
                   padding: "10px 12px",
-                  borderRadius: 12,
+                  borderRadius: 8,
                   background: "rgba(37, 99, 235, 0.14)",
                   border: "1px solid rgba(96, 165, 250, 0.38)",
                 }}
@@ -1079,7 +1079,7 @@ export function FileTransferSheet({
 
           {transfers.length > 0 ? (
             <div style={{ flexShrink: 0, padding: "6px 0", borderTop: `1px solid ${SHEET_BORDER}` }}>
-              <div style={{ fontSize: "12px", fontWeight: 700, color: SHEET_MUTED, padding: "2px 10px 4px" }}>
+              <div style={{ fontSize: "12px", fontWeight: 600, color: SHEET_MUTED, padding: "2px 10px 4px" }}>
                 传输进度
               </div>
               {transfers.map((t) => {

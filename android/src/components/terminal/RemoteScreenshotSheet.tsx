@@ -109,7 +109,7 @@ return (zoomed && hasPreview) ? ((
             border: '1px solid rgba(255,255,255,0.2)',
             color: '#fff',
             fontSize: '18px',
-            fontWeight: 800,
+            fontWeight: 600,
             cursor: 'pointer',
             display: 'grid',
             placeItems: 'center',
@@ -139,12 +139,11 @@ return (zoomed && hasPreview) ? ((
           borderTopRightRadius: '22px',
           border: '1px solid var(--zterm-settings-border)',
           background: 'var(--zterm-settings-surface)',
-          boxShadow: 'var(--zterm-settings-shadow)',
           overflow: 'hidden',
         }}
       >
         <div style={{ padding: '14px 16px 10px' }}>
-          <div style={{ color: 'var(--zterm-settings-text)', fontSize: '17px', fontWeight: 800 }}>{copy.title}</div>
+          <div style={{ color: 'var(--zterm-settings-text)', fontSize: '17px', fontWeight: 600 }}>{copy.title}</div>
           <div style={{ marginTop: '4px', color: mobileTheme.colors.textSecondary, fontSize: '13px' }}>
             {copy.detail}
           </div>
@@ -162,7 +161,7 @@ return (zoomed && hasPreview) ? ((
                 data-testid={`remote-screenshot-step-${step.key}`}
                 data-step-status={step.status}
                 style={{
-                  borderRadius: '12px',
+                  borderRadius: '8px',
                   border: step.status === 'done'
                     ? '1px solid var(--zterm-settings-accent-border)'
                     : step.status === 'error'
@@ -190,7 +189,7 @@ return (zoomed && hasPreview) ? ((
                         ? 'var(--zterm-settings-accent)'
                         : mobileTheme.colors.textSecondary,
                     fontSize: '11px',
-                    fontWeight: 800,
+                    fontWeight: 600,
                     textAlign: 'center',
                   }}
                 >
@@ -212,7 +211,7 @@ return (zoomed && hasPreview) ? ((
             style={{
               minHeight: '220px',
               maxHeight: '56vh',
-              borderRadius: '18px',
+              borderRadius: '10px',
               border: '1px solid var(--zterm-settings-border)',
               background: 'var(--zterm-settings-video-bg)',
               display: 'flex',
@@ -259,7 +258,7 @@ return (zoomed && hasPreview) ? ((
                     display: 'grid',
                     placeItems: 'center',
                     fontSize: '18px',
-                    fontWeight: 800,
+                    fontWeight: 600,
                   }}
                 >
                   !
@@ -308,11 +307,11 @@ return (zoomed && hasPreview) ? ((
             style={{
               flex: 1,
               minHeight: '44px',
-              borderRadius: '14px',
+              borderRadius: '8px',
               border: '1px solid var(--zterm-settings-border)',
               background: 'var(--zterm-settings-field)',
               color: 'var(--zterm-settings-text)',
-              fontWeight: 700,
+              fontWeight: 600,
               opacity: busy ? 0.45 : 1,
               cursor: busy ? 'not-allowed' : 'pointer',
             }}
@@ -326,11 +325,11 @@ return (zoomed && hasPreview) ? ((
             style={{
               flex: 1,
               minHeight: '44px',
-              borderRadius: '14px',
+              borderRadius: '8px',
               border: '1px solid var(--zterm-settings-accent-border)',
               background: 'var(--zterm-skeu-material)',
               color: 'var(--zterm-settings-accent)',
-              fontWeight: 800,
+              fontWeight: 600,
               opacity: state.phase === 'preview-ready' ? 1 : 0.45,
               cursor: state.phase === 'preview-ready' ? 'pointer' : 'not-allowed',
             }}

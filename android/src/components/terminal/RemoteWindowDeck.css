@@ -68,7 +68,7 @@
   border-radius: 10px;
 }
 .rw-deck-list button.stream-action { width: 100%; text-align: start; min-height: 36px; overflow-wrap: anywhere; }
-.rw-deck-list button[aria-pressed=true] { font-weight: 700; text-decoration: underline; }
+.rw-deck-list button[aria-pressed=true] { font-weight: 600; text-decoration: underline; }
 .rw-deck button.rw-deck-edge { position: relative; overflow: hidden; padding: 0; }
 .rw-deck-left, .rw-deck-right { width: 16px; height: 100%; writing-mode: vertical-rl; }
 .rw-deck-left { grid-area: 2 / 1; --dx: -16px; }

@@ -122,7 +122,7 @@ return React.createElement(
       {
         type: 'button',
         onClick: this.handleCopy,
-        style: { minHeight: '44px', border: '1px solid #38d47d', borderRadius: '8px', background: 'transparent', color: '#38d47d', fontWeight: 700 },
+        style: { minHeight: '44px', border: '1px solid #38d47d', borderRadius: '8px', background: 'transparent', color: '#38d47d', fontWeight: 600 },
       },
       copied ? '已复制' : '复制错误详情',
     ),
@@ -131,7 +131,7 @@ return React.createElement(
       {
         type: 'button',
         onClick: () => window.location.reload(),
-        style: { minHeight: '44px', border: 0, borderRadius: '8px', background: '#38d47d', color: '#07110b', fontWeight: 700 },
+        style: { minHeight: '44px', border: 0, borderRadius: '8px', background: '#38d47d', color: '#07110b', fontWeight: 600 },
       },
       '重新加载',
     ),
