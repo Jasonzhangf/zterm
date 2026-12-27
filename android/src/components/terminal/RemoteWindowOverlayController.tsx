@@ -1246,7 +1246,7 @@ return browserOnly ? candidates.filter(isRemoteWindowBrowserTarget) : candidates
     transform: `translate(${floatingOffset.x}px, ${floatingOffset.y}px)`,
   };
   const embeddedOverlayStyle = { ...styles.floatingOverlay,
-    position: 'relative' as const, inset: 'auto', right: 'auto', bottom: 'auto', width: '100%', maxWidth: 'none', maxHeight: 'none', height: '100%', flex: '1 1 auto', border: 0, borderRadius: 0, boxShadow: 'none', zIndex: 'auto' };
+    position: 'relative' as const, inset: 'auto', right: 'auto', bottom: 'auto', width: '100%', maxWidth: 'none', maxHeight: 'none', height: '100%', flex: '1 1 auto', border: 0, borderRadius: 0, zIndex: 'auto' };
   const fullscreenOverlayStyle = imeOpenForAspectResize && unkeyboardedFullscreenHeightRef.current
     ? { ...styles.fullscreenOverlay, top: 0, bottom: 'auto', height: `${unkeyboardedFullscreenHeightRef.current}px`, paddingBottom: 0 }
     : { ...styles.fullscreenOverlay, paddingBottom: 0 };

@@ -71,7 +71,7 @@ export function ConnectionSectionFields({
             aria-label={showAuthToken ? '隐藏令牌' : '显示令牌'}
             aria-pressed={showAuthToken}
             onClick={() => setShowAuthToken((prev) => !prev)}
-            style={{ minHeight: '48px', minWidth: '64px', padding: '0 12px', flexShrink: 0, fontSize: '13px', fontWeight: 700 }}
+            style={{ minHeight: '48px', minWidth: '64px', padding: '0 12px', flexShrink: 0, fontSize: '13px', fontWeight: 600 }}
           >
             {showAuthToken ? '隐藏' : '显示'}
           </AmbientButton>

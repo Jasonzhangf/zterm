@@ -245,13 +245,12 @@ const submitDraft = () => {
           border: `1px solid ${mobileTheme.colors.cardBorder}`,
           background: mobileTheme.colors.shell,
           padding: '12px 14px 24px',
-          boxShadow: 'var(--zterm-settings-shadow)',
         }}
         onClick={(event) => event.stopPropagation()}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
           <div>
-            <div style={{ fontSize: '17px', fontWeight: 800, color: mobileTheme.colors.textPrimary }}>
+            <div style={{ fontSize: '17px', fontWeight: 600, color: mobileTheme.colors.textPrimary }}>
               Session Schedule
             </div>
             <div style={{ marginTop: '4px', fontSize: '12px', color: mobileTheme.colors.textSecondary }}>
@@ -270,7 +269,7 @@ const submitDraft = () => {
             role="alert"
             style={{
               marginTop: '10px',
-              borderRadius: '12px',
+              borderRadius: '8px',
               border: '1px solid var(--zterm-settings-danger-border)',
               background: 'var(--zterm-settings-danger-soft)',
               color: 'var(--zterm-settings-danger)',
@@ -288,7 +287,7 @@ const submitDraft = () => {
             role={scheduleState.error ? 'alert' : 'status'}
             style={{
               marginTop: '10px',
-              borderRadius: '12px',
+              borderRadius: '8px',
               border: scheduleState.error
                 ? '1px solid var(--zterm-settings-danger-border)'
                 : `1px solid ${mobileTheme.colors.cardBorder}`,
@@ -317,7 +316,7 @@ const submitDraft = () => {
               <div key={job.id} style={cardStyle}>
                 <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px' }}>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: '14px', fontWeight: 800, color: mobileTheme.colors.textPrimary }}>
+                    <div style={{ fontSize: '14px', fontWeight: 600, color: mobileTheme.colors.textPrimary }}>
                       {job.label || job.targetSessionName}
                     </div>
                     <div style={{ marginTop: '4px', fontSize: '12px', color: mobileTheme.colors.textSecondary }}>
@@ -360,7 +359,7 @@ const submitDraft = () => {
         </div>
 
         <div style={{ marginTop: '18px', ...cardStyle }}>
-          <div style={{ fontSize: '15px', fontWeight: 800, color: mobileTheme.colors.textPrimary }}>
+          <div style={{ fontSize: '15px', fontWeight: 600, color: mobileTheme.colors.textPrimary }}>
             {editingJob ? '编辑任务' : '新建任务'}
           </div>
 
@@ -621,7 +620,7 @@ const fieldStyle = {
 
 const inputStyle = {
   width: '100%',
-  borderRadius: '12px',
+  borderRadius: '8px',
   border: `1px solid ${mobileTheme.colors.cardBorder}`,
   background: mobileTheme.colors.card,
   color: mobileTheme.colors.textPrimary,
@@ -629,7 +628,7 @@ const inputStyle = {
 };
 
 const cardStyle = {
-  borderRadius: '16px',
+  borderRadius: '10px',
   border: `1px solid ${mobileTheme.colors.cardBorder}`,
   background: mobileTheme.colors.card,
   padding: '12px',
@@ -643,7 +642,7 @@ const emptyStateStyle = {
 
 const ghostButtonStyle = {
   minHeight: '34px',
-  borderRadius: '12px',
+  borderRadius: '8px',
   border: `1px solid ${mobileTheme.colors.cardBorder}`,
   background: mobileTheme.colors.shellMuted,
   color: mobileTheme.colors.textPrimary,

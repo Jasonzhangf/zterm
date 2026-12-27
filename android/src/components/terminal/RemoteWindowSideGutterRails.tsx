@@ -202,7 +202,6 @@ const RAIL_BUTTON_STYLE: CSSProperties = {
   justifyContent: 'center',
   gap: 3,
   cursor: 'pointer',
-  backdropFilter: 'blur(8px)',
   boxSizing: 'border-box',
 };
 

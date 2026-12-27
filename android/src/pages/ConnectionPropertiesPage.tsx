@@ -404,7 +404,6 @@ try {
           zIndex: 10,
           padding: `${mobileTheme.safeArea.top} ${settingsViewportPadding} 12px`,
           backgroundColor: 'color-mix(in srgb, var(--zterm-settings-background) 94%, transparent)',
-          backdropFilter: 'blur(14px)',
           display: 'flex',
           alignItems: 'center',
           gap: '12px',
@@ -420,7 +419,7 @@ try {
           ×
         </AmbientButton>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: '20px', fontWeight: 800 }}>{pageTitle}</div>
+          <div style={{ fontSize: '20px', fontWeight: 600 }}>{pageTitle}</div>
         </div>
         <AmbientButton
           variant="save"
@@ -485,7 +484,7 @@ try {
               <div style={{ display: 'grid', gap: '10px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', alignItems: 'center' }}>
                   <div>
-                    <div style={{ fontSize: '15px', fontWeight: 900 }}>Import Connection</div>
+                    <div style={{ fontSize: '15px', fontWeight: 600 }}>Import Connection</div>
                     <div style={{ marginTop: '4px', fontSize: '12px', color: mobileTheme.colors.lightMuted }}>
                       Paste a zterm share link from another device.
                     </div>
@@ -509,7 +508,7 @@ try {
                   style={{
                     width: '100%',
                     border: '1px solid var(--zterm-settings-border)',
-                    borderRadius: '18px',
+                    borderRadius: '10px',
                     padding: '12px 14px',
                     backgroundColor: 'var(--zterm-settings-field)',
                     color: 'var(--zterm-settings-text)',
@@ -534,7 +533,7 @@ try {
 
               <div style={{ display: 'grid', gap: '10px' }}>
                 <div>
-                  <div style={{ fontSize: '15px', fontWeight: 900 }}>Share Existing Connections</div>
+                  <div style={{ fontSize: '15px', fontWeight: 600 }}>Share Existing Connections</div>
                   <div style={{ marginTop: '4px', fontSize: '12px', color: mobileTheme.colors.lightMuted }}>
                     By default this shares all saved connections. Select one only when you need a narrowed single-connection link.
                   </div>
@@ -553,7 +552,7 @@ try {
                             setSelectedShareHostId(candidate.id);
                           }}
                         >
-                          <div style={{ fontWeight: 800 }}>{candidate.name}</div>
+                          <div style={{ fontWeight: 600 }}>{candidate.name}</div>
                           <div style={{ fontSize: '12px', opacity: 0.8 }}>
                             {candidate.bridgeHost}:{candidate.bridgePort}
                           </div>
@@ -579,7 +578,7 @@ try {
               : '默认生成全部已保存连接和快捷指令配置的分享链接；二维码只是这条链接的投影，不包含密码或私钥。'}
           >
             <div style={{ display: 'grid', gap: '14px' }}>
-              <div style={{ fontSize: '15px', fontWeight: 900, color: mobileTheme.colors.lightText }}>
+              <div style={{ fontSize: '15px', fontWeight: 600, color: mobileTheme.colors.lightText }}>
                 {shareTitle}
               </div>
               {shareQrSvg ? (
@@ -589,9 +588,8 @@ try {
                   style={{
                     width: '216px',
                     minHeight: '216px',
-                    borderRadius: '24px',
+                    borderRadius: '10px',
                     backgroundColor: 'var(--zterm-settings-surface)',
-                    boxShadow: mobileTheme.shadow.soft,
                     border: '1px solid var(--zterm-settings-accent-border)',
                     display: 'grid',
                     placeItems: 'center',
@@ -607,9 +605,8 @@ try {
                   style={{
                     width: '216px',
                     minHeight: '216px',
-                    borderRadius: '24px',
+                    borderRadius: '10px',
                     backgroundColor: 'var(--zterm-settings-surface)',
-                    boxShadow: mobileTheme.shadow.soft,
                     border: `1px solid ${mobileTheme.colors.lightBorder}`,
                     display: 'grid',
                     placeItems: 'center',
@@ -630,7 +627,7 @@ try {
                 style={{
                   width: '100%',
                   border: '1px solid var(--zterm-settings-border)',
-                  borderRadius: '18px',
+                  borderRadius: '10px',
                   padding: '12px 14px',
                   backgroundColor: 'var(--zterm-settings-field)',
                   color: 'var(--zterm-settings-text)',
@@ -703,7 +700,7 @@ try {
                       }))
                     }
                   >
-                    <div style={{ fontWeight: 800 }}>{server.name}</div>
+                    <div style={{ fontWeight: 600 }}>{server.name}</div>
                     <div style={{ fontSize: '12px', opacity: 0.8 }}>{bridgeLabel}</div>
                     {daemonHostId ? (
                       <div style={{ fontSize: '11px', opacity: 0.74 }}>{daemonLabel}</div>
@@ -726,17 +723,16 @@ try {
             {daemonBoundServer ? (
               <div
                 style={{
-                  borderRadius: '18px',
+                  borderRadius: '10px',
                   backgroundColor: 'var(--zterm-settings-surface)',
                   padding: '14px 16px',
                   display: 'grid',
                   gap: '6px',
-                  boxShadow: mobileTheme.shadow.soft,
                   fontSize: '12px',
                   color: mobileTheme.colors.lightMuted,
                 }}
               >
-                <div style={{ fontSize: '14px', fontWeight: 800, color: mobileTheme.colors.lightText }}>
+                <div style={{ fontSize: '14px', fontWeight: 600, color: mobileTheme.colors.lightText }}>
                   当前绑定：{daemonBoundServer.name}
                 </div>
                 <div>daemonHostId: {selectedDaemonHostId}</div>

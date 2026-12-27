@@ -38,7 +38,7 @@ export function RelayDevicePicker({
       {selectedDevice ? (
         <div
           style={{
-            borderRadius: '18px',
+            borderRadius: '10px',
             backgroundColor: 'var(--zterm-settings-field)',
             padding: '14px 16px',
             display: 'grid',
@@ -47,7 +47,7 @@ export function RelayDevicePicker({
             color: 'var(--zterm-settings-muted)',
           }}
         >
-          <div style={{ fontSize: '14px', fontWeight: 800, color: 'var(--zterm-settings-text)' }}>
+          <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--zterm-settings-text)' }}>
             当前绑定：{selectedDevice.deviceName || selectedDevice.deviceId}
           </div>
           <div>deviceId: {selectedDevice.deviceId}</div>
@@ -60,11 +60,11 @@ export function RelayDevicePicker({
               marginTop: '6px',
               minHeight: '40px',
               padding: '0 14px',
-              borderRadius: '14px',
+              borderRadius: '8px',
               border: 'none',
               backgroundColor: 'var(--zterm-settings-field)',
               color: 'var(--zterm-settings-text)',
-              fontWeight: 700,
+              fontWeight: 600,
               cursor: 'pointer',
               justifySelf: 'start',
             }}
@@ -91,19 +91,18 @@ export function RelayDevicePicker({
                   border: active
                     ? `2px solid ${mobileTheme.colors.accent}`
                     : `1px solid ${mobileTheme.colors.lightBorder}`,
-                  borderRadius: '18px',
+                  borderRadius: '10px',
                   backgroundColor: 'var(--zterm-settings-surface)',
                   padding: '14px 16px',
                   textAlign: 'left',
                   cursor: 'pointer',
-                  boxShadow: active ? 'var(--zterm-settings-shadow)' : mobileTheme.shadow.soft,
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'center' }}>
-                  <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--zterm-settings-text)' }}>
+                  <div style={{ fontSize: '15px', fontWeight: 600, color: 'var(--zterm-settings-text)' }}>
                     {device.deviceName || device.deviceId}
                   </div>
-                  <div style={{ fontSize: '11px', color: 'var(--zterm-settings-accent)', fontWeight: 800 }}>
+                  <div style={{ fontSize: '11px', color: 'var(--zterm-settings-accent)', fontWeight: 600 }}>
                     {active ? '已选中' : '在线'}
                   </div>
                 </div>

@@ -208,8 +208,6 @@ export function AndroidThreeButtonNavBar({
             fontSize: 12,
             fontWeight: 600,
             letterSpacing: '0.06em',
-            backdropFilter: 'blur(10px)',
-            boxShadow: '0 4px 14px rgba(0, 0, 0, 0.32)',
             cursor: 'pointer',
           }}
         >
@@ -231,11 +229,9 @@ export function AndroidThreeButtonNavBar({
         left: 12,
         right: 12,
         bottom: 'calc(68px + env(safe-area-inset-bottom, 0px))',
-        borderRadius: 16,
+        borderRadius: 10,
         backgroundColor: 'rgba(2, 6, 23, 0.88)',
         border: '1px solid rgba(148, 163, 184, 0.28)',
-        backdropFilter: 'blur(12px)',
-        boxShadow: '0 10px 26px rgba(0, 0, 0, 0.44)',
         zIndex: 45,
         pointerEvents: 'auto',
       } : {
@@ -246,7 +242,6 @@ export function AndroidThreeButtonNavBar({
         paddingBottom: 'env(safe-area-inset-bottom, 0px)',
         backgroundColor: 'rgba(2, 6, 23, 0.88)',
         borderTop: '1px solid rgba(148, 163, 184, 0.2)',
-        backdropFilter: 'blur(12px)',
         zIndex: 10015,
       }}
     >
@@ -263,10 +258,9 @@ export function AndroidThreeButtonNavBar({
             gap: 6,
             maxWidth: 'min(320px, calc(100vw - 24px))',
             padding: 10,
-            borderRadius: 14,
+            borderRadius: 8,
             border: '1px solid rgba(148, 163, 184, 0.3)',
             backgroundColor: 'rgba(15, 23, 42, 0.96)',
-            boxShadow: '0 10px 28px rgba(0, 0, 0, 0.48)',
           }}
         >
           {extraActions.map((item) => (

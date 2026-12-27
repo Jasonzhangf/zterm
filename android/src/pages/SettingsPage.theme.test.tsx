@@ -4,7 +4,8 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SettingsPage } from './SettingsPage';
 import { AppUpdateSection } from '../components/settings/AppUpdateSection';
-import { normalizeBridgeSettings, type BridgeSettings } from '../lib/bridge-settings';
+
+import type { BridgeSettings } from '../lib/bridge-settings';
 import type { AppUpdatePreferences } from '../lib/app-update';
 import { DEFAULT_TERMINAL_CACHE_LINES } from '../lib/mobile-config';
 import { RUNTIME_DEBUG_STORAGE_KEY } from '../lib/runtime-debug';
@@ -76,8 +77,8 @@ describe('SettingsPage terminal theme selection', () => {
   });
 
   it('keeps the dark shell accent monochrome', () => {
-    expect(resolveSettingsTheme('black').accent).toBe('#f2f5fa');
-    expect(resolveSettingsTheme('blue').accent).toBe('#f2f5fa');
+    expect(resolveSettingsTheme('black').accent).toBe('#eceef0');
+    expect(resolveSettingsTheme('blue').accent).toBe('#eceef0');
   });
 
   it('renders update version metadata with settings tokens in the dark shell', () => {
@@ -339,7 +340,6 @@ describe('SettingsPage terminal theme selection', () => {
   it('persists terminal shell skin through settings save', () => {
     const onSave = vi.fn(successfulBridgeSettings);
     const onTerminalShellSkinChange = vi.fn();
-    const onRaisedControlsChange = vi.fn();
     const renderSettingsPage = (settings: BridgeSettings) => (
       <SettingsPage
         settings={settings}
@@ -366,7 +366,6 @@ describe('SettingsPage terminal theme selection', () => {
         onResetUpdateIgnorePolicy={vi.fn()}
         onTerminalThemeChange={vi.fn()}
         onTerminalShellSkinChange={onTerminalShellSkinChange}
-        onRaisedControlsChange={onRaisedControlsChange}
         onBack={vi.fn()}
       />
     );
@@ -374,11 +373,7 @@ describe('SettingsPage terminal theme selection', () => {
     const view = render(renderSettingsPage(baseSettings));
 
     fireEvent.click(screen.getByRole('button', { name: '适应手机屏宽' }));
-    expect(screen.getByRole('button', { name: '平面' }).getAttribute('aria-pressed')).toBe('true');
-    fireEvent.click(screen.getByRole('button', { name: '立体' }));
-    expect(onRaisedControlsChange).toHaveBeenCalledWith(true);
-    expect(normalizeBridgeSettings({ ...baseSettings, raisedControls: true }).raisedControls).toBe(true);
-    expect(normalizeBridgeSettings(baseSettings).raisedControls).toBe(false);
+    expect(screen.queryByRole('button', { name: '立体' })).toBeNull();
     expect(screen.getByText('全白底')).toBeTruthy();
     expect(screen.getByText('全黑底')).toBeTruthy();
     expect(screen.queryByText('全蓝底')).toBeNull();
@@ -390,14 +385,12 @@ describe('SettingsPage terminal theme selection', () => {
     view.rerender(renderSettingsPage({
       ...baseSettings,
       terminalShellSkin: 'black',
-      raisedControls: true,
     }));
 
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
       terminalWidthMode: 'adaptive-phone',
       terminalShellSkin: 'black',
-      raisedControls: true,
     }));
   });
 

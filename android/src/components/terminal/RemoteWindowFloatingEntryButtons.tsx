@@ -148,7 +148,7 @@ export function RemoteWindowConnectingOverlay({
   return (
     <div data-testid="remote-window-connecting-overlay" style={{ position: 'fixed', inset: 0, zIndex: 92, display: 'grid', placeItems: 'center', background: 'rgba(5, 9, 15, 0.88)', color: '#f3f6fb', padding: 20 }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center', maxWidth: 320, textAlign: 'center' }}>
-        <div data-testid={phase === 'targetEnumerating' ? 'remote-window-picker-loading' : 'remote-window-picker-error'} style={{ fontSize: 15, fontWeight: 700 }}>
+        <div data-testid={phase === 'targetEnumerating' ? 'remote-window-picker-loading' : 'remote-window-picker-error'} style={{ fontSize: 15, fontWeight: 600 }}>
           {phase === 'targetEnumerating' ? '正在连接桌面串流…' : errorMessage || '暂无可用桌面目标'}
         </div>
         {phase === 'pickerOpen' && hostUnlockPrompt && onSubmitHostUnlock ? (

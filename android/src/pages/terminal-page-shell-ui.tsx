@@ -6,7 +6,7 @@ export function copyMenuButtonStyle(disabled = false, subtle = false) {
   return {
     minHeight: "34px",
     padding: "0 12px",
-    borderRadius: "12px",
+    borderRadius: "8px",
     border: "1px solid var(--zterm-panel-border)",
     background: subtle
       ? "var(--zterm-panel-surface)"
@@ -15,7 +15,7 @@ export function copyMenuButtonStyle(disabled = false, subtle = false) {
         : "var(--zterm-panel-active)",
     color: disabled ? "var(--zterm-panel-muted)" : "var(--zterm-panel-text)",
     fontSize: "13px",
-    fontWeight: 800,
+    fontWeight: 600,
     cursor: disabled ? "not-allowed" : "pointer",
     whiteSpace: "nowrap" as const,
   };
@@ -102,11 +102,10 @@ return (!networkBanner) ? (null) : ((
         zIndex: 140,
         pointerEvents: networkBanner.actionLabel ? "auto" : "none",
         padding: "9px 12px",
-        borderRadius: "12px",
+        borderRadius: "8px",
         border: `1px solid ${networkBanner.border}`,
         background: networkBanner.background,
         color: "var(--zterm-settings-text)",
-        boxShadow: "var(--zterm-settings-shadow)",
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
@@ -115,7 +114,7 @@ return (!networkBanner) ? (null) : ((
     >
       <div style={{ minWidth: 0, flex: 1 }}>
         <div
-          style={{ fontSize: "13px", fontWeight: 800, color: networkBanner.tone }}
+          style={{ fontSize: "13px", fontWeight: 600, color: networkBanner.tone }}
         >
           {networkBanner.title}
         </div>
@@ -147,7 +146,7 @@ return (!networkBanner) ? (null) : ((
             background: "var(--zterm-settings-accent)",
             color: "var(--zterm-settings-accent-text)",
             fontSize: "12px",
-            fontWeight: 800,
+            fontWeight: 600,
             cursor: "pointer",
             whiteSpace: "nowrap",
           }}

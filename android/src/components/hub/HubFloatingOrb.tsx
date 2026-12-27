@@ -166,16 +166,12 @@ return undefined;
           ? 'rgba(37, 99, 235, 0.96)'
           : 'rgba(30, 41, 59, 0.92)',
         color: '#f8fafc',
-        boxShadow: dragHover
-          ? '0 0 0 6px rgba(59, 130, 246, 0.28), 0 12px 28px rgba(0, 0, 0, 0.45)'
-          : '0 8px 22px rgba(0, 0, 0, 0.36)',
         transform: dragHover ? 'scale(1.14)' : 'scale(1)',
         transition: 'transform 140ms ease, box-shadow 140ms ease, background 140ms ease',
-        backdropFilter: 'blur(10px)',
         touchAction: 'none',
         cursor: 'grab',
         fontSize: 11,
-        fontWeight: 700,
+        fontWeight: 600,
         padding: 0,
       }}
     >
@@ -191,7 +187,7 @@ return undefined;
             borderRadius: 999,
             background: '#3b82f6',
             color: '#fff',
-            fontSize: 10,
+            fontSize: 11,
             lineHeight: '16px',
             padding: '0 4px',
           }}

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
+import { DESIGN_TOKENS } from '@zterm/shared/react/design-tokens';
 import { SHELL_PALETTE } from '@zterm/shared/react/shell-palette';
 
 const root = process.cwd();
@@ -9,7 +10,14 @@ function read(relativePath: string) {
   return readFileSync(join(root, relativePath), 'utf8');
 }
 
-describe('ambient control ownership truth', () => {
+const AMBIENT_OWNER_FILES = [
+  'src/components/ambient/AmbientButton.tsx',
+  'src/components/ambient/AmbientInput.tsx',
+  'src/components/ambient/AmbientSelect.tsx',
+  'src/components/ambient/AmbientTextarea.tsx',
+];
+
+describe('flat control ownership truth', () => {
   it('uses the local stage color around the remote image in either skin', () => {
     const css = read('src/index.css');
     expect(css.match(/--zterm-video-bg:[^;]+;/g)).toEqual(['--zterm-video-bg: var(--zterm-stage-bg);']);
@@ -73,8 +81,6 @@ describe('ambient control ownership truth', () => {
     expect(settingsPage).toContain('variant="settings-skin-option"');
     expect(settingsPage).toContain('<AmbientInput');
     expect(settingsPage).toContain('<AmbientSelect');
-    // The drawer filter is edited inside the drawer now, so Settings keeps no
-    // manual multiline text inputs.
     expect(settingsPage).not.toContain('AmbientTextarea');
   });
 
@@ -99,130 +105,111 @@ describe('ambient control ownership truth', () => {
     }
   });
 
-  it('keeps the shared owner free of business and terminal truth imports', () => {
+  it('keeps the shared owner free of business imports and skeuomorphic material tokens', () => {
     const owner = read('src/components/ambient/AmbientButton.tsx');
     expect(owner).not.toMatch(/from ['"](?:\.\.\/)+(?:contexts|server|components\/TerminalView)/);
     expect(owner).not.toMatch(/from ['"].*(?:session|transport|mirror|renderer|buffer)/i);
-    expect(owner).toContain('var(--zterm-skeu-material)');
+    for (const file of AMBIENT_OWNER_FILES) {
+      const source = read(file);
+      expect(source, `${file} must not reference legacy skeu tokens`).not.toContain('--zterm-skeu-');
+      expect(source, `${file} must not emit inline shadows`).not.toMatch(/boxShadow|textShadow|backdropFilter/);
+      expect(source, `${file} must not emit gradients`).not.toMatch(/(?:linear|radial|conic)-gradient\(/);
+    }
   });
 
-  it('keeps ambient production CSS and shared control class wiring in place', () => {
+  it('replaces ambient.css with the flat control stylesheet and keeps class wiring', () => {
     const indexCss = read('src/index.css');
-    expect(indexCss).toContain('@import "./ambient.css";');
+    expect(indexCss).toContain('@import "./zterm-controls.css";');
+    expect(existsSync(join(root, 'src/ambient.css'))).toBe(false);
 
-    const ambientCss = read('src/ambient.css');
-    expect(ambientCss).toContain('data-terminal-shell-skin="black"');
-    expect(ambientCss).toContain('data-terminal-shell-skin="light"');
-    expect(ambientCss).toContain('--amb-key-light-intensity');
-    expect(ambientCss).toContain('--amb-albedo');
-    expect(ambientCss).toContain('--amb-elevation');
-    expect(ambientCss).toContain('.amb-button');
-    expect(ambientCss).toContain(':not([data-amb-flat="true"])');
-    expect(ambientCss).toContain(':not([data-selected="true"])');
-    expect(ambientCss).toContain('[data-amb-pressed="true"]');
-    expect(ambientCss).toContain('[data-selected="true"][data-amb-pressed="true"]');
-    expect(ambientCss).toContain('.amb-chamfer');
-
-    for (const file of [
-      'src/components/ambient/AmbientButton.tsx',
-      'src/components/ambient/AmbientInput.tsx',
-      'src/components/ambient/AmbientSelect.tsx',
-      'src/components/ambient/AmbientTextarea.tsx',
+    const controlsCss = read('src/zterm-controls.css');
+    for (const token of [
+      '--amb-panel-bg',
+      '--amb-panel-surface',
+      '--amb-panel-active',
+      '--amb-panel-text',
+      '--amb-panel-muted',
+      '--amb-panel-border',
+      '--amb-panel-accent',
+      '--amb-panel-accent-border',
+      '--amb-panel-shadow',
     ]) {
+      expect(controlsCss, `zterm-controls.css missing ${token}`).toContain(`${token}:`);
+    }
+    expect(controlsCss).toContain('--amb-panel-bg: var(--zterm-panel-bg);');
+    expect(controlsCss).toContain('--amb-panel-shadow: transparent;');
+    expect(controlsCss).toContain('.amb-button');
+    expect(controlsCss).toContain('.amb-field');
+    expect(controlsCss).toContain('.amb-select');
+    expect(controlsCss).toContain('min-height: 32px');
+    expect(controlsCss).toContain('outline: 2px solid var(--design-focus');
+    expect(controlsCss).not.toMatch(/box-shadow|backdrop-filter|(?:linear|radial|conic)-gradient\(/);
+
+    for (const file of AMBIENT_OWNER_FILES) {
       const owner = read(file);
       expect(owner).toContain("'ambient-control'");
       expect(owner).toContain("'amb-chamfer'");
     }
   });
 
-  it('routes shared control surfaces through the skeuomorphic token contract', () => {
-    const ambientCss = read('src/ambient.css');
-    for (const token of [
-      '--zterm-skeu-material',
-      '--zterm-skeu-material-active',
-      '--zterm-skeu-material-hover',
-      '--zterm-skeu-inset-shadow',
-      '--zterm-skeu-edge-light',
-      '--zterm-skeu-edge-dark',
-      '--zterm-settings-accent',
-      '--zterm-settings-accent-border',
-    ]) {
-      expect(ambientCss).toContain(token);
-    }
-
-    for (const file of [
-      'src/components/ambient/AmbientButton.tsx',
-      'src/components/ambient/AmbientInput.tsx',
-      'src/components/ambient/AmbientSelect.tsx',
-      'src/components/ambient/AmbientTextarea.tsx',
-    ]) {
+  it('routes shared control surfaces through flat settings tokens', () => {
+    for (const file of AMBIENT_OWNER_FILES) {
       const owner = read(file);
-      expect(owner).toMatch(/var\(--zterm-skeu-(?:material|well)/);
-      expect(owner).toContain('var(--zterm-skeu-text');
-      expect(owner).toContain('var(--zterm-skeu-edge-dark');
+      expect(owner).toMatch(/var\(--zterm-settings-(?:surface|field)/);
+      expect(owner).toContain('var(--zterm-settings-border)');
+      expect(owner).toContain('var(--zterm-settings-text)');
     }
+    const button = read('src/components/ambient/AmbientButton.tsx');
+    expect(button).toContain('var(--zterm-settings-accent)');
+    expect(button).toContain('var(--zterm-settings-accent-text)');
+    expect(button).toContain('var(--zterm-settings-accent-soft)');
+    expect(button).toContain("borderRadius: '8px'");
+
+    const controlsCss = read('src/zterm-controls.css');
+    expect(controlsCss).not.toContain('--zterm-skeu-');
+    expect(controlsCss).not.toContain('data-terminal-shell-skin="black"');
   });
 
-  it('lets the shared material owner override caller material instead of stale local colors', () => {
-    const owner = read('src/components/ambient/AmbientButton.tsx');
-    expect(owner).toContain('var(--zterm-skeu-material)');
-    expect(owner).toContain('var(--zterm-skeu-edge-light)');
-    expect(owner).toContain('var(--zterm-skeu-shadow-soft)');
-    expect(owner).not.toContain("backgroundColor: 'var(--amb-control-bg)'");
-    expect(owner).not.toContain("boxShadow: 'var(--amb-control-shadow)'");
-  });
-
-  it('separates the flat quickbar from header and drawer materials', () => {
+  it('removes the raised control depth option and persisted setting', () => {
     const indexCss = read('src/index.css');
-    for (const selector of [
-      '.zterm-neo-header',
-      '.zterm-neo-drawer',
-      '.zterm-neo-quickbar[data-quickbar-surface="expanded"]',
-      '.zterm-neo-header button',
-      '.zterm-neo-drawer button',
-      '.zterm-neo-quickbar [data-quickbar-shell-row="true"] button',
-    ]) {
-      expect(indexCss).toContain(selector);
-    }
-    for (const rule of indexCss.matchAll(/([^{}]*\.zterm-neo-quickbar[^{}]*)\{([^{}]+)\}/g)) {
-      expect(rule[2]).not.toMatch(/shadow|gradient|skeu-|translateY/);
-    }
-    expect(indexCss).toContain('var(--zterm-skeu-material) !important');
-    expect(indexCss).toContain('var(--zterm-skeu-inset-shadow) !important');
+    expect(indexCss).not.toContain('data-control-depth');
+    expect(read('src/pages/useAppThemeCssVars.ts')).not.toContain('controlDepth');
+    expect(read('src/pages/SettingsPage.tsx')).not.toContain('raisedControls');
+    expect(read('../packages/shared/src/connection/bridge-settings.ts')).not.toContain('raisedControls');
   });
 
-  it('defines complete ambient tokens for both light and black skins', () => {
-    const ambientCss = read('src/ambient.css');
-    const skinBlock = (skin: 'light' | 'black') => {
-      const selector = `[data-terminal-shell-skin="${skin}"] {`;
-      let start = ambientCss.indexOf(selector);
-      while (start >= 0) {
-        const end = ambientCss.indexOf('}', start);
-        const block = ambientCss.slice(start, end);
-        if (block.includes('--amb-light-x:')) {
-          return block;
-        }
-        start = ambientCss.indexOf(selector, start + selector.length);
-      }
-      expect(start, `missing ${skin} ambient token block`).toBeGreaterThanOrEqual(0);
-      const end = ambientCss.indexOf('}', start);
-      expect(end, `unterminated ${skin} skin token block`).toBeGreaterThan(start);
-      return ambientCss.slice(start, end);
-    };
+  it('keeps quickbar and the floating panel on ambient tokens without local color literals', () => {
+    const quickBar = read('src/components/terminal/TerminalQuickBar.tsx');
+    expect(quickBar).toContain('className="zterm-neo-quickbar"');
+    expect(read('src/components/terminal/FloatingQuickMenuOverlay.tsx')).toContain(
+      'className="ambient ambient-control amb-surface zterm-quick-input-panel"',
+    );
+    expect(quickBar).toContain('var(--zterm-panel-bg)');
+    expect(quickBar).not.toContain('mobileTheme');
+    expect(quickBar).not.toMatch(/\brgba\s*\(/);
+  });
 
-    for (const skin of ['light', 'black'] as const) {
-      const block = skinBlock(skin);
-      for (const token of [
-        '--amb-light-x',
-        '--amb-key-light-intensity',
-        '--amb-fill-light-intensity',
-        '--amb-light-hue',
-        '--amb-albedo',
-        '--amb-mat-roughness',
-      ]) {
-        expect(block, `${skin} skin missing ${token}`).toContain(`${token}:`);
-      }
-    }
+  it('derives settings themes and shell palettes from the DESIGN.md baseline tokens', () => {
+    expect(SHELL_PALETTE.light.panelBg).toBe(DESIGN_TOKENS.light.background);
+    expect(SHELL_PALETTE.light.panelSurface).toBe(DESIGN_TOKENS.light.surface);
+    expect(SHELL_PALETTE.light.panelActive).toBe(DESIGN_TOKENS.light.selection);
+    expect(SHELL_PALETTE.black.panelBg).toBe(DESIGN_TOKENS.dark.background);
+    expect(SHELL_PALETTE.black.panelSurface).toBe(DESIGN_TOKENS.dark.surface);
+    expect(SHELL_PALETTE.black.panelActive).toBe(DESIGN_TOKENS.dark.selection);
+
+    const mobileUi = read('src/lib/mobile-ui.ts');
+    expect(mobileUi).toContain('DESIGN_TOKENS[skin]');
+    expect(mobileUi).toContain("shadow: 'none'");
+    expect(mobileUi).not.toContain("'#16191f'");
+    expect(mobileUi).not.toContain("'#20252d'");
+
+    const indexCss = read('src/index.css');
+    expect(indexCss).toContain('--zterm-panel-accent: #1a1c1e;');
+    expect(indexCss).toContain('--zterm-panel-accent: #eceef0;');
+    expect(indexCss).not.toContain('--zterm-panel-accent: #128354;');
+    expect(indexCss).not.toContain('linear-gradient(');
+    expect(indexCss).not.toContain('box-shadow');
+    expect(indexCss).not.toContain('backdrop-filter');
   });
 
   it('shows focus rings only after keyboard tab navigation', () => {
@@ -284,92 +271,14 @@ describe('ambient control ownership truth', () => {
         previous * 1.15,
       );
     }
-    expect(relativeLuminance(ramp[0].value), 'black shell must be deeper than the previous graphite tier').toBeLessThan(
+    expect(relativeLuminance(ramp[0].value), 'black shell must be deeper than the old graphite tier').toBeLessThan(
       relativeLuminance('#16191f'),
     );
-    expect(blackBlock).toContain('--zterm-neo-raised-bg: linear-gradient(');
-    expect(blackBlock).toContain('--zterm-neo-header-bg: linear-gradient(');
-    expect(read('src/lib/mobile-ui.ts')).toContain("background: '#16191f'");
-    expect(read('src/lib/mobile-ui.ts')).toContain("surface: '#20252d'");
+    expect(blackBlock).toContain('--zterm-neo-raised-bg: var(--zterm-panel-surface);');
+    expect(blackBlock).toContain('--zterm-neo-header-bg: var(--zterm-panel-surface);');
   });
 
-  it('keeps quickbar and the floating panel on ambient tokens without local color literals', () => {
-    const quickBar = read('src/components/terminal/TerminalQuickBar.tsx');
-    expect(quickBar).toContain('className="zterm-neo-quickbar"');
-    expect(read('src/components/terminal/FloatingQuickMenuOverlay.tsx')).toContain(
-      'className="ambient ambient-control amb-surface zterm-quick-input-panel"',
-    );
-    expect(quickBar).toContain('var(--zterm-panel-bg)');
-    expect(quickBar).not.toContain('mobileTheme');
-    expect(quickBar).not.toMatch(/\brgba\s*\(/);
-  });
-
-  it('owns the black ambient material and panel tiers in ambient.css', () => {
-    const ambientCss = read('src/ambient.css');
-    const indexCss = read('src/index.css');
-    const blackStart = ambientCss.indexOf('[data-terminal-shell-skin="black"] {');
-    expect(blackStart).toBeGreaterThanOrEqual(0);
-    const blackEnd = ambientCss.indexOf('}', blackStart);
-    const blackBlock = ambientCss.slice(blackStart, blackEnd);
-
-    for (const token of [
-      '--amb-panel-bg',
-      '--amb-panel-surface',
-      '--amb-panel-active',
-      '--amb-panel-text',
-      '--amb-panel-muted',
-      '--amb-panel-border',
-      '--amb-panel-accent',
-      '--amb-panel-accent-soft',
-      '--amb-panel-accent-border',
-      '--amb-panel-danger',
-      '--amb-panel-danger-soft',
-      '--amb-panel-shadow',
-    ]) {
-      expect(blackBlock, `black ambient block missing ${token}`).toContain(`${token}:`);
-    }
-    expect(blackBlock).toContain('--amb-albedo:color(srgb-linear .085 .10 .125)');
-    expect(indexCss).not.toContain('--amb-albedo:');
-  });
-
-  it('keeps ambient panel accents sourced from the global theme accent owner', () => {
-    const ambientCss = read('src/ambient.css');
-    for (const token of [
-      '--amb-panel-accent',
-      '--amb-panel-accent-soft',
-      '--amb-panel-accent-border',
-    ]) {
-      expect(ambientCss).toContain(`${token}:var(--zterm-panel-accent`);
-    }
-    expect(ambientCss).not.toContain('--amb-panel-accent:#38d47d');
-    expect(ambientCss).not.toContain('--amb-panel-accent:#128354');
-  });
-
-  it('keeps light and black shell accents on the neutral material ramp', () => {
-    const indexCss = read('src/index.css');
-    expect(indexCss).toContain('--zterm-panel-accent: #111315;');
-    expect(indexCss).toContain('--zterm-panel-accent: #f2f5fa;');
-    expect(indexCss).not.toContain('--zterm-panel-accent: #128354;');
-    expect(indexCss).not.toContain('--zterm-neo-accent: #128354;');
-    expect(indexCss).not.toContain('--zterm-dialog-info: #128354;');
-  });
-
-  it('keeps light and black primary controls on their own material ramps', () => {
-    const indexCss = read('src/index.css');
-    const lightStart = indexCss.indexOf('.zterm-terminal-shell,\n[data-terminal-shell-skin] {');
-    const blackStart = indexCss.indexOf('[data-terminal-shell-skin="black"] {');
-    expect(lightStart).toBeGreaterThanOrEqual(0);
-    expect(blackStart).toBeGreaterThan(lightStart);
-
-    const lightBlock = indexCss.slice(lightStart, blackStart);
-    const blackBlock = indexCss.slice(blackStart, indexCss.indexOf('\n}', blackStart));
-    expect(lightBlock).toContain('--zterm-skeu-material: #eef0f2;');
-    expect(lightBlock).toContain('--zterm-skeu-text: #111315;');
-    expect(blackBlock).toContain('--zterm-skeu-material: #20252d;');
-    expect(blackBlock).toContain('--zterm-skeu-text: #f2f5fa;');
-  });
-
-  it('does not use theme accents as solid primary-control fills', () => {
+  it('does not use theme accents as solid primary-control fills in page-local styles', () => {
     const files = [
       'src/App.tsx',
       'src/components/settings/AppUpdateSection.tsx',
@@ -390,13 +299,12 @@ describe('ambient control ownership truth', () => {
       /background(?:Color)?:\s*['"]var\(--zterm-(?:settings|panel)-accent\)['"]/,
       /background(?:Color)?:\s*['"]var\(--zterm-(?:settings|panel)-accent-soft\)['"]/,
       /background(?:Color)?:\s*mobileTheme\.colors\.accentSoft/,
-      /background(?:Color)?:\s*['"]var\(--zterm-skeu-material-active\)['"][\s\S]{0,120}?color:\s*['"]var\(--zterm-(?:settings|panel)-accent-text\)['"]/,
       /actionButtonStyle\(\s*SHEET_ACCENT\s*,/,
     ];
     for (const file of files) {
       const source = read(file);
       for (const pattern of forbidden) {
-        expect(source, `${file} must not invert theme materials for primary controls`).not.toMatch(pattern);
+        expect(source, `${file} must not paint page-local accent fills`).not.toMatch(pattern);
       }
     }
   });

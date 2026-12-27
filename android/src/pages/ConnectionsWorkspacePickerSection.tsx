@@ -90,7 +90,7 @@ const homeAction = {
 const homeTitle = {
   display: 'block',
   fontSize: '15px',
-  fontWeight: 900,
+  fontWeight: 600,
   whiteSpace: 'normal',
   overflowWrap: 'anywhere',
 } as const;
@@ -480,7 +480,7 @@ export function ConnectionsWorkspacePickerSection({
                       }}
                     >
                       <span>{label}</span>
-                      {order > 0 ? <span style={{ fontSize: 12, fontWeight: 700 }}>{`✓ ${order}`}</span> : null}
+                      {order > 0 ? <span style={{ fontSize: 12, fontWeight: 600 }}>{`✓ ${order}`}</span> : null}
                     </AmbientButton>
                     {canCloseTui ? (
                       <AmbientButton
@@ -533,7 +533,7 @@ export function ConnectionsWorkspacePickerSection({
                         }}
                       >
                         <span>{name}</span>
-                        {order > 0 ? <span style={{ fontSize: 12, fontWeight: 700 }}>{`✓ ${order}`}</span> : null}
+                        {order > 0 ? <span style={{ fontSize: 12, fontWeight: 600 }}>{`✓ ${order}`}</span> : null}
                       </AmbientButton>
                       {canCloseTui ? (
                         <AmbientButton
@@ -581,13 +581,13 @@ export function ConnectionsWorkspacePickerSection({
                     }}
                   >
                     <span>新建终端会话</span>
-                    {order > 0 ? <span style={{ fontSize: 12, fontWeight: 700 }}>{`✓ ${order}`}</span> : null}
+                    {order > 0 ? <span style={{ fontSize: 12, fontWeight: 600 }}>{`✓ ${order}`}</span> : null}
                   </AmbientButton>
                 );
               })()}
               {(workspacePickerTuiWindowsLoading || (workspacePickerTuiWindowTargets && workspacePickerTuiWindowTargets.length > 0)) && (
                 <div data-testid="workspace-picker-tui-window-list" style={{ display: 'grid', gap: 8, marginTop: 4 }}>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: mobileTheme.colors.lightMuted }}>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: mobileTheme.colors.lightMuted }}>
                     终端窗口（iTerm2 等）
                   </div>
                   {workspacePickerTuiWindowsLoading && !workspacePickerTuiWindowTargets?.length ? (
@@ -757,7 +757,7 @@ export function ConnectionsWorkspacePickerSection({
                               >
                                 <span>＋ {shortcut.label}</span>
                                 {shortcut.shortcutKey ? (
-                                  <span style={{ fontSize: 10, opacity: 0.75 }}>{shortcut.shortcutKey}</span>
+                                  <span style={{ fontSize: 11, opacity: 0.75 }}>{shortcut.shortcutKey}</span>
                                 ) : null}
                               </AmbientButton>
                               {!shortcut.builtIn ? (
@@ -916,7 +916,7 @@ export function ConnectionsWorkspacePickerSection({
                                     padding: '1px 6px',
                                     borderRadius: 999,
                                     fontSize: 11,
-                                    fontWeight: 700,
+                                    fontWeight: 600,
                                     background: 'var(--zterm-settings-accent, #3b82f6)',
                                     color: 'var(--zterm-settings-accent-text, #fff)',
                                   }}
@@ -1014,7 +1014,7 @@ export function ConnectionsWorkspacePickerSection({
                       gap: 8,
                       padding: 12,
                       border: '1px solid var(--zterm-panel-border)',
-                      borderRadius: 12,
+                      borderRadius: 8,
                     }}
                   >
                     <div style={{ gridColumn: '1 / -1' }}>触控扩展屏尺寸（宽 × 高）</div>

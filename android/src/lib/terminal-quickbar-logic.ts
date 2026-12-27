@@ -181,7 +181,7 @@ export function editorInputStyle() {
     width: '100%',
     minHeight: '44px',
     padding: '10px 12px',
-    borderRadius: '14px',
+    borderRadius: '8px',
     border: '1px solid var(--zterm-settings-border)',
     backgroundColor: 'var(--zterm-settings-field)',
     color: 'var(--zterm-settings-text)',
@@ -393,7 +393,7 @@ export function overlayIconButton(disabled: boolean) {
     backgroundColor: 'var(--zterm-settings-field)',
     color: disabled ? 'var(--zterm-settings-muted)' : 'var(--zterm-settings-text)',
     cursor: disabled ? 'not-allowed' : 'pointer',
-    fontWeight: 700,
+    fontWeight: 600,
     flexShrink: 0,
   } as const;
 }
@@ -416,7 +416,7 @@ export function overlayTextButton(backgroundColor: string, color: string) {
     backgroundColor,
     color,
     cursor: 'pointer',
-    fontWeight: 700,
+    fontWeight: 600,
     flexShrink: 0,
   } as const;
 }
@@ -439,7 +439,7 @@ export function floatingPillButton(backgroundColor: string, color: string) {
     backgroundColor,
     color,
     cursor: 'pointer',
-    fontWeight: 700,
+    fontWeight: 600,
     flexShrink: 0,
   } as const;
 }
@@ -447,7 +447,7 @@ export function floatingPillButton(backgroundColor: string, color: string) {
 export function shortcutTokenGridButton(_isModifier: boolean, active: boolean) {
   return {
     minHeight: '62px',
-    borderRadius: '14px',
+    borderRadius: '8px',
     border: active
       ? '1px solid color-mix(in srgb, var(--zterm-settings-accent) 45%, transparent)'
       : '1px solid var(--zterm-settings-border)',
@@ -456,11 +456,10 @@ export function shortcutTokenGridButton(_isModifier: boolean, active: boolean) {
       : 'var(--zterm-settings-field)',
     color: active ? 'var(--zterm-settings-accent)' : 'var(--zterm-settings-text)',
     cursor: 'pointer',
-    fontWeight: 700,
+    fontWeight: 600,
     fontSize: '12px',
     padding: '6px 4px',
     textAlign: 'center',
-    boxShadow: active ? '0 4px 10px color-mix(in srgb, var(--zterm-settings-accent) 16%, transparent)' : 'none',
     overflow: 'hidden',
   } as const;
 }

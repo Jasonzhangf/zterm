@@ -215,7 +215,7 @@ try {
         }}
       >
         <div style={{ minWidth: 0, flex: '1 1 160px' }}>
-          <div style={{ fontSize: '15px', fontWeight: 900 }}>默认存储设备与共享目录</div>
+          <div style={{ fontSize: '15px', fontWeight: 600 }}>默认存储设备与共享目录</div>
           <div
             data-testid="settings-file-hub-summary"
             style={{ marginTop: '5px', fontSize: '12px', color: 'var(--zterm-settings-muted)', lineHeight: 1.45 }}
@@ -223,7 +223,7 @@ try {
             {fileHubSummary}
           </div>
         </div>
-        <span style={{ flex: '0 0 auto', fontSize: '12px', fontWeight: 800, color: 'var(--zterm-settings-accent)' }}>
+        <span style={{ flex: '0 0 auto', fontSize: '12px', fontWeight: 600, color: 'var(--zterm-settings-accent)' }}>
           {expanded ? '收起' : '展开'}
         </span>
       </AmbientButton>
@@ -255,7 +255,7 @@ try {
           data-testid="settings-file-hub-empty"
           style={{
             padding: '10px 12px',
-            borderRadius: '12px',
+            borderRadius: '8px',
             border: '1px solid var(--zterm-settings-border, #d5dde6)',
             fontSize: '13px',
             color: mutedColor,
@@ -268,7 +268,7 @@ try {
           data-testid="settings-file-hub-single-default"
           style={{
             padding: '10px 12px',
-            borderRadius: '12px',
+            borderRadius: '8px',
             border: '1px solid var(--zterm-settings-border, #d5dde6)',
             fontSize: '13px',
             display: 'flex',
@@ -353,14 +353,14 @@ try {
           style={{
             marginTop: '6px',
             padding: '10px',
-            borderRadius: '12px',
+            borderRadius: '8px',
             border: '1px solid var(--zterm-settings-border, #d5dde6)',
             display: 'flex',
             flexDirection: 'column',
             gap: '8px',
           }}
         >
-          <div style={{ fontSize: '13px', fontWeight: 700 }}>标注其他设备为存储节点</div>
+          <div style={{ fontSize: '13px', fontWeight: 600 }}>标注其他设备为存储节点</div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
             <AmbientSelect
               value={registerHostId || registerableHosts[0]?.id || ''}

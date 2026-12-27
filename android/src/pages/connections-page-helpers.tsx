@@ -325,7 +325,7 @@ export const sectionHeaderStyle: CSSProperties = {
 export const sectionTitleStyle: CSSProperties = {
   margin: 0,
   fontSize: '14px',
-  fontWeight: 900,
+  fontWeight: 600,
   lineHeight: 1.1,
   letterSpacing: 0,
 };
@@ -511,7 +511,7 @@ export function ServerGlyph({ label, active = false }: { label: string; active?:
       style={{
         width: '42px',
         height: '42px',
-        borderRadius: '14px',
+        borderRadius: '8px',
         backgroundColor: active ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-settings-field)',
         color: active ? 'var(--zterm-settings-accent)' : 'var(--zterm-settings-text)',
         display: 'grid',
@@ -519,7 +519,6 @@ export function ServerGlyph({ label, active = false }: { label: string; active?:
         fontSize: active ? '17px' : '15px',
         fontWeight: 950,
         flex: '0 0 auto',
-        boxShadow: active ? 'var(--zterm-settings-shadow)' : 'none',
       }}
     >
       {active ? '>_' : getServerMark(label)}
