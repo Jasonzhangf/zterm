@@ -29,12 +29,12 @@ it('forwards the shared theme on mount, changes and remount without retaining a 
   Object.assign(window, { ZTermHarmonySystemBars: { applyTheme } });
   window.eval(script!);
   const view = render(<ThemeConsumer skin="black" />);
-  expect(applyTheme).toHaveBeenLastCalledWith(false, '#16191f', '#f2f5fa');
+  expect(applyTheme).toHaveBeenLastCalledWith(false, '#0d0f11', '#eceef0');
   view.rerender(<ThemeConsumer skin="light" />);
-  expect(applyTheme).toHaveBeenLastCalledWith(true, '#f0f2f4', '#111315');
+  expect(applyTheme).toHaveBeenLastCalledWith(true, '#f5f5f2', '#1a1c1e');
   view.unmount();
   render(<ThemeConsumer skin="blue" />);
-  expect(applyTheme).toHaveBeenLastCalledWith(false, '#16191f', '#f2f5fa');
+  expect(applyTheme).toHaveBeenLastCalledWith(false, '#0d0f11', '#eceef0');
   expect(applyTheme).toHaveBeenCalledTimes(3);
 });
 
