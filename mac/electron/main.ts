@@ -6,16 +6,18 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renam
 import { homedir, hostname, networkInterfaces } from 'node:os';
 import {
   computeClipboardContentHash,
+  normalizeQuickPhraseItems,
   removeQuickPhrase,
   upsertClipboardHistoryEntry,
   upsertQuickPhrase,
+  visibleQuickPhrases,
   type ClipboardHistoryItem,
   type QuickPhraseItem,
 } from '@zterm/shared/operators/clipboard-hub-chips';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { computeDefaultNonMaximizedBounds } from './floating-window-geometry.js';
-import { LocalTmuxManager } from './local-tmux.js';
+import { LocalTmuxManager, sendInputToSession } from './local-tmux.js';
 import {
   registerDesktopGatewayCommandTable,
   registerIpcEndpointTable,
@@ -827,6 +829,36 @@ const MAC_DESKTOP_GATEWAY_COMMAND_TABLE: readonly DesktopGatewayCommandRow[] = [
     },
   },
   {
+    command: 'desktop.injectVoiceInput',
+    schema: { sessionName: 'nonEmptyString', text: 'rawString' },
+    invalidParamsMessage: 'sessionName, text required',
+    handler: async (params: {
+      sessionName: string;
+      text: string;
+      phase?: 'draft' | 'final';
+      final?: boolean;
+      sessionId?: string;
+      targetPaneId?: string;
+    }) => {
+      const injectedAtMs = Date.now();
+      const isFinal = params.phase === 'final' || params.final === true;
+      const sessionName = params.targetPaneId ? `${params.sessionName}:${params.targetPaneId}` : params.sessionName;
+      // `\x15` (C-u) clears the previous draft/final on the input line so
+      // streaming updates replace each other instead of appending; no Enter is
+      // sent, the user reviews/edits and submits manually.
+      await sendInputToSession(sessionName, `\x15${params.text}`);
+      return {
+        ok: true,
+        sessionName: params.sessionName,
+        phase: isFinal ? 'final' : 'draft',
+        final: isFinal,
+        ...(params.sessionId ? { sessionId: params.sessionId } : {}),
+        textLength: params.text.length,
+        injectedAtMs,
+      };
+    },
+  },
+  {
     command: 'desktop.listDir',
     schema: { dirPath: 'nonEmptyString' },
     invalidParamsMessage: 'dirPath required',
@@ -1606,7 +1638,7 @@ try {
         ok: true,
         localItems,
         sharedItems: mergedShared,
-        quickPhrases: readJsonArrayFile<QuickPhraseItem>(quickPhrasesPath()),
+        quickPhrases: visibleQuickPhrases(normalizeQuickPhraseItems(readJsonArrayFile<QuickPhraseItem>(quickPhrasesPath()))),
         syncedToStorage: Boolean(storagePaths),
       };
     },
@@ -1669,22 +1701,22 @@ try {
   },
   {
     channel: 'zterm:clipboard-hub:save-phrase',
-    handler: (_event, payload: { phraseId?: string; title: string; content: string }) => {
+    handler: (_event, payload: { phraseId?: string; title: string; content: string; shortcutCode?: string }) => {
       const targetPath = quickPhrasesPath();
-      const existing = readJsonArrayFile<QuickPhraseItem>(targetPath);
+      const existing = normalizeQuickPhraseItems(readJsonArrayFile<QuickPhraseItem>(targetPath));
       const next = upsertQuickPhrase(existing, payload);
       writeJsonArrayFile(targetPath, next);
-      return { ok: true, quickPhrases: next };
+      return { ok: true, quickPhrases: visibleQuickPhrases(next), records: next };
     },
   },
   {
     channel: 'zterm:clipboard-hub:delete-phrase',
     handler: (_event, payload: { phraseId: string }) => {
       const targetPath = quickPhrasesPath();
-      const existing = readJsonArrayFile<QuickPhraseItem>(targetPath);
+      const existing = normalizeQuickPhraseItems(readJsonArrayFile<QuickPhraseItem>(targetPath));
       const next = removeQuickPhrase(existing, payload.phraseId);
       writeJsonArrayFile(targetPath, next);
-      return { ok: true, quickPhrases: next };
+      return { ok: true, quickPhrases: visibleQuickPhrases(next), records: next };
     },
   },
   {

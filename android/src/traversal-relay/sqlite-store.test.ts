@@ -96,6 +96,7 @@ describe('RelaySqliteStore', () => {
         'synced_layouts',
         'file_hub_configs',
         'network_policies',
+        'quick_phrases',
         'audit_logs',
       ]) {
         expect(tables).toContain(required);
@@ -460,6 +461,56 @@ describe('RelaySqliteStore', () => {
       expect(store2.summary().devices).toBe(0);
     } finally {
       store2.close();
+    }
+  });
+
+  it('merges quick phrases per phraseId with LWW, tombstones and account isolation', () => {
+    const store = new RelaySqliteStore(':memory:');
+    try {
+      expect(store.listQuickPhrases('u-1')).toEqual([]);
+      const anchor = Date.now();
+      const first = store.mergeQuickPhrases('u-1', [
+        {
+          phraseId: 'phrase-a',
+          title: 'Git 状态',
+          content: 'git status -sb',
+          shortcutCode: 'gs',
+          createdAt: new Date(anchor).toISOString(),
+          updatedAt: new Date(anchor + 1000).toISOString(),
+          updatedAtMs: anchor + 1000,
+        },
+      ]);
+      expect(first).toHaveLength(1);
+      expect(first[0]).toMatchObject({ phraseId: 'phrase-a', shortcutCode: 'gs', updatedAtMs: anchor + 1000 });
+
+      const stale = store.mergeQuickPhrases('u-1', [
+        {
+          phraseId: 'phrase-a',
+          title: '旧标题',
+          content: 'old',
+          createdAt: new Date(anchor).toISOString(),
+          updatedAt: new Date(anchor + 500).toISOString(),
+          updatedAtMs: anchor + 500,
+        },
+      ]);
+      expect(stale[0]).toMatchObject({ title: 'Git 状态', content: 'git status -sb' });
+
+      const tombstoned = store.mergeQuickPhrases('u-1', [
+        {
+          phraseId: 'phrase-a',
+          title: 'Git 状态',
+          content: 'git status -sb',
+          createdAt: new Date(anchor).toISOString(),
+          updatedAt: new Date(anchor + 5000).toISOString(),
+          updatedAtMs: anchor + 5000,
+          deleted: true,
+        },
+      ]);
+      expect(tombstoned[0]?.deleted).toBe(true);
+      expect(store.listQuickPhrases('u-2')).toEqual([]);
+      expect(store.summary().quickPhrases).toBe(1);
+    } finally {
+      store.close();
     }
   });
 });

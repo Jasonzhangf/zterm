@@ -3,9 +3,14 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
   FILE_HUB_CONFIG_SCHEMA_VERSION,
+  QUICK_PHRASE_TOMBSTONE_RETENTION_MS,
   createDefaultAccountFileHubConfig,
+  mergeQuickPhrases,
+  normalizeQuickPhraseItems,
   parseAccountFileHubConfig,
+  pruneQuickPhraseTombstones,
   type AccountFileHubConfig,
+  type QuickPhraseItem,
 } from '@zterm/shared';
 import {
   CLI_SLOT_CONFIG_SCHEMA_VERSION,
@@ -471,6 +476,14 @@ CREATE TABLE IF NOT EXISTS network_policies (
   user_id TEXT PRIMARY KEY,
   payload_json TEXT NOT NULL,
   updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS quick_phrases (
+  user_id TEXT NOT NULL,
+  phrase_id TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, phrase_id)
 );
 
 CREATE TABLE IF NOT EXISTS audit_logs (
@@ -1987,6 +2000,49 @@ export class RelaySqliteStore {
     });
   }
 
+  // --- Sidecar 5: quick_phrases ---
+
+  public listQuickPhrases(userId: string): QuickPhraseItem[] {
+    const rows = this.db
+      .prepare('SELECT payload_json FROM quick_phrases WHERE user_id = ?')
+      .all(userId) as unknown as Array<{ payload_json: string }>;
+    return rows
+      .map((row) => normalizeQuickPhraseItems([safeParseJson<unknown>(row.payload_json, null)]))
+      .reduce<QuickPhraseItem[]>((merged, items) => mergeQuickPhrases(merged, items), []);
+  }
+
+  public mergeQuickPhrases(userId: string, rawIncoming: unknown): QuickPhraseItem[] {
+    const incoming = normalizeQuickPhraseItems(rawIncoming);
+    return this.withTransaction(() => {
+      const current = this.listQuickPhrases(userId);
+      const merged = pruneQuickPhraseTombstones(
+        mergeQuickPhrases(current, incoming),
+        Date.now(),
+        QUICK_PHRASE_TOMBSTONE_RETENTION_MS,
+      );
+      const mergedIds = new Set(merged.map((phrase) => phrase.phraseId));
+      current
+        .filter((phrase) => !mergedIds.has(phrase.phraseId))
+        .forEach((phrase) => {
+          this.db
+            .prepare('DELETE FROM quick_phrases WHERE user_id = ? AND phrase_id = ?')
+            .run(userId, phrase.phraseId);
+        });
+      const statement = this.db.prepare(
+        'INSERT INTO quick_phrases (user_id, phrase_id, payload_json, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, phrase_id) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at',
+      );
+      merged.forEach((phrase) => {
+        statement.run(
+          userId,
+          phrase.phraseId,
+          JSON.stringify(phrase),
+          new Date(phrase.updatedAtMs > 0 ? phrase.updatedAtMs : Date.now()).toISOString(),
+        );
+      });
+      return merged;
+    });
+  }
+
   public summary() {
     const count = (table: string): number => {
       const row = this.db.prepare(`SELECT COUNT(*) AS cnt FROM ${table}`).get() as { cnt: number };
@@ -2002,6 +2058,7 @@ export class RelaySqliteStore {
       syncedLayouts: count('synced_layouts'),
       fileHubConfigs: count('file_hub_configs'),
       networkPolicies: count('network_policies'),
+      quickPhrases: count('quick_phrases'),
     };
   }
 }

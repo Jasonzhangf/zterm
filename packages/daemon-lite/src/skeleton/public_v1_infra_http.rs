@@ -5,6 +5,7 @@ use crate::operators::android_shell_file_scope_policy::{
     check_android_file_read_allowed, resolve_android_hub_root,
 };
 use crate::operators::public_v1::{now_iso, now_ms, PublicV1Runtime};
+use crate::operators::quick_phrases::{self, QuickPhraseRecord};
 use crate::skeleton::public_v1_http::unauthorized;
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -126,6 +127,7 @@ async fn handle_capabilities(
             "fileHub": ["/v1/hub/items", "/v1/hub/items/:item_id"],
             "clipboard": ["/v1/clipboard", "/v1/clipboard/share"],
             "phrases": ["/v1/phrases", "/v1/phrases/:phrase_id"],
+            "quickPhrases": ["/v1/quick-phrases"],
             "deliveries": ["/api/v1/deliveries", "/api/v1/deliveries/:id"]
         }
     }))
@@ -558,22 +560,13 @@ struct ShareClipboardBody {
     source_device: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct QuickPhrase {
-    phrase_id: String,
-    title: String,
-    content: String,
-    created_at: String,
-    updated_at: String,
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SavePhraseBody {
     phrase_id: Option<String>,
     title: String,
     content: String,
+    shortcut_code: Option<String>,
 }
 
 async fn handle_clipboard_list(
@@ -650,7 +643,7 @@ async fn handle_phrases_list(
     if !rt.is_local_authorized(&headers, None) {
         return unauthorized();
     }
-    let phrases = read_json_vec::<QuickPhrase>(&rt.zterm_dir.join("quick-phrases.json"));
+    let phrases = quick_phrases::visible_quick_phrases(&quick_phrases::load_quick_phrases(&rt));
     Json(json!({ "ok": true, "phrases": phrases })).into_response()
 }
 
@@ -665,8 +658,8 @@ async fn handle_phrases_save(
     if body.content.trim().is_empty() {
         return bad_request("invalid_phrase", "content is required");
     }
-    let path = rt.zterm_dir.join("quick-phrases.json");
-    let mut phrases = read_json_vec::<QuickPhrase>(&path);
+    let path = quick_phrases::quick_phrases_path(&rt);
+    let mut phrases = quick_phrases::load_quick_phrases_from_path(&path);
     let now = now_iso();
     let phrase_id = body
         .phrase_id
@@ -675,13 +668,18 @@ async fn handle_phrases_save(
         .filter(|s| !s.is_empty())
         .map(str::to_string)
         .unwrap_or_else(|| format!("phrase-{}", &uuid::Uuid::new_v4().to_string()[..12]));
-    let created_at = phrases
-        .iter()
-        .find(|p| p.phrase_id == phrase_id)
+    let existing = phrases.iter().find(|p| p.phrase_id == phrase_id);
+    let created_at = existing
         .map(|p| p.created_at.clone())
         .unwrap_or_else(|| now.clone());
+    let previous_ms = existing.map(|p| p.updated_at_ms).unwrap_or(0);
+    let updated_at_ms = std::cmp::max(now_ms(), previous_ms + 1);
+    let shortcut_code = body
+        .shortcut_code
+        .map(|code| code.trim().to_string())
+        .filter(|code| !code.is_empty());
     phrases.retain(|p| p.phrase_id != phrase_id);
-    let saved = QuickPhrase {
+    let saved = QuickPhraseRecord {
         phrase_id,
         title: if body.title.trim().is_empty() {
             "未命名短语".to_string()
@@ -689,14 +687,18 @@ async fn handle_phrases_save(
             body.title.trim().to_string()
         },
         content: body.content,
+        shortcut_code,
         created_at,
         updated_at: now,
+        updated_at_ms,
+        deleted: None,
     };
     phrases.insert(0, saved.clone());
     if let Err(err) = atomic_write_json(&path, &phrases) {
         return internal_error("phrases_write_failed", err.to_string());
     }
-    Json(json!({ "ok": true, "phrase": saved, "phrases": phrases })).into_response()
+    let visible = quick_phrases::visible_quick_phrases(&phrases);
+    Json(json!({ "ok": true, "phrase": saved, "phrases": visible })).into_response()
 }
 
 async fn handle_phrases_delete(
@@ -707,13 +709,27 @@ async fn handle_phrases_delete(
     if !rt.is_local_authorized(&headers, None) {
         return unauthorized();
     }
-    let path = rt.zterm_dir.join("quick-phrases.json");
-    let mut phrases = read_json_vec::<QuickPhrase>(&path);
-    phrases.retain(|p| p.phrase_id != phrase_id);
-    if let Err(err) = atomic_write_json(&path, &phrases) {
+    let path = quick_phrases::quick_phrases_path(&rt);
+    let phrases = quick_phrases::load_quick_phrases_from_path(&path);
+    let now = now_iso();
+    let now_u64 = now_ms();
+    let tombstoned: Vec<QuickPhraseRecord> = phrases
+        .into_iter()
+        .map(|mut phrase| {
+            let hit = phrase.phrase_id == phrase_id;
+            phrase.deleted = hit.then_some(true).or(phrase.deleted);
+            phrase.updated_at = hit.then(|| now.clone()).unwrap_or(phrase.updated_at);
+            phrase.updated_at_ms = hit
+                .then(|| std::cmp::max(now_u64, phrase.updated_at_ms + 1))
+                .unwrap_or(phrase.updated_at_ms);
+            phrase
+        })
+        .collect();
+    if let Err(err) = atomic_write_json(&path, &tombstoned) {
         return internal_error("phrases_write_failed", err.to_string());
     }
-    Json(json!({ "ok": true, "removedId": phrase_id, "phrases": phrases })).into_response()
+    let visible = quick_phrases::visible_quick_phrases(&tombstoned);
+    Json(json!({ "ok": true, "removedId": phrase_id, "phrases": visible })).into_response()
 }
 
 pub fn v1_infra_router(rt: Arc<PublicV1Runtime>) -> Router<Arc<PublicV1Runtime>> {
@@ -911,6 +927,160 @@ mod tests {
 
         server.abort();
         std::env::remove_var("ZTERM_HUB_DIR");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn quick_phrases_lww_sync_end_to_end() {
+        let tmp = std::env::temp_dir().join(format!("zterm-quick-phrases-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let rt = PublicV1Runtime::new(&test_cfg(&tmp, "dev-qp", "tok-qp", port), port);
+        let app = v1_router(Arc::clone(&rt));
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let client = reqwest::Client::new();
+        let base = format!("http://127.0.0.1:{port}");
+        let anchor_ms = now_ms();
+
+        // 1. Empty list before any write.
+        let empty: Value = client
+            .get(format!("{base}/v1/quick-phrases"))
+            .bearer_auth("tok-qp")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(empty["ok"], true);
+        assert!(empty["phrases"].as_array().unwrap().is_empty());
+
+        // 2. PUT a bare array (full/partial push from a peer node).
+        let first: Value = client
+            .put(format!("{base}/v1/quick-phrases"))
+            .bearer_auth("tok-qp")
+            .json(&json!([
+                {
+                    "phraseId": "phrase-a",
+                    "title": "Git 状态",
+                    "content": "git status -sb",
+                    "shortcutCode": "gs",
+                    "createdAt": "2026-12-27T00:00:00.000Z",
+                    "updatedAt": "2026-12-27T00:00:01.000Z",
+                    "updatedAtMs": anchor_ms + 1000
+                }
+            ]))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(first["ok"], true);
+        assert_eq!(first["phrases"].as_array().unwrap().len(), 1);
+        assert_eq!(first["phrases"][0]["shortcutCode"], "gs");
+
+        // 3. Stale LWW push must not overwrite the newer local record.
+        let stale: Value = client
+            .put(format!("{base}/v1/quick-phrases"))
+            .bearer_auth("tok-qp")
+            .json(&json!({ "phrases": [{
+                "phraseId": "phrase-a",
+                "title": "旧标题",
+                "content": "old",
+                "createdAt": "2026-12-27T00:00:00.000Z",
+                "updatedAt": "2026-12-27T00:00:00.500Z",
+                "updatedAtMs": anchor_ms + 500
+            }] }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(stale["phrases"][0]["title"], "Git 状态");
+        assert_eq!(stale["phrases"][0]["content"], "git status -sb");
+
+        // 4. Newer tombstone deletes the phrase for visible readers while
+        //    staying in the sync payload for other replicas.
+        let deleted: Value = client
+            .put(format!("{base}/v1/quick-phrases"))
+            .bearer_auth("tok-qp")
+            .json(&json!({ "phrases": [{
+                "phraseId": "phrase-a",
+                "title": "Git 状态",
+                "content": "git status -sb",
+                "createdAt": "2026-12-27T00:00:00.000Z",
+                "updatedAt": "2026-12-27T00:00:05.000Z",
+                "updatedAtMs": anchor_ms + 5000,
+                "deleted": true
+            }] }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(deleted["phrases"][0]["deleted"], true);
+        let visible_legacy: Value = client
+            .get(format!("{base}/v1/phrases"))
+            .bearer_auth("tok-qp")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert!(visible_legacy["phrases"].as_array().unwrap().is_empty());
+
+        // 5. Legacy /v1/phrases save writes the enriched record shape and
+        //    DELETE leaves a tombstone instead of dropping it.
+        let saved: Value = client
+            .post(format!("{base}/v1/phrases"))
+            .bearer_auth("tok-qp")
+            .json(&json!({ "title": "批准", "content": "批准", "shortcutCode": "ok" }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(saved["phrase"]["shortcutCode"], "ok");
+        assert!(saved["phrase"]["updatedAtMs"].as_u64().unwrap() > 0);
+        let saved_id = saved["phrase"]["phraseId"].as_str().unwrap().to_string();
+        let _ = client
+            .delete(format!("{base}/v1/phrases/{saved_id}"))
+            .bearer_auth("tok-qp")
+            .send()
+            .await
+            .unwrap();
+        let after_delete: Value = client
+            .get(format!("{base}/v1/quick-phrases"))
+            .bearer_auth("tok-qp")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let tombstone = after_delete["phrases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["phraseId"] == saved_id.as_str())
+            .expect("tombstone record stays in sync payload");
+        assert_eq!(tombstone["deleted"], true);
+
+        // 6. Auth is required on both verbs.
+        let unauthorized_get = client.get(format!("{base}/v1/quick-phrases")).send().await.unwrap();
+        assert_eq!(unauthorized_get.status().as_u16(), 401);
+
+        server.abort();
         let _ = fs::remove_dir_all(&tmp);
     }
 }

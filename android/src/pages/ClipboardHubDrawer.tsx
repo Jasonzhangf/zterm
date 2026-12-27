@@ -4,9 +4,14 @@ import {
   computeClipboardContentHash,
   createQuickPhraseDraftFromClipboard,
   filterAndSortClipboardEntries,
+  ZTERM_CLIPBOARD_PUSH_TOPIC,
+  ZTERM_QUICK_PHRASES_PUSH_TOPIC,
+  mergeQuickPhrases,
+  normalizeQuickPhraseItems,
   removeQuickPhrase,
   upsertClipboardHistoryEntry,
   upsertQuickPhrase,
+  visibleQuickPhrases,
   type ClipboardFilterMode,
   type ClipboardHistoryItem,
   type QuickPhraseItem,
@@ -19,10 +24,16 @@ import {
   evaluateLocalClipboardSync,
   fetchClipboardHubItems,
   publishClipboardHubItem,
+  pushQuickPhrases,
   readLocalClipboardStack,
   recordAppliedFromHubHash,
 } from '../lib/clipboard-hub-sync-client';
 import type { Host } from '../lib/types';
+import {
+  getLatestAppTopicPush,
+  subscribeAppTopicPush,
+  type AppTopicPushMessage,
+} from '../lib/traversal-relay-client';
 import {
   DeviceClipboardPlugin,
   isNativeClipboardSupported,
@@ -50,11 +61,12 @@ setLocalClipboardWriteRecorder((text) => {
   appendLocalClipboardStack({ kind: 'text', text, sourceDevice: '本机' });
 });
 
+const DEFAULT_QUICK_PHRASE_UPDATED_AT_MS = Date.parse('2026-12-20T00:00:00.000Z');
 const DEFAULT_QUICK_PHRASES: readonly QuickPhraseItem[] = [
-  { phraseId: 'default-continue', title: '继续执行', content: '继续执行', createdAt: '2026-12-20T00:00:00.000Z', updatedAt: '2026-12-20T00:00:00.000Z' },
-  { phraseId: 'default-approve', title: '同意', content: '同意', createdAt: '2026-12-20T00:00:00.000Z', updatedAt: '2026-12-20T00:00:00.000Z' },
-  { phraseId: 'default-ok', title: '批准', content: '批准', createdAt: '2026-12-20T00:00:00.000Z', updatedAt: '2026-12-20T00:00:00.000Z' },
-  { phraseId: 'default-reject', title: '用户拒绝', content: '用户拒绝', createdAt: '2026-12-20T00:00:00.000Z', updatedAt: '2026-12-20T00:00:00.000Z' },
+  { phraseId: 'default-continue', title: '继续执行', content: '继续执行', createdAt: '2026-12-20T00:00:00.000Z', updatedAt: '2026-12-20T00:00:00.000Z', updatedAtMs: DEFAULT_QUICK_PHRASE_UPDATED_AT_MS },
+  { phraseId: 'default-approve', title: '同意', content: '同意', createdAt: '2026-12-20T00:00:00.000Z', updatedAt: '2026-12-20T00:00:00.000Z', updatedAtMs: DEFAULT_QUICK_PHRASE_UPDATED_AT_MS },
+  { phraseId: 'default-ok', title: '批准', content: '批准', createdAt: '2026-12-20T00:00:00.000Z', updatedAt: '2026-12-20T00:00:00.000Z', updatedAtMs: DEFAULT_QUICK_PHRASE_UPDATED_AT_MS },
+  { phraseId: 'default-reject', title: '用户拒绝', content: '用户拒绝', createdAt: '2026-12-20T00:00:00.000Z', updatedAt: '2026-12-20T00:00:00.000Z', updatedAtMs: DEFAULT_QUICK_PHRASE_UPDATED_AT_MS },
 ];
 
 const FILTER_MODES: readonly ClipboardFilterMode[] = [
@@ -103,8 +115,8 @@ const [filterMode, setFilterMode] = useState<ClipboardFilterMode>('mixed-chronol
 const [localItems, setLocalItems] = useState<ClipboardHistoryItem[]>(() => readLocalClipboardStack());
 const [sharedItems, setSharedItems] = useState<ClipboardHistoryItem[]>(() => readStoredList(SHARED_CLIPBOARD_KEY));
 const [quickPhrases, setQuickPhrases] = useState<QuickPhraseItem[]>(() => {
-    const stored = readStoredList<QuickPhraseItem>(QUICK_PHRASES_KEY);
-    return stored.length > 0 ? stored : (onOpenFiles ? [...DEFAULT_QUICK_PHRASES] : []);
+    const stored = normalizeQuickPhraseItems(readStoredList<QuickPhraseItem>(QUICK_PHRASES_KEY));
+    return stored.length > 0 ? visibleQuickPhrases(stored) : (onOpenFiles ? [...DEFAULT_QUICK_PHRASES] : []);
   });
 const [statusText, setStatusText] = useState<string | null>(null);
 const [errorText, setErrorText] = useState<string | null>(null);
@@ -189,16 +201,37 @@ try {
     }
 })();
 }, [candidateHosts]);
+const applyHubPush = useCallback((push: AppTopicPushMessage) => {
+    const handlers: Record<string, (message: AppTopicPushMessage) => void> = {
+      [ZTERM_QUICK_PHRASES_PUSH_TOPIC]: (message) => {
+        const incoming = normalizeQuickPhraseItems(message.body.phrases);
+        const merged = mergeQuickPhrases(normalizeQuickPhraseItems(readStoredList<QuickPhraseItem>(QUICK_PHRASES_KEY)), incoming);
+        writeStoredList(QUICK_PHRASES_KEY, merged);
+        setQuickPhrases(visibleQuickPhrases(merged));
+      },
+      [ZTERM_CLIPBOARD_PUSH_TOPIC]: (message) => {
+        const incoming = Array.isArray(message.body.items) ? message.body.items as ClipboardHistoryItem[] : [];
+        setSharedItems((previous) => {
+          const merged = incoming.reduce<ClipboardHistoryItem[]>((acc, item) => [...upsertClipboardHistoryEntry(acc, item)], previous);
+          merged.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+          writeStoredList(SHARED_CLIPBOARD_KEY, merged);
+          return merged;
+        });
+      },
+    };
+    handlers[push.topic]?.(push);
+  }, []);
 useEffect(() => {
 if ((!open)) return undefined;
 setLocalItems(readLocalClipboardStack());
 void refreshSharedClipboard();
-if ((candidateHosts.length === 0)) return undefined;
-const timer = window.setInterval(() => {
-      void refreshSharedClipboard();
-    }, 3000);
-return () => window.clearInterval(timer);
-}, [open, candidateHosts.length, refreshSharedClipboard]);
+const unsubscribe = subscribeAppTopicPush(applyHubPush);
+[ZTERM_QUICK_PHRASES_PUSH_TOPIC, ZTERM_CLIPBOARD_PUSH_TOPIC].forEach((topic) => {
+      const latest = getLatestAppTopicPush(topic);
+      latest && applyHubPush(latest);
+    });
+return unsubscribe;
+}, [open, refreshSharedClipboard, applyHubPush]);
 const visibleEntries = useMemo(() => {
     const source = tab === 'shared' ? sharedItems : localItems;
     return filterAndSortClipboardEntries(source, filterMode);
@@ -226,13 +259,15 @@ setErrorText('短语内容不能为空');
 return;
 }
 setErrorText(null);
-const next = [...upsertQuickPhrase(quickPhrases, {
+const records = mergeQuickPhrases(normalizeQuickPhraseItems(readStoredList<QuickPhraseItem>(QUICK_PHRASES_KEY)), quickPhrases);
+const next = [...upsertQuickPhrase(records, {
       phraseId: editingPhraseId,
       title: phraseTitle.trim(),
       content: phraseContent,
     })];
-setQuickPhrases(next);
+setQuickPhrases(visibleQuickPhrases(next));
 writeStoredList(QUICK_PHRASES_KEY, next);
+hubHost && void pushQuickPhrases(hubHost, next).catch(() => undefined);
 setPhraseEditorOpen(false);
 setEditingPhraseId(undefined);
 setPhraseTitle('');
@@ -241,9 +276,11 @@ setStatusText('已保存快捷短语');
 return undefined;
 };
 const handleDeletePhrase = (phraseId: string) => {
-    const next = [...removeQuickPhrase(quickPhrases, phraseId)];
-    setQuickPhrases(next);
+    const records = mergeQuickPhrases(normalizeQuickPhraseItems(readStoredList<QuickPhraseItem>(QUICK_PHRASES_KEY)), quickPhrases);
+    const next = [...removeQuickPhrase(records, phraseId)];
+    setQuickPhrases(visibleQuickPhrases(next));
     writeStoredList(QUICK_PHRASES_KEY, next);
+    hubHost && void pushQuickPhrases(hubHost, next).catch(() => undefined);
   };
 const handleShareItem = (item: ClipboardHistoryItem) => {
     const contentHash = item.contentHash || computeClipboardContentHash(item.kind, item.text, item.imagePngBase64);

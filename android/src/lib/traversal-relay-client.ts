@@ -53,12 +53,19 @@ export interface GlobalNetworkPriorityPolicy {
   updatedByDeviceId?: string;
 }
 
+export interface AppTopicPushMessage {
+  topic: string;
+  body: Record<string, unknown>;
+  sentAtMs: number;
+}
+
 type RelayDeviceStreamMessage =
   | { type?: 'devices-snapshot' | 'device-updated'; payload?: { devices?: TraversalRelayDeviceSnapshot[] } }
   | { type?: 'directory-snapshot'; payload?: { directory?: unknown } }
   | { type?: 'control-pong'; payload?: { sentAt?: number; receivedAt?: number } }
   | { type?: 'relay-error'; reason?: string }
   | { type?: 'global-network-policy-update'; payload?: Partial<GlobalNetworkPriorityPolicy> }
+  | { type?: 'app-topic-push'; payload?: { topic?: unknown; body?: unknown; sentAtMs?: unknown } }
   | { type?: 'client-debug-request'; payload?: RelayDebugRequestPayload };
 
 export interface TraversalRelayAccountState {
@@ -567,6 +574,7 @@ socket.onopen = () => {
 socket.onmessage = (event) => {
     try {
       const payload = JSON.parse(String(event.data)) as RelayDeviceStreamMessage;
+      payload.type === 'app-topic-push' && handleAppTopicPushEnvelope(payload.payload);
       if (((payload.type === 'devices-snapshot' || payload.type === 'device-updated') && Array.isArray(payload.payload?.devices))) {
         const currentAccount = readCurrentTraversalRelayStreamAccount(options.account);
         const nextState: TraversalRelayAccountState = {
@@ -674,6 +682,36 @@ options.socket.send(JSON.stringify({
     },
   }));
 return true;
+}
+
+const appTopicPushListeners = new Set<(push: AppTopicPushMessage) => void>();
+const latestAppTopicPushes = new Map<string, AppTopicPushMessage>();
+
+function handleAppTopicPushEnvelope(raw?: { topic?: unknown; body?: unknown; sentAtMs?: unknown }) {
+  const topic = typeof raw?.topic === 'string' ? raw.topic.trim() : '';
+  const body = typeof raw?.body === 'object' && raw?.body !== null && !Array.isArray(raw?.body)
+    ? raw!.body as Record<string, unknown>
+    : {};
+  const push: AppTopicPushMessage = {
+    topic,
+    body,
+    sentAtMs: typeof raw?.sentAtMs === 'number' && Number.isFinite(raw.sentAtMs) ? raw.sentAtMs : Date.now(),
+  };
+  const previous = latestAppTopicPushes.get(topic);
+  const accept = topic.length > 0 && !(previous && previous.sentAtMs > push.sentAtMs);
+  accept && latestAppTopicPushes.set(topic, push);
+  accept && appTopicPushListeners.forEach((listener) => listener(push));
+}
+
+export function getLatestAppTopicPush(topic: string): AppTopicPushMessage | null {
+  return latestAppTopicPushes.get(topic) ?? null;
+}
+
+export function subscribeAppTopicPush(listener: (push: AppTopicPushMessage) => void): () => void {
+  appTopicPushListeners.add(listener);
+  return () => {
+    appTopicPushListeners.delete(listener);
+  };
 }
 
 const globalNetworkPolicyListeners = new Set<(policy: GlobalNetworkPriorityPolicy) => void>();

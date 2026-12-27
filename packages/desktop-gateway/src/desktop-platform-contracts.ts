@@ -48,6 +48,19 @@ export interface DesktopReadFileCommand {
   params: { filePath: string };
 }
 
+/** Injects streaming voice draft / final text into a local tmux target (never presses Enter). */
+export interface DesktopInjectVoiceInputCommand {
+  commandType: 'desktop.injectVoiceInput';
+  params: {
+    sessionName: string;
+    text: string;
+    phase?: 'draft' | 'final';
+    final?: boolean;
+    sessionId?: string;
+    targetPaneId?: string;
+  };
+}
+
 export type DesktopPlatformCommand =
   | DesktopListSessionsCommand
   | DesktopTmuxConnectCommand
@@ -55,7 +68,8 @@ export type DesktopPlatformCommand =
   | DesktopTmuxResizeCommand
   | DesktopListDirCommand
   | DesktopCreateWindowCommand
-  | DesktopReadFileCommand;
+  | DesktopReadFileCommand
+  | DesktopInjectVoiceInputCommand;
 
 // ── Response payloads ────────────────────────────────────────────────────────
 
@@ -70,6 +84,15 @@ export interface ListDirEntry {
 export interface ListDirPayload { path: string; entries: ListDirEntry[] }
 export interface CreateWindowPayload { windowId: string }
 export interface ReadFilePayload { dataBase64: string; size: number }
+export interface InjectVoiceInputPayload {
+  ok: boolean;
+  sessionName: string;
+  phase: 'draft' | 'final';
+  final: boolean;
+  sessionId?: string;
+  textLength: number;
+  injectedAtMs: number;
+}
 
 export type DesktopCommandResult =
   | TmuxSessionListPayload
@@ -78,7 +101,8 @@ export type DesktopCommandResult =
   | TmuxResizePayload
   | ListDirPayload
   | CreateWindowPayload
-  | ReadFilePayload;
+  | ReadFilePayload
+  | InjectVoiceInputPayload;
 
 // ── Typed IPC channel names ─────────────────────────────────────────────────
 

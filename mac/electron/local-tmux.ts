@@ -589,7 +589,7 @@ return {
   };
 }
 
-async function sendInputToSession(sessionName: string, input: string) {
+export async function sendInputToSession(sessionName: string, input: string) {
   const target = sessionName;
   let buffer = '';
 
