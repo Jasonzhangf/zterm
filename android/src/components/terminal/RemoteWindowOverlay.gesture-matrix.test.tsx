@@ -412,7 +412,7 @@ describe('RemoteWindowOverlay gesture matrix', () => {
     vi.useFakeTimers();
     const id = nextPointerId();
     fireEvent.pointerDown(surface, touchOptions(id, 150, 120, 0));
-    act(() => vi.advanceTimersByTime(300));
+    act(() => vi.advanceTimersByTime(520));
     fireEvent.pointerMove(surface, touchOptions(id, 150, 90, 0));
     clickPictureAction('调整画面');
     expect(remotePayloads(sendInput).map(({ event }) => event.phase)).toEqual(['down', 'move', 'up']);
@@ -431,12 +431,12 @@ describe('RemoteWindowOverlay gesture matrix', () => {
     const drag = nextPointerId();
     const extra = nextPointerId();
     fireEvent.pointerDown(surface, touchOptions(drag, 150, 120, 0));
-    act(() => vi.advanceTimersByTime(300));
-    fireEvent.pointerMove(surface, touchOptions(drag, 150, 90, 300));
+    act(() => vi.advanceTimersByTime(520));
+    fireEvent.pointerMove(surface, touchOptions(drag, 150, 90, 520));
     expect(remotePayloads(sendInput).map(({ event }) => event.phase)).toEqual(['down', 'move']);
-    fireEvent.pointerDown(surface, touchOptions(extra, 200, 90, 310));
-    fireEvent.pointerMove(surface, touchOptions(extra, 260, 90, 330));
-    fireEvent.pointerMove(surface, touchOptions(drag, 110, 90, 350));
+    fireEvent.pointerDown(surface, touchOptions(extra, 200, 90, 530));
+    fireEvent.pointerMove(surface, touchOptions(extra, 260, 90, 550));
+    fireEvent.pointerMove(surface, touchOptions(drag, 110, 90, 570));
     if (finish === 'cancel') {
       fireEvent.pointerCancel(surface, touchUpOptions(drag, 110, 90));
     } else {
@@ -992,7 +992,7 @@ describe('RemoteWindowOverlay gesture matrix', () => {
     vi.useFakeTimers();
     const pointerId = nextPointerId();
     fireEvent.pointerDown(surface, touchOptions(pointerId, 150, 120, 0));
-    await act(async () => { vi.advanceTimersByTime(300); });
+    await act(async () => { vi.advanceTimersByTime(520); });
     fireEvent.pointerMove(surface, touchOptions(pointerId, 150, 90, 0));
     await act(async () => {});
     const isUp = (payload: { event: { kind: string; phase?: string } }) =>
@@ -1026,7 +1026,7 @@ describe('RemoteWindowOverlay gesture matrix', () => {
     vi.useFakeTimers();
     const pointerId = nextPointerId();
     fireEvent.pointerDown(surface, touchOptions(pointerId, 150, 120, 0));
-    await act(async () => { vi.advanceTimersByTime(300); });
+    await act(async () => { vi.advanceTimersByTime(520); });
     fireEvent.pointerMove(surface, touchOptions(pointerId, 150, 90, 0));
     await act(async () => {});
     const releases = () => nonScrollPayloads(sendInput).filter(
@@ -1206,8 +1206,8 @@ describe('RemoteWindowOverlay gesture matrix', () => {
     try {
       const pointerId = nextPointerId();
       fireEvent.pointerDown(surface, touchOptions(pointerId, 120, 90, 9000));
-      await act(async () => { vi.advanceTimersByTime(360); });
-      fireEvent.pointerMove(surface, touchOptions(pointerId, 190, 120, 9400));
+      await act(async () => { vi.advanceTimersByTime(520); });
+      fireEvent.pointerMove(surface, touchOptions(pointerId, 190, 120, 9560));
       fireEvent.pointerUp(surface, touchUpOptions(pointerId, 190, 120));
       await act(async () => {});
       const events = remotePayloads(sendInput).map(({ event }) => event);
@@ -1229,8 +1229,8 @@ describe('RemoteWindowOverlay gesture matrix', () => {
     try {
       const pointerId = nextPointerId();
       fireEvent.pointerDown(surface, touchOptions(pointerId, 120, 90, 10000));
-      await act(async () => { vi.advanceTimersByTime(360); });
-      fireEvent.pointerMove(surface, touchOptions(pointerId, 160, 110, 10400));
+      await act(async () => { vi.advanceTimersByTime(520); });
+      fireEvent.pointerMove(surface, touchOptions(pointerId, 160, 110, 10560));
       await act(async () => {});
       let events = remotePayloads(sendInput).map(({ event }) => event);
       expect(events).toEqual([

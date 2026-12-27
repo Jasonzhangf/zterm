@@ -1034,17 +1034,17 @@ fn inject_event(
                 send_inputs(&batch);
             }
         }
-        RemoteWindowInputEvent::Scroll { x, y, delta_x, delta_y, .. } => {
+        RemoteWindowInputEvent::Scroll { unit, x, y, delta_x, delta_y, .. } => {
             let (ax, ay) = to_abs_virtual(x, y);
             let move_flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
             let mut batch = vec![mouse_input(ax, ay, 0, move_flags)];
-            if delta_y.abs() > 0.01 {
-                let wheel = ((-delta_y).round() as i32).clamp(-1200, 1200) as u32;
-                batch.push(mouse_input(0, 0, wheel, MOUSEEVENTF_WHEEL));
+            let wheel = crate::windows_ime_table::compute_windows_wheel_delta(&unit, delta_y, true);
+            if wheel != 0 {
+                batch.push(mouse_input(0, 0, wheel as u32, MOUSEEVENTF_WHEEL));
             }
-            if delta_x.abs() > 0.01 {
-                let hwheel = (delta_x.round() as i32).clamp(-1200, 1200) as u32;
-                batch.push(mouse_input(0, 0, hwheel, MOUSEEVENTF_HWHEEL));
+            let hwheel = crate::windows_ime_table::compute_windows_wheel_delta(&unit, delta_x, false);
+            if hwheel != 0 {
+                batch.push(mouse_input(0, 0, hwheel as u32, MOUSEEVENTF_HWHEEL));
             }
             send_inputs(&batch);
         }
