@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resolvePaneProfile } from '@zterm/shared';
 import { MacTerminalPane } from './MacTerminalPane';
 import { MacFloatingQuickBar } from './remote-window/MacFloatingQuickBar';
 import { MacRemoteWindowStage } from './remote-window/MacRemoteWindowStage';
@@ -160,6 +161,72 @@ describe('MacTerminalPane floating header', () => {
     const orbBtn = screen.getByTestId('mac-pane-orb-pane-1');
     fireEvent.click(orbBtn);
     expect(onMinimizeOrb).toHaveBeenCalledTimes(1);
+  });
+
+  it('invokes onOrbPane with tab metadata on normal pane header and hides orb button for empty tabs', () => {
+    const onOrbPane = vi.fn();
+    const tab: MacWorkbenchTab = {
+      id: 'tab-live',
+      kind: 'remote-stream',
+      title: 'Live App',
+      persistedHostId: 'h1',
+    };
+    const commonProps = {
+      paneIndex: 1,
+      isActivePane: true,
+      hosts: [{ id: 'h1', name: 'Mac Studio', bridgeHost: '100.66.1.82' } as never],
+      platform: 'desktop' as const,
+      profile: resolvePaneProfile('desktop'),
+      runtimeRegistry: {
+        ensureRuntime: () => ({}),
+        getRuntime: () => null,
+        getRuntimeState: () => EMPTY_MAC_RUNTIME_STATE,
+        subscribeRuntime: () => () => {},
+        getActiveRuntimeKey: () => null,
+        subscribeActiveRuntimeKey: () => () => {},
+        setActiveRuntimeKey: () => {},
+        reconnectRuntime: () => false,
+        disconnectRuntime: () => false,
+        sendInput: () => false,
+        updateViewport: () => false,
+        resizeTerminal: () => false,
+        disposeRuntime: () => {},
+        releaseRuntime: () => {},
+        dispose: () => {},
+      } as never,
+      bridgeSettings: {} as never,
+      onSelectTab: vi.fn(),
+      onCloseTab: vi.fn(),
+      onActivatePane: vi.fn(),
+      onContextMenuTab: vi.fn(),
+      onRenameTab: vi.fn(),
+      onEmptyPaneClick: vi.fn(),
+      onSelectPaneContent: vi.fn(),
+      onSplitPane: vi.fn(),
+      onOrbPane,
+    };
+
+    const { rerender } = render(
+      <MacTerminalPane
+        {...commonProps}
+        pane={{ id: 'pane-1', tabs: [tab], activeTabId: 'tab-live' }}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('mac-pane-orb-pane-1'));
+    expect(onOrbPane).toHaveBeenCalledTimes(1);
+    expect(onOrbPane).toHaveBeenCalledWith(
+      'pane-1',
+      expect.objectContaining({ tab }),
+    );
+
+    const emptyTab: MacWorkbenchTab = { id: 'tab-empty', kind: 'empty', title: 'New Tab' };
+    rerender(
+      <MacTerminalPane
+        {...commonProps}
+        pane={{ id: 'pane-1', tabs: [emptyTab], activeTabId: 'tab-empty' }}
+      />,
+    );
+    expect(screen.queryByTestId('mac-pane-orb-pane-1')).toBeNull();
   });
 });
 

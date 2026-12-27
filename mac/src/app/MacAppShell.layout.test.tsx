@@ -96,6 +96,7 @@ vi.mock('./MacPaneWorkbench', () => ({
     hosts,
     onBindPaneHost,
     onFloatPane,
+    onOrbPane,
   }: {
     workbench: MacWorkbenchState;
     splitVisible: boolean;
@@ -104,6 +105,13 @@ vi.mock('./MacPaneWorkbench', () => ({
     hosts?: Host[];
     onBindPaneHost?: (paneId: string, host: Host, mode: 'stream:fullscreen' | 'stream:standalone' | 'tui') => boolean | void;
     onFloatPane?: (paneId: string, info: {
+      tab: unknown;
+      aspectRatio: number;
+      contentWidth: number;
+      contentHeight: number;
+      orientation: 'portrait' | 'landscape' | 'square';
+    }) => void;
+    onOrbPane?: (paneId: string, info: {
       tab: unknown;
       aspectRatio: number;
       contentWidth: number;
@@ -124,6 +132,19 @@ vi.mock('./MacPaneWorkbench', () => ({
             type="button"
             data-testid={`mac-pane-float-${p.id}`}
             onClick={() => onFloatPane(p.id, {
+              tab: p.tabs[0],
+              aspectRatio: 420 / 600,
+              contentWidth: 420,
+              contentHeight: 600,
+              orientation: 'portrait',
+            })}
+          />
+        ) : null}
+        {onOrbPane ? (
+          <button
+            type="button"
+            data-testid={`mac-pane-orb-${p.id}`}
+            onClick={() => onOrbPane(p.id, {
               tab: p.tabs[0],
               aspectRatio: 420 / 600,
               contentWidth: 420,
@@ -1109,11 +1130,13 @@ describe('MacAppShell layout (red baseline)', () => {
     const detachTabToWindow = vi.fn().mockResolvedValue({ ok: true, windowId: 'detached-win-1' });
     const detachPaneToFloatingWindow = vi.fn().mockResolvedValue({ ok: true, windowId: 'detached-float-1' });
     const toggleFloating = vi.fn().mockResolvedValue({ ok: true, state: { floating: true } });
+    const setFloatingOrb = vi.fn().mockResolvedValue({ ok: true, state: { floating: true, floatingOrb: true } });
     (window as any).ztermMac.windowManager = {
       ...((window as any).ztermMac.windowManager ?? {}),
       detachTabToWindow,
       detachPaneToFloatingWindow,
       toggleFloating,
+      setFloatingOrb,
     };
 
     render(
@@ -1141,20 +1164,119 @@ describe('MacAppShell layout (red baseline)', () => {
     );
     await waitFor(() => expect(screen.queryByTestId('mac-app-tab-tab-beta')).toBeNull());
 
-    // Pane-level float button toggles floating in-place without spawning a new window.
+    // Pane-level float button detaches only that pane to a floating window (never hides/floats main window).
     const alphaTabBtn = screen.getByTestId('mac-app-tab-tab-alpha').querySelector('button');
     expect(alphaTabBtn).toBeTruthy();
     fireEvent.click(alphaTabBtn!);
     await waitFor(() => expect(screen.getByTestId('mac-pane-float-p-a')).toBeTruthy());
     fireEvent.click(screen.getByTestId('mac-pane-float-p-a'));
-    await waitFor(() => expect(toggleFloating).toHaveBeenCalledTimes(1));
-    expect(detachPaneToFloatingWindow).not.toHaveBeenCalled();
+    await waitFor(() => expect(detachPaneToFloatingWindow).toHaveBeenCalledTimes(1));
+    expect(detachPaneToFloatingWindow).toHaveBeenLastCalledWith(
+      expect.objectContaining({ title: 'Alpha SSH' }),
+    );
+    expect(toggleFloating).not.toHaveBeenCalled();
+    expect(setFloatingOrb).not.toHaveBeenCalled();
 
-    // Now add a second tab back and click topbar float button -> still toggles floating in-place (zero new window, zero reconnect)
-    fireEvent.click(screen.getByTestId('mac-app-tab-add'));
-    fireEvent.click(screen.getByTestId('mac-window-float-button'));
-    await waitFor(() => expect(toggleFloating).toHaveBeenCalledTimes(2));
-    expect(detachPaneToFloatingWindow).not.toHaveBeenCalled();
+    // Empty sole tab disables topbar float and orb buttons so main window is never hidden/floated.
+    const floatBtn = screen.getByTestId('mac-window-float-button') as HTMLButtonElement;
+    const orbBtn = screen.getByTestId('mac-window-orb-button') as HTMLButtonElement;
+    expect(floatBtn.disabled).toBe(true);
+    expect(orbBtn.disabled).toBe(true);
+    fireEvent.click(floatBtn);
+    fireEvent.click(orbBtn);
+    expect(detachPaneToFloatingWindow).toHaveBeenCalledTimes(1);
+    expect(toggleFloating).not.toHaveBeenCalled();
+    expect(setFloatingOrb).not.toHaveBeenCalled();
+  });
+
+  it('detaches only the targeted tab/pane into an independent floating orb without hiding the main window', async () => {
+    const winId = 'mac-detach-orb-test-win';
+    const host = {
+      id: 'h-win-orb',
+      name: 'Windows PC',
+      bridgeHost: '100.75.122.121',
+      bridgePort: 3333,
+      sessionName: 'main',
+      authToken: 'tok',
+      authType: 'token' as const,
+      tags: ['online'],
+      pinned: false,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    window.localStorage.setItem(
+      `zterm:mac-app-tabs-layout:v1:${winId}`,
+      JSON.stringify({
+        version: 2,
+        layout: {
+          activeAppTabId: 'tab-one',
+          appTabs: [
+            { id: 'tab-one', title: 'One', activePaneId: 'p-1', panes: [{ id: 'p-1', activeTabId: 't-1' }] },
+            { id: 'tab-two', title: 'Two', activePaneId: 'p-2', panes: [{ id: 'p-2', activeTabId: 't-2' }] },
+            { id: 'tab-three', title: 'Three', activePaneId: 'p-3', panes: [{ id: 'p-3', activeTabId: 't-3' }] },
+          ],
+        },
+        content: {
+          'tab-one': { 'p-1': [{ id: 't-1', kind: 'connection', title: 'One SSH', persistedHostId: host.id, sessionName: 'one' }] },
+          'tab-two': { 'p-2': [{ id: 't-2', kind: 'connection', title: 'Two SSH', persistedHostId: host.id, sessionName: 'two' }] },
+          'tab-three': { 'p-3': [{ id: 't-3', kind: 'connection', title: 'Three SSH', persistedHostId: host.id, sessionName: 'three' }] },
+        },
+      }),
+    );
+
+    const detachPaneToFloatingWindow = vi.fn().mockResolvedValue({ ok: true, windowId: 'orb-win-1' });
+    const setFloatingOrb = vi.fn().mockResolvedValue({ ok: true, state: { floating: true, floatingOrb: true } });
+    const toggleFloating = vi.fn().mockResolvedValue({ ok: true, state: { floating: true } });
+    (window as any).ztermMac.windowManager = {
+      ...((window as any).ztermMac.windowManager ?? {}),
+      detachPaneToFloatingWindow,
+      setFloatingOrb,
+      toggleFloating,
+    };
+
+    render(
+      <MacAppShell
+        windowId={winId}
+        hosts={[host]}
+        isLoaded={true}
+        bridgeSettings={makeBridgeSettings()}
+        setBridgeSettings={vi.fn() as any}
+        addHost={vi.fn() as any}
+        updateHost={vi.fn()}
+      />,
+    );
+
+    // 1. Pane orb button detaches ONLY p-1 to an independent orb; tab-two and tab-three remain.
+    await waitFor(() => expect(screen.getByTestId('mac-pane-orb-p-1')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('mac-pane-orb-p-1'));
+    await waitFor(() => expect(detachPaneToFloatingWindow).toHaveBeenCalledTimes(1));
+    expect(detachPaneToFloatingWindow).toHaveBeenLastCalledWith(
+      expect.objectContaining({ title: 'One SSH', initialOrb: true }),
+    );
+    await waitFor(() => expect(screen.queryByTestId('mac-app-tab-tab-one')).toBeNull());
+    expect(screen.getByTestId('mac-app-tab-tab-two')).toBeTruthy();
+    expect(screen.getByTestId('mac-app-tab-tab-three')).toBeTruthy();
+    expect(setFloatingOrb).not.toHaveBeenCalled();
+
+    // 2. App-tab context menu 缩成悬浮球 detaches ONLY tab-three to an orb; tab-two remains.
+    fireEvent.contextMenu(screen.getByTestId('mac-app-tab-tab-three'));
+    fireEvent.click(screen.getByTestId('mac-app-tab-detach-orb'));
+    await waitFor(() => expect(detachPaneToFloatingWindow).toHaveBeenCalledTimes(2));
+    expect(detachPaneToFloatingWindow).toHaveBeenLastCalledWith(
+      expect.objectContaining({ title: 'Three', initialOrb: true }),
+    );
+    await waitFor(() => expect(screen.queryByTestId('mac-app-tab-tab-three')).toBeNull());
+    expect(screen.getByTestId('mac-app-tab-tab-two')).toBeTruthy();
+    expect(setFloatingOrb).not.toHaveBeenCalled();
+
+    // 3. Topbar 缩球 button detaches ONLY active tab-two to an orb; never calls setFloatingOrb on main window.
+    fireEvent.click(screen.getByTestId('mac-window-orb-button'));
+    await waitFor(() => expect(detachPaneToFloatingWindow).toHaveBeenCalledTimes(3));
+    expect(detachPaneToFloatingWindow).toHaveBeenLastCalledWith(
+      expect.objectContaining({ title: 'Two SSH', initialOrb: true }),
+    );
+    expect(setFloatingOrb).not.toHaveBeenCalled();
+    expect(toggleFloating).not.toHaveBeenCalled();
   });
 
   it('deduplicates fullscreen desktop to existing tab with notice while allowing multi-instance standalone app tabs', async () => {

@@ -142,6 +142,7 @@ export function MacTerminalPane({
   onSplitPane,
   onTogglePaneFullscreen,
   onFloatPane,
+  onOrbPane,
   isFloatingWindow = false,
   floatingPinnedOnTop = true,
   floatingAspectLabel = null,
@@ -222,6 +223,13 @@ export function MacTerminalPane({
   onSplitPane: (paneId: string, direction: MacPaneSplitDirection) => void;
   onTogglePaneFullscreen?: (paneId: string) => void;
   onFloatPane?: (paneId: string, info: {
+    tab: MacWorkbenchTab;
+    aspectRatio: number;
+    contentWidth: number;
+    contentHeight: number;
+    orientation: FloatingContentOrientation;
+  }) => void;
+  onOrbPane?: (paneId: string, info: {
     tab: MacWorkbenchTab;
     aspectRatio: number;
     contentWidth: number;
@@ -1790,18 +1798,29 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
             >
               <MinimalIcon name={resolveMacPaneHeaderActionSpec('split-down').icon} size={16} />
             </button>
-            {onMinimizeFloatingToOrb ? (
+            {((onOrbPane && activeTab && activeTab.kind !== 'empty') || (!onOrbPane && onMinimizeFloatingToOrb)) ? (
               <button
                 type="button"
                 className="mac-pane-icon-btn"
                 data-testid={`mac-pane-orb-${pane.id}`}
                 aria-label="缩成悬浮球"
-                data-tooltip="一键缩成悬浮球，点击展开回到原位"
-                title="一键缩成悬浮球，点击展开回到原位"
+                data-tooltip="将当前面板缩成独立悬浮球，主窗口保持不变"
+                title="将当前面板缩成独立悬浮球，主窗口保持不变"
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={(event) => {
                   event.stopPropagation();
-                  onMinimizeFloatingToOrb();
+                  if (onOrbPane && activeTab && activeTab.kind !== 'empty') {
+                    const resolved = resolvePaneFloatingAspect();
+                    onOrbPane(pane.id, {
+                      tab: activeTab,
+                      aspectRatio: resolved.aspectRatio,
+                      contentWidth: resolved.contentWidth,
+                      contentHeight: resolved.contentHeight,
+                      orientation: resolved.orientation,
+                    });
+                  } else {
+                    onMinimizeFloatingToOrb?.();
+                  }
                 }}
               >
                 <span aria-hidden="true" style={{ fontSize: 12, lineHeight: 1 }}>●</span>
