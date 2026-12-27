@@ -216,7 +216,7 @@ if ((delta === undefined)) return;
       onDoubleClick={event => { event.preventDefault(); event.stopPropagation(); if ((!drag.current)) { onChange?.(split.id, .5); } }}
     >
       <span aria-hidden="true" style={lineStyle} />
-      {dragging ? <output style={{ position: 'absolute', pointerEvents: 'none', padding: 4, borderRadius: 4, color: 'var(--zterm-text, #fff)', background: 'var(--zterm-surface, #18202c)' }}>{Math.round(split.shownRatio * 100)}%</output> : null}
+      {dragging ? <output style={{ position: 'absolute', pointerEvents: 'none', padding: 4, borderRadius: 4, color: 'var(--shell-panelText, var(--zterm-text, #fff))', background: 'var(--shell-panelSurface, var(--zterm-surface, #18202c))' }}>{Math.round(split.shownRatio * 100)}%</output> : null}
     </div>
   );
 }
@@ -936,9 +936,9 @@ if ((!inPreview)) return;
             ...previewTransformStyle(activeRailSlot.id, previewRail.scrollable, true),
             boxSizing: 'border-box',
             borderRadius: profile.stage.paneRadius,
-            background: '#05070b',
+            background: 'var(--shell-panelBg, var(--zterm-panel-bg, #05070b))',
             overflow: 'hidden',
-            color: 'var(--zterm-panel-text, #e2e8f0)',
+            color: 'var(--shell-panelText, var(--zterm-panel-text, #e2e8f0))',
             userSelect: 'none',
           };
           return (
@@ -992,8 +992,8 @@ if ((!inPreview)) return;
                   textAlign: 'left',
                   pointerEvents: 'none',
                   zIndex: 3,
-                  background: 'color-mix(in srgb, var(--zterm-panel-bg, #0f172a) 82%, transparent)',
-                  color: 'var(--zterm-panel-text, #e2e8f0)',
+                  background: 'color-mix(in srgb, var(--shell-panelBg, var(--zterm-panel-bg, #0f172a)) 82%, transparent)',
+                  color: 'var(--shell-panelText, var(--zterm-panel-text, #e2e8f0))',
                   border: '1px solid color-mix(in srgb, var(--zterm-settings-accent, #3b82f6) 65%, transparent)',
                 }}
               >
@@ -1068,8 +1068,8 @@ if ((!inPreview)) return;
                 zIndex: clipStyle.visibility === 'hidden' ? (clipStyle.zIndex ?? 3) : 8,
                 borderRadius: profile.stage.paneRadius,
                 border: '1px dashed color-mix(in srgb, var(--zterm-panel-border, rgba(148,163,184,0.45)) 85%, transparent)',
-                background: 'color-mix(in srgb, var(--zterm-panel-surface, #1e2430) 72%, transparent)',
-                color: 'var(--zterm-panel-text, #e2e8f0)',
+                background: 'color-mix(in srgb, var(--shell-panelSurface, var(--zterm-panel-surface, #1e2430)) 72%, transparent)',
+                color: 'var(--shell-panelText, var(--zterm-panel-text, #e2e8f0))',
                 fontSize: isHorizontalRail ? 18 : 13,
                 fontWeight: 600,
                 display: 'flex',

@@ -82,9 +82,9 @@ describe('receiver engine stats folding', () => {
 });
 
 describe('receiver engine decode-stall recovery policy', () => {
-  it('observes and requests keyframes across transient congestion without escalating before 10s', () => {
+  it('observes and requests keyframes across transient congestion without escalating before 7s', () => {
     expect(runStallSequence(RECEIVER_DECODE_STALL_POLICY_TABLE)).toEqual([
-      'reset', 'reset', 'observe', 'request-keyframe', 'request-keyframe', 'request-keyframe', 'request-keyframe',
+      'reset', 'reset', 'observe', 'request-keyframe', 'request-keyframe', 'request-keyframe', 'escalate',
     ]);
   });
 
@@ -136,7 +136,7 @@ describe('receiver engine decode-stall recovery policy', () => {
     for (const nowMs of [5_000, 7_000, 9_000, 11_000, 13_000]) {
       actions.push(tracker.sample({ counters: counters({ framesDecoded: 12 }), nowMs, armed: true }).action);
     }
-    expect(actions).toEqual(['observe', 'request-keyframe', 'request-keyframe', 'request-keyframe', 'escalate']);
+    expect(actions).toEqual(['observe', 'request-keyframe', 'request-keyframe', 'escalate', 'observe']);
 
     // Frame progress after recovery clears the pending input stall.
     expect(tracker.sample({ counters: counters({ framesDecoded: 13 }), nowMs: 14_000, armed: true }).action).toBe('reset');

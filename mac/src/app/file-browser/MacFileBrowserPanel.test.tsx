@@ -108,7 +108,7 @@ describe('MacFileBrowserPanel', () => {
     const fileSystem = createFixtureFileSystem();
     render(<MacFileBrowserPanel open onClose={vi.fn()} fileSystem={fileSystem as any} />);
 
-    fireEvent.click(screen.getByText('Choose'));
+    fireEvent.click(screen.getByText('选择目录'));
 
     expect(await screen.findByText('index.ts')).toBeInTheDocument();
     expect(fileSystem.selectDirectory).toHaveBeenCalledTimes(1);

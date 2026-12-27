@@ -53,10 +53,13 @@ export interface WindowsSessionControl {
 }
 
 const CACHE_LINES = 3000;
-const WIN_HEARTBEAT_INTERVAL_MS = 10_000;
-const WIN_RECONNECT_BACKOFF_BASE_MS = 1_000;
-const WIN_RECONNECT_BACKOFF_MAX_MS = 15_000;
-const WIN_MAX_RECONNECT_ATTEMPTS = 5;
+const WIN_HEARTBEAT_INTERVAL_MS = 8_000;
+const WIN_PONG_TIMEOUT_MS = 14_000;
+const WIN_RECONNECT_BACKOFF_BASE_MS = 300;
+const WIN_RECONNECT_BACKOFF_MAX_MS = 10_000;
+const WIN_MAX_INITIAL_CONNECT_RETRIES = 5;
+const WIN_FAST_LIVENESS_PROBE_TIMEOUT_MS = 1_200;
+const WIN_FAST_LIVENESS_SILENCE_THRESHOLD_MS = 2_000;
 
 function emptyBuffer() {
   return createSessionBufferState({ lines: [], cols: 80, rows: 24, cacheLines: CACHE_LINES });
@@ -145,7 +148,12 @@ export function createWindowsTerminalSession(): WindowsTerminalSession {
   let generation = 0;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let fastProbeTimer: ReturnType<typeof setTimeout> | null = null;
   let reconnectAttempts = 0;
+  let hasConnectedOnce = false;
+  let isManualDisconnect = false;
+  let lastErrorNonRetryable = false;
+  let lastPongAt = 0;
   let lastTarget: WindowsTerminalTarget | null = null;
   let identity: BridgeSessionIdentity | undefined;
   let snapshot: WindowsTerminalSnapshot = { status: 'idle', error: '', sessionId: '', buffer: emptyBuffer() };
@@ -153,6 +161,12 @@ export function createWindowsTerminalSession(): WindowsTerminalSession {
   const update = (next: Partial<WindowsTerminalSnapshot>) => {
     snapshot = { ...snapshot, ...next };
     emit();
+  };
+  const clearFastProbe = () => {
+    if (fastProbeTimer !== null) {
+      clearTimeout(fastProbeTimer);
+      fastProbeTimer = null;
+    }
   };
   const clearTimers = () => {
         if ((heartbeatTimer !== null)) {
@@ -163,8 +177,13 @@ export function createWindowsTerminalSession(): WindowsTerminalSession {
       clearTimeout(reconnectTimer);
       reconnectTimer = null;
     }
+    clearFastProbe();
   };
   const disconnect = () => {
+    isManualDisconnect = true;
+    lastErrorNonRetryable = false;
+    hasConnectedOnce = false;
+    lastPongAt = 0;
     lastTarget = null;
     identity = undefined;
     reconnectAttempts = 0;
@@ -182,11 +201,30 @@ update({ buffer: applyBufferSyncToSessionBuffer(snapshot.buffer, message.payload
 return undefined;
 };
 
+  const triggerZombieReconnect = (reason: string) => {
+    clearTimers();
+    const targetToRetry = lastTarget;
+    const staleSocket = socket;
+    socket = null;
+    generation += 1;
+    update({ status: 'error', error: reason });
+    if (staleSocket && staleSocket.readyState < WebSocket.CLOSING) {
+      staleSocket.close(1000, reason);
+    }
+    if (!isManualDisconnect && !lastErrorNonRetryable && targetToRetry) {
+      reconnectAttempts = 0;
+      connectInternal(targetToRetry, true);
+    }
+  };
+
   const connectInternal = (target: WindowsTerminalTarget, isReconnect: boolean) => {
+      isManualDisconnect = false;
+      lastErrorNonRetryable = false;
       lastTarget = target;
             if ((!isReconnect)) {
         identity = undefined;
         reconnectAttempts = 0;
+        hasConnectedOnce = false;
       }
       const currentGeneration = ++generation;
       clearTimers();
@@ -208,41 +246,63 @@ return undefined;
       }, {
         onConnected: ({ sessionId }) => {
 if ((generation !== currentGeneration)) return undefined;
+hasConnectedOnce = true;
 reconnectAttempts = 0;
+lastErrorNonRetryable = false;
+lastPongAt = Date.now();
+clearFastProbe();
 update({ status: 'connected', error: '', sessionId });
 connectionSocket.send(JSON.stringify({ type: 'buffer-head-request' }));
 heartbeatTimer = setInterval(() => {
 if ((generation !== currentGeneration || connectionSocket.readyState !== WebSocket.OPEN)) return undefined;
+if (lastPongAt > 0 && Date.now() - lastPongAt > WIN_PONG_TIMEOUT_MS) {
+  triggerZombieReconnect('Bridge heartbeat timed out');
+  return undefined;
+}
 connectionSocket.send(JSON.stringify({ type: 'ping' }));
 return undefined;
 }, WIN_HEARTBEAT_INTERVAL_MS);
 return undefined;
 },
         onMessage: (message) => {
-                    if ((generation === currentGeneration)) handleMessage(message);
+          if (generation !== currentGeneration) return;
+          lastPongAt = Date.now();
+          clearFastProbe();
+          handleMessage(message);
         },
         onError: (message, code) => {
 if ((generation !== currentGeneration || terminalRejected)) return undefined;
 terminalRejected = code === 'session_catalog_failed' || code === 'session_identity_mismatch';
+if (terminalRejected || isBridgeAuthFailure(message, code)) {
+  lastErrorNonRetryable = true;
+}
 update({ status: 'error', error: message });
 return undefined;
 },
         onClosed: (reason) => {
 if ((generation !== currentGeneration)) return undefined;
 clearTimers();
-if ((terminalRejected)) return undefined;
+if ((terminalRejected)) {
+  lastErrorNonRetryable = true;
+  return undefined;
+}
 if ((snapshot.status !== 'idle')) update({ status: 'error', error: reason });
 const isAuthClose = isBridgeAuthFailure(reason);
-if ((!isAuthClose && lastTarget && reconnectAttempts < WIN_MAX_RECONNECT_ATTEMPTS)) {
+if (isAuthClose) {
+  lastErrorNonRetryable = true;
+  return undefined;
+}
+const canRetry = hasConnectedOnce || reconnectAttempts < WIN_MAX_INITIAL_CONNECT_RETRIES;
+if ((!isManualDisconnect && lastTarget && canRetry)) {
               const delay = Math.min(
-                WIN_RECONNECT_BACKOFF_BASE_MS * (1 << reconnectAttempts),
+                WIN_RECONNECT_BACKOFF_BASE_MS * Math.pow(2, Math.min(reconnectAttempts, 10)),
                 WIN_RECONNECT_BACKOFF_MAX_MS,
               );
               reconnectAttempts += 1;
               const retryTarget = lastTarget;
               reconnectTimer = setTimeout(() => {
   reconnectTimer = null;
-    if ((generation !== currentGeneration || !lastTarget)) return undefined;
+    if ((generation !== currentGeneration || isManualDisconnect || lastErrorNonRetryable || !lastTarget)) return undefined;
     connectInternal(retryTarget, true);
   return undefined;
   }, delay);
@@ -259,6 +319,53 @@ return undefined;
       });
       socket = connectionSocket;
   };
+
+  const runFastLivenessProbe = (source: 'online' | 'visibilitychange') => {
+    if (isManualDisconnect || lastErrorNonRetryable || !lastTarget) return;
+    if (source === 'visibilitychange' && typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+      return;
+    }
+    if (reconnectTimer !== null) {
+      const retryTarget = lastTarget;
+      clearTimers();
+      reconnectAttempts = 0;
+      connectInternal(retryTarget, true);
+      return;
+    }
+    if (
+      snapshot.status === 'connected'
+      && socket
+      && socket.readyState === WebSocket.OPEN
+      && Date.now() - lastPongAt >= WIN_FAST_LIVENESS_SILENCE_THRESHOLD_MS
+    ) {
+      if (fastProbeTimer !== null) return;
+      const probeGeneration = generation;
+      const probeBaselinePongAt = lastPongAt;
+      socket.send(JSON.stringify({ type: 'ping' }));
+      fastProbeTimer = setTimeout(() => {
+        fastProbeTimer = null;
+        if (
+          generation !== probeGeneration
+          || isManualDisconnect
+          || lastErrorNonRetryable
+          || !lastTarget
+          || lastPongAt > probeBaselinePongAt
+        ) {
+          return;
+        }
+        triggerZombieReconnect('Bridge fast liveness probe timed out');
+      }, WIN_FAST_LIVENESS_PROBE_TIMEOUT_MS);
+    }
+  };
+
+  const onWindowOnline = () => runFastLivenessProbe('online');
+  const onDocumentVisibilityChange = () => runFastLivenessProbe('visibilitychange');
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('online', onWindowOnline);
+  }
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', onDocumentVisibilityChange);
+  }
 
   return {
     getSnapshot: () => snapshot,
@@ -297,6 +404,12 @@ socket.send(JSON.stringify({
 return true;
 },
     dispose: () => {
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('online', onWindowOnline);
+      }
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('visibilitychange', onDocumentVisibilityChange);
+      }
       disconnect();
       listeners.clear();
   },

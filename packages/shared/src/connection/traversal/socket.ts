@@ -29,6 +29,7 @@ import {
   CONNECTING,
   OPEN,
   CLOSED,
+  DIRECT_FIRST_STAGGER_WINDOW_MS,
   OPEN_CONFIRMATION_TIMEOUT_MS,
   buildInitialRtcAttemptCandidate,
   classifyInitialFailure,
@@ -122,6 +123,43 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
   private lastInitialAttemptId: number | undefined;
   private cancelActiveBatch: ((code?: number, reason?: string) => void) | null = null;
   private flushOpenedFallbacksForRace: (() => void) | null = null;
+  private standardRace: {
+    attempts: {
+      candidate: TraversalPlanCandidate;
+      record: TraversalAttemptDiagnostic;
+      backend: Backend;
+      settled: boolean;
+      advanced: boolean;
+      timer: TraversalTimerHandle | null;
+      startedAt: number;
+      pathDiagnostic?: Pick<TraversalDiagnostics, 'resolvedPath' | 'resolvedRelayTransport' | 'selectedIcePair'>;
+    }[];
+    staggerTimers: TraversalTimerHandle[];
+    openedFallbacks: {
+      candidate: TraversalPlanCandidate;
+      record: TraversalAttemptDiagnostic;
+      backend: Backend;
+      settled: boolean;
+      advanced: boolean;
+      timer: TraversalTimerHandle | null;
+      startedAt: number;
+      pathDiagnostic?: Pick<TraversalDiagnostics, 'resolvedPath' | 'resolvedRelayTransport' | 'selectedIcePair'>;
+    }[];
+    provisionalAttempt: {
+      candidate: TraversalPlanCandidate;
+      record: TraversalAttemptDiagnostic;
+      backend: Backend;
+      settled: boolean;
+      advanced: boolean;
+      timer: TraversalTimerHandle | null;
+      startedAt: number;
+      pathDiagnostic?: Pick<TraversalDiagnostics, 'resolvedPath' | 'resolvedRelayTransport' | 'selectedIcePair'>;
+    } | null;
+    winnerSettled: boolean;
+    cancelled: boolean;
+    cancelBatch: (code?: number, reason?: string) => void;
+    flushOpenedFallbacks: () => void;
+  } | null = null;
   private pendingConfirmationTimer: TraversalTimerHandle | null = null;
   private pendingSettle: (() => void) | null = null;
   public constructor(
@@ -256,6 +294,12 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       failure,
     });
   }
+  private clearStandardStaggerTimers(race: NonNullable<TraversalSocket['standardRace']>) {
+    while (race.staggerTimers.length > 0) {
+      const timer = race.staggerTimers.pop()!;
+      this.platform.timers.clearTimeout(timer);
+    }
+  }
   private connectNext() {
     if (this.closedByClient || this.initialTerminalSent) return;
     const remainingCandidates = this.candidates.filter((item) => !this.attemptedCandidateKeys.has(this.candidateKey(item)));
@@ -282,6 +326,11 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       return;
     }
     if (batchPlan.action === 'finish-standard-failure') {
+      if (this.standardRace && this.standardRace.attempts.some((item) => !item.settled && !item.advanced)) return;
+      if (this.standardRace) {
+        this.clearStandardStaggerTimers(this.standardRace);
+        this.standardRace = null;
+      }
       this.finishFailure(this.diagnostics.reason || 'No traversal path succeeded');
       return;
     }
@@ -291,21 +340,18 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       this.connectInitialBatch(batch, selection);
       return;
     }
-    this.activeAttempt = null;
-    this.diagnostics.resolvedPath = undefined;
-    this.diagnostics.resolvedEndpoint = undefined;
-    this.diagnostics.resolvedRelayTransport = undefined;
-    this.diagnostics.selectedIcePair = undefined;
-    const attempts: {
-      candidate: TraversalPlanCandidate;
-      record: TraversalAttemptDiagnostic;
-      backend: Backend;
-      settled: boolean;
-      advanced: boolean;
-      timer: TraversalTimerHandle | null;
-      startedAt: number;
-      pathDiagnostic?: Pick<TraversalDiagnostics, 'resolvedPath' | 'resolvedRelayTransport' | 'selectedIcePair'>;
-    }[] = batch.map((item) => {
+    const existingRace = this.standardRace && !this.standardRace.winnerSettled && !this.standardRace.cancelled
+      ? this.standardRace
+      : null;
+    if (!existingRace) {
+      this.activeAttempt = null;
+      this.raceHello = undefined;
+      this.diagnostics.resolvedPath = undefined;
+      this.diagnostics.resolvedEndpoint = undefined;
+      this.diagnostics.resolvedRelayTransport = undefined;
+      this.diagnostics.selectedIcePair = undefined;
+    }
+    const attempts: NonNullable<TraversalSocket['standardRace']>['attempts'] = batch.map((item) => {
       const diagnostic = selection.diagnostics.find((d) =>
         d.path === item.path && d.endpoint === item.endpoint && d.candidateId === item.id);
       const record: TraversalAttemptDiagnostic = {
@@ -331,67 +377,84 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         startedAt: 0,
       };
     });
-    let winnerSettled = false;
-    this.raceHello = undefined;
-    const releaseActiveBatch = () => {
-      if (this.cancelActiveBatch === cancelBatch) this.cancelActiveBatch = null;
-      if (this.flushOpenedFallbacksForRace === flushOpenedFallbacks) this.flushOpenedFallbacksForRace = null;
+    const releaseActiveBatch = (raceToRelease: NonNullable<TraversalSocket['standardRace']>) => {
+      this.clearStandardStaggerTimers(raceToRelease);
+      if (this.standardRace === raceToRelease) this.standardRace = null;
+      if (this.cancelActiveBatch === raceToRelease.cancelBatch) this.cancelActiveBatch = null;
+      if (this.flushOpenedFallbacksForRace === raceToRelease.flushOpenedFallbacks) this.flushOpenedFallbacksForRace = null;
     };
-    const cancelBatch = (code?: number, reason?: string) => {
-      releaseActiveBatch();
-      for (const attempt of attempts) {
-        attempt.advanced = true;
-        if (attempt.timer !== null) {
-          this.platform.timers.clearTimeout(attempt.timer);
-          attempt.timer = null;
-        }
-        try {
-          attempt.backend.close(code, reason);
-        } catch (error) {
-          console.warn('[TraversalSocket] Failed to close cancelled backend:', error);
-        }
-      }
-    };
-    this.cancelActiveBatch = cancelBatch;
-    let provisionalAttempt: (typeof attempts)[number] | null = null;
-    const openedFallbacks: (typeof attempts)[number][] = [];
-    const flushOpenedFallbacks = () => {
-      const batchAction = TRAVERSAL_RACE_FALLBACK_GATE_CHIPS.run(TRAVERSAL_RACE_FALLBACK_GATE_TABLE, {
-        phase: 'flush-batch',
-        hasRaceHello: Boolean(this.raceHello),
-        winnerSettled,
-        closedByClient: this.closedByClient,
-        hasAttempt: true,
-        attemptSettled: false,
-        attemptAdvanced: false,
-      });
-      if (batchAction !== 'send-race-hello') return;
-      const queued = openedFallbacks.splice(0);
-      for (const fallback of queued) {
-        const itemAction = TRAVERSAL_RACE_FALLBACK_GATE_CHIPS.run(TRAVERSAL_RACE_FALLBACK_GATE_TABLE, {
-          phase: 'flush-item',
-          hasRaceHello: Boolean(this.raceHello),
-          winnerSettled,
-          closedByClient: this.closedByClient,
-          hasAttempt: true,
-          attemptSettled: fallback.settled,
-          attemptAdvanced: fallback.advanced,
-        });
-        if (itemAction !== 'send-race-hello') continue;
-        if (fallback.timer !== null) this.platform.timers.clearTimeout(fallback.timer);
-        fallback.timer = this.platform.timers.setTimeout(() => {
-          failAttempt(fallback, 'mux-ready confirmation timeout', 'error');
-        }, OPEN_CONFIRMATION_TIMEOUT_MS);
-        try {
-          fallback.backend.send(this.raceHello!);
-        } catch {
-          failAttempt(fallback, 'mux-hello send failed', 'error');
-        }
-      }
-    };
-    this.flushOpenedFallbacksForRace = flushOpenedFallbacks;
+    let race: NonNullable<TraversalSocket['standardRace']>;
+    if (existingRace) {
+      race = existingRace;
+    } else {
+      const created: NonNullable<TraversalSocket['standardRace']> = {
+        attempts: [],
+        staggerTimers: [],
+        openedFallbacks: [],
+        provisionalAttempt: null,
+        winnerSettled: false,
+        cancelled: false,
+        cancelBatch: (code?: number, reason?: string) => {
+          created.cancelled = true;
+          created.openedFallbacks.length = 0;
+          created.provisionalAttempt = null;
+          releaseActiveBatch(created);
+          for (const attempt of created.attempts) {
+            attempt.advanced = true;
+            if (attempt.timer !== null) {
+              this.platform.timers.clearTimeout(attempt.timer);
+              attempt.timer = null;
+            }
+            try {
+              attempt.backend.close(code, reason);
+            } catch (error) {
+              console.warn('[TraversalSocket] Failed to close cancelled backend:', error);
+            }
+          }
+        },
+        flushOpenedFallbacks: () => {
+          const batchAction = TRAVERSAL_RACE_FALLBACK_GATE_CHIPS.run(TRAVERSAL_RACE_FALLBACK_GATE_TABLE, {
+            phase: 'flush-batch',
+            hasRaceHello: Boolean(this.raceHello),
+            winnerSettled: created.winnerSettled,
+            closedByClient: this.closedByClient,
+            hasAttempt: true,
+            attemptSettled: false,
+            attemptAdvanced: false,
+          });
+          if (batchAction !== 'send-race-hello') return;
+          const queued = created.openedFallbacks.splice(0);
+          for (const fallback of queued) {
+            const itemAction = TRAVERSAL_RACE_FALLBACK_GATE_CHIPS.run(TRAVERSAL_RACE_FALLBACK_GATE_TABLE, {
+              phase: 'flush-item',
+              hasRaceHello: Boolean(this.raceHello),
+              winnerSettled: created.winnerSettled,
+              closedByClient: this.closedByClient,
+              hasAttempt: true,
+              attemptSettled: fallback.settled,
+              attemptAdvanced: fallback.advanced,
+            });
+            if (itemAction !== 'send-race-hello') continue;
+            if (fallback.timer !== null) this.platform.timers.clearTimeout(fallback.timer);
+            fallback.timer = this.platform.timers.setTimeout(() => {
+              failAttempt(fallback, 'mux-ready confirmation timeout', 'error');
+            }, OPEN_CONFIRMATION_TIMEOUT_MS);
+            try {
+              fallback.backend.send(this.raceHello!);
+            } catch {
+              failAttempt(fallback, 'mux-hello send failed', 'error');
+            }
+          }
+        },
+      };
+      this.standardRace = created;
+      this.cancelActiveBatch = created.cancelBatch;
+      this.flushOpenedFallbacksForRace = created.flushOpenedFallbacks;
+      race = created;
+    }
+    race.attempts.push(...attempts);
     const promoteOpenedCandidate = (candidate: (typeof attempts)[number], reason: string | undefined) => {
-      provisionalAttempt = candidate;
+      race.provisionalAttempt = candidate;
       if (candidate.timer !== null) {
         this.platform.timers.clearTimeout(candidate.timer);
         candidate.timer = null;
@@ -401,13 +464,13 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       this.pendingSettle = () => settleWinner(candidate);
       this.pendingConfirmationTimer = this.platform.timers.setTimeout(() => {
         this.pendingConfirmationTimer = null;
-        const failed = provisionalAttempt;
+        const failed = race.provisionalAttempt;
         this.pendingSettle = null;
-        provisionalAttempt = null;
+        race.provisionalAttempt = null;
         const failAction = TRAVERSAL_RACE_FALLBACK_GATE_CHIPS.run(TRAVERSAL_RACE_FALLBACK_GATE_TABLE, {
           phase: 'confirm-timeout-fail',
           hasRaceHello: Boolean(this.raceHello),
-          winnerSettled,
+          winnerSettled: race.winnerSettled,
           closedByClient: this.closedByClient,
           hasAttempt: Boolean(failed),
           attemptSettled: Boolean(failed?.settled),
@@ -415,11 +478,11 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         });
         if (failAction !== 'fail-timed-out-provisional' || !failed) return;
         failAttempt(failed, reason || 'mux-ready confirmation timeout', 'error');
-        const next = openedFallbacks.shift();
+        const next = race.openedFallbacks.shift();
         const promoteAction = TRAVERSAL_RACE_FALLBACK_GATE_CHIPS.run(TRAVERSAL_RACE_FALLBACK_GATE_TABLE, {
           phase: 'confirm-timeout-promote',
           hasRaceHello: Boolean(this.raceHello),
-          winnerSettled,
+          winnerSettled: race.winnerSettled,
           closedByClient: this.closedByClient,
           hasAttempt: Boolean(next),
           attemptSettled: Boolean(next?.settled),
@@ -432,9 +495,9 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       }, OPEN_CONFIRMATION_TIMEOUT_MS);
     };
     const failAttempt = (attempt: (typeof attempts)[number], reason: string, stage: 'closed' | 'error') => {
-      if (attempt.settled || attempt.advanced || this.closedByClient) return;
-      const fallbackIndex = openedFallbacks.indexOf(attempt);
-      if (fallbackIndex >= 0) openedFallbacks.splice(fallbackIndex, 1);
+      if (attempt.settled || attempt.advanced || this.closedByClient || race.cancelled) return;
+      const fallbackIndex = race.openedFallbacks.indexOf(attempt);
+      if (fallbackIndex >= 0) race.openedFallbacks.splice(fallbackIndex, 1);
       attempt.advanced = true;
       if (attempt.timer !== null) {
         this.platform.timers.clearTimeout(attempt.timer);
@@ -450,22 +513,22 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       } catch (error) {
         console.warn('[TraversalSocket] Failed to close failed backend:', error);
       }
-      if (!winnerSettled && attempts.every((item) => item.settled || item.advanced)) {
-        releaseActiveBatch();
+      if (!race.winnerSettled && race.attempts.every((item) => item.settled || item.advanced)) {
+        releaseActiveBatch(race);
         this.connectNext();
       }
     };
     const settleWinner = (attempt: (typeof attempts)[number]) => {
-      if (winnerSettled || attempt.settled || attempt.advanced || this.closedByClient) return;
-      winnerSettled = true;
+      if (race.winnerSettled || race.cancelled || attempt.settled || attempt.advanced || this.closedByClient) return;
+      race.winnerSettled = true;
       attempt.settled = true;
       attempt.advanced = true;
-      releaseActiveBatch();
+      releaseActiveBatch(race);
       if (attempt.timer !== null) {
         this.platform.timers.clearTimeout(attempt.timer);
         attempt.timer = null;
       }
-      for (const other of attempts) {
+      for (const other of race.attempts) {
         if (other === attempt) continue;
         const wasAlreadyAdvanced = other.advanced;
         other.advanced = true;
@@ -489,8 +552,9 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       this.markAttempt(attempt.candidate, 'open', true, undefined, rttMs, attempt.record.score, attempt.record);
       this.diagnostics.stage = 'open';
       this.diagnostics.reason = undefined;
-      if (attempt.pathDiagnostic) Object.assign(this.diagnostics, attempt.pathDiagnostic);
-      this.diagnostics.resolvedPath = this.diagnostics.resolvedPath || attempt.candidate.path;
+      this.diagnostics.resolvedPath = attempt.pathDiagnostic?.resolvedPath || attempt.candidate.path;
+      this.diagnostics.resolvedRelayTransport = attempt.pathDiagnostic?.resolvedRelayTransport;
+      this.diagnostics.selectedIcePair = attempt.pathDiagnostic?.selectedIcePair;
       this.diagnostics.resolvedEndpoint = attempt.candidate.endpoint;
       if (!this.requireOpenConfirmation) this.onopen?.();
     };
@@ -533,7 +597,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
                 this.platform.timers.clearTimeout(attempt.timer);
                 attempt.timer = null;
               }
-              openedFallbacks.push(attempt);
+              race.openedFallbacks.push(attempt);
               return;
             }
             case 'promote-provisional-and-notify':
@@ -559,7 +623,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
             hasRaceHello: Boolean(this.raceHello),
             isValidMuxReadyForStandby,
             requireOpenConfirmation: this.requireOpenConfirmation,
-            isProvisionalAttempt: attempt === provisionalAttempt,
+            isProvisionalAttempt: attempt === race.provisionalAttempt,
           });
           switch (messageAction) {
             case 'ignore':
@@ -570,7 +634,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
             case 'promote-race-winner-and-forward':
               this.backend = attempt.backend;
               this.activeCandidate = attempt.candidate;
-              provisionalAttempt = attempt;
+              race.provisionalAttempt = attempt;
               this.pendingSettle = () => settleWinner(attempt);
               this.onmessage?.(event);
               return;
@@ -631,8 +695,8 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
           }
         },
         onpath: (path, relayTransport, selectedIcePair) => {
-          if (this.standbyHostId && !attempt.settled) {
-            attempt.pathDiagnostic = { resolvedPath: path, resolvedRelayTransport: relayTransport, selectedIcePair };
+          attempt.pathDiagnostic = { resolvedPath: path, resolvedRelayTransport: relayTransport, selectedIcePair };
+          if ((this.standbyHostId && !attempt.settled) || (race.provisionalAttempt && attempt !== race.provisionalAttempt)) {
             return;
           }
           this.diagnostics.resolvedPath = path;
@@ -640,6 +704,34 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
           this.diagnostics.selectedIcePair = selectedIcePair;
         },
       });
+    }
+    const hasUnattemptedCandidates = this.candidates.some(
+      (item) => !this.attemptedCandidateKeys.has(this.candidateKey(item)),
+    );
+    if (
+      !this.boundInitial
+      && hasUnattemptedCandidates
+      && !race.winnerSettled
+      && !race.cancelled
+      && !this.closedByClient
+      && this.standardRace === race
+    ) {
+      const staggerTimer = this.platform.timers.setTimeout(() => {
+        const index = race.staggerTimers.indexOf(staggerTimer);
+        if (index >= 0) race.staggerTimers.splice(index, 1);
+        if (
+          race.winnerSettled
+          || race.cancelled
+          || this.closedByClient
+          || this.standardRace !== race
+        ) return;
+        const stillHasUnattempted = this.candidates.some(
+          (item) => !this.attemptedCandidateKeys.has(this.candidateKey(item)),
+        );
+        if (!stillHasUnattempted) return;
+        this.connectNext();
+      }, DIRECT_FIRST_STAGGER_WINDOW_MS);
+      race.staggerTimers.push(staggerTimer);
     }
   }
   private connectInitialBatch(

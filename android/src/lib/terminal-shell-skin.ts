@@ -8,12 +8,27 @@ export const CONTROL_DEPTH_OPTIONS = [
   { id: 'raised', label: '立体', description: '使用高光和按压阴影' },
 ] as const;
 
+function readSystemColorSchemePreference(): EffectiveTerminalShellSkin | null {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return null;
+  }
+  if (window.matchMedia('(prefers-color-scheme: light)').matches) {
+    return 'light';
+  }
+  if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+    return 'black';
+  }
+  return null;
+}
+
 export function resolveEffectiveTerminalShellSkin(
   skin: TerminalShellSkin | undefined,
   date: Date = new Date(),
 ): EffectiveTerminalShellSkin {
 if ((skin === 'black' || skin === 'light')) return skin as EffectiveTerminalShellSkin;
 if ((skin === 'blue')) return 'black' as const;
+const systemPref = readSystemColorSchemePreference();
+if (systemPref !== null) return systemPref;
 const hour = date.getHours() + date.getMinutes() / 60;
 return hour >= 6 && hour < 18 ? 'light' : 'black';
 }
@@ -44,9 +59,15 @@ const refresh = () => {
     };
 refresh();
 document.addEventListener('visibilitychange', refresh);
+const mql = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  ? window.matchMedia('(prefers-color-scheme: light)')
+  : null;
+const onSchemeChange = () => setNow(new Date());
+mql?.addEventListener?.('change', onSchemeChange);
 return () => {
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', refresh);
+      mql?.removeEventListener?.('change', onSchemeChange);
     };
 }, [skin]);
   return resolveEffectiveTerminalShellSkin(skin as TerminalShellSkin | undefined, now);

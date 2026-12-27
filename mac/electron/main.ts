@@ -422,6 +422,14 @@ if ((screenshotHelperOnlyMode)) return;
 }
 }
 
+function broadcastSystemWake(reason: 'resume' | 'unlock-screen'): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) {
+      win.webContents.send('zterm:system-wake', { reason });
+    }
+  }
+}
+
 const capturedShortcutWebContents = new Set<number>();
 const interceptedDownCodes = new Map<number, Set<string>>();
 let hotkeyTapChild: ChildProcess | null = null;
@@ -1813,11 +1821,6 @@ function resolveConfiguredStorageMount(): { mountRoot: string; shareDirName: str
           };
       }
     }
-    const t2sMountBase = path.join(homedir(), 'Mounts', 't2s-nvme11');
-    for (let __policyOnce52 = (existsSync(t2sMountBase)) ? 1 : 0; __policyOnce52-- > 0;) return {
-        mountRoot: path.join(t2sMountBase, 'zterm-hub'),
-        shareDirName: 'share',
-      };
     return null;
   } catch {
     return null;
@@ -2082,8 +2085,14 @@ app.whenReady().then(async () => {
   captureCurrentClipboardEntry();
   clipboardPollTimer = setInterval(captureCurrentClipboardEntry, 1500);
 
-  powerMonitor.on('resume', () => restartHotkeyTapAfterWake());
-  powerMonitor.on('unlock-screen', () => restartHotkeyTapAfterWake());
+  powerMonitor.on('resume', () => {
+    restartHotkeyTapAfterWake();
+    broadcastSystemWake('resume');
+  });
+  powerMonitor.on('unlock-screen', () => {
+    restartHotkeyTapAfterWake();
+    broadcastSystemWake('unlock-screen');
+  });
 
     if ((!screenshotHelperOnlyMode)) {
   writeMacInputDiag({ src: 'app-ready', action: 'ax-enabled' });

@@ -25,6 +25,11 @@ final class AndroidRouteDecisionEngine {
         FAIL_AND_SCHEDULE_BACKOFF
     }
 
+    enum NetworkTransitionAction {
+        SOFT_PROBE_KEEP_ALIVE,
+        RETIRE_IMMEDIATELY
+    }
+
     enum SendAdmissionAction {
         REJECT_TARGET_STOPPED,
         REJECT_CHANNEL_NOT_OPEN,
@@ -114,7 +119,30 @@ final class AndroidRouteDecisionEngine {
           "fastPathRelay": {
             "rows": [
               {"when": "hasStore && hasTarget && profilePresent && epochMatches && relayPath && recentDirectFailure", "result": true},
+              {"when": "hasStore && hasTarget && fingerprintRelayPath", "result": true},
               {"when": "true", "result": false}
+            ]
+          },
+          "networkTransitionProbe": {
+            "derive": {
+              "isVpnTransition": "reason in ['vpn-overlay-added', 'vpn-overlay-removed']",
+              "isReadyOrOpen": "state in ['MUX_READY', 'CHANNELS_READY', 'HEALTHY']"
+            },
+            "rows": [
+              {"when": "isVpnTransition && isReadyOrOpen && hasTransport && hasGeneration", "result": "SOFT_PROBE_KEEP_ALIVE"},
+              {"when": "true", "result": "RETIRE_IMMEDIATELY"}
+            ]
+          },
+          "networkFingerprint": {
+            "rows": [
+              {"when": "!hasCapabilities", "result": "unknown"},
+              {"when": "hasWifi && hasVpn", "result": "wifi+vpn"},
+              {"when": "hasWifi && !hasVpn", "result": "wifi"},
+              {"when": "hasCellular && hasVpn", "result": "cellular+vpn"},
+              {"when": "hasCellular && !hasVpn", "result": "cellular"},
+              {"when": "hasEthernet && hasVpn", "result": "ethernet+vpn"},
+              {"when": "hasEthernet && !hasVpn", "result": "ethernet"},
+              {"when": "true", "result": "unknown"}
             ]
           },
           "probeUpgrade": {
@@ -211,6 +239,38 @@ final class AndroidRouteDecisionEngine {
         return NetworkRetireAction.valueOf(POLICY.action("networkRetire", facts));
     }
 
+    static NetworkTransitionAction decideNetworkTransitionAction(
+        String reason,
+        AndroidConnectionServiceSnapshot.State state,
+        boolean hasTransport,
+        boolean hasGeneration
+    ) {
+        Map<String, Object> facts = AndroidRouteHostFacts.facts(
+            "reason", reason,
+            "state", Optional.ofNullable(state).map(Enum::name).orElse(null),
+            "hasTransport", hasTransport,
+            "hasGeneration", hasGeneration
+        );
+        return NetworkTransitionAction.valueOf(POLICY.action("networkTransitionProbe", facts));
+    }
+
+    static String resolveNetworkFingerprint(
+        boolean hasCapabilities,
+        boolean hasWifi,
+        boolean hasCellular,
+        boolean hasEthernet,
+        boolean hasVpn
+    ) {
+        Map<String, Object> facts = AndroidRouteHostFacts.facts(
+            "hasCapabilities", hasCapabilities,
+            "hasWifi", hasWifi,
+            "hasCellular", hasCellular,
+            "hasEthernet", hasEthernet,
+            "hasVpn", hasVpn
+        );
+        return POLICY.action("networkFingerprint", facts);
+    }
+
     static SendAdmissionAction decideSendAdmission(
         long highWaterBytes,
         boolean stopped, boolean requireOpenedChannel, boolean hasSafeChannelId,
@@ -249,14 +309,25 @@ final class AndroidRouteDecisionEngine {
     }
 
     static boolean shouldFastPathRelay(AndroidRouteProfileStore profileStore, String targetKey, long networkEpoch, long nowMs) {
+        return shouldFastPathRelay(profileStore, targetKey, networkEpoch, nowMs, null);
+    }
+
+    static boolean shouldFastPathRelay(AndroidRouteProfileStore profileStore, String targetKey,
+                                       long networkEpoch, long nowMs, String networkFingerprint) {
         AndroidRouteProfileStore.RouteProfile profile =
             Optional.ofNullable(profileStore).map(store -> store.readProfile(targetKey)).orElse(null);
+        AndroidRouteProfileStore.RouteProfile fingerprintProfile =
+            Optional.ofNullable(profileStore)
+                .map(store -> store.readProfile(targetKey, networkFingerprint))
+                .orElse(null);
         Map<String, Object> facts = AndroidRouteHostFacts.facts(
             "hasStore", profileStore != null,
             "hasTarget", targetKey != null,
             "profilePresent", profile != null,
             "epochMatches", profile != null && profile.networkEpoch == networkEpoch,
             "relayPath", profile != null && ("rtc-relay".equals(profile.lastGoodPath) || "ws-relay".equals(profile.lastGoodPath)),
+            "fingerprintRelayPath", fingerprintProfile != null
+                && ("rtc-relay".equals(fingerprintProfile.lastGoodPath) || "ws-relay".equals(fingerprintProfile.lastGoodPath)),
             "recentDirectFailure", Optional.ofNullable(profileStore)
                 .map(store -> store.hasRecentFailure(targetKey, "rtc-direct", networkEpoch, nowMs))
                 .orElse(false)

@@ -19,14 +19,21 @@ final class AndroidRouteProfileStore {
         final long lastRttMs;
         final long networkEpoch;
         final long verifiedAtMs;
+        final String networkFingerprint;
 
         RouteProfile(String lastGoodPath, String lastEndpoint, long lastRttMs,
                      long networkEpoch, long verifiedAtMs) {
+            this(lastGoodPath, lastEndpoint, lastRttMs, networkEpoch, verifiedAtMs, "unknown");
+        }
+
+        RouteProfile(String lastGoodPath, String lastEndpoint, long lastRttMs,
+                     long networkEpoch, long verifiedAtMs, String networkFingerprint) {
             this.lastGoodPath = lastGoodPath;
             this.lastEndpoint = lastEndpoint;
             this.lastRttMs = lastRttMs;
             this.networkEpoch = networkEpoch;
             this.verifiedAtMs = verifiedAtMs;
+            this.networkFingerprint = normalizeFingerprint(networkFingerprint);
         }
     }
 
@@ -35,19 +42,41 @@ final class AndroidRouteProfileStore {
         final Map<String, Long> failedAtByPath = new HashMap<>();
     }
 
+    private static String normalizeFingerprint(String networkFingerprint) {
+        if (networkFingerprint == null) {
+            return "unknown";
+        }
+        String trimmed = networkFingerprint.trim();
+        return trimmed.isEmpty() ? "unknown" : trimmed;
+    }
+
+    private static String fingerprintProfileKey(String targetKey, String normalizedFingerprint) {
+        return targetKey + "\u0000" + normalizedFingerprint;
+    }
+
     private final Map<String, RouteProfile> profilesByTarget = new ConcurrentHashMap<>();
+    private final Map<String, RouteProfile> profilesByTargetAndFingerprint = new ConcurrentHashMap<>();
     private final Map<String, FailureBucket> failuresByTarget = new ConcurrentHashMap<>();
 
     void recordSuccess(String targetKey, String path, String endpoint,
                        long rttMs, long networkEpoch, long nowMs) {
+        recordSuccess(targetKey, path, endpoint, rttMs, networkEpoch, nowMs, null);
+    }
+
+    void recordSuccess(String targetKey, String path, String endpoint,
+                       long rttMs, long networkEpoch, long nowMs, String networkFingerprint) {
         if (!AndroidRouteProfilePolicy.isValidEntry(
                 targetKey != null, path != null, path == null || path.isEmpty())) {
             return;
         }
-        profilesByTarget.put(
-            targetKey,
-            new RouteProfile(path, endpoint == null ? "" : endpoint, rttMs, networkEpoch, nowMs)
-        );
+        String normalizedFingerprint = normalizeFingerprint(networkFingerprint);
+        RouteProfile profile = new RouteProfile(
+            path, endpoint == null ? "" : endpoint, rttMs, networkEpoch, nowMs, normalizedFingerprint);
+        profilesByTarget.put(targetKey, profile);
+        if (!"unknown".equals(normalizedFingerprint)) {
+            profilesByTargetAndFingerprint.put(
+                fingerprintProfileKey(targetKey, normalizedFingerprint), profile);
+        }
         FailureBucket bucket = failuresByTarget.get(targetKey);
         if (bucket != null) {
             synchronized (bucket) {
@@ -80,6 +109,18 @@ final class AndroidRouteProfileStore {
         return profilesByTarget.get(targetKey);
     }
 
+    RouteProfile readProfile(String targetKey, String networkFingerprint) {
+        if (targetKey == null) {
+            return null;
+        }
+        String normalizedFingerprint = normalizeFingerprint(networkFingerprint);
+        if ("unknown".equals(normalizedFingerprint)) {
+            return null;
+        }
+        return profilesByTargetAndFingerprint.get(
+            fingerprintProfileKey(targetKey, normalizedFingerprint));
+    }
+
     boolean hasRecentFailure(String targetKey, String path, long networkEpoch, long nowMs) {
         FailureBucket bucket = targetKey == null || path == null ? null : failuresByTarget.get(targetKey);
         if (bucket == null) {
@@ -104,6 +145,7 @@ final class AndroidRouteProfileStore {
 
     void clearAll() {
         profilesByTarget.clear();
+        profilesByTargetAndFingerprint.clear();
         failuresByTarget.clear();
     }
 }

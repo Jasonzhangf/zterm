@@ -437,7 +437,7 @@ async fn dagpipe_inspect() -> impl IntoResponse {
 }
 
 #[cfg(target_os = "macos")]
-fn query_tcc_permissions() -> (bool, bool) {
+pub(crate) fn query_tcc_permissions() -> (bool, bool) {
     #[link(name = "ApplicationServices", kind = "framework")]
     extern "C" {
         fn AXIsProcessTrusted() -> bool;
@@ -450,7 +450,7 @@ fn query_tcc_permissions() -> (bool, bool) {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn query_tcc_permissions() -> (bool, bool) {
+pub(crate) fn query_tcc_permissions() -> (bool, bool) {
     (true, true)
 }
 
@@ -611,7 +611,7 @@ pub(crate) fn lookup_catalog_window_title(
     }
 }
 
-pub(crate) async fn collect_active_encoder_groups(
+pub(crate) async fn collect_live_active_encoder_groups(
     state: &Arc<AppState>,
     catalog_windows: Option<&[Value]>,
 ) -> Vec<Value> {
@@ -723,7 +723,14 @@ pub(crate) async fn collect_active_encoder_groups(
         ));
     }
     out.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-    let mut groups: Vec<Value> = out.into_iter().map(|(_, _, v)| v).collect();
+    out.into_iter().map(|(_, _, v)| v).collect()
+}
+
+pub(crate) async fn collect_active_encoder_groups(
+    state: &Arc<AppState>,
+    catalog_windows: Option<&[Value]>,
+) -> Vec<Value> {
+    let mut groups = collect_live_active_encoder_groups(state, catalog_windows).await;
     let has_live_app_group = groups
         .iter()
         .any(|g| g.get("kind").and_then(Value::as_str) == Some("app-group"));

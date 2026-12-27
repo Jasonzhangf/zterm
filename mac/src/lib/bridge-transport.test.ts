@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBridgeTransportController } from './bridge-transport';
 import type { BridgeServerMessage, EditableHost } from '@zterm/shared';
 
-const CLIENT_PING_INTERVAL_MS = 10000;
-const CLIENT_PONG_TIMEOUT_MS = 25000;
+const CLIENT_PING_INTERVAL_MS = 8000;
+const CLIENT_PONG_TIMEOUT_MS = 14000;
 
 class MockWebSocket {
   static CONNECTING = 0;
@@ -71,6 +71,12 @@ function readSent(ws: MockWebSocket) {
 
 describe('Mac bridge transport connection', () => {
   const originalWebSocket = globalThis.WebSocket;
+  const controllers: ReturnType<typeof createBridgeTransportController>[] = [];
+  const makeController = () => {
+    const c = createBridgeTransportController();
+    controllers.push(c);
+    return c;
+  };
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -79,6 +85,9 @@ describe('Mac bridge transport connection', () => {
   });
 
   afterEach(() => {
+    while (controllers.length > 0) {
+      controllers.pop()!.dispose();
+    }
     vi.useRealTimers();
     vi.unstubAllGlobals();
     globalThis.WebSocket = originalWebSocket;
@@ -86,7 +95,7 @@ describe('Mac bridge transport connection', () => {
   });
 
   it('opens daemon websocket, completes ticket handshake, and sends client requests on the live socket', () => {
-    const controller = createBridgeTransportController();
+    const controller = makeController();
     const serverMessages: BridgeServerMessage[] = [];
 
     controller.connect(makeHost(), {
@@ -176,7 +185,7 @@ describe('Mac bridge transport connection', () => {
   });
 
   it('does not report stale websocket messages after reconnect replaces the active socket', () => {
-    const controller = createBridgeTransportController();
+    const controller = makeController();
     controller.connect(makeHost({ name: 'first' }));
     const firstWs = MockWebSocket.instances[0]!;
 
@@ -217,7 +226,7 @@ describe('Mac bridge transport connection', () => {
   });
 
   it('projects an unexpected live websocket close as explicit error for reconnect recovery', () => {
-    const controller = createBridgeTransportController();
+    const controller = makeController();
     controller.connect(makeHost());
     const ws = MockWebSocket.instances[0]!;
     ws.triggerOpen();
@@ -249,7 +258,7 @@ describe('Mac bridge transport connection', () => {
   });
 
   it('closes a stale open websocket and schedules reconnect when heartbeat pong times out', () => {
-    const controller = createBridgeTransportController();
+    const controller = makeController();
     const nowSpy = vi.spyOn(Date, 'now');
     let now = 1_000;
     nowSpy.mockImplementation(() => now);
@@ -277,7 +286,7 @@ describe('Mac bridge transport connection', () => {
         error: 'Bridge heartbeat timed out',
       });
 
-      vi.advanceTimersByTime(1_000);
+      vi.advanceTimersByTime(300);
       expect(MockWebSocket.instances).toHaveLength(2);
     } finally {
       nowSpy.mockRestore();
@@ -285,7 +294,7 @@ describe('Mac bridge transport connection', () => {
   });
 
   it('closes stale socket and auto-reconnects on recoverable mux-channel-closed error', () => {
-    const controller = createBridgeTransportController();
+    const controller = makeController();
     controller.connect(makeHost());
     const firstWs = MockWebSocket.instances[0]!;
     firstWs.triggerOpen();
@@ -306,7 +315,7 @@ describe('Mac bridge transport connection', () => {
     expect(firstWs.readyState).toBe(MockWebSocket.CLOSED);
     expect(controller.getState().status).toBe('error');
 
-    vi.advanceTimersByTime(1_000);
+    vi.advanceTimersByTime(300);
     expect(MockWebSocket.instances).toHaveLength(2);
     const secondWs = MockWebSocket.instances[1]!;
     secondWs.triggerOpen();
@@ -334,7 +343,7 @@ describe('Mac bridge transport connection', () => {
       ['tmux_session_unavailable', 'Session missing'],
     ] as const) {
       MockWebSocket.reset();
-      const controller = createBridgeTransportController();
+      const controller = makeController();
       controller.connect(makeHost());
       const ws = MockWebSocket.instances[0]!;
       ws.triggerOpen();
@@ -360,7 +369,7 @@ describe('Mac bridge transport connection', () => {
   });
 
   it('does not poison transport status on business errors like paste_image_failed', () => {
-    const controller = createBridgeTransportController();
+    const controller = makeController();
     controller.connect(makeHost());
     const ws = MockWebSocket.instances[0]!;
     ws.triggerOpen();
@@ -386,8 +395,8 @@ describe('Mac bridge transport connection', () => {
     });
   });
 
-  it('triggers immediate reconnect when user sends input after max reconnect attempts exhausted', () => {
-    const controller = createBridgeTransportController();
+  it('keeps retrying persistently after initial connect at capped 10s backoff until manual disconnect', () => {
+    const controller = makeController();
     controller.connect(makeHost());
     let ws = MockWebSocket.instances[0]!;
     ws.triggerOpen();
@@ -400,24 +409,157 @@ describe('Mac bridge transport connection', () => {
       payload: { sessionId: 'daemon-session-1' },
     } as BridgeServerMessage);
 
-    // Exhaust MAX_RECONNECT_ATTEMPTS (6)
-    for (let i = 0; i < 6; i += 1) {
+    // Retry past legacy 6-attempt cap; backoff caps at 10_000ms.
+    for (let i = 0; i < 10; i += 1) {
+      const beforeCount = MockWebSocket.instances.length;
       ws.close(1006, 'lost');
-      vi.advanceTimersByTime(20_000);
+      vi.advanceTimersByTime(10_000);
+      expect(MockWebSocket.instances.length).toBe(beforeCount + 1);
       ws = MockWebSocket.instances[MockWebSocket.instances.length - 1]!;
     }
-    ws.close(1006, 'lost-final');
-    const countAfterExhaustion = MockWebSocket.instances.length;
+
+    // Manual disconnect halts persistent retries.
+    const countBeforeDisconnect = MockWebSocket.instances.length;
+    controller.disconnect();
     vi.advanceTimersByTime(60_000);
-    expect(MockWebSocket.instances).toHaveLength(countAfterExhaustion);
-    expect(controller.getState().status).toBe('error');
+    expect(MockWebSocket.instances).toHaveLength(countBeforeDisconnect);
+    expect(controller.getState().status).toBe('idle');
+    controller.dispose();
+  });
+
+  it('triggers immediate reconnect when user sends input after never-connected retries exhaust', () => {
+    const controller = makeController();
+    controller.connect(makeHost());
+    const ws = MockWebSocket.instances[0]!;
+    ws.close(1006, 'initial-fail');
+    vi.advanceTimersByTime(300);
+    expect(MockWebSocket.instances).toHaveLength(2);
+    const secondWs = MockWebSocket.instances[1]!;
+    secondWs.close(1006, 'initial-fail-2');
+    vi.advanceTimersByTime(60_000);
+    expect(MockWebSocket.instances).toHaveLength(2);
 
     controller.sendInput('wake\r');
-    expect(MockWebSocket.instances).toHaveLength(countAfterExhaustion + 1);
+    expect(MockWebSocket.instances).toHaveLength(3);
+    controller.dispose();
+  });
+
+  it('wakes backoff immediately on online/system-wake and cleans up listeners on dispose', () => {
+    let wakeListener: ((payload: { reason: string }) => void) | null = null;
+    const unsubscribeWake = vi.fn(() => { wakeListener = null; });
+    const prevZtermMac = (window as unknown as { ztermMac?: unknown }).ztermMac;
+    (window as unknown as { ztermMac?: unknown }).ztermMac = {
+      platform: 'mac',
+      onSystemWake: vi.fn((cb: (payload: { reason: string }) => void) => {
+        wakeListener = cb;
+        return unsubscribeWake;
+      }),
+    };
+    const controller = makeController();
+    try {
+      controller.connect(makeHost());
+      const ws = MockWebSocket.instances[0]!;
+      ws.triggerOpen();
+      ws.triggerMessage({
+        type: 'mux-ready',
+        payload: { version: 1, daemonHostId: 'mac-studio' },
+      } as unknown as BridgeServerMessage);
+      ws.triggerMessage({
+        type: 'connected',
+        payload: { sessionId: 'daemon-session-1' },
+      } as BridgeServerMessage);
+
+      // Push backoff to a longer window (first 300ms, then 600ms, then 1200ms).
+      ws.close(1006, 'drop-1');
+      vi.advanceTimersByTime(300);
+      MockWebSocket.instances[1]!.close(1006, 'drop-2');
+      vi.advanceTimersByTime(600);
+      MockWebSocket.instances[2]!.close(1006, 'drop-3');
+      expect(MockWebSocket.instances).toHaveLength(3);
+
+      // online event immediately cancels backoff and reconnects.
+      window.dispatchEvent(new Event('online'));
+      expect(MockWebSocket.instances).toHaveLength(4);
+
+      // system-wake also wakes backoff immediately.
+      MockWebSocket.instances[3]!.close(1006, 'drop-4');
+      expect(MockWebSocket.instances).toHaveLength(4);
+      wakeListener?.({ reason: 'resume' });
+      expect(MockWebSocket.instances).toHaveLength(5);
+
+      controller.dispose();
+      expect(unsubscribeWake).toHaveBeenCalledTimes(1);
+      window.dispatchEvent(new Event('online'));
+      expect(MockWebSocket.instances).toHaveLength(5);
+    } finally {
+      (window as unknown as { ztermMac?: unknown }).ztermMac = prevZtermMac;
+    }
+  });
+
+  it('runs a 1200ms fast liveness probe on system-wake/visibilitychange and reconnects zombie sockets only if silent', () => {
+    const nowSpy = vi.spyOn(Date, 'now');
+    let now = 10_000;
+    nowSpy.mockImplementation(() => now);
+    const prevVisibilityDescriptor = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    let wakeListener: ((payload: { reason: string }) => void) | null = null;
+    const prevZtermMac = (window as unknown as { ztermMac?: unknown }).ztermMac;
+    (window as unknown as { ztermMac?: unknown }).ztermMac = {
+      platform: 'mac',
+      onSystemWake: vi.fn((cb: (payload: { reason: string }) => void) => {
+        wakeListener = cb;
+        return () => { wakeListener = null; };
+      }),
+    };
+    const controller = makeController();
+    try {
+      controller.connect(makeHost());
+      const ws = MockWebSocket.instances[0]!;
+      ws.triggerOpen();
+      ws.triggerMessage({
+        type: 'mux-ready',
+        payload: { version: 1, daemonHostId: 'mac-studio' },
+      } as unknown as BridgeServerMessage);
+      ws.triggerMessage({
+        type: 'connected',
+        payload: { sessionId: 'daemon-session-1' },
+      } as BridgeServerMessage);
+
+      // Case 1: visibilitychange after >=2s silence sends ping; pong cancels zombie reconnect.
+      ws.sent.length = 0;
+      now += 2_500;
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(readSent(ws).some((m) => m.type === 'mux-ping')).toBe(true);
+      now += 300;
+      ws.triggerMessage({ type: 'mux-pong', payload: { sentAt: now - 300, receivedAt: now } } as unknown as BridgeServerMessage);
+      vi.advanceTimersByTime(1_200);
+      expect(ws.readyState).toBe(MockWebSocket.OPEN);
+      expect(MockWebSocket.instances).toHaveLength(1);
+
+      // Case 2: system-wake after >=2s silence with no pong detaches zombie and reconnects at 1200ms.
+      ws.sent.length = 0;
+      now += 2_500;
+      wakeListener?.({ reason: 'unlock-screen' });
+      expect(readSent(ws).some((m) => m.type === 'mux-ping')).toBe(true);
+      vi.advanceTimersByTime(1_199);
+      expect(ws.readyState).toBe(MockWebSocket.OPEN);
+      vi.advanceTimersByTime(1);
+      expect(ws.readyState).toBe(MockWebSocket.CLOSED);
+      expect(MockWebSocket.instances).toHaveLength(2);
+    } finally {
+      controller.dispose();
+      nowSpy.mockRestore();
+      (window as unknown as { ztermMac?: unknown }).ztermMac = prevZtermMac;
+      if (prevVisibilityDescriptor) {
+        Object.defineProperty(document, 'visibilityState', prevVisibilityDescriptor);
+      } else {
+        delete (document as unknown as { visibilityState?: unknown }).visibilityState;
+      }
+    }
   });
 
   it('keeps manual disconnect as idle instead of reporting a transport error', () => {
-    const controller = createBridgeTransportController();
+    const controller = makeController();
     controller.connect(makeHost());
     const ws = MockWebSocket.instances[0]!;
     ws.triggerOpen();

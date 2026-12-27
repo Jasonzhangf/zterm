@@ -32,6 +32,7 @@ final class AndroidPrivilegedWorkerClient {
     private final Runnable statusChangedCallback;
     private final Object lock = new Object();
     private final Object inputSocketLock = new Object();
+    private final Object controlSocketLock = new Object();
 
     private File configDir = null;
     private boolean connected = false;
@@ -39,6 +40,7 @@ final class AndroidPrivilegedWorkerClient {
     private String token = "";
     private String activeTier = "standard";
     private int workerUid = -1;
+    private String workerCodePath = "";
     private boolean privacyActive = false;
     private String privacyMode = "none";
     private String activationToken = UUID.randomUUID().toString().replace("-", "");
@@ -46,17 +48,27 @@ final class AndroidPrivilegedWorkerClient {
     private PrintWriter inputWriter = null;
     private BufferedReader inputReader = null;
     private int inputSocketPort = -1;
+    private Socket controlSocket = null;
+    private PrintWriter controlWriter = null;
+    private BufferedReader controlReader = null;
+    private int controlSocketPort = -1;
 
     static final class AudioStreamConnection implements AutoCloseable {
         final Socket socket;
         final DataInputStream input;
         final int sampleRate;
+        final int channels;
         final String source;
 
         AudioStreamConnection(Socket socket, DataInputStream input, int sampleRate, String source) {
+            this(socket, input, sampleRate, 1, source);
+        }
+
+        AudioStreamConnection(Socket socket, DataInputStream input, int sampleRate, int channels, String source) {
             this.socket = socket;
             this.input = input;
             this.sampleRate = sampleRate;
+            this.channels = Math.max(1, channels);
             this.source = source;
         }
 
@@ -75,13 +87,29 @@ final class AndroidPrivilegedWorkerClient {
         final int width;
         final int height;
         final int fps;
+        final int encoderTier;
+        final String bitrateMode;
 
         H264StreamConnection(Socket socket, DataInputStream input, int width, int height, int fps) {
+            this(socket, input, width, height, fps, 0, "VBR");
+        }
+
+        H264StreamConnection(
+            Socket socket,
+            DataInputStream input,
+            int width,
+            int height,
+            int fps,
+            int encoderTier,
+            String bitrateMode
+        ) {
             this.socket = socket;
             this.input = input;
             this.width = width;
             this.height = height;
             this.fps = fps;
+            this.encoderTier = encoderTier;
+            this.bitrateMode = bitrateMode != null ? bitrateMode : "VBR";
         }
 
         @Override
@@ -242,6 +270,7 @@ final class AndroidPrivilegedWorkerClient {
             this.port = safePort;
             this.token = safeToken;
             this.workerUid = pingResp.optInt("uid", -1);
+            this.workerCodePath = pingResp.optString("codePath", "").trim();
             this.activeTier = pingResp.optString("tier", "shizuku-adb");
             this.privacyActive = pingResp.optBoolean("privacyActive", false);
             this.privacyMode = pingResp.optString("privacyMode", this.privacyActive ? "power-off" : "none");
@@ -263,6 +292,7 @@ final class AndroidPrivilegedWorkerClient {
             this.connected = false;
             this.token = "";
             this.workerUid = -1;
+            this.workerCodePath = "";
             this.activeTier = "standard";
             this.privacyActive = false;
             this.privacyMode = "none";
@@ -271,6 +301,7 @@ final class AndroidPrivilegedWorkerClient {
             clearSavedCredentials(dirToClear);
         }
         closePersistentInputSocket();
+        closePersistentControlSocket();
         if (shutdownRemote && targetPort > 0 && !targetToken.isEmpty()) {
             try {
                 sendRpc(targetPort, targetToken, new JSONObject().put("cmd", "shutdown"));
@@ -283,6 +314,20 @@ final class AndroidPrivilegedWorkerClient {
     boolean isConnected() {
         synchronized (lock) {
             return connected;
+        }
+    }
+
+    static boolean isWorkerCodePathStale(String runningCodePath, String expectedCodePath) {
+        if (expectedCodePath == null || expectedCodePath.trim().isEmpty()) {
+            return false;
+        }
+        String running = runningCodePath != null ? runningCodePath.trim() : "";
+        return !expectedCodePath.trim().equals(running);
+    }
+
+    boolean isWorkerStale(String expectedCodePath) {
+        synchronized (lock) {
+            return connected && isWorkerCodePathStale(workerCodePath, expectedCodePath);
         }
     }
 
@@ -312,6 +357,13 @@ final class AndroidPrivilegedWorkerClient {
         JSONObject req = new JSONObject(inputPayload.toString());
         req.put("cmd", "inject_input");
         return sendPersistentInput(req);
+    }
+
+    boolean injectInputFireAndForget(JSONObject inputPayload) throws JSONException {
+        JSONObject req = new JSONObject(inputPayload.toString());
+        req.put("cmd", "inject_input");
+        req.put("noReply", true);
+        return sendPersistentInputNoReply(req);
     }
 
     JSONObject queryImeState() throws JSONException {
@@ -377,6 +429,7 @@ final class AndroidPrivilegedWorkerClient {
                 socket,
                 dis,
                 ack.optInt("sampleRate", sampleRate),
+                ack.optInt("channels", 1),
                 ack.optString("source", "remote_submix")
             );
         } catch (Throwable error) {
@@ -408,6 +461,121 @@ final class AndroidPrivilegedWorkerClient {
                 }
             }
         }
+    }
+
+    private void closePersistentControlSocket() {
+        synchronized (controlSocketLock) {
+            Socket s = this.controlSocket;
+            this.controlSocket = null;
+            this.controlWriter = null;
+            this.controlReader = null;
+            this.controlSocketPort = -1;
+            if (s != null) {
+                try {
+                    s.close();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
+    private boolean sendPersistentInputNoReply(JSONObject req) throws JSONException {
+        int targetPort;
+        String targetToken;
+        synchronized (lock) {
+            if (!connected || targetTokenEmpty(token)) {
+                return false;
+            }
+            targetPort = this.port;
+            targetToken = this.token;
+        }
+        req.put("token", targetToken);
+        String payload = req.toString();
+        for (int attempt = 0; attempt < 2; attempt++) {
+            synchronized (inputSocketLock) {
+                try {
+                    if (inputSocket == null || inputSocket.isClosed() || inputSocketPort != targetPort
+                        || inputWriter == null || inputReader == null) {
+                        closePersistentInputSocket();
+                        Socket s = new Socket();
+                        s.connect(new InetSocketAddress("127.0.0.1", targetPort), CONNECT_TIMEOUT_MS);
+                        s.setTcpNoDelay(true);
+                        s.setSoTimeout(READ_TIMEOUT_MS);
+                        this.inputSocket = s;
+                        this.inputSocketPort = targetPort;
+                        this.inputWriter = new PrintWriter(
+                            new OutputStreamWriter(s.getOutputStream(), StandardCharsets.UTF_8), true
+                        );
+                        this.inputReader = new BufferedReader(
+                            new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8)
+                        );
+                    }
+                    inputWriter.println(payload);
+                    if (inputWriter.checkError()) {
+                        throw new IOException("input_socket_write_error");
+                    }
+                    return true;
+                } catch (IOException error) {
+                    closePersistentInputSocket();
+                    if (attempt == 1) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private JSONObject sendPersistentControl(JSONObject req) throws JSONException {
+        int targetPort;
+        String targetToken;
+        synchronized (lock) {
+            if (!connected || targetTokenEmpty(token)) {
+                return new JSONObject().put("ok", false).put("error", "privileged_worker_not_connected");
+            }
+            targetPort = this.port;
+            targetToken = this.token;
+        }
+        req.put("token", targetToken);
+        String payload = req.toString();
+        for (int attempt = 0; attempt < 2; attempt++) {
+            synchronized (controlSocketLock) {
+                try {
+                    if (controlSocket == null || controlSocket.isClosed() || controlSocketPort != targetPort
+                        || controlWriter == null || controlReader == null) {
+                        closePersistentControlSocket();
+                        Socket s = new Socket();
+                        s.connect(new InetSocketAddress("127.0.0.1", targetPort), CONNECT_TIMEOUT_MS);
+                        s.setTcpNoDelay(true);
+                        s.setSoTimeout(READ_TIMEOUT_MS);
+                        this.controlSocket = s;
+                        this.controlSocketPort = targetPort;
+                        this.controlWriter = new PrintWriter(
+                            new OutputStreamWriter(s.getOutputStream(), StandardCharsets.UTF_8), true
+                        );
+                        this.controlReader = new BufferedReader(
+                            new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8)
+                        );
+                    }
+                    controlWriter.println(payload);
+                    if (controlWriter.checkError()) {
+                        throw new IOException("control_socket_write_error");
+                    }
+                    String line = controlReader.readLine();
+                    if (line == null || line.trim().isEmpty()) {
+                        throw new IOException("control_socket_empty_response");
+                    }
+                    return new JSONObject(line);
+                } catch (IOException error) {
+                    closePersistentControlSocket();
+                    if (attempt == 1) {
+                        disconnect(false);
+                        return new JSONObject().put("ok", false).put("error", "worker_unreachable");
+                    }
+                }
+            }
+        }
+        return new JSONObject().put("ok", false).put("error", "worker_unreachable");
     }
 
     private JSONObject sendPersistentInput(JSONObject req) throws JSONException {
@@ -505,7 +673,7 @@ final class AndroidPrivilegedWorkerClient {
         if (stop) {
             req.put("stop", true);
         }
-        return sendAuthenticated(req);
+        return sendPersistentControl(req);
     }
 
     JSONObject setDisplaySize(int width, int height) throws JSONException {
@@ -527,8 +695,19 @@ final class AndroidPrivilegedWorkerClient {
     }
 
     H264StreamConnection openH264Stream(int width, int height, int fps, int bitrateBps) throws IOException, JSONException {
+        return openH264Stream(width, height, fps, bitrateBps, "VBR");
+    }
+
+    H264StreamConnection openH264Stream(
+        int width,
+        int height,
+        int fps,
+        int bitrateBps,
+        String bitrateMode
+    ) throws IOException, JSONException {
         int targetPort;
         String targetToken;
+        String mode = "CBR".equalsIgnoreCase(bitrateMode) ? "CBR" : "VBR";
         synchronized (lock) {
             if (!connected || targetTokenEmpty(token)) {
                 throw new IOException("privileged_worker_not_connected");
@@ -540,7 +719,7 @@ final class AndroidPrivilegedWorkerClient {
         try {
             socket.connect(new InetSocketAddress("127.0.0.1", targetPort), CONNECT_TIMEOUT_MS);
             socket.setTcpNoDelay(true);
-            socket.setReceiveBufferSize(262_144);
+            socket.setReceiveBufferSize(AndroidShellWorkerMain.H264_SOCKET_BUFFER_BYTES);
             socket.setSoTimeout(5_000);
             PrintWriter writer = new PrintWriter(
                 new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8), true
@@ -551,7 +730,8 @@ final class AndroidPrivilegedWorkerClient {
                 .put("width", width)
                 .put("height", height)
                 .put("fps", fps)
-                .put("bitrateBps", bitrateBps);
+                .put("bitrateBps", bitrateBps)
+                .put("bitrateMode", mode);
             writer.println(req.toString());
             writer.flush();
 
@@ -582,7 +762,9 @@ final class AndroidPrivilegedWorkerClient {
                 dis,
                 ack.optInt("width", width),
                 ack.optInt("height", height),
-                ack.optInt("fps", fps)
+                ack.optInt("fps", fps),
+                ack.optInt("encoderTier", 0),
+                ack.optString("bitrateMode", mode)
             );
         } catch (Throwable error) {
             try {

@@ -293,14 +293,16 @@ export function ConnectionsWorkspacePickerSection({
         style={{
           display: 'flex',
           flexDirection: 'column',
-          justifyContent: 'safe center',
-          margin: 'auto',
+          justifyContent: 'flex-start',
+          margin: '0 auto',
           width: '100%',
           maxWidth: 540,
           minWidth: 0,
           minHeight: 0,
           height: '100%',
           overflow: 'auto',
+          paddingBottom: 'max(24px, env(safe-area-inset-bottom, 0px))',
+          boxSizing: 'border-box',
         }}
       >
         <section
@@ -318,16 +320,22 @@ export function ConnectionsWorkspacePickerSection({
         >
           <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0 }}>
             {source && (
-              <AmbientButton type="button" onClick={onBackWorkspacePicker} style={homeAction}>
+              <AmbientButton type="button" onClick={onBackWorkspacePicker} style={{ ...homeAction, minHeight: 40 }}>
                 {workspaceVirtualCandidate ? '返回目标' : '返回主机'}
               </AmbientButton>
             )}
-            <h1 style={{ margin: 0, fontSize: 16, minWidth: 0 }}>
+            <h1 style={{ margin: 0, fontSize: 15, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {source
                 ? (serverAliases[getServerPrefKey(source)] || resolvePreferredServerName(source, [...relayDevices]))
                 : '选择主机'}
             </h1>
-            <AmbientButton type="button" aria-label="取消" onClick={onCancelWorkspacePicker} style={homeAction}>
+            <AmbientButton
+              type="button"
+              className="workspace-picker-header-cancel"
+              aria-label="取消"
+              onClick={onCancelWorkspacePicker}
+              style={{ ...homeAction, minHeight: 40 }}
+            >
               取消
             </AmbientButton>
           </header>
@@ -392,7 +400,7 @@ export function ConnectionsWorkspacePickerSection({
               })}
               {savedConnections.length === 0 && <div role="status">暂无已配置主机</div>}
               {onAddConnection && (
-                <AmbientButton type="button" onClick={onAddConnection} style={homeAction}>
+                <AmbientButton type="button" onClick={onAddConnection} style={{ ...homeAction, minHeight: 44, marginTop: 4 }}>
                   添加主机
                 </AmbientButton>
               )}

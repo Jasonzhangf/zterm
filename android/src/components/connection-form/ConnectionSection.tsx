@@ -65,7 +65,7 @@ export function inputStyle(extra?: CSSProperties): CSSProperties {
 }
 
 export function TagList({ tags, onRemove }: { tags: string[]; onRemove: (tag: string) => void }) {
-return (tags.length === 0) ? (<div style={{ fontSize: '13px', color: 'var(--zterm-settings-muted)' }}>No tags yet</div>) : ((
+return (tags.length === 0) ? (<div style={{ fontSize: '13px', color: 'var(--zterm-settings-muted)' }}>暂无标签</div>) : ((
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
       {tags.map((tag) => (
         <AmbientButton

@@ -274,6 +274,18 @@ async fn handle_auth_logout(
     Json(json!({ "ok": true, "loggedIn": false })).into_response()
 }
 
+async fn handle_relay_reconnect(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    rt.relay_reconnect.notify_one();
+    Json(json!({ "ok": true, "reconnecting": true })).into_response()
+}
+
 async fn handle_apps_register(
     State(rt): State<Arc<PublicV1Runtime>>,
     headers: HeaderMap,
@@ -831,6 +843,7 @@ pub fn v1_router(rt: Arc<PublicV1Runtime>) -> Router {
         .route("/v1/auth/status", get(handle_auth_status))
         .route("/v1/auth/login", post(handle_auth_login))
         .route("/v1/auth/logout", post(handle_auth_logout))
+        .route("/v1/relay/reconnect", post(handle_relay_reconnect))
         .route("/v1/apps/register", post(handle_apps_register))
         .route("/v1/apps/heartbeat", post(handle_apps_heartbeat))
         .route("/v1/apps/:app_id/:instance_id", delete(handle_apps_delete))
@@ -919,5 +932,59 @@ mod tests {
         assert_eq!(map_app_lease_error("NOT_FOUND:missing"), (StatusCode::NOT_FOUND, "not_found", "missing"));
         assert_eq!(map_app_lease_error("INVALID_REQUEST:bad"), (StatusCode::BAD_REQUEST, "invalid_request", "bad"));
         assert_eq!(map_app_lease_error("other"), (StatusCode::BAD_REQUEST, "invalid_request", "other"));
+    }
+
+    #[tokio::test]
+    async fn relay_reconnect_endpoint_requires_auth_and_notifies_runtime() {
+        let tmp = std::env::temp_dir().join(format!("zterm-relay-reconnect-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let cfg = crate::config::DaemonConfig {
+            zterm_dir: tmp.clone(),
+            config_path: tmp.join("config.json"),
+            host: "127.0.0.1".to_string(),
+            port: 0,
+            auth_token: "tok-reconnect".to_string(),
+            daemon_host_id: "dev-reconnect".to_string(),
+            device_id: "dev-reconnect".to_string(),
+            relay: None,
+            storage: None,
+        };
+        let rt = PublicV1Runtime::new(&cfg, 0);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let router = v1_router(Arc::clone(&rt));
+        let srv = tokio::spawn(async move {
+            let _ = axum::serve(listener, router).await;
+        });
+
+        let client = reqwest::Client::new();
+        let url = format!("http://127.0.0.1:{port}/v1/relay/reconnect");
+
+        let unauth = client.post(&url).send().await.unwrap();
+        assert_eq!(unauth.status(), reqwest::StatusCode::UNAUTHORIZED);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), rt.relay_reconnect.notified())
+                .await
+                .is_err(),
+            "unauthorized request must not notify relay_reconnect"
+        );
+
+        let notified = rt.relay_reconnect.notified();
+        tokio::pin!(notified);
+        let ok_resp = client
+            .post(&url)
+            .bearer_auth("tok-reconnect")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(ok_resp.status(), reqwest::StatusCode::OK);
+        let body: Value = ok_resp.json().await.unwrap();
+        assert_eq!(body, json!({ "ok": true, "reconnecting": true }));
+        tokio::time::timeout(Duration::from_millis(500), notified)
+            .await
+            .expect("authorized POST /v1/relay/reconnect must notify relay_reconnect");
+
+        srv.abort();
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

@@ -39,12 +39,13 @@ import {
   type PendingRemoteScreenshotRecord,
 } from './bridge-transport-table';
 
-const CLIENT_PING_INTERVAL_MS = 10000;
-const CLIENT_PONG_TIMEOUT_MS = 25000;
-const RECONNECT_BACKOFF_BASE_MS = 1000;
-const RECONNECT_BACKOFF_MAX_MS = 15000;
+const CLIENT_PING_INTERVAL_MS = 8000;
+const CLIENT_PONG_TIMEOUT_MS = 14000;
+const RECONNECT_BACKOFF_BASE_MS = 300;
+const RECONNECT_BACKOFF_MAX_MS = 10000;
+const FAST_LIVENESS_PROBE_TIMEOUT_MS = 1200;
+const FAST_LIVENESS_SILENCE_THRESHOLD_MS = 2000;
 const MAX_INITIAL_CONNECT_RETRIES = 1;
-const MAX_RECONNECT_ATTEMPTS = 6;
 const REMOTE_SCREENSHOT_TIMEOUT_MS = 30000;
 
 const isAuthCloseFailure = isBridgeAuthFailure;
@@ -163,6 +164,7 @@ export function createBridgeTransportController(): BridgeTransportController {
   let connectionToken = 0;
   let heartbeatId: number | null = null;
   let reconnectTimerId: number | null = null;
+  let fastProbeTimerId: number | null = null;
   let reconnectAttempts = 0;
   let hasConnectedOnce = false;
   let lastErrorNonRetryable = false;
@@ -214,22 +216,30 @@ return undefined;
   };
 
   const clearHeartbeat = () => {
-        if ((heartbeatId)) {
+        if ((heartbeatId !== null)) {
       window.clearInterval(heartbeatId);
       heartbeatId = null;
     }
   };
 
   const clearReconnectTimer = () => {
-        if ((reconnectTimerId)) {
+        if ((reconnectTimerId !== null)) {
       window.clearTimeout(reconnectTimerId);
       reconnectTimerId = null;
+    }
+  };
+
+  const clearFastProbe = () => {
+    if (fastProbeTimerId !== null) {
+      window.clearTimeout(fastProbeTimerId);
+      fastProbeTimerId = null;
     }
   };
 
   const closeSocket = (incrementToken = false) => {
     clearHeartbeat();
     clearReconnectTimer();
+    clearFastProbe();
         if ((incrementToken)) connectionToken += 1;
     const socket = ws;
     ws = null;
@@ -319,10 +329,9 @@ return true;
 }
 if ((reconnectTimerId !== null)) return false;
 if ((reconnectOptions?.resetAttempt)) reconnectAttempts = 0;
-const maxAttempts = hasConnectedOnce ? MAX_RECONNECT_ATTEMPTS : MAX_INITIAL_CONNECT_RETRIES;
-if ((reconnectAttempts >= maxAttempts)) return false;
+if ((!hasConnectedOnce && reconnectAttempts >= MAX_INITIAL_CONNECT_RETRIES)) return false;
 const delay = Math.min(
-          RECONNECT_BACKOFF_BASE_MS * (1 << reconnectAttempts),
+          RECONNECT_BACKOFF_BASE_MS * Math.pow(2, Math.min(reconnectAttempts, 10)),
           RECONNECT_BACKOFF_MAX_MS,
         );
 reconnectAttempts += 1;
@@ -486,6 +495,7 @@ reconnectAttempts = 0;
 lastErrorNonRetryable = false;
 lastPongAt = Date.now();
 clearReconnectTimer();
+clearFastProbe();
 setState((current) => ({
             ...current,
             status: 'connected',
@@ -546,6 +556,7 @@ return undefined;
         onMessage: (message) => {
 if ((token !== connectionToken)) return undefined;
 lastPongAt = Date.now();
+clearFastProbe();
 dispatchMacBridgeServerMessage(message, {
             markPongNow: () => { lastPongAt = Date.now(); },
             getScheduleState: () => scheduleState,
@@ -569,6 +580,75 @@ return undefined;
       });
 return undefined;
 };
+
+  const runFastLivenessProbe = (source: 'online' | 'visibilitychange' | 'system-wake') => {
+    if (isManualDisconnect || lastErrorNonRetryable || !lastConnectArgs) return;
+    if (source === 'visibilitychange' && typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+      return;
+    }
+    if (reconnectTimerId !== null) {
+      const args = lastConnectArgs;
+      clearReconnectTimer();
+      clearFastProbe();
+      reconnectAttempts = 0;
+      connectInternal(args.host, args.handlers, true, args.options);
+      return;
+    }
+    if (
+      state.status === 'connected'
+      && ws
+      && ws.readyState === WebSocket.OPEN
+      && Date.now() - lastPongAt >= FAST_LIVENESS_SILENCE_THRESHOLD_MS
+    ) {
+      if (fastProbeTimerId !== null) return;
+      const probeToken = connectionToken;
+      const probeBaselinePongAt = lastPongAt;
+      if (!sendMessage({ type: 'ping' })) return;
+      fastProbeTimerId = window.setTimeout(() => {
+        fastProbeTimerId = null;
+        if (
+          probeToken !== connectionToken
+          || isManualDisconnect
+          || lastErrorNonRetryable
+          || !lastConnectArgs
+          || lastPongAt > probeBaselinePongAt
+        ) {
+          return;
+        }
+        const args = lastConnectArgs;
+        const probeReason = 'Bridge fast liveness probe timed out';
+        clearHeartbeat();
+        setScheduleState((current) => ({
+          ...current,
+          loading: false,
+          error: probeReason,
+        }));
+        setState((current) => ({
+          ...current,
+          status: 'error',
+          error: probeReason,
+        }));
+        detachAndCloseStaleSocket();
+        reconnectAttempts = 0;
+        connectInternal(args.host, args.handlers, true, args.options);
+      }, FAST_LIVENESS_PROBE_TIMEOUT_MS);
+    }
+  };
+
+  const onWindowOnline = () => runFastLivenessProbe('online');
+  const onDocumentVisibilityChange = () => runFastLivenessProbe('visibilitychange');
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('online', onWindowOnline);
+  }
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', onDocumentVisibilityChange);
+  }
+  const unsubscribeSystemWake = (
+    typeof window !== 'undefined'
+    && typeof window.ztermMac?.onSystemWake === 'function'
+  )
+    ? window.ztermMac.onSystemWake(() => runFastLivenessProbe('system-wake'))
+    : null;
 
   return {
     getState: () => state,
@@ -678,6 +758,14 @@ return sendMessage({ type: 'remote-screenshot-request', payload: { requestId } }
       return () => { fileTransferHandlers.delete(handler); };
     },
     dispose: () => {
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('online', onWindowOnline);
+      }
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('visibilitychange', onDocumentVisibilityChange);
+      }
+      unsubscribeSystemWake?.();
+      clearFastProbe();
       pendingRemoteScreenshots.forEach((pending) => {
         clearRemoteScreenshotTimeout(pending);
         pending.onError(new Error('Transport disposed'));

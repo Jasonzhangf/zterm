@@ -20,7 +20,7 @@
   box-sizing: border-box;
   width: min(100%, 880px);
   margin: 0 auto;
-  padding: 10px var(--wle-gutter);
+  padding: 6px var(--wle-gutter);
 }
 .workspace-layout-editor :is(.wle-heading, .wle-footer, .wle-summary, .wle-actions) {
   display: flex;
@@ -33,6 +33,8 @@
 .wle-heading .wle-exit { margin-left: auto; }
 .wle-picker, .wle-scroll { min-height: 0; flex: 1; overflow: auto; overscroll-behavior: contain; }
 .wle-picker { position: relative; }
+.wle-picker .workspace-picker-header-cancel { display: none; }
+.wle-picker [data-testid="workspace-picker"] { padding-top: 4px; gap: 10px; }
 .workspace-layout-editor :is(.wle-heading, .wle-footer, .wle-content) button {
   min-height: 42px;
   min-width: 0;

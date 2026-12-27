@@ -131,11 +131,13 @@ describe('SettingsPage responsive width', () => {
     expect(settingsInputStyle().padding).toContain('clamp(');
   });
 
-  it('keeps every category visible through wrapping and opens the selected group', () => {
+  it('keeps every category reachable in a single-row horizontally scrollable nav and opens the selected group', () => {
     renderSettings();
     const navigation = screen.getByRole('navigation', { name: '设置分类' });
-    expect(navigation.style.flexWrap).toBe('wrap');
+    expect(navigation.className).toContain('zterm-settings-category-nav');
     const system = within(navigation).getByRole('button', { name: '系统诊断' });
+    expect(system.style.flex).toBe('0 0 auto');
+    expect(system.style.whiteSpace).toBe('nowrap');
     fireEvent.click(system);
     expect(system.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getAllByTestId('settings-group')).toHaveLength(1);

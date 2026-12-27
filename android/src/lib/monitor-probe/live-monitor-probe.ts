@@ -94,27 +94,27 @@ export function createLiveMonitorProbeAdapter(
 
   const buildInitialSnapshot = (): InfraHealthSnapshot => {
     const relay = options.getRelaySnapshot();
-    const rccHealth: MonitorHealthLevel = relay.relayConfigured
-      ? relay.onlineDeviceCount > 0
-        ? 'healthy'
-        : 'degraded'
-      : 'degraded';
+    const hasRelay = relay.relayConfigured;
+    const rccNodes: RccNodeHealth[] = hasRelay
+      ? [
+          {
+            id: 'rcc-relay-primary',
+            name: 'RCC Relay 控制面',
+            version: 'live',
+            uptimeSec: 0,
+            activeSessions: relay.onlineDeviceCount,
+            relayRttMs: relay.avgRttMs,
+            cpuPct: 0,
+            memPct: 0,
+            health: relay.onlineDeviceCount > 0 ? 'healthy' : 'degraded',
+          },
+        ]
+      : [];
+    const levels: MonitorHealthLevel[] = rccNodes.map((n) => n.health);
     return {
       capturedAtMs: Date.now(),
-      overallHealth: rccHealth,
-      rccNodes: [
-        {
-          id: 'rcc-relay-primary',
-          name: relay.relayConfigured ? 'RCC Relay 控制面' : 'RCC Relay（未配置）',
-          version: 'live',
-          uptimeSec: 0,
-          activeSessions: relay.onlineDeviceCount,
-          relayRttMs: relay.avgRttMs,
-          cpuPct: 0,
-          memPct: 0,
-          health: rccHealth,
-        },
-      ],
+      overallHealth: levels.length > 0 ? computeOverallHealth(levels) : 'degraded',
+      rccNodes,
       routers: [],
       vpsNodes: [],
       alerts: [],
@@ -135,35 +135,34 @@ export function createLiveMonitorProbeAdapter(
     const webUiTargets: MonitorWebUiTarget[] = [];
     const now = Date.now();
 
-    // 1. RCC / Relay probe
+    // 1. RCC / Relay probe — do NOT fabricate a node when neither health URL nor Relay is configured.
     const rccProbe = await probeHttpEndpoint(cfg.rccHealthUrl, timeoutMs);
+    const rccConfigured = rccProbe.configured || relay.relayConfigured;
     const rccHealth: MonitorHealthLevel = rccProbe.configured
       ? rccProbe.ok
         ? 'healthy'
         : 'critical'
-      : relay.relayConfigured
-        ? relay.onlineDeviceCount > 0
-          ? 'healthy'
-          : 'degraded'
+      : relay.onlineDeviceCount > 0
+        ? 'healthy'
         : 'degraded';
 
-    const rccNodes: RccNodeHealth[] = [
-      {
-        id: 'rcc-relay-primary',
-        name: cfg.rccHealthUrl?.trim()
-          ? `RCC (${cfg.rccHealthUrl.trim()})`
-          : relay.relayConfigured
-            ? 'RCC Relay 控制面'
-            : 'RCC Relay（未配置）',
-        version: rccProbe.ok ? 'http-live' : relay.relayConfigured ? 'relay-ws' : 'unconfigured',
-        uptimeSec: readNum(rccProbe.json, ['uptimeSec', 'uptime'], 0),
-        activeSessions: readNum(rccProbe.json, ['activeSessions', 'sessions'], relay.onlineDeviceCount),
-        relayRttMs: rccProbe.configured ? rccProbe.rttMs : relay.avgRttMs,
-        cpuPct: readNum(rccProbe.json, ['cpuPct', 'cpu'], 0),
-        memPct: readNum(rccProbe.json, ['memPct', 'mem'], 0),
-        health: rccHealth,
-      },
-    ];
+    const rccNodes: RccNodeHealth[] = rccConfigured
+      ? [
+          {
+            id: 'rcc-relay-primary',
+            name: cfg.rccHealthUrl?.trim()
+              ? `RCC (${cfg.rccHealthUrl.trim()})`
+              : 'RCC Relay 控制面',
+            version: rccProbe.ok ? 'http-live' : 'relay-ws',
+            uptimeSec: readNum(rccProbe.json, ['uptimeSec', 'uptime'], 0),
+            activeSessions: readNum(rccProbe.json, ['activeSessions', 'sessions'], relay.onlineDeviceCount),
+            relayRttMs: rccProbe.configured ? rccProbe.rttMs : relay.avgRttMs,
+            cpuPct: readNum(rccProbe.json, ['cpuPct', 'cpu'], 0),
+            memPct: readNum(rccProbe.json, ['memPct', 'mem'], 0),
+            health: rccHealth,
+          },
+        ]
+      : [];
 
         if ((rccProbe.configured && !rccProbe.ok)) {
       const alertId = 'alert-rcc-unreachable';

@@ -184,7 +184,6 @@ return () => observer.disconnect();
       <div className="mac-new-tab-home__header">
         <div className="mac-new-tab-home__title-row">
           <div className="mac-new-tab-home__title">恢复排版或新建单窗口</div>
-          <span className="mac-new-tab-section__hint">双指收合可在顶栏按 + 持续添加窗口</span>
         </div>
 
         <div className="mac-new-tab-home__quick-actions">
@@ -428,8 +427,19 @@ return () => observer.disconnect();
             })}
 
             {mergedHosts.length === 0 ? (
-              <div className="mac-new-tab-empty-hint">
-                暂无已保存机器。点击「+ 连接新机器」添加，或登录云端账号自动同步手机端设备。
+              <div className="mac-new-tab-empty-hint" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 10 }}>
+                <span>暂无已保存机器。点击「+ 连接新机器」添加，或登录云端账号自动同步设备。</span>
+                {!relayUsername && onOpenRelayLogin ? (
+                  <button
+                    type="button"
+                    className="mac-primary-button"
+                    data-testid="mac-new-tab-login-btn"
+                    onClick={onOpenRelayLogin}
+                    style={{ minHeight: 30, fontSize: 12 }}
+                  >
+                    登录账号
+                  </button>
+                ) : null}
               </div>
             ) : null}
           </div>

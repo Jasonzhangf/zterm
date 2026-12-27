@@ -81,6 +81,7 @@ export * from './remote-window/input-packet-lane';
 export * from './remote-window/stage-layout-config';
 export * from './remote-window/source-picker-policy';
 export * from './remote-window/remote-window-shortcuts';
+export * from './remote-window/remote-window-shortcut-remap';
 export * from './remote-window/atlas-view-switch-fsm';
 export * from './remote-window/last-stream-target';
 export * from './remote-window/webrtc-diagnostics-table';

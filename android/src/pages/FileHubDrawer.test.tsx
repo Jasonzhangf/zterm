@@ -121,7 +121,7 @@ describe('FileHubDrawer (Quick File Hub)', () => {
                 type: 'file-upload-complete',
                 payload: {
                   requestId: reqId,
-                  filePath: `/tmp/zfsv3/nvme11/18675515367a/data/zterm-hub/uploaded-${reqId}`,
+                  filePath: `/srv/zterm-hub/uploaded-${reqId}`,
                   bytes: 9,
                 },
               });
@@ -180,7 +180,7 @@ describe('FileHubDrawer (Quick File Hub)', () => {
     const uploadStarts = sentMessages.filter((entry) => entry.msg.type === 'file-upload-start');
     expect(uploadStarts.length).toBeGreaterThanOrEqual(2);
     expect((uploadStarts[0].msg.payload as Record<string, unknown>).targetDir).toBe(
-      '/tmp/zfsv3/nvme11/18675515367a/data/zterm-hub/share',
+      '/srv/zterm-hub/share',
     );
     expect((uploadStarts[1].msg.payload as Record<string, unknown>).fileName).toBe(FILE_HUB_MANIFEST_NAME);
   });

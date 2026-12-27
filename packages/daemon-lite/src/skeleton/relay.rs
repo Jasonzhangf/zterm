@@ -417,6 +417,7 @@ pub async fn run_relay_loop(
     println!("traversal relay: {base} (host={})", relay.host_id);
 
     let mut reconnect_attempt: u32 = 0;
+    let mut skip_next_backoff = false;
     loop {
         let tokens = if !relay.password.is_empty() && !relay.username.is_empty() {
             match login_relay(&base, &relay.username, &relay.password).await {
@@ -426,7 +427,12 @@ pub async fn run_relay_loop(
                     public_v1.set_relay_connected(false);
                     let delay = resolve_relay_reconnect_delay_ms(reconnect_attempt);
                     reconnect_attempt = reconnect_attempt.saturating_add(1);
-                    tokio::time::sleep(Duration::from_millis(delay)).await;
+                    tokio::select! {
+                        _ = tokio::time::sleep(Duration::from_millis(delay)) => {}
+                        _ = public_v1.relay_reconnect.notified() => {
+                            reconnect_attempt = 0;
+                        }
+                    }
                     continue;
                 }
             }
@@ -474,7 +480,14 @@ pub async fn run_relay_loop(
             Ok((stream, _)) => stream,
             Err(err) => {
                 eprintln!("relay ws connect error: {err}");
-                tokio::time::sleep(Duration::from_secs(3)).await;
+                let delay = resolve_relay_reconnect_delay_ms(reconnect_attempt);
+                reconnect_attempt = reconnect_attempt.saturating_add(1);
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_millis(delay)) => {}
+                    _ = public_v1.relay_reconnect.notified() => {
+                        reconnect_attempt = 0;
+                    }
+                }
                 continue;
             }
         };
@@ -495,18 +508,18 @@ pub async fn run_relay_loop(
             signal_out_tx.clone(),
         );
         let mut ws_relay_peers: HashMap<String, mpsc::Sender<Value>> = HashMap::new();
-        let mut ping_tick = tokio::time::interval(Duration::from_secs(15));
+        let mut ping_tick = tokio::time::interval(Duration::from_secs(8));
         let mut publish_tick = tokio::time::interval(Duration::from_secs(30));
         let mut control_watch_tick = tokio::time::interval(Duration::from_secs(5));
         let mut last_stream_control_digest: Option<String> = None;
         let mut last_rx = tokio::time::Instant::now();
-        const RELAY_RX_TIMEOUT: Duration = Duration::from_secs(35);
+        const RELAY_RX_TIMEOUT: Duration = Duration::from_secs(20);
 
         loop {
             tokio::select! {
                 _ = ping_tick.tick() => {
                     if last_rx.elapsed() > RELAY_RX_TIMEOUT {
-                        eprintln!("relay ws heartbeat timeout (>35s without pong/rx), reconnecting...");
+                        eprintln!("relay ws heartbeat timeout (>20s without pong/rx), reconnecting...");
                         break;
                     }
                     if write.send(Message::Ping(vec![])).await.is_err() {
@@ -547,6 +560,12 @@ pub async fn run_relay_loop(
                     if write.send(Message::Text(update.to_string())).await.is_err() {
                         break;
                     }
+                }
+                _ = public_v1.relay_reconnect.notified() => {
+                    eprintln!("relay reconnect requested, reconnecting immediately...");
+                    reconnect_attempt = 0;
+                    skip_next_backoff = true;
+                    break;
                 }
                 Some((peer_id, msg)) = signal_out_rx.recv() => {
                     let env = format_relay_signal_envelope(&peer_id, msg);
@@ -638,10 +657,20 @@ pub async fn run_relay_loop(
         }
 
         public_v1.set_relay_connected(false);
+        if skip_next_backoff {
+            skip_next_backoff = false;
+            eprintln!("relay ws reconnecting immediately...");
+            continue;
+        }
         let delay = resolve_relay_reconnect_delay_ms(reconnect_attempt);
         reconnect_attempt = reconnect_attempt.saturating_add(1);
         eprintln!("relay ws disconnected, reconnecting in {delay}ms...");
-        tokio::time::sleep(Duration::from_millis(delay)).await;
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_millis(delay)) => {}
+            _ = public_v1.relay_reconnect.notified() => {
+                reconnect_attempt = 0;
+            }
+        }
     }
 }
 
@@ -806,9 +835,9 @@ mod tests {
         let parsed_val: Value = serde_json::from_str(&env_val).expect("valid value envelope json");
         assert_eq!(parsed_raw, parsed_val);
 
-        assert_eq!(resolve_relay_reconnect_delay_ms(0), 500);
-        assert_eq!(resolve_relay_reconnect_delay_ms(1), 1_000);
-        assert_eq!(resolve_relay_reconnect_delay_ms(2), 2_000);
+        assert_eq!(resolve_relay_reconnect_delay_ms(0), 300);
+        assert_eq!(resolve_relay_reconnect_delay_ms(1), 600);
+        assert_eq!(resolve_relay_reconnect_delay_ms(2), 1_200);
         assert_eq!(resolve_relay_reconnect_delay_ms(3), 3_000);
         assert_eq!(resolve_relay_reconnect_delay_ms(10), 3_000);
 

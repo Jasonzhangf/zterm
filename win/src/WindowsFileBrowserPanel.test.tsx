@@ -41,4 +41,15 @@ describe('WindowsFileBrowserPanel', () => {
     view.rerender(<WindowsFileBrowserPanel open onClose={vi.fn()} initialPath="C:/missing" fileSystem={fileSystem as any} />);
     await waitFor(() => expect(screen.getByTestId('windows-file-browser-error')).toHaveTextContent('Missing C:/missing'));
   });
+
+  it('shows localized empty-state headings and guidance before selecting a directory or file', () => {
+    render(<WindowsFileBrowserPanel open onClose={vi.fn()} fileSystem={fixture() as any} />);
+    expect(screen.getByRole('dialog', { name: '本地文件浏览器' })).toBeInTheDocument();
+    expect(screen.getByTestId('windows-file-browser-empty')).toHaveTextContent('尚未打开目录');
+    expect(screen.getByTestId('windows-file-browser-empty')).toHaveTextContent('选择目录');
+    expect(screen.getByTestId('windows-file-preview-empty')).toHaveTextContent('未选择文件');
+    expect(screen.getByRole('button', { name: '打开' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '选择目录' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '上一级' })).toBeDisabled();
+  });
 });

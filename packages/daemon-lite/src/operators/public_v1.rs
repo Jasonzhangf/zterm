@@ -247,6 +247,7 @@ pub struct PublicV1Runtime {
     pub(crate) inner: Mutex<InnerState>,
     pub(crate) sse_tx: broadcast::Sender<SseBroadcastItem>,
     pub directory_changed: Notify,
+    pub relay_reconnect: Notify,
 }
 
 impl PublicV1Runtime {
@@ -327,6 +328,7 @@ impl PublicV1Runtime {
             }),
             sse_tx,
             directory_changed: Notify::new(),
+            relay_reconnect: Notify::new(),
         });
 
         let _ = rt.write_runtime_discovery_file();

@@ -45,7 +45,8 @@ return (!open) ? (null) : ((
         position: 'fixed',
         inset: 0,
         zIndex: 1500,
-        background: 'rgba(8, 12, 20, 0.72)',
+        background: 'rgba(15, 23, 42, 0.45)',
+        backdropFilter: 'blur(6px)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -55,12 +56,12 @@ return (!open) ? (null) : ((
         onClick={(e) => e.stopPropagation()}
         style={{
           width: 400,
-          background: '#111827',
-          color: '#f3f4f6',
-          border: '1px solid rgba(255,255,255,0.16)',
+          background: 'var(--shell-panelSurface)',
+          color: 'var(--shell-panelText)',
+          border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
           borderRadius: 12,
           padding: 18,
-          boxShadow: '0 20px 50px rgba(0,0,0,0.65)',
+          boxShadow: '0 20px 50px rgba(0,0,0,0.35)',
           display: 'flex',
           flexDirection: 'column',
           gap: 12,
@@ -75,12 +76,12 @@ return (!open) ? (null) : ((
 
         {account ? (
           <>
-            <div style={{ fontSize: 12, opacity: 0.8 }}>
+            <div style={{ fontSize: 12, color: 'var(--shell-panelMuted)' }}>
               服务器：{account.relayBaseUrl}
               <br />
               已同步设备数：{account.directory?.devices.filter((d) => d.daemon).length ?? 0}
             </div>
-            {error ? <div style={{ color: '#f87171', fontSize: 12 }}>{error}</div> : null}
+            {error ? <div style={{ color: '#ef4444', fontSize: 12 }}>{error}</div> : null}
             <div style={{ display: 'flex', gap: 8 }}>
               <button
                 type="button"
@@ -156,21 +157,19 @@ try {
               </button>
             </div>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-              <span>Relay 地址</span>
-              <input
-                value={relayBaseUrl}
-                onChange={(e) => setRelayBaseUrl(e.target.value)}
-                style={{ padding: '6px 8px', borderRadius: 6, background: '#1f2937', color: '#f3f4f6', border: '1px solid #374151' }}
-              />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
               <span>账号</span>
               <input
                 autoFocus
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="例如 jason"
-                style={{ padding: '6px 8px', borderRadius: 6, background: '#1f2937', color: '#f3f4f6', border: '1px solid #374151' }}
+                placeholder="输入用户名"
+                style={{
+                  padding: '7px 10px',
+                  borderRadius: 8,
+                  background: 'var(--shell-panelBg)',
+                  color: 'var(--shell-panelText)',
+                  border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 42%, transparent)',
+                }}
               />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
@@ -179,10 +178,35 @@ try {
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                style={{ padding: '6px 8px', borderRadius: 6, background: '#1f2937', color: '#f3f4f6', border: '1px solid #374151' }}
+                placeholder="输入密码"
+                style={{
+                  padding: '7px 10px',
+                  borderRadius: 8,
+                  background: 'var(--shell-panelBg)',
+                  color: 'var(--shell-panelText)',
+                  border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 42%, transparent)',
+                }}
               />
             </label>
-            {error ? <div style={{ color: '#f87171', fontSize: 12 }}>{error}</div> : null}
+            <details style={{ fontSize: 12, color: 'var(--shell-panelMuted)' }}>
+              <summary style={{ cursor: 'pointer', userSelect: 'none', padding: '2px 0' }}>高级选项</summary>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 6, color: 'var(--shell-panelText)' }}>
+                <span>自定义 Relay 地址</span>
+                <input
+                  value={relayBaseUrl}
+                  onChange={(e) => setRelayBaseUrl(e.target.value)}
+                  placeholder="https://relay.example.com"
+                  style={{
+                    padding: '7px 10px',
+                    borderRadius: 8,
+                    background: 'var(--shell-panelBg)',
+                    color: 'var(--shell-panelText)',
+                    border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 42%, transparent)',
+                  }}
+                />
+              </label>
+            </details>
+            {error ? <div style={{ color: '#ef4444', fontSize: 12 }}>{error}</div> : null}
             <button type="submit" className="mac-primary-button" disabled={busy}>
               {busy
                 ? (authMode === 'register' ? '注册中…' : '登录中…')

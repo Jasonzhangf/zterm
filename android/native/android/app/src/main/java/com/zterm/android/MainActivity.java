@@ -40,6 +40,7 @@ public class MainActivity extends BridgeActivity {
     private static final String PREF_VERSION_CODE = "versionCode";
     private boolean webViewCacheUpgradePending;
     private int nativeSafeTopPx = 0;
+    private int nativeImeBottomPx = 0;
     private boolean remoteWindowPipEligible = false;
     private int pipAspectWidth = 16;
     private int pipAspectHeight = 9;
@@ -266,18 +267,25 @@ public class MainActivity extends BridgeActivity {
                     return true;
                 }
             });
-            ViewCompat.setOnApplyWindowInsetsListener(wv, (v, windowInsets) -> {
+            View decorView = getWindow() != null ? getWindow().getDecorView() : wv;
+            ViewCompat.setOnApplyWindowInsetsListener(decorView, (v, windowInsets) -> {
                 Insets sysBars = windowInsets.getInsets(
                     WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.displayCutout());
+                Insets imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
                 float density = getResources().getDisplayMetrics().density;
                 int topCssPx = density > 0f ? Math.round(sysBars.top / density) : 0;
+                int imeCssPx = density > 0f ? Math.round(imeInsets.bottom / density) : 0;
                 if (topCssPx != nativeSafeTopPx) {
                     nativeSafeTopPx = topCssPx;
                     injectNativeSafeTopPx(wv, topCssPx);
                 }
+                if (imeCssPx != nativeImeBottomPx) {
+                    nativeImeBottomPx = imeCssPx;
+                    injectNativeImeBottomPx(wv, imeCssPx);
+                }
                 return windowInsets;
             });
-            ViewCompat.requestApplyInsets(wv);
+            ViewCompat.requestApplyInsets(decorView);
         }
     }
 
@@ -313,6 +321,18 @@ public class MainActivity extends BridgeActivity {
             + ";if(document.documentElement){document.documentElement.style.setProperty('--zterm-native-safe-top','"
             + topCssPx + "px');}"
             + "window.dispatchEvent(new Event('zterm-safe-area-change'));";
+        wv.post(() -> wv.evaluateJavascript(script, null));
+    }
+
+    private void injectNativeImeBottomPx(WebView wv, int imeBottomCssPx) {
+        if (wv == null) {
+            return;
+        }
+        int clamped = Math.max(0, imeBottomCssPx);
+        String script = "window.__ztermNativeImeBottomPx=" + clamped
+            + ";if(document.documentElement){document.documentElement.style.setProperty('--zterm-native-ime-bottom','"
+            + clamped + "px');}"
+            + "window.dispatchEvent(new Event('zterm-ime-insets-change'));";
         wv.post(() -> wv.evaluateJavascript(script, null));
     }
 

@@ -109,9 +109,9 @@ describe('file-hub best-route and manifest chips', () => {
             metadata: {
               role: 'storage',
               storageKind: 'nas',
-              defaultStorageRoot: '/tmp/zfsv3/nvme11/18675515367a/data/zterm-hub',
+              defaultStorageRoot: '/srv/zterm-hub',
               shareSubdir: 'share',
-              mountHint: '~/Mounts/t2s-nvme11/zterm-hub',
+              mountHint: '~/zterm-hub',
               label: 'T2S NAS',
             },
             updatedAt: '2026-12-18T00:00:00.000Z',
@@ -126,9 +126,9 @@ describe('file-hub best-route and manifest chips', () => {
       daemonHostId: 't2s',
       displayName: 'T2S NAS',
       storageKind: 'nas',
-      defaultRootPath: '/tmp/zfsv3/nvme11/18675515367a/data/zterm-hub',
+      defaultRootPath: '/srv/zterm-hub',
       shareDirName: 'share',
-      localMountPath: '~/Mounts/t2s-nvme11/zterm-hub',
+      localMountPath: '~/zterm-hub',
       connected: true,
       source: 'daemon-registered',
     });
@@ -136,7 +136,7 @@ describe('file-hub best-route and manifest chips', () => {
     const parsedConfig = parseAccountFileHubConfig({
       schemaVersion: 1,
       defaultStorageDeviceId: 't2s',
-      defaultStorageRoot: '/tmp/zfsv3/nvme11/18675515367a/data/zterm-hub',
+      defaultStorageRoot: '/srv/zterm-hub',
       shareDirName: '/share/',
       registeredStorageDevices: [
         {
