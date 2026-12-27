@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+// @ts-expect-error -- Governance script is an untyped ESM module shared with Node tests.
 import { collectBlockingTableAuditIssues } from '../../../scripts/check-repo-appsdk-governance.mjs';
 
 const REPO_ROOT = resolve(__dirname, '../../..');

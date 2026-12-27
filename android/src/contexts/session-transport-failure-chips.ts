@@ -218,7 +218,7 @@ export function executeResolveMuxChannelClosedWithControlStatus(
 }
 
 function handleMuxControlStatusOutcome(
-  options: HandleMuxChannelClosedOptions,
+  options: ResolveMuxChannelClosedOptions,
   currentSessionName: string,
   outcome: ReturnType<typeof MUX_CHANNEL_CONTROL_STATUS_CHIPS.run>,
 ): void {
@@ -247,7 +247,7 @@ function handleMuxControlStatusOutcome(
 }
 
 function handleMuxControlStatusError(
-  options: HandleMuxChannelClosedOptions,
+  options: ResolveMuxChannelClosedOptions,
   readCurrentClosedChannel: () => { sessionName?: string } | null,
   error: unknown,
 ): void {
@@ -261,9 +261,9 @@ function handleMuxControlStatusError(
 }
 
 function dispatchMuxChannelClosedDisposition(
-  options: HandleMuxChannelClosedOptions,
+  options: ResolveMuxChannelClosedOptions,
   readCurrentClosedChannel: () => { sessionName?: string } | null,
-  disposition: ReturnType<typeof MUX_CHANNEL_CLOSE_DISPOSITION_CHIPS.run>,
+  disposition: ReturnType<typeof MUX_CHANNEL_CLOSE_CHIPS.run>,
 ): void {
   const isIdle = disposition.action === 'idle-no-body-demand';
   const isExact = disposition.action === 'exact-reconnect' || disposition.action === 'exact-idle';

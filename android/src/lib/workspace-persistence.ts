@@ -335,7 +335,7 @@ export function workspaceStreamSelection(
 
 function normalizeWorkspaceContent(input: unknown): WorkspaceContent {
   const value = input && typeof input === 'object'
-    ? (input as Partial<WorkspaceContent>)
+    ? (input as Record<string, unknown>)
     : failWorkspace('workspace content must be an object');
   const buildStreamContent = (): WorkspaceContent => {
     const adaptedAppRef = typeof value.adaptedAppRef === 'string' && value.adaptedAppRef.trim() ? value.adaptedAppRef.trim() : undefined;
@@ -346,7 +346,7 @@ function normalizeWorkspaceContent(input: unknown): WorkspaceContent {
       kind: value.kind as 'stream' | 'host-browser',
       connectionRef: (value.connectionRef as string).trim(),
       targetRef: (value.targetRef as string).trim(),
-      ...workspaceStreamMetadata(value as StreamContent),
+      ...workspaceStreamMetadata(value as unknown as StreamContent),
       ...(adaptedAppRef ? { adaptedAppRef } : {}),
       ...(adaptedAppBundleId ? { adaptedAppBundleId } : {}),
       ...(adaptedAppOwnerName ? { adaptedAppOwnerName } : {}),

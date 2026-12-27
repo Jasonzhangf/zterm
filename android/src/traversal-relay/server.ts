@@ -1350,7 +1350,7 @@ return undefined;
       const rawMax = body.maxDevices;
       const maxDevices = rawMax === null ? null : (typeof rawMax === 'number' && Number.isInteger(rawMax) && rawMax > 0 ? rawMax : undefined);
       assertCondition(maxDevices !== undefined, () => new ApiRouteError(400, 'invalid_quota_request', 'maxDevices must be a positive integer or null'));
-      const mapping = db.setUserQuota(targetUserId, maxDevices);
+      const mapping = db.setUserQuota(targetUserId, maxDevices as number | null);
       db.appendAuditLog({
         actorUserId: user.id,
         actorUsername: user.username,

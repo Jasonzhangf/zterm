@@ -1,6 +1,6 @@
 // @policy-table
 import { decideWorkspaceRange } from '@zterm/shared/workspace/workspace-policy-wasm';
-import { closeSplitTreePane, distributeEvenPaneSizes, listSplitTreeLeaves, splitTreePane, type SplitTreeNode, type SplitTreeWorkspace, type SplitTreeLeafNode } from '@zterm/shared';
+import { closeSplitTreePane, distributeEvenPaneSizes, listSplitTreeLeaves, splitTreePane, type SplitTreeNode, type SplitTreeLeafNode } from '@zterm/shared';
 import type { AndroidWorkspaceState, AndroidWorkspaceTab } from './types';
 
 export const MIN_QUAD_PANES = 2;

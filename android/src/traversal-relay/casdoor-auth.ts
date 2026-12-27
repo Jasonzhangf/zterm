@@ -26,7 +26,7 @@ import {
   type AlgSpec,
   type CasdoorAuthErrorCode,
   type CasdoorAuthMode,
-  type CasdoorIdentityCheckResult,
+  type CasdoorIdentityAllowResult as CasdoorIdentityCheckResult,
   type CasdoorIdentityRejectionReason,
   type CasdoorJwksRefreshAction,
   type CasdoorRole,

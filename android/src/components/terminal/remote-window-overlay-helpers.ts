@@ -189,11 +189,6 @@ export function toOverlayTouchGesture(
   currentViewport: FullscreenViewportState,
   localPanStart: { pointerId: number; startPanX: number; startPanY: number } | null,
 ): SurfacePointerGesture | null {
-  const start = localPanStart || {
-    pointerId: gesture.pointerId,
-    startPanX: currentViewport.panX,
-    startPanY: currentViewport.panY,
-  };
   return gesture.mode === 'idle'
     ? null
     : gesture.mode === 'localPan'
@@ -205,8 +200,8 @@ export function toOverlayTouchGesture(
         startAtMs: gesture.startAtMs,
         lastClientX: gesture.lastClientX,
         lastClientY: gesture.lastClientY,
-        startPanX: start.startPanX,
-        startPanY: start.startPanY,
+        startPanX: (localPanStart ?? { startPanX: currentViewport.panX }).startPanX,
+        startPanY: (localPanStart ?? { startPanY: currentViewport.panY }).startPanY,
         moved: gesture.moved,
       }
       : gesture;
