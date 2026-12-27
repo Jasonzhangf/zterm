@@ -9,6 +9,7 @@ export interface PermissionChecklistModalProps {
   open: boolean;
   platformLabel: string;
   items: readonly PermissionItemState[];
+  lostPermissionIds?: readonly string[];
   summary: PermissionChecklistSummary;
   isChecking: boolean;
   isActivatingAll: boolean;
@@ -23,6 +24,7 @@ export function PermissionChecklistModal({
   open,
   platformLabel,
   items,
+  lostPermissionIds = [],
   summary,
   isChecking,
   isActivatingAll,
@@ -32,7 +34,9 @@ export function PermissionChecklistModal({
   onDismiss,
   onComplete,
 }: PermissionChecklistModalProps) {
-return (!open) ? (null) : ((
+  const lostSet = new Set(lostPermissionIds);
+  const hasLostPermissions = lostSet.size > 0;
+  return (!open) ? (null) : ((
     <div
       role="dialog"
       aria-modal="true"
@@ -70,11 +74,13 @@ return (!open) ? (null) : ((
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px' }}>
           <div>
-            <div style={{ fontSize: '18px', fontWeight: 700, lineHeight: 1.3 }}>
-              {platformLabel} 权限检查
+            <div style={{ fontSize: '18px', fontWeight: 700, lineHeight: 1.3, color: hasLostPermissions ? '#fca5a5' : '#f8fafc' }}>
+              {hasLostPermissions ? `${platformLabel} 权限丢失 · 请立即维护` : `${platformLabel} 权限检查`}
             </div>
             <div style={{ marginTop: '4px', fontSize: '13px', lineHeight: 1.5, color: '#94a3b8' }}>
-              请先一次性激活所需权限，避免使用过程中频繁弹窗中断。
+              {hasLostPermissions
+                ? '检测到之前已授予的权限被系统收回或中断，可能导致后台冻结、视频卡顿或远程控制失效，请重新开启。'
+                : '请先一次性激活所需权限，避免使用过程中频繁弹窗中断。'}
             </div>
           </div>
           <span
@@ -105,16 +111,21 @@ return (!open) ? (null) : ((
         >
           {items.map((item) => {
             const satisfied = isPermissionSatisfied(item.status);
+            const isLost = !satisfied && lostSet.has(item.id);
             const statusColor = satisfied
               ? '#4ade80'
-              : item.status === 'checking'
-                ? '#94a3b8'
-                : '#fbbf24';
+              : isLost
+                ? '#f87171'
+                : item.status === 'checking'
+                  ? '#94a3b8'
+                  : '#fbbf24';
             const statusBg = satisfied
               ? 'rgba(34, 197, 94, 0.14)'
-              : item.status === 'checking'
-                ? 'rgba(148, 163, 184, 0.14)'
-                : 'rgba(245, 158, 11, 0.14)';
+              : isLost
+                ? 'rgba(239, 68, 68, 0.18)'
+                : item.status === 'checking'
+                  ? 'rgba(148, 163, 184, 0.14)'
+                  : 'rgba(245, 158, 11, 0.14)';
 
             return (
               <button
@@ -122,6 +133,7 @@ return (!open) ? (null) : ((
                 type="button"
                 data-testid={`permission-item-${item.id}`}
                 data-status={item.status}
+                data-lost={isLost ? 'true' : 'false'}
                 disabled={satisfied || item.requesting || isActivatingAll}
                 onClick={() => onRequestItem(item.id)}
                 style={{
@@ -133,8 +145,8 @@ return (!open) ? (null) : ((
                   gap: '12px',
                   padding: '12px 14px',
                   borderRadius: '14px',
-                  border: `1px solid ${satisfied ? 'rgba(34, 197, 94, 0.28)' : 'rgba(245, 158, 11, 0.32)'}`,
-                  backgroundColor: satisfied ? 'rgba(15, 23, 42, 0.6)' : 'rgba(30, 41, 59, 0.85)',
+                  border: `1px solid ${satisfied ? 'rgba(34, 197, 94, 0.28)' : isLost ? 'rgba(239, 68, 68, 0.55)' : 'rgba(245, 158, 11, 0.32)'}`,
+                  backgroundColor: satisfied ? 'rgba(15, 23, 42, 0.6)' : isLost ? 'rgba(69, 10, 10, 0.45)' : 'rgba(30, 41, 59, 0.85)',
                   color: '#f8fafc',
                   cursor: satisfied || item.requesting || isActivatingAll ? 'default' : 'pointer',
                   opacity: item.requesting ? 0.78 : 1,
@@ -174,7 +186,7 @@ return (!open) ? (null) : ((
                       backgroundColor: statusBg,
                     }}
                   >
-                    {formatPermissionStatusLabel(item.status, item.requesting)}
+                    {isLost ? '权限已丢失' : formatPermissionStatusLabel(item.status, item.requesting)}
                   </span>
                   {!satisfied && item.status !== 'checking' ? (
                     <span style={{ fontSize: '11px', color: '#60a5fa', fontWeight: 600 }}>

@@ -192,3 +192,65 @@ pub(crate) fn eval_atlas_superset_reuse(candidate_codec_id: u8, requested_codec_
         .find(|r| r.exact_codec == exact_codec && r.target_is_h264 == target_is_h264 && r.allowed)
         .map(|r| r.priority)
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StreamStartFailureKind {
+    ScreenRecordingPermissionDenied,
+    EncoderBudgetExceeded,
+    GroupConflict,
+    ForeignPendingLayout,
+    SourceUnavailable,
+    StartFailed,
+    TurnUnavailable,
+    SubscriptionBudgetExceeded,
+    EncoderPolicyError,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct StreamStartFailureRule {
+    pub(crate) kind: StreamStartFailureKind,
+    pub(crate) is_group_request: Option<bool>,
+    pub(crate) has_live_groups: Option<bool>,
+    pub(crate) code: &'static str,
+    pub(crate) attach_live_groups: bool,
+    pub(crate) allow_suggested_group: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct StreamStartFailurePlan {
+    pub(crate) code: &'static str,
+    pub(crate) attach_live_groups: bool,
+    pub(crate) allow_suggested_group: bool,
+}
+
+pub(crate) fn resolve_stream_start_failure_plan(
+    kind: StreamStartFailureKind,
+    is_group_request: bool,
+    has_live_groups: bool,
+) -> StreamStartFailurePlan {
+    appsdk_table_engine::decide(
+        STREAM_START_FAILURE_POLICY_RULES,
+        appsdk_table_engine::Mode::Unique,
+        |row| {
+            row.kind == kind
+                && row.is_group_request.is_none_or(|v| v == is_group_request)
+                && row.has_live_groups.is_none_or(|v| v == has_live_groups)
+        },
+        |row| {
+            Ok(StreamStartFailurePlan {
+                code: row.code,
+                attach_live_groups: row.attach_live_groups,
+                allow_suggested_group: row.allow_suggested_group,
+            })
+        },
+    )
+    .expect("complete disjoint STREAM_START_FAILURE_POLICY_RULES")[0]
+}
+
+pub(crate) fn is_screen_recording_tcc_error(err_msg: &str) -> bool {
+    let lower = err_msg.to_ascii_lowercase();
+    lower.contains("declined tcc")
+        || lower.contains("screen recording")
+        || (lower.contains("not permitted") && lower.contains("capture"))
+        || (lower.contains("tcc") && lower.contains("capture"))
+}

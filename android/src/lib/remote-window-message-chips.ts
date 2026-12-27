@@ -1,6 +1,7 @@
 import { REMOTE_WINDOW_INPUT_ENQUEUE_TABLE, REMOTE_WINDOW_INPUT_ACK_TABLE, REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE, REMOTE_WINDOW_QUALITY_SETTLE_TABLE } from './remote-window-message-chips.tables.generated';
 // @policy-table
 import {
+  classifyRemoteWindowConflictError,
   encoderBudgetConflictSignalChannel,
   type RpcTransactionSpec,
   evalNetworkWasm,
@@ -149,8 +150,7 @@ export const REMOTE_WINDOW_RPC_SPEC_TABLE: readonly {
     timeoutMessage: 'Remote window stream start timed out',
     matchesError: (meta, err) => !err.streamId || err.streamId === meta.streamId,
     onErrorMatched: (meta, payload) => {
-      (payload.code === 'remote_window_encoder_budget_exceeded'
-        || (payload.activeGroups?.length ?? 0) > 0)
+      classifyRemoteWindowConflictError(payload).isConflict
         ? encoderBudgetConflictSignalChannel.publish({
             failedStreamId: meta.streamId,
             maxEncoders: payload.maxEncoders ?? 2,

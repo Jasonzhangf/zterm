@@ -637,7 +637,7 @@ describe('remote window message runtime', () => {
     unsubscribe();
   });
 
-  it('publishes activeGroups on source-unavailable stream start error and forwards joinGroupId on retry', async () => {
+  it('publishes activeGroups only on remote_window_group_conflict and forwards joinGroupId on retry', async () => {
     const conflicts: Array<{ failedStreamId: string; activeGroups?: ReadonlyArray<{ groupId: string }> }> = [];
     const unsubscribe = encoderBudgetConflictSignalChannel.subscribe((detail) => {
       conflicts.push(detail);
@@ -661,8 +661,8 @@ describe('remote window message runtime', () => {
     runtime.handleError({
       requestId: startReq.requestId,
       streamId: 'android-1',
-      code: 'remote_window_source_unavailable',
-      message: '无法打开所选来源。请刷新来源列表。',
+      code: 'remote_window_group_conflict',
+      message: '当前组合超过主机限制，是否选择主机已支持的组合？',
       activeGroups: [{
         groupId: 'app-group:-11:3650797821:0',
         kind: 'app-group',
@@ -676,10 +676,46 @@ describe('remote window message runtime', () => {
         members: [],
       }],
     });
-    await expect(pending).rejects.toMatchObject({ name: 'remote_window_source_unavailable' });
+    await expect(pending).rejects.toMatchObject({ name: 'remote_window_group_conflict' });
     expect(conflicts).toHaveLength(1);
     expect(conflicts[0].failedStreamId).toBe('android-1');
     expect(conflicts[0].activeGroups?.[0]?.groupId).toBe('app-group:-11:3650797821:0');
+
+    // Non-conflict errors MUST NOT trigger encoderBudgetConflictSignalChannel even if activeGroups is attached.
+    for (const nonConflictCode of ['remote_window_source_unavailable', 'remote_window_screen_recording_denied']) {
+      const ncSend = vi.fn();
+      const ncPending = runtime.requestStreamStart('session-1', {
+        ws: makeSocket(),
+        streamId: `android-nc-${nonConflictCode}`,
+        mediaPlan: 'single-focus' as const,
+        mediaPlanVersion: 2 as const,
+        target: makeTarget('pane-1'),
+        videoProfile: smoothVideoProfile,
+        sendSocketPayload: ncSend,
+      });
+      const ncReq = JSON.parse(ncSend.mock.calls[0][2] as string).payload;
+      runtime.handleError({
+        requestId: ncReq.requestId,
+        streamId: `android-nc-${nonConflictCode}`,
+        code: nonConflictCode,
+        message: 'non-conflict failure',
+        activeGroups: [{
+          groupId: 'suggested-app-group:stale',
+          kind: 'app-group',
+          title: '工作区组合',
+          subscriberCount: 0,
+          streamIds: [],
+          width: 0,
+          height: 0,
+          fps: 0,
+          bitrateBps: 0,
+          suggested: true,
+          members: [],
+        }],
+      });
+      await expect(ncPending).rejects.toMatchObject({ name: nonConflictCode });
+    }
+    expect(conflicts).toHaveLength(1);
 
     const joinSend = vi.fn();
     void runtime.requestStreamStart('session-1', {

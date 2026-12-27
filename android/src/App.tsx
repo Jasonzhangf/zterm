@@ -1761,6 +1761,8 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) ensureTermin
             relayDevices={relayDevices}
             currentVersionName={APP_VERSION}
             currentVersionCode={APP_VERSION_CODE}
+            permissionPendingCount={permissionChecklist.summary.pendingCount}
+            onOpenPermissionChecklist={permissionChecklist.open}
             updatePreferences={appUpdatePreferences}
             latestManifest={latestManifest}
             updateChecking={updateChecking}

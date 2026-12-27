@@ -1261,10 +1261,29 @@ public class AndroidDaemonHostService extends Service {
         if (!SHARED_WORKER_CLIENT.isConnected()) {
             final Context appCtx = getApplicationContext();
             new Thread(() -> {
-                if (SHARED_WORKER_CLIENT.tryReconnectSaved(ztermDir)) {
-                    return;
-                }
                 String mode = getPreferredMode(appCtx);
+                String expectedApk = appCtx.getApplicationInfo() != null ? appCtx.getApplicationInfo().sourceDir : "";
+                if (SHARED_WORKER_CLIENT.tryReconnectSaved(ztermDir)) {
+                    if (!SHARED_WORKER_CLIENT.isWorkerStale(expectedApk)) {
+                        return;
+                    }
+                    Log.i(TAG, "Privileged worker codePath is stale after APK update; restarting worker");
+                    boolean canRelaunchRoot = (MODE_ROOT.equals(mode) || "root".equals(SHARED_WORKER_CLIENT.getActiveTier()))
+                        && AndroidRootLauncher.isSuBinaryAvailable();
+                    boolean canRelaunchShizuku = MODE_SHIZUKU.equals(mode)
+                        && SHARED_SHIZUKU_LAUNCHER.isBinderAlive()
+                        && SHARED_SHIZUKU_LAUNCHER.isPermissionGranted();
+                    if (!canRelaunchRoot && !canRelaunchShizuku) {
+                        return;
+                    }
+                    SHARED_WORKER_CLIENT.disconnect(true);
+                    try {
+                        Thread.sleep(250L);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
                 try {
                     if (MODE_ROOT.equals(mode) && AndroidRootLauncher.isSuBinaryAvailable()) {
                         startRootWorker(appCtx);

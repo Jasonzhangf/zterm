@@ -79,21 +79,22 @@ public class AndroidMediaHostEngineProtocolTest {
 
     @Test
     public void resolveEffectiveBitrateBudget_capsRelayAndDirectAppropriately() {
-        assertEquals(3_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(10_000_000, true));
-        assertEquals(1_800_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(0, true));
+        assertEquals(4_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(10_000_000, true));
+        assertEquals(2_500_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(0, true));
         assertEquals(500_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(100_000, true));
-        assertEquals(8_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(12_000_000, false));
-        assertEquals(4_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(-1, false));
+        assertEquals(12_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(12_000_000, false));
+        assertEquals(20_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(25_000_000, false));
+        assertEquals(12_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(-1, false));
         assertEquals(1_200_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(1_200_000, true));
     }
 
     @Test
     public void resolveInitialPrivilegedBitrateBudget_preventsLowInitialStarvation() {
-        assertEquals(2_000_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(1_532_667, false));
-        assertEquals(5_000_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(5_000_000, false));
-        assertEquals(8_000_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(12_000_000, false));
-        assertEquals(1_200_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(800_000, true));
-        assertEquals(3_000_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(6_000_000, true));
+        assertEquals(8_000_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(1_532_667, false));
+        assertEquals(12_000_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(12_000_000, false));
+        assertEquals(20_000_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(25_000_000, false));
+        assertEquals(1_500_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(800_000, true));
+        assertEquals(4_000_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(6_000_000, true));
     }
 
     @Test
@@ -109,30 +110,30 @@ public class AndroidMediaHostEngineProtocolTest {
     }
 
     @Test
-    public void resolvePrivilegedCaptureSize_selectsDirect720pAndRelay544pAligned() {
+    public void resolvePrivilegedCaptureSize_selectsDirect1080pAndRelay720pAligned() {
         int[] directPortrait = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(1216, 2640);
-        assertEquals(720, directPortrait[0]);
-        assertEquals(1552, directPortrait[1]);
+        assertEquals(1072, directPortrait[0]);
+        assertEquals(2336, directPortrait[1]);
         assertEquals(0, directPortrait[0] % 16);
         assertEquals(0, directPortrait[1] % 16);
 
         int[] directLandscape = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(2640, 1216, false);
-        assertEquals(1552, directLandscape[0]);
-        assertEquals(720, directLandscape[1]);
+        assertEquals(2336, directLandscape[0]);
+        assertEquals(1072, directLandscape[1]);
 
         int[] relayPortrait = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(1216, 2640, true);
-        assertEquals(544, relayPortrait[0]);
-        assertEquals(1168, relayPortrait[1]);
+        assertEquals(720, relayPortrait[0]);
+        assertEquals(1552, relayPortrait[1]);
         assertEquals(0, relayPortrait[0] % 16);
         assertEquals(0, relayPortrait[1] % 16);
 
         int[] relayLandscape = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(2640, 1216, true);
-        assertEquals(1168, relayLandscape[0]);
-        assertEquals(544, relayLandscape[1]);
+        assertEquals(1552, relayLandscape[0]);
+        assertEquals(720, relayLandscape[1]);
 
         int[] smoothPortrait = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(1216, 2640, false, "smooth", 0, 0);
-        assertEquals(544, smoothPortrait[0]);
-        assertEquals(1168, smoothPortrait[1]);
+        assertEquals(720, smoothPortrait[0]);
+        assertEquals(1552, smoothPortrait[1]);
 
         int[] clientDownscaled = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(1216, 2640, false, "quality", 480, 1040);
         assertEquals(464, clientDownscaled[0]);
@@ -147,13 +148,27 @@ public class AndroidMediaHostEngineProtocolTest {
 
     @Test
     public void resolvePrivilegedCaptureFps_respectsClientFpsAndRelayCap() {
-        assertEquals(30, AndroidMediaHostEngine.resolvePrivilegedCaptureFps(0, false, "quality"));
-        assertEquals(24, AndroidMediaHostEngine.resolvePrivilegedCaptureFps(0, false, "smooth"));
-        assertEquals(24, AndroidMediaHostEngine.resolvePrivilegedCaptureFps(0, true, "quality"));
+        assertEquals(60, AndroidMediaHostEngine.resolvePrivilegedCaptureFps(0, false, "quality"));
+        assertEquals(30, AndroidMediaHostEngine.resolvePrivilegedCaptureFps(0, false, "smooth"));
+        assertEquals(30, AndroidMediaHostEngine.resolvePrivilegedCaptureFps(0, true, "quality"));
         assertEquals(30, AndroidMediaHostEngine.resolvePrivilegedCaptureFps(30, false, "quality"));
         assertEquals(60, AndroidMediaHostEngine.resolvePrivilegedCaptureFps(60, false, "quality"));
         assertEquals(30, AndroidMediaHostEngine.resolvePrivilegedCaptureFps(60, true, "quality"));
         assertEquals(15, AndroidMediaHostEngine.resolvePrivilegedCaptureFps(5, false, "quality"));
+    }
+
+    @Test
+    public void isLanDirectCandidatePair_andWorkerCodePathStale_behaveStrictly() {
+        assertTrue(AndroidMediaHostEngine.isLanDirectCandidatePair("host", "host", 4.5));
+        assertTrue(AndroidMediaHostEngine.isLanDirectCandidatePair("host", "host", -1.0));
+        assertFalse(AndroidMediaHostEngine.isLanDirectCandidatePair("host", "host", 45.0));
+        assertFalse(AndroidMediaHostEngine.isLanDirectCandidatePair("srflx", "host", 5.0));
+        assertFalse(AndroidMediaHostEngine.isLanDirectCandidatePair("relay", "host", 5.0));
+
+        assertTrue(AndroidPrivilegedWorkerClient.isWorkerCodePathStale("/data/app/old/base.apk", "/data/app/new/base.apk"));
+        assertTrue(AndroidPrivilegedWorkerClient.isWorkerCodePathStale("", "/data/app/new/base.apk"));
+        assertFalse(AndroidPrivilegedWorkerClient.isWorkerCodePathStale("/data/app/same/base.apk", "/data/app/same/base.apk"));
+        assertFalse(AndroidPrivilegedWorkerClient.isWorkerCodePathStale("/data/app/old/base.apk", ""));
     }
 
     @Test
@@ -211,27 +226,27 @@ public class AndroidMediaHostEngineProtocolTest {
     }
 
     @Test
-    public void describeAvcEncoderTier_followsHighMainBaselineCbrZeroVbrLadder() {
+    public void describeAvcEncoderTier_followsQualcommHighMainBaselineLadderWithoutCbrFd() {
         assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(1).contains("High"));
         assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(1).contains("L4.2"));
-        assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(1).contains("CBR"));
-        assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(2).contains("Main"));
+        assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(1).contains("VBR"));
+        assertFalse(AndroidShellWorkerMain.describeAvcEncoderTier(1).contains("CBR_FD"));
+        assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(2).contains("High"));
         assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(2).contains("L4.1"));
         assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(2).contains("CBR"));
-        assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(3).contains("Baseline"));
+        assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(3).contains("Main"));
         assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(3).contains("L4.1"));
         assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(3).contains("CBR"));
         assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(4).contains("Baseline"));
+        assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(4).contains("L4.1"));
         assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(4).contains("CBR"));
         assertTrue(AndroidShellWorkerMain.describeAvcEncoderTier(5).contains("bare"));
-        for (int tier = 1; tier <= 5; tier++) {
-            assertFalse(AndroidShellWorkerMain.describeAvcEncoderTier(tier).contains("VBR"));
-        }
-        assertEquals(Short.MAX_VALUE, AndroidShellWorkerMain.resolveAvcOperatingRate(60, 1));
-        assertEquals(240, AndroidShellWorkerMain.resolveAvcOperatingRate(60, 2));
+        assertEquals(120, AndroidShellWorkerMain.resolveAvcOperatingRate(60, 1));
+        assertEquals(120, AndroidShellWorkerMain.resolveAvcOperatingRate(60, 2));
         assertEquals(60, AndroidShellWorkerMain.resolveAvcOperatingRate(60, 3));
+        assertEquals(240, AndroidShellWorkerMain.resolveAvcOperatingRate(150, 1));
         assertEquals(
-            android.media.MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR_FD,
+            android.media.MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR,
             AndroidShellWorkerMain.resolvePreferredCbrBitrateMode(31)
         );
         assertEquals(
@@ -339,5 +354,10 @@ public class AndroidMediaHostEngineProtocolTest {
             ? hostContent.substring(encodeIdx, nextOverrideIdx)
             : hostContent.substring(encodeIdx);
         assertFalse(encodeBody.contains("tryReplayCachedIdr"));
+
+        java.nio.file.Path diagSource = java.nio.file.Paths.get("src/main/java/com/zterm/android/AndroidHostDiagnostics.java");
+        String diagContent = new String(java.nio.file.Files.readAllBytes(diagSource), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(diagContent.contains("ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"));
+        assertTrue(diagContent.contains("buildBatteryOptimizationIntent"));
     }
 }

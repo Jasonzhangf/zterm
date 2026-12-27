@@ -33,6 +33,7 @@ export interface PermissionChecklistAdapter {
   checkAll(): Promise<Record<string, PermissionCheckResult>>;
   requestOne(id: string): Promise<PermissionCheckResult>;
   subscribeAppResume?: (onResume: () => void) => () => void;
+  subscribePermissionChange?: (onChange: () => void) => () => void;
 }
 
 export interface PermissionChecklistSummary {
@@ -99,16 +100,48 @@ export function summarizePermissionChecklist(
   };
 }
 
+export function detectLostPermissionIds(
+  previouslyGrantedIds: readonly string[],
+  items: readonly PermissionItemState[],
+): string[] {
+  const grantedSet = new Set(previouslyGrantedIds);
+  return items
+    .filter((item) => grantedSet.has(item.id) && item.status !== 'checking' && !isPermissionSatisfied(item.status))
+    .map((item) => item.id);
+}
+
+export function mergePersistedGrantedIds(
+  previouslyGrantedIds: readonly string[],
+  items: readonly PermissionItemState[],
+): string[] {
+  const merged = new Set(previouslyGrantedIds);
+  for (const item of items) {
+    if (item.status === 'granted') {
+      merged.add(item.id);
+    }
+  }
+  return Array.from(merged).sort();
+}
+
+export function buildLostPermissionSignature(lostIds: readonly string[]): string {
+  return [...lostIds].sort().join(',');
+}
+
 export function shouldAutoOpenPermissionChecklist(input: {
   enabled: boolean;
   hasChecked: boolean;
   allGranted: boolean;
   dismissedForCurrentInstall: boolean;
+  lostPermissionCount?: number;
+  currentLostSignature?: string;
+  dismissedLostSignature?: string | null;
 }): boolean {
+  const hasUnhandledLoss = (input.lostPermissionCount ?? 0) > 0
+    && (input.currentLostSignature ?? '') !== (input.dismissedLostSignature ?? '');
   return input.enabled
     && input.hasChecked
     && !input.allGranted
-    && !input.dismissedForCurrentInstall;
+    && (!input.dismissedForCurrentInstall || hasUnhandledLoss);
 }
 
 export function formatPermissionStatusLabel(

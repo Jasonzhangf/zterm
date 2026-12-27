@@ -205,6 +205,7 @@ export function AppOverlaysAndPickers({
         open={permissionChecklist.isOpen}
         platformLabel="Android"
         items={permissionChecklist.items}
+        lostPermissionIds={permissionChecklist.lostPermissionIds}
         summary={permissionChecklist.summary}
         isChecking={permissionChecklist.isChecking}
         isActivatingAll={permissionChecklist.isActivatingAll}

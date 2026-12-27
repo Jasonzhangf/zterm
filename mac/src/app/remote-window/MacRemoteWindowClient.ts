@@ -33,6 +33,7 @@ import {
   areGamepadEventsEqual,
   buildGamepadDisconnectEvent,
   classifyPathKindFromLabel,
+  classifyRemoteWindowConflictError,
   createInitialNetworkRouteMemory,
   createInitialRemoteWindowStreamMemory,
   createLocalIceTrickleGate,
@@ -2653,8 +2654,25 @@ if ((typed.payload?.code === 'WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE')) {
   const rawGroups = Array.isArray(typed.payload?.activeGroups)
             ? (typed.payload.activeGroups as RemoteWindowActiveEncoderGroup[])
             : [];
-    if ((typed.payload?.code === 'remote_window_encoder_budget_exceeded'
-            || (typed.payload?.code === 'remote_window_source_unavailable' && rawGroups.length > 0))) {
+  const conflictClass = classifyRemoteWindowConflictError(typed.payload);
+  if ((typed.payload?.code === 'remote_window_screen_recording_denied')) {
+    if ((typed.payload.streamId &&
+              this.snapshot.streamId &&
+              typed.payload.streamId !== this.snapshot.streamId)) return undefined;
+    this.clearRecoveryTimers();
+    this.closePeerTransport();
+    this.setSnapshot({
+                phase: 'error',
+                streamId: null,
+                mediaStream: null,
+                occupied: false,
+                error: message,
+                encoderConflict: null,
+              });
+    this.recordHistory('error', message);
+    return;
+  }
+  if ((conflictClass.isConflict && typed.payload)) {
   if ((typed.payload.streamId &&
               this.snapshot.streamId &&
               typed.payload.streamId !== this.snapshot.streamId)) return undefined;

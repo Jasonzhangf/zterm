@@ -40,6 +40,7 @@ final class AndroidPrivilegedWorkerClient {
     private String token = "";
     private String activeTier = "standard";
     private int workerUid = -1;
+    private String workerCodePath = "";
     private boolean privacyActive = false;
     private String privacyMode = "none";
     private String activationToken = UUID.randomUUID().toString().replace("-", "");
@@ -86,13 +87,29 @@ final class AndroidPrivilegedWorkerClient {
         final int width;
         final int height;
         final int fps;
+        final int encoderTier;
+        final String bitrateMode;
 
         H264StreamConnection(Socket socket, DataInputStream input, int width, int height, int fps) {
+            this(socket, input, width, height, fps, 0, "VBR");
+        }
+
+        H264StreamConnection(
+            Socket socket,
+            DataInputStream input,
+            int width,
+            int height,
+            int fps,
+            int encoderTier,
+            String bitrateMode
+        ) {
             this.socket = socket;
             this.input = input;
             this.width = width;
             this.height = height;
             this.fps = fps;
+            this.encoderTier = encoderTier;
+            this.bitrateMode = bitrateMode != null ? bitrateMode : "VBR";
         }
 
         @Override
@@ -253,6 +270,7 @@ final class AndroidPrivilegedWorkerClient {
             this.port = safePort;
             this.token = safeToken;
             this.workerUid = pingResp.optInt("uid", -1);
+            this.workerCodePath = pingResp.optString("codePath", "").trim();
             this.activeTier = pingResp.optString("tier", "shizuku-adb");
             this.privacyActive = pingResp.optBoolean("privacyActive", false);
             this.privacyMode = pingResp.optString("privacyMode", this.privacyActive ? "power-off" : "none");
@@ -274,6 +292,7 @@ final class AndroidPrivilegedWorkerClient {
             this.connected = false;
             this.token = "";
             this.workerUid = -1;
+            this.workerCodePath = "";
             this.activeTier = "standard";
             this.privacyActive = false;
             this.privacyMode = "none";
@@ -295,6 +314,20 @@ final class AndroidPrivilegedWorkerClient {
     boolean isConnected() {
         synchronized (lock) {
             return connected;
+        }
+    }
+
+    static boolean isWorkerCodePathStale(String runningCodePath, String expectedCodePath) {
+        if (expectedCodePath == null || expectedCodePath.trim().isEmpty()) {
+            return false;
+        }
+        String running = runningCodePath != null ? runningCodePath.trim() : "";
+        return !expectedCodePath.trim().equals(running);
+    }
+
+    boolean isWorkerStale(String expectedCodePath) {
+        synchronized (lock) {
+            return connected && isWorkerCodePathStale(workerCodePath, expectedCodePath);
         }
     }
 
@@ -662,8 +695,19 @@ final class AndroidPrivilegedWorkerClient {
     }
 
     H264StreamConnection openH264Stream(int width, int height, int fps, int bitrateBps) throws IOException, JSONException {
+        return openH264Stream(width, height, fps, bitrateBps, "VBR");
+    }
+
+    H264StreamConnection openH264Stream(
+        int width,
+        int height,
+        int fps,
+        int bitrateBps,
+        String bitrateMode
+    ) throws IOException, JSONException {
         int targetPort;
         String targetToken;
+        String mode = "CBR".equalsIgnoreCase(bitrateMode) ? "CBR" : "VBR";
         synchronized (lock) {
             if (!connected || targetTokenEmpty(token)) {
                 throw new IOException("privileged_worker_not_connected");
@@ -686,7 +730,8 @@ final class AndroidPrivilegedWorkerClient {
                 .put("width", width)
                 .put("height", height)
                 .put("fps", fps)
-                .put("bitrateBps", bitrateBps);
+                .put("bitrateBps", bitrateBps)
+                .put("bitrateMode", mode);
             writer.println(req.toString());
             writer.flush();
 
@@ -717,7 +762,9 @@ final class AndroidPrivilegedWorkerClient {
                 dis,
                 ack.optInt("width", width),
                 ack.optInt("height", height),
-                ack.optInt("fps", fps)
+                ack.optInt("fps", fps),
+                ack.optInt("encoderTier", 0),
+                ack.optString("bitrateMode", mode)
             );
         } catch (Throwable error) {
             try {

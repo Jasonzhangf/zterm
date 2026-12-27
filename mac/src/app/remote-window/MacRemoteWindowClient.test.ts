@@ -1446,7 +1446,7 @@ describe('MacRemoteWindowClient', () => {
         payload: {
           requestId: 'req-conflict',
           streamId: failedStreamId,
-          code: 'remote_window_source_unavailable',
+          code: 'remote_window_group_conflict',
           message: '是否选择已经支持的这个组合？',
           activeGroups: [activeGroup],
         },
@@ -1458,6 +1458,40 @@ describe('MacRemoteWindowClient', () => {
         appA.streamTargetId,
         appB.streamTargetId,
       ]);
+
+      // Unrelated source-unavailable errors with activeGroups must never open encoderConflict.
+      client.dismissEncoderConflict();
+      client.startStream(appA, { width: 1280, height: 800 }, { selectedTargets: [appA, appB] });
+      const nonConflictStreamId = client.getSnapshot().streamId!;
+      await receive({
+        type: 'remote-window-error',
+        payload: {
+          requestId: 'req-unavailable',
+          streamId: nonConflictStreamId,
+          code: 'remote_window_source_unavailable',
+          message: '无法打开所选来源，请刷新来源列表后重试。',
+          activeGroups: [activeGroup],
+        },
+      } as unknown as BridgeServerMessage);
+      expect(client.getSnapshot().encoderConflict).toBeNull();
+
+      // Screen recording permission denial must stop silent recovery and never open encoderConflict.
+      client.startStream(appA, { width: 1280, height: 800 }, { selectedTargets: [appA] });
+      const tccDeniedStreamId = client.getSnapshot().streamId!;
+      await receive({
+        type: 'remote-window-error',
+        payload: {
+          requestId: 'req-tcc',
+          streamId: tccDeniedStreamId,
+          code: 'remote_window_screen_recording_denied',
+          message: '主机未授予“屏幕录制”权限。',
+          activeGroups: [activeGroup],
+        },
+      } as unknown as BridgeServerMessage);
+      expect(client.getSnapshot().encoderConflict).toBeNull();
+      expect(client.getSnapshot().phase).toBe('error');
+      expect(client.getSnapshot().reconnecting).toBe(false);
+      expect(client.getSnapshot().error).toContain('屏幕录制');
 
       sent.length = 0;
       client.acceptSupportedGroupConflict(activeGroup, { width: 1280, height: 800 });

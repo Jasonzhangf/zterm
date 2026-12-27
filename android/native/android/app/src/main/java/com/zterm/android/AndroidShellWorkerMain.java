@@ -76,6 +76,7 @@ public final class AndroidShellWorkerMain {
     static final int DEFAULT_I_FRAME_INTERVAL_SEC = 4;
     static final int H264_SOCKET_BUFFER_BYTES = 65_536;
     static final long BACKPRESSURE_WRITE_THRESHOLD_MS = 80L;
+    static final int MAX_H264_BITRATE_BPS = 25_000_000;
     private static final int POWER_MODE_OFF = 0;
     private static final int POWER_MODE_NORMAL = 2;
 
@@ -97,10 +98,16 @@ public final class AndroidShellWorkerMain {
     static final class WorkerArgs {
         final int port;
         final String token;
+        final String apkPath;
 
         WorkerArgs(int port, String token) {
+            this(port, token, "");
+        }
+
+        WorkerArgs(int port, String token, String apkPath) {
             this.port = port;
             this.token = token;
+            this.apkPath = apkPath != null ? apkPath.trim() : "";
         }
     }
 
@@ -231,7 +238,7 @@ public final class AndroidShellWorkerMain {
                 return;
             }
             try {
-                int clamped = Math.max(500_000, Math.min(10_000_000, bitrateBps));
+                int clamped = Math.max(500_000, Math.min(MAX_H264_BITRATE_BPS, bitrateBps));
                 Bundle params = new Bundle();
                 params.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, clamped);
                 c.setParameters(params);
@@ -344,6 +351,7 @@ public final class AndroidShellWorkerMain {
         }
         int port = DEFAULT_PORT;
         String token = "";
+        String apkPath = "";
         for (int i = 0; i < rawArgs.length; i++) {
             String arg = rawArgs[i];
             if ("--port".equals(arg) && i + 1 < rawArgs.length) {
@@ -356,12 +364,14 @@ public final class AndroidShellWorkerMain {
                 token = rawArgs[++i].trim();
             } else if ("--token-file".equals(arg) && i + 1 < rawArgs.length) {
                 token = readAndDeleteTokenFile(new java.io.File(rawArgs[++i].trim()));
+            } else if ("--apk-path".equals(arg) && i + 1 < rawArgs.length) {
+                apkPath = rawArgs[++i].trim();
             }
         }
         if (port < 0 || port > 65535 || token.isEmpty()) {
             return null;
         }
-        return new WorkerArgs(port, token);
+        return new WorkerArgs(port, token, apkPath);
     }
 
     static String readAndDeleteTokenFile(java.io.File tokenFile) {
@@ -681,12 +691,15 @@ public final class AndroidShellWorkerMain {
     }
 
     private void handleStartH264Stream(Socket socket, OutputStream rawOut, PrintWriter writer, JSONObject req) {
-        int reqW = req.optInt("width", 720);
-        int reqH = req.optInt("height", 1568);
+        int reqW = req.optInt("width", 1072);
+        int reqH = req.optInt("height", 2336);
         int width = Math.max(160, Math.min(2640, reqW & ~15));
         int height = Math.max(160, Math.min(2640, reqH & ~15));
         int fps = Math.max(15, Math.min(60, req.optInt("fps", 60)));
-        int bitrateBps = Math.max(500_000, Math.min(10_000_000, req.optInt("bitrateBps", 3_000_000)));
+        int bitrateBps = Math.max(500_000, Math.min(MAX_H264_BITRATE_BPS, req.optInt("bitrateBps", 12_000_000)));
+        String bitrateModeStr = req.optString("bitrateMode", "VBR").trim().toUpperCase(Locale.ROOT);
+        boolean preferVbr = "VBR".equals(bitrateModeStr);
+        String actualBitrateMode = preferVbr ? "VBR" : "CBR";
         String requestedCodec = req.optString("codec", "H264").trim().toUpperCase(Locale.ROOT);
         String actualCodec = "HEVC".equals(requestedCodec) ? "HEVC" : "H264";
 
@@ -702,20 +715,21 @@ public final class AndroidShellWorkerMain {
         MediaCodec codec = null;
         Surface inputSurface = null;
         MirrorDisplayHandle mirrorDisplay = null;
+        int[] configuredTierOut = new int[]{0};
         try {
             socket.setSoTimeout(0);
             socket.setTcpNoDelay(true);
             socket.setSendBufferSize(H264_SOCKET_BUFFER_BYTES);
             if ("HEVC".equals(actualCodec)) {
                 try {
-                    codec = configureHevcEncoder(width, height, fps, bitrateBps);
+                    codec = configureHevcEncoder(width, height, fps, bitrateBps, preferVbr, configuredTierOut);
                 } catch (Throwable hevcErr) {
                     System.err.println("AndroidShellWorkerMain HEVC unavailable, falling back to H264: " + hevcErr.getMessage());
                     actualCodec = "H264";
-                    codec = configureAvcEncoder(width, height, fps, bitrateBps);
+                    codec = configureAvcEncoder(width, height, fps, bitrateBps, preferVbr, configuredTierOut);
                 }
             } else {
-                codec = configureAvcEncoder(width, height, fps, bitrateBps);
+                codec = configureAvcEncoder(width, height, fps, bitrateBps, preferVbr, configuredTierOut);
             }
             inputSurface = codec.createInputSurface();
             mirrorDisplay = createMirrorDisplay("zterm-screen", width, height, inputSurface);
@@ -734,6 +748,8 @@ public final class AndroidShellWorkerMain {
                 .put("height", height)
                 .put("fps", fps)
                 .put("bitrateBps", bitrateBps)
+                .put("bitrateMode", actualBitrateMode)
+                .put("encoderTier", configuredTierOut[0])
                 .put("codec", actualCodec);
             writer.println(ack.toString());
             writer.flush();
@@ -803,46 +819,69 @@ public final class AndroidShellWorkerMain {
     static String describeAvcEncoderTier(int tier) {
         switch (tier) {
             case 1:
-                return "High/L4.2/CBR_FD/low-latency";
+                return "High/L4.2/VBR-or-CBR/low-latency";
             case 2:
-                return "Main/L4.1/CBR/low-latency";
+                return "High/L4.1/CBR/low-latency";
             case 3:
-                return "Baseline/L4.1/CBR/low-latency";
+                return "Main/L4.1/CBR/low-latency";
             case 4:
-                return "Baseline/CBR";
+                return "Baseline/L4.1/CBR";
             default:
                 return "default/bare";
         }
     }
 
     static int resolvePreferredCbrBitrateMode(int sdkInt) {
-        if (sdkInt >= 31) {
-            return MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR_FD;
-        }
+        // Qualcomm c2.qti.avc.encoder declares VBR,CBR only (no CBR_FD).
         return MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR;
     }
 
     static int resolveAvcOperatingRate(int fps, int tier) {
-        if (tier == 1) {
-            return Short.MAX_VALUE;
+        if (tier == 1 || tier == 2) {
+            return Math.min(240, Math.max(fps, fps * 2));
         }
-        if (tier == 2) {
-            return Math.max(fps, fps * 4);
-        }
-        return fps;
+        return Math.max(15, fps);
     }
 
-    private static MediaCodec configureAvcEncoder(int width, int height, int fps, int bitrateBps) throws IOException {
+    static String resolveWorkerCodePath(String explicitApkPath) {
+        if (explicitApkPath != null && !explicitApkPath.trim().isEmpty()) {
+            return explicitApkPath.trim();
+        }
+        String cp = System.getenv("CLASSPATH");
+        if (cp != null && !cp.trim().isEmpty()) {
+            String[] parts = cp.split(":");
+            for (String part : parts) {
+                String trimmed = part.trim();
+                if (trimmed.endsWith(".apk")) {
+                    return trimmed;
+                }
+            }
+        }
+        return "";
+    }
+
+    private static MediaCodec configureAvcEncoder(
+        int width,
+        int height,
+        int fps,
+        int bitrateBps,
+        boolean preferVbr,
+        int[] configuredTierOut
+    ) throws IOException {
         int[] tiers = new int[]{1, 2, 3, 4, 5};
         Throwable lastErr = null;
         for (int tier : tiers) {
             MediaCodec codec = MediaCodec.createEncoderByType("video/avc");
-            MediaFormat format = buildAvcFormat(width, height, fps, bitrateBps, tier);
+            MediaFormat format = buildAvcFormat(width, height, fps, bitrateBps, tier, preferVbr);
             try {
                 codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                if (configuredTierOut != null && configuredTierOut.length > 0) {
+                    configuredTierOut[0] = tier;
+                }
                 System.err.println(
                     "AndroidShellWorkerMain H264 encoder configured tier=" + tier
                         + " (" + describeAvcEncoderTier(tier) + ")"
+                        + " mode=" + (preferVbr && tier == 1 ? "VBR" : "CBR")
                         + " " + width + "x" + height + "@" + fps + "fps bitrate=" + bitrateBps
                 );
                 return codec;
@@ -864,16 +903,27 @@ public final class AndroidShellWorkerMain {
         throw new IOException("avc_encoder_configure_failed", lastErr);
     }
 
-    private static MediaCodec configureHevcEncoder(int width, int height, int fps, int bitrateBps) throws IOException {
+    private static MediaCodec configureHevcEncoder(
+        int width,
+        int height,
+        int fps,
+        int bitrateBps,
+        boolean preferVbr,
+        int[] configuredTierOut
+    ) throws IOException {
         int[] tiers = new int[]{1, 2, 3};
         Throwable lastErr = null;
         for (int tier : tiers) {
             MediaCodec codec = MediaCodec.createEncoderByType("video/hevc");
-            MediaFormat format = buildHevcFormat(width, height, fps, bitrateBps, tier);
+            MediaFormat format = buildHevcFormat(width, height, fps, bitrateBps, tier, preferVbr);
             try {
                 codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                if (configuredTierOut != null && configuredTierOut.length > 0) {
+                    configuredTierOut[0] = tier;
+                }
                 System.err.println(
                     "AndroidShellWorkerMain HEVC encoder configured tier=" + tier
+                        + " mode=" + (preferVbr && tier == 1 ? "VBR" : "CBR")
                         + " " + width + "x" + height + "@" + fps + "fps bitrate=" + bitrateBps
                 );
                 return codec;
@@ -909,6 +959,17 @@ public final class AndroidShellWorkerMain {
         int bitrateBps,
         int tier
     ) {
+        return buildAvcFormat(width, height, fps, bitrateBps, tier, false);
+    }
+
+    static MediaFormat buildAvcFormat(
+        int width,
+        int height,
+        int fps,
+        int bitrateBps,
+        int tier,
+        boolean preferVbr
+    ) {
         MediaFormat format = MediaFormat.createVideoFormat("video/avc", width, height);
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         format.setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps);
@@ -929,17 +990,23 @@ public final class AndroidShellWorkerMain {
         if (tier == 1) {
             format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
             format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel42);
-            format.setInteger(MediaFormat.KEY_BITRATE_MODE, resolvePreferredCbrBitrateMode(android.os.Build.VERSION.SDK_INT));
+            format.setInteger(
+                MediaFormat.KEY_BITRATE_MODE,
+                preferVbr
+                    ? MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
+                    : resolvePreferredCbrBitrateMode(android.os.Build.VERSION.SDK_INT)
+            );
         } else if (tier == 2) {
-            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileMain);
+            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
             format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel41);
             format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
         } else if (tier == 3) {
-            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
+            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileMain);
             format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel41);
             format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
         } else if (tier == 4) {
             format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
+            format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel41);
             format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
         }
         return format;
@@ -951,6 +1018,17 @@ public final class AndroidShellWorkerMain {
         int fps,
         int bitrateBps,
         int tier
+    ) {
+        return buildHevcFormat(width, height, fps, bitrateBps, tier, false);
+    }
+
+    static MediaFormat buildHevcFormat(
+        int width,
+        int height,
+        int fps,
+        int bitrateBps,
+        int tier,
+        boolean preferVbr
     ) {
         MediaFormat format = MediaFormat.createVideoFormat("video/hevc", width, height);
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
@@ -966,13 +1044,18 @@ public final class AndroidShellWorkerMain {
             if (shouldSetLowLatencyKey(android.os.Build.VERSION.SDK_INT, tier)) {
                 format.setInteger("low-latency", 1);
             }
-            format.setInteger("operating-rate", tier == 1 ? Short.MAX_VALUE : Math.max(fps, fps * 4));
+            format.setInteger("operating-rate", Math.min(240, Math.max(fps, fps * 2)));
             format.setInteger("prepend-sps-pps-to-idr-frames", 1);
         }
         if (tier == 1) {
             format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain);
             format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.HEVCMainTierLevel41);
-            format.setInteger(MediaFormat.KEY_BITRATE_MODE, resolvePreferredCbrBitrateMode(android.os.Build.VERSION.SDK_INT));
+            format.setInteger(
+                MediaFormat.KEY_BITRATE_MODE,
+                preferVbr
+                    ? MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
+                    : resolvePreferredCbrBitrateMode(android.os.Build.VERSION.SDK_INT)
+            );
         } else if (tier == 2) {
             format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain);
             format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
@@ -1188,6 +1271,7 @@ public final class AndroidShellWorkerMain {
                     .put("uid", uid)
                     .put("pid", pid)
                     .put("tier", tierForUid(uid))
+                    .put("codePath", resolveWorkerCodePath(args.apkPath))
                     .put("privacyActive", privacyActive.get())
                     .put("privacyMode", privacyMode.get())
                     .put("capabilities", caps);

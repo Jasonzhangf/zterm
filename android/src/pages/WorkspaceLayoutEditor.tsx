@@ -208,15 +208,22 @@ export function WorkspaceLayoutEditor({
     <footer className="wle-footer">
       <button type="button" disabled={back?.op === 'inform'} onClick={onCancel}>取消</button>
       {conflictUi.footerMode === 'accept-supported' && primarySupportedGroup && conflict && onAcceptConflictGroup ? (
-        <button
-          type="button"
-          className="wle-apply"
-          data-testid="workspace-layout-conflict-confirm"
-          disabled={busy}
-          onClick={() => onAcceptConflictGroup(primarySupportedGroup, conflict)}
-        >
-          是，使用已支持组合
-        </button>
+        <>
+          {error ? (
+            <button type="button" disabled={busy || !allowed} onClick={onApply}>
+              {busy ? '应用中…' : '重新应用'}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="wle-apply"
+            data-testid="workspace-layout-conflict-confirm"
+            disabled={busy}
+            onClick={() => onAcceptConflictGroup(primarySupportedGroup, conflict)}
+          >
+            是，使用已支持组合
+          </button>
+        </>
       ) : (
         <button type="button" className="wle-apply" disabled={busy || !allowed} onClick={onApply}>
           {busy ? '应用中…' : error && apply.label === '应用' ? '重新应用' : format(apply.label)}

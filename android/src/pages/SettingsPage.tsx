@@ -107,6 +107,8 @@ interface SettingsPageProps {
   hasNewVersion: boolean;
   otaButtonView?: OtaButtonView;
   hasUpdateIgnorePolicy: boolean;
+  permissionPendingCount?: number;
+  onOpenPermissionChecklist?: () => void;
   onSave: (settings: BridgeSettings) => BridgeSettingsWriteResult;
   onRelaySettingsChange?: (settings: BridgeSettings['traversalRelay']) => void;
   onUpdatePreferencesChange: (next: AppUpdatePreferences) => AppUpdatePreferencesWriteResult;
@@ -414,6 +416,8 @@ export function SettingsPage({
   hasNewVersion,
   otaButtonView,
   hasUpdateIgnorePolicy,
+  permissionPendingCount = 0,
+  onOpenPermissionChecklist,
   onSave,
   onRelaySettingsChange,
   onUpdatePreferencesChange,
@@ -800,6 +804,46 @@ return undefined;
             relayDevices={relayDevices}
             mutedColor={settingsTheme.muted}
           />
+          {isNativeAndroid && onOpenPermissionChecklist ? (
+            <AmbientButton
+              type="button"
+              data-testid="settings-open-permission-checklist"
+              onClick={onOpenPermissionChecklist}
+              style={{
+                width: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                padding: '12px 14px',
+                borderRadius: '14px',
+                border: `1px solid ${permissionPendingCount > 0 ? 'rgba(245, 158, 11, 0.4)' : 'rgba(34, 197, 94, 0.3)'}`,
+                background: 'color-mix(in srgb, var(--zterm-settings-surface) 92%, transparent)',
+                color: 'var(--zterm-settings-text)',
+                textAlign: 'left',
+              }}
+            >
+              <span style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
+                <span style={{ fontSize: '14px', fontWeight: 700 }}>权限检查与后台保活</span>
+                <span style={{ fontSize: '12px', color: settingsTheme.muted }}>
+                  维护通知、电池优化、无障碍、画面采集等系统权限
+                </span>
+              </span>
+              <span
+                style={{
+                  flexShrink: 0,
+                  padding: '3px 9px',
+                  borderRadius: '999px',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  color: permissionPendingCount > 0 ? '#fbbf24' : '#4ade80',
+                  background: permissionPendingCount > 0 ? 'rgba(245, 158, 11, 0.16)' : 'rgba(34, 197, 94, 0.16)',
+                }}
+              >
+                {permissionPendingCount > 0 ? `缺失 ${permissionPendingCount} 项` : '全部已就绪'}
+              </span>
+            </AmbientButton>
+          ) : null}
           {isNativeAndroid ? <AndroidHostSettingsSection mutedColor={settingsTheme.muted} /> : null}
         </SettingsGroup>
         ) : null}

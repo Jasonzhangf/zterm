@@ -201,7 +201,7 @@ it('renders selectable supported-group confirmation options and Yes button on ho
     'workspace-conflict-accept-app-group:-11:100:0',
     'workspace-conflict-accept-display:0:0:4',
   ]);
-  expect(screen.queryByRole('button', { name: '重新应用' })).toBeNull();
+  expect(screen.getByRole('button', { name: '重新应用' })).toBeTruthy();
   const confirmBtn = screen.getByTestId('workspace-layout-conflict-confirm');
   expect(confirmBtn.textContent).toContain('是，使用已支持组合');
 
