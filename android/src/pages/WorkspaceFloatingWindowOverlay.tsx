@@ -147,22 +147,53 @@ export function writePersistedBusinessFloatingGeometry(geometry: PersistedBusine
 export interface FloatingCandidateMatchLike {
   readonly key: string;
   readonly title: string;
+  readonly hostId?: string;
   readonly content?: {
     readonly kind?: string;
     readonly hostId?: string;
     readonly targetId?: string;
+    readonly connectionRef?: string;
+    readonly targetRef?: string;
     readonly ownerName?: string;
     readonly title?: string;
+    readonly sessionId?: string;
   } | null;
   readonly session?: {
+    readonly hostId?: string;
+    readonly daemonHostId?: string;
+    readonly bridgeHost?: string;
+    readonly bridgePort?: number;
     readonly sessionName?: string;
+    readonly expectedSessionIdentity?: string;
   } | null;
 }
 
+function resolveCandidateHostId(candidate: FloatingCandidateMatchLike): string | undefined {
+  const daemonHostId = normalizeOptionalString(candidate.session?.daemonHostId);
+  const bridgeHost = normalizeOptionalString(candidate.session?.bridgeHost);
+  const bridgePort = candidate.session?.bridgePort;
+  const endpoint = bridgeHost && bridgePort ? `endpoint:${bridgeHost}:${bridgePort}` : undefined;
+  return normalizeOptionalString(candidate.hostId)
+    ?? normalizeOptionalString(candidate.content?.hostId)
+    ?? (daemonHostId ? `daemon:${daemonHostId}` : undefined)
+    ?? normalizeOptionalString(candidate.content?.connectionRef)
+    ?? normalizeOptionalString(candidate.session?.hostId)
+    ?? endpoint;
+}
+
+function resolveCandidateKind(candidate: FloatingCandidateMatchLike): string | undefined {
+  return normalizeOptionalString(candidate.content?.kind) ?? (candidate.session ? 'tui' : undefined);
+}
+
+function resolveCandidateTargetId(candidate: FloatingCandidateMatchLike): string | undefined {
+  return normalizeOptionalString(candidate.content?.targetId)
+    ?? normalizeOptionalString(candidate.content?.targetRef);
+}
+
 export function extractFloatingTargetIdentity(candidate: FloatingCandidateMatchLike): PersistedFloatingTargetIdentity {
-  const kind = normalizeOptionalString(candidate.content?.kind) ?? (candidate.session ? 'tui' : undefined);
-  const hostId = normalizeOptionalString(candidate.content?.hostId);
-  const targetId = normalizeOptionalString(candidate.content?.targetId);
+  const kind = resolveCandidateKind(candidate);
+  const hostId = resolveCandidateHostId(candidate);
+  const targetId = resolveCandidateTargetId(candidate);
   const ownerName = normalizeOptionalString(candidate.content?.ownerName);
   const title = normalizeOptionalString(candidate.title) ?? normalizeOptionalString(candidate.content?.title);
   const sessionName = normalizeOptionalString(candidate.session?.sessionName);
@@ -176,33 +207,99 @@ export function extractFloatingTargetIdentity(candidate: FloatingCandidateMatchL
   };
 }
 
+type FloatingMatchStatus = 'none' | 'unique' | 'ambiguous';
+type FloatingMatchTier = 'byKey' | 'byHostTarget' | 'byHostOwner' | 'byHostSession' | 'byHostTitle' | 'none';
+
+interface FloatingMatchRuleRow {
+  readonly keyStatus: FloatingMatchStatus | null;
+  readonly hostTargetStatus: FloatingMatchStatus | null;
+  readonly hostOwnerStatus: FloatingMatchStatus | null;
+  readonly hostSessionStatus: FloatingMatchStatus | null;
+  readonly hostTitleStatus: FloatingMatchStatus | null;
+  readonly tier: FloatingMatchTier;
+}
+
+const FLOATING_CANDIDATE_MATCH_TABLE: readonly FloatingMatchRuleRow[] = Object.freeze([
+  { keyStatus: 'unique', hostTargetStatus: null, hostOwnerStatus: null, hostSessionStatus: null, hostTitleStatus: null, tier: 'byKey' },
+  { keyStatus: 'ambiguous', hostTargetStatus: null, hostOwnerStatus: null, hostSessionStatus: null, hostTitleStatus: null, tier: 'none' },
+  { keyStatus: null, hostTargetStatus: 'unique', hostOwnerStatus: null, hostSessionStatus: null, hostTitleStatus: null, tier: 'byHostTarget' },
+  { keyStatus: null, hostTargetStatus: 'ambiguous', hostOwnerStatus: null, hostSessionStatus: null, hostTitleStatus: null, tier: 'none' },
+  { keyStatus: null, hostTargetStatus: null, hostOwnerStatus: 'unique', hostSessionStatus: null, hostTitleStatus: null, tier: 'byHostOwner' },
+  { keyStatus: null, hostTargetStatus: null, hostOwnerStatus: 'ambiguous', hostSessionStatus: null, hostTitleStatus: null, tier: 'none' },
+  { keyStatus: null, hostTargetStatus: null, hostOwnerStatus: null, hostSessionStatus: 'unique', hostTitleStatus: null, tier: 'byHostSession' },
+  { keyStatus: null, hostTargetStatus: null, hostOwnerStatus: null, hostSessionStatus: 'ambiguous', hostTitleStatus: null, tier: 'none' },
+  { keyStatus: null, hostTargetStatus: null, hostOwnerStatus: null, hostSessionStatus: null, hostTitleStatus: 'unique', tier: 'byHostTitle' },
+  { keyStatus: null, hostTargetStatus: null, hostOwnerStatus: null, hostSessionStatus: null, hostTitleStatus: 'ambiguous', tier: 'none' },
+  { keyStatus: null, hostTargetStatus: null, hostOwnerStatus: null, hostSessionStatus: null, hostTitleStatus: null, tier: 'none' },
+]);
+
+function bucketMatches<T>(enabled: boolean, candidates: readonly T[], predicate: (item: T) => boolean): readonly T[] {
+  return enabled ? candidates.filter(predicate) : [];
+}
+
+function matchStatusOf<T>(matches: readonly T[]): FloatingMatchStatus {
+  return matches.length === 1 ? 'unique' : matches.length > 1 ? 'ambiguous' : 'none';
+}
+
 export function matchFloatingCandidate<T extends FloatingCandidateMatchLike>(
   candidates: readonly T[],
   targetKey: string | null,
   targetIdentity: PersistedFloatingTargetIdentity | null,
 ): T | null {
-  const byKey = targetKey ? candidates.find((item) => item.key === targetKey) ?? null : null;
-  const byHostTarget = (!byKey && targetIdentity?.hostId && targetIdentity?.targetId)
-    ? candidates.find(
-        (item) =>
-          item.content?.hostId === targetIdentity.hostId
-          && item.content?.targetId === targetIdentity.targetId,
-      ) ?? null
-    : null;
-  const byHostOwner = (!byKey && !byHostTarget && targetIdentity?.hostId && targetIdentity?.ownerName)
-    ? candidates.find(
-        (item) =>
-          item.content?.hostId === targetIdentity.hostId
-          && item.content?.ownerName === targetIdentity.ownerName,
-      ) ?? null
-    : null;
-  const bySession = (!byKey && !byHostTarget && !byHostOwner && targetIdentity?.sessionName)
-    ? candidates.find((item) => item.session?.sessionName === targetIdentity.sessionName) ?? null
-    : null;
-  const byTitle = (!byKey && !byHostTarget && !byHostOwner && !bySession && targetIdentity?.title)
-    ? candidates.find((item) => item.title === targetIdentity.title) ?? null
-    : null;
-  return byKey ?? byHostTarget ?? byHostOwner ?? bySession ?? byTitle ?? null;
+  const sameHostAndKind = (item: T): boolean => {
+    const itemHostId = resolveCandidateHostId(item);
+    const itemKind = resolveCandidateKind(item);
+    const hostOk = !targetIdentity?.hostId || itemHostId === targetIdentity.hostId;
+    const kindOk = !targetIdentity?.kind || !itemKind || itemKind === targetIdentity.kind;
+    return hostOk && kindOk;
+  };
+  const requireHostAndKind = (item: T): boolean => {
+    const itemHostId = resolveCandidateHostId(item);
+    const itemKind = resolveCandidateKind(item);
+    const hostOk = Boolean(targetIdentity?.hostId && itemHostId === targetIdentity.hostId);
+    const kindOk = !targetIdentity?.kind || !itemKind || itemKind === targetIdentity.kind;
+    return hostOk && kindOk;
+  };
+
+  const byKey = bucketMatches(Boolean(targetKey), candidates, (item) => item.key === targetKey && sameHostAndKind(item));
+  const byHostTarget = bucketMatches(
+    Boolean(targetIdentity?.hostId && targetIdentity?.targetId),
+    candidates,
+    (item) => requireHostAndKind(item) && resolveCandidateTargetId(item) === targetIdentity!.targetId,
+  );
+  const byHostOwner = bucketMatches(
+    Boolean(targetIdentity?.hostId && targetIdentity?.ownerName),
+    candidates,
+    (item) => requireHostAndKind(item) && normalizeOptionalString(item.content?.ownerName) === targetIdentity!.ownerName,
+  );
+  const byHostSession = bucketMatches(
+    Boolean(targetIdentity?.hostId && targetIdentity?.sessionName),
+    candidates,
+    (item) => requireHostAndKind(item) && normalizeOptionalString(item.session?.sessionName) === targetIdentity!.sessionName,
+  );
+  const byHostTitle = bucketMatches(
+    Boolean(targetIdentity?.hostId && targetIdentity?.title),
+    candidates,
+    (item) => requireHostAndKind(item) && normalizeOptionalString(item.title) === targetIdentity!.title,
+  );
+
+  const decision = decideWorkspaceOrdered(FLOATING_CANDIDATE_MATCH_TABLE, {
+    keyStatus: matchStatusOf(byKey),
+    hostTargetStatus: matchStatusOf(byHostTarget),
+    hostOwnerStatus: matchStatusOf(byHostOwner),
+    hostSessionStatus: matchStatusOf(byHostSession),
+    hostTitleStatus: matchStatusOf(byHostTitle),
+  });
+
+  const resolved: Record<FloatingMatchTier, T | null> = {
+    byKey: byKey[0] ?? null,
+    byHostTarget: byHostTarget[0] ?? null,
+    byHostOwner: byHostOwner[0] ?? null,
+    byHostSession: byHostSession[0] ?? null,
+    byHostTitle: byHostTitle[0] ?? null,
+    none: null,
+  };
+  return resolved[decision.tier];
 }
 export type BusinessFloatingEvent =
   | 'detach'

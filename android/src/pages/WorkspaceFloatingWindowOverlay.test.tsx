@@ -317,13 +317,116 @@ describe('WorkspaceFloatingWindowOverlay', () => {
       { key: 'ws-2::p-host', title: 'Other', content: { kind: 'remote-window', hostId: 'studio', targetId: 'win-99', ownerName: 'Chrome' } },
       { key: 'ws-2::p-target', title: 'Renamed', content: { kind: 'remote-window', hostId: 'studio', targetId: 'win-42', ownerName: 'Antigravity' } },
       { key: 'ws-2::p-owner', title: 'Other2', content: { kind: 'remote-window', hostId: 'air', targetId: 'win-1', ownerName: 'Doubao' } },
-      { key: 'ws-2::p-tui', title: 'Shell', session: { sessionName: 'dev-main' } },
+      { key: 'ws-2::p-tui', title: 'Shell', hostId: 'daemon:studio-1', session: { daemonHostId: 'studio-1', hostId: 'studio', sessionName: 'dev-main' } },
     ];
     expect(matchFloatingCandidate(candidates, 'ws-2::p-host', null)?.key).toBe('ws-2::p-host');
     expect(matchFloatingCandidate(candidates, 'ws-old::gone', { hostId: 'studio', targetId: 'win-42' })?.key).toBe('ws-2::p-target');
     expect(matchFloatingCandidate(candidates, 'ws-old::gone', { hostId: 'air', ownerName: 'Doubao' })?.key).toBe('ws-2::p-owner');
-    expect(matchFloatingCandidate(candidates, 'ws-old::gone', { sessionName: 'dev-main' })?.key).toBe('ws-2::p-tui');
-    expect(matchFloatingCandidate(candidates, 'ws-old::gone', { title: 'Renamed' })?.key).toBe('ws-2::p-target');
+    expect(matchFloatingCandidate(candidates, 'ws-old::gone', { kind: 'tui', hostId: 'daemon:studio-1', sessionName: 'dev-main' })?.key).toBe('ws-2::p-tui');
+    expect(matchFloatingCandidate(candidates, 'ws-old::gone', { kind: 'remote-window', hostId: 'studio', title: 'Renamed' })?.key).toBe('ws-2::p-target');
+  });
+
+  it('extracts identity from real WorkspaceContent (connectionRef/targetRef) and Session, refuses cross-machine misbinding and ambiguous recovery', () => {
+    const streamIdentity = extractFloatingTargetIdentity({
+      key: 'ws-1::pane-1',
+      title: 'Doubao',
+      hostId: 'daemon:studio-daemon',
+      content: {
+        kind: 'stream',
+        connectionRef: 'conn-studio',
+        targetRef: 'app-window:123',
+        ownerName: 'Doubao',
+        title: 'Doubao',
+      },
+    });
+    expect(streamIdentity).toEqual({
+      kind: 'stream',
+      hostId: 'daemon:studio-daemon',
+      targetId: 'app-window:123',
+      ownerName: 'Doubao',
+      title: 'Doubao',
+    });
+
+    const tuiIdentity = extractFloatingTargetIdentity({
+      key: 'ws-1::pane-2',
+      title: 'dev-main',
+      content: { kind: 'tui', sessionId: 'sess-1', connectionRef: 'conn-studio' },
+      session: { daemonHostId: 'studio-daemon', hostId: 'conn-studio', sessionName: 'dev-main' },
+    });
+    expect(tuiIdentity).toEqual({
+      kind: 'tui',
+      hostId: 'daemon:studio-daemon',
+      title: 'dev-main',
+      sessionName: 'dev-main',
+    });
+
+    // Cross-machine same-name / same-session / same-title / stale targetKey must NOT misbind
+    const crossMachineCandidates = [
+      {
+        key: 'ws-1::pane-1',
+        title: 'Doubao',
+        hostId: 'daemon:air-daemon',
+        content: { kind: 'stream', connectionRef: 'conn-air', targetRef: 'app-window:123', ownerName: 'Doubao', title: 'Doubao' },
+      },
+      {
+        key: 'ws-1::pane-2',
+        title: 'dev-main',
+        hostId: 'daemon:air-daemon',
+        content: { kind: 'tui', sessionId: 'sess-air', connectionRef: 'conn-air' },
+        session: { daemonHostId: 'air-daemon', hostId: 'conn-air', sessionName: 'dev-main' },
+      },
+    ];
+    expect(matchFloatingCandidate(crossMachineCandidates, 'ws-1::pane-1', streamIdentity)).toBeNull();
+    expect(matchFloatingCandidate(crossMachineCandidates, 'ws-1::pane-2', tuiIdentity)).toBeNull();
+    // Legacy hostless identity must not bind across machines either
+    expect(matchFloatingCandidate(crossMachineCandidates, 'ws-old::gone', { title: 'Doubao' })).toBeNull();
+    expect(matchFloatingCandidate(crossMachineCandidates, 'ws-old::gone', { sessionName: 'dev-main' })).toBeNull();
+
+    // Ambiguous matches on the SAME machine must NOT recover (including no fallthrough from ambiguous tier)
+    const ambiguousSameMachine = [
+      {
+        key: 'ws-1::pane-a',
+        title: 'Doubao - 1',
+        hostId: 'daemon:studio-daemon',
+        content: { kind: 'stream', connectionRef: 'conn-studio', targetRef: 'app-window:100', ownerName: 'Doubao' },
+      },
+      {
+        key: 'ws-1::pane-b',
+        title: 'Doubao - 2',
+        hostId: 'daemon:studio-daemon',
+        content: { kind: 'stream', connectionRef: 'conn-studio', targetRef: 'app-window:100', ownerName: 'Doubao' },
+      },
+      {
+        key: 'ws-1::pane-c',
+        title: 'dev-main',
+        hostId: 'daemon:studio-daemon',
+        session: { daemonHostId: 'studio-daemon', sessionName: 'dev-main' },
+      },
+      {
+        key: 'ws-1::pane-d',
+        title: 'dev-main',
+        hostId: 'daemon:studio-daemon',
+        session: { daemonHostId: 'studio-daemon', sessionName: 'dev-main' },
+      },
+    ];
+    expect(matchFloatingCandidate(ambiguousSameMachine, 'ws-old::gone', {
+      kind: 'stream',
+      hostId: 'daemon:studio-daemon',
+      targetId: 'app-window:100',
+      ownerName: 'Doubao',
+      title: 'Doubao - 1',
+    })).toBeNull();
+    expect(matchFloatingCandidate(ambiguousSameMachine, 'ws-old::gone', {
+      kind: 'stream',
+      hostId: 'daemon:studio-daemon',
+      ownerName: 'Doubao',
+    })).toBeNull();
+    expect(matchFloatingCandidate(ambiguousSameMachine, 'ws-old::gone', {
+      kind: 'tui',
+      hostId: 'daemon:studio-daemon',
+      sessionName: 'dev-main',
+      title: 'dev-main',
+    })).toBeNull();
   });
 
   it('persists and restores floating box width, box position, and orb position across remount', () => {
