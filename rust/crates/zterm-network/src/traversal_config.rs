@@ -229,10 +229,18 @@ fn parse_ipv4_octets_pub(host: &str) -> Option<[u8; 4]> {
 
 fn is_likely_tailscale_value(host: Option<&str>) -> bool {
     let raw = trimmed(host).to_lowercase();
-    let tailscale_name = logic::or(raw.ends_with(".ts.net"), raw.contains("tailnet"));
-    let tailscale_cgnat = parse_ipv4_octets_pub(&raw)
+    let unbracketed = raw
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+        .unwrap_or(raw.as_str());
+    let tailscale_name = logic::or(unbracketed.ends_with(".ts.net"), unbracketed.contains("tailnet"));
+    let tailscale_cgnat = parse_ipv4_octets_pub(unbracketed)
         .map_or(false, |[a, b, _, _]| logic::and(a == 100, logic::and(b >= 64, b <= 127)));
-    logic::and(!raw.is_empty(), logic::or(tailscale_name, tailscale_cgnat))
+    let tailscale_ipv6 = unbracketed.starts_with("fd7a:115c:a1e0:");
+    logic::and(
+        !unbracketed.is_empty(),
+        logic::or3(tailscale_name, tailscale_cgnat, tailscale_ipv6),
+    )
 }
 
 fn is_likely_ipv6_host_value(host: Option<&str>) -> bool {
@@ -504,6 +512,21 @@ mod tests {
         assert!(!traversal_config_is_likely_tailscale_chips()
             .run(&DEFAULT_TRAVERSAL_CONFIG_COLD_POLICY, TraversalTailscaleHostRequest { host: Some("100.166.1.82".into()) })
             .unwrap().is_tailscale);
+        assert!(traversal_config_is_likely_tailscale_chips()
+            .run(&DEFAULT_TRAVERSAL_CONFIG_COLD_POLICY, TraversalTailscaleHostRequest { host: Some("fd7a:115c:a1e0::1".into()) })
+            .unwrap().is_tailscale);
+        assert!(traversal_config_is_likely_tailscale_chips()
+            .run(&DEFAULT_TRAVERSAL_CONFIG_COLD_POLICY, TraversalTailscaleHostRequest { host: Some("[FD7A:115C:A1E0:ab12::1]".into()) })
+            .unwrap().is_tailscale);
+        assert!(!traversal_config_is_likely_tailscale_chips()
+            .run(&DEFAULT_TRAVERSAL_CONFIG_COLD_POLICY, TraversalTailscaleHostRequest { host: Some("[2001:db8::1]".into()) })
+            .unwrap().is_tailscale);
+        assert_eq!(
+            traversal_config_infer_direct_path_chips()
+                .run(&DEFAULT_TRAVERSAL_CONFIG_COLD_POLICY, TraversalDirectPathRequest { host: Some("fd7a:115c:a1e0::1".into()) })
+                .unwrap().path.as_deref(),
+            Some("tailscale")
+        );
         assert!(traversal_config_endpoint_matches_daemon_chips()
             .run(&DEFAULT_TRAVERSAL_CONFIG_COLD_POLICY, TraversalEndpointDaemonMatchRequest { target_relay_host_id: Some(" daemon-a ".into()), target_daemon_host_id: None, endpoint_relay_host_id: Some("daemon-a".into()) })
             .unwrap().matches);
