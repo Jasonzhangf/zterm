@@ -779,14 +779,14 @@ if ((reorderState?.fromId === slotId)) {
   return {
     transform: `${translate} scale(1.04)`,
     zIndex: 30,
-    boxShadow: '0 0 0 2px var(--zterm-settings-accent, #3b82f6)',
+    outline: '2px solid var(--zterm-settings-accent, var(--design-focus, #3b82f6))',
     opacity: 0.92,
     touchAction,
   };
 }
 if ((reorderState && previewRail && !reorderState.dropMain && !reorderState.dockEdge && reorderState.targetIndex !== reorderState.fromIndex
       && previewRail.railSlots[reorderState.targetIndex]?.id === slotId)) return ({
-        boxShadow: '0 0 0 2px var(--zterm-settings-accent, #3b82f6)',
+        outline: '2px solid var(--zterm-settings-accent, var(--design-focus, #3b82f6))',
         opacity: 0.85,
         touchAction,
       });
@@ -968,7 +968,8 @@ if ((!inPreview)) return;
                   position: 'absolute',
                   inset: 0,
                   borderRadius: profile.stage.paneRadius,
-                  boxShadow: 'inset 0 0 0 2px var(--zterm-settings-accent, #3b82f6)',
+                  border: '2px solid var(--zterm-settings-accent, var(--design-focus, #3b82f6))',
+                  boxSizing: 'border-box',
                   pointerEvents: 'none',
                   zIndex: 2,
                 }}
@@ -983,7 +984,7 @@ if ((!inPreview)) return;
                   bottom: 3,
                   padding: '1px 4px',
                   borderRadius: 4,
-                  fontSize: 10,
+                  fontSize: 11,
                   fontWeight: 600,
                   lineHeight: 1.2,
                   whiteSpace: 'nowrap',
