@@ -233,7 +233,6 @@ fn ensure_part_file_sync(part_path: &Path, total_bytes: u64) -> Result<(), Strin
 fn write_chunk_at_sync(part_path: &Path, offset: u64, bytes: &[u8]) -> Result<(), String> {
     use std::os::unix::fs::FileExt;
     let file = OpenOptions::new()
-        .create(true)
         .write(true)
         .open(part_path)
         .map_err(|e| format!("failed to open staging part file: {e}"))?;
@@ -245,7 +244,6 @@ fn write_chunk_at_sync(part_path: &Path, offset: u64, bytes: &[u8]) -> Result<()
 fn write_chunk_at_sync(part_path: &Path, offset: u64, bytes: &[u8]) -> Result<(), String> {
     use std::io::{Seek, SeekFrom};
     let mut file = OpenOptions::new()
-        .create(true)
         .write(true)
         .open(part_path)
         .map_err(|e| format!("failed to open staging part file: {e}"))?;

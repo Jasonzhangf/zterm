@@ -172,7 +172,7 @@ final class FallbackCachingDns implements Dns {
             .filter(FallbackCachingDns::isNumericIpLiteral)
             .distinct()
             .collect(Collectors.toList());
-        boolean skip = key.isEmpty() || ips.isEmpty();
+        boolean skip = key.isEmpty() || isNumericIpLiteral(key) || ips.isEmpty();
         Optional.of(skip)
             .filter(s -> !s)
             .ifPresent(ignored -> writeAndPrune(key, ips, clock.nowMs()));
