@@ -1879,9 +1879,6 @@
     "android/src/plugins/VirtualMicAudioPlugin.ts": {
       "total": 13
     },
-    "android/src/traversal-relay/auth-page.ts": {
-      "total": 2
-    },
     "android/src/traversal-relay/client-debug-store.ts": {
       "total": 8
     },
@@ -1889,7 +1886,7 @@
       "total": 6
     },
     "android/src/traversal-relay/http-api-helpers.ts": {
-      "total": 27
+      "total": 20
     },
     "android/src/traversal-relay/layout-sync-store.ts": {
       "total": 18
@@ -1901,7 +1898,7 @@
       "total": 3
     },
     "android/src/traversal-relay/server.ts": {
-      "total": 101
+      "total": 96
     },
     "android/src/traversal-relay/slot-config-store.ts": {
       "total": 15

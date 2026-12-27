@@ -2,27 +2,13 @@ import type { IncomingMessage, ServerResponse } from 'http';
 import { homedir } from 'os';
 import { dirname, join, resolve } from 'path';
 import {
+  type CloudSlotState,
   CLI_SLOT_CONFIG_SCHEMA_VERSION,
   SlotConfigValidationError,
-  type CloudSlotState,
   type SyncedSlotBinding,
 } from '@zterm/shared/connection/cli-slot-config';
-import {
-  DeviceCleanupRejectedError,
-  MachineIdentityError,
-  type TraversalRelayPublicUser,
-} from './store';
-import {
-  SlotConfigPersistenceError,
-  SlotConfigUnavailableError,
-} from './slot-config-store';
-import {
-  LayoutSyncValidationError,
-} from '@zterm/shared/workspace/synced-layout';
-import {
-  SyncedLayoutConflictError,
-  SyncedLayoutNotFoundError,
-} from './layout-sync-store';
+import type { TraversalRelayPublicUser } from './store';
+import { mapRelayApiError } from './relay-casdoor-server-policy';
 import { asString, serveJson } from './server-helpers';
 
 export function resolvePort() {
@@ -40,6 +26,19 @@ const configured = asString(process.env.ZTERM_TRAVERSAL_STORE_PATH);
 if ((configured)) return configured;
 const baseDir = asString(process.env.ZTERM_TRAVERSAL_DATA_DIR) || join(homedir(), '.zterm', 'traversal-relay');
 return join(baseDir, 'store.json');
+}
+
+export function resolveSqlitePath(storePath: string) {
+  const configured = asString(process.env.ZTERM_RELAY_SQLITE_PATH);
+  if (configured) return configured;
+  return join(dirname(storePath), 'relay.db');
+}
+
+export function resolveDefaultDeviceQuota(): number {
+  const raw = asString(process.env.ZTERM_DEVICE_QUOTA_DEFAULT);
+  if (!raw) return 5;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 5;
 }
 
 export function resolveUpdatesDir(storePath: string) {
@@ -156,76 +155,9 @@ export function sendSlotConfigSuccess(
 }
 
 export function handleApiRouteError(response: ServerResponse, error: unknown): void {
-if ((error instanceof ApiRouteError)) {
-serveJson(response, {
-  ok: false,
-  error: { code: error.code, message: error.message },
-}, error.statusCode);
-return;
-}
-if ((error instanceof SlotConfigValidationError)) {
-serveJson(response, {
-  ok: false,
-  error: { code: 'invalid_slot_config', message: error.message },
-}, 400);
-return;
-}
-if ((error instanceof SlotConfigUnavailableError)) {
-serveJson(response, {
-  ok: false,
-  error: { code: 'slot_config_unavailable', message: 'slot config is unavailable' },
-}, 503);
-return;
-}
-if ((error instanceof SlotConfigPersistenceError)) {
-serveJson(response, {
-  ok: false,
-  error: { code: 'persistence_failed', message: 'slot config persistence failed' },
-}, 503);
-return;
-}
-if ((error instanceof LayoutSyncValidationError)) {
-serveJson(response, {
-  ok: false,
-  error: { code: 'invalid_layout_sync', message: error.message },
-}, 400);
-return;
-}
-if ((error instanceof SyncedLayoutNotFoundError)) {
-serveJson(response, {
-  ok: false,
-  error: { code: error.code, message: error.message },
-}, 404);
-return;
-}
-if ((error instanceof SyncedLayoutConflictError)) {
-serveJson(response, {
-  ok: false,
-  error: { code: error.code, message: error.message },
-  current: error.current,
-}, 409);
-return;
-}
-if ((error instanceof DeviceCleanupRejectedError)) {
-serveJson(response, {
-  ok: false,
-  error: { code: 'device_cleanup_rejected', message: 'device cleanup rejected' },
-}, 409);
-return;
-}
-if ((error instanceof MachineIdentityError)) {
-serveJson(response, {
-  ok: false,
-  error: { code: error.code, message: error.message },
-}, error.statusCode);
-return;
-}
-console.error('relay api request failed', error);
-serveJson(response, {
-    ok: false,
-    error: { code: 'persistence_failed', message: 'relay persistence failed' },
-  }, 503);
-return undefined;
+  const mapped = mapRelayApiError(error);
+  void (mapped.logUnexpected && console.error('relay api request failed', error));
+  serveJson(response, mapped.body, mapped.statusCode);
 }
 
 export function parseSlotNumberFromPath(raw: string): number {

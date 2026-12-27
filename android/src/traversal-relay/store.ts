@@ -275,7 +275,7 @@ function toPublicUser(user: TraversalRelayUserRecord): TraversalRelayPublicUser 
   };
 }
 
-function toMachineSnapshot(record: TraversalRelayMachineRecord): TraversalRelayMachineSnapshot {
+export function toMachineSnapshot(record: TraversalRelayMachineRecord): TraversalRelayMachineSnapshot {
   return {
     machineId: record.machineId,
     ownerAccountId: record.ownerAccountId,
@@ -284,6 +284,55 @@ function toMachineSnapshot(record: TraversalRelayMachineRecord): TraversalRelayM
     status: record.status,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
+  };
+}
+
+export function consumeChallengeFromMap<T extends { readonly expiresAt: string; readonly challenge: string }>(
+  challenges: Map<string, T>,
+  key: string,
+  challengeValue: string,
+  nowMs = Date.now(),
+): T {
+  const challenge = challenges.get(key) ?? null;
+  const outcome = RELAY_CHALLENGE_CONSUME_CHIPS.run(RELAY_CHALLENGE_VERIFICATION_TABLE, {
+    storedChallenge: challenge,
+    providedChallengeValue: challengeValue,
+    nowMs,
+  });
+  if (outcome.deleteStoredChallenge) challenges.delete(key);
+  assertMachineOutcome(outcome);
+  return challenge!;
+}
+
+export function createMachineChallengeEntry(
+  challenges: Map<string, {
+    requestId: string;
+    challenge: string;
+    userId: string;
+    deviceId: string;
+    machineId: string;
+    expiresAt: string;
+  }>,
+  options: { userId: string; deviceId: string; machineId?: string; ttlMs?: number },
+) {
+  const nowMs = Date.now();
+  Array.from(challenges.entries())
+    .filter(([, entry]) => Date.parse(entry.expiresAt) <= nowMs)
+    .forEach(([key]) => challenges.delete(key));
+  const requestId = randomHex(16);
+  const entry = {
+    requestId,
+    challenge: randomHex(24),
+    userId: options.userId,
+    deviceId: options.deviceId,
+    machineId: options.machineId ?? '',
+    expiresAt: new Date(nowMs + (options.ttlMs ?? MACHINE_CHALLENGE_TTL_MS)).toISOString(),
+  };
+  challenges.set(`${options.userId}:${requestId}`, entry);
+  return {
+    requestId: entry.requestId,
+    challenge: entry.challenge,
+    expiresAt: entry.expiresAt,
   };
 }
 
@@ -511,16 +560,7 @@ return user;
     requestId: string,
     challengeValue: string,
   ) {
-    const key = this.challengeKey(userId, requestId);
-    const challenge = challenges.get(key) ?? null;
-    const outcome = RELAY_CHALLENGE_CONSUME_CHIPS.run(RELAY_CHALLENGE_VERIFICATION_TABLE, {
-      storedChallenge: challenge,
-      providedChallengeValue: challengeValue,
-      nowMs: Date.now(),
-    });
-        if ((outcome.deleteStoredChallenge)) challenges.delete(key);
-    assertMachineOutcome(outcome);
-    return challenge!;
+    return consumeChallengeFromMap(challenges, this.challengeKey(userId, requestId), challengeValue);
   }
 
   private getOrCreateDevice(data: TraversalRelayStoreData, userId: string, deviceId: string) {
@@ -918,26 +958,11 @@ return this.commitCandidate((candidate) => {
   }
 
   public createEnrollChallenge(userId: string, deviceId: string) {
-this.requireUserById(this.data, userId);
-const normalizedDeviceId = normalizeDeviceId(deviceId);
-if ((!normalizedDeviceId)) throw new MachineIdentityError(400, 'invalid_machine_request', 'deviceId is required');
-this.pruneExpiredChallenges(this.enrollChallenges);
-const requestId = randomHex(16);
-const challenge: TraversalRelayMachineChallenge = {
-      requestId,
-      challenge: randomHex(24),
-      userId,
-      deviceId: normalizedDeviceId,
-      machineId: '',
-      expiresAt: new Date(Date.now() + MACHINE_CHALLENGE_TTL_MS).toISOString(),
-    };
-this.enrollChallenges.set(this.challengeKey(userId, requestId), challenge);
-return {
-      requestId: challenge.requestId,
-      challenge: challenge.challenge,
-      expiresAt: challenge.expiresAt,
-    };
-}
+    this.requireUserById(this.data, userId);
+    const normalizedDeviceId = normalizeDeviceId(deviceId);
+    if ((!normalizedDeviceId)) throw new MachineIdentityError(400, 'invalid_machine_request', 'deviceId is required');
+    return createMachineChallengeEntry(this.enrollChallenges, { userId, deviceId: normalizedDeviceId });
+  }
 
   public verifyEnrollChallenge(options: {
     userId: string;
