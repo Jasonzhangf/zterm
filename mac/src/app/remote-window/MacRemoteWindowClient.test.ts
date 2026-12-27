@@ -1043,13 +1043,13 @@ describe('MacRemoteWindowClient', () => {
       expect(dcSent).toContain('zterm-media-v1:keyframe');
 
       const startCountBefore = sent.filter((m) => m.type === 'remote-window-stream-start-v2-request').length;
-      // Under the 7s / 5-tick decode-stall gate, ticks through ~5.1s stall duration keep requesting keyframes without killing the stream.
-      for (let i = 0; i < 2; i++) {
+      // Under the 10s L2 congestion gate, ticks through ~8.2s keep requesting keyframes without killing the stream.
+      for (let i = 0; i < 3; i++) {
         await vi.advanceTimersByTimeAsync(2000);
         await client.getNetworkStats();
       }
       expect(sent.filter((m) => m.type === 'remote-window-stream-start-v2-request').length).toBe(startCountBefore);
-      // At >= 7s stall duration and >= 5 stalled ticks, escalate once via background Make-Before-Break takeover reconnect.
+      // At >= 10s stall duration, escalate once via background Make-Before-Break takeover reconnect.
       await vi.advanceTimersByTimeAsync(2000);
       await client.getNetworkStats();
       const startReqs = sent.filter((m) => m.type === 'remote-window-stream-start-v2-request');

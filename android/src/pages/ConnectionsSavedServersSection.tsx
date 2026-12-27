@@ -41,7 +41,7 @@ const homeAction = {
 const homeTitle = {
   display: 'block',
   fontSize: '15px',
-  fontWeight: 900,
+  fontWeight: 600,
   whiteSpace: 'normal',
   overflowWrap: 'anywhere',
 } as const;
@@ -130,7 +130,7 @@ return health.activeStreams.map((s) => ({ host, hostLabel: label, stream: s }));
             <>
               <div style={sectionHeaderStyle}>
                 <h2 style={sectionTitleStyle}>活跃串流</h2>
-                <span style={{ color: mobileTheme.colors.lightMuted, fontSize: '12px', fontWeight: 800 }}>
+                <span style={{ color: mobileTheme.colors.lightMuted, fontSize: '12px', fontWeight: 600 }}>
                   {activeLiveStreams.length}
                 </span>
               </div>
@@ -148,7 +148,7 @@ return health.activeStreams.map((s) => ({ host, hostLabel: label, stream: s }));
                       flexWrap: 'wrap',
                       width: '100%',
                       padding: '10px 12px',
-                      borderRadius: '12px',
+                      borderRadius: '8px',
                       border: '1px solid var(--zterm-panel-accent-border)',
                       background: 'var(--zterm-panel-active)',
                       color: 'var(--zterm-panel-text)',
@@ -177,7 +177,7 @@ return health.activeStreams.map((s) => ({ host, hostLabel: label, stream: s }));
                     <span
                       style={{
                         fontSize: '12px',
-                        fontWeight: 800,
+                        fontWeight: 600,
                         color: 'var(--zterm-panel-accent)',
                         whiteSpace: 'nowrap',
                       }}
@@ -193,7 +193,7 @@ return health.activeStreams.map((s) => ({ host, hostLabel: label, stream: s }));
             <>
               <div style={sectionHeaderStyle}>
                 <h2 style={sectionTitleStyle}>历史串流</h2>
-                <span style={{ color: mobileTheme.colors.lightMuted, fontSize: '12px', fontWeight: 800 }}>
+                <span style={{ color: mobileTheme.colors.lightMuted, fontSize: '12px', fontWeight: 600 }}>
                   {streamHistory.length}
                 </span>
               </div>
@@ -223,7 +223,7 @@ return health.activeStreams.map((s) => ({ host, hostLabel: label, stream: s }));
                         background: 'var(--zterm-panel-surface)',
                         color: 'var(--zterm-panel-text)',
                         fontSize: '12px',
-                        fontWeight: 700,
+                        fontWeight: 600,
                       }}
                     >
                       {entry.hostLabel} · {entry.targetTitle}
@@ -242,7 +242,7 @@ return health.activeStreams.map((s) => ({ host, hostLabel: label, stream: s }));
             <h2 id="active-connections-title" style={sectionTitleStyle}>
               活跃会话
             </h2>
-            <span style={{ color: mobileTheme.colors.lightMuted, fontSize: '12px', fontWeight: 800 }}>
+            <span style={{ color: mobileTheme.colors.lightMuted, fontSize: '12px', fontWeight: 600 }}>
               {orderedActiveSessions.length}
             </span>
           </div>
@@ -274,7 +274,7 @@ return health.activeStreams.map((s) => ({ host, hostLabel: label, stream: s }));
                         gap: '6px',
                         color: stateColor,
                         fontSize: '11px',
-                        fontWeight: 900,
+                        fontWeight: 600,
                         textTransform: 'uppercase',
                         whiteSpace: 'nowrap',
                       }}
@@ -304,7 +304,7 @@ return health.activeStreams.map((s) => ({ host, hostLabel: label, stream: s }));
             <h2 id="saved-connections-title" style={sectionTitleStyle}>
               服务器
             </h2>
-            <span style={{ color: mobileTheme.colors.lightMuted, fontSize: '12px', fontWeight: 800 }}>
+            <span style={{ color: mobileTheme.colors.lightMuted, fontSize: '12px', fontWeight: 600 }}>
               {orderedSavedConnections.length}
             </span>
           </div>
@@ -418,7 +418,7 @@ return health.activeStreams.map((s) => ({ host, hostLabel: label, stream: s }));
                     <span style={{ minWidth: 0 }}>
                       <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 8px' }}>
                         <span style={{ ...homeTitle, flex: '1 1 7em' }}>{displayName}</span>
-                        <span style={{ color: 'var(--zterm-panel-accent)', fontWeight: 800, fontSize: '13px' }}>
+                        <span style={{ color: 'var(--zterm-panel-accent)', fontWeight: 600, fontSize: '13px' }}>
                           打开终端 →
                         </span>
                       </span>
@@ -494,7 +494,7 @@ return health.activeStreams.map((s) => ({ host, hostLabel: label, stream: s }));
                       }}
                       onClick={(event) => event.stopPropagation()}
                     >
-                      <span style={{ fontSize: '11px', fontWeight: 800, color: mobileTheme.colors.lightMuted }}>
+                      <span style={{ fontSize: '11px', fontWeight: 600, color: mobileTheme.colors.lightMuted }}>
                         在线串流
                       </span>
                       {healthLoad.activeStreams.slice(0, 3).map((stream) => (
@@ -534,7 +534,7 @@ return health.activeStreams.map((s) => ({ host, hostLabel: label, stream: s }));
                       <AmbientButton
                         type="button"
                         onClick={() => onSaveAlias(prefKey)}
-                        style={{ ...homeAction, padding: '0 12px', fontSize: '12px', fontWeight: 700 }}
+                        style={{ ...homeAction, padding: '0 12px', fontSize: '12px', fontWeight: 600 }}
                       >
                         确定
                       </AmbientButton>

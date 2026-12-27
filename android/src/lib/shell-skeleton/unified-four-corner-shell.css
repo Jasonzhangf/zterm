@@ -116,13 +116,12 @@
 }
 
 .zshell-stage-grid:not([data-layout="1x1"]) .zshell-pane {
-  border-radius: 14px;
+  border-radius: 10px;
   border: 1.5px solid var(--zshell-border);
 }
 
 .zshell-stage-grid:not([data-layout="1x1"]) .zshell-pane[data-focused="true"] {
   border-color: var(--zshell-accent);
-  box-shadow: 0 0 0 1px var(--zshell-accent-soft);
 }
 
 .zshell-pane-focus-chip {
@@ -138,7 +137,6 @@
   background: var(--zshell-corner-bg);
   color: var(--zshell-muted);
   border: 1px solid var(--zshell-border);
-  backdrop-filter: blur(12px);
   pointer-events: none;
 }
 
@@ -162,9 +160,6 @@
   font-weight: 600;
   line-height: 1;
   cursor: pointer;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
   transition: opacity 150ms ease, transform 120ms ease, border-color 150ms ease, background 150ms ease;
 }
 
@@ -203,22 +198,18 @@
 
 .zshell-corner-dot[data-tone="ok"] {
   background: var(--zshell-accent);
-  box-shadow: 0 0 8px var(--zshell-accent);
 }
 
 .zshell-corner-dot[data-tone="active"] {
   background: var(--zshell-blue);
-  box-shadow: 0 0 8px var(--zshell-blue);
 }
 
 .zshell-corner-dot[data-tone="warn"] {
   background: var(--zshell-amber);
-  box-shadow: 0 0 8px var(--zshell-amber);
 }
 
 .zshell-corner-dot[data-tone="danger"] {
   background: var(--zshell-danger);
-  box-shadow: 0 0 8px var(--zshell-danger);
 }
 
 .zshell-corner-badge {
@@ -229,7 +220,7 @@
   background: var(--zshell-accent-soft);
   color: var(--zshell-accent);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -245,8 +236,6 @@
   inset: 0;
   z-index: 45;
   background: var(--zshell-backdrop);
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
 }
 
 .zshell-overlay-surface {
@@ -256,13 +245,10 @@
   flex-direction: column;
   gap: 12px;
   padding: 14px;
-  border-radius: 18px;
+  border-radius: 10px;
   border: 1px solid var(--zshell-border);
   background: var(--zshell-surface);
   color: var(--zshell-text);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
-  box-shadow: var(--zshell-shadow);
   overflow-y: auto;
   user-select: text;
 }
@@ -278,7 +264,7 @@
 
 .zshell-overlay-title {
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .zshell-overlay-sub {
@@ -288,7 +274,7 @@
 
 .zshell-section-label {
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--zshell-muted);
@@ -417,13 +403,10 @@
   flex-direction: column;
   gap: 12px;
   padding: 16px;
-  border-radius: 20px;
+  border-radius: 10px;
   border: 1px solid var(--zshell-border);
   background: var(--zshell-surface);
   color: var(--zshell-text);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  box-shadow: var(--zshell-shadow);
   overflow: hidden;
   user-select: text;
 }
@@ -487,7 +470,7 @@
 
 .zshell-config-card {
   padding: 12px;
-  border-radius: 13px;
+  border-radius: 10px;
   border: 1px solid var(--zshell-border);
   background: var(--zshell-field);
   display: flex;

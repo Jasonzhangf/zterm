@@ -105,12 +105,10 @@ return () => document.removeEventListener('pointerdown', dismissOutside, true);
                 width: 'min(300px, calc(100vw - 24px))',
                 maxHeight: 'min(48dvh, 420px)',
                 overflow: 'auto',
-                borderRadius: 16,
+                borderRadius: 10,
                 background: 'var(--zterm-panel-surface)',
                 color: 'var(--zterm-panel-text)',
                 border: '1px solid var(--zterm-panel-border)',
-                boxShadow: 'var(--zterm-settings-shadow)',
-                backdropFilter: 'blur(12px)',
               }}
             >
               {toolsContent}
@@ -125,12 +123,10 @@ return () => document.removeEventListener('pointerdown', dismissOutside, true);
                 gap: 4,
                 maxWidth: 'min(220px, calc(100vw - 72px))',
                 padding: 6,
-                borderRadius: 14,
+                borderRadius: 8,
                 background: 'var(--zterm-panel-surface)',
                 color: 'var(--zterm-panel-text)',
                 border: '1px solid var(--zterm-panel-border)',
-                boxShadow: 'var(--zterm-settings-shadow)',
-                backdropFilter: 'blur(12px)',
               }}
             >
               {actions[corner].map((action) => (
@@ -164,7 +160,7 @@ return;
 setOpenCorner((current) => current === corner ? null : corner);
 return undefined;
 }}
-            style={{ minWidth: 44, minHeight: 44, padding: '0 11px', borderRadius: 14, fontSize: 12, fontWeight: 850 }}
+            style={{ minWidth: 44, minHeight: 44, padding: '0 11px', borderRadius: 8, fontSize: 12, fontWeight: 850 }}
           >
             {corner === 'bottom-left' ? '工具' : '输入'}
           </AmbientButton>

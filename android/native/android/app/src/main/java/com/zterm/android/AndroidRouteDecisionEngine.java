@@ -126,10 +126,12 @@ final class AndroidRouteDecisionEngine {
           "networkTransitionProbe": {
             "derive": {
               "isVpnTransition": "reason in ['vpn-overlay-added', 'vpn-overlay-removed']",
-              "isReadyOrOpen": "state in ['MUX_READY', 'CHANNELS_READY', 'HEALTHY']"
+              "isReadyOrOpen": "state in ['MUX_READY', 'CHANNELS_READY', 'HEALTHY']",
+              "isDirectPath": "activePath in ['lan', 'ipv4', 'ipv6']",
+              "isDirectPathLost": "reason == 'default-network-lost' && isDirectPath"
             },
             "rows": [
-              {"when": "isVpnTransition && isReadyOrOpen && hasTransport && hasGeneration", "result": "SOFT_PROBE_KEEP_ALIVE"},
+              {"when": "(isVpnTransition || isDirectPathLost) && isReadyOrOpen && hasTransport && hasGeneration", "result": "SOFT_PROBE_KEEP_ALIVE"},
               {"when": "true", "result": "RETIRE_IMMEDIATELY"}
             ]
           },
@@ -245,11 +247,22 @@ final class AndroidRouteDecisionEngine {
         boolean hasTransport,
         boolean hasGeneration
     ) {
+        return decideNetworkTransitionAction(reason, state, hasTransport, hasGeneration, null);
+    }
+
+    static NetworkTransitionAction decideNetworkTransitionAction(
+        String reason,
+        AndroidConnectionServiceSnapshot.State state,
+        boolean hasTransport,
+        boolean hasGeneration,
+        String activePath
+    ) {
         Map<String, Object> facts = AndroidRouteHostFacts.facts(
             "reason", reason,
-            "state", Optional.ofNullable(state).map(Enum::name).orElse(null),
+            "state", AndroidRouteHostFacts.enumName(state),
             "hasTransport", hasTransport,
-            "hasGeneration", hasGeneration
+            "hasGeneration", hasGeneration,
+            "activePath", activePath
         );
         return NetworkTransitionAction.valueOf(POLICY.action("networkTransitionProbe", facts));
     }
@@ -317,9 +330,7 @@ final class AndroidRouteDecisionEngine {
         AndroidRouteProfileStore.RouteProfile profile =
             Optional.ofNullable(profileStore).map(store -> store.readProfile(targetKey)).orElse(null);
         AndroidRouteProfileStore.RouteProfile fingerprintProfile =
-            Optional.ofNullable(profileStore)
-                .map(store -> store.readProfile(targetKey, networkFingerprint))
-                .orElse(null);
+            AndroidRouteHostFacts.readFingerprintProfile(profileStore, targetKey, networkFingerprint);
         Map<String, Object> facts = AndroidRouteHostFacts.facts(
             "hasStore", profileStore != null,
             "hasTarget", targetKey != null,
@@ -467,7 +478,7 @@ final class AndroidRouteDecisionEngine {
         boolean probePending
     ) {
         Map<String, Object> facts = AndroidRouteHostFacts.facts(
-            "state", Optional.ofNullable(state).map(Enum::name).orElse(null),
+            "state", AndroidRouteHostFacts.enumName(state),
             "inBackoff", inBackoff,
             "silenceExceeded", silenceExceeded,
             "probePending", probePending

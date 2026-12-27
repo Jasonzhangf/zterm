@@ -74,12 +74,12 @@ export function AndroidHostSettingsSection({ mutedColor, collapsible = false }: 
           }}
         >
           <div style={{ minWidth: 0, flex: '1 1 160px' }}>
-            <div style={{ fontSize: '15px', fontWeight: 900 }}>Android 被控端 / Daemon 模式</div>
+            <div style={{ fontSize: '15px', fontWeight: 600 }}>Android 被控端 / Daemon 模式</div>
             <div style={{ marginTop: '5px', fontSize: '12px', color: 'var(--zterm-settings-muted)', lineHeight: 1.45 }}>
               开启后可被其他设备远程控制与访问终端
             </div>
           </div>
-          <span style={{ flex: '0 0 auto', fontSize: '12px', fontWeight: 800, color: 'var(--zterm-settings-accent)' }}>
+          <span style={{ flex: '0 0 auto', fontSize: '12px', fontWeight: 600, color: 'var(--zterm-settings-accent)' }}>
             {expanded ? '收起' : '展开'}
           </span>
         </AmbientButton>
@@ -650,7 +650,7 @@ function AndroidHostSettingsPanel({ mutedColor }: { mutedColor: string }) {
             data-testid="android-host-tier-badge"
             style={{
               fontSize: '12px',
-              fontWeight: 700,
+              fontWeight: 600,
               padding: '2px 8px',
               borderRadius: '999px',
               color: tierMeta.color,
@@ -679,7 +679,7 @@ function AndroidHostSettingsPanel({ mutedColor }: { mutedColor: string }) {
         data-testid="android-host-mode-selector"
         style={{
           padding: '12px',
-          borderRadius: '12px',
+          borderRadius: '8px',
           border: '1px solid var(--zterm-settings-border, #d5dde6)',
           display: 'flex',
           flexDirection: 'column',
@@ -687,12 +687,12 @@ function AndroidHostSettingsPanel({ mutedColor }: { mutedColor: string }) {
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: '13px', fontWeight: 700 }}>运行模式（三选一，重启自动保持）</span>
+          <span style={{ fontSize: '13px', fontWeight: 600 }}>运行模式（三选一，重启自动保持）</span>
           <span
             data-testid="android-host-write-secure-badge"
             style={{
               fontSize: '11px',
-              fontWeight: 700,
+              fontWeight: 600,
               padding: '2px 8px',
               borderRadius: '999px',
               color: status?.writeSecureSettingsGranted ? '#22c55e' : '#94a3b8',
@@ -747,7 +747,7 @@ function AndroidHostSettingsPanel({ mutedColor }: { mutedColor: string }) {
           role="alert"
           style={{
             padding: '10px 12px',
-            borderRadius: '12px',
+            borderRadius: '8px',
             border: '1px solid rgba(239, 68, 68, 0.4)',
             backgroundColor: 'rgba(239, 68, 68, 0.1)',
             color: '#fca5a5',
@@ -763,7 +763,7 @@ function AndroidHostSettingsPanel({ mutedColor }: { mutedColor: string }) {
         data-testid="android-host-status"
         style={{
           padding: '12px',
-          borderRadius: '12px',
+          borderRadius: '8px',
           border: '1px solid var(--zterm-settings-border, #d5dde6)',
           display: 'flex',
           flexDirection: 'column',
@@ -772,12 +772,12 @@ function AndroidHostSettingsPanel({ mutedColor }: { mutedColor: string }) {
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ fontSize: '13px', fontWeight: 700 }}>运行状态</span>
+            <span style={{ fontSize: '13px', fontWeight: 600 }}>运行状态</span>
             <span
               data-testid="android-host-state-badge"
               style={{
                 fontSize: '12px',
-                fontWeight: 700,
+                fontWeight: 600,
                 padding: '2px 8px',
                 borderRadius: '999px',
                 color: stateMeta.color,
@@ -881,7 +881,7 @@ function AndroidHostSettingsPanel({ mutedColor }: { mutedColor: string }) {
         data-testid="android-host-tier1-card"
         style={{
           padding: '12px',
-          borderRadius: '12px',
+          borderRadius: '8px',
           border: '1px solid var(--zterm-settings-border, #d5dde6)',
           display: 'flex',
           flexDirection: 'column',
@@ -889,13 +889,13 @@ function AndroidHostSettingsPanel({ mutedColor }: { mutedColor: string }) {
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: '13px', fontWeight: 700 }}>Tier 1 增强档（Shizuku / 无线 ADB）</span>
+          <span style={{ fontSize: '13px', fontWeight: 600 }}>Tier 1 增强档（Shizuku / 无线 ADB）</span>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <span
               data-testid="android-host-shizuku-badge"
               style={{
                 fontSize: '11px',
-                fontWeight: 700,
+                fontWeight: 600,
                 padding: '2px 8px',
                 borderRadius: '999px',
                 color: shizukuWorkerRunning || status?.shizukuPermissionGranted ? '#22c55e' : '#f59e0b',
@@ -910,7 +910,7 @@ function AndroidHostSettingsPanel({ mutedColor }: { mutedColor: string }) {
               data-testid="android-host-worker-badge"
               style={{
                 fontSize: '11px',
-                fontWeight: 700,
+                fontWeight: 600,
                 padding: '2px 8px',
                 borderRadius: '999px',
                 color: status?.privilegedWorkerConnected ? '#22c55e' : '#94a3b8',
@@ -1036,7 +1036,7 @@ function AndroidHostSettingsPanel({ mutedColor }: { mutedColor: string }) {
         data-testid="android-host-tier2-card"
         style={{
           padding: '12px',
-          borderRadius: '12px',
+          borderRadius: '8px',
           border: '1px solid var(--zterm-settings-border, #d5dde6)',
           display: 'flex',
           flexDirection: 'column',
@@ -1044,12 +1044,12 @@ function AndroidHostSettingsPanel({ mutedColor }: { mutedColor: string }) {
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: '13px', fontWeight: 700 }}>Tier 2 完整档（Root / Magisk-KernelSU）</span>
+          <span style={{ fontSize: '13px', fontWeight: 600 }}>Tier 2 完整档（Root / Magisk-KernelSU）</span>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <span
               style={{
                 fontSize: '11px',
-                fontWeight: 700,
+                fontWeight: 600,
                 padding: '2px 8px',
                 borderRadius: '999px',
                 color: status?.rootAvailable ? '#ef4444' : '#94a3b8',
@@ -1062,7 +1062,7 @@ function AndroidHostSettingsPanel({ mutedColor }: { mutedColor: string }) {
               data-testid="android-host-magisk-badge"
               style={{
                 fontSize: '11px',
-                fontWeight: 700,
+                fontWeight: 600,
                 padding: '2px 8px',
                 borderRadius: '999px',
                 color: status?.magiskModuleInstalled ? '#22c55e' : '#94a3b8',
@@ -1115,7 +1115,7 @@ function AndroidHostSettingsPanel({ mutedColor }: { mutedColor: string }) {
         data-testid="android-host-unlock-security-card"
         style={{
           padding: '12px',
-          borderRadius: '12px',
+          borderRadius: '8px',
           border: '1px solid var(--zterm-settings-border, #d5dde6)',
           display: 'flex',
           flexDirection: 'column',
@@ -1123,12 +1123,12 @@ function AndroidHostSettingsPanel({ mutedColor }: { mutedColor: string }) {
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: '13px', fontWeight: 700 }}>远程解锁安全与熔断</span>
+          <span style={{ fontSize: '13px', fontWeight: 600 }}>远程解锁安全与熔断</span>
           <span
             data-testid="android-host-unlock-circuit-badge"
             style={{
               fontSize: '11px',
-              fontWeight: 700,
+              fontWeight: 600,
               padding: '2px 8px',
               borderRadius: '999px',
               color: status?.unlockCircuitBroken ? '#ef4444' : '#22c55e',
@@ -1200,7 +1200,7 @@ function AndroidHostSettingsPanel({ mutedColor }: { mutedColor: string }) {
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        <div style={{ fontSize: '13px', fontWeight: 700 }}>连接与安全策略</div>
+        <div style={{ fontSize: '13px', fontWeight: 600 }}>连接与安全策略</div>
         <AmbientButton
           type="button"
           variant="settings-toggle"
@@ -1273,14 +1273,14 @@ function AndroidHostSettingsPanel({ mutedColor }: { mutedColor: string }) {
         data-testid="android-host-checklist"
         style={{
           padding: '12px',
-          borderRadius: '12px',
+          borderRadius: '8px',
           border: '1px solid var(--zterm-settings-border, #d5dde6)',
           display: 'flex',
           flexDirection: 'column',
           gap: '8px',
         }}
       >
-        <div style={{ fontSize: '13px', fontWeight: 700 }}>ROM 保活与权限自检清单</div>
+        <div style={{ fontSize: '13px', fontWeight: 600 }}>ROM 保活与权限自检清单</div>
         {!checklist || checklist.items.length === 0 ? (
           <div style={{ fontSize: '12px', color: mutedColor }}>
             当前环境暂无可用的 ROM 与权限自检项。
@@ -1306,7 +1306,7 @@ function AndroidHostSettingsPanel({ mutedColor }: { mutedColor: string }) {
                     <span
                       style={{
                         fontSize: '11px',
-                        fontWeight: 700,
+                        fontWeight: 600,
                         padding: '1px 6px',
                         borderRadius: '999px',
                         color: meta.color,

@@ -470,3 +470,50 @@ it('escalates recovery on attempt 3 via onEscalateRecovery instead of firing a d
   expect(escalate).toHaveBeenCalledWith(2);
   expect(retry).toHaveBeenCalledTimes(2);
 });
+
+it('proceeds with auto-reconnect when navigator.onLine is false if session transport is ready', () => {
+  vi.useFakeTimers();
+  const originalOnLine = navigator.onLine;
+  const retry = vi.fn();
+  const state = {
+    phase: 'targetLocked', target: { streamTargetId: 'editor' }, targets: [],
+    streamStatus: 'error', streamId: 'failed-stream', streamHandoff: null,
+  } as unknown as RemoteWindowOverlayState;
+  try {
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    const { result } = renderHook(() => useRemoteWindowAutoReconnect({
+      state, activeSessionId: 'session', sessionTransportReady: true,
+      activeRoutePathLabel: 'LAN 192.168.0.3', onRetryTarget: retry,
+    }));
+    expect(result.current.reconnectStatusText).toBe('正在自动重连 (1)...');
+    act(() => vi.advanceTimersByTime(100));
+    expect(retry).toHaveBeenCalledTimes(1);
+  } finally {
+    Object.defineProperty(navigator, 'onLine', { value: originalOnLine, configurable: true });
+  }
+});
+
+it('does not show offline disconnect copy when navigator.onLine is false and direct route is available', () => {
+  const originalOnLine = navigator.onLine;
+  const state = {
+    phase: 'targetLocked', target: { streamTargetId: 'editor' }, targets: [],
+    streamStatus: 'error', streamId: 'failed-stream', streamHandoff: null,
+  } as unknown as RemoteWindowOverlayState;
+  try {
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    const byLabel = renderHook(() => useRemoteWindowAutoReconnect({
+      state, activeSessionId: 'session', sessionTransportReady: false,
+      activeRoutePathLabel: 'Tailscale · 100.86.84.63 -> 100.66.1.82', onRetryTarget: vi.fn(),
+    }));
+    expect(byLabel.result.current.reconnectStatusText).toBe('正在恢复主机连接...');
+    byLabel.unmount();
+
+    const byProp = renderHook(() => useRemoteWindowAutoReconnect({
+      state, activeSessionId: 'session', sessionTransportReady: false,
+      hasDirectIpRoute: true, onRetryTarget: vi.fn(),
+    }));
+    expect(byProp.result.current.reconnectStatusText).toBe('正在恢复主机连接...');
+  } finally {
+    Object.defineProperty(navigator, 'onLine', { value: originalOnLine, configurable: true });
+  }
+});

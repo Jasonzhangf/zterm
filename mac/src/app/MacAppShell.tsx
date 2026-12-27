@@ -2578,7 +2578,7 @@ return (
       data-highlighted={highlightFlashing ? 'true' : 'false'}
       onDragOver={handleWindowExternalDragOver}
       onDrop={handleWindowExternalDrop}
-      style={highlightFlashing ? { outline: '3px solid #6366f1', outlineOffset: -3, boxShadow: 'inset 0 0 0 3px rgba(99, 102, 241, 0.45)' } : undefined}
+      style={highlightFlashing ? { outline: '3px solid #6366f1', outlineOffset: -3 } : undefined}
     >
       {shellLayout.showFloatingOrb ? (
         <div
@@ -2903,7 +2903,7 @@ try {
           role="menu"
           style={{ top: layoutMenuAnchor.top, right: layoutMenuAnchor.right, width: 228 }}
         >
-          <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)', padding: '0 4px' }}>窗口形态</div>
+          <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', padding: '0 4px' }}>窗口形态</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 5 }}>
             <button
               className={windowDisplayState.alwaysOnTop ? 'mac-primary-button' : 'mac-secondary-button'}
@@ -2948,7 +2948,7 @@ try {
               收起
             </button>
           </div>
-          <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)', padding: '4px 4px 0' }}>屏幕位置与尺寸</div>
+          <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', padding: '4px 4px 0' }}>屏幕位置与尺寸</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 5 }}>
             <button
               className="mac-secondary-button"
@@ -3008,7 +3008,6 @@ try {
           zIndex: 1320,
           maxHeight: 'calc(100vh - 54px)',
           display: serverDrawerOpen && !windowDisplayState.collapsed ? 'flex' : 'none',
-          boxShadow: '0 18px 44px rgba(0, 0, 0, 0.36)',
           borderRadius: 10,
         }}
       >
@@ -3382,7 +3381,6 @@ return (
             background: 'rgba(15, 23, 42, 0.94)',
             color: '#e0f2fe',
             fontSize: 12,
-            boxShadow: '0 10px 28px rgba(0, 0, 0, 0.4)',
           }}
         >
           {quickDropToast}
@@ -3484,7 +3482,6 @@ syncRelayHosts(next);
             borderRadius: 999,
             padding: '6px 14px',
             fontSize: 12,
-            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.35)',
             pointerEvents: 'none',
             whiteSpace: 'nowrap',
           }}
@@ -3644,7 +3641,7 @@ syncRelayHosts(next);
           <div
             style={{
               width: 'min(420px, calc(100vw - 32px))',
-              borderRadius: 16,
+              borderRadius: 10,
               background: '#161b22',
               color: '#f0f6fc',
               border: '1px solid rgba(255,255,255,0.12)',
@@ -3654,7 +3651,7 @@ syncRelayHosts(next);
               gap: 12,
             }}
           >
-            <div style={{ fontSize: 18, fontWeight: 700 }}>新版本已就绪</div>
+            <div style={{ fontSize: 18, fontWeight: 600 }}>新版本已就绪</div>
             <div style={{ fontSize: 13, color: '#9ca3af', lineHeight: 1.5 }}>
               ZTerm {stagedStartupUpdate.versionName} 已在后台静默下载完成，是否现在升级并重启？
             </div>
@@ -3683,7 +3680,7 @@ syncRelayHosts(next);
                   } | undefined)?.appUpdate;
                                     if ((updater)) void updater.installUpdate(pkgUrl);
                 }}
-                style={{ padding: '8px 16px', borderRadius: 10, border: 'none', background: '#2563eb', color: '#ffffff', fontWeight: 600, cursor: 'pointer' }}
+                style={{ padding: '8px 16px', borderRadius: 10, border: 'none', background: 'var(--shell-panelText)', color: 'var(--shell-panelBg)', fontWeight: 600, cursor: 'pointer' }}
               >
                 立即升级并重启
               </button>

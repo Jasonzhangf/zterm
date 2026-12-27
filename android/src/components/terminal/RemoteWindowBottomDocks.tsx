@@ -1597,7 +1597,7 @@ return keyInput ? dispatchKey() : dispatchPhrase();
         padding: '0 8px',
         borderRadius: 8,
         fontSize: 15,
-        fontWeight: 700,
+        fontWeight: 600,
         lineHeight: 1,
         border: '1px solid var(--zterm-panel-border)',
         background: 'var(--zterm-panel-active)',
@@ -1743,11 +1743,10 @@ if ((event.key === 'Enter' && !event.shiftKey)) {
             flexDirection: 'column',
             gap: 4,
             padding: '6px 10px',
-            borderRadius: 12,
+            borderRadius: 8,
             background: 'var(--zterm-panel-bg)',
             color: 'var(--zterm-panel-text)',
             border: '1px solid var(--zterm-panel-border)',
-            boxShadow: 'var(--zterm-settings-shadow)',
           }}
         >
           {dialogUploadPreviews.length > 0 ? (
@@ -1830,7 +1829,6 @@ if ((event.key === 'Enter' && !event.shiftKey)) {
           background: transparent !important;
           border: 0 !important;
           padding: 0 !important;
-          box-shadow: none !important;
         }
         .rw-tool-card [data-testid="remote-window-quickbar"] button {
           border-radius: 8px !important;
@@ -2040,8 +2038,8 @@ onToggleQuickBar();
             style={{ pointerEvents: 'auto', display: 'flex', flexDirection: 'column', gap: openCorner === 'tools' ? 10 : 6, minWidth: 0,
               minHeight: 0, overflow: openCorner === 'tools' ? 'hidden' : undefined,
               padding: openCorner === 'tools' ? 12 : 0, border: openCorner === 'tools' ? '1px solid var(--zterm-panel-border)' : 'none',
-              borderRadius: 16, background: openCorner === 'tools' ? 'var(--zterm-panel-bg)' : 'transparent',
-              color: 'var(--zterm-panel-text)', boxShadow: openCorner === 'tools' ? 'var(--zterm-settings-shadow)' : 'none', boxSizing: 'border-box',
+              borderRadius: 10, background: openCorner === 'tools' ? 'var(--zterm-panel-bg)' : 'transparent',
+              color: 'var(--zterm-panel-text)', boxSizing: 'border-box',
               ...(openCorner === 'tools' ? toolsCardDrag.panelStyle : undefined) }}>
             {openCorner === 'tools' ? (
               <div
@@ -2057,7 +2055,7 @@ onToggleQuickBar();
                   ...toolsCardDrag.headerDragProps.style,
                 }}
               >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700, color: 'var(--zterm-panel-text)' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: 'var(--zterm-panel-text)' }}>
                   <RemoteWindowIcon name="keyboard" size={15} />
                   <span>快捷工具</span>
                 </span>
@@ -2118,9 +2116,9 @@ onToggleQuickBar();
                         gap: 5,
                         cursor: 'pointer',
                         ...(transferHubOpen ? {
-                          background: 'var(--zterm-settings-accent)',
-                          color: 'var(--zterm-settings-accent-text)',
-                          borderColor: 'transparent',
+                          background: 'var(--zterm-panel-active)',
+                          color: 'var(--zterm-panel-active-text)',
+                          borderColor: 'var(--zterm-panel-border)',
                         } : {}),
                       }}
                     >
@@ -2196,9 +2194,9 @@ onToggleQuickBar();
                           justifyContent: 'center',
                           cursor: 'pointer',
                           ...(directImeInput ? {
-                            background: 'var(--zterm-settings-accent)',
-                            color: 'var(--zterm-settings-accent-text)',
-                            borderColor: 'transparent',
+                            background: 'var(--zterm-panel-active)',
+                            color: 'var(--zterm-panel-active-text)',
+                            borderColor: 'var(--zterm-panel-border)',
                           } : {}),
                         }}
                       >
@@ -2234,7 +2232,7 @@ onToggleQuickBar();
                     hasTopFloatingToggle: Boolean(workspace),
                   }).showToolsWindowStrip && !inputDockExpanded && quickSlots.length >= 2 ? (
                     <div data-testid="remote-window-quickbar-window-strip" style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', paddingTop: 2 }}>
-                      <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)', flexShrink: 0 }}>窗口</span>
+                      <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--zterm-panel-muted)', flexShrink: 0 }}>窗口</span>
                       {windowButtons}
                     </div>
                   ) : null}
@@ -2250,12 +2248,12 @@ onToggleQuickBar();
                   overflowX: 'auto',
                   scrollbarWidth: 'none',
                   padding: '4px 8px',
-                  borderRadius: 12,
+                  borderRadius: 8,
                   background: 'var(--zterm-panel-bg)',
                   border: '1px solid var(--zterm-panel-border)',
                 }}
               >
-                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)', flexShrink: 0 }}>窗口</span>
+                <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--zterm-panel-muted)', flexShrink: 0 }}>窗口</span>
                 {windowButtons}
               </div>
             ) : null}
@@ -2359,11 +2357,10 @@ onToggleQuickBar();
             boxSizing: 'border-box',
             zIndex: 113,
             padding: '12px',
-            borderRadius: 16,
+            borderRadius: 10,
             background: 'var(--zterm-panel-bg)',
             color: 'var(--zterm-panel-text)',
             border: '1px solid var(--zterm-panel-border)',
-            boxShadow: 'var(--zterm-settings-shadow)',
             display: 'flex',
             flexDirection: 'column',
             gap: 10,
@@ -2384,9 +2381,9 @@ onToggleQuickBar();
             }}
           >
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-              <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--zterm-panel-text)' }}>输入与发送</span>
+              <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--zterm-panel-text)' }}>输入与发送</span>
               {directImeInput ? (
-                <span style={{ fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 999, background: 'color-mix(in srgb, var(--zterm-settings-accent) 18%, transparent)', color: 'var(--zterm-settings-accent)' }}>
+                <span style={{ fontSize: 11, fontWeight: 600, padding: '1px 6px', borderRadius: 999, background: 'color-mix(in srgb, var(--zterm-settings-accent) 18%, transparent)', color: 'var(--zterm-settings-accent)' }}>
                   直输已开
                 </span>
               ) : null}
@@ -2442,7 +2439,7 @@ onToggleQuickBar();
               background: 'color-mix(in srgb, var(--zterm-panel-text) 4%, transparent)',
             }}
           >
-            <summary style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)', cursor: 'pointer', listStylePosition: 'inside' }}>
+            <summary style={{ fontSize: 11, fontWeight: 600, color: 'var(--zterm-panel-muted)', cursor: 'pointer', listStylePosition: 'inside' }}>
               {resolveFourCornerLayerSpec('inputSecondaryOptions').summaryLabel}
             </summary>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 6 }}>
@@ -2530,7 +2527,7 @@ onToggleQuickBar();
                           <RemoteWindowIcon name="file" size={14} />
                         </span>
                       ) : null}
-                      <span style={{ fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap', maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      <span style={{ fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         {item.kind === 'file'
                           ? (item.status === 'uploading' ? `${item.name}…` : item.status === 'done' ? `✓ ${item.name}` : `失败 ${item.name}`)
                           : (item.status === 'uploading' ? '传图中…' : item.status === 'done' ? '✓ 已粘贴' : '失败')}
@@ -2591,7 +2588,7 @@ onToggleQuickBar();
                 minWidth: 0,
                 minHeight: 62,
                 maxHeight: 168,
-                borderRadius: 12,
+                borderRadius: 8,
                 border: '1px solid var(--zterm-panel-border)',
                 background: 'var(--zterm-panel-surface)',
                 color: 'var(--zterm-panel-text)',

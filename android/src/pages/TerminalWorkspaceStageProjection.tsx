@@ -34,6 +34,7 @@ import { WorkspaceTabStrip } from './WorkspaceTabStrip';
 import { WorkspaceStreamPane } from './WorkspaceStreamPane';
 import { toggleSlotMergeIsolation } from './WorkspaceLayoutEditor';
 import { useWorkspaceStreamSettingsBridge } from '../components/terminal/WorkspaceControls';
+import { RemoteWindowNetworkHud } from '../components/terminal/RemoteWindowNetworkHud';
 import { decideTerminalPaneClose } from './terminal-page-policy';
 import { resolveFourCornerLayerSpec } from '../components/terminal/four-corner-menu-policy';
 import {
@@ -287,7 +288,7 @@ export function useTerminalWorkspaceStageProjection({
   const workspaceSettingsItems = (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%' }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)' }}>常用入口</span>
+        <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--zterm-panel-muted)' }}>常用入口</span>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
           {onOpenMonitor ? (
             <button type="button" data-testid="workspace-menu-open-monitor" style={menuActionBtnStyle} onClick={onOpenMonitor}>
@@ -314,7 +315,7 @@ export function useTerminalWorkspaceStageProjection({
           background: 'color-mix(in srgb, var(--zterm-panel-text) 4%, transparent)',
         }}
       >
-        <summary style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)', cursor: 'pointer', listStylePosition: 'inside' }}>
+        <summary style={{ fontSize: 11, fontWeight: 600, color: 'var(--zterm-panel-muted)', cursor: 'pointer', listStylePosition: 'inside' }}>
           {secondaryWorkspaceLayerSpec.summaryLabel}
         </summary>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, paddingTop: 8 }}>
@@ -939,12 +940,12 @@ return (!ctrl) ? ((!streamIsolation) ? (sharedRemoteWindowSlotProps.networkRoute
                         gap: 10,
                         maxWidth: 300,
                         padding: '20px 18px',
-                        borderRadius: 16,
+                        borderRadius: 10,
                         border: '1px dashed color-mix(in srgb, currentColor 22%, transparent)',
                         background: 'color-mix(in srgb, currentColor 4%, transparent)',
                       }}
                     >
-                      <div style={{ fontSize: 15, fontWeight: 700 }}>
+                      <div style={{ fontSize: 15, fontWeight: 600 }}>
                         {tab ? '上次的终端会话暂不可用' : '此工作区暂无内容'}
                       </div>
                       <div role="status" style={{ fontSize: 12, opacity: 0.72, lineHeight: 1.5 }}>
@@ -1023,11 +1024,36 @@ return undefined;
       }
     : undefined;
 
+  const activeConnectionSession = activeSessionId
+    ? sessions.find((item) => item.id === activeSessionId) ?? null
+    : null;
+  const standaloneStatusText = activeConnectionSession
+    ? (activeConnectionSession.state === 'connected'
+      ? `已连接 · ${activeConnectionSession.connectionName || activeConnectionSession.bridgeHost || '主机'}`
+      : activeConnectionSession.state === 'connecting'
+        ? `连接中 · ${activeConnectionSession.connectionName || activeConnectionSession.bridgeHost || '主机'}`
+        : `未连接 · ${activeConnectionSession.connectionName || activeConnectionSession.bridgeHost || '主机'}`)
+    : '未连接主机';
+  const standaloneNetworkHud = networkHudOpen && !streamSettingsBridge.hasStreamToolbar ? (
+    <RemoteWindowNetworkHud
+      connected={false}
+      topOffsetPx={8}
+      maxHeight="calc(100dvh - 140px)"
+      transportLabel="网络状态"
+      streamStatusText={standaloneStatusText}
+      sample={null}
+      targetBitrateBps={null}
+      onOpenSettings={onOpenSettings}
+      onClose={() => writeSharedNetworkHudOpen(false)}
+    />
+  ) : null;
+
   return {
     quad,
     splitTree: adaptive.splitTree,
     panePlatform: adaptive.platform,
     tabs,
+    standaloneNetworkHud,
     stageEntries,
     onPreviewRailAdd,
     onPreviewRailReorder,
@@ -1076,7 +1102,7 @@ export function RemoteWindowDirectLaunchShield({
           background: 'rgba(24, 34, 48, 0.92)',
           color: '#f3f6fb',
           fontSize: 12,
-          fontWeight: 700,
+          fontWeight: 600,
           cursor: 'pointer',
         }}
       >

@@ -47,7 +47,7 @@ import {
   settingsSectionStyle,
 } from '../components/settings/SettingsSection';
 import { TerminalThemeSection } from '../components/settings/TerminalThemeSection';
-import { CONTROL_DEPTH_OPTIONS, resolveTerminalRendererThemeForSkin, useEffectiveTerminalShellSkin } from '../lib/terminal-shell-skin';
+import { resolveTerminalRendererThemeForSkin, useEffectiveTerminalShellSkin } from '../lib/terminal-shell-skin';
 import {
   REMOTE_WINDOW_VIDEO_PREFERENCES,
   readRemoteWindowVideoPreferenceGlobalDefault,
@@ -132,7 +132,6 @@ interface SettingsPageProps {
   configImporting?: boolean;
   onTerminalThemeChange?: (themeId: BridgeSettings['terminalThemeId']) => void;
   onTerminalShellSkinChange?: (skin: BridgeSettings['terminalShellSkin']) => void;
-  onRaisedControlsChange?: (raised: boolean) => void;
   renderSettingsUpdate?: SettingsUpdateUiSlot['render'];
   onBack: () => void;
 }
@@ -155,9 +154,8 @@ const SETTINGS_CATEGORIES: Array<{ id: SettingsCategoryId; label: string }> = [
 interface SettingsFormCtx {
   draft: BridgeSettings;
   setDraft: React.Dispatch<React.SetStateAction<BridgeSettings>>;
-  livePreviewPatchRef: React.MutableRefObject<Partial<Pick<BridgeSettings, 'terminalThemeId' | 'terminalShellSkin' | 'raisedControls'>> | null>;
+  livePreviewPatchRef: React.MutableRefObject<Partial<Pick<BridgeSettings, 'terminalThemeId' | 'terminalShellSkin'>> | null>;
   onTerminalShellSkinChange?: (skin: BridgeSettings['terminalShellSkin']) => void;
-  onRaisedControlsChange?: (raised: boolean) => void;
   remoteWindowVideoPreference: RemoteWindowVideoPreference;
   setRemoteWindowVideoPreference: React.Dispatch<React.SetStateAction<RemoteWindowVideoPreference>>;
   remoteScrollFraction: number;
@@ -186,17 +184,6 @@ const SETTINGS_FORM_SCHEMA_TABLE: readonly ConfigFormSectionRow<SettingsCategory
   { id: 'terminal-font-size', category: 'terminal', title: '终端字号', descriptionLines: ['选择终端正文显示字号，当前默认字号为最小。'],
     fields: [{ kind: 'select', id: 'terminalFontSize', ariaLabel: '终端字号', testId: 'settings-terminal-font-size', options: TERMINAL_FONT_SIZE_OPTIONS,
       getValue: (c) => c.draft.terminalFontSize ?? TERMINAL_FONT_SIZE_OPTIONS[0].id, onChange: (v, c) => c.setDraft((cur) => ({ ...cur, terminalFontSize: v as BridgeSettings['terminalFontSize'] })) }] },
-  { id: 'control-depth', category: 'terminal', title: '界面风格',
-    descriptionLines: ['首页、设置、终端和串流共用，切换后立即生效。'],
-    fields: [{ kind: 'segment', id: 'raisedControls',
-      options: CONTROL_DEPTH_OPTIONS,
-      getValue: (c) => c.draft.raisedControls ? 'raised' : 'flat',
-      onChange: (value, c) => {
-        const raisedControls = value === 'raised';
-                if ((c.onRaisedControlsChange)) c.livePreviewPatchRef.current = { raisedControls };
-        c.setDraft((cur) => ({ ...cur, raisedControls }));
-        c.onRaisedControlsChange?.(raisedControls);
-      } }] },
   { id: 'terminal-shell-skin', category: 'terminal', title: '终端外壳外观', descriptionLines: ['控制界面明暗，保留终端 ANSI 颜色。'],
     fields: [{ kind: 'skin-cards', id: 'terminalShellSkin', options: SKIN_FORM_OPTS, getValue: (c) => c.draft.terminalShellSkin ?? SKIN_FORM_OPTS[0].id,
       onChange: (v, c) => {
@@ -264,7 +251,7 @@ function SettingsNumberInput({ field, ctx }: {
 
 function renderFormField(field: ConfigFormFieldRow<SettingsFormCtx>, ctx: SettingsFormCtx, muted: string) {
 const heading = 'fieldHeading' in field && field.fieldHeading
-    ? <div style={{ marginTop: '12px', marginBottom: '8px', fontSize: '14px', fontWeight: 700 }}>{field.fieldHeading}</div> : null;
+    ? <div style={{ marginTop: '12px', marginBottom: '8px', fontSize: '14px', fontWeight: 600 }}>{field.fieldHeading}</div> : null;
 if ((field.kind === 'select')) return <div key={field.id} style={field.getDefaultValue ? { marginTop: '12px' } : undefined}>
         {heading}
         <AmbientSelect aria-label={field.ariaLabel} data-testid={field.testId}
@@ -276,7 +263,7 @@ if ((field.kind === 'select')) return <div key={field.id} style={field.getDefaul
 if ((field.kind === 'skin-cards')) {
 const cur = field.getValue(ctx);
 const swatchBySkin: Record<string, { bg: string; accent: string; border: string }> = {
-  auto: { bg: 'linear-gradient(135deg, #f0f2f4 50%, #16191f 50%)', accent: '#64748b', border: 'rgba(148,163,184,0.45)' },
+  auto: { bg: '#8a8f96', accent: '#64748b', border: 'rgba(148,163,184,0.45)' },
   light: { bg: '#f0f2f4', accent: '#111315', border: 'rgba(17,19,21,0.22)' },
   black: { bg: '#16191f', accent: '#f2f5fa', border: 'rgba(255,255,255,0.24)' },
 };
@@ -288,7 +275,7 @@ return (
         <AmbientButton key={o.id} variant="settings-skin-option" selected={cur === o.id} aria-pressed={cur === o.id} onClick={() => field.onChange(o.id, ctx)} style={{ minWidth: 0, padding: '10px 8px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <span aria-hidden="true" style={{ width: '16px', height: '16px', borderRadius: '999px', background: swatch.bg, border: `1px solid ${swatch.border}`, flexShrink: 0 }} />
-            <span style={{ fontSize: '14px', fontWeight: 850, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.label}</span>
+            <span style={{ fontSize: '14px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.label}</span>
           </div>
           <div style={{ marginTop: '5px', fontSize: '11px', lineHeight: 1.35, color: muted }}>{o.description}</div>
         </AmbientButton>
@@ -318,7 +305,7 @@ return (
 );
 }
 if ((field.kind === 'number')) return <div key={field.id}>
-        <label htmlFor={field.inputId} style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 700 }}>{field.label}</label>
+        <label htmlFor={field.inputId} style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 600 }}>{field.label}</label>
         <SettingsNumberInput field={field} ctx={ctx} />
       </div>;
 const checked = field.getChecked(ctx);
@@ -440,7 +427,6 @@ export function SettingsPage({
   configImporting = false,
   onTerminalThemeChange,
   onTerminalShellSkinChange,
-  onRaisedControlsChange,
   renderSettingsUpdate,
   onBack,
 }: SettingsPageProps) {
@@ -572,7 +558,7 @@ try {
   const [audioRouteMode, setAudioRouteMode] = useState<RemoteAudioRouteMode>(() => readRemoteAudioRouteMode());
   useEffect(() => subscribeAutoRemoteAudioEnabled(setAutoRemoteAudio), []);
   useEffect(() => subscribeRemoteAudioRouteMode(setAudioRouteMode), []);
-  const livePreviewPatchRef = useRef<Partial<Pick<BridgeSettings, 'terminalThemeId' | 'terminalShellSkin' | 'raisedControls'>> | null>(null);
+  const livePreviewPatchRef = useRef<Partial<Pick<BridgeSettings, 'terminalThemeId' | 'terminalShellSkin'>> | null>(null);
   const updateDraftEditedRef = useRef(false);
   const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>(() =>
     SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.initialCategory.consume(),
@@ -645,7 +631,6 @@ setDraft((current) => ({
   ...current,
   terminalThemeId: settings.terminalThemeId,
   terminalShellSkin: settings.terminalShellSkin,
-  raisedControls: settings.raisedControls,
 }));
 return;
 }
@@ -676,7 +661,7 @@ return undefined;
   };
 
   const formCtx: SettingsFormCtx = {
-    draft, setDraft, livePreviewPatchRef, onTerminalShellSkinChange, onRaisedControlsChange,
+    draft, setDraft, livePreviewPatchRef, onTerminalShellSkinChange,
     remoteWindowVideoPreference, setRemoteWindowVideoPreference,
     remoteScrollFraction, setRemoteScrollFraction, remoteScrollInverted, setRemoteScrollInverted,
     autoRemoteAudio, setAutoRemoteAudio, audioRouteMode, setAudioRouteMode,
@@ -715,8 +700,7 @@ return undefined;
           top: 0,
           zIndex: 10,
           padding: `max(${mobileTheme.safeArea.top}, 36px) ${settingsViewportPadding} 16px`,
-          backgroundColor: `color-mix(in srgb, ${settingsTheme.background} 94%, transparent)`,
-          backdropFilter: 'blur(14px)',
+          backgroundColor: settingsTheme.background,
           display: 'flex',
           alignItems: 'center',
           gap: '12px',
@@ -732,7 +716,7 @@ return undefined;
           ‹
         </AmbientButton>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: '20px', fontWeight: 800 }}>设置</div>
+          <div style={{ fontSize: '20px', fontWeight: 600 }}>设置</div>
           <span
             data-settings-save-status
             data-state={saveState}
@@ -767,7 +751,7 @@ return undefined;
                 selected={selected}
                 aria-pressed={selected}
                 onClick={() => setActiveCategory(category.id)}
-                style={{ flex: '0 0 auto', minHeight: '44px', padding: '6px 14px', fontSize: '13px', fontWeight: 700, borderRadius: '999px', whiteSpace: 'nowrap' }}
+                style={{ flex: '0 0 auto', minHeight: '44px', padding: '6px 14px', fontSize: '13px', fontWeight: 600, borderRadius: '999px', whiteSpace: 'nowrap' }}
               >
                 {category.label}
               </AmbientButton>
@@ -840,7 +824,7 @@ return undefined;
                 justifyContent: 'space-between',
                 gap: '12px',
                 padding: '12px 14px',
-                borderRadius: '14px',
+                borderRadius: '8px',
                 border: `1px solid ${permissionPendingCount > 0 ? 'rgba(245, 158, 11, 0.4)' : 'rgba(34, 197, 94, 0.3)'}`,
                 background: 'color-mix(in srgb, var(--zterm-settings-surface) 92%, transparent)',
                 color: 'var(--zterm-settings-text)',
@@ -848,7 +832,7 @@ return undefined;
               }}
             >
               <span style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
-                <span style={{ fontSize: '14px', fontWeight: 700 }}>权限检查与后台保活</span>
+                <span style={{ fontSize: '14px', fontWeight: 600 }}>权限检查与后台保活</span>
                 <span style={{ fontSize: '12px', color: settingsTheme.muted }}>
                   维护通知、电池优化、无障碍、画面采集等系统权限
                 </span>
@@ -972,7 +956,7 @@ return undefined;
                       gap: '8px',
                     }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px', fontWeight: 700, color: 'var(--zterm-settings-text)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px', fontWeight: 600, color: 'var(--zterm-settings-text)' }}>
                       <span>三方拓扑与多路状态</span>
                       {diagReport.topology.clientNode.publicIpv4 ? (
                         <span style={{ fontSize: '11px', color: settingsTheme.muted }}>
@@ -1008,7 +992,7 @@ return undefined;
 const segLinks = diagReport.topology!.links.filter((l) => l.segment === seg);
 return (segLinks.length === 0) ? (null) : ((
                         <div key={seg} style={{ display: 'flex', flexDirection: 'column', gap: '4px', borderTop: '1px solid var(--zterm-settings-border)', paddingTop: '6px' }}>
-                          <div style={{ fontSize: '11px', fontWeight: 700, color: settingsTheme.muted }}>{title}</div>
+                          <div style={{ fontSize: '11px', fontWeight: 600, color: settingsTheme.muted }}>{title}</div>
                           {segLinks.map((lnk) => (
                             <div key={lnk.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', fontSize: '12px' }}>
                               <span style={{ color: lnk.reachable ? 'var(--zterm-settings-success)' : 'var(--zterm-settings-danger)', flexShrink: 0 }}>
@@ -1044,17 +1028,17 @@ return (segLinks.length === 0) ? (null) : ((
                         fontSize: '11px',
                       }}
                     >
-                      <div style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {layer.title.replace(/^\d+\.\s*/, '')}
                       </div>
-                      <div style={{ marginTop: '3px', fontWeight: 800, color: layer.status === 'pass' ? 'var(--zterm-settings-success)' : layer.status === 'fail' ? 'var(--zterm-settings-danger)' : 'var(--zterm-settings-warning)' }}>
+                      <div style={{ marginTop: '3px', fontWeight: 600, color: layer.status === 'pass' ? 'var(--zterm-settings-success)' : layer.status === 'fail' ? 'var(--zterm-settings-danger)' : 'var(--zterm-settings-warning)' }}>
                         {layer.passedCount}/{layer.totalCount}
                       </div>
                     </div>
                   ))}
                 </div>
                 <details data-testid="android-4layer-diag-details">
-                  <summary style={{ cursor: 'pointer', fontSize: '12px', fontWeight: 700, color: settingsTheme.muted, padding: '6px 0' }}>
+                  <summary style={{ cursor: 'pointer', fontSize: '12px', fontWeight: 600, color: settingsTheme.muted, padding: '6px 0' }}>
                     展开详细诊断结果
                   </summary>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '6px' }}>
@@ -1068,7 +1052,7 @@ return (segLinks.length === 0) ? (null) : ((
                       border: '1px solid var(--zterm-settings-border)',
                     }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', fontWeight: 700, marginBottom: '6px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
                       <span>{layer.title}</span>
                       <span style={{ color: layer.status === 'pass' ? 'var(--zterm-settings-success)' : layer.status === 'fail' ? 'var(--zterm-settings-danger)' : 'var(--zterm-settings-warning)' }}>
                         {layer.passedCount}/{layer.totalCount}

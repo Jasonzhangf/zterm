@@ -84,6 +84,7 @@ test('local entry keeps keyboard and focus ownership in ArkWeb/Web', () => {
   assert.match(source, /win\.on\('keyboardHeightChange', this\.onKeyboardHeightChange\)/);
   assert.match(source, /zterm-harmony-keyboard-inset/);
   assert.match(source, /registerJavaScriptProxy\(this.connectionTask, 'ZTermConnectionTask', \['setRequired'\], \[\], LOCAL_APP_PERMISSION\)/);
+  assert.match(source, /registerJavaScriptProxy\(this\.network, 'ZTermHarmonyNetwork', \['getLocalAddressesJson'\], \[\], LOCAL_APP_PERMISSION\)/);
   assert.match(source, /registerJavaScriptProxy\(this\.mediaBridge, 'ZTermHarmonyMedia', \['setAudioMuted'\], \[\], LOCAL_APP_PERMISSION\)/);
   assert.match(source, /this\.mediaBridge\.setAudioMuted\(true\)/);
   assert.match(source, /\.enableWebAVSession\(false\)/);
@@ -94,6 +95,7 @@ test('local entry keeps keyboard and focus ownership in ArkWeb/Web', () => {
   assert.match(source, /inputMethod\.getController\(\)\.hideTextInput\(\)/);
   assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyKeyboard'\)/);
   assert.match(source, /deleteJavaScriptRegister\('ZTermConnectionTask'\)/);
+  assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyNetwork'\)/);
   assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyMedia'\)/);
   assert.match(source, /name: 'ZTermHarmonySystemBars'/);
   assert.match(source, /methodList: \['applyTheme', 'setImmersive', 'setRemoteAndroidGestureCapture'\]/);

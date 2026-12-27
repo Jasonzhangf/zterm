@@ -101,7 +101,7 @@ return (
         style={{
           flex: 1,
           width: '100%',
-          borderRadius: '12px',
+          borderRadius: '8px',
           border: '1px solid rgba(255,255,255,0.14)',
           background: '#ffffff',
         }}
@@ -111,7 +111,7 @@ return (
         style={{
           maxWidth: '860px',
           margin: '0 auto',
-          borderRadius: '14px',
+          borderRadius: '8px',
           border: '1px solid rgba(255,255,255,0.12)',
           background: 'rgba(20, 26, 36, 0.92)',
           padding: '16px',
@@ -161,7 +161,7 @@ return <div
           }}
         >
           <div>
-            <div style={{ fontSize: '15px', fontWeight: 700 }}>
+            <div style={{ fontSize: '15px', fontWeight: 600 }}>
               基础设施健康监控（RCC · 路由器 · VPS）
             </div>
             <div style={{ fontSize: '12px', color: '#98a2b3' }}>
@@ -175,7 +175,7 @@ return <div
                 padding: '3px 10px',
                 borderRadius: '999px',
                 fontSize: '12px',
-                fontWeight: 700,
+                fontWeight: 600,
                 border: `1px solid ${healthColor(snapshot.overallHealth)}`,
                 color: healthColor(snapshot.overallHealth),
               }}
@@ -188,7 +188,7 @@ return <div
                 padding: '3px 10px',
                 borderRadius: '999px',
                 fontSize: '12px',
-                fontWeight: 700,
+                fontWeight: 600,
                 border: '1px solid rgba(148,163,184,0.4)',
                 color: '#98a2b3',
               }}
@@ -203,7 +203,7 @@ return <div
             data-testid="monitor-unconfigured-empty"
             style={{
               padding: '24px 18px',
-              borderRadius: '14px',
+              borderRadius: '8px',
               background: 'var(--zterm-panel-surface, rgba(255,255,255,0.04))',
               border: '1px dashed var(--zterm-panel-border, rgba(148,163,184,0.32))',
               display: 'flex',
@@ -223,7 +223,7 @@ return <div
                 className="zshell-btn"
                 data-testid="monitor-empty-login-btn"
                 data-active="true"
-                style={{ minHeight: '44px', padding: '0 20px', fontSize: '13px', fontWeight: 700 }}
+                style={{ minHeight: '44px', padding: '0 20px', fontSize: '13px', fontWeight: 600 }}
                 onClick={onOpenLogin}
               >
                 去登录
@@ -261,7 +261,7 @@ return <div
                   key={node.id}
                   style={{
                     padding: '12px',
-                    borderRadius: '12px',
+                    borderRadius: '8px',
                     background: 'rgba(255,255,255,0.04)',
                     border: '1px solid rgba(255,255,255,0.1)',
                     display: 'grid',
@@ -292,7 +292,7 @@ return <div
                   key={router.id}
                   style={{
                     padding: '12px',
-                    borderRadius: '12px',
+                    borderRadius: '8px',
                     background: 'rgba(255,255,255,0.04)',
                     border: '1px solid rgba(255,255,255,0.1)',
                     display: 'grid',
@@ -324,7 +324,7 @@ return <div
                   key={vps.id}
                   style={{
                     padding: '12px',
-                    borderRadius: '12px',
+                    borderRadius: '8px',
                     background: 'rgba(255,255,255,0.04)',
                     border: '1px solid rgba(255,255,255,0.1)',
                     display: 'grid',

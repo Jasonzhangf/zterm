@@ -180,13 +180,12 @@ const dialog = (
           tabIndex={-1}
           style={{
             width: 'min(100%, 360px)',
-            borderRadius: '18px',
+            borderRadius: '10px',
             padding: '20px',
             boxSizing: 'border-box',
             background: 'var(--zterm-panel-bg, #101622)',
             color: 'var(--zterm-panel-text, #f5f7fb)',
             border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.14))',
-            boxShadow: 'var(--zterm-settings-shadow)',
             animation: closing
               ? 'ztermDialogPanelExit 150ms ease-in forwards'
               : 'ztermDialogPop 220ms cubic-bezier(0.22, 1, 0.36, 1)',
@@ -205,7 +204,7 @@ const dialog = (
               style={{
                 width: '36px',
                 height: '36px',
-                borderRadius: '12px',
+                borderRadius: '8px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -213,7 +212,7 @@ const dialog = (
                 border: `1px solid ${toneBorder[tone]}`,
                 color: accent,
                 fontSize: '18px',
-                fontWeight: 900,
+                fontWeight: 600,
                 lineHeight: 1,
                 flexShrink: 0,
               }}
@@ -234,7 +233,7 @@ const dialog = (
           <div
             style={{
               fontSize: '16px',
-              fontWeight: 800,
+              fontWeight: 600,
               lineHeight: 1.35,
               color: 'var(--zterm-panel-text, #f5f7fb)',
             }}
@@ -296,11 +295,11 @@ const dialog = (
                 minHeight: '40px',
                 padding: '0 16px',
                 border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.16))',
-                borderRadius: '12px',
+                borderRadius: '8px',
                 background: 'transparent',
                 color: 'var(--zterm-panel-muted, #aab4c8)',
                 fontSize: '14px',
-                fontWeight: 800,
+                fontWeight: 600,
                 opacity: busy ? 0.55 : 1,
               }}
             >
@@ -317,11 +316,11 @@ const dialog = (
               minHeight: '40px',
               padding: '0 18px',
               border: `1px solid ${toneBorder[tone]}`,
-              borderRadius: '12px',
+              borderRadius: '8px',
               background: 'var(--zterm-panel-active, var(--zterm-skeu-material))',
               color: accent,
               fontSize: '14px',
-              fontWeight: 900,
+              fontWeight: 600,
               opacity: busy ? 0.55 : 1,
             }}
           >

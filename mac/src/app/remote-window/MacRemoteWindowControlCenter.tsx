@@ -218,12 +218,11 @@ try {
         background: 'var(--shell-panelSurface)',
         color: 'var(--shell-panelText)',
         border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
-        borderRadius: 12,
+        borderRadius: 10,
         padding: 12,
         display: 'flex',
         flexDirection: 'column',
         gap: 10,
-        boxShadow: '0 16px 40px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
         ...style,
         ...headerDrag.panelStyle,
       }}
@@ -494,7 +493,7 @@ try {
                           writeAtlasPrimarySecondaryScaling(spec.primarySecondaryScaling);
                           onStageFontScaleChange(stageTier, stageTiers, spec.primarySecondaryScaling, saved);
                         }}
-                        style={{ fontSize: 10, padding: '3px 6px', ...toggleStyle(active) }}
+                        style={{ fontSize: 11, padding: '3px 6px', ...toggleStyle(active) }}
                       >
                         {rule.label}
                       </button>
@@ -528,7 +527,7 @@ try {
                 <span style={{ opacity: 0.78 }}>实测上限: {diag.ceilingText}</span>
                 <span style={{ color: diag.attributionColor, fontWeight: 600 }}>{diag.attributionLabel}</span>
               </div>
-              <div style={{ fontSize: 10, opacity: 0.82, lineHeight: 1.35 }}>
+              <div style={{ fontSize: 11, opacity: 0.82, lineHeight: 1.35 }}>
                 {diag.diagnosisText}
               </div>
             </div>
@@ -563,7 +562,7 @@ try {
           <div
             data-testid="mac-4layer-diag-upload-status"
             style={{
-              fontSize: 10,
+              fontSize: 11,
               color: diagUploadResult.ok ? '#86efac' : '#fca5a5',
               lineHeight: 1.35,
             }}
@@ -598,7 +597,7 @@ try {
                   </span>
                 </div>
                 {layer.checks.map((check) => (
-                  <div key={check.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 6, fontSize: 10 }}>
+                  <div key={check.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 6, fontSize: 11 }}>
                     <span style={{ color: check.ok ? '#86efac' : check.status === 'fail' ? '#fca5a5' : '#fbbf24', flexShrink: 0 }}>
                       {check.ok ? '✓' : check.status === 'fail' ? '✗' : '!'} {check.label}
                     </span>

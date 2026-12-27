@@ -1,4 +1,5 @@
 import { buildEmptyScheduleState, isLoopbackEndpointHost, isPrivateLanIpv4EndpointHost } from '@zterm/shared';
+import { enrichHostWithLastKnownDirectIps, rememberLastKnownDirectIp, type DirectIpHostIdentity } from '../lib/network-target';
 import { resolveTerminalRequestWindowLines } from '../lib/mobile-config';
 import type { BridgeSettings } from '../lib/bridge-settings';
 import { buildTraversalPlanCached, resolveTraversalConfigFromHost } from '../lib/traversal/config';
@@ -383,9 +384,11 @@ export function buildTraversalSocketForHostRuntime(options: {
   networkIdentity?: NetworkIdentityRuntime;
 }) {
 const openConfirmedTransport = () => {
-    const resolvedHost = mergeHostWithClientControlDirectory(
-      options.host,
-      defaultClientControlDirectoryRuntime,
+    const resolvedHost = enrichHostWithLastKnownDirectIps(
+      mergeHostWithClientControlDirectory(
+        options.host,
+        defaultClientControlDirectoryRuntime,
+      ),
     );
     const confirmedRelaySettings = defaultClientControlDirectoryRuntime.readRelaySettings();
     const traversal = resolveTraversalConfigFromHost(resolvedHost, confirmedRelaySettings
@@ -439,8 +442,11 @@ export function applyTransportDiagnosticsRuntime(options: {
   socket: BridgeTransportSocket;
   updateSessionSync: (id: string, updates: Partial<Session>) => void;
   runtimeDebug?: (event: string, payload?: Record<string, unknown>) => void;
+  hostTarget?: DirectIpHostIdentity;
 }) {
   const diagnostics = options.socket.getDiagnostics();
+  void (options.hostTarget && diagnostics.resolvedPath && diagnostics.resolvedEndpoint
+    && rememberLastKnownDirectIp(options.hostTarget, diagnostics.resolvedPath, diagnostics.resolvedEndpoint));
   options.updateSessionSync(options.sessionId, {
     resolvedPath: diagnostics.resolvedPath,
     resolvedRelayTransport: diagnostics.resolvedRelayTransport,

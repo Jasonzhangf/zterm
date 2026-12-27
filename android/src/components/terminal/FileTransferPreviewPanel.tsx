@@ -18,7 +18,7 @@ function actionButtonStyle(bg: string, color: string): CSSProperties {
     background: bg,
     color,
     fontSize: "13px",
-    fontWeight: 700,
+    fontWeight: 600,
     cursor: "pointer",
     display: "inline-flex",
     alignItems: "center",
@@ -37,7 +37,7 @@ return (
   <div
     key={index}
     style={{
-      fontWeight: 800,
+      fontWeight: 600,
       fontSize: `${Math.max(13, 22 - level * 2)}px`,
       margin: "10px 0 4px",
       color: SHEET_TEXT,
@@ -145,7 +145,7 @@ return (!preview.fileName) ? (null) : ((
             flex: 1,
             minWidth: 0,
             fontSize: "13px",
-            fontWeight: 800,
+            fontWeight: 600,
             color: SHEET_TEXT,
             overflow: "hidden",
             textOverflow: "ellipsis",
@@ -276,7 +276,7 @@ return (!preview.fileName) ? (null) : ((
                 width: "100%",
                 minHeight: "58vh",
                 resize: "none",
-                borderRadius: "12px",
+                borderRadius: "8px",
                 border: `1px solid ${SHEET_BORDER}`,
                 background: "var(--zterm-panel-surface)",
                 color: SHEET_TEXT,

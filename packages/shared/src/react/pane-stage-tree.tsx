@@ -241,15 +241,15 @@ function projectQuad<TTabId extends string>(
   panes: Map<string, Rect>,
   showAddButton: boolean,
 ): QuadPreviewRailLayout<TTabId> {
+  const rawMainIndex = slots.findIndex((slot) => slot.isActive);
+  const mainIndex = rawMainIndex >= 0 ? rawMainIndex : 0;
   const projected = projectProportionalPreviewRail({
     mode,
-    slots: slots.map((slot) => ({ id: slot.id, isActive: slot.isActive, sourceAspect: slot.sourceAspect })),
+    slots: slots.map((slot, index) => ({ id: slot.id, isActive: index === mainIndex, sourceAspect: slot.sourceAspect })),
     stageWidth: size.width,
     stageHeight: size.height,
     showAddButton,
   });
-  const rawMainIndex = slots.findIndex((slot) => slot.isActive);
-  const mainIndex = rawMainIndex >= 0 ? rawMainIndex : 0;
   const main = slots[mainIndex]!;
   panes.set(main.id, projected.mainRect);
   const railSlots = [...slots];
@@ -352,7 +352,7 @@ export function PaneTreeStage<TTabId extends string>({
     return () => observer.disconnect();
   }, []);
   const visibleSlots = slots.filter((slot) => !slot.detachedToFloating);
-  const quadLayout = rawQuadLayout && visibleSlots.length >= 2 ? rawQuadLayout : undefined;
+  const quadLayout = rawQuadLayout && visibleSlots.length >= 2 && visibleSlots.length <= 16 ? rawQuadLayout : undefined;
   const isHorizontalRail = quadLayout === 'bottom' || quadLayout === 'top';
   const isDesktop = profile.platform === 'desktop';
   const seam = resolveTreeSeamPolicy(isDesktop);
@@ -779,14 +779,14 @@ if ((reorderState?.fromId === slotId)) {
   return {
     transform: `${translate} scale(1.04)`,
     zIndex: 30,
-    boxShadow: '0 0 0 2px var(--zterm-settings-accent, #3b82f6)',
+    outline: '2px solid var(--design-focus, #7fa8cc)',
     opacity: 0.92,
     touchAction,
   };
 }
 if ((reorderState && previewRail && !reorderState.dropMain && !reorderState.dockEdge && reorderState.targetIndex !== reorderState.fromIndex
       && previewRail.railSlots[reorderState.targetIndex]?.id === slotId)) return ({
-        boxShadow: '0 0 0 2px var(--zterm-settings-accent, #3b82f6)',
+        outline: '2px solid var(--design-focus, #7fa8cc)',
         opacity: 0.85,
         touchAction,
       });
@@ -968,7 +968,8 @@ if ((!inPreview)) return;
                   position: 'absolute',
                   inset: 0,
                   borderRadius: profile.stage.paneRadius,
-                  boxShadow: 'inset 0 0 0 2px var(--zterm-settings-accent, #3b82f6)',
+                  border: '2px solid var(--design-focus, #7fa8cc)',
+                  boxSizing: 'border-box',
                   pointerEvents: 'none',
                   zIndex: 2,
                 }}
@@ -983,7 +984,7 @@ if ((!inPreview)) return;
                   bottom: 3,
                   padding: '1px 4px',
                   borderRadius: 4,
-                  fontSize: 10,
+                  fontSize: 11,
                   fontWeight: 600,
                   lineHeight: 1.2,
                   whiteSpace: 'nowrap',
@@ -994,7 +995,7 @@ if ((!inPreview)) return;
                   zIndex: 3,
                   background: 'color-mix(in srgb, var(--shell-panelBg, var(--zterm-panel-bg, #0f172a)) 82%, transparent)',
                   color: 'var(--shell-panelText, var(--zterm-panel-text, #e2e8f0))',
-                  border: '1px solid color-mix(in srgb, var(--zterm-settings-accent, #3b82f6) 65%, transparent)',
+                  border: '1px solid color-mix(in srgb, var(--design-text, #e2e8f0) 45%, transparent)',
                 }}
               >
                 {activeRailSlot.title}
@@ -1094,8 +1095,8 @@ if ((!inPreview)) return;
               width: panes.get(previewRail.activeSlot.slot.id)!.width,
               height: panes.get(previewRail.activeSlot.slot.id)!.height,
               borderRadius: profile.stage.paneRadius,
-              border: '2px dashed var(--zterm-settings-accent, #3b82f6)',
-              background: 'color-mix(in srgb, var(--zterm-settings-accent, #3b82f6) 14%, transparent)',
+              border: '2px dashed color-mix(in srgb, var(--design-text, #e2e8f0) 50%, transparent)',
+              background: 'color-mix(in srgb, var(--design-text, #e2e8f0) 10%, transparent)',
               pointerEvents: 'none',
               zIndex: 25,
               boxSizing: 'border-box',
@@ -1116,8 +1117,8 @@ if ((!inPreview)) return;
                     ? { left: 0, top: 0, bottom: 0, width: '18%' }
                     : { right: 0, top: 0, bottom: 0, width: '18%' }),
               borderRadius: profile.stage.paneRadius,
-              border: '2px solid var(--zterm-settings-accent, #3b82f6)',
-              background: 'color-mix(in srgb, var(--zterm-settings-accent, #3b82f6) 24%, transparent)',
+              border: '2px solid color-mix(in srgb, var(--design-text, #e2e8f0) 50%, transparent)',
+              background: 'color-mix(in srgb, var(--design-text, #e2e8f0) 14%, transparent)',
               pointerEvents: 'none',
               zIndex: 26,
               boxSizing: 'border-box',

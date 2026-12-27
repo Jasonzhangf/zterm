@@ -44,18 +44,17 @@ const SHEET: React.CSSProperties = {
   color: 'var(--zterm-panel-text)',
   border: '1px solid var(--zterm-panel-border)',
   borderBottom: 0,
-  borderRadius: '24px 24px 0 0',
-  boxShadow: '0 -12px 36px var(--zterm-panel-shadow)',
+  borderRadius: '10px 10px 0 0',
 };
 
 const buttonStyle: React.CSSProperties = {
   minHeight: 38,
   border: '1px solid var(--zterm-panel-border)',
-  borderRadius: 12,
+  borderRadius: 8,
   background: 'var(--zterm-panel-surface)',
   color: 'var(--zterm-panel-text)',
   fontSize: 14,
-  fontWeight: 700,
+  fontWeight: 600,
   padding: '0 14px',
 };
 
@@ -237,11 +236,11 @@ return (!open) ? ((
             gestureRuntime.current.cancel(`pointer:${event.pointerId}`);
           }}
         >
-          <span aria-hidden="true" style={{ width: 72, height: 6, borderRadius: 99, background: 'color-mix(in srgb, var(--zterm-panel-accent) 90%, transparent)' }} />
+          <span aria-hidden="true" style={{ width: 72, height: 6, borderRadius: 10, background: 'color-mix(in srgb, var(--zterm-panel-accent) 90%, transparent)' }} />
         </div> : null}
         {!streamExpanded && tab !== 'stream' ? <header style={{ display: 'grid', gridTemplateColumns: '44px 1fr 96px', alignItems: 'center', gap: 8, padding: '8px 16px 14px', borderBottom: '1px solid var(--zterm-panel-border)' }}>
-          <AmbientButton type="button" aria-label="关闭资源抽屉" style={{ ...buttonStyle, width: 44, padding: 0, border: 0, borderRadius: 22, fontSize: 13 }} onClick={onClose}>收起</AmbientButton>
-          <div style={{ textAlign: 'center', fontSize: 22, fontWeight: 800, letterSpacing: '-0.02em' }}>预览</div>
+          <AmbientButton type="button" aria-label="关闭资源抽屉" style={{ ...buttonStyle, width: 44, padding: 0, border: 0, borderRadius: 10, fontSize: 13 }} onClick={onClose}>收起</AmbientButton>
+          <div style={{ textAlign: 'center', fontSize: 22, fontWeight: 600, letterSpacing: '-0.02em' }}>预览</div>
           <AmbientButton type="button" aria-label="下载当前资源" disabled={!onDownload} onClick={onDownload} style={{ ...buttonStyle, border: 0, background: 'var(--zterm-panel-surface)', fontSize: 16, opacity: onDownload ? 1 : 0.5 }}>下载</AmbientButton>
         </header> : null}
         {!streamExpanded ? <nav aria-label="资源类型" {...{ [RESOURCE_DRAWER_GESTURE_ATTRS.page]: RESOURCE_DRAWER_GESTURE_PAGE_IDS.toolbar, [RESOURCE_DRAWER_GESTURE_ATTRS.scope]: RESOURCE_DRAWER_GESTURE_SCOPE_IDS.toolbar }} style={{ display: 'flex', gap: 6, padding: tab === 'stream' ? '4px 12px 4px' : '10px 16px 8px' }} onTouchStart={(event) => event.stopPropagation()} onTouchEnd={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()} onPointerUp={(event) => event.stopPropagation()}>
@@ -299,7 +298,7 @@ return (!open) ? ((
                 onChange={(event) => setDraftUrl(event.target.value)}
                 placeholder="https://example.com"
                 inputMode="url"
-                style={{ flex: 1, minWidth: 0, minHeight: 40, borderRadius: 12, border: '1px solid var(--zterm-panel-border)', background: 'var(--zterm-panel-surface)', color: 'var(--zterm-panel-text)', padding: '0 12px', fontSize: 14 }}
+                style={{ flex: 1, minWidth: 0, minHeight: 40, borderRadius: 8, border: '1px solid var(--zterm-panel-border)', background: 'var(--zterm-panel-surface)', color: 'var(--zterm-panel-text)', padding: '0 12px', fontSize: 14 }}
               />
               <AmbientButton type="submit" style={buttonStyle}>打开</AmbientButton>
             </form>}
@@ -310,7 +309,7 @@ return (!open) ? ((
                 src={submittedUrl}
                 sandbox="allow-forms allow-modals allow-popups allow-presentation allow-same-origin allow-scripts"
                 referrerPolicy="no-referrer"
-                style={{ flex: 1, minHeight: 0, width: '100%', border: '1px solid var(--zterm-panel-border)', borderRadius: 14, background: 'var(--zterm-panel-surface)' }}
+                style={{ flex: 1, minHeight: 0, width: '100%', border: '1px solid var(--zterm-panel-border)', borderRadius: 8, background: 'var(--zterm-panel-surface)' }}
               />
             ) : !remoteWindowNode ? (
               <div style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--zterm-panel-muted)', fontSize: 14 }}>输入网址后在这里渲染网页</div>

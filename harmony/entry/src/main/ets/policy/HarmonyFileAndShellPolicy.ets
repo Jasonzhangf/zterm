@@ -1,62 +1,22 @@
 // @policy-table
+import { matchOrderedRule } from './OrderedTableMatch';
+import {
+  normalizeHarmonyDeviceType,
+  normalizeWindowStatus,
+  positiveRoundedVp,
+} from './HarmonyFileAndShellHelpers';
 
-export const HARMONY_CONTENT_TYPES: Record<string, string> = {
-  'html': 'text/html',
-  'js': 'text/javascript',
-  'css': 'text/css',
-  'png': 'image/png',
-  'svg': 'image/svg+xml',
-  'wasm': 'application/wasm',
-  'woff2': 'font/woff2',
-  'jpg': 'image/jpeg',
-  'jpeg': 'image/jpeg',
-  'webp': 'image/webp',
-  'gif': 'image/gif',
-  'bmp': 'image/bmp',
-  'pdf': 'application/pdf',
-  'txt': 'text/plain',
-  'json': 'application/json',
-};
-
-const INVALID_FILENAME_CHARS_RE: RegExp = new RegExp('[\\x00-\\x1f<>:\\x22|?*]', 'g');
-const IMAGE_FILE_NAME_RE: RegExp = /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i;
-const ALLOWED_LOCAL_ASSET_RE: RegExp = /^(index\.html|web-meta\.json|assets\/[\w.-]+\.[a-z0-9]+)$/;
-const COLLISION_CANDIDATES: readonly number[] = Array.from({ length: 9998 }, (_value: number, idx: number): number => idx + 2);
-
-export interface FileNameParts {
-  stem: string;
-  ext: string;
-}
-
-export function sanitizeBaseName(raw: string): string {
-  const normalized = raw.replace(/\\/g, '/');
-  const slash = normalized.lastIndexOf('/');
-  const base = slash >= 0 ? normalized.slice(slash + 1) : normalized;
-  const cleaned = base.replace(INVALID_FILENAME_CHARS_RE, '_').trim();
-  const invalid = cleaned.length === 0 || cleaned === '.' || cleaned === '..';
-  return invalid ? 'download.bin' : cleaned;
-}
-
-export function splitNameAndExtension(fileName: string): FileNameParts {
-  const dot = fileName.lastIndexOf('.');
-  const hasExt = dot > 0 && dot < fileName.length - 1;
-  return hasExt
-    ? { stem: fileName.slice(0, dot), ext: fileName.slice(dot) }
-    : { stem: fileName, ext: '' };
-}
-
-export function resolveCollisionFreeName(existingNames: readonly string[], fileName: string): string {
-  const safeName = sanitizeBaseName(fileName);
-  const taken = new Set<string>(existingNames.map((name: string): string => name.toLowerCase()));
-  const parts = splitNameAndExtension(safeName);
-  const freeCounter = COLLISION_CANDIDATES.find((counter: number): boolean => (
-    !taken.has(`${parts.stem} (${counter})${parts.ext}`.toLowerCase())
-  ));
-  const fallbackName = freeCounter !== undefined
-    ? `${parts.stem} (${freeCounter})${parts.ext}`
-    : `${parts.stem} (${Date.now()})${parts.ext}`;
-  return taken.has(safeName.toLowerCase()) ? fallbackName : safeName;
-}
+export {
+  HARMONY_CONTENT_TYPES,
+  inferDropMime,
+  inferDropName,
+  isImageFileName,
+  normalizeHarmonyDeviceType,
+  resolveCollisionFreeName,
+  sanitizeBaseName,
+  splitNameAndExtension,
+  type FileNameParts,
+} from './HarmonyFileAndShellHelpers';
 
 export type SaveFileInputAction = 'REJECT_MISSING_NAME' | 'SAVE';
 
@@ -79,11 +39,10 @@ export function decideSaveFileInputAction(
   facts: SaveFileInputFacts,
   rules: readonly SaveFileInputRule[] = FILE_SAVE_INPUT_RULES,
 ): SaveFileInputAction {
-  const validName = facts.isString && facts.trimmedLength > 0;
-  const matched = rules.find((rule: SaveFileInputRule): boolean => (
-    rule.validName === undefined || rule.validName === validName
-  ));
-  return matched ? matched.action : 'REJECT_MISSING_NAME';
+  const matched = matchOrderedRule(rules, {
+    validName: facts.isString && facts.trimmedLength > 0,
+  });
+  return matched?.action ?? 'REJECT_MISSING_NAME';
 }
 
 export type OpenOrShareAction =
@@ -117,13 +76,12 @@ export function decideOpenOrShareAction(
   facts: OpenOrShareFacts,
   rules: readonly OpenOrShareRule[] = FILE_OPEN_OR_SHARE_RULES,
 ): OpenOrShareAction {
-  const validPath = facts.isPathString && facts.trimmedPathLength > 0;
-  const matched = rules.find((rule: OpenOrShareRule): boolean => (
-    (rule.validPath === undefined || rule.validPath === validPath) &&
-    (rule.fileSizeValid === undefined || rule.fileSizeValid === facts.fileSizeValid) &&
-    (rule.mode === undefined || rule.mode === facts.mode)
-  ));
-  return matched ? matched.action : 'REJECT_INVALID_FILE';
+  const matched = matchOrderedRule(rules, {
+    validPath: facts.isPathString && facts.trimmedPathLength > 0,
+    fileSizeValid: facts.fileSizeValid,
+    mode: facts.mode,
+  });
+  return matched?.action ?? 'REJECT_INVALID_FILE';
 }
 
 export type UtdLookupPlan = 'MIME_THEN_EXT_THEN_GENERIC' | 'EXT_THEN_GENERIC' | 'GENERIC_ONLY';
@@ -150,12 +108,11 @@ export function decideUtdLookupPlan(
   rules: readonly UtdLookupRule[] = FILE_UTD_LOOKUP_RULES,
 ): UtdLookupPlan {
   const safeMime = facts.mimeType.trim();
-  const hasSpecificMime = safeMime.length > 0 && safeMime !== 'application/octet-stream';
-  const matched = rules.find((rule: UtdLookupRule): boolean => (
-    (rule.hasSpecificMime === undefined || rule.hasSpecificMime === hasSpecificMime) &&
-    (rule.hasExtension === undefined || rule.hasExtension === facts.hasExtension)
-  ));
-  return matched ? matched.plan : 'GENERIC_ONLY';
+  const matched = matchOrderedRule(rules, {
+    hasSpecificMime: safeMime.length > 0 && safeMime !== 'application/octet-stream',
+    hasExtension: facts.hasExtension,
+  });
+  return matched?.plan ?? 'GENERIC_ONLY';
 }
 
 export type DropRecordKind = 'TEXT' | 'HYPERLINK' | 'IMAGE' | 'FILE' | 'IGNORE';
@@ -192,21 +149,38 @@ export interface DropRecordTypeRefs {
   fileUriType: string;
 }
 
+export interface DropRecordMatchRule {
+  readonly plainText?: boolean;
+  readonly hyperlink?: boolean;
+  readonly imageOrContains?: boolean;
+  readonly fileOrUri?: boolean;
+  readonly match: DropRecordMatchKey;
+}
+
+export const DROP_RECORD_MATCH_RULES: readonly DropRecordMatchRule[] = [
+  { plainText: true, match: 'PLAIN_TEXT' },
+  { hyperlink: true, match: 'HYPERLINK' },
+  { imageOrContains: true, match: 'IMAGE_OR_CONTAINS' },
+  { fileOrUri: true, match: 'FILE_OR_URI' },
+  { match: 'DEFAULT' },
+];
+
 export function classifyDropRecordKind(
   primaryType: string,
   facts: DropRecordTypeRefs,
   rules: readonly DropRecordKindRule[] = DROP_RECORD_KIND_RULES,
 ): DropRecordKind {
-  const matchPredicates = new Map<DropRecordMatchKey, boolean>([
-    ['PLAIN_TEXT', primaryType === facts.plainTextType],
-    ['HYPERLINK', primaryType === facts.hyperlinkType],
-    ['IMAGE_OR_CONTAINS', primaryType === facts.imageType || primaryType.indexOf('image') >= 0],
-    ['FILE_OR_URI', primaryType === facts.fileType || primaryType === facts.fileUriType],
-    ['DEFAULT', true],
-  ]);
-  const matched = rules.find((rule: DropRecordKindRule): boolean => matchPredicates.get(rule.match) === true);
-  return matched ? matched.kind : 'IGNORE';
+  const match = matchOrderedRule(DROP_RECORD_MATCH_RULES, {
+    plainText: primaryType === facts.plainTextType,
+    hyperlink: primaryType === facts.hyperlinkType,
+    imageOrContains: primaryType === facts.imageType || primaryType.indexOf('image') >= 0,
+    fileOrUri: primaryType === facts.fileType || primaryType === facts.fileUriType,
+    default: true,
+  })?.match ?? 'DEFAULT';
+  return matchOrderedRule(rules, { match })?.kind ?? 'IGNORE';
 }
+
+const ALLOWED_LOCAL_ASSET_RE: RegExp = /^(index\.html|web-meta\.json|assets\/[\w.-]+\.[a-z0-9]+)$/;
 
 export type LocalResourceRoute = 'PASS_THROUGH' | 'SERVE_DROP' | 'NOT_FOUND' | 'SERVE_APP_ASSET';
 
@@ -235,17 +209,15 @@ export function routeLocalResourceRequest(
   facts: LocalResourceRouteFacts,
   rules: readonly LocalResourceRouteRule[] = LOCAL_RESOURCE_ROUTE_RULES,
 ): LocalResourceRoute {
-  const isDropRoute = facts.path.startsWith('__harmony_drop/') && facts.hasDropBridge;
-  const assetAllowed =
-    facts.hasMime &&
-    facts.path.indexOf('..') < 0 &&
-    ALLOWED_LOCAL_ASSET_RE.test(facts.path);
-  const matched = rules.find((rule: LocalResourceRouteRule): boolean => (
-    (rule.startsWithAppOrigin === undefined || rule.startsWithAppOrigin === facts.startsWithAppOrigin) &&
-    (rule.isDropRoute === undefined || rule.isDropRoute === isDropRoute) &&
-    (rule.assetAllowed === undefined || rule.assetAllowed === assetAllowed)
-  ));
-  return matched ? matched.route : 'NOT_FOUND';
+  const matched = matchOrderedRule(rules, {
+    startsWithAppOrigin: facts.startsWithAppOrigin,
+    isDropRoute: facts.path.startsWith('__harmony_drop/') && facts.hasDropBridge,
+    assetAllowed:
+      facts.hasMime &&
+      facts.path.indexOf('..') < 0 &&
+      ALLOWED_LOCAL_ASSET_RE.test(facts.path),
+  });
+  return matched?.route ?? 'NOT_FOUND';
 }
 
 export type BackPressAction = 'DISPATCH_REMOTE_BACK' | 'CANCEL_PASTE' | 'SYSTEM_BACK' | 'WEB_BACKWARD';
@@ -275,14 +247,12 @@ export function decideBackPressAction(
   facts: BackPressFacts,
   rules: readonly BackPressRule[] = BACK_PRESS_RULES,
 ): BackPressAction {
-  const remoteCaptureReady = facts.remoteAndroidGestureCaptureActive && facts.controllerAttached;
-  const webCanGoBack = facts.controllerAttached && facts.canGoBack;
-  const matched = rules.find((rule: BackPressRule): boolean => (
-    (rule.remoteCaptureReady === undefined || rule.remoteCaptureReady === remoteCaptureReady) &&
-    (rule.pasteVisible === undefined || rule.pasteVisible === facts.pasteVisible) &&
-    (rule.webCanGoBack === undefined || rule.webCanGoBack === webCanGoBack)
-  ));
-  return matched ? matched.action : 'SYSTEM_BACK';
+  const matched = matchOrderedRule(rules, {
+    remoteCaptureReady: facts.remoteAndroidGestureCaptureActive && facts.controllerAttached,
+    pasteVisible: facts.pasteVisible,
+    webCanGoBack: facts.controllerAttached && facts.canGoBack,
+  });
+  return matched?.action ?? 'SYSTEM_BACK';
 }
 
 export type OrientationKey = 'LANDSCAPE' | 'PORTRAIT' | 'FOLLOW_DESKTOP';
@@ -302,10 +272,8 @@ export function resolveOrientationKey(
   mode: string,
   rules: readonly OrientationModeRule[] = ORIENTATION_MODE_RULES,
 ): OrientationKey {
-  const matched = rules.find((rule: OrientationModeRule): boolean => (
-    rule.mode === undefined || rule.mode === mode
-  ));
-  return matched ? matched.key : 'FOLLOW_DESKTOP';
+  const matched = matchOrderedRule(rules, { mode });
+  return matched?.key ?? 'FOLLOW_DESKTOP';
 }
 
 export interface BackgroundConnectionTaskFacts {
@@ -328,32 +296,11 @@ export function decideBackgroundConnectionTaskActive(
   facts: BackgroundConnectionTaskFacts,
   rules: readonly BackgroundConnectionTaskRule[] = BACKGROUND_CONNECTION_TASK_TABLE,
 ): boolean {
-  const matched = rules.find((rule: BackgroundConnectionTaskRule): boolean => (
-    (rule.required === undefined || rule.required === facts.required) &&
-    (rule.inForeground === undefined || rule.inForeground === facts.inForeground)
-  ));
-  return matched ? matched.active : false;
-}
-
-export function inferDropName(uri: string, fallback: string): string {
-  const clean = uri.split(/[?#]/)[0];
-  const slash = clean.lastIndexOf('/');
-  const segment = slash >= 0 && slash + 1 < clean.length ? clean.slice(slash + 1) : '';
-  try {
-    return segment.length > 0 ? decodeURIComponent(segment) : fallback;
-  } catch {
-    return segment.length > 0 ? segment : fallback;
-  }
-}
-
-export function inferDropMime(name: string, fallbackMime: string): string {
-  const dot = name.lastIndexOf('.');
-  const ext = dot >= 0 && dot + 1 < name.length ? name.slice(dot + 1).toLowerCase() : '';
-  return HARMONY_CONTENT_TYPES[ext] ?? fallbackMime;
-}
-
-export function isImageFileName(name: string): boolean {
-  return IMAGE_FILE_NAME_RE.test(name);
+  const matched = matchOrderedRule(rules, {
+    required: facts.required,
+    inForeground: facts.inForeground,
+  });
+  return matched?.active ?? false;
 }
 
 export type HarmonyDeviceFormFactor = 'phone' | 'foldable-wide' | 'tablet' | 'desktop';
@@ -378,16 +325,6 @@ export interface HarmonyDeviceFormFactorRule {
   formFactor: HarmonyDeviceFormFactor;
 }
 
-const KNOWN_HARMONY_DEVICE_TYPES: Record<string, string> = {
-  'phone': 'phone',
-  'tablet': 'tablet',
-  '2in1': '2in1',
-  'car': 'car',
-  'tv': 'tv',
-  'wearable': 'wearable',
-  'default': 'default',
-};
-
 export const HARMONY_DEVICE_FORM_FACTOR_RULES: readonly HarmonyDeviceFormFactorRule[] = [
   { match: 'DESKTOP_DEVICE', formFactor: 'desktop' },
   { match: 'WIDE_DESKTOP_VP', formFactor: 'desktop' },
@@ -397,28 +334,40 @@ export const HARMONY_DEVICE_FORM_FACTOR_RULES: readonly HarmonyDeviceFormFactorR
   { match: 'DEFAULT', formFactor: 'phone' },
 ];
 
-export function normalizeHarmonyDeviceType(raw: string): string {
-  const key = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
-  return KNOWN_HARMONY_DEVICE_TYPES[key] ?? 'default';
+export interface HarmonyDeviceFormFactorMatchRule {
+  readonly desktopDevice?: boolean;
+  readonly wideDesktopVp?: boolean;
+  readonly tabletDevice?: boolean;
+  readonly tabletVp?: boolean;
+  readonly foldableWideVp?: boolean;
+  readonly match: HarmonyDeviceFormFactorRule['match'];
 }
+
+export const HARMONY_DEVICE_FORM_FACTOR_MATCH_RULES: readonly HarmonyDeviceFormFactorMatchRule[] = [
+  { desktopDevice: true, match: 'DESKTOP_DEVICE' },
+  { wideDesktopVp: true, match: 'WIDE_DESKTOP_VP' },
+  { tabletDevice: true, match: 'TABLET_DEVICE' },
+  { tabletVp: true, match: 'TABLET_VP' },
+  { foldableWideVp: true, match: 'FOLDABLE_WIDE_VP' },
+  { match: 'DEFAULT' },
+];
 
 export function decideHarmonyDeviceFormFactor(
   facts: HarmonyDeviceFormFactorFacts,
   rules: readonly HarmonyDeviceFormFactorRule[] = HARMONY_DEVICE_FORM_FACTOR_RULES,
 ): HarmonyDeviceFormFactor {
   const deviceType = normalizeHarmonyDeviceType(facts.deviceType);
-  const widthVp = Number.isFinite(facts.widthVp) && facts.widthVp > 0 ? Math.round(facts.widthVp) : 0;
-  const heightVp = Number.isFinite(facts.heightVp) && facts.heightVp > 0 ? Math.round(facts.heightVp) : 0;
-  const predicates = new Map<string, boolean>([
-    ['DESKTOP_DEVICE', deviceType === '2in1' || deviceType === 'tv'],
-    ['WIDE_DESKTOP_VP', widthVp >= 1024],
-    ['TABLET_DEVICE', deviceType === 'tablet'],
-    ['TABLET_VP', widthVp >= 768],
-    ['FOLDABLE_WIDE_VP', widthVp >= 560 && heightVp >= 420],
-    ['DEFAULT', true],
-  ]);
-  const matched = rules.find((rule: HarmonyDeviceFormFactorRule): boolean => predicates.get(rule.match) === true);
-  return matched ? matched.formFactor : 'phone';
+  const widthVp = positiveRoundedVp(facts.widthVp, 0);
+  const heightVp = positiveRoundedVp(facts.heightVp, 0);
+  const match = matchOrderedRule(HARMONY_DEVICE_FORM_FACTOR_MATCH_RULES, {
+    desktopDevice: deviceType === '2in1' || deviceType === 'tv',
+    wideDesktopVp: widthVp >= 1024,
+    tabletDevice: deviceType === 'tablet',
+    tabletVp: widthVp >= 768,
+    foldableWideVp: widthVp >= 560 && heightVp >= 420,
+    default: true,
+  })?.match ?? 'DEFAULT';
+  return matchOrderedRule(rules, { match })?.formFactor ?? 'phone';
 }
 
 export function buildHarmonyDeviceProfile(
@@ -428,8 +377,8 @@ export function buildHarmonyDeviceProfile(
   windowStatus: string = '',
 ): HarmonyDeviceProfile {
   const normalizedDeviceType = normalizeHarmonyDeviceType(deviceType);
-  const safeWidthVp = Number.isFinite(widthVp) && widthVp > 0 ? Math.round(widthVp) : 0;
-  const safeHeightVp = Number.isFinite(heightVp) && heightVp > 0 ? Math.round(heightVp) : 0;
+  const safeWidthVp = positiveRoundedVp(widthVp, 0);
+  const safeHeightVp = positiveRoundedVp(heightVp, 0);
   return {
     deviceType: normalizedDeviceType,
     formFactor: decideHarmonyDeviceFormFactor({
@@ -440,6 +389,6 @@ export function buildHarmonyDeviceProfile(
     widthVp: safeWidthVp,
     heightVp: safeHeightVp,
     landscape: safeWidthVp > safeHeightVp,
-    windowStatus: typeof windowStatus === 'string' ? windowStatus : '',
+    windowStatus: normalizeWindowStatus(windowStatus),
   };
 }

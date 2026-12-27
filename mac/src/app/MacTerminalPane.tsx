@@ -1052,11 +1052,11 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
           >
             {!isFloatingWindow ? (
               <>
-                <span style={{ opacity: 0.72, fontSize: 10, letterSpacing: '-1px' }}>⋮⋮</span>
+                <span style={{ opacity: 0.72, fontSize: 11, letterSpacing: '-1px' }}>⋮⋮</span>
                 <span
                   style={{
-                    fontSize: 10,
-                    fontWeight: 700,
+                    fontSize: 11,
+                    fontWeight: 600,
                     padding: '0 4px',
                     borderRadius: 4,
                     background: 'color-mix(in srgb, var(--shell-panelMuted) 20%, transparent)',
@@ -1116,7 +1116,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
               />
               <span
                 style={{
-                  fontSize: 9,
+                  fontSize: 11,
                   padding: '0 4px',
                   borderRadius: 4,
                   border: '1px solid color-mix(in srgb, currentColor 28%, transparent)',
@@ -1132,9 +1132,9 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                   : `${microHeader.serverLabel} · ${microHeader.targetLabel}`}
               </span>
               {microHeader.extraTabCount > 0 && splitVisible ? (
-                <span style={{ fontSize: 9, opacity: 0.72, flexShrink: 0 }}>+{microHeader.extraTabCount}</span>
+                <span style={{ fontSize: 11, opacity: 0.72, flexShrink: 0 }}>+{microHeader.extraTabCount}</span>
               ) : null}
-              <span aria-hidden="true" style={{ opacity: 0.72, fontSize: 9, flexShrink: 0 }}>▾</span>
+              <span aria-hidden="true" style={{ opacity: 0.72, fontSize: 11, flexShrink: 0 }}>▾</span>
             </button>
           </div>
           {targetMenuOpen ? (() => {
@@ -1166,7 +1166,6 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                 border: '1px solid var(--shell-border, rgba(148, 163, 184, 0.32))',
                 background: 'var(--shell-panelSurface, #161b26)',
                 color: 'var(--shell-panelText, #e2e8f0)',
-                boxShadow: '0 16px 40px rgba(0, 0, 0, 0.48)',
                 display: 'flex',
                 flexDirection: 'column',
                 overflow: 'hidden',
@@ -1182,13 +1181,13 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                       <button
                         type="button"
                         className="mac-secondary-button"
-                        style={{ minHeight: 22, padding: '0 6px', fontSize: 10 }}
+                        style={{ minHeight: 22, padding: '0 6px', fontSize: 11 }}
                         onClick={() => setSwitcherStep(switcherTierSpec.backTier!)}
                       >
                         {switcherTierSpec.backLabel}
                       </button>
                     ) : <span />}
-                    <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--shell-panelMuted)' }}>
+                    <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
                       {switcherTierSpec.title} ({visibleHosts.length})
                     </span>
                   </div>
@@ -1230,7 +1229,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                           {isCurrent ? <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 999, background: 'currentColor', flexShrink: 0 }} /> : null}
                           <span>{host.name || host.bridgeHost}</span>
                         </span>
-                        <span style={{ fontSize: 10, opacity: 0.72, flexShrink: 0 }}>
+                        <span style={{ fontSize: 11, opacity: 0.72, flexShrink: 0 }}>
                           {canStream ? '屏 ›' : 'TUI ›'}
                         </span>
                       </button>
@@ -1264,7 +1263,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                       {activeTab?.kind === 'local-tmux' ? <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 999, background: 'currentColor', flexShrink: 0 }} /> : null}
                       <span>本机 Shell</span>
                     </span>
-                    <span style={{ fontSize: 10, opacity: 0.72 }}>tmux ›</span>
+                    <span style={{ fontSize: 11, opacity: 0.72 }}>tmux ›</span>
                   </button>
                 </div>
               ) : (
@@ -1279,13 +1278,13 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                         type="button"
                         className="mac-secondary-button"
                         data-testid={`mac-pane-switcher-back-${pane.id}`}
-                        style={{ minHeight: 22, padding: '0 6px', fontSize: 10, flexShrink: 0 }}
+                        style={{ minHeight: 22, padding: '0 6px', fontSize: 11, flexShrink: 0 }}
                         onClick={() => setSwitcherStep(switcherTierSpec.backTier!)}
                       >
                         {switcherTierSpec.backLabel}
                       </button>
                     ) : (
-                      <span style={{ fontSize: 11, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <span style={{ fontSize: 11, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {selectedSwitcherHostId === '__local__'
                           ? '本机终端与浏览器'
                           : (selectedSwitcherHost?.name || switcherTierSpec.title)}
@@ -1297,7 +1296,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                         className="mac-secondary-button"
                         data-testid={`mac-pane-target-refresh-${pane.id}`}
                         onClick={() => panelTargetMenuState.refreshTargets()}
-                        style={{ minHeight: 20, padding: '0 6px', fontSize: 10, flexShrink: 0 }}
+                        style={{ minHeight: 20, padding: '0 6px', fontSize: 11, flexShrink: 0 }}
                       >
                         刷新
                       </button>
@@ -1379,7 +1378,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
 
                       {panelTargetMenuState.appTargets.length > 0 ? (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                          <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
+                          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
                             本机应用 ({panelTargetMenuState.appTargets.length})
                           </div>
                           {panelTargetMenuState.appTargets.map((win) => {
@@ -1413,14 +1412,14 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                                     {winLabel}
                                   </span>
                                   {winSubTitle ? (
-                                    <span style={{ display: 'block', fontSize: 9, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    <span style={{ display: 'block', fontSize: 11, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                       {winSubTitle}
                                     </span>
                                   ) : null}
                                 </span>
                                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
                                   {activeStatus.label ? (
-                                    <span style={{ fontSize: 9, padding: '1px 4px', borderRadius: 4, background: 'rgba(16, 185, 129, 0.18)', color: '#6ee7b7' }}>
+                                    <span style={{ fontSize: 11, padding: '1px 4px', borderRadius: 4, background: 'rgba(16, 185, 129, 0.18)', color: '#6ee7b7' }}>
                                       {activeStatus.label}
                                     </span>
                                   ) : null}
@@ -1466,7 +1465,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                           data-testid={`mac-pane-active-groups-${pane.id}`}
                           style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingBottom: 4, borderBottom: '1px solid rgba(148, 163, 184, 0.16)' }}
                         >
-                          <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
+                          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
                             正在串流的编码组 ({panelTargetMenuState.activeGroups.length})
                           </div>
                           {panelTargetMenuState.activeGroups.map((group) => {
@@ -1484,7 +1483,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                                   background: 'var(--shell-panelBg)',
                                 }}
                               >
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, fontSize: 10 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, fontSize: 11 }}>
                                   <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                     {group.title}
                                   </span>
@@ -1493,7 +1492,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                                   </span>
                                 </div>
                                 {isAppGroup && group.members.length > 0 ? (
-                                  <div style={{ fontSize: 9, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                     {group.members.map((m) => m.title).join(' · ')}
                                   </div>
                                 ) : null}
@@ -1501,7 +1500,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                                   <button
                                     type="button"
                                     className="mac-primary-button"
-                                    style={{ flex: 1, fontSize: 10, minHeight: 22, padding: '2px 6px' }}
+                                    style={{ flex: 1, fontSize: 11, minHeight: 22, padding: '2px 6px' }}
                                     onClick={() =>
                                       dispatchDualSwitcherSelection('inplace', 'active-group', selectedSwitcherHost, { group })
                                     }
@@ -1512,7 +1511,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                                     <button
                                       type="button"
                                       className="mac-secondary-button"
-                                      style={{ fontSize: 10, minHeight: 22, padding: '2px 6px' }}
+                                      style={{ fontSize: 11, minHeight: 22, padding: '2px 6px' }}
                                       onClick={() => {
                                         panelTargetMenuState.editGroup(group);
                                         setTargetMenuOpen(false);
@@ -1530,7 +1529,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
 
                       {switcherTierSpec.showDisplays && panelTargetMenuState.displays.length > 0 ? (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                          <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
+                          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
                             物理显示器 ({panelTargetMenuState.displays.length})
                           </div>
                           {panelTargetMenuState.displays.map((disp) => {
@@ -1571,7 +1570,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                       && (panelTargetMenuState.virtualDisplayPresets?.length ?? 0) > 0 ? (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
-                            <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
+                            <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
                               虚拟屏预设
                             </span>
                             {!isFloatingWindow && onLaunchTargetInFloatingWindow ? (
@@ -1581,7 +1580,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                                 className={paneVirtualLaunchFloating ? 'mac-primary-button' : 'mac-secondary-button'}
                                 aria-pressed={paneVirtualLaunchFloating}
                                 onClick={() => setPaneVirtualLaunchFloating((v) => !v)}
-                                style={{ fontSize: 9, minHeight: 18, padding: '1px 5px' }}
+                                style={{ fontSize: 11, minHeight: 18, padding: '1px 5px' }}
                               >
                                 {paneVirtualLaunchFloating ? '✓ 以浮窗启动' : '以浮窗启动'}
                               </button>
@@ -1605,7 +1604,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                                   );
                                   setTargetMenuOpen(false);
                                 }}
-                                style={{ fontSize: 10, minHeight: 24, padding: '2px 6px' }}
+                                style={{ fontSize: 11, minHeight: 24, padding: '2px 6px' }}
                               >
                                 {preset.label}
                               </button>
@@ -1621,7 +1620,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                             type="button"
                             className="mac-secondary-button"
                             onClick={() => dispatchDualSwitcherSelection('inplace', 'server-tui', selectedSwitcherHost)}
-                            style={{ flex: 1, fontSize: 10, minHeight: 24 }}
+                            style={{ flex: 1, fontSize: 11, minHeight: 24 }}
                           >
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                               <MinimalIcon name="terminal" size={12} />
@@ -1632,7 +1631,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                             type="button"
                             className="mac-secondary-button"
                             onClick={() => dispatchDualSwitcherSelection('split-right', 'server-stream', selectedSwitcherHost)}
-                            style={{ flex: 1, fontSize: 10, minHeight: 24 }}
+                            style={{ flex: 1, fontSize: 11, minHeight: 24 }}
                           >
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                               <MinimalIcon name="split" size={12} />
@@ -1657,10 +1656,10 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                   ) : selectedSwitcherHost ? (
                     <>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                        <div style={{ fontSize: 12, fontWeight: 700 }}>
+                        <div style={{ fontSize: 12, fontWeight: 600 }}>
                           {selectedSwitcherHost.name || selectedSwitcherHost.bridgeHost}
                         </div>
-                        <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)' }}>
+                        <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>
                           {selectedSwitcherHost.bridgeHost}:{selectedSwitcherHost.bridgePort}
                         </div>
                       </div>
@@ -1784,7 +1783,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                     data-testid="mac-floating-pin-button"
                     aria-pressed={floatingPinnedOnTop}
                     title={floatingPinnedOnTop ? '当前已钉在最前，点击取消' : '点击钉在最前（跨全屏应用置顶）'}
-                    style={{ minHeight: 22, padding: '0 7px', fontSize: 10 }}
+                    style={{ minHeight: 22, padding: '0 7px', fontSize: 11 }}
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -1800,7 +1799,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                     className="mac-secondary-button"
                     data-testid="mac-floating-orb-button"
                     title="缩小为悬浮小球"
-                    style={{ minHeight: 22, padding: '0 7px', fontSize: 10 }}
+                    style={{ minHeight: 22, padding: '0 7px', fontSize: 11 }}
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -1816,7 +1815,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                     className="mac-secondary-button"
                     data-testid="mac-floating-unfloat-button"
                     title="退出浮窗并恢复常规窗口尺寸"
-                    style={{ minHeight: 22, padding: '0 7px', fontSize: 10 }}
+                    style={{ minHeight: 22, padding: '0 7px', fontSize: 11 }}
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -2149,7 +2148,6 @@ startPointerPaneDrag(e);
             color: '#e0f2fe',
             fontSize: 12,
             fontWeight: 600,
-            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.5)',
           }}
         >
           ✥ 移动 · {paneDragGhost.title}
@@ -2177,7 +2175,7 @@ startPointerPaneDrag(e);
           <span
             style={{
               fontSize: 12,
-              fontWeight: 700,
+              fontWeight: 600,
               color: '#eff6ff',
               background: 'rgba(30, 64, 175, 0.9)',
               padding: '4px 10px',
@@ -2451,7 +2449,7 @@ if ((nextTitle !== activeTab.title)) onAutoTitleTab(pane.id, activeTab.id, nextT
                   padding: '5px 10px',
                   fontSize: 11,
                   background: webLoadState === 'loading'
-                    ? 'color-mix(in srgb, #2563eb 14%, var(--shell-panelSurface))'
+                    ? 'var(--shell-panelActive)'
                     : 'color-mix(in srgb, #f59e0b 16%, var(--shell-panelSurface))',
                   color: 'var(--shell-panelText)',
                   borderBottom: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)',

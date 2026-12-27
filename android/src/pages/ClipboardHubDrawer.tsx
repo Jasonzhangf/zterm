@@ -367,7 +367,6 @@ const panelBody = (
                 borderTopLeftRadius: 18,
                 borderTopRightRadius: 18,
                 borderTop: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.14))',
-                boxShadow: '0 -12px 36px rgba(0, 0, 0, 0.48)',
                 padding: 16,
                 maxHeight: '86vh',
               }),
@@ -378,7 +377,7 @@ const panelBody = (
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-            <div style={{ fontSize: 16, fontWeight: 700, whiteSpace: 'nowrap' }}>{onOpenFiles ? '中转站' : '剪贴板与快捷短语'}</div>
+            <div style={{ fontSize: 16, fontWeight: 600, whiteSpace: 'nowrap' }}>{onOpenFiles ? '中转站' : '剪贴板与快捷短语'}</div>
             {onOpenFiles && (
               <div
                 style={{
@@ -580,7 +579,7 @@ const panelBody = (
                 }}
               >
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontSize: 11, fontWeight: 700, opacity: 0.85 }}>
+                  <div style={{ fontSize: 11, fontWeight: 600, opacity: 0.85 }}>
                     中转站最新 · {sharedItems[0].sourceDevice || '远端'}
                   </div>
                   {sharedItems[0].kind === 'image' && sharedItems[0].imagePngBase64 ? (
@@ -611,7 +610,7 @@ const panelBody = (
                   key={item.entryId}
                   style={{
                     padding: 10,
-                    borderRadius: 12,
+                    borderRadius: 8,
                     border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.12))',
                     background: 'color-mix(in srgb, var(--zterm-panel-text, #f8fafc) 5%, transparent)',
                     display: 'flex',

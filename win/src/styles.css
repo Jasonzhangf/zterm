@@ -19,7 +19,8 @@ button, input, select { font: inherit; letter-spacing: 0; }
 .windows-shell {
   --line: color-mix(in srgb, var(--shell-panelText) 18%, transparent);
   --bar: 48px;
-  --accent: #5e8ed7;
+  --focus: #5e8ed7;
+  --selection-border: color-mix(in srgb, var(--shell-panelText) 30%, transparent);
   --status-ok: #46b978;
   --status-warn: #e0aa4f;
   --status-err: #e06666;
@@ -45,7 +46,7 @@ button, input, select { font: inherit; letter-spacing: 0; }
   color: var(--shell-panelText);
 }
 :root[data-shell-theme="light"] .windows-shell {
-  --accent: #0969da;
+  --focus: #0969da;
   --status-ok: #1a7f37;
   --status-warn: #9a6700;
   --status-err: #cf222e;
@@ -89,7 +90,7 @@ button, input, select { font: inherit; letter-spacing: 0; }
   gap: 6px;
   color: var(--shell-panelMuted);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
 }
 .profile-row {
   display: grid;
@@ -105,11 +106,11 @@ button, input, select { font: inherit; letter-spacing: 0; }
   color: var(--shell-panelText);
 }
 .profile-row.active {
-  border-color: var(--accent);
+  border-color: var(--selection-border);
   background-color: var(--shell-panelActive);
   color: var(--shell-panelActiveText);
 }
-.profile-row input[type="radio"] { accent-color: var(--accent); }
+.profile-row input[type="radio"] { accent-color: var(--focus); }
 .profile-row span:last-child {
   color: var(--shell-panelMuted);
   font-size: 11px;
@@ -249,7 +250,7 @@ button, input, select { font: inherit; letter-spacing: 0; }
 .windows-pane [data-testid^="pane-tabs-"] [data-tab-active="true"] {
   background-color: var(--shell-panelActive) !important;
   color: var(--shell-panelActiveText) !important;
-  border-color: var(--accent) !important;
+  border-color: var(--selection-border) !important;
   padding-right: 34px !important;
 }
 .windows-pane [data-testid^="pane-tabs-"] [data-tab-id] > span:has(+ span) {
@@ -276,8 +277,8 @@ button, input, select { font: inherit; letter-spacing: 0; }
 }
 .windows-pane [data-testid^="pane-tabs-"][data-pane-active="true"] [data-testid^="pane-badge-"] {
   background-color: var(--shell-panelActive) !important;
-  color: var(--accent) !important;
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  color: var(--shell-panelActiveText) !important;
+  border-color: var(--selection-border);
 }
 .windows-pane [data-testid^="pane-tab-close-"] {
   width: 28px !important;
@@ -337,7 +338,6 @@ button, input, select { font: inherit; letter-spacing: 0; }
   border-radius: 8px;
   background: var(--shell-panelSurface);
   color: var(--shell-panelText);
-  box-shadow: 0 14px 36px rgb(0 0 0 / 28%);
 }
 .windows-pane-context-menu button {
   display: block;
@@ -369,7 +369,6 @@ button, input, select { font: inherit; letter-spacing: 0; }
   border-radius: 10px;
   background: var(--shell-panelSurface);
   color: var(--shell-panelText);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
 }
 .windows-pane-toolbar { background: var(--shell-panelSurface); color: var(--shell-panelText); }
 .connection-panel { top: auto; bottom: var(--bar); }
@@ -393,7 +392,7 @@ button, input, select { font: inherit; letter-spacing: 0; }
   padding: 0 9px;
   outline: none;
 }
-.connection-panel input:focus { border-color: var(--accent); }
+.connection-panel input:focus { border-color: var(--focus); outline: 2px solid var(--focus); outline-offset: 1px; }
 .panel-actions {
   display: flex;
   flex-wrap: nowrap;
@@ -458,7 +457,7 @@ button, input, select { font: inherit; letter-spacing: 0; }
   cursor: pointer;
 }
 .session-name:hover {
-  border-color: var(--accent);
+  border-color: var(--selection-border);
   background-color: var(--shell-panelActive);
   color: var(--shell-panelActiveText);
 }
@@ -587,7 +586,7 @@ button, input, select { font: inherit; letter-spacing: 0; }
   background-color: var(--shell-panelActive);
   color: var(--shell-panelActiveText);
 }
-.file-browser-kind { color: var(--shell-panelMuted); font-size: 10px; }
+.file-browser-kind { color: var(--shell-panelMuted); font-size: 11px; }
 .file-browser-name { min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-browser-size, .file-browser-empty { color: var(--shell-panelMuted); font-size: 12px; }
 .file-browser-preview h2 { margin: 0 0 8px; font-size: 13px; color: var(--shell-panelText); }

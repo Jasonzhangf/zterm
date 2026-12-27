@@ -67,7 +67,7 @@ import {
   assertCondition,
   failWith,
   requireValue,
-} from './casdoor-auth-policy';
+} from './casdoor-auth-helpers';
 import {
   decideAdminGuard,
   decideCasdoorUserUpsertAction,
@@ -261,6 +261,7 @@ const quickPhrasesStore = USE_SQLITE ? null : new RelayQuickPhrasesStore(
 interface RelayRequestUser extends TraversalRelayPublicUser {
   role: CasdoorRole;
   email: string;
+  tokenExpSec?: number;
 }
 
 const dataOps = {
@@ -518,6 +519,7 @@ async function resolveCasdoorRequestUser(accessToken: string): Promise<RelayRequ
     email: mapping.email,
     role: mapping.role,
     createdAt: mapping.createdAt,
+    tokenExpSec: identity.exp,
   };
 }
 
@@ -899,8 +901,12 @@ return undefined;
     id: 'auth-logout', methods: ['POST'], exactPaths: ['/api/auth/logout'], auth: 'bearer-strict',
     handle: ({ request, response, user }) => {
       const accessToken = extractBearerAccessToken(request)!;
+      const nowSec = Math.floor(Date.now() / 1000);
+      const casdoorExpSec = typeof user.tokenExpSec === 'number' && Number.isFinite(user.tokenExpSec)
+        ? user.tokenExpSec
+        : nowSec;
       void (IS_CASDOOR_MODE && casdoorVerifier
-        ? casdoorVerifier.markTokenRevoked(accessToken, Math.floor(Date.now() / 1000) + 86400)
+        ? casdoorVerifier.markTokenRevoked(accessToken, casdoorExpSec)
         : store!.revokeToken(accessToken));
       serveJson(response, { ok: true, user: { id: user.id } });
     },

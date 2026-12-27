@@ -901,3 +901,86 @@ it('escalates stale targets via requestTargets and falls back to forced control 
   });
   await waitFor(() => expect(onPrepareStreamHost).toHaveBeenCalledWith(host, { forceReconnect: true }));
 });
+
+it('allows control recovery when navigator.onLine is false if host has direct LAN/Tailscale IP', async () => {
+  const originalOnLine = navigator.onLine;
+  const directHost = { id: 'host-lan', daemonHostId: 'studio', bridgeHost: '192.168.1.50', bridgePort: 3333 };
+  const dnsOnlyHost = { id: 'host-dns', daemonHostId: 'cloud', bridgeHost: 'relay.example.com', bridgePort: 3333 };
+  const target = {
+    streamTargetId: 'app-1',
+    videoTarget: { kind: 'app-window', pid: 1, windowId: '101' },
+    inputTarget: { kind: 'app-window' },
+    streamMode: 'interactive',
+  };
+  const onPrepareDirect = vi.fn(() => 'ctl-lan-rebuilt');
+  const onPrepareDns = vi.fn(() => 'ctl-dns-rebuilt');
+  let triggerDirect: ((attempt: number) => boolean | void) | undefined;
+  let triggerDns: ((attempt: number) => boolean | void) | undefined;
+
+  try {
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    const directView = render(
+      <WorkspaceStreamPane
+        {...({
+          slot: 'book/offline-lan',
+          content: { kind: 'stream', connectionRef: 'host-lan', targetRef: 'app-1' },
+          workspaceHosts: [directHost],
+          workspaceControls: [{ ...directHost, id: 'ctl-1', state: 'connected' }],
+          workspaceCandidate: false,
+          onPrepareStreamHost: onPrepareDirect,
+          overlay: {
+            requestTargets: vi.fn()
+              .mockResolvedValueOnce({ targets: [target] })
+              .mockRejectedValueOnce(new Error('probe failed')),
+          },
+          onRequestRemoteWindowStreamStart: vi.fn(),
+          select: vi.fn(),
+          renderRemoteWindow: (props: Parameters<NonNullable<ComponentProps<typeof WorkspaceStreamPane>['renderRemoteWindow']>>[0]) => {
+            triggerDirect = props.onWorkspaceEscalateRecovery;
+            return <div data-testid="offline-lan-pane" />;
+          },
+        } as unknown as ComponentProps<typeof WorkspaceStreamPane>)}
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId('offline-lan-pane')).toBeTruthy());
+    await act(async () => {
+      triggerDirect?.(2);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(onPrepareDirect).toHaveBeenCalledWith(directHost, { forceReconnect: true }));
+    directView.unmount();
+
+    render(
+      <WorkspaceStreamPane
+        {...({
+          slot: 'book/offline-dns',
+          content: { kind: 'stream', connectionRef: 'host-dns', targetRef: 'app-1' },
+          workspaceHosts: [dnsOnlyHost],
+          workspaceControls: [{ ...dnsOnlyHost, id: 'ctl-2', state: 'connected' }],
+          workspaceCandidate: false,
+          onPrepareStreamHost: onPrepareDns,
+          overlay: {
+            requestTargets: vi.fn()
+              .mockResolvedValueOnce({ targets: [target] })
+              .mockRejectedValueOnce(new Error('probe failed')),
+          },
+          onRequestRemoteWindowStreamStart: vi.fn(),
+          select: vi.fn(),
+          renderRemoteWindow: (props: Parameters<NonNullable<ComponentProps<typeof WorkspaceStreamPane>['renderRemoteWindow']>>[0]) => {
+            triggerDns = props.onWorkspaceEscalateRecovery;
+            return <div data-testid="offline-dns-pane" />;
+          },
+        } as unknown as ComponentProps<typeof WorkspaceStreamPane>)}
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId('offline-dns-pane')).toBeTruthy());
+    await act(async () => {
+      triggerDns?.(2);
+      await Promise.resolve();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(onPrepareDns).not.toHaveBeenCalled();
+  } finally {
+    Object.defineProperty(navigator, 'onLine', { value: originalOnLine, configurable: true });
+  }
+});

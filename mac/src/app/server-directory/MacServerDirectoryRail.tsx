@@ -124,7 +124,7 @@ return () => {
           border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)',
         }}
       >
-        <span style={{ fontSize: 10, color: 'var(--shell-panelMuted)', whiteSpace: 'nowrap', flexShrink: 0 }}>策略</span>
+        <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)', whiteSpace: 'nowrap', flexShrink: 0 }}>策略</span>
         <div style={{ display: 'flex', gap: 3, flexWrap: 'nowrap' }}>
           {MAC_NETWORK_POLICY_OPTIONS.map((opt) => {
             const active = networkPolicy === opt.id;
@@ -139,13 +139,13 @@ return () => {
                   writeMacNetworkPolicy(opt.id);
                 }}
                 style={{
-                  fontSize: 10,
+                  fontSize: 11,
                   padding: '2px 6px',
                   borderRadius: 5,
                   cursor: 'pointer',
-                  border: active ? '1px solid #2563eb' : '1px solid transparent',
-                  background: active ? '#2563eb' : 'transparent',
-                  color: active ? '#ffffff' : 'var(--shell-panelMuted)',
+                  border: active ? '1px solid var(--shell-panelMuted)' : '1px solid transparent',
+                  background: active ? 'var(--shell-panelActive)' : 'transparent',
+                  color: active ? 'var(--shell-panelActiveText)' : 'var(--shell-panelMuted)',
                   fontWeight: active ? 600 : 500,
                   whiteSpace: 'nowrap',
                 }}
@@ -187,9 +187,8 @@ return (visibleServers.length === 0) ? (<div className="mac-server-empty">暂无
                 ...(server.isOnline ? undefined : { opacity: 0.54 }),
                 ...(isSelected
                   ? {
-                      borderColor: '#3b82f6',
-                      background: 'rgba(59, 130, 246, 0.14)',
-                      boxShadow: 'inset 0 0 0 1px rgba(59, 130, 246, 0.4)',
+                      borderColor: 'var(--shell-panelMuted)',
+                      background: 'var(--shell-panelActive)',
                     }
                   : undefined),
               }}
@@ -216,7 +215,7 @@ return (visibleServers.length === 0) ? (<div className="mac-server-empty">暂无
                                                 if ((trimmed)) onRenameServer?.(server.id, trimmed);
                         setEditingServerId(null);
                       }}
-                      style={{ width: '100%', padding: '2px 6px', borderRadius: 4, background: '#1f2937', color: '#f3f4f6', border: '1px solid #3b82f6' }}
+                      style={{ width: '100%', padding: '2px 6px', borderRadius: 4, background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', border: '1px solid var(--shell-panelMuted)' }}
                     />
                   ) : (
                     <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -271,26 +270,26 @@ return (visibleServers.length === 0) ? (<div className="mac-server-empty">暂无
                 <span>{server.endpointLabel}</span>
                 {server.daemonLabel ? <em>{server.daemonLabel}</em> : null}
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
-                  <span style={{ fontSize: 10, padding: '1px 5px', borderRadius: 4, background: 'rgba(59,130,246,0.18)', color: '#93c5fd' }}>
+                  <span style={{ fontSize: 11, padding: '1px 5px', borderRadius: 4, background: 'var(--shell-panelActive)', color: 'var(--shell-panelActiveText)' }}>
                     {server.isOnline ? '在线' : '离线'}
                   </span>
                   {healthByServerId[server.id] ? (
-                    <span style={{ fontSize: 10, padding: '1px 5px', borderRadius: 4, background: 'rgba(34,197,94,0.16)', color: '#86efac' }}>
+                    <span style={{ fontSize: 11, padding: '1px 5px', borderRadius: 4, background: 'rgba(34,197,94,0.16)', color: '#86efac' }}>
                       {`直连 ${healthByServerId[server.id].rttMs}ms`}
                     </span>
                   ) : null}
-                  <span style={{ fontSize: 10, padding: '1px 5px', borderRadius: 4, background: 'rgba(255,255,255,0.08)', color: '#cbd5e1' }}>
+                  <span style={{ fontSize: 11, padding: '1px 5px', borderRadius: 4, background: 'rgba(255,255,255,0.08)', color: '#cbd5e1' }}>
                     TUI
                   </span>
                   {supportsStream ? (
-                    <span style={{ fontSize: 10, padding: '1px 5px', borderRadius: 4, background: 'rgba(34,197,94,0.18)', color: '#86efac' }}>
+                    <span style={{ fontSize: 11, padding: '1px 5px', borderRadius: 4, background: 'rgba(34,197,94,0.18)', color: '#86efac' }}>
                       串流
                     </span>
                   ) : null}
                   {healthByServerId[server.id] ? (
                     <span
                       data-testid={`mac-server-load-${server.id}`}
-                      style={{ fontSize: 10, padding: '1px 5px', borderRadius: 4, background: 'rgba(255,255,255,0.08)', color: '#cbd5e1' }}
+                      style={{ fontSize: 11, padding: '1px 5px', borderRadius: 4, background: 'rgba(255,255,255,0.08)', color: '#cbd5e1' }}
                     >
                       {`${healthByServerId[server.id].onlineClients}端 · ${healthByServerId[server.id].activeEncoders}路编码${healthByServerId[server.id].totalOutboundMbps > 0 ? ` · ${healthByServerId[server.id].totalOutboundMbps}/${healthByServerId[server.id].maxUplinkMbps}M` : ''}`}
                     </span>
@@ -311,12 +310,12 @@ return (visibleServers.length === 0) ? (<div className="mac-server-empty">暂无
                           onLaunchStream?.(server.id);
                         }}
                         style={{
-                          fontSize: 10,
+                          fontSize: 11,
                           padding: '1px 6px',
                           borderRadius: 4,
-                          border: '1px solid rgba(59,130,246,0.45)',
-                          background: 'rgba(59,130,246,0.15)',
-                          color: '#93c5fd',
+                          border: '1px solid var(--shell-panelMuted)',
+                          background: 'var(--shell-panelActive)',
+                          color: 'var(--shell-panelActiveText)',
                           cursor: 'pointer',
                         }}
                       >
@@ -348,7 +347,7 @@ return (visibleServers.length === 0) ? (<div className="mac-server-empty">暂无
                       overflow: 'hidden',
                       margin: '6px 0',
                       border: '1px solid rgba(255,255,255,0.1)',
-                      background: thumb ? '#000' : 'linear-gradient(135deg, rgba(15,23,42,0.95), rgba(30,41,59,0.85))',
+                      background: thumb ? '#000' : 'rgba(20, 27, 40, 0.92)',
                       cursor: 'pointer',
                       display: 'flex',
                       alignItems: 'center',

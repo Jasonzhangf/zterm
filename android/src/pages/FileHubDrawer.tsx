@@ -1079,7 +1079,6 @@ export function FileHubDrawer({
         inset: 0,
         zIndex: 1200,
         background: 'rgba(6, 10, 18, 0.72)',
-        backdropFilter: 'blur(8px)',
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'flex-end',
@@ -1093,7 +1092,6 @@ export function FileHubDrawer({
           borderTopLeftRadius: 18,
           borderTopRightRadius: 18,
           borderTop: '1px solid var(--zterm-panel-border, rgba(255, 255, 255, 0.12))',
-          boxShadow: '0 -12px 36px rgba(0, 0, 0, 0.36)',
           padding: 16,
           maxHeight: '84vh',
           display: 'flex',
@@ -1103,7 +1101,7 @@ export function FileHubDrawer({
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ fontSize: 16, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <div style={{ fontSize: 16, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               文件中转站
             </div>
             <div style={{ fontSize: 11, opacity: 0.68, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -1167,7 +1165,7 @@ export function FileHubDrawer({
             data-testid="android-file-hub-setup-prompt"
             style={{
               padding: '12px 14px',
-              borderRadius: 12,
+              borderRadius: 8,
               background: 'rgba(245, 158, 11, 0.14)',
               border: '1px solid rgba(245, 158, 11, 0.35)',
               display: 'flex',
@@ -1220,7 +1218,7 @@ export function FileHubDrawer({
           data-testid="android-file-hub-send-btn"
           onClick={() => void handlePickFiles()}
           disabled={uploading || !activeHost}
-          style={{ width: '100%', minHeight: 46, borderRadius: 12, fontSize: 15, fontWeight: 700 }}
+          style={{ width: '100%', minHeight: 46, borderRadius: 8, fontSize: 15, fontWeight: 600 }}
         >
           {uploading ? '发送中...' : '发文件到中转站'}
         </AmbientButton>
@@ -1387,7 +1385,7 @@ export function FileHubDrawer({
                     justifyContent: 'space-between',
                     gap: 10,
                     padding: '10px 12px',
-                    borderRadius: 12,
+                    borderRadius: 8,
                     background: selected ? 'rgba(239,68,68,0.12)' : 'var(--zterm-panel-surface, rgba(255,255,255,0.05))',
                     border: selected ? '1px solid rgba(239,68,68,0.5)' : '1px solid var(--zterm-panel-border, rgba(255,255,255,0.1))',
                     cursor: busyId === item.itemId ? 'wait' : 'pointer',

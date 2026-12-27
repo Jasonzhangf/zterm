@@ -705,4 +705,39 @@ describe('PaneStage public consumer', () => {
     expect(onEdgeDrop).not.toHaveBeenCalled();
     expect(onActivate).not.toHaveBeenCalled();
   });
+
+  it('falls back to the first remaining visible slot when the active slot is detached or missing', () => {
+    width = 390;
+    height = 780;
+    const three = ['a', 'b', 'c'].map((id) => ({
+      ...slots[0]!,
+      id,
+      title: `App ${id.toUpperCase()}`,
+      isActive: id === 'a',
+      detachedToFloating: id === 'a',
+      render: () => <span>{id}</span>,
+    }));
+    const view = render(<PaneStage platform="phone" splitVisible quadLayout="bottom" slots={three} />);
+    expect(parseFloat(frame('b').style.width)).toBe(390);
+    expect(parseFloat(frame('b').style.height)).toBeGreaterThan(400);
+    expect(screen.getByTestId('pane-stage-active-rail-slot').dataset.activeRailPaneId).toBe('b');
+
+    view.rerender(
+      <PaneStage
+        platform="phone"
+        splitVisible
+        quadLayout="bottom"
+        slots={['a', 'b', 'c'].map((id) => ({
+          ...slots[0]!,
+          id,
+          title: `App ${id.toUpperCase()}`,
+          isActive: false,
+          render: () => <span>{id}</span>,
+        }))}
+      />,
+    );
+    expect(parseFloat(frame('a').style.width)).toBe(390);
+    expect(parseFloat(frame('a').style.height)).toBeGreaterThan(400);
+    expect(screen.getByTestId('pane-stage-active-rail-slot').dataset.activeRailPaneId).toBe('a');
+  });
 });

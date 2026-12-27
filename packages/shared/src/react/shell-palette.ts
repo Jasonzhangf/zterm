@@ -1,20 +1,23 @@
+import { applyDesignTokens, DESIGN_SKIN_BY_SHELL_SKIN, DESIGN_TOKENS, type DesignSkin, type DesignTokenRole, SHELL_ROLE_TO_DESIGN_ROLE } from './design-tokens';
+
+function shellPaletteFromDesign(skin: DesignSkin) {
+  const tokens = DESIGN_TOKENS[skin];
+  return Object.fromEntries(
+    Object.entries(SHELL_ROLE_TO_DESIGN_ROLE).map(([shellRole, designRole]) => [shellRole, tokens[designRole as DesignTokenRole]]),
+  ) as unknown as {
+    panelBg: string;
+    panelSurface: string;
+    panelText: string;
+    panelMuted: string;
+    panelActive: string;
+    panelActiveText: string;
+  };
+}
+
+// Legacy --shell-* roles derived from the DESIGN.md baseline roles (DESIGN.md §3/§6).
 export const SHELL_PALETTE = {
-  light: {
-    panelBg: '#f6f8fa',
-    panelSurface: '#eef1f4',
-    panelText: '#1f2328',
-    panelMuted: '#57606a',
-    panelActive: '#ffffff',
-    panelActiveText: '#111315',
-  },
-  black: {
-    panelBg: '#12151a',
-    panelSurface: '#191d24',
-    panelText: '#eef2f7',
-    panelMuted: '#9aa3b1',
-    panelActive: '#232832',
-    panelActiveText: '#ffffff',
-  },
+  light: shellPaletteFromDesign('light'),
+  black: shellPaletteFromDesign('dark'),
 } as const;
 
 export type ShellThemeMode = 'system' | 'black' | 'light';
@@ -35,6 +38,7 @@ export function applyShellPalette(
   root.dataset.shellTheme = skin;
   root.style.colorScheme = skin === 'light' ? 'light' : 'dark';
   for (const [role, value] of Object.entries(SHELL_PALETTE[skin])) root.style.setProperty(`--shell-${role}`, value);
+  applyDesignTokens(root, DESIGN_SKIN_BY_SHELL_SKIN[skin]);
 }
 
 export function followSystemShellPalette(

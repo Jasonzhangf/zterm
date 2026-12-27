@@ -188,15 +188,14 @@ export function AndroidEmulatorChromeBar({
             bottom: 'calc(58px + env(safe-area-inset-bottom, 0px))',
             maxHeight: '72vh',
             overflowY: 'auto',
-            borderRadius: 14,
+            borderRadius: 8,
             border: '1px solid rgba(148, 163, 184, 0.3)',
             backgroundColor: 'rgba(15, 23, 42, 0.98)',
-            boxShadow: '0 14px 36px rgba(0, 0, 0, 0.6)',
             zIndex: 10025,
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', borderBottom: '1px solid rgba(148, 163, 184, 0.16)' }}>
-            <span style={{ fontSize: 13, fontWeight: 700, color: '#f1f5f9' }}>{activePopoverTitle ?? '菜单'}</span>
+            <span style={{ fontSize: 13, fontWeight: 600, color: '#f1f5f9' }}>{activePopoverTitle ?? '菜单'}</span>
             {onDismissPopover ? (
               <button
                 type="button"
@@ -225,10 +224,9 @@ export function AndroidEmulatorChromeBar({
             gap: 6,
             minWidth: 190,
             padding: 10,
-            borderRadius: 12,
+            borderRadius: 8,
             border: '1px solid rgba(148, 163, 184, 0.3)',
             backgroundColor: 'rgba(15, 23, 42, 0.97)',
-            boxShadow: '0 10px 28px rgba(0, 0, 0, 0.5)',
           }}
         >
           <div style={{ fontSize: 11, color: '#94a3b8', padding: '0 4px' }}>声音路由</div>
@@ -273,10 +271,9 @@ export function AndroidEmulatorChromeBar({
             flexDirection: 'column',
             gap: 10,
             padding: 12,
-            borderRadius: 14,
+            borderRadius: 8,
             border: '1px solid rgba(148, 163, 184, 0.3)',
             backgroundColor: 'rgba(15, 23, 42, 0.97)',
-            boxShadow: '0 10px 28px rgba(0, 0, 0, 0.5)',
           }}
         >
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>

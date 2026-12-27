@@ -1755,7 +1755,7 @@ return <div
           border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 28%, transparent)',
         }}
       >
-        <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--shell-panelText)' }}>
+        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelText)' }}>
           正在串流的编码组 ({liveGroups.length})
         </div>
         {liveGroups.map((group) => {
@@ -1778,14 +1778,14 @@ return <div
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
-                  <span style={{ fontSize: 10, padding: '1px 5px', borderRadius: 4, background: 'rgba(99, 102, 241, 0.2)', color: '#c7d2fe', flexShrink: 0 }}>
+                  <span style={{ fontSize: 11, padding: '1px 5px', borderRadius: 4, background: 'rgba(99, 102, 241, 0.2)', color: '#c7d2fe', flexShrink: 0 }}>
                     {badge}
                   </span>
                   <span style={{ fontSize: 11, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {group.title}
                   </span>
                 </div>
-                <span style={{ fontSize: 10, color: 'var(--shell-panelMuted)', flexShrink: 0 }}>
+                <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)', flexShrink: 0 }}>
                   {group.subscriberCount} 端 · {group.width}×{group.height}
                 </span>
               </div>
@@ -1796,7 +1796,7 @@ return <div
                       key={`${group.groupId}:${member.targetId}`}
                       type="button"
                       className="mac-secondary-button"
-                      style={{ fontSize: 10, padding: '2px 6px', borderRadius: 5 }}
+                      style={{ fontSize: 11, padding: '2px 6px', borderRadius: 5 }}
                       onClick={() => {
                         dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
                         clientRef.current?.joinActiveGroup(group, member.targetId, getSurfaceSize());
@@ -1812,7 +1812,7 @@ return <div
                   type="button"
                   className="mac-primary-button"
                   data-testid={`mac-join-group-${group.groupId}`}
-                  style={{ fontSize: 10, padding: '3px 8px', flex: 1 }}
+                  style={{ fontSize: 11, padding: '3px 8px', flex: 1 }}
                   onClick={() => {
                                         if ((isDisplayGroup)) {
                     dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
@@ -1829,7 +1829,7 @@ return <div
                     type="button"
                     className="mac-secondary-button"
                     data-testid={`mac-edit-group-${group.groupId}`}
-                    style={{ fontSize: 10, padding: '3px 8px' }}
+                    style={{ fontSize: 11, padding: '3px 8px' }}
                     onClick={() => openGroupEditor(group)}
                   >
                     修改组合
@@ -2899,15 +2899,14 @@ if ((!open)) return null;
                     flexDirection: 'column',
                     gap: 8,
                     padding: 12,
-                    borderRadius: 12,
+                    borderRadius: 10,
                     background: 'var(--shell-panelSurface)',
                     border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
-                    boxShadow: '0 14px 36px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
                     color: 'var(--shell-panelText)',
                   }}
                 >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--shell-panelText)' }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--shell-panelText)' }}>
                 选择显示器或窗口
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -3052,7 +3051,7 @@ if ((!open)) return null;
                               data-testid="mac-virtual-launch-mode-tab"
                               className={virtualAppLaunchSurface === 'tab' ? 'mac-primary-button' : 'mac-secondary-button'}
                               aria-pressed={virtualAppLaunchSurface === 'tab'}
-                              style={{ fontSize: 10, minHeight: 22, padding: '2px 6px' }}
+                              style={{ fontSize: 11, minHeight: 22, padding: '2px 6px' }}
                               onClick={() => setLaunchSurface('tab')}
                             >
                               当前标签页
@@ -3062,7 +3061,7 @@ if ((!open)) return null;
                               data-testid="mac-virtual-launch-mode-floating"
                               className={virtualAppLaunchSurface === 'floating' ? 'mac-primary-button' : 'mac-secondary-button'}
                               aria-pressed={virtualAppLaunchSurface === 'floating'}
-                              style={{ fontSize: 10, minHeight: 22, padding: '2px 6px' }}
+                              style={{ fontSize: 11, minHeight: 22, padding: '2px 6px' }}
                               onClick={() => setLaunchSurface('floating')}
                             >
                               独立浮窗串流
@@ -3247,13 +3246,13 @@ if ((!open)) return null;
                             {label}
                           </span>
                           {activeStatus.label ? (
-                            <span style={{ fontSize: 9, padding: '1px 4px', borderRadius: 4, background: 'rgba(16, 185, 129, 0.18)', color: '#6ee7b7', flexShrink: 0 }}>
+                            <span style={{ fontSize: 11, padding: '1px 4px', borderRadius: 4, background: 'rgba(16, 185, 129, 0.18)', color: '#6ee7b7', flexShrink: 0 }}>
                               {activeStatus.label}
                             </span>
                           ) : null}
                         </div>
                         {subTitle ? (
-                          <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {subTitle}
                           </div>
                         ) : null}
@@ -3270,7 +3269,7 @@ if ((!open)) return null;
                           clientRef.current?.selectStreamTargets([t], getSurfaceSize());
                         }}
                         style={{
-                          fontSize: 10,
+                          fontSize: 11,
                           padding: '2px 6px',
                           borderRadius: 6,
                           flexShrink: 0,
@@ -3294,7 +3293,7 @@ if ((!open)) return null;
   clientRef.current?.toggleAppFullscreenPreference(t, getSurfaceSize());
   })()}
                         style={{
-                          fontSize: 10,
+                          fontSize: 11,
                           padding: '2px 6px',
                           borderRadius: 6,
                           flexShrink: 0,
@@ -3347,7 +3346,7 @@ if ((!open)) return null;
                       className="mac-secondary-button"
                       data-testid="mac-apps-menu-launch-shortcuts-toggle"
                       onClick={() => setMacShowAllLaunchShortcuts((prev) => !prev)}
-                      style={{ fontSize: 10, padding: '1px 6px', borderRadius: 6 }}
+                      style={{ fontSize: 11, padding: '1px 6px', borderRadius: 6 }}
                     >
                       {macShowAllLaunchShortcuts ? '收起' : `更多 (${macRestLaunchShortcuts.length})`}
                     </button>
@@ -3372,7 +3371,7 @@ if ((!open)) return null;
                       >
                         <span>＋ {shortcut.label}</span>
                         {shortcut.shortcutKey ? (
-                          <span style={{ fontSize: 9, opacity: 0.75 }}>{shortcut.shortcutKey}</span>
+                          <span style={{ fontSize: 11, opacity: 0.75 }}>{shortcut.shortcutKey}</span>
                         ) : null}
                       </button>
                       {!shortcut.builtIn ? (
@@ -3540,7 +3539,7 @@ if ((!open)) return null;
                   </div>
                 </div>;
   })()}
-            <div style={{ fontSize: 10, color: '#64748b' }}>
+            <div style={{ fontSize: 11, color: '#64748b' }}>
               先勾选应用，可「预览布局并调 Panel」（鼠标不透传远端），调好后点「使能显示」即可。
             </div>
           </div>
@@ -3645,7 +3644,7 @@ if ((!open)) return null;
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--shell-panelText)' }}>
+                <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--shell-panelText)' }}>
                   选择要在此 Panel 串流的 App
                 </div>
                 <button
@@ -3744,7 +3743,7 @@ if ((!open)) return null;
                             {label}
                           </div>
                           {subTitle ? (
-                            <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {subTitle}
                             </div>
                           ) : null}
@@ -3799,7 +3798,7 @@ if ((!open)) return null;
                       textAlign: 'center',
                     }}
                   >
-                    <div style={{ fontSize: 14, fontWeight: 700, color: '#e0f2fe' }}>
+                    <div style={{ fontSize: 14, fontWeight: 600, color: '#e0f2fe' }}>
                       {activePreviewSlot?.title || 'App 预览'}
                     </div>
                     <div style={{ fontSize: 11, color: '#94a3b8' }}>
@@ -4076,7 +4075,6 @@ if ((!open)) return null;
                       justifyContent: 'center',
                       background: 'color-mix(in srgb, var(--shell-panelBg) 88%, transparent)',
                       color: 'var(--shell-panelText)',
-                      backdropFilter: 'blur(8px)',
                       pointerEvents: 'auto',
                     }}
                   >
@@ -4089,13 +4087,12 @@ if ((!open)) return null;
                         maxHeight: '86%',
                         overflowY: 'auto',
                         padding: 16,
-                        borderRadius: 12,
+                        borderRadius: 10,
                         background: 'var(--shell-panelSurface)',
                         border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
-                        boxShadow: '0 16px 40px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
                       }}
                     >
-                      <div style={{ fontSize: 14, fontWeight: 700 }}>
+                      <div style={{ fontSize: 14, fontWeight: 600 }}>
                         {effectiveSourceKind === 'standalone' ? '选择独立串流内容（显示器 / 窗口）' : '选择要串流的显示器或窗口'}
                       </div>
                       <div style={{ fontSize: 12, color: 'var(--shell-panelMuted)' }}>
@@ -4347,13 +4344,13 @@ if ((!open)) return null;
                                         {winLabel}
                                       </span>
                                       {winSubTitle ? (
-                                        <span style={{ display: 'block', fontSize: 10, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                        <span style={{ display: 'block', fontSize: 11, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                           {winSubTitle}
                                         </span>
                                       ) : null}
                                     </span>
                                     {activeStatus.label ? (
-                                      <span style={{ fontSize: 10, padding: '1px 5px', borderRadius: 4, background: 'rgba(16, 185, 129, 0.18)', color: '#6ee7b7', flexShrink: 0 }}>
+                                      <span style={{ fontSize: 11, padding: '1px 5px', borderRadius: 4, background: 'rgba(16, 185, 129, 0.18)', color: '#6ee7b7', flexShrink: 0 }}>
                                         {activeStatus.label}
                                       </span>
                                     ) : null}
@@ -4363,7 +4360,7 @@ if ((!open)) return null;
                                     className="mac-secondary-button"
                                     data-testid={`mac-picker-standalone-${win.streamTargetId}`}
                                     title="单独起一路独立串流"
-                                    style={{ fontSize: 10, padding: '3px 7px', flexShrink: 0 }}
+                                    style={{ fontSize: 11, padding: '3px 7px', flexShrink: 0 }}
                                     onClick={() => {
                                       const winDims = resolveTargetLogicalDims(win);
                                       launchInFloatingSurface
@@ -4587,7 +4584,6 @@ if ((!open)) return null;
                 gap: 10,
                 background: 'color-mix(in srgb, var(--shell-panelBg) 88%, transparent)',
                 color: 'var(--shell-panelText)',
-                backdropFilter: 'blur(8px)',
                 pointerEvents: 'auto',
               }}
             >
@@ -5001,7 +4997,7 @@ if ((!open)) return null;
                       gap: 8,
                     }}
                   >
-                    <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13, fontWeight: 700, color: 'var(--shell-panelText)' }}>
+                    <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13, fontWeight: 600, color: 'var(--shell-panelText)' }}>
                       <span>{configSpec.heading}</span>
                       <span
                         data-testid="mac-stream-config-scope-badge"
@@ -5057,7 +5053,7 @@ if ((!open)) return null;
                       <>
                         {configSpec.showBandwidthAxes && hostControlDescriptor.groupControls.length > 0 ? (
                           <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 8 }}>
-                            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--shell-panelMuted)' }}>主机组合配置</div>
+                            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>主机组合配置</div>
                             {hostControlDescriptor.groupControls.map((field) => {
                               const current = readLiveFieldValue(field);
                               return (
@@ -5088,7 +5084,7 @@ if ((!open)) return null;
                         {configSpec.showEncoderControls && hostControlDescriptor.streamControls.length > 0 ? (
                           <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 8 }}>
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: 'var(--shell-panelMuted)' }}>
-                              <span style={{ fontWeight: 700 }}>主机编码与画质参数</span>
+                              <span style={{ fontWeight: 600 }}>主机编码与画质参数</span>
                               <span data-testid="mac-stream-config-encoder-notice">{configSpec.encoderScopeNotice}</span>
                             </div>
                             {hostControlDescriptor.streamControls.map((field) => {
@@ -5365,7 +5361,7 @@ if ((!open)) return null;
                       style={{ ...moverFixedStyle, display: 'flex', flexDirection: 'column', gap: 6, padding: 10 }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, width: '100%' }}>
-                        <span style={{ fontSize: 13, fontWeight: 700 }}>{moverMode.panelTitle}</span>
+                        <span style={{ fontSize: 13, fontWeight: 600 }}>{moverMode.panelTitle}</span>
                         <button type="button" className="mac-secondary-button" style={{ fontSize: 12, padding: '3px 10px', minHeight: 28 }} onClick={() => clientRef.current?.requestTargets()}>刷新</button>
                       </div>
                       {movableApps.length === 0 ? (

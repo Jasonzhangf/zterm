@@ -30,7 +30,7 @@ export function HubTargetCapsuleBar({
         flexDirection: 'column',
         gap: 8,
         padding: '10px 12px',
-        borderRadius: 12,
+        borderRadius: 8,
         background: 'rgba(37, 99, 235, 0.14)',
         border: '1px solid rgba(96, 165, 250, 0.38)',
       }}
@@ -81,8 +81,8 @@ export function HubTargetCapsuleBar({
                 padding: '0 12px',
                 borderRadius: 999,
                 fontSize: 12,
-                fontWeight: isLast ? 700 : 600,
-                border: isLast ? '1px solid #60a5fa' : undefined,
+                fontWeight: 600,
+                border: isLast ? '1px solid var(--zterm-panel-active-text)' : undefined,
                 whiteSpace: 'nowrap',
               }}
             >

@@ -174,11 +174,10 @@ return undefined;
         zIndex: 15,
         height: '34px',
         minWidth: 0,
-        borderRadius: '12px',
+        borderRadius: '8px',
         border: '1px solid transparent',
         background: 'transparent',
         color: 'var(--zterm-panel-text)',
-        boxShadow: 'none',
         display: 'flex',
         alignItems: 'center',
         gap: '7px',
@@ -200,7 +199,7 @@ return undefined;
           flex: '0 1 auto',
           color: statusTone,
           fontSize: '11px',
-          fontWeight: 900,
+          fontWeight: 600,
           overflow: 'hidden',
           textOverflow: 'ellipsis',
         }}
@@ -212,7 +211,6 @@ return undefined;
             height: '6px',
             borderRadius: '999px',
             background: statusTone,
-            boxShadow: 'none',
             flex: '0 0 auto',
           }}
         />
@@ -269,7 +267,7 @@ return undefined;
           textOverflow: 'ellipsis',
           color: 'var(--zterm-panel-text)',
           fontSize: '11px',
-          fontWeight: 800,
+          fontWeight: 600,
           textAlign: 'left',
           whiteSpace: 'nowrap',
           cursor: onRenameRemoteSession ? 'pointer' : 'default',
@@ -288,7 +286,7 @@ return undefined;
           borderRadius: '5px',
           border: '1px solid var(--zterm-panel-border)',
           color: 'var(--zterm-panel-muted)',
-          fontSize: '8px',
+          fontSize: '11px',
           fontWeight: 850,
           lineHeight: 1,
           textAlign: 'center',
@@ -304,7 +302,7 @@ return undefined;
           gridTemplateRows: 'repeat(2, minmax(0, 1fr))',
           alignItems: 'center',
           color: 'var(--zterm-panel-muted)',
-          fontSize: '9px',
+          fontSize: '11px',
           fontWeight: 750,
           lineHeight: 1.05,
         }}
@@ -325,10 +323,9 @@ return undefined;
             display: 'grid',
             gap: '6px',
             padding: '8px',
-            borderRadius: '12px',
+            borderRadius: '8px',
             border: '1px solid var(--zterm-panel-border)',
             background: 'var(--zterm-panel-bg)',
-            boxShadow: '0 18px 42px var(--zterm-panel-shadow)',
           }}
           onClick={(event) => event.stopPropagation()}
         >

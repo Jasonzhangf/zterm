@@ -156,6 +156,28 @@ public final class AndroidRouteDecisionEngineTest {
             AndroidRouteDecisionEngine.NetworkTransitionAction.RETIRE_IMMEDIATELY,
             AndroidRouteDecisionEngine.decideNetworkTransitionAction(
                 "default-network-lost", AndroidConnectionServiceSnapshot.State.HEALTHY, true, true));
+        assertEquals(
+            AndroidRouteDecisionEngine.NetworkTransitionAction.SOFT_PROBE_KEEP_ALIVE,
+            AndroidRouteDecisionEngine.decideNetworkTransitionAction(
+                "default-network-lost", AndroidConnectionServiceSnapshot.State.MUX_READY, true, true, "lan"));
+        for (String directIpPath : new String[]{"ipv4", "ipv6"}) {
+            assertEquals(
+                AndroidRouteDecisionEngine.NetworkTransitionAction.SOFT_PROBE_KEEP_ALIVE,
+                AndroidRouteDecisionEngine.decideNetworkTransitionAction(
+                    "default-network-lost", AndroidConnectionServiceSnapshot.State.HEALTHY, true, true, directIpPath));
+        }
+        assertEquals(
+            AndroidRouteDecisionEngine.NetworkTransitionAction.RETIRE_IMMEDIATELY,
+            AndroidRouteDecisionEngine.decideNetworkTransitionAction(
+                "default-network-lost", AndroidConnectionServiceSnapshot.State.HEALTHY, true, true, "tailscale"));
+        assertEquals(
+            AndroidRouteDecisionEngine.NetworkTransitionAction.RETIRE_IMMEDIATELY,
+            AndroidRouteDecisionEngine.decideNetworkTransitionAction(
+                "default-network-lost", AndroidConnectionServiceSnapshot.State.HEALTHY, true, true, "rtc-relay"));
+        assertEquals(
+            AndroidRouteDecisionEngine.NetworkTransitionAction.RETIRE_IMMEDIATELY,
+            AndroidRouteDecisionEngine.decideNetworkTransitionAction(
+                "default-network-lost", AndroidConnectionServiceSnapshot.State.CONNECTING, true, true, "lan"));
     }
 
     @Test

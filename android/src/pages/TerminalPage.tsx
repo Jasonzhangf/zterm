@@ -1007,6 +1007,7 @@ return undefined;
     splitTree: adaptiveSplitTree,
     panePlatform,
     tabs,
+    standaloneNetworkHud,
     stageEntries,
     onPreviewRailAdd,
     onPreviewRailReorder,
@@ -1073,6 +1074,7 @@ return undefined;
   return (
     <div
       style={{
+        position: 'relative',
         height: shellHeight ? `${shellHeight}px` : '100dvh',
         minHeight: '100%',
         overflow: 'hidden',
@@ -1087,6 +1089,11 @@ return undefined;
       {tabs ? (
         <div className="workspace-header" style={isAndroid ? { paddingTop: headerTopInsetPx + 4 } : undefined}>
           {tabs}
+        </div>
+      ) : null}
+      {standaloneNetworkHud ? (
+        <div style={{ position: 'relative', height: 0, width: '100%', zIndex: 142 }}>
+          {standaloneNetworkHud}
         </div>
       ) : null}
       {workspaceAddBarOpen && workspaceLayout && !workspaceCandidate ? (

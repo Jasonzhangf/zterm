@@ -45,38 +45,42 @@ export interface ActiveWindowRegistryEntry {
 
 export type ActiveWindowRegistrySnapshot = Record<string, ActiveWindowRegistryEntry>;
 
+type RemoteStreamTargetTab = Pick<
+  MacWorkbenchTab,
+  | 'kind'
+  | 'persistedHostId'
+  | 'sessionName'
+  | 'draftTarget'
+  | 'remoteStreamSourceKind'
+  | 'remoteStreamMode'
+  | 'remoteStreamTargetId'
+  | 'remoteStreamIsolation'
+  | 'preferredTargetKind'
+>;
+
+function resolveRemoteStreamKey(tab: RemoteStreamTargetTab, hosts: Host[]): string | null {
+  const sourceKind = resolveMacRemoteStreamSourceKind(tab as MacWorkbenchTab);
+  const persistedHostId = tab.persistedHostId?.trim();
+  const target = persistedHostId ? null : resolveTabTarget(tab as MacWorkbenchTab, hosts);
+  const daemonHostId = target?.daemonHostId?.trim();
+  const relayHostId = target?.relayHostId?.trim();
+  return persistedHostId
+    ? 'remote-stream:' + persistedHostId + ':' + sourceKind
+    : !target
+      ? null
+      : daemonHostId
+        ? 'remote-stream:daemon:' + daemonHostId + ':' + sourceKind
+        : relayHostId
+          ? 'remote-stream:relay:' + relayHostId + ':' + sourceKind
+          : 'remote-stream:' + target.bridgeHost + ':' + String(target.bridgePort) + ':' + sourceKind;
+}
+
 export function buildRemoteStreamInstanceTargetKey(
-  tab: Pick<
-    MacWorkbenchTab,
-    | 'kind'
-    | 'persistedHostId'
-    | 'sessionName'
-    | 'draftTarget'
-    | 'remoteStreamSourceKind'
-    | 'remoteStreamMode'
-    | 'remoteStreamTargetId'
-    | 'remoteStreamIsolation'
-    | 'preferredTargetKind'
-  >,
+  tab: RemoteStreamTargetTab,
   hosts: Host[],
 ): string | null {
-  const resolveKey = (): string | null => {
-    const sourceKind = resolveMacRemoteStreamSourceKind(tab);
-    const persistedHostId = tab.persistedHostId?.trim();
-    const target = persistedHostId ? null : resolveTabTarget(tab as MacWorkbenchTab, hosts);
-    const daemonHostId = target?.daemonHostId?.trim();
-    const relayHostId = target?.relayHostId?.trim();
-    return persistedHostId
-      ? 'remote-stream:' + persistedHostId + ':' + sourceKind
-      : !target
-        ? null
-        : daemonHostId
-          ? 'remote-stream:daemon:' + daemonHostId + ':' + sourceKind
-          : relayHostId
-            ? 'remote-stream:relay:' + relayHostId + ':' + sourceKind
-            : 'remote-stream:' + target.bridgeHost + ':' + String(target.bridgePort) + ':' + sourceKind;
-  };
-  return tab.kind !== 'remote-stream' ? null : resolveKey();
+  if (tab.kind !== 'remote-stream') return null;
+  return resolveRemoteStreamKey(tab, hosts);
 }
 
 export function collectActiveWindowTargetKeys(

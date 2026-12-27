@@ -50,11 +50,9 @@ export function TerminalPageCopyMenu({
          alignItems: "center",
          gap: "8px",
          padding: "8px",
-         borderRadius: "16px",
+         borderRadius: "10px",
          border: "1px solid var(--zterm-panel-border)",
          background: "var(--zterm-panel-bg)",
-         boxShadow: "0 14px 32px var(--zterm-panel-shadow)",
-         backdropFilter: "blur(10px)",
        }}
        onPointerDown={(event) => {
          event.preventDefault();

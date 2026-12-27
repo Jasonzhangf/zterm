@@ -122,16 +122,16 @@ const SIDEBAR_DIVIDER_STYLE = {
 };
 
 const SIDEBAR_SECTION_LABEL_STYLE = {
-  fontSize: 10,
+  fontSize: 11,
   color: 'var(--shell-panelMuted)',
-  fontWeight: 700,
+  fontWeight: 600,
   letterSpacing: 0.5,
 };
 
 const SIDEBAR_BTN_STYLE = {
   width: 58,
   padding: '6px 2px',
-  fontSize: 10,
+  fontSize: 11,
   display: 'flex' as const,
   flexDirection: 'column' as const,
   alignItems: 'center' as const,
@@ -210,7 +210,6 @@ function RailPopovers({
             padding: 10,
             zIndex: 1380,
             gap: 8,
-            boxShadow: '0 14px 36px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
           }}
         >
           <div style={{ fontSize: 12, color: 'var(--shell-panelMuted)', fontWeight: 600 }}>画质模式</div>
@@ -300,7 +299,6 @@ function RailPopovers({
             padding: 8,
             zIndex: 1380,
             gap: 4,
-            boxShadow: '0 14px 36px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
           }}
         >
           <div style={{ fontSize: 12, color: 'var(--shell-panelMuted)', padding: '2px 4px', fontWeight: 600 }}>网络模式切换</div>
@@ -344,11 +342,10 @@ function RailPopovers({
             top: linkTestFrame.top,
             width: linkTestFrame.width,
             maxHeight: linkTestFrame.maxHeight,
-            borderRadius: 12,
+            borderRadius: 10,
             padding: 12,
             zIndex: 1390,
             gap: 8,
-            boxShadow: '0 16px 40px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -406,11 +403,11 @@ function RailPopovers({
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, fontWeight: 600, color: 'var(--shell-panelText)' }}>
                     <span>三方拓扑与多路状态</span>
-                    <span style={{ fontSize: 10, color: 'var(--shell-panelMuted)' }}>
+                    <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>
                       {linkTestReport.topology.clientNode.publicIpv4 ? `出口 ${linkTestReport.topology.clientNode.publicIpv4}` : ''}
                     </span>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, fontSize: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, fontSize: 11 }}>
                     <span style={{ padding: '2px 6px', borderRadius: 6, background: 'var(--shell-panelActive)', color: 'var(--shell-panelActiveText)', fontWeight: 600 }}>
                       {linkTestReport.topology.clientNode.label}
                     </span>
@@ -427,7 +424,7 @@ function RailPopovers({
                       {linkTestReport.topology.daemonNode.label}
                     </span>
                   </div>
-                  <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)', lineHeight: 1.45 }}>
+                  <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', lineHeight: 1.45 }}>
                     {linkTestReport.topology.relationshipSummary}
                   </div>
                   {MAC_RAIL_TOPOLOGY_SEGMENTS.map(({ seg, title }) => {
@@ -435,9 +432,9 @@ const segLinks = linkTestReport.topology!.links.filter((l) => l.segment === seg)
 if ((segLinks.length === 0)) return null;
 return (
                       <div key={seg} style={{ display: 'flex', flexDirection: 'column', gap: 2, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingTop: 4 }}>
-                        <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>{title}</div>
+                        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>{title}</div>
                         {segLinks.map((lnk) => (
-                          <div key={lnk.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, fontSize: 10 }}>
+                          <div key={lnk.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, fontSize: 11 }}>
                             <span style={{ color: lnk.reachable ? '#16a34a' : '#dc2626', flexShrink: 0, fontWeight: 600 }}>
                               {lnk.reachable ? '通' : '不通'} · {lnk.label}
                               {lnk.active ? ' [当前]' : ''}
@@ -472,7 +469,7 @@ return (
                     </span>
                   </div>
                   {layer.checks.map((check) => (
-                    <div key={check.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 10 }}>
+                    <div key={check.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 11 }}>
                       <span style={{ color: resolveRailDiagToneColor(check.ok ? 'pass' : check.status), flexShrink: 0 }}>
                         {check.ok ? '✓' : check.status === 'fail' ? '✗' : '!'} {check.label}
                       </span>

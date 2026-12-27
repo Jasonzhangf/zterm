@@ -291,7 +291,7 @@ return undefined;
           width: 'min(480px, 100%)',
           maxHeight: '84dvh',
           overflowY: 'auto',
-          borderRadius: 16,
+          borderRadius: 10,
           padding: 14,
           background: 'var(--zterm-panel-bg, #151c28)',
           border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.16))',
@@ -312,7 +312,7 @@ return undefined;
         <div
           style={{
             padding: 10,
-            borderRadius: 12,
+            borderRadius: 8,
             border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.14))',
             background: 'color-mix(in srgb, currentColor 4%, transparent)',
             display: 'flex',
@@ -321,7 +321,7 @@ return undefined;
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 12, fontWeight: 700 }}>自定义任意浮钮</span>
+            <span style={{ fontSize: 12, fontWeight: 600 }}>自定义任意浮钮</span>
             <div style={{ display: 'flex', gap: 4 }}>
               {(
                 [
@@ -473,8 +473,8 @@ return undefined;
                         padding: '4px 8px',
                         borderRadius: 8,
                         border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.2))',
-                        background: selected ? 'var(--zterm-settings-accent, #60a5fa)' : 'transparent',
-                        color: selected ? 'var(--zterm-settings-accent-text, #0f172a)' : 'inherit',
+                        background: selected ? 'var(--zterm-panel-active)' : 'transparent',
+                        color: selected ? 'var(--zterm-panel-active-text)' : 'inherit',
                         fontSize: 12,
                         fontWeight: 600,
                         cursor: 'pointer',
@@ -595,8 +595,8 @@ return (rows.length === 0) ? (null) : ((
                         padding: '5px 10px',
                         borderRadius: 10,
                         border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.2))',
-                        background: added ? 'var(--zterm-settings-accent, #60a5fa)' : 'transparent',
-                        color: added ? 'var(--zterm-settings-accent-text, #0f172a)' : 'inherit',
+                        background: added ? 'var(--zterm-panel-active)' : 'transparent',
+                        color: added ? 'var(--zterm-panel-active-text)' : 'inherit',
                         fontSize: 12,
                         cursor: 'pointer',
                       }}
@@ -638,8 +638,8 @@ const pillBtnAccentStyle: CSSProperties = {
   padding: '4px 10px',
   borderRadius: 999,
   border: 'none',
-  background: 'var(--zterm-settings-accent, #60a5fa)',
-  color: 'var(--zterm-settings-accent-text, #0f172a)',
+  background: 'var(--zterm-panel-active)',
+  color: 'var(--zterm-panel-active-text)',
   fontSize: 12,
   fontWeight: 600,
   cursor: 'pointer',

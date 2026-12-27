@@ -1,4 +1,5 @@
 // @policy-table
+import { matchOrderedRule, matchOrderedRuleWithThreshold } from './OrderedTableMatch';
 
 export const DEFAULT_MANIFEST_URL: string = 'https://relay.codewhisper.cc:18443/relay/updates/harmony-web-latest.json';
 export const FOREGROUND_CHECK_COOLDOWN_MS: number = 300_000;
@@ -56,17 +57,13 @@ export function decideBootReconcileAction(
     facts.pendingVerifyVersionCode > 0 &&
     facts.pendingVerifyVersionCode === facts.activeVersionCode;
   const nextFailures = facts.pendingVerifyFailures + 1;
-  const matched = rules.find((rule: OtaBootReconcileRule): boolean => {
-    const threshold = rule.minFailuresOverride ?? facts.maxBootFailures;
-    const failureLimitReached = nextFailures >= threshold;
-    return (
-      (rule.bundledSuperseded === undefined || rule.bundledSuperseded === bundledSuperseded) &&
-      (rule.activeDirMissing === undefined || rule.activeDirMissing === activeDirMissing) &&
-      (rule.pendingVerifyMatches === undefined || rule.pendingVerifyMatches === pendingVerifyMatches) &&
-      (rule.failureLimitReached === undefined || rule.failureLimitReached === failureLimitReached)
-    );
-  });
-  return matched ? matched.action : 'KEEP_ACTIVE';
+  const matched = matchOrderedRuleWithThreshold(rules, {
+    bundledSuperseded,
+    activeDirMissing,
+    pendingVerifyMatches,
+    failureLimitReached: nextFailures >= facts.maxBootFailures,
+  }, 'failureLimitReached', 'minFailuresOverride', nextFailures);
+  return matched?.action ?? 'KEEP_ACTIVE';
 }
 
 export type OtaRollbackTargetKind = 'RESTORE_PREVIOUS' | 'RESTORE_BUNDLED' | 'NONE';
@@ -101,15 +98,15 @@ export function decideRollbackTarget(
   facts: OtaRollbackTargetFacts,
   rules: readonly OtaRollbackTargetRule[] = OTA_ROLLBACK_TARGET_RULES,
 ): OtaRollbackTargetDecision {
-  const hasBundledVersion = facts.bundledVersionCode > 0;
-  const matched = rules.find((rule: OtaRollbackTargetRule): boolean => (
-    (rule.hasActiveDir === undefined || rule.hasActiveDir === facts.hasActiveDir) &&
-    (rule.hasValidPreviousDir === undefined || rule.hasValidPreviousDir === facts.hasValidPreviousDir) &&
-    (rule.hasBundledVersion === undefined || rule.hasBundledVersion === hasBundledVersion)
-  ));
-  return matched
-    ? { canRollback: matched.canRollback, target: matched.target }
-    : { canRollback: false, target: 'NONE' };
+  const matched = matchOrderedRule(rules, {
+    hasActiveDir: facts.hasActiveDir,
+    hasValidPreviousDir: facts.hasValidPreviousDir,
+    hasBundledVersion: facts.bundledVersionCode > 0,
+  });
+  return {
+    canRollback: matched?.canRollback ?? false,
+    target: matched?.target ?? 'NONE',
+  };
 }
 
 export type OtaAutoCheckAction = 'SKIP' | 'SCHEDULE_LAUNCH_DELAY' | 'CHECK_IMMEDIATE';
@@ -143,13 +140,13 @@ export function decideAutoCheckAction(
   rules: readonly OtaAutoCheckRule[] = OTA_AUTO_CHECK_RULES,
 ): OtaAutoCheckAction {
   const cooldownSatisfied = facts.elapsedSinceForegroundCheckMs >= facts.cooldownMs;
-  const matched = rules.find((rule: OtaAutoCheckRule): boolean => (
-    (rule.disposed === undefined || rule.disposed === facts.disposed) &&
-    (rule.autoCheck === undefined || rule.autoCheck === facts.autoCheck) &&
-    (rule.reason === undefined || rule.reason === facts.reason) &&
-    (rule.cooldownSatisfied === undefined || rule.cooldownSatisfied === cooldownSatisfied)
-  ));
-  return matched ? matched.action : 'SKIP';
+  const matched = matchOrderedRule(rules, {
+    disposed: facts.disposed,
+    autoCheck: facts.autoCheck,
+    reason: facts.reason,
+    cooldownSatisfied,
+  });
+  return matched?.action ?? 'SKIP';
 }
 
 export type OtaManifestCheckOutcome =
@@ -191,14 +188,14 @@ export function decideManifestCheckOutcome(
 ): OtaManifestCheckOutcome {
   const httpOk = facts.statusCode >= 200 && facts.statusCode < 300;
   const isNewer = facts.manifestVersionCode > facts.currentVersionCode;
-  const matched = rules.find((rule: OtaManifestCheckRule): boolean => (
-    (rule.httpOk === undefined || rule.httpOk === httpOk) &&
-    (rule.manifestValid === undefined || rule.manifestValid === facts.manifestValid) &&
-    (rule.isNewer === undefined || rule.isNewer === isNewer) &&
-    (rule.autoDownload === undefined || rule.autoDownload === facts.autoDownload) &&
-    (rule.alreadyReady === undefined || rule.alreadyReady === facts.alreadyReady)
-  ));
-  return matched ? matched.outcome : 'UP_TO_DATE';
+  const matched = matchOrderedRule(rules, {
+    httpOk,
+    manifestValid: facts.manifestValid,
+    isNewer,
+    autoDownload: facts.autoDownload,
+    alreadyReady: facts.alreadyReady,
+  });
+  return matched?.outcome ?? 'UP_TO_DATE';
 }
 
 export type OtaStageGateAction = 'HTTP_ERROR' | 'SHA_MISMATCH' | 'MISSING_INDEX_HTML' | 'ACTIVATE';
@@ -228,12 +225,12 @@ export function decideStageGateAction(
   rules: readonly OtaStageGateRule[] = OTA_STAGE_GATE_RULES,
 ): OtaStageGateAction {
   const httpOk = facts.statusCode >= 200 && facts.statusCode < 300;
-  const matched = rules.find((rule: OtaStageGateRule): boolean => (
-    (rule.httpOk === undefined || rule.httpOk === httpOk) &&
-    (rule.shaMatches === undefined || rule.shaMatches === facts.shaMatches) &&
-    (rule.stageHasIndexHtml === undefined || rule.stageHasIndexHtml === facts.stageHasIndexHtml)
-  ));
-  return matched ? matched.action : 'HTTP_ERROR';
+  const matched = matchOrderedRule(rules, {
+    httpOk,
+    shaMatches: facts.shaMatches,
+    stageHasIndexHtml: facts.stageHasIndexHtml,
+  });
+  return matched?.action ?? 'HTTP_ERROR';
 }
 
 export interface OtaAssetServeFacts {
@@ -272,13 +269,14 @@ export function decideAssetServePolicy(
     !facts.hasTraversal &&
     facts.matchesAllowedPattern;
   const noStorePath = facts.path === 'index.html' || facts.path === 'web-meta.json';
-  const matched = rules.find((rule: OtaAssetServeRule): boolean => (
-    (rule.eligible === undefined || rule.eligible === eligible) &&
-    (rule.noStorePath === undefined || rule.noStorePath === noStorePath)
-  ));
-  return matched
-    ? { allow: matched.allow, noStore: matched.noStore }
-    : { allow: false, noStore: false };
+  const matched = matchOrderedRule(rules, {
+    eligible,
+    noStorePath,
+  });
+  return {
+    allow: matched?.allow ?? false,
+    noStore: matched?.noStore ?? false,
+  };
 }
 
 export interface OtaEffectiveSourceFacts {
@@ -315,19 +313,16 @@ export function resolveEffectiveOtaSource(
   facts: OtaEffectiveSourceFacts,
   rules: readonly OtaEffectiveSourceRule[] = OTA_EFFECTIVE_SOURCE_RULES,
 ): OtaEffectiveSourceDecision {
-  const activeNewer = facts.activeVersionCode > facts.bundledVersionCode;
-  const matched = rules.find((rule: OtaEffectiveSourceRule): boolean => (
-    (rule.activeNewer === undefined || rule.activeNewer === activeNewer) &&
-    (rule.hasActiveDir === undefined || rule.hasActiveDir === facts.hasActiveDir) &&
-    (rule.hasActiveName === undefined || rule.hasActiveName === facts.hasActiveName)
-  ));
-  return matched
-    ? {
-      source: matched.source,
-      useActiveCode: matched.useActiveCode,
-      useActiveName: matched.useActiveName,
-    }
-    : { source: 'bundled', useActiveCode: false, useActiveName: false };
+  const matched = matchOrderedRule(rules, {
+    activeNewer: facts.activeVersionCode > facts.bundledVersionCode,
+    hasActiveDir: facts.hasActiveDir,
+    hasActiveName: facts.hasActiveName,
+  });
+  return {
+    source: matched?.source ?? 'bundled',
+    useActiveCode: matched?.useActiveCode ?? false,
+    useActiveName: matched?.useActiveName ?? false,
+  };
 }
 
 export type OtaDownloadUrlMode = 'AS_IS' | 'JOIN_TRIM_LEADING_SLASH' | 'JOIN_DIRECT';
@@ -355,14 +350,12 @@ export function resolveDownloadUrlMode(
   facts: OtaDownloadUrlFacts,
   rules: readonly OtaDownloadUrlRule[] = OTA_DOWNLOAD_URL_RULES,
 ): OtaDownloadUrlMode {
-  const isAbsoluteHttp = facts.zipUrl.startsWith('https://') || facts.zipUrl.startsWith('http://');
-  const startsWithSlash = facts.zipUrl.startsWith('/');
-  const matched = rules.find((rule: OtaDownloadUrlRule): boolean => (
-    (rule.isAbsoluteHttp === undefined || rule.isAbsoluteHttp === isAbsoluteHttp) &&
-    (rule.hasBaseSlash === undefined || rule.hasBaseSlash === facts.hasBaseSlash) &&
-    (rule.startsWithSlash === undefined || rule.startsWithSlash === startsWithSlash)
-  ));
-  return matched ? matched.mode : 'AS_IS';
+  const matched = matchOrderedRule(rules, {
+    isAbsoluteHttp: facts.zipUrl.startsWith('https://') || facts.zipUrl.startsWith('http://'),
+    hasBaseSlash: facts.hasBaseSlash,
+    startsWithSlash: facts.zipUrl.startsWith('/'),
+  });
+  return matched?.mode ?? 'AS_IS';
 }
 
 export interface OtaManifestValidationFacts {
@@ -392,15 +385,11 @@ export function isManifestPayloadValid(
   facts: OtaManifestValidationFacts,
   rules: readonly OtaManifestValidationRule[] = OTA_MANIFEST_VALIDATION_RULES,
 ): boolean {
-  const hasVersionName = facts.versionName.length > 0;
-  const validVersionCode = Number.isFinite(facts.versionCode) && facts.versionCode > 0;
-  const hasZipUrl = facts.zipUrl.length > 0;
-  const validSha256Length = facts.sha256.length === 64;
-  const matched = rules.find((rule: OtaManifestValidationRule): boolean => (
-    (rule.hasVersionName === undefined || rule.hasVersionName === hasVersionName) &&
-    (rule.validVersionCode === undefined || rule.validVersionCode === validVersionCode) &&
-    (rule.hasZipUrl === undefined || rule.hasZipUrl === hasZipUrl) &&
-    (rule.validSha256Length === undefined || rule.validSha256Length === validSha256Length)
-  ));
-  return matched ? matched.valid : false;
+  const matched = matchOrderedRule(rules, {
+    hasVersionName: facts.versionName.length > 0,
+    validVersionCode: Number.isFinite(facts.versionCode) && facts.versionCode > 0,
+    hasZipUrl: facts.zipUrl.length > 0,
+    validSha256Length: facts.sha256.length === 64,
+  });
+  return matched?.valid ?? false;
 }
