@@ -79,21 +79,21 @@ public class AndroidMediaHostEngineProtocolTest {
 
     @Test
     public void resolveEffectiveBitrateBudget_capsRelayAndDirectAppropriately() {
-        assertEquals(3_200_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(10_000_000, true));
-        assertEquals(2_500_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(0, true));
+        assertEquals(3_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(10_000_000, true));
+        assertEquals(1_800_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(0, true));
         assertEquals(500_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(100_000, true));
         assertEquals(8_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(12_000_000, false));
-        assertEquals(5_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(-1, false));
+        assertEquals(4_000_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(-1, false));
         assertEquals(1_200_000, AndroidMediaHostEngine.resolveEffectiveBitrateBudget(1_200_000, true));
     }
 
     @Test
     public void resolveInitialPrivilegedBitrateBudget_preventsLowInitialStarvation() {
-        assertEquals(3_000_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(1_532_667, false));
+        assertEquals(2_000_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(1_532_667, false));
         assertEquals(5_000_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(5_000_000, false));
         assertEquals(8_000_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(12_000_000, false));
-        assertEquals(1_800_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(1_200_000, true));
-        assertEquals(3_200_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(6_000_000, true));
+        assertEquals(1_200_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(800_000, true));
+        assertEquals(3_000_000, AndroidMediaHostEngine.resolveInitialPrivilegedBitrateBudget(6_000_000, true));
     }
 
     @Test
@@ -109,30 +109,59 @@ public class AndroidMediaHostEngineProtocolTest {
     }
 
     @Test
-    public void resolvePrivilegedCaptureSize_selectsDirect864pAndRelay720pAligned() {
+    public void resolvePrivilegedCaptureSize_selectsDirect720pAndRelay544pAligned() {
         int[] directPortrait = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(1216, 2640);
-        assertEquals(864, directPortrait[0]);
-        assertEquals(1872, directPortrait[1]);
+        assertEquals(720, directPortrait[0]);
+        assertEquals(1552, directPortrait[1]);
         assertEquals(0, directPortrait[0] % 16);
         assertEquals(0, directPortrait[1] % 16);
 
         int[] directLandscape = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(2640, 1216, false);
-        assertEquals(1872, directLandscape[0]);
-        assertEquals(864, directLandscape[1]);
-
-        int[] directWide = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(1216, 1952, false);
-        assertEquals(864, directWide[0]);
-        assertEquals(1376, directWide[1]);
+        assertEquals(1552, directLandscape[0]);
+        assertEquals(720, directLandscape[1]);
 
         int[] relayPortrait = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(1216, 2640, true);
-        assertEquals(720, relayPortrait[0]);
-        assertEquals(1552, relayPortrait[1]);
+        assertEquals(544, relayPortrait[0]);
+        assertEquals(1168, relayPortrait[1]);
         assertEquals(0, relayPortrait[0] % 16);
         assertEquals(0, relayPortrait[1] % 16);
 
         int[] relayLandscape = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(2640, 1216, true);
-        assertEquals(1552, relayLandscape[0]);
-        assertEquals(720, relayLandscape[1]);
+        assertEquals(1168, relayLandscape[0]);
+        assertEquals(544, relayLandscape[1]);
+
+        int[] smoothPortrait = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(1216, 2640, false, "smooth", 0, 0);
+        assertEquals(544, smoothPortrait[0]);
+        assertEquals(1168, smoothPortrait[1]);
+
+        int[] clientDownscaled = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(1216, 2640, false, "quality", 480, 1040);
+        assertEquals(464, clientDownscaled[0]);
+        assertEquals(1040, clientDownscaled[1]);
+        assertEquals(0, clientDownscaled[0] % 16);
+        assertEquals(0, clientDownscaled[1] % 16);
+
+        int[] floored = AndroidMediaHostEngine.resolvePrivilegedCaptureSize(1216, 2640, false, "quality", 200, 300);
+        assertEquals(288, floored[0]);
+        assertEquals(640, floored[1]);
+    }
+
+    @Test
+    public void resolvePrivilegedCaptureFps_respectsClientFpsAndRelayCap() {
+        assertEquals(30, AndroidMediaHostEngine.resolvePrivilegedCaptureFps(0, false, "quality"));
+        assertEquals(24, AndroidMediaHostEngine.resolvePrivilegedCaptureFps(0, false, "smooth"));
+        assertEquals(24, AndroidMediaHostEngine.resolvePrivilegedCaptureFps(0, true, "quality"));
+        assertEquals(30, AndroidMediaHostEngine.resolvePrivilegedCaptureFps(30, false, "quality"));
+        assertEquals(60, AndroidMediaHostEngine.resolvePrivilegedCaptureFps(60, false, "quality"));
+        assertEquals(30, AndroidMediaHostEngine.resolvePrivilegedCaptureFps(60, true, "quality"));
+        assertEquals(15, AndroidMediaHostEngine.resolvePrivilegedCaptureFps(5, false, "quality"));
+    }
+
+    @Test
+    public void shouldPreferPrivilegedVideoPath_prefersWorkerEvenWithMediaProjection() {
+        assertTrue(AndroidMediaHostEngine.shouldPreferPrivilegedVideoPath(true, false));
+        assertTrue(AndroidMediaHostEngine.shouldPreferPrivilegedVideoPath(true, true));
+        assertFalse(AndroidMediaHostEngine.shouldPreferPrivilegedVideoPath(false, true));
+        assertFalse(AndroidMediaHostEngine.shouldPreferPrivilegedVideoPath(false, false));
     }
 
     @Test
@@ -262,6 +291,35 @@ public class AndroidMediaHostEngineProtocolTest {
     }
 
     @Test
+    public void cachedIdrFrame_enforcesFreshnessTtl() {
+        byte[] idr = new byte[]{0, 0, 0, 1, 0x67, 0x42, 0, 0, 0, 1, 0x65, (byte) 0x88};
+        AndroidMediaHostEngine.CachedIdrFrame cached =
+            new AndroidMediaHostEngine.CachedIdrFrame(idr, 720, 1552, 7L, 10_000L);
+        assertTrue(cached.isFresh(10_000L, AndroidMediaHostEngine.CACHED_IDR_MAX_AGE_MS));
+        assertTrue(cached.isFresh(11_500L, AndroidMediaHostEngine.CACHED_IDR_MAX_AGE_MS));
+        assertFalse(cached.isFresh(11_501L, AndroidMediaHostEngine.CACHED_IDR_MAX_AGE_MS));
+        assertFalse(cached.isFresh(9_999L, AndroidMediaHostEngine.CACHED_IDR_MAX_AGE_MS));
+    }
+
+    @Test
+    public void backpressureAndReaderBacklog_dropDeltaFramesUntilKeyframe() {
+        assertTrue(AndroidShellWorkerMain.shouldSetLowLatencyKey(30, 1));
+        assertTrue(AndroidShellWorkerMain.shouldSetLowLatencyKey(34, 3));
+        assertFalse(AndroidShellWorkerMain.shouldSetLowLatencyKey(29, 1));
+        assertFalse(AndroidShellWorkerMain.shouldSetLowLatencyKey(34, 4));
+
+        assertTrue(AndroidShellWorkerMain.shouldDropBackpressuredDeltaFrame(true, false, false));
+        assertFalse(AndroidShellWorkerMain.shouldDropBackpressuredDeltaFrame(false, false, false));
+        assertFalse(AndroidShellWorkerMain.shouldDropBackpressuredDeltaFrame(true, true, false));
+        assertFalse(AndroidShellWorkerMain.shouldDropBackpressuredDeltaFrame(true, false, true));
+
+        assertTrue(AndroidMediaHostEngine.shouldSkipQueuedDeltaFrame(true, 0, false));
+        assertTrue(AndroidMediaHostEngine.shouldSkipQueuedDeltaFrame(false, AndroidMediaHostEngine.READER_BACKLOG_DROP_BYTES, false));
+        assertFalse(AndroidMediaHostEngine.shouldSkipQueuedDeltaFrame(false, AndroidMediaHostEngine.READER_BACKLOG_DROP_BYTES - 1, false));
+        assertFalse(AndroidMediaHostEngine.shouldSkipQueuedDeltaFrame(true, AndroidMediaHostEngine.READER_BACKLOG_DROP_BYTES * 2, true));
+    }
+
+    @Test
     public void buildHevcFormat_declaresExpectedMethodAndMainProfileKeys() throws Exception {
         java.nio.file.Path source = java.nio.file.Paths.get("src/main/java/com/zterm/android/AndroidShellWorkerMain.java");
         String content = new String(java.nio.file.Files.readAllBytes(source), java.nio.charset.StandardCharsets.UTF_8);
@@ -269,5 +327,17 @@ public class AndroidMediaHostEngineProtocolTest {
         assertTrue(content.contains("\"video/hevc\""));
         assertTrue(content.contains("HEVCProfileMain"));
         assertTrue(content.contains("500_000L"));
+        assertTrue(content.contains("\"low-latency\""));
+        assertTrue(content.contains("DEFAULT_I_FRAME_INTERVAL_SEC"));
+
+        java.nio.file.Path hostSource = java.nio.file.Paths.get("src/main/java/com/zterm/android/AndroidMediaHostEngine.java");
+        String hostContent = new String(java.nio.file.Files.readAllBytes(hostSource), java.nio.charset.StandardCharsets.UTF_8);
+        int encodeIdx = hostContent.indexOf("public VideoCodecStatus encode(VideoFrame frame, EncodeInfo info)");
+        assertTrue(encodeIdx > 0);
+        int nextOverrideIdx = hostContent.indexOf("@Override", encodeIdx);
+        String encodeBody = nextOverrideIdx > encodeIdx
+            ? hostContent.substring(encodeIdx, nextOverrideIdx)
+            : hostContent.substring(encodeIdx);
+        assertFalse(encodeBody.contains("tryReplayCachedIdr"));
     }
 }

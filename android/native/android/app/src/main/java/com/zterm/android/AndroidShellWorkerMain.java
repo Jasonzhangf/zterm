@@ -73,6 +73,9 @@ public final class AndroidShellWorkerMain {
     static final byte H264_FLAG_CONFIG = 0x01;
     static final byte H264_FLAG_KEYFRAME = 0x02;
     static final int H264_HEADER_BYTES = 16;
+    static final int DEFAULT_I_FRAME_INTERVAL_SEC = 4;
+    static final int H264_SOCKET_BUFFER_BYTES = 65_536;
+    static final long BACKPRESSURE_WRITE_THRESHOLD_MS = 80L;
     private static final int POWER_MODE_OFF = 0;
     private static final int POWER_MODE_NORMAL = 2;
 
@@ -702,7 +705,7 @@ public final class AndroidShellWorkerMain {
         try {
             socket.setSoTimeout(0);
             socket.setTcpNoDelay(true);
-            socket.setSendBufferSize(262_144);
+            socket.setSendBufferSize(H264_SOCKET_BUFFER_BYTES);
             if ("HEVC".equals(actualCodec)) {
                 try {
                     codec = configureHevcEncoder(width, height, fps, bitrateBps);
@@ -737,17 +740,26 @@ public final class AndroidShellWorkerMain {
 
             byte[] frameBuf = new byte[H264_HEADER_BYTES + 256 * 1024];
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            boolean resyncNeeded = false;
             while (running.get() && !stream.stopRequested.get() && !socket.isClosed()) {
                 int outIndex = codec.dequeueOutputBuffer(info, 25_000L);
                 if (outIndex >= 0) {
                     try {
                         ByteBuffer outBuf = codec.getOutputBuffer(outIndex);
                         if (outBuf != null && info.size > 0) {
+                            boolean isConfig = (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0;
+                            boolean isKeyframe = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
+                            if (shouldDropBackpressuredDeltaFrame(resyncNeeded, isConfig, isKeyframe)) {
+                                continue;
+                            }
+                            if (isKeyframe) {
+                                resyncNeeded = false;
+                            }
                             byte flags = 0;
-                            if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                            if (isConfig) {
                                 flags |= H264_FLAG_CONFIG;
                             }
-                            if ((info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0) {
+                            if (isKeyframe) {
                                 flags |= H264_FLAG_KEYFRAME;
                             }
                             int totalBytes = H264_HEADER_BYTES + info.size;
@@ -758,8 +770,13 @@ public final class AndroidShellWorkerMain {
                             outBuf.position(info.offset);
                             outBuf.limit(info.offset + info.size);
                             outBuf.get(frameBuf, H264_HEADER_BYTES, info.size);
+                            long writeStartMs = SystemClock.elapsedRealtime();
                             rawOut.write(frameBuf, 0, totalBytes);
                             rawOut.flush();
+                            if (!isConfig && (SystemClock.elapsedRealtime() - writeStartMs) >= BACKPRESSURE_WRITE_THRESHOLD_MS) {
+                                resyncNeeded = true;
+                                stream.requestKeyframe();
+                            }
                         }
                     } finally {
                         codec.releaseOutputBuffer(outIndex, false);
@@ -877,6 +894,14 @@ public final class AndroidShellWorkerMain {
         throw new IOException("hevc_encoder_configure_failed", lastErr);
     }
 
+    static boolean shouldSetLowLatencyKey(int sdkInt, int tier) {
+        return sdkInt >= 30 && tier <= 3;
+    }
+
+    static boolean shouldDropBackpressuredDeltaFrame(boolean resyncNeeded, boolean isConfig, boolean isKeyframe) {
+        return resyncNeeded && !isConfig && !isKeyframe;
+    }
+
     static MediaFormat buildAvcFormat(
         int width,
         int height,
@@ -889,12 +914,15 @@ public final class AndroidShellWorkerMain {
         format.setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
         format.setFloat("max-fps-to-encoder", (float) fps);
-        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 15);
+        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, DEFAULT_I_FRAME_INTERVAL_SEC);
         format.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 500_000L);
         format.setInteger(MediaFormat.KEY_PRIORITY, 0);
         format.setInteger("max-bframes", 0);
         if (tier <= 3) {
             format.setInteger("latency", 1);
+            if (shouldSetLowLatencyKey(android.os.Build.VERSION.SDK_INT, tier)) {
+                format.setInteger("low-latency", 1);
+            }
             format.setInteger("operating-rate", resolveAvcOperatingRate(fps, tier));
             format.setInteger("prepend-sps-pps-to-idr-frames", 1);
         }
@@ -929,12 +957,15 @@ public final class AndroidShellWorkerMain {
         format.setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
         format.setFloat("max-fps-to-encoder", (float) fps);
-        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 15);
+        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, DEFAULT_I_FRAME_INTERVAL_SEC);
         format.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 500_000L);
         format.setInteger(MediaFormat.KEY_PRIORITY, 0);
         format.setInteger("max-bframes", 0);
         if (tier <= 2) {
             format.setInteger("latency", 1);
+            if (shouldSetLowLatencyKey(android.os.Build.VERSION.SDK_INT, tier)) {
+                format.setInteger("low-latency", 1);
+            }
             format.setInteger("operating-rate", tier == 1 ? Short.MAX_VALUE : Math.max(fps, fps * 4));
             format.setInteger("prepend-sps-pps-to-idr-frames", 1);
         }
