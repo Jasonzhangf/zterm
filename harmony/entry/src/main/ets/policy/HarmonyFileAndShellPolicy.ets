@@ -320,7 +320,7 @@ export interface BackgroundConnectionTaskRule {
 }
 
 export const BACKGROUND_CONNECTION_TASK_TABLE: readonly BackgroundConnectionTaskRule[] = [
-  { required: true, inForeground: false, active: true },
+  { required: true, active: true },
   { active: false },
 ];
 
@@ -331,6 +331,36 @@ export function decideBackgroundConnectionTaskActive(
   const matched = rules.find((rule: BackgroundConnectionTaskRule): boolean => (
     (rule.required === undefined || rule.required === facts.required) &&
     (rule.inForeground === undefined || rule.inForeground === facts.inForeground)
+  ));
+  return matched ? matched.active : false;
+}
+
+export interface SuspendDelayFallbackFacts {
+  required: boolean;
+  inForeground: boolean;
+  continuousTaskRunning: boolean;
+}
+
+export interface SuspendDelayFallbackRule {
+  required?: boolean;
+  inForeground?: boolean;
+  continuousTaskRunning?: boolean;
+  active: boolean;
+}
+
+export const SUSPEND_DELAY_FALLBACK_TABLE: readonly SuspendDelayFallbackRule[] = [
+  { required: true, inForeground: false, continuousTaskRunning: false, active: true },
+  { active: false },
+];
+
+export function decideSuspendDelayFallbackActive(
+  facts: SuspendDelayFallbackFacts,
+  rules: readonly SuspendDelayFallbackRule[] = SUSPEND_DELAY_FALLBACK_TABLE,
+): boolean {
+  const matched = rules.find((rule: SuspendDelayFallbackRule): boolean => (
+    (rule.required === undefined || rule.required === facts.required) &&
+    (rule.inForeground === undefined || rule.inForeground === facts.inForeground) &&
+    (rule.continuousTaskRunning === undefined || rule.continuousTaskRunning === facts.continuousTaskRunning)
   ));
   return matched ? matched.active : false;
 }

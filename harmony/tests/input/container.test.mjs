@@ -95,7 +95,9 @@ test('local entry keeps keyboard and focus ownership in ArkWeb/Web', () => {
   assert.match(source, /decidePageHideWebSuspendAction\(/);
   assert.match(coordinatorSource, /requestSuspendDelay\(/);
   assert.match(coordinatorSource, /warmUp\(/);
-  assert.match(coordinatorSource, /MULTI_DEVICE_CONNECTION/);
+  assert.match(coordinatorSource, /'dataTransfer', 'multiDeviceConnection'/);
+  assert.match(coordinatorSource, /continuousTaskCancel/);
+  assert.match(coordinatorSource, /decideSuspendDelayFallbackActive/);
   assert.match(source, /registerJavaScriptProxy\(this\.keyboard, 'ZTermHarmonyKeyboard', \['show', 'hide', 'showRemoteIme'\], \[\], LOCAL_APP_PERMISSION\)/);
   assert.match(source, /inputMethod\.getController\(\)\.hideTextInput\(\)/);
   assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyKeyboard'\)/);
@@ -548,6 +550,7 @@ test('Harmony entry supports App Continuation, desktop orientation, and forwards
   assert.equal(parsedModule.module.abilities[0].orientation, 'follow_desktop');
   assert.deepEqual(parsedModule.module.abilities[0].supportWindowMode, ['fullscreen', 'split', 'floating']);
   assert.equal(parsedModule.module.abilities[0].preferMultiWindowOrientation, 'landscape_auto');
+  assert.deepEqual(parsedModule.module.abilities[0].backgroundModes, ['dataTransfer', 'multiDeviceConnection']);
 
   assert.match(ability, /setMissionContinueState\(AbilityConstant\.ContinueState\.ACTIVE\)/);
   assert.match(ability, /onContinue\(wantParam: Record<string, Object>\): AbilityConstant\.OnContinueResult/);
