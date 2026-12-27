@@ -84,10 +84,17 @@ test('local entry keeps keyboard and focus ownership in ArkWeb/Web', () => {
   assert.match(source, /win\.on\('keyboardHeightChange', this\.onKeyboardHeightChange\)/);
   assert.match(source, /zterm-harmony-keyboard-inset/);
   assert.match(source, /registerJavaScriptProxy\(this.connectionTask, 'ZTermConnectionTask', \['setRequired'\], \[\], LOCAL_APP_PERMISSION\)/);
+  assert.match(source, /registerJavaScriptProxy\(this\.mediaBridge, 'ZTermHarmonyMedia', \['setAudioMuted'\], \[\], LOCAL_APP_PERMISSION\)/);
+  assert.match(source, /this\.mediaBridge\.setAudioMuted\(true\)/);
+  assert.match(source, /\.enableWebAVSession\(false\)/);
+  assert.match(source, /\.mediaOptions\(\{/);
+  assert.match(source, /pauseAllMedia\(\)/);
+  assert.match(source, /resumeAllMedia\(\)/);
   assert.match(source, /registerJavaScriptProxy\(this\.keyboard, 'ZTermHarmonyKeyboard', \['show', 'hide', 'showRemoteIme'\], \[\], LOCAL_APP_PERMISSION\)/);
   assert.match(source, /inputMethod\.getController\(\)\.hideTextInput\(\)/);
   assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyKeyboard'\)/);
   assert.match(source, /deleteJavaScriptRegister\('ZTermConnectionTask'\)/);
+  assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyMedia'\)/);
   assert.match(source, /name: 'ZTermHarmonySystemBars'/);
   assert.match(source, /methodList: \['applyTheme', 'setImmersive', 'setRemoteAndroidGestureCapture'\]/);
   const permissions = Array.from(source.matchAll(/'(\{"javascriptProxyPermission":[^']+)'/g), (match) => JSON.parse(match[1]));
@@ -518,7 +525,7 @@ test('Harmony entry supports App Continuation, desktop orientation, and forwards
   assert.match(source, /zterm-harmony-device-profile/);
   assert.match(source, /zterm-harmony-continuation/);
   assert.match(source, /\.enableWebAVSession\(false\)/);
-  assert.match(source, /\.mediaOptions\(\{ resumeInterval: 0, audioExclusive: false \}\)/);
+  assert.match(source, /\.mediaOptions\(\{ resumeInterval: 0, audioExclusive: false, audioSessionType: AudioSessionType\.AMBIENT \}\)/);
   assert.match(source, /mediaSession\.metadata = null/);
   assert.match(source, /mediaSession\.playbackState = 'none'/);
   assert.match(ability, /wantConstant\.Params\.SUPPORT_CONTINUE_PAGE_STACK_KEY\] = false/);

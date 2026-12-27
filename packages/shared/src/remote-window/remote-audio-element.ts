@@ -1,8 +1,16 @@
-/**
- * Thin DOM IO shell binding a negotiated WebRTC `audio/opus` `MediaStreamTrack`
- * to a dedicated `<audio>` element so `<video>` can remain `muted` and playback
- * stays inside the browser/WebView native C++ NetEq jitter buffer.
- */
+interface HarmonyMediaBridge {
+  setAudioMuted?: (muted: boolean) => void;
+}
+
+function syncHarmonyWebAudioMuted(muted: boolean): void {
+  const bridge = (globalThis as typeof globalThis & { ZTermHarmonyMedia?: HarmonyMediaBridge }).ZTermHarmonyMedia;
+  try {
+    bridge?.setAudioMuted?.(muted);
+  } catch {
+    // ignore unavailable native media bridge errors
+  }
+}
+
 function detachAudioElement(audioEl: HTMLAudioElement): void {
   audioEl.muted = true;
   try {
@@ -15,14 +23,21 @@ function detachAudioElement(audioEl: HTMLAudioElement): void {
   } catch {
     // ignore detached media element errors
   }
+  syncHarmonyWebAudioMuted(true);
 }
 
+/**
+ * Thin DOM IO shell binding a negotiated WebRTC `audio/opus` `MediaStreamTrack`
+ * to a dedicated `<audio>` element so `<video>` can remain `muted` and playback
+ * stays inside the browser/WebView native C++ NetEq jitter buffer.
+ */
 export function bindRemoteAudioElement(
   audioEl: HTMLAudioElement | null | undefined,
   audioTrack: MediaStreamTrack | null | undefined,
   enabled: boolean,
 ): () => void {
   if (!audioEl) {
+    syncHarmonyWebAudioMuted(!enabled || !audioTrack);
     return () => {};
   }
   // Never attach a muted MediaStream to <audio> when audio is disabled; HarmonyOS
@@ -41,6 +56,7 @@ export function bindRemoteAudioElement(
     audioEl.srcObject = new MediaStream([audioTrack]);
   }
   audioEl.muted = false;
+  syncHarmonyWebAudioMuted(false);
   if (typeof audioEl.play === 'function') {
     void audioEl.play()?.catch?.(() => {});
   }

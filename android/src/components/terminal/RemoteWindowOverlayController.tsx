@@ -1455,6 +1455,9 @@ return undefined;
           suppressCornerTriggers={stageGutterLayout.mode === 'side-rails'}
           leftRailInsetPx={stageGutterLayout.mode === 'side-rails' ? stageGutterLayout.leftRailWidth + 12 : 0}
           rightRailInsetPx={stageGutterLayout.mode === 'side-rails' ? stageGutterLayout.rightRailWidth + 12 : 0}
+          stageWidthPx={lockedBaseSurface?.width ?? 0}
+          stageHeightPx={lockedBaseSurface?.height ?? 0}
+          bottomBlankPx={lockedBaseSurface && lockedBaseRect ? Math.max(0, Math.round(lockedBaseSurface.height - (lockedBaseRect.top + lockedBaseRect.height))) : undefined}
           openCorner={openCorner} onInputExpandedChange={cornerNavigation.setInputExpanded}
           onToggleCorner={toggleCorner}
           moreOpen={streamStatusOpen}

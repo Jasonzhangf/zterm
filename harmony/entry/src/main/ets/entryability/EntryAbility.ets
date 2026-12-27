@@ -2,6 +2,10 @@ import { AbilityConstant, UIAbility, Want, wantConstant } from '@kit.AbilityKit'
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import {
+  ABILITY_IN_FOREGROUND_KEY,
+  backgroundConnectionTaskCoordinator,
+} from '../policy/BackgroundConnectionTaskCoordinator';
 
 const CONTINUATION_STATE_KEY = 'ztermContinuationState';
 const PENDING_CONTINUATION_KEY = 'ztermPendingContinuation';
@@ -9,7 +13,6 @@ const CONTINUATION_PARAM_KEY = 'ztermContinuation';
 const CONTINUATION_EPOCH_KEY = 'ztermContinuationEpoch';
 const CONTINUATION_SOURCE_DEVICE_KEY = 'ztermContinuationSourceDevice';
 const ABILITY_FOREGROUND_EPOCH_KEY = 'ztermAbilityForegroundEpoch';
-const ABILITY_IN_FOREGROUND_KEY = 'ztermAbilityInForeground';
 
 function storeIncomingContinuation(want: Want, launchParam: AbilityConstant.LaunchParam): void {
   if (launchParam.launchReason !== AbilityConstant.LaunchReason.CONTINUATION) {
@@ -86,9 +89,11 @@ export default class EntryAbility extends UIAbility {
     const previous = AppStorage.get<number>(ABILITY_FOREGROUND_EPOCH_KEY) ?? 0;
     AppStorage.setOrCreate(ABILITY_IN_FOREGROUND_KEY, true);
     AppStorage.setOrCreate(ABILITY_FOREGROUND_EPOCH_KEY, previous + 1);
+    backgroundConnectionTaskCoordinator.sync(this.context);
   }
 
   onBackground(): void {
     AppStorage.setOrCreate(ABILITY_IN_FOREGROUND_KEY, false);
+    backgroundConnectionTaskCoordinator.sync(this.context);
   }
 }

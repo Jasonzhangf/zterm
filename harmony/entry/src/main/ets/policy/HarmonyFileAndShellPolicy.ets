@@ -169,8 +169,10 @@ export interface DropRecordKindFacts {
   fileUriType: string;
 }
 
+export type DropRecordMatchKey = 'PLAIN_TEXT' | 'HYPERLINK' | 'IMAGE_OR_CONTAINS' | 'FILE_OR_URI' | 'DEFAULT';
+
 export interface DropRecordKindRule {
-  match: 'PLAIN_TEXT' | 'HYPERLINK' | 'IMAGE_OR_CONTAINS' | 'FILE_OR_URI' | 'DEFAULT';
+  match: DropRecordMatchKey;
   kind: DropRecordKind;
 }
 
@@ -195,7 +197,7 @@ export function classifyDropRecordKind(
   facts: DropRecordTypeRefs,
   rules: readonly DropRecordKindRule[] = DROP_RECORD_KIND_RULES,
 ): DropRecordKind {
-  const matchPredicates = new Map<string, boolean>([
+  const matchPredicates = new Map<DropRecordMatchKey, boolean>([
     ['PLAIN_TEXT', primaryType === facts.plainTextType],
     ['HYPERLINK', primaryType === facts.hyperlinkType],
     ['IMAGE_OR_CONTAINS', primaryType === facts.imageType || primaryType.indexOf('image') >= 0],
@@ -304,6 +306,33 @@ export function resolveOrientationKey(
     rule.mode === undefined || rule.mode === mode
   ));
   return matched ? matched.key : 'FOLLOW_DESKTOP';
+}
+
+export interface BackgroundConnectionTaskFacts {
+  required: boolean;
+  inForeground: boolean;
+}
+
+export interface BackgroundConnectionTaskRule {
+  required?: boolean;
+  inForeground?: boolean;
+  active: boolean;
+}
+
+export const BACKGROUND_CONNECTION_TASK_TABLE: readonly BackgroundConnectionTaskRule[] = [
+  { required: true, inForeground: false, active: true },
+  { active: false },
+];
+
+export function decideBackgroundConnectionTaskActive(
+  facts: BackgroundConnectionTaskFacts,
+  rules: readonly BackgroundConnectionTaskRule[] = BACKGROUND_CONNECTION_TASK_TABLE,
+): boolean {
+  const matched = rules.find((rule: BackgroundConnectionTaskRule): boolean => (
+    (rule.required === undefined || rule.required === facts.required) &&
+    (rule.inForeground === undefined || rule.inForeground === facts.inForeground)
+  ));
+  return matched ? matched.active : false;
 }
 
 export function inferDropName(uri: string, fallback: string): string {
