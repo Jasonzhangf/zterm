@@ -112,7 +112,7 @@ let isFocusingComposer = false;
 
 function scheduleHarmonyRemoteImeRetry(
   target: HTMLElement | null,
-  showRemoteIme: (() => void) | undefined,
+  bridge: ReturnType<typeof keyboardBridge>,
   isStillAllowed: () => boolean,
   refocusTarget: boolean,
 ): void {
@@ -120,7 +120,7 @@ function scheduleHarmonyRemoteImeRetry(
     const inset = Number((window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number }).__ZTERM_HARMONY_KEYBOARD_INSET_PX || 0);
     const shouldRetry = Boolean(target) && isStillAllowed() && document.activeElement === target && inset <= 0;
     shouldRetry && refocusTarget && target?.focus({ preventScroll: true });
-    shouldRetry && showRemoteIme?.();
+    shouldRetry && bridge?.showRemoteIme?.();
   }, 140);
 }
 
@@ -142,9 +142,9 @@ try {
   }
 if ((document.activeElement !== editor)) return undefined;
 if ((action === 'arkweb')) {
-  const useRemoteIme = Boolean(options?.remoteTriggered && bridge?.showRemoteIme);
+  const useRemoteIme = Boolean(options?.remoteTriggered && typeof bridge?.showRemoteIme === 'function');
   useRemoteIme ? bridge!.showRemoteIme!() : bridge!.show();
-  useRemoteIme && scheduleHarmonyRemoteImeRetry(editor, bridge?.showRemoteIme, () => true, true);
+  useRemoteIme && scheduleHarmonyRemoteImeRetry(editor, bridge, () => true, true);
   return;
 }
 void Keyboard.show().catch(() => undefined);
@@ -394,17 +394,17 @@ return () => {
     setInputDockExpanded(false);
     setPcKeyboardOpen(false);
     const bridge = keyboardBridge();
-    const showRemoteIme = bridge?.showRemoteIme;
-    const isNativeCapacitor = !showRemoteIme && Capacitor.isNativePlatform();
+    const hasRemoteImeBridge = typeof bridge?.showRemoteIme === 'function';
+    const isNativeCapacitor = !hasRemoteImeBridge && Capacitor.isNativePlatform();
     const proxy = directImeProxyRef.current;
     if (proxy && !inputBlocked && !isNativeCapacitor) {
       resetDirectImeProxyValue(proxy);
       proxy.focus({ preventScroll: true });
     }
     onRequestKeyboard();
-    showRemoteIme?.();
-    showRemoteIme && scheduleHarmonyRemoteImeRetry(proxy, showRemoteIme, () => !inputBlocked, false);
-    !showRemoteIme && !isNativeCapacitor && showKeyboard();
+    hasRemoteImeBridge && bridge?.showRemoteIme?.();
+    hasRemoteImeBridge && scheduleHarmonyRemoteImeRetry(proxy, bridge, () => !inputBlocked, false);
+    !hasRemoteImeBridge && !isNativeCapacitor && showKeyboard();
   }, [inputBlocked, onRequestKeyboard, setInputDockExpanded]);
 
   useLayoutEffect(() => (remoteTextInputFocusNonce <= 0 || remoteTextInputFocusNonce === lastRemoteTextInputFocusNonceRef.current) ? (undefined) : (() => {

@@ -1854,4 +1854,50 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
       vi.useRealTimers();
     }
   });
+
+  it('preserves the ArkWeb bridge receiver on both direct-IME and composer showRemoteIme calls and retries', () => {
+    vi.useFakeTimers();
+    try {
+      const receiverError = "Javascript bridge method can't be invoked on a non-injected object";
+      const calls: string[] = [];
+      const bridge = {
+        show(this: unknown) {
+          if (this !== bridge) throw new Error(receiverError);
+          calls.push('show');
+        },
+        hide(this: unknown) {
+          if (this !== bridge) throw new Error(receiverError);
+          calls.push('hide');
+        },
+        showRemoteIme(this: unknown) {
+          if (this !== bridge) throw new Error(receiverError);
+          calls.push('showRemoteIme');
+        },
+      };
+      vi.stubGlobal('ZTermHarmonyKeyboard', bridge);
+      vi.stubGlobal('__ZTERM_HARMONY_KEYBOARD_INSET_PX', 0);
+
+      // Direct-IME path
+      window.localStorage.setItem('zterm:remote-window-direct-ime:v1', '1');
+      const directProps = createProps({ onRequestKeyboard: vi.fn() });
+      const directView = render(<RemoteWindowBottomDocks {...directProps} />);
+      directView.rerender(<RemoteWindowBottomDocks {...directProps} remoteTextInputFocusNonce={1} />);
+      expect(calls).toEqual(['showRemoteIme']);
+      act(() => { vi.advanceTimersByTime(150); });
+      expect(calls).toEqual(['showRemoteIme', 'showRemoteIme']);
+      directView.unmount();
+
+      // Composer path
+      calls.length = 0;
+      window.localStorage.removeItem('zterm:remote-window-direct-ime:v1');
+      const composerProps = createProps({ onInputExpandedChange: vi.fn(), openCorner: 'input' });
+      const composerView = render(<RemoteWindowBottomDocks {...composerProps} />);
+      composerView.rerender(<RemoteWindowBottomDocks {...composerProps} remoteTextInputFocusNonce={2} />);
+      expect(calls).toEqual(['showRemoteIme']);
+      act(() => { vi.advanceTimersByTime(150); });
+      expect(calls).toEqual(['showRemoteIme', 'showRemoteIme']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
