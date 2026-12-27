@@ -210,6 +210,18 @@ test('HarmonyFileAndShellPolicy covers file sanitization, collision naming, rout
     assert.equal(p.resolveOrientationKey('portrait'), 'PORTRAIT');
     assert.equal(p.resolveOrientationKey('auto'), 'FOLLOW_DESKTOP');
     assert.equal(p.resolveOrientationKey('landscape', [{ key: 'PORTRAIT' }]), 'PORTRAIT');
+
+    // Background connection task runs only when required AND backgrounded + table swap
+    assert.equal(p.decideBackgroundConnectionTaskActive({ required: false, inForeground: true }), false);
+    assert.equal(p.decideBackgroundConnectionTaskActive({ required: true, inForeground: true }), false);
+    assert.equal(p.decideBackgroundConnectionTaskActive({ required: false, inForeground: false }), false);
+    assert.equal(p.decideBackgroundConnectionTaskActive({ required: true, inForeground: false }), true);
+    assert.equal(p.decideBackgroundConnectionTaskActive({ required: true, inForeground: false }, [
+      { active: false },
+    ]), false);
+    assert.equal(p.decideBackgroundConnectionTaskActive({ required: true, inForeground: true }, [
+      { required: true, active: true },
+    ]), true);
   `);
 });
 

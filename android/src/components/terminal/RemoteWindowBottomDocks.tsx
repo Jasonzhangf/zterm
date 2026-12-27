@@ -58,6 +58,8 @@ import {
   remoteWindowQuickInputCommandChannel,
   resolveRemoteWindowBrowserNavShortcuts,
   resolveRemoteWindowHostClipboardShortcuts,
+  decideBottomQuickStripLayout,
+  splitBottomQuickStripItems,
   resolveRemoteWindowInputTriggerPresentation,
   type PcKeyboardModifiers,
   type PcKeyboardOverlayEvent,
@@ -134,6 +136,9 @@ export interface RemoteWindowBottomDocksProps {
   suppressCornerTriggers?: boolean;
   leftRailInsetPx?: number;
   rightRailInsetPx?: number;
+  stageWidthPx?: number;
+  stageHeightPx?: number;
+  bottomBlankPx?: number;
   openCorner?: RemoteWindowCorner | null;
   onToggleCorner?: (corner: RemoteWindowCorner) => void;
   onInputExpandedChange?: (expanded: boolean) => void;
@@ -254,6 +259,9 @@ export function RemoteWindowBottomDocks({
   suppressCornerTriggers = false,
   leftRailInsetPx = 0,
   rightRailInsetPx = 0,
+  stageWidthPx = 0,
+  stageHeightPx = 0,
+  bottomBlankPx,
   openCorner,
   onToggleCorner,
   onInputExpandedChange,
@@ -1326,6 +1334,202 @@ if ((cmd.kind === 'toggle-input')) h.triggerInputCornerToggle(); else if ((cmd.k
       || visibleQuickTransfers.length > 0
       || (Boolean(sendInput) && (hostClipboardShortcuts.length > 0 || quickPhraseActions.length > 0))
     );
+  const quickStripItemCount =
+    (sendInput ? browserNavShortcuts.length : 0)
+    + visibleQuickTransfers.length
+    + (sendInput ? hostClipboardShortcuts.length : 0)
+    + (sendInput ? quickPhraseActions.length : 0);
+  const quickStripLayout = decideBottomQuickStripLayout({
+    stageWidthPx,
+    stageHeightPx,
+    bottomBlankPx,
+    itemCount: quickStripItemCount,
+    landscapeFloating,
+    hasSideRails: leftRailInsetPx > 0 || rightRailInsetPx > 0,
+  });
+  const quickStripNodes: ReactNode[] = showBottomQuickStrip ? [
+    ...(sendInput ? browserNavShortcuts.map((item) => (
+      <button
+        key={`browser-${item.actionId}`}
+        type="button"
+        data-testid={`remote-window-quick-browser-${item.actionId}`}
+        aria-label={item.label}
+        title={item.title}
+        onClick={() => (!activeSessionId || !streamId) ? undefined : (() => {
+sendInput(activeSessionId, {
+            streamId,
+            targetId: activeTarget.streamTargetId,
+            event: {
+              kind: 'key',
+              phase: 'down',
+              key: item.key,
+              code: item.code,
+              ctrlKey: item.ctrlKey,
+              shiftKey: false,
+              altKey: item.altKey,
+              metaKey: item.metaKey,
+            },
+          });
+sendInput(activeSessionId, {
+            streamId,
+            targetId: activeTarget.streamTargetId,
+            event: {
+              kind: 'key',
+              phase: 'up',
+              key: item.key,
+              code: item.code,
+              ctrlKey: item.ctrlKey,
+              shiftKey: false,
+              altKey: item.altKey,
+              metaKey: item.metaKey,
+            },
+          });
+})()}
+        style={{
+          minHeight: 30,
+          padding: '0 8px',
+          borderRadius: 8,
+          fontSize: 12,
+          fontWeight: 650,
+          whiteSpace: 'nowrap',
+          border: '1px solid var(--zterm-panel-border)',
+          background: 'transparent',
+          color: 'var(--zterm-panel-text)',
+          flexShrink: 0,
+          cursor: 'pointer',
+        }}
+      >
+        {item.label}
+      </button>
+    )) : []),
+    ...visibleQuickTransfers.map((item) => (
+      <button
+        key={`transfer-${item.id}`}
+        type="button"
+        data-testid={`remote-window-quick-strip-${item.id}`}
+        aria-label={item.ariaLabel}
+        title={item.title}
+        onClick={() => {
+          if ((item.commandKind === 'pick-image')) { triggerImagePicker(); } else { triggerFilePicker(); }
+        }}
+        style={{
+          minHeight: 30,
+          padding: quickStripLayout.buttonPadding,
+          borderRadius: 8,
+          fontSize: 12,
+          fontWeight: 650,
+          whiteSpace: 'nowrap',
+          border: '1px solid var(--zterm-panel-border)',
+          background: 'transparent',
+          color: 'var(--zterm-panel-text)',
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 4,
+          flexShrink: 0,
+          cursor: 'pointer',
+        }}
+      >
+        <RemoteWindowIcon name={item.iconName} size={13} />
+        <span>{item.label}</span>
+      </button>
+    )),
+    ...(sendInput ? hostClipboardShortcuts.map((item) => (
+      <button
+        key={`clipboard-${item.actionId}`}
+        type="button"
+        data-testid={`remote-window-quick-clipboard-${item.actionId}`}
+        aria-label={item.label}
+        title={item.title}
+        onClick={() => (!activeSessionId || !streamId) ? undefined : (() => {
+sendInput(activeSessionId, {
+            streamId,
+            targetId: activeTarget.streamTargetId,
+            event: {
+              kind: 'key',
+              phase: 'down',
+              key: item.key,
+              code: item.code,
+              ctrlKey: item.ctrlKey,
+              shiftKey: false,
+              altKey: false,
+              metaKey: item.metaKey,
+            },
+          });
+sendInput(activeSessionId, {
+            streamId,
+            targetId: activeTarget.streamTargetId,
+            event: {
+              kind: 'key',
+              phase: 'up',
+              key: item.key,
+              code: item.code,
+              ctrlKey: item.ctrlKey,
+              shiftKey: false,
+              altKey: false,
+              metaKey: item.metaKey,
+            },
+          });
+})()}
+        style={{
+          minHeight: 30,
+          padding: quickStripLayout.buttonPadding,
+          borderRadius: 8,
+          fontSize: 12,
+          fontWeight: 650,
+          whiteSpace: 'nowrap',
+          border: '1px solid var(--zterm-panel-border)',
+          background: 'transparent',
+          color: 'var(--zterm-panel-text)',
+          flexShrink: 0,
+          cursor: 'pointer',
+        }}
+      >
+        {item.label}
+      </button>
+    )) : []),
+    ...(sendInput ? quickPhraseActions.map((action) => (
+      <button
+        key={`phrase-${action.id}`}
+        type="button"
+        data-testid={`remote-window-quick-phrase-${action.id}`}
+        onClick={() => {
+const sequence = action.sequence ?? '';
+if ((!sequence)) return undefined;
+{
+  const { text, hasTrailingEnter } = parseRemoteWindowQuickPhraseSequence(sequence);
+    if ((text)) dispatchRemoteWindowStandaloneText({
+    activeSessionId,
+    streamId,
+    targetId: activeTarget.streamTargetId,
+    text,
+    sendInput,
+  });
+    if ((hasTrailingEnter)) dispatchRemoteWindowStandaloneEnter({
+    activeSessionId,
+    streamId,
+    targetId: activeTarget.streamTargetId,
+    sendInput,
+  });
+}
+}}
+        style={{
+          minHeight: 30,
+          padding: quickStripLayout.buttonPadding,
+          borderRadius: 8,
+          fontSize: 12,
+          fontWeight: 650,
+          whiteSpace: 'nowrap',
+          border: '1px solid var(--zterm-panel-border)',
+          background: 'transparent',
+          color: 'var(--zterm-panel-text)',
+          flexShrink: 0,
+        }}
+      >
+        {action.label}
+      </button>
+    )) : []),
+  ] : [];
+  const quickStripRows = splitBottomQuickStripItems(quickStripNodes, quickStripLayout.rows);
 
   const windowButtons = quickSlots.map((slot) => {
 const target = slot.targets[0];
@@ -1621,206 +1825,47 @@ onToggleQuickBar();
       {showBottomQuickStrip ? (
         <div
           data-testid="remote-window-bottom-quick-phrases"
+          data-quick-strip-rows={String(quickStripLayout.rows)}
           data-no-drag="true"
           style={{
             position: 'absolute',
             zIndex: 112,
             left: '50%',
-            bottom: layout.shortcutPillBottom + 4,
+            bottom: layout.shortcutPillBottom + quickStripLayout.bottomOffsetPx,
             transform: 'translateX(-50%)',
-            height: 38,
+            height: quickStripLayout.rows === 2 ? 'auto' : 38,
             display: 'inline-flex',
+            flexDirection: quickStripLayout.rows === 2 ? 'column' : 'row',
             alignItems: 'center',
-            gap: 6,
-            padding: '0 6px',
+            gap: quickStripLayout.rows === 2 ? quickStripLayout.rowGapPx : 6,
+            padding: quickStripLayout.containerPadding,
             borderRadius: 10,
             border: '1px solid var(--zterm-panel-border)',
             background: 'var(--zterm-panel-surface)',
-            maxWidth: `calc(100% - ${176 + leftRailInsetPx + rightRailInsetPx}px)`,
+            maxWidth: `calc(100% - ${quickStripLayout.cornerClearancePx + leftRailInsetPx + rightRailInsetPx}px)`,
             overflowX: 'auto',
             scrollbarWidth: 'none',
           }}
         >
-          {sendInput ? browserNavShortcuts.map((item) => (
-            <button
-              key={item.actionId}
-              type="button"
-              data-testid={`remote-window-quick-browser-${item.actionId}`}
-              aria-label={item.label}
-              title={item.title}
-              onClick={() => (!activeSessionId || !streamId) ? undefined : (() => {
-sendInput(activeSessionId, {
-                  streamId,
-                  targetId: activeTarget.streamTargetId,
-                  event: {
-                    kind: 'key',
-                    phase: 'down',
-                    key: item.key,
-                    code: item.code,
-                    ctrlKey: item.ctrlKey,
-                    shiftKey: false,
-                    altKey: item.altKey,
-                    metaKey: item.metaKey,
-                  },
-                });
-sendInput(activeSessionId, {
-                  streamId,
-                  targetId: activeTarget.streamTargetId,
-                  event: {
-                    kind: 'key',
-                    phase: 'up',
-                    key: item.key,
-                    code: item.code,
-                    ctrlKey: item.ctrlKey,
-                    shiftKey: false,
-                    altKey: item.altKey,
-                    metaKey: item.metaKey,
-                  },
-                });
-})()}
-              style={{
-                minHeight: 30,
-                padding: '0 8px',
-                borderRadius: 8,
-                fontSize: 12,
-                fontWeight: 650,
-                whiteSpace: 'nowrap',
-                border: '1px solid var(--zterm-panel-border)',
-                background: 'transparent',
-                color: 'var(--zterm-panel-text)',
-                flexShrink: 0,
-                cursor: 'pointer',
-              }}
-            >
-              {item.label}
-            </button>
-          )) : null}
-          {visibleQuickTransfers.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              data-testid={`remote-window-quick-strip-${item.id}`}
-              aria-label={item.ariaLabel}
-              title={item.title}
-              onClick={() => {
-                if ((item.commandKind === 'pick-image')) { triggerImagePicker(); } else { triggerFilePicker(); }
-              }}
-              style={{
-                minHeight: 30,
-                padding: '0 8px',
-                borderRadius: 8,
-                fontSize: 12,
-                fontWeight: 650,
-                whiteSpace: 'nowrap',
-                border: '1px solid var(--zterm-panel-border)',
-                background: 'transparent',
-                color: 'var(--zterm-panel-text)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-                flexShrink: 0,
-                cursor: 'pointer',
-              }}
-            >
-              <RemoteWindowIcon name={item.iconName} size={13} />
-              <span>{item.label}</span>
-            </button>
-          ))}
-          {sendInput ? hostClipboardShortcuts.map((item) => (
-            <button
-              key={item.actionId}
-              type="button"
-              data-testid={`remote-window-quick-clipboard-${item.actionId}`}
-              aria-label={item.label}
-              title={item.title}
-              onClick={() => (!activeSessionId || !streamId) ? undefined : (() => {
-sendInput(activeSessionId, {
-                  streamId,
-                  targetId: activeTarget.streamTargetId,
-                  event: {
-                    kind: 'key',
-                    phase: 'down',
-                    key: item.key,
-                    code: item.code,
-                    ctrlKey: item.ctrlKey,
-                    shiftKey: false,
-                    altKey: false,
-                    metaKey: item.metaKey,
-                  },
-                });
-sendInput(activeSessionId, {
-                  streamId,
-                  targetId: activeTarget.streamTargetId,
-                  event: {
-                    kind: 'key',
-                    phase: 'up',
-                    key: item.key,
-                    code: item.code,
-                    ctrlKey: item.ctrlKey,
-                    shiftKey: false,
-                    altKey: false,
-                    metaKey: item.metaKey,
-                  },
-                });
-})()}
-              style={{
-                minHeight: 30,
-                padding: '0 10px',
-                borderRadius: 8,
-                fontSize: 12,
-                fontWeight: 650,
-                whiteSpace: 'nowrap',
-                border: '1px solid var(--zterm-panel-border)',
-                background: 'transparent',
-                color: 'var(--zterm-panel-text)',
-                flexShrink: 0,
-                cursor: 'pointer',
-              }}
-            >
-              {item.label}
-            </button>
-          )) : null}
-          {sendInput ? quickPhraseActions.map((action) => (
-            <button
-              key={action.id}
-              type="button"
-              data-testid={`remote-window-quick-phrase-${action.id}`}
-              onClick={() => {
-const sequence = action.sequence ?? '';
-if ((!sequence)) return undefined;
-{
-  const { text, hasTrailingEnter } = parseRemoteWindowQuickPhraseSequence(sequence);
-    if ((text)) dispatchRemoteWindowStandaloneText({
-    activeSessionId,
-    streamId,
-    targetId: activeTarget.streamTargetId,
-    text,
-    sendInput,
-  });
-    if ((hasTrailingEnter)) dispatchRemoteWindowStandaloneEnter({
-    activeSessionId,
-    streamId,
-    targetId: activeTarget.streamTargetId,
-    sendInput,
-  });
-}
-}}
-              style={{
-                minHeight: 30,
-                padding: '0 10px',
-                borderRadius: 8,
-                fontSize: 12,
-                fontWeight: 650,
-                whiteSpace: 'nowrap',
-                border: '1px solid var(--zterm-panel-border)',
-                background: 'transparent',
-                color: 'var(--zterm-panel-text)',
-                flexShrink: 0,
-              }}
-            >
-              {action.label}
-            </button>
-          )) : null}
+          {quickStripLayout.rows === 2 ? (
+            quickStripRows.map((rowNodes, rowIdx) => (
+              <div
+                key={`quick-strip-row-${rowIdx + 1}`}
+                data-testid={`remote-window-bottom-quick-phrases-row-${rowIdx + 1}`}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 5,
+                  width: 'max-content',
+                }}
+              >
+                {rowNodes}
+              </div>
+            ))
+          ) : (
+            quickStripNodes
+          )}
         </div>
       ) : null}
       {!suppressCornerTriggers && !showInputCard ? <button

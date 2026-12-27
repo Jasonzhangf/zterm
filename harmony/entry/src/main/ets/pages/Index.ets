@@ -5,9 +5,12 @@ import { unifiedDataChannel, uniformTypeDescriptor } from '@kit.ArkData';
 import { fileIo } from '@kit.CoreFileKit';
 import { UIContext, window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { common, wantAgent } from '@kit.AbilityKit';
+import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
+import {
+  CONNECTION_TASK_REQUIRED_KEY,
+  backgroundConnectionTaskCoordinator,
+} from '../policy/BackgroundConnectionTaskCoordinator';
 import { SystemBarsBridge } from '../theme/SystemBarsBridge';
 import { HarmonyWebOtaManager } from '../ota/HarmonyWebOtaManager';
 import { HarmonyFileBridge } from '../files/HarmonyFileBridge';
@@ -54,6 +57,22 @@ if (location.origin === 'http://zterm.localhost' && window === window.top) {
       }
     }
   };
+  const mediaSession = typeof navigator !== 'undefined' && navigator.mediaSession;
+  if (mediaSession) {
+    try {
+      mediaSession.metadata = null;
+      mediaSession.playbackState = 'none';
+      ['play', 'pause', 'seekbackward', 'seekforward', 'previoustrack', 'nexttrack'].forEach((action) => {
+        try {
+          mediaSession.setActionHandler(action, null);
+        } catch (_err) {
+          // Ignore unsupported mediaSession actions.
+        }
+      });
+    } catch (_err) {
+      // Ignore read-only mediaSession implementations.
+    }
+  }
 }
 `;
 const NATIVE_FOREGROUND_RESUME_SCRIPT =
@@ -658,8 +677,6 @@ class ClipboardBridge {
 }
 
 class ConnectionTask {
-  private running: boolean = false;
-  private pending: Promise<void> = Promise.resolve();
   private context: common.UIAbilityContext;
 
   constructor(context: common.UIAbilityContext) {
@@ -668,31 +685,25 @@ class ConnectionTask {
 
   setRequired(required: boolean): void {
     if (typeof required !== 'boolean') return;
-    this.pending = this.pending.then(async () => {
-      if (required === this.running) return;
-      try {
-        if (required) {
-          const agent = await wantAgent.getWantAgent({
-            wants: [{ bundleName: this.context.abilityInfo.bundleName, abilityName: this.context.abilityInfo.name }],
-            operationType: wantAgent.OperationType.START_ABILITY,
-            requestCode: 0,
-            wantAgentFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
-          });
-          await backgroundTaskManager.startBackgroundRunning(this.context,
-            backgroundTaskManager.BackgroundMode.MULTI_DEVICE_CONNECTION, agent);
-        } else {
-          await backgroundTaskManager.stopBackgroundRunning(this.context);
-        }
-        this.running = required;
-        hilog.info(0x0000, 'ZTerm', 'Connection task active=%{public}s', String(required));
-      } catch (error) {
-        if (!required) {
-          this.running = false;
-        }
-        const message = error instanceof Error ? error.message : String(error);
-        hilog.error(0x0000, 'ZTerm', 'Connection task failed: %{public}s', message);
-      }
-    });
+    AppStorage.setOrCreate(CONNECTION_TASK_REQUIRED_KEY, required);
+    backgroundConnectionTaskCoordinator.sync(this.context);
+  }
+}
+
+class MediaBridge {
+  private controller: webview.WebviewController;
+
+  constructor(controller: webview.WebviewController) {
+    this.controller = controller;
+  }
+
+  setAudioMuted(muted: boolean): void {
+    try {
+      this.controller.setAudioMuted(Boolean(muted));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      hilog.warn(0x0000, 'ZTerm', 'Cannot set ArkWeb audio muted=%{public}s: %{public}s', String(Boolean(muted)), message);
+    }
   }
 }
 
@@ -799,6 +810,7 @@ class NetworkBridge {
 struct Index {
   private controller: webview.WebviewController = new webview.WebviewController();
   private controllerAttached: boolean = false;
+  private mediaBridge: MediaBridge = new MediaBridge(this.controller);
   private keyboard: KeyboardBridge = new KeyboardBridge();
   @State private pasteVisible: boolean = false;
   private clipboard: ClipboardBridge = new ClipboardBridge((visible: boolean) => { this.pasteVisible = visible; });
@@ -860,6 +872,11 @@ struct Index {
     if (now - this.lastResumeNotifiedAt < 120) return;
     this.lastResumeNotifiedAt = now;
     this.controller.onActive();
+    try {
+      this.controller.resumeAllMedia();
+    } catch {
+      // Ignore on OS builds where resumeAllMedia is unavailable before media init.
+    }
     this.controller.runJavaScript(NATIVE_FOREGROUND_RESUME_SCRIPT).catch((error: Error) => {
       hilog.error(0x0000, 'ZTerm', 'Cannot notify Web foreground recovery: %{public}s', error.message);
     });
@@ -883,7 +900,14 @@ struct Index {
     this.clipboard.cancel();
     this.keyboard.detachIfNeeded();
     this.onKeyboardHeightChange(0);
-    if (this.controllerAttached) this.controller.onInactive();
+    if (this.controllerAttached) {
+      try {
+        this.controller.pauseAllMedia();
+      } catch {
+        // Ignore on OS builds where pauseAllMedia is unavailable before media init.
+      }
+      this.controller.onInactive();
+    }
   }
 
   aboutToDisappear(): void {
@@ -908,6 +932,7 @@ struct Index {
     if (this.controllerAttached) {
       this.connectionTask.setRequired(false);
       this.controller.deleteJavaScriptRegister('ZTermConnectionTask');
+      this.controller.deleteJavaScriptRegister('ZTermHarmonyMedia');
       this.controller.deleteJavaScriptRegister('ZTermHarmonyKeyboard');
       this.controller.deleteJavaScriptRegister('ZTermHarmonyClipboard');
       this.controller.deleteJavaScriptRegister('ZTermHarmonySystemBars');
@@ -1010,6 +1035,8 @@ struct Index {
           this.controller.registerJavaScriptProxy(this.webOta.getJsProxy(), 'ZTermHarmonyOta', ['getStatusJson', 'setManifestUrl', 'setAutoCheck', 'checkForUpdates', 'downloadAvailableUpdate', 'applyReadyUpdate', 'rollbackToPrevious', 'confirmBootHealthy'], [], LOCAL_APP_PERMISSION);
           this.webOta.scheduleAutoCheck('launch');
           this.controller.registerJavaScriptProxy(this.connectionTask, 'ZTermConnectionTask', ['setRequired'], [], LOCAL_APP_PERMISSION);
+          this.mediaBridge.setAudioMuted(true);
+          this.controller.registerJavaScriptProxy(this.mediaBridge, 'ZTermHarmonyMedia', ['setAudioMuted'], [], LOCAL_APP_PERMISSION);
           this.controller.registerJavaScriptProxy(this.keyboard, 'ZTermHarmonyKeyboard', ['show', 'hide', 'showRemoteIme'], [], LOCAL_APP_PERMISSION);
           this.controller.registerJavaScriptProxy(this.clipboard, 'ZTermHarmonyClipboard', ['readText', 'writeText'], [], LOCAL_APP_PERMISSION);
           this.controller.registerJavaScriptProxy(this.continuation, 'ZTermHarmonyContinuation', ['publishSnapshot', 'consumePending'], [], LOCAL_APP_PERMISSION);
@@ -1069,6 +1096,9 @@ struct Index {
         // This is ArkWeb's default: resize both viewports. The existing Web
         // viewport owner handles layout; do not add native IME offsets/focus.
         .keyboardAvoidMode(WebKeyboardAvoidMode.RESIZE_CONTENT)
+        // Terminal/remote-window app must never appear as a lock-screen or Control Center player.
+        .enableWebAVSession(false)
+        .mediaOptions({ resumeInterval: 0, audioExclusive: false, audioSessionType: AudioSessionType.AMBIENT })
         .javaScriptAccess(true)
         .domStorageAccess(true)
         .fileAccess(false)

@@ -14,7 +14,9 @@ import { RemoteWindowQuickBarBody } from './RemoteWindowQuickBarBody';
 import { resolveRemoteWindowRenderProjection, dispatchRemoteWindowStandaloneText } from './remote-window-overlay-projection';
 import {
   HARMONY_IME_ROUTE_TABLE,
+  REMOTE_WINDOW_BOTTOM_QUICK_STRIP_LAYOUT_TABLE,
   REMOTE_WINDOW_COMPOSER_ENTER_TABLE,
+  decideBottomQuickStripLayout,
   decideHarmonyImeRoute,
   decideRemoteWindowComposerEnterAction,
   isMobileImeEnterBeforeInput,
@@ -1342,6 +1344,51 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     expect(screen.getByTestId('remote-window-pc-keyboard-panel')).toBeTruthy();
     view.rerender(<RemoteWindowBottomDocks {...props} suppressCornerTriggers={false} openCorner={null} onInputExpandedChange={vi.fn()} />);
     expect(screen.queryByTestId('remote-window-bottom-quick-phrases')).toBeNull();
+    view.unmount();
+  });
+
+  it('switches bottom quick strip between 1 row and 2 rows based on portrait layout and blank space (table-driven)', () => {
+    const sendInput = vi.fn().mockReturnValue(true);
+    const props = createProps({
+      sendInput,
+      onImagePaste: vi.fn(),
+      onFileAttach: vi.fn(),
+      pasteShortcut: 'cmd+v',
+      stageWidthPx: 412,
+      stageHeightPx: 640,
+      bottomBlankPx: 140,
+    });
+    const view = render(<RemoteWindowBottomDocks {...props} />);
+    const strip = screen.getByTestId('remote-window-bottom-quick-phrases');
+    expect(strip.getAttribute('data-quick-strip-rows')).toBe('2');
+    const row1 = within(strip).getByTestId('remote-window-bottom-quick-phrases-row-1');
+    const row2 = within(strip).getByTestId('remote-window-bottom-quick-phrases-row-2');
+    expect(within(row1).getByTestId('remote-window-quick-browser-back')).toBeTruthy();
+    expect(within(row1).getByTestId('remote-window-quick-strip-image')).toBeTruthy();
+    expect(within(row1).getByTestId('remote-window-quick-strip-file')).toBeTruthy();
+    expect(within(row2).getByTestId('remote-window-quick-clipboard-copy')).toBeTruthy();
+    expect(within(row2).getByTestId('remote-window-quick-clipboard-paste')).toBeTruthy();
+    expect(within(row2).getByTestId('remote-window-quick-phrase-rw-preset-approve')).toBeTruthy();
+
+    // Wide unfolded foldable -> 1 row.
+    view.rerender(<RemoteWindowBottomDocks {...props} stageWidthPx={760} stageHeightPx={700} bottomBlankPx={120} />);
+    expect(screen.getByTestId('remote-window-bottom-quick-phrases').getAttribute('data-quick-strip-rows')).toBe('1');
+    expect(screen.queryByTestId('remote-window-bottom-quick-phrases-row-1')).toBeNull();
+
+    // Landscape floating -> 1 row.
+    view.rerender(<RemoteWindowBottomDocks {...props} landscapeFloating />);
+    expect(screen.getByTestId('remote-window-bottom-quick-phrases').getAttribute('data-quick-strip-rows')).toBe('1');
+
+    // Narrow portrait with tight bottom blank space -> 1 row.
+    view.rerender(<RemoteWindowBottomDocks {...props} bottomBlankPx={24} />);
+    expect(screen.getByTestId('remote-window-bottom-quick-phrases').getAttribute('data-quick-strip-rows')).toBe('1');
+
+    // Table swap flips the layout decision without editing policy code.
+    const swapped = decideBottomQuickStripLayout(
+      { stageWidthPx: 412, stageHeightPx: 640, bottomBlankPx: 140, itemCount: 6, landscapeFloating: false, hasSideRails: false },
+      REMOTE_WINDOW_BOTTOM_QUICK_STRIP_LAYOUT_TABLE.map((row) => ({ ...row, rows: 1 as const, rowGapPx: 0 })),
+    );
+    expect(swapped.rows).toBe(1);
     view.unmount();
   });
 

@@ -928,7 +928,7 @@ public class AndroidConnectionService extends Service {
     private void ensureNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
-                CHANNEL_ID, "zterm 连接服务", NotificationManager.IMPORTANCE_LOW);
+                CHANNEL_ID, "ZTerm 连接服务", NotificationManager.IMPORTANCE_LOW);
             channel.setDescription("保持终端连接在系统后台运行");
             channel.setShowBadge(false);
             NotificationManager manager = getSystemService(NotificationManager.class);
@@ -968,7 +968,7 @@ public class AndroidConnectionService extends Service {
         });
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("zterm")
+            .setContentTitle("ZTerm")
             .setContentText(sessions.isEmpty()
                 ? "连接服务运行中"
                 : sessions.size() + " 个会话已连接")

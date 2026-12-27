@@ -169,8 +169,18 @@ export interface DropRecordKindFacts {
   fileUriType: string;
 }
 
+export interface DropRecordKindPredicateFacts {
+  plainTextType: string;
+  hyperlinkType: string;
+  imageType: string;
+  fileType: string;
+  fileUriType: string;
+}
+
+export type DropRecordMatchKey = 'PLAIN_TEXT' | 'HYPERLINK' | 'IMAGE_OR_CONTAINS' | 'FILE_OR_URI' | 'DEFAULT';
+
 export interface DropRecordKindRule {
-  match: 'PLAIN_TEXT' | 'HYPERLINK' | 'IMAGE_OR_CONTAINS' | 'FILE_OR_URI' | 'DEFAULT';
+  match: DropRecordMatchKey;
   kind: DropRecordKind;
 }
 
@@ -184,17 +194,17 @@ export const DROP_RECORD_KIND_RULES: readonly DropRecordKindRule[] = [
 
 export function classifyDropRecordKind(
   primaryType: string,
-  facts: Omit<DropRecordKindFacts, 'primaryType'>,
+  facts: DropRecordKindPredicateFacts,
   rules: readonly DropRecordKindRule[] = DROP_RECORD_KIND_RULES,
 ): DropRecordKind {
-  const matchPredicates: Record<DropRecordKindRule['match'], boolean> = {
-    PLAIN_TEXT: primaryType === facts.plainTextType,
-    HYPERLINK: primaryType === facts.hyperlinkType,
-    IMAGE_OR_CONTAINS: primaryType === facts.imageType || primaryType.indexOf('image') >= 0,
-    FILE_OR_URI: primaryType === facts.fileType || primaryType === facts.fileUriType,
-    DEFAULT: true,
-  };
-  const matched = rules.find((rule: DropRecordKindRule): boolean => matchPredicates[rule.match]);
+  const matchPredicates = new Map<DropRecordMatchKey, boolean>([
+    ['PLAIN_TEXT', primaryType === facts.plainTextType],
+    ['HYPERLINK', primaryType === facts.hyperlinkType],
+    ['IMAGE_OR_CONTAINS', primaryType === facts.imageType || primaryType.indexOf('image') >= 0],
+    ['FILE_OR_URI', primaryType === facts.fileType || primaryType === facts.fileUriType],
+    ['DEFAULT', true],
+  ]);
+  const matched = rules.find((rule: DropRecordKindRule): boolean => matchPredicates.get(rule.match) === true);
   return matched ? matched.kind : 'IGNORE';
 }
 
@@ -296,6 +306,33 @@ export function resolveOrientationKey(
     rule.mode === undefined || rule.mode === mode
   ));
   return matched ? matched.key : 'FOLLOW_DESKTOP';
+}
+
+export interface BackgroundConnectionTaskFacts {
+  required: boolean;
+  inForeground: boolean;
+}
+
+export interface BackgroundConnectionTaskRule {
+  required?: boolean;
+  inForeground?: boolean;
+  active: boolean;
+}
+
+export const BACKGROUND_CONNECTION_TASK_TABLE: readonly BackgroundConnectionTaskRule[] = [
+  { required: true, inForeground: false, active: true },
+  { active: false },
+];
+
+export function decideBackgroundConnectionTaskActive(
+  facts: BackgroundConnectionTaskFacts,
+  rules: readonly BackgroundConnectionTaskRule[] = BACKGROUND_CONNECTION_TASK_TABLE,
+): boolean {
+  const matched = rules.find((rule: BackgroundConnectionTaskRule): boolean => (
+    (rule.required === undefined || rule.required === facts.required) &&
+    (rule.inForeground === undefined || rule.inForeground === facts.inForeground)
+  ));
+  return matched ? matched.active : false;
 }
 
 export function inferDropName(uri: string, fallback: string): string {
