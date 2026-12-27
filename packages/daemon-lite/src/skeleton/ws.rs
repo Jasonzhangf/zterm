@@ -11,14 +11,15 @@ use crate::operators::remote_window_catalog::{CatalogRequests, RemoteWindowCatal
 use crate::operators::windows_unlock::{UnlockRequests, WindowsUnlockManager};
 use crate::operators::transfer::{
     async_stream_reader, is_safe_path_segment, options_cors_response, parse_byte_range,
-    FileDownloadQuery, RemoteTransferQuery, RemoteTransferStatusQuery, TransferManager,
+    ChunkedTransferInitRequest, FileDownloadQuery, RemoteTransferQuery, RemoteTransferStatusQuery,
+    TransferManager,
 };
 use axum::body::Body;
 use axum::extract::ws::{Message as AxumWsMessage, WebSocket, WebSocketUpgrade};
 use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
 use pipeline_runtime::ontology::CompositeChip;
@@ -718,6 +719,54 @@ async fn handle_files_download_head(
         .await
 }
 
+async fn handle_transfer_chunked_init(
+    State(state): State<WsServerState>,
+    headers: HeaderMap,
+    Query(q): Query<WsTokenQuery>,
+    Json(req): Json<ChunkedTransferInitRequest>,
+) -> Response {
+    require_ws_authorized!(state, headers, q);
+    state.transfer.handle_http_chunked_init(req).await
+}
+
+async fn handle_transfer_chunked_put(
+    State(state): State<WsServerState>,
+    headers: HeaderMap,
+    Query(q): Query<WsTokenQuery>,
+    AxumPath((transfer_id, index)): AxumPath<(String, u32)>,
+    body: Body,
+) -> Response {
+    require_ws_authorized!(state, headers, q);
+    state
+        .transfer
+        .handle_http_chunked_put(transfer_id, index, headers, body)
+        .await
+}
+
+async fn handle_transfer_chunked_status(
+    State(state): State<WsServerState>,
+    headers: HeaderMap,
+    Query(q): Query<WsTokenQuery>,
+    AxumPath(transfer_id): AxumPath<String>,
+) -> Response {
+    require_ws_authorized!(state, headers, q);
+    state.transfer.handle_http_chunked_status(transfer_id).await
+}
+
+async fn handle_transfer_chunked_finalize(
+    State(state): State<WsServerState>,
+    headers: HeaderMap,
+    Query(q): Query<WsTokenQuery>,
+    AxumPath(transfer_id): AxumPath<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    require_ws_authorized!(state, headers, q);
+    state
+        .transfer
+        .handle_http_chunked_finalize(transfer_id, headers, body)
+        .await
+}
+
 async fn handle_deliveries_enqueue(
     State(state): State<WsServerState>,
     headers: HeaderMap,
@@ -1218,6 +1267,24 @@ pub fn build_daemon_router(
         .route(
             "/api/v1/remote-transfer/status",
             get(handle_remote_transfer_status).options(handle_cors_options),
+        )
+        .route(
+            "/api/v1/transfer/init",
+            post(handle_transfer_chunked_init).options(handle_cors_options),
+        )
+        .route(
+            "/api/v1/transfer/:transferId/chunk/:index",
+            put(handle_transfer_chunked_put)
+                .options(handle_cors_options)
+                .layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/api/v1/transfer/:transferId/status",
+            get(handle_transfer_chunked_status).options(handle_cors_options),
+        )
+        .route(
+            "/api/v1/transfer/:transferId/finalize",
+            post(handle_transfer_chunked_finalize).options(handle_cors_options),
         )
         .route(
             "/api/v1/files/download",

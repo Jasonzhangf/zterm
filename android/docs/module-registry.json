@@ -1895,6 +1895,7 @@
         "src/lib/file-transfer-native-store-port.ts",
         "src/lib/file-transfer-path-runtime.ts",
         "src/lib/file-transfer-binary-download-runtime.ts",
+        "src/lib/file-transfer-multipath-runtime.ts",
         "src/lib/quick-hub-client.ts",
         "src/hooks/useZtermVerificationIntent.ts",
         "src/lib/zterm-verification-queue.ts",

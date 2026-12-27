@@ -1,8 +1,11 @@
 // Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
+mod chunked;
 mod helpers;
 mod http;
 mod paste_policy;
 mod ws;
+
+pub use chunked::ChunkedTransferInitRequest;
 
 pub use helpers::{
     async_stream_reader, expand_user_path, is_safe_path_segment, options_cors_response,
@@ -42,6 +45,7 @@ pub struct TransferManager {
     completed_uploads: Mutex<HashMap<String, CompletedUpload>>,
     completed_order: Mutex<VecDeque<String>>,
     pending_attach: Mutex<HashMap<String, PendingBinaryAttach>>,
+    chunk_locks: Mutex<HashMap<String, Arc<chunked::TransferChunkLock>>>,
     public_v1: OnceLock<Arc<PublicV1Runtime>>,
 }
 
@@ -292,6 +296,7 @@ impl TransferManager {
             completed_uploads: Mutex::new(HashMap::new()),
             completed_order: Mutex::new(VecDeque::new()),
             pending_attach: Mutex::new(HashMap::new()),
+            chunk_locks: Mutex::new(HashMap::new()),
             public_v1: OnceLock::new(),
         })
     }
