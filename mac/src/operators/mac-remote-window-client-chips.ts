@@ -166,9 +166,9 @@ export interface MacRwSilentRecoveryColdPolicy {
 
 export const DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY: MacRwSilentRecoveryColdPolicy = Object.freeze({
   rules: MAC_RW_SILENT_RECOVERY_TABLE,
-  minTransportReconnectDelayMs: 300, forceReconnectWatchdogMs: 10_000, initialConnectWatchdogMs: 6_000,
-  stopCleanupTimeoutMs: 12_000, disconnectGraceMs: 3_000, offerTimeoutRelayMs: 4_000,
-  offerTimeoutDirectMs: 3_000, streamWatchdogRelayMs: 6_000, streamWatchdogDirectMs: 4_500,
+  minTransportReconnectDelayMs: 800, forceReconnectWatchdogMs: 10_000, initialConnectWatchdogMs: 6_000,
+  stopCleanupTimeoutMs: 12_000, disconnectGraceMs: 5_000, offerTimeoutRelayMs: 5_000,
+  offerTimeoutDirectMs: 4_000, streamWatchdogRelayMs: 8_000, streamWatchdogDirectMs: 6_000,
 });
 
 export interface MacRwSilentRecoveryHotInput {

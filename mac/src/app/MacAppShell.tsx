@@ -3680,7 +3680,7 @@ syncRelayHosts(next);
                   } | undefined)?.appUpdate;
                                     if ((updater)) void updater.installUpdate(pkgUrl);
                 }}
-                style={{ padding: '8px 16px', borderRadius: 10, border: 'none', background: '#2563eb', color: '#ffffff', fontWeight: 600, cursor: 'pointer' }}
+                style={{ padding: '8px 16px', borderRadius: 10, border: 'none', background: 'var(--shell-panelText)', color: 'var(--shell-panelBg)', fontWeight: 600, cursor: 'pointer' }}
               >
                 立即升级并重启
               </button>

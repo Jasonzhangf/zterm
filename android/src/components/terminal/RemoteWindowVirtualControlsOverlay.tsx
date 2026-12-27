@@ -1183,8 +1183,8 @@ if ((!active)) return null;
                     ...(editing || showCloseBadge
                       ? {
                           outline: isDraggingThis
-                            ? '2px solid var(--zterm-settings-accent, #60a5fa)'
-                            : '1.5px dashed var(--zterm-settings-accent, #60a5fa)',
+                            ? '2px solid var(--zterm-panel-active-text)'
+                            : '1.5px dashed var(--zterm-panel-active-text)',
                           outlineOffset: 3,
                           borderRadius: 10,
                         }
@@ -1204,8 +1204,8 @@ if ((!active)) return null;
                         fontSize: 11,
                         fontWeight: 600,
                         whiteSpace: 'nowrap',
-                        background: 'var(--zterm-settings-accent, #60a5fa)',
-                        color: 'var(--zterm-settings-accent-text, #0f172a)',
+                        background: 'var(--zterm-panel-active)',
+                        color: 'var(--zterm-panel-active-text)',
                         pointerEvents: 'none',
                       }}
                     >
@@ -1271,8 +1271,8 @@ if ((!active)) return null;
                         height: 22,
                         borderRadius: 999,
                         border: '1px solid rgba(255,255,255,0.45)',
-                        background: 'var(--zterm-settings-accent, #60a5fa)',
-                        color: 'var(--zterm-settings-accent-text, #0f172a)',
+                        background: 'var(--zterm-panel-active)',
+                        color: 'var(--zterm-panel-active-text)',
                         fontSize: 11,
                         lineHeight: 1,
                         display: 'flex',
@@ -1356,9 +1356,9 @@ const editBarBtnStyle: CSSProperties = {
 const editBarBtnAccentStyle: CSSProperties = {
   padding: '4px 10px',
   borderRadius: 999,
-  border: 'none',
-  background: 'var(--zterm-settings-accent, #60a5fa)',
-  color: 'var(--zterm-settings-accent-text, #0f172a)',
+  border: '1px solid var(--zterm-panel-border)',
+  background: 'var(--zterm-panel-active)',
+  color: 'var(--zterm-panel-active-text)',
   fontSize: 12,
   fontWeight: 600,
   cursor: 'pointer',

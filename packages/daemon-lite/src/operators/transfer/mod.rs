@@ -33,6 +33,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::mpsc;
 use zterm_chip_wrapper::zterm_chips_stages;
@@ -46,6 +47,7 @@ pub struct TransferManager {
     completed_order: Mutex<VecDeque<String>>,
     pending_attach: Mutex<HashMap<String, PendingBinaryAttach>>,
     chunk_locks: Mutex<HashMap<String, Arc<chunked::TransferChunkLock>>>,
+    last_chunk_gc_ms: AtomicU64,
     public_v1: OnceLock<Arc<PublicV1Runtime>>,
 }
 
@@ -297,6 +299,7 @@ impl TransferManager {
             completed_order: Mutex::new(VecDeque::new()),
             pending_attach: Mutex::new(HashMap::new()),
             chunk_locks: Mutex::new(HashMap::new()),
+            last_chunk_gc_ms: AtomicU64::new(0),
             public_v1: OnceLock::new(),
         })
     }

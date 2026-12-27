@@ -471,7 +471,7 @@ export function ConnectionsWorkspacePickerSection({
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         gap: 8,
-                        outline: order > 0 ? '2px solid var(--zterm-settings-accent, #3b82f6)' : undefined,
+                        outline: order > 0 ? '1px solid color-mix(in srgb, var(--zterm-panel-text, #e2e8f0) 45%, transparent)' : undefined,
                       }}
                       onClick={() => {
                         multiSelectMode && onToggleBatchItem
@@ -524,7 +524,7 @@ export function ConnectionsWorkspacePickerSection({
                           alignItems: 'center',
                           justifyContent: 'space-between',
                           gap: 8,
-                          outline: order > 0 ? '2px solid var(--zterm-settings-accent, #3b82f6)' : undefined,
+                          outline: order > 0 ? '1px solid color-mix(in srgb, var(--zterm-panel-text, #e2e8f0) 45%, transparent)' : undefined,
                         }}
                         onClick={() => {
                           multiSelectMode && onToggleBatchItem
@@ -572,7 +572,7 @@ export function ConnectionsWorkspacePickerSection({
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       gap: 8,
-                      outline: order > 0 ? '2px solid var(--zterm-settings-accent, #3b82f6)' : undefined,
+                      outline: order > 0 ? '1px solid color-mix(in srgb, var(--zterm-panel-text, #e2e8f0) 45%, transparent)' : undefined,
                     }}
                     onClick={() => {
                       multiSelectMode && onToggleBatchItem
@@ -618,7 +618,7 @@ export function ConnectionsWorkspacePickerSection({
                             textAlign: 'left',
                             display: 'grid',
                             justifyContent: 'start',
-                            outline: order > 0 ? '2px solid var(--zterm-settings-accent, #3b82f6)' : undefined,
+                            outline: order > 0 ? '1px solid color-mix(in srgb, var(--zterm-panel-text, #e2e8f0) 45%, transparent)' : undefined,
                           }}
                         >
                           <span style={homeTitle}>
@@ -902,7 +902,7 @@ export function ConnectionsWorkspacePickerSection({
                                 minWidth: 0,
                                 padding: 8,
                                 textAlign: 'left',
-                                outline: order > 0 ? '2px solid var(--zterm-settings-accent, #3b82f6)' : undefined,
+                                outline: order > 0 ? '1px solid color-mix(in srgb, var(--zterm-panel-text, #e2e8f0) 45%, transparent)' : undefined,
                               }}
                             >
                               {order > 0 ? (
@@ -917,8 +917,8 @@ export function ConnectionsWorkspacePickerSection({
                                     borderRadius: 999,
                                     fontSize: 11,
                                     fontWeight: 600,
-                                    background: 'var(--zterm-settings-accent, #3b82f6)',
-                                    color: 'var(--zterm-settings-accent-text, #fff)',
+                                    background: 'var(--zterm-panel-active)',
+                                    color: 'var(--zterm-panel-active-text)',
                                   }}
                                 >
                                   {`✓ ${order}`}
@@ -1200,8 +1200,8 @@ export function ConnectionsWorkspacePickerSection({
                     style={{
                       ...homeAction,
                       flex: batchBar.showAddToDraft ? 1.4 : 1,
-                      background: 'var(--zterm-settings-accent, #3b82f6)',
-                      color: 'var(--zterm-settings-accent-text, #fff)',
+                      background: 'var(--zterm-panel-active-text)',
+                      color: 'var(--zterm-panel-active)',
                       borderColor: 'transparent',
                     }}
                   >

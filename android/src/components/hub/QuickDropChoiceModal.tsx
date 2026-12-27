@@ -176,7 +176,7 @@ export function QuickDropChoiceModal({
                   onShowToast(msg, errors.length > 0 ? 'error' : 'success');
                 }).finally(() => revokePreviewUrls(items));
               }}
-              style={{ padding: '11px 12px', borderRadius: 10, fontWeight: 600, background: '#2563eb', color: '#fff', border: 'none' }}
+              style={{ padding: '11px 12px', borderRadius: 10, fontWeight: 600, background: 'var(--zterm-panel-active-text)', color: 'var(--zterm-panel-active)', border: 'none' }}
             >
               发过去直接打开
             </button>

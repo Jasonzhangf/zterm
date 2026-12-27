@@ -24,7 +24,7 @@ describe('buildConsolePage', () => {
     expect(html).toContain('ZTerm Relay 控制台');
     expect(html).toContain('#0b1220');
     expect(html).toContain('#111a2d');
-    expect(html).toContain('#4b81c7');
+    expect(html).toContain('#7fa8cc');
     expect(html).not.toMatch(/<script[^>]+src=/i);
     expect(html).not.toMatch(/<link[^>]+href=["']https?:\/\//i);
 

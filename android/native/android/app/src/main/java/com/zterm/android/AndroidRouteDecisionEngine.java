@@ -127,7 +127,7 @@ final class AndroidRouteDecisionEngine {
             "derive": {
               "isVpnTransition": "reason in ['vpn-overlay-added', 'vpn-overlay-removed']",
               "isReadyOrOpen": "state in ['MUX_READY', 'CHANNELS_READY', 'HEALTHY']",
-              "isDirectPath": "activePath in ['lan', 'tailscale']",
+              "isDirectPath": "activePath in ['lan', 'ipv4', 'ipv6']",
               "isDirectPathLost": "reason == 'default-network-lost' && isDirectPath"
             },
             "rows": [
@@ -259,7 +259,7 @@ final class AndroidRouteDecisionEngine {
     ) {
         Map<String, Object> facts = AndroidRouteHostFacts.facts(
             "reason", reason,
-            "state", Optional.ofNullable(state).map(Enum::name).orElse(null),
+            "state", AndroidRouteHostFacts.enumName(state),
             "hasTransport", hasTransport,
             "hasGeneration", hasGeneration,
             "activePath", activePath
@@ -330,9 +330,7 @@ final class AndroidRouteDecisionEngine {
         AndroidRouteProfileStore.RouteProfile profile =
             Optional.ofNullable(profileStore).map(store -> store.readProfile(targetKey)).orElse(null);
         AndroidRouteProfileStore.RouteProfile fingerprintProfile =
-            Optional.ofNullable(profileStore)
-                .map(store -> store.readProfile(targetKey, networkFingerprint))
-                .orElse(null);
+            AndroidRouteHostFacts.readFingerprintProfile(profileStore, targetKey, networkFingerprint);
         Map<String, Object> facts = AndroidRouteHostFacts.facts(
             "hasStore", profileStore != null,
             "hasTarget", targetKey != null,
@@ -480,7 +478,7 @@ final class AndroidRouteDecisionEngine {
         boolean probePending
     ) {
         Map<String, Object> facts = AndroidRouteHostFacts.facts(
-            "state", Optional.ofNullable(state).map(Enum::name).orElse(null),
+            "state", AndroidRouteHostFacts.enumName(state),
             "inBackoff", inBackoff,
             "silenceExceeded", silenceExceeded,
             "probePending", probePending

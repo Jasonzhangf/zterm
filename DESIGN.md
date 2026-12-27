@@ -121,16 +121,16 @@
 
 | 平台 | 现状 | 目标 | 波次 |
 | --- | --- | --- | --- |
-| mac | Wave 4 完成：`styles.css` 与 19 个 TSX 清除全部投影 / 毛玻璃 / 渐变 / 重字重 / <11px 字号 / ≥12px 圆角（主按钮、空面板、浮层改为纯色，拖拽指示改用 outline，截屏选择遮罩改用 outline）；`applyShellPalette` 继续写入 `--shell-*` 与 `--design-*`；门禁 0 违例 | 后续可选：把剩余硬编码 hex/蓝色系收敛到 `--design-*`（不计入门禁违例） | 完成（Wave 4） |
-| win | Wave 4 完成：`styles.css` 已基本消费 `--shell-*`，清除投影、700 字重与小字号；门禁 0 违例 | 后续可选：`--accent` 蓝色选中/焦点改 `selection` / `focus` 与字体栈对齐（不计入门禁违例） | 完成（Wave 4） |
-| android | Wave 3 完成：`SHELL_PALETTE` / `SETTINGS_THEME_PRESET_TABLE` / `useAppThemeCssVars` 从 `DESIGN_TOKENS` 派生并写 `--design-*`；`raisedControls` 已删除，`ambient.css` 替换为 `zterm-controls.css` 扁平样式；`--zterm-settings-shadow: none`；门禁 0 违例，L5 已用模拟器 0.1.6.3816 覆盖安装验证 | 保持 0 违例（门禁只允许收紧） | 完成（Wave 3） |
+| mac | Wave 4 + 合规修复完成：`styles.css` 与 19 个 TSX 清除全部投影 / 毛玻璃 / 渐变 / 重字重 / <11px 字号 / ≥12px 圆角（主按钮、空面板、浮层改为纯色，拖拽指示改用 outline，截屏选择遮罩改用 outline）；主按钮与选中态已改用中性 `--shell-*` 角色，残留蓝色填充清零；`mac/electron` 悬浮窗去掉渐变；门禁 0 违例 | 保持中性选中态与 0 违例（门禁允许收紧） | 完成（Wave 5） |
+| win | Wave 4 + 合规修复完成：`styles.css` 已消费 `--shell-*`，清除投影、700 字重与小字号；`--accent` 已移除，选中态改用中性 `--selection-border`，焦点统一为 `--focus`；门禁 0 违例 | 保持中性选中态与 0 违例（门禁允许收紧） | 完成（Wave 5） |
+| android | Wave 3 + 合规修复完成：`SHELL_PALETTE` / `SETTINGS_THEME_PRESET_TABLE` / `useAppThemeCssVars` 从 `DESIGN_TOKENS` 派生并写 `--design-*`；`raisedControls` 已删除，`ambient.css` 替换为 `zterm-controls.css` 扁平样式；`--zterm-settings-shadow: none`；远程窗口/工作区选中态由 accent 蓝色填充改为 `--zterm-panel-active` 中性底色，CSS-in-TS 投影/重字重/大圆角清零；门禁 0 违例 | 保持 0 违例（门禁只允许收紧） | 完成（Wave 5） |
 | 全部 | Wave 4 完成：门禁基线从 306 收紧到 0（mac / win / android / shared 全清零）；`packages/shared/src/ui/PermissionChecklistModal.tsx` 改为 `--design-*` 扁平样式；`packages/shared/src/terminal/cell-render.ts` 属终端字形光栅化原语，由 `FUNCTIONAL_RENDERER_FILES` 显式豁免 | 棘轮锁定 0，新增违例直接 CI 失败 | 完成（Wave 4） |
 
 迁移规则：先把对应端组件迁到 `--design-*` 并删除旧字面量，再 `node scripts/check-ui-design.mjs --write-baseline` 收紧基线；只允许收紧，不允许放宽。涉及真机/打包行为的波次按 `.agents/skills/zterm-mobile-dev`（Android L5）与 Mac/Windows 打包应用验证完成。Wave 3 实施记录见 `docs/audits/2026-12-27-ui-design-wave3-android.md`；Wave 4 实施记录见 `docs/audits/2026-12-27-ui-design-wave4-shared-mac-win.md`。
 
 ## 7. 设计门禁
 
-`pnpm run test:ui-design`（`scripts/check-ui-design.mjs`）扫描 `mac/src`、`win/src`、`android/src`、`packages/shared/src` 的非测试源码，统计以下违例并与 `scripts/ui-design-baseline.json` 比较：
+`pnpm run test:ui-design`（`scripts/check-ui-design.mjs`）扫描 `mac/src`、`mac/electron`、`win/src`、`android/src`、`packages/shared/src`、`harmony` 的非测试源码（含 `.css`、`.ts`、`.tsx`、`.ets` 及 TS/TSX/ETS 内嵌 CSS 模板字符串），统计以下违例并与 `scripts/ui-design-baseline.json` 比较：
 
 | 规则 id | 匹配 | 说明 |
 | --- | --- | --- |

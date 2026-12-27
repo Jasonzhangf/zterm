@@ -31,8 +31,8 @@ import {
   decideDeviceMutationAdmission,
   decideDeviceQuotaAdmission,
   decideMigrationRecordAction,
-  parseMigrationCliArgs,
 } from './sqlite-store-policy';
+import { parseMigrationCliArgs } from './sqlite-store-helpers';
 import {
   RELAY_ADMIN_GUARD_RULES,
   RELAY_API_ERROR_MAPPER_TABLE,
@@ -86,7 +86,8 @@ describe('Relay Casdoor @policy-table owners & table-swap tests', () => {
 
     const validClaims = {
       hasNumericExp: true, isExpired: false, hasNbf: false, hasNumericNbf: false,
-      isNotYetValid: false, isForbidden: false, isDeleted: false, hasSub: true,
+      isNotYetValid: false, hasIss: true, issMatches: true, hasAud: true, audMatches: true,
+      isForbidden: false, isDeleted: false, hasSub: true,
     };
     expect(decideTokenValidation(validClaims)).toEqual({ ok: true });
     expect(decideTokenValidation({ ...validClaims, isForbidden: true })).toMatchObject({ ok: false, code: 'user_forbidden', statusCode: 403 });

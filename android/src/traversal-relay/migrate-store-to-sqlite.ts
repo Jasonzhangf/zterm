@@ -19,20 +19,20 @@ import type {
   RelayTmuxSessionSnapshot,
 } from '@zterm/shared/relay-directory';
 import type { SyncedWindowGroup } from '@zterm/shared/workspace/synced-layout';
-import { failWith, normalizeKey } from './casdoor-auth-policy';
+import { failWith, normalizeKey } from './casdoor-auth-helpers';
 import type { GlobalNetworkPriorityPolicy } from './network-policy-store';
 import {
   RelaySqliteStore,
   type RelayUserRole,
   type SeedDeviceInput,
 } from './sqlite-store';
+import { decideMigrationRecordAction } from './sqlite-store-policy';
 import {
-  decideMigrationRecordAction,
   latestTimestamp,
   parseMigrationCliArgs,
   uniqueConflictDeviceId,
   uniqueMergedLayoutName,
-} from './sqlite-store-policy';
+} from './sqlite-store-helpers';
 import type { TraversalRelayMachineRecord } from './store';
 
 export const DEFAULT_PRIMARY_ADMIN_USER_ID = 'ae7e940de3b8ce64897244ea34215220';

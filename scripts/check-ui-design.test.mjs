@@ -74,8 +74,12 @@ test("every rule detects its violation and passes compliant source", () => {
     const compliantCounts = countSourceText(`mac/src/fixture${extension}`, compliant);
     assert.ok(violationCounts[rule.id] >= 1, `${rule.id} must detect its violation`);
     assert.equal(compliantCounts[rule.id] ?? 0, 0, `${rule.id} must pass compliant source`);
+    // Component files may embed CSS in template strings, so a non-CSS fixture can also
+    // trigger its CSS counterpart; that is intentional coverage of the CSS-in-TS blind spot.
     for (const other of UI_DESIGN_RULES) {
-      if (other.kind !== rule.kind) assert.equal(violationCounts[other.id] ?? 0, 0, `${rule.id} fixture must not trigger ${other.id}`);
+      if (other.kind === "inline" && rule.kind === "css") {
+        assert.equal(violationCounts[other.id] ?? 0, 0, `${rule.id} fixture must not trigger ${other.id}`);
+      }
     }
   }
 });
@@ -85,6 +89,8 @@ test("scan attributes platforms and skips tests and generated files", () => {
   assert.equal(platformOf("win/src/styles.css"), "win");
   assert.equal(platformOf("android/src/index.css"), "android");
   assert.equal(platformOf("packages/shared/src/workspace/terminal-tab-wizard.css"), "shared");
+  assert.equal(platformOf("mac/electron/main.ts"), "mac");
+  assert.equal(platformOf("harmony/entry/src/main/ets/pages/Index.ets"), "harmony");
 
   const root = createFixture({
     "mac/src/styles.css": ".a { box-shadow: 0 1px 2px #000; }\n",

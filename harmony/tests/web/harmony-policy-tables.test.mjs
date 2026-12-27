@@ -14,16 +14,29 @@ function runTsx(script) {
 test('HarmonyWebOtaPolicy covers all 9 rule tables and table-swap flips decisions', () => {
   runTsx(`
     import assert from 'node:assert/strict';
-    import { readFileSync } from 'node:fs';
+    import { existsSync, readFileSync } from 'node:fs';
+    import { dirname, resolve } from 'node:path';
     import ts from 'typescript';
 
+    const etsCache = new Map();
     function loadEts(relPath) {
-      const src = readFileSync(relPath, 'utf8');
+      const absPath = resolve(relPath);
+      if (etsCache.has(absPath)) return etsCache.get(absPath).exports;
+      const src = readFileSync(absPath, 'utf8');
       const transpiled = ts.transpileModule(src, {
         compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
       }).outputText;
       const mod = { exports: {} };
-      new Function('exports', 'module', 'require', transpiled)(mod.exports, mod, require);
+      etsCache.set(absPath, mod);
+      const localRequire = (spec) => {
+        if (spec.startsWith('.')) {
+          const base = resolve(dirname(absPath), spec);
+          const found = [base, base + '.ets', base + '.ts', base + '.js'].find((candidate) => existsSync(candidate));
+          if (found) return loadEts(found);
+        }
+        return require(spec);
+      };
+      new Function('exports', 'module', 'require', transpiled)(mod.exports, mod, localRequire);
       return mod.exports;
     }
 
@@ -137,16 +150,29 @@ test('HarmonyWebOtaPolicy covers all 9 rule tables and table-swap flips decision
 test('HarmonyFileAndShellPolicy covers file sanitization, collision naming, routing, and table swaps', () => {
   runTsx(`
     import assert from 'node:assert/strict';
-    import { readFileSync } from 'node:fs';
+    import { existsSync, readFileSync } from 'node:fs';
+    import { dirname, resolve } from 'node:path';
     import ts from 'typescript';
 
+    const etsCache = new Map();
     function loadEts(relPath) {
-      const src = readFileSync(relPath, 'utf8');
+      const absPath = resolve(relPath);
+      if (etsCache.has(absPath)) return etsCache.get(absPath).exports;
+      const src = readFileSync(absPath, 'utf8');
       const transpiled = ts.transpileModule(src, {
         compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
       }).outputText;
       const mod = { exports: {} };
-      new Function('exports', 'module', 'require', transpiled)(mod.exports, mod, require);
+      etsCache.set(absPath, mod);
+      const localRequire = (spec) => {
+        if (spec.startsWith('.')) {
+          const base = resolve(dirname(absPath), spec);
+          const found = [base, base + '.ets', base + '.ts', base + '.js'].find((candidate) => existsSync(candidate));
+          if (found) return loadEts(found);
+        }
+        return require(spec);
+      };
+      new Function('exports', 'module', 'require', transpiled)(mod.exports, mod, localRequire);
       return mod.exports;
     }
 
@@ -277,16 +303,29 @@ test('harmony-ota-ui-policy normalizes manifest URLs and projects UI state with 
 test('HarmonyFileAndShellPolicy classifies device form factors and builds continuation profiles with table swaps', () => {
   runTsx(`
     import assert from 'node:assert/strict';
-    import { readFileSync } from 'node:fs';
+    import { existsSync, readFileSync } from 'node:fs';
+    import { dirname, resolve } from 'node:path';
     import ts from 'typescript';
 
+    const etsCache = new Map();
     function loadEts(relPath) {
-      const src = readFileSync(relPath, 'utf8');
+      const absPath = resolve(relPath);
+      if (etsCache.has(absPath)) return etsCache.get(absPath).exports;
+      const src = readFileSync(absPath, 'utf8');
       const transpiled = ts.transpileModule(src, {
         compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
       }).outputText;
       const mod = { exports: {} };
-      new Function('exports', 'module', 'require', transpiled)(mod.exports, mod, require);
+      etsCache.set(absPath, mod);
+      const localRequire = (spec) => {
+        if (spec.startsWith('.')) {
+          const base = resolve(dirname(absPath), spec);
+          const found = [base, base + '.ets', base + '.ts', base + '.js'].find((candidate) => existsSync(candidate));
+          if (found) return loadEts(found);
+        }
+        return require(spec);
+      };
+      new Function('exports', 'module', 'require', transpiled)(mod.exports, mod, localRequire);
       return mod.exports;
     }
 

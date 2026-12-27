@@ -1829,7 +1829,6 @@ if ((event.key === 'Enter' && !event.shiftKey)) {
           background: transparent !important;
           border: 0 !important;
           padding: 0 !important;
-          box-shadow: none !important;
         }
         .rw-tool-card [data-testid="remote-window-quickbar"] button {
           border-radius: 8px !important;
@@ -2117,9 +2116,9 @@ onToggleQuickBar();
                         gap: 5,
                         cursor: 'pointer',
                         ...(transferHubOpen ? {
-                          background: 'var(--zterm-settings-accent)',
-                          color: 'var(--zterm-settings-accent-text)',
-                          borderColor: 'transparent',
+                          background: 'var(--zterm-panel-active)',
+                          color: 'var(--zterm-panel-active-text)',
+                          borderColor: 'var(--zterm-panel-border)',
                         } : {}),
                       }}
                     >
@@ -2195,9 +2194,9 @@ onToggleQuickBar();
                           justifyContent: 'center',
                           cursor: 'pointer',
                           ...(directImeInput ? {
-                            background: 'var(--zterm-settings-accent)',
-                            color: 'var(--zterm-settings-accent-text)',
-                            borderColor: 'transparent',
+                            background: 'var(--zterm-panel-active)',
+                            color: 'var(--zterm-panel-active-text)',
+                            borderColor: 'var(--zterm-panel-border)',
                           } : {}),
                         }}
                       >

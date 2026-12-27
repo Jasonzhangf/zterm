@@ -36,8 +36,8 @@ export interface PaneDropPreviewStyle {
 
 export const PANE_DOCK_CONFIG = {
   edgeThreshold: 0.34,
-  previewBackground: 'rgba(59, 130, 246, 0.28)',
-  previewBorder: '2px solid #3b82f6',
+  previewBackground: 'color-mix(in srgb, var(--shell-panelText) 14%, transparent)',
+  previewBorder: '2px solid var(--shell-panelText)',
   previewTransition: 'all 140ms cubic-bezier(0.2, 0, 0, 1)',
 } as const;
 

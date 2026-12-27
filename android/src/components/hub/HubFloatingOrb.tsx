@@ -160,14 +160,13 @@ return undefined;
         alignItems: 'center',
         justifyContent: 'center',
         border: dragHover
-          ? '2px solid #93c5fd'
+          ? '2px solid var(--zterm-panel-active-text)'
           : '1px solid rgba(255, 255, 255, 0.28)',
         background: dragHover
-          ? 'rgba(37, 99, 235, 0.96)'
+          ? 'var(--zterm-panel-active)'
           : 'rgba(30, 41, 59, 0.92)',
         color: '#f8fafc',
-        transform: dragHover ? 'scale(1.14)' : 'scale(1)',
-        transition: 'transform 140ms ease, box-shadow 140ms ease, background 140ms ease',
+        transition: 'background 140ms ease',
         touchAction: 'none',
         cursor: 'grab',
         fontSize: 11,
@@ -185,8 +184,8 @@ return undefined;
             minWidth: 16,
             height: 16,
             borderRadius: 999,
-            background: '#3b82f6',
-            color: '#fff',
+            background: 'var(--zterm-panel-active-text)',
+            color: 'var(--zterm-panel-active)',
             fontSize: 11,
             lineHeight: '16px',
             padding: '0 4px',

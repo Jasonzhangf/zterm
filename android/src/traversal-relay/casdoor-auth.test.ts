@@ -50,7 +50,11 @@ function signJwt(
 ): string {
   const header = { alg: keyPair.alg, typ: 'JWT', kid: keyPair.kid, ...headerOverrides };
   const headerSeg = base64UrlJson(header);
-  const payloadSeg = base64UrlJson(payload);
+  const payloadSeg = base64UrlJson({
+    iss: 'https://auth.example.test',
+    aud: 'client-123',
+    ...payload,
+  });
   const signingInput = `${headerSeg}.${payloadSeg}`;
   const keyInput = keyPair.alg === 'ES256'
     ? { key: keyPair.privateKey, dsaEncoding: 'ieee-p1363' as const }
@@ -230,6 +234,36 @@ describe('CasdoorTokenVerifier', () => {
 
     const noneAlg = `${base64UrlJson({ alg: 'none', typ: 'JWT' })}.${base64UrlJson({ sub: 'u1', exp: baseNowSec + 600 })}.sig`;
     await expect(verifier.verifyToken(noneAlg)).rejects.toMatchObject({ code: 'unsupported_algorithm' });
+  });
+
+  it('validates iss and aud claims against endpoint and clientId', async () => {
+    const rsaKey = makeRsaKey('rsa-iss-aud');
+    const verifier = new CasdoorTokenVerifier(makeConfig(), {
+      fetchFn: vi.fn(async () => makeJsonResponse({ keys: [rsaKey.publicJwk] })),
+      nowSec: () => baseNowSec,
+    });
+    const valid = signJwt(rsaKey, { sub: 'u1', aud: ['other-client', 'client-123'], exp: baseNowSec + 600 });
+    await expect(verifier.verifyToken(valid)).resolves.toMatchObject({ sub: 'u1' });
+    const missingIss = signJwt(rsaKey, { sub: 'u1', iss: undefined, exp: baseNowSec + 600 });
+    await expect(verifier.verifyToken(missingIss)).rejects.toMatchObject({ code: 'invalid_token', message: 'JWT iss claim is required' });
+    const wrongIss = signJwt(rsaKey, { sub: 'u1', iss: 'https://evil.example.test', exp: baseNowSec + 600 });
+    await expect(verifier.verifyToken(wrongIss)).rejects.toMatchObject({ code: 'invalid_token', message: 'JWT issuer is not allowed' });
+    const missingAud = signJwt(rsaKey, { sub: 'u1', aud: undefined, exp: baseNowSec + 600 });
+    await expect(verifier.verifyToken(missingAud)).rejects.toMatchObject({ code: 'invalid_token', message: 'JWT aud claim is required' });
+    const wrongAud = signJwt(rsaKey, { sub: 'u1', aud: 'another-client', exp: baseNowSec + 600 });
+    await expect(verifier.verifyToken(wrongAud)).rejects.toMatchObject({ code: 'invalid_token', message: 'JWT audience is not allowed' });
+  });
+
+  it('does not trust a client-asserted isAdmin claim without an enabled admin role', async () => {
+    const rsaKey = makeRsaKey('rsa-admin-claim');
+    const verifier = new CasdoorTokenVerifier(makeConfig(), {
+      fetchFn: vi.fn(async () => makeJsonResponse({ keys: [rsaKey.publicJwk] })),
+      nowSec: () => baseNowSec,
+    });
+    const token = signJwt(rsaKey, { sub: 'u-claim', isAdmin: true, roles: ['member'], exp: baseNowSec + 600 });
+    const identity = await verifier.verifyToken(token);
+    expect(identity.isAdmin).toBe(false);
+    expect(identity.role).toBe('user');
   });
 
   it('rejects tampered signature and mismatched signing key', async () => {

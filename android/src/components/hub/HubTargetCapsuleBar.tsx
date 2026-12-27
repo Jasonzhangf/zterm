@@ -81,8 +81,8 @@ export function HubTargetCapsuleBar({
                 padding: '0 12px',
                 borderRadius: 999,
                 fontSize: 12,
-                fontWeight: isLast ? 700 : 600,
-                border: isLast ? '1px solid #60a5fa' : undefined,
+                fontWeight: 600,
+                border: isLast ? '1px solid var(--zterm-panel-active-text)' : undefined,
                 whiteSpace: 'nowrap',
               }}
             >

@@ -1,6 +1,8 @@
 import {
+  MULTIPATH_CHUNK_SIZE_BYTES,
   MULTIPATH_CHUNK_SIZE_TABLE,
   MULTIPATH_CONCURRENCY_TABLE,
+  MULTIPATH_MAX_IN_FLIGHT_CHUNKS,
   MULTIPATH_PATH_RANK_TABLE,
   rankMultiPathCandidates,
   resolveMultiPathChunkBounds,
@@ -14,8 +16,10 @@ import {
 } from './multipath-file-transfer-policy';
 
 export {
+  MULTIPATH_CHUNK_SIZE_BYTES,
   MULTIPATH_CHUNK_SIZE_TABLE,
   MULTIPATH_CONCURRENCY_TABLE,
+  MULTIPATH_MAX_IN_FLIGHT_CHUNKS,
   MULTIPATH_PATH_RANK_TABLE,
   rankMultiPathCandidates,
   resolveMultiPathChunkBounds,
@@ -36,6 +40,18 @@ export interface MultiPathTransferProgress {
   readonly activePaths: number;
 }
 
+export const MULTIPATH_TRANSFER_PROTOCOL_VERSION = 2;
+export const MULTIPATH_REQUIRED_CAPABILITIES = ['chunked-resumable', 'finalize-idempotent'] as const;
+
+export class TransferProtocolUnsupportedError extends Error {
+  readonly protocolUnsupported = true;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'TransferProtocolUnsupportedError';
+  }
+}
+
 export interface ChunkedTransferInitResponse {
   readonly ok: boolean;
   readonly transferId: string;
@@ -44,6 +60,8 @@ export interface ChunkedTransferInitResponse {
   readonly completedChunks: readonly number[];
   readonly missingChunks: readonly number[];
   readonly receivedBytes: number;
+  readonly protocolVersion: number;
+  readonly capabilities: readonly string[];
 }
 
 export interface ChunkedTransferFinalizeResponse {
@@ -195,12 +213,55 @@ async function tryOrderedPaths<T>(
       ? Promise.reject(lastErr instanceof Error ? lastErr : new Error(String(lastErr ?? 'all transfer paths failed')))
       : op(list[index].endpoint)
           .then((value) => ({ value, endpoint: list[index].endpoint }))
-          .catch((err) => attempt(index + 1, err));
+          .catch((err) => {
+            if (err instanceof TransferProtocolUnsupportedError) throw err;
+            return attempt(index + 1, err);
+          });
   return attempt(0, undefined);
 }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+interface ChunkCredit {
+  acquire(): Promise<void>;
+  release(): void;
+}
+
+function createChunkCredit(limit: number): ChunkCredit {
+  const max = Math.max(1, Math.floor(limit));
+  let available = max;
+  const waiters: Array<() => void> = [];
+  return {
+    acquire: async () => {
+      if (available > 0) {
+        available -= 1;
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        waiters.push(resolve);
+      });
+    },
+    release: () => {
+      const next = waiters.shift();
+      if (next) next();
+      else available += 1;
+    },
+  };
+}
+
+function clampRequestedChunkSize(chunkSize: number): number {
+  return Math.min(Math.max(1, Math.floor(chunkSize)), MULTIPATH_CHUNK_SIZE_BYTES);
+}
+
+function assertResponseChunkSize(chunkSize: number): void {
+  const valid = Number.isInteger(chunkSize) && chunkSize > 0 && chunkSize <= MULTIPATH_CHUNK_SIZE_BYTES;
+  if (!valid) {
+    throw new TransferProtocolUnsupportedError(
+      `server requested chunkSize ${String(chunkSize)} outside allowed contract (1..${MULTIPATH_CHUNK_SIZE_BYTES})`,
+    );
+  }
 }
 
 function markPathSuccess(state: PathHealthState): void {
@@ -289,6 +350,20 @@ export interface MultiPathResumableUploadResult {
   readonly resumedChunks: number;
 }
 
+function assertTransferProtocol(response: ChunkedTransferInitResponse): void {
+  const capabilities = Array.isArray(response.capabilities) ? response.capabilities : [];
+  const missingCapabilities = MULTIPATH_REQUIRED_CAPABILITIES.filter(
+    (capability) => !capabilities.includes(capability),
+  );
+  const supported = response.protocolVersion === MULTIPATH_TRANSFER_PROTOCOL_VERSION
+    && missingCapabilities.length === 0;
+  if (!supported) {
+    throw new TransferProtocolUnsupportedError(
+      `unsupported chunked transfer protocol (server version ${String(response.protocolVersion)}, missing capabilities: ${missingCapabilities.join(', ') || 'none'})`,
+    );
+  }
+}
+
 async function initTransferOnPath(input: {
   fetchImpl: typeof fetch;
   endpoint: MultiPathEndpoint;
@@ -311,11 +386,20 @@ async function initTransferOnPath(input: {
       totalBytes: input.totalBytes,
       chunkSize: input.chunkSize,
       avoidOverwrite: Boolean(input.avoidOverwrite),
+      protocolVersion: MULTIPATH_TRANSFER_PROTOCOL_VERSION,
+      capabilities: [...MULTIPATH_REQUIRED_CAPABILITIES],
     }),
     signal: input.signal,
   });
+  if (response.status === 404 || response.status === 426) {
+    throw new TransferProtocolUnsupportedError(
+      `chunked transfer protocol is unsupported by endpoint ${input.endpoint.id} (HTTP ${response.status})`,
+    );
+  }
   assertChunkSuccess(response.ok, response.status, 'transfer init');
-  return (await response.json()) as ChunkedTransferInitResponse;
+  const parsed = (await response.json()) as ChunkedTransferInitResponse;
+  assertTransferProtocol(parsed);
+  return parsed;
 }
 
 async function finalizeTransferOnPath(input: {
@@ -355,8 +439,10 @@ export async function runMultiPathResumableUpload(
     consecutiveFailures: 0,
     disabled: false,
   }));
-  const requestedChunkSize =
-    options.chunkSize ?? selectMultiPathChunkSize(ranked, chunkSizeTable, rankTable);
+  const requestedChunkSize = clampRequestedChunkSize(
+    options.chunkSize ?? selectMultiPathChunkSize(ranked, chunkSizeTable, rankTable),
+  );
+  const chunkCredit = createChunkCredit(MULTIPATH_MAX_IN_FLIGHT_CHUNKS);
   const maxRetriesPerChunk = Math.max(1, options.maxRetriesPerChunk ?? 6);
   const maxPathFailures = Math.max(1, options.maxPathFailures ?? 2);
   const retryBackoffMs = Math.max(0, options.retryBackoffMs ?? 25);
@@ -375,6 +461,7 @@ export async function runMultiPathResumableUpload(
     }),
   );
   const chunkSize = initResult.value.chunkSize;
+  assertResponseChunkSize(chunkSize);
   const totalChunks = initResult.value.totalChunks;
   const queue = new MissingChunkQueue(totalChunks, initResult.value.completedChunks);
   const resumedChunks = queue.completedCount;
@@ -391,28 +478,36 @@ export async function runMultiPathResumableUpload(
   };
 
   const runChunkUpload = async (state: PathHealthState, chunkIndex: number): Promise<void> => {
-    const bounds = resolveMultiPathChunkBounds(options.totalBytes, chunkSize, chunkIndex);
-    const chunkBytes = normalizeBytes(await options.readChunk(bounds.offset, bounds.length));
-    assertExactByteLength(chunkBytes.byteLength, bounds.length, chunkIndex);
-    const digest = options.computeSha256Hex ? await options.computeSha256Hex(chunkBytes) : undefined;
-    const url = buildUrlWithToken(
-      state.endpoint.baseUrl,
-      `/api/v1/transfer/${encodeURIComponent(options.transferId)}/chunk/${chunkIndex}`,
-      state.endpoint.token,
-    );
-    const extra: Record<string, string> = digest
-      ? { 'Content-Type': 'application/octet-stream', 'X-Chunk-Sha256': digest }
-      : { 'Content-Type': 'application/octet-stream' };
-    const response = await fetchImpl(url, {
-      method: 'PUT',
-      headers: buildAuthHeaders(state.endpoint.token, extra),
-      body: chunkBytes as unknown as BodyInit,
-      signal: options.signal,
-    });
-    assertChunkSuccess(response.ok, response.status, `chunk ${chunkIndex}`);
-    markPathSuccess(state);
-    queue.markCompleted(chunkIndex);
-    reportProgress(queue, options.totalBytes, chunkSize, states, options.onProgress);
+    await chunkCredit.acquire();
+    try {
+      const bounds = resolveMultiPathChunkBounds(options.totalBytes, chunkSize, chunkIndex);
+      const chunkBytes = normalizeBytes(await options.readChunk(bounds.offset, bounds.length));
+      assertExactByteLength(chunkBytes.byteLength, bounds.length, chunkIndex);
+      const digest = options.computeSha256Hex ? await options.computeSha256Hex(chunkBytes) : undefined;
+      const url = buildUrlWithToken(
+        state.endpoint.baseUrl,
+        `/api/v1/transfer/${encodeURIComponent(options.transferId)}/chunk/${chunkIndex}`,
+        state.endpoint.token,
+      );
+      const extra: Record<string, string> = digest
+        ? { 'Content-Type': 'application/octet-stream', 'X-Chunk-Sha256': digest }
+        : { 'Content-Type': 'application/octet-stream' };
+      const requestBody = new ArrayBuffer(chunkBytes.byteLength);
+      new Uint8Array(requestBody).set(chunkBytes);
+      const response = await fetchImpl(url, {
+        method: 'PUT',
+        headers: buildAuthHeaders(state.endpoint.token, extra),
+        body: requestBody,
+        signal: options.signal,
+      });
+      await response.text();
+      assertChunkSuccess(response.ok, response.status, `chunk ${chunkIndex}`);
+      markPathSuccess(state);
+      queue.markCompleted(chunkIndex);
+      reportProgress(queue, options.totalBytes, chunkSize, states, options.onProgress);
+    } finally {
+      chunkCredit.release();
+    }
   };
 
   const runWorker = async (state: PathHealthState): Promise<void> => {
@@ -546,10 +641,10 @@ export async function runMultiPathResumableDownload(
             }),
           )
         ).value;
-  const chunkSize = Math.max(
-    1,
-    Math.floor(options.chunkSize ?? selectMultiPathChunkSize(ranked, chunkSizeTable, rankTable)),
+  const chunkSize = clampRequestedChunkSize(
+    options.chunkSize ?? selectMultiPathChunkSize(ranked, chunkSizeTable, rankTable),
   );
+  const chunkCredit = createChunkCredit(MULTIPATH_MAX_IN_FLIGHT_CHUNKS);
   const totalChunks = totalBytes === 0 ? 0 : Math.ceil(totalBytes / chunkSize);
   const queue = new MissingChunkQueue(totalChunks, options.initialCompletedChunks ?? []);
   const resumedChunks = queue.completedCount;
@@ -569,30 +664,35 @@ export async function runMultiPathResumableDownload(
   };
 
   const runChunkDownload = async (state: PathHealthState, chunkIndex: number): Promise<void> => {
-    const bounds = resolveMultiPathChunkBounds(totalBytes, chunkSize, chunkIndex);
-    const url = buildUrlWithToken(state.endpoint.baseUrl, '/api/v1/files/download', state.endpoint.token, [
-      ['path', options.remotePath],
-    ]);
-    const response = await fetchImpl(url, {
-      method: 'GET',
-      headers: buildAuthHeaders(state.endpoint.token, {
-        Range: `bytes=${bounds.offset}-${bounds.endInclusive}`,
-      }),
-      signal: options.signal,
-    });
-    assertChunkSuccess(response.ok, response.status, `download chunk ${chunkIndex}`);
-    const rangeAccepted = response.status === 206 || (bounds.offset === 0 && bounds.length === totalBytes);
-    const failRange = (): never => {
-      throw new Error(`server ignored Range header on chunk ${chunkIndex} (status ${response.status})`);
-    };
-    void (!rangeAccepted && failRange());
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    assertExactByteLength(bytes.byteLength, bounds.length, chunkIndex);
-    await options.writeChunkAt(bounds.offset, bytes, chunkIndex);
-    markPathSuccess(state);
-    queue.markCompleted(chunkIndex);
-    await options.onChunkCompleted?.(chunkIndex, queue.getCompletedChunks());
-    reportProgress(queue, totalBytes, chunkSize, states, options.onProgress);
+    await chunkCredit.acquire();
+    try {
+      const bounds = resolveMultiPathChunkBounds(totalBytes, chunkSize, chunkIndex);
+      const url = buildUrlWithToken(state.endpoint.baseUrl, '/api/v1/files/download', state.endpoint.token, [
+        ['path', options.remotePath],
+      ]);
+      const response = await fetchImpl(url, {
+        method: 'GET',
+        headers: buildAuthHeaders(state.endpoint.token, {
+          Range: `bytes=${bounds.offset}-${bounds.endInclusive}`,
+        }),
+        signal: options.signal,
+      });
+      assertChunkSuccess(response.ok, response.status, `download chunk ${chunkIndex}`);
+      const rangeAccepted = response.status === 206 || (bounds.offset === 0 && bounds.length === totalBytes);
+      const failRange = (): never => {
+        throw new Error(`server ignored Range header on chunk ${chunkIndex} (status ${response.status})`);
+      };
+      void (!rangeAccepted && failRange());
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      assertExactByteLength(bytes.byteLength, bounds.length, chunkIndex);
+      await options.writeChunkAt(bounds.offset, bytes, chunkIndex);
+      markPathSuccess(state);
+      queue.markCompleted(chunkIndex);
+      await options.onChunkCompleted?.(chunkIndex, queue.getCompletedChunks());
+      reportProgress(queue, totalBytes, chunkSize, states, options.onProgress);
+    } finally {
+      chunkCredit.release();
+    }
   };
 
   const runWorker = async (state: PathHealthState): Promise<void> => {

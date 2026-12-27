@@ -7,8 +7,8 @@ const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const DEFAULT_ROOT = resolve(dirname(SCRIPT_PATH), "..");
 
 export const BASELINE_RELATIVE_PATH = "scripts/ui-design-baseline.json";
-export const SCAN_ROOTS = ["mac/src", "win/src", "android/src", "packages/shared/src"];
-export const SOURCE_EXTENSIONS = [".css", ".tsx", ".ts"];
+export const SCAN_ROOTS = ["mac/src", "mac/electron", "win/src", "android/src", "packages/shared/src", "harmony"];
+export const SOURCE_EXTENSIONS = [".css", ".tsx", ".ts", ".ets"];
 
 // Functional renderer files are not UI styling. cell-render.ts uses CSS gradients as the
 // pixel/quadrant rasterization primitive for Unicode block elements (U+2580..U+259F),
@@ -104,14 +104,18 @@ export function platformOf(relativePath) {
       ? "win"
       : normalized.startsWith("android/")
         ? "android"
-        : "shared";
+        : normalized.startsWith("harmony/")
+          ? "harmony"
+          : "shared";
 }
 
 export function countSourceText(relativePath, source) {
-  const kind = relativePath.endsWith(".css") ? "css" : "inline";
+  const isCss = relativePath.endsWith(".css");
   const counts = {};
   for (const rule of UI_DESIGN_RULES) {
-    if (rule.kind !== kind) continue;
+    // Component files also embed CSS in template literals (style blocks, injected HTML,
+    // ArkTS style strings), so CSS rules apply to every scanned source file, not only .css.
+    if (isCss && rule.kind !== "css") continue;
     const total = rule.count(source);
     if (total > 0) counts[rule.id] = total;
   }

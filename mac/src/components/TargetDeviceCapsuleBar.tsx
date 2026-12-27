@@ -75,7 +75,7 @@ export function TargetDeviceCapsuleBar({
                 fontWeight: isLast ? 600 : 500,
                 cursor: busy ? 'wait' : 'pointer',
                 border: isLast
-                  ? '1px solid #60a5fa'
+                  ? '1px solid var(--shell-panelMuted)'
                   : '1px solid rgba(148, 163, 184, 0.32)',
                 background: isLast
                   ? 'rgba(59, 130, 246, 0.28)'

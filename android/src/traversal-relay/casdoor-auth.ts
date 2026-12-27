@@ -1,28 +1,12 @@
 import { createPublicKey, verify, type JsonWebKey, type KeyObject } from 'node:crypto';
 import {
-  asTrimmedString,
-  assertCondition,
   classifyCasdoorWebhookEvent,
-  collectIdentityKeys,
-  constantTimeEquals,
   decideCasdoorEnvMode,
   decideIdentityAllowed,
   decideJwksRefreshAction,
   decideTokenValidation,
-  extractBearerToken,
-  extractOAuthErrorMessage,
-  failWith,
-  hasAdminRole,
   isJwkCompatibleWithAlg,
-  isRecord,
-  normalizeEndpoint,
-  normalizeKey,
-  parseOptionalJsonObject,
-  parsePositiveInt,
-  readHeaderValue,
-  requireValue,
   resolveJwtAlgSpec,
-  sha256Hex,
   type AlgSpec,
   type CasdoorAuthErrorCode,
   type CasdoorAuthMode,
@@ -33,6 +17,26 @@ import {
   type CasdoorWebhookEventKind,
   type HeaderRecord,
 } from './casdoor-auth-policy';
+import {
+  asTrimmedString,
+  assertCondition,
+  claimAudienceMatches,
+  collectIdentityKeys,
+  constantTimeEquals,
+  extractBearerToken,
+  extractOAuthErrorMessage,
+  failWith,
+  hasAdminRole,
+  isRecord,
+  normalizeEndpoint,
+  normalizeKey,
+  parseOptionalJsonObject,
+  parsePositiveInt,
+  readHeaderValue,
+  requireValue,
+  sha256Hex,
+  toPublicJsonWebKey,
+} from './casdoor-auth-helpers';
 
 export type {
   CasdoorAuthErrorCode,
@@ -50,6 +54,8 @@ export interface CasdoorConfig {
   clientSecret: string;
   redirectUri?: string;
   webhookSecret?: string;
+  issuer?: string;
+  audience?: string;
   jwksCacheTtlMs?: number;
 }
 
@@ -138,19 +144,16 @@ function decodeJsonSegment(segment: string, label: string): Record<string, unkno
 }
 
 function parseJwkEntry(rawKey: unknown): CachedJwkEntry | null {
-  const valid = isRecord(rawKey) && typeof rawKey.kty === 'string';
-  const attempt = (): CachedJwkEntry | null => {
-    const record = rawKey as Record<string, unknown>;
-    const jwk = record as unknown as JsonWebKey;
-    try {
-      const keyObject = createPublicKey({ key: jwk, format: 'jwk' });
-      const kid = asTrimmedString(record.kid) || undefined;
-      return { kid, jwk, keyObject };
-    } catch {
-      return null;
-    }
-  };
-  return valid ? attempt() : null;
+  if (!isRecord(rawKey)) return null;
+  const jwk = toPublicJsonWebKey(rawKey);
+  if (!jwk) return null;
+  try {
+    const keyObject = createPublicKey({ key: jwk, format: 'jwk' });
+    const kid = asTrimmedString(rawKey.kid) || undefined;
+    return { kid, jwk, keyObject };
+  } catch {
+    return null;
+  }
 }
 
 export function resolveCasdoorConfigFromEnv(env: NodeJS.ProcessEnv = process.env): ResolvedCasdoorEnv {
@@ -159,6 +162,8 @@ export function resolveCasdoorConfigFromEnv(env: NodeJS.ProcessEnv = process.env
   const decision = decideCasdoorEnvMode({ rawMode, hasEndpoint: Boolean(endpoint) });
   const redirectUri = asTrimmedString(env.ZTERM_CASDOOR_REDIRECT_URI);
   const webhookSecret = asTrimmedString(env.ZTERM_CASDOOR_WEBHOOK_SECRET);
+  const issuer = normalizeEndpoint(env.ZTERM_CASDOOR_ISSUER);
+  const audience = asTrimmedString(env.ZTERM_CASDOOR_AUDIENCE);
   return decision.useConfig
     ? {
       mode: decision.mode,
@@ -169,6 +174,8 @@ export function resolveCasdoorConfigFromEnv(env: NodeJS.ProcessEnv = process.env
         clientSecret: asTrimmedString(env.ZTERM_CASDOOR_CLIENT_SECRET),
         ...(redirectUri ? { redirectUri } : {}),
         ...(webhookSecret ? { webhookSecret } : {}),
+        ...(issuer ? { issuer } : {}),
+        ...(audience ? { audience } : {}),
         jwksCacheTtlMs: parsePositiveInt(env.ZTERM_CASDOOR_JWKS_TTL_MS, DEFAULT_CASDOOR_JWKS_TTL_MS),
       },
     }
@@ -210,9 +217,14 @@ export class CasdoorTokenVerifier {
   private readonly userRevokedAfter = new Map<string, number>();
   private readonly revokedTokens = new Map<string, number>();
 
+  private readonly expectedIssuer: string;
+  private readonly expectedAudience: string;
+
   public constructor(config: CasdoorConfig, options: CasdoorVerifierOptions = {}) {
     this.endpoint = normalizeEndpoint(config.endpoint);
     assertCondition(Boolean(this.endpoint), () => new CasdoorAuthError('config_error', 'Casdoor endpoint is required', 500));
+    this.expectedIssuer = normalizeEndpoint(config.issuer || this.endpoint);
+    this.expectedAudience = asTrimmedString(config.audience || config.clientId);
     this.jwksCacheTtlMs = config.jwksCacheTtlMs ?? DEFAULT_CASDOOR_JWKS_TTL_MS;
     this.clockSkewSeconds = options.clockSkewSeconds ?? DEFAULT_CASDOOR_CLOCK_SKEW_SECONDS;
     this.unknownKidCooldownMs = options.unknownKidCooldownMs ?? DEFAULT_CASDOOR_UNKNOWN_KID_COOLDOWN_MS;
@@ -357,12 +369,19 @@ export class CasdoorTokenVerifier {
     const hasNbf = claims.nbf !== undefined;
     const hasNumericNbf = typeof claims.nbf === 'number' && Number.isFinite(claims.nbf);
     const sub = asTrimmedString(claims.sub) || asTrimmedString(claims.id) || asTrimmedString(claims.name);
+    const iss = asTrimmedString(claims.iss);
+    const hasIss = iss.length > 0;
+    const hasAud = claims.aud !== undefined && claims.aud !== null;
     const validation = decideTokenValidation({
       hasNumericExp,
       isExpired: hasNumericExp && currentNowSec >= (claims.exp as number) + this.clockSkewSeconds,
       hasNbf,
       hasNumericNbf,
       isNotYetValid: hasNumericNbf && currentNowSec + this.clockSkewSeconds < (claims.nbf as number),
+      hasIss,
+      issMatches: hasIss && iss === this.expectedIssuer,
+      hasAud,
+      audMatches: claimAudienceMatches(claims.aud, this.expectedAudience),
       isForbidden: claims.isForbidden === true,
       isDeleted: claims.isDeleted === true,
       hasSub: Boolean(sub),
@@ -375,7 +394,7 @@ export class CasdoorTokenVerifier {
       },
     );
 
-    const isAdmin = claims.isAdmin === true || hasAdminRole(claims.roles);
+    const isAdmin = hasAdminRole(claims.roles);
     const identity: CasdoorVerifiedIdentity = {
       sub,
       userId: asTrimmedString(claims.id) || sub,

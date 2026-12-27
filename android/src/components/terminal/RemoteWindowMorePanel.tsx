@@ -121,9 +121,9 @@ function MenuToggleButton({
         cursor: 'pointer',
         ...(active
           ? {
-              background: 'var(--zterm-settings-accent)',
-              color: 'var(--zterm-settings-accent-text)',
-              borderColor: 'transparent',
+              background: 'var(--zterm-panel-active)',
+              color: 'var(--zterm-panel-active-text)',
+              borderColor: 'var(--zterm-panel-border)',
             }
           : {
               background: 'var(--zterm-panel-surface)',
@@ -666,8 +666,8 @@ export function RemoteWindowMorePanel({
                 fontSize: 12,
                 fontWeight: selected ? 700 : 500,
                 borderColor: selected ? 'transparent' : 'transparent',
-                background: selected ? 'var(--zterm-settings-accent)' : 'transparent',
-                color: selected ? 'var(--zterm-settings-accent-text)' : 'var(--zterm-panel-text)',
+                background: selected ? 'var(--zterm-panel-active)' : 'transparent',
+                color: selected ? 'var(--zterm-panel-active-text)' : 'var(--zterm-panel-text)',
               }}
             >
               {category.label}

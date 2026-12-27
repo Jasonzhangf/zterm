@@ -12,11 +12,18 @@ use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tokio::sync::{Mutex, RwLock};
 
 pub const DEFAULT_CHUNKED_SIZE_BYTES: u64 = 1024 * 1024;
 pub const MAX_CHUNKED_SIZE_BYTES: u64 = 16 * 1024 * 1024;
+pub const MAX_CHUNKED_TRANSFER_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+pub const MAX_CHUNKED_TOTAL_CHUNKS: u32 = 65_536;
+pub const CHUNKED_TRANSFER_PROTOCOL_VERSION: u32 = 2;
+pub const CHUNKED_TRANSFER_TTL_MS: u64 = 24 * 60 * 60 * 1000;
+const CHUNKED_GC_INTERVAL_MS: u64 = 60_000;
+const MAX_MISSING_CHUNKS_IN_PAYLOAD: usize = 256;
 const HASH_READ_BUF_BYTES: usize = 64 * 1024;
 
 #[derive(Default)]
@@ -34,6 +41,10 @@ pub struct ChunkedTransferInitRequest {
     pub total_bytes: u64,
     pub chunk_size: Option<u64>,
     pub avoid_overwrite: Option<bool>,
+    #[serde(default)]
+    pub protocol_version: Option<u32>,
+    #[serde(default)]
+    pub capabilities: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -55,7 +66,25 @@ pub struct ChunkedTransferMeta {
     #[serde(default)]
     pub avoid_overwrite: bool,
     pub created_at_ms: u64,
+    #[serde(default)]
+    pub updated_at_ms: u64,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChunkedTransferReceipt {
+    completed_at_ms: u64,
+    expected_sha256: Option<String>,
+    response: Value,
+}
+
+const CHUNKED_TRANSFER_CAPABILITIES: &[&str] = &[
+    "chunked-resumable",
+    "bounded-limits",
+    "status-missing-truncation",
+    "stale-gc",
+    "finalize-idempotent",
+];
 
 fn json_err(status: StatusCode, error: &str, message: impl Into<String>) -> Response {
     apply_cors(
@@ -93,20 +122,27 @@ fn compute_total_chunks(total_bytes: u64, chunk_size: u64) -> Result<u32, String
     let count = (total_bytes > 0)
         .then(|| total_bytes.div_ceil(chunk_size))
         .unwrap_or(0);
-    u32::try_from(count).map_err(|_| "totalChunks exceeds u32 capacity".to_string())
+    let total_chunks =
+        u32::try_from(count).map_err(|_| "totalChunks exceeds u32 capacity".to_string())?;
+    (total_chunks <= MAX_CHUNKED_TOTAL_CHUNKS)
+        .then_some(total_chunks)
+        .ok_or_else(|| format!("totalChunks exceeds limit ({MAX_CHUNKED_TOTAL_CHUNKS})"))
 }
 
 fn build_status_payload(meta: &ChunkedTransferMeta) -> Value {
     let completed = normalize_completed_chunks(&meta.completed_chunks, meta.total_chunks);
     let completed_set: BTreeSet<u32> = completed.iter().copied().collect();
+    let missing_count = meta.total_chunks.saturating_sub(completed.len() as u32);
     let missing: Vec<u32> = (0..meta.total_chunks)
         .filter(|idx| !completed_set.contains(idx))
+        .take(MAX_MISSING_CHUNKS_IN_PAYLOAD)
         .collect();
+    let missing_truncated = missing_count > missing.len() as u32;
     let received_bytes: u64 = completed
         .iter()
         .map(|&idx| expected_chunk_len(meta.total_bytes, meta.chunk_size, idx))
         .sum();
-    let complete = missing.is_empty();
+    let complete = missing_count == 0;
     json!({
         "ok": true,
         "transferId": meta.transfer_id,
@@ -115,8 +151,12 @@ fn build_status_payload(meta: &ChunkedTransferMeta) -> Value {
         "totalChunks": meta.total_chunks,
         "completedChunks": completed,
         "missingChunks": missing,
+        "missingChunkCount": missing_count,
+        "missingChunksTruncated": missing_truncated,
         "receivedBytes": received_bytes,
         "complete": complete,
+        "protocolVersion": CHUNKED_TRANSFER_PROTOCOL_VERSION,
+        "capabilities": CHUNKED_TRANSFER_CAPABILITIES,
     })
 }
 
@@ -174,18 +214,21 @@ fn read_meta_sync(path: &Path) -> Result<Option<ChunkedTransferMeta>, String> {
         .transpose()
 }
 
-fn write_meta_atomic_sync(path: &Path, meta: &ChunkedTransferMeta) -> Result<(), String> {
-    let encoded = serde_json::to_vec_pretty(meta)
-        .map_err(|e| format!("failed to serialize transfer metadata: {e}"))?;
+fn write_json_atomic_sync<T: Serialize>(
+    path: &Path,
+    value: &T,
+    label: &str,
+    fallback_name: &str,
+) -> Result<(), String> {
+    let encoded = serde_json::to_vec_pretty(value)
+        .map_err(|e| format!("failed to serialize {label}: {e}"))?;
     let parent = path
         .parent()
-        .ok_or_else(|| "metadata path has no parent directory".to_string())?;
+        .ok_or_else(|| format!("{label} path has no parent directory"))?;
     fs::create_dir_all(parent).map_err(|e| format!("failed to create partial dir: {e}"))?;
     let tmp_name = format!(
         "{}.{}.tmp",
-        path.file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("transfer.meta.json"),
+        path.file_name().and_then(|n| n.to_str()).unwrap_or(fallback_name),
         uuid::Uuid::new_v4()
     );
     let tmp_path = parent.join(tmp_name);
@@ -197,14 +240,15 @@ fn write_meta_atomic_sync(path: &Path, meta: &ChunkedTransferMeta) -> Result<(),
             f.write_all(&encoded)?;
             f.sync_all()
         })
-        .map_err(|e| format!("failed to write temp transfer metadata: {e}"))
-        .and_then(|()| {
-            fs::rename(&tmp_path, path)
-                .map_err(|e| format!("failed to commit transfer metadata: {e}"))
-        })
+        .map_err(|e| format!("failed to write temp {label}: {e}"))
+        .and_then(|()| fs::rename(&tmp_path, path).map_err(|e| format!("failed to commit {label}: {e}")))
         .inspect_err(|_| {
             let _ = fs::remove_file(&tmp_path);
         })
+}
+
+fn write_meta_atomic_sync(path: &Path, meta: &ChunkedTransferMeta) -> Result<(), String> {
+    write_json_atomic_sync(path, meta, "transfer metadata", "transfer.meta.json")
 }
 
 fn ensure_part_file_sync(part_path: &Path, total_bytes: u64) -> Result<(), String> {
@@ -222,11 +266,86 @@ fn ensure_part_file_sync(part_path: &Path, total_bytes: u64) -> Result<(), Strin
         .metadata()
         .map_err(|e| format!("failed to stat staging part file: {e}"))?
         .len();
-    (cur_len < total_bytes)
-        .then(|| file.set_len(total_bytes))
-        .transpose()
-        .map_err(|e| format!("failed to preallocate staging part file: {e}"))?;
+    if cur_len > total_bytes {
+        file.set_len(0)
+            .map_err(|e| format!("failed to reset oversized staging part file: {e}"))?;
+    }
     Ok(())
+}
+
+fn path_age_ms(path: &Path, now_ms: u64) -> Option<u64> {
+    let modified = fs::metadata(path).ok()?.modified().ok()?;
+    let ms = modified.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
+    let modified_ms = u64::try_from(ms).ok()?;
+    Some(now_ms.saturating_sub(modified_ms))
+}
+
+fn cleanup_stale_chunk_files_sync(partial_dir: &Path, now_ms: u64) -> usize {
+    let Ok(entries) = fs::read_dir(partial_dir) else {
+        return 0;
+    };
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if name.ends_with(".meta.json") {
+            let stale = read_meta_sync(&path)
+                .ok()
+                .flatten()
+                .map(|meta| {
+                    now_ms.saturating_sub(meta.created_at_ms.max(meta.updated_at_ms))
+                        >= CHUNKED_TRANSFER_TTL_MS
+                })
+                .unwrap_or_else(|| path_age_ms(&path, now_ms).is_some_and(|age| age >= CHUNKED_TRANSFER_TTL_MS));
+            if stale {
+                let part_path = path.with_file_name(name.trim_end_matches(".meta.json").to_string() + ".part");
+                let _ = fs::remove_file(&path);
+                let _ = fs::remove_file(&part_path);
+                removed += 1;
+            }
+        } else if name.ends_with(".part") {
+            let meta_path = path.with_file_name(name.trim_end_matches(".part").to_string() + ".meta.json");
+            let done_path = path.with_file_name(name.trim_end_matches(".part").to_string() + ".done.json");
+            if !meta_path.exists()
+                && !done_path.exists()
+                && path_age_ms(&path, now_ms).is_some_and(|age| age >= CHUNKED_TRANSFER_TTL_MS)
+            {
+                let _ = fs::remove_file(&path);
+                removed += 1;
+            }
+        } else if name.ends_with(".done.json") {
+            let stale = fs::read_to_string(&path)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<ChunkedTransferReceipt>(&raw).ok())
+                .map(|receipt| now_ms.saturating_sub(receipt.completed_at_ms) >= CHUNKED_TRANSFER_TTL_MS)
+                .unwrap_or_else(|| path_age_ms(&path, now_ms).is_some_and(|age| age >= CHUNKED_TRANSFER_TTL_MS));
+            if stale {
+                let _ = fs::remove_file(&path);
+                removed += 1;
+            }
+        }
+    }
+    removed
+}
+
+fn read_receipt_sync(path: &Path) -> Result<Option<ChunkedTransferReceipt>, String> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let raw = fs::read_to_string(path)
+        .map_err(|e| format!("failed to read transfer receipt: {e}"))?;
+    serde_json::from_str::<ChunkedTransferReceipt>(&raw)
+        .map(Some)
+        .map_err(|e| format!("failed to parse transfer receipt: {e}"))
+}
+
+fn write_receipt_atomic_sync(path: &Path, receipt: &ChunkedTransferReceipt) -> Result<(), String> {
+    write_json_atomic_sync(path, receipt, "transfer receipt", "transfer.done.json")
 }
 
 #[cfg(unix)]
@@ -300,27 +419,6 @@ async fn load_meta_or_err(meta_path: PathBuf) -> Result<ChunkedTransferMeta, Res
     loaded.ok_or_else(|| json_err(StatusCode::NOT_FOUND, "transfer_not_found", "transfer not found"))
 }
 
-async fn verify_sha_when_present(path: PathBuf, expected: String) -> Result<(), String> {
-    let opt = (!expected.is_empty()).then_some(expected);
-    let fut = opt.map(|exp| async move {
-        let actual = tokio::task::spawn_blocking(move || file_sha256_checked(&path))
-            .await
-            .map_err(|e| format!("sha256 task failed: {e}"))??;
-        verify_digest_eq(&exp, &actual, "file sha256")
-    });
-    match_free_opt_future(fut).await
-}
-
-async fn match_free_opt_future(
-    fut: Option<impl std::future::Future<Output = Result<(), String>>>,
-) -> Result<(), String> {
-    let mut iter = fut.into_iter();
-    let first = iter.next();
-    futures_util::future::OptionFuture::from(first)
-        .await
-        .unwrap_or(Ok(()))
-}
-
 async fn move_file_atomic(src: &Path, dst: &Path) -> Result<(), String> {
     let rename_err = tokio::fs::rename(src, dst).await.err();
     let fallback_fut = rename_err.map(|err| async move {
@@ -341,6 +439,34 @@ impl TransferManager {
             self.partial_dir.join(format!("{safe_id}.part")),
             self.partial_dir.join(format!("{safe_id}.meta.json")),
         )
+    }
+
+    fn chunk_receipt_path(&self, safe_id: &str) -> PathBuf {
+        self.partial_dir.join(format!("{safe_id}.done.json"))
+    }
+
+    fn maybe_gc_chunked_state(&self) {
+        let now = now_ms();
+        let last = self.last_chunk_gc_ms.load(Ordering::Relaxed);
+        if last != 0 && now.saturating_sub(last) < CHUNKED_GC_INTERVAL_MS {
+            return;
+        }
+        if self
+            .last_chunk_gc_ms
+            .compare_exchange(last, now, Ordering::AcqRel, Ordering::Relaxed)
+            .is_err()
+        {
+            return;
+        }
+        cleanup_stale_chunk_files_sync(&self.partial_dir, now);
+        let mut locks = self.chunk_locks.lock().unwrap();
+        locks.retain(|safe_id, arc| {
+            if Arc::strong_count(arc) > 1 {
+                return true;
+            }
+            let (part_path, meta_path) = self.chunk_paths(safe_id);
+            meta_path.exists() || part_path.exists()
+        });
     }
 
     fn acquire_chunk_lock(&self, safe_id: &str) -> Arc<TransferChunkLock> {
@@ -369,6 +495,36 @@ impl TransferManager {
             .filter(|s| !s.is_empty())
             .map(|s| s.to_string())
             .unwrap_or_else(|| format!("xfer-{}", uuid::Uuid::new_v4()));
+        if let Some(version) = req.protocol_version {
+            if version != CHUNKED_TRANSFER_PROTOCOL_VERSION {
+                return Err(json_err(
+                    StatusCode::UPGRADE_REQUIRED,
+                    "unsupported_protocol",
+                    format!(
+                        "unsupported transfer protocol version {version}; expected {CHUNKED_TRANSFER_PROTOCOL_VERSION}"
+                    ),
+                ));
+            }
+        }
+        if let Some(capabilities) = req.capabilities.as_deref() {
+            if !capabilities.iter().any(|cap| cap == "chunked-resumable") {
+                return Err(json_err(
+                    StatusCode::UPGRADE_REQUIRED,
+                    "unsupported_protocol",
+                    "client capabilities must include chunked-resumable",
+                ));
+            }
+        }
+        if req.total_bytes > MAX_CHUNKED_TRANSFER_BYTES {
+            return Err(json_err(
+                StatusCode::BAD_REQUEST,
+                "transfer_too_large",
+                format!(
+                    "totalBytes {} exceeds maximum {}",
+                    req.total_bytes, MAX_CHUNKED_TRANSFER_BYTES
+                ),
+            ));
+        }
         let safe_id = sanitize_id(&raw_id);
         let file_name =
             sanitize_single_name(req.file_name.as_deref().unwrap_or("upload.bin"), "upload.bin");
@@ -379,20 +535,28 @@ impl TransferManager {
             .clamp(1, MAX_CHUNKED_SIZE_BYTES);
         let total_chunks = compute_total_chunks(req.total_bytes, requested_chunk_size)
             .map_err(|msg| json_err(StatusCode::BAD_REQUEST, "invalid_chunk_config", msg))?;
+        self.maybe_gc_chunked_state();
 
         let lock = self.acquire_chunk_lock(&safe_id);
         let _io_guard = lock.io.write().await;
         let _meta_guard = lock.meta.lock().await;
         let (part_path, meta_path) = self.chunk_paths(&safe_id);
+        let receipt_path = self.chunk_receipt_path(&safe_id);
         let avoid_overwrite = req.avoid_overwrite.unwrap_or(false);
 
         let status = tokio::task::spawn_blocking(move || -> Result<Value, String> {
+            if receipt_path.exists() {
+                return Err("transferId already completed".to_string());
+            }
             let existing = read_meta_sync(&meta_path)?;
             let meta = existing
                 .map(|mut m| {
                     validate_existing_meta(&m, req.total_bytes, requested_chunk_size)?;
                     m.completed_chunks =
                         normalize_completed_chunks(&m.completed_chunks, m.total_chunks);
+                    if m.updated_at_ms == 0 {
+                        m.updated_at_ms = m.created_at_ms;
+                    }
                     Ok::<ChunkedTransferMeta, String>(m)
                 })
                 .transpose()?
@@ -406,6 +570,7 @@ impl TransferManager {
                     completed_chunks: Vec::new(),
                     avoid_overwrite,
                     created_at_ms: now_ms(),
+                    updated_at_ms: now_ms(),
                 });
             ensure_part_file_sync(&part_path, meta.total_bytes)?;
             write_meta_atomic_sync(&meta_path, &meta)?;
@@ -523,6 +688,7 @@ impl TransferManager {
                         .collect();
                 completed.insert(index);
                 current.completed_chunks = completed.into_iter().collect();
+                current.updated_at_ms = now_ms();
                 write_meta_atomic_sync(&meta_path, &current)?;
                 let mut status = build_status_payload(&current);
                 let _ = status.as_object_mut().map(|obj| {
@@ -556,6 +722,7 @@ impl TransferManager {
         transfer_id: String,
     ) -> Result<Response, Response> {
         let safe_id = sanitize_id(&transfer_id);
+        self.maybe_gc_chunked_state();
         let (_, meta_path) = self.chunk_paths(&safe_id);
         let meta = load_meta_or_err(meta_path).await?;
         Ok(apply_cors(Json(build_status_payload(&meta)).into_response()))
@@ -580,10 +747,25 @@ impl TransferManager {
     ) -> Result<Response, Response> {
         let safe_id = sanitize_id(&transfer_id);
         let (part_path, meta_path) = self.chunk_paths(&safe_id);
+        let receipt_path = self.chunk_receipt_path(&safe_id);
         let expected_sha = parse_finalize_sha(&headers, &body);
         let lock = self.acquire_chunk_lock(&safe_id);
         let _io_guard = lock.io.write().await;
         let _meta_guard = lock.meta.lock().await;
+
+        if let Some(receipt) = read_receipt_sync(&receipt_path)
+            .map_err(|msg| json_err(StatusCode::INTERNAL_SERVER_ERROR, "receipt_read_failed", msg))?
+        {
+            if let (Some(expected), Some(recorded)) =
+                (expected_sha.as_deref(), receipt.expected_sha256.as_deref())
+            {
+                verify_digest_eq(expected, recorded, "file sha256")
+                    .map_err(|msg| json_err(StatusCode::BAD_REQUEST, "file_sha256_mismatch", msg))?;
+            }
+            return Ok(apply_cors(
+                (StatusCode::OK, Json(receipt.response)).into_response(),
+            ));
+        }
 
         let meta = load_meta_or_err(meta_path.clone()).await?;
         let status_payload = build_status_payload(&meta);
@@ -603,6 +785,14 @@ impl TransferManager {
                             .get("missingChunks")
                             .cloned()
                             .unwrap_or_else(|| json!([])),
+                        "missingChunkCount": status_payload
+                            .get("missingChunkCount")
+                            .cloned()
+                            .unwrap_or_else(|| json!(0)),
+                        "missingChunksTruncated": status_payload
+                            .get("missingChunksTruncated")
+                            .cloned()
+                            .unwrap_or_else(|| json!(false)),
                     })),
                 )
                     .into_response(),
@@ -626,9 +816,21 @@ impl TransferManager {
                 )
             })?;
 
-        verify_sha_when_present(part_path.clone(), expected_sha.unwrap_or_default())
+        let hash_part_path = part_path.clone();
+        let actual_sha = tokio::task::spawn_blocking(move || file_sha256_checked(&hash_part_path))
             .await
-            .map_err(|msg| json_err(StatusCode::BAD_REQUEST, "file_sha256_mismatch", msg))?;
+            .map_err(|e| {
+                json_err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "file_sha256_task_failed",
+                    format!("sha256 task failed: {e}"),
+                )
+            })?
+            .map_err(|msg| json_err(StatusCode::INTERNAL_SERVER_ERROR, "file_sha256_failed", msg))?;
+        if let Some(expected) = expected_sha.as_deref() {
+            verify_digest_eq(expected, &actual_sha, "file sha256")
+                .map_err(|msg| json_err(StatusCode::BAD_REQUEST, "file_sha256_mismatch", msg))?;
+        }
 
         let final_path = self.resolve_final_destination_with_collision(
             &meta.target_dir,
@@ -639,8 +841,6 @@ impl TransferManager {
         move_file_atomic(&part_path, &final_path)
             .await
             .map_err(|msg| json_err(StatusCode::INTERNAL_SERVER_ERROR, "finalize_move_failed", msg))?;
-        let _ = tokio::fs::remove_file(&meta_path).await;
-        let _ = self.chunk_locks.lock().unwrap().remove(&safe_id);
 
         let final_bytes = tokio::fs::metadata(&final_path)
             .await
@@ -650,16 +850,35 @@ impl TransferManager {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| meta.file_name.clone());
+        let response_payload = json!({
+            "ok": true,
+            "complete": true,
+            "transferId": meta.transfer_id,
+            "path": final_path.display().to_string(),
+            "fileName": final_name,
+            "bytes": final_bytes,
+        });
+        let receipt = ChunkedTransferReceipt {
+            completed_at_ms: now_ms(),
+            expected_sha256: Some(actual_sha),
+            response: response_payload.clone(),
+        };
+        let receipt_write_path = receipt_path.clone();
+        tokio::task::spawn_blocking(move || write_receipt_atomic_sync(&receipt_write_path, &receipt))
+            .await
+            .map_err(|e| {
+                json_err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "receipt_task_failed",
+                    format!("receipt task failed: {e}"),
+                )
+            })?
+            .map_err(|msg| json_err(StatusCode::INTERNAL_SERVER_ERROR, "receipt_write_failed", msg))?;
+        let _ = tokio::fs::remove_file(&meta_path).await;
+        let _ = tokio::fs::remove_file(&part_path).await;
+        let _ = self.chunk_locks.lock().unwrap().remove(&safe_id);
         Ok(apply_cors(
-            Json(json!({
-                "ok": true,
-                "complete": true,
-                "transferId": meta.transfer_id,
-                "path": final_path.display().to_string(),
-                "fileName": final_name,
-                "bytes": final_bytes,
-            }))
-            .into_response(),
+            (StatusCode::OK, Json(response_payload)).into_response(),
         ))
     }
 }
@@ -699,6 +918,8 @@ mod tests {
                 total_bytes,
                 chunk_size: Some(chunk_size),
                 avoid_overwrite: Some(false),
+                protocol_version: None,
+                capabilities: None,
             })
             .await,
         )
@@ -796,6 +1017,8 @@ mod tests {
                     total_bytes,
                     chunk_size: Some(chunk_size),
                     avoid_overwrite: Some(true),
+                protocol_version: None,
+                capabilities: None,
                 })
                 .await,
             )
@@ -835,6 +1058,8 @@ mod tests {
                 total_bytes,
                 chunk_size: Some(chunk_size),
                 avoid_overwrite: Some(true),
+                protocol_version: None,
+                capabilities: None,
             })
             .await,
         )
@@ -949,6 +1174,8 @@ mod tests {
                 total_bytes: 0,
                 chunk_size: None,
                 avoid_overwrite: Some(false),
+                protocol_version: None,
+                capabilities: None,
             })
             .await,
         )
@@ -965,6 +1192,252 @@ mod tests {
         assert_eq!(fin_st, StatusCode::OK);
         assert_eq!(fin_body["bytes"], 0);
         assert_eq!(fs::read(tmp.join("empty.bin")).unwrap(), Vec::<u8>::new());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    fn init_request(
+        transfer_id: &str,
+        target_dir: &str,
+        total_bytes: u64,
+        chunk_size: Option<u64>,
+        protocol_version: Option<u32>,
+        capabilities: Option<Vec<String>>,
+    ) -> ChunkedTransferInitRequest {
+        ChunkedTransferInitRequest {
+            transfer_id: Some(transfer_id.to_string()),
+            file_name: Some("limit.bin".to_string()),
+            target_dir: Some(target_dir.to_string()),
+            total_bytes,
+            chunk_size,
+            avoid_overwrite: Some(false),
+            protocol_version,
+            capabilities,
+        }
+    }
+
+    #[tokio::test]
+    async fn chunked_enforces_limits_protocol_and_does_not_preallocate_part() {
+        let tmp = std::env::temp_dir().join(format!("zterm-chunked-limits-{}", uuid::Uuid::new_v4()));
+        let tm = TransferManager::new(&tmp);
+        let dir = tmp.display().to_string();
+
+        let (too_big_st, too_big) = read_json(
+            tm.handle_http_chunked_init(init_request(
+                "too-big",
+                &dir,
+                MAX_CHUNKED_TRANSFER_BYTES + 1,
+                Some(1024),
+                Some(CHUNKED_TRANSFER_PROTOCOL_VERSION),
+                None,
+            ))
+            .await,
+        )
+        .await;
+        assert_eq!(too_big_st, StatusCode::BAD_REQUEST);
+        assert_eq!(too_big["error"], "transfer_too_large");
+
+        let (too_many_st, too_many) = read_json(
+            tm.handle_http_chunked_init(init_request(
+                "too-many",
+                &dir,
+                u64::from(MAX_CHUNKED_TOTAL_CHUNKS) + 1,
+                Some(1),
+                Some(CHUNKED_TRANSFER_PROTOCOL_VERSION),
+                None,
+            ))
+            .await,
+        )
+        .await;
+        assert_eq!(too_many_st, StatusCode::BAD_REQUEST);
+        assert_eq!(too_many["error"], "invalid_chunk_config");
+
+        let (old_proto_st, old_proto) = read_json(
+            tm.handle_http_chunked_init(init_request(
+                "old-proto",
+                &dir,
+                4096,
+                Some(1024),
+                Some(1),
+                None,
+            ))
+            .await,
+        )
+        .await;
+        assert_eq!(old_proto_st, StatusCode::UPGRADE_REQUIRED);
+        assert_eq!(old_proto["error"], "unsupported_protocol");
+
+        let (bad_caps_st, bad_caps) = read_json(
+            tm.handle_http_chunked_init(init_request(
+                "bad-caps",
+                &dir,
+                4096,
+                Some(1024),
+                Some(CHUNKED_TRANSFER_PROTOCOL_VERSION),
+                Some(vec!["unknown-cap".to_string()]),
+            ))
+            .await,
+        )
+        .await;
+        assert_eq!(bad_caps_st, StatusCode::UPGRADE_REQUIRED);
+        assert_eq!(bad_caps["error"], "unsupported_protocol");
+
+        let (st, init) = read_json(
+            tm.handle_http_chunked_init(init_request(
+                "no-prealloc",
+                &dir,
+                4096,
+                Some(1024),
+                Some(CHUNKED_TRANSFER_PROTOCOL_VERSION),
+                Some(vec!["chunked-resumable".to_string()]),
+            ))
+            .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(init["protocolVersion"], CHUNKED_TRANSFER_PROTOCOL_VERSION);
+        assert!(init["capabilities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|cap| cap == "finalize-idempotent"));
+        let part_len = fs::metadata(tm.partial_dir.join("no-prealloc.part"))
+            .unwrap()
+            .len();
+        assert_eq!(part_len, 0);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn chunked_bounds_missing_chunks_and_cleans_stale_files_and_locks() {
+        let tmp = std::env::temp_dir().join(format!("zterm-chunked-gc-{}", uuid::Uuid::new_v4()));
+        let tm = TransferManager::new(&tmp);
+        let (st, init) = read_json(
+            tm.handle_http_chunked_init(init_request(
+                "many-missing",
+                &tmp.display().to_string(),
+                300,
+                Some(1),
+                Some(CHUNKED_TRANSFER_PROTOCOL_VERSION),
+                Some(vec!["chunked-resumable".to_string()]),
+            ))
+            .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(init["totalChunks"], 300);
+        assert_eq!(init["missingChunkCount"], 300);
+        assert_eq!(init["missingChunksTruncated"], true);
+        assert_eq!(init["missingChunks"].as_array().unwrap().len(), 256);
+
+        let now = now_ms();
+        let stale_meta_path = tm.partial_dir.join("stale.meta.json");
+        let stale_part_path = tm.partial_dir.join("stale.part");
+        let stale_receipt_path = tm.partial_dir.join("stale.done.json");
+        let stale_meta = ChunkedTransferMeta {
+            transfer_id: "stale".to_string(),
+            file_name: "stale.bin".to_string(),
+            target_dir: tmp.display().to_string(),
+            total_bytes: 16,
+            chunk_size: 16,
+            total_chunks: 1,
+            completed_chunks: vec![],
+            avoid_overwrite: false,
+            created_at_ms: now.saturating_sub(CHUNKED_TRANSFER_TTL_MS + 1),
+            updated_at_ms: now.saturating_sub(CHUNKED_TRANSFER_TTL_MS + 1),
+        };
+        write_meta_atomic_sync(&stale_meta_path, &stale_meta).unwrap();
+        fs::write(&stale_part_path, b"stale").unwrap();
+        write_receipt_atomic_sync(
+            &stale_receipt_path,
+            &ChunkedTransferReceipt {
+                completed_at_ms: now.saturating_sub(CHUNKED_TRANSFER_TTL_MS + 1),
+                expected_sha256: None,
+                response: json!({ "ok": true }),
+            },
+        )
+        .unwrap();
+        let removed = cleanup_stale_chunk_files_sync(&tm.partial_dir, now);
+        assert!(removed >= 2);
+        assert!(!stale_meta_path.exists());
+        assert!(!stale_part_path.exists());
+        assert!(!stale_receipt_path.exists());
+
+        {
+            let _idle_lock = tm.acquire_chunk_lock("idle-without-files");
+        }
+        tm.last_chunk_gc_ms.store(0, Ordering::Relaxed);
+        tm.maybe_gc_chunked_state();
+        assert!(!tm.chunk_locks.lock().unwrap().contains_key("idle-without-files"));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn chunked_finalize_is_idempotent_and_rejects_sha_mismatch_on_retry() {
+        let tmp = std::env::temp_dir().join(format!("zterm-chunked-idem-{}", uuid::Uuid::new_v4()));
+        let tm = TransferManager::new(&tmp);
+        let payload = b"idempotent-finalize".to_vec();
+        let sha = sha256_hex(&payload);
+        let (st, _) = read_json(
+            tm.handle_http_chunked_init(init_request(
+                "idem-1",
+                &tmp.display().to_string(),
+                payload.len() as u64,
+                Some(payload.len() as u64),
+                Some(CHUNKED_TRANSFER_PROTOCOL_VERSION),
+                Some(vec!["chunked-resumable".to_string()]),
+            ))
+            .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (put_st, _) = read_json(
+            tm.handle_http_chunked_put(
+                "idem-1".to_string(),
+                0,
+                HeaderMap::new(),
+                Body::from(payload.clone()),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(put_st, StatusCode::OK);
+
+        let mut fin_headers = HeaderMap::new();
+        fin_headers.insert("x-file-sha256", HeaderValue::from_str(&sha).unwrap());
+        let (fin_st, fin_body) = read_json(
+            tm.handle_http_chunked_finalize("idem-1".to_string(), fin_headers.clone(), bytes::Bytes::new())
+                .await,
+        )
+        .await;
+        assert_eq!(fin_st, StatusCode::OK, "{fin_body}");
+        assert_eq!(fin_body["bytes"], payload.len() as u64);
+        assert!(!tm.partial_dir.join("idem-1.meta.json").exists());
+        assert!(!tm.partial_dir.join("idem-1.part").exists());
+        assert!(tm.partial_dir.join("idem-1.done.json").exists());
+
+        let (retry_st, retry_body) = read_json(
+            tm.handle_http_chunked_finalize("idem-1".to_string(), fin_headers, bytes::Bytes::new())
+                .await,
+        )
+        .await;
+        assert_eq!(retry_st, StatusCode::OK);
+        assert_eq!(retry_body, fin_body);
+        assert_eq!(fs::read(tmp.join("limit.bin")).unwrap(), payload);
+
+        let mut wrong_headers = HeaderMap::new();
+        wrong_headers.insert(
+            "x-file-sha256",
+            HeaderValue::from_static(
+                "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            ),
+        );
+        let (wrong_st, wrong_body) = read_json(
+            tm.handle_http_chunked_finalize("idem-1".to_string(), wrong_headers, bytes::Bytes::new())
+                .await,
+        )
+        .await;
+        assert_eq!(wrong_st, StatusCode::BAD_REQUEST);
+        assert_eq!(wrong_body["error"], "file_sha256_mismatch");
         let _ = fs::remove_dir_all(&tmp);
     }
 }

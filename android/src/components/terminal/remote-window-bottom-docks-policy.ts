@@ -5,7 +5,7 @@ import {
   evalNetworkWasm,
   isRemoteWindowBrowserTarget,
 } from '@zterm/shared';
-import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
+import { decideWorkspaceExact, decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { MinimalIconName } from '@zterm/shared/ui/minimal-icons';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 
@@ -645,6 +645,13 @@ export const REMOTE_WINDOW_BOTTOM_QUICK_STRIP_LAYOUT_TABLE: readonly BottomQuick
   { portraitNarrow: false, hasVerticalSpace: false, enoughItems: false, suppressedByWideOrRails: true, ...BOTTOM_QUICK_STRIP_SINGLE_ROW_STYLE },
 ];
 
+const BOTTOM_QUICK_STRIP_VERTICAL_SPACE_RULES = [
+  { hasMeasuredBlank: true, measuredBlankEnough: true, hasVerticalSpace: true },
+  { hasMeasuredBlank: true, measuredBlankEnough: false, hasVerticalSpace: false },
+  { hasMeasuredBlank: false, heightEnough: true, hasVerticalSpace: true },
+  { hasMeasuredBlank: false, heightEnough: false, hasVerticalSpace: false },
+] as const;
+
 export function decideBottomQuickStripLayout(
   facts: BottomQuickStripLayoutFacts,
   table: readonly BottomQuickStripLayoutRule[] = REMOTE_WINDOW_BOTTOM_QUICK_STRIP_LAYOUT_TABLE,
@@ -653,9 +660,11 @@ export function decideBottomQuickStripLayout(
   const height = Math.max(0, facts.stageHeightPx);
   const hasMeasuredBlank = typeof facts.bottomBlankPx === 'number' && Number.isFinite(facts.bottomBlankPx);
   const portraitNarrow = width > 0 && width < 560 && (height <= 0 || height > width);
-  const hasVerticalSpace = hasMeasuredBlank
-    ? (facts.bottomBlankPx as number) >= 72
-    : (height >= 520 && height >= width * 1.15);
+  const hasVerticalSpace = decideWorkspaceOrdered(BOTTOM_QUICK_STRIP_VERTICAL_SPACE_RULES, {
+    hasMeasuredBlank,
+    measuredBlankEnough: Number(facts.bottomBlankPx) >= 72,
+    heightEnough: height >= 520 && height >= width * 1.15,
+  }).hasVerticalSpace;
   const enoughItems = facts.itemCount >= 4;
   const suppressedByWideOrRails = Boolean(facts.landscapeFloating || facts.hasSideRails);
   return decideWorkspaceExact(table, {
