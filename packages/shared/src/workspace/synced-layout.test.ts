@@ -118,6 +118,15 @@ describe('synced-layout shared contract and operators', () => {
     };
     const parsed = parseSyncedWindowGroupDraft(withWindows);
     expect(parsed.windows).toEqual(withWindows.windows);
+    const tree = { type: 'split', direction: 'column', ratio: 0.37,
+      first: { type: 'leaf', itemId: 'w2' }, second: { type: 'leaf', itemId: 'w1' } } as const;
+    const withTree = (desktopSplitTree: unknown) => parseSyncedWindowGroupDraft({
+      ...base, windows: [{ ...parsed.windows![0], desktopSplitTree }, parsed.windows![1]],
+    });
+    expect(withTree(tree).windows?.[0]?.desktopSplitTree).toEqual(tree);
+    expect(() => withTree({ ...tree, first: { type: 'leaf', itemId: 'w3' } })).toThrow(LayoutSyncValidationError);
+    expect(() => withTree({ ...tree, first: tree.second })).toThrow(LayoutSyncValidationError);
+    expect(() => withTree(tree.first)).toThrow(LayoutSyncValidationError);
     expect(computeSyncedLayoutContentHash(parsed)).not.toBe(computeSyncedLayoutContentHash(base));
     expect(computeSyncedLayoutContentHash({ ...parsed, desktopSplitTree: undefined }))
       .toBe(computeSyncedLayoutContentHash(parsed));

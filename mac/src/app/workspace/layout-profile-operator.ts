@@ -416,10 +416,12 @@ export function applyMacLayoutProfileToWorkbench(
   current: MacWorkbenchState,
   profile: MacLayoutProfile,
 ): MacWorkbenchState {
+  const docked = profile.appTabs.filter(tab => tab.floating !== true);
   const applyNonEmpty = (): MacWorkbenchState => {
-    const arrangedAppTabs = profile.presentation
-      ? profile.appTabs.map((tab) => arrangeMacAppTabForPresentation(tab, profile.presentation!))
-      : profile.appTabs;
+    const arrangedAppTabs = docked.map(tab =>
+      !profile.presentation || (profile.presentation === 'auto' && tab.paneTreeRoot)
+        ? tab
+        : arrangeMacAppTabForPresentation(tab, profile.presentation));
     const activeAppTab = arrangedAppTabs.find((t) => t.id === profile.activeAppTabId) ?? arrangedAppTabs[0]!;
     return {
       ...current,
@@ -429,7 +431,7 @@ export function applyMacLayoutProfileToWorkbench(
       activeAppTabId: activeAppTab.id,
     };
   };
-  return profile.appTabs.length === 0 ? current : applyNonEmpty();
+  return docked.length === 0 ? current : applyNonEmpty();
 }
 
 export interface MacFloatingLayoutSnapshot {

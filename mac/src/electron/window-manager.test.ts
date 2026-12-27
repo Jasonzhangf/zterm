@@ -725,7 +725,11 @@ describe('MacWindowManager', () => {
       resolveDisplayContextForWindow: () => displayCtx,
     });
     const fullscreen = firstManager.createWindow();
+    const stableBounds = firstManager.getWindowRecord(fullscreen.windowId)?.bounds;
     firstManager.applyWindowDisplayAction(fullscreen.windowId, 'enter-fullscreen', displayCtx);
+    firstWindows[0]!.setBounds(displayCtx.workArea);
+    firstManager.focusLastFocusedWindow();
+    expect(firstManager.getWindowRecord(fullscreen.windowId)?.bounds).toEqual(stableBounds);
     const collapsed = firstManager.createWindow();
     firstManager.applyWindowDisplayAction(collapsed.windowId, 'collapse', displayCtx);
     const orb = firstManager.createWindow();
