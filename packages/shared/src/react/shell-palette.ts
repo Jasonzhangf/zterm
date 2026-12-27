@@ -1,3 +1,8 @@
+import { applyDesignTokens, DESIGN_SKIN_BY_SHELL_SKIN } from './design-tokens';
+
+// Legacy --shell-* roles. Values migrate to the DESIGN.md baseline roles
+// (react/design-tokens.ts) per DESIGN.md §6; applyShellPalette already emits
+// the canonical --design-* variables alongside the legacy --shell-* ones.
 export const SHELL_PALETTE = {
   light: {
     panelBg: '#f6f8fa',
@@ -35,6 +40,7 @@ export function applyShellPalette(
   root.dataset.shellTheme = skin;
   root.style.colorScheme = skin === 'light' ? 'light' : 'dark';
   for (const [role, value] of Object.entries(SHELL_PALETTE[skin])) root.style.setProperty(`--shell-${role}`, value);
+  applyDesignTokens(root, DESIGN_SKIN_BY_SHELL_SKIN[skin]);
 }
 
 export function followSystemShellPalette(

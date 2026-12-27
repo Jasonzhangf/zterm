@@ -10,6 +10,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./react/shell-palette": "./src/react/shell-palette.ts",
+    "./react/design-tokens": "./src/react/design-tokens.ts",
     "./workspace/workspace-focus": "./src/workspace/workspace-focus.ts",
     "./workspace/workspace-policy-wasm": "./src/workspace/workspace-policy-wasm.ts",
     "./workspace/workspace-profile": "./src/workspace/workspace-profile.ts",

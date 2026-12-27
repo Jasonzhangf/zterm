@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "note": "Ratchet baseline for scripts/check-ui-design.mjs (DESIGN.md §7). Only tighten via --write-baseline; never raise.",
+  "totals": {
+    "css-box-shadow": 89,
+    "css-text-shadow": 13,
+    "css-backdrop-filter": 20,
+    "css-gradient": 35,
+    "css-filter-blur": 5,
+    "css-font-size-small": 23,
+    "css-font-weight-heavy": 36,
+    "css-radius-large": 47,
+    "inline-box-shadow": 136,
+    "inline-text-shadow": 11,
+    "inline-backdrop": 27,
+    "inline-gradient": 13,
+    "inline-font-size-small": 131,
+    "inline-font-weight-heavy": 330,
+    "inline-radius-large": 267
+  },
+  "byPlatform": {
+    "android": {
+      "inline-font-weight-heavy": 301,
+      "css-box-shadow": 62,
+      "css-text-shadow": 13,
+      "css-backdrop-filter": 12,
+      "css-gradient": 26,
+      "css-filter-blur": 4,
+      "css-font-size-small": 18,
+      "css-radius-large": 22,
+      "inline-box-shadow": 99,
+      "inline-text-shadow": 9,
+      "inline-font-size-small": 33,
+      "inline-radius-large": 245,
+      "inline-backdrop": 19,
+      "css-font-weight-heavy": 8,
+      "inline-gradient": 6
+    },
+    "mac": {
+      "inline-box-shadow": 31,
+      "inline-font-size-small": 91,
+      "inline-font-weight-heavy": 20,
+      "inline-radius-large": 17,
+      "css-box-shadow": 25,
+      "inline-backdrop": 7,
+      "inline-text-shadow": 2,
+      "inline-gradient": 1,
+      "css-backdrop-filter": 8,
+      "css-gradient": 9,
+      "css-filter-blur": 1,
+      "css-font-size-small": 4,
+      "css-font-weight-heavy": 27,
+      "css-radius-large": 25
+    },
+    "shared": {
+      "inline-gradient": 6,
+      "inline-font-size-small": 7,
+      "inline-font-weight-heavy": 9,
+      "inline-radius-large": 5,
+      "inline-box-shadow": 6,
+      "inline-backdrop": 1
+    },
+    "win": {
+      "css-box-shadow": 2,
+      "css-font-size-small": 1,
+      "css-font-weight-heavy": 1
+    }
+  }
+}
