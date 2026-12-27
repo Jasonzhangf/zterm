@@ -1,4 +1,5 @@
 import {
+  MULTIPATH_UPLOAD_LIMITS,
   MULTIPATH_CHUNK_SIZE_BYTES,
   MULTIPATH_CHUNK_SIZE_TABLE,
   MULTIPATH_CONCURRENCY_TABLE,
@@ -57,6 +58,8 @@ export interface ChunkedTransferInitResponse {
   readonly transferId: string;
   readonly chunkSize: number;
   readonly totalChunks: number;
+  readonly maxTotalChunks?: number;
+  readonly maxTotalBytes?: number;
   readonly completedChunks: readonly number[];
   readonly missingChunks: readonly number[];
   readonly receivedBytes: number;
@@ -255,6 +258,20 @@ function clampRequestedChunkSize(chunkSize: number): number {
   return Math.min(Math.max(1, Math.floor(chunkSize)), MULTIPATH_CHUNK_SIZE_BYTES);
 }
 
+function assertUploadSize(totalBytes: number, chunkSize: number, init?: ChunkedTransferInitResponse): void {
+  const { maxTotalChunks, maxTotalBytes } = MULTIPATH_UPLOAD_LIMITS;
+  const limit = Math.min(
+    maxTotalBytes, init?.maxTotalBytes ?? maxTotalBytes,
+    chunkSize * Math.min(maxTotalChunks, init?.maxTotalChunks ?? maxTotalChunks),
+  );
+  if (totalBytes > limit) {
+    throw new RangeError(`upload of ${totalBytes} bytes exceeds ${limit} bytes at chunkSize ${chunkSize}`);
+  }
+  if (init && init.totalChunks !== Math.ceil(totalBytes / chunkSize)) {
+    throw new TransferProtocolUnsupportedError(`unexpected totalChunks ${init.totalChunks} for ${totalBytes} bytes`);
+  }
+}
+
 function assertResponseChunkSize(chunkSize: number): void {
   const valid = Number.isInteger(chunkSize) && chunkSize > 0 && chunkSize <= MULTIPATH_CHUNK_SIZE_BYTES;
   if (!valid) {
@@ -447,6 +464,7 @@ export async function runMultiPathResumableUpload(
   const maxPathFailures = Math.max(1, options.maxPathFailures ?? 2);
   const retryBackoffMs = Math.max(0, options.retryBackoffMs ?? 25);
 
+  assertUploadSize(options.totalBytes, requestedChunkSize);
   const initResult = await tryOrderedPaths(states, (endpoint) =>
     initTransferOnPath({
       fetchImpl,
@@ -462,6 +480,7 @@ export async function runMultiPathResumableUpload(
   );
   const chunkSize = initResult.value.chunkSize;
   assertResponseChunkSize(chunkSize);
+  assertUploadSize(options.totalBytes, chunkSize, initResult.value);
   const totalChunks = initResult.value.totalChunks;
   const queue = new MissingChunkQueue(totalChunks, initResult.value.completedChunks);
   const resumedChunks = queue.completedCount;

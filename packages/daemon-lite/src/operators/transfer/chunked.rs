@@ -149,6 +149,8 @@ fn build_status_payload(meta: &ChunkedTransferMeta) -> Value {
         "totalBytes": meta.total_bytes,
         "chunkSize": meta.chunk_size,
         "totalChunks": meta.total_chunks,
+        "maxTotalChunks": MAX_CHUNKED_TOTAL_CHUNKS,
+        "maxTotalBytes": MAX_CHUNKED_TRANSFER_BYTES.min(meta.chunk_size * u64::from(MAX_CHUNKED_TOTAL_CHUNKS)),
         "completedChunks": completed,
         "missingChunks": missing,
         "missingChunkCount": missing_count,
@@ -1220,6 +1222,38 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("zterm-chunked-limits-{}", uuid::Uuid::new_v4()));
         let tm = TransferManager::new(&tmp);
         let dir = tmp.display().to_string();
+
+        let gib = 1_u64 << 30;
+        let (status, body) = read_json(
+            tm.handle_http_chunked_init(init_request(
+                "multipath-limit",
+                &dir,
+                gib,
+                Some(16 * 1024),
+                Some(2),
+                None,
+            ))
+            .await,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["totalChunks"], 65_536);
+        assert_eq!(body["maxTotalChunks"], 65_536);
+        assert_eq!(body["maxTotalBytes"], gib);
+        let (status, body) = read_json(
+            tm.handle_http_chunked_init(init_request(
+                "multipath-over",
+                &dir,
+                gib + 1,
+                Some(16 * 1024),
+                Some(2),
+                None,
+            ))
+            .await,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"], "invalid_chunk_config");
 
         let (too_big_st, too_big) = read_json(
             tm.handle_http_chunked_init(init_request(
