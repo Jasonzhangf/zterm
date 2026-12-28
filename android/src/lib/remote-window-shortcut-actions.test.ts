@@ -4,6 +4,7 @@ import {
   createDefaultRemoteWindowShortcutActions,
   moveRemoteWindowShortcutAction,
   normalizeRemoteWindowShortcutActions,
+  togglePcShortcutCardInCatalog,
 } from './remote-window-shortcut-actions';
 
 describe('remote-window-shortcut-actions', () => {
@@ -63,5 +64,30 @@ describe('remote-window-shortcut-actions', () => {
     const moved = moveRemoteWindowShortcutAction(defaults, 0, 2);
     expect(moved[2].id).toBe(defaults[0].id);
     expect(normalizeRemoteWindowShortcutActions(null).length).toBe(defaults.length);
+  });
+
+  it('pins and toggles PC keyboard system shortcut cards inside the active quick panel catalog', () => {
+    const defaults = createDefaultRemoteWindowShortcutActions();
+    const added = togglePcShortcutCardInCatalog(defaults, {
+      top: '⌘+S',
+      bottom: '保存',
+      key: 's',
+      code: 'KeyS',
+      mods: { meta: true },
+    });
+    const saveItem = added.find((item) => item.label === '保存');
+    expect(saveItem).toBeTruthy();
+    expect(saveItem?.category).toBe('combo');
+    expect(saveItem?.inQuickPanel).toBe(true);
+    expect(saveItem?.pinnedToStrip).toBe(true);
+
+    const toggledOff = togglePcShortcutCardInCatalog(added, {
+      top: '⌘+S',
+      bottom: '保存',
+      key: 's',
+      code: 'KeyS',
+      mods: { meta: true },
+    });
+    expect(toggledOff.find((item) => item.id === saveItem!.id)?.inQuickPanel).toBe(false);
   });
 });

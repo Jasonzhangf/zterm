@@ -279,6 +279,19 @@ return () => {
   const iconCorners = inWorkspaceHeader || (toolsInSheet && Boolean(workspaceTabs));
   const iconStyle = iconCorners ? { minWidth: 36, width: 36, padding: 0, justifyContent: 'center',
     ...(inWorkspaceHeader ? { minHeight: 36, height: 36 } : {}) } : {};
+  const morePortalStyle = moreAnchor
+    ? {
+        ...styles.morePanelPortal,
+        top: moreAnchor.top + 4,
+        left: moreAnchor.width > 520
+          ? Math.max(8, moreAnchor.left + moreAnchor.width - Math.min(440, moreAnchor.width - 24) - 8)
+          : Math.max(8, moreAnchor.left + 8),
+        width: moreAnchor.width > 520
+          ? Math.min(440, moreAnchor.width - 24)
+          : Math.max(280, moreAnchor.width - 16),
+        ['--zterm-remote-window-more-max-height' as string]: `calc(100dvh - ${moreAnchor.top + 16}px)`,
+      } as CSSProperties
+    : null;
   const surfacePolicy = decideFourCornerToolSurface({
     workspace: Boolean(inWorkspaceHeader),
     hasTopNetworkHud: Boolean(inWorkspaceHeader),
@@ -783,18 +796,12 @@ return undefined;
             document.body,
           )
         : null}
-      {moreOpen && moreAnchor && typeof document !== 'undefined'
+      {moreOpen && morePortalStyle && typeof document !== 'undefined'
         ? createPortal(
             <div
               data-testid="remote-window-more-portal"
               data-no-drag="true"
-              style={{
-                ...styles.morePanelPortal,
-                top: moreAnchor.top,
-                left: moreAnchor.left,
-                width: moreAnchor.width,
-                ['--zterm-remote-window-more-max-height' as string]: `calc(100dvh - ${moreAnchor.top + 8}px)`,
-              } as CSSProperties}
+              style={morePortalStyle}
             >
               {moreContent(toolsInSheet ? tools : null)}
             </div>,

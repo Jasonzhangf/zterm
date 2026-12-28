@@ -174,6 +174,30 @@ describe('RemoteWindowQuickBar', () => {
     expect(comboSection.closest('details')).toBeNull();
     expect(within(comboSection).queryByRole('button', { name: '同意' })).toBeNull();
     expect(within(comboSection).queryByRole('button', { name: '批准' })).toBeNull();
+
+    const customSection = screen.getByTestId('remote-window-quickbar-category-custom');
+    expect(within(customSection).getByRole('button', { name: '继续执行' })).toBeTruthy();
+    expect(within(customSection).getByRole('button', { name: '批准' })).toBeTruthy();
+  });
+
+  it('respects custom categories, manual order, and inQuickPanel visibility in shortcutsOnly mode', () => {
+    render(
+      <RemoteWindowQuickBar
+        shortcutsOnly
+        remoteWindowShortcutActions={[
+          { id: 'n1', label: 'Tab', keyInput: { key: 'Tab', code: 'Tab' }, order: 0, builtIn: true, category: 'nav', inQuickPanel: true },
+          { id: 'n2', label: 'Esc', keyInput: { key: 'Escape', code: 'Escape' }, order: 1, builtIn: true, category: 'nav', inQuickPanel: true },
+          { id: 'c-hidden', label: '隐藏键', keyInput: { key: 'h', code: 'KeyH', metaKey: true }, order: 2, category: 'combo', inQuickPanel: false },
+          { id: 'c-custom', label: '发版', sequence: 'pnpm release\r', order: 3, category: '工作流', inQuickPanel: true },
+        ]}
+      />,
+    );
+    const navButtons = within(screen.getByTestId('remote-window-quickbar-category-nav'))
+      .getAllByRole('button')
+      .map((btn) => btn.textContent);
+    expect(navButtons).toEqual(['Tab', 'Esc']);
+    expect(screen.queryByRole('button', { name: '隐藏键' })).toBeNull();
+    expect(within(screen.getByTestId('remote-window-quickbar-category-工作流')).getByRole('button', { name: '发版' })).toBeTruthy();
   });
 
   it('lifts quickbar bottom dynamically when multi-line input dock grows taller', () => {

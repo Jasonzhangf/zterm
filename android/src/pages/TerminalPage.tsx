@@ -9,6 +9,7 @@ import {
 import { readLocalFileHubConfig } from '../lib/file-hub-config-client';
 import type { Host } from '../lib/types';
 import { useTerminalPipEligibility } from '../hooks/useTerminalPipEligibility';
+import { SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE } from '../lib/mobile-ui';
 import { createSessionViewportModeStore } from '../lib/session-viewport-mode-store';
 import {
   RemoteWindowInputNoticeBanner,
@@ -932,10 +933,17 @@ return undefined;
       || remoteScreenshotPreview || debugOverlayVisible),
     tui: !fileTransferOpen && !streamSession && !pendingStreamLaunchIntent ? uiSession : null,
   });
+  const handleOpenAppSettingsFromStream = useCallback((section?: 'all' | 'connection') => {
+    if (section === 'connection') {
+      SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.initialCategory.write('connection');
+    }
+    onOpenSettings?.();
+  }, [onOpenSettings]);
   const sharedRemoteWindowSlotProps = {
     onPipSurfaceChange: reportStreamSurface,
     onExplicitClose: handleStreamExit,
     onChangeHostOrTarget: onOpenConnections ? () => onOpenConnections() : undefined,
+    onOpenAppSettings: onOpenSettings ? handleOpenAppSettingsFromStream : undefined,
     networkRouteControls: effectiveStreamSession ? {
       resolvedPath: effectiveStreamSession.resolvedPath,
       onUseAuto: onUseAutoSession ? () => onUseAutoSession(effectiveStreamSession.id) : undefined,

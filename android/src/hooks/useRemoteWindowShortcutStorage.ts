@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { createStorageSchemaTable, createTypedSignalChannel, type SyncedRemoteWindowShortcutItem } from '@zterm/shared';
+import {
+  createStorageSchemaTable,
+  createTypedSignalChannel,
+  isShortcutPinnedToStrip,
+  resolveShortcutCategory,
+  type SyncedRemoteWindowShortcutItem,
+} from '@zterm/shared';
 import { STORAGE_KEYS } from '../lib/types';
 import {
   createDefaultRemoteWindowShortcutActions,
@@ -37,8 +43,8 @@ export function useStoredRemoteWindowQuickPhrases(): RemoteWindowShortcutAction[
   const [actions, setActions] = useState<RemoteWindowShortcutAction[]>(() => readStoredRemoteWindowShortcutActions());
 
   useEffect(() => remoteWindowShortcutActionsSignalChannel.subscribe((next) => {
-      setActions(next.map((item) => ({ ...item })));
-    }), []);
+    setActions(next.map((item) => ({ ...item })));
+  }), []);
 
   return actions.filter((action) => Boolean(action.sequence) && !action.keyInput);
 }
@@ -50,13 +56,10 @@ export function useStoredRemoteWindowStripActions(): {
   const [allActions, setAllActions] = useState<RemoteWindowShortcutAction[]>(() => readStoredRemoteWindowShortcutActions());
 
   useEffect(() => remoteWindowShortcutActionsSignalChannel.subscribe((next) => {
-      setAllActions(next.map((item) => ({ ...item })));
-    }), []);
+    setAllActions(next.map((item) => ({ ...item })));
+  }), []);
 
-  const stripActions = allActions.filter((action) => (
-    (Boolean(action.sequence) && !action.keyInput)
-    || (!action.builtIn && Boolean(action.keyInput))
-  ));
+  const stripActions = allActions.filter((action) => isShortcutPinnedToStrip(action));
   return { allActions, stripActions };
 }
 
@@ -70,17 +73,37 @@ export function useRemoteWindowShortcutStorage(
   useEffect(
     () =>
       subscribe((items) => {
-if ((!Array.isArray(items) || items.length === 0)) return undefined;
-setRemoteWindowShortcutActionsState((current) => {
-          const builtIns = current.filter((a) => a.builtIn);
-          const syncedCustom = normalizeRemoteWindowShortcutActions(items).filter((a) => !a.builtIn);
-          return writeStoredRemoteWindowShortcutActions([
-            ...builtIns,
-            ...syncedCustom.map((item, idx) => ({ ...item, order: builtIns.length + idx })),
-          ]);
+        if ((!Array.isArray(items) || items.length === 0)) return undefined;
+        setRemoteWindowShortcutActionsState((current) => {
+          const normalizedIncoming = normalizeRemoteWindowShortcutActions(items);
+          const byId = new Map(current.map((a) => [a.id, a]));
+          const next = current.map((existing) => {
+            const incoming = normalizedIncoming.find((item) => item.id === existing.id);
+            if (!incoming) return existing;
+            return {
+              ...existing,
+              ...incoming,
+              category: resolveShortcutCategory(incoming, 'mobile'),
+              inQuickPanel: incoming.inQuickPanel ?? existing.inQuickPanel ?? true,
+              ...(typeof incoming.pinnedToStrip === 'boolean'
+                ? { pinnedToStrip: incoming.pinnedToStrip }
+                : (typeof existing.pinnedToStrip === 'boolean' ? { pinnedToStrip: existing.pinnedToStrip } : {})),
+            };
+          });
+          for (const incoming of normalizedIncoming) {
+            if (!byId.has(incoming.id)) {
+              next.push({
+                ...incoming,
+                category: resolveShortcutCategory(incoming, 'mobile'),
+                order: next.length,
+                inQuickPanel: incoming.inQuickPanel ?? true,
+              });
+            }
+          }
+          return writeStoredRemoteWindowShortcutActions(next);
         });
-return undefined;
-}),
+        return undefined;
+      }),
     [subscribe],
   );
 

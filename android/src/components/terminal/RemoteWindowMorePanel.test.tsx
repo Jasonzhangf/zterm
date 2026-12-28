@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RemoteWindowMorePanel } from './RemoteWindowMorePanel';
 import type { RemoteWindowVideoQualitySettings } from '../../lib/remote-window-video-quality';
@@ -236,5 +236,27 @@ describe('RemoteWindowMorePanel live quality apply', () => {
 
     fireEvent.click(screen.getByTestId('remote-window-settings-tab-all'));
     expect(screen.getByTestId('remote-window-section-performance')).toBeTruthy();
+  });
+
+  it('shows always-visible 基础配置 and 系统升级 buttons with a complete 4-sided border', () => {
+    const onOpenAppSettings = vi.fn();
+    const onDismiss = vi.fn();
+    renderPanel({ onOpenAppSettings, onDismiss });
+
+    const panel = screen.getByTestId('remote-window-stream-status-panel');
+    expect(panel.style.border).toContain('1px solid');
+    expect(panel.style.boxSizing).toBe('border-box');
+
+    const entries = screen.getByTestId('remote-window-more-system-entries');
+    expect(within(entries).getByTestId('remote-window-more-open-settings').textContent).toBe('基础配置');
+    expect(within(entries).getByTestId('remote-window-more-open-upgrade').textContent).toBe('系统升级');
+
+    fireEvent.click(within(entries).getByTestId('remote-window-more-open-settings'));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(onOpenAppSettings).toHaveBeenCalledWith('all');
+
+    fireEvent.click(within(entries).getByTestId('remote-window-more-open-upgrade'));
+    expect(onDismiss).toHaveBeenCalledTimes(2);
+    expect(onOpenAppSettings).toHaveBeenCalledWith('connection');
   });
 });

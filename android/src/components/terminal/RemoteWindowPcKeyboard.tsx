@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { findShortcutByKeySpec, isShortcutInQuickPanel } from '@zterm/shared';
+import type { RemoteWindowShortcutAction } from '../../lib/remote-window-shortcut-actions';
 import { RemoteWindowIcon } from './remote-window-icons';
 import {
   PC_KEYBOARD_LAYOUT_TABLE,
@@ -9,6 +11,7 @@ import {
   type PcKeyboardKeySpec,
   type PcKeyboardModifiers,
   type PcKeyboardView,
+  type PcShortcutCard,
 } from './remote-window-bottom-docks-policy';
 
 export interface RemoteWindowPcKeyboardProps {
@@ -32,6 +35,10 @@ export interface RemoteWindowPcKeyboardProps {
   onFloatingPositionChange?: (next: { left: number; top: number }) => void;
   viewportWidth?: number;
   viewportHeight?: number;
+  storedShortcuts?: RemoteWindowShortcutAction[];
+  onTogglePinToPanel?: (card: PcShortcutCard) => void;
+  onDispatchCustomShortcut?: (action: RemoteWindowShortcutAction) => void;
+  onOpenShortcutManager?: () => void;
 }
 
 const VIEW_TABS: readonly [PcKeyboardView, string][] = [
@@ -90,6 +97,10 @@ export function RemoteWindowPcKeyboard({
   onFloatingPositionChange,
   viewportWidth = 1024,
   viewportHeight = 768,
+  storedShortcuts = [],
+  onTogglePinToPanel,
+  onDispatchCustomShortcut,
+  onOpenShortcutManager,
 }: RemoteWindowPcKeyboardProps) {
   const [pressedKeyId, setPressedKeyId] = useState<string | null>(null);
   const releaseTimerRef = useRef<number | null>(null);
@@ -527,41 +538,125 @@ return undefined;
       {view === 'shortcuts' ? (
         <div
           data-testid="remote-window-pc-keyboard-shortcuts"
-          style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6, width: '100%' }}
+          style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}
         >
-          {shortcutCards.map((card) => {
-            const cardId = `shortcut-${card.top}-${card.bottom}`;
-            return (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--zterm-panel-muted)' }}>系统快捷键</span>
+            {onOpenShortcutManager ? (
               <button
-                key={`${card.top}-${card.bottom}`}
                 type="button"
-                {...keyPressHandlers(cardId)}
-                data-pressed={pressedKeyId === cardId ? 'true' : undefined}
-                onClick={() => {
-                  beginKeyPress(cardId);
-                  endKeyPress(cardId, 110);
-                  onDispatchKey(card.key, card.code, card.mods);
-                }}
+                data-testid="remote-window-pc-keyboard-manage-shortcuts"
+                onClick={onOpenShortcutManager}
                 style={{
-                  height: 52,
-                  borderRadius: 8,
-                  padding: '4px 4px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 2,
-                  minWidth: 0,
+                  height: 26,
+                  padding: '0 8px',
+                  borderRadius: 6,
+                  fontSize: 11,
+                  fontWeight: 600,
                 }}
               >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600 }}>
-                  <RemoteWindowIcon name={card.iconName} size={13} />
-                  <span>{card.bottom}</span>
-                </span>
-                <span style={{ fontSize: 11, color: 'var(--zterm-panel-muted)', whiteSpace: 'nowrap' }}>{card.top}</span>
+                管理 / + 自定义
               </button>
-            );
-          })}
+            ) : null}
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6, width: '100%' }}>
+            {shortcutCards.map((card) => {
+              const cardId = `shortcut-${card.top}-${card.bottom}`;
+              const matched = findShortcutByKeySpec(storedShortcuts, {
+                key: card.key,
+                code: card.code,
+                ctrlKey: card.mods.ctrl,
+                shiftKey: card.mods.shift,
+                altKey: card.mods.alt,
+                metaKey: card.mods.meta,
+              });
+              const pinned = Boolean(matched && isShortcutInQuickPanel(matched));
+              return (
+                <div key={`${card.top}-${card.bottom}`} style={{ position: 'relative', minWidth: 0 }}>
+                  <button
+                    type="button"
+                    {...keyPressHandlers(cardId)}
+                    data-pressed={pressedKeyId === cardId ? 'true' : undefined}
+                    onClick={() => {
+                      beginKeyPress(cardId);
+                      endKeyPress(cardId, 110);
+                      onDispatchKey(card.key, card.code, card.mods);
+                    }}
+                    style={{
+                      width: '100%',
+                      height: 54,
+                      borderRadius: 8,
+                      padding: '4px 4px 12px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 2,
+                      minWidth: 0,
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600 }}>
+                      <RemoteWindowIcon name={card.iconName} size={13} />
+                      <span>{card.bottom}</span>
+                    </span>
+                    <span style={{ fontSize: 11, color: 'var(--zterm-panel-muted)', whiteSpace: 'nowrap' }}>{card.top}</span>
+                  </button>
+                  {onTogglePinToPanel ? (
+                    <button
+                      type="button"
+                      aria-label={`加入快捷面板 ${card.bottom}`}
+                      aria-pressed={pinned}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onTogglePinToPanel(card);
+                      }}
+                      style={{
+                        position: 'absolute',
+                        bottom: 2,
+                        right: 3,
+                        height: 16,
+                        padding: '0 4px',
+                        borderRadius: 4,
+                        border: 'none',
+                        background: pinned ? 'var(--zterm-panel-active)' : 'transparent',
+                        color: pinned ? 'var(--zterm-panel-text)' : 'var(--zterm-panel-muted)',
+                        fontSize: 11,
+                        lineHeight: '16px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {pinned ? '✓' : '+'}
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+          {storedShortcuts.some((item) => !item.builtIn) ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--zterm-panel-muted)' }}>自定义快捷键</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {storedShortcuts.filter((item) => !item.builtIn).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={`remote-window-pc-keyboard-custom-${item.id}`}
+                    onClick={() => onDispatchCustomShortcut?.(item)}
+                    style={{
+                      height: 32,
+                      padding: '0 10px',
+                      borderRadius: 6,
+                      fontSize: 12,
+                      fontWeight: 600,
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
         </div>
       ) : view === 'main' ? (
         <>

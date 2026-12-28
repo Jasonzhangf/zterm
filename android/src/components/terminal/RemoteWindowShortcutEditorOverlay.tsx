@@ -1,5 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import {
+  SYSTEM_SHORTCUT_LIBRARY,
+  deleteShortcutFromCatalog,
+  findShortcutByKeySpec,
+  groupShortcutsByCategory,
+  isShortcutInQuickPanel,
+  isShortcutPinnedToStrip,
+  listShortcutCategories,
+  moveShortcutWithinCategory,
+  resolveShortcutCategory,
+  setShortcutCategory,
+  toggleShortcutInQuickPanel,
+  toggleShortcutPinnedToStrip,
+  upsertShortcutInCatalog,
+  type SystemShortcutLibraryEntry,
+} from '@zterm/shared';
 import { AmbientButton, AmbientInput, AmbientTextarea } from '../ambient';
 import {
   REMOTE_WINDOW_COMMON_PRESETS,
@@ -7,7 +23,6 @@ import {
   buildRemoteWindowShortcutFromTokens,
   buildTokensFromRemoteWindowShortcutAction,
   formatRemoteWindowShortcutSubtitle,
-  moveRemoteWindowShortcutAction,
   type RemoteWindowCommonPreset,
   type RemoteWindowShortcutAction,
   type RemoteWindowShortcutToken,
@@ -20,6 +35,8 @@ import {
   lightEditorInputStyle,
   shortcutTokenGridButton,
 } from './terminal-quickbar-helpers';
+
+const NEW_CATEGORY_SENTINEL = '__new__';
 
 interface RemoteWindowShortcutEditorOverlayProps {
   open: boolean;
@@ -42,46 +59,84 @@ export function RemoteWindowShortcutEditorOverlay({
   overlayBottomInsetStyle,
   overlaySheetHeightStyle,
 }: RemoteWindowShortcutEditorOverlayProps) {
-const [mode, setMode] = useState<'list' | 'form'>(initialMode);
-const [tab, setTab] = useState<'keyboard' | 'common'>('keyboard');
-const [editingId, setEditingId] = useState<string | null>(null);
-const [draftLabel, setDraftLabel] = useState('');
-const [draftTokens, setDraftTokens] = useState<RemoteWindowShortcutToken[]>([]);
-const [draftTextInput, setDraftTextInput] = useState('');
-useEffect(() => {
-  setMode(open ? initialMode : 'list');
-  setEditingId(null);
-  setDraftLabel('');
-  setDraftTokens([]);
-  setDraftTextInput('');
-}, [open, initialMode]);
-const built = useMemo(
-    () => buildRemoteWindowShortcutFromTokens(draftTokens),
-    [draftTokens],
-  );
-if ((!open || typeof document === 'undefined')) return null;
-const openAddForm = () => {
+  const [mode, setMode] = useState<'list' | 'form'>(initialMode);
+  const [tab, setTab] = useState<'keyboard' | 'common'>('keyboard');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftLabel, setDraftLabel] = useState('');
+  const [draftTokens, setDraftTokens] = useState<RemoteWindowShortcutToken[]>([]);
+  const [draftTextInput, setDraftTextInput] = useState('');
+  const [draftCategory, setDraftCategory] = useState('custom');
+  const [draftNewCategory, setDraftNewCategory] = useState('');
+  const [draftInPanel, setDraftInPanel] = useState(true);
+  const [draftPinnedToStrip, setDraftPinnedToStrip] = useState(true);
+  const [listFilter, setListFilter] = useState('__all__');
+
+  useEffect(() => {
+    setMode(open ? initialMode : 'list');
     setEditingId(null);
     setDraftLabel('');
     setDraftTokens([]);
     setDraftTextInput('');
+    setDraftCategory('custom');
+    setDraftNewCategory('');
+    setDraftInPanel(true);
+    setDraftPinnedToStrip(true);
+    setListFilter('__all__');
+  }, [open, initialMode]);
+
+  const built = useMemo(
+    () => buildRemoteWindowShortcutFromTokens(draftTokens),
+    [draftTokens],
+  );
+  const categories = useMemo(
+    () => listShortcutCategories(actions, 'mobile'),
+    [actions],
+  );
+  const groupedActions = useMemo(() => {
+    const filtered = listFilter === '__all__'
+      ? actions
+      : listFilter === '__hidden__'
+        ? actions.filter((action) => !isShortcutInQuickPanel(action))
+        : actions.filter((action) => resolveShortcutCategory(action, 'mobile') === listFilter);
+    return groupShortcutsByCategory(filtered, 'mobile', { onlyInQuickPanel: false });
+  }, [actions, listFilter]);
+
+  if ((!open || typeof document === 'undefined')) return null;
+
+  const openAddForm = (presetCategory?: string) => {
+    setEditingId(null);
+    setDraftLabel('');
+    setDraftTokens([]);
+    setDraftTextInput('');
+    setDraftCategory(presetCategory || 'custom');
+    setDraftNewCategory('');
+    setDraftInPanel(true);
+    setDraftPinnedToStrip(true);
     setTab('keyboard');
     setMode('form');
   };
-const openEditForm = (action: RemoteWindowShortcutAction) => {
+
+  const openEditForm = (action: RemoteWindowShortcutAction) => {
     setEditingId(action.id);
     setDraftLabel(action.label);
     setDraftTokens(buildTokensFromRemoteWindowShortcutAction(action));
     setDraftTextInput('');
+    setDraftCategory(resolveShortcutCategory(action, 'mobile'));
+    setDraftNewCategory('');
+    setDraftInPanel(isShortcutInQuickPanel(action));
+    setDraftPinnedToStrip(isShortcutPinnedToStrip(action));
     setTab('keyboard');
     setMode('form');
   };
-const appendToken = (token: RemoteWindowShortcutToken) => {
+
+  const appendToken = (token: RemoteWindowShortcutToken) => {
     setDraftTokens((current) => [...current, token]);
   };
-const applyCommonPreset = (preset: RemoteWindowCommonPreset) => {
+
+  const applyCommonPreset = (preset: RemoteWindowCommonPreset) => {
     setDraftLabel(preset.label);
-        if ((preset.keyInput)) setDraftTokens(
+    if ((preset.keyInput)) {
+      setDraftTokens(
         buildTokensFromRemoteWindowShortcutAction({
           id: 'preset',
           label: preset.label,
@@ -89,44 +144,71 @@ const applyCommonPreset = (preset: RemoteWindowCommonPreset) => {
           order: 0,
         }),
       );
-    else if ((preset.sequence)) setDraftTokens([
-          { label: preset.label, kind: 'text', sequence: preset.sequence },
-        ]);
+      setDraftCategory('combo');
+    } else if ((preset.sequence)) {
+      setDraftTokens([{ label: preset.label, kind: 'text', sequence: preset.sequence }]);
+      setDraftCategory('custom');
+    }
   };
-const appendTextInput = () => {
-const value = draftTextInput.trim();
-if ((!value)) return undefined;
-appendToken({ label: value, kind: 'text', sequence: value });
-setDraftTextInput('');
-return undefined;
-};
-const canSave = Boolean((built.keyInput || built.sequence) && !built.error);
-const handleSave = () => {
-if ((!canSave)) return undefined;
-const nextLabel = draftLabel.trim() || built.preview;
-const payload = built.keyInput
-      ? { keyInput: built.keyInput, sequence: undefined }
-      : { sequence: built.sequence, keyInput: undefined };
-const nextActions = editingId
-      ? actions.map((item) => (
-          item.id === editingId
-            ? { ...item, label: nextLabel, ...payload }
-            : item
-        ))
-      : [
-          ...actions,
-          {
-            id: createShortcutActionId(),
-            label: nextLabel,
-            ...payload,
-            order: actions.length,
-          },
-        ];
-onChange(nextActions);
-setMode('list');
-return undefined;
-};
-return createPortal(
+
+  const quickPinSystemEntry = (entry: SystemShortcutLibraryEntry) => {
+    const existing = entry.keyInput
+      ? findShortcutByKeySpec(actions, entry.keyInput)
+      : actions.find((item) => item.sequence === entry.sequence);
+    const chosenCat = draftCategory === NEW_CATEGORY_SENTINEL
+      ? (draftNewCategory.trim() || entry.mobileCategory)
+      : (draftCategory || entry.mobileCategory);
+    if (existing) {
+      const updated = setShortcutCategory(
+        toggleShortcutInQuickPanel(actions, existing.id, true),
+        existing.id,
+        chosenCat,
+        'mobile',
+      );
+      onChange(updated);
+      return;
+    }
+    const next = upsertShortcutInCatalog(actions, {
+      id: entry.id,
+      label: entry.label,
+      ...(entry.keyInput ? { keyInput: entry.keyInput } : { sequence: entry.sequence }),
+      category: chosenCat,
+      inQuickPanel: true,
+      pinnedToStrip: true,
+    }, 'mobile');
+    onChange(next);
+  };
+
+  const appendTextInput = () => {
+    const value = draftTextInput.trim();
+    if ((!value)) return undefined;
+    appendToken({ label: value, kind: 'text', sequence: value });
+    setDraftTextInput('');
+    return undefined;
+  };
+
+  const canSave = Boolean((built.keyInput || built.sequence) && !built.error);
+
+  const handleSave = () => {
+    if ((!canSave)) return undefined;
+    const nextLabel = draftLabel.trim() || built.preview;
+    const targetCategory = draftCategory === NEW_CATEGORY_SENTINEL
+      ? (draftNewCategory.trim() || (built.sequence ? 'custom' : 'combo'))
+      : draftCategory;
+    const nextActions = upsertShortcutInCatalog(actions, {
+      id: editingId ?? createShortcutActionId(),
+      label: nextLabel,
+      ...(built.keyInput ? { keyInput: built.keyInput } : { sequence: built.sequence }),
+      category: targetCategory,
+      inQuickPanel: draftInPanel,
+      pinnedToStrip: draftPinnedToStrip,
+    }, 'mobile');
+    onChange(nextActions);
+    setMode('list');
+    return undefined;
+  };
+
+  return createPortal(
     <div
       data-quickbar-allow-pointer="true"
       data-testid="remote-window-shortcut-editor-overlay"
@@ -193,10 +275,10 @@ return createPortal(
               <div style={{ width: '34px', height: '34px', flexShrink: 0 }} />
             )}
             <div style={{ flex: 1 }}>
-              <div style={{ fontSize: '20px', fontWeight: 600, textAlign: 'center' }}>
+              <div style={{ fontSize: '18px', fontWeight: 600, textAlign: 'center' }}>
                 {mode === 'form'
                   ? (editingId ? '编辑串流快捷键' : '添加串流快捷键')
-                  : '串流快捷按键设置'}
+                  : '串流快捷按键管理'}
               </div>
             </div>
             <AmbientButton
@@ -223,7 +305,7 @@ return createPortal(
           style={{
             flex: 1,
             minHeight: 0,
-            padding: '16px',
+            padding: '12px 14px',
             overflowY: 'auto',
             overflowX: 'hidden',
             WebkitOverflowScrolling: 'touch',
@@ -235,11 +317,11 @@ return createPortal(
           {mode === 'list' ? (
             <div
               data-testid="remote-window-shortcut-editor-list"
-              style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}
+              style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
-                <div style={{ fontSize: '12px', color: 'var(--zterm-panel-muted)', lineHeight: 1.5, flex: 1 }}>
-                  仅用于远程窗口串流，与 TUI 终端快捷键独立配置。支持 ⌘ / ⌥ / ⌃ / ⇧ 组合、功能键与常用文本。
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                <div style={{ fontSize: '12px', color: 'var(--zterm-panel-muted)', lineHeight: 1.4, flex: 1 }}>
+                  支持编辑、归类、调整顺序，并可自由开关是否在快捷面板或底部快捷栏显示。
                 </div>
                 <AmbientButton
                   onClick={onReset}
@@ -250,123 +332,214 @@ return createPortal(
                 >
                   恢复默认
                 </AmbientButton>
-              </div>
-
-              <div
-                style={{
-                  borderRadius: '10px',
-                  backgroundColor: 'var(--zterm-panel-surface)',
-                  border: '1px solid var(--zterm-panel-border)',
-                  overflow: 'hidden',
-                }}
-              >
-                <div
+                <AmbientButton
+                  onClick={() => openAddForm()}
+                  data-testid="remote-window-shortcut-add"
                   style={{
-                    padding: '16px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '12px',
+                    minHeight: '34px',
+                    padding: '0 12px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    backgroundColor: 'var(--zterm-panel-active)',
+                    color: 'var(--zterm-panel-text)',
+                    fontWeight: 600,
+                    fontSize: '13px',
+                    cursor: 'pointer',
+                    flexShrink: 0,
                   }}
                 >
-                  <div>
-                    <div style={{ fontSize: '16px', fontWeight: 600 }}>串流快捷栏按键</div>
-                    <div style={{ fontSize: '12px', color: 'var(--zterm-panel-muted)', marginTop: '4px' }}>
-                      共 {actions.length} 个按键，按顺序显示在串流工具栏第一行
-                    </div>
-                  </div>
-                  <AmbientButton
-                    onClick={openAddForm}
-                    data-testid="remote-window-shortcut-add"
-                    style={{
-                      minHeight: '38px',
-                      padding: '0 14px',
-                      borderRadius: '999px',
-                      border: 'none',
-                      backgroundColor: 'color-mix(in srgb, var(--zterm-panel-accent) 14%, transparent)',
-                      color: 'var(--zterm-panel-accent)',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      flexShrink: 0,
-                    }}
-                  >
-                    + 添加按键
-                  </AmbientButton>
-                </div>
+                  + 添加按键
+                </AmbientButton>
+              </div>
 
-                {actions.map((action, index) => (
-                  <div
-                    key={action.id}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                {[
+                  { id: '__all__', label: `全部 (${actions.length})` },
+                  ...categories.map((cat) => ({ id: cat.id, label: cat.label })),
+                  { id: '__hidden__', label: '未在面板' },
+                ].map((pill) => (
+                  <AmbientButton
+                    key={pill.id}
+                    onClick={() => setListFilter(pill.id)}
                     style={{
-                      padding: '12px 14px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '10px',
-                      borderTop: '1px solid var(--zterm-panel-border)',
+                      minHeight: '28px',
+                      padding: '0 10px',
+                      borderRadius: '6px',
+                      border: '1px solid var(--zterm-panel-border)',
+                      backgroundColor: listFilter === pill.id ? 'var(--zterm-panel-active)' : 'var(--zterm-panel-surface)',
+                      color: 'var(--zterm-panel-text)',
+                      fontSize: '12px',
+                      fontWeight: listFilter === pill.id ? 600 : 500,
                     }}
                   >
-                    <AmbientButton
-                      onClick={() => openEditForm(action)}
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        border: 'none',
-                        background: 'transparent',
-                        padding: 0,
-                        textAlign: 'left',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <div style={{ fontSize: '16px', fontWeight: 600, color: 'var(--zterm-panel-text)' }}>
-                        {action.label}
-                      </div>
-                      <div style={{ fontSize: '12px', color: 'var(--zterm-panel-muted)', marginTop: '2px' }}>
-                        {formatRemoteWindowShortcutSubtitle(action)}
-                      </div>
-                    </AmbientButton>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-                      <AmbientButton
-                        onClick={() => openEditForm(action)}
-                        style={compactOverlayTextButton(
-                          'color-mix(in srgb, var(--zterm-panel-accent) 14%, transparent)',
-                          'var(--zterm-panel-accent)',
-                        )}
-                        aria-label={`编辑 ${action.label}`}
-                      >
-                        编辑
-                      </AmbientButton>
-                      <AmbientButton
-                        onClick={() => onChange(moveRemoteWindowShortcutAction(actions, index, index - 1))}
-                        disabled={index === 0}
-                        style={compactOverlayIconButton(index === 0)}
-                        aria-label={`上移 ${action.label}`}
-                      >
-                        ↑
-                      </AmbientButton>
-                      <AmbientButton
-                        onClick={() => onChange(moveRemoteWindowShortcutAction(actions, index, index + 1))}
-                        disabled={index === actions.length - 1}
-                        style={compactOverlayIconButton(index === actions.length - 1)}
-                        aria-label={`下移 ${action.label}`}
-                      >
-                        ↓
-                      </AmbientButton>
-                      {actions.length > 1 ? (
-                        <AmbientButton
-                          onClick={() => onChange(actions.filter((item) => item.id !== action.id))}
-                          style={compactOverlayTextButton(
-                            'var(--zterm-panel-danger-soft)',
-                            'var(--zterm-panel-danger)',
-                          )}
-                          aria-label={`删除 ${action.label}`}
-                        >
-                          删除
-                        </AmbientButton>
-                      ) : null}
-                    </div>
-                  </div>
+                    {pill.label}
+                  </AmbientButton>
                 ))}
               </div>
+
+              {groupedActions.length === 0 ? (
+                <div style={{ padding: '24px 0', textAlign: 'center', fontSize: '13px', color: 'var(--zterm-panel-muted)' }}>
+                  当前归类下暂无快捷键，点击右上角「+ 添加按键」创建
+                </div>
+              ) : groupedActions.map((group) => (
+                <div
+                  key={group.id}
+                  style={{
+                    borderRadius: '10px',
+                    backgroundColor: 'var(--zterm-panel-surface)',
+                    border: '1px solid var(--zterm-panel-border)',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <div
+                    style={{
+                      padding: '10px 14px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '10px',
+                      backgroundColor: 'var(--zterm-panel-surface)',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: '14px', fontWeight: 600 }}>{group.label}</div>
+                      <div style={{ fontSize: '11px', color: 'var(--zterm-panel-muted)', marginTop: '2px' }}>
+                        共 {group.items.length} 个按键，按顺序展示
+                      </div>
+                    </div>
+                    <AmbientButton
+                      onClick={() => openAddForm(group.id)}
+                      style={compactOverlayTextButton(
+                        'var(--zterm-panel-bg)',
+                        'var(--zterm-panel-text)',
+                      )}
+                    >
+                      + 添加到此组
+                    </AmbientButton>
+                  </div>
+
+                  {group.items.map((action, index) => {
+                    const inPanel = isShortcutInQuickPanel(action);
+                    const inStrip = isShortcutPinnedToStrip(action);
+                    const resolvedCat = resolveShortcutCategory(action, 'mobile');
+                    return (
+                      <div
+                        key={action.id}
+                        style={{
+                          padding: '10px 12px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '8px',
+                          borderTop: '1px solid var(--zterm-panel-border)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <AmbientButton
+                            onClick={() => openEditForm(action)}
+                            style={{
+                              flex: 1,
+                              minWidth: 0,
+                              border: 'none',
+                              background: 'transparent',
+                              padding: 0,
+                              textAlign: 'left',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--zterm-panel-text)' }}>
+                              {action.label}
+                            </div>
+                            <div style={{ fontSize: '11px', color: 'var(--zterm-panel-muted)', marginTop: '2px' }}>
+                              {formatRemoteWindowShortcutSubtitle(action)}
+                            </div>
+                          </AmbientButton>
+                          <AmbientButton
+                            onClick={() => onChange(moveRemoteWindowShortcutActionInGroup(actions, action.id, -1))}
+                            disabled={index === 0}
+                            style={compactOverlayIconButton(index === 0)}
+                            aria-label={`上移 ${action.label}`}
+                          >
+                            ↑
+                          </AmbientButton>
+                          <AmbientButton
+                            onClick={() => onChange(moveRemoteWindowShortcutActionInGroup(actions, action.id, 1))}
+                            disabled={index === group.items.length - 1}
+                            style={compactOverlayIconButton(index === group.items.length - 1)}
+                            aria-label={`下移 ${action.label}`}
+                          >
+                            ↓
+                          </AmbientButton>
+                          <AmbientButton
+                            onClick={() => openEditForm(action)}
+                            style={compactOverlayTextButton(
+                              'var(--zterm-panel-bg)',
+                              'var(--zterm-panel-text)',
+                            )}
+                            aria-label={`编辑 ${action.label}`}
+                          >
+                            编辑
+                          </AmbientButton>
+                          {actions.length > 1 ? (
+                            <AmbientButton
+                              onClick={() => onChange(deleteShortcutFromCatalog(actions, action.id))}
+                              style={compactOverlayTextButton(
+                                'var(--zterm-panel-danger-soft)',
+                                'var(--zterm-panel-danger)',
+                              )}
+                              aria-label={`删除 ${action.label}`}
+                            >
+                              删除
+                            </AmbientButton>
+                          ) : null}
+                        </div>
+
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
+                          <AmbientButton
+                            onClick={() => onChange(toggleShortcutInQuickPanel(actions, action.id))}
+                            aria-label={`面板显示 ${action.label}`}
+                            aria-pressed={inPanel}
+                            style={compactOverlayTextButton(
+                              inPanel ? 'var(--zterm-panel-active)' : 'var(--zterm-panel-bg)',
+                              'var(--zterm-panel-text)',
+                            )}
+                          >
+                            {inPanel ? '在面板' : '+ 面板'}
+                          </AmbientButton>
+                          <AmbientButton
+                            onClick={() => onChange(toggleShortcutPinnedToStrip(actions, action.id))}
+                            aria-label={`底栏显示 ${action.label}`}
+                            aria-pressed={inStrip}
+                            style={compactOverlayTextButton(
+                              inStrip ? 'var(--zterm-panel-active)' : 'var(--zterm-panel-bg)',
+                              'var(--zterm-panel-text)',
+                            )}
+                          >
+                            {inStrip ? '在底栏' : '+ 底栏'}
+                          </AmbientButton>
+                          <select
+                            aria-label={`归类 ${action.label}`}
+                            value={resolvedCat}
+                            onChange={(event) => onChange(setShortcutCategory(actions, action.id, event.target.value, 'mobile'))}
+                            style={{
+                              minHeight: '28px',
+                              padding: '0 8px',
+                              borderRadius: '6px',
+                              border: '1px solid var(--zterm-panel-border)',
+                              backgroundColor: 'var(--zterm-panel-bg)',
+                              color: 'var(--zterm-panel-text)',
+                              fontSize: '12px',
+                            }}
+                          >
+                            {categories.map((cat) => (
+                              <option key={cat.id} value={cat.id}>{cat.label}</option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
             </div>
           ) : (
             <div
@@ -374,10 +547,10 @@ return createPortal(
                 borderRadius: '10px',
                 backgroundColor: 'var(--zterm-panel-surface)',
                 border: '1px solid var(--zterm-panel-border)',
-                padding: '18px',
+                padding: '14px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '14px',
+                gap: '12px',
               }}
             >
               <AmbientInput
@@ -386,24 +559,76 @@ return createPortal(
                 placeholder="快捷键名称 / 显示名称"
                 style={lightEditorInputStyle()}
               />
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                <select
+                  aria-label="快捷键归类"
+                  value={draftCategory}
+                  onChange={(event) => setDraftCategory(event.target.value)}
+                  style={{
+                    flex: '1 1 140px',
+                    minHeight: '38px',
+                    padding: '0 10px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--zterm-panel-border)',
+                    backgroundColor: 'var(--zterm-panel-bg)',
+                    color: 'var(--zterm-panel-text)',
+                    fontSize: '13px',
+                  }}
+                >
+                  {categories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>{cat.label}</option>
+                  ))}
+                  <option value={NEW_CATEGORY_SENTINEL}>+ 新建归类…</option>
+                </select>
+                {draftCategory === NEW_CATEGORY_SENTINEL ? (
+                  <AmbientInput
+                    aria-label="新归类名称"
+                    value={draftNewCategory}
+                    onChange={(event) => setDraftNewCategory(event.target.value)}
+                    placeholder="输入新归类名称"
+                    style={{ ...lightEditorInputStyle(), flex: '1 1 140px', minHeight: '38px' }}
+                  />
+                ) : null}
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center', fontSize: '12px' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <input
+                    type="checkbox"
+                    checked={draftInPanel}
+                    onChange={(event) => setDraftInPanel(event.target.checked)}
+                  />
+                  <span>显示在快捷面板</span>
+                </label>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <input
+                    type="checkbox"
+                    checked={draftPinnedToStrip}
+                    onChange={(event) => setDraftPinnedToStrip(event.target.checked)}
+                  />
+                  <span>固定到底部快捷栏</span>
+                </label>
+              </div>
+
               <div
                 style={{
                   display: 'grid',
                   gridTemplateColumns: '1fr 1fr',
                   gap: '8px',
-                  borderRadius: '10px',
+                  borderRadius: '8px',
                   backgroundColor: 'var(--zterm-panel-bg)',
-                  padding: '6px',
+                  padding: '4px',
                 }}
               >
                 <AmbientButton
                   onClick={() => setTab('keyboard')}
                   style={{
-                    minHeight: '44px',
-                    borderRadius: '8px',
+                    minHeight: '38px',
+                    borderRadius: '6px',
                     border: 'none',
                     backgroundColor: tab === 'keyboard' ? 'var(--zterm-panel-surface)' : 'transparent',
-                    color: tab === 'keyboard' ? 'var(--zterm-panel-accent)' : 'var(--zterm-panel-text)',
+                    color: 'var(--zterm-panel-text)',
                     fontWeight: 600,
                     cursor: 'pointer',
                   }}
@@ -413,23 +638,23 @@ return createPortal(
                 <AmbientButton
                   onClick={() => setTab('common')}
                   style={{
-                    minHeight: '44px',
-                    borderRadius: '8px',
+                    minHeight: '38px',
+                    borderRadius: '6px',
                     border: 'none',
                     backgroundColor: tab === 'common' ? 'var(--zterm-panel-surface)' : 'transparent',
-                    color: tab === 'common' ? 'var(--zterm-panel-accent)' : 'var(--zterm-panel-text)',
+                    color: 'var(--zterm-panel-text)',
                     fontWeight: 600,
                     cursor: 'pointer',
                   }}
                 >
-                  常用串流操作
+                  系统快捷键与常用
                 </AmbientButton>
               </div>
               <AmbientTextarea
                 value={built.preview}
                 readOnly
                 placeholder="点击下方按键组合，或直接输入字符/文本"
-                style={{ ...lightEditorInputStyle(), minHeight: '68px' }}
+                style={{ ...lightEditorInputStyle(), minHeight: '60px' }}
               />
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
                 {draftTokens.length === 0 ? (
@@ -442,8 +667,8 @@ return createPortal(
                       key={`${token.label}-${index}`}
                       onClick={() => setDraftTokens((current) => current.filter((_, i) => i !== index))}
                       style={floatingPillButton(
-                        'color-mix(in srgb, var(--zterm-panel-accent) 10%, transparent)',
-                        'var(--zterm-panel-accent)',
+                        'var(--zterm-panel-active)',
+                        'var(--zterm-panel-text)',
                       )}
                     >
                       {token.label} ×
@@ -479,12 +704,12 @@ return createPortal(
                     <AmbientButton
                       onClick={appendTextInput}
                       style={{
-                        minWidth: '84px',
+                        minWidth: '80px',
                         minHeight: '40px',
                         border: 'none',
                         borderRadius: '8px',
-                        backgroundColor: 'color-mix(in srgb, var(--zterm-panel-accent) 14%, transparent)',
-                        color: 'var(--zterm-panel-accent)',
+                        backgroundColor: 'var(--zterm-panel-active)',
+                        color: 'var(--zterm-panel-text)',
                         fontWeight: 600,
                         cursor: 'pointer',
                       }}
@@ -509,16 +734,47 @@ return createPortal(
                   </div>
                 </>
               ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '6px' }}>
-                  {REMOTE_WINDOW_COMMON_PRESETS.map((preset) => (
-                    <AmbientButton
-                      key={preset.label}
-                      onClick={() => applyCommonPreset(preset)}
-                      style={shortcutTokenGridButton(false, false)}
-                    >
-                      {preset.label}
-                    </AmbientButton>
-                  ))}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '6px' }}>
+                    {REMOTE_WINDOW_COMMON_PRESETS.map((preset) => (
+                      <AmbientButton
+                        key={preset.label}
+                        onClick={() => applyCommonPreset(preset)}
+                        style={shortcutTokenGridButton(false, false)}
+                      >
+                        {preset.label}
+                      </AmbientButton>
+                    ))}
+                  </div>
+                  <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--zterm-panel-muted)' }}>
+                    一键加入当前快捷面板
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                    {SYSTEM_SHORTCUT_LIBRARY.map((entry) => {
+                      const matched = entry.keyInput
+                        ? findShortcutByKeySpec(actions, entry.keyInput)
+                        : actions.find((item) => item.sequence === entry.sequence);
+                      const alreadyInPanel = Boolean(matched && isShortcutInQuickPanel(matched));
+                      return (
+                        <AmbientButton
+                          key={entry.id}
+                          onClick={() => quickPinSystemEntry(entry)}
+                          aria-label={`快速加入 ${entry.label}`}
+                          style={{
+                            minHeight: '30px',
+                            padding: '0 8px',
+                            borderRadius: '6px',
+                            border: '1px solid var(--zterm-panel-border)',
+                            backgroundColor: alreadyInPanel ? 'var(--zterm-panel-active)' : 'var(--zterm-panel-bg)',
+                            color: 'var(--zterm-panel-text)',
+                            fontSize: '12px',
+                          }}
+                        >
+                          {alreadyInPanel ? `✓ ${entry.label}` : `+ ${entry.label}`}
+                        </AmbientButton>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 
@@ -528,16 +784,16 @@ return createPortal(
                 data-testid="remote-window-shortcut-save"
                 style={{
                   width: '100%',
-                  minHeight: '52px',
+                  minHeight: '46px',
                   border: '1px solid var(--zterm-panel-accent-border)',
-                  borderRadius: '10px',
+                  borderRadius: '8px',
                   backgroundColor: 'var(--zterm-panel-active)',
-                  color: 'var(--zterm-panel-accent)',
+                  color: 'var(--zterm-panel-text)',
                   fontWeight: 600,
-                  fontSize: '18px',
+                  fontSize: '16px',
                   cursor: canSave ? 'pointer' : 'not-allowed',
                   opacity: canSave ? 1 : 0.55,
-                  marginTop: '6px',
+                  marginTop: '4px',
                 }}
               >
                 {editingId ? '保存快捷键' : '添加快捷键'}
@@ -549,4 +805,12 @@ return createPortal(
     </div>,
     document.body,
   );
+}
+
+function moveRemoteWindowShortcutActionInGroup(
+  actions: RemoteWindowShortcutAction[],
+  id: string,
+  delta: -1 | 1,
+): RemoteWindowShortcutAction[] {
+  return moveShortcutWithinCategory(actions, id, delta, 'mobile');
 }
