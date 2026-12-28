@@ -103,6 +103,11 @@ extern "C" {
 #[link(name = "CoreGraphics", kind = "framework")]
 extern "C" {
     pub(super) fn CGEventSourceCreate(state_id: i32) -> CGEventSourceRef;
+    pub(super) fn CGEventSourceSetLocalEventsSuppressionInterval(
+        source: CGEventSourceRef,
+        seconds: f64,
+    );
+    pub(super) fn CGAssociateMouseAndMouseCursorPosition(connected: bool) -> i32;
     pub(super) fn CGEventCreateMouseEvent(
         source: CGEventSourceRef,
         mouse_type: CGEventType,

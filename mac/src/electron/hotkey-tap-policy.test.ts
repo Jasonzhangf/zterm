@@ -6,36 +6,36 @@ import {
 } from '../../electron/hotkey-tap-policy.js';
 
 describe('hotkey-tap-policy', () => {
-  it('routes swallowed hotkeys to the focused captured window, then recent blurred captured window, else drops', () => {
+  it('routes swallowed hotkeys strictly to an active, visible, focused captured window and drops otherwise', () => {
     expect(
       resolveSwallowedHotkeyTargetAction({
+        appActive: true,
         focusedWindowCaptured: true,
-        hasRecentCapturedBlur: false,
-        lastCapturedWindowAlive: false,
+        focusedWindowVisible: true,
       }),
     ).toBe('focused-window');
 
     expect(
       resolveSwallowedHotkeyTargetAction({
-        focusedWindowCaptured: false,
-        hasRecentCapturedBlur: true,
-        lastCapturedWindowAlive: true,
-      }),
-    ).toBe('recent-blurred-captured-window');
-
-    expect(
-      resolveSwallowedHotkeyTargetAction({
-        focusedWindowCaptured: false,
-        hasRecentCapturedBlur: true,
-        lastCapturedWindowAlive: false,
+        appActive: false,
+        focusedWindowCaptured: true,
+        focusedWindowVisible: true,
       }),
     ).toBe('drop');
 
     expect(
       resolveSwallowedHotkeyTargetAction({
+        appActive: true,
         focusedWindowCaptured: false,
-        hasRecentCapturedBlur: false,
-        lastCapturedWindowAlive: true,
+        focusedWindowVisible: true,
+      }),
+    ).toBe('drop');
+
+    expect(
+      resolveSwallowedHotkeyTargetAction({
+        appActive: true,
+        focusedWindowCaptured: true,
+        focusedWindowVisible: false,
       }),
     ).toBe('drop');
   });
@@ -43,7 +43,7 @@ describe('hotkey-tap-policy', () => {
   it('changes target routing immediately when the policy table changes', () => {
     const strictDropRules: readonly MacHotkeyTapTargetRule[] = Object.freeze(
       MAC_HOTKEY_TAP_TARGET_RULES.map((rule) =>
-        rule.action === 'recent-blurred-captured-window'
+        rule.action === 'focused-window'
           ? { ...rule, action: 'drop' as const }
           : rule,
       ),
@@ -51,9 +51,9 @@ describe('hotkey-tap-policy', () => {
     expect(
       resolveSwallowedHotkeyTargetAction(
         {
-          focusedWindowCaptured: false,
-          hasRecentCapturedBlur: true,
-          lastCapturedWindowAlive: true,
+          appActive: true,
+          focusedWindowCaptured: true,
+          focusedWindowVisible: true,
         },
         strictDropRules,
       ),

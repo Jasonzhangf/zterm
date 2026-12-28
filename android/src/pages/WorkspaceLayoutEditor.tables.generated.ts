@@ -3,6 +3,9 @@
 // @table:protocols object=WorkspaceLayoutEditor kind=display_options module=WorkspaceLayoutEditor
 export const DISPLAY_OPTIONS = [{ mode: undefined, label: '单窗口', lines: '' }, { mode: 'auto', label: '多窗口', lines: 'M1 10h22M12 2v16' }] as const;
 
+// @table:protocols object=WorkspaceLayoutEditor kind=main_column_options module=WorkspaceLayoutEditor
+export const MAIN_COLUMN_OPTIONS = [{ columns: 1, label: '1 列' }, { columns: 2, label: '2 列' }, { columns: 3, label: '3 列' }] as const;
+
 // @table:decisions id=workspace_layout_editor.editor_surface_policy object=WorkspaceLayoutEditor module=workspace_layout_editor
 export const EDITOR_SURFACE_POLICY = [{ editorMode: 'manage', hasPicker: true, surface: 'picker' }, { editorMode: 'manage', hasPicker: false, surface: 'manage-overview' }, { editorMode: 'new-tab', hasPicker: true, surface: 'picker' }, { editorMode: 'new-tab', hasPicker: false, surface: 'new-tab-layout-step' }, { editorMode: 'add-pane', hasPicker: true, surface: 'picker' }, { editorMode: 'add-pane', hasPicker: false, surface: 'add-pane-status' }] as const;
 

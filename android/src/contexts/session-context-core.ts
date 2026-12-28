@@ -234,7 +234,7 @@ export interface SessionContextValue {
     sessionId: string,
     target: RemoteWindowStreamTargetManifest,
     streamId: string,
-    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose; takeover?: boolean; iceTransportPolicy?: 'all' | 'relay' },
+    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose; takeover?: boolean; iceTransportPolicy?: 'all' | 'relay'; primaryTargetIds?: string[]; atlasPolicyOverride?: import('@zterm/shared').AtlasPolicyOverride },
   ) => Promise<RemoteWindowReceiverStartResult>;
   updateRemoteWindowStreamQuality: (
     sessionId: string,
@@ -250,6 +250,8 @@ export interface SessionContextValue {
     streamId: string,
     target: RemoteWindowStreamTargetManifest,
     revision?: number,
+    confirmWorkspaceFocus?: boolean,
+    atlasOptions?: { primaryTargetIds?: string[]; atlasPolicyOverride?: import('@zterm/shared').AtlasPolicyOverride },
   ) => void;
   stopRemoteWindowStream: (sessionId: string, streamId: string) => Promise<RemoteWindowStopOutcome>;
   closeRemoteWindowStream: (sessionId: string, streamId: string, targetId: string) => Promise<RemoteWindowCloseResultPayload>;

@@ -128,6 +128,51 @@ describe('remote window message runtime', () => {
     else await expect(result).rejects.toThrow('stage_slot_unavailable');
     expect(runtime.dispatch({ type, payload }, ws)).toBe(false);
   });
+
+  it('emits primaryTargetIds and atlasPolicyOverride on stream-start-v2 and update-focus wire frames', () => {
+    const runtime = createRemoteWindowMessageRuntime({
+      now: () => 100,
+      setTimeoutFn: vi.fn(() => 1) as any,
+      clearTimeoutFn: vi.fn() as any,
+    });
+    const ws = makeSocket();
+    const targetA = makeTarget('app-window:10:1');
+    const targetB = makeTarget('app-window:10:2');
+    const sendSocketPayload = vi.fn();
+
+    void runtime.requestStreamStart('session-1', {
+      ws,
+      streamId: 'atlas-stream-1',
+      target: targetA,
+      selectedTargets: [targetA, targetB],
+      workspaceAtlas: true,
+      workspaceAtlasSlots: [1, 2],
+      primaryTargetIds: ['app-window:10:1', 'app-window:10:2'],
+      atlasPolicyOverride: 'multi-primary-quarter',
+      mediaPlan: 'single-focus',
+      mediaPlanVersion: 2,
+      videoProfile: { preference: 'quality', maxBitrateBps: 4_000_000, maxFrameRateFps: 60, maxCaptureWidth: 1280, maxCaptureHeight: 720, maxFrameAgeMs: 120, interactionActive: true, overviewMaxBitrateBps: 800_000, overviewMaxFrameRateFps: 15 },
+      sendSocketPayload,
+    });
+    const startFrame = JSON.parse(sendSocketPayload.mock.calls[0]![2] as string);
+    expect(startFrame.type).toBe('remote-window-stream-start-v2-request');
+    expect(startFrame.payload.primaryTargetIds).toEqual(['app-window:10:1', 'app-window:10:2']);
+    expect(startFrame.payload.atlasPolicyOverride).toBe('multi-primary-quarter');
+
+    void runtime.sendStreamUpdateFocus('session-1', {
+      ws,
+      streamId: 'atlas-stream-1',
+      target: targetB,
+      revision: 2,
+      primaryTargetIds: ['app-window:10:2', 'app-window:10:1'],
+      atlasPolicyOverride: 'uniform-native',
+      sendSocketPayload,
+    });
+    const focusFrame = JSON.parse(sendSocketPayload.mock.calls[1]![2] as string);
+    expect(focusFrame.type).toBe('remote-window-stream-update-focus');
+    expect(focusFrame.payload.primaryTargetIds).toEqual(['app-window:10:2', 'app-window:10:1']);
+    expect(focusFrame.payload.atlasPolicyOverride).toBe('uniform-native');
+  });
   it('publishes the host shortcut reply through the typed stream subscription', () => {
     const runtime = createRemoteWindowMessageRuntime();
     const onMessage = vi.fn();

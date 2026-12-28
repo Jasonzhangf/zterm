@@ -11,6 +11,10 @@ use pipeline_runtime::operators::lut;
 use pipeline_runtime::operators::mux;
 use serde::{Deserialize, Serialize};
 
+pub const MAX_MULTI_PRIMARY_COUNT: usize = 3;
+pub const MAX_ATLAS_GROUP_MEMBERS: usize = 9;
+pub const DEFAULT_SECONDARY_FPS_DIVISOR: u32 = 3;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AtlasPackingMode {
     UniformNative,
@@ -21,6 +25,87 @@ impl AtlasPackingMode {
     pub fn as_wire(self) -> &'static str {
         ["uniform-native", "primary-quarter"][(self == Self::PrimaryPlusQuarter) as usize]
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+#[repr(u8)]
+pub enum AtlasPolicyOverride {
+    #[default]
+    Auto = 0,
+    #[serde(alias = "uniform_native", alias = "uniform")]
+    UniformNative = 1,
+    #[serde(
+        alias = "multi_primary_quarter",
+        alias = "primary-quarter",
+        alias = "primary_quarter",
+        alias = "primary-plus-quarter",
+        alias = "primary_plus_quarter"
+    )]
+    MultiPrimaryQuarter = 2,
+}
+
+const ATLAS_POLICY_OVERRIDE_NAMES: &[&str] = &[
+    "auto",
+    "uniform-native",
+    "multi-primary-quarter",
+];
+
+impl AtlasPolicyOverride {
+    pub fn from_wire(raw: &str) -> Option<Self> {
+        let normalized = raw.trim().to_ascii_lowercase();
+        let normalized_key = normalized.as_str();
+        lut::lookup_value(ATLAS_POLICY_OVERRIDE_ALIASES, &normalized_key)
+            .ok()
+            .flatten()
+    }
+
+    pub fn as_wire(self) -> &'static str {
+        ATLAS_POLICY_OVERRIDE_NAMES[self as usize]
+    }
+
+    /// Monotonic lattice for merging concurrent subscribers' explicit overrides:
+    /// `Auto < MultiPrimaryQuarter < UniformNative` (crispness always wins conflicts).
+    pub fn merge_subscriber_override(self, other: Self) -> Self {
+        let rank_table = [0u8, 2u8, 1u8];
+        let pick_other = rank_table[other as usize] > rank_table[self as usize];
+        mux::mux2(pick_other, other, self)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[repr(u8)]
+pub enum AtlasRouteClass {
+    LanDirect = 0,
+    WanRelay = 1,
+}
+
+impl AtlasRouteClass {
+    pub fn as_wire(self) -> &'static str {
+        ["lan-direct", "wan-relay"][self as usize]
+    }
+
+    pub fn from_is_lan_direct(is_lan_direct: bool) -> Self {
+        mux::mux2(is_lan_direct, Self::LanDirect, Self::WanRelay)
+    }
+}
+
+/// Single PDP resolution for effective Atlas packing mode from policy override,
+/// subscriber route class, and active unpaused primary target union count.
+pub fn resolve_atlas_packing_mode_for_policy(
+    policy_override: AtlasPolicyOverride,
+    route_class: AtlasRouteClass,
+    primary_union_count: usize,
+) -> AtlasPackingMode {
+    let within_limit = primary_union_count <= MAX_MULTI_PRIMARY_COUNT;
+    find_rule(ATLAS_EFFECTIVE_MODE_RULES, |r| {
+        r.0 == policy_override && r.1 == route_class && r.2 == within_limit
+    })
+    .ok()
+    .flatten()
+    .map(|r| r.3)
+    .unwrap_or(AtlasPackingMode::UniformNative)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,5 +232,72 @@ mod tests {
     fn packing_mode_wire_names_match_shared_contract() {
         assert_eq!(AtlasPackingMode::UniformNative.as_wire(), "uniform-native");
         assert_eq!(AtlasPackingMode::PrimaryPlusQuarter.as_wire(), "primary-quarter");
+    }
+
+    #[test]
+    fn policy_override_and_lan_wan_auto_resolution_follow_table() {
+        assert_eq!(AtlasPolicyOverride::from_wire("auto"), Some(AtlasPolicyOverride::Auto));
+        assert_eq!(AtlasPolicyOverride::from_wire("uniform-native"), Some(AtlasPolicyOverride::UniformNative));
+        assert_eq!(AtlasPolicyOverride::from_wire("multi-primary-quarter"), Some(AtlasPolicyOverride::MultiPrimaryQuarter));
+        assert_eq!(AtlasPolicyOverride::from_wire("primary-quarter"), Some(AtlasPolicyOverride::MultiPrimaryQuarter));
+        assert_eq!(AtlasPolicyOverride::from_wire("bogus"), None);
+
+        // LAN direct under auto stays crisp UniformNative even for 1..=3 or >3 primaries.
+        for count in [1usize, 2, 3, 4] {
+            assert_eq!(
+                resolve_atlas_packing_mode_for_policy(AtlasPolicyOverride::Auto, AtlasRouteClass::LanDirect, count),
+                AtlasPackingMode::UniformNative
+            );
+        }
+
+        // WAN/Relay under auto uses PrimaryPlusQuarter for 1..=3 primaries, falls back to UniformNative at >3.
+        for count in [1usize, 2, 3] {
+            assert_eq!(
+                resolve_atlas_packing_mode_for_policy(AtlasPolicyOverride::Auto, AtlasRouteClass::WanRelay, count),
+                AtlasPackingMode::PrimaryPlusQuarter
+            );
+        }
+        assert_eq!(
+            resolve_atlas_packing_mode_for_policy(AtlasPolicyOverride::Auto, AtlasRouteClass::WanRelay, 4),
+            AtlasPackingMode::UniformNative
+        );
+
+        // Explicit uniform-native always forces UniformNative.
+        for route in [AtlasRouteClass::LanDirect, AtlasRouteClass::WanRelay] {
+            for count in [1usize, 2, 3, 4] {
+                assert_eq!(
+                    resolve_atlas_packing_mode_for_policy(AtlasPolicyOverride::UniformNative, route, count),
+                    AtlasPackingMode::UniformNative
+                );
+            }
+        }
+
+        // Explicit multi-primary-quarter enables PrimaryPlusQuarter on both LAN and WAN when <= 3, else UniformNative.
+        for route in [AtlasRouteClass::LanDirect, AtlasRouteClass::WanRelay] {
+            for count in [1usize, 2, 3] {
+                assert_eq!(
+                    resolve_atlas_packing_mode_for_policy(AtlasPolicyOverride::MultiPrimaryQuarter, route, count),
+                    AtlasPackingMode::PrimaryPlusQuarter
+                );
+            }
+            assert_eq!(
+                resolve_atlas_packing_mode_for_policy(AtlasPolicyOverride::MultiPrimaryQuarter, route, 4),
+                AtlasPackingMode::UniformNative
+            );
+        }
+
+        // Merge lattice preserves crispness: Auto < MultiPrimaryQuarter < UniformNative.
+        assert_eq!(
+            AtlasPolicyOverride::Auto.merge_subscriber_override(AtlasPolicyOverride::MultiPrimaryQuarter),
+            AtlasPolicyOverride::MultiPrimaryQuarter
+        );
+        assert_eq!(
+            AtlasPolicyOverride::MultiPrimaryQuarter.merge_subscriber_override(AtlasPolicyOverride::UniformNative),
+            AtlasPolicyOverride::UniformNative
+        );
+        assert_eq!(
+            AtlasPolicyOverride::UniformNative.merge_subscriber_override(AtlasPolicyOverride::MultiPrimaryQuarter),
+            AtlasPolicyOverride::UniformNative
+        );
     }
 }

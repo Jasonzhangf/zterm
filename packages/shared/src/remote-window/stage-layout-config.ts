@@ -110,6 +110,20 @@ export interface AtlasBandwidthStrategyOption {
   readonly description: string;
 }
 
+export {
+  ATLAS_EFFECTIVE_MODE_RULES,
+  ATLAS_POLICY_OVERRIDE_OPTIONS,
+  DEFAULT_ATLAS_POLICY_OVERRIDE,
+  normalizeAtlasPolicyOverride,
+  resolveEffectiveAtlasMode,
+  type AtlasPolicyOverride,
+  type AtlasPolicyOverrideOption,
+  type AtlasRouteKind,
+  type EffectiveAtlasMode,
+  type EffectiveAtlasModeFacts,
+  type EffectiveAtlasModeRule,
+} from './atlas-policy-config';
+
 export const DEFAULT_ATLAS_BANDWIDTH_STRATEGY: AtlasBandwidthStrategy = 'primary-high-fps';
 
 /** UI-only presentation options; strategy semantics are owned by `zterm-network::atlas_bandwidth_policy`. */

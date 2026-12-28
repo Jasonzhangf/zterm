@@ -131,10 +131,9 @@ const looksLikePhysicalPixels = reportedRatio > 0.55 && cssRatio >= 0.18 && cssR
 return looksLikePhysicalPixels ? cssInset : safeReportedInset;
 }
 
-export function resolveKeyboardLiftPx(
+export function resolveKeyboardOcclusionCssPx(
   reportedKeyboardInset: number,
   layoutViewportHeightOverride?: number,
-  viewportAlreadyResized?: boolean,
 ) {
 const safeReportedInset = Math.max(0, Math.round(reportedKeyboardInset || 0));
 if ((safeReportedInset <= 0 || typeof window === "undefined")) return 0;
@@ -166,10 +165,30 @@ const keyboardLiftCapRatio = isSquareFoldable
   ? 0.48
   : (layoutViewportWidth > layoutViewportHeight ? 0.38 : 0.45);
 const keyboardLiftCapPx = Math.max(0, Math.round(layoutViewportHeight * keyboardLiftCapRatio));
-const safeCappedInset = keyboardLiftCapPx > 0
+return keyboardLiftCapPx > 0
     ? Math.min(normalizedReportedInset, keyboardLiftCapPx)
     : normalizedReportedInset;
-const visualViewport = window.visualViewport;
+}
+
+export function resolveKeyboardLiftPx(
+  reportedKeyboardInset: number,
+  layoutViewportHeightOverride?: number,
+  viewportAlreadyResized?: boolean,
+) {
+const safeReportedInset = Math.max(0, Math.round(reportedKeyboardInset || 0));
+const canMeasure = safeReportedInset > 0 && typeof window !== "undefined";
+const resolvedLayoutViewportHeight = canMeasure
+  ? Math.max(0, Math.round(layoutViewportHeightOverride ?? resolveLayoutViewportHeight()))
+  : 0;
+const layoutViewportHeight = canMeasure
+  ? (layoutViewportHeightOverride == null
+      ? Math.max(resolvedLayoutViewportHeight, Math.max(0, Math.round(window.innerHeight || 0)))
+      : resolvedLayoutViewportHeight)
+  : 0;
+const safeCappedInset = canMeasure
+  ? resolveKeyboardOcclusionCssPx(safeReportedInset, layoutViewportHeight)
+  : 0;
+const visualViewport = safeCappedInset > 0 && typeof window !== "undefined" ? window.visualViewport : null;
 if ((!visualViewport)) return safeCappedInset;
 const visualViewportHeight = Math.max(0, Math.round(visualViewport.height || 0));
 const visualViewportOffsetTop = Math.max(0, Math.round(visualViewport.offsetTop || 0));

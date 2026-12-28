@@ -32,6 +32,7 @@ pub(crate) struct HostStreamControlInput<'a> {
     pub os: &'a str,
     pub revision: u64,
     pub atlas_bandwidth_strategy: &'a str,
+    pub atlas_policy_override: &'a str,
     pub stage_font_tier: &'a str,
     pub virtual_display_available: bool,
     pub active_groups: &'a [Value],
@@ -58,6 +59,7 @@ pub(crate) fn build_host_stream_control_json(input: &HostStreamControlInput<'_>)
         "codec:h264".to_string(),
         "codec-negotiation:v1".to_string(),
         "host-stream-control:v1".to_string(),
+        "atlas:multi-primary".to_string(),
     ];
     if os_cap.hevc_supported {
         capabilities.push("codec:hevc".to_string());
@@ -99,6 +101,18 @@ pub(crate) fn build_host_stream_control_json(input: &HostStreamControlInput<'_>)
             "kind": "enum",
             "options": static_options_json(ATLAS_BANDWIDTH_STRATEGY_OPTIONS),
             "currentValue": input.atlas_bandwidth_strategy,
+        },
+        {
+            "key": "atlasPolicyOverride",
+            "label": "多主窗与局域网策略",
+            "scope": "group",
+            "kind": "enum",
+            "options": [
+                { "value": "auto", "label": "自动（局域网原画 / 广域网K大+M小）", "disabled": false },
+                { "value": "uniform-native", "label": "全原画均分", "disabled": false },
+                { "value": "multi-primary-quarter", "label": "强制K大+M小", "disabled": false },
+            ],
+            "currentValue": input.atlas_policy_override,
         },
         {
             "key": "stageFontTier",
@@ -172,6 +186,7 @@ pub(crate) fn build_host_stream_control_json(input: &HostStreamControlInput<'_>)
 
     let current_state = json!({
         "atlasBandwidthStrategy": input.atlas_bandwidth_strategy,
+        "atlasPolicyOverride": input.atlas_policy_override,
         "stageFontTier": input.stage_font_tier,
         "activeStreamCount": input.active_stream_count,
         "activeGroupCount": input.active_groups.len(),
@@ -260,6 +275,7 @@ pub(crate) async fn snapshot_host_stream_control(
         os: std::env::consts::OS,
         revision,
         atlas_bandwidth_strategy: &atlas_strategy,
+        atlas_policy_override: crate::workspace_atlas::host_default_atlas_policy_override().as_wire(),
         stage_font_tier: &font_tier,
         virtual_display_available: crate::virtual_display::is_available(),
         active_groups,
@@ -289,6 +305,7 @@ mod tests {
             os,
             revision: 1,
             atlas_bandwidth_strategy: strategy,
+            atlas_policy_override: "auto",
             stage_font_tier: "small",
             virtual_display_available: vdd,
             active_groups: &[],

@@ -54,7 +54,6 @@ import {
 } from './window-manager.js';
 import { createFloatingOrbBrowserWindow as createFloatingOrbWindow } from './floating-orb-window.js';
 import {
-  MAC_HOTKEY_BLUR_GRACE_MS,
   resolveSwallowedHotkeyTargetAction,
 } from './hotkey-tap-policy.js';
 import {
@@ -196,7 +195,7 @@ const focused = BrowserWindow.getFocusedWindow();
 if ((!focused || focused.isDestroyed())) return;
 {
   const contents = focused.webContents;
-    if ((capturedShortcutWebContents.has(contents.id))) {
+    if ((isCapturedWindowActiveAndFocused(focused))) {
     const metaKey = Boolean(spec.metaKey);
     const shiftKey = Boolean(spec.shiftKey);
     const clipboardText = readClipboardTextForCmdV({
@@ -361,6 +360,7 @@ function createRestorePillBrowserWindow(options: {
     alwaysOnTop: true,
     skipTaskbar: true,
     hasShadow: true,
+    acceptFirstMouse: true,
     backgroundColor: '#0f172a',
     title: `ZTerm · ${options.displayLabel}`,
     webPreferences: {
@@ -474,6 +474,18 @@ try {
 return undefined;
 }
 
+function isCapturedWindowActiveAndFocused(win: BrowserWindow | null): boolean {
+  return Boolean(
+    appActive
+    && win
+    && !win.isDestroyed()
+    && win.isVisible()
+    && !win.isMinimized()
+    && win.isFocused()
+    && capturedShortcutWebContents.has(win.webContents.id),
+  );
+}
+
 function ensureHotkeyTapStarted(): void {
 if ((process.platform !== 'darwin' || hotkeyTapChild || hotkeyTapUnavailable)) return;
 {
@@ -483,7 +495,7 @@ if ((process.platform !== 'darwin' || hotkeyTapChild || hotkeyTapUnavailable)) r
     return;
   }
   {
-    const child = spawn(bin, [], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const child = spawn(bin, ['--target-pid', String(process.pid)], { stdio: ['pipe', 'pipe', 'ignore'] });
     hotkeyTapChild = child;
     let stdoutBuf = '';
     child.stdout?.setEncoding('utf8');
@@ -510,26 +522,15 @@ if ((process.platform !== 'darwin' || hotkeyTapChild || hotkeyTapUnavailable)) r
                         if ((msg.type === 'status')) writeMacInputDiag({ src: 'hotkey-tap', phase: 'status', action: msg.ok ? 'ok' : 'unavailable' });
                         if ((msg.type === 'status' && msg.ok === false)) hotkeyTapUnavailable = true; else if ((msg.type === 'key' && msg.phase && msg.code)) {
             const focused = BrowserWindow.getFocusedWindow();
-            const focusedCaptured = Boolean(focused && !focused.isDestroyed() && capturedShortcutWebContents.has(focused.webContents.id));
-            const recentBlur = lastCapturedBlur;
-            const hasRecentCapturedBlur = Boolean(
-              recentBlur
-              && Date.now() - recentBlur.atMs <= MAC_HOTKEY_BLUR_GRACE_MS
-              && capturedShortcutWebContents.has(recentBlur.webContentsId),
-            );
-            const blurredWin = hasRecentCapturedBlur && recentBlur
-              ? BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && w.webContents.id === recentBlur.webContentsId) ?? null
-              : null;
+            const focusedAlive = Boolean(focused && !focused.isDestroyed());
+            const focusedCaptured = focusedAlive && capturedShortcutWebContents.has(focused!.webContents.id);
+            const focusedVisible = focusedAlive && focused!.isVisible() && !focused!.isMinimized() && focused!.isFocused();
             const targetAction = resolveSwallowedHotkeyTargetAction({
+              appActive,
               focusedWindowCaptured: focusedCaptured,
-              hasRecentCapturedBlur,
-              lastCapturedWindowAlive: Boolean(blurredWin && blurredWin.isVisible()),
+              focusedWindowVisible: focusedVisible,
             });
-            const targetWin = targetAction === 'focused-window'
-              ? focused
-              : targetAction === 'recent-blurred-captured-window'
-                ? blurredWin
-                : null;
+            const targetWin = targetAction === 'focused-window' ? focused : null;
                         if ((msg.code === 'KeyV')) writeMacInputDiag({
               src: 'hotkey-tap',
               phase: msg.phase,
@@ -581,7 +582,7 @@ if ((process.platform !== 'darwin' || hotkeyTapChild || hotkeyTapUnavailable)) r
 
 function syncHotkeyTapState(): void {
 const focused = BrowserWindow.getFocusedWindow();
-const shouldEnable = Boolean(focused && capturedShortcutWebContents.has(focused.webContents.id));
+const shouldEnable = isCapturedWindowActiveAndFocused(focused);
 if ((shouldEnable)) ensureHotkeyTapStarted();
 if ((!hotkeyTapChild?.stdin?.writable)) return;
 if ((shouldEnable === hotkeyTapEnabled)) return;
@@ -605,8 +606,14 @@ function clearInterceptedAutoRelease(contentsId?: number) {
   }
 }
 
-let lastCapturedBlur: { webContentsId: number; atMs: number } | null = null;
+let appActive = true;
 let hotkeyTapWakeTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearCapturedShortcutsAndSync(contentsId?: number): void {
+  contentsId === undefined ? interceptedDownCodes.clear() : interceptedDownCodes.delete(contentsId);
+  clearInterceptedAutoRelease(contentsId);
+  syncHotkeyTapState();
+}
 
 function restartHotkeyTapAfterWake(): void {
   const prev = hotkeyTapChild;
@@ -628,8 +635,25 @@ function restartHotkeyTapAfterWake(): void {
   }, 300);
 }
 
+app.on('did-become-active', () => {
+  appActive = true;
+  writeMacInputDiag({ src: 'app-active' });
+  syncHotkeyTapState();
+});
+app.on('did-resign-active', () => {
+  appActive = false;
+  writeMacInputDiag({ src: 'app-resign-active' });
+  clearCapturedShortcutsAndSync();
+});
+app.on('browser-window-created', (_event, win) => {
+  const contentsId = win.webContents.id;
+  win.on('hide', () => clearCapturedShortcutsAndSync(contentsId));
+  win.on('minimize', () => clearCapturedShortcutsAndSync(contentsId));
+  win.on('close', () => clearCapturedShortcutsAndSync(contentsId));
+  win.on('closed', () => clearCapturedShortcutsAndSync(contentsId));
+});
 app.on('browser-window-focus', (_event, win) => {
-  lastCapturedBlur = null;
+  appActive = true;
   writeMacInputDiag({
     src: 'browser-window-focus',
     winId: win && !win.isDestroyed() ? win.webContents.id : null,
@@ -638,15 +662,12 @@ app.on('browser-window-focus', (_event, win) => {
   syncHotkeyTapState();
 });
 app.on('browser-window-blur', (_event, win) => {
-    if ((win && !win.isDestroyed() && capturedShortcutWebContents.has(win.webContents.id))) lastCapturedBlur = { webContentsId: win.webContents.id, atMs: Date.now() };
   writeMacInputDiag({
     src: 'browser-window-blur',
     winId: win && !win.isDestroyed() ? win.webContents.id : null,
     captured: Boolean(win && !win.isDestroyed() && capturedShortcutWebContents.has(win.webContents.id)),
   });
-  interceptedDownCodes.clear();
-  clearInterceptedAutoRelease();
-  syncHotkeyTapState();
+  clearCapturedShortcutsAndSync();
 });
 
 app.on('web-contents-created', (_event, contents) => {
@@ -656,7 +677,7 @@ app.on('web-contents-created', (_event, contents) => {
     clearInterceptedAutoRelease(contents.id);
     syncHotkeyTapState();
   });
-  contents.on('before-input-event', (event, input) => (!capturedShortcutWebContents.has(contents.id)) ? undefined : (input.isComposing) ? undefined : (input.type !== 'keyDown' && input.type !== 'keyUp') ? undefined : (MODIFIER_CODES.has(input.code)) ? undefined : (() => {
+  contents.on('before-input-event', (event, input) => (!isCapturedWindowActiveAndFocused(BrowserWindow.fromWebContents(contents))) ? undefined : (input.isComposing) ? undefined : (input.type !== 'keyDown' && input.type !== 'keyUp') ? undefined : (MODIFIER_CODES.has(input.code)) ? undefined : (() => {
 const keyToken = input.code || input.key;
 const timerKey = `${contents.id}:${keyToken}`;
 const hasModifier = Boolean(input.meta || input.control || input.alt);

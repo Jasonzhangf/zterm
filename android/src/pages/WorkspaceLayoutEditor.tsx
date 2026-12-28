@@ -1,5 +1,6 @@
 import {
   DISPLAY_OPTIONS,
+  MAIN_COLUMN_OPTIONS,
   EDITOR_SURFACE_POLICY,
   PICKER_HEADER_POLICY,
   SLOT_ROWS,
@@ -12,8 +13,21 @@ import {
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { ReactNode } from 'react';
 import {
+  ATLAS_POLICY_OVERRIDE_OPTIONS,
+  DEFAULT_ATLAS_POLICY_OVERRIDE,
+  demotePaneFromQuadMain,
   formatSupportedGroupMembers,
+  normalizeAtlasPolicyOverride,
   orderSupportedGroupsForPrompt,
+  promotePaneToQuadMain,
+  reconcileQuadMainPaneIds,
+  reorderQuadPaneIds,
+  resolveEffectiveAtlasMode,
+  resolveHostStreamGroupSummary,
+  resolveQuadPaneDisplayRole,
+  type AtlasPolicyOverride,
+  type AtlasRouteKind,
+  type QuadMainColumnCount,
   type RemoteWindowActiveEncoderGroup,
 } from '@zterm/shared';
 import type { AndroidWorkspacePane, AndroidWorkspaceState, Host } from '../lib/types';
@@ -49,6 +63,7 @@ interface Props {
   conflict?: WorkspaceLayoutConflict;
   onAcceptConflictGroup?: (group: RemoteWindowActiveEncoderGroup, conflict: WorkspaceLayoutConflict) => void;
   hostName?: (connectionRef: string) => string | undefined;
+  hostRouteKind?: (connectionRef: string) => AtlasRouteKind | string | undefined;
   hosts?: readonly Host[];
   relayBaseUrl?: string;
   relayAccessToken?: string;
@@ -97,6 +112,140 @@ function describePane(pane: AndroidWorkspacePane, hostName: Props['hostName']) {
   return tab ? { title, subtitle: [host, type].filter(Boolean).join(' · ') } : null;
 }
 
+interface EditorSlotEntry {
+  readonly pane: AndroidWorkspacePane;
+  readonly number: number;
+  readonly details: ReturnType<typeof describePane>;
+  readonly main: boolean;
+  readonly role: ReturnType<typeof resolveQuadPaneDisplayRole>;
+  readonly isStream: boolean;
+  readonly isSolo: boolean;
+  readonly connectionRef: string;
+}
+
+interface EditorHostGroup {
+  readonly key: string;
+  readonly label: string;
+  readonly isStreamGroup: boolean;
+  readonly slots: readonly EditorSlotEntry[];
+  readonly summaryLabel: string | null;
+  readonly summaryMode: string | null;
+  readonly soloCount: number;
+}
+
+function resolveEditorMainState(
+  layout: AndroidWorkspaceState,
+  occupiedIds: readonly string[],
+): { desiredColumns: QuadMainColumnCount; effectiveMainIds: readonly string[] } {
+  const savedMainIds = (layout.quadMainPaneIds ?? []).filter((id) => occupiedIds.includes(id));
+  const inferredColumns: QuadMainColumnCount = savedMainIds.length >= 3
+    ? 3
+    : savedMainIds.length === 2
+      ? 2
+      : 1;
+  const desiredColumns: QuadMainColumnCount = layout.quadMainColumns ?? inferredColumns;
+  const seedIds = savedMainIds.length > 0 ? savedMainIds : [layout.activePaneId];
+  const effectiveMainIds = occupiedIds.length > 0
+    ? reconcileQuadMainPaneIds({
+        currentIds: seedIds,
+        visibleSlotIds: occupiedIds,
+        activePaneId: savedMainIds.includes(layout.activePaneId) || savedMainIds.length === 0
+          ? layout.activePaneId
+          : savedMainIds[0]!,
+        columnCount: desiredColumns,
+      })
+    : [];
+  return { desiredColumns, effectiveMainIds };
+}
+
+function buildEditorHostGroups(params: {
+  readonly slots: readonly EditorSlotEntry[];
+  readonly hostName?: (connectionRef: string) => string | undefined;
+  readonly hostRouteKind?: (connectionRef: string) => AtlasRouteKind | string | undefined;
+  readonly atlasPolicyOverride: AtlasPolicyOverride;
+}): readonly EditorHostGroup[] {
+  const { slots, hostName, hostRouteKind, atlasPolicyOverride } = params;
+  const streamByHost = slots.reduce<ReadonlyMap<string, readonly EditorSlotEntry[]>>((acc, slot) => {
+    const canGroup = slot.isStream && Boolean(slot.connectionRef);
+    return canGroup
+      ? new Map([...acc, [slot.connectionRef, [...(acc.get(slot.connectionRef) ?? []), slot]]])
+      : acc;
+  }, new Map());
+  const otherSlots = slots.filter((slot) => !(slot.isStream && Boolean(slot.connectionRef)));
+  const streamGroups: EditorHostGroup[] = Array.from(streamByHost.entries()).map(([ref, groupSlots]) => {
+    const mergedSlots = groupSlots.filter((slot) => !slot.isSolo);
+    const soloCount = groupSlots.length - mergedSlots.length;
+    const primaryCount = mergedSlots.filter((slot) => slot.role.role === 'main').length;
+    const secondaryCount = mergedSlots.length - primaryCount;
+    const effectiveAtlasMode = resolveEffectiveAtlasMode({
+      override: atlasPolicyOverride,
+      routeKind: hostRouteKind?.(ref) ?? 'unknown',
+      primaryCount,
+    });
+    const summary = resolveHostStreamGroupSummary({
+      streamCount: groupSlots.length,
+      mergedCount: mergedSlots.length,
+      soloCount,
+      primaryCount,
+      secondaryCount,
+      effectiveAtlasMode,
+    });
+    return {
+      key: `stream:${ref}`,
+      label: hostName?.(ref) || ref,
+      isStreamGroup: true,
+      slots: groupSlots,
+      summaryLabel: summary.label,
+      summaryMode: summary.mode,
+      soloCount,
+    };
+  });
+  const tuiGroup: readonly EditorHostGroup[] = otherSlots.length > 0
+    ? [{
+        key: 'tui:other',
+        label: '终端会话',
+        isStreamGroup: false,
+        slots: otherSlots,
+        summaryLabel: null,
+        summaryMode: null,
+        soloCount: 0,
+      }]
+    : [];
+  return [...streamGroups, ...tuiGroup];
+}
+
+function reorderOccupiedPanes(
+  panes: readonly AndroidWorkspacePane[],
+  occupiedIds: readonly string[],
+  paneId: string,
+  direction: 'up' | 'down',
+): AndroidWorkspacePane[] {
+  const nextOrder = reorderQuadPaneIds({ ids: occupiedIds, paneId, direction });
+  const paneById = new Map(panes.map((pane) => [pane.id, pane] as const));
+  const emptyPanes = panes.filter((pane) => pane.tabs.length === 0);
+  const orderedOccupied = nextOrder.map((id) => paneById.get(id)).filter((pane): pane is AndroidWorkspacePane => Boolean(pane));
+  return [...orderedOccupied, ...emptyPanes];
+}
+
+function pruneRemovedPaneFromMainIds(
+  layout: AndroidWorkspaceState,
+  nextLayout: AndroidWorkspaceState,
+  removedPaneId: string,
+): AndroidWorkspaceState {
+  const hasSaved = Array.isArray(layout.quadMainPaneIds);
+  const nextIds = (layout.quadMainPaneIds ?? [])
+    .filter((id) => id !== removedPaneId && nextLayout.panes.some((pane) => pane.id === id));
+  const patched = hasSaved
+    ? (nextIds.length > 0 ? { quadMainPaneIds: nextIds } : { quadMainPaneIds: [nextLayout.activePaneId] })
+    : {};
+  const { quadMainPaneIds: _drop, ...rest } = nextLayout;
+  return hasSaved && nextLayout.panes.length > 1
+    ? { ...rest, ...patched }
+    : nextLayout.panes.length <= 1
+      ? rest
+      : nextLayout;
+}
+
 function renderArrangementDiagram(lines: string) {
   return (
     <svg width="24" height="20" viewBox="0 0 24 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
@@ -126,6 +275,7 @@ export function WorkspaceLayoutEditor({
   conflict,
   onAcceptConflictGroup,
   hostName,
+  hostRouteKind,
   hosts,
   relayBaseUrl,
   relayAccessToken,
@@ -137,22 +287,52 @@ export function WorkspaceLayoutEditor({
     editorMode,
     hasPicker: picker != null,
   });
-  const slots = layout.panes.map((pane, index) => ({
-    pane,
-    number: index + 1,
-    details: describePane(pane, hostName),
-    main: pane.id === layout.activePaneId,
-  }));
+  const occupiedPaneIds = layout.panes.filter((pane) => pane.tabs.length > 0).map((pane) => pane.id);
+  const isQuad = layout.quadLayout !== undefined;
+  const { desiredColumns, effectiveMainIds } = resolveEditorMainState(layout, occupiedPaneIds);
+  const atlasPolicyOverride = normalizeAtlasPolicyOverride(layout.atlasPolicyOverride ?? DEFAULT_ATLAS_POLICY_OVERRIDE);
+  const slots: EditorSlotEntry[] = layout.panes.map((pane, index) => {
+    const activeTab = pane.tabs.find((item) => item.id === pane.activeTabId);
+    const content = activeTab?.content;
+    const isStream = Boolean(content && (content.kind === 'stream' || content.kind === 'host-browser'));
+    const isSolo = Boolean(content && content.kind !== 'tui' && content.streamIsolation === 'solo');
+    const role = isQuad
+      ? resolveQuadPaneDisplayRole({ paneId: pane.id, mainPaneIds: effectiveMainIds })
+      : resolveQuadPaneDisplayRole({ paneId: pane.id, mainPaneIds: [layout.activePaneId] });
+    return {
+      pane,
+      number: index + 1,
+      details: describePane(pane, hostName),
+      main: isQuad ? role.role === 'main' : pane.id === layout.activePaneId,
+      role,
+      isStream,
+      isSolo,
+      connectionRef: content?.connectionRef?.trim() ?? '',
+    };
+  });
   const editing = slots.find(slot => slot.pane.id === editingPaneId);
-  const primary = slots.find(slot => slot.main);
+  const primary = slots.find(slot => slot.pane.id === layout.activePaneId) ?? slots.find(slot => slot.main);
   const occupiedSlots = slots.filter(slot => slot.details);
   const count = occupiedSlots.length;
-  const isQuad = layout.quadLayout !== undefined;
   const slotVisibility = decideWorkspaceExact(VISIBLE_SLOTS_POLICY, { quad: isQuad });
   const visibleSlots = slotVisibility.mode === 'single'
     ? [primary ?? occupiedSlots[0] ?? slots[0]].filter(Boolean)
     : occupiedSlots;
   const isSingle = slotVisibility.mode === 'single';
+  const hasStreamSlot = occupiedSlots.some((slot) => slot.isStream);
+  const hostGroups = isSingle
+    ? []
+    : buildEditorHostGroups({
+        slots: visibleSlots,
+        hostName,
+        hostRouteKind,
+        atlasPolicyOverride,
+      });
+  const streamCountByHost = occupiedSlots.reduce<ReadonlyMap<string, number>>((acc, slot) => (
+    slot.isStream && slot.connectionRef
+      ? new Map([...acc, [slot.connectionRef, (acc.get(slot.connectionRef) ?? 0) + 1]])
+      : acc
+  ), new Map());
   const canAddSlot = count < MAX_QUAD_PANES;
   const apply = decideWorkspaceExact(APPLY_ROWS, { quad: isQuad, multiple: count > 1 });
   const pickerHeader = decideWorkspaceExact(PICKER_HEADER_POLICY, {
@@ -358,6 +538,165 @@ export function WorkspaceLayoutEditor({
     );
   }
 
+  const handleSelectMainColumns = (columns: QuadMainColumnCount) => {
+    const nextMainIds = occupiedPaneIds.length > 0
+      ? reconcileQuadMainPaneIds({
+          currentIds: effectiveMainIds,
+          visibleSlotIds: occupiedPaneIds,
+          activePaneId: layout.activePaneId,
+          columnCount: columns,
+        })
+      : [];
+    onChange({
+      ...layout,
+      quadMainColumns: columns,
+      ...(nextMainIds.length > 0 ? { quadMainPaneIds: [...nextMainIds] } : {}),
+    });
+  };
+
+  const handleSelectAtlasPolicy = (override: AtlasPolicyOverride) => {
+    onChange({
+      ...layout,
+      atlasPolicyOverride: override,
+    });
+  };
+
+  const handlePromoteSlot = (paneId: string) => {
+    const nextMainIds = promotePaneToQuadMain({
+      currentMainIds: effectiveMainIds,
+      paneId,
+      columnCount: desiredColumns,
+    });
+    onChange({
+      ...layout,
+      activePaneId: paneId,
+      quadMainPaneIds: [...nextMainIds],
+    });
+  };
+
+  const handleDemoteSlot = (paneId: string) => {
+    const nextMainIds = demotePaneFromQuadMain({
+      currentMainIds: effectiveMainIds,
+      visibleSlotIds: occupiedPaneIds,
+      paneId,
+    });
+    const nextActive = nextMainIds.includes(layout.activePaneId) ? layout.activePaneId : nextMainIds[0]!;
+    const nextColumns = Math.max(1, Math.min(3, nextMainIds.length)) as QuadMainColumnCount;
+    onChange({
+      ...layout,
+      activePaneId: nextActive,
+      quadMainColumns: nextColumns,
+      quadMainPaneIds: [...nextMainIds],
+    });
+  };
+
+  const handleMoveSlot = (paneId: string, direction: 'up' | 'down') => {
+    const nextPanes = reorderOccupiedPanes(layout.panes, occupiedPaneIds, paneId, direction);
+    onChange({ ...layout, panes: nextPanes });
+  };
+
+  const handleRemoveSlot = (paneId: string) => {
+    const nextLayout = closeQuadPane(layout, paneId, true);
+    onChange(pruneRemovedPaneFromMainIds(layout, nextLayout, paneId));
+  };
+
+  const renderSlotCard = (slot: EditorSlotEntry) => {
+    const { pane, number, details, main, role, isStream, isSolo, connectionRef } = slot;
+    const row = decideWorkspaceExact(SLOT_ROWS, { content: details ? 'assigned' : 'empty', main });
+    const sameHostCount = streamCountByHost.get(connectionRef) ?? 0;
+    const mergeToggle = decideWorkspaceExact(SLOT_MERGE_TOGGLE_ROWS, {
+      eligible: isStream,
+      sameHostMultiple: sameHostCount > 1,
+    });
+    const occupiedIndex = occupiedPaneIds.indexOf(pane.id);
+    const canMoveUp = !isSingle && occupiedIndex > 0;
+    const canMoveDown = !isSingle && occupiedIndex >= 0 && occupiedIndex < occupiedPaneIds.length - 1;
+    const canDemote = !isSingle && role.role === 'main' && effectiveMainIds.length > 1;
+    const roleLabel = isSingle ? '主位' : role.label;
+    return (
+      <article key={pane.id} aria-label={`第 ${number} 格`} data-main={main} data-role={role.role}>
+        <div className="wle-summary">
+          <span className="wle-number">{number}</span>
+          <div className="wle-title">
+            <strong title={details?.title}>{details?.title ?? '空位'}</strong>
+            {details && <span title={details.subtitle}>{details.subtitle}</span>}
+          </div>
+          {details && (
+            <span
+              className="wle-badge"
+              data-role={role.role}
+              data-testid={`workspace-slot-role-${number}`}
+            >
+              {roleLabel}
+            </span>
+          )}
+          {!details && (
+            <button type="button" disabled={busy} aria-label={`添加到第 ${number} 格`}
+              onClick={() => onChoose(pane.id, { multiSelect: true })}>＋ {row.label}</button>
+          )}
+        </div>
+        {details && (
+          <div className="wle-actions">
+            {!isSingle && row.promote && (
+              <button type="button" disabled={busy} aria-label={`将第 ${number} 格设为主位`}
+                onClick={() => handlePromoteSlot(pane.id)}>设为主位</button>
+            )}
+            {canDemote && (
+              <button
+                type="button"
+                disabled={busy}
+                aria-label={`将第 ${number} 格移至侧栏`}
+                data-testid={`workspace-slot-demote-${number}`}
+                onClick={() => handleDemoteSlot(pane.id)}
+              >
+                移至侧栏
+              </button>
+            )}
+            {!isSingle && occupiedPaneIds.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  disabled={busy || !canMoveUp}
+                  aria-label={`上移第 ${number} 格`}
+                  data-testid={`workspace-slot-move-up-${number}`}
+                  onClick={() => handleMoveSlot(pane.id, 'up')}
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || !canMoveDown}
+                  aria-label={`下移第 ${number} 格`}
+                  data-testid={`workspace-slot-move-down-${number}`}
+                  onClick={() => handleMoveSlot(pane.id, 'down')}
+                >
+                  ↓
+                </button>
+              </>
+            )}
+            <button type="button" disabled={busy} aria-label={`替换第 ${number} 格`} onClick={() => onChoose(pane.id)}>{row.label}</button>
+            {row.remove && (
+              <button type="button" disabled={busy} aria-label={`移除第 ${number} 格`}
+                onClick={() => handleRemoveSlot(pane.id)}>移除</button>
+            )}
+            {!isSingle && mergeToggle.showToggle && (
+              <label className="wle-merge-toggle">
+                <input
+                  type="checkbox"
+                  disabled={busy}
+                  data-testid={`workspace-slot-merge-toggle-${number}`}
+                  checked={!isSolo}
+                  onChange={(event) => onChange(toggleSlotMergeIsolation(layout, pane.id, event.target.checked))}
+                />
+                <span>{isSolo ? '独立流' : '合并同流'}</span>
+              </label>
+            )}
+          </div>
+        )}
+      </article>
+    );
+  };
+
   return (
     <section
       className="workspace-layout-editor"
@@ -403,54 +742,96 @@ export function WorkspaceLayoutEditor({
               </button>
             ))}
           </div>
-          <p className="wle-note" role="status">{allowed ? format(apply.note) : '请选择新的主位'}</p>
-          <div className="wle-slots">
-            {visibleSlots.length === 0 && (
-              <div className="wle-empty-state" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, padding: '20px 12px' }}>
-                <span style={{ color: 'var(--zterm-panel-muted)', fontSize: 13 }}>当前没有已添加的槽位</span>
-                <button
-                  type="button"
-                  disabled={busy}
-                  data-testid="workspace-layout-empty-add"
-                  onClick={() => onChoose(APPEND_WORKSPACE_PANE_ID, { multiSelect: true })}
-                >
-                  ＋ 新增内容
-                </button>
-              </div>
-            )}
-            {visibleSlots.map(({ pane, number, details, main }) => {
-              const row = decideWorkspaceExact(SLOT_ROWS, { content: details ? 'assigned' : 'empty', main });
-              return (
-                <article key={pane.id} aria-label={`第 ${number} 格`} data-main={main}>
-                  <div className="wle-summary">
-                    <span className="wle-number">{number}</span>
-                    <div className="wle-title">
-                      <strong title={details?.title}>{details?.title ?? '空位'}</strong>
-                      {details && <span title={details.subtitle}>{details.subtitle}</span>}
-                    </div>
-                    {main && details && <span className="wle-badge">主位</span>}
-                    {!details && (
-                      <button type="button" disabled={busy} aria-label={`添加到第 ${number} 格`}
-                        onClick={() => onChoose(pane.id, { multiSelect: true })}>＋ {row.label}</button>
-                    )}
+          {(isQuad || hasStreamSlot) && (
+            <section className="wle-policy-bar" aria-label="多主位与画质策略">
+              {isQuad && (
+                <div className="wle-control-row">
+                  <span className="wle-control-label">主位列数</span>
+                  <div className="wle-segmented" role="group" aria-label="主位列数">
+                    {MAIN_COLUMN_OPTIONS.map((option) => (
+                      <button
+                        key={option.columns}
+                        type="button"
+                        disabled={busy}
+                        data-testid={`workspace-layout-main-cols-${option.columns}`}
+                        aria-pressed={desiredColumns === option.columns}
+                        onClick={() => handleSelectMainColumns(option.columns)}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
                   </div>
-                  {details && (
-                    <div className="wle-actions">
-                      {!isSingle && row.promote && (
-                        <button type="button" disabled={busy} aria-label={`将第 ${number} 格设为主位`}
-                          onClick={() => onChange({ ...layout, activePaneId: pane.id })}>设为主位</button>
-                      )}
-                      <button type="button" disabled={busy} aria-label={`替换第 ${number} 格`} onClick={() => onChoose(pane.id)}>{row.label}</button>
-                      {row.remove && (
-                        <button type="button" disabled={busy} aria-label={`移除第 ${number} 格`}
-                          onClick={() => onChange(closeQuadPane(layout, pane.id, true))}>移除</button>
-                      )}
-                    </div>
-                  )}
-                </article>
-              );
-            })}
-          </div>
+                </div>
+              )}
+              <div className="wle-control-row">
+                <span className="wle-control-label">串流策略</span>
+                <div className="wle-segmented wle-segmented-wrap" role="group" aria-label="串流策略">
+                  {ATLAS_POLICY_OVERRIDE_OPTIONS.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      disabled={busy}
+                      title={option.description}
+                      data-testid={`workspace-layout-atlas-policy-${option.value}`}
+                      aria-pressed={atlasPolicyOverride === option.value}
+                      onClick={() => handleSelectAtlasPolicy(option.value)}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </section>
+          )}
+          <p className="wle-note" role="status">{allowed ? format(apply.note) : '请选择新的主位'}</p>
+          {visibleSlots.length === 0 ? (
+            <div className="wle-empty-state">
+              <span className="wle-empty-text">当前没有已添加的槽位</span>
+              <button
+                type="button"
+                disabled={busy}
+                data-testid="workspace-layout-empty-add"
+                onClick={() => onChoose(APPEND_WORKSPACE_PANE_ID, { multiSelect: true })}
+              >
+                ＋ 新增内容
+              </button>
+            </div>
+          ) : isSingle ? (
+            <div className="wle-slots">
+              {visibleSlots.map(renderSlotCard)}
+            </div>
+          ) : (
+            <div className="wle-groups">
+              {hostGroups.map((group) => (
+                <section
+                  key={group.key}
+                  className="wle-host-group"
+                  data-testid={`workspace-host-group-${group.key}`}
+                  aria-label={group.label}
+                >
+                  <header className="wle-host-group-header">
+                    <span className="wle-host-group-title">{group.label}</span>
+                    <span className="wle-host-group-count">{group.slots.length} 项</span>
+                    {group.summaryLabel && (
+                      <span
+                        className="wle-group-badge"
+                        data-mode={group.summaryMode ?? undefined}
+                        data-testid={`workspace-host-group-summary-${group.key}`}
+                      >
+                        {group.summaryLabel}
+                      </span>
+                    )}
+                    {group.isStreamGroup && group.soloCount > 0 && group.slots.length > group.soloCount && (
+                      <span className="wle-group-badge-muted">{group.soloCount} 独立</span>
+                    )}
+                  </header>
+                  <div className="wle-slots">
+                    {group.slots.map(renderSlotCard)}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
         </div>
       </div>
       {error && <p className="wle-error" role="alert">{error}</p>}
@@ -463,6 +844,7 @@ export function WorkspaceLayoutEditor({
 
 export {
   DISPLAY_OPTIONS,
+  MAIN_COLUMN_OPTIONS,
   EDITOR_SURFACE_POLICY,
   PICKER_HEADER_POLICY,
   SLOT_ROWS,

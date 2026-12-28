@@ -149,6 +149,8 @@ export interface UseRemoteWindowStreamStarterOptions {
       workspaceSlotId?: string;
       evictStreamId?: string;
       joinGroupId?: string;
+      primaryTargetIds?: string[];
+      atlasPolicyOverride?: import('@zterm/shared').AtlasPolicyOverride;
     },
   ) => Promise<RemoteWindowStreamStartResult>;
   stopStream?: (sessionId: string, streamId: string) => unknown;
@@ -158,6 +160,7 @@ export interface UseRemoteWindowStreamStarterOptions {
     target: RemoteWindowStreamTargetManifest,
     revision?: number,
     confirmWorkspaceFocus?: boolean,
+    atlasOptions?: { primaryTargetIds?: string[]; atlasPolicyOverride?: import('@zterm/shared').AtlasPolicyOverride },
   ) => void | Promise<void>;
   invalidatePlayback: () => void;
   restoreRetainedReceiverPlayback: (wasVisible: boolean) => void;

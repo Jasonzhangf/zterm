@@ -55,6 +55,7 @@ function loadPolicyModule(filePath) {
 
 const source = await readFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url), 'utf8');
 const ability = await readFile(new URL('../../entry/src/main/ets/entryability/EntryAbility.ets', import.meta.url), 'utf8');
+const coordinatorSource = await readFile(new URL('../../entry/src/main/ets/policy/BackgroundConnectionTaskCoordinator.ets', import.meta.url), 'utf8');
 const fileAndShellPolicy = loadPolicyModule(
   fileURLToPath(new URL('../../entry/src/main/ets/policy/HarmonyFileAndShellPolicy.ets', import.meta.url)),
 );
@@ -115,6 +116,12 @@ test('local entry keeps keyboard and focus ownership in ArkWeb/Web', () => {
   assert.match(source, /\.mediaOptions\(\{/);
   assert.match(source, /pauseAllMedia\(\)/);
   assert.match(source, /resumeAllMedia\(\)/);
+  assert.match(source, /decidePageHideWebSuspendAction\(/);
+  assert.match(coordinatorSource, /requestSuspendDelay\(/);
+  assert.match(coordinatorSource, /warmUp\(/);
+  assert.match(coordinatorSource, /'dataTransfer', 'multiDeviceConnection'/);
+  assert.match(coordinatorSource, /continuousTaskCancel/);
+  assert.match(coordinatorSource, /decideSuspendDelayFallbackActive/);
   assert.match(source, /registerJavaScriptProxy\(this\.keyboard, 'ZTermHarmonyKeyboard', \['show', 'hide', 'showRemoteIme'\], \[\], LOCAL_APP_PERMISSION\)/);
   assert.match(source, /inputMethod\.getController\(\)\.hideTextInput\(\)/);
   assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyKeyboard'\)/);
@@ -143,6 +150,7 @@ function transpileKeyboardBridge(bridge) {
     .replace(/private /g, '')
     .replace(/uiContext\?: UIContext/g, 'uiContext')
     .replace(/uiContext: UIContext \| null = null/g, 'uiContext = null')
+    .replace(/: Error \| null/g, '')
     .replace(/runJs: \(\(script: string\) => void\) \| null/g, 'runJs')
     .replace(/runJs: \(script: string\) => void/g, 'runJs')
     .replace(/<void>/g, '')
@@ -222,7 +230,7 @@ test('KeyboardBridge attaches native IMF session when ArkWeb is unbound and forw
   keyboard.bind((script) => scripts.push(script));
   keyboard.show();
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(calls, [['attach', true, 0, 4, 2], 'attached']);
+  assert.deepEqual(calls, [['attach', true, 0, 4, 2], 'attached', 'showTextInput']);
   events.get('insertText')('hello 鸿蒙');
   events.get('deleteLeft')(2);
   events.get('sendFunctionKey')();
@@ -315,9 +323,47 @@ test('KeyboardBridge showRemoteIme prefers ArkWeb showTextInput and retries once
   assert.ok(bridge);
   const js = transpileKeyboardBridge(bridge);
   const calls = [];
+  let keyboard;
   const controller = {
-    async showTextInput(reason) { calls.push(['showTextInput', reason]); },
+    async showTextInput(reason) {
+      calls.push(['showTextInput', reason]);
+      keyboard.updateKeyboardHeight(320);
+    },
     async attach() { calls.push('attach'); },
+    async hideTextInput() { calls.push('hideTextInput'); },
+    async stopInputSession() { calls.push('stopInputSession'); },
+    on() {},
+    off() {},
+  };
+  keyboard = vm.runInNewContext('new (' + js + ')()', {
+    inputMethod: {
+      RequestKeyboardReason: { TOUCH: 2 },
+      TextInputType: { TEXT: 0 },
+      EnterKeyType: { SEND: 4 },
+      getController() { return controller; },
+    },
+    hilog: { info() {}, error(domain, tag, fmt, msg) { throw new Error(`unexpected hilog ${fmt}: ${msg}`); } },
+    setTimeout,
+  });
+  keyboard.bind(() => {}, { id: 'ctx-1' });
+  keyboard.showRemoteIme();
+  await waitFor(() => calls.length === 2, 'primary showTextInput + delayed retry');
+  assert.deepEqual(calls, [['showTextInput', 2], ['showTextInput', 2]]);
+});
+
+test('KeyboardBridge showRemoteIme falls back to native IMF attach when showTextInput resolves silently with zero keyboard height', async () => {
+  const bridge = source.match(/class KeyboardBridge \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(bridge);
+  const js = transpileKeyboardBridge(bridge);
+  const calls = [];
+  const controller = {
+    async showTextInput(reason) {
+      calls.push(['showTextInput', reason]);
+    },
+    async attachWithUIContext(uiContext, config, options) {
+      calls.push(['attachWithUIContext', uiContext.id, config.inputAttribute.textInputType, options.showKeyboard, options.requestKeyboardReason]);
+    },
+    async attach(showKeyboard, _config, reason) { calls.push(['attach', showKeyboard, reason]); },
     async hideTextInput() { calls.push('hideTextInput'); },
     async stopInputSession() { calls.push('stopInputSession'); },
     on() {},
@@ -333,10 +379,11 @@ test('KeyboardBridge showRemoteIme prefers ArkWeb showTextInput and retries once
     hilog: { info() {}, error(domain, tag, fmt, msg) { throw new Error(`unexpected hilog ${fmt}: ${msg}`); } },
     setTimeout,
   });
-  keyboard.bind(() => {}, { id: 'ctx-1' });
+  keyboard.bind(() => {}, { id: 'ctx-silent' });
   keyboard.showRemoteIme();
-  await waitFor(() => calls.length === 2, 'primary showTextInput + delayed retry');
-  assert.deepEqual(calls, [['showTextInput', 2], ['showTextInput', 2]]);
+  await waitFor(() => calls.some((call) => Array.isArray(call) && call[0] === 'attachWithUIContext'), 'fallback attachWithUIContext after silent no-op');
+  await waitFor(() => calls.filter((call) => Array.isArray(call) && call[0] === 'showTextInput').length >= 3, 'post-attach showTextInput');
+  assert.ok(calls.some((call) => Array.isArray(call) && call[0] === 'attachWithUIContext' && call[1] === 'ctx-silent'));
 });
 
 test('KeyboardBridge generation guard cancels stale show() and hide() before they detach a newer showRemoteIme() session', async () => {
@@ -527,6 +574,7 @@ test('Harmony entry supports App Continuation, desktop orientation, and forwards
   assert.equal(parsedModule.module.abilities[0].orientation, 'follow_desktop');
   assert.deepEqual(parsedModule.module.abilities[0].supportWindowMode, ['fullscreen', 'split', 'floating']);
   assert.equal(parsedModule.module.abilities[0].preferMultiWindowOrientation, 'landscape_auto');
+  assert.deepEqual(parsedModule.module.abilities[0].backgroundModes, ['dataTransfer', 'multiDeviceConnection']);
 
   assert.match(ability, /setMissionContinueState\(AbilityConstant\.ContinueState\.ACTIVE\)/);
   assert.match(ability, /onContinue\(wantParam: Record<string, Object>\): AbilityConstant\.OnContinueResult/);

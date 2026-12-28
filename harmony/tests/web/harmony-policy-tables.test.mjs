@@ -237,17 +237,38 @@ test('HarmonyFileAndShellPolicy covers file sanitization, collision naming, rout
     assert.equal(p.resolveOrientationKey('auto'), 'FOLLOW_DESKTOP');
     assert.equal(p.resolveOrientationKey('landscape', [{ key: 'PORTRAIT' }]), 'PORTRAIT');
 
-    // Background connection task runs only when required AND backgrounded + table swap
+    // Background connection task runs whenever required (including foreground, so HarmonyOS accepts startBackgroundRunning before onBackground) + table swap
     assert.equal(p.decideBackgroundConnectionTaskActive({ required: false, inForeground: true }), false);
-    assert.equal(p.decideBackgroundConnectionTaskActive({ required: true, inForeground: true }), false);
+    assert.equal(p.decideBackgroundConnectionTaskActive({ required: true, inForeground: true }), true);
     assert.equal(p.decideBackgroundConnectionTaskActive({ required: false, inForeground: false }), false);
     assert.equal(p.decideBackgroundConnectionTaskActive({ required: true, inForeground: false }), true);
-    assert.equal(p.decideBackgroundConnectionTaskActive({ required: true, inForeground: false }, [
+    assert.equal(p.decideBackgroundConnectionTaskActive({ required: true, inForeground: true }, [
       { active: false },
     ]), false);
-    assert.equal(p.decideBackgroundConnectionTaskActive({ required: true, inForeground: true }, [
+    assert.equal(p.decideBackgroundConnectionTaskActive({ required: false, inForeground: true }, [
+      { inForeground: true, active: true },
+    ]), true);
+
+    // Transient suspend delay acts only as a fallback when entering background without an active continuous task + table swap
+    assert.equal(p.decideSuspendDelayFallbackActive({ required: false, inForeground: false, continuousTaskRunning: false }), false);
+    assert.equal(p.decideSuspendDelayFallbackActive({ required: true, inForeground: true, continuousTaskRunning: false }), false);
+    assert.equal(p.decideSuspendDelayFallbackActive({ required: true, inForeground: false, continuousTaskRunning: true }), false);
+    assert.equal(p.decideSuspendDelayFallbackActive({ required: true, inForeground: false, continuousTaskRunning: false }), true);
+    assert.equal(p.decideSuspendDelayFallbackActive({ required: true, inForeground: false, continuousTaskRunning: false }, [
+      { active: false },
+    ]), false);
+    assert.equal(p.decideSuspendDelayFallbackActive({ required: true, inForeground: false, continuousTaskRunning: true }, [
       { required: true, active: true },
     ]), true);
+
+    // PageHide keeps Web/media alive while connection task protection is required + table swap
+    assert.equal(p.decidePageHideWebSuspendAction({ controllerAttached: false, keepConnectionAlive: false }), 'NONE');
+    assert.equal(p.decidePageHideWebSuspendAction({ controllerAttached: false, keepConnectionAlive: true }), 'NONE');
+    assert.equal(p.decidePageHideWebSuspendAction({ controllerAttached: true, keepConnectionAlive: true }), 'KEEP_ALIVE');
+    assert.equal(p.decidePageHideWebSuspendAction({ controllerAttached: true, keepConnectionAlive: false }), 'SUSPEND_MEDIA_AND_WEB');
+    assert.equal(p.decidePageHideWebSuspendAction({ controllerAttached: true, keepConnectionAlive: true }, [
+      { action: 'SUSPEND_MEDIA_AND_WEB' },
+    ]), 'SUSPEND_MEDIA_AND_WEB');
   `);
 });
 

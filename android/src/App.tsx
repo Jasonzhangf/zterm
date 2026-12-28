@@ -1848,6 +1848,12 @@ setAppDialog({
               edit('load', { layout: nextLayout });
             }}
             hostName={id => resolveWorkspaceHostByConnectionRef(homeSavedConnections, id)?.name}
+            hostRouteKind={id => {
+              const host = resolveWorkspaceHostByConnectionRef(homeSavedConnections, id);
+              const ctrl = (host && streamControlSessions.find((item) => sessionSemanticOwnersMatch(host, item)))
+                || streamControlSessions.find((item) => item.id === id);
+              return ctrl?.resolvedPath;
+            }}
             hosts={homeSavedConnections}
             relayBaseUrl={bridgeSettings.traversalRelay?.relayBaseUrl}
             relayAccessToken={bridgeSettings.traversalRelay?.accessToken}

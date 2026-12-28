@@ -151,26 +151,29 @@ const cacheNodeSize = (node: HTMLCanvasElement, rect?: { width: number; height: 
             if ((width > 0 && height > 0)) sizeCache.set(node, { width, height });
     };
 if ((typeof ResizeObserver !== 'function')) {
-for (const slot of layout.windows) {
-  const node = workspaceAtlasPreviews.get(slot.windowId);
-    if ((node)) cacheNodeSize(node);
-}
-return;
+  for (const slot of layout.windows) {
+    const node = workspaceAtlasPreviews.get(slot.windowId);
+    const railNode = workspaceAtlasPreviews.get(`rail:${slot.windowId}`);
+    node && cacheNodeSize(node);
+    railNode && cacheNodeSize(railNode);
+  }
+  return;
 }
 const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const target = entry.target as HTMLCanvasElement;
-        cacheNodeSize(target, entry.contentRect);
-      }
-      redrawDecodedFrame.current?.();
+  for (const entry of entries) {
+    const target = entry.target as HTMLCanvasElement;
+    cacheNodeSize(target, entry.contentRect);
+  }
+  redrawDecodedFrame.current?.();
+});
+layout.windows.forEach((slot) => {
+  [workspaceAtlasPreviews.get(slot.windowId), workspaceAtlasPreviews.get(`rail:${slot.windowId}`)]
+    .filter((node): node is HTMLCanvasElement => Boolean(node))
+    .forEach((node) => {
+      cacheNodeSize(node);
+      observer.observe(node);
     });
-for (const slot of layout.windows) {
-      const node = workspaceAtlasPreviews.get(slot.windowId);
-            if ((node)) {
-        cacheNodeSize(node);
-        observer.observe(node);
-      }
-    }
+});
 return () => observer.disconnect();
 }, [workspaceAtlasPreviews, layout?.windows]);
 
@@ -383,12 +386,16 @@ return true;
             const thumbnail = workspaceAtlasPreviews
               ? workspaceAtlasPreviews.get(windowSlot.windowId)
               : thumbnailCanvasRefs.current.get(windowSlot.windowId) ?? (suffixId ? thumbnailCanvasRefs.current.get(suffixId) : null);
-            if ((!thumbnail)) { continue __policyT1; }
-            const liveThumbnail = thumbnail!;
-                        if ((!liveThumbnail.hasAttribute('data-preview-ready'))) {
-                            if ((drawSingleThumbnail(windowSlot, liveThumbnail))) drewAnyThumbnail = true;
-            }
-            else readyEntries.push({ index: i, slot: windowSlot, thumbnail: liveThumbnail });
+            const railMirror = workspaceAtlasPreviews?.get(`rail:${windowSlot.windowId}`) ?? null;
+            const handleCandidate = (canvas: HTMLCanvasElement | null | undefined, forceEveryFrame: boolean) => (
+              !canvas
+                ? undefined
+                : (forceEveryFrame || !canvas.hasAttribute('data-preview-ready'))
+                  ? (drawSingleThumbnail(windowSlot, canvas) && (drewAnyThumbnail = true))
+                  : readyEntries.push({ index: i, slot: windowSlot, thumbnail: canvas })
+            );
+            handleCandidate(thumbnail, Boolean(thumbnail?.dataset?.mainStagePreview === 'true'));
+            handleCandidate(railMirror, false);
           }
                     if ((readyEntries.length > 0 && canStepReadyThumbnail)) if ((presentedFrames === null || focusChanged)) {
               for (const entry of readyEntries) if ((drawSingleThumbnail(entry.slot, entry.thumbnail))) {

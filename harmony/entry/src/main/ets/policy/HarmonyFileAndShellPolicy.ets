@@ -288,7 +288,7 @@ export interface BackgroundConnectionTaskRule {
 }
 
 export const BACKGROUND_CONNECTION_TASK_TABLE: readonly BackgroundConnectionTaskRule[] = [
-  { required: true, inForeground: false, active: true },
+  { required: true, active: true },
   { active: false },
 ];
 
@@ -301,6 +301,66 @@ export function decideBackgroundConnectionTaskActive(
     inForeground: facts.inForeground,
   });
   return matched?.active ?? false;
+}
+
+export interface SuspendDelayFallbackFacts {
+  required: boolean;
+  inForeground: boolean;
+  continuousTaskRunning: boolean;
+}
+
+export interface SuspendDelayFallbackRule {
+  required?: boolean;
+  inForeground?: boolean;
+  continuousTaskRunning?: boolean;
+  active: boolean;
+}
+
+export const SUSPEND_DELAY_FALLBACK_TABLE: readonly SuspendDelayFallbackRule[] = [
+  { required: true, inForeground: false, continuousTaskRunning: false, active: true },
+  { active: false },
+];
+
+export function decideSuspendDelayFallbackActive(
+  facts: SuspendDelayFallbackFacts,
+  rules: readonly SuspendDelayFallbackRule[] = SUSPEND_DELAY_FALLBACK_TABLE,
+): boolean {
+  const matched = matchOrderedRule(rules, {
+    required: facts.required,
+    inForeground: facts.inForeground,
+    continuousTaskRunning: facts.continuousTaskRunning,
+  });
+  return matched?.active ?? false;
+}
+
+export type PageHideWebSuspendAction = 'NONE' | 'KEEP_ALIVE' | 'SUSPEND_MEDIA_AND_WEB';
+
+export interface PageHideWebSuspendFacts {
+  controllerAttached: boolean;
+  keepConnectionAlive: boolean;
+}
+
+export interface PageHideWebSuspendRule {
+  controllerAttached?: boolean;
+  keepConnectionAlive?: boolean;
+  action: PageHideWebSuspendAction;
+}
+
+export const PAGE_HIDE_WEB_SUSPEND_TABLE: readonly PageHideWebSuspendRule[] = [
+  { controllerAttached: false, action: 'NONE' },
+  { controllerAttached: true, keepConnectionAlive: true, action: 'KEEP_ALIVE' },
+  { action: 'SUSPEND_MEDIA_AND_WEB' },
+];
+
+export function decidePageHideWebSuspendAction(
+  facts: PageHideWebSuspendFacts,
+  rules: readonly PageHideWebSuspendRule[] = PAGE_HIDE_WEB_SUSPEND_TABLE,
+): PageHideWebSuspendAction {
+  const matched = matchOrderedRule(rules, {
+    controllerAttached: facts.controllerAttached,
+    keepConnectionAlive: facts.keepConnectionAlive,
+  });
+  return matched?.action ?? 'SUSPEND_MEDIA_AND_WEB';
 }
 
 export type HarmonyDeviceFormFactor = 'phone' | 'foldable-wide' | 'tablet' | 'desktop';

@@ -172,7 +172,7 @@ export interface TerminalPageProps {
     sessionId: string,
     target: RemoteWindowStreamTargetManifest,
     streamId: string,
-    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose; takeover?: boolean; iceTransportPolicy?: 'all' | 'relay'; networkPathHint?: 'lan' | 'wan'; networkPriorityPreference?: 'lan' | 'wan'; workspaceSlotId?: string; evictStreamId?: string; joinGroupId?: string; selectedTargets?: RemoteWindowStreamTargetManifest[]; workspaceAtlasSlots?: number[]; workspacePreparation?: WorkspacePreparation },
+    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose; takeover?: boolean; iceTransportPolicy?: 'all' | 'relay'; networkPathHint?: 'lan' | 'wan'; networkPriorityPreference?: 'lan' | 'wan'; workspaceSlotId?: string; evictStreamId?: string; joinGroupId?: string; selectedTargets?: RemoteWindowStreamTargetManifest[]; workspaceAtlasSlots?: number[]; primaryTargetIds?: string[]; atlasPolicyOverride?: import('@zterm/shared').AtlasPolicyOverride; workspacePreparation?: WorkspacePreparation },
   ) => Promise<RemoteWindowReceiverStartResult>;
   onUpdateRemoteWindowStreamQuality?: (
     sessionId: string,
@@ -187,6 +187,9 @@ export interface TerminalPageProps {
     sessionId: string,
     streamId: string,
     target: RemoteWindowStreamTargetManifest,
+    revision?: number,
+    confirmWorkspaceFocus?: boolean,
+    atlasOptions?: { primaryTargetIds?: string[]; atlasPolicyOverride?: import('@zterm/shared').AtlasPolicyOverride },
   ) => void;
   onStopRemoteWindowStream?: (sessionId: string, streamId: string) => unknown;
   onCloseRemoteWindowStream?: (sessionId: string, streamId: string, targetId: string) => unknown;

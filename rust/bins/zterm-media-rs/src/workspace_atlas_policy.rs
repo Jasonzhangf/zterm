@@ -3,8 +3,10 @@
 include!("generated/workspace_atlas_policy_tables.rs");
 use appsdk_table_engine::find_rule;
 pub(crate) use zterm_network::atlas_bandwidth_policy::{
-    resolve_atlas_bandwidth_strategy, AtlasBandwidthStrategy, AtlasBandwidthStrategySpec,
-    AtlasPackingMode, ATLAS_BANDWIDTH_STRATEGY_RULES,
+    resolve_atlas_bandwidth_strategy, resolve_atlas_packing_mode_for_policy,
+    AtlasBandwidthStrategy, AtlasBandwidthStrategySpec, AtlasPackingMode, AtlasPolicyOverride,
+    AtlasRouteClass, ATLAS_BANDWIDTH_STRATEGY_RULES, ATLAS_EFFECTIVE_MODE_RULES,
+    DEFAULT_SECONDARY_FPS_DIVISOR, MAX_ATLAS_GROUP_MEMBERS, MAX_MULTI_PRIMARY_COUNT,
 };
 
 
@@ -39,14 +41,14 @@ pub(crate) fn decide_atlas_packing_mode(
     has_mobile_subscriber: bool,
     bandwidth_allows_unscaled: bool,
 ) -> AtlasPackingMode {
-    appsdk_table_engine::find_rule(ATLAS_PACKING_MODE_RULES, |r| {
-        r.0 == primary_secondary_scaling_enabled
-            && r.1 == has_divergent_focus
-            && r.2 == has_mobile_subscriber
-            && r.3 == bandwidth_allows_unscaled
-    })
-    .ok()
-    .flatten()
-    .map(|r| r.4)
-    .unwrap_or(AtlasPackingMode::UniformNative)
+    let key = (
+        primary_secondary_scaling_enabled,
+        has_divergent_focus,
+        has_mobile_subscriber,
+        bandwidth_allows_unscaled,
+    );
+    find_rule(ATLAS_PACKING_MODE_RULES, |r| (r.0, r.1, r.2, r.3) == key)
+        .ok()
+        .flatten()
+        .map_or(AtlasPackingMode::UniformNative, |r| r.4)
 }

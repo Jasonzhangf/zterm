@@ -436,6 +436,23 @@ describe('Mac floating window clean canvas (PDP/PEP)', () => {
       expect(setShortcutCapture).toHaveBeenCalledWith(true);
       expect(interceptedHandler).toBeTruthy();
 
+      const hasFocusSpy = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+      act(() => {
+        interceptedHandler?.({
+          phase: 'down',
+          key: 'n',
+          code: 'KeyN',
+          metaKey: true,
+          ctrlKey: false,
+          altKey: false,
+          shiftKey: true,
+        });
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', code: 'KeyA', bubbles: true }));
+      });
+      expect(sentFrames.find((f) => f.type === 'remote-window-encoder-priority-request')).toBeUndefined();
+      expect(sentFrames.find((f) => f.type === 'remote-window-input')).toBeUndefined();
+
+      hasFocusSpy.mockReturnValue(true);
       act(() => {
         interceptedHandler?.({
           phase: 'down',
@@ -447,6 +464,7 @@ describe('Mac floating window clean canvas (PDP/PEP)', () => {
           shiftKey: true,
         });
       });
+      hasFocusSpy.mockRestore();
       const priorityFrame = sentFrames.find((f) => f.type === 'remote-window-encoder-priority-request');
       expect(priorityFrame).toBeTruthy();
     } finally {

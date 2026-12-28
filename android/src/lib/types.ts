@@ -25,6 +25,7 @@ import type {
   TerminalGapRange,
 } from '@zterm/shared/types';
 import type {
+  AtlasPolicyOverride,
   ConnectionConfigShareQuickAction,
   ConnectionConfigShareShortcutAction,
   WorkspacePane,
@@ -32,6 +33,7 @@ import type {
   WorkspaceTab,
   SplitTreeNode,
 } from '@zterm/shared';
+export type { AtlasPolicyOverride } from '@zterm/shared';
 import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 import { createDefaultShortcutActions } from './terminal-shortcut-actions';
 
@@ -215,6 +217,9 @@ export type AndroidWorkspaceState = WorkspaceState<AndroidWorkspaceTab> & {
   splitTree?: SplitTreeNode<AndroidWorkspaceTab>;
   quadLayout?: 'auto' | 'left' | 'right' | 'bottom' | 'top';
   quadFlip?: boolean;
+  quadMainColumns?: 1 | 2 | 3;
+  quadMainPaneIds?: string[];
+  atlasPolicyOverride?: AtlasPolicyOverride;
 };
 
 export interface TerminalLayoutState {

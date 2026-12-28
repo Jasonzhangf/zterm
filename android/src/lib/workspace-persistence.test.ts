@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolveEffectiveQuadMainColumns, resolveQuadMainSplitCapacity } from '@zterm/shared';
 import { listWorkspaceLayouts, loadWorkspaceLayout, persistWorkspace, readPersistedWorkspace, saveWorkspaceLayout } from './workspace-persistence';
 import { STORAGE_KEYS } from './types';
 
@@ -344,5 +345,59 @@ describe('workspace-persistence', () => {
       tags: [],
       pinned: false,
     }], 'bridge-preset:100.66.1.82:3333')?.id).toBe('relay-device:dev-1:mac-studio');
+  });
+
+  it('persists, normalizes, and round-trips quadMainColumns, quadMainPaneIds, atlasPolicyOverride, and streamIsolation without phone degradation mutation', () => {
+    const layout = {
+      activePaneId: 'p1',
+      quadLayout: 'left' as const,
+      quadMainColumns: 3 as const,
+      quadMainPaneIds: ['p1', 'p2', 'p3', 'p2', 'missing-id'],
+      atlasPolicyOverride: 'multi-primary-quarter' as const,
+      panes: [
+        { id: 'p1', size: 0.25, activeTabId: 't1', tabs: [{ id: 't1', sessionId: 't1', content: { kind: 'stream' as const, connectionRef: 'Mac', targetRef: 'app:1', title: 'One' } }] },
+        { id: 'p2', size: 0.25, activeTabId: 't2', tabs: [{ id: 't2', sessionId: 't2', content: { kind: 'stream' as const, connectionRef: 'Mac', targetRef: 'app:2', title: 'Two', streamIsolation: 'solo' as const } }] },
+        { id: 'p3', size: 0.25, activeTabId: 't3', tabs: [{ id: 't3', sessionId: 't3', content: { kind: 'stream' as const, connectionRef: 'Mac', targetRef: 'app:3', title: 'Three' } }] },
+        { id: 'p4', size: 0.25, activeTabId: 't4', tabs: [{ id: 't4', sessionId: 't4', content: { kind: 'stream' as const, connectionRef: 'Mac', targetRef: 'app:4', title: 'Four' } }] },
+      ],
+    };
+
+    saveWorkspaceLayout('Tablet 3-Col', layout);
+    const loaded = loadWorkspaceLayout('Tablet 3-Col')!;
+    expect(loaded.quadMainColumns).toBe(3);
+    expect(loaded.quadMainPaneIds).toEqual(['p1', 'p2', 'p3']);
+    expect(loaded.atlasPolicyOverride).toBe('multi-primary-quarter');
+    expect(loaded.panes[1]?.tabs[0]?.content).toMatchObject({ streamIsolation: 'solo' });
+
+    // Opening on a narrow phone degrades only the projection, never the persisted fields.
+    const phoneCap = resolveQuadMainSplitCapacity({
+      stageWidth: 390,
+      stageHeight: 844,
+      quadLayout: loaded.quadLayout === 'auto' ? undefined : loaded.quadLayout,
+      visibleSlotCount: loaded.panes.length,
+    });
+    expect(resolveEffectiveQuadMainColumns(loaded.quadMainColumns, phoneCap, loaded.panes.length)).toBe(1);
+    expect(loaded.quadMainColumns).toBe(3);
+    expect(loaded.quadMainPaneIds).toEqual(['p1', 'p2', 'p3']);
+
+    // Direct workspace persistence round-trip & invalid value normalization
+    persistWorkspace({
+      ...loaded,
+      quadMainColumns: 9 as unknown as 1 | 2 | 3,
+      atlasPolicyOverride: 'bogus' as unknown as 'auto',
+    });
+    const reread = readPersistedWorkspace();
+    expect(reread.quadMainColumns).toBeUndefined();
+    expect(reread.quadMainPaneIds).toEqual(['p1', 'p2', 'p3']);
+    expect(reread.atlasPolicyOverride).toBe('auto');
+
+    // Single-pane layout preserves explicit atlasPolicyOverride
+    persistWorkspace({
+      activePaneId: 'solo',
+      quadLayout: 'auto',
+      atlasPolicyOverride: 'uniform-native',
+      panes: [{ id: 'solo', size: 1, activeTabId: 't1', tabs: [{ id: 't1', sessionId: 't1', content: { kind: 'stream', connectionRef: 'Mac', targetRef: 'app:1' } }] }],
+    });
+    expect(readPersistedWorkspace().atlasPolicyOverride).toBe('uniform-native');
   });
 });

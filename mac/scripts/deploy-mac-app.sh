@@ -23,6 +23,13 @@ if [[ ! -d "${APP_SRC}" ]]; then
   exit 1
 fi
 
+if [[ -z "${REMOTE_HOST}" && "${TARGET_APP}" == "/Applications/ZTerm.app" && "${ZTERM_SKIP_DAEMON_RESTART:-false}" == "true" && -f "${LAUNCHD_PLIST}" ]]; then
+  if grep -Fq "${TARGET_APP}/Contents/MacOS/zterm-daemon-lite" "${LAUNCHD_PLIST}"; then
+    echo "[deploy-mac-app] ERROR: ZTERM_SKIP_DAEMON_RESTART=true is forbidden when replacing ${TARGET_APP} with an active LaunchAgent; stale deleted .bak.* binary inodes break macOS TCC (proc_pidpath_audittoken ENOENT -> screenCaptureTrusted=false)" >&2
+    exit 1
+  fi
+fi
+
 guard_host_daemon_bundle() {
   local has_host_daemon="false"
   local check_cmd="if [ -e '${TARGET_APP}/Contents/MacOS/zterm-daemon-lite' ] || [ -e '${TARGET_APP}/Contents/MacOS/zterm-media-rs' ] || pgrep -f '${TARGET_APP}/Contents/MacOS/zterm-(daemon-lite|media-rs)' >/dev/null 2>&1; then echo HOST_DAEMON_PRESENT; else echo HOST_DAEMON_ABSENT; fi"
@@ -257,6 +264,21 @@ else
     if grep -Fq "${TARGET_APP}/Contents/MacOS/zterm-daemon-lite" "${LAUNCHD_PLIST}"; then
       echo "[deploy-mac-app] restarting ${LAUNCHD_LABEL} to pick up updated bundle inode"
       launchctl kickstart -k "gui/$(id -u)/${LAUNCHD_LABEL}"
+      MEDIA_HEALTH_JSON=""
+      for _ in $(seq 1 15); do
+        if MEDIA_HEALTH_JSON="$(curl -fsS http://127.0.0.1:3334/api/health 2>/dev/null)"; then
+          break
+        fi
+        sleep 1
+      done
+      if [[ -n "${MEDIA_HEALTH_JSON}" ]]; then
+        echo "[deploy-mac-app] media health: ${MEDIA_HEALTH_JSON}"
+        if echo "${MEDIA_HEALTH_JSON}" | grep -Eq '"(screenCaptureTrusted|accessibilityTrusted)"[[:space:]]*:[[:space:]]*false'; then
+          echo "[deploy-mac-app] WARNING: media health reports missing TCC permission (${MEDIA_HEALTH_JSON}); verify System Settings -> Privacy & Security" >&2
+        fi
+      else
+        echo "[deploy-mac-app] WARNING: timed out waiting for http://127.0.0.1:3334/api/health after restarting ${LAUNCHD_LABEL}" >&2
+      fi
     fi
   fi
 

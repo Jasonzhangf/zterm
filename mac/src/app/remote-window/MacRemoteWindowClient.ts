@@ -1837,6 +1837,7 @@ return (!this.snapshot.streamId || !(target.videoTarget.pid > 0)) ? (false) : (t
     tiers?: RemoteWindowStageFontTierConfig,
     atlasPrimarySecondaryScaling?: boolean,
     atlasBandwidthStrategy?: AtlasBandwidthStrategy,
+    atlasPolicyOverride?: import('@zterm/shared').AtlasPolicyOverride,
   ): boolean {
     writeSelectedStageFontTier(tier);
     const normalized = tiers ? writeStageFontTierConfig(tiers) : readStageFontTierConfig();
@@ -1856,6 +1857,7 @@ return (!this.snapshot.streamId || !(target.videoTarget.pid > 0)) ? (false) : (t
         tiers: normalized,
         atlasPrimarySecondaryScaling: scaling,
         atlasBandwidthStrategy: strategy,
+        ...(atlasPolicyOverride ? { atlasPolicyOverride } : {}),
       },
     });
   }

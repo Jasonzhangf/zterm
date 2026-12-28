@@ -95,25 +95,26 @@ this.flush();
 this.dispatchFn({ event, lane: 'reliable' });
 return;
 }
-this.flush();
+this.flush(lane === 'reliable' ? 'reliable' : undefined);
 this.dispatchFn({ event, lane });
 return undefined;
 }
 
-  flush(): void {
+  flush(overrideLane?: 'reliable' | 'continuous'): void {
         if ((this.flushTimer !== null)) {
       clearTimeout(this.flushTimer);
       this.flushTimer = null;
     }
+    const effectiveLane = overrideLane ?? 'continuous';
     const move = this.pendingMove;
     const scroll = this.pendingScroll;
     const gamepads = this.pendingGamepads.size > 0 ? Array.from(this.pendingGamepads.values()) : [];
     this.pendingMove = null;
     this.pendingScroll = null;
     this.pendingGamepads.clear();
-        if ((move)) this.dispatchFn({ event: move, lane: 'continuous' });
-        if ((scroll)) this.dispatchFn({ event: scroll, lane: 'continuous' });
-    for (const pad of gamepads) this.dispatchFn({ event: pad, lane: 'continuous' });
+        if ((move)) this.dispatchFn({ event: move, lane: effectiveLane });
+        if ((scroll)) this.dispatchFn({ event: scroll, lane: effectiveLane });
+    for (const pad of gamepads) this.dispatchFn({ event: pad, lane: effectiveLane });
   }
 
   clear(): void {

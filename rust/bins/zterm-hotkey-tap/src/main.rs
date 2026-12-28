@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::ffi::c_void;
 use std::io::{self, BufRead, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 type CGEventRef = *mut c_void;
@@ -10,9 +10,12 @@ type CFMachPortRef = *mut c_void;
 type CFRunLoopSourceRef = *mut c_void;
 type CFRunLoopRef = *mut c_void;
 type CFStringRef = *const c_void;
+type AXUIElementRef = *mut c_void;
 type CGEventMask = u64;
 type CGEventFlags = u64;
 type CGEventType = u32;
+
+const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
 
 const K_CG_SESSION_EVENT_TAP: u32 = 1;
 const K_CG_HEAD_INSERT_EVENT_TAP: u32 = 0;
@@ -49,7 +52,23 @@ extern "C" {
         order: isize,
     ) -> CFRunLoopSourceRef;
     fn CFRunLoopAddSource(rl: CFRunLoopRef, source: CFRunLoopSourceRef, mode: CFStringRef);
+    fn CFStringCreateWithCString(
+        alloc: *const c_void,
+        c_str: *const i8,
+        encoding: u32,
+    ) -> CFStringRef;
     fn CFRelease(cf: *const c_void);
+}
+
+#[link(name = "ApplicationServices", kind = "framework")]
+extern "C" {
+    fn AXUIElementCreateSystemWide() -> AXUIElementRef;
+    fn AXUIElementCopyAttributeValue(
+        element: AXUIElementRef,
+        attribute: CFStringRef,
+        value: *mut *const c_void,
+    ) -> i32;
+    fn AXUIElementGetPid(element: *const c_void, pid: *mut i32) -> i32;
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -68,9 +87,51 @@ extern "C" {
 }
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+static TARGET_PID: AtomicI32 = AtomicI32::new(0);
 static TAP_PORT: Mutex<usize> = Mutex::new(0);
 static RUN_LOOP: Mutex<usize> = Mutex::new(0);
 static SWALLOWED_DOWN: OnceLock<Mutex<HashSet<i64>>> = OnceLock::new();
+
+fn should_swallow_for_frontmost(active: bool, target_pid: i32, frontmost_pid: Option<i32>) -> bool {
+    active && (target_pid <= 0 || frontmost_pid == Some(target_pid))
+}
+
+unsafe fn frontmost_focused_pid() -> Option<i32> {
+    let sys = AXUIElementCreateSystemWide();
+    (!sys.is_null()).then_some(sys).and_then(|sys| {
+        let attr = CFStringCreateWithCString(
+            std::ptr::null(),
+            b"AXFocusedApplication\0".as_ptr() as *const i8,
+            K_CF_STRING_ENCODING_UTF8,
+        );
+        let mut app_val: *const c_void = std::ptr::null();
+        let ok = !attr.is_null()
+            && AXUIElementCopyAttributeValue(sys, attr, &mut app_val) == 0
+            && !app_val.is_null();
+        (!attr.is_null()).then(|| CFRelease(attr));
+        CFRelease(sys as *const c_void);
+        ok.then_some(app_val).and_then(|val| {
+            let mut pid: i32 = 0;
+            let got = AXUIElementGetPid(val, &mut pid) == 0 && pid > 0;
+            CFRelease(val);
+            got.then_some(pid)
+        })
+    })
+}
+
+fn parse_target_pid_arg(args: &[String], env_val: Option<&str>) -> i32 {
+    args.windows(2)
+        .find(|w| w[0] == "--target-pid")
+        .and_then(|w| w[1].parse::<i32>().ok())
+        .or_else(|| {
+            args.iter()
+                .skip(1)
+                .find_map(|a| a.strip_prefix("--target-pid=").and_then(|r| r.parse::<i32>().ok()))
+        })
+        .or_else(|| env_val.and_then(|s| s.trim().parse::<i32>().ok()))
+        .map(|v| v.max(0))
+        .unwrap_or(0)
+}
 
 fn swallowed_set() -> &'static Mutex<HashSet<i64>> {
     SWALLOWED_DOWN.get_or_init(|| Mutex::new(HashSet::new()))
@@ -213,13 +274,19 @@ unsafe extern "C" fn tap_callback(
     let alt_key = (flags & K_CG_EVENT_FLAG_MASK_ALTERNATE) != 0;
 
     let is_down = event_type == K_CG_EVENT_KEY_DOWN;
-    let should_swallow = if is_down {
-        should_swallow_modifier_keydown(vk, meta_key, ctrl_key, alt_key, shift_key)
-    } else if let Ok(mut set) = swallowed_set().lock() {
-        set.remove(&vk)
-    } else {
-        false
-    };
+    let should_swallow = is_down
+        .then(|| {
+            should_swallow_modifier_keydown(vk, meta_key, ctrl_key, alt_key, shift_key)
+                && (should_swallow_for_frontmost(
+                    true,
+                    TARGET_PID.load(Ordering::Relaxed),
+                    frontmost_focused_pid(),
+                ) || {
+                    swallowed_set().lock().ok().map(|mut set| set.clear());
+                    false
+                })
+        })
+        .unwrap_or_else(|| swallowed_set().lock().ok().is_some_and(|mut set| set.remove(&vk)));
 
     if !should_swallow {
         return event;
@@ -244,6 +311,10 @@ unsafe extern "C" fn tap_callback(
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let target_pid = parse_target_pid_arg(&args, std::env::var("ZTERM_TARGET_PID").ok().as_deref());
+    TARGET_PID.store(target_pid, Ordering::Relaxed);
+
     let mask: CGEventMask = (1 << K_CG_EVENT_KEY_DOWN) | (1 << K_CG_EVENT_KEY_UP);
     let tap = unsafe {
         CGEventTapCreate(
@@ -296,6 +367,13 @@ fn main() {
                                 set.clear();
                             }
                         }
+                        cmd if cmd.starts_with("target-pid ") => {
+                            cmd["target-pid ".len()..]
+                                .trim()
+                                .parse::<i32>()
+                                .ok()
+                                .map(|pid| TARGET_PID.store(pid.max(0), Ordering::Relaxed));
+                        }
                         "quit" => break,
                         _ => {}
                     },
@@ -345,5 +423,28 @@ mod tests {
 
         assert_eq!(map_macos_keycode(9), Some(("v", "KeyV")));
         assert_eq!(map_macos_keycode(125), Some(("ArrowDown", "ArrowDown")));
+    }
+
+    #[test]
+    fn only_swallows_shortcuts_when_active_and_target_pid_is_frontmost() {
+        use super::{parse_target_pid_arg, should_swallow_for_frontmost};
+        assert!(!should_swallow_for_frontmost(false, 1234, Some(1234)));
+        assert!(should_swallow_for_frontmost(true, 1234, Some(1234)));
+        assert!(!should_swallow_for_frontmost(true, 1234, Some(5678)));
+        // Fail-closed when AX frontmost lookup returns None.
+        assert!(!should_swallow_for_frontmost(true, 1234, None));
+        // Legacy compatibility when no target pid is configured.
+        assert!(should_swallow_for_frontmost(true, 0, None));
+
+        assert_eq!(
+            parse_target_pid_arg(&["bin".into(), "--target-pid".into(), "4321".into()], None),
+            4321
+        );
+        assert_eq!(
+            parse_target_pid_arg(&["bin".into(), "--target-pid=9876".into()], None),
+            9876
+        );
+        assert_eq!(parse_target_pid_arg(&["bin".into()], Some("2468")), 2468);
+        assert_eq!(parse_target_pid_arg(&["bin".into()], None), 0);
     }
 }

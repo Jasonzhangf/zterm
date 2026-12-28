@@ -118,3 +118,49 @@ test('deploy-mac-app.sh preserves co-located sidecars and maintains non-adhoc si
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });
+
+test('deploy-mac-app.sh refuses ZTERM_SKIP_DAEMON_RESTART=true for /Applications/ZTerm.app with active LaunchAgent', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'zterm-deploy-guard-'));
+  try {
+    const srcApp = path.join(tmpRoot, 'src', 'ZTerm.app');
+    createFakeBundle(srcApp, { includeSidecars: false });
+    const fakeHome = path.join(tmpRoot, 'home');
+    const launchAgentsDir = path.join(fakeHome, 'Library', 'LaunchAgents');
+    fs.mkdirSync(launchAgentsDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(launchAgentsDir, 'com.zterm.android.zterm-daemon.plist'),
+      `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Applications/ZTerm.app/Contents/MacOS/zterm-daemon-lite</string>
+    <string>run</string>
+  </array>
+</dict></plist>
+`,
+    );
+
+    assert.throws(
+      () =>
+        execFileSync('bash', [DEPLOY_APP_SCRIPT, srcApp], {
+          env: {
+            ...process.env,
+            HOME: fakeHome,
+            ZTERM_DEPLOY_TARGET_APP: '/Applications/ZTerm.app',
+            ZTERM_SKIP_DAEMON_RESTART: 'true',
+            ZTERM_SKIP_LAUNCH: 'true',
+          },
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        }),
+      (err) => {
+        assert.notEqual(err.status, 0);
+        assert.match(String(err.stderr), /ZTERM_SKIP_DAEMON_RESTART=true is forbidden/);
+        assert.match(String(err.stderr), /proc_pidpath_audittoken/);
+        return true;
+      },
+    );
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});

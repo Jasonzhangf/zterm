@@ -1,6 +1,7 @@
 import { PROPORTIONAL_PREVIEW_RAIL_RULES } from './preview-rail-layout.tables.generated';
 // @policy-table
 import { decideWorkspaceExact } from '../workspace/workspace-policy-wasm';
+import { computeMainSlotRects } from './preview-rail-layout-helpers';
 
 export interface ProportionalRailRect {
   readonly left: number;
@@ -39,6 +40,7 @@ export interface ProportionalPreviewRailItem {
 export interface ProportionalPreviewRailResult {
   readonly railRect: ProportionalRailRect;
   readonly mainRect: ProportionalRailRect;
+  readonly mainSlotRects: readonly { readonly id: string; readonly rect: ProportionalRailRect }[];
   readonly trackWidth: number;
   readonly trackHeight: number;
   readonly averageStepPx: number;
@@ -65,6 +67,7 @@ export function projectProportionalPreviewRail(params: {
   readonly stageHeight: number;
   readonly showAddButton?: boolean;
   readonly maxSlots?: number;
+  readonly mainPaneIds?: readonly string[];
 }): ProportionalPreviewRailResult {
   const {
     mode,
@@ -73,6 +76,7 @@ export function projectProportionalPreviewRail(params: {
     stageHeight,
     showAddButton = false,
     maxSlots = 16,
+    mainPaneIds,
   } = params;
   const mainIndex = slots.findIndex((slot) => slot.isActive);
   raiseIf(
@@ -146,9 +150,13 @@ export function projectProportionalPreviewRail(params: {
   const trackHeight = !isHorizontalRail ? Math.max(height, contentSpan) : railThickness;
   const averageStepPx = items.length > 0 ? Math.max(1, contentSpan / Math.max(1, items.length + (addButtonRect ? 1 : 0))) : 1;
 
+  const activeId = slots[mainIndex]!.id;
+  const mainSlotRects = computeMainSlotRects({ slots, activeId, mainPaneIds, mainRect, gap });
+
   return {
     railRect,
     mainRect,
+    mainSlotRects,
     trackWidth,
     trackHeight,
     averageStepPx,

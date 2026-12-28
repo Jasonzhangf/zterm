@@ -183,6 +183,92 @@ pub fn list_visible_app_windows(min_size: f64) -> Result<Vec<(i32, u32)>, &'stat
     Ok(out)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WindowHitCandidate {
+    Skip,
+    BlockOverlay,
+    Hit(i32, u32),
+}
+
+fn is_fullscreen_dock_backdrop(
+    owner: Option<&str>,
+    rect: (f64, f64, f64, f64),
+    display_bounds: Option<(f64, f64, f64, f64)>,
+) -> bool {
+    owner == Some("Dock")
+        && display_bounds.is_some_and(|(_, _, dw, dh)| {
+            dw > 0.0 && dh > 0.0 && rect.2 >= dw * 0.9 && rect.3 >= dh * 0.9
+        })
+}
+
+fn classify_window_at_point_candidate(
+    layer: i64,
+    alpha: f64,
+    owner: Option<&str>,
+    pid: i32,
+    self_pid: i32,
+    wid: u32,
+    rect: (f64, f64, f64, f64),
+    screen_x: f64,
+    screen_y: f64,
+    display_bounds: Option<(f64, f64, f64, f64)>,
+) -> WindowHitCandidate {
+    let valid_base = layer >= 0 && alpha > 0.01 && pid > 0 && pid != self_pid && wid != 0;
+    let contains = screen_x >= rect.0
+        && screen_x <= rect.0 + rect.2
+        && screen_y >= rect.1
+        && screen_y <= rect.1 + rect.3;
+    let overlay_candidate = (layer > 0)
+        .then(|| {
+            (!is_fullscreen_dock_backdrop(owner, rect, display_bounds)
+                && rect.2 >= 16.0
+                && rect.3 >= 16.0)
+                .then_some(WindowHitCandidate::BlockOverlay)
+                .unwrap_or(WindowHitCandidate::Skip)
+        });
+    let normal_candidate = (rect.2 >= 40.0 && rect.3 >= 40.0)
+        .then_some(WindowHitCandidate::Hit(pid, wid))
+        .unwrap_or(WindowHitCandidate::Skip);
+    (valid_base && contains)
+        .then(|| overlay_candidate.unwrap_or(normal_candidate))
+        .unwrap_or(WindowHitCandidate::Skip)
+}
+
+#[test]
+fn window_at_point_skips_fullscreen_dock_backdrop_and_blocks_popup_overlay() {
+    let disp = Some((0.0, 0.0, 3840.0, 2160.0));
+    assert_eq!(
+        classify_window_at_point_candidate(
+            20, 1.0, Some("Dock"), 508, 999, 15, (0.0, 0.0, 3840.0, 2160.0), 100.0, 100.0, disp
+        ),
+        WindowHitCandidate::Skip
+    );
+    assert_eq!(
+        classify_window_at_point_candidate(
+            24, 1.0, Some("Window Server"), 175, 999, 4123, (0.0, 0.0, 3840.0, 30.0), 100.0, 15.0, disp
+        ),
+        WindowHitCandidate::BlockOverlay
+    );
+    assert_eq!(
+        classify_window_at_point_candidate(
+            101, 1.0, Some("Google Chrome"), 485, 999, 200, (500.0, 500.0, 240.0, 180.0), 560.0, 540.0, disp
+        ),
+        WindowHitCandidate::BlockOverlay
+    );
+    assert_eq!(
+        classify_window_at_point_candidate(
+            0, 1.0, Some("Google Chrome"), 485, 999, 86, (2442.0, 1046.0, 1182.0, 1000.0), 2776.0, 1283.0, disp
+        ),
+        WindowHitCandidate::Hit(485, 86)
+    );
+    assert_eq!(
+        classify_window_at_point_candidate(
+            101, 0.0, Some("InvisibleOverlay"), 485, 999, 201, (500.0, 500.0, 240.0, 180.0), 560.0, 540.0, disp
+        ),
+        WindowHitCandidate::Skip
+    );
+}
+
 pub fn window_at_point(screen_x: f64, screen_y: f64) -> Option<(i32, u32)> {
     if !screen_x.is_finite() || !screen_y.is_finite() {
         return None;
@@ -190,6 +276,7 @@ pub fn window_at_point(screen_x: f64, screen_y: f64) -> Option<(i32, u32)> {
     const K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY: u32 = 1 << 0;
     const K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS: u32 = 1 << 4;
     let self_pid = std::process::id() as i32;
+    let display_bounds = main_display_bounds();
     let mut found: Option<(i32, u32)> = None;
     unsafe {
         let list = CGWindowListCopyWindowInfo(
@@ -201,6 +288,8 @@ pub fn window_at_point(screen_x: f64, screen_y: f64) -> Option<(i32, u32)> {
         }
         let count = CFArrayGetCount(list);
         let key_layer = cf_str(b"kCGWindowLayer\0");
+        let key_alpha = cf_str(b"kCGWindowAlpha\0");
+        let key_owner = cf_str(b"kCGWindowOwnerName\0");
         let key_pid = cf_str(b"kCGWindowOwnerPID\0");
         let key_num = cf_str(b"kCGWindowNumber\0");
         let key_bounds = cf_str(b"kCGWindowBounds\0");
@@ -215,38 +304,71 @@ pub fn window_at_point(screen_x: f64, screen_y: f64) -> Option<(i32, u32)> {
                 (!item.is_null() && CFNumberGetValue(item, 4, (&mut val as *mut i64).cast()))
                     .then_some(val)
             };
-            if read_i64(key_layer) != Some(0) {
-                continue;
-            }
-            let pid = match read_i64(key_pid) {
-                Some(p) if p > 0 && (p as i32) != self_pid => p as i32,
-                _ => continue,
+            let read_f64 = |key: *const c_void| -> Option<f64> {
+                let item = CFDictionaryGetValue(dict, key);
+                let mut val = 0f64;
+                (!item.is_null() && CFNumberGetValue(item, 6, (&mut val as *mut f64).cast()))
+                    .then_some(val)
             };
-            let wid = match read_i64(key_num) {
-                Some(w) if w > 0 => w as u32,
-                _ => continue,
+            let Some(layer) = read_i64(key_layer) else {
+                continue;
+            };
+            let alpha = read_f64(key_alpha).unwrap_or(1.0);
+            let Some(pid_i64) = read_i64(key_pid) else {
+                continue;
+            };
+            let Some(wid_i64) = read_i64(key_num) else {
+                continue;
             };
             let bounds_dict = CFDictionaryGetValue(dict, key_bounds);
             if bounds_dict.is_null() {
                 continue;
             }
             let mut rect = CGRect::default();
-            if !CGRectMakeWithDictionaryRepresentation(bounds_dict, &mut rect)
-                || rect.size.width < 40.0
-                || rect.size.height < 40.0
-            {
+            if !CGRectMakeWithDictionaryRepresentation(bounds_dict, &mut rect) {
                 continue;
             }
-            if screen_x >= rect.origin.x
-                && screen_x <= rect.origin.x + rect.size.width
-                && screen_y >= rect.origin.y
-                && screen_y <= rect.origin.y + rect.size.height
-            {
-                found = Some((pid, wid));
-                break;
+            let mut owner_buf = [0i8; 256];
+            let owner_val = CFDictionaryGetValue(dict, key_owner);
+            let owner = (!owner_val.is_null()
+                && CFStringGetCString(
+                    owner_val,
+                    owner_buf.as_mut_ptr(),
+                    owner_buf.len() as isize,
+                    K_CF_STRING_ENCODING_UTF8,
+                ))
+            .then(|| {
+                std::ffi::CStr::from_ptr(owner_buf.as_ptr())
+                    .to_string_lossy()
+                    .trim()
+                    .to_string()
+            });
+            match classify_window_at_point_candidate(
+                layer,
+                alpha,
+                owner.as_deref(),
+                pid_i64 as i32,
+                self_pid,
+                wid_i64 as u32,
+                (rect.origin.x, rect.origin.y, rect.size.width, rect.size.height),
+                screen_x,
+                screen_y,
+                display_bounds,
+            ) {
+                WindowHitCandidate::Skip => continue,
+                WindowHitCandidate::BlockOverlay => {
+                    found = None;
+                    break;
+                }
+                WindowHitCandidate::Hit(pid, wid) => {
+                    found = Some((pid, wid));
+                    break;
+                }
             }
         }
         CFRelease(key_layer);
+        CFRelease(key_alpha);
+        CFRelease(key_owner);
         CFRelease(key_pid);
         CFRelease(key_num);
         CFRelease(key_bounds);

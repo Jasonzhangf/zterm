@@ -580,6 +580,7 @@ pub(crate) struct ActiveStreamOwner {
     pub encoder_key: EncoderKey,
     pub crop_rect: Option<(f64, f64, f64, f64)>,
     pub display_bounds: Option<(f64, f64, f64, f64)>,
+    pub target_display_id: u32,
     pub staged_slots: Vec<ActiveStagedSlot>,
     // Per-subscriber intent. staged_slots is the shared page projection.
     pub requested_windows: Vec<(i32, u32, String)>,
@@ -1232,12 +1233,10 @@ pub(crate) async fn release_stream_resources(mut removed: ActiveStreamOwner, sta
             .await
             .values()
             .any(|s| s._virtual_display.is_some());
-        if !any_virtual_active {
-            let _ = tokio::task::spawn_blocking(move || {
-                crate::virtual_display::recover_orphaned_virtual_display_state(any_virtual_active);
-            })
+        state
+            .virtual_display_manager
+            .recover_if_idle(any_virtual_active)
             .await;
-        }
     }
     if state.active_streams.lock().await.is_empty() {
         state.input.release_all();

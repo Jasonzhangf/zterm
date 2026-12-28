@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { createRef, useState } from 'react';
 import type { RemoteWindowCorner } from './remote-window-overlay-constants';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Capacitor } from '@capacitor/core';
 import { Keyboard } from '@capacitor/keyboard';
 import { ImeAnchor } from '../../plugins/ImeAnchorPlugin';
 import { RemoteWindowBottomDocks } from './RemoteWindowBottomDocks';
@@ -1863,5 +1864,93 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     act(() => {
       writeStoredRemoteWindowShortcutActions(defaults);
     });
+  });
+
+  it('requests Android ImeAnchor.setEditorActive with showKeyboard=true on remote-triggered composer open', () => {
+    vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true);
+    const setEditorActiveSpy = vi.mocked(ImeAnchor.setEditorActive);
+    setEditorActiveSpy.mockClear();
+    const props = createProps({ onInputExpandedChange: vi.fn(), openCorner: 'input' });
+    const { rerender } = render(<RemoteWindowBottomDocks {...props} />);
+    rerender(<RemoteWindowBottomDocks {...props} remoteTextInputFocusNonce={1} />);
+    expect(setEditorActiveSpy).toHaveBeenCalledWith({ active: true, showKeyboard: true });
+  });
+
+  it('does not race Keyboard.show() against onRequestKeyboard() in Android direct-IME mode', () => {
+    vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true);
+    const onRequestKeyboard = vi.fn();
+    const keyboardShowSpy = vi.mocked(Keyboard.show);
+    keyboardShowSpy.mockClear();
+    window.localStorage.setItem('zterm:remote-window-direct-ime:v1', '1');
+    const props = createProps({ onRequestKeyboard });
+    const { rerender } = render(<RemoteWindowBottomDocks {...props} />);
+    rerender(<RemoteWindowBottomDocks {...props} remoteTextInputFocusNonce={1} />);
+    expect(onRequestKeyboard).toHaveBeenCalledTimes(1);
+    expect(keyboardShowSpy).not.toHaveBeenCalled();
+  });
+
+  it('retries showRemoteIme on HarmonyOS after 140ms when remote composer opens with zero keyboard inset', () => {
+    vi.useFakeTimers();
+    try {
+      const show = vi.fn();
+      const showRemoteIme = vi.fn();
+      const hide = vi.fn();
+      vi.stubGlobal('ZTermHarmonyKeyboard', { show, hide, showRemoteIme });
+      vi.stubGlobal('__ZTERM_HARMONY_KEYBOARD_INSET_PX', 0);
+      const props = createProps({ onInputExpandedChange: vi.fn(), openCorner: 'input' });
+      const { rerender } = render(<RemoteWindowBottomDocks {...props} />);
+      rerender(<RemoteWindowBottomDocks {...props} remoteTextInputFocusNonce={1} />);
+      expect(showRemoteIme).toHaveBeenCalledTimes(1);
+      act(() => { vi.advanceTimersByTime(150); });
+      expect(showRemoteIme).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('preserves the ArkWeb bridge receiver on both direct-IME and composer showRemoteIme calls and retries', () => {
+    vi.useFakeTimers();
+    try {
+      const receiverError = "Javascript bridge method can't be invoked on a non-injected object";
+      const calls: string[] = [];
+      const bridge = {
+        show(this: unknown) {
+          if (this !== bridge) throw new Error(receiverError);
+          calls.push('show');
+        },
+        hide(this: unknown) {
+          if (this !== bridge) throw new Error(receiverError);
+          calls.push('hide');
+        },
+        showRemoteIme(this: unknown) {
+          if (this !== bridge) throw new Error(receiverError);
+          calls.push('showRemoteIme');
+        },
+      };
+      vi.stubGlobal('ZTermHarmonyKeyboard', bridge);
+      vi.stubGlobal('__ZTERM_HARMONY_KEYBOARD_INSET_PX', 0);
+
+      // Direct-IME path
+      window.localStorage.setItem('zterm:remote-window-direct-ime:v1', '1');
+      const directProps = createProps({ onRequestKeyboard: vi.fn() });
+      const directView = render(<RemoteWindowBottomDocks {...directProps} />);
+      directView.rerender(<RemoteWindowBottomDocks {...directProps} remoteTextInputFocusNonce={1} />);
+      expect(calls).toEqual(['showRemoteIme']);
+      act(() => { vi.advanceTimersByTime(150); });
+      expect(calls).toEqual(['showRemoteIme', 'showRemoteIme']);
+      directView.unmount();
+
+      // Composer path
+      calls.length = 0;
+      window.localStorage.removeItem('zterm:remote-window-direct-ime:v1');
+      const composerProps = createProps({ onInputExpandedChange: vi.fn(), openCorner: 'input' });
+      const composerView = render(<RemoteWindowBottomDocks {...composerProps} />);
+      composerView.rerender(<RemoteWindowBottomDocks {...composerProps} remoteTextInputFocusNonce={2} />);
+      expect(calls).toEqual(['showRemoteIme']);
+      act(() => { vi.advanceTimersByTime(150); });
+      expect(calls).toEqual(['showRemoteIme', 'showRemoteIme']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

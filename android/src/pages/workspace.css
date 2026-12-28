@@ -23,6 +23,58 @@
   gap: 4px;
   flex: 0 0 auto;
 }
+.workspace-split-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid var(--design-outline, color-mix(in srgb, currentColor 16%, transparent));
+  background: var(--design-surface, transparent);
+}
+.workspace-strip .workspace-split-count button {
+  min-width: 28px;
+  min-height: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--design-text-muted, inherit);
+  font-size: 12px;
+  font-weight: 600;
+}
+.workspace-strip .workspace-split-count button[data-active="true"] {
+  background: var(--design-selected-strong, color-mix(in srgb, currentColor 14%, transparent));
+  color: var(--design-text, inherit);
+}
+.workspace-policy-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid var(--design-outline, color-mix(in srgb, currentColor 16%, transparent));
+  background: var(--design-surface, transparent);
+}
+.workspace-strip .workspace-policy-toggle button {
+  min-width: 0;
+  min-height: 28px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--design-text-muted, inherit);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.workspace-strip .workspace-policy-toggle button[data-active="true"] {
+  background: var(--design-selected-strong, color-mix(in srgb, currentColor 14%, transparent));
+  color: var(--design-text, inherit);
+  font-weight: 600;
+}
 .workspace-strip button, .workspace-menu button, .workspace-empty button {
   color: inherit;
   background: color-mix(in srgb, currentColor 8%, transparent);
@@ -397,25 +449,115 @@
   z-index: 121;
   display: flex;
   align-items: center;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--zterm-panel-bg) 92%, transparent);
-  color: var(--zterm-panel-text);
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--zterm-panel-border, #3b434c) 70%, transparent);
+  background: color-mix(in srgb, var(--zterm-panel-bg, #14171a) 78%, transparent);
+  color: var(--zterm-panel-text, #eceef0);
 }
 .workspace-pane-actions button {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 9px;
+  border-radius: 4px;
   background: transparent;
   color: inherit;
-  font: 18px/1 system-ui;
+  font: 16px/1 system-ui;
   touch-action: manipulation;
+  cursor: pointer;
 }
-.workspace-pane-actions button:active { background: color-mix(in srgb, currentColor 14%, transparent); }
-.workspace-pane-actions button[aria-pressed=true] { color: var(--zterm-settings-accent-text); background: var(--zterm-settings-accent); }
+.workspace-pane-actions button:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.workspace-pane-actions button:active {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.workspace-pane-actions button[aria-pressed="true"] {
+  color: var(--design-text, #eceef0);
+  background: var(--design-selected-strong, color-mix(in srgb, currentColor 16%, transparent));
+}
+.workspace-pane-actions-rail {
+  top: 4px;
+  right: 4px;
+  padding: 1px;
+  border-radius: 6px;
+}
+.workspace-pane-actions-rail button {
+  width: 24px;
+  height: 24px;
+  font-size: 14px;
+}
+.workspace-pane-more-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.workspace-pane-more-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 160;
+  min-width: 148px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--design-outline-strong, var(--zterm-panel-border, #3b434c));
+  background: var(--design-surface, var(--zterm-panel-bg, #14171a));
+  color: var(--design-text, var(--zterm-panel-text, #eceef0));
+}
+.workspace-pane-more-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+.workspace-pane-more-menu button:hover {
+  background: var(--design-selection, color-mix(in srgb, currentColor 8%, transparent));
+}
+.workspace-pane-more-menu button[data-danger="true"] {
+  color: var(--design-danger, #ee8178);
+}
+.workspace-screenshot-toast {
+  position: fixed;
+  top: calc(max(var(--zterm-native-safe-top, 0px), env(safe-area-inset-top, 0px)) + 52px);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 24px);
+  z-index: 22000;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--design-outline-strong, var(--zterm-panel-border, #3b434c));
+  background: var(--design-surface-raised, var(--zterm-panel-surface, #1b1f24));
+  color: var(--design-text, var(--zterm-panel-text, #eceef0));
+  font-size: 12px;
+  font-weight: 500;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.workspace-screenshot-toast[data-tone="success"] {
+  border-color: var(--design-success, #63c79b);
+}
+.workspace-screenshot-toast[data-tone="error"] {
+  border-color: var(--design-danger, #ee8178);
+  color: var(--design-danger, #ee8178);
+}
 /* Keep the original hit areas while reducing the visible close badges. */
 [data-pane-active] .workspace-pane-actions:has(> button.workspace-pane-close-btn:only-child) {
   top: 0;
