@@ -117,4 +117,46 @@ describe('projectProportionalPreviewRail', () => {
       }),
     ).toThrow();
   });
+
+  it('splits mainRect evenly into 1, 2, or 3 side-by-side mainSlotRects when mainPaneIds are provided', () => {
+    const slots = [
+      { id: 'a', isActive: true, sourceAspect: 0.9 },
+      { id: 'b', isActive: false, sourceAspect: 0.9 },
+      { id: 'c', isActive: false, sourceAspect: 0.9 },
+      { id: 'd', isActive: false, sourceAspect: 0.9 },
+    ];
+    const single = projectProportionalPreviewRail({
+      mode: 'left',
+      stageWidth: 1600,
+      stageHeight: 900,
+      slots,
+    });
+    expect(single.mainSlotRects).toEqual([{ id: 'a', rect: single.mainRect }]);
+
+    const two = projectProportionalPreviewRail({
+      mode: 'left',
+      stageWidth: 1600,
+      stageHeight: 900,
+      slots,
+      mainPaneIds: ['a', 'b'],
+    });
+    expect(two.mainSlotRects).toHaveLength(2);
+    expect(two.mainSlotRects[0]!.id).toBe('a');
+    expect(two.mainSlotRects[1]!.id).toBe('b');
+    expect(two.mainSlotRects[0]!.rect.width).toBeCloseTo(two.mainSlotRects[1]!.rect.width, 4);
+    expect(two.mainSlotRects[1]!.rect.left).toBeGreaterThan(two.mainSlotRects[0]!.rect.left + two.mainSlotRects[0]!.rect.width);
+    expect(two.mainSlotRects[1]!.rect.left + two.mainSlotRects[1]!.rect.width).toBeCloseTo(two.mainRect.left + two.mainRect.width, 4);
+
+    const three = projectProportionalPreviewRail({
+      mode: 'left',
+      stageWidth: 1600,
+      stageHeight: 900,
+      slots,
+      mainPaneIds: ['a', 'b', 'c'],
+    });
+    expect(three.mainSlotRects).toHaveLength(3);
+    expect(three.mainSlotRects[2]!.id).toBe('c');
+    expect(three.mainSlotRects[0]!.rect.width).toBeCloseTo(three.mainSlotRects[2]!.rect.width, 4);
+    expect(three.mainSlotRects[2]!.rect.left + three.mainSlotRects[2]!.rect.width).toBeCloseTo(three.mainRect.left + three.mainRect.width, 4);
+  });
 });

@@ -39,6 +39,7 @@ export interface ProportionalPreviewRailItem {
 export interface ProportionalPreviewRailResult {
   readonly railRect: ProportionalRailRect;
   readonly mainRect: ProportionalRailRect;
+  readonly mainSlotRects: readonly { readonly id: string; readonly rect: ProportionalRailRect }[];
   readonly trackWidth: number;
   readonly trackHeight: number;
   readonly averageStepPx: number;
@@ -69,6 +70,7 @@ export function projectProportionalPreviewRail(params: {
   readonly stageHeight: number;
   readonly showAddButton?: boolean;
   readonly maxSlots?: number;
+  readonly mainPaneIds?: readonly string[];
 }): ProportionalPreviewRailResult {
   const {
     mode,
@@ -77,6 +79,7 @@ export function projectProportionalPreviewRail(params: {
     stageHeight,
     showAddButton = false,
     maxSlots = 16,
+    mainPaneIds,
   } = params;
   const mainIndex = slots.findIndex((slot) => slot.isActive);
   raiseIf(
@@ -150,9 +153,28 @@ export function projectProportionalPreviewRail(params: {
   const trackHeight = !isHorizontalRail ? Math.max(height, contentSpan) : railThickness;
   const averageStepPx = items.length > 0 ? Math.max(1, contentSpan / Math.max(1, items.length + (addButtonRect ? 1 : 0))) : 1;
 
+  const activeId = slots[mainIndex]!.id;
+  const requestedMainIds = mainPaneIds && mainPaneIds.length > 0
+    ? mainPaneIds.filter((id, idx) => mainPaneIds.indexOf(id) === idx && slots.some((slot) => slot.id === id))
+    : [activeId];
+  const resolvedMainIds = requestedMainIds.length > 0 ? requestedMainIds : [activeId];
+  const mainCount = resolvedMainIds.length;
+  const totalMainGap = Math.max(0, mainCount - 1) * gap;
+  const slotWidth = mainCount > 1 ? Math.max(0, (mainRect.width - totalMainGap) / mainCount) : mainRect.width;
+  const mainSlotRects = resolvedMainIds.map((id, idx) => ({
+    id,
+    rect: {
+      left: mainRect.left + idx * (slotWidth + gap),
+      top: mainRect.top,
+      width: mainCount > 1 ? slotWidth : mainRect.width,
+      height: mainRect.height,
+    },
+  }));
+
   return {
     railRect,
     mainRect,
+    mainSlotRects,
     trackWidth,
     trackHeight,
     averageStepPx,

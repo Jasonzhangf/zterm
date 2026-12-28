@@ -297,8 +297,10 @@ if ((!previews || !group)) return undefined;
 {
   const liveToSaved = new Map(group.windows.map((item, i) => [item.streamTargetId, group.refs[i]]));
   return { get(id: string) {
-        const ref = liveToSaved.get(id);
-        return ref ? previews.get(ref) : undefined;
+        const isRail = id.startsWith('rail:');
+        const baseId = isRail ? id.slice(5) : id;
+        const ref = liveToSaved.get(baseId);
+        return ref ? previews.get(isRail ? `rail:${ref}` : ref) : undefined;
       } };
 }
 }, [overlay.workspaceAtlasPreviews, group]);

@@ -206,7 +206,7 @@ export function FileTransferSheet({
   avoidSide = null,
   mode = "browser",
   daemonFileScopeId = "",
-  terminalShellSkin = "light",
+  terminalShellSkin = "black",
   embedded = false,
   hosts,
   activeHostId,

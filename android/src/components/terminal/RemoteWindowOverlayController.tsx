@@ -97,6 +97,7 @@ export interface RemoteWindowOverlayProps extends
   Pick<UseRemoteWindowViewportOptions, 'workspaceSplit' | 'workspaceQuad' | 'workspacePaneZoomed'>,
   Pick<UseRemoteWindowScreenshotOptions, 'requestScreenshot'> {
   workspaceSplit?: boolean; workspaceQuad?: boolean; workspacePaneZoomed?: boolean;
+  workspaceCompactDock?: boolean;
   workspaceAtlasTargets?: RemoteWindowStreamTargetManifest[]; workspaceAtlasFocus?: string;
   workspaceAtlasSelect?: (id: string) => void; workspaceAtlasPreviews?: Pick<Map<string, HTMLCanvasElement>, 'get'>;
   soloRailPreviewCanvasMap?: Pick<Map<string, HTMLCanvasElement>, 'get'>;
@@ -167,6 +168,7 @@ export interface RemoteWindowOverlayProps extends
 export type { RemoteWindowInputContext };
 export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayController({
   workspaceTabs, workspacePane = false, workspaceSplit = false, workspaceQuad = false, workspacePaneZoomed = false,
+  workspaceCompactDock = false,
   workspaceAtlasTargets, workspaceAtlasFocus, workspaceAtlasSelect, workspaceAtlasPreviews,
   soloRailPreviewCanvasMap, soloRailPreviewTargetRef,
   workspaceCandidate = false, workspaceSlotId, onWorkspaceFailure, onWorkspaceRetry, onWorkspaceEscalateRecovery, onAcceptSupportedGroup, onSharedGroupMembersChanged, workspaceFocused = true, workspacePreviewVisible = true, onSetWorkspacePaneZoomed, onRevealWorkspaceAddBar,
@@ -1154,7 +1156,7 @@ return undefined;
   const lockedBaseRect = useMemo(() => (state.phase === 'targetLocked' && lockedBaseSurface && lockedDisplaySource ? resolveAspectRect(lockedBaseSurface, lockedDisplaySource, lockedDisplayMode, verticalAlign) : null), [lockedBaseSurface, lockedDisplayMode, lockedDisplaySource, state.phase, verticalAlign]);
   const lockedSurfaceLayout = useMemo(() => (state.phase === 'targetLocked' && lockedBaseSurface && lockedDisplaySource ? resolveZoomedContentRect(lockedBaseSurface, lockedDisplaySource, fullscreenViewport, lockedDisplayMode, verticalAlign) : null), [fullscreenViewport, lockedBaseSurface, lockedDisplayMode, lockedDisplaySource, state.phase, verticalAlign]);
   const lockedDisplaySourceSize = lockedDisplaySource;
-  const stageGutterLayout = useRemoteWindowSideGutterLayout({ stageWidth: lockedBaseSurface?.width ?? 0, stageHeight: lockedBaseSurface?.height ?? 0, contentRect: lockedBaseRect ? { left: lockedBaseRect.left, width: lockedBaseRect.width } : null, pipActive, immersiveFullscreen, controlsVisible: Boolean(state.phase === 'targetLocked' && authority.controls && (workspacePane || state.mode === 'fullscreen')) });
+  const stageGutterLayout = useRemoteWindowSideGutterLayout({ stageWidth: lockedBaseSurface?.width ?? 0, stageHeight: lockedBaseSurface?.height ?? 0, contentRect: lockedBaseRect ? { left: lockedBaseRect.left, width: lockedBaseRect.width } : null, pipActive, immersiveFullscreen, controlsVisible: Boolean(!workspaceCompactDock && state.phase === 'targetLocked' && authority.controls && (workspacePane || state.mode === 'fullscreen')) });
   const floatingVideoHeightPx = lockedDisplaySourceSize && floatingOverlayWidthPx
     ? Math.round(floatingOverlayWidthPx / Math.max(0.2, Math.min(5, lockedDisplaySourceSize.width / Math.max(1, lockedDisplaySourceSize.height))))
     : null;

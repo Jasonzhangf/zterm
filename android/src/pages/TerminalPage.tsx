@@ -217,7 +217,7 @@ function TerminalPageComponent({
   onToggleScheduleJob,
   onRunScheduleJobNow,
   terminalThemeId,
-  terminalShellSkin = 'auto',
+  terminalShellSkin = 'black',
   terminalFontSize: terminalFontSizeSetting = 'minimum',
   terminalWidthMode = 'adaptive-phone',
   onTerminalWidthModeChange,
@@ -1006,6 +1006,8 @@ return undefined;
   }, [workspaceId]);
   const {
     quad,
+    quadMainPaneIds,
+    onSelectPreviewRailPane,
     splitTree: adaptiveSplitTree,
     panePlatform,
     tabs,
@@ -1191,6 +1193,8 @@ return undefined;
           splitTree: adaptiveSplitTree,
           panePlatform,
           quadLayout: quad,
+          quadMainPaneIds,
+          onSelectPreviewRailPane,
           onSplitResize: workspace.splitTree ? resizeSplit : undefined,
           zoomedPaneId,
           onSplitPane: splitPane,

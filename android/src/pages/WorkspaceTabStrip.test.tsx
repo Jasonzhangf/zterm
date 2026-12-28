@@ -99,3 +99,34 @@ it('exposes a single unified 浮窗 button on tab strip without a duplicate orb 
   fireEvent.click(btn);
   expect(onToggleFloatingWindow).toHaveBeenCalledTimes(1);
 });
+
+it('renders flat 1/2/3 split count selector only when quadMaxMainColumns > 1 and emits selection', () => {
+  const onSelectCols = vi.fn();
+  const { rerender } = render(
+    <WorkspaceTabStrip
+      tabs={[{ id: 'ws-1', title: 'Workspace', active: true }]}
+      onSelect={vi.fn()}
+      onAdd={vi.fn()}
+      quadMainColumns={1}
+      quadMaxMainColumns={1}
+      onSelectQuadMainColumns={onSelectCols}
+    />,
+  );
+  expect(screen.queryByTestId('workspace-main-split-selector')).toBeNull();
+
+  rerender(
+    <WorkspaceTabStrip
+      tabs={[{ id: 'ws-1', title: 'Workspace', active: true }]}
+      onSelect={vi.fn()}
+      onAdd={vi.fn()}
+      quadMainColumns={2}
+      quadMaxMainColumns={3}
+      onSelectQuadMainColumns={onSelectCols}
+    />,
+  );
+  expect(screen.getByTestId('workspace-main-split-selector')).toBeTruthy();
+  expect(screen.getByTestId('workspace-main-split-2').getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByTestId('workspace-main-split-3').getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(screen.getByTestId('workspace-main-split-3'));
+  expect(onSelectCols).toHaveBeenCalledWith(3);
+});

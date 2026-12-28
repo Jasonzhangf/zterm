@@ -230,6 +230,8 @@ interface QuadPreviewRailLayout<TTabId extends string = string> {
   railSlots: PaneSlotDefinition<TTabId>[];
   previewSlots: PaneSlotDefinition<TTabId>[];
   activeSlot: { slot: PaneSlotDefinition<TTabId>; index: number; rect: Rect };
+  activeSlots: Array<{ slot: PaneSlotDefinition<TTabId>; index: number; rect: Rect; slotNumber: number; isFocused: boolean }>;
+  mainPaneIdSet: ReadonlySet<string>;
   items: Array<{ slot: PaneSlotDefinition<TTabId>; isActiveSlot: boolean; rect: Rect }>;
   addButtonRect: Rect | null;
 }
@@ -240,6 +242,7 @@ function projectQuad<TTabId extends string>(
   size: Size,
   panes: Map<string, Rect>,
   showAddButton: boolean,
+  mainPaneIds?: readonly string[],
 ): QuadPreviewRailLayout<TTabId> {
   const rawMainIndex = slots.findIndex((slot) => slot.isActive);
   const mainIndex = rawMainIndex >= 0 ? rawMainIndex : 0;
@@ -249,17 +252,29 @@ function projectQuad<TTabId extends string>(
     stageWidth: size.width,
     stageHeight: size.height,
     showAddButton,
+    mainPaneIds,
   });
   const main = slots[mainIndex]!;
-  panes.set(main.id, projected.mainRect);
+  const orderedMainIds = projected.mainSlotRects.map((entry) => entry.id);
+  const mainPaneIdSet = new Set(orderedMainIds);
+  projected.mainSlotRects.forEach((entry) => panes.set(entry.id, entry.rect));
   const railSlots = [...slots];
-  const previewSlots = slots.filter((slot) => slot !== main);
+  const previewSlots = slots.filter((slot) => !mainPaneIdSet.has(slot.id));
   const items = projected.items.map((item, idx) => ({
     slot: slots[idx]!,
-    isActiveSlot: item.isActiveSlot,
+    isActiveSlot: mainPaneIdSet.has(slots[idx]!.id),
     rect: item.rect,
   }));
   const activeItem = items[mainIndex]!;
+  const activeSlots = items
+    .map((item, index) => ({
+      slot: item.slot,
+      index,
+      rect: item.rect,
+      slotNumber: orderedMainIds.indexOf(item.slot.id) + 1,
+      isFocused: index === mainIndex,
+    }))
+    .filter((entry) => entry.slotNumber > 0);
   return {
     railRect: projected.railRect,
     trackWidth: projected.trackWidth,
@@ -269,6 +284,8 @@ function projectQuad<TTabId extends string>(
     railSlots,
     previewSlots,
     activeSlot: { slot: main, index: mainIndex, rect: activeItem.rect },
+    activeSlots,
+    mainPaneIdSet,
     items,
     addButtonRect: projected.addButtonRect,
   };
@@ -277,11 +294,13 @@ function projectQuad<TTabId extends string>(
 export function PaneTreeStage<TTabId extends string>({
   tree,
   quadLayout: rawQuadLayout,
+  quadMainPaneIds,
   profile,
   slots,
   zoomedPaneId,
   onSplitResize,
   onActivatePane,
+  onSelectPreviewRailPane,
   onPreviewRailAdd,
   onPreviewRailReorder,
   onQuadLayoutEdgeDrop,
@@ -290,11 +309,13 @@ export function PaneTreeStage<TTabId extends string>({
 }: {
   tree?: SplitTreeNode;
   quadLayout?: 'left' | 'right' | 'bottom' | 'top';
+  quadMainPaneIds?: readonly string[];
   profile: PaneProfile;
   slots: PaneSlotDefinition<TTabId>[];
   zoomedPaneId?: string | null;
   onSplitResize?: (id: string, ratio: number) => void;
   onActivatePane?: (paneId: string) => void;
+  onSelectPreviewRailPane?: (paneId: string) => void;
   onPreviewRailAdd?: (edge: 'start' | 'end') => void;
   onPreviewRailReorder?: (fromPaneId: string, toPaneId: string) => void;
   onQuadLayoutEdgeDrop?: (edge: 'top' | 'bottom' | 'left' | 'right') => void;
@@ -362,7 +383,7 @@ export function PaneTreeStage<TTabId extends string>({
   const canvas = { width: Math.max(size.width, min.width), height: Math.max(size.height, min.height) };
   const panes = new Map<string, Rect>();
   const splits: SplitRect[] = [];
-  const previewRail = quadLayout && visibleSlots.length > 0 ? projectQuad(quadLayout, visibleSlots, canvas, panes, Boolean(onPreviewRailAdd)) : null;
+  const previewRail = quadLayout && visibleSlots.length > 0 ? projectQuad(quadLayout, visibleSlots, canvas, panes, Boolean(onPreviewRailAdd), quadMainPaneIds) : null;
   if ((!quadLayout && tree && visibleSlots.length === slots.length)) { projectTree(tree, { left: 0, top: 0, ...canvas }, divider, minima, preview, panes, splits); }
   if ((!quadLayout && visibleSlots.length === 1)) { panes.set(visibleSlots[0]!.id, { left: 0, top: 0, ...canvas }); }
     if ((!quadLayout && tree && visibleSlots.length >= 2 && visibleSlots.length < slots.length)) {
@@ -394,6 +415,7 @@ element.scrollTop = revealOffset(element.scrollTop, activeRect.top, activeRect.h
 const visible = new Set<string>();
 if ((zoom)) visible.add(zoom); else if ((!quadLayout || !previewRail)) for (const slot of visibleSlots) visible.add(slot.id); else {
   if ((activeId)) { visible.add(activeId); }
+  previewRail.mainPaneIdSet.forEach((mainId) => visible.add(mainId));
     if ((!previewRail.scrollable)) for (const slot of previewRail.railSlots) visible.add(slot.id); else {
   const railViewportSize = isHorizontalRail ? previewRail.railRect.width : previewRail.railRect.height;
   const startOffset = Math.max(0, railScrollOffset);
@@ -602,7 +624,7 @@ if ((!g || g.pointerId !== event.pointerId)) return;
       const frameEl = targetEl.closest<HTMLElement>('[data-pane-rail-id], [data-pane-id]');
       const paneId = frameEl?.dataset.paneRailId ?? frameEl?.dataset.paneId;
       const inRailSurface = Boolean(targetEl.closest('[data-testid="pane-stage-preview-rail"]'));
-      const isRailTile = Boolean(paneId && (frameEl?.dataset.paneRailId || railInfo.activeSlot.slot.id !== paneId) && railInfo.railSlots.some(slot => slot.id === paneId));
+      const isRailTile = Boolean(paneId && (frameEl?.dataset.paneRailId || !railInfo.mainPaneIdSet.has(paneId)) && railInfo.railSlots.some(slot => slot.id === paneId));
       if (!inRailSurface && !isRailTile) return;
       const touch = event.touches[0];
       if (!touch) return;
@@ -720,7 +742,7 @@ if ((!targetEl || targetEl.closest('.workspace-pane-actions, [data-no-drag="true
   {
     const fromIndex = paneId ? previewRail.railSlots.findIndex(slot => slot.id === paneId) : -1;
         if ((paneId && fromIndex < 0)) return;
-    if ((paneId && !frameEl?.dataset.paneRailId && previewRail.activeSlot.slot.id === paneId)) return;
+    if ((paneId && !frameEl?.dataset.paneRailId && panes.has(paneId))) return;
     {
       const canDrag = Boolean(paneId && (onPreviewRailReorder || onQuadLayoutEdgeDrop || onActivatePane) && previewRail.railSlots.length >= 2);
       const timer = canDrag
@@ -924,29 +946,37 @@ if ((!inPreview)) return;
             />
           </div>
         )}
-        {!zoom && previewRail && (() => {
-          const { slot: activeRailSlot, rect: activeRailRect } = previewRail.activeSlot;
+        {!zoom && previewRail && previewRail.activeSlots.map((activeEntry) => {
+          const { slot: activeRailSlot, rect: activeRailRect, slotNumber, isFocused } = activeEntry;
           const laidOut = scrollablePreviewLayout(activeRailSlot.id, activeRailRect);
           const activePreviewContent = activeRailSlot.renderRailPreview?.();
+          const showSlotBadge = previewRail.activeSlots.length > 1;
+          const activeBorderColor = isFocused
+            ? 'var(--design-focus, #9ec0df)'
+            : 'var(--design-outline-strong, #3b434c)';
           const activeSlotStyle: CSSProperties = {
             position: 'absolute',
             ...laidOut.pos,
             ...laidOut.clipStyle,
-            zIndex: laidOut.clipStyle.zIndex ?? 4,
+            zIndex: laidOut.clipStyle.zIndex ?? (isFocused ? 5 : 4),
             ...previewTransformStyle(activeRailSlot.id, previewRail.scrollable, true),
             boxSizing: 'border-box',
             borderRadius: profile.stage.paneRadius,
-            background: 'var(--shell-panelBg, var(--zterm-panel-bg, #05070b))',
+            background: 'var(--shell-panelBg, var(--zterm-panel-bg, #0d0f11))',
             overflow: 'hidden',
-            color: 'var(--shell-panelText, var(--zterm-panel-text, #e2e8f0))',
+            color: 'var(--shell-panelText, var(--zterm-panel-text, #eceef0))',
             userSelect: 'none',
+            cursor: 'pointer',
           };
           return (
             <div
+              key={`active-rail-${activeRailSlot.id}`}
               data-testid="pane-stage-active-rail-slot"
               data-active-rail-pane-id={activeRailSlot.id}
               data-pane-rail-id={activeRailSlot.id}
-              data-focused="true"
+              data-focused={isFocused ? 'true' : 'false'}
+              data-slot-number={showSlotBadge ? String(slotNumber) : undefined}
+              onClick={() => (onSelectPreviewRailPane ?? onActivatePane)?.(activeRailSlot.id)}
               style={activeSlotStyle}
             >
               {activePreviewContent ? (
@@ -968,12 +998,37 @@ if ((!inPreview)) return;
                   position: 'absolute',
                   inset: 0,
                   borderRadius: profile.stage.paneRadius,
-                  border: '2px solid var(--zterm-settings-accent, var(--design-focus, #3b82f6))',
+                  border: `${isFocused ? 2 : 1}px solid ${activeBorderColor}`,
                   boxSizing: 'border-box',
                   pointerEvents: 'none',
                   zIndex: 2,
                 }}
               />
+              {showSlotBadge ? (
+                <span
+                  data-testid="pane-stage-active-rail-badge"
+                  style={{
+                    position: 'absolute',
+                    left: 4,
+                    top: 4,
+                    minWidth: 18,
+                    height: 18,
+                    padding: '0 4px',
+                    borderRadius: 6,
+                    fontSize: 11,
+                    fontWeight: 600,
+                    lineHeight: '18px',
+                    textAlign: 'center',
+                    pointerEvents: 'none',
+                    zIndex: 3,
+                    background: isFocused ? 'var(--design-primary, #eceef0)' : 'var(--design-surface-raised, #1b1f24)',
+                    color: isFocused ? 'var(--design-on-primary, #0d0f11)' : 'var(--design-text, #eceef0)',
+                    border: `1px solid ${activeBorderColor}`,
+                  }}
+                >
+                  {slotNumber}
+                </span>
+              ) : null}
               {activeRailSlot.railActions}
               <span
                 data-testid="pane-stage-active-rail-label"
@@ -993,16 +1048,16 @@ if ((!inPreview)) return;
                   textAlign: 'left',
                   pointerEvents: 'none',
                   zIndex: 3,
-                  background: 'color-mix(in srgb, var(--shell-panelBg, var(--zterm-panel-bg, #0f172a)) 82%, transparent)',
-                  color: 'var(--shell-panelText, var(--zterm-panel-text, #e2e8f0))',
-                  border: '1px solid color-mix(in srgb, var(--zterm-settings-accent, #3b82f6) 65%, transparent)',
+                  background: 'color-mix(in srgb, var(--shell-panelBg, var(--zterm-panel-bg, #0d0f11)) 82%, transparent)',
+                  color: 'var(--shell-panelText, var(--zterm-panel-text, #eceef0))',
+                  border: `1px solid ${activeBorderColor}`,
                 }}
               >
                 {activeRailSlot.title}
               </span>
             </div>
           );
-        })()}
+        })}
         {slots.filter(slot => slot.detachedToFloating || panes.has(slot.id) || previewById.has(slot.id)).map(slot => {
           const railRect = previewById.get(slot.id);
           const isZoomedTarget = zoom === slot.id;

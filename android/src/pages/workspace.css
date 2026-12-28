@@ -23,6 +23,31 @@
   gap: 4px;
   flex: 0 0 auto;
 }
+.workspace-split-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid var(--design-outline, color-mix(in srgb, currentColor 16%, transparent));
+  background: var(--design-surface, transparent);
+}
+.workspace-strip .workspace-split-count button {
+  min-width: 28px;
+  min-height: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--design-text-muted, inherit);
+  font-size: 12px;
+  font-weight: 600;
+}
+.workspace-strip .workspace-split-count button[data-active="true"] {
+  background: var(--design-selected-strong, color-mix(in srgb, currentColor 14%, transparent));
+  color: var(--design-text, inherit);
+}
 .workspace-strip button, .workspace-menu button, .workspace-empty button {
   color: inherit;
   background: color-mix(in srgb, currentColor 8%, transparent);

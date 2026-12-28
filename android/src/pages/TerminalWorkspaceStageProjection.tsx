@@ -1,13 +1,18 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MinimalIcon } from '../components/ambient';
 import {
+  applyQuadRailSelection,
   formatRemoteWindowAppName,
   readSharedNetworkHudOpen,
+  reconcileQuadMainPaneIds,
   remoteNetworkHudSignalChannel,
   reorderArrayItemById,
   resolveAdaptiveStagePresentation,
+  resolveEffectiveQuadMainColumns,
+  resolveQuadMainSplitCapacity,
   sessionSemanticOwnersMatch,
   writeSharedNetworkHudOpen,
+  type QuadMainColumnCount,
 } from '@zterm/shared';
 import { reconcileWorkspaceSplitTree } from '../lib/workspace-split-tree';
 import type {
@@ -249,6 +254,47 @@ export function useTerminalWorkspaceStageProjection({
   }), [viewportWidth, viewportHeight, visiblePaneEntries, workspace.quadLayout, workspace.quadFlip, workspace.splitTree]);
   const quad = adaptive.quadLayout;
   const hasQuadOrTiled = Boolean(quad || adaptive.tiledFromQuad);
+  const [desiredQuadMainColumns, setDesiredQuadMainColumns] = useState<QuadMainColumnCount | undefined>(undefined);
+  const [quadMainPaneIdsState, setQuadMainPaneIdsState] = useState<readonly string[]>([]);
+  const visibleNonDetachedIds = useMemo(
+    () => visiblePaneEntries
+      .filter((entry) => !(floatingPaneId && entry.pane.id === floatingPaneId))
+      .map((entry) => entry.pane.id),
+    [visiblePaneEntries, floatingPaneId],
+  );
+  const quadSplitCapacity = useMemo(() => resolveQuadMainSplitCapacity({
+    stageWidth: viewportWidth,
+    stageHeight: viewportHeight,
+    quadLayout: quad,
+    visibleSlotCount: visibleNonDetachedIds.length,
+  }), [viewportWidth, viewportHeight, quad, visibleNonDetachedIds.length]);
+  const effectiveQuadMainColumns = resolveEffectiveQuadMainColumns(
+    desiredQuadMainColumns,
+    quadSplitCapacity,
+    visibleNonDetachedIds.length,
+  );
+  const quadMainPaneIds = useMemo(() => (
+    quad
+      ? reconcileQuadMainPaneIds({
+          currentIds: quadMainPaneIdsState,
+          visibleSlotIds: visibleNonDetachedIds,
+          activePaneId: workspace.activePaneId,
+          columnCount: effectiveQuadMainColumns,
+        })
+      : []
+  ), [quad, quadMainPaneIdsState, visibleNonDetachedIds, workspace.activePaneId, effectiveQuadMainColumns]);
+  const quadMainPaneIdSet = useMemo(() => new Set(quadMainPaneIds), [quadMainPaneIds]);
+  const handleSelectPreviewRailPane = (clickedPaneId: string) => {
+    const selection = applyQuadRailSelection({
+      mainPaneIds: quadMainPaneIds,
+      activePaneId: workspace.activePaneId,
+      clickedPaneId,
+    });
+    setQuadMainPaneIdsState(selection.nextMainPaneIds);
+    setActivePane(selection.nextActivePaneId);
+    const targetSession = visiblePaneEntries.find((entry) => entry.pane.id === selection.nextActivePaneId)?.session;
+    targetSession && onSwitchSession(targetSession.id);
+  };
   const usePresets = Boolean(
     hasQuadOrTiled
       || composition.groups.length
@@ -365,6 +411,9 @@ export function useTerminalWorkspaceStageProjection({
         onToggleNetworkHud={() => writeSharedNetworkHudOpen(!networkHudOpen)}
         floatingWindowActive={floatingWindowActive}
         onToggleFloatingWindow={onToggleFloatingWindow}
+        quadMainColumns={effectiveQuadMainColumns}
+        quadMaxMainColumns={quadSplitCapacity.showSelector ? quadSplitCapacity.maxColumns : 1}
+        onSelectQuadMainColumns={quadSplitCapacity.showSelector ? (cols) => setDesiredQuadMainColumns(cols) : undefined}
         actions={
           <>
             <button type="button" style={menuActionBtnStyle} onClick={onEditWorkspace}>
@@ -458,8 +507,7 @@ const promote = hasQuadOrTiled && !focused ? (
     onPointerDown={(event) => event.stopPropagation()}
     onClick={(event) => {
       event.stopPropagation();
-      setActivePane(pane.id);
-      onSwitchSession(session.id);
+      quad ? handleSelectPreviewRailPane(pane.id) : (setActivePane(pane.id), onSwitchSession(session.id));
     }}
   >
     <span className="workspace-promote-label">{label}</span>
@@ -573,7 +621,8 @@ const railCloseAction = (splitVisible || (onDetachPaneToFloating && stream)) ? (
             )}
           </div>
         ) : undefined;
-const renderActiveStreamRailPreview = stream && focused && !single
+const onMainStage = focused || quadMainPaneIdSet.has(pane.id);
+const renderActiveStreamRailPreview = stream && !single && (focused || (preview && onMainStage))
           ? () => (
               <canvas
                 key={JSON.stringify(['active-rail', streamHostKey, stream.targetRef])}
@@ -581,8 +630,9 @@ const renderActiveStreamRailPreview = stream && focused && !single
                 style={{ width: '100%', height: '100%', display: 'block' }}
                 ref={(canvas) => {
                   const targetMap = group && previews ? previews : soloRailCanvasMap;
-                                    if ((canvas)) targetMap.set(stream.targetRef, canvas);
-                  else targetMap.delete(stream.targetRef);
+                  const key = preview && onMainStage ? `rail:${stream.targetRef}` : stream.targetRef;
+                                    if ((canvas)) targetMap.set(key, canvas);
+                  else targetMap.delete(key);
                 }}
               />
             )
@@ -603,7 +653,7 @@ return {
               data-workspace-pane={pane.id}
               data-active={focused || undefined}
               data-testid={focused ? 'workspace-stream-pane' : undefined}
-              data-preview={(quad && !focused) || undefined}
+              data-preview={(quad && !onMainStage) || undefined}
               ref={workspaceId && stream ? (node) => {
                 const paneKey = `${workspaceId}::${pane.id}`;
                 const unsubs = floatingPaneUnsubscribersRef.current;
@@ -676,10 +726,10 @@ return {
                 }
               } : undefined}
               onPointerDown={(event) => {
-                                if (((quad && !focused) || (event.target instanceof Element && event.target.closest('button')))) event.stopPropagation();
+                                if (((quad && !onMainStage) || (event.target instanceof Element && event.target.closest('button')))) event.stopPropagation();
               }}
               onPointerDownCapture={(event) => {
-                                if ((!quad && !focused && !(event.target instanceof Element && event.target.closest('button')))) setActivePane(pane.id);
+                                if ((!focused && (!quad || onMainStage) && !(event.target instanceof Element && event.target.closest('button')))) setActivePane(pane.id);
               }}
             >
               {composition.error ? (
@@ -689,7 +739,8 @@ return {
                   type="button"
                   className="workspace-preview"
                   data-single-window={single || undefined}
-                  onClick={() => setActivePane(pane.id)}
+                  data-main-stage-secondary={onMainStage || undefined}
+                  onClick={() => (quad && !onMainStage ? handleSelectPreviewRailPane(pane.id) : setActivePane(pane.id))}
                   aria-label={`切换到${stream.title || stream.targetRef}`}
                 >
                   {single ? (
@@ -698,6 +749,7 @@ return {
                     <canvas
                       key={JSON.stringify([streamHostKey, stream.targetRef])}
                       data-preview-canvas="true"
+                      data-main-stage-preview={onMainStage ? 'true' : undefined}
                       ref={(canvas) => {
 if ((!previews)) return undefined;
 if ((canvas)) previews.set(stream.targetRef, canvas);
@@ -713,7 +765,7 @@ return undefined;
                   type="button"
                   className="workspace-preview"
                   data-overflow-standby="true"
-                  onClick={() => setActivePane(pane.id)}
+                  onClick={() => (quad ? handleSelectPreviewRailPane(pane.id) : setActivePane(pane.id))}
                   aria-label={`切换到${appLabel}`}
                 >
                   <span className="workspace-preview-label">{appLabel}</span>
@@ -839,9 +891,10 @@ return (!ctrl) ? ((!streamIsolation) ? (sharedRemoteWindowSlotProps.networkRoute
                       });
 })(),
                     workspaceFocused: focused,
-                    workspacePreviewVisible: focused || !quad || pane.id === floatingPaneId || (visiblePreviewPaneIds ? visiblePreviewPaneIds.has(pane.id) : true),
+                    workspacePreviewVisible: focused || onMainStage || !quad || pane.id === floatingPaneId || (visiblePreviewPaneIds ? visiblePreviewPaneIds.has(pane.id) : true),
                     workspaceSplit: splitVisible,
                     workspaceQuad: Boolean(quad && splitVisible),
+                    workspaceCompactDock: effectiveQuadMainColumns > 1,
                     workspacePaneZoomed: Boolean(zoomedPaneId && zoomedPaneId === pane.id),
                     onSetWorkspacePaneZoomed: splitVisible && focused && setPaneZoomed
                       ? (zoomed: boolean) => setPaneZoomed(pane.id, zoomed)
@@ -971,7 +1024,7 @@ return (!ctrl) ? ((!streamIsolation) ? (sharedRemoteWindowSlotProps.networkRoute
                   aria-label={`切换到${appLabel}`}
                   onClick={(event) => {
                     event.stopPropagation();
-                    setActivePane(pane.id);
+                    quad ? handleSelectPreviewRailPane(pane.id) : setActivePane(pane.id);
                   }}
                 >
                   <span className="workspace-promote-label">{appLabel}</span>
@@ -1050,6 +1103,8 @@ return undefined;
 
   return {
     quad,
+    quadMainPaneIds,
+    onSelectPreviewRailPane: handleSelectPreviewRailPane,
     splitTree: adaptive.splitTree,
     panePlatform: adaptive.platform,
     tabs,

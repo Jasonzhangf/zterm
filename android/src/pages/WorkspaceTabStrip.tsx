@@ -17,6 +17,9 @@ export function WorkspaceTabStrip({
   onToggleNetworkHud,
   floatingWindowActive = false,
   onToggleFloatingWindow,
+  quadMainColumns = 1,
+  quadMaxMainColumns = 1,
+  onSelectQuadMainColumns,
 }: {
   tabs: WorkspaceTabItem[];
   onSelect: (id: string) => void;
@@ -31,6 +34,9 @@ export function WorkspaceTabStrip({
   hasActiveConnection?: boolean;
   floatingWindowActive?: boolean;
   onToggleFloatingWindow?: () => void;
+  quadMainColumns?: 1 | 2 | 3;
+  quadMaxMainColumns?: 1 | 2 | 3;
+  onSelectQuadMainColumns?: (cols: 1 | 2 | 3) => void;
 }) {
   const [open, setOpen] = useState<'split' | 'menu' | null>(null);
   const active = useRef<HTMLButtonElement>(null);
@@ -90,6 +96,30 @@ return () => {
       {onSplit && <button type="button" aria-label="分屏" aria-expanded={open === 'split'} onClick={() => setOpen('split')}>
         <MinimalIcon name="split-horizontal" size={16} /><span className="workspace-split-label">分屏</span>
       </button>}
+      {quadMaxMainColumns > 1 && onSelectQuadMainColumns && (
+        <div
+          className="workspace-split-count"
+          role="group"
+          aria-label="主区分屏数量"
+          data-testid="workspace-main-split-selector"
+        >
+          {([1, 2, 3] as const)
+            .filter((count) => count <= quadMaxMainColumns)
+            .map((count) => (
+              <button
+                key={count}
+                type="button"
+                data-testid={`workspace-main-split-${count}`}
+                aria-label={`${count}分屏`}
+                aria-pressed={quadMainColumns === count}
+                data-active={quadMainColumns === count ? 'true' : 'false'}
+                onClick={() => onSelectQuadMainColumns(count)}
+              >
+                {count}
+              </button>
+            ))}
+        </div>
+      )}
       {onToggleFloatingWindow && (
         <button
           type="button"

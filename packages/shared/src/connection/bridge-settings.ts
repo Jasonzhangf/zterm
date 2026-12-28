@@ -151,7 +151,7 @@ export const DEFAULT_BRIDGE_SETTINGS: BridgeSettings = {
   transportMode: 'auto',
   terminalCacheLines: DEFAULT_TERMINAL_CACHE_LINES,
   terminalThemeId: DEFAULT_TERMINAL_THEME_ID,
-  terminalShellSkin: 'auto',
+  terminalShellSkin: 'black',
   terminalFontSize: 'minimum',
   terminalWidthMode: 'adaptive-phone',
   terminalSessionGroupLayoutMode: 'auto',
@@ -606,7 +606,7 @@ const terminalShellSkin: TerminalShellSkin =
       || candidate.terminalShellSkin === 'blue'
       || candidate.terminalShellSkin === 'black'
       ? candidate.terminalShellSkin
-      : 'auto';
+      : 'black';
 const terminalFontSize: TerminalFontSize =
     candidate.terminalFontSize === 'small'
       || candidate.terminalFontSize === 'medium'

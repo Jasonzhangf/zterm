@@ -68,6 +68,7 @@ export * from './remote-window/focus-canvas-uv-crop';
 export * from './remote-window/stream-visibility-policy';
 export * from './react/preview-rail-gesture';
 export * from './react/preview-rail-layout';
+export * from './react/quad-main-split-policy';
 export * from './remote-window/stage-gutter-layout';
 export * from './remote-window/remote-window-browser';
 export * from './ui/minimal-icons';
