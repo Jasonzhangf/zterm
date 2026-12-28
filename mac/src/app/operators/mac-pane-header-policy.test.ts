@@ -52,14 +52,14 @@ describe('mac pane header & switcher policies', () => {
       showCurrentHostApps: true,
       showActiveGroups: false,
       showDisplays: false,
-      showVirtualDisplays: false,
+      showVirtualDisplays: true,
       nextTier: 'host-sources',
     });
     expect(resolveMacPaneSwitcherTierSpec('host-sources')).toMatchObject({
       showCurrentHostApps: false,
       showActiveGroups: true,
       showDisplays: true,
-      showVirtualDisplays: true,
+      showVirtualDisplays: false,
       backTier: 'current-stream',
       nextTier: 'choose-host',
     });
