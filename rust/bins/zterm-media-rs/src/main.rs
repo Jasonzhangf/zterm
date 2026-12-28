@@ -890,6 +890,8 @@ async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     Json(snapshot)
 }
 
+const MEDIA_IPC_WS_MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
+
 async fn ws_handler(
     ws: WebSocketUpgrade,
     Query(query): Query<HashMap<String, String>>,
@@ -921,7 +923,9 @@ async fn ws_handler(
             return StatusCode::UNAUTHORIZED.into_response();
         }
     }
-    ws.on_upgrade(move |socket| handle_socket(socket, state))
+    ws.max_frame_size(MEDIA_IPC_WS_MAX_FRAME_BYTES)
+        .max_message_size(MEDIA_IPC_WS_MAX_FRAME_BYTES)
+        .on_upgrade(move |socket| handle_socket(socket, state))
 }
 
 async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
@@ -948,7 +952,14 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
         }
     });
 
-    while let Some(Ok(msg)) = ws_stream.next().await {
+    while let Some(frame) = ws_stream.next().await {
+        let msg = match frame {
+            Ok(msg) => msg,
+            Err(err) => {
+                tracing::warn!(conn_id, error = %err, "ws client read error; closing socket");
+                break;
+            }
+        };
         let Message::Text(text) = msg else {
             continue;
         };
@@ -2019,6 +2030,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
             "remote-clipboard-paste" => {
                 let request_id = payload.get("requestId").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
                 let image_b64 = payload.get("imagePngBase64").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()).map(str::to_string);
+                let image_path = payload.get("imagePath").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
                 let text = payload.get("text").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(str::to_string);
                 let default_paste_shortcut = if cfg!(target_os = "macos") { "cmd+v" } else { "ctrl+v" };
                 let requested_paste_shortcut = payload
@@ -2035,14 +2047,15 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 tracing::info!(
                     stream_id = ?stream_id,
                     target_id = ?target_id,
-                    has_image = image_b64.is_some(),
+                    has_image = image_b64.is_some() || image_path.is_some(),
+                    has_image_path = image_path.is_some(),
                     image_b64_len = image_b64.as_ref().map(|s| s.len()).unwrap_or(0),
                     has_text = text.is_some(),
                     paste_shortcut = %paste_shortcut,
                     "handling remote-clipboard-paste"
                 );
-                if image_b64.is_none() && text.is_none() {
-                    emit_remote_clipboard_paste_result(&out_tx, request_id.as_deref(), false, Some("remote-clipboard-paste requires non-empty imagePngBase64 or text".to_string()));
+                if image_b64.is_none() && image_path.is_none() && text.is_none() {
+                    emit_remote_clipboard_paste_result(&out_tx, request_id.as_deref(), false, Some("remote-clipboard-paste requires non-empty imagePngBase64, imagePath, or text".to_string()));
                     continue;
                 }
                 let resolved_target = {
@@ -2061,10 +2074,23 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 let out_clone = out_tx.clone();
                 let rt_handle = tokio::runtime::Handle::current();
                 tokio::task::spawn_blocking(move || {
+                    use base64::Engine as _;
                     zterm_capture_vt::wake_display_for_remote_activity();
-                    let has_image = image_b64.is_some();
+                    let resolved_image_b64 = match (image_b64, image_path) {
+                        (Some(b64), _) => Some(b64),
+                        (None, Some(path)) => match std::fs::read(&path) {
+                            Ok(bytes) => Some(base64::engine::general_purpose::STANDARD.encode(&bytes)),
+                            Err(err) => {
+                                tracing::warn!(request_id = ?request_id, image_path = %path, error = %err, "failed to read remote-clipboard-paste imagePath");
+                                emit_remote_clipboard_paste_result(&out_clone, request_id.as_deref(), false, Some(format!("failed to read paste image file '{path}': {err}")));
+                                return;
+                            }
+                        },
+                        (None, None) => None,
+                    };
+                    let has_image = resolved_image_b64.is_some();
                     let has_text = text.is_some();
-                    if let Some(ref b64) = image_b64 {
+                    if let Some(ref b64) = resolved_image_b64 {
                         let sig = zterm_clipboard::image_signature(b64);
                         match zterm_clipboard::write_png_base64(b64) {
                             Ok(true) => record_clipboard_write(&state_clone, sig),
@@ -2283,10 +2309,10 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     .get("atlasPolicyOverride")
                     .and_then(|v| v.as_str())
                     .and_then(workspace_atlas::AtlasPolicyOverride::from_wire);
-                let prev_policy_override = workspace_atlas::host_default_atlas_policy_override();
                 let policy_override_updated = atlas_policy_override.is_some_and(|next| {
                     workspace_atlas::set_host_default_atlas_policy_override(next);
-                    next != prev_policy_override
+                    workspace_atlas::set_all_subscribers_atlas_policy_override(next);
+                    true
                 });
                 let state_clone = Arc::clone(&state);
                 let out_clone = out_tx.clone();

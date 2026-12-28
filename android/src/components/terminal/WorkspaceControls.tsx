@@ -264,7 +264,7 @@ export function useWorkspaceFocus(facts: FocusFacts & {
   const requiresFocus = !!target && video?.kind === 'app-window' && video.pid > 0;
   const selected = (grant.input || grant.request) && requiresFocus && decoded && session && stream ? stream : null;
   const atlasPrimaryKey = facts.atlas && atlasPrimaryTargetIds?.length ? atlasPrimaryTargetIds.join('|') : '';
-  const identity = useMemo(() => ({ selected }), [selected, session, facts.workspaceSlotId, target?.streamTargetId, video?.pid, video?.windowId, atlasPrimaryKey]);
+  const identity = useMemo(() => ({ selected }), [selected, session, facts.workspaceSlotId, target?.streamTargetId, video?.pid, video?.windowId, atlasPrimaryKey, atlasPolicyOverride]);
   const [receipt, setReceipt] = useState<{ identity: typeof identity; error?: string }>();
   const latest = useRef({ target, update, onRecoverStream, workspaceSlotId: facts.workspaceSlotId, atlas: Boolean(facts.atlas), atlasPrimaryTargetIds, atlasPolicyOverride });
   useLayoutEffect(() => { latest.current = { target, update, onRecoverStream, workspaceSlotId: facts.workspaceSlotId, atlas: Boolean(facts.atlas), atlasPrimaryTargetIds, atlasPolicyOverride }; });

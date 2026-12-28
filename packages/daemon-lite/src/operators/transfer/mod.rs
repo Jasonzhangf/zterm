@@ -132,6 +132,41 @@ fn chip_decide_paste<'a>(
     })
 }
 
+const INLINE_PASTE_IMAGE_MAX_BYTES: usize = 8 * 1024 * 1024;
+
+fn build_remote_window_paste_payload(
+    file_path: &Path,
+    request_id: &str,
+    stream_id: &str,
+    target_id: &str,
+    paste_shortcut: &str,
+) -> Result<Value, String> {
+    let raw_bytes = std::fs::read(file_path).map_err(|e| {
+        format!("failed to read paste image '{}': {e}", file_path.display())
+    })?;
+    let is_large_raw_png =
+        raw_bytes.len() > INLINE_PASTE_IMAGE_MAX_BYTES && raw_bytes.starts_with(&PNG_MAGIC);
+    let image_field = pipeline_runtime::operators::mux::mux2_lazy(
+        is_large_raw_png,
+        (),
+        |_| Ok::<(&'static str, Value), String>(("imagePath", Value::String(file_path.to_string_lossy().into_owned()))),
+        |_| {
+            let png_bytes = read_image_as_png_bytes(file_path)?;
+            Ok(("imagePngBase64", Value::String(BASE64.encode(&png_bytes))))
+        },
+    )?;
+    let mut payload = serde_json::Map::new();
+    payload.insert("requestId".to_string(), json!(request_id));
+    payload.insert("streamId".to_string(), json!(stream_id));
+    payload.insert("targetId".to_string(), json!(target_id));
+    payload.insert("pasteShortcut".to_string(), json!(paste_shortcut));
+    payload.insert(image_field.0.to_string(), image_field.1);
+    Ok(json!({
+        "type": "remote-clipboard-paste",
+        "payload": Value::Object(payload),
+    }))
+}
+
 fn chip_prepare_paste<'a>(
     cold: &PastePipelineColdCtx<'a>,
     state: DecidedPaste<'a>,
@@ -139,22 +174,18 @@ fn chip_prepare_paste<'a>(
     let prepared = match state.action {
         PasteImageApprovedAction::CopyClipboardOnly => PreparedPasteImageAction::CopyClipboardOnly,
         PasteImageApprovedAction::PasteToRemoteWindow => {
-            let bytes = read_image_as_png_bytes(state.req.file_path)?;
             let paste_shortcut = state
                 .classified
                 .paste_shortcut
                 .unwrap_or(cold.default_paste_shortcut);
             let request_id = format!("paste-{}", uuid::Uuid::new_v4());
-            let msg = json!({
-                "type": "remote-clipboard-paste",
-                "payload": {
-                    "requestId": request_id,
-                    "streamId": state.classified.stream_id,
-                    "targetId": state.classified.target_id,
-                    "pasteShortcut": paste_shortcut,
-                    "imagePngBase64": BASE64.encode(&bytes),
-                }
-            });
+            let msg = build_remote_window_paste_payload(
+                state.req.file_path,
+                &request_id,
+                &state.classified.stream_id,
+                &state.classified.target_id,
+                paste_shortcut,
+            )?;
             PreparedPasteImageAction::PasteToRemoteWindow { request_id, msg }
         }
         PasteImageApprovedAction::PasteToTerminalSession => {
