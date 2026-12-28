@@ -443,6 +443,7 @@ export function useTerminalWorkspaceStageProjection({
     : visiblePaneEntries.map((entry) => {
 const { pane, session } = entry;
 const focused = pane.id === workspace.activePaneId;
+const onMainStage = focused || quadMainPaneIdSet.has(pane.id);
 const tab = pane.tabs.find((item) => item.id === pane.activeTabId);
 const binding = tab?.content;
 const select = () => onAddWorkspaceContent?.(pane.id);
@@ -469,7 +470,7 @@ const actions = (
                   <MinimalIcon name={direction === 'right' ? 'split-vertical' : 'split-horizontal'} size={15} />
                 </button>
               ))}
-            {onDetachPaneToFloating && !(quad && focused) && (
+            {onDetachPaneToFloating && !(quad && onMainStage) && (
               <button
                 type="button"
                 className="workspace-pane-float-btn"
@@ -485,7 +486,7 @@ const actions = (
                 </svg>
               </button>
             )}
-            {splitVisible && !(quad && focused) && (
+            {splitVisible && !(quad && onMainStage) && (
               <button
                 type="button"
                 className="workspace-pane-close-btn"
@@ -621,7 +622,6 @@ const railCloseAction = (splitVisible || (onDetachPaneToFloating && stream)) ? (
             )}
           </div>
         ) : undefined;
-const onMainStage = focused || quadMainPaneIdSet.has(pane.id);
 const renderActiveStreamRailPreview = stream && !single && (focused || (preview && onMainStage))
           ? () => (
               <canvas
@@ -1017,7 +1017,7 @@ return (!ctrl) ? ((!streamIsolation) ? (sharedRemoteWindowSlotProps.networkRoute
                   )}
                 </div>
               )}
-              {hasQuadOrTiled && stream && !focused && !preview && !composition.error && (
+              {hasQuadOrTiled && stream && !focused && !preview && !overflowStandby && !composition.error && (
                 <button
                   type="button"
                   className="workspace-promote"
