@@ -32,6 +32,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 @CapacitorPlugin(name = "ImeAnchor")
@@ -172,15 +173,56 @@ public class ImeAnchorPlugin extends Plugin {
     @PluginMethod
     public void setEditorActive(PluginCall call) {
         boolean active = call.getBoolean("active", false);
+        boolean showKeyboard = call.getBoolean("showKeyboard", false);
         getActivity().runOnUiThread(() -> {
-            Log.i(TAG, "setEditorActive(): active=" + active);
+            Log.i(TAG, "setEditorActive(): active=" + active + " showKeyboard=" + showKeyboard);
             if (imeEditText != null) {
                 if (active) {
                     pendingShowRequest = false;
                 }
                 setTerminalAnchorInputEnabled(false);
             }
+            Optional.ofNullable(active ? getBridge() : null)
+                .map(bridge -> bridge.getWebView())
+                .ifPresent(webView -> {
+                    Optional.of(webView)
+                        .filter(view -> !view.hasFocus())
+                        .ifPresent(view -> {
+                            view.requestFocusFromTouch();
+                            view.requestFocus();
+                        });
+                    Optional.of(webView)
+                        .filter(ignored -> showKeyboard)
+                        .ifPresent(this::showWebViewSoftKeyboard);
+                });
             call.resolve(buildState("setEditorActive"));
+        });
+    }
+
+    private void showWebViewSoftKeyboard(View webView) {
+        Optional.ofNullable(
+            (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE)
+        ).ifPresent(imm -> {
+            boolean shown = imm.showSoftInput(webView, InputMethodManager.SHOW_IMPLICIT);
+            Log.i(TAG, "showWebViewSoftKeyboard(): initial shown=" + shown
+                + " hasFocus=" + webView.hasFocus()
+                + " windowFocus=" + webView.hasWindowFocus());
+            mainHandler.postDelayed(() -> Optional.of(webView)
+                .filter(view -> !lastKeyboardVisible && !pendingShowRequest && view.hasWindowFocus())
+                .ifPresent(view -> {
+                    Optional.of(view)
+                        .filter(v -> !v.hasFocus())
+                        .ifPresent(v -> {
+                            v.requestFocusFromTouch();
+                            v.requestFocus();
+                        });
+                    Optional.ofNullable(
+                        (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE)
+                    ).ifPresent(fallbackImm -> {
+                        boolean fallbackShown = fallbackImm.showSoftInput(view, InputMethodManager.SHOW_FORCED);
+                        Log.i(TAG, "showWebViewSoftKeyboard(): fallback forced shown=" + fallbackShown);
+                    });
+                }), 120);
         });
     }
 

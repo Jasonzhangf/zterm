@@ -232,7 +232,7 @@ describe('bridge-settings helpers', () => {
     }).terminalThemeId).toBe('classic-dark');
   });
 
-  it('normalizes terminal shell skin and defaults old values to auto', () => {
+  it('normalizes terminal shell skin and defaults old values to black', () => {
     expect(normalizeBridgeSettings({
       ...baseSettings,
       terminalShellSkin: 'auto',
@@ -256,10 +256,10 @@ describe('bridge-settings helpers', () => {
     expect(normalizeBridgeSettings({
       ...baseSettings,
       terminalShellSkin: 'unknown-skin' as any,
-    }).terminalShellSkin).toBe('auto');
+    }).terminalShellSkin).toBe('black');
 
     const { terminalShellSkin: _terminalShellSkin, ...legacySettings } = baseSettings;
-    expect(normalizeBridgeSettings(legacySettings).terminalShellSkin).toBe('auto');
+    expect(normalizeBridgeSettings(legacySettings).terminalShellSkin).toBe('black');
   });
 
   it('normalizes terminal cache lines without treating the default span as the maximum', () => {

@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  createDefaultVirtualControlsState,
+  remoteVirtualControlsSignalChannel,
+  toggleVirtualControlCollapsed,
+} from '@zterm/shared';
 import { registerFloatingLiveSurface } from '../lib/floating-live-surface-registry';
 import { FloatingLiveStreamMirror } from './FloatingLiveStreamMirror';
 import {
@@ -464,5 +469,41 @@ describe('FloatingLiveStreamMirror', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('keeps floating mirror virtual mouse isolated from global stage and renders one aligned cursor when expanded locally', () => {
+    const sourceCanvas = document.createElement('canvas');
+    sourceCanvas.width = 600;
+    sourceCanvas.height = 800;
+    const unregister = registerFloatingLiveSurface('ws-1::pane-vdisp', {
+      getDrawable: () => sourceCanvas,
+      getSessionContext: () => ({ sessionId: 'sess-vd', streamId: 'stream-vd', targetId: 'app-window:0:display:virtual:600x800' }),
+    });
+    render(
+      <FloatingLiveStreamMirror
+        paneKey="ws-1::pane-vdisp"
+        mode="window"
+        title="Virtual Display"
+        onActiveWorkspace
+        sendInput={vi.fn()}
+      />,
+    );
+
+    // Expanding global virtual mouse must not expand the mirror overlay or show a duplicate cursor.
+    act(() => {
+      remoteVirtualControlsSignalChannel.publish(
+        toggleVirtualControlCollapsed(createDefaultVirtualControlsState(), 'virtual-mouse'),
+      );
+    });
+    expect(screen.queryByTestId('floating-mirror-virtual-mouse-stage')).toBeNull();
+    expect(screen.queryAllByTestId('remote-window-virtual-mouse')).toHaveLength(0);
+
+    // Expanding the floating mirror's own virtual mouse shows exactly one cursor inside its aligned stage.
+    fireEvent.pointerDown(screen.getByTestId('virtual-mouse-collapsed-ball'), { pointerId: 55, clientX: 60, clientY: 60 });
+    fireEvent.pointerUp(screen.getByTestId('virtual-mouse-collapsed-ball'), { pointerId: 55, clientX: 60, clientY: 60 });
+    expect(screen.getByTestId('floating-mirror-virtual-mouse-stage')).toBeTruthy();
+    expect(screen.getAllByTestId('remote-window-virtual-mouse')).toHaveLength(1);
+
+    unregister();
   });
 });

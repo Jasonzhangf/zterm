@@ -3,32 +3,28 @@ import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy
 
 export type MacHotkeyTapTargetAction =
   | 'focused-window'
-  | 'recent-blurred-captured-window'
   | 'drop';
 
 export interface MacHotkeyTapTargetRule {
+  readonly appActive?: boolean;
   readonly focusedWindowCaptured?: boolean;
-  readonly hasRecentCapturedBlur?: boolean;
-  readonly lastCapturedWindowAlive?: boolean;
+  readonly focusedWindowVisible?: boolean;
   readonly action: MacHotkeyTapTargetAction;
 }
 
 export interface MacHotkeyTapTargetInput {
+  readonly appActive: boolean;
   readonly focusedWindowCaptured: boolean;
-  readonly hasRecentCapturedBlur: boolean;
-  readonly lastCapturedWindowAlive: boolean;
+  readonly focusedWindowVisible: boolean;
 }
-
-export const MAC_HOTKEY_BLUR_GRACE_MS = 500;
 
 // @table:decisions module=mac_hotkey_tap_policy object=MacHotkeyTapTargetPolicy
 export const MAC_HOTKEY_TAP_TARGET_RULES: readonly MacHotkeyTapTargetRule[] = Object.freeze([
-  { focusedWindowCaptured: true, action: 'focused-window' },
   {
-    focusedWindowCaptured: false,
-    hasRecentCapturedBlur: true,
-    lastCapturedWindowAlive: true,
-    action: 'recent-blurred-captured-window',
+    appActive: true,
+    focusedWindowCaptured: true,
+    focusedWindowVisible: true,
+    action: 'focused-window',
   },
   { action: 'drop' },
 ]);
@@ -38,8 +34,8 @@ export function resolveSwallowedHotkeyTargetAction(
   rules: readonly MacHotkeyTapTargetRule[] = MAC_HOTKEY_TAP_TARGET_RULES,
 ): MacHotkeyTapTargetAction {
   return decideWorkspaceOrdered(rules, {
+    appActive: input.appActive,
     focusedWindowCaptured: input.focusedWindowCaptured,
-    hasRecentCapturedBlur: input.hasRecentCapturedBlur,
-    lastCapturedWindowAlive: input.lastCapturedWindowAlive,
+    focusedWindowVisible: input.focusedWindowVisible,
   }).action;
 }

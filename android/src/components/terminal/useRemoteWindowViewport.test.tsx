@@ -525,4 +525,84 @@ describe('useRemoteWindowViewport geometry owner', () => {
     rerender(0);
     expect(result.current.fullscreenViewport.panY).toBe(0);
   });
+
+  it('locks pre-IME base surface size across adjustResize race and lifts tapped input box above the keyboard', async () => {
+    vi.stubGlobal('innerWidth', 400);
+    vi.stubGlobal('innerHeight', 615);
+    let currentRect = new DOMRect(0, 0, 400, 615);
+    const surface = document.createElement('div');
+    surface.getBoundingClientRect = () => currentRect;
+    const lastTappedNormalizedYRef = { current: 0.715 as number | null }; // 948 / 1326
+    const baseOptions = {
+      state: lockedState(true),
+      receiverFrameSize: { width: 1160, height: 1326 },
+      workspaceSplit: false,
+      workspaceQuad: false,
+      workspacePaneZoomed: false,
+      focusedWindowSlotRef: { current: null },
+      videoSurfaceRef: { current: surface },
+      floatingOverlayRef: { current: null },
+      bottomChromeInsetPx: 48,
+      bottomInsetPx: 48,
+      lastTappedNormalizedYRef,
+      onResetGestures: vi.fn(),
+    };
+    const { result, rerender } = renderHook(
+      (keyboardOcclusionPx: number) => useRemoteWindowViewport({ ...baseOptions, keyboardOcclusionPx }),
+      { initialProps: 0 },
+    );
+    await waitFor(() => expect(result.current.baseSurfaceSize).toEqual({ width: 400, height: 615 }));
+
+    // OS shrinks WebView 1 frame BEFORE keyboardOcclusionPx arrives.
+    currentRect = new DOMRect(0, 0, 400, 335);
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    await waitFor(() => expect(result.current.surfaceSize?.height).toBe(335));
+
+    // keyboardOcclusionPx arrives while bottomInsetPx stays at chrome-only 48 (adjustResize).
+    rerender(280);
+    await waitFor(() => expect(result.current.baseSurfaceSize).toEqual({ width: 400, height: 615 }));
+    // baseRect height = 400 * (1326/1160) = 457.24, top = (615 - 457.24)/2 = 78.88
+    // tapY = 78.88 + 0.715 * 457.24 = 405.81, visibleBottom = 335, targetMaxY = 291 -> lift = -115
+    expect(result.current.fullscreenViewport.panY).toBeLessThan(0);
+    const baseRectHeight = 400 * (1326 / 1160);
+    const baseRectTop = (615 - baseRectHeight) / 2;
+    const tapYAfterLift = baseRectTop + 0.715 * baseRectHeight + result.current.fullscreenViewport.panY;
+    expect(tapYAfterLift).toBeLessThanOrEqual(335);
+    expect(tapYAfterLift).toBeGreaterThanOrEqual(24);
+
+    // Keyboard closes and WebView restores to 615 -> panY resets cleanly to 0.
+    currentRect = new DOMRect(0, 0, 400, 615);
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    rerender(0);
+    await waitFor(() => expect(result.current.fullscreenViewport.panY).toBe(0));
+  });
+
+  it('lifts overlay keyboard identically without surface shrink and restores on close', async () => {
+    vi.stubGlobal('innerWidth', 400);
+    vi.stubGlobal('innerHeight', 615);
+    const surface = document.createElement('div');
+    surface.getBoundingClientRect = () => new DOMRect(0, 0, 400, 615);
+    const baseOptions = {
+      state: lockedState(true),
+      receiverFrameSize: { width: 1160, height: 1326 },
+      focusedWindowSlotRef: { current: null },
+      videoSurfaceRef: { current: surface },
+      floatingOverlayRef: { current: null },
+      bottomChromeInsetPx: 48,
+      bottomInsetPx: 48,
+      onResetGestures: vi.fn(),
+    };
+    const { result, rerender } = renderHook(
+      (keyboardOcclusionPx: number) => useRemoteWindowViewport({ ...baseOptions, keyboardOcclusionPx }),
+      { initialProps: 0 },
+    );
+    await waitFor(() => expect(result.current.baseSurfaceSize).toEqual({ width: 400, height: 615 }));
+
+    rerender(280);
+    // baseRect bottom = 78.88 + 457.24 = 536.12, visibleBottom = 615 - 280 = 335 -> overlap = 201
+    await waitFor(() => expect(result.current.fullscreenViewport.panY).toBe(-201));
+
+    rerender(0);
+    await waitFor(() => expect(result.current.fullscreenViewport.panY).toBe(0));
+  });
 });

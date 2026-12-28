@@ -23,6 +23,7 @@ import {
   isRemoteWindowBrowserTarget,
   isRemoteWindowCdpBrowserTarget,
   NETWORK_ROUTE_CONSTANTS,
+  normalizeAtlasPolicyOverride,
   normalizeRemoteAppLaunchShortcuts,
   normalizeSyncedRemoteWindowShortcuts,
   projectTopRemoteAppLaunchShortcuts,
@@ -628,6 +629,7 @@ const [atlasStrategyState, setAtlasStrategyState] = useState<AtlasBandwidthStrat
       return 'uniform-native';
     }
   });
+const [atlasPolicyOverrideState, setAtlasPolicyOverrideState] = useState<import('@zterm/shared').AtlasPolicyOverride>('auto');
 const [virtualAdaptAppId, setVirtualAdaptAppId] = useState('');
 const [virtualWidth, setVirtualWidth] = useState(() =>
     String(readSavedVirtualDisplayDimensions()?.width ?? VIRTUAL_DISPLAY_SIZE_BOUNDS.defaultWidth),
@@ -805,11 +807,14 @@ if ((!open || !active || snapshot.phase !== 'streaming'
   rw.setShortcutCapture?.(true);
   let suppressedCmdVUp = false;
   const off = rw.onInterceptedKey((p) => {
+  const hasDocFocus = typeof document === 'undefined' || document.hasFocus();
   const isPriorityShortcut =
-          p.phase === 'down'
+          hasDocFocus
+          && p.phase === 'down'
           && (p.metaKey || p.ctrlKey || p.altKey)
           && p.shiftKey
           && (p.code === 'KeyN' || p.key.toLowerCase() === 'n');
+  hasDocFocus && (()=>{
     if ((isPriorityShortcut)) {
     const rect = videoRef.current?.getBoundingClientRect();
     clientRef.current?.toggleEncoderNetworkPriority({
@@ -913,6 +918,7 @@ if ((!open || !active || snapshot.phase !== 'streaming'
       }
     }
   }
+  })();
   });
   return () => {
         off();
@@ -2154,7 +2160,7 @@ focusImeInput();
     };
   }, [active, anyLocalOverlayOpen, focusImeInput, inputLockedByMode, open, snapshot.phase]);
 useEffect(() => (!active || !open || snapshot.phase !== 'streaming' || inputLockedByMode || anyLocalOverlayOpen) ? (undefined) : (() => {
-const onStrandedKeyDown = (e: KeyboardEvent) => {
+const onStrandedKeyDown = (e: KeyboardEvent) => (typeof document !== 'undefined' && !document.hasFocus()) ? undefined : (() => {
 const target = (e.target instanceof Element ? e.target : document.activeElement) as Element | null;
 if ((target && surfaceRef.current?.contains(target))) return undefined;
 if ((classifyMacStageActiveElement(target, imeInputRef.current) === 'local-editable')) return undefined;
@@ -2228,7 +2234,7 @@ if ((e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'M
           ...(hardwareKeycode ? { hardwareKeycode: true } : {}),
         }, 'reliable');
 }
-};
+})();
 window.addEventListener('keydown', onStrandedKeyDown, true);
 return () => window.removeEventListener('keydown', onStrandedKeyDown, true);
 })(), [active, anyLocalOverlayOpen, focusImeInput, inputLockedByMode, isLayoutPreview, isPanelAdjust, open, screenMode, sendImeText, snapshot.gameMode, snapshot.phase]);
@@ -4850,6 +4856,19 @@ if ((!open)) return null;
                   readStageFontTierConfig(),
                   spec.primarySecondaryScaling,
                   saved,
+                  atlasPolicyOverrideState,
+                );
+              },
+              atlasPolicyOverride: (rawValue) => {
+                const normalized = normalizeAtlasPolicyOverride(rawValue);
+                setAtlasPolicyOverrideState(normalized);
+                const spec = resolveAtlasBandwidthStrategySpec(atlasStrategyState);
+                void clientRef.current?.requestStageFontScale(
+                  stageFontTier,
+                  readStageFontTierConfig(),
+                  spec.primarySecondaryScaling,
+                  atlasStrategyState,
+                  normalized,
                 );
               },
               stageFontTier: (rawValue) => {
@@ -4911,6 +4930,7 @@ if ((!open)) return null;
             };
             const hostControlValueTable: Readonly<Record<string, () => string>> = {
               atlasBandwidthStrategy: () => atlasStrategyState,
+              atlasPolicyOverride: () => atlasPolicyOverrideState,
               stageFontTier: () => stageFontTier,
               qualityPreset: () => snapshot.qualityPreset,
               maxBitrateBps: () => String(snapshot.maxBitrateBps ?? 0),

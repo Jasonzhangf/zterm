@@ -563,7 +563,14 @@ pub(crate) fn move_app_to_display_bounds(
 #[derive(Default)]
 pub(crate) struct SharedVirtualDisplayManager {
     active: std::sync::Mutex<Option<std::sync::Weak<VirtualDisplayLease>>>,
-    create_gate: tokio::sync::Mutex<()>,
+    lifecycle_gate: tokio::sync::Mutex<()>,
+}
+
+fn can_recover_idle_virtual_display(
+    has_active_virtual_stream: bool,
+    has_live_lease: bool,
+) -> bool {
+    !has_active_virtual_stream && !has_live_lease
 }
 
 impl SharedVirtualDisplayManager {
@@ -571,16 +578,16 @@ impl SharedVirtualDisplayManager {
         self.active.lock().ok()?.as_ref()?.upgrade()
     }
 
+    pub(crate) async fn lock_lifecycle(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.lifecycle_gate.lock().await
+    }
 
     pub(crate) async fn acquire_or_create(
         &self,
         width: u32,
         height: u32,
     ) -> Result<(std::sync::Arc<VirtualDisplayLease>, bool), &'static str> {
-        if let Some(existing) = self.current() {
-            return Ok((existing, true));
-        }
-        let _gate = self.create_gate.lock().await;
+        let _gate = self.lifecycle_gate.lock().await;
         if let Some(existing) = self.current() {
             return Ok((existing, true));
         }
@@ -592,6 +599,25 @@ impl SharedVirtualDisplayManager {
             *guard = Some(std::sync::Arc::downgrade(&lease));
         }
         Ok((lease, false))
+    }
+
+    pub(crate) async fn recover_if_idle(&self, has_active_virtual_stream: bool) -> bool {
+        self.recover_if_idle_with(has_active_virtual_stream, || {
+            recover_orphaned_virtual_display_state(false);
+        })
+        .await
+    }
+
+    async fn recover_if_idle_with<F>(&self, has_active_virtual_stream: bool, recover: F) -> bool
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        let _gate = self.lifecycle_gate.lock().await;
+        if !can_recover_idle_virtual_display(has_active_virtual_stream, self.current().is_some()) {
+            return false;
+        }
+        let _ = tokio::task::spawn_blocking(recover).await;
+        true
     }
 }
 
@@ -610,6 +636,7 @@ pub(crate) fn select_virtual_display_target_size(
 }
 
 pub(crate) async fn reconcile_virtual_display_size(state: &std::sync::Arc<crate::encoder_pool::AppState>) {
+    let _lifecycle_guard = state.virtual_display_manager.lock_lifecycle().await;
     let Some(lease) = state.virtual_display_manager.current() else {
         return;
     };
@@ -654,6 +681,7 @@ pub(crate) async fn reconcile_virtual_display_size(state: &std::sync::Arc<crate:
         let mut guard = state.active_streams.lock().await;
         for active in guard.values_mut() {
             if active._virtual_display.is_some() {
+                active.target_display_id = new_id;
                 active.display_bounds = Some(new_bounds);
                 active.canvas_width = target_w;
                 active.canvas_height = target_h;
@@ -951,5 +979,25 @@ mod tests {
             compute_move_target_rect((0.0, 0.0, 1280.0, 800.0), (0.0, 0.0, 2000.0, 1200.0), false),
             (0.0, 0.0, 1280.0, 800.0)
         );
+    }
+
+    #[tokio::test]
+    async fn recover_if_idle_skips_when_stream_active_or_lease_held_in_flight() {
+        let ran = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mgr = SharedVirtualDisplayManager::default();
+
+        // Active virtual stream blocks recovery.
+        let r1 = std::sync::Arc::clone(&ran);
+        assert!(!mgr.recover_if_idle_with(true, move || r1.store(true, std::sync::atomic::Ordering::Release)).await);
+        assert!(!ran.load(std::sync::atomic::Ordering::Acquire));
+
+        // Even with zero active_streams, a live in-flight lease guard blocks recovery.
+        assert!(!can_recover_idle_virtual_display(false, true));
+        assert!(can_recover_idle_virtual_display(false, false));
+
+        // When no stream is active and no live lease exists, recovery executes.
+        let r2 = std::sync::Arc::clone(&ran);
+        assert!(mgr.recover_if_idle_with(false, move || r2.store(true, std::sync::atomic::Ordering::Release)).await);
+        assert!(ran.load(std::sync::atomic::Ordering::Acquire));
     }
 }

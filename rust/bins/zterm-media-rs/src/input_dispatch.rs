@@ -9,6 +9,7 @@ use zterm_protocol::RemoteWindowInputEventPayload;
 
 static LAST_FOCUS_CACHE: OnceLock<Mutex<(i32, u32, Instant)>> = OnceLock::new();
 static WINDOW_BOUNDS_CACHE: OnceLock<Mutex<HashMap<u32, ((f64, f64, f64, f64), Instant)>>> = OnceLock::new();
+static DISPLAY_BOUNDS_CACHE: OnceLock<Mutex<HashMap<u32, ((f64, f64, f64, f64), Instant)>>> = OnceLock::new();
 static UNOCCLUDED_SCROLL_CACHE: OnceLock<Mutex<HashMap<u32, Instant>>> = OnceLock::new();
 const UNOCCLUDED_SCROLL_TTL: Duration = Duration::from_millis(250);
 
@@ -91,6 +92,49 @@ async fn get_window_bounds_cached(window_id: u32) -> Option<(f64, f64, f64, f64)
         }
     }
     fresh
+}
+
+async fn get_display_bounds_cached(display_id: u32) -> Option<(f64, f64, f64, f64)> {
+    (display_id > 0).then_some(display_id)?;
+    let cache = DISPLAY_BOUNDS_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let cached = cache
+        .lock()
+        .ok()
+        .and_then(|guard| guard.get(&display_id).copied())
+        .filter(|(_, at)| at.elapsed() < Duration::from_millis(250))
+        .map(|(bounds, _)| bounds);
+    let fresh = futures_util::future::OptionFuture::from(cached.is_none().then(|| async move {
+        tokio::task::spawn_blocking(move || zterm_capture_vt::capture_display_bounds(display_id))
+            .await
+            .ok()
+            .flatten()
+            .map(|bounds| {
+                cache
+                    .lock()
+                    .ok()
+                    .map(|mut guard| guard.insert(display_id, (bounds, Instant::now())));
+                bounds
+            })
+    }))
+    .await
+    .flatten();
+    cached.or(fresh)
+}
+
+fn map_display_normalized_point(
+    nx: f64,
+    ny: f64,
+    live_bounds: Option<(f64, f64, f64, f64)>,
+    live_canvas: Option<(u32, u32)>,
+    fallback_bounds: Option<(f64, f64, f64, f64)>,
+    fallback_canvas: (u32, u32),
+) -> Option<(f64, f64)> {
+    let (sx, sy, sw, sh) = live_bounds.or(fallback_bounds)?;
+    let (cw, ch) = live_canvas
+        .filter(|&(w, h)| w > 0 && h > 0)
+        .unwrap_or(fallback_canvas);
+    let (eff_nx, eff_ny) = unletterbox_normalized(nx, ny, cw as f64, ch as f64, sw, sh);
+    Some((sx + eff_nx * sw, sy + eff_ny * sh))
 }
 
 #[derive(Default)]
@@ -518,7 +562,18 @@ async fn dispatch_input(
         // For app-window streams, resolve live host window bounds from normalized
         // coordinates so clicks/scrolls stay 1:1 accurate even after auto-resize
         // or moving the window on the host without waiting for catalog refresh.
-        let (source_bounds, mut target_pid, mut target_window_id, canvas_w, canvas_h, staged_slots, atlas) = {
+        let (
+            crop_rect,
+            display_bounds,
+            live_display_id,
+            encoder_key,
+            mut target_pid,
+            mut target_window_id,
+            canvas_w,
+            canvas_h,
+            staged_slots,
+            atlas,
+        ) = {
             let guard = state.active_streams.lock().await;
             let Some(s) = guard.get(&input_payload.stream_id) else { return false; };
             let resource = if s.focused_pid == 0 && s.focused_window_id == 0 {
@@ -551,9 +606,25 @@ async fn dispatch_input(
                 tracing::warn!(reason, "window input refused");
                 return false;
             }
-            (s.crop_rect.or(s.display_bounds), s.focused_pid, s.focused_window_id,
-                s.canvas_width, s.canvas_height, s.staged_slots.clone(), slot.cloned())
+            let display_id = s
+                ._virtual_display
+                .as_ref()
+                .map(|v| v.display_id())
+                .unwrap_or(s.target_display_id);
+            (
+                s.crop_rect,
+                s.display_bounds,
+                display_id,
+                s.encoder_key,
+                s.focused_pid,
+                s.focused_window_id,
+                s.canvas_width,
+                s.canvas_height,
+                s.staged_slots.clone(),
+                slot.cloned(),
+            )
         };
+        let source_bounds = crop_rect.or(display_bounds);
         if let Some(ref slot) = atlas {
             use zterm_protocol::RemoteWindowInputEvent::{Click, Pointer, Scroll};
             match &mut event {
@@ -610,10 +681,39 @@ async fn dispatch_input(
                     && *normalized_y >= 0.0
                     && *normalized_y <= 1.0 =>
                 {
-                    if let Some((sx, sy, sw, sh)) = source_bounds {
+                    let (nx_val, ny_val) = (*normalized_x, *normalized_y);
+                    let live_display_pt = (crop_rect.is_none() && live_display_id > 0)
+                        .then_some(live_display_id);
+                    let live_mapped = futures_util::future::OptionFuture::from(
+                        live_display_pt.map(|did| async move {
+                            let live_bounds = get_display_bounds_cached(did).await;
+                            let live_canvas = {
+                                let encoders = state.shared_encoders.lock().await;
+                                encoders.get(&encoder_key).map(|c| c.dimensions())
+                            };
+                            map_display_normalized_point(
+                                nx_val,
+                                ny_val,
+                                live_bounds,
+                                live_canvas,
+                                display_bounds,
+                                (canvas_w, canvas_h),
+                            )
+                        }),
+                    )
+                    .await
+                    .flatten();
+                    let applied_live = live_mapped
+                        .map(|(mx, my)| {
+                            *x = mx;
+                            *y = my;
+                        })
+                        .is_some();
+                    if !applied_live && source_bounds.is_some() {
+                        let (sx, sy, sw, sh) = source_bounds.unwrap();
                         let (eff_nx, eff_ny) = unletterbox_normalized(
-                            *normalized_x,
-                            *normalized_y,
+                            nx_val,
+                            ny_val,
                             canvas_w as f64,
                             canvas_h as f64,
                             sw,
@@ -621,19 +721,21 @@ async fn dispatch_input(
                         );
                         *x = sx + eff_nx * sw;
                         *y = sy + eff_ny * sh;
-                    } else if let Some((wx, wy, ww, wh)) =
-                        get_window_bounds_cached(target_window_id).await
-                    {
-                        let (eff_nx, eff_ny) = unletterbox_normalized(
-                            *normalized_x,
-                            *normalized_y,
-                            canvas_w as f64,
-                            canvas_h as f64,
-                            ww,
-                            wh,
-                        );
-                        *x = wx + eff_nx * ww;
-                        *y = wy + eff_ny * wh;
+                    } else if !applied_live && source_bounds.is_none() {
+                        get_window_bounds_cached(target_window_id)
+                            .await
+                            .map(|(wx, wy, ww, wh)| {
+                                let (eff_nx, eff_ny) = unletterbox_normalized(
+                                    nx_val,
+                                    ny_val,
+                                    canvas_w as f64,
+                                    canvas_h as f64,
+                                    ww,
+                                    wh,
+                                );
+                                *x = wx + eff_nx * ww;
+                                *y = wy + eff_ny * wh;
+                            });
                     }
                 }
                 _ => {}
@@ -910,12 +1012,14 @@ async fn dispatch_input(
                         if let Some(key) = focused_key {
                             crate::encoder_pool::reconcile_shared_encoder(key, state).await;
                         }
-                        if hit_differs {
-                            if let Some((hp, hw)) = hit {
-                                let _ = tokio::task::spawn_blocking(move || {
-                                    zterm_input::focus_specific_window(hp, hw);
-                                })
-                                .await;
+                        if let Some((hp, hw)) = hit.filter(|_| hit_differs) {
+                            let focused = tokio::task::spawn_blocking(move || {
+                                zterm_input::focus_specific_window(hp, hw)
+                            })
+                            .await
+                            .unwrap_or(false);
+                            if focused {
+                                tokio::time::sleep(Duration::from_millis(15)).await;
                             }
                         }
                     }
@@ -1433,5 +1537,42 @@ mod tests {
             ),
             450
         );
+    }
+
+    #[test]
+    fn display_pointer_mapping_uses_live_bounds_and_live_canvas_over_stale_requested_size() {
+        // When the virtual display actually changed to 3840x2160 while stale metadata stayed 1080x1440,
+        // pointer coordinates map across the full live 3840x2160 display instead of clamping to 1080x1440.
+        let pt_4k = map_display_normalized_point(
+            0.75,
+            0.5,
+            Some((0.0, 0.0, 3840.0, 2160.0)),
+            Some((3840, 2160)),
+            Some((0.0, 0.0, 1080.0, 1440.0)),
+            (1080, 1440),
+        );
+        assert_eq!(pt_4k, Some((2880.0, 1080.0)));
+
+        // When virtual display is genuinely 1080x1440, pointer maps 1:1 to 1080x1440.
+        let pt_34 = map_display_normalized_point(
+            0.5,
+            0.75,
+            Some((0.0, 0.0, 1080.0, 1440.0)),
+            Some((1080, 1440)),
+            Some((0.0, 0.0, 1080.0, 1440.0)),
+            (1080, 1440),
+        );
+        assert_eq!(pt_34, Some((540.0, 1080.0)));
+
+        // If live bounds or live canvas are unavailable, fall back cleanly to stored bounds/canvas.
+        let pt_fallback = map_display_normalized_point(
+            0.5,
+            0.5,
+            None,
+            Some((0, 0)),
+            Some((100.0, 200.0, 1080.0, 1440.0)),
+            (1080, 1440),
+        );
+        assert_eq!(pt_fallback, Some((640.0, 920.0)));
     }
 }

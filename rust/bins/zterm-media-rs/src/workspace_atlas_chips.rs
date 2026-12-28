@@ -2,10 +2,11 @@
 // Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure Workspace Atlas tile geometry (`media.atlas.*`).
 //!
-//! Migrated from `workspace_atlas.rs` `compute_primary_secondary_tiles` and
-//! `compute_uniform_native_tiles`. Zero IO and zero branch: member validation,
-//! quarter-scale secondary strip layout, uniform candidate-grid scoring and 4K
-//! envelope downscaling evaluate through `pipeline_runtime` chips with cold tables.
+//! Supports both single-primary (`1+M`) and multi-primary (`K大+M小`, `K ∈ {1,2,3}`,
+//! `2..=9` total members inside `4096×2304`) plus uniform native grids.
+//! Zero IO and zero branch: member validation, multi-primary candidate-grid
+//! selection, quarter-scale secondary strip layout, uniform candidate-grid scoring,
+//! and 4K envelope downscaling evaluate through `pipeline_runtime` chips with cold tables.
 
 include!("generated/workspace_atlas_chips_tables.rs");
 use zterm_chip_wrapper::zterm_chips_linear;
@@ -16,6 +17,8 @@ use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 pub(crate) const MAX_ATLAS_AXIS: u32 = 4096;
 pub(crate) const MAX_ATLAS_PIXELS: u64 = 4096 * 2304;
 pub(crate) const MAX_NATIVE_SOURCE_AXIS: u32 = 16_384;
+pub(crate) const MAX_PRIMARY_COUNT: usize = 3;
+pub(crate) const DEFAULT_SECONDARY_FPS_DIVISOR: u32 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AtlasSecondaryGridRule {
@@ -24,13 +27,19 @@ pub struct AtlasSecondaryGridRule {
     pub sec_rows: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AtlasMultiPrimaryGridRule {
+    pub primary_count: usize,
+    pub secondary_count: usize,
+    /// Candidate tuples: `(prim_cols, prim_rows, sec_cols, sec_rows)`.
+    pub candidates: &'static [(u32, u32, u32, u32)],
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AtlasUniformGridRule {
     pub member_count: usize,
     pub candidates: &'static [(u32, u32)],
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AtlasEnvelopeRule {
@@ -39,10 +48,10 @@ pub struct AtlasEnvelopeRule {
     pub max_native_source_axis: u32,
 }
 
-
 #[derive(Debug, Clone, Copy)]
 pub struct AtlasGeometryColdPolicy {
     pub secondary_grids: &'static [AtlasSecondaryGridRule],
+    pub multi_primary_grids: &'static [AtlasMultiPrimaryGridRule],
     pub uniform_grids: &'static [AtlasUniformGridRule],
     pub envelope: &'static [AtlasEnvelopeRule],
 }
@@ -50,6 +59,7 @@ pub struct AtlasGeometryColdPolicy {
 pub const DEFAULT_ATLAS_GEOMETRY_COLD_POLICY: AtlasGeometryColdPolicy =
     AtlasGeometryColdPolicy {
         secondary_grids: ATLAS_SECONDARY_GRID_RULES,
+        multi_primary_grids: ATLAS_MULTI_PRIMARY_GRID_RULES,
         uniform_grids: ATLAS_UNIFORM_GRID_RULES,
         envelope: ATLAS_ENVELOPE_RULES,
     };
@@ -66,9 +76,26 @@ pub struct AtlasMemberInput {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AtlasPrimarySecondaryRequest {
     pub members: Vec<AtlasMemberInput>,
+    /// Legacy single-primary field retained for backward compatibility.
+    /// Used when `primaries` is empty.
     pub primary: (i32, u32),
+    /// Multi-primary list (`1..=3` unique `(pid, window_id)` keys).
+    pub primaries: Vec<(i32, u32)>,
+    pub secondary_fps_divisor: u32,
     pub cols: u32,
     pub rows: u32,
+}
+
+impl AtlasPrimarySecondaryRequest {
+    pub fn effective_primaries(&self) -> Vec<(i32, u32)> {
+        resolve_effective_primaries(self)
+    }
+
+    pub fn effective_secondary_fps_divisor(&self) -> u32 {
+        (self.secondary_fps_divisor > 0)
+            .then_some(self.secondary_fps_divisor)
+            .unwrap_or(DEFAULT_SECONDARY_FPS_DIVISOR)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,6 +115,8 @@ pub struct AtlasSlotNorm {
     pub ny: f64,
     pub nw: f64,
     pub nh: f64,
+    pub is_primary: bool,
+    pub fps_divisor: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -95,13 +124,16 @@ pub struct AtlasTileLayout {
     pub canvas: (u32, u32),
     pub tiles: Vec<[u32; 6]>,
     pub slots: Vec<AtlasSlotNorm>,
+    pub primary_count: usize,
+    pub secondary_count: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AtlasPrimarySecondaryFacts {
     pub request: AtlasPrimarySecondaryRequest,
-    pub sec_cols: u32,
-    pub sec_rows: u32,
+    pub primaries: Vec<(i32, u32)>,
+    pub candidates: Vec<(u32, u32, u32, u32)>,
+    pub secondary_fps_divisor: u32,
     pub envelope: AtlasEnvelopeRule,
     pub valid: bool,
 }
@@ -118,17 +150,44 @@ fn even_ceil(v: u32) -> u32 {
     v.saturating_add(v % 2)
 }
 
-fn valid_members(members: &[AtlasMemberInput], primary: (i32, u32), max_native_axis: u32) -> bool {
-    let has_primary = members
+fn dedupe_primary_keys(keys: &[(i32, u32)]) -> Vec<(i32, u32)> {
+    keys.iter().copied().fold(Vec::new(), |mut acc, key| {
+        let should_push = !acc.contains(&key);
+        let _ = mux::mux2_lazy(should_push, (), |_| Some(acc.push(key)), |_| None);
+        acc
+    })
+}
+
+fn resolve_effective_primaries(request: &AtlasPrimarySecondaryRequest) -> Vec<(i32, u32)> {
+    let raw = mux::mux2_lazy(
+        request.primaries.is_empty(),
+        (),
+        |_| vec![request.primary],
+        |_| request.primaries.clone(),
+    );
+    dedupe_primary_keys(&raw)
+}
+
+fn valid_multi_primary_members(
+    members: &[AtlasMemberInput],
+    primaries: &[(i32, u32)],
+    max_native_axis: u32,
+) -> bool {
+    let primary_count_ok = (1..=MAX_PRIMARY_COUNT).contains(&primaries.len());
+    let all_primaries_present = primaries
         .iter()
-        .any(|member| (member.pid, member.window_id) == primary);
+        .all(|p| members.iter().any(|member| (member.pid, member.window_id) == *p));
     let dims_ok = members.iter().all(|member| {
         member.native_w > 0
             && member.native_h > 0
             && member.native_w <= max_native_axis
             && member.native_h <= max_native_axis
     });
-    (2..=9).contains(&members.len()) && has_primary && dims_ok
+    (2..=9).contains(&members.len()) && primary_count_ok && all_primaries_present && dims_ok
+}
+
+fn valid_members(members: &[AtlasMemberInput], primary: (i32, u32), max_native_axis: u32) -> bool {
+    valid_multi_primary_members(members, &[primary], max_native_axis)
 }
 
 fn envelope_rule(cold: &AtlasGeometryColdPolicy) -> Result<AtlasEnvelopeRule, String> {
@@ -143,20 +202,81 @@ fn chip_prepare_primary_secondary(
     request: AtlasPrimarySecondaryRequest,
 ) -> Result<AtlasPrimarySecondaryFacts, String> {
     let envelope = envelope_rule(cold)?;
-    let valid = valid_members(&request.members, request.primary, envelope.max_native_source_axis) && usize::try_from(request.members.len().saturating_sub(1)).map_or(false, |count| cold.secondary_grids.iter().any(|grid| grid.secondary_count == count));
-    let grid = cold
-        .secondary_grids
+    let primaries = resolve_effective_primaries(&request);
+    let primary_count = primaries.len();
+    let secondary_count = request.members.len().saturating_sub(primary_count);
+    let candidates = cold
+        .multi_primary_grids
         .iter()
-        .find(|grid| grid.secondary_count == request.members.len().saturating_sub(1))
-        .copied()
-        .unwrap_or(AtlasSecondaryGridRule { secondary_count: 0, sec_cols: 1, sec_rows: 1 });
+        .find(|grid| grid.primary_count == primary_count && grid.secondary_count == secondary_count)
+        .map(|grid| grid.candidates.to_vec())
+        .unwrap_or_default();
+    let secondary_fps_divisor = request.effective_secondary_fps_divisor();
+    let valid = valid_multi_primary_members(&request.members, &primaries, envelope.max_native_source_axis)
+        && !candidates.is_empty();
     Ok(AtlasPrimarySecondaryFacts {
         request,
-        sec_cols: grid.sec_cols,
-        sec_rows: grid.sec_rows,
+        primaries,
+        candidates,
+        secondary_fps_divisor,
         envelope,
         valid,
     })
+}
+
+fn pick_best_multi_primary_candidate(
+    candidates: &[(u32, u32, u32, u32)],
+    primary_box_w: u32,
+    primary_box_h: u32,
+    sub_w: u32,
+    sub_h: u32,
+    envelope: AtlasEnvelopeRule,
+) -> Option<(u32, u32, u32, u32, f64, u32, u32)> {
+    let mut best: Option<(f64, u32, u64, u32, u32, u32, u32, u32, u32)> = None;
+    for &(prim_cols, prim_rows, sec_cols, sec_rows) in candidates {
+        let prim_w_total = prim_cols.checked_mul(primary_box_w)?;
+        let sec_w_total = sec_cols.checked_mul(sub_w)?;
+        let raw_w = prim_w_total.checked_add(sec_w_total)?;
+        let prim_h_total = prim_rows.checked_mul(primary_box_h)?;
+        let sec_h_total = sec_rows.checked_mul(sub_h)?;
+        let raw_h = prim_h_total.max(sec_h_total);
+        let fits_i32 = i32::try_from(raw_w).is_ok() && i32::try_from(raw_h).is_ok();
+        let usable = fits_i32 && raw_w > 0 && raw_h > 0;
+        let area = (raw_w as u64).saturating_mul(raw_h as u64);
+        let eff_scale = (envelope.max_axis as f64 / raw_w.max(1) as f64)
+            .min(envelope.max_axis as f64 / raw_h.max(1) as f64)
+            .min((envelope.max_pixels as f64 / area.max(1) as f64).sqrt())
+            .min(1.0);
+        let prim_cells = prim_cols.saturating_mul(prim_rows);
+        let should_update = usable
+            && best.as_ref().is_none_or(|b| {
+                let better_scale = eff_scale > b.0 + 1e-6;
+                let tied_scale = (eff_scale - b.0).abs() <= 1e-6;
+                let fewer_prim_cells = prim_cells < b.1;
+                let tied_prim_cells = prim_cells == b.1;
+                let smaller_area = area < b.2;
+                better_scale || (tied_scale && (fewer_prim_cells || (tied_prim_cells && smaller_area)))
+            });
+        let _ = mux::mux2_lazy(
+            should_update,
+            (),
+            |_| {
+                best = Some((
+                    eff_scale,
+                    prim_cells,
+                    area,
+                    prim_cols,
+                    prim_rows,
+                    sec_cols,
+                    sec_rows,
+                    raw_w,
+                    raw_h,
+                ));
+            },
+            |_| (),
+        );
+    }
+    best.map(|(scale, _, _, pc, pr, sc, sr, rw, rh)| (pc, pr, sc, sr, scale, rw, rh))
 }
 
 fn compute_primary_secondary(facts: AtlasPrimarySecondaryFacts) -> Option<AtlasTileLayout> {
@@ -166,16 +286,18 @@ fn compute_primary_secondary(facts: AtlasPrimarySecondaryFacts) -> Option<AtlasT
     let primary_box_h = even_ceil(request.members.iter().map(|member| member.native_h).max()?);
     let sub_w = ((primary_box_w / 2) & !1).max(2);
     let sub_h = ((primary_box_h / 2) & !1).max(2);
-    let raw_w = primary_box_w.checked_add(facts.sec_cols.checked_mul(sub_w)?)?;
-    let raw_h = primary_box_h.max(facts.sec_rows.checked_mul(sub_h)?);
-    i32::try_from(raw_w).ok()?;
-    i32::try_from(raw_h).ok()?;
+    let (prim_cols, prim_rows, sec_cols, sec_rows, scale, raw_w, raw_h) =
+        pick_best_multi_primary_candidate(
+            &facts.candidates,
+            primary_box_w,
+            primary_box_h,
+            sub_w,
+            sub_h,
+            envelope,
+        )?;
     let within_envelope = raw_w <= envelope.max_axis
         && raw_h <= envelope.max_axis
         && (raw_w as u64).saturating_mul(raw_h as u64) <= envelope.max_pixels;
-    let scale = (envelope.max_axis as f64 / raw_w as f64)
-        .min(envelope.max_axis as f64 / raw_h as f64)
-        .min((envelope.max_pixels as f64 / (raw_w as f64 * raw_h as f64)).sqrt());
     let native_dims = (primary_box_w, primary_box_h, sub_w, sub_h);
     let scaled_dims = (
         (((primary_box_w as f64 * scale).floor() as u32) & !1).max(2),
@@ -186,18 +308,37 @@ fn compute_primary_secondary(facts: AtlasPrimarySecondaryFacts) -> Option<AtlasT
     let (eff_primary_w, eff_primary_h, eff_sub_w, eff_sub_h) = within_envelope
         .then_some(native_dims)
         .unwrap_or(scaled_dims);
-    let canvas_w = eff_primary_w.checked_add(facts.sec_cols.checked_mul(eff_sub_w)?)?;
-    let canvas_h = eff_primary_h.max(facts.sec_rows.checked_mul(eff_sub_h)?);
+    let prim_region_w = prim_cols.checked_mul(eff_primary_w)?;
+    let canvas_w = prim_region_w.checked_add(sec_cols.checked_mul(eff_sub_w)?)?;
+    let canvas_h = prim_rows
+        .checked_mul(eff_primary_h)?
+        .max(sec_rows.checked_mul(eff_sub_h)?);
     i32::try_from(canvas_w).ok()?;
     i32::try_from(canvas_h).ok()?;
     let canvas = (canvas_w, canvas_h);
+    let safe_sec_cols = sec_cols.max(1);
     let mut tiles = Vec::with_capacity(request.members.len());
     let mut slots = Vec::with_capacity(request.members.len());
+    let mut prim_idx: u32 = 0;
     let mut sec_idx: u32 = 0;
+    let mut primary_count: usize = 0;
+    let mut secondary_count: usize = 0;
     for member in &request.members {
-        let is_primary = (member.pid, member.window_id) == request.primary;
+        let is_primary = facts.primaries.contains(&(member.pid, member.window_id));
+        let prim_index_for_member = prim_idx;
         let sec_index_for_member = sec_idx;
-        let _ = mux::mux2_lazy((!is_primary), (), |_| Some( sec_idx += 1), |_| None);
+        let _ = mux::mux2_lazy(
+            is_primary,
+            (),
+            |_| {
+                prim_idx += 1;
+                primary_count += 1;
+            },
+            |_| {
+                sec_idx += 1;
+                secondary_count += 1;
+            },
+        );
         let native_primary_dims = (member.native_w, member.native_h);
         let scaled_primary_dims = (
             (((member.native_w as f64 * scale).round() as u32).max(2)).min(eff_primary_w),
@@ -206,9 +347,13 @@ fn compute_primary_secondary(facts: AtlasPrimarySecondaryFacts) -> Option<AtlasT
         let (tw_p, th_p) = within_envelope
             .then_some(native_primary_dims)
             .unwrap_or(scaled_primary_dims);
+        let pc = prim_index_for_member % prim_cols;
+        let pr = prim_index_for_member / prim_cols;
+        let prim_cell_x = pc * eff_primary_w;
+        let prim_cell_y = pr * eff_primary_h;
         let primary_rect = (
-            (eff_primary_w - tw_p) / 2,
-            (eff_primary_h - th_p) / 2,
+            prim_cell_x + (eff_primary_w - tw_p) / 2,
+            prim_cell_y + (eff_primary_h - th_p) / 2,
             tw_p,
             th_p,
         );
@@ -222,9 +367,9 @@ fn compute_primary_secondary(facts: AtlasPrimarySecondaryFacts) -> Option<AtlasT
         let (tw_s, th_s) = within_envelope
             .then_some(native_secondary_dims)
             .unwrap_or(scaled_secondary_dims);
-        let sc = sec_index_for_member % facts.sec_cols;
-        let sr = sec_index_for_member / facts.sec_cols;
-        let cell_x = eff_primary_w + sc * eff_sub_w;
+        let sc = sec_index_for_member % safe_sec_cols;
+        let sr = sec_index_for_member / safe_sec_cols;
+        let cell_x = prim_region_w + sc * eff_sub_w;
         let cell_y = sr * eff_sub_h;
         let secondary_rect = (
             cell_x + (eff_sub_w - tw_s) / 2,
@@ -235,6 +380,9 @@ fn compute_primary_secondary(facts: AtlasPrimarySecondaryFacts) -> Option<AtlasT
         let (x, y, tw, th) = is_primary
             .then_some(primary_rect)
             .unwrap_or(secondary_rect);
+        let fps_divisor = is_primary
+            .then_some(1u32)
+            .unwrap_or(facts.secondary_fps_divisor);
         tiles.push([member.pid as u32, member.window_id, x, y, tw, th]);
         slots.push(AtlasSlotNorm {
             pid: member.pid,
@@ -244,16 +392,24 @@ fn compute_primary_secondary(facts: AtlasPrimarySecondaryFacts) -> Option<AtlasT
             ny: y as f64 / canvas.1 as f64,
             nw: tw as f64 / canvas.0 as f64,
             nh: th as f64 / canvas.1 as f64,
+            is_primary,
+            fps_divisor,
         });
     }
-    Some(AtlasTileLayout { canvas, tiles, slots })
+    Some(AtlasTileLayout {
+        canvas,
+        tiles,
+        slots,
+        primary_count,
+        secondary_count,
+    })
 }
 
 fn chip_decide_primary_secondary(
     _cold: &AtlasGeometryColdPolicy,
     facts: AtlasPrimarySecondaryFacts,
 ) -> Result<Option<AtlasTileLayout>, String> {
-    Ok(mux::mux2_lazy(facts.valid, (), |_| Some( compute_primary_secondary(facts)), |_| None).flatten())
+    Ok(mux::mux2_lazy(facts.valid, (), |_| Some(compute_primary_secondary(facts)), |_| None).flatten())
 }
 
 zterm_chips_linear!(
@@ -292,7 +448,7 @@ fn compute_uniform_native(facts: AtlasUniformFacts) -> Option<AtlasTileLayout> {
         for (idx, member) in request.members.iter().enumerate() {
             let c = (idx as u32 % gcols) as usize;
             let r = (idx as u32 / gcols) as usize;
-            let _ = mux::mux2_lazy((r < grows as usize), (), |_| Some( {
+            let _ = mux::mux2_lazy((r < grows as usize), (), |_| Some({
                 col_widths[c] = col_widths[c].max(even_ceil(member.native_w));
                 row_heights[r] = row_heights[r].max(even_ceil(member.native_h));
             }), |_| None);
@@ -305,7 +461,7 @@ fn compute_uniform_native(facts: AtlasUniformFacts) -> Option<AtlasTileLayout> {
             .min((envelope.max_pixels as f64 / (raw_w.max(1) as f64 * raw_h.max(1) as f64)).sqrt())
             .min(1.0);
         let should_update = usable && best.as_ref().is_none_or(|candidate| fit_scale > candidate.0 + 1e-6);
-        let _ = mux::mux2_lazy(should_update, (), |_| Some( {
+        let _ = mux::mux2_lazy(should_update, (), |_| Some({
             best = Some((fit_scale, gcols, grows, col_widths.clone(), row_heights.clone(), raw_w, raw_h));
         }), |_| None);
     }
@@ -358,6 +514,7 @@ fn compute_uniform_native(facts: AtlasUniformFacts) -> Option<AtlasTileLayout> {
         let (tw, th) = within_envelope.then_some(native_dims).unwrap_or(scaled_dims);
         let x = col_offsets[c] + (cell_w - tw) / 2;
         let y = row_offsets[r] + (cell_h - th) / 2;
+        let is_primary = (member.pid, member.window_id) == request.primary;
         tiles.push([member.pid as u32, member.window_id, x, y, tw, th]);
         slots.push(AtlasSlotNorm {
             pid: member.pid,
@@ -367,12 +524,17 @@ fn compute_uniform_native(facts: AtlasUniformFacts) -> Option<AtlasTileLayout> {
             ny: y as f64 / canvas_h as f64,
             nw: tw as f64 / canvas_w as f64,
             nh: th as f64 / canvas_h as f64,
+            is_primary,
+            fps_divisor: 1,
         });
     }
+    let primary_count = slots.len();
     Some(AtlasTileLayout {
         canvas: (canvas_w, canvas_h),
         tiles,
         slots,
+        primary_count,
+        secondary_count: 0,
     })
 }
 
@@ -380,7 +542,7 @@ fn chip_decide_uniform_native(
     _cold: &AtlasGeometryColdPolicy,
     facts: AtlasUniformFacts,
 ) -> Result<Option<AtlasTileLayout>, String> {
-    Ok(mux::mux2_lazy(facts.valid, (), |_| Some( compute_uniform_native(facts)), |_| None).flatten())
+    Ok(mux::mux2_lazy(facts.valid, (), |_| Some(compute_uniform_native(facts)), |_| None).flatten())
 }
 
 zterm_chips_linear!(

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   isKeyboardViewportAlreadyResized,
   resolveCurrentLayoutViewportHeight,
+  resolveKeyboardOcclusionCssPx,
   resolveTerminalBottomChromeLiftPx,
   resolveKeyboardLiftPx,
   resolveTerminalHeaderTopInsetPx,
@@ -239,5 +240,27 @@ describe("terminal-keyboard-lift", () => {
     });
     expect(resolveKeyboardLiftPx(330, 740, false)).toBe(330);
     expect(resolveKeyboardLiftPx(400, 740, false)).toBe(Math.round(740 * 0.48));
+  });
+
+  it("returns normalized CSS keyboard occlusion even when viewport is already resized", () => {
+    vi.stubGlobal("window", {
+      innerWidth: 393,
+      innerHeight: 520,
+      devicePixelRatio: 2,
+      document: {
+        documentElement: {
+          clientWidth: 393,
+          clientHeight: 520,
+        },
+      },
+      visualViewport: {
+        height: 520,
+        offsetTop: 0,
+      },
+    });
+
+    expect(isKeyboardViewportAlreadyResized(760, 900)).toBe(true);
+    expect(resolveKeyboardLiftPx(760, 900, true)).toBe(0);
+    expect(resolveKeyboardOcclusionCssPx(760, 900)).toBe(380);
   });
 });

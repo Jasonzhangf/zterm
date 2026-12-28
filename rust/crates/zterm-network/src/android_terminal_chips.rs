@@ -1223,9 +1223,13 @@ fn json_to_num(v: Option<&Value>) -> Option<f64> {
 fn val_eq_num(a: Option<&Value>, b: Option<&Value>) -> bool {
     json_to_num(a).zip(json_to_num(b)).map_or(false, |(x, y)| x == y)
 }
-fn atlas_grid_for_max(max_slot: f64) -> Option<(f64, f64)> {
-    (max_slot >= 1.0 && max_slot <= 4.0).then_some((2.0, 2.0))
-        .or(((max_slot - 5.0).abs() < f64::EPSILON).then_some((3.0, 2.0)))
+fn tile_matches_member(tile: &Value, member: &Value) -> bool {
+    let target_id = tile.get("targetId").and_then(Value::as_str).filter(|s| !s.is_empty());
+    let member_target = member.get("streamTargetId").and_then(Value::as_str).filter(|s| !s.is_empty());
+    let target_ok = target_id.zip(member_target).is_some_and(|(a, b)| a == b);
+    let pid_ok = val_eq_num(tile.get("pid"), member.get("videoTarget").and_then(|vt| vt.get("pid")));
+    let wid_ok = val_eq_num(tile.get("windowId"), member.get("videoTarget").and_then(|vt| vt.get("windowId")));
+    target_ok && pid_ok && wid_ok
 }
 
 classify_value!(
@@ -1239,53 +1243,12 @@ classify_value!(
         let raw_epoch = reply.get("workspaceEpoch").and_then(Value::as_str).unwrap_or("");
         let reply_epoch: Option<String> = mux::mux2_lazy((reply.get("workspaceAttemptId").and_then(Value::as_str) == Some(stream_id.as_str()) && !raw_epoch.trim().is_empty()), (), |_| Some( raw_epoch.to_string()), |_| None);
         let requested = i.get("selectedTargets").and_then(Value::as_array);
-        let positions = i.get("workspaceAtlasSlots").and_then(Value::as_array);
-        let layout = reply.get("tiledLayout").filter(|v| v.is_object());
-        let confirmed = reply.get("workspaceAtlasSlots").and_then(Value::as_array);
-        let expected_grid = positions.filter(|p| !p.is_empty()).and_then(|p| {
-            let max = p.iter().filter_map(Value::as_f64).fold(f64::NEG_INFINITY, f64::max);
-            mux::mux2_lazy(max.is_finite(), (), |_| Some( atlas_grid_for_max(max)), |_| None).flatten()
-        });
+        let slot_list = reply.get("tiledLayout").filter(|v| v.is_object()).and_then(|lay| lay.get("slots")).and_then(Value::as_array);
         let workspace_atlas = jb(&i, "workspaceAtlas");
-        let topology = !workspace_atlas || {
-            let checks = requested.is_some() && positions.is_some() && layout.is_some() && expected_grid.is_some() && confirmed.is_some();
-            mux::mux2_lazy(checks, (), |_| {
-                let req = requested.unwrap();
-                let pos = positions.unwrap();
-                let lay = layout.unwrap();
-                let conf = confirmed.unwrap();
-                let grid = expected_grid.unwrap();
-                let cols = jf(lay, "cols"); let rows = jf(lay, "rows");
-                let slots = lay.get("slots").and_then(Value::as_array);
-                let unique = {
-                    let mut seen: Vec<Value> = Vec::new();
-                    conf.iter().for_each(|c| {
-                        let key = c.as_f64().map(|x| json!(x.to_bits())).unwrap_or(c.clone());
-                        mux::mux2_lazy((!seen.contains(&key)), (), |_| Some( seen.push(key)), |_| None);
-                    });
-                    seen.len() == req.len()
-                };
-                let base_ok = slots.is_some() && slots.map_or(false, |sl| sl.len() == req.len())
-                    && conf.len() == req.len() && unique
-                    && (cols - grid.0).abs() < f64::EPSILON && (rows - grid.1).abs() < f64::EPSILON;
-                mux::mux2_lazy(base_ok, (), |_| {
-                    let slot_list = slots.unwrap();
-                    !slot_list.iter().enumerate().any(|(index, tile)| {
-                        let confirmed_val = conf.get(index).cloned().unwrap_or(Value::Null);
-                        let pos_index = pos.iter().position(|p| {
-                            p.as_f64().zip(confirmed_val.as_f64()).map_or(p == &confirmed_val, |(a, b)| a == b)
-                        });
-                        let member = pos_index.and_then(|pi| req.get(pi));
-                        let Some(member) = member else { return true; };
-                        let target_id = tile.get("targetId").and_then(Value::as_str);
-                        let member_target = member.get("streamTargetId").and_then(Value::as_str);
-                        let pid_ok = val_eq_num(tile.get("pid"), member.get("videoTarget").and_then(|vt| vt.get("pid")));
-                        let wid_ok = val_eq_num(tile.get("windowId"), member.get("videoTarget").and_then(|vt| vt.get("windowId")));
-                        target_id != member_target || !pid_ok || !wid_ok
-                    })
-                }, |_| false)
-            }, |_| false)
-        };
+        let topology = !workspace_atlas || requested.zip(slot_list).is_some_and(|(req, slots)| {
+            !req.is_empty() && !slots.is_empty()
+                && req.iter().all(|member| slots.iter().any(|tile| tile_matches_member(tile, member)))
+        });
         let mut facts = json!({
             "table": r.table,
             "hasWorkspacePreparation": jb(&i, "hasWorkspacePreparation"),
@@ -1304,7 +1267,7 @@ fn decide_atlas_verify(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value,
     let outcome = js(&row, "outcome");
     let error = sel(outcome == "reject-preparation-cancelled", Some("候选分区已取消"),
         sel(outcome == "reject-missing-epoch", Some("主机未返回本次候选分区的确认版本"),
-            sel(outcome == "reject-atlas-mismatch", Some("主机确认的分区与请求的窗口或格号不一致"), None)));
+            sel(outcome == "reject-atlas-mismatch", Some("主机返回的画面未包含全部请求的窗口"), None)));
     let mut out = serde_json::Map::new();
     out.insert("outcome".to_string(), row["outcome"].clone());
     f.get("workspaceEpoch").filter(|v| v.is_string()).map(|ep| { out.insert("workspaceEpoch".to_string(), ep.clone()); });
@@ -2010,5 +1973,83 @@ mod tests {
             {"sessionEligible": true, "hasRemoteWindowInputContext": true, "action": "forward-remote-window-key"}
         ]), json!({"hasActiveSession": false, "hasRemoteWindowInputContext": true}));
         assert_eq!(out, json!("forward-remote-window-key"));
+    }
+
+    #[test]
+    fn atlas_verify_matches_by_window_coverage_not_slot_order_or_grid() {
+        let table = json!([
+            {"hasWorkspacePreparation": false, "requiresAtlasVerify": true, "atlasTopologyMatches": false, "outcome": "reject-atlas-mismatch"},
+            {"hasWorkspacePreparation": false, "requiresAtlasVerify": true, "atlasTopologyMatches": true, "outcome": "accept-verified-atlas"}
+        ]);
+        let selected = json!([
+            {"streamTargetId": "app-window:101:102", "videoTarget": {"pid": 101, "windowId": "102"}},
+            {"streamTargetId": "app-window:201:202", "videoTarget": {"pid": 201, "windowId": "202"}}
+        ]);
+        let chip = android_terminal_remote_window_message_atlas_verify_chips();
+
+        for reply in [
+            json!({
+                "tiledLayout": {
+                    "cols": 4,
+                    "rows": 2,
+                    "slots": [
+                        {"targetId": "app-window:999:998", "pid": 999, "windowId": 998},
+                        {"targetId": "app-window:201:202", "pid": 201, "windowId": 202},
+                        {"targetId": "app-window:101:102", "pid": 101, "windowId": 102}
+                    ]
+                }
+            }),
+            json!({
+                "workspaceAtlasSlots": [5, 3],
+                "tiledLayout": {
+                    "cols": 3,
+                    "rows": 2,
+                    "slots": [
+                        {"targetId": "app-window:101:102", "pid": 101, "windowId": 102},
+                        {"targetId": "app-window:201:202", "pid": 201, "windowId": 202}
+                    ]
+                }
+            }),
+        ] {
+            let out = eval(&chip, table.clone(), json!({
+                "streamId": "g",
+                "hasWorkspacePreparation": false,
+                "isCancelled": false,
+                "workspaceAtlas": true,
+                "selectedTargets": selected,
+                "workspaceAtlasSlots": [1, 2],
+                "reply": reply
+            }));
+            assert_eq!(out["outcome"], json!("accept-verified-atlas"));
+            assert!(out["errorMessage"].is_null());
+        }
+
+        for bad_reply in [
+            json!({}),
+            json!({"tiledLayout": {"cols": 2, "rows": 2, "slots": []}}),
+            json!({"tiledLayout": {"cols": 2, "rows": 2, "slots": [
+                {"targetId": "app-window:101:102", "pid": 101, "windowId": 102}
+            ]}}),
+            json!({"tiledLayout": {"cols": 2, "rows": 2, "slots": [
+                {"targetId": "app-window:101:102", "pid": 101, "windowId": 999},
+                {"targetId": "app-window:201:202", "pid": 201, "windowId": 202}
+            ]}}),
+            json!({"tiledLayout": {"cols": 2, "rows": 2, "slots": [
+                {"targetId": "app-window:101:102", "pid": 777, "windowId": 102},
+                {"targetId": "app-window:201:202", "pid": 201, "windowId": 202}
+            ]}}),
+        ] {
+            let out = eval(&chip, table.clone(), json!({
+                "streamId": "g",
+                "hasWorkspacePreparation": false,
+                "isCancelled": false,
+                "workspaceAtlas": true,
+                "selectedTargets": selected,
+                "workspaceAtlasSlots": [1, 2],
+                "reply": bad_reply
+            }));
+            assert_eq!(out["outcome"], json!("reject-atlas-mismatch"));
+            assert_eq!(out["errorMessage"], json!("主机返回的画面未包含全部请求的窗口"));
+        }
     }
 }

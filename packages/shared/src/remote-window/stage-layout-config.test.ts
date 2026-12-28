@@ -3,19 +3,23 @@ import { projectTiledLayoutToCanvasLayout } from './atlas-view-switch-fsm';
 import { resolveRemoteTiledViewerCropRect } from './remote-window-semantics';
 import {
   ATLAS_BANDWIDTH_STRATEGY_OPTIONS,
+  ATLAS_POLICY_OVERRIDE_OPTIONS,
   createDefaultStageFontTierConfig,
   decomposeAtlasBandwidthStrategy,
   DEFAULT_ATLAS_BANDWIDTH_STRATEGY,
+  DEFAULT_ATLAS_POLICY_OVERRIDE,
   DEFAULT_ATLAS_PRIMARY_SECONDARY_SCALING,
   DEFAULT_REMOTE_WINDOW_STAGE_FONT_TIER,
   deriveScaledStageFontTierConfig,
   isWindowOnActiveTransmissionPage,
   normalizeAtlasBandwidthStrategy,
+  normalizeAtlasPolicyOverride,
   normalizeStageFontTierConfig,
   normalizeStageFontTierId,
   REMOTE_WINDOW_STAGE_FONT_TIERS,
   resolveAtlasBandwidthStrategySpec,
   resolveAtlasStrategyFromAxes,
+  resolveEffectiveAtlasMode,
   resolveStageFontTierDimensions,
   VIRTUAL_DISPLAY_DEFAULT_HEIGHT,
   VIRTUAL_DISPLAY_DEFAULT_WIDTH,
@@ -197,5 +201,41 @@ describe('active transmission page & tiled crop projection operators', () => {
     );
     expect(projected).not.toBeNull();
     expect(projected!.windows.map((w) => w.windowId)).toEqual(['app:42:101', 'app:42:102']);
+  });
+});
+
+describe('atlas policy override & LAN/WAN effective mode table', () => {
+  it('exposes the three override options with auto as default and normalizes aliases', () => {
+    expect(DEFAULT_ATLAS_POLICY_OVERRIDE).toBe('auto');
+    expect(ATLAS_POLICY_OVERRIDE_OPTIONS.map((o) => o.value)).toEqual([
+      'auto',
+      'uniform-native',
+      'multi-primary-quarter',
+    ]);
+    expect(normalizeAtlasPolicyOverride('uniform_native')).toBe('uniform-native');
+    expect(normalizeAtlasPolicyOverride('primary-quarter')).toBe('multi-primary-quarter');
+    expect(normalizeAtlasPolicyOverride('unknown-value')).toBe('auto');
+    expect(normalizeAtlasPolicyOverride(undefined)).toBe('auto');
+  });
+
+  it('resolves LAN vs WAN/Relay auto strategy and honors explicit overrides and >3 safety cap', () => {
+    // Auto + LAN -> uniform-native
+    expect(resolveEffectiveAtlasMode({ override: 'auto', routeKind: 'lan', primaryCount: 2 })).toBe('uniform-native');
+    // Auto + WAN/Relay -> multi-primary-quarter when <= 3, else uniform-native
+    expect(resolveEffectiveAtlasMode({ override: 'auto', routeKind: 'wan', primaryCount: 1 })).toBe('multi-primary-quarter');
+    expect(resolveEffectiveAtlasMode({ override: 'auto', routeKind: 'relay', primaryCount: 3 })).toBe('multi-primary-quarter');
+    expect(resolveEffectiveAtlasMode({ override: 'auto', routeKind: 'rtc-relay', primaryCount: 2 })).toBe('multi-primary-quarter');
+    expect(resolveEffectiveAtlasMode({ override: 'auto', routeKind: 'wan', primaryCount: 4 })).toBe('uniform-native');
+    // Explicit overrides win over route
+    expect(resolveEffectiveAtlasMode({ override: 'uniform-native', routeKind: 'relay', primaryCount: 1 })).toBe('uniform-native');
+    expect(resolveEffectiveAtlasMode({ override: 'multi-primary-quarter', routeKind: 'lan', primaryCount: 2 })).toBe('multi-primary-quarter');
+    // >3 concurrent primaries never crush a focused main window even under explicit override
+    expect(resolveEffectiveAtlasMode({ override: 'multi-primary-quarter', routeKind: 'lan', primaryCount: 4 })).toBe('uniform-native');
+
+    // Table swap flips decision immediately without code changes
+    expect(resolveEffectiveAtlasMode(
+      { override: 'auto', routeKind: 'lan', primaryCount: 2 },
+      [{ override: 'auto', routeClass: 'lan', mode: 'multi-primary-quarter' }],
+    )).toBe('multi-primary-quarter');
   });
 });

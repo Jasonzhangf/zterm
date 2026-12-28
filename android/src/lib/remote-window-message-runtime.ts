@@ -4,6 +4,7 @@ import {
   createStorageSchemaTable,
   evaluateFrameDispatchTable,
   readAutoRemoteAudioEnabled,
+  type AtlasPolicyOverride,
   type FrameDispatchRow,
 } from '@zterm/shared';
 import type {
@@ -825,6 +826,8 @@ return rpcTable.begin('targets', requestId, { sessionId: targetSessionId, ws: op
         selectedTargets?: RemoteWindowStreamTargetManifest[];
         workspaceAtlas?: boolean;
         workspaceAtlasSlots?: number[];
+        primaryTargetIds?: string[];
+        atlasPolicyOverride?: AtlasPolicyOverride;
         workspacePreparation?: WorkspacePreparation;
         workspaceSocket?: () => BridgeTransportSocket;
         purpose?: RemoteWindowStreamPurpose;
@@ -909,6 +912,8 @@ return rpcTable
               ...(options.workspaceAtlas
                 ? { workspaceAtlas: true, workspaceAtlasSlots: options.workspaceAtlasSlots }
                 : {}),
+              ...(options.primaryTargetIds?.length ? { primaryTargetIds: options.primaryTargetIds } : {}),
+              ...(options.atlasPolicyOverride ? { atlasPolicyOverride: options.atlasPolicyOverride } : {}),
               ...(options.iceServers ? { iceServers: options.iceServers } : {}),
               ...(options.iceTransportPolicy
                 ? { iceTransportPolicy: options.iceTransportPolicy }
@@ -1031,6 +1036,8 @@ return rpcTable.begin('browser-user-agent', requestId, { sessionId: targetSessio
         confirmWorkspaceFocus?: boolean;
         revision?: number;
         target: RemoteWindowStreamTargetManifest;
+        primaryTargetIds?: string[];
+        atlasPolicyOverride?: AtlasPolicyOverride;
         sendSocketPayload: (
           sessionId: string,
           ws: BridgeTransportSocket,
@@ -1050,6 +1057,8 @@ const send = () =>
             streamId,
             revision: options.revision ?? 1,
             target: options.target,
+            ...(options.primaryTargetIds?.length ? { primaryTargetIds: options.primaryTargetIds } : {}),
+            ...(options.atlasPolicyOverride ? { atlasPolicyOverride: options.atlasPolicyOverride } : {}),
           },
         });
 return (!options.confirmWorkspaceFocus) ? (send()) : (rpcTable.begin(

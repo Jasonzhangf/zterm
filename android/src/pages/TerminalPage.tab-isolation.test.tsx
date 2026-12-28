@@ -283,16 +283,26 @@ describe('TerminalPage tab isolation', () => {
       view.rerender(page(next));
       return next;
     };
+    const closePaneByNumber = (paneNumber: number) => {
+      const direct = screen.queryByRole('button', { name: `关闭面板 ${paneNumber}` });
+      if (direct) return click(`关闭面板 ${paneNumber}`);
+      fireEvent.click(screen.getByRole('button', { name: `面板 ${paneNumber} 更多操作` }));
+      const menuClose = screen.getByRole('menuitem', { name: '关闭面板' });
+      fireEvent.click(menuClose);
+      const next = change.mock.calls.at(-1)![0];
+      view.rerender(page(next));
+      return next;
+    };
     for (const id of ['B', 'C', 'D', 'A']) {
       expect(click('切换到' + id).activePaneId).toBe(id);
       expect(screen.getAllByRole('button', { name: /^切换到/ })).toHaveLength(3);
     }
-    click('关闭面板 4');
+    closePaneByNumber(4);
     expect(screen.getAllByRole('button', { name: /^切换到/ })).toHaveLength(2);
     expect(screen.queryByRole('button', { name: '添加内容' })).toBeNull();
     click('切换到B');
-    click('关闭面板 3');
-    const single = click('关闭面板 2');
+    closePaneByNumber(3);
+    const single = closePaneByNumber(2);
     expect(single.quadLayout).toBeUndefined();
     expect(single.panes).toEqual([{ ...panes[0], size: 1 }]);
   });
@@ -317,7 +327,8 @@ describe('TerminalPage tab isolation', () => {
     fireEvent.click(screen.getByRole('button', { name: '分区布局' }));
     expect(edit).toHaveBeenCalledOnce();
     expect(onWorkspaceLayoutChange).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '关闭面板 2' }));
+    fireEvent.click(screen.getByRole('button', { name: '面板 2 更多操作' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '关闭面板' }));
     expect(onWorkspaceLayoutChange).toHaveBeenLastCalledWith(expect.objectContaining({
       activePaneId: 'first', panes: [{ ...panes[0], size: 1 }], splitTree: expect.objectContaining({ type: 'leaf' }),
     }));

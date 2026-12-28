@@ -970,8 +970,27 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         .map(Some).map_err(|_| "组合串流缺少有效的固定格号。"),
                     _ => Err("组合串流标记和格号不匹配。"),
                 };
+                let primary_target_ids: Vec<String> = payload
+                    .get("primaryTargetIds")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let policy_override = payload
+                    .get("atlasPolicyOverride")
+                    .and_then(Value::as_str)
+                    .and_then(workspace_atlas::AtlasPolicyOverride::from_wire)
+                    .unwrap_or(workspace_atlas::AtlasPolicyOverride::Auto);
+                let atlas_opts = workspace_atlas::AtlasStartOptions {
+                    primary_target_ids: workspace_atlas::dedupe_target_ids(&primary_target_ids),
+                    policy_override,
+                };
                 match serde_json::from_value::<RemoteWindowStreamStartRequestV2Payload>(payload) {
-                    Ok(req) => handle_start_v2(conn_id, req, adapt_geometry, atlas, attempt, &state, &out_tx).await,
+                    Ok(req) => handle_start_v2(conn_id, req, adapt_geometry, atlas, atlas_opts, attempt, &state, &out_tx).await,
                     Err(err) => {
                         tracing::error!(%err, "failed to deserialize start-v2 payload");
                     }
@@ -1286,6 +1305,20 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     .is_some_and(|id| id.starts_with("display:"));
                 let logical_w = payload.get("logicalWidth").and_then(|v| v.as_f64());
                 let logical_h = payload.get("logicalHeight").and_then(|v| v.as_f64());
+                let req_primary_target_ids: Vec<String> = payload
+                    .get("primaryTargetIds")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let req_atlas_policy_override = payload
+                    .get("atlasPolicyOverride")
+                    .and_then(Value::as_str)
+                    .and_then(workspace_atlas::AtlasPolicyOverride::from_wire);
 
                 let _transition = state.stage_transition.lock().await;
                 let mut switched = false;
@@ -1440,90 +1473,99 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                 if !target_id.is_empty() {
                                     active.target_id = target_id.clone();
                                 }
+                                let sub_primary_keys = workspace_atlas::resolve_primary_keys_from_target_ids(
+                                    &active.requested_windows,
+                                    &req_primary_target_ids,
+                                    (target_pid, target_window_id),
+                                );
+                                workspace_atlas::update_subscriber_atlas_focus_and_override(
+                                    &stream_id,
+                                    active.epoch,
+                                    workspace_atlas::dedupe_target_ids(&req_primary_target_ids),
+                                    sub_primary_keys,
+                                    req_atlas_policy_override,
+                                );
                             }
                             drop(guard);
                             reconcile_shared_encoder(old_key, &state).await;
                             // The client already has every workspace tile in the same frame.
-                            // For 1+4 Workspace Atlas, promote the newly focused pane back to its
-                            // full native original resolution (and demote the old primary to 1/4 scale)
-                            // when all unpaused subscribers agree on this focus window.
+                            // For multi-primary Workspace Atlas (`K大+M小`, K in 1..=3), promote
+                            // the union of active unpaused subscribers' primary panes to full
+                            // native resolution (and demote remaining panes to 1/4 scale).
                             if old_key.target_pid == workspace_atlas::ATLAS_PID {
-                                let exclusive_focus = {
-                                    let guard = state.active_streams.lock().await;
-                                    let mut wins = guard
-                                        .values()
-                                        .filter(|s| s.encoder_key == old_key && !s.video_paused)
-                                        .map(|s| (s.focused_pid, s.focused_window_id));
-                                    match wins.next() {
-                                        Some(first) if wins.all(|w| w == first) => Some(first),
-                                        _ => None,
-                                    }
+                                let sub_tuples = stream_start::collect_atlas_subscriber_tuples(&state, old_key).await;
+                                let promoted = {
+                                    let mut metas = state.atlas_metas.lock().await;
+                                    metas.get_mut(&old_key).and_then(|meta| {
+                                        let agg = workspace_atlas::aggregate_atlas_subscribers(&sub_tuples, &meta.members);
+                                        let desired_mode = workspace_atlas::resolve_atlas_packing_mode_for_policy(
+                                            agg.effective_override,
+                                            agg.effective_route_class,
+                                            agg.union_primaries.len(),
+                                        );
+                                        let mode_matches = meta.mode == desired_mode
+                                            && desired_mode == workspace_atlas::AtlasPackingMode::PrimaryPlusQuarter;
+                                        let changed = mode_matches
+                                            && !agg.union_primaries.is_empty()
+                                            && meta.primaries != agg.union_primaries;
+                                        changed.then_some(()).and_then(|_| {
+                                            workspace_atlas::compute_multi_primary_secondary_tiles(
+                                                &meta.members,
+                                                &agg.union_primaries,
+                                                meta.cols,
+                                                meta.rows,
+                                                meta.secondary_fps_divisor,
+                                            )
+                                            .map(|atlas| {
+                                                meta.primaries = agg.union_primaries.clone();
+                                                meta.primary = agg.union_primaries.first().copied().unwrap_or(meta.primary);
+                                                meta.policy_override = agg.effective_override;
+                                                (atlas, agg.union_primary_target_ids, agg.effective_override)
+                                            })
+                                        })
+                                    })
                                 };
-                                if let Some(primary_key) = exclusive_focus {
-                                    let promoted = {
-                                        let mut metas = state.atlas_metas.lock().await;
-                                        if let Some(meta) = metas.get_mut(&old_key) {
-                                            if meta.primary != primary_key {
-                                                if meta.mode == workspace_atlas::AtlasPackingMode::UniformNative {
-                                                    meta.primary = primary_key;
-                                                    None
-                                                } else if let Some(atlas) = workspace_atlas::compute_primary_secondary_tiles(
-                                                    &meta.members,
-                                                    primary_key,
-                                                    meta.cols,
-                                                    meta.rows,
-                                                ) {
-                                                    meta.primary = primary_key;
-                                                    Some(atlas)
-                                                } else {
-                                                    None
-                                                }
-                                            } else {
-                                                None
-                                            }
-                                        } else {
-                                            None
-                                        }
+                                if let Some((atlas, primary_target_ids, effective_override)) = promoted {
+                                    let updated_ok = {
+                                        let cap_opt = state.shared_encoders.lock().await.get(&old_key).cloned();
+                                        cap_opt.is_some_and(|cap| cap.update_atlas_tiles(&atlas.tiles))
                                     };
-                                    if let Some(atlas) = promoted {
-                                        let updated_ok = {
-                                            let cap_opt = state.shared_encoders.lock().await.get(&old_key).cloned();
-                                            cap_opt.is_some_and(|cap| cap.update_atlas_tiles(&atlas.tiles))
-                                        };
-                                        if updated_ok {
-                                            reconcile_shared_encoder(old_key, &state).await;
-                                            let subs: Vec<(String, encoder_pool::OutboundWsTx)> = {
-                                                let mut guard = state.active_streams.lock().await;
-                                                let mut out = Vec::new();
-                                                for (sid, active) in guard.iter_mut() {
-                                                    if active.encoder_key == old_key {
-                                                        active.workspace_atlas = Some(atlas.layout.clone());
-                                                        out.push((sid.clone(), active.out_tx.clone()));
-                                                    }
+                                    if updated_ok {
+                                        reconcile_shared_encoder(old_key, &state).await;
+                                        let subs: Vec<(String, encoder_pool::OutboundWsTx)> = {
+                                            let mut guard = state.active_streams.lock().await;
+                                            let mut out = Vec::new();
+                                            for (sid, active) in guard.iter_mut() {
+                                                if active.encoder_key == old_key {
+                                                    active.workspace_atlas = Some(atlas.layout.clone());
+                                                    out.push((sid.clone(), active.out_tx.clone()));
                                                 }
-                                                out
-                                            };
-                                            let rev = state.atlas_layout_rev.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                                            for (sid, tx) in subs {
-                                                let _ = tx.send(json!({
-                                                    "type": "remote-window-atlas-layout",
-                                                    "payload": {
-                                                        "streamId": sid,
-                                                        "layoutRev": rev,
-                                                        "atlasBounds": { "x": 0, "y": 0, "w": atlas.canvas.0, "h": atlas.canvas.1 },
-                                                        "tiledLayout": atlas.layout,
-                                                    }
-                                                }));
                                             }
-                                            tracing::info!(
-                                                ?old_key,
-                                                primary_pid = primary_key.0,
-                                                primary_wid = primary_key.1,
-                                                canvas_w = atlas.canvas.0,
-                                                canvas_h = atlas.canvas.1,
-                                                "promoted focused atlas pane to native full resolution"
-                                            );
+                                            out
+                                        };
+                                        let rev = state.atlas_layout_rev.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                                        for (sid, tx) in subs {
+                                            let _ = tx.send(json!({
+                                                "type": "remote-window-atlas-layout",
+                                                "payload": {
+                                                    "streamId": sid,
+                                                    "layoutRev": rev,
+                                                    "packingMode": atlas.meta.mode.as_wire(),
+                                                    "atlasPolicyOverride": effective_override.as_wire(),
+                                                    "primaryTargetIds": primary_target_ids,
+                                                    "secondaryFpsDivisor": atlas.meta.secondary_fps_divisor,
+                                                    "atlasBounds": { "x": 0, "y": 0, "w": atlas.canvas.0, "h": atlas.canvas.1 },
+                                                    "tiledLayout": atlas.layout,
+                                                }
+                                            }));
                                         }
+                                        tracing::info!(
+                                            ?old_key,
+                                            primary_count = primary_target_ids.len(),
+                                            canvas_w = atlas.canvas.0,
+                                            canvas_h = atlas.canvas.1,
+                                            "promoted focused atlas primary pane set to native full resolution"
+                                        );
                                     }
                                 }
                                 // Never block the focus reply on a full SCStream packing-mode restart.
@@ -1840,6 +1882,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         "received stream stop request"
                     );
                     if let Some(removed) = removed {
+                        workspace_atlas::remove_subscriber_atlas_intent(&stop.stream_id, removed.epoch);
                         release_stream_owner(removed, &state).await;
                     }
                     let mut status_payload = serde_json::json!({
@@ -2236,6 +2279,15 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     .get("atlasBandwidthStrategy")
                     .and_then(|v| v.as_str())
                     .and_then(workspace_atlas::AtlasBandwidthStrategy::from_wire);
+                let atlas_policy_override = payload
+                    .get("atlasPolicyOverride")
+                    .and_then(|v| v.as_str())
+                    .and_then(workspace_atlas::AtlasPolicyOverride::from_wire);
+                let prev_policy_override = workspace_atlas::host_default_atlas_policy_override();
+                let policy_override_updated = atlas_policy_override.is_some_and(|next| {
+                    workspace_atlas::set_host_default_atlas_policy_override(next);
+                    next != prev_policy_override
+                });
                 let state_clone = Arc::clone(&state);
                 let out_clone = out_tx.clone();
                 tokio::spawn(async move {
@@ -2315,7 +2367,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     if !all_changed.is_empty() {
                         sync_stage_bounds_to_active_streams(&state_clone, &all_changed).await;
                     }
-                    if scaling_updated {
+                    if scaling_updated || policy_override_updated {
                         if let Some(spec) = strategy_spec {
                             let encoders = state_clone.shared_encoders.lock().await;
                             for (key, cap) in encoders.iter() {

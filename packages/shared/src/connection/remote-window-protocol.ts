@@ -1,4 +1,5 @@
 // ─── Remote window stream target catalog types ───
+import type { AtlasPolicyOverride } from '../remote-window/stage-layout-config';
 
 export interface RemoteWindowStreamRequestPayload {
   requestId: string;
@@ -419,6 +420,10 @@ export interface RemoteWindowStreamStartRequestV2Payload {
   workspaceAtlas?: boolean;
   /** One-based fixed positions in selectedTargets order. */
   workspaceAtlasSlots?: number[];
+  /** Ordered unique primary target IDs kept at full native resolution in multi-primary Atlas. */
+  primaryTargetIds?: string[];
+  /** Explicit LAN/WAN multi-primary Atlas policy override. */
+  atlasPolicyOverride?: AtlasPolicyOverride;
   /** A prepared stream keeps host placement reversible until the client decides. */
   workspaceAttemptId?: string;
   fullscreenApp?: boolean;
@@ -524,6 +529,8 @@ export interface RemoteWindowStreamUpdateFocusRequestPayload {
   streamId: string;
   revision: number;
   target: RemoteWindowStreamTargetManifest;
+  primaryTargetIds?: string[];
+  atlasPolicyOverride?: AtlasPolicyOverride;
 }
 
 export type RemoteWindowStreamFocusPhase = 'accepted' | 'ready' | 'error';

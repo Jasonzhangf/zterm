@@ -89,6 +89,7 @@ export default class EntryAbility extends UIAbility {
     const previous = AppStorage.get<number>(ABILITY_FOREGROUND_EPOCH_KEY) ?? 0;
     AppStorage.setOrCreate(ABILITY_IN_FOREGROUND_KEY, true);
     AppStorage.setOrCreate(ABILITY_FOREGROUND_EPOCH_KEY, previous + 1);
+    backgroundConnectionTaskCoordinator.warmUp(this.context);
     backgroundConnectionTaskCoordinator.sync(this.context);
   }
 

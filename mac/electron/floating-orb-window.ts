@@ -51,6 +51,7 @@ export function buildFloatingOrbWindowOptions(bounds: {
     alwaysOnTop: true,
     skipTaskbar: true,
     hasShadow: false,
+    acceptFirstMouse: true,
     title: safeTitle ? `ZTerm · ${safeTitle}` : 'ZTerm 悬浮球',
     webPreferences: {
       contextIsolation: true,

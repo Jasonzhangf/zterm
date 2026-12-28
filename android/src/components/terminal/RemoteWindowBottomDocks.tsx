@@ -9,6 +9,7 @@ import {
 } from '@zterm/shared';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
+import { Capacitor } from '@capacitor/core';
 import { Keyboard } from '@capacitor/keyboard';
 import { ImeAnchor } from '../../plugins/ImeAnchorPlugin';
 import { RemoteDisplayAppMover } from './RemoteDisplayAppMover';
@@ -113,6 +114,20 @@ function hideKeyboard() {
 
 let isFocusingComposer = false;
 
+function scheduleHarmonyRemoteImeRetry(
+  target: HTMLElement | null,
+  bridge: ReturnType<typeof keyboardBridge>,
+  isStillAllowed: () => boolean,
+  refocusTarget: boolean,
+): void {
+  typeof window !== 'undefined' && window.setTimeout(() => {
+    const inset = Number((window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number }).__ZTERM_HARMONY_KEYBOARD_INSET_PX || 0);
+    const shouldRetry = Boolean(target) && isStillAllowed() && document.activeElement === target && inset <= 0;
+    shouldRetry && refocusTarget && target?.focus({ preventScroll: true });
+    shouldRetry && bridge?.showRemoteIme?.();
+  }, 140);
+}
+
 function focusComposer(editor: HTMLTextAreaElement, options?: { remoteTriggered?: boolean }) {
 const bridge = keyboardBridge();
 const action = decideRemoteWindowComposerIme({
@@ -120,16 +135,20 @@ const action = decideRemoteWindowComposerIme({
     hasHarmonyShowBridge: typeof bridge?.show === 'function',
   });
 if ((action === 'none')) return undefined;
-if ((options?.remoteTriggered)) void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
+if ((options?.remoteTriggered && action !== 'arkweb')) void ImeAnchor?.setEditorActive?.({ active: true, showKeyboard: true })?.catch?.(() => undefined);
 isFocusingComposer = true;
 try {
     editor.focus({ preventScroll: true });
+    const end = editor.value.length;
+    try { editor.setSelectionRange(end, end); } catch { /* ignore selection errors */ }
   } finally {
     isFocusingComposer = false;
   }
 if ((document.activeElement !== editor)) return undefined;
 if ((action === 'arkweb')) {
-  if ((options?.remoteTriggered && bridge?.showRemoteIme)) { bridge.showRemoteIme(); } else { bridge!.show(); }
+  const useRemoteIme = Boolean(options?.remoteTriggered && typeof bridge?.showRemoteIme === 'function');
+  useRemoteIme ? bridge!.showRemoteIme!() : bridge!.show();
+  useRemoteIme && scheduleHarmonyRemoteImeRetry(editor, bridge, () => true, true);
   return;
 }
 void Keyboard.show().catch(() => undefined);
@@ -379,14 +398,18 @@ return () => {
   const summonDirectImeOnly = useCallback(() => {
     setInputDockExpanded(false);
     setPcKeyboardOpen(false);
+    const bridge = keyboardBridge();
+    const hasRemoteImeBridge = typeof bridge?.showRemoteIme === 'function';
+    const isNativeCapacitor = !hasRemoteImeBridge && Capacitor.isNativePlatform();
     const proxy = directImeProxyRef.current;
-        if ((proxy && !inputBlocked)) {
-    resetDirectImeProxyValue(proxy);
-    proxy.focus({ preventScroll: true });
+    if (proxy && !inputBlocked && !isNativeCapacitor) {
+      resetDirectImeProxyValue(proxy);
+      proxy.focus({ preventScroll: true });
     }
     onRequestKeyboard();
-    const bridge = keyboardBridge();
-    if ((bridge?.showRemoteIme)) { bridge.showRemoteIme(); } else { showKeyboard(); }
+    hasRemoteImeBridge && bridge?.showRemoteIme?.();
+    hasRemoteImeBridge && scheduleHarmonyRemoteImeRetry(proxy, bridge, () => !inputBlocked, false);
+    !hasRemoteImeBridge && !isNativeCapacitor && showKeyboard();
   }, [inputBlocked, onRequestKeyboard, setInputDockExpanded]);
 
   useLayoutEffect(() => (remoteTextInputFocusNonce <= 0 || remoteTextInputFocusNonce === lastRemoteTextInputFocusNonceRef.current) ? (undefined) : (() => {

@@ -10,6 +10,8 @@ import {
   buildRemoteWindowVideoProfile,
   REMOTE_WINDOW_VIDEO_BITRATE_BOUNDS,
   readRemoteWindowVideoPreference,
+  remoteWindowResolutionScaleSignalChannel,
+  writeRemoteWindowResolutionScale,
   REMOTE_WINDOW_QUALITY_BITRATE_MULTIPLIER_STORAGE_KEY,
   REMOTE_WINDOW_VIDEO_CAP_STORAGE_KEY,
   REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS,
@@ -296,6 +298,7 @@ describe('remote-window-video-quality', () => {
       interactionActive: false,
       overviewMaxBitrateBps: 250_000,
       overviewMaxFrameRateFps: 2,
+      cursorMode: 'local-only',
     });
     expect(buildRemoteWindowVideoProfile('quality')).toMatchObject({
       maxBitrateBps: 8_000_000,
@@ -355,19 +358,21 @@ describe('remote-window-video-quality', () => {
     expect(raw.byResolution[resolveRemoteWindowVideoResolutionKey(first)]).toBe('quality');
   });
 
-  it('keeps smooth interaction at 60fps default and uses a 720p capture', () => {
+  it('keeps smooth interaction at 60fps default, uses a 720p capture, and requests local-only cursor', () => {
     expect(buildRemoteWindowVideoProfile('smooth', { interactionActive: true })).toMatchObject({
       maxBitrateBps: 3_000_000,
       maxFrameRateFps: 60,
       maxCaptureWidth: 720,
       maxFrameAgeMs: 80,
       overviewMaxFrameRateFps: 1,
+      cursorMode: 'local-only',
     });
     expect(buildRemoteWindowVideoProfile('quality', { interactionActive: true })).toMatchObject({
       maxBitrateBps: 10_000_000,
       maxFrameRateFps: 60,
       maxCaptureWidth: 1920,
       maxFrameAgeMs: 120,
+      cursorMode: 'local-only',
     });
   });
 
@@ -807,5 +812,17 @@ describe('remote-window-video-quality', () => {
     expect(smoothL6).toMatchObject({ maxCaptureWidth: 2688, maxCaptureHeight: 1512, maxFrameRateFps: 10 });
     expect(smoothL7).toMatchObject({ maxCaptureWidth: 2304, maxCaptureHeight: 1296, maxFrameRateFps: 10 });
     expect(smoothL8).toMatchObject({ maxCaptureWidth: 1920, maxCaptureHeight: 1080, maxFrameRateFps: 10 });
+  });
+
+  it('publishes resolution scale updates on remoteWindowResolutionScaleSignalChannel', () => {
+    const received: string[] = [];
+    const unsubscribe = remoteWindowResolutionScaleSignalChannel.subscribe((next) => received.push(next));
+    try {
+      writeRemoteWindowResolutionScale('720p');
+      writeRemoteWindowResolutionScale('native');
+      expect(received).toEqual(['720p', 'native']);
+    } finally {
+      unsubscribe();
+    }
   });
 });

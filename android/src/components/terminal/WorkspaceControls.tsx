@@ -247,12 +247,14 @@ export function decideWorkspaceFocusErrorAction(error: unknown): 'recover-stream
 export function useWorkspaceFocus(facts: FocusFacts & {
   split: boolean; decoded: boolean; update?: UseRemoteWindowStreamStarterOptions['updateFocus'];
   atlasTarget?: RemoteWindowStreamTargetManifest; setFocus: Dispatch<SetStateAction<RemoteWindowDualStreamState>>;
+  atlasPrimaryTargetIds?: string[];
+  atlasPolicyOverride?: import('@zterm/shared').AtlasPolicyOverride;
   transportReady?: boolean;
   appForegroundActive?: boolean;
   onRecoverStream?: (streamId: string, target: RemoteWindowStreamTargetManifest) => boolean;
 }) {
   const owner = useWorkspaceNavigation()?.selectedWindow;
-  const { state, session, decoded, update, onRecoverStream } = facts;
+  const { state, session, decoded, update, onRecoverStream, atlasPrimaryTargetIds, atlasPolicyOverride } = facts;
   const grant = decideWorkspaceFocus(facts);
   const split = owner && facts.workspace && facts.split && !facts.candidate;
   const target = split && state.phase === 'targetLocked' && state.streamStarted && !state.streamHandoff
@@ -261,10 +263,11 @@ export function useWorkspaceFocus(facts: FocusFacts & {
   const video = target?.videoTarget;
   const requiresFocus = !!target && video?.kind === 'app-window' && video.pid > 0;
   const selected = (grant.input || grant.request) && requiresFocus && decoded && session && stream ? stream : null;
-  const identity = useMemo(() => ({ selected }), [selected, session, facts.workspaceSlotId, target?.streamTargetId, video?.pid, video?.windowId]);
+  const atlasPrimaryKey = facts.atlas && atlasPrimaryTargetIds?.length ? atlasPrimaryTargetIds.join('|') : '';
+  const identity = useMemo(() => ({ selected }), [selected, session, facts.workspaceSlotId, target?.streamTargetId, video?.pid, video?.windowId, atlasPrimaryKey]);
   const [receipt, setReceipt] = useState<{ identity: typeof identity; error?: string }>();
-  const latest = useRef({ target, update, onRecoverStream, workspaceSlotId: facts.workspaceSlotId });
-  useLayoutEffect(() => { latest.current = { target, update, onRecoverStream, workspaceSlotId: facts.workspaceSlotId }; });
+  const latest = useRef({ target, update, onRecoverStream, workspaceSlotId: facts.workspaceSlotId, atlas: Boolean(facts.atlas), atlasPrimaryTargetIds, atlasPolicyOverride });
+  useLayoutEffect(() => { latest.current = { target, update, onRecoverStream, workspaceSlotId: facts.workspaceSlotId, atlas: Boolean(facts.atlas), atlasPrimaryTargetIds, atlasPolicyOverride }; });
   const setFocus = facts.setFocus;
   useLayoutEffect(() => (!owner || !identity.selected || !session) ? undefined : (() => {
 const streamId = identity.selected;
@@ -272,9 +275,17 @@ let revision = 0;
 const registration = { session, restore: () => {
       const request = ++revision;
       setReceipt(undefined);
-      const { target, update } = latest.current;
+      const { target, update, atlas, atlasPrimaryTargetIds: primaryIds, atlasPolicyOverride: policyOverride } = latest.current;
+      const atlasFocusOpts = atlas && (primaryIds?.length || policyOverride)
+        ? {
+            ...(primaryIds?.length ? { primaryTargetIds: primaryIds } : {}),
+            ...(policyOverride ? { atlasPolicyOverride: policyOverride } : {}),
+          }
+        : undefined;
       void (async () => (!target || !/^[1-9]\d*$/.test(target.videoTarget.windowId)) ? (() => { throw new Error('无法确认窗口编号'); })() : (async () => {
-const result = update?.(session, streamId, target, request, true);
+const result = atlasFocusOpts
+  ? update?.(session, streamId, target, request, true, atlasFocusOpts)
+  : update?.(session, streamId, target, request, true);
 if ((!result)) throw new Error('当前连接不支持窗口焦点确认');
 return (async () => {
 await result;

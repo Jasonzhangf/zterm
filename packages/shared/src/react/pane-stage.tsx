@@ -52,6 +52,8 @@ interface PaneStageProps<TTabId extends string> {
   /** Authoritative layout. Every leaf must have a matching slot. */
   splitTree?: SplitTreeNode<SplitTreeTab>;
   quadLayout?: 'left' | 'right' | 'bottom' | 'top';
+  quadMainPaneIds?: readonly string[];
+  onSelectPreviewRailPane?: (paneId: string) => void;
   /** Live resize intents; cancellation emits the original desired ratio. */
   onSplitResize?: (splitNodeId: string, ratio: number) => void;
   /** Controlled presentation only. A missing target displays the current tree. */
@@ -113,12 +115,14 @@ function PaneFrame<TTabId extends string>({
   onActivate,
   style,
   hidden,
+  quadMultiMain = false,
 }: {
   slot: PaneSlotDefinition<TTabId>;
   profile: PaneProfile;
   onActivate?: (paneId: string) => void;
   style?: CSSProperties;
   hidden?: boolean;
+  quadMultiMain?: boolean;
 }) {
   const stageTokens: PaneStageTokens = profile.stage;
   const isDesktopSplit = profile.mode === 'desktop-split';
@@ -130,10 +134,15 @@ function PaneFrame<TTabId extends string>({
     outline: isDesktopSplit && slot.isActive ? '1px solid var(--design-outline-strong, rgba(125, 162, 224, 0.55))' : 'none',
     outlineOffset: isDesktopSplit && slot.isActive ? -1 : undefined,
     backgroundColor: isDesktopSplit
-      ? 'var(--shell-panelBg, var(--zterm-panel-bg, #05070b))'
+      ? 'var(--shell-panelBg, var(--zterm-panel-bg, #0d0f11))'
       : slot.isActive
-        ? 'var(--shell-panelBg, var(--zterm-panel-bg, #05070b))'
-        : 'var(--shell-panelSurface, var(--zterm-panel-surface, #252a31))',
+        ? 'var(--shell-panelBg, var(--zterm-panel-bg, #0d0f11))'
+        : 'var(--shell-panelSurface, var(--zterm-panel-surface, #14171a))',
+    border: quadMultiMain
+      ? `1px solid ${slot.isActive ? 'var(--design-focus, #9ec0df)' : 'var(--design-outline-strong, #3b434c)'}`
+      : isDesktopSplit && slot.isActive
+        ? '1px solid var(--design-outline-strong, rgba(125, 162, 224, 0.55))'
+        : undefined,
     cursor: profile.gesture.dragResizeEnabled && !slot.isActive ? 'pointer' : undefined,
     ...style,
     ...(hidden ? { display: 'none' } : {}),
@@ -287,6 +296,8 @@ export function PaneStage<TTabId extends string = string>({
   onActivatePane,
   splitTree,
   quadLayout,
+  quadMainPaneIds,
+  onSelectPreviewRailPane,
   onSplitResize,
   zoomedPaneId,
   onPreviewRailAdd,
@@ -295,21 +306,35 @@ export function PaneStage<TTabId extends string = string>({
   onVisiblePreviewPanesChange,
 }: PaneStageProps<TTabId>) {
 const profile = resolvePaneProfile({ platform, splitVisible, topInsetPx, landscape });
+const quadMainPaneIdSet = new Set(quadMainPaneIds ?? []);
+const quadMultiMain = Boolean(quadLayout && quadMainPaneIdSet.size > 1);
 if ((splitTree || quadLayout)) return <PaneTreeStage
         tree={splitTree}
         quadLayout={quadLayout}
+        quadMainPaneIds={quadMainPaneIds}
         profile={profile}
         slots={slots}
         onSplitResize={onSplitResize}
         onActivatePane={onActivatePane}
+        onSelectPreviewRailPane={onSelectPreviewRailPane}
         zoomedPaneId={zoomedPaneId}
         onPreviewRailAdd={onPreviewRailAdd}
         onPreviewRailReorder={onPreviewRailReorder}
         onQuadLayoutEdgeDrop={onQuadLayoutEdgeDrop}
         onVisiblePreviewPanesChange={onVisiblePreviewPanesChange}
-        renderFrame={(slot, style, hidden) => (
-          <PaneFrame slot={slot} profile={profile} style={style} hidden={hidden} onActivate={quadLayout && !slot.isActive ? undefined : onActivatePane} />
-        )}
+        renderFrame={(slot, style, hidden) => {
+          const isOnMainStage = slot.isActive || quadMainPaneIdSet.has(slot.id);
+          return (
+            <PaneFrame
+              slot={slot}
+              profile={profile}
+              style={style}
+              hidden={hidden}
+              quadMultiMain={quadMultiMain && isOnMainStage}
+              onActivate={quadLayout && !isOnMainStage ? undefined : onActivatePane}
+            />
+          );
+        }}
       />;
 if ((!splitVisible)) {
 const first = slots[0];

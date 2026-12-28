@@ -35,4 +35,23 @@ describe('quad layout', () => {
     expect(empty.panes[0]?.tabs).toEqual([]);
     expect(empty.quadLayout).toBeUndefined();
   });
+
+  it('preserves quadMainPaneIds, quadMainColumns, and atlasPolicyOverride across setQuadLayout', () => {
+    const base = {
+      quadLayout: 'left' as const,
+      quadMainColumns: 2 as const,
+      atlasPolicyOverride: 'uniform-native' as const,
+      quadMainPaneIds: ['a', 'c'],
+      panes: [pane('a'), pane('b'), pane('c')],
+      activePaneId: 'c',
+    };
+    const switched = setQuadLayout(base, 'right');
+    expect(switched.quadMainColumns).toBe(2);
+    expect(switched.atlasPolicyOverride).toBe('uniform-native');
+    expect(switched.quadMainPaneIds).toEqual(['a', 'c']);
+
+    // Filters out deleted pane IDs while preserving surviving left-pane order.
+    const pruned = setQuadLayout({ ...base, panes: [pane('a'), pane('b')], activePaneId: 'a' }, 'right');
+    expect(pruned.quadMainPaneIds).toEqual(['a']);
+  });
 });
