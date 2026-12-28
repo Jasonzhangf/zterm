@@ -625,6 +625,55 @@ pub(crate) struct EncoderRecoveryTracker {
     pub(crate) last_attempt_ms: u64,
 }
 
+pub(crate) const DEFERRED_PASTE_MAX_ITEMS: usize = 8;
+pub(crate) const DEFERRED_PASTE_TTL: std::time::Duration = std::time::Duration::from_secs(300);
+pub(crate) const DEFERRED_PASTE_POLL_INTERVAL: std::time::Duration =
+    std::time::Duration::from_millis(1500);
+pub(crate) const DEFERRED_PASTE_MAX_UNLOCKED_ATTEMPTS: u32 = 10;
+
+#[derive(Clone, Debug)]
+pub(crate) struct DeferredPasteJob {
+    pub request_id: Option<String>,
+    pub pid: i32,
+    pub window_id: u32,
+    pub use_ctrl_paste: bool,
+    pub image_path: Option<String>,
+    pub image_b64: Option<String>,
+    pub text: Option<String>,
+    pub enqueued_at: std::time::Instant,
+    pub unlocked_attempts: u32,
+    pub reason: crate::ontology::PasteFocusMismatchDisposition,
+}
+
+pub(crate) fn enqueue_deferred_paste_job(
+    queue: &mut std::collections::VecDeque<DeferredPasteJob>,
+    job: DeferredPasteJob,
+) -> usize {
+    let _ = job.request_id.as_deref().map(|rid| {
+        queue.retain(|existing| existing.request_id.as_deref() != Some(rid));
+    });
+    let overflow = queue
+        .len()
+        .saturating_add(1)
+        .saturating_sub(DEFERRED_PASTE_MAX_ITEMS)
+        .min(queue.len());
+    queue.drain(..overflow);
+    queue.push_back(job);
+    queue.len()
+}
+
+pub(crate) fn prune_expired_deferred_paste_jobs(
+    queue: &mut std::collections::VecDeque<DeferredPasteJob>,
+    now: std::time::Instant,
+) -> usize {
+    let before = queue.len();
+    queue.retain(|job| {
+        now.saturating_duration_since(job.enqueued_at) <= DEFERRED_PASTE_TTL
+            && job.unlocked_attempts < DEFERRED_PASTE_MAX_UNLOCKED_ATTEMPTS
+    });
+    before.saturating_sub(queue.len())
+}
+
 pub(crate) struct AppState {
     pub next_conn_id: AtomicU64,
     pub next_epoch: AtomicU64,
@@ -656,6 +705,8 @@ pub(crate) struct AppState {
     pub host_audio_hub: Arc<crate::host_audio_hub::HostAudioHub>,
     pub privacy_audio: crate::host_privacy_audio::HostPrivacyAudioManager,
     pub computer_use: Arc<crate::computer_use::ComputerUseManager>,
+    pub deferred_paste_queue: std::sync::Mutex<std::collections::VecDeque<DeferredPasteJob>>,
+    pub deferred_paste_worker_active: AtomicBool,
 }
 
 /// Shared encoder demand = table-declared per-lane fold over every subscriber demand

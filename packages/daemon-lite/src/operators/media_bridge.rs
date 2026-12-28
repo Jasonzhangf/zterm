@@ -575,6 +575,19 @@ impl MediaBridge {
                         let ok = payload.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
                         let _ = write.send(Message::Close(None)).await;
                         if ok {
+                            if payload.get("queued").and_then(|v| v.as_bool()) == Some(true) {
+                                let reason = payload
+                                    .get("reason")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("unknown");
+                                let message = payload
+                                    .get("message")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("");
+                                eprintln!(
+                                    "[media-bridge] remote-clipboard-paste queued for retry: reason={reason} message={message}"
+                                );
+                            }
                             return Ok(());
                         }
                         let detail = payload
