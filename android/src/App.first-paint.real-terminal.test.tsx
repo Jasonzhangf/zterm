@@ -427,6 +427,13 @@ describe('App first paint regression with real TerminalPage/TerminalView', () =>
     expect(screen.queryByTestId('workspace-layout-editor')).toBeNull();
     expect(screen.getByText(/找不到上次连接的主机/)).toBeTruthy();
     back();
+    expect(screen.getByText('确认返回主界面？')).toBeTruthy();
+    expect(screen.queryByTestId('workspace-home')).toBeNull();
+    back();
+    expect(screen.queryByText('确认返回主界面？')).toBeNull();
+    expect(screen.getByText(/找不到上次连接的主机/)).toBeTruthy();
+    back();
+    fireEvent.click(screen.getByRole('button', { name: '返回主界面' }));
     expect(screen.getByTestId('workspace-home')).toBeTruthy();
   });
 
@@ -439,6 +446,9 @@ describe('App first paint regression with real TerminalPage/TerminalView', () =>
     const saved = localStorage.getItem('zterm:workspace-book');
     await waitFor(() => expect(history.state?.ztermWorkspaceEditor).toBe(true));
     act(() => history.back());
+    expect(await screen.findByText('确认返回主界面？')).toBeTruthy();
+    expect(screen.queryByTestId('workspace-home')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '返回主界面' }));
     expect(await screen.findByTestId('workspace-home')).toBeTruthy();
     expect(localStorage.getItem('zterm:workspace-book')).toBe(saved);
     fireEvent.click(screen.getByRole('button', { name: '恢复上次布局' }));

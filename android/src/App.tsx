@@ -4,7 +4,8 @@ import {
   generateWorkspaceId,
   isSessionOpenRuntimeEntry,
   resolveAndroidStageAspectRatio,
-  sessionSemanticOwnersMatch } from '@zterm/shared';
+  sessionSemanticOwnersMatch,
+  writeSavedVirtualDisplayDimensions } from '@zterm/shared';
 import {
   APP_DEEP_LINK_SESSION_ROUTE_CHIPS,
   APP_DEEP_LINK_SESSION_ROUTE_TABLE } from './live-tui-runtime-chips';
@@ -85,6 +86,8 @@ import {
   subscribeHarmonyContinuation } from './lib/harmony-continuation';
 import { subscribeNativeForegroundResume } from './lib/native-lifecycle-channel';
 import { formatCompactWorkspaceTabLabel } from './pages/workspace-tab-label';
+import { VIRTUAL_DISPLAY_TARGET_BUNDLE_ID, VIRTUAL_DISPLAY_TARGET_TITLE } from './pages/workspace-stream-target';
+import { capturePanelScreenshotToGlobalClipboard } from './lib/panel-screenshot-clipboard';
 import {
   captureActiveWorkspaceTabThumbnail,
   readWorkspaceTabThumbnails,
@@ -196,8 +199,20 @@ interface AppContentProps {
 }
 
 
-function WorkspaceBackController({ picking, onEditorBack, onExit }: {
-  picking: boolean; onEditorBack: () => void; onExit: () => void;
+export function WorkspaceBackController({
+  picking,
+  editorOpen,
+  hasOverlayToDismiss,
+  onDismissOverlay,
+  onEditorBack,
+  onExit,
+}: {
+  picking: boolean;
+  editorOpen: boolean;
+  hasOverlayToDismiss: boolean;
+  onDismissOverlay: () => void;
+  onEditorBack: () => void;
+  onExit: () => void;
 }) {
   const navigation = useWorkspaceNavigation();
   // Keep one Android/WebView Back owner as the editor opens and closes.
@@ -205,9 +220,10 @@ function WorkspaceBackController({ picking, onEditorBack, onExit }: {
     Boolean(onExit),
     picking,
     () => {
+      if (hasOverlayToDismiss) return onDismissOverlay();
       const corner = navigation?.corner[0];
       __policySw1: {
-const __policyDisc1 = (decideWorkspaceBack(Boolean(navigation?.blocked), Boolean(corner)));
+const __policyDisc1 = (decideWorkspaceBack(editorOpen, Boolean(corner)));
 let __policyActive1 = false;
 __policyActive1 = __policyActive1 || __policyDisc1 === ('editor');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return onEditorBack();
@@ -217,7 +233,7 @@ __policyActive1 = __policyActive1 || __policyDisc1 === ('exit');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return onExit();
 }
     },
-    Boolean(navigation?.blocked || navigation?.corner[0]),
+    Boolean(hasOverlayToDismiss || editorOpen || navigation?.corner[0]),
   );
   return null;
 }
@@ -1149,6 +1165,17 @@ if ((!origin || origin.workspaceId !== activePage.id || editor?.pane !== origin.
     setExitedWorkspace(true);
     handleOpenConnectionsPage();
   }, [activePage.id, handleOpenConnectionsPage]);
+  const requestExitWorkspace = useCallback(() => {
+    setAppDialog({
+      tone: 'warning',
+      title: '确认返回主界面？',
+      message: '返回主界面会暂停当前工作区连接，再次进入需重新恢复。',
+      confirmLabel: '返回主界面',
+      cancelLabel: '继续留在工作区',
+      showCancel: true,
+      onConfirm: exitWorkspace,
+    });
+  }, [exitWorkspace]);
   const handleCloseWorkspace = useCallback((id: string) => {
     removeWorkspaceTabThumbnail(id);
     const closingLast = book.pages.length <= 1 && book.pages[0]?.id === id;
@@ -1528,6 +1555,96 @@ workspacePickerOriginRef.current = null;
     setFloatingResolutionScale(scale);
     writeRemoteWindowResolutionScale(scale);
   }, []);
+  const activeFloatingVirtualDisplayDims = useMemo(() => {
+    const content = activeFloatingCandidate?.content;
+    if (!content || content.kind === 'tui') return null;
+    const match = /display:virtual:(\d+)x(\d+)/.exec(content.targetRef);
+    return match ? { width: Number(match[1]), height: Number(match[2]) } : null;
+  }, [activeFloatingCandidate]);
+  const [floatingScreenshotBusy, setFloatingScreenshotBusy] = useState(false);
+  const [floatingToast, setFloatingToast] = useState<{ readonly tone: 'success' | 'error'; readonly message: string } | null>(null);
+  const showFloatingToast = useCallback((tone: 'success' | 'error', message: string) => {
+    setFloatingToast({ tone, message });
+  }, []);
+  const clearFloatingToast = useCallback(() => {
+    setFloatingToast(null);
+  }, []);
+  const handleApplyFloatingVirtualDisplayResolution = useCallback((width: number, height: number) => {
+    if (!activeFloatingCandidate) return;
+    const targetPage = book.pages.find((page) => page.id === activeFloatingCandidate.workspaceId);
+    const targetPane = targetPage?.layout.panes.find((pane) => pane.id === activeFloatingCandidate.paneId);
+    const activeTab = targetPane?.tabs.find((tab) => tab.id === targetPane.activeTabId);
+    const content = activeTab?.content;
+    if (!targetPage || !targetPane || !activeTab || !content || content.kind === 'tui' || !content.connectionRef) return;
+    writeSavedVirtualDisplayDimensions(width, height);
+    const nextTargetRef = `app-window:0:display:virtual:${width}x${height}`;
+    const nextTitle = `${VIRTUAL_DISPLAY_TARGET_TITLE} ${width}×${height}`;
+    const nextContent: WorkspaceContent = {
+      kind: 'stream',
+      connectionRef: content.connectionRef,
+      targetRef: nextTargetRef,
+      appBundleId: VIRTUAL_DISPLAY_TARGET_BUNDLE_ID,
+      ownerName: VIRTUAL_DISPLAY_TARGET_TITLE,
+      title: nextTitle,
+      streamIsolation: 'solo',
+      ...(content.adaptedAppRef ? { adaptedAppRef: content.adaptedAppRef } : {}),
+      ...(content.adaptedAppBundleId ? { adaptedAppBundleId: content.adaptedAppBundleId } : {}),
+      ...(content.adaptedAppOwnerName ? { adaptedAppOwnerName: content.adaptedAppOwnerName } : {}),
+      ...(content.adaptedAppTitle ? { adaptedAppTitle: content.adaptedAppTitle } : {}),
+    };
+    const nextLayout: AndroidWorkspaceState = {
+      ...targetPage.layout,
+      panes: targetPage.layout.panes.map((pane) => (
+        pane.id !== targetPane.id
+          ? pane
+          : {
+              ...pane,
+              tabs: pane.tabs.map((tab) => (tab.id === activeTab.id ? { ...tab, content: nextContent } : tab)),
+            }
+      )),
+    };
+    workspaceBook.setLayout(targetPage.id, nextLayout);
+    setFloatingMeasuredAspect(width / height);
+    const canonicalHostId = resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections);
+    setFloatingEntity((prev) => ({
+      ...prev,
+      targetIdentity: {
+        kind: 'stream',
+        hostId: canonicalHostId,
+        targetId: nextTargetRef,
+        ownerName: VIRTUAL_DISPLAY_TARGET_TITLE,
+        title: nextTitle,
+      },
+    }));
+    showFloatingToast('success', `已切换触控扩展屏：${width}×${height}`);
+  }, [activeFloatingCandidate, book.pages, homeSavedConnections, showFloatingToast, workspaceBook]);
+  const handleScreenshotFloating = useCallback(() => {
+    if (!activeFloatingCandidate || floatingScreenshotBusy) return;
+    setFloatingScreenshotBusy(true);
+    const content = activeFloatingCandidate.content;
+    const isStream = Boolean(content && content.kind !== 'tui');
+    const hubHost = isStream && content && content.kind !== 'tui'
+      ? (resolveWorkspaceHostByConnectionRef(homeSavedConnections, content.connectionRef) ?? homeSavedConnections[0] ?? null)
+      : activeFloatingCandidate.session
+        ? (homeSavedConnections.find((host) => sessionSemanticOwnersMatch(host, activeFloatingCandidate.session!)) ?? homeSavedConnections[0] ?? null)
+        : (homeSavedConnections[0] ?? null);
+    const paneElement = typeof document !== 'undefined'
+      ? (document.querySelector('[data-testid="floating-live-mirror"]') as HTMLElement | null)
+      : null;
+    void capturePanelScreenshotToGlobalClipboard({
+      panelKind: isStream ? 'stream' : 'tui',
+      paneKey: activeFloatingCandidate.key,
+      paneElement,
+      hubHost,
+      sourceDevice: 'Android',
+    }).then((result) => {
+      showFloatingToast(result.ok ? 'success' : 'error', result.toastMessage);
+    }).catch(() => {
+      showFloatingToast('error', '浮窗截屏失败');
+    }).finally(() => {
+      setFloatingScreenshotBusy(false);
+    });
+  }, [activeFloatingCandidate, floatingScreenshotBusy, homeSavedConnections, showFloatingToast]);
   const handleOpenFloatingTargetPicker = useCallback(() => {
     if (!activeFloatingCandidate) return;
     const targetPage = book.pages.find((page) => page.id === activeFloatingCandidate.workspaceId) ?? activePage;
@@ -1634,6 +1751,27 @@ workspacePickerOriginRef.current = null;
     selectWorkspace,
     sendRemoteWindowInput,
   ]);
+
+  const workspaceBackHasOverlayToDismiss = Boolean(
+    appDialog || fileHubOpen || clipboardHubOpen || floatingEntity.mode === 'expanded',
+  );
+  const handleDismissWorkspaceBackOverlay = useCallback(() => {
+    if (appDialog) {
+      setAppDialog(null);
+      return;
+    }
+    if (fileHubOpen) {
+      setFileHubOpen(false);
+      return;
+    }
+    if (clipboardHubOpen) {
+      setClipboardHubOpen(false);
+      return;
+    }
+    if (floatingEntity.mode === 'expanded') {
+      dispatchFloatingEvent('shrink-window');
+    }
+  }, [appDialog, clipboardHubOpen, dispatchFloatingEvent, fileHubOpen, floatingEntity.mode]);
 
   return (
     <div
@@ -1853,7 +1991,11 @@ setAppDialog({
 
         {(pageState.kind === 'terminal' || pageState.kind === 'stream' || (workspacePickerOpen && pageState.kind !== 'settings')) && (
           <WorkspaceControlsProvider blocked={Boolean(editor || floatingControlsActive || shellOverlayBlocked)} onLayout={() => edit('edit')}>
-          <WorkspaceBackController onExit={exitWorkspace}
+          <WorkspaceBackController
+            editorOpen={Boolean(editor || pageState.kind === 'connection-properties')}
+            hasOverlayToDismiss={workspaceBackHasOverlayToDismiss}
+            onDismissOverlay={handleDismissWorkspaceBackOverlay}
+            onExit={requestExitWorkspace}
             picking={workspacePickerOpen && pageState.kind !== 'connection-properties'}
             onEditorBack={pageState.kind === 'connection-properties' ? handleCancelHostForm : dismissWorkspacePicker} />
           <WorkspaceControls />
@@ -2132,6 +2274,12 @@ if ((!origin)) return;
               onOpenTargetPicker={handleOpenFloatingTargetPicker}
               resolutionScale={floatingResolutionScale}
               onSelectResolutionScale={handleSelectFloatingResolutionScale}
+              activeVirtualDisplayDims={activeFloatingVirtualDisplayDims}
+              onApplyVirtualDisplayResolution={activeFloatingCandidate.content && activeFloatingCandidate.content.kind !== 'tui' ? handleApplyFloatingVirtualDisplayResolution : undefined}
+              onScreenshotFloating={handleScreenshotFloating}
+              screenshotBusy={floatingScreenshotBusy}
+              floatingToast={floatingToast}
+              onDismissFloatingToast={clearFloatingToast}
               onRefreshFloating={() => setDetachedFloatingRetryNonce((n) => n + 1)}
               onDispatchEvent={dispatchFloatingEvent}
               streamContent={floatingStreamContent}

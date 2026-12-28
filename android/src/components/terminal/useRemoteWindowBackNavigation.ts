@@ -10,6 +10,7 @@ import { readRemoteWindowHostApp, writeRemoteWindowHostApp, resolveRemoteWindowR
 export interface UseRemoteWindowBackNavigationOptions {
   workspaceCorner?: [RemoteWindowCorner | null, Dispatch<SetStateAction<RemoteWindowCorner | null>>];
   active: boolean;
+  ownedByWorkspaceBack?: boolean;
   lockedToolbarRef: RefObject<HTMLDivElement | null>;
   fullscreen: boolean;
   shrinkFullscreen: () => void;
@@ -53,6 +54,7 @@ return undefined;
 export function useRemoteWindowBackNavigation({
   workspaceCorner,
   active,
+  ownedByWorkspaceBack = false,
   lockedToolbarRef,
   fullscreen,
   shrinkFullscreen,
@@ -135,7 +137,7 @@ export function useRemoteWindowBackNavigation({
   ]);
 
   useEffect(() => {
-if ((!active)) return undefined;
+if ((!active || ownedByWorkspaceBack)) return undefined;
 const onKeyDown = (event: KeyboardEvent) => {
             if ((event.key === 'Escape' && !event.defaultPrevented && handleBack())) {
         event.preventDefault();
@@ -144,10 +146,10 @@ const onKeyDown = (event: KeyboardEvent) => {
     };
 window.addEventListener('keydown', onKeyDown);
 return () => window.removeEventListener('keydown', onKeyDown);
-}, [active, handleBack]);
+}, [active, handleBack, ownedByWorkspaceBack]);
 
   useEffect(() => {
-if ((!active)) return undefined;
+if ((!active || ownedByWorkspaceBack)) return undefined;
 let disposed = false;
 let listenerHandle: { remove: () => Promise<void> | void } | null = null;
 void Promise.resolve(CapacitorApp.addListener('backButton', handleBack))
@@ -166,7 +168,7 @@ return () => {
       disposed = true;
             if ((listenerHandle)) void listenerHandle.remove();
     };
-}, [active, handleBack]);
+}, [active, handleBack, ownedByWorkspaceBack]);
 
   useEffect(() => {
 if ((!active || (!streamStatusOpen && !appSwitchOpen && openCorner === null))) return undefined;

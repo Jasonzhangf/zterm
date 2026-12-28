@@ -806,7 +806,7 @@ return undefined;
   });
   resetRemoteCloseStateRef.current = resetRemoteCloseState;
   const cornerNavigation = useRemoteWindowBackNavigation({
-    active: workspaceInteractionEnabled && (state.phase === 'targetLocked' || state.phase === 'pickerOpen' || state.phase === 'targetEnumerating'),
+    active: workspaceInteractionEnabled && (state.phase === 'targetLocked' || state.phase === 'pickerOpen' || state.phase === 'targetEnumerating'), ownedByWorkspaceBack: workspacePane,
     workspaceCorner: workspacePane && authority.controls ? navigation?.corner : undefined,
     lockedToolbarRef,
     fullscreen: isRemoteWindowLockedInFullscreen(state),

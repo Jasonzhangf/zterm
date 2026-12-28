@@ -369,6 +369,12 @@ export interface WorkspaceFloatingWindowOverlayProps {
   readonly onOpenTargetPicker?: () => void;
   readonly resolutionScale?: RemoteWindowResolutionScale;
   readonly onSelectResolutionScale?: (scale: RemoteWindowResolutionScale) => void;
+  readonly activeVirtualDisplayDims?: { readonly width: number; readonly height: number } | null;
+  readonly onApplyVirtualDisplayResolution?: (width: number, height: number) => void;
+  readonly onScreenshotFloating?: () => void;
+  readonly screenshotBusy?: boolean;
+  readonly floatingToast?: { readonly tone: 'success' | 'error'; readonly message: string } | null;
+  readonly onDismissFloatingToast?: () => void;
   readonly onRefreshFloating?: () => void;
   readonly onDispatchEvent: (event: Exclude<BusinessFloatingEvent, 'detach' | 'detach-orb' | 'switch-source'>) => void;
   readonly streamContent?: ReactNode;
@@ -443,6 +449,12 @@ export function WorkspaceFloatingWindowOverlay({
   onOpenTargetPicker,
   resolutionScale,
   onSelectResolutionScale,
+  activeVirtualDisplayDims,
+  onApplyVirtualDisplayResolution,
+  onScreenshotFloating,
+  screenshotBusy,
+  floatingToast,
+  onDismissFloatingToast,
   onRefreshFloating,
   onDispatchEvent,
   streamContent,
@@ -581,7 +593,7 @@ export function WorkspaceFloatingWindowOverlay({
           inset: 0,
           width: '100vw',
           height: '100dvh',
-          zIndex: 85,
+          zIndex: 160,
           borderRadius: 0,
           overflow: 'hidden' as const,
           background: '#020617',
@@ -596,7 +608,7 @@ export function WorkspaceFloatingWindowOverlay({
           top: clampedBoxPos.y,
           width: clampedWidth,
           height: totalHeight,
-          zIndex: 85,
+          zIndex: 160,
           borderRadius: 8,
           overflow: 'hidden' as const,
           background: '#0f172a',
@@ -621,7 +633,7 @@ export function WorkspaceFloatingWindowOverlay({
             position: 'fixed',
             left: clampedOrbPos.x,
             top: clampedOrbPos.y,
-            zIndex: 90,
+            zIndex: 165,
             border: 'none',
             background: 'transparent',
             display: 'flex',
@@ -705,6 +717,8 @@ export function WorkspaceFloatingWindowOverlay({
             background: 'rgba(15, 23, 42, 0.96)',
             borderBottom: '1px solid rgba(148, 163, 184, 0.25)',
             color: '#f1f5f9',
+            overflowX: 'auto',
+            scrollbarWidth: 'none',
             touchAction: isExpanded ? 'auto' : 'none',
           }}
         >
@@ -715,6 +729,12 @@ export function WorkspaceFloatingWindowOverlay({
             onOpenTargetPicker={onOpenTargetPicker}
             resolutionScale={resolutionScale}
             onSelectResolutionScale={onSelectResolutionScale}
+            activeVirtualDisplayDims={activeVirtualDisplayDims}
+            onApplyVirtualDisplayResolution={onApplyVirtualDisplayResolution}
+            onScreenshotFloating={onScreenshotFloating}
+            screenshotBusy={screenshotBusy}
+            floatingToast={floatingToast}
+            onDismissFloatingToast={onDismissFloatingToast}
             onRefreshFloating={onRefreshFloating}
           />
           {isExpanded ? (
@@ -833,8 +853,10 @@ export function WorkspaceFloatingWindowOverlay({
                 position: 'absolute',
                 right: 0,
                 bottom: 0,
-                width: 34,
-                height: 34,
+                width: 24,
+                height: 24,
+                borderTopLeftRadius: 6,
+                zIndex: 10,
                 cursor: 'nwse-resize',
                 touchAction: 'none',
                 background: 'color-mix(in srgb, var(--zterm-panel-accent) 55%, transparent)',

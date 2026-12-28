@@ -517,12 +517,24 @@ export function FloatingLiveStreamMirror({
       onPointerDown={(e) => e.stopPropagation()}
       style={{
         position: 'relative',
+        display: 'flex',
+        flexDirection: 'column',
         width: '100%',
         height: '100%',
         background: '#020617',
         overflow: 'hidden',
       }}
     >
+      <div
+        data-testid="floating-live-mirror-stage"
+        style={{
+          position: 'relative',
+          flex: 1,
+          minHeight: 0,
+          width: '100%',
+          overflow: 'hidden',
+        }}
+      >
       <canvas
         ref={canvasRef}
         data-testid="floating-live-mirror-canvas"
@@ -593,24 +605,20 @@ export function FloatingLiveStreamMirror({
           输入
         </button>
       ) : null}
+      </div>
       {renderDecision.interactive && inputOpen ? (
         <div
           data-testid="floating-mirror-input-bar"
           onPointerDown={(e) => e.stopPropagation()}
           onKeyDown={(e) => e.stopPropagation()}
           style={{
-            position: 'absolute',
-            left: 6,
-            right: 40,
-            bottom: 6,
+            flexShrink: 0,
             display: 'flex',
             alignItems: 'center',
             gap: 4,
-            padding: 4,
-            borderRadius: 8,
-            border: '1px solid rgba(148, 163, 184, 0.4)',
-            background: 'rgba(15, 23, 42, 0.94)',
-            zIndex: 6,
+            padding: mode === 'expanded' ? '4px 6px' : '4px 30px 4px 6px',
+            borderTop: '1px solid rgba(148, 163, 184, 0.25)',
+            background: 'rgba(15, 23, 42, 0.96)',
             overflowX: 'auto',
           }}
         >
