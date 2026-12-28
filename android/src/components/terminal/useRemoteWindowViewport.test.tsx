@@ -605,4 +605,102 @@ describe('useRemoteWindowViewport geometry owner', () => {
     rerender(0);
     await waitFor(() => expect(result.current.fullscreenViewport.panY).toBe(0));
   });
+
+  it('preserves pre-IME baseSurfaceSize after >2s dwell when RESIZE_CONTENT shrinks before keyboardOcclusionPx arrives', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('innerWidth', 400);
+      vi.stubGlobal('innerHeight', 615);
+      let currentRect = new DOMRect(0, 0, 400, 615);
+      const surface = document.createElement('div');
+      surface.getBoundingClientRect = () => currentRect;
+      const lastTappedNormalizedYRef = { current: 0.715 as number | null };
+      const baseOptions = {
+        state: lockedState(true),
+        receiverFrameSize: { width: 1160, height: 1326 },
+        workspaceSplit: false,
+        workspaceQuad: false,
+        workspacePaneZoomed: false,
+        focusedWindowSlotRef: { current: null },
+        videoSurfaceRef: { current: surface },
+        floatingOverlayRef: { current: null },
+        bottomChromeInsetPx: 48,
+        bottomInsetPx: 48,
+        lastTappedNormalizedYRef,
+        onResetGestures: vi.fn(),
+      };
+      const { result, rerender } = renderHook(
+        (keyboardOcclusionPx: number) => useRemoteWindowViewport({ ...baseOptions, keyboardOcclusionPx }),
+        { initialProps: 0 },
+      );
+      expect(result.current.baseSurfaceSize).toEqual({ width: 400, height: 615 });
+
+      // Simulate user reading the stream for 3s (> 800ms history prune window).
+      act(() => { vi.advanceTimersByTime(3000); });
+
+      // ArkWeb RESIZE_CONTENT shrinks surface 1 frame before keyboardOcclusionPx arrives.
+      currentRect = new DOMRect(0, 0, 400, 335);
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+        vi.advanceTimersByTime(50);
+      });
+      expect(result.current.surfaceSize?.height).toBe(335);
+
+      rerender(280);
+      expect(result.current.baseSurfaceSize).toEqual({ width: 400, height: 615 });
+      expect(result.current.fullscreenViewport.panY).toBeLessThan(0);
+
+      // Closing keyboard restores height and resets panY.
+      currentRect = new DOMRect(0, 0, 400, 615);
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+        vi.advanceTimersByTime(50);
+      });
+      rerender(0);
+      expect(result.current.fullscreenViewport.panY).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps widthFit split keyboard lift intact across subsequent resize/pip-settle clamps without tripping manualPanActive', async () => {
+    vi.stubGlobal('innerWidth', 400);
+    vi.stubGlobal('innerHeight', 800);
+    let currentRect = new DOMRect(0, 0, 400, 300);
+    const surface = document.createElement('div');
+    surface.getBoundingClientRect = () => currentRect;
+    const source = { width: 400, height: 350 };
+    const options = {
+      state: lockedState(true),
+      receiverFrameSize: source,
+      workspaceSplit: true,
+      workspaceQuad: false,
+      workspacePaneZoomed: false,
+      focusedWindowSlotRef: { current: null },
+      videoSurfaceRef: { current: surface },
+      floatingOverlayRef: { current: null },
+      bottomChromeInsetPx: 0,
+      bottomInsetPx: 0,
+      onResetGestures: vi.fn(),
+    };
+    const { result, rerender } = renderHook(
+      (height: number) => useRemoteWindowViewport({ ...options, extraBottomDockHeightPx: height }),
+      { initialProps: 0 },
+    );
+    await waitFor(() => expect(result.current.baseSurfaceSize?.height).toBe(350));
+
+    rerender(180);
+    await waitFor(() => expect(result.current.fullscreenViewport.panY).toBe(-230));
+
+    // Trigger resize (simulating pip-settle-120) while widthFit keyboard lift is active.
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    await waitFor(() => expect(result.current.fullscreenViewport.panY).toBe(-230));
+
+    // Subsequent keyboard height increase must still auto-lift (manualPanActive not tripped).
+    rerender(210);
+    await waitFor(() => expect(result.current.fullscreenViewport.panY).toBe(-260));
+
+    rerender(0);
+    await waitFor(() => expect(result.current.fullscreenViewport.panY).toBe(0));
+  });
 });
