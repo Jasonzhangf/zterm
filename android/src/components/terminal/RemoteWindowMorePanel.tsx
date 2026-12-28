@@ -249,6 +249,7 @@ export interface RemoteWindowMorePanelProps {
   onGameModeChange?: (enabled: boolean) => void;
   networkRouteControls?: RemoteWindowNetworkRouteControls;
   workspaceMenuActions?: ReactNode;
+  onOpenAppSettings?: (section?: 'all' | 'connection') => void;
 }
 
 export function RemoteWindowMorePanel({
@@ -293,6 +294,7 @@ export function RemoteWindowMorePanel({
   onGameModeChange,
   networkRouteControls,
   workspaceMenuActions,
+  onOpenAppSettings,
 }: RemoteWindowMorePanelProps) {
   const [activeCategory, setActiveCategory] = useState<MorePanelSettingsCategory>(
     () => decideMorePanelDefaultCategory({ hasWorkspaceMenu: Boolean(workspaceMenuActions) }).defaultCategory,
@@ -630,6 +632,58 @@ export function RemoteWindowMorePanel({
           收起
         </AmbientButton>
       </div>
+      {onOpenAppSettings ? (
+        <div
+          data-testid="remote-window-more-system-entries"
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 6,
+            paddingBottom: 8,
+            borderBottom: '1px solid color-mix(in srgb, var(--zterm-panel-border) 65%, transparent)',
+          }}
+        >
+          <AmbientButton
+            type="button"
+            data-testid="remote-window-more-open-settings"
+            onClick={() => {
+              onDismiss();
+              onOpenAppSettings('all');
+            }}
+            style={{
+              ...styles.headerButton,
+              flex: '1 1 0',
+              minHeight: 34,
+              justifyContent: 'center',
+              fontSize: 12,
+              fontWeight: 600,
+              borderRadius: 8,
+            }}
+          >
+            基础配置
+          </AmbientButton>
+          <AmbientButton
+            type="button"
+            data-testid="remote-window-more-open-upgrade"
+            onClick={() => {
+              onDismiss();
+              onOpenAppSettings('connection');
+            }}
+            style={{
+              ...styles.headerButton,
+              flex: '1 1 0',
+              minHeight: 34,
+              justifyContent: 'center',
+              fontSize: 12,
+              fontWeight: 600,
+              borderRadius: 8,
+            }}
+          >
+            系统升级
+          </AmbientButton>
+        </div>
+      ) : null}
       <div
         role="tablist"
         aria-label="设置分类"

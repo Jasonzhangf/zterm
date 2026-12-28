@@ -699,12 +699,20 @@ return undefined;
           position: 'sticky',
           top: 0,
           zIndex: 10,
-          padding: `max(${mobileTheme.safeArea.top}, 36px) ${settingsViewportPadding} 16px`,
-          backgroundColor: settingsTheme.background,
+        padding: `max(${mobileTheme.safeArea.top}, 36px) ${settingsViewportPadding} 16px`,
+        backgroundColor: settingsTheme.background,
+        borderBottom: `1px solid ${settingsTheme.border}`,
+      }}
+    >
+      <div
+        style={{
           display: 'flex',
           alignItems: 'center',
           gap: '12px',
-          borderBottom: `1px solid ${settingsTheme.border}`,
+          width: '100%',
+          maxWidth: '52rem',
+          margin: '0 auto',
+          boxSizing: 'border-box',
         }}
       >
         <AmbientButton
@@ -738,8 +746,9 @@ return undefined;
           {saveState === 'error' ? '重试保存' : '保存'}
         </AmbientButton>
       </div>
+      </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: `12px ${settingsViewportPadding} calc(max(32px, ${mobileTheme.safeArea.bottom}) + max(var(--zterm-native-ime-bottom, 0px), env(keyboard-inset-height, 0px)) + 24px)`, width: '100%', maxWidth: '72rem', margin: '0 auto', boxSizing: 'border-box', minWidth: 0 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: `12px ${settingsViewportPadding} calc(max(32px, ${mobileTheme.safeArea.bottom}) + max(var(--zterm-native-ime-bottom, 0px), env(keyboard-inset-height, 0px)) + 24px)`, width: '100%', maxWidth: '52rem', margin: '0 auto', boxSizing: 'border-box', minWidth: 0 }}>
         <nav aria-label="设置分类" className="zterm-settings-category-nav">
           {visibleCategories.map((category) => {
             const selected = activeCategory === category.id;

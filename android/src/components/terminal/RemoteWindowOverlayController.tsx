@@ -160,6 +160,7 @@ export interface RemoteWindowOverlayProps extends
   virtualMicPending?: boolean;
   onToggleVirtualMic?: () => void;
   onChangeHostOrTarget?: () => void;
+  onOpenAppSettings?: (section?: 'all' | 'connection') => void;
   workspaceMenuActions?: ReactNode;
   networkRouteControls?: RemoteWindowNetworkRouteControls;
   pendingStreamLaunchIntent?: { nonce: number; sessionId: string; target: RemoteWindowStreamTargetManifest } | null; onStreamLaunchIntentConsumed?: (nonce: number) => void; renderStreamQuickBar?: (props: { activeSessionId?: string | null; keyboardVisible: boolean; keyboardInsetPx: number; onToggleKeyboard: () => void; pcKeyboardOpen?: boolean; onTogglePcKeyboard?: () => void; onStageRelayout?: () => void; onImagePaste: (sessionId: string, file: File, options?: { clipboardOnly?: boolean }) => Promise<void> | void; onFileAttach: (sessionId: string, file: File, options?: { pasteTarget?: { kind: 'downloads-reveal' } }) => Promise<void> | void }) => ReactNode;
@@ -176,7 +177,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   bottomInsetPx = 0, bottomChromeInsetPx = 0, embedded = false, embeddedFullscreen = false, onExitEmbeddedFullscreen, onCloseEmbedded,
   onOpenResourceDrawer, onOpenStateChange, onExplicitClose, onPipSurfaceChange, onBodySubscriptionSuppressedChange, onInputContextChange, onStreamSessionContextChange, onRequestKeyboard,
   onVideoDebug, onRemoteWindowMessage, onImagePaste, onFileAttach,
-  virtualMicActive = false, virtualMicPending = false, onToggleVirtualMic, onChangeHostOrTarget, workspaceMenuActions, networkRouteControls,
+  virtualMicActive = false, virtualMicPending = false, onToggleVirtualMic, onChangeHostOrTarget, onOpenAppSettings, workspaceMenuActions, networkRouteControls,
   renderStreamQuickBar, pendingStreamLaunchIntent = null, onStreamLaunchIntentConsumed, onStreamPlaying,
   browserEntryEnabled = true, browserOnly = false,
 }: RemoteWindowOverlayProps) {
@@ -1313,6 +1314,7 @@ return browserOnly ? candidates.filter(isRemoteWindowBrowserTarget) : candidates
       networkStatusText={`压力：${adaptiveCause === 'none' ? '无' : adaptiveCause} · 网络：${networkQuality?.effectiveType || '未知'}${networkQuality?.rttMs ? ` · RTT ${networkQuality.rttMs}ms` : ''}`}
       onDismiss={closeStreamStatus} onRemoteClose={openRemoteCloseConfirm}
       networkRouteControls={networkRouteControls} workspaceMenuActions={workspaceMenuActions}
+      onOpenAppSettings={onOpenAppSettings}
       browserMode={state.phase === 'targetLocked' && isRemoteWindowChromeTarget(state.target)}
       browserUserAgent={browserUserAgent} browserUserAgentStatus={browserUserAgentStatus} browserUserAgentError={browserUserAgentError} onBrowserUserAgentChange={handleBrowserUserAgentChange}
       fullscreenDisplayMode={fullscreenDisplayMode} onFullscreenDisplayModeChange={handleDisplayModeChange} onToggleFullscreenDisplayMode={handleToggleFullscreenDisplayMode}
@@ -1440,7 +1442,7 @@ return undefined;
         bitrateTier={bitrateTier} onBitrateTierChange={toolbarProps?.onSelectQualityDirection}
         networkRouteControls={networkRouteControls} videoRouteMode={videoRouteMode} activeNetworkPriority={runtimeStatus.activeNetworkPriority} onSelectNetworkPriority={runtimeStatus.handleChooseNetworkPriority}
         onVideoRouteModeChange={(nextMode) => { setVideoRouteMode(nextMode); pendingIceTransportPolicyRef.current = nextMode === 'relay' ? 'relay' : 'all';         if ((state.phase === 'targetLocked')) startSelectedTargetRef.current?.(state.target, state.targets, ++streamRequestEpochRef.current); }}
-        onOpenSettings={() => { setNetworkHudOpen(false);         if ((!streamStatusOpen)) toggleStreamStatus(); }} onClose={() => setNetworkHudOpen(false)} /> : null}
+        onOpenSettings={() => { setNetworkHudOpen(false); if (onOpenAppSettings) { onOpenAppSettings('all'); return; } if ((!streamStatusOpen)) toggleStreamStatus(); }} onClose={() => setNetworkHudOpen(false)} /> : null}
       {renderProjection.showFloatingResizeHandles ? (
         <>
           <div data-testid="remote-window-resize-handle" data-no-drag="true" onPointerDown={(e) => handleFloatingResizeStart(e, 'left-bottom')} onPointerMove={handleFloatingResizeMove} onPointerUp={handleFloatingResizeEnd} onPointerCancel={handleFloatingResizeEnd} style={styles.floatingResizeHandleLeft} />

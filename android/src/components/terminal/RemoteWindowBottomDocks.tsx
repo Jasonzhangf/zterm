@@ -25,7 +25,11 @@ import {
   useStoredRemoteWindowStripActions,
   writeStoredRemoteWindowShortcutActions,
 } from '../../hooks/useRemoteWindowShortcutStorage';
-import { createDefaultRemoteWindowShortcutActions } from '../../lib/remote-window-shortcut-actions';
+import {
+  createDefaultRemoteWindowShortcutActions,
+  togglePcShortcutCardInCatalog,
+  type RemoteWindowShortcutAction,
+} from '../../lib/remote-window-shortcut-actions';
 import type { RemoteWindowInputEventPayload, RemoteWindowStreamTargetManifest } from '../../lib/types';
 import type { SharedDragHandlers } from './draggable-bubble-shared';
 import { useStreamCornerDrag } from './useStreamCornerDrag';
@@ -305,6 +309,7 @@ export function RemoteWindowBottomDocks({
 }: RemoteWindowBottomDocksProps) {
   const { allActions: allStoredShortcuts, stripActions: quickPhraseActions } = useStoredRemoteWindowStripActions();
   const [quickStripEditorOpen, setQuickStripEditorOpen] = useState(false);
+  const [quickStripEditorMode, setQuickStripEditorMode] = useState<'list' | 'form'>('form');
   const [localInputExpanded, setLocalInputExpanded] = useState(false);
   const [transferHubOpen, setTransferHubOpen] = useState(false);
   const [stagedHubItems, setStagedHubItems] = useState<StagedTransferHubItem[]>([]);
@@ -1589,7 +1594,10 @@ return keyInput ? dispatchKey() : dispatchPhrase();
       data-testid="remote-window-quick-strip-add"
       aria-label="添加快捷短语或组合键"
       title="添加自定义短语或组合键"
-      onClick={() => setQuickStripEditorOpen(true)}
+      onClick={() => {
+        setQuickStripEditorMode('form');
+        setQuickStripEditorOpen(true);
+      }}
       style={{
         minWidth: 30,
         minHeight: 30,
@@ -2714,12 +2722,38 @@ if ((!plan.shouldDispatch || !activeSessionId || !streamId || !sendInput)) retur
             onFloatingPositionChange={setPcKeyboardFloatingPos}
             viewportWidth={pcViewportSize.width}
             viewportHeight={pcViewportSize.height}
+            storedShortcuts={allStoredShortcuts}
+            onTogglePinToPanel={(card) => {
+              writeStoredRemoteWindowShortcutActions(
+                togglePcShortcutCardInCatalog(allStoredShortcuts, card),
+              );
+            }}
+            onDispatchCustomShortcut={(action: RemoteWindowShortcutAction) => {
+              const dispatchKey = () => (!action.keyInput) ? undefined : safeDispatchPcKey(action.keyInput.key, action.keyInput.code, {
+                ctrl: action.keyInput.ctrlKey,
+                shift: action.keyInput.shiftKey,
+                alt: action.keyInput.altKey,
+                meta: action.keyInput.metaKey,
+              });
+              const dispatchPhrase = () => {
+                const sequence = action.sequence ?? '';
+                if ((!sequence || !activeSessionId || !streamId || !sendInput)) return undefined;
+                const { text, hasTrailingEnter } = parseRemoteWindowQuickPhraseSequence(sequence);
+                if ((text)) dispatchRemoteWindowStandaloneText({ activeSessionId, streamId, targetId: activeTarget.streamTargetId, text, sendInput });
+                if ((hasTrailingEnter)) dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId: activeTarget.streamTargetId, sendInput });
+              };
+              return action.keyInput ? dispatchKey() : dispatchPhrase();
+            }}
+            onOpenShortcutManager={() => {
+              setQuickStripEditorMode('list');
+              setQuickStripEditorOpen(true);
+            }}
           />
         );
       })() : null}
       <RemoteWindowShortcutEditorOverlay
         open={quickStripEditorOpen}
-        initialMode="form"
+        initialMode={quickStripEditorMode}
         actions={allStoredShortcuts}
         onChange={writeStoredRemoteWindowShortcutActions}
         onReset={() => writeStoredRemoteWindowShortcutActions(createDefaultRemoteWindowShortcutActions())}

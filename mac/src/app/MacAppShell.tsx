@@ -2883,7 +2883,7 @@ try {
               setSettingsMenuOpen((v) => !v);
             }}
           >
-            <MinimalIcon name="settings" />
+            <MinimalIcon name="settings" /><span className="mac-action-label">设置</span>
           </button>
         </div>
       </header>
