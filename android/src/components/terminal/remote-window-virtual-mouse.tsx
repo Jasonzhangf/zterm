@@ -1,5 +1,35 @@
+import type { CSSProperties } from 'react';
 import type { RemoteWindowInputEventPayload } from '../../lib/types';
 import type { RemoteWindowTouchSurfaceGeometry } from '../../lib/remote-window-touch-action-runtime';
+
+export function resolveVirtualCursorStageStyle(
+  containerSize: { width: number; height: number } | null | undefined,
+  mediaSize: { width: number; height: number } | null | undefined,
+): CSSProperties {
+  const cw = containerSize?.width ?? 0;
+  const ch = containerSize?.height ?? 0;
+  const mw = mediaSize?.width ?? 0;
+  const mh = mediaSize?.height ?? 0;
+  if (!(cw > 0 && ch > 0 && mw > 0 && mh > 0)) {
+    return { position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 25 };
+  }
+  const scale = Math.min(cw / mw, ch / mh);
+  const drawW = mw * scale;
+  const drawH = mh * scale;
+  const leftPct = ((cw - drawW) / 2 / cw) * 100;
+  const topPct = ((ch - drawH) / 2 / ch) * 100;
+  const widthPct = (drawW / cw) * 100;
+  const heightPct = (drawH / ch) * 100;
+  return {
+    position: 'absolute',
+    left: `${leftPct}%`,
+    top: `${topPct}%`,
+    width: `${widthPct}%`,
+    height: `${heightPct}%`,
+    pointerEvents: 'none',
+    zIndex: 25,
+  };
+}
 
 export interface VirtualMousePosition {
   normX: number;

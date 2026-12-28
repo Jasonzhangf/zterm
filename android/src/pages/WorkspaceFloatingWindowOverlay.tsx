@@ -4,6 +4,8 @@ import { createStorageSchemaTable, resolveUiSurfaceLayout } from '@zterm/shared'
 import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import ztermAppLogoUrl from '../../../assets/logo.png';
+import type { RemoteWindowResolutionScale } from '../lib/remote-window-video-quality';
+import { WorkspaceFloatingHeaderControls } from './WorkspaceFloatingHeaderControls';
 
 export type BusinessFloatingMode = 'closed' | 'window' | 'expanded' | 'orb';
 export type BusinessFloatingOpenMode = 'window' | 'expanded';
@@ -364,6 +366,10 @@ export interface WorkspaceFloatingWindowOverlayProps {
   readonly viewportHeight: number;
   readonly measuredAspect?: number | null;
   readonly onSelectSource: (key: string) => void;
+  readonly onOpenTargetPicker?: () => void;
+  readonly resolutionScale?: RemoteWindowResolutionScale;
+  readonly onSelectResolutionScale?: (scale: RemoteWindowResolutionScale) => void;
+  readonly onRefreshFloating?: () => void;
   readonly onDispatchEvent: (event: Exclude<BusinessFloatingEvent, 'detach' | 'detach-orb' | 'switch-source'>) => void;
   readonly streamContent?: ReactNode;
 }
@@ -434,6 +440,10 @@ export function WorkspaceFloatingWindowOverlay({
   viewportHeight,
   measuredAspect,
   onSelectSource,
+  onOpenTargetPicker,
+  resolutionScale,
+  onSelectResolutionScale,
+  onRefreshFloating,
   onDispatchEvent,
   streamContent,
 }: WorkspaceFloatingWindowOverlayProps) {
@@ -698,30 +708,15 @@ export function WorkspaceFloatingWindowOverlay({
             touchAction: isExpanded ? 'auto' : 'none',
           }}
         >
-          <select
-            data-testid="workspace-floating-source-switcher"
-            aria-label="切换悬浮窗目标"
-            value={activeEntry.key}
-            onPointerDown={(e) => e.stopPropagation()}
-            onChange={(e) => onSelectSource(e.target.value)}
-            style={{
-              flex: 1,
-              minWidth: 0,
-              height: 26,
-              borderRadius: 6,
-              border: '1px solid rgba(148, 163, 184, 0.3)',
-              background: '#1e293b',
-              color: '#f8fafc',
-              fontSize: 11,
-              padding: '0 4px',
-            }}
-          >
-            {entries.map((entry) => (
-              <option key={entry.key} value={entry.key}>
-                {entry.subtitle ? `${entry.title} · ${entry.subtitle}` : entry.title}
-              </option>
-            ))}
-          </select>
+          <WorkspaceFloatingHeaderControls
+            entries={entries}
+            activeEntry={activeEntry}
+            onSelectSource={onSelectSource}
+            onOpenTargetPicker={onOpenTargetPicker}
+            resolutionScale={resolutionScale}
+            onSelectResolutionScale={onSelectResolutionScale}
+            onRefreshFloating={onRefreshFloating}
+          />
           {isExpanded ? (
             <button
               type="button"

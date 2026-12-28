@@ -20,7 +20,7 @@ import {
 import type { RemoteWindowInputEventPayload } from '../lib/types';
 import type { BusinessFloatingMode } from './WorkspaceFloatingWindowOverlay';
 import { RemoteWindowVirtualControlsOverlay } from '../components/terminal/RemoteWindowVirtualControlsOverlay';
-import type { VirtualMousePosition } from '../components/terminal/remote-window-virtual-mouse';
+import { VirtualMouseCursor, resolveVirtualCursorStageStyle, type VirtualMousePosition } from '../components/terminal/remote-window-virtual-mouse';
 import { decideFloatingMirrorRender } from './floating-live-mirror-policy';
 
 export interface FloatingLiveStreamMirrorProps {
@@ -134,7 +134,8 @@ export function FloatingLiveStreamMirror({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const virtualMousePosRef = useRef<VirtualMousePosition>({ normX: 0.5, normY: 0.5 });
-  const [, setVirtualMousePos] = useState<VirtualMousePosition>({ normX: 0.5, normY: 0.5 });
+  const [virtualMousePos, setVirtualMousePos] = useState<VirtualMousePosition>({ normX: 0.5, normY: 0.5 });
+  const [floatingCursorNeeded, setFloatingCursorNeeded] = useState(false);
   const activePointerIdRef = useRef<number | null>(null);
   const touchGestureRef = useRef<RemoteWindowTouchPointerState>(createRemoteWindowTouchPointerState());
   const touchLongPressTimerRef = useRef<number | null>(null);
@@ -541,6 +542,8 @@ export function FloatingLiveStreamMirror({
       />
       <RemoteWindowVirtualControlsOverlay
         active={renderDecision.interactive && !Boolean(getFloatingLiveSurface(paneKey)?.getSessionContext()?.targetId?.startsWith('android-display:'))}
+        isolated
+        onCursorNeededChange={setFloatingCursorNeeded}
         virtualMousePosRef={virtualMousePosRef}
         setVirtualMousePos={setVirtualMousePos}
         resolveSurfaceInputGeometry={resolveFloatingSurfaceGeometry}
@@ -548,6 +551,19 @@ export function FloatingLiveStreamMirror({
         publishRemoteWindowInputContext={publishFloatingInputContext}
         portalContainer={null}
       />
+      {renderDecision.interactive && floatingCursorNeeded ? (
+        <div
+          data-testid="floating-mirror-virtual-mouse-stage"
+          style={resolveVirtualCursorStageStyle(
+            canvasRef.current?.getBoundingClientRect() ?? null,
+            canvasRef.current && canvasRef.current.width > 0 && canvasRef.current.height > 0
+              ? { width: canvasRef.current.width, height: canvasRef.current.height }
+              : null,
+          )}
+        >
+          <VirtualMouseCursor pos={virtualMousePos} />
+        </div>
+      ) : null}
       {renderDecision.interactive && !inputOpen ? (
         <button
           type="button"

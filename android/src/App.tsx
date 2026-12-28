@@ -112,6 +112,12 @@ import { getFloatingLiveSurface } from './lib/floating-live-surface-registry';
 import { FloatingLiveStreamMirror } from './pages/FloatingLiveStreamMirror';
 import { DetachedFloatingStreamHost } from './pages/DetachedFloatingStreamHost';
 import {
+  readRemoteWindowResolutionScale,
+  remoteWindowResolutionScaleSignalChannel,
+  writeRemoteWindowResolutionScale,
+  type RemoteWindowResolutionScale,
+} from './lib/remote-window-video-quality';
+import {
   CLOSED_BUSINESS_FLOATING_STATE,
   WorkspaceFloatingWindowOverlay,
   extractFloatingTargetIdentity,
@@ -236,7 +242,7 @@ export function AppContent({
   renderQuickBar,
   renderTerminalShell }: AppContentProps) {
   const focusHomeSettings = useRef(false);
-  const workspacePickerOriginRef = useRef<{ workspaceId: string; paneId: string; hostId?: string; multiSelect?: boolean; autoApplySingle?: boolean } | null>(null);
+  const workspacePickerOriginRef = useRef<{ workspaceId: string; paneId: string; hostId?: string; multiSelect?: boolean; autoApplySingle?: boolean; keepFloating?: boolean } | null>(null);
   const [pendingPaneAttachIntent, setPendingPaneAttachIntent] = useState<{ sessionIds: string[]; paneId: string; nonce: number } | null>(null);
   const [fileHubOpen, setFileHubOpen] = useState(false);
   const [clipboardHubOpen, setClipboardHubOpen] = useState(false);
@@ -1105,22 +1111,26 @@ if ((!origin || origin.workspaceId !== activePage.id || editor?.pane !== origin.
     edit('bind', {
           content: selection,
           catalog: catalog?.map(item => workspaceStreamSelection(host.id, item, kind)),
-          autoApply: Boolean(origin.autoApplySingle || options?.launchAsFloating) });
-    if (options?.openInFloatingWindow) {
-      const next = reduceBusinessFloatingWindowMode({ mode: 'closed', lastOpenMode: 'window' }, 'detach');
-      const targetKey = `${activePage.id}::${editor.pane}`;
+          autoApply: Boolean(origin.autoApplySingle || options?.launchAsFloating || origin.keepFloating) });
+    if (options?.openInFloatingWindow || origin.keepFloating) {
+      const targetKey = `${origin.workspaceId}::${editor.pane}`;
       const canonicalHostId = resolveCanonicalMachineGroupKey(host.id, homeSavedConnections);
       setFloatingMeasuredAspect(resolveAndroidStageAspectRatio(target));
-      setFloatingEntity({
-        mode: next.mode,
-        lastOpenMode: next.lastOpenMode,
-        targetKey,
-        targetIdentity: extractFloatingTargetIdentity({
-          key: targetKey,
-          hostId: canonicalHostId,
-          title: formatCompactWorkspaceTabLabel(selection, selection.ownerName || selection.title || target.videoTarget.title || host.name),
-          content: selection,
-        }),
+      setFloatingEntity((prev) => {
+        const next = prev.mode === 'window' || prev.mode === 'expanded'
+          ? { mode: prev.mode, lastOpenMode: prev.lastOpenMode }
+          : reduceBusinessFloatingWindowMode({ mode: 'closed', lastOpenMode: 'window' }, 'detach');
+        return {
+          mode: next.mode,
+          lastOpenMode: next.lastOpenMode,
+          targetKey,
+          targetIdentity: extractFloatingTargetIdentity({
+            key: targetKey,
+            hostId: canonicalHostId,
+            title: formatCompactWorkspaceTabLabel(selection, selection.ownerName || selection.title || target.videoTarget.title || host.name),
+            content: selection,
+          }),
+        };
       });
     }
     workspacePickerOriginRef.current = null;
@@ -1512,6 +1522,27 @@ workspacePickerOriginRef.current = null;
         ? dispatchFloatingEvent('tap-orb')
         : dispatchFloatingEvent('close'), [activePage.id, activePage.layout.activePaneId, detachPaneToFloating, dispatchFloatingEvent, floatingEntity.mode]);
 
+  const [floatingResolutionScale, setFloatingResolutionScale] = useState<RemoteWindowResolutionScale>(() => readRemoteWindowResolutionScale());
+  useEffect(() => remoteWindowResolutionScaleSignalChannel.subscribe(setFloatingResolutionScale), []);
+  const handleSelectFloatingResolutionScale = useCallback((scale: RemoteWindowResolutionScale) => {
+    setFloatingResolutionScale(scale);
+    writeRemoteWindowResolutionScale(scale);
+  }, []);
+  const handleOpenFloatingTargetPicker = useCallback(() => {
+    if (!activeFloatingCandidate) return;
+    const targetPage = book.pages.find((page) => page.id === activeFloatingCandidate.workspaceId) ?? activePage;
+    if (targetPage.id !== activePage.id) {
+      selectWorkspace(targetPage.id);
+    }
+    workspacePickerOriginRef.current = {
+      workspaceId: targetPage.id,
+      paneId: activeFloatingCandidate.paneId,
+      autoApplySingle: true,
+      keepFloating: true,
+    };
+    edit('choose', { page: targetPage, pane: activeFloatingCandidate.paneId });
+    ensureWorkspacePageVisible(targetPage.layout);
+  }, [activeFloatingCandidate, activePage, book.pages, edit, ensureWorkspacePageVisible, selectWorkspace]);
   const handleSwitchFloatingSource = useCallback((nextKey: string) => {
     const nextCandidate = allFloatingCandidates.find((item) => item.key === nextKey);
         if ((!nextCandidate)) return undefined;
@@ -2098,6 +2129,10 @@ if ((!origin)) return;
               viewportHeight={floatingViewport.height}
               measuredAspect={floatingMeasuredAspect}
               onSelectSource={handleSwitchFloatingSource}
+              onOpenTargetPicker={handleOpenFloatingTargetPicker}
+              resolutionScale={floatingResolutionScale}
+              onSelectResolutionScale={handleSelectFloatingResolutionScale}
+              onRefreshFloating={() => setDetachedFloatingRetryNonce((n) => n + 1)}
               onDispatchEvent={dispatchFloatingEvent}
               streamContent={floatingStreamContent}
             />

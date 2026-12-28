@@ -22,7 +22,7 @@ import { RemoteWindowEncoderEvictDialog } from './RemoteWindowEncoderEvictDialog
 import type { DecodedFrameCommit, RemoteWindowMediaActivitySample, RemoteWindowPlaybackBinding, RemoteWindowReceiverStartupTelemetry } from '../../lib/remote-window-receiver-runtime';
 import { resetRemoteWindowDualStreamSwitch, type RemoteWindowDualStreamState } from '../../lib/remote-window-dual-stream-runtime';
 import { applyRemoteWindowFirstDecodedFrame, applyRemoteWindowTargetCatalog, beginRemoteWindowTargetEnumeration, createRemoteWindowAtlasViewTracker, enterRemoteWindowFullscreen, initialRemoteWindowOverlayState, projectRemoteWindowOverlayStreamView, selectRemoteWindowTarget, shrinkRemoteWindowOverlay, type RemoteWindowStreamHandoffState, type RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
-import { formatRemoteWindowCaptureSummary, mapRemoteWindowBitrateTierToQualityPreset, readRemoteWindowResolutionScale, writeRemoteWindowResolutionScale, readRemoteWindowBitrateTier, writeRemoteWindowBitrateTier, readRemoteWindowVideoCodec, writeRemoteWindowVideoCodec, type RemoteWindowResolutionScale, type RemoteWindowBitrateTier, type RemoteWindowVideoStatsSample, type RemoteWindowVideoCodecPreference } from '../../lib/remote-window-video-quality';
+import { formatRemoteWindowCaptureSummary, mapRemoteWindowBitrateTierToQualityPreset, readRemoteWindowResolutionScale, writeRemoteWindowResolutionScale, remoteWindowResolutionScaleSignalChannel, readRemoteWindowBitrateTier, writeRemoteWindowBitrateTier, readRemoteWindowVideoCodec, writeRemoteWindowVideoCodec, type RemoteWindowResolutionScale, type RemoteWindowBitrateTier, type RemoteWindowVideoStatsSample, type RemoteWindowVideoCodecPreference } from '../../lib/remote-window-video-quality';
 import type { RemoteWindowTouchInputDebugEvent } from '../../lib/remote-window-touch-action-runtime';
 import { useRemoteWindowOverlayInput } from './useRemoteWindowOverlayInput';
 import { REMOTE_WINDOW_FLOATING_BOTTOM_BASE_PX, type RemoteWindowInputMode } from './remote-window-overlay-constants';
@@ -67,7 +67,7 @@ import { WorkspaceDockBinding, WorkspaceToolbarBinding, useWorkspaceFocus, useWo
 import { RemoteWindowMorePanel, type RemoteWindowNetworkRouteControls } from './RemoteWindowMorePanel'; import { RemoteWindowNetworkHud, useRemoteWindowNetworkHud } from './RemoteWindowNetworkHud';
 import { RemoteWindowVirtualControlsOverlay, RemoteWindowZoomResetPill, useVirtualControlsNeedsCursor } from './RemoteWindowVirtualControlsOverlay';
 import { RemoteWindowImmersiveExitPill, useRemoteWindowImmersiveFullscreen } from './RemoteWindowImmersiveControls';
-import type { VirtualMousePosition, VirtualMouseTouchGesture } from './remote-window-virtual-mouse';
+import { resolveVirtualCursorStageStyle, type VirtualMousePosition, type VirtualMouseTouchGesture } from './remote-window-virtual-mouse';
 import { useRemoteWindowQuality, type RemoteWindowQualityUpdater } from './useRemoteWindowQuality';
 import { useRemoteWindowForegroundReentry } from './useRemoteWindowForegroundReentry';
 import { useRemoteWindowDisplayQualityControls } from './useRemoteWindowDisplayQualityControls';
@@ -234,6 +234,7 @@ return initialRemoteWindowOverlayState;
     setUserQualityEpoch((n) => n + 1);
     commitQualitySettingsBase(settings);
   }, [commitQualitySettingsBase]);
+  useEffect(() => remoteWindowResolutionScaleSignalChannel.subscribe((next) => { setResolutionScale(next); commitQualitySettings({ preference: next === 'half' ? 'smooth' : 'quality', maxBitrateCapMbps: qualitySettings.maxBitrateCapMbps, maxFrameRateFps: qualitySettings.maxFrameRateFps }); }), [commitQualitySettings, qualitySettings.maxBitrateCapMbps, qualitySettings.maxFrameRateFps]);
   const [virtualMousePos, setVirtualMousePos] = useState<VirtualMousePosition>({ normX: 0.5, normY: 0.5 });
   const virtualMousePosRef = useRef<VirtualMousePosition>(virtualMousePos);
   const virtualMouseGestureRef = useRef<VirtualMouseTouchGesture | null>(null);
@@ -1243,15 +1244,7 @@ const candidates = state.targets.some((target) => target.streamTargetId === stat
       : [state.target, ...state.targets];
 return browserOnly ? candidates.filter(isRemoteWindowBrowserTarget) : candidates;
 }, [state, browserOnly, workspaceAtlasTargets]);
-  const floatingOverlayStyle = {
-    ...styles.floatingOverlay,
-    ...(isRemoteWindowLockedInFloating(state) && lockedDisplaySourceSize
-      ? resolveFloatingOverlaySizing(lockedDisplaySourceSize)
-      : {}),
-    ...(floatingOverlayWidthPx ? { width: `${floatingOverlayWidthPx}px`, maxWidth: 'calc(100vw - 16px)' } : {}),
-    bottom: REMOTE_WINDOW_FLOATING_BOTTOM_BASE_PX + Math.max(0, bottomInsetPx),
-    transform: `translate(${floatingOffset.x}px, ${floatingOffset.y}px)`,
-  };
+  const floatingOverlayStyle = { ...styles.floatingOverlay, ...(isRemoteWindowLockedInFloating(state) && lockedDisplaySourceSize ? resolveFloatingOverlaySizing(lockedDisplaySourceSize) : {}), ...(floatingOverlayWidthPx ? { width: `${floatingOverlayWidthPx}px`, maxWidth: 'calc(100vw - 16px)' } : {}), bottom: REMOTE_WINDOW_FLOATING_BOTTOM_BASE_PX + Math.max(0, bottomInsetPx), transform: `translate(${floatingOffset.x}px, ${floatingOffset.y}px)` };
   const embeddedOverlayStyle = { ...styles.floatingOverlay,
     position: 'relative' as const, inset: 'auto', right: 'auto', bottom: 'auto', width: '100%', maxWidth: 'none', maxHeight: 'none', height: '100%', flex: '1 1 auto', border: 0, borderRadius: 0, zIndex: 'auto' };
   const fullscreenOverlayStyle = imeOpenForAspectResize && unkeyboardedFullscreenHeightRef.current
@@ -1279,6 +1272,8 @@ return browserOnly ? candidates.filter(isRemoteWindowBrowserTarget) : candidates
     : null;
   const androidMinimalChrome = isLockedAndroidTarget && !pipActive && !workspaceSplit; const androidHost = useAndroidHostOverlayControls({ target: state.phase === 'targetLocked' ? state.target : null, streamId: currentLockedStreamId, sessionId: activeSessionId, stageSurfaceSize: baseSurfaceSize, interactionEnabled: remoteWindowInteractionEnabled, inputAuthorized: authority.input, pipActive, minimalChrome: androidMinimalChrome, immersiveFullscreen, remoteTextInputFocusNonce, remoteTextInputBlurNonce, onToggleAppSwitch: () => toggleCorner('target'), onToggleNetworkHud: () => setNetworkHudOpen(!networkHudOpen), onToggleMore: toggleStreamStatus, onScreenshot: handleRemoteWindowScreenshot, onShrink: handleShrink, onClose: workspacePane && onExplicitClose ? onExplicitClose : handleExplicitClose, onExitFullscreen: exitImmersive, dispatchEvents: dispatchRemoteWindowInputEvents, sendStageControl, onOpenUnlock: handleUnlockRequired, onFallbackWheel: handleVideoSurfaceWheel });
   androidBackHandlerRef.current = () => androidHost.handleSendAndroidAction('back');
+  const virtualControlLayerActive = resolveVirtualControlLayerActive({ phase: state.phase, mode: state.phase === 'targetLocked' ? state.mode : 'floating', interactionEnabled: remoteWindowInteractionEnabled, hasInputAuthority: authority.input, pipActive, isAndroidTarget: isLockedAndroidTarget });
+  const virtualCursorStageStyle = resolveVirtualCursorStageStyle(lockedBaseRect ?? lockedBaseSurface, !compositeLayout ? (receiverFrameSize ?? lockedDisplaySourceSize) : null);
   const lockedVideoGroupContent = state.phase === 'targetLocked' ? (
     <RemoteWindowLockedVideoStage
       workspaceSplit={workspaceSplit} mode={state.mode} embedded={embedded} target={state.target} targets={state.targets}
@@ -1288,8 +1283,8 @@ return browserOnly ? candidates.filter(isRemoteWindowBrowserTarget) : candidates
       lockedVideoContent={lockedVideoContent} showDesktopCandidateLayer={renderProjection.showDesktopCandidateLayer}
       desktopCandidateTarget={desktopCandidate.candidateTarget} desktopCandidatePreviewAll={desktopCandidate.previewAll}
       onSelectDesktopCandidate={desktopCandidate.handleSelectWithRemember} onDismissDesktopCandidate={() => desktopCandidate.setCandidateTarget(null)}
-      showVirtualMouseCursor={(renderProjection.showVirtualMouseCursor || (state.mode === 'fullscreen' && virtualControlsCursorActive)) && touch.mode !== 'adjust'}
-      virtualMousePos={virtualMousePos} showCompositeStrip={!workspaceAtlasTargets && renderProjection.showCompositeStrip}
+      showVirtualMouseCursor={remoteWindowInteractionEnabled && authority.input && !pipActive && touch.mode !== 'adjust' && (renderProjection.showVirtualMouseCursor || (virtualControlLayerActive && virtualControlsCursorActive))}
+      virtualMousePos={virtualMousePos} virtualCursorStageStyle={virtualCursorStageStyle} showCompositeStrip={!workspaceAtlasTargets && renderProjection.showCompositeStrip}
       compositeLayout={compositeLayout} focusedWindowId={focusedWindowSlot?.windowId ?? null} compositeThumbCanvasRefs={compositeThumbCanvasRefs}
       onSwitchFocusWindow={switchRemoteWindowFocus} screenshotFeedback={screenshotFeedback} streamFeedback={streamFeedback}
       onDoubleClickFullscreen={handleFullscreen} onPointerDown={handleVideoSurfacePointerDown} onPointerMove={handleVideoSurfacePointerMove}
@@ -1439,7 +1434,7 @@ return undefined;
       {androidHost.renderQuickBar({ content: openCorner === 'target' ? lockedAppSwitchContent : streamStatusOpen ? lockedMoreContent(null) : undefined, title: openCorner === 'target' ? '切换标签' : streamStatusOpen ? '画质与设置' : undefined, onDismiss: openCorner === 'target' ? closeCorner : closeStreamStatus })}
       {!androidMinimalChrome && renderProjection.showDesktopCandidatePill ? <RemoteWindowDesktopCandidatePill candidateTarget={desktopCandidate.candidateTarget} bottomPx={state.mode === 'fullscreen' ? Math.max(116, (quickBarDockRef.current?.getBoundingClientRect().height || 0) + 12) : 14} onSelectWindow={desktopCandidate.handleSelectWithRemember} onDismissCandidate={() => desktopCandidate.setCandidateTarget(null)} /> : null}
       {!pipActive && !androidMinimalChrome && state.phase === 'targetLocked' && state.mode === 'fullscreen' ? <RemoteWindowZoomResetPill scale={fullscreenViewport.scale} manualLiftPx={manualLiftPx} onReset={resetFullscreenViewport} /> : null}
-      <RemoteWindowVirtualControlsOverlay active={resolveVirtualControlLayerActive({ phase: state.phase, mode: state.mode, interactionEnabled: remoteWindowInteractionEnabled, hasInputAuthority: authority.input, pipActive, isAndroidTarget: isLockedAndroidTarget })} virtualMousePosRef={virtualMousePosRef} setVirtualMousePos={setVirtualMousePos} resolveSurfaceInputGeometry={resolveSurfaceInputGeometry} emitRemoteWindowActionInput={emitRemoteWindowActionInput} publishRemoteWindowInputContext={publishRemoteWindowInputContext} viewportSyncKey={`${fullscreenViewport.scale.toFixed(3)}:${fullscreenViewport.panX.toFixed(1)}:${fullscreenViewport.panY.toFixed(1)}:${state.phase === 'targetLocked' ? state.target.streamTargetId : ''}`} canvasLiftPx={manualLiftPx} onLiftCanvasBy={liftFullscreenViewportBy} onCommitCanvasLift={commitFullscreenViewport} onToggleCanvasLift={toggleFullscreenManualLift} />
+      <RemoteWindowVirtualControlsOverlay active={virtualControlLayerActive} virtualMousePosRef={virtualMousePosRef} setVirtualMousePos={setVirtualMousePos} resolveSurfaceInputGeometry={resolveSurfaceInputGeometry} emitRemoteWindowActionInput={emitRemoteWindowActionInput} publishRemoteWindowInputContext={publishRemoteWindowInputContext} viewportSyncKey={`${fullscreenViewport.scale.toFixed(3)}:${fullscreenViewport.panX.toFixed(1)}:${fullscreenViewport.panY.toFixed(1)}:${receiverFrameSize?.width ?? 0}x${receiverFrameSize?.height ?? 0}:${lockedBaseSurface?.width ?? 0}x${lockedBaseSurface?.height ?? 0}:${state.phase === 'targetLocked' ? state.target.streamTargetId : ''}`} canvasLiftPx={manualLiftPx} onLiftCanvasBy={liftFullscreenViewportBy} onCommitCanvasLift={commitFullscreenViewport} onToggleCanvasLift={toggleFullscreenManualLift} />
       {renderProjection.showNetworkHud ? <RemoteWindowNetworkHud
         transportLabel={formatRemoteWindowRouteLatency(routeLatencyFacts) || (networkQuality?.effectiveType ?? '连接监控')}
         streamStatusText={state.streamStatus === 'streaming' ? '已连接' : silentRetryActive ? '正在自动重连…' : formatRemoteWindowStageLabel(state.streamStatus)}

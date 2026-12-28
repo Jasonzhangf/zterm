@@ -491,4 +491,79 @@ describe('WorkspaceFloatingWindowOverlay', () => {
     expect(parseFloat(restoredOrb.style.left)).toBe(saved!.orbPos.x);
     expect(parseFloat(restoredOrb.style.top)).toBe(saved!.orbPos.y);
   });
+
+  it('opens host/target picker directly on single-entry title tap and offers target picking & live resolution controls', () => {
+    const onOpenTargetPicker = vi.fn();
+    const onSelectResolutionScale = vi.fn();
+    const onRefreshFloating = vi.fn();
+    const onSelectSource = vi.fn();
+
+    const view = render(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::desktop', workspaceId: 'ws-1', paneId: 'desktop', title: '全屏桌面', sourceAspect: 16 / 9 }]}
+        activeKey="ws-1::desktop"
+        mode="window"
+        viewportWidth={1280}
+        viewportHeight={800}
+        onSelectSource={onSelectSource}
+        onOpenTargetPicker={onOpenTargetPicker}
+        resolutionScale="native"
+        onSelectResolutionScale={onSelectResolutionScale}
+        onRefreshFloating={onRefreshFloating}
+        onDispatchEvent={vi.fn()}
+        streamContent={<div>LIVE</div>}
+      />,
+    );
+
+    // Single-entry header renders a button so tapping 全屏桌面 opens machine/target picker directly.
+    const titleBtn = screen.getByTestId('workspace-floating-source-switcher');
+    expect(titleBtn.tagName).toBe('BUTTON');
+    fireEvent.click(titleBtn);
+    expect(onOpenTargetPicker).toHaveBeenCalledTimes(1);
+
+    // Resolution button opens flat controls menu with resolution choices, picker, and refresh.
+    fireEvent.click(screen.getByTestId('workspace-floating-resolution-btn'));
+    expect(screen.getByTestId('workspace-floating-controls-menu')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('workspace-floating-resolution-720p'));
+    expect(onSelectResolutionScale).toHaveBeenCalledWith('720p');
+    expect(screen.queryByTestId('workspace-floating-controls-menu')).toBeNull();
+
+    // Menu pick target & refresh actions invoke callbacks cleanly.
+    fireEvent.click(screen.getByTestId('workspace-floating-resolution-btn'));
+    fireEvent.click(screen.getByTestId('workspace-floating-menu-pick-target'));
+    expect(onOpenTargetPicker).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByTestId('workspace-floating-resolution-btn'));
+    fireEvent.click(screen.getByTestId('workspace-floating-menu-refresh'));
+    expect(onRefreshFloating).toHaveBeenCalledTimes(1);
+
+    // Multi-entry mode keeps source switcher select, adds __pick_target__ option and explicit 换源 button.
+    view.rerender(
+      <WorkspaceFloatingWindowOverlay
+        entries={[
+          { key: 'ws-1::desktop', workspaceId: 'ws-1', paneId: 'desktop', title: '全屏桌面', sourceAspect: 16 / 9 },
+          { key: 'ws-1::chrome', workspaceId: 'ws-1', paneId: 'chrome', title: 'Google Chrome', sourceAspect: 16 / 10 },
+        ]}
+        activeKey="ws-1::desktop"
+        mode="window"
+        viewportWidth={1280}
+        viewportHeight={800}
+        onSelectSource={onSelectSource}
+        onOpenTargetPicker={onOpenTargetPicker}
+        resolutionScale="720p"
+        onSelectResolutionScale={onSelectResolutionScale}
+        onRefreshFloating={onRefreshFloating}
+        onDispatchEvent={vi.fn()}
+        streamContent={<div>LIVE</div>}
+      />,
+    );
+    const select = screen.getByTestId('workspace-floating-source-switcher') as HTMLSelectElement;
+    expect(select.tagName).toBe('SELECT');
+    fireEvent.change(select, { target: { value: 'ws-1::chrome' } });
+    expect(onSelectSource).toHaveBeenCalledWith('ws-1::chrome');
+    fireEvent.change(select, { target: { value: '__pick_target__' } });
+    expect(onOpenTargetPicker).toHaveBeenCalledTimes(3);
+    fireEvent.click(screen.getByTestId('workspace-floating-target-picker'));
+    expect(onOpenTargetPicker).toHaveBeenCalledTimes(4);
+  });
 });

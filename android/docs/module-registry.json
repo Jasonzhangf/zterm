@@ -514,6 +514,7 @@
         "src/lib/workspace-layout-sync.ts",
         "src/lib/workspace-persistence.ts",
         "src/lib/workspace-tab-thumbnails.ts",
+        "src/lib/workspace-split-meta.ts",
         "src/lib/workspace-split-tree.ts",
         "src/lib/harmony-continuation.ts",
         "src/index.css",

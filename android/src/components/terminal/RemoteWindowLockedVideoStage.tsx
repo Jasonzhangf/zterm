@@ -42,6 +42,7 @@ export interface RemoteWindowLockedVideoStageProps {
   onDismissDesktopCandidate: () => void;
   showVirtualMouseCursor: boolean;
   virtualMousePos: VirtualMousePosition;
+  virtualCursorStageStyle?: CSSProperties;
   showCompositeStrip: boolean;
   compositeLayout: {
     windows: Array<{ windowId: string; offsetX: number; offsetY: number; width: number; height: number }>;
@@ -92,6 +93,7 @@ export function RemoteWindowLockedVideoStage({
   onDismissDesktopCandidate,
   showVirtualMouseCursor,
   virtualMousePos,
+  virtualCursorStageStyle,
   showCompositeStrip,
   compositeLayout,
   focusedWindowId,
@@ -151,7 +153,14 @@ export function RemoteWindowLockedVideoStage({
                   onDismissCandidate={onDismissDesktopCandidate}
                 />
               ) : null}
-              {showVirtualMouseCursor ? <VirtualMouseCursor pos={virtualMousePos} /> : null}
+              {showVirtualMouseCursor ? (
+                <div
+                  data-testid="remote-window-virtual-mouse-stage"
+                  style={virtualCursorStageStyle ?? { position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 25 }}
+                >
+                  <VirtualMouseCursor pos={virtualMousePos} />
+                </div>
+              ) : null}
             </div>
           </div>
         </div>
