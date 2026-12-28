@@ -1435,6 +1435,56 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                         </div>
                       )}
 
+                      {switcherTierSpec.showVirtualDisplays
+                      && panelTargetMenuState.hasVirtualDisplaySupport
+                      && panelTargetMenuState.launchVirtualDisplay
+                      && (panelTargetMenuState.virtualDisplayPresets?.length ?? 0) > 0 ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+                            <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
+                              虚拟屏预设
+                            </span>
+                            {!isFloatingWindow && onLaunchTargetInFloatingWindow ? (
+                              <button
+                                type="button"
+                                data-testid="mac-pane-virtual-launch-floating-toggle"
+                                className={paneVirtualLaunchFloating ? 'mac-primary-button' : 'mac-secondary-button'}
+                                aria-pressed={paneVirtualLaunchFloating}
+                                onClick={() => setPaneVirtualLaunchFloating((v) => !v)}
+                                style={{ fontSize: 11, minHeight: 18, padding: '1px 5px' }}
+                              >
+                                {paneVirtualLaunchFloating ? '✓ 以浮窗启动' : '以浮窗启动'}
+                              </button>
+                            ) : null}
+                          </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                            {panelTargetMenuState.virtualDisplayPresets!.map((preset) => {
+                              const presetKey = 'id' in preset ? preset.id : `${preset.width}x${preset.height}`;
+                              return (
+                              <button
+                                key={presetKey}
+                                type="button"
+                                className="mac-secondary-button"
+                                data-testid={`mac-pane-virtual-preset-${presetKey}`}
+                                onClick={() => {
+                                  panelTargetMenuState.launchVirtualDisplay?.(
+                                    preset.width,
+                                    preset.height,
+                                    undefined,
+                                    !isFloatingWindow && onLaunchTargetInFloatingWindow ? paneVirtualLaunchFloating : false,
+                                  );
+                                  setTargetMenuOpen(false);
+                                }}
+                                style={{ fontSize: 11, minHeight: 24, padding: '2px 6px' }}
+                              >
+                                {preset.label}
+                              </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ) : null}
+
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingTop: 4, borderTop: '1px solid rgba(148, 163, 184, 0.16)' }}>
                         {switcherTierSpec.nextTier && switcherTierSpec.nextTierLabel ? (
                           <button
@@ -1561,56 +1611,6 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                               </button>
                             );
                           })}
-                        </div>
-                      ) : null}
-
-                      {switcherTierSpec.showVirtualDisplays
-                      && panelTargetMenuState.hasVirtualDisplaySupport
-                      && panelTargetMenuState.launchVirtualDisplay
-                      && (panelTargetMenuState.virtualDisplayPresets?.length ?? 0) > 0 ? (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
-                            <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
-                              虚拟屏预设
-                            </span>
-                            {!isFloatingWindow && onLaunchTargetInFloatingWindow ? (
-                              <button
-                                type="button"
-                                data-testid="mac-pane-virtual-launch-floating-toggle"
-                                className={paneVirtualLaunchFloating ? 'mac-primary-button' : 'mac-secondary-button'}
-                                aria-pressed={paneVirtualLaunchFloating}
-                                onClick={() => setPaneVirtualLaunchFloating((v) => !v)}
-                                style={{ fontSize: 11, minHeight: 18, padding: '1px 5px' }}
-                              >
-                                {paneVirtualLaunchFloating ? '✓ 以浮窗启动' : '以浮窗启动'}
-                              </button>
-                            ) : null}
-                          </div>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                            {panelTargetMenuState.virtualDisplayPresets!.map((preset) => {
-                              const presetKey = 'id' in preset ? preset.id : `${preset.width}x${preset.height}`;
-                              return (
-                              <button
-                                key={presetKey}
-                                type="button"
-                                className="mac-secondary-button"
-                                data-testid={`mac-pane-virtual-preset-${presetKey}`}
-                                onClick={() => {
-                                  panelTargetMenuState.launchVirtualDisplay?.(
-                                    preset.width,
-                                    preset.height,
-                                    undefined,
-                                    !isFloatingWindow && onLaunchTargetInFloatingWindow ? paneVirtualLaunchFloating : false,
-                                  );
-                                  setTargetMenuOpen(false);
-                                }}
-                                style={{ fontSize: 11, minHeight: 24, padding: '2px 6px' }}
-                              >
-                                {preset.label}
-                              </button>
-                              );
-                            })}
-                          </div>
                         </div>
                       ) : null}
 
