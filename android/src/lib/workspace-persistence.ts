@@ -4,7 +4,9 @@ import { decideWorkspaceFact } from '@zterm/shared/workspace/workspace-policy-wa
 import {
   createDefaultWorkspaceState,
   distributeEvenPaneSizes,
+  normalizeAtlasPolicyOverride,
   sessionSemanticOwnersMatch,
+  type AtlasPolicyOverride,
   type SplitTreeNode,
 } from '@zterm/shared';
 import {
@@ -460,6 +462,37 @@ function normalizeAndroidWorkspacePane(input: unknown, index: number): AndroidWo
 }
 
 const VALID_QUAD_LAYOUTS = new Set(['auto', 'left', 'right', 'bottom', 'top']);
+const VALID_QUAD_MAIN_COLUMNS = new Set<number>([1, 2, 3]);
+
+function normalizePersistedAtlasOverrideMeta(
+  candidate: Partial<AndroidWorkspaceState>,
+): { atlasPolicyOverride?: AtlasPolicyOverride } {
+  return candidate.atlasPolicyOverride !== undefined
+    ? { atlasPolicyOverride: normalizeAtlasPolicyOverride(candidate.atlasPolicyOverride) }
+    : {};
+}
+
+function normalizePersistedQuadMainMeta(
+  candidate: Partial<AndroidWorkspaceState>,
+  validPaneIds: ReadonlySet<string>,
+): {
+  quadMainColumns?: 1 | 2 | 3;
+  quadMainPaneIds?: string[];
+  atlasPolicyOverride?: AtlasPolicyOverride;
+} {
+  const quadMainColumns = typeof candidate.quadMainColumns === 'number' && VALID_QUAD_MAIN_COLUMNS.has(candidate.quadMainColumns)
+    ? (candidate.quadMainColumns as 1 | 2 | 3)
+    : undefined;
+  const rawMainIds = Array.isArray(candidate.quadMainPaneIds) ? candidate.quadMainPaneIds : [];
+  const filteredMainIds = rawMainIds
+    .filter((id): id is string => typeof id === 'string' && validPaneIds.has(id))
+    .filter((id, idx, arr) => arr.indexOf(id) === idx);
+  return {
+    ...(quadMainColumns !== undefined ? { quadMainColumns } : {}),
+    ...(filteredMainIds.length > 0 ? { quadMainPaneIds: filteredMainIds } : {}),
+    ...normalizePersistedAtlasOverrideMeta(candidate),
+  };
+}
 
 function normalizeQuadWorkspaceState(
   candidate: Partial<AndroidWorkspaceState>,
@@ -478,9 +511,18 @@ function normalizeQuadWorkspaceState(
   const compacted = distributeEvenPaneSizes(occupied);
   const nextActiveId = compacted.some((pane) => pane.id === activePaneId) ? activePaneId : compacted[0]!.id;
   const solo = occupied[0] ?? normalizedPanes.find((pane) => pane.id === activePaneId) ?? normalizedPanes[0]!;
+  const compactedIds = new Set(compacted.map((pane) => pane.id));
+  const soloMeta = normalizePersistedAtlasOverrideMeta(candidate);
+  const quadMeta = normalizePersistedQuadMainMeta(candidate, compactedIds);
   return occupied.length <= 1
-    ? { panes: [{ ...solo, size: 1 }], activePaneId: solo.id }
-    : { panes: compacted, activePaneId: nextActiveId, quadLayout, ...(candidate.quadFlip === true ? { quadFlip: true } : {}) };
+    ? { panes: [{ ...solo, size: 1 }], activePaneId: solo.id, ...soloMeta }
+    : {
+        panes: compacted,
+        activePaneId: nextActiveId,
+        quadLayout,
+        ...(candidate.quadFlip === true ? { quadFlip: true } : {}),
+        ...quadMeta,
+      };
 }
 
 function normalizeSplitTreeWorkspaceState(
@@ -534,11 +576,13 @@ export function normalizeAndroidWorkspaceState(input: unknown): AndroidWorkspace
     && normalizedPanes.some((pane) => pane.id === candidate.activePaneId)
     ? candidate.activePaneId
     : normalizedPanes[0].id;
+  const paneIds = new Set(normalizedPanes.map((pane) => pane.id));
+  const extraMeta = normalizePersistedQuadMainMeta(candidate, paneIds);
   return candidate.quadLayout !== undefined
     ? normalizeQuadWorkspaceState(candidate, panes, normalizedPanes, activePaneId)
     : candidate.splitTree === undefined
-      ? { panes: normalizedPanes, activePaneId }
-      : normalizeSplitTreeWorkspaceState(candidate.splitTree, normalizedPanes, activePaneId);
+      ? { panes: normalizedPanes, activePaneId, ...extraMeta }
+      : { ...normalizeSplitTreeWorkspaceState(candidate.splitTree, normalizedPanes, activePaneId), ...extraMeta };
 }
 
 function normalizeLegacyTerminalLayout(input: unknown): TerminalLayoutState | null {

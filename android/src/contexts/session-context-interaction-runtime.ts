@@ -262,6 +262,8 @@ export function createSessionInteractionRuntime(options: {
       workspaceSlotId?: string;
       selectedTargets?: RemoteWindowStreamTargetManifest[];
       workspaceAtlasSlots?: number[];
+      primaryTargetIds?: string[];
+      atlasPolicyOverride?: import('@zterm/shared').AtlasPolicyOverride;
       workspacePreparation?: WorkspacePreparation;
       evictStreamId?: string;
       joinGroupId?: string;
@@ -305,6 +307,8 @@ export function createSessionInteractionRuntime(options: {
       ...(startOptions.workspaceSlotId ? { workspaceSlotId: startOptions.workspaceSlotId } : {}),
       ...(startOptions.workspacePreparation ? { workspacePreparation: startOptions.workspacePreparation } : {}),
       ...(startOptions.selectedTargets ? { selectedTargets: startOptions.selectedTargets, workspaceAtlasSlots: startOptions.workspaceAtlasSlots } : {}),
+      ...(startOptions.primaryTargetIds?.length ? { primaryTargetIds: startOptions.primaryTargetIds } : {}),
+      ...(startOptions.atlasPolicyOverride ? { atlasPolicyOverride: startOptions.atlasPolicyOverride } : {}),
       ...(startOptions.evictStreamId ? { evictStreamId: startOptions.evictStreamId } : {}),
       ...(startOptions.joinGroupId ? { joinGroupId: startOptions.joinGroupId } : {}),
       ...(startOptions.networkPathHint ? { networkPathHint: startOptions.networkPathHint } : {}),
@@ -339,12 +343,18 @@ export function createSessionInteractionRuntime(options: {
     target: RemoteWindowStreamTargetManifest,
     revision?: number,
     confirmWorkspaceFocus?: boolean,
+    atlasOptions?: {
+      primaryTargetIds?: string[];
+      atlasPolicyOverride?: import('@zterm/shared').AtlasPolicyOverride;
+    },
   ) => updateRemoteWindowFocusRuntime({
       sessionId,
       streamId,
       revision,
       confirmWorkspaceFocus,
       target,
+      ...(atlasOptions?.primaryTargetIds?.length ? { primaryTargetIds: atlasOptions.primaryTargetIds } : {}),
+      ...(atlasOptions?.atlasPolicyOverride ? { atlasPolicyOverride: atlasOptions.atlasPolicyOverride } : {}),
       sessions: options.refs.stateRef.current.sessions,
       daemonConnection,
       remoteWindowMessageRuntime: options.refs.remoteWindowMessageRuntimeRef.current,

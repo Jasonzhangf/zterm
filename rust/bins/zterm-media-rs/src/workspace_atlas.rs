@@ -84,7 +84,7 @@ pub(crate) struct Plan {
     members: Vec<((u8, u32, u32), Window)>,
 }
 
-/// Immutable per-encoder metadata needed to promote any secondary window back
+/// Immutable per-encoder metadata needed to promote any secondary window(s) back
 /// to full native primary resolution without restarting capture or WebRTC.
 #[derive(Clone, Debug)]
 pub(crate) struct AtlasMeta {
@@ -92,8 +92,260 @@ pub(crate) struct AtlasMeta {
     pub members: Vec<(i32, u32, String, u32, u32)>,
     pub cols: u32,
     pub rows: u32,
+    /// Legacy single primary field kept synchronized with `primaries[0]`.
     pub primary: (i32, u32),
+    /// Ordered unique active primary keys (`1..=3` in `PrimaryPlusQuarter`).
+    pub primaries: Vec<(i32, u32)>,
     pub mode: AtlasPackingMode,
+    pub secondary_fps_divisor: u32,
+    pub policy_override: AtlasPolicyOverride,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct AtlasStartOptions {
+    pub primary_target_ids: Vec<String>,
+    pub policy_override: AtlasPolicyOverride,
+}
+
+fn host_default_atlas_policy_override_cell() -> &'static std::sync::atomic::AtomicU8 {
+    static CELL: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+    &CELL
+}
+
+pub(crate) fn host_default_atlas_policy_override() -> AtlasPolicyOverride {
+    let raw = host_default_atlas_policy_override_cell().load(std::sync::atomic::Ordering::Relaxed);
+    [
+        AtlasPolicyOverride::Auto,
+        AtlasPolicyOverride::UniformNative,
+        AtlasPolicyOverride::MultiPrimaryQuarter,
+    ]
+    .get(raw as usize)
+    .copied()
+    .unwrap_or(AtlasPolicyOverride::Auto)
+}
+
+pub(crate) fn set_host_default_atlas_policy_override(next: AtlasPolicyOverride) {
+    host_default_atlas_policy_override_cell()
+        .store(next as u8, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SubscriberAtlasIntent {
+    pub epoch: u64,
+    pub primary_target_ids: Vec<String>,
+    pub primary_keys: Vec<(i32, u32)>,
+    pub policy_override: AtlasPolicyOverride,
+    pub network_class: AtlasRouteClass,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AggregatedAtlasSubscribers {
+    pub has_any: bool,
+    pub effective_override: AtlasPolicyOverride,
+    pub effective_route_class: AtlasRouteClass,
+    pub union_primaries: Vec<(i32, u32)>,
+    pub union_primary_target_ids: Vec<String>,
+}
+
+fn subscriber_atlas_registry(
+) -> &'static std::sync::Mutex<std::collections::HashMap<String, SubscriberAtlasIntent>> {
+    static REGISTRY: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, SubscriberAtlasIntent>>,
+    > = std::sync::OnceLock::new();
+    REGISTRY.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+pub(crate) fn parse_app_window_key(target_id: &str) -> Option<(i32, u32)> {
+    let mut parts = target_id.trim().split(':');
+    let is_app_win = parts.next()? == "app-window";
+    let pid = parts.next()?.parse::<i32>().ok()?;
+    let wid = parts.next()?.parse::<u32>().ok()?;
+    let valid = is_app_win && parts.next().is_none() && pid > 0 && wid > 0;
+    valid.then_some((pid, wid))
+}
+
+pub(crate) fn dedupe_target_ids(raw: &[String]) -> Vec<String> {
+    raw.iter().fold(Vec::new(), |mut acc, item| {
+        let trimmed = item.trim();
+        let should_push = !trimmed.is_empty() && !acc.iter().any(|existing| existing == trimmed);
+        let _ = pipeline_runtime::operators::mux::mux2_lazy(
+            should_push,
+            (),
+            |_| Some(acc.push(trimmed.to_string())),
+            |_| None,
+        );
+        acc
+    })
+}
+
+pub(crate) fn resolve_primary_keys_from_target_ids(
+    members: &[(i32, u32, String)],
+    primary_target_ids: &[String],
+    fallback_primary: (i32, u32),
+) -> Vec<(i32, u32)> {
+    let resolved = dedupe_target_ids(primary_target_ids).into_iter().fold(
+        Vec::<(i32, u32)>::new(),
+        |mut acc, tid| {
+            let matched = members
+                .iter()
+                .find(|m| m.2 == tid)
+                .map(|m| (m.0, m.1))
+                .or_else(|| {
+                    parse_app_window_key(&tid)
+                        .filter(|k| members.iter().any(|m| (m.0, m.1) == *k))
+                });
+            let _ = matched.map(|key| {
+                let unique = !acc.contains(&key);
+                pipeline_runtime::operators::mux::mux2_lazy(
+                    unique,
+                    (),
+                    |_| Some(acc.push(key)),
+                    |_| None,
+                )
+            });
+            acc
+        },
+    );
+    let fallback_valid = members.iter().any(|m| (m.0, m.1) == fallback_primary);
+    let fallback = fallback_valid
+        .then_some(vec![fallback_primary])
+        .unwrap_or_else(|| members.first().map(|m| vec![(m.0, m.1)]).unwrap_or_default());
+    pipeline_runtime::operators::mux::mux2_lazy(resolved.is_empty(), (), |_| fallback, |_| resolved)
+}
+
+pub(crate) fn upsert_subscriber_atlas_intent(stream_id: &str, intent: SubscriberAtlasIntent) {
+    let _ = subscriber_atlas_registry().lock().map(|mut guard| {
+        guard.insert(stream_id.to_string(), intent);
+    });
+}
+
+pub(crate) fn update_subscriber_atlas_network_class(
+    stream_id: &str,
+    epoch: u64,
+    network_class: AtlasRouteClass,
+) {
+    let _ = subscriber_atlas_registry().lock().map(|mut guard| {
+        let _ = guard
+            .get_mut(stream_id)
+            .filter(|entry| entry.epoch == epoch)
+            .map(|entry| entry.network_class = network_class);
+    });
+}
+
+pub(crate) fn update_subscriber_atlas_focus_and_override(
+    stream_id: &str,
+    epoch: u64,
+    primary_target_ids: Vec<String>,
+    primary_keys: Vec<(i32, u32)>,
+    policy_override: Option<AtlasPolicyOverride>,
+) {
+    let _ = subscriber_atlas_registry().lock().map(|mut guard| {
+        let _ = guard
+            .get_mut(stream_id)
+            .filter(|entry| entry.epoch == epoch)
+            .map(|entry| {
+                entry.primary_target_ids = primary_target_ids;
+                entry.primary_keys = primary_keys;
+                let _ = policy_override.map(|ov| entry.policy_override = ov);
+            });
+    });
+}
+
+pub(crate) fn remove_subscriber_atlas_intent(stream_id: &str, epoch: u64) {
+    let _ = subscriber_atlas_registry().lock().map(|mut guard| {
+        let should_remove = guard
+            .get(stream_id)
+            .is_some_and(|entry| entry.epoch == epoch);
+        let _ = pipeline_runtime::operators::mux::mux2_lazy(
+            should_remove,
+            (),
+            |_| guard.remove(stream_id),
+            |_| None,
+        );
+    });
+}
+
+pub(crate) fn get_subscriber_atlas_intent(stream_id: &str) -> Option<SubscriberAtlasIntent> {
+    subscriber_atlas_registry()
+        .lock()
+        .ok()
+        .and_then(|guard| guard.get(stream_id).cloned())
+}
+
+/// Aggregates active unpaused subscribers' primary sets, explicit overrides,
+/// and route classes into one deterministic encoder-level snapshot.
+///
+/// Route isolation invariant: if ANY active unpaused subscriber is on `LanDirect`,
+/// the shared Atlas packing route resolves to `LanDirect` (`UniformNative` under `auto`)
+/// so a concurrent WAN phone never downgrades a LAN tablet's crispness.
+pub(crate) fn aggregate_atlas_subscribers(
+    subscribers: &[(String, (i32, u32), AtlasRouteClass, bool)],
+    members: &[(i32, u32, String, u32, u32)],
+) -> AggregatedAtlasSubscribers {
+    let registry = subscriber_atlas_registry().lock().ok();
+    let mut out = AggregatedAtlasSubscribers {
+        has_any: false,
+        effective_override: host_default_atlas_policy_override(),
+        effective_route_class: AtlasRouteClass::WanRelay,
+        union_primaries: Vec::new(),
+        union_primary_target_ids: Vec::new(),
+    };
+    let mut any_lan = false;
+    subscribers.iter().for_each(|(sid, fallback_focus, route_class, video_paused)| {
+        out.has_any = true;
+        let active_unpaused = !*video_paused;
+        let _ = pipeline_runtime::operators::mux::mux2_lazy(
+            active_unpaused,
+            (),
+            |_| {
+                any_lan |= *route_class == AtlasRouteClass::LanDirect;
+                let intent = registry.as_ref().and_then(|g| g.get(sid));
+                let _ = intent.map(|it| {
+                    out.effective_override = out
+                        .effective_override
+                        .merge_subscriber_override(it.policy_override);
+                });
+                let keys: Vec<(i32, u32)> = intent
+                    .filter(|it| !it.primary_keys.is_empty())
+                    .map(|it| {
+                        it.primary_keys
+                            .iter()
+                            .copied()
+                            .filter(|k| members.iter().any(|m| (m.0, m.1) == *k))
+                            .collect::<Vec<_>>()
+                    })
+                    .filter(|ks| !ks.is_empty())
+                    .unwrap_or_else(|| vec![*fallback_focus]);
+                keys.into_iter().for_each(|key| {
+                    let member_match = members.iter().find(|m| (m.0, m.1) == key);
+                    let _ = member_match.map(|m| {
+                        let is_new = !out.union_primaries.contains(&key);
+                        pipeline_runtime::operators::mux::mux2_lazy(
+                            is_new,
+                            (),
+                            |_| {
+                                out.union_primaries.push(key);
+                                out.union_primary_target_ids.push(m.2.clone());
+                            },
+                            |_| (),
+                        )
+                    });
+                });
+            },
+            |_| (),
+        );
+    });
+    out.effective_route_class = AtlasRouteClass::from_is_lan_direct(any_lan);
+    out
+}
+
+/// Splits host windows beyond `MAX_ATLAS_GROUP_MEMBERS` (9) into sequential
+/// bounded groups, preserving the first 9 windows in the primary group.
+pub(crate) fn split_atlas_groups_with_overflow(members: &[Window]) -> Vec<Vec<Window>> {
+    members
+        .chunks(MAX_ATLAS_GROUP_MEMBERS)
+        .map(|chunk| chunk.to_vec())
+        .collect()
 }
 
 pub(crate) struct Atlas {
@@ -105,10 +357,11 @@ pub(crate) struct Atlas {
 
 fn atlas_from_layout(
     members: &[(i32, u32, String, u32, u32)],
-    primary_key: (i32, u32),
+    primaries: &[(i32, u32)],
     cols: u32,
     rows: u32,
     mode: AtlasPackingMode,
+    secondary_fps_divisor: u32,
     layout_data: crate::workspace_atlas_chips::AtlasTileLayout,
 ) -> Atlas {
     let slots = layout_data
@@ -124,6 +377,16 @@ fn atlas_from_layout(
             nh: slot.nh,
         })
         .collect();
+    let primary_key = primaries
+        .first()
+        .copied()
+        .or_else(|| members.first().map(|m| (m.0, m.1)))
+        .unwrap_or((0, 0));
+    let eff_fps_divisor = pipeline_runtime::operators::mux::mux2(
+        mode == AtlasPackingMode::PrimaryPlusQuarter && secondary_fps_divisor > 0,
+        secondary_fps_divisor,
+        1,
+    );
     Atlas {
         canvas: layout_data.canvas,
         tiles: layout_data.tiles,
@@ -138,23 +401,28 @@ fn atlas_from_layout(
             cols,
             rows,
             primary: primary_key,
+            primaries: primaries.to_vec(),
             mode,
+            secondary_fps_divisor: eff_fps_divisor,
+            policy_override: AtlasPolicyOverride::Auto,
         },
     }
 }
 
-/// Thin shell over `media.atlas.primary_secondary_tiles`: forwards members and
-/// primary selection to the pure Rust chip circuit and projects the tile layout.
-pub(crate) fn compute_primary_secondary_tiles(
+/// Thin shell over `media.atlas.primary_secondary_tiles` supporting `K ∈ {1,2,3}`
+/// primaries and `2..=9` total members.
+pub(crate) fn compute_multi_primary_secondary_tiles(
     members: &[(i32, u32, String, u32, u32)],
-    primary_key: (i32, u32),
+    primary_keys: &[(i32, u32)],
     cols: u32,
     rows: u32,
+    secondary_fps_divisor: u32,
 ) -> Option<Atlas> {
     use crate::workspace_atlas_chips::{
         workspace_atlas_primary_secondary_chips, AtlasMemberInput, AtlasPrimarySecondaryRequest,
         DEFAULT_ATLAS_GEOMETRY_COLD_POLICY,
     };
+    let primary_key = primary_keys.first().copied()?;
     let request = AtlasPrimarySecondaryRequest {
         members: members
             .iter()
@@ -167,6 +435,8 @@ pub(crate) fn compute_primary_secondary_tiles(
             })
             .collect(),
         primary: primary_key,
+        primaries: primary_keys.to_vec(),
+        secondary_fps_divisor,
         cols,
         rows,
     };
@@ -175,12 +445,30 @@ pub(crate) fn compute_primary_secondary_tiles(
         .expect("workspace_atlas_primary_secondary_chips")?;
     Some(atlas_from_layout(
         members,
-        primary_key,
+        primary_keys,
         cols,
         rows,
         AtlasPackingMode::PrimaryPlusQuarter,
+        secondary_fps_divisor,
         layout_data,
     ))
+}
+
+/// Thin shell over `media.atlas.primary_secondary_tiles`: forwards members and
+/// single primary selection to the pure Rust chip circuit and projects the tile layout.
+pub(crate) fn compute_primary_secondary_tiles(
+    members: &[(i32, u32, String, u32, u32)],
+    primary_key: (i32, u32),
+    cols: u32,
+    rows: u32,
+) -> Option<Atlas> {
+    compute_multi_primary_secondary_tiles(
+        members,
+        &[primary_key],
+        cols,
+        rows,
+        DEFAULT_SECONDARY_FPS_DIVISOR,
+    )
 }
 
 /// Thin shell over `media.atlas.uniform_native_tiles`: forwards members to the
@@ -215,12 +503,36 @@ pub(crate) fn compute_uniform_native_tiles(
         .expect("workspace_atlas_uniform_native_chips")?;
     Some(atlas_from_layout(
         members,
-        primary_key,
+        &[primary_key],
         cols,
         rows,
         AtlasPackingMode::UniformNative,
+        1,
         layout_data,
     ))
+}
+
+pub(crate) fn compute_atlas_tiles_for_primaries(
+    members: &[(i32, u32, String, u32, u32)],
+    primary_keys: &[(i32, u32)],
+    cols: u32,
+    rows: u32,
+    mode: AtlasPackingMode,
+    secondary_fps_divisor: u32,
+) -> Option<Atlas> {
+    let fallback_key = primary_keys
+        .first()
+        .copied()
+        .or_else(|| members.first().map(|m| (m.0, m.1)))?;
+    let use_uniform = mode == AtlasPackingMode::UniformNative
+        || primary_keys.is_empty()
+        || primary_keys.len() > MAX_MULTI_PRIMARY_COUNT;
+    pipeline_runtime::operators::mux::mux2_lazy(
+        use_uniform,
+        (),
+        |_| compute_uniform_native_tiles(members, fallback_key, cols, rows),
+        |_| compute_multi_primary_secondary_tiles(members, primary_keys, cols, rows, secondary_fps_divisor),
+    )
 }
 
 pub(crate) fn compute_atlas_tiles(
@@ -230,10 +542,14 @@ pub(crate) fn compute_atlas_tiles(
     rows: u32,
     mode: AtlasPackingMode,
 ) -> Option<Atlas> {
-    match mode {
-        AtlasPackingMode::UniformNative => compute_uniform_native_tiles(members, primary_key, cols, rows),
-        AtlasPackingMode::PrimaryPlusQuarter => compute_primary_secondary_tiles(members, primary_key, cols, rows),
-    }
+    compute_atlas_tiles_for_primaries(
+        members,
+        &[primary_key],
+        cols,
+        rows,
+        mode,
+        DEFAULT_SECONDARY_FPS_DIVISOR,
+    )
 }
 
 // Exact member grants, independent of the client-supplied capability booleans.
@@ -274,9 +590,9 @@ pub(crate) fn prepare(
     })
 }
 
-/// Builds a host-supported 1+4 subset suggestion (`primary` + up to 4 valid
-/// distinct windows from `targets`) when a requested combination conflicts with
-/// host limits or contains stale/disallowed windows.
+/// Builds a host-supported group suggestion (`primary` + up to 8 valid distinct
+/// windows from `targets`, max 9 total) when a requested combination conflicts
+/// with host limits or contains stale/disallowed windows.
 pub(crate) fn build_supported_group_suggestion(
     catalog: &serde_json::Value,
     primary: &Window,
@@ -286,11 +602,11 @@ pub(crate) fn build_supported_group_suggestion(
         return None;
     }
     let rows = catalog["windows"].as_array()?;
-    let mut members: Vec<(i32, u32, String, String)> = Vec::with_capacity(5);
+    let mut members: Vec<(i32, u32, String, String)> = Vec::with_capacity(MAX_ATLAS_GROUP_MEMBERS);
     let mut seen_wids: std::collections::HashSet<u32> = std::collections::HashSet::new();
     let ordered = std::iter::once(primary).chain(targets.iter());
     for (pid, wid, id) in ordered {
-        if members.len() >= 5 {
+        if members.len() >= MAX_ATLAS_GROUP_MEMBERS {
             break;
         }
         if !seen_wids.insert(*wid) {
@@ -347,7 +663,7 @@ pub(crate) fn save_persisted_shared_group(
     catalog_windows: Option<&[serde_json::Value]>,
     windows: &[(i32, u32, String)],
 ) -> std::io::Result<()> {
-    if !(2..=5).contains(&windows.len()) {
+    if !(2..=MAX_ATLAS_GROUP_MEMBERS).contains(&windows.len()) {
         return Ok(());
     }
     let members: Vec<PersistedSharedGroupMember> = windows
@@ -412,7 +728,7 @@ pub(crate) fn resolve_persisted_shared_group_against_catalog(
     saved: &PersistedSharedGroup,
     catalog_windows: &[serde_json::Value],
 ) -> Option<serde_json::Value> {
-    let mut matched: Vec<(i32, u32, String, String)> = Vec::with_capacity(5);
+    let mut matched: Vec<(i32, u32, String, String)> = Vec::with_capacity(MAX_ATLAS_GROUP_MEMBERS);
     let mut seen_wids = std::collections::HashSet::<u32>::new();
     let eligible = |row: &&serde_json::Value| -> bool {
         row["workspaceAtlas"] == true && row["workspaceAtlasSlots"] == true
@@ -429,7 +745,7 @@ pub(crate) fn resolve_persisted_shared_group_against_catalog(
     };
 
     for member in &saved.members {
-        if matched.len() >= 5 {
+        if matched.len() >= MAX_ATLAS_GROUP_MEMBERS {
             break;
         }
         let exact = catalog_windows.iter().filter(eligible).find(|row| {
@@ -509,6 +825,23 @@ impl Plan {
         sources: &[ActiveStagedSlot],
         mode: AtlasPackingMode,
     ) -> Option<Atlas> {
+        self.confirm_with_mode_and_primaries(
+            catalog,
+            sources,
+            mode,
+            &[self.primary],
+            DEFAULT_SECONDARY_FPS_DIVISOR,
+        )
+    }
+
+    pub(crate) fn confirm_with_mode_and_primaries(
+        &self,
+        catalog: &serde_json::Value,
+        sources: &[ActiveStagedSlot],
+        mode: AtlasPackingMode,
+        primary_keys: &[(i32, u32)],
+        secondary_fps_divisor: u32,
+    ) -> Option<Atlas> {
         if sources.len() != self.members.len() {
             return None;
         }
@@ -543,7 +876,14 @@ impl Plan {
         }
         let max_slot = self.members.iter().map(|(cell, _)| cell.0).max()?;
         let (cols, rows) = resolve_atlas_grid(max_slot)?;
-        compute_atlas_tiles(&members, self.primary, cols, rows, mode)
+        compute_atlas_tiles_for_primaries(
+            &members,
+            primary_keys,
+            cols,
+            rows,
+            mode,
+            secondary_fps_divisor,
+        )
     }
 
     pub(crate) fn numbers(&self) -> Vec<u8> {
@@ -941,20 +1281,373 @@ mod tests {
 
     #[test]
     fn builds_supported_1plus4_group_suggestion_preserving_primary() {
-        let six = [source(1), source(2), source(3), source(4), source(5), source(6)];
-        let catalog = readback(&six);
-        let targets: Vec<_> = six.iter().map(|s| (s.pid, s.window_id, s.target_id.clone())).collect();
+        let ten: Vec<_> = (1..=10).map(source).collect();
+        let catalog = readback(&ten);
+        let targets: Vec<_> = ten.iter().map(|s| (s.pid, s.window_id, s.target_id.clone())).collect();
         let suggested = build_supported_group_suggestion(&catalog, &targets[2], &targets).unwrap();
-        assert_eq!(suggested.len(), 5);
+        assert_eq!(suggested.len(), MAX_ATLAS_GROUP_MEMBERS);
         assert_eq!((suggested[0].0, suggested[0].1), (targets[2].0, targets[2].1));
-        assert!(suggested.iter().all(|m| m.0 != 6));
+        assert!(suggested.iter().all(|m| m.0 != 10));
 
         let mut partial_cat = catalog.clone();
         partial_cat["windows"][1]["workspaceAtlas"] = serde_json::json!(false);
         let filtered = build_supported_group_suggestion(&partial_cat, &targets[0], &targets).unwrap();
-        assert_eq!(filtered.len(), 5);
+        assert_eq!(filtered.len(), MAX_ATLAS_GROUP_MEMBERS);
         assert!(filtered.iter().all(|m| m.0 != 2));
         assert_eq!(filtered[0].0, 1);
+    }
+
+    #[test]
+    fn multi_primary_packing_covers_1plus4_2plus4_2plus6_3plus6_without_overlap() {
+        use crate::workspace_atlas_chips::{
+            workspace_atlas_primary_secondary_chips, AtlasMemberInput,
+            AtlasPrimarySecondaryRequest, DEFAULT_ATLAS_GEOMETRY_COLD_POLICY,
+        };
+
+        let assert_layout_invariants = |name: &str, members: Vec<(i32, u32, String, u32, u32)>, primaries: &[(i32, u32)], expect_unscaled: bool| {
+            let member_w = members[0].3;
+            let member_h = members[0].4;
+            let req = AtlasPrimarySecondaryRequest {
+                members: members
+                    .iter()
+                    .map(|m| AtlasMemberInput {
+                        pid: m.0,
+                        window_id: m.1,
+                        target_id: m.2.clone(),
+                        native_w: m.3,
+                        native_h: m.4,
+                    })
+                    .collect(),
+                primary: primaries[0],
+                primaries: primaries.to_vec(),
+                secondary_fps_divisor: 3,
+                cols: 3,
+                rows: 3,
+            };
+            let layout = workspace_atlas_primary_secondary_chips()
+                .run(&DEFAULT_ATLAS_GEOMETRY_COLD_POLICY, req)
+                .expect("chip run")
+                .expect(name);
+
+            assert_eq!(layout.primary_count, primaries.len(), "{name}: primary_count");
+            assert_eq!(layout.secondary_count, members.len() - primaries.len(), "{name}: secondary_count");
+            assert_eq!(layout.canvas.0 % 2, 0, "{name}: even canvas width");
+            assert_eq!(layout.canvas.1 % 2, 0, "{name}: even canvas height");
+            assert!(layout.canvas.0 <= MAX_ATLAS_AXIS, "{name}: canvas width <= MAX_ATLAS_AXIS");
+            assert!(layout.canvas.1 <= MAX_ATLAS_AXIS, "{name}: canvas height <= MAX_ATLAS_AXIS");
+            assert!(
+                (layout.canvas.0 as u64) * (layout.canvas.1 as u64) <= MAX_ATLAS_PIXELS,
+                "{name}: canvas pixels <= MAX_ATLAS_PIXELS"
+            );
+
+            let primary_tiles: Vec<_> = layout
+                .tiles
+                .iter()
+                .zip(layout.slots.iter())
+                .filter(|(_, s)| s.is_primary)
+                .collect();
+            let secondary_tiles: Vec<_> = layout
+                .tiles
+                .iter()
+                .zip(layout.slots.iter())
+                .filter(|(_, s)| !s.is_primary)
+                .collect();
+            assert_eq!(primary_tiles.len(), primaries.len(), "{name}: primary tile count");
+            assert_eq!(secondary_tiles.len(), members.len() - primaries.len(), "{name}: secondary tile count");
+
+            let p0_w = primary_tiles[0].0[4];
+            let p0_h = primary_tiles[0].0[5];
+            primary_tiles.iter().for_each(|(t, s)| {
+                assert_eq!(s.fps_divisor, 1, "{name}: primary fps_divisor must be 1");
+                assert_eq!(t[4], p0_w, "{name}: all primaries must share full width");
+                assert_eq!(t[5], p0_h, "{name}: all primaries must share full height");
+                let _ = expect_unscaled.then(|| {
+                    assert_eq!((t[4], t[5]), (member_w, member_h), "{name}: primary must remain full native");
+                });
+            });
+            secondary_tiles.iter().for_each(|(t, s)| {
+                assert_eq!(s.fps_divisor, 3, "{name}: secondary fps_divisor must be 3");
+                // Secondary tiles are 1/2 edge (1/4 area) of primary tiles (within 2px even rounding).
+                assert!(
+                    t[4] * 2 >= p0_w.saturating_sub(4) && t[4] * 2 <= p0_w + 4,
+                    "{name}: secondary width {} not ~1/2 of primary width {}",
+                    t[4],
+                    p0_w
+                );
+                assert!(
+                    t[5] * 2 >= p0_h.saturating_sub(4) && t[5] * 2 <= p0_h + 4,
+                    "{name}: secondary height {} not ~1/2 of primary height {}",
+                    t[5],
+                    p0_h
+                );
+                let _ = expect_unscaled.then(|| {
+                    assert_eq!(
+                        (t[4], t[5]),
+                        (((member_w / 2) & !1).max(2), ((member_h / 2) & !1).max(2)),
+                        "{name}: secondary must be exact 1/2 edge"
+                    );
+                });
+            });
+
+            layout.tiles.iter().enumerate().for_each(|(i, a)| {
+                assert!(a[2] + a[4] <= layout.canvas.0, "{name}: tile {i} overflows canvas x");
+                assert!(a[3] + a[5] <= layout.canvas.1, "{name}: tile {i} overflows canvas y");
+                layout.tiles.iter().enumerate().skip(i + 1).for_each(|(j, b)| {
+                    let overlap_x = a[2] < b[2] + b[4] && a[2] + a[4] > b[2];
+                    let overlap_y = a[3] < b[3] + b[5] && a[3] + a[5] > b[3];
+                    assert!(!(overlap_x && overlap_y), "{name}: tiles {i} and {j} overlapped");
+                });
+            });
+            layout
+        };
+
+        let make_members = |n: usize, w: u32, h: u32| -> Vec<(i32, u32, String, u32, u32)> {
+            (1..=n)
+                .map(|i| (i as i32, i as u32 * 10, format!("app-window:{i}:{}", i * 10), w, h))
+                .collect()
+        };
+
+        // 1+4 native 600x750
+        assert_layout_invariants("1+4 portrait", make_members(5, 600, 750), &[(1, 10)], true);
+        // 2+4 native 1200x1500 AND 1920x1080 both fit 1.0x unscaled!
+        let l24 = assert_layout_invariants("2+4 portrait", make_members(6, 1200, 1500), &[(1, 10), (2, 20)], true);
+        assert_layout_invariants("2+4 1080p", make_members(6, 1920, 1080), &[(1, 10), (3, 30)], true);
+        // Swapping which 2 members are primary keeps canvas invariant!
+        let l24_swapped = assert_layout_invariants("2+4 portrait swapped", make_members(6, 1200, 1500), &[(5, 50), (6, 60)], true);
+        assert_eq!(l24.canvas, l24_swapped.canvas);
+        // 2+6 native 1200x1500 fits 1.0x unscaled; 1920x1080 scales uniformly within 4K envelope.
+        assert_layout_invariants("2+6 portrait", make_members(8, 1200, 1500), &[(1, 10), (2, 20)], true);
+        assert_layout_invariants("2+6 1080p", make_members(8, 1920, 1080), &[(1, 10), (4, 40)], false);
+        // 3+6 (9 total) fits cleanly inside 4096x2304 with all 3 primaries at identical large size.
+        assert_layout_invariants("3+6 portrait", make_members(9, 1200, 1500), &[(1, 10), (2, 20), (3, 30)], false);
+        assert_layout_invariants("3+6 1080p", make_members(9, 1920, 1080), &[(1, 10), (5, 50), (9, 90)], false);
+        // 3+0 (all primary) fits cleanly with no secondary strip.
+        assert_layout_invariants("3+0 1080p", make_members(3, 1920, 1080), &[(1, 10), (2, 20), (3, 30)], false);
+
+        // >3 divergent primaries fall back cleanly to UniformNative via compute_atlas_tiles_for_primaries.
+        let nine = make_members(9, 1200, 1000);
+        let fallback = compute_atlas_tiles_for_primaries(
+            &nine,
+            &[(1, 10), (2, 20), (3, 30), (4, 40)],
+            3,
+            3,
+            AtlasPackingMode::PrimaryPlusQuarter,
+            3,
+        )
+        .expect("4-primary fallback must succeed");
+        assert_eq!(fallback.meta.mode, AtlasPackingMode::UniformNative);
+        assert_eq!(fallback.meta.secondary_fps_divisor, 1);
+        assert!(fallback.tiles.iter().all(|t| t[4] == fallback.tiles[0][4] && t[5] == fallback.tiles[0][5]));
+
+        // Single-primary backward-compat request (empty primaries Vec) still works.
+        let legacy_req = AtlasPrimarySecondaryRequest {
+            members: make_members(5, 600, 750)
+                .into_iter()
+                .map(|m| AtlasMemberInput { pid: m.0, window_id: m.1, target_id: m.2, native_w: m.3, native_h: m.4 })
+                .collect(),
+            primary: (1, 10),
+            primaries: vec![],
+            secondary_fps_divisor: 0,
+            cols: 3,
+            rows: 2,
+        };
+        let legacy = workspace_atlas_primary_secondary_chips()
+            .run(&DEFAULT_ATLAS_GEOMETRY_COLD_POLICY, legacy_req)
+            .expect("legacy chip run")
+            .expect("legacy layout");
+        assert_eq!(legacy.canvas, (1200, 750));
+        assert_eq!(legacy.primary_count, 1);
+        assert_eq!(legacy.secondary_count, 4);
+    }
+
+    #[test]
+    fn overflow_beyond_nine_members_splits_into_subsequent_groups() {
+        let win = |n: i32| (n, n as u32 * 10, format!("app-window:{n}:{}", n * 10));
+        let nine: Vec<_> = (1..=9).map(win).collect();
+        let ten: Vec<_> = (1..=10).map(win).collect();
+        let eleven: Vec<_> = (1..=11).map(win).collect();
+        let eighteen: Vec<_> = (1..=18).map(win).collect();
+
+        let s9 = split_atlas_groups_with_overflow(&nine);
+        assert_eq!(s9.len(), 1);
+        assert_eq!(s9[0].len(), 9);
+
+        let s10 = split_atlas_groups_with_overflow(&ten);
+        assert_eq!(s10.len(), 2);
+        assert_eq!(s10[0].len(), 9);
+        assert_eq!(s10[1].len(), 1);
+        assert_eq!(s10[1][0].0, 10);
+
+        let s11 = split_atlas_groups_with_overflow(&eleven);
+        assert_eq!(s11.len(), 2);
+        assert_eq!(s11[0].len(), 9);
+        assert_eq!(s11[1].len(), 2);
+
+        let s18 = split_atlas_groups_with_overflow(&eighteen);
+        assert_eq!(s18.len(), 2);
+        assert_eq!(s18[0].len(), 9);
+        assert_eq!(s18[1].len(), 9);
+    }
+
+    #[test]
+    fn persisted_shared_group_accepts_up_to_nine_members_and_ignores_ten() {
+        let dir = std::env::temp_dir().join(format!("zterm-shared-group-cap9-{}", std::process::id()));
+        let path = dir.join("shared-app-group.json");
+        let _ = std::fs::remove_dir_all(&dir);
+        let catalog: Vec<serde_json::Value> = (1..=10)
+            .map(|i| {
+                serde_json::json!({
+                    "pid": i * 10,
+                    "windowId": format!("{}", i * 100),
+                    "appBundleId": format!("com.test.app{i}"),
+                    "ownerName": format!("App{i}"),
+                    "title": format!("Win{i}"),
+                    "workspaceAtlas": true,
+                    "workspaceAtlasSlots": true,
+                })
+            })
+            .collect();
+        let nine: Vec<_> = (1..=9)
+            .map(|i| (i * 10, (i * 100) as u32, format!("app-window:{}:{}", i * 10, i * 100)))
+            .collect();
+        let ten: Vec<_> = (1..=10)
+            .map(|i| (i * 10, (i * 100) as u32, format!("app-window:{}:{}", i * 10, i * 100)))
+            .collect();
+
+        // 10 members exceed cap=9 and are not persisted as a single group.
+        save_persisted_shared_group(&path, Some(&catalog), &ten).unwrap();
+        assert!(load_persisted_shared_group(&path).is_none());
+
+        // 9 members persist and resolve cleanly back to 9 members.
+        save_persisted_shared_group(&path, Some(&catalog), &nine).unwrap();
+        let loaded = load_persisted_shared_group(&path).unwrap();
+        assert_eq!(loaded.members.len(), 9);
+        let resolved = resolve_persisted_shared_group_against_catalog(&loaded, &catalog).unwrap();
+        assert_eq!(resolved["members"].as_array().unwrap().len(), 9);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn aggregate_subscribers_computes_primary_union_and_protects_lan_from_wan() {
+        let members: Vec<_> = (1..=6)
+            .map(|i| (i, i as u32 * 10, format!("app-window:{i}:{}", i * 10), 1200, 1000))
+            .collect();
+        let sid_tablet = format!("test-tablet-{}", std::process::id());
+        let sid_phone = format!("test-phone-{}", std::process::id());
+        let sid_paused = format!("test-paused-{}", std::process::id());
+
+        upsert_subscriber_atlas_intent(
+            &sid_tablet,
+            SubscriberAtlasIntent {
+                epoch: 1,
+                primary_target_ids: vec!["app-window:1:10".into(), "app-window:2:20".into()],
+                primary_keys: vec![(1, 10), (2, 20)],
+                policy_override: AtlasPolicyOverride::Auto,
+                network_class: AtlasRouteClass::LanDirect,
+            },
+        );
+        upsert_subscriber_atlas_intent(
+            &sid_phone,
+            SubscriberAtlasIntent {
+                epoch: 1,
+                primary_target_ids: vec!["app-window:3:30".into()],
+                primary_keys: vec![(3, 30)],
+                policy_override: AtlasPolicyOverride::Auto,
+                network_class: AtlasRouteClass::WanRelay,
+            },
+        );
+        upsert_subscriber_atlas_intent(
+            &sid_paused,
+            SubscriberAtlasIntent {
+                epoch: 1,
+                primary_target_ids: vec!["app-window:4:40".into()],
+                primary_keys: vec![(4, 40)],
+                policy_override: AtlasPolicyOverride::UniformNative,
+                network_class: AtlasRouteClass::WanRelay,
+            },
+        );
+
+        // Concurrent LAN tablet + WAN phone (plus paused 4th window):
+        // - Paused subscriber ignored
+        // - Union primaries = [1, 2, 3] (3 <= 3)
+        // - Effective route class = LanDirect (WAN phone does NOT downgrade LAN tablet!)
+        // - Effective mode under auto = UniformNative
+        let agg_mixed = aggregate_atlas_subscribers(
+            &[
+                (sid_tablet.clone(), (1, 10), AtlasRouteClass::LanDirect, false),
+                (sid_phone.clone(), (3, 30), AtlasRouteClass::WanRelay, false),
+                (sid_paused.clone(), (4, 40), AtlasRouteClass::WanRelay, true),
+            ],
+            &members,
+        );
+        assert_eq!(agg_mixed.union_primaries, vec![(1, 10), (2, 20), (3, 30)]);
+        assert_eq!(agg_mixed.effective_route_class, AtlasRouteClass::LanDirect);
+        assert_eq!(agg_mixed.effective_override, AtlasPolicyOverride::Auto);
+        assert_eq!(
+            resolve_atlas_packing_mode_for_policy(
+                agg_mixed.effective_override,
+                agg_mixed.effective_route_class,
+                agg_mixed.union_primaries.len()
+            ),
+            AtlasPackingMode::UniformNative
+        );
+
+        // Unpausing 4th subscriber pushes union to 4 (>3), forcing UniformNative even under MultiPrimaryQuarter!
+        update_subscriber_atlas_focus_and_override(
+            &sid_phone,
+            1,
+            vec!["app-window:3:30".into()],
+            vec![(3, 30)],
+            Some(AtlasPolicyOverride::MultiPrimaryQuarter),
+        );
+        let agg_four = aggregate_atlas_subscribers(
+            &[
+                (sid_tablet.clone(), (1, 10), AtlasRouteClass::WanRelay, false),
+                (sid_phone.clone(), (3, 30), AtlasRouteClass::WanRelay, false),
+                (sid_paused.clone(), (4, 40), AtlasRouteClass::WanRelay, false),
+            ],
+            &members,
+        );
+        assert_eq!(agg_four.union_primaries.len(), 4);
+        assert_eq!(
+            resolve_atlas_packing_mode_for_policy(
+                agg_four.effective_override,
+                agg_four.effective_route_class,
+                agg_four.union_primaries.len()
+            ),
+            AtlasPackingMode::UniformNative
+        );
+
+        // Single WAN subscriber with 2 primaries under Auto resolves to PrimaryPlusQuarter (2+4)!
+        update_subscriber_atlas_focus_and_override(
+            &sid_tablet,
+            1,
+            vec!["app-window:1:10".into(), "app-window:2:20".into()],
+            vec![(1, 10), (2, 20)],
+            Some(AtlasPolicyOverride::Auto),
+        );
+        let agg_wan = aggregate_atlas_subscribers(
+            &[(sid_tablet.clone(), (1, 10), AtlasRouteClass::WanRelay, false)],
+            &members,
+        );
+        assert_eq!(agg_wan.union_primaries, vec![(1, 10), (2, 20)]);
+        assert_eq!(agg_wan.effective_route_class, AtlasRouteClass::WanRelay);
+        assert_eq!(
+            resolve_atlas_packing_mode_for_policy(
+                agg_wan.effective_override,
+                agg_wan.effective_route_class,
+                agg_wan.union_primaries.len()
+            ),
+            AtlasPackingMode::PrimaryPlusQuarter
+        );
+
+        // Epoch fencing prevents stale remove from deleting a newer epoch.
+        remove_subscriber_atlas_intent(&sid_tablet, 999);
+        assert!(get_subscriber_atlas_intent(&sid_tablet).is_some());
+        remove_subscriber_atlas_intent(&sid_tablet, 1);
+        assert!(get_subscriber_atlas_intent(&sid_tablet).is_none());
+        remove_subscriber_atlas_intent(&sid_phone, 1);
+        remove_subscriber_atlas_intent(&sid_paused, 1);
     }
 
     #[test]

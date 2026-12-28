@@ -521,6 +521,7 @@
         "src/pages/",
         "src/components/hub/",
         "src/lib/clipboard-hub-sync-client.ts",
+        "src/lib/panel-screenshot-clipboard.ts",
         "src/lib/quick-drop-executor.ts",
         "src/live-tui-runtime-chips.ts",
         "src/live-tui-runtime-chips.tables.generated.ts",

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { ATLAS_POLICY_OVERRIDE_OPTIONS, type AtlasPolicyOverride } from '@zterm/shared';
 import { MinimalIcon } from '../components/ambient';
 import './workspace.css';
 
@@ -20,6 +21,8 @@ export function WorkspaceTabStrip({
   quadMainColumns = 1,
   quadMaxMainColumns = 1,
   onSelectQuadMainColumns,
+  atlasPolicyOverride = 'auto',
+  onSelectAtlasPolicyOverride,
 }: {
   tabs: WorkspaceTabItem[];
   onSelect: (id: string) => void;
@@ -37,6 +40,8 @@ export function WorkspaceTabStrip({
   quadMainColumns?: 1 | 2 | 3;
   quadMaxMainColumns?: 1 | 2 | 3;
   onSelectQuadMainColumns?: (cols: 1 | 2 | 3) => void;
+  atlasPolicyOverride?: AtlasPolicyOverride;
+  onSelectAtlasPolicyOverride?: (mode: AtlasPolicyOverride) => void;
 }) {
   const [open, setOpen] = useState<'split' | 'menu' | null>(null);
   const active = useRef<HTMLButtonElement>(null);
@@ -118,6 +123,32 @@ return () => {
                 {count}
               </button>
             ))}
+        </div>
+      )}
+      {onSelectAtlasPolicyOverride && (
+        <div
+          className="workspace-policy-toggle"
+          role="group"
+          aria-label="画质与带宽策略"
+          data-testid="workspace-atlas-policy-toggle"
+        >
+          {ATLAS_POLICY_OVERRIDE_OPTIONS.map((option) => {
+            const active = atlasPolicyOverride === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                data-testid={`workspace-atlas-policy-${option.value}`}
+                aria-label={option.label}
+                title={option.description}
+                aria-pressed={active}
+                data-active={active ? 'true' : 'false'}
+                onClick={() => onSelectAtlasPolicyOverride(option.value)}
+              >
+                {option.shortLabel}
+              </button>
+            );
+          })}
         </div>
       )}
       {onToggleFloatingWindow && (

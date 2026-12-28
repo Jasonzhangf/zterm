@@ -75,6 +75,8 @@ interface RemoteWindowStreamMessageRuntimeLike extends RemoteWindowCatalogMessag
       confirmWorkspaceFocus?: boolean;
       revision?: number;
       target: RemoteWindowStreamTargetManifest;
+      primaryTargetIds?: string[];
+      atlasPolicyOverride?: import('@zterm/shared').AtlasPolicyOverride;
       sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
     },
   ) => void | Promise<void>;
@@ -471,6 +473,8 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
   workspaceSlotId?: string;
   selectedTargets?: RemoteWindowStreamTargetManifest[];
   workspaceAtlasSlots?: number[];
+  primaryTargetIds?: string[];
+  atlasPolicyOverride?: import('@zterm/shared').AtlasPolicyOverride;
   workspacePreparation?: WorkspacePreparation;
   evictStreamId?: string;
   joinGroupId?: string;
@@ -592,6 +596,8 @@ return options.remoteWindowReceiverRuntime.startStream({
               : {}),
           }
         : {}),
+      ...(options.primaryTargetIds?.length ? { primaryTargetIds: options.primaryTargetIds } : {}),
+      ...(options.atlasPolicyOverride ? { atlasPolicyOverride: options.atlasPolicyOverride } : {}),
       ...(options.workspacePreparation ? { workspacePreparation: options.workspacePreparation, workspaceSocket: readLiveWs } : {}),
       iceServers: iceServers?.map((server) => ({ ...server })) as Array<Record<string, unknown>> | undefined,
       iceTransportPolicy,
@@ -644,6 +650,8 @@ export function updateRemoteWindowFocusRuntime(options: {
   confirmWorkspaceFocus?: boolean;
   revision?: number;
   target: RemoteWindowStreamTargetManifest;
+  primaryTargetIds?: string[];
+  atlasPolicyOverride?: import('@zterm/shared').AtlasPolicyOverride;
   sessions: Session[];
   daemonConnection: ClientDaemonConnection;
   remoteWindowMessageRuntime: RemoteWindowStreamMessageRuntimeLike;
@@ -663,6 +671,8 @@ return options.remoteWindowMessageRuntime.sendStreamUpdateFocus(targetSessionId,
     ...(options.confirmWorkspaceFocus ? { confirmWorkspaceFocus: true } : {}),
     revision: options.revision ?? 1,
     target: options.target,
+    ...(options.primaryTargetIds?.length ? { primaryTargetIds: options.primaryTargetIds } : {}),
+    ...(options.atlasPolicyOverride ? { atlasPolicyOverride: options.atlasPolicyOverride } : {}),
     sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
   });
 }

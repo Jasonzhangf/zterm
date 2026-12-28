@@ -96,6 +96,7 @@ import {
   RemoteWindowDirectLaunchShield,
   useTerminalWorkspaceStageProjection,
 } from './TerminalWorkspaceStageProjection';
+import { bindGlobalClipboardImagePasteListener, resolveGlobalClipboardPastePlan } from '../lib/panel-screenshot-clipboard';
 
 export {
   NETWORK_BANNER_GRACE_MS,
@@ -815,13 +816,38 @@ return undefined;
     setAttachmentDrawerOpen(true);
   }, []);
 
+  const handleRemoteClipboardWithGlobalImage = useCallback(async (direction: 'pull' | 'paste') => {
+    const context = remoteWindowInputContextRef.current;
+    const plan = direction === 'paste' && onImagePaste
+      ? resolveGlobalClipboardPastePlan(context ? 'remote-window' : 'tui')
+      : null;
+    const targetSessionId = context?.sessionId ?? terminalActionSessionId;
+    return plan?.kind === 'paste-image' && targetSessionId
+      ? Promise.resolve(handleQuickBarImagePaste(targetSessionId, plan.file))
+      : handleRemoteClipboard(direction);
+  }, [handleQuickBarImagePaste, handleRemoteClipboard, onImagePaste, terminalActionSessionId]);
+
+  useEffect(() => (
+    onImagePaste
+      ? bindGlobalClipboardImagePasteListener(window, () => {
+          const context = remoteWindowInputContextRef.current;
+          const plan = resolveGlobalClipboardPastePlan(context ? 'remote-window' : 'tui');
+          const targetSessionId = context?.sessionId ?? terminalActionSessionId;
+          return plan.kind === 'paste-image' && Boolean(targetSessionId) && (
+            void handleQuickBarImagePaste(targetSessionId!, plan.file),
+            true
+          );
+        })
+      : undefined
+  ), [handleQuickBarImagePaste, onImagePaste, terminalActionSessionId]);
+
   const quickBarNode = useTerminalPageQuickBarNode({
     renderQuickBar,
     terminalActionSessionBackend: terminalActionSession?.terminalBackend,
     terminalActionSessionId,
     remoteWindowInputContext,
     handleQuickBarRemoteKeyboardInput,
-    handleRemoteClipboard,
+    handleRemoteClipboard: handleRemoteClipboardWithGlobalImage,
     quickActions,
     shortcutActions,
     remoteWindowShortcutActions,
@@ -992,7 +1018,7 @@ return undefined;
       onMeasuredHeightChange: () => {},
       onSendSequence: handleQuickBarSendSequence,
       onSendRemoteKeyboardInput: handleQuickBarRemoteKeyboardInput,
-      onRemoteClipboard: handleRemoteClipboard,
+      onRemoteClipboard: handleRemoteClipboardWithGlobalImage,
       onSessionDraftSend: handleQuickBarSessionDraftSend,
       sessionDraft: '',
       onSessionDraftChange: () => {},
@@ -1012,6 +1038,7 @@ return undefined;
     panePlatform,
     tabs,
     standaloneNetworkHud,
+    screenshotToastNode,
     stageEntries,
     onPreviewRailAdd,
     onPreviewRailReorder,
@@ -1043,6 +1070,7 @@ return undefined;
     sharedRemoteWindowSlotProps,
     renderRemoteWindow,
     onRequestRemoteWindowStreamStart,
+    onRequestRemoteWindowScreenshot: handleRequestRemoteWindowScreenshot,
     onPrepareStreamHost,
     onWorkspaceLayoutChange,
     onWorkspaceSelect,
@@ -1100,6 +1128,7 @@ return undefined;
           {standaloneNetworkHud}
         </div>
       ) : null}
+      {screenshotToastNode}
       {workspaceAddBarOpen && workspaceLayout && !workspaceCandidate ? (
         <div
           className="workspace-pinch-top-add-bar"

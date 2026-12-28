@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyQuadRailSelection,
+  demotePaneFromQuadMain,
+  promotePaneToQuadMain,
   reconcileQuadMainPaneIds,
+  reorderQuadPaneIds,
   resolveEffectiveQuadMainColumns,
+  resolveHostStreamGroupSummary,
   resolveQuadMainSplitCapacity,
+  resolveQuadPaneDisplayRole,
 } from './quad-main-split-policy';
 
 describe('quad-main-split-policy', () => {
@@ -118,5 +123,88 @@ describe('quad-main-split-policy', () => {
       nextActivePaneId: 'c',
       action: 'APPEND_FALLBACK',
     });
+  });
+
+  it('promotes, demotes, reorders panes and labels main/rail display roles', () => {
+    expect(promotePaneToQuadMain({ currentMainIds: ['a'], paneId: 'b', columnCount: 2 })).toEqual(['a', 'b']);
+    expect(promotePaneToQuadMain({ currentMainIds: ['a', 'b'], paneId: 'c', columnCount: 2 })).toEqual(['a', 'c']);
+    expect(promotePaneToQuadMain({ currentMainIds: ['a', 'b', 'c'], paneId: 'd', columnCount: 3, targetSlotIndex: 1 })).toEqual(['a', 'd', 'c']);
+    expect(promotePaneToQuadMain({ currentMainIds: ['a', 'b'], paneId: 'a', columnCount: 2, targetSlotIndex: 1 })).toEqual(['b', 'a']);
+
+    expect(demotePaneFromQuadMain({ currentMainIds: ['a', 'b'], visibleSlotIds: ['a', 'b', 'c'], paneId: 'a' })).toEqual(['b']);
+    expect(demotePaneFromQuadMain({ currentMainIds: ['a'], visibleSlotIds: ['a', 'b'], paneId: 'a' })).toEqual(['b']);
+    expect(demotePaneFromQuadMain({ currentMainIds: ['a'], visibleSlotIds: ['a'], paneId: 'a' })).toEqual(['a']);
+
+    expect(reorderQuadPaneIds({ ids: ['a', 'b', 'c'], paneId: 'b', direction: 'up' })).toEqual(['b', 'a', 'c']);
+    expect(reorderQuadPaneIds({ ids: ['a', 'b', 'c'], paneId: 'b', direction: 'down' })).toEqual(['a', 'c', 'b']);
+    expect(reorderQuadPaneIds({ ids: ['a', 'b', 'c'], paneId: 'a', direction: 'up' })).toEqual(['a', 'b', 'c']);
+    expect(reorderQuadPaneIds({ ids: ['a', 'b', 'c'], paneId: 'c', direction: 'down' })).toEqual(['a', 'b', 'c']);
+
+    expect(resolveQuadPaneDisplayRole({ paneId: 'a', mainPaneIds: ['a', 'b', 'c'] })).toEqual({
+      role: 'main',
+      mainSlotNumber: 1,
+      label: '主位 1（大窗）',
+    });
+    expect(resolveQuadPaneDisplayRole({ paneId: 'c', mainPaneIds: ['a', 'b', 'c'] })).toEqual({
+      role: 'main',
+      mainSlotNumber: 3,
+      label: '主位 3（大窗）',
+    });
+    expect(resolveQuadPaneDisplayRole({ paneId: 'd', mainPaneIds: ['a', 'b', 'c'] })).toEqual({
+      role: 'rail',
+      mainSlotNumber: null,
+      label: '侧栏小窗',
+    });
+  });
+
+  it('computes host stream group summaries via declarative rules and supports table swaps', () => {
+    expect(resolveHostStreamGroupSummary({
+      streamCount: 6,
+      mergedCount: 6,
+      soloCount: 0,
+      primaryCount: 2,
+      secondaryCount: 4,
+      effectiveAtlasMode: 'multi-primary-quarter',
+    })).toMatchObject({ mode: 'merged-quarter', label: '合并同流 · 2大+4小' });
+
+    expect(resolveHostStreamGroupSummary({
+      streamCount: 6,
+      mergedCount: 6,
+      soloCount: 0,
+      primaryCount: 2,
+      secondaryCount: 4,
+      effectiveAtlasMode: 'uniform-native',
+    })).toMatchObject({ mode: 'merged-native', label: '局域网高清 · 6原画' });
+
+    expect(resolveHostStreamGroupSummary({
+      streamCount: 2,
+      mergedCount: 0,
+      soloCount: 2,
+      primaryCount: 0,
+      secondaryCount: 0,
+      effectiveAtlasMode: 'multi-primary-quarter',
+    })).toMatchObject({ mode: 'solo', label: '独立流' });
+
+    expect(resolveHostStreamGroupSummary({
+      streamCount: 1,
+      mergedCount: 1,
+      soloCount: 0,
+      primaryCount: 1,
+      secondaryCount: 0,
+      effectiveAtlasMode: 'uniform-native',
+    })).toMatchObject({ mode: 'single-stream', label: '独立流' });
+
+    // Table swap flips summary mode without code changes
+    expect(resolveHostStreamGroupSummary(
+      {
+        streamCount: 4,
+        mergedCount: 4,
+        soloCount: 0,
+        primaryCount: 1,
+        secondaryCount: 3,
+        effectiveAtlasMode: 'multi-primary-quarter',
+      },
+      [{ mode: 'merged-native' }],
+    )).toMatchObject({ mode: 'merged-native', label: '局域网高清 · 4原画' });
   });
 });

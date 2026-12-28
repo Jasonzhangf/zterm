@@ -71,6 +71,7 @@ type Props = Pick<TerminalPageProps, 'workspaceControls' | 'workspaceHosts' | 'o
   atlasKinds?: WorkspaceStreamTargetKind[];
   atlasSlots?: number[];
   atlasFocus?: string;
+  atlasPrimaryRefs?: string[];
   workspaceCandidate?: boolean;
   onSingleWindowMode?: (active: boolean) => void;
   onWorkspacePrepared?: WorkspacePreparation;
@@ -169,7 +170,7 @@ export function WorkspaceStreamPane(props: Props) {
     retry={() => setAttempt(value => value + 1)} retrying={attempt > 0} />;
 }
 
-function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasFocus, atlasSlots, atlasKinds, workspaceControls = [], workspaceHosts = [],
+function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasFocus, atlasPrimaryRefs, atlasSlots, atlasKinds, workspaceControls = [], workspaceHosts = [],
   atlasBindings, workspaceCandidate, onWorkspaceFailure, onWorkspaceReady, onWorkspacePrepared, onSingleWindowMode,
   onAcceptSupportedGroup, onSharedGroupMembersChanged, consumePendingJoinGroupId,
   onPrepareStreamHost, renderRemoteWindow, onRequestRemoteWindowStreamStart, onStreamLaunchIntentConsumed, select, canonicalHostKey,
@@ -249,6 +250,16 @@ return () => { current = false; };
 const savedFocus = atlasFocus ?? content.targetRef;
 const currentMember = group?.windows[group.refs.indexOf(savedFocus)] ?? launch?.target;
 const focus = currentMember?.streamTargetId ?? savedFocus;
+const livePrimaryTargetIds = useMemo(() => {
+  const refs = atlasPrimaryRefs?.length ? atlasPrimaryRefs : [savedFocus];
+  const mapped = refs
+    .map((ref) => {
+      const idx = group ? group.refs.indexOf(ref) : -1;
+      return idx >= 0 ? group!.windows[idx]!.streamTargetId : ref;
+    })
+    .filter((id): id is string => Boolean(id));
+  return Array.from(new Set(mapped));
+}, [atlasPrimaryRefs, savedFocus, group]);
 const focused = singleWindow ? currentMember : undefined;
 const savedRef = (id: string) => group ? group.refs[group.windows.findIndex(item => item.streamTargetId === id)] : primary;
 const [notice, setNotice] = useState('');
@@ -497,6 +508,7 @@ if ((message || !intent || !renderRemoteWindow || !onRequestRemoteWindowStreamSt
   onWorkspaceReady?.();
   })(),
       workspaceAtlasTargets: shared, workspaceAtlasFocus: shared ? focus : undefined,
+      workspaceAtlasPrimaryTargetIds: shared ? livePrimaryTargetIds : undefined,
       workspaceAtlasPreviews: shared ? livePreviews : undefined,
       workspaceAtlasSelect: shared && overlay.workspaceAtlasSelect
         ? id => { const ref = savedRef(id); if ((ref)) { overlay.workspaceAtlasSelect?.(ref); } } : undefined,
@@ -556,6 +568,8 @@ if ((message || !intent || !renderRemoteWindow || !onRequestRemoteWindowStreamSt
           return await onRequestRemoteWindowStreamStart(id, target, streamId, {
             ...options,
             ...(effectiveJoinGroupId ? { joinGroupId: effectiveJoinGroupId } : {}),
+            ...(shared && livePrimaryTargetIds.length ? { primaryTargetIds: livePrimaryTargetIds } : {}),
+            ...(overlay.atlasPolicyOverride ? { atlasPolicyOverride: overlay.atlasPolicyOverride } : {}),
             workspaceSlotId: streamOwner.current,
             ...(joiningExistingGroup
               ? { takeover: undefined, evictStreamId: undefined, workspacePreparation: undefined, selectedTargets: undefined, workspaceAtlasSlots: undefined }

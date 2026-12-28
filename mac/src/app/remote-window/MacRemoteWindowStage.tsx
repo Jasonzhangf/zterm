@@ -23,6 +23,7 @@ import {
   isRemoteWindowBrowserTarget,
   isRemoteWindowCdpBrowserTarget,
   NETWORK_ROUTE_CONSTANTS,
+  normalizeAtlasPolicyOverride,
   normalizeRemoteAppLaunchShortcuts,
   normalizeSyncedRemoteWindowShortcuts,
   projectTopRemoteAppLaunchShortcuts,
@@ -628,6 +629,7 @@ const [atlasStrategyState, setAtlasStrategyState] = useState<AtlasBandwidthStrat
       return 'uniform-native';
     }
   });
+const [atlasPolicyOverrideState, setAtlasPolicyOverrideState] = useState<import('@zterm/shared').AtlasPolicyOverride>('auto');
 const [virtualAdaptAppId, setVirtualAdaptAppId] = useState('');
 const [virtualWidth, setVirtualWidth] = useState(() =>
     String(readSavedVirtualDisplayDimensions()?.width ?? VIRTUAL_DISPLAY_SIZE_BOUNDS.defaultWidth),
@@ -4854,6 +4856,19 @@ if ((!open)) return null;
                   readStageFontTierConfig(),
                   spec.primarySecondaryScaling,
                   saved,
+                  atlasPolicyOverrideState,
+                );
+              },
+              atlasPolicyOverride: (rawValue) => {
+                const normalized = normalizeAtlasPolicyOverride(rawValue);
+                setAtlasPolicyOverrideState(normalized);
+                const spec = resolveAtlasBandwidthStrategySpec(atlasStrategyState);
+                void clientRef.current?.requestStageFontScale(
+                  stageFontTier,
+                  readStageFontTierConfig(),
+                  spec.primarySecondaryScaling,
+                  atlasStrategyState,
+                  normalized,
                 );
               },
               stageFontTier: (rawValue) => {
@@ -4915,6 +4930,7 @@ if ((!open)) return null;
             };
             const hostControlValueTable: Readonly<Record<string, () => string>> = {
               atlasBandwidthStrategy: () => atlasStrategyState,
+              atlasPolicyOverride: () => atlasPolicyOverrideState,
               stageFontTier: () => stageFontTier,
               qualityPreset: () => snapshot.qualityPreset,
               maxBitrateBps: () => String(snapshot.maxBitrateBps ?? 0),

@@ -1030,7 +1030,10 @@ mod watchdog_tests {
             cols: 1,
             rows: 1,
             primary: (10, 100),
+            primaries: vec![(10, 100)],
             mode: crate::workspace_atlas::AtlasPackingMode::UniformNative,
+            secondary_fps_divisor: 1,
+            policy_override: crate::workspace_atlas::AtlasPolicyOverride::Auto,
         };
         let metas = tokio::sync::Mutex::new(std::collections::HashMap::from([(old_key, meta.clone())]));
 
@@ -2241,9 +2244,14 @@ fn broadcast_atlas_layout(
     subs: &[EncoderSubscriber],
     catalog_windows: Option<&[Value]>,
     suppress_sid: Option<&str>,
+    primary_target_ids: &[String],
+    policy_override: crate::workspace_atlas::AtlasPolicyOverride,
 ) {
     let group_id = build_active_group_id(encoder_key);
     let rev = state.atlas_layout_rev.fetch_add(1, Ordering::Relaxed) + 1;
+    let packing_mode = atlas.meta.mode.as_wire();
+    let override_wire = policy_override.as_wire();
+    let fps_divisor = atlas.meta.secondary_fps_divisor;
     for (sid, _, tx, req_windows) in subs {
         if !should_broadcast_atlas_layout_to_stream(sid, suppress_sid) {
             continue;
@@ -2255,6 +2263,10 @@ fn broadcast_atlas_layout(
                 "streamId": sid,
                 "layoutRev": rev,
                 "groupId": group_id,
+                "packingMode": packing_mode,
+                "atlasPolicyOverride": override_wire,
+                "primaryTargetIds": primary_target_ids,
+                "secondaryFpsDivisor": fps_divisor,
                 "members": members_json,
                 "atlasBounds": { "x": 0, "y": 0, "w": atlas.canvas.0, "h": atlas.canvas.1 },
                 "tiledLayout": atlas.layout,
@@ -2379,6 +2391,115 @@ fn build_offer_envelope(
     })
 }
 
+pub(crate) async fn collect_atlas_subscriber_tuples(
+    state: &Arc<AppState>,
+    encoder_key: EncoderKey,
+) -> Vec<(String, (i32, u32), crate::workspace_atlas::AtlasRouteClass, bool)> {
+    let guard = state.active_streams.lock().await;
+    guard
+        .iter()
+        .filter(|(_, a)| !a.overview && a.encoder_key == encoder_key)
+        .map(|(sid, a)| {
+            let route = crate::workspace_atlas::AtlasRouteClass::from_is_lan_direct(
+                a.network_tier == crate::encoder_pool::SubscriberNetworkTier::LanDirect,
+            );
+            (sid.clone(), (a.focused_pid, a.focused_window_id), route, a.video_paused)
+        })
+        .collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn resolve_initial_atlas_packing(
+    state: &Arc<AppState>,
+    shared_group_source_key: Option<EncoderKey>,
+    effective_stage_targets: &[(i32, u32, String)],
+    atlas_opts: &crate::workspace_atlas::AtlasStartOptions,
+    fallback_primary: (i32, u32),
+    req_is_lan: bool,
+) -> (
+    crate::workspace_atlas::AtlasPackingMode,
+    Vec<(i32, u32)>,
+    u32,
+    crate::workspace_atlas::AtlasPolicyOverride,
+) {
+    let mut any_lan = req_is_lan;
+    let mut merged_override = crate::workspace_atlas::host_default_atlas_policy_override()
+        .merge_subscriber_override(atlas_opts.policy_override);
+    let mut union_primaries: Vec<(i32, u32)> = Vec::new();
+    let siblings: Vec<(String, (i32, u32), bool)> = match shared_group_source_key {
+        Some(src_key) => {
+            let guard = state.active_streams.lock().await;
+            guard
+                .iter()
+                .filter(|(_, a)| !a.overview && a.encoder_key == src_key && !a.video_paused)
+                .map(|(sid, a)| {
+                    (
+                        sid.clone(),
+                        (a.focused_pid, a.focused_window_id),
+                        a.network_tier == crate::encoder_pool::SubscriberNetworkTier::LanDirect,
+                    )
+                })
+                .collect()
+        }
+        None => Vec::new(),
+    };
+    for (sid, fallback_focus, sib_is_lan) in siblings {
+        any_lan |= sib_is_lan;
+        let intent = crate::workspace_atlas::get_subscriber_atlas_intent(&sid);
+        let _ = intent.as_ref().map(|it| {
+            merged_override = merged_override.merge_subscriber_override(it.policy_override);
+        });
+        let sib_keys = intent
+            .filter(|it| !it.primary_keys.is_empty())
+            .map(|it| it.primary_keys)
+            .unwrap_or_else(|| vec![fallback_focus]);
+        for k in sib_keys {
+            let valid_pos = k.0 > 0 && k.1 > 0 && !union_primaries.contains(&k);
+            let _ = pipeline_runtime::operators::mux::mux2_lazy(
+                valid_pos,
+                (),
+                |_| Some(union_primaries.push(k)),
+                |_| None,
+            );
+        }
+    }
+    let req_primary_keys = crate::workspace_atlas::resolve_primary_keys_from_target_ids(
+        effective_stage_targets,
+        &atlas_opts.primary_target_ids,
+        fallback_primary,
+    );
+    for k in req_primary_keys {
+        let is_new = !union_primaries.contains(&k);
+        let _ = pipeline_runtime::operators::mux::mux2_lazy(
+            is_new,
+            (),
+            |_| Some(union_primaries.push(k)),
+            |_| None,
+        );
+    }
+    let route_class = crate::workspace_atlas::AtlasRouteClass::from_is_lan_direct(any_lan);
+    let atlas_strategy = state
+        .desktop_stage
+        .lock()
+        .map_or(crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryHighFps, |g| {
+            g.font_tier_config().atlas_bandwidth_strategy
+        });
+    let atlas_spec = crate::workspace_atlas::resolve_atlas_bandwidth_strategy(atlas_strategy);
+    let mode = crate::workspace_atlas::resolve_atlas_packing_mode_for_policy(
+        merged_override,
+        route_class,
+        union_primaries.len(),
+    );
+    let fps_divisor = pipeline_runtime::operators::mux::mux2(
+        mode == crate::workspace_atlas::AtlasPackingMode::PrimaryPlusQuarter,
+        atlas_spec
+            .secondary_fps_divisor
+            .max(crate::workspace_atlas::DEFAULT_SECONDARY_FPS_DIVISOR),
+        1,
+    );
+    (mode, union_primaries, fps_divisor, merged_override)
+}
+
 pub(crate) async fn reconcile_atlas_packing_mode(
     encoder_key: EncoderKey,
     state: &Arc<AppState>,
@@ -2395,37 +2516,62 @@ pub(crate) async fn reconcile_atlas_packing_mode(
         });
     let atlas_spec = crate::workspace_atlas::resolve_atlas_bandwidth_strategy(atlas_strategy);
     let snapshot = collect_encoder_demand_snapshot(state, encoder_key).await;
-    let Some(desired_mode) = snapshot.has_any.then(|| {
-        crate::workspace_atlas::decide_atlas_packing_mode_for_strategy(
-            atlas_strategy,
-            snapshot.has_divergent_focus(),
-        )
-    }) else {
+    if !snapshot.has_any {
         return;
-    };
-    let is_lan_direct = snapshot.is_lan_direct;
-    let audio_enabled = snapshot.audio_enabled;
-    let agreed_focus = snapshot.focus_acc.flatten();
-    let fallback_demand = snapshot.fallback_demand();
-    let meta = {
-        let metas = state.atlas_metas.lock().await;
-        metas.get(&encoder_key).cloned()
-    };
+    }
+    let meta = state.atlas_metas.lock().await.get(&encoder_key).cloned();
     let Some(meta) = meta else {
         return;
     };
-    if meta.mode == desired_mode {
+    let sub_tuples = collect_atlas_subscriber_tuples(state, encoder_key).await;
+    let agg = crate::workspace_atlas::aggregate_atlas_subscribers(&sub_tuples, &meta.members);
+    let desired_mode = crate::workspace_atlas::resolve_atlas_packing_mode_for_policy(
+        agg.effective_override,
+        agg.effective_route_class,
+        agg.union_primaries.len(),
+    );
+    let desired_fps_divisor = pipeline_runtime::operators::mux::mux2(
+        desired_mode == crate::workspace_atlas::AtlasPackingMode::PrimaryPlusQuarter,
+        atlas_spec
+            .secondary_fps_divisor
+            .max(crate::workspace_atlas::DEFAULT_SECONDARY_FPS_DIVISOR),
+        1,
+    );
+    let desired_primaries = pipeline_runtime::operators::mux::mux2_lazy(
+        desired_mode == crate::workspace_atlas::AtlasPackingMode::PrimaryPlusQuarter
+            && !agg.union_primaries.is_empty(),
+        (),
+        |_| agg.union_primaries.clone(),
+        |_| {
+            pipeline_runtime::operators::mux::mux2_lazy(
+                meta.primaries.is_empty(),
+                (),
+                |_| vec![meta.primary],
+                |_| meta.primaries.clone(),
+            )
+        },
+    );
+    let unchanged = meta.mode == desired_mode
+        && meta.secondary_fps_divisor == desired_fps_divisor
+        && (desired_mode != crate::workspace_atlas::AtlasPackingMode::PrimaryPlusQuarter
+            || meta.primaries == desired_primaries);
+    if unchanged {
+        let mut metas = state.atlas_metas.lock().await;
+        let _ = metas
+            .get_mut(&encoder_key)
+            .map(|m| m.policy_override = agg.effective_override);
         return;
     }
-    let target_primary = agreed_focus
-        .filter(|f| meta.members.iter().any(|m| (m.0, m.1) == *f))
-        .unwrap_or(meta.primary);
-    let Some(atlas) = crate::workspace_atlas::compute_atlas_tiles(
+    let is_lan_direct = snapshot.is_lan_direct;
+    let audio_enabled = snapshot.audio_enabled;
+    let fallback_demand = snapshot.fallback_demand();
+    let Some(atlas) = crate::workspace_atlas::compute_atlas_tiles_for_primaries(
         &meta.members,
-        target_primary,
+        &desired_primaries,
         meta.cols,
         meta.rows,
         desired_mode,
+        desired_fps_divisor,
     ) else {
         return;
     };
@@ -2445,46 +2591,27 @@ pub(crate) async fn reconcile_atlas_packing_mode(
         }
     };
     apply_atlas_strategy_from_state(state, &arc_new);
-    let cur_mode = {
-        let metas = state.atlas_metas.lock().await;
-        metas.get(&encoder_key).map(|m| m.mode)
-    };
-    let still_desired = match cur_mode {
-        None => {
-            crate::encoder_pool::drop_captures_blocking(vec![arc_new]).await;
-            return;
-        }
-        Some(mode) if mode == desired_mode => false,
-        Some(_) => {
-            let guard = state.active_streams.lock().await;
-            let mut has_any = false;
-            let mut focus_acc: Option<Option<(i32, u32)>> = None;
-            for active in guard.values().filter(|a| !a.overview && a.encoder_key == encoder_key) {
-                has_any = true;
-                if !active.video_paused && active.focused_pid > 0 && active.focused_window_id > 0 {
-                    let f = (active.focused_pid, active.focused_window_id);
-                    focus_acc = Some(match focus_acc {
-                        None => Some(f),
-                        Some(Some(prev)) if prev == f => Some(prev),
-                        _ => None,
-                    });
-                }
-            }
-            let has_divergent_focus = matches!(focus_acc, Some(None));
-            has_any
-                && crate::workspace_atlas::decide_atlas_packing_mode_for_strategy(
-                    atlas_strategy,
-                    has_divergent_focus,
-                ) == desired_mode
-        }
-    };
+    let recheck_tuples = collect_atlas_subscriber_tuples(state, encoder_key).await;
+    let recheck_agg =
+        crate::workspace_atlas::aggregate_atlas_subscribers(&recheck_tuples, &meta.members);
+    let recheck_mode = crate::workspace_atlas::resolve_atlas_packing_mode_for_policy(
+        recheck_agg.effective_override,
+        recheck_agg.effective_route_class,
+        recheck_agg.union_primaries.len(),
+    );
+    let still_desired = recheck_agg.has_any && recheck_mode == desired_mode;
     if !still_desired {
         crate::encoder_pool::drop_captures_blocking(vec![arc_new]).await;
         return;
     }
+    let next_primary = desired_primaries.first().copied().unwrap_or(meta.primary);
+    let next_primaries_for_meta = desired_primaries.clone();
     let subs = replace_shared_capture(state, encoder_key, &arc_new, &atlas, |meta| {
         meta.mode = desired_mode;
-        meta.primary = target_primary;
+        meta.primary = next_primary;
+        meta.primaries = next_primaries_for_meta;
+        meta.secondary_fps_divisor = desired_fps_divisor;
+        meta.policy_override = recheck_agg.effective_override;
     })
     .await;
     let cached_windows = state.targets_cache.lock().ok().and_then(|guard| {
@@ -2499,10 +2626,14 @@ pub(crate) async fn reconcile_atlas_packing_mode(
         &subs,
         cached_windows.as_deref(),
         suppress_layout_broadcast_stream_id,
+        &recheck_agg.union_primary_target_ids,
+        recheck_agg.effective_override,
     );
     tracing::info!(
         ?encoder_key,
         ?desired_mode,
+        primary_count = desired_primaries.len(),
+        secondary_fps_divisor = desired_fps_divisor,
         canvas_w = atlas.canvas.0,
         canvas_h = atlas.canvas.1,
         subscribers = subs.len(),
@@ -2577,12 +2708,19 @@ pub(crate) async fn refresh_atlas_layout_after_bounds_change(
         if !any_resized {
             continue;
         }
-        let Some(atlas) = crate::workspace_atlas::compute_atlas_tiles(
+        let primaries_for_refresh = pipeline_runtime::operators::mux::mux2_lazy(
+            meta.primaries.is_empty(),
+            (),
+            |_| vec![meta.primary],
+            |_| meta.primaries.clone(),
+        );
+        let Some(atlas) = crate::workspace_atlas::compute_atlas_tiles_for_primaries(
             &updated_members,
-            meta.primary,
+            &primaries_for_refresh,
             meta.cols,
             meta.rows,
             meta.mode,
+            meta.secondary_fps_divisor,
         ) else {
             continue;
         };
@@ -2610,6 +2748,13 @@ pub(crate) async fn refresh_atlas_layout_after_bounds_change(
             meta.members = updated_members;
         })
         .await;
+        let primary_target_ids: Vec<String> = atlas
+            .meta
+            .members
+            .iter()
+            .filter(|m| primaries_for_refresh.contains(&(m.0, m.1)))
+            .map(|m| m.2.clone())
+            .collect();
         broadcast_atlas_layout(
             state,
             encoder_key,
@@ -2617,6 +2762,8 @@ pub(crate) async fn refresh_atlas_layout_after_bounds_change(
             &subs,
             catalog_rows.map(Vec::as_slice),
             None,
+            &primary_target_ids,
+            meta.policy_override,
         );
         tracing::info!(
             ?encoder_key,
@@ -2633,6 +2780,7 @@ pub(crate) async fn handle_start_v2(
     mut req: RemoteWindowStreamStartRequestV2Payload,
     adapt_geometry: bool,
     atlas_request: Result<Option<Vec<u8>>, &'static str>,
+    atlas_opts: crate::workspace_atlas::AtlasStartOptions,
     attempt: Option<Value>,
     state: &Arc<AppState>,
     out_tx: &crate::encoder_pool::OutboundWsTx,
@@ -3030,6 +3178,23 @@ pub(crate) async fn handle_start_v2(
                             .map(|d| d.as_millis() as u64)
                             .unwrap_or(0);
                         let initial_network_tier = initial_subscriber_network_tier(&req, relay_only);
+                        let join_primary_keys = crate::workspace_atlas::resolve_primary_keys_from_target_ids(
+                            &requested_windows,
+                            &atlas_opts.primary_target_ids,
+                            (focused_pid, focused_window_id),
+                        );
+                        crate::workspace_atlas::upsert_subscriber_atlas_intent(
+                            &req.stream_id,
+                            crate::workspace_atlas::SubscriberAtlasIntent {
+                                epoch,
+                                primary_target_ids: crate::workspace_atlas::dedupe_target_ids(&atlas_opts.primary_target_ids),
+                                primary_keys: join_primary_keys,
+                                policy_override: atlas_opts.policy_override,
+                                network_class: crate::workspace_atlas::AtlasRouteClass::from_is_lan_direct(
+                                    initial_network_tier == crate::encoder_pool::SubscriberNetworkTier::LanDirect,
+                                ),
+                            },
+                        );
                         guard.insert(
                             req.stream_id.clone(),
                             ActiveStreamOwner {
@@ -3118,6 +3283,18 @@ pub(crate) async fn handle_start_v2(
                     );
                     if encoder_key.target_pid == crate::workspace_atlas::ATLAS_PID {
                         offer["payload"]["groupId"] = json!(build_active_group_id(encoder_key));
+                        if let Some(meta) = state.atlas_metas.lock().await.get(&encoder_key).cloned() {
+                            let primary_ids: Vec<String> = meta
+                                .members
+                                .iter()
+                                .filter(|m| meta.primaries.contains(&(m.0, m.1)) || (meta.primaries.is_empty() && (m.0, m.1) == meta.primary))
+                                .map(|m| m.2.clone())
+                                .collect();
+                            offer["payload"]["packingMode"] = json!(meta.mode.as_wire());
+                            offer["payload"]["atlasPolicyOverride"] = json!(meta.policy_override.as_wire());
+                            offer["payload"]["primaryTargetIds"] = json!(primary_ids);
+                            offer["payload"]["secondaryFpsDivisor"] = json!(meta.secondary_fps_divisor);
+                        }
                     }
                     let _ = out_tx.send(offer);
                     spawn_webrtc_event_loop(
@@ -4255,11 +4432,30 @@ pub(crate) async fn handle_start_v2(
                     }
                     None
                 } else if let Some(plan) = &atlas_plan {
-                    let confirmed = current_catalog().await.and_then(|catalog|
-                        plan.confirm(&catalog, &staged_slots));
+                    let req_is_lan = initial_subscriber_network_tier(&req, relay_only)
+                        == crate::encoder_pool::SubscriberNetworkTier::LanDirect;
+                    let (initial_packing_mode, union_primaries, initial_fps_divisor, initial_override) =
+                        resolve_initial_atlas_packing(
+                            state,
+                            shared_group_source_key,
+                            &effective_stage_targets,
+                            &atlas_opts,
+                            (target_pid, target_window_id),
+                            req_is_lan,
+                        )
+                        .await;
+                    let confirmed = current_catalog().await.and_then(|catalog| {
+                        plan.confirm_with_mode_and_primaries(
+                            &catalog,
+                            &staged_slots,
+                            initial_packing_mode,
+                            &union_primaries,
+                            initial_fps_divisor,
+                        )
+                    });
                     // Stacked windows share a physical cell only. Each SCWindow has a
                     // dedicated source, so the desktop crop fallback does not apply here.
-                    let Some(atlas) = confirmed else {
+                    let Some(mut atlas) = confirmed else {
                         schedule_desktop_stage_release_if_unused(state).await;
                         emit_stream_start_failure(
                             &req,
@@ -4275,6 +4471,7 @@ pub(crate) async fn handle_start_v2(
                         .await;
                         return;
                     };
+                    atlas.meta.policy_override = initial_override;
                     tiled_layout = Some(atlas.layout);
                     atlas_meta = Some(atlas.meta);
                     atlas_capture = Some((atlas.canvas, atlas.tiles));
@@ -4374,49 +4571,33 @@ pub(crate) async fn handle_start_v2(
                             req.client_instance_id.as_deref(),
                             if adapt_geometry { Some("adapt") } else { Some("preserve") },
                         );
-                        let (siblings_divergent_focus, siblings_have_mobile, siblings_bw_ok) = if let Some(src_key) = shared_group_source_key {
-                            let guard = state.active_streams.lock().await;
-                            let mut has_mobile = false;
-                            let mut bw_ok = true;
-                            let mut focus_acc: Option<Option<(i32, u32)>> =
-                                (target_pid > 0 && target_window_id > 0)
-                                    .then_some(Some((target_pid, target_window_id)));
-                            for active in guard.values().filter(|a| !a.overview && a.encoder_key == src_key) {
-                                if active.client_class == crate::encoder_pool::SubscriberClientClass::Mobile {
-                                    has_mobile = true;
-                                }
-                                if active.relay_only
-                                    || active.network_tier == crate::encoder_pool::SubscriberNetworkTier::Relay
-                                    || active.quality_lane == EncoderQualityLane::Smooth
-                                {
-                                    bw_ok = false;
-                                }
-                                if !active.video_paused && active.focused_pid > 0 && active.focused_window_id > 0 {
-                                    let f = (active.focused_pid, active.focused_window_id);
-                                    focus_acc = Some(match focus_acc {
-                                        None => Some(f),
-                                        Some(Some(prev)) if prev == f => Some(prev),
-                                        _ => None,
-                                    });
-                                }
-                            }
-                            (matches!(focus_acc, Some(None)), has_mobile, bw_ok)
-                        } else {
-                            (false, false, true)
-                        };
-                        let atlas_strategy = state
-                            .desktop_stage
-                            .lock()
-                            .map_or(crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryHighFps, |g| {
-                                g.font_tier_config().atlas_bandwidth_strategy
-                            });
-                        let initial_packing_mode = crate::workspace_atlas::decide_atlas_packing_mode_for_strategy(
-                            atlas_strategy,
-                            siblings_divergent_focus,
-                        );
+                        let req_is_lan = initial_subscriber_network_tier(&req, relay_only)
+                            == crate::encoder_pool::SubscriberNetworkTier::LanDirect;
+                        let (initial_packing_mode, union_primaries, initial_fps_divisor, initial_override) =
+                            resolve_initial_atlas_packing(
+                                state,
+                                shared_group_source_key,
+                                &effective_stage_targets,
+                                &atlas_opts,
+                                (target_pid, target_window_id),
+                                req_is_lan,
+                            )
+                            .await;
                         let confirmed = catalog
                             .as_ref()
-                            .and_then(|cat| plan.confirm_with_mode(cat, &staged_slots, initial_packing_mode));
+                            .and_then(|cat| {
+                                plan.confirm_with_mode_and_primaries(
+                                    cat,
+                                    &staged_slots,
+                                    initial_packing_mode,
+                                    &union_primaries,
+                                    initial_fps_divisor,
+                                )
+                            })
+                            .map(|mut a| {
+                                a.meta.policy_override = initial_override;
+                                a
+                            });
                         let Some(atlas) = confirmed else {
                             let catalog_rows = catalog
                                 .as_ref()
@@ -5070,6 +5251,23 @@ pub(crate) async fn handle_start_v2(
             state.encoder_priority.lock().await.entry(encoder_key).or_default().primary_network = Some(pref);
         }
         let initial_network_tier = initial_subscriber_network_tier(&req, relay_only);
+        let init_primary_keys = crate::workspace_atlas::resolve_primary_keys_from_target_ids(
+            &effective_stage_targets,
+            &atlas_opts.primary_target_ids,
+            (primary_focused_pid, primary_focused_wid),
+        );
+        crate::workspace_atlas::upsert_subscriber_atlas_intent(
+            &req.stream_id,
+            crate::workspace_atlas::SubscriberAtlasIntent {
+                epoch,
+                primary_target_ids: crate::workspace_atlas::dedupe_target_ids(&atlas_opts.primary_target_ids),
+                primary_keys: init_primary_keys,
+                policy_override: atlas_opts.policy_override,
+                network_class: crate::workspace_atlas::AtlasRouteClass::from_is_lan_direct(
+                    initial_network_tier == crate::encoder_pool::SubscriberNetworkTier::LanDirect,
+                ),
+            },
+        );
         let last_heartbeat_at_ms = Arc::new(std::sync::atomic::AtomicU64::new(crate::encoder_pool::current_epoch_ms()));
         webrtc.set_heartbeat_tracker(Arc::clone(&last_heartbeat_at_ms));
         guard.insert(
@@ -5304,6 +5502,18 @@ pub(crate) async fn handle_start_v2(
     }
     if encoder_key.target_pid == crate::workspace_atlas::ATLAS_PID {
         offer["payload"]["groupId"] = json!(build_active_group_id(encoder_key));
+        if let Some(meta) = state.atlas_metas.lock().await.get(&encoder_key).cloned() {
+            let primary_ids: Vec<String> = meta
+                .members
+                .iter()
+                .filter(|m| meta.primaries.contains(&(m.0, m.1)) || (meta.primaries.is_empty() && (m.0, m.1) == meta.primary))
+                .map(|m| m.2.clone())
+                .collect();
+            offer["payload"]["packingMode"] = json!(meta.mode.as_wire());
+            offer["payload"]["atlasPolicyOverride"] = json!(meta.policy_override.as_wire());
+            offer["payload"]["primaryTargetIds"] = json!(primary_ids);
+            offer["payload"]["secondaryFpsDivisor"] = json!(meta.secondary_fps_divisor);
+        }
     }
     if candidate {
         offer["payload"]["workspaceAttemptId"] = json!(req.stream_id);
@@ -5767,6 +5977,11 @@ fn spawn_webrtc_event_loop(
                         } else {
                             crate::encoder_pool::SubscriberNetworkTier::WanDirect
                         };
+                        crate::workspace_atlas::update_subscriber_atlas_network_class(
+                            &stream_id,
+                            epoch,
+                            crate::workspace_atlas::AtlasRouteClass::from_is_lan_direct(is_lan),
+                        );
                         let hb_now = crate::encoder_pool::current_epoch_ms();
                         {
                             let mut guard = state_clone.active_streams.lock().await;

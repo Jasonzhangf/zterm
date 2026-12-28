@@ -1,6 +1,6 @@
 import { isRemoteWindowVideoStatsSampleAlive, projectRemoteWindowLockedSlice } from './remote-window-overlay-projection';
 import { REMOTE_WINDOW_CONTROLLER_DISPOSITION_CHIPS, REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE } from './remote-window-overlay-projection-policy';
-import { haveGroupMembersChanged, isAtlasSlotQuarterScaled, isRemoteWindowBrowserTarget, readRemoteWindowGameMode, readRemoteWindowPinchToFullscreenMode, remoteGameModeSignalChannel, remotePinchToFullscreenSignalChannel, resolveStreamVisibilityPolicy, resolveVirtualControlLayerActive, type RemoteWindowActiveEncoderGroup, type RemoteWindowActiveEncoderGroupMember, type RemoteWindowQualityPreset } from '@zterm/shared';
+import { haveGroupMembersChanged, isAtlasSlotQuarterScaled, isRemoteWindowBrowserTarget, readRemoteWindowGameMode, readRemoteWindowPinchToFullscreenMode, remoteGameModeSignalChannel, remotePinchToFullscreenSignalChannel, resolveStreamVisibilityPolicy, resolveVirtualControlLayerActive, type AtlasPolicyOverride, type RemoteWindowActiveEncoderGroup, type RemoteWindowActiveEncoderGroupMember, type RemoteWindowQualityPreset } from '@zterm/shared';
 import { useRemoteWindowHostAudio } from './useRemoteWindowHostAudio'; import { useAndroidHostOverlayControls } from './AndroidHostQuickBar';
 import { useRemoteWindowGamepad } from './useRemoteWindowGamepad';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -99,6 +99,7 @@ export interface RemoteWindowOverlayProps extends
   workspaceSplit?: boolean; workspaceQuad?: boolean; workspacePaneZoomed?: boolean;
   workspaceCompactDock?: boolean;
   workspaceAtlasTargets?: RemoteWindowStreamTargetManifest[]; workspaceAtlasFocus?: string;
+  workspaceAtlasPrimaryTargetIds?: string[]; atlasPolicyOverride?: AtlasPolicyOverride;
   workspaceAtlasSelect?: (id: string) => void; workspaceAtlasPreviews?: Pick<Map<string, HTMLCanvasElement>, 'get'>;
   soloRailPreviewCanvasMap?: Pick<Map<string, HTMLCanvasElement>, 'get'>;
   soloRailPreviewTargetRef?: string;
@@ -169,7 +170,7 @@ export type { RemoteWindowInputContext };
 export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayController({
   workspaceTabs, workspacePane = false, workspaceSplit = false, workspaceQuad = false, workspacePaneZoomed = false,
   workspaceCompactDock = false,
-  workspaceAtlasTargets, workspaceAtlasFocus, workspaceAtlasSelect, workspaceAtlasPreviews,
+  workspaceAtlasTargets, workspaceAtlasFocus, workspaceAtlasPrimaryTargetIds, atlasPolicyOverride, workspaceAtlasSelect, workspaceAtlasPreviews,
   soloRailPreviewCanvasMap, soloRailPreviewTargetRef,
   workspaceCandidate = false, workspaceSlotId, onWorkspaceFailure, onWorkspaceRetry, onWorkspaceEscalateRecovery, onAcceptSupportedGroup, onSharedGroupMembersChanged, workspaceFocused = true, workspacePreviewVisible = true, onSetWorkspacePaneZoomed, onRevealWorkspaceAddBar,
   resolveLaunchTarget, activeSessionId, hostId, sessionTransportReady = true, appForegroundActive = true, streamInvalidation = null, routeLatencyFacts = null,
@@ -488,7 +489,7 @@ return undefined;
   // The drawer owns embedded floating expansion. Only standalone floating and
   // embedded fullscreen run the remote-window input gesture arena.
   const authority = useWorkspaceFocus({
-    split: workspaceSplit, decoded: hasDecodedFrame, update: updateFocus, atlasTarget, setFocus: setDualStreamSwitch,
+    split: workspaceSplit, decoded: hasDecodedFrame, update: updateFocus, atlasTarget, setFocus: setDualStreamSwitch, atlasPrimaryTargetIds: workspaceAtlasPrimaryTargetIds, atlasPolicyOverride,
     workspace: workspacePane, workspaceSlotId, candidate: workspaceCandidate, focused: workspaceFocused, blocked: navigation?.blocked,
     session: activeSessionId, state, focus: dualStreamSwitch, atlas: workspaceAtlasTargetIds, requested: workspaceAtlasFocus, slot: focusedWindowSlot?.windowId, transportReady: sessionTransportReady, appForegroundActive,
     onRecoverStream: (deadId, target) => {
@@ -1330,7 +1331,7 @@ return browserOnly ? candidates.filter(isRemoteWindowBrowserTarget) : candidates
       bitrateTier={bitrateTier}
       onBitrateTierChange={(next) => { setBitrateTier(next); writeRemoteWindowBitrateTier(next); setPlayoutPresetRef.current?.(mapRemoteWindowBitrateTierToQualityPreset(next)); commitQualitySettings({ preference: next === 'smooth' ? 'smooth' : 'quality', maxBitrateCapMbps: null, maxFrameRateFps: qualitySettings.maxFrameRateFps }); }}
       computedCaptureSummary={formatRemoteWindowCaptureSummary({ target: state.target, resolutionScale, bitrateTier, maxBitrateCapMbps: qualitySettings.maxBitrateCapMbps, maxFrameRateFps: qualitySettings.maxFrameRateFps })} networkHudOpen={networkHudOpen} onNetworkHudOpenChange={setNetworkHudOpen}
-      videoCodec={videoCodec} onVideoCodecChange={(c) => { setVideoCodec(c); writeRemoteWindowVideoCodec(c); }} connectedGamepads={connectedGamepads} onGameModeChange={() => { setPlayoutPresetRef.current?.(mapRemoteWindowBitrateTierToQualityPreset(bitrateTier)); }} onStageRelayout={activeSessionId && sendStageControl ? () => sendStageControl(activeSessionId, 'remote-window-stage-relayout-request', { requestId: `android-stage-relayout-${Date.now()}` }) : undefined} onStageFontScaleChange={activeSessionId && sendStageControl ? (tier, tiers, atlasPrimarySecondaryScaling, atlasBandwidthStrategy) => sendStageControl(activeSessionId, 'remote-window-stage-font-scale-request', { requestId: `android-stage-font-${Date.now()}`, tier, tiers, ...(typeof atlasPrimarySecondaryScaling === 'boolean' ? { atlasPrimarySecondaryScaling } : {}), ...(atlasBandwidthStrategy ? { atlasBandwidthStrategy } : {}) }) : undefined} onHostPrivacyChange={activeSessionId && sendStageControl ? (patch) => sendStageControl(activeSessionId, 'remote-window-host-privacy-set', patch) : undefined}
+      videoCodec={videoCodec} onVideoCodecChange={(c) => { setVideoCodec(c); writeRemoteWindowVideoCodec(c); }} connectedGamepads={connectedGamepads} onGameModeChange={() => { setPlayoutPresetRef.current?.(mapRemoteWindowBitrateTierToQualityPreset(bitrateTier)); }} onStageRelayout={activeSessionId && sendStageControl ? () => sendStageControl(activeSessionId, 'remote-window-stage-relayout-request', { requestId: `android-stage-relayout-${Date.now()}` }) : undefined} onStageFontScaleChange={activeSessionId && sendStageControl ? (tier, tiers, atlasPrimarySecondaryScaling, atlasBandwidthStrategy) => sendStageControl(activeSessionId, 'remote-window-stage-font-scale-request', { requestId: `android-stage-font-${Date.now()}`, tier, tiers, ...(typeof atlasPrimarySecondaryScaling === 'boolean' ? { atlasPrimarySecondaryScaling } : {}), ...(atlasBandwidthStrategy ? { atlasBandwidthStrategy } : {}), ...(atlasPolicyOverride ? { atlasPolicyOverride } : {}) }) : undefined} onHostPrivacyChange={activeSessionId && sendStageControl ? (patch) => sendStageControl(activeSessionId, 'remote-window-host-privacy-set', patch) : undefined}
       developerDiagnostics={<RemoteWindowDeveloperDiagnostics activeSessionId={activeSessionId} appForegroundActive={appForegroundActive !== false} canvasLayout={canvasLayout} liveDiagnostics={liveDiag} receiverAttached={Boolean(receiverMediaStream)} receiverFrameSize={receiverFrameSize} state={state} videoDebugSnapshot={videoDebugSnapshot} videoHasPlayed={videoHasPlayed} viewportDebugSnapshot={viewportDebugSnapshot} startupTelemetry={receiverStartupTelemetry} streamCapability={streamCapability} audioStats={lastStatsSample?.audio ?? null} />}
     />
   ) : null;

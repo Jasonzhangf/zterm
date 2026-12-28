@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { MinimalIcon } from '../components/ambient';
 import {
   applyQuadRailSelection,
   formatRemoteWindowAppName,
+  normalizeAtlasPolicyOverride,
   readSharedNetworkHudOpen,
   reconcileQuadMainPaneIds,
   remoteNetworkHudSignalChannel,
@@ -12,8 +12,18 @@ import {
   resolveQuadMainSplitCapacity,
   sessionSemanticOwnersMatch,
   writeSharedNetworkHudOpen,
+  type AtlasPolicyOverride,
   type QuadMainColumnCount,
 } from '@zterm/shared';
+import {
+  buildAtlasStreamPrimaryTargetIds,
+  capturePanelScreenshotToGlobalClipboard,
+} from '../lib/panel-screenshot-clipboard';
+import {
+  readRemoteWindowResolutionScale,
+  writeRemoteWindowResolutionScale,
+  type RemoteWindowResolutionScale,
+} from '../lib/remote-window-video-quality';
 import { reconcileWorkspaceSplitTree } from '../lib/workspace-split-tree';
 import type {
   RemoteWindowInputContext,
@@ -119,6 +129,7 @@ export interface UseTerminalWorkspaceStageProjectionOptions {
   readonly sharedRemoteWindowSlotProps: SharedRemoteWindowSlotProps;
   readonly renderRemoteWindow?: TerminalRemoteWindowSlot['render'];
   readonly onRequestRemoteWindowStreamStart: TerminalPageProps['onRequestRemoteWindowStreamStart'];
+  readonly onRequestRemoteWindowScreenshot?: SharedRemoteWindowSlotProps['requestScreenshot'];
   readonly onPrepareStreamHost?: (host: Host) => string | void;
   readonly onWorkspaceLayoutChange?: (layout: AndroidWorkspaceState) => void;
   readonly onWorkspaceSelect?: (id: string) => void;
@@ -163,6 +174,48 @@ export interface UseTerminalWorkspaceStageProjectionOptions {
   readonly onDetachPaneToFloating?: (paneId: string) => void;
 }
 
+type StageMicroIconKind = 'camera' | 'float' | 'more';
+
+const STAGE_MICRO_ICON_TABLE: Readonly<Record<StageMicroIconKind, {
+  readonly fill: 'none' | 'currentColor';
+  readonly paths?: readonly string[];
+  readonly rect?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly rx: number };
+  readonly circles?: readonly { readonly cx: number; readonly cy: number; readonly r: number }[];
+}>> = Object.freeze({
+  camera: Object.freeze({
+    fill: 'none',
+    paths: Object.freeze(['M2.5 5.25h2l1.1-1.75h4.8l1.1 1.75h2A1.25 1.25 0 0 1 14.75 6.5v5.75A1.25 1.25 0 0 1 13.5 13.5h-11a1.25 1.25 0 0 1-1.25-1.25V6.5A1.25 1.25 0 0 1 2.5 5.25Z']),
+    circles: Object.freeze([Object.freeze({ cx: 8, cy: 9.25, r: 2.25 })]),
+  }),
+  float: Object.freeze({
+    fill: 'none',
+    rect: Object.freeze({ x: 2, y: 3, width: 12, height: 10, rx: 2 }),
+    paths: Object.freeze(['M8.5 7.5h3v3', 'M7.5 8.5l4-4']),
+  }),
+  more: Object.freeze({
+    fill: 'currentColor',
+    circles: Object.freeze([
+      Object.freeze({ cx: 3.5, cy: 8, r: 1.25 }),
+      Object.freeze({ cx: 8, cy: 8, r: 1.25 }),
+      Object.freeze({ cx: 12.5, cy: 8, r: 1.25 }),
+    ]),
+  }),
+});
+
+function StageMicroIcon({ kind }: { readonly kind: StageMicroIconKind }) {
+  const spec = STAGE_MICRO_ICON_TABLE[kind];
+  const strokeProps = spec.fill === 'none'
+    ? { stroke: 'currentColor', strokeWidth: 1.45, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
+    : {};
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill={spec.fill} {...strokeProps} aria-hidden="true">
+      {spec.rect && <rect {...spec.rect} />}
+      {spec.paths?.map((d) => <path key={d} d={d} />)}
+      {spec.circles?.map((c) => <circle key={`${c.cx}:${c.cy}`} {...c} />)}
+    </svg>
+  );
+}
+
 export function useTerminalWorkspaceStageProjection({
   workspace,
   workspaceId,
@@ -179,13 +232,14 @@ export function useTerminalWorkspaceStageProjection({
   splitVisible,
   viewportWidth,
   viewportHeight,
-  currentMaxSplitCount,
+  currentMaxSplitCount: _currentMaxSplitCount,
   sessions,
   activeSessionId,
   pendingStreamLaunchIntent,
   sharedRemoteWindowSlotProps,
   renderRemoteWindow,
   onRequestRemoteWindowStreamStart,
+  onRequestRemoteWindowScreenshot,
   onPrepareStreamHost,
   onWorkspaceLayoutChange,
   onWorkspaceSelect,
@@ -208,7 +262,7 @@ export function useTerminalWorkspaceStageProjection({
   onForceRelaySession,
   onUseAutoSession,
   onUseWebSocketSession,
-  splitPane,
+  splitPane: _splitPane,
   setActivePane,
   zoomedPaneId = null,
   setPaneZoomed,
@@ -223,6 +277,7 @@ export function useTerminalWorkspaceStageProjection({
 }: UseTerminalWorkspaceStageProjectionOptions) {
   const floatingPaneUnsubscribersRef = useRef<Map<string, () => void>>(new Map());
   const floatingPaneSessionCtxRef = useRef<Map<string, FloatingLiveSurfaceSessionContext>>(new Map());
+  const paneTargetManifestRef = useRef<Map<string, RemoteWindowStreamTargetManifest>>(new Map());
   useEffect(() => {
     const unsubs = floatingPaneUnsubscribersRef.current;
     return () => {
@@ -254,8 +309,58 @@ export function useTerminalWorkspaceStageProjection({
   }), [viewportWidth, viewportHeight, visiblePaneEntries, workspace.quadLayout, workspace.quadFlip, workspace.splitTree]);
   const quad = adaptive.quadLayout;
   const hasQuadOrTiled = Boolean(quad || adaptive.tiledFromQuad);
-  const [desiredQuadMainColumns, setDesiredQuadMainColumns] = useState<QuadMainColumnCount | undefined>(undefined);
-  const [quadMainPaneIdsState, setQuadMainPaneIdsState] = useState<readonly string[]>([]);
+  const [localQuadMainColumns, setLocalQuadMainColumns] = useState<QuadMainColumnCount | undefined>(undefined);
+  const [localQuadMainPaneIds, setLocalQuadMainPaneIds] = useState<readonly string[]>([]);
+  const [localAtlasPolicyOverride, setLocalAtlasPolicyOverride] = useState<AtlasPolicyOverride>('auto');
+  const [openPaneMenuId, setOpenPaneMenuId] = useState<string | null>(null);
+  const [paneRetryNonces, setPaneRetryNonces] = useState<Readonly<Record<string, number>>>({});
+  const [resolutionScalePref, setResolutionScalePref] = useState<RemoteWindowResolutionScale>(() => readRemoteWindowResolutionScale());
+  const [screenshotToast, setScreenshotToast] = useState<{
+    readonly id: number;
+    readonly tone: 'success' | 'error';
+    readonly message: string;
+  } | null>(null);
+  const showScreenshotToast = (tone: 'success' | 'error', message: string) => {
+    setScreenshotToast({ id: Date.now() + Math.random(), tone, message });
+  };
+  useEffect(() => {
+    const timer = screenshotToast ? window.setTimeout(() => setScreenshotToast(null), 2400) : null;
+    return () => { timer !== null && window.clearTimeout(timer); };
+  }, [screenshotToast]);
+  useEffect(() => {
+    const onPointerDown = () => setOpenPaneMenuId(null);
+    const onKeyDown = (event: KeyboardEvent) => { event.key === 'Escape' && setOpenPaneMenuId(null); };
+    openPaneMenuId && (window.addEventListener('pointerdown', onPointerDown), window.addEventListener('keydown', onKeyDown));
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openPaneMenuId]);
+  const desiredQuadMainColumns = workspace.quadMainColumns ?? localQuadMainColumns;
+  const quadMainPaneIdsState = workspace.quadMainPaneIds ?? localQuadMainPaneIds;
+  const atlasPolicyOverride: AtlasPolicyOverride = normalizeAtlasPolicyOverride(
+    workspace.atlasPolicyOverride ?? localAtlasPolicyOverride,
+  );
+  const persistQuadMainColumns = (cols: QuadMainColumnCount) => {
+    setLocalQuadMainColumns(cols);
+    onWorkspaceLayoutChange?.({ ...workspace, quadMainColumns: cols });
+  };
+  const persistAtlasPolicyOverride = (mode: AtlasPolicyOverride) => {
+    setLocalAtlasPolicyOverride(mode);
+    onWorkspaceLayoutChange?.({ ...workspace, atlasPolicyOverride: mode });
+    const sendStageControl = sharedRemoteWindowSlotProps.sendStageControl;
+    const connectedIds = sendStageControl
+      ? [...new Set((workspaceControls ?? []).filter((item) => item.state === 'connected').map((item) => item.id))]
+      : [];
+    const fallbackId = sharedRemoteWindowSlotProps.activeSessionId;
+    const targetSessionIds = connectedIds.length > 0 ? connectedIds : (fallbackId ? [fallbackId] : []);
+    sendStageControl && targetSessionIds.forEach((sessionId) => {
+      sendStageControl(sessionId, 'remote-window-stage-font-scale-request', {
+        requestId: `android-atlas-policy-${Date.now()}-${sessionId}`,
+        atlasPolicyOverride: mode,
+      });
+    });
+  };
   const visibleNonDetachedIds = useMemo(
     () => visiblePaneEntries
       .filter((entry) => !(floatingPaneId && entry.pane.id === floatingPaneId))
@@ -290,17 +395,68 @@ export function useTerminalWorkspaceStageProjection({
       activePaneId: workspace.activePaneId,
       clickedPaneId,
     });
-    setQuadMainPaneIdsState(selection.nextMainPaneIds);
-    setActivePane(selection.nextActivePaneId);
+    setLocalQuadMainPaneIds([...selection.nextMainPaneIds]);
+    onWorkspaceLayoutChange
+      ? onWorkspaceLayoutChange(reconcileWorkspaceSplitTree({
+          ...workspace,
+          activePaneId: selection.nextActivePaneId,
+          quadMainPaneIds: [...selection.nextMainPaneIds],
+        }))
+      : setActivePane(selection.nextActivePaneId);
     const targetSession = visiblePaneEntries.find((entry) => entry.pane.id === selection.nextActivePaneId)?.session;
     targetSession && onSwitchSession(targetSession.id);
   };
-  const usePresets = Boolean(
-    hasQuadOrTiled
-      || composition.groups.length
-      || viewportWidth < 1024
-      || workspace.panes.every((pane) => !pane.tabs.length),
-  );
+  const handlePanelScreenshot = async (
+    pane: AndroidWorkspacePane,
+    session: Session | null,
+    stream: StreamBinding | null,
+    triggerEl?: HTMLElement | null,
+  ) => {
+    const paneKey = workspaceId ? `${workspaceId}::${pane.id}` : null;
+    const paneElement = (
+      (typeof document !== 'undefined'
+        ? document.querySelector(`[data-workspace-pane="${pane.id}"], [data-pane-id="${pane.id}"]`)
+        : null)
+      ?? triggerEl?.closest('[data-pane-slot], [data-workspace-pane], [data-pane-id]')
+      ?? null
+    ) as HTMLElement | null;
+    const hubHost = stream
+      ? (resolveWorkspaceHostByConnectionRef(workspaceHosts ?? [], stream.connectionRef) ?? workspaceHosts?.[0] ?? null)
+      : session
+        ? (workspaceHosts?.find((host) => sessionSemanticOwnersMatch(host, session)) ?? workspaceHosts?.[0] ?? null)
+        : (workspaceHosts?.[0] ?? null);
+    const result = await capturePanelScreenshotToGlobalClipboard({
+      panelKind: stream ? 'stream' : 'tui',
+      paneKey,
+      paneElement,
+      hubHost,
+      sourceDevice: 'Android',
+      requestHostScreenshot: stream && onRequestRemoteWindowScreenshot && hubHost
+        ? async () => {
+            const ctrl = workspaceControls?.find((item) => item.state === 'connected' && sessionSemanticOwnersMatch(hubHost, item));
+            const manifest = paneKey ? paneTargetManifestRef.current.get(paneKey) : undefined;
+            return ctrl && manifest
+              ? (await onRequestRemoteWindowScreenshot(ctrl.id, manifest, { persist: false })).dataUrl ?? null
+              : null;
+          }
+        : undefined,
+    });
+    showScreenshotToast(result.ok ? 'success' : 'error', result.toastMessage);
+  };
+  const handleTogglePaneResolution = () => {
+    const next: RemoteWindowResolutionScale = resolutionScalePref === 'native' ? 'half' : 'native';
+    setResolutionScalePref(next);
+    writeRemoteWindowResolutionScale(next);
+    showScreenshotToast('success', next === 'native' ? '已切换为原画分辨率' : '已切换为流畅（1/2）');
+  };
+  const handleRefreshPane = (paneId: string, session: Session | null) => {
+    session
+      ? (onSwitchSession(session.id), showScreenshotToast('success', '已刷新终端会话'))
+      : (
+          setPaneRetryNonces((prev) => ({ ...prev, [paneId]: (prev[paneId] ?? 0) + 1 })),
+          showScreenshotToast('success', '正在重新连接窗口')
+        );
+  };
 
   const closePane = (paneId: string) => {
     const plan = decideTerminalPaneClose({
@@ -413,7 +569,9 @@ export function useTerminalWorkspaceStageProjection({
         onToggleFloatingWindow={onToggleFloatingWindow}
         quadMainColumns={effectiveQuadMainColumns}
         quadMaxMainColumns={quadSplitCapacity.showSelector ? quadSplitCapacity.maxColumns : 1}
-        onSelectQuadMainColumns={quadSplitCapacity.showSelector ? (cols) => setDesiredQuadMainColumns(cols) : undefined}
+        onSelectQuadMainColumns={quadSplitCapacity.showSelector ? persistQuadMainColumns : undefined}
+        atlasPolicyOverride={atlasPolicyOverride}
+        onSelectAtlasPolicyOverride={persistAtlasPolicyOverride}
         actions={
           <>
             <button type="button" style={menuActionBtnStyle} onClick={onEditWorkspace}>
@@ -446,6 +604,18 @@ const focused = pane.id === workspace.activePaneId;
 const onMainStage = focused || quadMainPaneIdSet.has(pane.id);
 const tab = pane.tabs.find((item) => item.id === pane.activeTabId);
 const binding = tab?.content;
+const streamForMenu = binding && binding.kind !== 'tui' ? binding : null;
+const streamHostKeyForMenu = streamForMenu ? resolveCanonicalMachineGroupKey(streamForMenu.connectionRef, workspaceHosts) : '';
+const sameHostStreamCountForMenu = streamForMenu && !/^(?:app-window:0:display:|display:)/.test(streamForMenu.targetRef)
+  ? workspace.panes.filter((p) => {
+      const c = p.tabs.find((t) => t.id === p.activeTabId)?.content;
+      return c && c.kind !== 'tui' && !/^(?:app-window:0:display:|display:)/.test(c.targetRef)
+        && resolveCanonicalMachineGroupKey(c.connectionRef, workspaceHosts) === streamHostKeyForMenu;
+    }).length
+  : 0;
+const canToggleSoloForMenu = Boolean(onWorkspaceLayoutChange && streamForMenu && sameHostStreamCountForMenu >= 2);
+const isSoloStreamForMenu = streamForMenu?.streamIsolation === 'solo';
+const menuOpen = openPaneMenuId === pane.id;
 const select = () => onAddWorkspaceContent?.(pane.id);
 const actions = (
           <div
@@ -458,19 +628,19 @@ const actions = (
             }}
             onClick={(event) => event.stopPropagation()}
           >
-            {!usePresets &&
-              workspace.panes.length < currentMaxSplitCount &&
-              (['right', 'down'] as const).map((direction) => (
-                <button
-                  key={direction}
-                  type="button"
-                  aria-label={direction === 'right' ? '左右分屏' : '上下分屏'}
-                  onClick={() => splitPane(pane.id, direction)}
-                >
-                  <MinimalIcon name={direction === 'right' ? 'split-vertical' : 'split-horizontal'} size={15} />
-                </button>
-              ))}
-            {onDetachPaneToFloating && !(quad && onMainStage) && (
+            <button
+              type="button"
+              className="workspace-pane-screenshot-btn"
+              data-testid={`pane-screenshot-${pane.id}`}
+              aria-label={`截屏并复制面板 ${entry.paneIndex + 1}`}
+              title="截屏拷贝到全局剪贴板"
+              onClick={(event) => {
+                void handlePanelScreenshot(pane, session, streamForMenu, event.currentTarget);
+              }}
+            >
+              <StageMicroIcon kind="camera" />
+            </button>
+            {onDetachPaneToFloating && streamForMenu && (
               <button
                 type="button"
                 className="workspace-pane-float-btn"
@@ -479,23 +649,95 @@ const actions = (
                 title="独立为浮窗 / 悬浮球"
                 onClick={() => onDetachPaneToFloating(pane.id)}
               >
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <rect x="2" y="3" width="12" height="10" rx="2" />
-                  <path d="M8.5 7.5h3v3" />
-                  <path d="M7.5 8.5l4-4" />
-                </svg>
+                <StageMicroIcon kind="float" />
               </button>
             )}
-            {splitVisible && !(quad && onMainStage) && (
+            <div className="workspace-pane-more-anchor">
               <button
                 type="button"
-                className="workspace-pane-close-btn"
-                aria-label={`关闭面板 ${entry.paneIndex + 1}`}
-                onClick={() => closePane(pane.id)}
+                className="workspace-pane-more-btn"
+                data-testid={`pane-more-${pane.id}`}
+                aria-label={`面板 ${entry.paneIndex + 1} 更多操作`}
+                aria-expanded={menuOpen}
+                title="更多操作"
+                onClick={() => setOpenPaneMenuId((current) => (current === pane.id ? null : pane.id))}
               >
-                ×
+                <StageMicroIcon kind="more" />
               </button>
-            )}
+              {menuOpen && (
+                <div
+                  className="workspace-pane-more-menu"
+                  role="menu"
+                  data-testid={`pane-more-menu-${pane.id}`}
+                  onPointerDown={(event) => event.stopPropagation()}
+                >
+                  {streamForMenu && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-testid={`pane-more-resolution-${pane.id}`}
+                      onClick={() => {
+                        setOpenPaneMenuId(null);
+                        handleTogglePaneResolution();
+                      }}
+                    >
+                      {resolutionScalePref === 'native' ? '画质：原画（切换流畅）' : '画质：流畅（切换原画）'}
+                    </button>
+                  )}
+                  {canToggleSoloForMenu && onWorkspaceLayoutChange && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-testid={`pane-more-solo-${pane.id}`}
+                      onClick={() => {
+                        setOpenPaneMenuId(null);
+                        onWorkspaceLayoutChange(toggleSlotMergeIsolation(workspace, pane.id, isSoloStreamForMenu));
+                      }}
+                    >
+                      {isSoloStreamForMenu ? '改为合并同流' : '改为独立流'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid={`pane-more-refresh-${pane.id}`}
+                    onClick={() => {
+                      setOpenPaneMenuId(null);
+                      handleRefreshPane(pane.id, session);
+                    }}
+                  >
+                    刷新重连
+                  </button>
+                  {onAddWorkspaceContent && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-testid={`pane-more-replace-${pane.id}`}
+                      onClick={() => {
+                        setOpenPaneMenuId(null);
+                        select();
+                      }}
+                    >
+                      替换内容
+                    </button>
+                  )}
+                  {splitVisible && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-danger="true"
+                      data-testid={`pane-more-close-${pane.id}`}
+                      onClick={() => {
+                        setOpenPaneMenuId(null);
+                        closePane(pane.id);
+                      }}
+                    >
+                      关闭面板
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         );
 if ((session)) {
@@ -519,37 +761,34 @@ return {
   title: label,
   sourceAspect: 1.33,
   detachedToFloating: Boolean(floatingPaneId && pane.id === floatingPaneId),
-  railActions: (splitVisible || onDetachPaneToFloating) ? (
+  railActions: (
     <div
-      className="workspace-pane-actions"
+      className="workspace-pane-actions workspace-pane-actions-rail"
       role="toolbar"
-      aria-label={`面板 ${entry.paneIndex + 1} 布局`}
+      aria-label={`侧栏面板 ${entry.paneIndex + 1}`}
       onPointerDown={(event) => {
         event.preventDefault();
         event.stopPropagation();
       }}
       onClick={(event) => event.stopPropagation()}
     >
-      {onDetachPaneToFloating && (
-        <button
-          type="button"
-          className="workspace-pane-float-btn"
-          data-testid={`pane-detach-floating-${pane.id}`}
-          aria-label={`将${label}独立为浮窗`}
-          title="独立为浮窗 / 悬浮球"
-          onClick={() => onDetachPaneToFloating(pane.id)}
-        >
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <rect x="2" y="3" width="12" height="10" rx="2" />
-            <path d="M8.5 7.5h3v3" />
-            <path d="M7.5 8.5l4-4" />
-          </svg>
-        </button>
-      )}
+      <button
+        type="button"
+        className="workspace-pane-screenshot-btn"
+        data-testid={`pane-rail-screenshot-${pane.id}`}
+        aria-label={`截屏${label}`}
+        title="截屏拷贝"
+        onClick={(event) => {
+          void handlePanelScreenshot(pane, session, null, event.currentTarget);
+        }}
+      >
+        <StageMicroIcon kind="camera" />
+      </button>
       {splitVisible && (
         <button
           type="button"
           className="workspace-pane-close-btn"
+          data-testid={`pane-rail-close-${pane.id}`}
           aria-label={`关闭面板 ${entry.paneIndex + 1}`}
           onClick={() => closePane(pane.id)}
         >
@@ -557,7 +796,7 @@ return {
         </button>
       )}
     </div>
-  ) : undefined,
+  ),
   actions: promote ? <>{actions}{promote}</> : actions,
 };
 }
@@ -583,37 +822,34 @@ const sameHostStreamCount = stream && !/^(?:app-window:0:display:|display:)/.tes
           : 0;
 const canToggleSolo = Boolean(onWorkspaceLayoutChange && stream && sameHostStreamCount >= 2);
 const isSoloStream = stream?.streamIsolation === 'solo';
-const railCloseAction = (splitVisible || (onDetachPaneToFloating && stream)) ? (
+const railCloseAction = (
           <div
-            className="workspace-pane-actions"
+            className="workspace-pane-actions workspace-pane-actions-rail"
             role="toolbar"
-            aria-label={`面板 ${entry.paneIndex + 1} 布局`}
+            aria-label={`侧栏面板 ${entry.paneIndex + 1}`}
             onPointerDown={(event) => {
               event.preventDefault();
               event.stopPropagation();
             }}
             onClick={(event) => event.stopPropagation()}
           >
-            {onDetachPaneToFloating && stream && (
-              <button
-                type="button"
-                className="workspace-pane-float-btn"
-                data-testid={`pane-detach-floating-${pane.id}`}
-                aria-label={`将${appLabel}独立为浮窗`}
-                title="独立为浮窗 / 悬浮球"
-                onClick={() => onDetachPaneToFloating(pane.id)}
-              >
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <rect x="2" y="3" width="12" height="10" rx="2" />
-                  <path d="M8.5 7.5h3v3" />
-                  <path d="M7.5 8.5l4-4" />
-                </svg>
-              </button>
-            )}
+            <button
+              type="button"
+              className="workspace-pane-screenshot-btn"
+              data-testid={`pane-rail-screenshot-${pane.id}`}
+              aria-label={`截屏${appLabel}`}
+              title="截屏拷贝"
+              onClick={(event) => {
+                void handlePanelScreenshot(pane, null, stream, event.currentTarget);
+              }}
+            >
+              <StageMicroIcon kind="camera" />
+            </button>
             {splitVisible && (
               <button
                 type="button"
                 className="workspace-pane-close-btn"
+                data-testid={`pane-rail-close-${pane.id}`}
                 aria-label={`关闭面板 ${entry.paneIndex + 1}`}
                 onClick={() => closePane(pane.id)}
               >
@@ -621,7 +857,7 @@ const railCloseAction = (splitVisible || (onDetachPaneToFloating && stream)) ? (
               </button>
             )}
           </div>
-        ) : undefined;
+        );
 const renderActiveStreamRailPreview = stream && !single && (focused || (preview && onMainStage))
           ? () => (
               <canvas
@@ -783,6 +1019,7 @@ return undefined;
                           .map((item) => workspace.panes.find((p) => p.id === item.paneId)?.activeTabId)
                       : pane.activeTabId,
                     workspaceGroupRevisions?.[group?.id ?? pane.id] ?? '',
+                    paneRetryNonces[pane.id] ?? 0,
                   ])}
                   onSingleWindowMode={
                     grouped
@@ -855,17 +1092,34 @@ return next;
                   }
                   atlasSlots={grouped ? group.members.map((item) => item.slot) : undefined}
                   atlasFocus={grouped ? stream.targetRef : undefined}
+                  atlasPrimaryRefs={grouped ? buildAtlasStreamPrimaryTargetIds(group.members, quadMainPaneIds, stream.targetRef) : undefined}
                   slot={slot}
                   content={stream}
                   workspaceControls={workspaceControls}
                   workspaceHosts={workspaceHosts}
                   onPrepareStreamHost={onPrepareStreamHost}
                   renderRemoteWindow={renderRemoteWindow}
-                  onRequestRemoteWindowStreamStart={onRequestRemoteWindowStreamStart}
+                  onRequestRemoteWindowStreamStart={
+                    onRequestRemoteWindowStreamStart
+                      ? (sessionId, target, streamId, options) => onRequestRemoteWindowStreamStart(
+                          sessionId,
+                          target,
+                          streamId,
+                          {
+                            ...options,
+                            primaryTargetIds: options.primaryTargetIds?.length
+                              ? options.primaryTargetIds
+                              : buildAtlasStreamPrimaryTargetIds(group?.members, quadMainPaneIds, stream.targetRef),
+                            atlasPolicyOverride: options.atlasPolicyOverride ?? atlasPolicyOverride,
+                          },
+                        )
+                      : undefined
+                  }
                   onStreamLaunchIntentConsumed={onStreamLaunchIntentConsumed}
                   select={select}
                   overlay={{
                     ...sharedRemoteWindowSlotProps,
+                    atlasPolicyOverride,
                     onChangeHostOrTarget: onAddWorkspaceContent ? select : undefined,
                     workspaceMenuActions: workspaceSettingsItems,
                     networkRouteControls: (() => {
@@ -911,6 +1165,7 @@ return (!ctrl) ? ((!streamIsolation) ? (sharedRemoteWindowSlotProps.networkRoute
                       : undefined,
                     pendingStreamLaunchIntent: focused ? pendingStreamLaunchIntent : null,
                     onStreamPlaying: (sessionId, target) => {
+                      workspaceId && paneTargetManifestRef.current.set(`${workspaceId}::${pane.id}`, target);
                       const app = formatRemoteWindowAppName(target);
                       const title = target.videoTarget.title?.trim();
                       const rawW = (typeof target.sourcePixelWidth === 'number' && target.sourcePixelWidth > 0)
@@ -1101,6 +1356,19 @@ return undefined;
     />
   ) : null;
 
+  const screenshotToastNode = screenshotToast ? (
+    <div
+      key={screenshotToast.id}
+      role="status"
+      aria-live="polite"
+      data-testid="workspace-screenshot-toast"
+      className="workspace-screenshot-toast"
+      data-tone={screenshotToast.tone}
+    >
+      {screenshotToast.message}
+    </div>
+  ) : null;
+
   return {
     quad,
     quadMainPaneIds,
@@ -1109,6 +1377,7 @@ return undefined;
     panePlatform: adaptive.platform,
     tabs,
     standaloneNetworkHud,
+    screenshotToastNode,
     stageEntries,
     onPreviewRailAdd,
     onPreviewRailReorder,

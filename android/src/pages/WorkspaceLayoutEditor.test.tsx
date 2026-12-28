@@ -31,7 +31,7 @@ it('edits occupied slots without empty placeholders, switching active focus, or 
   expect(handlers.onChange).not.toHaveBeenCalled();
   fireEvent.click(button('将第 4 格设为主位'));
   const promoted = handlers.onChange.mock.calls[0]![0];
-  expect(promoted).toEqual({ ...draft, activePaneId: 'four' });
+  expect(promoted).toEqual({ ...draft, activePaneId: 'four', quadMainPaneIds: ['four'] });
   rerender(<WorkspaceLayoutEditor {...handlers} layout={promoted} />);
   fireEvent.click(button('多窗口'));
   expect(handlers.onChange).toHaveBeenLastCalledWith({ ...promoted, quadLayout: 'auto' });
@@ -62,14 +62,58 @@ it('shows only a single slot card in single-screen mode and retains single-slot 
   expect(handlers.onApply).toHaveBeenCalledOnce();
 });
 
-it('simplifies display options to single/multi window without quad flip or merge toggles', () => {
+it('exposes layout-level 1/2/3 main column selector and LAN/WAN atlas policy override', () => {
   const handlers = props();
-  const autoDraft = { ...draft, quadLayout: 'auto' as const, quadFlip: false };
-  render(<WorkspaceLayoutEditor {...handlers} layout={autoDraft} />);
-  expect(screen.getByRole('button', { name: '单窗口' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: '多窗口' })).toBeTruthy();
-  expect(screen.queryByTestId('workspace-layout-quad-flip')).toBeNull();
-  expect(screen.queryByTestId('workspace-slot-merge-toggle-1')).toBeNull();
+  const multiStream = {
+    activePaneId: 'a',
+    quadLayout: 'auto' as const,
+    quadMainColumns: 2 as const,
+    quadMainPaneIds: ['a', 'b'],
+    atlasPolicyOverride: 'auto' as const,
+    panes: [
+      { id: 'a', size: 0.25, activeTabId: 't1', tabs: [{ id: 't1', sessionId: 's1', content: { kind: 'stream' as const, connectionRef: 'Mac', targetRef: 'app:1', title: 'Editor' } }] },
+      { id: 'b', size: 0.25, activeTabId: 't2', tabs: [{ id: 't2', sessionId: 's2', content: { kind: 'stream' as const, connectionRef: 'Mac', targetRef: 'app:2', title: 'Browser' } }] },
+      { id: 'c', size: 0.25, activeTabId: 't3', tabs: [{ id: 't3', sessionId: 's3', content: { kind: 'stream' as const, connectionRef: 'Mac', targetRef: 'app:3', title: 'Docs' } }] },
+      { id: 'd', size: 0.25, activeTabId: 't4', tabs: [{ id: 't4', sessionId: 's4', content: { kind: 'stream' as const, connectionRef: 'Mac', targetRef: 'app:4', title: 'Chat' } }] },
+    ],
+  };
+  const { rerender } = render(<WorkspaceLayoutEditor {...handlers} layout={multiStream} />);
+  expect(screen.getByTestId('workspace-slot-role-1').textContent).toBe('主位 1（大窗）');
+  expect(screen.getByTestId('workspace-slot-role-2').textContent).toBe('主位 2（大窗）');
+  expect(screen.getByTestId('workspace-slot-role-3').textContent).toBe('侧栏小窗');
+  expect(screen.getByTestId('workspace-slot-role-4').textContent).toBe('侧栏小窗');
+
+  fireEvent.click(screen.getByTestId('workspace-layout-main-cols-3'));
+  const col3 = handlers.onChange.mock.calls.at(-1)![0];
+  expect(col3.quadMainColumns).toBe(3);
+  expect(col3.quadMainPaneIds).toEqual(['a', 'b', 'c']);
+  rerender(<WorkspaceLayoutEditor {...handlers} layout={col3} />);
+  expect(screen.getByTestId('workspace-slot-role-3').textContent).toBe('主位 3（大窗）');
+
+  // Demote main slot 2 to side rail
+  fireEvent.click(screen.getByTestId('workspace-slot-demote-2'));
+  const demoted = handlers.onChange.mock.calls.at(-1)![0];
+  expect(demoted.quadMainPaneIds).toEqual(['a', 'c']);
+  rerender(<WorkspaceLayoutEditor {...handlers} layout={demoted} />);
+  expect(screen.getByTestId('workspace-slot-role-2').textContent).toBe('侧栏小窗');
+
+  // Reorder slot 2 up -> moves before slot 1
+  fireEvent.click(screen.getByTestId('workspace-slot-move-up-2'));
+  const reordered = handlers.onChange.mock.calls.at(-1)![0];
+  expect(reordered.panes.map((p: { id: string }) => p.id)).toEqual(['b', 'a', 'c', 'd']);
+
+  // Atlas policy override selector
+  fireEvent.click(screen.getByTestId('workspace-layout-atlas-policy-uniform-native'));
+  expect(handlers.onChange.mock.calls.at(-1)![0].atlasPolicyOverride).toBe('uniform-native');
+  fireEvent.click(screen.getByTestId('workspace-layout-atlas-policy-multi-primary-quarter'));
+  expect(handlers.onChange.mock.calls.at(-1)![0].atlasPolicyOverride).toBe('multi-primary-quarter');
+  fireEvent.click(screen.getByTestId('workspace-layout-atlas-policy-auto'));
+  expect(handlers.onChange.mock.calls.at(-1)![0].atlasPolicyOverride).toBe('auto');
+
+  // Removing a main pane prunes it from quadMainPaneIds
+  fireEvent.click(button('移除第 1 格'));
+  const afterRemove = handlers.onChange.mock.calls.at(-1)![0];
+  expect(afterRemove.quadMainPaneIds).toEqual(['c']);
 });
 
 it('only shows the selected slot and picker while editing its source', () => {
@@ -133,23 +177,79 @@ it('exposes Back, batch Choose Host, and Exit actions in the layout header witho
   expect(handlers.onExit).toHaveBeenCalledOnce();
 });
 
-it('keeps pre-stream merge checkboxes out of the simplified overview even when multiple app slots share a host', () => {
+it('groups stream slots by host with summary badges and per-slot merge/solo toggles', () => {
   const handlers = props();
-  const twoAppsLayout = {
+  const groupedLayout = {
     activePaneId: 'a',
     quadLayout: 'auto' as const,
+    quadMainColumns: 2 as const,
+    quadMainPaneIds: ['a', 'b'],
+    atlasPolicyOverride: 'auto' as const,
     panes: [
-      { id: 'a', size: 0.25, activeTabId: 't1', tabs: [{ id: 't1', sessionId: 's1', content: { kind: 'stream' as const, connectionRef: 'Mac', targetRef: 'app-window:1:10', title: 'Editor', streamIsolation: 'solo' as const } }] },
-      { id: 'b', size: 0.25, activeTabId: 't2', tabs: [{ id: 't2', sessionId: 's2', content: { kind: 'stream' as const, connectionRef: 'Mac', targetRef: 'app-window:2:20', title: 'Browser' } }] },
-      { id: 'c', size: 0.25, activeTabId: 't3', tabs: [{ id: 't3', sessionId: 's3', content: { kind: 'stream' as const, connectionRef: 'Mac', targetRef: 'app-window:0:display:1', title: 'Display' } }] },
-      fourth,
+      { id: 'a', size: 0.2, activeTabId: 't1', tabs: [{ id: 't1', sessionId: 's1', content: { kind: 'stream' as const, connectionRef: 'Mac', targetRef: 'app-window:1:10', title: 'Editor' } }] },
+      { id: 'b', size: 0.2, activeTabId: 't2', tabs: [{ id: 't2', sessionId: 's2', content: { kind: 'stream' as const, connectionRef: 'Mac', targetRef: 'app-window:2:20', title: 'Browser' } }] },
+      { id: 'c', size: 0.2, activeTabId: 't3', tabs: [{ id: 't3', sessionId: 's3', content: { kind: 'stream' as const, connectionRef: 'Mac', targetRef: 'app-window:3:30', title: 'Notes' } }] },
+      { id: 'd', size: 0.2, activeTabId: 't4', tabs: [{ id: 't4', sessionId: 's4', content: { kind: 'stream' as const, connectionRef: 'Mac', targetRef: 'app-window:4:40', title: 'Mail', streamIsolation: 'solo' as const } }] },
+      { id: 'e', size: 0.2, activeTabId: 't5', tabs: [{ id: 't5', sessionId: 'terminal' }] },
     ],
   };
-  render(<WorkspaceLayoutEditor {...handlers} layout={twoAppsLayout} />);
-  expect(screen.queryByTestId('workspace-slot-merge-toggle-1')).toBeNull();
-  expect(screen.queryByTestId('workspace-slot-merge-toggle-2')).toBeNull();
-  expect(screen.queryByTestId('workspace-slot-merge-toggle-3')).toBeNull();
-  expect(screen.queryByTestId('workspace-slot-merge-toggle-4')).toBeNull();
+
+  // Auto + Relay/WAN -> merged-quarter summary (2大+1小 + 1 独立)
+  const { rerender } = render(
+    <WorkspaceLayoutEditor
+      {...handlers}
+      layout={groupedLayout}
+      hostName={(ref) => (ref === 'Mac' ? 'Mac Studio' : ref)}
+      hostRouteKind={() => 'relay'}
+    />,
+  );
+  expect(screen.getByTestId('workspace-host-group-stream:Mac')).toBeTruthy();
+  expect(screen.getByTestId('workspace-host-group-summary-stream:Mac').textContent).toBe('合并同流 · 2大+1小');
+  expect(screen.getByText('1 独立')).toBeTruthy();
+  expect(screen.getByTestId('workspace-host-group-tui:other')).toBeTruthy();
+  expect(screen.queryByTestId('workspace-slot-merge-toggle-5')).toBeNull();
+
+  // Auto + LAN -> uniform native summary (局域网高清 · 3原画)
+  rerender(
+    <WorkspaceLayoutEditor
+      {...handlers}
+      layout={groupedLayout}
+      hostName={(ref) => (ref === 'Mac' ? 'Mac Studio' : ref)}
+      hostRouteKind={() => 'lan'}
+    />,
+  );
+  expect(screen.getByTestId('workspace-host-group-summary-stream:Mac').textContent).toBe('局域网高清 · 3原画');
+
+  // Toggle slot 1 from merged -> solo
+  fireEvent.click(screen.getByTestId('workspace-slot-merge-toggle-1'));
+  const toggledSolo = handlers.onChange.mock.calls.at(-1)![0];
+  expect(toggledSolo.panes[0].tabs[0].content.streamIsolation).toBe('solo');
+
+  // Toggle slot 4 from solo -> merged
+  fireEvent.click(screen.getByTestId('workspace-slot-merge-toggle-4'));
+  const toggledMerged = handlers.onChange.mock.calls.at(-1)![0];
+  expect(toggledMerged.panes[3].tabs[0].content.streamIsolation).toBeUndefined();
+
+  // All solo -> 独立流
+  const allSolo = {
+    ...groupedLayout,
+    panes: groupedLayout.panes.map((pane) => ({
+      ...pane,
+      tabs: pane.tabs.map((tab) => (
+        'content' in tab && tab.content
+          ? { ...tab, content: { ...tab.content, streamIsolation: 'solo' as const } }
+          : tab
+      )),
+    })),
+  };
+  rerender(
+    <WorkspaceLayoutEditor
+      {...handlers}
+      layout={allSolo}
+      hostRouteKind={() => 'relay'}
+    />,
+  );
+  expect(screen.getByTestId('workspace-host-group-summary-stream:Mac').textContent).toBe('独立流');
 });
 
 it('renders selectable supported-group confirmation options and Yes button on host group conflict', () => {
