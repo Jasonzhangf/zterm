@@ -550,6 +550,10 @@ impl Plan {
         self.members.iter().map(|(cell, _)| cell.0).collect()
     }
 
+    pub(crate) fn windows(&self) -> Vec<(i32, u32, String)> {
+        self.members.iter().map(|(_, win)| win.clone()).collect()
+    }
+
     pub(crate) fn key(&self) -> (i32, u32) {
         let mut members: Vec<(i32, u32)> = self
             .members

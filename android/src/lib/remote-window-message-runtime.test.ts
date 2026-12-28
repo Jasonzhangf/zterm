@@ -337,7 +337,17 @@ describe('remote window message runtime', () => {
     } as ServerMessage)).toBe(false);
   });
 
-  it.each(['valid', 'wrong-slot', 'wrong-window', 'missing'])('checks %s atlas replies against the requested windows and slots', async mode => {
+  it.each([
+    'valid',
+    'reordered-slots',
+    'different-atlas-slots',
+    'missing-atlas-slots',
+    'different-grid',
+    'superset-slots',
+    'wrong-window',
+    'empty-slots',
+    'missing-layout',
+  ])('checks %s atlas replies by window coverage instead of slot order or grid', async mode => {
     const sendSocketPayload = vi.fn();
     const runtime = createRemoteWindowMessageRuntime();
     const selectedTargets = [101, 102].map(pid => ({
@@ -350,18 +360,31 @@ describe('remote window message runtime', () => {
       videoProfile: qualityVideoProfile, sendSocketPayload,
     });
     const { requestId } = JSON.parse(sendSocketPayload.mock.calls[0][2]).payload;
+    const baseSlots = [
+      { targetId: '102', pid: 102, windowId: mode === 'wrong-window' ? 1 : 103 },
+      { targetId: '101', pid: 101, windowId: 102 },
+    ];
+    const slots = mode === 'empty-slots'
+      ? []
+      : mode === 'reordered-slots'
+        ? [...baseSlots].reverse()
+        : mode === 'superset-slots'
+          ? [{ targetId: '999', pid: 999, windowId: 998 }, ...baseSlots]
+          : baseSlots;
     const offer = {
       requestId, streamId: 'group', targetId: '101',
-      workspaceAtlasSlots: mode === 'missing' ? undefined : mode === 'wrong-slot' ? [4, 1] : [2, 4],
-      tiledLayout: { cols: 2, rows: 2, slots: [
-        { targetId: '102', pid: 102, windowId: mode === 'wrong-window' ? 1 : 103 },
-        { targetId: '101', pid: 101, windowId: 102 },
-      ] },
+      workspaceAtlasSlots: mode === 'missing-atlas-slots' ? undefined : mode === 'different-atlas-slots' ? [4, 1] : [2, 4],
+      tiledLayout: mode === 'missing-layout'
+        ? undefined
+        : { cols: mode === 'different-grid' ? 3 : 2, rows: mode === 'different-grid' ? 1 : 2, slots },
     } as Parameters<typeof runtime.handleStreamOfferV2>[0];
     expect(runtime.handleStreamOfferV2({ ...offer, requestId: 'old' })).toBe(false);
     expect(runtime.handleStreamOfferV2(offer)).toBe(true);
-    if (mode === 'valid') await expect(request).resolves.toBe(offer);
-    else await expect(request).rejects.toThrow('分区');
+    if (mode === 'wrong-window' || mode === 'empty-slots' || mode === 'missing-layout') {
+      await expect(request).rejects.toThrow('未包含全部请求的窗口');
+    } else {
+      await expect(request).resolves.toBe(offer);
+    }
   });
 
   it('accepts 5-window rectangular atlas replies with cols=3, rows=2', async () => {
