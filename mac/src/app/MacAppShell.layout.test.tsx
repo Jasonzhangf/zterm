@@ -97,6 +97,8 @@ vi.mock('./MacPaneWorkbench', () => ({
     onBindPaneHost,
     onFloatPane,
     onOrbPane,
+    floatingSwitcherOpen,
+    onPaneContentAspectChange,
   }: {
     workbench: MacWorkbenchState;
     splitVisible: boolean;
@@ -118,6 +120,15 @@ vi.mock('./MacPaneWorkbench', () => ({
       contentHeight: number;
       orientation: 'portrait' | 'landscape' | 'square';
     }) => void;
+    floatingSwitcherOpen?: boolean;
+    onToggleFloatingSwitcherMenu?: (open: boolean) => void;
+    onPaneContentAspectChange?: (paneId: string, info: {
+      aspectRatio: number;
+      contentWidth: number;
+      contentHeight: number;
+      orientation: 'portrait' | 'landscape' | 'square';
+      label: string;
+    }) => void;
   }) => {
     const frames = workbench.workspace.panes.map((p, i) => (
       <div
@@ -127,6 +138,22 @@ vi.mock('./MacPaneWorkbench', () => ({
         data-pane-active={p.id === workbench.workspace.activePaneId ? 'true' : 'false'}
         data-pane-index={i}
       >
+        {floatingSwitcherOpen && p.id === workbench.workspace.activePaneId ? (
+          <div data-testid={`mac-pane-target-menu-${p.id}`} role="menu" />
+        ) : null}
+        {onPaneContentAspectChange ? (
+          <button
+            type="button"
+            data-testid={`mac-test-aspect-change-${p.id}`}
+            onClick={() => onPaneContentAspectChange(p.id, {
+              aspectRatio: 16 / 9,
+              contentWidth: 1920,
+              contentHeight: 1080,
+              orientation: 'landscape',
+              label: '16:9',
+            })}
+          />
+        ) : null}
         {onFloatPane ? (
           <button
             type="button"
@@ -928,7 +955,7 @@ describe('MacAppShell layout (red baseline)', () => {
     }
   });
 
-  it('auto-restores floating window saved virtual display tab on reopen without overwriting last-session', () => {
+  it('auto-restores floating window saved virtual display tab on reopen without overwriting last-session', async () => {
     const floatWinId = 'mac-window-float-restore-test';
     const host = {
       id: 'h-win',
@@ -1003,26 +1030,55 @@ describe('MacAppShell layout (red baseline)', () => {
       }),
     );
 
-    render(
-      <MacAppShell
-        windowId={floatWinId}
-        initialFloating
-        initialAspectRatio={0.75}
-        hosts={[host]}
-        isLoaded={true}
-        bridgeSettings={makeBridgeSettings()}
-        setBridgeSettings={vi.fn() as any}
-        addHost={vi.fn() as any}
-        updateHost={vi.fn()}
-      />,
-    );
+    const setFloatingAspectRatio = vi.fn(async (opts: { aspectRatio: number; chromeHeight?: number }) => ({
+      ok: true,
+      state: { floating: true, alwaysOnTop: true, floatingOrb: false, aspectRatio: opts.aspectRatio, chromeHeight: opts.chromeHeight },
+    }));
+    const prevZtermMac = (window as unknown as { ztermMac?: unknown }).ztermMac;
+    (window as unknown as { ztermMac?: unknown }).ztermMac = {
+      ...(prevZtermMac && typeof prevZtermMac === 'object' ? prevZtermMac : {}),
+      windowManager: {
+        ...((prevZtermMac as { windowManager?: Record<string, unknown> } | undefined)?.windowManager ?? {}),
+        setFloatingAspectRatio,
+      },
+    };
+    try {
+      render(
+        <MacAppShell
+          windowId={floatWinId}
+          initialFloating
+          initialAspectRatio={0.75}
+          hosts={[host]}
+          isLoaded={true}
+          bridgeSettings={makeBridgeSettings()}
+          setBridgeSettings={vi.fn() as any}
+          addHost={vi.fn() as any}
+          updateHost={vi.fn()}
+        />,
+      );
 
-    expect(screen.getByTestId('mac-app-tab-float-tab').textContent).toContain('触控扩展屏');
-    expect(document.querySelector('[data-floating="true"]')).toBeTruthy();
-    const lastSession = JSON.parse(window.localStorage.getItem('zterm:mac-app-tabs-layout:v1:last-session') || '{}');
-    expect(lastSession.layout.activeAppTabId).toBe('main-tab');
-    const savedFloat = JSON.parse(window.localStorage.getItem(`zterm:mac-app-tabs-layout:v1:${floatWinId}`) || '{}');
-    expect(savedFloat.content['float-tab']['float-pane'][0].targetId).toBe('app-window:0:display:virtual:800x1066');
+      expect(screen.getByTestId('mac-app-tab-float-tab').textContent).toContain('触控扩展屏');
+      expect(document.querySelector('[data-floating="true"]')).toBeTruthy();
+      const lastSession = JSON.parse(window.localStorage.getItem('zterm:mac-app-tabs-layout:v1:last-session') || '{}');
+      expect(lastSession.layout.activeAppTabId).toBe('main-tab');
+      const savedFloat = JSON.parse(window.localStorage.getItem(`zterm:mac-app-tabs-layout:v1:${floatWinId}`) || '{}');
+      expect(savedFloat.content['float-tab']['float-pane'][0].targetId).toBe('app-window:0:display:virtual:800x1066');
+
+      // Clicking the active top-left tab in floating mode toggles the pane source switcher (切源).
+      fireEvent.click(screen.getByTestId('mac-app-tab-float-tab'));
+      expect(screen.getByTestId('mac-pane-target-menu-float-pane')).toBeTruthy();
+      fireEvent.pointerDown(screen.getByTestId('mac-app-tab-float-tab'));
+      fireEvent.click(screen.getByTestId('mac-app-tab-float-tab'));
+      expect(screen.queryByTestId('mac-pane-target-menu-float-pane')).toBeNull();
+
+      // Changing floating content aspect ratio automatically syncs Electron window ratio.
+      fireEvent.click(screen.getByTestId('mac-test-aspect-change-float-pane'));
+      await waitFor(() => {
+        expect(setFloatingAspectRatio).toHaveBeenCalledWith(expect.objectContaining({ aspectRatio: 16 / 9 }));
+      });
+    } finally {
+      (window as unknown as { ztermMac?: unknown }).ztermMac = prevZtermMac;
+    }
   });
 
   it('flushes all appTabs (active and inactive) synchronously on pagehide and visibilitychange hidden', () => {

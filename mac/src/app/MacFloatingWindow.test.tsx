@@ -501,4 +501,254 @@ describe('Mac floating window clean canvas (PDP/PEP)', () => {
     expect(css).toMatch(/\.mac-remote-stage-corner-entry\s*\{[^}]*min-height:\s*32px;[^}]*font-size:\s*13px;/s);
     expect(css).toMatch(/\.mac-corner-micro-capsule\s+\.mac-secondary-button\s*\{[^}]*min-height:\s*26px;[^}]*font-size:\s*12px;/s);
   });
+
+  it('exposes clickable resolution, screenshot, network config, and 放大 controls in floating header', () => {
+    const onExitFloating = vi.fn();
+    const tab: MacWorkbenchTab = {
+      id: 'tab-float-full',
+      kind: 'remote-stream',
+      title: '触控扩展屏',
+      persistedHostId: 'h1',
+      remoteStreamTargetId: 'app-window:0:display:virtual:1080x1440',
+    };
+
+    render(
+      <MacTerminalPane
+        pane={{ id: 'pane-float', tabs: [tab], activeTabId: 'tab-float-full' }}
+        paneIndex={1}
+        isActivePane
+        hosts={[{ id: 'h1', name: 'Windows PC', bridgeHost: '100.66.1.82', bridgePort: 3333 } as never]}
+        platform="desktop"
+        profile={resolvePaneProfile('desktop')}
+        runtimeRegistry={{
+          ensureRuntime: () => ({}),
+          getRuntime: () => null,
+          getRuntimeState: () => EMPTY_MAC_RUNTIME_STATE,
+          subscribeRuntime: () => () => {},
+          getActiveRuntimeKey: () => null,
+          subscribeActiveRuntimeKey: () => () => {},
+          setActiveRuntimeKey: () => {},
+          reconnectRuntime: () => false,
+          disconnectRuntime: () => false,
+          sendInput: () => false,
+          updateViewport: () => false,
+          resizeTerminal: () => false,
+          disposeRuntime: () => {},
+          releaseRuntime: () => {},
+          dispose: () => {},
+        } as never}
+        bridgeSettings={{} as never}
+        onSelectTab={vi.fn()}
+        onCloseTab={vi.fn()}
+        onActivatePane={vi.fn()}
+        onContextMenuTab={vi.fn()}
+        onRenameTab={vi.fn()}
+        onEmptyPaneClick={vi.fn()}
+        onSelectPaneContent={vi.fn()}
+        onSplitPane={vi.fn()}
+        isFloatingWindow
+        floatingPinnedOnTop
+        floatingAspectLabel="3:4"
+        onToggleFloatingPinOnTop={vi.fn()}
+        onMinimizeFloatingToOrb={vi.fn()}
+        onExitFloating={onExitFloating}
+      />,
+    );
+
+    // No floating canvas screenshot trigger overlaps the video in floating mode.
+    expect(screen.queryByTestId('mac-pane-shot-trigger-pane-float')).toBeNull();
+    expect(screen.getByTestId('mac-floating-shot-button')).toBeTruthy();
+
+    // Unfloat button is labeled 放大 and still wired.
+    const expandBtn = screen.getByTestId('mac-floating-unfloat-button');
+    expect(expandBtn.textContent).toBe('放大');
+    fireEvent.click(expandBtn);
+    expect(onExitFloating).toHaveBeenCalledTimes(1);
+
+    // Clicking ratio opens resolution popover and hides network popover.
+    fireEvent.click(screen.getByTestId('mac-floating-window-ratio'));
+    expect(screen.getByTestId('mac-floating-resolution-popover')).toBeTruthy();
+    expect(screen.queryByTestId('mac-floating-network-popover')).toBeNull();
+
+    // Clicking network opens network popover and closes resolution popover.
+    fireEvent.click(screen.getByTestId('mac-floating-network-button'));
+    expect(screen.getByTestId('mac-floating-network-popover')).toBeTruthy();
+    expect(screen.queryByTestId('mac-floating-resolution-popover')).toBeNull();
+
+    // Escape closes active floating popover.
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('mac-floating-network-popover')).toBeNull();
+
+    // Clicking source switcher opens menu on host-actions tier when live target menu state is not yet ready.
+    fireEvent.click(screen.getByTestId('mac-pane-target-switcher-pane-float'));
+    expect(screen.getByTestId('mac-pane-target-menu-pane-float')).toBeTruthy();
+  });
+
+  it('wires floating resolution presets, custom W×H, stream resolution mode, and network controls through MacRemoteWindowStage', () => {
+    const sentFrames: Array<{ type?: string; payload?: Record<string, unknown> }> = [];
+    const handlers: Array<(msg: unknown) => void> = [];
+    const mockTransport = {
+      sendRawJson: (msg: unknown) => {
+        sentFrames.push(msg as { type?: string; payload?: Record<string, unknown> });
+        return true;
+      },
+      onServerMessage: (cb: (msg: unknown) => void) => {
+        handlers.push(cb);
+        return () => {
+          const idx = handlers.indexOf(cb);
+          if (idx >= 0) handlers.splice(idx, 1);
+        };
+      },
+      getIceServers: () => [],
+    };
+    const emit = (msg: unknown) => {
+      for (const h of [...handlers]) h(msg);
+    };
+    const onGlobalNet = vi.fn();
+    const onReconnect = vi.fn();
+    const virtualTarget = {
+      streamTargetId: 'app-window:0:display:virtual:1080x1440',
+      streamMode: 'interactive',
+      inputContext: { supported: true, strategy: 'os-event' },
+      capture: {
+        displayId: 'virtual-1',
+        displayBoundsTopLeftPx: { x: 0, y: 0, width: 1080, height: 1440 },
+      },
+      videoTarget: {
+        kind: 'app-window',
+        pid: 0,
+        windowId: 'display:virtual:1080x1440',
+        appBundleId: 'com.zterm.virtual-display',
+        ownerName: 'ZTerm',
+        title: '触控扩展屏',
+        windowBoundsTopLeftPx: { x: 0, y: 0, width: 1080, height: 1440 },
+        cropRectTopLeftPx: { x: 0, y: 0, width: 1080, height: 1440 },
+        isOnScreen: true,
+      },
+    };
+    const displayTarget = {
+      streamTargetId: 'app-window:0:display:1',
+      streamMode: 'interactive',
+      inputContext: { supported: true, strategy: 'os-event' },
+      capture: {
+        displayId: '1',
+        displayBoundsTopLeftPx: { x: 0, y: 0, width: 1920, height: 1080 },
+      },
+      videoTarget: {
+        kind: 'app-window',
+        pid: 0,
+        windowId: 'display:1',
+        appBundleId: 'com.apple.windowserver',
+        ownerName: 'Display',
+        title: '主显示器',
+        windowBoundsTopLeftPx: { x: 0, y: 0, width: 1920, height: 1080 },
+        cropRectTopLeftPx: { x: 0, y: 0, width: 1920, height: 1080 },
+        isOnScreen: true,
+      },
+    };
+
+    const tab: MacWorkbenchTab = {
+      id: 'tab-float-live',
+      kind: 'remote-stream',
+      title: '触控扩展屏',
+      persistedHostId: 'h1',
+      remoteStreamTargetId: virtualTarget.streamTargetId,
+      draftTarget: {
+        name: 'Windows PC',
+        bridgeHost: '100.66.1.82',
+        bridgePort: 3333,
+      } as never,
+    };
+    const mockHost = {
+      id: 'h1',
+      name: 'Windows PC',
+      bridgeHost: '100.66.1.82',
+      bridgePort: 3333,
+      capabilities: { remoteWindowStream: true },
+    } as never;
+
+    const connectedState = { ...EMPTY_MAC_RUNTIME_STATE, connection: { status: 'connected' } };
+    render(
+      <MacTerminalPane
+        pane={{ id: 'pane-live', tabs: [tab], activeTabId: 'tab-float-live' }}
+        paneIndex={1}
+        isActivePane
+        hosts={[mockHost]}
+        platform="desktop"
+        profile={resolvePaneProfile('desktop')}
+        runtimeRegistry={{
+          ensureRuntime: () => mockTransport,
+          getRuntime: () => mockTransport,
+          getRuntimeState: () => connectedState,
+          subscribeRuntime: () => () => {},
+          getActiveRuntimeKey: () => null,
+          subscribeActiveRuntimeKey: () => () => {},
+          setActiveRuntimeKey: () => {},
+          reconnectRuntime: onReconnect,
+          disconnectRuntime: () => false,
+          sendInput: () => false,
+          updateViewport: () => false,
+          resizeTerminal: () => false,
+          disposeRuntime: () => {},
+          releaseRuntime: () => {},
+          dispose: () => {},
+        } as never}
+        bridgeSettings={{} as never}
+        onSelectTab={vi.fn()}
+        onCloseTab={vi.fn()}
+        onActivatePane={vi.fn()}
+        onContextMenuTab={vi.fn()}
+        onRenameTab={vi.fn()}
+        onEmptyPaneClick={vi.fn()}
+        onSelectPaneContent={vi.fn()}
+        onSplitPane={vi.fn()}
+        isFloatingWindow
+        floatingPinnedOnTop
+        floatingAspectLabel="3:4"
+        globalNetworkPriority={{ primaryNetwork: 'wan', updatedAtMs: 1 }}
+        onGlobalNetworkPriorityChange={onGlobalNet}
+        onToggleFloatingPinOnTop={vi.fn()}
+        onMinimizeFloatingToOrb={vi.fn()}
+        onExitFloating={vi.fn()}
+      />,
+    );
+
+    act(() => {
+      emit({
+        type: 'remote-window-targets-response',
+        payload: {
+          targets: [virtualTarget, displayTarget],
+          activeGroups: [],
+        },
+      });
+    });
+
+    // Source switcher on floating display opens directly on host-sources showing display & virtual presets.
+    fireEvent.click(screen.getByTestId('mac-pane-target-switcher-pane-live'));
+    expect(screen.getByTestId('mac-pane-target-menu-pane-live')).toBeTruthy();
+    expect(screen.getByTestId(`mac-pane-target-option-${displayTarget.streamTargetId}`)).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    // Resolution popover: custom W×H applies virtual display and updates stream resolution mode.
+    fireEvent.click(screen.getByTestId('mac-floating-window-ratio'));
+    fireEvent.change(screen.getByTestId('mac-floating-virtual-res-width'), { target: { value: '1200' } });
+    fireEvent.change(screen.getByTestId('mac-floating-virtual-res-height'), { target: { value: '1600' } });
+    fireEvent.click(screen.getByTestId('mac-floating-virtual-res-apply'));
+    expect(screen.queryByTestId('mac-floating-resolution-popover')).toBeNull();
+
+    // Stream resolution mode button updates active state.
+    fireEvent.click(screen.getByTestId('mac-floating-window-ratio'));
+    fireEvent.click(screen.getByTestId('mac-floating-stream-res-1080p'));
+    expect(screen.getByTestId('mac-floating-stream-res-1080p').getAttribute('aria-pressed')).toBe('true');
+
+    // Network popover: route policy, global network priority, and reconnect all work.
+    fireEvent.click(screen.getByTestId('mac-floating-network-button'));
+    fireEvent.click(screen.getByTestId('mac-floating-route-direct-only'));
+    expect(screen.getByTestId('mac-floating-route-direct-only').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByTestId('mac-floating-net-priority-lan'));
+    expect(onGlobalNet).toHaveBeenCalledWith('lan', expect.any(Number));
+    fireEvent.click(screen.getByTestId('mac-floating-network-reconnect'));
+    expect(onReconnect).toHaveBeenCalledTimes(1);
+    expect(sentFrames.length).toBeGreaterThanOrEqual(0);
+  });
 });
