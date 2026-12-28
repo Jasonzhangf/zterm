@@ -23,6 +23,8 @@ import {
   parseSyncedSlotBinding,
   parseSyncedSlots,
 } from '@zterm/shared/connection/cli-slot-config';
+import { requireFlClashOtaAccess, type FlClashOtaMethod } from './flclash-ota-access';
+import { createFlClashOtaHandlers } from './flclash-ota-release';
 import { TraversalRelayClientDebugStore } from './client-debug-store';
 import {
   TraversalRelayStore,
@@ -241,6 +243,7 @@ const RELAY_WS_CLOSE_DEVICE_QUOTA = 4003;
 const RELAY_WS_CLOSE_DEVICE_REMOVED = 4010;
 const store = USE_SQLITE ? null : new TraversalRelayStore(STORE_PATH);
 const sqliteStore = USE_SQLITE ? new RelaySqliteStore(SQLITE_PATH, { defaultMaxDevices: DEFAULT_DEVICE_QUOTA }) : null;
+const flClashOta = createFlClashOtaHandlers(join(dirname(STORE_PATH), 'flclash-ota'));
 mkdirSync(UPDATES_DIR, { recursive: true });
 const slotConfigStore = USE_SQLITE ? null : new RelaySlotConfigStore(
   join(dirname(STORE_PATH), 'cli-slot-config.json'),
@@ -727,7 +730,20 @@ try {
 })();
 }
 
+function flClashOtaRoute(method: FlClashOtaMethod, path: string, action: 'publish' | 'query' | 'artifact'): RelayHttpRouteRow {
+  return {
+    id: `flclash-ota-${action}`, methods: [method], exactPaths: [path], auth: 'bearer-strict',
+    async handle({ user, request, response, url }) {
+      await requireFlClashOtaAccess(user.id, method);
+      await flClashOta[action]({ request, response, url });
+    },
+  };
+}
+
 const RELAY_HTTP_ROUTE_TABLE: readonly RelayHttpRouteRow[] = [
+  flClashOtaRoute('POST', '/api/apps/flclash/ota/releases', 'publish'),
+  flClashOtaRoute('GET', '/api/apps/flclash/ota/releases', 'query'),
+  flClashOtaRoute('GET', '/api/apps/flclash/ota/artifact', 'artifact'),
   {
     id: 'health', methods: ['GET'], exactPaths: ['/health'], auth: 'public',
     handle: ({ request, response }) => serveJson(response, buildHealthSnapshot(request)),
