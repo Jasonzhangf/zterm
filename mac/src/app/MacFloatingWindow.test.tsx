@@ -751,4 +751,152 @@ describe('Mac floating window clean canvas (PDP/PEP)', () => {
     expect(onReconnect).toHaveBeenCalledTimes(1);
     expect(sentFrames.length).toBeGreaterThanOrEqual(0);
   });
+
+  it('exposes font-size tiers, custom window pixel resolution, validation, and stage relayout in floating popover', () => {
+    const sentFrames: Array<{ type?: string; payload?: Record<string, unknown> }> = [];
+    const handlers: Array<(msg: unknown) => void> = [];
+    const mockTransport = {
+      sendRawJson: (msg: unknown) => {
+        sentFrames.push(msg as { type?: string; payload?: Record<string, unknown> });
+        return true;
+      },
+      onServerMessage: (cb: (msg: unknown) => void) => {
+        handlers.push(cb);
+        return () => {
+          const idx = handlers.indexOf(cb);
+          if (idx >= 0) handlers.splice(idx, 1);
+        };
+      },
+      getIceServers: () => [],
+    };
+    const emit = (msg: unknown) => {
+      for (const h of [...handlers]) h(msg);
+    };
+    const appTarget = {
+      streamTargetId: 'app-window:123:456',
+      streamMode: 'interactive',
+      inputContext: { supported: true, strategy: 'os-event' },
+      capture: {
+        displayId: '1',
+        displayBoundsTopLeftPx: { x: 0, y: 0, width: 1920, height: 1080 },
+      },
+      videoTarget: {
+        kind: 'app-window',
+        pid: 123,
+        windowId: '456',
+        appBundleId: 'com.example.editor',
+        ownerName: 'Editor',
+        title: 'Editor Window',
+        windowBoundsTopLeftPx: { x: 0, y: 0, width: 900, height: 1000 },
+        cropRectTopLeftPx: { x: 0, y: 0, width: 900, height: 1000 },
+        isOnScreen: true,
+      },
+    };
+    const tab: MacWorkbenchTab = {
+      id: 'tab-float-app',
+      kind: 'remote-stream',
+      title: 'Editor',
+      persistedHostId: 'h1',
+      remoteStreamTargetId: appTarget.streamTargetId,
+      draftTarget: {
+        name: 'Mac Studio',
+        bridgeHost: '100.66.1.82',
+        bridgePort: 3333,
+      } as never,
+    };
+    const mockHost = {
+      id: 'h1',
+      name: 'Mac Studio',
+      bridgeHost: '100.66.1.82',
+      bridgePort: 3333,
+      capabilities: { remoteWindowStream: true },
+    } as never;
+    const connectedState = { ...EMPTY_MAC_RUNTIME_STATE, connection: { status: 'connected' } };
+
+    render(
+      <MacTerminalPane
+        pane={{ id: 'pane-app-float', tabs: [tab], activeTabId: 'tab-float-app' }}
+        paneIndex={1}
+        isActivePane
+        hosts={[mockHost]}
+        platform="desktop"
+        profile={resolvePaneProfile('desktop')}
+        runtimeRegistry={{
+          ensureRuntime: () => mockTransport,
+          getRuntime: () => mockTransport,
+          getRuntimeState: () => connectedState,
+          subscribeRuntime: () => () => {},
+          getActiveRuntimeKey: () => null,
+          subscribeActiveRuntimeKey: () => () => {},
+          setActiveRuntimeKey: () => {},
+          reconnectRuntime: vi.fn(),
+          disconnectRuntime: () => false,
+          sendInput: () => false,
+          updateViewport: () => false,
+          resizeTerminal: () => false,
+          disposeRuntime: () => {},
+          releaseRuntime: () => {},
+          dispose: () => {},
+        } as never}
+        bridgeSettings={{} as never}
+        onSelectTab={vi.fn()}
+        onCloseTab={vi.fn()}
+        onActivatePane={vi.fn()}
+        onContextMenuTab={vi.fn()}
+        onRenameTab={vi.fn()}
+        onEmptyPaneClick={vi.fn()}
+        onSelectPaneContent={vi.fn()}
+        onSplitPane={vi.fn()}
+        isFloatingWindow
+        floatingPinnedOnTop
+        floatingAspectLabel="9:10"
+        onToggleFloatingPinOnTop={vi.fn()}
+        onMinimizeFloatingToOrb={vi.fn()}
+        onExitFloating={vi.fn()}
+      />,
+    );
+
+    act(() => {
+      emit({
+        type: 'remote-window-targets-response',
+        payload: {
+          targets: [appTarget],
+          activeGroups: [],
+        },
+      });
+    });
+
+    fireEvent.click(screen.getByTestId('mac-floating-window-ratio'));
+    expect(screen.getByTestId('mac-floating-font-section')).toBeTruthy();
+    expect(screen.getByTestId('mac-floating-font-tier-small')).toBeTruthy();
+    expect(screen.getByTestId('mac-floating-font-tier-medium')).toBeTruthy();
+    expect(screen.getByTestId('mac-floating-font-tier-large')).toBeTruthy();
+    expect(screen.getByTestId('mac-floating-font-res-width')).toBeTruthy();
+    expect(screen.getByTestId('mac-floating-font-res-height')).toBeTruthy();
+    expect(screen.getByTestId('mac-floating-font-res-apply')).toBeTruthy();
+    expect(screen.getByTestId('mac-floating-stage-relayout')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('mac-floating-font-tier-large'));
+    const tierReq = sentFrames.filter((f) => f.type === 'remote-window-stage-font-scale-request').at(-1);
+    expect(tierReq?.payload?.tier).toBe('large');
+
+    fireEvent.change(screen.getByTestId('mac-floating-font-res-width'), { target: { value: '100' } });
+    fireEvent.change(screen.getByTestId('mac-floating-font-res-height'), { target: { value: '100' } });
+    const countBeforeInvalid = sentFrames.filter((f) => f.type === 'remote-window-stage-font-scale-request').length;
+    fireEvent.click(screen.getByTestId('mac-floating-font-res-apply'));
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(sentFrames.filter((f) => f.type === 'remote-window-stage-font-scale-request').length).toBe(countBeforeInvalid);
+
+    fireEvent.change(screen.getByTestId('mac-floating-font-res-width'), { target: { value: '640' } });
+    fireEvent.change(screen.getByTestId('mac-floating-font-res-height'), { target: { value: '760' } });
+    fireEvent.click(screen.getByTestId('mac-floating-font-res-apply'));
+    expect(screen.queryByTestId('mac-floating-resolution-popover')).toBeNull();
+    const customReq = sentFrames.filter((f) => f.type === 'remote-window-stage-font-scale-request').at(-1);
+    const customTiers = customReq?.payload?.tiers as Record<string, { width: number; height: number }> | undefined;
+    expect(customTiers?.large).toEqual({ width: 640, height: 760 });
+
+    fireEvent.click(screen.getByTestId('mac-floating-window-ratio'));
+    fireEvent.click(screen.getByTestId('mac-floating-stage-relayout'));
+    expect(sentFrames.some((f) => f.type === 'remote-window-stage-relayout-request')).toBe(true);
+  });
 });

@@ -6,8 +6,11 @@ import {
   DEFAULT_BRIDGE_PORT,
   MacTerminalView,
   PaneTabs,
+  REMOTE_WINDOW_STAGE_FONT_TIERS,
   VIRTUAL_DISPLAY_RESOLUTION_PRESETS,
   isDesktopDisplayTarget,
+  readSelectedStageFontTier,
+  readStageFontTierConfig,
   resolveUiSurfaceLayout,
   supportsRemoteWindowHost,
   validateVirtualDisplayDimensions,
@@ -18,6 +21,8 @@ import {
   type PaneProfile,
   type PaneTabDescriptor,
   type RemoteWindowResolutionMode,
+  type RemoteWindowStageFontTierConfig,
+  type RemoteWindowStageFontTierId,
   type RemoteWindowStreamTargetManifest,
   type WorkspacePane,
 } from '@zterm/shared';
@@ -97,6 +102,16 @@ export function resolveMacPaneInnerTabBarVisible(
     splitVisible,
     isSoloRemoteStream,
   }).showInnerTabBar;
+}
+
+const STAGE_WINDOW_DIM_RULES = Object.freeze([
+  { check: (w: number, h: number) => !Number.isFinite(w) || !Number.isFinite(h), message: '请输入有效的宽和高' },
+  { check: (w: number, _h: number) => w < 240 || w > 2400, message: '宽度范围 240–2400 px' },
+  { check: (_w: number, h: number) => h < 288 || h > 2880, message: '高度范围 288–2880 px' },
+]);
+
+function validateStageWindowDimensions(width: number, height: number): string | null {
+  return STAGE_WINDOW_DIM_RULES.find((rule) => rule.check(width, height))?.message ?? null;
 }
 
 export const MAC_TAB_RENAME_KEY_ACTION_TABLE: Readonly<
@@ -404,6 +419,15 @@ return (activeTarget) ? (hosts.find((h) => h.bridgeHost === activeTarget.bridgeH
   const [floatingResWidth, setFloatingResWidth] = useState('1080');
   const [floatingResHeight, setFloatingResHeight] = useState('1440');
   const [floatingResError, setFloatingResError] = useState<string | null>(null);
+  const [floatingFontWidth, setFloatingFontWidth] = useState(() => {
+    const tier = readSelectedStageFontTier();
+    return String(readStageFontTierConfig()[tier].width);
+  });
+  const [floatingFontHeight, setFloatingFontHeight] = useState(() => {
+    const tier = readSelectedStageFontTier();
+    return String(readStageFontTierConfig()[tier].height);
+  });
+  const [floatingFontError, setFloatingFontError] = useState<string | null>(null);
   const floatingResBtnRef = useRef<HTMLButtonElement | null>(null);
   const floatingResPopoverRef = useRef<HTMLDivElement | null>(null);
   const floatingNetBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -1059,26 +1083,231 @@ if ((action === 'open-new-window-projection')) {
     const btnRect = floatingResBtnRef.current?.getBoundingClientRect();
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
     const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-    const popW = Math.min(280, Math.max(220, vw - 16));
+    const popW = Math.min(288, Math.max(232, vw - 16));
     const fixedLeft = btnRect ? Math.max(8, Math.min(btnRect.right - popW, vw - popW - 8)) : 8;
     const fixedTop = btnRect ? Math.max(btnRect.bottom + 4, 8) : 40;
     const presets = (panelTargetMenuState?.virtualDisplayPresets?.length ?? 0) > 0
       ? panelTargetMenuState!.virtualDisplayPresets!
       : VIRTUAL_DISPLAY_RESOLUTION_PRESETS;
     const activeDims = panelTargetMenuState?.activeVirtualDisplayDims ?? null;
+    const activeFontTier: RemoteWindowStageFontTierId = panelTargetMenuState?.stageFontTier ?? readSelectedStageFontTier();
+    const baseFontTiers: RemoteWindowStageFontTierConfig = panelTargetMenuState?.stageFontTiers ?? readStageFontTierConfig();
+    const activeTarget = panelTargetMenuState?.activeTarget ?? null;
+    const isCurrentVirtualDisplay = Boolean(
+      activeTarget && (
+        activeTarget.videoTarget.appBundleId === 'com.zterm.virtual-display'
+        || activeTarget.videoTarget.windowId?.startsWith('display:virtual:')
+      ),
+    );
     const streamResModes: readonly { readonly mode: RemoteWindowResolutionMode; readonly label: string }[] = [
       { mode: 'native', label: '原画' },
       { mode: '720p', label: '720p' },
       { mode: '1080p', label: '1080p' },
       { mode: '2160p', label: '4K' },
     ];
+    const renderFontSection = (withDivider: boolean) => panelTargetMenuState?.onChangeStageFontScale ? (
+      <div
+        key="font-window-section"
+        data-testid="mac-floating-font-section"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 6,
+          paddingTop: withDivider ? 6 : 0,
+          borderTop: withDivider ? '1px solid rgba(148, 163, 184, 0.16)' : undefined,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
+            字体大小 / 窗口像素
+          </span>
+          {panelTargetMenuState.onStageRelayout ? (
+            <button
+              type="button"
+              className="mac-secondary-button"
+              data-testid="mac-floating-stage-relayout"
+              style={{ fontSize: 11, minHeight: 22, padding: '1px 7px' }}
+              onClick={() => {
+                panelTargetMenuState.onStageRelayout?.();
+                setFloatingResolutionOpen(false);
+              }}
+            >
+              一键重排
+            </button>
+          ) : null}
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 4 }}>
+          {REMOTE_WINDOW_STAGE_FONT_TIERS.map((meta) => {
+            const active = activeFontTier === meta.id;
+            return (
+              <button
+                key={meta.id}
+                type="button"
+                className={active ? 'mac-primary-button' : 'mac-secondary-button'}
+                data-testid={`mac-floating-font-tier-${meta.id}`}
+                aria-pressed={active}
+                style={{ fontSize: 11, minHeight: 24, padding: '2px 4px', whiteSpace: 'nowrap' }}
+                onClick={() => {
+                  const targetDims = baseFontTiers[meta.id];
+                  setFloatingFontWidth(String(targetDims.width));
+                  setFloatingFontHeight(String(targetDims.height));
+                  setFloatingFontError(null);
+                  panelTargetMenuState.onChangeStageFontScale?.(meta.id, baseFontTiers);
+                }}
+              >
+                {meta.label} {meta.ratioLabel}
+              </button>
+            );
+          })}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <input
+            type="number"
+            min={240}
+            max={2400}
+            aria-label="窗口自定义宽度"
+            data-testid="mac-floating-font-res-width"
+            value={floatingFontWidth}
+            onChange={(e) => { setFloatingFontWidth(e.target.value); setFloatingFontError(null); }}
+            style={{ width: 68, fontSize: 11, padding: '3px 6px', borderRadius: 6, border: '1px solid var(--shell-border, rgba(148, 163, 184, 0.32))', background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)' }}
+          />
+          <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>×</span>
+          <input
+            type="number"
+            min={288}
+            max={2880}
+            aria-label="窗口自定义高度"
+            data-testid="mac-floating-font-res-height"
+            value={floatingFontHeight}
+            onChange={(e) => { setFloatingFontHeight(e.target.value); setFloatingFontError(null); }}
+            style={{ width: 68, fontSize: 11, padding: '3px 6px', borderRadius: 6, border: '1px solid var(--shell-border, rgba(148, 163, 184, 0.32))', background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)' }}
+          />
+          <button
+            type="button"
+            className="mac-primary-button"
+            data-testid="mac-floating-font-res-apply"
+            style={{ flex: 1, fontSize: 11, minHeight: 24, padding: '2px 8px' }}
+            onClick={() => {
+              const w = Math.round(Number(floatingFontWidth));
+              const h = Math.round(Number(floatingFontHeight));
+              const err = validateStageWindowDimensions(w, h);
+              setFloatingFontError(err);
+              const nextTiers: RemoteWindowStageFontTierConfig = {
+                ...baseFontTiers,
+                [activeFontTier]: { width: w, height: h },
+              };
+              !err && panelTargetMenuState.onChangeStageFontScale?.(activeFontTier, nextTiers);
+              !err && setFloatingResolutionOpen(false);
+            }}
+          >
+            应用
+          </button>
+        </div>
+        {floatingFontError ? (
+          <div style={{ fontSize: 11, color: '#ee8178' }} role="alert">{floatingFontError}</div>
+        ) : (
+          <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>
+            像素越小字体越大，像素越大显示越多
+          </div>
+        )}
+      </div>
+    ) : null;
+    const renderVirtualSection = (withDivider: boolean) => panelTargetMenuState?.launchVirtualDisplay ? (
+      <div
+        key="virtual-display-section"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 6,
+          paddingTop: withDivider ? 6 : 0,
+          borderTop: withDivider ? '1px solid rgba(148, 163, 184, 0.16)' : undefined,
+        }}
+      >
+        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
+          远端虚拟屏分辨率
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+          {presets.map((preset) => {
+            const presetKey = 'id' in preset ? preset.id : `${preset.width}x${preset.height}`;
+            const isCurrent = Boolean(
+              activeDims
+              && activeDims.width === preset.width
+              && activeDims.height === preset.height,
+            );
+            return (
+              <button
+                key={presetKey}
+                type="button"
+                className={isCurrent ? 'mac-primary-button' : 'mac-secondary-button'}
+                data-testid={`mac-floating-virtual-preset-${presetKey}`}
+                aria-pressed={isCurrent}
+                style={{ fontSize: 11, minHeight: 24, padding: '2px 7px' }}
+                onClick={() => {
+                  setFloatingResWidth(String(preset.width));
+                  setFloatingResHeight(String(preset.height));
+                  setFloatingResError(null);
+                  panelTargetMenuState.launchVirtualDisplay?.(preset.width, preset.height, undefined, false);
+                  setFloatingResolutionOpen(false);
+                }}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <input
+            type="number"
+            aria-label="自定义宽度"
+            data-testid="mac-floating-virtual-res-width"
+            value={floatingResWidth}
+            onChange={(e) => { setFloatingResWidth(e.target.value); setFloatingResError(null); }}
+            style={{ width: 64, fontSize: 11, padding: '3px 6px', borderRadius: 6, border: '1px solid var(--shell-border, rgba(148, 163, 184, 0.32))', background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)' }}
+          />
+          <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>×</span>
+          <input
+            type="number"
+            aria-label="自定义高度"
+            data-testid="mac-floating-virtual-res-height"
+            value={floatingResHeight}
+            onChange={(e) => { setFloatingResHeight(e.target.value); setFloatingResError(null); }}
+            style={{ width: 64, fontSize: 11, padding: '3px 6px', borderRadius: 6, border: '1px solid var(--shell-border, rgba(148, 163, 184, 0.32))', background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)' }}
+          />
+          <button
+            type="button"
+            className="mac-primary-button"
+            data-testid="mac-floating-virtual-res-apply"
+            style={{ flex: 1, fontSize: 11, minHeight: 24, padding: '2px 8px' }}
+            onClick={() => {
+              const w = Math.round(Number(floatingResWidth));
+              const h = Math.round(Number(floatingResHeight));
+              const err = validateVirtualDisplayDimensions(w, h);
+              setFloatingResError(err);
+              !err && panelTargetMenuState.launchVirtualDisplay?.(w, h, undefined, false);
+              !err && setFloatingResolutionOpen(false);
+            }}
+          >
+            应用
+          </button>
+        </div>
+        {floatingResError ? (
+          <div style={{ fontSize: 11, color: '#ee8178' }} role="alert">{floatingResError}</div>
+        ) : null}
+      </div>
+    ) : null;
+    const hasFont = Boolean(panelTargetMenuState?.onChangeStageFontScale);
+    const hasVirtual = Boolean(panelTargetMenuState?.launchVirtualDisplay);
+    const hasStreamRes = Boolean(panelTargetMenuState?.onChangeResolutionMode);
+    const orderedSections = isCurrentVirtualDisplay
+      ? [renderVirtualSection(false), renderFontSection(hasVirtual)]
+      : [renderFontSection(false), renderVirtualSection(hasFont)];
     return (
       <div
         ref={floatingResPopoverRef}
         data-mac-stage-popover-root="true"
         data-testid="mac-floating-resolution-popover"
         role="region"
-        aria-label="远端分辨率配置"
+        aria-label="字体大小与远端分辨率配置"
         onPointerDown={(e) => e.stopPropagation()}
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
@@ -1087,7 +1316,7 @@ if ((action === 'open-new-window-projection')) {
           top: fixedTop,
           left: fixedLeft,
           width: popW,
-          maxHeight: Math.max(160, vh - fixedTop - 8),
+          maxHeight: Math.max(180, vh - fixedTop - 8),
           overflowY: 'auto',
           zIndex: 1420,
           padding: 10,
@@ -1100,88 +1329,15 @@ if ((action === 'open-new-window-projection')) {
           gap: 8,
         }}
       >
-        {panelTargetMenuState?.launchVirtualDisplay ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {orderedSections}
+        {hasStreamRes ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5, paddingTop: (hasFont || hasVirtual) ? 6 : 0, borderTop: (hasFont || hasVirtual) ? '1px solid rgba(148, 163, 184, 0.16)' : undefined }}>
             <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
-              远端虚拟屏分辨率
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-              {presets.map((preset) => {
-                const presetKey = 'id' in preset ? preset.id : `${preset.width}x${preset.height}`;
-                const isCurrent = Boolean(
-                  activeDims
-                  && activeDims.width === preset.width
-                  && activeDims.height === preset.height,
-                );
-                return (
-                  <button
-                    key={presetKey}
-                    type="button"
-                    className={isCurrent ? 'mac-primary-button' : 'mac-secondary-button'}
-                    data-testid={`mac-floating-virtual-preset-${presetKey}`}
-                    aria-pressed={isCurrent}
-                    style={{ fontSize: 11, minHeight: 24, padding: '2px 7px' }}
-                    onClick={() => {
-                      setFloatingResWidth(String(preset.width));
-                      setFloatingResHeight(String(preset.height));
-                      setFloatingResError(null);
-                      panelTargetMenuState.launchVirtualDisplay?.(preset.width, preset.height, undefined, false);
-                      setFloatingResolutionOpen(false);
-                    }}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <input
-                type="number"
-                aria-label="自定义宽度"
-                data-testid="mac-floating-virtual-res-width"
-                value={floatingResWidth}
-                onChange={(e) => { setFloatingResWidth(e.target.value); setFloatingResError(null); }}
-                style={{ width: 64, fontSize: 11, padding: '3px 6px', borderRadius: 6, border: '1px solid var(--shell-border, rgba(148, 163, 184, 0.32))', background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)' }}
-              />
-              <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>×</span>
-              <input
-                type="number"
-                aria-label="自定义高度"
-                data-testid="mac-floating-virtual-res-height"
-                value={floatingResHeight}
-                onChange={(e) => { setFloatingResHeight(e.target.value); setFloatingResError(null); }}
-                style={{ width: 64, fontSize: 11, padding: '3px 6px', borderRadius: 6, border: '1px solid var(--shell-border, rgba(148, 163, 184, 0.32))', background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)' }}
-              />
-              <button
-                type="button"
-                className="mac-primary-button"
-                data-testid="mac-floating-virtual-res-apply"
-                style={{ flex: 1, fontSize: 11, minHeight: 24, padding: '2px 8px' }}
-                onClick={() => {
-                  const w = Math.round(Number(floatingResWidth));
-                  const h = Math.round(Number(floatingResHeight));
-                  const err = validateVirtualDisplayDimensions(w, h);
-                  setFloatingResError(err);
-                  !err && panelTargetMenuState.launchVirtualDisplay?.(w, h, undefined, false);
-                  !err && setFloatingResolutionOpen(false);
-                }}
-              >
-                应用
-              </button>
-            </div>
-            {floatingResError ? (
-              <div style={{ fontSize: 11, color: '#ee8178' }} role="alert">{floatingResError}</div>
-            ) : null}
-          </div>
-        ) : null}
-        {panelTargetMenuState?.onChangeResolutionMode ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 5, paddingTop: panelTargetMenuState.launchVirtualDisplay ? 6 : 0, borderTop: panelTargetMenuState.launchVirtualDisplay ? '1px solid rgba(148, 163, 184, 0.16)' : undefined }}>
-            <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
-              串流分辨率锁定
+              串流画质分辨率
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 4 }}>
               {streamResModes.map(({ mode, label }) => {
-                const active = panelTargetMenuState.resolutionMode === mode;
+                const active = panelTargetMenuState?.resolutionMode === mode;
                 return (
                   <button
                     key={mode}
@@ -1191,7 +1347,7 @@ if ((action === 'open-new-window-projection')) {
                     aria-pressed={active}
                     style={{ fontSize: 11, minHeight: 24, padding: '2px 4px' }}
                     onClick={() => {
-                      panelTargetMenuState.onChangeResolutionMode?.(mode);
+                      panelTargetMenuState?.onChangeResolutionMode?.(mode);
                     }}
                   >
                     {label}
@@ -1201,7 +1357,7 @@ if ((action === 'open-new-window-projection')) {
             </div>
           </div>
         ) : null}
-        {!panelTargetMenuState?.launchVirtualDisplay && !panelTargetMenuState?.onChangeResolutionMode ? (
+        {!hasFont && !hasVirtual && !hasStreamRes ? (
           <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>
             正在等待远端串流同步分辨率能力…
           </div>
@@ -2203,14 +2359,19 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                     data-mac-stage-popover-root="true"
                     data-testid="mac-floating-window-ratio"
                     aria-expanded={floatingResolutionOpen}
-                    aria-label="调整远端分辨率"
-                    title="调整远端虚拟屏分辨率与串流画质比例"
+                    aria-label="调整字体大小与远端分辨率"
+                    title="调整字体大小与远端分辨率"
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
+                      const tier = panelTargetMenuState?.stageFontTier ?? readSelectedStageFontTier();
+                      const dims = (panelTargetMenuState?.stageFontTiers ?? readStageFontTierConfig())[tier];
                       setTargetMenuOpen(false);
                       setFloatingNetworkOpen(false);
                       setFloatingResError(null);
+                      setFloatingFontError(null);
+                      setFloatingFontWidth(String(dims.width));
+                      setFloatingFontHeight(String(dims.height));
                       setFloatingResolutionOpen((v) => !v);
                     }}
                   >

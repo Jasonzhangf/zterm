@@ -52,6 +52,7 @@ import {
   writeRemoteWindowKeyboardMode,
   writeSavedVirtualDisplayDimensions,
   writeSelectedStageFontTier,
+  writeStageFontTierConfig,
   type AtlasBandwidthStrategy,
   type BridgeSettings,
   type EditableHost,
@@ -64,6 +65,7 @@ import {
   type RemoteWindowKeyboardMode,
   type RemoteWindowQualityPreset,
   type RemoteWindowResolutionMode,
+  type RemoteWindowStageFontTierConfig,
   type RemoteWindowStageFontTierId,
   type RemoteWindowStreamTargetManifest,
   type SyncedRemoteWindowShortcutItem,
@@ -225,6 +227,13 @@ export interface MacPanelTargetMenuState {
   onChangeQualityPreset?: (preset: RemoteWindowQualityPreset) => void;
   resolutionMode?: RemoteWindowResolutionMode;
   onChangeResolutionMode?: (mode: RemoteWindowResolutionMode) => void;
+  stageFontTier?: RemoteWindowStageFontTierId;
+  stageFontTiers?: RemoteWindowStageFontTierConfig;
+  onChangeStageFontScale?: (
+    tier: RemoteWindowStageFontTierId,
+    tiers: RemoteWindowStageFontTierConfig,
+  ) => void;
+  onStageRelayout?: () => void;
   activeVirtualDisplayDims?: { width: number; height: number } | null;
   routePolicy?: MacRemoteWindowRoutePolicy;
   onChangeRoutePolicy?: (policy: MacRemoteWindowRoutePolicy) => void;
@@ -651,6 +660,7 @@ const [stageFontTier, setStageFontTier] = useState<RemoteWindowStageFontTierId>(
       return 'small';
     }
   });
+const [stageFontTiers, setStageFontTiers] = useState<RemoteWindowStageFontTierConfig>(() => readStageFontTierConfig());
 const [atlasStrategyState, setAtlasStrategyState] = useState<AtlasBandwidthStrategy>(() => {
     try {
       return readAtlasBandwidthStrategy();
@@ -1767,6 +1777,25 @@ shouldLaunchFloating
       onChangeResolutionMode: (resolutionMode) => {
         clientRef.current?.updateVideoOptions({ resolutionMode }, readSurfaceSize());
       },
+      stageFontTier,
+      stageFontTiers,
+      onChangeStageFontScale: (tier, tiers) => {
+        const saved = writeStageFontTierConfig(tiers);
+        setStageFontTier(tier);
+        setStageFontTiers(saved);
+        writeSelectedStageFontTier(tier);
+        const spec = resolveAtlasBandwidthStrategySpec(atlasStrategyState);
+        void clientRef.current?.requestStageFontScale(
+          tier,
+          saved,
+          spec.primarySecondaryScaling,
+          atlasStrategyState,
+          atlasPolicyOverrideState,
+        );
+      },
+      onStageRelayout: () => {
+        void clientRef.current?.requestStageRelayout();
+      },
       activeVirtualDisplayDims,
       routePolicy: snapshot.routePolicy,
       onChangeRoutePolicy: (routePolicy) => {
@@ -1893,7 +1922,7 @@ clientRef.current?.selectStreamTargets([target], readSurfaceSize());
         clientRef.current?.requestTargets();
       },
     });
-})(), [open, adjustKey, atlasStrategyState, atlasPolicyOverrideState, stageFontTier, snapshot.activeTarget, snapshot.selectedTargets, snapshot.targets, snapshot.activeGroups, snapshot.phase, snapshot.error, snapshot.qualityPreset, snapshot.resolutionMode, snapshot.routePolicy, snapshot.preferredCodec, snapshot.maxBitrateBps, snapshot.maxFrameRateFps, snapshot.keyframeIntervalSec, netStats, resolvedHostControl.status, globalNetworkPriority?.primaryNetwork, effectiveTiledSlots.length, slotCrop, canDetachStandaloneFlag, canRejoinCombinedGroupFlag, hostStreamControlSig]);
+})(), [open, adjustKey, atlasStrategyState, atlasPolicyOverrideState, stageFontTier, stageFontTiers, snapshot.activeTarget, snapshot.selectedTargets, snapshot.targets, snapshot.activeGroups, snapshot.phase, snapshot.error, snapshot.qualityPreset, snapshot.resolutionMode, snapshot.routePolicy, snapshot.preferredCodec, snapshot.maxBitrateBps, snapshot.maxFrameRateFps, snapshot.keyframeIntervalSec, netStats, resolvedHostControl.status, globalNetworkPriority?.primaryNetwork, effectiveTiledSlots.length, slotCrop, canDetachStandaloneFlag, canRejoinCombinedGroupFlag, hostStreamControlSig]);
 useEffect(() => () => {
     onPanelTargetMenuStateChangeRef.current?.(null);
   }, []);
