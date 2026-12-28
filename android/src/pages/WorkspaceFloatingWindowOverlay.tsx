@@ -265,6 +265,8 @@ export interface WorkspaceFloatingWindowOverlayProps {
   readonly mode: Exclude<BusinessFloatingMode, 'closed'>;
   readonly viewportWidth: number;
   readonly viewportHeight: number;
+  readonly stableViewportHeight?: number;
+  readonly keyboardInsetPx?: number;
   readonly measuredAspect?: number | null;
   readonly onSelectSource: (key: string) => void;
   readonly onDispatchEvent: (event: Exclude<BusinessFloatingEvent, 'detach' | 'detach-orb' | 'switch-source'>) => void;
@@ -335,6 +337,8 @@ export function WorkspaceFloatingWindowOverlay({
   mode,
   viewportWidth,
   viewportHeight,
+  stableViewportHeight,
+  keyboardInsetPx = 0,
   measuredAspect,
   onSelectSource,
   onDispatchEvent,
@@ -343,6 +347,10 @@ export function WorkspaceFloatingWindowOverlay({
   const activeEntry = entries.find((entry) => entry.key === activeKey) ?? entries[0] ?? null;
   const safeVw = Math.max(320, viewportWidth || (typeof window !== 'undefined' ? window.innerWidth : 390));
   const safeVh = Math.max(320, viewportHeight || (typeof window !== 'undefined' ? window.innerHeight : 844));
+  const safeKeyboardInsetPx = Math.max(0, Math.round(keyboardInsetPx || 0));
+  const stableSafeVh = Math.max(320, stableViewportHeight || safeVh);
+  const availableFixedHeight = Math.max(120, safeVh - safeKeyboardInsetPx);
+  const keyboardActive = safeKeyboardInsetPx > 0 || safeVh + 24 < stableSafeVh;
   const maxDefaultWidth = Math.max(FLOATING_MIN_WIDTH_PX, Math.round(safeVw * 0.86));
   const defaultWidth = Math.min(maxDefaultWidth, Math.max(FLOATING_MIN_WIDTH_PX, Math.round(safeVw * 0.48)));
 
@@ -374,12 +382,16 @@ export function WorkspaceFloatingWindowOverlay({
     desiredWidth: boxWidth,
     aspect,
     viewportWidth: safeVw,
-    viewportHeight: safeVh,
+    viewportHeight: stableSafeVh,
   });
   const clampedWidth = boxMetrics.width;
   const totalHeight = boxMetrics.totalHeight;
-  const clampedBoxPos = clampRectIntoViewport(boxPos.x, boxPos.y, clampedWidth, totalHeight, safeVw, safeVh);
-  const clampedOrbPos = clampRectIntoViewport(orbPos.x, orbPos.y, FLOATING_ORB_SIZE_PX, FLOATING_ORB_SIZE_PX, safeVw, safeVh);
+  const clampedBoxPos = clampRectIntoViewport(boxPos.x, boxPos.y, clampedWidth, totalHeight, safeVw, stableSafeVh);
+  const renderedHeight = keyboardActive ? Math.min(totalHeight, Math.max(120, availableFixedHeight - 16)) : totalHeight;
+  const effectiveBoxY = keyboardActive
+    ? Math.max(8, Math.min(clampedBoxPos.y, availableFixedHeight - renderedHeight - 8))
+    : clampedBoxPos.y;
+  const clampedOrbPos = clampRectIntoViewport(orbPos.x, orbPos.y, FLOATING_ORB_SIZE_PX, FLOATING_ORB_SIZE_PX, safeVw, stableSafeVh);
 
   const dragStateRef = useRef<{
     kind: 'move-box' | 'resize-box' | 'move-orb';
@@ -393,8 +405,10 @@ export function WorkspaceFloatingWindowOverlay({
   } | null>(null);
 
   useEffect(() => {
-    setBoxPos((prev) => clampRectIntoViewport(prev.x, prev.y, clampedWidth, totalHeight, safeVw, safeVh));
-  }, [clampedWidth, totalHeight, safeVw, safeVh]);
+    return keyboardActive
+      ? undefined
+      : setBoxPos((prev) => clampRectIntoViewport(prev.x, prev.y, clampedWidth, totalHeight, safeVw, stableSafeVh));
+  }, [clampedWidth, keyboardActive, safeVw, stableSafeVh, totalHeight]);
 
   const beginDrag = (kind: 'move-box' | 'resize-box' | 'move-orb', event: ReactPointerEvent<HTMLElement>) => {
     event.stopPropagation();
@@ -471,9 +485,12 @@ export function WorkspaceFloatingWindowOverlay({
     : isExpanded
       ? {
           position: 'fixed' as const,
-          inset: 0,
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: safeKeyboardInsetPx > 0 ? safeKeyboardInsetPx : 0,
           width: '100vw',
-          height: '100dvh',
+          height: safeKeyboardInsetPx > 0 ? 'auto' : '100dvh',
           zIndex: 85,
           borderRadius: 0,
           overflow: 'hidden' as const,
@@ -486,9 +503,9 @@ export function WorkspaceFloatingWindowOverlay({
       : {
           position: 'fixed' as const,
           left: clampedBoxPos.x,
-          top: clampedBoxPos.y,
+          top: effectiveBoxY,
           width: clampedWidth,
-          height: totalHeight,
+          height: renderedHeight,
           zIndex: 85,
           borderRadius: 8,
           overflow: 'hidden' as const,

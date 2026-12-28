@@ -109,6 +109,7 @@ import { WorkspaceHomeCloudLayouts } from './pages/WorkspaceLayoutLibrary';
 import type { WorkspacePickerBatchItem } from './pages/ConnectionsWorkspacePickerSection';
 import { setQuadLayout } from './lib/workspace-split-tree';
 import { getFloatingLiveSurface } from './lib/floating-live-surface-registry';
+import { resolveKeyboardLiftPx } from './pages/terminal-keyboard-lift';
 import { FloatingLiveStreamMirror } from './pages/FloatingLiveStreamMirror';
 import { DetachedFloatingStreamHost } from './pages/DetachedFloatingStreamHost';
 import {
@@ -538,15 +539,84 @@ if (!sid) return;
   const [floatingViewport, setFloatingViewport] = useState<{ width: number; height: number }>(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 390,
     height: typeof window !== 'undefined' ? window.innerHeight : 844 }));
+  const [reportedFloatingKeyboardInsetPx, setReportedFloatingKeyboardInsetPx] = useState<number>(() => {
+    const win = typeof window !== 'undefined'
+      ? (window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number; __ztermNativeImeBottomPx?: number })
+      : null;
+    const harmonyInset = typeof win?.__ZTERM_HARMONY_KEYBOARD_INSET_PX === 'number'
+      ? win.__ZTERM_HARMONY_KEYBOARD_INSET_PX
+      : 0;
+    const nativeImeInset = typeof win?.__ztermNativeImeBottomPx === 'number'
+      ? win.__ztermNativeImeBottomPx
+      : 0;
+    return Math.max(0, Math.round(harmonyInset || nativeImeInset || 0));
+  });
+  const stableFloatingViewportHeightRef = useRef<number>(
+    typeof window !== 'undefined' ? window.innerHeight : 844,
+  );
+  const reportedFloatingKeyboardInsetRef = useRef<number>(reportedFloatingKeyboardInsetPx);
+  reportedFloatingKeyboardInsetRef.current = reportedFloatingKeyboardInsetPx;
   useEffect(() => {
     const syncViewport = () => {
+      const nextHeight = window.innerHeight;
+      stableFloatingViewportHeightRef.current = reportedFloatingKeyboardInsetRef.current <= 0
+        ? nextHeight
+        : Math.max(stableFloatingViewportHeightRef.current, nextHeight);
       setFloatingViewport({
         width: window.innerWidth,
-        height: window.innerHeight });
+        height: nextHeight });
     };
+    const harmonyWin = window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number; __ztermNativeImeBottomPx?: number };
+    const applyKeyboardInset = (rawHeight: unknown) => {
+      const nextInset = Math.max(0, Math.round(Number(rawHeight) || 0));
+      nextInset <= 0 && (stableFloatingViewportHeightRef.current = Math.max(stableFloatingViewportHeightRef.current, window.innerHeight));
+      reportedFloatingKeyboardInsetRef.current = nextInset;
+      setReportedFloatingKeyboardInsetPx((prev) => (prev === nextInset ? prev : nextInset));
+    };
+    const onHarmonyKeyboardInset = (event: Event) => {
+      const detail = (event as CustomEvent<{ height?: number }>).detail;
+      applyKeyboardInset(detail?.height ?? harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX ?? 0);
+    };
+    const onNativeImeInsets = () => {
+      const nativeImePx = Number(harmonyWin.__ztermNativeImeBottomPx || 0);
+      Number.isFinite(nativeImePx) && applyKeyboardInset(nativeImePx);
+    };
+    const visualViewport = window.visualViewport;
+    const onVisualViewportResize = () => {
+      const canUseFallback = Boolean(visualViewport) && typeof harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX !== 'number';
+      const occluded = canUseFallback
+        ? Math.max(
+            0,
+            Math.round((window.innerHeight || 0) - ((visualViewport!.height || 0) + (visualViewport!.offsetTop || 0))),
+          )
+        : -1;
+      canUseFallback && (occluded > 80 ? applyKeyboardInset(occluded) : occluded <= 20 && applyKeyboardInset(0));
+    };
+    syncViewport();
+    const initialHarmony = typeof harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX === 'number' && harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX > 0
+      ? harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX
+      : null;
+    const initialNative = initialHarmony === null && typeof harmonyWin.__ztermNativeImeBottomPx === 'number' && harmonyWin.__ztermNativeImeBottomPx > 0
+      ? harmonyWin.__ztermNativeImeBottomPx
+      : null;
+    initialHarmony !== null
+      ? applyKeyboardInset(initialHarmony)
+      : initialNative !== null && applyKeyboardInset(initialNative);
     window.addEventListener('resize', syncViewport);
-    return () => window.removeEventListener('resize', syncViewport);
+    window.addEventListener('zterm-harmony-keyboard-inset', onHarmonyKeyboardInset);
+    window.addEventListener('zterm-ime-insets-change', onNativeImeInsets);
+    visualViewport?.addEventListener('resize', onVisualViewportResize);
+    return () => {
+      window.removeEventListener('resize', syncViewport);
+      window.removeEventListener('zterm-harmony-keyboard-inset', onHarmonyKeyboardInset);
+      window.removeEventListener('zterm-ime-insets-change', onNativeImeInsets);
+      visualViewport?.removeEventListener('resize', onVisualViewportResize);
+    };
   }, []);
+  const floatingKeyboardLiftPx = resolveKeyboardLiftPx(
+    reportedFloatingKeyboardInsetPx,
+    stableFloatingViewportHeightRef.current,
+  );
   const [workspaceTabThumbnails, setWorkspaceTabThumbnails] = useState(() => readWorkspaceTabThumbnails());
   const thumbnailCaptureCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => {
@@ -1565,6 +1635,8 @@ workspacePickerOriginRef.current = null;
             onCloseFloating={() => dispatchFloatingEvent('close')}
             onMeasuredAspect={setFloatingMeasuredAspect}
             sendInput={sendRemoteWindowInput}
+            onRemoteWindowMessage={onRemoteWindowMessage}
+            keyboardInsetPx={floatingKeyboardLiftPx}
           />
         )
         : (
@@ -1580,6 +1652,8 @@ workspacePickerOriginRef.current = null;
     detachedCrossTabStreamActive,
     dispatchFloatingEvent,
     floatingEntity.mode,
+    floatingKeyboardLiftPx,
+    onRemoteWindowMessage,
     selectWorkspace,
     sendRemoteWindowInput,
   ]);
@@ -2076,6 +2150,8 @@ if ((!origin)) return;
               mode={floatingEntity.mode}
               viewportWidth={floatingViewport.width}
               viewportHeight={floatingViewport.height}
+              stableViewportHeight={stableFloatingViewportHeightRef.current}
+              keyboardInsetPx={floatingKeyboardLiftPx}
               measuredAspect={floatingMeasuredAspect}
               onSelectSource={handleSwitchFloatingSource}
               onDispatchEvent={dispatchFloatingEvent}
