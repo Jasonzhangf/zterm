@@ -267,10 +267,11 @@ describe('MacPaneWorkbench split behavior (red baseline)', () => {
     expect(inactiveFrame).toBeTruthy();
     expect(activeFrame?.getAttribute('data-pane-active')).toBe('true');
     expect(inactiveFrame?.getAttribute('data-pane-active')).toBe('false');
-    // CSS handles backgroundColor/outline via [data-pane-active] attribute selectors;
-    // inline style is empty string since styling is via className/CSS rules.
-    // The key invariant is the attribute value, which drives CSS :has() selectors.
-    expect(activeFrame?.style.outline).toBe('none');
+    // PaneStage draws the active split inset inline as a 1px outline so it does not affect layout;
+    // inactive panes keep no outline. The data attribute still drives CSS :has() selectors.
+    expect(activeFrame?.style.outline).toContain('1px solid');
+    expect(activeFrame?.style.outlineOffset).toBe('-1px');
+    expect(inactiveFrame?.style.outline).toBe('none');
     // mac-terminal-surface for active pane has box-shadow via CSS
     const activeSurface = activeFrame?.querySelector('.mac-terminal-surface');
     expect(activeSurface).toBeTruthy();
