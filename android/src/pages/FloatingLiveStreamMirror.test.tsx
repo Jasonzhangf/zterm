@@ -506,4 +506,35 @@ describe('FloatingLiveStreamMirror', () => {
 
     unregister();
   });
+
+  it('renders the expanded input bar below the video stage without overlapping the canvas', () => {
+    const sourceCanvas = document.createElement('canvas');
+    sourceCanvas.width = 1280;
+    sourceCanvas.height = 720;
+    const unregister = registerFloatingLiveSurface('ws-1::pane-layout', {
+      getDrawable: () => sourceCanvas,
+      getSessionContext: () => ({ sessionId: 'sess-l', streamId: 'stream-l', targetId: 'win-l' }),
+    });
+    render(
+      <FloatingLiveStreamMirror
+        paneKey="ws-1::pane-layout"
+        mode="window"
+        title="Aspect Mirror"
+        onActiveWorkspace
+        sendInput={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('floating-mirror-input-toggle'));
+    const root = screen.getByTestId('floating-live-mirror');
+    const stage = screen.getByTestId('floating-live-mirror-stage');
+    const inputBar = screen.getByTestId('floating-mirror-input-bar');
+    expect(root.style.display).toBe('flex');
+    expect(root.style.flexDirection).toBe('column');
+    expect(stage.contains(screen.getByTestId('floating-live-mirror-canvas'))).toBe(true);
+    expect(stage.contains(inputBar)).toBe(false);
+    expect(inputBar.style.position).not.toBe('absolute');
+
+    unregister();
+  });
 });

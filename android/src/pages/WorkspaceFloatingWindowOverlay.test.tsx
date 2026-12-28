@@ -566,4 +566,78 @@ describe('WorkspaceFloatingWindowOverlay', () => {
     fireEvent.click(screen.getByTestId('workspace-floating-target-picker'));
     expect(onOpenTargetPicker).toHaveBeenCalledTimes(4);
   });
+
+  it('layers floating window/orb/menu above workspace pane actions and supports screenshot + manual virtual display resolution', () => {
+    const onApplyVirtualDisplayResolution = vi.fn();
+    const onScreenshotFloating = vi.fn();
+    const onDispatchEvent = vi.fn();
+
+    const view = render(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::vdisp', workspaceId: 'ws-1', paneId: 'vdisp', title: '触控扩展屏', sourceAspect: 16 / 10 }]}
+        activeKey="ws-1::vdisp"
+        mode="window"
+        viewportWidth={1280}
+        viewportHeight={800}
+        activeVirtualDisplayDims={{ width: 1280, height: 800 }}
+        onApplyVirtualDisplayResolution={onApplyVirtualDisplayResolution}
+        onScreenshotFloating={onScreenshotFloating}
+        floatingToast={{ tone: 'success', message: '已复制截屏' }}
+        onSelectSource={vi.fn()}
+        onOpenTargetPicker={vi.fn()}
+        resolutionScale="native"
+        onSelectResolutionScale={vi.fn()}
+        onDispatchEvent={onDispatchEvent}
+        streamContent={<div>LIVE</div>}
+      />,
+    );
+
+    // Floating window sits above .workspace-pane-actions (121) and [data-workspace-controls] (140).
+    expect(Number(screen.getByTestId('workspace-floating-window').style.zIndex)).toBeGreaterThanOrEqual(160);
+    expect(screen.getByTestId('workspace-floating-toast').textContent).toBe('已复制截屏');
+
+    // Screenshot button triggers floating screenshot handler.
+    fireEvent.click(screen.getByTestId('workspace-floating-screenshot-btn'));
+    expect(onScreenshotFloating).toHaveBeenCalledTimes(1);
+
+    // Resolution button shows active virtual display dimensions and opens menu above floating window.
+    const resBtn = screen.getByTestId('workspace-floating-resolution-btn');
+    expect(resBtn.textContent).toBe('1280×800');
+    fireEvent.click(resBtn);
+    expect(Number(screen.getByTestId('workspace-floating-controls-menu').style.zIndex)).toBeGreaterThanOrEqual(180);
+
+    // Invalid odd width shows inline alert without invoking callback.
+    fireEvent.change(screen.getByTestId('workspace-floating-virtual-width'), { target: { value: '999' } });
+    fireEvent.change(screen.getByTestId('workspace-floating-virtual-height'), { target: { value: '800' } });
+    fireEvent.click(screen.getByTestId('workspace-floating-virtual-apply'));
+    expect(screen.getByRole('alert').textContent).toBeTruthy();
+    expect(onApplyVirtualDisplayResolution).not.toHaveBeenCalled();
+
+    // Valid custom dimensions invoke callback and close menu.
+    fireEvent.change(screen.getByTestId('workspace-floating-virtual-width'), { target: { value: '1920' } });
+    fireEvent.change(screen.getByTestId('workspace-floating-virtual-height'), { target: { value: '1080' } });
+    fireEvent.click(screen.getByTestId('workspace-floating-virtual-apply'));
+    expect(onApplyVirtualDisplayResolution).toHaveBeenCalledWith(1920, 1080);
+    expect(screen.queryByTestId('workspace-floating-controls-menu')).toBeNull();
+
+    // Preset chip applies dimensions immediately.
+    fireEvent.click(resBtn);
+    fireEvent.click(screen.getByTestId('workspace-floating-virtual-preset-portrait-800x1000'));
+    expect(onApplyVirtualDisplayResolution).toHaveBeenCalledTimes(2);
+    expect(onApplyVirtualDisplayResolution).toHaveBeenLastCalledWith(800, 1000);
+
+    // Floating orb sits above floating window.
+    view.rerender(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::vdisp', workspaceId: 'ws-1', paneId: 'vdisp', title: '触控扩展屏', sourceAspect: 16 / 10 }]}
+        activeKey="ws-1::vdisp"
+        mode="orb"
+        viewportWidth={1280}
+        viewportHeight={800}
+        onSelectSource={vi.fn()}
+        onDispatchEvent={onDispatchEvent}
+      />,
+    );
+    expect(Number(screen.getByTestId('workspace-floating-orb').style.zIndex)).toBeGreaterThanOrEqual(165);
+  });
 });

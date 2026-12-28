@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
+import {
+  readSavedVirtualDisplayDimensions,
+  VIRTUAL_DISPLAY_DEFAULT_HEIGHT,
+  VIRTUAL_DISPLAY_DEFAULT_WIDTH,
+  VIRTUAL_DISPLAY_RESOLUTION_PRESETS,
+} from '@zterm/shared';
 import type { RemoteWindowResolutionScale } from '../lib/remote-window-video-quality';
 import type { WorkspaceFloatingWindowEntry } from './WorkspaceFloatingWindowOverlay';
+import { computePhoneVirtualDisplaySize, validateWorkspaceVirtualDisplaySize } from './workspace-stream-target';
 
 const PICK_TARGET_OPTION_VALUE = '__pick_target__';
 
@@ -27,6 +34,12 @@ export interface WorkspaceFloatingHeaderControlsProps {
   readonly onOpenTargetPicker?: () => void;
   readonly resolutionScale?: RemoteWindowResolutionScale;
   readonly onSelectResolutionScale?: (scale: RemoteWindowResolutionScale) => void;
+  readonly activeVirtualDisplayDims?: { readonly width: number; readonly height: number } | null;
+  readonly onApplyVirtualDisplayResolution?: (width: number, height: number) => void;
+  readonly onScreenshotFloating?: () => void;
+  readonly screenshotBusy?: boolean;
+  readonly floatingToast?: { readonly tone: 'success' | 'error'; readonly message: string } | null;
+  readonly onDismissFloatingToast?: () => void;
   readonly onRefreshFloating?: () => void;
 }
 
@@ -53,15 +66,45 @@ export function WorkspaceFloatingHeaderControls({
   onOpenTargetPicker,
   resolutionScale = 'native',
   onSelectResolutionScale,
+  activeVirtualDisplayDims,
+  onApplyVirtualDisplayResolution,
+  onScreenshotFloating,
+  screenshotBusy = false,
+  floatingToast,
+  onDismissFloatingToast,
   onRefreshFloating,
 }: WorkspaceFloatingHeaderControlsProps) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({ top: 44, left: 12 });
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number; width: number; maxHeight: number }>({
+    top: 44,
+    left: 12,
+    width: 252,
+    maxHeight: 420,
+  });
+  const [customWidth, setCustomWidth] = useState<string>(() => {
+    const saved = activeVirtualDisplayDims ?? readSavedVirtualDisplayDimensions();
+    return String(saved?.width ?? VIRTUAL_DISPLAY_DEFAULT_WIDTH);
+  });
+  const [customHeight, setCustomHeight] = useState<string>(() => {
+    const saved = activeVirtualDisplayDims ?? readSavedVirtualDisplayDimensions();
+    return String(saved?.height ?? VIRTUAL_DISPLAY_DEFAULT_HEIGHT);
+  });
+  const [virtualError, setVirtualError] = useState<string | null>(null);
   const menuBtnRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    if (!floatingToast || !onDismissFloatingToast) return undefined;
+    const timer = window.setTimeout(onDismissFloatingToast, 2400);
+    return () => window.clearTimeout(timer);
+  }, [floatingToast, onDismissFloatingToast]);
+
+  useEffect(() => {
     if (!menuOpen) return undefined;
+    const saved = activeVirtualDisplayDims ?? readSavedVirtualDisplayDimensions();
+    setCustomWidth(String(saved?.width ?? VIRTUAL_DISPLAY_DEFAULT_WIDTH));
+    setCustomHeight(String(saved?.height ?? VIRTUAL_DISPLAY_DEFAULT_HEIGHT));
+    setVirtualError(null);
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
       if (target && (menuRef.current?.contains(target) || menuBtnRef.current?.contains(target))) return;
@@ -76,23 +119,43 @@ export function WorkspaceFloatingHeaderControls({
       window.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [menuOpen]);
+  }, [activeVirtualDisplayDims, menuOpen]);
 
   const toggleMenu = () => {
     if (!menuOpen && menuBtnRef.current) {
       const rect = menuBtnRef.current.getBoundingClientRect();
       const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
       const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
-      const menuW = 196;
+      const menuW = Math.min(252, Math.max(200, vw - 16));
       const left = Math.max(8, Math.min(vw - menuW - 8, Math.round(rect.right - menuW)));
-      const top = Math.max(8, Math.min(vh - 220, Math.round(rect.bottom + 4)));
-      setMenuPos({ top, left });
+      const top = Math.max(8, Math.min(vh - 180, Math.round(rect.bottom + 4)));
+      const maxHeight = Math.max(160, vh - top - 8);
+      setMenuPos({ top, left, width: menuW, maxHeight });
     }
     setMenuOpen((prev) => !prev);
   };
 
-  const hasControlsMenu = Boolean(onSelectResolutionScale || onOpenTargetPicker || onRefreshFloating);
+  const applyVirtualSize = (width: number, height: number) => {
+    const error = validateWorkspaceVirtualDisplaySize({ width, height });
+    if (error) {
+      setVirtualError(error);
+      return;
+    }
+    setVirtualError(null);
+    setCustomWidth(String(width));
+    setCustomHeight(String(height));
+    onApplyVirtualDisplayResolution?.(width, height);
+    setMenuOpen(false);
+  };
+
+  const hasControlsMenu = Boolean(
+    onApplyVirtualDisplayResolution || onSelectResolutionScale || onOpenTargetPicker || onRefreshFloating,
+  );
   const useSingleTargetButton = Boolean(onOpenTargetPicker) && entries.length <= 1;
+  const currentScaleLabel = RESOLUTION_LABELS[resolutionScale] ?? '原画';
+  const resolutionButtonLabel = activeVirtualDisplayDims
+    ? `${activeVirtualDisplayDims.width}×${activeVirtualDisplayDims.height}`
+    : '分辨率';
 
   return (
     <>
@@ -107,7 +170,7 @@ export function WorkspaceFloatingHeaderControls({
           style={{
             ...headerControlStyle,
             flex: 1,
-            minWidth: 0,
+            minWidth: 56,
             justifyContent: 'space-between',
             gap: 4,
             color: '#f8fafc',
@@ -134,7 +197,7 @@ export function WorkspaceFloatingHeaderControls({
           }}
           style={{
             flex: 1,
-            minWidth: 0,
+            minWidth: 56,
             height: 26,
             borderRadius: 6,
             border: '1px solid rgba(148, 163, 184, 0.3)',
@@ -167,6 +230,38 @@ export function WorkspaceFloatingHeaderControls({
           换源
         </button>
       ) : null}
+      {onScreenshotFloating ? (
+        <button
+          type="button"
+          data-testid="workspace-floating-screenshot-btn"
+          aria-label="截屏浮窗并复制"
+          title="截屏浮窗并复制到剪贴板"
+          disabled={screenshotBusy}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => onScreenshotFloating()}
+          style={{
+            ...headerControlStyle,
+            width: 28,
+            padding: 0,
+            opacity: screenshotBusy ? 0.6 : 1,
+          }}
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+            <circle cx="12" cy="13" r="3" />
+          </svg>
+        </button>
+      ) : null}
       {hasControlsMenu ? (
         <button
           ref={menuBtnRef}
@@ -174,7 +269,7 @@ export function WorkspaceFloatingHeaderControls({
           data-testid="workspace-floating-resolution-btn"
           aria-label="浮窗画质与目标设置"
           aria-expanded={menuOpen}
-          title="调整分辨率与目标"
+          title={`分辨率（当前：${currentScaleLabel}）· 点击调整触控扩展屏分辨率与画质`}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={toggleMenu}
           style={{
@@ -186,7 +281,7 @@ export function WorkspaceFloatingHeaderControls({
             color: menuOpen ? 'var(--zterm-panel-active-text, #f8fafc)' : '#e2e8f0',
           }}
         >
-          {RESOLUTION_LABELS[resolutionScale] ?? '原画'}
+          {resolutionButtonLabel}
         </button>
       ) : null}
       {menuOpen ? (
@@ -199,24 +294,163 @@ export function WorkspaceFloatingHeaderControls({
             position: 'fixed',
             top: menuPos.top,
             left: menuPos.left,
-            width: 196,
-            maxHeight: 'calc(100dvh - 24px)',
+            width: menuPos.width,
+            maxHeight: menuPos.maxHeight,
             overflowY: 'auto',
-            zIndex: 100,
-            padding: 8,
+            zIndex: 180,
+            padding: 10,
             borderRadius: 8,
             background: 'var(--zterm-panel-bg, #0f172a)',
             border: '1px solid var(--zterm-panel-border, rgba(148, 163, 184, 0.35))',
             color: 'var(--zterm-panel-text, #f1f5f9)',
             display: 'flex',
             flexDirection: 'column',
-            gap: 6,
+            gap: 8,
             boxSizing: 'border-box',
           }}
         >
+          {onApplyVirtualDisplayResolution ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ fontSize: 11, opacity: 0.72, padding: '0 2px' }}>触控扩展屏分辨率</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                <button
+                  type="button"
+                  data-testid="workspace-floating-virtual-preset-phone"
+                  onClick={() => {
+                    const vw = typeof window !== 'undefined' ? window.innerWidth : 412;
+                    const vh = typeof window !== 'undefined' ? window.innerHeight : 915;
+                    const phoneSize = computePhoneVirtualDisplaySize(vw, vh);
+                    applyVirtualSize(phoneSize.width, phoneSize.height);
+                  }}
+                  style={{
+                    height: 26,
+                    padding: '0 7px',
+                    borderRadius: 6,
+                    fontSize: 11,
+                    cursor: 'pointer',
+                    border: '1px solid rgba(148, 163, 184, 0.25)',
+                    background: '#1e293b',
+                    color: '#e2e8f0',
+                  }}
+                >
+                  当前屏适配
+                </button>
+                {VIRTUAL_DISPLAY_RESOLUTION_PRESETS.map((preset) => {
+                  const selected = Boolean(
+                    activeVirtualDisplayDims
+                    && activeVirtualDisplayDims.width === preset.width
+                    && activeVirtualDisplayDims.height === preset.height,
+                  );
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      aria-pressed={selected}
+                      data-testid={`workspace-floating-virtual-preset-${preset.id}`}
+                      onClick={() => applyVirtualSize(preset.width, preset.height)}
+                      style={{
+                        height: 26,
+                        padding: '0 7px',
+                        borderRadius: 6,
+                        fontSize: 11,
+                        cursor: 'pointer',
+                        border: selected
+                          ? '1px solid var(--zterm-panel-border, rgba(226, 232, 240, 0.45))'
+                          : '1px solid rgba(148, 163, 184, 0.25)',
+                        background: selected ? 'var(--zterm-panel-active, #334155)' : '#1e293b',
+                        color: selected ? 'var(--zterm-panel-active-text, #f8fafc)' : '#e2e8f0',
+                      }}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  aria-label="触控扩展屏宽度"
+                  data-testid="workspace-floating-virtual-width"
+                  value={customWidth}
+                  onChange={(e) => {
+                    setCustomWidth(e.target.value);
+                    setVirtualError(null);
+                  }}
+                  style={{
+                    width: 68,
+                    minWidth: 0,
+                    height: 26,
+                    padding: '0 6px',
+                    borderRadius: 6,
+                    border: '1px solid rgba(148, 163, 184, 0.3)',
+                    background: '#0f172a',
+                    color: '#f8fafc',
+                    fontSize: 11,
+                    boxSizing: 'border-box',
+                  }}
+                />
+                <span style={{ fontSize: 11, opacity: 0.72 }}>×</span>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  aria-label="触控扩展屏高度"
+                  data-testid="workspace-floating-virtual-height"
+                  value={customHeight}
+                  onChange={(e) => {
+                    setCustomHeight(e.target.value);
+                    setVirtualError(null);
+                  }}
+                  style={{
+                    width: 68,
+                    minWidth: 0,
+                    height: 26,
+                    padding: '0 6px',
+                    borderRadius: 6,
+                    border: '1px solid rgba(148, 163, 184, 0.3)',
+                    background: '#0f172a',
+                    color: '#f8fafc',
+                    fontSize: 11,
+                    boxSizing: 'border-box',
+                  }}
+                />
+                <button
+                  type="button"
+                  data-testid="workspace-floating-virtual-apply"
+                  onClick={() => applyVirtualSize(Math.round(Number(customWidth)), Math.round(Number(customHeight)))}
+                  style={{
+                    ...headerControlStyle,
+                    flex: 1,
+                    background: 'var(--zterm-panel-active, #334155)',
+                    color: 'var(--zterm-panel-active-text, #f8fafc)',
+                    border: '1px solid var(--zterm-panel-border, rgba(226, 232, 240, 0.45))',
+                  }}
+                >
+                  应用
+                </button>
+              </div>
+              {virtualError ? (
+                <div
+                  role="alert"
+                  data-testid="workspace-floating-virtual-error"
+                  style={{ fontSize: 11, color: '#fca5a5', lineHeight: 1.35 }}
+                >
+                  {virtualError}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           {onSelectResolutionScale ? (
-            <>
-              <div style={{ fontSize: 11, opacity: 0.72, padding: '0 2px' }}>分辨率</div>
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                paddingTop: onApplyVirtualDisplayResolution ? 6 : 0,
+                borderTop: onApplyVirtualDisplayResolution ? '1px solid rgba(148, 163, 184, 0.18)' : undefined,
+              }}
+            >
+              <div style={{ fontSize: 11, opacity: 0.72, padding: '0 2px' }}>串流画质缩放</div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                 {RESOLUTION_SCALES.map((scale) => {
                   const selected = resolutionScale === scale;
@@ -249,56 +483,100 @@ export function WorkspaceFloatingHeaderControls({
                   );
                 })}
               </div>
-            </>
+            </div>
           ) : null}
-          {onOpenTargetPicker ? (
-            <button
-              type="button"
-              role="menuitem"
-              data-testid="workspace-floating-menu-pick-target"
-              onClick={() => {
-                setMenuOpen(false);
-                onOpenTargetPicker();
-              }}
+          {(onOpenTargetPicker || onRefreshFloating) ? (
+            <div
               style={{
-                height: 30,
-                padding: '0 10px',
-                borderRadius: 6,
-                border: '1px solid rgba(148, 163, 184, 0.28)',
-                background: '#1e293b',
-                color: '#f8fafc',
-                fontSize: 11,
-                textAlign: 'left',
-                cursor: 'pointer',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                paddingTop: (onApplyVirtualDisplayResolution || onSelectResolutionScale) ? 6 : 0,
+                borderTop: (onApplyVirtualDisplayResolution || onSelectResolutionScale)
+                  ? '1px solid rgba(148, 163, 184, 0.18)'
+                  : undefined,
               }}
             >
-              选择机器 / 替换目标
-            </button>
+              {onOpenTargetPicker ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="workspace-floating-menu-pick-target"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenTargetPicker();
+                  }}
+                  style={{
+                    height: 30,
+                    padding: '0 10px',
+                    borderRadius: 6,
+                    border: '1px solid rgba(148, 163, 184, 0.28)',
+                    background: '#1e293b',
+                    color: '#f8fafc',
+                    fontSize: 11,
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                  }}
+                >
+                  选择机器 / 替换目标
+                </button>
+              ) : null}
+              {onRefreshFloating ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="workspace-floating-menu-refresh"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onRefreshFloating();
+                  }}
+                  style={{
+                    height: 30,
+                    padding: '0 10px',
+                    borderRadius: 6,
+                    border: '1px solid rgba(148, 163, 184, 0.28)',
+                    background: '#1e293b',
+                    color: '#f8fafc',
+                    fontSize: 11,
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                  }}
+                >
+                  刷新重连
+                </button>
+              ) : null}
+            </div>
           ) : null}
-          {onRefreshFloating ? (
-            <button
-              type="button"
-              role="menuitem"
-              data-testid="workspace-floating-menu-refresh"
-              onClick={() => {
-                setMenuOpen(false);
-                onRefreshFloating();
-              }}
-              style={{
-                height: 30,
-                padding: '0 10px',
-                borderRadius: 6,
-                border: '1px solid rgba(148, 163, 184, 0.28)',
-                background: '#1e293b',
-                color: '#f8fafc',
-                fontSize: 11,
-                textAlign: 'left',
-                cursor: 'pointer',
-              }}
-            >
-              刷新重连
-            </button>
-          ) : null}
+        </div>
+      ) : null}
+      {floatingToast ? (
+        <div
+          role="status"
+          data-testid="workspace-floating-toast"
+          style={{
+            position: 'fixed',
+            top: 48,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 185,
+            pointerEvents: 'none',
+            padding: '5px 12px',
+            borderRadius: 6,
+            fontSize: 12,
+            border: floatingToast.tone === 'error'
+              ? '1px solid rgba(248, 113, 113, 0.5)'
+              : '1px solid rgba(148, 163, 184, 0.4)',
+            background: floatingToast.tone === 'error'
+              ? 'rgba(127, 29, 29, 0.94)'
+              : 'rgba(15, 23, 42, 0.94)',
+            color: '#f8fafc',
+            whiteSpace: 'nowrap',
+            maxWidth: 'calc(100vw - 24px)',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+          }}
+        >
+          {floatingToast.message}
         </div>
       ) : null}
     </>

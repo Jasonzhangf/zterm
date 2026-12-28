@@ -2,9 +2,21 @@
 import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { dispatchWorkspaceEditorBack, useWorkspaceEditorBack } from './useWorkspaceEditorBack';
 
-afterEach(cleanup);
+const mockAddListener = vi.hoisted(() => vi.fn());
+vi.mock('@capacitor/app', () => ({
+  App: {
+    addListener: mockAddListener,
+  },
+}));
+
+import { dispatchWorkspaceEditorBack, useWorkspaceEditorBack } from './useWorkspaceEditorBack';
+import { useRemoteWindowBackNavigation } from '../components/terminal/useRemoteWindowBackNavigation';
+
+afterEach(() => {
+  cleanup();
+  mockAddListener.mockReset();
+});
 
 it('owns one history entry through step changes, uses latest callback and releases on close', async () => {
   history.replaceState({ page: 'terminal' }, '');
@@ -37,4 +49,40 @@ it('does not reinsert an entry when hardware back closes the editor', async () =
   await waitFor(() => expect(back).toHaveBeenCalledTimes(1));
   expect(history.state).toEqual({ page: 'terminal' });
   expect(dispatchWorkspaceEditorBack()).toBe(false);
+});
+
+it('suppresses embedded remote-window backButton and Escape listeners when ownedByWorkspaceBack is true', async () => {
+  let backListener: (() => boolean | void) | null = null;
+  mockAddListener.mockImplementation(async (_event: string, cb: () => boolean | void) => {
+    backListener = cb;
+    return { remove: vi.fn() };
+  });
+  const exitLocalStream = vi.fn();
+  const lockedToolbarRef = { current: null };
+
+  const owned = renderHook(() => useRemoteWindowBackNavigation({
+    active: true,
+    ownedByWorkspaceBack: true,
+    lockedToolbarRef,
+    fullscreen: false,
+    shrinkFullscreen: vi.fn(),
+    exitLocalStream,
+  }));
+  expect(mockAddListener).not.toHaveBeenCalled();
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(exitLocalStream).not.toHaveBeenCalled();
+  owned.unmount();
+
+  const standalone = renderHook(() => useRemoteWindowBackNavigation({
+    active: true,
+    ownedByWorkspaceBack: false,
+    lockedToolbarRef,
+    fullscreen: false,
+    shrinkFullscreen: vi.fn(),
+    exitLocalStream,
+  }));
+  await waitFor(() => expect(mockAddListener).toHaveBeenCalledWith('backButton', expect.any(Function)));
+  act(() => { backListener?.(); });
+  expect(exitLocalStream).toHaveBeenCalledTimes(1);
+  standalone.unmount();
 });
