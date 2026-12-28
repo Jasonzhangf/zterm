@@ -720,6 +720,8 @@ struct WindowsCaptureInner {
     atlas_allow_dynamic_scale: AtomicBool,
     applied_bitrate_bps: AtomicU32,
     applied_fps: AtomicU32,
+    live_width: AtomicU32,
+    live_height: AtomicU32,
     last_restart_at: Mutex<Instant>,
     created_at: Instant,
     last_frame_at: Mutex<Option<Instant>>,
@@ -1512,6 +1514,8 @@ fn run_capture_loop(inner: Arc<WindowsCaptureInner>) {
 
             inner.wgc_active.store(true, Ordering::Release);
             inner.intentional_restart.store(false, Ordering::Release);
+            inner.live_width.store(final_w, Ordering::Release);
+            inner.live_height.store(final_h, Ordering::Release);
             let outcome = crate::windows_wgc_nv12::run_wgc_d3d11_session(
                 crate::windows_wgc_nv12::WgcSessionParams {
                     out_w: final_w,
@@ -1555,6 +1559,8 @@ fn run_capture_loop(inner: Arc<WindowsCaptureInner>) {
                 continue;
             }
         };
+        inner.live_width.store(w, Ordering::Release);
+        inner.live_height.store(h, Ordering::Release);
         let mut stdout = child.stdout.take().expect("ffmpeg stdout piped");
         let stderr_opt = child.stderr.take();
         let stdin_opt = child.stdin.take();
@@ -2731,6 +2737,8 @@ impl CaptureVtSession {
             atlas_allow_dynamic_scale: AtomicBool::new(false),
             applied_bitrate_bps: AtomicU32::new(initial_bitrate_bps),
             applied_fps: AtomicU32::new(initial_fps),
+            live_width: AtomicU32::new(0),
+            live_height: AtomicU32::new(0),
             last_restart_at: Mutex::new(Instant::now()),
             created_at: Instant::now(),
             last_frame_at: Mutex::new(None),
@@ -2930,6 +2938,8 @@ impl CaptureVtSession {
             cfg.width = width.max(320);
             cfg.height = height.max(240);
         }
+        self.inner.live_width.store(0, Ordering::Release);
+        self.inner.live_height.store(0, Ordering::Release);
         self.inner.reset_fallback.store(true, Ordering::Release);
         self.request_ffmpeg_restart();
     }
@@ -2959,19 +2969,27 @@ impl CaptureVtSession {
     }
 
     pub fn dimensions(&self) -> (u32, u32) {
-        let cfg = self.inner.cfg.lock().unwrap();
-        if !self.inner.tiles.is_empty() {
-            return fit_capture_size(
-                self.inner.canvas_budget.0,
-                self.inner.canvas_budget.1,
-                cfg.width.max(320),
-                cfg.height.max(240),
-            );
-        }
-        let Some((cap_w, cap_h, _, _, out_w, out_h)) = resolve_capture_region(&cfg) else {
-            return (0, 0);
-        };
-        fit_capture_size(cap_w, cap_h, out_w, out_h)
+        let live_w = self.inner.live_width.load(Ordering::Acquire);
+        let live_h = self.inner.live_height.load(Ordering::Acquire);
+        (live_w > 0 && live_h > 0)
+            .then_some((live_w, live_h))
+            .unwrap_or_else(|| {
+                let cfg = self.inner.cfg.lock().unwrap();
+                (!self.inner.tiles.is_empty())
+                    .then(|| {
+                        fit_capture_size(
+                            self.inner.canvas_budget.0,
+                            self.inner.canvas_budget.1,
+                            cfg.width.max(320),
+                            cfg.height.max(240),
+                        )
+                    })
+                    .or_else(|| {
+                        resolve_capture_region(&cfg)
+                            .map(|(cap_w, cap_h, _, _, out_w, out_h)| fit_capture_size(cap_w, cap_h, out_w, out_h))
+                    })
+                    .unwrap_or((0, 0))
+            })
     }
 
     pub fn apply_congestion_bitrate(&self, target_bitrate_bps: u32) {
@@ -3367,6 +3385,8 @@ mod tests {
             atlas_allow_dynamic_scale: AtomicBool::new(false),
             applied_bitrate_bps: AtomicU32::new(12_000_000),
             applied_fps: AtomicU32::new(60),
+            live_width: AtomicU32::new(0),
+            live_height: AtomicU32::new(0),
             last_restart_at: Mutex::new(Instant::now()),
             created_at: Instant::now(),
             last_frame_at: Mutex::new(None),
@@ -3382,6 +3402,14 @@ mod tests {
         session.apply_congestion_encoding(4_000_000, 30);
         assert!(!inner.intentional_restart.load(Ordering::Acquire));
         assert_eq!(inner.cfg.lock().unwrap().fps, 60);
+
+        // Live encoded dimensions override stale requested cfg dimensions.
+        inner.live_width.store(1080, Ordering::Release);
+        inner.live_height.store(1440, Ordering::Release);
+        assert_eq!(session.dimensions(), (1080, 1440));
+        session.switch_display(2, 3840, 2160);
+        assert_eq!(inner.live_width.load(Ordering::Acquire), 0);
+        assert_eq!(inner.live_height.load(Ordering::Acquire), 0);
 
         // Outside cooldown and with >=35% change, restart is marked intentional so zero-frame exit does not trip software fallback.
         *inner.last_restart_at.lock().unwrap() = Instant::now() - Duration::from_secs(10);

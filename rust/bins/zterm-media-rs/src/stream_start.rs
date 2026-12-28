@@ -2689,6 +2689,7 @@ pub(crate) async fn handle_start_v2(
                     encoder_key,
                     crop_rect: None,
                     display_bounds: None,
+                    target_display_id: 0,
                     staged_slots: Vec::new(),
                     requested_windows: Vec::new(),
                     focused_pid: -99,
@@ -3045,6 +3046,7 @@ pub(crate) async fn handle_start_v2(
                                 encoder_key,
                                 crop_rect,
                                 display_bounds,
+                                target_display_id: 0,
                                 staged_slots,
                                 requested_windows,
                                 focused_pid,
@@ -3601,12 +3603,48 @@ pub(crate) async fn handle_start_v2(
                             .any(|(sid, s)| sid.as_str() != req.stream_id.as_str() && s._virtual_display.is_some())
                     };
                     if !has_other_vdd_stream {
+                        let _lifecycle_guard = state.virtual_display_manager.lock_lifecycle().await;
                         let lease_clone = Arc::clone(&lease);
                         let _resize_guard = state.virtual_display_resize_gate.lock().await;
                         match tokio::task::spawn_blocking(move || lease_clone.swap_resolution(width, height)).await {
                             Ok(Ok(Some((new_id, new_bounds, old_display)))) => {
+                                let new_w = new_bounds.2.round().max(320.0) as u32;
+                                let new_h = new_bounds.3.round().max(240.0) as u32;
+                                {
+                                    let mut guard = state.active_streams.lock().await;
+                                    for active in guard.values_mut() {
+                                        if active._virtual_display.is_some() {
+                                            active.target_display_id = new_id;
+                                            active.display_bounds = Some(new_bounds);
+                                            active.canvas_width = new_w;
+                                            active.canvas_height = new_h;
+                                        }
+                                    }
+                                }
+                                let encoders_to_switch: Vec<_> = {
+                                    let encoders = state.shared_encoders.lock().await;
+                                    encoders
+                                        .iter()
+                                        .filter(|(k, _)| k.target_pid == crate::encoder_pool::VIRTUAL_DISPLAY_ENCODER_PID)
+                                        .map(|(_, c)| Arc::clone(c))
+                                        .collect()
+                                };
+                                let switched_any = !encoders_to_switch.is_empty();
+                                for cap in encoders_to_switch {
+                                    cap.switch_display(new_id, new_w, new_h);
+                                }
+                                if let Ok(mut cache) = state.targets_cache.lock() {
+                                    *cache = None;
+                                }
                                 if let Some(old) = old_display {
-                                    drop(old);
+                                    if switched_any {
+                                        tokio::spawn(async move {
+                                            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                                            let _ = tokio::task::spawn_blocking(move || drop(old)).await;
+                                        });
+                                    } else {
+                                        drop(old);
+                                    }
                                 }
                                 let preferred_bundle = req
                                     .selected_targets
@@ -3627,6 +3665,7 @@ pub(crate) async fn handle_start_v2(
                                     new_id,
                                     bounds_w = new_bounds.2,
                                     bounds_h = new_bounds.3,
+                                    switched_encoders = switched_any,
                                     "resized reused virtual display to match requested dimensions"
                                 );
                             }
@@ -5050,6 +5089,7 @@ pub(crate) async fn handle_start_v2(
                 encoder_key,
                 crop_rect: input_bounds,
                 display_bounds,
+                target_display_id,
                 staged_slots,
                 requested_windows: effective_stage_targets,
                 focused_pid: primary_focused_pid,
