@@ -256,6 +256,8 @@ test('harmony-ota-ui-policy normalizes manifest URLs and projects UI state with 
     assert.equal(normalizeHarmonyManifestUrl('https://r.example/relay/updates/latest.json'), 'https://r.example/relay/updates/harmony-web-latest.json');
     assert.equal(normalizeHarmonyManifestUrl('https://r.example/relay/updates'), 'https://r.example/relay/updates/harmony-web-latest.json');
     assert.equal(normalizeHarmonyManifestUrl('https://r.example/relay'), 'https://r.example/relay/updates/harmony-web-latest.json');
+    assert.equal(normalizeHarmonyManifestUrl('wss://relay.codewhisper.cc:18443/relay/ws/host?token=abc'), 'https://relay.codewhisper.cc:18443/relay/updates/harmony-web-latest.json');
+    assert.equal(normalizeHarmonyManifestUrl('https://relay.codewhisper.cc:18443/relay/ws/host'), 'https://relay.codewhisper.cc:18443/relay/updates/harmony-web-latest.json');
     assert.equal(normalizeHarmonyManifestUrl('https://r.example/relay', [{ kind: 'DEFAULT', replacementSuffix: '/custom.json' }]), 'https://r.example/relay/custom.json');
 
     const base = {

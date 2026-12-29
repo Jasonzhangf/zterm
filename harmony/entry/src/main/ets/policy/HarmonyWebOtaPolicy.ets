@@ -1,7 +1,7 @@
 // @policy-table
 
 export const DEFAULT_MANIFEST_URL: string = 'https://relay.codewhisper.cc:18443/relay/updates/harmony-web-latest.json';
-export const FOREGROUND_CHECK_COOLDOWN_MS: number = 300_000;
+export const FOREGROUND_CHECK_COOLDOWN_MS: number = 60_000;
 export const LAUNCH_CHECK_DELAY_MS: number = 3_000;
 export const SHA256_CHUNK_BYTES: number = 64 * 1024;
 export const ALLOWED_ASSET_PATTERN: RegExp = /^(index\.html|web-meta\.json|assets\/[\w.-]+\.[a-z0-9]+)$/;

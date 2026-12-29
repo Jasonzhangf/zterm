@@ -18,7 +18,13 @@ export function normalizeHarmonyManifestUrl(
   relayBaseOrUrl: string,
   rules: readonly HarmonyManifestUrlRule[] = HARMONY_MANIFEST_URL_RULES,
 ): string {
-  const trimmed = relayBaseOrUrl.trim().replace(/\/+$/, '');
+  const trimmed = relayBaseOrUrl
+    .trim()
+    .replace(/[?#].*$/, '')
+    .replace(/^wss:\/\//i, 'https://')
+    .replace(/^ws:\/\//i, 'http://')
+    .replace(/\/ws(?:\/.*)?$/, '')
+    .replace(/\/+$/, '');
   const matched = rules.find((rule: HarmonyManifestUrlRule): boolean => {
     const predicate: Record<HarmonyManifestUrlRule['kind'], boolean> = {
       EMPTY: trimmed.length === 0,
