@@ -1910,6 +1910,8 @@ workspacePickerOriginRef.current = null;
             onCloseFloating={() => dispatchFloatingEvent('close')}
             onMeasuredAspect={setFloatingMeasuredAspect}
             sendInput={sendRemoteWindowInput}
+            onImagePaste={sendImagePaste}
+            onFileAttach={sendFileAttach}
             onRemoteWindowMessage={onRemoteWindowMessage}
             keyboardInsetPx={floatingKeyboardLiftPx}
           />
@@ -1930,6 +1932,8 @@ workspacePickerOriginRef.current = null;
     floatingKeyboardLiftPx,
     onRemoteWindowMessage,
     selectWorkspace,
+    sendFileAttach,
+    sendImagePaste,
     sendRemoteWindowInput,
   ]);
 

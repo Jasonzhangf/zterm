@@ -33,6 +33,14 @@ import type { RemoteWindowInputEventPayload } from '../lib/types';
 import type { BusinessFloatingMode } from './WorkspaceFloatingWindowOverlay';
 import { RemoteWindowVirtualControlsOverlay } from '../components/terminal/RemoteWindowVirtualControlsOverlay';
 import { VirtualMouseCursor, resolveVirtualCursorStageStyle, type VirtualMousePosition } from '../components/terminal/remote-window-virtual-mouse';
+import {
+  FloatingMirrorCollapsedTriggers,
+  FloatingMirrorComposer,
+  FloatingMirrorHiddenPickers,
+  useFloatingMirrorTransfers,
+  type FloatingMirrorFileAttachFn,
+  type FloatingMirrorImagePasteFn,
+} from '../components/terminal/FloatingMirrorComposer';
 import { decideFloatingMirrorRender } from './floating-live-mirror-policy';
 
 export interface FloatingLiveStreamMirrorProps {
@@ -46,6 +54,8 @@ export interface FloatingLiveStreamMirrorProps {
   readonly onCloseFloating?: () => void;
   readonly onMeasuredAspect?: (aspect: number) => void;
   readonly sendInput?: (sessionId: string, payload: RemoteWindowInputEventPayload) => unknown;
+  readonly onImagePaste?: FloatingMirrorImagePasteFn;
+  readonly onFileAttach?: FloatingMirrorFileAttachFn;
   readonly onRemoteWindowMessage?: RemoteWindowOverlayProps['onRemoteWindowMessage'];
   readonly keyboardInsetPx?: number;
 }
@@ -169,10 +179,12 @@ export function FloatingLiveStreamMirror({
   onCloseFloating,
   onMeasuredAspect,
   sendInput,
+  onImagePaste,
+  onFileAttach,
   onRemoteWindowMessage,
 }: FloatingLiveStreamMirrorProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const virtualMousePosRef = useRef<VirtualMousePosition>({ normX: 0.5, normY: 0.5 });
   const [virtualMousePos, setVirtualMousePos] = useState<VirtualMousePosition>({ normX: 0.5, normY: 0.5 });
   const [floatingCursorNeeded, setFloatingCursorNeeded] = useState(false);
@@ -566,7 +578,7 @@ export function FloatingLiveStreamMirror({
   }, [hideFloatingKeyboard, onRemoteWindowMessage, paneKey, renderDecision.interactive, scheduleTrailingAutoEnter, summonFloatingKeyboard]);
 
   useEffect(() => {
-    const attach = (editor: HTMLInputElement) => {
+    const attach = (editor: HTMLTextAreaElement) => {
       const onBeforeInput = (event: InputEvent) => {
         !event.isComposing
           && isMobileImeEnterBeforeInput(event.inputType, event.data)
@@ -787,18 +799,15 @@ export function FloatingLiveStreamMirror({
     });
   };
 
-  const floatingBtnStyle = {
-    height: 26,
-    padding: '0 7px',
-    borderRadius: 6,
-    border: '1px solid rgba(148, 163, 184, 0.35)',
-    background: 'rgba(15, 23, 42, 0.92)',
-    color: '#e2e8f0',
-    fontSize: 11,
-    fontWeight: 600,
-    flexShrink: 0,
-    cursor: 'pointer',
-  } as const;
+  const getFloatingSessionContext = useCallback(
+    () => getFloatingLiveSurface(paneKey)?.getSessionContext() ?? null,
+    [paneKey],
+  );
+  const transfers = useFloatingMirrorTransfers({
+    getSessionContext: getFloatingSessionContext,
+    onImagePaste,
+    onFileAttach,
+  });
 
   return (
     <div
@@ -866,34 +875,21 @@ export function FloatingLiveStreamMirror({
             <VirtualMouseCursor pos={virtualMousePos} />
           </div>
         ) : null}
+        {renderDecision.interactive ? (
+          <FloatingMirrorHiddenPickers
+            imageInputRef={transfers.imageInputRef}
+            fileInputRef={transfers.fileInputRef}
+            onPickImages={transfers.handlePickImages}
+            onPickFiles={transfers.handlePickFiles}
+          />
+        ) : null}
         {renderDecision.interactive && !inputOpen ? (
-          <button
-            type="button"
-            data-testid="floating-mirror-input-toggle"
-            aria-label="输入到浮窗"
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              e.stopPropagation();
-              setInputOpen(true);
-            }}
-            style={{
-              position: 'absolute',
-              left: 8,
-              bottom: 8,
-              height: 28,
-              padding: '0 10px',
-              borderRadius: 999,
-              border: '1px solid rgba(56, 189, 248, 0.5)',
-              background: 'rgba(15, 23, 42, 0.88)',
-              color: '#e0f2fe',
-              fontSize: 11,
-              fontWeight: 600,
-              cursor: 'pointer',
-              zIndex: 5,
-            }}
-          >
-            输入
-          </button>
+          <FloatingMirrorCollapsedTriggers
+            hasImagePaste={Boolean(onImagePaste)}
+            transferStatus={transfers.transferStatus}
+            onOpenInput={() => setInputOpen(true)}
+            onQuickImage={transfers.triggerImagePicker}
+          />
         ) : null}
         {renderDecision.showFallbackBanner ? (
           <div
@@ -980,112 +976,29 @@ export function FloatingLiveStreamMirror({
         ) : null}
       </div>
       {renderDecision.interactive && inputOpen ? (
-        <div
-          data-testid="floating-mirror-input-bar"
-          onPointerDown={(e) => e.stopPropagation()}
-          onKeyDown={(e) => e.stopPropagation()}
-          style={{
-            flexShrink: 0,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 4,
-            padding: mode === 'expanded' ? '4px 6px' : '4px 30px 4px 6px',
-            borderTop: '1px solid rgba(148, 163, 184, 0.25)',
-            background: 'rgba(15, 23, 42, 0.96)',
-            zIndex: 6,
-            overflowX: 'auto',
+        <FloatingMirrorComposer
+          mode={mode === 'expanded' ? 'expanded' : 'window'}
+          inputRef={inputRef}
+          draft={draft}
+          onDraftChange={(next) => {
+            draftRef.current = next;
+            setDraft(next);
           }}
-        >
-          <input
-            ref={inputRef}
-            data-testid="floating-mirror-text-input"
-            aria-label="输入到浮窗"
-            placeholder="输入到浮窗..."
-            value={draft}
-            onChange={(e) => {
-              draftRef.current = e.target.value;
-              setDraft(e.target.value);
-            }}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              ((e.key === 'Enter')
-                ? (() => {
-                    e.preventDefault();
-                    submitFloatingDraft();
-                  })()
-                : (e.key === 'Escape')
-                  ? (() => {
-                      e.preventDefault();
-                      sendKeyToFloating('Escape', 'Escape');
-                    })()
-                  : undefined);
-            }}
-            style={{
-              flex: 1,
-              minWidth: 72,
-              height: 26,
-              padding: '0 8px',
-              borderRadius: 6,
-              border: '1px solid rgba(148, 163, 184, 0.35)',
-              background: '#0f172a',
-              color: '#f8fafc',
-              fontSize: 12,
-              outline: 'none',
-            }}
-          />
-          <button
-            type="button"
-            data-testid="floating-mirror-send-btn"
-            aria-label="发送到浮窗"
-            onPointerDown={(e) => e.preventDefault()}
-            onClick={submitFloatingDraft}
-            style={{ ...floatingBtnStyle, borderColor: 'rgba(56, 189, 248, 0.55)', color: '#bae6fd' }}
-          >
-            发送
-          </button>
-          <button
-            type="button"
-            data-testid="floating-mirror-enter-btn"
-            aria-label="浮窗回车"
-            onPointerDown={(e) => e.preventDefault()}
-            onClick={() => sendKeyToFloating('Enter', 'Enter')}
-            style={floatingBtnStyle}
-          >
-            回车
-          </button>
-          <button
-            type="button"
-            data-testid="floating-mirror-bksp-btn"
-            aria-label="浮窗退格"
-            onPointerDown={(e) => e.preventDefault()}
-            onClick={() => sendKeyToFloating('Backspace', 'Backspace')}
-            style={floatingBtnStyle}
-          >
-            退格
-          </button>
-          <button
-            type="button"
-            data-testid="floating-mirror-esc-btn"
-            aria-label="浮窗Esc"
-            onPointerDown={(e) => e.preventDefault()}
-            onClick={() => sendKeyToFloating('Escape', 'Escape')}
-            style={floatingBtnStyle}
-          >
-            Esc
-          </button>
-          <button
-            type="button"
-            data-testid="floating-mirror-input-close"
-            aria-label="收起浮窗输入"
-            onClick={() => {
-              hideFloatingKeyboard();
-              setInputOpen(false);
-            }}
-            style={floatingBtnStyle}
-          >
-            收起
-          </button>
-        </div>
+          onSubmitDraft={submitFloatingDraft}
+          onSendEscape={() => sendKeyToFloating('Escape', 'Escape')}
+          onClose={() => {
+            hideFloatingKeyboard();
+            setInputOpen(false);
+          }}
+          canSendDirectEnter={Boolean(sendInput && getFloatingSessionContext())}
+          hasImagePaste={Boolean(onImagePaste)}
+          hasFileAttach={Boolean(onFileAttach)}
+          onTriggerImagePicker={transfers.triggerImagePicker}
+          onTriggerFilePicker={transfers.triggerFilePicker}
+          uploadPreviews={transfers.uploadPreviews}
+          transferStatus={transfers.transferStatus}
+          onDismissPreview={transfers.dismissPreview}
+        />
       ) : null}
     </div>
   );

@@ -198,6 +198,10 @@ describe('FloatingLiveStreamMirror', () => {
 
     fireEvent.click(screen.getByTestId('floating-mirror-input-toggle'));
     const input = screen.getByTestId('floating-mirror-text-input');
+    expect(input.tagName).toBe('TEXTAREA');
+    expect(screen.queryByTestId('floating-mirror-enter-btn')).toBeNull();
+    expect(screen.queryByTestId('floating-mirror-bksp-btn')).toBeNull();
+    expect(screen.queryByTestId('floating-mirror-esc-btn')).toBeNull();
     fireEvent.change(input, { target: { value: 'hello float' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(parentKeyDown).not.toHaveBeenCalled();
@@ -207,7 +211,7 @@ describe('FloatingLiveStreamMirror', () => {
       event: expect.objectContaining({ kind: 'key', phase: 'down', text: 'hello float' }),
     }));
 
-    fireEvent.click(screen.getByTestId('floating-mirror-esc-btn'));
+    fireEvent.keyDown(input, { key: 'Escape' });
     expect(sendInput).toHaveBeenCalledWith('sess-float', expect.objectContaining({
       streamId: 'stream-float',
       targetId: 'win-float',
@@ -610,7 +614,7 @@ describe('FloatingLiveStreamMirror', () => {
         }));
       });
 
-      const input = screen.getByTestId('floating-mirror-text-input') as HTMLInputElement;
+      const input = screen.getByTestId('floating-mirror-text-input') as HTMLTextAreaElement;
       expect(document.activeElement).toBe(input);
       expect(calls).toEqual(['showRemoteIme']);
       act(() => { vi.advanceTimersByTime(150); });
@@ -723,6 +727,96 @@ describe('FloatingLiveStreamMirror', () => {
     expect(stage.contains(screen.getByTestId('floating-live-mirror-canvas'))).toBe(true);
     expect(stage.contains(inputBar)).toBe(false);
     expect(inputBar.style.position).not.toBe('absolute');
+
+    unregister();
+  });
+
+  it('exposes unified composer actions (传图/文件/发送/收起) without 回车/退格/Esc buttons and wires image/file transfers', async () => {
+    const sourceCanvas = document.createElement('canvas');
+    sourceCanvas.width = 640;
+    sourceCanvas.height = 360;
+    const unregister = registerFloatingLiveSurface('ws-1::pane-transfer', {
+      getDrawable: () => sourceCanvas,
+      getSessionContext: () => ({
+        sessionId: 'sess-t',
+        streamId: 'stream-t',
+        targetId: 'win-t',
+        pasteShortcut: 'cmd+v',
+      }),
+    });
+    const onImagePaste = vi.fn().mockResolvedValue(undefined);
+    const onFileAttach = vi.fn().mockResolvedValue(undefined);
+    render(
+      <FloatingLiveStreamMirror
+        paneKey="ws-1::pane-transfer"
+        mode="window"
+        title="Transfer App"
+        onActiveWorkspace
+        sendInput={vi.fn()}
+        onImagePaste={onImagePaste}
+        onFileAttach={onFileAttach}
+      />,
+    );
+
+    // Collapsed quick 传图 triggers the hoisted image picker directly.
+    const imageInput = screen.getByTestId('floating-mirror-image-input') as HTMLInputElement;
+    const imgClickSpy = vi.spyOn(imageInput, 'click');
+    fireEvent.click(screen.getByTestId('floating-mirror-quick-image-btn'));
+    expect(imgClickSpy).toHaveBeenCalledTimes(1);
+
+    const pngFile = new File(['png'], 'shot.png', { type: 'image/png' });
+    await act(async () => {
+      fireEvent.change(imageInput, { target: { files: [pngFile] } });
+    });
+    expect(onImagePaste).toHaveBeenCalledWith('sess-t', pngFile, {
+      pasteTarget: {
+        kind: 'remote-window',
+        streamId: 'stream-t',
+        targetId: 'win-t',
+        pasteShortcut: 'cmd+v',
+      },
+    });
+    expect(screen.getByTestId('floating-mirror-collapsed-transfer-status').textContent).toBe('图片已粘贴');
+
+    // Expanded composer shows unified actions and omits 回车 / 退格 / Esc buttons.
+    fireEvent.click(screen.getByTestId('floating-mirror-input-toggle'));
+    expect(screen.getByTestId('floating-mirror-text-input').tagName).toBe('TEXTAREA');
+    expect(screen.getByTestId('floating-mirror-image-btn').textContent).toBe('传图');
+    expect(screen.getByTestId('floating-mirror-file-btn').textContent).toBe('文件');
+    expect(screen.getByTestId('floating-mirror-send-btn').textContent).toBe('发送');
+    expect(screen.getByTestId('floating-mirror-input-close').textContent).toBe('收起');
+    expect(screen.queryByTestId('floating-mirror-enter-btn')).toBeNull();
+    expect(screen.queryByTestId('floating-mirror-bksp-btn')).toBeNull();
+    expect(screen.queryByTestId('floating-mirror-esc-btn')).toBeNull();
+    expect(screen.getByTestId('floating-mirror-upload-preview').textContent).toContain('✓ 已粘贴');
+
+    // Expanded 传图 surfaces failure cleanly.
+    onImagePaste.mockRejectedValueOnce(new Error('network down'));
+    fireEvent.click(screen.getByTestId('floating-mirror-image-btn'));
+    expect(imgClickSpy).toHaveBeenCalledTimes(2);
+    const failFile = new File(['png'], 'fail.png', { type: 'image/png' });
+    await act(async () => {
+      fireEvent.change(imageInput, { target: { files: [failFile] } });
+    });
+    expect(screen.getByTestId('floating-mirror-transfer-status').textContent).toBe('传图失败：network down');
+
+    // Expanded 文件 triggers file input and forwards pasteTarget.
+    const fileInput = screen.getByTestId('floating-mirror-file-input') as HTMLInputElement;
+    const fileClickSpy = vi.spyOn(fileInput, 'click');
+    fireEvent.click(screen.getByTestId('floating-mirror-file-btn'));
+    expect(fileClickSpy).toHaveBeenCalledTimes(1);
+    const docFile = new File(['hello'], 'note.txt', { type: 'text/plain' });
+    await act(async () => {
+      fireEvent.change(fileInput, { target: { files: [docFile] } });
+    });
+    expect(onFileAttach).toHaveBeenCalledWith('sess-t', docFile, {
+      pasteTarget: {
+        kind: 'remote-window',
+        streamId: 'stream-t',
+        targetId: 'win-t',
+      },
+    });
+    expect(screen.getByTestId('floating-mirror-transfer-status').textContent).toBe('文件路径已粘贴：note.txt');
 
     unregister();
   });
