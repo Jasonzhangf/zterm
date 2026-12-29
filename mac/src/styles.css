@@ -1155,16 +1155,16 @@ textarea:focus-visible {
 }
 
 .mac-primary-button {
-  color: #ffffff;
-  border: 1px solid #2563eb;
-  background: #2563eb;
+  color: var(--shell-panelBg);
+  border: 1px solid var(--shell-panelText);
+  background: var(--shell-panelText);
   font-weight: 600;
 }
 
 .mac-primary-button:hover:not(:disabled) {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
-  color: #ffffff;
+  background: color-mix(in srgb, var(--shell-panelText) 88%, var(--shell-panelBg));
+  border-color: var(--shell-panelText);
+  color: var(--shell-panelBg);
 }
 
 .mac-primary-button:disabled {
@@ -1188,9 +1188,9 @@ textarea:focus-visible {
 
 .mac-secondary-button[aria-pressed="true"],
 .mac-chip-button[aria-pressed="true"] {
-  background: #2563eb;
-  color: #ffffff;
-  border-color: #2563eb;
+  background: var(--shell-panelActive);
+  color: var(--shell-panelActiveText);
+  border-color: var(--shell-panelMuted);
 }
 
 .mac-tab-strip {
@@ -2822,9 +2822,9 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
 .mac-file-browser-panel .mac-primary-button,
 .mac-terminal-empty .mac-primary-button,
 .mac-shot-card .mac-primary-button {
-  background: #2563eb;
-  color: #ffffff;
-  border-color: #2563eb;
+  background: var(--shell-panelText);
+  color: var(--shell-panelBg);
+  border-color: var(--shell-panelText);
 }
 .mac-shell-root .mac-primary-button:hover:not(:disabled),
 .mac-launcher .mac-primary-button:hover:not(:disabled),
@@ -2832,16 +2832,16 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
 .mac-file-browser-panel .mac-primary-button:hover:not(:disabled),
 .mac-terminal-empty .mac-primary-button:hover:not(:disabled),
 .mac-shot-card .mac-primary-button:hover:not(:disabled) {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
-  color: #ffffff;
+  background: color-mix(in srgb, var(--shell-panelText) 88%, var(--shell-panelBg));
+  border-color: var(--shell-panelText);
+  color: var(--shell-panelBg);
 }
 .mac-shell-header .mac-secondary-button[aria-pressed="true"],
 .mac-settings-card .mac-secondary-button[aria-pressed="true"],
 .mac-settings-card .mac-settings-tab[aria-selected="true"] {
-  background: #2563eb;
-  color: #ffffff;
-  border-color: #2563eb;
+  background: var(--shell-panelActive);
+  color: var(--shell-panelActiveText);
+  border-color: var(--shell-panelMuted);
 }
 .mac-settings-card {
   scrollbar-width: thin;
@@ -2889,7 +2889,7 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
   padding: 2px;
 }
 .mac-switch input:checked + .mac-switch-track {
-  background: #2563eb;
+  background: var(--shell-panelMuted);
 }
 .mac-switch-thumb {
   width: 14px;
@@ -3400,8 +3400,8 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
 }
 
 .mac-new-tab-mode-btn.is-active {
-  background: #2563eb;
-  color: #ffffff;
+  background: var(--shell-panelActive);
+  color: var(--shell-panelActiveText);
 }
 
 .mac-new-tab-home__quick-actions {
@@ -3567,9 +3567,9 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
 }
 
 .mac-new-tab-mini-btn.is-selected {
-  background: rgba(37, 99, 235, 0.24);
-  border-color: #60a5fa;
-  color: #dbeafe;
+  background: var(--shell-panelActive);
+  border-color: var(--shell-panelMuted);
+  color: var(--shell-panelActiveText);
 }
 
 .mac-new-tab-session-chip {
@@ -3584,9 +3584,9 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
 }
 
 .mac-new-tab-session-chip.is-selected {
-  background: rgba(37, 99, 235, 0.28);
-  border-color: #60a5fa;
-  color: #eff6ff;
+  background: var(--shell-panelActive);
+  border-color: var(--shell-panelMuted);
+  color: var(--shell-panelActiveText);
 }
 
 .mac-new-tab-empty-hint {

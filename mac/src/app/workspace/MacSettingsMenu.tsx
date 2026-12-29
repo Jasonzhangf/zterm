@@ -50,7 +50,7 @@ function applyTerminalFontSize(size: number): void {
 type SettingsTabId = 'account' | 'appearance' | 'streaming' | 'hub' | 'about';
 
 const SETTINGS_TABS: ReadonlyArray<{ readonly id: SettingsTabId; readonly label: string }> = Object.freeze([
-  { id: 'account', label: '账号' },
+  { id: 'account', label: '基础与账号' },
   { id: 'appearance', label: '外观与终端' },
   { id: 'streaming', label: '串流' },
   { id: 'hub', label: '中转站' },
@@ -353,13 +353,15 @@ return (
           top: 44,
           right: 8,
           left: 'auto',
-          width: 'min(460px, 100cqi - 16px)',
+          width: 460,
+          maxWidth: 'calc(100vw - 16px)',
           maxHeight: 'calc(100vh - 60px)',
           overflowY: 'auto',
           background: 'var(--shell-panelSurface)',
-          border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 28%, transparent)',
+          border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 38%, transparent)',
           borderRadius: 10,
           padding: 16,
+          boxSizing: 'border-box',
           color: 'var(--shell-panelText)',
           display: 'flex',
           flexDirection: 'column',
@@ -1264,10 +1266,22 @@ try {
         {activeSettingsTab === 'about' ? (
           <section style={{ ...SECTION_STYLE, borderTop: 'none', paddingTop: 0 }}>
             <span style={{ fontWeight: 600 }}>工作区与版本</span>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{children}</div>
             <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>
               ZTerm macOS 桌面客户端
             </span>
+          </section>
+        ) : null}
+
+        {children ? (
+          <section
+            data-testid="mac-settings-pinned-update-bar"
+            style={{
+              ...SECTION_STYLE,
+              gap: 6,
+            }}
+          >
+            <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>系统升级与版本</span>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{children}</div>
           </section>
         ) : null}
 

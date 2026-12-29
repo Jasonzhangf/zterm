@@ -899,4 +899,59 @@ describe('Mac floating window clean canvas (PDP/PEP)', () => {
     fireEvent.click(screen.getByTestId('mac-floating-stage-relayout'));
     expect(sentFrames.some((f) => f.type === 'remote-window-stage-relayout-request')).toBe(true);
   });
+
+  it('supports adding into custom categories, editing, reordering, and toggling quick-panel visibility in MacFloatingQuickBar', () => {
+    window.localStorage.setItem('zterm:mac-rw-quickbar-collapsed:v1', 'false');
+    window.localStorage.removeItem('zterm:mac-rw-shortcut-catalog:v2');
+    window.localStorage.removeItem('zterm:mac-rw-custom-shortcuts:v1');
+    const onSyncShortcuts = vi.fn();
+    const view = render(
+      <MacFloatingQuickBar
+        clipboardHistory={[]}
+        onSendKey={vi.fn()}
+        onSendText={vi.fn()}
+        onSyncShortcuts={onSyncShortcuts}
+        onCopyToLocal={vi.fn()}
+        onPasteToRemote={vi.fn()}
+        onSyncNow={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(view.getByTestId('mac-quickbar-add-shortcut'));
+    const editor = view.getByTestId('mac-quickbar-shortcut-editor');
+
+    // Add a phrase shortcut into a brand-new category.
+    fireEvent.click(view.getByTestId('mac-quickbar-mode-phrase'));
+    fireEvent.change(view.getByLabelText('快捷键归类'), { target: { value: '__new__' } });
+    fireEvent.change(view.getByLabelText('新归类名称'), { target: { value: '部署常用' } });
+    fireEvent.change(view.getByPlaceholderText('按钮名 (如 部署)'), { target: { value: '发版' } });
+    fireEvent.change(view.getByPlaceholderText('发送的短语文本'), { target: { value: 'pnpm release' } });
+    fireEvent.click(view.getByRole('button', { name: '+ 添加' }));
+
+    const newCat = view.getByTestId('mac-quickbar-category-部署常用');
+    expect(newCat.textContent).toContain('发版');
+    expect(onSyncShortcuts).toHaveBeenCalled();
+
+    // Edit the newly added shortcut label.
+    fireEvent.click(view.getByLabelText('编辑 发版'));
+    fireEvent.change(view.getByPlaceholderText('按钮名 (如 部署)'), { target: { value: '一键发版' } });
+    fireEvent.click(view.getByRole('button', { name: '保存修改' }));
+    expect(view.getByTestId('mac-quickbar-category-部署常用').textContent).toContain('一键发版');
+
+    // Reorder Tab above Esc inside nav category.
+    const navBefore = Array.from(view.getByTestId('mac-quickbar-category-nav').querySelectorAll('button')).map((b) => b.textContent);
+    expect(navBefore[0]).toBe('Esc');
+    expect(navBefore[1]).toBe('Tab');
+    fireEvent.click(view.getByLabelText('上移 Tab'));
+    const navAfter = Array.from(view.getByTestId('mac-quickbar-category-nav').querySelectorAll('button')).map((b) => b.textContent);
+    expect(navAfter[0]).toBe('Tab');
+    expect(navAfter[1]).toBe('Esc');
+
+    // Hide shortcut from panel, then re-add it.
+    fireEvent.click(view.getByLabelText('面板显示 一键发版'));
+    expect(view.queryByTestId('mac-quickbar-category-部署常用')).toBeNull();
+    fireEvent.click(view.getByLabelText('面板显示 一键发版'));
+    expect(view.getByTestId('mac-quickbar-category-部署常用').textContent).toContain('一键发版');
+    expect(editor).toBeTruthy();
+  });
 });

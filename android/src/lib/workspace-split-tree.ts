@@ -2,6 +2,7 @@
 import { decideWorkspaceRange } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { closeSplitTreePane, distributeEvenPaneSizes, listSplitTreeLeaves, splitTreePane, type SplitTreeNode, type SplitTreeLeafNode } from '@zterm/shared';
 import type { AndroidWorkspaceState, AndroidWorkspaceTab } from './types';
+import { buildQuadMetaFields } from './workspace-split-meta';
 
 export const MIN_QUAD_PANES = 2;
 export const QUAD_PANE_COUNT = 4;
@@ -44,7 +45,7 @@ export function setQuadLayout(
     ? layout
     : {
       quadLayout: mode,
-      ...(layout.quadFlip ? { quadFlip: true } : {}),
+      ...buildQuadMetaFields(layout, compacted.panes),
       panes: distributeEvenPaneSizes(compacted.panes),
       activePaneId: compacted.activePaneId,
     };

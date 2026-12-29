@@ -13,13 +13,15 @@ import {
 import { AmbientButton, AmbientInput } from '../ambient';
 import {
   DEFAULT_ANDROID_HOST_PORT,
+  type AndroidHostLocalPreferences,
+} from './android-host-settings-policy';
+import {
   buildAndroidHostStartOptions,
   parseAndroidHostPortDraft,
   readAndroidHostLocalPreferences,
   resolveAndroidHostStartGate,
   writeAndroidHostLocalPreferences,
-  type AndroidHostLocalPreferences,
-} from './android-host-settings-policy';
+} from './android-host-settings-runtime';
 import { SettingsSectionTitle, settingsInputStyle, settingsSectionStyle } from './SettingsSection';
 
 export interface AndroidHostSettingsSectionProps {

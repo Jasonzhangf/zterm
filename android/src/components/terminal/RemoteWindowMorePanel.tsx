@@ -121,9 +121,9 @@ function MenuToggleButton({
         cursor: 'pointer',
         ...(active
           ? {
-              background: 'var(--zterm-settings-accent)',
-              color: 'var(--zterm-settings-accent-text)',
-              borderColor: 'transparent',
+              background: 'var(--zterm-panel-active)',
+              color: 'var(--zterm-panel-active-text)',
+              borderColor: 'var(--zterm-panel-border)',
             }
           : {
               background: 'var(--zterm-panel-surface)',
@@ -249,6 +249,7 @@ export interface RemoteWindowMorePanelProps {
   onGameModeChange?: (enabled: boolean) => void;
   networkRouteControls?: RemoteWindowNetworkRouteControls;
   workspaceMenuActions?: ReactNode;
+  onOpenAppSettings?: (section?: 'all' | 'connection') => void;
 }
 
 export function RemoteWindowMorePanel({
@@ -293,6 +294,7 @@ export function RemoteWindowMorePanel({
   onGameModeChange,
   networkRouteControls,
   workspaceMenuActions,
+  onOpenAppSettings,
 }: RemoteWindowMorePanelProps) {
   const [activeCategory, setActiveCategory] = useState<MorePanelSettingsCategory>(
     () => decideMorePanelDefaultCategory({ hasWorkspaceMenu: Boolean(workspaceMenuActions) }).defaultCategory,
@@ -630,6 +632,58 @@ export function RemoteWindowMorePanel({
           收起
         </AmbientButton>
       </div>
+      {onOpenAppSettings ? (
+        <div
+          data-testid="remote-window-more-system-entries"
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 6,
+            paddingBottom: 8,
+            borderBottom: '1px solid color-mix(in srgb, var(--zterm-panel-border) 65%, transparent)',
+          }}
+        >
+          <AmbientButton
+            type="button"
+            data-testid="remote-window-more-open-settings"
+            onClick={() => {
+              onDismiss();
+              onOpenAppSettings('all');
+            }}
+            style={{
+              ...styles.headerButton,
+              flex: '1 1 0',
+              minHeight: 34,
+              justifyContent: 'center',
+              fontSize: 12,
+              fontWeight: 600,
+              borderRadius: 8,
+            }}
+          >
+            基础配置
+          </AmbientButton>
+          <AmbientButton
+            type="button"
+            data-testid="remote-window-more-open-upgrade"
+            onClick={() => {
+              onDismiss();
+              onOpenAppSettings('connection');
+            }}
+            style={{
+              ...styles.headerButton,
+              flex: '1 1 0',
+              minHeight: 34,
+              justifyContent: 'center',
+              fontSize: 12,
+              fontWeight: 600,
+              borderRadius: 8,
+            }}
+          >
+            系统升级
+          </AmbientButton>
+        </div>
+      ) : null}
       <div
         role="tablist"
         aria-label="设置分类"
@@ -666,8 +720,8 @@ export function RemoteWindowMorePanel({
                 fontSize: 12,
                 fontWeight: selected ? 700 : 500,
                 borderColor: selected ? 'transparent' : 'transparent',
-                background: selected ? 'var(--zterm-settings-accent)' : 'transparent',
-                color: selected ? 'var(--zterm-settings-accent-text)' : 'var(--zterm-panel-text)',
+                background: selected ? 'var(--zterm-panel-active)' : 'transparent',
+                color: selected ? 'var(--zterm-panel-active-text)' : 'var(--zterm-panel-text)',
               }}
             >
               {category.label}

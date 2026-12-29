@@ -6,6 +6,7 @@ use crate::operators::file_hub::{
 use crate::operators::public_v1::{
     now_iso, now_ms, EnvelopeRecord, MessageRecord, PublicV1Runtime, DEFAULT_APP_ID,
 };
+use crate::operators::quick_phrases;
 use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -882,6 +883,11 @@ pub fn v1_router(rt: Arc<PublicV1Runtime>) -> Router {
         .route(
             "/v1/clipboard-hub/items/:entry_id",
             axum::routing::delete(handle_clipboard_hub_item_delete),
+        )
+        .route(
+            "/v1/quick-phrases",
+            get(quick_phrases::handle_quick_phrases_get)
+                .put(quick_phrases::handle_quick_phrases_put),
         )
         .merge(crate::skeleton::public_v1_infra_http::v1_infra_router(Arc::clone(&rt)))
         .with_state(rt)

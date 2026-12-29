@@ -1217,7 +1217,7 @@ return updated;
                       ? 'rgba(59, 130, 246, 0.30)'
                       : 'rgba(15, 23, 42, 0.38)',
                     border: rect.isMovedTarget
-                      ? '2px solid #38bdf8'
+                      ? '2px solid var(--shell-panelMuted)'
                       : '1.5px dashed rgba(148, 163, 184, 0.72)',
                     display: 'flex',
                     flexDirection: 'column',

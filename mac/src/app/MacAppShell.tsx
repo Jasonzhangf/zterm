@@ -2071,15 +2071,7 @@ const target = layoutProfiles.find((p) => p.id === profileId);
 if ((!target)) return;
 {
   const floatingAppTabs = target.appTabs.filter((tab) => tab.floating === true);
-  const dockedAppTabs = target.appTabs.filter((tab) => tab.floating !== true);
-  const mainAppTabs = dockedAppTabs.length > 0 ? dockedAppTabs : target.appTabs;
-  const activeMainTab = mainAppTabs.find((tab) => tab.id === target.activeAppTabId) ?? mainAppTabs[0];
-  const profileForMain = {
-    ...target,
-    appTabs: mainAppTabs,
-    ...(activeMainTab ? { activeAppTabId: activeMainTab.id } : {}),
-  };
-  const nextWb = applyMacLayoutProfileToWorkbench(workbench, profileForMain);
+  const nextWb = applyMacLayoutProfileToWorkbench(workbench, target);
   setWorkbench(nextWb);
   floatingAppTabs.forEach((appTab) => {
     const detach = window.ztermMac?.windowManager?.detachPaneToFloatingWindow;
@@ -2916,7 +2908,7 @@ try {
               setSettingsMenuOpen((v) => !v);
             }}
           >
-            <MinimalIcon name="settings" />
+            <MinimalIcon name="settings" /><span className="mac-action-label">设置</span>
           </button>
         </div>
       </header>
@@ -3707,7 +3699,7 @@ syncRelayHosts(next);
                   } | undefined)?.appUpdate;
                                     if ((updater)) void updater.installUpdate(pkgUrl);
                 }}
-                style={{ padding: '8px 16px', borderRadius: 10, border: 'none', background: '#2563eb', color: '#ffffff', fontWeight: 600, cursor: 'pointer' }}
+                style={{ padding: '8px 16px', borderRadius: 10, border: 'none', background: 'var(--shell-panelText)', color: 'var(--shell-panelBg)', fontWeight: 600, cursor: 'pointer' }}
               >
                 立即升级并重启
               </button>

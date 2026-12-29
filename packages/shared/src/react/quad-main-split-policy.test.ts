@@ -91,6 +91,51 @@ describe('quad-main-split-policy', () => {
       activePaneId: 'c',
       columnCount: 1,
     })).toEqual(['c']);
+
+    // Initial empty currentIds must preserve natural left-slot order [p1, p2] when focusing p2.
+    expect(reconcileQuadMainPaneIds({
+      currentIds: [],
+      visibleSlotIds: ['p1', 'p2', 'p3', 'p4'],
+      activePaneId: 'p2',
+      columnCount: 2,
+    })).toEqual(['p1', 'p2']);
+
+    // When activePaneId changes externally to a non-stage pane, replace the previously focused slot only.
+    expect(reconcileQuadMainPaneIds({
+      currentIds: ['p1', 'p2'],
+      visibleSlotIds: ['p1', 'p2', 'p3', 'p4'],
+      previousActivePaneId: 'p1',
+      activePaneId: 'p3',
+      columnCount: 2,
+    })).toEqual(['p3', 'p2']);
+  });
+
+  it('keeps both left main panes strictly independent across focus taps and right-rail replacements', () => {
+    // Start with [A, B], focus on A.
+    let mainPaneIds: readonly string[] = ['A', 'B'];
+    let activePaneId = 'A';
+
+    // Tap B (secondary left pane): moves focus to B without swapping [A, B].
+    let step = applyQuadRailSelection({ mainPaneIds, activePaneId, clickedPaneId: 'B' });
+    expect(step).toEqual({ nextMainPaneIds: ['A', 'B'], nextActivePaneId: 'B', action: 'FOCUS_IN_PLACE' });
+    mainPaneIds = step.nextMainPaneIds;
+    activePaneId = step.nextActivePaneId;
+
+    // Tap C (right rail): replaces focused B only; A remains untouched.
+    step = applyQuadRailSelection({ mainPaneIds, activePaneId, clickedPaneId: 'C' });
+    expect(step).toEqual({ nextMainPaneIds: ['A', 'C'], nextActivePaneId: 'C', action: 'REPLACE_FOCUSED_SLOT' });
+    mainPaneIds = step.nextMainPaneIds;
+    activePaneId = step.nextActivePaneId;
+
+    // Tap A (primary left pane): moves focus to A without swapping [A, C].
+    step = applyQuadRailSelection({ mainPaneIds, activePaneId, clickedPaneId: 'A' });
+    expect(step).toEqual({ nextMainPaneIds: ['A', 'C'], nextActivePaneId: 'A', action: 'FOCUS_IN_PLACE' });
+    mainPaneIds = step.nextMainPaneIds;
+    activePaneId = step.nextActivePaneId;
+
+    // Tap D (right rail): replaces focused A only; C remains untouched.
+    step = applyQuadRailSelection({ mainPaneIds, activePaneId, clickedPaneId: 'D' });
+    expect(step).toEqual({ nextMainPaneIds: ['D', 'C'], nextActivePaneId: 'D', action: 'REPLACE_FOCUSED_SLOT' });
   });
 
   it('applies right-rail click selection via table: focus in place or replace focused slot', () => {

@@ -341,10 +341,10 @@ onRelaySettingsChange(result.relaySettings);
                 gap: '4px',
               }}
             >
-              <div style={{ fontSize: '11px', fontWeight: 850, color: 'var(--zterm-settings-accent)', textTransform: 'uppercase' }}>
+              <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--zterm-settings-accent)', textTransform: 'uppercase' }}>
                 已登录
               </div>
-              <div style={{ fontSize: '15px', fontWeight: 850, color: 'var(--zterm-settings-text)' }}>
+              <div style={{ fontSize: '15px', fontWeight: 600, color: 'var(--zterm-settings-text)' }}>
                 {accountName}
               </div>
               <div style={{ fontSize: '12px', color: mobileTheme.colors.lightMuted }}>

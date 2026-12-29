@@ -1107,6 +1107,58 @@ mod watchdog_tests {
         assert!(should_broadcast_atlas_layout_to_stream("stream-peer", None));
     }
 
+    #[test]
+    fn align_tiled_layout_to_plan_reorders_slots_and_preserves_extra_tiles() {
+        let layout = zterm_protocol::RemoteWindowTiledLayout {
+            cols: 3,
+            rows: 2,
+            slots: vec![
+                zterm_protocol::RemoteWindowTiledSlot {
+                    pid: 30,
+                    window_id: 300,
+                    target_id: "app-window:30:300".into(),
+                    nx: 0.66,
+                    ny: 0.0,
+                    nw: 0.33,
+                    nh: 0.5,
+                },
+                zterm_protocol::RemoteWindowTiledSlot {
+                    pid: 20,
+                    window_id: 200,
+                    target_id: "app-window:20:200".into(),
+                    nx: 0.33,
+                    ny: 0.0,
+                    nw: 0.33,
+                    nh: 0.5,
+                },
+                zterm_protocol::RemoteWindowTiledSlot {
+                    pid: 10,
+                    window_id: 100,
+                    target_id: "app-window:10:100".into(),
+                    nx: 0.0,
+                    ny: 0.0,
+                    nw: 0.33,
+                    nh: 0.5,
+                },
+            ],
+            mask_rects: vec![],
+        };
+        let plan_windows = vec![
+            (10, 100, "app-window:10:100".to_string()),
+            (20, 200, "app-window:20:200".to_string()),
+        ];
+        let aligned = align_tiled_layout_to_plan(&plan_windows, layout);
+        assert_eq!(aligned.cols, 3);
+        assert_eq!(aligned.rows, 2);
+        assert_eq!(aligned.slots.len(), 3);
+        assert_eq!(aligned.slots[0].pid, 10);
+        assert_eq!(aligned.slots[0].nx, 0.0);
+        assert_eq!(aligned.slots[1].pid, 20);
+        assert_eq!(aligned.slots[1].nx, 0.33);
+        assert_eq!(aligned.slots[2].pid, 30);
+        assert_eq!(aligned.slots[2].nx, 0.66);
+    }
+
     #[cfg(not(target_os = "linux"))]
     #[test]
     fn fit_capture_resolution_preserves_requested_resolution_for_all_modes_on_desktop_hosts() {
@@ -1145,6 +1197,23 @@ fn sync_offer_atlas_from_active(
     let next_h = if active_w > 0 && active_h > 0 { active_h } else { canvas_h };
     let next_layout = active_layout.cloned().or(tiled_layout);
     (next_w, next_h, next_layout)
+}
+
+fn align_tiled_layout_to_plan(
+    plan_windows: &[(i32, u32, String)],
+    mut layout: zterm_protocol::RemoteWindowTiledLayout,
+) -> zterm_protocol::RemoteWindowTiledLayout {
+    let mut ordered = Vec::with_capacity(layout.slots.len());
+    for (pid, wid, target_id) in plan_windows {
+        if let Some(pos) = layout.slots.iter().position(|slot| {
+            slot.pid == *pid && slot.window_id == *wid && slot.target_id == *target_id
+        }) {
+            ordered.push(layout.slots.remove(pos));
+        }
+    }
+    ordered.extend(layout.slots);
+    layout.slots = ordered;
+    layout
 }
 
 async fn clone_atlas_meta_to_key(
@@ -5473,6 +5542,10 @@ pub(crate) async fn handle_start_v2(
             .await;
         }
     }
+    let tiled_layout = match (&atlas_plan, tiled_layout) {
+        (Some(plan), Some(layout)) => Some(align_tiled_layout_to_plan(&plan.windows(), layout)),
+        (_, other) => other,
+    };
     let lane_role = match req.purpose.as_deref() {
         Some("overview") => "overview",
         _ => "focus",

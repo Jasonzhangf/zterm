@@ -30,6 +30,36 @@ if [[ -z "${REMOTE_HOST}" && "${TARGET_APP}" == "/Applications/ZTerm.app" && "${
   fi
 fi
 
+guard_host_daemon_bundle() {
+  local has_host_daemon="false"
+  local check_cmd="if [ -e '${TARGET_APP}/Contents/MacOS/zterm-daemon-lite' ] || [ -e '${TARGET_APP}/Contents/MacOS/zterm-media-rs' ] || pgrep -f '${TARGET_APP}/Contents/MacOS/zterm-(daemon-lite|media-rs)' >/dev/null 2>&1; then echo HOST_DAEMON_PRESENT; else echo HOST_DAEMON_ABSENT; fi"
+  local probe_out=""
+  if [[ -n "${REMOTE_HOST}" ]]; then
+    local ssh_opts="-o BatchMode=yes -o ConnectTimeout=5"
+    if [[ -n "${SSH_KEY}" ]]; then
+      ssh_opts="${ssh_opts} -i ${SSH_KEY}"
+    fi
+    probe_out="$(ssh ${ssh_opts} "${REMOTE_HOST}" "${check_cmd}")"
+  else
+    probe_out="$(bash -c "${check_cmd}")"
+  fi
+  if [[ "${probe_out}" == *"HOST_DAEMON_PRESENT"* ]]; then
+    has_host_daemon="true"
+  fi
+  if [[ "${has_host_daemon}" == "true" ]]; then
+    if [[ "${ZTERM_ALLOW_HOST_DAEMON_REPLACE:-false}" != "true" ]]; then
+      echo "[deploy-mac-app] REFUSING to overwrite ${TARGET_APP}: host daemon sidecars/processes (zterm-daemon-lite/zterm-media-rs) live inside this bundle. Overwriting a live host bundle without an explicit daemon restart breaks macOS TCC Screen Recording permission. Deploy GUI updates only to client Macs or Relay OTA, or re-run with ZTERM_ALLOW_HOST_DAEMON_REPLACE=true (with daemon restart enabled)." >&2
+      exit 1
+    fi
+    if [[ "${ZTERM_SKIP_DAEMON_RESTART:-false}" == "true" ]]; then
+      echo "[deploy-mac-app] REFUSING to replace host daemon bundle ${TARGET_APP} with ZTERM_SKIP_DAEMON_RESTART=true: leaving old daemon PIDs on an unlinked bundle invalidates macOS TCC Screen Recording permission." >&2
+      exit 1
+    fi
+  fi
+}
+
+guard_host_daemon_bundle
+
 select_sign_identity() {
   local explicit="${ZTERM_MAC_SIGN_IDENTITY:-}"
   if [[ -n "${explicit}" ]]; then

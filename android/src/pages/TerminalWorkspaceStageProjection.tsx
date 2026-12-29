@@ -433,16 +433,22 @@ export function useTerminalWorkspaceStageProjection({
     quadSplitCapacity,
     visibleNonDetachedIds.length,
   );
+  const previousActivePaneIdRef = useRef<string | null>(workspace.activePaneId);
+  const previousActivePaneId = previousActivePaneIdRef.current;
+  useEffect(() => {
+    previousActivePaneIdRef.current = workspace.activePaneId;
+  }, [workspace.activePaneId]);
   const quadMainPaneIds = useMemo(() => (
     quad
       ? reconcileQuadMainPaneIds({
           currentIds: quadMainPaneIdsState,
           visibleSlotIds: visibleNonDetachedIds,
           activePaneId: workspace.activePaneId,
+          previousActivePaneId,
           columnCount: effectiveQuadMainColumns,
         })
       : []
-  ), [quad, quadMainPaneIdsState, visibleNonDetachedIds, workspace.activePaneId, effectiveQuadMainColumns]);
+  ), [quad, quadMainPaneIdsState, visibleNonDetachedIds, workspace.activePaneId, previousActivePaneId, effectiveQuadMainColumns]);
   const quadMainPaneIdSet = useMemo(() => new Set(quadMainPaneIds), [quadMainPaneIds]);
   const handleSelectPreviewRailPane = (clickedPaneId: string) => {
     const selection = applyQuadRailSelection({
@@ -1135,7 +1141,8 @@ return {
                                 if (((quad && !onMainStage) || (event.target instanceof Element && event.target.closest('button')))) event.stopPropagation();
               }}
               onPointerDownCapture={(event) => {
-                                if ((!focused && (!quad || onMainStage) && !(event.target instanceof Element && event.target.closest('button')))) setActivePane(pane.id);
+                                if ((!focused && (!quad || onMainStage) && !(event.target instanceof Element && event.target.closest('button'))))
+                                  (quad ? handleSelectPreviewRailPane(pane.id) : setActivePane(pane.id));
               }}
             >
               {composition.error ? (
@@ -1146,7 +1153,7 @@ return {
                   className="workspace-preview"
                   data-single-window={single || undefined}
                   data-main-stage-secondary={onMainStage || undefined}
-                  onClick={() => (quad && !onMainStage ? handleSelectPreviewRailPane(pane.id) : setActivePane(pane.id))}
+                  onClick={() => (quad ? handleSelectPreviewRailPane(pane.id) : setActivePane(pane.id))}
                   aria-label={`切换到${stream.title || stream.targetRef}`}
                 >
                   {single ? (
@@ -1330,7 +1337,7 @@ return (!ctrl) ? ((!streamIsolation) ? (sharedRemoteWindowSlotProps.networkRoute
                     workspaceAtlasSelect: grouped
                       ? (id: string) => {
                           const member = group.members.find((item) => item.targetRef === id);
-                                                    if ((member)) setActivePane(member.paneId);
+                          if ((member)) (quad ? handleSelectPreviewRailPane(member.paneId) : setActivePane(member.paneId));
                         }
                       : undefined,
                     pendingStreamLaunchIntent: focused ? pendingStreamLaunchIntent : null,

@@ -3,6 +3,7 @@ import type { BridgeSettings } from '../lib/bridge-settings';
 import type { OpenTabRuntimeRefs } from './useOpenTabRuntime';
 import type { SessionRenderBufferStore } from '../lib/session-render-buffer-store';
 import type { TerminalViewportState, TerminalWidthMode } from '../lib/types';
+import { maybePostReinforceDiff } from '../lib/evo-reinforce-client';
 
 interface UseTerminalShellActionsOptions {
   sendInput: (sessionId: string, data: string) => void;
@@ -96,6 +97,7 @@ if ((!value)) return undefined;
 const normalized = value.replace(/\r?\n/g, '\r');
 const payload = /[\r\n]$/.test(normalized) ? normalized : `${normalized}\r`;
 if ((openTabStateRef.current.activeSessionId !== sessionId)) handleSwitchSession(sessionId);
+maybePostReinforceDiff(sessionId, value);
 handleTerminalInput(sessionId, payload);
 clearSessionDraft(sessionId);
 return undefined;

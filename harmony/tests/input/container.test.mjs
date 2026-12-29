@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
+import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import test from 'node:test';
 
@@ -8,9 +11,11 @@ const require = createRequire(import.meta.url);
 const ts = require('../../../android/node_modules/typescript');
 
 function transpileArkTs(code, options = {}) {
-  const withoutImports = code
-    .replace(/^import\s+[\s\S]*?\s+from\s+['"][^'"]+['"];?\s*$/gm, '')
-    .replace(/^import\s+.*$/gm, '');
+  const withoutImports = options.keepImports
+    ? code
+    : code
+      .replace(/^import\s+[\s\S]*?\s+from\s+['"][^'"]+['"];?\s*$/gm, '')
+      .replace(/^import\s+.*$/gm, '');
   const { outputText, diagnostics } = ts.transpileModule(withoutImports, {
     compilerOptions: {
       target: ts.ScriptTarget.ES2022,
@@ -25,16 +30,35 @@ function transpileArkTs(code, options = {}) {
   return outputText;
 }
 
+const etsCache = new Map();
+function loadPolicyModule(filePath) {
+  const absPath = resolve(filePath);
+  if (etsCache.has(absPath)) return etsCache.get(absPath).exports;
+  const sourceText = readFileSync(absPath, 'utf8');
+  const transpiled = transpileArkTs(sourceText, {
+    module: ts.ModuleKind.CommonJS,
+    keepImports: true,
+  });
+  const mod = { exports: {} };
+  etsCache.set(absPath, mod);
+  const localRequire = (spec) => {
+    if (spec.startsWith('.')) {
+      const base = resolve(dirname(absPath), spec);
+      const found = [base, base + '.ets', base + '.ts', base + '.js'].find((candidate) => existsSync(candidate));
+      if (found) return loadPolicyModule(found);
+    }
+    return require(spec);
+  };
+  new Function('exports', 'module', 'require', transpiled)(mod.exports, mod, localRequire);
+  return mod.exports;
+}
+
 const source = await readFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url), 'utf8');
 const ability = await readFile(new URL('../../entry/src/main/ets/entryability/EntryAbility.ets', import.meta.url), 'utf8');
 const coordinatorSource = await readFile(new URL('../../entry/src/main/ets/policy/BackgroundConnectionTaskCoordinator.ets', import.meta.url), 'utf8');
-const fileAndShellPolicySource = await readFile(new URL('../../entry/src/main/ets/policy/HarmonyFileAndShellPolicy.ets', import.meta.url), 'utf8');
-const fileAndShellPolicyMod = { exports: {} };
-new Function('exports', 'module', transpileArkTs(fileAndShellPolicySource, { module: ts.ModuleKind.CommonJS }))(
-  fileAndShellPolicyMod.exports,
-  fileAndShellPolicyMod,
+const fileAndShellPolicy = loadPolicyModule(
+  fileURLToPath(new URL('../../entry/src/main/ets/policy/HarmonyFileAndShellPolicy.ets', import.meta.url)),
 );
-const fileAndShellPolicy = fileAndShellPolicyMod.exports;
 
 // ArkUI rendering requires a device. Execute the actual Back handler separately
 // to verify forwarding and zero side effects before controller attachment.

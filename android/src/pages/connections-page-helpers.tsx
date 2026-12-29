@@ -486,7 +486,7 @@ export function HomeBadge({ children }: { children: string }) {
         backgroundColor: 'var(--zterm-settings-field)',
         color: mobileTheme.colors.lightMuted,
         fontSize: '11px',
-        fontWeight: 850,
+        fontWeight: 600,
         lineHeight: 1,
         whiteSpace: 'nowrap',
       }}
@@ -517,7 +517,7 @@ export function ServerGlyph({ label, active = false }: { label: string; active?:
         display: 'grid',
         placeItems: 'center',
         fontSize: active ? '17px' : '15px',
-        fontWeight: 950,
+        fontWeight: 600,
         flex: '0 0 auto',
       }}
     >

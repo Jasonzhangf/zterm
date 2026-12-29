@@ -440,6 +440,7 @@ if ((sig !== lastVisibleSignatureRef.current)) {
     onPreviewRailReorder,
     onQuadLayoutEdgeDrop,
     onActivatePane,
+    onSelectPreviewRailPane,
     panes,
   });
   latestCallbacksRef.current = {
@@ -448,6 +449,7 @@ if ((sig !== lastVisibleSignatureRef.current)) {
     onPreviewRailReorder,
     onQuadLayoutEdgeDrop,
     onActivatePane,
+    onSelectPreviewRailPane,
     panes,
   };
 
@@ -492,17 +494,22 @@ if ((sig !== lastVisibleSignatureRef.current)) {
       const stageEl = container.current;
       const { previewRail: railInfo, panes: currentPanes } = latestCallbacksRef.current;
       if (!stageEl || !railInfo) return false;
-      const mainRect = currentPanes.get(railInfo.activeSlot.slot.id);
-      if (!mainRect) return false;
       const rect = stageEl.getBoundingClientRect();
       const lx = clientX - rect.left;
       const ly = clientY - rect.top;
-      return (
-        lx >= mainRect.left
-        && lx <= mainRect.left + mainRect.width
-        && ly >= mainRect.top
-        && ly <= mainRect.top + mainRect.height
-      );
+      for (const mainId of railInfo.mainPaneIdSet) {
+        const mainRect = currentPanes.get(mainId);
+        if (
+          mainRect
+          && lx >= mainRect.left
+          && lx <= mainRect.left + mainRect.width
+          && ly >= mainRect.top
+          && ly <= mainRect.top + mainRect.height
+        ) {
+          return true;
+        }
+      }
+      return false;
     };
 
     const handleMove = (event: PointerEvent) => {
@@ -568,8 +575,8 @@ if ((!g || g.pointerId !== event.pointerId || !qMode || !railInfo)) return;
     : g.fromIndex;
   const inRailBand = isInsidePreviewRailBand(event.clientX, event.clientY);
   const dockEdge = (!inRailBand && edgeCb) ? resolveDockEdge(event.clientX, event.clientY) : null;
-  const dropMain = !inRailBand && !dockEdge && Boolean(activateCb)
-    && g.fromId !== railInfo.activeSlot.slot.id
+  const dropMain = !inRailBand && !dockEdge && Boolean(latestCallbacksRef.current.onSelectPreviewRailPane ?? activateCb)
+    && !railInfo.mainPaneIdSet.has(g.fromId)
     && isInsideMainPane(event.clientX, event.clientY);
   g.targetIndex = targetIndex;
   g.dockEdge = dockEdge;
@@ -598,14 +605,15 @@ if ((!g || g.pointerId !== event.pointerId)) return;
     onPreviewRailReorder: reorderCb,
     onQuadLayoutEdgeDrop: edgeCb,
     onActivatePane: activateCb,
+    onSelectPreviewRailPane: selectRailCb,
   } = latestCallbacksRef.current;
     if ((g.reordering)) {
   suppressClickUntilRef.current = Date.now() + 260;
     if (commit && railInfo) {
       if (g.dockEdge && edgeCb) {
         edgeCb(g.dockEdge);
-      } else if (g.dropMain && activateCb) {
-        activateCb(g.fromId);
+      } else if (g.dropMain && (selectRailCb || activateCb)) {
+        (selectRailCb ?? activateCb)!(g.fromId);
       } else if (g.targetIndex !== g.fromIndex) {
         const targetSlot = railInfo.railSlots[g.targetIndex];
         if (targetSlot) reorderCb?.(g.fromId, targetSlot.id);
@@ -801,14 +809,14 @@ if ((reorderState?.fromId === slotId)) {
   return {
     transform: `${translate} scale(1.04)`,
     zIndex: 30,
-    outline: '2px solid var(--zterm-settings-accent, var(--design-focus, #3b82f6))',
+    outline: '2px solid var(--design-focus, #7fa8cc)',
     opacity: 0.92,
     touchAction,
   };
 }
 if ((reorderState && previewRail && !reorderState.dropMain && !reorderState.dockEdge && reorderState.targetIndex !== reorderState.fromIndex
       && previewRail.railSlots[reorderState.targetIndex]?.id === slotId)) return ({
-        outline: '2px solid var(--zterm-settings-accent, var(--design-focus, #3b82f6))',
+        outline: '2px solid var(--design-focus, #7fa8cc)',
         opacity: 0.85,
         touchAction,
       });
@@ -1150,8 +1158,8 @@ if ((!inPreview)) return;
               width: panes.get(previewRail.activeSlot.slot.id)!.width,
               height: panes.get(previewRail.activeSlot.slot.id)!.height,
               borderRadius: profile.stage.paneRadius,
-              border: '2px dashed var(--zterm-settings-accent, #3b82f6)',
-              background: 'color-mix(in srgb, var(--zterm-settings-accent, #3b82f6) 14%, transparent)',
+              border: '2px dashed color-mix(in srgb, var(--design-text, #e2e8f0) 50%, transparent)',
+              background: 'color-mix(in srgb, var(--design-text, #e2e8f0) 10%, transparent)',
               pointerEvents: 'none',
               zIndex: 25,
               boxSizing: 'border-box',
@@ -1172,8 +1180,8 @@ if ((!inPreview)) return;
                     ? { left: 0, top: 0, bottom: 0, width: '18%' }
                     : { right: 0, top: 0, bottom: 0, width: '18%' }),
               borderRadius: profile.stage.paneRadius,
-              border: '2px solid var(--zterm-settings-accent, #3b82f6)',
-              background: 'color-mix(in srgb, var(--zterm-settings-accent, #3b82f6) 24%, transparent)',
+              border: '2px solid color-mix(in srgb, var(--design-text, #e2e8f0) 50%, transparent)',
+              background: 'color-mix(in srgb, var(--design-text, #e2e8f0) 14%, transparent)',
               pointerEvents: 'none',
               zIndex: 26,
               boxSizing: 'border-box',

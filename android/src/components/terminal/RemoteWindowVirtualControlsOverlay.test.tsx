@@ -5,14 +5,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   VIRTUAL_CONTROLS_STORAGE_KEY,
   VIRTUAL_MOUSE_IDLE_SHRINK_MS,
+  createDefaultVirtualControlsState,
   remoteVirtualControlsCommandChannel,
+  remoteVirtualControlsSignalChannel,
+  toggleVirtualControlCollapsed,
 } from '@zterm/shared';
 import {
   RemoteWindowVirtualControlsOverlay,
   RemoteWindowZoomResetPill,
   useVirtualControlsNeedsCursor,
 } from './RemoteWindowVirtualControlsOverlay';
-import { resolveVirtualMouseAbsoluteCoords } from './remote-window-virtual-mouse';
+import {
+  resolveVirtualCursorStageStyle,
+  resolveVirtualMouseAbsoluteCoords,
+} from './remote-window-virtual-mouse';
 import type { RemoteWindowTouchSurfaceGeometry } from '../../lib/remote-window-touch-action-runtime';
 
 beforeEach(() => {
@@ -795,5 +801,63 @@ describe('RemoteWindowVirtualControlsOverlay', () => {
     expect(pill.textContent).toBe('画面已上抬 · 复位');
     fireEvent.click(pill);
     expect(onReset).toHaveBeenCalledTimes(1);
+  });
+
+  it('aligns virtual cursor stage strictly to the objectFit:contain inner video rect', () => {
+    // Letterboxed landscape 16:9 virtual display inside square 1000x1000 container: height is 562.5 (56.25%), top offset 21.875%.
+    const letterboxed = resolveVirtualCursorStageStyle(
+      { width: 1000, height: 1000 },
+      { width: 1600, height: 900 },
+    );
+    expect(letterboxed.left).toBe('0%');
+    expect(letterboxed.width).toBe('100%');
+    expect(letterboxed.top).toBe('21.875%');
+    expect(letterboxed.height).toBe('56.25%');
+
+    // Pillarboxed portrait 3:4 virtual display inside wide 1000x800 container: width is 600 (60%), left offset 20%.
+    const pillarboxed = resolveVirtualCursorStageStyle(
+      { width: 1000, height: 800 },
+      { width: 600, height: 800 },
+    );
+    expect(pillarboxed.top).toBe('0%');
+    expect(pillarboxed.height).toBe('100%');
+    expect(pillarboxed.left).toBe('20%');
+    expect(pillarboxed.width).toBe('60%');
+
+    // Missing dimensions fall back to full inset.
+    expect(resolveVirtualCursorStageStyle(null, { width: 600, height: 800 })).toMatchObject({ inset: 0 });
+  });
+
+  it('isolates overlay state from global channel and reports cursor needs locally when isolated=true', () => {
+    const onCursorNeededChange = vi.fn();
+    render(
+      <RemoteWindowVirtualControlsOverlay
+        isolated
+        onCursorNeededChange={onCursorNeededChange}
+        virtualMousePosRef={{ current: { normX: 0.5, normY: 0.5 } }}
+        setVirtualMousePos={vi.fn()}
+        resolveSurfaceInputGeometry={() => GEOMETRY}
+        emitRemoteWindowActionInput={vi.fn()}
+        publishRemoteWindowInputContext={vi.fn()}
+        portalContainer={null}
+      />,
+    );
+
+    expect(screen.getByTestId('virtual-mouse-collapsed-ball')).toBeTruthy();
+    expect(onCursorNeededChange).toHaveBeenLastCalledWith(false);
+
+    // Expanding global virtual mouse must NOT expand the isolated overlay.
+    const expandedGlobal = toggleVirtualControlCollapsed(createDefaultVirtualControlsState(), 'virtual-mouse');
+    act(() => {
+      remoteVirtualControlsSignalChannel.publish(expandedGlobal);
+    });
+    expect(screen.queryByTestId('virtual-mouse-expanded')).toBeNull();
+    expect(onCursorNeededChange).toHaveBeenLastCalledWith(false);
+
+    // Expanding the isolated overlay itself activates its local cursor callback.
+    fireEvent.pointerDown(screen.getByTestId('virtual-mouse-collapsed-ball'), { pointerId: 91, clientX: 50, clientY: 50 });
+    fireEvent.pointerUp(screen.getByTestId('virtual-mouse-collapsed-ball'), { pointerId: 91, clientX: 50, clientY: 50 });
+    expect(screen.getByTestId('virtual-mouse-expanded')).toBeTruthy();
+    expect(onCursorNeededChange).toHaveBeenLastCalledWith(true);
   });
 });

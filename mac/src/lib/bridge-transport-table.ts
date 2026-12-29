@@ -1,6 +1,7 @@
 import { MAC_BRIDGE_SERVER_MESSAGE_PROTOCOL_SPEC } from './bridge-transport-table.tables.generated';
 // @policy-table
 import { isBridgeAuthFailure, type BridgeServerMessage, type SessionScheduleState } from '@zterm/shared';
+import { handleFileDownloadChunk, handleFileDownloadComplete, handleFileDownloadError, handleRemoteScreenshotStatus } from './mac-bridge-screenshot-dispatch';
 
 export interface PendingRemoteScreenshotRecord {
   fileName: string;
@@ -137,80 +138,10 @@ export const MAC_BRIDGE_SERVER_MESSAGE_DISPATCH_TABLE: {
       lastEvent: message.payload,
     }));
   },
-  'remote-screenshot-status': (message, ctx) => {
-    const payload = message.payload;
-    const pending = ctx.pendingRemoteScreenshots.get(payload.requestId);
-    const apply = (entry: NonNullable<typeof pending>) => {
-      entry.phase = payload.phase;
-      entry.fileName = payload.fileName || entry.fileName;
-      entry.totalBytes = Math.max(0, Math.floor(payload.totalBytes || entry.totalBytes || 0));
-      ctx.armRemoteScreenshotTimeout(payload.requestId);
-      entry.onStatus({
-        phase: payload.phase,
-        fileName: payload.fileName || entry.fileName || undefined,
-        totalBytes: entry.totalBytes,
-        errorMessage: payload.errorMessage,
-      });
-      const failIfNeeded = payload.phase === 'failed'
-        ? () => {
-            ctx.pendingRemoteScreenshots.delete(payload.requestId);
-            ctx.clearRemoteScreenshotTimeout(entry);
-            entry.onError(new Error(payload.errorMessage || 'Remote screenshot failed'));
-          }
-        : () => undefined;
-      failIfNeeded();
-    };
-    const step = pending ? () => apply(pending) : () => undefined;
-    step();
-  },
-  'file-download-chunk': (message, ctx) => {
-    const payload = message.payload;
-    const pending = ctx.pendingRemoteScreenshots.get(payload.requestId);
-    const apply = (entry: NonNullable<typeof pending>) => {
-      entry.phase = 'transferring';
-      entry.fileName = payload.fileName || entry.fileName;
-      entry.chunks.set(payload.chunkIndex, payload.dataBase64);
-      ctx.armRemoteScreenshotTimeout(payload.requestId);
-      entry.onChunk({
-        requestId: payload.requestId,
-        fileName: payload.fileName || entry.fileName || undefined,
-        chunkIndex: payload.chunkIndex,
-        dataBase64: payload.dataBase64,
-        totalChunks: payload.totalChunks,
-      });
-    };
-    const step = pending ? () => apply(pending) : () => undefined;
-    step();
-  },
-  'file-download-complete': (message, ctx) => {
-    const payload = message.payload;
-    const pending = ctx.pendingRemoteScreenshots.get(payload.requestId);
-    const apply = (entry: NonNullable<typeof pending>) => {
-      ctx.pendingRemoteScreenshots.delete(payload.requestId);
-      ctx.clearRemoteScreenshotTimeout(entry);
-      const ordered = Array.from({ length: entry.chunks.size }, (_, index) => entry.chunks.get(index))
-        .filter((chunk): chunk is string => Boolean(chunk));
-      entry.onComplete({
-        requestId: payload.requestId,
-        fileName: payload.fileName || entry.fileName || 'remote-screenshot-' + String(Date.now()) + '.png',
-        totalBytes: Math.max(0, Math.floor(payload.totalBytes || entry.totalBytes || 0)),
-        dataBase64Parts: ordered,
-      });
-    };
-    const step = pending ? () => apply(pending) : () => undefined;
-    step();
-  },
-  'file-download-error': (message, ctx) => {
-    const payload = message.payload;
-    const pending = ctx.pendingRemoteScreenshots.get(payload.requestId);
-    const apply = (entry: NonNullable<typeof pending>) => {
-      ctx.pendingRemoteScreenshots.delete(payload.requestId);
-      ctx.clearRemoteScreenshotTimeout(entry);
-      entry.onError(new Error(payload.error || 'File download failed'));
-    };
-    const step = pending ? () => apply(pending) : () => undefined;
-    step();
-  },
+  'remote-screenshot-status': handleRemoteScreenshotStatus,
+  'file-download-chunk': handleFileDownloadChunk,
+  'file-download-complete': handleFileDownloadComplete,
+  'file-download-error': handleFileDownloadError,
 });
 
 export function dispatchMacBridgeServerMessage(

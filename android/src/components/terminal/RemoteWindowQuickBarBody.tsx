@@ -2,6 +2,8 @@ import {
   REMOTE_WINDOW_SHORTCUT_KEY_REPEAT_MS,
   REMOTE_WINDOW_SHORTCUT_LONG_PRESS_MS,
   REMOTE_WINDOW_SHORTCUT_TEXT_REPEAT_MS,
+  groupShortcutsByCategory,
+  isShortcutInQuickPanel,
 } from '@zterm/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AmbientButton, AmbientInput, MinimalIcon as RemoteWindowIcon, type MinimalIconName as RemoteWindowIconName } from '../ambient';
@@ -102,18 +104,6 @@ const MAC_CATEGORY_LABEL_STYLE = {
   letterSpacing: '0.03em',
 } as const;
 
-const MAC_NAV_KEY_ORDER = new Map<string, number>([
-  ['rw-preset-esc', 0],
-  ['rw-preset-tab', 1],
-  ['rw-preset-enter', 2],
-  ['rw-preset-space', 3],
-  ['rw-preset-arrow-up', 4],
-  ['rw-preset-arrow-down', 5],
-  ['rw-preset-arrow-left', 6],
-  ['rw-preset-arrow-right', 7],
-  ['rw-preset-bksp', 8],
-]);
-
 const REMOTE_WINDOW_BUTTON_STYLE = {
   minWidth: 'var(--rw-key-min, 44px)',
   height: 'var(--rw-key-height, 44px)',
@@ -183,8 +173,12 @@ const isComboShortcut = useCallback((action: RemoteWindowShortcutAction) => (
     Boolean(action.keyInput && (action.keyInput.metaKey || action.keyInput.ctrlKey || action.keyInput.altKey || action.keyInput.shiftKey))
     || /⌘|Ctrl|Alt|Shift|\+/i.test(action.label)
   ), []);
-const singleShortcutItems = useMemo(() => shortcutItems.filter((a) => !isComboShortcut(a)), [isComboShortcut, shortcutItems]);
-const comboShortcutItems = useMemo(() => shortcutItems.filter((a) => isComboShortcut(a)), [isComboShortcut, shortcutItems]);
+const visiblePanelShortcutItems = useMemo(
+    () => shortcutItems.filter((action) => isShortcutInQuickPanel(action)),
+    [shortcutItems],
+  );
+const singleShortcutItems = useMemo(() => visiblePanelShortcutItems.filter((a) => !isComboShortcut(a)), [isComboShortcut, visiblePanelShortcutItems]);
+const comboShortcutItems = useMemo(() => visiblePanelShortcutItems.filter((a) => isComboShortcut(a)), [isComboShortcut, visiblePanelShortcutItems]);
 const streamSixKeys = useMemo(() => {
     const map = new Map<string, RemoteWindowShortcutAction>();
     for (const action of singleShortcutItems) if ((SIX_KEY_CLUSTER_IDS.has(action.id))) map.set(action.id, action);
@@ -195,24 +189,12 @@ const nonClusterSingleShortcutItems = useMemo(
     [singleShortcutItems],
   );
 const hasSixKeyCluster = Array.from(ARROW_KEY_IDS).some((id) => streamSixKeys.has(id));
-const navTileShortcutItems = useMemo(() => (
-    singleShortcutItems
-      .filter((a) => Boolean(a.keyInput))
-      .slice()
-      .sort((a, b) => (MAC_NAV_KEY_ORDER.get(a.id) ?? 100) - (MAC_NAV_KEY_ORDER.get(b.id) ?? 100))
-  ), [singleShortcutItems]);
-const customPhraseShortcutItems = useMemo(
-    () => shortcutItems.filter((a) => !a.builtIn && Boolean(a.sequence)),
+const mobileCategoryGroups = useMemo(
+    () => groupShortcutsByCategory(shortcutItems, 'mobile', { onlyInQuickPanel: true, includeEmptyBuiltIns: shortcutItems.length === 0 }),
     [shortcutItems],
   );
-const streamTopComboItems = useMemo(() => {
-const sidebarIdx = comboShortcutItems.findIndex((a) => a.id === 'rw-preset-sidebar-toggle' || a.label.includes('边栏'));
-if ((sidebarIdx <= 0)) return comboShortcutItems;
-const next = comboShortcutItems.slice();
-const [sidebar] = next.splice(sidebarIdx, 1);
-next.unshift(sidebar);
-return next;
-}, [comboShortcutItems]);
+const navCategoryGroup = mobileCategoryGroups.find((g) => g.id === 'nav');
+const extraCategoryGroups = mobileCategoryGroups.filter((g) => g.id !== 'nav');
 const [repeatingId, setRepeatingId] = useState<string | null>(null);
 const longPressTimerRef = useRef<number | null>(null);
 const repeatIntervalRef = useRef<number | null>(null);
@@ -603,46 +585,39 @@ return (collapsed) ? ((
                 + 快捷键
               </AmbientButton>
             </div>
-            <section
-              data-testid="remote-window-quickbar-category-nav"
-              aria-label="导航与控制"
-              style={{ display: 'flex', flexDirection: 'column', gap: 5 }}
-            >
-              <div style={MAC_CATEGORY_LABEL_STYLE}>导航与控制</div>
-              <div
-                data-testid="remote-window-quickbar-scroll-row-1"
-                style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, width: '100%', minWidth: 0 }}
-              >
-                {navTileShortcutItems.map((action) => renderShortcutBtn(action, MAC_TILE_BTN_STYLE, true))}
-              </div>
-            </section>
-          </div>
-          <div data-testid="remote-window-quickbar-row-2" style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0, width: '100%' }}>
-            <section
-              data-testid="remote-window-quickbar-category-combo"
-              aria-label="组合键与系统"
-              style={{ display: 'flex', flexDirection: 'column', gap: 5 }}
-            >
-              <div style={MAC_CATEGORY_LABEL_STYLE}>组合键与系统</div>
-              <div
-                data-testid="remote-window-quickbar-scroll-row-2"
-                style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, width: '100%', minWidth: 0 }}
-              >
-                {streamTopComboItems.map((action) => renderShortcutBtn(action, MAC_TILE_BTN_STYLE, true))}
-              </div>
-            </section>
-            {customPhraseShortcutItems.length > 0 ? (
+            {navCategoryGroup ? (
               <section
-                data-testid="remote-window-quickbar-category-custom"
-                aria-label="短语与自定义"
+                data-testid="remote-window-quickbar-category-nav"
+                aria-label={navCategoryGroup.label}
                 style={{ display: 'flex', flexDirection: 'column', gap: 5 }}
               >
-                <div style={MAC_CATEGORY_LABEL_STYLE}>短语与自定义</div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, width: '100%', minWidth: 0 }}>
-                  {customPhraseShortcutItems.map((action) => renderShortcutBtn(action, MAC_TILE_BTN_STYLE, true))}
+                <div style={MAC_CATEGORY_LABEL_STYLE}>{navCategoryGroup.label}</div>
+                <div
+                  data-testid="remote-window-quickbar-scroll-row-1"
+                  style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, width: '100%', minWidth: 0 }}
+                >
+                  {navCategoryGroup.items.map((action) => renderShortcutBtn(action, MAC_TILE_BTN_STYLE, true))}
                 </div>
               </section>
             ) : null}
+          </div>
+          <div data-testid="remote-window-quickbar-row-2" style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0, width: '100%' }}>
+            {extraCategoryGroups.map((category) => (
+              <section
+                key={category.id}
+                data-testid={`remote-window-quickbar-category-${category.id}`}
+                aria-label={category.label}
+                style={{ display: 'flex', flexDirection: 'column', gap: 5 }}
+              >
+                <div style={MAC_CATEGORY_LABEL_STYLE}>{category.label}</div>
+                <div
+                  data-testid={category.id === 'combo' ? 'remote-window-quickbar-scroll-row-2' : undefined}
+                  style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, width: '100%', minWidth: 0 }}
+                >
+                  {category.items.map((action) => renderShortcutBtn(action, MAC_TILE_BTN_STYLE, true))}
+                </div>
+              </section>
+            ))}
           </div>
         </>
       ) : !inputFocused ? (

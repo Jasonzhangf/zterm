@@ -23,10 +23,16 @@ it('keeps the window chooser and pane actions reachable from the real shell', as
   // Single app-tab hides redundant top-right mac-window-chooser
   expect(header.queryByRole('combobox', { name: '切换窗口' })).toBeNull();
   const initialTabButton = header.getAllByTestId(/^mac-app-tab-/)
-    .find((el) => !el.dataset.testid?.includes('bar') && !el.dataset.testid?.includes('add'));
+    .find((el) => el.dataset.testid !== 'mac-app-tab-bar' && el.dataset.testid !== 'mac-app-tab-add');
   const first = initialTabButton!.dataset.testid!.replace('mac-app-tab-', '');
   fireEvent.click(header.getByRole('button', { name: '布局与设置' }));
-  const settings = within(view.getByTestId('mac-settings-menu'));
+  const settingsEl = view.getByTestId('mac-settings-menu');
+  expect(settingsEl.style.width).toBe('460px');
+  expect(settingsEl.style.maxWidth).toBe('calc(100vw - 16px)');
+  expect(settingsEl.getAttribute('style')).toContain('1px solid');
+  const settings = within(settingsEl);
+  expect(settings.getByTestId('mac-settings-pinned-update-bar')).toBeVisible();
+  expect(settings.getByTestId('mac-check-update-button')).toBeVisible();
   expect(settings.getByTestId('mac-settings-relay-account-btn')).toBeVisible();
   fireEvent.click(settings.getByTestId('mac-settings-tab-about'));
   expect(settings.getByTestId('mac-save-layout-button')).toBeVisible();

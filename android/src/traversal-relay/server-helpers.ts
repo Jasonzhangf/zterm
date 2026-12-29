@@ -25,7 +25,7 @@ interface RelayHostEnvelope {
 }
 
 interface DevicePresenceOutputEnvelope {
-  type: 'devices-snapshot' | 'device-updated' | 'directory-snapshot' | 'control-pong' | 'relay-error' | 'client-debug-request' | 'global-network-policy-update';
+  type: 'devices-snapshot' | 'device-updated' | 'directory-snapshot' | 'control-pong' | 'relay-error' | 'client-debug-request' | 'global-network-policy-update' | 'app-topic-push';
   payload?: Record<string, unknown>;
   reason?: string;
 }

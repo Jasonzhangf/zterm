@@ -127,6 +127,15 @@ describe('Mac layout sync & presentation operators', () => {
         },
       },
     };
+    const windowed = { ...cloudGroup, windows: [{ id: 'dock', itemIds: items.map(item => item.id), desktopSplitTree: cloudWithTree.desktopSplitTree }] };
+    const imported = syncedGroupToMacLayoutProfile(windowed, [STUDIO_HOST]);
+    const base = createInitialWorkbenchState();
+    const floatingOnly = { ...imported, appTabs: imported.appTabs.map(tab => ({ ...tab, floating: true })) };
+    expect(applyMacLayoutProfileToWorkbench(base, floatingOnly)).toBe(base);
+    expect(applyMacLayoutProfileToWorkbench(base, imported).paneTreeRoot).toMatchObject({ direction: 'row', ratio: 0.35 });
+    const roundTrip = macLayoutProfileToSyncedDraft(imported, [STUDIO_HOST]);
+    expect(roundTrip.windows?.[0]?.desktopSplitTree).toMatchObject({ direction: 'row', ratio: 0.35, second: { ratio: 0.4 } });
+    expect(computeSyncedLayoutContentHash(windowed)).not.toBe(computeSyncedLayoutContentHash({ ...windowed, windows: [{ id: 'dock', itemIds: windowed.windows[0]!.itemIds }] }));
     const profileWithTree = syncedGroupToMacLayoutProfile(cloudWithTree, [STUDIO_HOST]);
     expect(profileWithTree.appTabs[0]!.paneTreeRoot?.type).toBe('split');
     if (profileWithTree.appTabs[0]!.paneTreeRoot?.type === 'split') {

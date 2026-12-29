@@ -1,7 +1,8 @@
 import { remoteWindowDirectImeSignalChannel, remoteWindowInputAckSignalChannel } from '@zterm/shared';
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { createRef } from 'react';
+import { createRef, useState } from 'react';
+import type { RemoteWindowCorner } from './remote-window-overlay-constants';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Capacitor } from '@capacitor/core';
 import { Keyboard } from '@capacitor/keyboard';
@@ -1811,6 +1812,58 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     );
     const panel = screen.getByTestId('remote-window-corner-panel-tools');
     expect(within(panel).queryByTestId('remote-window-quickbar-window-strip')).toBeNull();
+  });
+
+  it('pins system shortcuts from PC keyboard tab, dispatches custom shortcuts, and opens manager in list mode', () => {
+    const sendInput = vi.fn();
+    const defaults = createDefaultRemoteWindowShortcutActions();
+    act(() => {
+      writeStoredRemoteWindowShortcutActions([
+        ...defaults,
+        { id: 'custom-pc-1', label: '构建测试', sequence: 'pnpm test\r', order: defaults.length, builtIn: false, category: 'custom', inQuickPanel: true, pinnedToStrip: true },
+      ]);
+    });
+    function PcShortcutHarness() {
+      const [openCorner, setOpenCorner] = useState<RemoteWindowCorner | null>('input');
+      return (
+        <RemoteWindowBottomDocks
+          {...createProps({
+            sendInput,
+            openCorner,
+            onToggleCorner: (corner) => setOpenCorner((cur) => (cur === corner ? null : corner)),
+            onInputExpandedChange: (open) => setOpenCorner(open ? 'input' : null),
+          })}
+        />
+      );
+    }
+    render(<PcShortcutHarness />);
+    fireEvent.click(screen.getByTestId('remote-window-pc-keyboard-pill'));
+    fireEvent.click(within(screen.getByTestId('remote-window-pc-keyboard-panel')).getByRole('button', { name: '快捷键' }));
+    const shortcutsTab = screen.getByTestId('remote-window-pc-keyboard-shortcuts');
+
+    // Pin a system shortcut (保存) to the active quick panel.
+    const pinSaveBtn = within(shortcutsTab).getByLabelText('加入快捷面板 保存');
+    fireEvent.click(pinSaveBtn);
+    expect(pinSaveBtn.getAttribute('aria-pressed')).toBe('true');
+
+    // Custom shortcut appears under PC keyboard shortcuts tab and dispatches on click.
+    const customBtn = within(shortcutsTab).getByTestId('remote-window-pc-keyboard-custom-custom-pc-1');
+    sendInput.mockClear();
+    fireEvent.click(customBtn);
+    expect(sendInput).toHaveBeenCalled();
+
+    // Manage button opens RemoteWindowShortcutEditorOverlay in list mode with category/order/edit controls.
+    fireEvent.click(screen.getByTestId('remote-window-pc-keyboard-manage-shortcuts'));
+    const editor = screen.getByTestId('remote-window-shortcut-editor-overlay');
+    expect(within(editor).getByTestId('remote-window-shortcut-editor-list')).toBeTruthy();
+    expect(within(editor).getByLabelText('归类 构建测试')).toBeTruthy();
+    expect(within(editor).getByLabelText('编辑 构建测试')).toBeTruthy();
+    expect(within(editor).getByLabelText('上移 构建测试')).toBeTruthy();
+    expect(within(editor).getByLabelText('下移 构建测试')).toBeTruthy();
+
+    act(() => {
+      writeStoredRemoteWindowShortcutActions(defaults);
+    });
   });
 
   it('requests Android ImeAnchor.setEditorActive with showKeyboard=true on remote-triggered composer open', () => {

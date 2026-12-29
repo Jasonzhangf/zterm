@@ -4,6 +4,8 @@ import { createStorageSchemaTable, resolveUiSurfaceLayout } from '@zterm/shared'
 import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import ztermAppLogoUrl from '../../../assets/logo.png';
+import type { RemoteWindowResolutionScale } from '../lib/remote-window-video-quality';
+import { WorkspaceFloatingHeaderControls } from './WorkspaceFloatingHeaderControls';
 
 export type BusinessFloatingMode = 'closed' | 'window' | 'expanded' | 'orb';
 export type BusinessFloatingOpenMode = 'window' | 'expanded';
@@ -147,22 +149,53 @@ export function writePersistedBusinessFloatingGeometry(geometry: PersistedBusine
 export interface FloatingCandidateMatchLike {
   readonly key: string;
   readonly title: string;
+  readonly hostId?: string;
   readonly content?: {
     readonly kind?: string;
     readonly hostId?: string;
     readonly targetId?: string;
+    readonly connectionRef?: string;
+    readonly targetRef?: string;
     readonly ownerName?: string;
     readonly title?: string;
+    readonly sessionId?: string;
   } | null;
   readonly session?: {
+    readonly hostId?: string;
+    readonly daemonHostId?: string;
+    readonly bridgeHost?: string;
+    readonly bridgePort?: number;
     readonly sessionName?: string;
+    readonly expectedSessionIdentity?: string;
   } | null;
 }
 
+function resolveCandidateHostId(candidate: FloatingCandidateMatchLike): string | undefined {
+  const daemonHostId = normalizeOptionalString(candidate.session?.daemonHostId);
+  const bridgeHost = normalizeOptionalString(candidate.session?.bridgeHost);
+  const bridgePort = candidate.session?.bridgePort;
+  const endpoint = bridgeHost && bridgePort ? `endpoint:${bridgeHost}:${bridgePort}` : undefined;
+  return normalizeOptionalString(candidate.hostId)
+    ?? normalizeOptionalString(candidate.content?.hostId)
+    ?? (daemonHostId ? `daemon:${daemonHostId}` : undefined)
+    ?? normalizeOptionalString(candidate.content?.connectionRef)
+    ?? normalizeOptionalString(candidate.session?.hostId)
+    ?? endpoint;
+}
+
+function resolveCandidateKind(candidate: FloatingCandidateMatchLike): string | undefined {
+  return normalizeOptionalString(candidate.content?.kind) ?? (candidate.session ? 'tui' : undefined);
+}
+
+function resolveCandidateTargetId(candidate: FloatingCandidateMatchLike): string | undefined {
+  return normalizeOptionalString(candidate.content?.targetId)
+    ?? normalizeOptionalString(candidate.content?.targetRef);
+}
+
 export function extractFloatingTargetIdentity(candidate: FloatingCandidateMatchLike): PersistedFloatingTargetIdentity {
-  const kind = normalizeOptionalString(candidate.content?.kind) ?? (candidate.session ? 'tui' : undefined);
-  const hostId = normalizeOptionalString(candidate.content?.hostId);
-  const targetId = normalizeOptionalString(candidate.content?.targetId);
+  const kind = resolveCandidateKind(candidate);
+  const hostId = resolveCandidateHostId(candidate);
+  const targetId = resolveCandidateTargetId(candidate);
   const ownerName = normalizeOptionalString(candidate.content?.ownerName);
   const title = normalizeOptionalString(candidate.title) ?? normalizeOptionalString(candidate.content?.title);
   const sessionName = normalizeOptionalString(candidate.session?.sessionName);
@@ -176,33 +209,99 @@ export function extractFloatingTargetIdentity(candidate: FloatingCandidateMatchL
   };
 }
 
+type FloatingMatchStatus = 'none' | 'unique' | 'ambiguous';
+type FloatingMatchTier = 'byKey' | 'byHostTarget' | 'byHostOwner' | 'byHostSession' | 'byHostTitle' | 'none';
+
+interface FloatingMatchRuleRow {
+  readonly keyStatus: FloatingMatchStatus | null;
+  readonly hostTargetStatus: FloatingMatchStatus | null;
+  readonly hostOwnerStatus: FloatingMatchStatus | null;
+  readonly hostSessionStatus: FloatingMatchStatus | null;
+  readonly hostTitleStatus: FloatingMatchStatus | null;
+  readonly tier: FloatingMatchTier;
+}
+
+const FLOATING_CANDIDATE_MATCH_TABLE: readonly FloatingMatchRuleRow[] = Object.freeze([
+  { keyStatus: 'unique', hostTargetStatus: null, hostOwnerStatus: null, hostSessionStatus: null, hostTitleStatus: null, tier: 'byKey' },
+  { keyStatus: 'ambiguous', hostTargetStatus: null, hostOwnerStatus: null, hostSessionStatus: null, hostTitleStatus: null, tier: 'none' },
+  { keyStatus: null, hostTargetStatus: 'unique', hostOwnerStatus: null, hostSessionStatus: null, hostTitleStatus: null, tier: 'byHostTarget' },
+  { keyStatus: null, hostTargetStatus: 'ambiguous', hostOwnerStatus: null, hostSessionStatus: null, hostTitleStatus: null, tier: 'none' },
+  { keyStatus: null, hostTargetStatus: null, hostOwnerStatus: 'unique', hostSessionStatus: null, hostTitleStatus: null, tier: 'byHostOwner' },
+  { keyStatus: null, hostTargetStatus: null, hostOwnerStatus: 'ambiguous', hostSessionStatus: null, hostTitleStatus: null, tier: 'none' },
+  { keyStatus: null, hostTargetStatus: null, hostOwnerStatus: null, hostSessionStatus: 'unique', hostTitleStatus: null, tier: 'byHostSession' },
+  { keyStatus: null, hostTargetStatus: null, hostOwnerStatus: null, hostSessionStatus: 'ambiguous', hostTitleStatus: null, tier: 'none' },
+  { keyStatus: null, hostTargetStatus: null, hostOwnerStatus: null, hostSessionStatus: null, hostTitleStatus: 'unique', tier: 'byHostTitle' },
+  { keyStatus: null, hostTargetStatus: null, hostOwnerStatus: null, hostSessionStatus: null, hostTitleStatus: 'ambiguous', tier: 'none' },
+  { keyStatus: null, hostTargetStatus: null, hostOwnerStatus: null, hostSessionStatus: null, hostTitleStatus: null, tier: 'none' },
+]);
+
+function bucketMatches<T>(enabled: boolean, candidates: readonly T[], predicate: (item: T) => boolean): readonly T[] {
+  return enabled ? candidates.filter(predicate) : [];
+}
+
+function matchStatusOf<T>(matches: readonly T[]): FloatingMatchStatus {
+  return matches.length === 1 ? 'unique' : matches.length > 1 ? 'ambiguous' : 'none';
+}
+
 export function matchFloatingCandidate<T extends FloatingCandidateMatchLike>(
   candidates: readonly T[],
   targetKey: string | null,
   targetIdentity: PersistedFloatingTargetIdentity | null,
 ): T | null {
-  const byKey = targetKey ? candidates.find((item) => item.key === targetKey) ?? null : null;
-  const byHostTarget = (!byKey && targetIdentity?.hostId && targetIdentity?.targetId)
-    ? candidates.find(
-        (item) =>
-          item.content?.hostId === targetIdentity.hostId
-          && item.content?.targetId === targetIdentity.targetId,
-      ) ?? null
-    : null;
-  const byHostOwner = (!byKey && !byHostTarget && targetIdentity?.hostId && targetIdentity?.ownerName)
-    ? candidates.find(
-        (item) =>
-          item.content?.hostId === targetIdentity.hostId
-          && item.content?.ownerName === targetIdentity.ownerName,
-      ) ?? null
-    : null;
-  const bySession = (!byKey && !byHostTarget && !byHostOwner && targetIdentity?.sessionName)
-    ? candidates.find((item) => item.session?.sessionName === targetIdentity.sessionName) ?? null
-    : null;
-  const byTitle = (!byKey && !byHostTarget && !byHostOwner && !bySession && targetIdentity?.title)
-    ? candidates.find((item) => item.title === targetIdentity.title) ?? null
-    : null;
-  return byKey ?? byHostTarget ?? byHostOwner ?? bySession ?? byTitle ?? null;
+  const sameHostAndKind = (item: T): boolean => {
+    const itemHostId = resolveCandidateHostId(item);
+    const itemKind = resolveCandidateKind(item);
+    const hostOk = !targetIdentity?.hostId || itemHostId === targetIdentity.hostId;
+    const kindOk = !targetIdentity?.kind || !itemKind || itemKind === targetIdentity.kind;
+    return hostOk && kindOk;
+  };
+  const requireHostAndKind = (item: T): boolean => {
+    const itemHostId = resolveCandidateHostId(item);
+    const itemKind = resolveCandidateKind(item);
+    const hostOk = Boolean(targetIdentity?.hostId && itemHostId === targetIdentity.hostId);
+    const kindOk = !targetIdentity?.kind || !itemKind || itemKind === targetIdentity.kind;
+    return hostOk && kindOk;
+  };
+
+  const byKey = bucketMatches(Boolean(targetKey), candidates, (item) => item.key === targetKey && sameHostAndKind(item));
+  const byHostTarget = bucketMatches(
+    Boolean(targetIdentity?.hostId && targetIdentity?.targetId),
+    candidates,
+    (item) => requireHostAndKind(item) && resolveCandidateTargetId(item) === targetIdentity!.targetId,
+  );
+  const byHostOwner = bucketMatches(
+    Boolean(targetIdentity?.hostId && targetIdentity?.ownerName),
+    candidates,
+    (item) => requireHostAndKind(item) && normalizeOptionalString(item.content?.ownerName) === targetIdentity!.ownerName,
+  );
+  const byHostSession = bucketMatches(
+    Boolean(targetIdentity?.hostId && targetIdentity?.sessionName),
+    candidates,
+    (item) => requireHostAndKind(item) && normalizeOptionalString(item.session?.sessionName) === targetIdentity!.sessionName,
+  );
+  const byHostTitle = bucketMatches(
+    Boolean(targetIdentity?.hostId && targetIdentity?.title),
+    candidates,
+    (item) => requireHostAndKind(item) && normalizeOptionalString(item.title) === targetIdentity!.title,
+  );
+
+  const decision = decideWorkspaceOrdered(FLOATING_CANDIDATE_MATCH_TABLE, {
+    keyStatus: matchStatusOf(byKey),
+    hostTargetStatus: matchStatusOf(byHostTarget),
+    hostOwnerStatus: matchStatusOf(byHostOwner),
+    hostSessionStatus: matchStatusOf(byHostSession),
+    hostTitleStatus: matchStatusOf(byHostTitle),
+  });
+
+  const resolved: Record<FloatingMatchTier, T | null> = {
+    byKey: byKey[0] ?? null,
+    byHostTarget: byHostTarget[0] ?? null,
+    byHostOwner: byHostOwner[0] ?? null,
+    byHostSession: byHostSession[0] ?? null,
+    byHostTitle: byHostTitle[0] ?? null,
+    none: null,
+  };
+  return resolved[decision.tier];
 }
 export type BusinessFloatingEvent =
   | 'detach'
@@ -269,6 +368,16 @@ export interface WorkspaceFloatingWindowOverlayProps {
   readonly keyboardInsetPx?: number;
   readonly measuredAspect?: number | null;
   readonly onSelectSource: (key: string) => void;
+  readonly onOpenTargetPicker?: () => void;
+  readonly resolutionScale?: RemoteWindowResolutionScale;
+  readonly onSelectResolutionScale?: (scale: RemoteWindowResolutionScale) => void;
+  readonly activeVirtualDisplayDims?: { readonly width: number; readonly height: number } | null;
+  readonly onApplyVirtualDisplayResolution?: (width: number, height: number) => void;
+  readonly onScreenshotFloating?: () => void;
+  readonly screenshotBusy?: boolean;
+  readonly floatingToast?: { readonly tone: 'success' | 'error'; readonly message: string } | null;
+  readonly onDismissFloatingToast?: () => void;
+  readonly onRefreshFloating?: () => void;
   readonly onDispatchEvent: (event: Exclude<BusinessFloatingEvent, 'detach' | 'detach-orb' | 'switch-source'>) => void;
   readonly streamContent?: ReactNode;
 }
@@ -341,6 +450,16 @@ export function WorkspaceFloatingWindowOverlay({
   keyboardInsetPx = 0,
   measuredAspect,
   onSelectSource,
+  onOpenTargetPicker,
+  resolutionScale,
+  onSelectResolutionScale,
+  activeVirtualDisplayDims,
+  onApplyVirtualDisplayResolution,
+  onScreenshotFloating,
+  screenshotBusy,
+  floatingToast,
+  onDismissFloatingToast,
+  onRefreshFloating,
   onDispatchEvent,
   streamContent,
 }: WorkspaceFloatingWindowOverlayProps) {
@@ -387,10 +506,9 @@ export function WorkspaceFloatingWindowOverlay({
   const clampedWidth = boxMetrics.width;
   const totalHeight = boxMetrics.totalHeight;
   const clampedBoxPos = clampRectIntoViewport(boxPos.x, boxPos.y, clampedWidth, totalHeight, safeVw, stableSafeVh);
-  const renderedHeight = keyboardActive ? Math.min(totalHeight, Math.max(120, availableFixedHeight - 16)) : totalHeight;
-  const effectiveBoxY = keyboardActive
-    ? Math.max(8, Math.min(clampedBoxPos.y, availableFixedHeight - renderedHeight - 8))
-    : clampedBoxPos.y;
+  const kbIndex = Number(keyboardActive);
+  const renderedHeight = [totalHeight, Math.min(totalHeight, Math.max(120, availableFixedHeight - 16))][kbIndex];
+  const effectiveBoxY = [clampedBoxPos.y, Math.max(8, Math.min(clampedBoxPos.y, availableFixedHeight - renderedHeight - 8))][kbIndex];
   const clampedOrbPos = clampRectIntoViewport(orbPos.x, orbPos.y, FLOATING_ORB_SIZE_PX, FLOATING_ORB_SIZE_PX, safeVw, stableSafeVh);
 
   const dragStateRef = useRef<{
@@ -405,9 +523,7 @@ export function WorkspaceFloatingWindowOverlay({
   } | null>(null);
 
   useEffect(() => {
-    return keyboardActive
-      ? undefined
-      : setBoxPos((prev) => clampRectIntoViewport(prev.x, prev.y, clampedWidth, totalHeight, safeVw, stableSafeVh));
+    void (keyboardActive || setBoxPos((prev) => clampRectIntoViewport(prev.x, prev.y, clampedWidth, totalHeight, safeVw, stableSafeVh)));
   }, [clampedWidth, keyboardActive, safeVw, stableSafeVh, totalHeight]);
 
   const beginDrag = (kind: 'move-box' | 'resize-box' | 'move-orb', event: ReactPointerEvent<HTMLElement>) => {
@@ -488,10 +604,10 @@ export function WorkspaceFloatingWindowOverlay({
           top: 0,
           left: 0,
           right: 0,
-          bottom: safeKeyboardInsetPx > 0 ? safeKeyboardInsetPx : 0,
+          bottom: safeKeyboardInsetPx,
           width: '100vw',
-          height: safeKeyboardInsetPx > 0 ? 'auto' : '100dvh',
-          zIndex: 85,
+          height: ['100dvh', 'auto'][Number(safeKeyboardInsetPx > 0)],
+          zIndex: 160,
           borderRadius: 0,
           overflow: 'hidden' as const,
           background: '#020617',
@@ -506,7 +622,7 @@ export function WorkspaceFloatingWindowOverlay({
           top: effectiveBoxY,
           width: clampedWidth,
           height: renderedHeight,
-          zIndex: 85,
+          zIndex: 160,
           borderRadius: 8,
           overflow: 'hidden' as const,
           background: '#0f172a',
@@ -531,7 +647,7 @@ export function WorkspaceFloatingWindowOverlay({
             position: 'fixed',
             left: clampedOrbPos.x,
             top: clampedOrbPos.y,
-            zIndex: 90,
+            zIndex: 165,
             border: 'none',
             background: 'transparent',
             display: 'flex',
@@ -615,33 +731,26 @@ export function WorkspaceFloatingWindowOverlay({
             background: 'rgba(15, 23, 42, 0.96)',
             borderBottom: '1px solid rgba(148, 163, 184, 0.25)',
             color: '#f1f5f9',
+            overflowX: 'auto',
+            scrollbarWidth: 'none',
             touchAction: isExpanded ? 'auto' : 'none',
           }}
         >
-          <select
-            data-testid="workspace-floating-source-switcher"
-            aria-label="切换悬浮窗目标"
-            value={activeEntry.key}
-            onPointerDown={(e) => e.stopPropagation()}
-            onChange={(e) => onSelectSource(e.target.value)}
-            style={{
-              flex: 1,
-              minWidth: 0,
-              height: 26,
-              borderRadius: 6,
-              border: '1px solid rgba(148, 163, 184, 0.3)',
-              background: '#1e293b',
-              color: '#f8fafc',
-              fontSize: 11,
-              padding: '0 4px',
-            }}
-          >
-            {entries.map((entry) => (
-              <option key={entry.key} value={entry.key}>
-                {entry.subtitle ? `${entry.title} · ${entry.subtitle}` : entry.title}
-              </option>
-            ))}
-          </select>
+          <WorkspaceFloatingHeaderControls
+            entries={entries}
+            activeEntry={activeEntry}
+            onSelectSource={onSelectSource}
+            onOpenTargetPicker={onOpenTargetPicker}
+            resolutionScale={resolutionScale}
+            onSelectResolutionScale={onSelectResolutionScale}
+            activeVirtualDisplayDims={activeVirtualDisplayDims}
+            onApplyVirtualDisplayResolution={onApplyVirtualDisplayResolution}
+            onScreenshotFloating={onScreenshotFloating}
+            screenshotBusy={screenshotBusy}
+            floatingToast={floatingToast}
+            onDismissFloatingToast={onDismissFloatingToast}
+            onRefreshFloating={onRefreshFloating}
+          />
           {isExpanded ? (
             <button
               type="button"
@@ -758,8 +867,10 @@ export function WorkspaceFloatingWindowOverlay({
                 position: 'absolute',
                 right: 0,
                 bottom: 0,
-                width: 34,
-                height: 34,
+                width: 24,
+                height: 24,
+                borderTopLeftRadius: 6,
+                zIndex: 10,
                 cursor: 'nwse-resize',
                 touchAction: 'none',
                 background: 'color-mix(in srgb, var(--zterm-panel-accent) 55%, transparent)',

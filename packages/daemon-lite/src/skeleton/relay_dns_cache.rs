@@ -16,6 +16,8 @@ use tokio_tungstenite::tungstenite::handshake::client::Response as WsResponse;
 use tokio_tungstenite::{client_async_tls_with_config, connect_async, MaybeTlsStream, WebSocketStream};
 
 pub(crate) const RELAY_DNS_CACHE_FILE: &str = "relay-dns-cache.json";
+pub(crate) const RELAY_DNS_CACHE_TTL_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+pub(crate) const RELAY_DNS_CACHE_MAX_ENTRIES: usize = 64;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -99,11 +101,26 @@ fn atomic_write_json<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()
     Ok(())
 }
 
+fn entry_is_fresh(entry: &RelayDnsCacheEntry, now: u64) -> bool {
+    entry.updated_at_ms > 0 && entry.updated_at_ms <= now && now - entry.updated_at_ms < RELAY_DNS_CACHE_TTL_MS
+}
+
 pub(crate) fn load_dns_cache(cache_path: &Path) -> RelayDnsCache {
-    fs::read_to_string(cache_path)
+    let mut cache = fs::read_to_string(cache_path)
         .ok()
         .and_then(|raw| serde_json::from_str::<RelayDnsCache>(&raw).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let now = now_ms();
+    cache.hosts.retain(|_, entry| entry_is_fresh(entry, now) && !entry.addrs.is_empty());
+    if cache.hosts.len() > RELAY_DNS_CACHE_MAX_ENTRIES {
+        let mut entries: Vec<(String, RelayDnsCacheEntry)> = cache.hosts.into_iter().collect();
+        entries.sort_by(|(host_a, a), (host_b, b)| {
+            b.updated_at_ms.cmp(&a.updated_at_ms).then_with(|| host_a.cmp(host_b))
+        });
+        entries.truncate(RELAY_DNS_CACHE_MAX_ENTRIES);
+        cache.hosts = entries.into_iter().collect();
+    }
+    cache
 }
 
 pub(crate) fn persist_resolved_addrs(
@@ -127,6 +144,16 @@ pub(crate) fn persist_resolved_addrs(
                     updated_at_ms: now_ms(),
                 },
             );
+            while cache.hosts.len() > RELAY_DNS_CACHE_MAX_ENTRIES {
+                let oldest = cache
+                    .hosts
+                    .iter()
+                    .min_by(|(host_a, a), (host_b, b)| a.updated_at_ms.cmp(&b.updated_at_ms).then_with(|| host_a.cmp(host_b)))
+                    .map(|(host, _)| host.clone());
+                if let Some(oldest_host) = oldest {
+                    cache.hosts.remove(&oldest_host);
+                }
+            }
             atomic_write_json(cache_path, &cache)
         },
     )
@@ -365,6 +392,42 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(&cache_path, "{not-valid-json").unwrap();
         assert!(load_cached_addrs(&cache_path, "relay.example.test", 443).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn expired_cache_entries_are_ignored_and_cache_is_compacted_to_max_entries() {
+        let (dir, cache_path) = temp_cache_path("ttl-max");
+        let now = now_ms();
+        let mut hosts = BTreeMap::new();
+        hosts.insert(
+            "expired.example.test".to_string(),
+            RelayDnsCacheEntry {
+                addrs: vec!["203.0.113.1:443".parse().unwrap()],
+                updated_at_ms: now.saturating_sub(RELAY_DNS_CACHE_TTL_MS + 1),
+            },
+        );
+        hosts.insert(
+            "future.example.test".to_string(),
+            RelayDnsCacheEntry {
+                addrs: vec!["203.0.113.2:443".parse().unwrap()],
+                updated_at_ms: now.saturating_add(60_000),
+            },
+        );
+        let cache = RelayDnsCache { hosts };
+        atomic_write_json(&cache_path, &cache).unwrap();
+        assert!(load_cached_addrs(&cache_path, "expired.example.test", 443).is_empty());
+        assert!(load_cached_addrs(&cache_path, "future.example.test", 443).is_empty());
+
+        for index in 0..(RELAY_DNS_CACHE_MAX_ENTRIES + 6) {
+            let host = format!("host-{index}.example.test");
+            let addr: SocketAddr = format!("203.0.113.{}:443", (index % 200) + 1).parse().unwrap();
+            persist_resolved_addrs(&cache_path, &host, &[addr]).unwrap();
+        }
+        let loaded = load_dns_cache(&cache_path);
+        assert_eq!(loaded.hosts.len(), RELAY_DNS_CACHE_MAX_ENTRIES);
+        assert!(!loaded.hosts.contains_key("host-0.example.test"));
+        assert!(loaded.hosts.contains_key(&format!("host-{}.example.test", RELAY_DNS_CACHE_MAX_ENTRIES + 5)));
         let _ = fs::remove_dir_all(&dir);
     }
 

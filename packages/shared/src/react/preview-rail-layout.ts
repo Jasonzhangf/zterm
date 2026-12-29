@@ -1,6 +1,7 @@
 import { PROPORTIONAL_PREVIEW_RAIL_RULES } from './preview-rail-layout.tables.generated';
 // @policy-table
 import { decideWorkspaceExact } from '../workspace/workspace-policy-wasm';
+import { computeMainSlotRects } from './preview-rail-layout-helpers';
 
 export interface ProportionalRailRect {
   readonly left: number;
@@ -49,13 +50,9 @@ export interface ProportionalPreviewRailResult {
 }
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-const failLayout = (message: string): never => {
-  throw new Error(message);
-};
-const raiseIf = (condition: boolean, message: string): void => {
-  const check = condition ? () => failLayout(message) : () => undefined;
-  check();
-};
+function raiseIf(condition: boolean, message: string): void {
+  if (condition) throw new Error(message);
+}
 
 export function normalizePreviewSourceAspect(raw: number | undefined, fallback = 1): number {
   return typeof raw === 'number' && Number.isFinite(raw) && raw > 0
@@ -154,22 +151,7 @@ export function projectProportionalPreviewRail(params: {
   const averageStepPx = items.length > 0 ? Math.max(1, contentSpan / Math.max(1, items.length + (addButtonRect ? 1 : 0))) : 1;
 
   const activeId = slots[mainIndex]!.id;
-  const requestedMainIds = mainPaneIds && mainPaneIds.length > 0
-    ? mainPaneIds.filter((id, idx) => mainPaneIds.indexOf(id) === idx && slots.some((slot) => slot.id === id))
-    : [activeId];
-  const resolvedMainIds = requestedMainIds.length > 0 ? requestedMainIds : [activeId];
-  const mainCount = resolvedMainIds.length;
-  const totalMainGap = Math.max(0, mainCount - 1) * gap;
-  const slotWidth = mainCount > 1 ? Math.max(0, (mainRect.width - totalMainGap) / mainCount) : mainRect.width;
-  const mainSlotRects = resolvedMainIds.map((id, idx) => ({
-    id,
-    rect: {
-      left: mainRect.left + idx * (slotWidth + gap),
-      top: mainRect.top,
-      width: mainCount > 1 ? slotWidth : mainRect.width,
-      height: mainRect.height,
-    },
-  }));
+  const mainSlotRects = computeMainSlotRects({ slots, activeId, mainPaneIds, mainRect, gap });
 
   return {
     railRect,

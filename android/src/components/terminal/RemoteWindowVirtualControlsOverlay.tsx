@@ -16,6 +16,7 @@ import {
   VIRTUAL_CONTROL_OPACITY_TABLE,
   VIRTUAL_MOUSE_IDLE_SHRINK_MS,
   applyVirtualControlLayoutProfile,
+  createDefaultVirtualControlsState,
   moveVirtualControlWidget,
   readRemoteWindowGameMode,
   readRemoteWindowKeyboardMode,
@@ -89,6 +90,10 @@ export interface RemoteWindowVirtualControlsOverlayProps {
   /** Optional portal target; defaults to document.body for independent top-level layering.
    * Pass null to render inline as an absolute layer inside the nearest positioned container. */
   portalContainer?: HTMLElement | null;
+  /** When true, isolate virtual controls state from the global signal channel (used by floating mirrors). */
+  isolated?: boolean;
+  /** Notifies caller whenever this overlay's expanded virtual mouse requires a visible cursor. */
+  onCursorNeededChange?: (needed: boolean) => void;
 }
 
 const LONG_PRESS_MOVE_MS = 420;
@@ -164,13 +169,15 @@ function buildPanelGlass(panelAlpha: number): CSSProperties {
 }
 
 /** Internal state hook owned by the independent virtual space layer. */
-export function useRemoteWindowVirtualControls() {
-  const [state, setState] = useState<VirtualControlsState>(() => readSharedVirtualControlsState());
-  useEffect(() => remoteVirtualControlsSignalChannel.subscribe(setState), []);
+export function useRemoteWindowVirtualControls(isolated = false) {
+  const [state, setState] = useState<VirtualControlsState>(() => (
+    isolated ? createDefaultVirtualControlsState() : readSharedVirtualControlsState()
+  ));
+  useEffect(() => (isolated ? undefined : remoteVirtualControlsSignalChannel.subscribe(setState)), [isolated]);
   const updateState = useCallback((next: VirtualControlsState) => {
-    const written = writeSharedVirtualControlsState(next);
+    const written = isolated ? next : writeSharedVirtualControlsState(next);
     setState(written);
-  }, []);
+  }, [isolated]);
   return {
     state,
     updateState,
@@ -270,8 +277,16 @@ export function RemoteWindowVirtualControlsOverlay({
   onCommitCanvasLift,
   onToggleCanvasLift,
   portalContainer,
+  isolated = false,
+  onCursorNeededChange,
 }: RemoteWindowVirtualControlsOverlayProps) {
-const { state, updateState } = useRemoteWindowVirtualControls();
+const { state, updateState, needsCursor } = useRemoteWindowVirtualControls(isolated);
+useEffect(() => {
+  onCursorNeededChange?.(active && needsCursor);
+}, [active, needsCursor, onCursorNeededChange]);
+useEffect(() => () => {
+  onCursorNeededChange?.(false);
+}, [onCursorNeededChange]);
 const stateRef = useRef(state);
 stateRef.current = state;
 const canvasLiftPxRef = useRef(canvasLiftPx);
@@ -486,12 +501,13 @@ useEffect(() => {
     }
   }, [active]);
 useEffect(() => {
+    if (isolated) return undefined;
     remoteVirtualControlsEditingSignalChannel.publish(active && editing);
     return () => {
       remoteVirtualControlsEditingSignalChannel.publish(false);
     };
-  }, [active, editing]);
-useEffect(() => (!active) ? (undefined) : (remoteVirtualControlsCommandChannel.subscribe((command) => {
+  }, [active, editing, isolated]);
+useEffect(() => (!active || isolated) ? (undefined) : (remoteVirtualControlsCommandChannel.subscribe((command) => {
 suppressedTapUntilRef.current.clear();
 setQuickActionWidgetId(null);
 const plan = decideVirtualControlsCommand({
@@ -514,7 +530,7 @@ if ((plan.action === 'toggle-edit')) {
 if ((plan.forceEdit !== undefined)) setEditing(plan.forceEdit);
 if ((plan.clearEditingWidgetId)) setEditingWidgetId(null);
 if ((plan.forcePicker !== undefined)) setPickerOpen(plan.forcePicker);
-})), [active, updateState]);
+})), [active, isolated, updateState]);
 if ((!active)) return null;
 {
   const opacitySpec = VIRTUAL_CONTROL_OPACITY_TABLE[state.opacityMode];
@@ -1183,8 +1199,8 @@ if ((!active)) return null;
                     ...(editing || showCloseBadge
                       ? {
                           outline: isDraggingThis
-                            ? '2px solid var(--zterm-settings-accent, #60a5fa)'
-                            : '1.5px dashed var(--zterm-settings-accent, #60a5fa)',
+                            ? '2px solid var(--zterm-panel-active-text)'
+                            : '1.5px dashed var(--zterm-panel-active-text)',
                           outlineOffset: 3,
                           borderRadius: 10,
                         }
@@ -1204,8 +1220,8 @@ if ((!active)) return null;
                         fontSize: 11,
                         fontWeight: 600,
                         whiteSpace: 'nowrap',
-                        background: 'var(--zterm-settings-accent, #60a5fa)',
-                        color: 'var(--zterm-settings-accent-text, #0f172a)',
+                        background: 'var(--zterm-panel-active)',
+                        color: 'var(--zterm-panel-active-text)',
                         pointerEvents: 'none',
                       }}
                     >
@@ -1271,8 +1287,8 @@ if ((!active)) return null;
                         height: 22,
                         borderRadius: 999,
                         border: '1px solid rgba(255,255,255,0.45)',
-                        background: 'var(--zterm-settings-accent, #60a5fa)',
-                        color: 'var(--zterm-settings-accent-text, #0f172a)',
+                        background: 'var(--zterm-panel-active)',
+                        color: 'var(--zterm-panel-active-text)',
                         fontSize: 11,
                         lineHeight: 1,
                         display: 'flex',
@@ -1356,9 +1372,9 @@ const editBarBtnStyle: CSSProperties = {
 const editBarBtnAccentStyle: CSSProperties = {
   padding: '4px 10px',
   borderRadius: 999,
-  border: 'none',
-  background: 'var(--zterm-settings-accent, #60a5fa)',
-  color: 'var(--zterm-settings-accent-text, #0f172a)',
+  border: '1px solid var(--zterm-panel-border)',
+  background: 'var(--zterm-panel-active)',
+  color: 'var(--zterm-panel-active-text)',
   fontSize: 12,
   fontWeight: 600,
   cursor: 'pointer',

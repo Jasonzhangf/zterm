@@ -1626,3 +1626,25 @@ describe('real WS transport close settles reliable input through the mux close e
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 });
+
+it('uses unavailable for query rejection but propagates executor errors once', async () => {
+  const runtimeDebug = vi.fn();
+  const scheduleReconnect = vi.fn();
+  const options = {
+    sessionId: 'session-1', sessionName: 'demo', channelId: 'channel-1',
+    reason: 'closed', shouldReconnectNow: true,
+    readSessionTerminalChannel: () => makeClosedChannel(),
+    runtimeDebug, scheduleReconnect, updateSessionSync: vi.fn(), emitSessionStatus: vi.fn(),
+  };
+  await resolveMuxChannelClosedWithControlStatusRuntime({
+    ...options, queryTargetSessions: async () => { throw new Error('timeout'); },
+  });
+  expect(runtimeDebug).toHaveBeenCalledWith('session.mux.channel-closed.control-status.unavailable', expect.anything());
+  expect(scheduleReconnect).toHaveBeenCalledTimes(1);
+  const failure = new Error('executor');
+  scheduleReconnect.mockImplementationOnce(() => { throw failure; });
+  await expect(resolveMuxChannelClosedWithControlStatusRuntime({
+    ...options, queryTargetSessions: async () => ['demo'],
+  })).rejects.toBe(failure);
+  expect(scheduleReconnect).toHaveBeenCalledTimes(2);
+});

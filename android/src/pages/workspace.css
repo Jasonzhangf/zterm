@@ -818,8 +818,8 @@
   white-space: nowrap;
 }
 .workspace-pinch-top-add-btn {
-  background: var(--zterm-settings-accent, #3b82f6);
-  color: var(--zterm-settings-accent-text, #fff);
+  background: var(--zterm-panel-active-text, #f8fafc);
+  color: var(--zterm-panel-active, #0f172a);
   border-color: transparent;
 }
 .workspace-pinch-top-done-btn {

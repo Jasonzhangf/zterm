@@ -1,4 +1,5 @@
 // @policy-table
+import { matchOrderedRule } from './ordered-table-match';
 
 export interface HarmonyManifestUrlRule {
   kind: 'EMPTY' | 'EXACT_SUFFIX' | 'REPLACE_SUFFIX' | 'APPEND_SUFFIX' | 'DEFAULT';
@@ -14,30 +15,45 @@ export const HARMONY_MANIFEST_URL_RULES: readonly HarmonyManifestUrlRule[] = [
   { kind: 'DEFAULT', replacementSuffix: '/updates/harmony-web-latest.json' },
 ];
 
+export interface HarmonyManifestUrlMatchRule {
+  readonly isEmpty?: boolean;
+  readonly endsWithHarmonyLatest?: boolean;
+  readonly endsWithLatest?: boolean;
+  readonly endsWithUpdates?: boolean;
+  readonly kind: HarmonyManifestUrlRule['kind'];
+}
+
+export const HARMONY_MANIFEST_URL_MATCH_RULES: readonly HarmonyManifestUrlMatchRule[] = Object.freeze([
+  { isEmpty: true, kind: 'EMPTY' },
+  { endsWithHarmonyLatest: true, kind: 'EXACT_SUFFIX' },
+  { endsWithLatest: true, kind: 'REPLACE_SUFFIX' },
+  { endsWithUpdates: true, kind: 'APPEND_SUFFIX' },
+  { kind: 'DEFAULT' },
+]);
+
 export function normalizeHarmonyManifestUrl(
   relayBaseOrUrl: string,
   rules: readonly HarmonyManifestUrlRule[] = HARMONY_MANIFEST_URL_RULES,
 ): string {
   const trimmed = relayBaseOrUrl
     .trim()
-    .replace(/[?#].*$/, '')
+    .split('#')[0]
+    .split('?')[0]
     .replace(/^wss:\/\//i, 'https://')
     .replace(/^ws:\/\//i, 'http://')
-    .replace(/\/ws(?:\/.*)?$/, '')
+    .replace(/\/ws\/.*$/, '')
+    .replace(/\/ws$/, '')
     .replace(/\/+$/, '');
-  const matched = rules.find((rule: HarmonyManifestUrlRule): boolean => {
-    const predicate: Record<HarmonyManifestUrlRule['kind'], boolean> = {
-      EMPTY: trimmed.length === 0,
-      EXACT_SUFFIX: rule.matchSuffix !== undefined && trimmed.endsWith(rule.matchSuffix),
-      REPLACE_SUFFIX: rule.matchSuffix !== undefined && trimmed.endsWith(rule.matchSuffix),
-      APPEND_SUFFIX: rule.matchSuffix !== undefined && trimmed.endsWith(rule.matchSuffix),
-      DEFAULT: true,
-    };
-    return predicate[rule.kind];
-  });
-  const kind = matched ? matched.kind : 'DEFAULT';
-  const matchSuffix = matched?.matchSuffix ?? '';
-  const replacementSuffix = matched?.replacementSuffix ?? '/updates/harmony-web-latest.json';
+  const kind = matchOrderedRule(HARMONY_MANIFEST_URL_MATCH_RULES, {
+    isEmpty: trimmed.length === 0,
+    endsWithHarmonyLatest: trimmed.endsWith('/harmony-web-latest.json'),
+    endsWithLatest: trimmed.endsWith('/latest.json'),
+    endsWithUpdates: trimmed.endsWith('/updates'),
+    default: true,
+  })?.kind ?? 'DEFAULT';
+  const matched = matchOrderedRule(rules, { kind }) ?? HARMONY_MANIFEST_URL_RULES[HARMONY_MANIFEST_URL_RULES.length - 1];
+  const matchSuffix = matched.matchSuffix ?? '';
+  const replacementSuffix = matched.replacementSuffix ?? '/updates/harmony-web-latest.json';
   const outputs: Record<HarmonyManifestUrlRule['kind'], string> = {
     EMPTY: '',
     EXACT_SUFFIX: trimmed,
@@ -190,13 +206,13 @@ export function projectHarmonyOtaUi(
   rules: readonly HarmonyOtaUiRule[] = HARMONY_OTA_UI_STAGE_RULES,
 ): HarmonyOtaUiProjection {
   const ready = facts.readyVersionCode > 0;
-  const matched = rules.find((rule: HarmonyOtaUiRule): boolean => (
-    (rule.downloading === undefined || rule.downloading === facts.downloading) &&
-    (rule.ready === undefined || rule.ready === ready) &&
-    (rule.hasNewVersion === undefined || rule.hasNewVersion === facts.hasNewVersion) &&
-    (rule.checking === undefined || rule.checking === facts.checking) &&
-    (rule.hasError === undefined || rule.hasError === facts.hasError)
-  )) ?? HARMONY_OTA_UI_STAGE_RULES[HARMONY_OTA_UI_STAGE_RULES.length - 1];
+  const matched = matchOrderedRule(rules, {
+    downloading: facts.downloading,
+    ready,
+    hasNewVersion: facts.hasNewVersion,
+    checking: facts.checking,
+    hasError: facts.hasError,
+  }) ?? HARMONY_OTA_UI_STAGE_RULES[HARMONY_OTA_UI_STAGE_RULES.length - 1];
 
   const labels: Record<HarmonyOtaUiRule['labelKind'], string> = {
     DOWNLOADING: `下载更新中 ${facts.percent}%`,

@@ -534,6 +534,10 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
     maxContentWidth?: number;
     maxContentHeight?: number;
   }>();
+  const projectStableBounds = (windowId: string, window: MacManagedWindow) =>
+    collapsedWindowIds.has(windowId) || fullScreenWindowIds.has(windowId)
+      || orbWindowStates.has(windowId) || floatingWindowStates.get(windowId)?.floatingOrb || window.isDestroyed()
+      ? {} : { bounds: window.getBounds() };
   const floatingPayloads = new Map<string, MacFloatingWindowBootstrapPayload>();
   const restorePills = new Map<string, MacRestorePillHandle>();
   const floatingOrbWindows = new Map<string, MacRestorePillHandle>();
@@ -1217,19 +1221,10 @@ void window.loadFile(target.filePath!, { query: target.query });
       }
     });
     window.on('focus', () => {
-lastFocusedWindowId = windowId;
-if ((collapsedWindowIds.has(windowId) || fullScreenWindowIds.has(windowId)
-  || orbWindowStates.has(windowId) || Boolean(floatingWindowStates.get(windowId)?.floatingOrb))) {
-  updateRecord(windowId, { lastFocusedAt: now() });
-  broadcastWindowInstances();
-  return;
-}
-updateRecord(windowId, {
-        bounds: window.getBounds(),
-        lastFocusedAt: now(),
-      });
-broadcastWindowInstances();
-});
+      lastFocusedWindowId = windowId;
+      updateRecord(windowId, { ...projectStableBounds(windowId, window), lastFocusedAt: now() });
+      broadcastWindowInstances();
+    });
     window.on('minimize', () => (collapsedWindowIds.has(windowId)) ? undefined : (floatingWindowStates.has(windowId)) ? (() => {
         const ctx = options.resolveDisplayContextForWindow?.(window, records.get(windowId)) ?? {
           displayId: null,
@@ -1296,13 +1291,9 @@ clearGeometryPersistTimer(windowId);
 geometryPersistTimers.set(windowId, setTimeout(() => {
   geometryPersistTimers.delete(windowId);
     if (!((window.isDestroyed() || collapsedWindowIds.has(windowId)))) {
-  const preserveStableBounds = fullScreenWindowIds.has(windowId)
-    || orbWindowStates.has(windowId)
-    || Boolean(floatingWindowStates.get(windowId)?.floatingOrb);
-  const nextBounds = window.getBounds();
   const ctx = options.resolveDisplayContextForWindow?.(window, records.get(windowId));
   updateRecord(windowId, {
-    ...(preserveStableBounds ? {} : { bounds: nextBounds }),
+    ...projectStableBounds(windowId, window),
     ...(typeof ctx?.displayId === 'number' ? { displayId: ctx.displayId } : {}),
   });
       if ((ctx)) {
@@ -1784,7 +1775,7 @@ if ((!match)) return false;
       const liveWindow = window!;
       liveWindow.focus();
       updateRecord(record.windowId, {
-        bounds: liveWindow.getBounds(),
+        ...projectStableBounds(record.windowId, liveWindow),
         lastFocusedAt: now(),
       });
       return { windowId: record.windowId, window: liveWindow };
@@ -1902,17 +1893,13 @@ return storedRecords.every((r) => Boolean(r.floating))
       for (const [windowId, win] of windows.entries()) {
         const current = records.get(windowId);
         const floatingState = floatingWindowStates.get(windowId);
-        const preserveStableBounds = collapsedWindowIds.has(windowId)
-          || fullScreenWindowIds.has(windowId)
-          || orbWindowStates.has(windowId)
-          || Boolean(floatingState?.floatingOrb);
         records.set(windowId, {
           windowId,
           title: current?.title ?? 'ZTerm',
           workspaceId: current?.workspaceId ?? `workspace:${windowId}`,
           lastFocusedAt: current?.lastFocusedAt ?? now(),
           ...(current ?? {}),
-          ...(preserveStableBounds || win.isDestroyed() ? {} : { bounds: win.getBounds() }),
+          ...projectStableBounds(windowId, win),
           collapsed: collapsedWindowIds.has(windowId),
           fullScreen: fullScreenWindowIds.has(windowId),
           floating: Boolean(floatingState),

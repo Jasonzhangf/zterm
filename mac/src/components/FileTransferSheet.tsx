@@ -1067,7 +1067,7 @@ export function FileTransferSheet({
             minHeight: 0,
             overflowY: 'auto',
             padding: '6px 10px',
-            border: dragOver ? '2px dashed #60a5fa' : '2px solid transparent',
+            border: dragOver ? '2px dashed var(--shell-panelMuted)' : '2px solid transparent',
             background: dragOver ? 'rgba(59,130,246,0.1)' : 'transparent',
           }}
         >

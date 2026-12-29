@@ -1,5 +1,6 @@
 // @policy-table
-import { createHash, timingSafeEqual, type JsonWebKey } from 'node:crypto';
+import type { JsonWebKey } from 'node:crypto';
+import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 export type CasdoorAuthMode = 'casdoor' | 'local';
 export type CasdoorRole = 'admin' | 'user';
@@ -25,112 +26,6 @@ export interface AlgSpec {
   crv?: string;
   dsaEncoding?: 'ieee-p1363';
   expectedSigBytes?: number;
-}
-
-export function asTrimmedString(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
-}
-
-export function normalizeKey(value: unknown): string {
-  return asTrimmedString(value).toLowerCase();
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-export function normalizeEndpoint(raw: unknown): string {
-  return asTrimmedString(raw).replace(/\/+$/, '');
-}
-
-export function parsePositiveInt(raw: unknown, fallback: number): number {
-  const numeric = typeof raw === 'number' ? raw : Number.parseInt(asTrimmedString(raw), 10);
-  return Number.isFinite(numeric) && numeric > 0 ? Math.floor(numeric) : fallback;
-}
-
-export function sha256Hex(value: string): string {
-  return createHash('sha256').update(value, 'utf-8').digest('hex');
-}
-
-export function sha256Bytes(value: string): Buffer {
-  return createHash('sha256').update(value, 'utf-8').digest();
-}
-
-export function constantTimeEquals(expected: string, actual: string): boolean {
-  return timingSafeEqual(sha256Bytes(expected), sha256Bytes(actual));
-}
-
-export function hasAdminRole(roles: unknown): boolean {
-  return Array.isArray(roles) && roles.some((entry: unknown): boolean => (
-    typeof entry === 'string'
-      ? entry.trim().toLowerCase() === 'admin'
-      : isRecord(entry) && entry.isEnabled !== false && normalizeKey(entry.name) === 'admin'
-  ));
-}
-
-export function readHeaderValue(headers: HeaderRecord, headerName: string): string {
-  const lowerName = headerName.toLowerCase();
-  const matchedEntry = headers instanceof Headers
-    ? undefined
-    : Object.entries(headers).find(([key]) => key.toLowerCase() === lowerName);
-  const raw = headers instanceof Headers
-    ? headers.get(lowerName)
-    : matchedEntry?.[1];
-  return Array.isArray(raw) ? asTrimmedString(raw[0]) : asTrimmedString(raw);
-}
-
-export function extractBearerToken(headerValue: string): string {
-  return headerValue.toLowerCase().startsWith('bearer ') ? headerValue.slice(7).trim() : '';
-}
-
-export function parseOptionalJsonObject(value: unknown): Record<string, unknown> | null {
-  const parseString = (raw: string): Record<string, unknown> | null => {
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      return isRecord(parsed) ? parsed : null;
-    } catch {
-      return null;
-    }
-  };
-  return isRecord(value)
-    ? value
-    : typeof value === 'string' && value.trim().length > 0
-      ? parseString(value)
-      : null;
-}
-
-export function collectIdentityKeys(candidates: readonly unknown[]): string[] {
-  return Array.from(new Set(candidates.map(normalizeKey).filter(Boolean)));
-}
-
-export function extractOAuthErrorMessage(payload: Record<string, unknown>, status: number): string {
-  const found = [payload.error_description, payload.error, payload.msg, payload.message]
-    .map(asTrimmedString)
-    .find(Boolean);
-  return found || `Casdoor OAuth request failed with status ${status}`;
-}
-
-export function failWith<T = never>(error: Error): T {
-  throw error;
-}
-
-export function requireValue<T>(value: T | null | undefined, errorFactory: () => Error): T {
-  return value !== null && value !== undefined ? value : failWith<T>(errorFactory());
-}
-
-export function assertCondition(condition: boolean, errorFactory: () => Error): void {
-  void (condition || failWith<boolean>(errorFactory()));
-}
-
-export function findMatchingRule<TRule extends object, TFacts extends object>(
-  rules: readonly TRule[],
-  facts: TFacts,
-): TRule | undefined {
-  const keys = Object.keys(facts) as Array<keyof TFacts>;
-  return rules.find((rule) => keys.every((key) => {
-    const expected = (rule as Record<string, unknown>)[key as string];
-    return expected === undefined || expected === facts[key];
-  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -161,8 +56,11 @@ export function decideCasdoorEnvMode(
   facts: CasdoorEnvModeFacts,
   rules: readonly CasdoorEnvModeRule[] = CASDOOR_ENV_MODE_RULES,
 ): { mode: CasdoorAuthMode; useConfig: boolean } {
-  const matched = findMatchingRule(rules, facts);
-  return matched ? { mode: matched.mode, useConfig: matched.useConfig } : { mode: 'local', useConfig: false };
+  const matched = decideWorkspaceOrdered(rules, { ...facts });
+  return {
+    mode: matched?.mode ?? 'local',
+    useConfig: matched?.useConfig ?? false,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -204,6 +102,10 @@ export interface CasdoorTokenValidationFacts {
   hasNbf: boolean;
   hasNumericNbf: boolean;
   isNotYetValid: boolean;
+  hasIss: boolean;
+  issMatches: boolean;
+  hasAud: boolean;
+  audMatches: boolean;
   isForbidden: boolean;
   isDeleted: boolean;
   hasSub: boolean;
@@ -215,6 +117,10 @@ export interface CasdoorTokenValidationRule {
   hasNbf?: boolean;
   hasNumericNbf?: boolean;
   isNotYetValid?: boolean;
+  hasIss?: boolean;
+  issMatches?: boolean;
+  hasAud?: boolean;
+  audMatches?: boolean;
   isForbidden?: boolean;
   isDeleted?: boolean;
   hasSub?: boolean;
@@ -226,6 +132,10 @@ export const CASDOOR_TOKEN_VALIDATION_RULES: readonly CasdoorTokenValidationRule
   { isExpired: true, outcome: { ok: false, code: 'token_expired', message: 'JWT has expired', statusCode: 401 } },
   { hasNbf: true, hasNumericNbf: false, outcome: { ok: false, code: 'invalid_token', message: 'JWT nbf claim must be numeric', statusCode: 401 } },
   { hasNbf: true, isNotYetValid: true, outcome: { ok: false, code: 'token_not_yet_valid', message: 'JWT is not yet valid', statusCode: 401 } },
+  { hasIss: false, outcome: { ok: false, code: 'invalid_token', message: 'JWT iss claim is required', statusCode: 401 } },
+  { issMatches: false, outcome: { ok: false, code: 'invalid_token', message: 'JWT issuer is not allowed', statusCode: 401 } },
+  { hasAud: false, outcome: { ok: false, code: 'invalid_token', message: 'JWT aud claim is required', statusCode: 401 } },
+  { audMatches: false, outcome: { ok: false, code: 'invalid_token', message: 'JWT audience is not allowed', statusCode: 401 } },
   { isForbidden: true, outcome: { ok: false, code: 'user_forbidden', message: 'User account is forbidden', statusCode: 403 } },
   { isDeleted: true, outcome: { ok: false, code: 'user_deleted', message: 'User account is deleted', statusCode: 403 } },
   { hasSub: false, outcome: { ok: false, code: 'invalid_token', message: 'JWT missing subject identifier', statusCode: 401 } },
@@ -236,7 +146,7 @@ export function decideTokenValidation(
   facts: CasdoorTokenValidationFacts,
   rules: readonly CasdoorTokenValidationRule[] = CASDOOR_TOKEN_VALIDATION_RULES,
 ): CasdoorTokenValidationOutcome {
-  return findMatchingRule(rules, facts)?.outcome
+  return decideWorkspaceOrdered(rules, { ...facts })?.outcome
     ?? { ok: false, code: 'invalid_token', message: 'JWT rejected', statusCode: 401 };
 }
 
@@ -272,7 +182,7 @@ export function decideJwksRefreshAction(
   facts: CasdoorJwksRefreshFacts,
   rules: readonly CasdoorJwksRefreshRule[] = CASDOOR_JWKS_REFRESH_RULES,
 ): CasdoorJwksRefreshAction {
-  return findMatchingRule(rules, facts)?.action ?? 'USE_CACHED';
+  return decideWorkspaceOrdered(rules, { ...facts })?.action ?? 'USE_CACHED';
 }
 
 // ---------------------------------------------------------------------------
@@ -311,7 +221,7 @@ export function decideIdentityAllowed(
   facts: CasdoorIdentityAllowFacts,
   rules: readonly CasdoorIdentityAllowRule[] = CASDOOR_IDENTITY_ALLOW_RULES,
 ): CasdoorIdentityAllowResult {
-  return findMatchingRule(rules, facts)?.result ?? { allowed: false, reason: 'disabled' };
+  return decideWorkspaceOrdered(rules, { ...facts })?.result ?? { allowed: false, reason: 'disabled' };
 }
 
 // ---------------------------------------------------------------------------
@@ -350,5 +260,5 @@ export function classifyCasdoorWebhookEvent(
   facts: CasdoorWebhookEventFacts,
   rules: readonly CasdoorWebhookEventRule[] = CASDOOR_WEBHOOK_EVENT_RULES,
 ): CasdoorWebhookEventKind {
-  return findMatchingRule(rules, facts)?.kind ?? 'ignore';
+  return decideWorkspaceOrdered(rules, { ...facts })?.kind ?? 'ignore';
 }

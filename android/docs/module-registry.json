@@ -92,7 +92,8 @@
         "src/lib/harmony-continuation-policy.test.ts",
         "src/lib/harmony-device-profile.ts",
         "src/plugins/",
-        "src/lib/image-viewer-touch-table.tables.generated.ts"
+        "src/lib/image-viewer-touch-table.tables.generated.ts",
+        "src/lib/harmony-continuation-math.ts"
       ]
     },
     {
@@ -513,6 +514,7 @@
         "src/lib/workspace-layout-sync.ts",
         "src/lib/workspace-persistence.ts",
         "src/lib/workspace-tab-thumbnails.ts",
+        "src/lib/workspace-split-meta.ts",
         "src/lib/workspace-split-tree.ts",
         "src/lib/harmony-continuation.ts",
         "src/index.css",
@@ -521,6 +523,7 @@
         "src/pages/",
         "src/components/hub/",
         "src/lib/clipboard-hub-sync-client.ts",
+        "src/lib/evo-reinforce-client.ts",
         "src/lib/panel-screenshot-clipboard.ts",
         "src/lib/quick-drop-executor.ts",
         "src/live-tui-runtime-chips.ts",
@@ -3070,7 +3073,8 @@
         "src/components/settings/AndroidHostSettingsSection.tsx",
         "src/components/settings/AndroidHostSettingsSection.test.tsx",
         "src/components/settings/android-host-settings-policy.ts",
-        "src/components/settings/android-host-settings-policy.test.ts"
+        "src/components/settings/android-host-settings-policy.test.ts",
+        "src/components/settings/android-host-settings-runtime.ts"
       ]
     }
   ]

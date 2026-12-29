@@ -279,6 +279,19 @@ return () => {
   const iconCorners = inWorkspaceHeader || (toolsInSheet && Boolean(workspaceTabs));
   const iconStyle = iconCorners ? { minWidth: 36, width: 36, padding: 0, justifyContent: 'center',
     ...(inWorkspaceHeader ? { minHeight: 36, height: 36 } : {}) } : {};
+  const morePortalStyle = moreAnchor
+    ? {
+        ...styles.morePanelPortal,
+        top: moreAnchor.top + 4,
+        left: moreAnchor.width > 520
+          ? Math.max(8, moreAnchor.left + moreAnchor.width - Math.min(440, moreAnchor.width - 24) - 8)
+          : Math.max(8, moreAnchor.left + 8),
+        width: moreAnchor.width > 520
+          ? Math.min(440, moreAnchor.width - 24)
+          : Math.max(280, moreAnchor.width - 16),
+        ['--zterm-remote-window-more-max-height' as string]: `calc(100dvh - ${moreAnchor.top + 16}px)`,
+      } as CSSProperties
+    : null;
   const surfacePolicy = decideFourCornerToolSurface({
     workspace: Boolean(inWorkspaceHeader),
     hasTopNetworkHud: Boolean(inWorkspaceHeader),
@@ -657,11 +670,11 @@ return undefined;
       .rw-corner-layout-panel {
         width: min(252px, 65vw); border: 1px solid var(--zterm-panel-border);
         background: var(--zterm-panel-bg); border-radius: 10px; overflow: hidden;
-        box-shadow: var(--zterm-settings-shadow); color: var(--zterm-panel-text);
+        color: var(--zterm-panel-text);
       }
       .rw-corner-layout-panel > button, .rw-corner-target-card > button[aria-expanded="true"] {
         width: 100%; border: 0 !important; border-radius: 0 !important;
-        background: transparent !important; box-shadow: none !important;
+        background: transparent !important;
       }
       .rw-layout-actions {
         display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -669,7 +682,7 @@ return undefined;
       }
       .rw-layout-actions button { min-height: 44px; min-width: 0; border-radius: 9px; }
       .rw-layout-actions [data-testid="remote-window-input-mode-toggle"], .rw-corner-layout-exit { grid-column: 1 / -1; }
-      .rw-corner-target-card .rw-corner-target-list { position: static !important; inset: auto !important; width: 100% !important; max-height: min(52vh, 420px) !important; overflow-y: auto !important; gap: 6px !important; padding: 6px !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
+      .rw-corner-target-card .rw-corner-target-list { position: static !important; inset: auto !important; width: 100% !important; max-height: min(52vh, 420px) !important; overflow-y: auto !important; gap: 6px !important; padding: 6px !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; }
       @media (orientation: landscape) {
         [data-testid="remote-window-floating-drag-handle"] { display: none !important; }
       }`}</style>
@@ -783,18 +796,12 @@ return undefined;
             document.body,
           )
         : null}
-      {moreOpen && moreAnchor && typeof document !== 'undefined'
+      {moreOpen && morePortalStyle && typeof document !== 'undefined'
         ? createPortal(
             <div
               data-testid="remote-window-more-portal"
               data-no-drag="true"
-              style={{
-                ...styles.morePanelPortal,
-                top: moreAnchor.top,
-                left: moreAnchor.left,
-                width: moreAnchor.width,
-                ['--zterm-remote-window-more-max-height' as string]: `calc(100dvh - ${moreAnchor.top + 8}px)`,
-              } as CSSProperties}
+              style={morePortalStyle}
             >
               {moreContent(toolsInSheet ? tools : null)}
             </div>,

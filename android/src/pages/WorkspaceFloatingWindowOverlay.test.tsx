@@ -317,13 +317,116 @@ describe('WorkspaceFloatingWindowOverlay', () => {
       { key: 'ws-2::p-host', title: 'Other', content: { kind: 'remote-window', hostId: 'studio', targetId: 'win-99', ownerName: 'Chrome' } },
       { key: 'ws-2::p-target', title: 'Renamed', content: { kind: 'remote-window', hostId: 'studio', targetId: 'win-42', ownerName: 'Antigravity' } },
       { key: 'ws-2::p-owner', title: 'Other2', content: { kind: 'remote-window', hostId: 'air', targetId: 'win-1', ownerName: 'Doubao' } },
-      { key: 'ws-2::p-tui', title: 'Shell', session: { sessionName: 'dev-main' } },
+      { key: 'ws-2::p-tui', title: 'Shell', hostId: 'daemon:studio-1', session: { daemonHostId: 'studio-1', hostId: 'studio', sessionName: 'dev-main' } },
     ];
     expect(matchFloatingCandidate(candidates, 'ws-2::p-host', null)?.key).toBe('ws-2::p-host');
     expect(matchFloatingCandidate(candidates, 'ws-old::gone', { hostId: 'studio', targetId: 'win-42' })?.key).toBe('ws-2::p-target');
     expect(matchFloatingCandidate(candidates, 'ws-old::gone', { hostId: 'air', ownerName: 'Doubao' })?.key).toBe('ws-2::p-owner');
-    expect(matchFloatingCandidate(candidates, 'ws-old::gone', { sessionName: 'dev-main' })?.key).toBe('ws-2::p-tui');
-    expect(matchFloatingCandidate(candidates, 'ws-old::gone', { title: 'Renamed' })?.key).toBe('ws-2::p-target');
+    expect(matchFloatingCandidate(candidates, 'ws-old::gone', { kind: 'tui', hostId: 'daemon:studio-1', sessionName: 'dev-main' })?.key).toBe('ws-2::p-tui');
+    expect(matchFloatingCandidate(candidates, 'ws-old::gone', { kind: 'remote-window', hostId: 'studio', title: 'Renamed' })?.key).toBe('ws-2::p-target');
+  });
+
+  it('extracts identity from real WorkspaceContent (connectionRef/targetRef) and Session, refuses cross-machine misbinding and ambiguous recovery', () => {
+    const streamIdentity = extractFloatingTargetIdentity({
+      key: 'ws-1::pane-1',
+      title: 'Doubao',
+      hostId: 'daemon:studio-daemon',
+      content: {
+        kind: 'stream',
+        connectionRef: 'conn-studio',
+        targetRef: 'app-window:123',
+        ownerName: 'Doubao',
+        title: 'Doubao',
+      },
+    });
+    expect(streamIdentity).toEqual({
+      kind: 'stream',
+      hostId: 'daemon:studio-daemon',
+      targetId: 'app-window:123',
+      ownerName: 'Doubao',
+      title: 'Doubao',
+    });
+
+    const tuiIdentity = extractFloatingTargetIdentity({
+      key: 'ws-1::pane-2',
+      title: 'dev-main',
+      content: { kind: 'tui', sessionId: 'sess-1', connectionRef: 'conn-studio' },
+      session: { daemonHostId: 'studio-daemon', hostId: 'conn-studio', sessionName: 'dev-main' },
+    });
+    expect(tuiIdentity).toEqual({
+      kind: 'tui',
+      hostId: 'daemon:studio-daemon',
+      title: 'dev-main',
+      sessionName: 'dev-main',
+    });
+
+    // Cross-machine same-name / same-session / same-title / stale targetKey must NOT misbind
+    const crossMachineCandidates = [
+      {
+        key: 'ws-1::pane-1',
+        title: 'Doubao',
+        hostId: 'daemon:air-daemon',
+        content: { kind: 'stream', connectionRef: 'conn-air', targetRef: 'app-window:123', ownerName: 'Doubao', title: 'Doubao' },
+      },
+      {
+        key: 'ws-1::pane-2',
+        title: 'dev-main',
+        hostId: 'daemon:air-daemon',
+        content: { kind: 'tui', sessionId: 'sess-air', connectionRef: 'conn-air' },
+        session: { daemonHostId: 'air-daemon', hostId: 'conn-air', sessionName: 'dev-main' },
+      },
+    ];
+    expect(matchFloatingCandidate(crossMachineCandidates, 'ws-1::pane-1', streamIdentity)).toBeNull();
+    expect(matchFloatingCandidate(crossMachineCandidates, 'ws-1::pane-2', tuiIdentity)).toBeNull();
+    // Legacy hostless identity must not bind across machines either
+    expect(matchFloatingCandidate(crossMachineCandidates, 'ws-old::gone', { title: 'Doubao' })).toBeNull();
+    expect(matchFloatingCandidate(crossMachineCandidates, 'ws-old::gone', { sessionName: 'dev-main' })).toBeNull();
+
+    // Ambiguous matches on the SAME machine must NOT recover (including no fallthrough from ambiguous tier)
+    const ambiguousSameMachine = [
+      {
+        key: 'ws-1::pane-a',
+        title: 'Doubao - 1',
+        hostId: 'daemon:studio-daemon',
+        content: { kind: 'stream', connectionRef: 'conn-studio', targetRef: 'app-window:100', ownerName: 'Doubao' },
+      },
+      {
+        key: 'ws-1::pane-b',
+        title: 'Doubao - 2',
+        hostId: 'daemon:studio-daemon',
+        content: { kind: 'stream', connectionRef: 'conn-studio', targetRef: 'app-window:100', ownerName: 'Doubao' },
+      },
+      {
+        key: 'ws-1::pane-c',
+        title: 'dev-main',
+        hostId: 'daemon:studio-daemon',
+        session: { daemonHostId: 'studio-daemon', sessionName: 'dev-main' },
+      },
+      {
+        key: 'ws-1::pane-d',
+        title: 'dev-main',
+        hostId: 'daemon:studio-daemon',
+        session: { daemonHostId: 'studio-daemon', sessionName: 'dev-main' },
+      },
+    ];
+    expect(matchFloatingCandidate(ambiguousSameMachine, 'ws-old::gone', {
+      kind: 'stream',
+      hostId: 'daemon:studio-daemon',
+      targetId: 'app-window:100',
+      ownerName: 'Doubao',
+      title: 'Doubao - 1',
+    })).toBeNull();
+    expect(matchFloatingCandidate(ambiguousSameMachine, 'ws-old::gone', {
+      kind: 'stream',
+      hostId: 'daemon:studio-daemon',
+      ownerName: 'Doubao',
+    })).toBeNull();
+    expect(matchFloatingCandidate(ambiguousSameMachine, 'ws-old::gone', {
+      kind: 'tui',
+      hostId: 'daemon:studio-daemon',
+      sessionName: 'dev-main',
+      title: 'dev-main',
+    })).toBeNull();
   });
 
   it('persists and restores floating box width, box position, and orb position across remount', () => {
@@ -490,5 +593,154 @@ describe('WorkspaceFloatingWindowOverlay', () => {
     );
     expect(win.style.bottom).toBe('320px');
     expect(win.style.height).toBe('auto');
+  });
+
+  it('opens host/target picker directly on single-entry title tap and offers target picking & live resolution controls', () => {
+    const onOpenTargetPicker = vi.fn();
+    const onSelectResolutionScale = vi.fn();
+    const onRefreshFloating = vi.fn();
+    const onSelectSource = vi.fn();
+
+    const view = render(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::desktop', workspaceId: 'ws-1', paneId: 'desktop', title: '全屏桌面', sourceAspect: 16 / 9 }]}
+        activeKey="ws-1::desktop"
+        mode="window"
+        viewportWidth={1280}
+        viewportHeight={800}
+        onSelectSource={onSelectSource}
+        onOpenTargetPicker={onOpenTargetPicker}
+        resolutionScale="native"
+        onSelectResolutionScale={onSelectResolutionScale}
+        onRefreshFloating={onRefreshFloating}
+        onDispatchEvent={vi.fn()}
+        streamContent={<div>LIVE</div>}
+      />,
+    );
+
+    // Single-entry header renders a button so tapping 全屏桌面 opens machine/target picker directly.
+    const titleBtn = screen.getByTestId('workspace-floating-source-switcher');
+    expect(titleBtn.tagName).toBe('BUTTON');
+    fireEvent.click(titleBtn);
+    expect(onOpenTargetPicker).toHaveBeenCalledTimes(1);
+
+    // Resolution button opens flat controls menu with resolution choices, picker, and refresh.
+    fireEvent.click(screen.getByTestId('workspace-floating-resolution-btn'));
+    expect(screen.getByTestId('workspace-floating-controls-menu')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('workspace-floating-resolution-720p'));
+    expect(onSelectResolutionScale).toHaveBeenCalledWith('720p');
+    expect(screen.queryByTestId('workspace-floating-controls-menu')).toBeNull();
+
+    // Menu pick target & refresh actions invoke callbacks cleanly.
+    fireEvent.click(screen.getByTestId('workspace-floating-resolution-btn'));
+    fireEvent.click(screen.getByTestId('workspace-floating-menu-pick-target'));
+    expect(onOpenTargetPicker).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByTestId('workspace-floating-resolution-btn'));
+    fireEvent.click(screen.getByTestId('workspace-floating-menu-refresh'));
+    expect(onRefreshFloating).toHaveBeenCalledTimes(1);
+
+    // Multi-entry mode keeps source switcher select, adds __pick_target__ option and explicit 换源 button.
+    view.rerender(
+      <WorkspaceFloatingWindowOverlay
+        entries={[
+          { key: 'ws-1::desktop', workspaceId: 'ws-1', paneId: 'desktop', title: '全屏桌面', sourceAspect: 16 / 9 },
+          { key: 'ws-1::chrome', workspaceId: 'ws-1', paneId: 'chrome', title: 'Google Chrome', sourceAspect: 16 / 10 },
+        ]}
+        activeKey="ws-1::desktop"
+        mode="window"
+        viewportWidth={1280}
+        viewportHeight={800}
+        onSelectSource={onSelectSource}
+        onOpenTargetPicker={onOpenTargetPicker}
+        resolutionScale="720p"
+        onSelectResolutionScale={onSelectResolutionScale}
+        onRefreshFloating={onRefreshFloating}
+        onDispatchEvent={vi.fn()}
+        streamContent={<div>LIVE</div>}
+      />,
+    );
+    const select = screen.getByTestId('workspace-floating-source-switcher') as HTMLSelectElement;
+    expect(select.tagName).toBe('SELECT');
+    fireEvent.change(select, { target: { value: 'ws-1::chrome' } });
+    expect(onSelectSource).toHaveBeenCalledWith('ws-1::chrome');
+    fireEvent.change(select, { target: { value: '__pick_target__' } });
+    expect(onOpenTargetPicker).toHaveBeenCalledTimes(3);
+    fireEvent.click(screen.getByTestId('workspace-floating-target-picker'));
+    expect(onOpenTargetPicker).toHaveBeenCalledTimes(4);
+  });
+
+  it('layers floating window/orb/menu above workspace pane actions and supports screenshot + manual virtual display resolution', () => {
+    const onApplyVirtualDisplayResolution = vi.fn();
+    const onScreenshotFloating = vi.fn();
+    const onDispatchEvent = vi.fn();
+
+    const view = render(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::vdisp', workspaceId: 'ws-1', paneId: 'vdisp', title: '触控扩展屏', sourceAspect: 16 / 10 }]}
+        activeKey="ws-1::vdisp"
+        mode="window"
+        viewportWidth={1280}
+        viewportHeight={800}
+        activeVirtualDisplayDims={{ width: 1280, height: 800 }}
+        onApplyVirtualDisplayResolution={onApplyVirtualDisplayResolution}
+        onScreenshotFloating={onScreenshotFloating}
+        floatingToast={{ tone: 'success', message: '已复制截屏' }}
+        onSelectSource={vi.fn()}
+        onOpenTargetPicker={vi.fn()}
+        resolutionScale="native"
+        onSelectResolutionScale={vi.fn()}
+        onDispatchEvent={onDispatchEvent}
+        streamContent={<div>LIVE</div>}
+      />,
+    );
+
+    // Floating window sits above .workspace-pane-actions (121) and [data-workspace-controls] (140).
+    expect(Number(screen.getByTestId('workspace-floating-window').style.zIndex)).toBeGreaterThanOrEqual(160);
+    expect(screen.getByTestId('workspace-floating-toast').textContent).toBe('已复制截屏');
+
+    // Screenshot button triggers floating screenshot handler.
+    fireEvent.click(screen.getByTestId('workspace-floating-screenshot-btn'));
+    expect(onScreenshotFloating).toHaveBeenCalledTimes(1);
+
+    // Resolution button shows active virtual display dimensions and opens menu above floating window.
+    const resBtn = screen.getByTestId('workspace-floating-resolution-btn');
+    expect(resBtn.textContent).toBe('1280×800');
+    fireEvent.click(resBtn);
+    expect(Number(screen.getByTestId('workspace-floating-controls-menu').style.zIndex)).toBeGreaterThanOrEqual(180);
+
+    // Invalid odd width shows inline alert without invoking callback.
+    fireEvent.change(screen.getByTestId('workspace-floating-virtual-width'), { target: { value: '999' } });
+    fireEvent.change(screen.getByTestId('workspace-floating-virtual-height'), { target: { value: '800' } });
+    fireEvent.click(screen.getByTestId('workspace-floating-virtual-apply'));
+    expect(screen.getByRole('alert').textContent).toBeTruthy();
+    expect(onApplyVirtualDisplayResolution).not.toHaveBeenCalled();
+
+    // Valid custom dimensions invoke callback and close menu.
+    fireEvent.change(screen.getByTestId('workspace-floating-virtual-width'), { target: { value: '1920' } });
+    fireEvent.change(screen.getByTestId('workspace-floating-virtual-height'), { target: { value: '1080' } });
+    fireEvent.click(screen.getByTestId('workspace-floating-virtual-apply'));
+    expect(onApplyVirtualDisplayResolution).toHaveBeenCalledWith(1920, 1080);
+    expect(screen.queryByTestId('workspace-floating-controls-menu')).toBeNull();
+
+    // Preset chip applies dimensions immediately.
+    fireEvent.click(resBtn);
+    fireEvent.click(screen.getByTestId('workspace-floating-virtual-preset-portrait-800x1000'));
+    expect(onApplyVirtualDisplayResolution).toHaveBeenCalledTimes(2);
+    expect(onApplyVirtualDisplayResolution).toHaveBeenLastCalledWith(800, 1000);
+
+    // Floating orb sits above floating window.
+    view.rerender(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::vdisp', workspaceId: 'ws-1', paneId: 'vdisp', title: '触控扩展屏', sourceAspect: 16 / 10 }]}
+        activeKey="ws-1::vdisp"
+        mode="orb"
+        viewportWidth={1280}
+        viewportHeight={800}
+        onSelectSource={vi.fn()}
+        onDispatchEvent={onDispatchEvent}
+      />,
+    );
+    expect(Number(screen.getByTestId('workspace-floating-orb').style.zIndex)).toBeGreaterThanOrEqual(165);
   });
 });

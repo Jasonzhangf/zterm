@@ -160,7 +160,7 @@ return;
 setOpenCorner((current) => current === corner ? null : corner);
 return undefined;
 }}
-            style={{ minWidth: 44, minHeight: 44, padding: '0 11px', borderRadius: 8, fontSize: 12, fontWeight: 850 }}
+            style={{ minWidth: 44, minHeight: 44, padding: '0 11px', borderRadius: 8, fontSize: 12, fontWeight: 600 }}
           >
             {corner === 'bottom-left' ? '工具' : '输入'}
           </AmbientButton>

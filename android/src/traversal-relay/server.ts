@@ -1,4 +1,9 @@
-import { evaluateFrameDispatchTable, type FrameDispatchRow } from '@zterm/shared';
+import {
+  ZTERM_QUICK_PHRASES_PUSH_TOPIC,
+  evaluateFrameDispatchTable,
+  isAccountBroadcastTopic,
+  type FrameDispatchRow,
+} from '@zterm/shared';
 import { createServer, type IncomingMessage, type ServerResponse } from 'http';
 import { existsSync, mkdirSync, readFileSync } from 'fs';
 import { basename, dirname, join, resolve } from 'path';
@@ -35,6 +40,7 @@ import {
   RelayNetworkPolicyStore,
   type GlobalNetworkPriorityPolicy,
 } from './network-policy-store';
+import { RelayQuickPhrasesStore } from './quick-phrases-store';
 import {
   asString,
   clientPeerLeaseKey,
@@ -61,7 +67,7 @@ import {
   assertCondition,
   failWith,
   requireValue,
-} from './casdoor-auth-policy';
+} from './casdoor-auth-helpers';
 import {
   decideAdminGuard,
   decideCasdoorUserUpsertAction,
@@ -248,10 +254,14 @@ const fileHubConfigStore = USE_SQLITE ? null : new RelayFileHubConfigStore(
 const networkPolicyStore = USE_SQLITE ? null : new RelayNetworkPolicyStore(
   join(dirname(STORE_PATH), 'network-policy.json'),
 );
+const quickPhrasesStore = USE_SQLITE ? null : new RelayQuickPhrasesStore(
+  join(dirname(STORE_PATH), 'quick-phrases.json'),
+);
 
 interface RelayRequestUser extends TraversalRelayPublicUser {
   role: CasdoorRole;
   email: string;
+  tokenExpSec?: number;
 }
 
 const dataOps = {
@@ -292,6 +302,8 @@ const dataOps = {
   writeFileHubConfig: (userId: string, body: unknown) => (sqliteStore ? sqliteStore.writeFileHubConfig(userId, body) : fileHubConfigStore!.write(userId, body)),
   readNetworkPolicy: (userId: string) => (sqliteStore ? sqliteStore.readNetworkPolicy(userId) : networkPolicyStore!.read(userId)),
   writeNetworkPolicy: (userId: string, body: unknown) => (sqliteStore ? sqliteStore.writeNetworkPolicy(userId, body) : networkPolicyStore!.write(userId, body)),
+  listQuickPhrases: (userId: string) => (sqliteStore ? sqliteStore.listQuickPhrases(userId) : quickPhrasesStore!.list(userId)),
+  mergeQuickPhrases: (userId: string, incoming: unknown) => (sqliteStore ? sqliteStore.mergeQuickPhrases(userId, incoming) : quickPhrasesStore!.merge(userId, incoming)),
 };
 
 function requireSqliteStore(): RelaySqliteStore {
@@ -507,6 +519,7 @@ async function resolveCasdoorRequestUser(accessToken: string): Promise<RelayRequ
     email: mapping.email,
     role: mapping.role,
     createdAt: mapping.createdAt,
+    tokenExpSec: identity.exp,
   };
 }
 
@@ -888,8 +901,12 @@ return undefined;
     id: 'auth-logout', methods: ['POST'], exactPaths: ['/api/auth/logout'], auth: 'bearer-strict',
     handle: ({ request, response, user }) => {
       const accessToken = extractBearerAccessToken(request)!;
+      const nowSec = Math.floor(Date.now() / 1000);
+      const casdoorExpSec = typeof user.tokenExpSec === 'number' && Number.isFinite(user.tokenExpSec)
+        ? user.tokenExpSec
+        : nowSec;
       void (IS_CASDOOR_MODE && casdoorVerifier
-        ? casdoorVerifier.markTokenRevoked(accessToken, Math.floor(Date.now() / 1000) + 86400)
+        ? casdoorVerifier.markTokenRevoked(accessToken, casdoorExpSec)
         : store!.revokeToken(accessToken));
       serveJson(response, { ok: true, user: { id: user.id } });
     },
@@ -1130,6 +1147,33 @@ parseSyncedSlot({ ...binding, slot });
 sendSlotConfigSuccess(response, user, dataOps.replaceCliSlot(user.id, slot, binding));
 return undefined;
 },
+  },
+  {
+    id: 'quick-phrases-get', methods: ['GET'], exactPaths: ['/api/quick-phrases'], auth: 'bearer-strict',
+    handle: ({ response, user }) => {
+      serveJson(response, { ok: true, phrases: dataOps.listQuickPhrases(user.id) });
+    },
+  },
+  {
+    id: 'quick-phrases-put', methods: ['PUT'], exactPaths: ['/api/quick-phrases'], auth: 'bearer-strict',
+    bodySchema: { allowedKeys: ['phrases'], errorCode: 'invalid_quick_phrases' },
+    handle: ({ response, user, body }) => {
+      const phrases = dataOps.mergeQuickPhrases(user.id, body.phrases);
+      broadcastAccountTopicPush(user.id, ZTERM_QUICK_PHRASES_PUSH_TOPIC, { phrases });
+      serveJson(response, { ok: true, phrases });
+    },
+  },
+  {
+    id: 'app-topic-push', methods: ['POST'], exactPaths: ['/api/app/topic-push'], auth: 'bearer-strict',
+    bodySchema: { allowedKeys: ['topic', 'body'], errorCode: 'invalid_app_topic' },
+    handle: ({ response, user, body }) => {
+      isAccountBroadcastTopic(body.topic) || failWith(new ApiRouteError(400, 'invalid_app_topic', 'topic is not an allowed account broadcast topic'));
+      const pushBody = typeof body.body === 'object' && body.body !== null && !Array.isArray(body.body)
+        ? body.body as Record<string, unknown>
+        : {};
+      broadcastAccountTopicPush(user.id, body.topic as string, pushBody);
+      serveJson(response, { ok: true, topic: body.topic, sentAtMs: Date.now() });
+    },
   },
   {
     id: 'layouts-list', methods: ['GET'], exactPaths: ['/api/layouts'], auth: 'bearer-strict',
@@ -1730,6 +1774,16 @@ function broadcastGlobalNetworkPolicy(userId: string, policy: GlobalNetworkPrior
     .filter((stream) => stream.userId === userId)
     .forEach((stream) => sendDeviceEnvelope(stream.socket, {
       type: 'global-network-policy-update',
+      payload,
+    }));
+}
+
+function broadcastAccountTopicPush(userId: string, topic: string, body: Record<string, unknown>) {
+  const payload = { topic, body, sentAtMs: Date.now() };
+  Array.from(deviceStreams.values())
+    .filter((stream) => stream.userId === userId)
+    .forEach((stream) => sendDeviceEnvelope(stream.socket, {
+      type: 'app-topic-push',
       payload,
     }));
 }

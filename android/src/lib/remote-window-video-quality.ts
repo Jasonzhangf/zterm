@@ -2,6 +2,7 @@ import {
   computePixelBudgetBitrateBps,
   computeResolutionScaledBitrateBps,
   createStorageSchemaTable,
+  createTypedSignalChannel,
   isDesktopDisplayTarget,
   resolveDefaultBrowserStorage,
   resolveRemoteWindowResolutionDimensions,
@@ -132,10 +133,15 @@ const VIDEO_ENUM_STORAGE_TABLE = createStorageSchemaTable({
 export const readRemoteWindowVideoCodec = () => VIDEO_ENUM_STORAGE_TABLE.codec.read();
 export const writeRemoteWindowVideoCodec = (v: RemoteWindowVideoCodecPreference) =>
   VIDEO_ENUM_STORAGE_TABLE.codec.write(v);
+export const remoteWindowResolutionScaleSignalChannel =
+  createTypedSignalChannel<RemoteWindowResolutionScale>();
+
 export const readRemoteWindowResolutionScale = () =>
   VIDEO_ENUM_STORAGE_TABLE.resolutionScale.read();
-export const writeRemoteWindowResolutionScale = (v: RemoteWindowResolutionScale) =>
+export const writeRemoteWindowResolutionScale = (v: RemoteWindowResolutionScale) => {
   VIDEO_ENUM_STORAGE_TABLE.resolutionScale.write(v);
+  remoteWindowResolutionScaleSignalChannel.publish(v);
+};
 export const readRemoteWindowBitrateTier = () => VIDEO_ENUM_STORAGE_TABLE.bitrateTier.read();
 export const writeRemoteWindowBitrateTier = (v: RemoteWindowBitrateTier) =>
   VIDEO_ENUM_STORAGE_TABLE.bitrateTier.write(v);
@@ -470,6 +476,7 @@ const base: RemoteWindowVideoProfile = {
       interactionActive ? spec.activeOverviewBps : spec.idleOverviewBps,
     ),
     overviewMaxFrameRateFps: interactionActive ? 1 : 2,
+    cursorMode: 'local-only',
   };
 if ((level === 0 || cause === 'none')) return base;
 const row = findDegradationRow(preference, cause, level as RemoteWindowVideoDegradationLevel);

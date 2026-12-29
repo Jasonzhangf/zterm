@@ -339,7 +339,7 @@ return health.activeStreams.map((s) => ({ host, hostLabel: label, stream: s }));
               textAlign: 'center',
             }}
           >
-            <div style={{ fontSize: '15px', fontWeight: 850 }}>
+            <div style={{ fontSize: '15px', fontWeight: 600 }}>
               <span>暂无已配置服务器</span>
               <span aria-hidden="true"> · </span>
               配置第一台服务器以开始终端会话
@@ -472,7 +472,7 @@ return health.activeStreams.map((s) => ({ host, hostLabel: label, stream: s }));
                           padding: '0 12px',
                           borderRadius: '10px',
                           fontSize: '13px',
-                          fontWeight: 850,
+                          fontWeight: 600,
                           border: '1px solid var(--zterm-panel-accent-border)',
                           background: 'var(--zterm-panel-active)',
                           color: 'var(--zterm-panel-accent)',
@@ -510,7 +510,7 @@ return health.activeStreams.map((s) => ({ host, hostLabel: label, stream: s }));
                             background: 'var(--zterm-panel-active)',
                             color: 'var(--zterm-panel-accent)',
                             fontSize: '11px',
-                            fontWeight: 750,
+                            fontWeight: 600,
                             cursor: 'pointer',
                           }}
                         >

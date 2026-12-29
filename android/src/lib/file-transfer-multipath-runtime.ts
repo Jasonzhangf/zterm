@@ -91,12 +91,12 @@ export function extractMultiPathTransferEndpoints(
     ? candidateFromHint(
         { host: raw.bridgeHost, port: raw.bridgePort },
         raw.bridgePort,
-        raw.authToken,
+        undefined,
         'bridge',
       )
     : null;
   const extraCandidates = (raw.candidateEndpoints ?? []).map((hint, idx) =>
-    candidateFromHint(hint, raw.bridgePort, raw.authToken, `cand-${idx}`),
+    candidateFromHint(hint, raw.bridgePort, undefined, `cand-${idx}`),
   );
   const seen = new Set<string>();
   const deduped = [primaryCandidate, bridgeCandidate, ...extraCandidates]

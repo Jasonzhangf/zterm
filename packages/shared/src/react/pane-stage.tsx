@@ -131,7 +131,8 @@ function PaneFrame<TTabId extends string>({
     flex: `${Math.max(0.01, slot.size)} 1 0%`,
     borderRadius: isDesktopSplit ? 0 : stageTokens.paneRadius,
     overflow: 'hidden',
-    outline: 'none',
+    outline: isDesktopSplit && slot.isActive ? '1px solid var(--design-outline-strong, rgba(125, 162, 224, 0.55))' : 'none',
+    outlineOffset: isDesktopSplit && slot.isActive ? -1 : undefined,
     backgroundColor: isDesktopSplit
       ? 'var(--shell-panelBg, var(--zterm-panel-bg, #0d0f11))'
       : slot.isActive

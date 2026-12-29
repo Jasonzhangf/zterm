@@ -32,7 +32,9 @@ Mac 文件浏览器中的大文件上传/下载在直连 daemon 可用时走 raw
 
 - daemon 侧 `/api/v1/remote-transfer` 与 `/api/v1/files/download` 的 raw body / raw response
   已存在；本轮不改变 daemon 协议与 `android/contracts/file-transfer-throughput.json` 的
-  16 KiB / 8-chunk wire contract。
+  Android mux 契约：每块 16 KiB，累计 ACK 上传窗口 16 块，下载原生批写 8 块。
+- HTTP 多路径上传独立按请求完成释放信用（跨路径共 16 个）。v2 最多 65,536 块，
+  有效字节上限为 min(8 GiB, chunkSize × 65,536)。共享端每块最多 16 KiB，故最多 1 GiB。
 - Android 原生 `downloadUrlToFile` 已有直连 raw HTTP 下载；本轮的共享 helper 与 Mac 路径
   不改变 Android 传输 FSM。
 - Wave 11 可复用 `streamFileUploadOverHttp` / `streamFileDownloadOverHttp` 消掉 Mac file hub

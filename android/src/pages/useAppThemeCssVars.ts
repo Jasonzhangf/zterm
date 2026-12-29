@@ -1,6 +1,6 @@
 import { useLayoutEffect } from 'react';
 import { SHELL_PALETTE } from '@zterm/shared/react/shell-palette';
-import { applyDesignTokens, DESIGN_TOKENS, type DesignTokenRole } from '@zterm/shared/react/design-tokens';
+import { applyDesignTokens, DESIGN_TOKENS } from '@zterm/shared/react/design-tokens';
 import { useEffectiveTerminalShellSkin } from '../lib/terminal-shell-skin';
 import { resolveSettingsTheme } from '../lib/mobile-ui';
 
@@ -14,8 +14,8 @@ function hexToRgba(hex: string, alpha: number): string {
 
 function buildThemeVariables(appTheme: ReturnType<typeof resolveSettingsTheme>): Record<string, string> {
   const tokens = DESIGN_TOKENS[appTheme.isDark ? 'dark' : 'light'];
-  const statusEntries = (['success', 'warning', 'danger'] as const).flatMap((role) => {
-    const color: string = tokens[role as DesignTokenRole];
+  const statusEntries = (['success', 'warning', 'danger', 'info'] as const).flatMap((role) => {
+    const color: string = tokens[role];
     return [
       [`--zterm-settings-${role}`, color],
       [`--zterm-settings-${role}-soft`, hexToRgba(color, 0.14)],
@@ -26,11 +26,6 @@ function buildThemeVariables(appTheme: ReturnType<typeof resolveSettingsTheme>):
   });
   // Flat baseline (DESIGN.md §2): selection is a neutral fill, never an accent wash.
   const selectionFill = `color-mix(in srgb, ${tokens.text} 8%, transparent)`;
-  const infoEntries = [
-    ['--zterm-dialog-info', tokens.accent],
-    ['--zterm-dialog-info-soft', `color-mix(in srgb, ${tokens.accent} 14%, transparent)`],
-    ['--zterm-dialog-info-border', `color-mix(in srgb, ${tokens.accent} 38%, transparent)`],
-  ] as const;
   return {
     '--zterm-settings-background': appTheme.background,
     '--zterm-settings-surface': appTheme.surface,
@@ -50,7 +45,7 @@ function buildThemeVariables(appTheme: ReturnType<typeof resolveSettingsTheme>):
     '--zterm-dialog-error-border': hexToRgba(tokens.danger, 0.38),
     '--zterm-dialog-accent-text': tokens.onPrimary,
     ...Object.fromEntries(statusEntries),
-    ...Object.fromEntries(infoEntries) };
+  };
 }
 
 /**

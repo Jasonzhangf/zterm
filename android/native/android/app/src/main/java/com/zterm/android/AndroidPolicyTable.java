@@ -437,4 +437,9 @@ final class AndroidPolicyTable {
         if (">".equals(op)) return a > b;
         return a >= b;
     }
+
+    public static Integer toNullableInt(Object result) {
+        if (result instanceof Number) return ((Number) result).intValue();
+        return null;
+    }
 }

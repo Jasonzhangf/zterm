@@ -1,4 +1,3 @@
-// @policy-table
 import {
   canSplitSinglePaneFormFactor,
   decideHarmonyContinuationAdaptation,

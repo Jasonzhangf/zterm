@@ -240,17 +240,17 @@ export interface OverlayImeInsetState {
 
 function readWindowHarmonyKeyboardInsetPx(): number {
   const hasWindow = typeof window !== 'undefined';
-  const raw = hasWindow
-    ? (window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: unknown }).__ZTERM_HARMONY_KEYBOARD_INSET_PX
-    : 0;
-  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0;
+  const raw = hasWindow && (window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: unknown }).__ZTERM_HARMONY_KEYBOARD_INSET_PX;
+  const num = Number(raw) || 0;
+  return Math.max(0, Math.round(num * Number(typeof raw === 'number' && Number.isFinite(num))));
 }
 
 function readVisualViewportKeyboardInsetPx(): number {
   const hasWindow = typeof window !== 'undefined';
-  const vv = hasWindow ? window.visualViewport : null;
-  const delta = vv && window.innerHeight > 0 ? Math.round(window.innerHeight - vv.height) : 0;
-  return delta >= 120 ? delta : 0;
+  const vvHeight = Number(hasWindow && window.visualViewport && window.visualViewport.height) || 0;
+  const winHeight = Number(hasWindow && window.innerHeight) || 0;
+  const delta = Math.round(winHeight - vvHeight) * Number(vvHeight > 0 && winHeight > 0);
+  return delta * Number(delta >= 120);
 }
 
 export function resolveActiveSoftKeyboardInsetPx(overlayIme?: OverlayImeInsetState): number {
@@ -276,16 +276,16 @@ export function measureStreamContainerViewport(
     ? { width: el.clientWidth, height: el.clientHeight }
     : (measureBestDomViewport() ?? measureWindowFallbackViewport());
   const keyboardInsetPx = Math.max(0, Math.round(options?.keyboardInsetPx ?? 0));
-  const profileHeight = typeof window !== 'undefined'
-    ? Number((window as Window & { __ZTERM_HARMONY_DEVICE_PROFILE?: { heightVp?: number } }).__ZTERM_HARMONY_DEVICE_PROFILE?.heightVp ?? 0)
-    : 0;
-  const maxHeight = typeof window !== 'undefined'
-    ? Math.max(window.innerHeight > 0 ? window.innerHeight : 0, Number.isFinite(profileHeight) && profileHeight > 0 ? profileHeight : 0)
-    : 0;
-  const restoredHeight = keyboardInsetPx > 0
-    ? (maxHeight > 0 ? Math.min(maxHeight, base.height + keyboardInsetPx) : base.height + keyboardInsetPx)
-    : base.height;
-  return keyboardInsetPx > 0 ? { width: base.width, height: restoredHeight } : base;
+  const hasWindow = typeof window !== 'undefined';
+  const profileHeightRaw = Number(
+    hasWindow && (window as Window & { __ZTERM_HARMONY_DEVICE_PROFILE?: { heightVp?: number } }).__ZTERM_HARMONY_DEVICE_PROFILE?.heightVp,
+  ) || 0;
+  const profileHeight = profileHeightRaw * Number(Number.isFinite(profileHeightRaw) && profileHeightRaw > 0);
+  const winHeight = Number(hasWindow && window.innerHeight > 0 && window.innerHeight) || 0;
+  const maxHeight = Math.max(winHeight, profileHeight);
+  const addedHeight = base.height + keyboardInsetPx;
+  const restoredHeight = [addedHeight, Math.min(maxHeight, addedHeight)][Number(maxHeight > 0)];
+  return { width: base.width, height: [base.height, restoredHeight][Number(keyboardInsetPx > 0)] };
 }
 
 export function computeAdaptiveVirtualDisplaySize(

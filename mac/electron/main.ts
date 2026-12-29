@@ -6,16 +6,18 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renam
 import { homedir, hostname, networkInterfaces } from 'node:os';
 import {
   computeClipboardContentHash,
+  normalizeQuickPhraseItems,
   removeQuickPhrase,
   upsertClipboardHistoryEntry,
   upsertQuickPhrase,
+  visibleQuickPhrases,
   type ClipboardHistoryItem,
   type QuickPhraseItem,
 } from '@zterm/shared/operators/clipboard-hub-chips';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { computeDefaultNonMaximizedBounds } from './floating-window-geometry.js';
-import { LocalTmuxManager } from './local-tmux.js';
+import { LocalTmuxManager, sendInputToSession } from './local-tmux.js';
 import {
   registerDesktopGatewayCommandTable,
   registerIpcEndpointTable,
@@ -374,7 +376,7 @@ function createRestorePillBrowserWindow(options: {
     }
   });
   const safeLabel = escapeHtmlText(options.displayLabel || '当前屏幕');
-  const html = `<!doctype html><html><body style="margin:0;background:#0f172a;color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;overflow:hidden;"><button type="button" onclick="window.location.href='zterm-pill://restore'" style="width:100%;height:100%;border:1px solid rgba(56,189,248,0.55);border-radius:10px;background:linear-gradient(135deg,#0f172a,#1e293b);color:#f8fafc;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:space-between;padding:0 12px;"><span>${safeLabel}</span><span style="color:#38bdf8;">点击展开</span></button></body></html>`;
+  const html = `<!doctype html><html><body style="margin:0;background:#0f172a;color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;overflow:hidden;"><button type="button" onclick="window.location.href='zterm-pill://restore'" style="width:100%;height:100%;border:1px solid rgba(248,250,252,0.28);border-radius:10px;background:#0f172a;color:#f8fafc;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:space-between;padding:0 12px;"><span>${safeLabel}</span><span style="color:#cbd5e1;">点击展开</span></button></body></html>`;
   void pill.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
   return {
     close: () => {
@@ -845,6 +847,36 @@ const MAC_DESKTOP_GATEWAY_COMMAND_TABLE: readonly DesktopGatewayCommandRow[] = [
     handler: async (params: { clientId: string; cols: number; rows: number }) => {
       await localTmuxManager.resize(params.clientId, params.cols, params.rows);
       return { clientId: params.clientId };
+    },
+  },
+  {
+    command: 'desktop.injectVoiceInput',
+    schema: { sessionName: 'nonEmptyString', text: 'rawString' },
+    invalidParamsMessage: 'sessionName, text required',
+    handler: async (params: {
+      sessionName: string;
+      text: string;
+      phase?: 'draft' | 'final';
+      final?: boolean;
+      sessionId?: string;
+      targetPaneId?: string;
+    }) => {
+      const injectedAtMs = Date.now();
+      const isFinal = params.phase === 'final' || params.final === true;
+      const sessionName = params.targetPaneId ? `${params.sessionName}:${params.targetPaneId}` : params.sessionName;
+      // `\x15` (C-u) clears the previous draft/final on the input line so
+      // streaming updates replace each other instead of appending; no Enter is
+      // sent, the user reviews/edits and submits manually.
+      await sendInputToSession(sessionName, `\x15${params.text}`);
+      return {
+        ok: true,
+        sessionName: params.sessionName,
+        phase: isFinal ? 'final' : 'draft',
+        final: isFinal,
+        ...(params.sessionId ? { sessionId: params.sessionId } : {}),
+        textLength: params.text.length,
+        injectedAtMs,
+      };
     },
   },
   {
@@ -1627,7 +1659,7 @@ try {
         ok: true,
         localItems,
         sharedItems: mergedShared,
-        quickPhrases: readJsonArrayFile<QuickPhraseItem>(quickPhrasesPath()),
+        quickPhrases: visibleQuickPhrases(normalizeQuickPhraseItems(readJsonArrayFile<QuickPhraseItem>(quickPhrasesPath()))),
         syncedToStorage: Boolean(storagePaths),
       };
     },
@@ -1690,22 +1722,22 @@ try {
   },
   {
     channel: 'zterm:clipboard-hub:save-phrase',
-    handler: (_event, payload: { phraseId?: string; title: string; content: string }) => {
+    handler: (_event, payload: { phraseId?: string; title: string; content: string; shortcutCode?: string }) => {
       const targetPath = quickPhrasesPath();
-      const existing = readJsonArrayFile<QuickPhraseItem>(targetPath);
+      const existing = normalizeQuickPhraseItems(readJsonArrayFile<QuickPhraseItem>(targetPath));
       const next = upsertQuickPhrase(existing, payload);
       writeJsonArrayFile(targetPath, next);
-      return { ok: true, quickPhrases: next };
+      return { ok: true, quickPhrases: visibleQuickPhrases(next), records: next };
     },
   },
   {
     channel: 'zterm:clipboard-hub:delete-phrase',
     handler: (_event, payload: { phraseId: string }) => {
       const targetPath = quickPhrasesPath();
-      const existing = readJsonArrayFile<QuickPhraseItem>(targetPath);
+      const existing = normalizeQuickPhraseItems(readJsonArrayFile<QuickPhraseItem>(targetPath));
       const next = removeQuickPhrase(existing, payload.phraseId);
       writeJsonArrayFile(targetPath, next);
-      return { ok: true, quickPhrases: next };
+      return { ok: true, quickPhrases: visibleQuickPhrases(next), records: next };
     },
   },
   {

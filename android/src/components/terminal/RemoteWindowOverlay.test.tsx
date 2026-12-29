@@ -12,7 +12,12 @@ import { resolveRemoteWindowGeometrySnapshot } from './remote-window-overlay-pro
 import { RemoteWindowQuickBarBody } from './RemoteWindowQuickBarBody';
 import { createRemoteWindowMessageRuntime } from '../../lib/remote-window-message-runtime';
 import { writeRemoteWindowHostApp, writeRemoteWindowNetworkHudOpen } from './remote-window-overlay-storage';
-import { writeRemoteWindowPinchToFullscreenMode } from '@zterm/shared';
+import {
+  createDefaultVirtualControlsState,
+  remoteVirtualControlsSignalChannel,
+  toggleVirtualControlCollapsed,
+  writeRemoteWindowPinchToFullscreenMode,
+} from '@zterm/shared';
 import { writeRemoteWindowResolutionScale } from '../../lib/remote-window-video-quality';
 import { sendRemoteWindowInputRuntime, updateRemoteWindowFocusRuntime } from '../../contexts/session-context-remote-window-runtime';
 import type {
@@ -6723,9 +6728,15 @@ describe('RemoteWindowOverlay', () => {
     const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({ streamId, mediaStream }));
 
     render(<RemoteWindowOverlay activeSessionId="workspace-unfocused-session" pendingStreamLaunchIntent={{ nonce: 1, sessionId: 'workspace-unfocused-session', target: makeTarget('workspace-unfocused-app', 'TextEdit', 'app-window') }} workspaceTabs={tabs} workspacePane workspaceFocused={false} requestTargets={requestTargets} startStream={startStream} sendInput={sendInput} />);
+    act(() => {
+      remoteVirtualControlsSignalChannel.publish(
+        toggleVirtualControlCollapsed(createDefaultVirtualControlsState(), 'virtual-mouse'),
+      );
+    });
     expect(screen.queryByRole('button', { name: '打开远程窗口' })).toBeNull();
     expect(screen.queryByRole('button', { name: '不应显示的标签' })).toBeNull();
     expect(screen.queryByTestId('remote-window-locked-toolbar')).toBeNull();
+    expect(screen.queryByTestId('remote-window-virtual-mouse')).toBeNull();
   });
 
   it('keeps a floating pinch and double tap in floating mode until drawer promotion', async () => {

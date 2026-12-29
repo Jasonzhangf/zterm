@@ -143,9 +143,9 @@ return () => {
                   padding: '2px 6px',
                   borderRadius: 5,
                   cursor: 'pointer',
-                  border: active ? '1px solid #2563eb' : '1px solid transparent',
-                  background: active ? '#2563eb' : 'transparent',
-                  color: active ? '#ffffff' : 'var(--shell-panelMuted)',
+                  border: active ? '1px solid var(--shell-panelMuted)' : '1px solid transparent',
+                  background: active ? 'var(--shell-panelActive)' : 'transparent',
+                  color: active ? 'var(--shell-panelActiveText)' : 'var(--shell-panelMuted)',
                   fontWeight: active ? 600 : 500,
                   whiteSpace: 'nowrap',
                 }}
@@ -187,8 +187,8 @@ return (visibleServers.length === 0) ? (<div className="mac-server-empty">暂无
                 ...(server.isOnline ? undefined : { opacity: 0.54 }),
                 ...(isSelected
                   ? {
-                      borderColor: '#3b82f6',
-                      background: 'rgba(59, 130, 246, 0.14)',
+                      borderColor: 'var(--shell-panelMuted)',
+                      background: 'var(--shell-panelActive)',
                     }
                   : undefined),
               }}
@@ -215,7 +215,7 @@ return (visibleServers.length === 0) ? (<div className="mac-server-empty">暂无
                                                 if ((trimmed)) onRenameServer?.(server.id, trimmed);
                         setEditingServerId(null);
                       }}
-                      style={{ width: '100%', padding: '2px 6px', borderRadius: 4, background: '#1f2937', color: '#f3f4f6', border: '1px solid #3b82f6' }}
+                      style={{ width: '100%', padding: '2px 6px', borderRadius: 4, background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', border: '1px solid var(--shell-panelMuted)' }}
                     />
                   ) : (
                     <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -270,7 +270,7 @@ return (visibleServers.length === 0) ? (<div className="mac-server-empty">暂无
                 <span>{server.endpointLabel}</span>
                 {server.daemonLabel ? <em>{server.daemonLabel}</em> : null}
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
-                  <span style={{ fontSize: 11, padding: '1px 5px', borderRadius: 4, background: 'rgba(59,130,246,0.18)', color: '#93c5fd' }}>
+                  <span style={{ fontSize: 11, padding: '1px 5px', borderRadius: 4, background: 'var(--shell-panelActive)', color: 'var(--shell-panelActiveText)' }}>
                     {server.isOnline ? '在线' : '离线'}
                   </span>
                   {healthByServerId[server.id] ? (
@@ -313,9 +313,9 @@ return (visibleServers.length === 0) ? (<div className="mac-server-empty">暂无
                           fontSize: 11,
                           padding: '1px 6px',
                           borderRadius: 4,
-                          border: '1px solid rgba(59,130,246,0.45)',
-                          background: 'rgba(59,130,246,0.15)',
-                          color: '#93c5fd',
+                          border: '1px solid var(--shell-panelMuted)',
+                          background: 'var(--shell-panelActive)',
+                          color: 'var(--shell-panelActiveText)',
                           cursor: 'pointer',
                         }}
                       >

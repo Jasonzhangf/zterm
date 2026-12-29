@@ -206,9 +206,9 @@ const RAIL_BUTTON_STYLE: CSSProperties = {
 };
 
 const ACTIVE_BUTTON_STYLE: CSSProperties = {
-  background: 'var(--zterm-settings-accent)',
-  color: 'var(--zterm-settings-accent-text)',
-  border: '1px solid transparent',
+  background: 'var(--zterm-panel-active)',
+  color: 'var(--zterm-panel-active-text)',
+  border: '1px solid var(--zterm-panel-border)',
 };
 
 const PHRASE_STACK_STYLE: CSSProperties = {

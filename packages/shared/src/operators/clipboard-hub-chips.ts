@@ -1,6 +1,8 @@
 // @policy-table
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm.js';
 
+export * from './clipboard-hub-quick-phrases.js';
+
 export type ClipboardEntryKind = 'text' | 'image';
 export type ClipboardFilterMode = 'mixed-chronological' | 'text-only' | 'images-only';
 
@@ -14,14 +16,6 @@ export interface ClipboardHistoryItem {
   readonly createdAt: string;
   readonly updatedAtMs: number;
   readonly shared?: boolean;
-}
-
-export interface QuickPhraseItem {
-  readonly phraseId: string;
-  readonly title: string;
-  readonly content: string;
-  readonly createdAt: string;
-  readonly updatedAt: string;
 }
 
 export interface ClipboardFilterInput {
@@ -77,55 +71,10 @@ export function upsertClipboardHistoryEntry(
   return [incoming, ...deduped].slice(0, maxItems);
 }
 
-export function createQuickPhraseDraftFromClipboard(
-  entry: ClipboardHistoryItem,
-): { title: string; content: string } {
-  const content = entry.text ?? '';
-  const firstLine = content.split(/\r?\n/).find((line) => line.trim().length > 0)?.trim() ?? '快捷短语';
-  const title = firstLine.length > 28 ? `${firstLine.slice(0, 28)}…` : firstLine;
-  return { title, content };
-}
-
-export function upsertQuickPhrase(
-  phrases: readonly QuickPhraseItem[],
-  input: { phraseId?: string; title: string; content: string },
-  nowIso = new Date().toISOString(),
-): readonly QuickPhraseItem[] {
-  const trimmedContent = input.content;
-  const trimmedTitle = input.title.trim() || '未命名短语';
-  const existing = input.phraseId
-    ? phrases.find((p) => p.phraseId === input.phraseId)
-    : undefined;
-
-  const nextItem: QuickPhraseItem = existing
-    ? {
-        ...existing,
-        title: trimmedTitle,
-        content: trimmedContent,
-        updatedAt: nowIso,
-      }
-    : {
-        phraseId: input.phraseId || `phrase-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
-        title: trimmedTitle,
-        content: trimmedContent,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
-
-  const rest = phrases.filter((p) => p.phraseId !== nextItem.phraseId);
-  return [nextItem, ...rest];
-}
-
-export function removeQuickPhrase(
-  phrases: readonly QuickPhraseItem[],
-  phraseId: string,
-): readonly QuickPhraseItem[] {
-  return phrases.filter((p) => p.phraseId !== phraseId);
-}
-
 function hashClipboardRaw(kind: ClipboardEntryKind, raw: string): string {
   const prime = 0x100000001b3n;
-  const hash = Array.from(raw).reduce(
+  // Clipboard peers hash UTF-16 code units, including both halves of surrogate pairs.
+  const hash = raw.split('').reduce(
     (acc, ch) => BigInt.asUintN(64, (acc ^ BigInt(ch.charCodeAt(0))) * prime),
     0xcbf29ce484222325n,
   );
