@@ -1450,11 +1450,22 @@ fn activate_running_app(pid: i32) {
         fn objc_getClass(name: *const std::ffi::c_char) -> *const c_void;
         fn sel_registerName(name: *const std::ffi::c_char) -> *const c_void;
         fn objc_msgSend();
+        fn objc_autoreleasePoolPush() -> *mut c_void;
+        fn objc_autoreleasePoolPop(pool: *mut c_void);
+    }
+    struct AutoreleasePoolGuard(*mut c_void);
+    impl Drop for AutoreleasePoolGuard {
+        fn drop(&mut self) {
+            unsafe {
+                objc_autoreleasePoolPop(self.0);
+            }
+        }
     }
     if pid <= 0 {
         return;
     }
     unsafe {
+        let _pool = AutoreleasePoolGuard(objc_autoreleasePoolPush());
         let cls = objc_getClass(b"NSRunningApplication\0".as_ptr().cast());
         if cls.is_null() {
             return;
@@ -1881,4 +1892,18 @@ pub fn maximize_window_on_bounds(
         }
     }
     moved
+}
+
+#[cfg(test)]
+mod autorelease_pool_red_tests {
+    #[test]
+    fn activate_running_app_wraps_objc_calls_in_autorelease_pool() {
+        let src = include_str!("ax_window.rs");
+        let marker = "fn activate_running_app(pid: i32)";
+        let start = src.find(marker).expect("activate_running_app must exist");
+        let slice = &src[start..src.len().min(start + 1200)];
+        assert!(slice.contains("objc_autoreleasePoolPush"));
+        assert!(slice.contains("objc_autoreleasePoolPop"));
+        assert!(slice.contains("impl Drop for AutoreleasePoolGuard"));
+    }
 }

@@ -3,9 +3,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::AtomicBool;
-#[cfg(windows)]
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -117,6 +115,9 @@ pub fn is_target_lane_media_reply(msg_type: &str) -> bool {
     TARGET_LANE_MEDIA_REPLY_TYPES.contains(&msg_type)
 }
 
+const HUNG_RESTART_FAILURE_THRESHOLD: u32 = 3;
+const HUNG_RESTART_COOLDOWN_MS: u64 = 30_000;
+
 pub struct MediaBridge {
     zterm_dir: PathBuf,
     bin_path: PathBuf,
@@ -133,6 +134,8 @@ pub struct MediaBridge {
     session0_notice_logged: AtomicBool,
     #[cfg(windows)]
     last_session0_revive_ms: AtomicU64,
+    consecutive_catalog_failures: AtomicU32,
+    last_unhealthy_restart_ms: AtomicU64,
     connect_attempts_override: Option<usize>,
     #[cfg(test)]
     test_duplex_connector: Option<TestDuplexConnector>,
@@ -249,6 +252,8 @@ impl MediaBridge {
             session0_notice_logged: AtomicBool::new(false),
             #[cfg(windows)]
             last_session0_revive_ms: AtomicU64::new(0),
+            consecutive_catalog_failures: AtomicU32::new(0),
+            last_unhealthy_restart_ms: AtomicU64::new(0),
             connect_attempts_override: None,
             #[cfg(test)]
             test_duplex_connector: None,
@@ -680,6 +685,62 @@ impl MediaBridge {
         Ok(())
     }
 
+    pub fn record_catalog_success(&self) {
+        self.consecutive_catalog_failures.store(0, Ordering::Release);
+    }
+
+    pub async fn report_catalog_failure_and_recover(&self) -> bool {
+        let failures = self
+            .consecutive_catalog_failures
+            .fetch_add(1, Ordering::AcqRel)
+            .saturating_add(1);
+        if failures < HUNG_RESTART_FAILURE_THRESHOLD
+            || self.external_media_host
+            || self.skip_spawn_for_test
+            || !self.is_available()
+        {
+            return false;
+        }
+        let health_url = format!("http://127.0.0.1:{}/api/health", self.port);
+        if let Ok(resp) = self.http_client.get(&health_url).send().await {
+            if resp.status().is_success() {
+                self.record_catalog_success();
+                return false;
+            }
+        }
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let prev_ms = self.last_unhealthy_restart_ms.load(Ordering::Acquire);
+        if prev_ms != 0 && now_ms.saturating_sub(prev_ms) < HUNG_RESTART_COOLDOWN_MS {
+            return false;
+        }
+        if self
+            .last_unhealthy_restart_ms
+            .compare_exchange(prev_ms, now_ms, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return false;
+        }
+        eprintln!(
+            "zterm-media-rs unresponsive on port {} after {} failures; restarting owned sidecar",
+            self.port, failures
+        );
+        if let Ok(mut guard) = self.child.lock() {
+            if let Some(ref mut c) = *guard {
+                if let Ok(None) = c.try_wait() {
+                    let _ = c.kill();
+                    let _ = c.wait();
+                }
+            }
+            *guard = None;
+        }
+        self.record_catalog_success();
+        self.ensure_running();
+        true
+    }
+
     #[cfg(test)]
     pub fn new_for_test_port(port: u16) -> Arc<Self> {
         Arc::new(Self {
@@ -695,6 +756,8 @@ impl MediaBridge {
             session0_notice_logged: AtomicBool::new(false),
             #[cfg(windows)]
             last_session0_revive_ms: AtomicU64::new(0),
+            consecutive_catalog_failures: AtomicU32::new(0),
+            last_unhealthy_restart_ms: AtomicU64::new(0),
             connect_attempts_override: Some(1),
             test_duplex_connector: None,
         })
@@ -715,6 +778,8 @@ impl MediaBridge {
             session0_notice_logged: AtomicBool::new(false),
             #[cfg(windows)]
             last_session0_revive_ms: AtomicU64::new(0),
+            consecutive_catalog_failures: AtomicU32::new(0),
+            last_unhealthy_restart_ms: AtomicU64::new(0),
             connect_attempts_override: Some(1),
             test_duplex_connector: None,
         })
@@ -735,9 +800,41 @@ impl MediaBridge {
             session0_notice_logged: AtomicBool::new(false),
             #[cfg(windows)]
             last_session0_revive_ms: AtomicU64::new(0),
+            consecutive_catalog_failures: AtomicU32::new(0),
+            last_unhealthy_restart_ms: AtomicU64::new(0),
             connect_attempts_override: Some(1),
             test_duplex_connector: Some(connector),
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_for_hung_test(bin_path: PathBuf, port: u16, timeout: Duration) -> Arc<Self> {
+        Arc::new(Self {
+            zterm_dir: bin_path.parent().unwrap_or(std::path::Path::new(".")).to_path_buf(),
+            bin_path,
+            port,
+            ipc_token: "hung-test-token".to_string(),
+            child: Mutex::new(None),
+            sessions: Mutex::new(HashMap::new()),
+            http_client: reqwest::Client::builder()
+                .timeout(timeout)
+                .build()
+                .unwrap(),
+            external_media_host: false,
+            skip_spawn_for_test: false,
+            session0_notice_logged: AtomicBool::new(false),
+            #[cfg(windows)]
+            last_session0_revive_ms: AtomicU64::new(0),
+            consecutive_catalog_failures: AtomicU32::new(0),
+            last_unhealthy_restart_ms: AtomicU64::new(0),
+            connect_attempts_override: Some(1),
+            test_duplex_connector: None,
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn child_pid(&self) -> Option<u32> {
+        self.child.lock().ok().and_then(|g| g.as_ref().map(Child::id))
     }
 
     pub fn shutdown(&self) {
@@ -943,4 +1040,53 @@ async fn request_paste_with_receipt_accepts_frames_over_16mib() {
         .await
         .expect("18 MiB frame must succeed without broken pipe");
     server.await.unwrap();
+}
+
+#[tokio::test]
+async fn report_catalog_failure_respects_threshold_success_reset_and_cooldown() {
+    let dir = std::env::temp_dir().join(format!("zterm-media-recover-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let fake_bin = dir.join("fake-media");
+    std::fs::write(&fake_bin, "#!/bin/sh\nsleep 30\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let closed_port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let bridge = Arc::new(MediaBridge {
+        zterm_dir: dir.clone(),
+        bin_path: fake_bin,
+        port: closed_port,
+        ipc_token: "recover-token".to_string(),
+        child: Mutex::new(None),
+        sessions: Mutex::new(HashMap::new()),
+        http_client: reqwest::Client::builder()
+            .timeout(Duration::from_millis(200))
+            .build()
+            .unwrap(),
+        external_media_host: false,
+        skip_spawn_for_test: false,
+        session0_notice_logged: AtomicBool::new(false),
+        #[cfg(windows)]
+        last_session0_revive_ms: AtomicU64::new(0),
+        consecutive_catalog_failures: AtomicU32::new(0),
+        last_unhealthy_restart_ms: AtomicU64::new(0),
+        connect_attempts_override: Some(1),
+        test_duplex_connector: None,
+    });
+    assert!(!bridge.report_catalog_failure_and_recover().await);
+    assert!(!bridge.report_catalog_failure_and_recover().await);
+    bridge.record_catalog_success();
+    assert!(!bridge.report_catalog_failure_and_recover().await);
+    assert!(!bridge.report_catalog_failure_and_recover().await);
+    assert!(bridge.report_catalog_failure_and_recover().await);
+    // Cooldown prevents thrashing on immediate subsequent failures.
+    assert!(!bridge.report_catalog_failure_and_recover().await);
+    assert!(!bridge.report_catalog_failure_and_recover().await);
+    assert!(!bridge.report_catalog_failure_and_recover().await);
+    bridge.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
 }

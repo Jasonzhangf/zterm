@@ -38,6 +38,17 @@ import {
 
 const VIRTUAL_DISPLAY_IME_SETTLE_MS = 800;
 
+const NON_TRANSPORT_CATALOG_ERROR_MARKERS = [
+  '当前主机没有可用的应用窗口',
+  '分区窗口类型与位置不匹配',
+  '无法读取主机的串流窗口列表',
+  '主机返回的串流窗口列表格式错误',
+  'remote_window_catalog_unavailable',
+  'remote_window_catalog_invalid',
+  'WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE',
+  'Windows 当前已锁屏',
+] as const;
+
 function readEventKeyboardInsetHeight(event: Event): number {
   const detail = (event as CustomEvent<{ height?: unknown; bottom?: unknown; inset?: unknown }>).detail;
   const raw = detail?.height ?? detail?.bottom ?? detail?.inset;
@@ -303,7 +314,7 @@ const INITIAL_TARGETS_MAX_AUTO_RECOVERIES = 3;
 const INITIAL_TARGETS_RETRY_DELAY_MS = 1_800;
 useEffect(() => {
   initialTargetsRecoveryAttemptRef.current = 0;
-}, [connectedId, launch]);
+}, [launch, canonicalHostKey]);
 useEffect(() => (launch || !connectedId || error || !requestTargets) ? undefined : (() => {
 let current = true;
 let timeoutId: number | null = null;
@@ -324,8 +335,7 @@ setLaunch({ nonce: Date.now(), sessionId: connectedId, target });
 })()).catch(cause => {
       if (!current || !mounted.current) return;
       const errMessage = cause instanceof Error ? cause.message : '无法读取主机窗口';
-      const deterministicCatalogError = errMessage.includes('当前主机没有可用的应用窗口')
-        || errMessage.includes('分区窗口类型与位置不匹配');
+      const deterministicCatalogError = NON_TRANSPORT_CATALOG_ERROR_MARKERS.some((marker) => errMessage.includes(marker));
       const canAutoRecover = !workspaceCandidate
         && Boolean(host)
         && Boolean(onPrepareStreamHost)
@@ -506,11 +516,9 @@ const STUCK_CONNECTING_FORCE_RECOVER_MS = 8_000;
 const setupControlRecoverEffect = () => {
   const isConnecting = session?.state === 'connecting' || session?.state === 'reconnecting';
   const attempt = controlRecoverAttemptRef.current;
-  const delay = isConnecting
-    ? STUCK_CONNECTING_FORCE_RECOVER_MS
-    : attempt < CONTROL_RECOVER_DELAYS_MS.length
-      ? CONTROL_RECOVER_DELAYS_MS[attempt]!
-      : null;
+  const delay = attempt < CONTROL_RECOVER_DELAYS_MS.length
+    ? (isConnecting ? STUCK_CONNECTING_FORCE_RECOVER_MS : CONTROL_RECOVER_DELAYS_MS[attempt]!)
+    : null;
   clearControlRecoverTimer();
   delay !== null && (controlRecoverTimerRef.current = window.setTimeout(() => {
     controlRecoverTimerRef.current = null;

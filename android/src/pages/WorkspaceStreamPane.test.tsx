@@ -1251,7 +1251,7 @@ it('force-recovers a stuck connecting control session even when launch is null',
   vi.useFakeTimers();
   try {
     const host = { id: 'host', daemonHostId: 'studio', bridgeHost: '100.66.1.82', bridgePort: 3333 };
-    const onPrepareStreamHost = vi.fn(() => 'ctl-stuck');
+    const onPrepareStreamHost = vi.fn((_h?: unknown, _opts?: { forceReconnect?: boolean }) => 'ctl-stuck');
 
     render(
       <WorkspaceStreamPane
@@ -1275,6 +1275,120 @@ it('force-recovers a stuck connecting control session even when launch is null',
       await vi.advanceTimersByTimeAsync(8_100);
     });
     expect(onPrepareStreamHost).toHaveBeenCalledWith(host, { forceReconnect: true });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('does not force-reconnect shared host transport when daemon returns media catalog unavailable', async () => {
+  const host = { id: 'host', daemonHostId: 'studio', bridgeHost: '100.66.1.82', bridgePort: 3333 };
+  const requestTargets = vi.fn().mockRejectedValue(new Error('无法读取主机的串流窗口列表'));
+  const onPrepareStreamHost = vi.fn(() => 'ctl-1');
+
+  render(
+    <WorkspaceStreamPane
+      {...({
+        slot: 'book/catalog-unavailable',
+        content: { kind: 'stream', connectionRef: 'host', targetRef: 'app-1' },
+        workspaceHosts: [host],
+        workspaceControls: [{ ...host, id: 'ctl-1', state: 'connected' }],
+        workspaceCandidate: false,
+        onPrepareStreamHost,
+        overlay: { requestTargets },
+        onRequestRemoteWindowStreamStart: vi.fn(),
+        select: vi.fn(),
+        renderRemoteWindow: () => <div data-testid="should-not-launch" />,
+      } as unknown as ComponentProps<typeof WorkspaceStreamPane>)}
+    />,
+  );
+
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toContain('无法读取主机的串流窗口列表');
+  expect(onPrepareStreamHost).not.toHaveBeenCalledWith(host, { forceReconnect: true });
+  expect(requestTargets).toHaveBeenCalledTimes(1);
+});
+
+it('caps initial target timeout force-reconnects even when connectedId flaps across reconnects', async () => {
+  vi.useFakeTimers();
+  try {
+    const host = { id: 'host', daemonHostId: 'studio', bridgeHost: '100.66.1.82', bridgePort: 3333 };
+    const requestTargets = vi.fn(() => new Promise(() => undefined));
+    const onPrepareStreamHost = vi.fn((_h?: unknown, _opts?: { forceReconnect?: boolean }) => 'ctl-1');
+    const makePane = (state: string) => (
+      <WorkspaceStreamPane
+        {...({
+          slot: 'book/timeout-cap',
+          content: { kind: 'stream', connectionRef: 'host', targetRef: 'app-1' },
+          workspaceHosts: [host],
+          workspaceControls: [{ ...host, id: 'ctl-1', state }],
+          workspaceCandidate: false,
+          onPrepareStreamHost,
+          overlay: { requestTargets },
+          onRequestRemoteWindowStreamStart: vi.fn(),
+          select: vi.fn(),
+          renderRemoteWindow: () => <div data-testid="never-launched" />,
+        } as unknown as ComponentProps<typeof WorkspaceStreamPane>)}
+      />
+    );
+
+    const view = render(makePane('connected'));
+    for (let i = 0; i < 4; i += 1) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6_100);
+      });
+      view.rerender(makePane('reconnecting'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      view.rerender(makePane('connected'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_900);
+      });
+    }
+
+    const forceCalls = onPrepareStreamHost.mock.calls.filter(
+      (call) => (call[1] as { forceReconnect?: boolean } | undefined)?.forceReconnect === true,
+    );
+    expect(forceCalls.length).toBeLessThanOrEqual(3);
+    expect(screen.getByRole('alert').textContent).toContain('读取主机窗口超时');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('caps stuck-connecting force-reconnect retries instead of spinning forever', async () => {
+  vi.useFakeTimers();
+  try {
+    const host = { id: 'host', daemonHostId: 'studio', bridgeHost: '100.66.1.82', bridgePort: 3333 };
+    const onPrepareStreamHost = vi.fn((_h?: unknown, _opts?: { forceReconnect?: boolean }) => 'ctl-stuck');
+
+    render(
+      <WorkspaceStreamPane
+        {...({
+          slot: 'book/stuck-connecting-cap',
+          content: { kind: 'stream', connectionRef: 'host', targetRef: 'app-1' },
+          workspaceHosts: [host],
+          workspaceControls: [{ ...host, id: 'ctl-stuck', state: 'connecting' }],
+          workspaceCandidate: false,
+          onPrepareStreamHost,
+          overlay: { requestTargets: vi.fn() },
+          onRequestRemoteWindowStreamStart: vi.fn(),
+          select: vi.fn(),
+          renderRemoteWindow: () => <div data-testid="never-launched" />,
+        } as unknown as ComponentProps<typeof WorkspaceStreamPane>)}
+      />,
+    );
+
+    for (let i = 0; i < 6; i += 1) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(8_100);
+      });
+    }
+
+    const forceCalls = onPrepareStreamHost.mock.calls.filter(
+      (call) => (call[1] as { forceReconnect?: boolean } | undefined)?.forceReconnect === true,
+    );
+    expect(forceCalls.length).toBeLessThanOrEqual(4);
   } finally {
     vi.useRealTimers();
   }

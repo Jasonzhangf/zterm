@@ -264,12 +264,73 @@ mod tests {
         assert_eq!(reply["payload"]["activeGroups"][0]["groupId"], "app-group:-11:1:0");
         assert_eq!(reply["payload"]["activeGroups"][0]["kind"], "app-group");
     }
+
+    #[tokio::test]
+    async fn recovers_hung_sidecar_after_repeated_catalog_timeouts() {
+        let dir = std::env::temp_dir().join(format!("zterm-catalog-hung-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake_bin = dir.join("fake-media-rs");
+        std::fs::write(&fake_bin, "#!/bin/sh\nsleep 30\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&fake_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let hung_server = tokio::spawn(async move {
+            loop {
+                if let Ok((sock, _)) = listener.accept().await {
+                    tokio::spawn(async move {
+                        let _held = sock;
+                        tokio::time::sleep(Duration::from_secs(30)).await;
+                    });
+                }
+            }
+        });
+        let bridge = crate::operators::media_bridge::MediaBridge::new_for_hung_test(
+            fake_bin,
+            port,
+            Duration::from_millis(120),
+        );
+        bridge.ensure_running();
+        let initial_pid = bridge.child_pid().expect("initial sidecar pid");
+        let catalog = Arc::new(RemoteWindowCatalog {
+            media_port: port,
+            http_client: reqwest::Client::builder()
+                .timeout(Duration::from_millis(150))
+                .build()
+                .unwrap(),
+            unlock: None,
+            media_bridge: Some(Arc::clone(&bridge)),
+        });
+
+        // Failures #1 and #2 must NOT kill the running child process.
+        assert_eq!(catalog.list_targets("r1").await["type"], "remote-window-error");
+        assert_eq!(bridge.child_pid(), Some(initial_pid));
+        assert_eq!(catalog.list_targets("r2").await["type"], "remote-window-error");
+        assert_eq!(bridge.child_pid(), Some(initial_pid));
+
+        // Failure #3 probes /api/health, finds it hung, kills initial_pid, and respawns.
+        assert_eq!(catalog.list_targets("r3").await["type"], "remote-window-error");
+        let replaced_pid = bridge.child_pid().expect("replaced sidecar pid");
+        assert_ne!(replaced_pid, initial_pid);
+
+        // Cooldown prevents restart thrashing on immediate subsequent timeouts.
+        assert_eq!(catalog.list_targets("r4").await["type"], "remote-window-error");
+        assert_eq!(bridge.child_pid(), Some(replaced_pid));
+
+        hung_server.abort();
+        bridge.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 pub struct RemoteWindowCatalog {
     media_port: u16,
     http_client: reqwest::Client,
     unlock: Option<Arc<crate::operators::windows_unlock::WindowsUnlockManager>>,
+    media_bridge: Option<Arc<crate::operators::media_bridge::MediaBridge>>,
 }
 
 // One queue per physical connection. Closing the connection drops all HTTP
@@ -340,21 +401,10 @@ impl CatalogRequests {
 }
 
 impl RemoteWindowCatalog {
-    pub fn new(media_port: u16) -> Arc<Self> {
-        let http_client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(3))
-            .build()
-            .expect("build media catalog HTTP client");
-        Arc::new(Self {
-            media_port,
-            http_client,
-            unlock: None,
-        })
-    }
-
-    pub fn with_unlock(
+    fn build(
         media_port: u16,
-        unlock: Arc<crate::operators::windows_unlock::WindowsUnlockManager>,
+        unlock: Option<Arc<crate::operators::windows_unlock::WindowsUnlockManager>>,
+        media_bridge: Option<Arc<crate::operators::media_bridge::MediaBridge>>,
     ) -> Arc<Self> {
         let http_client = reqwest::Client::builder()
             .timeout(Duration::from_secs(3))
@@ -363,8 +413,28 @@ impl RemoteWindowCatalog {
         Arc::new(Self {
             media_port,
             http_client,
-            unlock: Some(unlock),
+            unlock,
+            media_bridge,
         })
+    }
+
+    pub fn new(media_port: u16) -> Arc<Self> {
+        Self::build(media_port, None, None)
+    }
+
+    pub fn with_unlock(
+        media_port: u16,
+        unlock: Arc<crate::operators::windows_unlock::WindowsUnlockManager>,
+    ) -> Arc<Self> {
+        Self::build(media_port, Some(unlock), None)
+    }
+
+    pub fn with_unlock_and_media(
+        media_port: u16,
+        unlock: Arc<crate::operators::windows_unlock::WindowsUnlockManager>,
+        media_bridge: Arc<crate::operators::media_bridge::MediaBridge>,
+    ) -> Arc<Self> {
+        Self::build(media_port, Some(unlock), Some(media_bridge))
     }
 
     async fn list_targets(&self, request_id: &str) -> Value {
@@ -408,9 +478,23 @@ impl RemoteWindowCatalog {
             }
         }
         let parsed = match parsed_res {
-            Ok(value) => value,
+            Ok(value) => {
+                if let Some(ref media_bridge) = self.media_bridge {
+                    media_bridge.record_catalog_success();
+                }
+                value
+            }
             Err(e) => {
                 eprintln!("media catalog request failed: {e}");
+                if let Some(ref media_bridge) = self.media_bridge {
+                    if media_bridge.report_catalog_failure_and_recover().await {
+                        tokio::time::sleep(Duration::from_millis(300)).await;
+                        if let Ok(recovered) = self.read_catalog().await {
+                            media_bridge.record_catalog_success();
+                            return self.build_targets_response(request_id, recovered, &error, &locked_desktop_error).await;
+                        }
+                    }
+                }
                 if cfg!(windows) && !crate::operators::media_bridge::has_interactive_window_station() {
                     let st = if let Some(ref unlock) = self.unlock {
                         Some(unlock.status().await)
@@ -425,6 +509,16 @@ impl RemoteWindowCatalog {
                 );
             }
         };
+        self.build_targets_response(request_id, parsed, &error, &locked_desktop_error).await
+    }
+
+    async fn build_targets_response(
+        &self,
+        request_id: &str,
+        parsed: Value,
+        error: &impl Fn(&str, &str) -> Value,
+        locked_desktop_error: &impl Fn(&str, Option<crate::operators::windows_unlock::UnlockStatus>) -> Value,
+    ) -> Value {
         if let Some(code) = parsed.get("error").and_then(Value::as_str) {
             let msg = parsed
                 .get("message")

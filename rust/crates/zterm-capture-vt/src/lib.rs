@@ -2320,4 +2320,51 @@ mod tests {
         assert_eq!(resolve_vt_effective_average_bitrate_bps(1_200_000, 0, 15), 1_200_000);
         assert_eq!(resolve_vt_effective_average_bitrate_bps(1_200_000, 30, 15), 1_200_000);
     }
+
+    #[test]
+    fn macos_swift_cdecl_entrypoints_wrap_body_in_autoreleasepool() {
+        let swift = include_str!("../native/capture_vt.swift");
+        let required = [
+            "zterm_list_window_targets_json",
+            "zterm_cu_capture_screenshot_json",
+            "zterm_vt_start",
+            "zterm_vt_stop",
+            "zterm_vt_refresh_capture",
+            "zterm_vt_switch_target",
+            "zterm_vt_switch_display",
+            "zterm_capture_display_bounds",
+            "zterm_vt_set_privacy_screen_active",
+            "zterm_vt_set_local_audio_muted",
+        ];
+        for symbol in required {
+            let marker = format!("@_cdecl(\"{symbol}\")");
+            let start = swift
+                .find(&marker)
+                .unwrap_or_else(|| panic!("missing Swift @_cdecl entrypoint {symbol}"));
+            let after_marker = &swift[start + marker.len()..];
+            let end = after_marker.find("@_cdecl(").unwrap_or(after_marker.len());
+            let body = &after_marker[..end];
+            assert!(
+                body.contains("autoreleasepool {"),
+                "Swift @_cdecl({symbol}) must wrap its body in `autoreleasepool {{ ... }}` to prevent non-RunLoop ObjC/CF leaks"
+            );
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn list_window_targets_json_on_worker_thread_succeeds_repeatedly() {
+        let handle = std::thread::spawn(|| {
+            for _ in 0..10 {
+                let raw = list_window_targets_json();
+                let parsed: serde_json::Value =
+                    serde_json::from_str(&raw).expect("valid JSON from list_window_targets_json");
+                assert!(
+                    parsed.get("windows").and_then(|v| v.as_array()).is_some(),
+                    "expected windows array in target catalog JSON"
+                );
+            }
+        });
+        handle.join().expect("worker thread must complete without panic or leak crash");
+    }
 }
