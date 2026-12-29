@@ -2552,45 +2552,47 @@ public func zterm_vt_start(
     tileCount: UInt32,
     isLanDirect: Bool
 ) -> UnsafeMutableRawPointer? {
-    let context = CaptureVtContext(
-        ctx: ctx,
-        onNalu: onNalu,
-        onError: onError,
-        useHevc: useHevc,
-        width: width,
-        height: height,
-        fps: fps,
-        bitrateBps: bitrateBps,
-        keyframeIntervalSec: keyframeIntervalSec,
-        targetPid: targetPid,
-        targetWindowId: targetWindowId
-    )
-    context.targetDisplayId = targetDisplayId
-    context.cropX = cropX
-    context.cropY = cropY
-    context.cropW = cropW
-    context.cropH = cropH
-    context.showsCursor = showsCursor
-    context.isLanDirect = isLanDirect
-    if tileCount > 0 {
-        guard let atlas = atlas, (2...8).contains(tileCount), width.isMultiple(of: 2),
-              height.isMultiple(of: 2), width <= Int32.max, height <= Int32.max else { return nil }
-        for i in 0..<Int(tileCount) {
-            let row = atlas.advanced(by: i * 6)
-            let rect = CGRect(x: Int(row[2]), y: Int(height) - Int(row[3]) - Int(row[5]),
-                              width: Int(row[4]), height: Int(row[5]))
-            guard !rect.isEmpty, CGRect(x: 0, y: 0, width: Int(width), height: Int(height)).contains(rect)
-                else { return nil }
-            context.tiles.append(AtlasTile(pid: Int32(bitPattern: row[0]), windowID: row[1], rect: rect))
+    return autoreleasepool {
+        let context = CaptureVtContext(
+            ctx: ctx,
+            onNalu: onNalu,
+            onError: onError,
+            useHevc: useHevc,
+            width: width,
+            height: height,
+            fps: fps,
+            bitrateBps: bitrateBps,
+            keyframeIntervalSec: keyframeIntervalSec,
+            targetPid: targetPid,
+            targetWindowId: targetWindowId
+        )
+        context.targetDisplayId = targetDisplayId
+        context.cropX = cropX
+        context.cropY = cropY
+        context.cropW = cropW
+        context.cropH = cropH
+        context.showsCursor = showsCursor
+        context.isLanDirect = isLanDirect
+        if tileCount > 0 {
+            guard let atlas = atlas, (2...8).contains(tileCount), width.isMultiple(of: 2),
+                  height.isMultiple(of: 2), width <= Int32.max, height <= Int32.max else { return nil }
+            for i in 0..<Int(tileCount) {
+                let row = atlas.advanced(by: i * 6)
+                let rect = CGRect(x: Int(row[2]), y: Int(height) - Int(row[3]) - Int(row[5]),
+                                  width: Int(row[4]), height: Int(row[5]))
+                guard !rect.isEmpty, CGRect(x: 0, y: 0, width: Int(width), height: Int(height)).contains(rect)
+                    else { return nil }
+                context.tiles.append(AtlasTile(pid: Int32(bitPattern: row[0]), windowID: row[1], rect: rect))
+            }
         }
+        let ptr = Unmanaged.passRetained(context).toOpaque()
+        context.startup.enter()
+        Task {
+            defer { context.startup.leave() }
+            await context.start()
+        }
+        return ptr
     }
-    let ptr = Unmanaged.passRetained(context).toOpaque()
-    context.startup.enter()
-    Task {
-        defer { context.startup.leave() }
-        await context.start()
-    }
-    return ptr
 }
 
 @_cdecl("zterm_vt_set_atlas_focus")
@@ -2709,9 +2711,11 @@ public func zterm_vt_set_source_rect(
 
 @_cdecl("zterm_vt_refresh_capture")
 public func zterm_vt_refresh_capture(handle: UnsafeMutableRawPointer?) {
-    guard let handle = handle else { return }
-    let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
-    context.refreshCapture()
+    autoreleasepool {
+        guard let handle = handle else { return }
+        let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
+        context.refreshCapture()
+    }
 }
 
 @_cdecl("zterm_vt_switch_target")
@@ -2720,9 +2724,11 @@ public func zterm_vt_switch_target(
     targetPid: Int32,
     targetWindowId: UInt32
 ) {
-    guard let handle = handle else { return }
-    let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
-    context.switchTarget(targetPid: targetPid, targetWindowId: targetWindowId)
+    autoreleasepool {
+        guard let handle = handle else { return }
+        let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
+        context.switchTarget(targetPid: targetPid, targetWindowId: targetWindowId)
+    }
 }
 
 @_cdecl("zterm_vt_switch_display")
@@ -2732,16 +2738,20 @@ public func zterm_vt_switch_display(
     width: UInt32,
     height: UInt32
 ) {
-    guard let handle = handle else { return }
-    let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
-    context.switchDisplay(targetDisplayId: targetDisplayId, width: width, height: height)
+    autoreleasepool {
+        guard let handle = handle else { return }
+        let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
+        context.switchDisplay(targetDisplayId: targetDisplayId, width: width, height: height)
+    }
 }
 
 @_cdecl("zterm_vt_stop")
 public func zterm_vt_stop(handle: UnsafeMutableRawPointer?) {
-    guard let handle = handle else { return }
-    let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeRetainedValue()
-    context.stop()
+    autoreleasepool {
+        guard let handle = handle else { return }
+        let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeRetainedValue()
+        context.stop()
+    }
 }
 
 private func ztermCatalogRectDict(_ rect: CGRect) -> [String: Any] {
@@ -2767,14 +2777,16 @@ private func ztermCatalogOnlineDisplays() -> [CGDirectDisplayID] {
 
 @_cdecl("zterm_capture_display_bounds")
 public func zterm_capture_display_bounds(_ displayId: UInt32, _ bounds: UnsafeMutablePointer<Double>) -> Bool {
-    guard ztermCatalogOnlineDisplays().contains(displayId) else { return false }
-    let rect = CGDisplayBounds(displayId)
-    guard !rect.isEmpty, !rect.isNull else { return false }
-    bounds[0] = rect.minX
-    bounds[1] = rect.minY
-    bounds[2] = rect.width
-    bounds[3] = rect.height
-    return true
+    return autoreleasepool {
+        guard ztermCatalogOnlineDisplays().contains(displayId) else { return false }
+        let rect = CGDisplayBounds(displayId)
+        guard !rect.isEmpty, !rect.isNull else { return false }
+        bounds[0] = rect.minX
+        bounds[1] = rect.minY
+        bounds[2] = rect.width
+        bounds[3] = rect.height
+        return true
+    }
 }
 
 private func ztermCatalogBestDisplay(for frame: CGRect, displays: [CGDirectDisplayID]) -> (id: CGDirectDisplayID, bounds: CGRect)? {
@@ -2794,109 +2806,111 @@ private func ztermCatalogBestDisplay(for frame: CGRect, displays: [CGDirectDispl
 
 @_cdecl("zterm_list_window_targets_json")
 public func zterm_list_window_targets_json() -> UnsafeMutablePointer<CChar>? {
-    // Stream-owned displays are resolved by their owner, never advertised
-    // as a second physical desktop while the stream is alive.
-    let displays = ztermCatalogOnlineDisplays().filter {
-        !(CGDisplayVendorNumber($0) == 0x5A54 && CGDisplayModelNumber($0) == 1)
-    }
-    // Use `.optionAll` instead of `.optionOnScreenOnly` so minimized apps (including
-    // unrelated apps minimized by desktop stage noise reduction) remain enumerable
-    // on phones and can be selected and un-minimized on demand.
-    let windowInfoList = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-    var displayEntries: [[String: Any]] = []
-    var onScreenAppEntries: [[String: Any]] = []
-    var offScreenAppEntries: [[String: Any]] = []
-    var seenWindowIds = Set<String>()
-    // Window bounds and pointer coordinates remain in desktop points. Only
-    // the capture geometry uses the display's actual backing pixel ratio.
-    var pixelScales = [CGDirectDisplayID: CGSize]()
-
-    for (index, displayId) in displays.enumerated() {
-        let bounds = CGDisplayBounds(displayId)
-        if let mode = CGDisplayCopyDisplayMode(displayId), mode.width > 0, mode.height > 0,
-           mode.pixelWidth > 0, mode.pixelHeight > 0 {
-            pixelScales[displayId] = CGSize(
-                width: CGFloat(mode.pixelWidth) / CGFloat(mode.width),
-                height: CGFloat(mode.pixelHeight) / CGFloat(mode.height))
+    return autoreleasepool {
+        // Stream-owned displays are resolved by their owner, never advertised
+        // as a second physical desktop while the stream is alive.
+        let displays = ztermCatalogOnlineDisplays().filter {
+            !(CGDisplayVendorNumber($0) == 0x5A54 && CGDisplayModelNumber($0) == 1)
         }
-        let label = displayId == CGMainDisplayID() ? "主显示器" : "显示器 \(index + 1)"
-        displayEntries.append([
-            "windowId": "display:\(displayId)",
-            "ownerName": "桌面全屏",
-            "appBundleId": "com.zterm.desktop",
-            "pid": 0,
-            "title": "\(label) (\(Int(bounds.width.rounded()))×\(Int(bounds.height.rounded())))",
-            "frame": ztermCatalogRectDict(bounds),
-            "displayId": String(displayId),
-            "displayBoundsTopLeftPx": ztermCatalogRectDict(bounds),
-        ])
-    }
+        // Use `.optionAll` instead of `.optionOnScreenOnly` so minimized apps (including
+        // unrelated apps minimized by desktop stage noise reduction) remain enumerable
+        // on phones and can be selected and un-minimized on demand.
+        let windowInfoList = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        var displayEntries: [[String: Any]] = []
+        var onScreenAppEntries: [[String: Any]] = []
+        var offScreenAppEntries: [[String: Any]] = []
+        var seenWindowIds = Set<String>()
+        // Window bounds and pointer coordinates remain in desktop points. Only
+        // the capture geometry uses the display's actual backing pixel ratio.
+        var pixelScales = [CGDirectDisplayID: CGSize]()
 
-    for info in windowInfoList {
-        guard let layerVal = (info[kCGWindowLayer as String] as? NSNumber)?.intValue, layerVal == 0 else { continue }
-        let alpha = (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1.0
-        if alpha <= 0 { continue }
-        guard
-            let pidNumber = info[kCGWindowOwnerPID as String] as? NSNumber,
-            let bounds = info[kCGWindowBounds as String] as? [String: Any],
-            let x = (bounds["X"] as? NSNumber)?.doubleValue,
-            let y = (bounds["Y"] as? NSNumber)?.doubleValue,
-            let width = (bounds["Width"] as? NSNumber)?.doubleValue,
-            let height = (bounds["Height"] as? NSNumber)?.doubleValue
-        else { continue }
-        if width < 200 || height < 160 { continue }
-        let pid = pidNumber.intValue
-        if pid == Int(getpid()) { continue }
-        let rawWinNum = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value ?? 0
-        if rawWinNum != 0 && PrivacyCurtainController.shared.isPrivacyWindow(rawWinNum) { continue }
-        guard let runningApp = NSRunningApplication(processIdentifier: pid_t(pid)),
-              runningApp.activationPolicy == .regular
-        else { continue }
-        let ownerName = info[kCGWindowOwnerName as String] as? String ?? ""
-        let rawTitle = info[kCGWindowName as String] as? String ?? ""
-        let isOnScreen = (info[kCGWindowIsOnscreen as String] as? NSNumber)?.boolValue ?? false
-        // Filter out hidden/off-screen unnamed backing/helper windows (e.g. ChatGPT's hidden
-        // 500x500 SwiftUI helper window) that are NOT real visible or minimized user windows,
-        // keeping target discovery 100% consistent with desktop stage sorting.
-        if !isOnScreen && rawTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            continue
+        for (index, displayId) in displays.enumerated() {
+            let bounds = CGDisplayBounds(displayId)
+            if let mode = CGDisplayCopyDisplayMode(displayId), mode.width > 0, mode.height > 0,
+               mode.pixelWidth > 0, mode.pixelHeight > 0 {
+                pixelScales[displayId] = CGSize(
+                    width: CGFloat(mode.pixelWidth) / CGFloat(mode.width),
+                    height: CGFloat(mode.pixelHeight) / CGFloat(mode.height))
+            }
+            let label = displayId == CGMainDisplayID() ? "主显示器" : "显示器 \(index + 1)"
+            displayEntries.append([
+                "windowId": "display:\(displayId)",
+                "ownerName": "桌面全屏",
+                "appBundleId": "com.zterm.desktop",
+                "pid": 0,
+                "title": "\(label) (\(Int(bounds.width.rounded()))×\(Int(bounds.height.rounded())))",
+                "frame": ztermCatalogRectDict(bounds),
+                "displayId": String(displayId),
+                "displayBoundsTopLeftPx": ztermCatalogRectDict(bounds),
+            ])
         }
-        let appBundleId = runningApp.bundleIdentifier ?? ""
-        let windowId = (info[kCGWindowNumber as String] as? NSNumber)?.stringValue ?? ""
-        if windowId.isEmpty || !seenWindowIds.insert(windowId).inserted { continue }
-        let title = rawTitle.isEmpty ? (ownerName.isEmpty ? appBundleId : ownerName) : rawTitle
-        let frameRect = CGRect(x: x, y: y, width: width, height: height)
-        var entry: [String: Any] = [
-            "windowId": windowId,
-            "ownerName": ownerName,
-            "appBundleId": appBundleId,
-            "pid": pid,
-            "title": title,
-            "frame": ztermCatalogRectDict(frameRect),
-            "isOnScreen": isOnScreen,
-        ]
-        if let display = ztermCatalogBestDisplay(for: frameRect, displays: displays) {
-            entry["displayId"] = String(display.id)
-            entry["displayBoundsTopLeftPx"] = ztermCatalogRectDict(display.bounds)
-            if let scale = pixelScales[display.id] {
-                entry["sourcePixelWidth"] = Int((frameRect.width * scale.width).rounded())
-                entry["sourcePixelHeight"] = Int((frameRect.height * scale.height).rounded())
+
+        for info in windowInfoList {
+            guard let layerVal = (info[kCGWindowLayer as String] as? NSNumber)?.intValue, layerVal == 0 else { continue }
+            let alpha = (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1.0
+            if alpha <= 0 { continue }
+            guard
+                let pidNumber = info[kCGWindowOwnerPID as String] as? NSNumber,
+                let bounds = info[kCGWindowBounds as String] as? [String: Any],
+                let x = (bounds["X"] as? NSNumber)?.doubleValue,
+                let y = (bounds["Y"] as? NSNumber)?.doubleValue,
+                let width = (bounds["Width"] as? NSNumber)?.doubleValue,
+                let height = (bounds["Height"] as? NSNumber)?.doubleValue
+            else { continue }
+            if width < 200 || height < 160 { continue }
+            let pid = pidNumber.intValue
+            if pid == Int(getpid()) { continue }
+            let rawWinNum = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value ?? 0
+            if rawWinNum != 0 && PrivacyCurtainController.shared.isPrivacyWindow(rawWinNum) { continue }
+            guard let runningApp = NSRunningApplication(processIdentifier: pid_t(pid)),
+                  runningApp.activationPolicy == .regular
+            else { continue }
+            let ownerName = info[kCGWindowOwnerName as String] as? String ?? ""
+            let rawTitle = info[kCGWindowName as String] as? String ?? ""
+            let isOnScreen = (info[kCGWindowIsOnscreen as String] as? NSNumber)?.boolValue ?? false
+            // Filter out hidden/off-screen unnamed backing/helper windows (e.g. ChatGPT's hidden
+            // 500x500 SwiftUI helper window) that are NOT real visible or minimized user windows,
+            // keeping target discovery 100% consistent with desktop stage sorting.
+            if !isOnScreen && rawTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                continue
+            }
+            let appBundleId = runningApp.bundleIdentifier ?? ""
+            let windowId = (info[kCGWindowNumber as String] as? NSNumber)?.stringValue ?? ""
+            if windowId.isEmpty || !seenWindowIds.insert(windowId).inserted { continue }
+            let title = rawTitle.isEmpty ? (ownerName.isEmpty ? appBundleId : ownerName) : rawTitle
+            let frameRect = CGRect(x: x, y: y, width: width, height: height)
+            var entry: [String: Any] = [
+                "windowId": windowId,
+                "ownerName": ownerName,
+                "appBundleId": appBundleId,
+                "pid": pid,
+                "title": title,
+                "frame": ztermCatalogRectDict(frameRect),
+                "isOnScreen": isOnScreen,
+            ]
+            if let display = ztermCatalogBestDisplay(for: frameRect, displays: displays) {
+                entry["displayId"] = String(display.id)
+                entry["displayBoundsTopLeftPx"] = ztermCatalogRectDict(display.bounds)
+                if let scale = pixelScales[display.id] {
+                    entry["sourcePixelWidth"] = Int((frameRect.width * scale.width).rounded())
+                    entry["sourcePixelHeight"] = Int((frameRect.height * scale.height).rounded())
+                }
+            }
+            if isOnScreen {
+                onScreenAppEntries.append(entry)
+            } else {
+                offScreenAppEntries.append(entry)
             }
         }
-        if isOnScreen {
-            onScreenAppEntries.append(entry)
-        } else {
-            offScreenAppEntries.append(entry)
-        }
-    }
-    let windows = displayEntries + onScreenAppEntries + offScreenAppEntries
+        let windows = displayEntries + onScreenAppEntries + offScreenAppEntries
 
-    guard let data = try? JSONSerialization.data(withJSONObject: ["windows": windows], options: []),
-          let str = String(data: data, encoding: .utf8)
-    else {
-        return strdup("{\"windows\":[]}")
+        guard let data = try? JSONSerialization.data(withJSONObject: ["windows": windows], options: []),
+              let str = String(data: data, encoding: .utf8)
+        else {
+            return strdup("{\"windows\":[]}")
+        }
+        return strdup(str)
     }
-    return strdup(str)
 }
 
 @_cdecl("zterm_free_cstring")
@@ -3206,12 +3220,16 @@ public func zterm_vt_stop_macos_main_loop() {
 
 @_cdecl("zterm_vt_set_privacy_screen_active")
 public func zterm_vt_set_privacy_screen_active(_ active: Bool) {
-    PrivacyCurtainController.shared.setActive(active)
+    autoreleasepool {
+        PrivacyCurtainController.shared.setActive(active)
+    }
 }
 
 @_cdecl("zterm_vt_set_local_audio_muted")
 public func zterm_vt_set_local_audio_muted(_ muted: Bool) {
-    LocalAudioMuteController.shared.setMuted(muted)
+    autoreleasepool {
+        LocalAudioMuteController.shared.setMuted(muted)
+    }
 }
 
 // MARK: - Dedicated Single-Writer Host Audio Capture (48 kHz Stereo Float32)
@@ -3589,32 +3607,34 @@ public func zterm_cu_capture_screenshot_json(
     _ quality: UInt32,
     _ formatCstr: UnsafePointer<CChar>?
 ) -> UnsafeMutablePointer<CChar>? {
-    let reqFormat = formatCstr.map { String(cString: $0).lowercased() } ?? "jpeg"
-    let fmt = reqFormat == "png" ? "png" : "jpeg"
-    let q = quality == 0 ? 80 : Int(min(100, quality))
-    let edge = Int(maxEdge)
-    guard let (rawImg, bounds) = cuCaptureWithScreenCaptureKit(displayId: displayId, windowId: windowId, maxEdge: edge) else {
-        return cuJsonString(["ok": false, "error": "screenshot_capture_failed"])
+    return autoreleasepool {
+        let reqFormat = formatCstr.map { String(cString: $0).lowercased() } ?? "jpeg"
+        let fmt = reqFormat == "png" ? "png" : "jpeg"
+        let q = quality == 0 ? 80 : Int(min(100, quality))
+        let edge = Int(maxEdge)
+        guard let (rawImg, bounds) = cuCaptureWithScreenCaptureKit(displayId: displayId, windowId: windowId, maxEdge: edge) else {
+            return cuJsonString(["ok": false, "error": "screenshot_capture_failed"])
+        }
+        let scaled = cuResizeCGImage(rawImg, maxEdge: edge)
+        guard let (encoded, outFmt) = cuEncodeImage(scaled, format: fmt, quality: q) else {
+            return cuJsonString(["ok": false, "error": "screenshot_encode_failed"])
+        }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+        let scaleFactor = bounds.width > 0 ? Double(scaled.width) / Double(bounds.width) : 1.0
+        return cuJsonString([
+            "ok": true,
+            "format": outFmt,
+            "base64": encoded.base64EncodedString(),
+            "imageWidth": scaled.width,
+            "imageHeight": scaled.height,
+            "logicalX": bounds.origin.x,
+            "logicalY": bounds.origin.y,
+            "logicalWidth": bounds.width,
+            "logicalHeight": bounds.height,
+            "scaleFactor": scaleFactor,
+            "capturedAtMs": nowMs,
+        ])
     }
-    let scaled = cuResizeCGImage(rawImg, maxEdge: edge)
-    guard let (encoded, outFmt) = cuEncodeImage(scaled, format: fmt, quality: q) else {
-        return cuJsonString(["ok": false, "error": "screenshot_encode_failed"])
-    }
-    let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
-    let scaleFactor = bounds.width > 0 ? Double(scaled.width) / Double(bounds.width) : 1.0
-    return cuJsonString([
-        "ok": true,
-        "format": outFmt,
-        "base64": encoded.base64EncodedString(),
-        "imageWidth": scaled.width,
-        "imageHeight": scaled.height,
-        "logicalX": bounds.origin.x,
-        "logicalY": bounds.origin.y,
-        "logicalWidth": bounds.width,
-        "logicalHeight": bounds.height,
-        "scaleFactor": scaleFactor,
-        "capturedAtMs": nowMs,
-    ])
 }
 
 private final class CuHumanActivityMonitor {

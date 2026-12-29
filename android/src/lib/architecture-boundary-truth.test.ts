@@ -323,4 +323,27 @@ describe('architecture boundary truth gate', () => {
     expect(macClient).toContain('negotiateRemoteWindowReceiverOffer');
     expect(macClient).not.toContain('setCodecPreferences');
   });
+
+  it('guards against media-catalog disconnect storms, non-RunLoop ObjC autorelease leaks, and hung sidecar deadlocks', () => {
+    const streamPane = stripComments(read('src/pages/WorkspaceStreamPane.tsx'));
+    expect(streamPane).toContain('NON_TRANSPORT_CATALOG_ERROR_MARKERS');
+    expect(streamPane).toContain('无法读取主机的串流窗口列表');
+    expect(streamPane).toContain('remote_window_catalog_unavailable');
+    expect(streamPane).not.toMatch(/initialTargetsRecoveryAttemptRef\.current\s*=\s*0;?\s*\}\s*,\s*\[\s*connectedId\b/);
+
+    const captureSwift = read('../rust/crates/zterm-capture-vt/native/capture_vt.swift');
+    for (const symbol of ['zterm_list_window_targets_json', 'zterm_cu_capture_screenshot_json']) {
+      const marker = `@_cdecl("${symbol}")`;
+      const idx = captureSwift.indexOf(marker);
+      expect(idx, `${symbol} must exist`).toBeGreaterThanOrEqual(0);
+      const next = captureSwift.indexOf('@_cdecl(', idx + marker.length);
+      const body = captureSwift.slice(idx + marker.length, next === -1 ? undefined : next);
+      expect(body, `${symbol} must wrap its body in autoreleasepool`).toContain('autoreleasepool {');
+    }
+
+    const mediaBridge = read('../packages/daemon-lite/src/operators/media_bridge.rs');
+    expect(mediaBridge).toContain('HUNG_RESTART_FAILURE_THRESHOLD');
+    expect(mediaBridge).toContain('HUNG_RESTART_COOLDOWN_MS');
+    expect(mediaBridge).toContain('report_catalog_failure_and_recover');
+  });
 });

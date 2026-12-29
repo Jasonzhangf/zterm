@@ -418,7 +418,11 @@ async fn run_daemon_async() -> anyhow::Result<()> {
     public_v1.attach_pty(Arc::clone(&pty));
     let media = media_bridge::MediaBridge::new(&cfg.zterm_dir);
     let unlock = crate::operators::windows_unlock::WindowsUnlockManager::new(&cfg.zterm_dir, media.port());
-    let catalog = remote_window_catalog::RemoteWindowCatalog::with_unlock(media.port(), unlock);
+    let catalog = remote_window_catalog::RemoteWindowCatalog::with_unlock_and_media(
+        media.port(),
+        unlock,
+        Arc::clone(&media),
+    );
     let transfer = transfer::TransferManager::new(&cfg.zterm_dir);
     transfer.attach_public_v1(Arc::clone(&public_v1));
     let delivery = delivery::DeliveryManager::new(&cfg.zterm_dir);
