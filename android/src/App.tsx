@@ -34,6 +34,8 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
 import { Capacitor } from '@capacitor/core';
+import { Keyboard } from '@capacitor/keyboard';
+import { ImeAnchor } from './plugins/ImeAnchorPlugin';
 import {
   parseConnectionConfigShareLink,
   usePermissionChecklist } from '@zterm/shared';
@@ -112,7 +114,7 @@ import { WorkspaceHomeCloudLayouts } from './pages/WorkspaceLayoutLibrary';
 import type { WorkspacePickerBatchItem } from './pages/ConnectionsWorkspacePickerSection';
 import { setQuadLayout } from './lib/workspace-split-tree';
 import { getFloatingLiveSurface } from './lib/floating-live-surface-registry';
-import { resolveKeyboardLiftPx } from './pages/terminal-keyboard-lift';
+import { resolveKeyboardLiftPx, resolveKeyboardOcclusionCssPx } from './pages/terminal-keyboard-lift';
 import { FloatingLiveStreamMirror } from './pages/FloatingLiveStreamMirror';
 import { DetachedFloatingStreamHost } from './pages/DetachedFloatingStreamHost';
 import { reduceFloatingInputFocus } from './components/terminal/floating-input-focus-policy';
@@ -564,6 +566,7 @@ if (!sid) return;
     };
   }, []);
   const [floatingMeasuredAspect, setFloatingMeasuredAspect] = useState<number | null>(null);
+  const [floatingDockOcclusionPx, setFloatingDockOcclusionPx] = useState<number>(0);
   const [detachedFloatingRetryNonce, setDetachedFloatingRetryNonce] = useState(0);
   useEffect(() => {
     setFloatingMeasuredAspect(null);
@@ -615,6 +618,7 @@ if (!sid) return;
     };
     const visualViewport = window.visualViewport;
     const onVisualViewportResize = () => {
+      syncViewport();
       const canUseFallback = Boolean(visualViewport) && typeof harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX !== 'number';
       const occluded = canUseFallback
         ? Math.max(
@@ -634,11 +638,25 @@ if (!sid) return;
     initialHarmony !== null
       ? applyKeyboardInset(initialHarmony)
       : initialNative !== null && applyKeyboardInset(initialNative);
+    let disposed = false;
+    const showListenerPromise = Capacitor.isNativePlatform()
+      ? Keyboard.addListener('keyboardDidShow', (info) => {
+          !disposed && applyKeyboardInset(info.keyboardHeight || 0);
+        })
+      : null;
+    const hideListenerPromise = Capacitor.isNativePlatform()
+      ? Keyboard.addListener('keyboardDidHide', () => {
+          !disposed && applyKeyboardInset(0);
+        })
+      : null;
     window.addEventListener('resize', syncViewport);
     window.addEventListener('zterm-harmony-keyboard-inset', onHarmonyKeyboardInset);
     window.addEventListener('zterm-ime-insets-change', onNativeImeInsets);
     visualViewport?.addEventListener('resize', onVisualViewportResize);
     return () => {
+      disposed = true;
+      void showListenerPromise?.then((l) => l.remove()).catch(() => undefined);
+      void hideListenerPromise?.then((l) => l.remove()).catch(() => undefined);
       window.removeEventListener('resize', syncViewport);
       window.removeEventListener('zterm-harmony-keyboard-inset', onHarmonyKeyboardInset);
       window.removeEventListener('zterm-ime-insets-change', onNativeImeInsets);
@@ -646,6 +664,10 @@ if (!sid) return;
     };
   }, []);
   const floatingKeyboardLiftPx = resolveKeyboardLiftPx(
+    reportedFloatingKeyboardInsetPx,
+    stableFloatingViewportHeightRef.current,
+  );
+  const floatingKeyboardOcclusionPx = resolveKeyboardOcclusionCssPx(
     reportedFloatingKeyboardInsetPx,
     stableFloatingViewportHeightRef.current,
   );
@@ -1808,15 +1830,30 @@ workspacePickerOriginRef.current = null;
   const handleFocusWorkspace = useCallback(() => {
     setFloatingInputFocused((prev) => reduceFloatingInputFocus(prev, 'interact-workspace', floatingEntityRef.current.mode));
   }, []);
+  const workspaceActive = pageState.kind === 'terminal' || pageState.kind === 'stream' || (workspacePickerOpen && pageState.kind !== 'settings');
   const floatingInputActive = (floatingEntity.mode === 'window' || floatingEntity.mode === 'expanded')
     && Boolean(activeFloatingCandidate)
     && pageState.kind !== 'settings';
 
   const detachedCrossTabStreamActive = floatingEntity.mode !== 'closed'
     && Boolean(activeFloatingCandidate)
-    && activeFloatingCandidate!.workspaceId !== activePage.id
+    && (!workspaceActive || activeFloatingCandidate!.workspaceId !== activePage.id)
     && Boolean(activeFloatingCandidate!.content && activeFloatingCandidate!.content.kind !== 'tui')
     && pageState.kind !== 'settings';
+
+  const handleFloatingRequestKeyboard = useCallback((owner?: 'composer') => {
+    if (owner === 'composer') return;
+    const bridge = (window as Window & { ZTermHarmonyKeyboard?: { showRemoteIme?: () => void; show?: () => void } }).ZTermHarmonyKeyboard;
+    if (typeof bridge?.showRemoteIme === 'function') {
+      bridge.showRemoteIme();
+      return;
+    }
+    if (Capacitor.isNativePlatform()) {
+      void ImeAnchor.show().catch(() => undefined);
+      return;
+    }
+    void Keyboard.show().catch(() => undefined);
+  }, []);
 
   const floatingStreamContent = useMemo(() => (!activeFloatingCandidate || floatingEntity.mode === 'closed')
       ? null
@@ -1826,7 +1863,7 @@ workspacePickerOriginRef.current = null;
             paneKey={activeFloatingCandidate.key}
             mode={floatingEntity.mode}
             title={activeFloatingCandidate.title}
-            onActiveWorkspace={activeFloatingCandidate.workspaceId === activePage.id}
+            onActiveWorkspace={workspaceActive && activeFloatingCandidate.workspaceId === activePage.id}
             connectingLiveHost={detachedCrossTabStreamActive}
             onJumpToWorkspace={() => {
               const targetWorkspaceId = activeFloatingCandidate.workspaceId;
@@ -1856,6 +1893,7 @@ workspacePickerOriginRef.current = null;
     handleFocusFloating,
     selectWorkspace,
     sendRemoteWindowInput,
+    workspaceActive,
   ]);
 
   const workspaceBackHasOverlayToDismiss = Boolean(
@@ -2096,7 +2134,6 @@ setAppDialog({
         )}
 
         {(() => {
-          const workspaceActive = pageState.kind === 'terminal' || pageState.kind === 'stream' || (workspacePickerOpen && pageState.kind !== 'settings');
           const floatingVisible = floatingEntity.mode !== 'closed' && Boolean(activeFloatingCandidate) && pageState.kind !== 'settings';
           return (workspaceActive || floatingVisible) ? (
           <WorkspaceControlsProvider
@@ -2106,7 +2143,7 @@ setAppDialog({
             floatingFocused={floatingInputFocused}
             onLayout={() => edit('edit')}
           >
-          <WorkspaceControls />
+          <WorkspaceControls onFloatingDockOcclusionChange={setFloatingDockOcclusionPx} />
           {workspaceActive && (
           <>
           <WorkspaceBackController
@@ -2364,7 +2401,8 @@ if ((!origin)) return;
             floatingInputOwner={floatingInputActive}
             bottomInsetPx={floatingKeyboardLiftPx}
             bottomChromeInsetPx={0}
-            keyboardOcclusionPx={floatingKeyboardLiftPx}
+            keyboardOcclusionPx={floatingKeyboardOcclusionPx}
+            onRequestKeyboard={handleFloatingRequestKeyboard}
             workspaceControls={streamControlSessions}
             workspaceHosts={homeSavedConnections}
             onPrepareStreamHost={handlePrepareStreamHost}
@@ -2464,6 +2502,7 @@ if ((!origin)) return;
               viewportHeight={floatingViewport.height}
               stableViewportHeight={stableFloatingViewportHeightRef.current}
               keyboardInsetPx={floatingKeyboardLiftPx}
+              bottomDockOcclusionPx={floatingDockOcclusionPx}
               measuredAspect={floatingMeasuredAspect}
               onSelectSource={handleSwitchFloatingSource}
               onOpenTargetPicker={handleOpenFloatingTargetPicker}

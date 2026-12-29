@@ -1328,7 +1328,8 @@ return (!ctrl) ? ((!streamIsolation) ? (sharedRemoteWindowSlotProps.networkRoute
                       });
 })(),
                     workspaceFocused: focused,
-                    floatingInputOwner: Boolean(floatingInputActive && floatingPaneId && pane.id === floatingPaneId),
+                    floatingInputOwner: Boolean(floatingInputActive && floatingPaneId && (pane.id === floatingPaneId || (grouped && group?.members.some((m) => m.paneId === floatingPaneId)))),
+                    floatingInputTargetRef: grouped && group && floatingPaneId && pane.id !== floatingPaneId ? group.members.find((m) => m.paneId === floatingPaneId)?.targetRef : undefined,
                     workspacePreviewVisible: focused || onMainStage || !quad || pane.id === floatingPaneId || (visiblePreviewPaneIds ? visiblePreviewPaneIds.has(pane.id) : true),
                     workspaceSplit: splitVisible,
                     workspaceQuad: Boolean(quad && splitVisible),

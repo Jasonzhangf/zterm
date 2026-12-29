@@ -1,7 +1,7 @@
 import { WORKSPACE_FOCUS_ERROR_ACTION_ROWS, WORKSPACE_BACK } from './WorkspaceControls.tables.generated';
 // @policy-pep
 import {
-  createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+  createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ComponentPropsWithRef, type Dispatch, type ReactNode, type SetStateAction,
 } from 'react';
 import { RemoteWindowLockedToolbar } from './RemoteWindowLockedToolbar';
@@ -436,7 +436,13 @@ export function decideWorkspaceBack(editing: boolean, corner: boolean) {
 
 const EMPTY_CONTROLS_SNAPSHOT: ControlsSnapshot = { toolbar: null, dock: null, floatingDock: null, version: 0 };
 
-export function WorkspaceControls({ hideToolbar = false }: { hideToolbar?: boolean } = {}) {
+export function WorkspaceControls({
+  hideToolbar = false,
+  onFloatingDockOcclusionChange,
+}: {
+  hideToolbar?: boolean;
+  onFloatingDockOcclusionChange?: (heightPx: number) => void;
+} = {}) {
 const controls = useContext(Controls);
 const subscribe = useCallback(
     (listener: () => void) => (controls ? controls.subscribe(listener) : () => {}),
@@ -452,6 +458,21 @@ const blocked = Boolean(navigation?.blocked);
 const shellOverlayBlocked = Boolean(navigation?.shellOverlayBlocked);
 const floatingMode = navigation?.floatingMode ?? 'closed';
 const floatingFocused = Boolean(navigation?.floatingFocused);
+const onFloatingDockOcclusionChangeRef = useRef(onFloatingDockOcclusionChange);
+onFloatingDockOcclusionChangeRef.current = onFloatingDockOcclusionChange;
+const activeDockOwner = controls ? decideActiveInputDockOwner({
+  floatingMode,
+  floatingFocused,
+  hasFloatingDock: Boolean(snapshot.floatingDock),
+  hasWorkspaceDock: Boolean(snapshot.dock),
+  workspaceBlocked: blocked,
+  shellOverlayBlocked,
+}) : 'none';
+useEffect(() => {
+  if (activeDockOwner !== 'floating') {
+    onFloatingDockOcclusionChangeRef.current?.(0);
+  }
+}, [activeDockOwner]);
 const root = useRef<HTMLDivElement>(null);
 const setHost = controls?.setHost;
 const hasToolbar = Boolean(snapshot.toolbar);
@@ -482,34 +503,35 @@ if ((!controls)) return null;
 {
   const { toolbar, dock, floatingDock } = snapshot;
   const { onLayout } = controls;
-  const activeDockOwner = decideActiveInputDockOwner({
-    floatingMode,
-    floatingFocused,
-    hasFloatingDock: Boolean(floatingDock),
-    hasWorkspaceDock: Boolean(dock),
-    workspaceBlocked: blocked,
-    shellOverlayBlocked,
-  });
   const showToolbar = !blocked && !shellOverlayBlocked && !hideToolbar && floatingMode !== 'expanded' && Boolean(toolbar);
-  const rootHidden = (blocked || shellOverlayBlocked) && activeDockOwner !== 'floating';
-  return <div ref={root} data-workspace-controls="" hidden={rootHidden} inert={rootHidden}>
+  const rootHidden = blocked || shellOverlayBlocked;
+  return <>
+    <div ref={root} data-workspace-controls="" hidden={rootHidden} inert={rootHidden}>
       {showToolbar && toolbar && <RemoteWindowLockedToolbar {...toolbar} inWorkspaceHeader={Boolean(host)}
         onToggleCorner={corner => corner === 'layout' ? onLayout() : toolbar.onToggleCorner?.(corner)} />}
       {activeDockOwner === 'workspace' && dock && <RemoteWindowBottomDocks {...dock} workspace />}
-      {activeDockOwner === 'floating' && floatingDock && (
-        <div
-          data-testid="workspace-floating-unified-dock-layer"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 170,
-            pointerEvents: 'none',
+    </div>
+    {activeDockOwner === 'floating' && floatingDock && (
+      <div
+        data-testid="workspace-floating-unified-dock-layer"
+        style={{
+          position: 'fixed',
+          inset: 0,
+          zIndex: 170,
+          pointerEvents: 'none',
+        }}
+      >
+        <RemoteWindowBottomDocks
+          {...floatingDock}
+          workspace
+          onBottomOcclusionChange={(heightPx) => {
+            floatingDock.onBottomOcclusionChange?.(heightPx);
+            onFloatingDockOcclusionChangeRef.current?.(heightPx);
           }}
-        >
-          <RemoteWindowBottomDocks {...floatingDock} workspace />
-        </div>
-      )}
-    </div>;
+        />
+      </div>
+    )}
+  </>;
 }
 }
 

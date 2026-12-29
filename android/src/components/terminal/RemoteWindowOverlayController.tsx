@@ -103,7 +103,7 @@ export interface RemoteWindowOverlayProps extends
   workspaceAtlasSelect?: (id: string) => void; workspaceAtlasPreviews?: Pick<Map<string, HTMLCanvasElement>, 'get'>;
   soloRailPreviewCanvasMap?: Pick<Map<string, HTMLCanvasElement>, 'get'>;
   soloRailPreviewTargetRef?: string;
-  workspaceCandidate?: boolean; workspaceSlotId?: string; floatingInputOwner?: boolean;
+  workspaceCandidate?: boolean; workspaceSlotId?: string; floatingInputOwner?: boolean; floatingInputTargetRef?: string;
   onWorkspaceFailure?: (message: string) => void; onWorkspaceRetry?: () => void; onWorkspaceEscalateRecovery?: (attempt: number) => boolean | void;
   onAcceptSupportedGroup?: (group: RemoteWindowActiveEncoderGroup, targets: readonly RemoteWindowStreamTargetManifest[]) => void;
   onSharedGroupMembersChanged?: (members: readonly RemoteWindowActiveEncoderGroupMember[], targets: readonly RemoteWindowStreamTargetManifest[]) => void;
@@ -173,7 +173,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   workspaceCompactDock = false,
   workspaceAtlasTargets, workspaceAtlasFocus, workspaceAtlasPrimaryTargetIds, atlasPolicyOverride, workspaceAtlasSelect, workspaceAtlasPreviews,
   soloRailPreviewCanvasMap, soloRailPreviewTargetRef,
-  workspaceCandidate = false, workspaceSlotId, floatingInputOwner = false, onWorkspaceFailure, onWorkspaceRetry, onWorkspaceEscalateRecovery, onAcceptSupportedGroup, onSharedGroupMembersChanged, workspaceFocused = true, workspacePreviewVisible = true, onSetWorkspacePaneZoomed, onRevealWorkspaceAddBar,
+  workspaceCandidate = false, workspaceSlotId, floatingInputOwner = false, floatingInputTargetRef, onWorkspaceFailure, onWorkspaceRetry, onWorkspaceEscalateRecovery, onAcceptSupportedGroup, onSharedGroupMembersChanged, workspaceFocused = true, workspacePreviewVisible = true, onSetWorkspacePaneZoomed, onRevealWorkspaceAddBar,
   resolveLaunchTarget, activeSessionId, hostId, sessionTransportReady = true, appForegroundActive = true, streamInvalidation = null, routeLatencyFacts = null,
   requestTargets, startStream, updateStreamQuality, setBrowserUserAgentRequest, updateFocus, stopStream, closeRemoteWindowStream, unlockRemoteHost, requestScreenshot,
   sendInput: sendConfirmedInput, resizeTargetWindow, sendStageControl, onInputDebug,
@@ -186,7 +186,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
 }: RemoteWindowOverlayProps) {
   const navigation = useWorkspaceNavigation();
   const useFloatingDockBinding = Boolean(workspacePane && floatingInputOwner);
-  const Dock = useFloatingDockBinding ? FloatingDockBinding : workspacePane ? WorkspaceDockBinding : RemoteWindowBottomDocks;
+  const NormalDock = workspacePane ? WorkspaceDockBinding : RemoteWindowBottomDocks;
   const [state, setState] = useState<RemoteWindowOverlayState>(() => {
 if ((pendingStreamLaunchIntent && pendingStreamLaunchIntent.sessionId === activeSessionId)) {
 const started = beginRemoteWindowTargetEnumeration(initialRemoteWindowOverlayState);
@@ -619,8 +619,9 @@ return true;
     ?? dualStreamSwitch.activeTargetId
     ?? currentLockedTarget?.streamTargetId
     ?? null;
+  const dockSendInputTarget = authority.input || useFloatingDockBinding ? sendConfirmedInput : undefined;
   const { inputError: deliveryError, setInputError, sendDockInput } = useRemoteWindowInputFeedback(
-    activeSessionId, currentLockedStreamId, currentLockedTarget?.streamTargetId, sendInput);
+    activeSessionId, currentLockedStreamId, floatingInputTargetRef ?? currentLockedTarget?.streamTargetId, dockSendInputTarget);
   const inputError = authority.error ?? deliveryError;
   const deckWindows = useDeckWindows(state, setState, dualStreamSwitch, videoSurfaceRef, setFocusedWindowId, workspaceAtlasTargets);
   const siblings = workspaceAtlasTargets ? undefined : deckWindows;
@@ -807,7 +808,7 @@ return undefined;
   });
   resetRemoteCloseStateRef.current = resetRemoteCloseState;
   const cornerNavigation = useRemoteWindowBackNavigation({
-    active: workspaceInteractionEnabled && (state.phase === 'targetLocked' || state.phase === 'pickerOpen' || state.phase === 'targetEnumerating'), ownedByWorkspaceBack: workspacePane,
+    active: (workspaceInteractionEnabled || useFloatingDockBinding) && (state.phase === 'targetLocked' || state.phase === 'pickerOpen' || state.phase === 'targetEnumerating'), ownedByWorkspaceBack: workspacePane,
     workspaceCorner: workspacePane && (authority.controls || useFloatingDockBinding) ? navigation?.corner : undefined,
     lockedToolbarRef,
     fullscreen: isRemoteWindowLockedInFullscreen(state),
@@ -1076,11 +1077,11 @@ handleSelectTarget(target);
 return undefined;
 }, [browserOnly, embedded, handleSelectTarget, workspaceAtlasSelect, workspaceAtlasTargets]);
   useEffect(() => {
-if ((!workspacePane || workspaceFocused)) return undefined;
+if ((!workspacePane || workspaceFocused || useFloatingDockBinding)) return undefined;
 settleGestureSequence();
 closeCorner();
 return undefined;
-}, [workspacePane, workspaceFocused, settleGestureSequence, closeCorner]);
+}, [workspacePane, workspaceFocused, useFloatingDockBinding, settleGestureSequence, closeCorner]);
   useRemoteWindowAutoRestore({
     activeSessionId, hostId, state, phase: state.phase,
     embedded: embedded || browserOnly || workspacePane,
@@ -1403,6 +1404,22 @@ return undefined;
     onToggleMore: toggleStreamStatus,
     streamDebugInfo: state.mode === 'fullscreen' ? { frameSize: receiverFrameSize, videoSize: liveDiag && liveDiag.videoWidth > 0 && liveDiag.videoHeight > 0 ? { width: liveDiag.videoWidth, height: liveDiag.videoHeight } : null, fps: lastStatsSample?.framesPerSecond ?? null, uplinkBps: null, downlinkBps: lastStatsSample?.receivedBitrateBps ?? null, targetBps: lastAck?.profile.maxBitrateBps ?? null, sample: lastStatsSample } : null,
   } : null;
+  const floatingDockTarget = state.phase === 'targetLocked' && useFloatingDockBinding && floatingInputTargetRef ? (state.targets.find((t) => t.streamTargetId === floatingInputTargetRef) ?? state.target) : (state.phase === 'targetLocked' ? state.target : null);
+  const showNormalDock = !androidMinimalChrome && (renderProjection.showBottomDock || immersiveFullscreen) && authority.controls && (!useFloatingDockBinding || Boolean(floatingInputTargetRef));
+  const baseDockProps = state.phase === 'targetLocked' ? {
+    suppressCornerTriggers: stageGutterLayout.mode === 'side-rails', leftRailInsetPx: stageGutterLayout.mode === 'side-rails' ? stageGutterLayout.leftRailWidth + 12 : 0, rightRailInsetPx: stageGutterLayout.mode === 'side-rails' ? stageGutterLayout.rightRailWidth + 12 : 0,
+    stageWidthPx: lockedBaseSurface?.width ?? 0, stageHeightPx: lockedBaseSurface?.height ?? 0, bottomBlankPx: lockedBaseSurface && lockedBaseRect ? Math.max(0, Math.round(lockedBaseSurface.height - (lockedBaseRect.top + lockedBaseRect.height))) : undefined,
+    openCorner, onInputExpandedChange: cornerNavigation.setInputExpanded, onToggleCorner: toggleCorner, moreOpen: streamStatusOpen, onScreenshot: handleRemoteWindowScreenshot, screenshotBusy, onToggleMore: toggleStreamStatus,
+    displayOrientation, onToggleOrientation: toolbarProps?.onToggleOrientation, landscapeFloating: landscapeFullscreen, activeSessionId, streamId: state.streamId, activeTarget: state.target, targets: lockedSwitchTargets, browserOnly,
+    imeOpen: imeOpenForAspectResize, bottomInsetPx, bottomChromeInsetPx, pasteShortcut: effectivePasteShortcut, quickBarExpanded, onToggleQuickBar: () => setQuickBarExpanded((v) => !v),
+    quickBarPillButtonRef: quickBarPill.buttonRef, quickBarPillHandlers: quickBarPill.handlers, suppressQuickBarPillClickRef, quickBarDockRef, suppressBackgroundCloseUntilRef, onRequestKeyboard: handleRequestKeyboard,
+    remoteTextInputFocusNonce, remoteTextInputBlurNonce,
+    onStageRelayout: activeSessionId && sendStageControl ? () => sendStageControl(activeSessionId, 'remote-window-stage-relayout-request', { requestId: `android-stage-relayout-${Date.now()}` }) : undefined,
+    onMoveAppToDisplay: activeSessionId && sendStageControl ? (target: RemoteWindowStreamTargetManifest, fullscreen: boolean) => sendStageControl(activeSessionId, 'remote-window-move-app-to-display-request', { requestId: `move-app-${Date.now()}`, streamId: state.streamId, targetPid: target.videoTarget.pid, targetWindowId: Number(target.videoTarget.windowId), fullscreen }) : undefined,
+    onRefreshTargets: activeSessionId ? () => { void refreshActiveCatalog(activeSessionId); } : undefined, onSelectTarget: browserSafeSelectTarget, onBottomOcclusionChange: setBottomDockOcclusionPx,
+    streamDebugInfo: { frameSize: receiverFrameSize, fps: lastStatsSample?.framesPerSecond ?? null, uplinkBps: null, downlinkBps: lastStatsSample?.receivedBitrateBps ?? null, sample: lastStatsSample },
+    sendInput: authority.input ? sendDockInput : undefined, inputBlocked: Boolean(navigation?.blocked), onImagePaste: authority.input ? onImagePaste : undefined, onFileAttach: authority.input ? onFileAttach : undefined, renderStreamQuickBar: renderStreamQuickBar ?? EMPTY_STREAM_QUICK_BAR,
+  } : null;
   const lockedContent = state.phase === 'targetLocked' ? (
     <div
       ref={floatingOverlayRef}
@@ -1454,38 +1471,8 @@ return undefined;
       {!immersiveFullscreen && !androidMinimalChrome && renderProjection.showBottomDock && authority.controls && stageGutterLayout.mode === 'side-rails' && (
         <RemoteWindowSideGutterRails layout={stageGutterLayout} inputMode={inputMode} inputSupported={isRemoteWindowInputSupported(state.target)} networkHudOpen={networkHudOpen} moreOpen={streamStatusOpen} openCorner={openCorner} screenshotBusy={screenshotBusy} onScreenshot={handleRemoteWindowScreenshot} onToggleInputMode={() => handleSelectInputMode(inputMode === 'touch' ? 'mouse' : 'touch')} onToggleNetworkHud={() => setNetworkHudOpen(!networkHudOpen)} onToggleCorner={toggleCorner} onToggleMore={toggleStreamStatus} onRequestKeyboard={handleRequestKeyboard} onQuickKey={authority.input && activeSessionId && currentLockedStreamId && currentLockedTarget ? (events) => { void dispatchRemoteWindowInputEvents([...events]); } : undefined} sessionId={activeSessionId} streamId={state.streamId} canImagePaste={Boolean(authority.input && onImagePaste && !navigation?.blocked)} canFileAttach={Boolean(authority.input && onFileAttach && !navigation?.blocked)} pasteShortcut={effectivePasteShortcut} coordinateSpace={state.target.capture.coordinateSpace} />
       )}
-      {!pipActive && !androidMinimalChrome && (renderProjection.showBottomDock || immersiveFullscreen || useFloatingDockBinding) && (authority.controls || useFloatingDockBinding) ? (
-        <Dock
-          suppressCornerTriggers={useFloatingDockBinding ? false : stageGutterLayout.mode === 'side-rails'}
-          leftRailInsetPx={useFloatingDockBinding ? 0 : stageGutterLayout.mode === 'side-rails' ? stageGutterLayout.leftRailWidth + 12 : 0}
-          rightRailInsetPx={useFloatingDockBinding ? 0 : stageGutterLayout.mode === 'side-rails' ? stageGutterLayout.rightRailWidth + 12 : 0}
-          stageWidthPx={lockedBaseSurface?.width ?? 0}
-          stageHeightPx={lockedBaseSurface?.height ?? 0}
-          bottomBlankPx={lockedBaseSurface && lockedBaseRect ? Math.max(0, Math.round(lockedBaseSurface.height - (lockedBaseRect.top + lockedBaseRect.height))) : undefined}
-          openCorner={openCorner} onInputExpandedChange={cornerNavigation.setInputExpanded} onToggleCorner={toggleCorner}
-          moreOpen={streamStatusOpen}
-          onScreenshot={handleRemoteWindowScreenshot}
-          screenshotBusy={screenshotBusy}
-          onToggleMore={toggleStreamStatus}
-          displayOrientation={displayOrientation}
-          onToggleOrientation={toolbarProps?.onToggleOrientation}
-          landscapeFloating={landscapeFullscreen}
-          activeSessionId={activeSessionId} streamId={state.streamId} activeTarget={state.target} targets={lockedSwitchTargets} browserOnly={browserOnly}
-          imeOpen={imeOpenForAspectResize} bottomInsetPx={bottomInsetPx} bottomChromeInsetPx={bottomChromeInsetPx} pasteShortcut={effectivePasteShortcut}
-          quickBarExpanded={quickBarExpanded} onToggleQuickBar={() => setQuickBarExpanded((v) => !v)}
-          quickBarPillButtonRef={quickBarPill.buttonRef} quickBarPillHandlers={quickBarPill.handlers}
-          suppressQuickBarPillClickRef={suppressQuickBarPillClickRef} quickBarDockRef={quickBarDockRef}
-          suppressBackgroundCloseUntilRef={suppressBackgroundCloseUntilRef} onRequestKeyboard={handleRequestKeyboard}
-          remoteTextInputFocusNonce={remoteTextInputFocusNonce}
-          remoteTextInputBlurNonce={remoteTextInputBlurNonce}
-          onStageRelayout={activeSessionId && sendStageControl ? () => sendStageControl(activeSessionId, 'remote-window-stage-relayout-request', { requestId: `android-stage-relayout-${Date.now()}` }) : undefined}
-          onMoveAppToDisplay={activeSessionId && sendStageControl ? (target, fullscreen) => sendStageControl(activeSessionId, 'remote-window-move-app-to-display-request', { requestId: `move-app-${Date.now()}`, streamId: state.streamId, targetPid: target.videoTarget.pid, targetWindowId: Number(target.videoTarget.windowId), fullscreen }) : undefined}
-          onRefreshTargets={activeSessionId ? () => { void refreshActiveCatalog(activeSessionId); } : undefined}
-          onSelectTarget={browserSafeSelectTarget} onBottomOcclusionChange={setBottomDockOcclusionPx} streamDebugInfo={{ frameSize: receiverFrameSize, fps: lastStatsSample?.framesPerSecond ?? null, uplinkBps: null, downlinkBps: lastStatsSample?.receivedBitrateBps ?? null, sample: lastStatsSample }}
-          sendInput={authority.input || useFloatingDockBinding ? sendDockInput : undefined} inputBlocked={useFloatingDockBinding ? false : Boolean(navigation?.blocked)} onImagePaste={authority.input || useFloatingDockBinding ? onImagePaste : undefined} onFileAttach={authority.input || useFloatingDockBinding ? onFileAttach : undefined}
-          renderStreamQuickBar={renderStreamQuickBar ?? EMPTY_STREAM_QUICK_BAR}
-        />
-      ) : null}
+      {!pipActive && baseDockProps && showNormalDock ? <NormalDock {...baseDockProps} /> : null}
+      {!pipActive && baseDockProps && useFloatingDockBinding && floatingDockTarget ? <FloatingDockBinding {...baseDockProps} activeTarget={floatingDockTarget} suppressCornerTriggers={false} leftRailInsetPx={0} rightRailInsetPx={0} stageWidthPx={typeof window !== 'undefined' ? window.innerWidth : (lockedBaseSurface?.width ?? 0)} stageHeightPx={typeof window !== 'undefined' ? window.innerHeight : (lockedBaseSurface?.height ?? 0)} bottomBlankPx={0} sendInput={sendDockInput} inputBlocked={false} onImagePaste={onImagePaste} onFileAttach={onFileAttach} /> : null}
     </div>
   ) : null;
   const lockedContentProjection = (pipActive || immersiveFullscreen) && (embedded || workspacePane || immersiveFullscreen) && typeof document !== 'undefined' && document.body

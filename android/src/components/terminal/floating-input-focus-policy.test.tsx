@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -14,6 +14,8 @@ import {
   WorkspaceControlsProvider,
   WorkspaceDockBinding,
 } from './WorkspaceControls';
+import { RemoteWindowOverlayController } from './RemoteWindowOverlayController';
+import { WorkspaceFloatingWindowOverlay } from '../../pages/WorkspaceFloatingWindowOverlay';
 import type { RemoteWindowBottomDocksProps } from './RemoteWindowBottomDocks';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 
@@ -166,10 +168,11 @@ describe('floating-input-focus-policy', () => {
       </WorkspaceControlsProvider>,
     );
 
-    // Floating focused: EXACTLY ONE dock, mounted in zIndex:170 unified layer.
+    // Floating focused: EXACTLY ONE dock, mounted in zIndex:170 unified layer OUTSIDE [data-workspace-controls].
     expect(screen.getAllByTestId('remote-window-input-fav-toggle-pill')).toHaveLength(1);
     const layer = screen.getByTestId('workspace-floating-unified-dock-layer');
     expect(layer.style.zIndex).toBe('170');
+    expect(layer.closest('[data-workspace-controls]')).toBeNull();
 
     // Open composer and send -> routes ONLY to floating session.
     fireEvent.click(screen.getByTestId('remote-window-input-fav-toggle-pill'));
@@ -228,5 +231,159 @@ describe('floating-input-focus-policy', () => {
     );
     expect(screen.getAllByTestId('remote-window-input-fav-toggle-pill')).toHaveLength(1);
     expect(screen.queryByTestId('workspace-floating-unified-dock-layer')).toBeNull();
+  });
+
+  it('reports floating dock occlusion changes and clears to 0 when leaving floating owner', () => {
+    const onOcclusion = vi.fn();
+    const floatDock = makeDockProps('sess-float', 'stream-float', 'target-float', vi.fn());
+    const wsDock = makeDockProps('sess-ws', 'stream-ws', 'target-ws', vi.fn());
+
+    const { rerender } = render(
+      <WorkspaceControlsProvider
+        blocked={false}
+        shellOverlayBlocked={false}
+        floatingMode="window"
+        floatingFocused={true}
+        onLayout={vi.fn()}
+      >
+        <WorkspaceDockBinding {...wsDock} />
+        <FloatingDockBinding {...floatDock} />
+        <WorkspaceControls onFloatingDockOcclusionChange={onOcclusion} />
+      </WorkspaceControlsProvider>,
+    );
+
+    const layer = screen.getByTestId('workspace-floating-unified-dock-layer');
+    expect(layer.closest('[data-workspace-controls]')).toBeNull();
+    expect(onOcclusion).toHaveBeenCalled();
+
+    onOcclusion.mockClear();
+    rerender(
+      <WorkspaceControlsProvider
+        blocked={false}
+        shellOverlayBlocked={false}
+        floatingMode="orb"
+        floatingFocused={false}
+        onLayout={vi.fn()}
+      >
+        <WorkspaceDockBinding {...wsDock} />
+        <FloatingDockBinding {...floatDock} />
+        <WorkspaceControls onFloatingDockOcclusionChange={onOcclusion} />
+      </WorkspaceControlsProvider>,
+    );
+    expect(onOcclusion).toHaveBeenCalledWith(0);
+  });
+
+  it('lifts WorkspaceFloatingWindowOverlay above keyboardInsetPx + bottomDockOcclusionPx in window and expanded modes', () => {
+    const entries = [{ key: 'ws1::p1', workspaceId: 'ws1', paneId: 'p1', title: 'Win' }];
+    const { rerender } = render(
+      <WorkspaceFloatingWindowOverlay
+        entries={entries}
+        activeKey="ws1::p1"
+        mode="expanded"
+        viewportWidth={390}
+        viewportHeight={844}
+        stableViewportHeight={844}
+        keyboardInsetPx={320}
+        bottomDockOcclusionPx={180}
+        onSelectSource={vi.fn()}
+        onDispatchEvent={vi.fn()}
+      />,
+    );
+
+    const expandedWin = screen.getByTestId('workspace-floating-window');
+    expect(expandedWin.style.bottom).toBe('320px');
+    expect(expandedWin.style.height).toBe('auto');
+    expect(screen.getByTestId('workspace-floating-body').style.paddingBottom).toBe('180px');
+
+    rerender(
+      <WorkspaceFloatingWindowOverlay
+        entries={entries}
+        activeKey="ws1::p1"
+        mode="window"
+        viewportWidth={390}
+        viewportHeight={844}
+        stableViewportHeight={844}
+        keyboardInsetPx={320}
+        bottomDockOcclusionPx={180}
+        onSelectSource={vi.fn()}
+        onDispatchEvent={vi.fn()}
+      />,
+    );
+    const floatWin = screen.getByTestId('workspace-floating-window');
+    const topPx = Number.parseFloat(floatWin.style.top);
+    const heightPx = Number.parseFloat(floatWin.style.height);
+    expect(topPx + heightPx).toBeLessThanOrEqual(844 - 320 - 180 - 8 + 1);
+  });
+
+  it('renders unified quick strip, file/image attach, dispatches input, and keeps corners open when floatingInputOwner is true and workspaceFocused is false', async () => {
+    const target = makeTarget('target-float', 'FloatWin');
+    const sendInput = vi.fn();
+    const onImagePaste = vi.fn();
+    const onFileAttach = vi.fn();
+    const requestTargets = vi.fn(async () => ({ requestId: 'req-1', targets: [target] }));
+    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
+      streamId,
+      mediaStream: { id: streamId } as MediaStream,
+      started: {
+        requestId: 'start-1',
+        streamId,
+        targetId: target.streamTargetId,
+        videoTarget: target.videoTarget,
+        width: 1280,
+        height: 720,
+      } as never,
+    }));
+
+    render(
+      <WorkspaceControlsProvider
+        blocked={false}
+        shellOverlayBlocked={false}
+        floatingMode="window"
+        floatingFocused={true}
+        onLayout={vi.fn()}
+      >
+        <RemoteWindowOverlayController
+          workspacePane
+          workspaceFocused={false}
+          floatingInputOwner
+          workspaceSlotId="ws1::p1"
+          activeSessionId="sess-float"
+          requestTargets={requestTargets}
+          startStream={startStream}
+          sendInput={sendInput}
+          onImagePaste={onImagePaste}
+          onFileAttach={onFileAttach}
+          pendingStreamLaunchIntent={{ nonce: 1, sessionId: 'sess-float', target }}
+          renderStreamQuickBar={() => null}
+        />
+        <WorkspaceControls />
+      </WorkspaceControlsProvider>,
+    );
+
+    await waitFor(() => expect(startStream).toHaveBeenCalled());
+    const layer = screen.getByTestId('workspace-floating-unified-dock-layer');
+    expect(layer.closest('[data-workspace-controls]')).toBeNull();
+    expect(screen.getByTestId('remote-window-quickbar-toggle-pill')).toBeTruthy();
+    expect(screen.getByTestId('remote-window-input-fav-toggle-pill')).toBeTruthy();
+    expect(screen.getByTestId('remote-window-bottom-quick-phrases')).toBeTruthy();
+    expect(screen.getByTestId('remote-window-quick-strip-image')).toBeTruthy();
+    expect(screen.getByTestId('remote-window-quick-strip-file')).toBeTruthy();
+
+    // Open tools corner and confirm it stays open despite workspaceFocused=false.
+    fireEvent.click(screen.getByTestId('remote-window-quickbar-toggle-pill'));
+    expect(screen.getByTestId('remote-window-corner-panel-tools')).toBeTruthy();
+
+    // Open input corner and send text -> must NOT throw 输入连接未就绪 and MUST invoke sendInput.
+    fireEvent.click(screen.getByTestId('remote-window-input-fav-toggle-pill'));
+    const input = screen.getByTestId('remote-window-standalone-input');
+    fireEvent.change(input, { target: { value: 'float-ok' } });
+    fireEvent.click(screen.getByTestId('remote-window-standalone-send'));
+    await waitFor(() => {
+      expect(sendInput).toHaveBeenCalledWith('sess-float', expect.objectContaining({
+        targetId: 'target-float',
+        event: expect.objectContaining({ kind: 'key', text: 'float-ok' }),
+      }));
+    });
+    expect(screen.queryByTestId('remote-window-input-error')).toBeNull();
   });
 });

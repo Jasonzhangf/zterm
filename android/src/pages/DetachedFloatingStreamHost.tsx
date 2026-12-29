@@ -28,6 +28,7 @@ export interface DetachedFloatingStreamHostProps {
   readonly resizeTargetWindow?: RemoteWindowOverlayProps['resizeTargetWindow'];
   readonly sendStageControl?: RemoteWindowOverlayProps['sendStageControl'];
   readonly onRemoteWindowMessage?: RemoteWindowOverlayProps['onRemoteWindowMessage'];
+  readonly onRequestKeyboard?: RemoteWindowOverlayProps['onRequestKeyboard'];
   readonly floatingInputOwner?: boolean;
   readonly bottomInsetPx?: number;
   readonly bottomChromeInsetPx?: number;
@@ -57,6 +58,7 @@ export function DetachedFloatingStreamHost({
   resizeTargetWindow,
   sendStageControl,
   onRemoteWindowMessage,
+  onRequestKeyboard,
   floatingInputOwner = false,
   bottomInsetPx = 0,
   bottomChromeInsetPx = 0,
@@ -152,6 +154,7 @@ export function DetachedFloatingStreamHost({
     resizeTargetWindow,
     sendStageControl,
     onRemoteWindowMessage,
+    onRequestKeyboard,
     onImagePaste,
     onFileAttach,
     renderStreamQuickBar,
@@ -189,6 +192,7 @@ export function DetachedFloatingStreamHost({
     onFileAttach,
     onImagePaste,
     onRemoteWindowMessage,
+    onRequestKeyboard,
     onRequestRemoteWindowStreamStart,
     paneKey,
     renderStreamQuickBar,

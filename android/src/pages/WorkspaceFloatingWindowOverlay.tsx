@@ -366,6 +366,7 @@ export interface WorkspaceFloatingWindowOverlayProps {
   readonly viewportHeight: number;
   readonly stableViewportHeight?: number;
   readonly keyboardInsetPx?: number;
+  readonly bottomDockOcclusionPx?: number;
   readonly measuredAspect?: number | null;
   readonly onSelectSource: (key: string) => void;
   readonly onOpenTargetPicker?: () => void;
@@ -448,6 +449,7 @@ export function WorkspaceFloatingWindowOverlay({
   viewportHeight,
   stableViewportHeight,
   keyboardInsetPx = 0,
+  bottomDockOcclusionPx = 0,
   measuredAspect,
   onSelectSource,
   onOpenTargetPicker,
@@ -467,9 +469,11 @@ export function WorkspaceFloatingWindowOverlay({
   const safeVw = Math.max(320, viewportWidth || (typeof window !== 'undefined' ? window.innerWidth : 390));
   const safeVh = Math.max(320, viewportHeight || (typeof window !== 'undefined' ? window.innerHeight : 844));
   const safeKeyboardInsetPx = Math.max(0, Math.round(keyboardInsetPx || 0));
+  const safeDockOcclusionPx = Math.max(0, Math.round(bottomDockOcclusionPx || 0));
+  const totalBottomReservedPx = safeKeyboardInsetPx + safeDockOcclusionPx;
   const stableSafeVh = Math.max(320, stableViewportHeight || safeVh);
-  const availableFixedHeight = Math.max(120, safeVh - safeKeyboardInsetPx);
-  const keyboardActive = safeKeyboardInsetPx > 0 || safeVh + 24 < stableSafeVh;
+  const availableFixedHeight = Math.max(120, safeVh - totalBottomReservedPx);
+  const keyboardActive = totalBottomReservedPx > 0 || safeVh + 24 < stableSafeVh;
   const maxDefaultWidth = Math.max(FLOATING_MIN_WIDTH_PX, Math.round(safeVw * 0.86));
   const defaultWidth = Math.min(maxDefaultWidth, Math.max(FLOATING_MIN_WIDTH_PX, Math.round(safeVw * 0.48)));
 
@@ -606,7 +610,7 @@ export function WorkspaceFloatingWindowOverlay({
           right: 0,
           bottom: safeKeyboardInsetPx,
           width: '100vw',
-          height: ['100dvh', 'auto'][Number(safeKeyboardInsetPx > 0)],
+          height: 'auto',
           zIndex: 160,
           borderRadius: 0,
           overflow: 'hidden' as const,
@@ -833,6 +837,8 @@ export function WorkspaceFloatingWindowOverlay({
             display: 'flex',
             alignItems: 'stretch',
             justifyContent: 'stretch',
+            paddingBottom: [0, safeDockOcclusionPx][Number(isExpanded)],
+            boxSizing: 'border-box',
           }}
         >
           <div

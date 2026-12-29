@@ -274,6 +274,7 @@ function TerminalPageComponent({
     headerTopInsetPx,
     rawShellHeight,
     shellHeight,
+    stableLayoutViewportHeight,
     keyboardViewportAlreadyResized,
     keepTerminalInputFocusedRef,
     alignActiveTerminalToFollowForInput,
@@ -760,7 +761,7 @@ return undefined;
     landscape,
   }), [headerTopInsetPx, landscape, splitVisible]);
   const effectiveKeyboardLiftPx = resolveKeyboardLiftPx(
-    keyboardInset, shellHeight, keyboardViewportAlreadyResized,
+    keyboardInset, Math.max(stableLayoutViewportHeight, shellHeight), keyboardViewportAlreadyResized,
   );
   const terminalImeActive = (isAndroid ? androidImeVisible : terminalKeyboardRequested) && !quickBarEditorFocused;
   const quickBarShellKeyboardLiftPx = keyboardInset > 0 ? effectiveKeyboardLiftPx : 0;
