@@ -3014,6 +3014,7 @@ pub(crate) async fn handle_start_v2(
                     quality_lane: EncoderQualityLane::Smooth,
                     client_class: crate::encoder_pool::SubscriberClientClass::Desktop,
                     requested_virtual_size: None,
+                    last_user_interaction_ms: 0,
                     last_active_ms: 0,
                     last_heartbeat_at_ms,
                     canvas_width: 0,
@@ -3384,6 +3385,7 @@ pub(crate) async fn handle_start_v2(
                                 quality_lane: lane,
                                 client_class: subscriber_client_class(&req, adapt_geometry),
                                 requested_virtual_size: None,
+                                last_user_interaction_ms: 0,
                                 last_active_ms: if claim { now_ms } else { 0 },
                                 last_heartbeat_at_ms: Arc::clone(&last_heartbeat_at_ms),
                                 canvas_width: final_w,
@@ -3902,6 +3904,7 @@ pub(crate) async fn handle_start_v2(
     let virtual_app_placements: Vec<crate::virtual_display::VirtualDisplayAppPlacementGuard> = Vec::new();
     let mut focused_app_override: Option<(i32, u32)> = None;
     let mut requested_virtual_size: Option<(u32, u32)> = None;
+    let mut linux_virtual_relaunch_ctx: Option<crate::virtual_display::LinuxVirtualBrowserRelaunchCtx> = None;
     let (target_pid, target_window_id, target_display_id, display_bounds) = match source {
         Some(CaptureSource::Display(id)) => {
             if zterm_capture_vt::is_display_asleep(id) { zterm_capture_vt::wake_display_now(); }
@@ -3932,96 +3935,13 @@ pub(crate) async fn handle_start_v2(
                 }
             };
             if reused {
-                let (cur_w, cur_h) = lease.pixel_size();
-                if cur_w.abs_diff(width) > 2 || cur_h.abs_diff(height) > 2 {
-                    let has_other_vdd_stream = {
-                        let guard = state.active_streams.lock().await;
-                        guard
-                            .iter()
-                            .any(|(sid, s)| sid.as_str() != req.stream_id.as_str() && s._virtual_display.is_some())
-                    };
-                    if !has_other_vdd_stream {
-                        let _lifecycle_guard = state.virtual_display_manager.lock_lifecycle().await;
-                        let lease_clone = Arc::clone(&lease);
-                        let _resize_guard = state.virtual_display_resize_gate.lock().await;
-                        match tokio::task::spawn_blocking(move || lease_clone.swap_resolution(width, height)).await {
-                            Ok(Ok(Some((new_id, new_bounds, old_display)))) => {
-                                let new_w = new_bounds.2.round().max(320.0) as u32;
-                                let new_h = new_bounds.3.round().max(240.0) as u32;
-                                {
-                                    let mut guard = state.active_streams.lock().await;
-                                    for active in guard.values_mut() {
-                                        if active._virtual_display.is_some() {
-                                            active.target_display_id = new_id;
-                                            active.display_bounds = Some(new_bounds);
-                                            active.canvas_width = new_w;
-                                            active.canvas_height = new_h;
-                                        }
-                                    }
-                                }
-                                let encoders_to_switch: Vec<_> = {
-                                    let encoders = state.shared_encoders.lock().await;
-                                    encoders
-                                        .iter()
-                                        .filter(|(k, _)| k.target_pid == crate::encoder_pool::VIRTUAL_DISPLAY_ENCODER_PID)
-                                        .map(|(_, c)| Arc::clone(c))
-                                        .collect()
-                                };
-                                let switched_any = !encoders_to_switch.is_empty();
-                                for cap in encoders_to_switch {
-                                    cap.switch_display(new_id, new_w, new_h);
-                                }
-                                if let Ok(mut cache) = state.targets_cache.lock() {
-                                    *cache = None;
-                                }
-                                if let Some(old) = old_display {
-                                    if switched_any {
-                                        tokio::spawn(async move {
-                                            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-                                            let _ = tokio::task::spawn_blocking(move || drop(old)).await;
-                                        });
-                                    } else {
-                                        drop(old);
-                                    }
-                                }
-                                let preferred_bundle = req
-                                    .selected_targets
-                                    .first()
-                                    .and_then(|t| t.video_target.app_bundle_id.clone());
-                                crate::linux_browser_pin::relaunch_browser_after_linux_swap(
-                                    matches!(virtual_adapted_app, Some(VirtualAdaptedTarget::AutoLaunchBrowser)),
-                                    preferred_bundle,
-                                    new_id,
-                                    width,
-                                    height,
-                                );
-                                tracing::info!(
-                                    req_w = width,
-                                    req_h = height,
-                                    prev_w = cur_w,
-                                    prev_h = cur_h,
-                                    new_id,
-                                    bounds_w = new_bounds.2,
-                                    bounds_h = new_bounds.3,
-                                    switched_encoders = switched_any,
-                                    "resized reused virtual display to match requested dimensions"
-                                );
-                            }
-                            Ok(Ok(None)) => {}
-                            Ok(Err(message)) => {
-                                drop(lease);
-                                reject_unavailable_source(&req, out_tx, message);
-                                return;
-                            }
-                            Err(err) => {
-                                drop(lease);
-                                tracing::error!(%err, "virtual display resize task failed");
-                                reject_unavailable_source(&req, out_tx, "虚拟扩展屏分辨率调整任务中断。");
-                                return;
-                            }
-                        }
-                    }
-                }
+                linux_virtual_relaunch_ctx = Some(crate::virtual_display::LinuxVirtualBrowserRelaunchCtx {
+                    should_relaunch: matches!(virtual_adapted_app, Some(VirtualAdaptedTarget::AutoLaunchBrowser)),
+                    preferred_bundle: req
+                        .selected_targets
+                        .first()
+                        .and_then(|t| t.video_target.app_bundle_id.clone()),
+                });
                 focused_app_override = lease.first_app_target();
             } else {
                 let mut linux_virtual_browser_launched = false;
@@ -5470,6 +5390,14 @@ pub(crate) async fn handle_start_v2(
                 quality_lane: lane,
                 client_class: subscriber_client_class(&req, adapt_geometry),
                 requested_virtual_size,
+                last_user_interaction_ms: if crate::virtual_display_policy::should_claim_virtual_display_for_stream_start(
+                    req.manual_connect.unwrap_or(false),
+                    requested_virtual_size.is_some(),
+                ) {
+                    now_ms
+                } else {
+                    0
+                },
                 last_active_ms: if claim || requested_virtual_size.is_some() { now_ms } else { 0 },
                 last_heartbeat_at_ms: Arc::clone(&last_heartbeat_at_ms),
                 canvas_width: canvas_w,
@@ -5507,7 +5435,7 @@ pub(crate) async fn handle_start_v2(
         }
     }));
     if requested_virtual_size.is_some() {
-        crate::virtual_display::reconcile_virtual_display_size(&state).await;
+        crate::virtual_display::reconcile_virtual_display_size(&state, linux_virtual_relaunch_ctx).await;
     }
     if decide_shared_group_mutation(
         workspace,

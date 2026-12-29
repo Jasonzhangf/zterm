@@ -481,6 +481,7 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
   networkPathHint?: 'lan' | 'wan';
   networkPriorityPreference?: 'lan' | 'wan';
   takeover?: boolean;
+  manualConnect?: boolean;
   purpose?: RemoteWindowStreamPurpose;
   target: RemoteWindowStreamTargetManifest;
   videoProfile: RemoteWindowVideoProfile;
@@ -584,6 +585,7 @@ return options.remoteWindowReceiverRuntime.startStream({
         ? `android-${targetSessionId}-${options.purpose}-${options.workspaceSlotId}`
         : `android-${targetSessionId}-${options.purpose}`,
       ...(options.takeover ? { takeover: true } : {}),
+      ...(options.manualConnect ? { manualConnect: true } : {}),
       purpose: options.purpose,
       mediaPlan,
       mediaPlanVersion: 2,

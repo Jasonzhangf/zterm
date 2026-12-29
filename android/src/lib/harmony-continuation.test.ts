@@ -7,6 +7,10 @@ import {
   parseHarmonyContinuationSnapshot,
   publishHarmonyContinuationSnapshot,
 } from './harmony-continuation';
+import {
+  VIRTUAL_DISPLAY_TARGET_SIZE_RULES,
+  decideVirtualDisplayTargetSizeAction,
+} from './harmony-continuation-policy';
 import type { AndroidWorkspaceState } from './types';
 
 afterEach(() => {
@@ -180,5 +184,70 @@ describe('harmony-continuation', () => {
       landscape: false,
     });
     expect(onPhone.workspace.quadLayout).toBe('auto');
+  });
+
+  it('decides virtual display target sizing from declarative table and respects table swaps', () => {
+    expect(decideVirtualDisplayTargetSizeAction({
+      isVirtualDisplay: true,
+      grouped: false,
+      hasExplicitSize: true,
+      isDetachedFloatingHost: false,
+      imeActive: false,
+      withinImeSettleWindow: false,
+      source: 'initial',
+    })).toBe('keep-target');
+
+    expect(decideVirtualDisplayTargetSizeAction({
+      isVirtualDisplay: true,
+      grouped: false,
+      hasExplicitSize: false,
+      isDetachedFloatingHost: true,
+      imeActive: false,
+      withinImeSettleWindow: false,
+      source: 'initial',
+    })).toBe('keep-target');
+
+    expect(decideVirtualDisplayTargetSizeAction({
+      isVirtualDisplay: true,
+      grouped: false,
+      hasExplicitSize: false,
+      isDetachedFloatingHost: false,
+      imeActive: true,
+      withinImeSettleWindow: false,
+      source: 'device-profile',
+    })).toBe('defer-until-ime-close');
+
+    expect(decideVirtualDisplayTargetSizeAction({
+      isVirtualDisplay: true,
+      grouped: false,
+      hasExplicitSize: false,
+      isDetachedFloatingHost: false,
+      imeActive: true,
+      withinImeSettleWindow: false,
+      source: 'window-resize',
+    })).toBe('keep-target');
+
+    expect(decideVirtualDisplayTargetSizeAction({
+      isVirtualDisplay: true,
+      grouped: false,
+      hasExplicitSize: false,
+      isDetachedFloatingHost: false,
+      imeActive: false,
+      withinImeSettleWindow: false,
+      source: 'initial',
+    })).toBe('adapt-to-container');
+
+    const swapped = VIRTUAL_DISPLAY_TARGET_SIZE_RULES.map((row) =>
+      row.hasExplicitSize === true ? { ...row, action: 'adapt-to-container' as const } : row,
+    );
+    expect(decideVirtualDisplayTargetSizeAction({
+      isVirtualDisplay: true,
+      grouped: false,
+      hasExplicitSize: true,
+      isDetachedFloatingHost: false,
+      imeActive: false,
+      withinImeSettleWindow: false,
+      source: 'initial',
+    }, swapped)).toBe('adapt-to-container');
   });
 });

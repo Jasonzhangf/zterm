@@ -575,7 +575,9 @@ describe('WorkspaceFloatingWindowOverlay', () => {
       />,
     );
     const win = screen.getByTestId('workspace-floating-window') as HTMLElement;
-    expect(win.style.height).toBe('100dvh');
+    expect(win.style.top).toBe('0px');
+    expect(win.style.bottom).toBe('0px');
+    expect(win.style.height).toBe('auto');
 
     view.rerender(
       <WorkspaceFloatingWindowOverlay
@@ -799,5 +801,40 @@ describe('WorkspaceFloatingWindowOverlay', () => {
     fireEvent.click(btn);
     fireEvent.click(screen.getByTestId('workspace-floating-screenshot-open-hub'));
     expect(onOpenFileHubFromFloating).toHaveBeenCalledTimes(1);
+  });
+
+  it('pins 缩球 and × actions outside the scrollable left controls container on narrow phones', () => {
+    const onDispatchEvent = vi.fn();
+    render(
+      <WorkspaceFloatingWindowOverlay
+        entries={[
+          { key: 'ws-1::long', workspaceId: 'ws-1', paneId: 'long', title: '这是一个非常非常长的窗口标题测试' },
+        ]}
+        activeKey="ws-1::long"
+        mode="window"
+        viewportWidth={360}
+        viewportHeight={740}
+        activeVirtualDisplayDims={{ width: 1920, height: 1080 }}
+        virtualDisplaySizeMode="manual"
+        onApplyVirtualDisplayResolution={vi.fn()}
+        onResetVirtualDisplayAdaptive={vi.fn()}
+        onScreenshotFloating={vi.fn()}
+        onSelectSource={vi.fn()}
+        onDispatchEvent={onDispatchEvent}
+      />,
+    );
+
+    const left = screen.getByTestId('workspace-floating-header-left');
+    const actions = screen.getByTestId('workspace-floating-header-actions');
+    const orbBtn = screen.getByTestId('workspace-floating-minimize-orb');
+    const closeBtn = screen.getByTestId('workspace-floating-close');
+    expect(left.style.overflowX).toBe('auto');
+    expect(actions.style.flexShrink).toBe('0');
+    expect(left.contains(orbBtn)).toBe(false);
+    expect(left.contains(closeBtn)).toBe(false);
+    expect(actions.contains(orbBtn)).toBe(true);
+    expect(actions.contains(closeBtn)).toBe(true);
+    fireEvent.click(orbBtn);
+    expect(onDispatchEvent).toHaveBeenCalledWith('minimize-orb');
   });
 });

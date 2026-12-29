@@ -34,6 +34,8 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
 import { Capacitor } from '@capacitor/core';
+import { Keyboard } from '@capacitor/keyboard';
+import { ImeAnchor } from './plugins/ImeAnchorPlugin';
 import {
   parseConnectionConfigShareLink,
   usePermissionChecklist } from '@zterm/shared';
@@ -116,9 +118,15 @@ import { WorkspaceHomeCloudLayouts } from './pages/WorkspaceLayoutLibrary';
 import type { WorkspacePickerBatchItem } from './pages/ConnectionsWorkspacePickerSection';
 import { setQuadLayout } from './lib/workspace-split-tree';
 import { getFloatingLiveSurface } from './lib/floating-live-surface-registry';
-import { resolveKeyboardLiftPx } from './pages/terminal-keyboard-lift';
+import { resolveKeyboardLiftPx, resolveKeyboardOcclusionCssPx } from './pages/terminal-keyboard-lift';
 import { FloatingLiveStreamMirror } from './pages/FloatingLiveStreamMirror';
 import { DetachedFloatingStreamHost } from './pages/DetachedFloatingStreamHost';
+import { reduceFloatingInputFocus } from './components/terminal/floating-input-focus-policy';
+import { parseRemoteWindowQuickPhraseSequence } from './components/terminal/remote-window-bottom-docks-policy';
+import {
+  dispatchRemoteWindowStandaloneEnter,
+  dispatchRemoteWindowStandaloneText,
+} from './components/terminal/remote-window-overlay-helpers';
 import {
   readRemoteWindowResolutionScale,
   remoteWindowResolutionScaleSignalChannel,
@@ -537,6 +545,10 @@ if (!sid) return;
   const { book, activePage } = workspaceBook;
   const [exitedWorkspace, setExitedWorkspace] = useState(false);
   const [floatingEntity, setFloatingEntity] = useState<PersistedBusinessFloatingState>(() => readPersistedBusinessFloatingState());
+  const [floatingInputFocused, setFloatingInputFocused] = useState<boolean>(() => {
+    const initial = readPersistedBusinessFloatingState();
+    return initial.mode === 'window' || initial.mode === 'expanded';
+  });
   const floatingEntityRef = useRef(floatingEntity);
   floatingEntityRef.current = floatingEntity;
   useEffect(() => {
@@ -559,6 +571,7 @@ if (!sid) return;
     };
   }, []);
   const [floatingMeasuredAspect, setFloatingMeasuredAspect] = useState<number | null>(null);
+  const [floatingDockOcclusionPx, setFloatingDockOcclusionPx] = useState<number>(0);
   const [detachedFloatingRetryNonce, setDetachedFloatingRetryNonce] = useState(0);
   useEffect(() => {
     setFloatingMeasuredAspect(null);
@@ -610,6 +623,7 @@ if (!sid) return;
     };
     const visualViewport = window.visualViewport;
     const onVisualViewportResize = () => {
+      syncViewport();
       const canUseFallback = Boolean(visualViewport) && typeof harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX !== 'number';
       const occluded = canUseFallback
         ? Math.max(
@@ -629,11 +643,25 @@ if (!sid) return;
     initialHarmony !== null
       ? applyKeyboardInset(initialHarmony)
       : initialNative !== null && applyKeyboardInset(initialNative);
+    let disposed = false;
+    const showListenerPromise = Capacitor.isNativePlatform()
+      ? Keyboard.addListener('keyboardDidShow', (info) => {
+          !disposed && applyKeyboardInset(info.keyboardHeight || 0);
+        }).catch(() => null)
+      : null;
+    const hideListenerPromise = Capacitor.isNativePlatform()
+      ? Keyboard.addListener('keyboardDidHide', () => {
+          !disposed && applyKeyboardInset(0);
+        }).catch(() => null)
+      : null;
     window.addEventListener('resize', syncViewport);
     window.addEventListener('zterm-harmony-keyboard-inset', onHarmonyKeyboardInset);
     window.addEventListener('zterm-ime-insets-change', onNativeImeInsets);
     visualViewport?.addEventListener('resize', onVisualViewportResize);
     return () => {
+      disposed = true;
+      void showListenerPromise?.then((l) => l?.remove()).catch(() => undefined);
+      void hideListenerPromise?.then((l) => l?.remove()).catch(() => undefined);
       window.removeEventListener('resize', syncViewport);
       window.removeEventListener('zterm-harmony-keyboard-inset', onHarmonyKeyboardInset);
       window.removeEventListener('zterm-ime-insets-change', onNativeImeInsets);
@@ -641,6 +669,10 @@ if (!sid) return;
     };
   }, []);
   const floatingKeyboardLiftPx = resolveKeyboardLiftPx(
+    reportedFloatingKeyboardInsetPx,
+    stableFloatingViewportHeightRef.current,
+  );
+  const floatingKeyboardOcclusionPx = resolveKeyboardOcclusionCssPx(
     reportedFloatingKeyboardInsetPx,
     stableFloatingViewportHeightRef.current,
   );
@@ -1160,6 +1192,7 @@ if ((!content || content.kind === 'tui')) return []; if ((resolveCanonicalMachin
       openInFloatingWindow?: boolean;
       launchAsFloating?: boolean;
       virtualDisplaySizeMode?: 'manual' | 'adaptive';
+      explicitVirtualSize?: boolean;
     },
   ) => {
 const origin = workspacePickerOriginRef.current;
@@ -1192,9 +1225,12 @@ if ((!origin || origin.workspaceId !== activePage.id || editor?.pane !== origin.
     })());
         if ((unwrappedAny)) edit('change', { layout: { ...editor.layout, panes: nextPanes } });
     }
-    const selection = workspaceStreamSelection(host.id, target, kind, {
+    const baseSelection = workspaceStreamSelection(host.id, target, kind, {
           streamIsolation: options?.routingMode === 'direct-solo-app' || options?.launchAsFloating || options?.openInFloatingWindow ? 'solo' : undefined,
           virtualDisplaySizeMode: options?.virtualDisplaySizeMode });
+    const selection = options?.explicitVirtualSize
+      ? { ...baseSelection, explicitVirtualSize: true as const }
+      : baseSelection;
     if ((options?.launchAsFloating)) {
       pendingFloatAfterCommitRef.current = {
         workspaceId: editor?.newTab ?? activePage.id,
@@ -1583,6 +1619,17 @@ workspacePickerOriginRef.current = null;
       lastOpenMode: next.lastOpenMode,
       targetKey: next.clearTarget ? null : prevTargetKey,
       targetIdentity: next.clearTarget ? null : prevIdentity });
+    setFloatingInputFocused((prev) => reduceFloatingInputFocus(
+      prev,
+      event === 'expand'
+        ? 'expand'
+        : event === 'minimize-orb'
+          ? 'minimize-orb'
+          : event === 'close'
+            ? 'close'
+            : 'open-floating',
+      next.mode,
+    ));
         if ((next.clearTarget && prevTargetKey)) {
     const [wsId, paneId] = prevTargetKey.split('::');
     const page = wsId ? book.pages.find((item) => item.id === wsId) : null;
@@ -1602,6 +1649,7 @@ workspacePickerOriginRef.current = null;
         lastOpenMode: next.lastOpenMode,
         targetKey,
         targetIdentity: extractFloatingTargetIdentity(candidate) });
+      setFloatingInputFocused((prev) => reduceFloatingInputFocus(prev, 'open-floating', next.mode));
       switchBackgroundAwayFromDetachedPane(workspaceId, paneId);
     }
   }, [allFloatingCandidates, switchBackgroundAwayFromDetachedPane]);
@@ -1672,6 +1720,7 @@ workspacePickerOriginRef.current = null;
       title: nextTitle,
       streamIsolation: 'solo',
       virtualDisplaySizeMode: 'manual',
+      explicitVirtualSize: true,
       ...(content.adaptedAppRef ? { adaptedAppRef: content.adaptedAppRef } : {}),
       ...(content.adaptedAppBundleId ? { adaptedAppBundleId: content.adaptedAppBundleId } : {}),
       ...(content.adaptedAppOwnerName ? { adaptedAppOwnerName: content.adaptedAppOwnerName } : {}),
@@ -1713,6 +1762,7 @@ workspacePickerOriginRef.current = null;
     const nextContent: WorkspaceContent = {
       ...content,
       virtualDisplaySizeMode: 'adaptive',
+      explicitVirtualSize: undefined,
     };
     const nextLayout: AndroidWorkspaceState = {
       ...targetPage.layout,
@@ -1842,6 +1892,7 @@ workspacePickerOriginRef.current = null;
         if ((!nextCandidate)) return undefined;
     setFloatingEntity((prev) => {
       const next = reduceBusinessFloatingWindowMode(prev, 'switch-source');
+      setFloatingInputFocused((focused) => reduceFloatingInputFocus(focused, 'switch-source', next.mode));
       return {
         mode: next.mode,
         lastOpenMode: next.lastOpenMode,
@@ -1881,15 +1932,36 @@ workspacePickerOriginRef.current = null;
     [allFloatingCandidates],
   );
 
-  const floatingControlsActive = floatingEntity.mode === 'expanded'
+  const handleFocusFloating = useCallback(() => {
+    setFloatingInputFocused((prev) => reduceFloatingInputFocus(prev, 'interact-floating', floatingEntityRef.current.mode));
+  }, []);
+  const handleFocusWorkspace = useCallback(() => {
+    setFloatingInputFocused((prev) => reduceFloatingInputFocus(prev, 'interact-workspace', floatingEntityRef.current.mode));
+  }, []);
+  const workspaceActive = pageState.kind === 'terminal' || pageState.kind === 'stream' || (workspacePickerOpen && pageState.kind !== 'settings');
+  const floatingInputActive = (floatingEntity.mode === 'window' || floatingEntity.mode === 'expanded')
     && Boolean(activeFloatingCandidate)
     && pageState.kind !== 'settings';
 
   const detachedCrossTabStreamActive = floatingEntity.mode !== 'closed'
     && Boolean(activeFloatingCandidate)
-    && activeFloatingCandidate!.workspaceId !== activePage.id
+    && (!workspaceActive || activeFloatingCandidate!.workspaceId !== activePage.id)
     && Boolean(activeFloatingCandidate!.content && activeFloatingCandidate!.content.kind !== 'tui')
     && pageState.kind !== 'settings';
+
+  const handleFloatingRequestKeyboard = useCallback((owner?: 'composer') => {
+    if (owner === 'composer') return;
+    const bridge = (window as Window & { ZTermHarmonyKeyboard?: { showRemoteIme?: () => void; show?: () => void } }).ZTermHarmonyKeyboard;
+    if (typeof bridge?.showRemoteIme === 'function') {
+      bridge.showRemoteIme();
+      return;
+    }
+    if (Capacitor.isNativePlatform()) {
+      void ImeAnchor.show().catch(() => undefined);
+      return;
+    }
+    void Keyboard.show().catch(() => undefined);
+  }, []);
 
   const floatingStreamContent = useMemo(() => (!activeFloatingCandidate || floatingEntity.mode === 'closed')
       ? null
@@ -1899,7 +1971,7 @@ workspacePickerOriginRef.current = null;
             paneKey={activeFloatingCandidate.key}
             mode={floatingEntity.mode}
             title={activeFloatingCandidate.title}
-            onActiveWorkspace={activeFloatingCandidate.workspaceId === activePage.id}
+            onActiveWorkspace={workspaceActive && activeFloatingCandidate.workspaceId === activePage.id}
             connectingLiveHost={detachedCrossTabStreamActive}
             onJumpToWorkspace={() => {
               const targetWorkspaceId = activeFloatingCandidate.workspaceId;
@@ -1909,11 +1981,8 @@ workspacePickerOriginRef.current = null;
             onRetryFloating={detachedCrossTabStreamActive ? () => setDetachedFloatingRetryNonce((n) => n + 1) : undefined}
             onCloseFloating={() => dispatchFloatingEvent('close')}
             onMeasuredAspect={setFloatingMeasuredAspect}
+            onFocusFloating={handleFocusFloating}
             sendInput={sendRemoteWindowInput}
-            onImagePaste={sendImagePaste}
-            onFileAttach={sendFileAttach}
-            onRemoteWindowMessage={onRemoteWindowMessage}
-            keyboardInsetPx={floatingKeyboardLiftPx}
           />
         )
         : (
@@ -1929,11 +1998,8 @@ workspacePickerOriginRef.current = null;
     detachedCrossTabStreamActive,
     dispatchFloatingEvent,
     floatingEntity.mode,
-    floatingKeyboardLiftPx,
-    onRemoteWindowMessage,
+    handleFocusFloating,
     selectWorkspace,
-    sendFileAttach,
-    sendImagePaste,
     sendRemoteWindowInput,
   ]);
 
@@ -1984,6 +2050,7 @@ workspacePickerOriginRef.current = null;
     homeSavedConnections,
     sendFocusedTerminalInput,
     sendRemoteWindowInput,
+    workspaceActive,
   ]);
 
   const workspaceBackHasOverlayToDismiss = Boolean(
@@ -2223,8 +2290,19 @@ setAppDialog({
           />
         )}
 
-        {(pageState.kind === 'terminal' || pageState.kind === 'stream' || (workspacePickerOpen && pageState.kind !== 'settings')) && (
-          <WorkspaceControlsProvider blocked={Boolean(editor || floatingControlsActive || shellOverlayBlocked)} onLayout={() => edit('edit')}>
+        {(() => {
+          const floatingVisible = floatingEntity.mode !== 'closed' && Boolean(activeFloatingCandidate) && pageState.kind !== 'settings';
+          return (workspaceActive || floatingVisible) ? (
+          <WorkspaceControlsProvider
+            blocked={Boolean(editor)}
+            shellOverlayBlocked={Boolean(shellOverlayBlocked)}
+            floatingMode={floatingEntity.mode}
+            floatingFocused={floatingInputFocused}
+            onLayout={() => edit('edit')}
+          >
+          <WorkspaceControls onFloatingDockOcclusionChange={setFloatingDockOcclusionPx} />
+          {workspaceActive && (
+          <>
           <WorkspaceBackController
             editorOpen={Boolean(editor || pageState.kind === 'connection-properties')}
             hasOverlayToDismiss={workspaceBackHasOverlayToDismiss}
@@ -2232,7 +2310,6 @@ setAppDialog({
             onExit={requestExitWorkspace}
             picking={workspacePickerOpen && pageState.kind !== 'connection-properties'}
             onEditorBack={pageState.kind === 'connection-properties' ? handleCancelHostForm : dismissWorkspacePicker} />
-          <WorkspaceControls />
           {editor && <WorkspaceLayoutEditor layout={editor.layout} editingPaneId={editor.pane}
             editingMultiSelect={Boolean(workspacePickerOriginRef.current?.multiSelect)}
             editorMode={editor.mode ?? 'manage'}
@@ -2345,6 +2422,8 @@ if ((!origin)) return;
             onAddWorkspaceContent={openWorkspacePicker}
             floatingWindowActive={floatingEntity.mode !== 'closed'}
             floatingPaneId={activeFloatingCandidate && activeFloatingCandidate.workspaceId === activePage.id ? activeFloatingCandidate.paneId : null}
+            floatingInputActive={floatingInputActive}
+            onFocusWorkspace={handleFocusWorkspace}
             onToggleFloatingWindow={handleToggleTopBarFloating}
             onDetachPaneToFloating={(paneId) => detachPaneToFloating(activePage.id, paneId)}
             onUploadScreenshotToFileHub={handleUploadScreenshotFileToHub}
@@ -2471,13 +2550,18 @@ if ((!origin)) return;
             onShortcutUse={handleShortcutUse}
           />
           </div>))}
-          </WorkspaceControlsProvider>
-        )}
+          </>
+          )}
         {detachedCrossTabStreamActive && activeFloatingCandidate?.content && activeFloatingCandidate.content.kind !== 'tui' ? (
           <DetachedFloatingStreamHost
             key={`${activeFloatingCandidate.key}::${detachedFloatingRetryNonce}`}
             paneKey={activeFloatingCandidate.key}
             content={activeFloatingCandidate.content}
+            floatingInputOwner={floatingInputActive}
+            bottomInsetPx={floatingKeyboardLiftPx}
+            bottomChromeInsetPx={0}
+            keyboardOcclusionPx={floatingKeyboardOcclusionPx}
+            onRequestKeyboard={handleFloatingRequestKeyboard}
             workspaceControls={streamControlSessions}
             workspaceHosts={homeSavedConnections}
             onPrepareStreamHost={handlePrepareStreamHost}
@@ -2495,9 +2579,79 @@ if ((!origin)) return;
             resizeTargetWindow={resizeRemoteWindowTarget}
             sendStageControl={handleSendRemoteWindowStageControl}
             onRemoteWindowMessage={onRemoteWindowMessage}
+            onImagePaste={sendImagePaste}
+            onFileAttach={sendFileAttach}
+            renderStreamQuickBar={renderQuickBar ? (streamQuickBarProps) => renderQuickBar({
+              ...streamQuickBarProps,
+              remoteWindowMode: true,
+              shortcutsOnly: true,
+              quickActions,
+              onQuickActionsChange: setQuickActions,
+              shortcutActions,
+              onShortcutActionsChange: setShortcutActions,
+              remoteWindowShortcutActions,
+              onRemoteWindowShortcutActionsChange: setRemoteWindowShortcutActions,
+              shortcutSmartSort: bridgeSettings.shortcutSmartSort,
+              shortcutFrequencyMap,
+              onShortcutUse: handleShortcutUse,
+              onMeasuredHeightChange: () => {},
+              onSendSequence: (sequence) => {
+                const ctx = getFloatingLiveSurface(activeFloatingCandidate.key)?.getSessionContext();
+                if (!ctx || !sequence) return;
+                const { text, hasTrailingEnter } = parseRemoteWindowQuickPhraseSequence(sequence);
+                if (text) {
+                  dispatchRemoteWindowStandaloneText({
+                    activeSessionId: ctx.sessionId,
+                    streamId: ctx.streamId,
+                    targetId: ctx.targetId,
+                    text,
+                    sendInput: sendRemoteWindowInput,
+                  });
+                }
+                if (hasTrailingEnter) {
+                  dispatchRemoteWindowStandaloneEnter({
+                    activeSessionId: ctx.sessionId,
+                    streamId: ctx.streamId,
+                    targetId: ctx.targetId,
+                    sendInput: sendRemoteWindowInput,
+                  });
+                }
+              },
+              onSendRemoteKeyboardInput: (keyInput) => {
+                const ctx = getFloatingLiveSurface(activeFloatingCandidate.key)?.getSessionContext();
+                if (!ctx) return;
+                sendRemoteWindowInput(ctx.sessionId, {
+                  streamId: ctx.streamId,
+                  targetId: ctx.targetId,
+                  event: { kind: 'key', phase: 'down', key: keyInput.key, code: keyInput.code, ctrlKey: keyInput.ctrlKey, shiftKey: keyInput.shiftKey, altKey: keyInput.altKey, metaKey: keyInput.metaKey },
+                });
+                sendRemoteWindowInput(ctx.sessionId, {
+                  streamId: ctx.streamId,
+                  targetId: ctx.targetId,
+                  event: { kind: 'key', phase: 'up', key: keyInput.key, code: keyInput.code, ctrlKey: keyInput.ctrlKey, shiftKey: keyInput.shiftKey, altKey: keyInput.altKey, metaKey: keyInput.metaKey },
+                });
+              },
+              onRemoteClipboard: async (direction) => {
+                const ctx = getFloatingLiveSurface(activeFloatingCandidate.key)?.getSessionContext();
+                if (!ctx) return;
+                const text = await requestRemoteClipboardText(ctx.sessionId);
+                if (direction === 'paste' && text) {
+                  dispatchRemoteWindowStandaloneText({
+                    activeSessionId: ctx.sessionId,
+                    streamId: ctx.streamId,
+                    targetId: ctx.targetId,
+                    text,
+                    sendInput: sendRemoteWindowInput,
+                  });
+                }
+              },
+              onSessionDraftSend: () => {},
+              sessionDraft: '',
+              onSessionDraftChange: () => {},
+            }) : undefined}
           />
         ) : null}
-        {floatingEntity.mode !== 'closed' && activeFloatingCandidate && pageState.kind !== 'settings' ? (
+        {floatingVisible && activeFloatingCandidate ? (
           <div style={shellOverlayBlocked ? { display: 'none' } : undefined}>
             <WorkspaceFloatingWindowOverlay
               entries={floatingOverlayEntries}
@@ -2507,6 +2661,7 @@ if ((!origin)) return;
               viewportHeight={floatingViewport.height}
               stableViewportHeight={stableFloatingViewportHeightRef.current}
               keyboardInsetPx={floatingKeyboardLiftPx}
+              bottomDockOcclusionPx={floatingDockOcclusionPx}
               measuredAspect={floatingMeasuredAspect}
               onSelectSource={handleSwitchFloatingSource}
               onOpenTargetPicker={handleOpenFloatingTargetPicker}
@@ -2528,6 +2683,9 @@ if ((!origin)) return;
             />
           </div>
         ) : null}
+          </WorkspaceControlsProvider>
+          ) : null;
+        })()}
       </div>
 
       <AppOverlaysAndPickers

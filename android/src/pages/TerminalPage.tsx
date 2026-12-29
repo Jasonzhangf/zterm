@@ -238,6 +238,8 @@ function TerminalPageComponent({
   onAddWorkspaceContent,
   floatingWindowActive = false,
   floatingPaneId = null,
+  floatingInputActive = false,
+  onFocusWorkspace,
   onToggleFloatingWindow,
   onDetachPaneToFloating,
 }: TerminalPageProps) {
@@ -274,6 +276,7 @@ function TerminalPageComponent({
     headerTopInsetPx,
     rawShellHeight,
     shellHeight,
+    stableLayoutViewportHeight,
     keyboardViewportAlreadyResized,
     keepTerminalInputFocusedRef,
     alignActiveTerminalToFollowForInput,
@@ -760,7 +763,7 @@ return undefined;
     landscape,
   }), [headerTopInsetPx, landscape, splitVisible]);
   const effectiveKeyboardLiftPx = resolveKeyboardLiftPx(
-    keyboardInset, shellHeight, keyboardViewportAlreadyResized,
+    keyboardInset, Math.max(stableLayoutViewportHeight, shellHeight), keyboardViewportAlreadyResized,
   );
   const terminalImeActive = (isAndroid ? androidImeVisible : terminalKeyboardRequested) && !quickBarEditorFocused;
   const quickBarShellKeyboardLiftPx = keyboardInset > 0 ? effectiveKeyboardLiftPx : 0;
@@ -1056,6 +1059,8 @@ return undefined;
   } = useTerminalWorkspaceStageProjection({
     floatingWindowActive: Boolean(floatingWindowActive),
     floatingPaneId,
+    floatingInputActive: Boolean(floatingInputActive),
+    onFocusWorkspace,
     onToggleFloatingWindow,
     onDetachPaneToFloating,
     onUploadScreenshotToFileHub,

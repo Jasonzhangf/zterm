@@ -871,6 +871,7 @@ html[data-zterm-pip="1"] .workspace-pane-header,
 html[data-zterm-pip="1"] .workspace-pane-actions,
 html[data-zterm-pip="1"] .workspace-promote,
 html[data-zterm-pip="1"] [data-workspace-controls],
+html[data-zterm-pip="1"] [data-testid="workspace-floating-unified-dock-layer"],
 html[data-zterm-pip="1"] [data-testid="terminal-corner-actions"],
 html[data-zterm-pip="1"] [data-testid="terminal-status-strip"] {
   display: none !important;

@@ -895,7 +895,9 @@ return () => {
       const nativeImePx = isAndroid
         ? Number((window as Window & { __ztermNativeImeBottomPx?: number }).__ztermNativeImeBottomPx || 0)
         : 0;
-      Number.isFinite(nativeImePx) && nativeImePx > 0 && updateKeyboardInset(Math.round(nativeImePx));
+      Number.isFinite(nativeImePx) && nativeImePx > 0
+        ? updateKeyboardInset(Math.round(nativeImePx))
+        : Number.isFinite(nativeImePx) && nativeImePx === 0 && !androidImeVisibleRef.current && updateKeyboardInset(0);
     };
     window.addEventListener('zterm-harmony-keyboard-inset', handleHarmonyKeyboard);
     window.addEventListener('zterm-ime-insets-change', handleNativeImeInsets);
@@ -977,6 +979,7 @@ return () => {
     headerTopInsetPx,
     rawShellHeight,
     shellHeight,
+    stableLayoutViewportHeight: stableLayoutViewportHeightRef.current,
     keyboardViewportAlreadyResized,
     keepTerminalInputFocusedRef,
     alignActiveTerminalToFollowForInput,

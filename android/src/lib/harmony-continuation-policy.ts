@@ -318,3 +318,53 @@ export function decideVirtualDisplayResizeGuard(
     source: facts.source,
   }).action ?? 'apply';
 }
+
+export type VirtualDisplayTargetSizeSource = VirtualDisplayResizeSource | 'initial' | 'recovery';
+
+export type VirtualDisplayTargetSizeAction = 'keep-target' | 'defer-until-ime-close' | 'adapt-to-container';
+
+export interface VirtualDisplayTargetSizeFacts {
+  readonly isVirtualDisplay: boolean;
+  readonly grouped: boolean;
+  readonly hasExplicitSize: boolean;
+  readonly isDetachedFloatingHost: boolean;
+  readonly imeActive: boolean;
+  readonly withinImeSettleWindow: boolean;
+  readonly source: VirtualDisplayTargetSizeSource;
+}
+
+export interface VirtualDisplayTargetSizeRule {
+  readonly isVirtualDisplay?: boolean;
+  readonly grouped?: boolean;
+  readonly hasExplicitSize?: boolean;
+  readonly isDetachedFloatingHost?: boolean;
+  readonly imeActive?: boolean;
+  readonly withinImeSettleWindow?: boolean;
+  readonly source?: VirtualDisplayTargetSizeSource;
+  readonly action: VirtualDisplayTargetSizeAction;
+}
+
+// @table:objects module=harmony-continuation-policy
+export const HARMONY_CONTINUATION_VIRTUAL_DISPLAY_OBJECTS = Object.freeze([
+  { object: 'VirtualDisplayTargetSize', idField: 'source', authorityStore: 'harmony-continuation-policy', derivedViews: 'WorkspaceStreamPane', owner: 'harmony_continuation_policy', stateful: false },
+] as const);
+
+// @table:decisions object=VirtualDisplayTargetSize module=harmony-continuation-policy
+export const VIRTUAL_DISPLAY_TARGET_SIZE_RULES: readonly VirtualDisplayTargetSizeRule[] = Object.freeze([
+  { isVirtualDisplay: false, action: 'keep-target' },
+  { grouped: true, action: 'keep-target' },
+  { hasExplicitSize: true, action: 'keep-target' },
+  { isDetachedFloatingHost: true, action: 'keep-target' },
+  { imeActive: true, source: 'device-profile', action: 'defer-until-ime-close' },
+  { imeActive: true, action: 'keep-target' },
+  { withinImeSettleWindow: true, source: 'device-profile', action: 'defer-until-ime-close' },
+  { withinImeSettleWindow: true, action: 'keep-target' },
+  { action: 'adapt-to-container' },
+]);
+
+export function decideVirtualDisplayTargetSizeAction(
+  facts: VirtualDisplayTargetSizeFacts,
+  rules: readonly VirtualDisplayTargetSizeRule[] = VIRTUAL_DISPLAY_TARGET_SIZE_RULES,
+): VirtualDisplayTargetSizeAction {
+  return decideWorkspaceOrdered(rules, facts as unknown as Record<string, unknown>).action ?? 'keep-target';
+}

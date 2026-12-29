@@ -382,6 +382,7 @@ export interface WorkspaceFloatingWindowOverlayProps extends Pick<
   readonly viewportHeight: number;
   readonly stableViewportHeight?: number;
   readonly keyboardInsetPx?: number;
+  readonly bottomDockOcclusionPx?: number;
   readonly measuredAspect?: number | null;
   readonly onDispatchEvent: (event: Exclude<BusinessFloatingEvent, 'detach' | 'detach-orb' | 'switch-source'>) => void;
   readonly streamContent?: ReactNode;
@@ -453,6 +454,7 @@ export function WorkspaceFloatingWindowOverlay({
   viewportHeight,
   stableViewportHeight,
   keyboardInsetPx = 0,
+  bottomDockOcclusionPx = 0,
   measuredAspect,
   onSelectSource,
   onOpenTargetPicker,
@@ -476,9 +478,11 @@ export function WorkspaceFloatingWindowOverlay({
   const safeVw = Math.max(320, viewportWidth || (typeof window !== 'undefined' ? window.innerWidth : 390));
   const safeVh = Math.max(320, viewportHeight || (typeof window !== 'undefined' ? window.innerHeight : 844));
   const safeKeyboardInsetPx = Math.max(0, Math.round(keyboardInsetPx || 0));
+  const safeDockOcclusionPx = Math.max(0, Math.round(bottomDockOcclusionPx || 0));
+  const totalBottomReservedPx = safeKeyboardInsetPx + safeDockOcclusionPx;
   const stableSafeVh = Math.max(320, stableViewportHeight || safeVh);
-  const availableFixedHeight = Math.max(120, safeVh - safeKeyboardInsetPx);
-  const keyboardActive = safeKeyboardInsetPx > 0 || safeVh + 24 < stableSafeVh;
+  const availableFixedHeight = Math.max(120, safeVh - totalBottomReservedPx);
+  const keyboardActive = totalBottomReservedPx > 0 || safeVh + 24 < stableSafeVh;
   const maxDefaultWidth = Math.max(FLOATING_MIN_WIDTH_PX, Math.round(safeVw * 0.86));
   const defaultWidth = Math.min(maxDefaultWidth, Math.max(FLOATING_MIN_WIDTH_PX, Math.round(safeVw * 0.48)));
 
@@ -615,7 +619,7 @@ export function WorkspaceFloatingWindowOverlay({
           right: 0,
           bottom: safeKeyboardInsetPx,
           width: '100vw',
-          height: ['100dvh', 'auto'][Number(safeKeyboardInsetPx > 0)],
+          height: 'auto',
           zIndex: 160,
           borderRadius: 0,
           overflow: 'hidden' as const,
@@ -740,99 +744,121 @@ export function WorkspaceFloatingWindowOverlay({
             background: 'rgba(15, 23, 42, 0.96)',
             borderBottom: '1px solid rgba(148, 163, 184, 0.25)',
             color: '#f1f5f9',
-            overflowX: 'auto',
-            scrollbarWidth: 'none',
+            overflow: 'hidden',
             touchAction: isExpanded ? 'auto' : 'none',
           }}
         >
-          <WorkspaceFloatingHeaderControls
-            entries={entries}
-            activeEntry={activeEntry}
-            onSelectSource={onSelectSource}
-            onOpenTargetPicker={onOpenTargetPicker}
-            resolutionScale={resolutionScale}
-            onSelectResolutionScale={onSelectResolutionScale}
-            activeVirtualDisplayDims={activeVirtualDisplayDims}
-            virtualDisplaySizeMode={virtualDisplaySizeMode}
-            onApplyVirtualDisplayResolution={onApplyVirtualDisplayResolution}
-            onResetVirtualDisplayAdaptive={onResetVirtualDisplayAdaptive}
-            onScreenshotFloating={onScreenshotFloating}
-            onScreenshotToFileHub={onScreenshotToFileHub}
-            onOpenFileHubFromFloating={onOpenFileHubFromFloating}
-            screenshotBusy={screenshotBusy}
-            floatingToast={floatingToast}
-            onDismissFloatingToast={onDismissFloatingToast}
-            onRefreshFloating={onRefreshFloating}
-          />
-          {isExpanded ? (
-            <button
-              type="button"
-              data-testid="workspace-floating-shrink-window"
-              aria-label="切换为浮窗"
-              title="切换为悬浮窗"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => onDispatchEvent('shrink-window')}
-              style={{
-                ...headerButtonBase,
-                border: '1px solid rgba(56, 189, 248, 0.45)',
-                background: 'rgba(14, 165, 233, 0.2)',
-                color: '#bae6fd',
-              }}
-            >
-              浮窗
-            </button>
-          ) : (
-            <button
-              type="button"
-              data-testid="workspace-floating-expand"
-              aria-label="放大浮窗"
-              title="放大浮窗（保持独立浮窗）"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => onDispatchEvent('expand')}
-              style={{
-                ...headerButtonBase,
-                border: '1px solid rgba(56, 189, 248, 0.45)',
-                background: 'rgba(14, 165, 233, 0.2)',
-                color: '#bae6fd',
-              }}
-            >
-              放大
-            </button>
-          )}
-          <button
-            type="button"
-            data-testid="workspace-floating-minimize-orb"
-            aria-label="缩小为悬浮球"
-            title="缩小为悬浮球"
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={() => onDispatchEvent('minimize-orb')}
-            style={headerButtonBase}
-          >
-            缩球
-          </button>
-          <button
-            type="button"
-            data-testid="workspace-floating-close"
-            aria-label="关闭悬浮窗"
-            title="关闭悬浮窗并归还组合"
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={() => onDispatchEvent('close')}
+          <div
+            data-testid="workspace-floating-header-left"
             style={{
-              ...headerButtonBase,
-              minWidth: 32,
-              height: 28,
-              padding: 0,
-              border: '1px solid rgba(248, 113, 113, 0.55)',
-              background: 'rgba(239, 68, 68, 0.22)',
-              color: '#fecaca',
-              fontSize: 16,
-              fontWeight: 600,
-              lineHeight: 1,
-              touchAction: 'manipulation',
+              flex: 1,
+              minWidth: 0,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 4,
+              overflowX: 'auto',
+              scrollbarWidth: 'none',
             }}
           >
-            ×
-          </button>
+            <WorkspaceFloatingHeaderControls
+              entries={entries}
+              activeEntry={activeEntry}
+              onSelectSource={onSelectSource}
+              onOpenTargetPicker={onOpenTargetPicker}
+              resolutionScale={resolutionScale}
+              onSelectResolutionScale={onSelectResolutionScale}
+              activeVirtualDisplayDims={activeVirtualDisplayDims}
+              virtualDisplaySizeMode={virtualDisplaySizeMode}
+              onApplyVirtualDisplayResolution={onApplyVirtualDisplayResolution}
+              onResetVirtualDisplayAdaptive={onResetVirtualDisplayAdaptive}
+              onScreenshotFloating={onScreenshotFloating}
+              onScreenshotToFileHub={onScreenshotToFileHub}
+              onOpenFileHubFromFloating={onOpenFileHubFromFloating}
+              screenshotBusy={screenshotBusy}
+              floatingToast={floatingToast}
+              onDismissFloatingToast={onDismissFloatingToast}
+              onRefreshFloating={onRefreshFloating}
+            />
+          </div>
+          <div
+            data-testid="workspace-floating-header-actions"
+            style={{
+              flexShrink: 0,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 4,
+            }}
+          >
+            {isExpanded ? (
+              <button
+                type="button"
+                data-testid="workspace-floating-shrink-window"
+                aria-label="切换为浮窗"
+                title="切换为悬浮窗"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => onDispatchEvent('shrink-window')}
+                style={{
+                  ...headerButtonBase,
+                  border: '1px solid rgba(56, 189, 248, 0.45)',
+                  background: 'rgba(14, 165, 233, 0.2)',
+                  color: '#bae6fd',
+                }}
+              >
+                浮窗
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="workspace-floating-expand"
+                aria-label="放大浮窗"
+                title="放大浮窗（保持独立浮窗）"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => onDispatchEvent('expand')}
+                style={{
+                  ...headerButtonBase,
+                  border: '1px solid rgba(56, 189, 248, 0.45)',
+                  background: 'rgba(14, 165, 233, 0.2)',
+                  color: '#bae6fd',
+                }}
+              >
+                放大
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="workspace-floating-minimize-orb"
+              aria-label="缩小为悬浮球"
+              title="缩小为悬浮球"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => onDispatchEvent('minimize-orb')}
+              style={headerButtonBase}
+            >
+              缩球
+            </button>
+            <button
+              type="button"
+              data-testid="workspace-floating-close"
+              aria-label="关闭悬浮窗"
+              title="关闭悬浮窗并归还组合"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => onDispatchEvent('close')}
+              style={{
+                ...headerButtonBase,
+                minWidth: 32,
+                height: 28,
+                padding: 0,
+                border: '1px solid rgba(248, 113, 113, 0.55)',
+                background: 'rgba(239, 68, 68, 0.22)',
+                color: '#fecaca',
+                fontSize: 16,
+                fontWeight: 600,
+                lineHeight: 1,
+                touchAction: 'manipulation',
+              }}
+            >
+              ×
+            </button>
+          </div>
         </header>
         <div
           data-testid="workspace-floating-body"
@@ -846,6 +872,8 @@ export function WorkspaceFloatingWindowOverlay({
             display: 'flex',
             alignItems: 'stretch',
             justifyContent: 'stretch',
+            paddingBottom: [0, safeDockOcclusionPx][Number(isExpanded)],
+            boxSizing: 'border-box',
           }}
         >
           <div

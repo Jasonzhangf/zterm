@@ -244,6 +244,7 @@ export interface RemoteWindowBottomDocksProps {
 const pillBaseStyle = {
   position: 'absolute' as const,
   zIndex: 112,
+  pointerEvents: 'auto' as const,
   minHeight: 36,
   padding: '6px 14px',
   borderRadius: 999,
@@ -1767,6 +1768,7 @@ if ((event.key === 'Enter' && !event.shiftKey)) {
           style={{
             position: 'absolute',
             zIndex: 113,
+            pointerEvents: 'auto',
             right: layout.dockHorizontalInsetPx + rightRailInsetPx,
             bottom: (openCorner !== undefined ? layout.inputPillBottom : layout.inputDockBottom) + layout.imeLift + (suppressCornerTriggers ? 0 : 54),
             maxWidth: `min(340px, calc(100% - ${layout.dockHorizontalInsetPx * 2 + leftRailInsetPx + rightRailInsetPx}px))`,
@@ -1944,6 +1946,7 @@ onToggleQuickBar();
           style={{
             position: 'absolute',
             zIndex: 112,
+            pointerEvents: 'auto',
             left: layout.horizontalInsetPx + 82 + leftRailInsetPx,
             right: layout.horizontalInsetPx + 82 + rightRailInsetPx,
             bottom: layout.shortcutPillBottom + quickStripLayout.bottomOffsetPx,
@@ -2009,6 +2012,7 @@ onToggleQuickBar();
         style={{
           position: 'absolute',
           zIndex: 114,
+          pointerEvents: 'auto',
           right: layout.horizontalInsetPx,
           bottom: layout.inputPillBottom + layout.imeLift,
           minWidth: 48,
@@ -2387,6 +2391,7 @@ onToggleQuickBar();
             overflowY: 'auto',
             boxSizing: 'border-box',
             zIndex: 113,
+            pointerEvents: 'auto',
             padding: '12px',
             borderRadius: 10,
             background: 'var(--zterm-panel-bg)',
