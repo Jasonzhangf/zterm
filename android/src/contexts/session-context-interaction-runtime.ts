@@ -258,6 +258,7 @@ export function createSessionInteractionRuntime(options: {
       videoProfile: RemoteWindowVideoProfile;
       purpose?: RemoteWindowStreamPurpose;
       takeover?: boolean;
+      manualConnect?: boolean;
       iceTransportPolicy?: 'all' | 'relay';
       workspaceSlotId?: string;
       selectedTargets?: RemoteWindowStreamTargetManifest[];
@@ -303,6 +304,7 @@ export function createSessionInteractionRuntime(options: {
       sessionId,
       streamId,
       ...(startOptions.takeover ? { takeover: true } : {}),
+      ...(startOptions.manualConnect ? { manualConnect: true } : {}),
       ...(startOptions.iceTransportPolicy ? { iceTransportPolicy: startOptions.iceTransportPolicy } : {}),
       ...(startOptions.workspaceSlotId ? { workspaceSlotId: startOptions.workspaceSlotId } : {}),
       ...(startOptions.workspacePreparation ? { workspacePreparation: startOptions.workspacePreparation } : {}),

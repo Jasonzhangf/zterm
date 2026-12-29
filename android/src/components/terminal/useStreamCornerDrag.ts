@@ -12,7 +12,7 @@ export function useStreamCornerDrag(edge: 'top' | 'bottom', expanded: boolean) {
   const drag = useSharedDraggableDrag({
     getRect: () => {
 const trigger = node.current;
-const host = trigger?.closest<HTMLElement>('[data-workspace-controls], [data-testid="remote-window-locked-overlay"]');
+const host = trigger?.closest<HTMLElement>('[data-workspace-controls], [data-testid="workspace-floating-unified-dock-layer"], [data-testid="remote-window-locked-overlay"]');
 if ((!trigger || !host || expanded)) return null;
 const box = host.getBoundingClientRect();
 const rect = trigger.getBoundingClientRect();

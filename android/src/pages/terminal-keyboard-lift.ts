@@ -59,9 +59,9 @@ if ((currentLayoutViewportHeight <= 0 || visualViewportBottom <= 0)) return fals
 const viewportMatchesCurrentLayout =
     Math.abs(currentLayoutViewportHeight - visualViewportBottom) <= 2;
 if ((!viewportMatchesCurrentLayout)) return false;
-const stableShowsResize =
-    stableLayoutViewportHeight > currentLayoutViewportHeight + 24;
-return stableShowsResize;
+const expectedImePx = resolveKeyboardOcclusionCssPx(safeReportedInset, stableLayoutViewportHeight);
+const actualLayoutShrink = Math.max(0, stableLayoutViewportHeight - currentLayoutViewportHeight);
+return actualLayoutShrink >= Math.max(24, expectedImePx - 56);
 }
 
 export function resolveTerminalHeaderTopInsetPx(isAndroid: boolean) {
@@ -127,7 +127,7 @@ const cssInset = Math.max(0, Math.round(safeReportedInset / devicePixelRatio));
 if ((cssInset <= 0)) return safeReportedInset;
 const reportedRatio = safeReportedInset / layoutViewportHeight;
 const cssRatio = cssInset / layoutViewportHeight;
-const looksLikePhysicalPixels = reportedRatio > 0.55 && cssRatio >= 0.18 && cssRatio <= 0.55;
+const looksLikePhysicalPixels = reportedRatio > 0.72 && cssRatio >= 0.18 && cssRatio <= 0.60;
 return looksLikePhysicalPixels ? cssInset : safeReportedInset;
 }
 
@@ -163,7 +163,9 @@ const isSquareFoldable = layoutViewportWidth >= 600
   && Math.max(layoutViewportWidth, layoutViewportHeight) / Math.min(layoutViewportWidth, layoutViewportHeight) <= 1.25;
 const keyboardLiftCapRatio = isSquareFoldable
   ? 0.48
-  : (layoutViewportWidth > layoutViewportHeight ? 0.38 : 0.45);
+  : (layoutViewportWidth > layoutViewportHeight
+      ? (layoutViewportHeight < 500 ? 0.58 : 0.38)
+      : (layoutViewportHeight < 1000 ? 0.52 : 0.45));
 const keyboardLiftCapPx = Math.max(0, Math.round(layoutViewportHeight * keyboardLiftCapRatio));
 return keyboardLiftCapPx > 0
     ? Math.min(normalizedReportedInset, keyboardLiftCapPx)
@@ -194,8 +196,13 @@ const visualViewportHeight = Math.max(0, Math.round(visualViewport.height || 0))
 const visualViewportOffsetTop = Math.max(0, Math.round(visualViewport.offsetTop || 0));
 const visualViewportBottom = Math.max(0, visualViewportHeight + visualViewportOffsetTop);
 if ((viewportAlreadyResized ?? isKeyboardViewportAlreadyResized(safeCappedInset, layoutViewportHeight))) return 0;
-const occludedBottom = Math.max(0, layoutViewportHeight - visualViewportBottom);
-if ((occludedBottom <= 0)) return safeCappedInset;
-const tinyViewportRemainderThreshold = Math.max(24, Math.round(safeCappedInset * 0.2));
-return (occludedBottom <= tinyViewportRemainderThreshold) ? (safeCappedInset) : (Math.min(safeCappedInset, occludedBottom));
+const currentLayoutHeight = resolveCurrentLayoutViewportHeight();
+const actualLayoutShrink = currentLayoutHeight > 0 ? Math.max(0, layoutViewportHeight - currentLayoutHeight) : 0;
+const remainingAfterLayoutShrink = actualLayoutShrink > 24
+  ? Math.max(0, safeCappedInset - actualLayoutShrink)
+  : safeCappedInset;
+const visualOccludedBottom = Math.max(0, (currentLayoutHeight || layoutViewportHeight) - visualViewportBottom);
+if ((visualOccludedBottom <= 0)) return remainingAfterLayoutShrink;
+const tinyViewportRemainderThreshold = Math.max(24, Math.round(remainingAfterLayoutShrink * 0.2));
+return (visualOccludedBottom <= tinyViewportRemainderThreshold) ? (remainingAfterLayoutShrink) : (Math.min(remainingAfterLayoutShrink, visualOccludedBottom));
 }

@@ -765,6 +765,7 @@ describe('ConnectionsPage workspace picker', () => {
     }), 'stream', expect.any(Array), {
       routingMode: 'standalone-virtual-display',
       virtualDisplaySizeMode: 'manual',
+      explicitVirtualSize: true,
     });
 
     fireEvent.click(screen.getByRole('button', { name: '竖屏 800×1000' }));

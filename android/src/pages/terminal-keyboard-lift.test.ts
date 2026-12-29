@@ -263,4 +263,67 @@ describe("terminal-keyboard-lift", () => {
     expect(resolveKeyboardLiftPx(760, 900, true)).toBe(0);
     expect(resolveKeyboardOcclusionCssPx(760, 900)).toBe(380);
   });
+
+  it("lifts by exact remaining height on partial layout shrink instead of zeroing out", () => {
+    vi.stubGlobal("window", {
+      innerWidth: 390,
+      innerHeight: 744,
+      devicePixelRatio: 3,
+      document: {
+        documentElement: {
+          clientWidth: 390,
+          clientHeight: 744,
+        },
+      },
+      visualViewport: {
+        height: 744,
+        offsetTop: 0,
+      },
+    });
+
+    expect(isKeyboardViewportAlreadyResized(340, 844)).toBe(false);
+    expect(resolveKeyboardLiftPx(340, 844)).toBe(240);
+  });
+
+  it("does not divide or over-cap compact landscape phone keyboard heights", () => {
+    vi.stubGlobal("window", {
+      innerWidth: 844,
+      innerHeight: 390,
+      devicePixelRatio: 3,
+      document: {
+        documentElement: {
+          clientWidth: 844,
+          clientHeight: 390,
+        },
+      },
+      visualViewport: {
+        height: 390,
+        offsetTop: 0,
+      },
+    });
+
+    expect(resolveKeyboardOcclusionCssPx(220, 390)).toBe(220);
+    expect(resolveKeyboardLiftPx(220, 390)).toBe(220);
+  });
+
+  it("allows tall portrait phone Chinese IME up to 52% of viewport height", () => {
+    vi.stubGlobal("window", {
+      innerWidth: 393,
+      innerHeight: 852,
+      devicePixelRatio: 3,
+      document: {
+        documentElement: {
+          clientWidth: 393,
+          clientHeight: 852,
+        },
+      },
+      visualViewport: {
+        height: 852,
+        offsetTop: 0,
+      },
+    });
+
+    expect(resolveKeyboardOcclusionCssPx(410, 852)).toBe(410);
+    expect(resolveKeyboardLiftPx(410, 852)).toBe(410);
+  });
 });

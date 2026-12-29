@@ -2442,7 +2442,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                         }
                                     }
                                 }
-                                virtual_display::reconcile_virtual_display_size(&state_clone).await;
+                                virtual_display::reconcile_virtual_display_size(&state_clone, None).await;
                             }
                             if !solo_targets.is_empty() {
                                 let resized = tokio::task::spawn_blocking(move || {

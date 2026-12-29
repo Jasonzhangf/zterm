@@ -237,7 +237,7 @@ export interface SessionContextValue {
     sessionId: string,
     target: RemoteWindowStreamTargetManifest,
     streamId: string,
-    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose; takeover?: boolean; iceTransportPolicy?: 'all' | 'relay'; primaryTargetIds?: string[]; atlasPolicyOverride?: import('@zterm/shared').AtlasPolicyOverride },
+    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose; takeover?: boolean; manualConnect?: boolean; iceTransportPolicy?: 'all' | 'relay'; primaryTargetIds?: string[]; atlasPolicyOverride?: import('@zterm/shared').AtlasPolicyOverride },
   ) => Promise<RemoteWindowReceiverStartResult>;
   updateRemoteWindowStreamQuality: (
     sessionId: string,

@@ -821,6 +821,7 @@ return rpcTable.begin('targets', requestId, { sessionId: targetSessionId, ws: op
         streamId: string;
         clientInstanceId?: string;
         takeover?: boolean;
+        manualConnect?: boolean;
         revision?: number;
         target: RemoteWindowStreamTargetManifest;
         selectedTargets?: RemoteWindowStreamTargetManifest[];
@@ -904,6 +905,7 @@ return rpcTable
                 options.clientInstanceId ?? resolveDefaultRemoteWindowClientInstanceId(),
               ...(options.workspacePreparation ? { workspaceAttemptId: streamId } : {}),
               ...(options.takeover ? { takeover: true } : {}),
+              ...(options.manualConnect ? { manualConnect: true } : {}),
               ...(options.purpose ? { purpose: options.purpose } : {}),
               mediaPlan: options.mediaPlan,
               mediaPlanVersion: 2,

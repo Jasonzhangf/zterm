@@ -411,6 +411,7 @@ return undefined;
             }),
         boxSizing: 'border-box',
         zIndex: 120,
+        pointerEvents: 'auto',
         background: 'var(--zterm-panel-bg)',
         display: 'flex',
         flexDirection: 'column',

@@ -655,49 +655,120 @@ impl SharedVirtualDisplayManager {
     }
 }
 
-pub(crate) fn select_virtual_display_target_size(
-    candidates: &[(u32, u32, VirtualDisplaySubscriberRankFacts, u64)],
-) -> Option<(u32, u32)> {
-    candidates
-        .iter()
-        .filter(|(w, h, _, _)| valid_virtual_display_size(*w, *h))
-        .min_by(|a, b| {
-            let rank_a = rank_virtual_display_subscriber(a.2);
-            let rank_b = rank_virtual_display_subscriber(b.2);
-            rank_a.cmp(&rank_b).then_with(|| b.3.cmp(&a.3))
-        })
-        .map(|(w, h, _, _)| (*w, *h))
+#[derive(Debug, Clone)]
+pub(crate) struct VirtualDisplaySizeCandidate {
+    pub(crate) stream_id: String,
+    pub(crate) conn_id: u64,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) video_paused: bool,
+    pub(crate) last_user_interaction_ms: u64,
+    pub(crate) last_active_ms: u64,
 }
 
-pub(crate) async fn reconcile_virtual_display_size(state: &std::sync::Arc<crate::encoder_pool::AppState>) {
+#[derive(Debug, Clone)]
+pub(crate) struct LinuxVirtualBrowserRelaunchCtx {
+    pub(crate) should_relaunch: bool,
+    pub(crate) preferred_bundle: Option<String>,
+}
+
+pub(crate) fn select_virtual_display_winner(
+    candidates: &[VirtualDisplaySizeCandidate],
+) -> Option<(VirtualDisplaySizeCandidate, u8)> {
+    candidates
+        .iter()
+        .filter(|c| valid_virtual_display_size(c.width, c.height))
+        .map(|c| {
+            let facts = VirtualDisplaySubscriberRankFacts {
+                has_user_interaction: c.last_user_interaction_ms > 0,
+                video_paused: c.video_paused,
+            };
+            let rank = rank_virtual_display_subscriber(facts);
+            let effective_ts = if facts.has_user_interaction {
+                c.last_user_interaction_ms
+            } else {
+                c.last_active_ms
+            };
+            (c, rank, effective_ts)
+        })
+        .min_by(|a, b| a.1.cmp(&b.1).then_with(|| b.2.cmp(&a.2)))
+        .map(|(c, rank, _)| (c.clone(), rank))
+}
+
+#[cfg(test)]
+pub(crate) fn select_virtual_display_target_size(
+    candidates: &[VirtualDisplaySizeCandidate],
+) -> Option<(u32, u32)> {
+    select_virtual_display_winner(candidates).map(|(c, _)| (c.width, c.height))
+}
+
+// Single Entry for user-operated device authority claims on shared virtual display.
+pub(crate) async fn record_virtual_display_user_interaction(
+    state: &std::sync::Arc<crate::encoder_pool::AppState>,
+    conn_id: u64,
+    stream_id: &str,
+    trigger_claims_operation: bool,
+) {
+    if !trigger_claims_operation {
+        return;
+    }
+    let now_ms = crate::encoder_pool::current_epoch_ms();
+    let needs_reconcile = {
+        let mut guard = state.active_streams.lock().await;
+        let Some(active) = guard.get_mut(stream_id) else {
+            return;
+        };
+        if active.owner_conn_id != conn_id {
+            return;
+        }
+        active.last_user_interaction_ms = now_ms;
+        active.last_active_ms = now_ms;
+        active._virtual_display.as_ref().zip(active.requested_virtual_size).is_some_and(
+            |(lease, (req_w, req_h))| {
+                let (cur_w, cur_h) = lease.pixel_size();
+                cur_w.abs_diff(req_w) > 2 || cur_h.abs_diff(req_h) > 2
+            },
+        )
+    };
+    if needs_reconcile {
+        reconcile_virtual_display_size(state, None).await;
+    }
+}
+
+// Single Exit: ONLY function in zterm-media-rs permitted to call VirtualDisplayLease::swap_resolution.
+pub(crate) async fn reconcile_virtual_display_size(
+    state: &std::sync::Arc<crate::encoder_pool::AppState>,
+    linux_relaunch_ctx: Option<LinuxVirtualBrowserRelaunchCtx>,
+) {
     let _lifecycle_guard = state.virtual_display_manager.lock_lifecycle().await;
     let Some(lease) = state.virtual_display_manager.current() else {
         return;
     };
     let _resize_guard = state.virtual_display_resize_gate.lock().await;
-    let candidates: Vec<(u32, u32, VirtualDisplaySubscriberRankFacts, u64)> = {
+    let candidates: Vec<VirtualDisplaySizeCandidate> = {
         let guard = state.active_streams.lock().await;
         guard
-            .values()
-            .filter(|s| s._virtual_display.is_some())
-            .filter_map(|s| {
+            .iter()
+            .filter(|(_, s)| s._virtual_display.is_some())
+            .filter_map(|(sid, s)| {
                 let (w, h) = s.requested_virtual_size?;
-                Some((
-                    w,
-                    h,
-                    VirtualDisplaySubscriberRankFacts {
-                        is_focused: s.is_focused,
-                        video_paused: s.video_paused,
-                        is_lan_direct: s.network_tier == crate::encoder_pool::SubscriberNetworkTier::LanDirect,
-                    },
-                    s.last_active_ms,
-                ))
+                Some(VirtualDisplaySizeCandidate {
+                    stream_id: sid.clone(),
+                    conn_id: s.owner_conn_id,
+                    width: w,
+                    height: h,
+                    video_paused: s.video_paused,
+                    last_user_interaction_ms: s.last_user_interaction_ms,
+                    last_active_ms: s.last_active_ms,
+                })
             })
             .collect()
     };
-    let Some((target_w, target_h)) = select_virtual_display_target_size(&candidates) else {
+    let Some((winner, priority_tier)) = select_virtual_display_winner(&candidates) else {
         return;
     };
+    let target_w = winner.width;
+    let target_h = winner.height;
     let cur = lease.pixel_size();
     if cur.0.abs_diff(target_w) <= 2 && cur.1.abs_diff(target_h) <= 2 {
         return;
@@ -738,13 +809,27 @@ pub(crate) async fn reconcile_virtual_display_size(state: &std::sync::Arc<crate:
     if let Ok(mut cache) = state.targets_cache.lock() {
         *cache = None;
     }
+    if let Some(ctx) = linux_relaunch_ctx {
+        crate::linux_browser_pin::relaunch_browser_after_linux_swap(
+            ctx.should_relaunch,
+            ctx.preferred_bundle,
+            new_id,
+            target_w,
+            target_h,
+        );
+    }
     tracing::info!(
+        winner_stream_id = %winner.stream_id,
+        winner_conn_id = winner.conn_id,
+        priority_tier,
+        last_user_interaction_ms = winner.last_user_interaction_ms,
+        last_active_ms = winner.last_active_ms,
         new_display_id = new_id,
         width = new_w,
         height = new_h,
         requested_w = target_w,
         requested_h = target_h,
-        "hot-switched shared virtual display resolution to match active subscriber focus"
+        "hot-switched shared virtual display resolution to latest user-operated device"
     );
     tokio::spawn(async move {
         if let Some(old_display) = old_display {
@@ -907,46 +992,121 @@ mod tests {
     }
 
     #[test]
-    fn virtual_display_resize_policy_is_last_writer_wins() {
-        let lan_focused_old = (
-            600,
-            800,
-            VirtualDisplaySubscriberRankFacts {
-                is_focused: true,
-                video_paused: false,
-                is_lan_direct: true,
-            },
-            100,
-        );
-        let phone_focused_newer = (
-            800,
-            1000,
-            VirtualDisplaySubscriberRankFacts {
-                is_focused: true,
-                video_paused: false,
-                is_lan_direct: false,
-            },
-            200,
-        );
-        let unfocused_newest = (
-            1080,
-            1440,
-            VirtualDisplaySubscriberRankFacts {
-                is_focused: false,
-                video_paused: false,
-                is_lan_direct: false,
-            },
-            300,
-        );
-        // Newer WAN change immediately overrides older LAN/focused size (last-writer-wins).
+    fn virtual_display_resize_policy_follows_latest_user_operated_device() {
+        let active_user_a = VirtualDisplaySizeCandidate {
+            stream_id: "stream-a".to_string(),
+            conn_id: 10,
+            width: 1036,
+            height: 1188,
+            video_paused: false,
+            last_user_interaction_ms: 500,
+            last_active_ms: 500,
+        };
+        let passive_reconnect_b = VirtualDisplaySizeCandidate {
+            stream_id: "stream-b".to_string(),
+            conn_id: 23,
+            width: 726,
+            height: 1062,
+            video_paused: false,
+            last_user_interaction_ms: 0,
+            last_active_ms: 900,
+        };
+        let active_user_b_newer = VirtualDisplaySizeCandidate {
+            stream_id: "stream-b".to_string(),
+            conn_id: 23,
+            width: 726,
+            height: 1062,
+            video_paused: false,
+            last_user_interaction_ms: 1000,
+            last_active_ms: 1000,
+        };
+        let paused_user_c_newest = VirtualDisplaySizeCandidate {
+            stream_id: "stream-c".to_string(),
+            conn_id: 30,
+            width: 1280,
+            height: 800,
+            video_paused: true,
+            last_user_interaction_ms: 2000,
+            last_active_ms: 2000,
+        };
+
+        // Passive reconnect with newer last_active_ms MUST NOT steal from actively operated device A.
         assert_eq!(
-            select_virtual_display_target_size(&[phone_focused_newer, lan_focused_old]),
-            Some((800, 1000))
+            select_virtual_display_target_size(&[active_user_a.clone(), passive_reconnect_b.clone()]),
+            Some((1036, 1188))
         );
+        // Once user operates device B (newer last_user_interaction_ms), B takes authority.
         assert_eq!(
-            select_virtual_display_target_size(&[lan_focused_old, phone_focused_newer, unfocused_newest]),
-            Some((1080, 1440))
+            select_virtual_display_target_size(&[active_user_a.clone(), active_user_b_newer.clone()]),
+            Some((726, 1062))
         );
+        // Paused device C with newest interaction yields to unpaused device B.
+        assert_eq!(
+            select_virtual_display_target_size(&[active_user_b_newer.clone(), paused_user_c_newest.clone()]),
+            Some((726, 1062))
+        );
+        // When NO subscriber has user interaction yet, fallback to newest unpaused last_active_ms.
+        let passive_older = VirtualDisplaySizeCandidate {
+            stream_id: "stream-old".to_string(),
+            conn_id: 1,
+            width: 600,
+            height: 800,
+            video_paused: false,
+            last_user_interaction_ms: 0,
+            last_active_ms: 100,
+        };
+        assert_eq!(
+            select_virtual_display_target_size(&[passive_older, passive_reconnect_b]),
+            Some((726, 1062))
+        );
+        // Verify interaction event classification table: hover and passive start do not claim.
+        assert!(!should_claim_virtual_display_for_stream_start(false, true));
+        assert!(should_claim_virtual_display_for_stream_start(true, true));
+        assert!(!should_claim_virtual_display_for_stream_start(true, false));
+        assert!(!should_claim_virtual_display_user_operation(
+            crate::input_dispatch::classify_remote_input_for_virtual_display(&zterm_protocol::RemoteWindowInputEvent::Pointer {
+                phase: "move".to_string(),
+                pointer_id: 1,
+                button: "none".to_string(),
+                buttons: 0,
+                x: 10.0,
+                y: 10.0,
+                normalized_x: 0.1,
+                normalized_y: 0.1,
+                shift_key: None,
+                alt_key: None,
+                ctrl_key: None,
+                meta_key: None,
+            })
+        ));
+        assert!(should_claim_virtual_display_user_operation(
+            crate::input_dispatch::classify_remote_input_for_virtual_display(&zterm_protocol::RemoteWindowInputEvent::Pointer {
+                phase: "move".to_string(),
+                pointer_id: 1,
+                button: "left".to_string(),
+                buttons: 1,
+                x: 10.0,
+                y: 10.0,
+                normalized_x: 0.1,
+                normalized_y: 0.1,
+                shift_key: None,
+                alt_key: None,
+                ctrl_key: None,
+                meta_key: None,
+            })
+        ));
+        assert!(should_claim_virtual_display_user_operation(
+            crate::input_dispatch::classify_remote_input_for_virtual_display(&zterm_protocol::RemoteWindowInputEvent::Click {
+                pointer_id: 1,
+                button: "left".to_string(),
+                x: 10.0,
+                y: 10.0,
+                normalized_x: 0.1,
+                normalized_y: 0.1,
+                click_count: Some(1),
+                move_cursor: None,
+            })
+        ));
     }
 
     #[test]

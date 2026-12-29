@@ -94,6 +94,8 @@ export interface TerminalPageProps {
   onAddWorkspaceContent?: (paneId: string, layoutOverride?: AndroidWorkspaceState, options?: { multiSelect?: boolean; mode?: WorkspaceEditorMode }) => void;
   floatingWindowActive?: boolean;
   floatingPaneId?: string | null;
+  floatingInputActive?: boolean;
+  onFocusWorkspace?: () => void;
   onToggleFloatingWindow?: () => void;
   onDetachPaneToFloating?: (paneId: string) => void;
   appForegroundActive?: boolean;
@@ -174,7 +176,7 @@ export interface TerminalPageProps {
     sessionId: string,
     target: RemoteWindowStreamTargetManifest,
     streamId: string,
-    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose; takeover?: boolean; iceTransportPolicy?: 'all' | 'relay'; networkPathHint?: 'lan' | 'wan'; networkPriorityPreference?: 'lan' | 'wan'; workspaceSlotId?: string; evictStreamId?: string; joinGroupId?: string; selectedTargets?: RemoteWindowStreamTargetManifest[]; workspaceAtlasSlots?: number[]; primaryTargetIds?: string[]; atlasPolicyOverride?: import('@zterm/shared').AtlasPolicyOverride; workspacePreparation?: WorkspacePreparation },
+    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose; takeover?: boolean; manualConnect?: boolean; iceTransportPolicy?: 'all' | 'relay'; networkPathHint?: 'lan' | 'wan'; networkPriorityPreference?: 'lan' | 'wan'; workspaceSlotId?: string; evictStreamId?: string; joinGroupId?: string; selectedTargets?: RemoteWindowStreamTargetManifest[]; workspaceAtlasSlots?: number[]; primaryTargetIds?: string[]; atlasPolicyOverride?: import('@zterm/shared').AtlasPolicyOverride; workspacePreparation?: WorkspacePreparation },
   ) => Promise<RemoteWindowReceiverStartResult>;
   onUpdateRemoteWindowStreamQuality?: (
     sessionId: string,
@@ -288,6 +290,8 @@ export function terminalPagePropsEqual(
     && prev.onAddWorkspaceContent === next.onAddWorkspaceContent
     && prev.floatingWindowActive === next.floatingWindowActive
     && prev.floatingPaneId === next.floatingPaneId
+    && prev.floatingInputActive === next.floatingInputActive
+    && prev.onFocusWorkspace === next.onFocusWorkspace
     && prev.onToggleFloatingWindow === next.onToggleFloatingWindow
     && prev.onDetachPaneToFloating === next.onDetachPaneToFloating
     && terminalPageHeaderSessionsUiKey(prev.sessions) === terminalPageHeaderSessionsUiKey(next.sessions)

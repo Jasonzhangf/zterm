@@ -143,6 +143,7 @@ export interface UseRemoteWindowStreamStarterOptions {
       videoProfile: RemoteWindowVideoProfile;
       purpose?: RemoteWindowStreamPurpose;
       takeover?: boolean;
+      manualConnect?: boolean;
       iceTransportPolicy?: 'all' | 'relay';
       networkPathHint?: 'lan' | 'wan';
       networkPriorityPreference?: 'lan' | 'wan';

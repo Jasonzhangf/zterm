@@ -139,6 +139,7 @@ interface ConnectionsPageProps {
       openInFloatingWindow?: boolean;
       launchAsFloating?: boolean;
       virtualDisplaySizeMode?: 'manual' | 'adaptive';
+      explicitVirtualSize?: boolean;
     },
   ) => void;
   workspaceExistingHostApps?: {
@@ -1052,7 +1053,7 @@ onConnectStreamTarget?.(
   target,
   selectedKind,
   currentStreamTargets ?? undefined,
-  { routingMode: 'standalone-virtual-display', launchAsFloating: true, virtualDisplaySizeMode: 'manual' },
+  { routingMode: 'standalone-virtual-display', launchAsFloating: true, virtualDisplaySizeMode: 'manual', explicitVirtualSize: true },
 );
 return undefined;
 }
@@ -1075,6 +1076,7 @@ return;
 onConnectStreamTarget?.(sessionId, target, selectedKind, currentStreamTargets ?? undefined, {
   routingMode: 'standalone-virtual-display',
   virtualDisplaySizeMode: 'manual',
+  explicitVirtualSize: true,
 });
 return undefined;
 };
