@@ -867,6 +867,7 @@ label:focus {
 html[data-zterm-pip="1"] [data-testid="terminal-quickbar-shell"],
 html[data-zterm-pip="1"] [data-testid="terminal-network-banner"],
 html[data-zterm-pip="1"] .workspace-header,
+html[data-zterm-pip="1"] .workspace-pane-header,
 html[data-zterm-pip="1"] .workspace-pane-actions,
 html[data-zterm-pip="1"] .workspace-promote,
 html[data-zterm-pip="1"] [data-workspace-controls],

@@ -999,6 +999,7 @@ const actions = (
             </div>
           </div>
         );
+const isPreviewTile = Boolean(quad && !onMainStage);
 if ((session)) {
 const label = session.customName || session.sessionName || session.connectionName || '终端';
 const promote = hasQuadOrTiled && !focused ? (
@@ -1015,48 +1016,70 @@ const promote = hasQuadOrTiled && !focused ? (
     <span className="workspace-promote-label">{label}</span>
   </button>
 ) : null;
+const tuiRailActions = (
+  <div
+    className="workspace-pane-actions workspace-pane-actions-rail"
+    role="toolbar"
+    aria-label={`侧栏面板 ${entry.paneIndex + 1}`}
+    onPointerDown={(event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    }}
+    onClick={(event) => event.stopPropagation()}
+  >
+    <button
+      type="button"
+      className="workspace-pane-screenshot-btn"
+      data-testid={`pane-rail-screenshot-${pane.id}`}
+      aria-label={`截屏${label}`}
+      title="截屏拷贝"
+      onClick={(event) => {
+        handleScreenshotTriggerClick(pane, session, null, event.currentTarget);
+      }}
+    >
+      <StageMicroIcon kind="camera" />
+    </button>
+    {splitVisible && (
+      <button
+        type="button"
+        className="workspace-pane-close-btn"
+        data-testid={`pane-rail-close-${pane.id}`}
+        aria-label={`关闭面板 ${entry.paneIndex + 1}`}
+        onClick={() => closePane(pane.id)}
+      >
+        ×
+      </button>
+    )}
+  </div>
+);
+const tuiHeader = isPreviewTile ? (
+  <div
+    className="workspace-pane-header workspace-pane-header-rail"
+    data-testid={`pane-rail-header-${pane.id}`}
+    onPointerDown={(event) => event.stopPropagation()}
+    onClick={(event) => event.stopPropagation()}
+  >
+    <span className="workspace-pane-title" title={label}>{label}</span>
+    {tuiRailActions}
+  </div>
+) : (
+  <div
+    className="workspace-pane-header"
+    data-testid={`pane-header-${pane.id}`}
+    onPointerDown={(event) => event.stopPropagation()}
+    onClick={(event) => event.stopPropagation()}
+  >
+    <span className="workspace-pane-title" title={label}>{label}</span>
+    {actions}
+  </div>
+);
 return {
   ...entry,
   title: label,
   sourceAspect: 1.33,
   detachedToFloating: Boolean(floatingPaneId && pane.id === floatingPaneId),
-  railActions: (
-    <div
-      className="workspace-pane-actions workspace-pane-actions-rail"
-      role="toolbar"
-      aria-label={`侧栏面板 ${entry.paneIndex + 1}`}
-      onPointerDown={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-      }}
-      onClick={(event) => event.stopPropagation()}
-    >
-      <button
-        type="button"
-        className="workspace-pane-screenshot-btn"
-        data-testid={`pane-rail-screenshot-${pane.id}`}
-        aria-label={`截屏${label}`}
-        title="截屏拷贝"
-        onClick={(event) => {
-          handleScreenshotTriggerClick(pane, session, null, event.currentTarget);
-        }}
-      >
-        <StageMicroIcon kind="camera" />
-      </button>
-      {splitVisible && (
-        <button
-          type="button"
-          className="workspace-pane-close-btn"
-          data-testid={`pane-rail-close-${pane.id}`}
-          aria-label={`关闭面板 ${entry.paneIndex + 1}`}
-          onClick={() => closePane(pane.id)}
-        >
-          ×
-        </button>
-      )}
-    </div>
-  ),
-  actions: promote ? <>{actions}{promote}</> : actions,
+  railActions: tuiRailActions,
+  actions: promote ? <>{tuiHeader}{promote}</> : tuiHeader,
 };
 }
 const stream = binding && binding.kind !== 'tui' ? binding : null;
@@ -1132,6 +1155,27 @@ const renderActiveStreamRailPreview = stream && !single && (focused || (preview 
               />
             )
           : undefined;
+const paneHeader = isPreviewTile ? (
+          <div
+            className="workspace-pane-header workspace-pane-header-rail"
+            data-testid={`pane-rail-header-${pane.id}`}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <span className="workspace-pane-title" title={appLabel}>{appLabel}</span>
+            {railCloseAction}
+          </div>
+        ) : (
+          <div
+            className="workspace-pane-header"
+            data-testid={`pane-header-${pane.id}`}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <span className="workspace-pane-title" title={appLabel}>{appLabel}</span>
+            {actions}
+          </div>
+        );
 const measuredAspect = stream ? paneAspects[stream.targetRef] : undefined;
 return {
           ...entry,
@@ -1140,7 +1184,7 @@ return {
           detachedToFloating: Boolean(floatingPaneId && pane.id === floatingPaneId),
           renderRailPreview: renderActiveStreamRailPreview,
           railActions: railCloseAction,
-          actions,
+          actions: paneHeader,
           mountKey,
           content: (
             <div
@@ -1254,7 +1298,7 @@ return undefined;
 }}
                     />
                   )}
-                  <span>{appLabel}</span>
+                  {!isPreviewTile ? <span>{appLabel}</span> : null}
                 </button>
               ) : overflowStandby && stream ? (
                 <button
