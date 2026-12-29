@@ -4,6 +4,7 @@ import {
   normalizeHarmonyDeviceType,
   type HarmonyDeviceFormFactor,
   type HarmonyDeviceProfile,
+  type VirtualDisplayResizeSource,
 } from './harmony-continuation-policy';
 
 export interface HarmonyContinuationBridge {
@@ -94,13 +95,16 @@ export function readHarmonyDeviceProfile(): HarmonyDeviceProfile {
 }
 
 /** Subscribe to live HarmonyOS device/window size changes and standard browser resize events. */
-export function subscribeHarmonyDeviceProfile(listener: (profile: HarmonyDeviceProfile) => void): () => void {
+export function subscribeHarmonyDeviceProfile(
+  listener: (profile: HarmonyDeviceProfile, source: VirtualDisplayResizeSource) => void,
+): () => void {
   const hasWindow = typeof window !== 'undefined';
-  const notify = () => listener(readHarmonyDeviceProfile());
-  void (hasWindow && window.addEventListener('zterm-harmony-device-profile', notify));
-  void (hasWindow && window.addEventListener('resize', notify));
+  const notifyDeviceProfile = () => listener(readHarmonyDeviceProfile(), 'device-profile');
+  const notifyWindowResize = () => listener(readHarmonyDeviceProfile(), 'window-resize');
+  void (hasWindow && window.addEventListener('zterm-harmony-device-profile', notifyDeviceProfile));
+  void (hasWindow && window.addEventListener('resize', notifyWindowResize));
   return () => {
-    void (hasWindow && window.removeEventListener('zterm-harmony-device-profile', notify));
-    void (hasWindow && window.removeEventListener('resize', notify));
+    void (hasWindow && window.removeEventListener('zterm-harmony-device-profile', notifyDeviceProfile));
+    void (hasWindow && window.removeEventListener('resize', notifyWindowResize));
   };
 }

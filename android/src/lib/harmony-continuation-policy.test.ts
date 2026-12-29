@@ -3,6 +3,7 @@ import {
   classifyViewportFormFactor,
   decideHarmonyContinuationAdaptation,
   decideHarmonyContinuationRouteAction,
+  decideVirtualDisplayResizeGuard,
   normalizeHarmonyDeviceType,
   resolveConnectionsContainerMaxWidthPx,
   resolveVirtualDisplayMaxLongEdge,
@@ -112,5 +113,52 @@ describe('harmony-continuation-policy', () => {
     expect(resolveConnectionsContainerMaxWidthPx(1280, 800, '2in1', [
       { maxWidthPx: 800 },
     ])).toBe(800);
+  });
+
+  it('guards virtual display resize against IME shrink and settle windows with table swap', () => {
+    expect(decideVirtualDisplayResizeGuard({
+      imeActive: true,
+      withinImeSettleWindow: false,
+      source: 'window-resize',
+    })).toBe('skip');
+
+    expect(decideVirtualDisplayResizeGuard({
+      imeActive: true,
+      withinImeSettleWindow: false,
+      source: 'device-profile',
+    })).toBe('defer-until-ime-close');
+
+    expect(decideVirtualDisplayResizeGuard({
+      imeActive: false,
+      withinImeSettleWindow: true,
+      source: 'window-resize',
+    })).toBe('skip');
+
+    expect(decideVirtualDisplayResizeGuard({
+      imeActive: false,
+      withinImeSettleWindow: true,
+      source: 'device-profile',
+    })).toBe('defer-until-ime-close');
+
+    expect(decideVirtualDisplayResizeGuard({
+      imeActive: false,
+      withinImeSettleWindow: false,
+      source: 'window-resize',
+    })).toBe('apply');
+
+    expect(decideVirtualDisplayResizeGuard({
+      imeActive: false,
+      withinImeSettleWindow: false,
+      source: 'device-profile',
+    })).toBe('apply');
+
+    // Table swap overrides default guard policy
+    expect(decideVirtualDisplayResizeGuard({
+      imeActive: true,
+      withinImeSettleWindow: false,
+      source: 'window-resize',
+    }, [
+      { action: 'apply' },
+    ])).toBe('apply');
   });
 });

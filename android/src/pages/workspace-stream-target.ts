@@ -232,10 +232,60 @@ function measureWindowFallbackViewport(): { width: number; height: number } {
     : { width: 412, height: 614 };
 }
 
-export function measureStreamContainerViewport(el?: HTMLElement | null): { width: number; height: number } {
-  return el && el.clientWidth > 100 && el.clientHeight > 100
+export interface OverlayImeInsetState {
+  readonly keyboardOcclusionPx?: number;
+  readonly bottomInsetPx?: number;
+  readonly bottomChromeInsetPx?: number;
+}
+
+function readWindowHarmonyKeyboardInsetPx(): number {
+  const hasWindow = typeof window !== 'undefined';
+  const raw = hasWindow
+    ? (window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: unknown }).__ZTERM_HARMONY_KEYBOARD_INSET_PX
+    : 0;
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0;
+}
+
+function readVisualViewportKeyboardInsetPx(): number {
+  const hasWindow = typeof window !== 'undefined';
+  const vv = hasWindow ? window.visualViewport : null;
+  const delta = vv && window.innerHeight > 0 ? Math.round(window.innerHeight - vv.height) : 0;
+  return delta >= 120 ? delta : 0;
+}
+
+export function resolveActiveSoftKeyboardInsetPx(overlayIme?: OverlayImeInsetState): number {
+  const occlusion = Math.max(0, Math.round(overlayIme?.keyboardOcclusionPx ?? 0));
+  const bottomDelta = Math.max(
+    0,
+    Math.round((overlayIme?.bottomInsetPx ?? 0) - (overlayIme?.bottomChromeInsetPx ?? 0)),
+  );
+  const harmonyInset = readWindowHarmonyKeyboardInsetPx();
+  const vvDelta = readVisualViewportKeyboardInsetPx();
+  return Math.max(occlusion, bottomDelta, harmonyInset, vvDelta);
+}
+
+export function isMobileSoftKeyboardActive(overlayIme?: OverlayImeInsetState): boolean {
+  return resolveActiveSoftKeyboardInsetPx(overlayIme) > 0;
+}
+
+export function measureStreamContainerViewport(
+  el?: HTMLElement | null,
+  options?: { keyboardInsetPx?: number },
+): { width: number; height: number } {
+  const base = el && el.clientWidth > 100 && el.clientHeight > 100
     ? { width: el.clientWidth, height: el.clientHeight }
     : (measureBestDomViewport() ?? measureWindowFallbackViewport());
+  const keyboardInsetPx = Math.max(0, Math.round(options?.keyboardInsetPx ?? 0));
+  const profileHeight = typeof window !== 'undefined'
+    ? Number((window as Window & { __ZTERM_HARMONY_DEVICE_PROFILE?: { heightVp?: number } }).__ZTERM_HARMONY_DEVICE_PROFILE?.heightVp ?? 0)
+    : 0;
+  const maxHeight = typeof window !== 'undefined'
+    ? Math.max(window.innerHeight > 0 ? window.innerHeight : 0, Number.isFinite(profileHeight) && profileHeight > 0 ? profileHeight : 0)
+    : 0;
+  const restoredHeight = keyboardInsetPx > 0
+    ? (maxHeight > 0 ? Math.min(maxHeight, base.height + keyboardInsetPx) : base.height + keyboardInsetPx)
+    : base.height;
+  return keyboardInsetPx > 0 ? { width: base.width, height: restoredHeight } : base;
 }
 
 export function computeAdaptiveVirtualDisplaySize(
