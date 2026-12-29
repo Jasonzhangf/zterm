@@ -4,8 +4,7 @@ import { createStorageSchemaTable, resolveUiSurfaceLayout } from '@zterm/shared'
 import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import ztermAppLogoUrl from '../../../assets/logo.png';
-import type { RemoteWindowResolutionScale } from '../lib/remote-window-video-quality';
-import { WorkspaceFloatingHeaderControls } from './WorkspaceFloatingHeaderControls';
+import { WorkspaceFloatingHeaderControls, type WorkspaceFloatingHeaderControlsProps } from './WorkspaceFloatingHeaderControls';
 
 export type BusinessFloatingMode = 'closed' | 'window' | 'expanded' | 'orb';
 export type BusinessFloatingOpenMode = 'window' | 'expanded';
@@ -358,24 +357,28 @@ export interface WorkspaceFloatingWindowEntry {
   readonly sourceAspect?: number;
 }
 
-export interface WorkspaceFloatingWindowOverlayProps {
-  readonly entries: readonly WorkspaceFloatingWindowEntry[];
+export interface WorkspaceFloatingWindowOverlayProps extends Pick<
+  WorkspaceFloatingHeaderControlsProps,
+  | 'entries'
+  | 'onSelectSource'
+  | 'onOpenTargetPicker'
+  | 'resolutionScale'
+  | 'onSelectResolutionScale'
+  | 'activeVirtualDisplayDims'
+  | 'onApplyVirtualDisplayResolution'
+  | 'onScreenshotFloating'
+  | 'onScreenshotToFileHub'
+  | 'onOpenFileHubFromFloating'
+  | 'screenshotBusy'
+  | 'floatingToast'
+  | 'onDismissFloatingToast'
+  | 'onRefreshFloating'
+> {
   readonly activeKey: string;
   readonly mode: Exclude<BusinessFloatingMode, 'closed'>;
   readonly viewportWidth: number;
   readonly viewportHeight: number;
   readonly measuredAspect?: number | null;
-  readonly onSelectSource: (key: string) => void;
-  readonly onOpenTargetPicker?: () => void;
-  readonly resolutionScale?: RemoteWindowResolutionScale;
-  readonly onSelectResolutionScale?: (scale: RemoteWindowResolutionScale) => void;
-  readonly activeVirtualDisplayDims?: { readonly width: number; readonly height: number } | null;
-  readonly onApplyVirtualDisplayResolution?: (width: number, height: number) => void;
-  readonly onScreenshotFloating?: () => void;
-  readonly screenshotBusy?: boolean;
-  readonly floatingToast?: { readonly tone: 'success' | 'error'; readonly message: string } | null;
-  readonly onDismissFloatingToast?: () => void;
-  readonly onRefreshFloating?: () => void;
   readonly onDispatchEvent: (event: Exclude<BusinessFloatingEvent, 'detach' | 'detach-orb' | 'switch-source'>) => void;
   readonly streamContent?: ReactNode;
 }
@@ -452,6 +455,8 @@ export function WorkspaceFloatingWindowOverlay({
   activeVirtualDisplayDims,
   onApplyVirtualDisplayResolution,
   onScreenshotFloating,
+  onScreenshotToFileHub,
+  onOpenFileHubFromFloating,
   screenshotBusy,
   floatingToast,
   onDismissFloatingToast,
@@ -732,6 +737,8 @@ export function WorkspaceFloatingWindowOverlay({
             activeVirtualDisplayDims={activeVirtualDisplayDims}
             onApplyVirtualDisplayResolution={onApplyVirtualDisplayResolution}
             onScreenshotFloating={onScreenshotFloating}
+            onScreenshotToFileHub={onScreenshotToFileHub}
+            onOpenFileHubFromFloating={onOpenFileHubFromFloating}
             screenshotBusy={screenshotBusy}
             floatingToast={floatingToast}
             onDismissFloatingToast={onDismissFloatingToast}

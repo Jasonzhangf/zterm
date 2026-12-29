@@ -37,6 +37,8 @@ export interface WorkspaceFloatingHeaderControlsProps {
   readonly activeVirtualDisplayDims?: { readonly width: number; readonly height: number } | null;
   readonly onApplyVirtualDisplayResolution?: (width: number, height: number) => void;
   readonly onScreenshotFloating?: () => void;
+  readonly onScreenshotToFileHub?: () => void;
+  readonly onOpenFileHubFromFloating?: () => void;
   readonly screenshotBusy?: boolean;
   readonly floatingToast?: { readonly tone: 'success' | 'error'; readonly message: string } | null;
   readonly onDismissFloatingToast?: () => void;
@@ -69,6 +71,8 @@ export function WorkspaceFloatingHeaderControls({
   activeVirtualDisplayDims,
   onApplyVirtualDisplayResolution,
   onScreenshotFloating,
+  onScreenshotToFileHub,
+  onOpenFileHubFromFloating,
   screenshotBusy = false,
   floatingToast,
   onDismissFloatingToast,
@@ -92,6 +96,51 @@ export function WorkspaceFloatingHeaderControls({
   const [virtualError, setVirtualError] = useState<string | null>(null);
   const menuBtnRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const [shotMenuOpen, setShotMenuOpen] = useState(false);
+  const [shotMenuPos, setShotMenuPos] = useState<{ top: number; left: number; width: number }>({
+    top: 44,
+    left: 12,
+    width: 204,
+  });
+  const shotBtnRef = useRef<HTMLButtonElement | null>(null);
+  const shotMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!shotMenuOpen) return undefined;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && (shotMenuRef.current?.contains(target) || shotBtnRef.current?.contains(target))) return;
+      setShotMenuOpen(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShotMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [shotMenuOpen]);
+
+  const hasScreenshotMenu = Boolean(onScreenshotToFileHub || onOpenFileHubFromFloating);
+  const handleScreenshotBtnClick = () => {
+    if (!hasScreenshotMenu) {
+      onScreenshotFloating?.();
+      return;
+    }
+    if (!shotMenuOpen && shotBtnRef.current) {
+      const rect = shotBtnRef.current.getBoundingClientRect();
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
+      const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
+      const menuW = Math.min(204, Math.max(176, vw - 16));
+      const left = Math.max(8, Math.min(vw - menuW - 8, Math.round(rect.right - menuW)));
+      const top = Math.max(8, Math.min(vh - 150, Math.round(rect.bottom + 4)));
+      setShotMenuPos({ top, left, width: menuW });
+    }
+    setMenuOpen(false);
+    setShotMenuOpen((prev) => !prev);
+  };
 
   useEffect(() => {
     if (!floatingToast || !onDismissFloatingToast) return undefined;
@@ -230,20 +279,26 @@ export function WorkspaceFloatingHeaderControls({
           换源
         </button>
       ) : null}
-      {onScreenshotFloating ? (
+      {(onScreenshotFloating || hasScreenshotMenu) ? (
         <button
+          ref={shotBtnRef}
           type="button"
           data-testid="workspace-floating-screenshot-btn"
           aria-label="截屏浮窗并复制"
-          title="截屏浮窗并复制到剪贴板"
+          aria-expanded={hasScreenshotMenu ? shotMenuOpen : undefined}
+          title={hasScreenshotMenu ? '截屏与文件中转站' : '截屏浮窗并复制到剪贴板'}
           disabled={screenshotBusy}
           onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => onScreenshotFloating()}
+          onClick={handleScreenshotBtnClick}
           style={{
             ...headerControlStyle,
             width: 28,
             padding: 0,
             opacity: screenshotBusy ? 0.6 : 1,
+            border: shotMenuOpen
+              ? '1px solid var(--zterm-panel-border, rgba(226, 232, 240, 0.45))'
+              : '1px solid rgba(148, 163, 184, 0.3)',
+            background: shotMenuOpen ? 'var(--zterm-panel-active, #334155)' : '#1e293b',
           }}
         >
           <svg
@@ -261,6 +316,103 @@ export function WorkspaceFloatingHeaderControls({
             <circle cx="12" cy="13" r="3" />
           </svg>
         </button>
+      ) : null}
+      {shotMenuOpen ? (
+        <div
+          ref={shotMenuRef}
+          role="menu"
+          data-testid="workspace-floating-screenshot-menu"
+          onPointerDown={(e) => e.stopPropagation()}
+          style={{
+            position: 'fixed',
+            top: shotMenuPos.top,
+            left: shotMenuPos.left,
+            width: shotMenuPos.width,
+            zIndex: 185,
+            padding: 6,
+            borderRadius: 8,
+            background: 'var(--zterm-panel-bg, #0f172a)',
+            border: '1px solid var(--zterm-panel-border, rgba(148, 163, 184, 0.35))',
+            color: 'var(--zterm-panel-text, #f1f5f9)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 4,
+            boxSizing: 'border-box',
+          }}
+        >
+          {onScreenshotFloating ? (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="workspace-floating-screenshot-copy"
+              onClick={() => {
+                setShotMenuOpen(false);
+                onScreenshotFloating();
+              }}
+              style={{
+                height: 30,
+                padding: '0 10px',
+                borderRadius: 6,
+                border: '1px solid rgba(148, 163, 184, 0.28)',
+                background: '#1e293b',
+                color: '#f8fafc',
+                fontSize: 11,
+                textAlign: 'left',
+                cursor: 'pointer',
+              }}
+            >
+              截屏并复制
+            </button>
+          ) : null}
+          {onScreenshotToFileHub ? (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="workspace-floating-screenshot-hub"
+              onClick={() => {
+                setShotMenuOpen(false);
+                onScreenshotToFileHub();
+              }}
+              style={{
+                height: 30,
+                padding: '0 10px',
+                borderRadius: 6,
+                border: '1px solid rgba(148, 163, 184, 0.28)',
+                background: '#1e293b',
+                color: '#f8fafc',
+                fontSize: 11,
+                textAlign: 'left',
+                cursor: 'pointer',
+              }}
+            >
+              截屏传到中转站
+            </button>
+          ) : null}
+          {onOpenFileHubFromFloating ? (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="workspace-floating-screenshot-open-hub"
+              onClick={() => {
+                setShotMenuOpen(false);
+                onOpenFileHubFromFloating();
+              }}
+              style={{
+                height: 30,
+                padding: '0 10px',
+                borderRadius: 6,
+                border: '1px solid rgba(148, 163, 184, 0.28)',
+                background: '#1e293b',
+                color: '#f8fafc',
+                fontSize: 11,
+                textAlign: 'left',
+                cursor: 'pointer',
+              }}
+            >
+              文件中转站（拉取/贴路径）
+            </button>
+          ) : null}
+        </div>
       ) : null}
       {hasControlsMenu ? (
         <button

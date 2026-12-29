@@ -10,7 +10,7 @@ import {
   APP_DEEP_LINK_SESSION_ROUTE_CHIPS,
   APP_DEEP_LINK_SESSION_ROUTE_TABLE } from './live-tui-runtime-chips';
 import { rememberPlayingStream } from './pages/connections-page-helpers';
-import { createFileHubTransportPort, FileHubDrawer } from './pages/FileHubDrawer';
+import { createFileHubTransportPort, FileHubDrawer, type FileHubActiveTargetContext } from './pages/FileHubDrawer';
 import { QuickDropChoiceModal, type PendingQuickDropState } from './components/hub/QuickDropChoiceModal';
 import { QuickDropToast } from './components/hub/QuickDropToast';
 import {
@@ -87,7 +87,11 @@ import {
 import { subscribeNativeForegroundResume } from './lib/native-lifecycle-channel';
 import { formatCompactWorkspaceTabLabel } from './pages/workspace-tab-label';
 import { VIRTUAL_DISPLAY_TARGET_BUNDLE_ID, VIRTUAL_DISPLAY_TARGET_TITLE } from './pages/workspace-stream-target';
-import { capturePanelScreenshotToGlobalClipboard } from './lib/panel-screenshot-clipboard';
+import {
+  capturePanelScreenshotToGlobalClipboard,
+  clipboardImageBase64ToFile,
+} from './lib/panel-screenshot-clipboard';
+import { uploadItemsToFileHubTarget } from './lib/quick-drop-executor';
 import {
   captureActiveWorkspaceTabThumbnail,
   readWorkspaceTabThumbnails,
@@ -261,6 +265,7 @@ export function AppContent({
   const workspacePickerOriginRef = useRef<{ workspaceId: string; paneId: string; hostId?: string; multiSelect?: boolean; autoApplySingle?: boolean; keepFloating?: boolean } | null>(null);
   const [pendingPaneAttachIntent, setPendingPaneAttachIntent] = useState<{ sessionIds: string[]; paneId: string; nonce: number } | null>(null);
   const [fileHubOpen, setFileHubOpen] = useState(false);
+  const [fileHubContextPaneKey, setFileHubContextPaneKey] = useState<string | null>(null);
   const [clipboardHubOpen, setClipboardHubOpen] = useState(false);
   const [pendingSharedPayload, setPendingSharedPayload] = useState<SharedIntentPayload | null>(null);
   const [pendingDroppedHubItems, setPendingDroppedHubItems] = useState<ResolvedSuperHubDropItem[] | null>(null);
@@ -1645,6 +1650,72 @@ workspacePickerOriginRef.current = null;
       setFloatingScreenshotBusy(false);
     });
   }, [activeFloatingCandidate, floatingScreenshotBusy, homeSavedConnections, showFloatingToast]);
+  const handleUploadScreenshotFileToHub = useCallback(async (file: File): Promise<{ ok: boolean; message: string }> => {
+    try {
+      const sourceDevice = typeof navigator !== 'undefined' && /OpenHarmony|HarmonyOS/i.test(navigator.userAgent)
+        ? 'HarmonyOS'
+        : (isAndroidShareIntentSupported() ? 'Android' : 'Web');
+      await uploadItemsToFileHubTarget({
+        transport: fileHubTransport,
+        hosts: homeSavedConnections,
+        items: [{
+          id: `shot-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          kind: 'image',
+          label: file.name,
+          file,
+          mimeType: file.type || 'image/png',
+          size: file.size,
+        }],
+        targetId: 'all',
+        sourceDevice,
+      });
+      return { ok: true, message: `已传到中转站：${file.name}` };
+    } catch (error) {
+      return { ok: false, message: `传到中转站失败：${error instanceof Error ? error.message : String(error)}` };
+    }
+  }, [fileHubTransport, homeSavedConnections]);
+  const handleScreenshotFloatingToHub = useCallback(() => {
+    if (!activeFloatingCandidate || floatingScreenshotBusy) return;
+    setFloatingScreenshotBusy(true);
+    const content = activeFloatingCandidate.content;
+    const isStream = Boolean(content && content.kind !== 'tui');
+    const hubHost = isStream && content && content.kind !== 'tui'
+      ? (resolveWorkspaceHostByConnectionRef(homeSavedConnections, content.connectionRef) ?? homeSavedConnections[0] ?? null)
+      : activeFloatingCandidate.session
+        ? (homeSavedConnections.find((host) => sessionSemanticOwnersMatch(host, activeFloatingCandidate.session!)) ?? homeSavedConnections[0] ?? null)
+        : (homeSavedConnections[0] ?? null);
+    const paneElement = typeof document !== 'undefined'
+      ? (document.querySelector('[data-testid="floating-live-mirror"]') as HTMLElement | null)
+      : null;
+    void capturePanelScreenshotToGlobalClipboard({
+      panelKind: isStream ? 'stream' : 'tui',
+      paneKey: activeFloatingCandidate.key,
+      paneElement,
+      hubHost,
+      sourceDevice: 'Android',
+    }).then(async (result) => {
+      if (!result.ok || !result.imagePngBase64) {
+        showFloatingToast('error', result.toastMessage);
+        return;
+      }
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const file = clipboardImageBase64ToFile(result.imagePngBase64, `zterm-shot-${stamp}.png`);
+      const uploaded = await handleUploadScreenshotFileToHub(file);
+      showFloatingToast(uploaded.ok ? 'success' : 'error', uploaded.message);
+    }).catch(() => {
+      showFloatingToast('error', '浮窗截屏传到中转站失败');
+    }).finally(() => {
+      setFloatingScreenshotBusy(false);
+    });
+  }, [activeFloatingCandidate, floatingScreenshotBusy, handleUploadScreenshotFileToHub, homeSavedConnections, showFloatingToast]);
+  const handleOpenFileHubForPane = useCallback((paneId: string) => {
+    setFileHubContextPaneKey(`${activePage.id}::${paneId}`);
+    setFileHubOpen(true);
+  }, [activePage.id]);
+  const handleOpenFileHubFromFloating = useCallback(() => {
+    setFileHubContextPaneKey(activeFloatingCandidate?.key ?? null);
+    setFileHubOpen(true);
+  }, [activeFloatingCandidate]);
   const handleOpenFloatingTargetPicker = useCallback(() => {
     if (!activeFloatingCandidate) return;
     const targetPage = book.pages.find((page) => page.id === activeFloatingCandidate.workspaceId) ?? activePage;
@@ -1749,6 +1820,55 @@ workspacePickerOriginRef.current = null;
     dispatchFloatingEvent,
     floatingEntity.mode,
     selectWorkspace,
+    sendRemoteWindowInput,
+  ]);
+
+  const activeFileHubTarget = useMemo<FileHubActiveTargetContext | null>(() => {
+    const preferredKey = fileHubContextPaneKey
+      ?? (floatingEntity.mode !== 'closed' && floatingEntity.mode !== 'orb' ? activeFloatingCandidate?.key ?? null : null)
+      ?? `${activePage.id}::${activePage.layout.activePaneId}`;
+    const candidate = allFloatingCandidates.find((item) => item.key === preferredKey)
+      ?? activeFloatingCandidate
+      ?? null;
+    if (!candidate) return null;
+    const content = candidate.content;
+    const isStream = Boolean(content && content.kind !== 'tui');
+    const targetHost = isStream && content && content.kind !== 'tui'
+      ? (resolveWorkspaceHostByConnectionRef(homeSavedConnections, content.connectionRef) ?? null)
+      : candidate.session
+        ? (homeSavedConnections.find((host) => sessionSemanticOwnersMatch(host, candidate.session!)) ?? null)
+        : null;
+    return {
+      label: targetHost ? `${candidate.title} · ${targetHost.name}` : candidate.title,
+      targetHost,
+      pastePathText: (path: string) => {
+        if (!isStream && candidate.session) {
+          sendFocusedTerminalInput(candidate.session.id, path);
+          return { ok: true };
+        }
+        const surfaceCtx = getFloatingLiveSurface(candidate.key)?.getSessionContext() ?? null;
+        if (!surfaceCtx) {
+          return { ok: false, error: '当前远端窗口未连接就绪' };
+        }
+        const sent = sendRemoteWindowInput(surfaceCtx.sessionId, {
+          streamId: surfaceCtx.streamId,
+          targetId: surfaceCtx.targetId,
+          event: { kind: 'key', phase: 'down', key: path, code: '', text: path },
+        });
+        return sent
+          ? { ok: true }
+          : { ok: false, error: '远端窗口输入发送失败' };
+      },
+    };
+  }, [
+    activeFloatingCandidate,
+    activePage.id,
+    activePage.layout.activePaneId,
+    allFloatingCandidates,
+    fileHubContextPaneKey,
+    floatingEntity.mode,
+    homeSavedConnections,
+    sendFocusedTerminalInput,
     sendRemoteWindowInput,
   ]);
 
@@ -2113,6 +2233,8 @@ if ((!origin)) return;
             floatingPaneId={activeFloatingCandidate && activeFloatingCandidate.workspaceId === activePage.id ? activeFloatingCandidate.paneId : null}
             onToggleFloatingWindow={handleToggleTopBarFloating}
             onDetachPaneToFloating={(paneId) => detachPaneToFloating(activePage.id, paneId)}
+            onUploadScreenshotToFileHub={handleUploadScreenshotFileToHub}
+            onOpenFileHubForPane={handleOpenFileHubForPane}
             pipBlocked={Boolean(editor || pickerMode || appDialog || permissionChecklist.isOpen || availableManifest || readyUpdatePromptVisible)}
             appForegroundActive={appForegroundActive}
             sessions={terminalSessions}
@@ -2277,6 +2399,8 @@ if ((!origin)) return;
               activeVirtualDisplayDims={activeFloatingVirtualDisplayDims}
               onApplyVirtualDisplayResolution={activeFloatingCandidate.content && activeFloatingCandidate.content.kind !== 'tui' ? handleApplyFloatingVirtualDisplayResolution : undefined}
               onScreenshotFloating={handleScreenshotFloating}
+              onScreenshotToFileHub={handleScreenshotFloatingToHub}
+              onOpenFileHubFromFloating={handleOpenFileHubFromFloating}
               screenshotBusy={floatingScreenshotBusy}
               floatingToast={floatingToast}
               onDismissFloatingToast={clearFloatingToast}
@@ -2383,6 +2507,7 @@ if ((!origin)) return;
         open={fileHubOpen}
         hosts={homeSavedConnections}
         transport={fileHubTransport}
+        activeTarget={activeFileHubTarget}
         initialSharedPayload={pendingSharedPayload}
         onConsumeInitialShared={() => setPendingSharedPayload(null)}
         initialDroppedItems={pendingDroppedHubItems}
@@ -2395,7 +2520,10 @@ if ((!origin)) return;
           setFileHubOpen(false);
           handleOpenSettingsPage();
         }}
-        onClose={() => setFileHubOpen(false)}
+        onClose={() => {
+          setFileHubOpen(false);
+          setFileHubContextPaneKey(null);
+        }}
       />
       <ClipboardHubDrawer
         open={clipboardHubOpen}

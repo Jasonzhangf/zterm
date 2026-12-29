@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   applyQuadRailSelection,
   formatRemoteWindowAppName,
@@ -18,6 +19,7 @@ import {
 import {
   buildAtlasStreamPrimaryTargetIds,
   capturePanelScreenshotToGlobalClipboard,
+  clipboardImageBase64ToFile,
 } from '../lib/panel-screenshot-clipboard';
 import {
   readRemoteWindowResolutionScale,
@@ -172,6 +174,8 @@ export interface UseTerminalWorkspaceStageProjectionOptions {
   readonly floatingPaneId?: string | null;
   readonly onToggleFloatingWindow?: () => void;
   readonly onDetachPaneToFloating?: (paneId: string) => void;
+  readonly onUploadScreenshotToFileHub?: (file: File) => Promise<{ ok: boolean; message: string }>;
+  readonly onOpenFileHubForPane?: (paneId: string) => void;
 }
 
 type StageMicroIconKind = 'camera' | 'float' | 'more';
@@ -274,6 +278,8 @@ export function useTerminalWorkspaceStageProjection({
   floatingPaneId = null,
   onToggleFloatingWindow,
   onDetachPaneToFloating,
+  onUploadScreenshotToFileHub,
+  onOpenFileHubForPane,
 }: UseTerminalWorkspaceStageProjectionOptions) {
   const floatingPaneUnsubscribersRef = useRef<Map<string, () => void>>(new Map());
   const floatingPaneSessionCtxRef = useRef<Map<string, FloatingLiveSurfaceSessionContext>>(new Map());
@@ -311,8 +317,17 @@ export function useTerminalWorkspaceStageProjection({
   const hasQuadOrTiled = Boolean(quad || adaptive.tiledFromQuad);
   const [localQuadMainColumns, setLocalQuadMainColumns] = useState<QuadMainColumnCount | undefined>(undefined);
   const [localQuadMainPaneIds, setLocalQuadMainPaneIds] = useState<readonly string[]>([]);
-  const [localAtlasPolicyOverride, setLocalAtlasPolicyOverride] = useState<AtlasPolicyOverride>('auto');
   const [openPaneMenuId, setOpenPaneMenuId] = useState<string | null>(null);
+  const [screenshotMenuAnchor, setScreenshotMenuAnchor] = useState<{
+    readonly pane: AndroidWorkspacePane;
+    readonly session: Session | null;
+    readonly stream: StreamBinding | null;
+    readonly triggerEl: HTMLElement;
+    readonly top: number;
+    readonly left: number;
+    readonly width: number;
+  } | null>(null);
+  const screenshotMenuRef = useRef<HTMLDivElement | null>(null);
   const [paneRetryNonces, setPaneRetryNonces] = useState<Readonly<Record<string, number>>>({});
   const [resolutionScalePref, setResolutionScalePref] = useState<RemoteWindowResolutionScale>(() => readRemoteWindowResolutionScale());
   const [screenshotToast, setScreenshotToast] = useState<{
@@ -336,30 +351,31 @@ export function useTerminalWorkspaceStageProjection({
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [openPaneMenuId]);
+  useEffect(() => {
+    if (!screenshotMenuAnchor) return undefined;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && (screenshotMenuRef.current?.contains(target) || screenshotMenuAnchor.triggerEl.contains(target))) return;
+      setScreenshotMenuAnchor(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setScreenshotMenuAnchor(null);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [screenshotMenuAnchor]);
   const desiredQuadMainColumns = workspace.quadMainColumns ?? localQuadMainColumns;
   const quadMainPaneIdsState = workspace.quadMainPaneIds ?? localQuadMainPaneIds;
   const atlasPolicyOverride: AtlasPolicyOverride = normalizeAtlasPolicyOverride(
-    workspace.atlasPolicyOverride ?? localAtlasPolicyOverride,
+    workspace.atlasPolicyOverride,
   );
   const persistQuadMainColumns = (cols: QuadMainColumnCount) => {
     setLocalQuadMainColumns(cols);
     onWorkspaceLayoutChange?.({ ...workspace, quadMainColumns: cols });
-  };
-  const persistAtlasPolicyOverride = (mode: AtlasPolicyOverride) => {
-    setLocalAtlasPolicyOverride(mode);
-    onWorkspaceLayoutChange?.({ ...workspace, atlasPolicyOverride: mode });
-    const sendStageControl = sharedRemoteWindowSlotProps.sendStageControl;
-    const connectedIds = sendStageControl
-      ? [...new Set((workspaceControls ?? []).filter((item) => item.state === 'connected').map((item) => item.id))]
-      : [];
-    const fallbackId = sharedRemoteWindowSlotProps.activeSessionId;
-    const targetSessionIds = connectedIds.length > 0 ? connectedIds : (fallbackId ? [fallbackId] : []);
-    sendStageControl && targetSessionIds.forEach((sessionId) => {
-      sendStageControl(sessionId, 'remote-window-stage-font-scale-request', {
-        requestId: `android-atlas-policy-${Date.now()}-${sessionId}`,
-        atlasPolicyOverride: mode,
-      });
-    });
   };
   const visibleNonDetachedIds = useMemo(
     () => visiblePaneEntries
@@ -448,6 +464,75 @@ export function useTerminalWorkspaceStageProjection({
         : undefined,
     });
     showScreenshotToast(result.ok ? 'success' : 'error', result.toastMessage);
+  };
+  const handlePanelScreenshotToHub = async (
+    pane: AndroidWorkspacePane,
+    session: Session | null,
+    stream: StreamBinding | null,
+    triggerEl?: HTMLElement | null,
+  ) => {
+    if (!onUploadScreenshotToFileHub) return;
+    const paneKey = workspaceId ? `${workspaceId}::${pane.id}` : null;
+    const paneElement = (
+      (typeof document !== 'undefined'
+        ? document.querySelector(`[data-workspace-pane="${pane.id}"], [data-pane-id="${pane.id}"]`)
+        : null)
+      ?? triggerEl?.closest('[data-pane-slot], [data-workspace-pane], [data-pane-id]')
+      ?? null
+    ) as HTMLElement | null;
+    const hubHost = stream
+      ? (resolveWorkspaceHostByConnectionRef(workspaceHosts ?? [], stream.connectionRef) ?? workspaceHosts?.[0] ?? null)
+      : session
+        ? (workspaceHosts?.find((host) => sessionSemanticOwnersMatch(host, session)) ?? workspaceHosts?.[0] ?? null)
+        : (workspaceHosts?.[0] ?? null);
+    const result = await capturePanelScreenshotToGlobalClipboard({
+      panelKind: stream ? 'stream' : 'tui',
+      paneKey,
+      paneElement,
+      hubHost,
+      sourceDevice: 'Android',
+      requestHostScreenshot: stream && onRequestRemoteWindowScreenshot && hubHost
+        ? async () => {
+            const ctrl = workspaceControls?.find((item) => item.state === 'connected' && sessionSemanticOwnersMatch(hubHost, item));
+            const manifest = paneKey ? paneTargetManifestRef.current.get(paneKey) : undefined;
+            return ctrl && manifest
+              ? (await onRequestRemoteWindowScreenshot(ctrl.id, manifest, { persist: false })).dataUrl ?? null
+              : null;
+          }
+        : undefined,
+    });
+    if (!result.ok || !result.imagePngBase64) {
+      showScreenshotToast('error', result.toastMessage);
+      return;
+    }
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const file = clipboardImageBase64ToFile(result.imagePngBase64, `zterm-shot-${stamp}.png`);
+    const uploaded = await onUploadScreenshotToFileHub(file);
+    showScreenshotToast(uploaded.ok ? 'success' : 'error', uploaded.message);
+  };
+  const hasPaneScreenshotMenu = Boolean(onUploadScreenshotToFileHub || onOpenFileHubForPane);
+  const handleScreenshotTriggerClick = (
+    pane: AndroidWorkspacePane,
+    session: Session | null,
+    stream: StreamBinding | null,
+    triggerEl: HTMLElement,
+  ) => {
+    if (!hasPaneScreenshotMenu) {
+      void handlePanelScreenshot(pane, session, stream, triggerEl);
+      return;
+    }
+    if (screenshotMenuAnchor?.pane.id === pane.id) {
+      setScreenshotMenuAnchor(null);
+      return;
+    }
+    const rect = triggerEl.getBoundingClientRect();
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
+    const menuW = Math.min(204, Math.max(176, vw - 16));
+    const left = Math.max(8, Math.min(vw - menuW - 8, Math.round(rect.right - menuW)));
+    const top = Math.max(8, Math.min(vh - 150, Math.round(rect.bottom + 4)));
+    setOpenPaneMenuId(null);
+    setScreenshotMenuAnchor({ pane, session, stream, triggerEl, top, left, width: menuW });
   };
   const handleTogglePaneResolution = () => {
     const next: RemoteWindowResolutionScale = resolutionScalePref === 'native' ? 'half' : 'native';
@@ -576,8 +661,6 @@ export function useTerminalWorkspaceStageProjection({
         quadMainColumns={effectiveQuadMainColumns}
         quadMaxMainColumns={quadSplitCapacity.showSelector ? quadSplitCapacity.maxColumns : 1}
         onSelectQuadMainColumns={quadSplitCapacity.showSelector ? persistQuadMainColumns : undefined}
-        atlasPolicyOverride={atlasPolicyOverride}
-        onSelectAtlasPolicyOverride={persistAtlasPolicyOverride}
         actions={
           <>
             <button type="button" style={menuActionBtnStyle} onClick={onEditWorkspace}>
@@ -641,7 +724,7 @@ const actions = (
               aria-label={`截屏并复制面板 ${entry.paneIndex + 1}`}
               title="截屏拷贝到全局剪贴板"
               onClick={(event) => {
-                void handlePanelScreenshot(pane, session, streamForMenu, event.currentTarget);
+                handleScreenshotTriggerClick(pane, session, streamForMenu, event.currentTarget);
               }}
             >
               <StageMicroIcon kind="camera" />
@@ -785,7 +868,7 @@ return {
         aria-label={`截屏${label}`}
         title="截屏拷贝"
         onClick={(event) => {
-          void handlePanelScreenshot(pane, session, null, event.currentTarget);
+          handleScreenshotTriggerClick(pane, session, null, event.currentTarget);
         }}
       >
         <StageMicroIcon kind="camera" />
@@ -846,7 +929,7 @@ const railCloseAction = (
               aria-label={`截屏${appLabel}`}
               title="截屏拷贝"
               onClick={(event) => {
-                void handlePanelScreenshot(pane, null, stream, event.currentTarget);
+                handleScreenshotTriggerClick(pane, null, stream, event.currentTarget);
               }}
             >
               <StageMicroIcon kind="camera" />
@@ -1363,17 +1446,125 @@ return undefined;
     />
   ) : null;
 
-  const screenshotToastNode = screenshotToast ? (
-    <div
-      key={screenshotToast.id}
-      role="status"
-      aria-live="polite"
-      data-testid="workspace-screenshot-toast"
-      className="workspace-screenshot-toast"
-      data-tone={screenshotToast.tone}
-    >
-      {screenshotToast.message}
-    </div>
+  const screenshotMenuNode = screenshotMenuAnchor && typeof document !== 'undefined'
+    ? createPortal(
+      <div
+        ref={screenshotMenuRef}
+        role="menu"
+        data-testid="pane-screenshot-menu"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          position: 'fixed',
+          top: screenshotMenuAnchor.top,
+          left: screenshotMenuAnchor.left,
+          width: screenshotMenuAnchor.width,
+          zIndex: 185,
+          padding: 6,
+          borderRadius: 8,
+          background: 'var(--zterm-panel-bg, #0f172a)',
+          border: '1px solid var(--zterm-panel-border, rgba(148, 163, 184, 0.35))',
+          color: 'var(--zterm-panel-text, #f1f5f9)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 4,
+          boxSizing: 'border-box',
+        }}
+      >
+        <button
+          type="button"
+          role="menuitem"
+          data-testid="pane-screenshot-action-copy"
+          onClick={() => {
+            const target = screenshotMenuAnchor;
+            setScreenshotMenuAnchor(null);
+            void handlePanelScreenshot(target.pane, target.session, target.stream, target.triggerEl);
+          }}
+          style={{
+            height: 30,
+            padding: '0 10px',
+            borderRadius: 6,
+            border: '1px solid rgba(148, 163, 184, 0.28)',
+            background: '#1e293b',
+            color: '#f8fafc',
+            fontSize: 11,
+            textAlign: 'left',
+            cursor: 'pointer',
+          }}
+        >
+          截屏并复制
+        </button>
+        {onUploadScreenshotToFileHub ? (
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="pane-screenshot-action-hub"
+            onClick={() => {
+              const target = screenshotMenuAnchor;
+              setScreenshotMenuAnchor(null);
+              void handlePanelScreenshotToHub(target.pane, target.session, target.stream, target.triggerEl);
+            }}
+            style={{
+              height: 30,
+              padding: '0 10px',
+              borderRadius: 6,
+              border: '1px solid rgba(148, 163, 184, 0.28)',
+              background: '#1e293b',
+              color: '#f8fafc',
+              fontSize: 11,
+              textAlign: 'left',
+              cursor: 'pointer',
+            }}
+          >
+            截屏传到中转站
+          </button>
+        ) : null}
+        {onOpenFileHubForPane ? (
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="pane-screenshot-action-open-hub"
+            onClick={() => {
+              const paneId = screenshotMenuAnchor.pane.id;
+              setScreenshotMenuAnchor(null);
+              onOpenFileHubForPane(paneId);
+            }}
+            style={{
+              height: 30,
+              padding: '0 10px',
+              borderRadius: 6,
+              border: '1px solid rgba(148, 163, 184, 0.28)',
+              background: '#1e293b',
+              color: '#f8fafc',
+              fontSize: 11,
+              textAlign: 'left',
+              cursor: 'pointer',
+            }}
+          >
+            文件中转站（拉取/贴路径）
+          </button>
+        ) : null}
+      </div>,
+      document.body,
+    )
+    : null;
+
+  const screenshotToastNode = (screenshotToast || screenshotMenuNode) ? (
+    <>
+      {screenshotMenuNode}
+      {screenshotToast ? (
+        <div
+          key={screenshotToast.id}
+          role="status"
+          aria-live="polite"
+          data-testid="workspace-screenshot-toast"
+          className="workspace-screenshot-toast"
+          data-tone={screenshotToast.tone}
+        >
+          {screenshotToast.message}
+        </div>
+      ) : null}
+    </>
   ) : null;
 
   return {

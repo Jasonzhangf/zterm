@@ -131,9 +131,8 @@ it('renders flat 1/2/3 split count selector only when quadMaxMainColumns > 1 and
   expect(onSelectCols).toHaveBeenCalledWith(3);
 });
 
-it('renders flat atlas policy override toggle and emits selection', () => {
-  const onSelectPolicy = vi.fn();
-  const { rerender } = render(
+it('does not render the atlas K+M layout policy selector in the top bar', () => {
+  render(
     <WorkspaceTabStrip
       tabs={[{ id: 'ws-1', title: 'Workspace', active: true }]}
       onSelect={vi.fn()}
@@ -141,23 +140,6 @@ it('renders flat atlas policy override toggle and emits selection', () => {
     />,
   );
   expect(screen.queryByTestId('workspace-atlas-policy-toggle')).toBeNull();
-
-  rerender(
-    <WorkspaceTabStrip
-      tabs={[{ id: 'ws-1', title: 'Workspace', active: true }]}
-      onSelect={vi.fn()}
-      onAdd={vi.fn()}
-      atlasPolicyOverride="auto"
-      onSelectAtlasPolicyOverride={onSelectPolicy}
-    />,
-  );
-  expect(screen.getByTestId('workspace-atlas-policy-auto').getAttribute('aria-pressed')).toBe('true');
-  expect(screen.getByTestId('workspace-atlas-policy-uniform-native').getAttribute('aria-pressed')).toBe('false');
-  expect(screen.getByTestId('workspace-atlas-policy-multi-primary-quarter').getAttribute('aria-pressed')).toBe('false');
-
-  fireEvent.click(screen.getByTestId('workspace-atlas-policy-uniform-native'));
-  expect(onSelectPolicy).toHaveBeenCalledWith('uniform-native');
-
-  fireEvent.click(screen.getByTestId('workspace-atlas-policy-multi-primary-quarter'));
-  expect(onSelectPolicy).toHaveBeenCalledWith('multi-primary-quarter');
+  expect(screen.queryByText('均匀原画')).toBeNull();
+  expect(screen.queryByText('K大+M小')).toBeNull();
 });

@@ -640,4 +640,40 @@ describe('WorkspaceFloatingWindowOverlay', () => {
     );
     expect(Number(screen.getByTestId('workspace-floating-orb').style.zIndex)).toBeGreaterThanOrEqual(165);
   });
+
+  it('opens screenshot + FileHub menu when hub actions are provided', () => {
+    const onScreenshotFloating = vi.fn();
+    const onScreenshotToFileHub = vi.fn();
+    const onOpenFileHubFromFloating = vi.fn();
+    render(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::desktop', workspaceId: 'ws-1', paneId: 'desktop', title: '全屏桌面', sourceAspect: 16 / 9 }]}
+        activeKey="ws-1::desktop"
+        mode="window"
+        viewportWidth={1280}
+        viewportHeight={800}
+        onSelectSource={vi.fn()}
+        onScreenshotFloating={onScreenshotFloating}
+        onScreenshotToFileHub={onScreenshotToFileHub}
+        onOpenFileHubFromFloating={onOpenFileHubFromFloating}
+        onDispatchEvent={vi.fn()}
+        streamContent={<div>LIVE</div>}
+      />,
+    );
+
+    const btn = screen.getByTestId('workspace-floating-screenshot-btn');
+    fireEvent.click(btn);
+    expect(screen.getByTestId('workspace-floating-screenshot-menu')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('workspace-floating-screenshot-copy'));
+    expect(onScreenshotFloating).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('workspace-floating-screenshot-menu')).toBeNull();
+
+    fireEvent.click(btn);
+    fireEvent.click(screen.getByTestId('workspace-floating-screenshot-hub'));
+    expect(onScreenshotToFileHub).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(btn);
+    fireEvent.click(screen.getByTestId('workspace-floating-screenshot-open-hub'));
+    expect(onOpenFileHubFromFloating).toHaveBeenCalledTimes(1);
+  });
 });
