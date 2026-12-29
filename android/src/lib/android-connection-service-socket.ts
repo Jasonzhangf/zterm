@@ -248,6 +248,17 @@ this.onerror?.(new Event('error'));
 return undefined;
 }
 
+  async recoverTarget(reason: string, forceReset = false): Promise<boolean> {
+    if (this.disposed) return false;
+    const result = await sendAndroidConnectionCommand({
+      type: 'recover-target',
+      targetKey: this.targetKey,
+      reason: reason.trim() || 'ui-recover',
+      forceReset: forceReset === true,
+    });
+    return Boolean(result?.ok);
+  }
+
   getDiagnostics() {
     const route = this.readySnapshot?.route;
     const resolvedPath = this.readySnapshot?.resolvedPath ?? (

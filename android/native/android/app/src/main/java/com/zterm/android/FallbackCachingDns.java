@@ -12,6 +12,15 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -34,6 +43,27 @@ final class FallbackCachingDns implements Dns {
     static final String PREFS_NAME = "zterm_dns_fallback_cache";
     static final long ENTRY_TTL_MS = 7L * 24L * 60L * 60L * 1000L;
     static final int MAX_ENTRIES = 64;
+    static final long PRIMARY_LOOKUP_TIMEOUT_WHEN_CACHED_MS = 1_500L;
+    private static final int DNS_EXECUTOR_MAX_THREADS = 8;
+    private static final AtomicInteger DNS_THREAD_SEQ = new AtomicInteger(1);
+    private static final ExecutorService DNS_LOOKUP_EXECUTOR = createDnsLookupExecutor();
+
+    private static ExecutorService createDnsLookupExecutor() {
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+            0,
+            DNS_EXECUTOR_MAX_THREADS,
+            30L,
+            TimeUnit.SECONDS,
+            new SynchronousQueue<>(),
+            runnable -> {
+                Thread thread = new Thread(runnable, "zterm-dns-lookup-" + DNS_THREAD_SEQ.getAndIncrement());
+                thread.setDaemon(true);
+                return thread;
+            },
+            new ThreadPoolExecutor.AbortPolicy());
+        executor.allowCoreThreadTimeOut(true);
+        return executor;
+    }
 
     private static final Pattern IPV4_LITERAL = Pattern.compile(
         "^(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(?:\\.(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3}$");
@@ -121,17 +151,30 @@ final class FallbackCachingDns implements Dns {
     private final Clock clock;
     private final int maxEntries;
     private final long ttlMs;
+    private final long primaryLookupTimeoutWhenCachedMs;
 
     FallbackCachingDns(Dns delegate, CacheStore store, Clock clock) {
-        this(delegate, store, clock, MAX_ENTRIES, ENTRY_TTL_MS);
+        this(delegate, store, clock, MAX_ENTRIES, ENTRY_TTL_MS, PRIMARY_LOOKUP_TIMEOUT_WHEN_CACHED_MS);
     }
 
     FallbackCachingDns(Dns delegate, CacheStore store, Clock clock, int maxEntries, long ttlMs) {
+        this(delegate, store, clock, maxEntries, ttlMs, PRIMARY_LOOKUP_TIMEOUT_WHEN_CACHED_MS);
+    }
+
+    FallbackCachingDns(
+        Dns delegate,
+        CacheStore store,
+        Clock clock,
+        int maxEntries,
+        long ttlMs,
+        long primaryLookupTimeoutWhenCachedMs
+    ) {
         this.delegate = Objects.requireNonNull(delegate, "delegate");
         this.store = Objects.requireNonNull(store, "store");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.maxEntries = Math.max(1, maxEntries);
         this.ttlMs = Math.max(1L, ttlMs);
+        this.primaryLookupTimeoutWhenCachedMs = Math.max(1L, primaryLookupTimeoutWhenCachedMs);
     }
 
     static FallbackCachingDns create(Context context) {
@@ -149,18 +192,36 @@ final class FallbackCachingDns implements Dns {
     @Override
     public List<InetAddress> lookup(String hostname) throws UnknownHostException {
         String key = normalizeKey(hostname);
-        try {
+        if (isNumericIpLiteral(key)) {
+            return delegate.lookup(hostname);
+        }
+        List<InetAddress> cached = readCachedAddresses(key);
+        if (cached.isEmpty()) {
             List<InetAddress> resolved = delegate.lookup(hostname);
             persistResolved(key, resolved);
             return resolved;
-        } catch (UnknownHostException primaryError) {
-            List<InetAddress> fallback = readCachedAddresses(key);
-            return fallback.isEmpty() ? rethrow(primaryError) : fallback;
         }
-    }
-
-    private List<InetAddress> rethrow(UnknownHostException error) throws UnknownHostException {
-        throw error;
+        Future<List<InetAddress>> pending;
+        try {
+            pending = DNS_LOOKUP_EXECUTOR.submit(() -> {
+                List<InetAddress> resolved = delegate.lookup(hostname);
+                if (resolved != null && !resolved.isEmpty()) {
+                    persistResolved(key, resolved);
+                }
+                return resolved;
+            });
+        } catch (RuntimeException executorBusy) {
+            return cached;
+        }
+        try {
+            List<InetAddress> resolved = pending.get(primaryLookupTimeoutWhenCachedMs, TimeUnit.MILLISECONDS);
+            return (resolved == null || resolved.isEmpty()) ? cached : resolved;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return cached;
+        } catch (TimeoutException | ExecutionException failure) {
+            return cached;
+        }
     }
 
     private void persistResolved(String key, List<InetAddress> resolved) {

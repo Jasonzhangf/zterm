@@ -202,6 +202,7 @@ export interface BridgeTransportSocket {
   raceMuxHello?(sessionId: string, deviceId?: string): boolean;
   probeStandbyPaths?(): boolean;
   enableBulkChannel?(): boolean;
+  recoverTarget?(reason: string, forceReset?: boolean): Promise<boolean>;
   reportFailure(reason: string, options?: { authFailure?: boolean }): void;
   getDiagnostics(): TraversalDiagnostics;
 }

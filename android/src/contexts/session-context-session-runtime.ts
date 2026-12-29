@@ -67,6 +67,8 @@ interface CreateSessionOptions {
 
 export interface ReconnectSessionRuntimeOptions {
   preserveAttempt?: boolean;
+  force?: boolean;
+  probeOnly?: boolean;
 }
 
 function readEffectiveSessionTransportReadyState(options: {
@@ -456,6 +458,7 @@ export function reconnectSessionRuntime(options: {
   runtimeDebug: RuntimeDebugFn;
   cleanupSocket: (sessionId: string, shouldClose?: boolean) => void;
   cleanupControlSocket?: (sessionId: string, shouldClose?: boolean) => void;
+  probeTargetSocket?: (sessionId: string) => void;
   writeSessionTransportHost: (sessionId: string, host: Host) => unknown;
   updateSessionSync: (id: string, updates: Partial<Session>) => void;
   reconcilePhysicalBodySubscriptions: (reason: string) => void;
@@ -467,7 +470,9 @@ export function reconnectSessionRuntime(options: {
   ) => void;
 }) {
 const preserveAttempt = options.reconnectOptions?.preserveAttempt === true;
-if ((!preserveAttempt)) options.clearReconnectForSession(options.sessionId);
+const force = options.reconnectOptions?.force === true;
+const probeOnly = options.reconnectOptions?.probeOnly === true;
+if ((!preserveAttempt && !probeOnly)) options.clearReconnectForSession(options.sessionId);
 const current = options.refs.stateRef.current.sessions.find(
     (session) => session.id === options.sessionId,
   );
@@ -475,6 +480,22 @@ const knownHost = options.readSessionTransportHost(options.sessionId);
 const targetKey = options.readSessionTargetKey(options.sessionId);
 const targetRuntime = options.readSessionTargetRuntime(options.sessionId);
 if ((!current && !knownHost)) return undefined;
+const currentTargetSocket = options.daemonConnection.readSessionTargetSocket?.(options.sessionId) ?? null;
+if ((probeOnly)) {
+  if ((currentTargetSocket?.transportOwnership === 'service' && currentTargetSocket.recoverTarget)) {
+    void currentTargetSocket.recoverTarget('workspace-reenter', false);
+    return undefined;
+  }
+  if ((currentTargetSocket
+    && (currentTargetSocket.readyState === WebSocket.OPEN || currentTargetSocket.readyState === WebSocket.CONNECTING))) {
+    options.probeTargetSocket?.(options.sessionId);
+    return undefined;
+  }
+}
+if ((force && currentTargetSocket?.transportOwnership === 'service' && currentTargetSocket.recoverTarget)) {
+  void currentTargetSocket.recoverTarget('force-reconnect', true);
+  if ((currentTargetSocket.readyState !== WebSocket.CLOSED)) return undefined;
+}
 const host: Host = knownHost || {
     id: current!.hostId,
     createdAt: current!.createdAt,
@@ -500,6 +521,30 @@ options.runtimeDebug('session.reconnect.one', {
     targetSessionCount: targetRuntime?.sessionIds.length || 0,
   });
 const primeState = buildSessionTransportPrimeState(host, 'reconnect');
+if ((force && currentTargetSocket?.transportOwnership !== 'service')) {
+  if ((options.refs.pendingSessionTransportOpenIntentsRef)) {
+    deletePendingSessionTransportOpenIntent(
+      options.refs.pendingSessionTransportOpenIntentsRef.current as Parameters<typeof deletePendingSessionTransportOpenIntent>[0],
+      options.sessionId,
+    );
+  }
+  options.cleanupControlSocket?.(options.sessionId, true);
+  options.cleanupSocket(options.sessionId, true);
+  options.refs.reconnectStore.clearManualClosed(options.sessionId);
+  options.writeSessionTransportHost(options.sessionId, primeState.transportHost);
+  options.updateSessionSync(options.sessionId, primeState.sessionUpdates);
+  options.scheduleReconnect(
+    options.sessionId,
+    'force reconnect',
+    true,
+    {
+      immediate: true,
+      resetAttempt: true,
+      force: true,
+    },
+  );
+  return undefined;
+}
 const pendingTransportOpen = options.hasPendingSessionTransportOpen(options.sessionId);
 const pendingTransportOpenStale = pendingTransportOpen
     ? options.isPendingSessionTransportOpenStale(options.sessionId)

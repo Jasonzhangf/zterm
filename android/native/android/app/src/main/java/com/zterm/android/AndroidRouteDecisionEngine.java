@@ -57,8 +57,17 @@ final class AndroidRouteDecisionEngine {
 
     public enum ForegroundResumeAction {
         WAKE_BACKOFF_RECONNECT,
+        RETIRE_STALE_CONNECTING,
         SEND_FAST_LIVENESS_PROBE,
         KEEP_ACTIVE,
+        NOOP
+    }
+
+    public enum TargetRecoveryAction {
+        FORCE_ROTATE_NOW,
+        WAKE_BACKOFF_RECONNECT,
+        START_OR_CONTINUE,
+        SEND_FAST_LIVENESS_PROBE,
         NOOP
     }
 
@@ -212,14 +221,32 @@ final class AndroidRouteDecisionEngine {
           "foregroundResume": {
             "derive": {
               "effectiveBackoff": "inBackoff || state == 'BACKOFF_RECONNECT'",
+              "isConnecting": "state in ['CONNECTING', 'RESOLVING_TARGET']",
               "effectiveOpen": "!effectiveBackoff && (state == 'MUX_READY' || state == 'CHANNELS_READY' || state == 'HEALTHY')"
             },
             "rows": [
               {"when": "effectiveBackoff", "result": "WAKE_BACKOFF_RECONNECT"},
+              {"when": "!effectiveBackoff && isConnecting && connectingStale", "result": "RETIRE_STALE_CONNECTING"},
               {"when": "effectiveOpen && !probePending && silenceExceeded", "result": "SEND_FAST_LIVENESS_PROBE"},
               {"when": "effectiveOpen && !probePending && !silenceExceeded", "result": "KEEP_ACTIVE"},
               {"when": "effectiveOpen && probePending", "result": "KEEP_ACTIVE"},
               {"when": "!effectiveOpen", "result": "NOOP"}
+            ]
+          },
+          "targetRecovery": {
+            "derive": {
+              "effectiveBackoff": "inBackoff || state == 'BACKOFF_RECONNECT'",
+              "isConnecting": "state in ['CONNECTING', 'RESOLVING_TARGET']",
+              "isOpen": "state in ['MUX_READY', 'CHANNELS_READY', 'HEALTHY']"
+            },
+            "rows": [
+              {"when": "state == 'AUTHENTICATION_ERROR'", "result": "NOOP"},
+              {"when": "forceReset && (isOpen || isConnecting)", "result": "FORCE_ROTATE_NOW"},
+              {"when": "!forceReset && isConnecting && connectingStale", "result": "FORCE_ROTATE_NOW"},
+              {"when": "effectiveBackoff", "result": "WAKE_BACKOFF_RECONNECT"},
+              {"when": "state in ['IDLE', 'TERMINAL_ERROR']", "result": "START_OR_CONTINUE"},
+              {"when": "isOpen && !probePending", "result": "SEND_FAST_LIVENESS_PROBE"},
+              {"when": "true", "result": "NOOP"}
             ]
           }
         }
@@ -477,12 +504,40 @@ final class AndroidRouteDecisionEngine {
         boolean silenceExceeded,
         boolean probePending
     ) {
+        return decideForegroundResumeAction(state, inBackoff, silenceExceeded, probePending, false);
+    }
+
+    public static ForegroundResumeAction decideForegroundResumeAction(
+        AndroidConnectionServiceSnapshot.State state,
+        boolean inBackoff,
+        boolean silenceExceeded,
+        boolean probePending,
+        boolean connectingStale
+    ) {
         Map<String, Object> facts = AndroidRouteHostFacts.facts(
             "state", AndroidRouteHostFacts.enumName(state),
             "inBackoff", inBackoff,
             "silenceExceeded", silenceExceeded,
-            "probePending", probePending
+            "probePending", probePending,
+            "connectingStale", connectingStale
         );
         return ForegroundResumeAction.valueOf(POLICY.action("foregroundResume", facts));
+    }
+
+    public static TargetRecoveryAction decideTargetRecoveryAction(
+        AndroidConnectionServiceSnapshot.State state,
+        boolean inBackoff,
+        boolean forceReset,
+        boolean connectingStale,
+        boolean probePending
+    ) {
+        Map<String, Object> facts = AndroidRouteHostFacts.facts(
+            "state", AndroidRouteHostFacts.enumName(state),
+            "inBackoff", inBackoff,
+            "forceReset", forceReset,
+            "connectingStale", connectingStale,
+            "probePending", probePending
+        );
+        return TargetRecoveryAction.valueOf(POLICY.action("targetRecovery", facts));
     }
 }

@@ -85,6 +85,7 @@ interface SessionLifecycleRuntimeOptions {
   clearReconnectForSession: (sessionId: string) => void;
   cleanupSocket: (sessionId: string, shouldClose?: boolean) => void;
   cleanupControlSocket: (sessionId: string, shouldClose?: boolean) => void;
+  probeTargetSocket?: (sessionId: string) => void;
   writeSessionTransportHost: (sessionId: string, host: Host) => unknown;
   writeSessionTerminalChannelName: (sessionId: string, sessionName: string) => unknown;
   writeSessionTransportToken: (sessionId: string, token: string | null) => string | null;
@@ -236,6 +237,7 @@ export function createSessionLifecycleRuntime(options: SessionLifecycleRuntimeOp
       runtimeDebug: options.runtimeDebug,
       cleanupSocket: options.cleanupSocket,
       cleanupControlSocket: options.cleanupControlSocket,
+      probeTargetSocket: options.probeTargetSocket,
       writeSessionTransportHost: options.writeSessionTransportHost,
       updateSessionSync: options.updateSessionSync,
       reconcilePhysicalBodySubscriptions: options.reconcilePhysicalBodySubscriptions,

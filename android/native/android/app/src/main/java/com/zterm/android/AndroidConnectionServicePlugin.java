@@ -184,6 +184,19 @@ public final class AndroidConnectionServicePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void recoverTarget(PluginCall call) {
+        String targetKey = call.getString("targetKey");
+        String reason = call.getString("reason", "ui-recover");
+        boolean forceReset = Boolean.TRUE.equals(call.getBoolean("forceReset", false));
+        if (targetKey == null || targetKey.trim().isEmpty()) {
+            call.reject("targetKey is required");
+            return;
+        }
+        sendCommand(AndroidConnectionCommand.recoverTarget(targetKey.trim(), reason, forceReset));
+        call.resolve(ok());
+    }
+
+    @PluginMethod
     public void openChannel(PluginCall call) {
         String targetKey = call.getString("targetKey");
         String channelId = call.getString("channelId");

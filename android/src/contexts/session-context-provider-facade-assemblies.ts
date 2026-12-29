@@ -83,6 +83,9 @@ export function useSessionProviderFacadeAssemblies(
     clearReconnectForSession: core.clearReconnectForSession,
     cleanupSocket: core.cleanupSocket,
     cleanupControlSocket: core.cleanupControlSocket,
+    probeTargetSocket: () => {
+      core.notifyTargetNetworkSignal({ source: 'foreground-resume' });
+    },
     writeSessionTransportHost: core.writeSessionTransportHost,
     writeSessionTerminalChannelName: core.writeSessionTerminalChannelName,
     writeSessionTransportToken: core.writeSessionTransportToken,

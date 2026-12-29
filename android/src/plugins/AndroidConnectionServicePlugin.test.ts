@@ -5,6 +5,7 @@ const pluginCalls = vi.hoisted(() => ({
   setManualRoutePolicy: vi.fn(),
   bindTarget: vi.fn(),
   releaseTarget: vi.fn(),
+  recoverTarget: vi.fn(),
   openChannel: vi.fn(),
   sendChannelMessage: vi.fn(),
   sendChannelBinary: vi.fn(),
@@ -33,6 +34,7 @@ describe('AndroidConnectionServicePlugin', () => {
     pluginCalls.setManualRoutePolicy.mockReset();
     pluginCalls.bindTarget.mockReset();
     pluginCalls.releaseTarget.mockReset();
+    pluginCalls.recoverTarget.mockReset();
     pluginCalls.openChannel.mockReset();
     pluginCalls.sendChannelMessage.mockReset();
     pluginCalls.sendChannelBinary.mockReset();
@@ -63,6 +65,12 @@ describe('AndroidConnectionServicePlugin', () => {
         targetKey: 'daemon:mac-studio',
         reason: 'user-close',
       },
+      {
+        type: 'recover-target',
+        targetKey: 'daemon:mac-studio',
+        reason: 'force-reconnect',
+        forceReset: true,
+      },
     ];
 
     for (const command of commands) {
@@ -83,6 +91,11 @@ describe('AndroidConnectionServicePlugin', () => {
     expect(pluginCalls.releaseTarget).toHaveBeenCalledWith({
       targetKey: 'daemon:mac-studio',
       reason: 'user-close',
+    });
+    expect(pluginCalls.recoverTarget).toHaveBeenCalledWith({
+      targetKey: 'daemon:mac-studio',
+      reason: 'force-reconnect',
+      forceReset: true,
     });
   });
 

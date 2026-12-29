@@ -137,6 +137,12 @@ export type AndroidConnectionCommand =
       targetKey: string;
       requestId?: string;
       message: Record<string, unknown>;
+    }
+  | {
+      type: 'recover-target';
+      targetKey: string;
+      reason: string;
+      forceReset?: boolean;
     };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -258,6 +264,15 @@ return {
       targetKey: value.targetKey.trim(),
       ...(isNonEmptyString(value.requestId) ? { requestId: value.requestId.trim() } : {}),
       message: value.message,
+    };
+},
+  'recover-target': (value) => {
+if ((!isNonEmptyString(value.targetKey))) throw new Error('invalid Android connection service recover target command');
+return {
+      type: 'recover-target',
+      targetKey: value.targetKey.trim(),
+      reason: isNonEmptyString(value.reason) ? value.reason.trim() : 'ui-recover',
+      forceReset: value.forceReset === true,
     };
 },
 };

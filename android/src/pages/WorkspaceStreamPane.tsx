@@ -223,6 +223,9 @@ return () => reportMode.current?.(false);
 const [pendingId, setPendingId] = useState<string | null>(null);
 const [registrationExpired, setRegistrationExpired] = useState(false);
 const [error, setError] = useState('');
+const [initialTargetsRetryTick, setInitialTargetsRetryTick] = useState(0);
+const initialTargetsRecoveryAttemptRef = useRef(0);
+const triggerControlRecoverRef = useRef<(forceReconnect?: boolean) => void>(() => undefined);
 const boundSession = controls.find(item => item.id === (launch?.sessionId ?? pendingId));
 const fallbackConnectedControl = !workspaceCandidate ? controls.find(item => item.state === 'connected') : undefined;
 const session = boundSession
@@ -295,9 +298,21 @@ setRegistrationExpired(false);
 const timer = window.setTimeout(() => setRegistrationExpired(true), 12000);
 return () => window.clearTimeout(timer);
 })(), [awaitingRegistration, pendingId]);
+const INITIAL_TARGETS_REQUEST_TIMEOUT_MS = 6_000;
+const INITIAL_TARGETS_MAX_AUTO_RECOVERIES = 3;
+const INITIAL_TARGETS_RETRY_DELAY_MS = 1_800;
+useEffect(() => {
+  initialTargetsRecoveryAttemptRef.current = 0;
+}, [connectedId, launch]);
 useEffect(() => (launch || !connectedId || error || !requestTargets) ? undefined : (() => {
 let current = true;
-void requestTargets(connectedId).then(({ targets }) => (!current || !mounted.current) ? undefined : (() => {
+let timeoutId: number | null = null;
+let retryTimerId: number | null = null;
+const timeoutPromise = new Promise<never>((_resolve, reject) => {
+  timeoutId = window.setTimeout(() => reject(new Error('读取主机窗口超时')), INITIAL_TARGETS_REQUEST_TIMEOUT_MS);
+});
+void Promise.race([requestTargets(connectedId), timeoutPromise]).then(({ targets }) => (!current || !mounted.current) ? undefined : (() => {
+initialTargetsRecoveryAttemptRef.current = 0;
 catalogTargetsRef.current = targets;
 const selection = grouped ? resolveGroup(targets, members, slots, kinds, bindings) : undefined;
 const baseTarget = selection ? selection.windows[selection.refs.indexOf(primary)] ?? selection.windows[0]
@@ -307,10 +322,34 @@ if ((!target)) throw new Error('当前主机没有可用的应用窗口，请打
 setGroup(selection);
 setLaunch({ nonce: Date.now(), sessionId: connectedId, target });
 })()).catch(cause => {
-      if ((current)) { setError(cause instanceof Error ? cause.message : '无法读取主机窗口'); }
+      if (!current || !mounted.current) return;
+      const errMessage = cause instanceof Error ? cause.message : '无法读取主机窗口';
+      const deterministicCatalogError = errMessage.includes('当前主机没有可用的应用窗口')
+        || errMessage.includes('分区窗口类型与位置不匹配');
+      const canAutoRecover = !workspaceCandidate
+        && Boolean(host)
+        && Boolean(onPrepareStreamHost)
+        && !deterministicCatalogError
+        && initialTargetsRecoveryAttemptRef.current < INITIAL_TARGETS_MAX_AUTO_RECOVERIES;
+      if (canAutoRecover) {
+        initialTargetsRecoveryAttemptRef.current += 1;
+        triggerControlRecoverRef.current(true);
+        retryTimerId = window.setTimeout(() => {
+          retryTimerId = null;
+          mounted.current && setInitialTargetsRetryTick((n) => n + 1);
+        }, INITIAL_TARGETS_RETRY_DELAY_MS);
+        return;
+      }
+      setError(errMessage);
+    }).finally(() => {
+      timeoutId !== null && (window.clearTimeout(timeoutId), timeoutId = null);
     });
-return () => { current = false; };
-})(), [connectedId, content.virtualDisplaySizeMode, kinds, error, grouped, launch, members, primary, requestTargets, slots, bindings]);
+return () => {
+  current = false;
+  timeoutId !== null && (window.clearTimeout(timeoutId), timeoutId = null);
+  retryTimerId !== null && (window.clearTimeout(retryTimerId), retryTimerId = null);
+};
+})(), [bindings, connectedId, content.virtualDisplaySizeMode, error, grouped, host, initialTargetsRetryTick, kinds, launch, members, onPrepareStreamHost, primary, requestTargets, slots, workspaceCandidate]);
 const savedFocus = atlasFocus ?? content.targetRef;
 const currentMember = group?.windows[group.refs.indexOf(savedFocus)] ?? launch?.target;
 const focus = currentMember?.streamTargetId ?? savedFocus;
@@ -433,21 +472,24 @@ useLayoutEffect(() => {
 const controlRecoverAttemptRef = useRef(0);
 const controlRecoverTimerRef = useRef<number | null>(null);
 const escalatingRef = useRef(false);
-const latestRecoveryRef = useRef({ host, launch, session, connectedId, onPrepareStreamHost });
-latestRecoveryRef.current = { host, launch, session, connectedId, onPrepareStreamHost };
+const latestRecoveryRef = useRef({ host, launch, session, connectedId, pendingId, onPrepareStreamHost });
+latestRecoveryRef.current = { host, launch, session, connectedId, pendingId, onPrepareStreamHost };
 const clearControlRecoverTimer = () => {
   const timerId = controlRecoverTimerRef.current;
   timerId !== null && (window.clearTimeout(timerId), controlRecoverTimerRef.current = null);
 };
 const triggerControlRecover = (forceReconnect = false) => {
-  const { host: h, launch: l, session: s, onPrepareStreamHost: prepare } = latestRecoveryRef.current;
+  const { host: h, launch: l, session: s, pendingId: pId, onPrepareStreamHost: prepare } = latestRecoveryRef.current;
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false && !(h && hasDirectIpEndpoint(h));
   const busyOrReady = !forceReconnect && (s?.state === 'connected' || s?.state === 'connecting' || s?.state === 'reconnecting');
-  const blocked = !h || !l || !prepare || workspaceCandidate || offline || busyOrReady;
+  const blocked = !h || !prepare || workspaceCandidate || offline || busyOrReady;
   const nextId = blocked ? undefined : prepare(h, forceReconnect ? { forceReconnect: true } : undefined);
-  const shouldRebind = Boolean(l && typeof nextId === 'string' && nextId && nextId !== l.sessionId);
-  shouldRebind && (setPendingId(nextId!), setLaunch((prev) => prev ? { ...prev, sessionId: nextId! } : prev));
+  const shouldRebindLaunch = Boolean(l && typeof nextId === 'string' && nextId && nextId !== l.sessionId);
+  const shouldRebindPending = Boolean(!l && typeof nextId === 'string' && nextId && nextId !== pId);
+  shouldRebindLaunch && (setPendingId(nextId!), setLaunch((prev) => prev ? { ...prev, sessionId: nextId! } : prev));
+  shouldRebindPending && setPendingId(nextId!);
 };
+triggerControlRecoverRef.current = triggerControlRecover;
 useEffect(() => {
   const shouldRebindFallback = Boolean(
     launch && !workspaceCandidate && (!boundSession || boundSession.state !== 'connected') && fallbackConnectedControl,
@@ -460,23 +502,28 @@ useEffect(() => {
   );
 }, [boundSession, fallbackConnectedControl, launch, workspaceCandidate]);
 const CONTROL_RECOVER_DELAYS_MS = [0, 1500, 3000, 5000] as const;
+const STUCK_CONNECTING_FORCE_RECOVER_MS = 8_000;
 const setupControlRecoverEffect = () => {
   const isConnecting = session?.state === 'connecting' || session?.state === 'reconnecting';
   const attempt = controlRecoverAttemptRef.current;
-  const delay = !isConnecting && attempt < CONTROL_RECOVER_DELAYS_MS.length
-    ? CONTROL_RECOVER_DELAYS_MS[attempt]!
-    : null;
+  const delay = isConnecting
+    ? STUCK_CONNECTING_FORCE_RECOVER_MS
+    : attempt < CONTROL_RECOVER_DELAYS_MS.length
+      ? CONTROL_RECOVER_DELAYS_MS[attempt]!
+      : null;
   clearControlRecoverTimer();
   delay !== null && (controlRecoverTimerRef.current = window.setTimeout(() => {
     controlRecoverTimerRef.current = null;
     controlRecoverAttemptRef.current += 1;
-    triggerControlRecover(false);
+    triggerControlRecover(isConnecting);
   }, delay));
   const onWake = () => {
-    !latestRecoveryRef.current.connectedId && (
+    const latest = latestRecoveryRef.current;
+    const latestConnecting = latest.session?.state === 'connecting' || latest.session?.state === 'reconnecting';
+    !latest.connectedId && (
       controlRecoverAttemptRef.current = 0,
       clearControlRecoverTimer(),
-      triggerControlRecover(false)
+      triggerControlRecover(latestConnecting)
     );
   };
   window.addEventListener('online', onWake);
@@ -495,9 +542,10 @@ const resetControlRecoverEffect = () => {
   return undefined;
 };
 useEffect(() => {
-  const canRecover = Boolean(launch && !workspaceCandidate && host && onPrepareStreamHost);
+  const preLaunchErrorRefusal = Boolean(!launch && session?.state === 'error');
+  const canRecover = Boolean(!workspaceCandidate && host && onPrepareStreamHost && !error && !awaitingRegistration && !preLaunchErrorRefusal);
   return !canRecover || connectedId ? resetControlRecoverEffect() : setupControlRecoverEffect();
-}, [connectedId, host, launch, onPrepareStreamHost, session?.state, workspaceCandidate]);
+}, [awaitingRegistration, connectedId, error, host, launch, onPrepareStreamHost, session?.state, workspaceCandidate]);
 const applyEscalatedTargets = (sessionId: string, targets: RemoteWindowStreamTargetManifest[]) => {
   catalogTargetsRef.current = targets;
   const selection = grouped ? resolveGroup(targets, members, slots, kinds, bindings) : undefined;

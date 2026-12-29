@@ -862,9 +862,12 @@ return undefined;
     });
     const liveExisting = existing!;
     for (const __policyCond1 of [(prepAction === 'close-errored-and-create' && existing)]) { if (__policyCond1) closeSession(liveExisting.id); for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) for (const __policyCond5 of [(prepAction === 'reconnect-existing' && existing)]) { if (__policyCond5) {
-      reconnectSession(liveExisting.id);
+      reconnectSession(liveExisting.id, { force: Boolean(options?.forceReconnect) });
       return liveExisting.id;
-    } for (let __policyElse5 = __policyCond5 ? 0 : 1; __policyElse5-- > 0;) { if ((prepAction === 'reuse-healthy-existing' && existing)) return liveExisting.id; } } }
+    } for (let __policyElse5 = __policyCond5 ? 0 : 1; __policyElse5-- > 0;) { if ((prepAction === 'reuse-healthy-existing' && existing)) {
+      reconnectSession(liveExisting.id, { probeOnly: true });
+      return liveExisting.id;
+    } } } }
     const target = buildBridgeTargetFromHost(host);
     const draft = buildDraftFromTmuxSession(
       hosts,
