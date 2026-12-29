@@ -16,8 +16,7 @@ import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-r
 import { REMOTE_WINDOW_WORKSPACE_FOCUS_TIMEOUT_MESSAGE } from '../../lib/remote-window-message-chips';
 import type { UseRemoteWindowStreamStarterOptions } from './useRemoteWindowStreamStarter';
 import { decideWorkspaceExact, decideWorkspaceFocusTable } from '@zterm/shared/workspace/workspace-policy-wasm';
-import { decideActiveInputDockOwner } from '../../pages/floating-input-focus-policy';
-import type { BusinessFloatingMode } from '../../pages/WorkspaceFloatingWindowOverlay';
+import { decideActiveInputDockOwner, type FloatingInputDockMode } from './floating-input-focus-policy';
 
 type Toolbar = ComponentPropsWithRef<typeof RemoteWindowLockedToolbar>;
 type Dock = RemoteWindowBottomDocksProps;
@@ -50,7 +49,7 @@ const Navigation = createContext<{
   corner: [RemoteWindowCorner | null, Register<RemoteWindowCorner>];
   blocked: boolean;
   shellOverlayBlocked: boolean;
-  floatingMode: BusinessFloatingMode;
+  floatingMode: FloatingInputDockMode;
   floatingFocused: boolean;
   selectedWindow: { current: { session: string; restore: () => void } | null };
 } | null>(null);
@@ -67,7 +66,7 @@ export function WorkspaceControlsProvider({
   onLayout: () => void;
   blocked: boolean;
   shellOverlayBlocked?: boolean;
-  floatingMode?: BusinessFloatingMode;
+  floatingMode?: FloatingInputDockMode;
   floatingFocused?: boolean;
 }) {
   const [host, setHost] = useState<HTMLDivElement | null>(null);

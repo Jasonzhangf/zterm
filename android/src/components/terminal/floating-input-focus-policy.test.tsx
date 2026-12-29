@@ -13,9 +13,9 @@ import {
   WorkspaceControls,
   WorkspaceControlsProvider,
   WorkspaceDockBinding,
-} from '../components/terminal/WorkspaceControls';
-import type { RemoteWindowBottomDocksProps } from '../components/terminal/RemoteWindowBottomDocks';
-import type { RemoteWindowStreamTargetManifest } from '../lib/types';
+} from './WorkspaceControls';
+import type { RemoteWindowBottomDocksProps } from './RemoteWindowBottomDocks';
+import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 
 function makeTarget(id: string, title: string): RemoteWindowStreamTargetManifest {
   return {

@@ -1767,6 +1767,7 @@
         "src/components/terminal/useRemoteWindowQuality.test.tsx",
         "src/components/terminal/useRemoteWindowPlayback.ts",
         "src/components/terminal/WorkspaceControls.tsx",
+        "src/components/terminal/floating-input-focus-policy.ts",
         "src/components/terminal/useRemoteWindowFrozenFrame.ts",
         "src/components/terminal/useRemoteWindowOverlayInput.ts",
         "src/components/terminal/useRemoteWindowGamepad.ts",

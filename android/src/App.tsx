@@ -115,7 +115,7 @@ import { getFloatingLiveSurface } from './lib/floating-live-surface-registry';
 import { resolveKeyboardLiftPx } from './pages/terminal-keyboard-lift';
 import { FloatingLiveStreamMirror } from './pages/FloatingLiveStreamMirror';
 import { DetachedFloatingStreamHost } from './pages/DetachedFloatingStreamHost';
-import { reduceFloatingInputFocus } from './pages/floating-input-focus-policy';
+import { reduceFloatingInputFocus } from './components/terminal/floating-input-focus-policy';
 import { parseRemoteWindowQuickPhraseSequence } from './components/terminal/remote-window-bottom-docks-policy';
 import {
   dispatchRemoteWindowStandaloneEnter,

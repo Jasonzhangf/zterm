@@ -186,11 +186,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
 }: RemoteWindowOverlayProps) {
   const navigation = useWorkspaceNavigation();
   const useFloatingDockBinding = Boolean(workspacePane && floatingInputOwner);
-  const Dock = useFloatingDockBinding
-    ? FloatingDockBinding
-    : workspacePane
-      ? WorkspaceDockBinding
-      : RemoteWindowBottomDocks;
+  const Dock = useFloatingDockBinding ? FloatingDockBinding : workspacePane ? WorkspaceDockBinding : RemoteWindowBottomDocks;
   const [state, setState] = useState<RemoteWindowOverlayState>(() => {
 if ((pendingStreamLaunchIntent && pendingStreamLaunchIntent.sessionId === activeSessionId)) {
 const started = beginRemoteWindowTargetEnumeration(initialRemoteWindowOverlayState);
@@ -1466,9 +1462,7 @@ return undefined;
           stageWidthPx={lockedBaseSurface?.width ?? 0}
           stageHeightPx={lockedBaseSurface?.height ?? 0}
           bottomBlankPx={lockedBaseSurface && lockedBaseRect ? Math.max(0, Math.round(lockedBaseSurface.height - (lockedBaseRect.top + lockedBaseRect.height))) : undefined}
-          openCorner={openCorner}
-          onInputExpandedChange={cornerNavigation.setInputExpanded}
-          onToggleCorner={toggleCorner}
+          openCorner={openCorner} onInputExpandedChange={cornerNavigation.setInputExpanded} onToggleCorner={toggleCorner}
           moreOpen={streamStatusOpen}
           onScreenshot={handleRemoteWindowScreenshot}
           screenshotBusy={screenshotBusy}
@@ -1488,10 +1482,7 @@ return undefined;
           onMoveAppToDisplay={activeSessionId && sendStageControl ? (target, fullscreen) => sendStageControl(activeSessionId, 'remote-window-move-app-to-display-request', { requestId: `move-app-${Date.now()}`, streamId: state.streamId, targetPid: target.videoTarget.pid, targetWindowId: Number(target.videoTarget.windowId), fullscreen }) : undefined}
           onRefreshTargets={activeSessionId ? () => { void refreshActiveCatalog(activeSessionId); } : undefined}
           onSelectTarget={browserSafeSelectTarget} onBottomOcclusionChange={setBottomDockOcclusionPx} streamDebugInfo={{ frameSize: receiverFrameSize, fps: lastStatsSample?.framesPerSecond ?? null, uplinkBps: null, downlinkBps: lastStatsSample?.receivedBitrateBps ?? null, sample: lastStatsSample }}
-          sendInput={authority.input || useFloatingDockBinding ? sendDockInput : undefined}
-          inputBlocked={useFloatingDockBinding ? false : Boolean(navigation?.blocked)}
-          onImagePaste={authority.input || useFloatingDockBinding ? onImagePaste : undefined}
-          onFileAttach={authority.input || useFloatingDockBinding ? onFileAttach : undefined}
+          sendInput={authority.input || useFloatingDockBinding ? sendDockInput : undefined} inputBlocked={useFloatingDockBinding ? false : Boolean(navigation?.blocked)} onImagePaste={authority.input || useFloatingDockBinding ? onImagePaste : undefined} onFileAttach={authority.input || useFloatingDockBinding ? onFileAttach : undefined}
           renderStreamQuickBar={renderStreamQuickBar ?? EMPTY_STREAM_QUICK_BAR}
         />
       ) : null}

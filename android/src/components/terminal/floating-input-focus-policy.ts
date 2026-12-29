@@ -1,11 +1,12 @@
 // @policy-table
 import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
-import type { BusinessFloatingMode } from './WorkspaceFloatingWindowOverlay';
+
+export type FloatingInputDockMode = 'closed' | 'window' | 'expanded' | 'orb';
 
 export type ActiveInputDockOwner = 'floating' | 'workspace' | 'none';
 
 export interface ActiveInputDockFacts {
-  readonly floatingMode: BusinessFloatingMode;
+  readonly floatingMode: FloatingInputDockMode;
   readonly floatingFocused: boolean;
   readonly hasFloatingDock: boolean;
   readonly hasWorkspaceDock: boolean;
@@ -15,7 +16,7 @@ export interface ActiveInputDockFacts {
 
 export interface ActiveInputDockRule {
   readonly shellOverlayBlocked?: boolean;
-  readonly floatingMode?: BusinessFloatingMode;
+  readonly floatingMode?: FloatingInputDockMode;
   readonly floatingFocused?: boolean;
   readonly hasFloatingDock?: boolean;
   readonly hasWorkspaceDock?: boolean;
@@ -58,7 +59,7 @@ export type FloatingFocusTransitionValue = 'true' | 'false' | 'keep';
 
 export interface FloatingFocusTransitionRule {
   readonly event?: FloatingInputFocusEvent;
-  readonly mode?: BusinessFloatingMode;
+  readonly mode?: FloatingInputDockMode;
   readonly nextFocused: FloatingFocusTransitionValue;
 }
 
@@ -82,7 +83,7 @@ export const FLOATING_FOCUS_TRANSITION_TABLE: readonly FloatingFocusTransitionRu
 export function reduceFloatingInputFocus(
   currentFocused: boolean,
   event: FloatingInputFocusEvent,
-  mode: BusinessFloatingMode,
+  mode: FloatingInputDockMode,
   table: readonly FloatingFocusTransitionRule[] = FLOATING_FOCUS_TRANSITION_TABLE,
 ): boolean {
   const row = decideWorkspaceOrdered(table, { event, mode });
