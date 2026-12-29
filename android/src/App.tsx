@@ -642,12 +642,12 @@ if (!sid) return;
     const showListenerPromise = Capacitor.isNativePlatform()
       ? Keyboard.addListener('keyboardDidShow', (info) => {
           !disposed && applyKeyboardInset(info.keyboardHeight || 0);
-        })
+        }).catch(() => null)
       : null;
     const hideListenerPromise = Capacitor.isNativePlatform()
       ? Keyboard.addListener('keyboardDidHide', () => {
           !disposed && applyKeyboardInset(0);
-        })
+        }).catch(() => null)
       : null;
     window.addEventListener('resize', syncViewport);
     window.addEventListener('zterm-harmony-keyboard-inset', onHarmonyKeyboardInset);
@@ -655,8 +655,8 @@ if (!sid) return;
     visualViewport?.addEventListener('resize', onVisualViewportResize);
     return () => {
       disposed = true;
-      void showListenerPromise?.then((l) => l.remove()).catch(() => undefined);
-      void hideListenerPromise?.then((l) => l.remove()).catch(() => undefined);
+      void showListenerPromise?.then((l) => l?.remove()).catch(() => undefined);
+      void hideListenerPromise?.then((l) => l?.remove()).catch(() => undefined);
       window.removeEventListener('resize', syncViewport);
       window.removeEventListener('zterm-harmony-keyboard-inset', onHarmonyKeyboardInset);
       window.removeEventListener('zterm-ime-insets-change', onNativeImeInsets);
