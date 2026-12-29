@@ -16,7 +16,7 @@ pub use ax_window::{
     frontmost_app_pid, frontmost_focused_window, frontmost_process_path, get_window_bounds,
     get_window_owner_name, is_window_alive, is_window_already_focused, list_visible_app_windows,
     main_display_bounds, process_path_for_pid, remember_clicked_input_box, resize_app_window,
-    set_window_bounds, set_window_bounds_for_window, set_window_minimized, window_at_point,
+    maximize_window_on_bounds, set_window_bounds, set_window_bounds_for_window, set_window_minimized, window_at_point,
 };
 pub use ax_automator::{perform_ax_action, snapshot_ui_tree};
 pub use keymap::{ascii_char_to_macos_keycode, dom_code_to_macos_keycode};

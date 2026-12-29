@@ -1119,3 +1119,80 @@ it('defers real device-profile resize while IME is open and applies it after IME
     Object.defineProperty(window, 'devicePixelRatio', { value: origDpr, configurable: true });
   }
 });
+
+it('keeps exact manual virtual display resolution (500x600) on wide viewport and ignores resize/device-profile events', async () => {
+  const prevProfile = window.__ZTERM_HARMONY_DEVICE_PROFILE;
+  const origW = window.innerWidth;
+  const origH = window.innerHeight;
+  const origDpr = window.devicePixelRatio;
+  try {
+    Object.defineProperty(window, 'innerWidth', { value: 1480, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 924, configurable: true });
+    Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true });
+    window.__ZTERM_HARMONY_DEVICE_PROFILE = { deviceType: 'tablet', formFactor: 'tablet', widthVp: 1480, heightVp: 924, landscape: true };
+    const host = { id: 'win-host', daemonHostId: 'jason-hw-desktop' };
+    const virtualTemplate = {
+      streamTargetId: 'app-window:0:display:virtual:1280x800',
+      streamMode: 'interactive',
+      workspaceAtlas: false,
+      workspaceAtlasSlots: false,
+      workspaceTransactions: false,
+      capture: { displayBoundsTopLeftPx: { x: 0, y: 0, width: 1280, height: 800 } },
+      videoTarget: {
+        kind: 'app-window',
+        pid: 0,
+        windowId: 'display:virtual:1280x800',
+        appBundleId: 'com.zterm.virtual-display',
+        title: '触控扩展屏',
+        windowBoundsTopLeftPx: { x: 0, y: 0, width: 1280, height: 800 },
+        cropRectTopLeftPx: { x: 0, y: 0, width: 1280, height: 800 },
+      },
+      inputTarget: { kind: 'app-window' },
+    };
+    const requestTargets = vi.fn(async () => ({ targets: [virtualTemplate] }));
+    render(
+      <WorkspaceStreamPane
+        {...({
+          slot: 'book/virtual-manual',
+          content: {
+            kind: 'stream',
+            connectionRef: 'win-host',
+            targetRef: 'app-window:0:display:virtual:500x600',
+            virtualDisplaySizeMode: 'manual',
+          },
+          workspaceHosts: [host],
+          workspaceControls: [{ ...host, id: 'ctl-win', state: 'connected' }],
+          workspaceCandidate: false,
+          overlay: { requestTargets },
+          onRequestRemoteWindowStreamStart: vi.fn(),
+          select: vi.fn(),
+          renderRemoteWindow: (props: Parameters<NonNullable<ComponentProps<typeof WorkspaceStreamPane>['renderRemoteWindow']>>[0]) => {
+            const intent = props.pendingStreamLaunchIntent!;
+            return <div data-testid="vdisp-manual-target" data-nonce={intent.nonce}>{intent.target.streamTargetId}</div>;
+          },
+        } as unknown as ComponentProps<typeof WorkspaceStreamPane>)}
+      />,
+    );
+    const el = await screen.findByTestId('vdisp-manual-target');
+    expect(el.textContent).toBe('app-window:0:display:virtual:500x600');
+    const initialNonce = el.dataset.nonce;
+
+    vi.useFakeTimers();
+    Object.defineProperty(window, 'innerWidth', { value: 900, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 1200, configurable: true });
+    const nextProfile = { deviceType: 'tablet', formFactor: 'tablet' as const, widthVp: 900, heightVp: 1200, landscape: false };
+    window.__ZTERM_HARMONY_DEVICE_PROFILE = nextProfile;
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'));
+      window.dispatchEvent(new CustomEvent('zterm-harmony-device-profile', { detail: nextProfile }));
+      vi.advanceTimersByTime(1000);
+    });
+    expect(screen.getByTestId('vdisp-manual-target').textContent).toBe('app-window:0:display:virtual:500x600');
+    expect(screen.getByTestId('vdisp-manual-target').dataset.nonce).toBe(initialNonce);
+  } finally {
+    window.__ZTERM_HARMONY_DEVICE_PROFILE = prevProfile;
+    Object.defineProperty(window, 'innerWidth', { value: origW, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: origH, configurable: true });
+    Object.defineProperty(window, 'devicePixelRatio', { value: origDpr, configurable: true });
+  }
+});

@@ -2400,13 +2400,14 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     let mut all_changed = changed;
                     if let Some(dims) = active_dims {
                         if tier.is_some() || small.is_some() || medium.is_some() || large.is_some() {
-                            let solo_targets: Vec<(i32, u32)> = {
+                            let (solo_targets, vdisp_target_size) = {
                                 let guard = state_clone.active_streams.lock().await;
                                 let mut seen = std::collections::HashSet::new();
-                                guard
+                                let solo: Vec<(i32, u32)> = guard
                                     .values()
                                     .filter(|s| {
                                         !s.overview
+                                            && s._virtual_display.is_none()
                                             && s.focused_pid > 0
                                             && s.focused_window_id > 0
                                             && s.encoder_key.target_display_id == 0
@@ -2416,8 +2417,33 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                         let key = (s.focused_pid, s.focused_window_id);
                                         seen.insert(key).then_some(key)
                                     })
-                                    .collect()
+                                    .collect();
+                                let has_vdisp = guard
+                                    .values()
+                                    .any(|s| !s.overview && s._virtual_display.is_some());
+                                let vdisp_size = if has_vdisp {
+                                    normalize_virtual_display_stage_target_dims(dims.width, dims.height)
+                                } else {
+                                    None
+                                };
+                                (solo, vdisp_size)
                             };
+                            if let Some((target_w, target_h)) = vdisp_target_size {
+                                let now_ms = std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .map(|d| d.as_millis() as u64)
+                                    .unwrap_or(0);
+                                {
+                                    let mut guard = state_clone.active_streams.lock().await;
+                                    for active in guard.values_mut() {
+                                        if !active.overview && active._virtual_display.is_some() {
+                                            active.requested_virtual_size = Some((target_w, target_h));
+                                            active.last_active_ms = now_ms;
+                                        }
+                                    }
+                                }
+                                virtual_display::reconcile_virtual_display_size(&state_clone).await;
+                            }
                             if !solo_targets.is_empty() {
                                 let resized = tokio::task::spawn_blocking(move || {
                                     let mut out = Vec::new();
@@ -4178,4 +4204,22 @@ mod paste_target_tests {
         assert_eq!(env["payload"]["reason"], "host_screen_locked");
         assert_eq!(env["payload"]["requestId"], "req-queued-1");
     }
+
+    #[test]
+    fn normalize_virtual_display_stage_target_dims_enforces_even_bounds() {
+        assert_eq!(normalize_virtual_display_stage_target_dims(500.0, 600.0), Some((500, 600)));
+        assert_eq!(normalize_virtual_display_stage_target_dims(501.4, 601.2), Some((500, 600)));
+        assert_eq!(normalize_virtual_display_stage_target_dims(240.0, 288.0), Some((320, 320)));
+        assert_eq!(normalize_virtual_display_stage_target_dims(4096.0, 4096.0), None);
+        assert_eq!(normalize_virtual_display_stage_target_dims(f64::NAN, 600.0), None);
+    }
+}
+
+pub(crate) fn normalize_virtual_display_stage_target_dims(width: f64, height: f64) -> Option<(u32, u32)> {
+    if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
+        return None;
+    }
+    let target_w = (width.round() as u32).clamp(320, 4096) & !1;
+    let target_h = (height.round() as u32).clamp(320, 4096) & !1;
+    virtual_display::valid_virtual_display_size(target_w, target_h).then_some((target_w, target_h))
 }

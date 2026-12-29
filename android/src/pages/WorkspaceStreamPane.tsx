@@ -20,6 +20,7 @@ import type { TerminalPageProps } from './terminal-page-types';
 import { readHarmonyDeviceProfile, subscribeHarmonyDeviceProfile } from '../lib/harmony-continuation';
 import { hasDirectIpEndpoint } from '../lib/network-target';
 import {
+  decideVirtualDisplayAdaptationMode,
   decideVirtualDisplayResizeGuard,
   type VirtualDisplayResizeSource,
 } from '../lib/harmony-continuation-policy';
@@ -49,17 +50,21 @@ function adaptVirtualDisplayTargetIfNeeded(
   kind: WorkspaceStreamTargetKind,
   grouped: boolean,
   imeActive = false,
+  sizeMode?: 'manual' | 'adaptive',
 ): RemoteWindowStreamTargetManifest | null {
 const isAutoBrowser = resolvedTarget?.videoTarget.windowId === 'browser:auto';
 const isVirtualDisplay = Boolean(resolvedTarget && isWorkspaceVirtualDisplayTarget(resolvedTarget));
-const shouldAdaptVirtual = Boolean(
-  resolvedTarget
-  && !grouped
-  && typeof window !== 'undefined'
-  && !(imeActive && isVirtualDisplay)
-  && ((kind === 'host-browser' && (isAutoBrowser || isVirtualDisplay)) || (kind === 'stream' && isVirtualDisplay)),
-);
-if (!shouldAdaptVirtual) return resolvedTarget;
+const adaptationAction = resolvedTarget && typeof window !== 'undefined'
+  ? decideVirtualDisplayAdaptationMode({
+      isVirtualDisplay,
+      isAutoBrowser,
+      grouped,
+      sizeMode,
+      imeActive,
+      kind,
+    })
+  : 'keep-requested';
+if (adaptationAction !== 'adapt-to-container') return resolvedTarget;
 {
   const virtualTemplates = targets.filter(isWorkspaceVirtualDisplayTarget);
   if ((virtualTemplates.length !== 1)) return resolvedTarget;
@@ -174,6 +179,7 @@ export function WorkspaceStreamPane(props: Props) {
     canonicalHostKey,
     kinds.length,
     ids.map((id, index) => [id, kinds[index]]).sort(),
+    content.virtualDisplaySizeMode ?? 'adaptive',
   ]);
   const containerKind = ids.length > 1 ? 'split-panel' : 'tab-panel';
   useEffect(() => {
@@ -296,7 +302,7 @@ catalogTargetsRef.current = targets;
 const selection = grouped ? resolveGroup(targets, members, slots, kinds, bindings) : undefined;
 const baseTarget = selection ? selection.windows[selection.refs.indexOf(primary)] ?? selection.windows[0]
         : resolveWorkspaceStreamTarget(targets, primary, kinds[0], bindings[0]);
-const target = adaptVirtualDisplayTargetIfNeeded(targets, baseTarget, kinds[0], grouped, isImeNow());
+const target = adaptVirtualDisplayTargetIfNeeded(targets, baseTarget, kinds[0], grouped, isImeNow(), content.virtualDisplaySizeMode);
 if ((!target)) throw new Error('当前主机没有可用的应用窗口，请打开应用后重试');
 setGroup(selection);
 setLaunch({ nonce: Date.now(), sessionId: connectedId, target });
@@ -304,7 +310,7 @@ setLaunch({ nonce: Date.now(), sessionId: connectedId, target });
       if ((current)) { setError(cause instanceof Error ? cause.message : '无法读取主机窗口'); }
     });
 return () => { current = false; };
-})(), [connectedId, kinds, error, grouped, launch, members, primary, requestTargets, slots, bindings]);
+})(), [connectedId, content.virtualDisplaySizeMode, kinds, error, grouped, launch, members, primary, requestTargets, slots, bindings]);
 const savedFocus = atlasFocus ?? content.targetRef;
 const currentMember = group?.windows[group.refs.indexOf(savedFocus)] ?? launch?.target;
 const focus = currentMember?.streamTargetId ?? savedFocus;
@@ -322,7 +328,8 @@ const focused = singleWindow ? currentMember : undefined;
 const savedRef = (id: string) => group ? group.refs[group.windows.findIndex(item => item.streamTargetId === id)] : primary;
 const [notice, setNotice] = useState('');
 useEffect(() => {
-  const canAdapt = !grouped && !workspaceCandidate && Boolean(launch) && Boolean(connectedId) && Boolean(launch && isWorkspaceVirtualDisplayTarget(launch.target));
+  const manualSize = content.virtualDisplaySizeMode === 'manual';
+  const canAdapt = !grouped && !workspaceCandidate && !manualSize && Boolean(launch) && Boolean(connectedId) && Boolean(launch && isWorkspaceVirtualDisplayTarget(launch.target));
   let timer: number | null = null;
   let lastSource: VirtualDisplayResizeSource = 'window-resize';
   const applyResize = (source: VirtualDisplayResizeSource) => {
@@ -334,12 +341,13 @@ useEffect(() => {
       imeActive: nowIme,
       withinImeSettleWindow: withinSettle,
       source,
+      manualSize,
     });
     const targets = catalogTargetsRef.current;
     const shouldDefer = guard === 'defer-until-ime-close';
     shouldDefer && (pendingProfileResizeRef.current = true);
     const next = guard === 'apply' && mounted.current && targets.length > 0 && launch
-      ? adaptVirtualDisplayTargetIfNeeded(targets, launch.target, kinds[0], false, false)
+      ? adaptVirtualDisplayTargetIfNeeded(targets, launch.target, kinds[0], false, false, content.virtualDisplaySizeMode)
       : null;
     void (next && launch && connectedId && next.streamTargetId !== launch.target.streamTargetId
       && (pendingProfileResizeRef.current = false, setLaunch({ nonce: Date.now(), sessionId: connectedId, target: next })));
@@ -354,6 +362,7 @@ useEffect(() => {
         imeActive: nowIme,
         withinImeSettleWindow: withinSettle,
         source,
+        manualSize,
       });
       void (guard === 'defer-until-ime-close' && (pendingProfileResizeRef.current = true));
       lastSource = source;
@@ -366,7 +375,7 @@ useEffect(() => {
     unsub();
     void (timer !== null && window.clearTimeout(timer));
   };
-}, [connectedId, grouped, kinds, launch, workspaceCandidate]);
+}, [connectedId, content.virtualDisplaySizeMode, grouped, kinds, launch, workspaceCandidate]);
 useEffect(() => (!launch || workspaceCandidate) ? undefined : (() => {
 const changes = members.flatMap((id, i) => {
 const target = group ? group.windows[group.refs.indexOf(id)] : launch.target;
@@ -494,7 +503,7 @@ const applyEscalatedTargets = (sessionId: string, targets: RemoteWindowStreamTar
   const selection = grouped ? resolveGroup(targets, members, slots, kinds, bindings) : undefined;
   const baseTarget = selection ? selection.windows[selection.refs.indexOf(primary)] ?? selection.windows[0]
     : resolveWorkspaceStreamTarget(targets, primary, kinds[0], bindings[0]);
-  const target = adaptVirtualDisplayTargetIfNeeded(targets, baseTarget, kinds[0], grouped, isImeNow());
+  const target = adaptVirtualDisplayTargetIfNeeded(targets, baseTarget, kinds[0], grouped, isImeNow(), content.virtualDisplaySizeMode);
   return target
     ? (setGroup(selection), setLaunch({ nonce: Date.now(), sessionId, target }))
     : triggerControlRecover(true);
@@ -605,7 +614,7 @@ if ((message || !intent || !renderRemoteWindow || !onRequestRemoteWindowStreamSt
             ?? (kind === 'host-browser' && selected.adaptedAppTarget
               ? resolveWorkspaceStreamTarget(targets, selected.adaptedAppTarget.streamTargetId, kind, saved)
               : null);
-    return adaptVirtualDisplayTargetIfNeeded(targets, base, kind, grouped, isImeNow());
+    return adaptVirtualDisplayTargetIfNeeded(targets, base, kind, grouped, isImeNow(), content.virtualDisplaySizeMode);
   }
   },
       hostId: host?.daemonHostId || content.connectionRef,

@@ -672,6 +672,7 @@ describe('WorkspaceFloatingWindowOverlay', () => {
 
   it('layers floating window/orb/menu above workspace pane actions and supports screenshot + manual virtual display resolution', () => {
     const onApplyVirtualDisplayResolution = vi.fn();
+    const onResetVirtualDisplayAdaptive = vi.fn();
     const onScreenshotFloating = vi.fn();
     const onDispatchEvent = vi.fn();
 
@@ -683,7 +684,9 @@ describe('WorkspaceFloatingWindowOverlay', () => {
         viewportWidth={1280}
         viewportHeight={800}
         activeVirtualDisplayDims={{ width: 1280, height: 800 }}
+        virtualDisplaySizeMode="manual"
         onApplyVirtualDisplayResolution={onApplyVirtualDisplayResolution}
+        onResetVirtualDisplayAdaptive={onResetVirtualDisplayAdaptive}
         onScreenshotFloating={onScreenshotFloating}
         floatingToast={{ tone: 'success', message: '已复制截屏' }}
         onSelectSource={vi.fn()}
@@ -707,7 +710,15 @@ describe('WorkspaceFloatingWindowOverlay', () => {
     const resBtn = screen.getByTestId('workspace-floating-resolution-btn');
     expect(resBtn.textContent).toBe('1280×800');
     fireEvent.click(resBtn);
-    expect(Number(screen.getByTestId('workspace-floating-controls-menu').style.zIndex)).toBeGreaterThanOrEqual(180);
+    const controlsMenu = screen.getByTestId('workspace-floating-controls-menu');
+    expect(Number(controlsMenu.style.zIndex)).toBeGreaterThanOrEqual(180);
+    expect(controlsMenu.textContent).toContain('手动 1280×800');
+    fireEvent.click(screen.getByTestId('workspace-floating-vdisp-adaptive-btn'));
+    expect(onResetVirtualDisplayAdaptive).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('workspace-floating-controls-menu')).toBeNull();
+
+    // Reopen menu to test validation, custom dimensions, and presets.
+    fireEvent.click(resBtn);
 
     // Invalid odd width shows inline alert without invoking callback.
     fireEvent.change(screen.getByTestId('workspace-floating-virtual-width'), { target: { value: '999' } });
@@ -759,13 +770,23 @@ describe('WorkspaceFloatingWindowOverlay', () => {
         onScreenshotFloating={onScreenshotFloating}
         onScreenshotToFileHub={onScreenshotToFileHub}
         onOpenFileHubFromFloating={onOpenFileHubFromFloating}
+        resolutionScale="native"
+        onSelectResolutionScale={vi.fn()}
         onDispatchEvent={vi.fn()}
         streamContent={<div>LIVE</div>}
       />,
     );
 
     const btn = screen.getByTestId('workspace-floating-screenshot-btn');
+    const resBtn = screen.getByTestId('workspace-floating-resolution-btn');
     fireEvent.click(btn);
+    expect(screen.getByTestId('workspace-floating-screenshot-menu')).toBeTruthy();
+    // Mutual exclusion: opening resolution menu closes screenshot menu and vice versa.
+    fireEvent.click(resBtn);
+    expect(screen.queryByTestId('workspace-floating-screenshot-menu')).toBeNull();
+    expect(screen.getByTestId('workspace-floating-controls-menu')).toBeTruthy();
+    fireEvent.click(btn);
+    expect(screen.queryByTestId('workspace-floating-controls-menu')).toBeNull();
     expect(screen.getByTestId('workspace-floating-screenshot-menu')).toBeTruthy();
     fireEvent.click(screen.getByTestId('workspace-floating-screenshot-copy'));
     expect(onScreenshotFloating).toHaveBeenCalledTimes(1);

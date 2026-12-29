@@ -365,7 +365,9 @@ export interface WorkspaceFloatingWindowOverlayProps extends Pick<
   | 'resolutionScale'
   | 'onSelectResolutionScale'
   | 'activeVirtualDisplayDims'
+  | 'virtualDisplaySizeMode'
   | 'onApplyVirtualDisplayResolution'
+  | 'onResetVirtualDisplayAdaptive'
   | 'onScreenshotFloating'
   | 'onScreenshotToFileHub'
   | 'onOpenFileHubFromFloating'
@@ -457,7 +459,9 @@ export function WorkspaceFloatingWindowOverlay({
   resolutionScale,
   onSelectResolutionScale,
   activeVirtualDisplayDims,
+  virtualDisplaySizeMode,
   onApplyVirtualDisplayResolution,
+  onResetVirtualDisplayAdaptive,
   onScreenshotFloating,
   onScreenshotToFileHub,
   onOpenFileHubFromFloating,
@@ -749,7 +753,9 @@ export function WorkspaceFloatingWindowOverlay({
             resolutionScale={resolutionScale}
             onSelectResolutionScale={onSelectResolutionScale}
             activeVirtualDisplayDims={activeVirtualDisplayDims}
+            virtualDisplaySizeMode={virtualDisplaySizeMode}
             onApplyVirtualDisplayResolution={onApplyVirtualDisplayResolution}
+            onResetVirtualDisplayAdaptive={onResetVirtualDisplayAdaptive}
             onScreenshotFloating={onScreenshotFloating}
             onScreenshotToFileHub={onScreenshotToFileHub}
             onOpenFileHubFromFloating={onOpenFileHubFromFloating}

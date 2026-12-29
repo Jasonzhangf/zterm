@@ -315,7 +315,7 @@ export function workspaceStreamSelection(
   connectionRef: string,
   target: RemoteWindowStreamTargetManifest,
   kind: StreamContent['kind'],
-  options?: { streamIsolation?: 'solo' },
+  options?: { streamIsolation?: 'solo'; virtualDisplaySizeMode?: 'manual' | 'adaptive' },
 ): StreamContent {
   const adapted = target.adaptedAppTarget;
   return {
@@ -332,6 +332,9 @@ export function workspaceStreamSelection(
         }
       : {}),
     ...(options?.streamIsolation === 'solo' ? { streamIsolation: 'solo' as const } : {}),
+    ...(options?.virtualDisplaySizeMode === 'manual' || options?.virtualDisplaySizeMode === 'adaptive'
+      ? { virtualDisplaySizeMode: options.virtualDisplaySizeMode }
+      : {}),
   };
 }
 
@@ -354,6 +357,9 @@ function normalizeWorkspaceContent(input: unknown): WorkspaceContent {
       ...(adaptedAppOwnerName ? { adaptedAppOwnerName } : {}),
       ...(adaptedAppTitle ? { adaptedAppTitle } : {}),
       ...(value.streamIsolation === 'solo' ? { streamIsolation: 'solo' as const } : {}),
+      ...(value.virtualDisplaySizeMode === 'manual' || value.virtualDisplaySizeMode === 'adaptive'
+        ? { virtualDisplaySizeMode: value.virtualDisplaySizeMode }
+        : {}),
     };
   };
   const isTui = value.kind === 'tui' && typeof value.sessionId === 'string' && Boolean(value.sessionId.trim());

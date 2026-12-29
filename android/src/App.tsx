@@ -1159,6 +1159,7 @@ if ((!content || content.kind === 'tui')) return []; if ((resolveCanonicalMachin
       routingMode?: 'merge-multi-app' | 'standalone-virtual-display' | 'direct-solo-app';
       openInFloatingWindow?: boolean;
       launchAsFloating?: boolean;
+      virtualDisplaySizeMode?: 'manual' | 'adaptive';
     },
   ) => {
 const origin = workspacePickerOriginRef.current;
@@ -1192,7 +1193,8 @@ if ((!origin || origin.workspaceId !== activePage.id || editor?.pane !== origin.
         if ((unwrappedAny)) edit('change', { layout: { ...editor.layout, panes: nextPanes } });
     }
     const selection = workspaceStreamSelection(host.id, target, kind, {
-          streamIsolation: options?.routingMode === 'direct-solo-app' || options?.launchAsFloating || options?.openInFloatingWindow ? 'solo' : undefined });
+          streamIsolation: options?.routingMode === 'direct-solo-app' || options?.launchAsFloating || options?.openInFloatingWindow ? 'solo' : undefined,
+          virtualDisplaySizeMode: options?.virtualDisplaySizeMode });
     if ((options?.launchAsFloating)) {
       pendingFloatAfterCommitRef.current = {
         workspaceId: editor?.newTab ?? activePage.id,
@@ -1294,7 +1296,9 @@ flowLabel3: for (const item of items) {
         continue flowLabel3;
       }
       const streamItem = item as Extract<typeof item, { kind: 'stream' | 'host-browser' }>;
-      const selection = workspaceStreamSelection(streamItem.host.id, streamItem.target, streamItem.kind);
+      const selection = workspaceStreamSelection(streamItem.host.id, streamItem.target, streamItem.kind, {
+        virtualDisplaySizeMode: streamItem.virtualDisplaySizeMode,
+      });
       contents.push(selection);
             if ((streamItem.catalog)) for (const candidate of streamItem.catalog) {
         const entry = workspaceStreamSelection(streamItem.host.id, candidate, streamItem.kind);
@@ -1636,6 +1640,11 @@ workspacePickerOriginRef.current = null;
     const match = /display:virtual:(\d+)x(\d+)/.exec(content.targetRef);
     return match ? { width: Number(match[1]), height: Number(match[2]) } : null;
   }, [activeFloatingCandidate]);
+  const activeFloatingVirtualDisplaySizeMode = useMemo<'manual' | 'adaptive' | null>(() => {
+    const content = activeFloatingCandidate?.content;
+    if (!content || content.kind === 'tui' || !/display:virtual:\d+x\d+/.test(content.targetRef)) return null;
+    return content.virtualDisplaySizeMode === 'manual' ? 'manual' : 'adaptive';
+  }, [activeFloatingCandidate]);
   const [floatingScreenshotBusy, setFloatingScreenshotBusy] = useState(false);
   const [floatingToast, setFloatingToast] = useState<{ readonly tone: 'success' | 'error'; readonly message: string } | null>(null);
   const showFloatingToast = useCallback((tone: 'success' | 'error', message: string) => {
@@ -1662,6 +1671,7 @@ workspacePickerOriginRef.current = null;
       ownerName: VIRTUAL_DISPLAY_TARGET_TITLE,
       title: nextTitle,
       streamIsolation: 'solo',
+      virtualDisplaySizeMode: 'manual',
       ...(content.adaptedAppRef ? { adaptedAppRef: content.adaptedAppRef } : {}),
       ...(content.adaptedAppBundleId ? { adaptedAppBundleId: content.adaptedAppBundleId } : {}),
       ...(content.adaptedAppOwnerName ? { adaptedAppOwnerName: content.adaptedAppOwnerName } : {}),
@@ -1679,7 +1689,7 @@ workspacePickerOriginRef.current = null;
       )),
     };
     workspaceBook.setLayout(targetPage.id, nextLayout);
-    setFloatingMeasuredAspect(width / height);
+    setFloatingMeasuredAspect(null);
     const canonicalHostId = resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections);
     setFloatingEntity((prev) => ({
       ...prev,
@@ -1693,6 +1703,32 @@ workspacePickerOriginRef.current = null;
     }));
     showFloatingToast('success', `已切换触控扩展屏：${width}×${height}`);
   }, [activeFloatingCandidate, book.pages, homeSavedConnections, showFloatingToast, workspaceBook]);
+  const handleResetFloatingVirtualDisplayAdaptive = useCallback(() => {
+    if (!activeFloatingCandidate) return;
+    const targetPage = book.pages.find((page) => page.id === activeFloatingCandidate.workspaceId);
+    const targetPane = targetPage?.layout.panes.find((pane) => pane.id === activeFloatingCandidate.paneId);
+    const activeTab = targetPane?.tabs.find((tab) => tab.id === targetPane.activeTabId);
+    const content = activeTab?.content;
+    if (!targetPage || !targetPane || !activeTab || !content || content.kind === 'tui' || !content.connectionRef) return;
+    const nextContent: WorkspaceContent = {
+      ...content,
+      virtualDisplaySizeMode: 'adaptive',
+    };
+    const nextLayout: AndroidWorkspaceState = {
+      ...targetPage.layout,
+      panes: targetPage.layout.panes.map((pane) => (
+        pane.id !== targetPane.id
+          ? pane
+          : {
+              ...pane,
+              tabs: pane.tabs.map((tab) => (tab.id === activeTab.id ? { ...tab, content: nextContent } : tab)),
+            }
+      )),
+    };
+    workspaceBook.setLayout(targetPage.id, nextLayout);
+    setFloatingMeasuredAspect(null);
+    showFloatingToast('success', '已恢复触控扩展屏自适应');
+  }, [activeFloatingCandidate, book.pages, showFloatingToast, workspaceBook]);
   const handleScreenshotFloating = useCallback(() => {
     if (!activeFloatingCandidate || floatingScreenshotBusy) return;
     setFloatingScreenshotBusy(true);
@@ -2473,7 +2509,9 @@ if ((!origin)) return;
               resolutionScale={floatingResolutionScale}
               onSelectResolutionScale={handleSelectFloatingResolutionScale}
               activeVirtualDisplayDims={activeFloatingVirtualDisplayDims}
+              virtualDisplaySizeMode={activeFloatingVirtualDisplaySizeMode}
               onApplyVirtualDisplayResolution={activeFloatingCandidate.content && activeFloatingCandidate.content.kind !== 'tui' ? handleApplyFloatingVirtualDisplayResolution : undefined}
+              onResetVirtualDisplayAdaptive={activeFloatingVirtualDisplayDims ? handleResetFloatingVirtualDisplayAdaptive : undefined}
               onScreenshotFloating={handleScreenshotFloating}
               onScreenshotToFileHub={handleScreenshotFloatingToHub}
               onOpenFileHubFromFloating={handleOpenFileHubFromFloating}

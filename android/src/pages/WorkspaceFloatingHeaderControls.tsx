@@ -35,7 +35,9 @@ export interface WorkspaceFloatingHeaderControlsProps {
   readonly resolutionScale?: RemoteWindowResolutionScale;
   readonly onSelectResolutionScale?: (scale: RemoteWindowResolutionScale) => void;
   readonly activeVirtualDisplayDims?: { readonly width: number; readonly height: number } | null;
+  readonly virtualDisplaySizeMode?: 'manual' | 'adaptive' | null;
   readonly onApplyVirtualDisplayResolution?: (width: number, height: number) => void;
+  readonly onResetVirtualDisplayAdaptive?: () => void;
   readonly onScreenshotFloating?: () => void;
   readonly onScreenshotToFileHub?: () => void;
   readonly onOpenFileHubFromFloating?: () => void;
@@ -69,7 +71,9 @@ export function WorkspaceFloatingHeaderControls({
   resolutionScale = 'native',
   onSelectResolutionScale,
   activeVirtualDisplayDims,
+  virtualDisplaySizeMode,
   onApplyVirtualDisplayResolution,
+  onResetVirtualDisplayAdaptive,
   onScreenshotFloating,
   onScreenshotToFileHub,
   onOpenFileHubFromFloating,
@@ -133,10 +137,10 @@ export function WorkspaceFloatingHeaderControls({
       const rect = shotBtnRef.current.getBoundingClientRect();
       const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
       const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
-      const menuW = Math.min(204, Math.max(176, vw - 16));
-      const left = Math.max(8, Math.min(vw - menuW - 8, Math.round(rect.right - menuW)));
-      const top = Math.max(8, Math.min(vh - 150, Math.round(rect.bottom + 4)));
-      setShotMenuPos({ top, left, width: menuW });
+      const estW = 176;
+      const left = Math.max(8, Math.min(vw - estW - 8, Math.round(rect.right - estW)));
+      const top = Math.max(8, Math.min(vh - 42, Math.round(rect.bottom + 2)));
+      setShotMenuPos({ top, left, width: estW });
     }
     setMenuOpen(false);
     setShotMenuOpen((prev) => !prev);
@@ -171,6 +175,7 @@ export function WorkspaceFloatingHeaderControls({
   }, [activeVirtualDisplayDims, menuOpen]);
 
   const toggleMenu = () => {
+    setShotMenuOpen(false);
     if (!menuOpen && menuBtnRef.current) {
       const rect = menuBtnRef.current.getBoundingClientRect();
       const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
@@ -327,16 +332,20 @@ export function WorkspaceFloatingHeaderControls({
             position: 'fixed',
             top: shotMenuPos.top,
             left: shotMenuPos.left,
-            width: shotMenuPos.width,
+            width: 'max-content',
+            maxWidth: 'calc(100vw - 16px)',
+            height: 30,
             zIndex: 185,
-            padding: 6,
-            borderRadius: 8,
-            background: 'var(--zterm-panel-bg, #0f172a)',
-            border: '1px solid var(--zterm-panel-border, rgba(148, 163, 184, 0.35))',
-            color: 'var(--zterm-panel-text, #f1f5f9)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 4,
+            padding: 2,
+            borderRadius: 6,
+            background: 'var(--zterm-panel-bg, #14171a)',
+            border: '1px solid var(--zterm-panel-border, #252a30)',
+            color: 'var(--zterm-panel-text, #eceef0)',
+            display: 'inline-flex',
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 0,
+            whiteSpace: 'nowrap',
             boxSizing: 'border-box',
           }}
         >
@@ -345,23 +354,27 @@ export function WorkspaceFloatingHeaderControls({
               type="button"
               role="menuitem"
               data-testid="workspace-floating-screenshot-copy"
+              aria-label="截屏并复制"
+              title="截屏并复制"
               onClick={() => {
                 setShotMenuOpen(false);
                 onScreenshotFloating();
               }}
               style={{
-                height: 30,
-                padding: '0 10px',
-                borderRadius: 6,
-                border: '1px solid rgba(148, 163, 184, 0.28)',
-                background: '#1e293b',
-                color: '#f8fafc',
+                height: 24,
+                padding: '0 8px',
+                borderRadius: 4,
+                border: 'none',
+                background: 'transparent',
+                color: '#eceef0',
                 fontSize: 11,
-                textAlign: 'left',
+                fontWeight: 500,
+                lineHeight: 1,
+                whiteSpace: 'nowrap',
                 cursor: 'pointer',
               }}
             >
-              截屏并复制
+              复制
             </button>
           ) : null}
           {onScreenshotToFileHub ? (
@@ -369,23 +382,28 @@ export function WorkspaceFloatingHeaderControls({
               type="button"
               role="menuitem"
               data-testid="workspace-floating-screenshot-hub"
+              aria-label="截屏传到中转站"
+              title="截屏传到中转站"
               onClick={() => {
                 setShotMenuOpen(false);
                 onScreenshotToFileHub();
               }}
               style={{
-                height: 30,
-                padding: '0 10px',
-                borderRadius: 6,
-                border: '1px solid rgba(148, 163, 184, 0.28)',
-                background: '#1e293b',
-                color: '#f8fafc',
+                height: 24,
+                padding: '0 8px',
+                borderRadius: 4,
+                border: 'none',
+                borderLeft: onScreenshotFloating ? '1px solid rgba(148, 163, 184, 0.2)' : 'none',
+                background: 'transparent',
+                color: '#eceef0',
                 fontSize: 11,
-                textAlign: 'left',
+                fontWeight: 500,
+                lineHeight: 1,
+                whiteSpace: 'nowrap',
                 cursor: 'pointer',
               }}
             >
-              截屏传到中转站
+              传中转
             </button>
           ) : null}
           {onOpenFileHubFromFloating ? (
@@ -393,23 +411,28 @@ export function WorkspaceFloatingHeaderControls({
               type="button"
               role="menuitem"
               data-testid="workspace-floating-screenshot-open-hub"
+              aria-label="文件中转站（拉取/贴路径）"
+              title="文件中转站（拉取/贴路径）"
               onClick={() => {
                 setShotMenuOpen(false);
                 onOpenFileHubFromFloating();
               }}
               style={{
-                height: 30,
-                padding: '0 10px',
-                borderRadius: 6,
-                border: '1px solid rgba(148, 163, 184, 0.28)',
-                background: '#1e293b',
-                color: '#f8fafc',
+                height: 24,
+                padding: '0 8px',
+                borderRadius: 4,
+                border: 'none',
+                borderLeft: (onScreenshotFloating || onScreenshotToFileHub) ? '1px solid rgba(148, 163, 184, 0.2)' : 'none',
+                background: 'transparent',
+                color: '#eceef0',
                 fontSize: 11,
-                textAlign: 'left',
+                fontWeight: 500,
+                lineHeight: 1,
+                whiteSpace: 'nowrap',
                 cursor: 'pointer',
               }}
             >
-              文件中转站（拉取/贴路径）
+              中转站
             </button>
           ) : null}
         </div>
@@ -463,7 +486,36 @@ export function WorkspaceFloatingHeaderControls({
         >
           {onApplyVirtualDisplayResolution ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ fontSize: 11, opacity: 0.72, padding: '0 2px' }}>触控扩展屏分辨率</div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, padding: '0 2px' }}>
+                <span style={{ fontSize: 11, opacity: 0.72 }}>
+                  {activeVirtualDisplayDims
+                    ? `${virtualDisplaySizeMode === 'manual' ? '手动' : '自适应'} ${activeVirtualDisplayDims.width}×${activeVirtualDisplayDims.height}`
+                    : '触控扩展屏分辨率'}
+                </span>
+                {virtualDisplaySizeMode === 'manual' && onResetVirtualDisplayAdaptive ? (
+                  <button
+                    type="button"
+                    data-testid="workspace-floating-vdisp-adaptive-btn"
+                    onClick={() => {
+                      onResetVirtualDisplayAdaptive();
+                      setMenuOpen(false);
+                    }}
+                    style={{
+                      height: 22,
+                      padding: '0 6px',
+                      borderRadius: 6,
+                      fontSize: 11,
+                      cursor: 'pointer',
+                      border: '1px solid rgba(148, 163, 184, 0.3)',
+                      background: '#1e293b',
+                      color: '#e2e8f0',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    恢复自适应
+                  </button>
+                ) : null}
+              </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                 <button
                   type="button"

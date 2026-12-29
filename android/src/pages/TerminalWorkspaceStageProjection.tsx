@@ -583,11 +583,11 @@ export function useTerminalWorkspaceStageProjection({
     const rect = triggerEl.getBoundingClientRect();
     const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
     const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
-    const menuW = Math.min(204, Math.max(176, vw - 16));
-    const left = Math.max(8, Math.min(vw - menuW - 8, Math.round(rect.right - menuW)));
-    const top = Math.max(8, Math.min(vh - 150, Math.round(rect.bottom + 4)));
+    const estW = 176;
+    const left = Math.max(8, Math.min(vw - estW - 8, Math.round(rect.right - estW)));
+    const top = Math.max(8, Math.min(vh - 42, Math.round(rect.bottom + 2)));
     setOpenPaneMenuId(null);
-    setScreenshotMenuAnchor({ pane, session, stream, triggerEl, top, left, width: menuW });
+    setScreenshotMenuAnchor({ pane, session, stream, triggerEl, top, left, width: estW });
   };
   const handleTogglePaneResolution = () => {
     const next: RemoteWindowResolutionScale = resolutionScalePref === 'native' ? 'half' : 'native';
@@ -1628,16 +1628,20 @@ return undefined;
           position: 'fixed',
           top: screenshotMenuAnchor.top,
           left: screenshotMenuAnchor.left,
-          width: screenshotMenuAnchor.width,
+          width: 'max-content',
+          maxWidth: 'calc(100vw - 16px)',
+          height: 30,
           zIndex: 185,
-          padding: 6,
-          borderRadius: 8,
-          background: 'var(--zterm-panel-bg, #0f172a)',
-          border: '1px solid var(--zterm-panel-border, rgba(148, 163, 184, 0.35))',
-          color: 'var(--zterm-panel-text, #f1f5f9)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 4,
+          padding: 2,
+          borderRadius: 6,
+          background: 'var(--zterm-panel-bg, #14171a)',
+          border: '1px solid var(--zterm-panel-border, #252a30)',
+          color: 'var(--zterm-panel-text, #eceef0)',
+          display: 'inline-flex',
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 0,
+          whiteSpace: 'nowrap',
           boxSizing: 'border-box',
         }}
       >
@@ -1645,48 +1649,57 @@ return undefined;
           type="button"
           role="menuitem"
           data-testid="pane-screenshot-action-copy"
+          aria-label="截屏并复制"
+          title="截屏并复制"
           onClick={() => {
             const target = screenshotMenuAnchor;
             setScreenshotMenuAnchor(null);
             void handlePanelScreenshot(target.pane, target.session, target.stream, target.triggerEl);
           }}
           style={{
-            height: 30,
-            padding: '0 10px',
-            borderRadius: 6,
-            border: '1px solid rgba(148, 163, 184, 0.28)',
-            background: '#1e293b',
-            color: '#f8fafc',
+            height: 24,
+            padding: '0 8px',
+            borderRadius: 4,
+            border: 'none',
+            background: 'transparent',
+            color: '#eceef0',
             fontSize: 11,
-            textAlign: 'left',
+            fontWeight: 500,
+            lineHeight: 1,
+            whiteSpace: 'nowrap',
             cursor: 'pointer',
           }}
         >
-          截屏并复制
+          复制
         </button>
         {onUploadScreenshotToFileHub ? (
           <button
             type="button"
             role="menuitem"
             data-testid="pane-screenshot-action-hub"
+            aria-label="截屏传到中转站"
+            title="截屏传到中转站"
             onClick={() => {
               const target = screenshotMenuAnchor;
               setScreenshotMenuAnchor(null);
               void handlePanelScreenshotToHub(target.pane, target.session, target.stream, target.triggerEl);
             }}
             style={{
-              height: 30,
-              padding: '0 10px',
-              borderRadius: 6,
-              border: '1px solid rgba(148, 163, 184, 0.28)',
-              background: '#1e293b',
-              color: '#f8fafc',
+              height: 24,
+              padding: '0 8px',
+              borderRadius: 4,
+              border: 'none',
+              borderLeft: '1px solid rgba(148, 163, 184, 0.2)',
+              background: 'transparent',
+              color: '#eceef0',
               fontSize: 11,
-              textAlign: 'left',
+              fontWeight: 500,
+              lineHeight: 1,
+              whiteSpace: 'nowrap',
               cursor: 'pointer',
             }}
           >
-            截屏传到中转站
+            传中转
           </button>
         ) : null}
         {onOpenFileHubForPane ? (
@@ -1694,24 +1707,29 @@ return undefined;
             type="button"
             role="menuitem"
             data-testid="pane-screenshot-action-open-hub"
+            aria-label="文件中转站（拉取/贴路径）"
+            title="文件中转站（拉取/贴路径）"
             onClick={() => {
               const paneId = screenshotMenuAnchor.pane.id;
               setScreenshotMenuAnchor(null);
               onOpenFileHubForPane(paneId);
             }}
             style={{
-              height: 30,
-              padding: '0 10px',
-              borderRadius: 6,
-              border: '1px solid rgba(148, 163, 184, 0.28)',
-              background: '#1e293b',
-              color: '#f8fafc',
+              height: 24,
+              padding: '0 8px',
+              borderRadius: 4,
+              border: 'none',
+              borderLeft: '1px solid rgba(148, 163, 184, 0.2)',
+              background: 'transparent',
+              color: '#eceef0',
               fontSize: 11,
-              textAlign: 'left',
+              fontWeight: 500,
+              lineHeight: 1,
+              whiteSpace: 'nowrap',
               cursor: 'pointer',
             }}
           >
-            文件中转站（拉取/贴路径）
+            中转站
           </button>
         ) : null}
       </div>,

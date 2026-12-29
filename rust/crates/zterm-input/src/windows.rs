@@ -119,6 +119,7 @@ const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 const WS_EX_APPWINDOW: u32 = 0x0004_0000;
 const DWMWA_EXTENDED_FRAME_BOUNDS: u32 = 9;
 const DWMWA_CLOAKED: u32 = 14;
+const SW_MAXIMIZE: i32 = 3;
 const SW_SHOWNOACTIVATE: i32 = 4;
 const SW_SHOW: i32 = 5;
 const SW_MINIMIZE: i32 = 6;
@@ -1231,6 +1232,27 @@ pub fn set_window_bounds_for_window(
         }
         true
     }
+}
+
+pub fn maximize_window_on_bounds(
+    pid: i32,
+    window_id: u32,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> bool {
+    let moved = set_window_bounds_for_window(pid, window_id, x, y, width, height);
+    if window_id != 0 {
+        let hwnd = window_id as isize;
+        unsafe {
+            if IsWindow(hwnd) != 0 {
+                let _ = ShowWindow(hwnd, SW_MAXIMIZE);
+                return true;
+            }
+        }
+    }
+    moved
 }
 
 pub fn set_window_minimized(pid: i32, window_id: u32, minimized: bool) -> bool {

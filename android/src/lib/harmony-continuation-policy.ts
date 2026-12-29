@@ -234,6 +234,51 @@ export function resolveConnectionsContainerMaxWidthPx(
   return decideWorkspaceOrdered(rules, { formFactor }).maxWidthPx ?? 760;
 }
 
+export type VirtualDisplayAdaptationAction = 'adapt-to-container' | 'keep-requested';
+
+export interface VirtualDisplayAdaptationFacts {
+  readonly isVirtualDisplay: boolean;
+  readonly isAutoBrowser: boolean;
+  readonly grouped: boolean;
+  readonly sizeMode?: 'manual' | 'adaptive';
+  readonly imeActive: boolean;
+  readonly kind: 'stream' | 'host-browser';
+}
+
+export interface VirtualDisplayAdaptationRule {
+  readonly isVirtualDisplay?: boolean;
+  readonly isAutoBrowser?: boolean;
+  readonly grouped?: boolean;
+  readonly manualSize?: boolean;
+  readonly imeActive?: boolean;
+  readonly kind?: 'stream' | 'host-browser';
+  readonly action: VirtualDisplayAdaptationAction;
+}
+
+export const VIRTUAL_DISPLAY_ADAPTATION_POLICY_RULES: readonly VirtualDisplayAdaptationRule[] = Object.freeze([
+  { grouped: true, action: 'keep-requested' },
+  { isVirtualDisplay: true, manualSize: true, action: 'keep-requested' },
+  { isVirtualDisplay: true, imeActive: true, action: 'keep-requested' },
+  { kind: 'host-browser', isAutoBrowser: true, action: 'adapt-to-container' },
+  { kind: 'host-browser', isVirtualDisplay: true, action: 'adapt-to-container' },
+  { kind: 'stream', isVirtualDisplay: true, action: 'adapt-to-container' },
+  { action: 'keep-requested' },
+]);
+
+export function decideVirtualDisplayAdaptationMode(
+  facts: VirtualDisplayAdaptationFacts,
+  rules: readonly VirtualDisplayAdaptationRule[] = VIRTUAL_DISPLAY_ADAPTATION_POLICY_RULES,
+): VirtualDisplayAdaptationAction {
+  return decideWorkspaceOrdered(rules, {
+    isVirtualDisplay: facts.isVirtualDisplay,
+    isAutoBrowser: facts.isAutoBrowser,
+    grouped: facts.grouped,
+    manualSize: facts.sizeMode === 'manual',
+    imeActive: facts.imeActive,
+    kind: facts.kind,
+  }).action ?? 'keep-requested';
+}
+
 export type VirtualDisplayResizeSource = 'device-profile' | 'window-resize';
 
 export type VirtualDisplayResizeGuardAction = 'apply' | 'skip' | 'defer-until-ime-close';
@@ -242,9 +287,11 @@ export interface VirtualDisplayResizeGuardFacts {
   readonly imeActive: boolean;
   readonly withinImeSettleWindow: boolean;
   readonly source: VirtualDisplayResizeSource;
+  readonly manualSize?: boolean;
 }
 
 export interface VirtualDisplayResizeGuardRule {
+  readonly manualSize?: boolean;
   readonly imeActive?: boolean;
   readonly withinImeSettleWindow?: boolean;
   readonly source?: VirtualDisplayResizeSource;
@@ -252,6 +299,7 @@ export interface VirtualDisplayResizeGuardRule {
 }
 
 export const VIRTUAL_DISPLAY_RESIZE_GUARD_RULES: readonly VirtualDisplayResizeGuardRule[] = Object.freeze([
+  { manualSize: true, action: 'skip' },
   { imeActive: true, source: 'device-profile', action: 'defer-until-ime-close' },
   { imeActive: true, action: 'skip' },
   { withinImeSettleWindow: true, source: 'device-profile', action: 'defer-until-ime-close' },
@@ -264,6 +312,7 @@ export function decideVirtualDisplayResizeGuard(
   rules: readonly VirtualDisplayResizeGuardRule[] = VIRTUAL_DISPLAY_RESIZE_GUARD_RULES,
 ): VirtualDisplayResizeGuardAction {
   return decideWorkspaceOrdered(rules, {
+    manualSize: facts.manualSize === true,
     imeActive: facts.imeActive,
     withinImeSettleWindow: facts.withinImeSettleWindow,
     source: facts.source,

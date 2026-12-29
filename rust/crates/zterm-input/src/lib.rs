@@ -232,7 +232,8 @@ pub use macos::{
     frontmost_focused_window, get_window_bounds, get_window_owner_name, inject_direct_cu_input,
     is_hardware_keycode_vm_process_path, is_pid_hardware_keycode_vm, is_window_alive,
     is_window_already_focused, list_visible_app_windows, main_display_bounds, perform_ax_action,
-    process_path_for_pid, remember_clicked_input_box, resize_app_window, set_window_bounds,
+    process_path_for_pid, remember_clicked_input_box, resize_app_window,
+    maximize_window_on_bounds, set_window_bounds,
     set_window_bounds_for_window, set_window_minimized, snapshot_ui_tree, window_at_point,
     InputCommand, InputExecutor,
 };
@@ -297,7 +298,7 @@ mod linux;
 pub use linux::{
     ensure_editable_input_box_focused, ensure_text_input_focused, ensure_window_capturable,
     focus_app_window, focus_remembered_input_box, focus_specific_window, get_window_bounds,
-    is_window_alive, main_display_bounds, remember_clicked_input_box, resize_app_window,
+    is_window_alive, main_display_bounds, maximize_window_on_bounds, remember_clicked_input_box, resize_app_window,
     set_active_x11_display, set_window_bounds, set_window_bounds_for_window, set_window_minimized,
     InputCommand, InputExecutor,
 };
@@ -309,7 +310,7 @@ pub use windows::{
     close_app_window, ensure_editable_input_box_focused, ensure_text_input_focused,
     ensure_window_capturable, focus_app_window, focus_remembered_input_box, focus_specific_window,
     frontmost_focused_window, get_window_bounds, is_window_alive, is_window_already_focused,
-    is_window_minimized, list_visible_app_windows, main_display_bounds, remember_clicked_input_box,
+    is_window_minimized, list_visible_app_windows, main_display_bounds, maximize_window_on_bounds, remember_clicked_input_box,
     resize_app_window, set_window_bounds, set_window_bounds_for_window, set_window_minimized,
     InputCommand, InputExecutor,
 };
