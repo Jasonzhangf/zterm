@@ -541,7 +541,9 @@ it('keeps the pending control authoritative beyond 12 seconds and accepts late r
   await act(async () => view.rerender(pane('connected')));
   expect(requestTargets).toHaveBeenCalledWith('ctl');
   expect(screen.getByRole('alert').textContent).toContain('请打开应用后重试');
-  expect(onPrepareStreamHost).toHaveBeenCalledTimes(1);
+  expect(onPrepareStreamHost).toHaveBeenNthCalledWith(1, host);
+  expect(onPrepareStreamHost).toHaveBeenNthCalledWith(2, host, { forceReconnect: true });
+  expect(onPrepareStreamHost).toHaveBeenCalledTimes(2);
 });
 
 it('retries a failed live pane when the saved target is reselected without clearing layout history', async () => {
@@ -1194,5 +1196,86 @@ it('keeps exact manual virtual display resolution (500x600) on wide viewport and
     Object.defineProperty(window, 'innerWidth', { value: origW, configurable: true });
     Object.defineProperty(window, 'innerHeight', { value: origH, configurable: true });
     Object.defineProperty(window, 'devicePixelRatio', { value: origDpr, configurable: true });
+  }
+});
+
+it('recovers when initial requestTargets hangs past 6s and retries cleanly to launch', async () => {
+  vi.useFakeTimers();
+  try {
+    const host = { id: 'host', daemonHostId: 'studio', bridgeHost: '100.66.1.82', bridgePort: 3333 };
+    const target = {
+      streamTargetId: 'app-1',
+      videoTarget: { kind: 'app-window', pid: 1, windowId: '303', title: 'App' },
+      inputTarget: { kind: 'app-window' },
+    };
+    const requestTargets = vi.fn()
+      .mockImplementationOnce(() => new Promise(() => undefined))
+      .mockResolvedValueOnce({ targets: [target] });
+    const onPrepareStreamHost = vi.fn(() => 'ctl-1');
+
+    render(
+      <WorkspaceStreamPane
+        {...({
+          slot: 'book/initial-timeout',
+          content: { kind: 'stream', connectionRef: 'host', targetRef: 'app-1' },
+          workspaceHosts: [host],
+          workspaceControls: [{ ...host, id: 'ctl-1', state: 'connected' }],
+          workspaceCandidate: false,
+          onPrepareStreamHost,
+          overlay: { requestTargets },
+          onRequestRemoteWindowStreamStart: vi.fn(),
+          select: vi.fn(),
+          renderRemoteWindow: (props: Parameters<NonNullable<ComponentProps<typeof WorkspaceStreamPane>['renderRemoteWindow']>>[0]) => (
+            <div data-testid="recovered-pane" data-window={props.pendingStreamLaunchIntent?.target.videoTarget.windowId ?? ''} />
+          ),
+        } as unknown as ComponentProps<typeof WorkspaceStreamPane>)}
+      />,
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6_100);
+    });
+    expect(onPrepareStreamHost).toHaveBeenCalledWith(host, { forceReconnect: true });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(screen.getByTestId('recovered-pane').dataset.window).toBe('303');
+    expect(requestTargets).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('force-recovers a stuck connecting control session even when launch is null', async () => {
+  vi.useFakeTimers();
+  try {
+    const host = { id: 'host', daemonHostId: 'studio', bridgeHost: '100.66.1.82', bridgePort: 3333 };
+    const onPrepareStreamHost = vi.fn(() => 'ctl-stuck');
+
+    render(
+      <WorkspaceStreamPane
+        {...({
+          slot: 'book/stuck-connecting',
+          content: { kind: 'stream', connectionRef: 'host', targetRef: 'app-1' },
+          workspaceHosts: [host],
+          workspaceControls: [{ ...host, id: 'ctl-stuck', state: 'connecting' }],
+          workspaceCandidate: false,
+          onPrepareStreamHost,
+          overlay: { requestTargets: vi.fn() },
+          onRequestRemoteWindowStreamStart: vi.fn(),
+          select: vi.fn(),
+          renderRemoteWindow: () => <div data-testid="never-launched" />,
+        } as unknown as ComponentProps<typeof WorkspaceStreamPane>)}
+      />,
+    );
+
+    expect(onPrepareStreamHost).not.toHaveBeenCalledWith(host, { forceReconnect: true });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8_100);
+    });
+    expect(onPrepareStreamHost).toHaveBeenCalledWith(host, { forceReconnect: true });
+  } finally {
+    vi.useRealTimers();
   }
 });

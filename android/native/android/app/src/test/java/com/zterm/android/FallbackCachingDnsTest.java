@@ -10,6 +10,8 @@ import java.net.UnknownHostException;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import okhttp3.Dns;
@@ -104,5 +106,52 @@ public final class FallbackCachingDnsTest {
         } catch (UnknownHostException expected) {
             assertTrue(expected.getMessage().contains("nxdomain"));
         }
+    }
+
+    @Test
+    public void fallsBackToCachedIpWithinTimeoutWhenPrimaryDnsBlocks() throws Exception {
+        FallbackCachingDns.CacheStore store = FallbackCachingDns.inMemoryStore();
+        AtomicLong now = new AtomicLong(2_000_000L);
+        AtomicBoolean blockDns = new AtomicBoolean(false);
+        CountDownLatch releaseBlocked = new CountDownLatch(1);
+        InetAddress cachedAddr = InetAddress.getByName("159.75.134.56");
+        InetAddress refreshedAddr = InetAddress.getByName("159.75.134.99");
+        Dns delegate = hostname -> {
+            if (blockDns.get()) {
+                try {
+                    releaseBlocked.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+                return Collections.singletonList(refreshedAddr);
+            }
+            return Collections.singletonList(cachedAddr);
+        };
+        FallbackCachingDns dns = new FallbackCachingDns(
+            delegate,
+            store,
+            now::get,
+            FallbackCachingDns.MAX_ENTRIES,
+            FallbackCachingDns.ENTRY_TTL_MS,
+            80L);
+
+        assertEquals(Collections.singletonList(cachedAddr), dns.lookup("relay.codewhisper.cc"));
+
+        blockDns.set(true);
+        long startNs = System.nanoTime();
+        List<InetAddress> fallback = dns.lookup("relay.codewhisper.cc");
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs);
+
+        assertEquals(Collections.singletonList(cachedAddr), fallback);
+        assertTrue("expected fast cached fallback, took " + elapsedMs + "ms", elapsedMs < 1_000L);
+
+        releaseBlocked.countDown();
+        // Wait briefly for the background lookup to finish and persist the refreshed address.
+        long waitDeadline = System.currentTimeMillis() + 1_000L;
+        while (System.currentTimeMillis() < waitDeadline
+            && !String.valueOf(store.get("relay.codewhisper.cc")).contains("159.75.134.99")) {
+            Thread.sleep(10L);
+        }
+        assertTrue(String.valueOf(store.get("relay.codewhisper.cc")).contains("159.75.134.99"));
     }
 }

@@ -81,11 +81,31 @@ describe('Android connection service control contract', () => {
         requestId: 'request-1',
         message: { type: 'list-sessions' },
       },
+      {
+        type: 'recover-target',
+        targetKey: 'daemon:mac-studio',
+        reason: 'force-reconnect',
+        forceReset: true,
+      },
     ];
 
     for (const command of commands) {
       expect(parseAndroidConnectionCommand(command)).toEqual(command);
     }
+
+    expect(parseAndroidConnectionCommand({
+      type: 'recover-target',
+      targetKey: 'daemon:mac-studio',
+    })).toEqual({
+      type: 'recover-target',
+      targetKey: 'daemon:mac-studio',
+      reason: 'ui-recover',
+      forceReset: false,
+    });
+    expect(() => parseAndroidConnectionCommand({
+      type: 'recover-target',
+      reason: 'force-reconnect',
+    })).toThrow(/recover target command/);
 
     expect(() => parseAndroidConnectionCommand({
       type: 'open-channel',

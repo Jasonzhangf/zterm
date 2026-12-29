@@ -197,7 +197,7 @@ describe('useSessionOpenActions explicit-open truth', () => {
     const { result } = renderHook(() => useSessionOpenActions(harness.options as any));
     expect(result.current.handlePrepareStreamHost(host)).toBe('live');
     expect(harness.spies.createSession).not.toHaveBeenCalled();
-    expect(harness.spies.reconnectSession).not.toHaveBeenCalled();
+    expect(harness.spies.reconnectSession).toHaveBeenCalledWith('live', { probeOnly: true });
     expect(harness.spies.closeSession).not.toHaveBeenCalled();
   });
 

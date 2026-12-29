@@ -26,7 +26,8 @@ public final class AndroidConnectionCommand {
         CHANNEL_BINARY,
         CLOSE_CHANNEL,
         TARGET_MESSAGE,
-        PULSE_SESSION_NOTIFICATION
+        PULSE_SESSION_NOTIFICATION,
+        RECOVER_TARGET
     }
 
     @FunctionalInterface
@@ -154,6 +155,21 @@ public final class AndroidConnectionCommand {
                 return targetMessage(requireTargetKey(j), j.optString("requestId", ""), message);
             },
             REJECT_CHANNEL_EVENT
+        ),
+        new CommandCodecRow(
+            Type.RECOVER_TARGET,
+            "recover-target",
+            (c, j) -> {
+                j.put("targetKey", c.targetKey);
+                j.put("reason", c.reason);
+                j.put("forceReset", c.forceReset);
+            },
+            j -> recoverTarget(
+                requireTargetKey(j),
+                j.optString("reason", "ui-recover"),
+                j.optBoolean("forceReset", false)
+            ),
+            REJECT_CHANNEL_EVENT
         )
     );
 
@@ -186,6 +202,7 @@ public final class AndroidConnectionCommand {
     public final JSONObject channelOptions;
     public final String requestId;
     public final JSONObject targetMessage;
+    public final boolean forceReset;
 
     private AndroidConnectionCommand(Type type,
                                      AndroidConnectionServiceRoutePolicy policy,
@@ -199,6 +216,23 @@ public final class AndroidConnectionCommand {
                                      JSONObject channelOptions,
                                      String requestId,
                                      JSONObject targetMessage) {
+        this(type, policy, target, reason, targetKey, sessionName, channelId,
+            channelMessage, channelDataBase64, channelOptions, requestId, targetMessage, false);
+    }
+
+    private AndroidConnectionCommand(Type type,
+                                     AndroidConnectionServiceRoutePolicy policy,
+                                     AndroidConnectionServiceTarget target,
+                                     String reason,
+                                     String targetKey,
+                                     String sessionName,
+                                     String channelId,
+                                     JSONObject channelMessage,
+                                     String channelDataBase64,
+                                     JSONObject channelOptions,
+                                     String requestId,
+                                     JSONObject targetMessage,
+                                     boolean forceReset) {
         this.type = type;
         this.policy = policy;
         this.target = target;
@@ -211,6 +245,7 @@ public final class AndroidConnectionCommand {
         this.channelOptions = channelOptions;
         this.requestId = requestId;
         this.targetMessage = targetMessage;
+        this.forceReset = forceReset;
     }
 
     public static AndroidConnectionCommand setRoutePolicy(AndroidConnectionServiceRoutePolicy policy) {
@@ -268,6 +303,15 @@ public final class AndroidConnectionCommand {
     public static AndroidConnectionCommand pulseSessionNotification(String targetKey, String channelId) {
         return new AndroidConnectionCommand(Type.PULSE_SESSION_NOTIFICATION, null, null, null,
             targetKey, null, channelId, null, null, null, null, null);
+    }
+
+    public static AndroidConnectionCommand recoverTarget(String targetKey, String reason, boolean forceReset) {
+        if (targetKey == null || targetKey.trim().isEmpty()) {
+            throw new IllegalArgumentException("recover-target targetKey missing");
+        }
+        String safeReason = (reason == null || reason.trim().isEmpty()) ? "ui-recover" : reason.trim();
+        return new AndroidConnectionCommand(Type.RECOVER_TARGET, null, null, safeReason,
+            targetKey.trim(), null, null, null, null, null, null, null, forceReset);
     }
 
     public JSONObject toJson() throws JSONException {

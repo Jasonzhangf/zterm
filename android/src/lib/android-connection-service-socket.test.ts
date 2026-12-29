@@ -1552,6 +1552,18 @@ describe('AndroidConnectionServiceTransportSocket', () => {
     }));
   });
 
+  it('dispatches recover-target through the native plugin', async () => {
+    plugin.sendCommand.mockResolvedValue({ ok: true, outputs: {} });
+    const socket = new AndroidConnectionServiceTransportSocket(target);
+    await expect(socket.recoverTarget('force-reconnect', true)).resolves.toBe(true);
+    expect(plugin.sendCommand).toHaveBeenCalledWith({
+      type: 'recover-target',
+      targetKey: target.targetKey,
+      reason: 'force-reconnect',
+      forceReset: true,
+    });
+  });
+
   it('projects auto rtc-direct path, endpoint and selected ICE pair from native snapshot', async () => {
     const { add } = listenerMock();
     plugin.addListener.mockImplementation(add);

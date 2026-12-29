@@ -4634,4 +4634,92 @@ public final class AndroidConnectionServiceTransportTest {
             AndroidConnectionService.resetForTests();
         }
     }
+
+    @Test
+    public void recoverTargetRotatesZombieHealthyRecordsTailscaleFailureAndWakesParkedOffline() throws Exception {
+        AndroidConnectionService.resetForTests();
+        try {
+            // 1. recoverTarget(forceReset=false) on HEALTHY sends fast mux-ping; timeout records tailscale failure & rotates generation.
+            AndroidConnectionService probeSvc = new AndroidConnectionService();
+            setField(probeSvc, "workerHandler", new Handler(Looper.getMainLooper()));
+            setField(probeSvc, "httpClient", newWebSocketFactory(request -> fakeSocket(new ArrayList<>(), true)));
+            List<String> sent = new ArrayList<>();
+            Object probeRuntime = newRuntime(probeSvc);
+            AndroidConnectionStateMachine probeSm = readyStateMachine();
+            setField(probeRuntime, "stateMachine", probeSm);
+            setField(probeRuntime, "generation", "gen-1");
+            setField(probeSvc, "networkGeneration", 2L);
+            setField(probeRuntime, "networkEpoch", 2L);
+            setField(probeRuntime, "transportNetworkGeneration", 2L);
+            setField(probeRuntime, "socket", fakeSocket(sent, true));
+            setField(probeRuntime, "committedCandidate",
+                newCommittedDiagnostic(probeRuntime, "tailscale", "ws://100.66.1.82:3333"));
+
+            Method recover = probeRuntime.getClass().getDeclaredMethod("recoverTarget", String.class, boolean.class);
+            recover.setAccessible(true);
+            recover.invoke(probeRuntime, "workspace-reenter", false);
+
+            assertEquals(1, sent.size());
+            assertEquals("mux-ping", new JSONObject(sent.get(0)).getString("type"));
+            Runnable timeoutTask = (Runnable) field(probeRuntime, "foregroundResumeProbeTimeoutTask");
+            assertNotNull(timeoutTask);
+            timeoutTask.run();
+
+            assertFalse("generation must rotate after recover probe timeout",
+                "gen-1".equals(field(probeRuntime, "generation")));
+            assertEquals(AndroidConnectionServiceSnapshot.State.CONNECTING, probeSm.readSnapshot().state);
+            assertTrue("tailscale failure must be recorded in routeProfileStore",
+                probeSvc.routeProfileStore.hasRecentFailure(
+                    target().targetKey, "tailscale", 2L, System.currentTimeMillis()));
+
+            // 2. recoverTarget(forceReset=true) on stuck CONNECTING rotates immediately.
+            AndroidConnectionService stuckSvc = new AndroidConnectionService();
+            setField(stuckSvc, "workerHandler", new Handler(Looper.getMainLooper()));
+            setField(stuckSvc, "httpClient", newWebSocketFactory(request -> fakeSocket(new ArrayList<>(), true)));
+            Object stuckRuntime = newRuntime(stuckSvc);
+            AndroidConnectionStateMachine stuckSm = connectingStateMachine(target());
+            setField(stuckRuntime, "stateMachine", stuckSm);
+            setField(stuckRuntime, "generation", "gen-stuck");
+            setField(stuckRuntime, "attemptStartedAt", System.currentTimeMillis() - 1_000L);
+            recover.invoke(stuckRuntime, "force-reconnect", true);
+            assertFalse("forceReset must rotate stuck connecting generation",
+                "gen-stuck".equals(field(stuckRuntime, "generation")));
+            AndroidConnectionStateMachine rotatedSm =
+                (AndroidConnectionStateMachine) field(stuckRuntime, "stateMachine");
+            assertEquals(AndroidConnectionServiceSnapshot.State.CONNECTING, rotatedSm.readSnapshot().state);
+
+            // 3. probeOnBindOrResume wakes parked-offline BACKOFF_RECONNECT (backoffPending=false).
+            AndroidConnectionService parkedSvc = new AndroidConnectionService();
+            setField(parkedSvc, "workerHandler", new Handler(Looper.getMainLooper()));
+            setField(parkedSvc, "httpClient", newWebSocketFactory(request -> fakeSocket(new ArrayList<>(), true)));
+            Object parkedRuntime = newRuntime(parkedSvc);
+            AndroidConnectionStateMachine parkedSm = connectingStateMachine(target());
+            parkedSm.dispatch(AndroidConnectionServiceEvent.transportFailure("gen-1", "offline", java.util.Collections.emptyList()), 10L);
+            assertEquals(AndroidConnectionServiceSnapshot.State.BACKOFF_RECONNECT, parkedSm.readSnapshot().state);
+            setField(parkedRuntime, "stateMachine", parkedSm);
+            setField(parkedRuntime, "backoffPending", false);
+
+            Method resume = parkedRuntime.getClass().getDeclaredMethod("probeOnBindOrResume");
+            resume.setAccessible(true);
+            resume.invoke(parkedRuntime);
+            assertEquals(AndroidConnectionServiceSnapshot.State.CONNECTING, parkedSm.readSnapshot().state);
+            assertNotNull(field(parkedRuntime, "generation"));
+
+            // 4. attemptWatchdog breaks out of stuck CONNECTING generation.
+            AndroidConnectionService wdSvc = new AndroidConnectionService();
+            setField(wdSvc, "workerHandler", new Handler(Looper.getMainLooper()));
+            setField(wdSvc, "httpClient", newWebSocketFactory(request -> fakeSocket(new ArrayList<>(), true)));
+            Object wdRuntime = newRuntime(wdSvc);
+            Method startAttempt = wdRuntime.getClass().getDeclaredMethod("startAttempt");
+            startAttempt.setAccessible(true);
+            startAttempt.invoke(wdRuntime);
+            Runnable watchdog = (Runnable) field(wdRuntime, "attemptWatchdogTask");
+            assertNotNull(watchdog);
+            watchdog.run();
+            AndroidConnectionStateMachine wdSm = (AndroidConnectionStateMachine) field(wdRuntime, "stateMachine");
+            assertEquals(AndroidConnectionServiceSnapshot.State.BACKOFF_RECONNECT, wdSm.readSnapshot().state);
+        } finally {
+            AndroidConnectionService.resetForTests();
+        }
+    }
 }

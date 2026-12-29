@@ -82,7 +82,10 @@ interface UseOpenTabRuntimeOptions {
   switchSession: (sessionId: string, options?: { refreshSource?: 'explicit-resume' | 'active-reentry' }) => void;
   moveSession: (sessionId: string, toIndex: number) => void;
   renameSession: (sessionId: string, name: string) => void;
-  reconnectSession: (sessionId: string) => void;
+  reconnectSession: (
+    sessionId: string,
+    options?: { preserveAttempt?: boolean; force?: boolean; probeOnly?: boolean },
+  ) => void;
   resumeActiveSessionTransport: (sessionId: string) => boolean;
   notifyTargetNetworkSignal: (
     signal: SessionTargetNetworkSignal,

@@ -63,6 +63,7 @@ interface AndroidConnectionServiceNativePlugin {
   setManualRoutePolicy(options: { policy: AndroidConnectionServiceRoutePolicy }): Promise<{ ok: boolean }>;
   bindTarget(options: { target: AndroidConnectionServiceTarget }): Promise<{ ok: boolean }>;
   releaseTarget(options: { targetKey: string; reason: string }): Promise<{ ok: boolean }>;
+  recoverTarget(options: { targetKey: string; reason: string; forceReset?: boolean }): Promise<{ ok: boolean }>;
   openChannel(options: { targetKey: string; channelId: string; sessionName: string; options?: Record<string, unknown> }): Promise<{ ok: boolean }>;
   sendChannelMessage(options: { targetKey: string; channelId: string; message: Record<string, unknown> }): Promise<{ ok: boolean }>;
   sendChannelBinary(options: { targetKey: string; channelId: string; dataBase64: string }): Promise<{ ok: boolean }>;
@@ -83,6 +84,7 @@ const AndroidConnectionService = registerPlugin<AndroidConnectionServiceNativePl
       setManualRoutePolicy: async () => ({ ok: false }),
       bindTarget: async () => ({ ok: false }),
       releaseTarget: async () => ({ ok: false }),
+      recoverTarget: async () => ({ ok: false }),
       openChannel: async () => ({ ok: false }),
       sendChannelMessage: async () => ({ ok: false }),
       sendChannelBinary: async () => ({ ok: false }),
@@ -119,6 +121,11 @@ const ANDROID_CONNECTION_PLUGIN_DISPATCH_TABLE: AndroidConnectionPluginDispatchT
   'release-target': (cmd) => AndroidConnectionService.releaseTarget({
     targetKey: cmd.targetKey,
     reason: cmd.reason,
+  }),
+  'recover-target': (cmd) => AndroidConnectionService.recoverTarget({
+    targetKey: cmd.targetKey,
+    reason: cmd.reason,
+    forceReset: cmd.forceReset === true,
   }),
   'open-channel': (cmd) => AndroidConnectionService.openChannel(cmd),
   'channel-message': (cmd) => AndroidConnectionService.sendChannelMessage(cmd),

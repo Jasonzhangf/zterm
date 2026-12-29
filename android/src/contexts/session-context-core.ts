@@ -206,7 +206,10 @@ export interface SessionContextValue {
   moveSession: (id: string, toIndex: number) => void;
   renameSession: (id: string, name: string) => void;
   renameRemoteSession: (id: string, name: string) => void;
-  reconnectSession: (id: string) => void;
+  reconnectSession: (
+    id: string,
+    options?: { preserveAttempt?: boolean; force?: boolean; probeOnly?: boolean },
+  ) => void;
   reconnectAllSessions: () => void;
   resumeActiveSessionTransport: (id: string) => boolean;
   notifyTargetNetworkSignal: (signal: SessionTargetNetworkSignal) => void;

@@ -117,7 +117,10 @@ export interface UseSessionOpenActionsOptions {
   onError?: (message: string) => void;
   setPageState: Dispatch<SetStateAction<AppPageState>>;
   auditOpenTabsAgainstRemoteSessions: (reason: OpenTabAuditReason) => Promise<void>;
-  reconnectSession: (sessionId: string) => void;
+  reconnectSession: (
+    sessionId: string,
+    options?: { preserveAttempt?: boolean; force?: boolean; probeOnly?: boolean },
+  ) => void;
 }
 
 export interface SessionOpenActionsResult {

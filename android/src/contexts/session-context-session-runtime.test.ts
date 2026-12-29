@@ -2070,4 +2070,88 @@ describe('renameRemoteSessionRuntime', () => {
     );
     expect(writeSessionTerminalChannelName).toHaveBeenCalledWith('session-1', 'second-tmux');
   });
+
+  it('routes force and probeOnly reconnect options to service recoverTarget and rebuilds wedged JS sockets', () => {
+    const serviceRecover = vi.fn(async () => true);
+    const serviceSocket = {
+      transportOwnership: 'service' as const,
+      readyState: WebSocket.OPEN,
+      recoverTarget: serviceRecover,
+    };
+    const cleanupSocket = vi.fn();
+    const cleanupControlSocket = vi.fn();
+    const scheduleReconnect = vi.fn();
+    const host = {
+      id: 'host-1',
+      createdAt: 1,
+      name: 'conn',
+      bridgeHost: '100.66.1.82',
+      bridgePort: 3333,
+      sessionName: '__zterm_stream_control__',
+      authType: 'password' as const,
+      tags: [],
+      pinned: false,
+    };
+    const baseOpts = {
+      sessionId: 'ctl-1',
+      refs: {
+        stateRef: { current: { sessions: [{ id: 'ctl-1', hostId: 'host-1', connectionName: 'conn', bridgeHost: host.bridgeHost, bridgePort: 3333, sessionName: '__zterm_stream_control__', title: 'conn', customName: 'conn', ws: null, state: 'connected' as const, hasUnread: false, createdAt: 1 }], activeSessionId: null } },
+        reconnectStore: createSessionReconnectStore(),
+        pendingSessionTransportOpenIntentsRef: { current: new Map([['ctl-1', {}]]) },
+      },
+      clearReconnectForSession: vi.fn(),
+      readSessionTransportHost: () => host,
+      readSessionTargetKey: () => 'daemon=mac-studio',
+      readSessionTargetRuntime: () => ({ sessionIds: ['ctl-1'] }),
+      hasPendingSessionTransportOpen: () => true,
+      isPendingSessionTransportOpenStale: () => false,
+      runtimeDebug: vi.fn(),
+      cleanupSocket,
+      cleanupControlSocket,
+      writeSessionTransportHost: vi.fn(),
+      updateSessionSync: vi.fn(),
+      reconcilePhysicalBodySubscriptions: vi.fn(),
+      scheduleReconnect,
+    };
+
+    reconnectSessionRuntime({
+      ...baseOpts,
+      reconnectOptions: { probeOnly: true },
+      daemonConnection: makeDaemonConnection({ socket: serviceSocket as any }),
+    });
+    expect(serviceRecover).toHaveBeenCalledWith('workspace-reenter', false);
+    expect(scheduleReconnect).not.toHaveBeenCalled();
+
+    serviceRecover.mockClear();
+    reconnectSessionRuntime({
+      ...baseOpts,
+      reconnectOptions: { force: true },
+      daemonConnection: makeDaemonConnection({ socket: serviceSocket as any }),
+    });
+    expect(serviceRecover).toHaveBeenCalledWith('force-reconnect', true);
+    expect(cleanupSocket).not.toHaveBeenCalled();
+
+    const probeTargetSocket = vi.fn();
+    const jsSocket = { readyState: WebSocket.OPEN };
+    reconnectSessionRuntime({
+      ...baseOpts,
+      probeTargetSocket,
+      reconnectOptions: { probeOnly: true },
+      daemonConnection: makeDaemonConnection({ socket: jsSocket as any }),
+    });
+    expect(probeTargetSocket).toHaveBeenCalledWith('ctl-1');
+
+    reconnectSessionRuntime({
+      ...baseOpts,
+      reconnectOptions: { force: true },
+      daemonConnection: makeDaemonConnection({ socket: jsSocket as any }),
+    });
+    expect(cleanupControlSocket).toHaveBeenCalledWith('ctl-1', true);
+    expect(cleanupSocket).toHaveBeenCalledWith('ctl-1', true);
+    expect(scheduleReconnect).toHaveBeenCalledWith('ctl-1', 'force reconnect', true, {
+      immediate: true,
+      resetAttempt: true,
+      force: true,
+    });
+  });
 });

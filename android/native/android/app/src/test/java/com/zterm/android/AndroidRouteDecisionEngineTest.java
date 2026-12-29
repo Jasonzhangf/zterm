@@ -233,4 +233,63 @@ public final class AndroidRouteDecisionEngineTest {
         assertNull(store.readProfile("mac-studio", null));
         assertNull(store.readProfile("mac-studio", "ethernet"));
     }
+
+    @Test
+    public void targetRecoveryAndForegroundResumeStaleConnectingTables() {
+        // targetRecovery matrix
+        assertEquals(AndroidRouteDecisionEngine.TargetRecoveryAction.NOOP,
+            AndroidRouteDecisionEngine.decideTargetRecoveryAction(
+                AndroidConnectionServiceSnapshot.State.AUTHENTICATION_ERROR, false, true, true, false));
+        assertEquals(AndroidRouteDecisionEngine.TargetRecoveryAction.FORCE_ROTATE_NOW,
+            AndroidRouteDecisionEngine.decideTargetRecoveryAction(
+                AndroidConnectionServiceSnapshot.State.HEALTHY, false, true, false, false));
+        assertEquals(AndroidRouteDecisionEngine.TargetRecoveryAction.FORCE_ROTATE_NOW,
+            AndroidRouteDecisionEngine.decideTargetRecoveryAction(
+                AndroidConnectionServiceSnapshot.State.CONNECTING, false, true, false, false));
+        assertEquals(AndroidRouteDecisionEngine.TargetRecoveryAction.FORCE_ROTATE_NOW,
+            AndroidRouteDecisionEngine.decideTargetRecoveryAction(
+                AndroidConnectionServiceSnapshot.State.CONNECTING, false, false, true, false));
+        assertEquals(AndroidRouteDecisionEngine.TargetRecoveryAction.NOOP,
+            AndroidRouteDecisionEngine.decideTargetRecoveryAction(
+                AndroidConnectionServiceSnapshot.State.CONNECTING, false, false, false, false));
+        assertEquals(AndroidRouteDecisionEngine.TargetRecoveryAction.WAKE_BACKOFF_RECONNECT,
+            AndroidRouteDecisionEngine.decideTargetRecoveryAction(
+                AndroidConnectionServiceSnapshot.State.BACKOFF_RECONNECT, false, false, false, false));
+        assertEquals(AndroidRouteDecisionEngine.TargetRecoveryAction.START_OR_CONTINUE,
+            AndroidRouteDecisionEngine.decideTargetRecoveryAction(
+                AndroidConnectionServiceSnapshot.State.IDLE, false, false, false, false));
+        assertEquals(AndroidRouteDecisionEngine.TargetRecoveryAction.START_OR_CONTINUE,
+            AndroidRouteDecisionEngine.decideTargetRecoveryAction(
+                AndroidConnectionServiceSnapshot.State.TERMINAL_ERROR, false, false, false, false));
+        assertEquals(AndroidRouteDecisionEngine.TargetRecoveryAction.SEND_FAST_LIVENESS_PROBE,
+            AndroidRouteDecisionEngine.decideTargetRecoveryAction(
+                AndroidConnectionServiceSnapshot.State.HEALTHY, false, false, false, false));
+        assertEquals(AndroidRouteDecisionEngine.TargetRecoveryAction.NOOP,
+            AndroidRouteDecisionEngine.decideTargetRecoveryAction(
+                AndroidConnectionServiceSnapshot.State.HEALTHY, false, false, false, true));
+
+        // foregroundResume stale connecting vs fresh connecting
+        assertEquals(AndroidRouteDecisionEngine.ForegroundResumeAction.RETIRE_STALE_CONNECTING,
+            AndroidRouteDecisionEngine.decideForegroundResumeAction(
+                AndroidConnectionServiceSnapshot.State.CONNECTING, false, false, false, true));
+        assertEquals(AndroidRouteDecisionEngine.ForegroundResumeAction.NOOP,
+            AndroidRouteDecisionEngine.decideForegroundResumeAction(
+                AndroidConnectionServiceSnapshot.State.CONNECTING, false, false, false, false));
+    }
+
+    @Test
+    public void recoverTargetCommandRoundTripsThroughJsonCodec() throws Exception {
+        AndroidConnectionCommand cmd = AndroidConnectionCommand.recoverTarget("daemon=mac-studio", "force-reconnect", true);
+        AndroidConnectionCommand decoded = AndroidConnectionCommand.fromJson(cmd.toJson());
+        assertEquals(AndroidConnectionCommand.Type.RECOVER_TARGET, decoded.type);
+        assertEquals("daemon=mac-studio", decoded.targetKey);
+        assertEquals("force-reconnect", decoded.reason);
+        assertTrue(decoded.forceReset);
+
+        AndroidConnectionCommand defaultForce = AndroidConnectionCommand.fromJson(
+            new org.json.JSONObject().put("type", "recover-target").put("targetKey", "daemon=win"));
+        assertEquals(AndroidConnectionCommand.Type.RECOVER_TARGET, defaultForce.type);
+        assertEquals("ui-recover", defaultForce.reason);
+        assertFalse(defaultForce.forceReset);
+    }
 }
