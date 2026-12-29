@@ -397,7 +397,7 @@ return () => document.removeEventListener('keydown', dismiss, true);
           railActions,
           activeTabId: session?.id ?? null,
           tabIds: session ? [session.id] : [],
-          render: () => (content != null) ? (<>{content}{actions}</>) : (!session) ? ((
+          render: () => (content != null) ? (<>{actions}{content}</>) : (!session) ? ((
                 <AmbientButton
                   type="button"
                   data-testid={`terminal-empty-pane-${pane.id}`}

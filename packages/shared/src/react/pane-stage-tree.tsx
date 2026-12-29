@@ -968,6 +968,8 @@ if ((!inPreview)) return;
             ...laidOut.clipStyle,
             zIndex: laidOut.clipStyle.zIndex ?? (isFocused ? 5 : 4),
             ...previewTransformStyle(activeRailSlot.id, previewRail.scrollable, true),
+            display: 'flex',
+            flexDirection: 'column',
             boxSizing: 'border-box',
             borderRadius: profile.stage.paneRadius,
             background: 'var(--shell-panelBg, var(--zterm-panel-bg, #0d0f11))',
@@ -987,19 +989,86 @@ if ((!inPreview)) return;
               onClick={() => (onSelectPreviewRailPane ?? onActivatePane)?.(activeRailSlot.id)}
               style={activeSlotStyle}
             >
-              {activePreviewContent ? (
+              <div
+                style={{
+                  position: 'relative',
+                  zIndex: 3,
+                  flex: '0 0 auto',
+                  height: 24,
+                  minHeight: 24,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 4,
+                  padding: '0 2px 0 6px',
+                  boxSizing: 'border-box',
+                  background: 'var(--design-surface, var(--shell-panelSurface, #14171a))',
+                  borderBottom: '1px solid var(--design-outline, #252a30)',
+                }}
+              >
                 <div
                   style={{
-                    position: 'absolute',
-                    inset: 0,
-                    width: '100%',
-                    height: '100%',
-                    pointerEvents: 'none',
+                    minWidth: 0,
+                    flex: '1 1 auto',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 4,
                   }}
                 >
-                  {activePreviewContent}
+                  {showSlotBadge ? (
+                    <span
+                      data-testid="pane-stage-active-rail-badge"
+                      style={{
+                        flexShrink: 0,
+                        minWidth: 16,
+                        height: 16,
+                        padding: '0 4px',
+                        borderRadius: 4,
+                        fontSize: 11,
+                        fontWeight: 600,
+                        lineHeight: '16px',
+                        textAlign: 'center',
+                        pointerEvents: 'none',
+                        background: isFocused ? 'var(--design-primary, #eceef0)' : 'var(--design-surface-raised, #1b1f24)',
+                        color: isFocused ? 'var(--design-on-primary, #0d0f11)' : 'var(--design-text, #eceef0)',
+                        border: `1px solid ${activeBorderColor}`,
+                      }}
+                    >
+                      {slotNumber}
+                    </span>
+                  ) : null}
+                  <span
+                    data-testid="pane-stage-active-rail-label"
+                    style={{
+                      minWidth: 0,
+                      flex: '1 1 auto',
+                      fontSize: 11,
+                      fontWeight: 600,
+                      lineHeight: 1.2,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      textAlign: 'left',
+                      pointerEvents: 'none',
+                      color: 'var(--design-text, var(--shell-panelText, #eceef0))',
+                    }}
+                  >
+                    {activeRailSlot.title}
+                  </span>
                 </div>
-              ) : null}
+                {activeRailSlot.railActions}
+              </div>
+              <div
+                style={{
+                  flex: '1 1 0%',
+                  minHeight: 0,
+                  width: '100%',
+                  position: 'relative',
+                  pointerEvents: 'none',
+                }}
+              >
+                {activePreviewContent ?? null}
+              </div>
               <div
                 aria-hidden="true"
                 style={{
@@ -1009,60 +1078,9 @@ if ((!inPreview)) return;
                   border: `${isFocused ? 2 : 1}px solid ${activeBorderColor}`,
                   boxSizing: 'border-box',
                   pointerEvents: 'none',
-                  zIndex: 2,
+                  zIndex: 4,
                 }}
               />
-              {showSlotBadge ? (
-                <span
-                  data-testid="pane-stage-active-rail-badge"
-                  style={{
-                    position: 'absolute',
-                    left: 4,
-                    top: 4,
-                    minWidth: 18,
-                    height: 18,
-                    padding: '0 4px',
-                    borderRadius: 6,
-                    fontSize: 11,
-                    fontWeight: 600,
-                    lineHeight: '18px',
-                    textAlign: 'center',
-                    pointerEvents: 'none',
-                    zIndex: 3,
-                    background: isFocused ? 'var(--design-primary, #eceef0)' : 'var(--design-surface-raised, #1b1f24)',
-                    color: isFocused ? 'var(--design-on-primary, #0d0f11)' : 'var(--design-text, #eceef0)',
-                    border: `1px solid ${activeBorderColor}`,
-                  }}
-                >
-                  {slotNumber}
-                </span>
-              ) : null}
-              {activeRailSlot.railActions}
-              <span
-                data-testid="pane-stage-active-rail-label"
-                style={{
-                  position: 'absolute',
-                  left: 3,
-                  right: 3,
-                  bottom: 3,
-                  padding: '1px 4px',
-                  borderRadius: 4,
-                  fontSize: 11,
-                  fontWeight: 600,
-                  lineHeight: 1.2,
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  textAlign: 'left',
-                  pointerEvents: 'none',
-                  zIndex: 3,
-                  background: 'color-mix(in srgb, var(--shell-panelBg, var(--zterm-panel-bg, #0d0f11)) 82%, transparent)',
-                  color: 'var(--shell-panelText, var(--zterm-panel-text, #eceef0))',
-                  border: `1px solid ${activeBorderColor}`,
-                }}
-              >
-                {activeRailSlot.title}
-              </span>
             </div>
           );
         })}
