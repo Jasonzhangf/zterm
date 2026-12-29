@@ -28,6 +28,13 @@ export interface DetachedFloatingStreamHostProps {
   readonly resizeTargetWindow?: RemoteWindowOverlayProps['resizeTargetWindow'];
   readonly sendStageControl?: RemoteWindowOverlayProps['sendStageControl'];
   readonly onRemoteWindowMessage?: RemoteWindowOverlayProps['onRemoteWindowMessage'];
+  readonly floatingInputOwner?: boolean;
+  readonly bottomInsetPx?: number;
+  readonly bottomChromeInsetPx?: number;
+  readonly keyboardOcclusionPx?: number;
+  readonly onImagePaste?: RemoteWindowOverlayProps['onImagePaste'];
+  readonly onFileAttach?: RemoteWindowOverlayProps['onFileAttach'];
+  readonly renderStreamQuickBar?: RemoteWindowOverlayProps['renderStreamQuickBar'];
 }
 
 export function DetachedFloatingStreamHost({
@@ -50,6 +57,13 @@ export function DetachedFloatingStreamHost({
   resizeTargetWindow,
   sendStageControl,
   onRemoteWindowMessage,
+  floatingInputOwner = false,
+  bottomInsetPx = 0,
+  bottomChromeInsetPx = 0,
+  keyboardOcclusionPx = 0,
+  onImagePaste,
+  onFileAttach,
+  renderStreamQuickBar,
 }: DetachedFloatingStreamHostProps) {
   const sessionCtxRef = useRef<FloatingLiveSurfaceSessionContext | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -119,9 +133,13 @@ export function DetachedFloatingStreamHost({
   const overlay = useMemo<RemoteWindowOverlayProps>(() => ({
     workspacePane: true,
     workspaceFocused: false,
+    floatingInputOwner,
     workspacePreviewVisible: true,
     workspaceSlotId: paneKey,
     appForegroundActive,
+    bottomInsetPx,
+    bottomChromeInsetPx,
+    keyboardOcclusionPx,
     requestTargets,
     startStream: onRequestRemoteWindowStreamStart,
     updateStreamQuality,
@@ -134,6 +152,9 @@ export function DetachedFloatingStreamHost({
     resizeTargetWindow,
     sendStageControl,
     onRemoteWindowMessage,
+    onImagePaste,
+    onFileAttach,
+    renderStreamQuickBar,
     onStreamPlaying: (_sessionId, target) => {
       const rawW = (typeof target.sourcePixelWidth === 'number' && target.sourcePixelWidth > 0)
         ? target.sourcePixelWidth
@@ -160,10 +181,17 @@ export function DetachedFloatingStreamHost({
     },
   }), [
     appForegroundActive,
+    bottomChromeInsetPx,
+    bottomInsetPx,
     closeRemoteWindowStream,
+    floatingInputOwner,
+    keyboardOcclusionPx,
+    onFileAttach,
+    onImagePaste,
     onRemoteWindowMessage,
     onRequestRemoteWindowStreamStart,
     paneKey,
+    renderStreamQuickBar,
     requestTargets,
     resizeTargetWindow,
     sendInput,
@@ -196,6 +224,7 @@ export function DetachedFloatingStreamHost({
         key={paneKey}
         slot={paneKey}
         content={content}
+        isDetachedFloatingHost
         workspaceControls={workspaceControls}
         workspaceHosts={workspaceHosts}
         onPrepareStreamHost={onPrepareStreamHost}

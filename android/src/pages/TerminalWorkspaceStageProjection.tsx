@@ -187,6 +187,8 @@ export interface UseTerminalWorkspaceStageProjectionOptions {
   readonly reportStreamSurface: SharedRemoteWindowSlotProps['onPipSurfaceChange'];
   readonly floatingWindowActive?: boolean;
   readonly floatingPaneId?: string | null;
+  readonly floatingInputActive?: boolean;
+  readonly onFocusWorkspace?: () => void;
   readonly onToggleFloatingWindow?: () => void;
   readonly onDetachPaneToFloating?: (paneId: string) => void;
 }
@@ -289,6 +291,8 @@ export function useTerminalWorkspaceStageProjection({
   reportStreamSurface,
   floatingWindowActive = false,
   floatingPaneId = null,
+  floatingInputActive = false,
+  onFocusWorkspace,
   onToggleFloatingWindow,
   onDetachPaneToFloating,
 }: UseTerminalWorkspaceStageProjectionOptions) {
@@ -1141,6 +1145,7 @@ return {
                                 if (((quad && !onMainStage) || (event.target instanceof Element && event.target.closest('button')))) event.stopPropagation();
               }}
               onPointerDownCapture={(event) => {
+                                onFocusWorkspace?.();
                                 if ((!focused && (!quad || onMainStage) && !(event.target instanceof Element && event.target.closest('button'))))
                                   (quad ? handleSelectPreviewRailPane(pane.id) : setActivePane(pane.id));
               }}
@@ -1272,6 +1277,7 @@ return next;
                   atlasPrimaryRefs={grouped ? buildAtlasStreamPrimaryTargetIds(group.members, quadMainPaneIds, stream.targetRef) : undefined}
                   slot={slot}
                   content={stream}
+                  detachedToFloating={Boolean(floatingPaneId && pane.id === floatingPaneId)}
                   workspaceControls={workspaceControls}
                   workspaceHosts={workspaceHosts}
                   onPrepareStreamHost={onPrepareStreamHost}
@@ -1322,6 +1328,7 @@ return (!ctrl) ? ((!streamIsolation) ? (sharedRemoteWindowSlotProps.networkRoute
                       });
 })(),
                     workspaceFocused: focused,
+                    floatingInputOwner: Boolean(floatingInputActive && floatingPaneId && pane.id === floatingPaneId),
                     workspacePreviewVisible: focused || onMainStage || !quad || pane.id === floatingPaneId || (visiblePreviewPaneIds ? visiblePreviewPaneIds.has(pane.id) : true),
                     workspaceSplit: splitVisible,
                     workspaceQuad: Boolean(quad && splitVisible),

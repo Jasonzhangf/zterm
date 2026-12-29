@@ -160,7 +160,7 @@ describe('FloatingLiveStreamMirror', () => {
     expect(onJumpToWorkspace).toHaveBeenCalledTimes(1);
   });
 
-  it('stops pointer/key propagation, forwards drag moves, and sends floating bar text/Enter/Esc directly to the detached pane session', () => {
+  it('stops pointer propagation, forwards drag moves and wheel events, focuses floating owner, and renders zero duplicate input bars', () => {
     const sourceCanvas = document.createElement('canvas');
     sourceCanvas.width = 640;
     sourceCanvas.height = 360;
@@ -169,15 +169,16 @@ describe('FloatingLiveStreamMirror', () => {
       getSessionContext: () => ({ sessionId: 'sess-float', streamId: 'stream-float', targetId: 'win-float' }),
     });
     const sendInput = vi.fn();
+    const onFocusFloating = vi.fn();
     const parentPointerDown = vi.fn();
-    const parentKeyDown = vi.fn();
     render(
-      <div onPointerDown={parentPointerDown} onKeyDown={parentKeyDown}>
+      <div onPointerDown={parentPointerDown}>
         <FloatingLiveStreamMirror
           paneKey="ws-1::pane-float"
           mode="window"
           title="Float App"
           onActiveWorkspace
+          onFocusFloating={onFocusFloating}
           sendInput={sendInput}
         />
       </div>,
@@ -190,34 +191,24 @@ describe('FloatingLiveStreamMirror', () => {
     fireEvent.pointerMove(mirrorCanvas, { pointerId: 9, clientX: 160, clientY: 90, button: 0 });
     fireEvent.pointerUp(mirrorCanvas, { pointerId: 9, clientX: 160, clientY: 90, button: 0 });
     expect(parentPointerDown).not.toHaveBeenCalled();
+    expect(onFocusFloating).toHaveBeenCalled();
     expect(sendInput).toHaveBeenCalledWith('sess-float', expect.objectContaining({
       streamId: 'stream-float',
       targetId: 'win-float',
       event: expect.objectContaining({ kind: 'pointer', phase: 'move', normalizedX: 0.5, normalizedY: 0.5 }),
     }));
 
-    fireEvent.click(screen.getByTestId('floating-mirror-input-toggle'));
-    const input = screen.getByTestId('floating-mirror-text-input');
-    fireEvent.change(input, { target: { value: 'hello float' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
-    expect(parentKeyDown).not.toHaveBeenCalled();
+    fireEvent.wheel(mirrorCanvas, { clientX: 160, clientY: 90, deltaX: 0, deltaY: 24 });
     expect(sendInput).toHaveBeenCalledWith('sess-float', expect.objectContaining({
       streamId: 'stream-float',
       targetId: 'win-float',
-      event: expect.objectContaining({ kind: 'key', phase: 'down', text: 'hello float' }),
+      event: expect.objectContaining({ kind: 'scroll', unit: 'pixel', deltaY: 24 }),
     }));
 
-    fireEvent.click(screen.getByTestId('floating-mirror-esc-btn'));
-    expect(sendInput).toHaveBeenCalledWith('sess-float', expect.objectContaining({
-      streamId: 'stream-float',
-      targetId: 'win-float',
-      event: expect.objectContaining({ kind: 'key', phase: 'down', key: 'Escape', code: 'Escape' }),
-    }));
-    expect(sendInput).toHaveBeenCalledWith('sess-float', expect.objectContaining({
-      streamId: 'stream-float',
-      targetId: 'win-float',
-      event: expect.objectContaining({ kind: 'key', phase: 'up', key: 'Escape', code: 'Escape' }),
-    }));
+    // Floating mirror must never render its own duplicate input bar or input toggle.
+    expect(screen.queryByTestId('floating-mirror-input-toggle')).toBeNull();
+    expect(screen.queryByTestId('floating-mirror-input-bar')).toBeNull();
+    expect(screen.queryByTestId('floating-mirror-text-input')).toBeNull();
 
     unregister();
   });
@@ -471,195 +462,6 @@ describe('FloatingLiveStreamMirror', () => {
     }
   });
 
-  it('auto-dispatches trailing Enter after ACK for non-empty submit, and cancels Enter when rejected', () => {
-    vi.useFakeTimers();
-    try {
-      const sourceCanvas = document.createElement('canvas');
-      sourceCanvas.width = 640;
-      sourceCanvas.height = 360;
-      const unregister = registerFloatingLiveSurface('ws-1::pane-ack', {
-        getDrawable: () => sourceCanvas,
-        getSessionContext: () => ({ sessionId: 'sess-win', streamId: 'stream-win', targetId: 'win-1' }),
-      });
-
-      const listeners = new Set<(msg: any) => void>();
-      const onRemoteWindowMessage = (handler: (msg: any) => void) => {
-        listeners.add(handler);
-        return () => { listeners.delete(handler); };
-      };
-      const sendInput = vi.fn((_sid: string, payload: any) => payload.requestId || 'seq-1');
-
-      render(
-        <FloatingLiveStreamMirror
-          paneKey="ws-1::pane-ack"
-          mode="window"
-          title="Windows App"
-          onActiveWorkspace
-          sendInput={sendInput}
-          onRemoteWindowMessage={onRemoteWindowMessage}
-        />,
-      );
-
-      fireEvent.click(screen.getByTestId('floating-mirror-input-toggle'));
-      const input = screen.getByTestId('floating-mirror-text-input');
-      fireEvent.change(input, { target: { value: 'hello world' } });
-      fireEvent.click(screen.getByTestId('floating-mirror-send-btn'));
-
-      const sentTextCall = sendInput.mock.calls.find((call) => call[1].event?.text === 'hello world');
-      expect(sentTextCall).toBeTruthy();
-      const seq = sentTextCall![1].requestId;
-      expect(seq).toBeTruthy();
-
-      act(() => {
-        listeners.forEach((fn) => fn({
-          type: 'remote-window-input-ack',
-          control: { version: 1, sequence: seq, accepted: true, retryable: false, duplicate: false, receivedAtMs: Date.now() },
-          payload: { streamId: 'stream-win', targetId: 'win-1' },
-        }));
-      });
-      expect(sendInput.mock.calls.some((call) => call[1].event?.key === 'Enter')).toBe(false);
-
-      act(() => { vi.advanceTimersByTime(1050); });
-      const enterEvents = sendInput.mock.calls
-        .filter((call) => call[1].event?.key === 'Enter')
-        .map((call) => call[1].event.phase);
-      expect(enterEvents).toEqual(['down', 'up']);
-
-      // Rejection cancels trailing auto-Enter (including fallback timer).
-      sendInput.mockClear();
-      act(() => { vi.advanceTimersByTime(120); });
-      fireEvent.change(input, { target: { value: 'rejected msg' } });
-      fireEvent.click(screen.getByTestId('floating-mirror-send-btn'));
-      const rejectedCall = sendInput.mock.calls.find((call) => call[1].event?.text === 'rejected msg');
-      expect(rejectedCall).toBeTruthy();
-      act(() => {
-        listeners.forEach((fn) => fn({
-          type: 'remote-window-input-ack',
-          control: { version: 1, sequence: rejectedCall![1].requestId, accepted: false, retryable: false, duplicate: false, receivedAtMs: Date.now() },
-          payload: { streamId: 'stream-win', targetId: 'win-1' },
-        }));
-      });
-      act(() => { vi.advanceTimersByTime(2000); });
-      expect(sendInput.mock.calls.some((call) => call[1].event?.key === 'Enter')).toBe(false);
-
-      unregister();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('handles beforeinput enter, HarmonyOS IME bridge with receiver restoration, and textInputFocused auto-summon', () => {
-    vi.useFakeTimers();
-    const prevIme = (window as any).ZTermHarmonyIme;
-    const prevKeyboard = (window as any).ZTermHarmonyKeyboard;
-    const prevInset = (window as any).__ZTERM_HARMONY_KEYBOARD_INSET_PX;
-    try {
-      const sourceCanvas = document.createElement('canvas');
-      sourceCanvas.width = 640;
-      sourceCanvas.height = 360;
-      const unregister = registerFloatingLiveSurface('ws-1::pane-harmony', {
-        getDrawable: () => sourceCanvas,
-        getSessionContext: () => ({ sessionId: 'sess-h', streamId: 'stream-h', targetId: 'win-h' }),
-      });
-
-      const originalIme = { onText: vi.fn(), onDelete: vi.fn(), onEnter: vi.fn() };
-      (window as any).ZTermHarmonyIme = originalIme;
-
-      const calls: string[] = [];
-      const bridge = {
-        show(this: unknown) {
-          if (this !== bridge) throw new Error('lost receiver on show');
-          calls.push('show');
-        },
-        hide(this: unknown) {
-          if (this !== bridge) throw new Error('lost receiver on hide');
-          calls.push('hide');
-        },
-        showRemoteIme(this: unknown) {
-          if (this !== bridge) throw new Error('lost receiver on showRemoteIme');
-          calls.push('showRemoteIme');
-        },
-      };
-      (window as any).ZTermHarmonyKeyboard = bridge;
-      (window as any).__ZTERM_HARMONY_KEYBOARD_INSET_PX = 0;
-
-      const listeners = new Set<(msg: any) => void>();
-      const onRemoteWindowMessage = (handler: (msg: any) => void) => {
-        listeners.add(handler);
-        return () => { listeners.delete(handler); };
-      };
-      const sendInput = vi.fn();
-
-      render(
-        <FloatingLiveStreamMirror
-          paneKey="ws-1::pane-harmony"
-          mode="window"
-          title="Windows Harmony"
-          onActiveWorkspace
-          sendInput={sendInput}
-          onRemoteWindowMessage={onRemoteWindowMessage}
-        />,
-      );
-
-      // Remote editable hit ack opens input bar, focuses input, and summons showRemoteIme preserving receiver.
-      act(() => {
-        listeners.forEach((fn) => fn({
-          type: 'remote-window-input-ack',
-          control: { version: 1, sequence: 'ime-focus-1', accepted: true, retryable: false, duplicate: false, receivedAtMs: Date.now() },
-          payload: { streamId: 'stream-h', targetId: 'win-h', textInputFocused: true },
-        }));
-      });
-
-      const input = screen.getByTestId('floating-mirror-text-input') as HTMLInputElement;
-      expect(document.activeElement).toBe(input);
-      expect(calls).toEqual(['showRemoteIme']);
-      act(() => { vi.advanceTimersByTime(150); });
-      expect(calls).toEqual(['showRemoteIme', 'showRemoteIme']);
-
-      // Harmony IME onText('hi\n') submits text and triggers trailing Enter via fallback when no ACK arrives.
-      act(() => {
-        (window as any).ZTermHarmonyIme.onText('hi\n');
-      });
-      expect(sendInput).toHaveBeenCalledWith('sess-h', expect.objectContaining({
-        streamId: 'stream-h',
-        targetId: 'win-h',
-        event: expect.objectContaining({ kind: 'key', text: 'hi' }),
-      }));
-      act(() => { vi.advanceTimersByTime(1700); });
-      expect(sendInput.mock.calls.some((call) => call[1].event?.key === 'Enter')).toBe(true);
-
-      // beforeinput insertLineBreak submits current draft.
-      sendInput.mockClear();
-      fireEvent.change(input, { target: { value: 'line break' } });
-      const biEvent = new Event('beforeinput', { bubbles: true, cancelable: true });
-      Object.defineProperty(biEvent, 'inputType', { value: 'insertLineBreak' });
-      Object.defineProperty(biEvent, 'isComposing', { value: false });
-      act(() => { input.dispatchEvent(biEvent); });
-      expect(biEvent.defaultPrevented).toBe(true);
-      expect(sendInput).toHaveBeenCalledWith('sess-h', expect.objectContaining({
-        event: expect.objectContaining({ kind: 'key', text: 'line break' }),
-      }));
-
-      // Harmony IME onEnter submits empty draft as Enter immediately.
-      sendInput.mockClear();
-      act(() => { vi.advanceTimersByTime(120); });
-      act(() => { (window as any).ZTermHarmonyIme.onEnter(); });
-      expect(sendInput.mock.calls.map((call) => call[1].event.key)).toEqual(['Enter', 'Enter']);
-
-      // Closing input restores previous ZTermHarmonyIme handler.
-      fireEvent.click(screen.getByTestId('floating-mirror-input-close'));
-      expect((window as any).ZTermHarmonyIme).toBe(originalIme);
-      expect(calls).toContain('hide');
-
-      unregister();
-    } finally {
-      (window as any).ZTermHarmonyIme = prevIme;
-      (window as any).ZTermHarmonyKeyboard = prevKeyboard;
-      (window as any).__ZTERM_HARMONY_KEYBOARD_INSET_PX = prevInset;
-      vi.useRealTimers();
-    }
-  });
-
   it('keeps floating mirror virtual mouse isolated from global stage and renders one aligned cursor when expanded locally', () => {
     const sourceCanvas = document.createElement('canvas');
     sourceCanvas.width = 600;
@@ -692,37 +494,6 @@ describe('FloatingLiveStreamMirror', () => {
     fireEvent.pointerUp(screen.getByTestId('virtual-mouse-collapsed-ball'), { pointerId: 55, clientX: 60, clientY: 60 });
     expect(screen.getByTestId('floating-mirror-virtual-mouse-stage')).toBeTruthy();
     expect(screen.getAllByTestId('remote-window-virtual-mouse')).toHaveLength(1);
-
-    unregister();
-  });
-
-  it('renders the expanded input bar below the video stage without overlapping the canvas', () => {
-    const sourceCanvas = document.createElement('canvas');
-    sourceCanvas.width = 1280;
-    sourceCanvas.height = 720;
-    const unregister = registerFloatingLiveSurface('ws-1::pane-layout', {
-      getDrawable: () => sourceCanvas,
-      getSessionContext: () => ({ sessionId: 'sess-l', streamId: 'stream-l', targetId: 'win-l' }),
-    });
-    render(
-      <FloatingLiveStreamMirror
-        paneKey="ws-1::pane-layout"
-        mode="window"
-        title="Aspect Mirror"
-        onActiveWorkspace
-        sendInput={vi.fn()}
-      />,
-    );
-
-    fireEvent.click(screen.getByTestId('floating-mirror-input-toggle'));
-    const root = screen.getByTestId('floating-live-mirror');
-    const stage = screen.getByTestId('floating-live-mirror-stage');
-    const inputBar = screen.getByTestId('floating-mirror-input-bar');
-    expect(root.style.display).toBe('flex');
-    expect(root.style.flexDirection).toBe('column');
-    expect(stage.contains(screen.getByTestId('floating-live-mirror-canvas'))).toBe(true);
-    expect(stage.contains(inputBar)).toBe(false);
-    expect(inputBar.style.position).not.toBe('absolute');
 
     unregister();
   });

@@ -138,6 +138,7 @@ interface ConnectionsPageProps {
       routingMode?: 'merge-multi-app' | 'standalone-virtual-display' | 'direct-solo-app';
       openInFloatingWindow?: boolean;
       launchAsFloating?: boolean;
+      explicitVirtualSize?: boolean;
     },
   ) => void;
   workspaceExistingHostApps?: {
@@ -1051,7 +1052,7 @@ onConnectStreamTarget?.(
   target,
   selectedKind,
   currentStreamTargets ?? undefined,
-  { routingMode: 'standalone-virtual-display', launchAsFloating: true },
+  { routingMode: 'standalone-virtual-display', launchAsFloating: true, explicitVirtualSize: true },
 );
 return undefined;
 }
@@ -1070,7 +1071,7 @@ setWorkspaceVirtualCandidate(null);
 setWorkspaceVirtualError(null);
 return;
 }
-onConnectStreamTarget?.(sessionId, target, selectedKind);
+onConnectStreamTarget?.(sessionId, target, selectedKind, currentStreamTargets ?? undefined, { explicitVirtualSize: true });
 return undefined;
 };
 const setWorkspaceVirtualPreset = (preset: string) => {

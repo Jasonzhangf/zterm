@@ -236,6 +236,8 @@ function TerminalPageComponent({
   onAddWorkspaceContent,
   floatingWindowActive = false,
   floatingPaneId = null,
+  floatingInputActive = false,
+  onFocusWorkspace,
   onToggleFloatingWindow,
   onDetachPaneToFloating,
 }: TerminalPageProps) {
@@ -1054,6 +1056,8 @@ return undefined;
   } = useTerminalWorkspaceStageProjection({
     floatingWindowActive: Boolean(floatingWindowActive),
     floatingPaneId,
+    floatingInputActive: Boolean(floatingInputActive),
+    onFocusWorkspace,
     onToggleFloatingWindow,
     onDetachPaneToFloating,
     workspace,

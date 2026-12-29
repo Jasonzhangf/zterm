@@ -20,8 +20,10 @@ import type { TerminalPageProps } from './terminal-page-types';
 import { readHarmonyDeviceProfile, subscribeHarmonyDeviceProfile } from '../lib/harmony-continuation';
 import { hasDirectIpEndpoint } from '../lib/network-target';
 import {
-  decideVirtualDisplayResizeGuard,
+  decideVirtualDisplayTargetSizeAction,
   type VirtualDisplayResizeSource,
+  type VirtualDisplayTargetSizeAction,
+  type VirtualDisplayTargetSizeSource,
 } from '../lib/harmony-continuation-policy';
 import {
   computeAdaptiveVirtualDisplaySize,
@@ -43,47 +45,63 @@ function readEventKeyboardInsetHeight(event: Event): number {
   return typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, Math.round(raw)) : 0;
 }
 
-function adaptVirtualDisplayTargetIfNeeded(
-  targets: readonly RemoteWindowStreamTargetManifest[],
-  resolvedTarget: RemoteWindowStreamTargetManifest | null,
-  kind: WorkspaceStreamTargetKind,
-  grouped: boolean,
-  imeActive = false,
-): RemoteWindowStreamTargetManifest | null {
-const isAutoBrowser = resolvedTarget?.videoTarget.windowId === 'browser:auto';
-const isVirtualDisplay = Boolean(resolvedTarget && isWorkspaceVirtualDisplayTarget(resolvedTarget));
-const shouldAdaptVirtual = Boolean(
-  resolvedTarget
-  && !grouped
-  && typeof window !== 'undefined'
-  && !(imeActive && isVirtualDisplay)
-  && ((kind === 'host-browser' && (isAutoBrowser || isVirtualDisplay)) || (kind === 'stream' && isVirtualDisplay)),
-);
-if (!shouldAdaptVirtual) return resolvedTarget;
-{
+function resolveClientVirtualDisplayTarget(input: {
+  readonly targets: readonly RemoteWindowStreamTargetManifest[];
+  readonly resolvedTarget: RemoteWindowStreamTargetManifest | null;
+  readonly kind: WorkspaceStreamTargetKind;
+  readonly grouped: boolean;
+  readonly hasExplicitSize: boolean;
+  readonly isDetachedFloatingHost: boolean;
+  readonly imeActive: boolean;
+  readonly withinImeSettleWindow: boolean;
+  readonly source: VirtualDisplayTargetSizeSource;
+}): { readonly target: RemoteWindowStreamTargetManifest | null; readonly action: VirtualDisplayTargetSizeAction } {
+  const { targets, resolvedTarget, kind, grouped, hasExplicitSize, isDetachedFloatingHost, imeActive, withinImeSettleWindow, source } = input;
+  const isAutoBrowser = resolvedTarget?.videoTarget.windowId === 'browser:auto';
+  const isVirtualDisplay = Boolean(resolvedTarget && isWorkspaceVirtualDisplayTarget(resolvedTarget));
+  const eligibleVirtual = Boolean(
+    resolvedTarget
+    && ((kind === 'host-browser' && (isAutoBrowser || isVirtualDisplay)) || (kind === 'stream' && isVirtualDisplay)),
+  );
+  const action = decideVirtualDisplayTargetSizeAction({
+    isVirtualDisplay: eligibleVirtual,
+    grouped,
+    hasExplicitSize,
+    isDetachedFloatingHost,
+    imeActive,
+    withinImeSettleWindow,
+    source,
+  });
+  if (action !== 'adapt-to-container' || !resolvedTarget) {
+    return { target: resolvedTarget, action };
+  }
   const virtualTemplates = targets.filter(isWorkspaceVirtualDisplayTarget);
-  if ((virtualTemplates.length !== 1)) return resolvedTarget;
-  {
-    const profile = readHarmonyDeviceProfile();
-    const container = measureStreamContainerViewport(undefined, {
-      keyboardInsetPx: resolveActiveSoftKeyboardInsetPx(),
-    });
-    const nextSize = computeAdaptiveVirtualDisplaySize(container.width, container.height, profile.deviceType);
-    return (isVirtualDisplay
-        && resolvedTarget!.videoTarget.windowBoundsTopLeftPx?.width === nextSize.width
-        && resolvedTarget!.videoTarget.windowBoundsTopLeftPx?.height === nextSize.height) ? (resolvedTarget) : (resolveWorkspaceVirtualDisplaySize(
+  if (virtualTemplates.length !== 1) {
+    return { target: resolvedTarget, action: 'keep-target' };
+  }
+  const profile = readHarmonyDeviceProfile();
+  const container = measureStreamContainerViewport(undefined, {
+    keyboardInsetPx: resolveActiveSoftKeyboardInsetPx(),
+  });
+  const nextSize = computeAdaptiveVirtualDisplaySize(container.width, container.height, profile.deviceType);
+  const nextTarget = (isVirtualDisplay
+    && resolvedTarget.videoTarget.windowBoundsTopLeftPx?.width === nextSize.width
+    && resolvedTarget.videoTarget.windowBoundsTopLeftPx?.height === nextSize.height)
+    ? resolvedTarget
+    : (resolveWorkspaceVirtualDisplaySize(
         virtualTemplates[0]!,
         nextSize,
-        resolvedTarget!.adaptedAppTarget ?? (isAutoBrowser ? resolvedTarget : null),
+        resolvedTarget.adaptedAppTarget ?? (isAutoBrowser ? resolvedTarget : null),
       ) ?? resolvedTarget);
-  }
-}
+  return { target: nextTarget, action };
 }
 
 type Launch = NonNullable<TerminalPageProps['pendingStreamLaunchIntent']>;
 type Props = Pick<TerminalPageProps, 'workspaceControls' | 'workspaceHosts' | 'onPrepareStreamHost' |
   'renderRemoteWindow' | 'onRequestRemoteWindowStreamStart' | 'onStreamLaunchIntentConsumed'> & {
   slot: string;
+  isDetachedFloatingHost?: boolean;
+  detachedToFloating?: boolean;
   atlasTargets?: string[];
   atlasBindings?: SavedApplication[];
   atlasKinds?: WorkspaceStreamTargetKind[];
@@ -188,7 +206,7 @@ export function WorkspaceStreamPane(props: Props) {
     retry={() => setAttempt(value => value + 1)} retrying={attempt > 0} />;
 }
 
-function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasFocus, atlasPrimaryRefs, atlasSlots, atlasKinds, workspaceControls = [], workspaceHosts = [],
+function WorkspaceStreamSelection({ slot, content, overlay, isDetachedFloatingHost = false, detachedToFloating = false, atlasTargets, atlasFocus, atlasPrimaryRefs, atlasSlots, atlasKinds, workspaceControls = [], workspaceHosts = [],
   atlasBindings, workspaceCandidate, onWorkspaceFailure, onWorkspaceReady, onWorkspacePrepared, onSingleWindowMode,
   onAcceptSupportedGroup, onSharedGroupMembersChanged, consumePendingJoinGroupId,
   onPrepareStreamHost, renderRemoteWindow, onRequestRemoteWindowStreamStart, onStreamLaunchIntentConsumed, select, canonicalHostKey,
@@ -200,9 +218,14 @@ const streamOwner = useRef<string | null>(null);
 const primary = useRef(content.targetRef).current;
 const bindings = useRef<SavedApplication[]>(atlasBindings ?? [content]).current;
 const grouped = members.length !== 1;
+const hasExplicitVirtualSize = Boolean(content.explicitVirtualSize);
+const floatingDetached = Boolean(isDetachedFloatingHost || detachedToFloating);
 const host = resolveWorkspaceHostByConnectionRef(workspaceHosts, content.connectionRef);
 const controls = workspaceControls.filter(item => host && sessionSemanticOwnersMatch(host, item));
 const incoming = retrying ? null : overlay.pendingStreamLaunchIntent;
+const explicitLaunchRef = useRef<boolean>(
+  Boolean(hasExplicitVirtualSize || (!grouped && !workspaceCandidate && incoming && incoming.target.streamTargetId === content.targetRef)),
+);
 const [launch, setLaunch] = useState<Launch | null>(() => !grouped && !workspaceCandidate && incoming && incoming.target.streamTargetId === content.targetRef
     && controls.some(item => item.id === incoming.sessionId) ? incoming : null);
 const [group, setGroup] = useState<ReturnType<typeof resolveGroup>>();
@@ -296,7 +319,17 @@ catalogTargetsRef.current = targets;
 const selection = grouped ? resolveGroup(targets, members, slots, kinds, bindings) : undefined;
 const baseTarget = selection ? selection.windows[selection.refs.indexOf(primary)] ?? selection.windows[0]
         : resolveWorkspaceStreamTarget(targets, primary, kinds[0], bindings[0]);
-const target = adaptVirtualDisplayTargetIfNeeded(targets, baseTarget, kinds[0], grouped, isImeNow());
+const target = resolveClientVirtualDisplayTarget({
+  targets,
+  resolvedTarget: baseTarget,
+  kind: kinds[0],
+  grouped,
+  hasExplicitSize: hasExplicitVirtualSize,
+  isDetachedFloatingHost: floatingDetached,
+  imeActive: isImeNow(),
+  withinImeSettleWindow: lastImeActiveAtRef.current > 0 && (Date.now() - lastImeActiveAtRef.current) < VIRTUAL_DISPLAY_IME_SETTLE_MS,
+  source: 'initial',
+}).target;
 if ((!target)) throw new Error('当前主机没有可用的应用窗口，请打开应用后重试');
 setGroup(selection);
 setLaunch({ nonce: Date.now(), sessionId: connectedId, target });
@@ -304,7 +337,7 @@ setLaunch({ nonce: Date.now(), sessionId: connectedId, target });
       if ((current)) { setError(cause instanceof Error ? cause.message : '无法读取主机窗口'); }
     });
 return () => { current = false; };
-})(), [connectedId, kinds, error, grouped, launch, members, primary, requestTargets, slots, bindings]);
+})(), [connectedId, floatingDetached, hasExplicitVirtualSize, kinds, error, grouped, launch, members, primary, requestTargets, slots, bindings]);
 const savedFocus = atlasFocus ?? content.targetRef;
 const currentMember = group?.windows[group.refs.indexOf(savedFocus)] ?? launch?.target;
 const focus = currentMember?.streamTargetId ?? savedFocus;
@@ -322,7 +355,7 @@ const focused = singleWindow ? currentMember : undefined;
 const savedRef = (id: string) => group ? group.refs[group.windows.findIndex(item => item.streamTargetId === id)] : primary;
 const [notice, setNotice] = useState('');
 useEffect(() => {
-  const canAdapt = !grouped && !workspaceCandidate && Boolean(launch) && Boolean(connectedId) && Boolean(launch && isWorkspaceVirtualDisplayTarget(launch.target));
+  const canAdapt = !grouped && !workspaceCandidate && !hasExplicitVirtualSize && !floatingDetached && Boolean(launch) && Boolean(connectedId) && Boolean(launch && isWorkspaceVirtualDisplayTarget(launch.target));
   let timer: number | null = null;
   let lastSource: VirtualDisplayResizeSource = 'window-resize';
   const applyResize = (source: VirtualDisplayResizeSource) => {
@@ -330,17 +363,23 @@ useEffect(() => {
     const nowIme = isImeNow();
     const withinSettle = lastImeActiveAtRef.current > 0
       && (Date.now() - lastImeActiveAtRef.current) < VIRTUAL_DISPLAY_IME_SETTLE_MS;
-    const guard = decideVirtualDisplayResizeGuard({
-      imeActive: nowIme,
-      withinImeSettleWindow: withinSettle,
-      source,
-    });
     const targets = catalogTargetsRef.current;
-    const shouldDefer = guard === 'defer-until-ime-close';
+    const resolved = mounted.current && targets.length > 0 && launch
+      ? resolveClientVirtualDisplayTarget({
+          targets,
+          resolvedTarget: launch.target,
+          kind: kinds[0],
+          grouped: false,
+          hasExplicitSize: hasExplicitVirtualSize,
+          isDetachedFloatingHost: floatingDetached,
+          imeActive: nowIme,
+          withinImeSettleWindow: withinSettle,
+          source,
+        })
+      : { target: null, action: 'keep-target' as const };
+    const shouldDefer = resolved.action === 'defer-until-ime-close';
     shouldDefer && (pendingProfileResizeRef.current = true);
-    const next = guard === 'apply' && mounted.current && targets.length > 0 && launch
-      ? adaptVirtualDisplayTargetIfNeeded(targets, launch.target, kinds[0], false, false)
-      : null;
+    const next = resolved.action === 'adapt-to-container' ? resolved.target : null;
     void (next && launch && connectedId && next.streamTargetId !== launch.target.streamTargetId
       && (pendingProfileResizeRef.current = false, setLaunch({ nonce: Date.now(), sessionId: connectedId, target: next })));
   };
@@ -350,15 +389,21 @@ useEffect(() => {
       const nowIme = isImeNow();
       const withinSettle = lastImeActiveAtRef.current > 0
         && (Date.now() - lastImeActiveAtRef.current) < VIRTUAL_DISPLAY_IME_SETTLE_MS;
-      const guard = decideVirtualDisplayResizeGuard({
+      const preview = resolveClientVirtualDisplayTarget({
+        targets: catalogTargetsRef.current,
+        resolvedTarget: launch?.target ?? null,
+        kind: kinds[0],
+        grouped: false,
+        hasExplicitSize: hasExplicitVirtualSize,
+        isDetachedFloatingHost: floatingDetached,
         imeActive: nowIme,
         withinImeSettleWindow: withinSettle,
         source,
       });
-      void (guard === 'defer-until-ime-close' && (pendingProfileResizeRef.current = true));
+      void (preview.action === 'defer-until-ime-close' && (pendingProfileResizeRef.current = true));
       lastSource = source;
       void (timer !== null && window.clearTimeout(timer));
-      timer = guard === 'apply' ? window.setTimeout(() => applyResize(lastSource), 200) : null;
+      timer = preview.action === 'adapt-to-container' ? window.setTimeout(() => applyResize(lastSource), 200) : null;
     })
     : () => {};
   return () => {
@@ -366,7 +411,7 @@ useEffect(() => {
     unsub();
     void (timer !== null && window.clearTimeout(timer));
   };
-}, [connectedId, grouped, kinds, launch, workspaceCandidate]);
+}, [connectedId, floatingDetached, grouped, hasExplicitVirtualSize, kinds, launch, workspaceCandidate]);
 useEffect(() => (!launch || workspaceCandidate) ? undefined : (() => {
 const changes = members.flatMap((id, i) => {
 const target = group ? group.windows[group.refs.indexOf(id)] : launch.target;
@@ -490,11 +535,22 @@ useEffect(() => {
   return !canRecover || connectedId ? resetControlRecoverEffect() : setupControlRecoverEffect();
 }, [connectedId, host, launch, onPrepareStreamHost, session?.state, workspaceCandidate]);
 const applyEscalatedTargets = (sessionId: string, targets: RemoteWindowStreamTargetManifest[]) => {
+  explicitLaunchRef.current = false;
   catalogTargetsRef.current = targets;
   const selection = grouped ? resolveGroup(targets, members, slots, kinds, bindings) : undefined;
   const baseTarget = selection ? selection.windows[selection.refs.indexOf(primary)] ?? selection.windows[0]
     : resolveWorkspaceStreamTarget(targets, primary, kinds[0], bindings[0]);
-  const target = adaptVirtualDisplayTargetIfNeeded(targets, baseTarget, kinds[0], grouped, isImeNow());
+  const target = resolveClientVirtualDisplayTarget({
+    targets,
+    resolvedTarget: baseTarget,
+    kind: kinds[0],
+    grouped,
+    hasExplicitSize: hasExplicitVirtualSize,
+    isDetachedFloatingHost: floatingDetached,
+    imeActive: isImeNow(),
+    withinImeSettleWindow: lastImeActiveAtRef.current > 0 && (Date.now() - lastImeActiveAtRef.current) < VIRTUAL_DISPLAY_IME_SETTLE_MS,
+    source: 'recovery',
+  }).target;
   return target
     ? (setGroup(selection), setLaunch({ nonce: Date.now(), sessionId, target }))
     : triggerControlRecover(true);
@@ -605,7 +661,17 @@ if ((message || !intent || !renderRemoteWindow || !onRequestRemoteWindowStreamSt
             ?? (kind === 'host-browser' && selected.adaptedAppTarget
               ? resolveWorkspaceStreamTarget(targets, selected.adaptedAppTarget.streamTargetId, kind, saved)
               : null);
-    return adaptVirtualDisplayTargetIfNeeded(targets, base, kind, grouped, isImeNow());
+    return resolveClientVirtualDisplayTarget({
+      targets,
+      resolvedTarget: base,
+      kind,
+      grouped,
+      hasExplicitSize: hasExplicitVirtualSize,
+      isDetachedFloatingHost: floatingDetached,
+      imeActive: isImeNow(),
+      withinImeSettleWindow: lastImeActiveAtRef.current > 0 && (Date.now() - lastImeActiveAtRef.current) < VIRTUAL_DISPLAY_IME_SETTLE_MS,
+      source: 'initial',
+    }).target;
   }
   },
       hostId: host?.daemonHostId || content.connectionRef,
@@ -646,8 +712,11 @@ if ((message || !intent || !renderRemoteWindow || !onRequestRemoteWindowStreamSt
           const joiningExistingGroup = Boolean(effectiveJoinGroupId);
           activeStartStreamIdRef.current = streamId;
           latestConflictRef.current = null;
+          const explicitManualConnect = explicitLaunchRef.current;
+          explicitLaunchRef.current = false;
           return await onRequestRemoteWindowStreamStart(id, target, streamId, {
             ...options,
+            ...(explicitManualConnect ? { manualConnect: true } : {}),
             ...(effectiveJoinGroupId ? { joinGroupId: effectiveJoinGroupId } : {}),
             ...(shared && livePrimaryTargetIds.length ? { primaryTargetIds: livePrimaryTargetIds } : {}),
             ...(overlay.atlasPolicyOverride ? { atlasPolicyOverride: overlay.atlasPolicyOverride } : {}),

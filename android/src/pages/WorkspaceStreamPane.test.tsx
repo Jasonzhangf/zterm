@@ -1119,3 +1119,126 @@ it('defers real device-profile resize while IME is open and applies it after IME
     Object.defineProperty(window, 'devicePixelRatio', { value: origDpr, configurable: true });
   }
 });
+
+it('preserves explicitVirtualSize and detached floating virtual display sizes and sets manualConnect only on explicit launch', async () => {
+  const host = { id: 'win-host', daemonHostId: 'jason-hw-desktop' };
+  const virtualTarget = {
+    streamTargetId: 'app-window:0:display:virtual:1036x1188',
+    streamMode: 'interactive',
+    workspaceAtlas: false,
+    workspaceAtlasSlots: false,
+    workspaceTransactions: false,
+    capture: { displayBoundsTopLeftPx: { x: 0, y: 0, width: 1036, height: 1188 } },
+    videoTarget: {
+      kind: 'app-window',
+      pid: 0,
+      windowId: 'display:virtual:1036x1188',
+      appBundleId: 'com.zterm.virtual-display',
+      title: '触控扩展屏',
+      windowBoundsTopLeftPx: { x: 0, y: 0, width: 1036, height: 1188 },
+      cropRectTopLeftPx: { x: 0, y: 0, width: 1036, height: 1188 },
+    },
+    inputTarget: { kind: 'app-window' },
+  };
+  const onRequestRemoteWindowStreamStart = vi.fn(
+    async (_sessionId: string, _target: unknown, _streamId: string, _options?: Record<string, unknown>) => ({ streamId: 's-1', mediaStream: null }),
+  );
+  const requestTargets = vi.fn(async () => ({ targets: [virtualTarget] }));
+  let startFn: ((sessionId: string, target: any, streamId: string, options: any) => Promise<any>) | undefined;
+  let escalateFn: ((attempt: number) => boolean | void) | undefined;
+
+  const { unmount } = render(
+    <WorkspaceStreamPane
+      {...({
+        slot: 'book/explicit-vd',
+        content: {
+          kind: 'stream',
+          connectionRef: 'win-host',
+          targetRef: 'app-window:0:display:virtual:800x1000',
+          explicitVirtualSize: true,
+        },
+        workspaceHosts: [host],
+        workspaceControls: [{ ...host, id: 'ctl-win', state: 'connected' }],
+        workspaceCandidate: false,
+        onPrepareStreamHost: vi.fn(),
+        overlay: { requestTargets },
+        onRequestRemoteWindowStreamStart,
+        select: vi.fn(),
+        renderRemoteWindow: (props: Parameters<NonNullable<ComponentProps<typeof WorkspaceStreamPane>['renderRemoteWindow']>>[0]) => {
+          startFn = props.startStream;
+          escalateFn = props.onWorkspaceEscalateRecovery;
+          return <div data-testid="explicit-vd-target">{props.pendingStreamLaunchIntent?.target.streamTargetId}</div>;
+        },
+      } as unknown as ComponentProps<typeof WorkspaceStreamPane>)}
+    />,
+  );
+
+  await waitFor(() => expect(screen.getByTestId('explicit-vd-target').textContent).toBe('app-window:0:display:virtual:800x1000'));
+  await act(async () => {
+    await startFn?.(
+      'ctl-win',
+      {
+        ...virtualTarget,
+        streamTargetId: 'app-window:0:display:virtual:800x1000',
+        videoTarget: { ...virtualTarget.videoTarget, windowId: 'display:virtual:800x1000' },
+      },
+      'stream-explicit',
+      { videoProfile: { preference: 'quality' } },
+    );
+  });
+  expect(onRequestRemoteWindowStreamStart).toHaveBeenLastCalledWith(
+    'ctl-win',
+    expect.objectContaining({ streamTargetId: 'app-window:0:display:virtual:800x1000' }),
+    'stream-explicit',
+    expect.objectContaining({ manualConnect: true }),
+  );
+
+  // Passive recovery keeps the explicit size and omits manualConnect.
+  await act(async () => {
+    escalateFn?.(1);
+    await Promise.resolve();
+  });
+  await waitFor(() => expect(requestTargets).toHaveBeenCalledTimes(2));
+  expect(screen.getByTestId('explicit-vd-target').textContent).toBe('app-window:0:display:virtual:800x1000');
+  await act(async () => {
+    await startFn?.(
+      'ctl-win',
+      {
+        ...virtualTarget,
+        streamTargetId: 'app-window:0:display:virtual:800x1000',
+        videoTarget: { ...virtualTarget.videoTarget, windowId: 'display:virtual:800x1000' },
+      },
+      'stream-recovery',
+      { videoProfile: { preference: 'quality' } },
+    );
+  });
+  const recoveryCallOpts = onRequestRemoteWindowStreamStart.mock.calls.at(-1)?.[3] as Record<string, unknown> | undefined;
+  expect(recoveryCallOpts?.manualConnect).toBeUndefined();
+  unmount();
+
+  // Detached floating host also preserves its target resolution without adapting to container size.
+  render(
+    <WorkspaceStreamPane
+      {...({
+        slot: 'book/detached-vd',
+        isDetachedFloatingHost: true,
+        content: {
+          kind: 'stream',
+          connectionRef: 'win-host',
+          targetRef: 'app-window:0:display:virtual:720x960',
+        },
+        workspaceHosts: [host],
+        workspaceControls: [{ ...host, id: 'ctl-win', state: 'connected' }],
+        workspaceCandidate: false,
+        onPrepareStreamHost: vi.fn(),
+        overlay: { requestTargets: vi.fn(async () => ({ targets: [virtualTarget] })) },
+        onRequestRemoteWindowStreamStart,
+        select: vi.fn(),
+        renderRemoteWindow: (props: Parameters<NonNullable<ComponentProps<typeof WorkspaceStreamPane>['renderRemoteWindow']>>[0]) => (
+          <div data-testid="detached-vd-target">{props.pendingStreamLaunchIntent?.target.streamTargetId}</div>
+        ),
+      } as unknown as ComponentProps<typeof WorkspaceStreamPane>)}
+    />,
+  );
+  await waitFor(() => expect(screen.getByTestId('detached-vd-target').textContent).toBe('app-window:0:display:virtual:720x960'));
+});

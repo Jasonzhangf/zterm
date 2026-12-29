@@ -450,6 +450,47 @@ struct ImeProbe<'a> {
     target: &'a str,
 }
 
+pub(crate) fn classify_remote_input_for_virtual_display(
+    event: &zterm_protocol::RemoteWindowInputEvent,
+) -> crate::virtual_display_policy::VirtualDisplayInteractionFacts {
+    use crate::virtual_display_policy::VirtualDisplayInteractionFacts;
+    match event {
+        zterm_protocol::RemoteWindowInputEvent::Click { .. } => VirtualDisplayInteractionFacts {
+            is_click: true,
+            ..Default::default()
+        },
+        zterm_protocol::RemoteWindowInputEvent::Pointer { phase, buttons, .. } => {
+            VirtualDisplayInteractionFacts {
+                is_pointer_down: phase == "down",
+                is_pointer_drag: phase == "move" && *buttons != 0,
+                ..Default::default()
+            }
+        }
+        zterm_protocol::RemoteWindowInputEvent::Scroll { .. } => VirtualDisplayInteractionFacts {
+            is_scroll: true,
+            ..Default::default()
+        },
+        zterm_protocol::RemoteWindowInputEvent::Key { phase, text, .. } => {
+            VirtualDisplayInteractionFacts {
+                is_key_down: phase == "down",
+                is_text_or_paste: text.as_ref().is_some_and(|t| !t.is_empty()),
+                ..Default::default()
+            }
+        }
+        zterm_protocol::RemoteWindowInputEvent::Gamepad { connected, buttons, .. } => {
+            VirtualDisplayInteractionFacts {
+                is_gamepad_button: *connected && *buttons != 0,
+                ..Default::default()
+            }
+        }
+        zterm_protocol::RemoteWindowInputEvent::Focus
+        | zterm_protocol::RemoteWindowInputEvent::WindowResize { .. }
+        | zterm_protocol::RemoteWindowInputEvent::AndroidAction { .. } => {
+            VirtualDisplayInteractionFacts::default()
+        }
+    }
+}
+
 fn event_triggers_ime_probe(event: &zterm_protocol::RemoteWindowInputEvent) -> bool {
     match event {
         zterm_protocol::RemoteWindowInputEvent::Click { button, .. } => {
@@ -624,6 +665,16 @@ async fn dispatch_input(
                 slot.cloned(),
             )
         };
+        let claims_virtual_op = crate::virtual_display_policy::should_claim_virtual_display_user_operation(
+            classify_remote_input_for_virtual_display(&event),
+        );
+        crate::virtual_display::record_virtual_display_user_interaction(
+            state,
+            conn_id,
+            &input_payload.stream_id,
+            claims_virtual_op,
+        )
+        .await;
         let source_bounds = crop_rect.or(display_bounds);
         if let Some(ref slot) = atlas {
             use zterm_protocol::RemoteWindowInputEvent::{Click, Pointer, Scroll};

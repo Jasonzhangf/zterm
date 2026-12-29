@@ -188,7 +188,7 @@ export type WorkspaceContent =
   | { kind: 'stream' | 'host-browser'; connectionRef: string; targetRef: string;
       title?: string; appBundleId?: string; ownerName?: string;
       adaptedAppRef?: string; adaptedAppBundleId?: string; adaptedAppOwnerName?: string; adaptedAppTitle?: string;
-      streamIsolation?: 'solo' };
+      streamIsolation?: 'solo'; explicitVirtualSize?: boolean };
 
 export interface AndroidWorkspaceTab extends WorkspaceTab {
   sessionId: string;

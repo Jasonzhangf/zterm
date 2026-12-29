@@ -593,6 +593,7 @@ pub(crate) struct ActiveStreamOwner {
     pub quality_lane: EncoderQualityLane,
     pub client_class: SubscriberClientClass,
     pub requested_virtual_size: Option<(u32, u32)>,
+    pub last_user_interaction_ms: u64,
     pub last_active_ms: u64,
     pub last_heartbeat_at_ms: Arc<AtomicU64>,
     pub canvas_width: u32,
@@ -1142,7 +1143,7 @@ pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
             }
         }
     }
-    crate::virtual_display::reconcile_virtual_display_size(state).await;
+    crate::virtual_display::reconcile_virtual_display_size(state, None).await;
 }
 
 pub(crate) async fn publish_demands<C: Clone>(
