@@ -984,3 +984,138 @@ it('allows control recovery when navigator.onLine is false if host has direct LA
     Object.defineProperty(navigator, 'onLine', { value: originalOnLine, configurable: true });
   }
 });
+
+function createVirtualDisplayHost(initialWidth = 518, initialHeight = 594) {
+  const host = { id: 'win-host', daemonHostId: 'jason-hw-desktop' };
+  const virtualTarget = {
+    streamTargetId: 'app-window:0:display:virtual:1036x1188',
+    streamMode: 'interactive',
+    workspaceAtlas: false,
+    workspaceAtlasSlots: false,
+    workspaceTransactions: false,
+    capture: { displayBoundsTopLeftPx: { x: 0, y: 0, width: 1036, height: 1188 } },
+    videoTarget: {
+      kind: 'app-window',
+      pid: 0,
+      windowId: 'display:virtual:1036x1188',
+      appBundleId: 'com.zterm.virtual-display',
+      title: '触控扩展屏',
+      windowBoundsTopLeftPx: { x: 0, y: 0, width: 1036, height: 1188 },
+      cropRectTopLeftPx: { x: 0, y: 0, width: 1036, height: 1188 },
+    },
+    inputTarget: { kind: 'app-window' },
+  };
+  const requestTargets = vi.fn(async () => ({ targets: [virtualTarget] }));
+  const renderPane = (keyboardOcclusionPx = 0) => (
+    <WorkspaceStreamPane
+      {...({
+        slot: 'book/virtual-ime',
+        content: { kind: 'stream', connectionRef: 'win-host', targetRef: 'app-window:0:display:virtual:1036x1188' },
+        workspaceHosts: [host],
+        workspaceControls: [{ ...host, id: 'ctl-win', state: 'connected' }],
+        workspaceCandidate: false,
+        overlay: { requestTargets, keyboardOcclusionPx },
+        onRequestRemoteWindowStreamStart: vi.fn(),
+        select: vi.fn(),
+        renderRemoteWindow: (props: Parameters<NonNullable<ComponentProps<typeof WorkspaceStreamPane>['renderRemoteWindow']>>[0]) => {
+          const intent = props.pendingStreamLaunchIntent!;
+          return <div data-testid="vdisp-target" data-nonce={intent.nonce}>{intent.target.streamTargetId}</div>;
+        },
+      } as unknown as ComponentProps<typeof WorkspaceStreamPane>)}
+    />
+  );
+  Object.defineProperty(window, 'innerWidth', { value: initialWidth, configurable: true });
+  Object.defineProperty(window, 'innerHeight', { value: initialHeight, configurable: true });
+  Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true });
+  return { renderPane, requestTargets };
+}
+
+it('does not resize or remount a virtual display during IME window-resize or within the 800ms settle window', async () => {
+  const prevInset = (window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number }).__ZTERM_HARMONY_KEYBOARD_INSET_PX;
+  const prevProfile = window.__ZTERM_HARMONY_DEVICE_PROFILE;
+  const origW = window.innerWidth;
+  const origH = window.innerHeight;
+  const origDpr = window.devicePixelRatio;
+  try {
+    (window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number }).__ZTERM_HARMONY_KEYBOARD_INSET_PX = 0;
+    const { renderPane } = createVirtualDisplayHost(518, 594);
+    const view = render(renderPane(0));
+    const el = await screen.findByTestId('vdisp-target');
+    const initialTarget = el.textContent;
+    expect(initialTarget).toBe('app-window:0:display:virtual:1036x796');
+    const initialNonce = el.dataset.nonce;
+
+    vi.useFakeTimers();
+    // Simulate soft keyboard opening: viewport shrinks to 342px and resize fires
+    (window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number }).__ZTERM_HARMONY_KEYBOARD_INSET_PX = 252;
+    view.rerender(renderPane(252));
+    Object.defineProperty(window, 'innerHeight', { value: 342, configurable: true });
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'));
+      vi.advanceTimersByTime(500);
+    });
+    expect(screen.getByTestId('vdisp-target').textContent).toBe(initialTarget);
+    expect(screen.getByTestId('vdisp-target').dataset.nonce).toBe(initialNonce);
+
+    // Simulate soft keyboard closing + bounce resize within 800ms settle window
+    (window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number }).__ZTERM_HARMONY_KEYBOARD_INSET_PX = 0;
+    view.rerender(renderPane(0));
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'));
+      vi.advanceTimersByTime(400);
+    });
+    expect(screen.getByTestId('vdisp-target').textContent).toBe(initialTarget);
+    expect(screen.getByTestId('vdisp-target').dataset.nonce).toBe(initialNonce);
+  } finally {
+    (window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number }).__ZTERM_HARMONY_KEYBOARD_INSET_PX = prevInset;
+    window.__ZTERM_HARMONY_DEVICE_PROFILE = prevProfile;
+    Object.defineProperty(window, 'innerWidth', { value: origW, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: origH, configurable: true });
+    Object.defineProperty(window, 'devicePixelRatio', { value: origDpr, configurable: true });
+  }
+});
+
+it('defers real device-profile resize while IME is open and applies it after IME closes', async () => {
+  const prevInset = (window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number }).__ZTERM_HARMONY_KEYBOARD_INSET_PX;
+  const prevProfile = window.__ZTERM_HARMONY_DEVICE_PROFILE;
+  const origW = window.innerWidth;
+  const origH = window.innerHeight;
+  const origDpr = window.devicePixelRatio;
+  try {
+    (window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number }).__ZTERM_HARMONY_KEYBOARD_INSET_PX = 0;
+    const { renderPane } = createVirtualDisplayHost(518, 594);
+    const view = render(renderPane(0));
+    const el = await screen.findByTestId('vdisp-target');
+    const initialTarget = el.textContent;
+    expect(initialTarget).toBe('app-window:0:display:virtual:1036x796');
+
+    vi.useFakeTimers();
+    // Open IME, then fire real device-profile change (e.g. unfold to 640x480)
+    (window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number }).__ZTERM_HARMONY_KEYBOARD_INSET_PX = 200;
+    view.rerender(renderPane(200));
+    Object.defineProperty(window, 'innerWidth', { value: 640, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 480, configurable: true });
+    const nextProfile = { deviceType: 'phone', formFactor: 'foldable-wide' as const, widthVp: 640, heightVp: 480, landscape: true };
+    window.__ZTERM_HARMONY_DEVICE_PROFILE = nextProfile;
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('zterm-harmony-device-profile', { detail: nextProfile }));
+      vi.advanceTimersByTime(500);
+    });
+    // Still deferred while IME is open
+    expect(screen.getByTestId('vdisp-target').textContent).toBe(initialTarget);
+
+    // Close IME and wait past settle window -> deferred profile resize applies
+    (window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number }).__ZTERM_HARMONY_KEYBOARD_INSET_PX = 0;
+    view.rerender(renderPane(0));
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(screen.getByTestId('vdisp-target').textContent).toBe('app-window:0:display:virtual:1280x960');
+  } finally {
+    (window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number }).__ZTERM_HARMONY_KEYBOARD_INSET_PX = prevInset;
+    window.__ZTERM_HARMONY_DEVICE_PROFILE = prevProfile;
+    Object.defineProperty(window, 'innerWidth', { value: origW, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: origH, configurable: true });
+    Object.defineProperty(window, 'devicePixelRatio', { value: origDpr, configurable: true });
+  }
+});

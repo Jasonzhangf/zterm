@@ -35,7 +35,15 @@ export function normalizeHarmonyManifestUrl(
   relayBaseOrUrl: string,
   rules: readonly HarmonyManifestUrlRule[] = HARMONY_MANIFEST_URL_RULES,
 ): string {
-  const trimmed = relayBaseOrUrl.trim().replace(/\/+$/, '');
+  const trimmed = relayBaseOrUrl
+    .trim()
+    .split('#')[0]
+    .split('?')[0]
+    .replace(/^wss:\/\//i, 'https://')
+    .replace(/^ws:\/\//i, 'http://')
+    .replace(/\/ws\/.*$/, '')
+    .replace(/\/ws$/, '')
+    .replace(/\/+$/, '');
   const kind = matchOrderedRule(HARMONY_MANIFEST_URL_MATCH_RULES, {
     isEmpty: trimmed.length === 0,
     endsWithHarmonyLatest: trimmed.endsWith('/harmony-web-latest.json'),

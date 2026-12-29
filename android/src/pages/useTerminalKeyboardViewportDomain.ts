@@ -926,20 +926,42 @@ const virtualKeyboard = (
       navigator as Navigator & { virtualKeyboard?: VirtualKeyboardApi }
     ).virtualKeyboard;
 if ((!virtualKeyboard)) return undefined;
-virtualKeyboard.overlaysContent = true;
+const harmonyWin = typeof window !== 'undefined'
+  ? (window as Window & {
+      ZTermHarmonyKeyboard?: unknown;
+      __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number;
+      __ztermNativeImeBottomPx?: number;
+    })
+  : null;
+const hasNativeHarmonyBridge = Boolean(
+  harmonyWin && (
+    typeof harmonyWin.ZTermHarmonyKeyboard !== 'undefined'
+    || typeof harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX === 'number'
+  ),
+);
+const hasNativeAndroidBridge = Boolean(isAndroid || Capacitor.isNativePlatform());
+!hasNativeHarmonyBridge && !hasNativeAndroidBridge && (virtualKeyboard.overlaysContent = true);
 const syncKeyboardInset = () => {
       const nextInset = Math.max(
         0,
         Math.round(virtualKeyboard.boundingRect?.height || 0),
       );
-      updateKeyboardInset(nextInset);
+      const nativeInsetActive = (
+        hasNativeHarmonyBridge && Number(harmonyWin?.__ZTERM_HARMONY_KEYBOARD_INSET_PX || 0) > 0
+      ) || (
+        hasNativeAndroidBridge && (
+          androidImeVisibleRef.current
+          || Number(harmonyWin?.__ztermNativeImeBottomPx || 0) > 0
+        )
+      );
+      (nextInset > 0 || !nativeInsetActive) && updateKeyboardInset(nextInset);
     };
 syncKeyboardInset();
 virtualKeyboard.addEventListener('geometrychange', syncKeyboardInset);
 return () => {
       virtualKeyboard.removeEventListener('geometrychange', syncKeyboardInset);
     };
-}, [updateKeyboardInset]);
+}, [isAndroid, updateKeyboardInset]);
 
   return {
     focusNonce,

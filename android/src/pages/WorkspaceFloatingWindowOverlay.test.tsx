@@ -492,6 +492,109 @@ describe('WorkspaceFloatingWindowOverlay', () => {
     expect(parseFloat(restoredOrb.style.top)).toBe(saved!.orbPos.y);
   });
 
+  it('lifts window mode above soft keyboard without mutating persisted boxPos, and restores top when keyboard closes', () => {
+    const view = render(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::pane-win', workspaceId: 'ws-1', paneId: 'pane-win', title: 'Windows', sourceAspect: 16 / 10 }]}
+        activeKey="ws-1::pane-win"
+        mode="window"
+        viewportWidth={400}
+        viewportHeight={840}
+        stableViewportHeight={840}
+        keyboardInsetPx={0}
+        onSelectSource={vi.fn()}
+        onDispatchEvent={vi.fn()}
+        streamContent={<div>LIVE</div>}
+      />,
+    );
+
+    const header = screen.getByTestId('workspace-floating-header');
+    fireEvent.pointerDown(header, { pointerId: 21, clientX: 250, clientY: 80 });
+    fireEvent.pointerMove(header, { pointerId: 21, clientX: 250, clientY: 560 });
+    fireEvent.pointerUp(header, { pointerId: 21, clientX: 250, clientY: 560 });
+
+    const win = screen.getByTestId('workspace-floating-window') as HTMLElement;
+    const baseTop = parseFloat(win.style.top);
+    const baseHeight = parseFloat(win.style.height);
+    const savedBeforeIme = readPersistedBusinessFloatingGeometry();
+    expect(baseTop).toBeGreaterThan(400);
+
+    view.rerender(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::pane-win', workspaceId: 'ws-1', paneId: 'pane-win', title: 'Windows', sourceAspect: 16 / 10 }]}
+        activeKey="ws-1::pane-win"
+        mode="window"
+        viewportWidth={400}
+        viewportHeight={840}
+        stableViewportHeight={840}
+        keyboardInsetPx={340}
+        onSelectSource={vi.fn()}
+        onDispatchEvent={vi.fn()}
+        streamContent={<div>LIVE</div>}
+      />,
+    );
+
+    const liftedTop = parseFloat(win.style.top);
+    const liftedHeight = parseFloat(win.style.height);
+    expect(liftedTop).toBeLessThan(baseTop);
+    expect(liftedTop + liftedHeight).toBeLessThanOrEqual(840 - 340 - 8);
+    expect(readPersistedBusinessFloatingGeometry()?.boxPos).toEqual(savedBeforeIme?.boxPos);
+
+    view.rerender(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::pane-win', workspaceId: 'ws-1', paneId: 'pane-win', title: 'Windows', sourceAspect: 16 / 10 }]}
+        activeKey="ws-1::pane-win"
+        mode="window"
+        viewportWidth={400}
+        viewportHeight={840}
+        stableViewportHeight={840}
+        keyboardInsetPx={0}
+        onSelectSource={vi.fn()}
+        onDispatchEvent={vi.fn()}
+        streamContent={<div>LIVE</div>}
+      />,
+    );
+
+    expect(parseFloat(win.style.top)).toBe(baseTop);
+    expect(parseFloat(win.style.height)).toBe(baseHeight);
+  });
+
+  it('shrinks expanded floating window above soft keyboard using bottom inset', () => {
+    const view = render(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::pane-exp', workspaceId: 'ws-1', paneId: 'pane-exp', title: 'Windows', sourceAspect: 16 / 10 }]}
+        activeKey="ws-1::pane-exp"
+        mode="expanded"
+        viewportWidth={400}
+        viewportHeight={840}
+        stableViewportHeight={840}
+        keyboardInsetPx={0}
+        onSelectSource={vi.fn()}
+        onDispatchEvent={vi.fn()}
+        streamContent={<div>LIVE</div>}
+      />,
+    );
+    const win = screen.getByTestId('workspace-floating-window') as HTMLElement;
+    expect(win.style.height).toBe('100dvh');
+
+    view.rerender(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::pane-exp', workspaceId: 'ws-1', paneId: 'pane-exp', title: 'Windows', sourceAspect: 16 / 10 }]}
+        activeKey="ws-1::pane-exp"
+        mode="expanded"
+        viewportWidth={400}
+        viewportHeight={840}
+        stableViewportHeight={840}
+        keyboardInsetPx={320}
+        onSelectSource={vi.fn()}
+        onDispatchEvent={vi.fn()}
+        streamContent={<div>LIVE</div>}
+      />,
+    );
+    expect(win.style.bottom).toBe('320px');
+    expect(win.style.height).toBe('auto');
+  });
+
   it('opens host/target picker directly on single-entry title tap and offers target picking & live resolution controls', () => {
     const onOpenTargetPicker = vi.fn();
     const onSelectResolutionScale = vi.fn();

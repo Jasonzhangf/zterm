@@ -130,6 +130,8 @@ interface MacPaneWorkbenchProps {
   isFloatingWindow?: boolean;
   floatingPinnedOnTop?: boolean;
   floatingAspectLabel?: string | null;
+  floatingSwitcherOpen?: boolean;
+  onToggleFloatingSwitcherMenu?: (open: boolean) => void;
   onToggleFloatingPinOnTop?: () => void;
   onMinimizeFloatingToOrb?: () => void;
   onExitFloating?: () => void;
@@ -228,6 +230,8 @@ export function MacPaneWorkbench({
   isFloatingWindow = false,
   floatingPinnedOnTop = true,
   floatingAspectLabel = null,
+  floatingSwitcherOpen = false,
+  onToggleFloatingSwitcherMenu,
   onToggleFloatingPinOnTop,
   onMinimizeFloatingToOrb,
   onExitFloating,
@@ -904,8 +908,16 @@ return updated;
         onCommitRenameTab={handleCommitRenamePaneTab}
         onCancelRenameTab={handleCancelRenamePaneTab}
         splitVisible={splitVisible}
-        switcherMenuOpen={openSwitcherPaneId === pane.id}
-        onToggleSwitcherMenu={(open) => handleToggleSwitcherPane(pane.id, open)}
+        switcherMenuOpen={
+          isFloatingWindow && onToggleFloatingSwitcherMenu && pane.id === workbench.workspace.activePaneId
+            ? floatingSwitcherOpen
+            : openSwitcherPaneId === pane.id
+        }
+        onToggleSwitcherMenu={(open) => (
+          isFloatingWindow && onToggleFloatingSwitcherMenu && pane.id === workbench.workspace.activePaneId
+            ? onToggleFloatingSwitcherMenu(open)
+            : handleToggleSwitcherPane(pane.id, open)
+        )}
         dropZone={layoutPreviewRects ? null : (dropPreview?.targetPaneId === pane.id ? dropPreview.zone : null)}
         isBeingDragged={dragSession?.sourcePaneId === pane.id}
         onDragStartTab={handleDragStartTab}

@@ -101,6 +101,27 @@ export interface HarmonyOtaJsProxy {
   confirmBootHealthy: () => void;
 }
 
+function formatArkError(error: Object): string {
+  const errObj = error instanceof Error ? error : null;
+  const record = error as Record<string, Object>;
+  const rawCode = record['code'];
+  const rawMessage = record['message'];
+  const hasCode = typeof rawCode === 'number' || typeof rawCode === 'string';
+  const codePart = hasCode ? String(rawCode) : '';
+  const msgPart = typeof rawMessage === 'string' && rawMessage.length > 0 ? rawMessage : '';
+  const rawString = String(error);
+  const jsonFallback = rawString === '[object Object]' ? (JSON.stringify(error) || '未知错误') : rawString;
+  return errObj !== null && errObj.message.length > 0
+    ? errObj.message
+    : codePart.length > 0 && msgPart.length > 0
+      ? `[${codePart}] ${msgPart}`
+      : msgPart.length > 0
+        ? msgPart
+        : codePart.length > 0
+          ? `错误码 ${codePart}`
+          : jsonFallback;
+}
+
 function defaultState(): OtaState {
   return {
     activeVersionCode: 0,
@@ -648,7 +669,7 @@ export class HarmonyWebOtaManager {
       const handler = handlers.get(outcome);
       void (handler && await handler());
     } catch (error) {
-      this.state.lastError = `检查更新失败: ${error instanceof Error ? error.message : String(error)}`;
+      this.state.lastError = `检查更新失败: ${formatArkError(error as Object)}`;
       hilog.warn(HILOG_DOMAIN, HILOG_TAG, '%{public}s', this.state.lastError);
       this.saveState();
     } finally {
@@ -791,7 +812,7 @@ export class HarmonyWebOtaManager {
       }
       removePathSafe(stageDir);
       removePathSafe(tmpZip);
-      this.state.lastError = `更新失败: ${error instanceof Error ? error.message : String(error)}`;
+      this.state.lastError = `更新失败: ${formatArkError(error as Object)}`;
       hilog.error(HILOG_DOMAIN, HILOG_TAG, '%{public}s', this.state.lastError);
       this.saveState();
     } finally {
@@ -845,6 +866,7 @@ export class HarmonyWebOtaManager {
     if (this.state.pendingVerifyVersionCode !== 0 || this.state.pendingVerifyFailures !== 0) {
       this.state.pendingVerifyVersionCode = 0;
       this.state.pendingVerifyFailures = 0;
+      this.state.lastError = '';
       this.saveState();
       this.pruneOldDirs();
       hilog.info(HILOG_DOMAIN, HILOG_TAG, 'confirmed healthy boot %{public}s', this.effectiveVersionName());

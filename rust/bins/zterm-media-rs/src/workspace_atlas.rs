@@ -129,6 +129,14 @@ pub(crate) fn set_host_default_atlas_policy_override(next: AtlasPolicyOverride) 
         .store(next as u8, std::sync::atomic::Ordering::Relaxed);
 }
 
+pub(crate) fn set_all_subscribers_atlas_policy_override(next: AtlasPolicyOverride) {
+    let _ = subscriber_atlas_registry().lock().map(|mut guard| {
+        guard.values_mut().for_each(|entry| {
+            entry.policy_override = next;
+        });
+    });
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SubscriberAtlasIntent {
     pub epoch: u64,
@@ -1779,5 +1787,32 @@ mod tests {
         let extreme = resolve_atlas_bandwidth_strategy(AtlasBandwidthStrategy::ExtremeDynamicScale);
         assert_eq!(extreme.packing_mode, AtlasPackingMode::PrimaryPlusQuarter);
         assert!(extreme.secondary_fps_throttle && extreme.allow_dynamic_resolution_scale);
+    }
+
+    #[test]
+    fn updating_host_policy_override_clears_stale_subscriber_override() {
+        let sid = "test-policy-override-reset-sub";
+        let members = vec![
+            (1, 10, "app-window:1:10".to_string(), 900, 1000),
+            (2, 20, "app-window:2:20".to_string(), 900, 1000),
+        ];
+        upsert_subscriber_atlas_intent(
+            sid,
+            SubscriberAtlasIntent {
+                epoch: 7,
+                primary_target_ids: vec!["app-window:1:10".to_string()],
+                primary_keys: vec![(1, 10)],
+                policy_override: AtlasPolicyOverride::UniformNative,
+                network_class: AtlasRouteClass::WanRelay,
+            },
+        );
+        set_host_default_atlas_policy_override(AtlasPolicyOverride::Auto);
+        set_all_subscribers_atlas_policy_override(AtlasPolicyOverride::Auto);
+        let agg = aggregate_atlas_subscribers(
+            &[(sid.to_string(), (1, 10), AtlasRouteClass::WanRelay, false)],
+            &members,
+        );
+        assert_eq!(agg.effective_override, AtlasPolicyOverride::Auto);
+        remove_subscriber_atlas_intent(sid, 7);
     }
 }

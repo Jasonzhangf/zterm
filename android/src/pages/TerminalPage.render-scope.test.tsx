@@ -773,4 +773,59 @@ describe('TerminalPage renderer scope', () => {
       value: originalVirtualKeyboard,
     });
   });
+
+  it('does not set overlaysContent or wipe Harmony keyboardInset when navigator.virtualKeyboard emits 0', async () => {
+    const originalVirtualKeyboard = (navigator as Navigator & { virtualKeyboard?: unknown }).virtualKeyboard;
+    const prevBridge = (window as any).ZTermHarmonyKeyboard;
+    const prevInset = (window as any).__ZTERM_HARMONY_KEYBOARD_INSET_PX;
+    const geometryListeners = new Set<() => void>();
+    const virtualKeyboard = {
+      overlaysContent: false,
+      boundingRect: { height: 0 },
+      addEventListener: vi.fn((event: string, listener: () => void) => {
+        if (event === 'geometrychange') {
+          geometryListeners.add(listener);
+        }
+      }),
+      removeEventListener: vi.fn((event: string, listener: () => void) => {
+        if (event === 'geometrychange') {
+          geometryListeners.delete(listener);
+        }
+      }),
+    };
+    Object.defineProperty(navigator, 'virtualKeyboard', {
+      configurable: true,
+      value: virtualKeyboard,
+    });
+    (window as any).ZTermHarmonyKeyboard = { show: vi.fn(), hide: vi.fn(), showRemoteIme: vi.fn() };
+    (window as any).__ZTERM_HARMONY_KEYBOARD_INSET_PX = 320;
+
+    try {
+      const session1 = makeSession('s1');
+      renderTerminalPage([session1], session1);
+
+      expect(virtualKeyboard.overlaysContent).toBe(false);
+
+      await act(async () => {
+        virtualKeyboard.boundingRect.height = 0;
+        for (const listener of geometryListeners) {
+          listener();
+        }
+        await Promise.resolve();
+      });
+
+      const producer = debugSnapshotState.producers.get('terminal-page');
+      expect(producer).toBeTypeOf('function');
+      expect(producer?.()).toMatchObject({
+        keyboardInset: 320,
+      });
+    } finally {
+      Object.defineProperty(navigator, 'virtualKeyboard', {
+        configurable: true,
+        value: originalVirtualKeyboard,
+      });
+      (window as any).ZTermHarmonyKeyboard = prevBridge;
+      (window as any).__ZTERM_HARMONY_KEYBOARD_INSET_PX = prevInset;
+    }
+  });
 });

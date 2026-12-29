@@ -1,6 +1,18 @@
 // @policy-pep
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { Keyboard } from '@capacitor/keyboard';
 import { getFloatingLiveSurface, subscribeFloatingLiveSurface } from '../lib/floating-live-surface-registry';
+import type { RemoteWindowOverlayProps } from '../lib/plugin-remote-window/remote-window-contract';
+import {
+  REMOTE_WINDOW_FOUR_CORNER_CONFIG,
+  dispatchRemoteWindowStandaloneEnter,
+  dispatchRemoteWindowStandaloneText,
+} from '../components/terminal/remote-window-overlay-helpers';
+import {
+  classifyHarmonyImeText,
+  isMobileImeEnterBeforeInput,
+} from '../components/terminal/remote-window-bottom-docks-policy';
 import {
   REMOTE_WINDOW_LONG_PRESS_MS,
   createRemoteWindowTouchPointerState,
@@ -34,6 +46,33 @@ export interface FloatingLiveStreamMirrorProps {
   readonly onCloseFloating?: () => void;
   readonly onMeasuredAspect?: (aspect: number) => void;
   readonly sendInput?: (sessionId: string, payload: RemoteWindowInputEventPayload) => unknown;
+  readonly onRemoteWindowMessage?: RemoteWindowOverlayProps['onRemoteWindowMessage'];
+  readonly keyboardInsetPx?: number;
+}
+
+type FloatingHarmonyKeyboardBridge = {
+  show(): void;
+  hide?(): void;
+  showRemoteIme?(): void;
+};
+
+type FloatingHarmonyImeHandler = {
+  onText(text: string): void;
+  onDelete(length: number): void;
+  onEnter(): void;
+};
+
+type FloatingHarmonyWindow = Window & {
+  ZTermHarmonyKeyboard?: FloatingHarmonyKeyboardBridge;
+  ZTermHarmonyIme?: FloatingHarmonyImeHandler;
+  __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number;
+};
+
+const FLOATING_AUTO_ENTER_FALLBACK_MS = 1600;
+const FLOATING_SUBMIT_DEDUPE_MS = 80;
+
+function getFloatingHarmonyKeyboardBridge(): FloatingHarmonyKeyboardBridge | undefined {
+  return typeof window === 'undefined' ? undefined : (window as FloatingHarmonyWindow).ZTermHarmonyKeyboard;
 }
 
 interface DrawableSource {
@@ -130,6 +169,7 @@ export function FloatingLiveStreamMirror({
   onCloseFloating,
   onMeasuredAspect,
   sendInput,
+  onRemoteWindowMessage,
 }: FloatingLiveStreamMirrorProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -139,11 +179,28 @@ export function FloatingLiveStreamMirror({
   const activePointerIdRef = useRef<number | null>(null);
   const touchGestureRef = useRef<RemoteWindowTouchPointerState>(createRemoteWindowTouchPointerState());
   const touchLongPressTimerRef = useRef<number | null>(null);
+  const harmonyRetryTimerRef = useRef<number | null>(null);
+  const autoEnterTimerRef = useRef<number | null>(null);
+  const pendingAutoEnterRef = useRef<{
+    sequence: string;
+    sessionId: string;
+    streamId: string;
+    targetId: string;
+    fallbackTimerId: number | null;
+  } | null>(null);
+  const focusRemoteTriggeredRef = useRef(false);
+  const lastSubmitAtRef = useRef(0);
   const lastReportedAspectRef = useRef<number | null>(null);
   const onMeasuredAspectRef = useRef(onMeasuredAspect);
   onMeasuredAspectRef.current = onMeasuredAspect;
+  const sendInputRef = useRef(sendInput);
+  sendInputRef.current = sendInput;
   const [inputOpen, setInputOpen] = useState(false);
+  const inputOpenRef = useRef(inputOpen);
+  inputOpenRef.current = inputOpen;
   const [draft, setDraft] = useState('');
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   const [hasDrawable, setHasDrawable] = useState<boolean>(() =>
     Boolean(readDrawableSource(getFloatingLiveSurface(paneKey)?.getDrawable() ?? null)),
   );
@@ -152,27 +209,96 @@ export function FloatingLiveStreamMirror({
     hasDrawable,
     onActiveWorkspace,
   });
+  const interactiveRef = useRef(renderDecision.interactive);
+  interactiveRef.current = renderDecision.interactive;
 
   const clearTouchLongPressTimer = useCallback(() => {
-    if (touchLongPressTimerRef.current !== null) {
-      window.clearTimeout(touchLongPressTimerRef.current);
-      touchLongPressTimerRef.current = null;
-    }
+    (touchLongPressTimerRef.current !== null)
+      && (window.clearTimeout(touchLongPressTimerRef.current), (touchLongPressTimerRef.current = null));
+  }, []);
+
+  const clearFloatingImeTimers = useCallback(() => {
+    (harmonyRetryTimerRef.current !== null)
+      && (window.clearTimeout(harmonyRetryTimerRef.current), (harmonyRetryTimerRef.current = null));
+    (autoEnterTimerRef.current !== null)
+      && (window.clearTimeout(autoEnterTimerRef.current), (autoEnterTimerRef.current = null));
+    const pending = pendingAutoEnterRef.current;
+    (pending?.fallbackTimerId != null) && window.clearTimeout(pending.fallbackTimerId);
+    pendingAutoEnterRef.current = null;
+  }, []);
+
+  const summonFloatingKeyboard = useCallback((remoteTriggered: boolean) => {
+    (harmonyRetryTimerRef.current !== null)
+      && (window.clearTimeout(harmonyRetryTimerRef.current), (harmonyRetryTimerRef.current = null));
+    const bridge = getFloatingHarmonyKeyboardBridge();
+    const useRemoteIme = Boolean(remoteTriggered && typeof bridge?.showRemoteIme === 'function');
+    const summonRemoteWithRetry = () => {
+      bridge!.showRemoteIme!();
+      harmonyRetryTimerRef.current = typeof window === 'undefined' ? null : window.setTimeout(() => {
+        harmonyRetryTimerRef.current = null;
+        const win = window as FloatingHarmonyWindow;
+        const inset = Number(win.__ZTERM_HARMONY_KEYBOARD_INSET_PX || 0);
+        const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+        Boolean(inputRef.current) && activeEl === inputRef.current && inset <= 0 && bridge?.showRemoteIme?.();
+      }, 140);
+    };
+    useRemoteIme
+      ? summonRemoteWithRetry()
+      : (typeof bridge?.show === 'function')
+        ? bridge.show()
+        : Capacitor.isNativePlatform()
+          ? void Keyboard.show().catch(() => undefined)
+          : undefined;
+  }, []);
+
+  const hideFloatingKeyboard = useCallback(() => {
+    (harmonyRetryTimerRef.current !== null)
+      && (window.clearTimeout(harmonyRetryTimerRef.current), (harmonyRetryTimerRef.current = null));
+    const bridge = getFloatingHarmonyKeyboardBridge();
+    (typeof bridge?.hide === 'function')
+      ? bridge.hide()
+      : Capacitor.isNativePlatform()
+        ? void Keyboard.hide().catch(() => undefined)
+        : undefined;
+  }, []);
+
+  const scheduleTrailingAutoEnter = useCallback((ctx: { sessionId: string; streamId: string; targetId: string }) => {
+    (autoEnterTimerRef.current !== null)
+      && (window.clearTimeout(autoEnterTimerRef.current), (autoEnterTimerRef.current = null));
+    autoEnterTimerRef.current = typeof window === 'undefined' ? null : window.setTimeout(() => {
+      autoEnterTimerRef.current = null;
+      const curSend = sendInputRef.current;
+      Boolean(curSend && interactiveRef.current) && dispatchRemoteWindowStandaloneEnter({
+        activeSessionId: ctx.sessionId,
+        streamId: ctx.streamId,
+        targetId: ctx.targetId,
+        sendInput: curSend,
+      });
+    }, REMOTE_WINDOW_FOUR_CORNER_CONFIG.bottomDocks.autoEnterDelayMs);
   }, []);
 
   useEffect(() => {
     lastReportedAspectRef.current = null;
     activePointerIdRef.current = null;
     clearTouchLongPressTimer();
+    clearFloatingImeTimers();
     touchGestureRef.current = createRemoteWindowTouchPointerState();
     return () => {
       clearTouchLongPressTimer();
+      clearFloatingImeTimers();
     };
-  }, [clearTouchLongPressTimer, paneKey]);
+  }, [clearFloatingImeTimers, clearTouchLongPressTimer, paneKey]);
 
-  useEffect(() => {
-        if ((inputOpen && renderDecision.interactive)) inputRef.current?.focus();
-  }, [inputOpen, renderDecision.interactive]);
+  useLayoutEffect(() => {
+    const shouldFocus = inputOpen && renderDecision.interactive;
+    const remoteTriggered = focusRemoteTriggeredRef.current;
+    const runFocus = () => {
+      focusRemoteTriggeredRef.current = false;
+      inputRef.current?.focus({ preventScroll: true });
+      summonFloatingKeyboard(remoteTriggered);
+    };
+    shouldFocus && runFocus();
+  }, [inputOpen, renderDecision.interactive, summonFloatingKeyboard]);
 
   useEffect(() => {
     const syncDrawableFlag = () => {
@@ -296,22 +422,6 @@ export function FloatingLiveStreamMirror({
 
   const publishFloatingInputContext = useCallback(() => {}, []);
 
-  const sendTextToFloating = (text: string) => {
-    const sessionCtx = getFloatingLiveSurface(paneKey)?.getSessionContext() ?? null;
-        if ((!renderDecision.interactive || !sendInput || !sessionCtx || !text)) return undefined;
-    sendInput(sessionCtx.sessionId, {
-      streamId: sessionCtx.streamId,
-      targetId: sessionCtx.targetId,
-      event: {
-        kind: 'key',
-        phase: 'down',
-        key: text,
-        code: '',
-        text,
-      },
-    });
-  };
-
   const sendKeyToFloating = (key: string, code: string) => {
     const sessionCtx = getFloatingLiveSurface(paneKey)?.getSessionContext() ?? null;
         if ((!renderDecision.interactive || !sendInput || !sessionCtx)) return undefined;
@@ -327,12 +437,192 @@ export function FloatingLiveStreamMirror({
     });
   };
 
-  const submitFloatingDraft = () => draft.length > 0
-      ? (() => {
-          sendTextToFloating(draft);
-          setDraft('');
-        })()
-      : sendKeyToFloating('Enter', 'Enter');
+  const submitFloatingDraft = () => {
+    const sessionCtx = getFloatingLiveSurface(paneKey)?.getSessionContext() ?? null;
+    const now = Date.now();
+    const blocked = !renderDecision.interactive
+      || !sendInput
+      || !sessionCtx
+      || (now - lastSubmitAtRef.current < FLOATING_SUBMIT_DEDUPE_MS);
+    const performSubmit = () => {
+      lastSubmitAtRef.current = now;
+      const text = draftRef.current;
+      const ctx = {
+        sessionId: sessionCtx!.sessionId,
+        streamId: sessionCtx!.streamId,
+        targetId: sessionCtx!.targetId,
+      };
+      const scheduleAfterSend = (dispatchedSeq: string) => {
+        const prevPending = pendingAutoEnterRef.current;
+        (prevPending?.fallbackTimerId != null) && window.clearTimeout(prevPending.fallbackTimerId);
+        pendingAutoEnterRef.current = null;
+        (autoEnterTimerRef.current !== null)
+          && (window.clearTimeout(autoEnterTimerRef.current), (autoEnterTimerRef.current = null));
+        const registerFallback = () => {
+          const fallbackTimerId = typeof window === 'undefined' ? null : window.setTimeout(() => {
+            const cur = pendingAutoEnterRef.current;
+            const runFallback = () => {
+              pendingAutoEnterRef.current = null;
+              const curSend = sendInputRef.current;
+              Boolean(curSend && interactiveRef.current) && dispatchRemoteWindowStandaloneEnter({
+                activeSessionId: ctx.sessionId,
+                streamId: ctx.streamId,
+                targetId: ctx.targetId,
+                sendInput: curSend,
+              });
+            };
+            cur && cur.sequence === dispatchedSeq && runFallback();
+          }, FLOATING_AUTO_ENTER_FALLBACK_MS);
+          pendingAutoEnterRef.current = {
+            sequence: dispatchedSeq,
+            ...ctx,
+            fallbackTimerId,
+          };
+        };
+        onRemoteWindowMessage ? registerFallback() : scheduleTrailingAutoEnter(ctx);
+      };
+      const submitNonEmptyText = () => {
+        const idempotencyKey = `float-draft-${now}-${Math.random().toString(36).slice(2, 8)}`;
+        const dispatchedSeq = dispatchRemoteWindowStandaloneText({
+          activeSessionId: ctx.sessionId,
+          streamId: ctx.streamId,
+          targetId: ctx.targetId,
+          text,
+          idempotencyKey,
+          sendInput,
+        });
+        draftRef.current = '';
+        setDraft('');
+        Boolean(dispatchedSeq && !text.endsWith('\r') && !text.endsWith('\n')) && scheduleAfterSend(dispatchedSeq!);
+      };
+      return text.length === 0
+        ? dispatchRemoteWindowStandaloneEnter({
+            activeSessionId: ctx.sessionId,
+            streamId: ctx.streamId,
+            targetId: ctx.targetId,
+            sendInput,
+          })
+        : submitNonEmptyText();
+    };
+    return blocked ? undefined : performSubmit();
+  };
+  const submitFloatingDraftRef = useRef(submitFloatingDraft);
+  submitFloatingDraftRef.current = submitFloatingDraft;
+
+  useEffect(() => {
+    const subscribe = () => onRemoteWindowMessage!((msg) => {
+      const sessionCtx = getFloatingLiveSurface(paneKey)?.getSessionContext() ?? null;
+      const matchedAck = msg.type === 'remote-window-input-ack'
+        && Boolean(sessionCtx)
+        && msg.payload.streamId === sessionCtx!.streamId
+        && msg.payload.targetId === sessionCtx!.targetId;
+      const processAck = (ack: Extract<typeof msg, { type: 'remote-window-input-ack' }>) => {
+        const pending = pendingAutoEnterRef.current;
+        const pendingMatched = Boolean(
+          pending
+          && pending.sequence === ack.control.sequence
+          && pending.streamId === ack.payload.streamId
+          && pending.targetId === ack.payload.targetId,
+        );
+        const cancelPending = () => {
+          (pending?.fallbackTimerId != null) && window.clearTimeout(pending.fallbackTimerId);
+          pendingAutoEnterRef.current = null;
+        };
+        const confirmPending = () => {
+          cancelPending();
+          pending && scheduleTrailingAutoEnter({
+            sessionId: pending.sessionId,
+            streamId: pending.streamId,
+            targetId: pending.targetId,
+          });
+        };
+        const focusInputNow = () => {
+          focusRemoteTriggeredRef.current = false;
+          inputRef.current?.focus({ preventScroll: true });
+          summonFloatingKeyboard(true);
+        };
+        const handleFocusedTrue = () => {
+          focusRemoteTriggeredRef.current = true;
+          inputOpenRef.current ? focusInputNow() : setInputOpen(true);
+        };
+        const handleFocusedFalse = () => {
+          inputRef.current?.blur();
+          hideFloatingKeyboard();
+          setInputOpen(false);
+        };
+        const handleAccepted = () => {
+          pendingMatched && confirmPending();
+          ack.payload.textInputFocused === true
+            ? handleFocusedTrue()
+            : ack.payload.textInputFocused === false && draftRef.current.trim().length === 0
+              ? handleFocusedFalse()
+              : undefined;
+        };
+        ack.control.accepted ? handleAccepted() : pendingMatched && cancelPending();
+      };
+      matchedAck && msg.type === 'remote-window-input-ack' && processAck(msg);
+    });
+    return !onRemoteWindowMessage || !renderDecision.interactive ? undefined : subscribe();
+  }, [hideFloatingKeyboard, onRemoteWindowMessage, paneKey, renderDecision.interactive, scheduleTrailingAutoEnter, summonFloatingKeyboard]);
+
+  useEffect(() => {
+    const attach = (editor: HTMLInputElement) => {
+      const onBeforeInput = (event: InputEvent) => {
+        !event.isComposing
+          && isMobileImeEnterBeforeInput(event.inputType, event.data)
+          && (event.preventDefault(), submitFloatingDraftRef.current());
+      };
+      editor.addEventListener('beforeinput', onBeforeInput);
+      return () => editor.removeEventListener('beforeinput', onBeforeInput);
+    };
+    const editor = inputOpen && renderDecision.interactive ? inputRef.current : null;
+    return editor ? attach(editor) : undefined;
+  }, [inputOpen, renderDecision.interactive]);
+
+  useEffect(() => {
+    const register = () => {
+      const imeWin = window as FloatingHarmonyWindow;
+      const prevHandler = imeWin.ZTermHarmonyIme;
+      const handler: FloatingHarmonyImeHandler = {
+        onText(text: string) {
+          const textKind = classifyHarmonyImeText(text);
+          const appendAndSet = (chunk: string) => {
+            const next = `${draftRef.current}${chunk}`;
+            draftRef.current = next;
+            setDraft(next);
+          };
+          const handleTrailingEnter = () => {
+            const body = text.replace(/[\r\n]+$/, '');
+            body && appendAndSet(body);
+            submitFloatingDraftRef.current();
+          };
+          textKind === 'enter-only'
+            ? submitFloatingDraftRef.current()
+            : textKind === 'text-with-trailing-enter'
+              ? handleTrailingEnter()
+              : appendAndSet(text);
+        },
+        onDelete(length: number) {
+          const count = Math.max(1, Math.min(256, Math.trunc(length) || 1));
+          const next = draftRef.current.slice(0, Math.max(0, draftRef.current.length - count));
+          draftRef.current = next;
+          setDraft(next);
+        },
+        onEnter() {
+          submitFloatingDraftRef.current();
+        },
+      };
+      imeWin.ZTermHarmonyIme = handler;
+      return () => {
+        imeWin.ZTermHarmonyIme === handler && (
+          prevHandler !== undefined
+            ? (imeWin.ZTermHarmonyIme = prevHandler)
+            : delete imeWin.ZTermHarmonyIme
+        );
+      };
+    };
+    return typeof window === 'undefined' || !inputOpen || !renderDecision.interactive ? undefined : register();
+  }, [inputOpen, renderDecision.interactive]);
 
   const isTouchGestureMode = (event: ReactPointerEvent<HTMLCanvasElement>): boolean => {
     const targetId = getFloatingLiveSurface(paneKey)?.getSessionContext()?.targetId ?? '';
@@ -535,76 +825,159 @@ export function FloatingLiveStreamMirror({
           overflow: 'hidden',
         }}
       >
-      <canvas
-        ref={canvasRef}
-        data-testid="floating-live-mirror-canvas"
-        aria-label={title}
-        onPointerDown={(e) => isTouchGestureMode(e) ? dispatchTouchPointer(e, 'down') : dispatchPointer(e, 'down')}
-        onPointerMove={(e) => isTouchGestureMode(e) ? dispatchTouchPointer(e, 'move') : dispatchPointer(e, 'move')}
-        onPointerUp={(e) => isTouchGestureMode(e) ? dispatchTouchPointer(e, 'up') : dispatchPointer(e, 'up')}
-        onPointerCancel={(e) => isTouchGestureMode(e) ? dispatchTouchPointer(e, 'cancel') : dispatchPointer(e, 'up')}
-        onWheel={handleWheel}
-        style={{
-          display: 'block',
-          width: '100%',
-          height: '100%',
-          objectFit: 'contain',
-          touchAction: 'none',
-        }}
-      />
-      <RemoteWindowVirtualControlsOverlay
-        active={renderDecision.interactive && !Boolean(getFloatingLiveSurface(paneKey)?.getSessionContext()?.targetId?.startsWith('android-display:'))}
-        isolated
-        onCursorNeededChange={setFloatingCursorNeeded}
-        virtualMousePosRef={virtualMousePosRef}
-        setVirtualMousePos={setVirtualMousePos}
-        resolveSurfaceInputGeometry={resolveFloatingSurfaceGeometry}
-        emitRemoteWindowActionInput={emitFloatingActionInput}
-        publishRemoteWindowInputContext={publishFloatingInputContext}
-        portalContainer={null}
-      />
-      {renderDecision.interactive && floatingCursorNeeded ? (
-        <div
-          data-testid="floating-mirror-virtual-mouse-stage"
-          style={resolveVirtualCursorStageStyle(
-            canvasRef.current?.getBoundingClientRect() ?? null,
-            canvasRef.current && canvasRef.current.width > 0 && canvasRef.current.height > 0
-              ? { width: canvasRef.current.width, height: canvasRef.current.height }
-              : null,
-          )}
-        >
-          <VirtualMouseCursor pos={virtualMousePos} />
-        </div>
-      ) : null}
-      {renderDecision.interactive && !inputOpen ? (
-        <button
-          type="button"
-          data-testid="floating-mirror-input-toggle"
-          aria-label="输入到浮窗"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            setInputOpen(true);
-          }}
+        <canvas
+          ref={canvasRef}
+          data-testid="floating-live-mirror-canvas"
+          aria-label={title}
+          onPointerDown={(e) => isTouchGestureMode(e) ? dispatchTouchPointer(e, 'down') : dispatchPointer(e, 'down')}
+          onPointerMove={(e) => isTouchGestureMode(e) ? dispatchTouchPointer(e, 'move') : dispatchPointer(e, 'move')}
+          onPointerUp={(e) => isTouchGestureMode(e) ? dispatchTouchPointer(e, 'up') : dispatchPointer(e, 'up')}
+          onPointerCancel={(e) => isTouchGestureMode(e) ? dispatchTouchPointer(e, 'cancel') : dispatchPointer(e, 'up')}
+          onWheel={handleWheel}
           style={{
-            position: 'absolute',
-            left: 8,
-            bottom: 8,
-            height: 28,
-            padding: '0 10px',
-            borderRadius: 999,
-            border: '1px solid rgba(56, 189, 248, 0.5)',
-            background: 'rgba(15, 23, 42, 0.88)',
-            color: '#e0f2fe',
-            fontSize: 11,
-            fontWeight: 600,
-            cursor: 'pointer',
-            zIndex: 5,
+            display: 'block',
+            width: '100%',
+            height: '100%',
+            objectFit: 'contain',
+            touchAction: 'none',
           }}
-        >
-          输入
-        </button>
-      ) : null}
+        />
+        <RemoteWindowVirtualControlsOverlay
+          active={renderDecision.interactive && !Boolean(getFloatingLiveSurface(paneKey)?.getSessionContext()?.targetId?.startsWith('android-display:'))}
+          isolated
+          onCursorNeededChange={setFloatingCursorNeeded}
+          virtualMousePosRef={virtualMousePosRef}
+          setVirtualMousePos={setVirtualMousePos}
+          resolveSurfaceInputGeometry={resolveFloatingSurfaceGeometry}
+          emitRemoteWindowActionInput={emitFloatingActionInput}
+          publishRemoteWindowInputContext={publishFloatingInputContext}
+          portalContainer={null}
+        />
+        {renderDecision.interactive && floatingCursorNeeded ? (
+          <div
+            data-testid="floating-mirror-virtual-mouse-stage"
+            style={resolveVirtualCursorStageStyle(
+              canvasRef.current?.getBoundingClientRect() ?? null,
+              canvasRef.current && canvasRef.current.width > 0 && canvasRef.current.height > 0
+                ? { width: canvasRef.current.width, height: canvasRef.current.height }
+                : null,
+            )}
+          >
+            <VirtualMouseCursor pos={virtualMousePos} />
+          </div>
+        ) : null}
+        {renderDecision.interactive && !inputOpen ? (
+          <button
+            type="button"
+            data-testid="floating-mirror-input-toggle"
+            aria-label="输入到浮窗"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              setInputOpen(true);
+            }}
+            style={{
+              position: 'absolute',
+              left: 8,
+              bottom: 8,
+              height: 28,
+              padding: '0 10px',
+              borderRadius: 999,
+              border: '1px solid rgba(56, 189, 248, 0.5)',
+              background: 'rgba(15, 23, 42, 0.88)',
+              color: '#e0f2fe',
+              fontSize: 11,
+              fontWeight: 600,
+              cursor: 'pointer',
+              zIndex: 5,
+            }}
+          >
+            输入
+          </button>
+        ) : null}
+        {renderDecision.showFallbackBanner ? (
+          <div
+            data-testid="floating-live-mirror-fallback"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 10,
+              padding: 12,
+              background: 'rgba(2, 6, 23, 0.82)',
+              color: '#e2e8f0',
+              textAlign: 'center',
+              fontSize: 12,
+            }}
+          >
+            <span>{connectingLiveHost ? `${title} 正在连接浮窗画面…` : `${title} 在其他工作区标签中`}</span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
+              {onJumpToWorkspace ? (
+                <button
+                  type="button"
+                  data-testid="floating-live-mirror-jump-btn"
+                  onClick={onJumpToWorkspace}
+                  style={{
+                    height: 32,
+                    padding: '0 12px',
+                    borderRadius: 8,
+                    border: '1px solid rgba(148, 163, 184, 0.45)',
+                    background: '#1e293b',
+                    color: '#f8fafc',
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  切回原标签继续查看
+                </button>
+              ) : null}
+              {onRetryFloating ? (
+                <button
+                  type="button"
+                  data-testid="floating-live-mirror-retry-btn"
+                  onClick={onRetryFloating}
+                  style={{
+                    height: 32,
+                    padding: '0 12px',
+                    borderRadius: 8,
+                    border: '1px solid rgba(56, 189, 248, 0.55)',
+                    background: 'rgba(14, 165, 233, 0.22)',
+                    color: '#bae6fd',
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  重试
+                </button>
+              ) : null}
+              {onCloseFloating ? (
+                <button
+                  type="button"
+                  data-testid="floating-live-mirror-close-btn"
+                  onClick={onCloseFloating}
+                  style={{
+                    height: 32,
+                    padding: '0 12px',
+                    borderRadius: 8,
+                    border: '1px solid rgba(248, 113, 113, 0.55)',
+                    background: 'rgba(239, 68, 68, 0.22)',
+                    color: '#fecaca',
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  关闭浮窗
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
       </div>
       {renderDecision.interactive && inputOpen ? (
         <div
@@ -619,6 +992,7 @@ export function FloatingLiveStreamMirror({
             padding: mode === 'expanded' ? '4px 6px' : '4px 30px 4px 6px',
             borderTop: '1px solid rgba(148, 163, 184, 0.25)',
             background: 'rgba(15, 23, 42, 0.96)',
+            zIndex: 6,
             overflowX: 'auto',
           }}
         >
@@ -628,7 +1002,10 @@ export function FloatingLiveStreamMirror({
             aria-label="输入到浮窗"
             placeholder="输入到浮窗..."
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => {
+              draftRef.current = e.target.value;
+              setDraft(e.target.value);
+            }}
             onKeyDown={(e) => {
               e.stopPropagation();
               ((e.key === 'Enter')
@@ -700,94 +1077,14 @@ export function FloatingLiveStreamMirror({
             type="button"
             data-testid="floating-mirror-input-close"
             aria-label="收起浮窗输入"
-            onClick={() => setInputOpen(false)}
+            onClick={() => {
+              hideFloatingKeyboard();
+              setInputOpen(false);
+            }}
             style={floatingBtnStyle}
           >
             收起
           </button>
-        </div>
-      ) : null}
-      {renderDecision.showFallbackBanner ? (
-        <div
-          data-testid="floating-live-mirror-fallback"
-          style={{
-            position: 'absolute',
-            inset: 0,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 10,
-            padding: 12,
-            background: 'rgba(2, 6, 23, 0.82)',
-            color: '#e2e8f0',
-            textAlign: 'center',
-            fontSize: 12,
-          }}
-        >
-          <span>{connectingLiveHost ? `${title} 正在连接浮窗画面…` : `${title} 在其他工作区标签中`}</span>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
-            {onJumpToWorkspace ? (
-              <button
-                type="button"
-                data-testid="floating-live-mirror-jump-btn"
-                onClick={onJumpToWorkspace}
-                style={{
-                  height: 32,
-                  padding: '0 12px',
-                  borderRadius: 8,
-                  border: '1px solid rgba(148, 163, 184, 0.45)',
-                  background: '#1e293b',
-                  color: '#f8fafc',
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                切回原标签继续查看
-              </button>
-            ) : null}
-            {onRetryFloating ? (
-              <button
-                type="button"
-                data-testid="floating-live-mirror-retry-btn"
-                onClick={onRetryFloating}
-                style={{
-                  height: 32,
-                  padding: '0 12px',
-                  borderRadius: 8,
-                  border: '1px solid rgba(56, 189, 248, 0.55)',
-                  background: 'rgba(14, 165, 233, 0.22)',
-                  color: '#bae6fd',
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                重试
-              </button>
-            ) : null}
-            {onCloseFloating ? (
-              <button
-                type="button"
-                data-testid="floating-live-mirror-close-btn"
-                onClick={onCloseFloating}
-                style={{
-                  height: 32,
-                  padding: '0 12px',
-                  borderRadius: 8,
-                  border: '1px solid rgba(248, 113, 113, 0.55)',
-                  background: 'rgba(239, 68, 68, 0.22)',
-                  color: '#fecaca',
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                关闭浮窗
-              </button>
-            ) : null}
-          </div>
         </div>
       ) : null}
     </div>

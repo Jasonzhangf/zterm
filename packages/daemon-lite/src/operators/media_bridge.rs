@@ -12,7 +12,20 @@ use std::os::windows::process::CommandExt;
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio_tungstenite::{connect_async, tungstenite::Message, WebSocketStream};
+use tokio_tungstenite::{
+    connect_async_with_config,
+    tungstenite::{protocol::WebSocketConfig, Message},
+    WebSocketStream,
+};
+
+const MEDIA_IPC_WS_MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
+
+fn media_ipc_ws_config() -> WebSocketConfig {
+    let mut cfg = WebSocketConfig::default();
+    cfg.max_frame_size = Some(MEDIA_IPC_WS_MAX_FRAME_BYTES);
+    cfg.max_message_size = Some(MEDIA_IPC_WS_MAX_FRAME_BYTES);
+    cfg
+}
 #[cfg(test)]
 type TestDuplexConnector = Arc<dyn Fn() -> Result<tokio::io::DuplexStream, String> + Send + Sync>;
 
@@ -387,7 +400,7 @@ impl MediaBridge {
         tokio::spawn(async move {
             let mut connected = None;
             for _ in 0..8 {
-                match connect_async(&ws_url).await {
+                match connect_async_with_config(&ws_url, Some(media_ipc_ws_config()), false).await {
                     Ok((stream, _)) => {
                         connected = Some(stream);
                         break;
@@ -458,7 +471,7 @@ impl MediaBridge {
         tokio::spawn(async move {
             let mut connected = None;
             for _ in 0..8 {
-                match connect_async(&ws_url).await {
+                match connect_async_with_config(&ws_url, Some(media_ipc_ws_config()), false).await {
                     Ok((stream, _)) => {
                         connected = Some(stream);
                         break;
@@ -506,7 +519,7 @@ impl MediaBridge {
         let mut connected = None;
         let mut last_err = String::new();
         for idx in 0..attempts {
-            match connect_async(&ws_url).await {
+            match connect_async_with_config(&ws_url, Some(media_ipc_ws_config()), false).await {
                 Ok((stream, _)) => {
                     connected = Some(stream);
                     break;
@@ -562,6 +575,19 @@ impl MediaBridge {
                         let ok = payload.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
                         let _ = write.send(Message::Close(None)).await;
                         if ok {
+                            if payload.get("queued").and_then(|v| v.as_bool()) == Some(true) {
+                                let reason = payload
+                                    .get("reason")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("unknown");
+                                let message = payload
+                                    .get("message")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("");
+                                eprintln!(
+                                    "[media-bridge] remote-clipboard-paste queued for retry: reason={reason} message={message}"
+                                );
+                            }
                             return Ok(());
                         }
                         let detail = payload
@@ -882,4 +908,39 @@ async fn external_media_host_is_available_without_binary_and_connects_with_token
 
     assert!(received.0.contains("token=android-ipc-secret"));
     assert_eq!(received.1["type"], "remote-window-stream-start-v2-request");
+}
+
+#[tokio::test]
+async fn request_paste_with_receipt_accepts_frames_over_16mib() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let bridge = MediaBridge::new_external_for_test(port, "large-frame-token".to_string());
+    let server = tokio::spawn(async move {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async_with_config(tcp, Some(media_ipc_ws_config()))
+            .await
+            .unwrap();
+        let msg = ws.next().await.unwrap().unwrap();
+        let text = msg.into_text().unwrap();
+        assert!(text.len() > 16 * 1024 * 1024);
+        let parsed: Value = serde_json::from_str(&text).unwrap();
+        let req_id = parsed["payload"]["requestId"].as_str().unwrap();
+        let reply = serde_json::json!({
+            "type": "remote-clipboard-paste-result",
+            "payload": { "requestId": req_id, "ok": true }
+        });
+        ws.send(Message::Text(reply.to_string())).await.unwrap();
+    });
+    let large_payload = serde_json::json!({
+        "type": "remote-clipboard-paste",
+        "payload": {
+            "requestId": "req-large-18mib",
+            "imagePngBase64": "A".repeat(18 * 1024 * 1024),
+        }
+    });
+    bridge
+        .request_paste_with_receipt(&large_payload, "req-large-18mib", Duration::from_secs(10))
+        .await
+        .expect("18 MiB frame must succeed without broken pipe");
+    server.await.unwrap();
 }

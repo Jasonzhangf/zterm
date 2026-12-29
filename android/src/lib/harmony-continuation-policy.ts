@@ -233,3 +233,39 @@ export function resolveConnectionsContainerMaxWidthPx(
   const formFactor = classifyViewportFormFactor(widthVp, heightVp, deviceType);
   return decideWorkspaceOrdered(rules, { formFactor }).maxWidthPx ?? 760;
 }
+
+export type VirtualDisplayResizeSource = 'device-profile' | 'window-resize';
+
+export type VirtualDisplayResizeGuardAction = 'apply' | 'skip' | 'defer-until-ime-close';
+
+export interface VirtualDisplayResizeGuardFacts {
+  readonly imeActive: boolean;
+  readonly withinImeSettleWindow: boolean;
+  readonly source: VirtualDisplayResizeSource;
+}
+
+export interface VirtualDisplayResizeGuardRule {
+  readonly imeActive?: boolean;
+  readonly withinImeSettleWindow?: boolean;
+  readonly source?: VirtualDisplayResizeSource;
+  readonly action: VirtualDisplayResizeGuardAction;
+}
+
+export const VIRTUAL_DISPLAY_RESIZE_GUARD_RULES: readonly VirtualDisplayResizeGuardRule[] = Object.freeze([
+  { imeActive: true, source: 'device-profile', action: 'defer-until-ime-close' },
+  { imeActive: true, action: 'skip' },
+  { withinImeSettleWindow: true, source: 'device-profile', action: 'defer-until-ime-close' },
+  { withinImeSettleWindow: true, action: 'skip' },
+  { action: 'apply' },
+]);
+
+export function decideVirtualDisplayResizeGuard(
+  facts: VirtualDisplayResizeGuardFacts,
+  rules: readonly VirtualDisplayResizeGuardRule[] = VIRTUAL_DISPLAY_RESIZE_GUARD_RULES,
+): VirtualDisplayResizeGuardAction {
+  return decideWorkspaceOrdered(rules, {
+    imeActive: facts.imeActive,
+    withinImeSettleWindow: facts.withinImeSettleWindow,
+    source: facts.source,
+  }).action ?? 'apply';
+}

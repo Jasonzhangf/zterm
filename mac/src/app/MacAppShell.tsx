@@ -481,7 +481,27 @@ const [activeContentAspect, setActiveContentAspect] = useState<{
     label: string;
   } | null>(null);
 const lastSyncedFloatAspectRef = useRef<number | null>(props.initialAspectRatio ?? null);
+const [floatingSwitcherOpen, setFloatingSwitcherOpen] = useState(false);
 const terminalStageRef = useRef<HTMLElement | null>(null);
+useEffect(() => {
+  !windowDisplayState.floating && setFloatingSwitcherOpen(false);
+}, [windowDisplayState.floating]);
+useEffect(() => {
+  const isLiveFloating = Boolean(windowDisplayState.floating && !windowDisplayState.floatingOrb && !windowDisplayState.collapsed);
+  const nextRatio = activeContentAspect?.aspectRatio;
+  const validRatio = isLiveFloating && typeof nextRatio === 'number' && Number.isFinite(nextRatio) && nextRatio > 0;
+  const prevRatio = lastSyncedFloatAspectRef.current;
+  const changed = validRatio && !(typeof prevRatio === 'number' && Math.abs(prevRatio - nextRatio) <= 0.01);
+  changed && (() => {
+    lastSyncedFloatAspectRef.current = nextRatio;
+    void window.ztermMac?.windowManager?.setFloatingAspectRatio?.({
+      aspectRatio: nextRatio,
+      chromeHeight: FLOATING_CHROME_HEIGHT,
+    }).then((res) => {
+      res?.ok && res.state && setWindowDisplayState(res.state);
+    });
+  })();
+}, [activeContentAspect?.aspectRatio, windowDisplayState.collapsed, windowDisplayState.floating, windowDisplayState.floatingOrb]);
 const refreshLocalDisplays = useCallback(async () => {
     const [dispRes, instRes] = await Promise.all([
       window.ztermMac?.windowManager?.listDisplays?.(),
@@ -2698,7 +2718,12 @@ try {
                   className="mac-window-card"
                   data-testid={`mac-app-tab-${appTab.id}`}
                   data-active={isActive ? 'true' : 'false'}
-                  onClick={() => switchWindow(appTab.id)}
+                  data-mac-floating-switcher-trigger={windowDisplayState.floating && !windowDisplayState.collapsed && isActive ? 'true' : undefined}
+                  onClick={() => (
+                    windowDisplayState.floating && !windowDisplayState.collapsed && isActive
+                      ? setFloatingSwitcherOpen((prev) => !prev)
+                      : switchWindow(appTab.id)
+                  )}
                   onDoubleClick={(e) => {
                     e.stopPropagation();
                     setRenamingAppTabId(appTab.id);
@@ -3065,6 +3090,8 @@ if ((!onlineServer)) return hosts[0] ?? null; return hosts.find((h) => h.id === 
             isFloatingWindow={Boolean(windowDisplayState.floating && !windowDisplayState.collapsed)}
             floatingPinnedOnTop={Boolean(windowDisplayState.alwaysOnTop)}
             floatingAspectLabel={activeContentAspect?.label ?? null}
+            floatingSwitcherOpen={Boolean(windowDisplayState.floating && !windowDisplayState.collapsed && floatingSwitcherOpen)}
+            onToggleFloatingSwitcherMenu={windowDisplayState.floating && !windowDisplayState.collapsed ? setFloatingSwitcherOpen : undefined}
             onToggleFloatingPinOnTop={handleToggleFloatingPinOnTop}
             onMinimizeFloatingToOrb={windowDisplayState.floating ? () => handleToggleFloatingOrb(true) : undefined}
             onExitFloating={() => handleToggleWindowFloating(false)}

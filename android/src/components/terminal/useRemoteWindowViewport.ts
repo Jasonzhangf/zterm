@@ -64,12 +64,13 @@ function resolveTapAnchoredLiftPanY(
 ): number {
   const tapY = baseRect.top + (clampedTapNormY ?? 1) * baseRect.height;
   const targetMaxY = Math.max(36, visibleBottomPx - 44);
-  const neededLift = tapY > targetMaxY ? Math.min(overlapPx, Math.round(tapY - targetMaxY)) : 0;
+  const rawTapLift = tapY > targetMaxY ? Math.round(tapY - targetMaxY) : 0;
+  const neededLift = tapY > targetMaxY ? Math.min(rawTapLift, effectiveLiftAllowancePx) : 0;
   const topSafeCap = Math.max(0, Math.round(tapY - 24));
   const safeLift = Math.min(neededLift, topSafeCap);
   return clampedTapNormY === null
     ? (overlapPx > 0 ? -Math.min(overlapPx, effectiveLiftAllowancePx) : 0)
-    : (safeLift > 0 ? -Math.min(safeLift, effectiveLiftAllowancePx) : 0);
+    : (safeLift > 0 ? -safeLift : 0);
 }
 
 function selectTallestPreImeSurface(
@@ -149,7 +150,14 @@ export function useRemoteWindowViewport({
     || Math.max(0, Math.round(bottomInsetPx)) > Math.max(0, Math.round(bottomChromeInsetPx));
   const recordPreImeSurface = (size: SurfaceSize) => {
     const now = Date.now();
+    const prevLocked = lockedBaseSurfaceSizeRef.current;
     const pruned = preImeSurfaceHistoryRef.current.filter((entry) => now - entry.atMs <= 800);
+    const shouldCarryPrevLocked = Boolean(
+      prevLocked
+      && Math.abs(prevLocked.width - size.width) <= 4
+      && prevLocked.height > size.height + 24,
+    );
+    shouldCarryPrevLocked && prevLocked && pruned.push({ width: prevLocked.width, height: prevLocked.height, atMs: now });
     pruned.push({ width: size.width, height: size.height, atMs: now });
     preImeSurfaceHistoryRef.current = pruned.slice(-16);
   };
@@ -446,18 +454,30 @@ if ((!surface)) return undefined;
       const resolvedSurface = widthFit
               ? resolveSplitProjectionSurface(effectiveBaseSurface, displaySourceSize)
               : effectiveBaseSurface;
+      const effectiveUpdateKeyboardAllowance = Math.max(
+              0,
+              Math.round(bottomInsetPxRef.current),
+              Math.round(keyboardOcclusionPxRef.current) + Math.round(extraBottomDockHeightPxRef.current),
+            );
       const clamped = clampFullscreenViewport(
               fullscreenViewportRef.current,
               resolvedSurface,
               displaySourceSize,
               displayMode,
-              widthFit ? 0 : Math.max(bottomInsetPxRef.current, keyboardOcclusionPxRef.current + extraBottomDockHeightPxRef.current),
+              effectiveUpdateKeyboardAllowance > 0
+                ? effectiveUpdateKeyboardAllowance
+                : (widthFit ? 0 : bottomInsetPxRef.current),
               verticalAlignRef.current,
               resolveFullscreenManualUpwardLiftAllowancePx(resolvedSurface, {
                 widthFit,
                 lockFullscreenViewport: lockFullscreenViewportRef.current,
               }),
             );
+      const prevAutoPan = lastAutoImePanRef.current;
+      const wasAtAutoPan = Boolean(
+              prevAutoPan && Math.abs(fullscreenViewportRef.current.panY - prevAutoPan.panY) <= 1,
+            );
+      wasAtAutoPan && prevAutoPan && (lastAutoImePanRef.current = { ...prevAutoPan, panY: clamped.panY });
       fullscreenViewportRef.current = clamped;
       setFullscreenViewportState((prev) => (
               prev.scale === clamped.scale && prev.panX === clamped.panX && prev.panY === clamped.panY

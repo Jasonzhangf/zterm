@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  REMOTE_WINDOW_STAGE_FONT_TIERS,
   applyQuadRailSelection,
   formatRemoteWindowAppName,
   normalizeAtlasPolicyOverride,
+  readSelectedStageFontTier,
   readSharedNetworkHudOpen,
+  readStageFontTierConfig,
   reconcileQuadMainPaneIds,
   remoteNetworkHudSignalChannel,
   reorderArrayItemById,
@@ -12,9 +15,13 @@ import {
   resolveEffectiveQuadMainColumns,
   resolveQuadMainSplitCapacity,
   sessionSemanticOwnersMatch,
+  writeSelectedStageFontTier,
   writeSharedNetworkHudOpen,
+  writeStageFontTierConfig,
   type AtlasPolicyOverride,
   type QuadMainColumnCount,
+  type RemoteWindowStageFontTierConfig,
+  type RemoteWindowStageFontTierId,
 } from '@zterm/shared';
 import {
   buildAtlasStreamPrimaryTargetIds,
@@ -92,6 +99,16 @@ const title = stream.title?.trim() ?? '';
 const separatorIdx = title.indexOf(' · ');
 const suffix = separatorIdx >= 0 ? title.slice(separatorIdx + 3).trim() : '';
 return ((siblingBaseCounts.get(base) ?? 0) > 1 && suffix && suffix !== base) ? (`${base} · ${suffix}`) : (base);
+}
+
+const STAGE_WINDOW_DIM_RULES = Object.freeze([
+  { check: (w: number, h: number) => !Number.isFinite(w) || !Number.isFinite(h), message: '请输入有效的宽和高' },
+  { check: (w: number, _h: number) => w < 240 || w > 2400, message: '宽度范围 240–2400 px' },
+  { check: (_w: number, h: number) => h < 288 || h > 2880, message: '高度范围 288–2880 px' },
+]);
+
+function validateStageWindowDimensions(width: number, height: number): string | null {
+  return STAGE_WINDOW_DIM_RULES.find((rule) => rule.check(width, height))?.message ?? null;
 }
 
 type SharedRemoteWindowSlotProps = Omit<
@@ -330,6 +347,11 @@ export function useTerminalWorkspaceStageProjection({
   const screenshotMenuRef = useRef<HTMLDivElement | null>(null);
   const [paneRetryNonces, setPaneRetryNonces] = useState<Readonly<Record<string, number>>>({});
   const [resolutionScalePref, setResolutionScalePref] = useState<RemoteWindowResolutionScale>(() => readRemoteWindowResolutionScale());
+  const [stageFontTier, setStageFontTier] = useState<RemoteWindowStageFontTierId>(() => readSelectedStageFontTier());
+  const [stageFontTiers, setStageFontTiers] = useState<RemoteWindowStageFontTierConfig>(() => readStageFontTierConfig());
+  const [customFontWidth, setCustomFontWidth] = useState<string>(() => String(readStageFontTierConfig()[readSelectedStageFontTier()].width));
+  const [customFontHeight, setCustomFontHeight] = useState<string>(() => String(readStageFontTierConfig()[readSelectedStageFontTier()].height));
+  const [customFontError, setCustomFontError] = useState<string | null>(null);
   const [screenshotToast, setScreenshotToast] = useState<{
     readonly id: number;
     readonly tone: 'success' | 'error';
@@ -337,6 +359,39 @@ export function useTerminalWorkspaceStageProjection({
   } | null>(null);
   const showScreenshotToast = (tone: 'success' | 'error', message: string) => {
     setScreenshotToast({ id: Date.now() + Math.random(), tone, message });
+  };
+  const resolveControlSessionId = (stream: StreamBinding | null): string | null => {
+    const host = stream ? resolveWorkspaceHostByConnectionRef(workspaceHosts ?? [], stream.connectionRef) : null;
+    const byOwner = host
+      ? workspaceControls?.find((item) => sessionSemanticOwnersMatch(host, item))?.id
+      : undefined;
+    const byRef = stream
+      ? workspaceControls?.find((item) => item.id === stream.connectionRef)?.id
+      : undefined;
+    return byOwner ?? byRef ?? sharedRemoteWindowSlotProps.activeSessionId ?? null;
+  };
+  const dispatchPaneFontScale = (
+    sessionId: string,
+    tier: RemoteWindowStageFontTierId,
+    nextTiers: RemoteWindowStageFontTierConfig,
+  ) => {
+    writeSelectedStageFontTier(tier);
+    const saved = writeStageFontTierConfig(nextTiers);
+    setStageFontTier(tier);
+    setStageFontTiers(saved);
+    setCustomFontWidth(String(saved[tier].width));
+    setCustomFontHeight(String(saved[tier].height));
+    setCustomFontError(null);
+    sharedRemoteWindowSlotProps.sendStageControl?.(
+      sessionId,
+      'remote-window-stage-font-scale-request',
+      {
+        requestId: `android-pane-font-${Date.now()}`,
+        tier,
+        tiers: saved,
+      },
+    );
+    showScreenshotToast('success', `已设置窗口分辨率 ${saved[tier].width}×${saved[tier].height}`);
   };
   useEffect(() => {
     const timer = screenshotToast ? window.setTimeout(() => setScreenshotToast(null), 2400) : null;
@@ -704,6 +759,7 @@ const sameHostStreamCountForMenu = streamForMenu && !/^(?:app-window:0:display:|
   : 0;
 const canToggleSoloForMenu = Boolean(onWorkspaceLayoutChange && streamForMenu && sameHostStreamCountForMenu >= 2);
 const isSoloStreamForMenu = streamForMenu?.streamIsolation === 'solo';
+const controlSessionIdForMenu = streamForMenu ? resolveControlSessionId(streamForMenu) : null;
 const menuOpen = openPaneMenuId === pane.id;
 const select = () => onAddWorkspaceContent?.(pane.id);
 const actions = (
@@ -749,7 +805,17 @@ const actions = (
                 aria-label={`面板 ${entry.paneIndex + 1} 更多操作`}
                 aria-expanded={menuOpen}
                 title="更多操作"
-                onClick={() => setOpenPaneMenuId((current) => (current === pane.id ? null : pane.id))}
+                onClick={() => {
+                  const nextOpen = openPaneMenuId === pane.id ? null : pane.id;
+                  const latestTier = readSelectedStageFontTier();
+                  const latestTiers = readStageFontTierConfig();
+                  nextOpen && setStageFontTier(latestTier);
+                  nextOpen && setStageFontTiers(latestTiers);
+                  nextOpen && setCustomFontWidth(String(latestTiers[latestTier].width));
+                  nextOpen && setCustomFontHeight(String(latestTiers[latestTier].height));
+                  nextOpen && setCustomFontError(null);
+                  setOpenPaneMenuId(nextOpen);
+                }}
               >
                 <StageMicroIcon kind="more" />
               </button>
@@ -759,7 +825,111 @@ const actions = (
                   role="menu"
                   data-testid={`pane-more-menu-${pane.id}`}
                   onPointerDown={(event) => event.stopPropagation()}
+                  onClick={(event) => event.stopPropagation()}
                 >
+                  {streamForMenu && sharedRemoteWindowSlotProps.sendStageControl && controlSessionIdForMenu && (
+                    <div
+                      className="workspace-pane-more-font-section"
+                      data-testid={`pane-more-font-section-${pane.id}`}
+                    >
+                      <div className="workspace-pane-more-font-header">
+                        <span>字体大小 / 窗口像素</span>
+                        <button
+                          type="button"
+                          className="workspace-pane-more-font-relayout"
+                          data-testid={`pane-more-stage-relayout-${pane.id}`}
+                          onClick={() => {
+                            setOpenPaneMenuId(null);
+                            sharedRemoteWindowSlotProps.sendStageControl?.(
+                              controlSessionIdForMenu,
+                              'remote-window-stage-relayout-request',
+                              { requestId: `android-pane-relayout-${Date.now()}` },
+                            );
+                          }}
+                        >
+                          重排
+                        </button>
+                      </div>
+                      <div className="workspace-pane-more-font-tiers">
+                        {REMOTE_WINDOW_STAGE_FONT_TIERS.map((meta) => (
+                          <button
+                            key={meta.id}
+                            type="button"
+                            className="workspace-pane-more-font-tier-btn"
+                            data-testid={`pane-more-font-tier-${pane.id}-${meta.id}`}
+                            data-active={stageFontTier === meta.id ? 'true' : undefined}
+                            aria-pressed={stageFontTier === meta.id}
+                            onClick={() => {
+                              dispatchPaneFontScale(controlSessionIdForMenu, meta.id, stageFontTiers);
+                            }}
+                          >
+                            {meta.id === 'small' ? '小' : meta.id === 'medium' ? '中' : '大'} {meta.ratioLabel}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="workspace-pane-more-font-custom">
+                        <input
+                          type="number"
+                          min={240}
+                          max={2400}
+                          aria-label="窗口自定义宽度"
+                          className="workspace-pane-more-font-input"
+                          data-testid={`pane-more-font-width-${pane.id}`}
+                          value={customFontWidth}
+                          onPointerDown={(event) => event.stopPropagation()}
+                          onClick={(event) => event.stopPropagation()}
+                          onChange={(event) => {
+                            setCustomFontWidth(event.currentTarget.value);
+                            setCustomFontError(null);
+                          }}
+                        />
+                        <span>×</span>
+                        <input
+                          type="number"
+                          min={288}
+                          max={2880}
+                          aria-label="窗口自定义高度"
+                          className="workspace-pane-more-font-input"
+                          data-testid={`pane-more-font-height-${pane.id}`}
+                          value={customFontHeight}
+                          onPointerDown={(event) => event.stopPropagation()}
+                          onClick={(event) => event.stopPropagation()}
+                          onChange={(event) => {
+                            setCustomFontHeight(event.currentTarget.value);
+                            setCustomFontError(null);
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="workspace-pane-more-font-apply"
+                          data-testid={`pane-more-font-apply-${pane.id}`}
+                          onClick={() => {
+                            const w = Math.round(Number(customFontWidth));
+                            const h = Math.round(Number(customFontHeight));
+                            const err = validateStageWindowDimensions(w, h);
+                            setCustomFontError(err);
+                            !err && dispatchPaneFontScale(
+                              controlSessionIdForMenu,
+                              stageFontTier,
+                              { ...stageFontTiers, [stageFontTier]: { width: w, height: h } },
+                            );
+                            !err && setOpenPaneMenuId(null);
+                          }}
+                        >
+                          应用
+                        </button>
+                      </div>
+                      {customFontError ? (
+                        <div className="workspace-pane-more-font-error" role="alert">
+                          {customFontError}
+                        </div>
+                      ) : (
+                        <div className="workspace-pane-more-font-hint">
+                          像素越小字体越大
+                        </div>
+                      )}
+                    </div>
+                  )}
                   {streamForMenu && (
                     <button
                       type="button"

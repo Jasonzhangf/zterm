@@ -20,20 +20,35 @@ import type { TerminalPageProps } from './terminal-page-types';
 import { readHarmonyDeviceProfile, subscribeHarmonyDeviceProfile } from '../lib/harmony-continuation';
 import { hasDirectIpEndpoint } from '../lib/network-target';
 import {
+  decideVirtualDisplayResizeGuard,
+  type VirtualDisplayResizeSource,
+} from '../lib/harmony-continuation-policy';
+import {
   computeAdaptiveVirtualDisplaySize,
+  isMobileSoftKeyboardActive,
   isWorkspaceVirtualDisplayTarget,
   measureStreamContainerViewport,
+  resolveActiveSoftKeyboardInsetPx,
   resolveWorkspaceStreamTarget,
   resolveWorkspaceVirtualDisplaySize,
   type SavedApplication,
   type WorkspaceStreamTargetKind,
 } from './workspace-stream-target';
 
+const VIRTUAL_DISPLAY_IME_SETTLE_MS = 800;
+
+function readEventKeyboardInsetHeight(event: Event): number {
+  const detail = (event as CustomEvent<{ height?: unknown; bottom?: unknown; inset?: unknown }>).detail;
+  const raw = detail?.height ?? detail?.bottom ?? detail?.inset;
+  return typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, Math.round(raw)) : 0;
+}
+
 function adaptVirtualDisplayTargetIfNeeded(
   targets: readonly RemoteWindowStreamTargetManifest[],
   resolvedTarget: RemoteWindowStreamTargetManifest | null,
   kind: WorkspaceStreamTargetKind,
   grouped: boolean,
+  imeActive = false,
 ): RemoteWindowStreamTargetManifest | null {
 const isAutoBrowser = resolvedTarget?.videoTarget.windowId === 'browser:auto';
 const isVirtualDisplay = Boolean(resolvedTarget && isWorkspaceVirtualDisplayTarget(resolvedTarget));
@@ -41,6 +56,7 @@ const shouldAdaptVirtual = Boolean(
   resolvedTarget
   && !grouped
   && typeof window !== 'undefined'
+  && !(imeActive && isVirtualDisplay)
   && ((kind === 'host-browser' && (isAutoBrowser || isVirtualDisplay)) || (kind === 'stream' && isVirtualDisplay)),
 );
 if (!shouldAdaptVirtual) return resolvedTarget;
@@ -49,7 +65,9 @@ if (!shouldAdaptVirtual) return resolvedTarget;
   if ((virtualTemplates.length !== 1)) return resolvedTarget;
   {
     const profile = readHarmonyDeviceProfile();
-    const container = measureStreamContainerViewport();
+    const container = measureStreamContainerViewport(undefined, {
+      keyboardInsetPx: resolveActiveSoftKeyboardInsetPx(),
+    });
     const nextSize = computeAdaptiveVirtualDisplaySize(container.width, container.height, profile.deviceType);
     return (isVirtualDisplay
         && resolvedTarget!.videoTarget.windowBoundsTopLeftPx?.width === nextSize.width
@@ -207,6 +225,46 @@ const session = boundSession
 const connectedId = session?.state === 'connected' ? session.id : null;
 const pendingError = !launch && (session?.state === 'error' || session?.state === 'disconnected' || session?.state === 'closed')
     && (session.lastError?.trim() || '主机连接已中断');
+const imeActive = isMobileSoftKeyboardActive(overlay);
+const imeActiveRef = useRef(imeActive);
+const nativeImeActiveRef = useRef(false);
+const lastImeActiveAtRef = useRef(imeActive ? Date.now() : 0);
+const pendingProfileResizeRef = useRef(false);
+const flushProfileResizeRef = useRef<(() => void) | null>(null);
+const prevImeActiveRef = useRef(imeActive);
+imeActiveRef.current = imeActive;
+const isImeNow = () => imeActiveRef.current || nativeImeActiveRef.current || isMobileSoftKeyboardActive(overlay);
+useEffect(() => {
+  const transitionedToClosed = prevImeActiveRef.current && !imeActive;
+  prevImeActiveRef.current = imeActive;
+  imeActive && (lastImeActiveAtRef.current = Date.now());
+  transitionedToClosed && (lastImeActiveAtRef.current = Date.now());
+  const shouldScheduleFlush = !imeActive && pendingProfileResizeRef.current;
+  const flushTimer = shouldScheduleFlush
+    ? window.setTimeout(() => {
+      const canFlush = mounted.current && pendingProfileResizeRef.current && !isImeNow();
+      canFlush && (pendingProfileResizeRef.current = false, flushProfileResizeRef.current?.());
+    }, VIRTUAL_DISPLAY_IME_SETTLE_MS + 50)
+    : null;
+  return () => {
+    void (flushTimer !== null && window.clearTimeout(flushTimer));
+  };
+}, [imeActive]);
+useEffect(() => {
+  const hasWindow = typeof window !== 'undefined';
+  const onNativeIme = (event: Event) => {
+    const height = readEventKeyboardInsetHeight(event);
+    const wasActive = nativeImeActiveRef.current;
+    nativeImeActiveRef.current = height > 0;
+    (height > 0 || wasActive) && (lastImeActiveAtRef.current = Date.now());
+  };
+  void (hasWindow && window.addEventListener('zterm-harmony-keyboard-inset', onNativeIme));
+  void (hasWindow && window.addEventListener('zterm-ime-insets-change', onNativeIme));
+  return () => {
+    void (hasWindow && window.removeEventListener('zterm-harmony-keyboard-inset', onNativeIme));
+    void (hasWindow && window.removeEventListener('zterm-ime-insets-change', onNativeIme));
+  };
+}, []);
 const requested = useRef<string | null>(null);
 const catalogTargetsRef = useRef<readonly RemoteWindowStreamTargetManifest[]>([]);
 const activeStartStreamIdRef = useRef<string | null>(null);
@@ -238,7 +296,7 @@ catalogTargetsRef.current = targets;
 const selection = grouped ? resolveGroup(targets, members, slots, kinds, bindings) : undefined;
 const baseTarget = selection ? selection.windows[selection.refs.indexOf(primary)] ?? selection.windows[0]
         : resolveWorkspaceStreamTarget(targets, primary, kinds[0], bindings[0]);
-const target = adaptVirtualDisplayTargetIfNeeded(targets, baseTarget, kinds[0], grouped);
+const target = adaptVirtualDisplayTargetIfNeeded(targets, baseTarget, kinds[0], grouped, isImeNow());
 if ((!target)) throw new Error('当前主机没有可用的应用窗口，请打开应用后重试');
 setGroup(selection);
 setLaunch({ nonce: Date.now(), sessionId: connectedId, target });
@@ -266,22 +324,45 @@ const [notice, setNotice] = useState('');
 useEffect(() => {
   const canAdapt = !grouped && !workspaceCandidate && Boolean(launch) && Boolean(connectedId) && Boolean(launch && isWorkspaceVirtualDisplayTarget(launch.target));
   let timer: number | null = null;
-  const applyResize = () => {
+  let lastSource: VirtualDisplayResizeSource = 'window-resize';
+  const applyResize = (source: VirtualDisplayResizeSource) => {
     timer = null;
+    const nowIme = isImeNow();
+    const withinSettle = lastImeActiveAtRef.current > 0
+      && (Date.now() - lastImeActiveAtRef.current) < VIRTUAL_DISPLAY_IME_SETTLE_MS;
+    const guard = decideVirtualDisplayResizeGuard({
+      imeActive: nowIme,
+      withinImeSettleWindow: withinSettle,
+      source,
+    });
     const targets = catalogTargetsRef.current;
-    const next = mounted.current && targets.length > 0 && launch
-      ? adaptVirtualDisplayTargetIfNeeded(targets, launch.target, kinds[0], false)
+    const shouldDefer = guard === 'defer-until-ime-close';
+    shouldDefer && (pendingProfileResizeRef.current = true);
+    const next = guard === 'apply' && mounted.current && targets.length > 0 && launch
+      ? adaptVirtualDisplayTargetIfNeeded(targets, launch.target, kinds[0], false, false)
       : null;
     void (next && launch && connectedId && next.streamTargetId !== launch.target.streamTargetId
-      && setLaunch({ nonce: Date.now(), sessionId: connectedId, target: next }));
+      && (pendingProfileResizeRef.current = false, setLaunch({ nonce: Date.now(), sessionId: connectedId, target: next })));
   };
+  flushProfileResizeRef.current = canAdapt ? () => applyResize('device-profile') : null;
   const unsub = canAdapt
-    ? subscribeHarmonyDeviceProfile(() => {
+    ? subscribeHarmonyDeviceProfile((_profile, source) => {
+      const nowIme = isImeNow();
+      const withinSettle = lastImeActiveAtRef.current > 0
+        && (Date.now() - lastImeActiveAtRef.current) < VIRTUAL_DISPLAY_IME_SETTLE_MS;
+      const guard = decideVirtualDisplayResizeGuard({
+        imeActive: nowIme,
+        withinImeSettleWindow: withinSettle,
+        source,
+      });
+      void (guard === 'defer-until-ime-close' && (pendingProfileResizeRef.current = true));
+      lastSource = source;
       void (timer !== null && window.clearTimeout(timer));
-      timer = window.setTimeout(applyResize, 200);
+      timer = guard === 'apply' ? window.setTimeout(() => applyResize(lastSource), 200) : null;
     })
     : () => {};
   return () => {
+    flushProfileResizeRef.current = null;
     unsub();
     void (timer !== null && window.clearTimeout(timer));
   };
@@ -413,7 +494,7 @@ const applyEscalatedTargets = (sessionId: string, targets: RemoteWindowStreamTar
   const selection = grouped ? resolveGroup(targets, members, slots, kinds, bindings) : undefined;
   const baseTarget = selection ? selection.windows[selection.refs.indexOf(primary)] ?? selection.windows[0]
     : resolveWorkspaceStreamTarget(targets, primary, kinds[0], bindings[0]);
-  const target = adaptVirtualDisplayTargetIfNeeded(targets, baseTarget, kinds[0], grouped);
+  const target = adaptVirtualDisplayTargetIfNeeded(targets, baseTarget, kinds[0], grouped, isImeNow());
   return target
     ? (setGroup(selection), setLaunch({ nonce: Date.now(), sessionId, target }))
     : triggerControlRecover(true);
@@ -524,7 +605,7 @@ if ((message || !intent || !renderRemoteWindow || !onRequestRemoteWindowStreamSt
             ?? (kind === 'host-browser' && selected.adaptedAppTarget
               ? resolveWorkspaceStreamTarget(targets, selected.adaptedAppTarget.streamTargetId, kind, saved)
               : null);
-    return adaptVirtualDisplayTargetIfNeeded(targets, base, kind, grouped);
+    return adaptVirtualDisplayTargetIfNeeded(targets, base, kind, grouped, isImeNow());
   }
   },
       hostId: host?.daemonHostId || content.connectionRef,
