@@ -521,7 +521,10 @@ async fn handle_root_or_ws(
         let catalog = Arc::clone(&state.catalog);
         let transfer = Arc::clone(&state.transfer);
         let delivery = Arc::clone(&state.delivery);
-        return upgrade.on_upgrade(move |socket| handle_ws_socket(socket, host_id, pty, media, catalog, transfer, delivery));
+        return upgrade
+            .max_frame_size(64 * 1024 * 1024)
+            .max_message_size(64 * 1024 * 1024)
+            .on_upgrade(move |socket| handle_ws_socket(socket, host_id, pty, media, catalog, transfer, delivery));
     }
 
     Json(json!({

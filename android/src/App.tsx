@@ -10,7 +10,7 @@ import {
   APP_DEEP_LINK_SESSION_ROUTE_CHIPS,
   APP_DEEP_LINK_SESSION_ROUTE_TABLE } from './live-tui-runtime-chips';
 import { rememberPlayingStream } from './pages/connections-page-helpers';
-import { createFileHubTransportPort, FileHubDrawer } from './pages/FileHubDrawer';
+import { createFileHubTransportPort, FileHubDrawer, type FileHubActiveTargetContext } from './pages/FileHubDrawer';
 import { QuickDropChoiceModal, type PendingQuickDropState } from './components/hub/QuickDropChoiceModal';
 import { QuickDropToast } from './components/hub/QuickDropToast';
 import {
@@ -87,7 +87,11 @@ import {
 import { subscribeNativeForegroundResume } from './lib/native-lifecycle-channel';
 import { formatCompactWorkspaceTabLabel } from './pages/workspace-tab-label';
 import { VIRTUAL_DISPLAY_TARGET_BUNDLE_ID, VIRTUAL_DISPLAY_TARGET_TITLE } from './pages/workspace-stream-target';
-import { capturePanelScreenshotToGlobalClipboard } from './lib/panel-screenshot-clipboard';
+import {
+  capturePanelScreenshotToGlobalClipboard,
+  clipboardImageBase64ToFile,
+} from './lib/panel-screenshot-clipboard';
+import { uploadItemsToFileHubTarget } from './lib/quick-drop-executor';
 import {
   captureActiveWorkspaceTabThumbnail,
   readWorkspaceTabThumbnails,
@@ -112,6 +116,7 @@ import { WorkspaceHomeCloudLayouts } from './pages/WorkspaceLayoutLibrary';
 import type { WorkspacePickerBatchItem } from './pages/ConnectionsWorkspacePickerSection';
 import { setQuadLayout } from './lib/workspace-split-tree';
 import { getFloatingLiveSurface } from './lib/floating-live-surface-registry';
+import { resolveKeyboardLiftPx } from './pages/terminal-keyboard-lift';
 import { FloatingLiveStreamMirror } from './pages/FloatingLiveStreamMirror';
 import { DetachedFloatingStreamHost } from './pages/DetachedFloatingStreamHost';
 import {
@@ -261,6 +266,7 @@ export function AppContent({
   const workspacePickerOriginRef = useRef<{ workspaceId: string; paneId: string; hostId?: string; multiSelect?: boolean; autoApplySingle?: boolean; keepFloating?: boolean } | null>(null);
   const [pendingPaneAttachIntent, setPendingPaneAttachIntent] = useState<{ sessionIds: string[]; paneId: string; nonce: number } | null>(null);
   const [fileHubOpen, setFileHubOpen] = useState(false);
+  const [fileHubContextPaneKey, setFileHubContextPaneKey] = useState<string | null>(null);
   const [clipboardHubOpen, setClipboardHubOpen] = useState(false);
   const [pendingSharedPayload, setPendingSharedPayload] = useState<SharedIntentPayload | null>(null);
   const [pendingDroppedHubItems, setPendingDroppedHubItems] = useState<ResolvedSuperHubDropItem[] | null>(null);
@@ -560,15 +566,84 @@ if (!sid) return;
   const [floatingViewport, setFloatingViewport] = useState<{ width: number; height: number }>(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 390,
     height: typeof window !== 'undefined' ? window.innerHeight : 844 }));
+  const [reportedFloatingKeyboardInsetPx, setReportedFloatingKeyboardInsetPx] = useState<number>(() => {
+    const win = typeof window !== 'undefined'
+      ? (window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number; __ztermNativeImeBottomPx?: number })
+      : null;
+    const harmonyInset = typeof win?.__ZTERM_HARMONY_KEYBOARD_INSET_PX === 'number'
+      ? win.__ZTERM_HARMONY_KEYBOARD_INSET_PX
+      : 0;
+    const nativeImeInset = typeof win?.__ztermNativeImeBottomPx === 'number'
+      ? win.__ztermNativeImeBottomPx
+      : 0;
+    return Math.max(0, Math.round(harmonyInset || nativeImeInset || 0));
+  });
+  const stableFloatingViewportHeightRef = useRef<number>(
+    typeof window !== 'undefined' ? window.innerHeight : 844,
+  );
+  const reportedFloatingKeyboardInsetRef = useRef<number>(reportedFloatingKeyboardInsetPx);
+  reportedFloatingKeyboardInsetRef.current = reportedFloatingKeyboardInsetPx;
   useEffect(() => {
     const syncViewport = () => {
+      const nextHeight = window.innerHeight;
+      stableFloatingViewportHeightRef.current = reportedFloatingKeyboardInsetRef.current <= 0
+        ? nextHeight
+        : Math.max(stableFloatingViewportHeightRef.current, nextHeight);
       setFloatingViewport({
         width: window.innerWidth,
-        height: window.innerHeight });
+        height: nextHeight });
     };
+    const harmonyWin = window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number; __ztermNativeImeBottomPx?: number };
+    const applyKeyboardInset = (rawHeight: unknown) => {
+      const nextInset = Math.max(0, Math.round(Number(rawHeight) || 0));
+      nextInset <= 0 && (stableFloatingViewportHeightRef.current = Math.max(stableFloatingViewportHeightRef.current, window.innerHeight));
+      reportedFloatingKeyboardInsetRef.current = nextInset;
+      setReportedFloatingKeyboardInsetPx((prev) => (prev === nextInset ? prev : nextInset));
+    };
+    const onHarmonyKeyboardInset = (event: Event) => {
+      const detail = (event as CustomEvent<{ height?: number }>).detail;
+      applyKeyboardInset(detail?.height ?? harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX ?? 0);
+    };
+    const onNativeImeInsets = () => {
+      const nativeImePx = Number(harmonyWin.__ztermNativeImeBottomPx || 0);
+      Number.isFinite(nativeImePx) && applyKeyboardInset(nativeImePx);
+    };
+    const visualViewport = window.visualViewport;
+    const onVisualViewportResize = () => {
+      const canUseFallback = Boolean(visualViewport) && typeof harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX !== 'number';
+      const occluded = canUseFallback
+        ? Math.max(
+            0,
+            Math.round((window.innerHeight || 0) - ((visualViewport!.height || 0) + (visualViewport!.offsetTop || 0))),
+          )
+        : -1;
+      canUseFallback && (occluded > 80 ? applyKeyboardInset(occluded) : occluded <= 20 && applyKeyboardInset(0));
+    };
+    syncViewport();
+    const initialHarmony = typeof harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX === 'number' && harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX > 0
+      ? harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX
+      : null;
+    const initialNative = initialHarmony === null && typeof harmonyWin.__ztermNativeImeBottomPx === 'number' && harmonyWin.__ztermNativeImeBottomPx > 0
+      ? harmonyWin.__ztermNativeImeBottomPx
+      : null;
+    initialHarmony !== null
+      ? applyKeyboardInset(initialHarmony)
+      : initialNative !== null && applyKeyboardInset(initialNative);
     window.addEventListener('resize', syncViewport);
-    return () => window.removeEventListener('resize', syncViewport);
+    window.addEventListener('zterm-harmony-keyboard-inset', onHarmonyKeyboardInset);
+    window.addEventListener('zterm-ime-insets-change', onNativeImeInsets);
+    visualViewport?.addEventListener('resize', onVisualViewportResize);
+    return () => {
+      window.removeEventListener('resize', syncViewport);
+      window.removeEventListener('zterm-harmony-keyboard-inset', onHarmonyKeyboardInset);
+      window.removeEventListener('zterm-ime-insets-change', onNativeImeInsets);
+      visualViewport?.removeEventListener('resize', onVisualViewportResize);
+    };
   }, []);
+  const floatingKeyboardLiftPx = resolveKeyboardLiftPx(
+    reportedFloatingKeyboardInsetPx,
+    stableFloatingViewportHeightRef.current,
+  );
   const [workspaceTabThumbnails, setWorkspaceTabThumbnails] = useState(() => readWorkspaceTabThumbnails());
   const thumbnailCaptureCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => {
@@ -1084,6 +1159,7 @@ if ((!content || content.kind === 'tui')) return []; if ((resolveCanonicalMachin
       routingMode?: 'merge-multi-app' | 'standalone-virtual-display' | 'direct-solo-app';
       openInFloatingWindow?: boolean;
       launchAsFloating?: boolean;
+      virtualDisplaySizeMode?: 'manual' | 'adaptive';
     },
   ) => {
 const origin = workspacePickerOriginRef.current;
@@ -1117,7 +1193,8 @@ if ((!origin || origin.workspaceId !== activePage.id || editor?.pane !== origin.
         if ((unwrappedAny)) edit('change', { layout: { ...editor.layout, panes: nextPanes } });
     }
     const selection = workspaceStreamSelection(host.id, target, kind, {
-          streamIsolation: options?.routingMode === 'direct-solo-app' || options?.launchAsFloating || options?.openInFloatingWindow ? 'solo' : undefined });
+          streamIsolation: options?.routingMode === 'direct-solo-app' || options?.launchAsFloating || options?.openInFloatingWindow ? 'solo' : undefined,
+          virtualDisplaySizeMode: options?.virtualDisplaySizeMode });
     if ((options?.launchAsFloating)) {
       pendingFloatAfterCommitRef.current = {
         workspaceId: editor?.newTab ?? activePage.id,
@@ -1219,7 +1296,9 @@ flowLabel3: for (const item of items) {
         continue flowLabel3;
       }
       const streamItem = item as Extract<typeof item, { kind: 'stream' | 'host-browser' }>;
-      const selection = workspaceStreamSelection(streamItem.host.id, streamItem.target, streamItem.kind);
+      const selection = workspaceStreamSelection(streamItem.host.id, streamItem.target, streamItem.kind, {
+        virtualDisplaySizeMode: streamItem.virtualDisplaySizeMode,
+      });
       contents.push(selection);
             if ((streamItem.catalog)) for (const candidate of streamItem.catalog) {
         const entry = workspaceStreamSelection(streamItem.host.id, candidate, streamItem.kind);
@@ -1561,6 +1640,11 @@ workspacePickerOriginRef.current = null;
     const match = /display:virtual:(\d+)x(\d+)/.exec(content.targetRef);
     return match ? { width: Number(match[1]), height: Number(match[2]) } : null;
   }, [activeFloatingCandidate]);
+  const activeFloatingVirtualDisplaySizeMode = useMemo<'manual' | 'adaptive' | null>(() => {
+    const content = activeFloatingCandidate?.content;
+    if (!content || content.kind === 'tui' || !/display:virtual:\d+x\d+/.test(content.targetRef)) return null;
+    return content.virtualDisplaySizeMode === 'manual' ? 'manual' : 'adaptive';
+  }, [activeFloatingCandidate]);
   const [floatingScreenshotBusy, setFloatingScreenshotBusy] = useState(false);
   const [floatingToast, setFloatingToast] = useState<{ readonly tone: 'success' | 'error'; readonly message: string } | null>(null);
   const showFloatingToast = useCallback((tone: 'success' | 'error', message: string) => {
@@ -1587,6 +1671,7 @@ workspacePickerOriginRef.current = null;
       ownerName: VIRTUAL_DISPLAY_TARGET_TITLE,
       title: nextTitle,
       streamIsolation: 'solo',
+      virtualDisplaySizeMode: 'manual',
       ...(content.adaptedAppRef ? { adaptedAppRef: content.adaptedAppRef } : {}),
       ...(content.adaptedAppBundleId ? { adaptedAppBundleId: content.adaptedAppBundleId } : {}),
       ...(content.adaptedAppOwnerName ? { adaptedAppOwnerName: content.adaptedAppOwnerName } : {}),
@@ -1604,7 +1689,7 @@ workspacePickerOriginRef.current = null;
       )),
     };
     workspaceBook.setLayout(targetPage.id, nextLayout);
-    setFloatingMeasuredAspect(width / height);
+    setFloatingMeasuredAspect(null);
     const canonicalHostId = resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections);
     setFloatingEntity((prev) => ({
       ...prev,
@@ -1618,6 +1703,32 @@ workspacePickerOriginRef.current = null;
     }));
     showFloatingToast('success', `已切换触控扩展屏：${width}×${height}`);
   }, [activeFloatingCandidate, book.pages, homeSavedConnections, showFloatingToast, workspaceBook]);
+  const handleResetFloatingVirtualDisplayAdaptive = useCallback(() => {
+    if (!activeFloatingCandidate) return;
+    const targetPage = book.pages.find((page) => page.id === activeFloatingCandidate.workspaceId);
+    const targetPane = targetPage?.layout.panes.find((pane) => pane.id === activeFloatingCandidate.paneId);
+    const activeTab = targetPane?.tabs.find((tab) => tab.id === targetPane.activeTabId);
+    const content = activeTab?.content;
+    if (!targetPage || !targetPane || !activeTab || !content || content.kind === 'tui' || !content.connectionRef) return;
+    const nextContent: WorkspaceContent = {
+      ...content,
+      virtualDisplaySizeMode: 'adaptive',
+    };
+    const nextLayout: AndroidWorkspaceState = {
+      ...targetPage.layout,
+      panes: targetPage.layout.panes.map((pane) => (
+        pane.id !== targetPane.id
+          ? pane
+          : {
+              ...pane,
+              tabs: pane.tabs.map((tab) => (tab.id === activeTab.id ? { ...tab, content: nextContent } : tab)),
+            }
+      )),
+    };
+    workspaceBook.setLayout(targetPage.id, nextLayout);
+    setFloatingMeasuredAspect(null);
+    showFloatingToast('success', '已恢复触控扩展屏自适应');
+  }, [activeFloatingCandidate, book.pages, showFloatingToast, workspaceBook]);
   const handleScreenshotFloating = useCallback(() => {
     if (!activeFloatingCandidate || floatingScreenshotBusy) return;
     setFloatingScreenshotBusy(true);
@@ -1645,6 +1756,72 @@ workspacePickerOriginRef.current = null;
       setFloatingScreenshotBusy(false);
     });
   }, [activeFloatingCandidate, floatingScreenshotBusy, homeSavedConnections, showFloatingToast]);
+  const handleUploadScreenshotFileToHub = useCallback(async (file: File): Promise<{ ok: boolean; message: string }> => {
+    try {
+      const sourceDevice = typeof navigator !== 'undefined' && /OpenHarmony|HarmonyOS/i.test(navigator.userAgent)
+        ? 'HarmonyOS'
+        : (isAndroidShareIntentSupported() ? 'Android' : 'Web');
+      await uploadItemsToFileHubTarget({
+        transport: fileHubTransport,
+        hosts: homeSavedConnections,
+        items: [{
+          id: `shot-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          kind: 'image',
+          label: file.name,
+          file,
+          mimeType: file.type || 'image/png',
+          size: file.size,
+        }],
+        targetId: 'all',
+        sourceDevice,
+      });
+      return { ok: true, message: `已传到中转站：${file.name}` };
+    } catch (error) {
+      return { ok: false, message: `传到中转站失败：${error instanceof Error ? error.message : String(error)}` };
+    }
+  }, [fileHubTransport, homeSavedConnections]);
+  const handleScreenshotFloatingToHub = useCallback(() => {
+    if (!activeFloatingCandidate || floatingScreenshotBusy) return;
+    setFloatingScreenshotBusy(true);
+    const content = activeFloatingCandidate.content;
+    const isStream = Boolean(content && content.kind !== 'tui');
+    const hubHost = isStream && content && content.kind !== 'tui'
+      ? (resolveWorkspaceHostByConnectionRef(homeSavedConnections, content.connectionRef) ?? homeSavedConnections[0] ?? null)
+      : activeFloatingCandidate.session
+        ? (homeSavedConnections.find((host) => sessionSemanticOwnersMatch(host, activeFloatingCandidate.session!)) ?? homeSavedConnections[0] ?? null)
+        : (homeSavedConnections[0] ?? null);
+    const paneElement = typeof document !== 'undefined'
+      ? (document.querySelector('[data-testid="floating-live-mirror"]') as HTMLElement | null)
+      : null;
+    void capturePanelScreenshotToGlobalClipboard({
+      panelKind: isStream ? 'stream' : 'tui',
+      paneKey: activeFloatingCandidate.key,
+      paneElement,
+      hubHost,
+      sourceDevice: 'Android',
+    }).then(async (result) => {
+      if (!result.ok || !result.imagePngBase64) {
+        showFloatingToast('error', result.toastMessage);
+        return;
+      }
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const file = clipboardImageBase64ToFile(result.imagePngBase64, `zterm-shot-${stamp}.png`);
+      const uploaded = await handleUploadScreenshotFileToHub(file);
+      showFloatingToast(uploaded.ok ? 'success' : 'error', uploaded.message);
+    }).catch(() => {
+      showFloatingToast('error', '浮窗截屏传到中转站失败');
+    }).finally(() => {
+      setFloatingScreenshotBusy(false);
+    });
+  }, [activeFloatingCandidate, floatingScreenshotBusy, handleUploadScreenshotFileToHub, homeSavedConnections, showFloatingToast]);
+  const handleOpenFileHubForPane = useCallback((paneId: string) => {
+    setFileHubContextPaneKey(`${activePage.id}::${paneId}`);
+    setFileHubOpen(true);
+  }, [activePage.id]);
+  const handleOpenFileHubFromFloating = useCallback(() => {
+    setFileHubContextPaneKey(activeFloatingCandidate?.key ?? null);
+    setFileHubOpen(true);
+  }, [activeFloatingCandidate]);
   const handleOpenFloatingTargetPicker = useCallback(() => {
     if (!activeFloatingCandidate) return;
     const targetPage = book.pages.find((page) => page.id === activeFloatingCandidate.workspaceId) ?? activePage;
@@ -1733,6 +1910,8 @@ workspacePickerOriginRef.current = null;
             onCloseFloating={() => dispatchFloatingEvent('close')}
             onMeasuredAspect={setFloatingMeasuredAspect}
             sendInput={sendRemoteWindowInput}
+            onRemoteWindowMessage={onRemoteWindowMessage}
+            keyboardInsetPx={floatingKeyboardLiftPx}
           />
         )
         : (
@@ -1748,7 +1927,58 @@ workspacePickerOriginRef.current = null;
     detachedCrossTabStreamActive,
     dispatchFloatingEvent,
     floatingEntity.mode,
+    floatingKeyboardLiftPx,
+    onRemoteWindowMessage,
     selectWorkspace,
+    sendRemoteWindowInput,
+  ]);
+
+  const activeFileHubTarget = useMemo<FileHubActiveTargetContext | null>(() => {
+    const preferredKey = fileHubContextPaneKey
+      ?? (floatingEntity.mode !== 'closed' && floatingEntity.mode !== 'orb' ? activeFloatingCandidate?.key ?? null : null)
+      ?? `${activePage.id}::${activePage.layout.activePaneId}`;
+    const candidate = allFloatingCandidates.find((item) => item.key === preferredKey)
+      ?? activeFloatingCandidate
+      ?? null;
+    if (!candidate) return null;
+    const content = candidate.content;
+    const isStream = Boolean(content && content.kind !== 'tui');
+    const targetHost = isStream && content && content.kind !== 'tui'
+      ? (resolveWorkspaceHostByConnectionRef(homeSavedConnections, content.connectionRef) ?? null)
+      : candidate.session
+        ? (homeSavedConnections.find((host) => sessionSemanticOwnersMatch(host, candidate.session!)) ?? null)
+        : null;
+    return {
+      label: targetHost ? `${candidate.title} · ${targetHost.name}` : candidate.title,
+      targetHost,
+      pastePathText: (path: string) => {
+        if (!isStream && candidate.session) {
+          sendFocusedTerminalInput(candidate.session.id, path);
+          return { ok: true };
+        }
+        const surfaceCtx = getFloatingLiveSurface(candidate.key)?.getSessionContext() ?? null;
+        if (!surfaceCtx) {
+          return { ok: false, error: '当前远端窗口未连接就绪' };
+        }
+        const sent = sendRemoteWindowInput(surfaceCtx.sessionId, {
+          streamId: surfaceCtx.streamId,
+          targetId: surfaceCtx.targetId,
+          event: { kind: 'key', phase: 'down', key: path, code: '', text: path },
+        });
+        return sent
+          ? { ok: true }
+          : { ok: false, error: '远端窗口输入发送失败' };
+      },
+    };
+  }, [
+    activeFloatingCandidate,
+    activePage.id,
+    activePage.layout.activePaneId,
+    allFloatingCandidates,
+    fileHubContextPaneKey,
+    floatingEntity.mode,
+    homeSavedConnections,
+    sendFocusedTerminalInput,
     sendRemoteWindowInput,
   ]);
 
@@ -2113,6 +2343,8 @@ if ((!origin)) return;
             floatingPaneId={activeFloatingCandidate && activeFloatingCandidate.workspaceId === activePage.id ? activeFloatingCandidate.paneId : null}
             onToggleFloatingWindow={handleToggleTopBarFloating}
             onDetachPaneToFloating={(paneId) => detachPaneToFloating(activePage.id, paneId)}
+            onUploadScreenshotToFileHub={handleUploadScreenshotFileToHub}
+            onOpenFileHubForPane={handleOpenFileHubForPane}
             pipBlocked={Boolean(editor || pickerMode || appDialog || permissionChecklist.isOpen || availableManifest || readyUpdatePromptVisible)}
             appForegroundActive={appForegroundActive}
             sessions={terminalSessions}
@@ -2269,14 +2501,20 @@ if ((!origin)) return;
               mode={floatingEntity.mode}
               viewportWidth={floatingViewport.width}
               viewportHeight={floatingViewport.height}
+              stableViewportHeight={stableFloatingViewportHeightRef.current}
+              keyboardInsetPx={floatingKeyboardLiftPx}
               measuredAspect={floatingMeasuredAspect}
               onSelectSource={handleSwitchFloatingSource}
               onOpenTargetPicker={handleOpenFloatingTargetPicker}
               resolutionScale={floatingResolutionScale}
               onSelectResolutionScale={handleSelectFloatingResolutionScale}
               activeVirtualDisplayDims={activeFloatingVirtualDisplayDims}
+              virtualDisplaySizeMode={activeFloatingVirtualDisplaySizeMode}
               onApplyVirtualDisplayResolution={activeFloatingCandidate.content && activeFloatingCandidate.content.kind !== 'tui' ? handleApplyFloatingVirtualDisplayResolution : undefined}
+              onResetVirtualDisplayAdaptive={activeFloatingVirtualDisplayDims ? handleResetFloatingVirtualDisplayAdaptive : undefined}
               onScreenshotFloating={handleScreenshotFloating}
+              onScreenshotToFileHub={handleScreenshotFloatingToHub}
+              onOpenFileHubFromFloating={handleOpenFileHubFromFloating}
               screenshotBusy={floatingScreenshotBusy}
               floatingToast={floatingToast}
               onDismissFloatingToast={clearFloatingToast}
@@ -2383,6 +2621,7 @@ if ((!origin)) return;
         open={fileHubOpen}
         hosts={homeSavedConnections}
         transport={fileHubTransport}
+        activeTarget={activeFileHubTarget}
         initialSharedPayload={pendingSharedPayload}
         onConsumeInitialShared={() => setPendingSharedPayload(null)}
         initialDroppedItems={pendingDroppedHubItems}
@@ -2395,7 +2634,10 @@ if ((!origin)) return;
           setFileHubOpen(false);
           handleOpenSettingsPage();
         }}
-        onClose={() => setFileHubOpen(false)}
+        onClose={() => {
+          setFileHubOpen(false);
+          setFileHubContextPaneKey(null);
+        }}
       />
       <ClipboardHubDrawer
         open={clipboardHubOpen}

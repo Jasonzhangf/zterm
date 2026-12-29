@@ -15,6 +15,7 @@ import {
   pruneExpiredFileHubManifest,
   removeFileHubManifestItem,
   resolveFileHubShareDir,
+  sessionSemanticOwnersMatch,
   sortFileHubItems,
   upsertFileHubManifestItem,
   type AccountFileHubConfig,
@@ -127,10 +128,36 @@ export function createFileHubTransportPort(deps: CreateFileHubTransportPortDeps)
   };
 }
 
+import { REMOTE_DROP_INBOX_DIR } from '../lib/quick-drop-executor';
+import { DeviceClipboardPlugin, isNativeClipboardSupported } from '../plugins/DeviceClipboardPlugin';
+
+export interface FileHubActiveTargetContext {
+  readonly label: string;
+  readonly targetHost: Host | null;
+  readonly pastePathText?: (path: string) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string };
+}
+
+async function copyTextToLocalClipboard(text: string): Promise<boolean> {
+  try {
+    if (isNativeClipboardSupported()) {
+      await DeviceClipboardPlugin.writeText({ value: text });
+      return true;
+    }
+    if (typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export interface FileHubDrawerProps {
   open: boolean;
   hosts: readonly Host[];
   transport?: FileHubTransportPort;
+  activeTarget?: FileHubActiveTargetContext | null;
   initialSharedPayload?: SharedIntentPayload | null;
   onConsumeInitialShared?: () => void;
   initialDroppedItems?: readonly ResolvedSuperHubDropItem[] | null;
@@ -460,6 +487,7 @@ export function FileHubDrawer({
   open,
   hosts,
   transport,
+  activeTarget,
   initialSharedPayload,
   onConsumeInitialShared,
   initialDroppedItems,
@@ -539,6 +567,7 @@ export function FileHubDrawer({
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [pulledPathsByKey, setPulledPathsByKey] = useState<Record<string, string>>({});
   const [statusText, setStatusText] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
   const webFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -829,6 +858,150 @@ export function FileHubDrawer({
     return item.hubRelPath ? `${hubRoot}/${item.hubRelPath}` : (item.remotePath ?? null);
   };
 
+  const targetCacheScope = activeTarget?.targetHost?.id ?? 'local';
+  const getPulledPathCacheKey = (itemId: string) => `${itemId}::${targetCacheScope}`;
+  const rememberPulledPath = (itemId: string, path: string) => {
+    const key = getPulledPathCacheKey(itemId);
+    setPulledPathsByKey((prev) => (prev[key] === path ? prev : { ...prev, [key]: path }));
+  };
+
+  const hostsReferToSameMachine = (a: Host, b: Host): boolean => {
+    if (a.id === b.id) return true;
+    if (a.daemonHostId && b.daemonHostId && a.daemonHostId === b.daemonHostId) return true;
+    if (a.relayDeviceId && b.relayDeviceId && a.relayDeviceId === b.relayDeviceId) return true;
+    return sessionSemanticOwnersMatch(a, b);
+  };
+
+  const materializeItemPathForTarget = async (item: FileHubItem): Promise<string> => {
+    const cacheKey = getPulledPathCacheKey(item.itemId);
+    const cached = pulledPathsByKey[cacheKey];
+    if (cached) return cached;
+    if (!activeHost || !transport) {
+      throw new Error('文件中转站尚未就绪');
+    }
+    const hubRemotePath = resolveItemRemotePath(activeHost, item);
+    if (!hubRemotePath) {
+      throw new Error(`找不到 ${item.fileName} 的中转站路径`);
+    }
+    const targetHost = activeTarget?.targetHost ?? null;
+    if (targetHost) {
+      if (hostsReferToSameMachine(targetHost, activeHost)) {
+        rememberPulledPath(item.itemId, hubRemotePath);
+        return hubRemotePath;
+      }
+      const hubSessionId = await transport.prepareHostSession(activeHost);
+      const bytes = await downloadHubBytesViaTransport(
+        transport,
+        hubSessionId,
+        hubRemotePath,
+        item.fileName,
+      );
+      const targetSessionId = await transport.prepareHostSession(targetHost);
+      const uploaded = await uploadHubChunksViaTransport(
+        transport,
+        targetSessionId,
+        REMOTE_DROP_INBOX_DIR,
+        item.fileName,
+        bytes.length,
+        async (offset, length) => uint8ToBase64(bytes.subarray(offset, offset + length)),
+        { avoidOverwrite: true },
+      );
+      rememberPulledPath(item.itemId, uploaded.filePath);
+      return uploaded.filePath;
+    }
+
+    if (
+      isAndroidNativeDownloadSupported()
+      && typeof StoragePermissionPlugin.downloadUrlToFile === 'function'
+    ) {
+      const directTarget = resolveDirectHttpDownloadTarget(activeHost, hubRemotePath);
+      if (directTarget) {
+        try {
+          const saved = await StoragePermissionPlugin.downloadUrlToFile({
+            requestId: `hub-path-${item.itemId}-${Date.now().toString(36)}`,
+            url: directTarget.url,
+            token: directTarget.token,
+            fileName: item.fileName,
+            destination: 'downloads',
+            totalBytes: Number.isInteger(item.bytes) && item.bytes > 0 ? item.bytes : undefined,
+          });
+          const localPath = saved.path?.trim() || hubRemotePath;
+          rememberPulledPath(item.itemId, localPath);
+          return localPath;
+        } catch {
+          // Fall back to WS transport download when direct HTTP endpoint is unreachable.
+        }
+      }
+    }
+    const hubSessionId = await transport.prepareHostSession(activeHost);
+    const bytes = await downloadHubBytesViaTransport(
+      transport,
+      hubSessionId,
+      hubRemotePath,
+      item.fileName,
+    );
+    const saved = await saveLocalFileAndInvoke({
+      fileName: item.fileName,
+      bytes,
+      mode: 'open',
+      invokeImmediately: false,
+    });
+    const resolvedPath = saved.path?.trim() || hubRemotePath;
+    rememberPulledPath(item.itemId, resolvedPath);
+    return resolvedPath;
+  };
+
+  const handlePullAndCopyPath = async (item: FileHubItem) => {
+    setBusyId(item.itemId);
+    setErrorText(null);
+    setStatusText(`正在拉取 ${item.fileName} 路径...`);
+    try {
+      const resolvedPath = await materializeItemPathForTarget(item);
+      const copied = await copyTextToLocalClipboard(resolvedPath);
+      setStatusText(
+        copied
+          ? `已复制路径：${resolvedPath}`
+          : `已拉取到本地路径：${resolvedPath}（可手动复制）`,
+      );
+    } catch (err) {
+      setErrorText(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handlePullAndPastePath = async (item: FileHubItem) => {
+    if (!activeTarget?.pastePathText) {
+      await handlePullAndCopyPath(item);
+      return;
+    }
+    setBusyId(item.itemId);
+    setErrorText(null);
+    setStatusText(`正在拉取 ${item.fileName} 并准备贴入...`);
+    let resolvedPath: string | null = null;
+    try {
+      resolvedPath = await materializeItemPathForTarget(item);
+      await copyTextToLocalClipboard(resolvedPath);
+      const pasteResult = await activeTarget.pastePathText(resolvedPath);
+      if (pasteResult.ok) {
+        setStatusText(`已拉取并贴入：${resolvedPath}`);
+        onClose();
+        return;
+      }
+      const errMsg = pasteResult.error?.trim() || '目标窗口未接受输入';
+      setErrorText(`自动粘贴失败（${errMsg}），文件已拉取到 ${resolvedPath} 且路径已复制，可点击「复制路径」手动粘贴。`);
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      if (resolvedPath) {
+        setErrorText(`自动粘贴失败（${errMsg}），文件已拉取到 ${resolvedPath} 且路径已复制，可点击「复制路径」手动粘贴。`);
+      } else {
+        setErrorText(errMsg);
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handlePullAndInvoke = async (item: FileHubItem, mode: 'open' | 'share') => {
     if (!activeHost || !transport) return;
     const remotePath = resolveItemRemotePath(activeHost, item);
@@ -853,6 +1026,7 @@ export function FileHubDrawer({
               destination: 'downloads',
               totalBytes: Number.isInteger(item.bytes) && item.bytes > 0 ? item.bytes : undefined,
             });
+            if (saved.path?.trim()) rememberPulledPath(item.itemId, saved.path.trim());
             await StoragePermissionPlugin.openFile({ path: saved.path });
             setStatusText(`已保存并打开：${saved.fileName || item.fileName}`);
             return;
@@ -877,6 +1051,7 @@ export function FileHubDrawer({
       if (!result.ok) {
         setErrorText(result.error || `保存 ${item.fileName} 失败`);
       } else {
+        if (result.path?.trim()) rememberPulledPath(item.itemId, result.path.trim());
         setStatusText(`已保存并${mode === 'share' ? '拉起分享' : '打开'}：${result.fileName}`);
       }
     } catch (err) {
@@ -1165,6 +1340,24 @@ export function FileHubDrawer({
             </AmbientButton>
           </div>
         </div>
+        {activeTarget ? (
+          <div
+            data-testid="file-hub-active-target-banner"
+            style={{
+              fontSize: 12,
+              padding: '6px 10px',
+              borderRadius: 6,
+              border: '1px solid var(--zterm-panel-border, rgba(255, 255, 255, 0.14))',
+              background: 'var(--zterm-panel-surface, rgba(255, 255, 255, 0.05))',
+              color: 'var(--zterm-panel-text, #f8fafc)',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {`当前窗口：${activeTarget.label}`}
+          </div>
+        ) : null}
 
         {!activeHost ? (
           <div
@@ -1370,6 +1563,7 @@ export function FileHubDrawer({
           ) : (
             visibleItems.map((item) => {
               const selected = selectedIds.has(item.itemId);
+              const pulledPath = pulledPathsByKey[getPulledPathCacheKey(item.itemId)] ?? null;
               const shortTime = formatFileHubShortTime(item.createdAt);
               const targetLabel = item.targetDevices.length === 0 || item.targetDevices.includes('*') || item.targetDevices.includes('all')
                 ? '全部'
@@ -1387,9 +1581,8 @@ export function FileHubDrawer({
                   }}
                   style={{
                     display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 10,
+                    flexDirection: 'column',
+                    gap: 6,
                     padding: '10px 12px',
                     borderRadius: 8,
                     background: selected ? 'rgba(239,68,68,0.12)' : 'var(--zterm-panel-surface, rgba(255,255,255,0.05))',
@@ -1397,26 +1590,77 @@ export function FileHubDrawer({
                     cursor: busyId === item.itemId ? 'wait' : 'pointer',
                   }}
                 >
-                  {editMode ? (
-                    <input
-                      type="checkbox"
-                      checked={selected}
-                      data-testid={`file-hub-select-${item.itemId}`}
-                      aria-label={`选择 ${item.fileName}`}
-                      onChange={() => toggleSelectItem(item.itemId)}
-                      onClick={(e) => e.stopPropagation()}
-                      style={{ width: 18, height: 18, flexShrink: 0, cursor: 'pointer' }}
-                    />
-                  ) : null}
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {item.fileName}
-                    </div>
-                    <div style={{ fontSize: 11, opacity: 0.68, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {`${formatHubBytes(item.bytes)} · ${item.sourceDevice}${shortTime ? ` · ${shortTime}` : ''} · → ${targetLabel}`}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                    {editMode ? (
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        data-testid={`file-hub-select-${item.itemId}`}
+                        aria-label={`选择 ${item.fileName}`}
+                        onChange={() => toggleSelectItem(item.itemId)}
+                        onClick={(e) => e.stopPropagation()}
+                        style={{ width: 18, height: 18, flexShrink: 0, cursor: 'pointer' }}
+                      />
+                    ) : null}
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {item.fileName}
+                      </div>
+                      <div style={{ fontSize: 11, opacity: 0.68, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {`${formatHubBytes(item.bytes)} · ${item.sourceDevice}${shortTime ? ` · ${shortTime}` : ''} · → ${targetLabel}`}
+                      </div>
                     </div>
                   </div>
-                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                  {pulledPath ? (
+                    <div
+                      data-testid={`file-hub-item-path-${item.itemId}`}
+                      onClick={(e) => e.stopPropagation()}
+                      style={{
+                        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                        fontSize: 11,
+                        padding: '4px 8px',
+                        borderRadius: 6,
+                        background: 'rgba(15, 23, 42, 0.55)',
+                        border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.12))',
+                        color: 'var(--zterm-panel-text, #e2e8f0)',
+                        wordBreak: 'break-all',
+                        userSelect: 'text',
+                      }}
+                    >
+                      {pulledPath}
+                    </div>
+                  ) : null}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end' }}>
+                    {!editMode && activeTarget?.pastePathText ? (
+                      <AmbientButton
+                        type="button"
+                        variant="option"
+                        data-testid={`file-hub-pull-paste-${item.itemId}`}
+                        disabled={busyId === item.itemId}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handlePullAndPastePath(item);
+                        }}
+                        style={{ padding: '5px 9px', borderRadius: 6, fontSize: 12, minHeight: 28, whiteSpace: 'nowrap' }}
+                      >
+                        拉取并贴入
+                      </AmbientButton>
+                    ) : null}
+                    {!editMode ? (
+                      <AmbientButton
+                        type="button"
+                        variant="option"
+                        data-testid={`file-hub-copy-path-${item.itemId}`}
+                        disabled={busyId === item.itemId}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handlePullAndCopyPath(item);
+                        }}
+                        style={{ padding: '5px 9px', borderRadius: 6, fontSize: 12, minHeight: 28, whiteSpace: 'nowrap' }}
+                      >
+                        {pulledPath ? '复制路径' : '拉取路径'}
+                      </AmbientButton>
+                    ) : null}
                     {!editMode ? (
                       <AmbientButton
                         type="button"
@@ -1427,7 +1671,7 @@ export function FileHubDrawer({
                           e.stopPropagation();
                           void handlePullAndInvoke(item, 'share');
                         }}
-                        style={{ padding: '5px 9px', borderRadius: 8, fontSize: 12, minHeight: 28, whiteSpace: 'nowrap' }}
+                        style={{ padding: '5px 9px', borderRadius: 6, fontSize: 12, minHeight: 28, whiteSpace: 'nowrap' }}
                       >
                         分享
                       </AmbientButton>
@@ -1441,7 +1685,7 @@ export function FileHubDrawer({
                         e.stopPropagation();
                         void handleRemoveItem(item);
                       }}
-                      style={{ padding: '5px 8px', borderRadius: 8, fontSize: 12, minHeight: 28, whiteSpace: 'nowrap' }}
+                      style={{ padding: '5px 8px', borderRadius: 6, fontSize: 12, minHeight: 28, whiteSpace: 'nowrap' }}
                     >
                       删除
                     </AmbientButton>

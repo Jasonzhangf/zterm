@@ -199,6 +199,42 @@ pub(crate) fn fit_capture_resolution_for_host(
     }
 }
 
+pub(crate) fn resolve_virtual_display_capture_size(
+    is_linux: bool,
+    requested_virtual_size: Option<(u32, u32)>,
+    display_bounds: Option<(f64, f64, f64, f64)>,
+    max_capture_w: u32,
+    max_capture_h: u32,
+    fallback: (u32, u32),
+) -> (u32, u32) {
+    let Some((req_w, req_h)) = requested_virtual_size else {
+        return fallback;
+    };
+    if is_linux {
+        return crate::linux_browser_policy::select_linux_virtual_display_capture_size(
+            true,
+            requested_virtual_size,
+            fallback,
+        );
+    }
+    let (raw_w, raw_h) = match display_bounds {
+        Some((_, _, bw, bh)) if bw >= 320.0 && bh >= 240.0 => {
+            (bw.round() as u32, bh.round() as u32)
+        }
+        _ => (req_w, req_h),
+    };
+    let vw = raw_w.clamp(320, 3840) & !1;
+    let vh = raw_h.clamp(240, 2160) & !1;
+    if max_capture_w >= 320 && max_capture_h >= 240 && (max_capture_w < vw || max_capture_h < vh) {
+        let scale = (max_capture_w as f64 / vw as f64).min(max_capture_h as f64 / vh as f64);
+        let scaled_w = (((vw as f64 * scale).round() as u32).clamp(320, max_capture_w)) & !1;
+        let scaled_h = (((vh as f64 * scale).round() as u32).clamp(240, max_capture_h)) & !1;
+        (scaled_w, scaled_h)
+    } else {
+        (vw, vh)
+    }
+}
+
 fn initial_bitrate(workspace: bool, pixels: u64, requested: u32, limit: u32) -> u32 {
     use crate::media_chips::{initial_budget_chips, InitialBudgetColdPolicy, InitialBudgetHotInput};
     use pipeline_runtime::ontology::CompositeChip as _;
@@ -1178,6 +1214,62 @@ mod watchdog_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn resolve_virtual_display_capture_size_uses_actual_bounds_and_never_upscales() {
+        // Non-virtual display delegates to fallback unchanged.
+        assert_eq!(
+            resolve_virtual_display_capture_size(false, None, Some((0.0, 0.0, 500.0, 600.0)), 1920, 1080, (1280, 720)),
+            (1280, 720)
+        );
+        // 500x600 manual virtual display stays exact even when client profile caps are much larger.
+        assert_eq!(
+            resolve_virtual_display_capture_size(
+                false,
+                Some((500, 600)),
+                Some((0.0, 0.0, 500.0, 600.0)),
+                1080,
+                1920,
+                (1080, 1920),
+            ),
+            (500, 600)
+        );
+        assert_eq!(
+            resolve_virtual_display_capture_size(
+                false,
+                Some((500, 600)),
+                Some((0.0, 0.0, 500.0, 600.0)),
+                1920,
+                1080,
+                (1920, 1080),
+            ),
+            (500, 600)
+        );
+        // Smaller client cap downscales proportionally without distortion (even dims, >= 320x240).
+        assert_eq!(
+            resolve_virtual_display_capture_size(
+                false,
+                Some((500, 600)),
+                Some((0.0, 0.0, 500.0, 600.0)),
+                376,
+                450,
+                (1920, 1080),
+            ),
+            (374, 450)
+        );
+        // Falls back to requested virtual dims if display_bounds is missing.
+        assert_eq!(
+            resolve_virtual_display_capture_size(
+                false,
+                Some((500, 600)),
+                None,
+                1920,
+                1080,
+                (1920, 1080),
+            ),
+            (500, 600)
+        );
     }
 }
 
@@ -4031,7 +4123,15 @@ pub(crate) async fn handle_start_v2(
                 } else {
                     let vbounds = lease.bounds();
                     if let Ok(guards) = tokio::task::spawn_blocking(move || {
-                        restore_pinned_apps_to_virtual_display(vbounds)
+                        let pinned = restore_pinned_apps_to_virtual_display(vbounds);
+                        let tracked: Vec<(i32, u32)> =
+                            pinned.iter().map(|g| (g.pid(), g.window_id())).collect();
+                        crate::virtual_display::maximize_windows_on_virtual_display(
+                            None,
+                            vbounds,
+                            &tracked,
+                        );
+                        pinned
                     })
                     .await
                     {
@@ -4112,19 +4212,21 @@ pub(crate) async fn handle_start_v2(
     let is_smooth = req.video_profile.preference.eq_ignore_ascii_case("smooth");
     let high_fps_or_game = game_mode || req.video_profile.max_frame_rate_fps >= 60;
     let max_allowed_bps = resolve_stream_max_bitrate_cap(relay_only, is_smooth, high_fps_or_game);
-    let (capture_width, capture_height) =
-        crate::linux_browser_policy::select_linux_virtual_display_capture_size(
-            cfg!(target_os = "linux"),
-            requested_virtual_size,
-            fit_capture_resolution_for_host(
-                req.video_profile.max_capture_width,
-                req.video_profile.max_capture_height,
-                display_bounds,
-                is_smooth,
-                relay_only,
-                target_display_id != 0 || (target_window_id == 0 && !workspace),
-            ),
-        );
+    let (capture_width, capture_height) = resolve_virtual_display_capture_size(
+        cfg!(target_os = "linux"),
+        requested_virtual_size,
+        display_bounds,
+        req.video_profile.max_capture_width,
+        req.video_profile.max_capture_height,
+        fit_capture_resolution_for_host(
+            req.video_profile.max_capture_width,
+            req.video_profile.max_capture_height,
+            display_bounds,
+            is_smooth,
+            relay_only,
+            target_display_id != 0 || (target_window_id == 0 && !workspace),
+        ),
+    );
     let pixels = (capture_width as u64) * (capture_height as u64);
     let effective_bitrate_bps = initial_bitrate(workspace, pixels, req.video_profile.max_bitrate_bps, max_allowed_bps);
     let lane = classify_encoder_quality_lane(relay_only, is_smooth, effective_bitrate_bps);

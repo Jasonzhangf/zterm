@@ -1858,3 +1858,27 @@ pub fn set_window_bounds_for_window(
         ok
     }
 }
+
+pub fn maximize_window_on_bounds(
+    pid: i32,
+    window_id: u32,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> bool {
+    let moved = set_window_bounds_for_window(pid, window_id, x, y, width, height);
+    if moved && window_id > 0 {
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        if let Some((left, top, cur_w, cur_h)) = get_window_bounds(window_id) {
+            let needs_retry = (left - x).abs() > 8.0
+                || (top - y).abs() > 8.0
+                || (cur_w - width).abs() > 8.0
+                || (cur_h - height).abs() > 8.0;
+            if needs_retry {
+                return set_window_bounds_for_window(pid, window_id, x, y, width, height);
+            }
+        }
+    }
+    moved
+}

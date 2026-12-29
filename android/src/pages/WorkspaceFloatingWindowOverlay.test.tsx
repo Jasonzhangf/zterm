@@ -492,6 +492,109 @@ describe('WorkspaceFloatingWindowOverlay', () => {
     expect(parseFloat(restoredOrb.style.top)).toBe(saved!.orbPos.y);
   });
 
+  it('lifts window mode above soft keyboard without mutating persisted boxPos, and restores top when keyboard closes', () => {
+    const view = render(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::pane-win', workspaceId: 'ws-1', paneId: 'pane-win', title: 'Windows', sourceAspect: 16 / 10 }]}
+        activeKey="ws-1::pane-win"
+        mode="window"
+        viewportWidth={400}
+        viewportHeight={840}
+        stableViewportHeight={840}
+        keyboardInsetPx={0}
+        onSelectSource={vi.fn()}
+        onDispatchEvent={vi.fn()}
+        streamContent={<div>LIVE</div>}
+      />,
+    );
+
+    const header = screen.getByTestId('workspace-floating-header');
+    fireEvent.pointerDown(header, { pointerId: 21, clientX: 250, clientY: 80 });
+    fireEvent.pointerMove(header, { pointerId: 21, clientX: 250, clientY: 560 });
+    fireEvent.pointerUp(header, { pointerId: 21, clientX: 250, clientY: 560 });
+
+    const win = screen.getByTestId('workspace-floating-window') as HTMLElement;
+    const baseTop = parseFloat(win.style.top);
+    const baseHeight = parseFloat(win.style.height);
+    const savedBeforeIme = readPersistedBusinessFloatingGeometry();
+    expect(baseTop).toBeGreaterThan(400);
+
+    view.rerender(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::pane-win', workspaceId: 'ws-1', paneId: 'pane-win', title: 'Windows', sourceAspect: 16 / 10 }]}
+        activeKey="ws-1::pane-win"
+        mode="window"
+        viewportWidth={400}
+        viewportHeight={840}
+        stableViewportHeight={840}
+        keyboardInsetPx={340}
+        onSelectSource={vi.fn()}
+        onDispatchEvent={vi.fn()}
+        streamContent={<div>LIVE</div>}
+      />,
+    );
+
+    const liftedTop = parseFloat(win.style.top);
+    const liftedHeight = parseFloat(win.style.height);
+    expect(liftedTop).toBeLessThan(baseTop);
+    expect(liftedTop + liftedHeight).toBeLessThanOrEqual(840 - 340 - 8);
+    expect(readPersistedBusinessFloatingGeometry()?.boxPos).toEqual(savedBeforeIme?.boxPos);
+
+    view.rerender(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::pane-win', workspaceId: 'ws-1', paneId: 'pane-win', title: 'Windows', sourceAspect: 16 / 10 }]}
+        activeKey="ws-1::pane-win"
+        mode="window"
+        viewportWidth={400}
+        viewportHeight={840}
+        stableViewportHeight={840}
+        keyboardInsetPx={0}
+        onSelectSource={vi.fn()}
+        onDispatchEvent={vi.fn()}
+        streamContent={<div>LIVE</div>}
+      />,
+    );
+
+    expect(parseFloat(win.style.top)).toBe(baseTop);
+    expect(parseFloat(win.style.height)).toBe(baseHeight);
+  });
+
+  it('shrinks expanded floating window above soft keyboard using bottom inset', () => {
+    const view = render(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::pane-exp', workspaceId: 'ws-1', paneId: 'pane-exp', title: 'Windows', sourceAspect: 16 / 10 }]}
+        activeKey="ws-1::pane-exp"
+        mode="expanded"
+        viewportWidth={400}
+        viewportHeight={840}
+        stableViewportHeight={840}
+        keyboardInsetPx={0}
+        onSelectSource={vi.fn()}
+        onDispatchEvent={vi.fn()}
+        streamContent={<div>LIVE</div>}
+      />,
+    );
+    const win = screen.getByTestId('workspace-floating-window') as HTMLElement;
+    expect(win.style.height).toBe('100dvh');
+
+    view.rerender(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::pane-exp', workspaceId: 'ws-1', paneId: 'pane-exp', title: 'Windows', sourceAspect: 16 / 10 }]}
+        activeKey="ws-1::pane-exp"
+        mode="expanded"
+        viewportWidth={400}
+        viewportHeight={840}
+        stableViewportHeight={840}
+        keyboardInsetPx={320}
+        onSelectSource={vi.fn()}
+        onDispatchEvent={vi.fn()}
+        streamContent={<div>LIVE</div>}
+      />,
+    );
+    expect(win.style.bottom).toBe('320px');
+    expect(win.style.height).toBe('auto');
+  });
+
   it('opens host/target picker directly on single-entry title tap and offers target picking & live resolution controls', () => {
     const onOpenTargetPicker = vi.fn();
     const onSelectResolutionScale = vi.fn();
@@ -569,6 +672,7 @@ describe('WorkspaceFloatingWindowOverlay', () => {
 
   it('layers floating window/orb/menu above workspace pane actions and supports screenshot + manual virtual display resolution', () => {
     const onApplyVirtualDisplayResolution = vi.fn();
+    const onResetVirtualDisplayAdaptive = vi.fn();
     const onScreenshotFloating = vi.fn();
     const onDispatchEvent = vi.fn();
 
@@ -580,7 +684,9 @@ describe('WorkspaceFloatingWindowOverlay', () => {
         viewportWidth={1280}
         viewportHeight={800}
         activeVirtualDisplayDims={{ width: 1280, height: 800 }}
+        virtualDisplaySizeMode="manual"
         onApplyVirtualDisplayResolution={onApplyVirtualDisplayResolution}
+        onResetVirtualDisplayAdaptive={onResetVirtualDisplayAdaptive}
         onScreenshotFloating={onScreenshotFloating}
         floatingToast={{ tone: 'success', message: '已复制截屏' }}
         onSelectSource={vi.fn()}
@@ -604,7 +710,15 @@ describe('WorkspaceFloatingWindowOverlay', () => {
     const resBtn = screen.getByTestId('workspace-floating-resolution-btn');
     expect(resBtn.textContent).toBe('1280×800');
     fireEvent.click(resBtn);
-    expect(Number(screen.getByTestId('workspace-floating-controls-menu').style.zIndex)).toBeGreaterThanOrEqual(180);
+    const controlsMenu = screen.getByTestId('workspace-floating-controls-menu');
+    expect(Number(controlsMenu.style.zIndex)).toBeGreaterThanOrEqual(180);
+    expect(controlsMenu.textContent).toContain('手动 1280×800');
+    fireEvent.click(screen.getByTestId('workspace-floating-vdisp-adaptive-btn'));
+    expect(onResetVirtualDisplayAdaptive).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('workspace-floating-controls-menu')).toBeNull();
+
+    // Reopen menu to test validation, custom dimensions, and presets.
+    fireEvent.click(resBtn);
 
     // Invalid odd width shows inline alert without invoking callback.
     fireEvent.change(screen.getByTestId('workspace-floating-virtual-width'), { target: { value: '999' } });
@@ -639,5 +753,51 @@ describe('WorkspaceFloatingWindowOverlay', () => {
       />,
     );
     expect(Number(screen.getByTestId('workspace-floating-orb').style.zIndex)).toBeGreaterThanOrEqual(165);
+  });
+
+  it('opens screenshot + FileHub menu when hub actions are provided', () => {
+    const onScreenshotFloating = vi.fn();
+    const onScreenshotToFileHub = vi.fn();
+    const onOpenFileHubFromFloating = vi.fn();
+    render(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::desktop', workspaceId: 'ws-1', paneId: 'desktop', title: '全屏桌面', sourceAspect: 16 / 9 }]}
+        activeKey="ws-1::desktop"
+        mode="window"
+        viewportWidth={1280}
+        viewportHeight={800}
+        onSelectSource={vi.fn()}
+        onScreenshotFloating={onScreenshotFloating}
+        onScreenshotToFileHub={onScreenshotToFileHub}
+        onOpenFileHubFromFloating={onOpenFileHubFromFloating}
+        resolutionScale="native"
+        onSelectResolutionScale={vi.fn()}
+        onDispatchEvent={vi.fn()}
+        streamContent={<div>LIVE</div>}
+      />,
+    );
+
+    const btn = screen.getByTestId('workspace-floating-screenshot-btn');
+    const resBtn = screen.getByTestId('workspace-floating-resolution-btn');
+    fireEvent.click(btn);
+    expect(screen.getByTestId('workspace-floating-screenshot-menu')).toBeTruthy();
+    // Mutual exclusion: opening resolution menu closes screenshot menu and vice versa.
+    fireEvent.click(resBtn);
+    expect(screen.queryByTestId('workspace-floating-screenshot-menu')).toBeNull();
+    expect(screen.getByTestId('workspace-floating-controls-menu')).toBeTruthy();
+    fireEvent.click(btn);
+    expect(screen.queryByTestId('workspace-floating-controls-menu')).toBeNull();
+    expect(screen.getByTestId('workspace-floating-screenshot-menu')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('workspace-floating-screenshot-copy'));
+    expect(onScreenshotFloating).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('workspace-floating-screenshot-menu')).toBeNull();
+
+    fireEvent.click(btn);
+    fireEvent.click(screen.getByTestId('workspace-floating-screenshot-hub'));
+    expect(onScreenshotToFileHub).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(btn);
+    fireEvent.click(screen.getByTestId('workspace-floating-screenshot-open-hub'));
+    expect(onOpenFileHubFromFloating).toHaveBeenCalledTimes(1);
   });
 });

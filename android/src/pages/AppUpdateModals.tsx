@@ -158,7 +158,7 @@ export function AppUpdateModals({
           style={{
             position: 'fixed',
             inset: 0,
-            zIndex: 130,
+            zIndex: 300,
             backgroundColor: 'var(--zterm-settings-overlay)',
             display: 'flex',
             alignItems: 'center',

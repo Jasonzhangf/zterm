@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
+  REMOTE_WINDOW_STAGE_FONT_TIERS,
   applyQuadRailSelection,
   formatRemoteWindowAppName,
   normalizeAtlasPolicyOverride,
+  readSelectedStageFontTier,
   readSharedNetworkHudOpen,
+  readStageFontTierConfig,
   reconcileQuadMainPaneIds,
   remoteNetworkHudSignalChannel,
   reorderArrayItemById,
@@ -11,13 +15,18 @@ import {
   resolveEffectiveQuadMainColumns,
   resolveQuadMainSplitCapacity,
   sessionSemanticOwnersMatch,
+  writeSelectedStageFontTier,
   writeSharedNetworkHudOpen,
+  writeStageFontTierConfig,
   type AtlasPolicyOverride,
   type QuadMainColumnCount,
+  type RemoteWindowStageFontTierConfig,
+  type RemoteWindowStageFontTierId,
 } from '@zterm/shared';
 import {
   buildAtlasStreamPrimaryTargetIds,
   capturePanelScreenshotToGlobalClipboard,
+  clipboardImageBase64ToFile,
 } from '../lib/panel-screenshot-clipboard';
 import {
   readRemoteWindowResolutionScale,
@@ -90,6 +99,16 @@ const title = stream.title?.trim() ?? '';
 const separatorIdx = title.indexOf(' · ');
 const suffix = separatorIdx >= 0 ? title.slice(separatorIdx + 3).trim() : '';
 return ((siblingBaseCounts.get(base) ?? 0) > 1 && suffix && suffix !== base) ? (`${base} · ${suffix}`) : (base);
+}
+
+const STAGE_WINDOW_DIM_RULES = Object.freeze([
+  { check: (w: number, h: number) => !Number.isFinite(w) || !Number.isFinite(h), message: '请输入有效的宽和高' },
+  { check: (w: number, _h: number) => w < 240 || w > 2400, message: '宽度范围 240–2400 px' },
+  { check: (_w: number, h: number) => h < 288 || h > 2880, message: '高度范围 288–2880 px' },
+]);
+
+function validateStageWindowDimensions(width: number, height: number): string | null {
+  return STAGE_WINDOW_DIM_RULES.find((rule) => rule.check(width, height))?.message ?? null;
 }
 
 type SharedRemoteWindowSlotProps = Omit<
@@ -172,6 +191,8 @@ export interface UseTerminalWorkspaceStageProjectionOptions {
   readonly floatingPaneId?: string | null;
   readonly onToggleFloatingWindow?: () => void;
   readonly onDetachPaneToFloating?: (paneId: string) => void;
+  readonly onUploadScreenshotToFileHub?: (file: File) => Promise<{ ok: boolean; message: string }>;
+  readonly onOpenFileHubForPane?: (paneId: string) => void;
 }
 
 type StageMicroIconKind = 'camera' | 'float' | 'more';
@@ -274,6 +295,8 @@ export function useTerminalWorkspaceStageProjection({
   floatingPaneId = null,
   onToggleFloatingWindow,
   onDetachPaneToFloating,
+  onUploadScreenshotToFileHub,
+  onOpenFileHubForPane,
 }: UseTerminalWorkspaceStageProjectionOptions) {
   const floatingPaneUnsubscribersRef = useRef<Map<string, () => void>>(new Map());
   const floatingPaneSessionCtxRef = useRef<Map<string, FloatingLiveSurfaceSessionContext>>(new Map());
@@ -311,10 +334,24 @@ export function useTerminalWorkspaceStageProjection({
   const hasQuadOrTiled = Boolean(quad || adaptive.tiledFromQuad);
   const [localQuadMainColumns, setLocalQuadMainColumns] = useState<QuadMainColumnCount | undefined>(undefined);
   const [localQuadMainPaneIds, setLocalQuadMainPaneIds] = useState<readonly string[]>([]);
-  const [localAtlasPolicyOverride, setLocalAtlasPolicyOverride] = useState<AtlasPolicyOverride>('auto');
   const [openPaneMenuId, setOpenPaneMenuId] = useState<string | null>(null);
+  const [screenshotMenuAnchor, setScreenshotMenuAnchor] = useState<{
+    readonly pane: AndroidWorkspacePane;
+    readonly session: Session | null;
+    readonly stream: StreamBinding | null;
+    readonly triggerEl: HTMLElement;
+    readonly top: number;
+    readonly left: number;
+    readonly width: number;
+  } | null>(null);
+  const screenshotMenuRef = useRef<HTMLDivElement | null>(null);
   const [paneRetryNonces, setPaneRetryNonces] = useState<Readonly<Record<string, number>>>({});
   const [resolutionScalePref, setResolutionScalePref] = useState<RemoteWindowResolutionScale>(() => readRemoteWindowResolutionScale());
+  const [stageFontTier, setStageFontTier] = useState<RemoteWindowStageFontTierId>(() => readSelectedStageFontTier());
+  const [stageFontTiers, setStageFontTiers] = useState<RemoteWindowStageFontTierConfig>(() => readStageFontTierConfig());
+  const [customFontWidth, setCustomFontWidth] = useState<string>(() => String(readStageFontTierConfig()[readSelectedStageFontTier()].width));
+  const [customFontHeight, setCustomFontHeight] = useState<string>(() => String(readStageFontTierConfig()[readSelectedStageFontTier()].height));
+  const [customFontError, setCustomFontError] = useState<string | null>(null);
   const [screenshotToast, setScreenshotToast] = useState<{
     readonly id: number;
     readonly tone: 'success' | 'error';
@@ -322,6 +359,39 @@ export function useTerminalWorkspaceStageProjection({
   } | null>(null);
   const showScreenshotToast = (tone: 'success' | 'error', message: string) => {
     setScreenshotToast({ id: Date.now() + Math.random(), tone, message });
+  };
+  const resolveControlSessionId = (stream: StreamBinding | null): string | null => {
+    const host = stream ? resolveWorkspaceHostByConnectionRef(workspaceHosts ?? [], stream.connectionRef) : null;
+    const byOwner = host
+      ? workspaceControls?.find((item) => sessionSemanticOwnersMatch(host, item))?.id
+      : undefined;
+    const byRef = stream
+      ? workspaceControls?.find((item) => item.id === stream.connectionRef)?.id
+      : undefined;
+    return byOwner ?? byRef ?? sharedRemoteWindowSlotProps.activeSessionId ?? null;
+  };
+  const dispatchPaneFontScale = (
+    sessionId: string,
+    tier: RemoteWindowStageFontTierId,
+    nextTiers: RemoteWindowStageFontTierConfig,
+  ) => {
+    writeSelectedStageFontTier(tier);
+    const saved = writeStageFontTierConfig(nextTiers);
+    setStageFontTier(tier);
+    setStageFontTiers(saved);
+    setCustomFontWidth(String(saved[tier].width));
+    setCustomFontHeight(String(saved[tier].height));
+    setCustomFontError(null);
+    sharedRemoteWindowSlotProps.sendStageControl?.(
+      sessionId,
+      'remote-window-stage-font-scale-request',
+      {
+        requestId: `android-pane-font-${Date.now()}`,
+        tier,
+        tiers: saved,
+      },
+    );
+    showScreenshotToast('success', `已设置窗口分辨率 ${saved[tier].width}×${saved[tier].height}`);
   };
   useEffect(() => {
     const timer = screenshotToast ? window.setTimeout(() => setScreenshotToast(null), 2400) : null;
@@ -336,30 +406,31 @@ export function useTerminalWorkspaceStageProjection({
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [openPaneMenuId]);
+  useEffect(() => {
+    if (!screenshotMenuAnchor) return undefined;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && (screenshotMenuRef.current?.contains(target) || screenshotMenuAnchor.triggerEl.contains(target))) return;
+      setScreenshotMenuAnchor(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setScreenshotMenuAnchor(null);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [screenshotMenuAnchor]);
   const desiredQuadMainColumns = workspace.quadMainColumns ?? localQuadMainColumns;
   const quadMainPaneIdsState = workspace.quadMainPaneIds ?? localQuadMainPaneIds;
   const atlasPolicyOverride: AtlasPolicyOverride = normalizeAtlasPolicyOverride(
-    workspace.atlasPolicyOverride ?? localAtlasPolicyOverride,
+    workspace.atlasPolicyOverride,
   );
   const persistQuadMainColumns = (cols: QuadMainColumnCount) => {
     setLocalQuadMainColumns(cols);
     onWorkspaceLayoutChange?.({ ...workspace, quadMainColumns: cols });
-  };
-  const persistAtlasPolicyOverride = (mode: AtlasPolicyOverride) => {
-    setLocalAtlasPolicyOverride(mode);
-    onWorkspaceLayoutChange?.({ ...workspace, atlasPolicyOverride: mode });
-    const sendStageControl = sharedRemoteWindowSlotProps.sendStageControl;
-    const connectedIds = sendStageControl
-      ? [...new Set((workspaceControls ?? []).filter((item) => item.state === 'connected').map((item) => item.id))]
-      : [];
-    const fallbackId = sharedRemoteWindowSlotProps.activeSessionId;
-    const targetSessionIds = connectedIds.length > 0 ? connectedIds : (fallbackId ? [fallbackId] : []);
-    sendStageControl && targetSessionIds.forEach((sessionId) => {
-      sendStageControl(sessionId, 'remote-window-stage-font-scale-request', {
-        requestId: `android-atlas-policy-${Date.now()}-${sessionId}`,
-        atlasPolicyOverride: mode,
-      });
-    });
   };
   const visibleNonDetachedIds = useMemo(
     () => visiblePaneEntries
@@ -448,6 +519,75 @@ export function useTerminalWorkspaceStageProjection({
         : undefined,
     });
     showScreenshotToast(result.ok ? 'success' : 'error', result.toastMessage);
+  };
+  const handlePanelScreenshotToHub = async (
+    pane: AndroidWorkspacePane,
+    session: Session | null,
+    stream: StreamBinding | null,
+    triggerEl?: HTMLElement | null,
+  ) => {
+    if (!onUploadScreenshotToFileHub) return;
+    const paneKey = workspaceId ? `${workspaceId}::${pane.id}` : null;
+    const paneElement = (
+      (typeof document !== 'undefined'
+        ? document.querySelector(`[data-workspace-pane="${pane.id}"], [data-pane-id="${pane.id}"]`)
+        : null)
+      ?? triggerEl?.closest('[data-pane-slot], [data-workspace-pane], [data-pane-id]')
+      ?? null
+    ) as HTMLElement | null;
+    const hubHost = stream
+      ? (resolveWorkspaceHostByConnectionRef(workspaceHosts ?? [], stream.connectionRef) ?? workspaceHosts?.[0] ?? null)
+      : session
+        ? (workspaceHosts?.find((host) => sessionSemanticOwnersMatch(host, session)) ?? workspaceHosts?.[0] ?? null)
+        : (workspaceHosts?.[0] ?? null);
+    const result = await capturePanelScreenshotToGlobalClipboard({
+      panelKind: stream ? 'stream' : 'tui',
+      paneKey,
+      paneElement,
+      hubHost,
+      sourceDevice: 'Android',
+      requestHostScreenshot: stream && onRequestRemoteWindowScreenshot && hubHost
+        ? async () => {
+            const ctrl = workspaceControls?.find((item) => item.state === 'connected' && sessionSemanticOwnersMatch(hubHost, item));
+            const manifest = paneKey ? paneTargetManifestRef.current.get(paneKey) : undefined;
+            return ctrl && manifest
+              ? (await onRequestRemoteWindowScreenshot(ctrl.id, manifest, { persist: false })).dataUrl ?? null
+              : null;
+          }
+        : undefined,
+    });
+    if (!result.ok || !result.imagePngBase64) {
+      showScreenshotToast('error', result.toastMessage);
+      return;
+    }
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const file = clipboardImageBase64ToFile(result.imagePngBase64, `zterm-shot-${stamp}.png`);
+    const uploaded = await onUploadScreenshotToFileHub(file);
+    showScreenshotToast(uploaded.ok ? 'success' : 'error', uploaded.message);
+  };
+  const hasPaneScreenshotMenu = Boolean(onUploadScreenshotToFileHub || onOpenFileHubForPane);
+  const handleScreenshotTriggerClick = (
+    pane: AndroidWorkspacePane,
+    session: Session | null,
+    stream: StreamBinding | null,
+    triggerEl: HTMLElement,
+  ) => {
+    if (!hasPaneScreenshotMenu) {
+      void handlePanelScreenshot(pane, session, stream, triggerEl);
+      return;
+    }
+    if (screenshotMenuAnchor?.pane.id === pane.id) {
+      setScreenshotMenuAnchor(null);
+      return;
+    }
+    const rect = triggerEl.getBoundingClientRect();
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
+    const estW = 176;
+    const left = Math.max(8, Math.min(vw - estW - 8, Math.round(rect.right - estW)));
+    const top = Math.max(8, Math.min(vh - 42, Math.round(rect.bottom + 2)));
+    setOpenPaneMenuId(null);
+    setScreenshotMenuAnchor({ pane, session, stream, triggerEl, top, left, width: estW });
   };
   const handleTogglePaneResolution = () => {
     const next: RemoteWindowResolutionScale = resolutionScalePref === 'native' ? 'half' : 'native';
@@ -576,8 +716,6 @@ export function useTerminalWorkspaceStageProjection({
         quadMainColumns={effectiveQuadMainColumns}
         quadMaxMainColumns={quadSplitCapacity.showSelector ? quadSplitCapacity.maxColumns : 1}
         onSelectQuadMainColumns={quadSplitCapacity.showSelector ? persistQuadMainColumns : undefined}
-        atlasPolicyOverride={atlasPolicyOverride}
-        onSelectAtlasPolicyOverride={persistAtlasPolicyOverride}
         actions={
           <>
             <button type="button" style={menuActionBtnStyle} onClick={onEditWorkspace}>
@@ -621,6 +759,7 @@ const sameHostStreamCountForMenu = streamForMenu && !/^(?:app-window:0:display:|
   : 0;
 const canToggleSoloForMenu = Boolean(onWorkspaceLayoutChange && streamForMenu && sameHostStreamCountForMenu >= 2);
 const isSoloStreamForMenu = streamForMenu?.streamIsolation === 'solo';
+const controlSessionIdForMenu = streamForMenu ? resolveControlSessionId(streamForMenu) : null;
 const menuOpen = openPaneMenuId === pane.id;
 const select = () => onAddWorkspaceContent?.(pane.id);
 const actions = (
@@ -641,7 +780,7 @@ const actions = (
               aria-label={`截屏并复制面板 ${entry.paneIndex + 1}`}
               title="截屏拷贝到全局剪贴板"
               onClick={(event) => {
-                void handlePanelScreenshot(pane, session, streamForMenu, event.currentTarget);
+                handleScreenshotTriggerClick(pane, session, streamForMenu, event.currentTarget);
               }}
             >
               <StageMicroIcon kind="camera" />
@@ -666,7 +805,17 @@ const actions = (
                 aria-label={`面板 ${entry.paneIndex + 1} 更多操作`}
                 aria-expanded={menuOpen}
                 title="更多操作"
-                onClick={() => setOpenPaneMenuId((current) => (current === pane.id ? null : pane.id))}
+                onClick={() => {
+                  const nextOpen = openPaneMenuId === pane.id ? null : pane.id;
+                  const latestTier = readSelectedStageFontTier();
+                  const latestTiers = readStageFontTierConfig();
+                  nextOpen && setStageFontTier(latestTier);
+                  nextOpen && setStageFontTiers(latestTiers);
+                  nextOpen && setCustomFontWidth(String(latestTiers[latestTier].width));
+                  nextOpen && setCustomFontHeight(String(latestTiers[latestTier].height));
+                  nextOpen && setCustomFontError(null);
+                  setOpenPaneMenuId(nextOpen);
+                }}
               >
                 <StageMicroIcon kind="more" />
               </button>
@@ -676,7 +825,111 @@ const actions = (
                   role="menu"
                   data-testid={`pane-more-menu-${pane.id}`}
                   onPointerDown={(event) => event.stopPropagation()}
+                  onClick={(event) => event.stopPropagation()}
                 >
+                  {streamForMenu && sharedRemoteWindowSlotProps.sendStageControl && controlSessionIdForMenu && (
+                    <div
+                      className="workspace-pane-more-font-section"
+                      data-testid={`pane-more-font-section-${pane.id}`}
+                    >
+                      <div className="workspace-pane-more-font-header">
+                        <span>字体大小 / 窗口像素</span>
+                        <button
+                          type="button"
+                          className="workspace-pane-more-font-relayout"
+                          data-testid={`pane-more-stage-relayout-${pane.id}`}
+                          onClick={() => {
+                            setOpenPaneMenuId(null);
+                            sharedRemoteWindowSlotProps.sendStageControl?.(
+                              controlSessionIdForMenu,
+                              'remote-window-stage-relayout-request',
+                              { requestId: `android-pane-relayout-${Date.now()}` },
+                            );
+                          }}
+                        >
+                          重排
+                        </button>
+                      </div>
+                      <div className="workspace-pane-more-font-tiers">
+                        {REMOTE_WINDOW_STAGE_FONT_TIERS.map((meta) => (
+                          <button
+                            key={meta.id}
+                            type="button"
+                            className="workspace-pane-more-font-tier-btn"
+                            data-testid={`pane-more-font-tier-${pane.id}-${meta.id}`}
+                            data-active={stageFontTier === meta.id ? 'true' : undefined}
+                            aria-pressed={stageFontTier === meta.id}
+                            onClick={() => {
+                              dispatchPaneFontScale(controlSessionIdForMenu, meta.id, stageFontTiers);
+                            }}
+                          >
+                            {meta.id === 'small' ? '小' : meta.id === 'medium' ? '中' : '大'} {meta.ratioLabel}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="workspace-pane-more-font-custom">
+                        <input
+                          type="number"
+                          min={240}
+                          max={2400}
+                          aria-label="窗口自定义宽度"
+                          className="workspace-pane-more-font-input"
+                          data-testid={`pane-more-font-width-${pane.id}`}
+                          value={customFontWidth}
+                          onPointerDown={(event) => event.stopPropagation()}
+                          onClick={(event) => event.stopPropagation()}
+                          onChange={(event) => {
+                            setCustomFontWidth(event.currentTarget.value);
+                            setCustomFontError(null);
+                          }}
+                        />
+                        <span>×</span>
+                        <input
+                          type="number"
+                          min={288}
+                          max={2880}
+                          aria-label="窗口自定义高度"
+                          className="workspace-pane-more-font-input"
+                          data-testid={`pane-more-font-height-${pane.id}`}
+                          value={customFontHeight}
+                          onPointerDown={(event) => event.stopPropagation()}
+                          onClick={(event) => event.stopPropagation()}
+                          onChange={(event) => {
+                            setCustomFontHeight(event.currentTarget.value);
+                            setCustomFontError(null);
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="workspace-pane-more-font-apply"
+                          data-testid={`pane-more-font-apply-${pane.id}`}
+                          onClick={() => {
+                            const w = Math.round(Number(customFontWidth));
+                            const h = Math.round(Number(customFontHeight));
+                            const err = validateStageWindowDimensions(w, h);
+                            setCustomFontError(err);
+                            !err && dispatchPaneFontScale(
+                              controlSessionIdForMenu,
+                              stageFontTier,
+                              { ...stageFontTiers, [stageFontTier]: { width: w, height: h } },
+                            );
+                            !err && setOpenPaneMenuId(null);
+                          }}
+                        >
+                          应用
+                        </button>
+                      </div>
+                      {customFontError ? (
+                        <div className="workspace-pane-more-font-error" role="alert">
+                          {customFontError}
+                        </div>
+                      ) : (
+                        <div className="workspace-pane-more-font-hint">
+                          像素越小字体越大
+                        </div>
+                      )}
+                    </div>
+                  )}
                   {streamForMenu && (
                     <button
                       type="button"
@@ -785,7 +1038,7 @@ return {
         aria-label={`截屏${label}`}
         title="截屏拷贝"
         onClick={(event) => {
-          void handlePanelScreenshot(pane, session, null, event.currentTarget);
+          handleScreenshotTriggerClick(pane, session, null, event.currentTarget);
         }}
       >
         <StageMicroIcon kind="camera" />
@@ -846,7 +1099,7 @@ const railCloseAction = (
               aria-label={`截屏${appLabel}`}
               title="截屏拷贝"
               onClick={(event) => {
-                void handlePanelScreenshot(pane, null, stream, event.currentTarget);
+                handleScreenshotTriggerClick(pane, null, stream, event.currentTarget);
               }}
             >
               <StageMicroIcon kind="camera" />
@@ -1363,17 +1616,143 @@ return undefined;
     />
   ) : null;
 
-  const screenshotToastNode = screenshotToast ? (
-    <div
-      key={screenshotToast.id}
-      role="status"
-      aria-live="polite"
-      data-testid="workspace-screenshot-toast"
-      className="workspace-screenshot-toast"
-      data-tone={screenshotToast.tone}
-    >
-      {screenshotToast.message}
-    </div>
+  const screenshotMenuNode = screenshotMenuAnchor && typeof document !== 'undefined'
+    ? createPortal(
+      <div
+        ref={screenshotMenuRef}
+        role="menu"
+        data-testid="pane-screenshot-menu"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          position: 'fixed',
+          top: screenshotMenuAnchor.top,
+          left: screenshotMenuAnchor.left,
+          width: 'max-content',
+          maxWidth: 'calc(100vw - 16px)',
+          height: 30,
+          zIndex: 185,
+          padding: 2,
+          borderRadius: 6,
+          background: 'var(--zterm-panel-bg, #14171a)',
+          border: '1px solid var(--zterm-panel-border, #252a30)',
+          color: 'var(--zterm-panel-text, #eceef0)',
+          display: 'inline-flex',
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 0,
+          whiteSpace: 'nowrap',
+          boxSizing: 'border-box',
+        }}
+      >
+        <button
+          type="button"
+          role="menuitem"
+          data-testid="pane-screenshot-action-copy"
+          aria-label="截屏并复制"
+          title="截屏并复制"
+          onClick={() => {
+            const target = screenshotMenuAnchor;
+            setScreenshotMenuAnchor(null);
+            void handlePanelScreenshot(target.pane, target.session, target.stream, target.triggerEl);
+          }}
+          style={{
+            height: 24,
+            padding: '0 8px',
+            borderRadius: 4,
+            border: 'none',
+            background: 'transparent',
+            color: '#eceef0',
+            fontSize: 11,
+            fontWeight: 500,
+            lineHeight: 1,
+            whiteSpace: 'nowrap',
+            cursor: 'pointer',
+          }}
+        >
+          复制
+        </button>
+        {onUploadScreenshotToFileHub ? (
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="pane-screenshot-action-hub"
+            aria-label="截屏传到中转站"
+            title="截屏传到中转站"
+            onClick={() => {
+              const target = screenshotMenuAnchor;
+              setScreenshotMenuAnchor(null);
+              void handlePanelScreenshotToHub(target.pane, target.session, target.stream, target.triggerEl);
+            }}
+            style={{
+              height: 24,
+              padding: '0 8px',
+              borderRadius: 4,
+              border: 'none',
+              borderLeft: '1px solid rgba(148, 163, 184, 0.2)',
+              background: 'transparent',
+              color: '#eceef0',
+              fontSize: 11,
+              fontWeight: 500,
+              lineHeight: 1,
+              whiteSpace: 'nowrap',
+              cursor: 'pointer',
+            }}
+          >
+            传中转
+          </button>
+        ) : null}
+        {onOpenFileHubForPane ? (
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="pane-screenshot-action-open-hub"
+            aria-label="文件中转站（拉取/贴路径）"
+            title="文件中转站（拉取/贴路径）"
+            onClick={() => {
+              const paneId = screenshotMenuAnchor.pane.id;
+              setScreenshotMenuAnchor(null);
+              onOpenFileHubForPane(paneId);
+            }}
+            style={{
+              height: 24,
+              padding: '0 8px',
+              borderRadius: 4,
+              border: 'none',
+              borderLeft: '1px solid rgba(148, 163, 184, 0.2)',
+              background: 'transparent',
+              color: '#eceef0',
+              fontSize: 11,
+              fontWeight: 500,
+              lineHeight: 1,
+              whiteSpace: 'nowrap',
+              cursor: 'pointer',
+            }}
+          >
+            中转站
+          </button>
+        ) : null}
+      </div>,
+      document.body,
+    )
+    : null;
+
+  const screenshotToastNode = (screenshotToast || screenshotMenuNode) ? (
+    <>
+      {screenshotMenuNode}
+      {screenshotToast ? (
+        <div
+          key={screenshotToast.id}
+          role="status"
+          aria-live="polite"
+          data-testid="workspace-screenshot-toast"
+          className="workspace-screenshot-toast"
+          data-tone={screenshotToast.tone}
+        >
+          {screenshotToast.message}
+        </div>
+      ) : null}
+    </>
   ) : null;
 
   return {

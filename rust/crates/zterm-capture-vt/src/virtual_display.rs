@@ -1168,7 +1168,7 @@ pub mod windows_vdd {
                     && (!is_vdd_adapter_string(desc)
                         || (*flags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0)
             });
-            let current = adapters
+            let mut current = adapters
                 .iter()
                 .find(|(name, _, _, _)| name == &self.device_name)
                 .map(|(n, _, f, b)| (n.clone(), *f, *b))
@@ -1176,14 +1176,27 @@ pub mod windows_vdd {
             if !adapter_supports_mode(&current.0, width_px, height_px) {
                 let xml_path = vdd_settings_path();
                 if let Ok(xml) = std::fs::read_to_string(&xml_path) {
-                    let next_xml = update_vdd_settings_xml(&xml, 1, Some((width_px, height_px, hz)));
+                    let mut next_xml = update_vdd_settings_xml(&xml, 1, Some((width_px, height_px, hz)));
+                    if width_px < height_px {
+                        next_xml = update_vdd_settings_xml(&next_xml, 1, Some((height_px, width_px, hz)));
+                    }
                     if std::fs::write(&xml_path, next_xml).is_ok() {
+                        let old_dev_name = current.0.clone();
                         if let Err(err) = write_pipe_command("RELOAD_DRIVER") {
                             tracing::warn!(%err, "MttVDD RELOAD_DRIVER failed during in-place resize");
                         } else {
-                            for _ in 0..35 {
-                                if adapter_supports_mode(&current.0, width_px, height_px) {
-                                    break;
+                            std::thread::sleep(Duration::from_millis(300));
+                            for iter in 0..35 {
+                                let reloaded = enumerate_adapters();
+                                if let Some(found) = Self::pick_single_vdd(&reloaded) {
+                                    let mode_ready = adapter_supports_mode(&found.0, width_px, height_px)
+                                        || (width_px < height_px
+                                            && adapter_supports_mode(&found.0, height_px, width_px));
+                                    let replaced_or_settled = found.0 != old_dev_name || iter >= 8;
+                                    current = found;
+                                    if replaced_or_settled && mode_ready {
+                                        break;
+                                    }
                                 }
                                 std::thread::sleep(Duration::from_millis(100));
                             }
@@ -1191,6 +1204,13 @@ pub mod windows_vdd {
                     }
                 }
             }
+            let latest_adapters = enumerate_adapters();
+            let had_other_display = latest_adapters.iter().any(|(name, desc, flags, _)| {
+                name != &current.0
+                    && (*flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0
+                    && (!is_vdd_adapter_string(desc)
+                        || (*flags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0)
+            });
             let (id, b) = Self::apply_single_vdd_mode(
                 &current.0,
                 current.1,

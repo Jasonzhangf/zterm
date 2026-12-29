@@ -52,6 +52,7 @@ import {
   writeRemoteWindowKeyboardMode,
   writeSavedVirtualDisplayDimensions,
   writeSelectedStageFontTier,
+  writeStageFontTierConfig,
   type AtlasBandwidthStrategy,
   type BridgeSettings,
   type EditableHost,
@@ -64,6 +65,7 @@ import {
   type RemoteWindowKeyboardMode,
   type RemoteWindowQualityPreset,
   type RemoteWindowResolutionMode,
+  type RemoteWindowStageFontTierConfig,
   type RemoteWindowStageFontTierId,
   type RemoteWindowStreamTargetManifest,
   type SyncedRemoteWindowShortcutItem,
@@ -75,6 +77,7 @@ import {
   resolveAppFullscreenKey,
   type MacRemoteWindowCodecOption,
   type MacRemoteWindowFpsOption,
+  type MacRemoteWindowRoutePolicy,
   type MacRemoteWindowSessionSnapshot,
   type MacRemoteWindowTransportPort,
 } from './MacRemoteWindowClient';
@@ -205,6 +208,16 @@ export function decideMacStageFocusClaim(
 
 const activeShortcutClaimScopes = new Set<string>();
 
+export interface MacPanelTargetMenuNetStatsSummary {
+  routeLabel: string;
+  rttMs: number | null;
+  fps: number | null;
+  bitrateKbps: number | null;
+  resolutionLabel: string | null;
+  codec: string | null;
+  statusLabel: string | null;
+}
+
 export interface MacPanelTargetMenuState {
   activeTarget: RemoteWindowStreamTargetManifest | null;
   displays: RemoteWindowStreamTargetManifest[];
@@ -212,6 +225,31 @@ export interface MacPanelTargetMenuState {
   activeGroups: RemoteWindowActiveEncoderGroup[];
   qualityPreset?: RemoteWindowQualityPreset;
   onChangeQualityPreset?: (preset: RemoteWindowQualityPreset) => void;
+  resolutionMode?: RemoteWindowResolutionMode;
+  onChangeResolutionMode?: (mode: RemoteWindowResolutionMode) => void;
+  stageFontTier?: RemoteWindowStageFontTierId;
+  stageFontTiers?: RemoteWindowStageFontTierConfig;
+  onChangeStageFontScale?: (
+    tier: RemoteWindowStageFontTierId,
+    tiers: RemoteWindowStageFontTierConfig,
+  ) => void;
+  onStageRelayout?: () => void;
+  activeVirtualDisplayDims?: { width: number; height: number } | null;
+  routePolicy?: MacRemoteWindowRoutePolicy;
+  onChangeRoutePolicy?: (policy: MacRemoteWindowRoutePolicy) => void;
+  streamPhase?: MacRemoteWindowSessionSnapshot['phase'];
+  streamError?: string | null;
+  netStatsSummary?: MacPanelTargetMenuNetStatsSummary | null;
+  hostControlStatus?: 'host-authoritative' | 'awaiting-host' | 'unsupported';
+  hostStreamControls?: readonly HostStreamControlField[];
+  hostGroupControls?: readonly HostStreamControlField[];
+  readHostControlValue?: (field: HostStreamControlField) => string;
+  applyHostControlField?: (field: HostStreamControlField, value: string) => void;
+  onReconnectStream?: () => void;
+  onStopStream?: () => void;
+  onStartStream?: () => void;
+  globalNetworkPriority?: 'lan' | 'wan' | null;
+  onGlobalNetworkPriorityChange?: (priority: 'lan' | 'wan') => void;
   atlasBandwidthStrategy?: AtlasBandwidthStrategy;
   onChangeAtlasBandwidthStrategy?: (strategy: AtlasBandwidthStrategy) => void;
   isCombinedGroup?: boolean;
@@ -622,6 +660,7 @@ const [stageFontTier, setStageFontTier] = useState<RemoteWindowStageFontTierId>(
       return 'small';
     }
   });
+const [stageFontTiers, setStageFontTiers] = useState<RemoteWindowStageFontTierConfig>(() => readStageFontTierConfig());
 const [atlasStrategyState, setAtlasStrategyState] = useState<AtlasBandwidthStrategy>(() => {
     try {
       return readAtlasBandwidthStrategy();
@@ -1513,6 +1552,113 @@ const rejoinTargetToHostGroup = (target: RemoteWindowStreamTargetManifest) => {
     onRejoinPanelCombinedGroupRef.current?.(target);
     clientRef.current?.selectStreamTargets(bounded, readSurfaceSize());
   };
+const onGlobalNetworkPriorityChangeRef = useRef(onGlobalNetworkPriorityChange);
+onGlobalNetworkPriorityChangeRef.current = onGlobalNetworkPriorityChange;
+const buildHostControlTables = (readSurfaceSize: () => { width: number; height: number }) => {
+  const applyTable: Readonly<Record<string, (rawValue: string) => void>> = {
+    atlasBandwidthStrategy: (rawValue) => {
+      const saved = writeAtlasBandwidthStrategy(rawValue as AtlasBandwidthStrategy);
+      const spec = resolveAtlasBandwidthStrategySpec(saved);
+      setAtlasStrategyState(saved);
+      writeAtlasPrimarySecondaryScaling(spec.primarySecondaryScaling);
+      void clientRef.current?.requestStageFontScale(
+        stageFontTier,
+        readStageFontTierConfig(),
+        spec.primarySecondaryScaling,
+        saved,
+        atlasPolicyOverrideState,
+      );
+    },
+    atlasPolicyOverride: (rawValue) => {
+      const normalized = normalizeAtlasPolicyOverride(rawValue);
+      setAtlasPolicyOverrideState(normalized);
+      const spec = resolveAtlasBandwidthStrategySpec(atlasStrategyState);
+      void clientRef.current?.requestStageFontScale(
+        stageFontTier,
+        readStageFontTierConfig(),
+        spec.primarySecondaryScaling,
+        atlasStrategyState,
+        normalized,
+      );
+    },
+    stageFontTier: (rawValue) => {
+      const tierId = rawValue as RemoteWindowStageFontTierId;
+      setStageFontTier(tierId);
+      writeSelectedStageFontTier(tierId);
+      const spec = resolveAtlasBandwidthStrategySpec(atlasStrategyState);
+      void clientRef.current?.requestStageFontScale(
+        tierId,
+        readStageFontTierConfig(),
+        spec.primarySecondaryScaling,
+        atlasStrategyState,
+      );
+    },
+    qualityPreset: (rawValue) => {
+      clientRef.current?.updateVideoOptions(
+        {
+          qualityPreset: rawValue as RemoteWindowQualityPreset,
+          maxBitrateBps: null,
+          keyframeIntervalSec: null,
+          preferredCodec: null,
+        },
+        readSurfaceSize(),
+      );
+    },
+    maxBitrateBps: (rawValue) => {
+      const val = Number(rawValue);
+      clientRef.current?.updateVideoOptions(
+        { maxBitrateBps: Number.isFinite(val) && val > 0 ? val : null },
+        readSurfaceSize(),
+      );
+    },
+    maxFrameRateFps: (rawValue) => {
+      const val = Number(rawValue);
+      if ((Number.isFinite(val) && val > 0)) clientRef.current?.updateVideoOptions(
+        { maxFrameRateFps: val as MacRemoteWindowFpsOption },
+        readSurfaceSize(),
+      );
+    },
+    resolutionMode: (rawValue) => {
+      clientRef.current?.updateVideoOptions(
+        { resolutionMode: rawValue as RemoteWindowResolutionMode },
+        readSurfaceSize(),
+      );
+    },
+    preferredCodec: (rawValue) => {
+      clientRef.current?.updateVideoOptions(
+        { preferredCodec: rawValue === 'preset' ? null : (rawValue as MacRemoteWindowCodecOption) },
+        readSurfaceSize(),
+      );
+    },
+    keyframeIntervalSec: (rawValue) => {
+      const val = Number(rawValue);
+      clientRef.current?.updateVideoOptions(
+        { keyframeIntervalSec: Number.isFinite(val) && val > 0 ? val : null },
+        readSurfaceSize(),
+      );
+    },
+  };
+  const valueTable: Readonly<Record<string, () => string>> = {
+    atlasBandwidthStrategy: () => atlasStrategyState,
+    atlasPolicyOverride: () => atlasPolicyOverrideState,
+    stageFontTier: () => stageFontTier,
+    qualityPreset: () => snapshot.qualityPreset,
+    maxBitrateBps: () => String(snapshot.maxBitrateBps ?? 0),
+    maxFrameRateFps: () => String(snapshot.maxFrameRateFps),
+    resolutionMode: () => snapshot.resolutionMode,
+    preferredCodec: () => snapshot.preferredCodec ?? 'preset',
+    keyframeIntervalSec: () => String(snapshot.keyframeIntervalSec ?? 0),
+  };
+  return {
+    applyHostControlField: (field: HostStreamControlField, rawValue: string) => {
+      applyTable[field.key]?.(rawValue);
+    },
+    readLiveFieldValue: (field: HostStreamControlField): string => {
+      const reader = valueTable[field.key];
+      return (reader) ? (reader()) : (field.currentValue === null || field.currentValue === undefined ? '' : String(field.currentValue));
+    },
+  };
+};
 useEffect(() => (!open) ? (() => {
       onPanelTargetMenuStateChangeRef.current?.(null);
       return;
@@ -1524,6 +1670,28 @@ const readSurfaceSize = () => {
         height: rect?.height && rect.height > 0 ? rect.height : 1080,
       };
     };
+const { applyHostControlField, readLiveFieldValue } = buildHostControlTables(readSurfaceSize);
+const activeVirtualBounds = snapshot.activeTarget && isVirtualDisplayTarget(snapshot.activeTarget)
+  ? (snapshot.activeTarget.videoTarget.cropRectTopLeftPx ?? snapshot.activeTarget.videoTarget.windowBoundsTopLeftPx)
+  : null;
+const activeVirtualDisplayDims = activeVirtualBounds && activeVirtualBounds.width > 0 && activeVirtualBounds.height > 0
+  ? { width: Math.round(activeVirtualBounds.width), height: Math.round(activeVirtualBounds.height) }
+  : readSavedVirtualDisplayDimensions();
+const netStatsSummary: MacPanelTargetMenuNetStatsSummary | null = netStats
+  ? {
+      routeLabel: netStats.pathLabel || netStats.candidateType || '自动',
+      rttMs: typeof netStats.rttMs === 'number' && Number.isFinite(netStats.rttMs) ? Math.round(netStats.rttMs) : null,
+      fps: typeof netStats.fps === 'number' && Number.isFinite(netStats.fps) ? Math.round(netStats.fps) : null,
+      bitrateKbps: typeof netStats.downlinkBps === 'number' && Number.isFinite(netStats.downlinkBps) ? Math.round(netStats.downlinkBps / 1000) : null,
+      resolutionLabel: netStats.width && netStats.height ? `${Math.round(netStats.width)}×${Math.round(netStats.height)}` : null,
+      codec: snapshot.preferredCodec ?? 'auto',
+      statusLabel: netStats.statusLabel ?? null,
+    }
+  : null;
+const hostControlStatus: MacPanelTargetMenuState['hostControlStatus'] =
+  resolvedHostControl.status === 'host-authoritative'
+    ? 'host-authoritative'
+    : 'awaiting-host';
 const displays = deduplicateDesktopDisplayTargets(snapshot.targets);
 const appTargets = snapshot.targets.filter(
       (t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0 && !isDesktopDisplayTarget(t),
@@ -1605,6 +1773,59 @@ shouldLaunchFloating
       onChangeQualityPreset: (preset) => {
         clientRef.current?.setQualityPreset(preset, readSurfaceSize());
       },
+      resolutionMode: snapshot.resolutionMode,
+      onChangeResolutionMode: (resolutionMode) => {
+        clientRef.current?.updateVideoOptions({ resolutionMode }, readSurfaceSize());
+      },
+      stageFontTier,
+      stageFontTiers,
+      onChangeStageFontScale: (tier, tiers) => {
+        const saved = writeStageFontTierConfig(tiers);
+        setStageFontTier(tier);
+        setStageFontTiers(saved);
+        writeSelectedStageFontTier(tier);
+        const spec = resolveAtlasBandwidthStrategySpec(atlasStrategyState);
+        void clientRef.current?.requestStageFontScale(
+          tier,
+          saved,
+          spec.primarySecondaryScaling,
+          atlasStrategyState,
+          atlasPolicyOverrideState,
+        );
+      },
+      onStageRelayout: () => {
+        void clientRef.current?.requestStageRelayout();
+      },
+      activeVirtualDisplayDims,
+      routePolicy: snapshot.routePolicy,
+      onChangeRoutePolicy: (routePolicy) => {
+        clientRef.current?.updateVideoOptions({ routePolicy }, readSurfaceSize());
+      },
+      streamPhase: snapshot.phase,
+      streamError: snapshot.error || null,
+      netStatsSummary,
+      hostControlStatus,
+      hostStreamControls: resolvedHostControl.descriptor?.streamControls ?? [],
+      hostGroupControls: resolvedHostControl.descriptor?.groupControls ?? [],
+      readHostControlValue: readLiveFieldValue,
+      applyHostControlField,
+      onReconnectStream: onReconnectTransportRef.current
+        ? () => {
+            onReconnectTransportRef.current?.();
+          }
+        : undefined,
+      onStopStream: () => {
+        clientRef.current?.stopStream();
+      },
+      onStartStream: () => {
+        snapshot.activeTarget && clientRef.current?.startStream(snapshot.activeTarget, readSurfaceSize(), { retry: true, manualConnect: true });
+      },
+      globalNetworkPriority: globalNetworkPriority?.primaryNetwork ?? null,
+      onGlobalNetworkPriorityChange: onGlobalNetworkPriorityChangeRef.current
+        ? (next) => {
+            onGlobalNetworkPriorityChangeRef.current?.(next, Date.now());
+          }
+        : undefined,
       atlasBandwidthStrategy: atlasStrategyState,
       onChangeAtlasBandwidthStrategy: (strategy) => {
         const saved = writeAtlasBandwidthStrategy(strategy);
@@ -1701,7 +1922,7 @@ clientRef.current?.selectStreamTargets([target], readSurfaceSize());
         clientRef.current?.requestTargets();
       },
     });
-})(), [open, adjustKey, atlasStrategyState, snapshot.activeTarget, snapshot.selectedTargets, snapshot.targets, snapshot.activeGroups, snapshot.phase, snapshot.qualityPreset, effectiveTiledSlots.length, slotCrop, canDetachStandaloneFlag, canRejoinCombinedGroupFlag, hostStreamControlSig]);
+})(), [open, adjustKey, atlasStrategyState, atlasPolicyOverrideState, stageFontTier, stageFontTiers, snapshot.activeTarget, snapshot.selectedTargets, snapshot.targets, snapshot.activeGroups, snapshot.phase, snapshot.error, snapshot.qualityPreset, snapshot.resolutionMode, snapshot.routePolicy, snapshot.preferredCodec, snapshot.maxBitrateBps, snapshot.maxFrameRateFps, snapshot.keyframeIntervalSec, netStats, resolvedHostControl.status, globalNetworkPriority?.primaryNetwork, effectiveTiledSlots.length, slotCrop, canDetachStandaloneFlag, canRejoinCombinedGroupFlag, hostStreamControlSig]);
 useEffect(() => () => {
     onPanelTargetMenuStateChangeRef.current?.(null);
   }, []);
@@ -4845,107 +5066,7 @@ if ((!open)) return null;
               isCombinedGroup ? 'combined-group' : 'single-stream',
             );
             const hostControlDescriptor = resolvedHostControl.descriptor;
-            const hostControlApplyTable: Readonly<Record<string, (rawValue: string) => void>> = {
-              atlasBandwidthStrategy: (rawValue) => {
-                const saved = writeAtlasBandwidthStrategy(rawValue as AtlasBandwidthStrategy);
-                const spec = resolveAtlasBandwidthStrategySpec(saved);
-                setAtlasStrategyState(saved);
-                writeAtlasPrimarySecondaryScaling(spec.primarySecondaryScaling);
-                void clientRef.current?.requestStageFontScale(
-                  stageFontTier,
-                  readStageFontTierConfig(),
-                  spec.primarySecondaryScaling,
-                  saved,
-                  atlasPolicyOverrideState,
-                );
-              },
-              atlasPolicyOverride: (rawValue) => {
-                const normalized = normalizeAtlasPolicyOverride(rawValue);
-                setAtlasPolicyOverrideState(normalized);
-                const spec = resolveAtlasBandwidthStrategySpec(atlasStrategyState);
-                void clientRef.current?.requestStageFontScale(
-                  stageFontTier,
-                  readStageFontTierConfig(),
-                  spec.primarySecondaryScaling,
-                  atlasStrategyState,
-                  normalized,
-                );
-              },
-              stageFontTier: (rawValue) => {
-                const tierId = rawValue as RemoteWindowStageFontTierId;
-                setStageFontTier(tierId);
-                writeSelectedStageFontTier(tierId);
-                const spec = resolveAtlasBandwidthStrategySpec(atlasStrategyState);
-                void clientRef.current?.requestStageFontScale(
-                  tierId,
-                  readStageFontTierConfig(),
-                  spec.primarySecondaryScaling,
-                  atlasStrategyState,
-                );
-              },
-              qualityPreset: (rawValue) => {
-                clientRef.current?.updateVideoOptions(
-                  {
-                    qualityPreset: rawValue as RemoteWindowQualityPreset,
-                    maxBitrateBps: null,
-                    keyframeIntervalSec: null,
-                    preferredCodec: null,
-                  },
-                  getSurfaceSize(),
-                );
-              },
-              maxBitrateBps: (rawValue) => {
-                const val = Number(rawValue);
-                clientRef.current?.updateVideoOptions(
-                  { maxBitrateBps: Number.isFinite(val) && val > 0 ? val : null },
-                  getSurfaceSize(),
-                );
-              },
-              maxFrameRateFps: (rawValue) => {
-                const val = Number(rawValue);
-                                if ((Number.isFinite(val) && val > 0)) clientRef.current?.updateVideoOptions(
-                  { maxFrameRateFps: val as MacRemoteWindowFpsOption },
-                  getSurfaceSize(),
-                );
-              },
-              resolutionMode: (rawValue) => {
-                clientRef.current?.updateVideoOptions(
-                  { resolutionMode: rawValue as RemoteWindowResolutionMode },
-                  getSurfaceSize(),
-                );
-              },
-              preferredCodec: (rawValue) => {
-                clientRef.current?.updateVideoOptions(
-                  { preferredCodec: rawValue === 'preset' ? null : (rawValue as MacRemoteWindowCodecOption) },
-                  getSurfaceSize(),
-                );
-              },
-              keyframeIntervalSec: (rawValue) => {
-                const val = Number(rawValue);
-                clientRef.current?.updateVideoOptions(
-                  { keyframeIntervalSec: Number.isFinite(val) && val > 0 ? val : null },
-                  getSurfaceSize(),
-                );
-              },
-            };
-            const hostControlValueTable: Readonly<Record<string, () => string>> = {
-              atlasBandwidthStrategy: () => atlasStrategyState,
-              atlasPolicyOverride: () => atlasPolicyOverrideState,
-              stageFontTier: () => stageFontTier,
-              qualityPreset: () => snapshot.qualityPreset,
-              maxBitrateBps: () => String(snapshot.maxBitrateBps ?? 0),
-              maxFrameRateFps: () => String(snapshot.maxFrameRateFps),
-              resolutionMode: () => snapshot.resolutionMode,
-              preferredCodec: () => snapshot.preferredCodec ?? 'preset',
-              keyframeIntervalSec: () => String(snapshot.keyframeIntervalSec ?? 0),
-            };
-            const applyHostControlField = (field: HostStreamControlField, rawValue: string) => {
-              hostControlApplyTable[field.key]?.(rawValue);
-            };
-            const readLiveFieldValue = (field: HostStreamControlField): string => {
-  const reader = hostControlValueTable[field.key];
-  return (reader) ? (reader()) : (field.currentValue === null || field.currentValue === undefined ? '' : String(field.currentValue));
-  };
+            const { applyHostControlField, readLiveFieldValue } = buildHostControlTables(getSurfaceSize);
             const cfgRect = activeCornerMenu === 'view' ? streamConfigBtnRef.current?.getBoundingClientRect() : null;
             const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
             const vh = typeof window !== 'undefined' ? window.innerHeight : 800;

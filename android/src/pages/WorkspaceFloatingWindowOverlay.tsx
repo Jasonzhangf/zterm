@@ -4,8 +4,7 @@ import { createStorageSchemaTable, resolveUiSurfaceLayout } from '@zterm/shared'
 import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import ztermAppLogoUrl from '../../../assets/logo.png';
-import type { RemoteWindowResolutionScale } from '../lib/remote-window-video-quality';
-import { WorkspaceFloatingHeaderControls } from './WorkspaceFloatingHeaderControls';
+import { WorkspaceFloatingHeaderControls, type WorkspaceFloatingHeaderControlsProps } from './WorkspaceFloatingHeaderControls';
 
 export type BusinessFloatingMode = 'closed' | 'window' | 'expanded' | 'orb';
 export type BusinessFloatingOpenMode = 'window' | 'expanded';
@@ -358,24 +357,32 @@ export interface WorkspaceFloatingWindowEntry {
   readonly sourceAspect?: number;
 }
 
-export interface WorkspaceFloatingWindowOverlayProps {
-  readonly entries: readonly WorkspaceFloatingWindowEntry[];
+export interface WorkspaceFloatingWindowOverlayProps extends Pick<
+  WorkspaceFloatingHeaderControlsProps,
+  | 'entries'
+  | 'onSelectSource'
+  | 'onOpenTargetPicker'
+  | 'resolutionScale'
+  | 'onSelectResolutionScale'
+  | 'activeVirtualDisplayDims'
+  | 'virtualDisplaySizeMode'
+  | 'onApplyVirtualDisplayResolution'
+  | 'onResetVirtualDisplayAdaptive'
+  | 'onScreenshotFloating'
+  | 'onScreenshotToFileHub'
+  | 'onOpenFileHubFromFloating'
+  | 'screenshotBusy'
+  | 'floatingToast'
+  | 'onDismissFloatingToast'
+  | 'onRefreshFloating'
+> {
   readonly activeKey: string;
   readonly mode: Exclude<BusinessFloatingMode, 'closed'>;
   readonly viewportWidth: number;
   readonly viewportHeight: number;
+  readonly stableViewportHeight?: number;
+  readonly keyboardInsetPx?: number;
   readonly measuredAspect?: number | null;
-  readonly onSelectSource: (key: string) => void;
-  readonly onOpenTargetPicker?: () => void;
-  readonly resolutionScale?: RemoteWindowResolutionScale;
-  readonly onSelectResolutionScale?: (scale: RemoteWindowResolutionScale) => void;
-  readonly activeVirtualDisplayDims?: { readonly width: number; readonly height: number } | null;
-  readonly onApplyVirtualDisplayResolution?: (width: number, height: number) => void;
-  readonly onScreenshotFloating?: () => void;
-  readonly screenshotBusy?: boolean;
-  readonly floatingToast?: { readonly tone: 'success' | 'error'; readonly message: string } | null;
-  readonly onDismissFloatingToast?: () => void;
-  readonly onRefreshFloating?: () => void;
   readonly onDispatchEvent: (event: Exclude<BusinessFloatingEvent, 'detach' | 'detach-orb' | 'switch-source'>) => void;
   readonly streamContent?: ReactNode;
 }
@@ -444,14 +451,20 @@ export function WorkspaceFloatingWindowOverlay({
   mode,
   viewportWidth,
   viewportHeight,
+  stableViewportHeight,
+  keyboardInsetPx = 0,
   measuredAspect,
   onSelectSource,
   onOpenTargetPicker,
   resolutionScale,
   onSelectResolutionScale,
   activeVirtualDisplayDims,
+  virtualDisplaySizeMode,
   onApplyVirtualDisplayResolution,
+  onResetVirtualDisplayAdaptive,
   onScreenshotFloating,
+  onScreenshotToFileHub,
+  onOpenFileHubFromFloating,
   screenshotBusy,
   floatingToast,
   onDismissFloatingToast,
@@ -462,6 +475,10 @@ export function WorkspaceFloatingWindowOverlay({
   const activeEntry = entries.find((entry) => entry.key === activeKey) ?? entries[0] ?? null;
   const safeVw = Math.max(320, viewportWidth || (typeof window !== 'undefined' ? window.innerWidth : 390));
   const safeVh = Math.max(320, viewportHeight || (typeof window !== 'undefined' ? window.innerHeight : 844));
+  const safeKeyboardInsetPx = Math.max(0, Math.round(keyboardInsetPx || 0));
+  const stableSafeVh = Math.max(320, stableViewportHeight || safeVh);
+  const availableFixedHeight = Math.max(120, safeVh - safeKeyboardInsetPx);
+  const keyboardActive = safeKeyboardInsetPx > 0 || safeVh + 24 < stableSafeVh;
   const maxDefaultWidth = Math.max(FLOATING_MIN_WIDTH_PX, Math.round(safeVw * 0.86));
   const defaultWidth = Math.min(maxDefaultWidth, Math.max(FLOATING_MIN_WIDTH_PX, Math.round(safeVw * 0.48)));
 
@@ -493,12 +510,15 @@ export function WorkspaceFloatingWindowOverlay({
     desiredWidth: boxWidth,
     aspect,
     viewportWidth: safeVw,
-    viewportHeight: safeVh,
+    viewportHeight: stableSafeVh,
   });
   const clampedWidth = boxMetrics.width;
   const totalHeight = boxMetrics.totalHeight;
-  const clampedBoxPos = clampRectIntoViewport(boxPos.x, boxPos.y, clampedWidth, totalHeight, safeVw, safeVh);
-  const clampedOrbPos = clampRectIntoViewport(orbPos.x, orbPos.y, FLOATING_ORB_SIZE_PX, FLOATING_ORB_SIZE_PX, safeVw, safeVh);
+  const clampedBoxPos = clampRectIntoViewport(boxPos.x, boxPos.y, clampedWidth, totalHeight, safeVw, stableSafeVh);
+  const kbIndex = Number(keyboardActive);
+  const renderedHeight = [totalHeight, Math.min(totalHeight, Math.max(120, availableFixedHeight - 16))][kbIndex];
+  const effectiveBoxY = [clampedBoxPos.y, Math.max(8, Math.min(clampedBoxPos.y, availableFixedHeight - renderedHeight - 8))][kbIndex];
+  const clampedOrbPos = clampRectIntoViewport(orbPos.x, orbPos.y, FLOATING_ORB_SIZE_PX, FLOATING_ORB_SIZE_PX, safeVw, stableSafeVh);
 
   const dragStateRef = useRef<{
     kind: 'move-box' | 'resize-box' | 'move-orb';
@@ -512,8 +532,8 @@ export function WorkspaceFloatingWindowOverlay({
   } | null>(null);
 
   useEffect(() => {
-    setBoxPos((prev) => clampRectIntoViewport(prev.x, prev.y, clampedWidth, totalHeight, safeVw, safeVh));
-  }, [clampedWidth, totalHeight, safeVw, safeVh]);
+    void (keyboardActive || setBoxPos((prev) => clampRectIntoViewport(prev.x, prev.y, clampedWidth, totalHeight, safeVw, stableSafeVh)));
+  }, [clampedWidth, keyboardActive, safeVw, stableSafeVh, totalHeight]);
 
   const beginDrag = (kind: 'move-box' | 'resize-box' | 'move-orb', event: ReactPointerEvent<HTMLElement>) => {
     event.stopPropagation();
@@ -590,9 +610,12 @@ export function WorkspaceFloatingWindowOverlay({
     : isExpanded
       ? {
           position: 'fixed' as const,
-          inset: 0,
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: safeKeyboardInsetPx,
           width: '100vw',
-          height: '100dvh',
+          height: ['100dvh', 'auto'][Number(safeKeyboardInsetPx > 0)],
           zIndex: 160,
           borderRadius: 0,
           overflow: 'hidden' as const,
@@ -605,9 +628,9 @@ export function WorkspaceFloatingWindowOverlay({
       : {
           position: 'fixed' as const,
           left: clampedBoxPos.x,
-          top: clampedBoxPos.y,
+          top: effectiveBoxY,
           width: clampedWidth,
-          height: totalHeight,
+          height: renderedHeight,
           zIndex: 160,
           borderRadius: 8,
           overflow: 'hidden' as const,
@@ -730,8 +753,12 @@ export function WorkspaceFloatingWindowOverlay({
             resolutionScale={resolutionScale}
             onSelectResolutionScale={onSelectResolutionScale}
             activeVirtualDisplayDims={activeVirtualDisplayDims}
+            virtualDisplaySizeMode={virtualDisplaySizeMode}
             onApplyVirtualDisplayResolution={onApplyVirtualDisplayResolution}
+            onResetVirtualDisplayAdaptive={onResetVirtualDisplayAdaptive}
             onScreenshotFloating={onScreenshotFloating}
+            onScreenshotToFileHub={onScreenshotToFileHub}
+            onOpenFileHubFromFloating={onOpenFileHubFromFloating}
             screenshotBusy={screenshotBusy}
             floatingToast={floatingToast}
             onDismissFloatingToast={onDismissFloatingToast}

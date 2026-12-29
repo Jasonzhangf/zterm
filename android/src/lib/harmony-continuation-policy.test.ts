@@ -3,6 +3,8 @@ import {
   classifyViewportFormFactor,
   decideHarmonyContinuationAdaptation,
   decideHarmonyContinuationRouteAction,
+  decideVirtualDisplayAdaptationMode,
+  decideVirtualDisplayResizeGuard,
   normalizeHarmonyDeviceType,
   resolveConnectionsContainerMaxWidthPx,
   resolveVirtualDisplayMaxLongEdge,
@@ -112,5 +114,134 @@ describe('harmony-continuation-policy', () => {
     expect(resolveConnectionsContainerMaxWidthPx(1280, 800, '2in1', [
       { maxWidthPx: 800 },
     ])).toBe(800);
+  });
+
+  it('guards virtual display resize against IME shrink and settle windows with table swap', () => {
+    expect(decideVirtualDisplayResizeGuard({
+      imeActive: true,
+      withinImeSettleWindow: false,
+      source: 'window-resize',
+    })).toBe('skip');
+
+    expect(decideVirtualDisplayResizeGuard({
+      imeActive: true,
+      withinImeSettleWindow: false,
+      source: 'device-profile',
+    })).toBe('defer-until-ime-close');
+
+    expect(decideVirtualDisplayResizeGuard({
+      imeActive: false,
+      withinImeSettleWindow: true,
+      source: 'window-resize',
+    })).toBe('skip');
+
+    expect(decideVirtualDisplayResizeGuard({
+      imeActive: false,
+      withinImeSettleWindow: true,
+      source: 'device-profile',
+    })).toBe('defer-until-ime-close');
+
+    expect(decideVirtualDisplayResizeGuard({
+      imeActive: false,
+      withinImeSettleWindow: false,
+      source: 'window-resize',
+    })).toBe('apply');
+
+    expect(decideVirtualDisplayResizeGuard({
+      imeActive: false,
+      withinImeSettleWindow: false,
+      source: 'device-profile',
+    })).toBe('apply');
+
+    // Table swap overrides default guard policy
+    expect(decideVirtualDisplayResizeGuard({
+      imeActive: true,
+      withinImeSettleWindow: false,
+      source: 'window-resize',
+    }, [
+      { action: 'apply' },
+    ])).toBe('apply');
+
+    // Manual size always skips automatic resize
+    expect(decideVirtualDisplayResizeGuard({
+      imeActive: false,
+      withinImeSettleWindow: false,
+      source: 'device-profile',
+      manualSize: true,
+    })).toBe('skip');
+  });
+
+  it('decides virtual display adaptation mode via policy table and supports table swap', () => {
+    expect(decideVirtualDisplayAdaptationMode({
+      isVirtualDisplay: true,
+      isAutoBrowser: false,
+      grouped: false,
+      sizeMode: 'manual',
+      imeActive: false,
+      kind: 'stream',
+    })).toBe('keep-requested');
+
+    expect(decideVirtualDisplayAdaptationMode({
+      isVirtualDisplay: true,
+      isAutoBrowser: false,
+      grouped: false,
+      sizeMode: 'adaptive',
+      imeActive: false,
+      kind: 'stream',
+    })).toBe('adapt-to-container');
+
+    expect(decideVirtualDisplayAdaptationMode({
+      isVirtualDisplay: true,
+      isAutoBrowser: false,
+      grouped: false,
+      imeActive: false,
+      kind: 'stream',
+    })).toBe('adapt-to-container');
+
+    expect(decideVirtualDisplayAdaptationMode({
+      isVirtualDisplay: true,
+      isAutoBrowser: false,
+      grouped: true,
+      sizeMode: 'adaptive',
+      imeActive: false,
+      kind: 'stream',
+    })).toBe('keep-requested');
+
+    expect(decideVirtualDisplayAdaptationMode({
+      isVirtualDisplay: true,
+      isAutoBrowser: false,
+      grouped: false,
+      sizeMode: 'adaptive',
+      imeActive: true,
+      kind: 'stream',
+    })).toBe('keep-requested');
+
+    expect(decideVirtualDisplayAdaptationMode({
+      isVirtualDisplay: false,
+      isAutoBrowser: true,
+      grouped: false,
+      imeActive: false,
+      kind: 'host-browser',
+    })).toBe('adapt-to-container');
+
+    expect(decideVirtualDisplayAdaptationMode({
+      isVirtualDisplay: false,
+      isAutoBrowser: false,
+      grouped: false,
+      imeActive: false,
+      kind: 'stream',
+    })).toBe('keep-requested');
+
+    // Table swap overrides default policy
+    expect(decideVirtualDisplayAdaptationMode({
+      isVirtualDisplay: true,
+      isAutoBrowser: false,
+      grouped: false,
+      sizeMode: 'manual',
+      imeActive: false,
+      kind: 'stream',
+    }, [
+      { action: 'adapt-to-container' },
+    ])).toBe('adapt-to-container');
   });
 });

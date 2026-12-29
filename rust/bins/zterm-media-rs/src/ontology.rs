@@ -392,7 +392,7 @@ pub const NON_COMPETING_SHELL_PROCESS_NAMES: &[&str] = &[
     "zterm-daemon-lite",
 ];
 
-pub fn is_non_competing_shell_process_path(path: &str) -> bool {
+fn process_path_matches_names(path: &str, names: &[&str]) -> bool {
     let trimmed = path.trim();
     let lowered = trimmed.to_ascii_lowercase();
     let basename = lowered.rsplit(['/', '\\']).next().unwrap_or(lowered.as_str());
@@ -400,9 +400,72 @@ pub fn is_non_competing_shell_process_path(path: &str) -> bool {
     let bundled = lowered
         .split(['/', '\\'])
         .filter_map(|seg| seg.strip_suffix(".app"))
-        .any(|bundle| NON_COMPETING_SHELL_PROCESS_NAMES.contains(&bundle));
-    !trimmed.is_empty()
-        && (NON_COMPETING_SHELL_PROCESS_NAMES.contains(&basename_no_ext) || bundled)
+        .any(|bundle| names.contains(&bundle));
+    !trimmed.is_empty() && (names.contains(&basename_no_ext) || bundled)
+}
+
+pub fn is_non_competing_shell_process_path(path: &str) -> bool {
+    process_path_matches_names(path, NON_COMPETING_SHELL_PROCESS_NAMES)
+}
+
+pub const LOCK_SCREEN_PROCESS_NAMES: &[&str] = &[
+    "loginwindow",
+    "screensaverengine",
+    "lockscreen",
+    "logonui",
+];
+
+pub fn is_lock_screen_process_path(path: &str) -> bool {
+    process_path_matches_names(path, LOCK_SCREEN_PROCESS_NAMES)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasteFocusMismatchDisposition {
+    QueueScreenLocked,
+    QueueWindowFocusBusy,
+    RejectTargetClosed,
+}
+
+const PASTE_FOCUS_MISMATCH_TABLE: &[(bool, bool, PasteFocusMismatchDisposition)] = &[
+    (false, false, PasteFocusMismatchDisposition::RejectTargetClosed),
+    (false, true, PasteFocusMismatchDisposition::RejectTargetClosed),
+    (true, true, PasteFocusMismatchDisposition::QueueScreenLocked),
+    (true, false, PasteFocusMismatchDisposition::QueueWindowFocusBusy),
+];
+
+pub fn classify_paste_focus_mismatch(
+    target_alive: bool,
+    foreground_is_lock_screen: bool,
+) -> PasteFocusMismatchDisposition {
+    PASTE_FOCUS_MISMATCH_TABLE
+        .iter()
+        .find(|&&(a, l, _)| a == target_alive && l == foreground_is_lock_screen)
+        .map_or(PasteFocusMismatchDisposition::RejectTargetClosed, |&(_, _, d)| d)
+}
+
+const PASTE_FOCUS_MISMATCH_META_TABLE: &[(PasteFocusMismatchDisposition, &str, &str)] = &[
+    (
+        PasteFocusMismatchDisposition::QueueScreenLocked,
+        "host_screen_locked",
+        "目标主机当前已锁屏，图片已写入剪贴板并缓存，解锁后将自动粘贴到目标窗口",
+    ),
+    (
+        PasteFocusMismatchDisposition::QueueWindowFocusBusy,
+        "window_focus_busy",
+        "目标窗口暂未切到前台，图片已写入剪贴板并缓存，就绪后将自动重试粘贴",
+    ),
+    (
+        PasteFocusMismatchDisposition::RejectTargetClosed,
+        "target_window_closed",
+        "目标窗口已关闭",
+    ),
+];
+
+pub fn paste_focus_mismatch_wire_meta(d: PasteFocusMismatchDisposition) -> (&'static str, &'static str) {
+    PASTE_FOCUS_MISMATCH_META_TABLE
+        .iter()
+        .find(|&&(kind, _, _)| kind == d)
+        .map_or(("target_window_closed", "目标窗口已关闭"), |&(_, code, msg)| (code, msg))
 }
 pub fn decide_app_stream_focus_lease_acquire(
     is_app_window: bool,
@@ -692,6 +755,42 @@ mod tests {
         assert_eq!(
             authorize_ws_upgrade(false, false),
             Err(WsAuthError::UnauthorizedToken)
+        );
+    }
+
+    #[test]
+    fn lock_screen_classifier_and_paste_focus_mismatch_table_cover_all_rows() {
+        assert!(is_lock_screen_process_path(
+            "/System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow"
+        ));
+        assert!(is_lock_screen_process_path(
+            "/System/Library/CoreServices/ScreenSaverEngine.app/Contents/MacOS/ScreenSaverEngine"
+        ));
+        assert!(is_lock_screen_process_path("C:\\Windows\\System32\\LogonUI.exe"));
+        assert!(!is_lock_screen_process_path(
+            "/Applications/Antigravity.app/Contents/MacOS/Antigravity"
+        ));
+        assert!(!is_lock_screen_process_path(""));
+
+        assert_eq!(
+            classify_paste_focus_mismatch(false, false),
+            PasteFocusMismatchDisposition::RejectTargetClosed
+        );
+        assert_eq!(
+            classify_paste_focus_mismatch(false, true),
+            PasteFocusMismatchDisposition::RejectTargetClosed
+        );
+        assert_eq!(
+            classify_paste_focus_mismatch(true, true),
+            PasteFocusMismatchDisposition::QueueScreenLocked
+        );
+        assert_eq!(
+            classify_paste_focus_mismatch(true, false),
+            PasteFocusMismatchDisposition::QueueWindowFocusBusy
+        );
+        assert_eq!(
+            paste_focus_mismatch_wire_meta(PasteFocusMismatchDisposition::QueueScreenLocked).0,
+            "host_screen_locked"
         );
     }
 }

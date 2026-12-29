@@ -6,14 +6,23 @@ import {
   DEFAULT_BRIDGE_PORT,
   MacTerminalView,
   PaneTabs,
+  REMOTE_WINDOW_STAGE_FONT_TIERS,
+  VIRTUAL_DISPLAY_RESOLUTION_PRESETS,
   isDesktopDisplayTarget,
+  readSelectedStageFontTier,
+  readStageFontTierConfig,
   resolveUiSurfaceLayout,
   supportsRemoteWindowHost,
+  validateVirtualDisplayDimensions,
   type BridgeSettings,
   type Host,
+  type HostStreamControlField,
   type PanePlatform,
   type PaneProfile,
   type PaneTabDescriptor,
+  type RemoteWindowResolutionMode,
+  type RemoteWindowStageFontTierConfig,
+  type RemoteWindowStageFontTierId,
   type RemoteWindowStreamTargetManifest,
   type WorkspacePane,
 } from '@zterm/shared';
@@ -45,6 +54,7 @@ import {
   type MacPanelTargetMenuState,
   type MacRemoteTiledSlotProp,
 } from './remote-window/MacRemoteWindowStage';
+import type { MacRemoteWindowRoutePolicy } from './remote-window/MacRemoteWindowClient';
 import { PanelDropOverlay } from '../components/PanelDropOverlay';
 import { uploadFileToRemoteDownloads } from './remote-window/mac-remote-window-stage-helpers';
 import { usePanelDropAndPaste } from './remote-window/usePanelDropAndPaste';
@@ -92,6 +102,16 @@ export function resolveMacPaneInnerTabBarVisible(
     splitVisible,
     isSoloRemoteStream,
   }).showInnerTabBar;
+}
+
+const STAGE_WINDOW_DIM_RULES = Object.freeze([
+  { check: (w: number, h: number) => !Number.isFinite(w) || !Number.isFinite(h), message: '请输入有效的宽和高' },
+  { check: (w: number, _h: number) => w < 240 || w > 2400, message: '宽度范围 240–2400 px' },
+  { check: (_w: number, h: number) => h < 288 || h > 2880, message: '高度范围 288–2880 px' },
+]);
+
+function validateStageWindowDimensions(width: number, height: number): string | null {
+  return STAGE_WINDOW_DIM_RULES.find((rule) => rule.check(width, height))?.message ?? null;
 }
 
 export const MAC_TAB_RENAME_KEY_ACTION_TABLE: Readonly<
@@ -380,8 +400,10 @@ export function MacTerminalPane({
     [hosts, localSelfIdentity, serverDirectoryServers],
   );
   const currentPaneHost = useMemo(() => (!activeTab) ? (null) : (() => {
-if ((activeTab.persistedHostId)) {
-  const byId = hosts.find((h) => h.id === activeTab.persistedHostId);
+const legacyHostId = (activeTab as { hostId?: string }).hostId;
+const lookupId = activeTab.persistedHostId || legacyHostId;
+if ((lookupId)) {
+  const byId = hosts.find((h) => h.id === lookupId);
     if ((byId)) return byId;
 }
 return (activeTarget) ? (hosts.find((h) => h.bridgeHost === activeTarget.bridgeHost && h.bridgePort === activeTarget.bridgePort) ?? null) : (null);
@@ -392,6 +414,25 @@ return (activeTarget) ? (hosts.find((h) => h.bridgeHost === activeTarget.bridgeH
   }, [activeTab?.id, activeTab?.kind, currentPaneHost, visibleHosts]);
   const targetMenuRef = useRef<HTMLDivElement | null>(null);
   const targetSwitcherBtnRef = useRef<HTMLButtonElement | null>(null);
+  const [floatingResolutionOpen, setFloatingResolutionOpen] = useState(false);
+  const [floatingNetworkOpen, setFloatingNetworkOpen] = useState(false);
+  const [floatingResWidth, setFloatingResWidth] = useState('1080');
+  const [floatingResHeight, setFloatingResHeight] = useState('1440');
+  const [floatingResError, setFloatingResError] = useState<string | null>(null);
+  const [floatingFontWidth, setFloatingFontWidth] = useState(() => {
+    const tier = readSelectedStageFontTier();
+    return String(readStageFontTierConfig()[tier].width);
+  });
+  const [floatingFontHeight, setFloatingFontHeight] = useState(() => {
+    const tier = readSelectedStageFontTier();
+    return String(readStageFontTierConfig()[tier].height);
+  });
+  const [floatingFontError, setFloatingFontError] = useState<string | null>(null);
+  const floatingResBtnRef = useRef<HTMLButtonElement | null>(null);
+  const floatingResPopoverRef = useRef<HTMLDivElement | null>(null);
+  const floatingNetBtnRef = useRef<HTMLButtonElement | null>(null);
+  const floatingNetPopoverRef = useRef<HTMLDivElement | null>(null);
+  const prevTargetMenuOpenRef = useRef(false);
 
   useEffect(() => (!switchingHost) ? undefined : (() => {
 const onKeyDown = (event: KeyboardEvent) => (event.key !== 'Escape') ? undefined : (() => {
@@ -413,7 +454,8 @@ return () => window.removeEventListener('keydown', onKeyDown, true);
   useEffect(() => (!targetMenuOpen) ? undefined : (() => {
 const onPointerDown = (event: PointerEvent) => {
 const target = event.target as Node | null;
-if ((target && (targetMenuRef.current?.contains(target) || targetSwitcherBtnRef.current?.contains(target)))) return undefined;
+if (target && (targetMenuRef.current?.contains(target) || targetSwitcherBtnRef.current?.contains(target))) return undefined;
+if (target instanceof Element && target.closest('[data-mac-floating-switcher-trigger="true"]')) return undefined;
 setTargetMenuOpen(false);
 };
 const onKeyDown = (event: KeyboardEvent) => (event.key !== 'Escape') ? undefined : (() => {
@@ -428,6 +470,63 @@ return () => {
       window.removeEventListener('keydown', onKeyDown, true);
     };
 })(), [targetMenuOpen, setTargetMenuOpen]);
+
+  useEffect(() => {
+    const wasOpen = prevTargetMenuOpenRef.current;
+    prevTargetMenuOpenRef.current = targetMenuOpen;
+    const isOpening = targetMenuOpen && !wasOpen;
+    const isDisplayOrVirtual = Boolean(
+      isFloatingWindow
+      || activeTab?.remoteStreamTargetId?.includes('display:')
+      || (panelTargetMenuState?.activeTarget && isDesktopDisplayTarget(panelTargetMenuState.activeTarget)),
+    );
+    const sameLive = Boolean(activeTab?.kind === 'remote-stream' && currentPaneHost && panelTargetMenuState);
+    const nextStep: MacPaneSwitcherTier = isDisplayOrVirtual
+      ? (sameLive ? 'host-sources' : (currentPaneHost ? 'host-actions' : 'choose-host'))
+      : switcherPolicy.defaultStep;
+    const fallbackHostId = currentPaneHost ? currentPaneHost.id : (activeTab?.kind === 'local-tmux' ? '__local__' : null);
+    isOpening && setFloatingResolutionOpen(false);
+    isOpening && setFloatingNetworkOpen(false);
+    isOpening && setSwitcherStep(nextStep);
+    isOpening && fallbackHostId && setSelectedSwitcherHostId(fallbackHostId);
+    isOpening && panelTargetMenuState?.refreshTargets();
+  }, [activeTab?.kind, activeTab?.remoteStreamTargetId, currentPaneHost, isFloatingWindow, panelTargetMenuState, switcherPolicy.defaultStep, targetMenuOpen]);
+
+  useEffect(() => {
+    const anyOpen = floatingResolutionOpen || floatingNetworkOpen;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      const inside = Boolean(target && (
+        floatingResPopoverRef.current?.contains(target)
+        || floatingResBtnRef.current?.contains(target)
+        || floatingNetPopoverRef.current?.contains(target)
+        || floatingNetBtnRef.current?.contains(target)
+      ));
+      !inside && setFloatingResolutionOpen(false);
+      !inside && setFloatingNetworkOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      const isEsc = event.key === 'Escape';
+      isEsc && event.preventDefault();
+      isEsc && event.stopPropagation();
+      isEsc && setFloatingResolutionOpen(false);
+      isEsc && setFloatingNetworkOpen(false);
+    };
+    anyOpen && window.addEventListener('pointerdown', onPointerDown, true);
+    anyOpen && window.addEventListener('keydown', onKeyDown, true);
+    return anyOpen
+      ? () => {
+          window.removeEventListener('pointerdown', onPointerDown, true);
+          window.removeEventListener('keydown', onKeyDown, true);
+        }
+      : undefined;
+  }, [floatingNetworkOpen, floatingResolutionOpen]);
+
+  useEffect(() => {
+    const dims = panelTargetMenuState?.activeVirtualDisplayDims;
+    dims && !floatingResolutionOpen && setFloatingResWidth(String(dims.width));
+    dims && !floatingResolutionOpen && setFloatingResHeight(String(dims.height));
+  }, [floatingResolutionOpen, panelTargetMenuState?.activeVirtualDisplayDims]);
 
   const handleRequestSwitchHost = useCallback(() => {
     setBindError('');
@@ -611,7 +710,7 @@ return undefined;
   const [webUrlActive, setWebUrlActive] = useState(activeTab?.webUrl || 'https://www.google.com');
   const [webLoadState, setWebLoadState] = useState<'loading' | 'loaded' | 'error' | 'timeout'>('loading');
   const [webReloadNonce, setWebReloadNonce] = useState(0);
-  const webShotTriggerRef = useRef<(() => void) | null>(null);
+  const paneShotTriggerRef = useRef<(() => void) | null>(null);
   const [statusPopoverOpen, setStatusPopoverOpen] = useState(false);
   const statusPopoverBtnRef = useRef<HTMLButtonElement | null>(null);
   const statusPopoverRef = useRef<HTMLDivElement | null>(null);
@@ -980,6 +1079,484 @@ if ((action === 'open-new-window-projection')) {
 }
 };
 
+  const renderFloatingResolutionPopover = () => {
+    const btnRect = floatingResBtnRef.current?.getBoundingClientRect();
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+    const popW = Math.min(288, Math.max(232, vw - 16));
+    const fixedLeft = btnRect ? Math.max(8, Math.min(btnRect.right - popW, vw - popW - 8)) : 8;
+    const fixedTop = btnRect ? Math.max(btnRect.bottom + 4, 8) : 40;
+    const presets = (panelTargetMenuState?.virtualDisplayPresets?.length ?? 0) > 0
+      ? panelTargetMenuState!.virtualDisplayPresets!
+      : VIRTUAL_DISPLAY_RESOLUTION_PRESETS;
+    const activeDims = panelTargetMenuState?.activeVirtualDisplayDims ?? null;
+    const activeFontTier: RemoteWindowStageFontTierId = panelTargetMenuState?.stageFontTier ?? readSelectedStageFontTier();
+    const baseFontTiers: RemoteWindowStageFontTierConfig = panelTargetMenuState?.stageFontTiers ?? readStageFontTierConfig();
+    const activeTarget = panelTargetMenuState?.activeTarget ?? null;
+    const isCurrentVirtualDisplay = Boolean(
+      activeTarget && (
+        activeTarget.videoTarget.appBundleId === 'com.zterm.virtual-display'
+        || activeTarget.videoTarget.windowId?.startsWith('display:virtual:')
+      ),
+    );
+    const streamResModes: readonly { readonly mode: RemoteWindowResolutionMode; readonly label: string }[] = [
+      { mode: 'native', label: '原画' },
+      { mode: '720p', label: '720p' },
+      { mode: '1080p', label: '1080p' },
+      { mode: '2160p', label: '4K' },
+    ];
+    const renderFontSection = (withDivider: boolean) => panelTargetMenuState?.onChangeStageFontScale ? (
+      <div
+        key="font-window-section"
+        data-testid="mac-floating-font-section"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 6,
+          paddingTop: withDivider ? 6 : 0,
+          borderTop: withDivider ? '1px solid rgba(148, 163, 184, 0.16)' : undefined,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
+            字体大小 / 窗口像素
+          </span>
+          {panelTargetMenuState.onStageRelayout ? (
+            <button
+              type="button"
+              className="mac-secondary-button"
+              data-testid="mac-floating-stage-relayout"
+              style={{ fontSize: 11, minHeight: 22, padding: '1px 7px' }}
+              onClick={() => {
+                panelTargetMenuState.onStageRelayout?.();
+                setFloatingResolutionOpen(false);
+              }}
+            >
+              一键重排
+            </button>
+          ) : null}
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 4 }}>
+          {REMOTE_WINDOW_STAGE_FONT_TIERS.map((meta) => {
+            const active = activeFontTier === meta.id;
+            return (
+              <button
+                key={meta.id}
+                type="button"
+                className={active ? 'mac-primary-button' : 'mac-secondary-button'}
+                data-testid={`mac-floating-font-tier-${meta.id}`}
+                aria-pressed={active}
+                style={{ fontSize: 11, minHeight: 24, padding: '2px 4px', whiteSpace: 'nowrap' }}
+                onClick={() => {
+                  const targetDims = baseFontTiers[meta.id];
+                  setFloatingFontWidth(String(targetDims.width));
+                  setFloatingFontHeight(String(targetDims.height));
+                  setFloatingFontError(null);
+                  panelTargetMenuState.onChangeStageFontScale?.(meta.id, baseFontTiers);
+                }}
+              >
+                {meta.label} {meta.ratioLabel}
+              </button>
+            );
+          })}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <input
+            type="number"
+            min={240}
+            max={2400}
+            aria-label="窗口自定义宽度"
+            data-testid="mac-floating-font-res-width"
+            value={floatingFontWidth}
+            onChange={(e) => { setFloatingFontWidth(e.target.value); setFloatingFontError(null); }}
+            style={{ width: 68, fontSize: 11, padding: '3px 6px', borderRadius: 6, border: '1px solid var(--shell-border, rgba(148, 163, 184, 0.32))', background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)' }}
+          />
+          <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>×</span>
+          <input
+            type="number"
+            min={288}
+            max={2880}
+            aria-label="窗口自定义高度"
+            data-testid="mac-floating-font-res-height"
+            value={floatingFontHeight}
+            onChange={(e) => { setFloatingFontHeight(e.target.value); setFloatingFontError(null); }}
+            style={{ width: 68, fontSize: 11, padding: '3px 6px', borderRadius: 6, border: '1px solid var(--shell-border, rgba(148, 163, 184, 0.32))', background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)' }}
+          />
+          <button
+            type="button"
+            className="mac-primary-button"
+            data-testid="mac-floating-font-res-apply"
+            style={{ flex: 1, fontSize: 11, minHeight: 24, padding: '2px 8px' }}
+            onClick={() => {
+              const w = Math.round(Number(floatingFontWidth));
+              const h = Math.round(Number(floatingFontHeight));
+              const err = validateStageWindowDimensions(w, h);
+              setFloatingFontError(err);
+              const nextTiers: RemoteWindowStageFontTierConfig = {
+                ...baseFontTiers,
+                [activeFontTier]: { width: w, height: h },
+              };
+              !err && panelTargetMenuState.onChangeStageFontScale?.(activeFontTier, nextTiers);
+              !err && setFloatingResolutionOpen(false);
+            }}
+          >
+            应用
+          </button>
+        </div>
+        {floatingFontError ? (
+          <div style={{ fontSize: 11, color: '#ee8178' }} role="alert">{floatingFontError}</div>
+        ) : (
+          <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>
+            像素越小字体越大，像素越大显示越多
+          </div>
+        )}
+      </div>
+    ) : null;
+    const renderVirtualSection = (withDivider: boolean) => panelTargetMenuState?.launchVirtualDisplay ? (
+      <div
+        key="virtual-display-section"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 6,
+          paddingTop: withDivider ? 6 : 0,
+          borderTop: withDivider ? '1px solid rgba(148, 163, 184, 0.16)' : undefined,
+        }}
+      >
+        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
+          远端虚拟屏分辨率
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+          {presets.map((preset) => {
+            const presetKey = 'id' in preset ? preset.id : `${preset.width}x${preset.height}`;
+            const isCurrent = Boolean(
+              activeDims
+              && activeDims.width === preset.width
+              && activeDims.height === preset.height,
+            );
+            return (
+              <button
+                key={presetKey}
+                type="button"
+                className={isCurrent ? 'mac-primary-button' : 'mac-secondary-button'}
+                data-testid={`mac-floating-virtual-preset-${presetKey}`}
+                aria-pressed={isCurrent}
+                style={{ fontSize: 11, minHeight: 24, padding: '2px 7px' }}
+                onClick={() => {
+                  setFloatingResWidth(String(preset.width));
+                  setFloatingResHeight(String(preset.height));
+                  setFloatingResError(null);
+                  panelTargetMenuState.launchVirtualDisplay?.(preset.width, preset.height, undefined, false);
+                  setFloatingResolutionOpen(false);
+                }}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <input
+            type="number"
+            aria-label="自定义宽度"
+            data-testid="mac-floating-virtual-res-width"
+            value={floatingResWidth}
+            onChange={(e) => { setFloatingResWidth(e.target.value); setFloatingResError(null); }}
+            style={{ width: 64, fontSize: 11, padding: '3px 6px', borderRadius: 6, border: '1px solid var(--shell-border, rgba(148, 163, 184, 0.32))', background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)' }}
+          />
+          <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>×</span>
+          <input
+            type="number"
+            aria-label="自定义高度"
+            data-testid="mac-floating-virtual-res-height"
+            value={floatingResHeight}
+            onChange={(e) => { setFloatingResHeight(e.target.value); setFloatingResError(null); }}
+            style={{ width: 64, fontSize: 11, padding: '3px 6px', borderRadius: 6, border: '1px solid var(--shell-border, rgba(148, 163, 184, 0.32))', background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)' }}
+          />
+          <button
+            type="button"
+            className="mac-primary-button"
+            data-testid="mac-floating-virtual-res-apply"
+            style={{ flex: 1, fontSize: 11, minHeight: 24, padding: '2px 8px' }}
+            onClick={() => {
+              const w = Math.round(Number(floatingResWidth));
+              const h = Math.round(Number(floatingResHeight));
+              const err = validateVirtualDisplayDimensions(w, h);
+              setFloatingResError(err);
+              !err && panelTargetMenuState.launchVirtualDisplay?.(w, h, undefined, false);
+              !err && setFloatingResolutionOpen(false);
+            }}
+          >
+            应用
+          </button>
+        </div>
+        {floatingResError ? (
+          <div style={{ fontSize: 11, color: '#ee8178' }} role="alert">{floatingResError}</div>
+        ) : null}
+      </div>
+    ) : null;
+    const hasFont = Boolean(panelTargetMenuState?.onChangeStageFontScale);
+    const hasVirtual = Boolean(panelTargetMenuState?.launchVirtualDisplay);
+    const hasStreamRes = Boolean(panelTargetMenuState?.onChangeResolutionMode);
+    const orderedSections = isCurrentVirtualDisplay
+      ? [renderVirtualSection(false), renderFontSection(hasVirtual)]
+      : [renderFontSection(false), renderVirtualSection(hasFont)];
+    return (
+      <div
+        ref={floatingResPopoverRef}
+        data-mac-stage-popover-root="true"
+        data-testid="mac-floating-resolution-popover"
+        role="region"
+        aria-label="字体大小与远端分辨率配置"
+        onPointerDown={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          position: 'fixed',
+          top: fixedTop,
+          left: fixedLeft,
+          width: popW,
+          maxHeight: Math.max(180, vh - fixedTop - 8),
+          overflowY: 'auto',
+          zIndex: 1420,
+          padding: 10,
+          borderRadius: 8,
+          border: '1px solid var(--shell-border, rgba(148, 163, 184, 0.32))',
+          background: 'var(--shell-panelSurface, #161b26)',
+          color: 'var(--shell-panelText, #e2e8f0)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 8,
+        }}
+      >
+        {orderedSections}
+        {hasStreamRes ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5, paddingTop: (hasFont || hasVirtual) ? 6 : 0, borderTop: (hasFont || hasVirtual) ? '1px solid rgba(148, 163, 184, 0.16)' : undefined }}>
+            <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
+              串流画质分辨率
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 4 }}>
+              {streamResModes.map(({ mode, label }) => {
+                const active = panelTargetMenuState?.resolutionMode === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={active ? 'mac-primary-button' : 'mac-secondary-button'}
+                    data-testid={`mac-floating-stream-res-${mode}`}
+                    aria-pressed={active}
+                    style={{ fontSize: 11, minHeight: 24, padding: '2px 4px' }}
+                    onClick={() => {
+                      panelTargetMenuState?.onChangeResolutionMode?.(mode);
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+        {!hasFont && !hasVirtual && !hasStreamRes ? (
+          <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>
+            正在等待远端串流同步分辨率能力…
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
+  const renderFloatingNetworkPopover = () => {
+    const btnRect = floatingNetBtnRef.current?.getBoundingClientRect();
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+    const popW = Math.min(300, Math.max(240, vw - 16));
+    const fixedLeft = btnRect ? Math.max(8, Math.min(btnRect.right - popW, vw - popW - 8)) : 8;
+    const fixedTop = btnRect ? Math.max(btnRect.bottom + 4, 8) : 40;
+    const stats = panelTargetMenuState?.netStatsSummary ?? null;
+    const routeOptions: readonly { readonly value: MacRemoteWindowRoutePolicy; readonly label: string }[] = [
+      { value: 'auto', label: '自动' },
+      { value: 'direct-only', label: '直连优先' },
+      { value: 'relay-only', label: '中转优先' },
+    ];
+    const hostFields: readonly HostStreamControlField[] = [
+      ...(panelTargetMenuState?.hostGroupControls ?? []),
+      ...(panelTargetMenuState?.hostStreamControls ?? []),
+    ];
+    return (
+      <div
+        ref={floatingNetPopoverRef}
+        data-mac-stage-popover-root="true"
+        data-testid="mac-floating-network-popover"
+        role="region"
+        aria-label="网络与串流配置"
+        onPointerDown={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          position: 'fixed',
+          top: fixedTop,
+          left: fixedLeft,
+          width: popW,
+          maxHeight: Math.max(180, vh - fixedTop - 8),
+          overflowY: 'auto',
+          zIndex: 1420,
+          padding: 10,
+          borderRadius: 8,
+          border: '1px solid var(--shell-border, rgba(148, 163, 184, 0.32))',
+          background: 'var(--shell-panelSurface, #161b26)',
+          color: 'var(--shell-panelText, #e2e8f0)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 8,
+          fontSize: 11,
+        }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+            <span style={{ fontWeight: 600 }}>链路状态</span>
+            <span style={{ color: 'var(--shell-panelMuted)' }}>
+              {stats ? `${stats.routeLabel}${stats.statusLabel ? ` · ${stats.statusLabel}` : ''}` : (panelTargetMenuState?.streamPhase ?? '未连接')}
+            </span>
+          </div>
+          {stats ? (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, color: 'var(--shell-panelMuted)', fontVariantNumeric: 'tabular-nums' }}>
+              <span>RTT {stats.rttMs !== null ? `${stats.rttMs}ms` : '--'}</span>
+              <span>FPS {stats.fps !== null ? stats.fps : '--'}</span>
+              <span>{stats.bitrateKbps !== null ? `${(stats.bitrateKbps / 1000).toFixed(1)}Mbps` : '--'}</span>
+              {stats.resolutionLabel ? <span>{stats.resolutionLabel}</span> : null}
+              {stats.codec ? <span>{stats.codec}</span> : null}
+            </div>
+          ) : null}
+          {panelTargetMenuState?.streamError ? (
+            <div style={{ color: '#ee8178', lineHeight: 1.35 }}>{panelTargetMenuState.streamError}</div>
+          ) : null}
+          <div style={{ display: 'flex', gap: 4, paddingTop: 2 }}>
+            {panelTargetMenuState?.onReconnectStream ? (
+              <button
+                type="button"
+                className="mac-secondary-button"
+                data-testid="mac-floating-network-reconnect"
+                style={{ flex: 1, fontSize: 11, minHeight: 24, padding: '2px 6px' }}
+                onClick={() => panelTargetMenuState.onReconnectStream?.()}
+              >
+                重连
+              </button>
+            ) : null}
+            {panelTargetMenuState?.streamPhase === 'streaming' && panelTargetMenuState.onStopStream ? (
+              <button
+                type="button"
+                className="mac-secondary-button"
+                data-testid="mac-floating-network-stop"
+                style={{ flex: 1, fontSize: 11, minHeight: 24, padding: '2px 6px' }}
+                onClick={() => panelTargetMenuState.onStopStream?.()}
+              >
+                停止串流
+              </button>
+            ) : panelTargetMenuState?.onStartStream ? (
+              <button
+                type="button"
+                className="mac-primary-button"
+                data-testid="mac-floating-network-start"
+                style={{ flex: 1, fontSize: 11, minHeight: 24, padding: '2px 6px' }}
+                onClick={() => panelTargetMenuState.onStartStream?.()}
+              >
+                恢复串流
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        {panelTargetMenuState?.onChangeRoutePolicy ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5, paddingTop: 6, borderTop: '1px solid rgba(148, 163, 184, 0.16)' }}>
+            <div style={{ fontWeight: 600, color: 'var(--shell-panelMuted)' }}>网络路由策略</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 4 }}>
+              {routeOptions.map(({ value, label }) => {
+                const active = panelTargetMenuState.routePolicy === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    className={active ? 'mac-primary-button' : 'mac-secondary-button'}
+                    data-testid={`mac-floating-route-${value}`}
+                    aria-pressed={active}
+                    style={{ fontSize: 11, minHeight: 24, padding: '2px 4px' }}
+                    onClick={() => panelTargetMenuState.onChangeRoutePolicy?.(value)}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            {panelTargetMenuState.onGlobalNetworkPriorityChange ? (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 4 }}>
+                {(['lan', 'wan'] as const).map((prio) => {
+                  const active = panelTargetMenuState.globalNetworkPriority === prio;
+                  return (
+                    <button
+                      key={prio}
+                      type="button"
+                      className={active ? 'mac-primary-button' : 'mac-secondary-button'}
+                      data-testid={`mac-floating-net-priority-${prio}`}
+                      aria-pressed={active}
+                      style={{ fontSize: 11, minHeight: 24, padding: '2px 6px' }}
+                      onClick={() => panelTargetMenuState.onGlobalNetworkPriorityChange?.(prio)}
+                    >
+                      {prio === 'lan' ? '局域网优先' : '广域网优先'}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {hostFields.length > 0 && panelTargetMenuState?.applyHostControlField && panelTargetMenuState?.readHostControlValue ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5, paddingTop: 6, borderTop: '1px solid rgba(148, 163, 184, 0.16)' }}>
+            <div style={{ fontWeight: 600, color: 'var(--shell-panelMuted)' }}>主机编码与画质参数</div>
+            {hostFields.map((field) => (
+              <label
+                key={field.key}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
+              >
+                <span>{field.label}</span>
+                <select
+                  aria-label={field.label}
+                  data-testid={`mac-floating-host-control-${field.key}`}
+                  value={panelTargetMenuState.readHostControlValue?.(field) ?? ''}
+                  onChange={(e) => panelTargetMenuState.applyHostControlField?.(field, e.target.value)}
+                  style={{ fontSize: 11, padding: '3px 6px', borderRadius: 6, background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', border: '1px solid var(--shell-border, rgba(148, 163, 184, 0.32))', maxWidth: 160 }}
+                >
+                  {field.options.map((opt) => (
+                    <option key={opt.value} value={opt.value} disabled={opt.disabled}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+        ) : panelTargetMenuState?.onChangeQualityPreset ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5, paddingTop: 6, borderTop: '1px solid rgba(148, 163, 184, 0.16)' }}>
+            <div style={{ fontWeight: 600, color: 'var(--shell-panelMuted)' }}>画质预设</div>
+            <select
+              aria-label="画质预设"
+              data-testid="mac-floating-quality-preset"
+              value={panelTargetMenuState.qualityPreset ?? 'balanced'}
+              onChange={(e) => panelTargetMenuState.onChangeQualityPreset?.(e.target.value as NonNullable<MacPanelTargetMenuState['qualityPreset']>)}
+              style={{ fontSize: 11, padding: '3px 6px', borderRadius: 6, background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', border: '1px solid var(--shell-border, rgba(148, 163, 184, 0.32))' }}
+            >
+              <option value="smooth">流畅</option>
+              <option value="balanced">均衡</option>
+              <option value="quality">高清</option>
+              <option value="ultra">超清</option>
+            </select>
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
   return (
     <div
       data-pane-id={pane.id}
@@ -1078,15 +1655,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
               onMouseDown={(event) => event.stopPropagation()}
               onClick={(event) => {
                 event.stopPropagation();
-                setTargetMenuOpen((prev) => {
-                  const next = !prev;
-                                    if ((next)) {
-                  setSwitcherStep(switcherPolicy.defaultStep);
-                                    if ((currentPaneHost)) setSelectedSwitcherHostId(currentPaneHost.id); else if ((activeTab?.kind === 'local-tmux')) setSelectedSwitcherHostId('__local__');
-                  panelTargetMenuState?.refreshTargets();
-                  }
-                  return next;
-                });
+                setTargetMenuOpen((prev) => !prev);
               }}
               style={{
                 display: 'inline-flex',
@@ -1642,6 +2211,17 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                       ) : null}
 
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingTop: 4, borderTop: '1px solid rgba(148, 163, 184, 0.16)' }}>
+                        {isSameLiveStreamHost && panelTargetMenuState && panelTargetMenuState.appTargets.length > 0 ? (
+                          <button
+                            type="button"
+                            data-testid={`mac-pane-switcher-apps-${pane.id}`}
+                            className="mac-secondary-button"
+                            style={{ width: '100%', justifyContent: 'space-between', fontSize: 11, minHeight: 26, padding: '4px 8px' }}
+                            onClick={() => setSwitcherStep('current-stream')}
+                          >
+                            <span>本机应用 ({panelTargetMenuState.appTargets.length}) ›</span>
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           data-testid={`mac-pane-switcher-other-hosts-${pane.id}`}
@@ -1771,11 +2351,73 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
           <div className={paneLayout.showFloatingWindowActions ? 'mac-floating-window-header__actions' : undefined} style={paneLayout.showFloatingWindowActions ? undefined : { display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0, position: 'relative' }}>
             {paneLayout.showFloatingWindowActions ? (
               <>
-                {floatingAspectLabel ? (
-                  <span className="mac-floating-window-header__ratio" data-testid="mac-floating-window-ratio">
-                    {floatingAspectLabel}
-                  </span>
+                {activeTab?.kind === 'remote-stream' || floatingAspectLabel ? (
+                  <button
+                    ref={floatingResBtnRef}
+                    type="button"
+                    className="mac-floating-window-header__ratio"
+                    data-mac-stage-popover-root="true"
+                    data-testid="mac-floating-window-ratio"
+                    aria-expanded={floatingResolutionOpen}
+                    aria-label="调整字体大小与远端分辨率"
+                    title="调整字体大小与远端分辨率"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const tier = panelTargetMenuState?.stageFontTier ?? readSelectedStageFontTier();
+                      const dims = (panelTargetMenuState?.stageFontTiers ?? readStageFontTierConfig())[tier];
+                      setTargetMenuOpen(false);
+                      setFloatingNetworkOpen(false);
+                      setFloatingResError(null);
+                      setFloatingFontError(null);
+                      setFloatingFontWidth(String(dims.width));
+                      setFloatingFontHeight(String(dims.height));
+                      setFloatingResolutionOpen((v) => !v);
+                    }}
+                  >
+                    {floatingAspectLabel || '分辨率'}
+                  </button>
                 ) : null}
+                {floatingResolutionOpen ? renderFloatingResolutionPopover() : null}
+                <button
+                  type="button"
+                  className="mac-secondary-button"
+                  data-testid="mac-floating-shot-button"
+                  aria-label="截屏"
+                  title="截取当前画面"
+                  style={{ minHeight: 22, padding: '0 6px', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setTargetMenuOpen(false);
+                    setFloatingResolutionOpen(false);
+                    setFloatingNetworkOpen(false);
+                    paneShotTriggerRef.current?.();
+                  }}
+                >
+                  <MinimalIcon name="screenshot" size={12} />
+                </button>
+                <button
+                  ref={floatingNetBtnRef}
+                  type="button"
+                  className="mac-secondary-button"
+                  data-mac-stage-popover-root="true"
+                  data-testid="mac-floating-network-button"
+                  aria-label="网络与串流配置"
+                  aria-expanded={floatingNetworkOpen}
+                  title="网络路由、画质、码率与重连"
+                  style={{ minHeight: 22, padding: '0 6px', fontSize: 11 }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setTargetMenuOpen(false);
+                    setFloatingResolutionOpen(false);
+                    setFloatingNetworkOpen((v) => !v);
+                  }}
+                >
+                  网络
+                </button>
+                {floatingNetworkOpen ? renderFloatingNetworkPopover() : null}
                 {onToggleFloatingPinOnTop ? (
                   <button
                     type="button"
@@ -1783,7 +2425,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                     data-testid="mac-floating-pin-button"
                     aria-pressed={floatingPinnedOnTop}
                     title={floatingPinnedOnTop ? '当前已钉在最前，点击取消' : '点击钉在最前（跨全屏应用置顶）'}
-                    style={{ minHeight: 22, padding: '0 7px', fontSize: 11 }}
+                    style={{ minHeight: 22, padding: '0 6px', fontSize: 11 }}
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -1799,7 +2441,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                     className="mac-secondary-button"
                     data-testid="mac-floating-orb-button"
                     title="缩小为悬浮小球"
-                    style={{ minHeight: 22, padding: '0 7px', fontSize: 11 }}
+                    style={{ minHeight: 22, padding: '0 6px', fontSize: 11 }}
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -1814,15 +2456,15 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                     type="button"
                     className="mac-secondary-button"
                     data-testid="mac-floating-unfloat-button"
-                    title="退出浮窗并恢复常规窗口尺寸"
-                    style={{ minHeight: 22, padding: '0 7px', fontSize: 11 }}
+                    title="放大并恢复常规窗口尺寸"
+                    style={{ minHeight: 22, padding: '0 6px', fontSize: 11 }}
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
                       onExitFloating();
                     }}
                   >
-                    解浮
+                    放大
                   </button>
                 ) : null}
               </>
@@ -1936,7 +2578,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
-                  webShotTriggerRef.current?.();
+                  paneShotTriggerRef.current?.();
                 }}
               >
                 <MinimalIcon name="screenshot" size={14} />
@@ -2216,8 +2858,8 @@ startPointerPaneDrag(e);
           key={activeTab?.id}
           paneId={pane.id}
           surface={paneSurfaceRef}
-          hideFloatingTrigger={activeTab?.kind === 'web'}
-          triggerRef={activeTab?.kind === 'web' ? webShotTriggerRef : undefined}
+          hideFloatingTrigger={activeTab?.kind === 'web' || isFloatingWindow}
+          triggerRef={activeTab?.kind === 'web' || isFloatingWindow ? paneShotTriggerRef : undefined}
           stream={activeTab?.kind === 'remote-stream' && screenshotStream?.tabId === activeTab.id ? screenshotStream.stream : null}
         />
         {activeTab && pausedTabIds?.has(activeTab.id) ? (

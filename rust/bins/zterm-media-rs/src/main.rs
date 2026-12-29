@@ -250,6 +250,8 @@ async fn async_main() -> anyhow::Result<()> {
         host_audio_hub: host_audio_hub::HostAudioHub::new(),
         privacy_audio: host_privacy_audio::HostPrivacyAudioManager::new(),
         computer_use,
+        deferred_paste_queue: std::sync::Mutex::new(std::collections::VecDeque::new()),
+        deferred_paste_worker_active: std::sync::atomic::AtomicBool::new(false),
     });
 
     // Background lease TTL reaper for remote Computer Use.
@@ -890,6 +892,8 @@ async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     Json(snapshot)
 }
 
+const MEDIA_IPC_WS_MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
+
 async fn ws_handler(
     ws: WebSocketUpgrade,
     Query(query): Query<HashMap<String, String>>,
@@ -921,7 +925,9 @@ async fn ws_handler(
             return StatusCode::UNAUTHORIZED.into_response();
         }
     }
-    ws.on_upgrade(move |socket| handle_socket(socket, state))
+    ws.max_frame_size(MEDIA_IPC_WS_MAX_FRAME_BYTES)
+        .max_message_size(MEDIA_IPC_WS_MAX_FRAME_BYTES)
+        .on_upgrade(move |socket| handle_socket(socket, state))
 }
 
 async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
@@ -948,7 +954,14 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
         }
     });
 
-    while let Some(Ok(msg)) = ws_stream.next().await {
+    while let Some(frame) = ws_stream.next().await {
+        let msg = match frame {
+            Ok(msg) => msg,
+            Err(err) => {
+                tracing::warn!(conn_id, error = %err, "ws client read error; closing socket");
+                break;
+            }
+        };
         let Message::Text(text) = msg else {
             continue;
         };
@@ -2019,6 +2032,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
             "remote-clipboard-paste" => {
                 let request_id = payload.get("requestId").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
                 let image_b64 = payload.get("imagePngBase64").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()).map(str::to_string);
+                let image_path = payload.get("imagePath").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
                 let text = payload.get("text").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(str::to_string);
                 let default_paste_shortcut = if cfg!(target_os = "macos") { "cmd+v" } else { "ctrl+v" };
                 let requested_paste_shortcut = payload
@@ -2035,14 +2049,15 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 tracing::info!(
                     stream_id = ?stream_id,
                     target_id = ?target_id,
-                    has_image = image_b64.is_some(),
+                    has_image = image_b64.is_some() || image_path.is_some(),
+                    has_image_path = image_path.is_some(),
                     image_b64_len = image_b64.as_ref().map(|s| s.len()).unwrap_or(0),
                     has_text = text.is_some(),
                     paste_shortcut = %paste_shortcut,
                     "handling remote-clipboard-paste"
                 );
-                if image_b64.is_none() && text.is_none() {
-                    emit_remote_clipboard_paste_result(&out_tx, request_id.as_deref(), false, Some("remote-clipboard-paste requires non-empty imagePngBase64 or text".to_string()));
+                if image_b64.is_none() && image_path.is_none() && text.is_none() {
+                    emit_remote_clipboard_paste_result(&out_tx, request_id.as_deref(), false, Some("remote-clipboard-paste requires non-empty imagePngBase64, imagePath, or text".to_string()));
                     continue;
                 }
                 let resolved_target = {
@@ -2061,10 +2076,24 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 let out_clone = out_tx.clone();
                 let rt_handle = tokio::runtime::Handle::current();
                 tokio::task::spawn_blocking(move || {
+                    use base64::Engine as _;
                     zterm_capture_vt::wake_display_for_remote_activity();
-                    let has_image = image_b64.is_some();
+                    let deferred_image_path = image_path.clone();
+                    let resolved_image_b64 = match (image_b64, image_path) {
+                        (Some(b64), _) => Some(b64),
+                        (None, Some(path)) => match std::fs::read(&path) {
+                            Ok(bytes) => Some(base64::engine::general_purpose::STANDARD.encode(&bytes)),
+                            Err(err) => {
+                                tracing::warn!(request_id = ?request_id, image_path = %path, error = %err, "failed to read remote-clipboard-paste imagePath");
+                                emit_remote_clipboard_paste_result(&out_clone, request_id.as_deref(), false, Some(format!("failed to read paste image file '{path}': {err}")));
+                                return;
+                            }
+                        },
+                        (None, None) => None,
+                    };
+                    let has_image = resolved_image_b64.is_some();
                     let has_text = text.is_some();
-                    if let Some(ref b64) = image_b64 {
+                    if let Some(ref b64) = resolved_image_b64 {
                         let sig = zterm_clipboard::image_signature(b64);
                         match zterm_clipboard::write_png_base64(b64) {
                             Ok(true) => record_clipboard_write(&state_clone, sig),
@@ -2127,11 +2156,56 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                                 paste_lease_gen,
                                                 crate::ontology::TransientFocusReleaseKind::ImmediateErrorCleanup,
                                             );
-                                            emit_remote_clipboard_paste_result(
+                                            let target_alive = zterm_input::is_window_alive(window_id)
+                                                || zterm_input::ensure_window_capturable(pid, window_id).is_some();
+                                            let fg_is_locked = foreground_pid_is_lock_screen(fp);
+                                            let disposition = ontology::classify_paste_focus_mismatch(target_alive, fg_is_locked);
+                                            let (reason_code, reason_msg) = ontology::paste_focus_mismatch_wire_meta(disposition);
+                                            if disposition == ontology::PasteFocusMismatchDisposition::RejectTargetClosed {
+                                                emit_remote_clipboard_paste_result(
+                                                    &out_clone,
+                                                    request_id.as_deref(),
+                                                    false,
+                                                    Some(format!("{reason_msg} (pid={pid}, wid={window_id})")),
+                                                );
+                                                return;
+                                            }
+                                            let job = encoder_pool::DeferredPasteJob {
+                                                request_id: request_id.clone(),
+                                                pid,
+                                                window_id,
+                                                use_ctrl_paste,
+                                                image_b64: if deferred_image_path.is_some() {
+                                                    None
+                                                } else {
+                                                    resolved_image_b64.clone()
+                                                },
+                                                image_path: deferred_image_path,
+                                                text: text.clone(),
+                                                enqueued_at: std::time::Instant::now(),
+                                                unlocked_attempts: 0,
+                                                reason: disposition,
+                                            };
+                                            let queue_len = state_clone
+                                                .deferred_paste_queue
+                                                .lock()
+                                                .map(|mut q| encoder_pool::enqueue_deferred_paste_job(&mut q, job))
+                                                .unwrap_or(0);
+                                            tracing::info!(
+                                                request_id = ?request_id,
+                                                pid,
+                                                window_id,
+                                                foreground_pid = fp,
+                                                ?disposition,
+                                                queue_len,
+                                                "queued deferred remote-clipboard-paste for automatic retry"
+                                            );
+                                            spawn_deferred_paste_worker(&rt_handle, Arc::clone(&state_clone));
+                                            emit_remote_clipboard_paste_queued(
                                                 &out_clone,
                                                 request_id.as_deref(),
-                                                false,
-                                                Some(format!("failed to focus target window (pid={pid}, wid={window_id}); foreground is pid={fp}")),
+                                                reason_code,
+                                                reason_msg.to_string(),
                                             );
                                             return;
                                         }
@@ -2283,10 +2357,10 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     .get("atlasPolicyOverride")
                     .and_then(|v| v.as_str())
                     .and_then(workspace_atlas::AtlasPolicyOverride::from_wire);
-                let prev_policy_override = workspace_atlas::host_default_atlas_policy_override();
                 let policy_override_updated = atlas_policy_override.is_some_and(|next| {
                     workspace_atlas::set_host_default_atlas_policy_override(next);
-                    next != prev_policy_override
+                    workspace_atlas::set_all_subscribers_atlas_policy_override(next);
+                    true
                 });
                 let state_clone = Arc::clone(&state);
                 let out_clone = out_tx.clone();
@@ -2326,13 +2400,14 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     let mut all_changed = changed;
                     if let Some(dims) = active_dims {
                         if tier.is_some() || small.is_some() || medium.is_some() || large.is_some() {
-                            let solo_targets: Vec<(i32, u32)> = {
+                            let (solo_targets, vdisp_target_size) = {
                                 let guard = state_clone.active_streams.lock().await;
                                 let mut seen = std::collections::HashSet::new();
-                                guard
+                                let solo: Vec<(i32, u32)> = guard
                                     .values()
                                     .filter(|s| {
                                         !s.overview
+                                            && s._virtual_display.is_none()
                                             && s.focused_pid > 0
                                             && s.focused_window_id > 0
                                             && s.encoder_key.target_display_id == 0
@@ -2342,8 +2417,33 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                         let key = (s.focused_pid, s.focused_window_id);
                                         seen.insert(key).then_some(key)
                                     })
-                                    .collect()
+                                    .collect();
+                                let has_vdisp = guard
+                                    .values()
+                                    .any(|s| !s.overview && s._virtual_display.is_some());
+                                let vdisp_size = if has_vdisp {
+                                    normalize_virtual_display_stage_target_dims(dims.width, dims.height)
+                                } else {
+                                    None
+                                };
+                                (solo, vdisp_size)
                             };
+                            if let Some((target_w, target_h)) = vdisp_target_size {
+                                let now_ms = std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .map(|d| d.as_millis() as u64)
+                                    .unwrap_or(0);
+                                {
+                                    let mut guard = state_clone.active_streams.lock().await;
+                                    for active in guard.values_mut() {
+                                        if !active.overview && active._virtual_display.is_some() {
+                                            active.requested_virtual_size = Some((target_w, target_h));
+                                            active.last_active_ms = now_ms;
+                                        }
+                                    }
+                                }
+                                virtual_display::reconcile_virtual_display_size(&state_clone).await;
+                            }
                             if !solo_targets.is_empty() {
                                 let resized = tokio::task::spawn_blocking(move || {
                                     let mut out = Vec::new();
@@ -3559,6 +3659,273 @@ fn resolve_media_paste_target(
     resolve_media_paste_target_from_snapshots(stream_id, target_id, &snapshots)
 }
 
+fn foreground_pid_is_lock_screen(pid: i32) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        zterm_input::process_path_for_pid(pid)
+            .as_deref()
+            .is_some_and(ontology::is_lock_screen_process_path)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = pid;
+        false
+    }
+}
+
+fn build_remote_clipboard_paste_queued_envelope(
+    request_id: Option<&str>,
+    reason: &str,
+    message: String,
+) -> Value {
+    let mut payload = json!({
+        "ok": true,
+        "queued": true,
+        "reason": reason,
+        "message": message,
+    });
+    if let Some(req_id) = request_id {
+        payload["requestId"] = json!(req_id);
+    }
+    json!({ "type": "remote-clipboard-paste-result", "payload": payload })
+}
+
+fn emit_remote_clipboard_paste_queued(
+    out_tx: &OutboundWsTx,
+    request_id: Option<&str>,
+    reason: &str,
+    message: String,
+) {
+    let _ = out_tx.send(build_remote_clipboard_paste_queued_envelope(
+        request_id, reason, message,
+    ));
+}
+
+fn spawn_deferred_paste_worker(rt: &tokio::runtime::Handle, state: Arc<AppState>) {
+    if state
+        .deferred_paste_worker_active
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+    let worker_rt = rt.clone();
+    rt.spawn(async move {
+        loop {
+            tokio::time::sleep(encoder_pool::DEFERRED_PASTE_POLL_INTERVAL).await;
+            let (pruned, is_empty) = state
+                .deferred_paste_queue
+                .lock()
+                .map(|mut q| {
+                    let pruned =
+                        encoder_pool::prune_expired_deferred_paste_jobs(&mut q, std::time::Instant::now());
+                    (pruned, q.is_empty())
+                })
+                .unwrap_or((0, true));
+            if pruned > 0 {
+                tracing::warn!(pruned, "dropped expired deferred remote-clipboard-paste jobs");
+            }
+            if is_empty {
+                state
+                    .deferred_paste_worker_active
+                    .store(false, Ordering::Release);
+                let still_empty = state
+                    .deferred_paste_queue
+                    .lock()
+                    .map(|q| q.is_empty())
+                    .unwrap_or(true);
+                if still_empty
+                    || state
+                        .deferred_paste_worker_active
+                        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                        .is_err()
+                {
+                    break;
+                }
+                continue;
+            }
+            let tick_state = Arc::clone(&state);
+            let tick_rt = worker_rt.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                use base64::Engine as _;
+                if let Some((fp, _)) = zterm_input::frontmost_focused_window() {
+                    if foreground_pid_is_lock_screen(fp) {
+                        return;
+                    }
+                }
+                let next_job = tick_state
+                    .deferred_paste_queue
+                    .lock()
+                    .ok()
+                    .and_then(|mut q| q.pop_front());
+                let Some(mut job) = next_job else {
+                    return;
+                };
+                let target_alive = zterm_input::is_window_alive(job.window_id)
+                    || zterm_input::ensure_window_capturable(job.pid, job.window_id).is_some();
+                if !target_alive {
+                    tracing::warn!(
+                        request_id = ?job.request_id,
+                        pid = job.pid,
+                        window_id = job.window_id,
+                        "dropping deferred remote-clipboard-paste because target window closed"
+                    );
+                    return;
+                }
+                let image_b64 = match (&job.image_b64, &job.image_path) {
+                    (Some(b64), _) => Some(b64.clone()),
+                    (None, Some(path)) => match std::fs::read(path) {
+                        Ok(bytes) => Some(base64::engine::general_purpose::STANDARD.encode(&bytes)),
+                        Err(err) => {
+                            tracing::warn!(
+                                request_id = ?job.request_id,
+                                image_path = %path,
+                                error = %err,
+                                "dropping deferred remote-clipboard-paste because imagePath is unreadable"
+                            );
+                            return;
+                        }
+                    },
+                    (None, None) => None,
+                };
+                if let Some(ref b64) = image_b64 {
+                    let sig = zterm_clipboard::image_signature(b64);
+                    match zterm_clipboard::write_png_base64(b64) {
+                        Ok(true) => record_clipboard_write(&tick_state, sig),
+                        Ok(false) => {
+                            tracing::warn!(request_id = ?job.request_id, "deferred clipboard write returned false");
+                        }
+                        Err(err) => {
+                            tracing::warn!(request_id = ?job.request_id, error = %err, "deferred clipboard write failed");
+                        }
+                    }
+                }
+                let (paste_lease_gen, _) =
+                    input_dispatch::acquire_transient_app_focus_blocking(job.pid, job.window_id, true, true);
+                let _ = zterm_input::focus_remembered_input_box(job.pid, job.window_id);
+                std::thread::sleep(std::time::Duration::from_millis(80));
+                let mut actual_frontmost = zterm_input::frontmost_focused_window();
+                let mismatch = actual_frontmost.is_some_and(|(fp, _)| fp != job.pid)
+                    || actual_frontmost.is_none();
+                if mismatch {
+                    let _ = zterm_input::focus_specific_window(job.pid, job.window_id);
+                    let _ = zterm_input::focus_remembered_input_box(job.pid, job.window_id);
+                    std::thread::sleep(std::time::Duration::from_millis(60));
+                    actual_frontmost = zterm_input::frontmost_focused_window();
+                }
+                let focused = actual_frontmost.is_some_and(|(fp, _)| fp == job.pid);
+                if !focused {
+                    input_dispatch::schedule_transient_app_focus_release_on(
+                        &tick_rt,
+                        paste_lease_gen,
+                        crate::ontology::TransientFocusReleaseKind::ImmediateErrorCleanup,
+                    );
+                    let still_locked = actual_frontmost
+                        .map(|(fp, _)| foreground_pid_is_lock_screen(fp))
+                        .unwrap_or(false);
+                    if !still_locked {
+                        job.unlocked_attempts = job.unlocked_attempts.saturating_add(1);
+                    }
+                    if job.unlocked_attempts < encoder_pool::DEFERRED_PASTE_MAX_UNLOCKED_ATTEMPTS {
+                        let _ = tick_state
+                            .deferred_paste_queue
+                            .lock()
+                            .map(|mut q| encoder_pool::enqueue_deferred_paste_job(&mut q, job));
+                    } else {
+                        tracing::warn!(
+                            request_id = ?job.request_id,
+                            pid = job.pid,
+                            window_id = job.window_id,
+                            attempts = job.unlocked_attempts,
+                            "dropping deferred remote-clipboard-paste after exhausting unlocked retries"
+                        );
+                    }
+                    return;
+                }
+                let (done_tx, done_rx) = std::sync::mpsc::sync_channel::<()>(1);
+                let has_image = image_b64.is_some();
+                if !has_image {
+                    if let Some(txt) = job.text.clone() {
+                        let release_handle = tick_rt.clone();
+                        tick_state.input.inject_ordered(
+                            zterm_protocol::RemoteWindowInputEvent::Key {
+                                phase: "down".to_string(),
+                                key: txt.clone(),
+                                code: String::new(),
+                                text: Some(txt),
+                                hardware_keycode: None,
+                                repeat: None,
+                                shift_key: None,
+                                alt_key: None,
+                                ctrl_key: None,
+                                meta_key: None,
+                            },
+                            move || {
+                                let _ = done_tx.send(());
+                                input_dispatch::schedule_transient_app_focus_release_on(
+                                    &release_handle,
+                                    paste_lease_gen,
+                                    crate::ontology::TransientFocusReleaseKind::ExplicitPaste,
+                                );
+                            },
+                        );
+                        let _ = done_rx.recv_timeout(std::time::Duration::from_secs(2));
+                        tracing::info!(
+                            request_id = ?job.request_id,
+                            pid = job.pid,
+                            window_id = job.window_id,
+                            attempts = job.unlocked_attempts + 1,
+                            "deferred remote-clipboard-paste delivered after retry"
+                        );
+                        return;
+                    }
+                }
+                let use_ctrl = job.use_ctrl_paste;
+                for (phase, sleep_after) in [("down", true), ("up", false)] {
+                    let ev = zterm_protocol::RemoteWindowInputEvent::Key {
+                        phase: phase.to_string(),
+                        key: "v".to_string(),
+                        code: "KeyV".to_string(),
+                        text: None,
+                        hardware_keycode: None,
+                        repeat: None,
+                        shift_key: Some(false),
+                        alt_key: Some(false),
+                        ctrl_key: Some(use_ctrl),
+                        meta_key: Some(!use_ctrl),
+                    };
+                    if phase == "up" {
+                        let release_handle = tick_rt.clone();
+                        let done_tx_up = done_tx.clone();
+                        tick_state.input.inject_ordered(ev, move || {
+                            let _ = done_tx_up.send(());
+                            input_dispatch::schedule_transient_app_focus_release_on(
+                                &release_handle,
+                                paste_lease_gen,
+                                crate::ontology::TransientFocusReleaseKind::ExplicitPaste,
+                            );
+                        });
+                    } else {
+                        tick_state.input.inject(ev);
+                    }
+                    if sleep_after {
+                        std::thread::sleep(std::time::Duration::from_millis(25));
+                    }
+                }
+                let _ = done_rx.recv_timeout(std::time::Duration::from_secs(2));
+                tracing::info!(
+                    request_id = ?job.request_id,
+                    pid = job.pid,
+                    window_id = job.window_id,
+                    attempts = job.unlocked_attempts + 1,
+                    "deferred remote-clipboard-paste delivered after retry"
+                );
+            })
+            .await;
+        }
+    });
+}
+
 fn emit_remote_clipboard_paste_result(
     out_tx: &OutboundWsTx,
     request_id: Option<&str>,
@@ -3791,4 +4158,68 @@ mod paste_target_tests {
             QualityKeyframeOp::KeepGop
         );
     }
+
+    #[test]
+    fn deferred_paste_queue_bounds_capacity_and_prunes_expired_and_poison_jobs() {
+        let mut q = std::collections::VecDeque::new();
+        let now = std::time::Instant::now();
+        for i in 0..10 {
+            let len = encoder_pool::enqueue_deferred_paste_job(
+                &mut q,
+                encoder_pool::DeferredPasteJob {
+                    request_id: Some(format!("req-{i}")),
+                    pid: 100,
+                    window_id: 200,
+                    use_ctrl_paste: false,
+                    image_path: Some(format!("/tmp/img-{i}.png")),
+                    image_b64: None,
+                    text: None,
+                    enqueued_at: now,
+                    unlocked_attempts: 0,
+                    reason: ontology::PasteFocusMismatchDisposition::QueueScreenLocked,
+                },
+            );
+            assert!(len <= encoder_pool::DEFERRED_PASTE_MAX_ITEMS);
+        }
+        assert_eq!(q.len(), encoder_pool::DEFERRED_PASTE_MAX_ITEMS);
+        assert_eq!(q.front().and_then(|j| j.request_id.as_deref()), Some("req-2"));
+
+        q.front_mut().unwrap().unlocked_attempts = encoder_pool::DEFERRED_PASTE_MAX_UNLOCKED_ATTEMPTS;
+        let pruned_poison = encoder_pool::prune_expired_deferred_paste_jobs(&mut q, now);
+        assert_eq!(pruned_poison, 1);
+
+        let after_ttl = now + encoder_pool::DEFERRED_PASTE_TTL + std::time::Duration::from_secs(1);
+        let pruned_ttl = encoder_pool::prune_expired_deferred_paste_jobs(&mut q, after_ttl);
+        assert_eq!(pruned_ttl, encoder_pool::DEFERRED_PASTE_MAX_ITEMS - 1);
+        assert!(q.is_empty());
+
+        let env = build_remote_clipboard_paste_queued_envelope(
+            Some("req-queued-1"),
+            "host_screen_locked",
+            "locked".to_string(),
+        );
+        assert_eq!(env["type"], "remote-clipboard-paste-result");
+        assert_eq!(env["payload"]["ok"], true);
+        assert_eq!(env["payload"]["queued"], true);
+        assert_eq!(env["payload"]["reason"], "host_screen_locked");
+        assert_eq!(env["payload"]["requestId"], "req-queued-1");
+    }
+
+    #[test]
+    fn normalize_virtual_display_stage_target_dims_enforces_even_bounds() {
+        assert_eq!(normalize_virtual_display_stage_target_dims(500.0, 600.0), Some((500, 600)));
+        assert_eq!(normalize_virtual_display_stage_target_dims(501.4, 601.2), Some((500, 600)));
+        assert_eq!(normalize_virtual_display_stage_target_dims(240.0, 288.0), Some((320, 320)));
+        assert_eq!(normalize_virtual_display_stage_target_dims(4096.0, 4096.0), None);
+        assert_eq!(normalize_virtual_display_stage_target_dims(f64::NAN, 600.0), None);
+    }
+}
+
+pub(crate) fn normalize_virtual_display_stage_target_dims(width: f64, height: f64) -> Option<(u32, u32)> {
+    if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
+        return None;
+    }
+    let target_w = (width.round() as u32).clamp(320, 4096) & !1;
+    let target_h = (height.round() as u32).clamp(320, 4096) & !1;
+    virtual_display::valid_virtual_display_size(target_w, target_h).then_some((target_w, target_h))
 }

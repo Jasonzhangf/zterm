@@ -3237,19 +3237,32 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
 .mac-floating-window-header__ratio {
   font-size: 11px;
   font-weight: 600;
-  padding: 1px 6px;
-  border-radius: 999px;
-  color: var(--shell-panelMuted, #94a3b8);
-  border: 1px solid color-mix(in srgb, var(--shell-panelMuted, #94a3b8) 32%, transparent);
+  padding: 0 6px;
+  min-height: 22px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--shell-panelText, #eceef0);
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted, #9aa1aa) 32%, transparent);
   font-variant-numeric: tabular-nums;
+  cursor: pointer;
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  -webkit-app-region: no-drag;
+}
+
+.mac-floating-window-header__ratio:hover {
+  background: color-mix(in srgb, var(--shell-panelText, #eceef0) 8%, transparent);
 }
 
 .mac-floating-window-header__actions {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   flex-shrink: 0;
+  overflow-x: auto;
+  max-width: 100%;
+  scrollbar-width: none;
   -webkit-app-region: no-drag;
 }
 

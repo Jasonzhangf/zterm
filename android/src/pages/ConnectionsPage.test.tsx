@@ -762,7 +762,10 @@ describe('ConnectionsPage workspace picker', () => {
       streamTargetId: 'app-window:0:display:virtual:1440x2560',
       videoTarget: expect.objectContaining({ windowId: 'display:virtual:1440x2560',
         windowBoundsTopLeftPx: expect.objectContaining({ width: 1440, height: 2560 }) }),
-    }), 'stream');
+    }), 'stream', expect.any(Array), {
+      routingMode: 'standalone-virtual-display',
+      virtualDisplaySizeMode: 'manual',
+    });
 
     fireEvent.click(screen.getByRole('button', { name: '竖屏 800×1000' }));
     expect((screen.getByLabelText('宽度') as HTMLInputElement).value).toBe('800');

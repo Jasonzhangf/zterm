@@ -453,4 +453,161 @@ describe('FileHubDrawer (Quick File Hub)', () => {
       expect(deleteRequests).toEqual(['item-old', 'share:b-loose.bin']);
     });
   });
+
+  it('decouples pulling path, auto-pasting, and copy-path fallback across same-host, cross-host, and paste failure', async () => {
+    const t2sHost = makeHost('t2s', 't2s', '100.77.11.8');
+    const studioHost = makeHost('studio', 'Mac Studio', '100.77.11.20');
+    const manifest: FileHubManifest = {
+      schemaVersion: 'zterm-file-hub/v1',
+      updatedAt: '2026-12-20T09:00:00.000Z',
+      items: [
+        {
+          itemId: 'item-doc',
+          fileName: 'report.pdf',
+          bytes: 4,
+          sha256: '',
+          sourceDevice: 'Android',
+          targetDevices: ['all'],
+          route: 't2s-shared-hub',
+          storageKind: 't2s-hub',
+          storageDeviceId: 't2s',
+          storageRoot: '/mnt/t2s',
+          hubRelPath: 'zterm-share/report.pdf',
+          createdAt: '2026-12-20T09:00:00.000Z',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        },
+      ],
+    };
+    const manifestJson = JSON.stringify(manifest);
+    const fileBytes = new Uint8Array([1, 2, 3, 4]);
+    const writeTextSpy = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextSpy },
+    });
+
+    const listeners = new Set<(msg: Record<string, unknown>) => void>();
+    const uploadedTargets: Array<{ sessionId: string; targetDir: string; fileName: string }> = [];
+    const transport: FileHubTransportPort = {
+      prepareHostSession: vi.fn(async (host) => `sess-${host.id}`),
+      subscribeFileTransferMessages: vi.fn((h) => {
+        listeners.add(h);
+        return () => listeners.delete(h);
+      }),
+      sendMessage: vi.fn((sessionId, msg) => {
+        const type = String(msg.type);
+        const payload = (msg.payload ?? {}) as Record<string, unknown>;
+        const reqId = String(payload.requestId ?? '');
+        if (type === 'file-download-request') {
+          const remotePath = String(payload.remotePath ?? '');
+          const bytes = remotePath.endsWith(FILE_HUB_MANIFEST_NAME)
+            ? new TextEncoder().encode(manifestJson)
+            : fileBytes;
+          const payloadText = remotePath.endsWith(FILE_HUB_MANIFEST_NAME)
+            ? manifestJson
+            : 'ABCD';
+          queueMicrotask(() => {
+            for (const h of listeners) {
+              h({
+                type: 'file-download-chunk',
+                payload: { requestId: reqId, chunkIndex: 0, totalChunks: 1, fileName: 'f', dataBase64: encodeBase64(payloadText) },
+              });
+              h({
+                type: 'file-download-complete',
+                payload: { requestId: reqId, fileName: 'f', totalBytes: bytes.length },
+              });
+            }
+          });
+        } else if (type === 'file-list-request') {
+          queueMicrotask(() => {
+            for (const h of listeners) {
+              h({ type: 'file-list-response', payload: { requestId: reqId, path: '', entries: [] } });
+            }
+          });
+        } else if (type === 'file-upload-start') {
+          uploadedTargets.push({
+            sessionId,
+            targetDir: String(payload.targetDir ?? ''),
+            fileName: String(payload.fileName ?? ''),
+          });
+          queueMicrotask(() => {
+            for (const h of listeners) {
+              h({ type: 'file-upload-ack', payload: { requestId: reqId, acknowledgedChunks: 0 } });
+            }
+          });
+        } else if (type === 'file-upload-chunk') {
+          queueMicrotask(() => {
+            for (const h of listeners) {
+              h({ type: 'file-upload-ack', payload: { requestId: reqId, acknowledgedChunks: 1 } });
+            }
+          });
+        } else if (type === 'file-upload-end') {
+          queueMicrotask(() => {
+            for (const h of listeners) {
+              h({
+                type: 'file-upload-complete',
+                payload: { requestId: reqId, filePath: '/Users/demo/Downloads/zterm-inbox/report.pdf', fileName: 'report.pdf' },
+              });
+            }
+          });
+        }
+        return true;
+      }),
+    };
+
+    // 1. Same-machine fast path: pulls path directly without re-uploading and copies to clipboard.
+    const onCloseSame = vi.fn();
+    const view = render(
+      <FileHubDrawer
+        open
+        hosts={[t2sHost, studioHost]}
+        transport={transport}
+        activeTarget={{ label: 'Shell · t2s', targetHost: t2sHost }}
+        onClose={onCloseSame}
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId('file-hub-copy-path-item-doc')).toBeTruthy());
+    expect(screen.getByTestId('file-hub-active-target-banner').textContent).toContain('Shell · t2s');
+    fireEvent.click(screen.getByTestId('file-hub-copy-path-item-doc'));
+    await waitFor(() => {
+      expect(screen.getByTestId('file-hub-item-path-item-doc').textContent).toBe('/mnt/t2s/zterm-share/report.pdf');
+    });
+    expect(writeTextSpy).toHaveBeenCalledWith('/mnt/t2s/zterm-share/report.pdf');
+    expect(uploadedTargets).toHaveLength(0);
+    expect(onCloseSame).not.toHaveBeenCalled();
+
+    // 2. Cross-machine pull + failed auto-paste keeps drawer open with visible path + clipboard copy.
+    writeTextSpy.mockClear();
+    const failingPaste = vi.fn(async () => ({ ok: false, error: '窗口失焦' }));
+    const onCloseCross = vi.fn();
+    view.rerender(
+      <FileHubDrawer
+        open
+        hosts={[t2sHost, studioHost]}
+        transport={transport}
+        activeTarget={{ label: 'Antigravity · Mac Studio', targetHost: studioHost, pastePathText: failingPaste }}
+        onClose={onCloseCross}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('file-hub-pull-paste-item-doc'));
+    await waitFor(() => {
+      expect(failingPaste).toHaveBeenCalledWith('/Users/demo/Downloads/zterm-inbox/report.pdf');
+    });
+    expect(uploadedTargets).toEqual([
+      { sessionId: 'sess-studio', targetDir: '~/Downloads/zterm-inbox', fileName: 'report.pdf' },
+    ]);
+    expect(writeTextSpy).toHaveBeenCalledWith('/Users/demo/Downloads/zterm-inbox/report.pdf');
+    expect(screen.getByTestId('file-hub-item-path-item-doc').textContent).toBe('/Users/demo/Downloads/zterm-inbox/report.pdf');
+    expect(onCloseCross).not.toHaveBeenCalled();
+    expect(screen.getByText(/自动粘贴失败（窗口失焦）/)).toBeTruthy();
+
+    // 3. Subsequent manual 复制路径 re-copies without re-uploading.
+    writeTextSpy.mockClear();
+    expect(screen.getByTestId('file-hub-copy-path-item-doc').textContent).toBe('复制路径');
+    fireEvent.click(screen.getByTestId('file-hub-copy-path-item-doc'));
+    await waitFor(() => {
+      expect(writeTextSpy).toHaveBeenCalledWith('/Users/demo/Downloads/zterm-inbox/report.pdf');
+    });
+    expect(uploadedTargets).toHaveLength(1);
+  });
 });

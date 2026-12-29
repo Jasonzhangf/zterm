@@ -243,6 +243,57 @@ impl Drop for X11DisplayScopeGuard {
     }
 }
 
+pub(crate) fn window_center_in_bounds(
+    win_bounds: (f64, f64, f64, f64),
+    display_bounds: (f64, f64, f64, f64),
+) -> bool {
+    let cx = win_bounds.0 + win_bounds.2 * 0.5;
+    let cy = win_bounds.1 + win_bounds.3 * 0.5;
+    cx >= display_bounds.0
+        && cx < display_bounds.0 + display_bounds.2
+        && cy >= display_bounds.1
+        && cy < display_bounds.1 + display_bounds.3
+}
+
+pub(crate) fn maximize_windows_on_virtual_display(
+    old_bounds: Option<(f64, f64, f64, f64)>,
+    new_bounds: (f64, f64, f64, f64),
+    tracked: &[(i32, u32)],
+) {
+    let mut targets: Vec<(i32, u32)> = tracked.to_vec();
+    let mut seen_wids: std::collections::HashSet<u32> =
+        tracked.iter().map(|(_, wid)| *wid).collect();
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    if let Ok(visible) = zterm_input::list_visible_app_windows(120.0) {
+        for (pid, wid) in visible {
+            if seen_wids.contains(&wid) {
+                continue;
+            }
+            let Some(wb) = zterm_input::get_window_bounds(wid) else {
+                continue;
+            };
+            let on_old = old_bounds.is_some_and(|ob| window_center_in_bounds(wb, ob));
+            let on_new = window_center_in_bounds(wb, new_bounds);
+            if on_old || on_new {
+                seen_wids.insert(wid);
+                targets.push((pid, wid));
+            }
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let _ = (old_bounds, &mut seen_wids);
+    for (pid, wid) in targets {
+        let _ = zterm_input::maximize_window_on_bounds(
+            pid,
+            wid,
+            new_bounds.0,
+            new_bounds.1,
+            new_bounds.2,
+            new_bounds.3,
+        );
+    }
+}
+
 pub(crate) struct VirtualDisplayLease {
     // Field order matters: minimize/restore tracked app windows BEFORE dropping VirtualDisplay!
     app_placements: std::sync::Mutex<Vec<VirtualDisplayAppPlacementGuard>>,
@@ -306,6 +357,7 @@ impl VirtualDisplayLease {
                 .inner
                 .lock()
                 .map_err(|_| "虚拟屏状态锁定失败。")?;
+            let old_bounds = inner.bounds;
             let Some((new_id, b)) = inner.display.resize_in_place(width, height, 60) else {
                 return Err("无法原地修改 Windows 虚拟屏分辨率。");
             };
@@ -321,20 +373,12 @@ impl VirtualDisplayLease {
                 .lock()
                 .map(|list| list.iter().map(|g| (g.pid(), g.window_id())).collect())
                 .unwrap_or_default();
-            for (pid, wid) in tracked {
-                let _ = zterm_input::set_window_bounds_for_window(
-                    pid,
-                    wid,
-                    new_bounds.0,
-                    new_bounds.1,
-                    new_bounds.2,
-                    new_bounds.3,
-                );
-            }
+            maximize_windows_on_virtual_display(Some(old_bounds), new_bounds, &tracked);
             return Ok(Some((new_id, new_bounds, None)));
         }
         #[cfg(not(target_os = "windows"))]
         {
+            let old_bounds = self.bounds();
             let next = create(width, height)?;
             let next_inner = next
                 .inner
@@ -348,21 +392,7 @@ impl VirtualDisplayLease {
                 .lock()
                 .map(|list| list.iter().map(|g| (g.pid(), g.window_id())).collect())
                 .unwrap_or_default();
-            for (pid, wid) in tracked {
-                #[cfg(target_os = "macos")]
-                {
-                    let _ = zterm_input::set_window_bounds_for_window(
-                        pid,
-                        wid,
-                        new_bounds.0,
-                        new_bounds.1,
-                        new_bounds.2,
-                        new_bounds.3,
-                    );
-                }
-                #[cfg(not(target_os = "macos"))]
-                let _ = (pid, wid);
-            }
+            maximize_windows_on_virtual_display(Some(old_bounds), new_bounds, &tracked);
 
             let mut inner = self
                 .inner
@@ -440,7 +470,7 @@ pub(crate) fn place_app_on_virtual_display(
     let moved = {
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         {
-            zterm_input::set_window_bounds_for_window(
+            zterm_input::maximize_window_on_bounds(
                 pid, window_id, bounds.0, bounds.1, bounds.2, bounds.3,
             )
         }
@@ -529,7 +559,11 @@ pub(crate) fn move_app_to_display_bounds(
     let moved = {
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         {
-            zterm_input::set_window_bounds_for_window(pid, window_id, tx, ty, tw, th)
+            if action.fill_display {
+                zterm_input::maximize_window_on_bounds(pid, window_id, tx, ty, tw, th)
+            } else {
+                zterm_input::set_window_bounds_for_window(pid, window_id, tx, ty, tw, th)
+            }
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
@@ -677,14 +711,16 @@ pub(crate) async fn reconcile_virtual_display_size(state: &std::sync::Arc<crate:
     let Some((new_id, new_bounds, old_display)) = swapped else {
         return;
     };
+    let new_w = new_bounds.2.round().max(320.0) as u32;
+    let new_h = new_bounds.3.round().max(240.0) as u32;
     {
         let mut guard = state.active_streams.lock().await;
         for active in guard.values_mut() {
             if active._virtual_display.is_some() {
                 active.target_display_id = new_id;
                 active.display_bounds = Some(new_bounds);
-                active.canvas_width = target_w;
-                active.canvas_height = target_h;
+                active.canvas_width = new_w;
+                active.canvas_height = new_h;
             }
         }
     }
@@ -697,15 +733,17 @@ pub(crate) async fn reconcile_virtual_display_size(state: &std::sync::Arc<crate:
             .collect()
     };
     for cap in encoders_to_switch {
-        cap.switch_display(new_id, target_w, target_h);
+        cap.switch_display(new_id, new_w, new_h);
     }
     if let Ok(mut cache) = state.targets_cache.lock() {
         *cache = None;
     }
     tracing::info!(
         new_display_id = new_id,
-        width = target_w,
-        height = target_h,
+        width = new_w,
+        height = new_h,
+        requested_w = target_w,
+        requested_h = target_h,
         "hot-switched shared virtual display resolution to match active subscriber focus"
     );
     tokio::spawn(async move {
@@ -999,5 +1037,14 @@ mod tests {
         let r2 = std::sync::Arc::clone(&ran);
         assert!(mgr.recover_if_idle_with(false, move || r2.store(true, std::sync::atomic::Ordering::Release)).await);
         assert!(ran.load(std::sync::atomic::Ordering::Acquire));
+    }
+
+    #[test]
+    fn window_center_in_bounds_detects_virtual_display_membership() {
+        let vdisp = (1920.0, 0.0, 500.0, 600.0);
+        assert!(window_center_in_bounds((1920.0, 0.0, 500.0, 600.0), vdisp));
+        assert!(window_center_in_bounds((1940.0, 20.0, 300.0, 400.0), vdisp));
+        assert!(!window_center_in_bounds((0.0, 0.0, 1200.0, 800.0), vdisp));
+        assert!(!window_center_in_bounds((2420.0, 0.0, 500.0, 600.0), vdisp));
     }
 }

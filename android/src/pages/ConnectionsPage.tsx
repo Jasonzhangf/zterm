@@ -138,6 +138,7 @@ interface ConnectionsPageProps {
       routingMode?: 'merge-multi-app' | 'standalone-virtual-display' | 'direct-solo-app';
       openInFloatingWindow?: boolean;
       launchAsFloating?: boolean;
+      virtualDisplaySizeMode?: 'manual' | 'adaptive';
     },
   ) => void;
   workspaceExistingHostApps?: {
@@ -887,7 +888,7 @@ onConnectStreamTarget?.(
   adapted ?? resolvedTarget,
   selectedKind,
   currentStreamTargets ?? undefined,
-  { routingMode: adapted ? 'standalone-virtual-display' : 'direct-solo-app' },
+  { routingMode: adapted ? 'standalone-virtual-display' : 'direct-solo-app', ...(adapted ? { virtualDisplaySizeMode: 'adaptive' } : {}) },
 );
 return;
 }
@@ -1051,7 +1052,7 @@ onConnectStreamTarget?.(
   target,
   selectedKind,
   currentStreamTargets ?? undefined,
-  { routingMode: 'standalone-virtual-display', launchAsFloating: true },
+  { routingMode: 'standalone-virtual-display', launchAsFloating: true, virtualDisplaySizeMode: 'manual' },
 );
 return undefined;
 }
@@ -1065,12 +1066,16 @@ toggleBatchItem({
   sessionId,
   target,
   catalog: currentStreamTargets ?? undefined,
+  virtualDisplaySizeMode: 'manual',
 });
 setWorkspaceVirtualCandidate(null);
 setWorkspaceVirtualError(null);
 return;
 }
-onConnectStreamTarget?.(sessionId, target, selectedKind);
+onConnectStreamTarget?.(sessionId, target, selectedKind, currentStreamTargets ?? undefined, {
+  routingMode: 'standalone-virtual-display',
+  virtualDisplaySizeMode: 'manual',
+});
 return undefined;
 };
 const setWorkspaceVirtualPreset = (preset: string) => {

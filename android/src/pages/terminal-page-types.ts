@@ -151,6 +151,8 @@ export interface TerminalPageProps {
   onOpenSettings?: () => void;
   onOpenMonitor?: () => void;
   onOpenFileHub?: () => void;
+  onUploadScreenshotToFileHub?: (file: File) => Promise<{ ok: boolean; message: string }>;
+  onOpenFileHubForPane?: (paneId: string) => void;
   onOpenClipboardHub?: () => void;
   onRequestRemoteScreenshot?: (
     sessionId: string,
@@ -322,6 +324,8 @@ export function terminalPagePropsEqual(
     && prev.onOpenSettings === next.onOpenSettings
     && prev.onOpenMonitor === next.onOpenMonitor
     && prev.onOpenFileHub === next.onOpenFileHub
+    && prev.onUploadScreenshotToFileHub === next.onUploadScreenshotToFileHub
+    && prev.onOpenFileHubForPane === next.onOpenFileHubForPane
     && prev.onOpenClipboardHub === next.onOpenClipboardHub
     && prev.onRequestRemoteScreenshot === next.onRequestRemoteScreenshot
     && prev.virtualMicSupported === next.virtualMicSupported

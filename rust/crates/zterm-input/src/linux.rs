@@ -234,6 +234,17 @@ pub fn set_window_bounds_for_window(
     xdotool(&["windowmove", &wid, &xi, &yi, "windowsize", &wid, &w, &h, "windowfocus", &wid]).is_some()
 }
 
+pub fn maximize_window_on_bounds(
+    pid: i32,
+    window_id: u32,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> bool {
+    set_window_bounds_for_window(pid, window_id, x, y, width, height)
+}
+
 pub fn set_window_minimized(pid: i32, window_id: u32, minimized: bool) -> bool {
     let target_wid = if window_id > 0 {
         Some(window_id.to_string())

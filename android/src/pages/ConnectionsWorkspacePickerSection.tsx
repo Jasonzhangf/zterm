@@ -77,6 +77,7 @@ export type WorkspacePickerBatchItem =
       readonly sessionId: string;
       readonly target: RemoteWindowStreamTargetManifest;
       readonly catalog?: readonly RemoteWindowStreamTargetManifest[];
+      readonly virtualDisplaySizeMode?: 'manual' | 'adaptive';
     };
 
 const homeAction = {
