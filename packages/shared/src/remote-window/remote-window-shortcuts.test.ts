@@ -140,4 +140,23 @@ describe('remote-window-shortcuts catalog operators', () => {
     expect(merged.find((item) => item.id === 'synced-1')?.category).toBe('phrase-custom');
     expect(merged.find((item) => item.id === 'synced-1')?.inQuickPanel).toBe(true);
   });
+
+  it('includes Command+B (边栏⌘B) in both DEFAULT_MAC_QUICKBAR_SHORTCUTS and SYSTEM_SHORTCUT_LIBRARY', () => {
+    const defaultCmdB = DEFAULT_MAC_QUICKBAR_SHORTCUTS.find(
+      (item) => item.keyInput?.key === 'b' && item.keyInput?.code === 'KeyB' && item.keyInput?.metaKey === true,
+    );
+    const libCmdB = SYSTEM_SHORTCUT_LIBRARY.find(
+      (item) => item.keyInput?.key === 'b' && item.keyInput?.code === 'KeyB' && item.keyInput?.metaKey === true,
+    );
+    expect(defaultCmdB).toBeTruthy();
+    expect(defaultCmdB?.label).toBe('边栏⌘B');
+    expect(defaultCmdB?.category).toBe('cmd');
+    expect(defaultCmdB?.inQuickPanel).toBe(true);
+    expect(libCmdB).toBeTruthy();
+    expect(libCmdB?.label).toBe('边栏⌘B');
+    expect(libCmdB?.mobileCategory).toBe('combo');
+    expect(DEFAULT_MAC_QUICKBAR_SHORTCUTS.map((item) => item.order)).toEqual(
+      DEFAULT_MAC_QUICKBAR_SHORTCUTS.map((_, index) => index),
+    );
+  });
 });

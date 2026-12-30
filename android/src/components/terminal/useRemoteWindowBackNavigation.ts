@@ -34,6 +34,11 @@ const POPOVER_OUTSIDE_IGNORE_SELECTOR = [
   '[data-testid="remote-window-active-app-switch-button"]',
   '[data-testid="remote-window-quickbar-toggle-pill"]',
   '[data-testid="remote-window-input-fav-toggle-pill"]',
+  '[data-testid="remote-window-shortcut-editor-overlay"]',
+  '[data-testid="shortcut-editor-overlay"]',
+  '[data-testid="quick-action-editor-overlay"]',
+  '[data-testid="remote-window-pc-keyboard-panel"]',
+  '[data-quickbar-allow-pointer="true"]',
 ].join(',');
 
 function focusLockedToolbarControl(

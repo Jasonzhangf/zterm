@@ -109,6 +109,7 @@ export interface RemoteWindowCommonPreset {
 }
 
 export const REMOTE_WINDOW_COMMON_PRESETS: RemoteWindowCommonPreset[] = [
+  { label: '边栏⌘B', keyInput: { key: 'b', code: 'KeyB', metaKey: true } },
   { label: '⌘C', keyInput: { key: 'c', code: 'KeyC', metaKey: true } },
   { label: '⌘V', keyInput: { key: 'v', code: 'KeyV', metaKey: true } },
   { label: '⌘A', keyInput: { key: 'a', code: 'KeyA', metaKey: true } },

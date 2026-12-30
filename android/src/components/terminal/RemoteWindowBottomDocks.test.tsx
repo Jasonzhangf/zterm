@@ -1953,4 +1953,168 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
       vi.useRealTimers();
     }
   });
+
+  it('keeps shortcut editor open under useRemoteWindowBackNavigation on pointerdown, toggles 边栏⌘B in presets, and saves combos with zero remote sends', () => {
+    const sendInput = vi.fn();
+    const defaults = createDefaultRemoteWindowShortcutActions();
+    act(() => {
+      writeStoredRemoteWindowShortcutActions(defaults);
+    });
+
+    function ToolsEditorHarness() {
+      const lockedToolbarRef = createRef<HTMLDivElement>();
+      const nav = useRemoteWindowBackNavigation({
+        active: true,
+        lockedToolbarRef,
+        fullscreen: true,
+        shrinkFullscreen: vi.fn(),
+        exitLocalStream: vi.fn(),
+      });
+      return (
+        <div>
+          <div ref={lockedToolbarRef} />
+          <RemoteWindowBottomDocks
+            {...createProps({
+              sendInput,
+              openCorner: nav.openCorner,
+              onToggleCorner: nav.toggleCorner,
+              onInputExpandedChange: nav.setInputExpanded,
+              renderStreamQuickBar: (props) => <RemoteWindowQuickBarBody {...props} shortcutsOnly />,
+            })}
+          />
+        </div>
+      );
+    }
+
+    render(<ToolsEditorHarness />);
+    // Open the shortcut editor from the bottom quick strip.
+    fireEvent.click(screen.getByTestId('remote-window-quick-strip-add'));
+    const editor = screen.getByTestId('remote-window-shortcut-editor-overlay');
+    expect(editor).toBeTruthy();
+
+    // Go back to list mode and fire pointerdown inside editor overlay — must NOT trigger closeCorner().
+    fireEvent.pointerDown(within(editor).getByLabelText('返回串流快捷键列表'));
+    fireEvent.click(within(editor).getByLabelText('返回串流快捷键列表'));
+    expect(screen.getByTestId('remote-window-shortcut-editor-list')).toBeTruthy();
+
+    // Switch filter pill and touch category select with real pointerdown + click.
+    const comboFilter = within(editor).getByRole('button', { name: '组合键与系统' });
+    fireEvent.pointerDown(comboFilter);
+    fireEvent.click(comboFilter);
+    const catSelect = within(editor).getByLabelText('归类 边栏⌘B') as HTMLSelectElement;
+    fireEvent.pointerDown(catSelect);
+    fireEvent.change(catSelect, { target: { value: 'combo' } });
+    expect(screen.getByTestId('remote-window-shortcut-editor-overlay')).toBeTruthy();
+
+    // Open system presets library and toggle 边栏⌘B twice — stays in combo category, zero remote sends.
+    const presetsBtn = within(editor).getByTestId('remote-window-shortcut-open-presets');
+    fireEvent.pointerDown(presetsBtn);
+    fireEvent.click(presetsBtn);
+    const presetsList = within(editor).getByTestId('remote-window-shortcut-presets-list');
+    const cmdBPreset = within(presetsList).getByLabelText('快速加入 边栏⌘B');
+    fireEvent.pointerDown(cmdBPreset);
+    fireEvent.click(cmdBPreset);
+    expect(cmdBPreset.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.pointerDown(cmdBPreset);
+    fireEvent.click(cmdBPreset);
+    expect(cmdBPreset.getAttribute('aria-pressed')).toBe('true');
+
+    // Back to list, open new combo form, toggle ⌘ Command, type 'k', save — lands in combo with zero remote sends.
+    fireEvent.click(within(editor).getByLabelText('返回串流快捷键列表'));
+    const addNewBtn = within(editor).getByTestId('remote-window-shortcut-add');
+    fireEvent.pointerDown(addNewBtn);
+    fireEvent.click(addNewBtn);
+    const cmdMod = within(editor).getByRole('button', { name: '⌘ Command' });
+    fireEvent.pointerDown(cmdMod);
+    fireEvent.click(cmdMod);
+    fireEvent.change(within(editor).getByLabelText('主按键字符'), { target: { value: 'k' } });
+    fireEvent.change(within(editor).getByPlaceholderText('快捷键名称 / 显示名称'), { target: { value: '命令面板K' } });
+    const saveBtn = within(editor).getByTestId('remote-window-shortcut-save');
+    fireEvent.pointerDown(saveBtn);
+    fireEvent.click(saveBtn);
+
+    expect(within(editor).getByTestId('remote-window-shortcut-editor-list')).toBeTruthy();
+    expect((within(editor).getByLabelText('归类 命令面板K') as HTMLSelectElement).value).toBe('combo');
+    expect(sendInput).not.toHaveBeenCalled();
+
+    // Also verify when openCorner === 'tools', pointerdown inside the portaled editor does NOT call closeCorner().
+    fireEvent.click(within(editor).getByLabelText('关闭串流快捷键设置'));
+    fireEvent.click(screen.getByTestId('remote-window-quickbar-toggle-pill'));
+    expect(screen.getByTestId('remote-window-corner-panel-tools')).toBeTruthy();
+    const syntheticEditorNode = document.createElement('div');
+    syntheticEditorNode.setAttribute('data-testid', 'remote-window-shortcut-editor-overlay');
+    const syntheticChild = document.createElement('button');
+    syntheticEditorNode.appendChild(syntheticChild);
+    document.body.appendChild(syntheticEditorNode);
+    try {
+      fireEvent.pointerDown(syntheticChild);
+      expect(screen.getByTestId('remote-window-corner-panel-tools')).toBeTruthy();
+    } finally {
+      syntheticEditorNode.remove();
+    }
+
+    act(() => {
+      writeStoredRemoteWindowShortcutActions(defaults);
+    });
+  });
+
+  it('shows 边栏 (⌘+B) on PC keyboard shortcuts tab and prevents remote dispatch in 选入面板 mode or corner pin taps', () => {
+    const sendInput = vi.fn();
+    const defaults = createDefaultRemoteWindowShortcutActions();
+    act(() => {
+      writeStoredRemoteWindowShortcutActions(defaults);
+    });
+
+    function PcPickModeHarness() {
+      const [openCorner, setOpenCorner] = useState<RemoteWindowCorner | null>('input');
+      return (
+        <RemoteWindowBottomDocks
+          {...createProps({
+            sendInput,
+            openCorner,
+            onToggleCorner: (corner) => setOpenCorner((cur) => (cur === corner ? null : corner)),
+            onInputExpandedChange: (open) => setOpenCorner(open ? 'input' : null),
+          })}
+        />
+      );
+    }
+
+    render(<PcPickModeHarness />);
+    fireEvent.click(screen.getByTestId('remote-window-pc-keyboard-pill'));
+    fireEvent.click(within(screen.getByTestId('remote-window-pc-keyboard-panel')).getByRole('button', { name: '快捷键' }));
+    const shortcutsTab = screen.getByTestId('remote-window-pc-keyboard-shortcuts');
+
+    // Standard Command+B (边栏) card is present.
+    expect(within(shortcutsTab).getByText('⌘+B')).toBeTruthy();
+
+    // Corner pin tap with pointerdown + touchStart + click must NOT dispatch remote key input.
+    const cornerPinSave = within(shortcutsTab).getByLabelText('加入快捷面板 保存');
+    fireEvent.pointerDown(cornerPinSave);
+    fireEvent.touchStart(cornerPinSave);
+    fireEvent.click(cornerPinSave);
+    expect(cornerPinSave.getAttribute('aria-pressed')).toBe('true');
+    expect(sendInput).not.toHaveBeenCalled();
+
+    // Pick mode lets user tap entire shortcut card to toggle without sending to remote.
+    const pickModeBtn = within(shortcutsTab).getByTestId('remote-window-pc-keyboard-pick-mode');
+    fireEvent.click(pickModeBtn);
+    expect(pickModeBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(within(shortcutsTab).getByTestId('remote-window-pc-keyboard-pick-hint')).toBeTruthy();
+
+    const sidebarCard = within(shortcutsTab).getByText('⌘+B').closest('button')!;
+    fireEvent.click(sidebarCard);
+    expect(within(shortcutsTab).getByLabelText('加入快捷面板 边栏').getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(sidebarCard);
+    expect(within(shortcutsTab).getByLabelText('加入快捷面板 边栏').getAttribute('aria-pressed')).toBe('true');
+    expect(sendInput).not.toHaveBeenCalled();
+
+    // Leaving pick mode restores normal remote key dispatch.
+    fireEvent.click(pickModeBtn);
+    fireEvent.click(sidebarCard);
+    expect(sendInput).toHaveBeenCalledTimes(2); // down + up
+
+    act(() => {
+      writeStoredRemoteWindowShortcutActions(defaults);
+    });
+  });
 });

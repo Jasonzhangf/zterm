@@ -103,6 +103,7 @@ export function RemoteWindowPcKeyboard({
   onOpenShortcutManager,
 }: RemoteWindowPcKeyboardProps) {
   const [pressedKeyId, setPressedKeyId] = useState<string | null>(null);
+  const [pickMode, setPickMode] = useState(false);
   const releaseTimerRef = useRef<number | null>(null);
   const dragRef = useRef<{
     startX: number;
@@ -543,23 +544,62 @@ return undefined;
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--zterm-panel-muted)' }}>系统快捷键</span>
-            {onOpenShortcutManager ? (
-              <button
-                type="button"
-                data-testid="remote-window-pc-keyboard-manage-shortcuts"
-                onClick={onOpenShortcutManager}
-                style={{
-                  height: 26,
-                  padding: '0 8px',
-                  borderRadius: 6,
-                  fontSize: 11,
-                  fontWeight: 600,
-                }}
-              >
-                管理 / + 自定义
-              </button>
-            ) : null}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              {onTogglePinToPanel ? (
+                <button
+                  type="button"
+                  data-testid="remote-window-pc-keyboard-pick-mode"
+                  aria-pressed={pickMode}
+                  onClick={() => setPickMode((prev) => !prev)}
+                  style={{
+                    height: 30,
+                    padding: '0 10px',
+                    borderRadius: 6,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    border: '1px solid var(--zterm-panel-border)',
+                    background: pickMode ? 'var(--zterm-panel-active)' : 'transparent',
+                    color: 'var(--zterm-panel-text)',
+                  }}
+                >
+                  {pickMode ? '完成选入' : '选入面板'}
+                </button>
+              ) : null}
+              {onOpenShortcutManager ? (
+                <button
+                  type="button"
+                  data-testid="remote-window-pc-keyboard-manage-shortcuts"
+                  onClick={onOpenShortcutManager}
+                  style={{
+                    height: 30,
+                    padding: '0 10px',
+                    borderRadius: 6,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    border: '1px solid var(--zterm-panel-border)',
+                  }}
+                >
+                  管理 / + 自定义
+                </button>
+              ) : null}
+            </div>
           </div>
+          {pickMode ? (
+            <div
+              data-testid="remote-window-pc-keyboard-pick-hint"
+              style={{
+                padding: '6px 10px',
+                borderRadius: 6,
+                border: '1px solid var(--zterm-panel-border)',
+                background: 'var(--zterm-panel-surface)',
+                color: 'var(--zterm-panel-text)',
+                fontSize: 12,
+                lineHeight: 1.4,
+              }}
+            >
+              点击卡片加入或移出工具面板，不会发送到远端
+            </div>
+          ) : null}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6, width: '100%' }}>
             {shortcutCards.map((card) => {
               const cardId = `shortcut-${card.top}-${card.bottom}`;
@@ -576,24 +616,30 @@ return undefined;
                 <div key={`${card.top}-${card.bottom}`} style={{ position: 'relative', minWidth: 0 }}>
                   <button
                     type="button"
-                    {...keyPressHandlers(cardId)}
-                    data-pressed={pressedKeyId === cardId ? 'true' : undefined}
+                    {...(pickMode ? {} : keyPressHandlers(cardId))}
+                    data-pressed={!pickMode && pressedKeyId === cardId ? 'true' : undefined}
                     onClick={() => {
+                      if (pickMode && onTogglePinToPanel) {
+                        onTogglePinToPanel(card);
+                        return;
+                      }
                       beginKeyPress(cardId);
                       endKeyPress(cardId, 110);
                       onDispatchKey(card.key, card.code, card.mods);
                     }}
                     style={{
                       width: '100%',
-                      height: 54,
+                      height: 58,
                       borderRadius: 8,
-                      padding: '4px 4px 12px',
+                      padding: pickMode ? '4px 4px 16px' : '4px 4px 14px',
                       display: 'flex',
                       flexDirection: 'column',
                       alignItems: 'center',
                       justifyContent: 'center',
                       gap: 2,
                       minWidth: 0,
+                      border: '1px solid var(--zterm-panel-border)',
+                      background: pickMode && pinned ? 'var(--zterm-panel-active)' : undefined,
                     }}
                   >
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600 }}>
@@ -607,6 +653,12 @@ return undefined;
                       type="button"
                       aria-label={`加入快捷面板 ${card.bottom}`}
                       aria-pressed={pinned}
+                      onPointerDown={(event) => {
+                        event.stopPropagation();
+                      }}
+                      onTouchStart={(event) => {
+                        event.stopPropagation();
+                      }}
                       onClick={(event) => {
                         event.stopPropagation();
                         onTogglePinToPanel(card);
@@ -614,15 +666,17 @@ return undefined;
                       style={{
                         position: 'absolute',
                         bottom: 2,
-                        right: 3,
-                        height: 16,
-                        padding: '0 4px',
-                        borderRadius: 4,
+                        right: 2,
+                        minWidth: 28,
+                        height: 24,
+                        padding: '0 6px',
+                        borderRadius: 6,
                         border: 'none',
                         background: pinned ? 'var(--zterm-panel-active)' : 'transparent',
                         color: pinned ? 'var(--zterm-panel-text)' : 'var(--zterm-panel-muted)',
-                        fontSize: 11,
-                        lineHeight: '16px',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        lineHeight: '24px',
                         cursor: 'pointer',
                       }}
                     >
