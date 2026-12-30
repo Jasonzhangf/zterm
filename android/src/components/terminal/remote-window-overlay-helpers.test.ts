@@ -29,6 +29,7 @@ import {
 import {
   REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_PX,
   REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_RULES,
+  probeRemoteWindowStatsSampleWithTimeout,
   resolveRemoteWindowPersistentBottomDockReservePx,
   type RemoteWindowPersistentBottomDockReserveInput,
 } from './remote-window-overlay-projection';
@@ -625,5 +626,27 @@ describe('remote-window-overlay-helpers', () => {
     ];
     expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, workspaceSplit: true, workspaceQuad: true }, swappedTable)).toBe(72);
     expect(resolveRemoteWindowPersistentBottomDockReservePx(base, swappedTable)).toBe(56);
+  });
+
+  it('bounds hung WebRTC stats liveness probes with a timeout instead of stalling foreground recovery', async () => {
+    vi.useFakeTimers();
+    try {
+      const alivePromise = probeRemoteWindowStatsSampleWithTimeout(
+        async () => ({ framesDecoded: 10 }),
+        (sample) => sample.framesDecoded > 0,
+        2500,
+      );
+      await expect(alivePromise).resolves.toBe(true);
+
+      const hungPromise = probeRemoteWindowStatsSampleWithTimeout(
+        () => new Promise<{ framesDecoded: number }>(() => {}),
+        (sample) => sample.framesDecoded > 0,
+        2500,
+      );
+      vi.advanceTimersByTime(2500);
+      await expect(hungPromise).resolves.toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

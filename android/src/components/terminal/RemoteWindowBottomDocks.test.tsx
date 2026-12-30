@@ -1136,6 +1136,73 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     view.unmount();
   });
 
+  it('protects an already-open HarmonyOS keyboard session, delays manual fallback to 280ms, stabilizes ZTermHarmonyIme across updates, and resets composing on blur', () => {
+    vi.useFakeTimers();
+    const show = vi.fn();
+    const showRemoteIme = vi.fn();
+    const hide = vi.fn();
+    const win = window as Window & {
+      __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number;
+      ZTermHarmonyIme?: { onText(t: string): void; onDelete(n: number): void; onEnter(): void };
+    };
+    win.__ZTERM_HARMONY_KEYBOARD_INSET_PX = 0;
+    vi.stubGlobal('ZTermHarmonyKeyboard', { show, hide, showRemoteIme });
+    try {
+      const sendInput = vi.fn().mockReturnValue(true);
+      const props = createProps({ sendInput, streamId: 'stream-h2' });
+      const view = render(
+        <RemoteWindowBottomDocks {...props} workspace openCorner="input" onInputExpandedChange={vi.fn()} />,
+      );
+      const initialImeHandler = win.ZTermHarmonyIme;
+      expect(initialImeHandler).toBeTruthy();
+
+      // Manual focus when inset is 0 calls show() immediately and falls back to showRemoteIme() only at 280ms (not 140ms).
+      const input = screen.getByTestId('remote-window-standalone-input') as HTMLTextAreaElement;
+      fireEvent.focus(input);
+      expect(show).toHaveBeenCalledTimes(1);
+      expect(showRemoteIme).toHaveBeenCalledTimes(0);
+      act(() => { vi.advanceTimersByTime(140); });
+      expect(showRemoteIme).toHaveBeenCalledTimes(0);
+      act(() => { vi.advanceTimersByTime(160); });
+      expect(showRemoteIme).toHaveBeenCalledTimes(1);
+
+      // When HarmonyOS keyboard is already open (inset > 0), focusing again must NOT re-call show()/showRemoteIme().
+      show.mockClear();
+      showRemoteIme.mockClear();
+      win.__ZTERM_HARMONY_KEYBOARD_INSET_PX = 320;
+      fireEvent.click(input);
+      expect(show).toHaveBeenCalledTimes(0);
+      expect(showRemoteIme).toHaveBeenCalledTimes(0);
+
+      // ZTermHarmonyIme handler identity stays mounted across streamId/openCorner updates.
+      view.rerender(
+        <RemoteWindowBottomDocks {...props} streamId="stream-h3" workspace openCorner={null} onInputExpandedChange={vi.fn()} />,
+      );
+      expect(win.ZTermHarmonyIme).toBe(initialImeHandler);
+      act(() => { win.ZTermHarmonyIme!.onText('稳定输入'); });
+      expect(sendInput).toHaveBeenCalledWith('session-1', expect.objectContaining({
+        streamId: 'stream-h3',
+        event: expect.objectContaining({ text: '稳定输入' }),
+      }));
+
+      // Interrupted composition resets on blur so subsequent direct-IME input is not swallowed.
+      sendInput.mockClear();
+      const proxy = screen.getByTestId('remote-window-direct-ime-proxy') as HTMLTextAreaElement;
+      fireEvent.compositionStart(proxy);
+      fireEvent.blur(proxy);
+      fireEvent.change(proxy, { target: { value: '\u200b恢复输入' } });
+      expect(sendInput).toHaveBeenCalledWith('session-1', expect.objectContaining({
+        streamId: 'stream-h3',
+        event: expect.objectContaining({ text: '恢复输入' }),
+      }));
+
+      view.unmount();
+    } finally {
+      delete win.__ZTERM_HARMONY_KEYBOARD_INSET_PX;
+      vi.useRealTimers();
+    }
+  });
+
   it('does not fake success or auto-collapse when sendInput returns false', () => {
     const failingSend = vi.fn().mockReturnValue(false);
     expect(dispatchRemoteWindowStandaloneText({
@@ -1889,7 +1956,7 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     expect(keyboardShowSpy).not.toHaveBeenCalled();
   });
 
-  it('retries showRemoteIme on HarmonyOS after 140ms when remote composer opens with zero keyboard inset', () => {
+  it('retries showRemoteIme on HarmonyOS after 280ms when remote composer opens with zero keyboard inset', () => {
     vi.useFakeTimers();
     try {
       const show = vi.fn();
@@ -1902,6 +1969,8 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
       rerender(<RemoteWindowBottomDocks {...props} remoteTextInputFocusNonce={1} />);
       expect(showRemoteIme).toHaveBeenCalledTimes(1);
       act(() => { vi.advanceTimersByTime(150); });
+      expect(showRemoteIme).toHaveBeenCalledTimes(1);
+      act(() => { vi.advanceTimersByTime(140); });
       expect(showRemoteIme).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
@@ -1936,7 +2005,7 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
       const directView = render(<RemoteWindowBottomDocks {...directProps} />);
       directView.rerender(<RemoteWindowBottomDocks {...directProps} remoteTextInputFocusNonce={1} />);
       expect(calls).toEqual(['showRemoteIme']);
-      act(() => { vi.advanceTimersByTime(150); });
+      act(() => { vi.advanceTimersByTime(290); });
       expect(calls).toEqual(['showRemoteIme', 'showRemoteIme']);
       directView.unmount();
 
@@ -1947,7 +2016,7 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
       const composerView = render(<RemoteWindowBottomDocks {...composerProps} />);
       composerView.rerender(<RemoteWindowBottomDocks {...composerProps} remoteTextInputFocusNonce={2} />);
       expect(calls).toEqual(['showRemoteIme']);
-      act(() => { vi.advanceTimersByTime(150); });
+      act(() => { vi.advanceTimersByTime(290); });
       expect(calls).toEqual(['showRemoteIme', 'showRemoteIme']);
     } finally {
       vi.useRealTimers();

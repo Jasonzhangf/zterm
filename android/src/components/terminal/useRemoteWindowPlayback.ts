@@ -154,6 +154,7 @@ export function useRemoteWindowPlayback({
     playingAt: null as number | null,
   });
   const resumeRearmTimerRef = useRef<number | null>(null);
+  const lastRearmAtRef = useRef(0);
   const resumeHealth = useRef<ReturnType<typeof observePlayback> | null>(null);
   const streamStatusRef = useRef(streamStatus);
   streamStatusRef.current = streamStatus;
@@ -564,27 +565,34 @@ if ((!video)) return undefined;
     requestPlayback(receiverMediaStream, epoch, track);
     let wasVisible = typeof document === 'undefined' || document.visibilityState !== 'hidden';
     resumeHealth.current = wasVisible ? observePlayback(0, false) : null;
-    const scheduleRearm = (nativeResume = false, preserveBaseline = false) => (!nativeResume && typeof document !== 'undefined' && document.visibilityState === 'hidden') ? undefined : (resumeRearmTimerRef.current !== null) ? undefined : (() => {
-    resumeRearmTimerRef.current = window.setTimeout(() => {
-            resumeRearmTimerRef.current = null;
-            wasVisible = true;
-            const status = streamStatusRef.current;
-                        if (((status === 'streaming' || status === 'awaiting-first-data' || status === 'awaiting-first-frame')
-              && playbackBindingRef.current?.stream === receiverMediaStream)) {
-            const currentHealth = resumeHealth.current;
-                        if ((preserveBaseline
-              && currentHealth
-              && currentHealth.baselineFrames === playbackStatsRef.current.framesReceived
-              && currentHealth.previousActivity !== null)) currentHealth.resumed = true; else resumeHealth.current = observePlayback(playbackStatsRef.current.framesReceived, true);
-            rearmBoundPlayback();
-                        if ((immediateHealthTimerRef.current !== null)) window.clearTimeout(immediateHealthTimerRef.current);
-            immediateHealthTimerRef.current = window.setTimeout(() => {
-              immediateHealthTimerRef.current = null;
-              sampleMediaHealthRef.current?.();
-            }, 150);
-            }
-          }, 0);
-    })();
+    const scheduleRearm = (nativeResume = false, preserveBaseline = false) => {
+      if (!nativeResume && typeof document !== 'undefined' && document.visibilityState === 'hidden') return undefined;
+      if (resumeRearmTimerRef.current !== null) return undefined;
+      const nowMs = Date.now();
+      if (!preserveBaseline && lastRearmAtRef.current > 0 && nowMs - lastRearmAtRef.current < 250) return undefined;
+      resumeRearmTimerRef.current = window.setTimeout(() => {
+        resumeRearmTimerRef.current = null;
+        lastRearmAtRef.current = Date.now();
+        wasVisible = true;
+        const status = streamStatusRef.current;
+        if (((status === 'streaming' || status === 'awaiting-first-data' || status === 'awaiting-first-frame')
+          && playbackBindingRef.current?.stream === receiverMediaStream)) {
+          const currentHealth = resumeHealth.current;
+          if ((preserveBaseline
+            && currentHealth
+            && currentHealth.baselineFrames === playbackStatsRef.current.framesReceived
+            && currentHealth.previousActivity !== null)) currentHealth.resumed = true;
+          else resumeHealth.current = observePlayback(playbackStatsRef.current.framesReceived, true);
+          rearmBoundPlayback();
+          if ((immediateHealthTimerRef.current !== null)) window.clearTimeout(immediateHealthTimerRef.current);
+          immediateHealthTimerRef.current = window.setTimeout(() => {
+            immediateHealthTimerRef.current = null;
+            sampleMediaHealthRef.current?.();
+          }, 150);
+        }
+      }, 0);
+      return undefined;
+    };
     const onVisibilityChange = () => (document.visibilityState === 'hidden') ? (() => {
             wasVisible = false;
             if ((resumeRearmTimerRef.current !== null)) { window.clearTimeout(resumeRearmTimerRef.current); }

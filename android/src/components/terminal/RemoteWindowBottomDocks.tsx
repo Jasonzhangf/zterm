@@ -102,12 +102,28 @@ function resetDirectImeProxyValue(el: HTMLTextAreaElement) {
   }
 }
 
+function readHarmonyKeyboardInsetPx(): number {
+  if (typeof window === 'undefined') return 0;
+  const raw = Number((window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number }).__ZTERM_HARMONY_KEYBOARD_INSET_PX || 0);
+  return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0;
+}
+
+let harmonyRemoteImeRetryTimerId: number | null = null;
+
+function clearHarmonyRemoteImeRetryTimer(): void {
+  if (typeof window !== 'undefined' && harmonyRemoteImeRetryTimerId !== null) {
+    window.clearTimeout(harmonyRemoteImeRetryTimerId);
+    harmonyRemoteImeRetryTimerId = null;
+  }
+}
+
 function showKeyboard() {
   const bridge = keyboardBridge();
   if ((bridge?.show)) { bridge.show(); } else { void Keyboard.show().catch(() => undefined); }
 }
 
 function hideKeyboard() {
+  clearHarmonyRemoteImeRetryTimer();
   const bridge = keyboardBridge();
   if ((bridge?.hide)) { bridge.hide(); } else { void Keyboard.hide().catch(() => undefined); }
 }
@@ -120,12 +136,24 @@ function scheduleHarmonyRemoteImeRetry(
   isStillAllowed: () => boolean,
   refocusTarget: boolean,
 ): void {
-  typeof window !== 'undefined' && window.setTimeout(() => {
-    const inset = Number((window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number }).__ZTERM_HARMONY_KEYBOARD_INSET_PX || 0);
-    const shouldRetry = Boolean(target) && isStillAllowed() && document.activeElement === target && inset <= 0;
-    shouldRetry && refocusTarget && target?.focus({ preventScroll: true });
-    shouldRetry && bridge?.showRemoteIme?.();
-  }, 140);
+  if (typeof window === 'undefined') return;
+  clearHarmonyRemoteImeRetryTimer();
+  // Delay past ArkTS KeyboardBridge's 30ms + 120ms = 150ms fallback window so a
+  // retry never aborts an in-flight native IMF attach.
+  harmonyRemoteImeRetryTimerId = window.setTimeout(() => {
+    harmonyRemoteImeRetryTimerId = null;
+    const shouldRetry = Boolean(target) && isStillAllowed() && document.activeElement === target && readHarmonyKeyboardInsetPx() <= 0;
+    if (!shouldRetry) return;
+    if (refocusTarget && target) {
+      isFocusingComposer = true;
+      try {
+        target.focus({ preventScroll: true });
+      } finally {
+        isFocusingComposer = false;
+      }
+    }
+    bridge?.showRemoteIme?.();
+  }, 280);
 }
 
 function focusComposer(editor: HTMLTextAreaElement, options?: { remoteTriggered?: boolean }) {
@@ -146,9 +174,13 @@ try {
   }
 if ((document.activeElement !== editor)) return undefined;
 if ((action === 'arkweb')) {
-  const useRemoteIme = Boolean(options?.remoteTriggered && typeof bridge?.showRemoteIme === 'function');
+  // Keep an already-open HarmonyOS keyboard session intact; re-calling show()/
+  // showRemoteIme() on existing HAP builds detaches live native IMF listeners.
+  if (readHarmonyKeyboardInsetPx() > 0) return;
+  const hasRemoteIme = typeof bridge?.showRemoteIme === 'function';
+  const useRemoteIme = Boolean(options?.remoteTriggered && hasRemoteIme);
   useRemoteIme ? bridge!.showRemoteIme!() : bridge!.show();
-  useRemoteIme && scheduleHarmonyRemoteImeRetry(editor, bridge, () => true, true);
+  hasRemoteIme && scheduleHarmonyRemoteImeRetry(editor, bridge, () => true, useRemoteIme);
   return;
 }
 void Keyboard.show().catch(() => undefined);
@@ -428,9 +460,14 @@ return () => {
       proxy.focus({ preventScroll: true });
     }
     onRequestKeyboard();
-    hasRemoteImeBridge && bridge?.showRemoteIme?.();
-    hasRemoteImeBridge && scheduleHarmonyRemoteImeRetry(proxy, bridge, () => !inputBlocked, false);
-    !hasRemoteImeBridge && !isNativeCapacitor && showKeyboard();
+    if (hasRemoteImeBridge) {
+      if (readHarmonyKeyboardInsetPx() <= 0) {
+        bridge?.showRemoteIme?.();
+        scheduleHarmonyRemoteImeRetry(proxy, bridge, () => !inputBlocked, false);
+      }
+      return;
+    }
+    !isNativeCapacitor && showKeyboard();
   }, [inputBlocked, onRequestKeyboard, setInputDockExpanded]);
 
   useLayoutEffect(() => (remoteTextInputFocusNonce <= 0 || remoteTextInputFocusNonce === lastRemoteTextInputFocusNonceRef.current) ? (undefined) : (() => {
@@ -611,15 +648,36 @@ if ((!streamId || !sendInput)) {
 }, [draftKey, inputBlocked, streamId, Boolean(sendInput)]);
 
   const inputDockDraftRefForIme = inputDockDraftRef;
+  const harmonyImeStateRef = useRef({
+    activeSessionId,
+    targetId: activeTarget.streamTargetId,
+    draftKey,
+    inputBlocked,
+    inputDockExpanded,
+    sendInput,
+    setInputDockDraft,
+    streamId,
+  });
+  harmonyImeStateRef.current = {
+    activeSessionId,
+    targetId: activeTarget.streamTargetId,
+    draftKey,
+    inputBlocked,
+    inputDockExpanded,
+    sendInput,
+    setInputDockDraft,
+    streamId,
+  };
   useEffect(() => (typeof window === 'undefined' || !keyboardBridge()) ? (undefined) : (() => {
-const targetId = activeTarget.streamTargetId;
 const handler = {
       onText(text: string) {
+const s = harmonyImeStateRef.current;
+const targetId = s.targetId;
 const textKind = classifyHarmonyImeText(text);
 const editor = composerRef.current;
 const route = decideHarmonyImeRoute({
-          inputBlocked: Boolean(inputBlocked),
-          inputDockExpanded,
+          inputBlocked: Boolean(s.inputBlocked),
+          inputDockExpanded: s.inputDockExpanded,
           hasComposer: Boolean(editor),
           textKind,
         });
@@ -630,13 +688,13 @@ if ((route === 'composer' && editor)) {
   const start = selectionAligned ? (editor.selectionStart ?? cur.length) : cur.length;
   const end = selectionAligned ? (editor.selectionEnd ?? start) : start;
     if ((textKind === 'enter-only')) {
-        if ((cur.trimEnd())) submitStandaloneTextRef.current(); else if ((activeSessionId && streamId && sendInput)) dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
+        if ((cur.trimEnd())) submitStandaloneTextRef.current(); else if ((s.activeSessionId && s.streamId && s.sendInput)) dispatchRemoteWindowStandaloneEnter({ activeSessionId: s.activeSessionId, streamId: s.streamId, targetId, sendInput: s.sendInput });
     return;
   }
   if ((textKind === 'text-with-trailing-enter')) {
     const body = text.replace(/[\r\n]+$/, '');
     const next = `${cur.slice(0, start)}${body}${cur.slice(end)}`;
-    setInputDockDraft(next);
+    s.setInputDockDraft(next);
     inputDockDraftRefForIme.current = next;
         if ((next.trim())) submitStandaloneTextRef.current();
     return;
@@ -644,15 +702,15 @@ if ((route === 'composer' && editor)) {
   {
     const next = `${cur.slice(0, start)}${text}${cur.slice(end)}`;
     inputDockDraftRefForIme.current = next;
-    setInputDockDraft(next);
+    s.setInputDockDraft(next);
     return;
   }
 }
-if ((decideOfflineInputDispatch(Boolean(activeSessionId && streamId && sendInput)) === 'enqueue-fifo')) {
+if ((decideOfflineInputDispatch(Boolean(s.activeSessionId && s.streamId && s.sendInput)) === 'enqueue-fifo')) {
   const body = textKind === 'text-with-trailing-enter' ? text.replace(/[\r\n]+$/, '') : text;
     if ((body)) {
   queuedOfflineSendsRef.current.push({
-    draftKey,
+    draftKey: s.draftKey,
     text: body,
     sequence: `ime-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     targetId,
@@ -663,43 +721,45 @@ if ((decideOfflineInputDispatch(Boolean(activeSessionId && streamId && sendInput
   return;
 }
 if ((route === 'direct-enter')) {
-  dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
+  dispatchRemoteWindowStandaloneEnter({ activeSessionId: s.activeSessionId, streamId: s.streamId, targetId, sendInput: s.sendInput });
   return;
 }
 if ((route === 'direct-text-then-enter')) {
   const body = text.replace(/[\r\n]+$/, '');
     if ((body)) {
     const sent = dispatchRemoteWindowStandaloneText({
-      activeSessionId,
-      streamId,
+      activeSessionId: s.activeSessionId,
+      streamId: s.streamId,
       targetId,
       text: body,
-      sendInput,
+      sendInput: s.sendInput,
     });
         if ((!sent)) {
       setDialogTransferStatus('发送失败，请检查远端连接');
       return;
     }
   }
-  dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
+  dispatchRemoteWindowStandaloneEnter({ activeSessionId: s.activeSessionId, streamId: s.streamId, targetId, sendInput: s.sendInput });
   return;
 }
 {
   const sent = dispatchRemoteWindowStandaloneText({
-            activeSessionId,
-            streamId,
+            activeSessionId: s.activeSessionId,
+            streamId: s.streamId,
             targetId,
             text,
-            sendInput,
+            sendInput: s.sendInput,
           });
     if ((!sent)) setDialogTransferStatus('发送失败，请检查远端连接');
 }
 },
       onDelete(length: number) {
+const s = harmonyImeStateRef.current;
+const targetId = s.targetId;
 const editor = composerRef.current;
 const route = decideHarmonyImeRoute({
-          inputBlocked: Boolean(inputBlocked),
-          inputDockExpanded,
+          inputBlocked: Boolean(s.inputBlocked),
+          inputDockExpanded: s.inputDockExpanded,
           hasComposer: Boolean(editor),
           textKind: 'plain-text',
         });
@@ -715,18 +775,18 @@ if ((route === 'ignore')) return undefined;
       ? `${cur.slice(0, start)}${cur.slice(end)}`
       : `${cur.slice(0, Math.max(0, start - count))}${cur.slice(end)}`;
     inputDockDraftRefForIme.current = next;
-    setInputDockDraft(next);
+    s.setInputDockDraft(next);
     return;
   }
-  if ((!activeSessionId || !streamId || !sendInput)) return undefined;
+  if ((!s.activeSessionId || !s.streamId || !s.sendInput)) return undefined;
   for (let i = 0; i < count; i += 1) {
-            sendInput(activeSessionId, {
-              streamId,
+            s.sendInput(s.activeSessionId, {
+              streamId: s.streamId,
               targetId,
               event: { kind: 'key', phase: 'down', key: 'Backspace', code: 'Backspace' },
             });
-            sendInput(activeSessionId, {
-              streamId,
+            s.sendInput(s.activeSessionId, {
+              streamId: s.streamId,
               targetId,
               event: { kind: 'key', phase: 'up', key: 'Backspace', code: 'Backspace' },
             });
@@ -734,24 +794,26 @@ if ((route === 'ignore')) return undefined;
 }
 },
       onEnter() {
+const s = harmonyImeStateRef.current;
+const targetId = s.targetId;
 const editor = composerRef.current;
 const route = decideHarmonyImeRoute({
-          inputBlocked: Boolean(inputBlocked),
-          inputDockExpanded,
+          inputBlocked: Boolean(s.inputBlocked),
+          inputDockExpanded: s.inputDockExpanded,
           hasComposer: Boolean(editor),
           textKind: 'enter-only',
         });
 if ((route === 'ignore')) return undefined;
 if ((route === 'composer' && editor)) {
   const cur = inputDockDraftRefForIme.current.trimEnd();
-    if ((cur)) submitStandaloneTextRef.current(); else if ((activeSessionId && streamId && sendInput)) dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
+    if ((cur)) submitStandaloneTextRef.current(); else if ((s.activeSessionId && s.streamId && s.sendInput)) dispatchRemoteWindowStandaloneEnter({ activeSessionId: s.activeSessionId, streamId: s.streamId, targetId, sendInput: s.sendInput });
   return;
 }
-if ((!activeSessionId || !streamId || !sendInput)) {
+if ((!s.activeSessionId || !s.streamId || !s.sendInput)) {
   setDialogTransferStatus('输入连接未就绪，回车未发送');
   return;
 }
-dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
+dispatchRemoteWindowStandaloneEnter({ activeSessionId: s.activeSessionId, streamId: s.streamId, targetId, sendInput: s.sendInput });
 },
     };
 const imeWin = window as HarmonyImeWindow;
@@ -759,7 +821,7 @@ imeWin.ZTermHarmonyIme = handler;
 return () => {
             if ((imeWin.ZTermHarmonyIme === handler)) delete imeWin.ZTermHarmonyIme;
     };
-})(), [activeSessionId, activeTarget.streamTargetId, inputBlocked, inputDockExpanded, sendInput, setInputDockDraft, streamId]);
+})(), []);
 
   // Only clear persisted draft once daemon confirms receipt via remote-window-input-ack.
   useEffect(() => (typeof window === 'undefined') ? (undefined) : (() => {
@@ -1738,6 +1800,9 @@ if ((!target)) return null;
           directImeComposingRef.current = false;
           flushDirectImeProxy(event.currentTarget);
         }}
+        onBlur={() => {
+          directImeComposingRef.current = false;
+        }}
         onChange={(event) => {
                     if ((!directImeComposingRef.current)) flushDirectImeProxy(event.currentTarget);
         }}
@@ -2653,6 +2718,7 @@ onToggleQuickBar();
               onClick={event => focusComposer(event.currentTarget)}
               onCompositionStart={() => { composerComposingRef.current = true; }}
               onCompositionEnd={() => { composerComposingRef.current = false; }}
+              onBlur={() => { composerComposingRef.current = false; }}
               onFocus={event => {
                 void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
                                 if ((!isFocusingComposer && typeof keyboardBridge()?.show === 'function')) focusComposer(event.currentTarget);

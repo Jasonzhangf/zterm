@@ -94,6 +94,7 @@ import {
   decideHarmonyContinuationRouteAction,
   publishHarmonyContinuationSnapshot,
   readHarmonyDeviceProfile,
+  scheduleDeferredHarmonyContinuation,
   subscribeHarmonyContinuation } from './lib/harmony-continuation';
 import { subscribeNativeForegroundResume } from './lib/native-lifecycle-channel';
 import { formatCompactWorkspaceTabLabel } from './pages/workspace-tab-label';
@@ -1547,9 +1548,17 @@ workspacePickerOriginRef.current = null;
 
   useEffect(() => {
     applyPendingHarmonyContinuation();
-    const unsubResume = subscribeNativeForegroundResume(applyPendingHarmonyContinuation);
+    let cancelDeferred: (() => void) | null = null;
+    const unsubResume = subscribeNativeForegroundResume(() => {
+      cancelDeferred?.();
+      cancelDeferred = scheduleDeferredHarmonyContinuation(() => {
+        cancelDeferred = null;
+        applyPendingHarmonyContinuation();
+      });
+    });
     const unsubContinuation = subscribeHarmonyContinuation(applyPendingHarmonyContinuation);
     return () => {
+      cancelDeferred?.();
       unsubResume();
       unsubContinuation();
     };

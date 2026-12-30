@@ -738,7 +738,7 @@ export class HarmonyWebOtaManager {
       outFile = null;
 
       const httpOk = statusCode >= 200 && statusCode < 300;
-      const actualSha = httpOk ? this.computeFileSha256(tmpZip) : '';
+      const actualSha = httpOk ? await this.computeFileSha256Async(tmpZip) : '';
       const shaMatches = httpOk && actualSha === manifest.sha256.toLowerCase();
       if (shaMatches) {
         ensureDir(stageDir);
@@ -824,18 +824,26 @@ export class HarmonyWebOtaManager {
     }
   }
 
-  private computeFileSha256(filePath: string): string {
+  private async computeFileSha256Async(filePath: string): Promise<string> {
     const md = cryptoFramework.createMd('SHA256');
     const file = fileIo.openSync(filePath, fileIo.OpenMode.READ_ONLY);
     try {
       const buffer = new ArrayBuffer(SHA256_CHUNK_BYTES);
       let offset = 0;
+      let chunks = 0;
       while (true) {
         const readLen = fileIo.readSync(file.fd, buffer, { offset, length: SHA256_CHUNK_BYTES });
         if (readLen <= 0) break;
         const slice = new Uint8Array(buffer.slice(0, readLen));
         md.updateSync({ data: slice });
         offset += readLen;
+        chunks += 1;
+        // Yield periodically so SHA-256 verification of multi-MB OTA ZIPs never blocks ArkUI frames.
+        if (chunks % 4 === 0 && typeof setTimeout === 'function') {
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, 0);
+          });
+        }
       }
       const digest = md.digestSync();
       return bytesToHex(digest.data);

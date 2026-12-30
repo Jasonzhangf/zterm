@@ -1319,4 +1319,58 @@ describe('useRemoteWindowPlayback owner', () => {
     view.unmount();
     vi.useRealTimers();
   });
+
+  it('coalesces simultaneous visibility, pageshow, focus, and native foreground resume rearms inside the 250ms cooldown window', async () => {
+    vi.useFakeTimers();
+    await import('../../lib/native-lifecycle-channel');
+    const video = document.createElement('video') as HTMLVideoElement & {
+      requestVideoFrameCallback: (callback: (now: number, metadata: unknown) => void) => number;
+    };
+    Object.defineProperties(video, {
+      readyState: { configurable: true, get: () => 2 },
+      videoWidth: { configurable: true, get: () => 1280 },
+      videoHeight: { configurable: true, get: () => 720 },
+    });
+    video.requestVideoFrameCallback = vi.fn(() => 1);
+    video.cancelVideoFrameCallback = vi.fn();
+    const playSpy = vi.fn(() => Promise.resolve());
+    video.play = playSpy;
+    const receiver = stream('cooldown-stream');
+    const view = renderHook(() => useRemoteWindowPlayback({
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      streamStatus: 'streaming',
+      streamId: receiver.id,
+      videoElementRef: { current: video },
+      overviewVideoElementRef: { current: null },
+    }));
+    const initialPlays = playSpy.mock.calls.length;
+
+    act(() => {
+      window.dispatchEvent(new Event('pageshow'));
+      window.dispatchEvent(new Event('focus'));
+      window.ZTermNativeLifecycle?.notifyForegroundResume();
+      vi.advanceTimersByTime(10);
+    });
+    expect(playSpy.mock.calls.length).toBe(initialPlays + 1);
+
+    // Another burst within 250ms is coalesced away.
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+      window.ZTermNativeLifecycle?.notifyForegroundResume();
+      vi.advanceTimersByTime(100);
+    });
+    expect(playSpy.mock.calls.length).toBe(initialPlays + 1);
+
+    // After 250ms elapses, a subsequent resume rearms normally.
+    act(() => {
+      vi.advanceTimersByTime(250);
+      window.ZTermNativeLifecycle?.notifyForegroundResume();
+      vi.advanceTimersByTime(10);
+    });
+    expect(playSpy.mock.calls.length).toBe(initialPlays + 2);
+
+    view.unmount();
+    vi.useRealTimers();
+  });
 });

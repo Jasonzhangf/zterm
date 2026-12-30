@@ -4,7 +4,7 @@ import { useRef } from 'react';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createForegroundRefreshRuntime } from '../lib/app-foreground-refresh';
-import { subscribeNativeNetworkChange } from '../lib/native-lifecycle-channel';
+import { subscribeNativeForegroundResume, subscribeNativeNetworkChange } from '../lib/native-lifecycle-channel';
 import { createNetworkIdentityRuntime } from '../lib/network-identity';
 import {
   useOpenTabLifecycleEffects,
@@ -708,6 +708,24 @@ describe('useOpenTabLifecycleEffects', () => {
       }));
     } finally {
       unsubscribe();
+    }
+  });
+
+  it('isolates throwing native foreground resume subscribers so remaining handlers still run', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const healthy = vi.fn();
+    const unsubBad = subscribeNativeForegroundResume(() => {
+      throw new Error('broken-subscriber');
+    });
+    const unsubGood = subscribeNativeForegroundResume(healthy);
+    try {
+      window.ZTermNativeLifecycle?.notifyForegroundResume();
+      expect(healthy).toHaveBeenCalledTimes(1);
+      expect(warnSpy).toHaveBeenCalled();
+    } finally {
+      unsubBad();
+      unsubGood();
+      warnSpy.mockRestore();
     }
   });
 });

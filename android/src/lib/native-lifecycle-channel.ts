@@ -20,12 +20,16 @@ if ((handlers.size === 0)) {
 pendingForegroundResume = true;
 return;
 }
-handlers.forEach((handler) => handler());
+handlers.forEach((handler) => {
+  try { handler(); } catch (err) { console.warn('[NativeLifecycle] foreground subscriber failed:', err); }
+});
 return undefined;
 }
 
 function notifyNetworkChange(): void {
-  networkHandlers.forEach((handler) => handler());
+  networkHandlers.forEach((handler) => {
+    try { handler(); } catch (err) { console.warn('[NativeLifecycle] network subscriber failed:', err); }
+  });
 }
 
 const channel: NativeLifecycleChannel = { notifyForegroundResume, notifyNetworkChange };
