@@ -200,6 +200,32 @@ describe('RemoteWindowQuickBar', () => {
     expect(within(screen.getByTestId('remote-window-quickbar-category-工作流')).getByRole('button', { name: '发版' })).toBeTruthy();
   });
 
+  it('renders a one-click stage relayout button when onStageRelayout is provided and resets feedback after 1500ms', () => {
+    vi.useFakeTimers();
+    try {
+      const onStageRelayout = vi.fn();
+      const view = render(<RemoteWindowQuickBar shortcutsOnly onStageRelayout={onStageRelayout} />);
+      const btn = screen.getByTestId('remote-window-quickbar-stage-relayout');
+      expect(btn.textContent).toContain('一键排版');
+      fireEvent.click(btn);
+      expect(onStageRelayout).toHaveBeenCalledTimes(1);
+      expect(btn.textContent).toContain('已排版');
+      act(() => {
+        vi.advanceTimersByTime(1500);
+      });
+      expect(btn.textContent).toContain('一键排版');
+      view.unmount();
+
+      render(<RemoteWindowQuickBar onStageRelayout={onStageRelayout} />);
+      const nonShortcutsBtn = screen.getByTestId('remote-window-quickbar-stage-relayout');
+      fireEvent.click(nonShortcutsBtn);
+      expect(onStageRelayout).toHaveBeenCalledTimes(2);
+      expect(nonShortcutsBtn.textContent).toContain('已排版');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('lifts quickbar bottom dynamically when multi-line input dock grows taller', () => {
     const compact = resolveRemoteWindowBottomDockLayout({
       imeOpen: false,

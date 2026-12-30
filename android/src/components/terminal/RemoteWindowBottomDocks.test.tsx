@@ -2117,4 +2117,108 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
       writeStoredRemoteWindowShortcutActions(defaults);
     });
   });
+
+  it('renders one-click stage relayout in narrow bottom quick strip and wide left gutter rail with transient feedback', () => {
+    const onStageRelayout = vi.fn();
+    const view = render(
+      <RemoteWindowBottomDocks
+        {...createProps({
+          onStageRelayout,
+        })}
+      />,
+    );
+    const stripBtn = within(screen.getByTestId('remote-window-bottom-quick-phrases')).getByTestId(
+      'remote-window-quick-strip-stage-relayout',
+    );
+    expect(stripBtn.textContent).toContain('一键排版');
+    fireEvent.click(stripBtn);
+    expect(onStageRelayout).toHaveBeenCalledTimes(1);
+    expect(stripBtn.textContent).toContain('已排版');
+    act(() => {
+      vi.advanceTimersByTime(1500);
+    });
+    expect(stripBtn.textContent).toContain('一键排版');
+    view.unmount();
+
+    const gutterLayout = {
+      mode: 'side-rails' as const,
+      leftGutterPx: 100,
+      rightGutterPx: 100,
+      leftRailWidth: 88,
+      rightRailWidth: 88,
+    };
+    render(
+      <RemoteWindowSideGutterRails
+        layout={gutterLayout}
+        inputMode="touch"
+        inputSupported
+        networkHudOpen={false}
+        moreOpen={false}
+        openCorner={null}
+        screenshotBusy={false}
+        onScreenshot={vi.fn()}
+        onToggleInputMode={vi.fn()}
+        onToggleNetworkHud={vi.fn()}
+        onToggleCorner={vi.fn()}
+        onToggleMore={vi.fn()}
+        onRequestKeyboard={vi.fn()}
+        onStageRelayout={onStageRelayout}
+      />,
+    );
+    const railBtn = within(screen.getByTestId('remote-window-left-gutter-rail')).getByTestId(
+      'remote-window-left-gutter-stage-relayout',
+    );
+    expect(railBtn.textContent).toContain('一键排版');
+    fireEvent.click(railBtn);
+    expect(onStageRelayout).toHaveBeenCalledTimes(2);
+    expect(railBtn.textContent).toContain('已排版');
+    act(() => {
+      vi.advanceTimersByTime(1500);
+    });
+    expect(railBtn.textContent).toContain('一键排版');
+  });
+
+  it('keeps remote window tools corner open when tapping inside portalled clipboard hub or file hub drawers', () => {
+    function CornerGuardHarness() {
+      const lockedToolbarRef = createRef<HTMLDivElement>();
+      const nav = useRemoteWindowBackNavigation({
+        active: true,
+        lockedToolbarRef,
+        fullscreen: true,
+        shrinkFullscreen: vi.fn(),
+        exitLocalStream: vi.fn(),
+      });
+      return (
+        <div>
+          <div ref={lockedToolbarRef} />
+          <RemoteWindowBottomDocks
+            {...createProps({
+              openCorner: nav.openCorner,
+              onToggleCorner: nav.toggleCorner,
+              onInputExpandedChange: nav.setInputExpanded,
+              renderStreamQuickBar: (props) => <RemoteWindowQuickBarBody {...props} shortcutsOnly />,
+            })}
+          />
+        </div>
+      );
+    }
+
+    render(<CornerGuardHarness />);
+    fireEvent.click(screen.getByTestId('remote-window-quickbar-toggle-pill'));
+    expect(screen.getByTestId('remote-window-corner-panel-tools')).toBeTruthy();
+
+    for (const testId of ['android-clipboard-hub-drawer', 'android-file-hub-drawer', 'shortcut-editor-overlay']) {
+      const overlay = document.createElement('div');
+      overlay.setAttribute('data-testid', testId);
+      const child = document.createElement('button');
+      overlay.appendChild(child);
+      document.body.appendChild(overlay);
+      try {
+        fireEvent.pointerDown(child);
+        expect(screen.getByTestId('remote-window-corner-panel-tools')).toBeTruthy();
+      } finally {
+        overlay.remove();
+      }
+    }
+  });
 });

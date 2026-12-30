@@ -495,43 +495,156 @@ const panelBody = (
                 setPhraseContent('');
                 setPhraseEditorOpen(true);
               }}
-              style={{ padding: '8px 12px', borderRadius: 8, fontWeight: 600 }}
+              style={{
+                minHeight: 36,
+                padding: '6px 12px',
+                borderRadius: 6,
+                border: '1px solid var(--zterm-panel-border)',
+                background: 'var(--zterm-panel-surface)',
+                color: 'var(--zterm-panel-text)',
+                fontSize: 13.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
             >
               + 新建快捷短语
             </button>
 
             {phraseEditorOpen && (
-              <div style={{ padding: 10, borderRadius: 10, background: 'rgba(59,130,246,0.1)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div
+                data-no-drag="true"
+                onPointerDown={(e) => e.stopPropagation()}
+                style={{
+                  padding: 10,
+                  borderRadius: 7,
+                  border: '1px solid var(--zterm-panel-border)',
+                  background: 'var(--zterm-panel-surface)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
                 <input
                   type="text"
                   placeholder="短语标题"
                   value={phraseTitle}
                   onChange={(e) => setPhraseTitle(e.target.value)}
-                  style={{ padding: '6px 8px', borderRadius: 8 }}
+                  style={{
+                    minHeight: 34,
+                    padding: '6px 8px',
+                    borderRadius: 6,
+                    border: '1px solid var(--zterm-panel-border)',
+                    background: 'var(--zterm-panel-bg)',
+                    color: 'var(--zterm-panel-text)',
+                    fontSize: 14,
+                  }}
                 />
                 <textarea
                   rows={3}
                   placeholder="短语内容"
                   value={phraseContent}
                   onChange={(e) => setPhraseContent(e.target.value)}
-                  style={{ padding: '6px 8px', borderRadius: 8 }}
+                  style={{
+                    padding: '6px 8px',
+                    borderRadius: 6,
+                    border: '1px solid var(--zterm-panel-border)',
+                    background: 'var(--zterm-panel-bg)',
+                    color: 'var(--zterm-panel-text)',
+                    fontSize: 14,
+                  }}
                 />
                 <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                  <button type="button" onClick={() => setPhraseEditorOpen(false)}>取消</button>
-                  <button type="button" onClick={handleSavePhrase}>保存短语</button>
+                  <button
+                    type="button"
+                    onClick={() => setPhraseEditorOpen(false)}
+                    style={{
+                      minHeight: 32,
+                      padding: '0 10px',
+                      borderRadius: 6,
+                      border: '1px solid var(--zterm-panel-border)',
+                      background: 'var(--zterm-panel-bg)',
+                      color: 'var(--zterm-panel-text)',
+                      fontSize: 13,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSavePhrase}
+                    style={{
+                      minHeight: 32,
+                      padding: '0 10px',
+                      borderRadius: 6,
+                      border: '1px solid var(--zterm-panel-border)',
+                      background: 'var(--zterm-panel-active)',
+                      color: 'var(--zterm-panel-text)',
+                      fontSize: 13,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    保存短语
+                  </button>
                 </div>
               </div>
             )}
 
             {quickPhrases.map((p) => (
-              <div key={p.phraseId} style={{ padding: 10, borderRadius: 10, background: 'rgba(255,255,255,0.04)', display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+              <div
+                key={p.phraseId}
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: 7,
+                  border: '1px solid var(--zterm-panel-border)',
+                  background: 'var(--zterm-panel-surface)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  alignItems: 'center',
+                }}
+              >
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontSize: 13, fontWeight: 600 }}>{p.title}</div>
+                  <div style={{ fontSize: 13.5, fontWeight: 600 }}>{p.title}</div>
                   <div style={{ fontSize: 12, opacity: 0.78, wordBreak: 'break-all' }}>{p.content}</div>
                 </div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <button type="button" onClick={() => handleSendText(p.content)}>发送</button>
-                  <button type="button" onClick={() => handleDeletePhrase(p.phraseId)}>删</button>
+                <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    onClick={() => handleSendText(p.content)}
+                    style={{
+                      minHeight: 32,
+                      padding: '0 10px',
+                      borderRadius: 6,
+                      border: '1px solid var(--zterm-panel-border)',
+                      background: 'var(--zterm-panel-bg)',
+                      color: 'var(--zterm-panel-text)',
+                      fontSize: 12.5,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    发送
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeletePhrase(p.phraseId)}
+                    style={{
+                      minHeight: 32,
+                      padding: '0 10px',
+                      borderRadius: 6,
+                      border: '1px solid var(--zterm-panel-border)',
+                      background: 'var(--zterm-panel-bg)',
+                      color: 'var(--zterm-panel-text)',
+                      fontSize: 12.5,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    删
+                  </button>
                 </div>
               </div>
             ))}
@@ -659,6 +772,8 @@ const panelBody = (
 return (embedded) ? (panelBody) : ((
     <div
       data-testid="android-clipboard-hub-drawer"
+      data-no-drag="true"
+      onPointerDown={(e) => e.stopPropagation()}
       role="dialog"
       aria-modal="true"
       aria-label="剪贴板与快捷短语"

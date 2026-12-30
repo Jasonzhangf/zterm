@@ -162,6 +162,7 @@ export interface RemoteWindowSideGutterRailsProps {
   readonly canFileAttach?: boolean;
   readonly pasteShortcut?: RemoteWindowPasteShortcutKind;
   readonly coordinateSpace?: string | null;
+  readonly onStageRelayout?: () => void;
 }
 
 const RAIL_BASE_STYLE: CSSProperties = {
@@ -266,12 +267,33 @@ export function RemoteWindowSideGutterRails({
   canFileAttach = false,
   pasteShortcut = 'cmd+v',
   coordinateSpace = null,
+  onStageRelayout,
 }: RemoteWindowSideGutterRailsProps) {
 const quickPhraseActions = useStoredRemoteWindowQuickPhrases();
 const [directImeInput, setDirectImeInput] = useState<boolean>(() =>
     REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.directIme.read(),
   );
 const [pcKeyboardOpen, setPcKeyboardOpen] = useState(false);
+const [relayoutFeedback, setRelayoutFeedback] = useState(false);
+const relayoutTimerRef = useRef<number | null>(null);
+useEffect(() => () => {
+  if (relayoutTimerRef.current !== null) {
+    window.clearTimeout(relayoutTimerRef.current);
+    relayoutTimerRef.current = null;
+  }
+}, []);
+const triggerStageRelayout = () => {
+  if (!onStageRelayout) return;
+  onStageRelayout();
+  setRelayoutFeedback(true);
+  if (relayoutTimerRef.current !== null) {
+    window.clearTimeout(relayoutTimerRef.current);
+  }
+  relayoutTimerRef.current = window.setTimeout(() => {
+    relayoutTimerRef.current = null;
+    setRelayoutFeedback(false);
+  }, 1500);
+};
 useEffect(() => remoteWindowDirectImeSignalChannel.subscribe(setDirectImeInput), []);
 useEffect(() => remoteWindowPcKeyboardStateSignalChannel.subscribe(setPcKeyboardOpen), []);
 if ((layout.mode !== 'side-rails')) return null;
@@ -318,6 +340,19 @@ return (
             <RemoteWindowIcon name="file-hub" size={16} />
             <span>中转站</span>
           </button>
+          {onStageRelayout ? (
+            <button
+              type="button"
+              data-testid="remote-window-left-gutter-stage-relayout"
+              style={{ ...RAIL_BUTTON_STYLE, ...(relayoutFeedback ? ACTIVE_BUTTON_STYLE : {}) }}
+              aria-label="一键排版"
+              title="一键排版远端桌面窗口（按比例对齐位置与尺寸）"
+              onClick={triggerStageRelayout}
+            >
+              <RemoteWindowIcon name="grid" size={16} />
+              <span>{relayoutFeedback ? '已排版' : '一键排版'}</span>
+            </button>
+          ) : null}
           {inputSupported ? (
             <button
               type="button"

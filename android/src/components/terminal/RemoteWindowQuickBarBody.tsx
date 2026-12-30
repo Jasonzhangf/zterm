@@ -134,9 +134,30 @@ export function RemoteWindowQuickBarBody({
   onOpenShortcutEditor,
   onRemoteClipboard,
   shortcutsOnly = false,
+  onStageRelayout,
 }: RemoteWindowQuickBarBodyProps) {
 const [collapsed, setCollapsed] = useState(false);
 const [inputFocused, setInputFocused] = useState(false);
+const [relayoutFeedback, setRelayoutFeedback] = useState(false);
+const relayoutTimerRef = useRef<number | null>(null);
+useEffect(() => () => {
+  if (relayoutTimerRef.current !== null) {
+    window.clearTimeout(relayoutTimerRef.current);
+    relayoutTimerRef.current = null;
+  }
+}, []);
+const triggerStageRelayout = useCallback(() => {
+  if (!onStageRelayout) return;
+  onStageRelayout();
+  setRelayoutFeedback(true);
+  if (relayoutTimerRef.current !== null) {
+    window.clearTimeout(relayoutTimerRef.current);
+  }
+  relayoutTimerRef.current = window.setTimeout(() => {
+    relayoutTimerRef.current = null;
+    setRelayoutFeedback(false);
+  }, 1500);
+}, [onStageRelayout]);
 const [draft, setDraft] = useState<string>(() =>
     REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.quickbarDraft.read(),
   );
@@ -571,6 +592,29 @@ return (collapsed) ? ((
               <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-clipboard" aria-label="剪贴板"
                 title="选择图片写入远程剪贴板（不自动粘贴）" disabled={!imagePasteSupported}
                 onClick={() => clipboardImageInputRef.current?.click()} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, ...MAC_TILE_BTN_STYLE }}>写剪贴板</AmbientButton>
+              {onStageRelayout ? (
+                <AmbientButton
+                  variant="quickbar"
+                  type="button"
+                  data-testid="remote-window-quickbar-stage-relayout"
+                  aria-label="一键排版"
+                  title="一键排版远端桌面窗口（按比例对齐位置与尺寸）"
+                  onClick={triggerStageRelayout}
+                  style={{
+                    ...REMOTE_WINDOW_BUTTON_STYLE,
+                    ...MAC_TILE_BTN_STYLE,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    ...(relayoutFeedback
+                      ? { background: 'var(--zterm-panel-active)', color: 'var(--zterm-panel-active-text, var(--zterm-panel-text))' }
+                      : {}),
+                  }}
+                >
+                  <RemoteWindowIcon name="grid" size={14} />
+                  <span>{relayoutFeedback ? '已排版' : '一键排版'}</span>
+                </AmbientButton>
+              ) : null}
               <AmbientButton variant="quickbar"
                 type="button"
                 data-testid="remote-window-quickbar-shortcut-edit"
@@ -628,6 +672,28 @@ return (collapsed) ? ((
               {clipboardButtons}
             </div>
             <div data-testid="remote-window-quickbar-scroll-row-1" style={{ flex: 1, minWidth: 0, display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
+              {onStageRelayout ? (
+                <AmbientButton
+                  variant="quickbar"
+                  type="button"
+                  data-testid="remote-window-quickbar-stage-relayout"
+                  aria-label="一键排版"
+                  title="一键排版远端桌面窗口（按比例对齐位置与尺寸）"
+                  onClick={triggerStageRelayout}
+                  style={{
+                    ...REMOTE_WINDOW_BUTTON_STYLE,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    ...(relayoutFeedback
+                      ? { background: 'var(--zterm-panel-active)', color: 'var(--zterm-panel-active-text, var(--zterm-panel-text))' }
+                      : {}),
+                  }}
+                >
+                  <RemoteWindowIcon name="grid" size={14} />
+                  <span>{relayoutFeedback ? '已排版' : '一键排版'}</span>
+                </AmbientButton>
+              ) : null}
               {nonClusterSingleShortcutItems.map((action) => renderShortcutBtn(action))}
               {renderSixKeyCluster()}
             </div>

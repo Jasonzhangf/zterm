@@ -9,6 +9,16 @@ const CORNER_POSITION: Record<Corner, CSSProperties> = {
   'bottom-right': { bottom: 6, right: 6, alignItems: 'flex-end' },
 };
 
+const CORNER_OUTSIDE_IGNORE_SELECTOR = [
+  '[data-terminal-corner-control="true"]',
+  '[data-quickbar-allow-pointer="true"]',
+  '[data-testid="remote-window-shortcut-editor-overlay"]',
+  '[data-testid="shortcut-editor-overlay"]',
+  '[data-testid="quick-action-editor-overlay"]',
+  '[data-testid="android-clipboard-hub-drawer"]',
+  '[data-testid="android-file-hub-drawer"]',
+].join(',');
+
 export interface TerminalCornerActionsProps {
   bottomOffsetPx?: number;
   onOpenTools: () => void;
@@ -51,7 +61,7 @@ return () => document.removeEventListener('keydown', dismiss, true);
 if ((!openCorner)) return undefined;
 const dismissOutside = (event: PointerEvent) => {
 const target = event.target as HTMLElement | null;
-if ((target?.closest('[data-terminal-corner-control="true"]'))) return undefined;
+if ((target?.closest(CORNER_OUTSIDE_IGNORE_SELECTOR))) return undefined;
 setOpenCorner(null);
 return undefined;
 };
