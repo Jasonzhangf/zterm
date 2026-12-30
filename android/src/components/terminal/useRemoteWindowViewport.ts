@@ -45,6 +45,8 @@ export interface UseRemoteWindowViewportOptions {
   lastTappedNormalizedYRef?: MutableRefObject<number | null>;
   quickBarDockRef?: RefObject<HTMLDivElement | null>;
   extraBottomDockHeightPx?: number;
+  persistentBottomDockReservePx?: number;
+  persistentBottomDockReservePxRef?: RefObject<number>;
   pipActive?: boolean;
   workspaceSplit?: boolean;
   workspaceQuad?: boolean;
@@ -117,6 +119,8 @@ export function useRemoteWindowViewport({
   lastTappedNormalizedYRef,
   quickBarDockRef,
   extraBottomDockHeightPx = 0,
+  persistentBottomDockReservePx = 0,
+  persistentBottomDockReservePxRef,
   pipActive = false,
   workspaceSplit = false,
   workspaceQuad = false,
@@ -587,10 +591,12 @@ const keyboardLiftPx = safeBottomInsetPx > safeChromeInsetPx
       ? Math.max(0, safeBottomInsetPx - safeChromeInsetPx)
       : 0;
 const effectiveKeyboardOcclusionPx = Math.max(keyboardLiftPx, safeKeyboardOcclusionPx);
+const rawReservePx = persistentBottomDockReservePxRef?.current ?? persistentBottomDockReservePx ?? 0;
+const safeReservePx = Math.max(0, Math.round(rawReservePx));
 const safeQuickBarHeightPx = Math.max(
       0,
-      !landscapeFullscreen && effectiveKeyboardOcclusionPx > 0 ? Math.round(quickBarHeightPx) : 0,
-      Math.round(extraBottomDockHeightPx),
+      !landscapeFullscreen && effectiveKeyboardOcclusionPx > 0 ? Math.max(0, Math.round(quickBarHeightPx) - safeReservePx) : 0,
+      Math.max(0, Math.round(extraBottomDockHeightPx) - safeReservePx),
     );
 const viewportHeight = effectiveSurfaceSize ? (effectiveSurfaceSize.clipHeight ?? effectiveSurfaceSize.height) : 0;
 const baseVisibleHeight = effectiveSurfaceSize
@@ -699,7 +705,7 @@ if ((totalLiftPx <= 0)) {
     setFullscreenViewportState(clamped);
   }
 }
-}, [baseSurfaceSize, bottomChromeInsetPx, bottomInsetPx, extraBottomDockHeightPx, focusedWindowSlotRef, fullscreenDisplayMode, landscapeFullscreen, lastTappedNormalizedYRef, projectionSurface, quickBarHeightPx, receiverFrameSize, safeKeyboardOcclusionPx, state, surfaceSize, verticalAlign, widthFit]);
+}, [baseSurfaceSize, bottomChromeInsetPx, bottomInsetPx, extraBottomDockHeightPx, focusedWindowSlotRef, fullscreenDisplayMode, landscapeFullscreen, lastTappedNormalizedYRef, persistentBottomDockReservePx, projectionSurface, quickBarHeightPx, receiverFrameSize, safeKeyboardOcclusionPx, state, surfaceSize, verticalAlign, widthFit]);
 
   const isAutoImePan = lastAutoImePanRef.current !== null
     && Math.abs(fullscreenViewport.panY - lastAutoImePanRef.current.panY) <= 1;

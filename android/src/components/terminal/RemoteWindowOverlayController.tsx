@@ -1,4 +1,4 @@
-import { isRemoteWindowVideoStatsSampleAlive, projectRemoteWindowLockedSlice } from './remote-window-overlay-projection';
+import { isRemoteWindowVideoStatsSampleAlive, projectRemoteWindowLockedSlice, resolveRemoteWindowPersistentBottomDockReservePx } from './remote-window-overlay-projection';
 import { REMOTE_WINDOW_CONTROLLER_DISPOSITION_CHIPS, REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE } from './remote-window-overlay-projection-policy';
 import { haveGroupMembersChanged, isAtlasSlotQuarterScaled, isRemoteWindowBrowserTarget, readRemoteWindowGameMode, readRemoteWindowPinchToFullscreenMode, remoteGameModeSignalChannel, remotePinchToFullscreenSignalChannel, resolveStreamVisibilityPolicy, resolveVirtualControlLayerActive, type AtlasPolicyOverride, type RemoteWindowActiveEncoderGroup, type RemoteWindowActiveEncoderGroupMember, type RemoteWindowQualityPreset } from '@zterm/shared';
 import { useRemoteWindowHostAudio } from './useRemoteWindowHostAudio'; import { useAndroidHostOverlayControls } from './AndroidHostQuickBar';
@@ -96,7 +96,7 @@ export interface RemoteWindowOverlayProps extends
   Pick<UseRemoteWindowCloseFlowOptions, 'closeRemoteWindowStream'>,
   Pick<UseRemoteWindowViewportOptions, 'workspaceSplit' | 'workspaceQuad' | 'workspacePaneZoomed'>,
   Pick<UseRemoteWindowScreenshotOptions, 'requestScreenshot'> {
-  workspaceSplit?: boolean; workspaceQuad?: boolean; workspacePaneZoomed?: boolean;
+  workspaceSplit?: boolean; workspaceQuad?: boolean; workspacePaneZoomed?: boolean; workspacePreviewTile?: boolean;
   workspaceCompactDock?: boolean;
   workspaceAtlasTargets?: RemoteWindowStreamTargetManifest[]; workspaceAtlasFocus?: string;
   workspaceAtlasPrimaryTargetIds?: string[]; atlasPolicyOverride?: AtlasPolicyOverride;
@@ -169,7 +169,7 @@ export interface RemoteWindowOverlayProps extends
 }
 export type { RemoteWindowInputContext };
 export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayController({
-  workspaceTabs, workspacePane = false, workspaceSplit = false, workspaceQuad = false, workspacePaneZoomed = false,
+  workspaceTabs, workspacePane = false, workspaceSplit = false, workspaceQuad = false, workspacePaneZoomed = false, workspacePreviewTile = false,
   workspaceCompactDock = false,
   workspaceAtlasTargets, workspaceAtlasFocus, workspaceAtlasPrimaryTargetIds, atlasPolicyOverride, workspaceAtlasSelect, workspaceAtlasPreviews,
   soloRailPreviewCanvasMap, soloRailPreviewTargetRef,
@@ -529,6 +529,7 @@ return true;
         if ((!remoteWindowInteractionEnabled)) settleGestureSequence();
   }, [remoteWindowInteractionEnabled, settleGestureSequence]);
   const lastTappedNormalizedYRef = useRef<number | null>(null);
+  const persistentBottomDockReservePxRef = useRef<number>(0);
   const {
     commitFullscreenViewport,
     fullscreenDisplayMode,
@@ -548,6 +549,7 @@ return true;
     state, receiverFrameSize, focusedWindowSlotRef, videoSurfaceRef, floatingOverlayRef,
     bottomInsetPx, bottomChromeInsetPx, keyboardOcclusionPx, lastTappedNormalizedYRef, quickBarDockRef,
     extraBottomDockHeightPx: bottomDockOcclusionPx,
+    persistentBottomDockReservePxRef,
     pipActive, onResetGestures: resetSurfaceGestures,
   });
   const {
@@ -1410,6 +1412,8 @@ return undefined;
     onToggleMore: toggleStreamStatus,
     streamDebugInfo: state.mode === 'fullscreen' ? { frameSize: receiverFrameSize, videoSize: liveDiag && liveDiag.videoWidth > 0 && liveDiag.videoHeight > 0 ? { width: liveDiag.videoWidth, height: liveDiag.videoHeight } : null, fps: lastStatsSample?.framesPerSecond ?? null, uplinkBps: null, downlinkBps: lastStatsSample?.receivedBitrateBps ?? null, targetBps: lastAck?.profile.maxBitrateBps ?? null, sample: lastStatsSample } : null,
   } : null;
+  const persistentBottomDockReservePx = resolveRemoteWindowPersistentBottomDockReservePx({ phase: state.phase, mode: state.phase === 'targetLocked' ? state.mode : 'floating', showBottomDock: renderProjection.showBottomDock, pipActive, androidMinimalChrome, immersiveFullscreen, landscapeFullscreen, sideRailsActive: stageGutterLayout.mode === 'side-rails', workspaceSplit, workspaceQuad, workspacePaneZoomed, workspacePreviewTile });
+  persistentBottomDockReservePxRef.current = persistentBottomDockReservePx;
   const floatingDockTarget = state.phase === 'targetLocked' && useFloatingDockBinding && floatingInputTargetRef ? (state.targets.find((t) => t.streamTargetId === floatingInputTargetRef) ?? state.target) : (state.phase === 'targetLocked' ? state.target : null);
   const showNormalDock = !androidMinimalChrome && (renderProjection.showBottomDock || immersiveFullscreen) && authority.controls && (!useFloatingDockBinding || Boolean(floatingInputTargetRef));
   const baseDockProps = state.phase === 'targetLocked' ? {
@@ -1452,9 +1456,10 @@ return undefined;
         active={state.target} atlas={Boolean(workspaceAtlasTargets)} siblings={siblings} select={selectSibling} thumbnails={compositeThumbCanvasRefs}
         pending={focusPending ? state.targets.find(t => t.streamTargetId === dualStreamSwitch.pendingTargetId) ?? null : undefined}
         concealed={Boolean(openCorner || streamStatusOpen)}
-        bottom={state.mode === 'fullscreen' ? Math.max(64, bottomDockOcclusionPx) : 16} />}
+        bottom={state.mode === 'fullscreen' ? Math.max(8, Math.max(64, bottomDockOcclusionPx) - persistentBottomDockReservePx) : 16} />}
       {lockedVideoGroupContent}
       </div>
+      {persistentBottomDockReservePx > 0 ? <div data-testid="remote-window-bottom-dock-reserve" aria-hidden="true" style={{ flex: '0 0 auto', height: persistentBottomDockReservePx, width: '100%', pointerEvents: 'none', background: 'var(--zterm-stage-bg, #05090f)' }} /> : null}
       {androidHost.renderQuickBar({ content: openCorner === 'target' ? lockedAppSwitchContent : streamStatusOpen ? lockedMoreContent(null) : undefined, title: openCorner === 'target' ? '切换标签' : streamStatusOpen ? '画质与设置' : undefined, onDismiss: openCorner === 'target' ? closeCorner : closeStreamStatus })}
       {!androidMinimalChrome && renderProjection.showDesktopCandidatePill ? <RemoteWindowDesktopCandidatePill candidateTarget={desktopCandidate.candidateTarget} bottomPx={state.mode === 'fullscreen' ? Math.max(116, (quickBarDockRef.current?.getBoundingClientRect().height || 0) + 12) : 14} onSelectWindow={desktopCandidate.handleSelectWithRemember} onDismissCandidate={() => desktopCandidate.setCandidateTarget(null)} /> : null}
       {!pipActive && !androidMinimalChrome && state.phase === 'targetLocked' && state.mode === 'fullscreen' ? <RemoteWindowZoomResetPill scale={fullscreenViewport.scale} manualLiftPx={manualLiftPx} onReset={resetFullscreenViewport} /> : null}

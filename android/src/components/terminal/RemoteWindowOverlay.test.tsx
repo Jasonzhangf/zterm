@@ -8265,4 +8265,143 @@ describe('RemoteWindowOverlay', () => {
       cleanup();
     }
   });
+
+  it('reserves 56px below the video stage in portrait fullscreen, single-pane workspace, and quad main stage while keeping overlay paddingBottom at 0px', async () => {
+    vi.stubGlobal('innerWidth', 412);
+    vi.stubGlobal('innerHeight', 915);
+    const target = makeTarget('app-reserve-main', 'ReserveApp', 'app-window');
+    const startStream = vi.fn(async (_session: string, _target: unknown, streamId: string) => ({
+      streamId,
+      mediaStream: { id: 'synthetic-reserve' } as MediaStream,
+    }));
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.dataset?.testid === 'remote-window-video-surface') {
+        return new DOMRect(0, 0, 412, 859);
+      }
+      return new DOMRect(0, 0, 412, 48);
+    });
+    try {
+      // 1. Standalone portrait fullscreen reserves 56px and preserves paddingBottom: 0px across IME toggle.
+      const standalone = render(
+        <RemoteWindowOverlay
+          activeSessionId="host-reserve-standalone"
+          startStream={startStream}
+          sendInput={vi.fn()}
+          bottomInsetPx={0}
+          bottomChromeInsetPx={0}
+          requestTargets={async () => ({ requestId: 'req-reserve-1', targets: [target] })}
+          pendingStreamLaunchIntent={{ nonce: 1, sessionId: 'host-reserve-standalone', target }}
+        />,
+      );
+      await screen.findByTestId('remote-window-video');
+      const fullscreenBtn = screen.queryByTestId('remote-window-fullscreen-btn');
+      if (fullscreenBtn) fireEvent.click(fullscreenBtn);
+      const standaloneReserve = await screen.findByTestId('remote-window-bottom-dock-reserve');
+      expect(standaloneReserve.style.height).toBe('56px');
+      expect(screen.getByTestId('remote-window-locked-overlay').style.paddingBottom).toBe('0px');
+
+      standalone.rerender(
+        <RemoteWindowOverlay
+          activeSessionId="host-reserve-standalone"
+          startStream={startStream}
+          sendInput={vi.fn()}
+          bottomInsetPx={300}
+          bottomChromeInsetPx={0}
+          requestTargets={async () => ({ requestId: 'req-reserve-1', targets: [target] })}
+          pendingStreamLaunchIntent={{ nonce: 1, sessionId: 'host-reserve-standalone', target }}
+        />,
+      );
+      expect(screen.getByTestId('remote-window-bottom-dock-reserve').style.height).toBe('56px');
+      expect(screen.getByTestId('remote-window-locked-overlay').style.paddingBottom).toBe('0px');
+      standalone.unmount();
+
+      // 2. Single-pane workspace reserves 56px.
+      const singlePane = render(
+        <WorkspaceControlsProvider onLayout={vi.fn()} blocked={false}>
+          <RemoteWindowOverlay
+            workspacePane
+            workspaceFocused
+            workspaceSlotId="book/single-reserve"
+            activeSessionId="host-reserve-single"
+            startStream={startStream}
+            sendInput={vi.fn()}
+            requestTargets={async () => ({ requestId: 'req-reserve-2', targets: [target] })}
+            pendingStreamLaunchIntent={{ nonce: 2, sessionId: 'host-reserve-single', target }}
+          />
+          <WorkspaceControls />
+        </WorkspaceControlsProvider>,
+      );
+      await screen.findByTestId('remote-window-video');
+      expect((await screen.findByTestId('remote-window-bottom-dock-reserve')).style.height).toBe('56px');
+      singlePane.unmount();
+
+      // 3. Quad (上多下大) main-stage pane reserves 56px.
+      const quadMain = render(
+        <WorkspaceControlsProvider onLayout={vi.fn()} blocked={false}>
+          <RemoteWindowOverlay
+            workspacePane
+            workspaceSplit
+            workspaceQuad
+            workspaceFocused
+            workspaceSlotId="book/quad-main-reserve"
+            activeSessionId="host-reserve-quad-main"
+            startStream={startStream}
+            sendInput={vi.fn()}
+            requestTargets={async () => ({ requestId: 'req-reserve-3', targets: [target] })}
+            pendingStreamLaunchIntent={{ nonce: 3, sessionId: 'host-reserve-quad-main', target }}
+          />
+          <WorkspaceControls />
+        </WorkspaceControlsProvider>,
+      );
+      await screen.findByTestId('remote-window-video');
+      expect((await screen.findByTestId('remote-window-bottom-dock-reserve')).style.height).toBe('56px');
+      quadMain.unmount();
+
+      // 4. Quad preview tile and non-quad unzoomed split pane do NOT reserve 56px.
+      const previewTile = render(
+        <WorkspaceControlsProvider onLayout={vi.fn()} blocked={false}>
+          <RemoteWindowOverlay
+            workspacePane
+            workspaceSplit
+            workspaceQuad
+            workspacePreviewTile
+            workspaceFocused={false}
+            workspaceSlotId="book/quad-preview-tile"
+            activeSessionId="host-reserve-preview"
+            startStream={startStream}
+            sendInput={vi.fn()}
+            requestTargets={async () => ({ requestId: 'req-reserve-4', targets: [target] })}
+            pendingStreamLaunchIntent={{ nonce: 4, sessionId: 'host-reserve-preview', target }}
+          />
+          <WorkspaceControls />
+        </WorkspaceControlsProvider>,
+      );
+      await screen.findByTestId('remote-window-video');
+      expect(screen.queryByTestId('remote-window-bottom-dock-reserve')).toBeNull();
+      previewTile.unmount();
+
+      const nonQuadSplit = render(
+        <WorkspaceControlsProvider onLayout={vi.fn()} blocked={false}>
+          <RemoteWindowOverlay
+            workspacePane
+            workspaceSplit
+            workspaceFocused
+            workspaceSlotId="book/non-quad-split"
+            activeSessionId="host-reserve-split"
+            startStream={startStream}
+            sendInput={vi.fn()}
+            requestTargets={async () => ({ requestId: 'req-reserve-5', targets: [target] })}
+            pendingStreamLaunchIntent={{ nonce: 5, sessionId: 'host-reserve-split', target }}
+          />
+          <WorkspaceControls />
+        </WorkspaceControlsProvider>,
+      );
+      await screen.findByTestId('remote-window-video');
+      expect(screen.queryByTestId('remote-window-bottom-dock-reserve')).toBeNull();
+      nonQuadSplit.unmount();
+    } finally {
+      rectSpy.mockRestore();
+      cleanup();
+    }
+  });
 });

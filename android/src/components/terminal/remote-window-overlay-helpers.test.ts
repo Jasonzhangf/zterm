@@ -26,6 +26,12 @@ import {
   resolveRemoteWindowCloseResult,
   safeRemoteWindowGroupId,
 } from './remote-window-overlay-helpers';
+import {
+  REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_PX,
+  REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_RULES,
+  resolveRemoteWindowPersistentBottomDockReservePx,
+  type RemoteWindowPersistentBottomDockReserveInput,
+} from './remote-window-overlay-projection';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 
 function appTarget(appBundleId: string): RemoteWindowStreamTargetManifest {
@@ -579,5 +585,45 @@ describe('remote-window-overlay-helpers', () => {
     expect(bothExpandedWithIme.inputPillBottom).toBe(2);
     expect(bothExpandedWithIme.inputDockBottom).toBe(48);
     expect(bothExpandedWithIme.quickBarBottom).toBe(48 + 98 + 8);
+  });
+
+  it('resolves persistent bottom-dock reserve height declaratively across modes and supports table swap', () => {
+    const base: RemoteWindowPersistentBottomDockReserveInput = {
+      phase: 'targetLocked',
+      mode: 'fullscreen',
+      showBottomDock: true,
+      pipActive: false,
+      androidMinimalChrome: false,
+      immersiveFullscreen: false,
+      landscapeFullscreen: false,
+      sideRailsActive: false,
+      workspaceSplit: false,
+      workspaceQuad: false,
+      workspacePaneZoomed: false,
+      workspacePreviewTile: false,
+    };
+
+    expect(resolveRemoteWindowPersistentBottomDockReservePx(base)).toBe(REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_PX);
+    expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, workspaceSplit: true, workspaceQuad: true })).toBe(56);
+    expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, workspaceSplit: true, workspacePaneZoomed: true })).toBe(56);
+
+    expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, phase: 'pickerOpen' })).toBe(0);
+    expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, mode: 'floating' })).toBe(0);
+    expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, showBottomDock: false })).toBe(0);
+    expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, pipActive: true })).toBe(0);
+    expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, androidMinimalChrome: true })).toBe(0);
+    expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, immersiveFullscreen: true })).toBe(0);
+    expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, landscapeFullscreen: true })).toBe(0);
+    expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, sideRailsActive: true })).toBe(0);
+    expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, workspaceSplit: true, workspaceQuad: true, workspacePreviewTile: true })).toBe(0);
+    expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, workspaceSplit: true, workspaceQuad: false, workspacePaneZoomed: false })).toBe(0);
+
+    // Table-swap behavioral verification: swapping the rule table changes the decision without code changes.
+    const swappedTable = [
+      { id: 'custom-quad', applies: (input: RemoteWindowPersistentBottomDockReserveInput) => input.workspaceQuad, reservePx: 72 },
+      ...REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_RULES,
+    ];
+    expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, workspaceSplit: true, workspaceQuad: true }, swappedTable)).toBe(72);
+    expect(resolveRemoteWindowPersistentBottomDockReservePx(base, swappedTable)).toBe(56);
   });
 });
