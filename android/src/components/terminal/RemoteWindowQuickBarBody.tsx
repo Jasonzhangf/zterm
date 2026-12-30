@@ -582,7 +582,7 @@ return (collapsed) ? ((
                   borderStyle: 'dashed',
                 }}
               >
-                + 快捷键
+                编辑快捷键
               </AmbientButton>
             </div>
             {navCategoryGroup ? (

@@ -152,7 +152,7 @@ describe('RemoteWindowQuickBar', () => {
     expect(within(transferGrid).getByTestId('remote-window-quickbar-send-file')).toBeTruthy();
     expect(within(transferGrid).getByTestId('remote-window-quickbar-file')).toBeTruthy();
     expect(within(transferGrid).getByTestId('remote-window-quickbar-clipboard')).toBeTruthy();
-    expect(within(transferGrid).getByTestId('remote-window-quickbar-shortcut-edit')).toBeTruthy();
+    expect(within(transferGrid).getByTestId('remote-window-quickbar-shortcut-edit').textContent).toBe('编辑快捷键');
 
     const navSection = screen.getByTestId('remote-window-quickbar-category-nav');
     expect(navSection.getAttribute('aria-label')).toBe('导航与控制');

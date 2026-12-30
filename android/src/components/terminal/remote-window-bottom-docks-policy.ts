@@ -187,6 +187,7 @@ export function buildPcShortcutCards(isMacHost: boolean): PcShortcutCard[] {
   return [
     { top: `${modLabel}+C`, bottom: '复制', key: 'c', code: 'KeyC', mods: primaryMod, iconName: 'copy' },
     { top: `${modLabel}+V`, bottom: '粘贴', key: 'v', code: 'KeyV', mods: primaryMod, iconName: 'paste' },
+    { top: `${modLabel}+B`, bottom: '边栏', key: 'b', code: 'KeyB', mods: primaryMod, iconName: 'sidebar' },
     { top: `${modLabel}+X`, bottom: '剪切', key: 'x', code: 'KeyX', mods: primaryMod, iconName: 'edit' },
     { top: `${modLabel}+A`, bottom: '全选', key: 'a', code: 'KeyA', mods: primaryMod, iconName: 'grid' },
     { top: `${modLabel}+Z`, bottom: '撤销', key: 'z', code: 'KeyZ', mods: primaryMod, iconName: 'back' },

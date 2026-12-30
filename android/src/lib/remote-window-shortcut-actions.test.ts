@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  REMOTE_WINDOW_COMMON_PRESETS,
   buildRemoteWindowShortcutFromTokens,
   createDefaultRemoteWindowShortcutActions,
   moveRemoteWindowShortcutAction,
@@ -89,5 +90,19 @@ describe('remote-window-shortcut-actions', () => {
       mods: { meta: true },
     });
     expect(toggledOff.find((item) => item.id === saveItem!.id)?.inQuickPanel).toBe(false);
+  });
+
+  it('keeps Command+B (边栏⌘B) in defaults and common presets', () => {
+    const defaults = createDefaultRemoteWindowShortcutActions();
+    const defaultCmdB = defaults.find(
+      (item) => item.keyInput?.key === 'b' && item.keyInput?.code === 'KeyB' && item.keyInput?.metaKey === true,
+    );
+    expect(defaultCmdB?.label).toBe('边栏⌘B');
+    expect(defaultCmdB?.category).toBe('combo');
+
+    const presetCmdB = REMOTE_WINDOW_COMMON_PRESETS.find(
+      (item) => item.keyInput?.key === 'b' && item.keyInput?.code === 'KeyB' && item.keyInput?.metaKey === true,
+    );
+    expect(presetCmdB?.label).toBe('边栏⌘B');
   });
 });
