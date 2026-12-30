@@ -97,6 +97,7 @@ describe('RelaySqliteStore', () => {
         'file_hub_configs',
         'network_policies',
         'quick_phrases',
+        'remote_window_shortcuts',
         'audit_logs',
       ]) {
         expect(tables).toContain(required);
@@ -509,6 +510,40 @@ describe('RelaySqliteStore', () => {
       expect(tombstoned[0]?.deleted).toBe(true);
       expect(store.listQuickPhrases('u-2')).toEqual([]);
       expect(store.summary().quickPhrases).toBe(1);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('persists remote_window_shortcuts with LWW and isolates accounts', () => {
+    const store = new RelaySqliteStore(':memory:');
+    try {
+      expect(store.readRemoteWindowShortcuts('u-1')).toEqual({ items: [], updatedAt: 0 });
+      const first = store.writeRemoteWindowShortcuts('u-1', {
+        items: [{ id: 'p1', label: '批准', sequence: '批准\r', order: 0, category: 'phrase-custom' }],
+        updatedAt: 2000,
+        updatedByDeviceId: 'mac-1',
+      });
+      expect(first).toMatchObject({ applied: true, updatedAt: 2000, updatedByDeviceId: 'mac-1' });
+      expect(first.items).toHaveLength(1);
+
+      const stale = store.writeRemoteWindowShortcuts('u-1', {
+        items: [],
+        updatedAt: 1000,
+        updatedByDeviceId: 'phone-1',
+      });
+      expect(stale.applied).toBe(false);
+      expect(stale.updatedAt).toBe(2000);
+      expect(stale.items).toHaveLength(1);
+
+      const deleted = store.writeRemoteWindowShortcuts('u-1', {
+        items: [],
+        updatedAt: 3000,
+        updatedByDeviceId: 'mac-2',
+      });
+      expect(deleted).toMatchObject({ applied: true, updatedAt: 3000, updatedByDeviceId: 'mac-2', items: [] });
+      expect(store.readRemoteWindowShortcuts('u-2')).toEqual({ items: [], updatedAt: 0 });
+      expect(store.summary().remoteWindowShortcuts).toBe(1);
     } finally {
       store.close();
     }

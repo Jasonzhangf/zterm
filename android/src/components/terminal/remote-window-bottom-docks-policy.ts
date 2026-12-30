@@ -4,7 +4,10 @@ import {
   createTypedSignalChannel,
   evalNetworkWasm,
   isRemoteWindowBrowserTarget,
+  parseRemoteWindowQuickPhraseSequence,
+  type ParsedRemoteWindowQuickPhrase,
 } from '@zterm/shared';
+export { parseRemoteWindowQuickPhraseSequence, type ParsedRemoteWindowQuickPhrase };
 import { decideWorkspaceExact, decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { MinimalIconName } from '@zterm/shared/ui/minimal-icons';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
@@ -466,18 +469,6 @@ export interface RemoteWindowQuickTransferActionRow {
   readonly commandKind: 'pick-image' | 'pick-file';
 }
 
-
-export interface ParsedRemoteWindowQuickPhrase {
-  readonly text: string;
-  readonly hasTrailingEnter: boolean;
-}
-
-export function parseRemoteWindowQuickPhraseSequence(sequence: string): ParsedRemoteWindowQuickPhrase {
-  return {
-    hasTrailingEnter: /[\r\n]$/.test(sequence),
-    text: sequence.replace(/[\r\n]+$/, ''),
-  };
-}
 
 export type RemoteWindowPasteShortcutKind = 'cmd+v' | 'ctrl+v';
 

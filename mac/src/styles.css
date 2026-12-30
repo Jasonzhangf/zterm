@@ -3713,3 +3713,69 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
   }
 }
 
+@keyframes mac-quickbar-jiggle {
+  0%,
+  100% {
+    transform: rotate(-1.4deg);
+  }
+  50% {
+    transform: rotate(1.4deg);
+  }
+}
+
+.mac-quickbar-tile-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.mac-quickbar-tile-jiggle {
+  animation: mac-quickbar-jiggle 260ms ease-in-out infinite;
+  transform-origin: center center;
+}
+
+.mac-quickbar-tile-wrap:nth-child(even) .mac-quickbar-tile-jiggle {
+  animation-delay: -130ms;
+}
+
+.mac-quickbar-tile-dragging {
+  animation: none;
+  opacity: 0.5;
+  cursor: grabbing;
+}
+
+.mac-quickbar-tile-delete {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 999px;
+  background: #ee8178;
+  color: #0d0f11;
+  border: 1px solid var(--shell-panelSurface, #14171a);
+  font-size: 12px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 2;
+}
+
+.mac-quickbar-tile-delete:hover {
+  background: #f49b93;
+}
+
+.mac-quickbar-category-drop-target {
+  background: color-mix(in srgb, var(--shell-panelActive, #25282b) 45%, transparent);
+  border-color: var(--shell-panelActiveText, #9ec0df);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mac-quickbar-tile-jiggle {
+    animation: none;
+  }
+}
+

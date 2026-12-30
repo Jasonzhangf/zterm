@@ -28,10 +28,12 @@ export const EVO_ASR_STREAM_TOPIC = 'evo.asr.stream';
 export const EVO_LEXICON_DELTA_TOPIC = 'evo.lexicon.delta';
 export const ZTERM_CLIPBOARD_PUSH_TOPIC = 'zterm.clipboard.push';
 export const ZTERM_QUICK_PHRASES_PUSH_TOPIC = 'zterm.quick-phrases.push';
+export const ZTERM_REMOTE_WINDOW_SHORTCUTS_PUSH_TOPIC = 'zterm.remote-window-shortcuts.push';
 
 export const ACCOUNT_BROADCAST_TOPICS: readonly string[] = Object.freeze([
   ZTERM_CLIPBOARD_PUSH_TOPIC,
   ZTERM_QUICK_PHRASES_PUSH_TOPIC,
+  ZTERM_REMOTE_WINDOW_SHORTCUTS_PUSH_TOPIC,
   EVO_LEXICON_DELTA_TOPIC,
 ]);
 

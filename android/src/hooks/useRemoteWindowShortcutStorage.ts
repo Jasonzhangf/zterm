@@ -3,7 +3,9 @@ import {
   createStorageSchemaTable,
   createTypedSignalChannel,
   isShortcutPinnedToStrip,
-  resolveShortcutCategory,
+  normalizeRemoteWindowShortcutUpdatedAt,
+  reconcileRemoteWindowShortcutCatalog,
+  type SyncedRemoteWindowShortcutCatalogSnapshot,
   type SyncedRemoteWindowShortcutItem,
 } from '@zterm/shared';
 import { STORAGE_KEYS } from '../lib/types';
@@ -13,6 +15,8 @@ import {
   sortRemoteWindowShortcutActions,
   type RemoteWindowShortcutAction,
 } from '../lib/remote-window-shortcut-actions';
+
+const REMOTE_WINDOW_SHORTCUTS_UPDATED_AT_KEY = `${STORAGE_KEYS.REMOTE_WINDOW_SHORTCUT_ACTIONS}:updated-at`;
 
 export const remoteWindowShortcutActionsSignalChannel = createTypedSignalChannel<RemoteWindowShortcutAction[]>();
 
@@ -26,17 +30,58 @@ export const REMOTE_WINDOW_SHORTCUT_STORAGE_TABLE = createStorageSchemaTable({
     serialize: (actions: RemoteWindowShortcutAction[]) =>
       JSON.stringify(sortRemoteWindowShortcutActions(actions)),
   },
+  updatedAt: {
+    kind: 'custom',
+    key: REMOTE_WINDOW_SHORTCUTS_UPDATED_AT_KEY,
+    fallback: 0,
+    parse: (raw): number => {
+      if (!raw) return 0;
+      const n = Number(raw);
+      return normalizeRemoteWindowShortcutUpdatedAt(n);
+    },
+    serialize: (value: number) => String(normalizeRemoteWindowShortcutUpdatedAt(value)),
+  },
 });
 
 export function readStoredRemoteWindowShortcutActions(): RemoteWindowShortcutAction[] {
   return REMOTE_WINDOW_SHORTCUT_STORAGE_TABLE.actions.read().map((item) => ({ ...item }));
 }
 
-export function writeStoredRemoteWindowShortcutActions(actions: RemoteWindowShortcutAction[]) {
+export function readStoredRemoteWindowShortcutUpdatedAt(): number {
+  return REMOTE_WINDOW_SHORTCUT_STORAGE_TABLE.updatedAt.read();
+}
+
+export function writeStoredRemoteWindowShortcutActions(
+  actions: RemoteWindowShortcutAction[],
+  updatedAtOverride?: number,
+) {
   const sorted = sortRemoteWindowShortcutActions(actions);
+  const currentUpdatedAt = readStoredRemoteWindowShortcutUpdatedAt();
+  const nextUpdatedAt = updatedAtOverride !== undefined
+    ? normalizeRemoteWindowShortcutUpdatedAt(updatedAtOverride)
+    : Math.max(Date.now(), currentUpdatedAt + 1);
   REMOTE_WINDOW_SHORTCUT_STORAGE_TABLE.actions.write(sorted);
+  REMOTE_WINDOW_SHORTCUT_STORAGE_TABLE.updatedAt.write(nextUpdatedAt);
   remoteWindowShortcutActionsSignalChannel.publish(sorted.map((item) => ({ ...item })));
   return sorted;
+}
+
+export function applyRemoteSyncedRemoteWindowShortcuts(
+  remote: SyncedRemoteWindowShortcutCatalogSnapshot,
+): { changed: boolean; actions: RemoteWindowShortcutAction[]; updatedAt: number } {
+  const currentActions = readStoredRemoteWindowShortcutActions();
+  const currentUpdatedAt = readStoredRemoteWindowShortcutUpdatedAt();
+  const reconciled = reconcileRemoteWindowShortcutCatalog(
+    { items: currentActions, updatedAt: currentUpdatedAt },
+    remote,
+    'mobile',
+  );
+  if (!reconciled.changed) {
+    return { changed: false, actions: currentActions, updatedAt: currentUpdatedAt };
+  }
+  const normalized = normalizeRemoteWindowShortcutActions(reconciled.snapshot.items);
+  const written = writeStoredRemoteWindowShortcutActions(normalized, reconciled.snapshot.updatedAt);
+  return { changed: true, actions: written, updatedAt: reconciled.snapshot.updatedAt };
 }
 
 export function useStoredRemoteWindowQuickPhrases(): RemoteWindowShortcutAction[] {
@@ -64,51 +109,30 @@ export function useStoredRemoteWindowStripActions(): {
 }
 
 export function useRemoteWindowShortcutStorage(
-  subscribe: (handler: (items: SyncedRemoteWindowShortcutItem[]) => void) => () => void,
+  subscribe: (handler: (items: SyncedRemoteWindowShortcutItem[], updatedAt?: number) => void) => () => void,
 ) {
   const [remoteWindowShortcutActions, setRemoteWindowShortcutActionsState] = useState<RemoteWindowShortcutAction[]>(
     () => readStoredRemoteWindowShortcutActions(),
   );
 
+  useEffect(() => remoteWindowShortcutActionsSignalChannel.subscribe((next) => {
+    setRemoteWindowShortcutActionsState(next.map((item) => ({ ...item })));
+  }), []);
+
   useEffect(
     () =>
-      subscribe((items) => {
-        if ((!Array.isArray(items) || items.length === 0)) return undefined;
-        setRemoteWindowShortcutActionsState((current) => {
-          const normalizedIncoming = normalizeRemoteWindowShortcutActions(items);
-          const byId = new Map(current.map((a) => [a.id, a]));
-          const next = current.map((existing) => {
-            const incoming = normalizedIncoming.find((item) => item.id === existing.id);
-            if (!incoming) return existing;
-            return {
-              ...existing,
-              ...incoming,
-              category: resolveShortcutCategory(incoming, 'mobile'),
-              inQuickPanel: incoming.inQuickPanel ?? existing.inQuickPanel ?? true,
-              ...(typeof incoming.pinnedToStrip === 'boolean'
-                ? { pinnedToStrip: incoming.pinnedToStrip }
-                : (typeof existing.pinnedToStrip === 'boolean' ? { pinnedToStrip: existing.pinnedToStrip } : {})),
-            };
-          });
-          for (const incoming of normalizedIncoming) {
-            if (!byId.has(incoming.id)) {
-              next.push({
-                ...incoming,
-                category: resolveShortcutCategory(incoming, 'mobile'),
-                order: next.length,
-                inQuickPanel: incoming.inQuickPanel ?? true,
-              });
-            }
-          }
-          return writeStoredRemoteWindowShortcutActions(next);
-        });
+      subscribe((items, updatedAt) => {
+        const ts = normalizeRemoteWindowShortcutUpdatedAt(updatedAt);
+        if ((!Array.isArray(items) || (items.length === 0 && ts === 0))) return undefined;
+        applyRemoteSyncedRemoteWindowShortcuts({ items, updatedAt: ts });
         return undefined;
       }),
     [subscribe],
   );
 
   const setRemoteWindowShortcutActions = useCallback((nextActions: RemoteWindowShortcutAction[]) => {
-    setRemoteWindowShortcutActionsState(writeStoredRemoteWindowShortcutActions(nextActions));
+    const written = writeStoredRemoteWindowShortcutActions(nextActions);
+    setRemoteWindowShortcutActionsState(written);
   }, []);
 
   const resetRemoteWindowShortcutActions = useCallback(() => {

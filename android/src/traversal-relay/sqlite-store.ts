@@ -7,10 +7,13 @@ import {
   createDefaultAccountFileHubConfig,
   mergeQuickPhrases,
   normalizeQuickPhraseItems,
+  normalizeRemoteWindowShortcutUpdatedAt,
+  normalizeSyncedRemoteWindowShortcuts,
   parseAccountFileHubConfig,
   pruneQuickPhraseTombstones,
   type AccountFileHubConfig,
   type QuickPhraseItem,
+  type SyncedRemoteWindowShortcutCatalogSnapshot,
 } from '@zterm/shared';
 import {
   CLI_SLOT_CONFIG_SCHEMA_VERSION,
@@ -484,6 +487,13 @@ CREATE TABLE IF NOT EXISTS quick_phrases (
   payload_json TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   PRIMARY KEY (user_id, phrase_id)
+);
+
+CREATE TABLE IF NOT EXISTS remote_window_shortcuts (
+  user_id TEXT PRIMARY KEY,
+  payload_json TEXT NOT NULL,
+  updated_at INTEGER NOT NULL DEFAULT 0,
+  updated_by_device_id TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS audit_logs (
@@ -2043,6 +2053,56 @@ export class RelaySqliteStore {
     });
   }
 
+  // --- Sidecar 6: remote_window_shortcuts ---
+
+  public readRemoteWindowShortcuts(userId: string): SyncedRemoteWindowShortcutCatalogSnapshot {
+    const row = this.db
+      .prepare('SELECT payload_json, updated_at, updated_by_device_id FROM remote_window_shortcuts WHERE user_id = ?')
+      .get(userId) as { payload_json: string; updated_at: number; updated_by_device_id: string } | undefined;
+    if (!row) return { items: [], updatedAt: 0 };
+    const updatedByDeviceId = row.updated_by_device_id?.trim() || undefined;
+    return {
+      items: normalizeSyncedRemoteWindowShortcuts(safeParseJson<unknown>(row.payload_json, [])),
+      updatedAt: normalizeRemoteWindowShortcutUpdatedAt(Number(row.updated_at)),
+      ...(updatedByDeviceId ? { updatedByDeviceId } : {}),
+    };
+  }
+
+  public writeRemoteWindowShortcuts(
+    userId: string,
+    rawIncoming: unknown,
+  ): SyncedRemoteWindowShortcutCatalogSnapshot & { readonly applied: boolean } {
+    const obj = (typeof rawIncoming === 'object' && rawIncoming !== null && !Array.isArray(rawIncoming))
+      ? (rawIncoming as Record<string, unknown>)
+      : (() => { throw new Error('invalid remote-window shortcuts payload'); })();
+    if (!Array.isArray(obj.items)) {
+      throw new Error('items must be an array');
+    }
+    const items = normalizeSyncedRemoteWindowShortcuts(obj.items);
+    const updatedAt = normalizeRemoteWindowShortcutUpdatedAt(obj.updatedAt) || Math.max(1, Date.now());
+    const updatedByDeviceId = typeof obj.updatedByDeviceId === 'string' && obj.updatedByDeviceId.trim()
+      ? obj.updatedByDeviceId.trim().slice(0, 128)
+      : undefined;
+
+    return this.withTransaction(() => {
+      const current = this.readRemoteWindowShortcuts(userId);
+      if (updatedAt < current.updatedAt) {
+        return { applied: false, ...current };
+      }
+      this.db
+        .prepare(
+          'INSERT INTO remote_window_shortcuts (user_id, payload_json, updated_at, updated_by_device_id) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at, updated_by_device_id = excluded.updated_by_device_id',
+        )
+        .run(userId, JSON.stringify(items), updatedAt, updatedByDeviceId ?? '');
+      return {
+        applied: true,
+        items,
+        updatedAt,
+        ...(updatedByDeviceId ? { updatedByDeviceId } : {}),
+      };
+    });
+  }
+
   public summary() {
     const count = (table: string): number => {
       const row = this.db.prepare(`SELECT COUNT(*) AS cnt FROM ${table}`).get() as { cnt: number };
@@ -2059,6 +2119,7 @@ export class RelaySqliteStore {
       fileHubConfigs: count('file_hub_configs'),
       networkPolicies: count('network_policies'),
       quickPhrases: count('quick_phrases'),
+      remoteWindowShortcuts: count('remote_window_shortcuts'),
     };
   }
 }

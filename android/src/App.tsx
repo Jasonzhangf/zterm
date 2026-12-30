@@ -1,11 +1,15 @@
 // @policy-pep
 import {
+  ZTERM_REMOTE_WINDOW_SHORTCUTS_PUSH_TOPIC,
   canSessionSendConnectedControl,
+  fetchAccountRemoteWindowShortcuts,
   generateWorkspaceId,
   isSessionOpenRuntimeEntry,
+  pushAccountRemoteWindowShortcuts,
   resolveAndroidStageAspectRatio,
   sessionSemanticOwnersMatch,
-  writeSavedVirtualDisplayDimensions } from '@zterm/shared';
+  writeSavedVirtualDisplayDimensions,
+  type SyncedRemoteWindowShortcutItem } from '@zterm/shared';
 import {
   APP_DEEP_LINK_SESSION_ROUTE_CHIPS,
   APP_DEEP_LINK_SESSION_ROUTE_TABLE } from './live-tui-runtime-chips';
@@ -53,7 +57,12 @@ import { buildBridgeTargetFromHost, type BridgeTarget } from './lib/session-pick
 import { useHostStorage } from './hooks/useHostStorage';
 import { useQuickActionStorage } from './hooks/useQuickActionStorage';
 import { useShortcutActionStorage } from './hooks/useShortcutActionStorage';
-import { useRemoteWindowShortcutStorage } from './hooks/useRemoteWindowShortcutStorage';
+import {
+  applyRemoteSyncedRemoteWindowShortcuts,
+  readStoredRemoteWindowShortcutActions,
+  readStoredRemoteWindowShortcutUpdatedAt,
+  useRemoteWindowShortcutStorage,
+} from './hooks/useRemoteWindowShortcutStorage';
 import { useShortcutFrequencyStorage } from './hooks/useShortcutFrequencyStorage';
 import { useSessionDraftStorage } from './hooks/useSessionDraftStorage';
 import { useSessionHistoryStorage } from './hooks/useSessionHistoryStorage';
@@ -67,7 +76,7 @@ import { updateBridgeSettingsTerminalWidthMode } from './lib/terminal-width-mode
 import { upsertBridgeServer } from './lib/bridge-settings';
 import {
   type ZtermVerificationDownloadTarget } from './lib/zterm-verification-queue';
-import { applyTraversalRelaySettings } from './lib/traversal-relay-client';
+import { applyTraversalRelaySettings, subscribeAppTopicPush } from './lib/traversal-relay-client';
 import { APP_VERSION, APP_VERSION_CODE } from './lib/app-version';
 import {
   isDagpipeNativeCapable,
@@ -519,10 +528,50 @@ void networkIdentity.resample().catch((error: unknown) => {
   const { shortcutActions, setShortcutActions } = useShortcutActionStorage();
   const subscribeRemoteWindowShortcuts = useCallback<Parameters<typeof useRemoteWindowShortcutStorage>[0]>((handler) => (
     onRemoteWindowMessage((message) => {
-      if ((message.type === 'remote-window-shortcuts-state')) { handler(message.payload.items); }
+      if ((message.type === 'remote-window-shortcuts-state')) {
+        handler(message.payload.items, message.payload.updatedAt);
+      }
     })
   ), [onRemoteWindowMessage]);
   const { remoteWindowShortcutActions, setRemoteWindowShortcutActions } = useRemoteWindowShortcutStorage(subscribeRemoteWindowShortcuts);
+  useEffect(() => {
+    const relayBaseUrl = bridgeSettings.traversalRelay?.relayBaseUrl?.trim() || '';
+    const accessToken = bridgeSettings.traversalRelay?.accessToken?.trim() || '';
+    if (!relayBaseUrl || !accessToken) return undefined;
+    let cancelled = false;
+    void fetchAccountRemoteWindowShortcuts({ relayBaseUrl, accessToken })
+      .then((remote) => {
+        if (cancelled || !remote) return;
+        const localUpdatedAt = readStoredRemoteWindowShortcutUpdatedAt();
+        if (remote.updatedAt > localUpdatedAt) {
+          applyRemoteSyncedRemoteWindowShortcuts(remote);
+        } else if (remote.updatedAt === 0 && localUpdatedAt > 0) {
+          void pushAccountRemoteWindowShortcuts({
+            relayBaseUrl,
+            accessToken,
+            items: readStoredRemoteWindowShortcutActions(),
+            updatedAt: localUpdatedAt,
+            updatedByDeviceId: bridgeSettings.traversalRelay?.deviceId,
+          }).catch(() => {});
+        }
+      })
+      .catch(() => {});
+    const unsubPush = subscribeAppTopicPush((push) => {
+      if (push.topic !== ZTERM_REMOTE_WINDOW_SHORTCUTS_PUSH_TOPIC) return;
+      const body = push.body as { items?: unknown; updatedAt?: unknown; updatedByDeviceId?: unknown };
+      if (body && Array.isArray(body.items) && typeof body.updatedAt === 'number') {
+        applyRemoteSyncedRemoteWindowShortcuts({
+          items: body.items as SyncedRemoteWindowShortcutItem[],
+          updatedAt: body.updatedAt,
+          ...(typeof body.updatedByDeviceId === 'string' ? { updatedByDeviceId: body.updatedByDeviceId } : {}),
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+      unsubPush();
+    };
+  }, [bridgeSettings.traversalRelay?.accessToken, bridgeSettings.traversalRelay?.deviceId, bridgeSettings.traversalRelay?.relayBaseUrl]);
   useEffect(() => {
 const controlSession = state.sessions.find(
   (s) => s.sessionName === '__zterm_stream_control__' && canSessionSendConnectedControl(s),
@@ -2507,18 +2556,29 @@ if ((!origin)) return;
             onShortcutActionsChange={setShortcutActions}
             onRemoteWindowShortcutActionsChange={(nextActions) => {
               setRemoteWindowShortcutActions(nextActions);
+              const updatedAt = readStoredRemoteWindowShortcutUpdatedAt() || Date.now();
               const shortcutControlId = activeStreamSession?.id
                 ?? streamControlSessions.find((s) => s.state === 'connected')?.id
                 ?? terminalActiveSession?.id
                 ?? null;
               if (shortcutControlId) {
-                const customItems = nextActions.filter((a) => !a.builtIn);
                 sendMessageRaw(shortcutControlId, {
                   type: 'remote-window-shortcuts-sync-request',
                   payload: {
                     requestId: `android-shortcuts-sync-${Date.now()}`,
-                    items: customItems,
-                    updatedAt: Date.now() } });
+                    items: nextActions,
+                    updatedAt } });
+              }
+              const relayBaseUrl = bridgeSettings.traversalRelay?.relayBaseUrl?.trim() || '';
+              const accessToken = bridgeSettings.traversalRelay?.accessToken?.trim() || '';
+              if (relayBaseUrl && accessToken) {
+                void pushAccountRemoteWindowShortcuts({
+                  relayBaseUrl,
+                  accessToken,
+                  items: nextActions,
+                  updatedAt,
+                  updatedByDeviceId: bridgeSettings.traversalRelay?.deviceId,
+                }).catch(() => {});
               }
             }}
             renderDebugConsole={renderDebugConsole}
