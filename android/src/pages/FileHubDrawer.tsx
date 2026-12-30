@@ -1251,6 +1251,8 @@ export function FileHubDrawer({
   return (
     <div
       data-testid="android-file-hub-drawer"
+      data-no-drag="true"
+      onPointerDown={(e) => e.stopPropagation()}
       role="dialog"
       aria-modal="true"
       aria-label="文件中转站"

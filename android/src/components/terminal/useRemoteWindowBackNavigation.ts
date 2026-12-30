@@ -38,6 +38,8 @@ const POPOVER_OUTSIDE_IGNORE_SELECTOR = [
   '[data-testid="shortcut-editor-overlay"]',
   '[data-testid="quick-action-editor-overlay"]',
   '[data-testid="remote-window-pc-keyboard-panel"]',
+  '[data-testid="android-clipboard-hub-drawer"]',
+  '[data-testid="android-file-hub-drawer"]',
   '[data-quickbar-allow-pointer="true"]',
 ].join(',');
 

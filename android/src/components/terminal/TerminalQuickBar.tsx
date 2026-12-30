@@ -932,6 +932,7 @@ type RemoteWindowQuickBarProps = Pick<
   | 'shortcutsOnly'
   | 'pcKeyboardOpen'
   | 'onTogglePcKeyboard'
+  | 'onStageRelayout'
 > & {
   quickActions?: QuickAction[];
   shortcutActions?: TerminalShortcutAction[];

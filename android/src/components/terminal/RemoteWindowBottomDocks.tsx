@@ -330,6 +330,26 @@ export function RemoteWindowBottomDocks({
   const { allActions: allStoredShortcuts, stripActions: quickPhraseActions } = useStoredRemoteWindowStripActions();
   const [quickStripEditorOpen, setQuickStripEditorOpen] = useState(false);
   const [quickStripEditorMode, setQuickStripEditorMode] = useState<'list' | 'form'>('form');
+  const [relayoutFeedback, setRelayoutFeedback] = useState(false);
+  const relayoutTimerRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (relayoutTimerRef.current !== null) {
+      window.clearTimeout(relayoutTimerRef.current);
+      relayoutTimerRef.current = null;
+    }
+  }, []);
+  const triggerStageRelayout = useCallback(() => {
+    if (!onStageRelayout) return;
+    onStageRelayout();
+    setRelayoutFeedback(true);
+    if (relayoutTimerRef.current !== null) {
+      window.clearTimeout(relayoutTimerRef.current);
+    }
+    relayoutTimerRef.current = window.setTimeout(() => {
+      relayoutTimerRef.current = null;
+      setRelayoutFeedback(false);
+    }, 1500);
+  }, [onStageRelayout]);
   const [localInputExpanded, setLocalInputExpanded] = useState(false);
   const [transferHubOpen, setTransferHubOpen] = useState(false);
   const [stagedHubItems, setStagedHubItems] = useState<StagedTransferHubItem[]>([]);
@@ -1364,12 +1384,14 @@ if ((cmd.kind === 'toggle-input')) h.triggerInputCornerToggle(); else if ((cmd.k
     && openCorner == null
     && !showInputCard
     && (
-      browserNavShortcuts.length > 0
+      Boolean(onStageRelayout)
+      || browserNavShortcuts.length > 0
       || visibleQuickTransfers.length > 0
       || (Boolean(sendInput) && (hostClipboardShortcuts.length > 0 || quickPhraseActions.length > 0))
     );
   const quickStripItemCount =
-    (sendInput ? browserNavShortcuts.length : 0)
+    (onStageRelayout ? 1 : 0)
+    + (sendInput ? browserNavShortcuts.length : 0)
     + visibleQuickTransfers.length
     + (sendInput ? hostClipboardShortcuts.length : 0)
     + (sendInput ? quickPhraseActions.length : 0);
@@ -1382,6 +1404,35 @@ if ((cmd.kind === 'toggle-input')) h.triggerInputCornerToggle(); else if ((cmd.k
     hasSideRails: leftRailInsetPx > 0 || rightRailInsetPx > 0,
   });
   const quickStripPrimaryNodes: ReactNode[] = showBottomQuickStrip ? [
+    ...(onStageRelayout ? [(
+      <button
+        key="stage-relayout"
+        type="button"
+        data-testid="remote-window-quick-strip-stage-relayout"
+        aria-label="一键排版"
+        title="一键排版远端桌面窗口（按比例对齐位置与尺寸）"
+        onClick={triggerStageRelayout}
+        style={{
+          minHeight: 32,
+          padding: quickStripLayout.buttonPadding,
+          borderRadius: 8,
+          fontSize: 12,
+          fontWeight: 650,
+          whiteSpace: 'nowrap',
+          border: '1px solid var(--zterm-panel-border)',
+          background: relayoutFeedback ? 'var(--zterm-panel-active)' : 'transparent',
+          color: relayoutFeedback ? 'var(--zterm-panel-active-text, var(--zterm-panel-text))' : 'var(--zterm-panel-text)',
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 4,
+          flexShrink: 0,
+          cursor: 'pointer',
+        }}
+      >
+        <RemoteWindowIcon name="grid" size={13} />
+        <span>{relayoutFeedback ? '已排版' : '一键排版'}</span>
+      </button>
+    )] : []),
     ...(sendInput ? browserNavShortcuts.map((item) => (
       <button
         key={`browser-${item.actionId}`}
