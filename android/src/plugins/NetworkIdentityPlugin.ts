@@ -52,6 +52,13 @@ return requireNativeNetworkInterfaces(snapshot);
 })();
 }
 
+const HARMONY_LOCAL_ADDRESSES_CACHE_TTL_MS = 2000;
+let cachedHarmonyAddresses: { atMs: number; snapshot: NativeLocalAddressesSnapshot } | null = null;
+
+export function invalidateHarmonyLocalAddressesCache(): void {
+  cachedHarmonyAddresses = null;
+}
+
 export async function readNativeLocalNetworkAddresses(): Promise<NativeLocalAddressesSnapshot> {
   const unavailable: NativeLocalAddressesSnapshot = {
     connected: false,
@@ -61,9 +68,21 @@ export async function readNativeLocalNetworkAddresses(): Promise<NativeLocalAddr
   const harmonyBridge = (globalThis as typeof globalThis & { ZTermHarmonyNetwork?: HarmonyNetworkBridge }).ZTermHarmonyNetwork;
   try {
     if (harmonyBridge) {
+      const now = Date.now();
+      if (cachedHarmonyAddresses && now - cachedHarmonyAddresses.atMs < HARMONY_LOCAL_ADDRESSES_CACHE_TTL_MS) {
+        return cachedHarmonyAddresses.snapshot;
+      }
+      // Yield one macrotask so synchronous NetManager IPC never blocks ArkUI's
+      // in-flight runJavaScript(NATIVE_FOREGROUND_RESUME_SCRIPT) stack.
+      await new Promise<void>((resolve) => {
+        if (typeof setTimeout === 'function') setTimeout(resolve, 0);
+        else resolve();
+      });
       const raw = harmonyBridge.getLocalAddressesJson?.();
       const snapshot = raw && JSON.parse(raw);
-      return Array.isArray(snapshot?.addresses) ? snapshot : unavailable;
+      const resolved = Array.isArray(snapshot?.addresses) ? snapshot : unavailable;
+      cachedHarmonyAddresses = { atMs: Date.now(), snapshot: resolved };
+      return resolved;
     }
     if (isNativeNetworkIdentitySupported()) return await NetworkIdentityNative.localAddresses();
     return { ...unavailable, connected: typeof navigator !== 'undefined' && navigator.onLine === true };

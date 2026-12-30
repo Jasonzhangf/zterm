@@ -8,6 +8,7 @@ import { runtimeDebug } from '../lib/runtime-debug';
 import { subscribeNativeForegroundResume, subscribeNativeNetworkChange } from '../lib/native-lifecycle-channel';
 import type { Session } from '../lib/types';
 import { projectNetworkIdentitySnapshotError, type NetworkIdentityRuntime } from '../lib/network-identity';
+import { invalidateHarmonyLocalAddressesCache } from '../plugins/NetworkIdentityPlugin';
 import type {
   SessionTargetNetworkProbeFailure,
   SessionTargetNetworkSignal,
@@ -237,6 +238,7 @@ return undefined;
   useEffect(() => subscribeNativeForegroundResume(onNativeForegroundResume), [onNativeForegroundResume]);
 
   useEffect(() => subscribeNativeNetworkChange(() => {
+invalidateHarmonyLocalAddressesCache();
 if ((dispatchingNativeNetworkChangeRef.current)) return undefined;
 if ((typeof document !== 'undefined' && document.visibilityState === 'hidden')) return undefined;
 const runtime = callbacksRef.current.networkIdentity;

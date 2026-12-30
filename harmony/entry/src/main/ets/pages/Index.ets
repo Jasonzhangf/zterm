@@ -19,7 +19,9 @@ import {
   buildHarmonyDeviceProfile,
   classifyDropRecordKind,
   decideBackPressAction,
+  decideHarmonyKeyboardShowAction,
   decidePageHideWebSuspendAction,
+  decideRenderExitedRecoveryAction,
   inferDropMime,
   inferDropName,
   isImageFileName,
@@ -27,8 +29,10 @@ import {
   routeLocalResourceRequest,
   type BackPressAction,
   type DropRecordKind,
+  type HarmonyKeyboardShowAction,
   type LocalResourceRoute,
   type OrientationKey,
+  type RenderExitedRecoveryAction,
 } from '../policy/HarmonyFileAndShellPolicy';
 
 // ArkWeb gives resource:// documents an opaque origin, so module scripts
@@ -422,7 +426,12 @@ class KeyboardBridge {
   }
 
   updateKeyboardHeight(heightPx: number): void {
-    this.keyboardHeightPx = heightPx > 0 ? Math.round(heightPx) : 0;
+    const nextHeight = heightPx > 0 ? Math.round(heightPx) : 0;
+    const dismissed = this.keyboardHeightPx > 0 && nextHeight === 0;
+    this.keyboardHeightPx = nextHeight;
+    if (dismissed && this.nativeAttached) {
+      this.detachIfNeeded();
+    }
   }
 
   hide(): void {
@@ -527,6 +536,17 @@ class KeyboardBridge {
 
   private async showForEditor(gen: number, isRemoteIme: boolean = false): Promise<void> {
     const controller = inputMethod.getController();
+    const showAction: HarmonyKeyboardShowAction = decideHarmonyKeyboardShowAction({
+      nativeAttached: this.nativeAttached,
+      keyboardHeightPx: this.keyboardHeightPx,
+      isRemoteIme,
+    });
+    if (showAction === 'KEEP_NATIVE_ATTACHED') {
+      this.bindNativeListeners(controller);
+      await controller.showTextInput(inputMethod.RequestKeyboardReason.TOUCH).catch((_showErr: Error) => {});
+      return;
+    }
+    const hadNativeAttached = this.nativeAttached;
     if (this.nativeAttached) {
       this.detachIfNeeded();
     }
@@ -545,22 +565,22 @@ class KeyboardBridge {
         if (gen !== this.sessionGen) return;
         await controller.showTextInput(inputMethod.RequestKeyboardReason.TOUCH);
       }
-      if (!isRemoteIme || this.keyboardHeightPx > 0) {
+      if (!hadNativeAttached && this.keyboardHeightPx > 0) {
         return;
       }
-      // On cold remote-IME taps, ArkWeb may resolve showTextInput() as a silent
-      // no-op when no editable DOM node was bound to IMF yet. Confirm keyboard
-      // height before trusting it; otherwise fall back to native IMF attach.
+      // On cold taps, ArkWeb may resolve showTextInput() as a silent no-op when
+      // no editable DOM node was bound to IMF yet. Confirm keyboard height
+      // before trusting it; otherwise fall back to native IMF attach.
       if (typeof setTimeout === 'function') {
         await new Promise<void>((resolve) => {
           setTimeout(resolve, 120);
         });
         if (gen !== this.sessionGen) return;
-        if (this.keyboardHeightPx > 0) {
+        if (!hadNativeAttached && this.keyboardHeightPx > 0) {
           return;
         }
       }
-      hilog.info(0x0000, 'ZTerm', 'showRemoteIme -> showTextInput resolved without keyboard; falling back to native IMF attach');
+      hilog.info(0x0000, 'ZTerm', 'showTextInput resolved without visible keyboard; falling back to native IMF attach');
     } catch (showError) {
       if (gen !== this.sessionGen) return;
       showErrorToThrow = showError as Error;
@@ -575,14 +595,14 @@ class KeyboardBridge {
           if (isRemoteIme) {
             hilog.info(0x0000, 'ZTerm', 'showRemoteIme -> showTextInput succeeded');
           }
-          if (!isRemoteIme || this.keyboardHeightPx > 0) {
+          if (!hadNativeAttached && this.keyboardHeightPx > 0) {
             return;
           }
           await new Promise<void>((resolve) => {
             setTimeout(resolve, 120);
           });
           if (gen !== this.sessionGen) return;
-          if (this.keyboardHeightPx > 0) {
+          if (!hadNativeAttached && this.keyboardHeightPx > 0) {
             return;
           }
         } catch (_retryError) {
@@ -803,6 +823,7 @@ class NetworkBridge {
   }
 
   private scheduleNotify(): void {
+    this.cachedAddressesAt = 0;
     if (Date.now() - this.startedAt < 800) {
       return;
     }
@@ -815,7 +836,14 @@ class NetworkBridge {
     }, 150);
   }
 
+  private cachedAddressesJson: string = '';
+  private cachedAddressesAt: number = 0;
+
   getLocalAddressesJson(): string {
+    const now = Date.now();
+    if (this.cachedAddressesJson.length > 0 && now - this.cachedAddressesAt < 3000) {
+      return this.cachedAddressesJson;
+    }
     try {
       const nets = connection.getAllNetsSync();
       const defaultNet = connection.getDefaultNetSync();
@@ -854,7 +882,10 @@ class NetworkBridge {
         connectionType: defaultType,
         addresses,
       };
-      return JSON.stringify(payload);
+      const serialized = JSON.stringify(payload);
+      this.cachedAddressesJson = serialized;
+      this.cachedAddressesAt = Date.now();
+      return serialized;
     } catch {
       const emptyPayload: HarmonyLocalAddressesPayload = {
         connected: false,
@@ -945,6 +976,12 @@ struct Index {
     });
   }
   private lastResumeNotifiedAt: number = 0;
+  private foregroundOtaTimerId: number = -1;
+  private pendingRenderRecovery: boolean = false;
+  private renderRecoveryAttempts: number = 0;
+  private renderRecoveryWindowStartAt: number = 0;
+  private lastRenderRecoveryAt: number = -1;
+  private renderRecoveryTimerId: number = -1;
   private systemBars: SystemBarsBridge = new SystemBarsBridge(async (light: boolean, background: string, foreground: string) => {
     const name = this.getUIContext().getWindowName();
     if (!name) {
@@ -975,6 +1012,12 @@ struct Index {
     if (now - this.lastResumeNotifiedAt < 120) return;
     this.lastResumeNotifiedAt = now;
     this.controller.onActive();
+    if (this.pendingRenderRecovery) {
+      this.pendingRenderRecovery = false;
+      this.lastRenderRecoveryAt = now;
+      this.controller.refresh();
+      return;
+    }
     try {
       this.controller.resumeAllMedia();
     } catch {
@@ -983,7 +1026,52 @@ struct Index {
     this.controller.runJavaScript(NATIVE_FOREGROUND_RESUME_SCRIPT).catch((error: Error) => {
       hilog.error(0x0000, 'ZTerm', 'Cannot notify Web foreground recovery: %{public}s', error.message);
     });
-    this.webOta?.scheduleAutoCheck('foreground');
+    if (typeof setTimeout === 'function') {
+      if (this.foregroundOtaTimerId !== -1) {
+        clearTimeout(this.foregroundOtaTimerId);
+      }
+      this.foregroundOtaTimerId = setTimeout(() => {
+        this.foregroundOtaTimerId = -1;
+        this.webOta?.scheduleAutoCheck('foreground');
+      }, 3000);
+    }
+  }
+
+  private handleRenderExited(reason?: string): void {
+    const now = Date.now();
+    if (this.renderRecoveryWindowStartAt === 0 || now - this.renderRecoveryWindowStartAt > 60_000) {
+      this.renderRecoveryWindowStartAt = now;
+      this.renderRecoveryAttempts = 0;
+    }
+    const action: RenderExitedRecoveryAction = decideRenderExitedRecoveryAction({
+      controllerAttached: this.controllerAttached,
+      inForeground: this.abilityInForeground,
+      attemptsInWindow: this.renderRecoveryAttempts,
+      maxAttempts: 3,
+      elapsedSinceLastMs: this.lastRenderRecoveryAt >= 0 ? now - this.lastRenderRecoveryAt : -1,
+      cooldownMs: 1500,
+    });
+    hilog.warn(0x0000, 'ZTerm', 'ArkWeb render exited reason=%{public}s action=%{public}s', reason ?? 'unknown', action);
+    if (action === 'DEFER_TO_FOREGROUND') {
+      this.pendingRenderRecovery = true;
+      return;
+    }
+    if (action !== 'REFRESH_NOW') {
+      return;
+    }
+    this.renderRecoveryAttempts += 1;
+    this.lastRenderRecoveryAt = now;
+    if (this.renderRecoveryTimerId !== -1) {
+      clearTimeout(this.renderRecoveryTimerId);
+    }
+    this.renderRecoveryTimerId = setTimeout(() => {
+      this.renderRecoveryTimerId = -1;
+      if (this.controllerAttached && this.abilityInForeground) {
+        this.controller.refresh();
+      } else if (this.controllerAttached) {
+        this.pendingRenderRecovery = true;
+      }
+    }, 100);
   }
 
   aboutToAppear(): void {
@@ -1000,6 +1088,10 @@ struct Index {
   }
 
   onPageHide(): void {
+    if (this.foregroundOtaTimerId !== -1) {
+      clearTimeout(this.foregroundOtaTimerId);
+      this.foregroundOtaTimerId = -1;
+    }
     this.clipboard.cancel();
     this.keyboard.detachIfNeeded();
     this.onKeyboardHeightChange(0);
@@ -1019,6 +1111,14 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    if (this.foregroundOtaTimerId !== -1) {
+      clearTimeout(this.foregroundOtaTimerId);
+      this.foregroundOtaTimerId = -1;
+    }
+    if (this.renderRecoveryTimerId !== -1) {
+      clearTimeout(this.renderRecoveryTimerId);
+      this.renderRecoveryTimerId = -1;
+    }
     this.applyRemoteAndroidGestureCapture(false);
     this.clipboard.cancel();
     this.keyboard.detachIfNeeded();
@@ -1182,6 +1282,9 @@ struct Index {
         })
         .onPageEnd(() => {
           this.onWindowSizeChange();
+        })
+        .onRenderExited((event) => {
+          this.handleRenderExited(event?.renderExitReason !== undefined ? String(event.renderExitReason) : undefined);
         })
         .javaScriptProxy({
           object: {

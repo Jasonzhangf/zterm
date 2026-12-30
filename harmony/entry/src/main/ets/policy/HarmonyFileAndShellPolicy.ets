@@ -452,3 +452,75 @@ export function buildHarmonyDeviceProfile(
     windowStatus: normalizeWindowStatus(windowStatus),
   };
 }
+
+export type HarmonyKeyboardShowAction = 'KEEP_NATIVE_ATTACHED' | 'TRY_ARKWEB_THEN_FALLBACK';
+
+export interface HarmonyKeyboardShowFacts {
+  nativeAttached: boolean;
+  keyboardHeightPx: number;
+  isRemoteIme: boolean;
+}
+
+export interface HarmonyKeyboardShowRule {
+  nativeAttached?: boolean;
+  keyboardVisible?: boolean;
+  isRemoteIme?: boolean;
+  action: HarmonyKeyboardShowAction;
+}
+
+export const HARMONY_KEYBOARD_SHOW_TABLE: readonly HarmonyKeyboardShowRule[] = [
+  { nativeAttached: true, keyboardVisible: true, isRemoteIme: true, action: 'KEEP_NATIVE_ATTACHED' },
+  { action: 'TRY_ARKWEB_THEN_FALLBACK' },
+];
+
+export function decideHarmonyKeyboardShowAction(
+  facts: HarmonyKeyboardShowFacts,
+  rules: readonly HarmonyKeyboardShowRule[] = HARMONY_KEYBOARD_SHOW_TABLE,
+): HarmonyKeyboardShowAction {
+  const matched = matchOrderedRule(rules, {
+    nativeAttached: facts.nativeAttached,
+    keyboardVisible: facts.keyboardHeightPx > 0,
+    isRemoteIme: facts.isRemoteIme,
+  });
+  return matched?.action ?? 'TRY_ARKWEB_THEN_FALLBACK';
+}
+
+export type RenderExitedRecoveryAction = 'REFRESH_NOW' | 'DEFER_TO_FOREGROUND' | 'COOLDOWN_SKIP' | 'EXHAUSTED_SKIP';
+
+export interface RenderExitedRecoveryFacts {
+  controllerAttached: boolean;
+  inForeground: boolean;
+  attemptsInWindow: number;
+  maxAttempts: number;
+  elapsedSinceLastMs: number;
+  cooldownMs: number;
+}
+
+export interface RenderExitedRecoveryRule {
+  controllerAttached?: boolean;
+  exhausted?: boolean;
+  inForeground?: boolean;
+  coolingDown?: boolean;
+  action: RenderExitedRecoveryAction;
+}
+
+export const RENDER_EXITED_RECOVERY_TABLE: readonly RenderExitedRecoveryRule[] = [
+  { controllerAttached: false, action: 'COOLDOWN_SKIP' },
+  { exhausted: true, action: 'EXHAUSTED_SKIP' },
+  { inForeground: false, action: 'DEFER_TO_FOREGROUND' },
+  { coolingDown: true, action: 'COOLDOWN_SKIP' },
+  { action: 'REFRESH_NOW' },
+];
+
+export function decideRenderExitedRecoveryAction(
+  facts: RenderExitedRecoveryFacts,
+  rules: readonly RenderExitedRecoveryRule[] = RENDER_EXITED_RECOVERY_TABLE,
+): RenderExitedRecoveryAction {
+  const matched = matchOrderedRule(rules, {
+    controllerAttached: facts.controllerAttached,
+    exhausted: facts.attemptsInWindow >= facts.maxAttempts,
+    inForeground: facts.inForeground,
+    coolingDown: facts.elapsedSinceLastMs >= 0 && facts.elapsedSinceLastMs < facts.cooldownMs,
+  });
+  return matched?.action ?? 'REFRESH_NOW';
+}

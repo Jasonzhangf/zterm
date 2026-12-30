@@ -356,6 +356,25 @@ export function resolveRemoteWindowPersistentBottomDockReservePx(
   return matched ? matched.reservePx : 0;
 }
 
+export async function probeRemoteWindowStatsSampleWithTimeout<T>(
+  collectStats: () => Promise<T>,
+  isAlive: (sample: T) => boolean,
+  timeoutMs = 2500,
+): Promise<boolean> {
+  let timerId: ReturnType<typeof setTimeout> | null = null;
+  try {
+    const result = await Promise.race<boolean>([
+      collectStats().then((sample) => isAlive(sample), () => true),
+      new Promise<boolean>((resolve) => {
+        timerId = setTimeout(() => resolve(false), timeoutMs);
+      }),
+    ]);
+    return result;
+  } finally {
+    if (timerId !== null) clearTimeout(timerId);
+  }
+}
+
 export interface RemoteWindowBottomDockLayout {
   imeLift: number;
   shortcutPillBottom: number;

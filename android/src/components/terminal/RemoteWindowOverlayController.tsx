@@ -1,4 +1,4 @@
-import { isRemoteWindowVideoStatsSampleAlive, projectRemoteWindowLockedSlice, resolveRemoteWindowPersistentBottomDockReservePx } from './remote-window-overlay-projection';
+import { isRemoteWindowVideoStatsSampleAlive, probeRemoteWindowStatsSampleWithTimeout, projectRemoteWindowLockedSlice, resolveRemoteWindowPersistentBottomDockReservePx } from './remote-window-overlay-projection';
 import { REMOTE_WINDOW_CONTROLLER_DISPOSITION_CHIPS, REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE } from './remote-window-overlay-projection-policy';
 import { haveGroupMembersChanged, isAtlasSlotQuarterScaled, isRemoteWindowBrowserTarget, readRemoteWindowGameMode, readRemoteWindowPinchToFullscreenMode, remoteGameModeSignalChannel, remotePinchToFullscreenSignalChannel, resolveStreamVisibilityPolicy, resolveVirtualControlLayerActive, type AtlasPolicyOverride, type RemoteWindowActiveEncoderGroup, type RemoteWindowActiveEncoderGroupMember, type RemoteWindowQualityPreset } from '@zterm/shared';
 import { useRemoteWindowHostAudio } from './useRemoteWindowHostAudio'; import { useAndroidHostOverlayControls } from './AndroidHostQuickBar';
@@ -733,9 +733,7 @@ return undefined;
   const [videoRouteMode, setVideoRouteMode] = useState<'auto' | 'relay'>('auto');
   const probeActiveStreamLiveness = useCallback(async (): Promise<boolean> => {
 const collectStats = collectStreamStatsRef.current;
-return (!collectStats) ? (true) : (async () => {
-try { return isRemoteWindowVideoStatsSampleAlive(await collectStats()); } catch { return true; }
-})();
+return (!collectStats) ? (true) : probeRemoteWindowStatsSampleWithTimeout(collectStats, isRemoteWindowVideoStatsSampleAlive);
 }, []);
   const { handleRetryFailedStream, reconnectStatusText, silentRetryActive } = useRemoteWindowAutoReconnect({
     state, activeSessionId, appForegroundActive, sessionTransportReady,

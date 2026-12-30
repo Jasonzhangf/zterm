@@ -371,5 +371,26 @@ test('HarmonyFileAndShellPolicy classifies device form factors and builds contin
       { deviceType: 'phone', widthVp: 390, heightVp: 844 },
       [{ match: 'DEFAULT', formFactor: 'desktop' }],
     ), 'desktop');
+
+    // Keyboard show policy + table swap
+    assert.equal(p.decideHarmonyKeyboardShowAction({ nativeAttached: true, keyboardHeightPx: 320, isRemoteIme: true }), 'KEEP_NATIVE_ATTACHED');
+    assert.equal(p.decideHarmonyKeyboardShowAction({ nativeAttached: true, keyboardHeightPx: 0, isRemoteIme: true }), 'TRY_ARKWEB_THEN_FALLBACK');
+    assert.equal(p.decideHarmonyKeyboardShowAction({ nativeAttached: false, keyboardHeightPx: 320, isRemoteIme: true }), 'TRY_ARKWEB_THEN_FALLBACK');
+    assert.equal(p.decideHarmonyKeyboardShowAction({ nativeAttached: true, keyboardHeightPx: 320, isRemoteIme: false }), 'TRY_ARKWEB_THEN_FALLBACK');
+    assert.equal(p.decideHarmonyKeyboardShowAction(
+      { nativeAttached: true, keyboardHeightPx: 320, isRemoteIme: true },
+      [{ action: 'TRY_ARKWEB_THEN_FALLBACK' }],
+    ), 'TRY_ARKWEB_THEN_FALLBACK');
+
+    // Render-exited recovery policy + table swap
+    assert.equal(p.decideRenderExitedRecoveryAction({ controllerAttached: false, inForeground: true, attemptsInWindow: 0, maxAttempts: 3, elapsedSinceLastMs: -1, cooldownMs: 1500 }), 'COOLDOWN_SKIP');
+    assert.equal(p.decideRenderExitedRecoveryAction({ controllerAttached: true, inForeground: true, attemptsInWindow: 3, maxAttempts: 3, elapsedSinceLastMs: 5000, cooldownMs: 1500 }), 'EXHAUSTED_SKIP');
+    assert.equal(p.decideRenderExitedRecoveryAction({ controllerAttached: true, inForeground: false, attemptsInWindow: 0, maxAttempts: 3, elapsedSinceLastMs: -1, cooldownMs: 1500 }), 'DEFER_TO_FOREGROUND');
+    assert.equal(p.decideRenderExitedRecoveryAction({ controllerAttached: true, inForeground: true, attemptsInWindow: 1, maxAttempts: 3, elapsedSinceLastMs: 500, cooldownMs: 1500 }), 'COOLDOWN_SKIP');
+    assert.equal(p.decideRenderExitedRecoveryAction({ controllerAttached: true, inForeground: true, attemptsInWindow: 1, maxAttempts: 3, elapsedSinceLastMs: 2000, cooldownMs: 1500 }), 'REFRESH_NOW');
+    assert.equal(p.decideRenderExitedRecoveryAction(
+      { controllerAttached: true, inForeground: true, attemptsInWindow: 0, maxAttempts: 3, elapsedSinceLastMs: -1, cooldownMs: 1500 },
+      [{ action: 'DEFER_TO_FOREGROUND' }],
+    ), 'DEFER_TO_FOREGROUND');
   `);
 });

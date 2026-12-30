@@ -290,3 +290,20 @@ export function adaptHarmonyContinuationSnapshotForTarget(
     workspace: adaptedWorkspace,
   };
 }
+
+export function scheduleDeferredHarmonyContinuation(callback: () => void): () => void {
+  if (typeof window === 'undefined') {
+    callback();
+    return () => {};
+  }
+  let timerId: number | null = window.setTimeout(() => {
+    timerId = null;
+    callback();
+  }, 0);
+  return () => {
+    if (timerId !== null) {
+      window.clearTimeout(timerId);
+      timerId = null;
+    }
+  };
+}

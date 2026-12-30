@@ -155,7 +155,7 @@ function transpileKeyboardBridge(bridge) {
     .replace(/runJs: \(script: string\) => void/g, 'runJs')
     .replace(/<void>/g, '')
     .replace(/\(([^)]*)\)/g, (_m, args) => `(${args.replace(/:\s*(?:string|number|boolean|Error|inputMethod\.Range)/g, '')})`)
-    .replace(/: (?:Promise<void>|Promise|inputMethod\.InputMethodController|inputMethod\.TextConfig|boolean|number|string|void|Error)/g, '')
+    .replace(/: (?:Promise<void>|Promise|inputMethod\.InputMethodController|inputMethod\.TextConfig|HarmonyKeyboardShowAction|boolean|number|string|void|Error)/g, '')
     .replace(/ as Error/g, '');
 }
 
@@ -172,16 +172,23 @@ test('user taps ask the system to show the keyboard for the existing ArkWeb edit
   assert.ok(bridge, 'the local document needs a native IME request bridge');
   const calls = [];
   const errors = [];
+  let keyboard;
   const inputMethod = {
     RequestKeyboardReason: { TOUCH: 2 },
     getController() {
-      return { async showTextInput(reason) { calls.push(reason); } };
+      return {
+        async showTextInput(reason) {
+          calls.push(reason);
+          keyboard.updateKeyboardHeight(320);
+        },
+      };
     },
   };
   const js = transpileKeyboardBridge(bridge);
-  const keyboard = vm.runInNewContext('new (' + js + ')()', {
+  keyboard = vm.runInNewContext('new (' + js + ')()', {
+    decideHarmonyKeyboardShowAction: fileAndShellPolicy.decideHarmonyKeyboardShowAction,
     inputMethod,
-    hilog: { error(...args) { errors.push(args.at(-1)); } },
+    hilog: { info() {}, error(...args) { errors.push(args.at(-1)); } },
   });
   assert.deepEqual(calls, []);
   keyboard.show();
@@ -219,6 +226,7 @@ test('KeyboardBridge attaches native IMF session when ArkWeb is unbound and forw
     off(name, cb) { if (events.get(name) === cb) events.delete(name); },
   };
   const keyboard = vm.runInNewContext('new (' + js + ')()', {
+    decideHarmonyKeyboardShowAction: fileAndShellPolicy.decideHarmonyKeyboardShowAction,
     inputMethod: {
       RequestKeyboardReason: { TOUCH: 2 },
       TextInputType: { TEXT: 0 },
@@ -264,6 +272,7 @@ test('KeyboardBridge showRemoteIme re-attaches IMF on every trigger, preferring 
   };
   const attachCalls = () => calls.filter((call) => Array.isArray(call));
   const keyboard = vm.runInNewContext('new (' + js + ')()', {
+    decideHarmonyKeyboardShowAction: fileAndShellPolicy.decideHarmonyKeyboardShowAction,
     inputMethod: {
       RequestKeyboardReason: { TOUCH: 2 },
       TextInputType: { TEXT: 0 },
@@ -336,6 +345,7 @@ test('KeyboardBridge showRemoteIme prefers ArkWeb showTextInput and retries once
     off() {},
   };
   keyboard = vm.runInNewContext('new (' + js + ')()', {
+    decideHarmonyKeyboardShowAction: fileAndShellPolicy.decideHarmonyKeyboardShowAction,
     inputMethod: {
       RequestKeyboardReason: { TOUCH: 2 },
       TextInputType: { TEXT: 0 },
@@ -370,6 +380,7 @@ test('KeyboardBridge showRemoteIme falls back to native IMF attach when showText
     off() {},
   };
   const keyboard = vm.runInNewContext('new (' + js + ')()', {
+    decideHarmonyKeyboardShowAction: fileAndShellPolicy.decideHarmonyKeyboardShowAction,
     inputMethod: {
       RequestKeyboardReason: { TOUCH: 2 },
       TextInputType: { TEXT: 0 },
@@ -408,6 +419,7 @@ test('KeyboardBridge generation guard cancels stale show() and hide() before the
     off() {},
   };
   const keyboard = vm.runInNewContext('new (' + js + ')()', {
+    decideHarmonyKeyboardShowAction: fileAndShellPolicy.decideHarmonyKeyboardShowAction,
     inputMethod: {
       RequestKeyboardReason: { TOUCH: 2 },
       TextInputType: { TEXT: 0 },
@@ -456,6 +468,7 @@ test('KeyboardBridge commits streaming voice setPreviewText once on finishTextPr
     off(name, cb) { if (events.get(name) === cb) events.delete(name); },
   };
   const keyboard = vm.runInNewContext('new (' + js + ')()', {
+    decideHarmonyKeyboardShowAction: fileAndShellPolicy.decideHarmonyKeyboardShowAction,
     inputMethod: {
       RequestKeyboardReason: { TOUCH: 2 },
       TextInputType: { TEXT: 0 },
@@ -720,4 +733,55 @@ test('HarmonyFileBridge saves collision-free base64 files and opens/shares with 
   // Missing file returns explicit error.
   const missingRes = JSON.parse(bridge.openOrShareFile('/does/not/exist.pdf', 'application/pdf', 'open'));
   assert.equal(missingRes.ok, false);
+});
+
+test('KeyboardBridge preserves live native IMF session when keyboard is visible and detaches when dismissed', async () => {
+  const bridge = source.match(/class KeyboardBridge \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(bridge);
+  const js = transpileKeyboardBridge(bridge);
+  const calls = [];
+  const events = new Map();
+  const controller = {
+    async showTextInput(reason) { calls.push(['showTextInput', reason]); },
+    async attachWithUIContext() { calls.push('attachWithUIContext'); },
+    async attach() { calls.push('attach'); },
+    async hideTextInput() { calls.push('hideTextInput'); },
+    async stopInputSession() { calls.push('stopInputSession'); },
+    on(name, cb) { events.set(name, cb); },
+    off(name, cb) { if (events.get(name) === cb) events.delete(name); },
+  };
+  const keyboard = vm.runInNewContext('new (' + js + ')()', {
+    decideHarmonyKeyboardShowAction: fileAndShellPolicy.decideHarmonyKeyboardShowAction,
+    inputMethod: {
+      RequestKeyboardReason: { TOUCH: 2 },
+      TextInputType: { TEXT: 0 },
+      EnterKeyType: { SEND: 4 },
+      getController() { return controller; },
+    },
+    hilog: { info() {}, error(domain, tag, fmt, msg) { throw new Error(`unexpected hilog ${fmt}: ${msg}`); } },
+    setTimeout,
+  });
+  keyboard.bind(() => {}, { id: 'ctx-keep' });
+  keyboard.showRemoteIme();
+  await waitFor(() => calls.includes('attachWithUIContext'), 'initial native attach');
+  keyboard.updateKeyboardHeight(320);
+  calls.length = 0;
+  keyboard.showRemoteIme();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.includes('stopInputSession'), false);
+  assert.ok(events.has('insertText'));
+
+  // Dismissing the soft keyboard clears the stale native IMF session.
+  keyboard.updateKeyboardHeight(0);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(calls.includes('stopInputSession'));
+  assert.equal(events.size, 0);
+});
+
+test('Index wires onRenderExited recovery, cached NetworkBridge IPC, and deferred foreground OTA check', () => {
+  assert.match(source, /\.onRenderExited\(/);
+  assert.match(source, /decideRenderExitedRecoveryAction\(/);
+  assert.match(source, /pendingRenderRecovery/);
+  assert.match(source, /cachedAddressesJson/);
+  assert.match(source, /foregroundOtaTimerId/);
 });
