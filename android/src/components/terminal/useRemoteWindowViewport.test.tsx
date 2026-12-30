@@ -703,4 +703,49 @@ describe('useRemoteWindowViewport geometry owner', () => {
     rerender(0);
     await waitFor(() => expect(result.current.fullscreenViewport.panY).toBe(0));
   });
+
+  it('subtracts persistentBottomDockReservePx from expanded dock and quickBar lifts without double-counting', async () => {
+    vi.stubGlobal('innerWidth', 412);
+    vi.stubGlobal('innerHeight', 915);
+    const surface = document.createElement('div');
+    // Surface already excludes the 56px persistent bottom dock reserve band (860 - 56 = 804).
+    surface.getBoundingClientRect = () => new DOMRect(0, 0, 412, 804);
+    const quickBar = document.createElement('div');
+    quickBar.getBoundingClientRect = () => new DOMRect(0, 636, 412, 168);
+    const source = { width: 412, height: 804 };
+    const baseOptions = {
+      state: lockedState(true),
+      receiverFrameSize: source,
+      focusedWindowSlotRef: { current: null },
+      videoSurfaceRef: { current: surface },
+      floatingOverlayRef: { current: null },
+      bottomChromeInsetPx: 0,
+      persistentBottomDockReservePx: 56,
+      onResetGestures: vi.fn(),
+    };
+    const { result, rerender } = renderHook(
+      ({ bottomInsetPx, extraBottomDockHeightPx, quickBarMounted }: { bottomInsetPx: number; extraBottomDockHeightPx: number; quickBarMounted: boolean }) =>
+        useRemoteWindowViewport({
+          ...baseOptions,
+          quickBarDockRef: { current: quickBarMounted ? quickBar : null },
+          bottomInsetPx,
+          extraBottomDockHeightPx,
+        }),
+      { initialProps: { bottomInsetPx: 0, extraBottomDockHeightPx: 0, quickBarMounted: false } },
+    );
+    await waitFor(() => expect(result.current.baseSurfaceSize?.height).toBe(804));
+    expect(result.current.fullscreenViewport.panY).toBe(0);
+
+    // Collapsed dock + IME open (300px): lifts by 300px relative to the reserved surface.
+    rerender({ bottomInsetPx: 300, extraBottomDockHeightPx: 0, quickBarMounted: false });
+    await waitFor(() => expect(result.current.fullscreenViewport.panY).toBe(-300));
+
+    // Expanded composer (146px, IME closed): subtracts 56px already reserved -> lifts 90px instead of 146px.
+    rerender({ bottomInsetPx: 0, extraBottomDockHeightPx: 146, quickBarMounted: false });
+    await waitFor(() => expect(result.current.fullscreenViewport.panY).toBe(-90));
+
+    // Expanded quickBar (168px) + IME open (300px): lifts 300 + (168 - 56) = 412px with no double-counting.
+    rerender({ bottomInsetPx: 300, extraBottomDockHeightPx: 168, quickBarMounted: true });
+    await waitFor(() => expect(result.current.fullscreenViewport.panY).toBe(-412));
+  });
 });

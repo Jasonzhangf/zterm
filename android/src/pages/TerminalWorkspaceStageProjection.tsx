@@ -1460,6 +1460,7 @@ return (!ctrl) ? ((!streamIsolation) ? (sharedRemoteWindowSlotProps.networkRoute
                     workspacePreviewVisible: focused || onMainStage || !quad || pane.id === floatingPaneId || (visiblePreviewPaneIds ? visiblePreviewPaneIds.has(pane.id) : true),
                     workspaceSplit: splitVisible,
                     workspaceQuad: Boolean(quad && splitVisible),
+                    workspacePreviewTile: isPreviewTile,
                     workspaceCompactDock: effectiveQuadMainColumns > 1,
                     workspacePaneZoomed: Boolean(zoomedPaneId && zoomedPaneId === pane.id),
                     onSetWorkspacePaneZoomed: splitVisible && focused && setPaneZoomed

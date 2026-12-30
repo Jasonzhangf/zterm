@@ -72,6 +72,7 @@ import {
   resolveUnifiedStreamCanvasProfile,
   type RemoteWindowFontScalePreset,
 } from './remote-window-canvas-profile';
+import { REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_PX } from './remote-window-overlay-projection';
 import {
   STREAM_START_ADMISSION_INTENT_CHIPS,
   STREAM_START_ADMISSION_INTENT_TABLE,
@@ -319,7 +320,7 @@ const visibleViewportW = baseSurfaceSize && baseSurfaceSize.width > 120
       : (typeof window !== 'undefined' ? window.innerWidth : 412);
 const estimatedBottomChromePx = bottomDockOcclusionPx > 0
       ? bottomDockOcclusionPx
-      : (quickBarExpanded ? 168 : 48);
+      : (quickBarExpanded ? 168 : REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_PX);
 const visibleViewportH = baseSurfaceSize && baseSurfaceSize.height > 120
       ? baseSurfaceSize.height
       : Math.max(320, (typeof window !== 'undefined' ? window.innerHeight : 860) - 56 - estimatedBottomChromePx);
