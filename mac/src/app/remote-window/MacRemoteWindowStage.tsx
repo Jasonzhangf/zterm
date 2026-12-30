@@ -88,6 +88,11 @@ import {
 import {
   MacFloatingQuickBar,
 } from './MacFloatingQuickBar';
+import { dispatchMacQuickBarTextSequence } from './mac-quickbar-text-dispatch';
+import {
+  applyRemoteMacShortcutCatalog,
+  MAC_SHORTCUT_DEVICE_ID,
+} from './mac-shortcut-catalog-store';
 import {
   MacAndroidHostStageOverlay,
   applyMacAndroidPrivacyState,
@@ -512,15 +517,29 @@ const displayMoverBtnRef = useRef<HTMLButtonElement | null>(null);
 const [screenMode, setScreenMode] = useState<'normal' | 'fullscreen' | 'immersive'>('normal');
 const [autoVirtualMic, setAutoVirtualMic] = useState<boolean>(false);
 const [syncedShortcuts, setSyncedShortcuts] = useState<SyncedRemoteWindowShortcutItem[] | undefined>(undefined);
+const pendingQuickBarEnterCleanupsRef = useRef<Set<() => void>>(new Set());
+useEffect(() => () => {
+  for (const cleanup of pendingQuickBarEnterCleanupsRef.current) cleanup();
+  pendingQuickBarEnterCleanupsRef.current.clear();
+}, []);
 useEffect(() => {
     const unsubShortcuts = transport?.onServerMessage?.((msg) => {
       const typed = msg as {
         type?: string;
-        payload?: { items?: unknown; ok?: boolean; fullscreen?: boolean; error?: string };
+        payload?: { items?: unknown; updatedAt?: unknown; ok?: boolean; fullscreen?: boolean; error?: string };
       };
             if ((typed.type === 'remote-window-shortcuts-state')) {
       const normalized = normalizeSyncedRemoteWindowShortcuts(typed.payload?.items);
-            if ((normalized.length > 0)) setSyncedShortcuts(normalized);
+      const updatedAt = typeof typed.payload?.updatedAt === 'number' && Number.isFinite(typed.payload.updatedAt)
+        ? typed.payload.updatedAt
+        : 0;
+      if (normalized.length > 0 || updatedAt > 0) {
+        const applied = applyRemoteMacShortcutCatalog({
+          items: normalized,
+          updatedAt,
+        });
+        setSyncedShortcuts(applied.items);
+      }
       } else if ((typed.type === 'remote-window-move-app-to-display-result')) {
       const pending = displayMoverPendingRef.current;
       displayMoverPendingRef.current = null;
@@ -2826,20 +2845,30 @@ if ((!open)) return null;
   }}
             onSendKey={(key, mods) => clientRef.current?.sendKeyTap(key, mods)}
             onSendText={(sequence) => {
-              const hasEnter = sequence.endsWith('\r') || sequence.endsWith('\n');
-              const body = sequence.replace(/[\r\n]+$/, '');
-                            if ((body)) sendImeText(body);
-                            if ((hasEnter)) window.setTimeout(() => clientRef.current?.sendKeyTap('Enter', { code: 'Enter' }), 40);
+              let cleanupRef: (() => void) | null = null;
+              const cleanup = dispatchMacQuickBarTextSequence({
+                sequence,
+                streamId: snapshot.streamId,
+                transport,
+                sendImeText,
+                sendEnter: () => {
+                  if (cleanupRef) pendingQuickBarEnterCleanupsRef.current.delete(cleanupRef);
+                  clientRef.current?.sendKeyTap('Enter', { code: 'Enter' });
+                },
+              });
+              cleanupRef = cleanup;
+              pendingQuickBarEnterCleanupsRef.current.add(cleanup);
             }}
             syncedShortcuts={syncedShortcuts}
-            onSyncShortcuts={(items) => {
+            onSyncShortcuts={(items, updatedAt) => {
               setSyncedShortcuts(items);
               transport?.sendRawJson({
                 type: 'remote-window-shortcuts-sync-request',
                 payload: {
                   requestId: `mac-shortcuts-sync-${Date.now()}`,
                   items,
-                  updatedAt: Date.now(),
+                  updatedAt: updatedAt ?? Date.now(),
+                  updatedByDeviceId: MAC_SHORTCUT_DEVICE_ID,
                 },
               });
             }}

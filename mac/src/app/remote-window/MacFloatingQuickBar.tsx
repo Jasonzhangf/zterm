@@ -4,6 +4,7 @@ import {
   DEFAULT_REMOTE_WINDOW_PHRASE_SHORTCUTS,
   REMOTE_WINDOW_SHORTCUT_LONG_PRESS_MS,
   SYSTEM_SHORTCUT_LIBRARY,
+  buildRemoteWindowPhraseSequence,
   createDefaultMacQuickBarShortcuts,
   createStorageSchemaTable,
   deleteShortcutFromCatalog,
@@ -11,16 +12,24 @@ import {
   groupShortcutsByCategory,
   isShortcutInQuickPanel,
   listShortcutCategories,
-  mergeMacQuickBarWithLegacyAndSynced,
   moveShortcutToTarget,
   moveShortcutWithinCategory,
   normalizeSyncedRemoteWindowShortcuts,
+  parseRemoteWindowQuickPhraseSequence,
   resolveShortcutCategory,
   setShortcutCategory,
   toggleShortcutInQuickPanel,
   upsertShortcutInCatalog,
   type SyncedRemoteWindowShortcutItem,
 } from '@zterm/shared';
+import {
+  MAC_LEGACY_CUSTOM_SHORTCUTS_STORAGE_KEY,
+  MAC_SHORTCUT_CATALOG_STORAGE_KEY,
+  applyRemoteMacShortcutCatalog,
+  commitMacShortcutCatalog,
+  readMacShortcutCatalogSnapshot,
+  subscribeMacShortcutCatalog,
+} from './mac-shortcut-catalog-store';
 import { MinimalIcon } from '../../components/MinimalIcon';
 import {
   DEFAULT_MAC_QUICKBAR_DRAG_POLICY,
@@ -68,7 +77,7 @@ interface MacFloatingQuickBarProps {
   ) => void;
   onSendText?: (sequence: string) => void;
   syncedShortcuts?: SyncedRemoteWindowShortcutItem[];
-  onSyncShortcuts?: (items: SyncedRemoteWindowShortcutItem[]) => void;
+  onSyncShortcuts?: (items: SyncedRemoteWindowShortcutItem[], updatedAt?: number) => void;
   onToggleMic?: () => void;
   onCopyToLocal: (item: ClipboardHistoryItem) => void;
   onPasteToRemote: (item: ClipboardHistoryItem) => void;
@@ -84,9 +93,12 @@ interface MacFloatingQuickBarProps {
 
 const NEW_CATEGORY_SENTINEL = '__new__';
 
+const EDIT_DRAG_LONG_PRESS_MS = 280;
+const EDIT_DRAG_CANCEL_MOVE_PX = 8;
+
 const MAC_QUICKBAR_CONFIG = {
-  customShortcutsKey: 'zterm:mac-rw-custom-shortcuts:v1',
-  catalogKey: 'zterm:mac-rw-shortcut-catalog:v2',
+  customShortcutsKey: MAC_LEGACY_CUSTOM_SHORTCUTS_STORAGE_KEY,
+  catalogKey: MAC_SHORTCUT_CATALOG_STORAGE_KEY,
   positionKey: 'zterm:mac-rw-quickbar-pos:v1',
   collapsedKey: 'zterm:mac-rw-quickbar-collapsed:v1',
   phraseShortcuts: DEFAULT_REMOTE_WINDOW_PHRASE_SHORTCUTS,
@@ -189,14 +201,8 @@ export const MAC_FLOATING_QUICKBAR_STORAGE_TABLE = createStorageSchemaTable({
   },
 });
 
-const readInitialShortcutCatalog = (): SyncedRemoteWindowShortcutItem[] => {
-  const storedCatalog = MAC_FLOATING_QUICKBAR_STORAGE_TABLE.shortcutCatalog.read();
-  const legacyCustom = MAC_FLOATING_QUICKBAR_STORAGE_TABLE.customShortcuts.read();
-  return mergeMacQuickBarWithLegacyAndSynced(storedCatalog, legacyCustom);
-};
-const writeShortcutCatalog = (items: SyncedRemoteWindowShortcutItem[]) => {
-  MAC_FLOATING_QUICKBAR_STORAGE_TABLE.shortcutCatalog.write(items);
-};
+const readInitialShortcutCatalog = (): SyncedRemoteWindowShortcutItem[] =>
+  readMacShortcutCatalogSnapshot().items;
 const readQuickBarOffset = () => MAC_FLOATING_QUICKBAR_STORAGE_TABLE.offset.read();
 const writeQuickBarOffset = (offset: { x: number; y: number }) => {
   MAC_FLOATING_QUICKBAR_STORAGE_TABLE.offset.write(offset);
@@ -262,7 +268,14 @@ export function MacFloatingQuickBar({
   const [relayoutFeedback, setRelayoutFeedback] = useState(false);
   const [clipboardDialogOpen, setClipboardDialogOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+  const [pendingDeleteItem, setPendingDeleteItem] = useState<SyncedRemoteWindowShortcutItem | null>(null);
+  const [editDraggingItem, setEditDraggingItem] = useState<SyncedRemoteWindowShortcutItem | null>(null);
+  const [editDragTargetCategory, setEditDragTargetCategory] = useState<string | null>(null);
+  const [editDragPos, setEditDragPos] = useState<{ x: number; y: number } | null>(null);
   const [catalog, setCatalog] = useState<SyncedRemoteWindowShortcutItem[]>(() => readInitialShortcutCatalog());
+  const catalogRef = useRef(catalog);
+  catalogRef.current = catalog;
   const [offset, setOffset] = useState<{ x: number; y: number }>(() => readQuickBarOffset());
 
   const [editorMode, setEditorMode] = useState<'key' | 'phrase' | 'system'>('key');
@@ -297,12 +310,41 @@ export function MacFloatingQuickBar({
   const longPressTimerRef = useRef<number | null>(null);
   const repeatIntervalRef = useRef<number | null>(null);
   const longPressTriggeredRef = useRef(false);
+  const editLongPressTimerRef = useRef<number | null>(null);
+  const editDragCleanupRef = useRef<(() => void) | null>(null);
+  const editDragStateRef = useRef<{
+    item: SyncedRemoteWindowShortcutItem;
+    sourceCategory: string;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    active: boolean;
+    targetCategory: string;
+    targetTileId: string | null;
+  } | null>(null);
+  const suppressEditClickRef = useRef(false);
 
   const commitCatalog = useCallback((next: SyncedRemoteWindowShortcutItem[]) => {
-    setCatalog(next);
-    writeShortcutCatalog(next);
-    onSyncShortcuts?.(next);
+    const snap = commitMacShortcutCatalog(next, {
+      onDaemonSync: (saved) => onSyncShortcuts?.(saved.items, saved.updatedAt),
+    });
+    setCatalog(snap.items);
   }, [onSyncShortcuts]);
+
+  const stopEditDrag = useCallback(() => {
+    if (editLongPressTimerRef.current !== null) {
+      window.clearTimeout(editLongPressTimerRef.current);
+      editLongPressTimerRef.current = null;
+    }
+    if (editDragCleanupRef.current) {
+      editDragCleanupRef.current();
+      editDragCleanupRef.current = null;
+    }
+    editDragStateRef.current = null;
+    setEditDraggingItem(null);
+    setEditDragTargetCategory(null);
+    setEditDragPos(null);
+  }, []);
 
   const stopRepeating = useCallback(() => {
     if ((repeatIntervalRef.current !== null)) {
@@ -328,26 +370,31 @@ export function MacFloatingQuickBar({
 
   useEffect(() => () => {
     clearLongPressTimer();
+    stopEditDrag();
     if ((repeatIntervalRef.current !== null)) {
       window.clearInterval(repeatIntervalRef.current);
       repeatIntervalRef.current = null;
     }
-  }, [clearLongPressTimer]);
+  }, [clearLongPressTimer, stopEditDrag]);
 
-  // Merge daemon-synced shortcuts without clobbering local built-in edits/categories/order.
+  useEffect(() => subscribeMacShortcutCatalog((snapshot) => {
+    setCatalog(snapshot.items);
+  }), []);
+
+  // Merge daemon-synced shortcuts without clobbering newer account-synced catalog state.
   useEffect(() => {
     if (!syncedShortcuts || syncedShortcuts.length === 0) return;
-    setCatalog((current) => {
-      const merged = mergeMacQuickBarWithLegacyAndSynced(current, [], syncedShortcuts);
-      writeShortcutCatalog(merged);
-      return merged;
+    const applied = applyRemoteMacShortcutCatalog({
+      items: syncedShortcuts,
+      updatedAt: 0,
     });
+    setCatalog(applied.items);
   }, [syncedShortcuts]);
 
   const categories = useMemo(() => listShortcutCategories(catalog, 'mac'), [catalog]);
   const shortcutCategories = useMemo(
-    () => groupShortcutsByCategory(catalog, 'mac', { onlyInQuickPanel: true }),
-    [catalog],
+    () => groupShortcutsByCategory(catalog, 'mac', { onlyInQuickPanel: true, includeEmptyBuiltIns: editMode }),
+    [catalog, editMode],
   );
   const filteredCatalog = useMemo(() => {
     if (listFilter === '__all__') return catalog;
@@ -391,11 +438,11 @@ export function MacFloatingQuickBar({
     setDraftCategory(resolveShortcutCategory(item, 'mac'));
     setDraftNewCategory('');
     setDraftInPanel(isShortcutInQuickPanel(item));
-    if (item.sequence && !item.keyInput) {
+    if (item.sequence && !item.keyInput?.key) {
       setEditorMode('phrase');
-      const hasEnter = item.sequence.endsWith('\r') || item.sequence.endsWith('\n');
-      setDraftPhrase(hasEnter ? item.sequence.replace(/[\r\n]+$/, '') : item.sequence);
-      setDraftAutoEnter(hasEnter);
+      const { text, hasTrailingEnter } = parseRemoteWindowQuickPhraseSequence(item.sequence);
+      setDraftPhrase(text);
+      setDraftAutoEnter(hasTrailingEnter);
       setDraftKey('');
       setDraftCode('');
     } else {
@@ -439,7 +486,8 @@ export function MacFloatingQuickBar({
     if (editorMode === 'phrase') {
       const text = draftPhrase;
       if (!text.trim()) return;
-      const sequence = draftAutoEnter && !text.endsWith('\r') && !text.endsWith('\n') ? `${text}\r` : text;
+      const sequence = buildRemoteWindowPhraseSequence(text, draftAutoEnter);
+      if (!sequence) return;
       const label = draftLabel.trim() || text.trim().slice(0, 14);
       const next = upsertShortcutInCatalog(catalog, {
         ...(editingId ? { id: editingId } : {}),
@@ -568,8 +616,183 @@ export function MacFloatingQuickBar({
     dragRef.current = null;
   };
 
-  const renderShortcutBtn = (item: SyncedRemoteWindowShortcutItem) => {
+  const resolveEditDropHit = useCallback((clientX: number, clientY: number, fallbackTarget: EventTarget | null) => {
+    const sections = Array.from(document.querySelectorAll<HTMLElement>('[data-quickbar-category-id]'));
+    let hitCategory: string | null = null;
+    for (const section of sections) {
+      const rect = section.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0 && clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom) {
+        hitCategory = section.dataset.quickbarCategoryId || null;
+        break;
+      }
+    }
+    const targetEl = fallbackTarget instanceof Element ? fallbackTarget : null;
+    if (!hitCategory && targetEl) {
+      const section = targetEl.closest<HTMLElement>('[data-quickbar-category-id]');
+      hitCategory = section?.dataset.quickbarCategoryId || null;
+    }
+
+    const tiles = Array.from(document.querySelectorAll<HTMLElement>('[data-quickbar-tile-id]'));
+    let hitTileId: string | null = null;
+    for (const tile of tiles) {
+      const rect = tile.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0 && clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom) {
+        hitTileId = tile.dataset.quickbarTileId || null;
+        break;
+      }
+    }
+    if (!hitTileId && targetEl) {
+      const tile = targetEl.closest<HTMLElement>('[data-quickbar-tile-id]');
+      hitTileId = tile?.dataset.quickbarTileId || null;
+    }
+    return { hitCategory, hitTileId };
+  }, []);
+
+  const startEditTilePointerDown = useCallback((
+    e: ReactPointerEvent<HTMLButtonElement>,
+    item: SyncedRemoteWindowShortcutItem,
+    categoryId: string,
+  ) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    stopEditDrag();
+
+    const dragState = {
+      item,
+      sourceCategory: categoryId,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      active: false,
+      targetCategory: categoryId,
+      targetTileId: null as string | null,
+    };
+    editDragStateRef.current = dragState;
+
+    const onMove = (moveEvent: PointerEvent) => {
+      const current = editDragStateRef.current;
+      if (!current || moveEvent.pointerId !== current.pointerId) return;
+      if (!current.active) {
+        const dist = Math.hypot(moveEvent.clientX - current.startX, moveEvent.clientY - current.startY);
+        if (dist > EDIT_DRAG_CANCEL_MOVE_PX) {
+          stopEditDrag();
+        }
+        return;
+      }
+      moveEvent.preventDefault();
+      setEditDragPos({ x: moveEvent.clientX, y: moveEvent.clientY });
+      const { hitCategory, hitTileId } = resolveEditDropHit(moveEvent.clientX, moveEvent.clientY, moveEvent.target);
+      if (hitCategory) {
+        current.targetCategory = hitCategory;
+        setEditDragTargetCategory(hitCategory);
+      }
+      current.targetTileId = hitTileId && hitTileId !== current.item.id ? hitTileId : null;
+    };
+
+    const onEnd = (endEvent: PointerEvent) => {
+      const current = editDragStateRef.current;
+      if (!current || endEvent.pointerId !== current.pointerId) return;
+      const wasActive = current.active;
+      const sourceId = current.item.id;
+      const sourceCategory = current.sourceCategory;
+      const { hitCategory, hitTileId } = resolveEditDropHit(endEvent.clientX, endEvent.clientY, endEvent.target);
+      const targetCategory = hitCategory || current.targetCategory;
+      const targetTileId = (hitTileId && hitTileId !== sourceId) ? hitTileId : current.targetTileId;
+      stopEditDrag();
+      if (!wasActive) return;
+
+      suppressEditClickRef.current = true;
+      window.setTimeout(() => { suppressEditClickRef.current = false; }, 160);
+
+      if (targetTileId && targetCategory) {
+        commitCatalog(moveShortcutToTarget(catalogRef.current, sourceId, targetTileId, targetCategory, 'mac'));
+      } else if (targetCategory && targetCategory !== sourceCategory) {
+        commitCatalog(setShortcutCategory(catalogRef.current, sourceId, targetCategory, 'mac'));
+      }
+    };
+
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', onEnd, true);
+    window.addEventListener('pointercancel', onEnd, true);
+    editDragCleanupRef.current = () => {
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', onEnd, true);
+      window.removeEventListener('pointercancel', onEnd, true);
+    };
+
+    editLongPressTimerRef.current = window.setTimeout(() => {
+      editLongPressTimerRef.current = null;
+      const current = editDragStateRef.current;
+      if (!current || current.pointerId !== dragState.pointerId) return;
+      current.active = true;
+      suppressEditClickRef.current = true;
+      setEditDraggingItem(item);
+      setEditDragTargetCategory(categoryId);
+      setEditDragPos({ x: dragState.startX, y: dragState.startY });
+    }, EDIT_DRAG_LONG_PRESS_MS);
+  }, [commitCatalog, resolveEditDropHit, stopEditDrag]);
+
+  const toggleEditMode = useCallback(() => {
+    setEditMode((prev) => {
+      const next = !prev;
+      clearLongPressTimer();
+      stopRepeating();
+      stopEditDrag();
+      if (!next) {
+        setEditorOpen(false);
+        setPendingDeleteItem(null);
+      }
+      return next;
+    });
+  }, [clearLongPressTimer, stopEditDrag, stopRepeating]);
+
+  const renderShortcutBtn = (item: SyncedRemoteWindowShortcutItem, categoryId: string) => {
     const sc = toMacQuickBarShortcut(item);
+    if (editMode) {
+      const isDragging = editDraggingItem?.id === item.id;
+      return (
+        <span
+          key={sc.id}
+          className="mac-quickbar-tile-wrap"
+          data-testid={`mac-quickbar-tile-${sc.id}`}
+          data-quickbar-tile-id={sc.id}
+          data-jiggling="true"
+        >
+          <button
+            type="button"
+            className={`mac-secondary-button ${isDragging ? 'mac-quickbar-tile-dragging' : 'mac-quickbar-tile-jiggle'}`}
+            title="点击编辑，长按拖到其他分组"
+            style={{ ...btnStyle, cursor: isDragging ? 'grabbing' : 'grab' }}
+            onPointerDown={(e) => startEditTilePointerDown(e, item, categoryId)}
+            onClick={() => {
+              if (suppressEditClickRef.current) {
+                suppressEditClickRef.current = false;
+                return;
+              }
+              loadItemIntoForm(item);
+              setEditorOpen(true);
+            }}
+          >
+            {sc.label}
+          </button>
+          <button
+            type="button"
+            className="mac-quickbar-tile-delete"
+            data-testid={`mac-quickbar-tile-delete-${sc.id}`}
+            aria-label={`删除快捷键 ${sc.label}`}
+            title={`删除 ${sc.label}`}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              setPendingDeleteItem(item);
+            }}
+          >
+            ×
+          </button>
+        </span>
+      );
+    }
+
     const isRepeating = repeatingId === sc.id;
     return (
       <button
@@ -700,7 +923,7 @@ export function MacFloatingQuickBar({
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-              <strong style={{ fontSize: 14 }}>快捷键管理</strong>
+              <span style={{ fontSize: 14, fontWeight: 600 }}>{editingId ? '编辑快捷键' : '快捷键管理'}</span>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <button
                   type="button"
@@ -849,7 +1072,7 @@ export function MacFloatingQuickBar({
                       checked={draftAutoEnter}
                       onChange={(e) => setDraftAutoEnter(e.target.checked)}
                     />
-                    <span>自动回车</span>
+                    <span>自动加回车 (Enter)</span>
                   </label>
                   <div style={{ marginLeft: 'auto', display: 'inline-flex', gap: 6 }}>
                     {editingId ? (
@@ -1047,7 +1270,7 @@ export function MacFloatingQuickBar({
                     <button
                       type="button"
                       aria-label={`删除 ${item.label}`}
-                      onClick={() => commitCatalog(deleteShortcutFromCatalog(catalog, item.id))}
+                      onClick={() => setPendingDeleteItem(item)}
                       style={{ background: 'transparent', border: 'none', color: '#ee8178', cursor: 'pointer', padding: '0 4px', fontSize: 13 }}
                     >
                       ×
@@ -1055,6 +1278,75 @@ export function MacFloatingQuickBar({
                   </div>
                 );
               })}
+            </div>
+          </div>
+        ) : null}
+
+        {pendingDeleteItem ? (
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="确认删除快捷键"
+            data-testid="mac-quickbar-delete-confirm"
+            onPointerDown={(e) => e.stopPropagation()}
+            style={{
+              position: 'absolute',
+              bottom: 'calc(100% + 10px)',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              width: 320,
+              maxWidth: 'calc(100vw - 24px)',
+              background: 'var(--shell-panelSurface)',
+              border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 42%, transparent)',
+              borderRadius: 10,
+              padding: 12,
+              zIndex: 1360,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+              color: 'var(--shell-panelText)',
+              boxSizing: 'border-box',
+            }}
+          >
+            <div style={{ fontSize: 13.5, fontWeight: 600 }}>
+              确认删除快捷键「{pendingDeleteItem.label}」？
+            </div>
+            <div style={{ fontSize: 11.5, color: 'var(--shell-panelMuted)', lineHeight: 1.4 }}>
+              删除后会同步到当前账号下的全部设备。
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+              <button
+                type="button"
+                className="mac-secondary-button"
+                data-testid="mac-quickbar-delete-cancel"
+                style={{ fontSize: 12, minHeight: 28, padding: '2px 10px', borderRadius: 6 }}
+                onClick={() => setPendingDeleteItem(null)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                data-testid="mac-quickbar-delete-confirm-btn"
+                style={{
+                  fontSize: 12,
+                  fontWeight: 600,
+                  minHeight: 28,
+                  padding: '2px 12px',
+                  borderRadius: 6,
+                  background: '#ee8178',
+                  color: '#0d0f11',
+                  border: 'none',
+                  cursor: 'pointer',
+                }}
+                onClick={() => {
+                  const deletingId = pendingDeleteItem.id;
+                  commitCatalog(deleteShortcutFromCatalog(catalog, deletingId));
+                  if (editingId === deletingId) resetForm();
+                  setPendingDeleteItem(null);
+                }}
+              >
+                确认删除
+              </button>
             </div>
           </div>
         ) : null}
@@ -1230,10 +1522,11 @@ export function MacFloatingQuickBar({
                     type="button"
                     className="mac-secondary-button"
                     data-testid="mac-quickbar-add-shortcut"
-                    style={btnStyle}
-                    onClick={() => setEditorOpen((v) => !v)}
+                    aria-pressed={editMode}
+                    style={activeBtnStyle(editMode)}
+                    onClick={toggleEditMode}
                   >
-                    + 快捷键
+                    {editMode ? '完成编辑' : '编辑快捷键'}
                   </button>
                   <button
                     type="button"
@@ -1358,34 +1651,116 @@ export function MacFloatingQuickBar({
               </div>
             </div>
 
+            {/* Edit Mode Action Bar */}
+            {editMode ? (
+              <div
+                data-testid="mac-quickbar-edit-bar"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 6,
+                  padding: '6px 8px',
+                  borderRadius: 6,
+                  background: 'var(--shell-panelBg)',
+                  border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 26%, transparent)',
+                }}
+              >
+                <button
+                  type="button"
+                  className="mac-primary-button"
+                  data-testid="mac-quickbar-open-add-form"
+                  style={{ fontSize: 12, minHeight: 26, padding: '2px 10px', borderRadius: 6 }}
+                  onClick={() => {
+                    resetForm();
+                    setEditorOpen(true);
+                  }}
+                >
+                  + 新增快捷键
+                </button>
+                <button
+                  type="button"
+                  className="mac-secondary-button"
+                  data-testid="mac-quickbar-open-editor"
+                  style={{ fontSize: 12, minHeight: 26, padding: '2px 10px', borderRadius: 6 }}
+                  onClick={() => setEditorOpen((v) => !v)}
+                >
+                  管理列表
+                </button>
+                <span style={{ fontSize: 11.5, color: 'var(--shell-panelMuted)', marginLeft: 'auto' }}>
+                  点击编辑 · 长按拖动分组 · 点击 × 删除
+                </span>
+              </div>
+            ) : null}
+
             {/* Categorized Multi-Row Shortcut Grid */}
             <div data-testid="mac-quickbar-row-2" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {shortcutCategories.map((category) => (
-                <section
-                  key={category.id}
-                  data-testid={`mac-quickbar-category-${category.id}`}
-                  aria-label={category.label}
-                  style={{ display: 'flex', flexDirection: 'column', gap: 4 }}
-                >
-                  <div
+              {shortcutCategories.map((category) => {
+                const isDropTarget = editMode && editDragTargetCategory === category.id && editDraggingItem !== null;
+                return (
+                  <section
+                    key={category.id}
+                    data-testid={`mac-quickbar-category-${category.id}`}
+                    data-quickbar-category-id={category.id}
+                    data-drop-target={isDropTarget ? 'true' : undefined}
+                    aria-label={category.label}
+                    className={isDropTarget ? 'mac-quickbar-category-drop-target' : undefined}
                     style={{
-                      fontSize: 11,
-                      fontWeight: 600,
-                      color: 'var(--shell-panelMuted)',
-                      letterSpacing: 0.3,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4,
+                      padding: editMode ? '6px 6px' : 0,
+                      borderRadius: 6,
+                      border: editMode
+                        ? '1px dashed color-mix(in srgb, var(--shell-panelMuted) 28%, transparent)'
+                        : '1px solid transparent',
                     }}
                   >
-                    {category.label}
-                  </div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-                    {category.items.map(renderShortcutBtn)}
-                  </div>
-                </section>
-              ))}
+                    <div
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 600,
+                        color: 'var(--shell-panelMuted)',
+                        letterSpacing: 0.3,
+                      }}
+                    >
+                      {category.label}
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                      {category.items.length === 0 && editMode ? (
+                        <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)', padding: '4px 2px' }}>
+                          拖到这里移入此分组
+                        </span>
+                      ) : category.items.map((item) => renderShortcutBtn(item, category.id))}
+                    </div>
+                  </section>
+                );
+              })}
             </div>
           </div>
         )}
       </div>
+      {editDraggingItem && editDragPos ? (
+        <div
+          data-testid="mac-quickbar-drag-ghost"
+          style={{
+            position: 'fixed',
+            left: editDragPos.x + 12,
+            top: editDragPos.y - 16,
+            padding: '4px 10px',
+            borderRadius: 6,
+            background: 'var(--shell-panelActive, #25282b)',
+            color: 'var(--shell-panelActiveText, #eceef0)',
+            border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 42%, transparent)',
+            fontSize: 12,
+            fontWeight: 600,
+            pointerEvents: 'none',
+            zIndex: 1500,
+          }}
+        >
+          {editDraggingItem.label}
+        </div>
+      ) : null}
     </>
   );
 

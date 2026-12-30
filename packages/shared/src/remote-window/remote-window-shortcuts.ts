@@ -615,3 +615,221 @@ export function mergeMacQuickBarWithLegacyAndSynced(
 
   return renumberShortcuts(ordered);
 }
+
+// ---------------------------------------------------------------------------
+// Phrase Auto-Enter Parsing / Building (SSOT)
+// ---------------------------------------------------------------------------
+
+export interface ParsedRemoteWindowQuickPhrase {
+  readonly text: string;
+  readonly hasTrailingEnter: boolean;
+}
+
+export function parseRemoteWindowQuickPhraseSequence(sequence: string): ParsedRemoteWindowQuickPhrase {
+  return {
+    hasTrailingEnter: /[\r\n]$/.test(sequence),
+    text: sequence.replace(/[\r\n]+$/, ''),
+  };
+}
+
+export function buildRemoteWindowPhraseSequence(text: string, autoEnter: boolean): string {
+  const body = text.replace(/[\r\n]+$/, '');
+  return autoEnter && body.length > 0 ? `${body}\r` : body;
+}
+
+// ---------------------------------------------------------------------------
+// Account-Wide LWW Reconciliation & Relay HTTP Sync Helpers
+// ---------------------------------------------------------------------------
+
+export const REMOTE_WINDOW_SHORTCUTS_API_PATH = 'api/remote-window-shortcuts';
+
+export interface SyncedRemoteWindowShortcutCatalogSnapshot {
+  readonly items: SyncedRemoteWindowShortcutItem[];
+  readonly updatedAt: number;
+  readonly updatedByDeviceId?: string;
+}
+
+export interface RemoteWindowShortcutReconcileResult {
+  readonly changed: boolean;
+  readonly snapshot: SyncedRemoteWindowShortcutCatalogSnapshot;
+}
+
+export function normalizeRemoteWindowShortcutUpdatedAt(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? Math.floor(value)
+    : 0;
+}
+
+function normalizeOptionalDeviceId(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed ? trimmed.slice(0, 128) : undefined;
+}
+
+function buildRelayShortcutsUrl(relayBaseUrl: string): string {
+  const trimmed = (relayBaseUrl || '').trim();
+  const base = trimmed.endsWith('/') ? trimmed : `${trimmed}/`;
+  return new URL(REMOTE_WINDOW_SHORTCUTS_API_PATH, base).toString();
+}
+
+export function reconcileRemoteWindowShortcutCatalog(
+  local: SyncedRemoteWindowShortcutCatalogSnapshot,
+  remote: SyncedRemoteWindowShortcutCatalogSnapshot,
+  profile: RemoteWindowShortcutPlatformProfile,
+): RemoteWindowShortcutReconcileResult {
+  const localUpdatedAt = normalizeRemoteWindowShortcutUpdatedAt(local.updatedAt);
+  const remoteUpdatedAt = normalizeRemoteWindowShortcutUpdatedAt(remote.updatedAt);
+  const normalizedRemote = normalizeSyncedRemoteWindowShortcuts(remote.items);
+
+  if (remoteUpdatedAt > localUpdatedAt) {
+    const adopted = renumberShortcuts(
+      normalizedRemote.map((item) => ({
+        ...item,
+        category: resolveShortcutCategory(item, profile),
+        inQuickPanel: item.inQuickPanel ?? true,
+      })),
+    );
+    const updatedByDeviceId = normalizeOptionalDeviceId(remote.updatedByDeviceId);
+    return {
+      changed: true,
+      snapshot: {
+        items: adopted,
+        updatedAt: remoteUpdatedAt,
+        ...(updatedByDeviceId ? { updatedByDeviceId } : {}),
+      },
+    };
+  }
+
+  if (remoteUpdatedAt === 0 && localUpdatedAt === 0 && normalizedRemote.length > 0) {
+    const merged = profile === 'mac'
+      ? mergeMacQuickBarWithLegacyAndSynced(local.items, [], normalizedRemote)
+      : (() => {
+          const base = local.items.map((item) => cloneShortcutItem(item));
+          const byId = new Map(base.map((item) => [item.id, item]));
+          for (const incoming of normalizedRemote) {
+            const existing = byId.get(incoming.id);
+            if (existing) {
+              const idx = base.findIndex((item) => item.id === incoming.id);
+              const nextItem: SyncedRemoteWindowShortcutItem = {
+                ...existing,
+                ...incoming,
+                category: resolveShortcutCategory(incoming, 'mobile'),
+                inQuickPanel: incoming.inQuickPanel ?? existing.inQuickPanel ?? true,
+                ...(typeof incoming.pinnedToStrip === 'boolean'
+                  ? { pinnedToStrip: incoming.pinnedToStrip }
+                  : (typeof existing.pinnedToStrip === 'boolean' ? { pinnedToStrip: existing.pinnedToStrip } : {})),
+              };
+              base[idx] = nextItem;
+              byId.set(incoming.id, nextItem);
+            } else {
+              const added: SyncedRemoteWindowShortcutItem = {
+                ...incoming,
+                order: base.length,
+                category: resolveShortcutCategory(incoming, 'mobile'),
+                inQuickPanel: incoming.inQuickPanel ?? true,
+              };
+              base.push(added);
+              byId.set(added.id, added);
+            }
+          }
+          return renumberShortcuts(base);
+        })();
+    const changed = JSON.stringify(merged) !== JSON.stringify(local.items);
+    return {
+      changed,
+      snapshot: {
+        items: merged,
+        updatedAt: 0,
+        ...(local.updatedByDeviceId ? { updatedByDeviceId: local.updatedByDeviceId } : {}),
+      },
+    };
+  }
+
+  return {
+    changed: false,
+    snapshot: {
+      items: local.items.map((item) => cloneShortcutItem(item)),
+      updatedAt: localUpdatedAt,
+      ...(local.updatedByDeviceId ? { updatedByDeviceId: local.updatedByDeviceId } : {}),
+    },
+  };
+}
+
+export interface RemoteWindowShortcutsFetchOptions {
+  relayBaseUrl: string;
+  accessToken: string;
+  fetchFn?: typeof fetch;
+}
+
+export async function fetchAccountRemoteWindowShortcuts(
+  options: RemoteWindowShortcutsFetchOptions,
+): Promise<SyncedRemoteWindowShortcutCatalogSnapshot | null> {
+  const token = (options.accessToken || '').trim();
+  const baseUrl = (options.relayBaseUrl || '').trim();
+  if (!token || !baseUrl) return null;
+  const doFetch = options.fetchFn ?? fetch;
+  const response = await doFetch(buildRelayShortcutsUrl(baseUrl), {
+    method: 'GET',
+    headers: { authorization: `Bearer ${token}` },
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`fetchAccountRemoteWindowShortcuts failed (${response.status})`);
+  const payload = (await response.json()) as {
+    items?: unknown;
+    updatedAt?: unknown;
+    updatedByDeviceId?: unknown;
+  };
+  const updatedByDeviceId = normalizeOptionalDeviceId(payload?.updatedByDeviceId);
+  return {
+    items: normalizeSyncedRemoteWindowShortcuts(payload?.items),
+    updatedAt: normalizeRemoteWindowShortcutUpdatedAt(payload?.updatedAt),
+    ...(updatedByDeviceId ? { updatedByDeviceId } : {}),
+  };
+}
+
+export interface RemoteWindowShortcutsPushOptions extends RemoteWindowShortcutsFetchOptions {
+  items: readonly SyncedRemoteWindowShortcutItem[];
+  updatedAt: number;
+  updatedByDeviceId?: string;
+}
+
+export interface RemoteWindowShortcutsPushResult extends SyncedRemoteWindowShortcutCatalogSnapshot {
+  readonly applied: boolean;
+}
+
+export async function pushAccountRemoteWindowShortcuts(
+  options: RemoteWindowShortcutsPushOptions,
+): Promise<RemoteWindowShortcutsPushResult | null> {
+  const token = (options.accessToken || '').trim();
+  const baseUrl = (options.relayBaseUrl || '').trim();
+  if (!token || !baseUrl) return null;
+  const doFetch = options.fetchFn ?? fetch;
+  const updatedByDeviceId = normalizeOptionalDeviceId(options.updatedByDeviceId);
+  const response = await doFetch(buildRelayShortcutsUrl(baseUrl), {
+    method: 'PUT',
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      items: normalizeSyncedRemoteWindowShortcuts(options.items),
+      updatedAt: Math.max(1, Math.floor(options.updatedAt || Date.now())),
+      ...(updatedByDeviceId ? { updatedByDeviceId } : {}),
+    }),
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`pushAccountRemoteWindowShortcuts failed (${response.status})`);
+  const payload = (await response.json()) as {
+    applied?: unknown;
+    items?: unknown;
+    updatedAt?: unknown;
+    updatedByDeviceId?: unknown;
+  };
+  const responseDeviceId = normalizeOptionalDeviceId(payload?.updatedByDeviceId);
+  return {
+    applied: payload?.applied !== false,
+    items: normalizeSyncedRemoteWindowShortcuts(payload?.items),
+    updatedAt: normalizeRemoteWindowShortcutUpdatedAt(payload?.updatedAt),
+    ...(responseDeviceId ? { updatedByDeviceId: responseDeviceId } : {}),
+  };
+}

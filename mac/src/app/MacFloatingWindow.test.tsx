@@ -5,6 +5,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolvePaneProfile } from '@zterm/shared';
 import { MacTerminalPane } from './MacTerminalPane';
 import { MacFloatingQuickBar } from './remote-window/MacFloatingQuickBar';
+import {
+  applyRemoteMacShortcutCatalog,
+  resetMacShortcutCatalogCacheForTests,
+} from './remote-window/mac-shortcut-catalog-store';
+import { writeMacRelayAccount } from './server-directory/MacRelayAccount';
 import { MacRemoteWindowStage } from './remote-window/MacRemoteWindowStage';
 import { EMPTY_MAC_RUNTIME_STATE } from './runtime/MacRuntimeRegistry';
 import {
@@ -900,10 +905,11 @@ describe('Mac floating window clean canvas (PDP/PEP)', () => {
     expect(sentFrames.some((f) => f.type === 'remote-window-stage-relayout-request')).toBe(true);
   });
 
-  it('supports adding into custom categories, editing, reordering, and toggling quick-panel visibility in MacFloatingQuickBar', () => {
+  it('supports edit mode button, adding into custom categories, editing, reordering, and toggling quick-panel visibility in MacFloatingQuickBar', () => {
     window.localStorage.setItem('zterm:mac-rw-quickbar-collapsed:v1', 'false');
     window.localStorage.removeItem('zterm:mac-rw-shortcut-catalog:v2');
     window.localStorage.removeItem('zterm:mac-rw-custom-shortcuts:v1');
+    resetMacShortcutCatalogCacheForTests();
     const onSyncShortcuts = vi.fn();
     const view = render(
       <MacFloatingQuickBar
@@ -917,7 +923,13 @@ describe('Mac floating window clean canvas (PDP/PEP)', () => {
       />,
     );
 
-    fireEvent.click(view.getByTestId('mac-quickbar-add-shortcut'));
+    const editBtn = view.getByTestId('mac-quickbar-add-shortcut');
+    expect(editBtn.textContent).toBe('编辑快捷键');
+    fireEvent.click(editBtn);
+    expect(editBtn.textContent).toBe('完成编辑');
+    expect(view.getByTestId('mac-quickbar-edit-bar')).toBeTruthy();
+
+    fireEvent.click(view.getByTestId('mac-quickbar-open-add-form'));
     const editor = view.getByTestId('mac-quickbar-shortcut-editor');
 
     // Add a phrase shortcut into a brand-new category.
@@ -939,13 +951,13 @@ describe('Mac floating window clean canvas (PDP/PEP)', () => {
     expect(view.getByTestId('mac-quickbar-category-部署常用').textContent).toContain('一键发版');
 
     // Reorder Tab above Esc inside nav category.
-    const navBefore = Array.from(view.getByTestId('mac-quickbar-category-nav').querySelectorAll('button')).map((b) => b.textContent);
-    expect(navBefore[0]).toBe('Esc');
-    expect(navBefore[1]).toBe('Tab');
+    const navBefore = Array.from(view.getByTestId('mac-quickbar-category-nav').querySelectorAll('[data-quickbar-tile-id]')).map((b) => b.getAttribute('data-quickbar-tile-id'));
+    expect(navBefore[0]).toBe('esc');
+    expect(navBefore[1]).toBe('tab');
     fireEvent.click(view.getByLabelText('上移 Tab'));
-    const navAfter = Array.from(view.getByTestId('mac-quickbar-category-nav').querySelectorAll('button')).map((b) => b.textContent);
-    expect(navAfter[0]).toBe('Tab');
-    expect(navAfter[1]).toBe('Esc');
+    const navAfter = Array.from(view.getByTestId('mac-quickbar-category-nav').querySelectorAll('[data-quickbar-tile-id]')).map((b) => b.getAttribute('data-quickbar-tile-id'));
+    expect(navAfter[0]).toBe('tab');
+    expect(navAfter[1]).toBe('esc');
 
     // Hide shortcut from panel, then re-add it.
     fireEvent.click(view.getByLabelText('面板显示 一键发版'));
@@ -953,5 +965,129 @@ describe('Mac floating window clean canvas (PDP/PEP)', () => {
     fireEvent.click(view.getByLabelText('面板显示 一键发版'));
     expect(view.getByTestId('mac-quickbar-category-部署常用').textContent).toContain('一键发版');
     expect(editor).toBeTruthy();
+  });
+
+  it('jiggles tiles in edit mode, confirms deletion before removing, drags across groups on long-press, and syncs across account', async () => {
+    vi.useFakeTimers();
+    const fetchCalls: Array<{ url: string; method: string; body?: string }> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const bodyStr = init?.body ? String(init.body) : undefined;
+      fetchCalls.push({ url: String(input), method: init?.method ?? 'GET', body: bodyStr });
+      const parsed = bodyStr ? JSON.parse(bodyStr) : { items: [], updatedAt: 1 };
+      return new Response(JSON.stringify({ ok: true, applied: true, ...parsed }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      window.localStorage.setItem('zterm:mac-rw-quickbar-collapsed:v1', 'false');
+      window.localStorage.removeItem('zterm:mac-rw-shortcut-catalog:v2');
+      window.localStorage.removeItem('zterm:mac-rw-custom-shortcuts:v1');
+      resetMacShortcutCatalogCacheForTests();
+      writeMacRelayAccount({
+        relayBaseUrl: 'https://relay.example.test/relay/',
+        username: 'alice',
+        accessToken: 'tok-alice',
+        directory: null,
+        updatedAt: Date.now(),
+      });
+
+      const onSyncShortcuts = vi.fn();
+      const onSendText = vi.fn();
+      const view = render(
+        <MacFloatingQuickBar
+          keysEnabled={false}
+          clipboardHistory={[]}
+          onSendKey={vi.fn()}
+          onSendText={onSendText}
+          onSyncShortcuts={onSyncShortcuts}
+          onCopyToLocal={vi.fn()}
+          onPasteToRemote={vi.fn()}
+          onSyncNow={vi.fn()}
+        />,
+      );
+
+      // Enter edit mode even while keysEnabled=false.
+      fireEvent.click(view.getByTestId('mac-quickbar-add-shortcut'));
+      const escTile = view.getByTestId('mac-quickbar-tile-esc');
+      expect(escTile.getAttribute('data-jiggling')).toBe('true');
+      expect(escTile.querySelector('.mac-quickbar-tile-jiggle')).toBeTruthy();
+
+      // Clicking top-right × shows confirmation dialog; cancel keeps the item.
+      fireEvent.click(view.getByTestId('mac-quickbar-tile-delete-ctrl-r'));
+      expect(view.getByTestId('mac-quickbar-delete-confirm')).toBeTruthy();
+      fireEvent.click(view.getByTestId('mac-quickbar-delete-cancel'));
+      expect(view.queryByTestId('mac-quickbar-delete-confirm')).toBeNull();
+      expect(view.getByTestId('mac-quickbar-tile-ctrl-r')).toBeTruthy();
+
+      // Confirm delete removes item and pushes to Relay account endpoint.
+      fireEvent.click(view.getByTestId('mac-quickbar-tile-delete-ctrl-r'));
+      fireEvent.click(view.getByTestId('mac-quickbar-delete-confirm-btn'));
+      expect(view.queryByTestId('mac-quickbar-tile-ctrl-r')).toBeNull();
+      expect(onSyncShortcuts).toHaveBeenCalled();
+      expect(fetchCalls.some((c) => c.method === 'PUT' && c.url.endsWith('/api/remote-window-shortcuts'))).toBe(true);
+
+      // Long-press a tile in edit mode and drag it to another category group.
+      const continueTileBtn = view.getByTestId('mac-quickbar-tile-rw-preset-continue').querySelector('button')!;
+      const navSection = view.getByTestId('mac-quickbar-category-nav');
+      fireEvent.pointerDown(continueTileBtn, { button: 0, pointerId: 7, clientX: 20, clientY: 20 });
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(view.getByTestId('mac-quickbar-drag-ghost')).toBeTruthy();
+      fireEvent.pointerMove(navSection, { pointerId: 7, clientX: 20, clientY: 20 });
+      expect(navSection.getAttribute('data-drop-target')).toBe('true');
+      fireEvent.pointerUp(navSection, { pointerId: 7, clientX: 20, clientY: 20 });
+      expect(navSection.querySelector('[data-quickbar-tile-id="rw-preset-continue"]')).toBeTruthy();
+
+      // Clicking a tile in edit mode opens editor prefilled with its phrase & auto-enter checkbox.
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      fireEvent.click(view.getByTestId('mac-quickbar-tile-rw-preset-continue').querySelector('button')!);
+      const autoEnterBox = view.getByLabelText('自动加回车 (Enter)') as HTMLInputElement;
+      expect(autoEnterBox.checked).toBe(true);
+
+      // Uncheck auto-enter and save -> sequence no longer ends with \r.
+      fireEvent.click(autoEnterBox);
+      fireEvent.click(view.getByRole('button', { name: '保存修改' }));
+      fireEvent.click(view.getByTestId('mac-quickbar-add-shortcut')); // exit edit mode
+
+      // Re-render with keysEnabled=true to verify phrase sends without \r after unchecking.
+      view.rerender(
+        <MacFloatingQuickBar
+          keysEnabled
+          clipboardHistory={[]}
+          onSendKey={vi.fn()}
+          onSendText={onSendText}
+          onSyncShortcuts={onSyncShortcuts}
+          onCopyToLocal={vi.fn()}
+          onPasteToRemote={vi.fn()}
+          onSyncNow={vi.fn()}
+        />,
+      );
+      fireEvent.click(view.getByRole('button', { name: '继续执行' }));
+      expect(onSendText).toHaveBeenLastCalledWith('继续执行');
+      fireEvent.click(view.getByRole('button', { name: '批准' }));
+      expect(onSendText).toHaveBeenLastCalledWith('批准\r');
+
+      // Remote account push updates the panel live (including deletions).
+      act(() => {
+        applyRemoteMacShortcutCatalog({
+          items: [{ id: 'esc', label: 'Esc', keyInput: { key: 'Escape', code: 'Escape' }, order: 0, builtIn: true, category: 'nav' }],
+          updatedAt: Date.now() + 60_000,
+          updatedByDeviceId: 'other-mac',
+        });
+      });
+      expect(view.queryByRole('button', { name: '批准' })).toBeNull();
+      expect(view.getByRole('button', { name: 'Esc' })).toBeTruthy();
+    } finally {
+      writeMacRelayAccount(null);
+      resetMacShortcutCatalogCacheForTests();
+      globalThis.fetch = origFetch;
+      vi.useRealTimers();
+    }
   });
 });

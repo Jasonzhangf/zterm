@@ -35,6 +35,7 @@ import {
   type HostSharedGroupSummary,
   type PanePlatform,
   DEFAULT_BRIDGE_PORT,
+  ZTERM_REMOTE_WINDOW_SHORTCUTS_PUSH_TOPIC,
 } from '@zterm/shared';
 import { loadWorkspaceProfile, saveWorkspaceProfile } from '@zterm/shared/workspace/workspace-profile';
 import { exportMacWorkbenchProfile, restoreMacWorkbenchProfile } from './workspace/workbench-profile';
@@ -81,6 +82,7 @@ import {
 import { clearLegacySharedGroupLayouts, hasClearedLegacySharedGroupLayouts } from './workspace/shared-group-layout-memory';
 import { MacServerDirectoryRail } from './server-directory/MacServerDirectoryRail';
 import {
+  buildMacTraversalSettingsFromRelayAccount,
   fetchGlobalNetworkPolicy,
   loginMacRelayAccount,
   projectRelayDirectoryToHosts,
@@ -91,6 +93,10 @@ import {
   type GlobalNetworkPriorityPolicy,
   type MacRelayAccountState,
 } from './server-directory/MacRelayAccount';
+import {
+  applyRemoteMacShortcutCatalog,
+  pullAccountMacShortcutCatalog,
+} from './remote-window/mac-shortcut-catalog-store';
 import { MacRelayLoginModal } from './server-directory/MacRelayLoginModal';
 import {
   activateAppTab,
@@ -2291,10 +2297,12 @@ const syncRelayHosts = (nextAccount: MacRelayAccountState) => {
   };
 useEffect(() => (!isLoaded || !relayAccount) ? undefined : (() => {
 syncRelayHosts(relayAccount);
+void pullAccountMacShortcutCatalog(relayAccount).catch(() => {});
 void refreshMacRelayAccount(relayAccount)
       .then((fresh) => {
         setRelayAccount(fresh);
         syncRelayHosts(fresh);
+        void pullAccountMacShortcutCatalog(fresh).catch(() => {});
         return fetchGlobalNetworkPolicy(fresh);
       })
       .then((policy: GlobalNetworkPriorityPolicy | null) => {
@@ -2302,6 +2310,105 @@ void refreshMacRelayAccount(relayAccount)
       })
       .catch((err) => { console.warn('[MacAppShell] relay account refresh failed:', err); });
 })(), [isLoaded]);
+useEffect(() => {
+  if (!relayAccount?.accessToken || !relayAccount?.relayBaseUrl) return undefined;
+  const traversal = buildMacTraversalSettingsFromRelayAccount(relayAccount)?.traversalRelay;
+  const wsBase = (relayAccount.wsDevicesUrl || traversal?.wsDevicesUrl || '').trim();
+  if (!wsBase || typeof WebSocket === 'undefined') return undefined;
+
+  let disposed = false;
+  let socket: WebSocket | null = null;
+  let reconnectTimer: number | null = null;
+  let attempt = 0;
+
+  const scheduleReconnect = () => {
+    if (disposed) return;
+    const delay = Math.min(30_000, 1500 * (2 ** Math.min(attempt, 5)));
+    attempt += 1;
+    reconnectTimer = window.setTimeout(() => {
+      reconnectTimer = null;
+      connect();
+    }, delay);
+  };
+
+  const connect = () => {
+    if (disposed) return;
+    let url: URL;
+    try {
+      url = new URL(wsBase);
+    } catch {
+      return;
+    }
+    url.searchParams.set('token', relayAccount.accessToken);
+    url.searchParams.set('deviceId', 'zterm-mac-client');
+    url.searchParams.set('deviceName', 'ZTerm Mac');
+    url.searchParams.set('platform', 'macos');
+    try {
+      socket = new WebSocket(url.toString());
+    } catch {
+      scheduleReconnect();
+      return;
+    }
+    socket.onopen = () => {
+      attempt = 0;
+    };
+    socket.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(String(event.data)) as {
+          type?: string;
+          payload?: {
+            topic?: unknown;
+            body?: { items?: unknown; updatedAt?: unknown; updatedByDeviceId?: unknown };
+          };
+        };
+        if (msg.type === 'app-topic-push' && msg.payload?.topic === ZTERM_REMOTE_WINDOW_SHORTCUTS_PUSH_TOPIC) {
+          const body = msg.payload.body;
+          if (body && Array.isArray(body.items) && typeof body.updatedAt === 'number') {
+            applyRemoteMacShortcutCatalog({
+              items: body.items as never,
+              updatedAt: body.updatedAt,
+              ...(typeof body.updatedByDeviceId === 'string' ? { updatedByDeviceId: body.updatedByDeviceId } : {}),
+            });
+          }
+        }
+      } catch {
+        // ignore non-json frames
+      }
+    };
+    socket.onclose = () => {
+      socket = null;
+      scheduleReconnect();
+    };
+    socket.onerror = () => {
+      // onclose handles reconnect
+    };
+  };
+
+  connect();
+
+  const onVisibilityOrFocus = () => {
+    if (document.visibilityState === 'visible') {
+      void pullAccountMacShortcutCatalog(relayAccount).catch(() => {});
+    }
+  };
+  window.addEventListener('focus', onVisibilityOrFocus);
+  document.addEventListener('visibilitychange', onVisibilityOrFocus);
+
+  return () => {
+    disposed = true;
+    window.removeEventListener('focus', onVisibilityOrFocus);
+    document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+    if (reconnectTimer !== null) {
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (socket) {
+      socket.onclose = null;
+      socket.close();
+      socket = null;
+    }
+  };
+}, [relayAccount?.accessToken, relayAccount?.relayBaseUrl, relayAccount?.wsDevicesUrl]);
 const handleCreateWindow = () => {
     void window.ztermMac?.windowManager?.createWindow();
   };
@@ -3474,11 +3581,13 @@ return true;
           const next = await loginMacRelayAccount(input);
           setRelayAccount(next);
           syncRelayHosts(next);
+          void pullAccountMacShortcutCatalog(next).catch(() => {});
         }}
         onRefresh={async () => (!relayAccount) ? undefined : (async () => {
 const next = await refreshMacRelayAccount(relayAccount);
 setRelayAccount(next);
 syncRelayHosts(next);
+void pullAccountMacShortcutCatalog(next).catch(() => {});
 })()}
         onLogout={() => {
           writeMacRelayAccount(null);

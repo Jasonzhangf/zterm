@@ -1,5 +1,6 @@
 import {
   ZTERM_QUICK_PHRASES_PUSH_TOPIC,
+  ZTERM_REMOTE_WINDOW_SHORTCUTS_PUSH_TOPIC,
   evaluateFrameDispatchTable,
   isAccountBroadcastTopic,
   type FrameDispatchRow,
@@ -41,6 +42,7 @@ import {
   type GlobalNetworkPriorityPolicy,
 } from './network-policy-store';
 import { RelayQuickPhrasesStore } from './quick-phrases-store';
+import { RelayRemoteWindowShortcutsStore } from './remote-window-shortcuts-store';
 import {
   asString,
   clientPeerLeaseKey,
@@ -257,6 +259,9 @@ const networkPolicyStore = USE_SQLITE ? null : new RelayNetworkPolicyStore(
 const quickPhrasesStore = USE_SQLITE ? null : new RelayQuickPhrasesStore(
   join(dirname(STORE_PATH), 'quick-phrases.json'),
 );
+const remoteWindowShortcutsStore = USE_SQLITE ? null : new RelayRemoteWindowShortcutsStore(
+  join(dirname(STORE_PATH), 'remote-window-shortcuts.json'),
+);
 
 interface RelayRequestUser extends TraversalRelayPublicUser {
   role: CasdoorRole;
@@ -304,6 +309,8 @@ const dataOps = {
   writeNetworkPolicy: (userId: string, body: unknown) => (sqliteStore ? sqliteStore.writeNetworkPolicy(userId, body) : networkPolicyStore!.write(userId, body)),
   listQuickPhrases: (userId: string) => (sqliteStore ? sqliteStore.listQuickPhrases(userId) : quickPhrasesStore!.list(userId)),
   mergeQuickPhrases: (userId: string, incoming: unknown) => (sqliteStore ? sqliteStore.mergeQuickPhrases(userId, incoming) : quickPhrasesStore!.merge(userId, incoming)),
+  readRemoteWindowShortcuts: (userId: string) => (sqliteStore ? sqliteStore.readRemoteWindowShortcuts(userId) : remoteWindowShortcutsStore!.read(userId)),
+  writeRemoteWindowShortcuts: (userId: string, incoming: unknown) => (sqliteStore ? sqliteStore.writeRemoteWindowShortcuts(userId, incoming) : remoteWindowShortcutsStore!.write(userId, incoming)),
 };
 
 function requireSqliteStore(): RelaySqliteStore {
@@ -1161,6 +1168,36 @@ return undefined;
       const phrases = dataOps.mergeQuickPhrases(user.id, body.phrases);
       broadcastAccountTopicPush(user.id, ZTERM_QUICK_PHRASES_PUSH_TOPIC, { phrases });
       serveJson(response, { ok: true, phrases });
+    },
+  },
+  {
+    id: 'remote-window-shortcuts-get', methods: ['GET'], exactPaths: ['/api/remote-window-shortcuts'], auth: 'bearer-strict',
+    handle: ({ response, user }) => {
+      const snapshot = dataOps.readRemoteWindowShortcuts(user.id);
+      serveJson(response, { ok: true, ...snapshot });
+    },
+  },
+  {
+    id: 'remote-window-shortcuts-put', methods: ['PUT'], exactPaths: ['/api/remote-window-shortcuts'], auth: 'bearer-strict',
+    bodySchema: { allowedKeys: ['items', 'updatedAt', 'updatedByDeviceId'], errorCode: 'invalid_remote_window_shortcuts' },
+    handle: ({ response, user, body }) => {
+      try {
+        const result = dataOps.writeRemoteWindowShortcuts(user.id, body);
+        if (result.applied) {
+          broadcastAccountTopicPush(user.id, ZTERM_REMOTE_WINDOW_SHORTCUTS_PUSH_TOPIC, {
+            items: result.items,
+            updatedAt: result.updatedAt,
+            ...(result.updatedByDeviceId ? { updatedByDeviceId: result.updatedByDeviceId } : {}),
+          });
+        }
+        serveJson(response, { ok: true, ...result });
+      } catch (error) {
+        throw new ApiRouteError(
+          400,
+          'invalid_remote_window_shortcuts',
+          error instanceof Error ? error.message : String(error),
+        );
+      }
     },
   },
   {
