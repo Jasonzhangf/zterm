@@ -37,7 +37,7 @@ const SAMPLE_CONTROL = {
       currentValue: 'preset',
     },
   ],
-  virtualDisplayPresets: [{ label: '600×800', width: 600, height: 800 }],
+  virtualDisplayPresets: [{ label: '600×720', width: 600, height: 720 }],
 };
 
 describe('host-stream-control', () => {
@@ -58,7 +58,7 @@ describe('host-stream-control', () => {
     expect(parsed?.digest).toBe('abc123');
     expect(parsed?.groupControls[0]?.key).toBe('atlasBandwidthStrategy');
     expect(parsed?.streamControls[0]?.options.map((o) => o.value)).toEqual(['preset', 'h264', 'hevc']);
-    expect(parsed?.virtualDisplayPresets).toEqual([{ label: '600×800', width: 600, height: 800 }]);
+    expect(parsed?.virtualDisplayPresets).toEqual([{ label: '600×720', width: 600, height: 720 }]);
   });
 
   it('returns null when relay app is offline or schema missing', () => {

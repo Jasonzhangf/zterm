@@ -460,7 +460,8 @@ fn classify_virtual_display_validation(_: &SharedRemoteWindowColdPolicy, r: Shar
     let even_range = is_int(w) && is_int(h) && w >= 320.0 && w <= 4096.0 && h >= 320.0 && h <= 4096.0
         && w % 2.0 == 0.0 && h % 2.0 == 0.0;
     let within = even_range && w * h <= 8_388_608.0;
-    let error = validate_virtual_display_size([even_range, within])?;
+    let portrait = is_int(w) && is_int(h) && w < h;
+    let error = validate_virtual_display_size([even_range, within, portrait])?;
     Ok(json!({"error": error}))
 }
 fn decide_virtual_display_validation(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(json!({"error": f["error"]})) }

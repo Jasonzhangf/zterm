@@ -27,13 +27,13 @@ import {
 } from './stage-layout-config';
 
 describe('virtual touch display portrait presets', () => {
-  it('defaults to 600x800 portrait and exposes only the three confirmed portrait presets', () => {
+  it('defaults to 600x720 portrait and exposes only the three confirmed portrait presets', () => {
     expect(VIRTUAL_DISPLAY_DEFAULT_WIDTH).toBe(600);
-    expect(VIRTUAL_DISPLAY_DEFAULT_HEIGHT).toBe(800);
+    expect(VIRTUAL_DISPLAY_DEFAULT_HEIGHT).toBe(720);
     const defaultPreset = VIRTUAL_DISPLAY_RESOLUTION_PRESETS.find((p) => p.isDefault);
-    expect(defaultPreset).toMatchObject({ width: 600, height: 800, orientation: 'portrait' });
+    expect(defaultPreset).toMatchObject({ width: 600, height: 720, orientation: 'portrait' });
     expect(VIRTUAL_DISPLAY_RESOLUTION_PRESETS.map((p) => [p.width, p.height])).toEqual([
-      [600, 800],
+      [600, 720],
       [800, 1000],
       [1080, 1440],
     ]);

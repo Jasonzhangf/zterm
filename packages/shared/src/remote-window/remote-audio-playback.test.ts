@@ -69,12 +69,16 @@ describe('remote-audio-playback & virtual-display-size', () => {
   });
 
   it('validates and persists manual virtual display dimensions', () => {
-    expect(validateVirtualDisplayDimensions(1920, 1080)).toBeNull();
-    expect(validateVirtualDisplayDimensions(3840, 2160)).toBeNull();
+    expect(validateVirtualDisplayDimensions(600, 720)).toBeNull();
+    expect(validateVirtualDisplayDimensions(1080, 1440)).toBeNull();
+    expect(validateVirtualDisplayDimensions(1920, 1080)).toContain('竖屏');
+    expect(validateVirtualDisplayDimensions(3840, 2160)).toContain('竖屏');
+    expect(validateVirtualDisplayDimensions(600, 600)).toContain('竖屏');
     expect(validateVirtualDisplayDimensions(333, 800)).toContain('320–4096');
     expect(validateVirtualDisplayDimensions(4096, 2050)).toContain('8388608');
-    expect(writeSavedVirtualDisplayDimensions(1920, 1080)).toBe(true);
-    expect(readSavedVirtualDisplayDimensions()).toEqual({ width: 1920, height: 1080 });
+    expect(writeSavedVirtualDisplayDimensions(1920, 1080)).toBe(false);
+    expect(writeSavedVirtualDisplayDimensions(700, 900)).toBe(true);
+    expect(readSavedVirtualDisplayDimensions()).toEqual({ width: 700, height: 900 });
     expect(writeSavedVirtualDisplayDimensions(333, 800)).toBe(false);
   });
 

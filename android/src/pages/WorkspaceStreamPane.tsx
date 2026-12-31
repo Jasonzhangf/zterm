@@ -17,7 +17,7 @@ import { resolveWorkspaceHostByConnectionRef } from '../lib/workspace-persistenc
 import { resolveCanonicalMachineGroupKey } from '../lib/workspace-composition';
 import { subscribeNativeForegroundResume, subscribeNativeNetworkChange } from '../lib/native-lifecycle-channel';
 import type { TerminalPageProps } from './terminal-page-types';
-import { readHarmonyDeviceProfile, subscribeHarmonyDeviceProfile } from '../lib/harmony-continuation';
+import { subscribeHarmonyDeviceProfile } from '../lib/harmony-continuation';
 import { hasDirectIpEndpoint } from '../lib/network-target';
 import {
   decideVirtualDisplayTargetSizeAction,
@@ -26,13 +26,9 @@ import {
   type VirtualDisplayTargetSizeSource,
 } from '../lib/harmony-continuation-policy';
 import {
-  computeAdaptiveVirtualDisplaySize,
   isMobileSoftKeyboardActive,
   isWorkspaceVirtualDisplayTarget,
-  measureStreamContainerViewport,
-  resolveActiveSoftKeyboardInsetPx,
   resolveWorkspaceStreamTarget,
-  resolveWorkspaceVirtualDisplaySize,
   type SavedApplication,
   type WorkspaceStreamTargetKind,
 } from './workspace-stream-target';
@@ -67,15 +63,10 @@ function resolveClientVirtualDisplayTarget(input: {
   readonly withinImeSettleWindow: boolean;
   readonly source: VirtualDisplayTargetSizeSource;
 }): { readonly target: RemoteWindowStreamTargetManifest | null; readonly action: VirtualDisplayTargetSizeAction } {
-  const { targets, resolvedTarget, kind, grouped, hasExplicitSize, isDetachedFloatingHost, imeActive, withinImeSettleWindow, source } = input;
-  const isAutoBrowser = resolvedTarget?.videoTarget.windowId === 'browser:auto';
+  const { resolvedTarget, grouped, hasExplicitSize, isDetachedFloatingHost, imeActive, withinImeSettleWindow, source } = input;
   const isVirtualDisplay = Boolean(resolvedTarget && isWorkspaceVirtualDisplayTarget(resolvedTarget));
-  const eligibleVirtual = Boolean(
-    resolvedTarget
-    && ((kind === 'host-browser' && (isAutoBrowser || isVirtualDisplay)) || (kind === 'stream' && isVirtualDisplay)),
-  );
   const action = decideVirtualDisplayTargetSizeAction({
-    isVirtualDisplay: eligibleVirtual,
+    isVirtualDisplay,
     grouped,
     hasExplicitSize,
     isDetachedFloatingHost,
@@ -83,28 +74,9 @@ function resolveClientVirtualDisplayTarget(input: {
     withinImeSettleWindow,
     source,
   });
-  if (action !== 'adapt-to-container' || !resolvedTarget) {
-    return { target: resolvedTarget, action };
-  }
-  const virtualTemplates = targets.filter(isWorkspaceVirtualDisplayTarget);
-  if (virtualTemplates.length !== 1) {
-    return { target: resolvedTarget, action: 'keep-target' };
-  }
-  const profile = readHarmonyDeviceProfile();
-  const container = measureStreamContainerViewport(undefined, {
-    keyboardInsetPx: resolveActiveSoftKeyboardInsetPx(),
-  });
-  const nextSize = computeAdaptiveVirtualDisplaySize(container.width, container.height, profile.deviceType);
-  const nextTarget = (isVirtualDisplay
-    && resolvedTarget.videoTarget.windowBoundsTopLeftPx?.width === nextSize.width
-    && resolvedTarget.videoTarget.windowBoundsTopLeftPx?.height === nextSize.height)
-    ? resolvedTarget
-    : (resolveWorkspaceVirtualDisplaySize(
-        virtualTemplates[0]!,
-        nextSize,
-        resolvedTarget.adaptedAppTarget ?? (isAutoBrowser ? resolvedTarget : null),
-      ) ?? resolvedTarget);
-  return { target: nextTarget, action };
+  // Portrait target resolution is only changed explicitly by the user; container/device
+  // profile changes never derive or resize virtual display dimensions.
+  return { target: resolvedTarget, action: action === 'defer-until-ime-close' ? action : 'keep-target' };
 }
 
 type Launch = NonNullable<TerminalPageProps['pendingStreamLaunchIntent']>;
@@ -230,7 +202,7 @@ const streamOwner = useRef<string | null>(null);
 const primary = useRef(content.targetRef).current;
 const bindings = useRef<SavedApplication[]>(atlasBindings ?? [content]).current;
 const grouped = members.length !== 1;
-const hasExplicitVirtualSize = Boolean(content.explicitVirtualSize || content.virtualDisplaySizeMode === 'manual');
+const hasExplicitVirtualSize = Boolean(content.explicitVirtualSize);
 const floatingDetached = Boolean(isDetachedFloatingHost || detachedToFloating);
 const host = resolveWorkspaceHostByConnectionRef(workspaceHosts, content.connectionRef);
 const controls = workspaceControls.filter(item => host && sessionSemanticOwnersMatch(host, item));

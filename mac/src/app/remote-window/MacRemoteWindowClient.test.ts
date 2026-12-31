@@ -2295,25 +2295,25 @@ describe('MacRemoteWindowClient', () => {
       inputTarget: { kind: 'desktop-display', pid: 0, windowId: 'display:1' },
     } as RemoteWindowStreamTargetManifest;
     const virtualTemplate: RemoteWindowStreamTargetManifest = {
-      streamTargetId: 'app-window:0:display:virtual:600x800',
-      capture: { displayId: 0, displayBoundsTopLeftPx: { x: 0, y: 0, width: 600, height: 800 } },
+      streamTargetId: 'app-window:0:display:virtual:600x720',
+      capture: { displayId: 0, displayBoundsTopLeftPx: { x: 0, y: 0, width: 600, height: 720 } },
       videoTarget: {
         kind: 'desktop-display',
         pid: 0,
-        windowId: 'display:virtual:600x800',
+        windowId: 'display:virtual:600x720',
         appBundleId: 'com.zterm.virtual-display',
         title: '触控扩展屏',
-        windowBoundsTopLeftPx: { x: 0, y: 0, width: 600, height: 800 },
+        windowBoundsTopLeftPx: { x: 0, y: 0, width: 600, height: 720 },
       },
-      inputTarget: { kind: 'desktop-display', pid: 0, windowId: 'display:virtual:600x800' },
+      inputTarget: { kind: 'desktop-display', pid: 0, windowId: 'display:virtual:600x720' },
     } as RemoteWindowStreamTargetManifest;
     const client = new MacRemoteWindowClient(
       transport,
       true,
       'standalone-virtual-test',
-      'app-window:0:display:virtual:1440x900',
+      'app-window:0:display:virtual:900x1440',
       undefined,
-      { targetRef: 'app-window:0:display:virtual:1440x900', appBundleId: 'com.zterm.virtual-display' },
+      { targetRef: 'app-window:0:display:virtual:900x1440', appBundleId: 'com.zterm.virtual-display' },
       undefined,
       'standalone',
     );
@@ -2322,8 +2322,8 @@ describe('MacRemoteWindowClient', () => {
         type: 'remote-window-targets-response',
         payload: { targets: [physicalMain, virtualTemplate], activeGroups: [] },
       } as unknown as BridgeServerMessage);
-      expect(client.getSnapshot().activeTarget?.streamTargetId).toBe('app-window:0:display:virtual:1440x900');
-      expect(client.getSnapshot().activeTarget?.videoTarget.windowBoundsTopLeftPx).toMatchObject({ width: 1440, height: 900 });
+      expect(client.getSnapshot().activeTarget?.streamTargetId).toBe('app-window:0:display:virtual:900x1440');
+      expect(client.getSnapshot().activeTarget?.videoTarget.windowBoundsTopLeftPx).toMatchObject({ width: 900, height: 1440 });
       const startMsg = sent.find((m) => m.type === 'remote-window-stream-start-v2-request');
       expect(startMsg).toBeDefined();
     } finally {

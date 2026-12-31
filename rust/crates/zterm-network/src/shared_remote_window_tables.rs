@@ -110,10 +110,11 @@ pub fn atlas_focus_uv_crop_enabled(facts: [bool; 2]) -> Result<bool, String> {
 // --- virtual display size validation ---
 pub const VIRTUAL_DISPLAY_SIZE_RANGE_ERROR: &str = "虚拟扩展屏宽高必须为偶数且范围为 320–4096";
 pub const VIRTUAL_DISPLAY_SIZE_AREA_ERROR: &str = "虚拟扩展屏面积不能超过 8388608 像素";
+pub const VIRTUAL_DISPLAY_SIZE_PORTRAIT_ERROR: &str = "虚拟扩展屏必须为竖屏（宽 < 高）";
 
-// Facts: [evenInRange, withinArea]
+// Facts: [evenInRange, withinArea, portrait]
 
-pub fn validate_virtual_display_size(facts: [bool; 2]) -> Result<Option<&'static str>, String> {
+pub fn validate_virtual_display_size(facts: [bool; 3]) -> Result<Option<&'static str>, String> {
     decide(VIRTUAL_DISPLAY_SIZE_RULES, facts)
 }
 
@@ -416,6 +417,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn virtual_display_size_validation_rejects_landscape_and_odd_dimensions() {
+        assert_eq!(validate_virtual_display_size([true, true, true]).unwrap(), None);
+        assert_eq!(validate_virtual_display_size([true, true, false]).unwrap(), Some(VIRTUAL_DISPLAY_SIZE_PORTRAIT_ERROR));
+        assert_eq!(validate_virtual_display_size([false, true, true]).unwrap(), Some(VIRTUAL_DISPLAY_SIZE_RANGE_ERROR));
+    }
+
+    #[test]
     fn boolean_tables_are_unique_and_total() {
         for bits in 0..(1u32 << 4) {
             let f = [(bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0, (bits & 8) != 0];
@@ -427,12 +435,12 @@ mod tests {
             stage_side_gutter_side_rails(f).unwrap();
             resolve_display_app_mover(f).unwrap();
             atlas_focus_uv_crop_enabled(f).unwrap();
-            validate_virtual_display_size(f).unwrap();
             source_picker_visible_kinds(f).unwrap();
             source_picker_show_shared_group(f).unwrap();
         }
         for bits in 0..(1u32 << 3) {
             let f = [(bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0];
+            validate_virtual_display_size(f).unwrap();
             resolve_focus_canvas_backend(f).unwrap();
             resolve_source_picker_launcher(f).unwrap();
         }

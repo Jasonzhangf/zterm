@@ -24,7 +24,7 @@ function makePhysicalDisplay(windowId: string, title: string): RemoteWindowStrea
   } as RemoteWindowStreamTargetManifest;
 }
 
-function makeVirtualTemplate(width = 600, height = 800): RemoteWindowStreamTargetManifest {
+function makeVirtualTemplate(width = 600, height = 720): RemoteWindowStreamTargetManifest {
   const windowId = `display:virtual:${width}x${height}`;
   return {
     streamTargetId: `app-window:0:${windowId}`,
@@ -48,13 +48,14 @@ describe('mac-virtual-display-policy', () => {
     expect(isVirtualDisplayTargetId('app-window:0:display:1')).toBe(false);
     expect(parseVirtualDisplayTargetId('app-window:0:display:virtual:800x1066')).toEqual({ width: 800, height: 1066 });
     expect(parseVirtualDisplayTargetId('display:1')).toBeNull();
+    expect(parseVirtualDisplayTargetId('app-window:0:display:virtual:1280x800')).toBeNull();
     expect(isVirtualDisplayTarget(makeVirtualTemplate())).toBe(true);
     expect(isVirtualDisplayTarget(makePhysicalDisplay('display:1', 'Main'))).toBe(false);
   });
 
   it('synthesizes sized virtual display target from template and never falls back to physical main display', () => {
     const main = makePhysicalDisplay('display:1', 'Main');
-    const template = makeVirtualTemplate(600, 800);
+    const template = makeVirtualTemplate(600, 720);
     const resolved = resolvePreferredDisplayTarget({
       targets: [main, template],
       preferredTargetId: 'app-window:0:display:virtual:800x1066',
@@ -83,7 +84,7 @@ describe('mac-virtual-display-policy', () => {
   it('preserves secondary physical display and defaults to first physical display when unpreferred', () => {
     const main = makePhysicalDisplay('display:1', 'Main');
     const secondary = makePhysicalDisplay('display:2', 'Secondary');
-    const template = makeVirtualTemplate(600, 800);
+    const template = makeVirtualTemplate(600, 720);
 
     expect(resolvePreferredDisplayTarget({
       targets: [main, secondary, template],

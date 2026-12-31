@@ -889,7 +889,7 @@ onConnectStreamTarget?.(
   adapted ?? resolvedTarget,
   selectedKind,
   currentStreamTargets ?? undefined,
-  { routingMode: adapted ? 'standalone-virtual-display' : 'direct-solo-app', ...(adapted ? { virtualDisplaySizeMode: 'adaptive' } : {}) },
+  { routingMode: adapted ? 'standalone-virtual-display' : 'direct-solo-app', ...(adapted ? { virtualDisplaySizeMode: 'manual', explicitVirtualSize: true } : {}) },
 );
 return;
 }
@@ -1097,10 +1097,8 @@ setWorkspaceVirtualError(null);
 return;
 }
 const legacy = {
-      landscape: ['1280', '800'],
       portrait: [String(VIRTUAL_DISPLAY_DEFAULT_WIDTH), String(VIRTUAL_DISPLAY_DEFAULT_HEIGHT)],
-      '4k': ['3840', '2160'],
-    }[preset as 'landscape' | 'portrait' | '4k'];
+    }[preset as 'portrait'];
 if ((legacy)) {
   setWorkspaceVirtualWidth(legacy[0]);
   setWorkspaceVirtualHeight(legacy[1]);

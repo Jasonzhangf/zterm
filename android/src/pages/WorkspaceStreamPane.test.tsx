@@ -1044,7 +1044,7 @@ it('does not resize or remount a virtual display during IME window-resize or wit
     const view = render(renderPane(0));
     const el = await screen.findByTestId('vdisp-target');
     const initialTarget = el.textContent;
-    expect(initialTarget).toBe('app-window:0:display:virtual:1036x796');
+    expect(initialTarget).toBe('app-window:0:display:virtual:1036x1188');
     const initialNonce = el.dataset.nonce;
 
     vi.useFakeTimers();
@@ -1077,7 +1077,7 @@ it('does not resize or remount a virtual display during IME window-resize or wit
   }
 });
 
-it('defers real device-profile resize while IME is open and applies it after IME closes', async () => {
+it('never resizes or remounts a virtual display after device-profile changes and IME close', async () => {
   const prevInset = (window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number }).__ZTERM_HARMONY_KEYBOARD_INSET_PX;
   const prevProfile = window.__ZTERM_HARMONY_DEVICE_PROFILE;
   const origW = window.innerWidth;
@@ -1089,7 +1089,7 @@ it('defers real device-profile resize while IME is open and applies it after IME
     const view = render(renderPane(0));
     const el = await screen.findByTestId('vdisp-target');
     const initialTarget = el.textContent;
-    expect(initialTarget).toBe('app-window:0:display:virtual:1036x796');
+    expect(initialTarget).toBe('app-window:0:display:virtual:1036x1188');
 
     vi.useFakeTimers();
     // Open IME, then fire real device-profile change (e.g. unfold to 640x480)
@@ -1103,16 +1103,18 @@ it('defers real device-profile resize while IME is open and applies it after IME
       window.dispatchEvent(new CustomEvent('zterm-harmony-device-profile', { detail: nextProfile }));
       vi.advanceTimersByTime(500);
     });
-    // Still deferred while IME is open
+    // Container/device profile changes never rewrite the chosen virtual display resolution.
     expect(screen.getByTestId('vdisp-target').textContent).toBe(initialTarget);
+    const initialNonce = el.dataset.nonce;
 
-    // Close IME and wait past settle window -> deferred profile resize applies
+    // Close IME and wait past settle window -> still unchanged (no adaptive resize).
     (window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number }).__ZTERM_HARMONY_KEYBOARD_INSET_PX = 0;
     view.rerender(renderPane(0));
     await act(async () => {
       vi.advanceTimersByTime(1000);
     });
-    expect(screen.getByTestId('vdisp-target').textContent).toBe('app-window:0:display:virtual:1280x960');
+    expect(screen.getByTestId('vdisp-target').textContent).toBe(initialTarget);
+    expect(screen.getByTestId('vdisp-target').dataset.nonce).toBe(initialNonce);
   } finally {
     (window as Window & { __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number }).__ZTERM_HARMONY_KEYBOARD_INSET_PX = prevInset;
     window.__ZTERM_HARMONY_DEVICE_PROFILE = prevProfile;
@@ -1134,20 +1136,20 @@ it('keeps exact manual virtual display resolution (500x600) on wide viewport and
     window.__ZTERM_HARMONY_DEVICE_PROFILE = { deviceType: 'tablet', formFactor: 'tablet', widthVp: 1480, heightVp: 924, landscape: true };
     const host = { id: 'win-host', daemonHostId: 'jason-hw-desktop' };
     const virtualTemplate = {
-      streamTargetId: 'app-window:0:display:virtual:1280x800',
+      streamTargetId: 'app-window:0:display:virtual:800x1280',
       streamMode: 'interactive',
       workspaceAtlas: false,
       workspaceAtlasSlots: false,
       workspaceTransactions: false,
-      capture: { displayBoundsTopLeftPx: { x: 0, y: 0, width: 1280, height: 800 } },
+      capture: { displayBoundsTopLeftPx: { x: 0, y: 0, width: 800, height: 1280 } },
       videoTarget: {
         kind: 'app-window',
         pid: 0,
-        windowId: 'display:virtual:1280x800',
+        windowId: 'display:virtual:800x1280',
         appBundleId: 'com.zterm.virtual-display',
         title: '触控扩展屏',
-        windowBoundsTopLeftPx: { x: 0, y: 0, width: 1280, height: 800 },
-        cropRectTopLeftPx: { x: 0, y: 0, width: 1280, height: 800 },
+        windowBoundsTopLeftPx: { x: 0, y: 0, width: 800, height: 1280 },
+        cropRectTopLeftPx: { x: 0, y: 0, width: 800, height: 1280 },
       },
       inputTarget: { kind: 'app-window' },
     };
