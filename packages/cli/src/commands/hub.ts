@@ -43,7 +43,9 @@ import {
   isCliHubRoutePreference,
   isCliHubStorageKind,
 } from '../operators/cli-hub-chips.js';
+import { withBearerAuthHeaders } from '../../../shared/src/connection/auth-headers.js';
 import type { TerminalMuxTargetClientMessage } from '../../../shared/src/connection/protocol.js';
+import { readLocalDaemonConfig } from '../local-daemon-config.js';
 import {
   DEFAULT_REMOTE_INBOX_DIR,
   downloadRemoteFile,
@@ -611,12 +613,9 @@ async function notifyLocalDaemonPushIfConfigured(
   const storeDir = dirname(context.store.path);
   if (storeDir !== join(homedir(), '.zterm') || typeof fetch !== 'function') return { pushed: false };
   try {
-    const rawCfg = await readFile(join(storeDir, 'config.json'), 'utf8');
-    const cfg = JSON.parse(rawCfg) as { port?: number; authToken?: string };
-    const port = typeof cfg.port === 'number' && cfg.port > 0 ? cfg.port : 3333;
-    const headers: Record<string, string> = { 'content-type': 'application/json' };
-    if (typeof cfg.authToken === 'string' && cfg.authToken.trim()) headers.authorization = `Bearer ${cfg.authToken.trim()}`;
-    const resp = await fetch(`http://127.0.0.1:${port}/api/v1/deliveries`, {
+    const cfg = await readLocalDaemonConfig(storeDir);
+    const headers = withBearerAuthHeaders('daemon_auth', cfg.authToken, { 'content-type': 'application/json' });
+    const resp = await fetch(`http://127.0.0.1:${cfg.port}/api/v1/deliveries`, {
       method: 'POST',
       headers,
       body: JSON.stringify({

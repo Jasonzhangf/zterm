@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { buildBearerAuthHeader } from '../../../shared/src/connection/auth-headers.js';
+import { readLocalDaemonConfig } from '../local-daemon-config.js';
 import { DEFAULT_REMOTE_INBOX_DIR, uploadRemoteFile } from '../remote-transfer.js';
 import { appendTransferLog } from '../transfer-log.js';
 import { parseSlot, type MainContext } from './cli-context.js';
@@ -41,17 +42,9 @@ interface LocalDaemonConnection {
 
 async function resolveLocalDaemon(explicitUrl?: string, env?: NodeJS.ProcessEnv): Promise<LocalDaemonConnection> {
   const ztermDir = env?.ZTERM_HOME || join(homedir(), '.zterm');
-  let port = 3333;
-  let token = env?.ZTERM_AUTH_TOKEN || '';
-
-  try {
-    const rawCfg = await readFile(join(ztermDir, 'config.json'), 'utf8');
-    const cfg = JSON.parse(rawCfg) as { port?: number; authToken?: string };
-    if (typeof cfg.port === 'number' && cfg.port > 0) port = cfg.port;
-    if (!token && typeof cfg.authToken === 'string') token = cfg.authToken;
-  } catch {
-    // ignore missing config.json
-  }
+  const cfg = await readLocalDaemonConfig(ztermDir);
+  const port = cfg.port;
+  const token = env?.ZTERM_AUTH_TOKEN || cfg.authToken;
 
   let baseUrl = explicitUrl?.trim() || `http://127.0.0.1:${port}`;
   if (!explicitUrl) {

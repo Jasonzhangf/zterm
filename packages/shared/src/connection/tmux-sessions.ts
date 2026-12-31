@@ -2,7 +2,7 @@ import { buildBridgeUrlFromTarget } from './bridge-url';
 import {
   buildTerminalMuxHello,
   buildTerminalMuxTargetMessage,
-  isTerminalMuxServerFrame,
+  parseTerminalMuxServerFrame,
   sendTerminalMuxClientFrame,
   type TerminalMuxServerFrame,
   type TerminalMuxTargetClientMessage,
@@ -51,12 +51,12 @@ function sendTmuxRequest(target: BridgeTarget, message: TmuxRequest, overrideUrl
 
     ws.onmessage = (event) => {
       try {
-        const frame: unknown = JSON.parse(String(event.data));
-        if ((!isTerminalMuxServerFrame(frame))) {
+        const frame = parseTerminalMuxServerFrame(event.data);
+        if ((!frame)) {
           finish(new Error('Invalid daemon session control response'));
           return;
         }
-        const liveFrame = frame as TerminalMuxServerFrame;
+        const liveFrame = frame;
         if ((liveFrame.type === 'mux-error')) {
           const errorFrame = liveFrame as Extract<TerminalMuxServerFrame, { type: 'mux-error' }>;
           finish(new Error(errorFrame.payload.message));

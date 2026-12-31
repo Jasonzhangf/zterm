@@ -51,6 +51,7 @@ export class ConfigStoreError extends Error {
 
 export interface SharedConfigStoreOptions {
   homeDir?: string;
+  configPath?: string;
   lockTimeoutMs?: number;
   lockRetryMs?: number;
 }
@@ -101,7 +102,7 @@ export class SharedConfigStore {
   private readonly lockRetryMs: number;
 
   constructor(options: SharedConfigStoreOptions = {}) {
-    this.path = getSharedConfigPath(options.homeDir);
+    this.path = options.configPath ?? getSharedConfigPath(options.homeDir);
     this.lockPath = `${this.path}.lock`;
     this.lockTimeoutMs = positiveDuration(options.lockTimeoutMs, DEFAULT_LOCK_TIMEOUT_MS);
     this.lockRetryMs = Math.max(1, positiveDuration(options.lockRetryMs, DEFAULT_LOCK_RETRY_MS));

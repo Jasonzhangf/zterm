@@ -1,4 +1,4 @@
-import { isNonMuxBridgeServerMessage, type BridgeServerMessage } from './protocol';
+import { decodeWireJsonObject, encodeWireJsonFrame, isNonMuxBridgeServerMessage, parseWireTypedMessage, type BridgeServerMessage } from './protocol';
 import type { TerminalSessionBackendKind } from './terminal-session-protocol';
 
 /**
@@ -116,16 +116,13 @@ export function buildMuxChannelOpenFrame(input: MuxChannelOpenInput): string {
 }
 
 export function wrapMuxOutboundJson(data: string, channelId: string, nowMs = Date.now()): string {
-  try {
-    const parsed = JSON.parse(data) as { type?: string };
-    const msgType = parsed?.type ?? '';
-    if ((msgType.startsWith('mux-'))) return data;
-    if ((msgType === 'ping')) return JSON.stringify({ type: 'mux-ping', payload: { sentAt: nowMs } });
-    if ((MUX_TARGET_LANE_MESSAGE_TYPES.has(msgType))) return JSON.stringify({ type: 'mux-target-message', payload: { message: parsed } });
-    return JSON.stringify({ type: 'mux-channel-message', payload: { channelId, message: parsed } });
-  } catch {
-    return data;
-  }
+  const parsed = parseWireTypedMessage(data);
+  if (!parsed) return data;
+  const msgType = parsed.type;
+  if (msgType.startsWith('mux-')) return data;
+  if (msgType === 'ping') return encodeWireJsonFrame({ type: 'mux-ping', payload: { sentAt: nowMs } });
+  if (MUX_TARGET_LANE_MESSAGE_TYPES.has(msgType)) return encodeWireJsonFrame({ type: 'mux-target-message', payload: { message: parsed } });
+  return encodeWireJsonFrame({ type: 'mux-channel-message', payload: { channelId, message: parsed } });
 }
 
 export type UnwrappedMuxFrame =
@@ -177,11 +174,7 @@ export const MUX_SERVER_FRAME_UNWRAP_TABLE: Readonly<
 });
 
 export function unwrapMuxServerFrame(rawData: string): UnwrappedMuxFrame {
-let raw: RawMuxWireEnvelope;
-try {
-    raw = JSON.parse(rawData) as RawMuxWireEnvelope;
-  } catch {
-    return { kind: 'ignore' };
-  }
+const raw = decodeWireJsonObject(rawData) as RawMuxWireEnvelope | null;
+if (!raw) return { kind: 'ignore' };
 return (typeof raw.type === 'string' && Object.prototype.hasOwnProperty.call(MUX_SERVER_FRAME_UNWRAP_TABLE, raw.type)) ? (MUX_SERVER_FRAME_UNWRAP_TABLE[raw.type]!(raw)) : isNonMuxBridgeServerMessage(raw) ? ({ kind: 'message', message: raw }) : ({ kind: 'ignore' });
 }

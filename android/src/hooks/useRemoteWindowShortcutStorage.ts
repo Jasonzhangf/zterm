@@ -6,6 +6,7 @@ import {
   normalizeRemoteWindowShortcutUpdatedAt,
   readCanonicalRemoteWindowShortcutsCache,
   reconcileRemoteWindowShortcutCatalog,
+  resolveDefaultBrowserStorage,
   writeCanonicalRemoteWindowShortcutsCache,
   type SyncedRemoteWindowShortcutCatalogSnapshot,
   type SyncedRemoteWindowShortcutItem,
@@ -20,11 +21,7 @@ import {
 export const remoteWindowShortcutActionsSignalChannel = createTypedSignalChannel<RemoteWindowShortcutAction[]>();
 
 function browserLocalStorage(): Storage | null {
-  try {
-    return typeof window !== 'undefined' ? window.localStorage : null;
-  } catch {
-    return null;
-  }
+  return resolveDefaultBrowserStorage('local') as Storage | null;
 }
 
 export function readStoredRemoteWindowShortcutActions(): RemoteWindowShortcutAction[] {

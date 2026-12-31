@@ -15,6 +15,7 @@ import {
   classifyTerminalMuxClientFrameLane,
   encodeWireJsonFrame,
   isTerminalMuxServerFrame,
+  parseTerminalMuxServerFrame,
   sendTerminalMuxClientFrame,
   type TerminalBackendKind,
   type TerminalMuxChannelClientMessage,
@@ -613,19 +614,8 @@ return undefined;
 }
 
   private handleSocketMessage(attemptId: AttemptId, data: string | ArrayBuffer) {
-let value: unknown;
-try {
-      value = JSON.parse(decodeMessageData(data)) as unknown;
-    } catch (error) {
-      this.handleAttemptFailure(attemptId, {
-        stage: 'mux',
-        kind: 'protocol',
-        code: 'invalid-json',
-        cause: error,
-      });
-      return;
-    }
-if ((!isTerminalMuxServerFrame(value))) {
+const value = parseTerminalMuxServerFrame(data);
+if ((!value)) {
 this.handleAttemptFailure(attemptId, {
   stage: 'mux',
   kind: 'protocol',

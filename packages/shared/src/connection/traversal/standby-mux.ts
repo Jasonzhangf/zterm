@@ -1,4 +1,4 @@
-import { buildTerminalMuxHello, buildTerminalMuxPing, isTerminalMuxServerFrame, sendWireJsonFrame } from '../protocol';
+import { buildTerminalMuxHello, buildTerminalMuxPing, parseTerminalMuxServerFrame, sendWireJsonFrame } from '../protocol';
 import { createMultiPathBackgroundProber, type MultiPathProbeOutcome } from './multi-path-prober';
 import type { TraversalPlatform, TraversalWebSocketLike, WebSocketTraversalCandidate } from './types';
 
@@ -51,9 +51,8 @@ return undefined;
 };
       socket.onmessage = ({ data }) => {
 if ((ws !== socket || typeof data !== 'string')) return undefined;
-let frame: unknown;
-try { frame = JSON.parse(data); } catch { socket.onerror?.(); return; }
-if ((!isTerminalMuxServerFrame(frame) || frame.type === 'mux-error')) {
+const frame = parseTerminalMuxServerFrame(data);
+if ((!frame || frame.type === 'mux-error')) {
 socket.onerror?.();
 return;
 }

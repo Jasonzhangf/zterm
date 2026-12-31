@@ -48,6 +48,11 @@ export interface DesktopReadFileCommand {
   params: { filePath: string };
 }
 
+/** Prompts the native OS dialog to select a local directory. */
+export interface DesktopSelectDirectoryCommand {
+  commandType: 'desktop.selectDirectory';
+}
+
 /** Injects streaming voice draft / final text into a local tmux target (never presses Enter). */
 export interface DesktopInjectVoiceInputCommand {
   commandType: 'desktop.injectVoiceInput';
@@ -69,6 +74,7 @@ export type DesktopPlatformCommand =
   | DesktopListDirCommand
   | DesktopCreateWindowCommand
   | DesktopReadFileCommand
+  | DesktopSelectDirectoryCommand
   | DesktopInjectVoiceInputCommand;
 
 // ── Response payloads ────────────────────────────────────────────────────────
@@ -84,6 +90,7 @@ export interface ListDirEntry {
 export interface ListDirPayload { path: string; entries: ListDirEntry[] }
 export interface CreateWindowPayload { windowId: string }
 export interface ReadFilePayload { dataBase64: string; size: number }
+export interface SelectDirectoryPayload { canceled: boolean; path?: string }
 export interface InjectVoiceInputPayload {
   ok: boolean;
   sessionName: string;
@@ -102,6 +109,7 @@ export type DesktopCommandResult =
   | ListDirPayload
   | CreateWindowPayload
   | ReadFilePayload
+  | SelectDirectoryPayload
   | InjectVoiceInputPayload;
 
 // ── Typed IPC channel names ─────────────────────────────────────────────────

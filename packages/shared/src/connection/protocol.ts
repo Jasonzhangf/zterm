@@ -909,6 +909,49 @@ export interface JsonWireSocketLike {
   send(data: string): void;
 }
 
+const wireJsonTextDecoder = typeof TextDecoder !== 'undefined' ? new TextDecoder('utf-8') : null;
+
+export function decodeWireJsonText(raw: unknown): string | null {
+  if (typeof raw === 'string') return raw;
+  if (raw instanceof ArrayBuffer) {
+    return wireJsonTextDecoder ? wireJsonTextDecoder.decode(new Uint8Array(raw)) : null;
+  }
+  if (ArrayBuffer.isView(raw)) {
+    return wireJsonTextDecoder
+      ? wireJsonTextDecoder.decode(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength))
+      : null;
+  }
+  return null;
+}
+
+export function decodeWireJsonObject(raw: unknown): Record<string, unknown> | null {
+  const text = decodeWireJsonText(raw);
+  if (text === null) return null;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return isRecord(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function parseWireTypedMessage(raw: unknown): (Record<string, unknown> & { type: string }) | null {
+  const obj = decodeWireJsonObject(raw);
+  return obj && typeof obj.type === 'string' && obj.type.length > 0
+    ? (obj as Record<string, unknown> & { type: string })
+    : null;
+}
+
+export function parseTerminalMuxServerFrame(raw: unknown): TerminalMuxServerFrame | null {
+  const obj = decodeWireJsonObject(raw);
+  return obj && isTerminalMuxServerFrame(obj) ? obj : null;
+}
+
+export function parseTerminalMuxClientFrame(raw: unknown): TerminalMuxClientFrame | null {
+  const obj = decodeWireJsonObject(raw);
+  return obj && isTerminalMuxClientFrame(obj) ? obj : null;
+}
+
 export function encodeWireJsonFrame<T extends object>(frame: T): string {
   return JSON.stringify(frame);
 }

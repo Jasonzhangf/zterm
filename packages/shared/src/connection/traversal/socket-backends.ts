@@ -1,5 +1,5 @@
 // @policy-pep: transport IO/backend lifecycle only; decisions come from RTC_BACKEND_* chips and helpers.
-import { sendWireJsonFrame } from '../protocol';
+import { parseWireTypedMessage, sendWireJsonFrame } from '../protocol';
 import type {
   AttemptFailure,
   BridgeSocketCloseLike,
@@ -620,7 +620,9 @@ export class WebRtcBackend implements Backend {
 
     signalSocket.onmessage = async (event) => {
       try {
-        const message = JSON.parse(String(event.data)) as {
+        const parsedMessage = parseWireTypedMessage(event.data);
+        if (!parsedMessage) return;
+        const message = parsedMessage as {
           type: 'rtc-answer' | 'rtc-candidate' | 'rtc-error';
           payload?: Record<string, unknown>;
         };

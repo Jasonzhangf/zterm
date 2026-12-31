@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { IpcMainInvokeEvent } from 'electron';
+import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron';
 import {
   invalidateIpcRateCache,
   registerDesktopGatewayCommandTable,
   registerIpcEndpointTable,
+  registerIpcEventTable,
   resetAllIpcRateStatesForTest,
   validateObjectParamSchema,
   wrapRateGuardedIpcHandler,
@@ -120,5 +121,17 @@ describe('ipc-rate-guard & declarative endpoint table', () => {
     );
     await expect(registered.get('desktop.tmuxDisconnect')!({})).rejects.toThrow('INVALID:clientId required');
     await expect(registered.get('desktop.tmuxDisconnect')!({ clientId: 'abc' })).resolves.toEqual({ clientId: 'abc' });
+  });
+
+  it('registers declarative IPC event listeners through registerIpcEventTable', () => {
+    const listeners = new Map<string, (event: IpcMainEvent, ...args: unknown[]) => void>();
+    const onCapture = vi.fn();
+    registerIpcEventTable(
+      { on: (ch, fn) => listeners.set(ch, fn as (event: IpcMainEvent, ...args: unknown[]) => void) },
+      [{ channel: 'zterm:remote-window:capture-shortcuts', handler: onCapture }],
+    );
+    const event = {} as IpcMainEvent;
+    listeners.get('zterm:remote-window:capture-shortcuts')?.(event, true);
+    expect(onCapture).toHaveBeenCalledWith(event, true);
   });
 });

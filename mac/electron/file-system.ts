@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import type { IpcMain, OpenDialogOptions, OpenDialogReturnValue } from 'electron';
+import { registerIpcEndpointTable, type IpcEndpointRow } from './ipc-rate-guard.js';
 
 export const MAC_FILE_SYSTEM_CHANNELS = {
   readdir: 'zterm:fs:readdir',
@@ -414,6 +415,19 @@ export function createMacLocalFileSystemService(
   };
 }
 
+export async function promptMacDirectorySelection(
+  showOpenDialog?: ShowOpenDialog,
+): Promise<{ canceled: boolean; path?: string }> {
+  if (!showOpenDialog) {
+    throw new Error('Directory selection is unavailable');
+  }
+  const result = await showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
+  if (result.canceled || !result.filePaths[0]) {
+    return { canceled: true };
+  }
+  return { canceled: false, path: path.resolve(result.filePaths[0]) };
+}
+
 export function registerMacFileSystemIpcHandlers(
   ipcMain: Pick<IpcMain, 'handle'>,
   options: {
@@ -422,74 +436,106 @@ export function registerMacFileSystemIpcHandlers(
   } = {},
 ) {
   const service = options.service ?? createMacLocalFileSystemService();
-
-  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.readdir, (_event, payload: { dirPath: string }) =>
-    service.readdir(payload.dirPath));
-  ipcMain.handle(
-    MAC_FILE_SYSTEM_CHANNELS.saveFile,
-    (_event, payload: { dirPath: string; fileName: string; dataBase64: string; avoidOverwrite?: boolean }) =>
-      service.saveFile(
-        payload.dirPath,
-        payload.fileName,
-        payload.dataBase64,
-        payload.avoidOverwrite ? { avoidOverwrite: true } : undefined,
-      ),
-  );
-  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.readFile, (_event, payload: { filePath: string }) =>
-    service.readFile(payload.filePath));
-  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.readFileChunk, (_event, payload: { filePath: string; offset: number; length: number }) =>
-    service.readFileChunk(payload.filePath, payload.offset, payload.length));
-  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.statFile, (_event, payload: { filePath: string }) =>
-    service.statFile(payload.filePath));
-  ipcMain.handle(
-    MAC_FILE_SYSTEM_CHANNELS.openWriteFile,
-    (_event, payload: { dirPath: string; fileName: string; append?: boolean; avoidOverwrite?: boolean }) =>
-      service.openWriteFile(payload.dirPath, payload.fileName, {
-        append: payload.append,
-        ...(payload.avoidOverwrite ? { avoidOverwrite: true } : {}),
-      }),
-  );
-  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.appendWriteFile, (_event, payload: { streamId: string; data: ArrayBuffer | ArrayBufferView }) =>
-    service.appendWriteFile(payload.streamId, payload.data));
-  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.closeWriteFile, (_event, payload: { streamId: string }) =>
-    service.closeWriteFile(payload.streamId));
-  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.abortWriteFile, (_event, payload: { streamId: string }) =>
-    service.abortWriteFile(payload.streamId));
-  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.mkdir, (_event, payload: { dirPath: string }) =>
-    service.mkdir(payload.dirPath));
-  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.getDownloadDir, () => service.getDownloadDir());
-  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.enumerateUploadEntries, (_event, payload: { paths: string[] }) =>
-    service.enumerateUploadEntries(Array.isArray(payload?.paths) ? payload.paths : []));
-  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.selectUploadEntries, async () => (!options.showOpenDialog) ? ({
-      ok: false,
-      entries: [],
-      error: 'File selection is unavailable',
-    } satisfies MacUploadEntriesSelectResult) : (async () => {
-      const result = await options.showOpenDialog!({
-        title: '选择要上传的文件或文件夹',
-        properties: ['openFile', 'openDirectory', 'multiSelections'],
-      });
-      return (result.canceled || result.filePaths.length === 0) ? ({
+  const endpoints: readonly IpcEndpointRow[] = [
+    {
+      channel: MAC_FILE_SYSTEM_CHANNELS.readdir,
+      handler: (_event, payload: { dirPath: string }) => service.readdir(payload.dirPath),
+    },
+    {
+      channel: MAC_FILE_SYSTEM_CHANNELS.saveFile,
+      handler: (_event, payload: { dirPath: string; fileName: string; dataBase64: string; avoidOverwrite?: boolean }) =>
+        service.saveFile(
+          payload.dirPath,
+          payload.fileName,
+          payload.dataBase64,
+          payload.avoidOverwrite ? { avoidOverwrite: true } : undefined,
+        ),
+    },
+    {
+      channel: MAC_FILE_SYSTEM_CHANNELS.readFile,
+      handler: (_event, payload: { filePath: string }) => service.readFile(payload.filePath),
+    },
+    {
+      channel: MAC_FILE_SYSTEM_CHANNELS.readFileChunk,
+      handler: (_event, payload: { filePath: string; offset: number; length: number }) =>
+        service.readFileChunk(payload.filePath, payload.offset, payload.length),
+    },
+    {
+      channel: MAC_FILE_SYSTEM_CHANNELS.statFile,
+      handler: (_event, payload: { filePath: string }) => service.statFile(payload.filePath),
+    },
+    {
+      channel: MAC_FILE_SYSTEM_CHANNELS.openWriteFile,
+      handler: (_event, payload: { dirPath: string; fileName: string; append?: boolean; avoidOverwrite?: boolean }) =>
+        service.openWriteFile(payload.dirPath, payload.fileName, {
+          append: payload.append,
+          ...(payload.avoidOverwrite ? { avoidOverwrite: true } : {}),
+        }),
+    },
+    {
+      channel: MAC_FILE_SYSTEM_CHANNELS.appendWriteFile,
+      handler: (_event, payload: { streamId: string; data: ArrayBuffer | ArrayBufferView }) =>
+        service.appendWriteFile(payload.streamId, payload.data),
+    },
+    {
+      channel: MAC_FILE_SYSTEM_CHANNELS.closeWriteFile,
+      handler: (_event, payload: { streamId: string }) => service.closeWriteFile(payload.streamId),
+    },
+    {
+      channel: MAC_FILE_SYSTEM_CHANNELS.abortWriteFile,
+      handler: (_event, payload: { streamId: string }) => service.abortWriteFile(payload.streamId),
+    },
+    {
+      channel: MAC_FILE_SYSTEM_CHANNELS.mkdir,
+      handler: (_event, payload: { dirPath: string }) => service.mkdir(payload.dirPath),
+    },
+    {
+      channel: MAC_FILE_SYSTEM_CHANNELS.getDownloadDir,
+      handler: () => service.getDownloadDir(),
+    },
+    {
+      channel: MAC_FILE_SYSTEM_CHANNELS.enumerateUploadEntries,
+      handler: (_event, payload: { paths: string[] }) =>
+        service.enumerateUploadEntries(Array.isArray(payload?.paths) ? payload.paths : []),
+    },
+    {
+      channel: MAC_FILE_SYSTEM_CHANNELS.selectUploadEntries,
+      handler: async () => (!options.showOpenDialog) ? ({
         ok: false,
-        canceled: true,
         entries: [],
-      } satisfies MacUploadEntriesSelectResult) : service.enumerateUploadEntries(result.filePaths);
-    })());
-  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.selectDirectory, async () => (!options.showOpenDialog) ? ({
+        error: 'File selection is unavailable',
+      } satisfies MacUploadEntriesSelectResult) : (async () => {
+        const result = await options.showOpenDialog!({
+          title: '选择要上传的文件或文件夹',
+          properties: ['openFile', 'openDirectory', 'multiSelections'],
+        });
+        return (result.canceled || result.filePaths.length === 0) ? ({
+          ok: false,
+          canceled: true,
+          entries: [],
+        } satisfies MacUploadEntriesSelectResult) : service.enumerateUploadEntries(result.filePaths);
+      })(),
+    },
+    {
+      channel: MAC_FILE_SYSTEM_CHANNELS.selectDirectory,
+      handler: async () => (!options.showOpenDialog) ? ({
         ok: false,
         error: 'Directory selection is unavailable',
       } satisfies MacLocalDirectorySelectResult) : (async () => {
-const result = await options.showOpenDialog!({
-      properties: ['openDirectory', 'createDirectory'],
-    });
-return (result.canceled || !result.filePaths[0]) ? ({
-        ok: false,
-        canceled: true,
-        error: 'Directory selection canceled',
-      } satisfies MacLocalDirectorySelectResult) : (async () => ({
-      ok: true,
-      path: path.resolve(result.filePaths[0]),
-    } satisfies MacLocalDirectorySelectResult))();
-})());
+        const result = await options.showOpenDialog!({
+          properties: ['openDirectory', 'createDirectory'],
+        });
+        return (result.canceled || !result.filePaths[0]) ? ({
+          ok: false,
+          canceled: true,
+          error: 'Directory selection canceled',
+        } satisfies MacLocalDirectorySelectResult) : (async () => ({
+          ok: true,
+          path: path.resolve(result.filePaths[0]),
+        } satisfies MacLocalDirectorySelectResult))();
+      })(),
+    },
+  ];
+  registerIpcEndpointTable(ipcMain, endpoints);
 }
 
