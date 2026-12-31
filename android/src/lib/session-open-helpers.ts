@@ -2,7 +2,7 @@
  * session-open 纯 helper 子模块（client.session_runtime）。
  * 从 useSessionOpenActions.ts 拆出：target 匹配 / 可复用 session 解析 / session group 解析。
  */
-import { DEFAULT_BRIDGE_PORT } from './mobile-config';
+import { normalizeBridgeEndpointKey } from '@zterm/shared';
 import { resolveRelayDaemonCanonicalHostId } from './relay-account-directory';
 import { sessionSemanticOwnersMatch, sessionSemanticReuseMatch } from './session-semantic-identity';
 import type { Session, SessionGroupHistory, TraversalRelayDeviceSnapshot } from './types';
@@ -18,8 +18,7 @@ export function buildGeneratedSessionName() {
 }
 
 export function normalizeEndpointKey(host?: string | null, port?: number | null) {
-const normalizedHost = host?.trim();
-return (!normalizedHost) ? ('') : (`${normalizedHost}:${port || DEFAULT_BRIDGE_PORT}`);
+  return normalizeBridgeEndpointKey(host, port);
 }
 
 export function normalizeDaemonKey(input: Pick<BridgeTarget, 'daemonHostId' | 'relayHostId'> | Pick<Session, 'daemonHostId'>) {

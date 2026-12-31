@@ -1,4 +1,5 @@
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
+import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 
 export interface BridgeEndpointLike {
   bridgeHost: string;
@@ -72,6 +73,18 @@ export function formatBridgeEndpointLabel(target: BridgeEndpointLike) {
 
 export function buildBridgeEndpointKey(target: BridgeEndpointLike) {
   return resolveBridgeEndpoint(target).key;
+}
+
+export function normalizeBridgeEndpointKey(host?: string | null, port?: number | null): string {
+  const trimmed = host?.trim() ?? '';
+  return trimmed
+    ? buildBridgeEndpointKey({
+        bridgeHost: trimmed,
+        bridgePort: typeof port === 'number' && Number.isFinite(port) && port > 0
+          ? Math.floor(port)
+          : DEFAULT_BRIDGE_PORT,
+      })
+    : '';
 }
 
 export function resolveEffectiveBridgePort(target: BridgeEndpointLike) {

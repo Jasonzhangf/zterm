@@ -8,6 +8,7 @@ import {
   type AppServerFrame,
   validateAppServerFrame,
 } from '../../shared/src/connection/app-protocol.js';
+import { encodeWireJsonFrame, sendWireJsonFrame } from '../../shared/src/connection/protocol.js';
 import {
   AppCliError,
   buildLocalAppUrl,
@@ -277,7 +278,7 @@ const ready = await new Promise<AppReadyPayload>((resolve, reject) => {
       };
       ws.on('message', onMessage);
       ws.on('close', onClose);
-      ws.send(JSON.stringify({
+      sendWireJsonFrame(ws, {
         type: 'app-hello',
         payload: {
           protocolVersion: APP_PROTOCOL_VERSION,
@@ -288,7 +289,7 @@ const ready = await new Promise<AppReadyPayload>((resolve, reject) => {
           daemonHostId: options.config.daemonHostId,
           capabilities: {},
         },
-      }));
+      });
     });
 if ((ready.daemonHostId !== options.config.daemonHostId || ready.deviceId !== options.config.deviceId)) {
 ws.close(4003, 'local identity mismatch');
@@ -308,7 +309,7 @@ return (!requestId) ? (Promise.reject(new AppCliError('invalid_frame', 'requestI
       }, this.requestTimeoutMs);
       timer.unref?.();
       this.pending.set(requestId, { resolve, reject, timer, allowedTypes: contract.allowedTypes, expectedMessageId: contract.expectedMessageId });
-      this.ws.send(JSON.stringify(frame), (error) => {
+      this.ws.send(encodeWireJsonFrame(frame), (error) => {
 if ((!error)) return undefined;
 const pending = this.pending.get(requestId);
 if ((!pending)) return undefined;

@@ -6,8 +6,10 @@ import {
   isTailscaleEndpointHost,
   formatBridgeEndpoint,
   getResolvedSessionName,
+  normalizeBridgeEndpointKey,
   openBridgeConnection,
   rankTraversalCandidates,
+  sendWireJsonFrame,
   type BridgeServerMessage,
   type BufferSyncRequestPayload,
   type PasteImagePayload,
@@ -147,7 +149,7 @@ function buildHostConfig(host: EditableHost | Host, cols = 80, rows = 24): HostC
 
 export function buildBridgeTargetKey(host: Pick<ActiveBridgeTargetState, 'bridgeHost' | 'bridgePort' | 'sessionName' | 'name'>) {
   return [
-    formatBridgeEndpoint({ bridgeHost: host.bridgeHost, bridgePort: host.bridgePort }).toLowerCase(),
+    normalizeBridgeEndpointKey(host.bridgeHost, host.bridgePort),
     (host.sessionName?.trim() || host.name?.trim() || '').toLowerCase(),
   ].join('::');
 }
@@ -265,10 +267,10 @@ return undefined;
   };
 
   const sendMessage = (message: unknown) => {
-if ((!ws || ws.readyState !== WebSocket.OPEN)) return false;
-ws.send(JSON.stringify(message));
-return true;
-};
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    sendWireJsonFrame(ws, message as object);
+    return true;
+  };
 
   const disconnect = () => {
     isManualDisconnect = true;
@@ -483,7 +485,7 @@ detachAndCloseStaleSocket();
 scheduleReconnect(timeoutReason);
 return;
 }
-ws?.send(JSON.stringify({ type: 'ping' }));
+sendWireJsonFrame(ws!, { type: 'ping' });
 return undefined;
 }, CLIENT_PING_INTERVAL_MS);
 return undefined;

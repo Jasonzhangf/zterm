@@ -240,7 +240,7 @@ fn eval_op(op: &str, arg: &Value, ctx: &Value) -> Value {
             let args = eval_args(arg, ctx);
             let arr = args.get(0).and_then(Value::as_array);
             let index = args.get(1).and_then(as_num).unwrap_or(0.0);
-            arr.filter(|items| index >= 0.0)
+            arr.filter(|_items| index >= 0.0)
                 .and_then(|items| items.get(index as usize))
                 .cloned()
                 .unwrap_or(Value::Null)
@@ -430,49 +430,45 @@ pub fn run_transition(context: &Value, table: &Value) -> Option<(Value, bool)> {
     let rows = table.get("rows").and_then(Value::as_array)?;
     let actual_event = get_path(&ctx, event_path).cloned().unwrap_or(Value::Null);
     let actual_state = if state_path.is_empty() { Value::Null } else { get_path(&ctx, state_path).cloned().unwrap_or(Value::Null) };
-    for row in rows {
-        if let Some(on) = row.get("on") {
-            if !event_matches(on, &actual_event) {
-                continue;
-            }
+    let selected = appsdk_table_engine::decide(
+        rows,
+        appsdk_table_engine::Mode::Ordered,
+        |row| {
+            row.get("on").map(|on| event_matches(on, &actual_event)).unwrap_or(true)
+                && row.get("from").map(|from| state_matches(from, &actual_state)).unwrap_or(true)
+                && row.get("when").map(|when| truthy(&eval_expr(when, &ctx))).unwrap_or(true)
+        },
+        |row| Ok(row.clone()),
+    )
+    .ok()
+    .and_then(|mut matched_rows| matched_rows.pop())?;
+    if let Some(to) = selected.get("to") {
+        if !state_path.is_empty() {
+            let next_state = eval_expr(to, &ctx);
+            set_path(&mut ctx, state_path, next_state);
         }
-        if let Some(from) = row.get("from") {
-            if !state_matches(from, &actual_state) {
-                continue;
-            }
-        }
-        if let Some(when) = row.get("when") {
-            if !truthy(&eval_expr(when, &ctx)) {
-                continue;
-            }
-        }
-        if let Some(to) = row.get("to") {
-            if !state_path.is_empty() {
-                let next_state = eval_expr(to, &ctx);
-                set_path(&mut ctx, state_path, next_state);
-            }
-        }
-        if let Some(effects) = row.get("effects").and_then(Value::as_array) {
-            for effect in effects {
-                apply_effect(&mut ctx, effect);
-            }
-        }
-        let matched = row.get("matched").map(|v| truthy(&eval_expr(v, &ctx))).unwrap_or(true);
-        return Some((ctx, matched));
     }
-    None
+    if let Some(effects) = selected.get("effects").and_then(Value::as_array) {
+        for effect in effects {
+            apply_effect(&mut ctx, effect);
+        }
+    }
+    let matched = selected.get("matched").map(|v| truthy(&eval_expr(v, &ctx))).unwrap_or(true);
+    Some((ctx, matched))
 }
 
 /// Pick the first matching `{ when?, result }` rule and evaluate its result expression.
 pub fn pick_rule(context: &Value, rules: &Value) -> Option<Value> {
     let items = rules.as_array()?;
-    for rule in items {
-        let ok = rule.get("when").map(|w| truthy(&eval_expr(w, context))).unwrap_or(true);
-        if ok {
-            return Some(rule.get("result").map(|r| eval_expr(r, context)).unwrap_or(Value::Null));
-        }
-    }
-    None
+    let selected = appsdk_table_engine::decide(
+        items,
+        appsdk_table_engine::Mode::Ordered,
+        |rule| rule.get("when").map(|w| truthy(&eval_expr(w, context))).unwrap_or(true),
+        |rule| Ok(rule.clone()),
+    )
+    .ok()
+    .and_then(|mut matched_rules| matched_rules.pop())?;
+    Some(selected.get("result").map(|r| eval_expr(r, context)).unwrap_or(Value::Null))
 }
 
 #[cfg(test)]

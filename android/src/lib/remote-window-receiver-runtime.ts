@@ -13,6 +13,7 @@ import type {
 import {
   getRemoteWindowMediaPlanContract,
   getRemoteWindowMediaPlanV2Contract,
+  sendWireJsonFrame,
   type RemoteWindowStreamMediaBinding,
 } from '@zterm/shared/protocol';
 import {
@@ -1278,7 +1279,7 @@ if ((!entry || !isCurrent(entry))) return false;
           || preferredChannel.readyState !== 'open'
           || (typeof preferredChannel.bufferedAmount === 'number' && preferredChannel.bufferedAmount >= DATA_CHANNEL_BUFFERED_LIMIT_BYTES))) return false;
   try {
-          preferredChannel.send(JSON.stringify(envelope));
+          sendWireJsonFrame(preferredChannel, envelope as object);
           return true;
         } catch {
           return false;

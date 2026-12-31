@@ -13,7 +13,9 @@ import {
   buildTerminalMuxHello,
   buildTerminalMuxTargetMessage,
   classifyTerminalMuxClientFrameLane,
+  encodeWireJsonFrame,
   isTerminalMuxServerFrame,
+  sendTerminalMuxClientFrame,
   type TerminalBackendKind,
   type TerminalMuxChannelClientMessage,
   type TerminalMuxClientFrame,
@@ -1062,7 +1064,7 @@ if ((!this.socket || this._state === 'closed' || this._state === 'closing')) thr
   code: 'send_failed',
 });
 try {
-      this.socket.send(JSON.stringify(frame), classifyTerminalMuxClientFrameLane(frame));
+      this.socket.send(encodeWireJsonFrame(frame), classifyTerminalMuxClientFrameLane(frame));
     } catch (error) {
       throw new SessionConnectionError('transport write failed', {
         stage,
@@ -1076,10 +1078,10 @@ return undefined;
   private writeChannelClose(channelId: string, reason: string) {
 if ((!this.socket || this._state === 'closed')) return undefined;
 try {
-      this.socket.send(JSON.stringify({
+      sendTerminalMuxClientFrame(this.socket, {
         type: 'mux-channel-close',
         payload: { channelId, reason },
-      } satisfies TerminalMuxClientFrame));
+      } satisfies TerminalMuxClientFrame);
     } catch {
       // Channel release continues even if the physical socket already closed.
     }

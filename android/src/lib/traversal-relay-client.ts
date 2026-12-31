@@ -1,4 +1,8 @@
-import { createGenerationSnapshotTable } from '@zterm/shared';
+import {
+  createGenerationSnapshotTable,
+  normalizeTraversalRelayBaseUrl as normalizeSharedTraversalRelayBaseUrl,
+  sendWireJsonFrame,
+} from '@zterm/shared';
 import { APP_VERSION } from './app-version';
 import { DEFAULT_RELAY_BASE_URL } from './mobile-config';
 import { getBrowserStorage } from './browser-storage';
@@ -84,7 +88,6 @@ export interface TraversalRelayAccountState {
 }
 
 const STORAGE_KEY = 'zterm:traversal-relay-account';
-const LEGACY_DEFAULT_TRAVERSAL_RELAY_HOSTS = new Set(['claw.codewhisper.cc']);
 const LEGACY_FIXED_RELAY_DEVICE_IDS = new Set(['zterm-android', 'zterm-ios', 'zterm-mac', 'zterm-windows', 'zterm-web']);
 
 function asString(value: unknown) {
@@ -92,24 +95,7 @@ function asString(value: unknown) {
 }
 
 export function normalizeTraversalRelayBaseUrl(input: string) {
-const raw = input.trim();
-if ((!raw)) return '';
-try {
-    const parsed = new URL(raw.includes('://') ? raw : `http://${raw}`);
-    const normalizedPath = parsed.pathname.replace(/\/+$/, '');
-    const segments = normalizedPath.split('/').filter(Boolean);
-    const relayIndex = segments.indexOf('relay');
-        if ((relayIndex >= 0)) parsed.pathname = `/${segments.slice(0, relayIndex + 1).join('/')}/`;
-    else if ((segments.length > 0)) parsed.pathname = `/${segments.join('/')}/relay/`;
-      else parsed.pathname = '/relay/';
-    parsed.search = '';
-    parsed.hash = '';
-    if ((LEGACY_DEFAULT_TRAVERSAL_RELAY_HOSTS.has(parsed.hostname))) return getDefaultTraversalRelayBaseUrl();
-    return parsed.toString();
-  } catch (error) {
-    console.error('[traversal-relay-client] Failed to normalize relay base url:', error);
-    return '';
-  }
+  return normalizeSharedTraversalRelayBaseUrl(input, getDefaultTraversalRelayBaseUrl());
 }
 
 export function getDefaultTraversalRelayBaseUrl() {
@@ -561,7 +547,7 @@ url.searchParams.set('appVersion', APP_VERSION);
 const socket = new WebSocket(url.toString());
 socket.onopen = () => {
     options.onOpen?.();
-    socket.send(JSON.stringify({
+    sendWireJsonFrame(socket, {
       type: 'device-meta',
       payload: {
         deviceId: deviceMeta.deviceId,
@@ -569,7 +555,7 @@ socket.onopen = () => {
         platform: deviceMeta.platform,
         appVersion: APP_VERSION,
       },
-    }));
+    });
   };
 socket.onmessage = (event) => {
     try {
@@ -647,7 +633,7 @@ export function sendTraversalRelayClientDebugSnapshot(options: {
   snapshot?: unknown;
 }) {
 if ((options.socket.readyState !== WebSocket.OPEN)) return false;
-options.socket.send(JSON.stringify({
+sendWireJsonFrame(options.socket, {
     type: 'client-debug-snapshot',
     payload: {
       deviceId: options.account.deviceId,
@@ -658,7 +644,7 @@ options.socket.send(JSON.stringify({
         relayUsername: options.account.username,
       }),
     },
-  }));
+  });
 return true;
 }
 
@@ -674,13 +660,13 @@ const entries = readRuntimeDebugEntries({
     sinceSeq: options.sinceSeq,
   });
 if ((entries.length === 0)) return false;
-options.socket.send(JSON.stringify({
+sendWireJsonFrame(options.socket, {
     type: 'client-debug-log',
     payload: {
       deviceId: options.account.deviceId,
       entries,
     },
-  }));
+  });
 return true;
 }
 

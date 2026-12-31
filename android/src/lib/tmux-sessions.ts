@@ -12,6 +12,7 @@ import {
   buildTerminalMuxHello,
   buildTerminalMuxTargetMessage,
   isTerminalMuxServerFrame,
+  sendTerminalMuxClientFrame,
   type TerminalMuxTargetClientMessage,
 } from '@zterm/shared/protocol';
 
@@ -259,7 +260,7 @@ request.timer = setTimeout(() => {
         if ((entry.active === request)) failTmuxControlTransport(entry, new Error('Timed out while managing tmux sessions'), true);
   }, TMUX_CONTROL_REQUEST_TIMEOUT_MS);
 try {
-    entry.ws.send(JSON.stringify(buildTerminalMuxTargetMessage(request.message, request.requestId)));
+    sendTerminalMuxClientFrame(entry.ws, buildTerminalMuxTargetMessage(request.message, request.requestId));
   } catch (error) {
     failTmuxControlTransport(entry, error instanceof Error ? error : new Error('Failed to send tmux control request'), true);
   }
@@ -290,7 +291,7 @@ function createTmuxControlTransportEntry(
   ws.onopen = () => {
     try {
       const deviceId = traversalSettings.traversalRelay?.deviceId?.trim() || undefined;
-      ws.send(JSON.stringify(buildTerminalMuxHello(createTmuxControlIdentity('client'), deviceId)));
+      sendTerminalMuxClientFrame(ws, buildTerminalMuxHello(createTmuxControlIdentity('client'), deviceId));
       entry.negotiationTimer = setTimeout(() => {
         failTmuxControlTransport(entry, new Error('Timed out while negotiating tmux mux transport'), true);
       }, TMUX_CONTROL_REQUEST_TIMEOUT_MS);

@@ -1,4 +1,5 @@
 // @policy-pep: transport IO/backend lifecycle only; decisions come from RTC_BACKEND_* chips and helpers.
+import { sendWireJsonFrame } from '../protocol';
 import type {
   AttemptFailure,
   BridgeSocketCloseLike,
@@ -328,7 +329,7 @@ export class WebRtcBackend implements Backend {
   private sendSignalMessage(signalSocket: TraversalWebSocketLike, message: { type: string; payload?: unknown }) {
     if (signalSocket.readyState !== OPEN) return false;
     try {
-      signalSocket.send(JSON.stringify(message));
+      sendWireJsonFrame(signalSocket, message as object);
       return true;
     } catch (error) {
       console.warn('[TraversalSocket] Failed to send RTC signaling message:', error);
