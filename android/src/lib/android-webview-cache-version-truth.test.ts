@@ -31,6 +31,8 @@ describe('Android WebView asset cache version truth', () => {
     expect(changes).toEqual([false, true, false]);
     expect(mainActivitySource).not.toContain('zterm-pip-change');
     expect(mainActivitySource).not.toContain('zterm-remote-android-back');
+    expect(mainActivitySource).not.toContain('zterm-safe-area-change');
+    expect(mainActivitySource).not.toContain('zterm-ime-insets-change');
     expect(mainActivitySource).not.toContain('CustomEvent');
   });
 

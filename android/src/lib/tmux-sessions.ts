@@ -1,3 +1,4 @@
+import { normalizeEndpointCandidateShapes } from '@zterm/shared';
 import type { BridgeSettings } from './bridge-settings';
 import type { TraversalTargetSource } from './traversal/types';
 import type { BridgeTarget } from './session-picker';
@@ -76,16 +77,7 @@ function normalizePort(value: unknown) {
 }
 
 function normalizeRelayEndpointCandidates(candidates: BridgeTarget['relayEndpointCandidates']) {
-  return (candidates || []).map((candidate) => ({
-    id: normalizeString(candidate.id),
-    kind: candidate.kind,
-    host: normalizeString(candidate.host),
-    port: normalizePort(candidate.port),
-    wsUrl: normalizeString(candidate.wsUrl),
-    relayHostId: normalizeString(candidate.relayHostId),
-    authToken: normalizeString(candidate.authToken),
-    authRequired: Boolean(candidate.authRequired),
-  }));
+  return normalizeEndpointCandidateShapes(candidates);
 }
 
 function buildTmuxControlTransportKey(

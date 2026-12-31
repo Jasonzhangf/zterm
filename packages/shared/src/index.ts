@@ -6,6 +6,7 @@ export * from './react/pane-column-grid';
 export * from './types';
 export * from './connection/mobile-config';
 export * from './connection/types';
+export * from './connection/auth-headers';
 export * from './connection/network-target';
 export * from './connection/connection-target';
 export * from './connection/bridge-settings';

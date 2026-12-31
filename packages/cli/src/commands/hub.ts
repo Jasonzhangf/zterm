@@ -526,22 +526,14 @@ async function listRemoteShareDir(
     const timer = setTimeout(() => finish([]), 10_000);
     const unsubscribe = conn.onEvent((event) => {
       if (event.type !== 'target-message') return;
-      const msg = event.message as unknown as {
-        type?: string;
-        payload?: {
-          requestId?: unknown;
-          entries?: Array<{ name?: unknown; type?: unknown; size?: unknown; modified?: unknown }>;
-        };
-      };
-      if (!msg?.payload || msg.payload.requestId !== requestId) return;
-      if (msg.type === 'file-list-error') {
+      if (event.message.type === 'file-list-error' && event.message.payload.requestId === requestId) {
         finish([]);
         return;
       }
-      if (msg.type !== 'file-list-response') return;
-      const rawEntries = Array.isArray(msg.payload.entries) ? msg.payload.entries : [];
+      if (event.message.type !== 'file-list-response' || event.message.payload.requestId !== requestId) return;
+      const rawEntries = Array.isArray(event.message.payload.entries) ? event.message.payload.entries : [];
       const mapped: FileHubDirectoryEntry[] = rawEntries
-        .filter((e): e is { name: string; type?: unknown; size?: unknown; modified?: unknown } => typeof e?.name === 'string')
+        .filter((e) => typeof e?.name === 'string')
         .map((e) => ({
           name: e.name,
           isDir: e.type === 'directory',
@@ -558,7 +550,7 @@ async function listRemoteShareDir(
       conn.sendTargetMessage({
         type: 'file-list-request',
         payload: { requestId, path: remotePath },
-      } as unknown as TerminalMuxTargetClientMessage);
+      });
     } catch {
       finish([]);
     }

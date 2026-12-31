@@ -1,3 +1,4 @@
+import { formatEndpointCandidatesKey, normalizeCredentialToken } from '@zterm/shared';
 import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 import type { Host } from './types';
 import type { BridgeTransportSocket, TraversalDiagnostics } from './traversal/types';
@@ -98,7 +99,7 @@ return undefined;
 }
 
 function normalizeAuthToken(authToken: string | undefined) {
-  return typeof authToken === 'string' ? authToken.trim() : '';
+  return normalizeCredentialToken(authToken);
 }
 
 function normalizeKeyText(value: string | undefined | null) {
@@ -109,28 +110,9 @@ function encodeKeyPart(value: string | undefined | null) {
   return encodeURIComponent(normalizeKeyText(value));
 }
 
-function normalizeEndpointCandidateForTargetKey(
-  candidate: NonNullable<Host['relayEndpointCandidates']>[number],
-) {
-  const parts = [
-    `kind=${encodeKeyPart(candidate.kind)}`,
-  ];
-    if (('host' in candidate)) parts.push(`host=${encodeKeyPart(candidate.host)}`);
-    if (('port' in candidate)) {
-    const port = Number.isFinite(candidate.port) ? Math.max(1, Math.floor(candidate.port || 0)) : 0;
-    parts.push(`port=${port}`);
-  }
-    if (('wsUrl' in candidate)) parts.push(`ws=${encodeKeyPart(candidate.wsUrl)}`);
-    if (('relayHostId' in candidate)) parts.push(`relayHost=${encodeKeyPart(candidate.relayHostId)}`);
-  return parts.join(',');
-}
-
 function normalizeEndpointCandidatesForTargetKey(candidates: Host['relayEndpointCandidates'] | undefined) {
   // Traversal chooses the path order separately and tries candidates within each path in directory order.
-  return [...(candidates ?? [])]
-    .sort((left, right) => left.kind.localeCompare(right.kind))
-    .map(normalizeEndpointCandidateForTargetKey)
-    .join(';');
+  return formatEndpointCandidatesKey(candidates);
 }
 
 function normalizePort(port: number | undefined | null) {

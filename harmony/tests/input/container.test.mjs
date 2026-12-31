@@ -107,7 +107,7 @@ test('local entry keeps keyboard and focus ownership in ArkWeb/Web', () => {
   assert.match(source, /\.keyboardAvoidMode\(WebKeyboardAvoidMode\.RESIZE_CONTENT\)/);
   assert.doesNotMatch(source, /requestFocus|loadUrl|loadData|expandSafeArea|translate\(/);
   assert.match(source, /win\.on\('keyboardHeightChange', this\.onKeyboardHeightChange\)/);
-  assert.match(source, /zterm-harmony-keyboard-inset/);
+  assert.match(source, /emitHarmonyKeyboardInset/);
   assert.match(source, /registerJavaScriptProxy\(this.connectionTask, 'ZTermConnectionTask', \['setRequired'\], \[\], LOCAL_APP_PERMISSION\)/);
   assert.match(source, /registerJavaScriptProxy\(this\.network, 'ZTermHarmonyNetwork', \['getLocalAddressesJson'\], \[\], LOCAL_APP_PERMISSION\)/);
   assert.match(source, /registerJavaScriptProxy\(this\.mediaBridge, 'ZTermHarmonyMedia', \['setAudioMuted'\], \[\], LOCAL_APP_PERMISSION\)/);
@@ -609,8 +609,8 @@ test('Harmony entry supports App Continuation, desktop orientation, and forwards
   assert.match(source, /this\.appWindow\?\.off\('windowSizeChange', this\.onWindowSizeChange\)/);
   assert.match(source, /this\.appWindow\?\.off\('windowStatusChange', this\.onWindowStatusChange\)/);
   assert.match(source, /window\.dispatchEvent\(new Event\('resize'\)\)/);
-  assert.match(source, /zterm-harmony-device-profile/);
-  assert.match(source, /zterm-harmony-continuation/);
+  assert.match(source, /emitHarmonyDeviceProfile/);
+  assert.match(source, /emitHarmonyContinuation/);
   assert.match(source, /\.enableWebAVSession\(false\)/);
   assert.match(source, /\.mediaOptions\(\{ resumeInterval: 0, audioExclusive: false, audioSessionType: AudioSessionType\.AMBIENT \}\)/);
   assert.match(source, /mediaSession\.metadata = null/);

@@ -1,3 +1,4 @@
+import { applyBearerAuthHeader, buildBearerAuthHeader } from '../connection/auth-headers';
 import { isPrivateLanIpv4EndpointHost, isTailscaleEndpointHost } from '../connection/bridge-route-auth-table';
 import { sendWireJsonFrame } from '../connection/protocol';
 import type { RelayPresence } from '../connection/relay-directory';
@@ -370,7 +371,7 @@ async function queryRelayDaemonObservation(options: {
   try {
     const resp = await options.fetchFn(url, {
       method: 'GET',
-      headers: { Authorization: `Bearer ${options.relayAccessToken}` },
+      headers: buildBearerAuthHeader('relay_access', options.relayAccessToken),
       signal: ctrl.signal,
     });
     const rttMs = Date.now() - startedAt;
@@ -1004,8 +1005,7 @@ try {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       };
-      const token = options.authToken?.trim();
-            if ((token)) headers.Authorization = `Bearer ${token}`;
+      applyBearerAuthHeader(headers, 'daemon_auth', options.authToken);
       const resp = await fetchFn(url, {
         method: 'POST',
         headers,

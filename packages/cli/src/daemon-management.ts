@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, arch as processArch, platform as processPlatform } from 'node:os';
 import { basename, isAbsolute, join, resolve, win32 } from 'node:path';
+import { buildBearerAuthHeader } from '../../shared/src/connection/auth-headers.js';
 import {
   CLI_DAEMON_NATIVE_PROBE_CHIPS,
   CLI_DAEMON_NATIVE_PROBE_TABLE,
@@ -808,7 +809,7 @@ const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeou
 try {
     const response = await fetch(`${baseUrl.replace(/\/+$/, '')}/v1/capabilities`, {
       method: 'GET',
-      headers: { Authorization: `Bearer ${localToken}` },
+      headers: buildBearerAuthHeader('local_v1', localToken),
       signal: requestSignal,
     });
     if ((!response.ok)) { return undefined; }

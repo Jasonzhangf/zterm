@@ -94,6 +94,61 @@ interface MacFileTransferWireFrame {
   readonly payload: Record<string, unknown>;
 }
 
+function withOptionalPrefixSha256<T extends object>(
+  raw: Record<string, unknown>,
+  base: T,
+): T & { prefixSha256?: string } {
+  return typeof raw.prefixSha256 === 'string'
+    ? { ...base, prefixSha256: raw.prefixSha256 }
+    : base;
+}
+
+function asFileListResponse(raw: Record<string, unknown>): FileListResponsePayload | null {
+  return typeof raw.requestId === 'string'
+    && typeof raw.path === 'string'
+    && Array.isArray(raw.entries)
+    ? {
+        requestId: raw.requestId,
+        path: raw.path,
+        parentPath: typeof raw.parentPath === 'string' ? raw.parentPath : null,
+        entries: raw.entries as FileEntry[],
+      }
+    : null;
+}
+
+function parseDownloadPayload(
+  kind: 'chunk',
+  raw: Record<string, unknown>,
+): FileDownloadChunkPayload | null;
+function parseDownloadPayload(
+  kind: 'complete',
+  raw: Record<string, unknown>,
+): FileDownloadCompletePayload | null;
+function parseDownloadPayload(
+  kind: 'chunk' | 'complete',
+  raw: Record<string, unknown>,
+): FileDownloadChunkPayload | FileDownloadCompletePayload | null {
+  if (typeof raw.requestId !== 'string' || typeof raw.fileName !== 'string') return null;
+  if (kind === 'chunk') {
+    if (typeof raw.chunkIndex !== 'number' || typeof raw.totalChunks !== 'number' || typeof raw.dataBase64 !== 'string') {
+      return null;
+    }
+    return withOptionalPrefixSha256(raw, {
+      requestId: raw.requestId,
+      chunkIndex: raw.chunkIndex,
+      totalChunks: raw.totalChunks,
+      fileName: raw.fileName,
+      dataBase64: raw.dataBase64,
+    });
+  }
+  if (typeof raw.totalBytes !== 'number') return null;
+  return withOptionalPrefixSha256(raw, {
+    requestId: raw.requestId,
+    fileName: raw.fileName,
+    totalBytes: raw.totalBytes,
+  });
+}
+
 const MAC_FILE_TRANSFER_FRAME_DISPATCH_TABLE: readonly FrameDispatchRow<
   MacFileTransferWireFrame,
   MacFileTransferDispatchContext,
@@ -102,7 +157,8 @@ const MAC_FILE_TRANSFER_FRAME_DISPATCH_TABLE: readonly FrameDispatchRow<
   {
     on: 'file-list-response',
     handle: ({ payload: raw }, ctx) => {
-      const p = raw as unknown as FileListResponsePayload;
+      const p = asFileListResponse(raw);
+      if (!p) return;
       const folderScan = ctx.folderScanRequestsRef.current.get(p.requestId);
       if (folderScan) {
         ctx.folderScanRequestsRef.current.delete(p.requestId);
@@ -136,7 +192,9 @@ const MAC_FILE_TRANSFER_FRAME_DISPATCH_TABLE: readonly FrameDispatchRow<
   {
     on: 'file-download-chunk',
     handle: ({ payload: raw }, ctx) => {
-      const result = ctx.download.receive(raw as unknown as FileDownloadChunkPayload);
+      const chunk = parseDownloadPayload('chunk', raw);
+      if (!chunk) return;
+      const result = ctx.download.receive(chunk);
       if (!result) return;
       if ('error' in result) {
         ctx.showDownloadError(result);
@@ -150,7 +208,9 @@ const MAC_FILE_TRANSFER_FRAME_DISPATCH_TABLE: readonly FrameDispatchRow<
   {
     on: 'file-download-complete',
     handle: ({ payload: raw }, ctx) => {
-      void ctx.finishDownload(raw as unknown as FileDownloadCompletePayload);
+      const complete = parseDownloadPayload('complete', raw);
+      if (!complete) return;
+      void ctx.finishDownload(complete);
     },
   },
   {

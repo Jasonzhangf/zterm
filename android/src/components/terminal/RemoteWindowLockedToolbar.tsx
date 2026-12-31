@@ -8,7 +8,7 @@ import type { RemoteWindowCorner } from './remote-window-overlay-constants';
 import type { RemoteWindowBitrateTier, RemoteWindowVideoStatsSample } from '../../lib/remote-window-video-quality';
 import { AmbientButton } from '../ambient';
 import { useStreamCornerDrag } from './useStreamCornerDrag';
-import { resolveUiSurfaceLayout } from '@zterm/shared';
+import { nativeSafeAreaChangeSignalChannel, resolveUiSurfaceLayout } from '@zterm/shared';
 import { decideFourCornerToolSurface } from './four-corner-menu-policy';
 
 function readRemoteWindowSafeTopPx(isAndroid: boolean): number {
@@ -191,11 +191,11 @@ const syncSafeTop = () => {
       setNativeSafeTopPx(readRemoteWindowSafeTopPx(isAndroidPlatform));
     };
 syncSafeTop();
-window.addEventListener('zterm-safe-area-change', syncSafeTop);
+const unsubscribeSafeArea = nativeSafeAreaChangeSignalChannel.subscribe(syncSafeTop);
 const t1 = window.setTimeout(syncSafeTop, 400);
 const t2 = window.setTimeout(syncSafeTop, 1200);
 return () => {
-      window.removeEventListener('zterm-safe-area-change', syncSafeTop);
+      unsubscribeSafeArea();
       window.clearTimeout(t1);
       window.clearTimeout(t2);
     };

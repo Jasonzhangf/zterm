@@ -297,7 +297,7 @@ export type BridgeServerControlMessage =
   | { type: 'error'; payload: { message: string; code?: string } }
   | { type: 'title'; payload: string }
   | { type: 'closed'; payload: { reason: string } }
-  | { type: 'pong' }
+  | { type: 'pong'; payload?: Record<string, unknown> }
   | { type: 'pending-attachments'; payload: PendingAttachmentsPayload }
   | { type: 'attachment-history'; payload: AttachmentHistoryPayload }
   | { type: 'attachment-asset-data'; payload: AttachmentAssetDataPayload }
@@ -308,6 +308,15 @@ export type BridgeServerMessage = BridgeBufferMessage | BridgeServerControlMessa
 
 export function isBridgeBufferMessage(message: BridgeServerMessage): message is BridgeBufferMessage {
   return message.type === 'buffer-sync';
+}
+
+export function isNonMuxBridgeServerMessage(raw: unknown): raw is BridgeServerMessage {
+  return Boolean(
+    raw
+      && typeof raw === 'object'
+      && typeof (raw as { type?: unknown }).type === 'string'
+      && !(raw as { type: string }).type.startsWith('mux-'),
+  );
 }
 
 export const TERMINAL_MUX_PROTOCOL_VERSION = 1 as const;
@@ -473,6 +482,11 @@ export type TerminalMuxTargetServerMessageType =
   | 'remote-window-error'
   | 'virtual-mic-state'
   | 'remote-clipboard-data'
+  | 'file-list-response'
+  | 'file-list-error'
+  | 'file-download-chunk'
+  | 'file-download-complete'
+  | 'file-download-error'
   | 'file-upload-progress'
   | 'file-upload-complete'
   | 'file-upload-error'

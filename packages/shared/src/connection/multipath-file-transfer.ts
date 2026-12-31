@@ -1,3 +1,4 @@
+import { withBearerAuthHeaders } from './auth-headers';
 import {
   MULTIPATH_UPLOAD_LIMITS,
   MULTIPATH_CHUNK_SIZE_BYTES,
@@ -168,7 +169,7 @@ function buildUrlWithToken(baseUrl: string, path: string, token?: string, query?
 }
 
 function buildAuthHeaders(token?: string, extra?: Record<string, string>): Record<string, string> {
-  return token ? { ...(extra ?? {}), Authorization: `Bearer ${token}` } : { ...(extra ?? {}) };
+  return withBearerAuthHeaders('daemon_auth', token, extra);
 }
 
 function normalizeBytes(value: ArrayBuffer | ArrayBufferView): Uint8Array {

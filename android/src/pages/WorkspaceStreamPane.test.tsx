@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { cloneElement, useEffect, type ComponentProps } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { encoderBudgetConflictSignalChannel } from '@zterm/shared';
+import { dispatchHarmonyDeviceProfile, encoderBudgetConflictSignalChannel } from '@zterm/shared';
 import { WORKSPACE_STREAM_SELECTION, WorkspaceStreamPane } from './WorkspaceStreamPane';
 import { RemoteWindowOverlay } from '../components/terminal/RemoteWindowOverlay';
 import { WorkspaceControls, WorkspaceControlsProvider } from '../components/terminal/WorkspaceControls';
@@ -1100,7 +1100,7 @@ it('defers real device-profile resize while IME is open and applies it after IME
     const nextProfile = { deviceType: 'phone', formFactor: 'foldable-wide' as const, widthVp: 640, heightVp: 480, landscape: true };
     window.__ZTERM_HARMONY_DEVICE_PROFILE = nextProfile;
     await act(async () => {
-      window.dispatchEvent(new CustomEvent('zterm-harmony-device-profile', { detail: nextProfile }));
+      dispatchHarmonyDeviceProfile(nextProfile);
       vi.advanceTimersByTime(500);
     });
     // Still deferred while IME is open
@@ -1186,7 +1186,7 @@ it('keeps exact manual virtual display resolution (500x600) on wide viewport and
     window.__ZTERM_HARMONY_DEVICE_PROFILE = nextProfile;
     await act(async () => {
       window.dispatchEvent(new Event('resize'));
-      window.dispatchEvent(new CustomEvent('zterm-harmony-device-profile', { detail: nextProfile }));
+      dispatchHarmonyDeviceProfile(nextProfile);
       vi.advanceTimersByTime(1000);
     });
     expect(screen.getByTestId('vdisp-manual-target').textContent).toBe('app-window:0:display:virtual:500x600');

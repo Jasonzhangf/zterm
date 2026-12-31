@@ -94,3 +94,66 @@ export function resolveEffectiveBridgePort(target: BridgeEndpointLike) {
 export function resolveNormalizedBridgeHost(target: BridgeEndpointLike) {
   return resolveBridgeEndpoint(target).normalizedHost;
 }
+
+export interface EndpointCandidateShape {
+  readonly id?: string | null;
+  readonly kind: string;
+  readonly host?: string | null;
+  readonly port?: number | null;
+  readonly wsUrl?: string | null;
+  readonly relayHostId?: string | null;
+  readonly authToken?: string | null;
+  readonly authRequired?: boolean;
+}
+
+export interface NormalizedEndpointCandidateShape {
+  readonly id: string;
+  readonly kind: string;
+  readonly host: string;
+  readonly port: number;
+  readonly wsUrl: string;
+  readonly relayHostId: string;
+  readonly authToken: string;
+  readonly authRequired: boolean;
+}
+
+function normalizeCandidateText(value: string | null | undefined): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function normalizeCandidatePort(value: number | null | undefined): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? Math.floor(value)
+    : 0;
+}
+
+export function normalizeEndpointCandidateShapes(
+  candidates: readonly EndpointCandidateShape[] | undefined,
+): NormalizedEndpointCandidateShape[] {
+  return (candidates || []).map((candidate) => ({
+    id: normalizeCandidateText(candidate.id),
+    kind: candidate.kind,
+    host: normalizeCandidateText(candidate.host),
+    port: normalizeCandidatePort(candidate.port),
+    wsUrl: normalizeCandidateText(candidate.wsUrl),
+    relayHostId: normalizeCandidateText(candidate.relayHostId),
+    authToken: normalizeCandidateText(candidate.authToken),
+    authRequired: Boolean(candidate.authRequired),
+  }));
+}
+
+export function formatEndpointCandidatesKey(
+  candidates: readonly EndpointCandidateShape[] | undefined,
+): string {
+  return [...(candidates ?? [])]
+    .sort((left, right) => left.kind.localeCompare(right.kind))
+    .map((candidate) => {
+      const parts = [`kind=${encodeURIComponent(normalizeCandidateText(candidate.kind))}`];
+      if ('host' in candidate) parts.push(`host=${encodeURIComponent(normalizeCandidateText(candidate.host))}`);
+      if ('port' in candidate) parts.push(`port=${normalizeCandidatePort(candidate.port)}`);
+      if ('wsUrl' in candidate) parts.push(`ws=${encodeURIComponent(normalizeCandidateText(candidate.wsUrl))}`);
+      if ('relayHostId' in candidate) parts.push(`relayHost=${encodeURIComponent(normalizeCandidateText(candidate.relayHostId))}`);
+      return parts.join(',');
+    })
+    .join(';');
+}
