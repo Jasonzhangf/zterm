@@ -36,7 +36,10 @@ type NativeBridgeWindow = {
   __ZTERM_HARMONY_DEVICE_PROFILE?: Record<string, unknown>;
   __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number;
   __ztermNativeBridge?: ZtermAndroidNativeBridge;
+  addEventListener?: (type: string, listener: (event: Event) => void) => void;
 };
+
+const boundLegacyWindows = new WeakSet<object>();
 
 type NativeBridgeDocument = {
   documentElement?: {
@@ -163,6 +166,39 @@ export function installAndroidNativeBridge(
   };
   if (targetWindow) {
     targetWindow.__ztermNativeBridge = bridge;
+    if (typeof targetWindow.addEventListener === 'function' && !boundLegacyWindows.has(targetWindow)) {
+      boundLegacyWindows.add(targetWindow);
+      // Compatibility boundary for already-installed HarmonyOS HAP / Android APK shells
+      // that emit legacy DOM events while running a newer Web-OTA bundle.
+      targetWindow.addEventListener('zterm-harmony-keyboard-inset', (event: Event) => {
+        const detail = (event as CustomEvent<{ height?: number }>)?.detail;
+        const rawHeight = detail?.height ?? targetWindow.__ZTERM_HARMONY_KEYBOARD_INSET_PX ?? 0;
+        dispatchHarmonyKeyboardInset(Number(rawHeight) || 0, targetWindow);
+      });
+      targetWindow.addEventListener('zterm-harmony-device-profile', (event: Event) => {
+        const profile = (event as CustomEvent<Record<string, unknown>>)?.detail ?? targetWindow.__ZTERM_HARMONY_DEVICE_PROFILE;
+        if (profile && typeof profile === 'object') {
+          dispatchHarmonyDeviceProfile(profile, targetWindow);
+        }
+      });
+      targetWindow.addEventListener('zterm-harmony-continuation', () => {
+        dispatchHarmonyContinuation();
+      });
+      targetWindow.addEventListener('zterm-remote-android-back', () => {
+        dispatchAndroidRemoteBack();
+      });
+      targetWindow.addEventListener('zterm-ime-insets-change', () => {
+        dispatchNativeImeInsetsChange(Number(targetWindow.__ztermNativeImeBottomPx || 0), 'android', targetWindow, targetDocument);
+      });
+      targetWindow.addEventListener('zterm-safe-area-change', () => {
+        dispatchNativeSafeAreaChange(Number(targetWindow.__ztermNativeSafeTopPx || 0), targetWindow, targetDocument);
+      });
+      targetWindow.addEventListener('zterm-pip-state', (event: Event) => {
+        const detail = (event as CustomEvent<{ active?: boolean }>)?.detail;
+        const active = Boolean(detail?.active ?? targetWindow.__ztermPipActive);
+        dispatchAndroidPipState(active, targetWindow, targetDocument);
+      });
+    }
   }
   return bridge;
 }

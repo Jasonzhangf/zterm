@@ -150,4 +150,67 @@ describe('createStorageSchemaTable & createTypedSignalChannel', () => {
       unsubCont();
     }
   });
+
+  it('bridges legacy installed-HAP/APK DOM shell events into typed signal channels idempotently', () => {
+    const listeners = new Map<string, Array<(event: Event) => void>>();
+    const win: {
+      __ztermPipActive?: boolean;
+      __ztermNativeSafeTopPx?: number;
+      __ztermNativeImeBottomPx?: number;
+      __ZTERM_HARMONY_KEYBOARD_INSET_PX?: number;
+      __ZTERM_HARMONY_DEVICE_PROFILE?: Record<string, unknown>;
+      __ztermNativeBridge?: ReturnType<typeof installAndroidNativeBridge>;
+      addEventListener: (type: string, listener: (event: Event) => void) => void;
+    } = {
+      addEventListener(type, listener) {
+        const existing = listeners.get(type) ?? [];
+        existing.push(listener);
+        listeners.set(type, existing);
+      },
+    };
+    const emit = (type: string, detail?: unknown) => {
+      const event = { detail } as Event;
+      for (const listener of listeners.get(type) ?? []) {
+        listener(event);
+      }
+    };
+
+    installAndroidNativeBridge(win, { documentElement: { dataset: {} } });
+    // Second install must be idempotent and must not duplicate listener deliveries.
+    installAndroidNativeBridge(win, { documentElement: { dataset: {} } });
+
+    const imeInsets: Array<{ bottomPx: number; source: 'android' | 'harmony' }> = [];
+    const profiles: Array<Record<string, unknown>> = [];
+    const continuations: number[] = [];
+    const backs: number[] = [];
+    const unsubIme = nativeImeInsetsChangeSignalChannel.subscribe((payload) => imeInsets.push(payload));
+    const unsubProfile = harmonyDeviceProfileSignalChannel.subscribe((profile) => profiles.push(profile));
+    const unsubCont = harmonyContinuationSignalChannel.subscribe(() => continuations.push(1));
+    const unsubBack = androidRemoteBackSignalChannel.subscribe(() => backs.push(1));
+
+    try {
+      emit('zterm-harmony-keyboard-inset', { height: 320 });
+      emit('zterm-harmony-keyboard-inset', { height: 0 });
+      win.__ztermNativeImeBottomPx = 270;
+      emit('zterm-ime-insets-change');
+      emit('zterm-harmony-device-profile', { formFactor: 'foldable', widthVp: 965, heightVp: 1000 });
+      emit('zterm-harmony-continuation');
+      emit('zterm-remote-android-back');
+
+      expect(imeInsets).toEqual([
+        { bottomPx: 320, source: 'harmony' },
+        { bottomPx: 0, source: 'harmony' },
+        { bottomPx: 270, source: 'android' },
+      ]);
+      expect(win.__ZTERM_HARMONY_KEYBOARD_INSET_PX).toBe(0);
+      expect(profiles).toEqual([{ formFactor: 'foldable', widthVp: 965, heightVp: 1000 }]);
+      expect(continuations).toHaveLength(1);
+      expect(backs).toHaveLength(1);
+    } finally {
+      unsubIme();
+      unsubProfile();
+      unsubCont();
+      unsubBack();
+    }
+  });
 });

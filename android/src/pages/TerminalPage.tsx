@@ -10,6 +10,7 @@ import { readLocalFileHubConfig } from '../lib/file-hub-config-client';
 import type { Host } from '../lib/types';
 import { useTerminalPipEligibility } from '../hooks/useTerminalPipEligibility';
 import { SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE } from '../lib/mobile-ui';
+import { REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_PX } from '../components/terminal/remote-window-overlay-projection';
 import { createSessionViewportModeStore } from '../lib/session-viewport-mode-store';
 import {
   RemoteWindowInputNoticeBanner,
@@ -1240,6 +1241,15 @@ return undefined;
           panePlatform,
           quadLayout: quad,
           quadMainPaneIds,
+          previewRailBottomReservePx: workspaceLayout
+            && !pipBlocked
+            && !zoomedPaneId
+            && stageEntries.some((entry) => {
+              const activeTab = entry.pane.tabs.find((tab) => tab.id === entry.pane.activeTabId);
+              return Boolean(activeTab?.content && activeTab.content.kind !== 'tui');
+            })
+            ? REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_PX
+            : 0,
           onSelectPreviewRailPane,
           onSplitResize: workspace.splitTree ? resizeSplit : undefined,
           zoomedPaneId,

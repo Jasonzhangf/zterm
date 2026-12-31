@@ -887,4 +887,68 @@ describe('useRemoteWindowViewport geometry owner', () => {
       ),
     ).toBe(70);
   });
+
+  it('keeps pre-IME base height across delayed RESIZE_CONTENT keyboard signal and synthesizes height when mounted with IME open', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('innerWidth', 965);
+      vi.stubGlobal('innerHeight', 925);
+      let height = 900;
+      const surface = document.createElement('div');
+      surface.getBoundingClientRect = () => new DOMRect(0, 0, 740, height);
+      const stableState = lockedState(true);
+      const receiverFrameSize = { width: 900, height: 1200 };
+      const focusedWindowSlotRef = { current: null };
+      const videoSurfaceRef = { current: surface };
+      const floatingOverlayRef = { current: null };
+      const onResetGestures = vi.fn();
+      const { result, rerender } = renderHook(
+        ({ keyboardOcclusionPx }: { keyboardOcclusionPx: number }) => useRemoteWindowViewport({
+          state: stableState,
+          receiverFrameSize,
+          focusedWindowSlotRef,
+          videoSurfaceRef,
+          floatingOverlayRef,
+          bottomChromeInsetPx: 0,
+          bottomInsetPx: 0,
+          keyboardOcclusionPx,
+          onResetGestures,
+        }),
+        { initialProps: { keyboardOcclusionPx: 0 } },
+      );
+
+      expect(result.current.baseSurfaceSize).toEqual({ width: 740, height: 900 });
+
+      // Simulate HarmonyOS ArkWeb RESIZE_CONTENT shrinking the surface 1200ms before keyboardOcclusionPx arrives.
+      height = 520;
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+        vi.advanceTimersByTime(1200);
+      });
+      rerender({ keyboardOcclusionPx: 380 });
+      expect(result.current.baseSurfaceSize).toEqual({ width: 740, height: 900 });
+
+      // Simulate mounting a pane while HarmonyOS IME is already open under RESIZE_CONTENT.
+      const mountedSurface = document.createElement('div');
+      mountedSurface.getBoundingClientRect = () => new DOMRect(0, 0, 740, 520);
+      const mountedVideoSurfaceRef = { current: mountedSurface };
+      const mountedFocusedSlotRef = { current: null };
+      const mountedOverlayRef = { current: null };
+      const mountedOnReset = vi.fn();
+      const mounted = renderHook(() => useRemoteWindowViewport({
+        state: stableState,
+        receiverFrameSize,
+        focusedWindowSlotRef: mountedFocusedSlotRef,
+        videoSurfaceRef: mountedVideoSurfaceRef,
+        floatingOverlayRef: mountedOverlayRef,
+        bottomChromeInsetPx: 0,
+        bottomInsetPx: 0,
+        keyboardOcclusionPx: 380,
+        onResetGestures: mountedOnReset,
+      }));
+      expect(mounted.result.current.baseSurfaceSize).toEqual({ width: 740, height: 900 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

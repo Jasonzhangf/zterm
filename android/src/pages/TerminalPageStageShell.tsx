@@ -132,6 +132,7 @@ const TerminalStageShell = ReactMemo(
     panePlatform,
     quadLayout,
     quadMainPaneIds,
+    previewRailBottomReservePx = 0,
     onSelectPreviewRailPane,
     onSplitResize,
     zoomedPaneId,
@@ -190,6 +191,7 @@ const TerminalStageShell = ReactMemo(
     panePlatform?: PanePlatform;
     quadLayout?: 'left' | 'right' | 'bottom' | 'top';
     quadMainPaneIds?: readonly string[];
+    previewRailBottomReservePx?: number;
     onSelectPreviewRailPane?: (paneId: string) => void;
     onSplitResize?: (splitNodeId: string, ratio: number) => void;
     zoomedPaneId?: string | null;
@@ -532,6 +534,7 @@ return undefined;
               splitTree={workspaceStage || splitVisible ? splitTree : undefined}
               quadLayout={quadLayout}
               quadMainPaneIds={quadMainPaneIds}
+              previewRailBottomReservePx={previewRailBottomReservePx}
               onSelectPreviewRailPane={onSelectPreviewRailPane}
               onSplitResize={onSplitResize}
               zoomedPaneId={zoomedPaneId}
@@ -576,6 +579,7 @@ return undefined;
     prev.splitTree === next.splitTree &&
     prev.panePlatform === next.panePlatform &&
     prev.quadLayout === next.quadLayout &&
+    prev.previewRailBottomReservePx === next.previewRailBottomReservePx &&
     (prev.quadMainPaneIds?.join('\0') ?? '') === (next.quadMainPaneIds?.join('\0') ?? '') &&
     prev.onSelectPreviewRailPane === next.onSelectPreviewRailPane &&
     prev.onSplitResize === next.onSplitResize &&

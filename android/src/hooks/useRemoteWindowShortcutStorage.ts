@@ -17,6 +17,7 @@ import {
   sortRemoteWindowShortcutActions,
   type RemoteWindowShortcutAction,
 } from '../lib/remote-window-shortcut-actions';
+import { REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE } from '../lib/mobile-ui';
 
 export const remoteWindowShortcutActionsSignalChannel = createTypedSignalChannel<RemoteWindowShortcutAction[]>();
 
@@ -24,12 +25,47 @@ function browserLocalStorage(): Storage | null {
   return resolveDefaultBrowserStorage('local') as Storage | null;
 }
 
+function migratePersistedEnterPin(
+  items: RemoteWindowShortcutAction[],
+  updatedAt: number,
+  storage: Storage | null,
+): RemoteWindowShortcutAction[] {
+  if (REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.enterPinMigrated.read()) {
+    return items;
+  }
+  REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.enterPinMigrated.write(true);
+  const hasEnterIndex = items.findIndex((item) => item.id === 'rw-preset-enter' || item.id === 'enter');
+  let migrated: RemoteWindowShortcutAction[];
+  if (hasEnterIndex >= 0) {
+    if (items[hasEnterIndex]!.pinnedToStrip === true) {
+      return items;
+    }
+    migrated = items.map((item, idx) => (idx === hasEnterIndex ? { ...item, pinnedToStrip: true } : item));
+  } else {
+    const defaultEnter = createDefaultRemoteWindowShortcutActions().find((item) => item.id === 'rw-preset-enter');
+    if (!defaultEnter) return items;
+    const insertAt = items.findIndex((item) => Boolean(item.sequence) && !item.keyInput);
+    migrated = insertAt >= 0
+      ? [...items.slice(0, insertAt), defaultEnter, ...items.slice(insertAt)]
+      : [...items, defaultEnter];
+  }
+  const sorted = sortRemoteWindowShortcutActions(migrated);
+  writeCanonicalRemoteWindowShortcutsCache(
+    { items: sorted, updatedAt: Math.max(Date.now(), normalizeRemoteWindowShortcutUpdatedAt(updatedAt) + 1) },
+    storage,
+  );
+  return sorted;
+}
+
 export function readStoredRemoteWindowShortcutActions(): RemoteWindowShortcutAction[] {
-  const cached = readCanonicalRemoteWindowShortcutsCache(browserLocalStorage());
+  const storage = browserLocalStorage();
+  const cached = readCanonicalRemoteWindowShortcutsCache(storage);
   if (!cached || cached.items.length === 0) {
+    REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.enterPinMigrated.write(true);
     return createDefaultRemoteWindowShortcutActions().map((item) => ({ ...item }));
   }
-  return normalizeRemoteWindowShortcutActions(cached.items).map((item) => ({ ...item }));
+  const normalized = normalizeRemoteWindowShortcutActions(cached.items);
+  return migratePersistedEnterPin(normalized, cached.updatedAt, storage).map((item) => ({ ...item }));
 }
 
 export function readStoredRemoteWindowShortcutUpdatedAt(): number {

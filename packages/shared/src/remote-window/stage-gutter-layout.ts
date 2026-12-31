@@ -21,6 +21,8 @@ export function resolveStageSideGutterLayout(params: {
   readonly contentRect: { readonly left: number; readonly width: number } | null;
   readonly pipActive?: boolean;
   readonly immersiveFullscreen?: boolean;
+  readonly imeOpen?: boolean;
+  readonly disableSideRails?: boolean;
   readonly controlsVisible?: boolean;
 }): StageSideGutterLayout {
   return evalNetworkWasm<{ input: typeof params }, StageSideGutterLayout>(

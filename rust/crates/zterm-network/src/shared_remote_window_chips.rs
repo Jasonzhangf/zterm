@@ -268,7 +268,10 @@ fn classify_stage_side_gutter(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteW
     let stage_h = jf(&i, "stageHeight");
     let rect = &i["contentRect"];
     let has_rect = rect.is_object();
-    let blocked = jb(&i, "pipActive") || jb(&i, "immersiveFullscreen")
+    let blocked = jb(&i, "pipActive")
+        || jb(&i, "immersiveFullscreen")
+        || jb(&i, "imeOpen")
+        || jb(&i, "disableSideRails")
         || !i.get("controlsVisible").and_then(Value::as_bool).unwrap_or(true)
         || !has_rect || stage_w <= 0.0 || stage_h < 280.0;
     let left_g = sel(has_rect, jf(rect, "left").floor().max(0.0), 0.0);
@@ -596,3 +599,45 @@ zterm_chips_typed!(
         Chip::new("shared_remote_window_atlas_view_switch.decide", "atlas_view_switch_classified", "atlas_view_switch_result", Effect::Pure, decide_atlas_view_switch),
     ])
 );
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stage_side_gutter_blocks_side_rails_when_ime_open_or_disabled() {
+        let chip = shared_remote_window_stage_side_gutter_chips();
+        let make_req = |extra: Value| SharedRemoteWindowValueRequest {
+            table: Value::Null,
+            input: {
+                let mut base = json!({
+                    "stageWidth": 1200,
+                    "stageHeight": 700,
+                    "contentRect": { "left": 160, "width": 880 },
+                    "controlsVisible": true,
+                });
+                if let (Some(base_map), Some(extra_map)) = (base.as_object_mut(), extra.as_object()) {
+                    for (k, v) in extra_map {
+                        base_map.insert(k.clone(), v.clone());
+                    }
+                }
+                base
+            },
+        };
+
+        let enabled = chip.run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, make_req(json!({}))).unwrap();
+        assert_eq!(enabled["mode"], "side-rails");
+        assert!(enabled["leftRailWidth"].as_f64().unwrap() > 0.0);
+        assert!(enabled["rightRailWidth"].as_f64().unwrap() > 0.0);
+
+        let ime_open = chip.run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, make_req(json!({ "imeOpen": true }))).unwrap();
+        assert_eq!(ime_open["mode"], "corner-dock");
+        assert_eq!(ime_open["leftRailWidth"], 0.0);
+        assert_eq!(ime_open["rightRailWidth"], 0.0);
+
+        let disabled = chip.run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, make_req(json!({ "disableSideRails": true }))).unwrap();
+        assert_eq!(disabled["mode"], "corner-dock");
+        assert_eq!(disabled["leftRailWidth"], 0.0);
+        assert_eq!(disabled["rightRailWidth"], 0.0);
+    }
+}

@@ -123,7 +123,7 @@ export const DEFAULT_MAC_QUICKBAR_SHORTCUTS: readonly SyncedRemoteWindowShortcut
   { id: 'esc', label: 'Esc', keyInput: { key: 'Escape', code: 'Escape' }, order: 0, builtIn: true, category: 'nav', inQuickPanel: true },
   { id: 'tab', label: 'Tab', keyInput: { key: 'Tab', code: 'Tab' }, order: 1, builtIn: true, category: 'nav', inQuickPanel: true },
   { id: 'shift-tab', label: '⇧Tab', keyInput: { key: 'Tab', code: 'Tab', shiftKey: true }, order: 2, builtIn: true, category: 'nav', inQuickPanel: true },
-  { id: 'enter', label: 'Enter', keyInput: { key: 'Enter', code: 'Enter' }, order: 3, builtIn: true, category: 'nav', inQuickPanel: true },
+  { id: 'enter', label: 'Enter', keyInput: { key: 'Enter', code: 'Enter' }, order: 3, builtIn: true, category: 'nav', inQuickPanel: true, pinnedToStrip: true },
   { id: 'space', label: 'Space', keyInput: { key: ' ', code: 'Space' }, order: 4, builtIn: true, category: 'nav', inQuickPanel: true },
   { id: 'arrow-up', label: '↑', keyInput: { key: 'ArrowUp', code: 'ArrowUp' }, order: 5, builtIn: true, category: 'nav', inQuickPanel: true },
   { id: 'arrow-down', label: '↓', keyInput: { key: 'ArrowDown', code: 'ArrowDown' }, order: 6, builtIn: true, category: 'nav', inQuickPanel: true },

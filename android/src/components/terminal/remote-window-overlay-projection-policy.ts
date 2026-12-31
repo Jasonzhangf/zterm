@@ -312,7 +312,6 @@ export function resolveRemoteWindowPersistentBottomDockReservePx(
       input.pipActive
       || input.androidMinimalChrome
       || input.immersiveFullscreen
-      || input.landscapeFullscreen
       || input.sideRailsActive
       || input.workspacePreviewTile,
     isUnzoomedNonQuadSplit: input.workspaceSplit && !input.workspaceQuad && !input.workspacePaneZoomed,

@@ -1747,6 +1747,14 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
       ]);
 
     sendInput.mockClear();
+    fireEvent.click(screen.getByTestId('remote-window-quick-phrase-rw-preset-enter'));
+    expect(sendInput.mock.calls.map(([, input]) => [input.event.phase, input.event.key, input.event.code]))
+      .toEqual([
+        ['down', 'Enter', 'Enter'],
+        ['up', 'Enter', 'Enter'],
+      ]);
+
+    sendInput.mockClear();
     fireEvent.click(screen.getByTestId('remote-window-quick-phrase-rw-preset-approve'));
     expect(sendInput.mock.calls.map(([, input]) => [input.event.phase, input.event.text ?? input.event.key]))
       .toEqual([['down', '批准'], ['down', 'Enter'], ['up', 'Enter']]);
