@@ -82,6 +82,7 @@ import { useRemoteWindowFocusSwitch } from './useRemoteWindowFocusSwitch';
 import { useRemoteWindowSelectionAdmission } from './useRemoteWindowSelectionAdmission';
 import { useRemoteWindowSurfaceInput } from './useRemoteWindowSurfaceInput';
 import { useRemoteWindowTouchMode } from './useRemoteWindowTouchMode';
+import { useHostControlProjection } from './useHostControlProjection';
 import { useRemoteWindowAutoRestore, useRemoteWindowBackNavigation, writeLastActiveRemoteStream } from './useRemoteWindowBackNavigation';
 import { applyDisplayOrientation } from '../../plugins/ScreenOrientationPlugin';
 export type { RemoteWindowViewportDebugSnapshot } from './useRemoteWindowViewport';
@@ -137,6 +138,7 @@ export interface RemoteWindowOverlayProps extends
     type:
       | 'remote-window-stage-relayout-request'
       | 'remote-window-stage-font-scale-request'
+      | 'remote-window-atlas-bandwidth-set'
       | 'remote-window-move-app-to-display-request'
       | 'remote-window-stream-heartbeat'
       | 'remote-window-encoder-priority-request'
@@ -226,6 +228,8 @@ return initialRemoteWindowOverlayState;
   });
   useEffect(() => { const a = remoteGameModeSignalChannel.subscribe(setGameMode); const b = remotePinchToFullscreenSignalChannel.subscribe(setPinchToFullscreenMode); return () => { a(); b(); }; }, []);
   const virtualControlsCursorActive = useVirtualControlsNeedsCursor();
+  const hostControlProjection = useHostControlProjection(onRemoteWindowMessage);
+  useEffect(() => { setFontScalePreset(hostControlProjection.stageFontTier); fontScalePresetRef.current = hostControlProjection.stageFontTier; }, [hostControlProjection.stageFontTier]);
   const [remoteTextInputFocusNonce, setRemoteTextInputFocusNonce] = useState(0);
   const [remoteTextInputBlurNonce, setRemoteTextInputBlurNonce] = useState(0);
   const [userQualityEpoch, setUserQualityEpoch] = useState(0);
@@ -1336,7 +1340,7 @@ return browserOnly ? candidates.filter(isRemoteWindowBrowserTarget) : candidates
       bitrateTier={bitrateTier}
       onBitrateTierChange={(next) => { setBitrateTier(next); writeRemoteWindowBitrateTier(next); setPlayoutPresetRef.current?.(mapRemoteWindowBitrateTierToQualityPreset(next)); commitQualitySettings({ preference: next === 'smooth' ? 'smooth' : 'quality', maxBitrateCapMbps: null, maxFrameRateFps: qualitySettings.maxFrameRateFps }); }}
       computedCaptureSummary={formatRemoteWindowCaptureSummary({ target: state.target, resolutionScale, bitrateTier, maxBitrateCapMbps: qualitySettings.maxBitrateCapMbps, maxFrameRateFps: qualitySettings.maxFrameRateFps })} networkHudOpen={networkHudOpen} onNetworkHudOpenChange={setNetworkHudOpen}
-      videoCodec={videoCodec} onVideoCodecChange={(c) => { setVideoCodec(c); writeRemoteWindowVideoCodec(c); }} connectedGamepads={connectedGamepads} onGameModeChange={() => { setPlayoutPresetRef.current?.(mapRemoteWindowBitrateTierToQualityPreset(bitrateTier)); }} onStageRelayout={handleStageRelayout} onStageFontScaleChange={activeSessionId && sendStageControl ? (tier, tiers, atlasPrimarySecondaryScaling, atlasBandwidthStrategy) => sendStageControl(activeSessionId, 'remote-window-stage-font-scale-request', { requestId: `android-stage-font-${Date.now()}`, tier, tiers, ...(typeof atlasPrimarySecondaryScaling === 'boolean' ? { atlasPrimarySecondaryScaling } : {}), ...(atlasBandwidthStrategy ? { atlasBandwidthStrategy } : {}), ...(atlasPolicyOverride ? { atlasPolicyOverride } : {}) }) : undefined} onHostPrivacyChange={activeSessionId && sendStageControl ? (patch) => sendStageControl(activeSessionId, 'remote-window-host-privacy-set', patch) : undefined}
+      videoCodec={videoCodec} onVideoCodecChange={(c) => { setVideoCodec(c); writeRemoteWindowVideoCodec(c); }} connectedGamepads={connectedGamepads} onGameModeChange={() => { setPlayoutPresetRef.current?.(mapRemoteWindowBitrateTierToQualityPreset(bitrateTier)); }} onStageRelayout={handleStageRelayout} onStageFontScaleChange={activeSessionId && sendStageControl ? (tier, tiers) => sendStageControl(activeSessionId, 'remote-window-stage-font-scale-request', { requestId: `android-stage-font-${Date.now()}`, tier, tiers }) : undefined} onAtlasBandwidthChange={activeSessionId && sendStageControl ? (atlasBandwidthStrategy, nextOverride) => sendStageControl(activeSessionId, 'remote-window-atlas-bandwidth-set', { requestId: `android-atlas-bw-${Date.now()}`, atlasBandwidthStrategy, ...(nextOverride ?? atlasPolicyOverride ? { atlasPolicyOverride: nextOverride ?? atlasPolicyOverride } : {}) }) : undefined} hostStageFontTier={hostControlProjection.stageFontTier} hostStageTiers={hostControlProjection.stageTiers} hostAtlasBandwidthStrategy={hostControlProjection.atlasBandwidthStrategy} hostPrivacyScreen={hostControlProjection.hostPrivacyScreen} hostMuteLocalAudio={hostControlProjection.hostMuteLocalAudio} onHostPrivacyChange={activeSessionId && sendStageControl ? (patch) => sendStageControl(activeSessionId, 'remote-window-host-privacy-set', patch) : undefined}
       developerDiagnostics={<RemoteWindowDeveloperDiagnostics activeSessionId={activeSessionId} appForegroundActive={appForegroundActive !== false} canvasLayout={canvasLayout} liveDiagnostics={liveDiag} receiverAttached={Boolean(receiverMediaStream)} receiverFrameSize={receiverFrameSize} state={state} videoDebugSnapshot={videoDebugSnapshot} videoHasPlayed={videoHasPlayed} viewportDebugSnapshot={viewportDebugSnapshot} startupTelemetry={receiverStartupTelemetry} streamCapability={streamCapability} audioStats={lastStatsSample?.audio ?? null} />}
     />
   ) : null;

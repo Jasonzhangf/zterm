@@ -557,6 +557,32 @@ impl OutboundWsTx {
     ) -> Result<(), tokio::sync::mpsc::error::SendError<OutboundMessage>> {
         self.0.send(OutboundMessage::PreSerialized(raw))
     }
+
+    pub(crate) fn same_channel(&self, other: &Self) -> bool {
+        self.0.same_channel(&other.0)
+    }
+}
+
+/// Broadcasts a host-authoritative control frame to the requester AND every distinct
+/// active stream subscriber without duplicating messages to the requester.
+pub(crate) async fn broadcast_control_frame(
+    state: &Arc<AppState>,
+    requester_tx: &OutboundWsTx,
+    frame: serde_json::Value,
+) {
+    let mut targets: Vec<OutboundWsTx> = Vec::new();
+    targets.push(requester_tx.clone());
+    {
+        let guard = state.active_streams.lock().await;
+        for active in guard.values() {
+            if !targets.iter().any(|existing| existing.same_channel(&active.out_tx)) {
+                targets.push(active.out_tx.clone());
+            }
+        }
+    }
+    for tx in targets {
+        let _ = tx.send(frame.clone());
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -950,7 +976,7 @@ pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
         .ok()
         .map(|g| {
             crate::workspace_atlas::resolve_atlas_bandwidth_strategy(
-                g.font_tier_config().atlas_bandwidth_strategy,
+                g.atlas_bandwidth_config().atlas_bandwidth_strategy,
             )
         });
     let mut cleared_priority_keys: Vec<EncoderKey> = Vec::new();

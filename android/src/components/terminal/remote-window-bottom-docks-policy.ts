@@ -1,4 +1,4 @@
-import { PC_MODIFIER_LABEL_UI_TABLE, PC_KEYBOARD_OVERLAY_MUTUAL_EXCLUSION_TABLE, COMPOSER_IME_DECISION_TABLE, HARMONY_IME_ROUTE_TABLE, REMOTE_WINDOW_COMPOSER_ENTER_TABLE, REMOTE_WINDOW_DRAFT_ACK_TABLE, REMOTE_WINDOW_DOCK_OCCLUSION_TABLE, REMOTE_WINDOW_PC_KEY_DISPATCH_TABLE, REMOTE_WINDOW_INPUT_TRIGGER_PRESENTATION_TABLE, REMOTE_WINDOW_QUICK_TRANSFER_ACTIONS_TABLE, REMOTE_WINDOW_EFFECTIVE_PASTE_SHORTCUT_TABLE, REMOTE_WINDOW_HOST_CLIPBOARD_SHORTCUT_TABLE, REMOTE_WINDOW_INPUT_TRIGGER_ACTION_TABLE, REMOTE_WINDOW_BROWSER_NAV_ACTIONS_TABLE } from './remote-window-bottom-docks-policy.tables.generated';
+import { PC_MODIFIER_LABEL_UI_TABLE, PC_KEYBOARD_OVERLAY_MUTUAL_EXCLUSION_TABLE, COMPOSER_IME_DECISION_TABLE, HARMONY_IME_ROUTE_TABLE, REMOTE_WINDOW_COMPOSER_ENTER_TABLE, REMOTE_WINDOW_DRAFT_ACK_TABLE, REMOTE_WINDOW_DOCK_OCCLUSION_TABLE, REMOTE_WINDOW_PC_KEY_DISPATCH_TABLE, REMOTE_WINDOW_INPUT_TRIGGER_PRESENTATION_TABLE, REMOTE_WINDOW_QUICK_TRANSFER_ACTIONS_TABLE, REMOTE_WINDOW_EFFECTIVE_PASTE_SHORTCUT_TABLE, REMOTE_WINDOW_HOST_CLIPBOARD_SHORTCUT_TABLE, REMOTE_WINDOW_INPUT_TRIGGER_ACTION_TABLE, REMOTE_WINDOW_BROWSER_NAV_ACTIONS_TABLE, REMOTE_WINDOW_QUICK_STRIP_VISIBILITY_TABLE, HARMONY_WEB_IME_SUMMON_TABLE } from './remote-window-bottom-docks-policy.tables.generated';
 // @policy-table
 import {
   createTypedSignalChannel,
@@ -690,4 +690,58 @@ export function isRemoteWindowBrowserStreamTarget(input: {
     || Boolean(activeTarget.adaptedAppTarget && isRemoteWindowBrowserTarget(activeTarget.adaptedAppTarget))
     || /chrome|chromium|edge|safari|firefox|ego|浏览器/i.test(title);
 }
-export { PC_MODIFIER_LABEL_UI_TABLE, PC_KEYBOARD_OVERLAY_MUTUAL_EXCLUSION_TABLE, COMPOSER_IME_DECISION_TABLE, HARMONY_IME_ROUTE_TABLE, REMOTE_WINDOW_COMPOSER_ENTER_TABLE, REMOTE_WINDOW_DRAFT_ACK_TABLE, REMOTE_WINDOW_DOCK_OCCLUSION_TABLE, REMOTE_WINDOW_PC_KEY_DISPATCH_TABLE, REMOTE_WINDOW_INPUT_TRIGGER_PRESENTATION_TABLE, REMOTE_WINDOW_QUICK_TRANSFER_ACTIONS_TABLE, REMOTE_WINDOW_EFFECTIVE_PASTE_SHORTCUT_TABLE, REMOTE_WINDOW_HOST_CLIPBOARD_SHORTCUT_TABLE, REMOTE_WINDOW_INPUT_TRIGGER_ACTION_TABLE, REMOTE_WINDOW_BROWSER_NAV_ACTIONS_TABLE };
+export interface BottomQuickStripVisibilityRow {
+  readonly suppressCornerTriggers: boolean;
+  readonly pcKeyboardOpen: boolean | undefined;
+  readonly hasOpenCorner: boolean | undefined;
+  readonly showInputCard: boolean | undefined;
+  readonly hasStripContent: boolean | undefined;
+  readonly visible: boolean;
+}
+
+export interface BottomQuickStripVisibilityInput {
+  readonly suppressCornerTriggers: boolean;
+  readonly pcKeyboardOpen: boolean;
+  readonly hasOpenCorner: boolean;
+  readonly showInputCard: boolean;
+  readonly hasStripContent: boolean;
+}
+
+export function decideBottomQuickStripVisibility(
+  input: BottomQuickStripVisibilityInput,
+  table: readonly BottomQuickStripVisibilityRow[] = REMOTE_WINDOW_QUICK_STRIP_VISIBILITY_TABLE,
+): boolean {
+  return decideWorkspaceExact(table, input as unknown as Record<string, unknown>).visible;
+}
+
+export type HarmonyWebImeSummonAction =
+  | 'keep-open'
+  | 'call-remote-ime-and-retry'
+  | 'call-show-and-retry'
+  | 'call-show-only';
+
+export interface HarmonyWebImeSummonRow {
+  readonly keyboardAlreadyVisible: boolean;
+  readonly hasRemoteImeBridge: boolean | undefined;
+  readonly preferRemoteIme: boolean | undefined;
+  readonly action: HarmonyWebImeSummonAction;
+}
+
+export interface HarmonyWebImeSummonInput {
+  readonly keyboardAlreadyVisible: boolean;
+  readonly hasRemoteImeBridge: boolean;
+  readonly preferRemoteIme: boolean;
+}
+
+export function decideHarmonyWebImeSummon(
+  input: HarmonyWebImeSummonInput,
+  table: readonly HarmonyWebImeSummonRow[] = HARMONY_WEB_IME_SUMMON_TABLE,
+): HarmonyWebImeSummonAction {
+  return decideWorkspaceExact(table, {
+    keyboardAlreadyVisible: input.keyboardAlreadyVisible,
+    hasRemoteImeBridge: input.hasRemoteImeBridge,
+    preferRemoteIme: input.preferRemoteIme,
+  }).action;
+}
+
+export { PC_MODIFIER_LABEL_UI_TABLE, PC_KEYBOARD_OVERLAY_MUTUAL_EXCLUSION_TABLE, COMPOSER_IME_DECISION_TABLE, HARMONY_IME_ROUTE_TABLE, REMOTE_WINDOW_COMPOSER_ENTER_TABLE, REMOTE_WINDOW_DRAFT_ACK_TABLE, REMOTE_WINDOW_DOCK_OCCLUSION_TABLE, REMOTE_WINDOW_PC_KEY_DISPATCH_TABLE, REMOTE_WINDOW_INPUT_TRIGGER_PRESENTATION_TABLE, REMOTE_WINDOW_QUICK_TRANSFER_ACTIONS_TABLE, REMOTE_WINDOW_EFFECTIVE_PASTE_SHORTCUT_TABLE, REMOTE_WINDOW_HOST_CLIPBOARD_SHORTCUT_TABLE, REMOTE_WINDOW_INPUT_TRIGGER_ACTION_TABLE, REMOTE_WINDOW_BROWSER_NAV_ACTIONS_TABLE, REMOTE_WINDOW_QUICK_STRIP_VISIBILITY_TABLE, HARMONY_WEB_IME_SUMMON_TABLE };

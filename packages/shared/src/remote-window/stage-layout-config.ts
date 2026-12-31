@@ -304,7 +304,6 @@ export function resolveStageFontTierDimensions(
 
 const STAGE_FONT_TIER_CONFIG_STORAGE_KEY = 'zterm:stage-font-tier-config:v1';
 const STAGE_FONT_TIER_SELECTED_STORAGE_KEY = 'zterm:stage-font-tier-selected:v1';
-const ATLAS_PRIMARY_SECONDARY_SCALING_STORAGE_KEY = 'zterm:atlas-primary-secondary-scaling:v1';
 const ATLAS_BANDWIDTH_STRATEGY_STORAGE_KEY = 'zterm:atlas-bandwidth-strategy:v1';
 
 export const STAGE_FONT_TIER_STORAGE_TABLE = createStorageSchemaTable({
@@ -323,19 +322,6 @@ export const STAGE_FONT_TIER_STORAGE_TABLE = createStorageSchemaTable({
     fallback: DEFAULT_REMOTE_WINDOW_STAGE_FONT_TIER,
     parse: (raw): RemoteWindowStageFontTierId => normalizeStageFontTierId(raw),
     serialize: (value: RemoteWindowStageFontTierId) => normalizeStageFontTierId(value),
-  },
-  atlasPrimarySecondaryScaling: {
-    kind: 'custom',
-    key: ATLAS_PRIMARY_SECONDARY_SCALING_STORAGE_KEY,
-    fallback: DEFAULT_ATLAS_PRIMARY_SECONDARY_SCALING,
-    parse: (raw): boolean => (
-      raw === 'false' || raw === '0'
-        ? false
-        : raw === 'true' || raw === '1'
-          ? true
-          : DEFAULT_ATLAS_PRIMARY_SECONDARY_SCALING
-    ),
-    serialize: (value: boolean) => (value ? 'true' : 'false'),
   },
   atlasBandwidthStrategy: {
     kind: 'custom',
@@ -367,11 +353,11 @@ export function writeSelectedStageFontTier(tier: RemoteWindowStageFontTierId | s
 }
 
 export function readAtlasPrimarySecondaryScaling(): boolean {
-  return STAGE_FONT_TIER_STORAGE_TABLE.atlasPrimarySecondaryScaling.read();
+  return resolveAtlasBandwidthStrategySpec(readAtlasBandwidthStrategy()).primarySecondaryScaling;
 }
 
 export function writeAtlasPrimarySecondaryScaling(enabled: boolean): void {
-  STAGE_FONT_TIER_STORAGE_TABLE.atlasPrimarySecondaryScaling.write(Boolean(enabled));
+  writeAtlasBandwidthStrategy(enabled ? 'primary-quarter' : 'uniform-native');
 }
 
 export function readAtlasBandwidthStrategy(): AtlasBandwidthStrategy {
@@ -382,8 +368,6 @@ export function readAtlasBandwidthStrategy(): AtlasBandwidthStrategy {
 export function writeAtlasBandwidthStrategy(strategy: AtlasBandwidthStrategy | string): AtlasBandwidthStrategy {
   const normalized = normalizeAtlasBandwidthStrategy(strategy);
   STAGE_FONT_TIER_STORAGE_TABLE.atlasBandwidthStrategy.write(normalized);
-  const spec = resolveAtlasBandwidthStrategySpec(normalized);
-  STAGE_FONT_TIER_STORAGE_TABLE.atlasPrimarySecondaryScaling.write(spec.primarySecondaryScaling);
   return normalized;
 }
 

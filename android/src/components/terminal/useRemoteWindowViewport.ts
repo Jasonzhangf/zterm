@@ -1,4 +1,4 @@
-import { ORIENTATION_DISPLAY_POLICY, VIEWPORT_AUTO_PAN_RESET_TABLE } from './useRemoteWindowViewport.tables.generated';
+import { ORIENTATION_DISPLAY_POLICY, REMAINING_KEYBOARD_OVERLAY_MODE_TABLE, VIEWPORT_AUTO_PAN_RESET_TABLE } from './useRemoteWindowViewport.tables.generated';
 // @policy-pep
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react';
 import { isAndroidRemoteTarget, resolveGameModeCapturePolicy } from '@zterm/shared';
@@ -57,28 +57,40 @@ export interface UseRemoteWindowViewportOptions {
 
 
 
-interface RemainingKeyboardOverlayInput {
+export type RemainingKeyboardOverlayMode = 'zero' | 'clamped-partial-lift' | 'raw-difference';
+
+export interface RemainingKeyboardOverlayModeRow {
+  readonly hasOcclusion: boolean;
+  readonly osShrunkViewport: boolean | undefined;
+  readonly hasRemainingLift: boolean | undefined;
+  readonly mode: RemainingKeyboardOverlayMode;
+}
+
+export interface RemainingKeyboardOverlayInput {
   readonly effectiveKeyboardOcclusionPx: number;
   readonly keyboardLiftPx: number;
   readonly shrunkByOsPx: number;
 }
 
-interface RemainingKeyboardOverlayRule {
-  readonly id: string;
-  readonly matches: (input: RemainingKeyboardOverlayInput) => boolean;
-  readonly resolve: (input: RemainingKeyboardOverlayInput) => number;
+export function resolveRemainingKeyboardOverlayPx(
+  input: RemainingKeyboardOverlayInput,
+  table: readonly RemainingKeyboardOverlayModeRow[] = REMAINING_KEYBOARD_OVERLAY_MODE_TABLE,
+): number {
+  const rawDiff = Math.max(0, input.effectiveKeyboardOcclusionPx - input.shrunkByOsPx);
+  const mode = decideWorkspaceExact(table, {
+    hasOcclusion: input.effectiveKeyboardOcclusionPx > 0,
+    osShrunkViewport: input.shrunkByOsPx >= 24,
+    hasRemainingLift: input.keyboardLiftPx > 0,
+  }).mode;
+  const evaluators: Record<RemainingKeyboardOverlayMode, () => number> = {
+    zero: () => 0,
+    'clamped-partial-lift': () => Math.min(rawDiff, input.keyboardLiftPx),
+    'raw-difference': () => rawDiff,
+  };
+  return evaluators[mode]();
 }
 
-const REMAINING_KEYBOARD_OVERLAY_RULES: readonly RemainingKeyboardOverlayRule[] = [
-  { id: 'no-occlusion', matches: (i) => i.effectiveKeyboardOcclusionPx <= 0, resolve: () => 0 },
-  { id: 'os-resized-no-remaining-lift', matches: (i) => i.shrunkByOsPx >= 24 && i.keyboardLiftPx === 0, resolve: () => 0 },
-  { id: 'os-partial-resize-with-lift', matches: (i) => i.shrunkByOsPx >= 24 && i.keyboardLiftPx > 0, resolve: (i) => Math.min(Math.max(0, i.effectiveKeyboardOcclusionPx - i.shrunkByOsPx), i.keyboardLiftPx) },
-  { id: 'overlay-default', matches: () => true, resolve: (i) => Math.max(0, i.effectiveKeyboardOcclusionPx - i.shrunkByOsPx) },
-];
-
-function resolveRemainingKeyboardOverlayPx(input: RemainingKeyboardOverlayInput): number {
-  return (REMAINING_KEYBOARD_OVERLAY_RULES.find((rule) => rule.matches(input)) ?? REMAINING_KEYBOARD_OVERLAY_RULES[REMAINING_KEYBOARD_OVERLAY_RULES.length - 1]).resolve(input);
-}
+export { REMAINING_KEYBOARD_OVERLAY_MODE_TABLE };
 
 function resolveTapAnchoredLiftPanY(
   clampedTapNormY: number | null,

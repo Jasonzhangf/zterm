@@ -46,7 +46,6 @@ import {
   VIRTUAL_DISPLAY_RESOLUTION_PRESETS,
   VIRTUAL_DISPLAY_SIZE_BOUNDS,
   writeAtlasBandwidthStrategy,
-  writeAtlasPrimarySecondaryScaling,
   writeAutoRemoteAudioEnabled,
   writeAutoVirtualMicEnabled,
   writeRemoteWindowKeyboardMode,
@@ -1577,40 +1576,19 @@ const buildHostControlTables = (readSurfaceSize: () => { width: number; height: 
   const applyTable: Readonly<Record<string, (rawValue: string) => void>> = {
     atlasBandwidthStrategy: (rawValue) => {
       const saved = writeAtlasBandwidthStrategy(rawValue as AtlasBandwidthStrategy);
-      const spec = resolveAtlasBandwidthStrategySpec(saved);
       setAtlasStrategyState(saved);
-      writeAtlasPrimarySecondaryScaling(spec.primarySecondaryScaling);
-      void clientRef.current?.requestStageFontScale(
-        stageFontTier,
-        readStageFontTierConfig(),
-        spec.primarySecondaryScaling,
-        saved,
-        atlasPolicyOverrideState,
-      );
+      void clientRef.current?.requestAtlasBandwidth(saved, atlasPolicyOverrideState);
     },
     atlasPolicyOverride: (rawValue) => {
       const normalized = normalizeAtlasPolicyOverride(rawValue);
       setAtlasPolicyOverrideState(normalized);
-      const spec = resolveAtlasBandwidthStrategySpec(atlasStrategyState);
-      void clientRef.current?.requestStageFontScale(
-        stageFontTier,
-        readStageFontTierConfig(),
-        spec.primarySecondaryScaling,
-        atlasStrategyState,
-        normalized,
-      );
+      void clientRef.current?.requestAtlasBandwidth(atlasStrategyState, normalized);
     },
     stageFontTier: (rawValue) => {
       const tierId = rawValue as RemoteWindowStageFontTierId;
       setStageFontTier(tierId);
       writeSelectedStageFontTier(tierId);
-      const spec = resolveAtlasBandwidthStrategySpec(atlasStrategyState);
-      void clientRef.current?.requestStageFontScale(
-        tierId,
-        readStageFontTierConfig(),
-        spec.primarySecondaryScaling,
-        atlasStrategyState,
-      );
+      void clientRef.current?.requestStageFontScale(tierId, readStageFontTierConfig());
     },
     qualityPreset: (rawValue) => {
       clientRef.current?.updateVideoOptions(
@@ -1803,14 +1781,7 @@ shouldLaunchFloating
         setStageFontTier(tier);
         setStageFontTiers(saved);
         writeSelectedStageFontTier(tier);
-        const spec = resolveAtlasBandwidthStrategySpec(atlasStrategyState);
-        void clientRef.current?.requestStageFontScale(
-          tier,
-          saved,
-          spec.primarySecondaryScaling,
-          atlasStrategyState,
-          atlasPolicyOverrideState,
-        );
+        void clientRef.current?.requestStageFontScale(tier, saved);
       },
       onStageRelayout: () => {
         void clientRef.current?.requestStageRelayout();
@@ -1848,15 +1819,8 @@ shouldLaunchFloating
       atlasBandwidthStrategy: atlasStrategyState,
       onChangeAtlasBandwidthStrategy: (strategy) => {
         const saved = writeAtlasBandwidthStrategy(strategy);
-        const spec = resolveAtlasBandwidthStrategySpec(saved);
         setAtlasStrategyState(saved);
-        writeAtlasPrimarySecondaryScaling(spec.primarySecondaryScaling);
-        clientRef.current?.requestStageFontScale(
-          readSelectedStageFontTier(),
-          readStageFontTierConfig(),
-          spec.primarySecondaryScaling,
-          saved,
-        );
+        clientRef.current?.requestAtlasBandwidth(saved, atlasPolicyOverrideState);
       },
       canDetachStandalone,
       onDetachStandalone: canDetachStandalone && (slotCrop?.targetId || snapshot.activeTarget)
@@ -3122,8 +3086,10 @@ if ((!open)) return null;
                   }}
                   onRefreshTargets={() => clientRef.current?.requestTargets()}
                   onStageRelayout={railAnchorRect ? undefined : () => void clientRef.current?.requestStageRelayout()}
-                  onStageFontScaleChange={(tier, tiers, atlasPrimarySecondaryScaling, atlasBandwidthStrategy) =>
-                    void clientRef.current?.requestStageFontScale(tier, tiers, atlasPrimarySecondaryScaling, atlasBandwidthStrategy)}
+                  onStageFontScaleChange={(tier, tiers) =>
+                    void clientRef.current?.requestStageFontScale(tier, tiers)}
+                  onAtlasBandwidthChange={(strategy) =>
+                    void clientRef.current?.requestAtlasBandwidth(strategy, atlasPolicyOverrideState)}
                   onStopStream={railAnchorRect ? undefined : () => clientRef.current?.stopStream()}
                   onStartStream={railAnchorRect ? undefined : () => {
                                         if ((snapshot.activeTarget)) clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true, manualConnect: true });

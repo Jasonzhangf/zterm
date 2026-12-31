@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { useRemoteWindowPlayback } from './useRemoteWindowPlayback';
+import {
+  PLAYBACK_REARM_SCHEDULE_TABLE,
+  decidePlaybackRearmSchedule,
+  useRemoteWindowPlayback,
+} from './useRemoteWindowPlayback';
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -1336,13 +1340,15 @@ describe('useRemoteWindowPlayback owner', () => {
     const playSpy = vi.fn(() => Promise.resolve());
     video.play = playSpy;
     const receiver = stream('cooldown-stream');
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: null };
     const view = renderHook(() => useRemoteWindowPlayback({
       receiverMediaStream: receiver,
       overviewMediaStream: null,
       streamStatus: 'streaming',
       streamId: receiver.id,
-      videoElementRef: { current: video },
-      overviewVideoElementRef: { current: null },
+      videoElementRef,
+      overviewVideoElementRef,
     }));
     const initialPlays = playSpy.mock.calls.length;
 
@@ -1362,15 +1368,49 @@ describe('useRemoteWindowPlayback owner', () => {
     });
     expect(playSpy.mock.calls.length).toBe(initialPlays + 1);
 
-    // After 250ms elapses, a subsequent resume rearms normally.
+    // After 250ms elapses, a subsequent resume rearms normally (independent of the 150ms health probe).
     act(() => {
       vi.advanceTimersByTime(250);
+    });
+    const playsBeforePostCooldownResume = playSpy.mock.calls.length;
+    act(() => {
       window.ZTermNativeLifecycle?.notifyForegroundResume();
       vi.advanceTimersByTime(10);
     });
-    expect(playSpy.mock.calls.length).toBe(initialPlays + 2);
+    expect(playSpy.mock.calls.length).toBe(playsBeforePostCooldownResume + 1);
 
     view.unmount();
     vi.useRealTimers();
+  });
+
+  it('decides playback rearm scheduling via WASM table and flips behavior on table swap', () => {
+    expect(
+      decidePlaybackRearmSchedule({
+        blockedByHiddenDocument: false,
+        timerPending: false,
+        blockedByCooldown: true,
+      }),
+    ).toBe('skip');
+    expect(
+      decidePlaybackRearmSchedule({
+        blockedByHiddenDocument: false,
+        timerPending: false,
+        blockedByCooldown: false,
+      }),
+    ).toBe('schedule');
+
+    const swapped = PLAYBACK_REARM_SCHEDULE_TABLE.map((row) =>
+      row.blockedByCooldown === true ? { ...row, action: 'schedule' as const } : row,
+    );
+    expect(
+      decidePlaybackRearmSchedule(
+        {
+          blockedByHiddenDocument: false,
+          timerPending: false,
+          blockedByCooldown: true,
+        },
+        swapped,
+      ),
+    ).toBe('schedule');
   });
 });

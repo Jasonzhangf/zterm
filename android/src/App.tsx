@@ -2,7 +2,9 @@
 import {
   ZTERM_REMOTE_WINDOW_SHORTCUTS_PUSH_TOPIC,
   canSessionSendConnectedControl,
+  decideRemoteWindowShortcutSyncAction,
   fetchAccountRemoteWindowShortcuts,
+  type RemoteWindowShortcutSyncAction,
   generateWorkspaceId,
   isSessionOpenRuntimeEntry,
   pushAccountRemoteWindowShortcuts,
@@ -544,17 +546,24 @@ void networkIdentity.resample().catch((error: unknown) => {
       .then((remote) => {
         if (cancelled || !remote) return;
         const localUpdatedAt = readStoredRemoteWindowShortcutUpdatedAt();
-        if (remote.updatedAt > localUpdatedAt) {
-          applyRemoteSyncedRemoteWindowShortcuts(remote);
-        } else if (remote.updatedAt === 0 && localUpdatedAt > 0) {
-          void pushAccountRemoteWindowShortcuts({
-            relayBaseUrl,
-            accessToken,
-            items: readStoredRemoteWindowShortcutActions(),
-            updatedAt: localUpdatedAt,
-            updatedByDeviceId: bridgeSettings.traversalRelay?.deviceId,
-          }).catch(() => {});
-        }
+        const syncAction = decideRemoteWindowShortcutSyncAction({
+          remoteUpdatedAt: remote.updatedAt,
+          localUpdatedAt,
+        });
+        const syncHandlers: Record<RemoteWindowShortcutSyncAction, () => void> = {
+          'apply-remote': () => applyRemoteSyncedRemoteWindowShortcuts(remote),
+          'push-local': () => {
+            void pushAccountRemoteWindowShortcuts({
+              relayBaseUrl,
+              accessToken,
+              items: readStoredRemoteWindowShortcutActions(),
+              updatedAt: localUpdatedAt,
+              updatedByDeviceId: bridgeSettings.traversalRelay?.deviceId,
+            }).catch(() => {});
+          },
+          noop: () => undefined,
+        };
+        syncHandlers[syncAction]();
       })
       .catch(() => {});
     const unsubPush = subscribeAppTopicPush((push) => {
@@ -1965,6 +1974,7 @@ workspacePickerOriginRef.current = null;
     type:
       | 'remote-window-stage-relayout-request'
       | 'remote-window-stage-font-scale-request'
+      | 'remote-window-atlas-bandwidth-set'
       | 'remote-window-move-app-to-display-request'
       | 'remote-window-stream-heartbeat'
       | 'remote-window-encoder-priority-request'

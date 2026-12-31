@@ -2318,13 +2318,145 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     if !changed.is_empty() {
                         sync_stage_bounds_to_active_streams(&state_clone, &changed).await;
                     }
-                    let _ = out_clone.send(json!({
-                        "type": "remote-window-stage-layout-state",
-                        "payload": {
-                            "requestId": request_id,
-                            "stage": snap,
+                    state_clone.stream_control_revision.fetch_add(1, Ordering::Relaxed);
+                    let cached_cat = state_clone
+                        .targets_cache
+                        .lock()
+                        .ok()
+                        .and_then(|guard| guard.as_ref().map(|(_, val)| Arc::clone(val)));
+                    let active_groups = collect_active_encoder_groups(
+                        &state_clone,
+                        cached_cat
+                            .as_ref()
+                            .and_then(|v| v.get("windows"))
+                            .and_then(Value::as_array)
+                            .map(Vec::as_slice),
+                    )
+                    .await;
+                    let stream_control =
+                        host_stream_control::snapshot_host_stream_control(&state_clone, &active_groups)
+                            .await;
+                    encoder_pool::broadcast_control_frame(
+                        &state_clone,
+                        &out_clone,
+                        json!({
+                            "type": "remote-window-stage-layout-state",
+                            "payload": {
+                                "requestId": request_id,
+                                "stage": snap,
+                                "streamControl": stream_control,
+                            }
+                        }),
+                    )
+                    .await;
+                });
+            }
+            "remote-window-atlas-bandwidth-set" => {
+                let request_id = payload
+                    .get("requestId")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let atlas_primary_secondary_scaling = payload
+                    .get("atlasPrimarySecondaryScaling")
+                    .and_then(|v| v.as_bool());
+                let atlas_bandwidth_strategy = payload
+                    .get("atlasBandwidthStrategy")
+                    .and_then(|v| v.as_str())
+                    .and_then(workspace_atlas::AtlasBandwidthStrategy::from_wire);
+                let atlas_policy_override = payload
+                    .get("atlasPolicyOverride")
+                    .and_then(|v| v.as_str())
+                    .and_then(workspace_atlas::AtlasPolicyOverride::from_wire);
+                let policy_override_updated = atlas_policy_override.is_some_and(|next| {
+                    workspace_atlas::set_host_default_atlas_policy_override(next);
+                    workspace_atlas::set_all_subscribers_atlas_policy_override(next);
+                    true
+                });
+                let state_clone = Arc::clone(&state);
+                let out_clone = out_tx.clone();
+                tokio::spawn(async move {
+                    let ds = Arc::clone(&state_clone.desktop_stage);
+                    let (bw_changed, bw_strategy, bw_override) = tokio::task::spawn_blocking(move || {
+                        let Ok(mut guard) = ds.lock() else {
+                            return (
+                                false,
+                                workspace_atlas::AtlasBandwidthStrategy::PrimaryHighFps,
+                                workspace_atlas::host_default_atlas_policy_override(),
+                            );
+                        };
+                        let changed = guard.update_atlas_bandwidth_config(
+                            atlas_bandwidth_strategy,
+                            atlas_primary_secondary_scaling,
+                            atlas_policy_override,
+                        );
+                        let cfg = guard.atlas_bandwidth_config();
+                        (changed, cfg.atlas_bandwidth_strategy, cfg.atlas_policy_override)
+                    })
+                    .await
+                    .unwrap_or((
+                        false,
+                        workspace_atlas::AtlasBandwidthStrategy::PrimaryHighFps,
+                        workspace_atlas::host_default_atlas_policy_override(),
+                    ));
+                    if bw_changed || policy_override_updated || atlas_bandwidth_strategy.is_some() || atlas_primary_secondary_scaling.is_some() {
+                        let spec = workspace_atlas::resolve_atlas_bandwidth_strategy(bw_strategy);
+                        {
+                            let encoders = state_clone.shared_encoders.lock().await;
+                            for (key, cap) in encoders.iter() {
+                                if key.target_pid == workspace_atlas::ATLAS_PID {
+                                    cap.set_atlas_strategy(
+                                        spec.strategy.code(),
+                                        spec.secondary_fps_divisor,
+                                        spec.allow_dynamic_resolution_scale,
+                                    );
+                                }
+                            }
                         }
-                    }));
+                        let atlas_keys: Vec<encoder_pool::EncoderKey> = {
+                            let encoders = state_clone.shared_encoders.lock().await;
+                            encoders
+                                .keys()
+                                .copied()
+                                .filter(|k| k.target_pid == workspace_atlas::ATLAS_PID)
+                                .collect()
+                        };
+                        for key in atlas_keys {
+                            stream_start::reconcile_atlas_packing_mode(key, &state_clone, None).await;
+                        }
+                    }
+                    state_clone.stream_control_revision.fetch_add(1, Ordering::Relaxed);
+                    let cached_cat = state_clone
+                        .targets_cache
+                        .lock()
+                        .ok()
+                        .and_then(|guard| guard.as_ref().map(|(_, val)| Arc::clone(val)));
+                    let active_groups = collect_active_encoder_groups(
+                        &state_clone,
+                        cached_cat
+                            .as_ref()
+                            .and_then(|v| v.get("windows"))
+                            .and_then(Value::as_array)
+                            .map(Vec::as_slice),
+                    )
+                    .await;
+                    let stream_control =
+                        host_stream_control::snapshot_host_stream_control(&state_clone, &active_groups)
+                            .await;
+                    encoder_pool::broadcast_control_frame(
+                        &state_clone,
+                        &out_clone,
+                        json!({
+                            "type": "remote-window-atlas-bandwidth-state",
+                            "payload": {
+                                "requestId": request_id,
+                                "atlasBandwidthStrategy": bw_strategy.as_str(),
+                                "atlasPolicyOverride": bw_override.as_wire(),
+                                "streamControl": stream_control,
+                            }
+                        }),
+                    )
+                    .await;
                 });
             }
             "remote-window-stage-font-scale-request" => {
@@ -2346,6 +2478,8 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 let small = parse_dims("small").or_else(|| parse_dims("standard"));
                 let medium = parse_dims("medium");
                 let large = parse_dims("large").or_else(|| parse_dims("xlarge"));
+                let has_geometry_update =
+                    tier.is_some() || small.is_some() || medium.is_some() || large.is_some();
                 let atlas_primary_secondary_scaling = payload
                     .get("atlasPrimarySecondaryScaling")
                     .and_then(|v| v.as_bool());
@@ -2373,33 +2507,36 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         if guard.has_pending_workspace() {
                             return (Vec::new(), json!(null), None, None, false);
                         }
-                        let prev_scaling = guard.font_tier_config().atlas_primary_secondary_scaling;
-                        let prev_strategy = guard.font_tier_config().atlas_bandwidth_strategy;
-                        let changed = guard.update_font_tier_config(
-                            tier,
-                            small,
-                            medium,
-                            large,
-                            atlas_primary_secondary_scaling,
-                            atlas_bandwidth_strategy,
-                        );
+                        let bw_updated = atlas_bandwidth_strategy.is_some()
+                            || atlas_primary_secondary_scaling.is_some()
+                            || atlas_policy_override.is_some();
+                        let bw_changed = if bw_updated {
+                            guard.update_atlas_bandwidth_config(
+                                atlas_bandwidth_strategy,
+                                atlas_primary_secondary_scaling,
+                                atlas_policy_override,
+                            )
+                        } else {
+                            false
+                        };
+                        let changed = if has_geometry_update {
+                            guard.update_font_tier_config(tier, small, medium, large)
+                        } else {
+                            Vec::new()
+                        };
                         let cfg = guard.font_tier_config();
                         let active_dims = cfg.active_window_dimensions();
                         let strategy_spec = workspace_atlas::resolve_atlas_bandwidth_strategy(
-                            cfg.atlas_bandwidth_strategy,
+                            guard.atlas_bandwidth_config().atlas_bandwidth_strategy,
                         );
-                        let scaling_updated = atlas_primary_secondary_scaling.is_some()
-                            || atlas_bandwidth_strategy.is_some()
-                            || cfg.atlas_primary_secondary_scaling != prev_scaling
-                            || cfg.atlas_bandwidth_strategy != prev_strategy;
                         let snap = guard.snapshot_json();
-                        (changed, snap, Some(active_dims), Some(strategy_spec), scaling_updated)
+                        (changed, snap, Some(active_dims), Some(strategy_spec), bw_changed || bw_updated)
                     })
                     .await
                     .unwrap_or_else(|_| (Vec::new(), json!(null), None, None, false));
                     let mut all_changed = changed;
                     if let Some(dims) = active_dims {
-                        if tier.is_some() || small.is_some() || medium.is_some() || large.is_some() {
+                        if has_geometry_update {
                             let (solo_targets, vdisp_target_size) = {
                                 let guard = state_clone.active_streams.lock().await;
                                 let mut seen = std::collections::HashSet::new();
@@ -2445,15 +2582,15 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                 virtual_display::reconcile_virtual_display_size(&state_clone, None).await;
                             }
                             if !solo_targets.is_empty() {
+                                let ds_solo = Arc::clone(&state_clone.desktop_stage);
                                 let resized = tokio::task::spawn_blocking(move || {
+                                    let Ok(mut guard) = ds_solo.lock() else {
+                                        return Vec::new();
+                                    };
                                     let mut out = Vec::new();
                                     for (pid, wid) in solo_targets {
-                                        if let Some((x, y, _w, _h)) = zterm_input::ensure_window_capturable(pid, wid) {
-                                            if zterm_input::set_window_bounds_for_window(pid, wid, x, y, dims.width, dims.height) {
-                                                let (ax, ay, aw, ah) = zterm_input::get_window_bounds(wid)
-                                                    .unwrap_or((x, y, dims.width, dims.height));
-                                                out.push((pid, wid, ax, ay, aw, ah));
-                                            }
+                                        if let Some(updated) = guard.resize_solo_window_to_active_tier(pid, wid) {
+                                            out.push(updated);
                                         }
                                     }
                                     out
@@ -2510,22 +2647,19 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     let stream_control =
                         host_stream_control::snapshot_host_stream_control(&state_clone, &active_groups)
                             .await;
-                    let payload_msg = json!({
-                        "type": "remote-window-stage-layout-state",
-                        "payload": {
-                            "requestId": request_id,
-                            "stage": snap,
-                            "streamControl": stream_control,
-                        }
-                    });
-                    let _ = out_clone.send(payload_msg.clone());
-                    let peer_txs: Vec<encoder_pool::OutboundWsTx> = {
-                        let guard = state_clone.active_streams.lock().await;
-                        guard.values().map(|s| s.out_tx.clone()).collect()
-                    };
-                    for tx in peer_txs {
-                        let _ = tx.send(payload_msg.clone());
-                    }
+                    encoder_pool::broadcast_control_frame(
+                        &state_clone,
+                        &out_clone,
+                        json!({
+                            "type": "remote-window-stage-layout-state",
+                            "payload": {
+                                "requestId": request_id,
+                                "stage": snap,
+                                "streamControl": stream_control,
+                            }
+                        }),
+                    )
+                    .await;
                 });
             }
             "remote-window-shortcuts-get-request" => {
@@ -2581,6 +2715,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             .map(|d| d.as_millis() as u64)
                             .unwrap_or(0)
                     });
+                let state_clone = Arc::clone(&state);
                 let out_clone = out_tx.clone();
                 tokio::spawn(async move {
                     let items_for_write = items.clone();
@@ -2598,14 +2733,19 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         }
                     })
                     .await;
-                    let _ = out_clone.send(json!({
-                        "type": "remote-window-shortcuts-state",
-                        "payload": {
-                            "requestId": request_id,
-                            "items": items,
-                            "updatedAt": updated_at,
-                        }
-                    }));
+                    encoder_pool::broadcast_control_frame(
+                        &state_clone,
+                        &out_clone,
+                        json!({
+                            "type": "remote-window-shortcuts-state",
+                            "payload": {
+                                "requestId": request_id,
+                                "items": items,
+                                "updatedAt": updated_at,
+                            }
+                        }),
+                    )
+                    .await;
                 });
             }
             "remote-window-move-app-to-display-request" => {

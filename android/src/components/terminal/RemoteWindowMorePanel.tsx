@@ -14,7 +14,6 @@ import {
 import {
   ATLAS_BANDWIDTH_STRATEGY_OPTIONS,
   readAtlasBandwidthStrategy,
-  readAtlasPrimarySecondaryScaling,
   readAutoRemoteAudioEnabled,
   readAutoVirtualMicEnabled,
   readRemoteAudioRouteMode,
@@ -27,6 +26,7 @@ import {
   subscribeAutoRemoteAudioEnabled,
   subscribeRemoteAudioRouteMode,
   writeRemoteAudioRouteMode,
+  type AtlasPolicyOverride,
   type RemoteAudioRouteMode,
   remoteGameModeSignalChannel,
   remotePinchToFullscreenSignalChannel,
@@ -34,9 +34,7 @@ import {
   remoteVirtualControlsEditingSignalChannel,
   remoteVirtualControlsSignalChannel,
   REMOTE_WINDOW_STAGE_FONT_TIERS,
-  resolveAtlasBandwidthStrategySpec,
   writeAtlasBandwidthStrategy,
-  writeAtlasPrimarySecondaryScaling,
   writeAutoRemoteAudioEnabled,
   writeAutoVirtualMicEnabled,
   writeRemoteWindowGameMode,
@@ -241,9 +239,16 @@ export interface RemoteWindowMorePanelProps {
   onStageFontScaleChange?: (
     tier: RemoteWindowStageFontTierId,
     tiers: RemoteWindowStageFontTierConfig,
-    atlasPrimarySecondaryScaling?: boolean,
-    atlasBandwidthStrategy?: AtlasBandwidthStrategy,
   ) => void;
+  onAtlasBandwidthChange?: (
+    strategy: AtlasBandwidthStrategy,
+    atlasPolicyOverride?: AtlasPolicyOverride,
+  ) => void;
+  hostStageFontTier?: RemoteWindowStageFontTierId;
+  hostStageTiers?: RemoteWindowStageFontTierConfig;
+  hostAtlasBandwidthStrategy?: AtlasBandwidthStrategy;
+  hostPrivacyScreen?: boolean;
+  hostMuteLocalAudio?: boolean;
   onHostPrivacyChange?: (patch: { privacyScreen?: boolean; muteLocalAudio?: boolean }) => void;
   connectedGamepads?: ConnectedGamepadSummary[];
   onGameModeChange?: (enabled: boolean) => void;
@@ -289,6 +294,12 @@ export function RemoteWindowMorePanel({
   onVideoCodecChange,
   onStageRelayout,
   onStageFontScaleChange,
+  onAtlasBandwidthChange,
+  hostStageFontTier,
+  hostStageTiers,
+  hostAtlasBandwidthStrategy,
+  hostPrivacyScreen: hostPrivacyScreenProp,
+  hostMuteLocalAudio: hostMuteLocalAudioProp,
   onHostPrivacyChange,
   connectedGamepads = [],
   onGameModeChange,
@@ -367,22 +378,34 @@ export function RemoteWindowMorePanel({
     || networkRouteControls?.onForceRelay
     || networkRouteControls?.onUseWebSocket,
   );
-  const [stageTier, setStageTier] = useState<RemoteWindowStageFontTierId>(() => readSelectedStageFontTier());
-  const [stageTiers, setStageTiers] = useState<RemoteWindowStageFontTierConfig>(() => readStageFontTierConfig());
-  const [atlasPrimarySecondaryScaling, setAtlasPrimarySecondaryScaling] = useState<boolean>(
-    () => readAtlasPrimarySecondaryScaling(),
-  );
+  const [stageTier, setStageTier] = useState<RemoteWindowStageFontTierId>(() => hostStageFontTier ?? readSelectedStageFontTier());
+  const [stageTiers, setStageTiers] = useState<RemoteWindowStageFontTierConfig>(() => hostStageTiers ?? readStageFontTierConfig());
   const [atlasStrategy, setAtlasStrategy] = useState<AtlasBandwidthStrategy>(
-    () => readAtlasBandwidthStrategy(),
+    () => hostAtlasBandwidthStrategy ?? readAtlasBandwidthStrategy(),
   );
+  useEffect(() => {
+    if (hostStageFontTier) setStageTier(hostStageFontTier);
+  }, [hostStageFontTier]);
+  useEffect(() => {
+    if (hostStageTiers) setStageTiers(hostStageTiers);
+  }, [hostStageTiers]);
+  useEffect(() => {
+    if (hostAtlasBandwidthStrategy) setAtlasStrategy(hostAtlasBandwidthStrategy);
+  }, [hostAtlasBandwidthStrategy]);
   const [draftPreference, setDraftPreference] = useState<RemoteWindowVideoPreference>(qualitySettings.preference);
   const [autoVirtualMic, setAutoVirtualMic] = useState<boolean>(() => readAutoVirtualMicEnabled());
   const [autoRemoteAudio, setAutoRemoteAudio] = useState<boolean>(() => readAutoRemoteAudioEnabled());
   const [audioRouteMode, setAudioRouteMode] = useState<RemoteAudioRouteMode>(() => readRemoteAudioRouteMode());
   useEffect(() => subscribeRemoteAudioRouteMode(setAudioRouteMode), []);
   const audioEnabled = audioEnabledProp ?? autoRemoteAudio;
-  const [hostPrivacyScreen, setHostPrivacyScreen] = useState<boolean>(true);
-  const [hostMuteLocalAudio, setHostMuteLocalAudio] = useState<boolean>(true);
+  const [hostPrivacyScreen, setHostPrivacyScreen] = useState<boolean>(() => hostPrivacyScreenProp ?? true);
+  const [hostMuteLocalAudio, setHostMuteLocalAudio] = useState<boolean>(() => hostMuteLocalAudioProp ?? true);
+  useEffect(() => {
+    if (typeof hostPrivacyScreenProp === 'boolean') setHostPrivacyScreen(hostPrivacyScreenProp);
+  }, [hostPrivacyScreenProp]);
+  useEffect(() => {
+    if (typeof hostMuteLocalAudioProp === 'boolean') setHostMuteLocalAudio(hostMuteLocalAudioProp);
+  }, [hostMuteLocalAudioProp]);
   useEffect(() => subscribeAutoRemoteAudioEnabled(setAutoRemoteAudio), []);
   const [keyboardMode, setKeyboardMode] = useState<RemoteWindowKeyboardMode>(() =>
     readRemoteWindowKeyboardMode(),
@@ -1257,7 +1280,7 @@ export function RemoteWindowMorePanel({
                             onClick={() => {
                               setStageTier(meta.id);
                               writeSelectedStageFontTier(meta.id);
-                              onStageFontScaleChange(meta.id, stageTiers, atlasPrimarySecondaryScaling);
+                              onStageFontScaleChange(meta.id, stageTiers);
                             }}
                             style={{ flex: 1 }}
                           >
@@ -1292,7 +1315,7 @@ export function RemoteWindowMorePanel({
                           onClick={() => {
                             const saved = writeStageFontTierConfig(stageTiers);
                             setStageTiers(saved);
-                            onStageFontScaleChange(stageTier, saved, atlasPrimarySecondaryScaling);
+                            onStageFontScaleChange(stageTier, saved);
                           }}
                         >
                           同步
@@ -1313,11 +1336,8 @@ export function RemoteWindowMorePanel({
                               title={rule.description}
                               onClick={() => {
                                 const saved = writeAtlasBandwidthStrategy(rule.strategy);
-                                const spec = resolveAtlasBandwidthStrategySpec(saved);
                                 setAtlasStrategy(saved);
-                                setAtlasPrimarySecondaryScaling(spec.primarySecondaryScaling);
-                                writeAtlasPrimarySecondaryScaling(spec.primarySecondaryScaling);
-                                onStageFontScaleChange(stageTier, stageTiers, spec.primarySecondaryScaling, saved);
+                                onAtlasBandwidthChange?.(saved);
                               }}
                             >
                               {rule.label}

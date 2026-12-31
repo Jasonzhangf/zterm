@@ -1,4 +1,4 @@
-import { FOREGROUND_MEDIA_HEALTH_ROWS } from './useRemoteWindowPlayback.tables.generated';
+import { FOREGROUND_MEDIA_HEALTH_ROWS, PLAYBACK_REARM_SCHEDULE_TABLE } from './useRemoteWindowPlayback.tables.generated';
 // @policy-pep
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
@@ -13,6 +13,34 @@ import {
   markForegroundResumeMediaState,
   markForegroundResumeWebRtcStart,
 } from '../../lib/foreground-resume-telemetry';
+
+export type PlaybackRearmScheduleAction = 'skip' | 'schedule';
+
+export interface PlaybackRearmScheduleRow {
+  readonly blockedByHiddenDocument: boolean;
+  readonly timerPending: boolean | undefined;
+  readonly blockedByCooldown: boolean | undefined;
+  readonly action: PlaybackRearmScheduleAction;
+}
+
+export interface PlaybackRearmScheduleInput {
+  readonly blockedByHiddenDocument: boolean;
+  readonly timerPending: boolean;
+  readonly blockedByCooldown: boolean;
+}
+
+export function decidePlaybackRearmSchedule(
+  input: PlaybackRearmScheduleInput,
+  table: readonly PlaybackRearmScheduleRow[] = PLAYBACK_REARM_SCHEDULE_TABLE,
+): PlaybackRearmScheduleAction {
+  return decideWorkspaceExact(table, {
+    blockedByHiddenDocument: input.blockedByHiddenDocument,
+    timerPending: input.timerPending,
+    blockedByCooldown: input.blockedByCooldown,
+  }).action;
+}
+
+export { PLAYBACK_REARM_SCHEDULE_TABLE };
 
 export interface RemoteWindowVideoDebugSnapshot {
   attached: boolean;
@@ -566,10 +594,13 @@ if ((!video)) return undefined;
     let wasVisible = typeof document === 'undefined' || document.visibilityState !== 'hidden';
     resumeHealth.current = wasVisible ? observePlayback(0, false) : null;
     const scheduleRearm = (nativeResume = false, preserveBaseline = false) => {
-      if (!nativeResume && typeof document !== 'undefined' && document.visibilityState === 'hidden') return undefined;
-      if (resumeRearmTimerRef.current !== null) return undefined;
       const nowMs = Date.now();
-      if (!preserveBaseline && lastRearmAtRef.current > 0 && nowMs - lastRearmAtRef.current < 250) return undefined;
+      const action = decidePlaybackRearmSchedule({
+        blockedByHiddenDocument: !nativeResume && typeof document !== 'undefined' && document.visibilityState === 'hidden',
+        timerPending: resumeRearmTimerRef.current !== null,
+        blockedByCooldown: !preserveBaseline && lastRearmAtRef.current > 0 && nowMs - lastRearmAtRef.current < 250,
+      });
+      if (action === 'skip') return undefined;
       resumeRearmTimerRef.current = window.setTimeout(() => {
         resumeRearmTimerRef.current = null;
         lastRearmAtRef.current = Date.now();

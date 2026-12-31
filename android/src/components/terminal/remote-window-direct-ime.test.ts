@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DIRECT_IME_COMMIT_DEDUPE_RULES,
+  DIRECT_IME_COMMIT_DEDUPE_TABLE,
   DIRECT_IME_CROSS_CHANNEL_DEDUPE_MS,
-  DIRECT_IME_FLUSH_POLICY_RULES,
+  DIRECT_IME_FLUSH_POLICY_TABLE,
   DIRECT_IME_SAME_CHANNEL_DEDUPE_MS,
   DIRECT_IME_SENTINEL,
+  DIRECT_IME_TEXT_DISPATCH_TABLE,
   computeDirectImeDelta,
   decideDirectImeFlushAction,
+  decideDirectImeTextDispatch,
   dropLastCodePoint,
   shouldSuppressDirectImeDuplicateCommit,
 } from './remote-window-direct-ime';
@@ -67,7 +69,7 @@ describe('remote-window-direct-ime operators', () => {
     expect(dropLastCodePoint('')).toBe('');
   });
 
-  it('decides flush action via table and flips behavior on table swap', () => {
+  it('decides flush action via WASM table and flips behavior on table swap', () => {
     expect(
       decideDirectImeFlushAction({
         inputBlocked: false,
@@ -107,8 +109,22 @@ describe('remote-window-direct-ime operators', () => {
       }),
     ).toBe('coalesce-bulk-delete');
 
-    const swapped = DIRECT_IME_FLUSH_POLICY_RULES.map((rule) =>
-      rule.id === 'coalesce-bulk-delete' ? { ...rule, action: 'dispatch-delta' as const } : rule,
+    expect(
+      decideDirectImeFlushAction({
+        inputBlocked: false,
+        inputDockExpanded: false,
+        isComposingRef: false,
+        nativeIsComposing: false,
+        inputType: 'deleteContentBackward',
+        deltaKind: 'delta',
+        deleteCount: 4,
+        insertTextLength: 0,
+        forceImmediateBulkDelete: true,
+      }),
+    ).toBe('dispatch-delta');
+
+    const swapped = DIRECT_IME_FLUSH_POLICY_TABLE.map((row) =>
+      row.action === 'coalesce-bulk-delete' ? { ...row, action: 'dispatch-delta' as const } : row,
     );
     expect(
       decideDirectImeFlushAction(
@@ -127,7 +143,7 @@ describe('remote-window-direct-ime operators', () => {
     ).toBe('dispatch-delta');
   });
 
-  it('deduplicates multi-char same-channel voice re-commits and cross-channel duplicates without blocking repeated single chars', () => {
+  it('deduplicates multi-char same-channel voice re-commits and cross-channel duplicates via WASM table without blocking repeated single chars', () => {
     const proxyCommit = { text: '现在输入会在浏览器', atMs: 1000, source: 'proxy' as const };
     expect(
       shouldSuppressDirectImeDuplicateCommit({
@@ -184,8 +200,8 @@ describe('remote-window-direct-ime operators', () => {
     ).toBe(false);
 
     // Table swap flips dedupe decision.
-    const swapped = DIRECT_IME_COMMIT_DEDUPE_RULES.map((rule) =>
-      rule.id === 'same-channel-multi-char-voice-recommit' ? { ...rule, suppress: false } : rule,
+    const swapped = DIRECT_IME_COMMIT_DEDUPE_TABLE.map((row) =>
+      row.sameChannel === true && row.isMultiChar === true ? { ...row, suppress: false } : row,
     );
     expect(
       shouldSuppressDirectImeDuplicateCommit(
@@ -199,5 +215,25 @@ describe('remote-window-direct-ime operators', () => {
         swapped,
       ),
     ).toBe(false);
+  });
+
+  it('routes text dispatch via WASM table and flips behavior on table swap', () => {
+    expect(decideDirectImeTextDispatch({ transportReady: false, textKind: 'plain-text' })).toEqual({
+      transportReady: false,
+      textKind: 'plain-text',
+      route: 'enqueue-fifo',
+      resetBufferOnSuccess: false,
+    });
+    expect(decideDirectImeTextDispatch({ transportReady: true, textKind: 'text-with-trailing-enter' })).toEqual({
+      transportReady: true,
+      textKind: 'text-with-trailing-enter',
+      route: 'send-text-then-enter',
+      resetBufferOnSuccess: true,
+    });
+
+    const swapped = DIRECT_IME_TEXT_DISPATCH_TABLE.map((row) =>
+      row.transportReady && row.textKind === 'plain-text' ? { ...row, resetBufferOnSuccess: true } : row,
+    );
+    expect(decideDirectImeTextDispatch({ transportReady: true, textKind: 'plain-text' }, swapped).resetBufferOnSuccess).toBe(true);
   });
 });

@@ -73,6 +73,105 @@ pub(crate) struct StageTierDimensions {
     pub height: f64,
 }
 
+/// Independent persisted policy for multi-window Atlas video encoding bandwidth.
+/// Completely decoupled from `DesktopStage` window geometry and font tiers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct AtlasBandwidthConfig {
+    pub atlas_bandwidth_strategy: crate::workspace_atlas::AtlasBandwidthStrategy,
+    pub atlas_policy_override: crate::workspace_atlas::AtlasPolicyOverride,
+}
+
+impl Default for AtlasBandwidthConfig {
+    fn default() -> Self {
+        Self {
+            atlas_bandwidth_strategy: crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryHighFps,
+            atlas_policy_override: crate::workspace_atlas::AtlasPolicyOverride::Auto,
+        }
+    }
+}
+
+fn load_json_or_default<T: for<'de> Deserialize<'de> + Default>(path: &PathBuf) -> T {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<T>(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn save_json_atomic<T: Serialize>(path: &PathBuf, value: &T) {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+    if let Ok(json) = serde_json::to_string_pretty(value) {
+        if std::fs::write(&tmp, json).is_ok() {
+            let _ = std::fs::rename(&tmp, path);
+        } else {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+}
+
+impl AtlasBandwidthConfig {
+    pub(crate) fn atlas_primary_secondary_scaling(&self) -> bool {
+        let spec =
+            crate::workspace_atlas::resolve_atlas_bandwidth_strategy(self.atlas_bandwidth_strategy);
+        spec.packing_mode == crate::workspace_atlas::AtlasPackingMode::PrimaryPlusQuarter
+    }
+
+    fn config_path() -> Option<PathBuf> {
+        let home = std::env::var_os("HOME")?;
+        Some(
+            PathBuf::from(home)
+                .join(".zterm")
+                .join("atlas-bandwidth-policy.json"),
+        )
+    }
+
+    fn load_legacy_from_stage_config() -> Option<Self> {
+        let path = StageFontTierConfig::config_path()?;
+        let raw = std::fs::read_to_string(path).ok()?;
+        let val: Value = serde_json::from_str(&raw).ok()?;
+        let strategy = val
+            .get("atlas_bandwidth_strategy")
+            .and_then(Value::as_str)
+            .and_then(crate::workspace_atlas::AtlasBandwidthStrategy::from_wire)
+            .or_else(|| {
+                val.get("atlas_primary_secondary_scaling")
+                    .and_then(Value::as_bool)
+                    .map(|scaling| {
+                        if scaling {
+                            crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryQuarter
+                        } else {
+                            crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryHighFps
+                        }
+                    })
+            })?;
+        let policy_override = val
+            .get("atlas_policy_override")
+            .and_then(Value::as_str)
+            .and_then(crate::workspace_atlas::AtlasPolicyOverride::from_wire)
+            .unwrap_or(crate::workspace_atlas::AtlasPolicyOverride::Auto);
+        Some(Self {
+            atlas_bandwidth_strategy: strategy,
+            atlas_policy_override: policy_override,
+        })
+    }
+
+    pub(crate) fn load_persisted() -> Self {
+        Self::config_path()
+            .filter(|p| p.exists())
+            .map(|p| load_json_or_default(&p))
+            .or_else(Self::load_legacy_from_stage_config)
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn save_persisted(&self) {
+        if let Some(path) = Self::config_path() {
+            save_json_atomic(&path, self);
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(from = "RawStageFontTierConfig")]
 pub(crate) struct StageFontTierConfig {
@@ -80,7 +179,13 @@ pub(crate) struct StageFontTierConfig {
     pub small: StageTierDimensions,
     pub medium: StageTierDimensions,
     pub large: StageTierDimensions,
+    /// Legacy read-only compatibility field; authoritative persistence lives in
+    /// `AtlasBandwidthConfig` (`~/.zterm/atlas-bandwidth-policy.json`).
+    #[serde(skip_serializing)]
     pub atlas_primary_secondary_scaling: bool,
+    /// Legacy read-only compatibility field; authoritative persistence lives in
+    /// `AtlasBandwidthConfig` (`~/.zterm/atlas-bandwidth-policy.json`).
+    #[serde(skip_serializing)]
     pub atlas_bandwidth_strategy: crate::workspace_atlas::AtlasBandwidthStrategy,
 }
 
@@ -218,26 +323,14 @@ impl StageFontTierConfig {
     }
 
     pub(crate) fn load_persisted() -> Self {
-        let Some(path) = Self::config_path() else {
-            return Self::default();
-        };
-        match std::fs::read_to_string(&path) {
-            Ok(raw) => serde_json::from_str::<Self>(&raw)
-                .map(|c| c.normalized())
-                .unwrap_or_default(),
-            Err(_) => Self::default(),
-        }
+        Self::config_path()
+            .map(|p| load_json_or_default::<Self>(&p).normalized())
+            .unwrap_or_default()
     }
 
     pub(crate) fn save_persisted(&self) {
-        let Some(path) = Self::config_path() else {
-            return;
-        };
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        if let Ok(json) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(path, json);
+        if let Some(path) = Self::config_path() {
+            save_json_atomic(&path, self);
         }
     }
 }
@@ -414,6 +507,7 @@ pub(crate) fn requested_surface_lost(
 /// stage snapshots and send high-level intents (`relayout`, `font-scale`, `select`).
 pub(crate) struct DesktopStageManager {
     config: StageFontTierConfig,
+    atlas_bandwidth: AtlasBandwidthConfig,
     layout: Option<DesktopStageLayout>,
     app_registry: HashMap<(i32, u32), GlobalAppWindowEntry>,
     registry: crate::stage_fsm::StageMemory,
@@ -710,8 +804,13 @@ impl DesktopStageManager {
     }
 
     pub(crate) fn new() -> Self {
+        let atlas_bandwidth = AtlasBandwidthConfig::load_persisted();
+        crate::workspace_atlas::set_host_default_atlas_policy_override(
+            atlas_bandwidth.atlas_policy_override,
+        );
         Self {
             config: StageFontTierConfig::load_persisted(),
+            atlas_bandwidth,
             layout: None,
             app_registry: HashMap::new(),
             registry: Self::load_slot_history(),
@@ -736,6 +835,7 @@ impl DesktopStageManager {
     ) -> Self {
         Self {
             config: config.normalized(),
+            atlas_bandwidth: AtlasBandwidthConfig::default(),
             layout: Some(layout),
             app_registry: HashMap::new(),
             registry: Default::default(),
@@ -762,6 +862,38 @@ impl DesktopStageManager {
 
     pub(crate) fn font_tier_config(&self) -> &StageFontTierConfig {
         &self.config
+    }
+
+    pub(crate) fn atlas_bandwidth_config(&self) -> &AtlasBandwidthConfig {
+        &self.atlas_bandwidth
+    }
+
+    pub(crate) fn update_atlas_bandwidth_config(
+        &mut self,
+        atlas_bandwidth_strategy: Option<crate::workspace_atlas::AtlasBandwidthStrategy>,
+        atlas_primary_secondary_scaling: Option<bool>,
+        atlas_policy_override: Option<crate::workspace_atlas::AtlasPolicyOverride>,
+    ) -> bool {
+        let prev = self.atlas_bandwidth.clone();
+        let mut next = self.atlas_bandwidth.clone();
+        if let Some(strategy) = atlas_bandwidth_strategy {
+            next.atlas_bandwidth_strategy = strategy;
+        } else if let Some(scaling) = atlas_primary_secondary_scaling {
+            next.atlas_bandwidth_strategy = if scaling {
+                crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryQuarter
+            } else {
+                crate::workspace_atlas::AtlasBandwidthStrategy::UniformNative
+            };
+        }
+        if let Some(ov) = atlas_policy_override {
+            next.atlas_policy_override = ov;
+        }
+        let changed = next != prev;
+        self.atlas_bandwidth = next;
+        if changed {
+            self.atlas_bandwidth.save_persisted();
+        }
+        changed
     }
 
     pub(crate) fn staged_window_count(&self) -> usize {
@@ -816,18 +948,16 @@ impl DesktopStageManager {
         }
     }
 
-    /// Updates the daemon-synced font tier, optional custom pixel dimensions, and optional
-    /// global primary/secondary atlas scaling policy, persists to `~/.zterm/stage-layout-config.json`,
-    /// preserves slot coordinates unless `small` (1.0x base) changed, and re-applies scaled window
-    /// bounds in-place (returning changed `(pid, wid, x, y, w, h)`).
+    /// Updates ONLY the daemon-synced `DesktopStage` font tier & optional custom pixel dimensions,
+    /// persists to `~/.zterm/stage-layout-config.json`, preserves slot coordinates unless `small`
+    /// (1.0x base) changed, and re-applies scaled window bounds in-place through `window_rect_for_slot`.
+    /// NEVER mutates `AtlasBandwidthConfig` or triggers bandwidth-strategy updates.
     pub(crate) fn update_font_tier_config(
         &mut self,
         tier: Option<StageFontTier>,
         small: Option<StageTierDimensions>,
         medium: Option<StageTierDimensions>,
         large: Option<StageTierDimensions>,
-        atlas_primary_secondary_scaling: Option<bool>,
-        atlas_bandwidth_strategy: Option<crate::workspace_atlas::AtlasBandwidthStrategy>,
     ) -> Vec<(i32, u32, f64, f64, f64, f64)> {
         let prev_small = self.config.small;
         let prev_tier = self.config.active_tier;
@@ -856,19 +986,6 @@ impl DesktopStageManager {
         if let Some(d) = large {
             next.large = d;
         }
-        if let Some(strategy) = atlas_bandwidth_strategy {
-            let spec = crate::workspace_atlas::resolve_atlas_bandwidth_strategy(strategy);
-            next.atlas_bandwidth_strategy = strategy;
-            next.atlas_primary_secondary_scaling = spec.packing_mode
-                == crate::workspace_atlas::AtlasPackingMode::PrimaryPlusQuarter;
-        } else if let Some(scaling) = atlas_primary_secondary_scaling {
-            next.atlas_primary_secondary_scaling = scaling;
-            next.atlas_bandwidth_strategy = if scaling {
-                crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryQuarter
-            } else {
-                crate::workspace_atlas::AtlasBandwidthStrategy::UniformNative
-            };
-        }
         self.config = next.normalized();
         self.config.save_persisted();
         let geometry_changed = self.config.small != prev_small
@@ -885,6 +1002,35 @@ impl DesktopStageManager {
             }
         }
         self.relayout_by_priority()
+    }
+
+    /// Sole DesktopStageManager exit for resizing a solo (non-tiled) active window to
+    /// the current `active_tier` dimensions while recording pre-change bounds for
+    /// disconnect restoration.
+    pub(crate) fn resize_solo_window_to_active_tier(
+        &mut self,
+        pid: i32,
+        wid: u32,
+    ) -> Option<(i32, u32, f64, f64, f64, f64)> {
+        let dims = self.config.active_window_dimensions();
+        let (x, y, w, h) = zterm_input::ensure_window_capturable(pid, wid)?;
+        let key = (pid, wid);
+        self.desktop_before.entry(key).or_insert((x, y, w, h));
+        let target = StageSlotRect {
+            x,
+            y,
+            w: dims.width.max(MIN_WINDOW_SIZE),
+            h: dims.height.max(MIN_WINDOW_SIZE),
+            row: 0,
+            col: 0,
+        };
+        if Self::apply_bounds_os_if_needed(pid, wid, target) {
+            let (ax, ay, aw, ah) =
+                zterm_input::get_window_bounds(wid).unwrap_or((x, y, target.w, target.h));
+            Some((pid, wid, ax, ay, aw, ah))
+        } else {
+            Some((pid, wid, x, y, w, h))
+        }
     }
 
     fn apply_bounds_os(pid: i32, window_id: u32, rect: StageSlotRect) -> bool {
@@ -1475,10 +1621,11 @@ impl DesktopStageManager {
         let Some(cell) = compute_slot_rect(layout, reg.slot) else {
             return false;
         };
-        (ax - cell.x).abs() <= 4.0
-            && (ay - cell.y).abs() <= 4.0
-            && (aw - cell.w).abs() <= 4.0
-            && (ah - cell.h).abs() <= 4.0
+        let expected = self.window_rect_for_slot(cell);
+        (ax - expected.x).abs() <= 4.0
+            && (ay - expected.y).abs() <= 4.0
+            && (aw - expected.w).abs() <= 4.0
+            && (ah - expected.h).abs() <= 4.0
     }
 
     fn stage_with_rules(
@@ -1612,14 +1759,14 @@ impl DesktopStageManager {
             let mode = plans[&key];
             let rect = match mode {
                 StreamPlacement::PlaceSelected => {
-                    let Some((_, rect, _)) =
+                    let Some((_, slot_rect, _)) =
                         self.assign_or_evict_slot_in_memory(*pid, *wid, &protected)
                     else {
                         self.registry = before;
                         self.relayout_registry_in_memory();
                         return None;
                     };
-                    rect
+                    self.window_rect_for_slot(slot_rect)
                 }
                 StreamPlacement::CaptureHere | StreamPlacement::Observe => {
                     let Some((x, y, w, h)) = zterm_input::get_window_bounds(*wid) else {
@@ -1676,25 +1823,26 @@ impl DesktopStageManager {
                 continue;
             }
             let cell = compute_slot_rect(layout, actual.row * layout.cols_per_row + actual.col)?;
+            let expected_rect = self.window_rect_for_slot(cell);
             let bounds = Self::confirm_registered_bounds(
                 layout,
                 cell,
                 (*pid, *wid),
                 zterm_input::get_window_bounds(*wid),
                 requested,
-                |target| {
+                |_cell| {
                     let key = (*pid, *wid);
                     tracing::info!(
                         pid,
                         wid,
-                        ?target,
+                        ?expected_rect,
                         "restoring displaced window to registered cell"
                     );
                     // Invalidate only this cached placement. Keep the original
                     // desktop snapshot and the existing slot registration.
                     self.applied.remove(&key);
-                    self.place_once(key, target);
-                    self.settle_assigned_os_bounds(&mut [((*pid, *wid, String::new()), target)]);
+                    self.place_once(key, expected_rect);
+                    self.settle_assigned_os_bounds(&mut [((*pid, *wid, String::new()), expected_rect)]);
                     zterm_input::get_window_bounds(*wid)
                 },
             );
@@ -1853,8 +2001,6 @@ impl DesktopStageManager {
         });
         json!({
             "activeTier": self.config.active_tier.wire_name(),
-            "atlasPrimarySecondaryScaling": self.config.atlas_primary_secondary_scaling,
-            "atlasBandwidthStrategy": self.config.atlas_bandwidth_strategy.as_str(),
             "tiers": {
                 "small": { "width": self.config.small.width, "height": self.config.small.height },
                 "medium": { "width": self.config.medium.width, "height": self.config.medium.height },
@@ -2547,12 +2693,58 @@ mod tests {
         let placed = mgr.relayout_registry_in_memory();
         assert_eq!(placed.len(), 2);
         assert_eq!((placed[0].0, placed[0].1, placed[0].2.col), (20, 200, 1));
-        assert_eq!((placed[1].0, placed[1].1, placed[1].2.col), (30, 300, 2));
+        assert_eq!(
+            (placed[1].0, placed[1].1, placed[1].2.col),
+            (30, 300, 2)
+        );
 
         // When App B leaves and returns while slot 0 is still empty, it returns to its historical slot 1!
         mgr.app_registry.remove(&(20, 200));
         let (sb_return, _, _) = mgr.assign_or_evict_slot_in_memory(20, 200, &none).unwrap();
         assert_eq!(sb_return, 1);
+    }
+
+    #[test]
+    fn atlas_bandwidth_config_is_decoupled_from_stage_font_tier_and_geometry() {
+        let layout = compute_stage_layout(0.0, 0.0, 3840.0, 2160.0, 900.0, 1000.0);
+        let mut mgr = DesktopStageManager::with_test_layout(layout, StageFontTierConfig::default());
+        assert_eq!(mgr.font_tier_config().active_tier, StageFontTier::Small);
+        let changed = mgr.update_atlas_bandwidth_config(
+            Some(crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryQuarterLowFps),
+            None,
+            Some(crate::workspace_atlas::AtlasPolicyOverride::MultiPrimaryQuarter),
+        );
+        assert!(changed);
+        assert_eq!(
+            mgr.atlas_bandwidth_config().atlas_bandwidth_strategy,
+            crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryQuarterLowFps
+        );
+        assert_eq!(
+            mgr.atlas_bandwidth_config().atlas_policy_override,
+            crate::workspace_atlas::AtlasPolicyOverride::MultiPrimaryQuarter
+        );
+        // DesktopStage geometry and font tier must remain untouched.
+        assert_eq!(mgr.font_tier_config().active_tier, StageFontTier::Small);
+        let snap = mgr.snapshot_json();
+        assert_eq!(snap["activeTier"], "small");
+        assert!(snap.get("atlasBandwidthStrategy").is_none());
+        assert!(snap.get("atlasPrimarySecondaryScaling").is_none());
+    }
+
+    #[test]
+    fn window_rect_for_slot_and_fits_cell_align_for_active_tier() {
+        let layout = compute_stage_layout(0.0, 0.0, 3840.0, 2160.0, 900.0, 1000.0);
+        let mut cfg = StageFontTierConfig::default();
+        cfg.active_tier = StageFontTier::Medium;
+        let mgr = DesktopStageManager::with_test_layout(layout, cfg);
+        let slot0 = compute_slot_rect(layout, 0).unwrap();
+        let rect0 = mgr.window_rect_for_slot(slot0);
+        assert_eq!((rect0.x, rect0.y, rect0.w, rect0.h), (slot0.x, slot0.y, 720.0, 800.0));
+        assert!(DesktopStageManager::fits_cell(
+            layout,
+            slot0,
+            (rect0.x, rect0.y, rect0.w, rect0.h),
+        ));
     }
 
     #[test]

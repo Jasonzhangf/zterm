@@ -307,54 +307,13 @@ export const REMOTE_WINDOW_FOUR_CORNER_CONFIG = {
   },
 } as const;
 
-export const REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_PX = 56;
-
-export interface RemoteWindowPersistentBottomDockReserveInput {
-  readonly phase: RemoteWindowOverlayState['phase'];
-  readonly mode: 'floating' | 'fullscreen';
-  readonly showBottomDock: boolean;
-  readonly pipActive: boolean;
-  readonly androidMinimalChrome: boolean;
-  readonly immersiveFullscreen: boolean;
-  readonly landscapeFullscreen: boolean;
-  readonly sideRailsActive: boolean;
-  readonly workspaceSplit: boolean;
-  readonly workspaceQuad: boolean;
-  readonly workspacePaneZoomed: boolean;
-  readonly workspacePreviewTile: boolean;
-}
-
-export interface RemoteWindowPersistentBottomDockReserveRule {
-  readonly id: string;
-  readonly applies: (input: RemoteWindowPersistentBottomDockReserveInput) => boolean;
-  readonly reservePx: number;
-}
-
-export const REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_RULES: readonly RemoteWindowPersistentBottomDockReserveRule[] = [
-  { id: 'not-locked', applies: (input) => input.phase !== 'targetLocked', reservePx: 0 },
-  { id: 'not-fullscreen', applies: (input) => input.mode !== 'fullscreen', reservePx: 0 },
-  { id: 'dock-hidden', applies: (input) => !input.showBottomDock, reservePx: 0 },
-  { id: 'pip-active', applies: (input) => input.pipActive, reservePx: 0 },
-  { id: 'android-minimal-chrome', applies: (input) => input.androidMinimalChrome, reservePx: 0 },
-  { id: 'immersive-fullscreen', applies: (input) => input.immersiveFullscreen, reservePx: 0 },
-  { id: 'landscape-fullscreen', applies: (input) => input.landscapeFullscreen, reservePx: 0 },
-  { id: 'side-rails-active', applies: (input) => input.sideRailsActive, reservePx: 0 },
-  { id: 'workspace-preview-tile', applies: (input) => input.workspacePreviewTile, reservePx: 0 },
-  {
-    id: 'non-quad-unzoomed-split',
-    applies: (input) => input.workspaceSplit && !input.workspaceQuad && !input.workspacePaneZoomed,
-    reservePx: 0,
-  },
-  { id: 'default-persistent-dock', applies: () => true, reservePx: REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_PX },
-];
-
-export function resolveRemoteWindowPersistentBottomDockReservePx(
-  input: RemoteWindowPersistentBottomDockReserveInput,
-  table: readonly RemoteWindowPersistentBottomDockReserveRule[] = REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_RULES,
-): number {
-  const matched = table.find((rule) => rule.applies(input));
-  return matched ? matched.reservePx : 0;
-}
+export {
+  REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_PX,
+  REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_TABLE,
+  resolveRemoteWindowPersistentBottomDockReservePx,
+  type RemoteWindowPersistentBottomDockReserveInput,
+  type RemoteWindowPersistentBottomDockReserveRow,
+} from './remote-window-overlay-projection-policy';
 
 export async function probeRemoteWindowStatsSampleWithTimeout<T>(
   collectStats: () => Promise<T>,

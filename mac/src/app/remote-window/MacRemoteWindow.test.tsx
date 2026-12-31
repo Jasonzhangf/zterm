@@ -282,7 +282,7 @@ it('renders host-authoritative streamControl schema options for macOS and Window
   expect(Array.from(codecSelect.options).map((o) => o.value)).toEqual(['preset', 'h264', 'hevc']);
   const strategySelect = within(menu).getByTestId('mac-host-control-atlasBandwidthStrategy') as HTMLSelectElement;
   fireEvent.change(strategySelect, { target: { value: 'primary-quarter-low-fps' } });
-  expect(h.frames('remote-window-stage-font-scale-request').at(-1)?.payload.atlasBandwidthStrategy).toBe('primary-quarter-low-fps');
+  expect(h.frames('remote-window-atlas-bandwidth-set').at(-1)?.payload.atlasBandwidthStrategy).toBe('primary-quarter-low-fps');
 
   // Switch host schema to Windows (H.264 only, 30/60 fps) -> client renders only Host options.
   const winControl = {

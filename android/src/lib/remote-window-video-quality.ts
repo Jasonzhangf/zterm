@@ -1,13 +1,14 @@
 import {
   computePixelBudgetBitrateBps,
   computeResolutionScaledBitrateBps,
-  createStorageSchemaTable,
   createTypedSignalChannel,
   isDesktopDisplayTarget,
+  readRemoteWindowVideoPrefs,
   resolveDefaultBrowserStorage,
   resolveRemoteWindowResolutionDimensions,
   updateBaselineRttMs,
   workspaceWindowPixelSize,
+  writeRemoteWindowVideoPrefs,
   type RemoteWindowQualityPreset,
   type RemoteWindowResolutionMode,
 } from '@zterm/shared';
@@ -109,42 +110,25 @@ export const REMOTE_WINDOW_RESOLUTION_SCALE_STORAGE_KEY =
 export const REMOTE_WINDOW_BITRATE_TIER_STORAGE_KEY = 'zterm:remote-window-bitrate-tier:v1';
 export const REMOTE_WINDOW_VIDEO_CODEC_STORAGE_KEY = 'zterm:remote-window-video-codec:v1';
 
-const VIDEO_ENUM_STORAGE_TABLE = createStorageSchemaTable({
-  codec: {
-    kind: 'enum',
-    key: REMOTE_WINDOW_VIDEO_CODEC_STORAGE_KEY,
-    fallback: 'auto' as RemoteWindowVideoCodecPreference,
-    allowed: ['auto', 'h265', 'h264', 'vp8', 'av1', 'vp9'] as const,
-  },
-  resolutionScale: {
-    kind: 'enum',
-    key: REMOTE_WINDOW_RESOLUTION_SCALE_STORAGE_KEY,
-    fallback: 'native' as RemoteWindowResolutionScale,
-    allowed: ['native', '2160p', '1080p', '720p', 'half'] as const,
-  },
-  bitrateTier: {
-    kind: 'enum',
-    key: REMOTE_WINDOW_BITRATE_TIER_STORAGE_KEY,
-    fallback: 'good' as RemoteWindowBitrateTier,
-    allowed: ['ultra-good', 'good', 'ok', 'smooth'] as const,
-  },
-});
-
-export const readRemoteWindowVideoCodec = () => VIDEO_ENUM_STORAGE_TABLE.codec.read();
-export const writeRemoteWindowVideoCodec = (v: RemoteWindowVideoCodecPreference) =>
-  VIDEO_ENUM_STORAGE_TABLE.codec.write(v);
+export const readRemoteWindowVideoCodec = (): RemoteWindowVideoCodecPreference =>
+  readRemoteWindowVideoPrefs().videoCodec;
+export const writeRemoteWindowVideoCodec = (v: RemoteWindowVideoCodecPreference) => {
+  writeRemoteWindowVideoPrefs({ videoCodec: v });
+};
 export const remoteWindowResolutionScaleSignalChannel =
   createTypedSignalChannel<RemoteWindowResolutionScale>();
 
-export const readRemoteWindowResolutionScale = () =>
-  VIDEO_ENUM_STORAGE_TABLE.resolutionScale.read();
+export const readRemoteWindowResolutionScale = (): RemoteWindowResolutionScale =>
+  readRemoteWindowVideoPrefs().resolutionScale;
 export const writeRemoteWindowResolutionScale = (v: RemoteWindowResolutionScale) => {
-  VIDEO_ENUM_STORAGE_TABLE.resolutionScale.write(v);
+  writeRemoteWindowVideoPrefs({ resolutionScale: v });
   remoteWindowResolutionScaleSignalChannel.publish(v);
 };
-export const readRemoteWindowBitrateTier = () => VIDEO_ENUM_STORAGE_TABLE.bitrateTier.read();
-export const writeRemoteWindowBitrateTier = (v: RemoteWindowBitrateTier) =>
-  VIDEO_ENUM_STORAGE_TABLE.bitrateTier.write(v);
+export const readRemoteWindowBitrateTier = (): RemoteWindowBitrateTier =>
+  readRemoteWindowVideoPrefs().bitrateTier;
+export const writeRemoteWindowBitrateTier = (v: RemoteWindowBitrateTier) => {
+  writeRemoteWindowVideoPrefs({ bitrateTier: v });
+};
 
 export const REMOTE_WINDOW_BITRATE_TIER_4K_BPS: Record<RemoteWindowBitrateTier, number> = {
   'ultra-good': 22_000_000,
@@ -767,14 +751,17 @@ export function resolveInitialRemoteWindowVideoProfile(
 export function readRemoteWindowVideoPreferenceGlobalDefault(
   storage: BrowserStorageLike | null | undefined = resolveDefaultBrowserStorage(),
 ): RemoteWindowVideoPreference | null {
-if ((!storage)) return null;
-try {
+  if (!storage) return null;
+  try {
+    const prefs = readRemoteWindowVideoPrefs(storage);
+    const hasCanonical = Boolean(storage.getItem('zterm:remote-window-video-prefs:v1'));
+    if (hasCanonical) return prefs.preference;
     const current = storage.getItem(REMOTE_WINDOW_VIDEO_PREFERENCE_GLOBAL_STORAGE_KEY);
-    if ((isRemoteWindowVideoPreference(current))) return current as RemoteWindowVideoPreference;
+    if (isRemoteWindowVideoPreference(current)) return current;
     const migrated = migrateLegacyBitratePreset(
       storage.getItem(REMOTE_WINDOW_VIDEO_BITRATE_GLOBAL_STORAGE_KEY),
     );
-        if ((migrated)) storage.setItem(REMOTE_WINDOW_VIDEO_PREFERENCE_GLOBAL_STORAGE_KEY, migrated);
+    if (migrated) writeRemoteWindowVideoPrefs({ preference: migrated }, storage);
     return migrated;
   } catch {
     return null;
@@ -785,9 +772,9 @@ export function writeRemoteWindowVideoPreferenceGlobalDefault(
   preference: RemoteWindowVideoPreference,
   storage: BrowserStorageLike | null | undefined = resolveDefaultBrowserStorage(),
 ) {
-if ((!storage || !isRemoteWindowVideoPreference(preference))) return false;
-storage.setItem(REMOTE_WINDOW_VIDEO_PREFERENCE_GLOBAL_STORAGE_KEY, preference);
-return true;
+  if (!storage || !isRemoteWindowVideoPreference(preference)) return false;
+  writeRemoteWindowVideoPrefs({ preference }, storage);
+  return true;
 }
 
 export function writeRemoteWindowVideoPreference(
@@ -795,35 +782,36 @@ export function writeRemoteWindowVideoPreference(
   preference: RemoteWindowVideoPreference,
   storage: BrowserStorageLike | null | undefined = resolveDefaultBrowserStorage(),
 ) {
-if ((!isRemoteWindowVideoPreference(preference))) return false;
-const snapshot = readPreferenceStorage(storage);
-snapshot.byTarget[resolveRemoteWindowVideoTargetKey(target)] = preference;
-snapshot.byResolution[resolveRemoteWindowVideoResolutionKey(target)] = preference;
-return writePreferenceStorage(storage, snapshot);
+  if (!isRemoteWindowVideoPreference(preference)) return false;
+  const snapshot = readPreferenceStorage(storage);
+  snapshot.byTarget[resolveRemoteWindowVideoTargetKey(target)] = preference;
+  snapshot.byResolution[resolveRemoteWindowVideoResolutionKey(target)] = preference;
+  writeRemoteWindowVideoPrefs({ preference }, storage);
+  return writePreferenceStorage(storage, snapshot);
 }
 
 export function readRemoteWindowVideoPreference(
   target: RemoteWindowStreamTargetManifest,
   storage: BrowserStorageLike | null | undefined = resolveDefaultBrowserStorage(),
 ): RemoteWindowVideoPreference {
-const targetKey = resolveRemoteWindowVideoTargetKey(target);
-const resolutionKey = resolveRemoteWindowVideoResolutionKey(target);
-const snapshot = readPreferenceStorage(storage);
-const current =
+  const targetKey = resolveRemoteWindowVideoTargetKey(target);
+  const resolutionKey = resolveRemoteWindowVideoResolutionKey(target);
+  const snapshot = readPreferenceStorage(storage);
+  const current =
     snapshot.byTarget[targetKey]
     || snapshot.byResolution[resolutionKey]
     || readRemoteWindowVideoPreferenceGlobalDefault(storage);
-if ((current)) return current;
-const legacy = readLegacyPreferenceStorage(storage);
-const migrated =
+  if (current) return current;
+  const legacy = readLegacyPreferenceStorage(storage);
+  const migrated =
     legacy.byTarget[targetKey]
     || legacy.byResolution[resolutionKey]
     || migrateLegacyBitratePreset(storage?.getItem(REMOTE_WINDOW_VIDEO_BITRATE_GLOBAL_STORAGE_KEY));
-if ((migrated)) {
-writeRemoteWindowVideoPreference(target, migrated, storage);
-return migrated;
-}
-return resolveDefaultRemoteWindowVideoPreference(target);
+  if (migrated) {
+    writeRemoteWindowVideoPreference(target, migrated, storage);
+    return migrated;
+  }
+  return resolveDefaultRemoteWindowVideoPreference(target);
 }
 
 export interface RemoteWindowVideoQualitySettings {
@@ -835,21 +823,21 @@ export interface RemoteWindowVideoQualitySettings {
 export function readRemoteWindowMaxFrameRateStored(
   storage: BrowserStorageLike | null | undefined = resolveDefaultBrowserStorage(),
 ): RemoteWindowQualityMaxFrameRate {
-if ((!storage)) return 60 as RemoteWindowQualityMaxFrameRate;
-const parsed = Number(storage.getItem(REMOTE_WINDOW_QUALITY_MAX_FRAME_RATE_STORAGE_KEY));
-return (REMOTE_WINDOW_QUALITY_FRAME_RATE_OPTIONS as readonly number[]).includes(parsed)
-    ? (parsed as RemoteWindowQualityMaxFrameRate)
-    : 60 as RemoteWindowQualityMaxFrameRate;
+  if (!storage) return 60 as RemoteWindowQualityMaxFrameRate;
+  const prefs = readRemoteWindowVideoPrefs(storage);
+  return (REMOTE_WINDOW_QUALITY_FRAME_RATE_OPTIONS as readonly number[]).includes(prefs.maxFrameRateFps)
+    ? (prefs.maxFrameRateFps as RemoteWindowQualityMaxFrameRate)
+    : (60 as RemoteWindowQualityMaxFrameRate);
 }
 
 function writeRemoteWindowMaxFrameRateStored(
   frameRate: RemoteWindowQualityMaxFrameRate,
   storage: BrowserStorageLike | null | undefined,
 ) {
-if ((!storage)) return undefined;
-if ((!(REMOTE_WINDOW_QUALITY_FRAME_RATE_OPTIONS as readonly number[]).includes(frameRate))) return undefined;
-storage.setItem(REMOTE_WINDOW_QUALITY_MAX_FRAME_RATE_STORAGE_KEY, String(frameRate));
-return undefined;
+  if (!storage) return undefined;
+  if (!(REMOTE_WINDOW_QUALITY_FRAME_RATE_OPTIONS as readonly number[]).includes(frameRate)) return undefined;
+  writeRemoteWindowVideoPrefs({ maxFrameRateFps: frameRate }, storage);
+  return undefined;
 }
 
 export function writeRemoteWindowVideoQualitySettings(
@@ -861,27 +849,29 @@ export function writeRemoteWindowVideoQualitySettings(
   },
   storage: BrowserStorageLike | null | undefined = resolveDefaultBrowserStorage(),
 ): boolean {
-if ((!storage || !isRemoteWindowVideoPreference(settings.preference))) return false;
-if ((!(REMOTE_WINDOW_QUALITY_FRAME_RATE_OPTIONS as readonly number[]).includes(
-      settings.maxFrameRateFps,
-    ))) return false;
-if ((settings.maxBitrateCapMbps !== null
-    && resolveRemoteWindowVideoCapBps(settings.maxBitrateCapMbps) === null)) return false;
-if ((!writeRemoteWindowVideoPreference(target, settings.preference, storage))) return false;
-const targetKey = resolveRemoteWindowVideoTargetKey(target);
-const resolutionKey = resolveRemoteWindowVideoResolutionKey(target);
-const capStorage = readCapStorage(storage);
-if ((settings.maxBitrateCapMbps === null)) {
-  delete capStorage.byTarget[targetKey];
-  delete capStorage.byResolution[resolutionKey];
-}
-else {
-  capStorage.byTarget[targetKey] = settings.maxBitrateCapMbps;
-  capStorage.byResolution[resolutionKey] = settings.maxBitrateCapMbps;
-}
-writeCapStorage(storage, capStorage);
-writeRemoteWindowMaxFrameRateStored(settings.maxFrameRateFps, storage);
-return true;
+  if (!storage || !isRemoteWindowVideoPreference(settings.preference)) return false;
+  if (!(REMOTE_WINDOW_QUALITY_FRAME_RATE_OPTIONS as readonly number[]).includes(settings.maxFrameRateFps)) return false;
+  if (settings.maxBitrateCapMbps !== null && resolveRemoteWindowVideoCapBps(settings.maxBitrateCapMbps) === null) return false;
+  if (!writeRemoteWindowVideoPreference(target, settings.preference, storage)) return false;
+  const targetKey = resolveRemoteWindowVideoTargetKey(target);
+  const resolutionKey = resolveRemoteWindowVideoResolutionKey(target);
+  const capStorage = readCapStorage(storage);
+  if (settings.maxBitrateCapMbps === null) {
+    delete capStorage.byTarget[targetKey];
+    delete capStorage.byResolution[resolutionKey];
+  } else {
+    capStorage.byTarget[targetKey] = settings.maxBitrateCapMbps;
+    capStorage.byResolution[resolutionKey] = settings.maxBitrateCapMbps;
+  }
+  writeCapStorage(storage, capStorage);
+  writeRemoteWindowVideoPrefs({
+    preference: settings.preference,
+    maxBitrateCapMbps: settings.maxBitrateCapMbps,
+    maxFrameRateFps: settings.maxFrameRateFps,
+    perTargetCaps: capStorage.byTarget,
+  }, storage);
+  writeRemoteWindowMaxFrameRateStored(settings.maxFrameRateFps, storage);
+  return true;
 }
 
 export function readRemoteWindowVideoQualitySettings(

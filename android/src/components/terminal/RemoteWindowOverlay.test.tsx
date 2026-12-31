@@ -1628,8 +1628,8 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.change(screen.getByTestId('remote-window-max-frame-rate-select'), { target: { value: '60' } });
     expect(window.localStorage.getItem('zterm:remote-window:quality-bitrate-multiplier-v1')).toBeNull();
     fireEvent.click(screen.getByTestId('remote-window-quality-apply'));
-    expect(window.localStorage.getItem('zterm:remote-window-video-quality-caps-v1')).toContain('3');
-    expect(window.localStorage.getItem('zterm:remote-window:quality-max-frame-rate-v1')).toBe('60');
+    expect(window.localStorage.getItem('zterm:remote-window-video-prefs:v1')).toContain('"maxBitrateCapMbps":3');
+    expect(window.localStorage.getItem('zterm:remote-window-video-prefs:v1')).toContain('"maxFrameRateFps":60');
 
     fireEvent.click(screen.getByTestId('remote-window-active-app-switch-button'));
     fireEvent.click(screen.getByTestId('remote-window-active-app-switch-target-app-child'));

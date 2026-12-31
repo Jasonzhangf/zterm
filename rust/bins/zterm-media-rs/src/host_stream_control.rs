@@ -233,21 +233,28 @@ pub(crate) async fn snapshot_host_stream_control(
     state: &crate::encoder_pool::AppState,
     active_groups: &[Value],
 ) -> Value {
-    let (atlas_strategy, font_tier) = state
+    let (atlas_strategy, atlas_override, font_tier) = state
         .desktop_stage
         .lock()
         .ok()
         .map(|g| {
+            let bw = g.atlas_bandwidth_config();
             let snap = g.snapshot_json();
             (
-                snap["atlasBandwidthStrategy"]
-                    .as_str()
-                    .unwrap_or("primary-high-fps")
-                    .to_string(),
+                bw.atlas_bandwidth_strategy.as_str().to_string(),
+                bw.atlas_policy_override.as_wire().to_string(),
                 snap["activeTier"].as_str().unwrap_or("small").to_string(),
             )
         })
-        .unwrap_or_else(|| ("primary-high-fps".to_string(), "small".to_string()));
+        .unwrap_or_else(|| {
+            (
+                "primary-high-fps".to_string(),
+                crate::workspace_atlas::host_default_atlas_policy_override()
+                    .as_wire()
+                    .to_string(),
+                "small".to_string(),
+            )
+        });
 
     let (active_stream_count, active_max_fps, active_codec) = {
         let guard = state.active_streams.lock().await;
@@ -275,7 +282,7 @@ pub(crate) async fn snapshot_host_stream_control(
         os: std::env::consts::OS,
         revision,
         atlas_bandwidth_strategy: &atlas_strategy,
-        atlas_policy_override: crate::workspace_atlas::host_default_atlas_policy_override().as_wire(),
+        atlas_policy_override: &atlas_override,
         stage_font_tier: &font_tier,
         virtual_display_available: crate::virtual_display::is_available(),
         active_groups,

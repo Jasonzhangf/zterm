@@ -1,4 +1,5 @@
 import {
+  REMOTE_WINDOW_SHORTCUTS_STORAGE_KEY,
   createDefaultMacQuickBarShortcuts,
   createStorageSchemaTable,
   createTypedSignalChannel,
@@ -7,6 +8,7 @@ import {
   normalizeRemoteWindowShortcutUpdatedAt,
   normalizeSyncedRemoteWindowShortcuts,
   pushAccountRemoteWindowShortcuts,
+  readCanonicalRemoteWindowShortcutsCache,
   reconcileRemoteWindowShortcutCatalog,
   type SyncedRemoteWindowShortcutCatalogSnapshot,
   type SyncedRemoteWindowShortcutItem,
@@ -16,8 +18,9 @@ import {
   type MacRelayAccountState,
 } from '../server-directory/MacRelayAccount';
 
-export const MAC_SHORTCUT_CATALOG_STORAGE_KEY = 'zterm:mac-rw-shortcut-catalog:v2';
+export const MAC_SHORTCUT_CATALOG_STORAGE_KEY = REMOTE_WINDOW_SHORTCUTS_STORAGE_KEY;
 export const MAC_LEGACY_CUSTOM_SHORTCUTS_STORAGE_KEY = 'zterm:mac-rw-custom-shortcuts:v1';
+export const MAC_LEGACY_SHORTCUT_CATALOG_V2_KEY = 'zterm:mac-rw-shortcut-catalog:v2';
 export const MAC_SHORTCUT_DEVICE_ID = 'zterm-mac-client';
 
 interface StoredShortcutCatalogEnvelope {
@@ -142,6 +145,19 @@ export function resetMacShortcutCatalogCacheForTests(): void {
 
 export function readMacShortcutCatalogSnapshot(): SyncedRemoteWindowShortcutCatalogSnapshot {
   const stored = MAC_SHORTCUT_CATALOG_STORAGE_TABLE.catalog.read();
+  if (stored.items.length === 0 && stored.updatedAt === 0 && typeof window !== 'undefined') {
+    const legacyV2 = parseCatalogEnvelope(window.localStorage.getItem(MAC_LEGACY_SHORTCUT_CATALOG_V2_KEY));
+    if (legacyV2.items.length > 0 || legacyV2.updatedAt > 0) {
+      const migrated = materializeSnapshot(legacyV2);
+      cachedSnapshot = migrated;
+      return migrated;
+    }
+    const canonicalFallback = readCanonicalRemoteWindowShortcutsCache(window.localStorage);
+    if (canonicalFallback && canonicalFallback.items.length > 0) {
+      cachedSnapshot = canonicalFallback;
+      return canonicalFallback;
+    }
+  }
   const next = materializeSnapshot(stored);
   cachedSnapshot = next;
   return next;

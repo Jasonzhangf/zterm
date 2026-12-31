@@ -28,7 +28,7 @@ import {
 } from './remote-window-overlay-helpers';
 import {
   REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_PX,
-  REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_RULES,
+  REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_TABLE,
   probeRemoteWindowStatsSampleWithTimeout,
   resolveRemoteWindowPersistentBottomDockReservePx,
   type RemoteWindowPersistentBottomDockReserveInput,
@@ -619,13 +619,12 @@ describe('remote-window-overlay-helpers', () => {
     expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, workspaceSplit: true, workspaceQuad: true, workspacePreviewTile: true })).toBe(0);
     expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, workspaceSplit: true, workspaceQuad: false, workspacePaneZoomed: false })).toBe(0);
 
-    // Table-swap behavioral verification: swapping the rule table changes the decision without code changes.
-    const swappedTable = [
-      { id: 'custom-quad', applies: (input: RemoteWindowPersistentBottomDockReserveInput) => input.workspaceQuad, reservePx: 72 },
-      ...REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_RULES,
-    ];
+    // Table-swap behavioral verification: swapping the WASM decision table changes the decision without code changes.
+    const swappedTable = REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_TABLE.map((row) =>
+      row.reservePx === REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_PX ? { ...row, reservePx: 72 } : row,
+    );
     expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, workspaceSplit: true, workspaceQuad: true }, swappedTable)).toBe(72);
-    expect(resolveRemoteWindowPersistentBottomDockReservePx(base, swappedTable)).toBe(56);
+    expect(resolveRemoteWindowPersistentBottomDockReservePx(base, swappedTable)).toBe(72);
   });
 
   it('bounds hung WebRTC stats liveness probes with a timeout instead of stalling foreground recovery', async () => {

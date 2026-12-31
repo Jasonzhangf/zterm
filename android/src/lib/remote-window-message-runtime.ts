@@ -89,6 +89,9 @@ export type RemoteWindowControlMessage = Extract<
   | { type: 'remote-window-targets-response' }
   | { type: 'remote-clipboard-data' }
   | { type: 'remote-window-shortcuts-state' }
+  | { type: 'remote-window-stage-layout-state' }
+  | { type: 'remote-window-atlas-bandwidth-state' }
+  | { type: 'remote-window-host-privacy-state' }
   | { type: 'remote-window-move-app-to-display-result' }
   | { type: 'remote-window-encoder-priority-result' }
   | { type: 'remote-window-stream-started' }
@@ -159,6 +162,9 @@ const REMOTE_WINDOW_CONTROL_TYPE_SCHEMA: readonly FrameDispatchRow<
   { on: 'remote-window-targets-response', handle: () => true },
   { on: 'remote-clipboard-data', handle: () => true },
   { on: 'remote-window-shortcuts-state', handle: () => true },
+  { on: 'remote-window-stage-layout-state', handle: () => true },
+  { on: 'remote-window-atlas-bandwidth-state', handle: () => true },
+  { on: 'remote-window-host-privacy-state', handle: () => true },
   { on: 'remote-window-move-app-to-display-result', handle: () => true },
   { on: 'remote-window-encoder-priority-result', handle: () => true },
   { on: 'remote-window-stream-started', handle: () => true },

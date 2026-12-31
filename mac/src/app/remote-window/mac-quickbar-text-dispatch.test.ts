@@ -3,6 +3,7 @@ import type { BridgeServerMessage } from '@zterm/shared';
 import {
   MAC_QUICKBAR_FALLBACK_ENTER_DELAY_MS,
   MAC_QUICKBAR_POST_ACK_ENTER_DELAY_MS,
+  MAC_QUICKBAR_TEXT_DISPATCH_TABLE,
   dispatchMacQuickBarTextSequence,
 } from './mac-quickbar-text-dispatch';
 
@@ -126,5 +127,23 @@ describe('dispatchMacQuickBarTextSequence', () => {
     cancel();
     vi.advanceTimersByTime(1000);
     expect(sendEnter).not.toHaveBeenCalled();
+  });
+
+  it('routes sequence dispatch via WASM table and flips behavior on table swap', () => {
+    const sendImeText = vi.fn();
+    const sendEnter = vi.fn();
+    const swapped = MAC_QUICKBAR_TEXT_DISPATCH_TABLE.map((row) =>
+      row.hasText && !row.hasTrailingEnter ? { ...row, mode: 'enter-only' as const } : row,
+    );
+
+    dispatchMacQuickBarTextSequence({
+      sequence: '仅粘贴',
+      sendImeText,
+      sendEnter,
+      dispatchTable: swapped,
+    });
+
+    expect(sendImeText).not.toHaveBeenCalled();
+    expect(sendEnter).toHaveBeenCalledTimes(1);
   });
 });
