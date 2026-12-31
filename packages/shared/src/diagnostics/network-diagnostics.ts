@@ -1,4 +1,5 @@
 import { isPrivateLanIpv4EndpointHost, isTailscaleEndpointHost } from '../connection/bridge-route-auth-table';
+import { sendWireJsonFrame } from '../connection/protocol';
 import type { RelayPresence } from '../connection/relay-directory';
 import {
   CLIENT_PLATFORM_LABEL_TABLE,
@@ -921,7 +922,7 @@ return undefined;
       ws = new WebSocket(url);
       ws.onopen = () => {
         try {
-          ws?.send(JSON.stringify({
+          if (ws) sendWireJsonFrame(ws, {
             type: 'client-debug-snapshot',
             payload: {
               deviceId,
@@ -929,7 +930,7 @@ return undefined;
               reason: 'four-layer-diagnostics-upload',
               snapshot: report,
             },
-          }));
+          });
           ackTimer = setTimeout(() => {
             finish({
               ok: true,

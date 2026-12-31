@@ -3,7 +3,7 @@
  */
 
 import React, { createContext, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import type { VirtualMicPttKey } from '@zterm/shared/protocol';
+import { sendTerminalMuxClientFrame, type VirtualMicPttKey } from '@zterm/shared/protocol';
 import {
   buildTransportTargetKey,
   getSessionTargetTerminalTransport,
@@ -248,7 +248,7 @@ if ((!activeId)) return false;
 const socket = getSessionTargetTerminalTransport(transportRuntimeStoreRef.current, activeId);
 if ((!socket || socket.readyState !== WebSocket.OPEN)) return false;
 try {
-        socket.send(JSON.stringify(frame));
+        sendTerminalMuxClientFrame(socket, frame);
         return true;
       } catch {
         return false;

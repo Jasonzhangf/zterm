@@ -1,7 +1,8 @@
-import type {
-  RemoteWindowBrowserUserAgent,
-  RemoteWindowInputEventPayload,
-  RemoteWindowStreamTargetManifest,
+import {
+  sendWireJsonFrame,
+  type RemoteWindowBrowserUserAgent,
+  type RemoteWindowInputEventPayload,
+  type RemoteWindowStreamTargetManifest,
 } from '@zterm/shared';
 
 type RemoteWindowInputEvent = RemoteWindowInputEventPayload['event'];
@@ -79,7 +80,7 @@ export function dispatchRemoteInputOp(options: {
     && preferredChannel.readyState === 'open'
     && (typeof preferredChannel.bufferedAmount !== 'number' || preferredChannel.bufferedAmount < DATA_CHANNEL_BUFFERED_LIMIT_BYTES))) {
     try {
-      preferredChannel!.send(JSON.stringify(payload));
+      sendWireJsonFrame(preferredChannel!, payload as object);
       return true;
     } catch {
       // Fall back to target-lane control transport when DataChannel send throws.

@@ -3,6 +3,7 @@ import {
   DEFAULT_BRIDGE_PORT,
   DEFAULT_RELAY_BASE_URL,
   extractHostStreamControlFromRelayApps,
+  normalizeRelayBaseUrl as normalizeSharedRelayBaseUrl,
   type EditableHost,
   type RelayAccountDirectory,
   type RelayDirectoryDevice,
@@ -34,8 +35,7 @@ export interface MacRelayAccountState {
 }
 
 export function normalizeRelayBaseUrl(raw?: string): string {
-  const trimmed = (raw || '').trim() || DEFAULT_MAC_RELAY_BASE_URL;
-  return trimmed.endsWith('/') ? trimmed : `${trimmed}/`;
+  return normalizeSharedRelayBaseUrl(raw, DEFAULT_MAC_RELAY_BASE_URL);
 }
 
 function buildApiUrl(baseUrl: string, path: string): string {

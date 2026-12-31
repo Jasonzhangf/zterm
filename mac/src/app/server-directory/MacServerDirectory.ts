@@ -7,6 +7,7 @@ import {
   fetchTmuxSessions,
   formatBridgeEndpoint,
   getResolvedSessionName,
+  normalizeBridgeEndpointKey,
   sortBridgeServers,
   type BridgeServerPreset,
   type BridgeSettings,
@@ -169,12 +170,7 @@ return (!current) ? (incoming) : ({
 }
 
 function normalizeEndpointKey(host: string | undefined, port: number | undefined): string | null {
-const trimmed = host?.trim().toLowerCase();
-if ((!trimmed)) return null;
-const effectivePort = typeof port === 'number' && Number.isFinite(port) && port > 0
-    ? Math.floor(port)
-    : DEFAULT_BRIDGE_PORT;
-return `${trimmed}:${effectivePort}`;
+  return normalizeBridgeEndpointKey(host, port) || null;
 }
 
 function collectServers(settings: BridgeSettings, hosts: Host[]) {

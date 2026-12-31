@@ -1,4 +1,8 @@
-import { DIRECT_ENDPOINT_ROUTE_RULE_TABLE, ROUTE_KIND_TRAVERSAL_PROTOCOL_SPEC } from './bridge-route-auth-table.tables.generated';
+import {
+  DIRECT_ENDPOINT_ROUTE_RULE_TABLE,
+  DIRECT_TRAVERSAL_PERMISSIONS,
+  ROUTE_KIND_TRAVERSAL_PROTOCOL_SPEC,
+} from './bridge-route-auth-table.tables.generated';
 // @policy-table
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 
@@ -94,4 +98,4 @@ export function classifyDirectTraversalHostPath(
   return classifyDirectRoute(rawHost).traversalPath;
 }
 
-export { DIRECT_ENDPOINT_ROUTE_RULE_TABLE, ROUTE_KIND_TRAVERSAL_PROTOCOL_SPEC };
+export { DIRECT_ENDPOINT_ROUTE_RULE_TABLE, DIRECT_TRAVERSAL_PERMISSIONS, ROUTE_KIND_TRAVERSAL_PROTOCOL_SPEC };

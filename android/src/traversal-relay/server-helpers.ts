@@ -2,6 +2,7 @@
  * traversal-relay server 纯 helper 子模块（relay.account_directory）。
  * 从 server.ts 拆出：字符串/HTTP/JSON/socket envelope/key 等无状态纯函数。
  */
+import { sendWireJsonFrame } from '@zterm/shared/protocol';
 import type { IncomingMessage, ServerResponse } from 'http';
 import { WebSocket } from 'ws';
 
@@ -73,13 +74,13 @@ return (authHeader.toLowerCase().startsWith('bearer ')) ? (authHeader.slice(7).t
 
 export function sendHostEnvelope(socket: WebSocket, envelope: RelayHostEnvelope) {
 if ((socket.readyState !== WebSocket.OPEN)) return undefined;
-socket.send(JSON.stringify(envelope));
+sendWireJsonFrame(socket, envelope);
 return undefined;
 }
 
 export function sendDeviceEnvelope(socket: WebSocket, envelope: DevicePresenceOutputEnvelope) {
 if ((socket.readyState !== WebSocket.OPEN)) return undefined;
-socket.send(JSON.stringify(envelope));
+sendWireJsonFrame(socket, envelope);
 return undefined;
 }
 

@@ -1,5 +1,6 @@
 // @policy-pep
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import { sendWireJsonFrame } from "@zterm/shared/protocol";
 import { runtimeDebug } from "../lib/runtime-debug";
 import { resolveTerminalRefreshCadence } from "../lib/mobile-config";
 import { resolveSessionRuntimeTransportCadenceInput } from "../lib/session-runtime-cadence";
@@ -276,7 +277,7 @@ if ((!readSessionTargetTerminalMuxReady(activeSessionId))) return false;
     const currentSocket = readSessionTargetTerminalSocket(currentActiveId);
         if ((!currentSocket || currentSocket.readyState !== WebSocket.OPEN)) return false;
     try {
-                currentSocket.send(JSON.stringify(msg));
+                sendWireJsonFrame(currentSocket, msg as object);
                 return true;
               } catch {
                 return false;

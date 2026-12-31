@@ -9,6 +9,9 @@ import {
   buildTerminalMuxTargetMessage,
   classifyTerminalMuxClientFrameLane,
   classifyTerminalMuxClientMessage,
+  encodeWireJsonFrame,
+  sendBridgeClientMessage,
+  sendTerminalMuxClientFrame,
   isTerminalMuxDebugClientMessageType,
   isTerminalMuxChannelClientMessage,
   isTerminalMuxClientFrame,
@@ -874,5 +877,19 @@ describe('android host protocol extensions (backward compatible)', () => {
     expect(app.metadata?.hostTier).toBe('root');
     expect(app.metadata?.apiLevel).toBe(34);
     expect(app.metadata?.fullFsEnabled).toBe(false);
+  });
+});
+
+describe('wire json exit operators', () => {
+  it('encodes and sends bridge client messages and terminal mux frames through one narrow waist', () => {
+    const sent: string[] = [];
+    const socket = { send: (data: string) => { sent.push(data); } };
+    expect(encodeWireJsonFrame({ type: 'ping' })).toBe('{"type":"ping"}');
+    sendBridgeClientMessage(socket, { type: 'ping' });
+    sendTerminalMuxClientFrame(socket, buildTerminalMuxPing(42));
+    expect(sent).toEqual([
+      '{"type":"ping"}',
+      '{"type":"mux-ping","payload":{"sentAt":42}}',
+    ]);
   });
 });

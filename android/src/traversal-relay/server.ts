@@ -3,6 +3,7 @@ import {
   ZTERM_REMOTE_WINDOW_SHORTCUTS_PUSH_TOPIC,
   evaluateFrameDispatchTable,
   isAccountBroadcastTopic,
+  sendWireJsonFrame,
   type FrameDispatchRow,
 } from '@zterm/shared';
 import { createServer, type IncomingMessage, type ServerResponse } from 'http';
@@ -1936,18 +1937,18 @@ function handleWsQuotaError(ws: WebSocket, error: unknown): void {
   const handlers: Record<RelayWsQuotaAdmissionAction, () => void> = {
     ALLOW: () => failWith(error instanceof Error ? error : new Error(String(error))),
     REJECT_DISABLED: () => {
-      ws.send(JSON.stringify({ type: 'relay-error', reason: decision.closeReason ?? 'account disabled' }));
+      sendWireJsonFrame(ws, { type: 'relay-error', reason: decision.closeReason ?? 'account disabled' });
       ws.close(decision.closeCode ?? 4001, decision.closeReason ?? 'account disabled');
     },
     REJECT_QUOTA: () => {
       const qErr = error as DeviceQuotaExceededError;
-      ws.send(JSON.stringify({
+      sendWireJsonFrame(ws, {
         type: 'relay-error',
         code: qErr.code,
         reason: qErr.message,
         used: qErr.used,
         limit: qErr.limit,
-      }));
+      });
       ws.close(decision.closeCode ?? RELAY_WS_CLOSE_DEVICE_QUOTA, decision.closeReason ?? 'device quota exceeded');
     },
   };
@@ -1971,7 +1972,7 @@ const admitAction = RELAY_HOST_REGISTRATION_ADMIT_CHIPS.run(RELAY_HOST_REGISTRAT
     hasExistingHost: Boolean(user && hostId && replacedHost),
   });
 if ((admitAction === 'reject-unauthorized-host' || !user)) {
-ws.send(JSON.stringify({ type: 'relay-error', reason: 'unauthorized host registration' }));
+sendWireJsonFrame(ws, { type: 'relay-error', reason: 'unauthorized host registration' });
 ws.close(4001, 'unauthorized');
 return;
 }
@@ -2066,7 +2067,7 @@ ws.on('message', (raw) => {
       if ((routeAction !== 'forward-signal-to-open-peer'
         || envelope.type !== 'relay-signal'
         || !envelope.message)) return;
-      targetClient!.socket.send(JSON.stringify(envelope.message));
+      sendWireJsonFrame(targetClient!.socket, envelope.message);
     } catch (error) {
       sendHostEnvelope(ws, {
         type: 'relay-error',
@@ -2103,7 +2104,7 @@ const fallbackMessage = !user
     ? 'hostId is required'
     : 'deviceId is required';
 const message = admit.rejectErrorMessage ?? fallbackMessage;
-ws.send(JSON.stringify({ type: 'rtc-error', payload: { message } }));
+sendWireJsonFrame(ws, { type: 'rtc-error', payload: { message } });
 ws.close(admit.rejectCloseCode ?? 4001, admit.rejectCloseReason ?? message);
 return;
 }
@@ -2145,10 +2146,10 @@ ws.on('message', (raw) => {
         });
             if ((forwardPlan.closePeerAfterForward)) closeClientPeer(client.peerId, 'client explicit rtc close');
     } catch (error) {
-            if ((ws.readyState === WebSocket.OPEN)) ws.send(JSON.stringify({
+            if ((ws.readyState === WebSocket.OPEN)) sendWireJsonFrame(ws, {
           type: 'rtc-error',
           payload: { message: error instanceof Error ? error.message : String(error) },
-        }));
+        });
     }
   });
 ws.on('close', () => {
@@ -2253,7 +2254,7 @@ try {
   });
 } catch (error) {
   if (error instanceof DeviceQuotaExceededError) {
-    ws.send(JSON.stringify({ type: 'relay-error', code: error.code, reason: error.message, used: error.used, limit: error.limit }));
+    sendWireJsonFrame(ws, { type: 'relay-error', code: error.code, reason: error.message, used: error.used, limit: error.limit });
     ws.close(RELAY_WS_CLOSE_DEVICE_QUOTA, 'device quota exceeded');
     return;
   }
@@ -2289,7 +2290,7 @@ try {
   });
 } catch (error) {
   if (error instanceof DeviceQuotaExceededError) {
-    ws.send(JSON.stringify({ type: 'relay-error', code: error.code, reason: error.message, used: error.used, limit: error.limit }));
+    sendWireJsonFrame(ws, { type: 'relay-error', code: error.code, reason: error.message, used: error.used, limit: error.limit });
     ws.close(RELAY_WS_CLOSE_DEVICE_QUOTA, 'device quota exceeded');
     return;
   }

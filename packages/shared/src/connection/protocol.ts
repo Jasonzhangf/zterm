@@ -890,3 +890,32 @@ export const TERMINAL_MUX_SERVER_FRAME_VALIDATOR_TABLE: TerminalMuxServerFrameVa
 export function isTerminalMuxServerFrame(value: unknown): value is TerminalMuxServerFrame {
 return (!isRecord(value) || typeof value.type !== 'string' || !isRecord(value.payload)) ? (false) : (!Object.prototype.hasOwnProperty.call(TERMINAL_MUX_SERVER_FRAME_VALIDATOR_TABLE, value.type)) ? (false) : (TERMINAL_MUX_SERVER_FRAME_VALIDATOR_TABLE[value.type as TerminalMuxServerFrame['type']](value.payload));
 }
+
+export interface JsonWireSocketLike {
+  send(data: string): void;
+}
+
+export function encodeWireJsonFrame<T extends object>(frame: T): string {
+  return JSON.stringify(frame);
+}
+
+export function sendWireJsonFrame<T extends object>(
+  socket: JsonWireSocketLike,
+  frame: T,
+): void {
+  socket.send(encodeWireJsonFrame(frame));
+}
+
+export function sendBridgeClientMessage(
+  socket: JsonWireSocketLike,
+  message: BridgeClientMessage,
+): void {
+  sendWireJsonFrame(socket, message);
+}
+
+export function sendTerminalMuxClientFrame(
+  socket: JsonWireSocketLike,
+  frame: TerminalMuxClientFrame,
+): void {
+  sendWireJsonFrame(socket, frame);
+}

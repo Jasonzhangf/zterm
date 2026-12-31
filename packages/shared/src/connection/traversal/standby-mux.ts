@@ -1,4 +1,4 @@
-import { buildTerminalMuxHello, buildTerminalMuxPing, isTerminalMuxServerFrame } from '../protocol';
+import { buildTerminalMuxHello, buildTerminalMuxPing, isTerminalMuxServerFrame, sendWireJsonFrame } from '../protocol';
 import { createMultiPathBackgroundProber, type MultiPathProbeOutcome } from './multi-path-prober';
 import type { TraversalPlatform, TraversalWebSocketLike, WebSocketTraversalCandidate } from './types';
 
@@ -38,8 +38,8 @@ return undefined;
 };
       const timeout = platform.timers.setTimeout(() => finish(false), 3000);
       cancel = () => finish(false);
-      const send = (frame: unknown) => {
-        try { ws!.send(JSON.stringify(frame)); } catch { finish(false); }
+      const send = (frame: object) => {
+        try { sendWireJsonFrame(ws!, frame); } catch { finish(false); }
       };
       try { ws ??= platform.createWebSocket(route.url); } catch { finish(false); return; }
       const socket = ws;

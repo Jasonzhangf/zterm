@@ -1,3 +1,4 @@
+import { sendWireJsonFrame } from '@zterm/shared/protocol';
 import type { TraversalRelayClientSettings } from './bridge-settings';
 import type { TraversalRelayDeviceSnapshot } from './types';
 import { dedupeRelayDaemonDeviceSnapshots } from './relay-account-directory';
@@ -276,10 +277,10 @@ closeCurrentSocketForHeartbeatFailure(liveSocket, generationAtSchedule);
 return;
 }
 try {
-        liveSocket.send(JSON.stringify({
+        sendWireJsonFrame(liveSocket, {
           type: 'control-ping',
           payload: { sentAt: Date.now() },
-        }));
+        });
       } catch (error) {
         deps.runtimeDebug?.('relay.device-stream.heartbeat.send-failed', {
           message: error instanceof Error ? error.message : String(error),
@@ -453,10 +454,10 @@ const liveSocket = socket;
 if ((liveSocket && liveSocket.readyState === WebSocket.OPEN)) {
           clearForegroundPingTimer();
           try {
-            liveSocket.send(JSON.stringify({
+            sendWireJsonFrame(liveSocket, {
               type: 'control-ping',
               payload: { sentAt: Date.now() },
-            }));
+            });
             foregroundPingTimer = setTimeoutFn(() => {
   foregroundPingTimer = null;
     if ((disposed || generation !== refreshGeneration || socket !== liveSocket)) return undefined;

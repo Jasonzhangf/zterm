@@ -499,7 +499,7 @@ mod tests {
         assert_eq!(inspected["commands"].as_array().unwrap().len(), 4);
         assert_eq!(inspected["objects"].as_array().unwrap().len(), 21);
         assert_eq!(inspected["relations"].as_array().unwrap().len(), 16);
-        assert_eq!(inspected["permissions"].as_array().unwrap().len(), 3);
+        assert_eq!(inspected["permissions"].as_array().unwrap().len(), 20);
         assert_eq!(inspected["protocols"].as_array().unwrap().len(), 17);
         assert_eq!(inspected["graphs"].as_array().unwrap().len(), 15);
         assert!(inspected["execution"]["daemon.cli.dispatch"].is_array());
@@ -538,5 +538,23 @@ mod tests {
                 .keys(&json!({ "daemonHostId": "h1", "requestId": "req-1" })),
             Ok(("h1", "req-1"))
         );
+    }
+
+    #[test]
+    fn ws_protocol_routes_have_explicit_token_guarded_permissions() {
+        for route in config::ontology::WS_PROTOCOL_ROUTES {
+            assert_eq!(
+                config::ontology::authorize_channel("ws_mux", route.wire, true),
+                Ok(()),
+                "expected authorized ws_mux route {}",
+                route.wire
+            );
+            assert_eq!(
+                config::ontology::authorize_channel("ws_mux", route.wire, false),
+                Err("DAEMON_AUTH_TOKEN_INVALID"),
+                "expected unauthorized ws_mux route {} to fail closed",
+                route.wire
+            );
+        }
     }
 }

@@ -3,6 +3,7 @@ import {
   buildTerminalMuxHello,
   buildTerminalMuxTargetMessage,
   isTerminalMuxServerFrame,
+  sendTerminalMuxClientFrame,
   type TerminalMuxServerFrame,
   type TerminalMuxTargetClientMessage,
   type TerminalMuxTargetServerMessage,
@@ -42,7 +43,7 @@ function sendTmuxRequest(target: BridgeTarget, message: TmuxRequest, overrideUrl
 
     ws.onopen = () => {
       try {
-        ws.send(JSON.stringify(buildTerminalMuxHello(requestId)));
+        sendTerminalMuxClientFrame(ws, buildTerminalMuxHello(requestId));
       } catch (error) {
         finish(error instanceof Error ? error : new Error(String(error)));
       }
@@ -63,7 +64,7 @@ function sendTmuxRequest(target: BridgeTarget, message: TmuxRequest, overrideUrl
         }
         if ((liveFrame.type === 'mux-ready' && !requestSent)) {
           requestSent = true;
-          ws.send(JSON.stringify(buildTerminalMuxTargetMessage(message, requestId)));
+          sendTerminalMuxClientFrame(ws, buildTerminalMuxTargetMessage(message, requestId));
           return;
         }
         if ((liveFrame.type !== 'mux-target-message' || !requestSent || (liveFrame as Extract<TerminalMuxServerFrame, { type: 'mux-target-message' }>).payload.requestId !== requestId)) return;

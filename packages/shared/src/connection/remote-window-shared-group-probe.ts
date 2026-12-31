@@ -1,6 +1,8 @@
 import { buildBridgeUrlFromTarget } from './bridge-url';
 import {
   buildTerminalMuxHello,
+  buildTerminalMuxTargetMessage,
+  sendTerminalMuxClientFrame,
   type RemoteWindowActiveEncoderGroup,
 } from './protocol';
 import type { BridgeTarget } from './tmux-sessions';
@@ -113,20 +115,17 @@ return undefined;
       finish(new Error('Timed out waiting for remote-window shared group probe'));
     }, Math.max(500, timeoutMs));
 
-    const catalogFrame = {
-      type: 'mux-target-message',
-      payload: {
-        requestId,
-        message: {
-          type: 'remote-window-targets-request',
-          payload: { requestId },
-        },
+    const catalogFrame = buildTerminalMuxTargetMessage(
+      {
+        type: 'remote-window-targets-request',
+        payload: { requestId },
       },
-    };
+      requestId,
+    );
 
     ws.onopen = () => {
       try {
-        ws.send(JSON.stringify(buildTerminalMuxHello(requestId)));
+        sendTerminalMuxClientFrame(ws, buildTerminalMuxHello(requestId));
       } catch (error) {
         finish(error instanceof Error ? error : new Error(String(error)));
       }
@@ -151,7 +150,7 @@ return undefined;
         }
         if ((liveFrame.type === 'mux-ready' && !requestSent)) {
           requestSent = true;
-          ws.send(JSON.stringify(catalogFrame));
+          sendTerminalMuxClientFrame(ws, catalogFrame);
           return;
         }
         if ((liveFrame.type !== 'mux-target-message' || !requestSent)) return;

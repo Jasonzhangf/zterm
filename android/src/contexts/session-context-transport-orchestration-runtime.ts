@@ -1,4 +1,4 @@
-import { sessionStatusSignalChannel } from '@zterm/shared';
+import { sendTerminalMuxClientFrame, sessionStatusSignalChannel } from '@zterm/shared';
 import type { Host, ServerMessage, Session, SessionBufferState, SessionScheduleState, TerminalWidthMode } from '../lib/types';
 import type { SessionTransportHost, SessionTransportResource } from '../lib/session-transport-runtime';
 import type { BridgeTransportSocket } from '../lib/traversal/types';
@@ -887,7 +887,7 @@ return undefined;
         }
       },
       sendTargetProbe: (_targetKey, probeSocket, sentAt) => {
-        probeSocket.send(JSON.stringify(buildTerminalMuxPing(sentAt)));
+        sendTerminalMuxClientFrame(probeSocket, buildTerminalMuxPing(sentAt));
       },
       submitTargetSocketFailure,
       submitTargetNetworkProbeError,

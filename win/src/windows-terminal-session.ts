@@ -6,6 +6,7 @@ import {
   fetchTmuxSessions,
   killTmuxSession,
   openBridgeConnection,
+  sendBridgeClientMessage,
   type BridgeServerMessage,
   type BridgeSessionIdentity,
   type SessionBufferState,
@@ -252,14 +253,14 @@ lastErrorNonRetryable = false;
 lastPongAt = Date.now();
 clearFastProbe();
 update({ status: 'connected', error: '', sessionId });
-connectionSocket.send(JSON.stringify({ type: 'buffer-head-request' }));
+sendBridgeClientMessage(connectionSocket, { type: 'buffer-head-request' });
 heartbeatTimer = setInterval(() => {
 if ((generation !== currentGeneration || connectionSocket.readyState !== WebSocket.OPEN)) return undefined;
 if (lastPongAt > 0 && Date.now() - lastPongAt > WIN_PONG_TIMEOUT_MS) {
   triggerZombieReconnect('Bridge heartbeat timed out');
   return undefined;
 }
-connectionSocket.send(JSON.stringify({ type: 'ping' }));
+sendBridgeClientMessage(connectionSocket, { type: 'ping' });
 return undefined;
 }, WIN_HEARTBEAT_INTERVAL_MS);
 return undefined;
@@ -341,7 +342,7 @@ return undefined;
       if (fastProbeTimer !== null) return;
       const probeGeneration = generation;
       const probeBaselinePongAt = lastPongAt;
-      socket.send(JSON.stringify({ type: 'ping' }));
+      sendBridgeClientMessage(socket, { type: 'ping' });
       fastProbeTimer = setTimeout(() => {
         fastProbeTimer = null;
         if (
@@ -379,7 +380,7 @@ return undefined;
     disconnect,
     sendInput: (data) => {
 if ((snapshot.status !== 'connected' || !socket || socket.readyState !== WebSocket.OPEN)) return false;
-socket.send(JSON.stringify({ type: 'input', payload: data }));
+sendBridgeClientMessage(socket, { type: 'input', payload: data });
 return true;
 },
     requestVisibleRange: ({ startIndex, endIndex }) => {
@@ -390,7 +391,7 @@ const requestEndIndex = Math.max(requestStartIndex, Math.floor(endIndex ?? snaps
 const requestKey = visibleRangeRequestKey(snapshot, requestStartIndex, requestEndIndex);
 if ((snapshot.lastRequestKey === requestKey)) return false;
 update({ lastRequestKey: requestKey });
-socket.send(JSON.stringify({
+sendBridgeClientMessage(socket, {
         type: 'buffer-sync-request',
         payload: {
           knownRevision: snapshot.buffer.revision,
@@ -400,7 +401,7 @@ socket.send(JSON.stringify({
           requestEndIndex,
           missingRanges: snapshot.buffer.gapRanges,
         },
-      }));
+      });
 return true;
 },
     dispose: () => {

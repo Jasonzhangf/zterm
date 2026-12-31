@@ -5,3 +5,6 @@ export const DIRECT_ENDPOINT_ROUTE_RULE_TABLE = [{ state: 'host_classified', fac
 
 // @table:protocols dir=route protocol=direct_traversal_path module=bridge-route-auth-table
 export const ROUTE_KIND_TRAVERSAL_PROTOCOL_SPEC = [{ wireKey: 'tailscale', canonical: 'direct-tailscale', targetOp: 'select_tailscale_path' }, { wireKey: 'lan', canonical: 'direct-lan', targetOp: 'select_lan_path' }, { wireKey: 'public', canonical: 'direct-ipv6', targetOp: 'select_public_path' }] as const;
+
+// @table:permissions object=DirectEndpointRoutePolicy module=bridge-route-auth-table
+export const DIRECT_TRAVERSAL_PERMISSIONS = [{ actor: 'authenticated_client', channel: 'direct_traversal_path', target: 'select_tailscale_path', effect: 'allow' }, { actor: 'authenticated_client', channel: 'direct_traversal_path', target: 'select_lan_path', effect: 'allow' }, { actor: 'authenticated_client', channel: 'direct_traversal_path', target: 'select_public_path', effect: 'allow' }] as const;
