@@ -35,10 +35,10 @@ describe('workspace stream target resolution', () => {
   });
 
   it('validates virtual display sizes, area, explicit target identity, and never rewrites a physical display', () => {
-    for (const size of [{ width: 320, height: 320 }, { width: 4096, height: 2048 }]) {
+    for (const size of [{ width: 320, height: 322 }, { width: 2048, height: 4096 }]) {
       expect(validateWorkspaceVirtualDisplaySize(size)).toBeNull();
     }
-    for (const size of [{ width: 320.1, height: 800 }, { width: 2 ** 32 + 320, height: 800 }, { width: 319, height: 800 }, { width: 321, height: 800 }, { width: 4098, height: 800 }, { width: 4096, height: 4096 }]) {
+    for (const size of [{ width: 320, height: 320 }, { width: 4096, height: 2048 }, { width: 1280, height: 800 }, { width: 320.1, height: 800 }, { width: 2 ** 32 + 320, height: 800 }, { width: 319, height: 800 }, { width: 321, height: 800 }, { width: 4098, height: 800 }, { width: 4096, height: 4096 }]) {
       expect(validateWorkspaceVirtualDisplaySize(size)).not.toBeNull();
     }
     const virtual = { ...makeTarget('app-window:0:display:virtual:1280x800', 'display:virtual:1280x800', 'com.zterm.virtual-display', 0), videoTarget: { ...makeTarget('x').videoTarget, windowId: 'display:virtual:1280x800', pid: 0, appBundleId: 'com.zterm.virtual-display' } };
@@ -267,21 +267,15 @@ it('resolves saved desktop display references to a live Windows desktop target',
   expect(resolveWorkspaceStreamTarget([winDesktop], 'display:1', 'stream')).toBe(winDesktop);
 });
 
-it('scales adaptive virtual display max long edge across phone, tablet, and HarmonyOS 2-in-1 desktop', () => {
+it('keeps the adaptive virtual display fixed at portrait 600x720 regardless of container or device', () => {
   const prevWindow = (globalThis as { window?: unknown }).window;
   (globalThis as { window?: unknown }).window = { devicePixelRatio: 2 };
   try {
-    const phone = computeAdaptiveVirtualDisplaySize(412, 915, 'phone');
-    const tablet = computeAdaptiveVirtualDisplaySize(900, 1200, 'tablet');
-    const desktop = computeAdaptiveVirtualDisplaySize(1440, 900, '2in1');
-    expect(Math.max(phone.width, phone.height)).toBeLessThanOrEqual(1280);
-    expect(Math.max(tablet.width, tablet.height)).toBeGreaterThan(1280);
-    expect(Math.max(tablet.width, tablet.height)).toBeLessThanOrEqual(1920);
-    expect(Math.max(desktop.width, desktop.height)).toBeGreaterThan(1920);
-    expect(Math.max(desktop.width, desktop.height)).toBeLessThanOrEqual(2560);
-    expect(desktop.width).toBeGreaterThan(desktop.height);
-    expect(desktop.width % 2).toBe(0);
-    expect(desktop.height % 2).toBe(0);
+    for (const [vw, vh, form] of [[412, 915, 'phone'], [900, 1200, 'tablet'], [1440, 900, '2in1']] as const) {
+      const size = computeAdaptiveVirtualDisplaySize(vw, vh, form);
+      expect(size).toEqual({ width: 600, height: 720 });
+      expect(size.width).toBeLessThan(size.height);
+    }
   } finally {
     (globalThis as { window?: unknown }).window = prevWindow;
   }

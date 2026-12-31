@@ -745,7 +745,7 @@ it('renders the source picker card instead of a black canvas when embedded await
   expect(queryByTestId('mac-stream-source-picker-card')).toBeNull();
 });
 
-it('launches 4K and single-app phone-adapted virtual displays from the target menu', async () => {
+it('launches portrait presets and single-app adapted virtual displays from the target menu', async () => {
   stubMacStreamPlayback();
   const h = harness();
   const display1 = {
@@ -755,12 +755,12 @@ it('launches 4K and single-app phone-adapted virtual displays from the target me
   } as RemoteWindowStreamTargetManifest;
   const virtualTemplate = {
     ...target,
-    streamTargetId: 'app-window:0:display:virtual:1280x800',
+    streamTargetId: 'app-window:0:display:virtual:800x1280',
     videoTarget: {
       ...target.videoTarget,
       pid: 0,
       appBundleId: 'com.zterm.virtual-display',
-      windowId: 'display:virtual:1280x800',
+      windowId: 'display:virtual:800x1280',
       title: '触控扩展屏',
     },
   } as RemoteWindowStreamTargetManifest;
@@ -782,24 +782,24 @@ it('launches 4K and single-app phone-adapted virtual displays from the target me
   act(() => { menuState?.editCurrentGroup?.(); });
   expect(getByTestId('mac-virtual-display-section')).toBeTruthy();
 
-  fireEvent.click(getByTestId('mac-virtual-preset-portrait-600x800'));
+  fireEvent.click(getByTestId('mac-virtual-preset-portrait-600x720'));
   let req = h.frames('remote-window-stream-start-v2-request').at(-1)!.payload;
-  expect((req.target as RemoteWindowStreamTargetManifest).videoTarget.windowId).toBe('display:virtual:600x800');
+  expect((req.target as RemoteWindowStreamTargetManifest).videoTarget.windowId).toBe('display:virtual:600x720');
   expect(req.selectedTargets).toBeUndefined();
 
   act(() => { menuState?.editCurrentGroup?.(); });
   fireEvent.change(getByLabelText('虚拟屏适配应用'), { target: { value: appWin.streamTargetId } });
-  fireEvent.click(getByTestId('mac-virtual-preset-phone'));
+  fireEvent.click(getByTestId('mac-virtual-preset-portrait-800x1000'));
   req = h.frames('remote-window-stream-start-v2-request').at(-1)!.payload;
-  expect((req.target as RemoteWindowStreamTargetManifest).videoTarget.windowId).toBe('display:virtual:900x1950');
+  expect((req.target as RemoteWindowStreamTargetManifest).videoTarget.windowId).toBe('display:virtual:800x1000');
   expect(req.selectedTargets).toEqual([appWin]);
 
   act(() => { menuState?.editCurrentGroup?.(); });
-  fireEvent.change(getByTestId('mac-virtual-width-input'), { target: { value: '1920' } });
-  fireEvent.change(getByTestId('mac-virtual-height-input'), { target: { value: '1080' } });
+  fireEvent.change(getByTestId('mac-virtual-width-input'), { target: { value: '1440' } });
+  fireEvent.change(getByTestId('mac-virtual-height-input'), { target: { value: '2560' } });
   fireEvent.click(getByTestId('mac-virtual-launch-custom'));
   req = h.frames('remote-window-stream-start-v2-request').at(-1)!.payload;
-  expect((req.target as RemoteWindowStreamTargetManifest).videoTarget.windowId).toBe('display:virtual:1920x1080');
+  expect((req.target as RemoteWindowStreamTargetManifest).videoTarget.windowId).toBe('display:virtual:1440x2560');
 
   const countBeforeInvalid = h.frames('remote-window-stream-start-v2-request').length;
   act(() => { menuState?.editCurrentGroup?.(); });
@@ -1688,17 +1688,17 @@ it('shows pre-stream floating launch choice for virtual display and app windows 
   const h = harness();
   const onLaunchFloating = vi.fn();
   const virtualTemplate = {
-    streamTargetId: 'app-window:0:display:virtual:600x800',
+    streamTargetId: 'app-window:0:display:virtual:600x720',
     capture: { displayId: 0, displayBoundsTopLeftPx: { x: 0, y: 0, width: 600, height: 800 } },
     videoTarget: {
       kind: 'desktop-display',
       pid: 0,
-      windowId: 'display:virtual:600x800',
+      windowId: 'display:virtual:600x720',
       appBundleId: 'com.zterm.virtual-display',
       title: '触控扩展屏',
       windowBoundsTopLeftPx: { x: 0, y: 0, width: 600, height: 800 },
     },
-    inputTarget: { kind: 'desktop-display', pid: 0, windowId: 'display:virtual:600x800' },
+    inputTarget: { kind: 'desktop-display', pid: 0, windowId: 'display:virtual:600x720' },
   } as RemoteWindowStreamTargetManifest;
   const appWin = {
     streamTargetId: 'app-window:42:9',
@@ -1746,13 +1746,13 @@ it('shows pre-stream floating launch choice for virtual display and app windows 
   expect(getByTestId('mac-picker-launch-mode-floating')).toBeTruthy();
 
   fireEvent.click(getByTestId('mac-picker-launch-mode-floating'));
-  fireEvent.click(getByTestId('mac-picker-virtual-800x1066'));
+  fireEvent.click(getByTestId('mac-picker-virtual-600x720'));
   expect(onLaunchFloating).toHaveBeenCalledTimes(1);
   expect(onLaunchFloating).toHaveBeenLastCalledWith(
     expect.objectContaining({
-      contentWidth: 800,
-      contentHeight: 1066,
-      target: expect.objectContaining({ streamTargetId: 'app-window:0:display:virtual:800x1066' }),
+      contentWidth: 600,
+      contentHeight: 720,
+      target: expect.objectContaining({ streamTargetId: 'app-window:0:display:virtual:600x720' }),
     }),
   );
   expect(h.frames('remote-window-stream-start-v2-request')).toHaveLength(0);

@@ -71,7 +71,6 @@ export function WorkspaceFloatingHeaderControls({
   resolutionScale = 'native',
   onSelectResolutionScale,
   activeVirtualDisplayDims,
-  virtualDisplaySizeMode,
   onApplyVirtualDisplayResolution,
   onResetVirtualDisplayAdaptive,
   onScreenshotFloating,
@@ -489,16 +488,16 @@ export function WorkspaceFloatingHeaderControls({
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, padding: '0 2px' }}>
                 <span style={{ fontSize: 11, opacity: 0.72 }}>
                   {activeVirtualDisplayDims
-                    ? `${virtualDisplaySizeMode === 'manual' ? '手动' : '自适应'} ${activeVirtualDisplayDims.width}×${activeVirtualDisplayDims.height}`
+                    ? `固定 ${activeVirtualDisplayDims.width}×${activeVirtualDisplayDims.height}`
                     : '触控扩展屏分辨率'}
                 </span>
-                {virtualDisplaySizeMode === 'manual' && onResetVirtualDisplayAdaptive ? (
+                {onResetVirtualDisplayAdaptive ? (
                   <button
                     type="button"
                     data-testid="workspace-floating-vdisp-adaptive-btn"
                     onClick={() => {
-                      onResetVirtualDisplayAdaptive();
-                      setMenuOpen(false);
+                      const defaultSize = computePhoneVirtualDisplaySize(0, 0);
+                      applyVirtualSize(defaultSize.width, defaultSize.height);
                     }}
                     style={{
                       height: 22,
@@ -512,7 +511,7 @@ export function WorkspaceFloatingHeaderControls({
                       whiteSpace: 'nowrap',
                     }}
                   >
-                    恢复自适应
+                    恢复默认 600×720
                   </button>
                 ) : null}
               </div>
@@ -521,9 +520,7 @@ export function WorkspaceFloatingHeaderControls({
                   type="button"
                   data-testid="workspace-floating-virtual-preset-phone"
                   onClick={() => {
-                    const vw = typeof window !== 'undefined' ? window.innerWidth : 412;
-                    const vh = typeof window !== 'undefined' ? window.innerHeight : 915;
-                    const phoneSize = computePhoneVirtualDisplaySize(vw, vh);
+                    const phoneSize = computePhoneVirtualDisplaySize(0, 0);
                     applyVirtualSize(phoneSize.width, phoneSize.height);
                   }}
                   style={{
@@ -537,7 +534,7 @@ export function WorkspaceFloatingHeaderControls({
                     color: '#e2e8f0',
                   }}
                 >
-                  当前屏适配
+                  默认 600×720
                 </button>
                 {VIRTUAL_DISPLAY_RESOLUTION_PRESETS.map((preset) => {
                   const selected = Boolean(

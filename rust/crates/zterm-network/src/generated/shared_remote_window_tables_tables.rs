@@ -13,7 +13,7 @@ pub const STREAM_VISIBILITY_RULES:&[FlagRow<StreamVisibilityPolicyDecision,4>]=&
 pub const FOCUS_CANVAS_BACKEND_RULES:&[FlagRow<FocusCanvasBackend,3>]=&[FlagRow{when:[IS,ANY,ANY],out:FocusCanvasBackend::TwoD},FlagRow{when:[NOT,IS,ANY],out:FocusCanvasBackend::WebGl2},FlagRow{when:[NOT,NOT,IS],out:FocusCanvasBackend::WebGl1},FlagRow{when:[NOT,NOT,NOT],out:FocusCanvasBackend::TwoD},];
 
 // @table:decisions id=zterm_network.virtual_display_size_rules object=VirtualDisplaySizeValidation module=zterm_shared hit=unique
-pub const VIRTUAL_DISPLAY_SIZE_RULES:&[FlagRow<Option<&'static str>,2>]=&[FlagRow{when:[NOT,ANY],out:Some(VIRTUAL_DISPLAY_SIZE_RANGE_ERROR)},FlagRow{when:[IS,NOT],out:Some(VIRTUAL_DISPLAY_SIZE_AREA_ERROR)},FlagRow{when:[IS,IS],out:None},];
+pub const VIRTUAL_DISPLAY_SIZE_RULES:&[FlagRow<Option<&'static str>,3>]=&[FlagRow{when:[NOT,ANY,ANY],out:Some(VIRTUAL_DISPLAY_SIZE_RANGE_ERROR)},FlagRow{when:[IS,NOT,ANY],out:Some(VIRTUAL_DISPLAY_SIZE_AREA_ERROR)},FlagRow{when:[IS,IS,NOT],out:Some(VIRTUAL_DISPLAY_SIZE_PORTRAIT_ERROR)},FlagRow{when:[IS,IS,IS],out:None},];
 
 // @table:decisions id=zterm_network.app_stream_routing_rules object=AppStreamRoutingPolicy module=zterm_shared hit=unique
 pub const APP_STREAM_ROUTING_RULES:&[FlagRow<AppStreamRoutingAction,5>]=&[FlagRow{when:[IS,ANY,ANY,ANY,ANY],out:AppStreamRoutingAction::DirectSolo},FlagRow{when:[NOT,IS,ANY,ANY,ANY],out:AppStreamRoutingAction::OpenVirtualSizer},FlagRow{when:[NOT,NOT,ANY,IS,ANY],out:AppStreamRoutingAction::MergeMultiApp},FlagRow{when:[NOT,NOT,IS,NOT,IS],out:AppStreamRoutingAction::StandaloneVirtualDisplay},FlagRow{when:[NOT,NOT,ANY,NOT,NOT],out:AppStreamRoutingAction::DirectSoloApp},FlagRow{when:[NOT,NOT,NOT,NOT,IS],out:AppStreamRoutingAction::DirectSoloApp},];

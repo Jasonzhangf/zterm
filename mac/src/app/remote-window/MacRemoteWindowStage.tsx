@@ -1501,9 +1501,7 @@ const resolvedHostControl = resolveHostStreamControlDescriptor(
     snapshot.hostStreamControl ?? null,
     hostEndpoint?.streamControl ?? null,
   );
-const hostVirtualDisplayPresets = resolvedHostControl.status === 'host-authoritative'
-    ? (resolvedHostControl.descriptor?.virtualDisplayPresets ?? [])
-    : VIRTUAL_DISPLAY_RESOLUTION_PRESETS;
+const hostVirtualDisplayPresets = VIRTUAL_DISPLAY_RESOLUTION_PRESETS;
 const resolvePanelOwnTarget = (
     explicitTarget?: RemoteWindowStreamTargetManifest | null,
   ): RemoteWindowStreamTargetManifest | null => (explicitTarget) ? (explicitTarget!) : (() => {
@@ -1837,7 +1835,7 @@ shouldLaunchFloating
         clientRef.current?.stopStream();
       },
       onStartStream: () => {
-        snapshot.activeTarget && clientRef.current?.startStream(snapshot.activeTarget, readSurfaceSize(), { retry: true, manualConnect: true });
+        snapshot.activeTarget && clientRef.current?.startStream(snapshot.activeTarget, readSurfaceSize(), { retry: true });
       },
       globalNetworkPriority: globalNetworkPriority?.primaryNetwork ?? null,
       onGlobalNetworkPriorityChange: onGlobalNetworkPriorityChangeRef.current
@@ -3126,7 +3124,7 @@ if ((!open)) return null;
                     void clientRef.current?.requestStageFontScale(tier, tiers, atlasPrimarySecondaryScaling, atlasBandwidthStrategy)}
                   onStopStream={railAnchorRect ? undefined : () => clientRef.current?.stopStream()}
                   onStartStream={railAnchorRect ? undefined : () => {
-                                        if ((snapshot.activeTarget)) clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true, manualConnect: true });
+                                        if ((snapshot.activeTarget)) clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true });
                   }}
                 />
               ) : null}
@@ -3371,15 +3369,6 @@ if ((!open)) return null;
                             </button>
                           );
                         })}
-                        <button
-                          type="button"
-                          className="mac-secondary-button"
-                          data-testid="mac-virtual-preset-phone"
-                          onClick={() => launchVirtual(900, 1950)}
-                          style={{ fontSize: 11, padding: '4px 8px', borderRadius: 6 }}
-                        >
-                          手机竖屏 900×1950
-                        </button>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
                         <input
@@ -4271,7 +4260,7 @@ if ((!open)) return null;
                       error=""
                       onStopStream={() => clientRef.current?.stopStream()}
                       onStartStream={() => {
-                                                if ((snapshot.activeTarget)) clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true, manualConnect: true });
+                                                if ((snapshot.activeTarget)) clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true });
                       }}
                     />
                     {onSwitchHost ? (
@@ -5293,7 +5282,7 @@ if ((!open)) return null;
                       error={snapshot.error}
                       onStopStream={() => clientRef.current?.stopStream()}
                       onStartStream={() => {
-                                                if ((snapshot.activeTarget)) clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true, manualConnect: true });
+                                                if ((snapshot.activeTarget)) clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true });
                       }}
                     />
   

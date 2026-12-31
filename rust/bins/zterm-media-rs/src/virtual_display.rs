@@ -256,33 +256,11 @@ pub(crate) fn window_center_in_bounds(
 }
 
 pub(crate) fn maximize_windows_on_virtual_display(
-    old_bounds: Option<(f64, f64, f64, f64)>,
+    _old_bounds: Option<(f64, f64, f64, f64)>,
     new_bounds: (f64, f64, f64, f64),
     tracked: &[(i32, u32)],
 ) {
-    let mut targets: Vec<(i32, u32)> = tracked.to_vec();
-    let mut seen_wids: std::collections::HashSet<u32> =
-        tracked.iter().map(|(_, wid)| *wid).collect();
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
-    if let Ok(visible) = zterm_input::list_visible_app_windows(120.0) {
-        for (pid, wid) in visible {
-            if seen_wids.contains(&wid) {
-                continue;
-            }
-            let Some(wb) = zterm_input::get_window_bounds(wid) else {
-                continue;
-            };
-            let on_old = old_bounds.is_some_and(|ob| window_center_in_bounds(wb, ob));
-            let on_new = window_center_in_bounds(wb, new_bounds);
-            if on_old || on_new {
-                seen_wids.insert(wid);
-                targets.push((pid, wid));
-            }
-        }
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let _ = (old_bounds, &mut seen_wids);
-    for (pid, wid) in targets {
+    for &(pid, wid) in tracked {
         let _ = zterm_input::maximize_window_on_bounds(
             pid,
             wid,
@@ -677,19 +655,14 @@ pub(crate) fn select_virtual_display_winner(
 ) -> Option<(VirtualDisplaySizeCandidate, u8)> {
     candidates
         .iter()
-        .filter(|c| valid_virtual_display_size(c.width, c.height))
+        .filter(|c| valid_virtual_display_size(c.width, c.height) && c.last_user_interaction_ms > 0)
         .map(|c| {
             let facts = VirtualDisplaySubscriberRankFacts {
                 has_user_interaction: c.last_user_interaction_ms > 0,
                 video_paused: c.video_paused,
             };
             let rank = rank_virtual_display_subscriber(facts);
-            let effective_ts = if facts.has_user_interaction {
-                c.last_user_interaction_ms
-            } else {
-                c.last_active_ms
-            };
-            (c, rank, effective_ts)
+            (c, rank, c.last_user_interaction_ms)
         })
         .min_by(|a, b| a.1.cmp(&b.1).then_with(|| b.2.cmp(&a.2)))
         .map(|(c, rank, _)| (c.clone(), rank))
@@ -722,7 +695,6 @@ pub(crate) async fn record_virtual_display_user_interaction(
             return;
         }
         active.last_user_interaction_ms = now_ms;
-        active.last_active_ms = now_ms;
         active._virtual_display.as_ref().zip(active.requested_virtual_size).is_some_and(
             |(lease, (req_w, req_h))| {
                 let (cur_w, cur_h) = lease.pixel_size();
@@ -735,52 +707,31 @@ pub(crate) async fn record_virtual_display_user_interaction(
     }
 }
 
-// Single Exit: ONLY function in zterm-media-rs permitted to call VirtualDisplayLease::swap_resolution.
-pub(crate) async fn reconcile_virtual_display_size(
+// Single Exit: ONLY apply_virtual_display_resolution_locked may call VirtualDisplayLease::swap_resolution.
+async fn apply_virtual_display_resolution_locked(
     state: &std::sync::Arc<crate::encoder_pool::AppState>,
+    lease: &std::sync::Arc<VirtualDisplayLease>,
+    target_w: u32,
+    target_h: u32,
+    priority_tier: u8,
+    winner_stream_id: &str,
+    winner_conn_id: u64,
+    winner_last_user_interaction_ms: u64,
     linux_relaunch_ctx: Option<LinuxVirtualBrowserRelaunchCtx>,
-) {
-    let _lifecycle_guard = state.virtual_display_manager.lock_lifecycle().await;
-    let Some(lease) = state.virtual_display_manager.current() else {
-        return;
-    };
+) -> bool {
     let _resize_guard = state.virtual_display_resize_gate.lock().await;
-    let candidates: Vec<VirtualDisplaySizeCandidate> = {
-        let guard = state.active_streams.lock().await;
-        guard
-            .iter()
-            .filter(|(_, s)| s._virtual_display.is_some())
-            .filter_map(|(sid, s)| {
-                let (w, h) = s.requested_virtual_size?;
-                Some(VirtualDisplaySizeCandidate {
-                    stream_id: sid.clone(),
-                    conn_id: s.owner_conn_id,
-                    width: w,
-                    height: h,
-                    video_paused: s.video_paused,
-                    last_user_interaction_ms: s.last_user_interaction_ms,
-                    last_active_ms: s.last_active_ms,
-                })
-            })
-            .collect()
-    };
-    let Some((winner, priority_tier)) = select_virtual_display_winner(&candidates) else {
-        return;
-    };
-    let target_w = winner.width;
-    let target_h = winner.height;
     let cur = lease.pixel_size();
     if cur.0.abs_diff(target_w) <= 2 && cur.1.abs_diff(target_h) <= 2 {
-        return;
+        return false;
     }
-    let lease_for_swap = std::sync::Arc::clone(&lease);
+    let lease_for_swap = std::sync::Arc::clone(lease);
     let swapped = tokio::task::spawn_blocking(move || lease_for_swap.swap_resolution(target_w, target_h))
         .await
         .ok()
         .and_then(Result::ok)
         .flatten();
     let Some((new_id, new_bounds, old_display)) = swapped else {
-        return;
+        return false;
     };
     let new_w = new_bounds.2.round().max(320.0) as u32;
     let new_h = new_bounds.3.round().max(240.0) as u32;
@@ -819,11 +770,10 @@ pub(crate) async fn reconcile_virtual_display_size(
         );
     }
     tracing::info!(
-        winner_stream_id = %winner.stream_id,
-        winner_conn_id = winner.conn_id,
+        winner_stream_id = %winner_stream_id,
+        winner_conn_id,
         priority_tier,
-        last_user_interaction_ms = winner.last_user_interaction_ms,
-        last_active_ms = winner.last_active_ms,
+        last_user_interaction_ms = winner_last_user_interaction_ms,
         new_display_id = new_id,
         width = new_w,
         height = new_h,
@@ -837,6 +787,90 @@ pub(crate) async fn reconcile_virtual_display_size(
             let _ = tokio::task::spawn_blocking(move || drop(old_display)).await;
         }
     });
+    true
+}
+
+/// Resolve the shared virtual display to the requested portrait resolution BEFORE
+/// any capture/encoder/WebRTC session starts. Only an explicit user operation
+/// (manual connect / explicit resolution change) may resize an existing display;
+/// passive online starts adopt the current display resolution.
+pub(crate) async fn prepare_virtual_display_for_stream_start(
+    state: &std::sync::Arc<crate::encoder_pool::AppState>,
+    width: u32,
+    height: u32,
+    claims_authority: bool,
+    linux_relaunch_ctx: Option<LinuxVirtualBrowserRelaunchCtx>,
+) -> Result<(std::sync::Arc<VirtualDisplayLease>, bool), &'static str> {
+    let _gate = state.virtual_display_manager.lock_lifecycle().await;
+    if let Some(lease) = state.virtual_display_manager.current() {
+        if claims_authority {
+            let _ = apply_virtual_display_resolution_locked(
+                state,
+                &lease,
+                width,
+                height,
+                0,
+                "stream-start",
+                0,
+                crate::encoder_pool::current_epoch_ms(),
+                linux_relaunch_ctx,
+            )
+            .await;
+        }
+        return Ok((lease, true));
+    }
+    let created = tokio::task::spawn_blocking(move || create(width, height))
+        .await
+        .map_err(|_| "扩展屏创建任务中断。")??;
+    let lease = std::sync::Arc::new(created);
+    if let Ok(mut guard) = state.virtual_display_manager.active.lock() {
+        *guard = Some(std::sync::Arc::downgrade(&lease));
+    }
+    Ok((lease, false))
+}
+
+pub(crate) async fn reconcile_virtual_display_size(
+    state: &std::sync::Arc<crate::encoder_pool::AppState>,
+    linux_relaunch_ctx: Option<LinuxVirtualBrowserRelaunchCtx>,
+) {
+    let _lifecycle_guard = state.virtual_display_manager.lock_lifecycle().await;
+    let Some(lease) = state.virtual_display_manager.current() else {
+        return;
+    };
+    let candidates: Vec<VirtualDisplaySizeCandidate> = {
+        let guard = state.active_streams.lock().await;
+        guard
+            .iter()
+            .filter(|(_, s)| s._virtual_display.is_some())
+            .filter_map(|(sid, s)| {
+                let (w, h) = s.requested_virtual_size?;
+                Some(VirtualDisplaySizeCandidate {
+                    stream_id: sid.clone(),
+                    conn_id: s.owner_conn_id,
+                    width: w,
+                    height: h,
+                    video_paused: s.video_paused,
+                    last_user_interaction_ms: s.last_user_interaction_ms,
+                    last_active_ms: s.last_active_ms,
+                })
+            })
+            .collect()
+    };
+    let Some((winner, priority_tier)) = select_virtual_display_winner(&candidates) else {
+        return;
+    };
+    let _ = apply_virtual_display_resolution_locked(
+        state,
+        &lease,
+        winner.width,
+        winner.height,
+        priority_tier,
+        &winner.stream_id,
+        winner.conn_id,
+        winner.last_user_interaction_ms,
+        linux_relaunch_ctx,
+    )
+    .await;
 }
 
 pub(crate) fn valid_virtual_display_size(width: u32, height: u32) -> bool {
@@ -859,16 +893,16 @@ pub(crate) fn default_target() -> serde_json::Value {
         "kind": "display",
         "pid": 0,
         "appBundleId": "com.zterm.virtual-display",
-        "windowId": "display:virtual:600x800",
+        "windowId": format!("display:virtual:{}x{}", zterm_core::workspace_display::DEFAULT_VIRTUAL_DISPLAY_WIDTH, zterm_core::workspace_display::DEFAULT_VIRTUAL_DISPLAY_HEIGHT),
         "title": "触控扩展屏",
-        "frame": { "x": 0.0, "y": 0.0, "width": 600.0, "height": 800.0 },
-        "displayBoundsTopLeftPx": { "x": 0.0, "y": 0.0, "width": 600.0, "height": 800.0 }
+        "frame": { "x": 0.0, "y": 0.0, "width": zterm_core::workspace_display::DEFAULT_VIRTUAL_DISPLAY_WIDTH, "height": zterm_core::workspace_display::DEFAULT_VIRTUAL_DISPLAY_HEIGHT },
+        "displayBoundsTopLeftPx": { "x": 0.0, "y": 0.0, "width": zterm_core::workspace_display::DEFAULT_VIRTUAL_DISPLAY_WIDTH, "height": zterm_core::workspace_display::DEFAULT_VIRTUAL_DISPLAY_HEIGHT }
     })
 }
 
 pub(crate) fn create(width: u32, height: u32) -> Result<VirtualDisplayLease, &'static str> {
     if !valid_virtual_display_size(width, height) {
-        return Err("虚拟显示分辨率无效；宽高必须为 320..4096 的偶数且像素数不超过 8388608。");
+        return Err("虚拟显示分辨率无效；宽高必须为 320..4096 的偶数、竖屏（宽<高）且像素数不超过 8388608。");
     }
     #[cfg(target_os = "windows")]
     {
@@ -945,10 +979,14 @@ mod tests {
     #[test]
     fn virtual_display_admission_rows() {
         let cases = [
-            (320, 320, true),
-            (1280, 800, true),
-            (4096, 2048, true),
-            (318, 800, false),
+            (320, 640, true),
+            (600, 720, true),
+            (1080, 1440, true),
+            (1170, 2532, true),
+            (320, 320, false),
+            (1280, 800, false),
+            (4096, 2048, false),
+            (318, 640, false),
             (4098, 800, false),
             (1281, 800, false),
             (4096, 2050, false),
@@ -966,8 +1004,10 @@ mod tests {
     #[test]
     fn virtual_display_ids_are_strict_and_never_alias_physical_ids() {
         let cases = [
-            ("display:virtual:1280x800", Some((1280, 800))),
-            ("display:virtual:320x320", Some((320, 320))),
+            ("display:virtual:600x720", Some((600, 720))),
+            ("display:virtual:720x1280", Some((720, 1280))),
+            ("display:virtual:1280x800", None),
+            ("display:virtual:320x320", None),
             ("display:virtual:321x800", None),
             ("display:virtual:4096x4098", None),
             ("display:virtual:1280", None),
@@ -984,10 +1024,10 @@ mod tests {
         let target = default_target();
         assert_eq!(target["pid"], 0);
         assert_eq!(target["appBundleId"], "com.zterm.virtual-display");
-        assert_eq!(target["windowId"], "display:virtual:600x800");
+        assert_eq!(target["windowId"], "display:virtual:600x720");
         assert_eq!(target["title"], "触控扩展屏");
         assert_eq!(target["frame"]["width"], 600.0);
-        assert_eq!(target["frame"]["height"], 800.0);
+        assert_eq!(target["frame"]["height"], 720.0);
         assert_eq!(target["displayBoundsTopLeftPx"]["width"], 600.0);
     }
 
@@ -1023,8 +1063,8 @@ mod tests {
         let paused_user_c_newest = VirtualDisplaySizeCandidate {
             stream_id: "stream-c".to_string(),
             conn_id: 30,
-            width: 1280,
-            height: 800,
+            width: 1000,
+            height: 1600,
             video_paused: true,
             last_user_interaction_ms: 2000,
             last_active_ms: 2000,
@@ -1045,19 +1085,19 @@ mod tests {
             select_virtual_display_target_size(&[active_user_b_newer.clone(), paused_user_c_newest.clone()]),
             Some((726, 1062))
         );
-        // When NO subscriber has user interaction yet, fallback to newest unpaused last_active_ms.
+        // When NO subscriber has user operation yet, online/last_active reports never win.
         let passive_older = VirtualDisplaySizeCandidate {
             stream_id: "stream-old".to_string(),
             conn_id: 1,
             width: 600,
-            height: 800,
+            height: 720,
             video_paused: false,
             last_user_interaction_ms: 0,
             last_active_ms: 100,
         };
         assert_eq!(
             select_virtual_display_target_size(&[passive_older, passive_reconnect_b]),
-            Some((726, 1062))
+            None
         );
         // Verify interaction event classification table: hover and passive start do not claim.
         assert!(!should_claim_virtual_display_for_stream_start(false, true));
@@ -1159,7 +1199,7 @@ mod tests {
         let v_full = resolve_move_app_to_display(true, true);
         assert!(v_full.fill_display && v_full.track_virtual_restore);
         let v_keep = resolve_move_app_to_display(true, false);
-        assert!(!v_keep.fill_display && v_keep.track_virtual_restore);
+        assert!(v_keep.fill_display && v_keep.track_virtual_restore);
         let p_full = resolve_move_app_to_display(false, true);
         assert!(p_full.fill_display && !p_full.track_virtual_restore);
         let p_keep = resolve_move_app_to_display(false, false);

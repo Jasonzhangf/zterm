@@ -76,11 +76,10 @@ struct VirtualDisplaySubscriberRankRule {
     priority_tier: u8,
 }
 
-// Latest user-operated device authority:
+// Latest user-operated device authority (operation only; online/liveness reports never win):
 // Tier 0: active (unpaused) subscriber with real user interaction (tie-break: newest last_user_interaction_ms)
-// Tier 1: active (unpaused) subscriber with no interaction yet (tie-break: newest last_active_ms)
-// Tier 2: paused subscriber with real user interaction (tie-break: newest last_user_interaction_ms)
-// Tier 3: paused subscriber with no interaction yet (tie-break: newest last_active_ms)
+// Tier 1: paused subscriber with real user interaction (tie-break: newest last_user_interaction_ms)
+// Tier 2: no operation -> never selected as a virtual display resolution winner
 fn pick_first_ordered<R, V: Copy>(
     rules: &[R],
     matches: impl Fn(&R) -> bool,

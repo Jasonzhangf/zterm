@@ -1,6 +1,5 @@
 import { APPLICATION_BINDINGS } from './workspace-stream-target.tables.generated';
 // @policy-table
-import { resolveVirtualDisplayMaxLongEdge } from '../lib/harmony-continuation-policy';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 /// <reference path="../../../packages/shared/src/workspace/workspace-core-wasm.d.ts" />
 import { workspaceDisplaySize } from 'virtual:zterm-workspace-core';
@@ -9,6 +8,8 @@ import {
   isDesktopDisplayTarget,
   isRemoteWindowBrowserTarget,
   resolveCanonicalAppTarget,
+  VIRTUAL_DISPLAY_DEFAULT_HEIGHT,
+  VIRTUAL_DISPLAY_DEFAULT_WIDTH,
 } from '@zterm/shared';
 import type { AndroidWorkspaceState, RemoteWindowStreamTargetManifest } from '../lib/types';
 
@@ -194,6 +195,7 @@ const DISPLAY_SIZE_MESSAGES = [
   null,
   '虚拟扩展屏宽高必须为偶数且范围为 320–4096',
   '虚拟扩展屏面积不能超过 8388608 像素',
+  '虚拟扩展屏必须为竖屏（宽必须小于高）',
   '虚拟扩展屏分辨率规则冲突或缺失',
 ] as const;
 
@@ -289,24 +291,11 @@ export function measureStreamContainerViewport(
 }
 
 export function computeAdaptiveVirtualDisplaySize(
-  containerWidth: number,
-  containerHeight: number,
-  deviceType?: string,
+  _containerWidth: number,
+  _containerHeight: number,
+  _deviceType?: string,
 ): { width: number; height: number } {
-  const safeW = Number.isFinite(containerWidth) && containerWidth > 0 ? containerWidth : 412;
-  const safeH = Number.isFinite(containerHeight) && containerHeight > 0 ? containerHeight : 915;
-  const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
-    ? Math.min(2, Math.max(1, window.devicePixelRatio))
-    : 1;
-  const rawW = Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.round(safeW * dpr));
-  const rawH = Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.round(safeH * dpr));
-  const maxLong = resolveVirtualDisplayMaxLongEdge(safeW, safeH, deviceType);
-  const minLong = 360;
-  const longSide = Math.max(rawW, rawH);
-  const scale = longSide > maxLong ? maxLong / longSide : (longSide < minLong ? minLong / longSide : 1);
-  const scaledW = Math.min(maxLong, Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.round(rawW * scale)));
-  const scaledH = Math.min(maxLong, Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.round(rawH * scale)));
-  return { width: scaledW & ~1, height: scaledH & ~1 };
+  return { width: VIRTUAL_DISPLAY_DEFAULT_WIDTH, height: VIRTUAL_DISPLAY_DEFAULT_HEIGHT };
 }
 
 export function computePhoneVirtualDisplaySize(

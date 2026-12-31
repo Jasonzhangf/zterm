@@ -1086,9 +1086,7 @@ if ((action === 'open-new-window-projection')) {
     const popW = Math.min(288, Math.max(232, vw - 16));
     const fixedLeft = btnRect ? Math.max(8, Math.min(btnRect.right - popW, vw - popW - 8)) : 8;
     const fixedTop = btnRect ? Math.max(btnRect.bottom + 4, 8) : 40;
-    const presets = (panelTargetMenuState?.virtualDisplayPresets?.length ?? 0) > 0
-      ? panelTargetMenuState!.virtualDisplayPresets!
-      : VIRTUAL_DISPLAY_RESOLUTION_PRESETS;
+    const presets = VIRTUAL_DISPLAY_RESOLUTION_PRESETS;
     const activeDims = panelTargetMenuState?.activeVirtualDisplayDims ?? null;
     const activeFontTier: RemoteWindowStageFontTierId = panelTargetMenuState?.stageFontTier ?? readSelectedStageFontTier();
     const baseFontTiers: RemoteWindowStageFontTierConfig = panelTargetMenuState?.stageFontTiers ?? readStageFontTierConfig();
@@ -1228,7 +1226,7 @@ if ((action === 'open-new-window-projection')) {
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
           {presets.map((preset) => {
-            const presetKey = 'id' in preset ? preset.id : `${preset.width}x${preset.height}`;
+            const presetKey = preset.id;
             const isCurrent = Boolean(
               activeDims
               && activeDims.width === preset.width
@@ -2007,7 +2005,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                       {switcherTierSpec.showVirtualDisplays
                       && panelTargetMenuState.hasVirtualDisplaySupport
                       && panelTargetMenuState.launchVirtualDisplay
-                      && (panelTargetMenuState.virtualDisplayPresets?.length ?? 0) > 0 ? (
+                      && VIRTUAL_DISPLAY_RESOLUTION_PRESETS.length > 0 ? (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
                             <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
@@ -2027,8 +2025,8 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                             ) : null}
                           </div>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                            {panelTargetMenuState.virtualDisplayPresets!.map((preset) => {
-                              const presetKey = 'id' in preset ? preset.id : `${preset.width}x${preset.height}`;
+                            {VIRTUAL_DISPLAY_RESOLUTION_PRESETS.map((preset) => {
+                              const presetKey = preset.id;
                               return (
                               <button
                                 key={presetKey}

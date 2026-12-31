@@ -680,12 +680,12 @@ describe('WorkspaceFloatingWindowOverlay', () => {
 
     const view = render(
       <WorkspaceFloatingWindowOverlay
-        entries={[{ key: 'ws-1::vdisp', workspaceId: 'ws-1', paneId: 'vdisp', title: '触控扩展屏', sourceAspect: 16 / 10 }]}
+        entries={[{ key: 'ws-1::vdisp', workspaceId: 'ws-1', paneId: 'vdisp', title: '触控扩展屏', sourceAspect: 800 / 1280 }]}
         activeKey="ws-1::vdisp"
         mode="window"
         viewportWidth={1280}
         viewportHeight={800}
-        activeVirtualDisplayDims={{ width: 1280, height: 800 }}
+        activeVirtualDisplayDims={{ width: 800, height: 1280 }}
         virtualDisplaySizeMode="manual"
         onApplyVirtualDisplayResolution={onApplyVirtualDisplayResolution}
         onResetVirtualDisplayAdaptive={onResetVirtualDisplayAdaptive}
@@ -710,13 +710,14 @@ describe('WorkspaceFloatingWindowOverlay', () => {
 
     // Resolution button shows active virtual display dimensions and opens menu above floating window.
     const resBtn = screen.getByTestId('workspace-floating-resolution-btn');
-    expect(resBtn.textContent).toBe('1280×800');
+    expect(resBtn.textContent).toBe('800×1280');
     fireEvent.click(resBtn);
     const controlsMenu = screen.getByTestId('workspace-floating-controls-menu');
     expect(Number(controlsMenu.style.zIndex)).toBeGreaterThanOrEqual(180);
-    expect(controlsMenu.textContent).toContain('手动 1280×800');
+    expect(controlsMenu.textContent).toContain('固定 800×1280');
     fireEvent.click(screen.getByTestId('workspace-floating-vdisp-adaptive-btn'));
-    expect(onResetVirtualDisplayAdaptive).toHaveBeenCalledTimes(1);
+    expect(onResetVirtualDisplayAdaptive).not.toHaveBeenCalled();
+    expect(onApplyVirtualDisplayResolution).toHaveBeenLastCalledWith(600, 720);
     expect(screen.queryByTestId('workspace-floating-controls-menu')).toBeNull();
 
     // Reopen menu to test validation, custom dimensions, and presets.
@@ -727,25 +728,26 @@ describe('WorkspaceFloatingWindowOverlay', () => {
     fireEvent.change(screen.getByTestId('workspace-floating-virtual-height'), { target: { value: '800' } });
     fireEvent.click(screen.getByTestId('workspace-floating-virtual-apply'));
     expect(screen.getByRole('alert').textContent).toBeTruthy();
-    expect(onApplyVirtualDisplayResolution).not.toHaveBeenCalled();
+    expect(onApplyVirtualDisplayResolution).toHaveBeenCalledTimes(1);
 
     // Valid custom dimensions invoke callback and close menu.
-    fireEvent.change(screen.getByTestId('workspace-floating-virtual-width'), { target: { value: '1920' } });
-    fireEvent.change(screen.getByTestId('workspace-floating-virtual-height'), { target: { value: '1080' } });
+    fireEvent.change(screen.getByTestId('workspace-floating-virtual-width'), { target: { value: '1440' } });
+    fireEvent.change(screen.getByTestId('workspace-floating-virtual-height'), { target: { value: '2560' } });
     fireEvent.click(screen.getByTestId('workspace-floating-virtual-apply'));
-    expect(onApplyVirtualDisplayResolution).toHaveBeenCalledWith(1920, 1080);
+    expect(onApplyVirtualDisplayResolution).toHaveBeenCalledTimes(2);
+    expect(onApplyVirtualDisplayResolution).toHaveBeenLastCalledWith(1440, 2560);
     expect(screen.queryByTestId('workspace-floating-controls-menu')).toBeNull();
 
     // Preset chip applies dimensions immediately.
     fireEvent.click(resBtn);
     fireEvent.click(screen.getByTestId('workspace-floating-virtual-preset-portrait-800x1000'));
-    expect(onApplyVirtualDisplayResolution).toHaveBeenCalledTimes(2);
+    expect(onApplyVirtualDisplayResolution).toHaveBeenCalledTimes(3);
     expect(onApplyVirtualDisplayResolution).toHaveBeenLastCalledWith(800, 1000);
 
     // Floating orb sits above floating window.
     view.rerender(
       <WorkspaceFloatingWindowOverlay
-        entries={[{ key: 'ws-1::vdisp', workspaceId: 'ws-1', paneId: 'vdisp', title: '触控扩展屏', sourceAspect: 16 / 10 }]}
+        entries={[{ key: 'ws-1::vdisp', workspaceId: 'ws-1', paneId: 'vdisp', title: '触控扩展屏', sourceAspect: 800 / 1280 }]}
         activeKey="ws-1::vdisp"
         mode="orb"
         viewportWidth={1280}

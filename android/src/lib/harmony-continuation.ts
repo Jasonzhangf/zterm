@@ -16,7 +16,7 @@ import {
   type HarmonyContinuationBridge,
 } from './harmony-device-profile';
 import { reconcileWorkspaceSplitTree } from './workspace-split-tree';
-import { computeAdaptiveVirtualDisplaySize, VIRTUAL_DISPLAY_TARGET_PREFIX } from '../pages/workspace-stream-target';
+import { VIRTUAL_DISPLAY_TARGET_PREFIX } from '../pages/workspace-stream-target';
 import type { AndroidWorkspacePane, AndroidWorkspaceState, AndroidWorkspaceTab, WorkspaceContent } from './types';
 
 export type HarmonyContinuationRoute = HarmonyContinuationRouteKind;
@@ -197,27 +197,13 @@ export function consumeHarmonyContinuationSnapshot(): HarmonyContinuationSnapsho
 
 function retargetVirtualDisplaysForTarget(
   panes: readonly AndroidWorkspacePane[],
-  targetProfile: HarmonyDeviceProfile,
+  _targetProfile: HarmonyDeviceProfile,
 ): AndroidWorkspacePane[] {
-  const size = computeAdaptiveVirtualDisplaySize(
-    targetProfile.widthVp,
-    targetProfile.heightVp,
-    targetProfile.deviceType,
-  );
-  const nextRef = `${VIRTUAL_DISPLAY_REF_PREFIX}${size.width}x${size.height}`;
+  // Virtual touch display resolution is a client-chosen portrait value; device
+  // continuation must not derive or rewrite it from the receiving viewport.
   return panes.map((pane) => ({
     ...pane,
-    tabs: pane.tabs.map((tab) => {
-      const content = tab.content;
-      const isVirtual = Boolean(
-        content
-        && content.kind !== 'tui'
-        && content.targetRef.startsWith(VIRTUAL_DISPLAY_REF_PREFIX),
-      );
-      return isVirtual && content && content.kind !== 'tui'
-        ? { ...tab, content: { ...content, targetRef: nextRef } }
-        : tab;
-    }),
+    tabs: pane.tabs.map((tab) => ({ ...tab })),
   }));
 }
 

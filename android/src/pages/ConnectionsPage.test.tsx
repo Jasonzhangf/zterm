@@ -713,7 +713,7 @@ describe('ConnectionsPage workspace picker', () => {
   });
 
   it('keeps virtual display candidates out of TUI selection and requires an explicit supported virtual target', () => {
-    const virtual = { ...target('app-window:0:display:virtual:1280x800', 'com.zterm.virtual-display', 'display:virtual:1280x800'), videoTarget: { ...target('x').videoTarget, windowId: 'display:virtual:1280x800', pid: 0, appBundleId: 'com.zterm.virtual-display' } };
+    const virtual = { ...target('app-window:0:display:virtual:800x1280', 'com.zterm.virtual-display', 'display:virtual:800x1280'), videoTarget: { ...target('x').videoTarget, windowId: 'display:virtual:800x1280', pid: 0, appBundleId: 'com.zterm.virtual-display', windowBoundsTopLeftPx: { x: 0, y: 0, width: 800, height: 1280 } }, capture: { ...target('x').capture, displayBoundsTopLeftPx: { x: 0, y: 0, width: 800, height: 1280 } } };
     const app = target('editor', 'com.example.Editor');
     expect(resolveWorkspaceStreamTarget([app, virtual], virtual.streamTargetId, 'stream')).toBe(virtual);
     expect(resolveWorkspaceStreamTarget([virtual], virtual.streamTargetId, 'host-browser')).toBeNull();
@@ -733,7 +733,7 @@ describe('ConnectionsPage workspace picker', () => {
   });
 
   it('submits the selected virtual display dimensions and rejects invalid values', async () => {
-    const virtual = { ...target('app-window:0:display:virtual:1280x800', 'com.zterm.virtual-display', 'display:virtual:1280x800'), videoTarget: { ...target('x').videoTarget, windowId: 'display:virtual:1280x800', pid: 0, appBundleId: 'com.zterm.virtual-display' } };
+    const virtual = { ...target('app-window:0:display:virtual:800x1280', 'com.zterm.virtual-display', 'display:virtual:800x1280'), videoTarget: { ...target('x').videoTarget, windowId: 'display:virtual:800x1280', pid: 0, appBundleId: 'com.zterm.virtual-display', windowBoundsTopLeftPx: { x: 0, y: 0, width: 800, height: 1280 } }, capture: { ...target('x').capture, displayBoundsTopLeftPx: { x: 0, y: 0, width: 800, height: 1280 } } };
     const connect = vi.fn();
     render(<ConnectionsPage workspacePicker onDismissPicker={vi.fn()} savedConnections={[host]}
       streamControlSessions={[session]} onRequestStreamTargets={async () => ({ requestId: 'virtual', targets: [virtual] })}
@@ -1150,17 +1150,17 @@ describe('ConnectionsPage workspace app & browser routing policy', () => {
       videoTarget: { ...browserTarget.videoTarget, windowId: '202', pid: 12, appBundleId: 'com.example.App', title: 'App' },
     };
     const virtualTemplate: RemoteWindowStreamTargetManifest = {
-      streamTargetId: 'app-window:0:display:virtual:1280x800',
+      streamTargetId: 'app-window:0:display:virtual:800x1280',
       streamMode: 'interactive',
       inputRoute: 'os-event',
       focusPolicy: 'bring-to-focus',
       videoTarget: {
         kind: 'app-window',
-        windowId: 'display:virtual:1280x800',
+        windowId: 'display:virtual:800x1280',
         pid: 0,
         appBundleId: 'com.zterm.virtual-display',
         title: '触控扩展屏',
-        windowBoundsTopLeftPx: { x: 0, y: 0, width: 1280, height: 800 },
+        windowBoundsTopLeftPx: { x: 0, y: 0, width: 800, height: 1280 },
       },
       inputTarget: { kind: 'app-window' },
       capture: {
@@ -1168,7 +1168,7 @@ describe('ConnectionsPage workspace app & browser routing policy', () => {
         coordinateSpace: 'macos-top-left-px',
         scale: 1,
         createdAt: '2026-12-12T00:00:00Z',
-        displayBoundsTopLeftPx: { x: 0, y: 0, width: 1280, height: 800 },
+        displayBoundsTopLeftPx: { x: 0, y: 0, width: 800, height: 1280 },
       },
     };
 

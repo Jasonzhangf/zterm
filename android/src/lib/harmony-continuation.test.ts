@@ -161,9 +161,8 @@ describe('harmony-continuation', () => {
     expect(onDesktop.workspace.splitTree).toBeTruthy();
     const desktopTargetRef = (onDesktop.workspace.panes[0]!.tabs[0]!.content as { targetRef: string }).targetRef;
     expect(desktopTargetRef).toMatch(/^app-window:0:display:virtual:\d+x\d+$/);
-    expect(desktopTargetRef).not.toBe('app-window:0:display:virtual:600x800');
     const [dw, dh] = desktopTargetRef.split(':').at(-1)!.split('x').map(Number);
-    expect(dw!).toBeGreaterThan(dh!);
+    expect(dw!).toBeLessThan(dh!);
 
     // Tablet/2-in-1 multi-pane horizontal -> Phone compacts to quadLayout=auto.
     const onPhone = adaptHarmonyContinuationSnapshotForTarget({

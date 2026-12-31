@@ -3,4 +3,4 @@
 import type { VirtualDisplayResolutionPreset } from './stage-layout-config';
 
 // @table:protocols object=VirtualDisplaySizeValidation kind=resolution_presets module=stage_layout_config
-export const VIRTUAL_DISPLAY_RESOLUTION_PRESETS: readonly VirtualDisplayResolutionPreset[] = Object.freeze([{ id: 'portrait-600x800', label: '竖屏 600×800', width: 600, height: 800, orientation: 'portrait', isDefault: true }, { id: 'portrait-800x1000', label: '竖屏 800×1000', width: 800, height: 1000, orientation: 'portrait', isDefault: false }, { id: 'portrait-1080x1440', label: '竖屏 1080×1440', width: 1080, height: 1440, orientation: 'portrait', isDefault: false }]);
+export const VIRTUAL_DISPLAY_RESOLUTION_PRESETS: readonly VirtualDisplayResolutionPreset[] = Object.freeze([{ id: 'portrait-600x720', label: '竖屏 600×720', width: 600, height: 720, orientation: 'portrait', isDefault: true }, { id: 'portrait-800x1000', label: '竖屏 800×1000', width: 800, height: 1000, orientation: 'portrait', isDefault: false }, { id: 'portrait-1080x1440', label: '竖屏 1080×1440', width: 1080, height: 1440, orientation: 'portrait', isDefault: false }]);

@@ -140,9 +140,7 @@ function PaneFrame<TTabId extends string>({
         : 'var(--shell-panelSurface, var(--zterm-panel-surface, #14171a))',
     border: quadMultiMain
       ? `1px solid ${slot.isActive ? 'var(--design-focus, #9ec0df)' : 'var(--design-outline-strong, #3b434c)'}`
-      : isDesktopSplit && slot.isActive
-        ? '1px solid var(--design-outline-strong, rgba(125, 162, 224, 0.55))'
-        : undefined,
+      : undefined,
     cursor: profile.gesture.dragResizeEnabled && !slot.isActive ? 'pointer' : undefined,
     ...style,
     ...(hidden ? { display: 'none' } : {}),

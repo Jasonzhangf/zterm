@@ -217,22 +217,14 @@ pub(crate) fn resolve_virtual_display_capture_size(
             fallback,
         );
     }
+    let _ = (max_capture_w, max_capture_h);
     let (raw_w, raw_h) = match display_bounds {
         Some((_, _, bw, bh)) if bw >= 320.0 && bh >= 240.0 => {
             (bw.round() as u32, bh.round() as u32)
         }
         _ => (req_w, req_h),
     };
-    let vw = raw_w.clamp(320, 3840) & !1;
-    let vh = raw_h.clamp(240, 2160) & !1;
-    if max_capture_w >= 320 && max_capture_h >= 240 && (max_capture_w < vw || max_capture_h < vh) {
-        let scale = (max_capture_w as f64 / vw as f64).min(max_capture_h as f64 / vh as f64);
-        let scaled_w = (((vw as f64 * scale).round() as u32).clamp(320, max_capture_w)) & !1;
-        let scaled_h = (((vh as f64 * scale).round() as u32).clamp(240, max_capture_h)) & !1;
-        (scaled_w, scaled_h)
-    } else {
-        (vw, vh)
-    }
+    (raw_w.max(320) & !1, raw_h.max(320) & !1)
 }
 
 fn initial_bitrate(workspace: bool, pixels: u64, requested: u32, limit: u32) -> u32 {
@@ -409,7 +401,7 @@ mod source_tests {
             (0, "1", Some(CaptureSource::Desktop)),
             (0, "display:2", Some(CaptureSource::Display(2))),
             (0, "display:3", Some(CaptureSource::Display(3))),
-            (0, "display:virtual:1280x800", Some(CaptureSource::VirtualDisplay(1280, 800))),
+            (0, "display:virtual:800x1280", Some(CaptureSource::VirtualDisplay(800, 1280))),
             (0, "browser:auto", Some(CaptureSource::AutoLaunchBrowser)),
             (81, "2", Some(CaptureSource::Window { pid: 81, id: 2 })),
             (0, "display:0", None),
@@ -417,6 +409,7 @@ mod source_tests {
             (81, "display:2", None),
             (81, "browser:auto", None),
             (0, "display:virtual:321x800", None),
+            (0, "display:virtual:1280x800", None),
             (0, "display:virtual:4096x2050", None),
             (81, "", None),
         ];
@@ -429,7 +422,7 @@ mod source_tests {
             };
             assert_eq!(capture_source(&target), expected, "pid={pid}, id={id}");
         }
-        let mismatched = RemoteWindowVideoTarget { window_id: "display:virtual:1280x800".into(), ..Default::default() };
+        let mismatched = RemoteWindowVideoTarget { window_id: "display:virtual:800x1280".into(), ..Default::default() };
         assert_eq!(capture_source(&mismatched), None);
     }
 
@@ -477,7 +470,9 @@ mod source_tests {
         assert!(virtual_stream_admission(v_src, std::slice::from_ref(&disp_manifest)).is_err());
         assert!(virtual_stream_admission(v_src, &[app_manifest.clone(), app_manifest]).is_err());
         assert_eq!(virtual_stream_admission(Some(CaptureSource::Display(2)), &[disp_manifest.clone(), disp_manifest]), Ok(None));
-        assert!(valid_virtual_display_size(1280, 800));
+        assert!(valid_virtual_display_size(800, 1280));
+        assert!(!valid_virtual_display_size(1280, 800));
+        assert!(!valid_virtual_display_size(600, 600));
     }
 
     #[test]
@@ -1246,7 +1241,8 @@ mod watchdog_tests {
             ),
             (500, 600)
         );
-        // Smaller client cap downscales proportionally without distortion (even dims, >= 320x240).
+        // Virtual display capture/encode always equals the actual display resolution;
+        // smaller client profile caps must not downscale it.
         assert_eq!(
             resolve_virtual_display_capture_size(
                 false,
@@ -1256,7 +1252,7 @@ mod watchdog_tests {
                 450,
                 (1920, 1080),
             ),
-            (374, 450)
+            (500, 600)
         );
         // Falls back to requested virtual dims if display_bounds is missing.
         assert_eq!(
@@ -3904,7 +3900,6 @@ pub(crate) async fn handle_start_v2(
     let virtual_app_placements: Vec<crate::virtual_display::VirtualDisplayAppPlacementGuard> = Vec::new();
     let mut focused_app_override: Option<(i32, u32)> = None;
     let mut requested_virtual_size: Option<(u32, u32)> = None;
-    let mut linux_virtual_relaunch_ctx: Option<crate::virtual_display::LinuxVirtualBrowserRelaunchCtx> = None;
     let (target_pid, target_window_id, target_display_id, display_bounds) = match source {
         Some(CaptureSource::Display(id)) => {
             if zterm_capture_vt::is_display_asleep(id) { zterm_capture_vt::wake_display_now(); }
@@ -3926,7 +3921,26 @@ pub(crate) async fn handle_start_v2(
             #[cfg(target_os = "linux")]
             let (width, height) = crate::linux_browser_policy::resolve_linux_virtual_display_size(width, height);
             requested_virtual_size = Some((width, height));
-            let result = state.virtual_display_manager.acquire_or_create(width, height).await;
+            let claims_authority = crate::virtual_display_policy::should_claim_virtual_display_for_stream_start(
+                req.manual_connect.unwrap_or(false),
+                true,
+            );
+            let linux_ctx = Some(crate::virtual_display::LinuxVirtualBrowserRelaunchCtx {
+                should_relaunch: matches!(virtual_adapted_app, Some(VirtualAdaptedTarget::AutoLaunchBrowser)),
+                preferred_bundle: req
+                    .selected_targets
+                    .first()
+                    .and_then(|t| t.video_target.app_bundle_id.clone()),
+            });
+            // Resolve portrait target resolution BEFORE capture/encoder/WebRTC starts.
+            let result = crate::virtual_display::prepare_virtual_display_for_stream_start(
+                &state,
+                width,
+                height,
+                claims_authority,
+                linux_ctx,
+            )
+            .await;
             let (lease, reused) = match result {
                 Ok(acquired) => acquired,
                 Err(message) => {
@@ -3934,19 +3948,11 @@ pub(crate) async fn handle_start_v2(
                     return;
                 }
             };
-            if reused {
-                linux_virtual_relaunch_ctx = Some(crate::virtual_display::LinuxVirtualBrowserRelaunchCtx {
-                    should_relaunch: matches!(virtual_adapted_app, Some(VirtualAdaptedTarget::AutoLaunchBrowser)),
-                    preferred_bundle: req
-                        .selected_targets
-                        .first()
-                        .and_then(|t| t.video_target.app_bundle_id.clone()),
-                });
-                focused_app_override = lease.first_app_target();
-            } else {
+            let lease_bounds = lease.bounds();
+            if let Some(adapted_target) = virtual_adapted_app {
                 let mut linux_virtual_browser_launched = false;
-                if let Some(adapted_target) = virtual_adapted_app {
-                    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+                #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+                if !reused {
                     if let VirtualAdaptedTarget::AutoLaunchBrowser = adapted_target {
                         let preferred_bundle = req
                             .selected_targets
@@ -3979,10 +3985,14 @@ pub(crate) async fn handle_start_v2(
                             }
                         }
                     }
-                    if !linux_virtual_browser_launched {
-                        let (app_pid, app_wid) = match adapted_target {
-                            VirtualAdaptedTarget::Window { pid, id } => (pid, id),
-                            VirtualAdaptedTarget::AutoLaunchBrowser => {
+                }
+                if !linux_virtual_browser_launched {
+                    let (app_pid, app_wid) = match adapted_target {
+                        VirtualAdaptedTarget::Window { pid, id } => (pid, id),
+                        VirtualAdaptedTarget::AutoLaunchBrowser => {
+                            if let Some((pid, wid)) = lease.first_app_target() {
+                                (pid, wid)
+                            } else {
                                 let preferred_bundle = req
                                     .selected_targets
                                     .first()
@@ -4016,8 +4026,12 @@ pub(crate) async fn handle_start_v2(
                                     }
                                 }
                             }
-                        };
-                        let vbounds = lease.bounds();
+                        }
+                    };
+                    if lease.first_app_target() == Some((app_pid, app_wid)) {
+                        focused_app_override = Some((app_pid, app_wid));
+                    } else {
+                        let vbounds = lease_bounds;
                         let placed = tokio::task::spawn_blocking(move || {
                             place_app_on_virtual_display(app_pid, app_wid, vbounds)
                         })
@@ -4040,31 +4054,25 @@ pub(crate) async fn handle_start_v2(
                             }
                         }
                     }
-                } else {
-                    let vbounds = lease.bounds();
-                    if let Ok(guards) = tokio::task::spawn_blocking(move || {
-                        let pinned = restore_pinned_apps_to_virtual_display(vbounds);
-                        let tracked: Vec<(i32, u32)> =
-                            pinned.iter().map(|g| (g.pid(), g.window_id())).collect();
-                        crate::virtual_display::maximize_windows_on_virtual_display(
-                            None,
-                            vbounds,
-                            &tracked,
-                        );
-                        pinned
-                    })
-                    .await
-                    {
-                        if focused_app_override.is_none() {
-                            if let Some(last) = guards.last() {
-                                focused_app_override = Some((last.pid(), last.window_id()));
-                            }
+                }
+            } else if let Some((pid, wid)) = lease.first_app_target() {
+                focused_app_override = Some((pid, wid));
+            } else {
+                let vbounds = lease_bounds;
+                if let Ok(guards) = tokio::task::spawn_blocking(move || {
+                    restore_pinned_apps_to_virtual_display(vbounds)
+                })
+                .await
+                {
+                    if focused_app_override.is_none() {
+                        if let Some(last) = guards.last() {
+                            focused_app_override = Some((last.pid(), last.window_id()));
                         }
-                        lease.extend_app_placements(guards);
                     }
+                    lease.extend_app_placements(guards);
                 }
             }
-            let resolved = (0, 0, lease.display_id(), Some(lease.bounds()));
+            let resolved = (0, 0, lease.display_id(), Some(lease_bounds));
             virtual_display = Some(lease);
             resolved
         }
@@ -5434,9 +5442,6 @@ pub(crate) async fn handle_start_v2(
             "global": false,
         }
     }));
-    if requested_virtual_size.is_some() {
-        crate::virtual_display::reconcile_virtual_display_size(&state, linux_virtual_relaunch_ctx).await;
-    }
     if decide_shared_group_mutation(
         workspace,
         !candidate,

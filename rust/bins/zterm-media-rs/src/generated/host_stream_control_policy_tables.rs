@@ -22,4 +22,4 @@ pub(crate)const GOP_OPTIONS:&[StaticOptionRow]=&[StaticOptionRow{value:"0",label
 pub(crate)const OS_STREAM_CAPABILITY_RULES:&[OsStreamCapabilityRow]=&[OsStreamCapabilityRow{os:"macos",hevc_supported:true,fps_values:&[30,60,90,120],},OsStreamCapabilityRow{os:"windows",hevc_supported:false,fps_values:&[30,60],},OsStreamCapabilityRow{os:"linux",hevc_supported:false,fps_values:&[30,60],},];
 
 // @table:decisions id=host_stream_control.virtual_display_preset_rows object=HostStreamControl module=host_stream_control
-pub(crate)const VIRTUAL_DISPLAY_PRESET_ROWS:&[VirtualDisplayPresetRow]=&[VirtualDisplayPresetRow{label:"600×800（竖屏紧凑）",width:600,height:800},VirtualDisplayPresetRow{label:"800×1000（竖屏标准）",width:800,height:1000},VirtualDisplayPresetRow{label:"1080×1440（竖屏高清）",width:1080,height:1440},];
+pub(crate)const VIRTUAL_DISPLAY_PRESET_ROWS:&[VirtualDisplayPresetRow]=&[VirtualDisplayPresetRow{label:"600×720（竖屏默认）",width:600,height:720},VirtualDisplayPresetRow{label:"800×1000（竖屏标准）",width:800,height:1000},VirtualDisplayPresetRow{label:"1080×1440（竖屏高清）",width:1080,height:1440},];

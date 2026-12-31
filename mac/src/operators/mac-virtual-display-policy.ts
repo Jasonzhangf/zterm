@@ -2,6 +2,7 @@ import { MAC_DISPLAY_TARGET_MATCH_TABLE } from './mac-virtual-display-policy.tab
 // @policy-table
 import {
   isDesktopDisplayTarget,
+  validateVirtualDisplayDimensions,
   type RemoteWindowStreamTargetManifest,
 } from '@zterm/shared';
 
@@ -35,7 +36,7 @@ export function parseVirtualDisplayTargetId(
   const match = VIRTUAL_DISPLAY_DIMS_PATTERN.exec(normalized);
   const width = match ? Number(match[1]) : 0;
   const height = match ? Number(match[2]) : 0;
-  return Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0
+  return validateVirtualDisplayDimensions(width, height) === null
     ? { width, height }
     : null;
 }

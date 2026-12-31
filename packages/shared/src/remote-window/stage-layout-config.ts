@@ -35,9 +35,9 @@ export interface VirtualDisplayResolutionPreset {
   readonly isDefault: boolean;
 }
 
-/** Portrait 3:4 (600:800) default for virtual touch display. */
+/** Portrait 5:6 (600×720) default for virtual touch display. */
 export const VIRTUAL_DISPLAY_DEFAULT_WIDTH = 600;
-export const VIRTUAL_DISPLAY_DEFAULT_HEIGHT = 800;
+export const VIRTUAL_DISPLAY_DEFAULT_HEIGHT = 720;
 
 
 /** Canonical APP window aspect ratio: 10:12 (width / height). */
