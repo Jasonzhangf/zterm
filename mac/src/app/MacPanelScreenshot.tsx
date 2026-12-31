@@ -473,16 +473,18 @@ const macClip = (window.ztermMac as {
       clipboard?: { writeImagePngBase64?: (base64: string) => Promise<void> };
     } | undefined)?.clipboard;
 try {
-      for (const __policyCond3 of [(macClip?.writeImagePngBase64)]) { if (__policyCond3) {
-        await macClip!.writeImagePngBase64!(finalPngBase64);
+      if (macClip?.writeImagePngBase64) {
+        await macClip.writeImagePngBase64(finalPngBase64);
         localCopied = true;
-      } for (let __policyElse3 = __policyCond3 ? 0 : 1; __policyElse3-- > 0;) for (const __policyCond16 of [(typeof navigator !== 'undefined' && typeof navigator.clipboard?.write === 'function' && typeof ClipboardItem !== 'undefined')]) { if (__policyCond16) {
+      } else if (typeof navigator !== 'undefined' && typeof navigator.clipboard?.write === 'function' && typeof ClipboardItem !== 'undefined') {
         const binary = atob(finalPngBase64);
         const bytes = new Uint8Array(binary.length);
         for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-        await navigator.clipboard!.write!([new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) })]);
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) })]);
         localCopied = true;
-      } for (let __policyElse16 = __policyCond16 ? 0 : 1; __policyElse16-- > 0;) localCopied = false; } }
+      } else {
+        localCopied = false;
+      }
     } catch {
       localCopied = false;
     }

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep: React view shell; target options come from quick-hub-client.
 import { AmbientButton } from '../ambient';
 import type { HubTargetOption } from '../../lib/quick-hub-client';
 export type { HubTargetOption };

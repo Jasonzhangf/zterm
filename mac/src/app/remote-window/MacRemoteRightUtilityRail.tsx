@@ -554,60 +554,39 @@ const dispatchRailAction = (actionId: MacRailActionId, event?: MouseEvent<HTMLBu
     if ((plan.shouldCloseRailPanel)) { closeRailPanel(); }
     if ((plan.shouldDismissOuterMenus)) { onDismissOuterMenus(); }
     if ((plan.togglePanel)) { toggleRailPanel(plan.togglePanel); }
-    flowLabel1: __policySw1: {
-const __policyDisc1 = (plan.actionId);
-let __policyActive1 = false;
-__policyActive1 = __policyActive1 || __policyDisc1 === ('apps');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-onToggleAppsMenu?.();
-break flowLabel1;
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('net-stats');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-onToggleNetStats();
-break flowLabel1;
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('control-center');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-onToggleControlCenter();
-break flowLabel1;
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('file-transfer');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-onOpenFileTransfer();
-break flowLabel1;
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('transfer-hub');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-if ((onOpenTransferHub)) onOpenTransferHub(); else onOpenFileTransfer();
-break flowLabel1;
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('keyboard-mode');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-onToggleKeyboardMode?.();
-break flowLabel1;
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('mic');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-onToggleMic();
-break flowLabel1;
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('relayout');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-onStageRelayout?.();
-setRelayoutFeedback(true);
-window.setTimeout(() => setRelayoutFeedback(false), 1500);
-break flowLabel1;
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('quality');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('route');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('diagnostics');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) break flowLabel1;
-}
+    switch (plan.actionId) {
+      case 'apps':
+        onToggleAppsMenu?.();
+        break;
+      case 'net-stats':
+        onToggleNetStats();
+        break;
+      case 'control-center':
+        onToggleControlCenter();
+        break;
+      case 'file-transfer':
+        onOpenFileTransfer();
+        break;
+      case 'transfer-hub':
+        if (onOpenTransferHub) onOpenTransferHub();
+        else onOpenFileTransfer();
+        break;
+      case 'keyboard-mode':
+        onToggleKeyboardMode?.();
+        break;
+      case 'mic':
+        onToggleMic();
+        break;
+      case 'relayout':
+        onStageRelayout?.();
+        setRelayoutFeedback(true);
+        window.setTimeout(() => setRelayoutFeedback(false), 1500);
+        break;
+      case 'quality':
+      case 'route':
+      case 'diagnostics':
+        break;
+    }
   };
 const handleRunLinkTest = async () => (linkTestRunning) ? undefined : (async () => {
 setLinkTestRunning(true);

@@ -117,14 +117,17 @@ const WINDOWS_TERMINAL_SHORTCUTS: ReadonlyArray<{
   { id: 'ctrl-c', label: '^C', title: '发送 Ctrl+C', key: 'c', ctrlKey: true },
 ];
 
+const NOOP_SUBSCRIBE = () => () => undefined;
+const NULL_SNAPSHOT = () => null;
+
 function WindowsTerminalShortcuts({ session, disabled }: {
   session: WindowsTerminalSession | null;
   disabled: boolean;
 }) {
   const snapshot = useSyncExternalStore(
-    session?.subscribe ?? (() => () => undefined),
-    session?.getSnapshot ?? (() => null),
-    session?.getSnapshot ?? (() => null),
+    session?.subscribe ?? NOOP_SUBSCRIBE,
+    session?.getSnapshot ?? NULL_SNAPSHOT,
+    session?.getSnapshot ?? NULL_SNAPSHOT,
   );
   const canSend = !disabled && Boolean(session && snapshot && snapshot.status === 'connected');
   const cursorKeysApp = Boolean(snapshot?.buffer?.cursorKeysApp);
@@ -362,9 +365,9 @@ function WindowsTerminalPane({
 }) {
   const profile = resolvePaneProfile({ platform: 'desktop', splitVisible });
   const snapshot = useSyncExternalStore(
-    session?.subscribe ?? (() => () => undefined),
-    session?.getSnapshot ?? (() => null),
-    session?.getSnapshot ?? (() => null),
+    session?.subscribe ?? NOOP_SUBSCRIBE,
+    session?.getSnapshot ?? NULL_SNAPSHOT,
+    session?.getSnapshot ?? NULL_SNAPSHOT,
   );
   const tabs: PaneTabDescriptor[] = pane.tabs.map((tab) => ({
     id: tab.id,
@@ -546,8 +549,9 @@ const dismiss = (event: KeyboardEvent) => {
 if ((event.key !== 'Escape' || event.defaultPrevented || event.isComposing)) return undefined;
 event.preventDefault();
 event.stopPropagation();
-if ((contextMenu)) setContextMenu(null);
-else ((panel) ? (() => { dismissPanel(); })() : (() => { setWorkspace(current => zoomWindowsWorkspacePane(current, null)); })());
+if (contextMenu) setContextMenu(null);
+else if (panel) dismissPanel();
+else setWorkspace(current => zoomWindowsWorkspacePane(current, null));
 return undefined;
 };
 window.addEventListener('keydown', dismiss, true);
@@ -589,15 +593,17 @@ return undefined;
   const canConnect = profileDraft ? !draftError : validTarget;
   const targetForSession = (sessionName: string): WindowsTerminalTarget => target ? { ...target, sessionName } : target!;
   const openTarget = (split: boolean) => {
-let selectedTarget: WindowsTerminalTarget | null = null;
-for (const __policyCond2 of [(profileDraft)]) { if (__policyCond2) {
-      if ((validateWindowsProfile(profileDraft!))) { return; }
-      const saved = profileStore.saveProfile(profileDraft!);
+    let selectedTarget: WindowsTerminalTarget | null = null;
+    if (profileDraft) {
+      if (validateWindowsProfile(profileDraft)) return;
+      const saved = profileStore.saveProfile(profileDraft);
       selectedTarget = profileStore.resolveTarget(saved);
       setProfileDraft(null);
-    } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {     if ((target)) selectedTarget = target; } }
-if ((!selectedTarget || validateWindowsProfile(selectedTarget))) return undefined;
-const liveSelectedTarget = selectedTarget!;
+    } else if (target) {
+      selectedTarget = target;
+    }
+    if (!selectedTarget || validateWindowsProfile(selectedTarget)) return undefined;
+    const liveSelectedTarget = selectedTarget;
 setWorkspace((current) => (!split && hasWindowsWorkspaceTab(current, pendingSessionReplacement)) ? (changeWindowsWorkspaceTabSession(
           current,
           pendingSessionReplacement!.paneId,

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep: React toast view shell.
 import { useEffect } from 'react';
 
 export interface QuickDropToastProps {
@@ -9,11 +9,10 @@ export interface QuickDropToastProps {
 export function QuickDropToast({ toast, onDismiss }: QuickDropToastProps) {
   useEffect(() => {
     const autoHideMs = toast?.autoHideMs ?? 4500;
-    return (!toast || autoHideMs <= 0) ? undefined : (() => {
-      const msg = toast.message;
-      const timer = setTimeout(() => onDismiss(msg), autoHideMs);
-      return () => clearTimeout(timer);
-    })();
+    if (!toast || autoHideMs <= 0) return;
+    const msg = toast.message;
+    const timer = setTimeout(() => onDismiss(msg), autoHideMs);
+    return () => clearTimeout(timer);
   }, [toast, onDismiss]);
 
   return (!toast) ? null : (

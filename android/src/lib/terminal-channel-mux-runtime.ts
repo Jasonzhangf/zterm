@@ -238,25 +238,26 @@ const channel = getSessionTerminalChannel(store, sessionId);
 if ((!channel)) return null;
 const nowMs = Math.max(0, Math.floor(now || 0));
 const target = store.targets.get(channel.targetKey);
-if ((target)) {
-    const liveTarget = target!;
-    for (const __policyCond1 of [(state === 'opening' && channel.state !== 'opening')]) { if (__policyCond1) {
-      if ((!startChannelOpening(liveTarget, channel.channelId, nowMs))) { return null; }
+  if (target) {
+    if (state === 'opening' && channel.state !== 'opening') {
+      if (!startChannelOpening(target, channel.channelId, nowMs)) return null;
       channel.openedAt = nowMs;
       channel.closedAt = null;
-    } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) for (const __policyCond1 of [(state === 'open')]) { if (__policyCond1) {
+    } else if (state === 'open') {
       const applied = applyClientTransportMuxEvent(
-        liveTarget.muxFsm,
-        { type: 'CHANNEL_OPEN_ACK', generation: liveTarget.muxFsm.generation, channelId: channel.channelId },
+        target.muxFsm,
+        { type: 'CHANNEL_OPEN_ACK', generation: target.muxFsm.generation, channelId: channel.channelId },
         { nowMs, channelId: channel.channelId },
       );
-      if ((applied.refusedReason)) { return null; }
-      liveTarget.muxFsm = applied.memory;
-    } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) if ((state === 'closed')) liveTarget.muxFsm = applyClientTransportMuxEvent(
-        liveTarget.muxFsm,
+      if (applied.refusedReason) return null;
+      target.muxFsm = applied.memory;
+    } else if (state === 'closed') {
+      target.muxFsm = applyClientTransportMuxEvent(
+        target.muxFsm,
         { type: 'CHANNEL_CLOSE', channelId: channel.channelId },
         { nowMs, channelId: channel.channelId },
-      ).memory; } }
+      ).memory;
+    }
   }
 channel.state = state;
 if ((state !== 'open')) resetTerminalChannelInputReadiness(channel);

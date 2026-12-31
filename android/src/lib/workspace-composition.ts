@@ -1,5 +1,5 @@
 import { GROUP_ROWS } from './workspace-composition.tables.generated';
-// @policy-table
+// @policy-pep: Workspace group assembly shell; grouping policy lives in workspace-composition.tables.generated.ts (Rust WASM PDP).
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
   HOST_MAX_ATLAS_SLOTS,
@@ -87,10 +87,10 @@ export function workspaceComposition(
       isolated,
     });
     const slot = index + 1;
-    action === 'reject'
-      ? (error ??= `第 ${previous} 格和第 ${slot} 格重复选择了同一目标，请更换其中一项。`)
-      : undefined;
-    action === 'omit' || action === 'reject' ? undefined : (() => {
+    if (action === 'reject') {
+      error ??= `第 ${previous} 格和第 ${slot} 格重复选择了同一目标，请更换其中一项。`;
+    }
+    if (action !== 'omit' && action !== 'reject') {
       seen.set(key, slot);
       const byHost = action === 'by-host';
       const groupKey = byHost ? 'host:' + connectionRef : 'pane:' + pane.id;
@@ -106,7 +106,7 @@ export function workspaceComposition(
         ownerName: content && 'ownerName' in content ? content.ownerName : undefined,
       });
       rawGroups.set(groupKey, group);
-    })();
+    }
   }
   const finalizedGroups = [...rawGroups.values()].map((entry) => {
     const activeMembers = entry.byHost && entry.members.length > HOST_MAX_ATLAS_SLOTS

@@ -61,8 +61,8 @@ if ((isDesktopDisplayTarget(activeTarget) || videoBox.width < 1 || videoBox.heig
 const fitted = fit === 'fill' ? null : resolveAspectRect(videoBox, frameSize, fit === 'cover' ? 'fill' : 'fit');
 const media = fitted ? { ...fitted, left: videoBox.left + fitted.left, top: videoBox.top + fitted.top } : videoBox;
 const result: ScreenshotAppRegion[] = [];
-__policyT1: for (const target of targets) {
-    if ((target.videoTarget.kind !== 'app-window' || isDesktopDisplayTarget(target))) { continue __policyT1; }
+for (const target of targets) {
+    if (target.videoTarget.kind !== 'app-window' || isDesktopDisplayTarget(target)) continue;
     const slot = tiledLayout?.slots.find((entry) => entry.targetId === target.streamTargetId);
     const regionRule = PANEL_SCREENSHOT_REGION_SOURCE_TABLE.find((r) =>
       r.when({
@@ -71,31 +71,30 @@ __policyT1: for (const target of targets) {
         isActiveTarget: target.streamTargetId === activeTarget.streamTargetId,
       }),
     );
-    if ((!regionRule || regionRule.id === 'tiledExcluded')) { continue __policyT1; }
-    const liveRegionRule = regionRule!;
-    const liveSlot = slot!;
+    if (!regionRule || regionRule.id === 'tiledExcluded') continue;
     let bounds: ScreenshotRect = media;
-    for (const __policyCond1 of [(liveRegionRule.id === 'tiledSlot' && liveSlot)]) { if (__policyCond1) bounds = {
-        left: media.left + liveSlot.nx * media.width,
-        top: media.top + liveSlot.ny * media.height,
-        width: liveSlot.nw * media.width,
-        height: liveSlot.nh * media.height,
-      }; for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) for (const __policyCond1 of [(activeTarget.capture.source === 'ScreenCaptureKit')]) { if (__policyCond1) {
-        const window = resolveRemoteWindowSourceRect(activeTarget);
-        if ((window.width <= 0 || window.height <= 0)) { continue __policyT1; }
-        const scale = Math.min(frameSize.width / window.width, frameSize.height / window.height);
-        bounds = {
-          ...media,
-          width: media.width * (window.width * scale / frameSize.width),
-          height: media.height * (window.height * scale / frameSize.height),
-        };
-      } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) bounds = media; } }
+    if (regionRule.id === 'tiledSlot' && slot) {
+      bounds = {
+        left: media.left + slot.nx * media.width,
+        top: media.top + slot.ny * media.height,
+        width: slot.nw * media.width,
+        height: slot.nh * media.height,
+      };
+    } else if (activeTarget.capture.source === 'ScreenCaptureKit') {
+      const window = resolveRemoteWindowSourceRect(activeTarget);
+      if (window.width <= 0 || window.height <= 0) continue;
+      const scale = Math.min(frameSize.width / window.width, frameSize.height / window.height);
+      bounds = {
+        ...media,
+        width: media.width * (window.width * scale / frameSize.width),
+        height: media.height * (window.height * scale / frameSize.height),
+      };
+    }
     const rect = intersectScreenshotRects(bounds, visibleBox);
-    if ((!rect)) { continue __policyT1; }
-    const liveRect = rect!;
+    if (!rect) continue;
     const { ownerName, title } = target.videoTarget;
     const label = [ownerName, title].filter(Boolean).join(' · ') || 'APP 窗口';
-    result.push({ id: target.streamTargetId, label, rect: liveRect });
+    result.push({ id: target.streamTargetId, label, rect });
   }
 return result;
 }

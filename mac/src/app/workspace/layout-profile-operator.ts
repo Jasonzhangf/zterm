@@ -1,5 +1,5 @@
 import { MAC_LOCAL_PROFILE_RESTORE_RULES } from './layout-profile-operator.tables.generated';
-// @policy-table
+// @policy-pep: Mac layout profile storage & hydration shell; restore policy lives in layout-profile-operator.tables.generated.ts (Rust WASM PDP).
 import {
   createStorageSchemaTable,
   resolveDefaultBrowserStorage,

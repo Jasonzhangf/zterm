@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep: Generic browser storage & typed signal channel runtime engine.
 /**
  * Declarative Storage Schema Table & Zero-DOM Typed Signal Channel Engine.
  *

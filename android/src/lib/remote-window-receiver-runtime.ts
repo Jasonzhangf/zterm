@@ -294,7 +294,9 @@ export function createRemoteWindowReceiverRuntime(input?: {
     entry: ActiveRemoteWindowReceiverStream,
     lane: RemoteWindowVideoLane,
   ): string | null => {
-    for (const [transceiver, registeredLane] of entry.laneTransceivers) for (let __policyOnce3 = (registeredLane === lane && typeof transceiver.mid === 'string') ? 1 : 0; __policyOnce3-- > 0;) return transceiver.mid;
+    for (const [transceiver, registeredLane] of entry.laneTransceivers) {
+      if (registeredLane === lane && typeof transceiver.mid === 'string') return transceiver.mid;
+    }
     return null;
   };
 
@@ -303,14 +305,14 @@ export function createRemoteWindowReceiverRuntime(input?: {
     lane: RemoteWindowVideoLane,
     item: RTCStats & Record<string, unknown>,
   ): boolean => {
-const binding = entry.playbackBindings.get(lane);
-if ((!binding)) return false;
-flowLabel1: for (const otherLane of ['focus', 'overview'] as const) {
-      for (let __policyOnce4 = (otherLane === lane) ? 1 : 0; __policyOnce4-- > 0;) continue flowLabel1;
+    const binding = entry.playbackBindings.get(lane);
+    if (!binding) return false;
+    for (const otherLane of ['focus', 'overview'] as const) {
+      if (otherLane === lane) continue;
       const otherBinding = entry.playbackBindings.get(otherLane);
-      for (let __policyOnce5 = (otherBinding && typeof item.trackIdentifier === 'string' && item.trackIdentifier === otherBinding.trackId) ? 1 : 0; __policyOnce5-- > 0;) return false;
+      if (otherBinding && typeof item.trackIdentifier === 'string' && item.trackIdentifier === otherBinding.trackId) return false;
       const otherMid = resolveLaneTransceiverMid(entry, otherLane);
-      for (let __policyOnce6 = (otherMid !== null && typeof item.mid === 'string' && item.mid === otherMid) ? 1 : 0; __policyOnce6-- > 0;) return false;
+      if (otherMid !== null && typeof item.mid === 'string' && item.mid === otherMid) return false;
     }
 if ((typeof item.trackIdentifier === 'string' && item.trackIdentifier === binding.trackId)) return true;
 {
@@ -408,17 +410,17 @@ if ((entry.cleanupDone)) return false;
   entry.audioChannel = null;
   }
   entry.mediaTracks.clear();
-  flowLabel2: for (const track of entry.mediaStream.getTracks()) {
-        for (let __policyOnce14 = (entry.retiredMediaTracks.has(track)) ? 1 : 0; __policyOnce14-- > 0;) continue flowLabel2;
-        try {
-          track.stop();
-        } catch {
-          // Track cleanup must not mask the stream cleanup path.
-        }
-      }
-    if ((entry.overviewMediaStream)) {
-    flowLabel3: for (const track of entry.overviewMediaStream!.getTracks()) {
-      for (let __policyOnce15 = (entry.retiredMediaTracks.has(track)) ? 1 : 0; __policyOnce15-- > 0;) continue flowLabel3;
+  for (const track of entry.mediaStream.getTracks()) {
+    if (entry.retiredMediaTracks.has(track)) continue;
+    try {
+      track.stop();
+    } catch {
+      // Track cleanup must not mask the stream cleanup path.
+    }
+  }
+  if (entry.overviewMediaStream) {
+    for (const track of entry.overviewMediaStream.getTracks()) {
+      if (entry.retiredMediaTracks.has(track)) continue;
       try {
         track.stop();
       } catch {
@@ -453,22 +455,23 @@ entry.rejectTrack = reject;
 
   const armTrackTimeouts = (entry: ActiveRemoteWindowReceiverStream) => {
     entry.trackWaitStartedAt ??= nowMs();
-    flowLabel4: for (const role of entry.requiredLaneRoles) {
+    for (const role of entry.requiredLaneRoles) {
       const attached = role === 'focus' ? entry.trackAttached : entry.overviewTrackAttached;
-      for (let __policyOnce17 = (!isCurrent(entry) || attached || entry.trackTimeoutIds.has(role)) ? 1 : 0; __policyOnce17-- > 0;) continue flowLabel4;
-      const timeoutId = setTimeoutFn(() => (!isCurrent(entry) || (role === 'focus' ? entry.trackAttached : entry.overviewTrackAttached)) ? undefined : (() => {
-entry.trackTimeoutIds.delete(role);
-const error = new Error(`Remote window receiver timed out waiting for required lane: ${role}`) as Error & {
+      if (!isCurrent(entry) || attached || entry.trackTimeoutIds.has(role)) continue;
+      const timeoutId = setTimeoutFn(() => {
+        if (!isCurrent(entry) || (role === 'focus' ? entry.trackAttached : entry.overviewTrackAttached)) return;
+        entry.trackTimeoutIds.delete(role);
+        const error = new Error(`Remote window receiver timed out waiting for required lane: ${role}`) as Error & {
           failureStage: 'track-attach';
           lane: 'focus' | 'overview';
           elapsedMs: number;
         };
-error.name = 'remote_window_receiver_lane_timeout';
-error.failureStage = 'track-attach';
-error.lane = role;
-error.elapsedMs = Math.max(0, nowMs() - (entry.trackWaitStartedAt ?? nowMs()));
-entry.rejectTrack?.(error);
-})(), trackTimeoutMs);
+        error.name = 'remote_window_receiver_lane_timeout';
+        error.failureStage = 'track-attach';
+        error.lane = role;
+        error.elapsedMs = Math.max(0, nowMs() - (entry.trackWaitStartedAt ?? nowMs()));
+        entry.rejectTrack?.(error);
+      }, trackTimeoutMs);
       entry.trackTimeoutIds.set(role, timeoutId);
     }
     return entry.trackTimeoutIds.size > 0;
@@ -497,9 +500,13 @@ const eventStream = Array.isArray(event.streams) ? event.streams[0] : undefined;
 let binding: RemoteWindowStreamMediaBinding | undefined;
 if ((entry.protocolVersion === 2)) {
   let lane = event.transceiver ? entry.laneTransceivers.get(event.transceiver) : undefined;
-  for (let __policyOnce4 = (!lane && event.transceiver?.mid !== null && event.transceiver?.mid !== undefined) ? 1 : 0; __policyOnce4-- > 0;) flowLabel5: for (const [registeredTransceiver, registeredLane] of entry.laneTransceivers)   if ((registeredTransceiver.mid === event.transceiver.mid)) {
-    lane = registeredLane;
-    break flowLabel5;
+  if (!lane && event.transceiver?.mid !== null && event.transceiver?.mid !== undefined) {
+    for (const [registeredTransceiver, registeredLane] of entry.laneTransceivers) {
+      if (registeredTransceiver.mid === event.transceiver.mid) {
+        lane = registeredLane;
+        break;
+      }
+    }
   }
     if ((!lane && event.transceiver)) {
   const negotiatedTransceivers = entry.peerConnection.getTransceivers?.() ?? [];
@@ -589,9 +596,11 @@ if (((isOverview ? entry.overviewTrackAttached : entry.trackAttached))) {
 }
 };
 
-  const assertCurrent = (entry: ActiveRemoteWindowReceiverStream) => (!isCurrent(entry)) ? (() => {
+  const assertCurrent = (entry: ActiveRemoteWindowReceiverStream) => {
+    if (!isCurrent(entry)) {
       throw new Error('Remote window stream was closed before receiver setup completed');
-    })() : undefined;
+    }
+  };
 
   // Native RTC promises can remain pending after ArkWeb suspends the peer.
   // Bound only local setup operations. Signalling and track arrival own their
@@ -1052,31 +1061,31 @@ return cleanupEntry(entry, 'Remote window stream stopped');
     abortPendingSetups(reason = 'Remote window setup aborted by network/transport change', sessionId?: string) {
       const normalizedSessionId = sessionId?.trim() || undefined;
       let aborted = 0;
-      flowLabel6: for (const entry of Array.from(activeStreams.values())) {
+      for (const entry of Array.from(activeStreams.values())) {
         const tracksReady = entry.trackAttached && (!entry.needsOverview || entry.overviewTrackAttached);
-        for (let __policyOnce44 = (tracksReady) ? 1 : 0; __policyOnce44-- > 0;) continue flowLabel6;
-        for (let __policyOnce45 = (normalizedSessionId && entry.sessionId && entry.sessionId !== normalizedSessionId) ? 1 : 0; __policyOnce45-- > 0;) continue flowLabel6;
-                if ((cleanupEntry(entry, reason))) aborted += 1;
+        if (tracksReady) continue;
+        if (normalizedSessionId && entry.sessionId && entry.sessionId !== normalizedSessionId) continue;
+        if (cleanupEntry(entry, reason)) aborted += 1;
       }
       return aborted;
     },
 
     probeAndEvictDisconnected(reason = 'Client network changed with disconnected WebRTC peer') {
       let evicted = 0;
-      flowLabel7: for (const entry of Array.from(activeStreams.values())) {
+      for (const entry of Array.from(activeStreams.values())) {
         const tracksReady = entry.trackAttached && (!entry.needsOverview || entry.overviewTrackAttached);
-        for (let __policyOnce47 = (!tracksReady) ? 1 : 0; __policyOnce47-- > 0;) continue flowLabel7;
+        if (!tracksReady) continue;
         const deadPeer = isPeerUnhealthy(entry.peerConnection);
         const channelState = entry.inputChannel?.readyState;
         const channelExplicitlyClosed = entry.inputChannel !== null
           && (channelState === 'closing' || channelState === 'closed');
         const deadChannel = channelExplicitlyClosed
           || (entry.mediaProbeSupported && channelState !== 'open');
-        for (let __policyOnce48 = (!deadPeer && !deadChannel) ? 1 : 0; __policyOnce48-- > 0;) continue flowLabel7;
+        if (!deadPeer && !deadChannel) continue;
         const detail = deadPeer ? reason : 'Client network changed with closed data channel';
-                if ((cleanupEntry(entry, detail))) {
-        evicted += 1;
-        input?.onConnectionLost?.({ streamId: entry.streamId, reason: detail });
+        if (cleanupEntry(entry, detail)) {
+          evicted += 1;
+          input?.onConnectionLost?.({ streamId: entry.streamId, reason: detail });
         }
       }
       return evicted;

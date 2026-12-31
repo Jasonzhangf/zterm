@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep: React dialog shell; projection layout policy lives in display-projection-operator.
 import { useEffect, useState } from 'react';
 import {
   MAC_DISPLAY_LAYOUT_OPTIONS,
