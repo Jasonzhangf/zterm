@@ -1,6 +1,31 @@
 // Shared declaration helpers for pure chip decision adapters.
-use pipeline_runtime::operators::lut;
+use appsdk_table_engine::{decide, Mode};
 use serde_json::{Map, Value};
+
+fn lookup_by_mode<'a, T>(
+    rows: &'a [T],
+    mode: Mode,
+    pred: impl Fn(&T) -> bool,
+) -> Result<&'a T, &'static str> {
+    let indices: Vec<usize> = (0..rows.len()).collect();
+    let mut matched = decide(&indices, mode, |&i| pred(&rows[i]), |&i| Ok(i))?;
+    let idx = matched.pop().ok_or("TABLE_NO_MATCH")?;
+    Ok(&rows[idx])
+}
+
+pub(crate) fn lookup_unique<'a, T>(
+    rows: &'a [T],
+    pred: impl Fn(&T) -> bool,
+) -> Result<&'a T, &'static str> {
+    lookup_by_mode(rows, Mode::Unique, pred)
+}
+
+pub(crate) fn lookup_ordered<'a, T>(
+    rows: &'a [T],
+    pred: impl Fn(&T) -> bool,
+) -> Result<&'a T, &'static str> {
+    lookup_by_mode(rows, Mode::Ordered, pred)
+}
 
 pub(crate) fn table_of(f: &Value) -> Vec<Value> {
     f.get("table").and_then(Value::as_array).cloned().unwrap_or_default()
@@ -9,7 +34,7 @@ pub(crate) fn rules_of(f: &Value) -> Vec<Value> {
     f.get("rules").and_then(Value::as_array).cloned().unwrap_or_default()
 }
 pub(crate) fn pick_row(table: &[Value], pred: impl Fn(&Value) -> bool) -> Result<Value, String> {
-    lut::lookup_unique(table, pred).cloned().map_err(|e| e.to_string())
+    lookup_unique(table, pred).cloned().map_err(|e| e.to_string())
 }
 pub(crate) fn out(row: &Value, keys: &[&str]) -> Value {
     let mut m = Map::new();
@@ -61,7 +86,7 @@ macro_rules! decide_bool_row {
     };
 }
 pub(crate) fn decide_unique<F, O>(rows: &[F], pred: impl Fn(&F) -> bool, map: impl Fn(&F) -> O) -> Result<O, String> {
-    lut::lookup_unique(rows, pred).map(|row| map(row)).map_err(|e| e.to_string())
+    lookup_unique(rows, pred).map(map).map_err(|e| e.to_string())
 }
 
 macro_rules! unique_decide {

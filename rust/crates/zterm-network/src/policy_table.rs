@@ -5,7 +5,7 @@
 //! a small expression language plus generic state effects. This module is runtime
 //! infrastructure (like `pipeline_runtime::operators::lut`), not a policy owner.
 
-use pipeline_runtime::operators::lut;
+use crate::chip_decide;
 use serde_json::{json, Map, Value};
 
 fn get_path<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
@@ -588,9 +588,9 @@ pub fn eval_table_match(spec: &Value) -> Result<Value, String> {
     };
     let ordered = spec.get("ordered").and_then(Value::as_bool).unwrap_or(false);
     let matched = if ordered {
-        lut::lookup_ordered(table, row_matches).map_err(|error| error.to_string())?
+        chip_decide::lookup_ordered(table, row_matches).map_err(|error| error.to_string())?
     } else {
-        lut::lookup_unique(table, row_matches).map_err(|error| error.to_string())?
+        chip_decide::lookup_unique(table, row_matches).map_err(|error| error.to_string())?
     };
     let row_ctx = json!({
         "input": input,

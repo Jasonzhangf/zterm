@@ -1,4 +1,5 @@
 export * from './layout/profile';
+export * from './config/canonical-ontology';
 export * from './react/pane-profile';
 export * from './react/pane-stage';
 export * from './react/pane-tabs';

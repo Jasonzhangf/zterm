@@ -235,9 +235,14 @@ const WINDOWS_KEY_FALLBACK_CODES: &[(&str, &str)] = &[
 ];
 
 fn lookup_scancode(code: &str) -> Option<WindowsScancodeSpec> {
-    lut::lookup_unique(WINDOWS_DOM_CODE_SCANCODES, |entry| entry.code == code)
-        .ok()
-        .copied()
+    appsdk_table_engine::decide(
+        WINDOWS_DOM_CODE_SCANCODES,
+        appsdk_table_engine::Mode::Unique,
+        |entry| entry.code == code,
+        |entry| Ok(*entry),
+    )
+    .ok()
+    .and_then(|mut matched| matched.pop())
 }
 
 pub fn dom_code_to_windows_scancode(code: &str, key: &str) -> Option<(u16, u16, bool)> {

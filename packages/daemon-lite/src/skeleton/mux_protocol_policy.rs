@@ -132,8 +132,11 @@ fn unique_rule_or_none<'a, R, P>(
 where
     P: Fn(&R) -> bool,
 {
+    let indices: Vec<usize> = (0..rules.len()).collect();
     mux::mux_result_lazy(
-        lut::lookup_unique(rules, predicate),
+        table_engine::decide(&indices, table_engine::Mode::Unique, |&i| predicate(&rules[i]), |&i| Ok(i))
+            .and_then(|mut matched| matched.pop().ok_or("TABLE_NO_MATCH"))
+            .map(|idx| &rules[idx]),
         |rule| Ok(Some(rule)),
         |err| {
             mux::mux2_lazy(

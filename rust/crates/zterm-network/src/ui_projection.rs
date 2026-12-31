@@ -323,7 +323,7 @@ fn chip_decide_ota_button(
     cold: &UiProjectionColdPolicy,
     request: UiProjectionOtaButtonRequest,
 ) -> Result<UiProjectionOtaButtonOutcome, String> {
-    let rule = lut::lookup_unique(
+    let rule = crate::chip_decide::lookup_unique(
         cold.ota_button,
         |row| cmp::eq(row.state, request.state.as_str()),
     )
@@ -366,7 +366,7 @@ fn chip_decide_network_route(
     cold: &UiProjectionColdPolicy,
     request: UiProjectionNetworkRouteRequest,
 ) -> Result<UiProjectionNetworkRouteOutcome, String> {
-    let rule = lut::lookup_unique(
+    let rule = crate::chip_decide::lookup_unique(
         cold.network_route,
         |row| cmp::eq(row.state, request.state.as_str()),
     )
@@ -395,7 +395,7 @@ fn chip_decide_stream_lifecycle(
     cold: &UiProjectionColdPolicy,
     request: UiProjectionStreamLifecycleRequest,
 ) -> Result<UiProjectionStreamLifecycleOutcome, String> {
-    let rule = lut::lookup_unique(
+    let rule = crate::chip_decide::lookup_unique(
         cold.stream_lifecycle,
         |row| cmp::eq(row.state, request.state.as_str()),
     )
@@ -439,7 +439,7 @@ fn chip_decide_viewport_zoom(
     cold: &UiProjectionColdPolicy,
     request: UiProjectionViewportZoomRequest,
 ) -> Result<UiProjectionViewportZoomOutcome, String> {
-    let rule = lut::lookup_unique(
+    let rule = crate::chip_decide::lookup_unique(
         cold.viewport_zoom,
         |row| cmp::eq(row.0, request.state.as_str()),
     )
@@ -469,7 +469,7 @@ fn chip_decide_file_transfer(
     cold: &UiProjectionColdPolicy,
     request: UiProjectionFileTransferRequest,
 ) -> Result<UiProjectionFileTransferOutcome, String> {
-    let rule = lut::lookup_unique(
+    let rule = crate::chip_decide::lookup_unique(
         cold.file_transfer,
         |row| cmp::eq(row.state, request.state.as_str()),
     )
@@ -501,7 +501,7 @@ fn chip_decide_transport_session_status(
     cold: &UiProjectionColdPolicy,
     request: UiProjectionTransportSessionStatusRequest,
 ) -> Result<UiProjectionTransportSessionStatusOutcome, String> {
-    let rule = lut::lookup_unique(
+    let rule = crate::chip_decide::lookup_unique(
         cold.transport_session_status,
         |row| cmp::eq(row.status, request.status.as_str()),
     )
@@ -530,7 +530,7 @@ fn chip_decide_session_runtime_capability(
     request: UiProjectionSessionRuntimeCapabilityRequest,
 ) -> Result<UiProjectionSessionRuntimeCapabilityOutcome, String> {
     let state = request.state.as_deref().unwrap_or("");
-    let rule = lut::lookup_unique(
+    let rule = crate::chip_decide::lookup_unique(
         cold.session_runtime_capability,
         |row| cmp::eq(row.state, state),
     )

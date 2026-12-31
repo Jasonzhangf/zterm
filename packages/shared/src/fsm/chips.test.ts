@@ -64,8 +64,8 @@ describe('@zterm/shared CompositeChip compiler, table-engine WASM lifecycle & On
     expect(out).toEqual({ label: 'zt:atlas', len: 8 });
     expect(outer.inspect().graph.nodes).toEqual(['normalize', 'project']);
     expect(threeStep.run({ bonus: 2 }, ' abc ')).toBe(true);
-    expect(SHARED_ONTOLOGY_OBJECTS.length).toBeGreaterThanOrEqual(17);
-    expect(SHARED_ONTOLOGY_RELATIONS.length).toBeGreaterThanOrEqual(16);
+    expect(SHARED_ONTOLOGY_OBJECTS.length).toBe(18);
+    expect(SHARED_ONTOLOGY_RELATIONS.length).toBe(23);
   });
 
   it('preserves WASM binding across ordinary JS guard errors and resets only on WebAssembly.RuntimeError', () => {

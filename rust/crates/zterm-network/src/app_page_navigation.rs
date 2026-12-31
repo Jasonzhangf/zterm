@@ -322,7 +322,7 @@ fn chip_decide_transition(
 ) -> Result<AppPageNavTransitionOutcome, String> {
     let event_type = facts.event.event_type.as_str();
     let state = facts.memory.state.as_str();
-    let matched = lut::lookup_unique(cold.transitions, |rule| {
+    let matched = crate::chip_decide::lookup_unique(cold.transitions, |rule| {
         logic::and3(
             rule.states.contains(&state),
             rule.op == event_type,

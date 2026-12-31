@@ -7,7 +7,8 @@ include!("generated/encoder_fsm_tables.rs");
 use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
-use pipeline_runtime::operators::{logic, lut};
+use appsdk_table_engine::{decide, Mode};
+use pipeline_runtime::operators::logic;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncoderLifecycleState {
@@ -247,14 +248,23 @@ fn evaluate_encoder_transition(
     memory: &EncoderMemory,
     event: &EncoderEvent,
 ) -> Result<(EncoderMemory, bool), &'static str> {
-    let rule = lut::lookup_unique(rules, |rule| {
-        logic::and((rule.state)(memory.state), (rule.fact)(memory, event, &()))
-    })
+    let indices: Vec<usize> = (0..rules.len()).collect();
+    let rule_idx = decide(
+        &indices,
+        Mode::Unique,
+        |&i| {
+            let rule = &rules[i];
+            logic::and((rule.state)(memory.state), (rule.fact)(memory, event, &()))
+        },
+        |&i| Ok(i),
+    )
+    .and_then(|mut matched| matched.pop().ok_or("TABLE_NO_MATCH"))
     .map_err(|err| {
         (err == "TABLE_NO_MATCH")
             .then_some("unhandled encoder transition")
             .unwrap_or(err)
     })?;
+    let rule = &rules[rule_idx];
     (rule.op)(memory, event, &())
 }
 

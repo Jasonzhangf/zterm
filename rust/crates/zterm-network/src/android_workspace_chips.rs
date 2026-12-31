@@ -9,7 +9,7 @@
 use zterm_chip_wrapper::zterm_chips_typed;
 use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
-use pipeline_runtime::operators::lut;
+use crate::chip_decide;
 use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
@@ -76,7 +76,7 @@ fn row_matches_exact(row: &Value, facts: &Value) -> bool {
 }
 
 fn pick_exact_rows(rows: &[Value], facts: &Value, ordered: bool) -> Result<Value, String> {
-    let matched = mux::mux2_lazy(ordered, (), |_| lut::lookup_ordered(rows, |row| row_matches_exact(row, facts)), |_| lut::lookup_unique(rows, |row| row_matches_exact(row, facts)));
+    let matched = mux::mux2_lazy(ordered, (), |_| chip_decide::lookup_ordered(rows, |row| row_matches_exact(row, facts)), |_| chip_decide::lookup_unique(rows, |row| row_matches_exact(row, facts)));
     matched.cloned().map_err(|err| err.to_string())
 }
 
@@ -95,7 +95,7 @@ fn decide_ordered(_: &AndroidWorkspaceColdPolicy, f: Value) -> Result<Value, Str
 fn decide_fact(_: &AndroidWorkspaceColdPolicy, f: Value) -> Result<Value, String> {
     let rows = table_of(&f);
     let flags = input_of(&f);
-    lut::lookup_ordered(&rows, |row| {
+    chip_decide::lookup_ordered(&rows, |row| {
         mux::mux2_lazy(js(row, "fact")
             .len()
             .gt(&0), (), |_| jb(&flags, js(row, "fact")), |_| false)
@@ -111,7 +111,7 @@ fn decide_range(_: &AndroidWorkspaceColdPolicy, f: Value) -> Result<Value, Strin
     let value = jf(&input, "value").unwrap_or(0.0);
     let min_field = js(&input, "minField");
     let max_field = js(&input, "maxField");
-    lut::lookup_ordered(&rows, |row| {
+    chip_decide::lookup_ordered(&rows, |row| {
         let min_ok = opt_number(row, min_field).map_or(true, |bound| value >= bound);
         let max_ok = opt_number(row, max_field).map_or(true, |bound| value <= bound);
         row_matches_exact(row, &facts) && min_ok && max_ok
@@ -198,7 +198,7 @@ fn decide_stream_member(_: &AndroidWorkspaceColdPolicy, f: Value) -> Result<Valu
     let issue = js(&input, "issue");
     let flags = stream_member_flags(&input);
     let passed = flags.get(check_index.max(0) as usize).copied().unwrap_or(false);
-    lut::lookup_unique(&rows, |row| js(row, "issue") == issue && jb(row, "accept") == passed)
+    chip_decide::lookup_unique(&rows, |row| js(row, "issue") == issue && jb(row, "accept") == passed)
         .cloned()
         .map_err(|err| err.to_string())
 }
@@ -305,7 +305,7 @@ fn decide_state_fact(_: &AndroidWorkspaceColdPolicy, f: Value) -> Result<Value, 
     let input = input_of(&f);
     let state = js(&input, "state");
     let flags = input.get("facts").cloned().unwrap_or(Value::Null);
-    lut::lookup_ordered(&rows, |row| {
+    chip_decide::lookup_ordered(&rows, |row| {
         let row_state = js(row, "state");
         (row_state == "any" || row_state == state) && jb(&flags, js(row, "fact"))
     })
@@ -318,7 +318,7 @@ fn decide_state_fact_unique(_: &AndroidWorkspaceColdPolicy, f: Value) -> Result<
     let input = input_of(&f);
     let state = js(&input, "state");
     let flags = input.get("facts").cloned().unwrap_or(Value::Null);
-    lut::lookup_unique(&rows, |row| {
+    chip_decide::lookup_unique(&rows, |row| {
         let row_state = js(row, "state");
         (row_state == "any" || row_state == state) && jb(&flags, js(row, "fact"))
     })
@@ -335,7 +335,7 @@ fn decide_remote_window_recovery(_: &AndroidWorkspaceColdPolicy, request: Value)
 fn decide_focus(_: &AndroidWorkspaceColdPolicy, f: Value) -> Result<Value, String> {
     let rows = table_of(&f);
     let conditions = workspace_focus_conditions(&input_of(&f));
-    lut::lookup_unique(&rows, |row| jb(&conditions, js(row, "condition")))
+    chip_decide::lookup_unique(&rows, |row| jb(&conditions, js(row, "condition")))
         .cloned()
         .map_err(|err| err.to_string())
 }

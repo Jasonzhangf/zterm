@@ -9,6 +9,7 @@ name = "terminal_wasm"
 crate-type = ["cdylib"]
 
 [dependencies]
+appsdk-table-engine.workspace = true
 appsdk-chip-compiler.workspace = true
 pipeline_runtime.workspace = true
 zterm-chip-wrapper = { path = "../zterm-chip-wrapper" }

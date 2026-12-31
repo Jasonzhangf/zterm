@@ -7,6 +7,7 @@
 
 use appsdk_chip_compiler::compile_chips;
 use crate::endpoint_host::{is_tailscale_cgnat_ipv4, parse_rfc1918_ipv4};
+use crate::chip_decide;
 use pipeline_runtime::operators::lut;
 use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -19,13 +20,13 @@ pub struct CliHubColdPolicy;
 pub const DEFAULT_CLI_HUB_COLD_POLICY: CliHubColdPolicy = CliHubColdPolicy;
 
 fn decide_unique<F, O>(rows: &[F], pred: impl Fn(&F) -> bool, map: impl Fn(&F) -> O) -> Result<O, String> {
-    lut::lookup_unique(rows, pred)
+    chip_decide::lookup_unique(rows, pred)
         .map(|row| map(row))
         .map_err(|error| error.to_string())
 }
 
 fn decide_ordered<F, O>(rows: &[F], pred: impl Fn(&F) -> bool, map: impl Fn(&F) -> O) -> Result<O, String> {
-    lut::lookup_ordered(rows, pred)
+    chip_decide::lookup_ordered(rows, pred)
         .map(|row| map(row))
         .map_err(|error| error.to_string())
 }

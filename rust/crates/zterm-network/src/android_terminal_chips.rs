@@ -9,7 +9,7 @@
 use zterm_chip_wrapper::zterm_chips_linear;
 use crate::chip_decide::classify_value;
 use appsdk_chip_compiler::compile_chips;
-use pipeline_runtime::operators::lut;
+use crate::chip_decide;
 use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
@@ -45,7 +45,7 @@ fn pick_facts(table: &[Value], facts: &Value) -> Result<Value, String> {
         .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
         .unwrap_or_default();
     let pred = |row: &Value| entries.iter().all(|(k, v)| row.get(k).map_or(true, |rv| rv == v));
-    lut::lookup_unique(table, pred).cloned().map_err(|e| e.to_string())
+    chip_decide::lookup_unique(table, pred).cloned().map_err(|e| e.to_string())
 }
 fn key_object(f: &Value, keys: &[&str]) -> Value {
     Value::Object(keys.iter().map(|k| ((*k).to_string(), f.get(*k).cloned().unwrap_or(Value::Null))).collect())

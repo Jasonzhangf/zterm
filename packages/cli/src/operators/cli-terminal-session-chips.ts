@@ -33,7 +33,7 @@ export interface CliSessionLocalCommandRouteRow {
   readonly delta: number;
 }
 
-// @table:decisions id=cli_terminal_session_chips.cli_session_local_command_route_table module=cli_terminal_session_chips object=ConnectionRoute
+// @table:decisions id=cli_terminal_session_chips.cli_session_local_command_route_table module=cli_terminal_session_chips object=TerminalSession
 export const CLI_SESSION_LOCAL_COMMAND_ROUTE_TABLE: readonly CliSessionLocalCommandRouteRow[] =
   Object.freeze([
     { commandKey: 'close', action: 'request-normal-cleanup', delta: 0 },

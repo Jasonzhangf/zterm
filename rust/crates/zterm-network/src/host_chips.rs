@@ -4,7 +4,7 @@
 
 use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
-use pipeline_runtime::operators::lut;
+use crate::chip_decide;
 use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
@@ -70,7 +70,7 @@ fn decide_windows_remote(_: &HostColdPolicy, f: Value) -> Result<Value, String> 
     let rows = f["table"].get("rows").and_then(Value::as_array).cloned().unwrap_or_default();
     let fact = js(&f, "fact");
     let pred = |row: &Value| row.get("fact").and_then(Value::as_str) == Some(fact.as_str());
-    let row = lut::lookup_unique(&rows, pred).cloned().map_err(|e| e.to_string())?;
+    let row = chip_decide::lookup_unique(&rows, pred).cloned().map_err(|e| e.to_string())?;
     Ok(json!({
         "fact": row["fact"],
         "primaryOperator": row["op"],
