@@ -1021,4 +1021,137 @@ describe('useRemoteWindowViewport geometry owner', () => {
       vi.useRealTimers();
     }
   });
+
+  it('recovers pre-IME height from actualLayoutShrinkPx when ResizeObserver fired before imeActive and tracks live pane width', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-31T05:30:00.000Z'));
+      vi.stubGlobal('innerWidth', 394);
+      vi.stubGlobal('innerHeight', 387);
+      let rect = new DOMRect(0, 0, 394, 611);
+      const surface = document.createElement('div');
+      surface.getBoundingClientRect = () => rect;
+      const locked = lockedState(true);
+      const receiverFrameSize = { width: 1160, height: 1464 };
+      const focusedWindowSlotRef = { current: null };
+      const videoSurfaceRef = { current: surface };
+      const floatingOverlayRef = { current: null };
+      const onResetGestures = vi.fn();
+
+      const { result, rerender } = renderHook(
+        ({
+          keyboardOcclusionPx,
+          actualLayoutShrinkPx,
+          orientationLandscape,
+        }: {
+          keyboardOcclusionPx: number;
+          actualLayoutShrinkPx: number;
+          orientationLandscape: boolean;
+        }) => useRemoteWindowViewport({
+          state: locked,
+          receiverFrameSize,
+          focusedWindowSlotRef,
+          videoSurfaceRef,
+          floatingOverlayRef,
+          bottomChromeInsetPx: 48,
+          bottomInsetPx: 48,
+          keyboardOcclusionPx,
+          actualLayoutShrinkPx,
+          orientationLandscape,
+          persistentBottomDockReservePx: 56,
+          workspaceQuad: true,
+          onResetGestures,
+        }),
+        {
+          initialProps: {
+            keyboardOcclusionPx: 0,
+            actualLayoutShrinkPx: 0,
+            orientationLandscape: false,
+          },
+        },
+      );
+
+      expect(result.current.baseSurfaceSize).toEqual({ width: 394, height: 611 });
+      expect(result.current.verticalAlign).toBe('top');
+
+      // Simulate race: width narrows (e.g. rail) and height shrinks >3s before keyboardOcclusionPx arrives.
+      rect = new DOMRect(0, 0, 298, 331);
+      act(() => {
+        vi.advanceTimersByTime(4000);
+        window.dispatchEvent(new Event('resize'));
+        vi.advanceTimersByTime(50);
+      });
+      rerender({
+        keyboardOcclusionPx: 280,
+        actualLayoutShrinkPx: 280,
+        orientationLandscape: false,
+      });
+
+      // Live width 298 is preserved (no stale 394 right-edge clip) and pre-IME height recovers via actualLayoutShrinkPx.
+      expect(result.current.baseSurfaceSize).toEqual({ width: 298, height: 611 });
+      expect(result.current.verticalAlign).toBe('top');
+      expect(result.current.fullscreenViewport.panY).toBeLessThan(0);
+      expect(result.current.imeActive).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('lifts fully when explicit keyboard request clears a fresh upper-half click anchor', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-31T05:35:00.000Z'));
+      vi.stubGlobal('innerWidth', 394);
+      vi.stubGlobal('innerHeight', 667);
+      let height = 580;
+      const surface = document.createElement('div');
+      surface.getBoundingClientRect = () => new DOMRect(0, 0, 394, height);
+      const locked = lockedState(true);
+      const receiverFrameSize = { width: 1160, height: 1464 };
+      const focusedWindowSlotRef = { current: null };
+      const videoSurfaceRef = { current: surface };
+      const floatingOverlayRef = { current: null };
+      const onResetGestures = vi.fn();
+      const lastTappedNormalizedYRef = {
+        current: { normalizedY: 0.12, atMs: Date.now() - 300 } as number | { normalizedY: number; atMs: number } | null,
+      };
+      const { result, rerender } = renderHook(
+        ({ keyboardOcclusionPx, actualLayoutShrinkPx }: { keyboardOcclusionPx: number; actualLayoutShrinkPx: number }) =>
+          useRemoteWindowViewport({
+            state: locked,
+            receiverFrameSize,
+            focusedWindowSlotRef,
+            videoSurfaceRef,
+            floatingOverlayRef,
+            bottomChromeInsetPx: 48,
+            bottomInsetPx: 48,
+            keyboardOcclusionPx,
+            actualLayoutShrinkPx,
+            orientationLandscape: false,
+            persistentBottomDockReservePx: 56,
+            workspaceQuad: true,
+            lastTappedNormalizedYRef,
+            onResetGestures,
+          }),
+        { initialProps: { keyboardOcclusionPx: 0, actualLayoutShrinkPx: 0 } },
+      );
+
+      // Fresh upper-half tap keeps panY at 0 initially.
+      height = 300;
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+        vi.advanceTimersByTime(50);
+      });
+      rerender({ keyboardOcclusionPx: 280, actualLayoutShrinkPx: 280 });
+      expect(result.current.fullscreenViewport.panY).toBe(0);
+
+      // Explicit keyboard / input corner toggle clears tap anchor -> full overlap lift.
+      lastTappedNormalizedYRef.current = null;
+      rerender({ keyboardOcclusionPx: 279, actualLayoutShrinkPx: 279 });
+      rerender({ keyboardOcclusionPx: 280, actualLayoutShrinkPx: 280 });
+      expect(result.current.fullscreenViewport.panY).toBeLessThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

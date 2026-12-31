@@ -169,6 +169,7 @@ const TerminalStageShell = ReactMemo(
     onPreviewRailReorder,
     onQuadLayoutEdgeDrop,
     onVisiblePreviewPanesChange,
+    landscape: landscapeProp,
   }: {
     interactiveSession: Session | null;
     sessionBufferStore?: SessionRenderBufferStore | null;
@@ -237,11 +238,13 @@ const TerminalStageShell = ReactMemo(
     onPreviewRailReorder?: (fromPaneId: string, toPaneId: string) => void;
     onQuadLayoutEdgeDrop?: (edge: 'top' | 'bottom' | 'left' | 'right') => void;
     onVisiblePreviewPanesChange?: (visiblePaneIds: ReadonlySet<string>) => void;
+    landscape?: boolean;
   }) {
-    const landscape =
+    const landscape = landscapeProp ?? (
       typeof window !== "undefined"
         ? resolveTerminalOrientation() === "landscape"
-        : false;
+        : false
+    );
     const [splitMenuPaneId, setSplitMenuPaneId] = useState<string | null>(null);
     useEffect(() => { setSplitMenuPaneId(null); }, [activePaneId, zoomedPaneId]);
     useEffect(() => {
@@ -588,6 +591,7 @@ return undefined;
     prev.canSplitPane === next.canSplitPane &&
     prev.onTogglePaneZoom === next.onTogglePaneZoom &&
     prev.activePaneId === next.activePaneId &&
+    prev.landscape === next.landscape &&
     prev.terminalChromeTopPx === next.terminalChromeTopPx &&
     prev.terminalChromeBottomPx === next.terminalChromeBottomPx &&
     resolveRenderedSessionsInputEpochKey(

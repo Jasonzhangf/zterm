@@ -317,6 +317,8 @@ pub struct KeyboardViewportProjectionOutcome {
     pub viewport_already_resized: bool,
     pub keyboard_lift_px: f64,
     pub shell_height: f64,
+    pub orientation_viewport_height: f64,
+    pub is_landscape: bool,
     pub keep_pre_ime_height: bool,
     pub height_source: String,
     pub sync_stable_height: bool,
@@ -955,6 +957,23 @@ fn chip_decide_keyboard_viewport(
         cmp::gt(keyboard_occlusion_px, 0.0),
         cmp::gt(keyboard_lift_px, 0.0),
     );
+    let non_ime_h = mux::mux2(
+        cmp::gt(facts.cur_layout_h, 0.0),
+        facts.cur_layout_h,
+        facts.raw_shell_h,
+    );
+    let orientation_viewport_height = mux::mux2(
+        logic::and(ime_active, cmp::gt(facts.base_layout_h, 0.0)),
+        facts.base_layout_h,
+        non_ime_h,
+    );
+    let is_landscape = logic::and(
+        logic::and(
+            cmp::gt(facts.layout_viewport_width, 0.0),
+            cmp::gt(orientation_viewport_height, 0.0),
+        ),
+        cmp::gt(facts.layout_viewport_width, orientation_viewport_height),
+    );
 
     Ok(KeyboardViewportProjectionOutcome {
         normalized_inset_px,
@@ -963,6 +982,8 @@ fn chip_decide_keyboard_viewport(
         viewport_already_resized,
         keyboard_lift_px,
         shell_height,
+        orientation_viewport_height,
+        is_landscape,
         keep_pre_ime_height: shell_rule.keep_pre_ime_height,
         height_source: shell_rule.height_source.to_string(),
         sync_stable_height: shell_rule.sync_stable_height,
@@ -1535,5 +1556,78 @@ mod tests {
             .run(&swapped_policy, req)
             .unwrap();
         assert_eq!(swapped_out.remaining_keyboard_overlay_px, 70.0);
+    }
+
+    #[test]
+    fn keyboard_projection_preserves_pre_ime_orientation_for_harmony_portrait_and_foldable() {
+        let pura_x = viewport_keyboard_projection_chips()
+            .run(
+                &DEFAULT_VIEWPORT_IME_PROJECTION_COLD_POLICY,
+                KeyboardViewportProjectionRequest {
+                    reported_keyboard_inset_px: 280.0,
+                    device_pixel_ratio: 3.0,
+                    layout_viewport_width: 394.0,
+                    stable_layout_viewport_height: 667.0,
+                    current_layout_viewport_height: 387.0,
+                    raw_shell_height: 387.0,
+                    visual_viewport_height: 387.0,
+                    visual_viewport_offset_top: 0.0,
+                    has_visual_viewport: true,
+                    is_android: false,
+                    terminal_keyboard_requested: true,
+                    viewport_already_resized_override: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(pura_x.orientation_viewport_height, 667.0);
+        assert!(!pura_x.is_landscape);
+        assert_eq!(pura_x.actual_layout_shrink_px, 280.0);
+        assert!(pura_x.viewport_already_resized);
+        assert!(pura_x.ime_active);
+
+        let foldable = viewport_keyboard_projection_chips()
+            .run(
+                &DEFAULT_VIEWPORT_IME_PROJECTION_COLD_POLICY,
+                KeyboardViewportProjectionRequest {
+                    reported_keyboard_inset_px: 280.0,
+                    device_pixel_ratio: 3.0,
+                    layout_viewport_width: 643.0,
+                    stable_layout_viewport_height: 667.0,
+                    current_layout_viewport_height: 387.0,
+                    raw_shell_height: 387.0,
+                    visual_viewport_height: 387.0,
+                    visual_viewport_offset_top: 0.0,
+                    has_visual_viewport: true,
+                    is_android: false,
+                    terminal_keyboard_requested: true,
+                    viewport_already_resized_override: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(foldable.orientation_viewport_height, 667.0);
+        assert!(!foldable.is_landscape);
+        assert_eq!(foldable.actual_layout_shrink_px, 280.0);
+
+        let real_landscape = viewport_keyboard_projection_chips()
+            .run(
+                &DEFAULT_VIEWPORT_IME_PROJECTION_COLD_POLICY,
+                KeyboardViewportProjectionRequest {
+                    reported_keyboard_inset_px: 0.0,
+                    device_pixel_ratio: 2.0,
+                    layout_viewport_width: 800.0,
+                    stable_layout_viewport_height: 394.0,
+                    current_layout_viewport_height: 394.0,
+                    raw_shell_height: 394.0,
+                    visual_viewport_height: 394.0,
+                    visual_viewport_offset_top: 0.0,
+                    has_visual_viewport: true,
+                    is_android: false,
+                    terminal_keyboard_requested: false,
+                    viewport_already_resized_override: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(real_landscape.orientation_viewport_height, 394.0);
+        assert!(real_landscape.is_landscape);
     }
 }

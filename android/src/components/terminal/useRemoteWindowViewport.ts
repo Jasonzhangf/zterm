@@ -47,6 +47,9 @@ export interface UseRemoteWindowViewportOptions {
   bottomInsetPx: number;
   bottomChromeInsetPx: number;
   keyboardOcclusionPx?: number;
+  actualLayoutShrinkPx?: number;
+  orientationLandscape?: boolean;
+  focusedWindowSlotSize?: SurfaceSize | null;
   lastTappedNormalizedYRef?: MutableRefObject<RemoteWindowTapAnchor>;
   quickBarDockRef?: RefObject<HTMLDivElement | null>;
   extraBottomDockHeightPx?: number;
@@ -129,10 +132,28 @@ function selectTallestPreImeSurface(
   return tallest ? { width: tallest.width, height: tallest.height } : null;
 }
 
-function resolveOrientationProjectionPolicy(workspaceQuad: boolean) {
-  const orientation = typeof window !== 'undefined' && window.innerWidth > window.innerHeight
-    ? 'landscape'
-    : 'portrait';
+function resolveImeBaseSurfaceSize(
+  locked: SurfaceSize | null,
+  current: SurfaceSize | null,
+  imeActive: boolean,
+  actualLayoutShrinkPx: number,
+): SurfaceSize | null {
+  if (!current) return imeActive ? locked : null;
+  if (!imeActive) return current;
+  const synthesizedHeight = actualLayoutShrinkPx >= 24
+    ? current.height + Math.round(actualLayoutShrinkPx)
+    : current.height;
+  return {
+    width: current.width,
+    height: Math.max(locked?.height ?? 0, current.height, synthesizedHeight),
+  };
+}
+
+function resolveOrientationProjectionPolicy(workspaceQuad: boolean, orientationLandscape?: boolean) {
+  const isLandscape = typeof orientationLandscape === 'boolean'
+    ? orientationLandscape
+    : (typeof window !== 'undefined' && window.innerWidth > window.innerHeight);
+  const orientation = isLandscape ? 'landscape' : 'portrait';
   const projection = workspaceQuad ? (`quad-${orientation}` as const) : orientation;
   return {
     projection,
@@ -149,6 +170,9 @@ export function useRemoteWindowViewport({
   bottomInsetPx,
   bottomChromeInsetPx,
   keyboardOcclusionPx = 0,
+  actualLayoutShrinkPx = 0,
+  orientationLandscape,
+  focusedWindowSlotSize = null,
   lastTappedNormalizedYRef,
   quickBarDockRef,
   extraBottomDockHeightPx = 0,
@@ -168,10 +192,17 @@ export function useRemoteWindowViewport({
   const [quickBarHeightPx, setQuickBarHeightPx] = useState(0);
   const [landscapeFullscreen, setLandscapeFullscreen] = useState(false);
   const [verticalAlign, setVerticalAlign] = useState<RemoteWindowVerticalAlign>(
-    () => resolveOrientationProjectionPolicy(effectiveWorkspaceQuad).policy.verticalAlign,
+    () => resolveOrientationProjectionPolicy(effectiveWorkspaceQuad, orientationLandscape).policy.verticalAlign,
   );
   const verticalAlignRef = useRef<RemoteWindowVerticalAlign>(verticalAlign);
   verticalAlignRef.current = verticalAlign;
+  const safeActualLayoutShrinkPx = Math.max(0, Math.round(actualLayoutShrinkPx));
+  const actualLayoutShrinkPxRef = useRef(safeActualLayoutShrinkPx);
+  actualLayoutShrinkPxRef.current = safeActualLayoutShrinkPx;
+  const orientationLandscapeRef = useRef(orientationLandscape);
+  orientationLandscapeRef.current = orientationLandscape;
+  const focusedWindowSlotW = focusedWindowSlotSize?.width ?? 0;
+  const focusedWindowSlotH = focusedWindowSlotSize?.height ?? 0;
   const lockedBaseSurfaceSizeRef = useRef<SurfaceSize | null>(null);
   const preImeSurfaceHistoryRef = useRef<Array<{ width: number; height: number; atMs: number }>>([]);
   const prevImeLiftActiveRef = useRef(false);
@@ -232,9 +263,18 @@ export function useRemoteWindowViewport({
       height: surfaceSize.height + imeSignalFacts.effectiveKeyboardOcclusionPx,
     };
   }
-  const baseSurfaceSize = imeLiftActive && lockedBaseSurfaceSizeRef.current
-    ? lockedBaseSurfaceSizeRef.current
-    : surfaceSize;
+  const rawBaseSurface = resolveImeBaseSurfaceSize(
+    lockedBaseSurfaceSizeRef.current,
+    surfaceSize,
+    imeLiftActive,
+    safeActualLayoutShrinkPx,
+  );
+  const rawBaseW = rawBaseSurface?.width ?? 0;
+  const rawBaseH = rawBaseSurface?.height ?? 0;
+  const baseSurfaceSize = useMemo<SurfaceSize | null>(
+    () => (rawBaseW > 0 && rawBaseH > 0 ? { width: rawBaseW, height: rawBaseH } : null),
+    [rawBaseW, rawBaseH],
+  );
   // Only free splits extend the surface for vertical scrolling. Quad panes
   // and Android touch-screen targets always use 'fit' auto-fit bounds so
   // portrait phones are never cropped or swallowed by local scroll-panning.
@@ -291,9 +331,15 @@ return (!rect || rect.width <= 0 || rect.height <= 0) ? (surfaceSize) : ({ width
     const clamped = lockFullscreenViewportRef.current
       ? initialFullscreenViewport
       : (() => {
+          const baseMeasuredSurface = resolveImeBaseSurfaceSize(
+            lockedBaseSurfaceSizeRef.current,
+            measuredSurfaceSize,
+            imeLiftActive,
+            safeActualLayoutShrinkPx,
+          );
           const effectiveSurface = widthFit
-            ? resolveSplitProjectionSurface(measuredSurfaceSize, displaySourceSize)
-            : measuredSurfaceSize;
+            ? resolveSplitProjectionSurface(baseMeasuredSurface, displaySourceSize)
+            : baseMeasuredSurface;
           const manualLiftAllowancePx = resolveFullscreenManualUpwardLiftAllowancePx(effectiveSurface, {
             widthFit,
             lockFullscreenViewport: lockFullscreenViewportRef.current,
@@ -339,7 +385,7 @@ return (!rect || rect.width <= 0 || rect.height <= 0) ? (surfaceSize) : ({ width
       pendingViewportRef.current = null;
             if ((pending)) setFullscreenViewportState(pending);
     });
-  }, [bottomChromeInsetPx, bottomInsetPx, extraBottomDockHeightPx, focusedWindowSlotRef, persistentBottomDockReservePx, quickBarHeightPx, readSurfaceSize, receiverFrameSize, safeKeyboardOcclusionPx, state, widthFit]);
+  }, [bottomChromeInsetPx, bottomInsetPx, extraBottomDockHeightPx, focusedWindowSlotRef, imeLiftActive, persistentBottomDockReservePx, quickBarHeightPx, readSurfaceSize, receiverFrameSize, safeActualLayoutShrinkPx, safeKeyboardOcclusionPx, state, widthFit]);
 
   const commitFullscreenViewport = useCallback(() => {
         if ((pendingViewportFrameRef.current !== null)) {
@@ -499,7 +545,7 @@ if ((!surface)) return undefined;
       // The window is the orientation fact; a short surface caused by docks
       // or the keyboard is not a device rotation. ResizeObserver still owns
       // the actual surface dimensions used by the shared aspect operator.
-      const { projection, policy } = resolveOrientationProjectionPolicy(effectiveWorkspaceQuad);
+      const { projection, policy } = resolveOrientationProjectionPolicy(effectiveWorkspaceQuad, orientationLandscapeRef.current);
             if ((currentState.mode === 'fullscreen' && measuredOrientationRef.current !== projection)) {
       measuredOrientationRef.current = projection;
       const mode: FullscreenDisplayMode = isAndroidTargetRef.current
@@ -520,9 +566,12 @@ if ((!surface)) return undefined;
       lastAutoImePanRef.current = null;
       }
       }
-      const effectiveBaseSurface = imeLiftActive && lockedBaseSurfaceSizeRef.current
-              ? lockedBaseSurfaceSizeRef.current
-              : next;
+      const effectiveBaseSurface = resolveImeBaseSurfaceSize(
+              lockedBaseSurfaceSizeRef.current,
+              next,
+              imeLiftActive,
+              actualLayoutShrinkPxRef.current,
+            ) ?? next;
       const displaySourceSize = resolveRemoteWindowDisplaySourceSize(
               currentState.target,
               receiverFrameSizeRef.current,
@@ -624,7 +673,7 @@ if ((!surface)) return undefined;
         viewport?.removeEventListener('scroll', handleResize);
       };
 }
-})(), [effectiveWorkspaceQuad, floatingOverlayRef, focusedWindowSlotRef, fullscreenDisplayMode, imeLiftActive, lockedMode, lockedPhase, lockedTargetId, pipActive, receiverFrameH, receiverFrameW, videoSurfaceRef, widthFit, workspacePaneZoomed, sourceWidth, sourceHeight]);
+})(), [effectiveWorkspaceQuad, floatingOverlayRef, focusedWindowSlotH, focusedWindowSlotRef, focusedWindowSlotW, fullscreenDisplayMode, imeLiftActive, lockedMode, lockedPhase, lockedTargetId, orientationLandscape, pipActive, receiverFrameH, receiverFrameW, videoSurfaceRef, widthFit, workspacePaneZoomed, sourceWidth, sourceHeight]);
 
   useEffect(() => () => {
         if ((pendingViewportFrameRef.current !== null)) window.cancelAnimationFrame(pendingViewportFrameRef.current);
@@ -773,8 +822,12 @@ if ((state.phase !== 'targetLocked' || state.mode !== 'fullscreen' || !dock)) {
     ].join('|');
     lastAutoImePanRef.current = { key: autoKey, panY: clamped.panY };
     fullscreenViewportRef.current = clamped;
-    setFullscreenViewportState(clamped);
-  }, [baseSurfaceSize, bottomChromeInsetPx, bottomInsetPx, extraBottomDockHeightPx, focusedWindowSlotRef, fullscreenDisplayMode, lastTappedNormalizedYRef, persistentBottomDockReservePx, projectionSurface, quickBarHeightPx, receiverFrameSize, safeKeyboardOcclusionPx, state, surfaceSize, verticalAlign, widthFit]);
+    setFullscreenViewportState((prev) => (
+      prev.scale === clamped.scale && prev.panX === clamped.panX && prev.panY === clamped.panY
+        ? prev
+        : clamped
+    ));
+  }, [baseSurfaceSize, bottomChromeInsetPx, bottomInsetPx, extraBottomDockHeightPx, focusedWindowSlotH, focusedWindowSlotRef, focusedWindowSlotW, fullscreenDisplayMode, lastTappedNormalizedYRef, persistentBottomDockReservePx, projectionSurface, quickBarHeightPx, receiverFrameSize, safeKeyboardOcclusionPx, state, surfaceSize, verticalAlign, widthFit]);
 
   const isAutoImePan = lastAutoImePanRef.current !== null
     && Math.abs(fullscreenViewport.panY - lastAutoImePanRef.current.panY) <= 1;

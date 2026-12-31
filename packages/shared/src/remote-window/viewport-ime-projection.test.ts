@@ -115,4 +115,42 @@ describe('viewport-ime-projection WASM single PDP', () => {
     expect(resolveRemoteWindowImeActive({ keyboardOcclusionPx: 0, bottomInsetPx: 48, bottomChromeInsetPx: 48 })).toBe(false);
     expect(resolveRemoteWindowImeActive({ keyboardOcclusionPx: 280, bottomInsetPx: 48, bottomChromeInsetPx: 48 })).toBe(true);
   });
+
+  it('preserves pre-IME portrait orientation on HarmonyOS Pura X and unfolded foldables when RESIZE_CONTENT shrinks height', () => {
+    const puraX = resolveKeyboardViewportProjection({
+      reportedKeyboardInsetPx: 280,
+      devicePixelRatio: 3,
+      layoutViewportWidth: 394,
+      stableLayoutViewportHeight: 667,
+      currentLayoutViewportHeight: 387,
+      rawShellHeight: 387,
+      visualViewportHeight: 387,
+      visualViewportOffsetTop: 0,
+      hasVisualViewport: true,
+      isAndroid: false,
+      terminalKeyboardRequested: true,
+    });
+    expect(puraX.orientationViewportHeight).toBe(667);
+    expect(puraX.isLandscape).toBe(false);
+    expect(puraX.actualLayoutShrinkPx).toBe(280);
+    expect(puraX.viewportAlreadyResized).toBe(true);
+    expect(puraX.imeActive).toBe(true);
+
+    const unfoldedFoldable = resolveKeyboardViewportProjection({
+      reportedKeyboardInsetPx: 280,
+      devicePixelRatio: 3,
+      layoutViewportWidth: 643,
+      stableLayoutViewportHeight: 667,
+      currentLayoutViewportHeight: 387,
+      rawShellHeight: 387,
+      visualViewportHeight: 387,
+      visualViewportOffsetTop: 0,
+      hasVisualViewport: true,
+      isAndroid: false,
+      terminalKeyboardRequested: true,
+    });
+    expect(unfoldedFoldable.orientationViewportHeight).toBe(667);
+    expect(unfoldedFoldable.isLandscape).toBe(false);
+    expect(unfoldedFoldable.actualLayoutShrinkPx).toBe(280);
+  });
 });
