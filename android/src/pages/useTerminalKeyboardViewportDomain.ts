@@ -913,9 +913,16 @@ return () => {
         updateKeyboardInset(0);
       }
     };
+    const syncHarmonyGlobalOnResize = () => {
+      if (typeof harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX === 'number' && Number.isFinite(harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX)) {
+        applyHarmonyInset(harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX);
+      }
+    };
+    window.addEventListener('resize', syncHarmonyGlobalOnResize);
     visualViewport?.addEventListener('resize', syncVisualViewportFallback);
     return () => {
       unsubscribeImeInsets();
+      window.removeEventListener('resize', syncHarmonyGlobalOnResize);
       visualViewport?.removeEventListener('resize', syncVisualViewportFallback);
     };
   }, [isAndroid, updateKeyboardInset, updateTerminalKeyboardRequested]);

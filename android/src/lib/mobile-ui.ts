@@ -246,4 +246,10 @@ return result;
     key: 'zterm:remote-window-auto-collapse-after-send:v1',
     fallback: true,
     trueLiteral: '1',
+    falseLiteral: '0' },
+  enterPinMigrated: {
+    kind: 'boolean',
+    key: 'zterm:remote-window-shortcuts:enter-pin-v1',
+    fallback: false,
+    trueLiteral: '1',
     falseLiteral: '0' } });

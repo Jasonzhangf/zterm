@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import {
   REMOTE_WINDOW_COMMON_PRESETS,
@@ -7,6 +8,10 @@ import {
   normalizeRemoteWindowShortcutActions,
   togglePcShortcutCardInCatalog,
 } from './remote-window-shortcut-actions';
+import {
+  readStoredRemoteWindowShortcutActions,
+  writeStoredRemoteWindowShortcutActions,
+} from '../hooks/useRemoteWindowShortcutStorage';
 
 describe('remote-window-shortcut-actions', () => {
   it('provides independent streaming defaults including Cmd+C/V, nav keys, and text phrases', () => {
@@ -104,5 +109,26 @@ describe('remote-window-shortcut-actions', () => {
       (item) => item.keyInput?.key === 'b' && item.keyInput?.code === 'KeyB' && item.keyInput?.metaKey === true,
     );
     expect(presetCmdB?.label).toBe('边栏⌘B');
+  });
+
+  it('pins Enter by default and migrates persisted catalogs once without overriding later unpins', () => {
+    const defaults = createDefaultRemoteWindowShortcutActions();
+    expect(defaults.find((item) => item.id === 'rw-preset-enter')?.pinnedToStrip).toBe(true);
+
+    window.localStorage.clear();
+    const legacy = defaults.map((item) =>
+      item.id === 'rw-preset-enter' ? { ...item, pinnedToStrip: false } : item,
+    );
+    window.localStorage.setItem('zterm:remote-window-shortcuts:v1', JSON.stringify({ items: legacy, updatedAt: 100 }));
+
+    const migrated = readStoredRemoteWindowShortcutActions();
+    expect(migrated.find((item) => item.id === 'rw-preset-enter')?.pinnedToStrip).toBe(true);
+
+    const manuallyUnpinned = migrated.map((item) =>
+      item.id === 'rw-preset-enter' ? { ...item, pinnedToStrip: false } : item,
+    );
+    writeStoredRemoteWindowShortcutActions(manuallyUnpinned);
+    const reread = readStoredRemoteWindowShortcutActions();
+    expect(reread.find((item) => item.id === 'rw-preset-enter')?.pinnedToStrip).toBe(false);
   });
 });

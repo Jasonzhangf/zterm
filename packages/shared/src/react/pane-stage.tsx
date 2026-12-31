@@ -53,6 +53,8 @@ interface PaneStageProps<TTabId extends string> {
   splitTree?: SplitTreeNode<SplitTreeTab>;
   quadLayout?: 'left' | 'right' | 'bottom' | 'top';
   quadMainPaneIds?: readonly string[];
+  /** Reserve bottom clearance on preview rails when a persistent bottom dock overlays the stage. */
+  previewRailBottomReservePx?: number;
   onSelectPreviewRailPane?: (paneId: string) => void;
   /** Live resize intents; cancellation emits the original desired ratio. */
   onSplitResize?: (splitNodeId: string, ratio: number) => void;
@@ -297,6 +299,7 @@ export function PaneStage<TTabId extends string = string>({
   splitTree,
   quadLayout,
   quadMainPaneIds,
+  previewRailBottomReservePx = 0,
   onSelectPreviewRailPane,
   onSplitResize,
   zoomedPaneId,
@@ -312,6 +315,7 @@ if ((splitTree || quadLayout)) return <PaneTreeStage
         tree={splitTree}
         quadLayout={quadLayout}
         quadMainPaneIds={quadMainPaneIds}
+        previewRailBottomReservePx={previewRailBottomReservePx}
         profile={profile}
         slots={slots}
         onSplitResize={onSplitResize}

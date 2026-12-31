@@ -136,6 +136,8 @@ export function useRemoteWindowSideGutterLayout(params: {
   readonly contentRect: { readonly left: number; readonly width: number } | null;
   readonly pipActive: boolean;
   readonly immersiveFullscreen: boolean;
+  readonly imeOpen?: boolean;
+  readonly disableSideRails?: boolean;
   readonly controlsVisible: boolean;
 }): StageSideGutterLayout {
   return resolveStageSideGutterLayout(params);

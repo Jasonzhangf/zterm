@@ -243,6 +243,7 @@ function projectQuad<TTabId extends string>(
   panes: Map<string, Rect>,
   showAddButton: boolean,
   mainPaneIds?: readonly string[],
+  railBottomReservePx = 0,
 ): QuadPreviewRailLayout<TTabId> {
   const rawMainIndex = slots.findIndex((slot) => slot.isActive);
   const mainIndex = rawMainIndex >= 0 ? rawMainIndex : 0;
@@ -253,6 +254,7 @@ function projectQuad<TTabId extends string>(
     stageHeight: size.height,
     showAddButton,
     mainPaneIds,
+    railBottomReservePx,
   });
   const main = slots[mainIndex]!;
   const orderedMainIds = projected.mainSlotRects.map((entry) => entry.id);
@@ -295,6 +297,7 @@ export function PaneTreeStage<TTabId extends string>({
   tree,
   quadLayout: rawQuadLayout,
   quadMainPaneIds,
+  previewRailBottomReservePx = 0,
   profile,
   slots,
   zoomedPaneId,
@@ -310,6 +313,7 @@ export function PaneTreeStage<TTabId extends string>({
   tree?: SplitTreeNode;
   quadLayout?: 'left' | 'right' | 'bottom' | 'top';
   quadMainPaneIds?: readonly string[];
+  previewRailBottomReservePx?: number;
   profile: PaneProfile;
   slots: PaneSlotDefinition<TTabId>[];
   zoomedPaneId?: string | null;
@@ -383,7 +387,7 @@ export function PaneTreeStage<TTabId extends string>({
   const canvas = { width: Math.max(size.width, min.width), height: Math.max(size.height, min.height) };
   const panes = new Map<string, Rect>();
   const splits: SplitRect[] = [];
-  const previewRail = quadLayout && visibleSlots.length > 0 ? projectQuad(quadLayout, visibleSlots, canvas, panes, Boolean(onPreviewRailAdd), quadMainPaneIds) : null;
+  const previewRail = quadLayout && visibleSlots.length > 0 ? projectQuad(quadLayout, visibleSlots, canvas, panes, Boolean(onPreviewRailAdd), quadMainPaneIds, previewRailBottomReservePx) : null;
   if ((!quadLayout && tree && visibleSlots.length === slots.length)) { projectTree(tree, { left: 0, top: 0, ...canvas }, divider, minima, preview, panes, splits); }
   if ((!quadLayout && visibleSlots.length === 1)) { panes.set(visibleSlots[0]!.id, { left: 0, top: 0, ...canvas }); }
     if ((!quadLayout && tree && visibleSlots.length >= 2 && visibleSlots.length < slots.length)) {

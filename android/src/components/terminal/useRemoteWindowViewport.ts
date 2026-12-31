@@ -111,13 +111,15 @@ function resolveTapAnchoredLiftPanY(
     : (safeLift > 0 ? -safeLift : 0);
 }
 
+const PRE_IME_SURFACE_LOOKBACK_MS = 2000;
+
 function selectTallestPreImeSurface(
   history: Array<{ width: number; height: number; atMs: number }>,
   now: number,
   refWidth: number,
 ): SurfaceSize | null {
   const tallest = history
-    .filter((entry) => now - entry.atMs <= 800 && (refWidth <= 0 || Math.abs(entry.width - refWidth) <= 4))
+    .filter((entry) => now - entry.atMs <= PRE_IME_SURFACE_LOOKBACK_MS && (refWidth <= 0 || Math.abs(entry.width - refWidth) <= 4))
     .reduce<{ width: number; height: number; atMs: number } | null>(
       (best, entry) => (!best || entry.height > best.height ? entry : best),
       null,
@@ -191,7 +193,7 @@ export function useRemoteWindowViewport({
   const recordPreImeSurface = (size: SurfaceSize) => {
     const now = Date.now();
     const prevLocked = lockedBaseSurfaceSizeRef.current;
-    const pruned = preImeSurfaceHistoryRef.current.filter((entry) => now - entry.atMs <= 800);
+    const pruned = preImeSurfaceHistoryRef.current.filter((entry) => now - entry.atMs <= PRE_IME_SURFACE_LOOKBACK_MS);
     const shouldCarryPrevLocked = Boolean(
       prevLocked
       && Math.abs(prevLocked.width - size.width) <= 4
@@ -213,6 +215,14 @@ export function useRemoteWindowViewport({
   if ((!imeLiftActive && !pipActive && surfaceSize)) {
     recordPreImeSurface(surfaceSize);
     lockedBaseSurfaceSizeRef.current = surfaceSize;
+  }
+  const osAlreadyShrankWithoutLift = safeKeyboardOcclusionPx > 0
+    && Math.max(0, Math.round(bottomInsetPx) - Math.round(bottomChromeInsetPx)) < Math.round(safeKeyboardOcclusionPx * 0.5);
+  if (imeLiftActive && !lockedBaseSurfaceSizeRef.current && surfaceSize && osAlreadyShrankWithoutLift) {
+    lockedBaseSurfaceSizeRef.current = {
+      width: surfaceSize.width,
+      height: surfaceSize.height + safeKeyboardOcclusionPx,
+    };
   }
   const baseSurfaceSize = imeLiftActive && lockedBaseSurfaceSizeRef.current
     ? lockedBaseSurfaceSizeRef.current
@@ -631,7 +641,7 @@ const rawReservePx = persistentBottomDockReservePxRef?.current ?? persistentBott
 const safeReservePx = Math.max(0, Math.round(rawReservePx));
 const safeQuickBarHeightPx = Math.max(
       0,
-      !landscapeFullscreen && effectiveKeyboardOcclusionPx > 0 ? Math.max(0, Math.round(quickBarHeightPx) - safeReservePx) : 0,
+      effectiveKeyboardOcclusionPx > 0 ? Math.max(0, Math.round(quickBarHeightPx) - safeReservePx) : 0,
       Math.max(0, Math.round(extraBottomDockHeightPx) - safeReservePx),
     );
 const viewportHeight = effectiveSurfaceSize ? (effectiveSurfaceSize.clipHeight ?? effectiveSurfaceSize.height) : 0;
@@ -745,7 +755,7 @@ if ((totalLiftPx <= 0)) {
     setFullscreenViewportState(clamped);
   }
 }
-}, [baseSurfaceSize, bottomChromeInsetPx, bottomInsetPx, extraBottomDockHeightPx, focusedWindowSlotRef, fullscreenDisplayMode, landscapeFullscreen, lastTappedNormalizedYRef, persistentBottomDockReservePx, projectionSurface, quickBarHeightPx, receiverFrameSize, safeKeyboardOcclusionPx, state, surfaceSize, verticalAlign, widthFit]);
+}, [baseSurfaceSize, bottomChromeInsetPx, bottomInsetPx, extraBottomDockHeightPx, focusedWindowSlotRef, fullscreenDisplayMode, lastTappedNormalizedYRef, persistentBottomDockReservePx, projectionSurface, quickBarHeightPx, receiverFrameSize, safeKeyboardOcclusionPx, state, surfaceSize, verticalAlign, widthFit]);
 
   const isAutoImePan = lastAutoImePanRef.current !== null
     && Math.abs(fullscreenViewport.panY - lastAutoImePanRef.current.panY) <= 1;

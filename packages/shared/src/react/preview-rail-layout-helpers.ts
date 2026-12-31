@@ -25,3 +25,10 @@ export function computeMainSlotRects(params: {
     },
   }));
 }
+
+export function resolveEffectivePreviewRailEndClearancePx(
+  safeRailBottomReserve: number,
+  ruleEndClearancePx: number,
+): number {
+  return safeRailBottomReserve > 0 ? 0 : ruleEndClearancePx;
+}

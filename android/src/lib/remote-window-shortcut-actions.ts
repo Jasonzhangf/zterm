@@ -48,7 +48,7 @@ const BUILT_IN_REMOTE_WINDOW_SHORTCUTS: RemoteWindowShortcutAction[] = [
   // Nav & Control (default order: Esc, Tab, Enter, Space, ↑, ↓, ←, →, Bksp)
   { id: 'rw-preset-esc', label: 'Esc', keyInput: { key: 'Escape', code: 'Escape' }, order: 3, builtIn: true, category: 'nav', inQuickPanel: true, pinnedToStrip: false },
   { id: 'rw-preset-tab', label: 'Tab', keyInput: { key: 'Tab', code: 'Tab' }, order: 4, builtIn: true, category: 'nav', inQuickPanel: true, pinnedToStrip: false },
-  { id: 'rw-preset-enter', label: 'Enter', keyInput: { key: 'Enter', code: 'Enter' }, order: 5, builtIn: true, category: 'nav', inQuickPanel: true, pinnedToStrip: false },
+  { id: 'rw-preset-enter', label: 'Enter', keyInput: { key: 'Enter', code: 'Enter' }, order: 5, builtIn: true, category: 'nav', inQuickPanel: true, pinnedToStrip: true },
   { id: 'rw-preset-space', label: 'Space', keyInput: { key: ' ', code: 'Space' }, order: 6, builtIn: true, category: 'nav', inQuickPanel: true, pinnedToStrip: false },
   { id: 'rw-preset-arrow-up', label: '↑', keyInput: { key: 'ArrowUp', code: 'ArrowUp' }, order: 7, builtIn: true, category: 'nav', inQuickPanel: true, pinnedToStrip: false },
   { id: 'rw-preset-arrow-down', label: '↓', keyInput: { key: 'ArrowDown', code: 'ArrowDown' }, order: 8, builtIn: true, category: 'nav', inQuickPanel: true, pinnedToStrip: false },

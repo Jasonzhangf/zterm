@@ -614,7 +614,7 @@ describe('remote-window-overlay-helpers', () => {
     expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, pipActive: true })).toBe(0);
     expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, androidMinimalChrome: true })).toBe(0);
     expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, immersiveFullscreen: true })).toBe(0);
-    expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, landscapeFullscreen: true })).toBe(0);
+    expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, landscapeFullscreen: true })).toBe(56);
     expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, sideRailsActive: true })).toBe(0);
     expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, workspaceSplit: true, workspaceQuad: true, workspacePreviewTile: true })).toBe(0);
     expect(resolveRemoteWindowPersistentBottomDockReservePx({ ...base, workspaceSplit: true, workspaceQuad: false, workspacePaneZoomed: false })).toBe(0);

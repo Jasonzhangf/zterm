@@ -1,7 +1,7 @@
 import { PROPORTIONAL_PREVIEW_RAIL_RULES } from './preview-rail-layout.tables.generated';
 // @policy-table
 import { decideWorkspaceExact } from '../workspace/workspace-policy-wasm';
-import { computeMainSlotRects } from './preview-rail-layout-helpers';
+import { computeMainSlotRects, resolveEffectivePreviewRailEndClearancePx } from './preview-rail-layout-helpers';
 
 export interface ProportionalRailRect {
   readonly left: number;
@@ -68,6 +68,7 @@ export function projectProportionalPreviewRail(params: {
   readonly showAddButton?: boolean;
   readonly maxSlots?: number;
   readonly mainPaneIds?: readonly string[];
+  readonly railBottomReservePx?: number;
 }): ProportionalPreviewRailResult {
   const {
     mode,
@@ -77,6 +78,7 @@ export function projectProportionalPreviewRail(params: {
     showAddButton = false,
     maxSlots = 16,
     mainPaneIds,
+    railBottomReservePx = 0,
   } = params;
   const mainIndex = slots.findIndex((slot) => slot.isActive);
   raiseIf(
@@ -87,6 +89,8 @@ export function projectProportionalPreviewRail(params: {
   const rule = decideWorkspaceExact(PROPORTIONAL_PREVIEW_RAIL_RULES, { mode });
   const width = Math.max(0, stageWidth);
   const height = Math.max(0, stageHeight);
+  const safeRailBottomReserve = Math.max(0, Math.round(railBottomReservePx));
+  const railStageHeight = Math.max(0, height - safeRailBottomReserve);
   const gap = Math.min(4, width / 8, height / 8);
   const isHorizontalRail = mode === 'bottom' || mode === 'top';
 
@@ -95,11 +99,11 @@ export function projectProportionalPreviewRail(params: {
     : clamp(Math.round(width * rule.railFraction), Math.min(rule.minThicknessPx, width), Math.min(rule.maxThicknessPx, Math.max(0, width * 0.34)));
 
   const railRect: ProportionalRailRect = mode === 'left'
-    ? { left: Math.max(0, width - railThickness), top: 0, width: railThickness, height }
+    ? { left: Math.max(0, width - railThickness), top: 0, width: railThickness, height: railStageHeight }
     : mode === 'right'
-      ? { left: 0, top: 0, width: railThickness, height }
+      ? { left: 0, top: 0, width: railThickness, height: railStageHeight }
       : mode === 'top'
-        ? { left: 0, top: Math.max(0, height - railThickness), width, height: railThickness }
+        ? { left: 0, top: Math.max(0, railStageHeight - railThickness), width, height: railThickness }
         : { left: 0, top: 0, width, height: railThickness };
 
   const mainRect: ProportionalRailRect = mode === 'left'
@@ -107,10 +111,10 @@ export function projectProportionalPreviewRail(params: {
     : mode === 'right'
       ? { left: Math.min(width, railThickness + gap), top: 0, width: Math.max(0, width - railThickness - gap), height }
       : mode === 'top'
-        ? { left: 0, top: 0, width, height: Math.max(0, height - railThickness - gap) }
+        ? { left: 0, top: 0, width, height: Math.max(0, railStageHeight - railThickness - gap) }
         : { left: 0, top: railThickness + gap, width, height: Math.max(0, height - railThickness - gap) };
 
-  const primaryViewport = isHorizontalRail ? width : height;
+  const primaryViewport = isHorizontalRail ? width : railStageHeight;
   const maxTileLength = Math.max(
     rule.minTileLengthPx,
     Math.min(
@@ -142,12 +146,13 @@ export function projectProportionalPreviewRail(params: {
         ? { left: cursor, top: 0, width: rule.addTileLengthPx, height: railThickness }
         : { left: 0, top: cursor, width: railThickness, height: rule.addTileLengthPx })
     : null;
-  cursor += hasAddButton ? rule.addTileLengthPx + rule.endClearancePx + gap : 0;
+  const effectiveEndClearancePx = resolveEffectivePreviewRailEndClearancePx(safeRailBottomReserve, rule.endClearancePx);
+  cursor += hasAddButton ? rule.addTileLengthPx + effectiveEndClearancePx + gap : 0;
 
   const contentSpan = Math.max(0, cursor - gap);
   const scrollable = contentSpan > primaryViewport + 1;
   const trackWidth = isHorizontalRail ? Math.max(width, contentSpan) : railThickness;
-  const trackHeight = !isHorizontalRail ? Math.max(height, contentSpan) : railThickness;
+  const trackHeight = !isHorizontalRail ? Math.max(railStageHeight, contentSpan) : railThickness;
   const averageStepPx = items.length > 0 ? Math.max(1, contentSpan / Math.max(1, items.length + (addButtonRect ? 1 : 0))) : 1;
 
   const activeId = slots[mainIndex]!.id;

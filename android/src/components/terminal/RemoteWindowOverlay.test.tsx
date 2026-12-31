@@ -8398,6 +8398,32 @@ describe('RemoteWindowOverlay', () => {
       await screen.findByTestId('remote-window-video');
       expect(screen.queryByTestId('remote-window-bottom-dock-reserve')).toBeNull();
       nonQuadSplit.unmount();
+
+      // 5. Landscape/foldable quad main pane still reserves 56px and never mounts side-rails.
+      vi.stubGlobal('innerWidth', 965);
+      vi.stubGlobal('innerHeight', 925);
+      const foldableQuad = render(
+        <WorkspaceControlsProvider onLayout={vi.fn()} blocked={false}>
+          <RemoteWindowOverlay
+            workspacePane
+            workspaceSplit
+            workspaceQuad
+            workspaceFocused
+            workspaceSlotId="book/foldable-quad-main-reserve"
+            activeSessionId="host-reserve-foldable-quad"
+            startStream={startStream}
+            sendInput={vi.fn()}
+            requestTargets={async () => ({ requestId: 'req-reserve-6', targets: [target] })}
+            pendingStreamLaunchIntent={{ nonce: 6, sessionId: 'host-reserve-foldable-quad', target }}
+          />
+          <WorkspaceControls />
+        </WorkspaceControlsProvider>,
+      );
+      await screen.findByTestId('remote-window-video');
+      expect((await screen.findByTestId('remote-window-bottom-dock-reserve')).style.height).toBe('56px');
+      expect(screen.queryByTestId('remote-window-side-gutter-left')).toBeNull();
+      expect(screen.queryByTestId('remote-window-side-gutter-right')).toBeNull();
+      foldableQuad.unmount();
     } finally {
       rectSpy.mockRestore();
       cleanup();

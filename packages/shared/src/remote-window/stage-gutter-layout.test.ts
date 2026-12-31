@@ -40,5 +40,23 @@ describe('resolveStageSideGutterLayout', () => {
         pipActive: true,
       }).mode,
     ).toBe('corner-dock');
+    expect(
+      resolveStageSideGutterLayout({
+        stageWidth: 1200,
+        stageHeight: 700,
+        contentRect: { left: 160, width: 880 },
+        imeOpen: true,
+        controlsVisible: true,
+      }),
+    ).toMatchObject({ mode: 'corner-dock', leftRailWidth: 0, rightRailWidth: 0 });
+    expect(
+      resolveStageSideGutterLayout({
+        stageWidth: 1200,
+        stageHeight: 700,
+        contentRect: { left: 160, width: 880 },
+        disableSideRails: true,
+        controlsVisible: true,
+      }),
+    ).toMatchObject({ mode: 'corner-dock', leftRailWidth: 0, rightRailWidth: 0 });
   });
 });

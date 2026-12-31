@@ -159,4 +159,32 @@ describe('projectProportionalPreviewRail', () => {
     expect(three.mainSlotRects[0]!.rect.width).toBeCloseTo(three.mainSlotRects[2]!.rect.width, 4);
     expect(three.mainSlotRects[2]!.rect.left + three.mainSlotRects[2]!.rect.width).toBeCloseTo(three.mainRect.left + three.mainRect.width, 4);
   });
+
+  it('shortens vertical rail height by railBottomReservePx without shrinking main pane height', () => {
+    const slots = [
+      { id: 'main', isActive: true, sourceAspect: 0.9 },
+      { id: 'p1', isActive: false, sourceAspect: 0.9 },
+      { id: 'p2', isActive: false, sourceAspect: 0.9 },
+      { id: 'p3', isActive: false, sourceAspect: 0.9 },
+    ];
+    const leftMode = projectProportionalPreviewRail({
+      mode: 'left',
+      stageWidth: 1000,
+      stageHeight: 900,
+      slots,
+      railBottomReservePx: 56,
+    });
+    expect(leftMode.railRect.top + leftMode.railRect.height).toBe(844);
+    expect(leftMode.mainRect.height).toBe(900);
+
+    const topMode = projectProportionalPreviewRail({
+      mode: 'top',
+      stageWidth: 500,
+      stageHeight: 900,
+      slots,
+      railBottomReservePx: 56,
+    });
+    expect(topMode.railRect.top + topMode.railRect.height).toBe(844);
+    expect(topMode.mainRect.height).toBeLessThan(topMode.railRect.top);
+  });
 });
