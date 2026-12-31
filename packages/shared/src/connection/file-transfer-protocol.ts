@@ -49,7 +49,7 @@ export interface FileCreateDirectoryRequestPayload {
 export interface FileListRequestPayload {
   requestId: string;
   path: string;
-  showHidden: boolean;
+  showHidden?: boolean;
 }
 
 export interface FileListResponsePayload {
@@ -68,7 +68,7 @@ export interface FileDownloadRequestPayload {
   requestId: string;
   remotePath: string;
   fileName: string;
-  totalBytes: number;
+  totalBytes?: number;
   startChunkIndex?: number;
   /** SHA-256 in lowercase hex of the retained bytes before startChunkIndex. */
   prefixSha256?: string;

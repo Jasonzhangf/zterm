@@ -320,7 +320,7 @@ public class MainActivity extends BridgeActivity {
         String script = "window.__ztermNativeSafeTopPx=" + topCssPx
             + ";if(document.documentElement){document.documentElement.style.setProperty('--zterm-native-safe-top','"
             + topCssPx + "px');}"
-            + "window.dispatchEvent(new Event('zterm-safe-area-change'));";
+            + "if(window.__ztermNativeBridge&&window.__ztermNativeBridge.emitSafeAreaChange){window.__ztermNativeBridge.emitSafeAreaChange(" + topCssPx + ");}";
         wv.post(() -> wv.evaluateJavascript(script, null));
     }
 
@@ -332,7 +332,7 @@ public class MainActivity extends BridgeActivity {
         String script = "window.__ztermNativeImeBottomPx=" + clamped
             + ";if(document.documentElement){document.documentElement.style.setProperty('--zterm-native-ime-bottom','"
             + clamped + "px');}"
-            + "window.dispatchEvent(new Event('zterm-ime-insets-change'));";
+            + "if(window.__ztermNativeBridge&&window.__ztermNativeBridge.emitImeInsetsChange){window.__ztermNativeBridge.emitImeInsetsChange(" + clamped + ");}";
         wv.post(() -> wv.evaluateJavascript(script, null));
     }
 

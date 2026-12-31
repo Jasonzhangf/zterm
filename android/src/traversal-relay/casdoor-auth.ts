@@ -1,4 +1,5 @@
 import { createPublicKey, verify, type JsonWebKey, type KeyObject } from 'node:crypto';
+import { withBearerAuthHeaders } from '@zterm/shared';
 import {
   classifyCasdoorWebhookEvent,
   decideCasdoorEnvMode,
@@ -595,10 +596,9 @@ export class CasdoorClient {
     try {
       response = await this.fetchFn(url, {
         method: 'GET',
-        headers: {
-          Authorization: `Bearer ${asTrimmedString(accessToken)}`,
+        headers: withBearerAuthHeaders('relay_access', asTrimmedString(accessToken), {
           Accept: 'application/json',
-        },
+        }),
       });
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);

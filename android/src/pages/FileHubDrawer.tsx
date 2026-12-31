@@ -3,6 +3,7 @@ import {
   DEFAULT_FILE_HUB_TTL_MS,
   FILE_HUB_MANIFEST_NAME,
   FILE_HUB_SHARE_DIR_NAME,
+  buildBearerAuthHeader,
   isLoopbackHost,
   isPrivateLanIpv4EndpointHost,
   isTailscaleEndpointHost,
@@ -1113,9 +1114,7 @@ export function FileHubDrawer({
         let lastErr = '';
         if (origin && typeof fetch === 'function') {
           try {
-            const headers: Record<string, string> = activeHost.authToken
-              ? { Authorization: `Bearer ${activeHost.authToken}` }
-              : {};
+            const headers = buildBearerAuthHeader('daemon_auth', activeHost.authToken);
             const resp = await fetch(
               `${origin}/v1/file-hub/items/${encodeURIComponent(item.itemId)}`,
               {

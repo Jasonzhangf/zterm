@@ -1,4 +1,5 @@
 // @policy-pep
+import { applyBearerAuthHeader } from '../connection/auth-headers';
 import {
   asyncChip,
   bindAsyncTypedChips,
@@ -770,7 +771,7 @@ export class RelayLayoutSyncClient {
 if ((!this.baseUrl || !this.accessToken)) throw new RelayLayoutSyncError(401, 'unauthorized', 'Relay account is not signed in');
 return (async () => {
 const headers = new Headers(init.headers ?? {});
-headers.set('Authorization', `Bearer ${this.accessToken}`);
+applyBearerAuthHeader(headers, 'relay_access', this.accessToken);
 if ((init.body !== undefined && !headers.has('Content-Type'))) headers.set('Content-Type', 'application/json');
 const response = await fetch(`${this.baseUrl}${path}`, {
       ...init,

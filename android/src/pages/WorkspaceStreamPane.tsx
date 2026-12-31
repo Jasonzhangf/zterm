@@ -6,6 +6,7 @@ import {
   encoderBudgetConflictSignalChannel,
   globalRenderPortRegistry,
   isDesktopDisplayTarget,
+  nativeImeInsetsChangeSignalChannel,
   sessionSemanticOwnersMatch,
   type EncoderBudgetConflictSignalPayload,
 } from '@zterm/shared';
@@ -49,12 +50,6 @@ const NON_TRANSPORT_CATALOG_ERROR_MARKERS = [
   'WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE',
   'Windows 当前已锁屏',
 ] as const;
-
-function readEventKeyboardInsetHeight(event: Event): number {
-  const detail = (event as CustomEvent<{ height?: unknown; bottom?: unknown; inset?: unknown }>).detail;
-  const raw = detail?.height ?? detail?.bottom ?? detail?.inset;
-  return typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, Math.round(raw)) : 0;
-}
 
 function resolveClientVirtualDisplayTarget(input: {
   readonly targets: readonly RemoteWindowStreamTargetManifest[];
@@ -289,19 +284,11 @@ useEffect(() => {
   };
 }, [imeActive]);
 useEffect(() => {
-  const hasWindow = typeof window !== 'undefined';
-  const onNativeIme = (event: Event) => {
-    const height = readEventKeyboardInsetHeight(event);
+  return nativeImeInsetsChangeSignalChannel.subscribe(({ bottomPx }) => {
     const wasActive = nativeImeActiveRef.current;
-    nativeImeActiveRef.current = height > 0;
-    (height > 0 || wasActive) && (lastImeActiveAtRef.current = Date.now());
-  };
-  void (hasWindow && window.addEventListener('zterm-harmony-keyboard-inset', onNativeIme));
-  void (hasWindow && window.addEventListener('zterm-ime-insets-change', onNativeIme));
-  return () => {
-    void (hasWindow && window.removeEventListener('zterm-harmony-keyboard-inset', onNativeIme));
-    void (hasWindow && window.removeEventListener('zterm-ime-insets-change', onNativeIme));
-  };
+    nativeImeActiveRef.current = bottomPx > 0;
+    (bottomPx > 0 || wasActive) && (lastImeActiveAtRef.current = Date.now());
+  });
 }, []);
 const requested = useRef<string | null>(null);
 const catalogTargetsRef = useRef<readonly RemoteWindowStreamTargetManifest[]>([]);

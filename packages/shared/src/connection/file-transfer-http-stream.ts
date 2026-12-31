@@ -2,6 +2,7 @@
 // These bypass the base64 JSON wire path for direct daemon connections while
 // keeping the existing WebSocket chunk protocol as the fallback transport.
 
+import { applyBearerAuthHeader } from './auth-headers';
 import {
   computeHttpTransferRetryDelayMs,
   decideHttpDownloadCompletion,
@@ -190,9 +191,7 @@ export async function streamFileUploadOverHttp(
     const headers: Record<string, string> = {
       'Content-Type': 'application/octet-stream',
     };
-    if (options.token) {
-      headers.Authorization = `Bearer ${options.token}`;
-    }
+    applyBearerAuthHeader(headers, 'daemon_auth', options.token);
 
     try {
       const response = await fetchImpl(url, {
@@ -306,9 +305,7 @@ export async function streamFileDownloadOverHttp(
       throw new DOMException('File download aborted', 'AbortError');
     }
     const headers: Record<string, string> = {};
-    if (options.token) {
-      headers.Authorization = `Bearer ${options.token}`;
-    }
+    applyBearerAuthHeader(headers, 'daemon_auth', options.token);
     if (offset > 0) {
       headers.Range = `bytes=${offset}-`;
     }

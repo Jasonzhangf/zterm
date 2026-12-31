@@ -8,6 +8,7 @@ import {
   type AppServerFrame,
   validateAppServerFrame,
 } from '../../shared/src/connection/app-protocol.js';
+import { buildBearerAuthHeader } from '../../shared/src/connection/auth-headers.js';
 import { encodeWireJsonFrame, sendWireJsonFrame } from '../../shared/src/connection/protocol.js';
 import {
   AppCliError,
@@ -202,7 +203,7 @@ return undefined;
 
   static async connect(options: AppClientConnectionOptions): Promise<AppClientConnection> {
 const createSocket = options.createWebSocket ?? ((url: string, authToken: string) => new WebSocket(url, {
-      headers: { Authorization: `Bearer ${authToken}` },
+      headers: buildBearerAuthHeader('daemon_auth', authToken),
     }));
 const ws = createSocket(buildLocalAppUrl(options.config), options.config.authToken);
 let connectTimeout: ReturnType<typeof setTimeout> | null = null;

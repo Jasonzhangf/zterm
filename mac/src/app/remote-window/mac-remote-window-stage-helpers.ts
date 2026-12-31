@@ -1,4 +1,5 @@
 import {
+  applyBearerAuthHeader,
   createStorageSchemaTable,
   isDesktopDisplayTarget,
   type BridgeSettings,
@@ -296,8 +297,7 @@ async function uploadFileInternal(
       const headers: Record<string, string> = {
         'Content-Type': 'application/octet-stream',
       };
-      const httpToken = options?.httpToken?.trim();
-            if ((httpToken)) headers.Authorization = `Bearer ${httpToken}`;
+      applyBearerAuthHeader(headers, 'daemon_auth', options?.httpToken);
       const response = await effectiveFetch!(uploadUrl.toString(), {
         method: 'POST',
         headers,

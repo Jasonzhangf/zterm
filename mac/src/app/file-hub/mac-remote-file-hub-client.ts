@@ -3,6 +3,8 @@ import {
   FILE_HUB_MANIFEST_NAME,
   FILE_HUB_SHARE_DIR_NAME,
   FILE_HUB_T2S_PHYSICAL_ROOT,
+  buildBearerAuthHeader,
+  withBearerAuthHeaders,
   buildFileHubShareRelPath,
   mergeFileHubManifestWithShareEntries,
   parseAccountFileHubConfig,
@@ -182,10 +184,9 @@ export async function fetchMacRelayFileHubConfig(): Promise<AccountFileHubConfig
     const url = new URL('api/file-hub/config', normalizeRelayBaseUrl(account.relayBaseUrl)).toString();
     const res = await fetch(url, {
       method: 'GET',
-      headers: {
-        Authorization: `Bearer ${account.accessToken}`,
+      headers: withBearerAuthHeaders('relay_access', account.accessToken, {
         Accept: 'application/json',
-      },
+      }),
     });
     if (!res.ok) return null;
     const json = (await res.json()) as { config?: unknown; ok?: boolean } & Record<string, unknown>;
@@ -782,9 +783,7 @@ export async function removeRemoteHubItem(
   const origin = formatDirectDaemonHttpOrigin(storageHost.bridgeHost, storageHost.bridgePort);
   if (origin && typeof fetch === 'function') {
     try {
-      const headers: Record<string, string> = storageHost.authToken
-        ? { Authorization: `Bearer ${storageHost.authToken}` }
-        : {};
+      const headers = buildBearerAuthHeader('daemon_auth', storageHost.authToken);
       const resp = await fetch(
         `${origin}/v1/file-hub/items/${encodeURIComponent(itemId)}`,
         {

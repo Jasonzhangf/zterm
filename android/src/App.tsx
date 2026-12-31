@@ -5,6 +5,7 @@ import {
   canSessionSendConnectedControl,
   decideRemoteWindowShortcutSyncAction,
   fetchAccountRemoteWindowShortcuts,
+  nativeImeInsetsChangeSignalChannel,
   type RemoteWindowShortcutSyncAction,
   generateWorkspaceId,
   isSessionOpenRuntimeEntry,
@@ -670,14 +671,9 @@ if (!sid) return;
       reportedFloatingKeyboardInsetRef.current = nextInset;
       setReportedFloatingKeyboardInsetPx((prev) => (prev === nextInset ? prev : nextInset));
     };
-    const onHarmonyKeyboardInset = (event: Event) => {
-      const detail = (event as CustomEvent<{ height?: number }>).detail;
-      applyKeyboardInset(detail?.height ?? harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX ?? 0);
-    };
-    const onNativeImeInsets = () => {
-      const nativeImePx = Number(harmonyWin.__ztermNativeImeBottomPx || 0);
-      Number.isFinite(nativeImePx) && applyKeyboardInset(nativeImePx);
-    };
+    const unsubscribeImeInsets = nativeImeInsetsChangeSignalChannel.subscribe(({ bottomPx }) => {
+      applyKeyboardInset(bottomPx);
+    });
     const visualViewport = window.visualViewport;
     const onVisualViewportResize = () => {
       syncViewport();
@@ -712,16 +708,13 @@ if (!sid) return;
         }).catch(() => null)
       : null;
     window.addEventListener('resize', syncViewport);
-    window.addEventListener('zterm-harmony-keyboard-inset', onHarmonyKeyboardInset);
-    window.addEventListener('zterm-ime-insets-change', onNativeImeInsets);
     visualViewport?.addEventListener('resize', onVisualViewportResize);
     return () => {
       disposed = true;
       void showListenerPromise?.then((l) => l?.remove()).catch(() => undefined);
       void hideListenerPromise?.then((l) => l?.remove()).catch(() => undefined);
       window.removeEventListener('resize', syncViewport);
-      window.removeEventListener('zterm-harmony-keyboard-inset', onHarmonyKeyboardInset);
-      window.removeEventListener('zterm-ime-insets-change', onNativeImeInsets);
+      unsubscribeImeInsets();
       visualViewport?.removeEventListener('resize', onVisualViewportResize);
     };
   }, []);

@@ -46,10 +46,8 @@ async function isRemoteDirectory(
     const timer = setTimeout(() => finish(false), 1500);
     const unsubscribe = connection.onEvent((event) => {
       if (event.type !== 'target-message') return;
-      const msg = event.message as unknown as { type?: string; payload?: Record<string, unknown> };
-      if (!msg?.payload || msg.payload.requestId !== requestId) return;
-      if (msg.type === 'file-list-response') finish(true);
-      else if (msg.type === 'file-list-error') finish(false);
+      if (event.message.type === 'file-list-response' && event.message.payload.requestId === requestId) finish(true);
+      else if (event.message.type === 'file-list-error' && event.message.payload.requestId === requestId) finish(false);
     });
     if (signal?.aborted) {
       finish(false);
@@ -59,7 +57,7 @@ async function isRemoteDirectory(
       connection.sendTargetMessage({
         type: 'file-list-request',
         payload: { requestId, path: remotePath },
-      } as unknown as TerminalMuxTargetClientMessage);
+      });
     } catch {
       finish(false);
     }

@@ -219,7 +219,7 @@ else openChannel(existingSession?.identity?.backend, existingSession?.identity?.
 return undefined;
 },
     pong: (frame) => {
-      handlers.onMessage?.({ type: 'pong', payload: frame.payload } as unknown as BridgeServerMessage);
+      handlers.onMessage?.({ type: 'pong', payload: frame.payload });
     },
     opened: (frame) => {
             if ((frame.channelId === channelId && pendingIdentity !== undefined)) ((frame.stableId === pendingIdentity) ? (() => { pendingIdentity = undefined; })() : (() => { rejectUnconfirmedIdentity(); })());

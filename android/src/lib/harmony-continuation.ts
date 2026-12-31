@@ -1,3 +1,4 @@
+import { harmonyContinuationSignalChannel } from '@zterm/shared';
 import {
   canSplitSinglePaneFormFactor,
   decideHarmonyContinuationAdaptation,
@@ -139,11 +140,7 @@ function sanitizeWorkspaceState(workspace: AndroidWorkspaceState): AndroidWorksp
 
 /** Subscribe to warm HarmonyOS App Continuation arrivals (`onNewWant`). */
 export function subscribeHarmonyContinuation(listener: () => void): () => void {
-  const hasWindow = typeof window !== 'undefined';
-  void (hasWindow && window.addEventListener('zterm-harmony-continuation', listener));
-  return () => {
-    void (hasWindow && window.removeEventListener('zterm-harmony-continuation', listener));
-  };
+  return harmonyContinuationSignalChannel.subscribe(listener);
 }
 
 /** Build a persistence-safe HarmonyOS App Continuation snapshot without secrets or runtime tokens. */

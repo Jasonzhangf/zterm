@@ -1,3 +1,4 @@
+import { nativeImeInsetsChangeSignalChannel, nativeSafeAreaChangeSignalChannel } from '@zterm/shared';
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { Keyboard } from '@capacitor/keyboard';
 import { Capacitor } from '@capacitor/core';
@@ -196,13 +197,13 @@ const handleOrientationChange = () => {
     };
 updateViewportMetrics();
 window.addEventListener('resize', scheduleViewportMetricsSync);
-window.addEventListener('zterm-safe-area-change', scheduleViewportMetricsSync);
+const unsubscribeSafeArea = nativeSafeAreaChangeSignalChannel.subscribe(scheduleViewportMetricsSync);
 window.addEventListener('orientationchange', handleOrientationChange);
 visualViewport?.addEventListener('resize', scheduleViewportMetricsSync);
 if ((!isAndroid)) visualViewport?.addEventListener('scroll', scheduleViewportMetricsSync);
 return () => {
       window.removeEventListener('resize', scheduleViewportMetricsSync);
-      window.removeEventListener('zterm-safe-area-change', scheduleViewportMetricsSync);
+      unsubscribeSafeArea();
       window.removeEventListener('orientationchange', handleOrientationChange);
       visualViewport?.removeEventListener('resize', scheduleViewportMetricsSync);
             if ((!isAndroid)) visualViewport?.removeEventListener('scroll', scheduleViewportMetricsSync);
@@ -887,20 +888,18 @@ return () => {
     if (typeof harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX === 'number' && harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX > 0) {
       applyHarmonyInset(harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX);
     }
-    const handleHarmonyKeyboard = (event: Event) => {
-      const detail = (event as CustomEvent<{ height?: number }>).detail;
-      applyHarmonyInset(detail?.height ?? harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX ?? 0);
-    };
-    const handleNativeImeInsets = () => {
-      const nativeImePx = isAndroid
-        ? Number((window as Window & { __ztermNativeImeBottomPx?: number }).__ztermNativeImeBottomPx || 0)
-        : 0;
-      Number.isFinite(nativeImePx) && nativeImePx > 0
-        ? updateKeyboardInset(Math.round(nativeImePx))
-        : Number.isFinite(nativeImePx) && nativeImePx === 0 && !androidImeVisibleRef.current && updateKeyboardInset(0);
-    };
-    window.addEventListener('zterm-harmony-keyboard-inset', handleHarmonyKeyboard);
-    window.addEventListener('zterm-ime-insets-change', handleNativeImeInsets);
+    const unsubscribeImeInsets = nativeImeInsetsChangeSignalChannel.subscribe(({ bottomPx, source }) => {
+      if (source === 'harmony') {
+        applyHarmonyInset(bottomPx);
+        return;
+      }
+      if (!isAndroid) return;
+      if (bottomPx > 0) {
+        updateKeyboardInset(bottomPx);
+      } else if (!androidImeVisibleRef.current) {
+        updateKeyboardInset(0);
+      }
+    });
     const visualViewport = !isAndroid && !Capacitor.isNativePlatform() ? window.visualViewport : null;
     const syncVisualViewportFallback = () => {
       if (!visualViewport || typeof harmonyWin.__ZTERM_HARMONY_KEYBOARD_INSET_PX === 'number') return;
@@ -916,8 +915,7 @@ return () => {
     };
     visualViewport?.addEventListener('resize', syncVisualViewportFallback);
     return () => {
-      window.removeEventListener('zterm-harmony-keyboard-inset', handleHarmonyKeyboard);
-      window.removeEventListener('zterm-ime-insets-change', handleNativeImeInsets);
+      unsubscribeImeInsets();
       visualViewport?.removeEventListener('resize', syncVisualViewportFallback);
     };
   }, [isAndroid, updateKeyboardInset, updateTerminalKeyboardRequested]);

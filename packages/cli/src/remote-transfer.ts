@@ -110,10 +110,11 @@ function targetMessageType(event: SessionConnectionEvent): {
   payload?: Record<string, unknown>;
 } | null {
 if ((event.type !== 'target-message')) return null;
-const msg = event.message as unknown as { type?: unknown; payload?: unknown };
-return (!msg || typeof msg.type !== 'string') ? (null) : ({
-    type: msg.type,
-    payload: (msg.payload && typeof msg.payload === 'object' ? msg.payload : {}) as Record<string, unknown>,
+const raw: unknown = event.message;
+const candidate = raw && typeof raw === 'object' ? (raw as { type?: unknown; payload?: unknown }) : null;
+return (!candidate || typeof candidate.type !== 'string') ? (null) : ({
+    type: candidate.type,
+    payload: (candidate.payload && typeof candidate.payload === 'object' ? candidate.payload : {}) as Record<string, unknown>,
   });
 }
 
@@ -184,7 +185,7 @@ try {
         chunkCount,
         resume,
       },
-    } as unknown as TerminalMuxTargetClientMessage);
+    });
 
     // Give daemon-lite a brief window to report existing `.part` resumed chunks if resuming.
     if ((resume)) {
@@ -221,7 +222,7 @@ try {
             chunkIndex,
             dataBase64: buf.subarray(0, bytesRead).toString('base64'),
           },
-        } as unknown as TerminalMuxTargetClientMessage);
+        });
 
         // Simple flow-control window: wait for ack every 8 chunks.
         if (((chunkIndex + 1 - startChunk) % 8 === 0 && ackedChunks < chunkIndex + 1)) {
@@ -252,7 +253,7 @@ try {
     options.connection.sendTargetMessage({
       type: 'file-upload-end',
       payload: { requestId },
-    } as unknown as TerminalMuxTargetClientMessage);
+    });
 
     const completed = await donePromise;
     const resumedBytes = Math.min(fileSize, startChunk * WS_TRANSFER_CHUNK_BYTES);
@@ -377,7 +378,7 @@ try {
         startChunkIndex,
         ...(prefixSha256 ? { prefixSha256 } : {}),
       },
-    } as unknown as TerminalMuxTargetClientMessage);
+    });
 
     await donePromise;
     await fh.truncate(totalBytes);

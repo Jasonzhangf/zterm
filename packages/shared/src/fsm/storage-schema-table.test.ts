@@ -7,7 +7,11 @@ import {
 import {
   androidPipStateSignalChannel,
   androidRemoteBackSignalChannel,
+  harmonyContinuationSignalChannel,
+  harmonyDeviceProfileSignalChannel,
   installAndroidNativeBridge,
+  nativeImeInsetsChangeSignalChannel,
+  nativeSafeAreaChangeSignalChannel,
 } from './android-native-bridge';
 
 function createMemoryStorage(): StorageLike {
@@ -104,6 +108,14 @@ describe('createStorageSchemaTable & createTypedSignalChannel', () => {
     const backCalls: number[] = [];
     const unsubPip = androidPipStateSignalChannel.subscribe(({ active }) => pipEvents.push(active));
     const unsubBack = androidRemoteBackSignalChannel.subscribe(() => backCalls.push(1));
+    const safeAreas: number[] = [];
+    const imeInsets: Array<{ bottomPx: number; source: 'android' | 'harmony' }> = [];
+    const profiles: Array<Record<string, unknown>> = [];
+    const continuations: number[] = [];
+    const unsubSafe = nativeSafeAreaChangeSignalChannel.subscribe(({ safeTopPx }) => safeAreas.push(safeTopPx));
+    const unsubIme = nativeImeInsetsChangeSignalChannel.subscribe((payload) => imeInsets.push(payload));
+    const unsubProfile = harmonyDeviceProfileSignalChannel.subscribe((profile) => profiles.push(profile));
+    const unsubCont = harmonyContinuationSignalChannel.subscribe(() => continuations.push(1));
 
     try {
       bridge.emitPipState(false);
@@ -115,11 +127,27 @@ describe('createStorageSchemaTable & createTypedSignalChannel', () => {
       bridge.emitPipState(false);
       expect(doc.documentElement.dataset.ztermPip).toBeUndefined();
       bridge.emitRemoteAndroidBack();
+      bridge.emitSafeAreaChange(42);
+      bridge.emitImeInsetsChange(280);
+      bridge.emitHarmonyKeyboardInset(310);
+      bridge.emitHarmonyDeviceProfile({ formFactor: 'tablet', widthVp: 1280, heightVp: 800 });
+      bridge.emitHarmonyContinuation();
       expect(pipEvents).toEqual([false, true, false]);
       expect(backCalls).toHaveLength(1);
+      expect(safeAreas).toEqual([42]);
+      expect(imeInsets).toEqual([
+        { bottomPx: 280, source: 'android' },
+        { bottomPx: 310, source: 'harmony' },
+      ]);
+      expect(profiles).toEqual([{ formFactor: 'tablet', widthVp: 1280, heightVp: 800 }]);
+      expect(continuations).toHaveLength(1);
     } finally {
       unsubPip();
       unsubBack();
+      unsubSafe();
+      unsubIme();
+      unsubProfile();
+      unsubCont();
     }
   });
 });

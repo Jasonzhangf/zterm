@@ -946,7 +946,7 @@ struct Index {
     );
     this.continuation.setDeviceProfileJson(profileJson);
     this.controller.runJavaScript(
-      `window.__ZTERM_HARMONY_DEVICE_PROFILE=${profileJson};window.dispatchEvent(new CustomEvent('zterm-harmony-device-profile',{detail:${profileJson}}));window.dispatchEvent(new Event('resize'));`
+      `window.__ZTERM_HARMONY_DEVICE_PROFILE=${profileJson};if(window.__ztermNativeBridge&&window.__ztermNativeBridge.emitHarmonyDeviceProfile){window.__ztermNativeBridge.emitHarmonyDeviceProfile(${profileJson});}window.dispatchEvent(new Event('resize'));`
     ).catch((error: Error) => {
       hilog.error(0x0000, 'ZTerm', 'Cannot notify Web window resize: %{public}s', error.message);
     });
@@ -960,7 +960,7 @@ struct Index {
     if (!this.controllerAttached) return;
     const heightVp = heightPx > 0 ? Math.max(0, Math.round(this.getUIContext().px2vp(heightPx))) : 0;
     this.controller.runJavaScript(
-      `window.__ZTERM_HARMONY_KEYBOARD_INSET_PX=${heightVp};window.dispatchEvent(new CustomEvent('zterm-harmony-keyboard-inset',{detail:{height:${heightVp}}}));`
+      `window.__ZTERM_HARMONY_KEYBOARD_INSET_PX=${heightVp};if(window.__ztermNativeBridge&&window.__ztermNativeBridge.emitHarmonyKeyboardInset){window.__ztermNativeBridge.emitHarmonyKeyboardInset(${heightVp});}`
     ).catch((error: Error) => {
       hilog.warn(0x0000, 'ZTerm', 'Cannot notify Web keyboard height: %{public}s', error.message);
     });
@@ -971,7 +971,7 @@ struct Index {
   @StorageProp('ztermContinuationEpoch') @Watch('onContinuationEpochChanged') private continuationEpoch: number = 0;
   private onContinuationEpochChanged(): void {
     const ready = this.controllerAttached && this.continuationEpoch > 0;
-    ready && this.controller.runJavaScript("window.dispatchEvent(new Event('zterm-harmony-continuation'))").catch((error: Error) => {
+    ready && this.controller.runJavaScript("if(window.__ztermNativeBridge&&window.__ztermNativeBridge.emitHarmonyContinuation){window.__ztermNativeBridge.emitHarmonyContinuation();}").catch((error: Error) => {
       hilog.warn(0x0000, 'ZTerm', 'Cannot notify Web continuation: %{public}s', error.message);
     });
   }

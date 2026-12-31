@@ -1,4 +1,4 @@
-import type { BridgeServerMessage } from './protocol';
+import { isNonMuxBridgeServerMessage, type BridgeServerMessage } from './protocol';
 import type { TerminalSessionBackendKind } from './terminal-session-protocol';
 
 /**
@@ -183,5 +183,5 @@ try {
   } catch {
     return { kind: 'ignore' };
   }
-return (typeof raw.type === 'string' && Object.prototype.hasOwnProperty.call(MUX_SERVER_FRAME_UNWRAP_TABLE, raw.type)) ? (MUX_SERVER_FRAME_UNWRAP_TABLE[raw.type]!(raw)) : (typeof raw.type === 'string' && !raw.type.startsWith('mux-')) ? ({ kind: 'message', message: raw as unknown as BridgeServerMessage }) : ({ kind: 'ignore' });
+return (typeof raw.type === 'string' && Object.prototype.hasOwnProperty.call(MUX_SERVER_FRAME_UNWRAP_TABLE, raw.type)) ? (MUX_SERVER_FRAME_UNWRAP_TABLE[raw.type]!(raw)) : isNonMuxBridgeServerMessage(raw) ? ({ kind: 'message', message: raw }) : ({ kind: 'ignore' });
 }

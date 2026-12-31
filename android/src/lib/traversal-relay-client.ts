@@ -1,7 +1,9 @@
 import {
+  buildBearerAuthHeader,
   createGenerationSnapshotTable,
   normalizeTraversalRelayBaseUrl as normalizeSharedTraversalRelayBaseUrl,
   sendWireJsonFrame,
+  withBearerAuthHeaders,
 } from '@zterm/shared';
 import { APP_VERSION } from './app-version';
 import { DEFAULT_RELAY_BASE_URL } from './mobile-config';
@@ -731,7 +733,7 @@ const target = account ?? readTraversalRelayAccountState();
 if ((!target?.relayBaseUrl || !target.accessToken)) return null;
 return (async () => {
 const response = await fetch(buildHttpUrl(target.relayBaseUrl, 'api/network/policy'), {
-    headers: { Authorization: `Bearer ${target.accessToken}` },
+    headers: buildBearerAuthHeader('relay_access', target.accessToken),
   });
 if ((!response.ok)) return null;
 return (async () => {
@@ -769,10 +771,9 @@ const optimistic: GlobalNetworkPriorityPolicy = {
 notifyGlobalNetworkPolicyListeners(optimistic);
 const response = await fetch(buildHttpUrl(target.relayBaseUrl, 'api/network/policy'), {
     method: 'PUT',
-    headers: {
-      Authorization: `Bearer ${target.accessToken}`,
+    headers: withBearerAuthHeaders('relay_access', target.accessToken, {
       'Content-Type': 'application/json',
-    },
+    }),
     body: JSON.stringify({
       primaryNetwork,
       updatedAtMs,

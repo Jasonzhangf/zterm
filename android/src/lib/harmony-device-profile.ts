@@ -1,3 +1,4 @@
+import { harmonyDeviceProfileSignalChannel } from '@zterm/shared';
 import {
   classifyViewportFormFactor,
   normalizeHarmonyDeviceType,
@@ -100,10 +101,10 @@ export function subscribeHarmonyDeviceProfile(
   const hasWindow = typeof window !== 'undefined';
   const notifyDeviceProfile = () => listener(readHarmonyDeviceProfile(), 'device-profile');
   const notifyWindowResize = () => listener(readHarmonyDeviceProfile(), 'window-resize');
-  void (hasWindow && window.addEventListener('zterm-harmony-device-profile', notifyDeviceProfile));
+  const unsubscribeDeviceProfile = harmonyDeviceProfileSignalChannel.subscribe(notifyDeviceProfile);
   void (hasWindow && window.addEventListener('resize', notifyWindowResize));
   return () => {
-    void (hasWindow && window.removeEventListener('zterm-harmony-device-profile', notifyDeviceProfile));
+    unsubscribeDeviceProfile();
     void (hasWindow && window.removeEventListener('resize', notifyWindowResize));
   };
 }

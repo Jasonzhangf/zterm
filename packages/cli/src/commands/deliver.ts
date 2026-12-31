@@ -4,6 +4,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { buildBearerAuthHeader } from '../../../shared/src/connection/auth-headers.js';
 import { DEFAULT_REMOTE_INBOX_DIR, uploadRemoteFile } from '../remote-transfer.js';
 import { appendTransferLog } from '../transfer-log.js';
 import { parseSlot, type MainContext } from './cli-context.js';
@@ -391,6 +392,6 @@ export async function runDeliverCommand(
   }
 
   const daemon = await resolveLocalDaemon(state.daemonUrl || undefined, context.env);
-  const headers: Record<string, string> = daemon.token ? { Authorization: `Bearer ${daemon.token}` } : {};
+  const headers = buildBearerAuthHeader('local_v1', daemon.token);
   return DELIVER_SUBCOMMAND_TABLE[subcommand]({ state, daemon, headers, context });
 }
