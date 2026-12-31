@@ -1441,7 +1441,6 @@ if ((cmd.kind === 'toggle-input')) h.triggerInputCornerToggle(); else if ((cmd.k
       })
     : [];
   const showBottomQuickStrip = !suppressCornerTriggers
-    && !imeOpen
     && !pcKeyboardOpen
     && openCorner == null
     && !showInputCard
@@ -1460,7 +1459,7 @@ if ((cmd.kind === 'toggle-input')) h.triggerInputCornerToggle(); else if ((cmd.k
   const quickStripLayout = decideBottomQuickStripLayout({
     stageWidthPx,
     stageHeightPx,
-    bottomBlankPx,
+    bottomBlankPx: imeOpen ? 0 : bottomBlankPx,
     itemCount: quickStripItemCount,
     landscapeFloating,
     hasSideRails: leftRailInsetPx > 0 || rightRailInsetPx > 0,
@@ -2066,6 +2065,7 @@ onToggleQuickBar();
             left: layout.horizontalInsetPx + 82 + leftRailInsetPx,
             right: layout.horizontalInsetPx + 82 + rightRailInsetPx,
             bottom: layout.shortcutPillBottom + quickStripLayout.bottomOffsetPx,
+            transform: imeOpen ? `translate3d(0, -${layout.imeLift}px, 0)` : undefined,
             height: quickStripLayout.rows === 2 ? 'auto' : 38,
             boxSizing: 'border-box',
             display: 'flex',

@@ -748,4 +748,99 @@ describe('useRemoteWindowViewport geometry owner', () => {
     rerender({ bottomInsetPx: 300, extraBottomDockHeightPx: 168, quickBarMounted: true });
     await waitFor(() => expect(result.current.fullscreenViewport.panY).toBe(-412));
   });
+
+  it('ignores nav-bar-inflated keyboardOcclusionPx on RESIZE_CONTENT and caps bottom-edge tap lift at overlapPx', async () => {
+    vi.stubGlobal('innerWidth', 400);
+    vi.stubGlobal('innerHeight', 580);
+    let currentRect = new DOMRect(0, 0, 400, 580);
+    const surface = document.createElement('div');
+    surface.getBoundingClientRect = () => currentRect;
+    const lastTappedNormalizedYRef = { current: 0.92 as number | null };
+    const baseOptions = {
+      state: lockedState(true),
+      receiverFrameSize: { width: 1160, height: 1326 },
+      workspaceSplit: false,
+      workspaceQuad: false,
+      workspacePaneZoomed: false,
+      focusedWindowSlotRef: { current: null },
+      videoSurfaceRef: { current: surface },
+      floatingOverlayRef: { current: null },
+      bottomChromeInsetPx: 48,
+      bottomInsetPx: 48,
+      persistentBottomDockReservePx: 56,
+      lastTappedNormalizedYRef,
+      onResetGestures: vi.fn(),
+    };
+    const { result, rerender } = renderHook(
+      (keyboardOcclusionPx: number) => useRemoteWindowViewport({ ...baseOptions, keyboardOcclusionPx }),
+      { initialProps: 0 },
+    );
+    await waitFor(() => expect(result.current.baseSurfaceSize).toEqual({ width: 400, height: 580 }));
+
+    // ArkWeb RESIZE_CONTENT shrinks surface by 270px (580 -> 310) while HarmonyOS reports 340px (includes nav bar).
+    currentRect = new DOMRect(0, 0, 400, 310);
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    await waitFor(() => expect(result.current.surfaceSize?.height).toBe(310));
+    rerender(340);
+
+    // baseRect height = 400 * (1326/1160) = 457.24, top = 61.38, bottom = 518.62
+    // visibleBottomPx = 310 (no phantom remainingKeyboardOverlayPx), overlapPx = round(518.62 - 310) = 209
+    const baseRectHeight = 400 * (1326 / 1160);
+    const baseRectTop = (580 - baseRectHeight) / 2;
+    await waitFor(() => expect(result.current.fullscreenViewport.panY).toBe(-209));
+    expect(Math.round(baseRectTop + baseRectHeight + result.current.fullscreenViewport.panY)).toBeGreaterThanOrEqual(310);
+
+    // Close keyboard -> panY resets cleanly to 0.
+    currentRect = new DOMRect(0, 0, 400, 580);
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    rerender(0);
+    await waitFor(() => expect(result.current.fullscreenViewport.panY).toBe(0));
+  });
+
+  it('caps overlay IME bottom-edge tap lift at overlapPx while preserving mid-window clearance and skips lift when window fits', async () => {
+    vi.stubGlobal('innerWidth', 400);
+    vi.stubGlobal('innerHeight', 615);
+    const surface = document.createElement('div');
+    surface.getBoundingClientRect = () => new DOMRect(0, 0, 400, 615);
+    const tallFrame = { width: 1160, height: 1326 };
+    const shortFrame = { width: 400, height: 260 };
+    const locked = lockedState(true);
+    const focusedWindowSlotRef = { current: null };
+    const videoSurfaceRef = { current: surface };
+    const floatingOverlayRef = { current: null };
+    const onResetGestures = vi.fn();
+    const lastTappedNormalizedYRef = { current: 0.96 as number | null };
+    const { result, rerender } = renderHook(
+      ({ keyboardOcclusionPx, receiverFrameSize }: { keyboardOcclusionPx: number; receiverFrameSize: { width: number; height: number } }) =>
+        useRemoteWindowViewport({
+          state: locked,
+          receiverFrameSize,
+          focusedWindowSlotRef,
+          videoSurfaceRef,
+          floatingOverlayRef,
+          bottomChromeInsetPx: 48,
+          bottomInsetPx: keyboardOcclusionPx > 0 ? 48 + keyboardOcclusionPx : 48,
+          keyboardOcclusionPx,
+          lastTappedNormalizedYRef,
+          onResetGestures,
+        }),
+      { initialProps: { keyboardOcclusionPx: 0, receiverFrameSize: tallFrame } },
+    );
+    await waitFor(() => expect(result.current.baseSurfaceSize).toEqual({ width: 400, height: 615 }));
+
+    // Bottom-edge tap (0.96): baseRect bottom = 536.12, visibleBottom = 335 -> overlap = 201 (must not over-lift to -227).
+    rerender({ keyboardOcclusionPx: 280, receiverFrameSize: tallFrame });
+    await waitFor(() => expect(result.current.fullscreenViewport.panY).toBe(-201));
+
+    // Mid-window tap (0.715): rawTapLift = 115 <= 201, retains 44px margin above visibleBottom.
+    lastTappedNormalizedYRef.current = 0.715;
+    rerender({ keyboardOcclusionPx: 279, receiverFrameSize: tallFrame });
+    rerender({ keyboardOcclusionPx: 280, receiverFrameSize: tallFrame });
+    await waitFor(() => expect(result.current.fullscreenViewport.panY).toBe(-115));
+
+    // Short window that already fits above visibleBottom (overlapPx = 0): bottom tap must not lift.
+    lastTappedNormalizedYRef.current = 0.96;
+    rerender({ keyboardOcclusionPx: 160, receiverFrameSize: shortFrame });
+    await waitFor(() => expect(result.current.fullscreenViewport.panY).toBe(0));
+  });
 });

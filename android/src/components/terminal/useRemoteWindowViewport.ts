@@ -57,6 +57,29 @@ export interface UseRemoteWindowViewportOptions {
 
 
 
+interface RemainingKeyboardOverlayInput {
+  readonly effectiveKeyboardOcclusionPx: number;
+  readonly keyboardLiftPx: number;
+  readonly shrunkByOsPx: number;
+}
+
+interface RemainingKeyboardOverlayRule {
+  readonly id: string;
+  readonly matches: (input: RemainingKeyboardOverlayInput) => boolean;
+  readonly resolve: (input: RemainingKeyboardOverlayInput) => number;
+}
+
+const REMAINING_KEYBOARD_OVERLAY_RULES: readonly RemainingKeyboardOverlayRule[] = [
+  { id: 'no-occlusion', matches: (i) => i.effectiveKeyboardOcclusionPx <= 0, resolve: () => 0 },
+  { id: 'os-resized-no-remaining-lift', matches: (i) => i.shrunkByOsPx >= 24 && i.keyboardLiftPx === 0, resolve: () => 0 },
+  { id: 'os-partial-resize-with-lift', matches: (i) => i.shrunkByOsPx >= 24 && i.keyboardLiftPx > 0, resolve: (i) => Math.min(Math.max(0, i.effectiveKeyboardOcclusionPx - i.shrunkByOsPx), i.keyboardLiftPx) },
+  { id: 'overlay-default', matches: () => true, resolve: (i) => Math.max(0, i.effectiveKeyboardOcclusionPx - i.shrunkByOsPx) },
+];
+
+function resolveRemainingKeyboardOverlayPx(input: RemainingKeyboardOverlayInput): number {
+  return (REMAINING_KEYBOARD_OVERLAY_RULES.find((rule) => rule.matches(input)) ?? REMAINING_KEYBOARD_OVERLAY_RULES[REMAINING_KEYBOARD_OVERLAY_RULES.length - 1]).resolve(input);
+}
+
 function resolveTapAnchoredLiftPanY(
   clampedTapNormY: number | null,
   baseRect: { top: number; height: number },
@@ -66,12 +89,13 @@ function resolveTapAnchoredLiftPanY(
 ): number {
   const tapY = baseRect.top + (clampedTapNormY ?? 1) * baseRect.height;
   const targetMaxY = Math.max(36, visibleBottomPx - 44);
+  const maxWindowLift = Math.max(0, Math.min(overlapPx, effectiveLiftAllowancePx));
   const rawTapLift = tapY > targetMaxY ? Math.round(tapY - targetMaxY) : 0;
-  const neededLift = tapY > targetMaxY ? Math.min(rawTapLift, effectiveLiftAllowancePx) : 0;
+  const neededLift = tapY > targetMaxY ? Math.min(rawTapLift, maxWindowLift) : 0;
   const topSafeCap = Math.max(0, Math.round(tapY - 24));
   const safeLift = Math.min(neededLift, topSafeCap);
   return clampedTapNormY === null
-    ? (overlapPx > 0 ? -Math.min(overlapPx, effectiveLiftAllowancePx) : 0)
+    ? (maxWindowLift > 0 ? -maxWindowLift : 0)
     : (safeLift > 0 ? -safeLift : 0);
 }
 
@@ -603,8 +627,12 @@ const baseVisibleHeight = effectiveSurfaceSize
       ? Math.min(viewportHeight, Math.round(surfaceSize?.height ?? viewportHeight))
       : 0;
 const shrunkByOsPx = Math.max(0, Math.round(viewportHeight - baseVisibleHeight));
-const remainingKeyboardOverlayPx = Math.max(0, effectiveKeyboardOcclusionPx - shrunkByOsPx);
-const totalLiftPx = Math.max(shrunkByOsPx, effectiveKeyboardOcclusionPx) + safeQuickBarHeightPx;
+const remainingKeyboardOverlayPx = resolveRemainingKeyboardOverlayPx({
+  effectiveKeyboardOcclusionPx,
+  keyboardLiftPx,
+  shrunkByOsPx,
+});
+const totalLiftPx = shrunkByOsPx + remainingKeyboardOverlayPx + safeQuickBarHeightPx;
 const skipForWidthFit = widthFit && totalLiftPx <= 0 && lastAutoImePanRef.current === null;
 if ((skipForWidthFit || state.phase !== 'targetLocked' || state.mode !== 'fullscreen' || !effectiveSurfaceSize)) {
   lastAutoImePanRef.current = null;

@@ -1416,6 +1416,60 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     view.unmount();
   });
 
+  it('keeps bottom quick strip visible in 1 row during system IME open with matching lift transform and interactive image upload', () => {
+    const sendInput = vi.fn().mockReturnValue(true);
+    const onImagePaste = vi.fn();
+    const baseProps = createProps({
+      suppressCornerTriggers: false,
+      sendInput,
+      onImagePaste,
+      onFileAttach: vi.fn(),
+      pasteShortcut: 'cmd+v',
+      openCorner: null,
+      stageWidthPx: 412,
+      stageHeightPx: 640,
+      bottomBlankPx: 140,
+    });
+
+    // HarmonyOS RESIZE_CONTENT: imeOpen=true with bottomInsetPx === bottomChromeInsetPx (imeLift = 0).
+    const view = render(
+      <RemoteWindowBottomDocks {...baseProps} imeOpen bottomInsetPx={48} bottomChromeInsetPx={48} />,
+    );
+    const harmonyStrip = screen.getByTestId('remote-window-bottom-quick-phrases');
+    expect(harmonyStrip).toBeTruthy();
+    expect(harmonyStrip.getAttribute('data-quick-strip-rows')).toBe('1');
+    const toolsPill = screen.getByTestId('remote-window-quickbar-toggle-pill');
+    expect(harmonyStrip.style.transform).toBe(toolsPill.style.transform);
+    const imageBtn = within(harmonyStrip).getByTestId('remote-window-quick-strip-image');
+    const fileInput = view.container.querySelector('input[type="file"][accept*="image"]') as HTMLInputElement | null;
+    expect(fileInput).toBeTruthy();
+    const clickSpy = vi.spyOn(fileInput!, 'click');
+    fireEvent.click(imageBtn);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+
+    // Android overlay IME: imeOpen=true with bottomInsetPx=328, bottomChromeInsetPx=48 (imeLift = 280).
+    view.rerender(
+      <RemoteWindowBottomDocks {...baseProps} imeOpen bottomInsetPx={328} bottomChromeInsetPx={48} />,
+    );
+    const overlayStrip = screen.getByTestId('remote-window-bottom-quick-phrases');
+    expect(overlayStrip.getAttribute('data-quick-strip-rows')).toBe('1');
+    expect(overlayStrip.style.transform).toBe('translate3d(0, -280px, 0)');
+    expect(overlayStrip.style.transform).toBe(
+      screen.getByTestId('remote-window-quickbar-toggle-pill').style.transform,
+    );
+
+    // Still hidden when corner card or side-rails suppress triggers.
+    view.rerender(
+      <RemoteWindowBottomDocks {...baseProps} imeOpen openCorner="input" onInputExpandedChange={vi.fn()} />,
+    );
+    expect(screen.queryByTestId('remote-window-bottom-quick-phrases')).toBeNull();
+    view.rerender(
+      <RemoteWindowBottomDocks {...baseProps} imeOpen suppressCornerTriggers />,
+    );
+    expect(screen.queryByTestId('remote-window-bottom-quick-phrases')).toBeNull();
+    view.unmount();
+  });
+
   it('switches bottom quick strip between 1 row and 2 rows with fixed semantic rows, scroll tracks, and + custom shortcut entry', () => {
     const sendInput = vi.fn().mockReturnValue(true);
     const props = createProps({
