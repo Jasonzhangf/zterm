@@ -91,15 +91,32 @@ type HarmonyImeWindow = Window & {
   };
 };
 
-const DIRECT_IME_SENTINEL = '\u200b';
+import {
+  DIRECT_IME_BULK_DELETE_COALESCE_MS,
+  DIRECT_IME_MAX_BACKSPACE_BURST,
+  DIRECT_IME_SENTINEL,
+  computeDirectImeDelta,
+  decideDirectImeFlushAction,
+  dropLastCodePoint,
+  shouldSuppressDirectImeDuplicateCommit,
+  type DirectImeCommitRecord,
+} from './remote-window-direct-ime';
 
-function resetDirectImeProxyValue(el: HTMLTextAreaElement) {
-  el.value = DIRECT_IME_SENTINEL;
+function setDirectImeProxyValueWithCaret(el: HTMLTextAreaElement, text: string) {
+  const next = `${DIRECT_IME_SENTINEL}${text}`;
+  if (el.value !== next) {
+    el.value = next;
+  }
+  const end = el.value.length;
   try {
-    el.setSelectionRange(1, 1);
+    el.setSelectionRange(end, end);
   } catch {
     // ignore selection errors on detached inputs
   }
+}
+
+function resetDirectImeProxyValue(el: HTMLTextAreaElement) {
+  setDirectImeProxyValueWithCaret(el, '');
 }
 
 function readHarmonyKeyboardInsetPx(): number {
@@ -406,6 +423,28 @@ lastRemoteTextInputBlurNonceRef.current = remoteTextInputBlurNonce;
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const directImeProxyRef = useRef<HTMLTextAreaElement>(null);
   const directImeComposingRef = useRef(false);
+  const directImeCommittedTextRef = useRef('');
+  const directImeBulkDeleteTimerRef = useRef<number | null>(null);
+  const lastDirectImeCommitRef = useRef<DirectImeCommitRecord | null>(null);
+  const clearDirectImeBulkDeleteTimer = useCallback(() => {
+    if (typeof window !== 'undefined' && directImeBulkDeleteTimerRef.current !== null) {
+      window.clearTimeout(directImeBulkDeleteTimerRef.current);
+      directImeBulkDeleteTimerRef.current = null;
+    }
+  }, []);
+  const resetDirectImeShadowBuffer = useCallback((el?: HTMLTextAreaElement | null) => {
+    clearDirectImeBulkDeleteTimer();
+    directImeCommittedTextRef.current = '';
+    const targetEl = el ?? directImeProxyRef.current;
+    if (targetEl) resetDirectImeProxyValue(targetEl);
+  }, [clearDirectImeBulkDeleteTimer]);
+  useEffect(() => () => {
+    clearDirectImeBulkDeleteTimer();
+  }, [clearDirectImeBulkDeleteTimer]);
+  useEffect(() => {
+    resetDirectImeShadowBuffer();
+    lastDirectImeCommitRef.current = null;
+  }, [activeTarget.streamTargetId, streamId, resetDirectImeShadowBuffer]);
   const composerComposingRef = useRef(false);
   const lastComposerEnterHandledAtRef = useRef(0);
   const focusComposerOnOpen = useRef(false);
@@ -724,6 +763,15 @@ if ((route === 'direct-enter')) {
   dispatchRemoteWindowStandaloneEnter({ activeSessionId: s.activeSessionId, streamId: s.streamId, targetId, sendInput: s.sendInput });
   return;
 }
+if ((shouldSuppressDirectImeDuplicateCommit({
+  text,
+  deleteCount: 0,
+  source: 'harmony-native',
+  nowMs: Date.now(),
+  lastCommit: lastDirectImeCommitRef.current,
+}))) {
+  return;
+}
 if ((route === 'direct-text-then-enter')) {
   const body = text.replace(/[\r\n]+$/, '');
     if ((body)) {
@@ -738,6 +786,7 @@ if ((route === 'direct-text-then-enter')) {
       setDialogTransferStatus('发送失败，请检查远端连接');
       return;
     }
+    lastDirectImeCommitRef.current = { text: body, atMs: Date.now(), source: 'harmony-native' };
   }
   dispatchRemoteWindowStandaloneEnter({ activeSessionId: s.activeSessionId, streamId: s.streamId, targetId, sendInput: s.sendInput });
   return;
@@ -750,7 +799,11 @@ if ((route === 'direct-text-then-enter')) {
             text,
             sendInput: s.sendInput,
           });
-    if ((!sent)) setDialogTransferStatus('发送失败，请检查远端连接');
+    if ((!sent)) {
+      setDialogTransferStatus('发送失败，请检查远端连接');
+      return;
+    }
+    lastDirectImeCommitRef.current = { text, atMs: Date.now(), source: 'harmony-native' };
 }
 },
       onDelete(length: number) {
@@ -1279,55 +1332,132 @@ if ((!landscapeFloating)) { setPcKeyboardOpen(false); }
 setInputDockExpanded(true);
 };
 
-  const flushDirectImeProxy = useCallback((el: HTMLTextAreaElement) => (inputBlocked || inputDockExpanded) ? (() => {
-      resetDirectImeProxyValue(el);
-      return;
-    })() : (() => {
-const targetId = activeTarget.streamTargetId;
-const raw = el.value;
-if ((raw === '')) {
-    if ((activeSessionId && streamId && sendInput)) {
-  sendInput(activeSessionId, {
-    streamId,
-    targetId,
-    event: { kind: 'key', phase: 'down', key: 'Backspace', code: 'Backspace' },
-  });
-  sendInput(activeSessionId, {
-    streamId,
-    targetId,
-    event: { kind: 'key', phase: 'up', key: 'Backspace', code: 'Backspace' },
-  });
-  }
-  resetDirectImeProxyValue(el);
-  return;
-}
-{
-  const text = raw.replace(/\u200b/g, '');
-  resetDirectImeProxyValue(el);
-    if ((!text)) return undefined;
-  {
-    const textKind = classifyHarmonyImeText(text);
-        if ((decideOfflineInputDispatch(Boolean(activeSessionId && streamId && sendInput)) === 'enqueue-fifo')) {
-      const body = textKind === 'text-with-trailing-enter' ? text.replace(/[\r\n]+$/, '') : text;
-            if ((body)) {
-      queuedOfflineSendsRef.current.push({
-        draftKey,
-        text: body,
-        sequence: `ime-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+  const sendDirectImeBackspaces = useCallback((count: number, targetId: string) => {
+    if (!activeSessionId || !streamId || !sendInput) return;
+    const bounded = Math.max(0, Math.min(DIRECT_IME_MAX_BACKSPACE_BURST, Math.trunc(count) || 0));
+    for (let i = 0; i < bounded; i += 1) {
+      sendInput(activeSessionId, {
+        streamId,
         targetId,
-        appendEnter: textKind === 'text-with-trailing-enter',
+        event: { kind: 'key', phase: 'down', key: 'Backspace', code: 'Backspace' },
       });
-      setDialogTransferStatus(`已排队待发送 (${queuedOfflineSendsRef.current.length})`);
+      sendInput(activeSessionId, {
+        streamId,
+        targetId,
+        event: { kind: 'key', phase: 'up', key: 'Backspace', code: 'Backspace' },
+      });
+    }
+  }, [activeSessionId, sendInput, streamId]);
+
+  const flushDirectImeProxy = useCallback((
+    el: HTMLTextAreaElement,
+    options?: { nativeIsComposing?: boolean; inputType?: string; forceImmediateBulkDelete?: boolean },
+  ) => {
+    clearDirectImeBulkDeleteTimer();
+    const targetId = activeTarget.streamTargetId;
+    const delta = computeDirectImeDelta({
+      prevCommitted: directImeCommittedTextRef.current,
+      rawValue: el.value,
+      sentinel: DIRECT_IME_SENTINEL,
+    });
+    const rawAction = decideDirectImeFlushAction({
+      inputBlocked: Boolean(inputBlocked),
+      inputDockExpanded,
+      isComposingRef: directImeComposingRef.current,
+      nativeIsComposing: Boolean(options?.nativeIsComposing),
+      inputType: options?.inputType ?? '',
+      deltaKind: delta.kind,
+      deleteCount: delta.deleteCount,
+      insertTextLength: delta.insertText.length,
+    });
+    const action = options?.forceImmediateBulkDelete && rawAction === 'coalesce-bulk-delete'
+      ? 'dispatch-delta'
+      : rawAction;
+    if (action === 'reset-only') {
+      resetDirectImeShadowBuffer(el);
+      return;
+    }
+    if (action === 'defer-composing') {
+      return;
+    }
+    if (action === 'noop') {
+      if (delta.needsSentinelRestore) {
+        setDirectImeProxyValueWithCaret(el, directImeCommittedTextRef.current);
       }
       return;
     }
-    if ((textKind === 'enter-only')) {
-      dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
+    if (action === 'send-backspace-and-reset') {
+      sendDirectImeBackspaces(1, targetId);
+      resetDirectImeShadowBuffer(el);
       return;
     }
-    if ((textKind === 'text-with-trailing-enter')) {
+    if (action === 'coalesce-bulk-delete') {
+      directImeBulkDeleteTimerRef.current = window.setTimeout(() => {
+        directImeBulkDeleteTimerRef.current = null;
+        flushDirectImeProxy(el, { forceImmediateBulkDelete: true });
+      }, DIRECT_IME_BULK_DELETE_COALESCE_MS);
+      return;
+    }
+
+    if (delta.deleteCount === 0 && delta.insertText.length > 0 && shouldSuppressDirectImeDuplicateCommit({
+      text: delta.insertText,
+      deleteCount: 0,
+      source: 'proxy',
+      nowMs: Date.now(),
+      lastCommit: lastDirectImeCommitRef.current,
+    })) {
+      directImeCommittedTextRef.current = delta.nextCommitted;
+      if (delta.needsSentinelRestore) {
+        setDirectImeProxyValueWithCaret(el, delta.nextCommitted);
+      }
+      return;
+    }
+
+    if (delta.deleteCount > 0) {
+      sendDirectImeBackspaces(delta.deleteCount, targetId);
+    }
+
+    if (delta.insertText.length === 0) {
+      directImeCommittedTextRef.current = delta.nextCommitted;
+      if (delta.needsSentinelRestore) {
+        setDirectImeProxyValueWithCaret(el, delta.nextCommitted);
+      }
+      return;
+    }
+
+    const text = delta.insertText;
+    const textKind = classifyHarmonyImeText(text);
+    if (decideOfflineInputDispatch(Boolean(activeSessionId && streamId && sendInput)) === 'enqueue-fifo') {
+      const body = textKind === 'text-with-trailing-enter' ? text.replace(/[\r\n]+$/, '') : text;
+      if (body) {
+        queuedOfflineSendsRef.current.push({
+          draftKey,
+          text: body,
+          sequence: `ime-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          targetId,
+          appendEnter: textKind === 'text-with-trailing-enter',
+        });
+        setDialogTransferStatus(`已排队待发送 (${queuedOfflineSendsRef.current.length})`);
+        lastDirectImeCommitRef.current = { text: body, atMs: Date.now(), source: 'proxy' };
+      }
+      if (textKind === 'enter-only' || textKind === 'text-with-trailing-enter') {
+        resetDirectImeShadowBuffer(el);
+      } else {
+        directImeCommittedTextRef.current = delta.nextCommitted;
+        if (delta.needsSentinelRestore) {
+          setDirectImeProxyValueWithCaret(el, delta.nextCommitted);
+        }
+      }
+      return;
+    }
+    if (textKind === 'enter-only') {
+      dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
+      resetDirectImeShadowBuffer(el);
+      return;
+    }
+    if (textKind === 'text-with-trailing-enter') {
       const body = text.replace(/[\r\n]+$/, '');
-            if ((body)) {
+      if (body) {
         const sent = dispatchRemoteWindowStandaloneText({
           activeSessionId,
           streamId,
@@ -1335,27 +1465,37 @@ if ((raw === '')) {
           text: body,
           sendInput,
         });
-                if ((!sent)) {
+        if (!sent) {
           setDialogTransferStatus('发送失败，请检查远端连接');
+          directImeCommittedTextRef.current = delta.nextCommitted;
+          if (delta.needsSentinelRestore) {
+            setDirectImeProxyValueWithCaret(el, delta.nextCommitted);
+          }
           return;
         }
+        lastDirectImeCommitRef.current = { text: body, atMs: Date.now(), source: 'proxy' };
       }
       dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
+      resetDirectImeShadowBuffer(el);
       return;
     }
-    {
-      const sent = dispatchRemoteWindowStandaloneText({
-            activeSessionId,
-            streamId,
-            targetId,
-            text,
-            sendInput,
-          });
-            if ((!sent)) setDialogTransferStatus('发送失败，请检查远端连接');
+    const sent = dispatchRemoteWindowStandaloneText({
+      activeSessionId,
+      streamId,
+      targetId,
+      text,
+      sendInput,
+    });
+    if (!sent) {
+      setDialogTransferStatus('发送失败，请检查远端连接');
+    } else {
+      lastDirectImeCommitRef.current = { text, atMs: Date.now(), source: 'proxy' };
     }
-  }
-}
-})(), [activeSessionId, activeTarget.streamTargetId, draftKey, inputBlocked, inputDockExpanded, sendInput, streamId]);
+    directImeCommittedTextRef.current = delta.nextCommitted;
+    if (delta.needsSentinelRestore) {
+      setDirectImeProxyValueWithCaret(el, delta.nextCommitted);
+    }
+  }, [activeSessionId, activeTarget.streamTargetId, clearDirectImeBulkDeleteTimer, draftKey, inputBlocked, inputDockExpanded, resetDirectImeShadowBuffer, sendDirectImeBackspaces, sendInput, streamId]);
 
   const triggerInputCornerToggle = () => {
 const action = decideRemoteWindowInputTriggerAction({
@@ -1797,39 +1937,37 @@ if ((!target)) return null;
         }}
         onCompositionEnd={(event) => {
           directImeComposingRef.current = false;
-          flushDirectImeProxy(event.currentTarget);
+          flushDirectImeProxy(event.currentTarget, { nativeIsComposing: false, inputType: 'compositionend' });
         }}
-        onBlur={() => {
+        onBlur={(event) => {
           directImeComposingRef.current = false;
+          resetDirectImeShadowBuffer(event.currentTarget);
         }}
         onChange={(event) => {
-                    if ((!directImeComposingRef.current)) flushDirectImeProxy(event.currentTarget);
+          const ne = event.nativeEvent as InputEvent | undefined;
+          flushDirectImeProxy(event.currentTarget, {
+            nativeIsComposing: Boolean(ne?.isComposing),
+            inputType: typeof ne?.inputType === 'string' ? ne.inputType : '',
+          });
         }}
         onKeyDown={(event) => (directImeComposingRef.current || inputBlocked) ? undefined : (() => {
 if ((event.key === 'Enter' && !event.shiftKey)) {
   event.preventDefault();
+  clearDirectImeBulkDeleteTimer();
   dispatchRemoteWindowStandaloneEnter({
     activeSessionId,
     streamId,
     targetId: activeTarget.streamTargetId,
     sendInput,
   });
-  resetDirectImeProxyValue(event.currentTarget);
+  resetDirectImeShadowBuffer(event.currentTarget);
 } else if ((event.key === 'Backspace')) {
   event.preventDefault();
-    if ((activeSessionId && streamId && sendInput)) {
-  sendInput(activeSessionId, {
-    streamId,
-    targetId: activeTarget.streamTargetId,
-    event: { kind: 'key', phase: 'down', key: 'Backspace', code: 'Backspace' },
-  });
-  sendInput(activeSessionId, {
-    streamId,
-    targetId: activeTarget.streamTargetId,
-    event: { kind: 'key', phase: 'up', key: 'Backspace', code: 'Backspace' },
-  });
-  }
-  resetDirectImeProxyValue(event.currentTarget);
+  clearDirectImeBulkDeleteTimer();
+  sendDirectImeBackspaces(1, activeTarget.streamTargetId);
+  const nextCommitted = dropLastCodePoint(directImeCommittedTextRef.current);
+  directImeCommittedTextRef.current = nextCommitted;
+  setDirectImeProxyValueWithCaret(event.currentTarget, nextCommitted);
   }
 })()}
         style={{

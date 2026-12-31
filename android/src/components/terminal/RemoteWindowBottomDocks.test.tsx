@@ -846,7 +846,7 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     expect(screen.queryByTestId('remote-window-standalone-input')).toBeNull();
     expect(screen.queryByTestId('remote-window-input-fav-dock')).toBeNull();
 
-    // Direct typing and IME composition dispatch straight to sendInput and reset sentinel.
+    // Direct typing and IME composition dispatch straight to sendInput WITHOUT wiping DOM value (preserves IME InputConnection).
     fireEvent.compositionStart(proxy);
     fireEvent.change(proxy, { target: { value: '\u200bni' } });
     expect(sendInput).not.toHaveBeenCalled();
@@ -858,9 +858,30 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
         event: expect.objectContaining({ kind: 'key', phase: 'down', text: '你好' }),
       }),
     );
+    expect(proxy.value).toBe('\u200b你好');
+
+    // Backspace deleting the committed text then deleting the sentinel sends remote Backspace key down+up.
+    sendInput.mockClear();
+    fireEvent.change(proxy, { target: { value: '\u200b你' } });
+    expect(sendInput).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        event: expect.objectContaining({ kind: 'key', phase: 'down', key: 'Backspace', code: 'Backspace' }),
+      }),
+    );
+    expect(proxy.value).toBe('\u200b你');
+
+    // Reset via Enter then verify empty-sentinel Backspace sends remote Backspace and restores sentinel.
+    sendInput.mockClear();
+    fireEvent.keyDown(proxy, { key: 'Enter' });
+    expect(sendInput).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        event: expect.objectContaining({ kind: 'key', phase: 'down', key: 'Enter', code: 'Enter' }),
+      }),
+    );
     expect(proxy.value).toBe('\u200b');
 
-    // Backspace deleting the sentinel sends remote Backspace key down+up.
     sendInput.mockClear();
     fireEvent.change(proxy, { target: { value: '' } });
     expect(sendInput).toHaveBeenCalledWith(
@@ -870,16 +891,6 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
       }),
     );
     expect(proxy.value).toBe('\u200b');
-
-    // Enter key sends remote Enter.
-    sendInput.mockClear();
-    fireEvent.keyDown(proxy, { key: 'Enter' });
-    expect(sendInput).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        event: expect.objectContaining({ kind: 'key', phase: 'down', key: 'Enter', code: 'Enter' }),
-      }),
-    );
 
     // Bottom-right input icon tap ALWAYS opens/toggles composer box even when direct-IME is active.
     fireEvent.click(screen.getByTestId('remote-window-input-fav-toggle-pill'));
@@ -1414,6 +1425,128 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     view.rerender(<RemoteWindowBottomDocks {...props} suppressCornerTriggers={false} openCorner={null} onInputExpandedChange={vi.fn()} />);
     expect(screen.queryByTestId('remote-window-bottom-quick-phrases')).toBeNull();
     view.unmount();
+  });
+
+  it('prevents streaming voice-to-text IME flashing, coalesces 2-step revisions, and dedupes re-commits without blocking single chars', () => {
+    vi.useFakeTimers();
+    const win = window as Window & {
+      ZTermHarmonyKeyboard?: { show(): void; hide?(): void; showRemoteIme?(): void };
+      ZTermHarmonyIme?: { onText(text: string): void; onDelete(length: number): void; onEnter(): void };
+    };
+    const prevBridge = win.ZTermHarmonyKeyboard;
+    win.ZTermHarmonyKeyboard = { show: vi.fn(), hide: vi.fn(), showRemoteIme: vi.fn() };
+    try {
+      const sendInput = vi.fn().mockReturnValue(true);
+      const props = createProps({
+        sendInput,
+        openCorner: null,
+        onInputExpandedChange: vi.fn(),
+        onToggleCorner: vi.fn(),
+      });
+      const view = render(<RemoteWindowBottomDocks {...props} />);
+      const proxy = screen.getByTestId('remote-window-direct-ime-proxy') as HTMLTextAreaElement;
+
+      const sentEvents = () =>
+        sendInput.mock.calls.map(([, payload]) => payload.event);
+      const sentTexts = () =>
+        sentEvents()
+          .filter((ev) => ev.phase === 'down' && typeof ev.text === 'string')
+          .map((ev) => ev.text);
+      const sentBackspaces = () =>
+        sentEvents().filter((ev) => ev.phase === 'down' && ev.key === 'Backspace').length;
+
+      // 1) Non-composing streaming voice append sends ONLY incremental deltas and keeps DOM value intact.
+      fireEvent.change(proxy, { target: { value: '\u200b现在输入' } });
+      fireEvent.change(proxy, { target: { value: '\u200b现在输入会在浏览器' } });
+      fireEvent.change(proxy, { target: { value: '\u200b现在输入会在浏览器里面' } });
+      expect(sentTexts()).toEqual(['现在输入', '会在浏览器', '里面']);
+      expect(sentBackspaces()).toBe(0);
+      expect(proxy.value).toBe('\u200b现在输入会在浏览器里面');
+
+      // 2) Duplicate compositionEnd / follow-up onChange with identical value sends nothing extra.
+      sendInput.mockClear();
+      fireEvent.change(proxy, { target: { value: '\u200b现在输入会在浏览器里面' } });
+      expect(sendInput).not.toHaveBeenCalled();
+
+      // 3) Mid-composition insertCompositionText events are deferred without wiping el.value.
+      fireEvent.blur(proxy);
+      expect(proxy.value).toBe('\u200b');
+      sendInput.mockClear();
+      const composingEvt = new InputEvent('input', {
+        bubbles: true,
+        inputType: 'insertCompositionText',
+        data: '语音草稿',
+      });
+      Object.defineProperty(composingEvt, 'isComposing', { value: true });
+      proxy.value = '\u200b语音草稿';
+      act(() => {
+        proxy.dispatchEvent(composingEvt);
+      });
+      expect(sendInput).not.toHaveBeenCalled();
+      expect(proxy.value).toBe('\u200b语音草稿');
+      fireEvent.compositionEnd(proxy);
+      expect(sentTexts()).toEqual(['语音草稿']);
+
+      // 4) 2-step voice IME revision: bulk delete (4 chars) followed 2ms later by revised sentence sends 0 Backspaces + minimal delta.
+      fireEvent.blur(proxy);
+      sendInput.mockClear();
+      fireEvent.change(proxy, { target: { value: '\u200b现在输入' } });
+      expect(sentTexts()).toEqual(['现在输入']);
+      sendInput.mockClear();
+      fireEvent.change(proxy, { target: { value: '\u200b' } });
+      expect(sentBackspaces()).toBe(0);
+      act(() => {
+        vi.advanceTimersByTime(2);
+      });
+      fireEvent.change(proxy, { target: { value: '\u200b现在输入会在浏览器' } });
+      act(() => {
+        vi.advanceTimersByTime(30);
+      });
+      expect(sentBackspaces()).toBe(0);
+      expect(sentTexts()).toEqual(['会在浏览器']);
+
+      // 5) Genuine bulk delete (no follow-up insert within 16ms) flushes Backspaces after timer.
+      sendInput.mockClear();
+      fireEvent.change(proxy, { target: { value: '\u200b现在输入' } });
+      expect(sentBackspaces()).toBe(0);
+      act(() => {
+        vi.advanceTimersByTime(20);
+      });
+      expect(sentBackspaces()).toBe(5);
+
+      // 6) Cross-channel duplicate (native ZTermHarmonyIme.onText right after proxy commit) is suppressed.
+      fireEvent.blur(proxy);
+      sendInput.mockClear();
+      fireEvent.change(proxy, { target: { value: '\u200b重复测试句' } });
+      act(() => {
+        win.ZTermHarmonyIme?.onText('重复测试句');
+      });
+      expect(sentTexts()).toEqual(['重复测试句']);
+
+      // 7) Rapid repeated single characters send immediately with 0ms latency.
+      fireEvent.blur(proxy);
+      sendInput.mockClear();
+      fireEvent.change(proxy, { target: { value: '\u200ba' } });
+      fireEvent.change(proxy, { target: { value: '\u200baa' } });
+      expect(sentTexts()).toEqual(['a', 'a']);
+
+      // 8) Target switch clears shadow buffer and restores sentinel.
+      view.rerender(
+        <RemoteWindowBottomDocks
+          {...props}
+          activeTarget={{ ...props.activeTarget, streamTargetId: 'target-switched' }}
+        />,
+      );
+      expect(proxy.value).toBe('\u200b');
+      view.unmount();
+    } finally {
+      if (prevBridge === undefined) {
+        delete win.ZTermHarmonyKeyboard;
+      } else {
+        win.ZTermHarmonyKeyboard = prevBridge;
+      }
+      vi.useRealTimers();
+    }
   });
 
   it('keeps bottom quick strip visible in 1 row during system IME open with matching lift transform and interactive image upload', () => {
