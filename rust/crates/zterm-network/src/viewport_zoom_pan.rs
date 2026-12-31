@@ -108,6 +108,339 @@ pub const DEFAULT_VIEWPORT_ZOOM_PAN_COLD_POLICY: ViewportZoomPanColdPolicy =
         transitions: VIEWPORT_ZOOM_PAN_TRANSITION_RULES,
     };
 
+// ============================================================================
+// Single PDP A: Keyboard Viewport Projection (`viewport.keyboard_projection`)
+// Single PDP B: Remote Window IME Lift Plan (`viewport.ime_lift_plan`)
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct KeyboardCapRatioRule {
+    pub is_square_foldable: bool,
+    pub is_landscape: Option<bool>,
+    pub is_compact_height: Option<bool>,
+    pub cap_ratio: f64,
+}
+
+impl KeyboardCapRatioRule {
+    pub const fn new(
+        is_square_foldable: bool,
+        is_landscape: Option<bool>,
+        is_compact_height: Option<bool>,
+        cap_ratio: f64,
+    ) -> Self {
+        Self {
+            is_square_foldable,
+            is_landscape,
+            is_compact_height,
+            cap_ratio,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyboardShellHeightPolicyRule {
+    pub has_ime_activity: bool,
+    pub is_android: Option<bool>,
+    pub viewport_already_resized: Option<bool>,
+    pub has_positive_raw_height: Option<bool>,
+    pub keep_pre_ime_height: bool,
+    pub height_source: &'static str,
+    pub sync_stable_height: bool,
+}
+
+impl KeyboardShellHeightPolicyRule {
+    pub const fn new(
+        has_ime_activity: bool,
+        is_android: Option<bool>,
+        viewport_already_resized: Option<bool>,
+        has_positive_raw_height: Option<bool>,
+        keep_pre_ime_height: bool,
+        height_source: &'static str,
+        sync_stable_height: bool,
+    ) -> Self {
+        Self {
+            has_ime_activity,
+            is_android,
+            viewport_already_resized,
+            has_positive_raw_height,
+            keep_pre_ime_height,
+            height_source,
+            sync_stable_height,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RemainingKeyboardOverlayRule {
+    pub has_occlusion: bool,
+    pub os_shrunk_viewport: Option<bool>,
+    pub has_remaining_lift: Option<bool>,
+    pub mode: &'static str,
+}
+
+impl RemainingKeyboardOverlayRule {
+    pub const fn new(
+        has_occlusion: bool,
+        os_shrunk_viewport: Option<bool>,
+        has_remaining_lift: Option<bool>,
+        mode: &'static str,
+    ) -> Self {
+        Self {
+            has_occlusion,
+            os_shrunk_viewport,
+            has_remaining_lift,
+            mode,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TapAnchorLiftModeRule {
+    pub has_fresh_tap: bool,
+    pub tap_below_target_max: Option<bool>,
+    pub mode: &'static str,
+}
+
+impl TapAnchorLiftModeRule {
+    pub const fn new(
+        has_fresh_tap: bool,
+        tap_below_target_max: Option<bool>,
+        mode: &'static str,
+    ) -> Self {
+        Self {
+            has_fresh_tap,
+            tap_below_target_max,
+            mode,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AutoPanActionRule {
+    pub eligible: bool,
+    pub has_lift: Option<bool>,
+    pub has_prev_auto_pan: Option<bool>,
+    pub matches_prev_auto_pan: Option<bool>,
+    pub has_manual_pan: Option<bool>,
+    pub action: &'static str,
+}
+
+impl AutoPanActionRule {
+    pub const fn new(
+        eligible: bool,
+        has_lift: Option<bool>,
+        has_prev_auto_pan: Option<bool>,
+        matches_prev_auto_pan: Option<bool>,
+        has_manual_pan: Option<bool>,
+        action: &'static str,
+    ) -> Self {
+        Self {
+            eligible,
+            has_lift,
+            has_prev_auto_pan,
+            matches_prev_auto_pan,
+            has_manual_pan,
+            action,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ViewportImeProjectionColdPolicy {
+    pub cap_ratios: &'static [KeyboardCapRatioRule],
+    pub shell_heights: &'static [KeyboardShellHeightPolicyRule],
+    pub remaining_overlay_modes: &'static [RemainingKeyboardOverlayRule],
+    pub tap_anchor_modes: &'static [TapAnchorLiftModeRule],
+    pub auto_pan_actions: &'static [AutoPanActionRule],
+}
+
+pub const DEFAULT_VIEWPORT_IME_PROJECTION_COLD_POLICY: ViewportImeProjectionColdPolicy =
+    ViewportImeProjectionColdPolicy {
+        cap_ratios: KEYBOARD_CAP_RATIO_RULES,
+        shell_heights: KEYBOARD_SHELL_HEIGHT_POLICY_RULES,
+        remaining_overlay_modes: REMAINING_KEYBOARD_OVERLAY_RULES,
+        tap_anchor_modes: TAP_ANCHOR_LIFT_MODE_RULES,
+        auto_pan_actions: AUTO_PAN_ACTION_RULES,
+    };
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyboardViewportProjectionRequest {
+    #[serde(default)]
+    pub reported_keyboard_inset_px: f64,
+    #[serde(default)]
+    pub device_pixel_ratio: f64,
+    #[serde(default)]
+    pub layout_viewport_width: f64,
+    #[serde(default)]
+    pub stable_layout_viewport_height: f64,
+    #[serde(default)]
+    pub current_layout_viewport_height: f64,
+    #[serde(default)]
+    pub raw_shell_height: f64,
+    #[serde(default)]
+    pub visual_viewport_height: f64,
+    #[serde(default)]
+    pub visual_viewport_offset_top: f64,
+    #[serde(default)]
+    pub has_visual_viewport: bool,
+    #[serde(default)]
+    pub is_android: bool,
+    #[serde(default)]
+    pub terminal_keyboard_requested: bool,
+    #[serde(default)]
+    pub viewport_already_resized_override: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyboardViewportProjectionFacts {
+    pub safe_reported_inset_px: f64,
+    pub dpr: f64,
+    pub layout_viewport_width: f64,
+    pub base_layout_h: f64,
+    pub cur_layout_h: f64,
+    pub raw_shell_h: f64,
+    pub vv_bottom: f64,
+    pub has_visual_viewport: bool,
+    pub is_android: bool,
+    pub terminal_keyboard_requested: bool,
+    pub viewport_already_resized_override: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyboardViewportProjectionOutcome {
+    pub normalized_inset_px: f64,
+    pub keyboard_occlusion_px: f64,
+    pub actual_layout_shrink_px: f64,
+    pub viewport_already_resized: bool,
+    pub keyboard_lift_px: f64,
+    pub shell_height: f64,
+    pub keep_pre_ime_height: bool,
+    pub height_source: String,
+    pub sync_stable_height: bool,
+    pub ime_active: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWindowImeLiftRequest {
+    #[serde(default)]
+    pub base_surface_height: f64,
+    #[serde(default)]
+    pub base_surface_clip_height: f64,
+    #[serde(default)]
+    pub current_surface_height: f64,
+    #[serde(default)]
+    pub base_rect_top: f64,
+    #[serde(default)]
+    pub base_rect_height: f64,
+    #[serde(default)]
+    pub bottom_inset_px: f64,
+    #[serde(default)]
+    pub bottom_chrome_inset_px: f64,
+    #[serde(default)]
+    pub keyboard_occlusion_px: f64,
+    #[serde(default)]
+    pub quick_bar_height_px: f64,
+    #[serde(default)]
+    pub extra_bottom_dock_height_px: f64,
+    #[serde(default)]
+    pub persistent_bottom_dock_reserve_px: f64,
+    #[serde(default)]
+    pub has_tap_anchor: bool,
+    #[serde(default)]
+    pub tap_normalized_y: f64,
+    #[serde(default = "default_tap_age_ms")]
+    pub tap_age_ms: f64,
+    #[serde(default = "default_tap_freshness_window_ms")]
+    pub tap_freshness_window_ms: f64,
+    #[serde(default)]
+    pub has_prev_auto_pan: bool,
+    #[serde(default)]
+    pub current_pan_y: f64,
+    #[serde(default)]
+    pub prev_auto_pan_y: f64,
+    #[serde(default)]
+    pub width_fit: bool,
+    #[serde(default)]
+    pub fullscreen_target_locked: bool,
+}
+
+fn default_tap_age_ms() -> f64 {
+    -1.0
+}
+
+fn default_tap_freshness_window_ms() -> f64 {
+    4000.0
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWindowImeLiftFacts {
+    pub base_surface_height: f64,
+    pub viewport_height: f64,
+    pub base_visible_height: f64,
+    pub base_rect_top: f64,
+    pub base_rect_height: f64,
+    pub safe_bottom_inset_px: f64,
+    pub safe_chrome_inset_px: f64,
+    pub keyboard_lift_px: f64,
+    pub safe_keyboard_occlusion_px: f64,
+    pub effective_keyboard_occlusion_px: f64,
+    pub safe_extra_dock_px: f64,
+    pub safe_quick_bar_height_px: f64,
+    pub shrunk_by_os_px: f64,
+    pub has_tap_anchor: bool,
+    pub clamped_tap_norm_y: f64,
+    pub tap_age_ms: f64,
+    pub tap_freshness_window_ms: f64,
+    pub has_prev_auto_pan: bool,
+    pub current_pan_y: f64,
+    pub prev_auto_pan_y: f64,
+    pub width_fit: bool,
+    pub fullscreen_target_locked: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWindowImeLiftPlan {
+    pub ime_active: bool,
+    pub os_already_shrank_without_lift: bool,
+    pub keyboard_lift_px: f64,
+    pub effective_keyboard_occlusion_px: f64,
+    pub shrunk_by_os_px: f64,
+    pub remaining_keyboard_overlay_px: f64,
+    pub safe_quick_bar_height_px: f64,
+    pub total_lift_px: f64,
+    pub visible_bottom_px: f64,
+    pub overlap_px: f64,
+    pub effective_lift_allowance_px: f64,
+    pub clamp_keyboard_allowance_px: f64,
+    pub action: String,
+    pub requested_pan_y: f64,
+    pub manual_pan_active: bool,
+}
+
+fn non_neg_round(value: f64) -> f64 {
+    let finite = mux::mux2(value.is_finite(), value, 0.0);
+    let rounded = finite.round();
+    mux::mux2(cmp::gt(rounded, 0.0), rounded, 0.0)
+}
+
+fn opt_bool_matches(expected: Option<bool>, actual: bool) -> bool {
+    expected.map(|flag| flag == actual).unwrap_or(true)
+}
+
+fn max2(a: f64, b: f64) -> f64 {
+    mux::mux2(cmp::ge(a, b), a, b)
+}
+
+fn min2(a: f64, b: f64) -> f64 {
+    mux::mux2(cmp::le(a, b), a, b)
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ViewportZoomPanMemory {
@@ -449,6 +782,421 @@ zterm_chips_linear!(
     ("prepare_viewport_zoom_pan_transition", chip_prepare_transition), ("decide_viewport_zoom_pan_transition", chip_decide_transition),
 );
 
+fn chip_prepare_keyboard_viewport(
+    _cold: &ViewportImeProjectionColdPolicy,
+    request: KeyboardViewportProjectionRequest,
+) -> Result<KeyboardViewportProjectionFacts, String> {
+    let safe_reported_inset_px = non_neg_round(request.reported_keyboard_inset_px);
+    let dpr = max2(
+        1.0,
+        mux::mux2(request.device_pixel_ratio.is_finite(), request.device_pixel_ratio, 1.0),
+    );
+    let layout_viewport_width = non_neg_round(request.layout_viewport_width);
+    let base_layout_h = non_neg_round(request.stable_layout_viewport_height);
+    let cur_layout_h = non_neg_round(request.current_layout_viewport_height);
+    let raw_shell_h = non_neg_round(request.raw_shell_height);
+    let vv_h = mux::mux2(request.visual_viewport_height.is_finite(), request.visual_viewport_height, 0.0);
+    let vv_top = mux::mux2(request.visual_viewport_offset_top.is_finite(), request.visual_viewport_offset_top, 0.0);
+    let vv_bottom = non_neg_round(vv_h + vv_top);
+    Ok(KeyboardViewportProjectionFacts {
+        safe_reported_inset_px,
+        dpr,
+        layout_viewport_width,
+        base_layout_h,
+        cur_layout_h,
+        raw_shell_h,
+        vv_bottom,
+        has_visual_viewport: request.has_visual_viewport,
+        is_android: request.is_android,
+        terminal_keyboard_requested: request.terminal_keyboard_requested,
+        viewport_already_resized_override: request.viewport_already_resized_override,
+    })
+}
+
+fn chip_decide_keyboard_viewport(
+    cold: &ViewportImeProjectionColdPolicy,
+    facts: KeyboardViewportProjectionFacts,
+) -> Result<KeyboardViewportProjectionOutcome, String> {
+    let css_inset = non_neg_round(facts.safe_reported_inset_px / max2(1.0, facts.dpr));
+    let safe_denom = max2(1.0, facts.base_layout_h);
+    let reported_ratio = facts.safe_reported_inset_px / safe_denom;
+    let css_ratio = css_inset / safe_denom;
+    let looks_like_physical = logic::and(
+        logic::and(cmp::gt(facts.dpr, 1.0), cmp::gt(facts.base_layout_h, 0.0)),
+        logic::and(
+            cmp::gt(css_inset, 0.0),
+            logic::and3(
+                cmp::gt(reported_ratio, 0.72),
+                cmp::ge(css_ratio, 0.18),
+                cmp::le(css_ratio, 0.60),
+            ),
+        ),
+    );
+    let normalized_inset_px = mux::mux2(
+        looks_like_physical,
+        css_inset,
+        facts.safe_reported_inset_px,
+    );
+
+    let min_dim = max2(1.0, min2(facts.layout_viewport_width, facts.base_layout_h));
+    let max_dim = max2(facts.layout_viewport_width, facts.base_layout_h);
+    let is_square_foldable = logic::and3(
+        cmp::ge(facts.layout_viewport_width, 600.0),
+        cmp::ge(facts.base_layout_h, 600.0),
+        cmp::le(max_dim / min_dim, 1.25),
+    );
+    let is_landscape = cmp::gt(facts.layout_viewport_width, facts.base_layout_h);
+    let is_compact_height = mux::mux2(
+        is_landscape,
+        cmp::lt(facts.base_layout_h, 500.0),
+        cmp::lt(facts.base_layout_h, 1000.0),
+    );
+    let cap_ratio = lut::pla_ordered(
+        cold.cap_ratios,
+        |rule| {
+            logic::and3(
+                rule.is_square_foldable == is_square_foldable,
+                opt_bool_matches(rule.is_landscape, is_landscape),
+                opt_bool_matches(rule.is_compact_height, is_compact_height),
+            )
+        },
+        |rule| Ok(rule.cap_ratio),
+    )
+    .unwrap_or(0.45);
+    let cap_px = non_neg_round(facts.base_layout_h * cap_ratio);
+    let has_reported = cmp::gt(facts.safe_reported_inset_px, 0.0);
+    let keyboard_occlusion_px = mux::mux2(
+        logic::and(has_reported, cmp::gt(cap_px, 0.0)),
+        min2(normalized_inset_px, cap_px),
+        mux::mux2(has_reported, normalized_inset_px, 0.0),
+    );
+
+    let actual_layout_shrink_px = mux::mux2(
+        cmp::gt(facts.cur_layout_h, 0.0),
+        max2(0.0, facts.base_layout_h - facts.cur_layout_h),
+        0.0,
+    );
+    let vv_matches_layout = cmp::le((facts.cur_layout_h - facts.vv_bottom).abs(), 2.0);
+    let computed_resized = logic::and(
+        logic::and3(has_reported, facts.has_visual_viewport, cmp::gt(facts.cur_layout_h, 0.0)),
+        logic::and3(
+            cmp::gt(facts.vv_bottom, 0.0),
+            vv_matches_layout,
+            cmp::ge(actual_layout_shrink_px, max2(24.0, keyboard_occlusion_px - 56.0)),
+        ),
+    );
+    let viewport_already_resized = facts
+        .viewport_already_resized_override
+        .unwrap_or(computed_resized);
+
+    let remaining_after_shrink = mux::mux2(
+        cmp::gt(actual_layout_shrink_px, 24.0),
+        max2(0.0, keyboard_occlusion_px - actual_layout_shrink_px),
+        keyboard_occlusion_px,
+    );
+    let effective_h = mux::mux2(
+        cmp::gt(facts.cur_layout_h, 0.0),
+        facts.cur_layout_h,
+        facts.base_layout_h,
+    );
+    let visual_occluded = max2(0.0, effective_h - facts.vv_bottom);
+    let tiny_threshold = max2(24.0, non_neg_round(remaining_after_shrink * 0.2));
+    let lift_with_vv = mux::mux2(
+        logic::or(
+            cmp::le(visual_occluded, 0.0),
+            cmp::le(visual_occluded, tiny_threshold),
+        ),
+        remaining_after_shrink,
+        min2(remaining_after_shrink, visual_occluded),
+    );
+    let keyboard_lift_px = mux::mux2(
+        cmp::le(keyboard_occlusion_px, 0.0),
+        0.0,
+        mux::mux2(
+            logic::not(facts.has_visual_viewport),
+            keyboard_occlusion_px,
+            mux::mux2(viewport_already_resized, 0.0, lift_with_vv),
+        ),
+    );
+
+    let has_ime_activity = logic::or(has_reported, facts.terminal_keyboard_requested);
+    let has_positive_raw_height = cmp::gt(facts.raw_shell_h, 0.0);
+    let shell_rule = lut::pla_ordered(
+        cold.shell_heights,
+        |rule| {
+            logic::and(
+                logic::and(
+                    rule.has_ime_activity == has_ime_activity,
+                    opt_bool_matches(rule.is_android, facts.is_android),
+                ),
+                logic::and(
+                    opt_bool_matches(rule.viewport_already_resized, viewport_already_resized),
+                    opt_bool_matches(rule.has_positive_raw_height, has_positive_raw_height),
+                ),
+            )
+        },
+        |rule| Ok(*rule),
+    )
+    .map_err(str::to_string)?;
+    let use_stable = logic::and(
+        cmp::eq(shell_rule.height_source, "stable-pre-ime"),
+        cmp::gt(facts.base_layout_h, 0.0),
+    );
+    let shell_height = mux::mux2(
+        use_stable,
+        facts.base_layout_h,
+        mux::mux2(
+            cmp::gt(facts.cur_layout_h, 0.0),
+            facts.cur_layout_h,
+            facts.raw_shell_h,
+        ),
+    );
+    let ime_active = logic::or(
+        cmp::gt(keyboard_occlusion_px, 0.0),
+        cmp::gt(keyboard_lift_px, 0.0),
+    );
+
+    Ok(KeyboardViewportProjectionOutcome {
+        normalized_inset_px,
+        keyboard_occlusion_px,
+        actual_layout_shrink_px,
+        viewport_already_resized,
+        keyboard_lift_px,
+        shell_height,
+        keep_pre_ime_height: shell_rule.keep_pre_ime_height,
+        height_source: shell_rule.height_source.to_string(),
+        sync_stable_height: shell_rule.sync_stable_height,
+        ime_active,
+    })
+}
+
+zterm_chips_linear!(
+    pub viewport_keyboard_projection_chips, CompositeChip< ViewportImeProjectionColdPolicy, KeyboardViewportProjectionRequest, KeyboardViewportProjectionOutcome, >,
+    "viewport.keyboard_projection", "viewport_keyboard_projection_request", "viewport_keyboard_projection_facts", "viewport_keyboard_projection_outcome",
+    ("prepare_viewport_keyboard_projection", chip_prepare_keyboard_viewport), ("decide_viewport_keyboard_projection", chip_decide_keyboard_viewport),
+);
+
+fn chip_prepare_ime_lift_plan(
+    _cold: &ViewportImeProjectionColdPolicy,
+    request: RemoteWindowImeLiftRequest,
+) -> Result<RemoteWindowImeLiftFacts, String> {
+    let base_surface_height = non_neg_round(request.base_surface_height);
+    let viewport_height = mux::mux2(
+        cmp::gt(request.base_surface_clip_height, 0.0),
+        non_neg_round(request.base_surface_clip_height),
+        base_surface_height,
+    );
+    let current_surface_h = non_neg_round(request.current_surface_height);
+    let base_visible_height = min2(
+        viewport_height,
+        mux::mux2(cmp::gt(current_surface_h, 0.0), current_surface_h, viewport_height),
+    );
+    let safe_bottom_inset_px = non_neg_round(request.bottom_inset_px);
+    let safe_chrome_inset_px = clamp_f64(
+        non_neg_round(request.bottom_chrome_inset_px),
+        0.0,
+        safe_bottom_inset_px,
+    );
+    let keyboard_lift_px = max2(0.0, safe_bottom_inset_px - safe_chrome_inset_px);
+    let safe_keyboard_occlusion_px = non_neg_round(request.keyboard_occlusion_px);
+    let effective_keyboard_occlusion_px = max2(keyboard_lift_px, safe_keyboard_occlusion_px);
+    let safe_reserve_px = non_neg_round(request.persistent_bottom_dock_reserve_px);
+    let safe_extra_dock_px = non_neg_round(request.extra_bottom_dock_height_px);
+    let raw_quick_bar_px = non_neg_round(request.quick_bar_height_px);
+    let quick_bar_minus_reserve = mux::mux2(
+        cmp::gt(effective_keyboard_occlusion_px, 0.0),
+        max2(0.0, raw_quick_bar_px - safe_reserve_px),
+        0.0,
+    );
+    let extra_minus_reserve = max2(0.0, safe_extra_dock_px - safe_reserve_px);
+    let safe_quick_bar_height_px = max2(quick_bar_minus_reserve, extra_minus_reserve);
+    let shrunk_by_os_px = non_neg_round(max2(0.0, viewport_height - base_visible_height));
+    let clamped_tap_norm_y = clamp_f64(
+        mux::mux2(request.tap_normalized_y.is_finite(), request.tap_normalized_y, 1.0),
+        0.0,
+        1.0,
+    );
+    let tap_freshness_window_ms = mux::mux2(
+        cmp::gt(request.tap_freshness_window_ms, 0.0),
+        request.tap_freshness_window_ms,
+        4000.0,
+    );
+    Ok(RemoteWindowImeLiftFacts {
+        base_surface_height,
+        viewport_height,
+        base_visible_height,
+        base_rect_top: mux::mux2(request.base_rect_top.is_finite(), request.base_rect_top, 0.0),
+        base_rect_height: max2(0.0, mux::mux2(request.base_rect_height.is_finite(), request.base_rect_height, 0.0)),
+        safe_bottom_inset_px,
+        safe_chrome_inset_px,
+        keyboard_lift_px,
+        safe_keyboard_occlusion_px,
+        effective_keyboard_occlusion_px,
+        safe_extra_dock_px,
+        safe_quick_bar_height_px,
+        shrunk_by_os_px,
+        has_tap_anchor: request.has_tap_anchor,
+        clamped_tap_norm_y,
+        tap_age_ms: mux::mux2(request.tap_age_ms.is_finite(), request.tap_age_ms, -1.0),
+        tap_freshness_window_ms,
+        has_prev_auto_pan: request.has_prev_auto_pan,
+        current_pan_y: mux::mux2(request.current_pan_y.is_finite(), request.current_pan_y, 0.0),
+        prev_auto_pan_y: mux::mux2(request.prev_auto_pan_y.is_finite(), request.prev_auto_pan_y, 0.0),
+        width_fit: request.width_fit,
+        fullscreen_target_locked: request.fullscreen_target_locked,
+    })
+}
+
+fn chip_decide_ime_lift_plan(
+    cold: &ViewportImeProjectionColdPolicy,
+    facts: RemoteWindowImeLiftFacts,
+) -> Result<RemoteWindowImeLiftPlan, String> {
+    let ime_active = cmp::gt(facts.effective_keyboard_occlusion_px, 0.0);
+    let os_already_shrank_without_lift = logic::and(
+        cmp::gt(facts.safe_keyboard_occlusion_px, 0.0),
+        cmp::lt(
+            facts.keyboard_lift_px,
+            non_neg_round(facts.safe_keyboard_occlusion_px * 0.5),
+        ),
+    );
+    let raw_diff = max2(0.0, facts.effective_keyboard_occlusion_px - facts.shrunk_by_os_px);
+    let overlay_mode = lut::pla_ordered(
+        cold.remaining_overlay_modes,
+        |rule| {
+            logic::and3(
+                rule.has_occlusion == ime_active,
+                opt_bool_matches(rule.os_shrunk_viewport, cmp::ge(facts.shrunk_by_os_px, 24.0)),
+                opt_bool_matches(rule.has_remaining_lift, cmp::gt(facts.keyboard_lift_px, 0.0)),
+            )
+        },
+        |rule| Ok(rule.mode),
+    )
+    .map_err(str::to_string)?;
+    let remaining_keyboard_overlay_px = mux::mux2(
+        cmp::eq(overlay_mode, "zero"),
+        0.0,
+        mux::mux2(
+            cmp::eq(overlay_mode, "clamped-partial-lift"),
+            min2(raw_diff, facts.keyboard_lift_px),
+            raw_diff,
+        ),
+    );
+    let total_lift_px =
+        facts.shrunk_by_os_px + remaining_keyboard_overlay_px + facts.safe_quick_bar_height_px;
+    let visible_bottom_px = max2(
+        0.0,
+        facts.base_visible_height - remaining_keyboard_overlay_px - facts.safe_quick_bar_height_px,
+    );
+    let overlap_px = non_neg_round(facts.base_rect_top + facts.base_rect_height - visible_bottom_px);
+    let overflow_height_px = max2(0.0, facts.base_surface_height - facts.viewport_height);
+    let effective_lift_allowance_px = max2(total_lift_px, overlap_px) + overflow_height_px;
+    let fallback_allowance_px = max2(
+        facts.safe_bottom_inset_px,
+        facts.safe_keyboard_occlusion_px + facts.safe_extra_dock_px,
+    );
+    let clamp_keyboard_allowance_px = mux::mux2(
+        cmp::gt(total_lift_px, 0.0),
+        effective_lift_allowance_px,
+        fallback_allowance_px,
+    );
+
+    let has_fresh_tap = logic::and(
+        facts.has_tap_anchor,
+        logic::or(
+            cmp::lt(facts.tap_age_ms, 0.0),
+            cmp::le(facts.tap_age_ms, facts.tap_freshness_window_ms),
+        ),
+    );
+    let tap_y = facts.base_rect_top + facts.clamped_tap_norm_y * facts.base_rect_height;
+    let target_max_y = max2(36.0, visible_bottom_px - 44.0);
+    let tap_below_target_max = cmp::gt(tap_y, target_max_y);
+    let tap_mode = lut::pla_ordered(
+        cold.tap_anchor_modes,
+        |rule| {
+            logic::and(
+                rule.has_fresh_tap == has_fresh_tap,
+                opt_bool_matches(rule.tap_below_target_max, tap_below_target_max),
+            )
+        },
+        |rule| Ok(rule.mode),
+    )
+    .map_err(str::to_string)?;
+    let max_window_lift = max2(0.0, min2(overlap_px, effective_lift_allowance_px));
+    let raw_tap_lift = non_neg_round(max2(0.0, tap_y - target_max_y));
+    let needed_lift = min2(raw_tap_lift, max_window_lift);
+    let top_safe_cap = non_neg_round(max2(0.0, tap_y - 24.0));
+    let safe_tap_lift = min2(needed_lift, top_safe_cap);
+    let full_window_pan = mux::mux2(cmp::gt(max_window_lift, 0.0), -max_window_lift, 0.0);
+    let tap_anchored_pan = mux::mux2(cmp::gt(safe_tap_lift, 0.0), -safe_tap_lift, 0.0);
+    let requested_pan_y = mux::mux2(
+        cmp::eq(tap_mode, "full-window-overlap"),
+        full_window_pan,
+        mux::mux2(cmp::eq(tap_mode, "tap-anchored"), tap_anchored_pan, 0.0),
+    );
+
+    let has_lift = cmp::gt(total_lift_px, 0.0);
+    let skip_for_width_fit = logic::and3(
+        facts.width_fit,
+        logic::not(has_lift),
+        logic::not(facts.has_prev_auto_pan),
+    );
+    let eligible = logic::and(
+        facts.fullscreen_target_locked,
+        logic::and(cmp::gt(facts.base_surface_height, 0.0), logic::not(skip_for_width_fit)),
+    );
+    let matches_prev_auto_pan = logic::and(
+        facts.has_prev_auto_pan,
+        cmp::le((facts.current_pan_y - facts.prev_auto_pan_y).abs(), 1.0),
+    );
+    let manual_pan_active = mux::mux2(
+        facts.has_prev_auto_pan,
+        cmp::gt((facts.current_pan_y - facts.prev_auto_pan_y).abs(), 1.0),
+        cmp::gt(facts.current_pan_y.abs(), 1.0),
+    );
+    let action = lut::pla_ordered(
+        cold.auto_pan_actions,
+        |rule| {
+            logic::and(
+                logic::and3(
+                    rule.eligible == eligible,
+                    opt_bool_matches(rule.has_lift, has_lift),
+                    opt_bool_matches(rule.has_prev_auto_pan, facts.has_prev_auto_pan),
+                ),
+                logic::and(
+                    opt_bool_matches(rule.matches_prev_auto_pan, matches_prev_auto_pan),
+                    opt_bool_matches(rule.has_manual_pan, manual_pan_active),
+                ),
+            )
+        },
+        |rule| Ok(rule.action),
+    )
+    .map_err(str::to_string)?;
+
+    Ok(RemoteWindowImeLiftPlan {
+        ime_active,
+        os_already_shrank_without_lift,
+        keyboard_lift_px: facts.keyboard_lift_px,
+        effective_keyboard_occlusion_px: facts.effective_keyboard_occlusion_px,
+        shrunk_by_os_px: facts.shrunk_by_os_px,
+        remaining_keyboard_overlay_px,
+        safe_quick_bar_height_px: facts.safe_quick_bar_height_px,
+        total_lift_px,
+        visible_bottom_px,
+        overlap_px,
+        effective_lift_allowance_px,
+        clamp_keyboard_allowance_px,
+        action: action.to_string(),
+        requested_pan_y,
+        manual_pan_active,
+    })
+}
+
+zterm_chips_linear!(
+    pub viewport_ime_lift_plan_chips, CompositeChip< ViewportImeProjectionColdPolicy, RemoteWindowImeLiftRequest, RemoteWindowImeLiftPlan, >,
+    "viewport.ime_lift_plan", "viewport_ime_lift_plan_request", "viewport_ime_lift_plan_facts", "viewport_ime_lift_plan_outcome",
+    ("prepare_viewport_ime_lift_plan", chip_prepare_ime_lift_plan), ("decide_viewport_ime_lift_plan", chip_decide_ime_lift_plan),
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -615,5 +1363,177 @@ mod tests {
             Some("event RESET_VIEWPORT_MISSING refused in state FIT_WIDTH_CENTERED")
         );
         assert_eq!(unknown.memory, initial(100.0));
+    }
+
+    #[test]
+    fn keyboard_projection_protects_harmony_stable_height_and_caps_foldables() {
+        let harmony_ime = viewport_keyboard_projection_chips()
+            .run(
+                &DEFAULT_VIEWPORT_IME_PROJECTION_COLD_POLICY,
+                KeyboardViewportProjectionRequest {
+                    reported_keyboard_inset_px: 320.0,
+                    device_pixel_ratio: 3.0,
+                    layout_viewport_width: 412.0,
+                    stable_layout_viewport_height: 820.0,
+                    current_layout_viewport_height: 500.0,
+                    raw_shell_height: 500.0,
+                    visual_viewport_height: 500.0,
+                    visual_viewport_offset_top: 0.0,
+                    has_visual_viewport: true,
+                    is_android: false,
+                    terminal_keyboard_requested: true,
+                    viewport_already_resized_override: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(harmony_ime.keyboard_occlusion_px, 320.0);
+        assert!(harmony_ime.viewport_already_resized);
+        assert_eq!(harmony_ime.keyboard_lift_px, 0.0);
+        assert!(!harmony_ime.sync_stable_height);
+        assert!(harmony_ime.ime_active);
+
+        let foldable = viewport_keyboard_projection_chips()
+            .run(
+                &DEFAULT_VIEWPORT_IME_PROJECTION_COLD_POLICY,
+                KeyboardViewportProjectionRequest {
+                    reported_keyboard_inset_px: 400.0,
+                    device_pixel_ratio: 1.0,
+                    layout_viewport_width: 780.0,
+                    stable_layout_viewport_height: 740.0,
+                    current_layout_viewport_height: 740.0,
+                    raw_shell_height: 740.0,
+                    visual_viewport_height: 740.0,
+                    visual_viewport_offset_top: 0.0,
+                    has_visual_viewport: true,
+                    is_android: true,
+                    terminal_keyboard_requested: true,
+                    viewport_already_resized_override: Some(false),
+                },
+            )
+            .unwrap();
+        assert_eq!(foldable.keyboard_occlusion_px, 355.0);
+        assert_eq!(foldable.keyboard_lift_px, 355.0);
+        assert_eq!(foldable.height_source, "stable-pre-ime");
+        assert!(!foldable.sync_stable_height);
+
+        let physical_px = viewport_keyboard_projection_chips()
+            .run(
+                &DEFAULT_VIEWPORT_IME_PROJECTION_COLD_POLICY,
+                KeyboardViewportProjectionRequest {
+                    reported_keyboard_inset_px: 760.0,
+                    device_pixel_ratio: 2.0,
+                    layout_viewport_width: 393.0,
+                    stable_layout_viewport_height: 900.0,
+                    current_layout_viewport_height: 900.0,
+                    raw_shell_height: 900.0,
+                    visual_viewport_height: 900.0,
+                    visual_viewport_offset_top: 0.0,
+                    has_visual_viewport: true,
+                    is_android: true,
+                    terminal_keyboard_requested: true,
+                    viewport_already_resized_override: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(physical_px.normalized_inset_px, 380.0);
+        assert_eq!(physical_px.keyboard_lift_px, 380.0);
+    }
+
+    #[test]
+    fn ime_lift_plan_lifts_full_overlap_on_stale_tap_and_anchors_fresh_tap() {
+        let base_req = RemoteWindowImeLiftRequest {
+            base_surface_height: 580.0,
+            base_surface_clip_height: 0.0,
+            current_surface_height: 260.0,
+            base_rect_top: 0.0,
+            base_rect_height: 520.0,
+            bottom_inset_px: 48.0,
+            bottom_chrome_inset_px: 48.0,
+            keyboard_occlusion_px: 320.0,
+            quick_bar_height_px: 56.0,
+            extra_bottom_dock_height_px: 56.0,
+            persistent_bottom_dock_reserve_px: 56.0,
+            has_tap_anchor: true,
+            tap_normalized_y: 0.28,
+            tap_age_ms: 8000.0,
+            tap_freshness_window_ms: 4000.0,
+            has_prev_auto_pan: false,
+            current_pan_y: 0.0,
+            prev_auto_pan_y: 0.0,
+            width_fit: false,
+            fullscreen_target_locked: true,
+        };
+        let stale_plan = viewport_ime_lift_plan_chips()
+            .run(&DEFAULT_VIEWPORT_IME_PROJECTION_COLD_POLICY, base_req.clone())
+            .unwrap();
+        assert!(stale_plan.ime_active);
+        assert!(stale_plan.os_already_shrank_without_lift);
+        assert_eq!(stale_plan.remaining_keyboard_overlay_px, 0.0);
+        assert_eq!(stale_plan.safe_quick_bar_height_px, 0.0);
+        assert_eq!(stale_plan.overlap_px, 260.0);
+        assert_eq!(stale_plan.action, "apply-auto-pan");
+        assert_eq!(stale_plan.requested_pan_y, -260.0);
+
+        let mut fresh_top = base_req.clone();
+        fresh_top.tap_normalized_y = 0.12;
+        fresh_top.tap_age_ms = 500.0;
+        let top_plan = viewport_ime_lift_plan_chips()
+            .run(&DEFAULT_VIEWPORT_IME_PROJECTION_COLD_POLICY, fresh_top)
+            .unwrap();
+        assert_eq!(top_plan.action, "apply-auto-pan");
+        assert_eq!(top_plan.requested_pan_y, 0.0);
+
+        let mut manual = base_req.clone();
+        manual.current_pan_y = -90.0;
+        let manual_plan = viewport_ime_lift_plan_chips()
+            .run(&DEFAULT_VIEWPORT_IME_PROJECTION_COLD_POLICY, manual)
+            .unwrap();
+        assert!(manual_plan.manual_pan_active);
+        assert_eq!(manual_plan.action, "preserve-manual-pan-y");
+    }
+
+    #[test]
+    fn ime_lift_plan_respects_cold_table_swap_for_remaining_overlay() {
+        let req = RemoteWindowImeLiftRequest {
+            base_surface_height: 580.0,
+            base_surface_clip_height: 0.0,
+            current_surface_height: 310.0,
+            base_rect_top: 0.0,
+            base_rect_height: 519.0,
+            bottom_inset_px: 48.0,
+            bottom_chrome_inset_px: 48.0,
+            keyboard_occlusion_px: 340.0,
+            quick_bar_height_px: 56.0,
+            extra_bottom_dock_height_px: 56.0,
+            persistent_bottom_dock_reserve_px: 56.0,
+            has_tap_anchor: false,
+            tap_normalized_y: 1.0,
+            tap_age_ms: -1.0,
+            tap_freshness_window_ms: 4000.0,
+            has_prev_auto_pan: false,
+            current_pan_y: 0.0,
+            prev_auto_pan_y: 0.0,
+            width_fit: false,
+            fullscreen_target_locked: true,
+        };
+        let default_out = viewport_ime_lift_plan_chips()
+            .run(&DEFAULT_VIEWPORT_IME_PROJECTION_COLD_POLICY, req.clone())
+            .unwrap();
+        assert_eq!(default_out.remaining_keyboard_overlay_px, 0.0);
+
+        const SWAPPED_OVERLAY: &[RemainingKeyboardOverlayRule] = &[
+            RemainingKeyboardOverlayRule::new(false, None, None, "zero"),
+            RemainingKeyboardOverlayRule::new(true, Some(true), Some(false), "raw-difference"),
+            RemainingKeyboardOverlayRule::new(true, Some(true), Some(true), "clamped-partial-lift"),
+            RemainingKeyboardOverlayRule::new(true, Some(false), None, "raw-difference"),
+        ];
+        let swapped_policy = ViewportImeProjectionColdPolicy {
+            remaining_overlay_modes: SWAPPED_OVERLAY,
+            ..DEFAULT_VIEWPORT_IME_PROJECTION_COLD_POLICY
+        };
+        let swapped_out = viewport_ime_lift_plan_chips()
+            .run(&swapped_policy, req)
+            .unwrap();
+        assert_eq!(swapped_out.remaining_keyboard_overlay_px, 70.0);
     }
 }

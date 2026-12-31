@@ -138,9 +138,11 @@ use zterm_network::app_page_navigation::{
     DEFAULT_APP_PAGE_NAV_COLD_POLICY,
 };
 use zterm_network::viewport_zoom_pan::{
+    viewport_ime_lift_plan_chips, viewport_keyboard_projection_chips,
     viewport_zoom_pan_enabled_ops_chips, viewport_zoom_pan_transition_chips,
+    KeyboardViewportProjectionRequest, RemoteWindowImeLiftRequest,
     ViewportZoomPanEnabledOpsRequest, ViewportZoomPanTransitionRequest,
-    DEFAULT_VIEWPORT_ZOOM_PAN_COLD_POLICY,
+    DEFAULT_VIEWPORT_IME_PROJECTION_COLD_POLICY, DEFAULT_VIEWPORT_ZOOM_PAN_COLD_POLICY,
 };
 use zterm_network::app_update::{
     app_update_delivery_chips, app_update_download_completion_chips,
@@ -661,6 +663,8 @@ simple_dispatch! {
     "app_page_nav_transition" : AppPageNavTransitionRequest => |req| app_page_nav_transition_chips() .run(&DEFAULT_APP_PAGE_NAV_COLD_POLICY, req)?,
     "viewport_zoom_pan_enabled_ops" : ViewportZoomPanEnabledOpsRequest => |req| viewport_zoom_pan_enabled_ops_chips() .run(&DEFAULT_VIEWPORT_ZOOM_PAN_COLD_POLICY, req)?,
     "viewport_zoom_pan_transition" : ViewportZoomPanTransitionRequest => |req| viewport_zoom_pan_transition_chips() .run(&DEFAULT_VIEWPORT_ZOOM_PAN_COLD_POLICY, req)?,
+    "viewport_keyboard_projection" : KeyboardViewportProjectionRequest => |req| viewport_keyboard_projection_chips() .run(&DEFAULT_VIEWPORT_IME_PROJECTION_COLD_POLICY, req)?,
+    "viewport_ime_lift_plan" : RemoteWindowImeLiftRequest => |req| viewport_ime_lift_plan_chips() .run(&DEFAULT_VIEWPORT_IME_PROJECTION_COLD_POLICY, req)?,
     "app_update_delivery_decide" : AppUpdateDeliveryRequest => |req| app_update_delivery_chips() .run(&DEFAULT_APP_UPDATE_COLD_POLICY, req)?,
     "app_update_download_completion_decide" : AppUpdateDownloadCompletionRequest => |req| app_update_download_completion_chips() .run(&DEFAULT_APP_UPDATE_COLD_POLICY, req)?,
     "app_update_ota_enabled_ops" : AppUpdateOtaEnabledOpsRequest => |req| app_update_ota_enabled_ops_chips() .run(&DEFAULT_APP_UPDATE_COLD_POLICY, req)?,

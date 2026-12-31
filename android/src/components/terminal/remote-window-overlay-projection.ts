@@ -7,6 +7,7 @@ import {
   readRemoteWindowGameMode,
   readRemoteWindowKeyboardMode,
   remoteWindowFavoritesSignalChannel,
+  resolveRemoteWindowImeLiftPlan,
   type RemoteWindowAppTargetGroup,
 } from '@zterm/shared';
 import type {
@@ -348,12 +349,32 @@ export function resolveRemoteWindowBottomDockLayout(options: {
   imeOpen: boolean;
   bottomInsetPx: number;
   bottomChromeInsetPx: number;
+  keyboardLiftPx?: number;
   quickBarExpanded: boolean;
   inputDockExpanded: boolean;
   inputDockMeasuredHeightPx?: number;
 }): RemoteWindowBottomDockLayout {
   const cfg = REMOTE_WINDOW_FOUR_CORNER_CONFIG.bottomDocks;
-  const imeLift = options.imeOpen ? Math.max(0, Math.round(options.bottomInsetPx - options.bottomChromeInsetPx)) : 0;
+  const resolvedLift = typeof options.keyboardLiftPx === 'number' && Number.isFinite(options.keyboardLiftPx)
+    ? Math.max(0, Math.round(options.keyboardLiftPx))
+    : resolveRemoteWindowImeLiftPlan({
+        baseSurfaceHeight: 0,
+        currentSurfaceHeight: 0,
+        baseRectTop: 0,
+        baseRectHeight: 0,
+        bottomInsetPx: options.bottomInsetPx,
+        bottomChromeInsetPx: options.bottomChromeInsetPx,
+        keyboardOcclusionPx: 0,
+        quickBarHeightPx: 0,
+        extraBottomDockHeightPx: 0,
+        persistentBottomDockReservePx: 0,
+        hasPrevAutoPan: false,
+        currentPanY: 0,
+        prevAutoPanY: 0,
+        widthFit: false,
+        fullscreenTargetLocked: false,
+      }).keyboardLiftPx;
+  const imeLift = options.imeOpen ? resolvedLift : 0;
   const cornerBottom = cfg.cornerPillBottomPx;
   const inputDockBottom = cfg.dockBaseBottomPx;
   const effectiveInputDockHeight = (

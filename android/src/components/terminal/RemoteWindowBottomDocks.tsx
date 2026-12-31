@@ -69,6 +69,7 @@ import {
   resolveRemoteWindowBrowserNavShortcuts,
   resolveRemoteWindowHostClipboardShortcuts,
   decideBottomQuickStripLayout,
+  decideBottomQuickStripOrder,
   decideBottomQuickStripVisibility,
   decideHarmonyWebImeSummon,
   resolveRemoteWindowInputTriggerPresentation,
@@ -1626,6 +1627,11 @@ if ((cmd.kind === 'toggle-input')) h.triggerInputCornerToggle(); else if ((cmd.k
     landscapeFloating,
     hasSideRails: leftRailInsetPx > 0 || rightRailInsetPx > 0,
   });
+  const quickStripOrder = decideBottomQuickStripOrder({ imeOpen });
+  const isNarrowFoldedPortrait = stageWidthPx > 0 && stageWidthPx < 430;
+  const cornerPillReservePx = isNarrowFoldedPortrait ? 70 : 82;
+  const cornerPillMinWidthPx = isNarrowFoldedPortrait ? 44 : 48;
+  const cornerPillPadding = isNarrowFoldedPortrait ? '0 9px' : '0 12px';
   const quickStripPrimaryNodes: ReactNode[] = showBottomQuickStrip ? [
     ...(onStageRelayout ? [(
       <button
@@ -2190,11 +2196,11 @@ onToggleQuickBar();
 })()}
         style={{
           ...pillBaseStyle,
-          minWidth: 48,
+          minWidth: cornerPillMinWidthPx,
           minHeight: 48,
           height: 48,
           left: layout.horizontalInsetPx,
-          padding: '0 12px',
+          padding: cornerPillPadding,
           borderRadius: 10,
           background: 'var(--zterm-panel-surface)',
           fontSize: 13,
@@ -2214,6 +2220,7 @@ onToggleQuickBar();
         <div
           data-testid="remote-window-bottom-quick-phrases"
           data-quick-strip-rows={String(quickStripLayout.rows)}
+          data-quick-strip-order={quickStripOrder}
           data-no-drag="true"
           onPointerDown={(e) => e.stopPropagation()}
           onTouchStart={(e) => e.stopPropagation()}
@@ -2222,8 +2229,8 @@ onToggleQuickBar();
             position: 'absolute',
             zIndex: 112,
             pointerEvents: 'auto',
-            left: layout.horizontalInsetPx + 82 + leftRailInsetPx,
-            right: layout.horizontalInsetPx + 82 + rightRailInsetPx,
+            left: layout.horizontalInsetPx + cornerPillReservePx + leftRailInsetPx,
+            right: layout.horizontalInsetPx + cornerPillReservePx + rightRailInsetPx,
             bottom: layout.shortcutPillBottom + quickStripLayout.bottomOffsetPx,
             transform: imeOpen ? `translate3d(0, -${layout.imeLift}px, 0)` : undefined,
             height: quickStripLayout.rows === 2 ? 'auto' : 38,
@@ -2264,8 +2271,17 @@ onToggleQuickBar();
           ) : (
             <>
               <div style={quickStripScrollTrackStyle}>
-                {quickStripPrimaryNodes}
-                {quickStripUserNodes}
+                {quickStripOrder === 'user-first' ? (
+                  <>
+                    {quickStripUserNodes}
+                    {quickStripPrimaryNodes}
+                  </>
+                ) : (
+                  <>
+                    {quickStripPrimaryNodes}
+                    {quickStripUserNodes}
+                  </>
+                )}
               </div>
               {quickStripAddButton ? (
                 <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0, paddingLeft: 5, borderLeft: '1px solid var(--zterm-panel-border)' }}>
@@ -2291,10 +2307,10 @@ onToggleQuickBar();
           pointerEvents: 'auto',
           right: layout.horizontalInsetPx,
           bottom: layout.inputPillBottom + layout.imeLift,
-          minWidth: 48,
+          minWidth: cornerPillMinWidthPx,
           height: 48,
           minHeight: 48,
-          padding: '0 12px',
+          padding: cornerPillPadding,
           borderRadius: 10,
           border: '1px solid var(--zterm-panel-border)',
           background: 'var(--zterm-panel-surface)',

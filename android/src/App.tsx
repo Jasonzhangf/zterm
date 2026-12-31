@@ -132,7 +132,7 @@ import { WorkspaceHomeCloudLayouts } from './pages/WorkspaceLayoutLibrary';
 import type { WorkspacePickerBatchItem } from './pages/ConnectionsWorkspacePickerSection';
 import { setQuadLayout } from './lib/workspace-split-tree';
 import { getFloatingLiveSurface } from './lib/floating-live-surface-registry';
-import { resolveKeyboardLiftPx, resolveKeyboardOcclusionCssPx } from './pages/terminal-keyboard-lift';
+import { resolveWindowKeyboardViewportProjection } from './pages/terminal-keyboard-lift';
 import { FloatingLiveStreamMirror } from './pages/FloatingLiveStreamMirror';
 import { DetachedFloatingStreamHost } from './pages/DetachedFloatingStreamHost';
 import { reduceFloatingInputFocus } from './components/terminal/floating-input-focus-policy';
@@ -718,14 +718,12 @@ if (!sid) return;
       visualViewport?.removeEventListener('resize', onVisualViewportResize);
     };
   }, []);
-  const floatingKeyboardLiftPx = resolveKeyboardLiftPx(
-    reportedFloatingKeyboardInsetPx,
-    stableFloatingViewportHeightRef.current,
-  );
-  const floatingKeyboardOcclusionPx = resolveKeyboardOcclusionCssPx(
-    reportedFloatingKeyboardInsetPx,
-    stableFloatingViewportHeightRef.current,
-  );
+  const floatingKeyboardProjection = resolveWindowKeyboardViewportProjection({
+    reportedKeyboardInsetPx: reportedFloatingKeyboardInsetPx,
+    stableLayoutViewportHeightOverride: stableFloatingViewportHeightRef.current,
+  });
+  const floatingKeyboardLiftPx = floatingKeyboardProjection.keyboardLiftPx;
+  const floatingKeyboardOcclusionPx = floatingKeyboardProjection.keyboardOcclusionPx;
   const [workspaceTabThumbnails, setWorkspaceTabThumbnails] = useState(() => readWorkspaceTabThumbnails());
   const thumbnailCaptureCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => {

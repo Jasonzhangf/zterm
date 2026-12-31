@@ -1,7 +1,12 @@
-import { ORIENTATION_DISPLAY_POLICY, REMAINING_KEYBOARD_OVERLAY_MODE_TABLE, VIEWPORT_AUTO_PAN_RESET_TABLE } from './useRemoteWindowViewport.tables.generated';
+import { ORIENTATION_DISPLAY_POLICY, REMAINING_KEYBOARD_OVERLAY_MODE_TABLE } from './useRemoteWindowViewport.tables.generated';
 // @policy-pep
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react';
-import { isAndroidRemoteTarget, resolveGameModeCapturePolicy } from '@zterm/shared';
+import {
+  isAndroidRemoteTarget,
+  resolveGameModeCapturePolicy,
+  resolveRemoteWindowImeLiftPlan,
+  type RemoteWindowTapAnchor,
+} from '@zterm/shared';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import { REMOTE_WINDOW_FULLSCREEN_MAX_SCALE } from './remote-window-overlay-constants';
@@ -42,11 +47,10 @@ export interface UseRemoteWindowViewportOptions {
   bottomInsetPx: number;
   bottomChromeInsetPx: number;
   keyboardOcclusionPx?: number;
-  lastTappedNormalizedYRef?: MutableRefObject<number | null>;
+  lastTappedNormalizedYRef?: MutableRefObject<RemoteWindowTapAnchor>;
   quickBarDockRef?: RefObject<HTMLDivElement | null>;
   extraBottomDockHeightPx?: number;
   persistentBottomDockReservePx?: number;
-  persistentBottomDockReservePxRef?: RefObject<number>;
   pipActive?: boolean;
   workspaceSplit?: boolean;
   workspaceQuad?: boolean;
@@ -54,8 +58,6 @@ export interface UseRemoteWindowViewportOptions {
   gameMode?: boolean;
   onResetGestures: () => void;
 }
-
-
 
 export type RemainingKeyboardOverlayMode = 'zero' | 'clamped-partial-lift' | 'raw-difference';
 
@@ -76,6 +78,25 @@ export function resolveRemainingKeyboardOverlayPx(
   input: RemainingKeyboardOverlayInput,
   table: readonly RemainingKeyboardOverlayModeRow[] = REMAINING_KEYBOARD_OVERLAY_MODE_TABLE,
 ): number {
+  if (table === REMAINING_KEYBOARD_OVERLAY_MODE_TABLE) {
+    return resolveRemoteWindowImeLiftPlan({
+      baseSurfaceHeight: Math.max(input.effectiveKeyboardOcclusionPx, input.shrunkByOsPx),
+      currentSurfaceHeight: Math.max(0, Math.max(input.effectiveKeyboardOcclusionPx, input.shrunkByOsPx) - input.shrunkByOsPx),
+      baseRectTop: 0,
+      baseRectHeight: 0,
+      bottomInsetPx: input.keyboardLiftPx,
+      bottomChromeInsetPx: 0,
+      keyboardOcclusionPx: input.effectiveKeyboardOcclusionPx,
+      quickBarHeightPx: 0,
+      extraBottomDockHeightPx: 0,
+      persistentBottomDockReservePx: 0,
+      hasPrevAutoPan: false,
+      currentPanY: 0,
+      prevAutoPanY: 0,
+      widthFit: false,
+      fullscreenTargetLocked: false,
+    }).remainingKeyboardOverlayPx;
+  }
   const rawDiff = Math.max(0, input.effectiveKeyboardOcclusionPx - input.shrunkByOsPx);
   const mode = decideWorkspaceExact(table, {
     hasOcclusion: input.effectiveKeyboardOcclusionPx > 0,
@@ -92,26 +113,7 @@ export function resolveRemainingKeyboardOverlayPx(
 
 export { REMAINING_KEYBOARD_OVERLAY_MODE_TABLE };
 
-function resolveTapAnchoredLiftPanY(
-  clampedTapNormY: number | null,
-  baseRect: { top: number; height: number },
-  visibleBottomPx: number,
-  overlapPx: number,
-  effectiveLiftAllowancePx: number,
-): number {
-  const tapY = baseRect.top + (clampedTapNormY ?? 1) * baseRect.height;
-  const targetMaxY = Math.max(36, visibleBottomPx - 44);
-  const maxWindowLift = Math.max(0, Math.min(overlapPx, effectiveLiftAllowancePx));
-  const rawTapLift = tapY > targetMaxY ? Math.round(tapY - targetMaxY) : 0;
-  const neededLift = tapY > targetMaxY ? Math.min(rawTapLift, maxWindowLift) : 0;
-  const topSafeCap = Math.max(0, Math.round(tapY - 24));
-  const safeLift = Math.min(neededLift, topSafeCap);
-  return clampedTapNormY === null
-    ? (maxWindowLift > 0 ? -maxWindowLift : 0)
-    : (safeLift > 0 ? -safeLift : 0);
-}
-
-const PRE_IME_SURFACE_LOOKBACK_MS = 2000;
+const PRE_IME_SURFACE_LOOKBACK_MS = 3000;
 
 function selectTallestPreImeSurface(
   history: Array<{ width: number; height: number; atMs: number }>,
@@ -125,13 +127,6 @@ function selectTallestPreImeSurface(
       null,
     );
   return tallest ? { width: tallest.width, height: tallest.height } : null;
-}
-
-function decideViewportAutoPanReset(input: {
-  hasPrevAutoPan: boolean;
-  matchesPrevAutoPan: boolean;
-}) {
-  return decideWorkspaceExact(VIEWPORT_AUTO_PAN_RESET_TABLE, input).action;
 }
 
 function resolveOrientationProjectionPolicy(workspaceQuad: boolean) {
@@ -158,7 +153,6 @@ export function useRemoteWindowViewport({
   quickBarDockRef,
   extraBottomDockHeightPx = 0,
   persistentBottomDockReservePx = 0,
-  persistentBottomDockReservePxRef,
   pipActive = false,
   workspaceSplit = false,
   workspaceQuad = false,
@@ -188,8 +182,24 @@ export function useRemoteWindowViewport({
     || (typeof window !== 'undefined' && Boolean((window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive))
   );
   const safeKeyboardOcclusionPx = Math.max(0, Math.round(keyboardOcclusionPx));
-  const imeLiftActive = safeKeyboardOcclusionPx > 0
-    || Math.max(0, Math.round(bottomInsetPx)) > Math.max(0, Math.round(bottomChromeInsetPx));
+  const imeSignalFacts = resolveRemoteWindowImeLiftPlan({
+    baseSurfaceHeight: 0,
+    currentSurfaceHeight: 0,
+    baseRectTop: 0,
+    baseRectHeight: 0,
+    bottomInsetPx,
+    bottomChromeInsetPx,
+    keyboardOcclusionPx: safeKeyboardOcclusionPx,
+    quickBarHeightPx: 0,
+    extraBottomDockHeightPx: 0,
+    persistentBottomDockReservePx: 0,
+    hasPrevAutoPan: false,
+    currentPanY: 0,
+    prevAutoPanY: 0,
+    widthFit: false,
+    fullscreenTargetLocked: false,
+  });
+  const imeLiftActive = imeSignalFacts.imeActive;
   const recordPreImeSurface = (size: SurfaceSize) => {
     const now = Date.now();
     const prevLocked = lockedBaseSurfaceSizeRef.current;
@@ -216,12 +226,10 @@ export function useRemoteWindowViewport({
     recordPreImeSurface(surfaceSize);
     lockedBaseSurfaceSizeRef.current = surfaceSize;
   }
-  const osAlreadyShrankWithoutLift = safeKeyboardOcclusionPx > 0
-    && Math.max(0, Math.round(bottomInsetPx) - Math.round(bottomChromeInsetPx)) < Math.round(safeKeyboardOcclusionPx * 0.5);
-  if (imeLiftActive && !lockedBaseSurfaceSizeRef.current && surfaceSize && osAlreadyShrankWithoutLift) {
+  if (imeLiftActive && !lockedBaseSurfaceSizeRef.current && surfaceSize && imeSignalFacts.osAlreadyShrankWithoutLift) {
     lockedBaseSurfaceSizeRef.current = {
       width: surfaceSize.width,
-      height: surfaceSize.height + safeKeyboardOcclusionPx,
+      height: surfaceSize.height + imeSignalFacts.effectiveKeyboardOcclusionPx,
     };
   }
   const baseSurfaceSize = imeLiftActive && lockedBaseSurfaceSizeRef.current
@@ -286,25 +294,41 @@ return (!rect || rect.width <= 0 || rect.height <= 0) ? (surfaceSize) : ({ width
           const effectiveSurface = widthFit
             ? resolveSplitProjectionSurface(measuredSurfaceSize, displaySourceSize)
             : measuredSurfaceSize;
-          const upwardLiftAllowancePx = resolveFullscreenManualUpwardLiftAllowancePx(effectiveSurface, {
+          const manualLiftAllowancePx = resolveFullscreenManualUpwardLiftAllowancePx(effectiveSurface, {
             widthFit,
             lockFullscreenViewport: lockFullscreenViewportRef.current,
           });
-          const effectiveKeyboardPanAllowancePx = Math.max(
-            0,
-            Math.round(bottomInsetPx),
-            Math.round(extraBottomDockHeightPx),
-          );
+          const liftPlan = effectiveSurface
+            ? resolveRemoteWindowImeLiftPlan({
+                baseSurfaceHeight: effectiveSurface.height,
+                baseSurfaceClipHeight: effectiveSurface.clipHeight ?? 0,
+                currentSurfaceHeight: measuredSurfaceSize?.height ?? effectiveSurface.height,
+                baseRectTop: 0,
+                baseRectHeight: 0,
+                bottomInsetPx,
+                bottomChromeInsetPx,
+                keyboardOcclusionPx: safeKeyboardOcclusionPx,
+                quickBarHeightPx,
+                extraBottomDockHeightPx,
+                persistentBottomDockReservePx,
+                hasPrevAutoPan: lastAutoImePanRef.current !== null,
+                currentPanY: raw.panY,
+                prevAutoPanY: lastAutoImePanRef.current?.panY ?? 0,
+                widthFit,
+                fullscreenTargetLocked: state.phase === 'targetLocked' && state.mode === 'fullscreen',
+              })
+            : null;
+          const clampAllowancePx = liftPlan
+            ? liftPlan.clampKeyboardAllowancePx
+            : (widthFit ? 0 : Math.max(0, Math.round(bottomInsetPx)));
           return clampFullscreenViewport(
             raw,
             effectiveSurface,
             displaySourceSize,
             displayMode,
-            effectiveKeyboardPanAllowancePx > 0
-              ? effectiveKeyboardPanAllowancePx
-              : (widthFit ? 0 : bottomInsetPx),
+            clampAllowancePx > 0 ? clampAllowancePx : (widthFit ? 0 : bottomInsetPx),
             verticalAlignRef.current,
-            upwardLiftAllowancePx,
+            manualLiftAllowancePx,
           );
         })();
     fullscreenViewportRef.current = clamped;
@@ -315,7 +339,7 @@ return (!rect || rect.width <= 0 || rect.height <= 0) ? (surfaceSize) : ({ width
       pendingViewportRef.current = null;
             if ((pending)) setFullscreenViewportState(pending);
     });
-  }, [bottomInsetPx, extraBottomDockHeightPx, focusedWindowSlotRef, readSurfaceSize, receiverFrameSize, state, widthFit]);
+  }, [bottomChromeInsetPx, bottomInsetPx, extraBottomDockHeightPx, focusedWindowSlotRef, persistentBottomDockReservePx, quickBarHeightPx, readSurfaceSize, receiverFrameSize, safeKeyboardOcclusionPx, state, widthFit]);
 
   const commitFullscreenViewport = useCallback(() => {
         if ((pendingViewportFrameRef.current !== null)) {
@@ -399,10 +423,16 @@ commitFullscreenViewport();
 
   const bottomInsetPxRef = useRef(bottomInsetPx);
   bottomInsetPxRef.current = bottomInsetPx;
+  const bottomChromeInsetPxRef = useRef(bottomChromeInsetPx);
+  bottomChromeInsetPxRef.current = bottomChromeInsetPx;
   const keyboardOcclusionPxRef = useRef(safeKeyboardOcclusionPx);
   keyboardOcclusionPxRef.current = safeKeyboardOcclusionPx;
+  const quickBarHeightPxRef = useRef(quickBarHeightPx);
+  quickBarHeightPxRef.current = quickBarHeightPx;
   const extraBottomDockHeightPxRef = useRef(Math.max(0, Math.round(extraBottomDockHeightPx)));
   extraBottomDockHeightPxRef.current = Math.max(0, Math.round(extraBottomDockHeightPx));
+  const persistentReserveRef = useRef(Math.max(0, Math.round(persistentBottomDockReservePx)));
+  persistentReserveRef.current = Math.max(0, Math.round(persistentBottomDockReservePx));
   const stateRef = useRef(state);
   stateRef.current = state;
   const receiverFrameSizeRef = useRef(receiverFrameSize);
@@ -504,18 +534,38 @@ if ((!surface)) return undefined;
       const resolvedSurface = widthFit
               ? resolveSplitProjectionSurface(effectiveBaseSurface, displaySourceSize)
               : effectiveBaseSurface;
-      const effectiveUpdateKeyboardAllowance = Math.max(
-              0,
-              Math.round(bottomInsetPxRef.current),
-              Math.round(keyboardOcclusionPxRef.current) + Math.round(extraBottomDockHeightPxRef.current),
-            );
+      const updateBaseRect = resolvedSurface
+              ? resolveAspectRect(resolvedSurface, displaySourceSize, displayMode, verticalAlignRef.current)
+              : { top: 0, height: 0 };
+      const resolvedSurfaceHeight = resolvedSurface?.height ?? 0;
+      const resolvedSurfaceClipHeight = resolvedSurface && 'clipHeight' in resolvedSurface && typeof resolvedSurface.clipHeight === 'number'
+        ? resolvedSurface.clipHeight
+        : 0;
+      const updateLiftPlan = resolveRemoteWindowImeLiftPlan({
+              baseSurfaceHeight: resolvedSurfaceHeight,
+              baseSurfaceClipHeight: resolvedSurfaceClipHeight,
+              currentSurfaceHeight: next.height,
+              baseRectTop: updateBaseRect.top,
+              baseRectHeight: updateBaseRect.height,
+              bottomInsetPx: bottomInsetPxRef.current,
+              bottomChromeInsetPx: bottomChromeInsetPxRef.current,
+              keyboardOcclusionPx: keyboardOcclusionPxRef.current,
+              quickBarHeightPx: quickBarHeightPxRef.current,
+              extraBottomDockHeightPx: extraBottomDockHeightPxRef.current,
+              persistentBottomDockReservePx: persistentReserveRef.current,
+              hasPrevAutoPan: lastAutoImePanRef.current !== null,
+              currentPanY: fullscreenViewportRef.current.panY,
+              prevAutoPanY: lastAutoImePanRef.current?.panY ?? 0,
+              widthFit,
+              fullscreenTargetLocked: currentState.mode === 'fullscreen',
+            });
       const clamped = clampFullscreenViewport(
               fullscreenViewportRef.current,
               resolvedSurface,
               displaySourceSize,
               displayMode,
-              effectiveUpdateKeyboardAllowance > 0
-                ? effectiveUpdateKeyboardAllowance
+              updateLiftPlan.clampKeyboardAllowancePx > 0
+                ? updateLiftPlan.clampKeyboardAllowancePx
                 : (widthFit ? 0 : bottomInsetPxRef.current),
               verticalAlignRef.current,
               resolveFullscreenManualUpwardLiftAllowancePx(resolvedSurface, {
@@ -630,132 +680,101 @@ if ((state.phase !== 'targetLocked' || state.mode !== 'fullscreen' || !dock)) {
 }, [quickBarDockRef, state.phase, state.phase === 'targetLocked' ? state.mode : null]);
 
   useEffect(() => {
-const effectiveSurfaceSize = widthFit ? projectionSurface : (baseSurfaceSize ?? surfaceSize);
-const safeBottomInsetPx = Math.max(0, Math.round(bottomInsetPx));
-const safeChromeInsetPx = Math.max(0, Math.min(safeBottomInsetPx, Math.round(bottomChromeInsetPx)));
-const keyboardLiftPx = safeBottomInsetPx > safeChromeInsetPx
-      ? Math.max(0, safeBottomInsetPx - safeChromeInsetPx)
-      : 0;
-const effectiveKeyboardOcclusionPx = Math.max(keyboardLiftPx, safeKeyboardOcclusionPx);
-const rawReservePx = persistentBottomDockReservePxRef?.current ?? persistentBottomDockReservePx ?? 0;
-const safeReservePx = Math.max(0, Math.round(rawReservePx));
-const safeQuickBarHeightPx = Math.max(
-      0,
-      effectiveKeyboardOcclusionPx > 0 ? Math.max(0, Math.round(quickBarHeightPx) - safeReservePx) : 0,
-      Math.max(0, Math.round(extraBottomDockHeightPx) - safeReservePx),
-    );
-const viewportHeight = effectiveSurfaceSize ? (effectiveSurfaceSize.clipHeight ?? effectiveSurfaceSize.height) : 0;
-const baseVisibleHeight = effectiveSurfaceSize
-      ? Math.min(viewportHeight, Math.round(surfaceSize?.height ?? viewportHeight))
-      : 0;
-const shrunkByOsPx = Math.max(0, Math.round(viewportHeight - baseVisibleHeight));
-const remainingKeyboardOverlayPx = resolveRemainingKeyboardOverlayPx({
-  effectiveKeyboardOcclusionPx,
-  keyboardLiftPx,
-  shrunkByOsPx,
-});
-const totalLiftPx = shrunkByOsPx + remainingKeyboardOverlayPx + safeQuickBarHeightPx;
-const skipForWidthFit = widthFit && totalLiftPx <= 0 && lastAutoImePanRef.current === null;
-if ((skipForWidthFit || state.phase !== 'targetLocked' || state.mode !== 'fullscreen' || !effectiveSurfaceSize)) {
-  lastAutoImePanRef.current = null;
-  return;
-}
-if ((totalLiftPx <= 0)) {
-  const prevAutoPan = lastAutoImePanRef.current;
-  lastAutoImePanRef.current = null;
-  const resetAction = decideViewportAutoPanReset({
-    hasPrevAutoPan: prevAutoPan !== null,
-    matchesPrevAutoPan: prevAutoPan !== null && Math.abs(fullscreenViewportRef.current.panY - prevAutoPan.panY) <= 1,
-  });
-  const shouldResetPanY = resetAction === 'reset-pan-y';
-  const displaySourceSize = resolveRemoteWindowDisplaySourceSize(
-    state.target,
-    receiverFrameSize,
-    focusedWindowSlotRef.current,
-  );
-  const restored = clampFullscreenViewport(
-    {
-      ...fullscreenViewportRef.current,
-      panX: fullscreenViewportRef.current.scale <= 1.01 ? 0 : fullscreenViewportRef.current.panX,
-      panY: shouldResetPanY ? 0 : fullscreenViewportRef.current.panY,
-    },
-    effectiveSurfaceSize,
-    displaySourceSize,
-    fullscreenDisplayMode,
-    0,
-    verticalAlign,
-    resolveFullscreenManualUpwardLiftAllowancePx(effectiveSurfaceSize, {
+    const effectiveSurfaceSize = widthFit ? projectionSurface : (baseSurfaceSize ?? surfaceSize);
+    const isFullscreenLocked = state.phase === 'targetLocked' && state.mode === 'fullscreen';
+    const displaySourceSize = state.phase === 'targetLocked'
+      ? resolveRemoteWindowDisplaySourceSize(
+          state.target,
+          receiverFrameSize,
+          focusedWindowSlotRef.current,
+        )
+      : null;
+    const baseRect = isFullscreenLocked && effectiveSurfaceSize && displaySourceSize
+      ? resolveAspectRect(effectiveSurfaceSize, displaySourceSize, fullscreenDisplayMode, verticalAlign)
+      : { top: 0, height: 0 };
+    const prevAutoPan = lastAutoImePanRef.current;
+    const current = fullscreenViewportRef.current;
+    const plan = resolveRemoteWindowImeLiftPlan({
+      baseSurfaceHeight: effectiveSurfaceSize?.height ?? 0,
+      baseSurfaceClipHeight: effectiveSurfaceSize?.clipHeight ?? 0,
+      currentSurfaceHeight: surfaceSize?.height ?? effectiveSurfaceSize?.height ?? 0,
+      baseRectTop: baseRect.top,
+      baseRectHeight: baseRect.height,
+      bottomInsetPx,
+      bottomChromeInsetPx,
+      keyboardOcclusionPx: safeKeyboardOcclusionPx,
+      quickBarHeightPx,
+      extraBottomDockHeightPx,
+      persistentBottomDockReservePx,
+      tapAnchor: lastTappedNormalizedYRef?.current ?? null,
+      hasPrevAutoPan: prevAutoPan !== null,
+      currentPanY: current.panY,
+      prevAutoPanY: prevAutoPan?.panY ?? 0,
       widthFit,
-      lockFullscreenViewport: lockFullscreenViewportRef.current,
-    }),
-  );
-    if ((restored.panX !== fullscreenViewportRef.current.panX
-    || restored.panY !== fullscreenViewportRef.current.panY
-    || restored.scale !== fullscreenViewportRef.current.scale)) {
-  fullscreenViewportRef.current = restored;
-  setFullscreenViewportState(restored);
-  }
-  return;
-}
-{
-  const displaySourceSize = resolveRemoteWindowDisplaySourceSize(
-        state.target,
-        receiverFrameSize,
-        focusedWindowSlotRef.current,
-      );
-  const rawTapNormY = lastTappedNormalizedYRef?.current;
-  const hasTapAnchor = typeof rawTapNormY === 'number' && Number.isFinite(rawTapNormY);
-  const clampedTapNormY = hasTapAnchor ? Math.max(0, Math.min(1, rawTapNormY)) : null;
-  const autoKey = [
-        state.target.streamTargetId,
+      fullscreenTargetLocked: isFullscreenLocked,
+    });
+    if (plan.action === 'skip' || !effectiveSurfaceSize || !displaySourceSize || state.phase !== 'targetLocked') {
+      lastAutoImePanRef.current = null;
+      return;
+    }
+    if (plan.totalLiftPx <= 0) {
+      lastAutoImePanRef.current = null;
+      const shouldResetPanY = plan.action === 'reset-pan-y';
+      const restored = clampFullscreenViewport(
+        {
+          ...current,
+          panX: current.scale <= 1.01 ? 0 : current.panX,
+          panY: shouldResetPanY ? 0 : current.panY,
+        },
+        effectiveSurfaceSize,
+        displaySourceSize,
         fullscreenDisplayMode,
-        displaySourceSize.width,
-        displaySourceSize.height,
-        effectiveSurfaceSize.width,
-        effectiveSurfaceSize.height,
-        surfaceSize?.height ?? 0,
-        safeBottomInsetPx,
-        safeChromeInsetPx,
-        safeKeyboardOcclusionPx,
-        safeQuickBarHeightPx,
-        clampedTapNormY === null ? '' : clampedTapNormY.toFixed(3),
-      ].join('|');
-  const baseRect = resolveAspectRect(effectiveSurfaceSize, displaySourceSize, fullscreenDisplayMode, verticalAlign);
-  const visibleBottomPx = Math.max(0, baseVisibleHeight - remainingKeyboardOverlayPx - safeQuickBarHeightPx);
-  const overlapPx = Math.max(0, Math.round(baseRect.top + baseRect.height - visibleBottomPx));
-  const effectiveLiftAllowancePx = Math.max(totalLiftPx, overlapPx) + Math.max(0, effectiveSurfaceSize.height - viewportHeight);
-  const requestedPanY = resolveTapAnchoredLiftPanY(
-        clampedTapNormY,
-        baseRect,
-        visibleBottomPx,
-        overlapPx,
-        effectiveLiftAllowancePx,
+        0,
+        verticalAlign,
+        resolveFullscreenManualUpwardLiftAllowancePx(effectiveSurfaceSize, {
+          widthFit,
+          lockFullscreenViewport: lockFullscreenViewportRef.current,
+        }),
       );
-  const current = fullscreenViewportRef.current;
-  const lastAutoPan = lastAutoImePanRef.current;
-  const manualPanActive = lastAutoPan
-        ? Math.abs(current.panY - lastAutoPan.panY) > 1
-        : Math.abs(current.panY) > 1;
-    if ((manualPanActive)) return undefined;
-  {
+      if (restored.panX !== current.panX || restored.panY !== current.panY || restored.scale !== current.scale) {
+        fullscreenViewportRef.current = restored;
+        setFullscreenViewportState(restored);
+      }
+      return;
+    }
+    if (plan.action !== 'apply-auto-pan') {
+      return;
+    }
     const clamped = clampFullscreenViewport(
-          { ...current, panY: requestedPanY },
-          effectiveSurfaceSize,
-          displaySourceSize,
-          fullscreenDisplayMode,
-          effectiveLiftAllowancePx,
-          verticalAlign,
-          resolveFullscreenManualUpwardLiftAllowancePx(effectiveSurfaceSize, {
-            widthFit,
-            lockFullscreenViewport: lockFullscreenViewportRef.current,
-          }),
-        );
-    lastAutoImePanRef.current = { key: `${autoKey}|${verticalAlign}`, panY: clamped.panY };
+      { ...current, panY: plan.requestedPanY },
+      effectiveSurfaceSize,
+      displaySourceSize,
+      fullscreenDisplayMode,
+      plan.effectiveLiftAllowancePx,
+      verticalAlign,
+      resolveFullscreenManualUpwardLiftAllowancePx(effectiveSurfaceSize, {
+        widthFit,
+        lockFullscreenViewport: lockFullscreenViewportRef.current,
+      }),
+    );
+    const autoKey = [
+      state.target.streamTargetId,
+      fullscreenDisplayMode,
+      displaySourceSize.width,
+      displaySourceSize.height,
+      effectiveSurfaceSize.width,
+      effectiveSurfaceSize.height,
+      surfaceSize?.height ?? 0,
+      Math.round(bottomInsetPx),
+      Math.round(bottomChromeInsetPx),
+      safeKeyboardOcclusionPx,
+      plan.safeQuickBarHeightPx,
+      verticalAlign,
+    ].join('|');
+    lastAutoImePanRef.current = { key: autoKey, panY: clamped.panY };
     fullscreenViewportRef.current = clamped;
     setFullscreenViewportState(clamped);
-  }
-}
-}, [baseSurfaceSize, bottomChromeInsetPx, bottomInsetPx, extraBottomDockHeightPx, focusedWindowSlotRef, fullscreenDisplayMode, lastTappedNormalizedYRef, persistentBottomDockReservePx, projectionSurface, quickBarHeightPx, receiverFrameSize, safeKeyboardOcclusionPx, state, surfaceSize, verticalAlign, widthFit]);
+  }, [baseSurfaceSize, bottomChromeInsetPx, bottomInsetPx, extraBottomDockHeightPx, focusedWindowSlotRef, fullscreenDisplayMode, lastTappedNormalizedYRef, persistentBottomDockReservePx, projectionSurface, quickBarHeightPx, receiverFrameSize, safeKeyboardOcclusionPx, state, surfaceSize, verticalAlign, widthFit]);
 
   const isAutoImePan = lastAutoImePanRef.current !== null
     && Math.abs(fullscreenViewport.panY - lastAutoImePanRef.current.panY) <= 1;
@@ -782,6 +801,8 @@ if ((totalLiftPx <= 0)) {
     setFullscreenViewport,
     toggleFullscreenManualLift,
     baseSurfaceSize: projectionSurface,
+    imeActive: imeLiftActive,
+    keyboardLiftPx: imeSignalFacts.keyboardLiftPx,
     landscapeFullscreen,
     verticalAlign,
     surfaceSize,
@@ -789,4 +810,4 @@ if ((totalLiftPx <= 0)) {
   };
 }
 
-export { ORIENTATION_DISPLAY_POLICY, VIEWPORT_AUTO_PAN_RESET_TABLE };
+export { ORIENTATION_DISPLAY_POLICY };

@@ -6,6 +6,7 @@ import {
   resolveTerminalBottomChromeLiftPx,
   resolveKeyboardLiftPx,
   resolveTerminalHeaderTopInsetPx,
+  resolveWindowKeyboardViewportProjection,
 } from "./terminal-keyboard-lift";
 
 describe("terminal-keyboard-lift", () => {
@@ -325,5 +326,35 @@ describe("terminal-keyboard-lift", () => {
 
     expect(resolveKeyboardOcclusionCssPx(410, 852)).toBe(410);
     expect(resolveKeyboardLiftPx(410, 852)).toBe(410);
+  });
+
+  it("keeps syncStableHeight false on HarmonyOS (!isAndroid) while IME is active", () => {
+    vi.stubGlobal("window", {
+      innerWidth: 412,
+      innerHeight: 500,
+      devicePixelRatio: 3,
+      document: {
+        documentElement: {
+          clientWidth: 412,
+          clientHeight: 500,
+        },
+      },
+      visualViewport: {
+        height: 500,
+        offsetTop: 0,
+      },
+    });
+    const out = resolveWindowKeyboardViewportProjection({
+      reportedKeyboardInsetPx: 320,
+      stableLayoutViewportHeightOverride: 820,
+      rawShellHeight: 500,
+      isAndroid: false,
+      terminalKeyboardRequested: true,
+    });
+    expect(out.viewportAlreadyResized).toBe(true);
+    expect(out.keyboardOcclusionPx).toBe(320);
+    expect(out.keyboardLiftPx).toBe(0);
+    expect(out.syncStableHeight).toBe(false);
+    expect(out.imeActive).toBe(true);
   });
 });
