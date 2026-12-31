@@ -1,3 +1,4 @@
+pub mod android_policy_table;
 pub mod ontology;
 pub mod phase2_core;
 pub mod phase3_core;

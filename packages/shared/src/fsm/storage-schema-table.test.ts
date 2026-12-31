@@ -4,6 +4,11 @@ import {
   createTypedSignalChannel,
   type StorageLike,
 } from './storage-schema-table';
+import {
+  androidPipStateSignalChannel,
+  androidRemoteBackSignalChannel,
+  installAndroidNativeBridge,
+} from './android-native-bridge';
 
 function createMemoryStorage(): StorageLike {
   const map = new Map<string, string>();
@@ -87,5 +92,34 @@ describe('createStorageSchemaTable & createTypedSignalChannel', () => {
     table.ignoredFlag.clear(mem);
     expect(map.has('k:ignored')).toBe(false);
     expect(goodSub).toHaveBeenCalledWith(false);
+  });
+
+  it('installs the Android native bridge and routes PiP and back signals without CustomEvent', () => {
+    const win: { __ztermPipActive?: boolean; __ztermNativeBridge?: ReturnType<typeof installAndroidNativeBridge> } = {};
+    const doc: { documentElement: null | { dataset: Record<string, string | undefined> } } = {
+      documentElement: null,
+    };
+    const bridge = installAndroidNativeBridge(win, doc);
+    const pipEvents: boolean[] = [];
+    const backCalls: number[] = [];
+    const unsubPip = androidPipStateSignalChannel.subscribe(({ active }) => pipEvents.push(active));
+    const unsubBack = androidRemoteBackSignalChannel.subscribe(() => backCalls.push(1));
+
+    try {
+      bridge.emitPipState(false);
+      expect(win.__ztermPipActive).toBe(false);
+      doc.documentElement = { dataset: {} };
+      bridge.emitPipState(true);
+      expect(win.__ztermPipActive).toBe(true);
+      expect(doc.documentElement.dataset.ztermPip).toBe('1');
+      bridge.emitPipState(false);
+      expect(doc.documentElement.dataset.ztermPip).toBeUndefined();
+      bridge.emitRemoteAndroidBack();
+      expect(pipEvents).toEqual([false, true, false]);
+      expect(backCalls).toHaveLength(1);
+    } finally {
+      unsubPip();
+      unsubBack();
+    }
   });
 });

@@ -1,5 +1,6 @@
 import React, { Suspense, lazy } from 'react';
 import ReactDOM from 'react-dom/client';
+import { installAndroidNativeBridge } from '@zterm/shared';
 import { installInputModalityRuntime } from './components/ambient/input-modality-runtime';
 import { installHarmonyDropBridge } from './lib/harmony-drop-bridge';
 import { writeTextToClipboard } from './pages/terminal-copy-selection';
@@ -9,6 +10,7 @@ const LazyModularShellHost = lazy(() => import('./ModularShellHost').then((m) =>
 
 installInputModalityRuntime();
 installHarmonyDropBridge();
+installAndroidNativeBridge();
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
   try {

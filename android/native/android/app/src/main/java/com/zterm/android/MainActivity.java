@@ -107,7 +107,7 @@ public class MainActivity extends BridgeActivity {
                     if (getBridge() != null && getBridge().getWebView() != null) {
                         getBridge().getWebView().post(() ->
                             getBridge().getWebView().evaluateJavascript(
-                                "window.dispatchEvent(new CustomEvent('zterm-remote-android-back'));",
+                                "if(window.__ztermNativeBridge&&window.__ztermNativeBridge.emitRemoteAndroidBack){window.__ztermNativeBridge.emitRemoteAndroidBack();}",
                                 null
                             )
                         );
@@ -469,7 +469,7 @@ public class MainActivity extends BridgeActivity {
             : "delete document.documentElement.dataset.ztermPip;";
         String script = "window.__ztermPipActive=" + flag + ";"
             + "if(document.documentElement){" + attrStmt + "}"
-            + "window.dispatchEvent(new CustomEvent('zterm-pip-change',{detail:{active:" + flag + "}}));";
+            + "if(window.__ztermNativeBridge&&window.__ztermNativeBridge.emitPipState){window.__ztermNativeBridge.emitPipState(" + flag + ");}";
         wv.post(() -> wv.evaluateJavascript(script, null));
     }
 

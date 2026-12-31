@@ -1,3 +1,4 @@
+import { androidRemoteBackSignalChannel } from '@zterm/shared';
 import { useEffect } from 'react';
 import { AmbientButton } from '../ambient';
 
@@ -68,9 +69,9 @@ export function useRemoteWindowImmersiveFullscreen(
     const handleRemoteBack = () => {
       onRemoteAndroidBack?.();
     };
-    window.addEventListener('zterm-remote-android-back', handleRemoteBack);
+    const unsubscribe = androidRemoteBackSignalChannel.subscribe(handleRemoteBack);
     return () => {
-      window.removeEventListener('zterm-remote-android-back', handleRemoteBack);
+      unsubscribe();
       setNativeRemoteAndroidGestureCapture(false);
     };
   }, [gestureCaptureEnabled, onRemoteAndroidBack]);

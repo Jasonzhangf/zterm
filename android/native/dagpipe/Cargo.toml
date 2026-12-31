@@ -14,6 +14,7 @@ napi = ["dep:napi", "dep:napi-derive", "dep:napi-build"]
 android-jni = ["dep:jni"]
 
 [dependencies]
+appsdk-table-engine = { git = "https://github.com/Jasonzhangf/routecodex.git", rev = "c1a255e95c34f57a87df61ed36e4897f766c4b09" }
 pipeline_runtime = { path = "vendor/pipeline_runtime" }
 zterm-chip-wrapper = { path = "../../../rust/crates/zterm-chip-wrapper" }
 appsdk-chip-compiler = { path = "vendor/pipeline_runtime/src/chip-compiler" }
