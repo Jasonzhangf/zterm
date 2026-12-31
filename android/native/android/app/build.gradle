@@ -110,10 +110,34 @@ dependencies {
     implementation project(':capacitor-cordova-android-plugins')
 }
 
+def dagpipeManifestFile = file('../../dagpipe/Cargo.toml')
+def hostCargoTargetDir = System.getenv('CARGO_TARGET_DIR')
+    ? file(System.getenv('CARGO_TARGET_DIR'))
+    : file('../../../../rust/target')
+def hostDagpipeLibDir = new File(hostCargoTargetDir, 'debug')
+
+tasks.register('buildHostDagpipeJni', Exec) {
+    description = 'Builds host-target libzterm_dagpipe for JVM unit tests backed by Rust appsdk-table-engine JNI.'
+    commandLine 'cargo', 'build', '--offline',
+        '--manifest-path', dagpipeManifestFile.absolutePath,
+        '--no-default-features',
+        '--features', 'android-jni'
+    environment 'CARGO_TARGET_DIR', hostCargoTargetDir.absolutePath
+}
+
 android {
     testOptions {
         unitTests.returnDefaultValues = true
+        unitTests.all {
+            def currentLibPath = System.getProperty('java.library.path') ?: ''
+            systemProperty 'java.library.path',
+                currentLibPath ? "${hostDagpipeLibDir.absolutePath}${File.pathSeparator}${currentLibPath}" : hostDagpipeLibDir.absolutePath
+        }
     }
+}
+
+tasks.matching { it.name == 'testDebugUnitTest' || it.name == 'testReleaseUnitTest' }.configureEach {
+    dependsOn 'buildHostDagpipeJni'
 }
 
 apply from: 'capacitor.build.gradle'

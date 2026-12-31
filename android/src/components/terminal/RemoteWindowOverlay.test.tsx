@@ -14,6 +14,7 @@ import { createRemoteWindowMessageRuntime } from '../../lib/remote-window-messag
 import { writeRemoteWindowHostApp, writeRemoteWindowNetworkHudOpen } from './remote-window-overlay-storage';
 import {
   createDefaultVirtualControlsState,
+  dispatchAndroidPipState,
   remoteVirtualControlsSignalChannel,
   toggleVirtualControlCollapsed,
   writeRemoteWindowPinchToFullscreenMode,
@@ -7891,8 +7892,7 @@ describe('RemoteWindowOverlay', () => {
 
     // Enter PiP
     act(() => {
-      (window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive = true;
-      window.dispatchEvent(new CustomEvent('zterm-pip-change', { detail: { active: true } }));
+      dispatchAndroidPipState(true);
     });
 
     await waitFor(() => {
@@ -7910,8 +7910,7 @@ describe('RemoteWindowOverlay', () => {
 
     // Exit PiP
     act(() => {
-      (window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive = false;
-      window.dispatchEvent(new CustomEvent('zterm-pip-change', { detail: { active: false } }));
+      dispatchAndroidPipState(false);
     });
 
     await waitFor(() => {
@@ -8074,7 +8073,7 @@ describe('RemoteWindowOverlay', () => {
     expect(overlay.parentElement).toBe(container);
 
     act(() => {
-      window.dispatchEvent(new CustomEvent('zterm-pip-change', { detail: { active: true } }));
+      dispatchAndroidPipState(true);
     });
 
     await waitFor(() => {
@@ -8088,7 +8087,7 @@ describe('RemoteWindowOverlay', () => {
     });
 
     act(() => {
-      window.dispatchEvent(new CustomEvent('zterm-pip-change', { detail: { active: false } }));
+      dispatchAndroidPipState(false);
     });
     delete (window as { __ztermPipActive?: boolean }).__ztermPipActive;
     delete document.documentElement.dataset.ztermPip;

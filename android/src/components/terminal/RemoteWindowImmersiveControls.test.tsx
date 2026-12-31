@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { dispatchAndroidRemoteBack } from '@zterm/shared';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RemoteWindowImmersiveExitPill, useRemoteWindowImmersiveFullscreen } from './RemoteWindowImmersiveControls';
@@ -72,7 +73,7 @@ describe('RemoteWindowImmersiveControls', () => {
     expect(setImmersive).toHaveBeenLastCalledWith(false);
     expect(setRemoteAndroidGestureCapture).toHaveBeenLastCalledWith(true);
 
-    window.dispatchEvent(new CustomEvent('zterm-remote-android-back'));
+    dispatchAndroidRemoteBack();
     expect(onRemoteAndroidBack).toHaveBeenCalledTimes(1);
 
     rerender(
@@ -85,7 +86,7 @@ describe('RemoteWindowImmersiveControls', () => {
     );
     expect(setRemoteAndroidGestureCapture).toHaveBeenLastCalledWith(false);
 
-    window.dispatchEvent(new CustomEvent('zterm-remote-android-back'));
+    dispatchAndroidRemoteBack();
     expect(onRemoteAndroidBack).toHaveBeenCalledTimes(1);
     unmount();
   });

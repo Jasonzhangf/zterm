@@ -147,3 +147,38 @@ jni_gate!(
     crate::phase7_core::run_phase7_debug_json,
     "jni run_phase7_debug"
 );
+
+fn return_jni_string(env: JNIEnv, result: String, err_tag: &str) -> jstring {
+    env.new_string(result).expect(err_tag).into_raw()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_zterm_android_DagpipeCoreBridge_validatePolicyTable(
+    mut env: JNIEnv,
+    _class: JClass,
+    spec_json: jstring,
+) -> jstring {
+    let spec = read_string(&mut env, spec_json);
+    return_jni_string(
+        env,
+        crate::android_policy_table::validate_policy_table_spec_json(&spec),
+        "jni validate_policy_table",
+    )
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_zterm_android_DagpipeCoreBridge_evaluatePolicyTable(
+    mut env: JNIEnv,
+    _class: JClass,
+    spec_json: jstring,
+    table_name: jstring,
+    facts_json: jstring,
+) -> jstring {
+    let [spec, table, facts] =
+        [spec_json, table_name, facts_json].map(|raw| read_string(&mut env, raw));
+    return_jni_string(
+        env,
+        crate::android_policy_table::evaluate_policy_table_json(&spec, &table, &facts),
+        "jni evaluate_policy_table",
+    )
+}

@@ -1193,7 +1193,7 @@ struct Index {
     });
     const handlers = new Map<BackPressAction, () => boolean>([
       ['DISPATCH_REMOTE_BACK', (): boolean => {
-        this.controller.runJavaScript("window.dispatchEvent(new CustomEvent('zterm-remote-android-back'));").catch((_error: Error) => {});
+        this.controller.runJavaScript("if(window.__ztermNativeBridge&&window.__ztermNativeBridge.emitRemoteAndroidBack){window.__ztermNativeBridge.emitRemoteAndroidBack();}").catch((_error: Error) => {});
         return true;
       }],
       ['CANCEL_PASTE', (): boolean => {

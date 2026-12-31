@@ -1,6 +1,7 @@
 // @policy-pep
 import {
   ZTERM_REMOTE_WINDOW_SHORTCUTS_PUSH_TOPIC,
+  androidPipStateSignalChannel,
   canSessionSendConnectedControl,
   decideRemoteWindowShortcutSyncAction,
   fetchAccountRemoteWindowShortcuts,
@@ -399,15 +400,12 @@ setPendingSuperHubDrop({
     onForegroundResume?.(reason);
   }, [onForegroundResume, refreshControlDirectory]);
   useEffect(() => {
-    const onPipChange = (event: Event) => {
-      const active = Boolean((event as CustomEvent<{ active?: boolean }>).detail?.active);
-            if ((!active)) {
-      onForegroundActiveChange?.(true);
-      handleForegroundResumeAfterControlRefresh('resume');
+    return androidPipStateSignalChannel.subscribe(({ active }) => {
+      if (!active) {
+        onForegroundActiveChange?.(true);
+        handleForegroundResumeAfterControlRefresh('resume');
       }
-    };
-    window.addEventListener('zterm-pip-change', onPipChange);
-    return () => window.removeEventListener('zterm-pip-change', onPipChange);
+    });
   }, [handleForegroundResumeAfterControlRefresh, onForegroundActiveChange]);
   const {
     preferences: appUpdatePreferences,

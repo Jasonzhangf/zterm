@@ -26,4 +26,6 @@ public final class DagpipeCoreBridge {
     public static native String runPhase7Release(String inputJson);
     public static native String runPhase7Update(String inputJson);
     public static native String runPhase7Debug(String inputJson);
+    public static native String validatePolicyTable(String specJson);
+    public static native String evaluatePolicyTable(String specJson, String tableName, String factsJson);
 }

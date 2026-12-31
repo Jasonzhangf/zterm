@@ -9,15 +9,18 @@ const mainActivitySource = readFileSync(
 );
 
 describe('Android WebView asset cache version truth', () => {
-  it('delivers the actual native PiP script before the document root exists and on later mode changes', () => {
+  it('delivers the actual native PiP script before the document root exists and routes via typed native bridge', () => {
     const source = mainActivitySource.split('private void dispatchPipStateToWebView')[1]
       .split('String flag = ')[1].split('wv.post(')[0];
     const changes: boolean[] = [];
-    const window = { __ztermPipActive: false, dispatchEvent: (e: { detail: { active: boolean } }) => changes.push(e.detail.active) };
+    const window = {
+      __ztermPipActive: false,
+      __ztermNativeBridge: { emitPipState: (active: boolean) => changes.push(active) },
+    };
     const document = { documentElement: null as null | { dataset: Record<string, string> } };
     const dispatch = (active: boolean) => {
       const script = runInNewContext('const flag = ' + source.replaceAll('String ', 'const ') + 'script', { active });
-      runInNewContext(script, { document, window, CustomEvent });
+      runInNewContext(script, { document, window });
     };
     dispatch(false);
     document.documentElement = { dataset: {} };
@@ -26,6 +29,9 @@ describe('Android WebView asset cache version truth', () => {
     dispatch(false);
     expect(document.documentElement.dataset.ztermPip).toBeUndefined();
     expect(changes).toEqual([false, true, false]);
+    expect(mainActivitySource).not.toContain('zterm-pip-change');
+    expect(mainActivitySource).not.toContain('zterm-remote-android-back');
+    expect(mainActivitySource).not.toContain('CustomEvent');
   });
 
   it('clears only WebView asset caches after native versionCode changes', () => {
