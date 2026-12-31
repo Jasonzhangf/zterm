@@ -2,5 +2,5 @@
 
 import type { OverscrollRuleRow } from './preview-rail-gesture';
 
-// @table:decisions id=zterm_shared.overscroll_rules object=PreviewRailGesture module=zterm_shared
+// @table:decisions id=zterm_shared.overscroll_rules object=InputQueue module=zterm_shared
 export const OVERSCROLL_RULES: readonly OverscrollRuleRow[] = Object.freeze([{ startedAtEdge: false, edge: null }, { startedAtEdge: true, dominantPrimary: false, edge: null }, { startedAtEdge: true, dominantPrimary: true, atStart: true, pullingPositive: true, edge: 'start' }, { startedAtEdge: true, dominantPrimary: true, atEnd: true, pullingPositive: false, edge: 'end' }, { startedAtEdge: true, dominantPrimary: true, atStart: false, pullingPositive: true, edge: null }, { startedAtEdge: true, dominantPrimary: true, atEnd: false, pullingPositive: false, edge: null }]);

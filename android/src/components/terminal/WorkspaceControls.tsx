@@ -553,7 +553,7 @@ type WorkspaceFocusCondition =
 
 type WorkspaceFocusRule = { condition: WorkspaceFocusCondition; plan: typeof inactive };
 
-// @table:decisions object=WorkspaceFocus module=workspace-controls
+// @table:decisions id=workspace_controls.workspace_focus_rules object=DesktopStage module=workspace-controls
 export const WORKSPACE_FOCUS_RULES: readonly WorkspaceFocusRule[] = [
   { condition: 'not-selected', plan: inactive },
   { condition: 'selected-blocked', plan: { ...inactive, controls: true } },

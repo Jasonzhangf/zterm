@@ -28,7 +28,7 @@ pub const COMMANDS: &[Route] = checked(&[
     op!(
         "run",
         &[],
-        "DaemonHost",
+        "HostNode",
         None,
         "run",
         |mut args| skeleton::cmd_run(&mut args)
@@ -36,15 +36,15 @@ pub const COMMANDS: &[Route] = checked(&[
     op!(
         "configure-relay",
         &[],
-        "RelayBinding",
-        Some(("DaemonHost", "owns", "downward")),
+        "RelayAccount",
+        Some(("HostNode", "owns", "downward")),
         "configure-relay --relay-url <url> --username <user> [--password-stdin] --host-id <id> [--device-name <name>] [--device-role storage --storage-root <path>]",
         |mut args| skeleton::cmd_configure_relay(&mut args)
     ),
     op!(
         "status",
         &[],
-        "DaemonHost",
+        "HostNode",
         None,
         "status",
         |mut args| skeleton::cmd_status(&mut args)
@@ -52,8 +52,8 @@ pub const COMMANDS: &[Route] = checked(&[
     op!(
         "dagpipe-inspect",
         &["inspect"],
-        "Graph",
-        Some(("DaemonHost", "exposes", "forward")),
+        "GovernanceRuntime",
+        Some(("HostNode", "exposes", "forward")),
         "dagpipe-inspect",
         |mut args| skeleton::cmd_dagpipe_inspect(&mut args)
     ),

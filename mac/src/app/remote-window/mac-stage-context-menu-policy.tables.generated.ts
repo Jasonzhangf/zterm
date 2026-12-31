@@ -2,5 +2,5 @@
 
 import type { MacStageContextMenuRule } from './mac-stage-context-menu-policy';
 
-// @table:decisions object=MacStageContextMenuPolicy module=mac_stage_context_menu_policy
+// @table:decisions id=mac_stage_context_menu_policy.mac_stage_context_menu_rules object=DesktopStage module=mac_stage_context_menu_policy
 export const MAC_STAGE_CONTEXT_MENU_RULES: readonly MacStageContextMenuRule[] = Object.freeze([{ isOverlayTarget: true, action: 'ignore' }, { isShiftKey: true, action: 'ignore' }, { hasRenderedMediaRect: true, isInsideRenderedMedia: true, action: 'remote-passthrough' }, { hasRenderedMediaRect: true, isInsideRenderedMedia: false, action: 'open-local-split-menu' }, { hasRenderedMediaRect: false, action: 'open-local-split-menu' }]);

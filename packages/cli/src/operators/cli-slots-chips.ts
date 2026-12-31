@@ -31,7 +31,7 @@ export interface CliSlotServerMatchRow {
   readonly errorCode: CliSlotServerMatchErrorCode | null;
 }
 
-// @table:decisions module=cli_slots_chips object=CliSlotServerMatchPolicy
+// @table:decisions id=cli_slots_chips.cli_slot_server_match_table module=cli_slots_chips object=RelayAccount
 export const CLI_SLOT_SERVER_MATCH_TABLE: readonly CliSlotServerMatchRow[] =
   Object.freeze([
     { hasExactIdMatch: true, hasExactNameMatch: undefined, prefixMatchBucket: undefined, action: 'select-exact-id', errorCode: null },
@@ -124,7 +124,7 @@ export interface CliSlotSessionMatchRow {
   readonly errorCode: CliSlotSessionMatchErrorCode | null;
 }
 
-// @table:decisions module=cli_slots_chips object=CliSlotSessionMatchPolicy
+// @table:decisions id=cli_slots_chips.cli_slot_session_match_table module=cli_slots_chips object=RelayAccount
 export const CLI_SLOT_SESSION_MATCH_TABLE: readonly CliSlotSessionMatchRow[] =
   Object.freeze([
     { catalogEmptyBlocked: true, hasSessionQuery: undefined, queryMatchBucket: undefined, canAutoPickSingleDeviceSession: undefined, action: 'reject-no-stable-sessions', errorCode: 'stable_session_unavailable' },
@@ -215,7 +215,7 @@ export interface CliSlotPreviewVerifyRow {
   readonly defaultErrorCode: string | null;
 }
 
-// @table:decisions module=cli_slots_chips object=CliSlotPreviewVerificationPolicy
+// @table:decisions id=cli_slots_chips.cli_slot_preview_verify_table module=cli_slots_chips object=RelayAccount
 export const CLI_SLOT_PREVIEW_VERIFY_TABLE: readonly CliSlotPreviewVerifyRow[] =
   Object.freeze([
     { isFailedStatus: true, isSessionNotFoundFailure: true, snapshotIdentityMatches: undefined, action: 'fail-preview-session-missing', defaultErrorCode: 'session_not_found' },
@@ -303,7 +303,7 @@ export interface CliSlotMutationOutcomeRow {
   readonly errorCode: 'slot_not_found' | 'slot_changed' | null;
 }
 
-// @table:decisions module=cli_slots_chips object=CliSlotMutationOutcomePolicy
+// @table:decisions id=cli_slots_chips.cli_slot_mutation_outcome_table module=cli_slots_chips object=RelayAccount
 export const CLI_SLOT_MUTATION_OUTCOME_TABLE: readonly CliSlotMutationOutcomeRow[] =
   Object.freeze([
     { outcomeKind: 'slot_missing', action: 'fail-slot-not-found', stage: 'rename', errorCode: 'slot_not_found' },

@@ -2,7 +2,7 @@
 
 import type { ScrollableTileClipMode } from './pane-stage-tree';
 
-// @table:decisions id=zterm_shared.scrollable_tile_clip_rules object=PreviewRailGesture module=zterm_shared
+// @table:decisions id=zterm_shared.scrollable_tile_clip_rules object=InputQueue module=zterm_shared
 export const SCROLLABLE_TILE_CLIP_RULES: ReadonlyArray<{
   readonly reordering: boolean | undefined;
   readonly fullyOutside: boolean | undefined;

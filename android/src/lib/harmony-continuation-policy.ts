@@ -344,12 +344,12 @@ export interface VirtualDisplayTargetSizeRule {
   readonly action: VirtualDisplayTargetSizeAction;
 }
 
-// @table:objects module=harmony-continuation-policy
+// Derived projection (canonical ontology: rust/crates/zterm-protocol/src/ontology_objects.rs)
 export const HARMONY_CONTINUATION_VIRTUAL_DISPLAY_OBJECTS = Object.freeze([
   { object: 'VirtualDisplayTargetSize', idField: 'source', authorityStore: 'harmony-continuation-policy', derivedViews: 'WorkspaceStreamPane', owner: 'harmony_continuation_policy', stateful: false },
 ] as const);
 
-// @table:decisions object=VirtualDisplayTargetSize module=harmony-continuation-policy
+// @table:decisions id=harmony_continuation_policy.virtual_display_target_size_rules object=DesktopStage module=harmony-continuation-policy
 export const VIRTUAL_DISPLAY_TARGET_SIZE_RULES: readonly VirtualDisplayTargetSizeRule[] = Object.freeze([
   { isVirtualDisplay: false, action: 'keep-target' },
   { grouped: true, action: 'keep-target' },

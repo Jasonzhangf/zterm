@@ -32,7 +32,7 @@ pub fn is_windows_modifier_vk(vk: u16) -> bool {
     windows_modifier_group_for_vk(vk).is_some()
 }
 
-// @table:decisions object=WindowsScancode module=zterm_input
+// @table:decisions id=zterm_input.str object=InputQueue module=zterm_input
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WindowsScancodeSpec {

@@ -3172,7 +3172,7 @@ mod tests {
         let chip = file_hub_chip().expect("file_hub_chip");
         assert_eq!(
             chip.ownership
-                .keys(&json!({ "daemonHostId": "h1", "itemId": "hub-1" })),
+                .keys(&json!({ "hostId": "h1", "itemId": "hub-1" })),
             Ok(("h1", "hub-1"))
         );
         assert!(chip

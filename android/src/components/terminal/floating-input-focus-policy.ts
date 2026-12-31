@@ -24,13 +24,13 @@ export interface ActiveInputDockRule {
   readonly owner: ActiveInputDockOwner;
 }
 
-// @table:objects module=floating-input-focus-policy
+// Derived projection (canonical ontology: rust/crates/zterm-protocol/src/ontology_objects.rs)
 export const FLOATING_INPUT_FOCUS_POLICY_OBJECTS = Object.freeze([
   { object: 'ActiveInputDock', idField: 'floatingMode', authorityStore: 'floating-input-focus-policy', derivedViews: 'WorkspaceControls', owner: 'floating_input_focus_policy', stateful: false },
   { object: 'FloatingInputFocus', idField: 'event', authorityStore: 'floating-input-focus-policy', derivedViews: 'App', owner: 'floating_input_focus_policy', stateful: false },
 ] as const);
 
-// @table:decisions object=ActiveInputDock module=floating-input-focus-policy
+// @table:decisions id=floating_input_focus_policy.active_input_dock_policy_table object=InputQueue module=floating-input-focus-policy
 export const ACTIVE_INPUT_DOCK_POLICY_TABLE: readonly ActiveInputDockRule[] = Object.freeze([
   { shellOverlayBlocked: true, owner: 'none' },
   { floatingMode: 'expanded', hasFloatingDock: true, owner: 'floating' },
@@ -63,7 +63,7 @@ export interface FloatingFocusTransitionRule {
   readonly nextFocused: FloatingFocusTransitionValue;
 }
 
-// @table:decisions object=FloatingInputFocus module=floating-input-focus-policy
+// @table:decisions id=floating_input_focus_policy.floating_focus_transition_table object=InputQueue module=floating-input-focus-policy
 export const FLOATING_FOCUS_TRANSITION_TABLE: readonly FloatingFocusTransitionRule[] = Object.freeze([
   { event: 'open-floating', nextFocused: 'true' },
   { event: 'expand', nextFocused: 'true' },

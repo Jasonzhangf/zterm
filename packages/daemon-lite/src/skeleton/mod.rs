@@ -497,8 +497,8 @@ mod tests {
     fn ontology_catalog_and_compiled_chip_graphs_bind_and_inspect_cleanly() {
         let inspected = dagpipe_inspect_json().expect("dagpipe inspect");
         assert_eq!(inspected["commands"].as_array().unwrap().len(), 4);
-        assert_eq!(inspected["objects"].as_array().unwrap().len(), 21);
-        assert_eq!(inspected["relations"].as_array().unwrap().len(), 16);
+        assert_eq!(inspected["objects"].as_array().unwrap().len(), 18);
+        assert_eq!(inspected["relations"].as_array().unwrap().len(), 23);
         assert_eq!(inspected["permissions"].as_array().unwrap().len(), 20);
         assert_eq!(inspected["protocols"].as_array().unwrap().len(), 17);
         assert_eq!(inspected["graphs"].as_array().unwrap().len(), 15);
@@ -521,7 +521,7 @@ mod tests {
         let fh = config::ontology::file_hub_chip().expect("file hub chip");
         assert_eq!(
             fh.ownership
-                .keys(&json!({ "daemonHostId": "h1", "itemId": "hub-1" })),
+                .keys(&json!({ "hostId": "h1", "itemId": "hub-1" })),
             Ok(("h1", "hub-1"))
         );
 
@@ -529,13 +529,13 @@ mod tests {
         assert_eq!(
             deliv
                 .ownership
-                .keys(&json!({ "daemonHostId": "h1", "attachmentId": "att-1" })),
+                .keys(&json!({ "hostId": "h1", "attachmentId": "att-1" })),
             Ok(("h1", "att-1"))
         );
         let xfer = config::ontology::transfer_chip().expect("transfer chip");
         assert_eq!(
             xfer.ownership
-                .keys(&json!({ "daemonHostId": "h1", "requestId": "req-1" })),
+                .keys(&json!({ "hostId": "h1", "transferId": "req-1" })),
             Ok(("h1", "req-1"))
         );
     }

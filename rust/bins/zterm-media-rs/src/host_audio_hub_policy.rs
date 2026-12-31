@@ -15,7 +15,7 @@ pub(crate) struct HostAudioCaptureRule {
     pub action: HostAudioCaptureAction,
 }
 
-// @table:decisions id=zterm_media_rs.host_audio_capture_reconcile_rules object=MediaHost module=zterm_media_rs
+// @table:decisions id=zterm_media_rs.host_audio_capture_reconcile_rules object=RemoteWindowStream module=zterm_media_rs
 pub(crate) const HOST_AUDIO_CAPTURE_RECONCILE_RULES: &[HostAudioCaptureRule] = &[
     HostAudioCaptureRule {
         want_capture: true,
@@ -72,7 +72,7 @@ pub(crate) struct HostAudioFrameAcceptRule {
     pub accept: bool,
 }
 
-// @table:decisions id=zterm_media_rs.host_audio_frame_accept_rules object=MediaHost module=zterm_media_rs
+// @table:decisions id=zterm_media_rs.host_audio_frame_accept_rules object=RemoteWindowStream module=zterm_media_rs
 pub(crate) const HOST_AUDIO_FRAME_ACCEPT_RULES: &[HostAudioFrameAcceptRule] = &[
     HostAudioFrameAcceptRule {
         has_samples: true,

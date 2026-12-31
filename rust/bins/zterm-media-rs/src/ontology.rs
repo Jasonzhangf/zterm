@@ -1,6 +1,7 @@
 //! Authoritative V1 Media Service Ontology, Scoped Populations, WS Permissions,
 //! and Compiled `CompositeChip` (`#[compile_chips(typed)]`) Stream Admission Pipeline (`media.stream.admit`).
 //! Typed circuits expand to `#[compile_chips(typed)]` + `StaticChain::bind_chips` via `zterm_chip_wrapper` macros.
+include!("../../../crates/zterm-protocol/src/ontology_objects.rs");
 include!("generated/ontology_tables.rs");
 use appsdk_table_engine as table_engine;
 use appsdk_chip_compiler::compile_chips;
@@ -44,8 +45,8 @@ pub fn stream_binding() -> Result<&'static StreamOntologyBinding, &'static str> 
     BINDING
         .get_or_init(|| {
             let m = model()?;
-            let sub_rel = m.relation("MediaHost", "owns", "StreamSubscription")?;
-            let enc_rel = m.relation("MediaHost", "owns", "HardwareEncoder")?;
+            let sub_rel = m.relation("HostNode", "owns", "RemoteWindowStream")?;
+            let enc_rel = m.relation("HostNode", "owns", "DesktopStage")?;
             Ok(StreamOntologyBinding {
                 subscription_population: sub_rel.bind("downward")?,
                 subscription_ownership: Ownership::bind(sub_rel.from, sub_rel.rule, sub_rel.to)?,
@@ -688,9 +689,9 @@ mod tests {
                 .keys(&json!({ "hostId": "macbookair", "streamId": "rw-1" })),
             Ok(("macbookair", "rw-1"))
         );
-        assert!(binding.encoder_population.check_count(8).is_ok());
+        assert!(binding.encoder_population.check_count(16).is_ok());
         assert_eq!(
-            binding.encoder_population.check_count(9),
+            binding.encoder_population.check_count(17),
             Err("ONTOLOGY_CARDINALITY_MISMATCH")
         );
 

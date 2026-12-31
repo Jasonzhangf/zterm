@@ -40,7 +40,7 @@ pub struct WindowsKeyPlanRule {
     pub action: WindowsKeyPlanAction,
 }
 
-// @table:decisions id=zterm_input.windows_key_plan_rules object=WindowsKeyInjection module=zterm_input
+// @table:decisions id=zterm_input.windows_key_plan_rules object=InputQueue module=zterm_input
 pub const WINDOWS_KEY_PLAN_RULES: &[WindowsKeyPlanRule] = &[
     WindowsKeyPlanRule {
         is_release_all: true,
@@ -229,7 +229,7 @@ pub enum WindowsChordEmitStrategy {
     SynthesizeWrappedChordTap,
 }
 
-// @table:decisions id=zterm_input.windows_chord_emit_strategy_rules object=WindowsKeyInjection module=zterm_input
+// @table:decisions id=zterm_input.windows_chord_emit_strategy_rules object=InputQueue module=zterm_input
 pub const WINDOWS_CHORD_EMIT_STRATEGY_RULES: &[(bool, WindowsChordEmitStrategy)] = &[
     (false, WindowsChordEmitStrategy::HoldAndEmitKeyDown),
     (true, WindowsChordEmitStrategy::SynthesizeWrappedChordTap),
@@ -267,7 +267,7 @@ pub struct WindowsBoolDecisionRule {
     pub decision: bool,
 }
 
-// @table:decisions id=zterm_input.windows_stale_modifier_reconcile_rules object=WindowsKeyInjection module=zterm_input
+// @table:decisions id=zterm_input.windows_stale_modifier_reconcile_rules object=InputQueue module=zterm_input
 pub const WINDOWS_STALE_MODIFIER_RECONCILE_RULES: &[(bool, bool)] = &[
     (true, true),
     (false, false),
@@ -281,7 +281,7 @@ pub fn decide_stale_modifier_reconcile(flag_is_explicit_false: bool) -> bool {
     )
 }
 
-// @table:decisions id=zterm_input.windows_synth_modifier_rules object=WindowsKeyInjection module=zterm_input
+// @table:decisions id=zterm_input.windows_synth_modifier_rules object=InputQueue module=zterm_input
 pub const WINDOWS_SYNTH_MODIFIER_RULES: &[WindowsBoolDecisionRule] = &[
     WindowsBoolDecisionRule {
         first: true,

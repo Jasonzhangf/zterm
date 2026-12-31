@@ -467,7 +467,7 @@ if ((!fs.existsSync(filePath))) return [];
   };
 }
 
-// @table:decisions object=MacDisplayProjection module=window_manager
+// @table:decisions id=window_manager.main_window_action_transitions object=WorkspaceLayout module=window_manager
 const MAIN_WINDOW_ACTION_TRANSITIONS = Object.freeze([
   { action: 'collapse' as const, collapsed: null as boolean | null, nextCollapsed: true, nextFullScreen: false, nextFloating: false, fitToDisplay: false },
   { action: 'expand' as const, collapsed: null as boolean | null, nextCollapsed: false, nextFullScreen: false, nextFloating: false, fitToDisplay: true },

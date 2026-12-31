@@ -98,7 +98,7 @@ export interface AndroidFullscreenChromeModeRow {
   readonly chromeMode: AndroidFullscreenChromeMode;
 }
 
-// @table:decisions module=android_host_controls object=AndroidFullscreenChromeMode
+// @table:decisions id=android_host_controls.android_fullscreen_chrome_mode_table module=android_host_controls object=WorkspaceLayout
 export const ANDROID_FULLSCREEN_CHROME_MODE_TABLE: readonly AndroidFullscreenChromeModeRow[] = Object.freeze([
   { isAndroidTarget: false, pipActive: null, immersiveFullscreen: null, chromeMode: 'none' },
   { isAndroidTarget: true, pipActive: true, immersiveFullscreen: null, chromeMode: 'none' },
@@ -160,7 +160,7 @@ export interface TouchStreamLaunchPolicyRow extends TouchStreamLaunchPolicy {
   readonly isTouchTarget: boolean;
 }
 
-// @table:decisions module=android_host_controls object=TouchStreamLaunchPolicy
+// @table:decisions id=android_host_controls.touch_stream_launch_policy_table module=android_host_controls object=InputQueue
 export const TOUCH_STREAM_LAUNCH_POLICY_TABLE: readonly TouchStreamLaunchPolicyRow[] = Object.freeze([
   {
     isTouchTarget: true,

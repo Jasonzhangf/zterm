@@ -2,8 +2,8 @@
 
 import type { MacQuickBarButtonActionRow, MacQuickBarDragRow } from './mac-quickbar-chips';
 
-// @table:decisions module=mac_quickbar_chips object=MacQuickBarButtonActionPolicy
+// @table:decisions id=mac_quickbar_chips.mac_quickbar_button_action_table module=mac_quickbar_chips object=InputQueue
 export const MAC_QUICKBAR_BUTTON_ACTION_TABLE: readonly MacQuickBarButtonActionRow[] = Object.freeze([{ keysEnabled: false, longPressTriggered: undefined, isRepeating: undefined, action: 'ignore-disabled' }, { keysEnabled: true, longPressTriggered: true, isRepeating: undefined, action: 'consume-long-press' }, { keysEnabled: true, longPressTriggered: false, isRepeating: true, action: 'stop-repeat' }, { keysEnabled: true, longPressTriggered: false, isRepeating: false, action: 'fire-shortcut' }]);
 
-// @table:decisions module=mac_quickbar_chips object=MacQuickBarDragCommitPolicy
+// @table:decisions id=mac_quickbar_chips.mac_quickbar_drag_table module=mac_quickbar_chips object=InputQueue
 export const MAC_QUICKBAR_DRAG_TABLE: readonly MacQuickBarDragRow[] = Object.freeze([{ phase: 'move', pointerMatches: false, movedAfterEval: undefined, outcome: 'ignore' }, { phase: 'move', pointerMatches: true, movedAfterEval: false, outcome: 'noop' }, { phase: 'move', pointerMatches: true, movedAfterEval: true, outcome: 'update-offset' }, { phase: 'up', pointerMatches: false, movedAfterEval: undefined, outcome: 'ignore' }, { phase: 'up', pointerMatches: true, movedAfterEval: false, outcome: 'noop' }, { phase: 'up', pointerMatches: true, movedAfterEval: true, outcome: 'commit-offset-and-suppress-click' }]);

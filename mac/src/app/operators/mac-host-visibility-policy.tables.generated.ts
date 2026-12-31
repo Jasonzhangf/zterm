@@ -2,11 +2,11 @@
 
 import type { MacHostOnlineRule, MacHostStreamCapabilityRule, MacHostListingVisibilityRule } from './mac-host-visibility-policy';
 
-// @table:decisions object=MacHostOnlinePolicy module=mac_host_visibility_policy
+// @table:decisions id=mac_host_visibility_policy.mac_host_online_rules object=HostNode module=mac_host_visibility_policy
 export const MAC_HOST_ONLINE_RULES: readonly MacHostOnlineRule[] = Object.freeze([{ refreshStatus: 'ready', isOnline: true }, { hasRelayPresence: true, relayConnected: true, isOnline: true }, { hasRelayPresence: true, relayConnected: false, isOnline: false }, { refreshStatus: 'error', isOnline: false }, { isLoopback: true, isOnline: true }, { hasDirectoryOnline: true, directoryIsOnline: true, isOnline: true }, { hasDirectoryOnline: true, directoryIsOnline: false, isOnline: false }, { hasOfflineTag: true, isOnline: false }, { hasOnlineTag: true, isOnline: true }, { hasLiveSessions: true, isOnline: true }, { isOnline: false }]);
 
-// @table:decisions object=MacHostStreamCapabilityPolicy module=mac_host_visibility_policy
+// @table:decisions id=mac_host_visibility_policy.mac_host_stream_capability_rules object=RemoteWindowStream module=mac_host_visibility_policy
 export const MAC_HOST_STREAM_CAPABILITY_RULES: readonly MacHostStreamCapabilityRule[] = Object.freeze([{ isSelfOrLoopback: true, supportsStream: false }, { isLiteOrRouter: true, supportsStream: false }, { hasHealthMedia: true, healthMediaAvailable: false, supportsStream: false }, { hasHealthMedia: true, healthMediaAvailable: true, supportsStream: true }, { hasExplicitMediaCap: true, supportsStream: true }, { isDesktopPlatform: true, supportsStream: true }, { isHeadlessOrMobilePlatform: true, supportsStream: false }, { hasEmptyPlatformNonLite: true, supportsStream: true }, { supportsStream: false }]);
 
-// @table:decisions object=MacHostListingVisibilityPolicy module=mac_host_visibility_policy
+// @table:decisions id=mac_host_visibility_policy.mac_host_listing_visibility_rules object=HostNode module=mac_host_visibility_policy
 export const MAC_HOST_LISTING_VISIBILITY_RULES: readonly MacHostListingVisibilityRule[] = Object.freeze([{ isOnline: true, supportsStream: true, visible: true }, { visible: false }]);

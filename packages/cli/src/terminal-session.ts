@@ -60,7 +60,7 @@ import {
   CLI_SESSION_TERMINAL_EXIT_TABLE,
 } from './operators/cli-terminal-session-chips.js';
 
-// @table:protocols dir=ui protocol=cli_viewport_command module=terminal-session
+// @table:protocols id=terminal_session.cli_viewport_command_spec_table dir=ui protocol=cli_viewport_command module=terminal-session
 const CLI_VIEWPORT_COMMAND_SPEC_TABLE = [
   { wireKey: 'scroll-up', canonical: 'scrollLines', targetOp: 'scroll_lines_up', delta: -1 },
   { wireKey: 'scroll-down', canonical: 'scrollLines', targetOp: 'scroll_lines_down', delta: 1 },

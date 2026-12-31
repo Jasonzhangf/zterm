@@ -2,5 +2,5 @@
 
 import type { MacLocalProfileRestoreRule } from './layout-profile-operator';
 
-// @table:decisions object=MacWorkspaceLayoutProfilePolicy module=mac_layout_profile_policy
+// @table:decisions id=mac_layout_profile_policy.mac_local_profile_restore_rules object=WorkspaceLayout module=mac_layout_profile_policy
 export const MAC_LOCAL_PROFILE_RESTORE_RULES: readonly MacLocalProfileRestoreRule[] = Object.freeze([{ explicitLocalRestore: true, unpauseAllTabs: true }, { explicitLocalRestore: false, unpauseAllTabs: false }]);

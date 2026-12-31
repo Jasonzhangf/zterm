@@ -2,5 +2,5 @@
 
 import type { MacRemoteKeyDownRule } from './useMacRemoteWindowInputHandlers';
 
-// @table:decisions module=use_mac_remote_window_input_handlers object=MacRemoteWindowStage
+// @table:decisions id=use_mac_remote_window_input_handlers.mac_remote_key_down_rules module=use_mac_remote_window_input_handlers object=DesktopStage
 export const MAC_REMOTE_KEY_DOWN_RULES: readonly MacRemoteKeyDownRule[] = [{ isComposing: true, isImeInputFocused: true, action: 'pass-to-ime' }, { isComposing: true, isImeInputFocused: false, action: 'refocus-ime-and-pass' }, { isBareModifier: true, isRepeat: true, action: 'ignore' }, { hardwarePassthrough: true, action: 'prevent-and-send-key' }, { isPlainPrintable: true, isImeInputFocused: true, action: 'pass-to-ime' }, { isPlainPrintable: true, isImeInputFocused: false, action: 'refocus-ime-and-send-text' }, { isBareModifier: true, isImeInputFocused: true, action: 'send-key-without-prevent' }, { action: 'prevent-and-send-key' }];

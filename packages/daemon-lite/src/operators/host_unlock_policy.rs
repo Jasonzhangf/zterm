@@ -74,7 +74,7 @@ pub struct HostUnlockMethodRule {
     pub requires_credential: bool,
 }
 
-// @table:decisions id=daemon_lite.host_unlock_method_rules object=HostUnlockPolicy module=daemon_lite
+// @table:decisions id=daemon_lite.host_unlock_method_rules object=HostNode module=daemon_lite
 pub const HOST_UNLOCK_METHOD_RULES: &[HostUnlockMethodRule] = &[
     HostUnlockMethodRule {
         platform: HostUnlockPlatform::Windows,
@@ -126,7 +126,7 @@ pub const HOST_UNLOCK_METHOD_RULES: &[HostUnlockMethodRule] = &[
     },
 ];
 
-// @table:decisions id=daemon_lite.host_unlock_wake_rules object=HostUnlockPolicy module=daemon_lite
+// @table:decisions id=daemon_lite.host_unlock_wake_rules object=HostNode module=daemon_lite
 pub const HOST_UNLOCK_WAKE_RULES: &[(HostUnlockPlatform, bool)] = &[
     (HostUnlockPlatform::Windows, true),
     (HostUnlockPlatform::AndroidStandard, true),
@@ -147,7 +147,7 @@ pub struct HostUnlockDecisionRule {
     pub decision: HostUnlockDecision,
 }
 
-// @table:decisions id=daemon_lite.host_unlock_decision_rules object=HostUnlockPolicy module=daemon_lite
+// @table:decisions id=daemon_lite.host_unlock_decision_rules object=HostNode module=daemon_lite
 pub const HOST_UNLOCK_DECISION_RULES: &[HostUnlockDecisionRule] = &[
     HostUnlockDecisionRule {
         lock_state: Some(HostLockState::Unlocked),

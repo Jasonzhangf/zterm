@@ -13,7 +13,7 @@ pub struct ChipRegistryRow {
     pub sealed_ref: &'static str,
 }
 
-// @table:chips module=chip_registry
+// @table:chips id=chip_registry.chip_registry module=chip_registry
 pub const CHIP_REGISTRY: &[ChipRegistryRow] = &[
     ChipRegistryRow { chip_id: "android.composition_plugin.chips", tier: "L1", cold_policy: "CompositionPluginColdPolicy", in_port: "composition_request", out_port: "activated_plugins", effect: "Pure", owner: "android::native::dagpipe::phase6_core", sealed_ref: "", },
     ChipRegistryRow { chip_id: "android.config_export.chips", tier: "L1", cold_policy: "ConfigTransferColdPolicy", in_port: "config_export_request", out_port: "exported_config", effect: "Pure", owner: "android::native::dagpipe::ontology", sealed_ref: "", },

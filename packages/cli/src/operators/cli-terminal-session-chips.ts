@@ -33,7 +33,7 @@ export interface CliSessionLocalCommandRouteRow {
   readonly delta: number;
 }
 
-// @table:decisions module=cli_terminal_session_chips object=CliSessionLocalCommandRoutePolicy
+// @table:decisions id=cli_terminal_session_chips.cli_session_local_command_route_table module=cli_terminal_session_chips object=ConnectionRoute
 export const CLI_SESSION_LOCAL_COMMAND_ROUTE_TABLE: readonly CliSessionLocalCommandRouteRow[] =
   Object.freeze([
     { commandKey: 'close', action: 'request-normal-cleanup', delta: 0 },
@@ -112,7 +112,7 @@ export interface CliSessionConnectionEventRow {
   readonly action: CliSessionConnectionEventAction;
 }
 
-// @table:decisions module=cli_terminal_session_chips object=CliSessionConnectionEventRoute
+// @table:decisions id=cli_terminal_session_chips.cli_session_connection_event_table module=cli_terminal_session_chips object=ConnectionRoute
 export const CLI_SESSION_CONNECTION_EVENT_TABLE: readonly CliSessionConnectionEventRow[] =
   Object.freeze([
     { cleanupStarted: true, eventKind: undefined, eligibleForCurrentSession: undefined, action: 'ignore-event' },
@@ -211,7 +211,7 @@ export interface CliSessionTerminalExitRow {
   readonly messageSource: CliSessionExitMessageSource;
 }
 
-// @table:decisions module=cli_terminal_session_chips object=CliSessionTerminalExitSynthesis
+// @table:decisions id=cli_terminal_session_chips.cli_session_terminal_exit_table module=cli_terminal_session_chips object=TerminalSession
 export const CLI_SESSION_TERMINAL_EXIT_TABLE: readonly CliSessionTerminalExitRow[] =
   Object.freeze([
     { inputFailureKind: 'uncertain', cleanupFailed: undefined, forceNonZeroExit: true, messageSource: 'uncertain-input-failure' },
@@ -341,7 +341,7 @@ export interface CliSessionStageFailureRow {
   readonly includeSafeCode: boolean;
 }
 
-// @table:decisions module=cli_terminal_session_chips object=CliSessionStageFailurePolicy
+// @table:decisions id=cli_terminal_session_chips.cli_session_stage_failure_table module=cli_terminal_session_chips object=DesktopStage
 export const CLI_SESSION_STAGE_FAILURE_TABLE: readonly CliSessionStageFailureRow[] =
   Object.freeze([
     { stageKey: 'signal-sigint', exitCode: 130, cleanupKind: 'signal', messagePrefix: null, includeSafeCode: false },

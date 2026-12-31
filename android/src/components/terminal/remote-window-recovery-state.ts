@@ -145,7 +145,7 @@ const REMOTE_WINDOW_RECOVERY_ATTEMPT = {
   $if: [REMOTE_WINDOW_RECOVERY_IS_SYNC, { $get: 'attempt' }, 0],
 };
 
-// @table:decisions id=remote_window_recovery_state.remote_window_recovery_decision_table module=remote_window_recovery_state object=RemoteWindowOverlay
+// @table:decisions id=remote_window_recovery_state.remote_window_recovery_decision_table module=remote_window_recovery_state object=WorkspaceLayout
 export const REMOTE_WINDOW_RECOVERY_DECISION_TABLE: readonly RemoteWindowRecoveryDecisionRule[] = Object.freeze<readonly RemoteWindowRecoveryDecisionRule[]>([
   {
     when: { $or: [{ $not: { $get: 'locked' } }, { $eq: [{ $get: 'streamStatus' }, 'streaming'] }] },

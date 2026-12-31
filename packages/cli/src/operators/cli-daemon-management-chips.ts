@@ -32,7 +32,7 @@ export interface CliDaemonPublicManifestRow {
   readonly errorCode: CliDaemonPublicManifestErrorCode | null;
 }
 
-// @table:decisions module=cli_daemon_management_chips object=CliDaemonPublicManifestValidationPolicy
+// @table:decisions id=cli_daemon_management_chips.cli_daemon_public_manifest_table module=cli_daemon_management_chips object=HostNode
 export const CLI_DAEMON_PUBLIC_MANIFEST_TABLE: readonly CliDaemonPublicManifestRow[] =
   Object.freeze([
     { hasValidPackageIdentityAndBins: false, matchesRequestedVersion: undefined, hasExactOptionalPayloadsAtVersion: undefined, hasZeroRuntimeDependencies: undefined, action: 'reject-manifest-invalid', errorCode: 'daemon_public_package_manifest_invalid' },
@@ -132,7 +132,7 @@ export interface CliDaemonPayloadCompatRow {
   readonly errorCode: CliDaemonPayloadCompatErrorCode | null;
 }
 
-// @table:decisions module=cli_daemon_management_chips object=CliDaemonPayloadCompatibilityPolicy
+// @table:decisions id=cli_daemon_management_chips.cli_daemon_payload_compat_table module=cli_daemon_management_chips object=HostNode
 export const CLI_DAEMON_PAYLOAD_COMPAT_TABLE: readonly CliDaemonPayloadCompatRow[] =
   Object.freeze([
     { payloadIdentityMatches: false, hasPayloadManifest: undefined, manifestSchemaAndIdentityValid: undefined, platformMatches: undefined, nodeVersionSatisfied: undefined, nodeAbiMatches: undefined, allComponentsPresent: undefined, action: 'reject-payload-identity', errorCode: 'daemon_payload_identity_mismatch' },
@@ -219,7 +219,7 @@ export interface CliDaemonNativeProbeRow {
   readonly errorCode: CliDaemonNativeProbeErrorCode | null;
 }
 
-// @table:decisions module=cli_daemon_management_chips object=CliDaemonDarwinHelperProbePolicy
+// @table:decisions id=cli_daemon_management_chips.cli_daemon_native_probe_table module=cli_daemon_management_chips object=ConnectionRoute
 export const CLI_DAEMON_NATIVE_PROBE_TABLE: readonly CliDaemonNativeProbeRow[] =
   Object.freeze([
     { nativeModulesLoaded: false, isDarwinPlatform: undefined, helperProbeSucceeded: undefined, isScreenRecordingPermissionExit: undefined, action: 'reject-native-load', errorCode: 'daemon_native_load_failed' },
@@ -296,7 +296,7 @@ export interface CliDaemonReadOnlyPreflightRow {
   readonly errorCode: CliDaemonReadOnlyPreflightErrorCode | null;
 }
 
-// @table:decisions module=cli_daemon_management_chips object=CliDaemonReadOnlyCommandPreflight
+// @table:decisions id=cli_daemon_management_chips.cli_daemon_readonly_preflight_table module=cli_daemon_management_chips object=HostNode
 export const CLI_DAEMON_READONLY_PREFLIGHT_TABLE: readonly CliDaemonReadOnlyPreflightRow[] =
   Object.freeze([
     { phase: 'migration', hasZtermHome: false, hasLegacyWtermHome: true, hasEntryBinary: undefined, action: 'require-legacy-migration', state: 'legacy_migration_required', errorCode: 'legacy_migration_required' },

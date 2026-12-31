@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { constants as osConstants, homedir } from "node:os";
 import { join } from "node:path";
 
-// @table:decisions object=Gate module=governance
+// @table:decisions id=governance.gates object=GovernanceRuntime module=governance
 const gates = [
   { state: "command", fact: "block", op: "propagate", stream: "stderr" },
   { state: "command", fact: "warn", op: "ignore", stream: "stderr" },

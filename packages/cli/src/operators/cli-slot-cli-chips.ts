@@ -36,7 +36,7 @@ export interface CliSlotBindingPreflightRow {
     | null;
 }
 
-// @table:decisions module=cli_slot_cli_chips object=CliSlotBindingLaunchPreflightPolicy
+// @table:decisions id=cli_slot_cli_chips.cli_slot_binding_preflight_table module=cli_slot_cli_chips object=RelayAccount
 export const CLI_SLOT_BINDING_PREFLIGHT_TABLE: readonly CliSlotBindingPreflightRow[] =
   Object.freeze([
     { stage: 'binding-shape', bindingShapeValid: false, hasStoredAuth: undefined, authMatchesBinding: undefined, exactServerMatched: undefined, outcome: 'reject-slot-invalid', errorCode: 'slot_invalid' },
@@ -128,7 +128,7 @@ export interface CliSlotListProjectionRow {
   readonly daemonBadge: 'daemon:online' | 'daemon:offline' | 'daemon:none';
 }
 
-// @table:decisions module=cli_slot_cli_chips object=CliSlotListDeviceProjectionPolicy
+// @table:decisions id=cli_slot_cli_chips.cli_slot_list_projection_table module=cli_slot_cli_chips object=RelayAccount
 export const CLI_SLOT_LIST_PROJECTION_TABLE: readonly CliSlotListProjectionRow[] =
   Object.freeze([
     { hasDirectory: false, slotFoundInDirectory: undefined, hasDaemon: undefined, daemonConnected: undefined, slotRowMode: 'bare-without-directory', slotStatusLabel: null, daemonBadge: 'daemon:none' },
@@ -208,7 +208,7 @@ export interface CliSlotSyncScopeRow {
   readonly messageTemplate: CliSlotSyncMessageTemplate;
 }
 
-// @table:decisions module=cli_slot_cli_chips object=CliSlotSyncScopeAndMessagePolicy
+// @table:decisions id=cli_slot_cli_chips.cli_slot_sync_scope_table module=cli_slot_cli_chips object=RelayAccount
 export const CLI_SLOT_SYNC_SCOPE_TABLE: readonly CliSlotSyncScopeRow[] =
   Object.freeze([
     { isSingleArg: false, firstArgIsAllFlag: undefined, hasValidPositiveSlot: undefined, direction: undefined, hasZeroSyncedCount: undefined, scopeOutcome: 'invalid-arity', messageTemplate: 'none' },
@@ -290,7 +290,7 @@ export interface CliSlotSetAndPreviewRow {
   readonly action: CliSlotSetAndPreviewAction;
 }
 
-// @table:decisions module=cli_slot_cli_chips object=CliSlotSetValidationAndPreviewPolicy
+// @table:decisions id=cli_slot_cli_chips.cli_slot_set_and_preview_table module=cli_slot_cli_chips object=RelayAccount
 export const CLI_SLOT_SET_AND_PREVIEW_TABLE: readonly CliSlotSetAndPreviewRow[] =
   Object.freeze([
     { mode: 'validate-set-args', hasValidSlot: false, hasOptionSyntaxError: undefined, widthModeSupported: undefined, optionArgsMatchExpectedLength: undefined, snapshotStatus: undefined, action: 'reject-invalid-slot' },
