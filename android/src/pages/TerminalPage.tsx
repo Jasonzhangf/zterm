@@ -271,13 +271,13 @@ function TerminalPageComponent({
     androidImeVisible,
     keyboardInset,
     keyboardOcclusionPx,
+    keyboardLiftPx,
     quickBarEditorFocused,
     viewportWidth,
     currentLayoutViewportHeight,
     headerTopInsetPx,
     rawShellHeight,
     shellHeight,
-    stableLayoutViewportHeight,
     keyboardViewportAlreadyResized,
     keepTerminalInputFocusedRef,
     alignActiveTerminalToFollowForInput,
@@ -763,9 +763,7 @@ return undefined;
     topInsetPx: headerTopInsetPx,
     landscape,
   }), [headerTopInsetPx, landscape, splitVisible]);
-  const effectiveKeyboardLiftPx = resolveKeyboardLiftPx(
-    keyboardInset, Math.max(stableLayoutViewportHeight, shellHeight), keyboardViewportAlreadyResized,
-  );
+  const effectiveKeyboardLiftPx = keyboardLiftPx;
   const terminalImeActive = (isAndroid ? androidImeVisible : terminalKeyboardRequested) && !quickBarEditorFocused;
   const quickBarShellKeyboardLiftPx = keyboardInset > 0 ? effectiveKeyboardLiftPx : 0;
   const terminalImeLiftPx = quickBarShellKeyboardLiftPx;

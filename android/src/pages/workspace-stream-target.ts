@@ -9,6 +9,7 @@ import {
   isDesktopDisplayTarget,
   isRemoteWindowBrowserTarget,
   resolveCanonicalAppTarget,
+  resolveRemoteWindowImeLiftPlan,
 } from '@zterm/shared';
 import type { AndroidWorkspaceState, RemoteWindowStreamTargetManifest } from '../lib/types';
 
@@ -254,14 +255,26 @@ function readVisualViewportKeyboardInsetPx(): number {
 }
 
 export function resolveActiveSoftKeyboardInsetPx(overlayIme?: OverlayImeInsetState): number {
-  const occlusion = Math.max(0, Math.round(overlayIme?.keyboardOcclusionPx ?? 0));
-  const bottomDelta = Math.max(
-    0,
-    Math.round((overlayIme?.bottomInsetPx ?? 0) - (overlayIme?.bottomChromeInsetPx ?? 0)),
-  );
+  const plan = resolveRemoteWindowImeLiftPlan({
+    baseSurfaceHeight: 0,
+    currentSurfaceHeight: 0,
+    baseRectTop: 0,
+    baseRectHeight: 0,
+    bottomInsetPx: overlayIme?.bottomInsetPx ?? 0,
+    bottomChromeInsetPx: overlayIme?.bottomChromeInsetPx ?? 0,
+    keyboardOcclusionPx: overlayIme?.keyboardOcclusionPx ?? 0,
+    quickBarHeightPx: 0,
+    extraBottomDockHeightPx: 0,
+    persistentBottomDockReservePx: 0,
+    hasPrevAutoPan: false,
+    currentPanY: 0,
+    prevAutoPanY: 0,
+    widthFit: false,
+    fullscreenTargetLocked: false,
+  });
   const harmonyInset = readWindowHarmonyKeyboardInsetPx();
   const vvDelta = readVisualViewportKeyboardInsetPx();
-  return Math.max(occlusion, bottomDelta, harmonyInset, vvDelta);
+  return Math.max(plan.effectiveKeyboardOcclusionPx, harmonyInset, vvDelta);
 }
 
 export function isMobileSoftKeyboardActive(overlayIme?: OverlayImeInsetState): boolean {

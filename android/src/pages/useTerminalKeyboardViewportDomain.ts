@@ -19,11 +19,10 @@ import {
   buildRemoteWindowTextInputEvents,
 } from '../lib/remote-window-input-mapping';
 import {
-  isKeyboardViewportAlreadyResized,
   resolveCurrentLayoutViewportHeight,
-  resolveKeyboardOcclusionCssPx,
   resolveLayoutViewportHeight,
   resolveTerminalHeaderTopInsetPx,
+  resolveWindowKeyboardViewportProjection,
   resolveWindowWidth,
 } from './terminal-keyboard-lift';
 import {
@@ -31,8 +30,6 @@ import {
   TERMINAL_IME_KEY_ROUTE_TABLE,
   decideTerminalImeSessionEmit,
   TERMINAL_IME_SESSION_EMIT_TABLE,
-  decideTerminalKeyboardShellHeight,
-  TERMINAL_KEYBOARD_SHELL_HEIGHT_TABLE,
   decideTerminalKeyboardToggle,
   TERMINAL_KEYBOARD_TOGGLE_TABLE,
   decideRemoteWindowKeyboardRequest,
@@ -119,34 +116,23 @@ return undefined;
 }, []);
 
   const rawShellHeight = resolveLayoutViewportHeight();
-  const keyboardViewportAlreadyResized =
-    keyboardInset > 0 &&
-    isKeyboardViewportAlreadyResized(
-      keyboardInset,
-      stableLayoutViewportHeightRef.current,
-    );
-  const shellHeightPlan = decideTerminalKeyboardShellHeight(TERMINAL_KEYBOARD_SHELL_HEIGHT_TABLE,
-    {
-      isAndroid,
-      terminalKeyboardRequested,
-      keyboardInset,
-      keyboardViewportAlreadyResized,
-      rawShellHeight,
-      stableLayoutViewportHeight: stableLayoutViewportHeightRef.current,
-      currentLayoutViewportHeight: resolveCurrentLayoutViewportHeight(),
-    },
-  );
-  const shellHeight = shellHeightPlan.shellHeight;
-  const keyboardOcclusionPx = resolveKeyboardOcclusionCssPx(
-    keyboardInset,
-    Math.max(stableLayoutViewportHeightRef.current, shellHeight),
-  );
+  const keyboardViewportProjection = resolveWindowKeyboardViewportProjection({
+    reportedKeyboardInsetPx: keyboardInset,
+    stableLayoutViewportHeightOverride: stableLayoutViewportHeightRef.current,
+    rawShellHeight,
+    isAndroid,
+    terminalKeyboardRequested,
+  });
+  const keyboardViewportAlreadyResized = keyboardViewportProjection.viewportAlreadyResized;
+  const shellHeight = keyboardViewportProjection.shellHeight;
+  const keyboardOcclusionPx = keyboardViewportProjection.keyboardOcclusionPx;
+  const keyboardLiftPx = keyboardViewportProjection.keyboardLiftPx;
 
   useEffect(() => {
-    if (shellHeightPlan.syncStableHeight && keyboardInset === 0 && rawShellHeight > 0) {
+    if (keyboardViewportProjection.syncStableHeight && keyboardInset === 0 && rawShellHeight > 0) {
       stableLayoutViewportHeightRef.current = rawShellHeight;
     }
-  }, [keyboardInset, rawShellHeight, shellHeightPlan.syncStableHeight]);
+  }, [keyboardInset, keyboardViewportProjection.syncStableHeight, rawShellHeight]);
 
   const updateTerminalKeyboardRequested = useCallback((next: boolean) => {
     terminalKeyboardRequestedRef.current = next;
@@ -978,6 +964,7 @@ return () => {
     androidImeVisible,
     keyboardInset,
     keyboardOcclusionPx,
+    keyboardLiftPx,
     quickBarEditorFocused,
     viewportWidth,
     currentLayoutViewportHeight,

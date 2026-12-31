@@ -1,6 +1,6 @@
 import { isRemoteWindowVideoStatsSampleAlive, probeRemoteWindowStatsSampleWithTimeout, projectRemoteWindowLockedSlice, resolveRemoteWindowPersistentBottomDockReservePx } from './remote-window-overlay-projection';
 import { REMOTE_WINDOW_CONTROLLER_DISPOSITION_CHIPS, REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE } from './remote-window-overlay-projection-policy';
-import { haveGroupMembersChanged, isAtlasSlotQuarterScaled, isRemoteWindowBrowserTarget, readRemoteWindowGameMode, readRemoteWindowPinchToFullscreenMode, remoteGameModeSignalChannel, remotePinchToFullscreenSignalChannel, resolveStreamVisibilityPolicy, resolveVirtualControlLayerActive, type AtlasPolicyOverride, type RemoteWindowActiveEncoderGroup, type RemoteWindowActiveEncoderGroupMember, type RemoteWindowQualityPreset } from '@zterm/shared';
+import { haveGroupMembersChanged, isAtlasSlotQuarterScaled, isRemoteWindowBrowserTarget, isRemoteWindowTapAnchorFresh, readRemoteWindowGameMode, readRemoteWindowPinchToFullscreenMode, remoteGameModeSignalChannel, remotePinchToFullscreenSignalChannel, resolveStreamVisibilityPolicy, resolveVirtualControlLayerActive, type AtlasPolicyOverride, type RemoteWindowActiveEncoderGroup, type RemoteWindowActiveEncoderGroupMember, type RemoteWindowQualityPreset, type RemoteWindowTapAnchor } from '@zterm/shared';
 import { useRemoteWindowHostAudio } from './useRemoteWindowHostAudio'; import { useAndroidHostOverlayControls } from './AndroidHostQuickBar';
 import { useRemoteWindowGamepad } from './useRemoteWindowGamepad';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -532,8 +532,10 @@ return true;
   useEffect(() => {
         if ((!remoteWindowInteractionEnabled)) settleGestureSequence();
   }, [remoteWindowInteractionEnabled, settleGestureSequence]);
-  const lastTappedNormalizedYRef = useRef<number | null>(null);
-  const persistentBottomDockReservePxRef = useRef<number>(0);
+  const lastTappedNormalizedYRef = useRef<RemoteWindowTapAnchor>(null);
+  const androidMinimalChrome = isLockedAndroidTarget && !pipActive && !workspaceSplit;
+  const earlyShowBottomDock = !pipActive && state.phase === 'targetLocked' && state.mode === 'fullscreen' && (!embedded || embeddedFullscreen);
+  const persistentBottomDockReservePx = resolveRemoteWindowPersistentBottomDockReservePx({ phase: state.phase, mode: state.phase === 'targetLocked' ? state.mode : 'floating', showBottomDock: earlyShowBottomDock, pipActive, androidMinimalChrome, immersiveFullscreen, landscapeFullscreen: false, sideRailsActive: false, workspaceSplit, workspaceQuad, workspacePaneZoomed, workspacePreviewTile });
   const {
     commitFullscreenViewport,
     fullscreenDisplayMode,
@@ -544,16 +546,13 @@ return true;
     resetFullscreenViewport,
     setFullscreenDisplayMode,
     setFullscreenViewport, toggleFullscreenManualLift,
-    baseSurfaceSize, landscapeFullscreen, verticalAlign,
-    surfaceSize,
-    viewportDebugSnapshot,
+    baseSurfaceSize, imeActive: imeOpenForAspectResize, landscapeFullscreen, verticalAlign, surfaceSize, viewportDebugSnapshot,
   } = useRemoteWindowViewport({
     workspaceSplit, workspaceQuad, workspacePaneZoomed,
     gameMode,
     state, receiverFrameSize, focusedWindowSlotRef, videoSurfaceRef, floatingOverlayRef,
     bottomInsetPx, bottomChromeInsetPx, keyboardOcclusionPx, lastTappedNormalizedYRef, quickBarDockRef,
-    extraBottomDockHeightPx: bottomDockOcclusionPx,
-    persistentBottomDockReservePxRef,
+    extraBottomDockHeightPx: bottomDockOcclusionPx, persistentBottomDockReservePx,
     pipActive, onResetGestures: resetSurfaceGestures,
   });
   const {
@@ -844,6 +843,9 @@ return undefined;
 }, [embeddedFullscreen, handleFullscreen, state]);
   const handleRequestKeyboard = useCallback((owner?: 'composer') => {
 if ((workspacePane && !authority.input && !floatingInputOwner)) return undefined;
+if (!isRemoteWindowTapAnchorFresh(lastTappedNormalizedYRef.current)) {
+  lastTappedNormalizedYRef.current = null;
+}
 publishRemoteWindowInputContext();
 onRequestKeyboard?.(owner);
 return undefined;
@@ -851,7 +853,6 @@ return undefined;
 
   const lastAutoResizedKeyRef = useRef<string | null>(null);
   const captureFrozenFrameNowRef = useRef<(() => boolean) | null>(null); const captureFrozenFrameNow = useCallback(() => captureFrozenFrameNowRef.current?.() ?? false, []);
-  const imeOpenForAspectResize = Math.max(0, Math.round(keyboardOcclusionPx)) > 0 || Math.max(0, Math.round(bottomInsetPx)) > Math.max(0, Math.round(bottomChromeInsetPx));
   useEffect(() => { lastTappedNormalizedYRef.current = imeOpenForAspectResize ? lastTappedNormalizedYRef.current : null; }, [imeOpenForAspectResize]);
   useEffect(() => { lastTappedNormalizedYRef.current = null; }, [currentLockedTarget?.streamTargetId]);
   const unkeyboardedFullscreenHeightRef = useRef<number | null>(null);
@@ -1276,7 +1277,7 @@ return browserOnly ? candidates.filter(isRemoteWindowBrowserTarget) : candidates
           ? { testId: 'remote-window-atlas-focus-error', title: '窗口切换失败', detail: dualStreamSwitch.error.message }
           : null
     : null;
-  const androidMinimalChrome = isLockedAndroidTarget && !pipActive && !workspaceSplit; const androidHost = useAndroidHostOverlayControls({ target: state.phase === 'targetLocked' ? state.target : null, streamId: currentLockedStreamId, sessionId: activeSessionId, stageSurfaceSize: baseSurfaceSize, interactionEnabled: remoteWindowInteractionEnabled, inputAuthorized: authority.input, pipActive, minimalChrome: androidMinimalChrome, immersiveFullscreen, remoteTextInputFocusNonce, remoteTextInputBlurNonce, onToggleAppSwitch: () => toggleCorner('target'), onToggleNetworkHud: () => setNetworkHudOpen(!networkHudOpen), onToggleMore: toggleStreamStatus, onScreenshot: handleRemoteWindowScreenshot, onShrink: handleShrink, onClose: workspacePane && onExplicitClose ? onExplicitClose : handleExplicitClose, onExitFullscreen: exitImmersive, dispatchEvents: dispatchRemoteWindowInputEvents, sendStageControl, onOpenUnlock: handleUnlockRequired, onFallbackWheel: handleVideoSurfaceWheel });
+  const androidHost = useAndroidHostOverlayControls({ target: state.phase === 'targetLocked' ? state.target : null, streamId: currentLockedStreamId, sessionId: activeSessionId, stageSurfaceSize: baseSurfaceSize, interactionEnabled: remoteWindowInteractionEnabled, inputAuthorized: authority.input, pipActive, minimalChrome: androidMinimalChrome, immersiveFullscreen, remoteTextInputFocusNonce, remoteTextInputBlurNonce, onToggleAppSwitch: () => toggleCorner('target'), onToggleNetworkHud: () => setNetworkHudOpen(!networkHudOpen), onToggleMore: toggleStreamStatus, onScreenshot: handleRemoteWindowScreenshot, onShrink: handleShrink, onClose: workspacePane && onExplicitClose ? onExplicitClose : handleExplicitClose, onExitFullscreen: exitImmersive, dispatchEvents: dispatchRemoteWindowInputEvents, sendStageControl, onOpenUnlock: handleUnlockRequired, onFallbackWheel: handleVideoSurfaceWheel });
   androidBackHandlerRef.current = () => androidHost.handleSendAndroidAction('back');
   const virtualControlLayerActive = resolveVirtualControlLayerActive({ phase: state.phase, mode: state.phase === 'targetLocked' ? state.mode : 'floating', interactionEnabled: remoteWindowInteractionEnabled, hasInputAuthority: authority.input, pipActive, isAndroidTarget: isLockedAndroidTarget });
   const virtualCursorStageStyle = resolveVirtualCursorStageStyle(lockedBaseRect ?? lockedBaseSurface, !compositeLayout ? (receiverFrameSize ?? lockedDisplaySourceSize) : null);
@@ -1414,8 +1415,6 @@ return undefined;
     onToggleMore: toggleStreamStatus,
     streamDebugInfo: state.mode === 'fullscreen' ? { frameSize: receiverFrameSize, videoSize: liveDiag && liveDiag.videoWidth > 0 && liveDiag.videoHeight > 0 ? { width: liveDiag.videoWidth, height: liveDiag.videoHeight } : null, fps: lastStatsSample?.framesPerSecond ?? null, uplinkBps: null, downlinkBps: lastStatsSample?.receivedBitrateBps ?? null, targetBps: lastAck?.profile.maxBitrateBps ?? null, sample: lastStatsSample } : null,
   } : null;
-  const persistentBottomDockReservePx = resolveRemoteWindowPersistentBottomDockReservePx({ phase: state.phase, mode: state.phase === 'targetLocked' ? state.mode : 'floating', showBottomDock: renderProjection.showBottomDock, pipActive, androidMinimalChrome, immersiveFullscreen, landscapeFullscreen, sideRailsActive: stageGutterLayout.mode === 'side-rails', workspaceSplit, workspaceQuad, workspacePaneZoomed, workspacePreviewTile });
-  persistentBottomDockReservePxRef.current = persistentBottomDockReservePx;
   const floatingDockTarget = state.phase === 'targetLocked' && useFloatingDockBinding && floatingInputTargetRef ? (state.targets.find((t) => t.streamTargetId === floatingInputTargetRef) ?? state.target) : (state.phase === 'targetLocked' ? state.target : null);
   const showNormalDock = !androidMinimalChrome && (renderProjection.showBottomDock || immersiveFullscreen) && authority.controls && (!useFloatingDockBinding || Boolean(floatingInputTargetRef));
   const baseDockProps = state.phase === 'targetLocked' ? {

@@ -19,8 +19,10 @@ import {
   HARMONY_WEB_IME_SUMMON_TABLE,
   REMOTE_WINDOW_BOTTOM_QUICK_STRIP_LAYOUT_TABLE,
   REMOTE_WINDOW_COMPOSER_ENTER_TABLE,
+  REMOTE_WINDOW_QUICK_STRIP_ORDER_TABLE,
   REMOTE_WINDOW_QUICK_STRIP_VISIBILITY_TABLE,
   decideBottomQuickStripLayout,
+  decideBottomQuickStripOrder,
   decideBottomQuickStripVisibility,
   decideHarmonyImeRoute,
   decideHarmonyWebImeSummon,
@@ -2509,5 +2511,57 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
         overlay.remove();
       }
     }
+  });
+
+  it('orders user actions (Enter) ahead of primary actions when IME is open on narrow folded portrait and flips on table swap', () => {
+    expect(decideBottomQuickStripOrder({ imeOpen: true })).toBe('user-first');
+    expect(decideBottomQuickStripOrder({ imeOpen: false })).toBe('primary-first');
+    const swappedOrder = REMOTE_WINDOW_QUICK_STRIP_ORDER_TABLE.map((row) =>
+      row.imeOpen ? { ...row, order: 'primary-first' as const } : row,
+    );
+    expect(decideBottomQuickStripOrder({ imeOpen: true }, swappedOrder)).toBe('primary-first');
+
+    writeStoredRemoteWindowShortcutActions(createDefaultRemoteWindowShortcutActions());
+    const { rerender } = render(
+      <RemoteWindowBottomDocks
+        {...createProps({
+          imeOpen: true,
+          bottomInsetPx: 320,
+          bottomChromeInsetPx: 0,
+          stageWidthPx: 390,
+          stageHeightPx: 260,
+          bottomBlankPx: 0,
+          onStageRelayout: vi.fn(),
+        })}
+      />,
+    );
+    const stripOpen = screen.getByTestId('remote-window-bottom-quick-phrases');
+    expect(stripOpen.getAttribute('data-quick-strip-order')).toBe('user-first');
+    const enterBtnOpen = within(stripOpen).getByTestId('remote-window-quick-phrase-rw-preset-enter');
+    const relayoutBtnOpen = within(stripOpen).getByTestId('remote-window-quick-strip-stage-relayout');
+    expect(
+      enterBtnOpen.compareDocumentPosition(relayoutBtnOpen) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    rerender(
+      <RemoteWindowBottomDocks
+        {...createProps({
+          imeOpen: false,
+          bottomInsetPx: 0,
+          bottomChromeInsetPx: 0,
+          stageWidthPx: 390,
+          stageHeightPx: 260,
+          bottomBlankPx: 0,
+          onStageRelayout: vi.fn(),
+        })}
+      />,
+    );
+    const stripClosed = screen.getByTestId('remote-window-bottom-quick-phrases');
+    expect(stripClosed.getAttribute('data-quick-strip-order')).toBe('primary-first');
+    const enterBtnClosed = within(stripClosed).getByTestId('remote-window-quick-phrase-rw-preset-enter');
+    const relayoutBtnClosed = within(stripClosed).getByTestId('remote-window-quick-strip-stage-relayout');
+    expect(
+      relayoutBtnClosed.compareDocumentPosition(enterBtnClosed) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 });

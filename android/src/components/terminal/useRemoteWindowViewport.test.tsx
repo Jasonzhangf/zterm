@@ -951,4 +951,74 @@ describe('useRemoteWindowViewport geometry owner', () => {
       vi.useRealTimers();
     }
   });
+
+  it('reproduces HarmonyOS folded portrait quad RESIZE_CONTENT with stale tap: keeps base height and lifts bottom input above dock', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-31T04:00:00.000Z'));
+      vi.stubGlobal('innerWidth', 412);
+      vi.stubGlobal('innerHeight', 580);
+      let height = 580;
+      const surface = document.createElement('div');
+      surface.getBoundingClientRect = () => new DOMRect(0, 0, 412, height);
+      const locked = lockedState(true);
+      const receiverFrameSize = { width: 1160, height: 1464 };
+      const focusedWindowSlotRef = { current: null };
+      const videoSurfaceRef = { current: surface };
+      const floatingOverlayRef = { current: null };
+      const onResetGestures = vi.fn();
+      const lastTappedNormalizedYRef = {
+        current: { normalizedY: 0.28, atMs: Date.now() - 8000 } as number | { normalizedY: number; atMs: number } | null,
+      };
+      const { result, rerender } = renderHook(
+        ({ keyboardOcclusionPx }: { keyboardOcclusionPx: number }) => useRemoteWindowViewport({
+          state: locked,
+          receiverFrameSize,
+          focusedWindowSlotRef,
+          videoSurfaceRef,
+          floatingOverlayRef,
+          bottomChromeInsetPx: 48,
+          bottomInsetPx: 48,
+          keyboardOcclusionPx,
+          persistentBottomDockReservePx: 56,
+          workspaceQuad: true,
+          lastTappedNormalizedYRef,
+          onResetGestures,
+        }),
+        { initialProps: { keyboardOcclusionPx: 0 } },
+      );
+
+      expect(result.current.baseSurfaceSize).toEqual({ width: 412, height: 580 });
+      expect(result.current.verticalAlign).toBe('top');
+
+      // ArkWeb RESIZE_CONTENT shrinks the viewport from 580 -> 260 while keyboard reports 320px.
+      height = 260;
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+        vi.advanceTimersByTime(50);
+      });
+      rerender({ keyboardOcclusionPx: 320 });
+      expect(result.current.baseSurfaceSize).toEqual({ width: 412, height: 580 });
+      // baseRect height = 412 * (1464/1160) = 520, visibleBottom = 260 -> overlap = 260 -> stale tap lifts full -260.
+      expect(result.current.fullscreenViewport.panY).toBe(-260);
+      expect(result.current.imeActive).toBe(true);
+
+      // Fresh upper-half tap keeps top URL bar visible (panY = 0).
+      lastTappedNormalizedYRef.current = { normalizedY: 0.12, atMs: Date.now() - 500 };
+      rerender({ keyboardOcclusionPx: 319 });
+      rerender({ keyboardOcclusionPx: 320 });
+      expect(result.current.fullscreenViewport.panY).toBe(0);
+
+      // Closing keyboard restores height and resets panY cleanly.
+      height = 580;
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+      rerender({ keyboardOcclusionPx: 0 });
+      expect(result.current.fullscreenViewport.panY).toBe(0);
+      expect(result.current.imeActive).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
