@@ -23,8 +23,8 @@ export function useRemoteWindowOverlayInput({ sessionId, streamId, target, layou
   const dispatchRemoteWindowInputEvents = useCallback((events: RemoteWindowInputEventPayload['event'][]) => {
 if ((!sessionId || !streamId || !target)) return false;
 const latestTapEvent = [...events].reverse().find(
-  (event): event is Extract<RemoteWindowInputEventPayload['event'], { kind: 'click' | 'pointer' }> =>
-    (event.kind === 'click' || (event.kind === 'pointer' && event.phase === 'up'))
+  (event): event is Extract<RemoteWindowInputEventPayload['event'], { kind: 'click' }> =>
+    event.kind === 'click'
     && typeof event.normalizedY === 'number'
     && Number.isFinite(event.normalizedY),
 );

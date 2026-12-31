@@ -1,6 +1,6 @@
 import { isRemoteWindowVideoStatsSampleAlive, probeRemoteWindowStatsSampleWithTimeout, projectRemoteWindowLockedSlice, resolveRemoteWindowPersistentBottomDockReservePx } from './remote-window-overlay-projection';
 import { REMOTE_WINDOW_CONTROLLER_DISPOSITION_CHIPS, REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE } from './remote-window-overlay-projection-policy';
-import { haveGroupMembersChanged, isAtlasSlotQuarterScaled, isRemoteWindowBrowserTarget, isRemoteWindowTapAnchorFresh, readRemoteWindowGameMode, readRemoteWindowPinchToFullscreenMode, remoteGameModeSignalChannel, remotePinchToFullscreenSignalChannel, resolveStreamVisibilityPolicy, resolveVirtualControlLayerActive, type AtlasPolicyOverride, type RemoteWindowActiveEncoderGroup, type RemoteWindowActiveEncoderGroupMember, type RemoteWindowQualityPreset, type RemoteWindowTapAnchor } from '@zterm/shared';
+import { haveGroupMembersChanged, isAtlasSlotQuarterScaled, isRemoteWindowBrowserTarget, readRemoteWindowGameMode, readRemoteWindowPinchToFullscreenMode, remoteGameModeSignalChannel, remotePinchToFullscreenSignalChannel, resolveStreamVisibilityPolicy, resolveVirtualControlLayerActive, type AtlasPolicyOverride, type RemoteWindowActiveEncoderGroup, type RemoteWindowActiveEncoderGroupMember, type RemoteWindowQualityPreset, type RemoteWindowTapAnchor } from '@zterm/shared';
 import { useRemoteWindowHostAudio } from './useRemoteWindowHostAudio'; import { useAndroidHostOverlayControls } from './AndroidHostQuickBar';
 import { useRemoteWindowGamepad } from './useRemoteWindowGamepad';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -95,7 +95,7 @@ export interface RemoteWindowOverlayProps extends
   Pick<UseRemoteWindowStreamStarterOptions, 'startStream' | 'stopStream' | 'updateFocus'>,
   Pick<UseRemoteWindowCatalogOptions, 'requestTargets'>,
   Pick<UseRemoteWindowCloseFlowOptions, 'closeRemoteWindowStream'>,
-  Pick<UseRemoteWindowViewportOptions, 'workspaceSplit' | 'workspaceQuad' | 'workspacePaneZoomed'>,
+  Pick<UseRemoteWindowViewportOptions, 'workspaceSplit' | 'workspaceQuad' | 'workspacePaneZoomed' | 'actualLayoutShrinkPx' | 'orientationLandscape'>,
   Pick<UseRemoteWindowScreenshotOptions, 'requestScreenshot'> {
   workspaceSplit?: boolean; workspaceQuad?: boolean; workspacePaneZoomed?: boolean; workspacePreviewTile?: boolean;
   workspaceCompactDock?: boolean;
@@ -179,7 +179,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   resolveLaunchTarget, activeSessionId, hostId, sessionTransportReady = true, appForegroundActive = true, streamInvalidation = null, routeLatencyFacts = null,
   requestTargets, startStream, updateStreamQuality, setBrowserUserAgentRequest, updateFocus, stopStream, closeRemoteWindowStream, unlockRemoteHost, requestScreenshot,
   sendInput: sendConfirmedInput, resizeTargetWindow, sendStageControl, onInputDebug,
-  bottomInsetPx = 0, bottomChromeInsetPx = 0, keyboardOcclusionPx = 0, embedded = false, embeddedFullscreen = false, onExitEmbeddedFullscreen, onCloseEmbedded,
+  bottomInsetPx = 0, bottomChromeInsetPx = 0, keyboardOcclusionPx = 0, actualLayoutShrinkPx = 0, orientationLandscape, embedded = false, embeddedFullscreen = false, onExitEmbeddedFullscreen, onCloseEmbedded,
   onOpenResourceDrawer, onOpenStateChange, onExplicitClose, onPipSurfaceChange, onBodySubscriptionSuppressedChange, onInputContextChange, onStreamSessionContextChange, onRequestKeyboard,
   onVideoDebug, onRemoteWindowMessage, onImagePaste, onFileAttach,
   virtualMicActive = false, virtualMicPending = false, onToggleVirtualMic, onChangeHostOrTarget, onOpenAppSettings, workspaceMenuActions, networkRouteControls,
@@ -551,7 +551,7 @@ return true;
     workspaceSplit, workspaceQuad, workspacePaneZoomed,
     gameMode,
     state, receiverFrameSize, focusedWindowSlotRef, videoSurfaceRef, floatingOverlayRef,
-    bottomInsetPx, bottomChromeInsetPx, keyboardOcclusionPx, lastTappedNormalizedYRef, quickBarDockRef,
+    bottomInsetPx, bottomChromeInsetPx, keyboardOcclusionPx, actualLayoutShrinkPx, orientationLandscape, focusedWindowSlotSize: focusedWindowSlot ? { width: focusedWindowSlot.width, height: focusedWindowSlot.height } : null, lastTappedNormalizedYRef, quickBarDockRef,
     extraBottomDockHeightPx: bottomDockOcclusionPx, persistentBottomDockReservePx,
     pipActive, onResetGestures: resetSurfaceGestures,
   });
@@ -843,9 +843,7 @@ return undefined;
 }, [embeddedFullscreen, handleFullscreen, state]);
   const handleRequestKeyboard = useCallback((owner?: 'composer') => {
 if ((workspacePane && !authority.input && !floatingInputOwner)) return undefined;
-if (!isRemoteWindowTapAnchorFresh(lastTappedNormalizedYRef.current)) {
-  lastTappedNormalizedYRef.current = null;
-}
+lastTappedNormalizedYRef.current = null;
 publishRemoteWindowInputContext();
 onRequestKeyboard?.(owner);
 return undefined;
@@ -853,7 +851,7 @@ return undefined;
 
   const lastAutoResizedKeyRef = useRef<string | null>(null);
   const captureFrozenFrameNowRef = useRef<(() => boolean) | null>(null); const captureFrozenFrameNow = useCallback(() => captureFrozenFrameNowRef.current?.() ?? false, []);
-  useEffect(() => { lastTappedNormalizedYRef.current = imeOpenForAspectResize ? lastTappedNormalizedYRef.current : null; }, [imeOpenForAspectResize]);
+  useEffect(() => { lastTappedNormalizedYRef.current = (imeOpenForAspectResize && openCorner !== 'input') ? lastTappedNormalizedYRef.current : null; }, [imeOpenForAspectResize, openCorner]);
   useEffect(() => { lastTappedNormalizedYRef.current = null; }, [currentLockedTarget?.streamTargetId]);
   const unkeyboardedFullscreenHeightRef = useRef<number | null>(null);
   if (!pipActive && (isRemoteWindowLockedInFullscreen(state) || immersiveFullscreen) && !imeOpenForAspectResize && typeof window !== 'undefined' && window.innerHeight > 0) unkeyboardedFullscreenHeightRef.current = window.innerHeight;

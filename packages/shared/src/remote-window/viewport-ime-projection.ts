@@ -41,6 +41,8 @@ export interface KeyboardViewportProjectionOutcome {
   readonly viewportAlreadyResized: boolean;
   readonly keyboardLiftPx: number;
   readonly shellHeight: number;
+  readonly orientationViewportHeight: number;
+  readonly isLandscape: boolean;
   readonly keepPreImeHeight: boolean;
   readonly heightSource: KeyboardShellHeightSource;
   readonly syncStableHeight: boolean;

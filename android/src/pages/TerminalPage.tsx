@@ -278,6 +278,9 @@ function TerminalPageComponent({
     headerTopInsetPx,
     rawShellHeight,
     shellHeight,
+    orientationViewportHeight,
+    isLandscape,
+    actualLayoutShrinkPx,
     keyboardViewportAlreadyResized,
     keepTerminalInputFocusedRef,
     alignActiveTerminalToFollowForInput,
@@ -301,8 +304,8 @@ function TerminalPageComponent({
   const [debugOverlayVisible, setDebugOverlayVisible] = useState(false);
   const [absoluteLineNumbersVisible, setAbsoluteLineNumbersVisible] = useState(false);
   const landscape = typeof window !== 'undefined'
-    ? (viewportWidth > 0 && currentLayoutViewportHeight > 0
-      ? viewportWidth > currentLayoutViewportHeight
+    ? (viewportWidth > 0 && orientationViewportHeight > 0
+      ? isLandscape
       : resolveTerminalOrientation() === 'landscape')
     : false;
   const sessionViewportModeStoreRef = useRef(createSessionViewportModeStore());
@@ -1001,6 +1004,8 @@ return undefined;
     bottomInsetPx: terminalChromeBottomPx + terminalImeLiftPx,
     bottomChromeInsetPx: terminalChromeBottomPx,
     keyboardOcclusionPx,
+    actualLayoutShrinkPx,
+    orientationLandscape: landscape,
     onOpenStateChange: handleRemoteWindowOverlayOpenStateChange,
     onBodySubscriptionSuppressedChange: handleRemoteWindowBodySubscriptionSuppressedChange,
     onInputContextChange: handleRemoteWindowInputContextChange,
@@ -1078,7 +1083,7 @@ return undefined;
     visiblePreviewPaneIds,
     splitVisible,
     viewportWidth,
-    viewportHeight: currentLayoutViewportHeight,
+    viewportHeight: orientationViewportHeight || currentLayoutViewportHeight,
     currentMaxSplitCount,
     sessions,
     activeSessionId: activeSession?.id || null,
@@ -1239,6 +1244,7 @@ return undefined;
           panePlatform,
           quadLayout: quad,
           quadMainPaneIds,
+          landscape,
           previewRailBottomReservePx: workspaceLayout
             && !pipBlocked
             && !zoomedPaneId

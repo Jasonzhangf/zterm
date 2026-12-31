@@ -233,6 +233,7 @@ function renderTerminalPage(
   sessions: Session[],
   activeSession: Session | null,
   sessionGroups: SessionGroupHistory[] = [],
+  renderTerminalShell?: ComponentProps<typeof TerminalPageBase>['renderTerminalShell'],
 ) {
   return render(
     <TerminalPage
@@ -251,6 +252,7 @@ function renderTerminalPage(
       onTerminalViewportChange={vi.fn()}
       renderDebugConsole={renderDebugConsole}
       renderQuickBar={renderQuickBar}
+      renderTerminalShell={renderTerminalShell}
       quickActions={[]}
       shortcutActions={[]}
       sessionDraft=""
@@ -824,6 +826,73 @@ describe('TerminalPage renderer scope', () => {
         configurable: true,
         value: originalVirtualKeyboard,
       });
+      (window as any).ZTermHarmonyKeyboard = prevBridge;
+      (window as any).__ZTERM_HARMONY_KEYBOARD_INSET_PX = prevInset;
+    }
+  });
+
+  it('keeps portrait orientation when HarmonyOS RESIZE_CONTENT shrinks innerHeight below innerWidth during IME', async () => {
+    const prevInnerWidth = window.innerWidth;
+    const prevInnerHeight = window.innerHeight;
+    const prevClientHeight = Object.getOwnPropertyDescriptor(document.documentElement, 'clientHeight');
+    const prevClientWidth = Object.getOwnPropertyDescriptor(document.documentElement, 'clientWidth');
+    const prevVisualViewport = window.visualViewport;
+    const prevBridge = (window as any).ZTermHarmonyKeyboard;
+    const prevInset = (window as any).__ZTERM_HARMONY_KEYBOARD_INSET_PX;
+
+    let currentHeight = 667;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 394 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, get: () => currentHeight });
+    Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 394 });
+    Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, get: () => currentHeight });
+    Object.defineProperty(window, 'visualViewport', {
+      configurable: true,
+      value: {
+        width: 394,
+        get height() { return currentHeight; },
+        offsetTop: 0,
+        offsetLeft: 0,
+        scale: 1,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+    (window as any).ZTermHarmonyKeyboard = { show: vi.fn(), hide: vi.fn(), showRemoteIme: vi.fn() };
+    (window as any).__ZTERM_HARMONY_KEYBOARD_INSET_PX = 0;
+
+    try {
+      const session1 = makeSession('s1');
+      let capturedStageLandscape: boolean | undefined;
+      renderTerminalPage([session1], session1, [], (props) => {
+        capturedStageLandscape = props.stage.landscape;
+        return renderTerminalShellUi(props);
+      });
+      const producer = debugSnapshotState.producers.get('terminal-page');
+      expect(producer).toBeTypeOf('function');
+      expect(capturedStageLandscape).toBe(false);
+
+      // HarmonyOS RESIZE_CONTENT shrinks height from 667 -> 387 (width 394 > height 387).
+      act(() => {
+        currentHeight = 387;
+        (window as any).__ZTERM_HARMONY_KEYBOARD_INSET_PX = 280;
+        window.dispatchEvent(new Event('resize'));
+        vi.advanceTimersByTime(32);
+      });
+
+      expect(producer?.()).toMatchObject({
+        keyboardInset: 280,
+      });
+      expect(capturedStageLandscape).toBe(false);
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: prevInnerWidth });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: prevInnerHeight });
+      if (prevClientWidth) {
+        Object.defineProperty(document.documentElement, 'clientWidth', prevClientWidth);
+      }
+      if (prevClientHeight) {
+        Object.defineProperty(document.documentElement, 'clientHeight', prevClientHeight);
+      }
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: prevVisualViewport });
       (window as any).ZTermHarmonyKeyboard = prevBridge;
       (window as any).__ZTERM_HARMONY_KEYBOARD_INSET_PX = prevInset;
     }
