@@ -128,10 +128,12 @@ const captureLocalClipboard = useCallback(async () => {
     try {
       setErrorText(null);
       let text = '';
-      for (const __policyCond1 of [(isNativeClipboardSupported())]) { if (__policyCond1) {
+      if (isNativeClipboardSupported()) {
         const res = await DeviceClipboardPlugin.readText();
         text = res.value ?? '';
-      } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { if ((typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function')) text = await navigator.clipboard!.readText!().catch(() => ''); } }
+      } else if (typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function') {
+        text = await navigator.clipboard.readText().catch(() => '');
+      }
       if ((!text)) {
         setStatusText('本机剪贴板暂无文本内容');
         return;
@@ -170,12 +172,11 @@ const captureLocalClipboard = useCallback(async () => {
 const candidateHosts = useMemo(() => {
     const list: Host[] = [];
     const seen = new Set<string>();
-    __policyT1: for (const h of [hubHost, ...(hubHosts ?? [])]) {
-      if ((!h)) { continue __policyT1; }
-      const liveHost = h!;
-      if ((seen.has(liveHost.id))) { continue __policyT1; }
-      seen.add(liveHost.id);
-      list.push(liveHost);
+    for (const h of [hubHost, ...(hubHosts ?? [])]) {
+      if (!h) continue;
+      if (seen.has(h.id)) continue;
+      seen.add(h.id);
+      list.push(h);
     }
     return list;
   }, [hubHost, hubHosts]);
@@ -319,7 +320,11 @@ const handleCopyItemToSystemClipboard = async (item: ClipboardHistoryItem) => {
       setErrorText(null);
       if ((item.kind === 'text' && item.text !== undefined)) {
         const liveText = item.text!;
-        for (const __policyCond4 of [(isNativeClipboardSupported())]) { if (__policyCond4) await DeviceClipboardPlugin.writeText({ value: liveText }); for (let __policyElse4 = __policyCond4 ? 0 : 1; __policyElse4-- > 0;) { if ((typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function')) await navigator.clipboard!.writeText!(liveText); } }
+        if (isNativeClipboardSupported()) {
+          await DeviceClipboardPlugin.writeText({ value: liveText });
+        } else if (typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function') {
+          await navigator.clipboard.writeText(liveText);
+        }
         setLocalItems(
           appendLocalClipboardStack({
             kind: 'text',

@@ -220,7 +220,7 @@ try {
         let observedBytes = 0;
         let reachedEof = sourceSize === 0;
         let text = "";
-        __policyT1: while (offset < maxPreviewBytes) {
+        while (offset < maxPreviewBytes) {
           const length = Math.min(FILE_CHUNK_SIZE, maxPreviewBytes - offset);
           const readResult = await StoragePermissionPlugin.readFileChunk({
             path: sourcePath,
@@ -232,18 +232,18 @@ try {
               ? readResult.bytesRead
               : 0;
           const data = typeof readResult.data === "string" ? readResult.data : "";
-          if ((bytesRead <= 0)) {
+          if (bytesRead <= 0) {
             reachedEof = Boolean(readResult.eof);
-            break __policyT1;
+            break;
           }
           text += decoder.decode(decodeBase64Bytes(data), {
             stream: !readResult.eof,
           });
           observedBytes += bytesRead;
           offset += bytesRead;
-          if ((readResult.eof)) {
+          if (readResult.eof) {
             reachedEof = true;
-            break __policyT1;
+            break;
           }
         }
                 if ((reachedEof)) text += decoder.decode();
@@ -432,15 +432,14 @@ try {
             if ((existingCopy?.exists && !copyState)) throw new Error(
           "本地编辑副本状态未知，已停止覆盖；请手动同步或删除该副本后重试。",
         );
-      for (const __policyCond2 of [(shouldReuseExistingCopy)]) { if (__policyCond2) {
+      if (shouldReuseExistingCopy) {
         // Preserve unsynced external-editor changes; this path only reopens the existing copy.
-      } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) for (const __policyCond13 of [(previewSource?.kind === "local" && previewSource.truncated)]) { if (__policyCond13) {
-        const livePreviewSource = previewSource as Extract<NonNullable<typeof previewSource>, { kind: "local" }>;
+      } else if (previewSource?.kind === "local" && previewSource.truncated) {
         await StoragePermissionPlugin.copyFile({
-          sourcePath: livePreviewSource.sourcePath,
+          sourcePath: previewSource.sourcePath,
           targetPath,
         });
-      } for (let __policyElse13 = __policyCond13 ? 0 : 1; __policyElse13-- > 0;) {
+      } else {
         const textToOpen = previewEditorDirty
           ? previewEditorText
           : preview.text ?? previewEditorText;
@@ -449,7 +448,7 @@ try {
           path: targetPath,
           data: encodeBytesToBase64(encoded),
         });
-      } } }
+      }
       writeLocalEditCopyState(sourceKind, sourceIdentity, {
         state: "unsynced",
         path: targetPath,

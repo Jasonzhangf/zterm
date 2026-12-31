@@ -1,5 +1,5 @@
 import { WORKSPACE_HOST_RESOLUTION_ROWS } from './workspace-persistence.tables.generated';
-// @policy-table
+// @policy-pep: Workspace persistence & JSON normalization shell; host resolution policy lives in workspace-persistence.tables.generated.ts (Rust WASM PDP).
 import { decideWorkspaceFact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
   createDefaultWorkspaceState,

@@ -75,21 +75,26 @@ if ((!subscribe)) throw new Error('image upload progress subscription is require
   clearTimeout(waiter.timer);
   if ((failure)) { waiter.reject(failure); } else { waiter.resolve(); }
   }
-  const unsubscribe = subscribe((message) => (!('requestId' in message.payload) || message.payload.requestId !== requestId) ? undefined : (message.type === 'file-upload-progress') ? (() => {
-        acknowledgedChunks = Math.max(acknowledgedChunks, message.payload.chunkIndex);
-        for (const waiter of Array.from(waiters)) if ((acknowledgedChunks >= waiter.minimumChunks)) { settleWaiter(waiter); }
-        return;
-      })() : (message.type === 'file-upload-complete') ? (() => {
-        complete = true;
-        for (const waiter of Array.from(waiters)) settleWaiter(waiter);
-        return;
-      })() : (() => {
-    if ((message.type === 'file-upload-error')) {
-  error = message.payload.error;
-  const failure = new Error(message.payload.error);
-  for (const waiter of Array.from(waiters)) settleWaiter(waiter, failure);
-  }
-  })());
+  const unsubscribe = subscribe((message) => {
+    if (!('requestId' in message.payload) || message.payload.requestId !== requestId) return;
+    if (message.type === 'file-upload-progress') {
+      acknowledgedChunks = Math.max(acknowledgedChunks, message.payload.chunkIndex);
+      for (const waiter of Array.from(waiters)) {
+        if (acknowledgedChunks >= waiter.minimumChunks) settleWaiter(waiter);
+      }
+      return;
+    }
+    if (message.type === 'file-upload-complete') {
+      complete = true;
+      for (const waiter of Array.from(waiters)) settleWaiter(waiter);
+      return;
+    }
+    if (message.type === 'file-upload-error') {
+      error = message.payload.error;
+      const failure = new Error(message.payload.error);
+      for (const waiter of Array.from(waiters)) settleWaiter(waiter, failure);
+    }
+  });
   return {
       waitForProgress(minimumChunks: number, timeoutMs: number) {
   return (error) ? (Promise.reject(new Error(error || 'image upload failed'))) : (complete || acknowledgedChunks >= minimumChunks) ? (Promise.resolve()) : (new Promise<void>((resolve, reject) => {
@@ -584,13 +589,13 @@ flowLabel1: while (true) {
       // Probe daemon-persisted partial bytes before falling back: large chunks over 5G/VPN
       // often persist partial bytes before aborting, so resuming from persisted offset avoids slow WS fallback.
       const persisted = await queryHttpUploadReceivedBytes(baseOrigin, uploadId, session.authToken);
-      for (let __policyOnce19 = (offset === 0 && retries === 0 && (persisted === null || persisted === 0)) ? 1 : 0; __policyOnce19-- > 0;) return false;
+      if (offset === 0 && retries === 0 && (persisted === null || persisted === 0)) return false;
       retries += 1;
-      for (let __policyOnce20 = (retries > HTTP_RESUMABLE_MAX_RETRIES) ? 1 : 0; __policyOnce20-- > 0;) return false;
-      for (let __policyOnce21 = (persisted === null && offset === 0) ? 1 : 0; __policyOnce21-- > 0;) return false;
+      if (retries > HTTP_RESUMABLE_MAX_RETRIES) return false;
+      if (persisted === null && offset === 0) return false;
       useChunked = true;
       await new Promise((resolve) => window.setTimeout(resolve, Math.min(250 * retries, 1500)));
-            if ((persisted !== null && persisted <= totalBytes)) offset = persisted!;
+      if (persisted !== null && persisted <= totalBytes) offset = persisted;
       continue flowLabel1;
     }
 
@@ -623,7 +628,7 @@ flowLabel1: while (true) {
       retries = 0;
       continue flowLabel1;
     }
-    for (let __policyOnce25 = (stepAction === 'fallback-ws-unsupported-daemon') ? 1 : 0; __policyOnce25-- > 0;) return false;
+    if (stepAction === 'fallback-ws-unsupported-daemon') return false;
         if ((stepAction === 'resync-offset-and-retry')) {
       retries += 1;
       useChunked = true;
@@ -662,11 +667,11 @@ const isPngDeclared = file.type === 'image/png' || lowerName.endsWith('.png');
 if ((isPngDeclared && typeof file.slice === 'function')) {
   try {
     const header = new Uint8Array(await file.slice(0, 8).arrayBuffer());
-    for (let __policyOnce29 = (header.length >= 8
+    if (header.length >= 8
       && header[0] === 0x89
       && header[1] === 0x50
       && header[2] === 0x4e
-      && header[3] === 0x47) ? 1 : 0; __policyOnce29-- > 0;) return file;
+      && header[3] === 0x47) return file;
   } catch {
     // fall through to canvas transcode
   }

@@ -1,5 +1,5 @@
 import { BUSINESS_FLOATING_WINDOW_TRANSITIONS } from './WorkspaceFloatingWindowOverlay.tables.generated';
-// @policy-table
+// @policy-pep: React floating-window shell & storage adapter; transition policy lives in WorkspaceFloatingWindowOverlay.tables.generated.ts (Rust WASM PDP).
 import { createStorageSchemaTable, resolveUiSurfaceLayout } from '@zterm/shared';
 import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';

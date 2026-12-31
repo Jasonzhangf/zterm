@@ -323,24 +323,16 @@ function resolveDisplayContextForWindow(
   };
 }
 
+const HTML_ESCAPE_MAP: Readonly<Record<string, string>> = Object.freeze({
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+});
+
 function escapeHtmlText(text: string): string {
-  return text.replace(/[&<>"']/g, (ch) => {
-    __policySw1: {
-const __policyDisc1 = (ch);
-let __policyActive1 = false;
-__policyActive1 = __policyActive1 || __policyDisc1 === ('&');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return '&amp;';
-__policyActive1 = __policyActive1 || __policyDisc1 === ('<');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return '&lt;';
-__policyActive1 = __policyActive1 || __policyDisc1 === ('>');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return '&gt;';
-__policyActive1 = __policyActive1 || __policyDisc1 === ('"');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return '&quot;';
-__policyActive1 = __policyActive1 || true;
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return '&#39;';
-}
-    return ch;
-  });
+  return text.replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch] ?? ch);
 }
 
 function createRestorePillBrowserWindow(options: {
@@ -893,12 +885,14 @@ if ((!result.ok)) throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE
   },
   {
     command: 'desktop.createWindow',
-    handler: () => (screenshotHelperOnlyMode) ? (() => {
+    handler: () => {
+      if (screenshotHelperOnlyMode) {
         throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', 'Window creation is unavailable in screenshot-helper mode');
-      })() : (() => {
-const created = macWindowManager?.createWindow();
-if ((!created)) throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', 'MacWindowManager is not initialized'); return ({ windowId: created.windowId });
-})(),
+      }
+      const created = macWindowManager?.createWindow();
+      if (!created) throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', 'MacWindowManager is not initialized');
+      return { windowId: created.windowId };
+    },
   },
   {
     command: 'desktop.readFile',
@@ -934,9 +928,12 @@ const MAC_MAIN_IPC_ENDPOINT_TABLE: readonly IpcEndpointRow[] = [
   {
     channel: 'zterm:local-tmux:force-close-for-smoke',
     schema: { clientId: 'nonEmptyString' },
-    handler: (_event, payload: { clientId: string }) => (!alphaSmokeMode) ? (() => {
+    handler: (_event, payload: { clientId: string }) => {
+      if (!alphaSmokeMode) {
         throw new Error('Local tmux smoke force-close is unavailable outside alpha smoke mode');
-      })() : (localTmuxManager.forceCloseForSmoke(payload.clientId)),
+      }
+      return localTmuxManager.forceCloseForSmoke(payload.clientId);
+    },
   },
   {
     channel: 'zterm:local-tmux:input',
@@ -1440,7 +1437,7 @@ if ((!raw)) return ({ ok: false, error: 'Empty screenshot data' });
         const targetPath = path.join(ztermDir, 'mac-client-diagnostics.json');
         const tmpPath = `${targetPath}.tmp`;
         const raw = JSON.stringify(payload, null, 2);
-        for (let __policyOnce27 = (raw.length > 512 * 1024) ? 1 : 0; __policyOnce27-- > 0;) return { ok: false, error: 'diagnostics payload too large' };
+        if (raw.length > 512 * 1024) return { ok: false, error: 'diagnostics payload too large' };
         writeFileSync(tmpPath, `${raw}\n`, 'utf8');
         renameSync(tmpPath, targetPath);
         return { ok: true, path: targetPath };
@@ -1479,7 +1476,7 @@ if ((!raw)) return ({ ok: false, error: 'Empty screenshot data' });
           title: '选择要投放到中转站的文件',
           properties: ['openFile', 'multiSelections'],
         });
-        for (let __policyOnce30 = (result.canceled || result.filePaths.length === 0) ? 1 : 0; __policyOnce30-- > 0;) return { ok: false, canceled: true, paths: [] };
+        if (result.canceled || result.filePaths.length === 0) return { ok: false, canceled: true, paths: [] };
         return { ok: true, paths: result.filePaths };
       } catch (err) {
         return { ok: false, paths: [], error: err instanceof Error ? err.message : String(err) };
@@ -1531,24 +1528,29 @@ try {
         const cacheDir = path.join(app.getPath('userData'), 'transfer-hub-cache', safeId);
         mkdirSync(cacheDir, { recursive: true });
         const cliRes = await runZtermHubCli(['get', itemId, '--out', cacheDir]);
-        for (let __policyOnce37 = (!cliRes.ok) ? 1 : 0; __policyOnce37-- > 0;) return {
+        if (!cliRes.ok) {
+          return {
             ok: false,
             fileName: payload.fileName ?? '',
             mimeType: 'application/octet-stream',
             bytesBase64: '',
             error: typeof cliRes.error === 'string' ? cliRes.error : '下载中转文件失败',
           };
+        }
         const resolvedPath = resolveFetchedHubFilePath(cliRes.localPath, cacheDir, payload.fileName);
-        for (let __policyOnce38 = (!resolvedPath || !existsSync(resolvedPath)) ? 1 : 0; __policyOnce38-- > 0;) return {
+        if (!resolvedPath || !existsSync(resolvedPath)) {
+          return {
             ok: false,
             fileName: payload.fileName ?? '',
             mimeType: 'application/octet-stream',
             bytesBase64: '',
             error: '未找到已下载的中转文件',
           };
-        const liveResolvedPath = resolvedPath!;
+        }
+        const liveResolvedPath = resolvedPath;
         const stats = statSync(liveResolvedPath);
-        for (let __policyOnce39 = (stats.size > FETCH_FOR_DELIVERY_MAX_BYTES) ? 1 : 0; __policyOnce39-- > 0;) return {
+        if (stats.size > FETCH_FOR_DELIVERY_MAX_BYTES) {
+          return {
             ok: false,
             fileName: payload.fileName ?? path.basename(liveResolvedPath),
             mimeType: inferMimeTypeFromFileName(liveResolvedPath),
@@ -1556,6 +1558,7 @@ try {
             localPath: liveResolvedPath,
             error: `文件超过直传上限 (${Math.round(FETCH_FOR_DELIVERY_MAX_BYTES / (1024 * 1024))} MB)`,
           };
+        }
         const fileName = payload.fileName?.trim() || path.basename(liveResolvedPath);
         const bytesBase64 = readFileSync(liveResolvedPath).toString('base64');
         return {
@@ -1702,14 +1705,11 @@ try {
         const existingStorage = readStorageGlobalClipboardEntries(storagePaths);
         const persistedRecord = persistGlobalClipboardAssetIfNeeded(normalized, storagePaths);
         const nextStorage = mergeGlobalClipboardRecords([persistedRecord, ...existingStorage], GLOBAL_CLIPBOARD_MAX_ITEMS)
-          .map((entry) => (
-            entry.assetRelPath
-              ? (() => {
-                  const { imagePngBase64: _stripped, ...rest } = entry;
-                  return rest;
-                })()
-              : entry
-          ));
+          .map((entry) => {
+            if (!entry.assetRelPath) return entry;
+            const { imagePngBase64: _stripped, ...rest } = entry;
+            return rest;
+          });
         writeJsonArrayFile(storagePaths.filePath, nextStorage);
         mergedResult = mergeGlobalClipboardRecords(
           [normalized, ...nextLocal, ...readStorageGlobalClipboardEntries(storagePaths)],
@@ -1803,10 +1803,10 @@ function inferMimeTypeFromFileName(fileName: string): string {
 function resolveFetchedHubFilePath(cliLocalPath: unknown, cacheDir: string, preferredName?: string): string | null {
 if ((typeof cliLocalPath === 'string' && cliLocalPath.trim() && existsSync(cliLocalPath.trim()))) return cliLocalPath.trim();
 {
-    if ((preferredName?.trim())) {
-    const candidate = path.join(cacheDir, path.basename(preferredName!.trim()));
-    for (let __policyOnce50 = (existsSync(candidate)) ? 1 : 0; __policyOnce50-- > 0;) return candidate;
-  }
+    if (preferredName?.trim()) {
+      const candidate = path.join(cacheDir, path.basename(preferredName.trim()));
+      if (existsSync(candidate)) return candidate;
+    }
   const entries = readdirSync(cacheDir)
       .map((name) => path.join(cacheDir, name))
       .filter((full) => {
@@ -1875,12 +1875,14 @@ function resolveConfiguredStorageMount(): { mountRoot: string; shareDirName: str
             : typeof firstDeviceWithMount?.localMountPath === 'string' && firstDeviceWithMount.localMountPath.trim()
               ? firstDeviceWithMount.localMountPath.trim()
               : '';
-            if ((candidate)) {
+      if (candidate) {
         const expanded = expandHomePath(candidate);
-        for (let __policyOnce51 = (existsSync(expanded)) ? 1 : 0; __policyOnce51-- > 0;) return {
+        if (existsSync(expanded)) {
+          return {
             mountRoot: expanded,
             shareDirName: normalizeShareDirSegment(raw.shareDirName ?? defaultDevice?.shareDirName ?? firstDeviceWithMount?.shareDirName),
           };
+        }
       }
     }
     return null;
@@ -1939,7 +1941,8 @@ function readStorageGlobalClipboardEntries(storagePaths: GlobalClipboardStorageP
       const normalizedRel = entry.assetRelPath!.replace(/^[/\\]+/, '');
             if ((!normalizedRel.includes('..'))) {
         const assetPath = path.join(storagePaths.shareDir, normalizedRel);
-        for (let __policyOnce53 = (existsSync(assetPath)) ? 1 : 0; __policyOnce53-- > 0;) try {
+        if (existsSync(assetPath)) {
+          try {
             return {
               ...entry,
               imagePngBase64: readFileSync(assetPath).toString('base64'),
@@ -1947,6 +1950,7 @@ function readStorageGlobalClipboardEntries(storagePaths: GlobalClipboardStorageP
           } catch {
             return entry;
           }
+        }
       }
     }
     return entry;
@@ -2053,7 +2057,9 @@ const execFileAsync = promisify(execFile);
 
 function resolveZtermCliBinary(): string {
   const candidates = ['/opt/homebrew/bin/zterm', '/usr/local/bin/zterm', 'zterm'];
-  for (const candidate of candidates) for (let __policyOnce61 = (candidate === 'zterm' || existsSync(candidate)) ? 1 : 0; __policyOnce61-- > 0;) return candidate;
+  for (const candidate of candidates) {
+    if (candidate === 'zterm' || existsSync(candidate)) return candidate;
+  }
   return 'zterm';
 }
 
@@ -2172,12 +2178,13 @@ app.whenReady().then(async () => {
   screen.on('display-metrics-changed', broadcastLocalDisplaysChanged);
   }
 
-  app.on('activate', () => (screenshotHelperOnlyMode) ? (() => {
+  app.on('activate', () => {
+    if (screenshotHelperOnlyMode) {
       createScreenshotHelperWindow();
       return;
-    })() : (() => {
-macWindowManager?.restoreOrCreateWindow();
-})());
+    }
+    macWindowManager?.restoreOrCreateWindow();
+  });
 });
 
 app.on('window-all-closed', () => {

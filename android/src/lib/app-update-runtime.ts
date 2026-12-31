@@ -422,30 +422,32 @@ setSnapshot((current) => ({
       }));
 try {
         let response: Response | null = null;
-        for (const __policyCond1 of [(!options?.manifestUrlOverride && !options?.activeSessionRoute && options?.manifestCandidates?.length)]) { if (__policyCond1) {
-          const candidates = [...options!.manifestCandidates!].sort((left, right) => (
+        if (!options?.manifestUrlOverride && !options?.activeSessionRoute && options?.manifestCandidates?.length) {
+          const candidates = [...options.manifestCandidates].sort((left, right) => (
             classifyManifestCandidate(left) - classifyManifestCandidate(right)
           ));
-          __policyT1: for (const candidate of candidates) {
+          for (const candidate of candidates) {
             try {
               const candidateResponse = await deps.fetchFn(candidate.manifestUrl.trim(), {
                 cache: 'no-store',
                 headers: { Accept: 'application/json' },
               });
-              if ((candidateResponse.ok)) {
+              if (candidateResponse.ok) {
                 manifestUrl = candidate.manifestUrl.trim();
                 response = candidateResponse;
-                break __policyT1;
+                break;
               }
             } catch {
               // An unavailable route is only a probe failure; the next route is authoritative.
             }
           }
-                    if ((!response)) throw new Error('LAN 与 Tailscale 升级路径均不可达');
-        } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) response = await deps.fetchFn(manifestUrl, {
+          if (!response) throw new Error('LAN 与 Tailscale 升级路径均不可达');
+        } else {
+          response = await deps.fetchFn(manifestUrl, {
             cache: 'no-store',
             headers: { Accept: 'application/json' },
-          }); }
+          });
+        }
         const resolvedManifest = await parseNormalizedManifestResponse(response!, manifestUrl);
         const rawUpdateAvailable = resolvedManifest.versionCode > snapshot.runtimeVersionCode;
         const suppressedReason = rawUpdateAvailable
@@ -684,10 +686,10 @@ return false;
 return (async () => {
 let installTarget!: AppUpdateManifest;
 const activeManifestUrl = snapshot.activeManifestUrl || snapshot.preferences.manifestUrl;
-for (const __policyCond2 of [(manifest)]) { if (__policyCond2) {
+      if (manifest) {
         installTarget = {
-          ...manifest!,
-          apkUrl: new URL(manifest!.apkUrl, snapshot.activeManifestUrl || snapshot.preferences.manifestUrl || manifest!.apkUrl).toString(),
+          ...manifest,
+          apkUrl: new URL(manifest.apkUrl, snapshot.activeManifestUrl || snapshot.preferences.manifestUrl || manifest.apkUrl).toString(),
         } as AppUpdateManifest;
         setSnapshot((current) => ({
           ...current,
@@ -698,8 +700,8 @@ for (const __policyCond2 of [(manifest)]) { if (__policyCond2) {
             snapshot.activeManifestUrl || snapshot.preferences.manifestUrl,
           ),
         }));
-      } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {
-        if ((!activeManifestUrl.trim())) {
+      } else {
+        if (!activeManifestUrl.trim()) {
           setSnapshot((current) => ({
             ...current,
             lastError: '未配置升级 manifest URL',
@@ -720,8 +722,8 @@ for (const __policyCond2 of [(manifest)]) { if (__policyCond2) {
             headers: { Accept: 'application/json' },
           });
           installTarget = await parseNormalizedManifestResponse(response, activeManifestUrl);
-                    if ((installTarget.versionCode !== target.versionCode
-            || installTarget.sha256 !== target.sha256.toLowerCase())) throw new Error('升级清单已变更，请重新检查更新');
+          if (installTarget.versionCode !== target.versionCode
+            || installTarget.sha256 !== target.sha256.toLowerCase()) throw new Error('升级清单已变更，请重新检查更新');
 
           setSnapshot((current) => ({
             ...current,
@@ -743,7 +745,7 @@ for (const __policyCond2 of [(manifest)]) { if (__policyCond2) {
           }));
           return false;
         }
-      } }
+      }
 setSnapshot((current) => ({
         ...current,
         updateStage: 'validating-native-support',

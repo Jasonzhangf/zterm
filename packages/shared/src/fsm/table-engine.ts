@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep: Generic TypeScript adapter for Rust appsdk-table-engine WASM runtime.
 import { wasm } from './table-binding.generated.js';
 
 interface Facts {

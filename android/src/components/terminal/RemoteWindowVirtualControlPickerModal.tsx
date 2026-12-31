@@ -209,35 +209,34 @@ return undefined;
 };
 
   const handleSaveCustomWidget = () => {
-let nextState: VirtualControlsState | null = null;
-for (const __policyCond2 of [(builderMode === 'key')]) { if (__policyCond2) {
-      if ((!effectiveSingleSpec)) { return; }
-      const liveSingleSpec = effectiveSingleSpec!;
-      const patch = { label: customLabel, keySpec: liveSingleSpec };
+    let nextState: VirtualControlsState | null = null;
+    if (builderMode === 'key') {
+      if (!effectiveSingleSpec) return;
+      const patch = { label: customLabel, keySpec: effectiveSingleSpec };
       nextState = editingWidget
         ? updateCustomVirtualKeyWidget(state, editingWidget.id, patch)
         : addCustomVirtualKeyWidget(state, patch);
-    } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) for (const __policyCond2 of [(builderMode === 'macro')]) { if (__policyCond2) {
+    } else if (builderMode === 'macro') {
       const steps = macroSteps.length > 0 ? macroSteps : (effectiveSingleSpec ? [effectiveSingleSpec] : []);
-      if ((steps.length === 0)) { return; }
+      if (steps.length === 0) return;
       const patch = { label: customLabel, keySequence: steps };
       nextState = editingWidget
         ? updateCustomVirtualKeyWidget(state, editingWidget.id, patch)
         : addCustomVirtualKeyWidget(state, patch);
-    } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {
+    } else {
       const raw = textBody;
-      if ((!raw)) { return; }
+      if (!raw) return;
       const seq = textAutoEnter && !raw.endsWith('\r') && !raw.endsWith('\n') ? `${raw}\r` : raw;
       const patch = { label: customLabel, textSequence: seq };
       nextState = editingWidget
         ? updateCustomVirtualKeyWidget(state, editingWidget.id, patch)
         : addCustomVirtualKeyWidget(state, patch);
-    } } }
-if ((!nextState)) return undefined;
-onUpdateState(nextState);
-if ((editingWidget)) onClose();
-return undefined;
-};
+    }
+    if (!nextState) return undefined;
+    onUpdateState(nextState);
+    if (editingWidget) onClose();
+    return undefined;
+  };
 
   const pinSavedShortcut = (action: RemoteWindowShortcutAction) => {
 const patch = action.keyInput
