@@ -191,7 +191,7 @@ fn find_transition<'a>(
     state: &str,
     event_type: &str,
 ) -> Result<Option<&'a FileTransferTransitionRule>, String> {
-    let matched = lut::lookup_unique(cold.transitions, |rule| {
+    let matched = crate::chip_decide::lookup_unique(cold.transitions, |rule| {
         logic::and(rule.states.contains(&state), rule.op == event_type)
     });
     mux::mux_result_lazy(

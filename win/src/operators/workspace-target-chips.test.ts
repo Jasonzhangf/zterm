@@ -25,7 +25,7 @@ describe('zterm-win CompositeChip & Ontology', () => {
         port: 7681,
       }),
     ).toThrow('WINDOWS_TARGET_HOST_REQUIRED');
-    expect(WIN_ONTOLOGY_OBJECTS.length).toBe(4);
-    expect(WIN_ONTOLOGY_RELATIONS.length).toBe(3);
+    expect(WIN_ONTOLOGY_OBJECTS.length).toBe(5);
+    expect(WIN_ONTOLOGY_RELATIONS.length).toBe(5);
   });
 });

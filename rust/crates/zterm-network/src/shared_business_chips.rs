@@ -7,7 +7,7 @@
 
 use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
-use pipeline_runtime::operators::lut;
+use crate::chip_decide;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde_json::{json, Value};
 
@@ -29,7 +29,7 @@ fn js<'a>(v: &'a Value, key: &str) -> &'a str {
 }
 
 fn pick_op(rows: Vec<Value>) -> Result<usize, String> {
-    let row = lut::lookup_ordered(&rows, |row| {
+    let row = chip_decide::lookup_ordered(&rows, |row| {
         row.get("when").and_then(Value::as_bool).unwrap_or(false)
     })
     .map_err(|err| err.to_string())?;
@@ -108,7 +108,7 @@ fn decide_terminal_update_kind(_: &SharedBusinessColdPolicy, v: Value) -> Result
         json!({ "when": !no_current && next_end <= cur_start, "op": 2, "kind": "prepend" }),
         json!({ "when": true, "op": 4, "kind": "patch" }),
     ];
-    let row = lut::lookup_ordered(&rows, |row| {
+    let row = chip_decide::lookup_ordered(&rows, |row| {
         row.get("when").and_then(Value::as_bool).unwrap_or(false)
     })
     .map_err(|err| err.to_string())?;

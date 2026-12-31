@@ -412,7 +412,7 @@ fn find_update_transition<'a>(
     event_type: &str,
     memory: &AppUpdateOtaMemory,
 ) -> Result<Option<&'a AppUpdateTransitionRule>, String> {
-    let matched = lut::lookup_unique(cold.transitions, |rule| {
+    let matched = crate::chip_decide::lookup_unique(cold.transitions, |rule| {
         logic::and3(
             rule.from == state,
             rule.op == event_type,

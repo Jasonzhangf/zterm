@@ -10,6 +10,7 @@ use zterm_chip_wrapper::zterm_chips_typed;
 use zterm_chip_wrapper::zterm_chips_linear;
 use crate::chip_decide::{classify_value, decide_fact_row};
 use appsdk_chip_compiler::compile_chips;
+use crate::chip_decide;
 use pipeline_runtime::operators::{cmp, logic, lut};
 use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -56,7 +57,7 @@ fn pick_facts(table: &[Value], facts: &Value) -> Result<Value, String> {
             .iter()
             .all(|(k, v)| row.get(k).map_or(true, |rv| rv == v))
     };
-    lut::lookup_unique(table, pred).cloned().map_err(|e| e.to_string())
+    chip_decide::lookup_unique(table, pred).cloned().map_err(|e| e.to_string())
 }
 
 // --- bridge envelope ---
@@ -1151,7 +1152,7 @@ fn row_matches_strict_null(row: &Value, facts: &Value) -> bool {
 fn decide_mac_exact_strict_null(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
     let rows = table_of(&f);
     let facts = f.get("input").cloned().unwrap_or(Value::Null);
-    lut::lookup_unique(&rows, |row| row_matches_strict_null(row, &facts))
+    chip_decide::lookup_unique(&rows, |row| row_matches_strict_null(row, &facts))
         .cloned()
         .map_err(|err| err.to_string())
 }
@@ -1165,7 +1166,7 @@ fn decide_mac_numeric_range(_: &MacColdPolicy, f: Value) -> Result<Value, String
     let rows = table_of(&f);
     let input = f.get("input").cloned().unwrap_or(Value::Null);
     let value = jf(&input, "value");
-    lut::lookup_unique(&rows, |row| row_matches_numeric_range(row, value))
+    chip_decide::lookup_unique(&rows, |row| row_matches_numeric_range(row, value))
         .cloned()
         .map_err(|err| err.to_string())
 }
@@ -1241,7 +1242,7 @@ fn resolve_display_window_action(_: &MacColdPolicy, f: Value) -> Result<Value, S
         {"on": "exit-floating", "nextCollapsed": false, "nextFullScreen": false, "fit": "never"},
     ]);
     let rows = rules.as_array().cloned().unwrap_or_default();
-    let matched = lut::lookup_unique(&rows, |row| js(row, "on") == canonical).ok();
+    let matched = chip_decide::lookup_unique(&rows, |row| js(row, "on") == canonical).ok();
     let next = matched.cloned().unwrap_or(json!({
         "nextCollapsed": collapsed, "nextFullScreen": fullscreen, "fit": "never"
     }));

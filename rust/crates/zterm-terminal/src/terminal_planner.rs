@@ -1476,8 +1476,13 @@ fn chip_resolve_foreground_state_action(
     request: ForegroundStateRequest,
 ) -> Result<ForegroundStateFacts, String> {
     let token = request.mark.as_str();
-    let action = lut::lookup_unique(cold.foreground_state_rules, |rule| rule.0 == token)
-        .map(|rule| rule.1)
+    let action = appsdk_table_engine::decide(
+        cold.foreground_state_rules,
+        appsdk_table_engine::Mode::Unique,
+        |rule| rule.0 == token,
+        |rule| Ok(rule.1),
+    )
+    .and_then(|mut matched| matched.pop().ok_or("TABLE_NO_MATCH"))
         .map_err(str::to_string)?;
     Ok(ForegroundStateFacts {
         prev: request.prev,

@@ -5,7 +5,8 @@ include!("generated/stage_fsm_tables.rs");
 use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
-use pipeline_runtime::operators::{logic, lut};
+use appsdk_table_engine::{decide, Mode};
+use pipeline_runtime::operators::logic;
 use pipeline_runtime::operators::mux;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -213,12 +214,21 @@ fn chip_resolve_stage_admission<'a>(
     request: StageAssignRequest,
 ) -> Result<StageAdmissionResolved, String> {
     let result = (|| -> Result<Option<StageAdmissionChoice>, &'static str> {
-        let rule = lut::lookup_unique(cold.rules, |row| {
-            logic::and(
-                row.state == request.existing_slot.is_some(),
-                row.fact == request.vacant_slot.is_some(),
-            )
-        })?;
+        let indices: Vec<usize> = (0..cold.rules.len()).collect();
+        let rule_idx = decide(
+            &indices,
+            Mode::Unique,
+            |&i| {
+                let row = &cold.rules[i];
+                logic::and(
+                    row.state == request.existing_slot.is_some(),
+                    row.fact == request.vacant_slot.is_some(),
+                )
+            },
+            |&i| Ok(i),
+        )
+        .and_then(|mut matched| matched.pop().ok_or("TABLE_NO_MATCH"))?;
+        let rule = &cold.rules[rule_idx];
         let owned_choice = matches!(rule.op, Admission::Reuse)
             .then_some(request.existing_slot)
             .flatten()

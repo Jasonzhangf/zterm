@@ -9,7 +9,7 @@
 use zterm_chip_wrapper::zterm_chips_linear;
 use crate::chip_decide::{classify_value, decide_bool_row, out};
 use appsdk_chip_compiler::compile_chips;
-use pipeline_runtime::operators::lut;
+use crate::chip_decide;
 use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
@@ -39,7 +39,7 @@ fn arr<'a>(v: &'a Value, k: &str) -> &'a [Value] { v.get(k).and_then(Value::as_a
 fn rb(row: &Value, k: &str, f: bool) -> bool { ob(row, k).map_or(true, |x| x == f) }
 fn rs(row: &Value, k: &str, f: &str) -> bool { row.get(k).and_then(Value::as_str).map_or(true, |x| x == f) }
 fn pick(table: &[Value], pred: impl Fn(&Value) -> bool) -> Result<Value, String> {
-    lut::lookup_unique(table, pred).cloned().map_err(|e| e.to_string())
+    chip_decide::lookup_unique(table, pred).cloned().map_err(|e| e.to_string())
 }
 fn null_or(v: Option<i64>) -> Value { v.map(Value::from).unwrap_or(Value::Null) }
 fn table_of(f: &Value) -> Vec<Value> { f["table"].as_array().cloned().unwrap_or_default() }
