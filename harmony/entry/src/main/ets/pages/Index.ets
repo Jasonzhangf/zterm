@@ -390,7 +390,7 @@ class KeyboardBridge {
     this.previewText = '';
     this.previewRangeStart = 0;
     this.previewRangeEnd = 0;
-    if (text === this.lastPreviewCommitText && Date.now() - this.lastPreviewCommitAt < 250) {
+    if (text === this.lastPreviewCommitText && Date.now() - this.lastPreviewCommitAt < 500) {
       this.lastPreviewCommitText = '';
       this.lastPreviewCommitAt = 0;
       return;
