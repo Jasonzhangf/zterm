@@ -1,4 +1,4 @@
-import { REMOTE_WINDOW_CLOSE_DIALOG_POLICY_TABLE, REMOTE_WINDOW_ASPECT_RESIZE_TABLE, REMOTE_WINDOW_RENDER_SURFACE_TABLE, REMOTE_WINDOW_LOCKED_SLICE_PHASE_TABLE, REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE } from './remote-window-overlay-projection-policy.tables.generated';
+import { REMOTE_WINDOW_CLOSE_DIALOG_POLICY_TABLE, REMOTE_WINDOW_ASPECT_RESIZE_TABLE, REMOTE_WINDOW_RENDER_SURFACE_TABLE, REMOTE_WINDOW_LOCKED_SLICE_PHASE_TABLE, REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE, REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_TABLE } from './remote-window-overlay-projection-policy.tables.generated';
 // @policy-table
 import {
   evalNetworkWasm,
@@ -275,4 +275,48 @@ interface WasmTerminalChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
 }
 
-export { REMOTE_WINDOW_CLOSE_DIALOG_POLICY_TABLE, REMOTE_WINDOW_ASPECT_RESIZE_TABLE, REMOTE_WINDOW_RENDER_SURFACE_TABLE, REMOTE_WINDOW_LOCKED_SLICE_PHASE_TABLE, REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE };
+// 6. Persistent Bottom Dock Reserve Policy (direct decideWorkspaceExact)
+export const REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_PX = 56;
+
+export interface RemoteWindowPersistentBottomDockReserveInput {
+  readonly phase: 'closed' | 'targetEnumerating' | 'pickerOpen' | 'targetLocked';
+  readonly mode: 'floating' | 'fullscreen';
+  readonly showBottomDock: boolean;
+  readonly pipActive: boolean;
+  readonly androidMinimalChrome: boolean;
+  readonly immersiveFullscreen: boolean;
+  readonly landscapeFullscreen: boolean;
+  readonly sideRailsActive: boolean;
+  readonly workspaceSplit: boolean;
+  readonly workspaceQuad: boolean;
+  readonly workspacePaneZoomed: boolean;
+  readonly workspacePreviewTile: boolean;
+}
+
+export interface RemoteWindowPersistentBottomDockReserveRow {
+  readonly isLockedFullscreen: boolean;
+  readonly showBottomDock: boolean | undefined;
+  readonly dockSuppressed: boolean | undefined;
+  readonly isUnzoomedNonQuadSplit: boolean | undefined;
+  readonly reservePx: number;
+}
+
+export function resolveRemoteWindowPersistentBottomDockReservePx(
+  input: RemoteWindowPersistentBottomDockReserveInput,
+  table: readonly RemoteWindowPersistentBottomDockReserveRow[] = REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_TABLE,
+): number {
+  return decideWorkspaceExact(table, {
+    isLockedFullscreen: input.phase === 'targetLocked' && input.mode === 'fullscreen',
+    showBottomDock: input.showBottomDock,
+    dockSuppressed:
+      input.pipActive
+      || input.androidMinimalChrome
+      || input.immersiveFullscreen
+      || input.landscapeFullscreen
+      || input.sideRailsActive
+      || input.workspacePreviewTile,
+    isUnzoomedNonQuadSplit: input.workspaceSplit && !input.workspaceQuad && !input.workspacePaneZoomed,
+  }).reservePx;
+}
+
+export { REMOTE_WINDOW_CLOSE_DIALOG_POLICY_TABLE, REMOTE_WINDOW_ASPECT_RESIZE_TABLE, REMOTE_WINDOW_RENDER_SURFACE_TABLE, REMOTE_WINDOW_LOCKED_SLICE_PHASE_TABLE, REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE, REMOTE_WINDOW_PERSISTENT_BOTTOM_DOCK_RESERVE_TABLE };

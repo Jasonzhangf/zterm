@@ -4,12 +4,9 @@ import {
   REMOTE_WINDOW_QUALITY_PRESETS,
   REMOTE_WINDOW_STAGE_FONT_TIERS,
   readAtlasBandwidthStrategy,
-  readAtlasPrimarySecondaryScaling,
   readSelectedStageFontTier,
   readStageFontTierConfig,
-  resolveAtlasBandwidthStrategySpec,
   writeAtlasBandwidthStrategy,
-  writeAtlasPrimarySecondaryScaling,
   type AtlasBandwidthStrategy,
   type DiagnosticsUploadResult,
   type FourLayerDiagnosticsReport,
@@ -132,9 +129,8 @@ export interface MacRemoteWindowControlCenterProps {
   onStageFontScaleChange?: (
     tier: RemoteWindowStageFontTierId,
     tiers: RemoteWindowStageFontTierConfig,
-    atlasPrimarySecondaryScaling?: boolean,
-    atlasBandwidthStrategy?: AtlasBandwidthStrategy,
   ) => void;
+  onAtlasBandwidthChange?: (strategy: AtlasBandwidthStrategy) => void;
   onStopStream?: () => void;
   onStartStream?: () => void;
 }
@@ -169,14 +165,12 @@ export function MacRemoteWindowControlCenter({
   onRefreshTargets,
   onStageRelayout,
   onStageFontScaleChange,
+  onAtlasBandwidthChange,
   onStopStream,
   onStartStream,
 }: MacRemoteWindowControlCenterProps) {
   const [stageTier, setStageTier] = useState<RemoteWindowStageFontTierId>(() => readSelectedStageFontTier());
   const [stageTiers, setStageTiers] = useState<RemoteWindowStageFontTierConfig>(() => readStageFontTierConfig());
-  const [atlasPrimarySecondaryScaling, setAtlasPrimarySecondaryScaling] = useState<boolean>(
-    () => readAtlasPrimarySecondaryScaling(),
-  );
   const [atlasStrategy, setAtlasStrategy] = useState<AtlasBandwidthStrategy>(
     () => readAtlasBandwidthStrategy(),
   );
@@ -423,7 +417,7 @@ try {
                       disabled={!hasTransport}
                       onClick={() => {
                         setStageTier(meta.id);
-                        onStageFontScaleChange(meta.id, stageTiers, atlasPrimarySecondaryScaling);
+                        onStageFontScaleChange(meta.id, stageTiers);
                       }}
                       style={{ flex: 1, fontSize: 11, padding: '3px 4px', ...toggleStyle(active) }}
                     >
@@ -462,7 +456,7 @@ try {
                   data-testid="mac-stage-tier-apply"
                   className="mac-secondary-button"
                   disabled={!hasTransport}
-                  onClick={() => onStageFontScaleChange(stageTier, stageTiers, atlasPrimarySecondaryScaling)}
+                  onClick={() => onStageFontScaleChange(stageTier, stageTiers)}
                   style={{ fontSize: 11, padding: '3px 8px', marginLeft: 'auto' }}
                 >
                   同步
@@ -487,11 +481,8 @@ try {
                         title={rule.description}
                         onClick={() => {
                           const saved = writeAtlasBandwidthStrategy(rule.strategy);
-                          const spec = resolveAtlasBandwidthStrategySpec(saved);
                           setAtlasStrategy(saved);
-                          setAtlasPrimarySecondaryScaling(spec.primarySecondaryScaling);
-                          writeAtlasPrimarySecondaryScaling(spec.primarySecondaryScaling);
-                          onStageFontScaleChange(stageTier, stageTiers, spec.primarySecondaryScaling, saved);
+                          onAtlasBandwidthChange?.(saved);
                         }}
                         style={{ fontSize: 11, padding: '3px 6px', ...toggleStyle(active) }}
                       >

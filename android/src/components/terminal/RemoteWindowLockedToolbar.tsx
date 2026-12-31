@@ -144,7 +144,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
   onSelectResizePolicy,
   onSelectInputMode,
   bitrateTier = 'good',
-  fontScalePreset = 'medium',
+  fontScalePreset = 'small',
   onSelectFontScalePreset,
   virtualMicActive = false,
   virtualMicPending = false,

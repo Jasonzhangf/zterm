@@ -353,10 +353,35 @@ pub(crate) async fn handle_host_privacy_ws_if_matching(
     let count = count_manual_active_streams(state).await;
     let snap = state.privacy_audio.update_prefs(privacy, mute, count);
     state.stream_control_revision.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let _ = out_tx.send(serde_json::json!({
-        "type": "remote-window-host-privacy-state",
-        "payload": snapshot_json(snap),
-    }));
+    let cached_cat = state
+        .targets_cache
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(|(_, val)| std::sync::Arc::clone(val)));
+    let active_groups = crate::collect_active_encoder_groups(
+        state,
+        cached_cat
+            .as_ref()
+            .and_then(|v| v.get("windows"))
+            .and_then(serde_json::Value::as_array)
+            .map(Vec::as_slice),
+    )
+    .await;
+    let stream_control =
+        crate::host_stream_control::snapshot_host_stream_control(state, &active_groups).await;
+    let mut payload_val = snapshot_json(snap);
+    if let Some(obj) = payload_val.as_object_mut() {
+        obj.insert("streamControl".to_string(), stream_control);
+    }
+    crate::encoder_pool::broadcast_control_frame(
+        state,
+        out_tx,
+        serde_json::json!({
+            "type": "remote-window-host-privacy-state",
+            "payload": payload_val,
+        }),
+    )
+    .await;
 }
 
 pub(crate) fn run_with_platform_main_loop<F>(fut: F) -> anyhow::Result<()>

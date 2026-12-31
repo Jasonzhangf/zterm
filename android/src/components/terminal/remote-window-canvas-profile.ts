@@ -1,6 +1,10 @@
-import { createStorageSchemaTable } from '@zterm/shared';
+import {
+  readSelectedStageFontTier,
+  writeSelectedStageFontTier,
+  type RemoteWindowStageFontTierId,
+} from '@zterm/shared';
 
-export type RemoteWindowFontScalePreset = 'small' | 'medium' | 'large';
+export type RemoteWindowFontScalePreset = RemoteWindowStageFontTierId;
 
 export interface UnifiedStreamCanvasProfile {
   preset: RemoteWindowFontScalePreset;
@@ -14,8 +18,6 @@ export interface UnifiedStreamCanvasProfile {
   /** Ratio of logical window size to client CSS viewport. */
   windowScale: number;
 }
-
-const FONT_SCALE_STORAGE_KEY = 'zterm:remote-window-font-scale:v1';
 
 // Decoupled 3-layer geometry contract:
 // 1. Transport canvas resolution is FIXED (1920 long edge matching viewport aspect ratio)
@@ -43,26 +45,19 @@ export const REMOTE_WINDOW_FONT_SCALE_PRESETS: readonly {
   { key: 'large', label: '大' },
 ];
 
-export const REMOTE_WINDOW_FONT_SCALE_STORAGE_TABLE = createStorageSchemaTable({
-  preset: {
-    kind: 'enum',
-    key: FONT_SCALE_STORAGE_KEY,
-    fallback: 'medium' as RemoteWindowFontScalePreset,
-    allowed: ['small', 'medium', 'large'] as const,
-  },
-});
-
 function roundTo16(value: number, min: number, max: number): number {
   const clamped = Math.max(min, Math.min(max, value));
   return Math.max(min, Math.round(clamped / 16) * 16);
 }
 
+/** Single read entry delegated to `@zterm/shared` stage-layout-config (default `'small'`). */
 export function readRemoteWindowFontScalePreset(): RemoteWindowFontScalePreset {
-  return REMOTE_WINDOW_FONT_SCALE_STORAGE_TABLE.preset.read();
+  return readSelectedStageFontTier();
 }
 
+/** Single write entry delegated to `@zterm/shared` stage-layout-config. */
 export function writeRemoteWindowFontScalePreset(preset: RemoteWindowFontScalePreset): void {
-  REMOTE_WINDOW_FONT_SCALE_STORAGE_TABLE.preset.write(preset);
+  writeSelectedStageFontTier(preset);
 }
 
 export function resolveUnifiedStreamCanvasProfile(options: {

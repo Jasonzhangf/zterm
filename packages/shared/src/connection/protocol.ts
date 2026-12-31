@@ -134,7 +134,8 @@ export type BridgeClientMessage =
   | { type: 'remote-window-shortcuts-get-request'; payload: { requestId: string } }
   | { type: 'remote-window-shortcuts-sync-request'; payload: { requestId: string; items: SyncedRemoteWindowShortcutItem[]; updatedAt: number } }
   | { type: 'remote-window-stage-relayout-request'; payload: { requestId: string } }
-  | { type: 'remote-window-stage-font-scale-request'; payload: { requestId: string; tier: string; tiers?: unknown } }
+  | { type: 'remote-window-stage-font-scale-request'; payload: { requestId: string; tier: 'small' | 'medium' | 'large'; tiers?: { small: { width: number; height: number }; medium: { width: number; height: number }; large: { width: number; height: number } } } }
+  | { type: 'remote-window-atlas-bandwidth-set'; payload: { requestId: string; atlasBandwidthStrategy?: string; atlasPolicyOverride?: string } }
   | { type: 'remote-window-move-app-to-display-request'; payload: { requestId: string; streamId: string; targetPid: number; targetWindowId: number; fullscreen?: boolean } }
   | { type: 'remote-audio-start'; payload?: Record<string, unknown> }
   | { type: 'remote-audio-stop'; payload?: Record<string, unknown> }
@@ -252,6 +253,9 @@ export type BridgeServerControlMessage =
   | { type: 'remote-cu-act-response'; payload?: Record<string, unknown> }
   | { type: 'remote-cu-event'; payload?: Record<string, unknown> }
   | { type: 'remote-window-shortcuts-state'; payload: { requestId: string; items: SyncedRemoteWindowShortcutItem[]; updatedAt: number } }
+  | { type: 'remote-window-stage-layout-state'; payload: { requestId?: string; stage?: Record<string, unknown> | null; streamControl?: Record<string, unknown> | null } }
+  | { type: 'remote-window-atlas-bandwidth-state'; payload: { requestId?: string; atlasBandwidthStrategy?: string; atlasPolicyOverride?: string; streamControl?: Record<string, unknown> | null } }
+  | { type: 'remote-window-host-privacy-state'; payload: { privacyScreen?: boolean; muteLocalAudio?: boolean; privacyCurtainActive?: boolean; localAudioMuted?: boolean; streamControl?: Record<string, unknown> | null } }
   | { type: 'remote-window-move-app-to-display-result'; payload: { requestId: string; ok: boolean; fullscreen?: boolean; error?: string } }
   | { type: 'remote-window-browser-user-agent-result'; payload: RemoteWindowBrowserUserAgentResultPayload }
   | { type: 'remote-window-stream-started'; payload: RemoteWindowStreamStartedPayload }
@@ -351,6 +355,7 @@ export const TERMINAL_MUX_TARGET_CLIENT_MESSAGE_TYPES = [
   'remote-window-shortcuts-sync-request',
   'remote-window-stage-relayout-request',
   'remote-window-stage-font-scale-request',
+  'remote-window-atlas-bandwidth-set',
   'remote-window-move-app-to-display-request',
   'remote-window-encoder-priority-request',
   'remote-window-stream-heartbeat',
@@ -434,6 +439,9 @@ export type TerminalMuxTargetServerMessageType =
   | 'attachment-asset-data'
   | 'terminal-snapshot-result'
   | 'remote-window-shortcuts-state'
+  | 'remote-window-stage-layout-state'
+  | 'remote-window-atlas-bandwidth-state'
+  | 'remote-window-host-privacy-state'
   | 'remote-window-move-app-to-display-result'
   | 'remote-window-targets-response'
   | 'remote-cu-status-response'

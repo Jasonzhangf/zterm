@@ -39,6 +39,7 @@ export const OPERATION_MESSAGE_TYPES: ReadonlySet<string> = new Set([
   'remote-window-move-app-to-display-request',
   'remote-window-stage-relayout-request',
   'remote-window-stage-font-scale-request',
+  'remote-window-atlas-bandwidth-set',
   'remote-window-shortcuts-get-request',
   'remote-window-shortcuts-sync-request',
   'remote-window-unlock-status-request',

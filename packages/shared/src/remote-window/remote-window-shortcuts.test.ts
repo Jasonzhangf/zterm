@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_MAC_QUICKBAR_SHORTCUTS,
+  REMOTE_WINDOW_SHORTCUT_SYNC_DECISION_TABLE,
   SYSTEM_SHORTCUT_LIBRARY,
   buildRemoteWindowPhraseSequence,
   createDefaultMacQuickBarShortcuts,
+  decideRemoteWindowShortcutSyncAction,
   deleteShortcutFromCatalog,
   fetchAccountRemoteWindowShortcuts,
   findShortcutByKeySpec,
@@ -287,5 +289,16 @@ describe('remote-window-shortcuts catalog operators', () => {
       fetchFn: fetchMock,
     });
     expect(missing).toBeNull();
+  });
+
+  it('decides shortcut LWW sync action via WASM table and flips behavior on table swap', () => {
+    expect(decideRemoteWindowShortcutSyncAction({ remoteUpdatedAt: 200, localUpdatedAt: 100 })).toBe('apply-remote');
+    expect(decideRemoteWindowShortcutSyncAction({ remoteUpdatedAt: 0, localUpdatedAt: 100 })).toBe('push-local');
+    expect(decideRemoteWindowShortcutSyncAction({ remoteUpdatedAt: 100, localUpdatedAt: 100 })).toBe('noop');
+
+    const swapped = REMOTE_WINDOW_SHORTCUT_SYNC_DECISION_TABLE.map((row) =>
+      row.remoteNewer ? { ...row, action: 'noop' as const } : row,
+    );
+    expect(decideRemoteWindowShortcutSyncAction({ remoteUpdatedAt: 200, localUpdatedAt: 100 }, swapped)).toBe('noop');
   });
 });

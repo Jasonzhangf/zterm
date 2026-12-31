@@ -1497,7 +1497,7 @@ fn apply_atlas_strategy_from_state(state: &Arc<AppState>, cap: &Arc<CaptureVtSes
         .desktop_stage
         .lock()
         .map_or(crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryHighFps, |g| {
-            g.font_tier_config().atlas_bandwidth_strategy
+            g.atlas_bandwidth_config().atlas_bandwidth_strategy
         });
     let spec = crate::workspace_atlas::resolve_atlas_bandwidth_strategy(atlas_strategy);
     cap.set_atlas_strategy(
@@ -2643,7 +2643,7 @@ async fn resolve_initial_atlas_packing(
         .desktop_stage
         .lock()
         .map_or(crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryHighFps, |g| {
-            g.font_tier_config().atlas_bandwidth_strategy
+            g.atlas_bandwidth_config().atlas_bandwidth_strategy
         });
     let atlas_spec = crate::workspace_atlas::resolve_atlas_bandwidth_strategy(atlas_strategy);
     let mode = crate::workspace_atlas::resolve_atlas_packing_mode_for_policy(
@@ -2673,7 +2673,7 @@ pub(crate) async fn reconcile_atlas_packing_mode(
         .desktop_stage
         .lock()
         .map_or(crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryHighFps, |g| {
-            g.font_tier_config().atlas_bandwidth_strategy
+            g.atlas_bandwidth_config().atlas_bandwidth_strategy
         });
     let atlas_spec = crate::workspace_atlas::resolve_atlas_bandwidth_strategy(atlas_strategy);
     let snapshot = collect_encoder_demand_snapshot(state, encoder_key).await;

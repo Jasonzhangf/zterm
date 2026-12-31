@@ -214,6 +214,7 @@ export interface TerminalPageProps {
     type:
       | 'remote-window-stage-relayout-request'
       | 'remote-window-stage-font-scale-request'
+      | 'remote-window-atlas-bandwidth-set'
       | 'remote-window-move-app-to-display-request'
       | 'remote-window-stream-heartbeat'
       | 'remote-window-encoder-priority-request'

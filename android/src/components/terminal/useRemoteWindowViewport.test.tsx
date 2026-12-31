@@ -10,7 +10,11 @@ import {
   initialRemoteWindowOverlayState,
   selectRemoteWindowTarget,
 } from '../../lib/remote-window-overlay-runtime';
-import { useRemoteWindowViewport } from './useRemoteWindowViewport';
+import {
+  REMAINING_KEYBOARD_OVERLAY_MODE_TABLE,
+  resolveRemainingKeyboardOverlayPx,
+  useRemoteWindowViewport,
+} from './useRemoteWindowViewport';
 import { resolveZoomedContentRect } from './remote-window-overlay-geometry';
 
 afterEach(() => {
@@ -842,5 +846,45 @@ describe('useRemoteWindowViewport geometry owner', () => {
     lastTappedNormalizedYRef.current = 0.96;
     rerender({ keyboardOcclusionPx: 160, receiverFrameSize: shortFrame });
     await waitFor(() => expect(result.current.fullscreenViewport.panY).toBe(0));
+  });
+
+  it('evaluates remaining keyboard overlay via WASM table and flips behavior on table swap', () => {
+    expect(
+      resolveRemainingKeyboardOverlayPx({
+        effectiveKeyboardOcclusionPx: 340,
+        keyboardLiftPx: 0,
+        shrunkByOsPx: 270,
+      }),
+    ).toBe(0);
+    expect(
+      resolveRemainingKeyboardOverlayPx({
+        effectiveKeyboardOcclusionPx: 340,
+        keyboardLiftPx: 40,
+        shrunkByOsPx: 270,
+      }),
+    ).toBe(40);
+    expect(
+      resolveRemainingKeyboardOverlayPx({
+        effectiveKeyboardOcclusionPx: 280,
+        keyboardLiftPx: 280,
+        shrunkByOsPx: 0,
+      }),
+    ).toBe(280);
+
+    const swapped = REMAINING_KEYBOARD_OVERLAY_MODE_TABLE.map((row) =>
+      row.osShrunkViewport === true && row.hasRemainingLift === false
+        ? { ...row, mode: 'raw-difference' as const }
+        : row,
+    );
+    expect(
+      resolveRemainingKeyboardOverlayPx(
+        {
+          effectiveKeyboardOcclusionPx: 340,
+          keyboardLiftPx: 0,
+          shrunkByOsPx: 270,
+        },
+        swapped,
+      ),
+    ).toBe(70);
   });
 });

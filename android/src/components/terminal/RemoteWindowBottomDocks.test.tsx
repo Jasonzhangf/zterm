@@ -16,10 +16,14 @@ import { RemoteWindowQuickBarBody } from './RemoteWindowQuickBarBody';
 import { resolveRemoteWindowRenderProjection, dispatchRemoteWindowStandaloneText } from './remote-window-overlay-projection';
 import {
   HARMONY_IME_ROUTE_TABLE,
+  HARMONY_WEB_IME_SUMMON_TABLE,
   REMOTE_WINDOW_BOTTOM_QUICK_STRIP_LAYOUT_TABLE,
   REMOTE_WINDOW_COMPOSER_ENTER_TABLE,
+  REMOTE_WINDOW_QUICK_STRIP_VISIBILITY_TABLE,
   decideBottomQuickStripLayout,
+  decideBottomQuickStripVisibility,
   decideHarmonyImeRoute,
+  decideHarmonyWebImeSummon,
   decideRemoteWindowComposerEnterAction,
   isMobileImeEnterBeforeInput,
   resolveRemoteWindowEffectivePasteShortcut,
@@ -1683,6 +1687,27 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     // Narrow portrait with tight bottom blank space -> 1 row.
     view.rerender(<RemoteWindowBottomDocks {...props} bottomBlankPx={24} />);
     expect(screen.getByTestId('remote-window-bottom-quick-phrases').getAttribute('data-quick-strip-rows')).toBe('1');
+
+    // Table swap flips the visibility decision without editing policy code.
+    const swappedVisibility = REMOTE_WINDOW_QUICK_STRIP_VISIBILITY_TABLE.map((row) =>
+      row.pcKeyboardOpen === true ? { ...row, visible: true } : row,
+    );
+    expect(
+      decideBottomQuickStripVisibility(
+        { suppressCornerTriggers: false, pcKeyboardOpen: true, hasOpenCorner: false, showInputCard: false, hasStripContent: true },
+        swappedVisibility,
+      ),
+    ).toBe(true);
+
+    // Table swap flips HarmonyOS Web IME summon decision without editing policy code.
+    expect(decideHarmonyWebImeSummon({ keyboardAlreadyVisible: true, hasRemoteImeBridge: true, preferRemoteIme: true })).toBe('keep-open');
+    expect(decideHarmonyWebImeSummon({ keyboardAlreadyVisible: false, hasRemoteImeBridge: true, preferRemoteIme: false })).toBe('call-show-and-retry');
+    const swappedSummon = HARMONY_WEB_IME_SUMMON_TABLE.map((row) =>
+      row.keyboardAlreadyVisible ? { ...row, action: 'call-show-only' as const } : row,
+    );
+    expect(
+      decideHarmonyWebImeSummon({ keyboardAlreadyVisible: true, hasRemoteImeBridge: true, preferRemoteIme: true }, swappedSummon),
+    ).toBe('call-show-only');
 
     // Table swap flips the layout decision without editing policy code.
     const swapped = decideBottomQuickStripLayout(

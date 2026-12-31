@@ -1,3 +1,26 @@
+import { decideWorkspaceExact } from '../workspace/workspace-policy-wasm';
+import { REMOTE_WINDOW_SHORTCUT_SYNC_DECISION_TABLE } from './remote-window-shortcuts.tables.generated';
+
+export type RemoteWindowShortcutSyncAction = 'apply-remote' | 'push-local' | 'noop';
+
+export interface RemoteWindowShortcutSyncDecisionRow {
+  readonly remoteNewer: boolean;
+  readonly remoteEmptyAndLocalHasData: boolean | undefined;
+  readonly action: RemoteWindowShortcutSyncAction;
+}
+
+export function decideRemoteWindowShortcutSyncAction(
+  input: { readonly remoteUpdatedAt: number; readonly localUpdatedAt: number },
+  table: readonly RemoteWindowShortcutSyncDecisionRow[] = REMOTE_WINDOW_SHORTCUT_SYNC_DECISION_TABLE,
+): RemoteWindowShortcutSyncAction {
+  return decideWorkspaceExact(table, {
+    remoteNewer: input.remoteUpdatedAt > input.localUpdatedAt,
+    remoteEmptyAndLocalHasData: input.remoteUpdatedAt === 0 && input.localUpdatedAt > 0,
+  }).action;
+}
+
+export { REMOTE_WINDOW_SHORTCUT_SYNC_DECISION_TABLE };
+
 export interface SyncedRemoteWindowShortcutKeySpec {
   key: string;
   code: string;
@@ -642,6 +665,61 @@ export function buildRemoteWindowPhraseSequence(text: string, autoEnter: boolean
 // ---------------------------------------------------------------------------
 
 export const REMOTE_WINDOW_SHORTCUTS_API_PATH = 'api/remote-window-shortcuts';
+export const REMOTE_WINDOW_SHORTCUTS_STORAGE_KEY = 'zterm:remote-window-shortcuts:v1';
+
+const LEGACY_SHORTCUT_CACHE_KEYS = [
+  'zterm:mac-rw-shortcut-catalog:v1',
+  'zterm:mac-rw-custom-shortcuts:v1',
+  'zterm:remote-window-shortcut-actions',
+] as const;
+
+export function readCanonicalRemoteWindowShortcutsCache(
+  storage?: Pick<Storage, 'getItem'> | null,
+): SyncedRemoteWindowShortcutCatalogSnapshot | null {
+  try {
+    const raw = storage?.getItem(REMOTE_WINDOW_SHORTCUTS_STORAGE_KEY) ?? null;
+    if (raw) {
+      const parsed = JSON.parse(raw) as { items?: unknown; updatedAt?: unknown };
+      return {
+        items: normalizeSyncedRemoteWindowShortcuts(parsed?.items),
+        updatedAt: normalizeRemoteWindowShortcutUpdatedAt(parsed?.updatedAt),
+      };
+    }
+    for (const key of LEGACY_SHORTCUT_CACHE_KEYS) {
+      const legacyRaw = storage?.getItem(key) ?? null;
+      if (!legacyRaw) continue;
+      const parsed = JSON.parse(legacyRaw) as unknown;
+      const items = Array.isArray(parsed)
+        ? normalizeSyncedRemoteWindowShortcuts(parsed)
+        : normalizeSyncedRemoteWindowShortcuts((parsed as { items?: unknown })?.items);
+      if (items.length > 0) {
+        return {
+          items,
+          updatedAt: normalizeRemoteWindowShortcutUpdatedAt((parsed as { updatedAt?: unknown })?.updatedAt),
+        };
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeCanonicalRemoteWindowShortcutsCache(
+  snapshot: SyncedRemoteWindowShortcutCatalogSnapshot,
+  storage?: Pick<Storage, 'setItem'> | null,
+): SyncedRemoteWindowShortcutCatalogSnapshot {
+  const normalized: SyncedRemoteWindowShortcutCatalogSnapshot = {
+    items: normalizeSyncedRemoteWindowShortcuts(snapshot.items),
+    updatedAt: normalizeRemoteWindowShortcutUpdatedAt(snapshot.updatedAt),
+  };
+  try {
+    storage?.setItem(REMOTE_WINDOW_SHORTCUTS_STORAGE_KEY, JSON.stringify(normalized));
+  } catch {
+    // ignore storage quota errors
+  }
+  return normalized;
+}
 
 export interface SyncedRemoteWindowShortcutCatalogSnapshot {
   readonly items: SyncedRemoteWindowShortcutItem[];

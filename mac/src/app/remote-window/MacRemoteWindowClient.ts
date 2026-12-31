@@ -82,7 +82,6 @@ import {
   normalizeAtlasBandwidthStrategy,
   projectWebGamepadToInputEvent,
   readAtlasBandwidthStrategy,
-  readAtlasPrimarySecondaryScaling,
   readRememberedStreamTarget,
   readRemoteWindowGameMode,
   readSelectedStageFontTier,
@@ -112,7 +111,6 @@ import {
   type RemoteWindowStageFontTierId,
   writeRememberedStreamTarget,
   writeAtlasBandwidthStrategy,
-  writeAtlasPrimarySecondaryScaling,
   writeSelectedStageFontTier,
   writeStageFontTierConfig,
   resolveDefaultRemoteWindowTarget,
@@ -174,7 +172,7 @@ function shouldRequestWorkspaceAtlas(targets: readonly RemoteWindowStreamTargetM
   return decideWorkspaceExact(MAC_WORKSPACE_ATLAS_REQUEST_RULES, facts).useWorkspaceAtlas;
 }
 const MAC_FULLSCREEN_APPS_STORAGE_KEY = 'zterm:mac-rw-fullscreen-apps:v1';
-const MAC_RW_VIDEO_PREFS_KEY = 'zterm:mac-rw-video-prefs:v2';
+const MAC_RW_VIDEO_PREFS_KEY = 'zterm:remote-window-video-prefs:v1';
 export type MacRemoteWindowRoutePolicy =
   | 'auto'
   | 'webrtc-udp-ipv4'
@@ -217,12 +215,18 @@ if ((!raw)) return [];
     key: MAC_RW_VIDEO_PREFS_KEY,
     fallback: {} as PersistedVideoPrefs,
     parse(raw): PersistedVideoPrefs {
-if ((!raw)) return {};
-{
-  const parsed = JSON.parse(raw) as PersistedVideoPrefs;
-  return parsed && typeof parsed === 'object' ? parsed : {};
-}
-},
+      if (!raw) {
+        try {
+          const legacy = typeof window !== 'undefined' ? window.localStorage.getItem('zterm:mac-rw-video-prefs:v2') : null;
+          const legacyParsed = legacy ? (JSON.parse(legacy) as PersistedVideoPrefs) : null;
+          return legacyParsed && typeof legacyParsed === 'object' ? legacyParsed : {};
+        } catch {
+          return {};
+        }
+      }
+      const parsed = JSON.parse(raw) as PersistedVideoPrefs;
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    },
     serialize: (prefs) => JSON.stringify(prefs),
   },
 });
@@ -1831,32 +1835,34 @@ return (!this.snapshot.streamId || !(target.videoTarget.pid > 0)) ? (false) : (t
     }));
 }
 
-  /** Syncs selected font-scale tier, optional pixel dims & global atlas bandwidth strategy to daemon (single owner). */
+  /** Syncs ONLY DesktopStage font-scale tier & optional pixel dims to daemon (single owner). */
   requestStageFontScale(
     tier: RemoteWindowStageFontTierId,
     tiers?: RemoteWindowStageFontTierConfig,
-    atlasPrimarySecondaryScaling?: boolean,
-    atlasBandwidthStrategy?: AtlasBandwidthStrategy,
-    atlasPolicyOverride?: import('@zterm/shared').AtlasPolicyOverride,
   ): boolean {
     writeSelectedStageFontTier(tier);
     const normalized = tiers ? writeStageFontTierConfig(tiers) : readStageFontTierConfig();
-    const strategy = atlasBandwidthStrategy !== undefined
-      ? writeAtlasBandwidthStrategy(atlasBandwidthStrategy)
-      : typeof atlasPrimarySecondaryScaling === 'boolean'
-        ? writeAtlasBandwidthStrategy(atlasPrimarySecondaryScaling ? 'primary-quarter' : 'uniform-native')
-        : readAtlasBandwidthStrategy();
-    const scaling = typeof atlasPrimarySecondaryScaling === 'boolean' && atlasBandwidthStrategy === undefined
-      ? (writeAtlasPrimarySecondaryScaling(atlasPrimarySecondaryScaling), atlasPrimarySecondaryScaling)
-      : resolveAtlasBandwidthStrategySpec(strategy).primarySecondaryScaling;
     return this.transport.sendRawJson({
       type: 'remote-window-stage-font-scale-request',
       payload: {
         requestId: `mac-stage-font-${Date.now()}`,
         tier,
         tiers: normalized,
-        atlasPrimarySecondaryScaling: scaling,
-        atlasBandwidthStrategy: strategy,
+      },
+    });
+  }
+
+  /** Syncs ONLY AtlasBandwidthPolicy strategy / override to daemon (never mutates window geometry). */
+  requestAtlasBandwidth(
+    atlasBandwidthStrategy: AtlasBandwidthStrategy,
+    atlasPolicyOverride?: import('@zterm/shared').AtlasPolicyOverride,
+  ): boolean {
+    const saved = writeAtlasBandwidthStrategy(atlasBandwidthStrategy);
+    return this.transport.sendRawJson({
+      type: 'remote-window-atlas-bandwidth-set',
+      payload: {
+        requestId: `mac-atlas-bw-${Date.now()}`,
+        atlasBandwidthStrategy: saved,
         ...(atlasPolicyOverride ? { atlasPolicyOverride } : {}),
       },
     });
@@ -1989,14 +1995,29 @@ if ((confirmCleanup && this.stopRequest)) return undefined;
         const stage = typed.payload?.stage as {
           activeTier?: string;
           tiers?: Partial<RemoteWindowStageFontTierConfig>;
-          atlasPrimarySecondaryScaling?: boolean;
-          atlasBandwidthStrategy?: string;
         } | undefined;
-                if ((stage?.activeTier)) writeSelectedStageFontTier(normalizeStageFontTierId(stage.activeTier));
-        if ((stage?.tiers)) { writeStageFontTierConfig(normalizeStageFontTierConfig(stage.tiers)); }
-                if ((stage?.atlasBandwidthStrategy)) writeAtlasBandwidthStrategy(normalizeAtlasBandwidthStrategy(stage.atlasBandwidthStrategy)); else if ((typeof stage?.atlasPrimarySecondaryScaling === 'boolean')) writeAtlasPrimarySecondaryScaling(stage.atlasPrimarySecondaryScaling);
+        if (stage?.activeTier) writeSelectedStageFontTier(normalizeStageFontTierId(stage.activeTier));
+        if (stage?.tiers) writeStageFontTierConfig(normalizeStageFontTierConfig(stage.tiers));
         const liveControl = normalizeHostStreamControlDescriptor(typed.payload?.streamControl);
-                if ((liveControl)) this.setHostStreamControl(liveControl);
+        if (liveControl) this.setHostStreamControl(liveControl);
+      },
+    },
+    {
+      on: 'remote-window-atlas-bandwidth-state',
+      handle: (typed) => {
+        const strategy = typed.payload?.atlasBandwidthStrategy;
+        if (typeof strategy === 'string' && strategy) {
+          writeAtlasBandwidthStrategy(normalizeAtlasBandwidthStrategy(strategy));
+        }
+        const liveControl = normalizeHostStreamControlDescriptor(typed.payload?.streamControl);
+        if (liveControl) this.setHostStreamControl(liveControl);
+      },
+    },
+    {
+      on: 'remote-window-host-privacy-state',
+      handle: (typed) => {
+        const liveControl = normalizeHostStreamControlDescriptor(typed.payload?.streamControl);
+        if (liveControl) this.setHostStreamControl(liveControl);
       },
     },
     {
