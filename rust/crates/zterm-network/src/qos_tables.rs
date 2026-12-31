@@ -378,7 +378,7 @@ pub enum QosDegradeBitrateOp {
     CutAllToFloor,
 }
 
-// @table:decisions id=zterm_network.qosdegradationstagerule object=VideoQos module=zterm_network
+// @table:decisions id=zterm_network.qosdegradationstagerule object=ConnectionRoute module=zterm_network
 #[derive(Clone, Copy)]
 pub struct QosDegradationStageRule {
     pub fps_above_quality_gate: Option<bool>,

@@ -565,29 +565,7 @@ function stripRustCommentsAndStringsPreserveQuotes(src) {
   return out;
 }
 
-export const ALLOWED_NON_EDGE_DEAD_END_OBJECTS = new Set([
-  "EncoderLifecycle",
-  "AppPageNavEnabledOps",
-  "AppPageNavTransitions",
-  "AppUpdateOtaEnabledOps",
-  "ClientTransportMuxEnabledOps",
-  "ClientTransportMuxTransitions",
-  "FileTransferEnabledOps",
-  "FileTransferTransitions",
-  "NetworkTransportPlaneEnabledOps",
-  "NetworkTransportPlaneTransitions",
-  "HostStreamCatalogOperation",
-  "RemoteWindowStreamEnabledOps",
-  "RemoteWindowStreamTransitions",
-  "TerminalFollowScrollEnabledOps",
-  "TerminalFollowScrollTransitions",
-  "VideoRenderPipelineEnabledOps",
-  "VideoRenderPipelineTransitions",
-  "ViewportZoomPanEnabledOps",
-  "ViewportZoomPanTransitions",
-  "WorkspaceUiShellEnabledOps",
-  "WorkspaceUiShellTransitions",
-]);
+export const ALLOWED_NON_EDGE_DEAD_END_OBJECTS = new Set([]);
 
 export function collectBlockingTableAuditIssues(audit) {
   const blocking = [];
@@ -599,6 +577,10 @@ export function collectBlockingTableAuditIssues(audit) {
     blocking.push(`[ERROR] ${err.code} | ${err.target} | ${err.detail}`);
   }
   for (const warn of audit.warnings ?? []) {
+    if (warn.code === "UNPROTECTED_ROUTE_OP") {
+      blocking.push(`[WARN] ${warn.code} | ${warn.target} | ${warn.detail}`);
+      continue;
+    }
     if (warn.code === "WILD_STATE_WRITE" || warn.code === "WILD_STATE_BRANCH") {
       const target = String(warn.target || "");
       if (
@@ -815,6 +797,14 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
 
     const tableTool = resolveTableToolPath();
     if (tableTool) {
+      const stdRes = spawnSync(
+        "python3",
+        [tableTool, "check-standard", "--root", root, "--strict"],
+        { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
+      );
+      if (stdRes.status !== 0) {
+        errors.push(`repo-wide table_tool.py check-standard --strict failed: ${(stdRes.stderr || stdRes.stdout || "").trim()}`);
+      }
       const res = spawnSync(
         "python3",
         [tableTool, "extract", "--root", root, "--strict", "--json"],

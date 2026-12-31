@@ -51,7 +51,7 @@ export function setQuadLayout(
     };
 }
 
-// @table:decisions object=QuadPane module=workspace_split_tree
+// @table:decisions id=workspace_split_tree.close_quad_rows object=WorkspaceLayout module=workspace_split_tree
 const CLOSE_QUAD_ROWS = [
   { minRemaining: 0, maxRemaining: 0, op: 'empty' },
   { minRemaining: 1, maxRemaining: 1, op: 'maximize' },

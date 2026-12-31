@@ -27,7 +27,7 @@ export interface CliAuthBootstrapRow {
   readonly action: CliAuthBootstrapAction;
 }
 
-// @table:decisions module=cli_auth_bootstrap_chips object=CliAuthBootstrapPolicy
+// @table:decisions id=cli_auth_bootstrap_chips.cli_auth_bootstrap_table module=cli_auth_bootstrap_chips object=GovernanceRuntime
 export const CLI_AUTH_BOOTSTRAP_TABLE: readonly CliAuthBootstrapRow[] =
   Object.freeze([
     { mode: 'auto', hasStoredAuth: true, explicitLogoutObserved: undefined, hasDaemonRelayCredentials: undefined, action: 'use-stored' },

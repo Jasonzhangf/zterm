@@ -33,7 +33,7 @@ export const OPEN_CONFIRMATION_TIMEOUT_MS = 3000;
 export const RECONNECT_BASE_DELAY_MS = 300;
 export const RECONNECT_MAX_DELAY_MS = 5000;
 
-// @table:decisions object=ClientTransportMux module=traversal_socket_helpers
+// @table:decisions id=traversal_socket_helpers.rtc_disconnected_grace_rows object=TransportMux module=traversal_socket_helpers
 const RTC_DISCONNECTED_GRACE_ROWS = [
   { signalOpen: true, graceMs: RTC_DISCONNECTED_GRACE_MS },
   { signalOpen: false, graceMs: RTC_DISCONNECTED_NO_SIGNAL_GRACE_MS },

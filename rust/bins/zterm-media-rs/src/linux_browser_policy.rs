@@ -3,7 +3,7 @@
 //! device scale factor selection, and mobile User-Agent profile lookup.
 
 include!("generated/linux_browser_policy_tables.rs");
-use pipeline_runtime::operators::{arith, cmp, logic, mux};// @table:decisions id=linux_browser_policy.linux_browser_ua_profiles object=LinuxBrowserPolicy module=linux_browser_policy
+use pipeline_runtime::operators::{arith, cmp, logic, mux};// @table:decisions id=linux_browser_policy.linux_browser_ua_profiles object=RemoteWindowStream module=linux_browser_policy
 pub const LINUX_BROWSER_UA_PROFILES: &[(&'static str, &'static str)] = &[
     ("android", "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"),
     ("iphone", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Mobile/15E148 Safari/604.1"),

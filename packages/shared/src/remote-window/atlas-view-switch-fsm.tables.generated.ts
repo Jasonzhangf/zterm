@@ -2,5 +2,5 @@
 
 import type { AtlasFrameCommitGateRow } from './atlas-view-switch-fsm';
 
-// @table:decisions object=AtlasViewSwitch module=atlas-view-switch-fsm
+// @table:decisions id=atlas_view_switch_fsm.atlas_frame_commit_gate_table object=DesktopStage module=atlas-view-switch-fsm
 export const ATLAS_FRAME_COMMIT_GATE_TABLE: readonly AtlasFrameCommitGateRow[] = Object.freeze([{ dimsReady: false, action: 'hold-frozen-frame', reason: 'video-or-layout-dims-missing' }, { dimsReady: true, aspectAligned: false, action: 'hold-frozen-frame', reason: 'atlas-aspect-mismatch' }, { dimsReady: true, aspectAligned: true, transitionBlocked: true, action: 'hold-frozen-frame', reason: 'switch-or-expansion-pending' }, { dimsReady: true, aspectAligned: true, transitionBlocked: false, freshFrameSatisfied: false, action: 'hold-frozen-frame', reason: 'awaiting-post-layout-frame' }, { dimsReady: true, aspectAligned: true, transitionBlocked: false, freshFrameSatisfied: true, action: 'paint-live-frame', reason: 'aligned-live-frame' }]);

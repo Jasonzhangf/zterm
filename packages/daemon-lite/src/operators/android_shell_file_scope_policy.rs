@@ -56,7 +56,7 @@ pub struct ShellBackendAccessRule {
     pub decision: ShellFileScopeDecision,
 }
 
-// @table:decisions id=daemon_lite.android_shell_backend_rules object=AndroidShellFileScopePolicy module=daemon_lite
+// @table:decisions id=daemon_lite.android_shell_backend_rules object=TerminalSession module=daemon_lite
 pub const ANDROID_SHELL_BACKEND_RULES: &[ShellBackendAccessRule] = &[
     ShellBackendAccessRule {
         host_tier: Some(AndroidHostTier::Unsupported),
@@ -124,7 +124,7 @@ pub struct FilePathScopeRule {
     pub decision: ShellFileScopeDecision,
 }
 
-// @table:decisions id=daemon_lite.android_file_path_scope_rules object=AndroidShellFileScopePolicy module=daemon_lite
+// @table:decisions id=daemon_lite.android_file_path_scope_rules object=TerminalSession module=daemon_lite
 pub const ANDROID_FILE_PATH_SCOPE_RULES: &[FilePathScopeRule] = &[
     FilePathScopeRule {
         host_tier: None,

@@ -18,7 +18,7 @@ export interface MacHotkeyTapTargetInput {
   readonly focusedWindowVisible: boolean;
 }
 
-// @table:decisions module=mac_hotkey_tap_policy object=MacHotkeyTapTargetPolicy
+// @table:decisions id=mac_hotkey_tap_policy.mac_hotkey_tap_target_rules module=mac_hotkey_tap_policy object=RemoteWindowStream
 export const MAC_HOTKEY_TAP_TARGET_RULES: readonly MacHotkeyTapTargetRule[] = Object.freeze([
   {
     appActive: true,

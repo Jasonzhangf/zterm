@@ -32,7 +32,7 @@ export interface CliAccountSlotServerErrorRow {
   readonly resolvedCode: AccountClientErrorCode | null;
 }
 
-// @table:decisions module=cli_account_client_chips object=CliAccountSlotServerErrorPolicy
+// @table:decisions id=cli_account_client_chips.cli_account_slot_server_error_table module=cli_account_client_chips object=RelayAccount
 export const CLI_ACCOUNT_SLOT_SERVER_ERROR_TABLE: readonly CliAccountSlotServerErrorRow[] =
   Object.freeze([
     { envelopeEligible: false, matchedPairKey: undefined, definitiveRejection: false, resolvedCode: null },
@@ -116,7 +116,7 @@ export interface CliAccountSlotHttpActionRow {
   readonly actionText: string;
 }
 
-// @table:decisions module=cli_account_client_chips object=CliAccountSlotHttpActionPolicy
+// @table:decisions id=cli_account_client_chips.cli_account_slot_http_action_table module=cli_account_client_chips object=RelayAccount
 export const CLI_ACCOUNT_SLOT_HTTP_ACTION_TABLE: readonly CliAccountSlotHttpActionRow[] =
   Object.freeze([
     { isUncertainSlotWrite: true, statusBucket: undefined, actionText: '请先重新读取云端槽位确认当前内容，再决定是否再次推送。' },
@@ -186,7 +186,7 @@ export interface CliAccountHttpResponseGateRow {
   readonly action: CliAccountHttpResponseGateAction;
 }
 
-// @table:decisions module=cli_account_client_chips object=CliAccountHttpResponseGatePolicy
+// @table:decisions id=cli_account_client_chips.cli_account_http_response_gate_table module=cli_account_client_chips object=RelayAccount
 export const CLI_ACCOUNT_HTTP_RESPONSE_GATE_TABLE: readonly CliAccountHttpResponseGateRow[] =
   Object.freeze([
     { isNonSlotAuthStatus: true, isSlotNotFoundStatus: undefined, responseOk: undefined, isSlotStage: undefined, action: 'throw-auth-invalid' },
@@ -250,7 +250,7 @@ export interface CliAccountRelayUrlValidateRow {
   readonly errorMessage: string | null;
 }
 
-// @table:decisions module=cli_account_client_chips object=CliAccountRelayBaseUrlPolicy
+// @table:decisions id=cli_account_client_chips.cli_account_relay_url_validate_table module=cli_account_client_chips object=RelayAccount
 export const CLI_ACCOUNT_RELAY_URL_VALIDATE_TABLE: readonly CliAccountRelayUrlValidateRow[] =
   Object.freeze([
     { hasNonEmptyString: false, isParseableUrl: undefined, isHttpOrHttpsProtocol: undefined, hasNoQueryOrHash: undefined, action: 'reject-missing-url', errorMessage: '缺少 relay 地址。' },

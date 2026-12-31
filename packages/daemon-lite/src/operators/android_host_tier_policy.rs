@@ -141,7 +141,7 @@ const ROOT_CAPS: &[&str] = &[
     "root-uinput",
 ];
 
-// @table:decisions id=daemon_lite.android_host_tier_rules object=AndroidHostTierPolicy module=daemon_lite
+// @table:decisions id=daemon_lite.android_host_tier_rules object=HostNode module=daemon_lite
 pub const ANDROID_HOST_TIER_RULES: &[AndroidHostTierRule] = &[
     AndroidHostTierRule {
         api_supported: Some(false),
@@ -292,7 +292,7 @@ pub struct ShellBackendAdvertiseRule {
     pub requires_tmux: bool,
 }
 
-// @table:decisions id=daemon_lite.android_shell_advertise_rules object=AndroidHostTierPolicy module=daemon_lite
+// @table:decisions id=daemon_lite.android_shell_advertise_rules object=HostNode module=daemon_lite
 pub const ANDROID_SHELL_ADVERTISE_RULES: &[ShellBackendAdvertiseRule] = &[
     ShellBackendAdvertiseRule {
         backend: "sh",

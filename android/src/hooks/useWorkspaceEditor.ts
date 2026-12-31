@@ -93,7 +93,7 @@ if ((selected.kind === 'tui')) return { layout, existing: undefined };
 }
 }
 
-// @table:decisions object=WorkspaceMutation module=workspace_editor
+// @table:decisions id=workspace_editor.mutations object=WorkspaceLayout module=workspace_editor
 const MUTATIONS = [
   { changed: null, lostPrimary: true, minCount: 1, maxCount: 1, op: 'confirm-only' },
   { changed: null, lostPrimary: true, minCount: 2, maxCount: MAX_QUAD_PANES, op: 'choose-focus' },
@@ -526,7 +526,7 @@ if ((current.current)) return undefined;
   return { editor, liveKey, groupRevisions, send, changeLayout, terminalTarget, discard: () => update() };
 }
 
-// @table:decisions id=workspace_editor.bind object=WorkspaceBinding module=workspace_editor
+// @table:decisions id=workspace_editor.bind object=WorkspaceLayout module=workspace_editor
 const BIND = [
   { minCount: 1, maxCount: 1, mode: '*', focus: 'selected', orientation: 'retain' },
   { minCount: 2, maxCount: MAX_QUAD_PANES, mode: 'none', focus: 'retain', orientation: 'expand' },

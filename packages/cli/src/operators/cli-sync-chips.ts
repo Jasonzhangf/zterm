@@ -21,7 +21,7 @@ export interface CliSyncPublishEntryDiffRow {
   readonly action: CliSyncPublishEntryAction;
 }
 
-// @table:decisions module=cli_sync_chips object=CliSyncPublishFileDeltaPolicy
+// @table:decisions id=cli_sync_chips.cli_sync_publish_entry_diff_table module=cli_sync_chips object=TerminalSession
 export const CLI_SYNC_PUBLISH_ENTRY_DIFF_TABLE: readonly CliSyncPublishEntryDiffRow[] =
   Object.freeze([
     { force: true, hasPrevEntry: undefined, matchesPrevDigestAndSize: undefined, action: 'upload-changed-file' },
@@ -87,7 +87,7 @@ export interface CliSyncPullEntryDispositionRow {
   readonly disposition: CliSyncPullEntryDisposition;
 }
 
-// @table:decisions module=cli_sync_chips object=CliSyncPullFileDispositionPolicy
+// @table:decisions id=cli_sync_chips.cli_sync_pull_entry_disposition_table module=cli_sync_chips object=TerminalSession
 export const CLI_SYNC_PULL_ENTRY_DISPOSITION_TABLE: readonly CliSyncPullEntryDispositionRow[] =
   Object.freeze([
     { matchesPreservePattern: true, force: undefined, localFileMatchesExpectedSize: undefined, cachedEntryMatchesStatAndSha: undefined, disposition: 'skip-preserved-entry' },
@@ -162,7 +162,7 @@ export interface CliSyncPullPruneRow {
   readonly action: CliSyncPullPruneAction;
 }
 
-// @table:decisions module=cli_sync_chips object=CliSyncPullPrunePolicy
+// @table:decisions id=cli_sync_chips.cli_sync_pull_prune_policy_table module=cli_sync_chips object=TerminalSession
 export const CLI_SYNC_PULL_PRUNE_POLICY_TABLE: readonly CliSyncPullPruneRow[] =
   Object.freeze([
     { presentInManifest: true, matchesPreservePattern: undefined, action: 'retain-manifest-entry' },
@@ -209,7 +209,7 @@ export interface CliSyncOsSchedulerBackendRow {
   readonly backend: CliSyncOsSchedulerBackend;
 }
 
-// @table:decisions module=cli_sync_chips object=CliSyncOsSchedulerBackendPolicy
+// @table:decisions id=cli_sync_chips.cli_sync_os_scheduler_backend_table module=cli_sync_chips object=TerminalSession
 export const CLI_SYNC_OS_SCHEDULER_BACKEND_TABLE: readonly CliSyncOsSchedulerBackendRow[] =
   Object.freeze([
     { skipByEnv: true, isDarwinPlatform: undefined, backend: 'skipped-by-env' },

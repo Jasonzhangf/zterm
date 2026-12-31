@@ -3,7 +3,7 @@
 import type { MacStageActiveElementKind } from './MacRemoteWindowStage';
 import type { RemoteWindowActiveEncoderGroup } from '@zterm/shared';
 
-// @table:decisions id=mac_remote_window_stage.mac_stage_focus_claim_rules module=mac_remote_window_stage object=MacRemoteWindowStage
+// @table:decisions id=mac_remote_window_stage.mac_stage_focus_claim_rules module=mac_remote_window_stage object=DesktopStage
 export const MAC_STAGE_FOCUS_CLAIM_RULES: readonly {
   readonly isActiveStage: boolean | null;
   readonly activeElementKind: MacStageActiveElementKind;
@@ -11,7 +11,7 @@ export const MAC_STAGE_FOCUS_CLAIM_RULES: readonly {
   readonly shouldClaimImeFocus: boolean;
 }[] = Object.freeze([{ isActiveStage: null, activeElementKind: 'local-editable', localEditableFocused: true, shouldClaimImeFocus: false }, { isActiveStage: null, activeElementKind: 'self-ime', localEditableFocused: false, shouldClaimImeFocus: false }, { isActiveStage: true, activeElementKind: 'other-remote-ime', localEditableFocused: false, shouldClaimImeFocus: true }, { isActiveStage: false, activeElementKind: 'other-remote-ime', localEditableFocused: false, shouldClaimImeFocus: false }, { isActiveStage: true, activeElementKind: 'other', localEditableFocused: false, shouldClaimImeFocus: true }, { isActiveStage: false, activeElementKind: 'other', localEditableFocused: false, shouldClaimImeFocus: false }]);
 
-// @table:decisions id=mac_remote_window_stage.mac_target_active_status_rules module=mac_remote_window_stage object=MacRemoteWindowStage
+// @table:decisions id=mac_remote_window_stage.mac_target_active_status_rules module=mac_remote_window_stage object=DesktopStage
 export const MAC_TARGET_ACTIVE_STATUS_RULES: readonly {
   readonly groupKind: RemoteWindowActiveEncoderGroup['kind'] | null;
   readonly statusKind: 'app-group' | 'standalone-app' | 'display' | 'idle';

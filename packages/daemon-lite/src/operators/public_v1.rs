@@ -1427,7 +1427,7 @@ mod tests {
         let chip = app_lease_chip().expect("app_lease_chip");
         assert_eq!(
             chip.ownership
-                .keys(&json!({ "daemonHostId": "dev-onto", "appId": "humanagent" })),
+                .keys(&json!({ "hostId": "dev-onto", "appId": "humanagent" })),
             Ok(("dev-onto", "humanagent"))
         );
 

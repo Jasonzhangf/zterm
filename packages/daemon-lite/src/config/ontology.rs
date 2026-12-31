@@ -2,6 +2,7 @@
 //! Stateful Transitions bound once through `pipeline_runtime::ontology::Ontology`
 //! and `appsdk-table-engine`.
 
+include!("../../../../rust/crates/zterm-protocol/src/ontology_objects.rs");
 include!("generated/ontology_tables.rs");
 use pipeline_runtime::ontology::{
     BoundRelation, ObjectRule, Ontology, Ownership, RelationRule, TransitionRule, Transitions,
@@ -126,7 +127,7 @@ fn bind_population(
     target: &'static str,
 ) -> Result<(BoundRelation<'static>, Ownership<'static>), &'static str> {
     let m = model()?;
-    let rel = m.relation("DaemonHost", "owns", target)?;
+    let rel = m.relation("HostNode", "owns", target)?;
     Ok((
         rel.bind("downward")?,
         Ownership::bind(rel.from, rel.rule, rel.to)?,
@@ -164,7 +165,7 @@ pub struct TransferOntologyChip {
 pub fn transfer_chip() -> Result<&'static TransferOntologyChip, &'static str> {
     static CHIP: OnceLock<Result<TransferOntologyChip, &'static str>> = OnceLock::new();
     cache_chip(&CHIP, || {
-        let (population, ownership) = bind_population("FileTransfer")?;
+        let (population, ownership) = bind_population("FileTransferJob")?;
         Ok(TransferOntologyChip { population, ownership })
     })
 }
@@ -178,11 +179,11 @@ pub struct AppLeaseOntologyChip {
 pub fn app_lease_chip() -> Result<&'static AppLeaseOntologyChip, &'static str> {
     static CHIP: OnceLock<Result<AppLeaseOntologyChip, &'static str>> = OnceLock::new();
     cache_chip(&CHIP, || {
-        let (population, ownership) = bind_population("RegisteredAppLease")?;
+        let (population, ownership) = bind_population("AppLease")?;
         Ok(AppLeaseOntologyChip {
             population,
             ownership,
-            transitions: model()?.transitions("RegisteredAppLease", APP_LEASE_TRANSITIONS)?,
+            transitions: model()?.transitions("AppLease", APP_LEASE_TRANSITIONS)?,
         })
     })
 }

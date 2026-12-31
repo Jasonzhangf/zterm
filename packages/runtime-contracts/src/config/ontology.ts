@@ -1,5 +1,5 @@
 // @policy-table
-// @table:objects module=runtime_contracts
+// Derived projection (canonical ontology: rust/crates/zterm-protocol/src/ontology_objects.rs)
 export const RUNTIME_CONTRACT_OBJECTS = Object.freeze([
   { object: 'RuntimeContractBoundary', idField: 'packageId', authorityStore: 'memory', derivedViews: 'contracts', owner: 'runtime_contracts', stateful: false },
   { object: 'ControlCommandEnvelope', idField: 'commandId', authorityStore: 'wire', derivedViews: 'controlOutcome', owner: 'control_plane', stateful: false },
@@ -7,7 +7,7 @@ export const RUNTIME_CONTRACT_OBJECTS = Object.freeze([
   { object: 'CompositeChipCircuit', idField: 'id', authorityStore: 'DAGPipe', derivedViews: 'inspect', owner: 'chip_compiler', stateful: false },
 ]);
 
-// @table:relations module=runtime_contracts
+// Derived projection (canonical ontology: rust/crates/zterm-protocol/src/ontology_objects.rs)
 export const RUNTIME_CONTRACT_RELATIONS = Object.freeze([
   { from: 'RuntimeContractBoundary', relation: 'defines', to: 'ControlCommandEnvelope', cardinality: '0..*', direction: 'downward' },
   { from: 'RuntimeContractBoundary', relation: 'defines', to: 'DataPlaneEnvelope', cardinality: '0..*', direction: 'downward' },

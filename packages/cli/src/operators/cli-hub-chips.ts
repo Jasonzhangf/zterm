@@ -40,7 +40,7 @@ export interface CliHubCommandDispatchRow {
   readonly action: CliHubCommandAction;
 }
 
-// @table:decisions module=cli_hub_chips object=CliHubCommandDispatchPolicy
+// @table:decisions id=cli_hub_chips.cli_hub_command_dispatch_table module=cli_hub_chips object=FileHubItem
 export const CLI_HUB_COMMAND_DISPATCH_TABLE: readonly CliHubCommandDispatchRow[] =
   Object.freeze([
     { scope: 'root', subcommand: '', action: 'help' },
@@ -122,7 +122,7 @@ export interface CliHubTtlPolicyRow {
   readonly multiplierMs: number;
 }
 
-// @table:decisions module=cli_hub_chips object=CliHubTtlPolicy
+// @table:decisions id=cli_hub_chips.cli_hub_ttl_policy_table module=cli_hub_chips object=FileHubItem
 export const CLI_HUB_TTL_POLICY_TABLE: readonly CliHubTtlPolicyRow[] = Object.freeze([
   { tokenKind: 'empty', mode: 'default', multiplierMs: DEFAULT_FILE_HUB_TTL_MS },
   { tokenKind: 'unlimited', mode: 'unlimited', multiplierMs: 0 },
@@ -182,7 +182,7 @@ export interface CliHubBackendAdmissionRow {
   readonly decision: CliHubBackendDecision;
 }
 
-// @table:decisions module=cli_hub_chips object=CliHubBackendAdmissionPolicy
+// @table:decisions id=cli_hub_chips.cli_hub_backend_admission_table module=cli_hub_chips object=FileHubItem
 export const CLI_HUB_BACKEND_ADMISSION_TABLE: readonly CliHubBackendAdmissionRow[] =
   Object.freeze([
     { useExplicitOverride: true, useAccessibleLocalMount: undefined, isUnconfigured: undefined, hasAccount: undefined, serverConnected: undefined, hasEffectiveRoot: undefined, decision: 'local-mount-override' },
@@ -253,7 +253,7 @@ export interface CliHubOptionClassifyRow {
   readonly normalized: string;
 }
 
-// @table:decisions module=cli_hub_chips object=CliHubDirectPathPolicy
+// @table:decisions id=cli_hub_chips.cli_hub_option_classify_table module=cli_hub_chips object=FileHubItem
 export const CLI_HUB_OPTION_CLASSIFY_TABLE: readonly CliHubOptionClassifyRow[] =
   Object.freeze([
     { domain: 'route-pref', value: 'auto', accepted: true, normalized: 'auto' },

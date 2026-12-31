@@ -36,7 +36,7 @@ export interface CliAppCliErrorCodeRow {
   readonly appErrorCode: AppErrorCode;
 }
 
-// @table:decisions module=cli_app_messaging_chips object=CliAppCliErrorCodePolicy
+// @table:decisions id=cli_app_messaging_chips.cli_app_error_code_table module=cli_app_messaging_chips object=GovernanceRuntime
 export const CLI_APP_ERROR_CODE_TABLE: readonly CliAppCliErrorCodeRow[] =
   Object.freeze([
     { isKnownCliCode: true, normalizedCode: 'cancelled', appErrorCode: 'cancelled' },
@@ -114,7 +114,7 @@ export interface CliAppFrameExitCodeRow {
   readonly exitCode: number;
 }
 
-// @table:decisions module=cli_app_messaging_chips object=CliAppFrameExitCodePolicy
+// @table:decisions id=cli_app_messaging_chips.cli_app_frame_exit_code_table module=cli_app_messaging_chips object=TransportMux
 export const CLI_APP_FRAME_EXIT_CODE_TABLE: readonly CliAppFrameExitCodeRow[] =
   Object.freeze([
     { frameCategory: 'app-error', isResultUnknownError: true, sendStatusBucket: 'none', exitCode: 3 },
@@ -193,7 +193,7 @@ export interface CliAppFileStartContinuationRow {
   readonly errorCode: AppErrorCode | null;
 }
 
-// @table:decisions module=cli_app_messaging_chips object=CliAppFileStartContinuationPolicy
+// @table:decisions id=cli_app_messaging_chips.cli_app_file_start_continuation_table module=cli_app_messaging_chips object=GovernanceRuntime
 export const CLI_APP_FILE_START_CONTINUATION_TABLE: readonly CliAppFileStartContinuationRow[] =
   Object.freeze([
     { startFrameKind: 'app-error', isReceivingStatus: undefined, isOffsetWithinBounds: undefined, action: 'passthrough-start-frame', errorCode: null },
@@ -280,7 +280,7 @@ export interface CliAppFileChunkStepRow {
   readonly errorCode: AppErrorCode | null;
 }
 
-// @table:decisions module=cli_app_messaging_chips object=CliAppFileChunkStepPolicy
+// @table:decisions id=cli_app_messaging_chips.cli_app_file_chunk_step_table module=cli_app_messaging_chips object=GovernanceRuntime
 export const CLI_APP_FILE_CHUNK_STEP_TABLE: readonly CliAppFileChunkStepRow[] =
   Object.freeze([
     { phase: 'pre-send', isChunkBoundaryAligned: false, bytesReadMatchesExpected: undefined, responseFrameKind: undefined, isResultUnknownStatus: undefined, hasNumericPersistedOffset: undefined, persistedOffsetMatchesExpected: undefined, action: 'emit-unaligned-offset-error', errorCode: 'invalid_chunk' },

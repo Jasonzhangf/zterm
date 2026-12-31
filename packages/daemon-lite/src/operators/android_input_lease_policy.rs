@@ -58,7 +58,7 @@ pub struct InputLeaseRule {
     pub advance_token: bool,
 }
 
-// @table:decisions id=daemon_lite.android_input_lease_rules object=AndroidInputLeasePolicy module=daemon_lite
+// @table:decisions id=daemon_lite.android_input_lease_rules object=AppLease module=daemon_lite
 pub const ANDROID_INPUT_LEASE_RULES: &[InputLeaseRule] = &[
     InputLeaseRule {
         incoming_holder_valid: Some(false),

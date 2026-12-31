@@ -96,7 +96,7 @@ pub fn resolve_focus_canvas_backend(facts: [bool; 3]) -> Result<FocusCanvasBacke
 }
 
 // Facts: [hasValidVideo, hasValidCrop]
-// @table:decisions id=zterm_network.atlas_focus_uv_crop_rules object=AtlasFocusUvCrop module=zterm_shared hit=unique
+// @table:decisions id=zterm_network.atlas_focus_uv_crop_rules object=DesktopStage module=zterm_shared hit=unique
 pub const ATLAS_FOCUS_UV_CROP_RULES: &[FlagRow<bool, 2>] = &[
     FlagRow { when: [IS, IS], out: true },
     FlagRow { when: [IS, NOT], out: false },
@@ -172,7 +172,7 @@ pub fn source_picker_visible_kinds(facts: [bool; 2]) -> Result<&'static [&'stati
 }
 
 // Facts: [supportsStream, groupStatusLiveOrSaved]
-// @table:decisions id=zterm_network.source_picker_shared_group_rules object=SourcePickerPolicy module=zterm_shared hit=unique
+// @table:decisions id=zterm_network.source_picker_shared_group_rules object=WorkspaceLayout module=zterm_shared hit=unique
 pub const SOURCE_PICKER_SHARED_GROUP_RULES: &[FlagRow<bool, 2>] = &[
     FlagRow { when: [NOT, ANY], out: false },
     FlagRow { when: [IS, NOT], out: false },

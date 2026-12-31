@@ -25,7 +25,7 @@ export interface CliMirrorEffectiveBoundsRow {
   readonly source: CliMirrorBoundsSource;
 }
 
-// @table:decisions module=cli_mirror_consumer_chips object=CliMirrorEffectiveBoundsPolicy
+// @table:decisions id=cli_mirror_consumer_chips.cli_mirror_effective_bounds_table module=cli_mirror_consumer_chips object=BufferMirror
 export const CLI_MIRROR_EFFECTIVE_BOUNDS_TABLE: readonly CliMirrorEffectiveBoundsRow[] =
   Object.freeze([
     { hasHead: true, headNotBehindCurrentBody: true, bodyMatchesSessionEpoch: undefined, source: 'use-head-bounds' },
@@ -90,7 +90,7 @@ export interface CliMirrorVisibleRequestRow {
   readonly route: CliMirrorVisibleRequestRouteAction;
 }
 
-// @table:decisions module=cli_mirror_consumer_chips object=CliMirrorVisibleRequestRoute
+// @table:decisions id=cli_mirror_consumer_chips.cli_mirror_visible_request_table module=cli_mirror_consumer_chips object=BufferMirror
 export const CLI_MIRROR_VISIBLE_REQUEST_TABLE: readonly CliMirrorVisibleRequestRow[] =
   Object.freeze([
     { hasVisibleDemand: false, hasHead: undefined, needsTailRefresh: undefined, route: 'noop-no-demand' },
@@ -152,7 +152,7 @@ export interface CliMirrorHeadEpochRow {
   readonly action: CliMirrorHeadEpochAction;
 }
 
-// @table:decisions module=cli_mirror_consumer_chips object=CliMirrorHeadEpochTransition
+// @table:decisions id=cli_mirror_consumer_chips.cli_mirror_head_epoch_table module=cli_mirror_consumer_chips object=BufferMirror
 export const CLI_MIRROR_HEAD_EPOCH_TABLE: readonly CliMirrorHeadEpochRow[] =
   Object.freeze([
     { startsNewEpoch: true, hasPositiveCeiling: true, clearsRejectedCeiling: undefined, action: 'reset-epoch-with-ceiling' },
@@ -238,7 +238,7 @@ export interface CliMirrorFrameRejectionRow {
   readonly repairStatus: 'unavailable' | 'dispatched' | 'pending' | null;
 }
 
-// @table:decisions module=cli_mirror_consumer_chips object=CliMirrorFrameRejectionPolicy
+// @table:decisions id=cli_mirror_consumer_chips.cli_mirror_frame_rejection_table module=cli_mirror_consumer_chips object=BufferMirror
 export const CLI_MIRROR_FRAME_REJECTION_TABLE: readonly CliMirrorFrameRejectionRow[] =
   Object.freeze([
     { isStaleFrame: true, isOlderThanRecordedError: undefined, hasRepairRange: undefined, alreadyDispatchedForTarget: undefined, disposition: 'keep-pending-only', repairStatus: null },

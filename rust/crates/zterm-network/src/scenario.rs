@@ -6,9 +6,9 @@
 //! 1. L0 `classify_network_path`: `(effective_relay, lan_direct)` -> `NetworkPathClass`
 //! 2. L1 `transition_scenario_fsm`: `(from_state, event, path_class, shared_with_lan,
 //!    explicit_lan_primary, is_atlas)` -> `(next_state, conflict_op, transition_rule_id)`
-//!    via `@table:transitions object=NetworkScenarioPolicy`
+//!    via `@table:transitions object=ConnectionRoute`
 //! 3. L1 `select_scenario_policy_bundle`: `next_state` -> `SelectedScenarioPolicy`
-//!    via `@table:decisions object=NetworkPolicyProfile` reading parameters from the locked
+//!    via `@table:decisions object=ConnectionRoute` reading parameters from the locked
 //!    `NetworkPolicyPayload` cold slot.
 
 include!("generated/scenario_tables.rs");

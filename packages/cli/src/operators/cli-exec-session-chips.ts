@@ -41,7 +41,7 @@ export interface CliExecSessionSelectRow {
   readonly action: CliExecSessionSelectAction;
 }
 
-// @table:decisions module=cli_exec_session_chips object=CliExecSessionSelectPolicy
+// @table:decisions id=cli_exec_session_chips.cli_exec_session_select_table module=cli_exec_session_chips object=TerminalSession
 export const CLI_EXEC_SESSION_SELECT_TABLE: readonly CliExecSessionSelectRow[] =
   Object.freeze([
     { targetKind: 'explicit-session', explicitMatchBucket: 'unique', hasBoundExactMatch: undefined, boundNameMatchBucket: undefined, catalogBucket: undefined, hasMainSession: undefined, action: 'use-matched-explicit' },

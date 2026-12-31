@@ -15,7 +15,7 @@ export interface ExternalDropOutcomeRule {
   readonly outcome: ExternalDropOutcome;
 }
 
-// @table:decisions id=quick_transfer_policy.external_drop_outcome module=quick_transfer_policy object=TransferHubItemDeliveryPolicy
+// @table:decisions id=quick_transfer_policy.external_drop_outcome module=quick_transfer_policy object=FileHubItem
 export const EXTERNAL_DROP_OUTCOME_RULES: readonly ExternalDropOutcomeRule[] = Object.freeze([
   { hasActiveRemotePanel: true, choice: 'open-remote', outcome: 'upload-and-open-remote' },
   { hasActiveRemotePanel: true, choice: 'paste-path-remote', outcome: 'upload-and-paste-path' },
@@ -85,7 +85,7 @@ export interface RemoteFileOpenDispositionRule {
   readonly disposition: RemoteFileOpenDisposition;
 }
 
-// @table:decisions id=quick_transfer_policy.remote_file_open_disposition module=quick_transfer_policy object=TransferHubItemDeliveryPolicy
+// @table:decisions id=quick_transfer_policy.remote_file_open_disposition module=quick_transfer_policy object=FileHubItem
 export const REMOTE_FILE_OPEN_DISPOSITION_RULES: readonly RemoteFileOpenDispositionRule[] = Object.freeze([
   { isExecutable: true, disposition: 'reveal-in-manager' },
   { isExecutable: false, disposition: 'open-default-app' },
@@ -185,7 +185,7 @@ export interface FileHubSortRule {
   readonly sign: 1 | -1;
 }
 
-// @table:decisions id=quick_transfer_policy.file_hub_sort module=quick_transfer_policy object=TransferHubItemDeliveryPolicy
+// @table:decisions id=quick_transfer_policy.file_hub_sort module=quick_transfer_policy object=FileHubItem
 export const FILE_HUB_SORT_RULES: readonly FileHubSortRule[] = Object.freeze([
   { field: 'time', direction: 'asc', primary: 'time', sign: 1 },
   { field: 'time', direction: 'desc', primary: 'time', sign: -1 },

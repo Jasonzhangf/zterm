@@ -32,7 +32,7 @@ export interface MacQuickBarShortcutRouteRow {
   readonly repeatIntervalMs: number;
 }
 
-// @table:decisions module=mac_quickbar_chips object=MacQuickBarShortcutRoutePolicy
+// @table:decisions id=mac_quickbar_chips.mac_quickbar_shortcut_route_table module=mac_quickbar_chips object=InputQueue
 export const MAC_QUICKBAR_SHORTCUT_ROUTE_TABLE: readonly MacQuickBarShortcutRouteRow[] = Object.freeze([
   { hasSequence: true, hasModifier: undefined, shortcutKind: 'phrase', rowBucket: 'combo-row', dispatchKind: 'send-text', repeatIntervalMs: REMOTE_WINDOW_SHORTCUT_TEXT_REPEAT_MS },
   { hasSequence: false, hasModifier: true, shortcutKind: 'combo', rowBucket: 'combo-row', dispatchKind: 'send-key', repeatIntervalMs: REMOTE_WINDOW_SHORTCUT_KEY_REPEAT_MS },

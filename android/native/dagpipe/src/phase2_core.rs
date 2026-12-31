@@ -586,7 +586,7 @@ pub struct AndroidNetworkRetireRow {
 }
 
 #[rustfmt::skip]
-// @table:decisions module=phase2_core object=AndroidNetworkRetirePolicy
+// @table:decisions id=phase2_core.android_network_retire_table module=phase2_core object=ConnectionRoute
 pub const ANDROID_NETWORK_RETIRE_TABLE: &[AndroidNetworkRetireRow] = &[
     AndroidNetworkRetireRow { has_generation: false, is_new_network: Some(true), in_backoff_state: Some(true), confirmed_offline_lost: None, action: AndroidNetworkRetireAction::ImmediateReconnectFromBackoff },
     AndroidNetworkRetireRow { has_generation: false, is_new_network: Some(true), in_backoff_state: Some(false), confirmed_offline_lost: None, action: AndroidNetworkRetireAction::StartOrContinueIdle },
@@ -692,7 +692,7 @@ pub struct AndroidSendAdmissionRow {
 }
 
 #[rustfmt::skip]
-// @table:decisions module=phase2_core object=AndroidSendAdmissionPolicy
+// @table:decisions id=phase2_core.android_send_admission_table module=phase2_core object=ConnectionRoute
 pub const ANDROID_SEND_ADMISSION_TABLE: &[AndroidSendAdmissionRow] = &[
     AndroidSendAdmissionRow { stopped: true, missing_required_channel: None, input_sendable: None, transport_ready: None, is_channel_close: None, queue_idle: None, can_control_bypass_bulk: None, has_safe_channel_id: None, action: AndroidSendAdmissionAction::RejectTargetStopped },
     AndroidSendAdmissionRow { stopped: false, missing_required_channel: Some(true), input_sendable: None, transport_ready: None, is_channel_close: None, queue_idle: None, can_control_bypass_bulk: None, has_safe_channel_id: None, action: AndroidSendAdmissionAction::RejectChannelNotOpen },
@@ -834,7 +834,7 @@ pub struct AndroidSendRetryRow {
 }
 
 #[rustfmt::skip]
-// @table:decisions module=phase2_core object=AndroidSendRetryPolicy
+// @table:decisions id=phase2_core.android_send_retry_table module=phase2_core object=ConnectionRoute
 pub const ANDROID_SEND_RETRY_TABLE: &[AndroidSendRetryRow] = &[
     AndroidSendRetryRow { transport_invalid: true, drop_deferred: Some(true), park_current_epoch: None, input_sendable: None, high_water_congested: None, draining_hold: None, clear_draining_before_send: None, action: AndroidSendRetryPrecheckAction::DropDeferredForChannel },
     AndroidSendRetryRow { transport_invalid: true, drop_deferred: Some(false), park_current_epoch: Some(true), input_sendable: None, high_water_congested: None, draining_hold: None, clear_draining_before_send: None, action: AndroidSendRetryPrecheckAction::ParkForReconnectCurrentEpoch },
@@ -961,7 +961,7 @@ pub struct AndroidRtcFlowDrainRow {
 }
 
 #[rustfmt::skip]
-// @table:decisions module=phase2_core object=AndroidRtcFlowDrainPolicy
+// @table:decisions id=phase2_core.android_rtc_flow_drain_table module=phase2_core object=ConnectionRoute
 pub const ANDROID_RTC_FLOW_DRAIN_TABLE: &[AndroidRtcFlowDrainRow] = &[
     AndroidRtcFlowDrainRow { unstall: true, clear_drain: true, retry_pending: Some(false), action: AndroidRtcFlowDrainAction::UnstallClearDrainAndResume },
     AndroidRtcFlowDrainRow { unstall: true, clear_drain: false, retry_pending: Some(false), action: AndroidRtcFlowDrainAction::UnstallAndResume },

@@ -2,10 +2,10 @@
 
 import type { MacNetworkPolicyProfileRule } from './MacRemoteWindowClient';
 
-// @table:decisions object=NetworkRoute module=MacRemoteWindowClient
+// @table:decisions id=MacRemoteWindowClient.mac_network_policy_profile_rules object=ConnectionRoute module=MacRemoteWindowClient
 export const MAC_NETWORK_POLICY_PROFILE_RULES: readonly MacNetworkPolicyProfileRule[] = Object.freeze([{ policy: 'weak-net-stable', isLanHost: true, sharpPreset: null, locked4k: null, applyWeakNetCap: false }, { policy: 'weak-net-stable', isLanHost: false, sharpPreset: false, locked4k: false, applyWeakNetCap: true }, { policy: 'weak-net-stable', isLanHost: false, sharpPreset: true, locked4k: null, applyWeakNetCap: false }, { policy: 'weak-net-stable', isLanHost: false, sharpPreset: false, locked4k: true, applyWeakNetCap: false }, { policy: 'auto', isLanHost: null, sharpPreset: null, locked4k: null, applyWeakNetCap: false }, { policy: 'high-quality', isLanHost: null, sharpPreset: null, locked4k: null, applyWeakNetCap: false }]);
 
-// @table:decisions object=MacRemoteWindowStage module=MacRemoteWindowClient
+// @table:decisions id=MacRemoteWindowClient.mac_workspace_atlas_request_rules object=DesktopStage module=MacRemoteWindowClient
 export const MAC_WORKSPACE_ATLAS_REQUEST_RULES: readonly {
   readonly multiAppCount: boolean | null;
   readonly allAppWindows: boolean | null;

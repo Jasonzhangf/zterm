@@ -93,7 +93,7 @@ export type CliTargetResponseDecisionRow = {
   readonly action: CliTargetResponseSettlementAction;
 };
 
-// @table:decisions module=cli-connection object=CliTargetResponsePolicy
+// @table:decisions id=cli_connection.cli_target_response_decision_table module=cli-connection object=RemoteWindowStream
 export const CLI_TARGET_RESPONSE_DECISION_TABLE: readonly CliTargetResponseDecisionRow[] = Object.freeze([
   { isServerError: true, isCatalogSessions: undefined, isSnapshotIdentityMismatch: undefined, isValidSnapshotResult: undefined, action: 'reject-server-error' },
   { isServerError: false, isCatalogSessions: true, isSnapshotIdentityMismatch: undefined, isValidSnapshotResult: undefined, action: 'resolve-catalog-sessions' },
@@ -172,7 +172,7 @@ export type CliMuxReadyAdmissionRow = {
   readonly action: CliMuxReadyAdmissionAction;
 };
 
-// @table:decisions module=cli_connection_chips object=CliMuxReadyAdmission
+// @table:decisions id=cli_connection_chips.cli_mux_ready_admission_table module=cli_connection_chips object=TransportMux
 export const CLI_MUX_READY_ADMISSION_TABLE: readonly CliMuxReadyAdmissionRow[] = Object.freeze([
   { isExpectedAttemptState: false, isHostIdentityMatched: undefined, action: 'fail-unexpected-mux-ready' },
   { isExpectedAttemptState: true, isHostIdentityMatched: false, action: 'fail-daemon-binding-mismatch' },
@@ -234,7 +234,7 @@ export type CliChannelOpenedAdmissionRow = {
   readonly action: CliChannelOpenedAdmissionAction;
 };
 
-// @table:decisions module=cli_connection_chips object=CliChannelOpenedAdmission
+// @table:decisions id=cli_connection_chips.cli_channel_opened_admission_table module=cli_connection_chips object=TransportMux
 export const CLI_CHANNEL_OPENED_ADMISSION_TABLE: readonly CliChannelOpenedAdmissionRow[] = Object.freeze([
   { hasPendingOpen: false, identityMatches: undefined, action: 'close-unexpected-channel' },
   { hasPendingOpen: true, identityMatches: false, action: 'reject-identity-mismatch' },
@@ -285,7 +285,7 @@ export type CliMuxErrorDispositionRow = {
   readonly action: CliMuxErrorDispositionAction;
 };
 
-// @table:decisions module=cli_connection_chips object=CliMuxErrorDisposition
+// @table:decisions id=cli_connection_chips.cli_mux_error_disposition_table module=cli_connection_chips object=TransportMux
 export const CLI_MUX_ERROR_DISPOSITION_TABLE: readonly CliMuxErrorDispositionRow[] = Object.freeze([
   { hasPendingChannelOpen: true, isConnectionReady: undefined, action: 'reject-pending-channel-open' },
   { hasPendingChannelOpen: false, isConnectionReady: false, action: 'fail-initial-mux-attempt' },

@@ -1,5 +1,5 @@
 // @policy-table
-// @table:objects module=zterm_cli
+// Derived projection (canonical ontology: rust/crates/zterm-protocol/src/ontology_objects.rs)
 export const CLI_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'CliProcess', idField: 'pid', authorityStore: 'main.ts', derivedViews: 'stdout', owner: 'cli', stateful: true },
   { object: 'CliSlotBinding', idField: 'slotId', authorityStore: 'slot-store.ts', derivedViews: 'slots.json', owner: 'cli', stateful: true },
@@ -49,7 +49,7 @@ export const CLI_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'CliExecSessionSelectPolicy', idField: 'targetKind', authorityStore: 'operators/cli-exec-session-chips.ts', derivedViews: 'CliViewportSession', owner: 'cli_exec_session_chips', stateful: false },
 ]);
 
-// @table:relations module=zterm_cli
+// Derived projection (canonical ontology: rust/crates/zterm-protocol/src/ontology_objects.rs)
 export const CLI_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'CliProcess', relation: 'owns', to: 'CliSlotBinding', cardinality: '0..64', direction: 'downward' },
   { from: 'CliProcess', relation: 'owns', to: 'CliAccountSession', cardinality: '0..8', direction: 'downward' },

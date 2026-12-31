@@ -76,7 +76,7 @@ if ((node.type === 'leaf')) {
 }
 }
 
-// @table:decisions id=zterm_shared.tree_seam_policy_rules object=PreviewRailGesture module=zterm_shared
+// @table:decisions id=zterm_shared.tree_seam_policy_rules object=InputQueue module=zterm_shared
 const TREE_SEAM_POLICY_RULES: ReadonlyArray<{
   readonly desktop: boolean;
   readonly seamPx: number;
