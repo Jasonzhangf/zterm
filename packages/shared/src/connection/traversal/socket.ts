@@ -40,7 +40,7 @@ import {
 } from './socket-helpers';
 import { WebRtcBackend, WebSocketBackend } from './socket-backends';
 import { monitorStandbyMux } from './standby-mux';
-import { buildTerminalMuxHello, isTerminalMuxServerFrame } from '../protocol';
+import { buildTerminalMuxHello, parseTerminalMuxServerFrame } from '../protocol';
 import {
   TRAVERSAL_CANDIDATE_BATCH_PLAN_CHIPS,
   TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE,
@@ -609,12 +609,12 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         onmessage: (event) => {
           let isValidMuxReadyForStandby = false;
           if (this.raceHello && !attempt.settled && !(attempt.advanced && !attempt.settled) && !this.closedByClient) {
-            let frame: unknown;
-            try { frame = typeof event.data === 'string' ? JSON.parse(event.data) : null; }
-            catch { frame = null; }
-            isValidMuxReadyForStandby = isTerminalMuxServerFrame(frame)
+            const frame = typeof event.data === 'string' ? parseTerminalMuxServerFrame(event.data) : null;
+            isValidMuxReadyForStandby = Boolean(
+              frame
               && frame.type === 'mux-ready'
-              && frame.payload.daemonHostId === this.standbyHostId;
+              && frame.payload.daemonHostId === this.standbyHostId,
+            );
           }
           const messageAction = TRAVERSAL_STANDARD_MESSAGE_ROUTE_CHIPS.run(TRAVERSAL_STANDARD_MESSAGE_ROUTE_TABLE, {
             isAdvanced: attempt.advanced,

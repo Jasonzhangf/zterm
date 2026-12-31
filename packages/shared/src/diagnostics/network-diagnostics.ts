@@ -1,6 +1,6 @@
 import { applyBearerAuthHeader, buildBearerAuthHeader } from '../connection/auth-headers';
 import { isPrivateLanIpv4EndpointHost, isTailscaleEndpointHost } from '../connection/bridge-route-auth-table';
-import { sendWireJsonFrame } from '../connection/protocol';
+import { parseWireTypedMessage, sendWireJsonFrame } from '../connection/protocol';
 import type { RelayPresence } from '../connection/relay-directory';
 import {
   CLIENT_PLATFORM_LABEL_TABLE,
@@ -949,16 +949,12 @@ return undefined;
         }
       };
       ws.onmessage = (ev) => {
-        try {
-          const parsed = JSON.parse(String(ev.data)) as { type?: string; reason?: string };
-                    if ((parsed?.type === 'relay-error')) finish({
-              ok: false,
-              serverUrl: wsBase,
-              error: parsed.reason || 'Relay 拒绝诊断上报',
-            });
-        } catch {
-          // ignore non-JSON frames
-        }
+        const parsed = parseWireTypedMessage(ev.data) as { type: string; reason?: string } | null;
+        if ((parsed?.type === 'relay-error')) finish({
+          ok: false,
+          serverUrl: wsBase,
+          error: parsed.reason || 'Relay 拒绝诊断上报',
+        });
       };
       ws.onerror = () => {
         finish({ ok: false, serverUrl: wsBase, error: 'Relay WebSocket 连接失败' });

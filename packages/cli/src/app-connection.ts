@@ -9,7 +9,7 @@ import {
   validateAppServerFrame,
 } from '../../shared/src/connection/app-protocol.js';
 import { buildBearerAuthHeader } from '../../shared/src/connection/auth-headers.js';
-import { encodeWireJsonFrame, sendWireJsonFrame } from '../../shared/src/connection/protocol.js';
+import { decodeWireJsonObject, encodeWireJsonFrame, sendWireJsonFrame } from '../../shared/src/connection/protocol.js';
 import {
   AppCliError,
   buildLocalAppUrl,
@@ -116,7 +116,8 @@ export class AppClientConnection {
 
     ws.on('message', (raw) => {
       try {
-        const parsed: unknown = JSON.parse(typeof raw === 'string' ? raw : Buffer.from(raw as ArrayBuffer).toString('utf8'));
+        const parsed = decodeWireJsonObject(raw);
+        if (!parsed) throw new Error('invalid JSON object');
         this.handleServerFrame(validateAppServerFrame(parsed));
       } catch {
         this.rejectAllPending(new AppCliError('invalid_frame', 'local /app returned an invalid frame'));
@@ -253,7 +254,8 @@ const ready = await new Promise<AppReadyPayload>((resolve, reject) => {
       timer.unref?.();
       const onMessage = (raw: WebSocket.RawData) => {
         try {
-          const parsed: unknown = JSON.parse(typeof raw === 'string' ? raw : Buffer.from(raw as ArrayBuffer).toString('utf8'));
+          const parsed = decodeWireJsonObject(raw);
+          if (!parsed) throw new Error('invalid JSON object');
           const frame = validateAppServerFrame(parsed);
                     if ((frame.type === 'app-ready' && frame.payload.requestId === requestId)) {
             cleanup();

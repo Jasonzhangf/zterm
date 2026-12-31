@@ -1,3 +1,4 @@
+import { resolveDefaultBrowserStorage } from '../fsm/storage-schema-table';
 import { decideWorkspaceExact } from '../workspace/workspace-policy-wasm';
 import { REMOTE_WINDOW_SHORTCUT_SYNC_DECISION_TABLE } from './remote-window-shortcuts.tables.generated';
 
@@ -677,7 +678,8 @@ export function readCanonicalRemoteWindowShortcutsCache(
   storage?: Pick<Storage, 'getItem'> | null,
 ): SyncedRemoteWindowShortcutCatalogSnapshot | null {
   try {
-    const raw = storage?.getItem(REMOTE_WINDOW_SHORTCUTS_STORAGE_KEY) ?? null;
+    const resolvedStorage = storage === undefined ? resolveDefaultBrowserStorage('local') : storage;
+    const raw = resolvedStorage?.getItem(REMOTE_WINDOW_SHORTCUTS_STORAGE_KEY) ?? null;
     if (raw) {
       const parsed = JSON.parse(raw) as { items?: unknown; updatedAt?: unknown };
       return {
@@ -686,7 +688,7 @@ export function readCanonicalRemoteWindowShortcutsCache(
       };
     }
     for (const key of LEGACY_SHORTCUT_CACHE_KEYS) {
-      const legacyRaw = storage?.getItem(key) ?? null;
+      const legacyRaw = resolvedStorage?.getItem(key) ?? null;
       if (!legacyRaw) continue;
       const parsed = JSON.parse(legacyRaw) as unknown;
       const items = Array.isArray(parsed)
@@ -714,7 +716,8 @@ export function writeCanonicalRemoteWindowShortcutsCache(
     updatedAt: normalizeRemoteWindowShortcutUpdatedAt(snapshot.updatedAt),
   };
   try {
-    storage?.setItem(REMOTE_WINDOW_SHORTCUTS_STORAGE_KEY, JSON.stringify(normalized));
+    const resolvedStorage = storage === undefined ? resolveDefaultBrowserStorage('local') : storage;
+    resolvedStorage?.setItem(REMOTE_WINDOW_SHORTCUTS_STORAGE_KEY, JSON.stringify(normalized));
   } catch {
     // ignore storage quota errors
   }

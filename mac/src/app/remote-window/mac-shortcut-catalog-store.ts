@@ -10,6 +10,7 @@ import {
   pushAccountRemoteWindowShortcuts,
   readCanonicalRemoteWindowShortcutsCache,
   reconcileRemoteWindowShortcutCatalog,
+  resolveDefaultBrowserStorage,
   type SyncedRemoteWindowShortcutCatalogSnapshot,
   type SyncedRemoteWindowShortcutItem,
 } from '@zterm/shared';
@@ -97,6 +98,13 @@ export const MAC_SHORTCUT_CATALOG_STORAGE_TABLE = createStorageSchemaTable({
     parse: (raw) => parseCatalogEnvelope(raw),
     serialize: (envelope) => JSON.stringify(envelope),
   },
+  legacyCatalogV2: {
+    kind: 'custom',
+    key: MAC_LEGACY_SHORTCUT_CATALOG_V2_KEY,
+    fallback: EMPTY_ENVELOPE,
+    parse: (raw) => parseCatalogEnvelope(raw),
+    serialize: (envelope) => JSON.stringify(envelope),
+  },
 });
 
 const macShortcutCatalogChannel = createTypedSignalChannel<SyncedRemoteWindowShortcutCatalogSnapshot>();
@@ -145,14 +153,14 @@ export function resetMacShortcutCatalogCacheForTests(): void {
 
 export function readMacShortcutCatalogSnapshot(): SyncedRemoteWindowShortcutCatalogSnapshot {
   const stored = MAC_SHORTCUT_CATALOG_STORAGE_TABLE.catalog.read();
-  if (stored.items.length === 0 && stored.updatedAt === 0 && typeof window !== 'undefined') {
-    const legacyV2 = parseCatalogEnvelope(window.localStorage.getItem(MAC_LEGACY_SHORTCUT_CATALOG_V2_KEY));
+  if (stored.items.length === 0 && stored.updatedAt === 0 && resolveDefaultBrowserStorage('local')) {
+    const legacyV2 = MAC_SHORTCUT_CATALOG_STORAGE_TABLE.legacyCatalogV2.read();
     if (legacyV2.items.length > 0 || legacyV2.updatedAt > 0) {
       const migrated = materializeSnapshot(legacyV2);
       cachedSnapshot = migrated;
       return migrated;
     }
-    const canonicalFallback = readCanonicalRemoteWindowShortcutsCache(window.localStorage);
+    const canonicalFallback = readCanonicalRemoteWindowShortcutsCache(resolveDefaultBrowserStorage('local'));
     if (canonicalFallback && canonicalFallback.items.length > 0) {
       cachedSnapshot = canonicalFallback;
       return canonicalFallback;

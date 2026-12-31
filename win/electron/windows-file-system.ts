@@ -1,12 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { IpcMain, OpenDialogOptions, OpenDialogReturnValue } from 'electron';
-
-export const WINDOWS_FILE_SYSTEM_CHANNELS = {
-  readdir: 'zterm:windows:fs:readdir',
-  readFile: 'zterm:windows:fs:read-file',
-  selectDirectory: 'zterm:windows:fs:select-directory',
-} as const;
+import type { OpenDialogOptions, OpenDialogReturnValue } from 'electron';
+import {
+  DesktopGatewayError,
+  type DesktopCommandHandler,
+  type SelectDirectoryPayload,
+} from '@zterm/desktop-gateway';
 
 export interface WindowsLocalFileEntry {
   name: string;
@@ -84,21 +83,42 @@ export function createWindowsLocalFileSystemService(): WindowsLocalFileSystemSer
   };
 }
 
-export function registerWindowsFileSystemIpcHandlers(
-  ipcMain: Pick<IpcMain, 'handle'>,
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function readRequiredParam(value: unknown, field: 'dirPath' | 'filePath', message: string): string {
+  if (!isRecord(value) || typeof value[field] !== 'string' || value[field].trim().length === 0) {
+    throw new DesktopGatewayError('INVALID_PARAMS', message);
+  }
+  return value[field];
+}
+
+export function registerWindowsFileSystemGatewayCommands(
+  gateway: Pick<DesktopCommandHandler, 'register'>,
   options: { service?: WindowsLocalFileSystemService; showOpenDialog?: ShowOpenDialog } = {},
-) {
+): void {
   const service = options.service ?? createWindowsLocalFileSystemService();
-  ipcMain.handle(WINDOWS_FILE_SYSTEM_CHANNELS.readdir, (_event, payload: { dirPath: string }) =>
-    service.readdir(payload.dirPath));
-  ipcMain.handle(WINDOWS_FILE_SYSTEM_CHANNELS.readFile, (_event, payload: { filePath: string }) =>
-    service.readFile(payload.filePath));
-  ipcMain.handle(WINDOWS_FILE_SYSTEM_CHANNELS.selectDirectory, async () => {
-    if (!options.showOpenDialog) return { ok: false, error: 'Directory selection is unavailable' };
+  gateway.register('desktop.listDir', async (params) => {
+    const dirPath = readRequiredParam(params, 'dirPath', 'dirPath required');
+    const result = await service.readdir(dirPath);
+    if (!result.ok) throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', result.error ?? 'directory read failed');
+    return { path: result.path, entries: result.entries };
+  });
+  gateway.register('desktop.readFile', async (params) => {
+    const filePath = readRequiredParam(params, 'filePath', 'filePath required');
+    const result = await service.readFile(filePath);
+    if (!result.ok) throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', result.error ?? 'file read failed');
+    return { dataBase64: result.dataBase64, size: result.size };
+  });
+  gateway.register('desktop.selectDirectory', async (): Promise<SelectDirectoryPayload> => {
+    if (!options.showOpenDialog) {
+      throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', 'Directory selection is unavailable');
+    }
     const result = await options.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
     if (result.canceled || !result.filePaths[0]) {
-      return { ok: false, canceled: true, error: 'Directory selection canceled' };
+      return { canceled: true };
     }
-    return { ok: true, path: path.resolve(result.filePaths[0]) };
+    return { canceled: false, path: path.resolve(result.filePaths[0]) };
   });
 }

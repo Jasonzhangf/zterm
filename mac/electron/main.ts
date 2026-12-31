@@ -21,8 +21,10 @@ import { LocalTmuxManager, sendInputToSession } from './local-tmux.js';
 import {
   registerDesktopGatewayCommandTable,
   registerIpcEndpointTable,
+  registerIpcEventTable,
   type DesktopGatewayCommandRow,
   type IpcEndpointRow,
+  type IpcEventRow,
 } from './ipc-rate-guard.js';
 import {
   checkForMacUpdates,
@@ -33,6 +35,7 @@ import {
 } from './mac-updater.js';
 import {
   createMacLocalFileSystemService,
+  promptMacDirectorySelection,
   registerMacFileSystemIpcHandlers,
   resolveDefaultMacDownloadDir,
 } from './file-system.js';
@@ -905,6 +908,10 @@ if ((!created)) throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE',
 const result = await localFileSystem.readFile(params.filePath);
 if ((!result.ok)) throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', result.error ?? 'file read failed'); return (async () => ({ dataBase64: result.dataBase64, size: result.size }))();
 },
+  },
+  {
+    command: 'desktop.selectDirectory',
+    handler: () => promptMacDirectorySelection((options) => dialog.showOpenDialog(options)),
   },
 ];
 
@@ -2097,30 +2104,37 @@ app.whenReady().then(async () => {
   installMainAppMenu(macWindowManager);
   }
 
-  ipcMain.on('zterm:remote-window:capture-shortcuts', (event, active: boolean) => {
+  const MAC_MAIN_IPC_EVENT_TABLE: readonly IpcEventRow[] = [
+    {
+      channel: 'zterm:remote-window:capture-shortcuts',
+      handler: (event, active: boolean) => {
         if ((active)) capturedShortcutWebContents.add(event.sender.id); else {
-    capturedShortcutWebContents.delete(event.sender.id);
-    interceptedDownCodes.delete(event.sender.id);
-    }
-    writeMacInputDiag({ src: 'capture-shortcuts', active: Boolean(active), captured: capturedShortcutWebContents.has(event.sender.id), winId: event.sender.id });
-    syncHotkeyTapState();
-  });
-
-  ipcMain.on('zterm:remote-window:input-diag', (event, entry: Record<string, unknown>) => {
+          capturedShortcutWebContents.delete(event.sender.id);
+          interceptedDownCodes.delete(event.sender.id);
+        }
+        writeMacInputDiag({ src: 'capture-shortcuts', active: Boolean(active), captured: capturedShortcutWebContents.has(event.sender.id), winId: event.sender.id });
+        syncHotkeyTapState();
+      },
+    },
+    {
+      channel: 'zterm:remote-window:input-diag',
+      handler: (event, entry: Record<string, unknown>) => {
         if ((entry && typeof entry === 'object')) writeMacInputDiag({
-      src: typeof entry.src === 'string' ? entry.src : 'renderer',
-      phase: typeof entry.phase === 'string' ? entry.phase : undefined,
-      code: typeof entry.code === 'string' ? entry.code : undefined,
-      metaKey: typeof entry.metaKey === 'boolean' ? entry.metaKey : undefined,
-      inputType: typeof entry.inputType === 'string' ? entry.inputType : undefined,
-      textLen: typeof entry.textLen === 'number' ? entry.textLen : undefined,
-      isComposing: typeof entry.isComposing === 'boolean' ? entry.isComposing : undefined,
-      action: typeof entry.action === 'string' ? entry.action : undefined,
-      active: typeof entry.active === 'boolean' ? entry.active : undefined,
-      captured: capturedShortcutWebContents.has(event.sender.id),
-      winId: event.sender.id,
-    });
-  });
+          src: typeof entry.src === 'string' ? entry.src : 'renderer',
+          phase: typeof entry.phase === 'string' ? entry.phase : undefined,
+          code: typeof entry.code === 'string' ? entry.code : undefined,
+          metaKey: typeof entry.metaKey === 'boolean' ? entry.metaKey : undefined,
+          inputType: typeof entry.inputType === 'string' ? entry.inputType : undefined,
+          textLen: typeof entry.textLen === 'number' ? entry.textLen : undefined,
+          isComposing: typeof entry.isComposing === 'boolean' ? entry.isComposing : undefined,
+          action: typeof entry.action === 'string' ? entry.action : undefined,
+          active: typeof entry.active === 'boolean' ? entry.active : undefined,
+          captured: capturedShortcutWebContents.has(event.sender.id),
+          winId: event.sender.id,
+        });
+      },
+    },
+  ];
 
   registerDesktopGatewayCommandTable(
     desktopCommandHandler,
@@ -2128,6 +2142,7 @@ app.whenReady().then(async () => {
     (msg) => new DesktopGatewayError('INVALID_PARAMS', msg),
   );
   registerIpcEndpointTable(ipcMain, MAC_MAIN_IPC_ENDPOINT_TABLE);
+  registerIpcEventTable(ipcMain, MAC_MAIN_IPC_EVENT_TABLE);
   registerMacFileSystemIpcHandlers(ipcMain, {
     service: localFileSystem,
     showOpenDialog: (options) => dialog.showOpenDialog(options),

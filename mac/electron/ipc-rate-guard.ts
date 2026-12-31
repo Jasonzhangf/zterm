@@ -1,4 +1,4 @@
-import type { IpcMain, IpcMainInvokeEvent } from 'electron';
+import type { IpcMain, IpcMainEvent, IpcMainInvokeEvent } from 'electron';
 
 export interface IpcRatePolicy {
   readonly minIntervalMs: number;
@@ -172,4 +172,16 @@ export function registerDesktopGatewayCommandTable(
 if ((row.schema && !validateObjectParamSchema(params, row.schema))) throw onInvalidParams(row.invalidParamsMessage ?? `${Object.keys(row.schema).join(', ')} required`);
 return row.handler(params);
 });
+}
+
+export interface IpcEventRow {
+  readonly channel: string;
+  readonly handler: (event: IpcMainEvent, ...args: any[]) => void;
+}
+
+export function registerIpcEventTable(
+  ipc: { on: (channel: string, listener: (event: IpcMainEvent, ...args: any[]) => void) => unknown },
+  table: readonly IpcEventRow[],
+): void {
+  for (const row of table) ipc.on(row.channel, row.handler);
 }

@@ -9,7 +9,12 @@ import {
   buildTerminalMuxTargetMessage,
   classifyTerminalMuxClientFrameLane,
   classifyTerminalMuxClientMessage,
+  decodeWireJsonObject,
+  decodeWireJsonText,
   encodeWireJsonFrame,
+  parseTerminalMuxClientFrame,
+  parseTerminalMuxServerFrame,
+  parseWireTypedMessage,
   sendBridgeClientMessage,
   sendTerminalMuxClientFrame,
   isTerminalMuxDebugClientMessageType,
@@ -891,5 +896,24 @@ describe('wire json exit operators', () => {
       '{"type":"ping"}',
       '{"type":"mux-ping","payload":{"sentAt":42}}',
     ]);
+  });
+
+  it('decodes and validates wire json ingress frames symmetrically', () => {
+    const encoder = new TextEncoder();
+    const bytes = encoder.encode('{"type":"mux-ping","payload":{"sentAt":7}}');
+    expect(decodeWireJsonText(bytes)).toBe('{"type":"mux-ping","payload":{"sentAt":7}}');
+    expect(decodeWireJsonText(bytes.buffer)).toBe('{"type":"mux-ping","payload":{"sentAt":7}}');
+    expect(decodeWireJsonText(123)).toBeNull();
+    expect(decodeWireJsonObject('[1,2,3]')).toBeNull();
+    expect(decodeWireJsonObject('{broken')).toBeNull();
+    expect(parseWireTypedMessage('{"noType":true}')).toBeNull();
+    expect(parseWireTypedMessage('{"type":"ping"}')).toEqual({ type: 'ping' });
+    expect(parseTerminalMuxClientFrame(bytes)).toEqual({ type: 'mux-ping', payload: { sentAt: 7 } });
+    expect(parseTerminalMuxClientFrame('{"type":"mux-ping","payload":{"sentAt":"bad"}}')).toBeNull();
+    expect(parseTerminalMuxServerFrame('{"type":"mux-pong","payload":{"sentAt":1,"receivedAt":2}}')).toEqual({
+      type: 'mux-pong',
+      payload: { sentAt: 1, receivedAt: 2 },
+    });
+    expect(parseTerminalMuxServerFrame('{"type":"mux-pong","payload":{"sentAt":1}}')).toBeNull();
   });
 });

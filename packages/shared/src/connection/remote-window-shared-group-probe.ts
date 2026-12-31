@@ -2,6 +2,7 @@ import { buildBridgeUrlFromTarget } from './bridge-url';
 import {
   buildTerminalMuxHello,
   buildTerminalMuxTargetMessage,
+  parseWireTypedMessage,
   sendTerminalMuxClientFrame,
   type RemoteWindowActiveEncoderGroup,
 } from './protocol';
@@ -133,14 +134,14 @@ return undefined;
 
     ws.onmessage = (event) => {
       try {
-        const frame = JSON.parse(String(event.data)) as {
-          type?: string;
+        const frame = parseWireTypedMessage(event.data) as {
+          type: string;
           payload?: {
             message?: string | { type?: string; payload?: Record<string, unknown> };
           };
         } | null;
-        if ((!frame || typeof frame !== 'object' || typeof frame.type !== 'string')) return;
-        const liveFrame = frame!;
+        if ((!frame)) return;
+        const liveFrame = frame;
         if ((liveFrame.type === 'mux-error')) {
           const msg = typeof liveFrame.payload?.message === 'string'
             ? liveFrame.payload.message

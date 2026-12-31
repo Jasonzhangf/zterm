@@ -215,19 +215,22 @@ if ((!raw)) return [];
     key: MAC_RW_VIDEO_PREFS_KEY,
     fallback: {} as PersistedVideoPrefs,
     parse(raw): PersistedVideoPrefs {
-      if (!raw) {
-        try {
-          const legacy = typeof window !== 'undefined' ? window.localStorage.getItem('zterm:mac-rw-video-prefs:v2') : null;
-          const legacyParsed = legacy ? (JSON.parse(legacy) as PersistedVideoPrefs) : null;
-          return legacyParsed && typeof legacyParsed === 'object' ? legacyParsed : {};
-        } catch {
-          return {};
-        }
-      }
+      if (!raw) return {};
       const parsed = JSON.parse(raw) as PersistedVideoPrefs;
       return parsed && typeof parsed === 'object' ? parsed : {};
     },
     serialize: (prefs) => JSON.stringify(prefs),
+  },
+  legacyVideoPrefsV2: {
+    kind: 'custom',
+    key: 'zterm:mac-rw-video-prefs:v2',
+    fallback: null as PersistedVideoPrefs | null,
+    parse(raw): PersistedVideoPrefs | null {
+      if (!raw) return null;
+      const legacyParsed = JSON.parse(raw) as PersistedVideoPrefs;
+      return legacyParsed && typeof legacyParsed === 'object' ? legacyParsed : null;
+    },
+    serialize: (prefs) => (prefs ? JSON.stringify(prefs) : null),
   },
 });
 export function resolveAppFullscreenKey(target: RemoteWindowStreamTargetManifest | null | undefined): string {
@@ -237,7 +240,13 @@ const readFullscreenAppNames = () => MAC_REMOTE_WINDOW_STORAGE_TABLE.fullscreenA
 const writeFullscreenAppNames = (names: string[]) => {
   MAC_REMOTE_WINDOW_STORAGE_TABLE.fullscreenAppNames.write(names);
 };
-const readPersistedVideoPrefs = () => MAC_REMOTE_WINDOW_STORAGE_TABLE.videoPrefs.read();
+const readPersistedVideoPrefs = (): PersistedVideoPrefs => {
+  const result = MAC_REMOTE_WINDOW_STORAGE_TABLE.videoPrefs.readResult();
+  if (result.ok && result.status === 'empty') {
+    return MAC_REMOTE_WINDOW_STORAGE_TABLE.legacyVideoPrefsV2.read() ?? {};
+  }
+  return result.ok ? result.value : result.fallback;
+};
 const writePersistedVideoPrefs = (prefs: PersistedVideoPrefs) => {
   MAC_REMOTE_WINDOW_STORAGE_TABLE.videoPrefs.write(prefs);
 };

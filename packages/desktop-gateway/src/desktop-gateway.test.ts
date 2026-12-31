@@ -178,3 +178,28 @@ test('preload api increments generation and subscribes with cleanup', async () =
   unsubscribe();
   assert.equal(listeners.has(DESKTOP_SUBSCRIBE_CHANNEL), false);
 });
+
+test('handles desktop.selectDirectory selected and canceled payloads', async () => {
+  const { handler } = createHandler();
+  let canceled = false;
+  handler.register('desktop.selectDirectory', async () => (
+    canceled ? { canceled: true } : { canceled: false, path: '/tmp/workspace' }
+  ));
+
+  const selected = await handler.execute(validWire({
+    commandType: 'desktop.selectDirectory',
+    commandId: 'cmd-sel-1',
+    generation: 1,
+  }));
+  assert.equal(selected.outcome.ok, true);
+  if (selected.outcome.ok) assert.deepEqual(selected.outcome.value, { canceled: false, path: '/tmp/workspace' });
+
+  canceled = true;
+  const aborted = await handler.execute(validWire({
+    commandType: 'desktop.selectDirectory',
+    commandId: 'cmd-sel-2',
+    generation: 2,
+  }));
+  assert.equal(aborted.outcome.ok, true);
+  if (aborted.outcome.ok) assert.deepEqual(aborted.outcome.value, { canceled: true });
+});

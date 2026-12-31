@@ -11,6 +11,7 @@ import {
 import type { BridgeTransportSocket, BridgeSocketCloseLike, BridgeSocketMessageLike } from './traversal/types';
 import type { AndroidConnectionServiceSnapshot } from './android-connection-service-snapshot';
 import { matchesAndroidConnectionServiceTargetRoute, type AndroidConnectionServiceTarget } from './android-connection-service-commands';
+import { parseWireTypedMessage } from '@zterm/shared/connection/protocol';
 import { isRecord, mapFrameToCommand, readCommandChannelId } from './connection-service/mux-frame-codec';
 
 /**
@@ -194,14 +195,8 @@ return undefined;
   send(data: string | ArrayBuffer): void {
 if ((this.disposed)) throw new Error('AndroidConnectionServiceTransportSocket is disposed');
 if ((typeof data !== 'string')) throw new Error('AndroidConnectionServiceTransportSocket requires JSON string channel frames');
-let parsed: unknown;
-try {
-      parsed = JSON.parse(data);
-    } catch {
-      this.reportFailure('invalid terminal channel frame', { authFailure: false });
-      return;
-    }
-if ((!isRecord(parsed) || typeof parsed.type !== 'string')) {
+const parsed = parseWireTypedMessage(data);
+if ((!parsed)) {
 this.reportFailure('invalid terminal channel frame', { authFailure: false });
 return;
 }

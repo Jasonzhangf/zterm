@@ -19,7 +19,10 @@ describe('windows desktop shell architecture truth', () => {
     expect(read('src/windows-terminal-session.ts')).toContain('applyBufferSyncToSessionBuffer');
     expect(read('src/windows-workspace.ts')).toContain('splitTreePane');
     expect(read('src/windows-terminal-registry.ts')).toContain('createWindowsTerminalRegistry');
-    expect(read('electron/windows-file-system.ts')).toContain('registerWindowsFileSystemIpcHandlers');
+    expect(read('electron/windows-file-system.ts')).toContain('registerWindowsFileSystemGatewayCommands');
+    expect(read('electron/main.ts')).toContain('DESKTOP_GATEWAY_COMMAND_CHANNEL');
+    expect(read('electron/main.ts').match(/ipcMain\.handle\(/g)?.length ?? 0).toBe(1);
+    expect(read('electron/windows-file-system.ts')).not.toContain('zterm:windows:fs:');
     expect(read('src/WindowsFileBrowserPanel.tsx')).toContain('decideFileBrowserPreview');
   });
 
