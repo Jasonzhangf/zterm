@@ -1092,7 +1092,10 @@ setPendingPaneAttachIntent({
     prepareHost: handlePrepareStreamHost,
     getSessionState: (sid) => getSession(sid),
     subscribeSessionStatus: subscribeSessionStatusSignal,
-    sendMessage: (sessionId, msg) => sendMessageRaw(sessionId, msg),
+    sendMessage: (sessionId, msg) => sendMessageRaw(sessionId, {
+      type: 'mux-target-message',
+      payload: { message: msg },
+    }),
     subscribeFileTransferMessages: onFileTransferMessage }), [getSession, handlePrepareStreamHost, onFileTransferMessage, runtimeRefs.sessionsRef, sendMessageRaw]);
   const { openVerificationSession } = useVerificationSessionOpen();
   openVerificationSessionRef.current = openVerificationSession;

@@ -363,7 +363,7 @@ async function listRemoteDirViaTransport(
           }))
           .filter((entry) => entry.name.length > 0);
         finishOk(entries);
-      } else if (msgType === 'file-download-error' || msgType === 'file-transfer-error') {
+      } else if (msgType === 'file-list-error' || msgType === 'file-download-error' || msgType === 'file-transfer-error') {
         finishErr(String(payload.error ?? payload.message ?? '读取共享目录失败'));
       }
     });
@@ -692,6 +692,14 @@ export function FileHubDrawer({
         }
       }
       const shareEntries = dirRes.status === 'fulfilled' ? dirRes.value : [];
+      if (manifestRes.status === 'rejected' && dirRes.status === 'rejected') {
+        const formatErr = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
+        const dirMsg = formatErr(dirRes.reason);
+        const manifestMsg = formatErr(manifestRes.reason);
+        setItems([]);
+        setErrorText(dirMsg || manifestMsg || '拉取中转站列表失败');
+        return;
+      }
       const mergedItems = mergeFileHubManifestWithShareEntries(manifest?.items ?? [], shareEntries, {
         storageDeviceId: storageOption?.deviceId || host.relayDeviceId || host.id,
         storageRoot: hubRoot,
