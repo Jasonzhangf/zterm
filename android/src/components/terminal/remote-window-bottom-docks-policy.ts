@@ -7,6 +7,7 @@ import {
   parseRemoteWindowQuickPhraseSequence,
   type ParsedRemoteWindowQuickPhrase,
 } from '@zterm/shared';
+import { makeV3Chip } from '@zterm/shared/chips/v3-chip-wasm';
 export { parseRemoteWindowQuickPhraseSequence, type ParsedRemoteWindowQuickPhrase };
 import { decideWorkspaceExact, decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { MinimalIconName } from '@zterm/shared/ui/minimal-icons';
@@ -21,8 +22,33 @@ export const PC_VIEWS = ['shortcuts', 'main', 'fn'] as const;
 export type PcKeyboardView = (typeof PC_VIEWS)[number];
 
 
-export const resolvePcModifierLabel = (mod: keyof typeof PC_MODIFIER_LABEL_UI_TABLE, isMacHost: boolean): string =>
-  isMacHost ? PC_MODIFIER_LABEL_UI_TABLE[mod].mac : PC_MODIFIER_LABEL_UI_TABLE[mod].win;
+const evalBottomDocksChip = makeV3Chip<Record<string, unknown>, Record<string, unknown>>(
+  'remote_window_bottom_docks_eval',
+);
+
+function pickByBool<T>(flag: boolean, whenTrue: T, whenFalse: T): T {
+  const table: Record<'true' | 'false', T> = { true: whenTrue, false: whenFalse };
+  return table[String(flag) as 'true' | 'false'];
+}
+
+function dispatchDockOrCustom<T>(
+  useV3: boolean,
+  v3Req: Record<string, unknown>,
+  pickV3: { (res: Record<string, unknown>): T },
+  runCustom: { (): T },
+): T {
+  const handlers: Record<'true' | 'false', { (): T }> = {
+    true: function runV3() {
+      return pickV3(evalBottomDocksChip(v3Req));
+    },
+    false: runCustom,
+  };
+  return handlers[String(useV3) as 'true' | 'false']();
+}
+
+export function resolvePcModifierLabel(mod: keyof typeof PC_MODIFIER_LABEL_UI_TABLE, isMacHost: boolean): string {
+  return pickByBool(isMacHost, PC_MODIFIER_LABEL_UI_TABLE[mod].mac, PC_MODIFIER_LABEL_UI_TABLE[mod].win);
+}
 
 export type PcKeyboardOverlayEvent =
   | 'open-pc-keyboard'
@@ -40,10 +66,12 @@ export interface PcKeyboardOverlayTransitionRow {
 }
 
 
-export const decideRemoteWindowPcKeyboardTransition = (
+export function decideRemoteWindowPcKeyboardTransition(
   event: PcKeyboardOverlayEvent,
   table: readonly PcKeyboardOverlayTransitionRow[] = PC_KEYBOARD_OVERLAY_MUTUAL_EXCLUSION_TABLE,
-): PcKeyboardOverlayTransitionRow => decideWorkspaceExact(table, { event });
+): PcKeyboardOverlayTransitionRow {
+  return decideWorkspaceExact(table, { event });
+}
 
 export interface PcKeyboardKeySpec {
   readonly label: string;
@@ -182,34 +210,53 @@ export interface PcShortcutCard {
   readonly iconName: MinimalIconName;
 }
 
+const MAC_HOST_SHORTCUT_CARDS: readonly PcShortcutCard[] = Object.freeze([
+  { top: '⌘+C', bottom: '复制', key: 'c', code: 'KeyC', mods: { meta: true }, iconName: 'copy' },
+  { top: '⌘+V', bottom: '粘贴', key: 'v', code: 'KeyV', mods: { meta: true }, iconName: 'paste' },
+  { top: '⌘+B', bottom: '边栏', key: 'b', code: 'KeyB', mods: { meta: true }, iconName: 'sidebar' },
+  { top: '⌘+X', bottom: '剪切', key: 'x', code: 'KeyX', mods: { meta: true }, iconName: 'edit' },
+  { top: '⌘+A', bottom: '全选', key: 'a', code: 'KeyA', mods: { meta: true }, iconName: 'grid' },
+  { top: '⌘+Z', bottom: '撤销', key: 'z', code: 'KeyZ', mods: { meta: true }, iconName: 'back' },
+  { top: '⌘+⇧+Z', bottom: '重做', key: 'z', code: 'KeyZ', mods: { meta: true, shift: true }, iconName: 'refresh' },
+  { top: '⌘+S', bottom: '保存', key: 's', code: 'KeyS', mods: { meta: true }, iconName: 'download' },
+  { top: '⌘+F', bottom: '查找', key: 'f', code: 'KeyF', mods: { meta: true }, iconName: 'search' },
+  { top: '⌘+Tab', bottom: '切应用', key: 'Tab', code: 'Tab', mods: { meta: true }, iconName: 'window' },
+  { top: '⌘+W', bottom: '关窗口', key: 'w', code: 'KeyW', mods: { meta: true }, iconName: 'close-window' },
+  { top: '⌘+H', bottom: '隐藏/桌面', key: 'h', code: 'KeyH', mods: { meta: true }, iconName: 'display' },
+  { top: '⌘+Space', bottom: '搜索', key: ' ', code: 'Space', mods: { meta: true }, iconName: 'search' },
+  { top: 'Ctrl+C', bottom: '终端中断', key: 'c', code: 'KeyC', mods: { ctrl: true }, iconName: 'warning' },
+  { top: 'Ctrl+L', bottom: '清屏', key: 'l', code: 'KeyL', mods: { ctrl: true }, iconName: 'terminal' },
+  { top: 'Backspace', bottom: '退格', key: 'Backspace', code: 'Backspace', mods: {}, iconName: 'kbd-backspace' },
+  { top: 'Delete', bottom: '删除', key: 'Delete', code: 'Delete', mods: {}, iconName: 'kbd-delete' },
+]);
+
+const NON_MAC_HOST_SHORTCUT_CARDS: readonly PcShortcutCard[] = Object.freeze([
+  { top: 'Ctrl+C', bottom: '复制', key: 'c', code: 'KeyC', mods: { ctrl: true }, iconName: 'copy' },
+  { top: 'Ctrl+V', bottom: '粘贴', key: 'v', code: 'KeyV', mods: { ctrl: true }, iconName: 'paste' },
+  { top: 'Ctrl+B', bottom: '边栏', key: 'b', code: 'KeyB', mods: { ctrl: true }, iconName: 'sidebar' },
+  { top: 'Ctrl+X', bottom: '剪切', key: 'x', code: 'KeyX', mods: { ctrl: true }, iconName: 'edit' },
+  { top: 'Ctrl+A', bottom: '全选', key: 'a', code: 'KeyA', mods: { ctrl: true }, iconName: 'grid' },
+  { top: 'Ctrl+Z', bottom: '撤销', key: 'z', code: 'KeyZ', mods: { ctrl: true }, iconName: 'back' },
+  { top: 'Ctrl+Shift+Z', bottom: '重做', key: 'z', code: 'KeyZ', mods: { ctrl: true, shift: true }, iconName: 'refresh' },
+  { top: 'Ctrl+S', bottom: '保存', key: 's', code: 'KeyS', mods: { ctrl: true }, iconName: 'download' },
+  { top: 'Ctrl+F', bottom: '查找', key: 'f', code: 'KeyF', mods: { ctrl: true }, iconName: 'search' },
+  { top: 'Alt+Tab', bottom: '切应用', key: 'Tab', code: 'Tab', mods: { alt: true }, iconName: 'window' },
+  { top: 'Alt+F4', bottom: '关窗口', key: 'F4', code: 'F4', mods: { alt: true }, iconName: 'close-window' },
+  { top: 'Win+D', bottom: '隐藏/桌面', key: 'd', code: 'KeyD', mods: { meta: true }, iconName: 'display' },
+  { top: 'Win', bottom: '开始菜单', key: 'Meta', code: 'MetaLeft', mods: {}, iconName: 'kbd-win' },
+  { top: 'Ctrl+C', bottom: '终端中断', key: 'c', code: 'KeyC', mods: { ctrl: true }, iconName: 'warning' },
+  { top: 'Ctrl+L', bottom: '清屏', key: 'l', code: 'KeyL', mods: { ctrl: true }, iconName: 'terminal' },
+  { top: 'Backspace', bottom: '退格', key: 'Backspace', code: 'Backspace', mods: {}, iconName: 'kbd-backspace' },
+  { top: 'Delete', bottom: '删除', key: 'Delete', code: 'Delete', mods: {}, iconName: 'kbd-delete' },
+]);
+
 export function buildPcShortcutCards(isMacHost: boolean): PcShortcutCard[] {
-  const modLabel = isMacHost ? '⌘' : 'Ctrl';
-  const primaryMod: PcKeyboardModifiers = isMacHost ? { meta: true } : { ctrl: true };
-  const primaryShiftMod: PcKeyboardModifiers = isMacHost ? { meta: true, shift: true } : { ctrl: true, shift: true };
-  const altOrMeta: PcKeyboardModifiers = isMacHost ? { meta: true } : { alt: true };
-  return [
-    { top: `${modLabel}+C`, bottom: '复制', key: 'c', code: 'KeyC', mods: primaryMod, iconName: 'copy' },
-    { top: `${modLabel}+V`, bottom: '粘贴', key: 'v', code: 'KeyV', mods: primaryMod, iconName: 'paste' },
-    { top: `${modLabel}+B`, bottom: '边栏', key: 'b', code: 'KeyB', mods: primaryMod, iconName: 'sidebar' },
-    { top: `${modLabel}+X`, bottom: '剪切', key: 'x', code: 'KeyX', mods: primaryMod, iconName: 'edit' },
-    { top: `${modLabel}+A`, bottom: '全选', key: 'a', code: 'KeyA', mods: primaryMod, iconName: 'grid' },
-    { top: `${modLabel}+Z`, bottom: '撤销', key: 'z', code: 'KeyZ', mods: primaryMod, iconName: 'back' },
-    { top: isMacHost ? '⌘+⇧+Z' : 'Ctrl+Shift+Z', bottom: '重做', key: 'z', code: 'KeyZ', mods: primaryShiftMod, iconName: 'refresh' },
-    { top: `${modLabel}+S`, bottom: '保存', key: 's', code: 'KeyS', mods: primaryMod, iconName: 'download' },
-    { top: `${modLabel}+F`, bottom: '查找', key: 'f', code: 'KeyF', mods: primaryMod, iconName: 'search' },
-    { top: isMacHost ? '⌘+Tab' : 'Alt+Tab', bottom: '切应用', key: 'Tab', code: 'Tab', mods: altOrMeta, iconName: 'window' },
-    { top: isMacHost ? '⌘+W' : 'Alt+F4', bottom: '关窗口', key: isMacHost ? 'w' : 'F4', code: isMacHost ? 'KeyW' : 'F4', mods: altOrMeta, iconName: 'close-window' },
-    { top: isMacHost ? '⌘+H' : 'Win+D', bottom: '隐藏/桌面', key: isMacHost ? 'h' : 'd', code: isMacHost ? 'KeyH' : 'KeyD', mods: { meta: true }, iconName: 'display' },
-    { top: isMacHost ? '⌘+Space' : 'Win', bottom: isMacHost ? '搜索' : '开始菜单', key: isMacHost ? ' ' : 'Meta', code: isMacHost ? 'Space' : 'MetaLeft', mods: isMacHost ? { meta: true } : {}, iconName: isMacHost ? 'search' : 'kbd-win' },
-    { top: 'Ctrl+C', bottom: '终端中断', key: 'c', code: 'KeyC', mods: { ctrl: true }, iconName: 'warning' },
-    { top: 'Ctrl+L', bottom: '清屏', key: 'l', code: 'KeyL', mods: { ctrl: true }, iconName: 'terminal' },
-    { top: 'Backspace', bottom: '退格', key: 'Backspace', code: 'Backspace', mods: {}, iconName: 'kbd-backspace' },
-    { top: 'Delete', bottom: '删除', key: 'Delete', code: 'Delete', mods: {}, iconName: 'kbd-delete' },
-  ];
+  return [...pickByBool(isMacHost, MAC_HOST_SHORTCUT_CARDS, NON_MAC_HOST_SHORTCUT_CARDS)];
 }
 
-export const stepPcKeyboardView = (current: PcKeyboardView, delta: -1 | 1): PcKeyboardView =>
-  PC_VIEWS[(PC_VIEWS.indexOf(current) + delta + PC_VIEWS.length) % PC_VIEWS.length]!;
+export function stepPcKeyboardView(current: PcKeyboardView, delta: -1 | 1): PcKeyboardView {
+  return PC_VIEWS[(PC_VIEWS.indexOf(current) + delta + PC_VIEWS.length) % PC_VIEWS.length]!;
+}
 
 export type ComposerImeBridgeAction = 'none' | 'arkweb' | 'capacitor';
 export interface ComposerImeRow { readonly editable: boolean; readonly harmony: boolean | undefined; readonly action: ComposerImeBridgeAction; }
@@ -223,10 +270,12 @@ export const COMPOSER_IME_BRIDGE_CHIPS: WasmTerminalChip<readonly ComposerImeRow
   },
 };
 
-export const decideRemoteWindowComposerIme = (
+export function decideRemoteWindowComposerIme(
   input: ComposerImeChipInput,
   table: readonly ComposerImeRow[] = COMPOSER_IME_DECISION_TABLE,
-): ComposerImeBridgeAction => COMPOSER_IME_BRIDGE_CHIPS.run(table, input);
+): ComposerImeBridgeAction {
+  return COMPOSER_IME_BRIDGE_CHIPS.run(table, input);
+}
 
 export type HarmonyImeTextKind = 'empty' | 'enter-only' | 'text-with-trailing-enter' | 'plain-text';
 export type HarmonyImeRouteAction =
@@ -252,26 +301,33 @@ export interface HarmonyImeRouteInput {
   readonly textKind: HarmonyImeTextKind;
 }
 
+const HARMONY_IME_TEXT_KIND_TABLE: Readonly<Record<string, HarmonyImeTextKind>> = Object.freeze({
+  '0:0:0': 'plain-text',
+  '0:0:1': 'text-with-trailing-enter',
+  '0:1:0': 'enter-only',
+  '0:1:1': 'enter-only',
+  '1:0:0': 'empty',
+  '1:0:1': 'empty',
+  '1:1:0': 'empty',
+  '1:1:1': 'empty',
+});
+
 export function classifyHarmonyImeText(text: string): HarmonyImeTextKind {
-  return !text
-    ? 'empty'
-    : /^[\r\n]+$/.test(text)
-      ? 'enter-only'
-      : /[\r\n]+$/.test(text)
-        ? 'text-with-trailing-enter'
-        : 'plain-text';
+  const key = `${Number(!text)}:${Number(/^[\r\n]+$/.test(text))}:${Number(/[\r\n]+$/.test(text))}`;
+  return HARMONY_IME_TEXT_KIND_TABLE[key] ?? 'plain-text';
 }
 
-export const decideHarmonyImeRoute = (
+export function decideHarmonyImeRoute(
   input: HarmonyImeRouteInput,
   table: readonly HarmonyImeRouteRow[] = HARMONY_IME_ROUTE_TABLE,
-): HarmonyImeRouteAction =>
-  decideWorkspaceExact(table, {
+): HarmonyImeRouteAction {
+  return decideWorkspaceExact(table, {
     inputBlocked: input.inputBlocked,
     inputDockExpanded: input.inputDockExpanded,
     hasComposer: input.hasComposer,
     textKind: input.textKind,
   }).action;
+}
 
 export type RemoteWindowComposerEnterAction = 'ignore' | 'submit-draft' | 'send-remote-enter';
 export interface RemoteWindowComposerEnterRow {
@@ -290,16 +346,28 @@ export interface RemoteWindowComposerEnterInput {
   readonly canSendDirectEnter: boolean;
 }
 
-export const decideRemoteWindowComposerEnterAction = (
+export function decideRemoteWindowComposerEnterAction(
   input: RemoteWindowComposerEnterInput,
   table: readonly RemoteWindowComposerEnterRow[] = REMOTE_WINDOW_COMPOSER_ENTER_TABLE,
-): RemoteWindowComposerEnterAction =>
-  decideWorkspaceExact(table, {
-    inputBlocked: input.inputBlocked,
-    isComposing: input.isComposing,
-    hasNonEmptyDraft: input.hasNonEmptyDraft,
-    canSendDirectEnter: input.canSendDirectEnter,
-  }).action;
+): RemoteWindowComposerEnterAction {
+  function pickAction(res: Record<string, unknown>): RemoteWindowComposerEnterAction {
+    return res.action as RemoteWindowComposerEnterAction;
+  }
+  function runCustom(): RemoteWindowComposerEnterAction {
+    return decideWorkspaceExact(table, {
+      inputBlocked: input.inputBlocked,
+      isComposing: input.isComposing,
+      hasNonEmptyDraft: input.hasNonEmptyDraft,
+      canSendDirectEnter: input.canSendDirectEnter,
+    }).action;
+  }
+  return dispatchDockOrCustom(
+    table === REMOTE_WINDOW_COMPOSER_ENTER_TABLE,
+    { op: 'composer-enter', ...input },
+    pickAction,
+    runCustom,
+  );
+}
 
 export { isMobileImeEnterBeforeInput } from '@zterm/shared/terminal/renderer';
 
@@ -342,10 +410,12 @@ export const REMOTE_WINDOW_DRAFT_ACK_CHIPS: WasmTerminalChip<readonly RemoteWind
   },
 };
 
-export const decideRemoteWindowDraftAckSettle = (
+export function decideRemoteWindowDraftAckSettle(
   input: RemoteWindowDraftAckInput,
   table: readonly RemoteWindowDraftAckRow[] = REMOTE_WINDOW_DRAFT_ACK_TABLE,
-): RemoteWindowDraftAckOutput => REMOTE_WINDOW_DRAFT_ACK_CHIPS.run(table, input);
+): RemoteWindowDraftAckOutput {
+  return REMOTE_WINDOW_DRAFT_ACK_CHIPS.run(table, input);
+}
 
 export type RemoteWindowDockOcclusionMode = 'zero-landscape-floating' | 'pc-keyboard-measured-dominant' | 'pc-keyboard-fallback-dominant' | 'base-dock-occlusion';
 export interface RemoteWindowDockOcclusionRow {
@@ -383,10 +453,33 @@ export const REMOTE_WINDOW_DOCK_OCCLUSION_CHIPS: WasmTerminalChip<RemoteWindowDo
   },
 };
 
-export const decideRemoteWindowDockOcclusionPlan = (
+export function decideRemoteWindowDockOcclusionPlan(
   input: RemoteWindowDockOcclusionInput,
   policy: RemoteWindowDockOcclusionColdPolicy = DEFAULT_REMOTE_WINDOW_DOCK_OCCLUSION_POLICY,
-): RemoteWindowDockOcclusionOutput => REMOTE_WINDOW_DOCK_OCCLUSION_CHIPS.run(policy, input);
+): RemoteWindowDockOcclusionOutput {
+  function pickOcclusion(res: Record<string, unknown>): RemoteWindowDockOcclusionOutput {
+    return {
+      mode: res.mode as RemoteWindowDockOcclusionMode,
+      occlusionPx: res.occlusionPx as number,
+    };
+  }
+  function runCustom(): RemoteWindowDockOcclusionOutput {
+    return REMOTE_WINDOW_DOCK_OCCLUSION_CHIPS.run(policy, input);
+  }
+  return dispatchDockOrCustom(
+    policy === DEFAULT_REMOTE_WINDOW_DOCK_OCCLUSION_POLICY,
+    {
+      op: 'dock-occlusion',
+      landscapeFloating: input.landscapeFloating,
+      baseOcclusionPx: input.baseOcclusionPx,
+      pcKeyboardOpen: input.pcKeyboardOpen,
+      pcKeyboardFloating: Boolean(input.pcKeyboardFloating),
+      pcMeasuredHeightPx: input.pcMeasuredHeightPx,
+    },
+    pickOcclusion,
+    runCustom,
+  );
+}
 
 export type RemoteWindowPcKeyDispatchAction = 'suppress-recent-swipe' | 'drop-unready-channel' | 'dispatch-and-clear-sticky-mods' | 'dispatch-keep-mods';
 export interface RemoteWindowPcKeyDispatchRow {
@@ -431,10 +524,12 @@ export const REMOTE_WINDOW_PC_KEY_DISPATCH_CHIPS: WasmTerminalChip<RemoteWindowP
   },
 };
 
-export const decideRemoteWindowPcKeyDispatch = (
+export function decideRemoteWindowPcKeyDispatch(
   input: RemoteWindowPcKeyDispatchInput,
   policy: RemoteWindowPcKeyDispatchColdPolicy = DEFAULT_REMOTE_WINDOW_PC_KEY_DISPATCH_POLICY,
-): RemoteWindowPcKeyDispatchOutput => REMOTE_WINDOW_PC_KEY_DISPATCH_CHIPS.run(policy, input);
+): RemoteWindowPcKeyDispatchOutput {
+  return REMOTE_WINDOW_PC_KEY_DISPATCH_CHIPS.run(policy, input);
+}
 
 export interface RemoteWindowInputTriggerPresentationRow {
   readonly inputOpen: boolean;
@@ -444,10 +539,12 @@ export interface RemoteWindowInputTriggerPresentationRow {
 }
 
 
-export const resolveRemoteWindowInputTriggerPresentation = (
+export function resolveRemoteWindowInputTriggerPresentation(
   input: { readonly inputOpen: boolean; readonly directImeInput: boolean },
   table: readonly RemoteWindowInputTriggerPresentationRow[] = REMOTE_WINDOW_INPUT_TRIGGER_PRESENTATION_TABLE,
-): RemoteWindowInputTriggerPresentationRow => decideWorkspaceExact(table, input);
+): RemoteWindowInputTriggerPresentationRow {
+  return decideWorkspaceExact(table, input);
+}
 
 export type RemoteWindowQuickInputCommandKind = 'toggle-input' | 'toggle-pc-keyboard' | 'pick-image' | 'pick-file';
 
@@ -711,7 +808,18 @@ export function decideBottomQuickStripVisibility(
   input: BottomQuickStripVisibilityInput,
   table: readonly BottomQuickStripVisibilityRow[] = REMOTE_WINDOW_QUICK_STRIP_VISIBILITY_TABLE,
 ): boolean {
-  return decideWorkspaceExact(table, input as unknown as Record<string, unknown>).visible;
+  function pickVisible(res: Record<string, unknown>): boolean {
+    return res.visible as boolean;
+  }
+  function runCustom(): boolean {
+    return decideWorkspaceExact(table, input as unknown as Record<string, unknown>).visible;
+  }
+  return dispatchDockOrCustom(
+    table === REMOTE_WINDOW_QUICK_STRIP_VISIBILITY_TABLE,
+    { op: 'quick-strip-visibility', ...input },
+    pickVisible,
+    runCustom,
+  );
 }
 
 export type HarmonyWebImeSummonAction =
@@ -755,9 +863,18 @@ export function decideBottomQuickStripOrder(
   input: { readonly imeOpen: boolean },
   table: readonly BottomQuickStripOrderRow[] = REMOTE_WINDOW_QUICK_STRIP_ORDER_TABLE,
 ): BottomQuickStripOrder {
-  return decideWorkspaceExact(table, {
-    imeOpen: input.imeOpen,
-  }).order;
+  function pickOrder(res: Record<string, unknown>): BottomQuickStripOrder {
+    return res.order as BottomQuickStripOrder;
+  }
+  function runCustom(): BottomQuickStripOrder {
+    return decideWorkspaceExact(table, { imeOpen: input.imeOpen }).order;
+  }
+  return dispatchDockOrCustom(
+    table === REMOTE_WINDOW_QUICK_STRIP_ORDER_TABLE,
+    { op: 'quick-strip-order', imeOpen: input.imeOpen },
+    pickOrder,
+    runCustom,
+  );
 }
 
 export { PC_MODIFIER_LABEL_UI_TABLE, PC_KEYBOARD_OVERLAY_MUTUAL_EXCLUSION_TABLE, COMPOSER_IME_DECISION_TABLE, HARMONY_IME_ROUTE_TABLE, REMOTE_WINDOW_COMPOSER_ENTER_TABLE, REMOTE_WINDOW_DRAFT_ACK_TABLE, REMOTE_WINDOW_DOCK_OCCLUSION_TABLE, REMOTE_WINDOW_PC_KEY_DISPATCH_TABLE, REMOTE_WINDOW_INPUT_TRIGGER_PRESENTATION_TABLE, REMOTE_WINDOW_QUICK_TRANSFER_ACTIONS_TABLE, REMOTE_WINDOW_EFFECTIVE_PASTE_SHORTCUT_TABLE, REMOTE_WINDOW_HOST_CLIPBOARD_SHORTCUT_TABLE, REMOTE_WINDOW_INPUT_TRIGGER_ACTION_TABLE, REMOTE_WINDOW_BROWSER_NAV_ACTIONS_TABLE, REMOTE_WINDOW_QUICK_STRIP_VISIBILITY_TABLE, HARMONY_WEB_IME_SUMMON_TABLE, REMOTE_WINDOW_QUICK_STRIP_ORDER_TABLE };

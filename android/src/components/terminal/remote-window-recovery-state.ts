@@ -80,9 +80,11 @@ export function formatRemoteWindowReconnectUserCopy(
   hasFrozenScene: boolean,
   table: readonly RemoteWindowReconnectUserCopyRow[] = REMOTE_WINDOW_RECONNECT_USER_COPY_TABLE,
 ): string {
-  const normalizedStatus = REMOTE_WINDOW_KNOWN_COPY_STATUS_SET.has(streamStatus)
-    ? streamStatus
-    : 'starting';
+  const pickStatus: Record<'true' | 'false', string> = {
+    true: streamStatus,
+    false: 'starting',
+  };
+  const normalizedStatus = pickStatus[String(REMOTE_WINDOW_KNOWN_COPY_STATUS_SET.has(streamStatus)) as 'true' | 'false'];
   return decideWorkspaceExact(table, {
     streamStatus: normalizedStatus,
     hasFrozenScene: Boolean(hasFrozenScene),

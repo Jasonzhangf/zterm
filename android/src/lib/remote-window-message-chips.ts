@@ -6,6 +6,7 @@ import {
   type RpcTransactionSpec,
   evalNetworkWasm,
 } from '@zterm/shared';
+import { makeV3Chip } from '@zterm/shared/chips/v3-chip-wasm';
 import type {
   RemoteWindowBrowserUserAgentResultPayload,
   RemoteWindowCloseResultPayload,
@@ -50,20 +51,30 @@ export const REMOTE_WINDOW_INPUT_ACTION_DEADLINE_MS =
   REMOTE_WINDOW_INPUT_RELIABLE_ACK_TIMEOUT_MS * REMOTE_WINDOW_INPUT_RELIABLE_MAX_ATTEMPTS;
 export const REMOTE_WINDOW_INPUT_SMOOTH_FLUSH_INTERVAL_MS = Math.ceil(1_000 / 90);
 
+const evalCanPipelineReliableInput = makeV3Chip<
+  {
+    readonly op: 'can-pipeline-reliable-input';
+    readonly inFlightKinds: readonly string[];
+    readonly nextKind: string;
+    readonly sameScope: boolean;
+    readonly maxPipelinedOverride?: number | null;
+  },
+  { readonly allowed: boolean }
+>('remote_window_message_misc_eval');
+
 export function canPipelineReliableInput(options: {
   readonly inFlightKinds: readonly string[];
   readonly nextKind: string;
   readonly sameScope: boolean;
   readonly maxPipelinedKeys?: number;
 }): boolean {
-  const limit = options.maxPipelinedKeys ?? REMOTE_WINDOW_INPUT_MAX_PIPELINED_KEYS;
-  return (
-    options.inFlightKinds.length > 0
-    && options.inFlightKinds.length < limit
-    && options.sameScope
-    && options.nextKind === 'key'
-    && options.inFlightKinds.every((kind) => kind === 'key')
-  );
+  return evalCanPipelineReliableInput({
+    op: 'can-pipeline-reliable-input',
+    inFlightKinds: options.inFlightKinds,
+    nextKind: options.nextKind,
+    sameScope: options.sameScope,
+    maxPipelinedOverride: options.maxPipelinedKeys ?? null,
+  }).allowed;
 }
 
 export type RemoteWindowRpcKind =
@@ -121,6 +132,36 @@ export interface RemoteWindowRpcResultMap {
 
 export const REMOTE_WINDOW_WORKSPACE_FOCUS_TIMEOUT_MESSAGE = '主机未确认窗口焦点，请重新选择窗口';
 
+function matchesStreamIdError(
+  meta: { readonly streamId: string },
+  err: RemoteWindowStreamErrorPayload,
+): boolean {
+  return !err.streamId || err.streamId === meta.streamId;
+}
+
+function publishConflictOnStreamStartError(
+  meta: { readonly sessionId: string; readonly streamId: string },
+  payload: RemoteWindowStreamErrorPayload,
+): void {
+  const activeGroupsPatch: Record<'true' | 'false', Record<string, unknown>> = {
+    true: { activeGroups: payload.activeGroups },
+    false: {},
+  };
+  const notify: Record<'true' | 'false', { (): void }> = {
+    true: function publishConflict() {
+      encoderBudgetConflictSignalChannel.publish({
+        failedStreamId: meta.streamId,
+        maxEncoders: payload.maxEncoders ?? 2,
+        activeStreams: payload.activeStreams ?? [],
+        ...activeGroupsPatch[String(Boolean(payload.activeGroups?.length)) as 'true' | 'false'],
+        message: payload.message,
+      });
+    },
+    false: function noop() {},
+  };
+  notify[String(classifyRemoteWindowConflictError(payload).isConflict) as 'true' | 'false']();
+}
+
 export const REMOTE_WINDOW_RPC_SPEC_TABLE: readonly {
   [K in RemoteWindowRpcKind]: RpcTransactionSpec<
     K,
@@ -142,36 +183,26 @@ export const REMOTE_WINDOW_RPC_SPEC_TABLE: readonly {
     kind: 'workspace-focus',
     defaultTimeoutMs: 5000,
     timeoutMessage: REMOTE_WINDOW_WORKSPACE_FOCUS_TIMEOUT_MESSAGE,
-    matchesError: (meta, err) => !err.streamId || err.streamId === meta.streamId,
+    matchesError: matchesStreamIdError,
   },
   {
     kind: 'stream-start',
     defaultTimeoutMs: REMOTE_WINDOW_STREAM_START_REQUEST_TIMEOUT_MS,
     timeoutMessage: 'Remote window stream start timed out',
-    matchesError: (meta, err) => !err.streamId || err.streamId === meta.streamId,
-    onErrorMatched: (meta, payload) => {
-      classifyRemoteWindowConflictError(payload).isConflict
-        ? encoderBudgetConflictSignalChannel.publish({
-            failedStreamId: meta.streamId,
-            maxEncoders: payload.maxEncoders ?? 2,
-            activeStreams: payload.activeStreams ?? [],
-            ...(payload.activeGroups?.length ? { activeGroups: payload.activeGroups } : {}),
-            message: payload.message,
-          })
-        : undefined;
-    },
+    matchesError: matchesStreamIdError,
+    onErrorMatched: publishConflictOnStreamStartError,
   },
   {
     kind: 'stream-stop',
     defaultTimeoutMs: REMOTE_WINDOW_STREAM_STOP_REQUEST_TIMEOUT_MS,
     timeoutMessage: 'Remote window stream stop timed out',
-    matchesError: (meta, err) => !err.streamId || err.streamId === meta.streamId,
+    matchesError: matchesStreamIdError,
   },
   {
     kind: 'stream-close',
     defaultTimeoutMs: REMOTE_WINDOW_STREAM_CLOSE_REQUEST_TIMEOUT_MS,
     timeoutMessage: 'Remote window close result timed out',
-    matchesError: (meta, err) => !err.streamId || err.streamId === meta.streamId,
+    matchesError: matchesStreamIdError,
   },
   {
     kind: 'stream-launch',
@@ -182,7 +213,7 @@ export const REMOTE_WINDOW_RPC_SPEC_TABLE: readonly {
     kind: 'stream-quality',
     defaultTimeoutMs: REMOTE_WINDOW_STREAM_QUALITY_REQUEST_TIMEOUT_MS,
     timeoutMessage: 'Remote window stream quality timed out',
-    matchesError: (meta, err) => !err.streamId || err.streamId === meta.streamId,
+    matchesError: matchesStreamIdError,
   },
   {
     kind: 'browser-user-agent',
@@ -201,28 +232,56 @@ export const REMOTE_WINDOW_RPC_SPEC_TABLE: readonly {
   },
 ];
 
+function cloneCleanupError(
+  error: RemoteWindowStreamCleanupResult['errors'][number],
+): RemoteWindowStreamCleanupResult['errors'][number] {
+  return { ...error };
+}
+
+function projectReportedCleanup(cleanup: NonNullable<RemoteWindowStreamStatusPayload['cleanup']>): RemoteWindowStreamCleanupResult {
+  return {
+    status: cleanup.status,
+    remainingResources: [...cleanup.remainingResources],
+    errors: cleanup.errors.map(cloneCleanupError),
+  };
+}
+
+const UNVERIFIED_CLEANUP_RESULT: RemoteWindowStreamCleanupResult = {
+  status: 'unverified',
+  remainingResources: [],
+  errors: [
+    {
+      code: 'remote_window_cleanup_unreported',
+      message: 'Daemon did not report remote resource cleanup for this stream',
+    },
+  ],
+};
+
 export function projectRemoteWindowCleanupResult(
   status: Pick<RemoteWindowStreamStatusPayload, 'phase' | 'cleanup'>,
 ): RemoteWindowStreamCleanupResult {
   const cleanup = status.cleanup;
-  return cleanup ? {
-    status: cleanup.status,
-    remainingResources: [...cleanup.remainingResources],
-    errors: cleanup.errors.map((error) => ({ ...error })),
-  } : {
-    status: 'unverified',
-    remainingResources: [],
-    errors: [
-      {
-        code: 'remote_window_cleanup_unreported',
-        message: 'Daemon did not report remote resource cleanup for this stream',
-      },
-    ],
+  const pick: Record<'true' | 'false', { (): RemoteWindowStreamCleanupResult }> = {
+    true: function reported() {
+      return projectReportedCleanup(cleanup as NonNullable<RemoteWindowStreamStatusPayload['cleanup']>);
+    },
+    false: function unreported() {
+      return UNVERIFIED_CLEANUP_RESULT;
+    },
   };
+  return pick[String(Boolean(cleanup)) as 'true' | 'false']();
 }
 
 export function isRemoteWindowStreamCleanupReleased(cleanup: RemoteWindowStreamCleanupResult) {
   return cleanup.status === 'released';
+}
+
+function optionalFieldPatch(key: string, value: unknown, include: boolean): Record<string, unknown> {
+  const pick: Record<'true' | 'false', Record<string, unknown>> = {
+    true: { [key]: value },
+    false: {},
+  };
+  return pick[String(include) as 'true' | 'false'];
 }
 
 export function buildRemoteWindowError(payload: RemoteWindowStreamErrorPayload) {
@@ -235,13 +294,14 @@ export function buildRemoteWindowError(payload: RemoteWindowStreamErrorPayload) 
     username?: string;
   };
   error.name = payload.code || 'remote_window_error';
-  Object.assign(error, {
-    ...(payload.failureStage ? { failureStage: payload.failureStage } : {}),
-    ...(typeof payload.unlockSupported === 'boolean' ? { unlockSupported: payload.unlockSupported } : {}),
-    ...(typeof payload.hasSavedCredential === 'boolean' ? { hasSavedCredential: payload.hasSavedCredential } : {}),
-    ...(typeof payload.autoUnlockEnabled === 'boolean' ? { autoUnlockEnabled: payload.autoUnlockEnabled } : {}),
-    ...(typeof payload.username === 'string' ? { username: payload.username } : {}),
-  });
+  Object.assign(
+    error,
+    optionalFieldPatch('failureStage', payload.failureStage, Boolean(payload.failureStage)),
+    optionalFieldPatch('unlockSupported', payload.unlockSupported, typeof payload.unlockSupported === 'boolean'),
+    optionalFieldPatch('hasSavedCredential', payload.hasSavedCredential, typeof payload.hasSavedCredential === 'boolean'),
+    optionalFieldPatch('autoUnlockEnabled', payload.autoUnlockEnabled, typeof payload.autoUnlockEnabled === 'boolean'),
+    optionalFieldPatch('username', payload.username, typeof payload.username === 'string'),
+  );
   return error;
 }
 

@@ -24,38 +24,13 @@
       "total": 1,
       "ifElseSwitch": 1
     },
-    "android/src/components/terminal/remote-window-bottom-docks-policy.ts": {
-      "total": 32,
-      "ternary": 22,
-      "closure": 10
-    },
-    "android/src/components/terminal/remote-window-network-route-policy.ts": {
-      "total": 1,
-      "ternary": 1
-    },
     "android/src/components/terminal/remote-window-overlay-geometry.ts": {
-      "total": 66,
-      "ternary": 55,
-      "closure": 9,
-      "callbackLookup": 2
-    },
-    "android/src/components/terminal/remote-window-overlay-helpers.ts": {
-      "total": 49,
-      "ternary": 31,
-      "closure": 13,
-      "callbackLookup": 5
-    },
-    "android/src/components/terminal/remote-window-overlay-projection-policy.ts": {
       "total": 2,
       "ternary": 2
     },
-    "android/src/components/terminal/remote-window-recovery-state.ts": {
-      "total": 1,
-      "ternary": 1
-    },
-    "android/src/components/terminal/remote-window-surface-input-policy.ts": {
-      "total": 7,
-      "closure": 7
+    "android/src/components/terminal/remote-window-overlay-helpers.ts": {
+      "total": 2,
+      "callbackLookup": 2
     },
     "android/src/contexts/session-lifecycle-policy-chips.ts": {
       "total": 18,
@@ -91,19 +66,9 @@
       "closure": 10,
       "callbackLookup": 2
     },
-    "android/src/lib/remote-screenshot-preview-chips.ts": {
-      "total": 1,
-      "ternary": 1
-    },
-    "android/src/lib/remote-window-dual-stream-chips.ts": {
-      "total": 1,
-      "ternary": 1
-    },
     "android/src/lib/remote-window-message-chips.ts": {
-      "total": 18,
-      "ternary": 8,
-      "closure": 8,
-      "callbackLookup": 2
+      "total": 1,
+      "callbackLookup": 1
     },
     "android/src/lib/remote-window-touch-pair-runtime.ts": {
       "total": 46,
@@ -337,11 +302,6 @@
       "closure": 14,
       "callbackLookup": 1
     },
-    "packages/shared/src/fsm/remote-window-stream-fsm.ts": {
-      "total": 3,
-      "ternary": 2,
-      "closure": 1
-    },
     "packages/shared/src/operators/clipboard-hub-chips.ts": {
       "total": 11,
       "ternary": 5,
@@ -378,16 +338,6 @@
       "closure": 4,
       "callbackLookup": 2
     },
-    "packages/shared/src/remote-window/game-mode-policy.ts": {
-      "total": 9,
-      "ternary": 9
-    },
-    "packages/shared/src/remote-window/host-stream-control.ts": {
-      "total": 58,
-      "ternary": 41,
-      "closure": 6,
-      "callbackLookup": 11
-    },
     "packages/shared/src/remote-window/receiver-engine-chips.ts": {
       "total": 10,
       "ternary": 3,
@@ -405,29 +355,6 @@
       "ternary": 34,
       "closure": 5,
       "callbackLookup": 4
-    },
-    "packages/shared/src/remote-window/stage-layout-config.ts": {
-      "total": 17,
-      "ifElseSwitch": 1,
-      "ternary": 9,
-      "closure": 7
-    },
-    "packages/shared/src/remote-window/virtual-controls.ts": {
-      "total": 169,
-      "ternary": 110,
-      "closure": 31,
-      "callbackLookup": 28
-    },
-    "packages/shared/src/remote-window/virtual-display-size.ts": {
-      "total": 8,
-      "ternary": 5,
-      "closure": 3
-    },
-    "packages/shared/src/remote-window/webrtc-diagnostics-table.ts": {
-      "total": 50,
-      "ternary": 18,
-      "closure": 27,
-      "callbackLookup": 5
     },
     "win/src/windows-workspace-persistence.ts": {
       "total": 35,

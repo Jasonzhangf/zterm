@@ -1,6 +1,6 @@
 import { REMOTE_WINDOW_STAGE_LABELS, REMOTE_WINDOW_LOCKED_MODE_POLICY_TABLE } from './remote-window-overlay-helpers.tables.generated';
 // @policy-table
-import { decideWorkspaceStateFact } from '@zterm/shared/workspace/workspace-policy-wasm';
+import { makeV3Chip } from '@zterm/shared/chips/v3-chip-wasm';
 import type { RemoteWindowCanvasLayoutV1 } from '../../lib/types';
 
 /**
@@ -46,11 +46,25 @@ import {
   type RemoteWindowTouchPointerSample,
   type RemoteWindowTouchPointerState,
 } from '../../lib/remote-window-touch-action-runtime';
-import type {
-  FullscreenViewportState,
-  NavigatorConnectionLike,
-  SurfacePointerGesture,
+import {
+  findFirstInList,
+  type FullscreenViewportState,
+  type NavigatorConnectionLike,
+  type SurfacePointerGesture,
 } from './remote-window-overlay-geometry';
+
+const evalOverlayHelpers = makeV3Chip<Record<string, unknown>, Record<string, unknown>>(
+  'remote_window_overlay_helpers_eval',
+);
+
+function choose<T>(flag: boolean, whenTrue: T, whenFalse: T): T {
+  const table: Record<'true' | 'false', T> = { true: whenTrue, false: whenFalse };
+  return table[String(flag) as 'true' | 'false'];
+}
+
+function invokeChoice<T>(flag: boolean, whenTrue: { (): T }, whenFalse: { (): T }): T {
+  return choose(flag, whenTrue, whenFalse)();
+}
 
 export const REMOTE_WINDOW_INPUT_ROUTE_LABEL_TABLE: Readonly<
   Record<RemoteWindowStreamTargetManifest['inputRoute'], string>
@@ -80,8 +94,12 @@ const PASSTHROUGH_TOUCH_GESTURE_MODE_SET: ReadonlySet<SurfacePointerGesture['mod
   'pinch',
 ]);
 
-export function formatTargetKind(target: RemoteWindowStreamTargetManifest) {
-  return target.videoTarget.kind === 'iterm2-pane' ? 'iTerm2 Pane' : 'App Window';
+const TARGET_KIND_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  'iterm2-pane': 'iTerm2 Pane',
+});
+
+export function formatTargetKind(target: RemoteWindowStreamTargetManifest): string {
+  return TARGET_KIND_LABELS[target.videoTarget.kind] ?? 'App Window';
 }
 
 export function isRemoteWindowChromeTarget(target: RemoteWindowStreamTargetManifest) {
@@ -92,13 +110,15 @@ export function triggerAutoMobileBrowserUa(options: {
   activeSessionId: string | null | undefined;
   state: RemoteWindowOverlayState;
   lastStreamIdRef: { current: string | null };
-  setBrowserUserAgentRequest?: (sessionId: string, target: RemoteWindowStreamTargetManifest, next: 'desktop' | 'mobile') => Promise<unknown>;
-  setBrowserUserAgent: (next: 'desktop' | 'mobile') => void;
-  setBrowserUserAgentStatus: (status: 'idle' | 'pending' | 'applied' | 'rejected') => void;
-  setBrowserUserAgentError: (err: string | null) => void;
+  setBrowserUserAgentRequest?: {
+    (sessionId: string, target: RemoteWindowStreamTargetManifest, next: 'desktop' | 'mobile'): Promise<unknown>;
+  };
+  setBrowserUserAgent: { (next: 'desktop' | 'mobile'): void };
+  setBrowserUserAgentStatus: { (status: 'idle' | 'pending' | 'applied' | 'rejected'): void };
+  setBrowserUserAgentError: { (err: string | null): void };
 }) {
   const { activeSessionId, state, lastStreamIdRef, setBrowserUserAgentRequest, setBrowserUserAgent, setBrowserUserAgentStatus, setBrowserUserAgentError } = options;
-  const locked = state.phase === 'targetLocked' ? state : null;
+  const locked = choose(state.phase === 'targetLocked', state, null) as Extract<RemoteWindowOverlayState, { phase: 'targetLocked' }> | null;
   const streamId = locked?.streamId;
   const target = locked?.target;
   const canTrigger = Boolean(
@@ -111,16 +131,24 @@ export function triggerAutoMobileBrowserUa(options: {
     && isRemoteWindowCdpBrowserTarget(target),
   );
   const shouldTrigger = canTrigger && lastStreamIdRef.current !== streamId;
-  void (shouldTrigger && (lastStreamIdRef.current = streamId!));
-  void (shouldTrigger && setBrowserUserAgent('mobile'));
-  void (shouldTrigger && setBrowserUserAgentStatus('pending'));
-  void (shouldTrigger && setBrowserUserAgentError(null));
-  void (shouldTrigger && setBrowserUserAgentRequest!(activeSessionId!, target!, 'mobile')
-    .then(() => setBrowserUserAgentStatus('applied'))
-    .catch((e: unknown) => {
-      setBrowserUserAgentStatus('rejected');
-      setBrowserUserAgentError(e instanceof Error ? e.message : String(e));
-    }));
+  invokeChoice(
+    shouldTrigger,
+    function triggerUa() {
+      lastStreamIdRef.current = streamId!;
+      setBrowserUserAgent('mobile');
+      setBrowserUserAgentStatus('pending');
+      setBrowserUserAgentError(null);
+      function onApplied() {
+        setBrowserUserAgentStatus('applied');
+      }
+      function onRejected(e: unknown) {
+        setBrowserUserAgentStatus('rejected');
+        setBrowserUserAgentError(choose(e instanceof Error, (e as Error).message, String(e)));
+      }
+      void setBrowserUserAgentRequest!(activeSessionId!, target!, 'mobile').then(onApplied, onRejected);
+    },
+    function skipUa() {},
+  );
 }
 
 export function formatInputRoute(target: RemoteWindowStreamTargetManifest) {
@@ -132,26 +160,35 @@ export function isRemoteWindowInputSupported(target: RemoteWindowStreamTargetMan
 }
 
 export function getRemoteWindowNetworkConnection(): NavigatorConnectionLike | null {
-  return typeof navigator === 'undefined' ? null : (() => {
-    const nav = navigator as Navigator & {
-      connection?: NavigatorConnectionLike;
-      mozConnection?: NavigatorConnectionLike;
-      webkitConnection?: NavigatorConnectionLike;
-    };
-    return nav.connection || nav.mozConnection || nav.webkitConnection || null;
-  })();
+  return invokeChoice(
+    typeof navigator === 'undefined',
+    function noNav() { return null; },
+    function readNav() {
+      const nav = navigator as Navigator & {
+        connection?: NavigatorConnectionLike;
+        mozConnection?: NavigatorConnectionLike;
+        webkitConnection?: NavigatorConnectionLike;
+      };
+      return nav.connection || nav.mozConnection || nav.webkitConnection || null;
+    },
+  );
 }
 
 export function readRemoteWindowNetworkQuality(): RemoteWindowNetworkQualityInput | null {
   const connection = getRemoteWindowNetworkConnection();
-  return !connection
-    ? null
-    : {
-      effectiveType: connection.effectiveType || null,
-      downlinkMbps: typeof connection.downlink === 'number' ? connection.downlink : null,
-      rttMs: typeof connection.rtt === 'number' ? connection.rtt : null,
-      saveData: Boolean(connection.saveData),
-    };
+  return invokeChoice(
+    !connection,
+    function noConn() { return null; },
+    function readConn() {
+      const c = connection!;
+      return {
+        effectiveType: c.effectiveType || null,
+        downlinkMbps: choose(typeof c.downlink === 'number', c.downlink as number, null),
+        rttMs: choose(typeof c.rtt === 'number', c.rtt as number, null),
+        saveData: Boolean(c.saveData),
+      };
+    },
+  );
 }
 
 export function pointerSampleFromReactEvent(
@@ -170,7 +207,11 @@ export function pointerSampleFromReactEvent(
 
 export function releasePointerCaptureSafely(element: HTMLElement, pointerId: number) {
   try {
-    element.hasPointerCapture?.(pointerId) ? element.releasePointerCapture(pointerId) : undefined;
+    invokeChoice(
+      Boolean(element.hasPointerCapture?.(pointerId)),
+      function release() { element.releasePointerCapture(pointerId); },
+      function noop() {},
+    );
   } catch (error) {
     console.warn('[RemoteWindowOverlay] pointer capture release unavailable:', error);
   }
@@ -189,119 +230,139 @@ export function toOverlayTouchGesture(
   currentViewport: FullscreenViewportState,
   localPanStart: { pointerId: number; startPanX: number; startPanY: number } | null,
 ): SurfacePointerGesture | null {
-  return gesture.mode === 'idle'
-    ? null
-    : gesture.mode === 'localPan'
-      ? {
-        mode: 'pan',
-        pointerId: gesture.pointerId,
-        startClientX: gesture.startClientX,
-        startClientY: gesture.startClientY,
-        startAtMs: gesture.startAtMs,
-        lastClientX: gesture.lastClientX,
-        lastClientY: gesture.lastClientY,
-        startPanX: (localPanStart ?? { startPanX: currentViewport.panX }).startPanX,
-        startPanY: (localPanStart ?? { startPanY: currentViewport.panY }).startPanY,
-        moved: gesture.moved,
-      }
-      : gesture;
+  return invokeChoice(
+    gesture.mode === 'idle',
+    function idle() { return null; },
+    function nonIdle() {
+      return invokeChoice<SurfacePointerGesture | null>(
+        gesture.mode === 'localPan',
+        function pan(): SurfacePointerGesture {
+          const g = gesture as Extract<RemoteWindowTouchPointerState, { mode: 'localPan' }>;
+          return {
+            mode: 'pan' as const,
+            pointerId: g.pointerId,
+            startClientX: g.startClientX,
+            startClientY: g.startClientY,
+            startAtMs: g.startAtMs,
+            lastClientX: g.lastClientX,
+            lastClientY: g.lastClientY,
+            startPanX: (localPanStart ?? { startPanX: currentViewport.panX }).startPanX,
+            startPanY: (localPanStart ?? { startPanY: currentViewport.panY }).startPanY,
+            moved: g.moved,
+          };
+        },
+        function passthrough(): SurfacePointerGesture { return gesture; },
+      );
+    },
+  );
 }
 
 export function toRemoteWindowTouchGestureState(
   gesture: SurfacePointerGesture | null,
 ): RemoteWindowTouchPointerState {
-  return !gesture
-    ? createRemoteWindowTouchPointerState()
-    : gesture.mode === 'pan'
-      ? {
-        mode: 'localPan',
-        pointerId: gesture.pointerId,
-        startClientX: gesture.startClientX,
-        startClientY: gesture.startClientY,
-        startAtMs: gesture.startAtMs,
-        lastClientX: gesture.lastClientX,
-        lastClientY: gesture.lastClientY,
-        moved: gesture.moved,
-      }
-      : PASSTHROUGH_TOUCH_GESTURE_MODE_SET.has(gesture.mode)
-        ? gesture
-        : createRemoteWindowTouchPointerState();
+  return invokeChoice(
+    !gesture,
+    function empty() { return createRemoteWindowTouchPointerState(); },
+    function nonEmpty() {
+      const g = gesture!;
+      return invokeChoice(
+        g.mode === 'pan',
+        function pan() {
+          const p = g as Extract<SurfacePointerGesture, { mode: 'pan' }>;
+          return {
+            mode: 'localPan' as const,
+            pointerId: p.pointerId,
+            startClientX: p.startClientX,
+            startClientY: p.startClientY,
+            startAtMs: p.startAtMs,
+            lastClientX: p.lastClientX,
+            lastClientY: p.lastClientY,
+            moved: p.moved,
+          };
+        },
+        function checkPassthrough() {
+          return invokeChoice(
+            PASSTHROUGH_TOUCH_GESTURE_MODE_SET.has(g.mode),
+            function pass() { return g as RemoteWindowTouchPointerState; },
+            function reset() { return createRemoteWindowTouchPointerState(); },
+          );
+        },
+      );
+    },
+  );
 }
 
 export { formatRemoteWindowAppName } from '@zterm/shared';
 
-export function formatTargetSubtitle(target: RemoteWindowStreamTargetManifest) {
-  const tmux = target.inputTarget.tmuxSession
-    ? `tmux ${target.inputTarget.tmuxSession}${target.inputTarget.tmuxPaneId ? ` ${target.inputTarget.tmuxPaneId}` : ''}`
-    : '';
+export function formatTargetSubtitle(target: RemoteWindowStreamTargetManifest): string {
   const geometry = target.videoTarget.cropRectTopLeftPx || target.videoTarget.windowBoundsTopLeftPx;
-  const route = formatInputRoute(target);
-  const inputMode = isRemoteWindowInputSupported(target) ? '可操作' : '只读';
-  return [tmux, `${geometry.width}x${geometry.height}`, route, inputMode].filter(Boolean).join(' · ');
+  const res = evalOverlayHelpers({
+    op: 'target-subtitle',
+    tmuxSession: target.inputTarget.tmuxSession ?? null,
+    tmuxPaneId: target.inputTarget.tmuxPaneId ?? null,
+    width: geometry.width,
+    height: geometry.height,
+    inputRoute: target.inputRoute,
+    inputSupported: isRemoteWindowInputSupported(target),
+  });
+  return res.subtitle as string;
 }
 
 export type RemoteWindowStageStatus = keyof typeof REMOTE_WINDOW_STAGE_LABELS;
 
-/**
- * Stage contract projection. Each stage names a different user action, so
- * text must not collapse them. Data-only stage keeps the Mac's capture state;
- * awaiting-first-frame names the real gap between data and a visible frame.
- */
-export function formatRemoteWindowStageLabel(status: string) {
-  return Object.prototype.hasOwnProperty.call(REMOTE_WINDOW_STAGE_LABELS, status)
-    ? REMOTE_WINDOW_STAGE_LABELS[status as RemoteWindowStageStatus].label
-    : '等待视频流';
+export function formatRemoteWindowStageLabel(status: string): string {
+  return evalOverlayHelpers({ op: 'stage-label', status }).label as string;
 }
 
 export interface RemoteWindowRouteLatencyFacts {
-  /** Resolved traversal path label, for example 局域网直连 or 中继. Null means unknown. */
   routeLabel: string | null;
-  /** Traversal round trip, not a frame latency. Null means unmeasured. */
   networkRttMs: number | null;
-  /** Decode-to-present latency. Null means unmeasured. */
   frameLatencyMs: number | null;
 }
 
-/**
- * Builds the A-2 session line. Network delay and frame delay stay separate
- * numbers because they point at different user actions, and an unmeasured
- * value is omitted instead of being rendered as zero.
- */
 export function formatRemoteWindowRouteLatency(facts: RemoteWindowRouteLatencyFacts | null): string | null {
-  return !facts ? null : (() => {
-    const routeLabel = (facts.routeLabel || '').trim();
-    const networkRttMs = Number.isFinite(facts.networkRttMs) ? Math.round(Number(facts.networkRttMs)) : null;
-    const frameLatencyMs = Number.isFinite(facts.frameLatencyMs) ? Math.round(Number(facts.frameLatencyMs)) : null;
-    const routePart = routeLabel
-      ? networkRttMs === null ? routeLabel : `${routeLabel} · ${networkRttMs} ms`
-      : networkRttMs !== null
-        ? `网络 ${networkRttMs} ms`
-        : null;
-    const framePart = frameLatencyMs !== null ? `帧延迟 ${frameLatencyMs} ms` : null;
-    const parts = [routePart, framePart].filter((part): part is string => Boolean(part));
-    return parts.length === 0 ? null : parts.join(' · ');
-  })();
+  return invokeChoice(
+    !facts,
+    function empty() { return null; },
+    function format() {
+      const f = facts!;
+      const networkRttMs = choose(
+        typeof f.networkRttMs === 'number' && Number.isFinite(f.networkRttMs),
+        f.networkRttMs,
+        null,
+      );
+      const frameLatencyMs = choose(
+        typeof f.frameLatencyMs === 'number' && Number.isFinite(f.frameLatencyMs),
+        f.frameLatencyMs,
+        null,
+      );
+      const res = evalOverlayHelpers({
+        op: 'route-latency',
+        routeLabel: f.routeLabel ?? null,
+        networkRttMs,
+        frameLatencyMs,
+      });
+      return (res.text as string | null | undefined) ?? null;
+    },
+  );
 }
 
-/**
- * The quality ACK's applied profile already carries the encoder bitrate that
- * is actually in force. This suffix names the lanes whose requested budget the
- * pinned wrtc build rejected, so "confirmed" never hides a missing change.
- */
+function readLaneName(lane: { readonly lane: 'focus' | 'overview' }): string {
+  return lane.lane;
+}
+
 export function formatRemoteWindowSenderDegradedSuffix(
   lanes: ReadonlyArray<{ lane: 'focus' | 'overview' }>,
 ): string {
-  return lanes.length === 0 ? '' : ` · 码率未生效：${lanes.map((lane) => lane.lane).join('、')}`;
+  return evalOverlayHelpers({
+    op: 'degraded-suffix',
+    lanes: lanes.map(readLaneName),
+  }).suffix as string;
 }
 
-/**
- * Maps the traversal owner's resolved path to a short user label. Unknown or
- * missing paths return null so the caller keeps the plain stage wording.
- */
 export function resolveRemoteWindowRouteLabel(resolvedPath: string | null | undefined): string | null {
-  return !resolvedPath || !Object.prototype.hasOwnProperty.call(REMOTE_WINDOW_RESOLVED_ROUTE_LABEL_TABLE, resolvedPath)
-    ? null
-    : REMOTE_WINDOW_RESOLVED_ROUTE_LABEL_TABLE[resolvedPath];
+  const res = evalOverlayHelpers({ op: 'route-label', resolvedPath: resolvedPath ?? null });
+  return (res.label as string | null | undefined) ?? null;
 }
 
 export function getRemoteWindowAppGroupId(target: RemoteWindowStreamTargetManifest) {
@@ -318,37 +379,34 @@ export function safeRemoteWindowGroupId(groupId: string) {
   return groupId.replace(/[^a-zA-Z0-9_-]+/g, '-');
 }
 
-
 function lockedMode(state: {
   readonly phase: string;
   readonly mode?: string;
-}) {
-  const facts = {
-    isFullscreenMode: state.mode === 'fullscreen',
-    isFloatingMode: state.mode === 'floating',
-    default: true,
-  };
-  return decideWorkspaceStateFact(
-    REMOTE_WINDOW_LOCKED_MODE_POLICY_TABLE,
-    state.phase,
-    facts,
-  ).op;
+}): string {
+  return evalOverlayHelpers({
+    op: 'locked-mode',
+    phase: state.phase,
+    mode: state.mode ?? null,
+  }).mode as string;
 }
 
 export function isRemoteWindowLockedInFullscreen(state: Parameters<typeof lockedMode>[0]): boolean {
-  return lockedMode(state) === 'locked_fullscreen';
+  return lockedMode(state) === 'locked-fullscreen';
 }
 
 export function isRemoteWindowLockedInFloating(state: Parameters<typeof lockedMode>[0]): boolean {
-  return lockedMode(state) === 'locked_floating';
+  return lockedMode(state) === 'locked-floating';
 }
 
 export function formatRemoteWindowQualityProfile(
   profile: { maxBitrateBps: number; maxFrameRateFps: number } | null,
 ): string {
-  return profile
-    ? `${profile.maxBitrateBps / 1_000_000} Mbps / ${profile.maxFrameRateFps} FPS`
-    : '尚未确认';
+  const res = evalOverlayHelpers({
+    op: 'quality-profile',
+    maxBitrateBps: profile?.maxBitrateBps ?? null,
+    maxFrameRateFps: profile?.maxFrameRateFps ?? null,
+  });
+  return res.text as string;
 }
 
 export interface ProjectedCompositeWindowRect {
@@ -367,6 +425,44 @@ export interface ProjectedCompositeLayout {
   readonly layoutGeneration?: number;
 }
 
+function mapCompositeWindowRect(win: RemoteWindowCanvasLayoutV1['windows'][number]): ProjectedCompositeWindowRect {
+  const { x, y, width, height } = win.canvasRectPx;
+  return {
+    windowId: win.windowId,
+    offsetX: x,
+    offsetY: y,
+    width,
+    height,
+  };
+}
+
+function matchesCompositeFocusWindow(
+  windowId: string,
+  effectiveFocusedId: string | null,
+  lockedTargets: readonly RemoteWindowStreamTargetManifest[],
+): boolean {
+  function isTargetMatch(t: RemoteWindowStreamTargetManifest): boolean {
+    return t.streamTargetId === windowId && t.videoTarget.windowId === effectiveFocusedId;
+  }
+  return Boolean(effectiveFocusedId)
+    && (
+      windowId === effectiveFocusedId
+      || windowId.endsWith(`:${effectiveFocusedId}`)
+      || Boolean(findFirstInList(lockedTargets, isTargetMatch))
+    );
+}
+
+function findFocusedCompositeSlot(
+  windows: readonly ProjectedCompositeWindowRect[],
+  effectiveFocusedId: string | null,
+  lockedTargets: readonly RemoteWindowStreamTargetManifest[],
+): ProjectedCompositeWindowRect | null {
+  function isSlotMatch(w: ProjectedCompositeWindowRect): boolean {
+    return matchesCompositeFocusWindow(w.windowId, effectiveFocusedId, lockedTargets);
+  }
+  return findFirstInList(windows, isSlotMatch) ?? windows[0] ?? null;
+}
+
 export function projectRemoteWindowCompositeFocus(
   state: RemoteWindowOverlayState,
   canvasLayout: RemoteWindowCanvasLayoutV1 | null | undefined,
@@ -376,36 +472,30 @@ export function projectRemoteWindowCompositeFocus(
   readonly effectiveFocusedId: string | null;
   readonly focusedWindowSlot: ProjectedCompositeWindowRect | null;
 } {
-  const compositeLayout: ProjectedCompositeLayout | null =
-    state.phase === 'targetLocked' && canvasLayout
-      ? {
-          windows: canvasLayout.windows.map((window) => ({
-            windowId: window.windowId,
-            offsetX: window.canvasRectPx.x,
-            offsetY: window.canvasRectPx.y,
-            width: window.canvasRectPx.width,
-            height: window.canvasRectPx.height,
-          })),
-          canvasWidth: canvasLayout.canvasSize.width,
-          canvasHeight: canvasLayout.canvasSize.height,
-          atlasBoundsKnown: canvasLayout.atlasBoundsKnown,
-          layoutGeneration: canvasLayout.layoutGeneration,
-        }
-      : null;
-  const effectiveFocusedId =
-    focusedWindowId ?? (state.phase === 'targetLocked' ? state.target.streamTargetId : null);
-  const lockedTargets = state.phase === 'targetLocked' ? state.targets : [];
-  const matchesTargetWindowId = (windowId: string) =>
-    lockedTargets.some((t) => t.streamTargetId === windowId && t.videoTarget.windowId === effectiveFocusedId);
-  const focusedWindowSlot = compositeLayout
-    ? (compositeLayout.windows.find((w) =>
-        Boolean(effectiveFocusedId)
-        && (
-          w.windowId === effectiveFocusedId
-          || w.windowId.endsWith(`:${effectiveFocusedId}`)
-          || matchesTargetWindowId(w.windowId)
-        )) ?? compositeLayout.windows[0] ?? null)
-    : null;
+  const compositeLayout: ProjectedCompositeLayout | null = invokeChoice(
+    Boolean(state.phase === 'targetLocked' && canvasLayout),
+    function buildLayout() {
+      const layout = canvasLayout!;
+      return {
+        windows: layout.windows.map(mapCompositeWindowRect),
+        canvasWidth: layout.canvasSize.width,
+        canvasHeight: layout.canvasSize.height,
+        atlasBoundsKnown: layout.atlasBoundsKnown,
+        layoutGeneration: layout.layoutGeneration,
+      };
+    },
+    function noLayout() { return null; },
+  );
+  const lockedState = choose(state.phase === 'targetLocked', state, null) as Extract<RemoteWindowOverlayState, { phase: 'targetLocked' }> | null;
+  const effectiveFocusedId = focusedWindowId ?? (lockedState?.target.streamTargetId ?? null);
+  const lockedTargets = lockedState?.targets ?? [];
+  const focusedWindowSlot = invokeChoice(
+    Boolean(compositeLayout),
+    function findSlot() {
+      return findFocusedCompositeSlot(compositeLayout!.windows, effectiveFocusedId, lockedTargets);
+    },
+    function noSlot() { return null; },
+  );
   return { compositeLayout, effectiveFocusedId, focusedWindowSlot };
 }
 

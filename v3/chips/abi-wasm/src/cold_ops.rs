@@ -651,10 +651,14 @@ pub fn cold_dispatch_bytes(op_code: u32, req_bytes: &[u8]) -> Result<Vec<u8>, i3
                 endpoint_valid: out.endpoint_valid,
             })
         }),
+        crate::domain_rw_controls_ops::COLD_OP_VIRTUAL_CONTROLS_EVAL => {
+            crate::domain_rw_controls_ops::dispatch_virtual_controls(req_bytes)
+        }
         _ => crate::domain_file_ops::dispatch_file_hub_op(op_code, req_bytes)
             .or_else(|| crate::domain_update_ops::dispatch_app_update_op(op_code, req_bytes))
             .or_else(|| crate::domain_transport_ops::dispatch_transport_op(op_code, req_bytes))
             .or_else(|| crate::domain_terminal_ops::dispatch_terminal_op(op_code, req_bytes))
+            .or_else(|| crate::domain_rw_ops::dispatch_remote_window_op(op_code, req_bytes))
             .unwrap_or(Err(ERR_UNKNOWN_OP)),
     }
 }

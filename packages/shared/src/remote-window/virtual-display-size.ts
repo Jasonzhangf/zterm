@@ -1,5 +1,5 @@
 // @policy-table
-import { evalNetworkWasm } from './zterm-network-wasm';
+import { makeV3Chip } from '../chips/v3-chip-wasm.js';
 import { createStorageSchemaTable } from '../fsm/storage-schema-table';
 
 export const VIRTUAL_DISPLAY_SIZE_BOUNDS = {
@@ -17,38 +17,49 @@ export interface VirtualDisplayDimensions {
   height: number;
 }
 
+const evalValidateVirtualDisplay = makeV3Chip<
+  { readonly op: 'validate-virtual-display'; readonly width: number; readonly height: number },
+  { readonly error: string | null }
+>('remote_window_stage_misc_eval');
+
 export function validateVirtualDisplayDimensions(width: number, height: number): string | null {
-  return evalNetworkWasm<{ input: { width: number; height: number } }, { error: string | null }>(
-    'shared_remote_window_virtual_display_validation',
-    { input: { width, height } },
-  ).error;
+  return evalValidateVirtualDisplay({
+    op: 'validate-virtual-display',
+    width,
+    height,
+  }).error;
 }
 
 export const VIRTUAL_DISPLAY_SIZE_STORAGE_KEY = 'zterm:virtual-display-size:v1';
+
+function parseVirtualDisplayJson(raw: string): VirtualDisplayDimensions | null {
+  try {
+    const obj = JSON.parse(raw) as { width?: unknown; height?: unknown } | null;
+    const validObject = Boolean(obj) && typeof obj === 'object';
+    const w = (validObject && Number(obj?.width)) || Number.NaN;
+    const h = (validObject && Number(obj?.height)) || Number.NaN;
+    const ok = validObject && validateVirtualDisplayDimensions(w, h) === null;
+    return (ok && { width: w, height: h }) || null;
+  } catch (err) {
+    return (err === null && { width: 0, height: 0 }) || null;
+  }
+}
+
+function parseSavedVirtualDisplay(raw: string | null): VirtualDisplayDimensions | null {
+  return (raw && parseVirtualDisplayJson(raw)) || null;
+}
+
+function serializeSavedVirtualDisplay(val: VirtualDisplayDimensions | null): string | null {
+  return (val && JSON.stringify(val)) || null;
+}
 
 const VIRTUAL_DISPLAY_SIZE_STORAGE_TABLE = createStorageSchemaTable({
   size: {
     kind: 'custom',
     key: VIRTUAL_DISPLAY_SIZE_STORAGE_KEY,
     fallback: null as VirtualDisplayDimensions | null,
-    parse: (raw: string | null): VirtualDisplayDimensions | null => {
-      const parseRaw = (value: string): VirtualDisplayDimensions | null => {
-        try {
-          const obj = JSON.parse(value) as { width?: unknown; height?: unknown } | null;
-          const validObject = Boolean(obj) && typeof obj === 'object';
-          const w = validObject ? Number(obj!.width) : NaN;
-          const h = validObject ? Number(obj!.height) : NaN;
-          return validObject && validateVirtualDisplayDimensions(w, h) === null
-            ? { width: w, height: h }
-            : null;
-        } catch {
-          return null;
-        }
-      };
-      return raw ? parseRaw(raw) : null;
-    },
-    serialize: (val: VirtualDisplayDimensions | null): string | null =>
-      val ? JSON.stringify(val) : null,
+    parse: parseSavedVirtualDisplay,
+    serialize: serializeSavedVirtualDisplay,
   },
 });
 
