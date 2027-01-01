@@ -1,7 +1,8 @@
 import { LIVE_TUI_TOOL_ACTION_ROUTE_TABLE, LIVE_TUI_HOST_SOURCE_PROJECTION_TABLE, LIVE_TUI_PROFILE_SAVE_TAB_TABLE, LIVE_TUI_PROFILE_RESTORE_TAB_TABLE, APP_DEEP_LINK_SESSION_ROUTE_TABLE } from './live-tui-runtime-chips.tables.generated';
 // @policy-table
 import { type CompositeChip } from '@zterm/shared';
-import { bindWasmDecisionChips } from '@zterm/shared/workspace/workspace-policy-wasm';
+import { evalV3ChipCold } from '@zterm/shared/chips/v3-chip-wasm';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 // 1. Live TUI Tool Action Route Policy
 export type LiveTuiKnownToolKey =
@@ -18,7 +19,6 @@ export interface LiveTuiToolActionRouteRow {
   readonly ansiSequence: string | null;
 }
 
-
 const KNOWN_TOOL_KEYS = new Set<LiveTuiKnownToolKey>([
   'file-transfer', 'image-paste', 'buffer-sync', 'remote-screenshot', 'schedule', 'scroll-up', 'scroll-down', 'shortcut-editor', 'quick-action-editor',
 ]);
@@ -29,27 +29,6 @@ export interface LiveTuiToolActionRouteOutput {
   readonly ansiSequence: string | null;
 }
 
-export const LIVE_TUI_TOOL_ACTION_ROUTE_CHIPS: CompositeChip<
-  readonly LiveTuiToolActionRouteRow[],
-  LiveTuiToolActionRouteHotInput,
-  LiveTuiToolActionRouteOutput
-> = bindWasmDecisionChips<
-  readonly LiveTuiToolActionRouteRow[],
-  LiveTuiToolActionRouteHotInput,
-  { readonly toolKey: LiveTuiKnownToolKey },
-  LiveTuiToolActionRouteRow,
-  LiveTuiToolActionRouteOutput
->(
-  'live_tui_runtime.tool_action_route.chips',
-  'live_tui_tool_action_facts',
-  'live_tui_tool_action_plan',
-  (_table, input) => {
-    const trimmed = input.toolId.trim() as LiveTuiKnownToolKey;
-    return { toolKey: KNOWN_TOOL_KEYS.has(trimmed) ? trimmed : 'other' };
-  },
-  (row) => ({ route: row.route, ansiSequence: row.ansiSequence }),
-);
-
 // 2. Live TUI Host Source Projection Policy
 export type LiveTuiHostSourceKind = 'relay' | 'bridge' | 'saved';
 export interface LiveTuiHostSourceProjectionRow {
@@ -58,33 +37,11 @@ export interface LiveTuiHostSourceProjectionRow {
   readonly source: LiveTuiHostSourceKind;
 }
 
-
 export interface LiveTuiHostSourceProjectionHotInput {
   readonly relayHostId?: string | null;
   readonly relayDeviceId?: string | null;
   readonly hasBridgeServerTag: boolean;
 }
-
-export const LIVE_TUI_HOST_SOURCE_PROJECTION_CHIPS: CompositeChip<
-  readonly LiveTuiHostSourceProjectionRow[],
-  LiveTuiHostSourceProjectionHotInput,
-  LiveTuiHostSourceKind
-> = bindWasmDecisionChips<
-  readonly LiveTuiHostSourceProjectionRow[],
-  LiveTuiHostSourceProjectionHotInput,
-  { readonly hasRelayBinding: boolean; readonly hasBridgeServerTag: boolean },
-  LiveTuiHostSourceProjectionRow,
-  LiveTuiHostSourceKind
->(
-  'live_tui_runtime.host_source_projection.chips',
-  'live_tui_host_source_facts',
-  'live_tui_host_source_kind',
-  (_table, input) => ({
-    hasRelayBinding: Boolean((typeof input.relayHostId === 'string' && input.relayHostId.trim()) || (typeof input.relayDeviceId === 'string' && input.relayDeviceId.trim())),
-    hasBridgeServerTag: input.hasBridgeServerTag,
-  }),
-  (row) => row.source,
-);
 
 // 3. Live TUI Workspace Profile Save Tab Admission
 export type LiveTuiProfileSaveTabAction = 'reject-rex-backend' | 'reject-unsaved-host' | 'admit-save-tab';
@@ -94,29 +51,10 @@ export interface LiveTuiProfileSaveTabRow {
   readonly action: LiveTuiProfileSaveTabAction;
 }
 
-
 export interface LiveTuiProfileSaveTabHotInput {
   readonly terminalBackend?: string | null;
   readonly hostFound: boolean;
 }
-
-export const LIVE_TUI_PROFILE_SAVE_TAB_CHIPS: CompositeChip<
-  readonly LiveTuiProfileSaveTabRow[],
-  LiveTuiProfileSaveTabHotInput,
-  LiveTuiProfileSaveTabAction
-> = bindWasmDecisionChips<
-  readonly LiveTuiProfileSaveTabRow[],
-  LiveTuiProfileSaveTabHotInput,
-  { readonly isRexBackend: boolean; readonly hostFound: boolean },
-  LiveTuiProfileSaveTabRow,
-  LiveTuiProfileSaveTabAction
->(
-  'live_tui_runtime.profile_save_tab.chips',
-  'live_tui_profile_save_tab_facts',
-  'live_tui_profile_save_tab_action',
-  (_table, input) => ({ isRexBackend: input.terminalBackend === 'rex', hostFound: input.hostFound }),
-  (row) => row.action,
-);
 
 // 4. Live TUI Workspace Profile Restore Tab Admission
 export type LiveTuiProfileRestoreTabAction =
@@ -129,7 +67,6 @@ export interface LiveTuiProfileRestoreTabRow {
   readonly action: LiveTuiProfileRestoreTabAction;
 }
 
-
 export interface LiveTuiProfileRestoreTabHotInput {
   readonly targetType?: string | null;
   readonly hostFound: boolean;
@@ -137,29 +74,7 @@ export interface LiveTuiProfileRestoreTabHotInput {
   readonly hostTerminalBackend?: string | null;
 }
 
-export const LIVE_TUI_PROFILE_RESTORE_TAB_CHIPS: CompositeChip<
-  readonly LiveTuiProfileRestoreTabRow[],
-  LiveTuiProfileRestoreTabHotInput,
-  LiveTuiProfileRestoreTabAction
-> = bindWasmDecisionChips<
-  readonly LiveTuiProfileRestoreTabRow[],
-  LiveTuiProfileRestoreTabHotInput,
-  { readonly isRemoteTuiTarget: boolean; readonly hostFound: boolean; readonly missingRexExplicitBackend: boolean },
-  LiveTuiProfileRestoreTabRow,
-  LiveTuiProfileRestoreTabAction
->(
-  'live_tui_runtime.profile_restore_tab.chips',
-  'live_tui_profile_restore_tab_facts',
-  'live_tui_profile_restore_tab_action',
-  (_table, input) => ({
-    isRemoteTuiTarget: input.targetType === 'remote-tui',
-    hostFound: input.hostFound,
-    missingRexExplicitBackend: !input.targetBackend && input.hostTerminalBackend === 'rex',
-  }),
-  (row) => row.action,
-);
-
-// 5. App Shell Deep-Link Session Route Policy (4-Slot CompositeChip for App.tsx)
+// 5. App Shell Deep-Link Session Route Policy
 export type AppDeepLinkSessionRouteAction =
   | 'ignore-empty' | 'switch-existing-session' | 'open-host-tmux-session'
   | 'warn-missing-channel-session' | 'warn-missing-target-session';
@@ -172,7 +87,6 @@ export interface AppDeepLinkSessionRouteRow {
   readonly action: AppDeepLinkSessionRouteAction;
   readonly warningTitle: string;
 }
-
 
 export interface AppDeepLinkSessionRouteHotInput {
   readonly targetKey: string;
@@ -191,62 +105,224 @@ export interface AppDeepLinkSessionRouteOutput {
   readonly warningMessage: string | null;
 }
 
-interface NormalizedAppDeepLinkFacts {
-  readonly targetKey: string;
-  readonly channelId: string;
-  readonly sessionName: string;
-  readonly matchingSessionId: string | null;
-  readonly hasTargetAndSession: boolean;
-  readonly hasMatchingSession: boolean;
-  readonly hasMatchingHost: boolean;
-  readonly hasChannelId: boolean;
+function makeSwappableLiveTuiChip<TTable, TIn, TOut>(
+  id: string,
+  defaultTable: TTable,
+  mapReq: { (input: TIn): Record<string, unknown> },
+  mapRes: { (res: Record<string, unknown>): TOut },
+  runCustom: { (table: TTable, input: TIn): TOut },
+): CompositeChip<TTable, TIn, TOut> {
+  return Object.freeze({
+    id,
+    inspect: function inspect() {
+      return { id, execution: [{ id: 'facts' }, { id: 'plan' }] };
+    },
+    run: function run(table: TTable, input: TIn): TOut {
+      const dispatch: Record<'true' | 'false', { (): TOut }> = {
+        true: function runWasm() {
+          return mapRes(evalV3ChipCold<Record<string, unknown>, Record<string, unknown>>('live_tui_runtime_policy_eval', mapReq(input)));
+        },
+        false: function runSwapped() {
+          return runCustom(table, input);
+        },
+      };
+      return dispatch[String(table === defaultTable) as 'true' | 'false']();
+    },
+  }) as unknown as CompositeChip<TTable, TIn, TOut>;
 }
 
-export const APP_DEEP_LINK_SESSION_ROUTE_CHIPS: CompositeChip<
-  readonly AppDeepLinkSessionRouteRow[],
-  AppDeepLinkSessionRouteHotInput,
-  AppDeepLinkSessionRouteOutput
-> = bindWasmDecisionChips<
-  readonly AppDeepLinkSessionRouteRow[],
-  AppDeepLinkSessionRouteHotInput,
-  NormalizedAppDeepLinkFacts,
-  AppDeepLinkSessionRouteRow,
-  AppDeepLinkSessionRouteOutput
->(
+function normalizeToolKey(toolId: string): LiveTuiKnownToolKey {
+  const trimmed = toolId.trim() as LiveTuiKnownToolKey;
+  const pick: Record<'true' | 'false', LiveTuiKnownToolKey> = {
+    true: trimmed,
+    false: 'other',
+  };
+  return pick[String(KNOWN_TOOL_KEYS.has(trimmed)) as 'true' | 'false'];
+}
+
+function mapToolReq(input: LiveTuiToolActionRouteHotInput): Record<string, unknown> {
+  return { op: 'tool-action-route', primary: input.toolId };
+}
+
+function mapToolRes(res: Record<string, unknown>): LiveTuiToolActionRouteOutput {
+  return {
+    route: res.route as LiveTuiToolExecutionRoute,
+    ansiSequence: (res.ansiSequence as string | null | undefined) ?? null,
+  };
+}
+
+function customTool(
+  table: readonly LiveTuiToolActionRouteRow[],
+  input: LiveTuiToolActionRouteHotInput,
+): LiveTuiToolActionRouteOutput {
+  const row = decideWorkspaceExact(table, { toolKey: normalizeToolKey(input.toolId) });
+  return { route: row.route, ansiSequence: row.ansiSequence };
+}
+
+function hasRelayBinding(input: LiveTuiHostSourceProjectionHotInput): boolean {
+  return Boolean(
+    (typeof input.relayHostId === 'string' && input.relayHostId.trim())
+    || (typeof input.relayDeviceId === 'string' && input.relayDeviceId.trim()),
+  );
+}
+
+function mapHostSourceReq(input: LiveTuiHostSourceProjectionHotInput): Record<string, unknown> {
+  return {
+    op: 'host-source-projection',
+    optA: input.relayHostId ?? null,
+    optB: input.relayDeviceId ?? null,
+    flagA: input.hasBridgeServerTag,
+  };
+}
+
+function mapHostSourceRes(res: Record<string, unknown>): LiveTuiHostSourceKind {
+  return res.source as LiveTuiHostSourceKind;
+}
+
+function customHostSource(
+  table: readonly LiveTuiHostSourceProjectionRow[],
+  input: LiveTuiHostSourceProjectionHotInput,
+): LiveTuiHostSourceKind {
+  return decideWorkspaceExact(table, {
+    hasRelayBinding: hasRelayBinding(input),
+    hasBridgeServerTag: input.hasBridgeServerTag,
+  }).source;
+}
+
+function mapSaveReq(input: LiveTuiProfileSaveTabHotInput): Record<string, unknown> {
+  return {
+    op: 'profile-save-tab',
+    optA: input.terminalBackend ?? null,
+    flagA: input.hostFound,
+  };
+}
+
+function mapSaveRes(res: Record<string, unknown>): LiveTuiProfileSaveTabAction {
+  return res.action as LiveTuiProfileSaveTabAction;
+}
+
+function customSave(
+  table: readonly LiveTuiProfileSaveTabRow[],
+  input: LiveTuiProfileSaveTabHotInput,
+): LiveTuiProfileSaveTabAction {
+  return decideWorkspaceExact(table, {
+    isRexBackend: input.terminalBackend === 'rex',
+    hostFound: input.hostFound,
+  }).action;
+}
+
+function mapRestoreReq(input: LiveTuiProfileRestoreTabHotInput): Record<string, unknown> {
+  return {
+    op: 'profile-restore-tab',
+    optA: input.targetType ?? null,
+    optB: input.targetBackend ?? null,
+    tertiary: input.hostTerminalBackend ?? '',
+    flagA: input.hostFound,
+  };
+}
+
+function mapRestoreRes(res: Record<string, unknown>): LiveTuiProfileRestoreTabAction {
+  return res.action as LiveTuiProfileRestoreTabAction;
+}
+
+function customRestore(
+  table: readonly LiveTuiProfileRestoreTabRow[],
+  input: LiveTuiProfileRestoreTabHotInput,
+): LiveTuiProfileRestoreTabAction {
+  return decideWorkspaceExact(table, {
+    isRemoteTuiTarget: input.targetType === 'remote-tui',
+    hostFound: input.hostFound,
+    missingRexExplicitBackend: !input.targetBackend && input.hostTerminalBackend === 'rex',
+  }).action;
+}
+
+function mapDeepLinkReq(input: AppDeepLinkSessionRouteHotInput): Record<string, unknown> {
+  return {
+    op: 'deep-link-session-route',
+    primary: input.targetKey,
+    secondary: input.channelId,
+    tertiary: input.sessionName,
+    optA: input.matchingSessionId ?? null,
+    flagA: input.matchingHostFound,
+  };
+}
+
+function mapDeepLinkRes(res: Record<string, unknown>): AppDeepLinkSessionRouteOutput {
+  return {
+    action: res.action as AppDeepLinkSessionRouteAction,
+    targetKey: res.targetKey as string,
+    sessionName: res.sessionName as string,
+    matchingSessionId: (res.matchingSessionId as string | null | undefined) ?? null,
+    warningTitle: res.warningTitle as string,
+    warningMessage: (res.warningMessage as string | null | undefined) ?? null,
+  };
+}
+
+function customDeepLink(
+  table: readonly AppDeepLinkSessionRouteRow[],
+  input: AppDeepLinkSessionRouteHotInput,
+): AppDeepLinkSessionRouteOutput {
+  const targetKey = input.targetKey.trim();
+  const channelId = input.channelId.trim();
+  const sessionName = input.sessionName.trim();
+  const row = decideWorkspaceExact(table, {
+    hasTargetAndSession: Boolean(targetKey && sessionName),
+    hasMatchingSession: Boolean(input.matchingSessionId),
+    hasMatchingHost: input.matchingHostFound,
+    hasChannelId: Boolean(channelId),
+  });
+  const warningMessages: Partial<Record<AppDeepLinkSessionRouteAction, string>> = {
+    'warn-missing-channel-session': `未找到目标 ${targetKey} 的会话 ${sessionName}。`,
+    'warn-missing-target-session': `未找到目标 ${targetKey} 的会话。`,
+  };
+  return {
+    action: row.action,
+    targetKey,
+    sessionName,
+    matchingSessionId: input.matchingSessionId,
+    warningTitle: row.warningTitle,
+    warningMessage: warningMessages[row.action] ?? null,
+  };
+}
+
+export const LIVE_TUI_TOOL_ACTION_ROUTE_CHIPS = makeSwappableLiveTuiChip(
+  'live_tui_runtime.tool_action_route.chips',
+  LIVE_TUI_TOOL_ACTION_ROUTE_TABLE,
+  mapToolReq,
+  mapToolRes,
+  customTool,
+);
+
+export const LIVE_TUI_HOST_SOURCE_PROJECTION_CHIPS = makeSwappableLiveTuiChip(
+  'live_tui_runtime.host_source_projection.chips',
+  LIVE_TUI_HOST_SOURCE_PROJECTION_TABLE,
+  mapHostSourceReq,
+  mapHostSourceRes,
+  customHostSource,
+);
+
+export const LIVE_TUI_PROFILE_SAVE_TAB_CHIPS = makeSwappableLiveTuiChip(
+  'live_tui_runtime.profile_save_tab.chips',
+  LIVE_TUI_PROFILE_SAVE_TAB_TABLE,
+  mapSaveReq,
+  mapSaveRes,
+  customSave,
+);
+
+export const LIVE_TUI_PROFILE_RESTORE_TAB_CHIPS = makeSwappableLiveTuiChip(
+  'live_tui_runtime.profile_restore_tab.chips',
+  LIVE_TUI_PROFILE_RESTORE_TAB_TABLE,
+  mapRestoreReq,
+  mapRestoreRes,
+  customRestore,
+);
+
+export const APP_DEEP_LINK_SESSION_ROUTE_CHIPS = makeSwappableLiveTuiChip(
   'app_shell.deep_link_session_route.chips',
-  'app_deep_link_facts',
-  'app_deep_link_plan',
-  (_table, input) => {
-    const targetKey = input.targetKey.trim();
-    const channelId = input.channelId.trim();
-    const sessionName = input.sessionName.trim();
-    return {
-      targetKey,
-      channelId,
-      sessionName,
-      matchingSessionId: input.matchingSessionId,
-      hasTargetAndSession: Boolean(targetKey && sessionName),
-      hasMatchingSession: Boolean(input.matchingSessionId),
-      hasMatchingHost: input.matchingHostFound,
-      hasChannelId: Boolean(channelId),
-    };
-  },
-  (row, _table, facts) => {
-    const warningMessage =
-      row.action === 'warn-missing-channel-session'
-        ? `未找到目标 ${facts.targetKey} 的会话 ${facts.sessionName}。`
-        : row.action === 'warn-missing-target-session'
-          ? `未找到目标 ${facts.targetKey} 的会话。`
-          : null;
-    return {
-      action: row.action,
-      targetKey: facts.targetKey,
-      sessionName: facts.sessionName,
-      matchingSessionId: facts.matchingSessionId,
-      warningTitle: row.warningTitle,
-      warningMessage,
-    };
-  },
+  APP_DEEP_LINK_SESSION_ROUTE_TABLE,
+  mapDeepLinkReq,
+  mapDeepLinkRes,
+  customDeepLink,
 );
 
 export { LIVE_TUI_TOOL_ACTION_ROUTE_TABLE, LIVE_TUI_HOST_SOURCE_PROJECTION_TABLE, LIVE_TUI_PROFILE_SAVE_TAB_TABLE, LIVE_TUI_PROFILE_RESTORE_TAB_TABLE, APP_DEEP_LINK_SESSION_ROUTE_TABLE };

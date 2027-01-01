@@ -40,10 +40,12 @@ export const TERMINAL_KEYBOARD_SHELL_HEIGHT_CHIPS: WasmTerminalChip<readonly Ter
   },
 };
 
-export const decideTerminalKeyboardShellHeight = (
+export function decideTerminalKeyboardShellHeight(
   table: readonly TerminalKeyboardShellHeightRow[],
   input: TerminalKeyboardShellHeightHotInput,
-): TerminalKeyboardShellHeightOutput => TERMINAL_KEYBOARD_SHELL_HEIGHT_CHIPS.run(table, input);
+): TerminalKeyboardShellHeightOutput {
+  return TERMINAL_KEYBOARD_SHELL_HEIGHT_CHIPS.run(table, input);
+}
 
 export type TerminalKeyboardToggleAction = 'hide-android-ime' | 'show-android-ime' | 'hide-native-keyboard' | 'show-native-keyboard';
 export interface TerminalKeyboardToggleRow {
@@ -76,10 +78,12 @@ export const TERMINAL_KEYBOARD_TOGGLE_CHIPS: WasmTerminalChip<readonly TerminalK
   },
 };
 
-export const decideTerminalKeyboardToggle = (
+export function decideTerminalKeyboardToggle(
   table: readonly TerminalKeyboardToggleRow[],
   input: TerminalKeyboardToggleHotInput,
-): TerminalKeyboardToggleOutput => TERMINAL_KEYBOARD_TOGGLE_CHIPS.run(table, input);
+): TerminalKeyboardToggleOutput {
+  return TERMINAL_KEYBOARD_TOGGLE_CHIPS.run(table, input);
+}
 
 export type TerminalImeSessionDropReason = 'missing-active-session' | 'empty-input' | 'quick-editor-focused';
 export interface TerminalImeSessionEmitRow {
@@ -105,10 +109,12 @@ export const TERMINAL_IME_SESSION_EMIT_CHIPS: WasmTerminalChip<readonly Terminal
   },
 };
 
-export const decideTerminalImeSessionEmit = (
+export function decideTerminalImeSessionEmit(
   table: readonly TerminalImeSessionEmitRow[],
   input: TerminalImeSessionEmitHotInput,
-): TerminalImeSessionEmitOutput => TERMINAL_IME_SESSION_EMIT_CHIPS.run(table, input);
+): TerminalImeSessionEmitOutput {
+  return TERMINAL_IME_SESSION_EMIT_CHIPS.run(table, input);
+}
 
 export type TerminalImeKeyRouteAction = 'ignore-key' | 'forward-remote-window-key' | 'ignore-meta-shortcut' | 'emit-ctrl-chord' | 'emit-terminal-key' | 'ignore-unmapped-key';
 export interface TerminalImeKeyRouteRow {
@@ -137,10 +143,12 @@ export const TERMINAL_IME_KEY_ROUTE_CHIPS: WasmTerminalChip<readonly TerminalIme
   },
 };
 
-export const decideTerminalImeKeyRoute = (
+export function decideTerminalImeKeyRoute(
   table: readonly TerminalImeKeyRouteRow[],
   input: TerminalImeKeyRouteHotInput,
-): TerminalImeKeyRouteAction => TERMINAL_IME_KEY_ROUTE_CHIPS.run(table, input);
+): TerminalImeKeyRouteAction {
+  return TERMINAL_IME_KEY_ROUTE_CHIPS.run(table, input);
+}
 
 export type RemoteWindowKeyboardRequestAction =
   | 'noop'
@@ -162,15 +170,16 @@ export interface RemoteWindowKeyboardRequestInput {
   readonly hasHarmonyRemoteIme: boolean;
 }
 
-export const decideRemoteWindowKeyboardRequest = (
+export function decideRemoteWindowKeyboardRequest(
   input: RemoteWindowKeyboardRequestInput,
   table: readonly RemoteWindowKeyboardRequestRow[] = REMOTE_WINDOW_KEYBOARD_REQUEST_TABLE,
-): RemoteWindowKeyboardRequestAction =>
-  decideWorkspaceExact(table, {
+): RemoteWindowKeyboardRequestAction {
+  return decideWorkspaceExact(table, {
     isComposerOwner: input.isComposerOwner,
     isAndroid: input.isAndroid,
     hasHarmonyRemoteIme: input.hasHarmonyRemoteIme,
   }).action;
+}
 
 interface WasmTerminalChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;

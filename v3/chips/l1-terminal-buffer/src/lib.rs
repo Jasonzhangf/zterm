@@ -10,6 +10,7 @@
 //! - Under `mirror-fixed`, client viewport changes never resize the backend.
 
 pub mod assembly;
+pub mod layout_profile;
 pub mod scroll_fsm;
 pub mod width_lease;
 
@@ -19,6 +20,26 @@ pub use assembly::{
     DaemonMirrorFactsIn, RepaintVerdict, BUFFER_ASSEMBLY_CHIP_ID, BUFFER_REPAINT_RULES,
     DAEMON_STATELESS_POLICY, DAEMON_STATELESS_RULES, DEFAULT_ASSEMBLY_RANGE_POLICY,
     DEFAULT_BUFFER_ASSEMBLY_POLICY, DEFAULT_BUFFER_REPAINT_POLICY, DEFAULT_PUBLISHER_FLOW_POLICY,
+};
+pub use layout_profile::{
+    eval_app_deep_link_route, eval_live_tui_host_source, eval_live_tui_profile_restore,
+    eval_live_tui_profile_save, eval_live_tui_runtime_policy, eval_live_tui_tool_action,
+    eval_tmux_picker_create, eval_tmux_picker_policy, eval_tmux_picker_refresh,
+    eval_tmux_picker_rename, eval_tmux_picker_row_view, normalize_session_group_layout_mode,
+    resolve_session_group_layout_axis, resolve_session_group_layout_label,
+    resolve_terminal_layout_profile_kind, resolve_virtual_mic_tool_label, AppDeepLinkRouteAction,
+    LiveTuiHostSourceKind, LiveTuiOp, LiveTuiProfileRestoreAction, LiveTuiProfileSaveAction,
+    LiveTuiRuntimePolicy, LiveTuiRuntimeRequest, LiveTuiRuntimeResponse, LiveTuiToolRoute,
+    SessionGroupLayoutAxis, SessionGroupLayoutMode, TerminalLayoutProfileKind,
+    TmuxPickerCreateAction, TmuxPickerOp, TmuxPickerPolicy, TmuxPickerRefreshAction,
+    TmuxPickerRenameAction, TmuxPickerRequest, TmuxPickerResponse, TmuxPickerRowClickMode,
+    TmuxPickerRowPrimaryAction,
+    APP_DEEP_LINK_ROUTE_RULES, DEFAULT_LIVE_TUI_RUNTIME_POLICY, DEFAULT_TMUX_PICKER_POLICY,
+    LAYOUT_PROFILE_CHIP_ID, LAYOUT_PROFILE_KIND_RULES, LIVE_TUI_HOST_SOURCE_RULES,
+    LIVE_TUI_PROFILE_RESTORE_RULES, LIVE_TUI_PROFILE_SAVE_RULES, LIVE_TUI_TOOL_ACTION_ROUTE_ROWS,
+    SESSION_GROUP_AXIS_RULES, SESSION_GROUP_MODE_LABELS, SESSION_GROUP_MODE_PARSE,
+    TMUX_PICKER_CREATE_RULES, TMUX_PICKER_REFRESH_RULES, TMUX_PICKER_RENAME_RULES,
+    TMUX_PICKER_ROW_VIEW_RULES, VIRTUAL_MIC_LABEL_RULES,
 };
 pub use scroll_fsm::{
     renderer_scroll_enabled_ops, step_renderer_scroll, RendererScrollIn, RendererScrollOut,

@@ -42,25 +42,27 @@ const HEARTBEAT_BELOW_THRESHOLD = {
   ],
 } as const;
 
-const resetSnapshot = (
+function resetSnapshot(
   state: string,
   target: unknown,
   route: unknown,
   nextRetryAt: unknown,
   lastActivityAt: unknown,
   error: unknown,
-) => ({
-  state,
-  generation: null,
-  target,
-  route,
-  channels: [],
-  lastHeartbeatAt: null,
-  lastActivityAt,
-  nextRetryAt,
-  error,
-  muxReadyPayload: null,
-});
+) {
+  return {
+    state,
+    generation: null,
+    target,
+    route,
+    channels: [],
+    lastHeartbeatAt: null,
+    lastActivityAt,
+    nextRetryAt,
+    error,
+    muxReadyPayload: null,
+  };
+}
 
 export const ANDROID_CONNECTION_SERVICE_TRANSITION_TABLE = Object.freeze({
   eventPath: 'event.type',

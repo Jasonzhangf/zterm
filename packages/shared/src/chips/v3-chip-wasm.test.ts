@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   evalV3ChipCold,
   getV3ChipWasmDiagnostics,
+  makeV3Chip,
   type V3ChipColdOp,
 } from './v3-chip-wasm';
 
@@ -187,12 +188,117 @@ describe('v3-chip-wasm zero-import bridge', () => {
     ).toMatchObject({ available_disposition: 'expose-resolved-manifest', update_available: true });
   });
 
+  it('evaluates all 13 Wave A2 transport and terminal cold ops via makeV3Chip', () => {
+    const liveness = makeV3Chip<unknown, { action: string; tailscaleUsable: boolean; recordFailure: boolean }>(
+      'tailscale_liveness_verdict',
+    );
+    expect(
+      liveness({
+        hasTailscaleIp: true,
+        probeResponded: false,
+        probeTimeoutMs: 1500,
+        webrtcAvailable: true,
+      }),
+    ).toEqual({
+      tailscaleUsable: false,
+      action: 'fallback-to-webrtc',
+      recordFailure: true,
+      effectiveTimeoutMs: 1500,
+    });
+
+    expect(
+      evalV3ChipCold<unknown, { action: string; holdMs: number }>('route_commit_preference', {
+        candidateRank: 3,
+        highestInFlightRank: 4,
+        webrtcInFlight: true,
+        holdElapsedMs: 200,
+      }),
+    ).toEqual({ action: 'hold-for-higher-rank', holdMs: 1000 });
+
+    expect(
+      evalV3ChipCold<unknown, { graceMs: number }>('traversal_rtc_disconnected_grace', {
+        signalOpen: false,
+      }),
+    ).toEqual({ graceMs: 1500 });
+
+    expect(
+      evalV3ChipCold<unknown, { delayMs: number }>('traversal_reconnect_delay', { attempt: 3 }),
+    ).toEqual({ delayMs: 2400 });
+
+    expect(
+      evalV3ChipCold<unknown, { timeoutMs: number }>('traversal_candidate_timeout', {
+        kind: 'rtc',
+        path: 'rtc-direct',
+        healthStatus: 'failure',
+      }),
+    ).toEqual({ timeoutMs: 3000 });
+
+    expect(
+      evalV3ChipCold<unknown, { action: string; category: string }>(
+        'traversal_initial_failure_classify',
+        { kind: 'ws-close', numericCode: 4001 },
+      ),
+    ).toMatchObject({ action: 'terminate', category: 'auth' });
+
+    expect(
+      evalV3ChipCold<unknown, { allowed: boolean; isTailscale: boolean }>(
+        'traversal_ice_candidate_eval',
+        { candidate: 'candidate:1 1 UDP 1 100.64.0.9 9 typ host', address: '100.64.0.9' },
+      ),
+    ).toMatchObject({ allowed: false, isTailscale: true });
+
+    expect(
+      evalV3ChipCold<unknown, { sdp: string }>('traversal_strip_rtc_direct_sdp', {
+        sdp: 'v=0\r\na=candidate:1 1 UDP 1 100.64.0.9 9 typ host\r\na=candidate:2 1 UDP 1 192.168.1.9 9 typ host\r\n',
+      }).sdp,
+    ).toContain('192.168.1.9');
+
+    expect(
+      evalV3ChipCold<unknown, { applied: boolean; snapshot: { phase: string } }>(
+        'foreground_resume_step',
+        { snapshot: { phase: 'idle' }, eventKind: 'start', nowMs: 1000 },
+      ),
+    ).toMatchObject({ applied: true, snapshot: { phase: 'probing-ws' } });
+
+    expect(
+      evalV3ChipCold<unknown, { mode: string; axis: string }>('terminal_layout_profile_resolve', {
+        viewportWidth: 390,
+        viewportHeight: 844,
+        rawMode: 'vertical',
+        splitVisible: false,
+        sessionGroupVisible: true,
+      }),
+    ).toMatchObject({ mode: 'vertical', axis: 'vertical' });
+
+    expect(
+      evalV3ChipCold<unknown, { label: string }>('terminal_quickbar_mic_label', {
+        virtualMicActive: false,
+        virtualMicPending: true,
+      }),
+    ).toEqual({ label: '麦…' });
+
+    expect(
+      evalV3ChipCold<unknown, { op: string; primaryAction: string }>('tmux_picker_policy_eval', {
+        op: 'row-view',
+        remotePresent: true,
+        hasOpenTab: true,
+      }),
+    ).toMatchObject({ op: 'row-view', primaryAction: 'enter-open-tab' });
+
+    expect(
+      evalV3ChipCold<unknown, { op: string; ansiSequence: string }>(
+        'live_tui_runtime_policy_eval',
+        { op: 'tool-action-route', primary: 'scroll-down' },
+      ),
+    ).toMatchObject({ op: 'tool-action-route', ansiSequence: '\u001b[6~' });
+  });
+
   it('fails closed on unknown op names and updates diagnostics', () => {
     expect(() => evalV3ChipCold('nonexistent_op' as V3ChipColdOp, {})).toThrow(
       'ZTERM_V3_CHIP_WASM_UNKNOWN_OP:nonexistent_op',
     );
     const diag = getV3ChipWasmDiagnostics();
-    expect(diag.callCount).toBeGreaterThanOrEqual(17);
-    expect(diag.lastOp).toBe('app_update_check_projection');
+    expect(diag.callCount).toBeGreaterThanOrEqual(30);
+    expect(diag.lastOp).toBe('live_tui_runtime_policy_eval');
   });
 });

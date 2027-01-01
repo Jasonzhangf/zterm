@@ -114,7 +114,9 @@ public class AndroidConnectionService extends Service {
     static final long SEND_RETRY_DELAY_MS = 200L;
     static final long PHYSICAL_ERROR_DEBOUNCE_MS = 5_000L;
     static final long WEBSOCKET_CANDIDATE_TIMEOUT_MS = 2_500L;
-    static final long TAILSCALE_CANDIDATE_TIMEOUT_MS = 3_000L;
+    static final long TAILSCALE_CANDIDATE_TIMEOUT_MS = 1_500L;
+    static final long TAILSCALE_LIVENESS_PROBE_TIMEOUT_MS = 1_500L;
+    static final long WEBRTC_PRIORITY_HOLD_MS = 1_200L;
     static final long WS_RELAY_CANDIDATE_TIMEOUT_MS = 4_000L;
     static final long RTC_DIRECT_CANDIDATE_TIMEOUT_MS = 4_500L;
     static final long RTC_RELAY_CANDIDATE_TIMEOUT_MS = 12_000L;
@@ -1176,6 +1178,10 @@ public class AndroidConnectionService extends Service {
          * not block or reject a clear control lane. */
         volatile String retryPendingLane;
         volatile RouteCandidateDiagnostic committedCandidate;
+        private RouteCandidateDiagnostic deferredCommitCandidate;
+        private WebSocket deferredCommitWebSocket;
+        private JSONObject deferredCommitPayload;
+        private Runnable deferredCommitTask;
         /**
          * Index of the direct tier currently probing, or -1 for manual route
          * policy (single explicit candidate, never tier-escalated).
@@ -1837,9 +1843,21 @@ public class AndroidConnectionService extends Service {
             WebSocket candidateSocket = candidateSockets.remove(diagnostic.candidateId);
             closeQuietly(candidateSocket);
             candidateDiagnostics.remove(diagnostic.candidateId);
+            if (deferredCommitCandidate != null
+                && deferredCommitCandidate.candidateId.equals(diagnostic.candidateId)) {
+                cancelDeferredCommit(false, "deferred-candidate-failed");
+            }
             injectRouteDiagnostics();
             if (committedCandidate != null) {
                 return;
+            }
+            if (deferredCommitCandidate != null) {
+                int deferredRank = AndroidRouteDecisionEngine.routeBandwidthRank(
+                    deferredCommitCandidate.path);
+                if (highestInFlightWebRtcRank(deferredCommitCandidate.candidateId) <= deferredRank) {
+                    promoteDeferredCommit();
+                    return;
+                }
             }
             if (routePolicy.mode == AndroidConnectionServiceRoutePolicy.Mode.MANUAL) {
                 transportFailure("route-exhausted", "manual route candidate failed");
@@ -1886,6 +1904,10 @@ public class AndroidConnectionService extends Service {
             // callback. Clearing them here is the resource release step for the
             // uncommitted probes that lost the race.
             if (committedCandidateId != null) {
+                if (deferredCommitCandidate != null
+                    && !deferredCommitCandidate.candidateId.equals(committedCandidateId)) {
+                    cancelDeferredCommit(true, reason);
+                }
                 java.util.List<String> loserIds = new ArrayList<>();
                 for (String id : candidateDiagnostics.keySet()) {
                     if (id.equals(committedCandidateId)) continue;
@@ -1906,6 +1928,7 @@ public class AndroidConnectionService extends Service {
                     candidateDiagnostics.remove(id);
                 }
             } else {
+                cancelDeferredCommit(true, reason);
                 for (WebSocket candidateSocket : candidateSockets.values()) closeQuietly(candidateSocket);
                 for (AndroidRtcTransportBackend pendingRtc : candidateRtcBackends.values()) {
                     if (pendingRtc != null && pendingRtc != rtcBackend) {
@@ -2476,8 +2499,12 @@ public class AndroidConnectionService extends Service {
             if (httpClient == null || routePolicy.mode != AndroidConnectionServiceRoutePolicy.Mode.AUTO
                 || committedCandidate == null || !nonEmpty(target.daemonHostId)) return;
             Set<String> eligible = new HashSet<>();
+            int committedRank = AndroidRouteDecisionEngine.routeBandwidthRank(committedCandidate.path);
+            int rtcDirectRank = AndroidRouteDecisionEngine.routeBandwidthRank("rtc-direct");
             for (RouteCandidate candidate : buildCandidates()) {
                 if (candidate.rtc || Objects.equals(candidate.url, committedCandidate.candidate.url)) continue;
+                int candidateRank = AndroidRouteDecisionEngine.routeBandwidthRank(candidate.path);
+                if (committedRank >= rtcDirectRank && candidateRank < committedRank) continue;
                 eligible.add(candidate.url);
                 standby.computeIfAbsent(candidate.url, ignored -> new StandbyMux(candidate)).check();
             }
@@ -2503,7 +2530,10 @@ public class AndroidConnectionService extends Service {
 
             void check() {
                 sentAt = System.currentTimeMillis();
-                workerHandler.postDelayed(deadline, STANDBY_REPLY_TIMEOUT_MS);
+                long replyTimeoutMs = "tailscale".equals(route.path)
+                    ? TAILSCALE_LIVENESS_PROBE_TIMEOUT_MS
+                    : STANDBY_REPLY_TIMEOUT_MS;
+                workerHandler.postDelayed(deadline, replyTimeoutMs);
                 if (peer == null) {
                     try {
                         peer = httpClient.newWebSocket(new Request.Builder().url(route.url).build(), this);
@@ -2624,6 +2654,52 @@ public class AndroidConnectionService extends Service {
             else candidateFailure(code, message, diagnosticForSocket(webSocket), candidateTimeouts, candidateSockets, candidateDiagnostics);
         }
 
+        private int highestInFlightWebRtcRank(String excludeCandidateId) {
+            int highest = 0;
+            for (RouteCandidateDiagnostic diag : candidateDiagnostics.values()) {
+                if (diag == null || diag.candidate == null || !diag.candidate.rtc || diag.done) continue;
+                if (excludeCandidateId != null && excludeCandidateId.equals(diag.candidateId)) continue;
+                int rank = AndroidRouteDecisionEngine.routeBandwidthRank(diag.path);
+                if (rank > highest) {
+                    highest = rank;
+                }
+            }
+            return highest;
+        }
+
+        private void cancelDeferredCommit(boolean closeSocket, String reason) {
+            Runnable task = deferredCommitTask;
+            deferredCommitTask = null;
+            if (task != null) {
+                workerHandler.removeCallbacks(task);
+            }
+            WebSocket deferredWs = deferredCommitWebSocket;
+            deferredCommitCandidate = null;
+            deferredCommitWebSocket = null;
+            deferredCommitPayload = null;
+            if (closeSocket && deferredWs != null) {
+                closeSocketQuietly(deferredWs, reason);
+            }
+        }
+
+        private void promoteDeferredCommit() {
+            RouteCandidateDiagnostic promoted = deferredCommitCandidate;
+            WebSocket promotedWs = deferredCommitWebSocket;
+            JSONObject promotedPayload = deferredCommitPayload;
+            cancelDeferredCommit(false, "deferred-promoted");
+            if (stopped || generation == null || committedCandidate != null || promoted == null) {
+                if (promotedWs != null) {
+                    closeSocketQuietly(promotedWs, "deferred-stale");
+                }
+                return;
+            }
+            try {
+                commitMuxReadyCandidate(promoted, promotedWs, promotedPayload);
+            } catch (JSONException error) {
+                transportFailure("mux-ready-deferred", String.valueOf(error.getMessage()));
+            }
+        }
+
         private void handleMuxReady(JSONObject payload, WebSocket webSocket) throws JSONException {
             if (payload.optInt("version", -1) != MUX_PROTOCOL_VERSION) {
                 failMuxHandshake(webSocket, "mux-version", "unsupported mux protocol version");
@@ -2638,11 +2714,56 @@ public class AndroidConnectionService extends Service {
             RouteCandidateDiagnostic active = webSocket != null
                 ? diagnosticForSocket(webSocket)
                 : activeRtcCandidate;
-            activeRtcCandidate = null;
+            if (webSocket == null) {
+                activeRtcCandidate = null;
+            }
             if (active == null) {
                 transportFailure("mux-ready-without-active-candidate", "mux-ready arrived without active candidate");
                 return;
             }
+            if (routePolicy.mode == AndroidConnectionServiceRoutePolicy.Mode.AUTO
+                && committedCandidate == null) {
+                int candidateRank = AndroidRouteDecisionEngine.routeBandwidthRank(active.path);
+                int highestRtcRank = highestInFlightWebRtcRank(active.candidateId);
+                boolean webrtcInFlight = highestRtcRank > 0;
+                if (AndroidRouteDecisionEngine.decideRouteCommitPreference(
+                    candidateRank, highestRtcRank, webrtcInFlight, 0L)
+                    == AndroidRouteDecisionEngine.RouteCommitAction.HOLD_FOR_HIGHER_RANK) {
+                    Runnable timeout = candidateTimeouts.remove(active.candidateId);
+                    if (timeout != null) workerHandler.removeCallbacks(timeout);
+                    if (deferredCommitCandidate != null
+                        && !deferredCommitCandidate.candidateId.equals(active.candidateId)) {
+                        cancelDeferredCommit(true, "route-superseded-deferred");
+                    }
+                    deferredCommitCandidate = active;
+                    deferredCommitWebSocket = webSocket;
+                    deferredCommitPayload = payload;
+                    final String expectedGen = generation;
+                    final RouteCandidateDiagnostic held = active;
+                    Runnable task = () -> {
+                        if (stopped || !expectedGen.equals(generation)
+                            || committedCandidate != null || deferredCommitCandidate != held) {
+                            return;
+                        }
+                        promoteDeferredCommit();
+                    };
+                    deferredCommitTask = task;
+                    workerHandler.postDelayed(task, WEBRTC_PRIORITY_HOLD_MS);
+                    return;
+                }
+            }
+            if (deferredCommitCandidate != null
+                && !deferredCommitCandidate.candidateId.equals(active.candidateId)) {
+                cancelDeferredCommit(true, "route-lost-race");
+            } else if (deferredCommitCandidate != null) {
+                cancelDeferredCommit(false, "deferred-committed");
+            }
+            commitMuxReadyCandidate(active, webSocket, payload);
+        }
+
+        private void commitMuxReadyCandidate(RouteCandidateDiagnostic active, WebSocket webSocket,
+                                             JSONObject payload) throws JSONException {
+            JSONObject capabilities = payload.optJSONObject("capabilities");
             boolean shouldScheduleHeartbeat = activeMuxReadyCandidate == null;
             activeMuxReadyCandidate = active;
             cancelAttemptWatchdog();
@@ -2657,7 +2778,7 @@ public class AndroidConnectionService extends Service {
             // Open the ordered-reliable `zterm-bulk` lane only for an RTC
             // transport whose daemon advertises the capability in mux-ready.
             // WebSocket and single-channel daemons keep every frame on `zterm`.
-            JSONObject bulkCapability = capabilities.optJSONObject("bulkChannel");
+            JSONObject bulkCapability = capabilities == null ? null : capabilities.optJSONObject("bulkChannel");
             AndroidRtcTransportBackend readyRtc = rtcBackend;
             if (webSocket == null && bulkCapability != null && readyRtc != null) {
                 readyRtc.createBulkChannel();
@@ -4065,6 +4186,7 @@ public class AndroidConnectionService extends Service {
         private void closeCurrent(String reason) {
             cancelForegroundResumeProbeTimeout();
             cancelNetworkTransitionProbeTimeout();
+            cancelDeferredCommit(true, reason);
             stopStandby();
             closeUncommittedCandidates(reason, committedCandidate == null ? null : committedCandidate.candidateId);
             WebSocket current = socket;
