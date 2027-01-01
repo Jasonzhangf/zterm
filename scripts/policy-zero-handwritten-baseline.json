@@ -24,12 +24,6 @@
       "total": 1,
       "ifElseSwitch": 1
     },
-    "ios/src/operators/native-bridge-chips.ts": {
-      "total": 3,
-      "ternary": 1,
-      "closure": 1,
-      "callbackLookup": 1
-    },
     "mac/src/app/file-hub/target-device-storage.ts": {
       "total": 7,
       "ifElseSwitch": 1,
@@ -125,57 +119,6 @@
       "ternary": 14,
       "closure": 6,
       "callbackLookup": 6
-    },
-    "packages/cli/src/operators/cli-account-client-chips.ts": {
-      "total": 4,
-      "ternary": 3,
-      "closure": 1
-    },
-    "packages/cli/src/operators/cli-connection-chips.ts": {
-      "total": 16,
-      "ternary": 5,
-      "closure": 11
-    },
-    "packages/cli/src/operators/cli-exec-session-chips.ts": {
-      "total": 1,
-      "closure": 1
-    },
-    "packages/desktop-gateway/src/desktop-platform-contracts.ts": {
-      "total": 11,
-      "ternary": 2,
-      "closure": 9
-    },
-    "packages/desktop-gateway/src/operators/command-pipeline.ts": {
-      "total": 13,
-      "ternary": 9,
-      "closure": 4
-    },
-    "packages/ios-host/src/ios-capacitor-adapter.ts": {
-      "total": 13,
-      "ternary": 5,
-      "closure": 8
-    },
-    "packages/ios-host/src/ios-device-lifecycle.ts": {
-      "total": 5,
-      "ternary": 2,
-      "closure": 3
-    },
-    "packages/ios-host/src/ios-host-contract.ts": {
-      "total": 37,
-      "ternary": 17,
-      "closure": 20
-    },
-    "packages/ios-host/src/ios-permissions.ts": {
-      "total": 4,
-      "ternary": 2,
-      "closure": 1,
-      "callbackLookup": 1
-    },
-    "win/src/windows-workspace-persistence.ts": {
-      "total": 35,
-      "ternary": 26,
-      "closure": 6,
-      "callbackLookup": 3
     }
   },
   "hiddenBranchFiles": {

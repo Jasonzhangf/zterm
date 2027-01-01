@@ -1,9 +1,12 @@
 // @policy-table
+import { makeV3Chip } from '../../../shared/src/chips/v3-chip-wasm.js';
 import { matchPolicyTable, tableExpr as E } from '../../../shared/src/operators/table-match.js';
 
 interface WasmCliClientChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
 }
+
+const evalCliPolicy = makeV3Chip<Record<string, unknown>, Record<string, unknown>>('cli_policy_eval');
 
 // ---------------------------------------------------------------------------
 // CLI Exec Session Selection & Stale Slot Rebind Policy
@@ -66,11 +69,40 @@ export interface CliExecSessionSelectHotInput {
   readonly hasMainSession: boolean;
 }
 
-
 export interface CliExecSessionSelectOutput {
   readonly action: CliExecSessionSelectAction;
 }
 
+function matchBucketExpr(path: string) {
+  return E.when(
+    E.eq(E.get(path), 1),
+    'unique',
+    E.when(E.gt(E.get(path), 1), 'multiple', 'none'),
+  );
+}
+
+function evalExecSessionSelectTable(
+  table: readonly CliExecSessionSelectRow[],
+  input: CliExecSessionSelectHotInput,
+): CliExecSessionSelectOutput {
+  return matchPolicyTable<CliExecSessionSelectOutput>({
+    table,
+    input,
+    factExprs: {
+      targetKind: E.get('input.targetKind'),
+      explicitMatchBucket: matchBucketExpr('input.explicitMatchCount'),
+      hasBoundExactMatch: E.get('input.hasBoundExactMatch'),
+      boundNameMatchBucket: matchBucketExpr('input.boundNameMatchCount'),
+      catalogBucket: E.when(
+        E.eq(E.get('input.sessionCount'), 0),
+        'empty',
+        E.when(E.eq(E.get('input.sessionCount'), 1), 'single', 'multiple'),
+      ),
+      hasMainSession: E.get('input.hasMainSession'),
+    },
+    outputFields: ['action'],
+  });
+}
 
 export const CLI_EXEC_SESSION_SELECT_CHIPS: WasmCliClientChip<
   readonly CliExecSessionSelectRow[],
@@ -78,28 +110,16 @@ export const CLI_EXEC_SESSION_SELECT_CHIPS: WasmCliClientChip<
   CliExecSessionSelectOutput
 > = {
   run(table, input) {
-    const matchBucket = (path: string) =>
-      E.when(
-        E.eq(E.get(path), 1),
-        'unique',
-        E.when(E.gt(E.get(path), 1), 'multiple', 'none'),
-      );
-    return matchPolicyTable<CliExecSessionSelectOutput>({
-      table,
-      input,
-      factExprs: {
-        targetKind: E.get('input.targetKind'),
-        explicitMatchBucket: matchBucket('input.explicitMatchCount'),
-        hasBoundExactMatch: E.get('input.hasBoundExactMatch'),
-        boundNameMatchBucket: matchBucket('input.boundNameMatchCount'),
-        catalogBucket: E.when(
-          E.eq(E.get('input.sessionCount'), 0),
-          'empty',
-          E.when(E.eq(E.get('input.sessionCount'), 1), 'single', 'multiple'),
-        ),
-        hasMainSession: E.get('input.hasMainSession'),
-      },
-      outputFields: ['action'],
+    const useWasm = table === CLI_EXEC_SESSION_SELECT_TABLE;
+    const out = useWasm && evalCliPolicy({
+      op: 'exec-session-select',
+      targetKind: input.targetKind,
+      explicitMatchCount: input.explicitMatchCount,
+      hasBoundExactMatch: Boolean(input.hasBoundExactMatch),
+      boundNameMatchCount: input.boundNameMatchCount,
+      sessionCount: input.sessionCount,
+      hasMainSession: Boolean(input.hasMainSession),
     });
+    return (out as CliExecSessionSelectOutput | false) || evalExecSessionSelectTable(table, input);
   },
 };

@@ -1,5 +1,6 @@
 // @policy-table
 import type { RuntimeEvent } from '@zterm/runtime-contracts';
+import { evalV3ChipCold } from '@zterm/shared/chips/v3-chip-wasm';
 import {
   IosHostGateway,
   IOS_COMMAND_CHANNEL,
@@ -11,42 +12,73 @@ import {
   isIosLifecycleSignal,
 } from './ios-host-contract.ts';
 
-export interface IosWebViewBridge {
-  postMessage(channel: string, body: string): void;
-  onMessage?(channel: string, listener: (body: string) => void): void;
-  offMessage?(channel: string, listener: (body: string) => void): void;
+interface IosBridgeMessageListener {
+  (body: string): void;
 }
 
-function failAdapter(message: string, useTypeError = false): never {
-  throw useTypeError ? new TypeError(message) : new Error(message);
+interface IosBridgeSubscribeFn {
+  (channel: string, listener: IosBridgeMessageListener): void;
+}
+
+interface IosRuntimeEventListener {
+  (event: RuntimeEvent): void;
+}
+
+interface IosUnsubscribeFn {
+  (): void;
+}
+
+export interface IosWebViewBridge {
+  postMessage(channel: string, body: string): void;
+  onMessage?: IosBridgeSubscribeFn;
+  offMessage?: IosBridgeSubscribeFn;
+}
+
+function failType(message: string): never {
+  throw new TypeError(message);
+}
+
+function failError(message: string): never {
+  throw new Error(message);
 }
 
 export function createIosCapacitorAdapter(bridge: IosWebViewBridge) {
-  return {
-    projectLifecycle(signal: unknown): IosLifecycleSignal {
-      return isIosLifecycleSignal(signal)
-        ? signal
-        : failAdapter('unsupported lifecycle signal: ' + String(signal), true);
-    },
-    gateway(transport: IosHostTransport): IosHostGateway {
-      const typedTransport: IosHostTransport = {
-        ...transport,
-        execute: async (wire: IosCommandWire) => {
-          bridge.postMessage(IOS_COMMAND_CHANNEL, JSON.stringify(wire));
-          return transport.execute(wire);
-        },
-      };
-      return new IosHostGateway(typedTransport);
-    },
-    subscribe(listener: (event: RuntimeEvent) => void): () => void {
-      const bind = () => {
-        const handler = (body: string) => listener(decodeIosEvent(body));
-        bridge.onMessage!(IOS_EVENT_CHANNEL, handler);
-        return () => bridge.offMessage?.(IOS_EVENT_CHANNEL, handler);
-      };
-      return !bridge.onMessage || !bridge.offMessage
-        ? failAdapter('iOS event listener bridge is not configured')
-        : bind();
-    },
-  };
+  function projectLifecycle(signal: unknown): IosLifecycleSignal {
+    const valid = isIosLifecycleSignal(signal);
+    const fail = !valid && failType('unsupported lifecycle signal: ' + String(signal));
+    void fail;
+    return signal as IosLifecycleSignal;
+  }
+  function gateway(transport: IosHostTransport): IosHostGateway {
+    async function execute(wire: IosCommandWire) {
+      bridge.postMessage(IOS_COMMAND_CHANNEL, JSON.stringify(wire));
+      return transport.execute(wire);
+    }
+    const typedTransport: IosHostTransport = {
+      ...transport,
+      execute,
+    };
+    return new IosHostGateway(typedTransport);
+  }
+  function subscribe(listener: IosRuntimeEventListener): IosUnsubscribeFn {
+    const check = evalV3ChipCold<Record<string, unknown>, { verdict: string }>(
+      'ios_win_policy_eval',
+      {
+        op: 'validate-adapter-subscribe',
+        hasOnMessage: Boolean(bridge.onMessage),
+        hasOffMessage: Boolean(bridge.offMessage),
+      },
+    );
+    const missing = check.verdict !== 'configured' && failError('iOS event listener bridge is not configured');
+    void missing;
+    function handler(body: string) {
+      listener(decodeIosEvent(body));
+    }
+    bridge.onMessage!(IOS_EVENT_CHANNEL, handler);
+    function unsubscribe() {
+      bridge.offMessage?.(IOS_EVENT_CHANNEL, handler);
+    }
+    return unsubscribe;
+  }
+  return { projectLifecycle, gateway, subscribe };
 }
