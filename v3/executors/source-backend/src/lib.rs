@@ -357,6 +357,27 @@ impl TmuxExecutor {
     }
 
     /// List sessions on the configured socket without starting a tmux server.
+    /// Parse one `tmux list-sessions -F "#{session_name}|#{window_width}|#{window_height}|#{session_windows}"` row.
+    /// Uses printable `|` (safe even when `LANG` is unset under `launchd` where tmux 3.6a sanitizes `\t` -> `_`)
+    /// and splits from the right so session names containing `|` stay intact.
+    pub fn parse_session_list_line(line: &str) -> Option<SourceSessionSummary> {
+        let mut iter = line.rsplitn(4, '|');
+        let windows_s = iter.next()?;
+        let height_s = iter.next()?;
+        let width_s = iter.next()?;
+        let session_name = iter.next()?;
+        if session_name.is_empty() {
+            return None;
+        }
+        Some(SourceSessionSummary {
+            backend: TerminalBackend::Tmux,
+            session_name: session_name.to_owned(),
+            width: width_s.parse::<u16>().unwrap_or(0),
+            height: height_s.parse::<u16>().unwrap_or(0),
+            windows: windows_s.parse::<u32>().unwrap_or(0),
+        })
+    }
+
     pub fn list_sessions(&self) -> Result<Vec<SourceSessionSummary>, SourceBackendError> {
         if let Some(ref sock) = self.socket_path {
             if !sock.exists() {
@@ -370,7 +391,7 @@ impl TmuxExecutor {
         cmd.args([
             "list-sessions",
             "-F",
-            "#{session_name}\t#{window_width}\t#{window_height}\t#{session_windows}",
+            "#{session_name}|#{window_width}|#{window_height}|#{session_windows}",
         ]);
         let output = match cmd.output() {
             Ok(out) => out,
@@ -388,19 +409,10 @@ impl TmuxExecutor {
             return Err(SourceBackendError::Io(stderr.trim().to_owned()));
         }
         let stdout = String::from_utf8_lossy(&output.stdout);
-        let mut sessions = Vec::new();
-        for line in stdout.lines() {
-            let parts: Vec<&str> = line.split('\t').collect();
-            if parts.len() == 4 {
-                sessions.push(SourceSessionSummary {
-                    backend: TerminalBackend::Tmux,
-                    session_name: parts[0].to_owned(),
-                    width: parts[1].parse::<u16>().unwrap_or(0),
-                    height: parts[2].parse::<u16>().unwrap_or(0),
-                    windows: parts[3].parse::<u32>().unwrap_or(0),
-                });
-            }
-        }
+        let sessions = stdout
+            .lines()
+            .filter_map(Self::parse_session_list_line)
+            .collect();
         Ok(sessions)
     }
 
@@ -774,6 +786,24 @@ mod tests {
             lease_active: true,
             holder_releasing: false,
         }
+    }
+
+    #[test]
+    fn parse_pipe_delimited_session_rows() {
+        let simple = TmuxExecutor::parse_session_list_line("v3-sep-chk|80|24|1").unwrap();
+        assert_eq!(simple.session_name, "v3-sep-chk");
+        assert_eq!(simple.width, 80);
+        assert_eq!(simple.height, 24);
+        assert_eq!(simple.windows, 1);
+
+        let with_pipe = TmuxExecutor::parse_session_list_line("team|alpha|120|40|3").unwrap();
+        assert_eq!(with_pipe.session_name, "team|alpha");
+        assert_eq!(with_pipe.width, 120);
+        assert_eq!(with_pipe.height, 40);
+        assert_eq!(with_pipe.windows, 3);
+
+        assert!(TmuxExecutor::parse_session_list_line("bad-row-no-delim").is_none());
+        assert!(TmuxExecutor::parse_session_list_line("|80|24|1").is_none());
     }
 
     #[test]

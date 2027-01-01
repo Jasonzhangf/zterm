@@ -1,19 +1,33 @@
-//! Session control & SSE streaming endpoints (`rename`, `detach`, `keys`, `width-lease`, `stream`).
+//! Session control & low-latency persistent SSE streaming endpoints
+//! (`rename`, `detach`, `keys`, `width-lease`, `stream`).
 
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use zterm_v3_exec_source_backend::{AdaptiveWidthLeaseOwner, TmuxExecutor};
+use zterm_v3_exec_source_backend::{AdaptiveWidthLeaseOwner, SessionBufferSnapshot, TmuxExecutor};
 use zterm_v3_protocol::WidthMode;
 
 use crate::observability::EventRingBuffer;
 use crate::store::{monotonic_ms, write_sse_event, write_sse_headers};
+
+const SSE_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
+const SSE_ACTIVE_CADENCE: Duration = Duration::from_millis(33);
+
+pub fn snapshot_to_json(snap: &SessionBufferSnapshot) -> Value {
+    json!({
+        "session": snap.session_name,
+        "head": snap.head,
+        "sync": snap.sync,
+        "lines": snap.lines,
+        "content": snap.content,
+    })
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -25,6 +39,8 @@ struct RenameSessionRequest {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SendKeyRequest {
     key: String,
+    #[serde(default)]
+    include_buffer: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -47,6 +63,7 @@ fn default_cols() -> u16 {
 pub struct SessionControlState {
     width_owner: Mutex<AdaptiveWidthLeaseOwner>,
     subscribers: Mutex<BTreeMap<String, usize>>,
+    wakeup: Arc<(Mutex<u64>, Condvar)>,
 }
 
 impl Default for SessionControlState {
@@ -60,6 +77,16 @@ impl SessionControlState {
         Self {
             width_owner: Mutex::new(AdaptiveWidthLeaseOwner::default()),
             subscribers: Mutex::new(BTreeMap::new()),
+            wakeup: Arc::new((Mutex::new(0), Condvar::new())),
+        }
+    }
+
+    /// Wake all active SSE streams in `<1ms` after input, key, or shutdown events.
+    pub fn notify_wakeup(&self) {
+        let (lock, cvar) = &*self.wakeup;
+        if let Ok(mut seq) = lock.lock() {
+            *seq = seq.saturating_add(1);
+            cvar.notify_all();
         }
     }
 
@@ -87,6 +114,7 @@ impl SessionControlState {
                     "sessions",
                     json!({ "from": session_name, "to": parsed.new_name }),
                 );
+                self.notify_wakeup();
                 (200, "OK", json!({ "ok": true, "session": session }))
             }
             Err(err) => (
@@ -163,16 +191,24 @@ impl SessionControlState {
         match tmux.send_key(session_name, &parsed.key) {
             Ok(sent_key) => {
                 let rev = revision.fetch_add(1, Ordering::AcqRel).saturating_add(1);
+                self.notify_wakeup();
                 events.record(
                     "session.key",
                     "sessions",
                     json!({ "session": session_name, "key": sent_key, "revision": rev }),
                 );
-                (
-                    200,
-                    "OK",
-                    json!({ "ok": true, "session": session_name, "key": sent_key, "revision": rev }),
-                )
+                let mut payload = json!({
+                    "ok": true,
+                    "session": session_name,
+                    "key": sent_key,
+                    "revision": rev,
+                });
+                if parsed.include_buffer {
+                    if let Ok(snap) = tmux.capture_buffer_snapshot(session_name, 200, rev) {
+                        payload["buffer"] = snapshot_to_json(&snap);
+                    }
+                }
+                (200, "OK", payload)
             }
             Err(err) => (
                 400,
@@ -220,6 +256,7 @@ impl SessionControlState {
             parsed.release,
         ) {
             Ok(res) => {
+                self.notify_wakeup();
                 events.record(
                     "session.width_lease",
                     "sessions",
@@ -242,6 +279,8 @@ impl SessionControlState {
         }
     }
 
+    /// Persistent low-latency SSE stream (no 20s cap; 15s keepalive; `<1ms` Condvar wakeup on
+    /// input/key events with `33ms` active cadence for background tmux output).
     pub fn stream_sse(
         &self,
         stream: &mut TcpStream,
@@ -270,17 +309,20 @@ impl SessionControlState {
         }
         let _sub_guard = SubDrop(&self.subscribers, session_name.to_owned());
 
+        if let Err(err) = stream.set_nodelay(true) {
+            events.record("sse.nodelay_warn", "sessions", json!({ "session": session_name, "error": err.to_string() }));
+        }
         if let Err(err) = write_sse_headers(stream) {
             events.record("sse.error", "sessions", json!({ "session": session_name, "error": err }));
             return;
         }
         let mut last_content = String::new();
-        let started = Instant::now();
-        let max_duration = Duration::from_secs(20);
         let mut last_keepalive = Instant::now();
         let mut first = true;
+        let (lock, cvar) = &*self.wakeup;
+        let mut seen_seq = lock.lock().map(|g| *g).unwrap_or(0);
 
-        while !stop.load(Ordering::Acquire) && started.elapsed() < max_duration {
+        while !stop.load(Ordering::Acquire) {
             let peek_rev = revision.load(Ordering::Acquire);
             match tmux.capture_buffer_snapshot(session_name, 200, peek_rev) {
                 Ok(snap) => {
@@ -311,7 +353,7 @@ impl SessionControlState {
                             break;
                         }
                         last_keepalive = Instant::now();
-                    } else if last_keepalive.elapsed() >= Duration::from_secs(2) {
+                    } else if last_keepalive.elapsed() >= SSE_KEEPALIVE_INTERVAL {
                         if stream
                             .write_all(b": keepalive\n\n")
                             .and_then(|()| stream.flush())
@@ -334,7 +376,17 @@ impl SessionControlState {
                     break;
                 }
             }
-            std::thread::sleep(Duration::from_millis(250));
+            if let Ok(seq_guard) = lock.lock() {
+                if *seq_guard == seen_seq {
+                    if let Ok((next_guard, _)) = cvar.wait_timeout(seq_guard, SSE_ACTIVE_CADENCE) {
+                        seen_seq = *next_guard;
+                    }
+                } else {
+                    seen_seq = *seq_guard;
+                }
+            } else {
+                std::thread::sleep(SSE_ACTIVE_CADENCE);
+            }
         }
     }
 }

@@ -45,6 +45,37 @@ fn print_help() {
     );
 }
 
+fn probe_default_tmux_socket() -> Option<PathBuf> {
+    if let Ok(explicit) = std::env::var("ZTERM_TMUX_SOCKET") {
+        let p = PathBuf::from(explicit.trim());
+        if !explicit.trim().is_empty() && p.exists() {
+            return Some(p);
+        }
+    }
+    let uid = std::process::Command::new("id")
+        .arg("-u")
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+        .filter(|s| !s.is_empty())?;
+    if let Ok(home) = std::env::var("HOME") {
+        let candidate = PathBuf::from(home)
+            .join(".tmux")
+            .join("run")
+            .join(format!("tmux-{uid}"))
+            .join("default");
+        if candidate.exists() {
+            return Some(candidate);
+        }
+    }
+    let tmp_candidate = PathBuf::from(format!("/tmp/tmux-{uid}/default"));
+    if tmp_candidate.exists() {
+        return Some(tmp_candidate);
+    }
+    None
+}
+
 pub fn run(args: &[String]) -> Result<(), String> {
     let cmd = args.first().map(String::as_str).unwrap_or("--help");
     let rest = if args.len() > 1 { &args[1..] } else { &[] };
@@ -106,7 +137,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
         "daemon" => {
             let bind = require_flag(rest, "--bind")?;
             let state_dir = PathBuf::from(require_flag(rest, "--state-dir")?);
-            let tmux_socket = take_flag_value(rest, "--tmux-socket")?.map(PathBuf::from);
+            let tmux_socket = take_flag_value(rest, "--tmux-socket")?
+                .map(PathBuf::from)
+                .or_else(probe_default_tmux_socket);
             let host_id =
                 take_flag_value(rest, "--host-id")?.unwrap_or_else(|| "zterm-host-v3".to_owned());
             run_daemon(DaemonConfig {
@@ -559,11 +592,21 @@ mod tests {
         assert!(sse_chunk.contains("event: buffer-head"), "missing buffer-head: {sse_chunk}");
         assert!(sse_chunk.contains("event: buffer-sync"), "missing buffer-sync: {sse_chunk}");
 
-        // 2. Keys allowlist + width-lease (mirror-fixed never resizes; adaptive-phone resizes & restores)
-        let ok_key = serde_json::to_vec(&json!({ "key": "Enter" })).unwrap();
-        assert_eq!(http_request_json(&addr, "POST", "/v1/sessions/w8_s1/keys", Some(&ok_key)).unwrap().0, 200);
+        // 2. Keys allowlist + includeBuffer + raw mode + width-lease
+        let ok_key = serde_json::to_vec(&json!({ "key": "Enter", "includeBuffer": true })).unwrap();
+        let (st, kresp) = http_request_json(&addr, "POST", "/v1/sessions/w8_s1/keys", Some(&ok_key)).unwrap();
+        assert_eq!(st, 200);
+        assert!(serde_json::from_str::<Value>(&kresp).unwrap()["buffer"]["head"]["revision"].as_u64().unwrap() >= 1);
         let bad_key = serde_json::to_vec(&json!({ "key": "rm-rf" })).unwrap();
         assert_eq!(http_request_json(&addr, "POST", "/v1/sessions/w8_s1/keys", Some(&bad_key)).unwrap().0, 400);
+
+        let raw_in = serde_json::to_vec(&json!({ "data": "echo W10_RAW", "raw": true, "includeBuffer": true })).unwrap();
+        let (st, rresp) = http_request_json(&addr, "POST", "/v1/sessions/w8_s1/input", Some(&raw_in)).unwrap();
+        assert_eq!(st, 200);
+        let rjson: Value = serde_json::from_str(&rresp).unwrap();
+        assert!(rjson["buffer"]["sync"]["frameChunkCount"].as_u64().unwrap() == 1);
+        let enter_key = serde_json::to_vec(&json!({ "key": "Enter" })).unwrap();
+        assert_eq!(http_request_json(&addr, "POST", "/v1/sessions/w8_s1/keys", Some(&enter_key)).unwrap().0, 200);
 
         let wl_fixed = serde_json::to_vec(&json!({ "holderId": "h1", "mode": "mirror-fixed", "cols": 48 })).unwrap();
         let (st, resp) = http_request_json(&addr, "POST", "/v1/sessions/w8_s1/width-lease", Some(&wl_fixed)).unwrap();

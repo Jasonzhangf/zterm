@@ -26,7 +26,7 @@ use crate::files_api::FilesAndClipboardStore;
 use crate::observability::EventRingBuffer;
 use crate::remote_window_api::RemoteWindowState;
 use crate::schedules::{spawn_schedule_runner, ScheduleStore};
-use crate::sessions_api::SessionControlState;
+use crate::sessions_api::{snapshot_to_json, SessionControlState};
 use crate::store::{
     handle_v3_handshake, monotonic_ms, percent_decode, query_param, read_http_request,
     write_http_empty, write_http_json, DeliveryOutboxStore, EnqueueDeliveryRequest, HttpRequest,
@@ -62,6 +62,34 @@ fn default_rows() -> u16 {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SessionInputRequest {
     data: String,
+    #[serde(default)]
+    include_buffer: bool,
+    #[serde(default)]
+    raw: bool,
+}
+
+fn send_raw_literal(tmux: &TmuxExecutor, session_name: &str, data: &str) -> Result<usize, String> {
+    let sock = tmux.socket_path().ok_or_else(|| {
+        "mutating tmux operations require an explicit isolated --tmux-socket".to_owned()
+    })?;
+    if session_name.is_empty()
+        || session_name.chars().any(|ch| ch.is_whitespace() || ch.is_control())
+        || session_name.contains('/')
+        || session_name.contains(':')
+    {
+        return Err(format!("invalid session target: {session_name}"));
+    }
+    if data.is_empty() || data.contains('\0') {
+        return Err("input data must be non-empty and contain no NUL bytes".to_owned());
+    }
+    let output = std::process::Command::new("tmux")
+        .args(["-S", &sock.to_string_lossy(), "send-keys", "-t", session_name, "-l", "--", data])
+        .output()
+        .map_err(|err| err.to_string())?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
+    }
+    Ok(data.len())
 }
 
 #[derive(Debug, Deserialize)]
@@ -167,18 +195,11 @@ impl DaemonState {
                 ("GET", "buffer") => {
                     let rev = self.buffer_revision.fetch_add(1, Ordering::AcqRel).saturating_add(1);
                     match self.tmux.capture_buffer_snapshot(&session_name, 200, rev) {
-                        Ok(snap) => (
-                            200,
-                            "OK",
-                            json!({
-                                "ok": true,
-                                "session": snap.session_name,
-                                "head": snap.head,
-                                "sync": snap.sync,
-                                "lines": snap.lines,
-                                "content": snap.content,
-                            }),
-                        ),
+                        Ok(snap) => {
+                            let mut payload = snapshot_to_json(&snap);
+                            payload["ok"] = json!(true);
+                            (200, "OK", payload)
+                        }
                         Err(err) => (
                             400,
                             "Bad Request",
@@ -197,30 +218,38 @@ impl DaemonState {
                             );
                         }
                     };
-                    match self.tmux.send_input(&session_name, &parsed.data) {
+                    let send_res = if parsed.raw {
+                        send_raw_literal(&self.tmux, &session_name, &parsed.data)
+                    } else {
+                        self.tmux.send_input(&session_name, &parsed.data).map_err(|err| err.to_string())
+                    };
+                    match send_res {
                         Ok(bytes_sent) => {
                             let rev =
                                 self.buffer_revision.fetch_add(1, Ordering::AcqRel).saturating_add(1);
+                            self.sessions.notify_wakeup();
                             self.events.record(
                                 "session.input",
                                 "sessions",
-                                json!({ "session": session_name, "bytesSent": bytes_sent, "revision": rev }),
+                                json!({ "session": session_name, "bytesSent": bytes_sent, "revision": rev, "raw": parsed.raw }),
                             );
-                            (
-                                200,
-                                "OK",
-                                json!({
-                                    "ok": true,
-                                    "session": session_name,
-                                    "revision": rev,
-                                    "bytesSent": bytes_sent,
-                                }),
-                            )
+                            let mut payload = json!({
+                                "ok": true,
+                                "session": session_name,
+                                "revision": rev,
+                                "bytesSent": bytes_sent,
+                            });
+                            if parsed.include_buffer {
+                                if let Ok(snap) = self.tmux.capture_buffer_snapshot(&session_name, 200, rev) {
+                                    payload["buffer"] = snapshot_to_json(&snap);
+                                }
+                            }
+                            (200, "OK", payload)
                         }
                         Err(err) => (
                             400,
                             "Bad Request",
-                            json!({ "error": "INPUT_REJECTED", "message": err.to_string() }),
+                            json!({ "error": "INPUT_REJECTED", "message": err }),
                         ),
                     }
                 }
@@ -510,6 +539,9 @@ pub fn serve_daemon_loop(
                     eprintln!("http accept set_nonblocking error: {err}");
                     continue;
                 }
+                if let Err(err) = stream.set_nodelay(true) {
+                    eprintln!("http accept set_nodelay warning: {err}");
+                }
                 let req = match read_http_request(&mut stream) {
                     Ok(Some(r)) => r,
                     Ok(None) => continue,
@@ -554,7 +586,7 @@ pub fn serve_daemon_loop(
                 }
             }
             Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(10));
+                std::thread::sleep(Duration::from_millis(1));
             }
             Err(err) => {
                 loop_err = Some(format!("accept failed: {err}"));
@@ -564,6 +596,7 @@ pub fn serve_daemon_loop(
     }
 
     stop.store(true, Ordering::Release);
+    state.sessions.notify_wakeup();
     if let Err(err) = sched_handle.join() {
         eprintln!("schedule runner join warning: {err:?}");
     }

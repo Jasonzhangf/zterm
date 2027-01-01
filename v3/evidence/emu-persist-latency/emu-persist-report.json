@@ -1,0 +1,54 @@
+{
+  "serial": "emulator-5582",
+  "deviceKind": "emulator",
+  "deviceModel": "sdk_gphone64_arm64",
+  "packageName": "com.zterm.v3",
+  "versionName": "3.0.0-beta.4",
+  "versionCode": 7,
+  "daemonUrl": "http://127.0.0.1:18333",
+  "usedAdbReverse": true,
+  "coldStartMs": 585,
+  "sseBadgeAtT0": "SSE",
+  "sseBadgeAtT26": "SSE",
+  "ssePersistedOver25s": true,
+  "bufferMetaAfterInput": "session=v3-emu-persist-test rev=6 chunks=1 80x24 mode=adaptive-phone rtt=53.3ms p50=53.3ms p95=54.6ms",
+  "rttVisibleInMeta": true,
+  "restoredDaemonUrl": "http://127.0.0.1:18333",
+  "persistenceRestored": true,
+  "artifacts": {
+    "beta4": {
+      "versionName": "3.0.0-beta.4",
+      "versionCode": 7,
+      "fileName": "zterm-v3-3.0.0-beta.4-vc7.apk",
+      "apkPath": "/Volumes/extension/playground/zterm/v3-low-latency-persist-20261231/v3/update-dist/zterm-v3-3.0.0-beta.4-vc7.apk",
+      "sizeBytes": 1260207,
+      "sha256": "148f0cd9a38b6f0063aafb1fda5bf41f96361c1cfdee65bb8ee88e72d2f60600"
+    },
+    "rollbackBeta4_1": {
+      "slot": ".1",
+      "strategy": "monotonic-version-code",
+      "versionName": "3.0.0-beta.4.1",
+      "versionCode": 8,
+      "fileName": "zterm-v3-3.0.0-beta.4.1-vc8.apk",
+      "apkPath": "/Volumes/extension/playground/zterm/v3-low-latency-persist-20261231/v3/update-dist/zterm-v3-3.0.0-beta.4.1-vc8.apk",
+      "sizeBytes": 1260207,
+      "sha256": "7ff6c3eac6086a6098ec18b06bc5a639718a88adfa68e527449c9803cc5672ac"
+    }
+  },
+  "legacyComZtermAndroidBefore": {
+    "installed": false
+  },
+  "legacyComZtermAndroidAfter": {
+    "installed": false
+  },
+  "legacyComZtermAndroidUnchanged": true,
+  "logcatCrashCount": 0,
+  "webConsoleErrorCount": 0,
+  "screenshots": [
+    "/Volumes/extension/playground/zterm/v3-low-latency-persist-20261231/v3/evidence/emu-persist-latency/emu-p-01-connections-macstudio.png",
+    "/Volumes/extension/playground/zterm/v3-low-latency-persist-20261231/v3/evidence/emu-persist-latency/emu-p-02-terminal-sse-rtt.png",
+    "/Volumes/extension/playground/zterm/v3-low-latency-persist-20261231/v3/evidence/emu-persist-latency/emu-p-03-diagnostics-rtt.png",
+    "/Volumes/extension/playground/zterm/v3-low-latency-persist-20261231/v3/evidence/emu-persist-latency/emu-p-04-post-relaunch-restored.png"
+  ],
+  "cleanupVerified": true
+}

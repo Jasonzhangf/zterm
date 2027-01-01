@@ -80,9 +80,36 @@
         "version": 1
       },
       "version": 3
+    },
+    {
+      "request": {
+        "authorization": {
+          "original_text": "Execute Wave 10: fix v3 input latency, persist standalone com.zterm.v3.daemon LaunchAgent on :18333, verify emulator-5582 then PLZ110 direct Tailscale, and prepare beta.4 (vc=7) + .1 rollback (vc=8).",
+          "role": "user",
+          "source": "swarm:01c8a6cc-eddf-438b-9340-28dae949cbec/v3-low-latency-persist-20261231"
+        },
+        "base_version": 0,
+        "operation": "create",
+        "project_id": "zterm-v3",
+        "request_id": "req-v3-persist-low-latency-001",
+        "requirement_id": "REQ-V3-PERSIST-LOW-LATENCY",
+        "text": "Eliminate v3 terminal input latency and deliver persistent standalone daemon deployment: persistent SSE with 15s keepalive, Condvar wakeup on input/keys, TCP_NODELAY and 1ms WouldBlock poll, single-RTT includeBuffer on POST /input and POST /keys, raw no-Enter input mode, locale-safe pipe-delimited tmux 3.6a list-sessions parsing, standalone com.zterm.v3.daemon LaunchAgent on 0.0.0.0:18333 (prod PID 1294 on :3333 untouched), SSE reconnect backoff (300/600/1200/2500ms) with 250ms transient poll, RTT P50/P95 telemetry, full localStorage session/host/theme persistence with beta.4 Mac Studio preset upgrade merge, and verified emulator-5582 plus PLZ110 direct Tailscale (no adb reverse) proofs with beta.4 (vc=7) and rollback slot beta.4.1 (vc=8)."
+      },
+      "result": {
+        "authorization": {
+          "original_text": "Execute Wave 10: fix v3 input latency, persist standalone com.zterm.v3.daemon LaunchAgent on :18333, verify emulator-5582 then PLZ110 direct Tailscale, and prepare beta.4 (vc=7) + .1 rollback (vc=8).",
+          "role": "user",
+          "source": "swarm:01c8a6cc-eddf-438b-9340-28dae949cbec/v3-low-latency-persist-20261231"
+        },
+        "requirement_id": "REQ-V3-PERSIST-LOW-LATENCY",
+        "status": "active",
+        "text": "Eliminate v3 terminal input latency and deliver persistent standalone daemon deployment: persistent SSE with 15s keepalive, Condvar wakeup on input/keys, TCP_NODELAY and 1ms WouldBlock poll, single-RTT includeBuffer on POST /input and POST /keys, raw no-Enter input mode, locale-safe pipe-delimited tmux 3.6a list-sessions parsing, standalone com.zterm.v3.daemon LaunchAgent on 0.0.0.0:18333 (prod PID 1294 on :3333 untouched), SSE reconnect backoff (300/600/1200/2500ms) with 250ms transient poll, RTT P50/P95 telemetry, full localStorage session/host/theme persistence with beta.4 Mac Studio preset upgrade merge, and verified emulator-5582 plus PLZ110 direct Tailscale (no adb reverse) proofs with beta.4 (vc=7) and rollback slot beta.4.1 (vc=8).",
+        "version": 1
+      },
+      "version": 4
     }
   ],
   "project_id": "zterm-v3",
   "schema_version": 1,
-  "version": 3
+  "version": 4
 }

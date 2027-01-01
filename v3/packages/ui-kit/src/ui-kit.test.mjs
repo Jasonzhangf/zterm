@@ -566,4 +566,293 @@ describe("web shell bundle (index.html, styles.css, wasm-web.mjs, web-app.mjs)",
       globalThis.fetch = prevFetch;
     }
   });
+
+  it("handles Wave 10 single-RTT includeBuffer, SSE backoff reset, RTT stats, and localStorage restore", async () => {
+    const byId = new Map();
+    const makeStubEl = (tag) => {
+      const classes = new Set();
+      const listeners = new Map();
+      const attrs = new Map();
+      const children = [];
+      let idValue = "";
+      const el = {
+        tagName: tag.toUpperCase(),
+        type: "",
+        value: "",
+        placeholder: "",
+        textContent: "",
+        dataset: {},
+        style: { setProperty() {} },
+        children,
+        classList: {
+          add: (c) => classes.add(c),
+          remove: (c) => classes.delete(c),
+          toggle: (c, force) => {
+            const on = force === undefined ? !classes.has(c) : Boolean(force);
+            if (on) {
+              classes.add(c);
+            } else {
+              classes.delete(c);
+            }
+            return on;
+          },
+          contains: (c) => classes.has(c),
+        },
+        get id() {
+          return idValue;
+        },
+        set id(v) {
+          idValue = String(v);
+          if (idValue) {
+            byId.set(idValue, el);
+          }
+        },
+        get className() {
+          return [...classes].join(" ");
+        },
+        set className(v) {
+          classes.clear();
+          for (const part of String(v).split(/\s+/).filter(Boolean)) {
+            classes.add(part);
+          }
+        },
+        setAttribute: (k, v) => attrs.set(k, String(v)),
+        getAttribute: (k) => attrs.get(k) ?? null,
+        addEventListener: (ev, fn) => {
+          const list = listeners.get(ev) ?? [];
+          list.push(fn);
+          listeners.set(ev, list);
+        },
+        click: () => {
+          for (const fn of listeners.get("click") ?? []) {
+            fn({ key: "" });
+          }
+        },
+        append: (...nodes) => {
+          for (const n of nodes) {
+            children.push(n);
+            if (n?.id) {
+              byId.set(n.id, n);
+            }
+          }
+        },
+        replaceChildren: (...nodes) => {
+          children.length = 0;
+          el.append(...nodes);
+        },
+      };
+      return el;
+    };
+
+    const appRoot = makeStubEl("div");
+    appRoot.id = "app";
+    const storage = new Map([
+      ["zterm.v3.daemonUrl", JSON.stringify("http://127.0.0.1:18333")],
+      ["zterm.v3.savedHosts", JSON.stringify([{ id: "legacy-local", label: "Old Local", url: "http://127.0.0.1:18333", kind: "direct", pinned: true, lastUsedAt: 10 }])],
+      ["zterm.v3.selectedSession", JSON.stringify("persist-sess")],
+      ["zterm.v3.openTabs", JSON.stringify([{ id: "persist-sess", title: "persist-sess" }])],
+      ["zterm.v3.widthMode", JSON.stringify("mirror-fixed")],
+      ["zterm.v3.theme", JSON.stringify("light")],
+    ]);
+    const calls = [];
+    const sseInstances = [];
+    const timeoutDelays = [];
+    const intervalDelays = [];
+    const runtimeBridge = loadWasmBridge();
+    const wasmBytes = readFileSync(runtimeBridge.artifactPath);
+
+    class StubEventSource {
+      constructor(url) {
+        this.url = url;
+        this.closed = false;
+        this.onopen = null;
+        this.onerror = null;
+        this.onmessage = null;
+        sseInstances.push(this);
+      }
+      addEventListener() {}
+      close() {
+        this.closed = true;
+      }
+    }
+
+    const prevDocument = globalThis.document;
+    const prevWindow = globalThis.window;
+    const prevFetch = globalThis.fetch;
+    const prevEventSource = globalThis.EventSource;
+    const prevSetTimeout = globalThis.setTimeout;
+    const prevClearTimeout = globalThis.clearTimeout;
+    const prevSetInterval = globalThis.setInterval;
+    const prevClearInterval = globalThis.clearInterval;
+
+    globalThis.document = {
+      documentElement: makeStubEl("html"),
+      getElementById: (id) => byId.get(id) ?? null,
+      createElement: makeStubEl,
+    };
+    globalThis.window = {
+      innerWidth: 390,
+      innerHeight: 844,
+      localStorage: {
+        getItem: (k) => storage.get(k) ?? null,
+        setItem: (k, v) => storage.set(k, String(v)),
+      },
+    };
+    globalThis.EventSource = StubEventSource;
+    const pendingTimeouts = [];
+    globalThis.setTimeout = (fn, delay) => {
+      timeoutDelays.push(delay);
+      const id = pendingTimeouts.length + 1;
+      pendingTimeouts.push({ id, fn, cleared: false });
+      return id;
+    };
+    globalThis.clearTimeout = (id) => {
+      const entry = pendingTimeouts.find((t) => t.id === id);
+      if (entry) {
+        entry.cleared = true;
+      }
+    };
+    globalThis.setInterval = (_fn, delay) => {
+      intervalDelays.push(delay);
+      return 1;
+    };
+    globalThis.clearInterval = () => {};
+
+    let inlineBufferEnabled = true;
+    globalThis.fetch = async (url, options = {}) => {
+      const u = String(url);
+      if (u.endsWith("zterm_v3_abi_wasm.wasm")) {
+        return {
+          ok: true,
+          status: 200,
+          arrayBuffer: async () =>
+            wasmBytes.buffer.slice(wasmBytes.byteOffset, wasmBytes.byteOffset + wasmBytes.byteLength),
+        };
+      }
+      calls.push({ url: u, method: options.method ?? "GET", body: options.body ? JSON.parse(options.body) : null });
+      if (u.endsWith("/v1/handshake")) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ outcome: "accept", payload: { protocolMajor: 3, rexApiRevision: 24 } }),
+        };
+      }
+      if (u.endsWith("/v1/sessions")) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ ok: true, sessions: [{ sessionName: "persist-sess", backend: "tmux" }] }),
+        };
+      }
+      if (u.endsWith("/input") || u.endsWith("/keys")) {
+        const resp = { ok: true };
+        if (inlineBufferEnabled) {
+          resp.buffer = {
+            head: { revision: 9, cols: 80, rows: 24 },
+            sync: { frameChunkCount: 1 },
+            lines: ["INLINE_OK_1"],
+          };
+        }
+        return { ok: true, status: 200, text: async () => JSON.stringify(resp) };
+      }
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            head: { revision: 10, cols: 80, rows: 24 },
+            sync: { frameChunkCount: 1 },
+            lines: ["FALLBACK_OK_2"],
+          }),
+      };
+    };
+
+    try {
+      await import(`./web-app.mjs?w10=${Date.now()}`);
+      await new Promise((r) => prevSetTimeout(r, 20));
+
+      // Restored persisted settings (beta.3 daemonUrl preserved, Mac Studio Persistent v3 merged)
+      assert.equal(byId.get("daemon-url-input").value, "http://127.0.0.1:18333");
+      assert.equal(byId.get("session-name-input").value, "persist-sess");
+      assert.equal(byId.get("width-mirror-btn").getAttribute("aria-pressed"), "true");
+      assert.equal(byId.get("theme-toggle-btn").textContent, "Dark");
+
+      // Upgraded savedHosts preserve existing entry AND merge Mac Studio Persistent v3
+      const hostsText = JSON.stringify(byId.get("saved-hosts-list").children);
+      assert.equal(hostsText.includes("Old Local"), true);
+      assert.equal(hostsText.includes("Mac Studio Persistent v3"), true);
+      assert.equal(hostsText.includes("http://100.66.1.82:18333"), true);
+
+      // Single-RTT includeBuffer on sendCommand -> zero second GET /buffer
+      calls.length = 0;
+      byId.get("terminal-cmd-input").value = "echo hi";
+      byId.get("send-cmd-btn").click();
+      await new Promise((r) => prevSetTimeout(r, 20));
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].method, "POST");
+      assert.equal(calls[0].body.includeBuffer, true);
+      assert.equal(byId.get("terminal-buffer").textContent, "INLINE_OK_1");
+      assert.equal(byId.get("buffer-meta").textContent.includes("rtt="), true);
+      assert.equal(byId.get("buffer-meta").textContent.includes("p50="), true);
+      assert.equal(byId.get("buffer-meta").textContent.includes("p95="), true);
+
+      // Single-RTT includeBuffer on sendQuickKey -> zero second GET /buffer
+      calls.length = 0;
+      byId.get("qb-key-enter")?.click?.();
+      byId.get("qb-key-tab").click();
+      await new Promise((r) => prevSetTimeout(r, 20));
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].url.endsWith("/keys"), true);
+      assert.equal(calls[0].body.includeBuffer, true);
+
+      // Fallback GET /buffer when server omits inline buffer
+      calls.length = 0;
+      inlineBufferEnabled = false;
+      byId.get("terminal-cmd-input").value = "echo fallback";
+      byId.get("send-cmd-btn").click();
+      await new Promise((r) => prevSetTimeout(r, 20));
+      assert.equal(calls.length, 2);
+      assert.equal(calls[1].url.endsWith("/buffer"), true);
+      assert.equal(byId.get("terminal-buffer").textContent, "FALLBACK_OK_2");
+
+      // Trigger SSE open -> error (300ms backoff + 250ms poll) -> reconnect -> error (600ms) -> open resets (300ms)
+      const tabBtn = byId.get("open-tabs-bar").children[0].children[0];
+      tabBtn.click();
+      await new Promise((r) => prevSetTimeout(r, 20));
+      assert.equal(sseInstances.length, 1);
+      sseInstances[0].onopen();
+      sseInstances[0].onerror();
+      assert.equal(timeoutDelays.at(-1), 300);
+      assert.equal(intervalDelays.at(-1), 250);
+      pendingTimeouts.at(-1).fn();
+      assert.equal(sseInstances.length, 2);
+      sseInstances[1].onerror();
+      assert.equal(timeoutDelays.at(-1), 600);
+      pendingTimeouts.at(-1).fn();
+      assert.equal(sseInstances.length, 3);
+      sseInstances[2].onopen();
+      sseInstances[2].onerror();
+      assert.equal(timeoutDelays.at(-1), 300);
+
+      // Diagnostics renders Input RTT KPI cards
+      const diagText = JSON.stringify(byId.get("wasm-metrics-grid").children);
+      assert.equal(diagText.includes("Input RTT Last"), true);
+      assert.equal(diagText.includes("Input RTT P50"), true);
+      assert.equal(diagText.includes("Input RTT P95"), true);
+
+      // Width mode persistence written to localStorage
+      byId.get("width-adaptive-btn").click();
+      assert.equal(JSON.parse(storage.get("zterm.v3.widthMode")), "adaptive-phone");
+      assert.equal(JSON.parse(storage.get("zterm.v3.selectedSession")), "persist-sess");
+    } finally {
+      globalThis.document = prevDocument;
+      globalThis.window = prevWindow;
+      globalThis.fetch = prevFetch;
+      globalThis.EventSource = prevEventSource;
+      globalThis.setTimeout = prevSetTimeout;
+      globalThis.clearTimeout = prevClearTimeout;
+      globalThis.setInterval = prevSetInterval;
+      globalThis.clearInterval = prevClearInterval;
+    }
+  });
 });
