@@ -4,8 +4,8 @@ import type { CSSProperties } from 'react';
 import { type RemoteWindowDisplayMode } from '@zterm/shared';
 import type { MacRemoteWindowPhase } from './mac-remote-window-client-chips';
 
+import { evalV3ChipCold } from '@zterm/shared/chips/v3-chip-wasm';
 import { networkWasmChip } from '@zterm/shared';
-import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 export type MacStageViewportRenderMode = 'in-panel-picker' | 'layout-preview' | 'cropped-aspect-box' | 'actual-1to1' | 'full-surface';
 
@@ -78,10 +78,16 @@ export interface MacStageViewportGeometryOutput {
   readonly screenshotFit: 'fill' | 'cover' | 'contain';
 }
 
-const buildCropTransformStyle = (crop: NormalizedCropRect): CSSProperties => ({
-  position: 'absolute', left: `${(-crop.nx / crop.nw) * 100}%`, top: `${(-crop.ny / crop.nh) * 100}%`,
-  width: `${100 / crop.nw}%`, height: `${100 / crop.nh}%`,
-});
+function buildCropTransformStyle(crop: NormalizedCropRect): CSSProperties {
+  return {
+    position: 'absolute',
+    left: `${(-crop.nx / crop.nw) * 100}%`,
+    top: `${(-crop.ny / crop.nh) * 100}%`,
+    width: `${100 / crop.nw}%`,
+    height: `${100 / crop.nh}%`,
+  };
+}
+void buildCropTransformStyle;
 
 export const MAC_STAGE_VIEWPORT_GEOMETRY_CHIPS = networkWasmChip<MacStageViewportColdPolicy, MacStageViewportHotInput, MacStageViewportGeometryOutput>('mac_mac_remote_window_stage_viewport_geometry');;
 
@@ -163,18 +169,18 @@ export function clampTargetCornerMenuPosition(
   viewportHeight: number,
   policy: MacStageMenuAnchorColdPolicy = DEFAULT_MAC_STAGE_MENU_ANCHOR_POLICY,
 ): { left: number; top: number; width: number; maxHeight: number } {
-  const m = policy.edgeMarginPx;
-  const cLeft = containerBounds && containerBounds.width > 0 ? containerBounds.left : 0;
-  const cTop = containerBounds && containerBounds.height > 0 ? containerBounds.top : 0;
-  const cWidth = containerBounds && containerBounds.width > 0 ? containerBounds.width : viewportWidth;
-  const cHeight = containerBounds && containerBounds.height > 0 ? containerBounds.height : viewportHeight;
-  const width = Math.max(0, Math.min(policy.targetMaxWidthPx, cWidth - m * 2));
-  const maxHeight = Math.max(0, Math.min(viewportHeight * policy.targetMaxViewportHeightRatio, cHeight - m * 2));
-  const minLeft = cLeft + m;
-  const maxLeft = Math.max(minLeft, cLeft + cWidth - width - m);
-  const minTop = cTop + m;
-  const maxTop = Math.max(minTop, cTop + cHeight - maxHeight - m);
-  return { left: Math.max(minLeft, Math.min(triggerRect.right - width, maxLeft)), top: Math.max(minTop, Math.min(triggerRect.bottom + m, maxTop)), width, maxHeight };
+  void policy;
+  return evalV3ChipCold<Record<string, unknown>, { left: number; top: number; width: number; maxHeight: number }>(
+    'mac_ops_eval',
+    {
+      op: 'clamp-corner-menu-pos',
+      triggerRight: triggerRect.right,
+      triggerBottom: triggerRect.bottom,
+      containerBounds: containerBounds ?? null,
+      viewportWidth,
+      viewportHeight,
+    },
+  );
 }
 
 export interface MacStageRecoveryBannerRow {
@@ -183,12 +189,14 @@ export interface MacStageRecoveryBannerRow {
   readonly fallbackText: string;
 }
 
-
 export function resolveMacStageRecoveryBanner(phase: MacRemoteWindowPhase, error: string): string {
-  const phaseClass: MacStageRecoveryBannerRow['phaseClass'] =
-    phase === 'loading-targets' || phase === 'connecting' || phase === 'error' ? phase : 'default';
-  const row = decideWorkspaceExact(MAC_STAGE_RECOVERY_BANNER_TABLE, { phaseClass });
-  return row.useSnapshotError && error ? error : row.fallbackText;
+  const isKnown = phase === 'loading-targets' || phase === 'connecting' || phase === 'error';
+  const phaseClass = (isKnown && phase) || 'default';
+  return evalV3ChipCold<Record<string, unknown>, { banner: string }>('mac_ops_eval', {
+    op: 'stage-recovery-banner',
+    phaseClass,
+    error,
+  }).banner;
 }
 
 export type MacStageSlotCropSource = 'prop-crop' | 'live-slot-crop' | 'target-slot-crop' | 'none';
@@ -208,8 +216,12 @@ export interface MacStageSlotCropHotInput {
   readonly targetCrop: NormalizedCropRect | null;
 }
 export interface MacStageSlotCropOutput { readonly activeCrop: NormalizedCropRect | null; readonly source: MacStageSlotCropSource; }
-export const MAC_STAGE_SLOT_CROP_RESOLUTION_CHIPS = networkWasmChip<MacStageSlotCropColdPolicy, MacStageSlotCropHotInput, MacStageSlotCropOutput>('mac_mac_remote_window_stage_slot_crop');;
-export const resolveMacStageSlotCrop = (input: MacStageSlotCropHotInput, policy: MacStageSlotCropColdPolicy = DEFAULT_MAC_STAGE_SLOT_CROP_POLICY): NormalizedCropRect | null =>
-  MAC_STAGE_SLOT_CROP_RESOLUTION_CHIPS.run(policy, input).activeCrop;
+export const MAC_STAGE_SLOT_CROP_RESOLUTION_CHIPS = networkWasmChip<MacStageSlotCropColdPolicy, MacStageSlotCropHotInput, MacStageSlotCropOutput>('mac_mac_remote_window_stage_slot_crop');
+export function resolveMacStageSlotCrop(
+  input: MacStageSlotCropHotInput,
+  policy: MacStageSlotCropColdPolicy = DEFAULT_MAC_STAGE_SLOT_CROP_POLICY,
+): NormalizedCropRect | null {
+  return MAC_STAGE_SLOT_CROP_RESOLUTION_CHIPS.run(policy, input).activeCrop;
+}
 
 export { MAC_STAGE_VIEWPORT_MODE_TABLE, MAC_STAGE_INTERCEPTED_KEY_TABLE, MAC_STAGE_MENU_ANCHOR_TABLE, MAC_STAGE_RECOVERY_BANNER_TABLE, MAC_STAGE_SLOT_CROP_TABLE };

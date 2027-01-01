@@ -81,6 +81,8 @@ export const V3_CHIP_COLD_OPS = {
   cli_policy_eval: 61,
   desktop_gateway_policy_eval: 62,
   ios_win_policy_eval: 63,
+  mac_workspace_eval: 64,
+  mac_ops_eval: 65,
 } as const;
 
 export type V3ChipColdOp = keyof typeof V3_CHIP_COLD_OPS;

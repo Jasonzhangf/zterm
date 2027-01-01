@@ -1,7 +1,7 @@
 import { MAC_STAGE_CONTEXT_MENU_RULES } from './mac-stage-context-menu-policy.tables.generated';
 // @policy-table
 import { resolveRenderedMediaContentRect } from '@zterm/shared';
-import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
+import { evalV3ChipCold } from '@zterm/shared/chips/v3-chip-wasm';
 
 export type MacStageContextMenuAction =
   | 'ignore'
@@ -16,6 +16,9 @@ export interface MacStageContextMenuRule {
   readonly action: MacStageContextMenuAction;
 }
 
+function evalMacOps<TRes>(req: Record<string, unknown>): TRes {
+  return evalV3ChipCold<Record<string, unknown>, TRes>('mac_ops_eval', req);
+}
 
 export function resolveMacStageContextMenuAction(input: {
   readonly isOverlayTarget: boolean;
@@ -23,11 +26,9 @@ export function resolveMacStageContextMenuAction(input: {
   readonly hasRenderedMediaRect: boolean;
   readonly isInsideRenderedMedia: boolean;
 }): MacStageContextMenuAction {
-  return decideWorkspaceOrdered(MAC_STAGE_CONTEXT_MENU_RULES, {
-    isOverlayTarget: input.isOverlayTarget,
-    isShiftKey: input.isShiftKey,
-    hasRenderedMediaRect: input.hasRenderedMediaRect,
-    isInsideRenderedMedia: input.isInsideRenderedMedia,
+  return evalMacOps<{ action: MacStageContextMenuAction }>({
+    op: 'stage-context-menu-action',
+    ...input,
   }).action;
 }
 
@@ -39,21 +40,14 @@ export interface ViewportClientRect {
 }
 
 export function isPointInsideRect(x: number, y: number, rect: ViewportClientRect): boolean {
-  return (
-    rect.width > 0
-    && rect.height > 0
-    && x >= rect.left
-    && x <= rect.left + rect.width
-    && y >= rect.top
-    && y <= rect.top + rect.height
-  );
+  return evalMacOps<{ inside: boolean }>({
+    op: 'is-point-inside-rect',
+    x,
+    y,
+    rect,
+  }).inside;
 }
 
-/**
- * Resolves the exact painted video rect in viewport (clientX/clientY) coordinates.
- * In `cropped-aspect-box` mode, the clipped box itself is the visible rendered area
- * because the inner `<video>` element extends beyond the box margins.
- */
 export function resolveStageRenderedMediaRect(input: {
   readonly stageMode?: string;
   readonly surfaceRect: ViewportClientRect | null;
@@ -62,34 +56,28 @@ export function resolveStageRenderedMediaRect(input: {
   readonly videoWidth: number;
   readonly videoHeight: number;
 }): ViewportClientRect | null {
-  const croppedRect = input.stageMode === 'cropped-aspect-box'
-    && input.croppedBoxRect
-    && input.croppedBoxRect.width > 0
-    && input.croppedBoxRect.height > 0
-    ? input.croppedBoxRect
-    : null;
-  const contentRect = input.surfaceRect
+  const hasCropped = input.stageMode === 'cropped-aspect-box'
+    && Boolean(input.croppedBoxRect && input.croppedBoxRect.width > 0 && input.croppedBoxRect.height > 0);
+  const croppedRect = (hasCropped && input.croppedBoxRect) || null;
+  const hasVideo = Boolean(
+    input.surfaceRect
     && input.videoRect
     && input.videoWidth > 0
-    && input.videoHeight > 0
-    ? resolveRenderedMediaContentRect(
-        input.surfaceRect,
-        input.videoRect,
-        input.videoWidth,
-        input.videoHeight,
-      )
-    : null;
-  const renderedRect = input.surfaceRect
-    && contentRect
-    && contentRect.width > 0
-    && contentRect.height > 0
-    ? {
-        left: input.surfaceRect.left + contentRect.left,
-        top: input.surfaceRect.top + contentRect.top,
-        width: contentRect.width,
-        height: contentRect.height,
-      }
-    : null;
+    && input.videoHeight > 0,
+  );
+  const contentRect = (hasVideo && resolveRenderedMediaContentRect(
+    input.surfaceRect!,
+    input.videoRect!,
+    input.videoWidth,
+    input.videoHeight,
+  )) || null;
+  const renderedRect = (input.surfaceRect && contentRect && contentRect.width > 0 && contentRect.height > 0
+    && {
+      left: input.surfaceRect.left + contentRect.left,
+      top: input.surfaceRect.top + contentRect.top,
+      width: contentRect.width,
+      height: contentRect.height,
+    }) || null;
   return croppedRect ?? renderedRect ?? null;
 }
 

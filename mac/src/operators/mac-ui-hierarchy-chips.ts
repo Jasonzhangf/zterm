@@ -3,6 +3,7 @@ import { MAC_PANE_MICRO_HEADER_TABLE, MAC_DUAL_SWITCHER_ROUTE_TABLE, MAC_STAGE_F
 import type { CSSProperties } from 'react';
 
 
+import { evalV3ChipCold } from '@zterm/shared/chips/v3-chip-wasm';
 import { evalNetworkWasm } from '@zterm/shared';
 
 interface WasmMacChip<TTable, TInput, TOutput> {
@@ -71,11 +72,12 @@ export interface MacPaneMicroHeaderProjection {
 }
 
 function clipText(raw: string, maxChars: number): string {
-  const trimmed = raw.trim();
-  return trimmed.length <= maxChars
-    ? trimmed
-    : `${trimmed.slice(0, Math.max(4, maxChars - 1))}…`;
+  return evalV3ChipCold<Record<string, unknown>, { text: string }>(
+    'mac_workspace_eval',
+    { op: 'clip-ui-text', raw, maxChars },
+  ).text;
 }
+void clipText;
 
 export const MAC_PANE_MICRO_HEADER_PROJECTION_CHIPS: WasmMacChip<
   MacPaneMicroHeaderColdPolicy,

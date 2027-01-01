@@ -20,6 +20,7 @@ mod domain_update_ops;
 mod domain_wave5_io_ops;
 mod domain_wave5_rw_ops;
 mod domain_wave6_ops;
+mod domain_wave7_ops;
 mod domain_workspace_ops;
 
 use std::sync::{Mutex, OnceLock};
@@ -79,6 +80,7 @@ pub use domain_wave5_rw_ops::{
 pub use domain_wave6_ops::{
     COLD_OP_CLI_POLICY_EVAL, COLD_OP_DESKTOP_GATEWAY_POLICY_EVAL, COLD_OP_IOS_WIN_POLICY_EVAL,
 };
+pub use domain_wave7_ops::{COLD_OP_MAC_OPS_EVAL, COLD_OP_MAC_WORKSPACE_EVAL};
 
 pub const WASM_ABI_VERSION: u32 = 1;
 
@@ -863,5 +865,33 @@ mod tests {
             r#"{"op":"admit-native-bridges","hasBridge":true,"hasTransport":true,"hasLifecycle":true,"hasPermissions":true,"hasIme":true}"#,
         );
         assert_eq!(iw["verdict"], "admitted");
+    }
+
+    #[test]
+    fn cold_wave_a7_ops_roundtrip() {
+        let mw = call_json(
+            COLD_OP_MAC_WORKSPACE_EVAL,
+            r#"{"op":"classify-target-kind","isEmpty":false,"isRemoteStream":true,"isDisplayTarget":true}"#,
+        );
+        assert_eq!(mw["kind"], "remote-display");
+
+        let shot = call_json(
+            COLD_OP_MAC_WORKSPACE_EVAL,
+            r#"{"op":"step-panel-screenshot","phase":"idle","shotOp":"edit"}"#,
+        );
+        assert_eq!(shot["nextPhase"], "edit");
+
+        let mo = call_json(
+            COLD_OP_MAC_OPS_EVAL,
+            r#"{"op":"bridge-error-recovery","code":"unauthorized","isAuthFailureHint":false}"#,
+        );
+        assert_eq!(mo["disposition"], "fatal-error");
+        assert_eq!(mo["closeSocket"], true);
+
+        let cm = call_json(
+            COLD_OP_MAC_OPS_EVAL,
+            r#"{"op":"stage-context-menu-action","isOverlayTarget":false,"isShiftKey":false,"hasRenderedMediaRect":true,"isInsideRenderedMedia":true}"#,
+        );
+        assert_eq!(cm["action"], "remote-passthrough");
     }
 }

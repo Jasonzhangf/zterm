@@ -6,7 +6,7 @@ import {
   supportsRemoteWindowHost,
   type Host,
 } from '@zterm/shared';
-import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
+import { evalV3ChipCold } from '@zterm/shared/chips/v3-chip-wasm';
 
 export type MacHostRefreshStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -15,8 +15,23 @@ export interface MacLocalHostIdentity {
   readonly deviceId?: string;
 }
 
+function evalMacOps<TRes>(req: Record<string, unknown>): TRes {
+  return evalV3ChipCold<Record<string, unknown>, TRes>('mac_ops_eval', req);
+}
+
 export function isLoopbackBridgeHost(host?: string): boolean {
   return isLoopbackEndpointHost(host ?? null);
+}
+
+function normalizeId(id: string | undefined): string {
+  return (id ?? '').trim().toLowerCase();
+}
+
+function collectNonEmptyId(acc: string[], raw: string | undefined): string[] {
+  const norm = normalizeId(raw);
+  const push = norm && acc.push(norm);
+  void push;
+  return acc;
 }
 
 export function isSelfOrLoopbackHost(
@@ -29,18 +44,13 @@ export function isSelfOrLoopbackHost(
   },
   localIdentity?: MacLocalHostIdentity | null,
 ): boolean {
-  const selfIds = new Set(
-    [localIdentity?.daemonHostId, localIdentity?.deviceId]
-      .map((id) => (id ?? '').trim().toLowerCase())
-      .filter(Boolean),
-  );
-  const candidateIds = localIdentity
-    ? [host.daemonHostId, host.relayHostId, host.relayDeviceId]
-        .map((id) => (id ?? '').trim().toLowerCase())
-        .filter(Boolean)
-    : [];
+  const selfIds = new Set([localIdentity?.daemonHostId, localIdentity?.deviceId].reduce(collectNonEmptyId, []));
+  const candidateIds = (localIdentity && [host.daemonHostId, host.relayHostId, host.relayDeviceId].reduce(collectNonEmptyId, [])) || [];
+  function inSelf(found: boolean, id: string): boolean {
+    return found || selfIds.has(id);
+  }
   return isLoopbackBridgeHost(host.bridgeHost || host.targetHost)
-    || Boolean(localIdentity && selfIds.size > 0 && candidateIds.some((id) => selfIds.has(id)));
+    || Boolean(localIdentity && selfIds.size > 0 && candidateIds.reduce(inSelf, false));
 }
 
 export interface MacHostOnlineRule {
@@ -56,7 +66,6 @@ export interface MacHostOnlineRule {
   readonly isOnline: boolean;
 }
 
-
 export function resolveMacHostOnlineStatus(input: {
   readonly refreshStatus?: MacHostRefreshStatus;
   readonly isLoopback?: boolean;
@@ -68,17 +77,13 @@ export function resolveMacHostOnlineStatus(input: {
   readonly directoryIsOnline: boolean;
   readonly hasLiveSessions: boolean;
 }): boolean {
-  return decideWorkspaceOrdered(MAC_HOST_ONLINE_RULES, {
+  const { online } = evalMacOps<{ online: boolean }>({
+    op: 'host-online-status',
+    ...input,
     refreshStatus: input.refreshStatus ?? 'idle',
     isLoopback: Boolean(input.isLoopback),
-    hasRelayPresence: input.hasRelayPresence,
-    relayConnected: input.relayConnected,
-    hasOfflineTag: input.hasOfflineTag,
-    hasOnlineTag: input.hasOnlineTag,
-    hasDirectoryOnline: input.hasDirectoryOnline,
-    directoryIsOnline: input.directoryIsOnline,
-    hasLiveSessions: input.hasLiveSessions,
-  }).isOnline;
+  });
+  return online;
 }
 
 export interface MacHostStreamCapabilityRule {
@@ -93,36 +98,11 @@ export interface MacHostStreamCapabilityRule {
   readonly supportsStream: boolean;
 }
 
-
-const DESKTOP_PLATFORM_PREFIXES = ['darwin', 'macos', 'mac ', 'win32', 'windows'] as const;
-const DESKTOP_PLATFORM_EXACT = new Set(['mac', 'win']);
-const HEADLESS_OR_MOBILE_PLATFORM_KEYWORDS = [
-  'linux',
-  'ubuntu',
-  'debian',
-  'centos',
-  'alpine',
-  'android',
-  'ios',
-  'harmony',
-] as const;
-
-function classifyPlatformString(platform?: string): {
+interface PlatformClass {
   readonly isEmpty: boolean;
   readonly isDesktop: boolean;
   readonly isHeadlessOrMobile: boolean;
-  readonly isOpenWrt: boolean;
-} {
-  const normalized = (platform ?? '').trim().toLowerCase();
-  return !normalized
-    ? { isEmpty: true, isDesktop: false, isHeadlessOrMobile: false, isOpenWrt: false }
-    : (() => {
-        const isOpenWrt = normalized.includes('openwrt');
-        const isDesktop = DESKTOP_PLATFORM_EXACT.has(normalized)
-          || DESKTOP_PLATFORM_PREFIXES.some((prefix) => normalized.startsWith(prefix));
-        const isHeadlessOrMobile = HEADLESS_OR_MOBILE_PLATFORM_KEYWORDS.some((kw) => normalized.includes(kw));
-        return { isEmpty: false, isDesktop, isHeadlessOrMobile, isOpenWrt };
-      })();
+  readonly isOpenwrt: boolean;
 }
 
 export interface MacHostListingVisibilityRule {
@@ -131,16 +111,15 @@ export interface MacHostListingVisibilityRule {
   readonly visible: boolean;
 }
 
-
 export function resolveMacHostListingVisibility(input: {
   readonly isOnline: boolean;
   readonly supportsStream: boolean;
 }): { readonly visible: boolean } {
-  const row = decideWorkspaceOrdered(MAC_HOST_LISTING_VISIBILITY_RULES, {
-    isOnline: input.isOnline,
-    supportsStream: input.supportsStream,
+  return evalMacOps<{ visible: boolean }>({
+    op: 'host-listing-visibility',
+    isOnline: Boolean(input.isOnline),
+    supportsStream: Boolean(input.supportsStream),
   });
-  return { visible: row.visible };
 }
 
 export interface MacHostDirectoryLike {
@@ -158,26 +137,53 @@ export interface MacHostDirectoryLike {
   readonly sessions?: ReadonlyArray<{ readonly sessionName: string }>;
 }
 
-const STREAM_CAPABILITY_KEYS = new Set(['remote-window-stream', 'zterm-media']);
-const LITE_OR_ROUTER_NAME_RE = /\blite-|openwrt/i;
-
 export function findMatchingServerDirectoryEntry(
   host: Host,
   serverDirectoryServers?: readonly MacHostDirectoryLike[],
 ): MacHostDirectoryLike | undefined {
   const servers = serverDirectoryServers;
-  return !servers || servers.length === 0 ? undefined : (() => {
-    const hostDaemonId = (host.daemonHostId || host.relayHostId)?.trim();
-    const endpoints = servers.filter(
-      (s) => Boolean(s.targetHost) && s.targetHost === host.bridgeHost && s.targetPort === host.bridgePort,
-    );
-    return servers.find((s) => s.primaryHostId === host.id)
-      ?? servers.find((s) => s.id === host.id)
-      ?? (hostDaemonId
-        ? servers.find((s) => (s.daemonHostId || s.relayHostId)?.trim() === hostDaemonId)
-        : undefined)
-      ?? (endpoints.find((s) => s.isOnline) ?? endpoints[0]);
-  })();
+  function lookup(): MacHostDirectoryLike | undefined {
+    const list = servers!;
+    const hostDaemonId = (host.daemonHostId || host.relayHostId)?.trim() || '';
+    function byPrimary(found: MacHostDirectoryLike | null, s: MacHostDirectoryLike) {
+      return found || ((s.primaryHostId === host.id && s) || null);
+    }
+    function byId(found: MacHostDirectoryLike | null, s: MacHostDirectoryLike) {
+      return found || ((s.id === host.id && s) || null);
+    }
+    function byDaemon(found: MacHostDirectoryLike | null, s: MacHostDirectoryLike) {
+      return found || ((hostDaemonId && (s.daemonHostId || s.relayHostId)?.trim() === hostDaemonId && s) || null);
+    }
+    function collectEndpoint(acc: MacHostDirectoryLike[], s: MacHostDirectoryLike): MacHostDirectoryLike[] {
+      const hit = Boolean(s.targetHost) && s.targetHost === host.bridgeHost && s.targetPort === host.bridgePort;
+      const push = hit && acc.push(s);
+      void push;
+      return acc;
+    }
+    function byOnlineEndpoint(found: MacHostDirectoryLike | null, s: MacHostDirectoryLike) {
+      return found || ((s.isOnline && s) || null);
+    }
+    const endpoints = list.reduce(collectEndpoint, []);
+    const byMatch = list.reduce(byPrimary, null)
+      ?? list.reduce(byId, null)
+      ?? ((hostDaemonId && list.reduce(byDaemon, null)) || null);
+    return byMatch ?? endpoints.reduce(byOnlineEndpoint, null) ?? endpoints[0];
+  }
+  return (servers && servers.length > 0 && lookup()) || undefined;
+}
+
+function hasOnlineRelayMediaApp(
+  found: boolean,
+  app: { readonly appId?: string; readonly status?: string; readonly capabilities?: readonly string[] },
+): boolean {
+  const onlineMedia = app.status === 'online'
+    && (app.appId === 'zterm-media' || Boolean(app.capabilities?.includes('remote-window-stream')));
+  return found || onlineMedia;
+}
+
+function hasStreamCapabilityKey(found: boolean, cap: string): boolean {
+  const hit = evalMacOps<{ isStreamCap: boolean }>({ op: 'is-stream-cap-key', cap }).isStreamCap;
+  return found || hit;
 }
 
 export function resolveHostStreamCapable(
@@ -197,57 +203,53 @@ export function resolveHostStreamCapable(
     },
     localIdentity,
   );
-  return isSelfOrLoopback ? false : (() => {
+  function computeRemote(): boolean {
     const platform = serverDirEntry?.platform ?? host.hostPlatform;
     const daemonVersion = serverDirEntry?.daemonVersion ?? host.hostAppVersion;
     const normalizedVersion = (daemonVersion ?? '').trim().toLowerCase();
-    const platformClass = classifyPlatformString(platform);
+    const platformClass = evalMacOps<PlatformClass>({
+      op: 'classify-platform',
+      platform: platform ?? null,
+    });
+    const liteName = evalMacOps<{ isLiteOrRouter: boolean }>({
+      op: 'is-lite-or-router-name',
+      name: host.name || '',
+    }).isLiteOrRouter;
     const isLiteOrRouter = normalizedVersion.startsWith('lite-')
       || Boolean(host.tags?.includes('lite'))
-      || platformClass.isOpenWrt
-      || LITE_OR_ROUTER_NAME_RE.test(host.name || '')
+      || platformClass.isOpenwrt
+      || liteName
       || !supportsRemoteWindowHost({
         hostPlatform: platform,
         hostAppVersion: daemonVersion,
         tags: host.tags,
       });
-    const effectiveHealth = typeof healthMediaAvailable === 'boolean'
-      ? healthMediaAvailable
-      : (typeof serverDirEntry?.healthMediaAvailable === 'boolean' ? serverDirEntry.healthMediaAvailable : undefined);
-    const hasRelayMediaOnline = Boolean(relayApps?.some((app) =>
-      app.status === 'online'
-      && (app.appId === 'zterm-media' || app.capabilities?.includes('remote-window-stream')),
-    ));
-    const hasExplicitMediaCap = Boolean(
-      host.streamControl
-      || host.hostCapabilities?.some((cap) => {
-        const key = cap.trim().toLowerCase();
-        return STREAM_CAPABILITY_KEYS.has(key) || key.startsWith('codec:');
-      })
-      || hasRelayMediaOnline
-      || serverDirEntry?.supportsStream === true,
-    );
-    const hasHealthMedia = typeof effectiveHealth === 'boolean';
-    const decided = decideWorkspaceOrdered(MAC_HOST_STREAM_CAPABILITY_RULES, {
-      isSelfOrLoopback,
+    const hasArgHealth = typeof healthMediaAvailable === 'boolean';
+    const hasDirHealth = typeof serverDirEntry?.healthMediaAvailable === 'boolean';
+    const hasHealthMedia = hasArgHealth || hasDirHealth;
+    const effectiveHealth = (hasArgHealth && healthMediaAvailable) || (hasDirHealth && serverDirEntry!.healthMediaAvailable) || false;
+    const hasRelayMediaOnline = Boolean(relayApps && relayApps.reduce(hasOnlineRelayMediaApp, false));
+    const hasCapList = Boolean(host.hostCapabilities && host.hostCapabilities.reduce(hasStreamCapabilityKey, false));
+    const hasExplicitMediaCap = Boolean(host.streamControl || hasCapList || hasRelayMediaOnline || serverDirEntry?.supportsStream === true);
+    const decided = evalMacOps<{ supported: boolean }>({
+      op: 'host-stream-capability',
+      isSelfOrLoopback: false,
       isLiteOrRouter,
       hasHealthMedia,
-      healthMediaAvailable: hasHealthMedia ? effectiveHealth : false,
+      healthMediaAvailable: Boolean(hasHealthMedia && effectiveHealth),
       hasExplicitMediaCap,
       isDesktopPlatform: platformClass.isDesktop,
       isHeadlessOrMobilePlatform: platformClass.isHeadlessOrMobile,
       hasEmptyPlatformNonLite: platformClass.isEmpty && !isLiteOrRouter,
-    }).supportsStream;
-    return hasHealthMedia
-      ? (isLiteOrRouter
-        ? false
-        : resolveHostStreamCapability({
-          platform,
-          daemonVersion,
-          healthMediaAvailable: decided,
-        }))
-      : decided;
-  })();
+    }).supported;
+    const withHealth = !isLiteOrRouter && resolveHostStreamCapability({
+      platform,
+      daemonVersion,
+      healthMediaAvailable: decided,
+    });
+    return (hasHealthMedia && withHealth) || (!hasHealthMedia && decided);
+  }
+  return !isSelfOrLoopback && computeRemote();
 }
 
 export function filterOnlineStreamableServers<
@@ -262,16 +264,19 @@ export function filterOnlineStreamableServers<
   healthByServerId?: Readonly<Record<string, { readonly mediaAvailable?: boolean } | undefined>>,
   localIdentity?: MacLocalHostIdentity | null,
 ): T[] {
-  return servers.filter((server) => {
+  function collect(acc: T[], server: T): T[] {
     const liveHealth = healthByServerId?.[server.id];
-    const supportsStream = typeof liveHealth?.mediaAvailable === 'boolean'
-      ? liveHealth.mediaAvailable
-      : Boolean(server.supportsStream);
-    return !isSelfOrLoopbackHost(server, localIdentity) && resolveMacHostListingVisibility({
+    const hasLive = typeof liveHealth?.mediaAvailable === 'boolean';
+    const supportsStream = (hasLive && Boolean(liveHealth!.mediaAvailable)) || (!hasLive && Boolean(server.supportsStream));
+    const visible = !isSelfOrLoopbackHost(server, localIdentity) && resolveMacHostListingVisibility({
       isOnline: server.isOnline,
       supportsStream,
     }).visible;
-  });
+    const push = visible && acc.push(server);
+    void push;
+    return acc;
+  }
+  return servers.reduce(collect, []);
 }
 
 export function filterOnlineStreamableHosts(
@@ -279,7 +284,7 @@ export function filterOnlineStreamableHosts(
   serverDirectoryServers?: readonly MacHostDirectoryLike[],
   localIdentity?: MacLocalHostIdentity | null,
 ): Host[] {
-  return hosts.filter((host) => {
+  function collect(acc: Host[], host: Host): Host[] {
     const dir = findMatchingServerDirectoryEntry(host, serverDirectoryServers);
     const isSelf = isSelfOrLoopbackHost({
       bridgeHost: host.bridgeHost,
@@ -288,7 +293,7 @@ export function filterOnlineStreamableHosts(
       relayHostId: dir?.relayHostId ?? host.relayHostId,
       relayDeviceId: host.relayDeviceId,
     }, localIdentity);
-    const evaluateNonSelf = (): boolean => {
+    function checkNonSelf(): boolean {
       const isOnline = resolveMacHostOnlineStatus({
         isLoopback: false,
         hasRelayPresence: false,
@@ -301,9 +306,12 @@ export function filterOnlineStreamableHosts(
       });
       const supportsStream = resolveHostStreamCapable(host, dir, undefined, undefined, localIdentity);
       return resolveMacHostListingVisibility({ isOnline, supportsStream }).visible;
-    };
-    return isSelf ? false : evaluateNonSelf();
-  });
+    }
+    const push = !isSelf && checkNonSelf() && acc.push(host);
+    void push;
+    return acc;
+  }
+  return hosts.reduce(collect, []);
 }
 
 export { MAC_HOST_ONLINE_RULES, MAC_HOST_STREAM_CAPABILITY_RULES, MAC_HOST_LISTING_VISIBILITY_RULES };
