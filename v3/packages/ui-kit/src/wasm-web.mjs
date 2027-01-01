@@ -12,6 +12,12 @@ const WEB_DECODER = new TextDecoder("utf-8", { fatal: true });
 export const WEB_WASM_ABI_VERSION = 1;
 export const WEB_COLD_OP_HANDSHAKE = 1;
 export const WEB_COLD_OP_WORKSPACE_FRAME = 2;
+export const WEB_COLD_OP_SCROLL_STEP = 3;
+export const WEB_COLD_OP_WIDTH_LEASE = 4;
+export const WEB_COLD_OP_FILE_WINDOW = 5;
+export const WEB_COLD_OP_REMOTE_TOUCH = 6;
+export const WEB_COLD_OP_SCHEDULE_NEXT = 7;
+export const WEB_COLD_OP_ROUTE_SELECT = 8;
 
 const START_OUT_CAP = 4096;
 const LIMIT_OUT_CAP = 512 * 1024;
@@ -125,6 +131,12 @@ export function instantiateWebWasmBytes(rawBytes, sourceLabel = "<memory>") {
     rexApiRevision: exportsObj.zterm_v3_rex_api_revision(),
     negotiateHandshake: (hello) => runCold(WEB_COLD_OP_HANDSHAKE, hello),
     projectWorkspaceFrame: (frameReq) => runCold(WEB_COLD_OP_WORKSPACE_FRAME, frameReq),
+    stepScroll: (req) => runCold(WEB_COLD_OP_SCROLL_STEP, req),
+    evalWidthLease: (req) => runCold(WEB_COLD_OP_WIDTH_LEASE, req),
+    stepFileWindow: (req) => runCold(WEB_COLD_OP_FILE_WINDOW, req),
+    mapRemoteTouch: (req) => runCold(WEB_COLD_OP_REMOTE_TOUCH, req),
+    recomputeNextFireMs: (req) => runCold(WEB_COLD_OP_SCHEDULE_NEXT, req),
+    selectBestIceRoute: (req) => runCold(WEB_COLD_OP_ROUTE_SELECT, req),
   });
 }
 

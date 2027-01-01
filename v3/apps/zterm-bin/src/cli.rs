@@ -189,6 +189,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
     use crate::daemon::{serve_daemon_with_stop, DaemonState};
     use crate::relay::{serve_relay_with_stop, RelayState};
     use std::fs;
@@ -240,7 +241,7 @@ mod tests {
         let stop_bg = Arc::clone(&stop);
         let state_bg = Arc::clone(&state);
         let handle = std::thread::spawn(move || {
-            serve_daemon_with_stop(listener, &state_bg, &stop_bg).unwrap();
+            serve_daemon_with_stop(listener, state_bg, stop_bg).unwrap();
         });
 
         // Health
@@ -373,7 +374,7 @@ mod tests {
         let stop_bg = Arc::clone(&stop);
         let state_bg = Arc::clone(&state);
         let handle = std::thread::spawn(move || {
-            serve_daemon_with_stop(listener, &state_bg, &stop_bg).unwrap();
+            serve_daemon_with_stop(listener, state_bg, stop_bg).unwrap();
         });
 
         struct TmuxSessionGuard(PathBuf);
@@ -486,6 +487,202 @@ mod tests {
         assert_eq!(st, 200);
         let dir_doc: serde_json::Value = serde_json::from_str(&body).unwrap();
         assert_eq!(dir_doc["count"], 1);
+
+        stop.store(true, Ordering::Release);
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn daemon_wave8_full_feature_parity_roundtrip() {
+        let dir = TempDirGuard::new("wave8-parity");
+        let sock_path = dir.0.join("w8.sock");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let state = Arc::new(
+            DaemonState::open(&DaemonConfig {
+                bind: addr.clone(),
+                state_dir: dir.0.clone(),
+                tmux_socket: Some(sock_path.clone()),
+                host_id: "host-w8".to_owned(),
+            })
+            .unwrap(),
+        );
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_bg = Arc::clone(&stop);
+        let state_bg = Arc::clone(&state);
+        let handle = std::thread::spawn(move || {
+            serve_daemon_with_stop(listener, state_bg, stop_bg).unwrap();
+        });
+
+        struct TmuxCleanup(PathBuf, Vec<&'static str>);
+        impl Drop for TmuxCleanup {
+            fn drop(&mut self) {
+                for name in &self.1 {
+                    let st = std::process::Command::new("tmux")
+                        .args(["-S", self.0.to_str().unwrap_or(""), "kill-session", "-t", name])
+                        .status();
+                    if let Err(err) = st {
+                        eprintln!("w8 cleanup note: {err}");
+                    }
+                }
+            }
+        }
+        let _guard = TmuxCleanup(sock_path, vec!["w8_s1", "w8_renamed"]);
+
+        // 1. Create session + SSE initial buffer-head & buffer-sync
+        let body = serde_json::to_vec(&json!({ "name": "w8_s1", "cols": 80, "rows": 24 })).unwrap();
+        let (st, resp) = http_request_json(&addr, "POST", "/v1/sessions", Some(&body)).unwrap();
+        assert_eq!(st, 200, "create failed: {resp}");
+
+        let sse_chunk = {
+            use std::io::{Read, Write};
+            let mut stream = std::net::TcpStream::connect(&addr).unwrap();
+            stream.set_read_timeout(Some(std::time::Duration::from_secs(3))).unwrap();
+            stream
+                .write_all(b"GET /v1/sessions/w8_s1/stream HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+                .unwrap();
+            let mut acc = String::new();
+            let mut buf = [0u8; 4096];
+            for _ in 0..8 {
+                let n = stream.read(&mut buf).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                acc.push_str(&String::from_utf8_lossy(&buf[..n]));
+                if acc.contains("event: buffer-sync") {
+                    break;
+                }
+            }
+            acc
+        };
+        assert!(sse_chunk.contains("text/event-stream"), "missing SSE header: {sse_chunk}");
+        assert!(sse_chunk.contains("event: buffer-head"), "missing buffer-head: {sse_chunk}");
+        assert!(sse_chunk.contains("event: buffer-sync"), "missing buffer-sync: {sse_chunk}");
+
+        // 2. Keys allowlist + width-lease (mirror-fixed never resizes; adaptive-phone resizes & restores)
+        let ok_key = serde_json::to_vec(&json!({ "key": "Enter" })).unwrap();
+        assert_eq!(http_request_json(&addr, "POST", "/v1/sessions/w8_s1/keys", Some(&ok_key)).unwrap().0, 200);
+        let bad_key = serde_json::to_vec(&json!({ "key": "rm-rf" })).unwrap();
+        assert_eq!(http_request_json(&addr, "POST", "/v1/sessions/w8_s1/keys", Some(&bad_key)).unwrap().0, 400);
+
+        let wl_fixed = serde_json::to_vec(&json!({ "holderId": "h1", "mode": "mirror-fixed", "cols": 48 })).unwrap();
+        let (st, resp) = http_request_json(&addr, "POST", "/v1/sessions/w8_s1/width-lease", Some(&wl_fixed)).unwrap();
+        assert_eq!(st, 200, "width-lease fixed: {resp}");
+        assert_eq!(serde_json::from_str::<Value>(&resp).unwrap()["lease"]["backendResized"], false);
+
+        let wl_adapt = serde_json::to_vec(&json!({ "holderId": "h2", "mode": "adaptive-phone", "cols": 56 })).unwrap();
+        let (st, resp) = http_request_json(&addr, "POST", "/v1/sessions/w8_s1/width-lease", Some(&wl_adapt)).unwrap();
+        assert_eq!(st, 200, "width-lease adaptive: {resp}");
+        assert_eq!(serde_json::from_str::<Value>(&resp).unwrap()["lease"]["effectiveCols"], 56);
+
+        let wl_rel = serde_json::to_vec(&json!({ "holderId": "h2", "mode": "adaptive-phone", "cols": 56, "release": true })).unwrap();
+        let (st, resp) = http_request_json(&addr, "POST", "/v1/sessions/w8_s1/width-lease", Some(&wl_rel)).unwrap();
+        assert_eq!(st, 200, "width-lease release: {resp}");
+        assert_eq!(serde_json::from_str::<Value>(&resp).unwrap()["lease"]["baselineRestored"], true);
+
+        // 3. Rename + detach (never kills session)
+        let ren = serde_json::to_vec(&json!({ "newName": "w8_renamed" })).unwrap();
+        assert_eq!(http_request_json(&addr, "POST", "/v1/sessions/w8_s1/rename", Some(&ren)).unwrap().0, 200);
+        let (st, resp) = http_request_json(&addr, "POST", "/v1/sessions/w8_renamed/detach", Some(b"{}")).unwrap();
+        assert_eq!(st, 200);
+        assert_eq!(serde_json::from_str::<Value>(&resp).unwrap()["killedTmux"], false);
+
+        // 4. Schedule fires in background directly into isolated tmux
+        let sch = serde_json::to_vec(&json!({
+            "sessionName": "w8_renamed",
+            "kind": "once",
+            "fireAtMs": 60,
+            "text": "echo W8_SCHED_FIRED_77",
+            "sendEnter": true
+        }))
+        .unwrap();
+        let (st, resp) = http_request_json(&addr, "POST", "/v1/schedules", Some(&sch)).unwrap();
+        assert_eq!(st, 200, "schedule create failed: {resp}");
+        let sch_id = serde_json::from_str::<Value>(&resp).unwrap()["schedule"]["id"].as_str().unwrap().to_owned();
+        let mut fired = false;
+        for _ in 0..30 {
+            let (_, buf_resp) = http_request_json(&addr, "GET", "/v1/sessions/w8_renamed/buffer", None).unwrap();
+            if buf_resp.contains("W8_SCHED_FIRED_77") {
+                fired = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        }
+        assert!(fired, "expected background schedule to fire into isolated tmux");
+        assert_eq!(http_request_json(&addr, "POST", &format!("/v1/schedules/{sch_id}/toggle"), Some(b"{}")).unwrap().0, 200);
+        assert_eq!(http_request_json(&addr, "DELETE", &format!("/v1/schedules/{sch_id}"), None).unwrap().0, 200);
+
+        // 5. File upload out-of-order chunked window + finish + download + list + paste-image + clipboard
+        let part0 = b"hello-";
+        let part1 = b"world!";
+        let u_start = serde_json::to_vec(&json!({ "path": "uploads/w8.txt", "totalChunks": 2, "totalBytes": 12 })).unwrap();
+        let (st, resp) = http_request_json(&addr, "POST", "/v1/files/upload/start", Some(&u_start)).unwrap();
+        assert_eq!(st, 200, "upload start: {resp}");
+        let upl_id = serde_json::from_str::<Value>(&resp).unwrap()["uploadId"].as_str().unwrap().to_owned();
+
+        let c1 = serde_json::to_vec(&json!({ "uploadId": upl_id, "chunkIndex": 1, "contentBase64": crate::store::base64_encode(part1) })).unwrap();
+        let (st, resp) = http_request_json(&addr, "POST", "/v1/files/upload/chunk", Some(&c1)).unwrap();
+        assert_eq!(st, 200);
+        assert_eq!(serde_json::from_str::<Value>(&resp).unwrap()["cumulativeAckEnd"], 0);
+
+        let c0 = serde_json::to_vec(&json!({ "uploadId": upl_id, "chunkIndex": 0, "contentBase64": crate::store::base64_encode(part0) })).unwrap();
+        let (st, resp) = http_request_json(&addr, "POST", "/v1/files/upload/chunk", Some(&c0)).unwrap();
+        assert_eq!(st, 200);
+        assert_eq!(serde_json::from_str::<Value>(&resp).unwrap()["complete"], true);
+
+        let u_fin = serde_json::to_vec(&json!({ "uploadId": upl_id })).unwrap();
+        let (st, resp) = http_request_json(&addr, "POST", "/v1/files/upload/finish", Some(&u_fin)).unwrap();
+        assert_eq!(st, 200, "finish failed: {resp}");
+        assert_eq!(serde_json::from_str::<Value>(&resp).unwrap()["statVerified"], true);
+
+        let (st, resp) = http_request_json(&addr, "GET", "/v1/files/list?path=uploads", None).unwrap();
+        assert_eq!(st, 200);
+        assert!(resp.contains("w8.txt"));
+
+        let (st, resp) = http_request_json(&addr, "GET", "/v1/files/download?path=uploads/w8.txt", None).unwrap();
+        assert_eq!(st, 200);
+        let dl_b64 = serde_json::from_str::<Value>(&resp).unwrap()["contentBase64"].as_str().unwrap().to_owned();
+        assert_eq!(crate::store::base64_decode(&dl_b64).unwrap(), b"hello-world!");
+
+        let clip = serde_json::to_vec(&json!({ "marker": "clip-w8", "text": "hello clip" })).unwrap();
+        let (_, r1) = http_request_json(&addr, "POST", "/v1/clipboard", Some(&clip)).unwrap();
+        let (_, r2) = http_request_json(&addr, "POST", "/v1/clipboard", Some(&clip)).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&r1).unwrap()["duplicate"], false);
+        assert_eq!(serde_json::from_str::<Value>(&r2).unwrap()["duplicate"], true);
+
+        let paste = serde_json::to_vec(&json!({ "sessionName": "w8_renamed", "filename": "shot.png", "contentBase64": crate::store::base64_encode(b"\x89PNG\r\n\x1a\n") })).unwrap();
+        assert_eq!(http_request_json(&addr, "POST", "/v1/files/paste-image", Some(&paste)).unwrap().0, 200);
+
+        // 6. Remote Window catalog, real PNG screenshot, stream FSM, touch lease fencing
+        let (st, cat) = http_request_json(&addr, "GET", "/v1/remote-window/catalog", None).unwrap();
+        assert_eq!(st, 200);
+        assert!(cat.contains("win-synthetic-test"));
+        let (st, shot) = http_request_json(&addr, "GET", "/v1/remote-window/screenshot?windowId=win-synthetic-test", None).unwrap();
+        assert_eq!(st, 200);
+        let png_b64 = serde_json::from_str::<Value>(&shot).unwrap()["pngBase64"].as_str().unwrap().to_owned();
+        let png_bytes = crate::store::base64_decode(&png_b64).unwrap();
+        assert_eq!(&png_bytes[..8], &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]);
+
+        let rw_start = serde_json::to_vec(&json!({ "windowId": "win-synthetic-test" })).unwrap();
+        let (st, resp) = http_request_json(&addr, "POST", "/v1/remote-window/stream/start", Some(&rw_start)).unwrap();
+        assert_eq!(st, 200);
+        let gen = serde_json::from_str::<Value>(&resp).unwrap()["generation"].as_u64().unwrap();
+
+        let touch_ok = serde_json::to_vec(&json!({ "windowId": "win-synthetic-test", "generation": gen, "normX": 5000, "normY": 5000, "liveBoundsFresh": true })).unwrap();
+        assert_eq!(http_request_json(&addr, "POST", "/v1/remote-window/input", Some(&touch_ok)).unwrap().0, 200);
+
+        let touch_stale_bounds = serde_json::to_vec(&json!({ "windowId": "win-synthetic-test", "generation": gen, "normX": 5000, "normY": 5000, "liveBoundsFresh": false })).unwrap();
+        assert_eq!(http_request_json(&addr, "POST", "/v1/remote-window/input", Some(&touch_stale_bounds)).unwrap().0, 409);
+
+        let touch_stale_gen = serde_json::to_vec(&json!({ "windowId": "win-synthetic-test", "generation": gen.saturating_sub(1), "normX": 5000, "normY": 5000, "liveBoundsFresh": true })).unwrap();
+        assert_eq!(http_request_json(&addr, "POST", "/v1/remote-window/input", Some(&touch_stale_gen)).unwrap().0, 409);
+
+        assert_eq!(http_request_json(&addr, "POST", "/v1/remote-window/stream/stop", Some(&rw_start)).unwrap().0, 200);
+
+        // 7. Debug events ring
+        let (st, ev_resp) = http_request_json(&addr, "GET", "/v1/debug/events?limit=50", None).unwrap();
+        assert_eq!(st, 200);
+        assert!(serde_json::from_str::<Value>(&ev_resp).unwrap()["count"].as_u64().unwrap() >= 5);
 
         stop.store(true, Ordering::Release);
         handle.join().unwrap();

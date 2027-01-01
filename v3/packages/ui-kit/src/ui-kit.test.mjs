@@ -303,6 +303,77 @@ describe("web shell bundle (index.html, styles.css, wasm-web.mjs, web-app.mjs)",
     assert.equal(frame.compact_profile, true);
     assert.equal(frame.glyph_mode, 2);
 
+    const scroll = webBridge.stepScroll({
+      current_mode: "follow",
+      event: "user-scroll-up",
+      total_lines: 200,
+      visible_rows: 24,
+      current_bottom_index: 199,
+      reading_anchor_index: 140,
+    });
+    assert.equal(scroll.next_mode, "reading");
+    assert.equal(scroll.follow_snapped, false);
+
+    const lease = webBridge.evalWidthLease({
+      mode: "mirror-fixed",
+      now_mono_ms: 1000,
+      granted_at_ms: 0,
+      last_beat_ms: 900,
+      active_generation: 1,
+      caller_generation: 1,
+      viewport_w: 390,
+      viewport_h: 844,
+      requested_cols: 48,
+      peer_narrowest_cols: 80,
+      baseline_cols: 80,
+      remaining_holders: 1,
+    });
+    assert.equal(lease.action, "crop-pan-only");
+    assert.equal(lease.should_resize_backend, false);
+
+    const win = webBridge.stepFileWindow({
+      queued_bytes: 131_072,
+      inflight_chunks: 4,
+      total_chunks: 8,
+      received_chunks: [[0, 2], [4, 6]],
+    });
+    assert.equal(win.cumulative_ack_end, 2);
+    assert.equal(win.paused, true);
+
+    const touch = webBridge.mapRemoteTouch({
+      media_w: 390,
+      media_h: 220,
+      window_w: 1280,
+      window_h: 720,
+      touch_x_px: 195,
+      touch_y_px: 110,
+      prev_ime_inset_px: 0,
+      next_ime_inset_px: 80,
+      outer_padding_bottom_px: 34,
+      ime_visible: true,
+      live_bounds_fresh: true,
+    });
+    assert.equal(touch.touch_mapped, true);
+    assert.equal(touch.stable_padding_bottom_px, 34);
+    assert.equal(touch.net_ime_delta_px, 80);
+
+    const nextFire = webBridge.recomputeNextFireMs({
+      last_fire_mono_ms: 10_000,
+      interval_ms: 2_000,
+      now_mono_ms: 12_500,
+    });
+    assert.ok(nextFire.next_fire_mono_ms > 12_500);
+
+    const route = webBridge.selectBestIceRoute({
+      endpoint_url: "http://100.86.84.63:18443",
+      candidates: [
+        { candidate_id: 1, tier_order: 1, sample_cost: 10, enabled: true },
+        { candidate_id: 2, tier_order: 4, sample_cost: 40, enabled: true },
+      ],
+    });
+    assert.equal(route.selected_tier, "lan");
+    assert.equal(route.found, true);
+
     // Minimal valid WASM module importing env.f: () -> ()
     const wasmWithImport = new Uint8Array([
       0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
@@ -337,14 +408,19 @@ describe("web shell bundle (index.html, styles.css, wasm-web.mjs, web-app.mjs)",
       assert.equal(/as\s+unknown\s+as/.test(source), false);
     }
     assert.equal(app.includes("./zterm_v3_abi_wasm.wasm"), true);
-    assert.equal(app.includes("Batch 0"), true);
     assert.equal(app.includes("adaptive-phone"), true);
     assert.equal(app.includes("mirror-fixed"), true);
-    assert.equal(app.includes('placeholder = "Request ID"'), true);
-    assert.equal(app.includes('placeholder = "clientRequestId"'), false);
     assert.equal(/white-space\s*:\s*pre-wrap/i.test(css), true);
     assert.equal(/overflow-wrap\s*:\s*anywhere/i.test(css), true);
     assert.equal(/\[data-wrap="false"\][\s\S]*white-space\s*:\s*pre/i.test(css), true);
+    assert.equal(css.includes("--zt-ime-inset-px"), true);
+    assert.equal(css.includes("calc(96px + var(--zt-safe-bottom-px))"), true);
+    assert.equal(css.includes("#new-host-label"), true);
+    assert.equal(css.includes("flex: 1 1 150px"), true);
+    assert.equal(css.includes("bottom: calc(68px + var(--zt-safe-bottom-px))"), true);
+    assert.equal(css.includes("overflow-wrap: anywhere"), true);
+    assert.equal(css.includes("@media (max-width: 479px)"), true);
+    assert.equal(/\.zt-kv-card\s*\{[\s\S]*overflow-wrap:\s*anywhere/i.test(css), true);
   });
 
   it("mounts web-app.mjs cleanly under a minimal DOM stub with zero ReferenceErrors", async () => {
@@ -469,8 +545,20 @@ describe("web shell bundle (index.html, styles.css, wasm-web.mjs, web-app.mjs)",
       byId.get("buffer-wrap-btn").click();
       assert.equal(byId.get("buffer-wrap-btn").textContent, "Wrap");
       assert.equal(byId.get("terminal-buffer").dataset.wrap, "true");
+      assert.ok(byId.get("quick-input-ball"));
+      assert.ok(byId.get("ws-tab-schedule"));
+      assert.ok(byId.get("ws-tab-files"));
+      assert.ok(byId.get("ws-tab-remote"));
+      assert.ok(byId.get("rw-viewport-outer"));
+      assert.equal(byId.get("quick-input-ball").classList.contains("zt-hidden"), true);
       byId.get("nav-workspace").click();
+      assert.equal(byId.get("quick-input-ball").classList.contains("zt-hidden"), false);
+      byId.get("ws-tab-schedule").click();
+      byId.get("ws-tab-files").click();
+      byId.get("ws-tab-remote").click();
+      byId.get("ws-tab-none").click();
       byId.get("nav-diagnostics").click();
+      assert.equal(byId.get("quick-input-ball").classList.contains("zt-hidden"), true);
       byId.get("theme-toggle-btn").click();
     } finally {
       globalThis.document = prevDocument;

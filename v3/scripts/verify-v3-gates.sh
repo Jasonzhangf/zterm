@@ -341,7 +341,6 @@ else
   for pattern in \
     "${V3_ROOT}/packages/runtime/src"/*.test.mjs \
     "${V3_ROOT}/packages/cli-npm/src"/*.test.mjs \
-    "${V3_ROOT}/packages/ui-kit/src"/*.test.mjs \
     "${V3_ROOT}/apps/android/src"/*.test.mjs \
     "${V3_ROOT}/apps/mac/src"/*.test.mjs \
     "${V3_ROOT}/apps/win/src"/*.test.mjs \
@@ -350,6 +349,11 @@ else
       node_tests+=("${pattern}")
     fi
   done
+  if [ -d "${V3_ROOT}/packages/ui-kit/src" ]; then
+    while IFS= read -r ui_test; do
+      node_tests+=("${ui_test}")
+    done < <(find "${V3_ROOT}/packages/ui-kit/src" -type f -name '*.test.mjs' | sort)
+  fi
   if [ "${#node_tests[@]}" -eq 0 ]; then
     echo "[gate 6/6] SKIP (no JS/MJS *.test.mjs files yet)"
   else

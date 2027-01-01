@@ -1,0 +1,39 @@
+{
+  "serial": "emulator-5582",
+  "deviceKind": "emulator",
+  "deviceModel": "sdk_gphone64_arm64",
+  "packageName": "com.zterm.v3",
+  "versionName": "3.0.0-beta.3",
+  "versionCode": 6,
+  "apkPath": "/Volumes/extension/playground/zterm/v3-feature-parity-20261231/v3/update-dist/zterm-v3-3.0.0-beta.3-vc6.apk",
+  "wasmImportsCount": 0,
+  "daemonSessionVerified": true,
+  "commandRoundTripVerified": true,
+  "backendParityChecks": {
+    "keysAllowlist": true,
+    "widthLeaseMirrorFixed": true,
+    "scheduleCreated": true,
+    "scheduleBackgroundFired": true,
+    "chunkedUploadAndList": true,
+    "clipboardHubDedupe": true,
+    "pasteImage": true,
+    "remoteWindowParity": true,
+    "debugEvents": true
+  },
+  "legacyComZtermAndroidBefore": {
+    "installed": false
+  },
+  "legacyComZtermAndroidAfter": {
+    "installed": false
+  },
+  "legacyComZtermAndroidUnchanged": true,
+  "logcatCrashCount": 0,
+  "webConsoleErrorCount": 0,
+  "screenshots": [
+    "/Volumes/extension/playground/zterm/v3-feature-parity-20261231/v3/evidence/full-parity-emulator-l5/emu-01-connections-full.png",
+    "/Volumes/extension/playground/zterm/v3-feature-parity-20261231/v3/evidence/full-parity-emulator-l5/emu-02-workspace-terminal-quickbar.png",
+    "/Volumes/extension/playground/zterm/v3-feature-parity-20261231/v3/evidence/full-parity-emulator-l5/emu-03-workspace-remote-window.png",
+    "/Volumes/extension/playground/zterm/v3-feature-parity-20261231/v3/evidence/full-parity-emulator-l5/emu-04-diagnostics-settings-debug.png"
+  ],
+  "cleanupVerified": true
+}

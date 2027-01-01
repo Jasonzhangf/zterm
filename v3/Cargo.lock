@@ -170,8 +170,15 @@ dependencies = [
 name = "zterm-v3-abi-wasm"
 version = "0.1.0"
 dependencies = [
+ "pipeline_runtime",
  "serde",
  "serde_json",
+ "zterm-v3-l0",
+ "zterm-v3-l1-agent-delivery",
+ "zterm-v3-l1-file-hub",
+ "zterm-v3-l1-remote-window",
+ "zterm-v3-l1-terminal-buffer",
+ "zterm-v3-l1-transport-mux",
  "zterm-v3-l1-workspace-projection",
  "zterm-v3-l2",
  "zterm-v3-protocol",
@@ -189,6 +196,7 @@ dependencies = [
  "zterm-v3-exec-source-backend",
  "zterm-v3-l1-agent-delivery",
  "zterm-v3-l1-file-hub",
+ "zterm-v3-l1-remote-window",
  "zterm-v3-l1-terminal-buffer",
  "zterm-v3-l1-transport-mux",
  "zterm-v3-l2",

@@ -53,9 +53,36 @@
         "version": 1
       },
       "version": 2
+    },
+    {
+      "request": {
+        "authorization": {
+          "original_text": "Execute Wave 8 full feature parity, emulator-5582 L5, PLZ110 real-device L5, and macbookair + jason-hw-desktop dual-host verification in v3-feature-parity-20261231.",
+          "role": "user",
+          "source": "swarm:01c8a6cc-eddf-438b-9340-28dae949cbec/v3-feature-parity-20261231"
+        },
+        "base_version": 0,
+        "operation": "create",
+        "project_id": "zterm-v3",
+        "request_id": "req-v3-full-parity-multihost-001",
+        "requirement_id": "REQ-V3-FULL-PARITY-MULTIHOST",
+        "text": "Deliver zterm v3 full client feature parity across all 9 UI surfaces, 6 new zero-import WASM cold opcodes (scroll, width lease, file window, remote touch, schedule next-fire, route select), expanded zterm-bin HTTP/SSE/schedule/file/clipboard/remote-window/debug endpoints, Android launcher icons + file chooser + clipboard bridge + safe-area/IME insets, emulator-5582 full-parity L5 proof, PLZ110 real-device standalone com.zterm.v3 L5 proof (com.zterm.android untouched), and macbookair + jason-hw-desktop dual-host verification."
+      },
+      "result": {
+        "authorization": {
+          "original_text": "Execute Wave 8 full feature parity, emulator-5582 L5, PLZ110 real-device L5, and macbookair + jason-hw-desktop dual-host verification in v3-feature-parity-20261231.",
+          "role": "user",
+          "source": "swarm:01c8a6cc-eddf-438b-9340-28dae949cbec/v3-feature-parity-20261231"
+        },
+        "requirement_id": "REQ-V3-FULL-PARITY-MULTIHOST",
+        "status": "active",
+        "text": "Deliver zterm v3 full client feature parity across all 9 UI surfaces, 6 new zero-import WASM cold opcodes (scroll, width lease, file window, remote touch, schedule next-fire, route select), expanded zterm-bin HTTP/SSE/schedule/file/clipboard/remote-window/debug endpoints, Android launcher icons + file chooser + clipboard bridge + safe-area/IME insets, emulator-5582 full-parity L5 proof, PLZ110 real-device standalone com.zterm.v3 L5 proof (com.zterm.android untouched), and macbookair + jason-hw-desktop dual-host verification.",
+        "version": 1
+      },
+      "version": 3
     }
   ],
   "project_id": "zterm-v3",
   "schema_version": 1,
-  "version": 2
+  "version": 3
 }

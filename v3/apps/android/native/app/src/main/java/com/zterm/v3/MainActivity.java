@@ -2,6 +2,9 @@ package com.zterm.v3;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -19,6 +22,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.webkit.ConsoleMessage;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -41,8 +46,8 @@ import java.util.Map;
  *
  * Serves the shared zero-dependency {@code assets/public/} UI and WASM binary
  * from {@code https://appassets.androidplatform.net/assets/public/} with explicit
- * MIME types (including {@code application/wasm}) so WebAssembly fetch and ESM
- * module loading work natively without {@code file://} CORS restrictions.
+ * MIME types (including {@code application/wasm}), native file/image chooser,
+ * clipboard JS bridge, and live safe-area/IME CSS variable injection.
  */
 public final class MainActivity extends Activity {
     private static final String TAG = "ZTermV3Web";
@@ -52,6 +57,7 @@ public final class MainActivity extends Activity {
     private static final String ASSET_URL_PREFIX = "/assets/public/";
     private static final String START_URL = ASSET_SCHEME + "://" + ASSET_HOST + ASSET_URL_PREFIX + "index.html";
     private static final String APK_ASSET_ROOT = "public/";
+    private static final int REQ_FILE_CHOOSER = 4101;
 
     private static final Map<String, String> MIME_TABLE = buildMimeTable();
     private static final Map<String, String> TEXT_ENCODING_TABLE = buildTextEncodingTable();
@@ -60,6 +66,14 @@ public final class MainActivity extends Activity {
     private WebView webView;
     private AndroidConnectionService connectionService;
     private boolean serviceBound;
+    private boolean pageReady;
+    private ValueCallback<Uri[]> filePathCallback;
+
+    private float safeTopPx;
+    private float safeBottomPx;
+    private float safeLeftPx;
+    private float safeRightPx;
+    private float imeInsetPx;
 
     private final ServiceConnection serviceConnection = new ServiceConnection() {
         @Override
@@ -75,6 +89,33 @@ public final class MainActivity extends Activity {
             connectionService = null;
         }
     };
+
+    private final class ClipboardBridge {
+        @JavascriptInterface
+        public String readText() {
+            ClipboardManager manager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (manager == null || !manager.hasPrimaryClip()) {
+                return "";
+            }
+            ClipData clip = manager.getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) {
+                return "";
+            }
+            CharSequence text = clip.getItemAt(0).coerceToText(MainActivity.this);
+            return text != null ? text.toString() : "";
+        }
+
+        @JavascriptInterface
+        public boolean writeText(String text) {
+            ClipboardManager manager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (manager == null) {
+                return false;
+            }
+            String safeText = text != null ? text : "";
+            manager.setPrimaryClip(ClipData.newPlainText("zterm", safeText));
+            return true;
+        }
+    }
 
     private static Map<String, String> buildMimeTable() {
         Map<String, String> table = new HashMap<>();
@@ -135,18 +176,56 @@ public final class MainActivity extends Activity {
 
     private void applySafeAreaAndImeInsets(View target) {
         target.setOnApplyWindowInsetsListener((view, insets) -> {
+            float density = Math.max(1.0f, getResources().getDisplayMetrics().density);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                Insets combined = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
-                view.setPadding(combined.left, combined.top, combined.right, combined.bottom);
+                Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+                Insets ime = insets.getInsets(WindowInsets.Type.ime());
+                int left = Math.max(bars.left, ime.left);
+                int top = Math.max(bars.top, ime.top);
+                int right = Math.max(bars.right, ime.right);
+                int bottom = Math.max(bars.bottom, ime.bottom);
+                view.setPadding(left, top, right, bottom);
+                safeTopPx = bars.top / density;
+                safeBottomPx = bars.bottom / density;
+                safeLeftPx = bars.left / density;
+                safeRightPx = bars.right / density;
+                imeInsetPx = ime.bottom / density;
+                pushInsetCssVariables();
                 return WindowInsets.CONSUMED;
             }
-            view.setPadding(
-                    insets.getSystemWindowInsetLeft(),
-                    insets.getSystemWindowInsetTop(),
-                    insets.getSystemWindowInsetRight(),
-                    insets.getSystemWindowInsetBottom()
-            );
+            int left = insets.getSystemWindowInsetLeft();
+            int top = insets.getSystemWindowInsetTop();
+            int right = insets.getSystemWindowInsetRight();
+            int bottom = insets.getSystemWindowInsetBottom();
+            view.setPadding(left, top, right, bottom);
+            safeTopPx = top / density;
+            safeBottomPx = bottom / density;
+            safeLeftPx = left / density;
+            safeRightPx = right / density;
+            imeInsetPx = 0f;
+            pushInsetCssVariables();
             return insets.consumeSystemWindowInsets();
+        });
+    }
+
+    private void pushInsetCssVariables() {
+        if (!pageReady || webView == null) {
+            return;
+        }
+        String js = String.format(
+                Locale.ROOT,
+                "(function(){var s=document.documentElement.style;"
+                        + "s.setProperty('--zt-safe-top-px','%.1fpx');"
+                        + "s.setProperty('--zt-safe-bottom-px','%.1fpx');"
+                        + "s.setProperty('--zt-safe-left-px','%.1fpx');"
+                        + "s.setProperty('--zt-safe-right-px','%.1fpx');"
+                        + "s.setProperty('--zt-ime-inset-px','%.1fpx');})();",
+                safeTopPx, safeBottomPx, safeLeftPx, safeRightPx, imeInsetPx
+        );
+        webView.post(() -> {
+            if (webView != null) {
+                webView.evaluateJavascript(js, null);
+            }
         });
     }
 
@@ -158,6 +237,7 @@ public final class MainActivity extends Activity {
         WebView view = new WebView(this);
         view.setBackgroundColor(bgColor);
         view.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        view.addJavascriptInterface(new ClipboardBridge(), "ZTermV3Clipboard");
 
         WebSettings settings = view.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -183,9 +263,52 @@ public final class MainActivity extends Activity {
                 }
                 return true;
             }
+
+            @Override
+            public boolean onShowFileChooser(
+                    WebView wv,
+                    ValueCallback<Uri[]> callback,
+                    FileChooserParams params
+            ) {
+                clearPendingFileCallback();
+                filePathCallback = callback;
+                Intent chooserIntent;
+                try {
+                    chooserIntent = params.createIntent();
+                } catch (RuntimeException err) {
+                    Log.w(TAG, "Fallback file chooser intent: " + err.getMessage());
+                    chooserIntent = new Intent(Intent.ACTION_GET_CONTENT);
+                    chooserIntent.addCategory(Intent.CATEGORY_OPENABLE);
+                    chooserIntent.setType("*/*");
+                }
+                try {
+                    startActivityForResult(chooserIntent, REQ_FILE_CHOOSER);
+                    return true;
+                } catch (ActivityNotFoundException err) {
+                    Log.e(TAG, "No file chooser activity available: " + err.getMessage());
+                    clearPendingFileCallback();
+                    return false;
+                }
+            }
         });
 
         view.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView wv, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                if (uri != null && ASSET_SCHEME.equals(uri.getScheme()) && ASSET_HOST.equals(uri.getHost())) {
+                    return false;
+                }
+                Log.w(TAG, "Blocked external navigation: " + uri);
+                return true;
+            }
+
+            @Override
+            public void onPageFinished(WebView wv, String url) {
+                pageReady = true;
+                pushInsetCssVariables();
+            }
+
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView wv, WebResourceRequest request) {
                 Uri uri = request.getUrl();
@@ -208,6 +331,27 @@ public final class MainActivity extends Activity {
         });
 
         return view;
+    }
+
+    private void clearPendingFileCallback() {
+        if (filePathCallback != null) {
+            filePathCallback.onReceiveValue(null);
+            filePathCallback = null;
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_FILE_CHOOSER) {
+            ValueCallback<Uri[]> cb = filePathCallback;
+            filePathCallback = null;
+            if (cb != null) {
+                cb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
+            }
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
     }
 
     private WebResourceResponse handleAppAssetRequest(Uri uri) {
@@ -281,6 +425,8 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        pageReady = false;
+        clearPendingFileCallback();
         if (serviceBound) {
             unbindService(serviceConnection);
             serviceBound = false;

@@ -111,17 +111,26 @@ rm -rf "${ASSETS_PUBLIC_DIR}"
 mkdir -p "${ASSETS_PUBLIC_DIR}/src"
 
 cp "${UI_KIT_DIR}/index.html" "${ASSETS_PUBLIC_DIR}/index.html"
-for src_file in "${UI_KIT_DIR}/src"/*; do
-  base="$(basename "${src_file}")"
-  case "${base}" in
-    *.test.mjs|index.mjs|workspace-projection.mjs)
-      continue
-      ;;
-    *.mjs|*.css)
-      cp "${src_file}" "${ASSETS_PUBLIC_DIR}/src/${base}"
-      ;;
-  esac
-done
+python3 - "${UI_KIT_DIR}/src" "${ASSETS_PUBLIC_DIR}/src" <<'PY'
+import os, shutil, sys
+src_root, dst_root = sys.argv[1], sys.argv[2]
+skip_root = {"index.mjs", "workspace-projection.mjs"}
+count = 0
+for dirpath, _, filenames in os.walk(src_root):
+    rel_dir = os.path.relpath(dirpath, src_root)
+    for fname in sorted(filenames):
+        if fname.endswith(".test.mjs"):
+            continue
+        if rel_dir == "." and fname in skip_root:
+            continue
+        if not fname.endswith((".mjs", ".css", ".js", ".svg", ".json")):
+            continue
+        target_dir = dst_root if rel_dir == "." else os.path.join(dst_root, rel_dir)
+        os.makedirs(target_dir, exist_ok=True)
+        shutil.copy2(os.path.join(dirpath, fname), os.path.join(target_dir, fname))
+        count += 1
+print(f"[build-v3-debug-apk] staged {count} ui-kit asset file(s)")
+PY
 cp "${WASM_PATH}" "${ASSETS_PUBLIC_DIR}/zterm_v3_abi_wasm.wasm"
 
 echo "[build-v3-debug-apk] running offline Gradle assembleDebug (${VERSION_NAME}, code=${VERSION_CODE})"
@@ -145,23 +154,22 @@ if [ -n "${COPY_TO}" ]; then
 fi
 
 echo "[build-v3-debug-apk] verifying APK asset entries"
-python3 - "${FINAL_APK}" <<'PY'
-import sys, zipfile
-apk_path = sys.argv[1]
+python3 - "${FINAL_APK}" "${ASSETS_PUBLIC_DIR}" <<'PY'
+import os, sys, zipfile
+apk_path, staged_dir = sys.argv[1], sys.argv[2]
 required = {
     "assets/public/index.html",
     "assets/public/zterm_v3_abi_wasm.wasm",
-    "assets/public/src/web-app.mjs",
-    "assets/public/src/wasm-web.mjs",
-    "assets/public/src/styles.css",
-    "assets/public/src/design-tokens.mjs",
-    "assets/public/src/slot-registry.mjs",
 }
+for dirpath, _, filenames in os.walk(staged_dir):
+    for fname in filenames:
+        rel = os.path.relpath(os.path.join(dirpath, fname), staged_dir)
+        required.add(os.path.join("assets/public", rel).replace(os.sep, "/"))
 with zipfile.ZipFile(apk_path, "r") as zf:
     names = set(zf.namelist())
 missing = sorted(required - names)
 if missing:
     print(f"[build-v3-debug-apk] ERROR: APK missing entries: {missing}", file=sys.stderr)
     sys.exit(1)
-print(f"[build-v3-debug-apk] APK verified OK: {apk_path} ({len(names)} entries)")
+print(f"[build-v3-debug-apk] APK verified OK: {apk_path} ({len(names)} entries, {len(required)} public assets)")
 PY

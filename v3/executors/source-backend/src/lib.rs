@@ -12,21 +12,45 @@
 //!   boundary, never inside a 33ms mirror loop).
 //! - `Rex` enforces exact `REX_API_REVISION` (24) match fail-closed.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-pub use zterm_v3_l1_terminal_buffer::DaemonMirrorFactsIn;
 use zterm_v3_l1_terminal_buffer::{
     eval_width_lease, evaluate_daemon_mirror_purity, DaemonMirrorAuditOut, WidthLeaseIn,
-    WidthLeaseOut, WidthLeasePolicy, DAEMON_STATELESS_POLICY,
+    WidthLeaseOut, WidthLeasePolicy, DAEMON_STATELESS_POLICY, DEFAULT_TERMINAL_LAYOUT_POLICY,
+    DEFAULT_WIDTH_LEASE_POLICY, DEFAULT_WIDTH_RESIZE_POLICY,
 };
+pub use zterm_v3_l1_terminal_buffer::DaemonMirrorFactsIn;
 use zterm_v3_l2::{
     run_terminal_buffer_circuit, TerminalBufferCircuitOut, TerminalBufferCircuitPolicy,
     TerminalBufferRequest,
 };
-use zterm_v3_protocol::{TerminalBackend, REX_API_REVISION};
+use zterm_v3_protocol::{TerminalBackend, WidthMode, REX_API_REVISION};
+
+/// Declarative allowlist of terminal control keys accepted on `/v1/sessions/<name>/keys`.
+pub const ALLOWED_TMUX_KEYS: &[(&str, &str)] = &[
+    ("C-c", "C-c"),
+    ("C-d", "C-d"),
+    ("C-z", "C-z"),
+    ("C-v", "C-v"),
+    ("Escape", "Escape"),
+    ("Tab", "Tab"),
+    ("Up", "Up"),
+    ("Down", "Down"),
+    ("Left", "Left"),
+    ("Right", "Right"),
+    ("Enter", "Enter"),
+];
+
+pub fn lookup_allowed_tmux_key(key: &str) -> Option<&'static str> {
+    ALLOWED_TMUX_KEYS
+        .iter()
+        .find(|(name, _)| *name == key)
+        .map(|(_, tmux_key)| *tmux_key)
+}
 
 /// External terminal core repository reference (never copied or vendored).
 pub const EXTERNAL_WTERM_BOUNDARY: &str = "../wterm";
@@ -286,6 +310,52 @@ impl TmuxExecutor {
         Ok(data.len())
     }
 
+    /// Rename a session strictly on the isolated `--tmux-socket`.
+    pub fn rename_session(
+        &self,
+        session_name: &str,
+        new_name: &str,
+    ) -> Result<SourceSessionSummary, SourceBackendError> {
+        self.ensure_isolated_socket()?;
+        Self::validate_session_name(session_name)?;
+        Self::validate_session_name(new_name)?;
+        self.run_tmux(&["rename-session", "-t", session_name, new_name])?;
+        self.list_sessions()?
+            .into_iter()
+            .find(|s| s.session_name == new_name)
+            .ok_or_else(|| SourceBackendError::Io(format!("session {new_name} missing after rename")))
+    }
+
+    /// Send a single allowlisted control key to a session on the isolated `--tmux-socket`.
+    pub fn send_key(&self, session_name: &str, key: &str) -> Result<&'static str, SourceBackendError> {
+        self.ensure_isolated_socket()?;
+        Self::validate_session_name(session_name)?;
+        let tmux_key = lookup_allowed_tmux_key(key).ok_or_else(|| {
+            SourceBackendError::InvalidSessionTarget(format!("disallowed control key: {key}"))
+        })?;
+        self.run_tmux(&["send-keys", "-t", session_name, tmux_key])?;
+        Ok(tmux_key)
+    }
+
+    /// Sole backend width resize hook invoked ONLY by `AdaptiveWidthLeaseOwner`.
+    pub fn resize_window_cols(
+        &self,
+        session_name: &str,
+        cols: u16,
+    ) -> Result<(), SourceBackendError> {
+        self.ensure_isolated_socket()?;
+        Self::validate_session_name(session_name)?;
+        let cols_s = cols.clamp(40, 240).to_string();
+        self.run_tmux(&["resize-window", "-t", session_name, "-x", &cols_s])
+    }
+
+    /// Restore baseline tmux window-size option when the final adaptive-phone holder exits.
+    pub fn restore_window_size_auto(&self, session_name: &str) -> Result<(), SourceBackendError> {
+        self.ensure_isolated_socket()?;
+        Self::validate_session_name(session_name)?;
+        self.run_tmux(&["set-window-option", "-t", session_name, "-u", "window-size"])
+    }
+
     /// List sessions on the configured socket without starting a tmux server.
     pub fn list_sessions(&self) -> Result<Vec<SourceSessionSummary>, SourceBackendError> {
         if let Some(ref sock) = self.socket_path {
@@ -503,6 +573,175 @@ impl RexExecutor {
             });
         }
         Ok(REX_API_REVISION)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct WidthLeaseHolder {
+    cols: u16,
+    heartbeat_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WidthLeaseResult {
+    pub session_name: String,
+    pub mode: WidthMode,
+    pub active_holders: usize,
+    pub effective_cols: u16,
+    pub baseline_cols: u16,
+    pub backend_resized: bool,
+    pub baseline_restored: bool,
+}
+
+/// Sole daemon owner for `adaptive-phone` width lease aggregation.
+/// `mirror-fixed` never mutates holder state or resizes tmux.
+#[derive(Debug, Default)]
+pub struct AdaptiveWidthLeaseOwner {
+    sessions: BTreeMap<String, (u16, BTreeMap<String, WidthLeaseHolder>)>,
+    generation: u64,
+}
+
+impl AdaptiveWidthLeaseOwner {
+    pub fn default_policy() -> WidthLeasePolicy<'static> {
+        WidthLeasePolicy {
+            lease: DEFAULT_WIDTH_LEASE_POLICY,
+            layout: DEFAULT_TERMINAL_LAYOUT_POLICY,
+            resize_rules: DEFAULT_WIDTH_RESIZE_POLICY,
+            min_cols: 40,
+            max_cols: 240,
+        }
+    }
+
+    pub fn update(
+        &mut self,
+        tmux: &TmuxExecutor,
+        session_name: &str,
+        holder_id: &str,
+        mode: WidthMode,
+        requested_cols: u16,
+        now_ms: u64,
+        release: bool,
+    ) -> Result<WidthLeaseResult, SourceBackendError> {
+        if holder_id.trim().is_empty() {
+            return Err(SourceBackendError::InvalidSessionTarget("holderId must be non-empty".to_owned()));
+        }
+        let baseline = self
+            .sessions
+            .get(session_name)
+            .map(|(b, _)| *b)
+            .unwrap_or_else(|| {
+                tmux.list_sessions()
+                    .ok()
+                    .and_then(|list| {
+                        list.into_iter()
+                            .find(|s| s.session_name == session_name)
+                            .map(|s| s.width)
+                    })
+                    .unwrap_or(80)
+            });
+
+        if mode == WidthMode::MirrorFixed {
+            let entry = self.sessions.get(session_name);
+            let active_holders = entry.map(|(_, m)| m.len()).unwrap_or(0);
+            return Ok(WidthLeaseResult {
+                session_name: session_name.to_owned(),
+                mode,
+                active_holders,
+                effective_cols: baseline,
+                baseline_cols: baseline,
+                backend_resized: false,
+                baseline_restored: false,
+            });
+        }
+
+        let policy = Self::default_policy();
+        let entry = self
+            .sessions
+            .entry(session_name.to_owned())
+            .or_insert_with(|| (baseline, BTreeMap::new()));
+        if release {
+            entry.1.remove(holder_id);
+        } else {
+            entry.1.insert(
+                holder_id.to_owned(),
+                WidthLeaseHolder {
+                    cols: requested_cols.clamp(policy.min_cols, policy.max_cols),
+                    heartbeat_ms: now_ms,
+                },
+            );
+        }
+        // Evict stale holders exceeding TTL.
+        entry
+            .1
+            .retain(|_, h| now_ms.saturating_sub(h.heartbeat_ms) <= policy.lease.ttl_ms);
+
+        let remaining = u16::try_from(entry.1.len()).unwrap_or(u16::MAX);
+        let narrowest = entry
+            .1
+            .values()
+            .map(|h| h.cols)
+            .min()
+            .unwrap_or(entry.0);
+        self.generation = self.generation.saturating_add(1);
+
+        let decision = eval_width_lease(
+            &policy,
+            WidthLeaseIn {
+                mode: WidthMode::AdaptivePhone,
+                now_mono_ms: now_ms,
+                granted_at_ms: now_ms,
+                last_beat_ms: now_ms,
+                active_generation: self.generation,
+                caller_generation: self.generation,
+                viewport: pipeline_runtime::operators::geometry::RectI32 {
+                    x: 0,
+                    y: 0,
+                    w: i32::from(narrowest).max(1) as u32,
+                    h: 24,
+                },
+                source_w: u32::from(narrowest).max(1),
+                source_h: 24,
+                requested_cols: narrowest,
+                peer_narrowest_cols: narrowest,
+                baseline_cols: entry.0,
+                remaining_holders: remaining,
+                miss_streak: 0,
+                lease_active: remaining > 0,
+                holder_releasing: release,
+            },
+        )
+        .map_err(SourceBackendError::PolicyRejected)?;
+
+        let mut backend_resized = false;
+        let mut baseline_restored = false;
+        if decision.should_resize_backend {
+            tmux.resize_window_cols(session_name, decision.target_backend_cols)?;
+            backend_resized = true;
+        } else if decision.should_restore_baseline {
+            tmux.restore_window_size_auto(session_name)?;
+            baseline_restored = true;
+        }
+
+        let effective_cols = if backend_resized {
+            decision.target_backend_cols
+        } else {
+            entry.0
+        };
+        let active_holders = entry.1.len();
+        if active_holders == 0 {
+            self.sessions.remove(session_name);
+        }
+
+        Ok(WidthLeaseResult {
+            session_name: session_name.to_owned(),
+            mode,
+            active_holders,
+            effective_cols,
+            baseline_cols: baseline,
+            backend_resized,
+            baseline_restored,
+        })
     }
 }
 
