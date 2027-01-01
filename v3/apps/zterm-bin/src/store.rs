@@ -28,7 +28,7 @@ use zterm_v3_protocol::{
 };
 
 const MAX_HTTP_BODY_BYTES: usize = 4 * 1024 * 1024;
-const CORS_HEADERS: &str = "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization, X-Correlation-Id\r\n";
+const CORS_HEADERS: &str = "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization, X-Correlation-Id\r\n";
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(1);
 static PROCESS_START: OnceLock<Instant> = OnceLock::new();
 
@@ -89,7 +89,151 @@ pub fn read_json_or_default<T: DeserializeOwned + Default>(path: &Path) -> Resul
 pub struct HttpRequest {
     pub method: String,
     pub path: String,
+    pub query: String,
     pub body: Vec<u8>,
+}
+
+pub fn percent_decode(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = (bytes[i + 1] as char).to_digit(16);
+            let lo = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(h), Some(l)) = (hi, lo) {
+                out.push(((h << 4) | l) as u8);
+                i += 3;
+                continue;
+            }
+        } else if bytes[i] == b'+' {
+            out.push(b' ');
+            i += 1;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+pub fn query_param(query: &str, key: &str) -> Option<String> {
+    for pair in query.split('&') {
+        if pair.is_empty() {
+            continue;
+        }
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        if percent_decode(k) == key {
+            return Some(percent_decode(v));
+        }
+    }
+    None
+}
+
+pub fn base64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = if chunk.len() > 1 { u32::from(chunk[1]) } else { 0 };
+        let b2 = if chunk.len() > 2 { u32::from(chunk[2]) } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        out.push(if chunk.len() > 1 { TABLE[((triple >> 6) & 0x3f) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[(triple & 0x3f) as usize] as char } else { '=' });
+    }
+    out
+}
+
+pub fn base64_decode(input: &str) -> Result<Vec<u8>, String> {
+    let clean: Vec<u8> = input
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    if clean.is_empty() {
+        return Ok(Vec::new());
+    }
+    if clean.len() % 4 != 0 {
+        return Err("invalid base64 length".to_owned());
+    }
+    let val = |b: u8| -> Result<Option<u32>, String> {
+        match b {
+            b'A'..=b'Z' => Ok(Some(u32::from(b - b'A'))),
+            b'a'..=b'z' => Ok(Some(u32::from(b - b'a' + 26))),
+            b'0'..=b'9' => Ok(Some(u32::from(b - b'0' + 52))),
+            b'+' => Ok(Some(62)),
+            b'/' => Ok(Some(63)),
+            b'=' => Ok(None),
+            other => Err(format!("invalid base64 character byte 0x{other:02x}")),
+        }
+    };
+    let mut out = Vec::with_capacity((clean.len() / 4) * 3);
+    for chunk in clean.chunks(4) {
+        let v0 = val(chunk[0])?.ok_or_else(|| "unexpected base64 padding".to_owned())?;
+        let v1 = val(chunk[1])?.ok_or_else(|| "unexpected base64 padding".to_owned())?;
+        let v2 = val(chunk[2])?;
+        let v3 = val(chunk[3])?;
+        let triple = (v0 << 18) | (v1 << 12) | (v2.unwrap_or(0) << 6) | v3.unwrap_or(0);
+        out.push(((triple >> 16) & 0xff) as u8);
+        if v2.is_some() {
+            out.push(((triple >> 8) & 0xff) as u8);
+        }
+        if v3.is_some() {
+            out.push((triple & 0xff) as u8);
+        }
+    }
+    Ok(out)
+}
+
+fn write_http_head(
+    stream: &mut TcpStream,
+    status_line: &str,
+    extra_headers: &str,
+    label: &str,
+) -> Result<(), String> {
+    let header = format!("{status_line}\r\n{CORS_HEADERS}{extra_headers}\r\n\r\n");
+    stream
+        .write_all(header.as_bytes())
+        .and_then(|()| stream.flush())
+        .map_err(|err| format!("write {label} failed: {err}"))
+}
+
+pub fn write_sse_headers(stream: &mut TcpStream) -> Result<(), String> {
+    write_http_head(
+        stream,
+        "HTTP/1.1 200 OK",
+        "Content-Type: text/event-stream\r\nCache-Control: no-cache\r\nX-Accel-Buffering: no\r\nConnection: close",
+        "SSE headers",
+    )
+}
+
+pub fn json_locked_list<T, F>(
+    lock: &std::sync::Mutex<T>,
+    err_code: &str,
+    build: F,
+) -> (u16, &'static str, Value)
+where
+    F: FnOnce(&T) -> Value,
+{
+    match lock.lock() {
+        Ok(guard) => (200, "OK", build(&guard)),
+        Err(err) => (
+            500,
+            "Internal Server Error",
+            json!({ "error": err_code, "message": err.to_string() }),
+        ),
+    }
+}
+
+pub fn write_sse_event(stream: &mut TcpStream, event: &str, data: &Value) -> Result<(), String> {
+    let json_text = serde_json::to_string(data)
+        .map_err(|err| format!("serialize SSE payload failed: {err}"))?;
+    let frame = format!("event: {event}\ndata: {json_text}\n\n");
+    stream
+        .write_all(frame.as_bytes())
+        .and_then(|()| stream.flush())
+        .map_err(|err| format!("write SSE event failed: {err}"))
 }
 
 pub fn read_http_request(stream: &mut TcpStream) -> Result<Option<HttpRequest>, String> {
@@ -112,11 +256,11 @@ pub fn read_http_request(stream: &mut TcpStream) -> Result<Option<HttpRequest>, 
     let raw_target = parts
         .next()
         .ok_or_else(|| "malformed HTTP request line: missing target".to_owned())?;
-    let path = raw_target
-        .split('?')
-        .next()
-        .unwrap_or(raw_target)
-        .to_owned();
+    let (raw_path, raw_query) = raw_target
+        .split_once('?')
+        .unwrap_or((raw_target, ""));
+    let path = raw_path.to_owned();
+    let query = raw_query.to_owned();
 
     let mut content_length: usize = 0;
     loop {
@@ -145,17 +289,16 @@ pub fn read_http_request(stream: &mut TcpStream) -> Result<Option<HttpRequest>, 
             .read_exact(&mut body)
             .map_err(|err| format!("read HTTP body failed: {err}"))?;
     }
-    Ok(Some(HttpRequest { method, path, body }))
+    Ok(Some(HttpRequest { method, path, query, body }))
 }
 
 pub fn write_http_empty(stream: &mut TcpStream, status: u16, reason: &str) -> Result<(), String> {
-    let header = format!(
-        "HTTP/1.1 {status} {reason}\r\n{CORS_HEADERS}Content-Length: 0\r\nConnection: close\r\n\r\n"
-    );
-    stream
-        .write_all(header.as_bytes())
-        .and_then(|()| stream.flush())
-        .map_err(|err| format!("write HTTP empty response failed: {err}"))
+    write_http_head(
+        stream,
+        &format!("HTTP/1.1 {status} {reason}"),
+        "Content-Length: 0\r\nConnection: close",
+        "HTTP empty response",
+    )
 }
 
 pub fn write_http_json(
@@ -319,7 +462,7 @@ pub fn handle_v3_handshake(body: &[u8], server_host_id: &str) -> (u16, &'static 
 // Transactional Outbox Delivery Store (delegates to L1/L2 agent-delivery)
 // ---------------------------------------------------------------------------
 
-fn fnv1a_64(input: &str) -> u64 {
+pub fn fnv1a_64(input: &str) -> u64 {
     let mut hash: u64 = 0xcbf29ce484222325;
     for byte in input.as_bytes() {
         hash ^= u64::from(*byte);

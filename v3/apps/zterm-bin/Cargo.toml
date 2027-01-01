@@ -17,6 +17,7 @@ zterm-v3-protocol = { path = "../../protocol" }
 zterm-v3-config = { path = "../../config" }
 zterm-v3-l1-agent-delivery = { path = "../../chips/l1-agent-delivery" }
 zterm-v3-l1-file-hub = { path = "../../chips/l1-file-hub" }
+zterm-v3-l1-remote-window = { path = "../../chips/l1-remote-window" }
 zterm-v3-l1-transport-mux = { path = "../../chips/l1-transport-mux" }
 zterm-v3-l1-terminal-buffer = { path = "../../chips/l1-terminal-buffer" }
 zterm-v3-l2 = { path = "../../chips/l2-circuits" }

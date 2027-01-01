@@ -2,34 +2,31 @@
 //!
 //! Two strict lanes:
 //! - Cold path (`zterm_v3_cold_dispatch`): structured JSON dispatch for low-frequency
-//!   policy calls (handshake negotiation, workspace shell frame projection).
+//!   policy calls (handshake, workspace projection, scroll FSM, width lease, file window,
+//!   remote touch geometry, schedule recompute, ICE route selection).
 //! - Hot path (`zterm_v3_hot_*`): linear-memory slice handles (`region_id + offset +
 //!   len + generation`) operating directly on raw bytes with zero JSON roundtrip.
 //!
 //! Pure Rust with zero `wasm-bindgen`, zero WASI, and zero host JS imports.
 
+mod cold_ops;
+
 use std::sync::{Mutex, OnceLock};
-use zterm_v3_l1_workspace_projection::{NavEvent, WorkspacePage};
-use zterm_v3_l2::{
-    run_workspace_projection_circuit, WorkspaceProjectionCircuitPolicy, WorkspaceProjectionRequest,
-};
-use zterm_v3_protocol::{
-    negotiate_handshake, HandshakeHello, HandshakeOutcome, PROTOCOL_MAJOR_VERSION,
-    REQUIRED_V3_CAPABILITIES, REX_API_REVISION, WIRE_MAGIC,
+use zterm_v3_protocol::{PROTOCOL_MAJOR_VERSION, REX_API_REVISION, WIRE_MAGIC};
+
+pub use cold_ops::{
+    cold_dispatch_bytes, COLD_OP_FILE_WINDOW, COLD_OP_HANDSHAKE, COLD_OP_REMOTE_TOUCH,
+    COLD_OP_ROUTE_SELECT, COLD_OP_SCHEDULE_NEXT, COLD_OP_SCROLL_STEP, COLD_OP_WIDTH_LEASE,
+    COLD_OP_WORKSPACE_FRAME, ERR_BAD_INPUT, ERR_UNKNOWN_OP,
 };
 
 pub const WASM_ABI_VERSION: u32 = 1;
 
 pub const ERR_INVALID_PTR: i32 = -1;
-pub const ERR_BAD_INPUT: i32 = -2;
 pub const ERR_STALE_GENERATION: i32 = -3;
 pub const ERR_OUT_BUF_SMALL: i32 = -4;
-pub const ERR_UNKNOWN_OP: i32 = -5;
 pub const ERR_REGION_TABLE_FULL: i32 = -6;
 pub const ERR_REGION_NOT_FOUND: i32 = -7;
-
-pub const COLD_OP_HANDSHAKE: u32 = 1;
-pub const COLD_OP_WORKSPACE_FRAME: u32 = 2;
 
 const MAX_HOT_REGIONS: usize = 32;
 const HOT_HEADER_BYTES: usize = 12;
@@ -235,77 +232,6 @@ pub unsafe extern "C" fn zterm_v3_hot_region_eval(
     }
 }
 
-/// Structured cold-path dispatch returning bytes written (`>= 0`) or negative error code.
-pub fn cold_dispatch_bytes(op_code: u32, req_bytes: &[u8]) -> Result<Vec<u8>, i32> {
-    match op_code {
-        COLD_OP_HANDSHAKE => {
-            let hello: HandshakeHello =
-                serde_json::from_slice(req_bytes).map_err(|_| ERR_BAD_INPUT)?;
-            let outcome: HandshakeOutcome = negotiate_handshake(
-                &hello,
-                "v3-wasm-host",
-                REQUIRED_V3_CAPABILITIES,
-                REQUIRED_V3_CAPABILITIES,
-            );
-            serde_json::to_vec(&outcome).map_err(|_| ERR_BAD_INPUT)
-        }
-        COLD_OP_WORKSPACE_FRAME => {
-            #[derive(serde::Deserialize)]
-            struct FrameReq {
-                viewport_w: u32,
-                viewport_h: u32,
-                col: u16,
-                row: u16,
-                has_session: bool,
-                stale: bool,
-                edge_tap: bool,
-            }
-            #[derive(serde::Serialize)]
-            struct FrameResp {
-                active_cols: u32,
-                compact_profile: bool,
-                glyph_mode: u8,
-                next_focus_col: u16,
-                next_focus_row: u16,
-                shift_focus_only: bool,
-                open_session: bool,
-            }
-            let req: FrameReq = serde_json::from_slice(req_bytes).map_err(|_| ERR_BAD_INPUT)?;
-            let policy = WorkspaceProjectionCircuitPolicy::default();
-            let out = run_workspace_projection_circuit(
-                &policy,
-                &WorkspaceProjectionRequest {
-                    panel_facts: [false; 8],
-                    seq: 1,
-                    viewport_w: req.viewport_w,
-                    viewport_h: req.viewport_h,
-                    current_page: WorkspacePage::Sessions as u16,
-                    nav_event: NavEvent::OpenAtlas as u16,
-                    col: req.col,
-                    row: req.row,
-                    focus_col: 0,
-                    focus_row: 0,
-                    has_session: req.has_session,
-                    stale: req.stale,
-                    edge_tap: req.edge_tap,
-                },
-            )
-            .map_err(|_| ERR_BAD_INPUT)?;
-            let resp = FrameResp {
-                active_cols: out.active_cols,
-                compact_profile: out.compact_profile,
-                glyph_mode: out.glyph_mode,
-                next_focus_col: out.next_focus_col,
-                next_focus_row: out.next_focus_row,
-                shift_focus_only: out.shift_focus_only,
-                open_session: out.open_session,
-            };
-            serde_json::to_vec(&resp).map_err(|_| ERR_BAD_INPUT)
-        }
-        _ => Err(ERR_UNKNOWN_OP),
-    }
-}
-
 /// C-ABI cold-path structured dispatch over shared WASM linear memory.
 ///
 /// # Safety
@@ -338,6 +264,11 @@ pub unsafe extern "C" fn zterm_v3_cold_dispatch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn call_json(op: u32, body: &str) -> serde_json::Value {
+        let resp = cold_dispatch_bytes(op, body.as_bytes()).unwrap();
+        serde_json::from_slice(&resp).unwrap()
+    }
 
     #[test]
     fn abi_reports_authoritative_versions() {
@@ -377,20 +308,119 @@ mod tests {
 
     #[test]
     fn cold_dispatch_handles_handshake_and_workspace_frame() {
-        let ok_req = br#"{"protocolMajor":3,"rexApiRevision":24,"clientInstanceId":"c1","capabilities":["mux-v3","typed-errors","control-data-split"]}"#;
-        let ok_resp = cold_dispatch_bytes(COLD_OP_HANDSHAKE, ok_req).unwrap();
-        let ok_text = String::from_utf8(ok_resp).unwrap();
-        assert!(ok_text.contains("\"outcome\":\"accept\""));
+        let ok_json = call_json(
+            COLD_OP_HANDSHAKE,
+            r#"{"protocolMajor":3,"rexApiRevision":24,"clientInstanceId":"c1","capabilities":["mux-v3","typed-errors","control-data-split"]}"#,
+        );
+        assert_eq!(ok_json["outcome"], "accept");
 
         let legacy_req = br#"{"protocolMajor":3,"rexApiRevision":24,"clientInstanceId":"c1","capabilities":["mux-v3"],"legacyCompat":true}"#;
         assert_eq!(cold_dispatch_bytes(COLD_OP_HANDSHAKE, legacy_req), Err(ERR_BAD_INPUT));
 
-        let ws_req = br#"{"viewport_w":390,"viewport_h":844,"col":1,"row":2,"has_session":true,"stale":true,"edge_tap":false}"#;
-        let ws_resp = cold_dispatch_bytes(COLD_OP_WORKSPACE_FRAME, ws_req).unwrap();
-        let ws_json: serde_json::Value = serde_json::from_slice(&ws_resp).unwrap();
+        let ws_json = call_json(
+            COLD_OP_WORKSPACE_FRAME,
+            r#"{"viewport_w":390,"viewport_h":844,"col":1,"row":2,"has_session":true,"stale":true,"edge_tap":false}"#,
+        );
         assert_eq!(ws_json["compact_profile"], true);
         assert_eq!(ws_json["glyph_mode"], 2);
 
         assert_eq!(cold_dispatch_bytes(99, b"{}"), Err(ERR_UNKNOWN_OP));
+    }
+
+    #[test]
+    fn cold_scroll_step_locks_reading_and_restores_follow() {
+        let reading = call_json(
+            COLD_OP_SCROLL_STEP,
+            r#"{"current_mode":"follow","event":"user-scroll-up","total_lines":200,"visible_rows":24,"current_bottom_index":200,"reading_anchor_index":140}"#,
+        );
+        assert_eq!(reading["next_mode"], "reading");
+        assert_eq!(reading["render_bottom_index"], 140);
+        assert_eq!(reading["follow_snapped"], false);
+
+        let snapped = call_json(
+            COLD_OP_SCROLL_STEP,
+            r#"{"current_mode":"reading","event":"user-jump-bottom","total_lines":200,"visible_rows":24,"current_bottom_index":140,"reading_anchor_index":140}"#,
+        );
+        assert_eq!(snapped["next_mode"], "follow");
+        assert_eq!(snapped["render_bottom_index"], 200);
+        assert_eq!(snapped["follow_snapped"], true);
+    }
+
+    #[test]
+    fn cold_width_lease_keeps_mirror_fixed_read_only() {
+        let fixed = call_json(
+            COLD_OP_WIDTH_LEASE,
+            r#"{"mode":"mirror-fixed","now_mono_ms":1000,"granted_at_ms":500,"last_beat_ms":900,"active_generation":1,"caller_generation":1,"viewport_w":390,"viewport_h":844,"requested_cols":52,"peer_narrowest_cols":60,"baseline_cols":120,"remaining_holders":1}"#,
+        );
+        assert_eq!(fixed["action"], "crop-pan-only");
+        assert_eq!(fixed["should_resize_backend"], false);
+
+        let adaptive = call_json(
+            COLD_OP_WIDTH_LEASE,
+            r#"{"mode":"adaptive-phone","now_mono_ms":1000,"granted_at_ms":500,"last_beat_ms":900,"active_generation":2,"caller_generation":2,"viewport_w":390,"viewport_h":844,"requested_cols":52,"peer_narrowest_cols":60,"baseline_cols":120,"remaining_holders":2}"#,
+        );
+        assert_eq!(adaptive["action"], "resize-to-narrowest");
+        assert_eq!(adaptive["should_resize_backend"], true);
+        assert_eq!(adaptive["target_backend_cols"], 52);
+    }
+
+    #[test]
+    fn cold_file_window_respects_gaps_and_watermarks() {
+        let gapped = call_json(
+            COLD_OP_FILE_WINDOW,
+            r#"{"queued_bytes":131072,"inflight_chunks":2,"total_chunks":8,"received_chunks":[[0,2],[4,6]]}"#,
+        );
+        assert_eq!(gapped["cumulative_ack_end"], 2);
+        assert_eq!(gapped["complete"], false);
+        assert_eq!(gapped["paused"], true);
+
+        let done = call_json(
+            COLD_OP_FILE_WINDOW,
+            r#"{"queued_bytes":0,"inflight_chunks":0,"total_chunks":4,"received_chunks":[[0,4]]}"#,
+        );
+        assert_eq!(done["cumulative_ack_end"], 4);
+        assert_eq!(done["complete"], true);
+        assert_eq!(done["flush_batch_ready"], true);
+    }
+
+    #[test]
+    fn cold_remote_touch_maps_live_bounds_and_rejects_stale() {
+        let ok = call_json(
+            COLD_OP_REMOTE_TOUCH,
+            r#"{"media_w":640,"media_h":360,"window_x":100,"window_y":50,"window_w":1280,"window_h":720,"touch_x_px":320,"touch_y_px":180,"prev_ime_inset_px":100,"next_ime_inset_px":180,"outer_padding_bottom_px":34,"ime_visible":true,"live_bounds_fresh":true}"#,
+        );
+        assert_eq!(ok["touch_mapped"], true);
+        assert_eq!(ok["stable_padding_bottom_px"], 34);
+        assert_eq!(ok["net_ime_delta_px"], 80);
+
+        let stale = cold_dispatch_bytes(
+            COLD_OP_REMOTE_TOUCH,
+            br#"{"media_w":640,"media_h":360,"window_w":1280,"window_h":720,"touch_x_px":10,"touch_y_px":10,"live_bounds_fresh":false}"#,
+        );
+        assert_eq!(stale, Err(ERR_BAD_INPUT));
+    }
+
+    #[test]
+    fn cold_schedule_next_and_route_select_delegate_to_l1() {
+        let sched = call_json(
+            COLD_OP_SCHEDULE_NEXT,
+            r#"{"last_fire_mono_ms":1000,"interval_ms":5000,"now_mono_ms":2000}"#,
+        );
+        assert_eq!(sched["next_fire_mono_ms"], 6000);
+
+        let overdue = call_json(
+            COLD_OP_SCHEDULE_NEXT,
+            r#"{"last_fire_mono_ms":1000,"interval_ms":5000,"now_mono_ms":9000}"#,
+        );
+        assert_eq!(overdue["next_fire_mono_ms"], 14000);
+
+        let route = call_json(
+            COLD_OP_ROUTE_SELECT,
+            r#"{"endpoint_url":"ice://100.64.0.10:443","candidates":[{"prev_cost":120,"sample_cost":120,"candidate_id":5,"tier_order":5},{"prev_cost":12,"sample_cost":12,"candidate_id":1,"tier_order":1}]}"#,
+        );
+        assert_eq!(route["selected_tier"], "lan");
+        assert_eq!(route["selected_id"], 1);
+        assert_eq!(route["found"], true);
+        assert_eq!(route["endpoint_is_cidr"], true);
     }
 }

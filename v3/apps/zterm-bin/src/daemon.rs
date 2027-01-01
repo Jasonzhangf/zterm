@@ -1,16 +1,15 @@
 //! Stateless loopback HTTP/JSON daemon server (`zterm daemon`).
 //!
 //! Enforces the daemon zero-client-state invariant:
-//! - Owns physical transport, isolated tmux source access, and persistent Transactional Outbox.
+//! - Owns physical transport, isolated tmux source access, persistent Transactional Outbox,
+//!   schedules, File/Clipboard Hub, remote-window preview target, and bounded debug ring.
 //! - Stores ZERO logical client session state (`activeTab`, `viewport`, `clientSessionId`, `widthMode`).
 
-#[cfg(test)]
 use std::net::TcpListener;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-#[cfg(test)]
-use std::sync::atomic::AtomicBool;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -23,9 +22,14 @@ use zterm_v3_l1_file_hub::{
 };
 use zterm_v3_protocol::{PROTOCOL_MAJOR_VERSION, REX_API_REVISION};
 
+use crate::files_api::FilesAndClipboardStore;
+use crate::observability::EventRingBuffer;
+use crate::remote_window_api::RemoteWindowState;
+use crate::schedules::{spawn_schedule_runner, ScheduleStore};
+use crate::sessions_api::SessionControlState;
 use crate::store::{
-    bind_and_serve, handle_v3_handshake, monotonic_ms, DeliveryOutboxStore, EnqueueDeliveryRequest,
-    HttpRequest,
+    handle_v3_handshake, monotonic_ms, percent_decode, query_param, read_http_request,
+    write_http_empty, write_http_json, DeliveryOutboxStore, EnqueueDeliveryRequest, HttpRequest,
 };
 
 #[derive(Debug, Clone)]
@@ -82,19 +86,38 @@ fn default_true() -> bool {
     true
 }
 
-fn parse_session_subpath(path: &str) -> Option<(&str, &str)> {
+fn parse_session_subpath(path: &str) -> Option<(String, &str)> {
     let tail = path.strip_prefix("/v1/sessions/")?;
     let (name, leaf) = tail.split_once('/')?;
     if name.is_empty() || leaf.contains('/') {
         return None;
     }
-    Some((name, leaf))
+    Some((percent_decode(name), leaf))
+}
+
+fn parse_schedule_id_route(path: &str) -> Option<(String, &str)> {
+    let tail = path.strip_prefix("/v1/schedules/")?;
+    if let Some((id, leaf)) = tail.split_once('/') {
+        if !id.is_empty() && !leaf.contains('/') {
+            return Some((percent_decode(id), leaf));
+        }
+        return None;
+    }
+    if !tail.is_empty() {
+        return Some((percent_decode(tail), ""));
+    }
+    None
 }
 
 pub struct DaemonState {
     host_id: String,
     tmux: TmuxExecutor,
     outbox: Mutex<DeliveryOutboxStore>,
+    sessions: SessionControlState,
+    schedules: Arc<ScheduleStore>,
+    files: FilesAndClipboardStore,
+    remote_window: RemoteWindowState,
+    events: Arc<EventRingBuffer>,
     buffer_revision: AtomicU64,
     started_mono_ms: u64,
 }
@@ -103,6 +126,8 @@ impl DaemonState {
     pub fn open(cfg: &DaemonConfig) -> Result<Self, String> {
         let tmux = TmuxExecutor::new(cfg.tmux_socket.clone()).map_err(|err| err.to_string())?;
         let outbox = DeliveryOutboxStore::open(&cfg.state_dir)?;
+        let schedules = Arc::new(ScheduleStore::open(&cfg.state_dir)?);
+        let files = FilesAndClipboardStore::open(&cfg.state_dir)?;
         let purity = TmuxExecutor::audit_mirror_purity(DaemonMirrorFactsIn {
             has_active_tab: false,
             has_viewport: false,
@@ -117,9 +142,23 @@ impl DaemonState {
             host_id: cfg.host_id.clone(),
             tmux,
             outbox: Mutex::new(outbox),
+            sessions: SessionControlState::new(),
+            schedules,
+            files,
+            remote_window: RemoteWindowState::new(),
+            events: Arc::new(EventRingBuffer::new()),
             buffer_revision: AtomicU64::new(0),
             started_mono_ms: monotonic_ms(),
         })
+    }
+
+    pub fn spawn_background(&self, stop: Arc<AtomicBool>) -> std::thread::JoinHandle<()> {
+        spawn_schedule_runner(
+            Arc::clone(&self.schedules),
+            self.tmux.clone(),
+            Arc::clone(&self.events),
+            stop,
+        )
     }
 
     pub fn handle(&self, req: HttpRequest) -> (u16, &'static str, Value) {
@@ -127,7 +166,7 @@ impl DaemonState {
             return match (req.method.as_str(), leaf) {
                 ("GET", "buffer") => {
                     let rev = self.buffer_revision.fetch_add(1, Ordering::AcqRel).saturating_add(1);
-                    match self.tmux.capture_buffer_snapshot(session_name, 200, rev) {
+                    match self.tmux.capture_buffer_snapshot(&session_name, 200, rev) {
                         Ok(snap) => (
                             200,
                             "OK",
@@ -158,10 +197,15 @@ impl DaemonState {
                             );
                         }
                     };
-                    match self.tmux.send_input(session_name, &parsed.data) {
+                    match self.tmux.send_input(&session_name, &parsed.data) {
                         Ok(bytes_sent) => {
                             let rev =
                                 self.buffer_revision.fetch_add(1, Ordering::AcqRel).saturating_add(1);
+                            self.events.record(
+                                "session.input",
+                                "sessions",
+                                json!({ "session": session_name, "bytesSent": bytes_sent, "revision": rev }),
+                            );
                             (
                                 200,
                                 "OK",
@@ -180,6 +224,18 @@ impl DaemonState {
                         ),
                     }
                 }
+                ("POST", "rename") => self.sessions.rename(&self.tmux, &session_name, &req.body, &self.events),
+                ("POST", "detach") => self.sessions.detach(&session_name, &self.events),
+                ("POST", "keys") => self.sessions.send_key(&self.tmux, &session_name, &req.body, &self.buffer_revision, &self.events),
+                ("POST", "width-lease") => self.sessions.update_width_lease(&self.tmux, &session_name, &req.body, &self.events),
+                _ => (404, "Not Found", json!({ "error": "NOT_FOUND", "path": req.path })),
+            };
+        }
+
+        if let Some((sch_id, leaf)) = parse_schedule_id_route(&req.path) {
+            return match (req.method.as_str(), leaf) {
+                ("POST", "toggle") => self.schedules.toggle(&sch_id, &self.events),
+                ("DELETE", "") => self.schedules.delete(&sch_id, &self.events),
                 _ => (404, "Not Found", json!({ "error": "NOT_FOUND", "path": req.path })),
             };
         }
@@ -198,7 +254,11 @@ impl DaemonState {
                     "uptimeMs": monotonic_ms().saturating_sub(self.started_mono_ms),
                 }),
             ),
-            ("POST", "/v1/handshake") => handle_v3_handshake(&req.body, &self.host_id),
+            ("POST", "/v1/handshake") => {
+                let res = handle_v3_handshake(&req.body, &self.host_id);
+                self.events.record("handshake", "protocol", json!({ "status": res.0 }));
+                res
+            }
             ("GET", "/v1/sessions") => match self.tmux.list_sessions() {
                 Ok(sessions) => (
                     200,
@@ -231,13 +291,48 @@ impl DaemonState {
                     .tmux
                     .create_or_ensure_session(&parsed.name, parsed.cols, parsed.rows)
                 {
-                    Ok(session) => (200, "OK", json!({ "ok": true, "session": session })),
+                    Ok(session) => {
+                        self.events.record("session.create", "sessions", json!({ "name": session.session_name }));
+                        (200, "OK", json!({ "ok": true, "session": session }))
+                    }
                     Err(err) => (
                         400,
                         "Bad Request",
                         json!({ "error": "SESSION_CREATE_FAILED", "message": err.to_string() }),
                     ),
                 }
+            }
+            ("GET", "/v1/schedules") => self.schedules.list(),
+            ("POST", "/v1/schedules") => self.schedules.create(&req.body, &self.events),
+            ("GET", "/v1/files/list") => {
+                let rel = query_param(&req.query, "path").unwrap_or_default();
+                self.files.list_dir(&rel)
+            }
+            ("POST", "/v1/files/upload/start") => self.files.upload_start(&req.body, &self.events),
+            ("POST", "/v1/files/upload/chunk") => self.files.upload_chunk(&req.body),
+            ("POST", "/v1/files/upload/finish") => self.files.upload_finish(&req.body, &self.events),
+            ("GET", "/v1/files/download") => {
+                let rel = query_param(&req.query, "path").unwrap_or_default();
+                self.files.download(&rel)
+            }
+            ("POST", "/v1/files/paste-image") => self.files.paste_image(&self.tmux, &req.body, &self.events),
+            ("GET", "/v1/clipboard") => self.files.list_clipboard(),
+            ("POST", "/v1/clipboard") => self.files.post_clipboard(&req.body, &self.events),
+            ("GET", "/v1/remote-window/catalog") => self.remote_window.catalog(),
+            ("GET", "/v1/remote-window/screenshot") => {
+                let wid = query_param(&req.query, "windowId").unwrap_or_default();
+                self.remote_window.screenshot(&wid)
+            }
+            ("POST", "/v1/remote-window/stream/start") => self.remote_window.stream_start(&req.body, &self.events),
+            ("POST", "/v1/remote-window/stream/stop") => self.remote_window.stream_stop(&req.body, &self.events),
+            ("POST", "/v1/remote-window/input") => self.remote_window.send_input(&req.body, &self.events),
+            ("GET", "/v1/debug/events") => {
+                let kind = query_param(&req.query, "kind");
+                let limit = query_param(&req.query, "limit")
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .unwrap_or(100);
+                let items = self.events.snapshot(kind.as_deref(), limit);
+                (200, "OK", json!({ "ok": true, "count": items.len(), "events": items }))
             }
             ("POST", "/v1/files/check") => {
                 let parsed: FileCheckRequest = match serde_json::from_slice(&req.body) {
@@ -337,16 +432,27 @@ impl DaemonState {
                     }
                 };
                 match guard.enqueue(payload) {
-                    Ok(outcome) => (
-                        200,
-                        "OK",
-                        json!({
-                            "ok": true,
-                            "deduplicated": outcome.deduplicated,
-                            "quarantinedDlq": outcome.quarantined_dlq,
-                            "delivery": outcome.delivery,
-                        }),
-                    ),
+                    Ok(outcome) => {
+                        self.events.record(
+                            "delivery.enqueue",
+                            "deliveries",
+                            json!({
+                                "messageId": outcome.delivery.message_id,
+                                "deduplicated": outcome.deduplicated,
+                                "quarantinedDlq": outcome.quarantined_dlq,
+                            }),
+                        );
+                        (
+                            200,
+                            "OK",
+                            json!({
+                                "ok": true,
+                                "deduplicated": outcome.deduplicated,
+                                "quarantinedDlq": outcome.quarantined_dlq,
+                                "delivery": outcome.delivery,
+                            }),
+                        )
+                    }
                     Err(err) => (
                         400,
                         "Bad Request",
@@ -386,16 +492,104 @@ impl DaemonState {
     }
 }
 
+pub fn serve_daemon_loop(
+    listener: TcpListener,
+    state: Arc<DaemonState>,
+    stop: Arc<AtomicBool>,
+) -> Result<(), String> {
+    let sched_handle = state.spawn_background(Arc::clone(&stop));
+    listener
+        .set_nonblocking(true)
+        .map_err(|err| format!("set nonblocking failed: {err}"))?;
+    let mut loop_err: Option<String> = None;
+
+    while !stop.load(Ordering::Acquire) {
+        match listener.accept() {
+            Ok((mut stream, _peer)) => {
+                if let Err(err) = stream.set_nonblocking(false) {
+                    eprintln!("http accept set_nonblocking error: {err}");
+                    continue;
+                }
+                let req = match read_http_request(&mut stream) {
+                    Ok(Some(r)) => r,
+                    Ok(None) => continue,
+                    Err(err) => {
+                        if let Err(werr) = write_http_json(
+                            &mut stream,
+                            400,
+                            "Bad Request",
+                            &json!({ "error": "BAD_REQUEST", "message": err }),
+                        ) {
+                            eprintln!("http write error: {werr}");
+                        }
+                        continue;
+                    }
+                };
+                if req.method == "OPTIONS" {
+                    if let Err(err) = write_http_empty(&mut stream, 204, "No Content") {
+                        eprintln!("http options write error: {err}");
+                    }
+                    continue;
+                }
+                if req.method == "GET" {
+                    if let Some((session_name, "stream")) = parse_session_subpath(&req.path) {
+                        let st = Arc::clone(&state);
+                        let st_stop = Arc::clone(&stop);
+                        std::thread::spawn(move || {
+                            st.sessions.stream_sse(
+                                &mut stream,
+                                &st.tmux,
+                                &session_name,
+                                &st.buffer_revision,
+                                &st_stop,
+                                &st.events,
+                            );
+                        });
+                        continue;
+                    }
+                }
+                let (status, reason, payload) = state.handle(req);
+                if let Err(err) = write_http_json(&mut stream, status, reason, &payload) {
+                    eprintln!("http write error: {err}");
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(err) => {
+                loop_err = Some(format!("accept failed: {err}"));
+                break;
+            }
+        }
+    }
+
+    stop.store(true, Ordering::Release);
+    if let Err(err) = sched_handle.join() {
+        eprintln!("schedule runner join warning: {err:?}");
+    }
+    match loop_err {
+        Some(err) => Err(err),
+        None => Ok(()),
+    }
+}
+
 pub fn run_daemon(cfg: DaemonConfig) -> Result<(), String> {
-    let state = DaemonState::open(&cfg)?;
-    bind_and_serve("daemon", &cfg.bind, &cfg.state_dir, |req| state.handle(req))
+    let state = Arc::new(DaemonState::open(&cfg)?);
+    let listener = TcpListener::bind(&cfg.bind)
+        .map_err(|err| format!("daemon bind {} failed: {err}", cfg.bind))?;
+    let bound = listener
+        .local_addr()
+        .map_err(|err| format!("daemon local_addr failed: {err}"))?;
+    eprintln!("zterm daemon listening on http://{bound} (state_dir={})", cfg.state_dir.display());
+    let stop = Arc::new(AtomicBool::new(false));
+    serve_daemon_loop(listener, state, stop)
 }
 
 #[cfg(test)]
 pub fn serve_daemon_with_stop(
     listener: TcpListener,
-    state: &DaemonState,
-    stop: &AtomicBool,
+    state: Arc<DaemonState>,
+    stop: Arc<AtomicBool>,
 ) -> Result<(), String> {
-    crate::store::serve_listener(listener, stop, |req| state.handle(req))
+    serve_daemon_loop(listener, state, stop)
 }

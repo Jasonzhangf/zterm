@@ -1,0 +1,47 @@
+{
+  "serial": "100.104.163.65:5555",
+  "deviceKind": "plz110",
+  "deviceModel": "PLZ110",
+  "packageName": "com.zterm.v3",
+  "versionName": "3.0.0-beta.3",
+  "versionCode": 6,
+  "apkPath": "/Volumes/extension/playground/zterm/v3-feature-parity-20261231/v3/update-dist/zterm-v3-3.0.0-beta.3-vc6.apk",
+  "wasmImportsCount": 0,
+  "daemonSessionVerified": true,
+  "commandRoundTripVerified": true,
+  "backendParityChecks": {
+    "keysAllowlist": true,
+    "widthLeaseMirrorFixed": true,
+    "scheduleCreated": true,
+    "scheduleBackgroundFired": true,
+    "chunkedUploadAndList": true,
+    "clipboardHubDedupe": true,
+    "pasteImage": true,
+    "remoteWindowParity": true,
+    "debugEvents": true
+  },
+  "legacyComZtermAndroidBefore": {
+    "installed": true,
+    "versionCode": "1100038130",
+    "versionName": "0.1.6.3813",
+    "firstInstallTime": "2026-09-18 12:20:15",
+    "lastUpdateTime": "2026-12-27 18:49:43"
+  },
+  "legacyComZtermAndroidAfter": {
+    "installed": true,
+    "versionCode": "1100038130",
+    "versionName": "0.1.6.3813",
+    "firstInstallTime": "2026-09-18 12:20:15",
+    "lastUpdateTime": "2026-12-27 18:49:43"
+  },
+  "legacyComZtermAndroidUnchanged": true,
+  "logcatCrashCount": 0,
+  "webConsoleErrorCount": 0,
+  "screenshots": [
+    "/Volumes/extension/playground/zterm/v3-feature-parity-20261231/v3/evidence/ptz110-real-device-l5/plz110-01-connections-full.png",
+    "/Volumes/extension/playground/zterm/v3-feature-parity-20261231/v3/evidence/ptz110-real-device-l5/plz110-02-workspace-terminal-quickbar.png",
+    "/Volumes/extension/playground/zterm/v3-feature-parity-20261231/v3/evidence/ptz110-real-device-l5/plz110-03-workspace-remote-window.png",
+    "/Volumes/extension/playground/zterm/v3-feature-parity-20261231/v3/evidence/ptz110-real-device-l5/plz110-04-diagnostics-settings-debug.png"
+  ],
+  "cleanupVerified": true
+}

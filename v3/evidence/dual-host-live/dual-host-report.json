@@ -1,0 +1,101 @@
+{
+  "wave": "wave8-dual-host-live",
+  "timestampUtc": "2027-01-01T05:51:23.798819+00:00",
+  "distinctHostsVerified": true,
+  "coordinatorHost": "Macstudio-2.local",
+  "targetDaemon": {
+    "hostname": "MacBook-Air.local",
+    "tailscaleIp": "100.86.84.63",
+    "osArch": "Darwin arm64",
+    "port": 18443,
+    "isolatedTmux": true
+  },
+  "windowsClient": {
+    "hostname": "Jason-HW-Desktop",
+    "tailscaleIp": "100.75.122.121",
+    "nodeVersion": "v24.11.1",
+    "nodeTests": {
+      "exitCode": 0,
+      "testFilesCount": 4,
+      "tests": 27,
+      "pass": 27,
+      "fail": 0,
+      "skipped": 0
+    }
+  },
+  "crossHostChecks": {
+    "handshakeV3Accept": true,
+    "handshakeV2Reject426": true,
+    "remoteWindowCatalog": true,
+    "remoteWindowScreenshot": true,
+    "remoteWindowTouchNormalized": true,
+    "remoteWindowTouchRejectsStale": true,
+    "fileChunkedUpload": true,
+    "fileDownloadByteMatch": true,
+    "clipboardDedupe": true,
+    "scheduleCreateAndList": true,
+    "deliveryOutboxDedupe": true,
+    "deliveryOutboxDlq": true,
+    "deliveryList": true,
+    "debugEvents": true
+  },
+  "crossHostDetails": {
+    "handshake": {
+      "v3Status": 200,
+      "v3Outcome": "accept",
+      "v2Status": 426
+    },
+    "remoteWindow": {
+      "catalogStatus": 200,
+      "targetCount": 1,
+      "screenshotStatus": 200,
+      "liveBounds": {
+        "height": 360,
+        "width": 640,
+        "x": 120,
+        "y": 80
+      },
+      "touchOkStatus": 200,
+      "touchStaleFreshStatus": 409,
+      "touchStaleKeyStatus": 400
+    },
+    "files": {
+      "start": 200,
+      "chunk0": 200,
+      "chunk1": 200,
+      "finish": 200,
+      "download": 200,
+      "byteLengthMatch": true
+    },
+    "clipboard": {
+      "firstDup": false,
+      "secondDup": true,
+      "listStatus": 200,
+      "count": 1
+    },
+    "schedules": {
+      "createStatus": 200,
+      "listStatus": 200,
+      "deleteStatus": 200
+    },
+    "deliveries": {
+      "d1": 200,
+      "dup": true,
+      "dlq": true,
+      "total": 2,
+      "dlqCount": 1
+    },
+    "debug": {
+      "status": 200,
+      "eventCount": 11
+    }
+  },
+  "cleanup": {
+    "targetPortClosed": true,
+    "targetTempDirAbsent": true,
+    "targetDaemonPidDead": true,
+    "windowsTempDirAbsent": true
+  },
+  "cleanupVerified": true,
+  "allPassed": true
+}

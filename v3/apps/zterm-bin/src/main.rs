@@ -5,7 +5,12 @@
 
 mod cli;
 mod daemon;
+mod files_api;
+mod observability;
 mod relay;
+mod remote_window_api;
+mod schedules;
+mod sessions_api;
 mod store;
 
 fn main() {
