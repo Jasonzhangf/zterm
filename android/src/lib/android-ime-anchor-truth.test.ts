@@ -10,6 +10,14 @@ const pluginSource = readFileSync(
   'utf8',
 );
 
+const mainActivitySource = readFileSync(
+  join(
+    process.cwd(),
+    'native/android/app/src/main/java/com/zterm/android/MainActivity.java',
+  ),
+  'utf8',
+);
+
 describe('Android IME anchor truth', () => {
   it('keeps the native IME anchor serviceable instead of hiding it with view alpha', () => {
     expect(pluginSource).toContain('imeEditText.setAlpha(1.0f)');
@@ -86,5 +94,15 @@ describe('Android IME anchor truth', () => {
 
   it('does not keep the ineffective immersive-system-ui compensation path', () => {
     expect(pluginSource).not.toContain('setImeSystemBarsVisible');
+  });
+
+  it('defers IME anchor focus restoration while an Activity touch gesture is active', () => {
+    expect(mainActivitySource).toContain('public boolean dispatchTouchEvent(MotionEvent ev)');
+    expect(mainActivitySource).toContain('ImeAnchorPlugin.notifyActivityTouchStart()');
+    expect(mainActivitySource).toContain('ImeAnchorPlugin.notifyActivityTouchEnd()');
+    expect(pluginSource).toContain('TouchFocusRestoreCoordinator');
+    expect(pluginSource).toContain('touchFocusCoordinator.onAnchorFocusLost(shouldMaintainAnchor())');
+    expect(pluginSource).toContain('touchFocusCoordinator.deferIfTouchInProgress()');
+    expect(pluginSource).toContain('FOCUS_RESTORE_POST_TOUCH_DELAY_MS');
   });
 });
