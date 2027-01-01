@@ -49,6 +49,8 @@ import {
   buildHubTargetOptions,
   formatHubBytes,
   getCurrentDeviceKeys,
+  getHarmonyFileBridge,
+  inferMimeTypeFromFileName,
   normalizeHubTargetIds,
   readLastHubTarget,
   saveLocalFileAndInvoke,
@@ -1015,32 +1017,39 @@ export function FileHubDrawer({
     if (!activeHost || !transport) return;
     const remotePath = resolveItemRemotePath(activeHost, item);
     if (!remotePath) return;
+    const mimeType = inferMimeTypeFromFileName(item.fileName);
     setBusyId(item.itemId);
     setErrorText(null);
     setStatusText(`正在接收 ${item.fileName}...`);
     try {
       if (
-        mode === 'open'
-        && isAndroidNativeDownloadSupported()
+        isAndroidNativeDownloadSupported()
         && typeof StoragePermissionPlugin.downloadUrlToFile === 'function'
       ) {
         const directTarget = resolveDirectHttpDownloadTarget(activeHost, remotePath);
         if (directTarget) {
+          let directSaved: { path: string; fileName?: string } | null = null;
           try {
-            const saved = await StoragePermissionPlugin.downloadUrlToFile({
+            directSaved = await StoragePermissionPlugin.downloadUrlToFile({
               requestId: `hub-dl-${item.itemId}-${Date.now().toString(36)}`,
               url: directTarget.url,
               token: directTarget.token,
               fileName: item.fileName,
               destination: 'downloads',
+              mimeType,
               totalBytes: Number.isInteger(item.bytes) && item.bytes > 0 ? item.bytes : undefined,
             });
-            if (saved.path?.trim()) rememberPulledPath(item.itemId, saved.path.trim());
-            await StoragePermissionPlugin.openFile({ path: saved.path });
-            setStatusText(`已保存并打开：${saved.fileName || item.fileName}`);
-            return;
           } catch {
-            // Fall back to WS transport download when direct HTTP endpoint is unreachable.
+            directSaved = null;
+          }
+          if (directSaved) {
+            const savedPath = directSaved.path?.trim() || '';
+            if (savedPath && !savedPath.startsWith('content://')) {
+              rememberPulledPath(item.itemId, savedPath);
+            }
+            await StoragePermissionPlugin.openFile({ path: directSaved.path, mimeType, mode });
+            setStatusText(`已保存到下载目录并${mode === 'share' ? '拉起分享' : '打开'}：${directSaved.fileName || item.fileName}`);
+            return;
           }
         }
       }
@@ -1054,14 +1063,18 @@ export function FileHubDrawer({
       const result = await saveLocalFileAndInvoke({
         fileName: item.fileName,
         bytes,
+        mimeType,
         mode,
         invokeImmediately: true,
       });
       if (!result.ok) {
         setErrorText(result.error || `保存 ${item.fileName} 失败`);
       } else {
-        if (result.path?.trim()) rememberPulledPath(item.itemId, result.path.trim());
-        setStatusText(`已保存并${mode === 'share' ? '拉起分享' : '打开'}：${result.fileName}`);
+        const savedPath = result.path?.trim() || '';
+        if (savedPath && !savedPath.startsWith('content://')) {
+          rememberPulledPath(item.itemId, savedPath);
+        }
+        setStatusText(`已保存到下载目录并${mode === 'share' ? '拉起分享' : '打开'}：${result.fileName}`);
       }
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : String(err));
@@ -1640,51 +1653,90 @@ export function FileHubDrawer({
                     </div>
                   ) : null}
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end' }}>
-                    {!editMode && activeTarget?.pastePathText ? (
-                      <AmbientButton
-                        type="button"
-                        variant="option"
-                        data-testid={`file-hub-pull-paste-${item.itemId}`}
-                        disabled={busyId === item.itemId}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handlePullAndPastePath(item);
-                        }}
-                        style={{ padding: '5px 9px', borderRadius: 6, fontSize: 12, minHeight: 28, whiteSpace: 'nowrap' }}
-                      >
-                        拉取并贴入
-                      </AmbientButton>
-                    ) : null}
-                    {!editMode ? (
-                      <AmbientButton
-                        type="button"
-                        variant="option"
-                        data-testid={`file-hub-copy-path-${item.itemId}`}
-                        disabled={busyId === item.itemId}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handlePullAndCopyPath(item);
-                        }}
-                        style={{ padding: '5px 9px', borderRadius: 6, fontSize: 12, minHeight: 28, whiteSpace: 'nowrap' }}
-                      >
-                        {pulledPath ? '复制路径' : '拉取路径'}
-                      </AmbientButton>
-                    ) : null}
-                    {!editMode ? (
-                      <AmbientButton
-                        type="button"
-                        variant="option"
-                        data-testid={`file-hub-share-${item.itemId}`}
-                        disabled={busyId === item.itemId}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handlePullAndInvoke(item, 'share');
-                        }}
-                        style={{ padding: '5px 9px', borderRadius: 6, fontSize: 12, minHeight: 28, whiteSpace: 'nowrap' }}
-                      >
-                        分享
-                      </AmbientButton>
-                    ) : null}
+                    {(() => {
+                      const isMobileLocalClient =
+                        isAndroidNativeDownloadSupported()
+                        || isAndroidShareIntentSupported()
+                        || Boolean(getHarmonyFileBridge());
+                      if (editMode) return null;
+                      return (
+                        <>
+                          {isMobileLocalClient ? (
+                            <AmbientButton
+                              type="button"
+                              variant="accent"
+                              data-testid={`file-hub-pull-local-${item.itemId}`}
+                              disabled={busyId === item.itemId}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handlePullAndInvoke(item, 'open');
+                              }}
+                              style={{ padding: '5px 10px', borderRadius: 6, fontSize: 12, minHeight: 28, whiteSpace: 'nowrap' }}
+                            >
+                              拉到本地
+                            </AmbientButton>
+                          ) : null}
+                          {!isMobileLocalClient && activeTarget?.pastePathText ? (
+                            <AmbientButton
+                              type="button"
+                              variant="option"
+                              data-testid={`file-hub-pull-paste-${item.itemId}`}
+                              disabled={busyId === item.itemId}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handlePullAndPastePath(item);
+                              }}
+                              style={{ padding: '5px 9px', borderRadius: 6, fontSize: 12, minHeight: 28, whiteSpace: 'nowrap' }}
+                            >
+                              拉取并贴入
+                            </AmbientButton>
+                          ) : null}
+                          {!isMobileLocalClient ? (
+                            <AmbientButton
+                              type="button"
+                              variant="option"
+                              data-testid={`file-hub-copy-path-${item.itemId}`}
+                              disabled={busyId === item.itemId}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handlePullAndCopyPath(item);
+                              }}
+                              style={{ padding: '5px 9px', borderRadius: 6, fontSize: 12, minHeight: 28, whiteSpace: 'nowrap' }}
+                            >
+                              {pulledPath ? '复制路径' : '拉取路径'}
+                            </AmbientButton>
+                          ) : null}
+                          <AmbientButton
+                            type="button"
+                            variant="option"
+                            data-testid={`file-hub-share-${item.itemId}`}
+                            disabled={busyId === item.itemId}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handlePullAndInvoke(item, 'share');
+                            }}
+                            style={{ padding: '5px 9px', borderRadius: 6, fontSize: 12, minHeight: 28, whiteSpace: 'nowrap' }}
+                          >
+                            分享
+                          </AmbientButton>
+                          {isMobileLocalClient && activeTarget?.pastePathText ? (
+                            <AmbientButton
+                              type="button"
+                              variant="option"
+                              data-testid={`file-hub-pull-paste-${item.itemId}`}
+                              disabled={busyId === item.itemId}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handlePullAndPastePath(item);
+                              }}
+                              style={{ padding: '5px 9px', borderRadius: 6, fontSize: 12, minHeight: 28, whiteSpace: 'nowrap' }}
+                            >
+                              贴到远端
+                            </AmbientButton>
+                          ) : null}
+                        </>
+                      );
+                    })()}
                     <AmbientButton
                       type="button"
                       variant="option"

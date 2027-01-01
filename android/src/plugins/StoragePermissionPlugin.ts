@@ -57,7 +57,7 @@ export interface StoragePermissionPluginInterface {
   copyFile(options: { sourcePath: string; targetPath: string }): Promise<{ bytesWritten: number }>;
   createStableFileSnapshot(options: { sourcePath: string; snapshotPath: string }): Promise<{ path: string; size: number; modified: number }>;
   deleteFile(options: { path: string }): Promise<void>;
-  openFile(options: { path: string; mimeType?: string }): Promise<void>;
+  openFile(options: { path: string; mimeType?: string; mode?: 'open' | 'share' }): Promise<void>;
   mkdir(options: { path: string; recursive?: boolean }): Promise<void>;
   saveToDownloads(options: { dataBase64: string; fileName: string; mimeType?: string }): Promise<{ path: string }>;
   downloadUrlToFile(options: StorageDownloadUrlOptions): Promise<StorageDownloadUrlResult>;

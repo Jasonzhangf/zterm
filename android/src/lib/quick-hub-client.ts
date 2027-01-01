@@ -86,6 +86,7 @@ const MIME_BY_EXTENSION_TABLE: Readonly<Record<string, string>> = Object.freeze(
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   ppt: 'application/vnd.ms-powerpoint',
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  apk: 'application/vnd.android.package-archive',
 });
 
 export function inferMimeTypeFromFileName(fileName: string): string {
@@ -215,21 +216,22 @@ export async function saveLocalFileAndInvoke(options: {
       fileName: options.fileName,
       mimeType,
     });
-    const invoke = async () => {
+    const invoke = async (invokeMode: 'open' | 'share') => {
       await StoragePermissionPlugin.openFile({
         path: saved.path,
         mimeType,
+        mode: invokeMode,
       });
     };
     if (options.invokeImmediately) {
-      await invoke();
+      await invoke(options.mode);
     }
     return {
       ok: true,
       path: saved.path,
-      fileName: saved.path.split('/').pop() || options.fileName,
-      openFile: invoke,
-      shareFile: invoke,
+      fileName: options.fileName,
+      openFile: () => invoke('open'),
+      shareFile: () => invoke('share'),
     };
   }
   const blob = new Blob([options.bytes.buffer.slice(

@@ -541,30 +541,65 @@ public class StoragePermissionPlugin extends Plugin {
 
     @PluginMethod
     public void openFile(PluginCall call) {
-        if (!ensureStoragePermission(call)) {
+        String rawPath = call.getString("path", "");
+        String path = rawPath == null ? "" : rawPath.trim();
+        if (path.isEmpty()) {
+            call.reject("path is required");
             return;
         }
+        String rawExplicitMime = call.getString("mimeType", "");
+        String explicitMime = rawExplicitMime == null ? "" : rawExplicitMime.trim();
+        String rawMode = call.getString("mode", "open");
+        String mode = rawMode == null ? "open" : rawMode.trim().toLowerCase(Locale.ROOT);
         try {
-            File target = resolveExternalStoragePath(call.getString("path", ""));
-            if (!target.exists() || !target.isFile()) {
-                call.reject("Path is not a file: " + target.getPath());
-                return;
+            Uri uri;
+            String mimeType;
+            if (path.startsWith("content://")) {
+                uri = Uri.parse(path);
+                if (!explicitMime.isEmpty() && !"application/octet-stream".equals(explicitMime)) {
+                    mimeType = explicitMime;
+                } else {
+                    String resolved = getContext().getContentResolver().getType(uri);
+                    mimeType = resolved == null || resolved.trim().isEmpty()
+                        ? "application/octet-stream"
+                        : resolved.trim();
+                }
+            } else {
+                if (!ensureStoragePermission(call, path)) {
+                    return;
+                }
+                File target = resolveExternalStoragePath(path);
+                if (!target.exists() || !target.isFile()) {
+                    call.reject("Path is not a file: " + target.getPath());
+                    return;
+                }
+                mimeType = explicitMime.isEmpty() || "application/octet-stream".equals(explicitMime)
+                    ? guessMimeType(target)
+                    : explicitMime;
+                uri = FileProvider.getUriForFile(
+                    getContext(),
+                    getContext().getPackageName() + ".fileprovider",
+                    target
+                );
             }
-            String explicitMime = call.getString("mimeType", "");
-            String mimeType = explicitMime == null || explicitMime.trim().isEmpty()
-                ? guessMimeType(target)
-                : explicitMime.trim();
-            Uri uri = FileProvider.getUriForFile(
-                getContext(),
-                getContext().getPackageName() + ".fileprovider",
-                target
-            );
-            Intent intent = new Intent(Intent.ACTION_EDIT);
-            intent.setDataAndType(uri, mimeType);
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            getContext().startActivity(Intent.createChooser(intent, "Open file"));
+            if ("share".equals(mode)) {
+                Intent shareIntent = new Intent(Intent.ACTION_SEND);
+                shareIntent.setType(mimeType);
+                shareIntent.putExtra(Intent.EXTRA_STREAM, uri);
+                shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                shareIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(Intent.createChooser(shareIntent, "Share file"));
+            } else {
+                Intent viewIntent = new Intent(Intent.ACTION_VIEW);
+                viewIntent.setDataAndType(uri, mimeType);
+                viewIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                viewIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                if ("application/vnd.android.package-archive".equals(mimeType)) {
+                    getContext().startActivity(viewIntent);
+                } else {
+                    getContext().startActivity(Intent.createChooser(viewIntent, "Open file"));
+                }
+            }
             call.resolve();
         } catch (Exception error) {
             call.reject(error.getMessage());
@@ -575,7 +610,10 @@ public class StoragePermissionPlugin extends Plugin {
         String name = target.getName();
         int dotIndex = name.lastIndexOf('.');
         if (dotIndex >= 0 && dotIndex + 1 < name.length()) {
-            String extension = name.substring(dotIndex + 1).toLowerCase();
+            String extension = name.substring(dotIndex + 1).toLowerCase(Locale.ROOT);
+            if ("apk".equals(extension)) {
+                return "application/vnd.android.package-archive";
+            }
             String detected = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
             if (detected != null && !detected.trim().isEmpty()) {
                 return detected;
