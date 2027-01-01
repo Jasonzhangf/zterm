@@ -529,16 +529,16 @@ describe("TerminalPage Android IME bridge", () => {
       onSendRemoteWindowInput.mockClear();
       act(() => {
         imeListeners.get("input")?.({ text: "现在输入" });
-        vi.advanceTimersByTime(150);
+        vi.advanceTimersByTime(10);
         imeListeners.get("backspace")?.({ count: 4 });
         imeListeners.get("input")?.({ text: "现在输入会在浏览器" });
-        vi.advanceTimersByTime(150);
+        vi.advanceTimersByTime(10);
         imeListeners.get("backspace")?.({ count: 9 });
         imeListeners.get("input")?.({ text: "现在输入会在浏览器里面" });
       });
       expect(onSendRemoteWindowInput).not.toHaveBeenCalled();
       act(() => {
-        vi.advanceTimersByTime(850);
+        vi.advanceTimersByTime(140);
       });
       expect(onSendRemoteWindowInput.mock.calls.map((call) => call[1].event)).toEqual([
         expect.objectContaining({ kind: "key", phase: "down", text: "现在输入会在浏览器里面" }),

@@ -159,16 +159,20 @@ pub fn normalize_stage_font_tier_id(raw: Option<&str>) -> StageFontTierId {
 }
 
 fn clamp_i64_dim(value: f64, fallback: i64, min: i64, max: i64) -> i64 {
+    let lo = min.min(max);
+    let hi = max.max(min);
     mux::mux2(
         value.is_finite(),
-        (value.round() as i64).clamp(min, max),
+        (value.round() as i64).max(lo).min(hi),
         fallback,
     )
 }
 
 fn round_even_scaled(base: i64, factor: f64, min: i64, max: i64) -> i64 {
+    let lo = min.min(max);
+    let hi = max.max(min);
     let scaled = (((base as f64) * factor) / 2.0).round() as i64 * 2;
-    scaled.clamp(min, max)
+    scaled.max(lo).min(hi)
 }
 
 pub fn derive_scaled_stage_font_tier_config(base_w: f64, base_h: f64) -> StageFontTierConfig {

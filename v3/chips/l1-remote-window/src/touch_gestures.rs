@@ -443,8 +443,9 @@ pub fn resolve_touch_wheel_delta(
     );
     let dir = mux::mux2(inverted, -1.0, 1.0);
     let max_delta = visible_size_px * frac;
+    let safe_max = mux::mux2(max_delta.is_finite(), max_delta.abs(), 0.0);
     let proportional = (source_delta / surface_size_px.max(1.0)) * visible_size_px * dir;
-    mux::mux2(valid, proportional.clamp(-max_delta, max_delta), 0.0)
+    mux::mux2(valid, proportional.max(-safe_max).min(safe_max), 0.0)
 }
 
 pub fn decide_two_finger_tap_action(
@@ -1164,6 +1165,14 @@ mod tests {
         assert_eq!(pinch.next_state.mode, TouchPairMode::Pinch);
         assert_eq!(pinch.effect_kind, TouchPairLocalEffectKind::PinchMove);
         assert!(pinch.commit);
+    }
+
+    #[test]
+    fn touch_wheel_delta_handles_non_positive_and_nan_visible_size_without_panic() {
+        assert_eq!(resolve_touch_wheel_delta(24.0, 400.0, 0.0, 0.5, false), 0.0);
+        assert_eq!(resolve_touch_wheel_delta(24.0, 400.0, -10.0, 0.5, false), 0.0);
+        assert_eq!(resolve_touch_wheel_delta(24.0, 400.0, f64::NAN, 0.5, false), 0.0);
+        assert_eq!(resolve_touch_wheel_delta(f64::NAN, 400.0, 800.0, 0.5, false), 0.0);
     }
 
     #[test]

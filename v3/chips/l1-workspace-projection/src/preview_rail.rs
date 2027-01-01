@@ -263,9 +263,12 @@ pub fn project_proportional_preview_rail(
     let gap = 4.0_f64.min(width / 8.0).min(height / 8.0);
     let is_horizontal = logic::or(req.mode == RailMode::Bottom, req.mode == RailMode::Top);
     let axis_span = mux::mux2(is_horizontal, height, width);
+    let lo_thickness = rule.min_thickness_px.min(axis_span);
+    let hi_thickness = rule.max_thickness_px.min((axis_span * 0.34).max(0.0));
     let rail_thickness = (axis_span * rule.rail_fraction)
         .round()
-        .clamp(rule.min_thickness_px.min(axis_span), rule.max_thickness_px.min((axis_span * 0.34).max(0.0)));
+        .max(lo_thickness)
+        .min(hi_thickness);
     let rail_rect = mux::mux2(
         req.mode == RailMode::Left,
         RailRect { left: (width - rail_thickness).max(0.0), top: 0.0, width: rail_thickness, height: rail_stage_h },
@@ -306,7 +309,7 @@ pub fn project_proportional_preview_rail(
         .map(|(index, slot)| {
             let aspect = normalize_preview_source_aspect(slot.source_aspect, rule.default_aspect);
             let raw_len = mux::mux2(is_horizontal, rail_thickness * aspect, rail_thickness / aspect);
-            let tile_len = raw_len.round().clamp(rule.min_tile_length_px, max_tile_len);
+            let tile_len = raw_len.round().max(rule.min_tile_length_px).min(max_tile_len);
             let rect = mux::mux2(
                 is_horizontal,
                 RailRect { left: cursor, top: 0.0, width: tile_len, height: rail_thickness },
@@ -499,6 +502,40 @@ pub fn decide_clipboard_idempotent_sync(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rail_layout_handles_small_floating_and_pip_viewports_without_panic() {
+        let slots = vec![
+            RailSlotIn { id: "s1".to_owned(), is_active: true, source_aspect: Some(1.6) },
+            RailSlotIn { id: "s2".to_owned(), is_active: false, source_aspect: Some(0.75) },
+        ];
+        for (w, h) in [(0.0, 0.0), (160.0, 240.0), (200.0, 300.0), (280.0, 500.0), (320.0, 200.0)] {
+            for mode in [RailMode::Bottom, RailMode::Top, RailMode::Left, RailMode::Right] {
+                let res = project_proportional_preview_rail(
+                    &DEFAULT_PREVIEW_RAIL_POLICY,
+                    ProportionalRailReq {
+                        mode,
+                        slots: &slots,
+                        stage_width: w,
+                        stage_height: h,
+                        show_add_button: true,
+                        max_slots: 16,
+                        main_pane_ids: &[],
+                        rail_bottom_reserve_px: 0.0,
+                    },
+                )
+                .unwrap();
+                assert!(res.rail_rect.width.is_finite() && res.rail_rect.width >= 0.0);
+                assert!(res.rail_rect.height.is_finite() && res.rail_rect.height >= 0.0);
+                assert!(res.main_rect.width.is_finite() && res.main_rect.width >= 0.0);
+                assert!(res.main_rect.height.is_finite() && res.main_rect.height >= 0.0);
+                for item in &res.items {
+                    assert!(item.rect.width.is_finite() && item.rect.width >= 0.0);
+                    assert!(item.rect.height.is_finite() && item.rect.height >= 0.0);
+                }
+            }
+        }
+    }
 
     #[test]
     fn rail_layout_overscroll_and_reorder() {

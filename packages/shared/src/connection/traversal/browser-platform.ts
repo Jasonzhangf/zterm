@@ -31,5 +31,6 @@ export function createBrowserTraversalPlatform(): TraversalPlatform {
       setTimeout: (callback, delayMs) => globalThis.setTimeout(callback, delayMs),
       clearTimeout: (handle) => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>),
     },
+    ...(typeof globalThis.fetch === 'function' ? { fetch: globalThis.fetch.bind(globalThis) } : {}),
   };
 }
