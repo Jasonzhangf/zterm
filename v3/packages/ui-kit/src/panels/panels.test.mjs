@@ -4,7 +4,14 @@ import { dirname, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  DEFAULT_DAEMON_URL,
+  MAC_STUDIO_PERSISTENT_URL,
+  SSE_BACKOFF_SCHEDULE_MS,
+  STORAGE_KEYS,
+  TRANSIENT_POLL_MS,
   buildShareLinkUri,
+  computeLatencyStats,
+  nextSseBackoffMs,
   parseShareLinkUri,
   previewLegacyConfigJson,
   sortHostsPinnedRecent,
@@ -78,5 +85,29 @@ describe("Wave 8 modular ui-kit panels hygiene & helpers", () => {
     assert.equal(uint8ToBase64(new Uint8Array([90])), "Wg==");
     assert.equal(uint8ToBase64(new Uint8Array([90, 84])), "WlQ=");
     assert.equal(uint8ToBase64(new Uint8Array([90, 84, 86, 51])), "WlRWMw==");
+  });
+
+  it("computes SSE backoff schedule, transient poll cadence, and rolling RTT P50/P95 stats", () => {
+    assert.deepEqual([...SSE_BACKOFF_SCHEDULE_MS], [300, 600, 1200, 2500]);
+    assert.equal(TRANSIENT_POLL_MS, 250);
+    assert.equal(nextSseBackoffMs(0), 300);
+    assert.equal(nextSseBackoffMs(1), 600);
+    assert.equal(nextSseBackoffMs(2), 1200);
+    assert.equal(nextSseBackoffMs(3), 2500);
+    assert.equal(nextSseBackoffMs(99), 2500);
+
+    assert.equal(DEFAULT_DAEMON_URL, "http://127.0.0.1:18333");
+    assert.equal(MAC_STUDIO_PERSISTENT_URL, "http://100.66.1.82:18333");
+    assert.equal(STORAGE_KEYS.selectedSession, "zterm.v3.selectedSession");
+    assert.equal(STORAGE_KEYS.widthMode, "zterm.v3.widthMode");
+
+    assert.deepEqual(computeLatencyStats([]), { lastMs: null, p50Ms: null, p95Ms: null, count: 0 });
+    assert.deepEqual(computeLatencyStats([42]), { lastMs: 42, p50Ms: 42, p95Ms: 42, count: 1 });
+    assert.deepEqual(computeLatencyStats([10, 20, 30, 40, 100]), {
+      lastMs: 100,
+      p50Ms: 30,
+      p95Ms: 100,
+      count: 5,
+    });
   });
 });

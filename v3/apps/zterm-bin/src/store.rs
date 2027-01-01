@@ -328,6 +328,9 @@ pub fn http_request_json(
 ) -> Result<(u16, String), String> {
     let mut stream = TcpStream::connect(addr)
         .map_err(|err| format!("connect {addr} failed: {err}"))?;
+    if let Err(err) = stream.set_nodelay(true) {
+        eprintln!("http client set_nodelay warning: {err}");
+    }
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
         .map_err(|err| format!("set read timeout failed: {err}"))?;
@@ -383,6 +386,9 @@ where
                     eprintln!("http accept set_nonblocking error: {err}");
                     continue;
                 }
+                if let Err(err) = stream.set_nodelay(true) {
+                    eprintln!("http accept set_nodelay warning: {err}");
+                }
                 let (status, reason, payload) = match read_http_request(&mut stream) {
                     Ok(Some(req)) if req.method == "OPTIONS" => {
                         if let Err(err) = write_http_empty(&mut stream, 204, "No Content") {
@@ -399,7 +405,7 @@ where
                 }
             }
             Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(10));
+                std::thread::sleep(Duration::from_millis(1));
             }
             Err(err) => return Err(format!("accept failed: {err}")),
         }

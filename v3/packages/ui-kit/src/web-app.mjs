@@ -23,9 +23,14 @@ import { createSchedulePanel } from "./panels/schedule-panel.mjs";
 import { createSettingsPanel } from "./panels/settings-panel.mjs";
 import {
   DEFAULT_DAEMON_URL,
+  MAC_STUDIO_PERSISTENT_URL,
+  MAX_RTT_SAMPLES,
   STORAGE_KEYS,
+  TRANSIENT_POLL_MS,
+  computeLatencyStats,
   makeButton,
   makeEl,
+  nextSseBackoffMs,
   normalizeUrl,
   readStorage,
   requestJson,
@@ -92,10 +97,23 @@ function mountApp() {
   const initialTheme = savedTheme === "light" ? "light" : "dark";
   applyTheme(initialTheme);
 
+  const macStudioPreset = {
+    id: "host-mac-studio-persistent",
+    label: "Mac Studio Persistent v3",
+    url: MAC_STUDIO_PERSISTENT_URL,
+    kind: "tailscale",
+    authMode: "token",
+    terminalMode: "adaptive-phone",
+    pinned: true,
+    lastUsedAt: 3,
+  };
   const storedHosts = readStorage(STORAGE_KEYS.savedHosts, null);
   const initialHosts = Array.isArray(storedHosts) && storedHosts.length > 0
-    ? storedHosts
+    ? storedHosts.some((h) => normalizeUrl(h?.url) === MAC_STUDIO_PERSISTENT_URL)
+      ? storedHosts
+      : [...storedHosts, macStudioPreset]
     : [
+        macStudioPreset,
         {
           id: "host-local",
           label: "Local Loopback Daemon",
@@ -126,6 +144,9 @@ function mountApp() {
         { id: "sn-2", text: "git status --short" },
       ];
 
+  const savedSelectedSession = readStorage(STORAGE_KEYS.selectedSession, "");
+  const savedWidthMode = readStorage(STORAGE_KEYS.widthMode, "adaptive-phone");
+
   const state = {
     theme: initialTheme,
     activeView: "connections",
@@ -140,13 +161,16 @@ function mountApp() {
     handshakeSummary: "not negotiated",
     sessions: [],
     openTabs: readStorage(STORAGE_KEYS.openTabs, []),
-    selectedSession: "",
+    selectedSession: typeof savedSelectedSession === "string" ? savedSelectedSession : "",
     drawerOpen: false,
-    widthMode: "adaptive-phone",
+    widthMode: savedWidthMode === "mirror-fixed" ? "mirror-fixed" : "adaptive-phone",
     bufferWrap: Boolean(readStorage(STORAGE_KEYS.bufferWrap, true)),
     followMode: "follow",
     copyMode: false,
     sseConnected: false,
+    lastInputRttMs: null,
+    inputRttSamples: [],
+    inputRttStats: computeLatencyStats([]),
     bufferLines: [],
     bufferMeta: "rev=0 chunks=0",
     activeSlotId: "terminal.shell",
@@ -181,17 +205,109 @@ function mountApp() {
 
   let activeEventSource = null;
   let pollTimer = null;
+  let sseRetryTimer = null;
+  let sseBackoffAttempt = 0;
 
-  function stopStream() {
-    if (activeEventSource) {
-      activeEventSource.close();
-      activeEventSource = null;
-    }
+  function clearPollingTimer() {
     if (pollTimer !== null) {
       clearInterval(pollTimer);
       pollTimer = null;
     }
+  }
+
+  function clearRetryTimer() {
+    if (sseRetryTimer !== null) {
+      clearTimeout(sseRetryTimer);
+      sseRetryTimer = null;
+    }
+  }
+
+  function stopStream() {
+    clearRetryTimer();
+    clearPollingTimer();
+    if (activeEventSource) {
+      activeEventSource.close();
+      activeEventSource = null;
+    }
+    sseBackoffAttempt = 0;
     state.sseConnected = false;
+  }
+
+  function openSseConnection(sessionName) {
+    if (!sessionName || typeof EventSource !== "function") {
+      startPollingFallback(sessionName);
+      return;
+    }
+    try {
+      const streamUrl = `${normalizeUrl(state.daemonUrl)}/v1/sessions/${encodeURIComponent(sessionName)}/stream`;
+      const es = new EventSource(streamUrl);
+      activeEventSource = es;
+      es.onopen = () => {
+        if (activeEventSource !== es) {
+          return;
+        }
+        sseBackoffAttempt = 0;
+        clearRetryTimer();
+        clearPollingTimer();
+        state.sseConnected = true;
+        terminalPanel.render();
+      };
+      es.onmessage = (ev) => {
+        try {
+          const payload = JSON.parse(String(ev.data ?? "{}"));
+          applyBufferPayload(sessionName, payload);
+        } catch (err) {
+          console.warn("zterm-v3 SSE parse error", err);
+        }
+      };
+      es.addEventListener?.("buffer-sync", (ev) => {
+        try {
+          applyBufferPayload(sessionName, JSON.parse(String(ev.data ?? "{}")));
+        } catch (err) {
+          console.warn("zterm-v3 SSE buffer-sync parse error", err);
+        }
+      });
+      es.addEventListener?.("buffer-head", (ev) => {
+        try {
+          const head = JSON.parse(String(ev.data ?? "{}"));
+          const rttSuffix = state.inputRttStats.lastMs !== null ? ` rtt=${state.inputRttStats.lastMs}ms` : "";
+          state.bufferMeta = `session=${sessionName} rev=${head.revision ?? 0} ${head.cols ?? 80}x${head.rows ?? 24} mode=${state.widthMode}${rttSuffix}`;
+          terminalPanel.render();
+        } catch (err) {
+          console.warn("zterm-v3 SSE buffer-head parse error", err);
+        }
+      });
+      es.onerror = () => {
+        if (activeEventSource !== es) {
+          return;
+        }
+        state.transportClosedCount += 1;
+        es.close();
+        activeEventSource = null;
+        state.sseConnected = false;
+        startPollingFallback(sessionName);
+        scheduleSseReconnect(sessionName);
+        renderAll();
+      };
+    } catch (err) {
+      console.warn("zterm-v3 EventSource unavailable, using poll fallback", err);
+      startPollingFallback(sessionName);
+      scheduleSseReconnect(sessionName);
+    }
+  }
+
+  function scheduleSseReconnect(sessionName) {
+    if (sseRetryTimer !== null || typeof setTimeout !== "function") {
+      return;
+    }
+    const delayMs = nextSseBackoffMs(sseBackoffAttempt);
+    sseBackoffAttempt += 1;
+    sseRetryTimer = setTimeout(() => {
+      sseRetryTimer = null;
+      if (state.selectedSession === sessionName && !state.sseConnected) {
+        openSseConnection(sessionName);
+      }
+    }, delayMs);
   }
 
   function startSessionStream(sessionName) {
@@ -199,55 +315,7 @@ function mountApp() {
     if (!sessionName) {
       return;
     }
-    if (typeof EventSource === "function") {
-      try {
-        const streamUrl = `${normalizeUrl(state.daemonUrl)}/v1/sessions/${encodeURIComponent(sessionName)}/stream`;
-        const es = new EventSource(streamUrl);
-        activeEventSource = es;
-        es.onopen = () => {
-          state.sseConnected = true;
-          terminalPanel.render();
-        };
-        es.onmessage = (ev) => {
-          try {
-            const payload = JSON.parse(String(ev.data ?? "{}"));
-            applyBufferPayload(sessionName, payload);
-          } catch (err) {
-            console.warn("zterm-v3 SSE parse error", err);
-          }
-        };
-        es.addEventListener?.("buffer-sync", (ev) => {
-          try {
-            applyBufferPayload(sessionName, JSON.parse(String(ev.data ?? "{}")));
-          } catch (err) {
-            console.warn("zterm-v3 SSE buffer-sync parse error", err);
-          }
-        });
-        es.addEventListener?.("buffer-head", (ev) => {
-          try {
-            const head = JSON.parse(String(ev.data ?? "{}"));
-            state.bufferMeta = `session=${sessionName} rev=${head.revision ?? 0} ${head.cols ?? 80}x${head.rows ?? 24} mode=${state.widthMode}`;
-            terminalPanel.render();
-          } catch (err) {
-            console.warn("zterm-v3 SSE buffer-head parse error", err);
-          }
-        });
-        es.onerror = () => {
-          if (activeEventSource === es) {
-            state.transportClosedCount += 1;
-            es.close();
-            activeEventSource = null;
-            state.sseConnected = false;
-            startPollingFallback(sessionName);
-            renderAll();
-          }
-        };
-        return;
-      } catch (err) {
-        console.warn("zterm-v3 EventSource unavailable, using poll fallback", err);
-      }
-    }
-    startPollingFallback(sessionName);
+    openSseConnection(sessionName);
   }
 
   function startPollingFallback(sessionName) {
@@ -255,10 +323,30 @@ function mountApp() {
       return;
     }
     pollTimer = setInterval(() => {
-      if (state.activeView === "workspace" && state.selectedSession === sessionName) {
+      if (state.activeView === "workspace" && state.selectedSession === sessionName && !state.sseConnected) {
         void loadBuffer(sessionName);
       }
-    }, 2500);
+    }, TRANSIENT_POLL_MS);
+  }
+
+  function nowMonoMs() {
+    return typeof performance !== "undefined" && typeof performance.now === "function"
+      ? performance.now()
+      : Date.now();
+  }
+
+  function recordInputRtt(rttMs) {
+    const rounded = Math.round(Math.max(0, rttMs) * 10) / 10;
+    state.lastInputRttMs = rounded;
+    state.inputRttSamples = [...state.inputRttSamples.slice(-(MAX_RTT_SAMPLES - 1)), rounded];
+    state.inputRttStats = computeLatencyStats(state.inputRttSamples);
+  }
+
+  function formatBufferMeta(sessionName, rev, chunks, cols, rows) {
+    const rttSuffix = state.inputRttStats.count > 0
+      ? ` rtt=${state.inputRttStats.lastMs}ms p50=${state.inputRttStats.p50Ms}ms p95=${state.inputRttStats.p95Ms}ms`
+      : "";
+    return `session=${sessionName} rev=${rev} chunks=${chunks} ${cols}x${rows} mode=${state.widthMode}${rttSuffix}`;
   }
 
   function applyBufferPayload(sessionName, data) {
@@ -269,7 +357,7 @@ function mountApp() {
     const chunks = data?.frameChunkCount ?? data?.sync?.frameChunkCount ?? 1;
     const cols = data?.cols ?? data?.head?.cols ?? 80;
     const rows = data?.rows ?? data?.head?.rows ?? 24;
-    state.bufferMeta = `session=${sessionName} rev=${rev} chunks=${chunks} ${cols}x${rows} mode=${state.widthMode}`;
+    state.bufferMeta = formatBufferMeta(sessionName, rev, chunks, cols, rows);
     terminalPanel.render();
   }
 
@@ -313,6 +401,7 @@ function mountApp() {
       state.sessions = raw.map(normalizeSessionEntry).filter((s) => s.sessionName.length > 0);
       if (!state.selectedSession && state.sessions.length > 0) {
         state.selectedSession = state.sessions[0].sessionName;
+        writeStorage(STORAGE_KEYS.selectedSession, state.selectedSession);
       }
       renderAll();
     } catch (err) {
@@ -383,6 +472,7 @@ function mountApp() {
     }
     ensureTab(target);
     state.selectedSession = target;
+    writeStorage(STORAGE_KEYS.selectedSession, target);
     state.activeView = "workspace";
     renderAll();
     await loadBuffer(target);
@@ -402,6 +492,7 @@ function mountApp() {
     if (state.selectedSession === target) {
       stopStream();
       state.selectedSession = state.openTabs[0]?.id ?? "";
+      writeStorage(STORAGE_KEYS.selectedSession, state.selectedSession);
       state.bufferLines = [];
       state.bufferMeta = "rev=0 chunks=0";
     }
@@ -439,6 +530,7 @@ function mountApp() {
       state.openTabs = state.openTabs.map((t) => (t.id === current ? { id: newName, title: newName } : t));
       writeStorage(STORAGE_KEYS.openTabs, state.openTabs);
       state.selectedSession = newName;
+      writeStorage(STORAGE_KEYS.selectedSession, newName);
       await refreshSessions();
       await loadBuffer(newName);
       setBanner(`Renamed "${current}" -> "${newName}".`, false);
@@ -466,13 +558,20 @@ function mountApp() {
       setBanner("Select a session and enter a command.", true);
       return;
     }
+    const startedMs = nowMonoMs();
     try {
-      await api(`/v1/sessions/${encodeURIComponent(target)}/input`, {
+      const res = await api(`/v1/sessions/${encodeURIComponent(target)}/input`, {
         method: "POST",
-        body: { data: `${text}\n` },
+        body: { data: `${text}\n`, includeBuffer: true },
       });
-      await loadBuffer(target);
-      setBanner(`Sent command to "${target}".`, false);
+      recordInputRtt(nowMonoMs() - startedMs);
+      if (res?.buffer && typeof res.buffer === "object") {
+        applyBufferPayload(target, res.buffer);
+      } else {
+        await loadBuffer(target);
+      }
+      debugPanel.render();
+      setBanner(`Sent command to "${target}" (${state.lastInputRttMs}ms).`, false);
     } catch (err) {
       setBanner(`Command send failed: ${err instanceof Error ? err.message : String(err)}`, true);
     }
@@ -484,13 +583,20 @@ function mountApp() {
       setBanner("Select a session first.", true);
       return;
     }
+    const startedMs = nowMonoMs();
     try {
-      await api(`/v1/sessions/${encodeURIComponent(target)}/keys`, {
+      const res = await api(`/v1/sessions/${encodeURIComponent(target)}/keys`, {
         method: "POST",
-        body: { key },
+        body: { key, includeBuffer: true },
       });
+      recordInputRtt(nowMonoMs() - startedMs);
       recordIntent("terminal.quickbar", "send-key-combo", { key, session: target });
-      await loadBuffer(target);
+      if (res?.buffer && typeof res.buffer === "object") {
+        applyBufferPayload(target, res.buffer);
+      } else {
+        await loadBuffer(target);
+      }
+      debugPanel.render();
     } catch (err) {
       setBanner(`Key "${key}" failed: ${err instanceof Error ? err.message : String(err)}`, true);
     }
@@ -498,6 +604,7 @@ function mountApp() {
 
   async function setWidthMode(mode) {
     state.widthMode = mode === "mirror-fixed" ? "mirror-fixed" : "adaptive-phone";
+    writeStorage(STORAGE_KEYS.widthMode, state.widthMode);
     terminalPanel.render();
     if (!state.selectedSession) {
       return;

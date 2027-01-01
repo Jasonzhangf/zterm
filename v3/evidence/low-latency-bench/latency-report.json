@@ -1,0 +1,36 @@
+{
+  "benchmark": "zterm-v3-input-latency",
+  "timestampUtc": "2027-01-01T06:46:46.241891+00:00",
+  "binaryPath": "/Volumes/Intel/cargo-target/release/zterm",
+  "iterations": 12,
+  "alternatingOrder": true,
+  "singleRttIncludeBuffer": {
+    "count": 12,
+    "minMs": 15.75,
+    "p50Ms": 18.28,
+    "p95Ms": 19.83,
+    "maxMs": 19.83,
+    "meanMs": 18.18,
+    "errors": 0
+  },
+  "baseline250msPollDoubleRtt": {
+    "count": 12,
+    "minMs": 272.88,
+    "p50Ms": 279.38,
+    "p95Ms": 285.48,
+    "maxMs": 285.48,
+    "meanMs": 279.75,
+    "errors": 0
+  },
+  "sseCondvarWakeup": {
+    "count": 10,
+    "minMs": 16.91,
+    "p50Ms": 17.81,
+    "p95Ms": 18.71,
+    "maxMs": 18.71,
+    "meanMs": 17.87,
+    "errors": 0
+  },
+  "p50SpeedupFactor": 15.28,
+  "verdict": "improved"
+}

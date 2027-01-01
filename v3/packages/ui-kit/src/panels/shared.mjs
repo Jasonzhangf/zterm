@@ -9,6 +9,8 @@
 export const STORAGE_KEYS = Object.freeze({
   theme: "zterm.v3.theme",
   daemonUrl: "zterm.v3.daemonUrl",
+  selectedSession: "zterm.v3.selectedSession",
+  widthMode: "zterm.v3.widthMode",
   savedHosts: "zterm.v3.savedHosts",
   snippets: "zterm.v3.snippets",
   routePref: "zterm.v3.routePref",
@@ -17,6 +19,35 @@ export const STORAGE_KEYS = Object.freeze({
 });
 
 export const DEFAULT_DAEMON_URL = "http://127.0.0.1:18333";
+export const MAC_STUDIO_PERSISTENT_URL = "http://100.66.1.82:18333";
+export const SSE_BACKOFF_SCHEDULE_MS = Object.freeze([300, 600, 1200, 2500]);
+export const TRANSIENT_POLL_MS = 250;
+export const MAX_RTT_SAMPLES = 64;
+
+export function nextSseBackoffMs(attempt) {
+  const safe = Math.max(0, Number.isInteger(attempt) ? attempt : 0);
+  const idx = Math.min(safe, SSE_BACKOFF_SCHEDULE_MS.length - 1);
+  return SSE_BACKOFF_SCHEDULE_MS[idx];
+}
+
+export function computeLatencyStats(samples) {
+  const valid = Array.isArray(samples)
+    ? samples.filter((v) => typeof v === "number" && Number.isFinite(v) && v >= 0)
+    : [];
+  if (valid.length === 0) {
+    return Object.freeze({ lastMs: null, p50Ms: null, p95Ms: null, count: 0 });
+  }
+  const sorted = [...valid].sort((a, b) => a - b);
+  const lastMs = Math.round(valid[valid.length - 1] * 10) / 10;
+  const p50Idx = Math.max(0, Math.ceil(sorted.length * 0.5) - 1);
+  const p95Idx = Math.max(0, Math.ceil(sorted.length * 0.95) - 1);
+  return Object.freeze({
+    lastMs,
+    p50Ms: Math.round(sorted[p50Idx] * 10) / 10,
+    p95Ms: Math.round(sorted[p95Idx] * 10) / 10,
+    count: sorted.length,
+  });
+}
 
 export const BADGE_CLASS_MAP = new Map([
   ["success", "zt-badge zt-badge-success"],

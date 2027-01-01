@@ -81,6 +81,14 @@ export function createDebugPanel(ctx) {
         })
       : null;
 
+    const rtt = ctx.state.inputRttStats ?? { lastMs: null, p50Ms: null, p95Ms: null, count: 0 };
+    const fmtRtt = (v) => (typeof v === "number" ? `${v}ms` : "—");
+    const rttCards = [
+      ["Input RTT Last", fmtRtt(rtt.lastMs)],
+      ["Input RTT P50", fmtRtt(rtt.p50Ms)],
+      ["Input RTT P95", fmtRtt(rtt.p95Ms)],
+    ];
+
     const metrics = ctx.state.wasm
       ? [
           ["WASM ABI", `v${ctx.state.wasm.abiVersion}`],
@@ -89,12 +97,14 @@ export function createDebugPanel(ctx) {
           ["Rex API Revision", String(ctx.state.wasm.rexApiRevision)],
           ["Layout Profile", layout?.compact_profile ? "compact" : "wide"],
           ["Active Cols", String(layout?.active_cols ?? 0)],
+          ...rttCards,
           ["TRANSPORT_CLOSED", String(ctx.state.transportClosedCount)],
           ["TERMINAL_CHANNEL_CLOSED", String(ctx.state.channelClosedCount)],
         ]
       : [
           ["WASM Status", "FAIL-CLOSED"],
           ["Error", ctx.state.wasmError ?? "not loaded"],
+          ...rttCards,
           ["TRANSPORT_CLOSED", String(ctx.state.transportClosedCount)],
           ["TERMINAL_CHANNEL_CLOSED", String(ctx.state.channelClosedCount)],
         ];
