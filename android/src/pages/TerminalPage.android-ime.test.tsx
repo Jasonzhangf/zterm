@@ -492,9 +492,8 @@ describe("TerminalPage Android IME bridge", () => {
     });
 
     await waitFor(() => {
+      // Backspace cancels the last staged character locally; Enter flushes the settled text first then sends Enter.
       expect(onSendRemoteWindowInput.mock.calls.map((call) => call[1].event.kind)).toEqual([
-        "key",
-        "key",
         "key",
         "key",
         "key",
@@ -505,18 +504,12 @@ describe("TerminalPage Android IME bridge", () => {
         event: expect.objectContaining({
           kind: "key",
           phase: "down",
-          key: "中文￥\ninput",
-          text: "中文￥\ninput",
+          key: "中文￥\ninpu",
+          text: "中文￥\ninpu",
         }),
       }));
-      expect(onSendRemoteWindowInput).toHaveBeenCalledWith("s1", expect.objectContaining({
-        targetId: "app-1",
-        event: expect.objectContaining({
-          kind: "key",
-          phase: "down",
-          key: "Backspace",
-          code: "Backspace",
-        }),
+      expect(onSendRemoteWindowInput).not.toHaveBeenCalledWith("s1", expect.objectContaining({
+        event: expect.objectContaining({ key: "Backspace" }),
       }));
       expect(onSendRemoteWindowInput).toHaveBeenCalledWith("s1", expect.objectContaining({
         targetId: "app-1",
@@ -529,6 +522,30 @@ describe("TerminalPage Android IME bridge", () => {
       }));
     });
     expect(onTerminalInput).not.toHaveBeenCalled();
+
+    // Voice-dictation rewrite loop over Android ImeAnchor sends 0 remote backspaces and 1 final settled text.
+    vi.useFakeTimers();
+    try {
+      onSendRemoteWindowInput.mockClear();
+      act(() => {
+        imeListeners.get("input")?.({ text: "现在输入" });
+        vi.advanceTimersByTime(150);
+        imeListeners.get("backspace")?.({ count: 4 });
+        imeListeners.get("input")?.({ text: "现在输入会在浏览器" });
+        vi.advanceTimersByTime(150);
+        imeListeners.get("backspace")?.({ count: 9 });
+        imeListeners.get("input")?.({ text: "现在输入会在浏览器里面" });
+      });
+      expect(onSendRemoteWindowInput).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(850);
+      });
+      expect(onSendRemoteWindowInput.mock.calls.map((call) => call[1].event)).toEqual([
+        expect.objectContaining({ kind: "key", phase: "down", text: "现在输入会在浏览器里面" }),
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("does not show Android IME when tapping the terminal surface", async () => {

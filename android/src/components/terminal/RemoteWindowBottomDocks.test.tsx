@@ -493,23 +493,43 @@ describe('RemoteWindow four-corner dock access', () => {
     const ime = (window as Window & { ZTermHarmonyIme?: { onText(t: string): void; onDelete(n: number): void; onEnter(): void } }).ZTermHarmonyIme;
     expect(ime).toBeTruthy();
 
-    ime!.onText('你好');
-    expect(sendInput).toHaveBeenCalledWith('session-1', expect.objectContaining({
-      event: expect.objectContaining({ kind: 'key', phase: 'down', text: '你好' }),
-    }));
+    vi.useFakeTimers();
+    try {
+      act(() => {
+        ime!.onText('你好');
+      });
+      expect(sendInput).not.toHaveBeenCalled();
+      expect(screen.getByTestId('remote-window-direct-ime-staging-preview').textContent).toContain('你好');
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(sendInput).toHaveBeenCalledWith('session-1', expect.objectContaining({
+        event: expect.objectContaining({ kind: 'key', phase: 'down', text: '你好' }),
+      }));
 
-    sendInput.mockClear();
-    ime!.onDelete(1);
-    expect(sendInput.mock.calls.map((c) => c[1].event)).toEqual([
-      expect.objectContaining({ kind: 'key', phase: 'down', key: 'Backspace', code: 'Backspace' }),
-      expect.objectContaining({ kind: 'key', phase: 'up', key: 'Backspace', code: 'Backspace' }),
-    ]);
+      // Advance past the 1200ms burst window so an isolated single Backspace flushes immediately.
+      act(() => {
+        vi.advanceTimersByTime(1300);
+      });
+      sendInput.mockClear();
+      act(() => {
+        ime!.onDelete(1);
+      });
+      expect(sendInput.mock.calls.map((c) => c[1].event)).toEqual([
+        expect.objectContaining({ kind: 'key', phase: 'down', key: 'Backspace', code: 'Backspace' }),
+        expect.objectContaining({ kind: 'key', phase: 'up', key: 'Backspace', code: 'Backspace' }),
+      ]);
 
-    sendInput.mockClear();
-    ime!.onEnter();
-    expect(sendInput).toHaveBeenCalledWith('session-1', expect.objectContaining({
-      event: expect.objectContaining({ kind: 'key', key: 'Enter', code: 'Enter' }),
-    }));
+      sendInput.mockClear();
+      act(() => {
+        ime!.onEnter();
+      });
+      expect(sendInput).toHaveBeenCalledWith('session-1', expect.objectContaining({
+        event: expect.objectContaining({ kind: 'key', key: 'Enter', code: 'Enter' }),
+      }));
+    } finally {
+      vi.useRealTimers();
+    }
   });
   function useCornerProps() {
     const { openCorner, toggleCorner, setInputExpanded } = useRemoteWindowBackNavigation({
@@ -852,51 +872,67 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     expect(screen.queryByTestId('remote-window-standalone-input')).toBeNull();
     expect(screen.queryByTestId('remote-window-input-fav-dock')).toBeNull();
 
-    // Direct typing and IME composition dispatch straight to sendInput WITHOUT wiping DOM value (preserves IME InputConnection).
-    fireEvent.compositionStart(proxy);
-    fireEvent.change(proxy, { target: { value: '\u200bni' } });
-    expect(sendInput).not.toHaveBeenCalled();
-    fireEvent.change(proxy, { target: { value: '\u200b你好' } });
-    fireEvent.compositionEnd(proxy);
-    expect(sendInput).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        event: expect.objectContaining({ kind: 'key', phase: 'down', text: '你好' }),
-      }),
-    );
-    expect(proxy.value).toBe('\u200b你好');
+    // Direct typing and IME composition stabilize multi-char CJK commits WITHOUT wiping DOM value (preserves IME InputConnection).
+    vi.useFakeTimers();
+    try {
+      fireEvent.compositionStart(proxy);
+      fireEvent.change(proxy, { target: { value: '\u200bni' } });
+      expect(sendInput).not.toHaveBeenCalled();
+      fireEvent.change(proxy, { target: { value: '\u200b你好' } });
+      fireEvent.compositionEnd(proxy);
+      expect(sendInput).not.toHaveBeenCalled();
+      expect(screen.getByTestId('remote-window-direct-ime-staging-preview').textContent).toContain('你好');
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(sendInput).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          event: expect.objectContaining({ kind: 'key', phase: 'down', text: '你好' }),
+        }),
+      );
+      expect(proxy.value).toBe('\u200b你好');
 
-    // Backspace deleting the committed text then deleting the sentinel sends remote Backspace key down+up.
-    sendInput.mockClear();
-    fireEvent.change(proxy, { target: { value: '\u200b你' } });
-    expect(sendInput).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        event: expect.objectContaining({ kind: 'key', phase: 'down', key: 'Backspace', code: 'Backspace' }),
-      }),
-    );
-    expect(proxy.value).toBe('\u200b你');
+      // Backspace deleting the committed text inside burst window stages, then flushes remote Backspace key down+up.
+      sendInput.mockClear();
+      fireEvent.change(proxy, { target: { value: '\u200b你' } });
+      act(() => {
+        vi.advanceTimersByTime(900);
+      });
+      expect(sendInput).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          event: expect.objectContaining({ kind: 'key', phase: 'down', key: 'Backspace', code: 'Backspace' }),
+        }),
+      );
+      expect(proxy.value).toBe('\u200b你');
 
-    // Reset via Enter then verify empty-sentinel Backspace sends remote Backspace and restores sentinel.
-    sendInput.mockClear();
-    fireEvent.keyDown(proxy, { key: 'Enter' });
-    expect(sendInput).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        event: expect.objectContaining({ kind: 'key', phase: 'down', key: 'Enter', code: 'Enter' }),
-      }),
-    );
-    expect(proxy.value).toBe('\u200b');
+      // Reset via Enter then verify empty-sentinel Backspace outside burst sends remote Backspace and restores sentinel.
+      sendInput.mockClear();
+      fireEvent.keyDown(proxy, { key: 'Enter' });
+      expect(sendInput).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          event: expect.objectContaining({ kind: 'key', phase: 'down', key: 'Enter', code: 'Enter' }),
+        }),
+      );
+      expect(proxy.value).toBe('\u200b');
 
-    sendInput.mockClear();
-    fireEvent.change(proxy, { target: { value: '' } });
-    expect(sendInput).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        event: expect.objectContaining({ kind: 'key', phase: 'down', key: 'Backspace', code: 'Backspace' }),
-      }),
-    );
-    expect(proxy.value).toBe('\u200b');
+      act(() => {
+        vi.advanceTimersByTime(1300);
+      });
+      sendInput.mockClear();
+      fireEvent.change(proxy, { target: { value: '' } });
+      expect(sendInput).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          event: expect.objectContaining({ kind: 'key', phase: 'down', key: 'Backspace', code: 'Backspace' }),
+        }),
+      );
+      expect(proxy.value).toBe('\u200b');
+    } finally {
+      vi.useRealTimers();
+    }
 
     // Bottom-right input icon tap ALWAYS opens/toggles composer box even when direct-IME is active.
     fireEvent.click(screen.getByTestId('remote-window-input-fav-toggle-pill'));
@@ -1197,6 +1233,8 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
       );
       expect(win.ZTermHarmonyIme).toBe(initialImeHandler);
       act(() => { win.ZTermHarmonyIme!.onText('稳定输入'); });
+      expect(sendInput).not.toHaveBeenCalled();
+      act(() => { vi.advanceTimersByTime(500); });
       expect(sendInput).toHaveBeenCalledWith('session-1', expect.objectContaining({
         streamId: 'stream-h3',
         event: expect.objectContaining({ text: '稳定输入' }),
@@ -1208,6 +1246,8 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
       fireEvent.compositionStart(proxy);
       fireEvent.blur(proxy);
       fireEvent.change(proxy, { target: { value: '\u200b恢复输入' } });
+      expect(sendInput).not.toHaveBeenCalled();
+      act(() => { vi.advanceTimersByTime(900); });
       expect(sendInput).toHaveBeenCalledWith('session-1', expect.objectContaining({
         streamId: 'stream-h3',
         event: expect.objectContaining({ text: '恢复输入' }),
@@ -1433,7 +1473,7 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     view.unmount();
   });
 
-  it('prevents streaming voice-to-text IME flashing, coalesces 2-step revisions, and dedupes re-commits without blocking single chars', () => {
+  it('stabilizes streaming voice-to-text IME rewrites locally, supports manual flush/clear, dedupes cross-channel, and keeps single ASCII instant', () => {
     vi.useFakeTimers();
     const win = window as Window & {
       ZTermHarmonyKeyboard?: { show(): void; hide?(): void; showRemoteIme?(): void };
@@ -1461,17 +1501,27 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
       const sentBackspaces = () =>
         sentEvents().filter((ev) => ev.phase === 'down' && ev.key === 'Backspace').length;
 
-      // 1) Non-composing streaming voice append sends ONLY incremental deltas and keeps DOM value intact.
-      fireEvent.change(proxy, { target: { value: '\u200b现在输入' } });
-      fireEvent.change(proxy, { target: { value: '\u200b现在输入会在浏览器' } });
-      fireEvent.change(proxy, { target: { value: '\u200b现在输入会在浏览器里面' } });
-      expect(sentTexts()).toEqual(['现在输入', '会在浏览器', '里面']);
+      // 1) Long WeChat voice dictation via proxy with 4 sequential rewrites sends 0 Backspaces and 1 settled text.
+      fireEvent.change(proxy, { target: { value: '\u200b今天天气' } });
+      act(() => { vi.advanceTimersByTime(150); });
+      fireEvent.change(proxy, { target: { value: '\u200b' } });
+      fireEvent.change(proxy, { target: { value: '\u200b今天天气真好' } });
+      act(() => { vi.advanceTimersByTime(150); });
+      fireEvent.change(proxy, { target: { value: '\u200b今天天气真的很好啊' } });
+      act(() => { vi.advanceTimersByTime(150); });
+      fireEvent.change(proxy, { target: { value: '\u200b' } });
+      fireEvent.change(proxy, { target: { value: '\u200b今天天气真的非常不错' } });
+      expect(sentTexts()).toEqual([]);
       expect(sentBackspaces()).toBe(0);
-      expect(proxy.value).toBe('\u200b现在输入会在浏览器里面');
+      expect(screen.getByTestId('remote-window-direct-ime-staging-preview').textContent).toContain('今天天气真的非常不错');
+      act(() => { vi.advanceTimersByTime(850); });
+      expect(sentTexts()).toEqual(['今天天气真的非常不错']);
+      expect(sentBackspaces()).toBe(0);
+      expect(screen.queryByTestId('remote-window-direct-ime-staging-preview')).toBeNull();
 
       // 2) Duplicate compositionEnd / follow-up onChange with identical value sends nothing extra.
       sendInput.mockClear();
-      fireEvent.change(proxy, { target: { value: '\u200b现在输入会在浏览器里面' } });
+      fireEvent.change(proxy, { target: { value: '\u200b今天天气真的非常不错' } });
       expect(sendInput).not.toHaveBeenCalled();
 
       // 3) Mid-composition insertCompositionText events are deferred without wiping el.value.
@@ -1491,52 +1541,67 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
       expect(sendInput).not.toHaveBeenCalled();
       expect(proxy.value).toBe('\u200b语音草稿');
       fireEvent.compositionEnd(proxy);
+      expect(sendInput).not.toHaveBeenCalled();
+      // Manual flush button sends immediately without waiting for timer.
+      fireEvent.click(screen.getByTestId('remote-window-direct-ime-flush-now'));
       expect(sentTexts()).toEqual(['语音草稿']);
+      expect(screen.queryByTestId('remote-window-direct-ime-staging-preview')).toBeNull();
 
-      // 4) 2-step voice IME revision: bulk delete (4 chars) followed 2ms later by revised sentence sends 0 Backspaces + minimal delta.
+      // 4) Native ZTermHarmonyIme voice dictation rewrite loop (onText + onDelete + onText) absorbs locally.
+      fireEvent.blur(proxy);
+      act(() => { vi.advanceTimersByTime(1300); });
+      sendInput.mockClear();
+      act(() => {
+        win.ZTermHarmonyIme?.onText('我们这里');
+        vi.advanceTimersByTime(100);
+        win.ZTermHarmonyIme?.onDelete(4);
+        win.ZTermHarmonyIme?.onText('我们这里正在测试语音');
+        vi.advanceTimersByTime(100);
+        win.ZTermHarmonyIme?.onDelete(2);
+        win.ZTermHarmonyIme?.onText('输入防抖');
+      });
+      expect(sentTexts()).toEqual([]);
+      expect(sentBackspaces()).toBe(0);
+      expect(screen.getByTestId('remote-window-direct-ime-staging-preview').textContent).toContain('我们这里正在测试输入防抖');
+      act(() => { vi.advanceTimersByTime(850); });
+      expect(sentTexts()).toEqual(['我们这里正在测试输入防抖']);
+      expect(sentBackspaces()).toBe(0);
+
+      // 5) Manual clear button discards staged text with 0 remote events.
       fireEvent.blur(proxy);
       sendInput.mockClear();
-      fireEvent.change(proxy, { target: { value: '\u200b现在输入' } });
-      expect(sentTexts()).toEqual(['现在输入']);
-      sendInput.mockClear();
-      fireEvent.change(proxy, { target: { value: '\u200b' } });
-      expect(sentBackspaces()).toBe(0);
-      act(() => {
-        vi.advanceTimersByTime(2);
-      });
-      fireEvent.change(proxy, { target: { value: '\u200b现在输入会在浏览器' } });
-      act(() => {
-        vi.advanceTimersByTime(30);
-      });
-      expect(sentBackspaces()).toBe(0);
-      expect(sentTexts()).toEqual(['会在浏览器']);
+      fireEvent.change(proxy, { target: { value: '\u200b误识别长句子' } });
+      expect(screen.getByTestId('remote-window-direct-ime-staging-preview')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('remote-window-direct-ime-clear-staged'));
+      expect(screen.queryByTestId('remote-window-direct-ime-staging-preview')).toBeNull();
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(sendInput).not.toHaveBeenCalled();
 
-      // 5) Genuine bulk delete (no follow-up insert within 16ms) flushes Backspaces after timer.
+      // 6) Blur flushes pending staged text instead of dropping it.
       sendInput.mockClear();
-      fireEvent.change(proxy, { target: { value: '\u200b现在输入' } });
-      expect(sentBackspaces()).toBe(0);
-      act(() => {
-        vi.advanceTimersByTime(20);
-      });
-      expect(sentBackspaces()).toBe(5);
-
-      // 6) Cross-channel duplicate (native ZTermHarmonyIme.onText right after proxy commit) is suppressed.
+      fireEvent.change(proxy, { target: { value: '\u200b失焦前语音' } });
+      expect(sendInput).not.toHaveBeenCalled();
       fireEvent.blur(proxy);
+      expect(sentTexts()).toEqual(['失焦前语音']);
+
+      // 7) Cross-channel duplicate (native ZTermHarmonyIme.onText right after proxy commit) is suppressed while staged.
       sendInput.mockClear();
       fireEvent.change(proxy, { target: { value: '\u200b重复测试句' } });
       act(() => {
         win.ZTermHarmonyIme?.onText('重复测试句');
+        vi.advanceTimersByTime(900);
       });
       expect(sentTexts()).toEqual(['重复测试句']);
 
-      // 7) Rapid repeated single characters send immediately with 0ms latency.
+      // 8) Rapid repeated single printable ASCII characters send immediately with 0ms latency.
       fireEvent.blur(proxy);
       sendInput.mockClear();
       fireEvent.change(proxy, { target: { value: '\u200ba' } });
       fireEvent.change(proxy, { target: { value: '\u200baa' } });
       expect(sentTexts()).toEqual(['a', 'a']);
 
-      // 8) Target switch clears shadow buffer and restores sentinel.
+      // 9) Target switch clears shadow buffer, discards staged text, and restores sentinel.
+      fireEvent.change(proxy, { target: { value: '\u200b不要串窗' } });
       view.rerender(
         <RemoteWindowBottomDocks
           {...props}
@@ -1544,6 +1609,7 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
         />,
       );
       expect(proxy.value).toBe('\u200b');
+      expect(screen.queryByTestId('remote-window-direct-ime-staging-preview')).toBeNull();
       view.unmount();
     } finally {
       if (prevBridge === undefined) {

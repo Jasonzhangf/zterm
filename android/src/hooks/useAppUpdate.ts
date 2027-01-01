@@ -323,11 +323,17 @@ return () => {
     startSilentBackgroundDownload,
   ]);
 
-  return useMemo(() => ({
+  return useMemo(() => {
+    const activeBackgroundDownloadForAvailable = Boolean(
+      projection.availableManifest
+      && (backgroundDownload.status === 'downloading' || backgroundDownload.status === 'verifying')
+      && (!backgroundDownload.versionCode || backgroundDownload.versionCode >= projection.availableManifest.versionCode),
+    );
+    return {
     preferences: projection.preferences,
     runtimeVersionCode: projection.runtimeVersionCode,
     latestManifest: projection.latestManifest,
-    availableManifest: projection.availableManifest,
+    availableManifest: activeBackgroundDownloadForAvailable ? null : projection.availableManifest,
     checking: projection.checking,
     installing: projection.installing,
     lastError: projection.lastError,
@@ -362,7 +368,8 @@ return () => {
       && (backgroundDownload.versionCode ?? 0) > APP_VERSION_CODE
       && readyPromptDismissedVersion !== (backgroundDownload.versionCode ?? -1),
     rollbackToPreviousVersion,
-  }), [
+  };
+  }, [
     projection.preferences,
     projection.runtimeVersionCode,
     projection.latestManifest,

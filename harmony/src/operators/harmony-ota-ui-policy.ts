@@ -79,7 +79,9 @@ export interface HarmonyOtaUiFacts {
   readyVersionCode: number;
   readyVersionName: string;
   hasNewVersion: boolean;
+  availableVersionCode?: number;
   availableVersionName: string;
+  dismissedAvailable?: boolean;
   lastCheckedAt: number;
   hasError: boolean;
 }
@@ -95,6 +97,7 @@ export interface HarmonyOtaUiRule {
   buttonAction: HarmonyOtaButtonAction;
   buttonTone: HarmonyOtaButtonTone;
   buttonDisabled: boolean;
+  showAvailableModal?: boolean;
   labelKind: 'DOWNLOADING' | 'APPLY_READY' | 'DOWNLOAD_AVAILABLE' | 'CHECKING' | 'CHECK';
   tooltip: string;
 }
@@ -107,6 +110,7 @@ export const HARMONY_OTA_UI_STAGE_RULES: readonly HarmonyOtaUiRule[] = [
     buttonAction: 'none',
     buttonTone: 'neutral',
     buttonDisabled: true,
+    showAvailableModal: false,
     labelKind: 'DOWNLOADING',
     tooltip: '正在后台下载鸿蒙热更新包',
   },
@@ -117,6 +121,7 @@ export const HARMONY_OTA_UI_STAGE_RULES: readonly HarmonyOtaUiRule[] = [
     buttonAction: 'downloadAndInstall',
     buttonTone: 'info',
     buttonDisabled: false,
+    showAvailableModal: false,
     labelKind: 'APPLY_READY',
     tooltip: '重载以应用已校验的热更新',
   },
@@ -128,6 +133,7 @@ export const HARMONY_OTA_UI_STAGE_RULES: readonly HarmonyOtaUiRule[] = [
     buttonAction: 'downloadAndInstall',
     buttonTone: 'info',
     buttonDisabled: false,
+    showAvailableModal: true,
     labelKind: 'DOWNLOAD_AVAILABLE',
     tooltip: '下载并校验鸿蒙热更新包',
   },
@@ -139,6 +145,7 @@ export const HARMONY_OTA_UI_STAGE_RULES: readonly HarmonyOtaUiRule[] = [
     buttonAction: 'downloadAndInstall',
     buttonTone: 'info',
     buttonDisabled: false,
+    showAvailableModal: true,
     labelKind: 'DOWNLOAD_AVAILABLE',
     tooltip: '下载并校验鸿蒙热更新包',
   },
@@ -149,6 +156,7 @@ export const HARMONY_OTA_UI_STAGE_RULES: readonly HarmonyOtaUiRule[] = [
     buttonAction: 'downloadAndInstall',
     buttonTone: 'info',
     buttonDisabled: false,
+    showAvailableModal: true,
     labelKind: 'DOWNLOAD_AVAILABLE',
     tooltip: '下载并校验鸿蒙热更新包',
   },
@@ -159,6 +167,7 @@ export const HARMONY_OTA_UI_STAGE_RULES: readonly HarmonyOtaUiRule[] = [
     buttonAction: 'check',
     buttonTone: 'neutral',
     buttonDisabled: true,
+    showAvailableModal: false,
     labelKind: 'CHECKING',
     tooltip: '检查 Relay 热更新清单',
   },
@@ -169,6 +178,7 @@ export const HARMONY_OTA_UI_STAGE_RULES: readonly HarmonyOtaUiRule[] = [
     buttonAction: 'check',
     buttonTone: 'neutral',
     buttonDisabled: false,
+    showAvailableModal: false,
     labelKind: 'CHECK',
     tooltip: '检查 Relay 热更新清单',
   },
@@ -178,6 +188,7 @@ export const HARMONY_OTA_UI_STAGE_RULES: readonly HarmonyOtaUiRule[] = [
     buttonAction: 'check',
     buttonTone: 'neutral',
     buttonDisabled: false,
+    showAvailableModal: false,
     labelKind: 'CHECK',
     tooltip: '检查 Relay 热更新清单',
   },
@@ -185,11 +196,14 @@ export const HARMONY_OTA_UI_STAGE_RULES: readonly HarmonyOtaUiRule[] = [
 
 export interface HarmonyOtaUiProjection {
   updateStage: HarmonyOtaUiStage;
+  showAvailableModal: boolean;
   backgroundDownload: {
     status: HarmonyOtaDownloadStatus;
     downloadedBytes: number;
     totalBytes: number;
     percent: number;
+    versionCode?: number;
+    versionName?: string;
   };
   otaButtonView: {
     label: string;
@@ -238,6 +252,20 @@ export function projectHarmonyOtaUi(
   };
 
   const progress = progressByStatus[matched.downloadStatus];
+  const versionMetaByStatus: Record<HarmonyOtaDownloadStatus, { versionCode?: number; versionName?: string }> = {
+    downloading: {
+      versionCode: facts.availableVersionCode || undefined,
+      versionName: facts.availableVersionName || undefined,
+    },
+    ready: {
+      versionCode: facts.readyVersionCode || undefined,
+      versionName: facts.readyVersionName || undefined,
+    },
+    error: {},
+    idle: {},
+  };
+  const versionMeta = versionMetaByStatus[matched.downloadStatus];
+  const showAvailableModal = Boolean(matched.showAvailableModal) && !Boolean(facts.dismissedAvailable);
   const isUpToDate =
     facts.hasBridge &&
     facts.lastCheckedAt > 0 &&
@@ -249,11 +277,13 @@ export function projectHarmonyOtaUi(
 
   return {
     updateStage: matched.stage,
+    showAvailableModal,
     backgroundDownload: {
       status: matched.downloadStatus,
       downloadedBytes: progress.downloadedBytes,
       totalBytes: progress.totalBytes,
       percent: progress.percent,
+      ...versionMeta,
     },
     otaButtonView: {
       label: labels[matched.labelKind],

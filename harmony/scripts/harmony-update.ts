@@ -178,9 +178,8 @@ export function useAppUpdate(_options: UseAppUpdateOptions = {}): ReturnType<typ
 
   const effectiveVersionCode = status?.effectiveVersionCode || APP_VERSION_CODE;
   const manifest = toAppManifest(status?.availableManifest ?? null);
-  const hasNewVersion = Boolean(
-    manifest && manifest.versionCode > effectiveVersionCode && manifest.versionCode !== dismissedAvailableCode,
-  );
+  const hasNewVersion = Boolean(manifest && manifest.versionCode > effectiveVersionCode);
+  const dismissedAvailable = Boolean(manifest && manifest.versionCode === dismissedAvailableCode);
   const readyCode = status?.readyVersionCode ?? 0;
   const readyUpdatePromptVisible = Boolean(readyCode > 0 && readyCode !== dismissedReadyCode);
 
@@ -217,6 +216,7 @@ export function useAppUpdate(_options: UseAppUpdateOptions = {}): ReturnType<typ
 
   const checkForUpdates = useCallback(async () => {
     setDismissedAvailableCode(0);
+    setDismissedReadyCode(0);
     bridge.checkForUpdates(false);
     const refreshed = parseStatus(bridge.getStatusJson());
     if (refreshed) setStatus(refreshed);
@@ -229,12 +229,35 @@ export function useAppUpdate(_options: UseAppUpdateOptions = {}): ReturnType<typ
 
   const startUpdate = useCallback(async () => {
     if (readyCode > 0) {
+      setDismissedReadyCode(readyCode);
       bridge.applyReadyUpdate();
       return true;
     }
+    if (manifest?.versionCode) {
+      setDismissedAvailableCode(manifest.versionCode);
+    }
+    setDismissedReadyCode(0);
     bridge.downloadAvailableUpdate();
+    const refreshed = parseStatus(bridge.getStatusJson());
+    if (refreshed) setStatus(refreshed);
     return true;
-  }, [bridge, readyCode]);
+  }, [bridge, manifest?.versionCode, readyCode]);
+
+  const startBackgroundUpdate = useCallback(async (target?: AppUpdateManifest | null) => {
+    const targetCode = target?.versionCode || manifest?.versionCode || 0;
+    if (readyCode > 0 && (targetCode === 0 || readyCode >= targetCode)) {
+      if (targetCode > 0) setDismissedAvailableCode(targetCode);
+      setDismissedReadyCode(readyCode);
+      bridge.applyReadyUpdate();
+      return true;
+    }
+    if (targetCode > 0) setDismissedAvailableCode(targetCode);
+    setDismissedReadyCode(0);
+    bridge.downloadAvailableUpdate();
+    const refreshed = parseStatus(bridge.getStatusJson());
+    if (refreshed) setStatus(refreshed);
+    return true;
+  }, [bridge, manifest?.versionCode, readyCode]);
 
   const installReadyUpdate = useCallback(async () => {
     bridge.applyReadyUpdate();
@@ -256,7 +279,9 @@ export function useAppUpdate(_options: UseAppUpdateOptions = {}): ReturnType<typ
     readyVersionCode: readyCode,
     readyVersionName: status?.readyVersionName ?? '',
     hasNewVersion,
+    availableVersionCode: manifest?.versionCode ?? 0,
     availableVersionName: manifest?.versionName ?? '',
+    dismissedAvailable,
     lastCheckedAt: status?.lastCheckedAt ?? 0,
     hasError: Boolean(status?.lastError),
   });
@@ -278,7 +303,7 @@ export function useAppUpdate(_options: UseAppUpdateOptions = {}): ReturnType<typ
     preferences,
     runtimeVersionCode: effectiveVersionCode,
     latestManifest: manifest,
-    availableManifest: hasNewVersion ? manifest : null,
+    availableManifest: uiProjection.showAvailableModal ? manifest : null,
     checking: Boolean(status?.checking),
     installing: Boolean(status?.downloading),
     lastError: status?.lastError || null,
@@ -300,13 +325,18 @@ export function useAppUpdate(_options: UseAppUpdateOptions = {}): ReturnType<typ
     skipCurrentVersion: (target: AppUpdateManifest | null) => {
       if (target) setDismissedAvailableCode(target.versionCode);
     },
-    ignoreUntilManualCheck: () => undefined,
+    ignoreUntilManualCheck: () => {
+      bridge.setAutoCheck(false);
+      if (manifest) setDismissedAvailableCode(manifest.versionCode);
+      const refreshed = parseStatus(bridge.getStatusJson());
+      if (refreshed) setStatus(refreshed);
+    },
     resetIgnorePolicy: () => {
       setDismissedAvailableCode(0);
       setDismissedReadyCode(0);
     },
     startUpdate,
-    startBackgroundUpdate: startUpdate,
+    startBackgroundUpdate,
     installReadyUpdate,
     dismissReadyUpdate: () => {
       if (readyCode > 0) setDismissedReadyCode(readyCode);

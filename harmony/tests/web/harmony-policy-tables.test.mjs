@@ -295,29 +295,41 @@ test('harmony-ota-ui-policy normalizes manifest URLs and projects UI state with 
     };
     const upToDate = projectHarmonyOtaUi(base);
     assert.equal(upToDate.isUpToDate, true);
+    assert.equal(upToDate.showAvailableModal, false);
     assert.equal(upToDate.otaButtonView.label, '检查更新');
     assert.equal(upToDate.otaButtonView.action, 'check');
 
-    const downloading = projectHarmonyOtaUi({ ...base, downloading: true });
+    const downloading = projectHarmonyOtaUi({ ...base, downloading: true, hasNewVersion: true, availableVersionCode: 3, availableVersionName: '0.1.6.3808' });
     assert.equal(downloading.updateStage, 'downloading');
+    assert.equal(downloading.showAvailableModal, false);
     assert.equal(downloading.backgroundDownload.status, 'downloading');
+    assert.equal(downloading.backgroundDownload.versionCode, 3);
+    assert.equal(downloading.backgroundDownload.versionName, '0.1.6.3808');
     assert.equal(downloading.otaButtonView.label, '下载更新中 50%');
     assert.equal(downloading.isUpToDate, false);
 
-    const ready = projectHarmonyOtaUi({ ...base, readyVersionCode: 2, readyVersionName: '0.1.6.3807' });
+    const ready = projectHarmonyOtaUi({ ...base, readyVersionCode: 2, readyVersionName: '0.1.6.3807', hasNewVersion: true });
     assert.equal(ready.updateStage, 'ready');
+    assert.equal(ready.showAvailableModal, false);
     assert.equal(ready.backgroundDownload.percent, 100);
+    assert.equal(ready.backgroundDownload.versionCode, 2);
+    assert.equal(ready.backgroundDownload.versionName, '0.1.6.3807');
     assert.equal(ready.otaButtonView.label, '立即应用 0.1.6.3807');
 
-    const available = projectHarmonyOtaUi({ ...base, hasNewVersion: true, availableVersionName: '0.1.6.3808' });
+    const available = projectHarmonyOtaUi({ ...base, hasNewVersion: true, availableVersionCode: 3, availableVersionName: '0.1.6.3808' });
+    assert.equal(available.showAvailableModal, true);
     assert.equal(available.otaButtonView.label, '下载更新 0.1.6.3808');
     assert.equal(available.otaButtonView.action, 'downloadAndInstall');
 
-    // Table swap: force check label even when ready
-    const swapped = projectHarmonyOtaUi({ ...base, readyVersionCode: 2, readyVersionName: '0.1.6.3807' }, [
-      { stage: 'idle', downloadStatus: 'idle', buttonAction: 'check', buttonTone: 'neutral', buttonDisabled: true, labelKind: 'CHECK', tooltip: 'locked' },
+    const dismissed = projectHarmonyOtaUi({ ...base, hasNewVersion: true, dismissedAvailable: true, availableVersionName: '0.1.6.3808' });
+    assert.equal(dismissed.showAvailableModal, false);
+
+    // Table swap: force check label and suppress modal even when available
+    const swapped = projectHarmonyOtaUi({ ...base, hasNewVersion: true, readyVersionCode: 2, readyVersionName: '0.1.6.3807' }, [
+      { stage: 'idle', downloadStatus: 'idle', buttonAction: 'check', buttonTone: 'neutral', buttonDisabled: true, showAvailableModal: false, labelKind: 'CHECK', tooltip: 'locked' },
     ]);
     assert.equal(swapped.updateStage, 'idle');
+    assert.equal(swapped.showAvailableModal, false);
     assert.equal(swapped.otaButtonView.label, '检查更新');
     assert.equal(swapped.otaButtonView.disabled, true);
   `);
