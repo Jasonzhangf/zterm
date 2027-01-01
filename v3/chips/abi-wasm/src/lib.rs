@@ -19,6 +19,7 @@ mod domain_transport_ops;
 mod domain_update_ops;
 mod domain_wave5_io_ops;
 mod domain_wave5_rw_ops;
+mod domain_wave6_ops;
 mod domain_workspace_ops;
 
 use std::sync::{Mutex, OnceLock};
@@ -74,6 +75,9 @@ pub use domain_wave5_io_ops::{
 pub use domain_wave5_rw_ops::{
     COLD_OP_CONFIG_FORM_EVAL, COLD_OP_SEMANTICS_MISC_EVAL, COLD_OP_SUPERHUB_DROP_EVAL,
     COLD_OP_TOUCH_GESTURES_EVAL,
+};
+pub use domain_wave6_ops::{
+    COLD_OP_CLI_POLICY_EVAL, COLD_OP_DESKTOP_GATEWAY_POLICY_EVAL, COLD_OP_IOS_WIN_POLICY_EVAL,
 };
 
 pub const WASM_ABI_VERSION: u32 = 1;
@@ -836,5 +840,28 @@ mod tests {
             r#"{"op":"clamp-number","rawInput":"  450px","fallback":1000,"min":200,"max":3000}"#,
         );
         assert_eq!(cf["value"], 450);
+    }
+
+    #[test]
+    fn cold_wave_a6_ops_roundtrip() {
+        let cli = call_json(
+            COLD_OP_CLI_POLICY_EVAL,
+            r#"{"op":"account-slot-server-error","isJsonContentType":true,"isErrorEnvelope":true,"rawServerCode":"auth_invalid","httpStatus":401}"#,
+        );
+        assert_eq!(cli["definitiveRejection"], true);
+        assert_eq!(cli["resolvedCode"], "auth_invalid");
+
+        let gw = call_json(
+            COLD_OP_DESKTOP_GATEWAY_POLICY_EVAL,
+            r#"{"op":"command-admission","wireValid":true,"commandType":"session.open","commandId":"c1","generation":2,"generationIsSafeInt":true,"currentGeneration":1,"hasExecutor":true}"#,
+        );
+        assert_eq!(gw["kind"], "admit");
+        assert_eq!(gw["admitted"], true);
+
+        let iw = call_json(
+            COLD_OP_IOS_WIN_POLICY_EVAL,
+            r#"{"op":"admit-native-bridges","hasBridge":true,"hasTransport":true,"hasLifecycle":true,"hasPermissions":true,"hasIme":true}"#,
+        );
+        assert_eq!(iw["verdict"], "admitted");
     }
 }

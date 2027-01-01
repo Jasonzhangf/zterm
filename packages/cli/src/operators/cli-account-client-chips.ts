@@ -3,11 +3,14 @@ import type {
   AccountClientErrorCode,
   AccountClientStage,
 } from '../account-client.js';
+import { makeV3Chip } from '../../../shared/src/chips/v3-chip-wasm.js';
 import { matchPolicyTable, tableExpr as E } from '../../../shared/src/operators/table-match.js';
 
 interface WasmCliAccountClientChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
 }
+
+const evalCliPolicy = makeV3Chip<Record<string, unknown>, Record<string, unknown>>('cli_policy_eval');
 
 // ---------------------------------------------------------------------------
 // 1. CLI Account Slot Server Error Envelope & HTTP Status Match Policy
@@ -59,42 +62,57 @@ export interface CliAccountSlotServerErrorOutput {
   readonly resolvedCode: AccountClientErrorCode | null;
 }
 
+function evalSlotServerErrorTable(
+  table: readonly CliAccountSlotServerErrorRow[],
+  input: CliAccountSlotServerErrorHotInput,
+): CliAccountSlotServerErrorOutput {
+  const knownPairs = [
+    'invalid_request:400',
+    'invalid_slot_config:400',
+    'invalid_device_set:400',
+    'auth_invalid:401',
+    'device_cleanup_rejected:409',
+    'request_too_large:413',
+    'slot_config_unavailable:503',
+    'persistence_failed:503',
+  ];
+  const rawCode = E.when(E.eq(E.get('input.rawServerCode'), null), '', E.get('input.rawServerCode'));
+  const envelopeEligible = E.and(
+    E.get('input.isJsonContentType'),
+    E.get('input.isErrorEnvelope'),
+    E.ne(rawCode, ''),
+  );
+  const candidate = E.concat(rawCode, ':', E.get('input.httpStatus'));
+  return matchPolicyTable<CliAccountSlotServerErrorOutput>({
+    table,
+    input,
+    factExprs: {
+      envelopeEligible,
+      matchedPairKey: E.when(
+        E.and(envelopeEligible, E.contains(knownPairs, candidate)),
+        candidate,
+        'unmatched',
+      ),
+    },
+    outputFields: ['definitiveRejection', 'resolvedCode'],
+  });
+}
+
 export const CLI_ACCOUNT_SLOT_SERVER_ERROR_CHIPS: WasmCliAccountClientChip<
   readonly CliAccountSlotServerErrorRow[],
   CliAccountSlotServerErrorHotInput,
   CliAccountSlotServerErrorOutput
 > = {
   run(table, input) {
-    const knownPairs = [
-      'invalid_request:400',
-      'invalid_slot_config:400',
-      'invalid_device_set:400',
-      'auth_invalid:401',
-      'device_cleanup_rejected:409',
-      'request_too_large:413',
-      'slot_config_unavailable:503',
-      'persistence_failed:503',
-    ];
-    const rawCode = E.when(E.eq(E.get('input.rawServerCode'), null), '', E.get('input.rawServerCode'));
-    const envelopeEligible = E.and(
-      E.get('input.isJsonContentType'),
-      E.get('input.isErrorEnvelope'),
-      E.ne(rawCode, ''),
-    );
-    const candidate = E.concat(rawCode, ':', E.get('input.httpStatus'));
-    return matchPolicyTable<CliAccountSlotServerErrorOutput>({
-      table,
-      input,
-      factExprs: {
-        envelopeEligible,
-        matchedPairKey: E.when(
-          E.and(envelopeEligible, E.contains(knownPairs, candidate)),
-          candidate,
-          'unmatched',
-        ),
-      },
-      outputFields: ['definitiveRejection', 'resolvedCode'],
+    const useWasm = table === CLI_ACCOUNT_SLOT_SERVER_ERROR_TABLE;
+    const out = useWasm && evalCliPolicy({
+      op: 'account-slot-server-error',
+      isJsonContentType: Boolean(input.isJsonContentType),
+      isErrorEnvelope: Boolean(input.isErrorEnvelope),
+      rawServerCode: input.rawServerCode ?? null,
+      httpStatus: input.httpStatus,
     });
+    return (out as CliAccountSlotServerErrorOutput | false) || evalSlotServerErrorTable(table, input);
   },
 };
 
@@ -133,36 +151,66 @@ export interface CliAccountSlotHttpActionHotInput {
   readonly definitiveRejection: boolean;
 }
 
+function evalSlotHttpActionTable(
+  table: readonly CliAccountSlotHttpActionRow[],
+  input: CliAccountSlotHttpActionHotInput,
+): string {
+  return matchPolicyTable<string>({
+    table,
+    input,
+    factExprs: {
+      isUncertainSlotWrite: E.and(
+        E.eq(E.get('input.stage'), 'slot-write'),
+        E.not(E.get('input.definitiveRejection')),
+      ),
+      statusBucket: E.when(
+        E.eq(E.get('input.httpStatus'), 401),
+        '401',
+        E.when(
+          E.eq(E.get('input.httpStatus'), 400),
+          '400',
+          E.when(
+            E.eq(E.get('input.httpStatus'), 409),
+            '409',
+            E.when(E.eq(E.get('input.httpStatus'), 413), '413', '503_or_other'),
+          ),
+        ),
+      ),
+    },
+    scalarField: 'actionText',
+  });
+}
+
+interface AccountActionFallback<TTable, TInput, TAction> {
+  (table: TTable, input: TInput): TAction;
+}
+
+function runAccountActionChip<TTable, TInput, TAction extends string>(
+  table: TTable,
+  defaultTable: TTable,
+  op: string,
+  fields: Record<string, unknown>,
+  input: TInput,
+  fallback: AccountActionFallback<TTable, TInput, TAction>,
+): TAction {
+  const out = table === defaultTable && evalCliPolicy({ op, ...fields });
+  return ((out && out.action) as TAction | false) || fallback(table, input);
+}
+
 export const CLI_ACCOUNT_SLOT_HTTP_ACTION_CHIPS: WasmCliAccountClientChip<
   readonly CliAccountSlotHttpActionRow[],
   CliAccountSlotHttpActionHotInput,
   string
 > = {
   run(table, input) {
-    return matchPolicyTable<string>({
+    return runAccountActionChip(
       table,
+      CLI_ACCOUNT_SLOT_HTTP_ACTION_TABLE,
+      'account-slot-http-action',
+      { stage: input.stage, httpStatus: input.httpStatus, definitiveRejection: Boolean(input.definitiveRejection) },
       input,
-      factExprs: {
-        isUncertainSlotWrite: E.and(
-          E.eq(E.get('input.stage'), 'slot-write'),
-          E.not(E.get('input.definitiveRejection')),
-        ),
-        statusBucket: E.when(
-          E.eq(E.get('input.httpStatus'), 401),
-          '401',
-          E.when(
-            E.eq(E.get('input.httpStatus'), 400),
-            '400',
-            E.when(
-              E.eq(E.get('input.httpStatus'), 409),
-              '409',
-              E.when(E.eq(E.get('input.httpStatus'), 413), '413', '503_or_other'),
-            ),
-          ),
-        ),
-      },
-      scalarField: 'actionText',
-    });
+      evalSlotHttpActionTable,
+    );
   },
 };
 
@@ -202,30 +250,44 @@ export interface CliAccountHttpResponseGateHotInput {
   readonly responseOk: boolean;
 }
 
+function evalHttpResponseGateTable(
+  table: readonly CliAccountHttpResponseGateRow[],
+  input: CliAccountHttpResponseGateHotInput,
+): CliAccountHttpResponseGateAction {
+  const isSlotStage = E.or(
+    E.eq(E.get('input.stage'), 'slot-read'),
+    E.eq(E.get('input.stage'), 'slot-write'),
+  );
+  return matchPolicyTable<CliAccountHttpResponseGateAction>({
+    table,
+    input,
+    factExprs: {
+      isSlotStage,
+      isNonSlotAuthStatus: E.and(
+        E.not(isSlotStage),
+        E.or(E.eq(E.get('input.httpStatus'), 401), E.eq(E.get('input.httpStatus'), 403)),
+      ),
+      isSlotNotFoundStatus: E.and(isSlotStage, E.eq(E.get('input.httpStatus'), 404)),
+      responseOk: E.get('input.responseOk'),
+    },
+    scalarField: 'action',
+  });
+}
+
 export const CLI_ACCOUNT_HTTP_RESPONSE_GATE_CHIPS: WasmCliAccountClientChip<
   readonly CliAccountHttpResponseGateRow[],
   CliAccountHttpResponseGateHotInput,
   CliAccountHttpResponseGateAction
 > = {
   run(table, input) {
-    const isSlotStage = E.or(
-      E.eq(E.get('input.stage'), 'slot-read'),
-      E.eq(E.get('input.stage'), 'slot-write'),
-    );
-    return matchPolicyTable<CliAccountHttpResponseGateAction>({
+    return runAccountActionChip(
       table,
+      CLI_ACCOUNT_HTTP_RESPONSE_GATE_TABLE,
+      'account-http-response-gate',
+      { stage: input.stage, httpStatus: input.httpStatus, responseOk: Boolean(input.responseOk) },
       input,
-      factExprs: {
-        isSlotStage,
-        isNonSlotAuthStatus: E.and(
-          E.not(isSlotStage),
-          E.or(E.eq(E.get('input.httpStatus'), 401), E.eq(E.get('input.httpStatus'), 403)),
-        ),
-        isSlotNotFoundStatus: E.and(isSlotStage, E.eq(E.get('input.httpStatus'), 404)),
-        responseOk: E.get('input.responseOk'),
-      },
-      scalarField: 'action',
-    });
+      evalHttpResponseGateTable,
+    );
   },
 };
 
@@ -286,31 +348,52 @@ function parseRelayUrl(rawInput: string): URL | null {
   }
 }
 
+function buildParsedUrlFacts(url: URL): CliAccountRelayUrlValidateHostFacts {
+  const isHttpOrHttpsProtocol = url.protocol === 'http:' || url.protocol === 'https:';
+  const hasNoQueryOrHash = url.search.length === 0 && url.hash.length === 0;
+  const normalized = new URL(url.toString());
+  const slash = (url.pathname.endsWith('/') && '') || '/';
+  normalized.pathname = url.pathname + slash;
+  return {
+    hasNonEmptyString: true,
+    isParseableUrl: true,
+    isHttpOrHttpsProtocol,
+    hasNoQueryOrHash,
+    normalizedUrl: normalized.toString(),
+  };
+}
+
 function classifyRelayUrlHostFacts(rawInput: unknown): CliAccountRelayUrlValidateHostFacts {
   const hasNonEmptyString =
     typeof rawInput === 'string' && rawInput.trim().length > 0;
-  const parsed = hasNonEmptyString ? parseRelayUrl(rawInput as string) : null;
-  const refused = {
+  const parsed = (hasNonEmptyString && parseRelayUrl(rawInput as string)) || null;
+  const refused: CliAccountRelayUrlValidateHostFacts = {
     hasNonEmptyString,
     isParseableUrl: false,
     isHttpOrHttpsProtocol: false,
     hasNoQueryOrHash: false,
     normalizedUrl: '',
   };
-  const buildParsedUrlResult = (url: URL) => {
-    const isHttpOrHttpsProtocol = url.protocol === 'http:' || url.protocol === 'https:';
-    const hasNoQueryOrHash = url.search.length === 0 && url.hash.length === 0;
-    const normalized = new URL(url.toString());
-    normalized.pathname = url.pathname.endsWith('/') ? url.pathname : url.pathname + '/';
-    return {
-      hasNonEmptyString: true,
-      isParseableUrl: true,
-      isHttpOrHttpsProtocol,
-      hasNoQueryOrHash,
-      normalizedUrl: normalized.toString(),
-    };
-  };
-  return parsed ? buildParsedUrlResult(parsed) : refused;
+  return (parsed && buildParsedUrlFacts(parsed)) || refused;
+}
+
+function evalRelayUrlValidateTable(
+  table: readonly CliAccountRelayUrlValidateRow[],
+  input: CliAccountRelayUrlValidateHotInput,
+): CliAccountRelayUrlValidateOutput {
+  const facts = classifyRelayUrlHostFacts(input.rawInput);
+  return matchPolicyTable<CliAccountRelayUrlValidateOutput>({
+    table,
+    input: facts,
+    factExprs: {
+      hasNonEmptyString: E.get('input.hasNonEmptyString'),
+      isParseableUrl: E.get('input.isParseableUrl'),
+      isHttpOrHttpsProtocol: E.get('input.isHttpOrHttpsProtocol'),
+      hasNoQueryOrHash: E.get('input.hasNoQueryOrHash'),
+    },
+    outputFields: ['action', 'errorMessage'],
+    outputExprs: { normalizedUrl: E.get('input.normalizedUrl') },
+  });
 }
 
 export const CLI_ACCOUNT_RELAY_URL_VALIDATE_CHIPS: WasmCliAccountClientChip<
@@ -319,18 +402,12 @@ export const CLI_ACCOUNT_RELAY_URL_VALIDATE_CHIPS: WasmCliAccountClientChip<
   CliAccountRelayUrlValidateOutput
 > = {
   run(table, input) {
-    const facts = classifyRelayUrlHostFacts(input.rawInput);
-    return matchPolicyTable<CliAccountRelayUrlValidateOutput>({
-      table,
-      input: facts,
-      factExprs: {
-        hasNonEmptyString: E.get('input.hasNonEmptyString'),
-        isParseableUrl: E.get('input.isParseableUrl'),
-        isHttpOrHttpsProtocol: E.get('input.isHttpOrHttpsProtocol'),
-        hasNoQueryOrHash: E.get('input.hasNoQueryOrHash'),
-      },
-      outputFields: ['action', 'errorMessage'],
-      outputExprs: { normalizedUrl: E.get('input.normalizedUrl') },
+    const useWasm = table === CLI_ACCOUNT_RELAY_URL_VALIDATE_TABLE;
+    const rawString = (typeof input.rawInput === 'string' && input.rawInput) || null;
+    const out = useWasm && evalCliPolicy({
+      op: 'account-relay-url-validate',
+      rawInput: rawString,
     });
+    return (out as CliAccountRelayUrlValidateOutput | false) || evalRelayUrlValidateTable(table, input);
   },
 };

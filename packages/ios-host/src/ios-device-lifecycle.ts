@@ -5,10 +5,7 @@
  * Forbidden: raw native objects, UI truth, domain state, terminal data stream.
  */
 import type { Disposable } from '@zterm/runtime-contracts';
-import {
-  IOS_APP_STATE_PROJECTION_CHIP,
-  IOS_DEVICE_LIFECYCLE_SIGNAL_CHIP,
-} from './operators/host-validation-chips.ts';
+import { evalV3ChipCold } from '@zterm/shared/chips/v3-chip-wasm';
 
 export const IOS_LIFECYCLE_CHANNEL = 'zterm:ios:lifecycle' as const;
 
@@ -20,7 +17,14 @@ export type IosDeviceLifecycleSignal =
   | 'network-status-change';
 
 export function isIosDeviceLifecycleSignal(value: unknown): value is IosDeviceLifecycleSignal {
-  return IOS_DEVICE_LIFECYCLE_SIGNAL_CHIP.run({ value }).valid;
+  const out = evalV3ChipCold<Record<string, unknown>, { isSignal: boolean }>(
+    'ios_win_policy_eval',
+    {
+      op: 'is-device-lifecycle-signal',
+      value: (typeof value === 'string' && value) || '',
+    },
+  );
+  return out.isSignal;
 }
 
 function failLifecycle(message: string): never {
@@ -34,20 +38,30 @@ export function projectAppStateChange(appState: {
   batteryLevel?: number;
 }): IosDeviceLifecycleSignal {
   const hasState = typeof appState === 'object' && appState !== null;
-  const projection = hasState
-    ? IOS_APP_STATE_PROJECTION_CHIP.run({
-        hasState,
-        isActive: appState.isActive === true,
-        batteryLevelPresent: appState.batteryLevel !== undefined,
-        batteryLevel: appState.batteryLevel ?? 0,
-      })
-    : null;
-  return !projection || projection.invalid ? failLifecycle('appState is required') : projection.signal;
+  const req: Record<string, unknown> = {
+    op: 'project-app-state-change',
+    hasState,
+    isActive: Boolean(hasState && appState.isActive === true),
+  };
+  const setBattery = hasState && typeof appState.batteryLevel === 'number' && Object.assign(req, { batteryLevel: appState.batteryLevel });
+  void setBattery;
+  const out = evalV3ChipCold<Record<string, unknown>, { signal: string }>('ios_win_policy_eval', req);
+  const invalid = out.signal === 'invalid' && failLifecycle('appState is required');
+  void invalid;
+  return out.signal as IosDeviceLifecycleSignal;
+}
+
+interface IosAppStateListener {
+  (state: { isActive: boolean; isMultiTasking: boolean }): void;
+}
+
+interface IosDeviceLifecycleListener {
+  (signal: IosDeviceLifecycleSignal): void;
 }
 
 export interface IosDeviceLifecycleBridge {
   getAppState(): { isActive: boolean; isMultiTasking: boolean; batteryLevel?: number };
-  addAppStateListener(listener: (state: { isActive: boolean; isMultiTasking: boolean }) => void): Disposable;
+  addAppStateListener(listener: IosAppStateListener): Disposable;
 }
 
 /**
@@ -55,14 +69,14 @@ export interface IosDeviceLifecycleBridge {
  * No raw native objects escape this boundary.
  */
 export function createIosDeviceLifecycleManager(bridge: IosDeviceLifecycleBridge) {
-  return {
-    getCurrentSignal(): IosDeviceLifecycleSignal {
-      return projectAppStateChange(bridge.getAppState());
-    },
-    subscribe(listener: (signal: IosDeviceLifecycleSignal) => void): Disposable {
-      return bridge.addAppStateListener((state) => {
-        listener(projectAppStateChange(state));
-      });
-    },
-  };
+  function getCurrentSignal(): IosDeviceLifecycleSignal {
+    return projectAppStateChange(bridge.getAppState());
+  }
+  function subscribe(listener: IosDeviceLifecycleListener): Disposable {
+    function handleState(state: { isActive: boolean; isMultiTasking: boolean }) {
+      listener(projectAppStateChange(state));
+    }
+    return bridge.addAppStateListener(handleState);
+  }
+  return { getCurrentSignal, subscribe };
 }

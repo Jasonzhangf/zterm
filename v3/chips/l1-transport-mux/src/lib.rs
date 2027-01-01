@@ -11,6 +11,7 @@
 //!   isolated from `authToken`.
 //! - ICE ranking obeys `LAN -> UDP direct -> rtc-direct -> Tailscale -> rtc-relay`.
 
+pub mod cli_and_gateway;
 pub mod diagnostics_and_session;
 pub mod flow_retry;
 pub mod foreground_resume;
@@ -20,6 +21,24 @@ pub mod mux_routing;
 pub mod tailscale_probe;
 pub mod traversal_helpers;
 
+pub use cli_and_gateway::{
+    eval_account_http_response_gate, eval_account_relay_url_validate,
+    eval_account_slot_http_action, eval_account_slot_server_error, eval_attempt_failure_map,
+    eval_channel_opened_admission, eval_desktop_command_admission, eval_desktop_command_wire_valid,
+    eval_desktop_gateway_error_code, eval_desktop_result_wire_valid, eval_exec_session_select,
+    eval_mux_error_disposition, eval_mux_ready_admission, eval_target_response_settle,
+    AccountHttpResponseGateAction, AccountRelayUrlValidateAction, AccountRelayUrlValidateOut,
+    AccountSlotServerErrorOut, AttemptFailureMapOut, ChannelOpenedAdmissionAction,
+    CliAndGatewayPolicy, DesktopCommandAdmissionKind, DesktopCommandAdmissionOut,
+    ExecSessionSelectAction, ExecTargetKind, MuxErrorDispositionAction, MuxReadyAdmissionAction,
+    TargetResponseSettlementAction, ACCOUNT_HTTP_RESPONSE_GATE_RULES,
+    ACCOUNT_RELAY_URL_VALIDATE_RULES, ACCOUNT_SLOT_FALLBACK_ACTION,
+    ACCOUNT_SLOT_HTTP_ACTION_BY_STATUS, ACCOUNT_SLOT_SERVER_ERROR_PAIRS,
+    ACCOUNT_SLOT_UNCERTAIN_WRITE_ACTION, ATTEMPT_FAILURE_FIXED_CODES, CATALOG_REQUEST_KINDS,
+    CHANNEL_OPENED_ADMISSION_RULES, CLI_AND_GATEWAY_CHIP_ID, DEFAULT_CLI_AND_GATEWAY_POLICY,
+    DESKTOP_COMMAND_ADMISSION_RULES, EXEC_SESSION_SELECT_RULES, JS_MAX_SAFE_INTEGER,
+    MUX_ERROR_DISPOSITION_RULES, MUX_READY_ADMISSION_RULES, TARGET_RESPONSE_SETTLE_RULES,
+};
 pub use diagnostics_and_session::{
     eval_exact_identity_rejection_message, eval_mux_channel_close_disposition,
     eval_mux_channel_control_status_outcome, eval_reconnect_probe_fallback_action,

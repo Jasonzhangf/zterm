@@ -9,13 +9,12 @@ import type {
   RuntimeGateway,
   RuntimeSnapshot,
 } from '@zterm/runtime-contracts';
-import { IOS_CONTROL_PAYLOAD_CHIP, IOS_HOST_LIFECYCLE_SIGNAL_CHIP } from './operators/host-validation-chips.ts';
+import { evalV3ChipCold } from '@zterm/shared/chips/v3-chip-wasm';
+import { IOS_CONTROL_PAYLOAD_CHIP } from './operators/host-validation-chips.ts';
 
 export const IOS_COMMAND_CHANNEL = 'zterm:ios:command' as const;
 export const IOS_EVENT_CHANNEL = 'zterm:ios:event' as const;
 export const IOS_SNAPSHOT_CHANNEL = 'zterm:ios:snapshot' as const;
-
-const KNOWN_COMMANDS = new Set(['session.open', 'session.close', 'session.list']);
 
 export interface IosCommandWire {
   readonly commandType: string;
@@ -39,10 +38,22 @@ export interface IosSnapshotWire extends RuntimeSnapshot {
   readonly generation: number;
 }
 
+interface IosOpenDataStreamFn {
+  (request: DataStreamRequest): Promise<DataStreamHandle>;
+}
+
+interface IosEventListenerFn {
+  (event: RuntimeEvent): void;
+}
+
 export interface IosHostTransport {
   execute(wire: IosCommandWire): Promise<IosCommandResultWire>;
   readSnapshot(): Promise<IosSnapshotWire>;
-  openDataStream?(request: DataStreamRequest): Promise<DataStreamHandle>;
+  openDataStream?: IosOpenDataStreamFn;
+}
+
+function evalHostPolicy<TRes>(req: Record<string, unknown>): TRes {
+  return evalV3ChipCold<Record<string, unknown>, TRes>('ios_win_policy_eval', req);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -57,13 +68,13 @@ function failError(message: string): never {
   throw new Error(message);
 }
 
-function assertBusinessPayload(value: unknown, field: string): void {
+function checkControlPayload(value: unknown, field: string) {
   const validation = IOS_CONTROL_PAYLOAD_CHIP.run({ payload: value });
-  const offendingField = validation.offendingPath ? field + '.' + validation.offendingPath : field;
-  const check = validation.ok
-    ? () => undefined
-    : () => failType(offendingField + ' contains control field: ' + validation.offendingKey);
-  check();
+  const offendingField = (validation.offendingPath && field + '.' + validation.offendingPath) || field;
+  return {
+    hasControlKey: !validation.ok,
+    message: offendingField + ' contains control field: ' + validation.offendingKey,
+  };
 }
 
 function parseJson(value: string, field: string): Record<string, unknown> {
@@ -73,33 +84,72 @@ function parseJson(value: string, field: string): Record<string, unknown> {
   } catch {
     throw new TypeError(field + ' must be valid JSON');
   }
-  return isRecord(parsed) ? parsed : failType(field + ' must be an object');
+  const ok = isRecord(parsed);
+  const bad = !ok && failType(field + ' must be an object');
+  void bad;
+  return parsed as Record<string, unknown>;
 }
 
-function requireString(record: Record<string, unknown>, key: string, field: string): string {
+function asTrimmedString(record: Record<string, unknown>, key: string): string {
   const value = record[key];
-  return typeof value === 'string' && value.trim()
-    ? value
-    : failType(field + '.' + key + ' must be non-empty');
+  return (typeof value === 'string' && value.trim()) || '';
 }
 
-function requireGeneration(record: Record<string, unknown>, field: string): number {
+function asRawString(record: Record<string, unknown>, key: string): string {
+  const value = record[key];
+  return (typeof value === 'string' && value) || '';
+}
+
+function asGeneration(record: Record<string, unknown>): number {
   const generation = record.generation;
-  return Number.isSafeInteger(generation) && (generation as number) >= 1
-    ? (generation as number)
-    : failType(field + '.generation must be a positive integer');
+  const box = { value: -1 };
+  const set = Number.isSafeInteger(generation) && Object.assign(box, { value: generation });
+  void set;
+  return box.value;
+}
+
+function checkHostPolicy(
+  req: Record<string, unknown>,
+  messages: Record<string, string>,
+  fallback: string,
+): void {
+  const out = evalHostPolicy<{ verdict: string }>(req);
+  const bad = out.verdict !== 'admitted' && failType(messages[out.verdict] || fallback);
+  void bad;
 }
 
 function decodeCommandObject(record: Record<string, unknown>): IosCommandWire {
-  const commandType = requireString(record, 'commandType', 'command');
-  const commandId = KNOWN_COMMANDS.has(commandType)
-    ? requireString(record, 'commandId', 'command')
-    : failType('unknown command: ' + commandType);
-  const correlationId = requireString(record, 'correlationId', 'command');
   const hasParams = Object.prototype.hasOwnProperty.call(record, 'params');
-  const checkParams = hasParams ? () => assertBusinessPayload(record.params, 'command.params') : () => failType('command.params is required');
-  checkParams();
-  return { commandType, commandId, correlationId, params: record.params, generation: requireGeneration(record, 'command') };
+  const control = (hasParams && checkControlPayload(record.params, 'command.params')) || { hasControlKey: false, message: '' };
+  const commandType = asRawString(record, 'commandType');
+  checkHostPolicy(
+    {
+      op: 'validate-host-command',
+      commandType: asTrimmedString(record, 'commandType'),
+      commandId: asTrimmedString(record, 'commandId'),
+      correlationId: asTrimmedString(record, 'correlationId'),
+      hasParams,
+      hasControlKey: control.hasControlKey,
+      generation: asGeneration(record),
+    },
+    {
+      'empty-command-type': 'command.commandType must be non-empty',
+      'unknown-command': 'unknown command: ' + commandType,
+      'empty-command-id': 'command.commandId must be non-empty',
+      'empty-correlation-id': 'command.correlationId must be non-empty',
+      'missing-params': 'command.params is required',
+      'control-field-rejected': control.message,
+      'invalid-generation': 'command.generation must be a positive integer',
+    },
+    'invalid command',
+  );
+  return {
+    commandType,
+    commandId: asRawString(record, 'commandId'),
+    correlationId: asRawString(record, 'correlationId'),
+    params: record.params,
+    generation: record.generation as number,
+  };
 }
 
 export function decodeIosCommand(value: string): IosCommandWire {
@@ -107,45 +157,102 @@ export function decodeIosCommand(value: string): IosCommandWire {
 }
 
 export function encodeIosCommand(command: IosCommandWire): string {
-  return JSON.stringify(decodeCommandObject(command as unknown as Record<string, unknown>));
+  const record: Record<string, unknown> = {
+    commandType: command.commandType,
+    commandId: command.commandId,
+    correlationId: command.correlationId,
+    params: command.params,
+    generation: command.generation,
+  };
+  return JSON.stringify(decodeCommandObject(record));
 }
 
 export function decodeIosEvent(value: string): IosEventWire {
   const record = parseJson(value, 'event');
-  const eventType = requireString(record, 'eventType', 'event');
   const hasPayload = Object.prototype.hasOwnProperty.call(record, 'payload');
-  const checkPayload = hasPayload ? () => assertBusinessPayload(record.payload, 'event.payload') : () => failType('event.payload is required');
-  checkPayload();
+  const control = (hasPayload && checkControlPayload(record.payload, 'event.payload')) || { hasControlKey: false, message: '' };
   const correlationId = record.correlationId;
-  const validCorr = correlationId === undefined || typeof correlationId === 'string';
-  return validCorr
-    ? { eventType, correlationId, payload: record.payload, generation: requireGeneration(record, 'event') }
-    : failType('event.correlationId must be a string');
+  checkHostPolicy(
+    {
+      op: 'validate-host-event',
+      eventType: asTrimmedString(record, 'eventType'),
+      hasPayload,
+      hasControlKey: control.hasControlKey,
+      correlationIdValid: correlationId === undefined || typeof correlationId === 'string',
+      generation: asGeneration(record),
+    },
+    {
+      'empty-event-type': 'event.eventType must be non-empty',
+      'missing-payload': 'event.payload is required',
+      'control-field-rejected': control.message,
+      'invalid-correlation-id': 'event.correlationId must be a string',
+      'invalid-generation': 'event.generation must be a positive integer',
+    },
+    'invalid event',
+  );
+  return {
+    eventType: asRawString(record, 'eventType'),
+    correlationId: correlationId as string | undefined,
+    payload: record.payload,
+    generation: record.generation as number,
+  };
 }
 
 export function decodeIosSnapshot(value: string): IosSnapshotWire {
   const record = parseJson(value, 'snapshot');
-  const revision = record.revision;
-  const validRev = Number.isSafeInteger(revision) && (revision as number) >= 0;
-  const validData = Object.prototype.hasOwnProperty.call(record, 'data') && isRecord(record.data);
-  const checkSnapshot = !validRev
-    ? () => failType('snapshot.revision must be non-negative')
-    : !validData
-      ? () => failType('snapshot.data must be an object')
-      : () => assertBusinessPayload(record.data, 'snapshot.data');
-  checkSnapshot();
-  return { revision: revision as number, generation: requireGeneration(record, 'snapshot'), data: record.data as Record<string, unknown> };
+  const hasObjectData = Object.prototype.hasOwnProperty.call(record, 'data') && isRecord(record.data);
+  const control = (hasObjectData && checkControlPayload(record.data, 'snapshot.data')) || { hasControlKey: false, message: '' };
+  const req: Record<string, unknown> = {
+    op: 'validate-host-snapshot',
+    revision: -1,
+    hasObjectData,
+    hasControlKey: control.hasControlKey,
+    generation: asGeneration(record),
+  };
+  const setRev = Number.isSafeInteger(record.revision) && Object.assign(req, { revision: record.revision });
+  void setRev;
+  checkHostPolicy(
+    req,
+    {
+      'invalid-revision': 'snapshot.revision must be non-negative',
+      'invalid-data': 'snapshot.data must be an object',
+      'control-field-rejected': control.message,
+      'invalid-generation': 'snapshot.generation must be a positive integer',
+    },
+    'invalid snapshot',
+  );
+  return {
+    revision: record.revision as number,
+    generation: record.generation as number,
+    data: record.data as Record<string, unknown>,
+  };
 }
 
 export type IosLifecycleSignal = 'foreground-resume' | 'background-entered';
 
 export function isIosLifecycleSignal(value: unknown): value is IosLifecycleSignal {
-  return IOS_HOST_LIFECYCLE_SIGNAL_CHIP.run({ value }).valid;
+  const out = evalHostPolicy<{ isSignal: boolean }>({
+    op: 'is-host-lifecycle-signal',
+    value: (typeof value === 'string' && value) || '',
+  });
+  return out.isSignal;
+}
+
+function enforceGeneration(
+  verdict: string,
+  incomingGeneration: number,
+  currentGeneration: number,
+  staleLabel: string,
+): void {
+  const stale = verdict === 'stale-generation' && failError(staleLabel + ' ' + incomingGeneration + ' < current ' + currentGeneration);
+  const mismatch = verdict === 'identity-mismatch' && failError('command result identity mismatch');
+  void stale;
+  void mismatch;
 }
 
 export class IosHostGateway implements RuntimeGateway {
   #generation = 0;
-  readonly #listeners = new Set<(event: RuntimeEvent) => void>();
+  readonly #listeners = new Set<IosEventListenerFn>();
 
   constructor(private readonly transport: IosHostTransport) {}
 
@@ -159,45 +266,66 @@ export class IosHostGateway implements RuntimeGateway {
       generation,
     });
     const result = await this.transport.execute(wire);
-    const validate = result.generation < this.#generation
-      ? () => failError('stale generation ' + result.generation + ' < current ' + this.#generation)
-      : result.generation !== generation || result.commandId !== command.commandId
-        ? () => failError('command result identity mismatch')
-        : () => undefined;
-    validate();
+    const out = evalHostPolicy<{ verdict: string }>({
+      op: 'check-host-generation',
+      currentGeneration: this.#generation,
+      expectedGeneration: generation,
+      incomingGeneration: result.generation,
+      commandIdMatches: result.commandId === command.commandId,
+      requireExactMatch: true,
+    });
+    enforceGeneration(out.verdict, result.generation, this.#generation, 'stale generation');
     this.#generation = result.generation;
     return result.outcome as ControlOutcome<R>;
   }
 
-  subscribe(listener: (event: RuntimeEvent) => void): Disposable {
+  subscribe(listener: IosEventListenerFn): Disposable {
     this.#listeners.add(listener);
-    return { dispose: () => this.#listeners.delete(listener) };
+    const listeners = this.#listeners;
+    function dispose() {
+      listeners.delete(listener);
+    }
+    return { dispose };
   }
 
   async readSnapshot(): Promise<IosSnapshotWire> {
     const snapshot = decodeIosSnapshot(JSON.stringify(await this.transport.readSnapshot()));
-    const validate = snapshot.generation < this.#generation
-      ? () => failError('stale snapshot generation ' + snapshot.generation + ' < current ' + this.#generation)
-      : () => undefined;
-    validate();
+    const out = evalHostPolicy<{ verdict: string }>({
+      op: 'check-host-generation',
+      currentGeneration: this.#generation,
+      expectedGeneration: snapshot.generation,
+      incomingGeneration: snapshot.generation,
+      commandIdMatches: true,
+      requireExactMatch: false,
+    });
+    enforceGeneration(out.verdict, snapshot.generation, this.#generation, 'stale snapshot generation');
     this.#generation = snapshot.generation;
     return snapshot;
   }
 
   async openDataStream(request: DataStreamRequest): Promise<DataStreamHandle> {
-    return this.transport.openDataStream
-      ? this.transport.openDataStream(request)
-      : failError('iOS data stream transport is not configured: ' + request.channelId);
+    const fn = this.transport.openDataStream;
+    const missing = !fn && failError('iOS data stream transport is not configured: ' + request.channelId);
+    void missing;
+    return fn!(request);
   }
 
   async acceptEvent(value: string): Promise<unknown> {
     const event = decodeIosEvent(value);
-    const validate = event.generation < this.#generation
-      ? () => failError('stale generation ' + event.generation + ' < current ' + this.#generation)
-      : () => undefined;
-    validate();
+    const out = evalHostPolicy<{ verdict: string }>({
+      op: 'check-host-generation',
+      currentGeneration: this.#generation,
+      expectedGeneration: event.generation,
+      incomingGeneration: event.generation,
+      commandIdMatches: true,
+      requireExactMatch: false,
+    });
+    enforceGeneration(out.verdict, event.generation, this.#generation, 'stale generation');
     this.#generation = event.generation;
-    Array.from(this.#listeners).forEach((listener) => listener(event));
+    function notifyListener(listener: IosEventListenerFn) {
+      listener(event);
+    }
+    Array.from(this.#listeners).forEach(notifyListener);
     return event.payload;
   }
 

@@ -78,6 +78,9 @@ export const V3_CHIP_COLD_OPS = {
   rw_touch_gestures_eval: 58,
   superhub_drop_eval: 59,
   config_form_eval: 60,
+  cli_policy_eval: 61,
+  desktop_gateway_policy_eval: 62,
+  ios_win_policy_eval: 63,
 } as const;
 
 export type V3ChipColdOp = keyof typeof V3_CHIP_COLD_OPS;

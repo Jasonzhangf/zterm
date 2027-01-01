@@ -1,5 +1,5 @@
 // @policy-table
-import { evalNetworkWasm } from '@zterm/shared/remote-window/zterm-network-wasm';
+import { evalV3ChipCold } from '@zterm/shared/chips/v3-chip-wasm';
 
 export interface IosNativeBridgeDeps<B, T, L, P, I> {
   readonly bridge: B;
@@ -21,19 +21,35 @@ export const IOS_NATIVE_BRIDGE_ADMISSION_POLICY: IosNativeBridgeAdmissionPolicy 
 
 type AnyIosNativeBridgeDeps = IosNativeBridgeDeps<unknown, unknown, unknown, unknown, unknown>;
 
+function throwBridgeError(message: string): never {
+  throw new Error(message);
+}
+
 export const IOS_NATIVE_BRIDGE_ADMISSION_CHIP: WasmHostChip<
   IosNativeBridgeAdmissionPolicy,
   AnyIosNativeBridgeDeps,
   AnyIosNativeBridgeDeps
 > = {
   run(table, input) {
-    const payload = Object.fromEntries(
-      Object.entries(input).map(([key, value]) => [key, value ? {} : null]),
+    const out = evalV3ChipCold<Record<string, unknown>, { verdict: string }>(
+      'ios_win_policy_eval',
+      {
+        op: 'admit-native-bridges',
+        hasBridge: Boolean(input.bridge),
+        hasTransport: Boolean(input.transport),
+        hasLifecycle: Boolean(input.lifecycleBridge),
+        hasPermissions: Boolean(input.permissionsBridge),
+        hasIme: Boolean(input.imeBridge),
+      },
     );
-    evalNetworkWasm<unknown, unknown>('ios.native_host.admit_bridges', { table, input: payload });
+    const failCore = out.verdict === 'missing-core' && throwBridgeError(table.coreErrorMessage);
+    const failCap = out.verdict === 'missing-capabilities' && throwBridgeError(table.capabilityErrorMessage);
+    void failCore;
+    void failCap;
     return input;
   },
 };
+
 interface WasmHostChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
 }

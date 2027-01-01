@@ -7,6 +7,7 @@
 
 pub mod config_form;
 pub mod connections_home;
+pub mod ios_and_win;
 pub mod lattice_projection;
 pub mod layout_profile;
 pub mod navigation_fsm;
@@ -18,6 +19,28 @@ pub use config_form::{
     clamp_config_form_number, filter_visible_section_indices, ConfigFormPolicy,
     FormSectionGateIn, DEFAULT_CONFIG_FORM_POLICY, DEFAULT_SECTION_VISIBILITY_ROWS,
     L1_CONFIG_FORM_CHIP_ID, SECTION_VISIBILITY_LABELS,
+};
+pub use ios_and_win::{
+    admit_native_bridges, check_host_generation, find_forbidden_control_key,
+    is_device_lifecycle_signal, is_host_lifecycle_signal, is_supported_workspace_schema_version,
+    project_app_state_change, project_permission_status, resolve_hydrated_pane_ids,
+    select_active_tab_id, validate_adapter_subscribe, validate_host_command, validate_host_event,
+    validate_host_snapshot, validate_leaf_node, validate_permission_kind,
+    validate_permission_state, validate_split_node, validate_terminal_target,
+    validate_workspace_tab, AdapterSubscribeVerdict, AppStateSignal, BridgeAdmissionVerdict,
+    HostCommandAdmission, HostCommandCheckIn, HostEventAdmission, HostEventCheckIn,
+    HostGenerationCheckIn, HostGenerationVerdict, HostSnapshotAdmission,
+    MobileDesktopHostPolicy, PermissionCheckVerdict, WorkspaceTabVerdict,
+    APP_STATE_SIGNAL_LABELS, BRIDGE_ADMISSION_LABELS, DEFAULT_APP_STATE_PROJECTION_ROWS,
+    DEFAULT_BRIDGE_ADMISSION_ROWS, DEFAULT_DEVICE_LIFECYCLE_SIGNALS,
+    DEFAULT_FORBIDDEN_CONTROL_KEYS, DEFAULT_HOST_COMMAND_ROWS, DEFAULT_HOST_EVENT_ROWS,
+    DEFAULT_HOST_GENERATION_ROWS, DEFAULT_HOST_LIFECYCLE_SIGNALS, DEFAULT_HOST_SNAPSHOT_ROWS,
+    DEFAULT_KNOWN_HOST_COMMANDS, DEFAULT_LOW_BATTERY_THRESHOLD, DEFAULT_MOBILE_DESKTOP_HOST_POLICY,
+    DEFAULT_PERMISSION_CHECK_ROWS, DEFAULT_PERMISSION_KINDS, DEFAULT_PERMISSION_STATES,
+    DEFAULT_SPLIT_RATIO_MAX, DEFAULT_SPLIT_RATIO_MIN, DEFAULT_WORKSPACE_SCHEMA_VERSION,
+    DEFAULT_WORKSPACE_TAB_CHECK_ROWS, HOST_COMMAND_ADMISSION_LABELS, HOST_EVENT_ADMISSION_LABELS,
+    HOST_GENERATION_LABELS, HOST_SNAPSHOT_ADMISSION_LABELS, L1_MOBILE_DESKTOP_HOST_CHIP_ID,
+    PERMISSION_CHECK_LABELS, WORKSPACE_TAB_CHECK_LABELS,
 };
 
 pub use connections_home::{

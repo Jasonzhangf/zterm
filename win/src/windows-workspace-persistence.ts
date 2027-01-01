@@ -1,11 +1,11 @@
 // @policy-table
 import {
   createStorageSchemaTable,
-  findSplitTreeLeaf,
   type SplitTreeNode,
   type StorageLike,
   type WorkspacePane,
 } from '@zterm/shared';
+import { evalV3ChipCold } from '@zterm/shared/chips/v3-chip-wasm';
 import type { WindowsTerminalTarget } from './windows-terminal-session';
 import {
   createWindowsWorkspaceState,
@@ -22,45 +22,52 @@ interface SerializedWindowsWorkspaceState {
   readonly zoomedPaneId: string | null;
 }
 
-function isValidTarget(value: unknown): value is WindowsTerminalTarget {
-  const candidate = value as Partial<WindowsTerminalTarget> | null;
-  return Boolean(
-    candidate
-    && typeof candidate === 'object'
-    && typeof candidate.bridgeHost === 'string'
-    && candidate.bridgeHost.trim().length > 0
-    && typeof candidate.bridgePort === 'number'
-    && Number.isFinite(candidate.bridgePort)
-    && candidate.bridgePort > 0
-    && typeof candidate.sessionName === 'string'
-    && candidate.sessionName.trim().length > 0,
-  );
+function evalWorkspacePolicy<TRes>(req: Record<string, unknown>): TRes {
+  return evalV3ChipCold<Record<string, unknown>, TRes>('ios_win_policy_eval', req);
+}
+
+function parseTarget(value: unknown): WindowsTerminalTarget | null {
+  const candidate = (typeof value === 'object' && value !== null && (value as Partial<WindowsTerminalTarget>)) || null;
+  const out = evalWorkspacePolicy<{
+    target: { bridgeHost: string; bridgePort: number; sessionName: string } | null;
+  }>({
+    op: 'validate-terminal-target',
+    bridgeHost: (candidate && typeof candidate.bridgeHost === 'string' && candidate.bridgeHost) || '',
+    bridgePort: (candidate && typeof candidate.bridgePort === 'number' && Number.isFinite(candidate.bridgePort) && candidate.bridgePort) || -1,
+    sessionName: (candidate && typeof candidate.sessionName === 'string' && candidate.sessionName) || '',
+  });
+  const base = out.target;
+  const hasAuth = Boolean(candidate && typeof candidate.authToken === 'string' && candidate.authToken.length > 0);
+  return (base && ((hasAuth && { ...base, authToken: candidate!.authToken }) || base)) || null;
 }
 
 function parseTab(value: unknown): WindowsWorkspaceTab | null {
-  const candidate = value as Partial<WindowsWorkspaceTab> | null;
-  return (
-    !candidate
-    || typeof candidate !== 'object'
-    || typeof candidate.id !== 'string'
-    || candidate.id.trim().length === 0
-    || typeof candidate.title !== 'string'
-  ) ? null : (candidate.target === null || candidate.target === undefined) ? {
-    id: candidate.id.trim(),
-    title: candidate.title,
-    target: null,
-  } : isValidTarget(candidate.target) ? {
-    id: candidate.id.trim(),
-    title: candidate.title,
-    target: {
-      bridgeHost: candidate.target.bridgeHost.trim(),
-      bridgePort: Math.floor(candidate.target.bridgePort),
-      sessionName: candidate.target.sessionName.trim(),
-      ...(typeof candidate.target.authToken === 'string' && candidate.target.authToken.length > 0
-        ? { authToken: candidate.target.authToken }
-        : {}),
-    },
-  } : null;
+  const candidate = (typeof value === 'object' && value !== null && (value as Partial<WindowsWorkspaceTab>)) || null;
+  const rawId = (candidate && typeof candidate.id === 'string' && candidate.id.trim()) || '';
+  const hasTarget = Boolean(candidate && candidate.target !== null && candidate.target !== undefined);
+  const parsedTarget = (hasTarget && parseTarget(candidate!.target)) || null;
+  const out = evalWorkspacePolicy<{ verdict: string }>({
+    op: 'validate-workspace-tab',
+    tabId: rawId,
+    hasTitle: Boolean(candidate && typeof candidate.title === 'string'),
+    hasTarget,
+    targetValid: parsedTarget !== null,
+  });
+  const emptyTab = out.verdict === 'valid-empty-target' && { id: rawId, title: candidate!.title as string, target: null };
+  const targetTab = out.verdict === 'valid-with-target' && parsedTarget && { id: rawId, title: candidate!.title as string, target: parsedTarget };
+  return emptyTab || targetTab || null;
+}
+
+function isNonNullTab(item: WindowsWorkspaceTab | null): item is WindowsWorkspaceTab {
+  return item !== null;
+}
+
+function countValidTabs(acc: number, item: WindowsWorkspaceTab | null): number {
+  return acc + (Number(isNonNullTab(item)));
+}
+
+function tabIdOf(tab: WindowsWorkspaceTab): string {
+  return tab.id;
 }
 
 function parseLeafNode(
@@ -68,69 +75,88 @@ function parseLeafNode(
   candidate: { pane?: { id?: unknown; tabs?: unknown; activeTabId?: unknown } },
 ): SplitTreeNode<WindowsWorkspaceTab> | null {
   const rawPane = candidate.pane;
-  const rawTabs = Array.isArray(rawPane?.tabs) ? rawPane.tabs : null;
-  const tabs = rawTabs ? rawTabs.map(parseTab) : null;
-  const validTabs = tabs && tabs.length > 0 && tabs.every((item): item is WindowsWorkspaceTab => item !== null)
-    ? tabs
-    : null;
-  const paneId = typeof rawPane?.id === 'string' && rawPane.id.trim().length > 0 ? rawPane.id.trim() : null;
-  const activeTabId = typeof rawPane?.activeTabId === 'string' ? rawPane.activeTabId.trim() : '';
-  return (!paneId || !validTabs)
-    ? null
-    : {
-        id,
-        type: 'leaf',
-        pane: {
-          id: paneId,
-          tabs: validTabs,
-          activeTabId: validTabs.some((tab) => tab.id === activeTabId) ? activeTabId : validTabs[0]!.id,
-        },
-      };
+  const rawTabs = (Array.isArray(rawPane?.tabs) && rawPane.tabs) || [];
+  const tabs = Array.from(rawTabs, parseTab);
+  const paneId = (typeof rawPane?.id === 'string' && rawPane.id.trim()) || '';
+  const validCount = tabs.reduce(countValidTabs, 0);
+  const out = evalWorkspacePolicy<{ valid: boolean }>({
+    op: 'validate-leaf-node',
+    paneId,
+    tabCount: tabs.length,
+    allTabsValid: validCount === tabs.length,
+  });
+  const validTabs = tabs as WindowsWorkspaceTab[];
+  const requestedActive = (typeof rawPane?.activeTabId === 'string' && rawPane.activeTabId.trim()) || '';
+  const activeOut = (out.valid && evalWorkspacePolicy<{ tabId: string | null }>({
+    op: 'select-active-tab-id',
+    tabIds: Array.from(validTabs, tabIdOf),
+    requested: requestedActive,
+  })) || null;
+  return (out.valid && activeOut && activeOut.tabId && {
+    id,
+    type: 'leaf',
+    pane: { id: paneId, tabs: validTabs, activeTabId: activeOut.tabId },
+  }) || null;
 }
 
 function parseSplitNode(
   id: string,
   split: { direction?: unknown; ratio?: unknown; first?: unknown; second?: unknown },
 ): SplitTreeNode<WindowsWorkspaceTab> | null {
-  const direction = split.direction === 'row' || split.direction === 'column' ? split.direction : null;
-  const ratio = typeof split.ratio === 'number' && Number.isFinite(split.ratio)
-    ? Math.max(0.1, Math.min(0.9, split.ratio))
-    : null;
   const first = parseTree(split.first);
   const second = parseTree(split.second);
-  return (!direction || ratio === null || !first || !second)
-    ? null
-    : { id, type: 'split', direction, ratio, first, second };
+  const req: Record<string, unknown> = {
+    op: 'validate-split-node',
+    direction: (typeof split.direction === 'string' && split.direction) || '',
+    ratio: -1,
+    hasFirst: first !== null,
+    hasSecond: second !== null,
+  };
+  const setRatio = typeof split.ratio === 'number' && Number.isFinite(split.ratio) && Object.assign(req, { ratio: split.ratio });
+  void setRatio;
+  const out = evalWorkspacePolicy<{ node: { direction: 'row' | 'column'; ratio: number } | null }>(req);
+  return (out.node && first && second && {
+    id,
+    type: 'split',
+    direction: out.node.direction,
+    ratio: out.node.ratio,
+    first,
+    second,
+  }) || null;
 }
 
 function parseTree(value: unknown): SplitTreeNode<WindowsWorkspaceTab> | null {
-  const candidate = value as Partial<SplitTreeNode<WindowsWorkspaceTab>> | null;
-  const id = (candidate && typeof candidate === 'object' && typeof candidate.id === 'string')
-    ? candidate.id.trim()
-    : '';
-  return !id
-    ? null
-    : candidate?.type === 'leaf'
-      ? parseLeafNode(id, candidate as { pane?: { id?: unknown; tabs?: unknown; activeTabId?: unknown } })
-      : candidate?.type === 'split'
-        ? parseSplitNode(id, candidate as { direction?: unknown; ratio?: unknown; first?: unknown; second?: unknown })
-        : null;
+  const candidate = (typeof value === 'object' && value !== null && (value as Partial<SplitTreeNode<WindowsWorkspaceTab>>)) || null;
+  const id = (candidate && typeof candidate.id === 'string' && candidate.id.trim()) || '';
+  const leaf = (id && candidate?.type === 'leaf' && parseLeafNode(id, candidate as { pane?: { id?: unknown; tabs?: unknown; activeTabId?: unknown } })) || null;
+  const split = (id && candidate?.type === 'split' && parseSplitNode(id, candidate as { direction?: unknown; ratio?: unknown; first?: unknown; second?: unknown })) || null;
+  return leaf || split || null;
+}
+
+function collectLeafIds(node: SplitTreeNode<WindowsWorkspaceTab>): string[] {
+  const fromLeaf = node.type === 'leaf' && [node.pane.id];
+  return fromLeaf || [...collectLeafIds(node.first), ...collectLeafIds(node.second)];
+}
+
+function projectNodePanes(
+  node: SplitTreeNode<WindowsWorkspaceTab>,
+  size: number,
+): WorkspacePane<WindowsWorkspaceTab>[] {
+  const fromLeaf = node.type === 'leaf' && [{ ...node.pane, size }];
+  return fromLeaf || [
+    ...projectNodePanes(node.first, size * node.ratio),
+    ...projectNodePanes(node.second, size * (1 - node.ratio)),
+  ];
 }
 
 function projectWindowsPanes(tree: SplitTreeNode<WindowsWorkspaceTab>): WindowsWorkspaceState {
-  const firstLeafId = (node: SplitTreeNode<WindowsWorkspaceTab>): string =>
-    node.type === 'leaf' ? node.pane.id : firstLeafId(node.first);
-  const fallbackId = firstLeafId(tree);
+  const leafIds = collectLeafIds(tree);
   return {
     tree,
-    activePaneId: fallbackId,
+    activePaneId: leafIds[0] || '',
     zoomedPaneId: null,
     get panes() {
-      const project = (node: SplitTreeNode<WindowsWorkspaceTab>, size: number): WorkspacePane<WindowsWorkspaceTab>[] =>
-        node.type === 'leaf'
-          ? [{ ...node.pane, size }]
-          : [...project(node.first, size * node.ratio), ...project(node.second, size * (1 - node.ratio))];
-      return project(this.tree, 1);
+      return projectNodePanes(this.tree, 1);
     },
   };
 }
@@ -140,19 +166,36 @@ function hydrateWindowsWorkspaceState(
   tree: SplitTreeNode<WindowsWorkspaceTab>,
 ): WindowsWorkspaceState {
   const base = projectWindowsPanes(tree);
-  const activePaneId = typeof parsed?.activePaneId === 'string' && findSplitTreeLeaf(tree, parsed.activePaneId)
-    ? parsed.activePaneId
-    : base.activePaneId;
-  const zoomedPaneId = typeof parsed?.zoomedPaneId === 'string' && findSplitTreeLeaf(tree, parsed.zoomedPaneId)
-    ? parsed.zoomedPaneId
-    : null;
-  return { ...base, activePaneId, zoomedPaneId };
+  const out = evalWorkspacePolicy<{ activePaneId: string; zoomedPaneId: string | null }>({
+    op: 'resolve-hydrated-pane-ids',
+    leafIds: collectLeafIds(tree),
+    requestedActive: (typeof parsed?.activePaneId === 'string' && parsed.activePaneId) || null,
+    requestedZoomed: (typeof parsed?.zoomedPaneId === 'string' && parsed.zoomedPaneId) || null,
+  });
+  return { ...base, activePaneId: out.activePaneId || base.activePaneId, zoomedPaneId: out.zoomedPaneId };
 }
 
 function parseSerializedWindowsWorkspace(raw: string): WindowsWorkspaceState | null {
   const parsed = JSON.parse(raw) as Partial<SerializedWindowsWorkspaceState> | null;
-  const tree = parsed?.version === 1 ? parseTree(parsed.tree) : null;
-  return tree ? hydrateWindowsWorkspaceState(parsed, tree) : null;
+  const versionOk = evalWorkspacePolicy<{ supported: boolean }>({
+    op: 'is-supported-schema-version',
+    version: (parsed && typeof parsed.version === 'number' && parsed.version) || -1,
+  }).supported;
+  const tree = (versionOk && parseTree(parsed?.tree)) || null;
+  return (tree && hydrateWindowsWorkspaceState(parsed, tree)) || null;
+}
+
+function parseLayoutEntry(raw: string | null): WindowsWorkspaceState | null {
+  return (raw && parseSerializedWindowsWorkspace(raw)) || null;
+}
+
+function serializeLayoutEntry(state: WindowsWorkspaceState | null): string | null {
+  return (state && JSON.stringify({
+    version: 1,
+    tree: state.tree,
+    activePaneId: state.activePaneId,
+    zoomedPaneId: state.zoomedPaneId,
+  } satisfies SerializedWindowsWorkspaceState)) || null;
 }
 
 export const WINDOWS_WORKSPACE_STORAGE_TABLE = createStorageSchemaTable({
@@ -160,16 +203,8 @@ export const WINDOWS_WORKSPACE_STORAGE_TABLE = createStorageSchemaTable({
     kind: 'custom',
     key: WINDOWS_WORKSPACE_LAYOUT_STORAGE_KEY,
     fallback: null as WindowsWorkspaceState | null,
-    parse: (raw): WindowsWorkspaceState | null => (raw ? parseSerializedWindowsWorkspace(raw) : null),
-    serialize: (state: WindowsWorkspaceState | null) =>
-      (!state)
-        ? null
-        : JSON.stringify({
-            version: 1,
-            tree: state.tree,
-            activePaneId: state.activePaneId,
-            zoomedPaneId: state.zoomedPaneId,
-          } satisfies SerializedWindowsWorkspaceState),
+    parse: parseLayoutEntry,
+    serialize: serializeLayoutEntry,
   },
 });
 

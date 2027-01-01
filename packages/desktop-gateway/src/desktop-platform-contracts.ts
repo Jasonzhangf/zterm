@@ -4,7 +4,8 @@
  * Platform-neutral: no React, Electron, Cordis imports.
  * Consumed by Mac/Windows preload bridges and renderer-side gateway adapters.
  */
-import type { ControlOutcome, RuntimeEvent, RuntimeSnapshot } from '@zterm/runtime-contracts';
+import type { ControlOutcome, RuntimeEvent } from '@zterm/runtime-contracts';
+import { evalV3ChipCold } from '@zterm/shared/chips/v3-chip-wasm-dist';
 
 // ── Platform command types ────────────────────────────────────────────────
 
@@ -135,6 +136,14 @@ export interface DesktopCommandResultWire {
   readonly outcome: ControlOutcome<DesktopCommandResult>;
 }
 
+interface DesktopEventListener {
+  (event: RuntimeEvent): void;
+}
+
+interface DesktopUnsubscribeFn {
+  (): void;
+}
+
 export interface DesktopGatewayPreloadApi {
   execute<R>(
     commandType: string,
@@ -142,18 +151,22 @@ export interface DesktopGatewayPreloadApi {
     correlationId: string,
     params?: unknown,
   ): Promise<DesktopCommandResultWire>;
-  subscribe(listener: (event: RuntimeEvent) => void): () => void;
+  subscribe(listener: DesktopEventListener): DesktopUnsubscribeFn;
 }
 
-export type DesktopGatewayInvoke = (channel: string, wire: DesktopCommandWire) => Promise<DesktopCommandResultWire>;
-export type DesktopGatewayOn = (
-  channel: string,
-  listener: (event: unknown, payload: RuntimeEvent) => void,
-) => void;
-export type DesktopGatewayOff = (
-  channel: string,
-  listener: (event: unknown, payload: RuntimeEvent) => void,
-) => void;
+interface DesktopIpcListener {
+  (event: unknown, payload: RuntimeEvent): void;
+}
+
+export interface DesktopGatewayInvoke {
+  (channel: string, wire: DesktopCommandWire): Promise<DesktopCommandResultWire>;
+}
+export interface DesktopGatewayOn {
+  (channel: string, listener: DesktopIpcListener): void;
+}
+export interface DesktopGatewayOff {
+  (channel: string, listener: DesktopIpcListener): void;
+}
 
 export function createDesktopGatewayPreloadApi(
   invoke: DesktopGatewayInvoke,
@@ -161,28 +174,32 @@ export function createDesktopGatewayPreloadApi(
   off: DesktopGatewayOff,
 ): DesktopGatewayPreloadApi {
   let generation = 0;
-  return {
-    execute<R>(
-      commandType: string,
-      commandId: string,
-      correlationId: string,
-      params?: unknown,
-    ) {
-      generation += 1;
-      return invoke(DESKTOP_COMMAND_CHANNEL, {
-        commandType,
-        commandId,
-        correlationId,
-        params,
-        generation,
-      }) as Promise<DesktopCommandResultWire & { outcome: ControlOutcome<R> }>;
-    },
-    subscribe(listener) {
-      const handler = (_event: unknown, payload: RuntimeEvent) => listener(payload);
-      on(DESKTOP_SUBSCRIBE_CHANNEL, handler);
-      return () => off(DESKTOP_SUBSCRIBE_CHANNEL, handler);
-    },
-  };
+  function execute(
+    commandType: string,
+    commandId: string,
+    correlationId: string,
+    params?: unknown,
+  ) {
+    generation += 1;
+    return invoke(DESKTOP_COMMAND_CHANNEL, {
+      commandType,
+      commandId,
+      correlationId,
+      params,
+      generation,
+    });
+  }
+  function subscribe(listener: DesktopEventListener): DesktopUnsubscribeFn {
+    function handler(_event: unknown, payload: RuntimeEvent) {
+      listener(payload);
+    }
+    on(DESKTOP_SUBSCRIBE_CHANNEL, handler);
+    function unsubscribe() {
+      off(DESKTOP_SUBSCRIBE_CHANNEL, handler);
+    }
+    return unsubscribe;
+  }
+  return { execute, subscribe };
 }
 
 /**
@@ -191,23 +208,41 @@ export function createDesktopGatewayPreloadApi(
  * Stale gate: response with old generation is rejected, does not update state.
  */
 export function isDesktopCommandWire(cmd: unknown): cmd is DesktopCommandWire {
-  const candidate = typeof cmd === 'object' && cmd !== null ? (cmd as Record<string, unknown>) : null;
-  return Boolean(
-    candidate
-    && typeof candidate.commandType === 'string' && candidate.commandType.trim().length > 0
-    && typeof candidate.commandId === 'string' && candidate.commandId.trim().length > 0
-    && typeof candidate.correlationId === 'string' && candidate.correlationId.trim().length > 0
-    && typeof candidate.generation === 'number',
+  const hasObject = typeof cmd === 'object' && cmd !== null;
+  const candidate = (hasObject && (cmd as Record<string, unknown>)) || null;
+  const out = evalV3ChipCold<Record<string, unknown>, { valid: boolean }>(
+    'desktop_gateway_policy_eval',
+    {
+      op: 'command-wire-valid',
+      hasObject,
+      commandType: (candidate && typeof candidate.commandType === 'string' && candidate.commandType) || null,
+      commandId: (candidate && typeof candidate.commandId === 'string' && candidate.commandId) || null,
+      correlationId: (candidate && typeof candidate.correlationId === 'string' && candidate.correlationId) || null,
+      generationIsNumber: Boolean(candidate && typeof candidate.generation === 'number'),
+    },
   );
+  return out.valid;
 }
 
 export function isDesktopResultWire(res: unknown): res is DesktopCommandResultWire {
-  const candidate = typeof res === 'object' && res !== null ? (res as Record<string, unknown>) : null;
-  return Boolean(
-    candidate
-    && typeof candidate.commandId === 'string'
-    && Number.isSafeInteger(candidate.generation) && (candidate.generation as number) >= 0
-    && typeof candidate.outcome === 'object' && candidate.outcome !== null
-    && typeof (candidate.outcome as Record<string, unknown>).ok === 'boolean',
+  const hasObject = typeof res === 'object' && res !== null;
+  const candidate = (hasObject && (res as Record<string, unknown>)) || null;
+  const outcome = candidate && candidate.outcome;
+  const hasOutcomeObject = typeof outcome === 'object' && outcome !== null;
+  const out = evalV3ChipCold<Record<string, unknown>, { valid: boolean }>(
+    'desktop_gateway_policy_eval',
+    {
+      op: 'result-wire-valid',
+      hasObject,
+      hasStringCommandId: Boolean(candidate && typeof candidate.commandId === 'string'),
+      generationIsSafeNonnegInt: Boolean(
+        candidate
+        && Number.isSafeInteger(candidate.generation)
+        && (candidate.generation as number) >= 0,
+      ),
+      hasOutcomeObject,
+      hasBoolOk: Boolean(hasOutcomeObject && typeof (outcome as Record<string, unknown>).ok === 'boolean'),
+    },
   );
+  return out.valid;
 }

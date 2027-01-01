@@ -523,12 +523,54 @@ describe('v3-chip-wasm zero-import bridge', () => {
     ).toBe(450);
   });
 
+  it('evaluates all 3 Wave A6 cross-platform cold ops (61..=63)', () => {
+    expect(
+      evalV3ChipCold<unknown, { definitiveRejection: boolean; resolvedCode: string }>(
+        'cli_policy_eval',
+        {
+          op: 'account-slot-server-error',
+          isJsonContentType: true,
+          isErrorEnvelope: true,
+          rawServerCode: 'auth_invalid',
+          httpStatus: 401,
+        },
+      ),
+    ).toEqual({ definitiveRejection: true, resolvedCode: 'auth_invalid' });
+
+    expect(
+      evalV3ChipCold<unknown, { kind: string; admitted: boolean }>(
+        'desktop_gateway_policy_eval',
+        {
+          op: 'command-admission',
+          wireValid: true,
+          commandType: 'session.open',
+          commandId: 'c1',
+          generation: 2,
+          generationIsSafeInt: true,
+          currentGeneration: 1,
+          hasExecutor: true,
+        },
+      ),
+    ).toMatchObject({ kind: 'admit', admitted: true });
+
+    expect(
+      evalV3ChipCold<unknown, { verdict: string }>('ios_win_policy_eval', {
+        op: 'admit-native-bridges',
+        hasBridge: true,
+        hasTransport: true,
+        hasLifecycle: true,
+        hasPermissions: true,
+        hasIme: true,
+      }).verdict,
+    ).toBe('admitted');
+  });
+
   it('fails closed on unknown op names and updates diagnostics', () => {
     expect(() => evalV3ChipCold('nonexistent_op' as V3ChipColdOp, {})).toThrow(
       'ZTERM_V3_CHIP_WASM_UNKNOWN_OP:nonexistent_op',
     );
     const diag = getV3ChipWasmDiagnostics();
-    expect(diag.callCount).toBeGreaterThanOrEqual(52);
-    expect(diag.lastOp).toBe('config_form_eval');
+    expect(diag.callCount).toBeGreaterThanOrEqual(55);
+    expect(diag.lastOp).toBe('ios_win_policy_eval');
   });
 });

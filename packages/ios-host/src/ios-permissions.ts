@@ -4,7 +4,7 @@
  * Owns: typed permission state projection from Capacitor Permissions plugin.
  * Forbidden: raw native objects, UI truth, domain state, terminal data stream.
  */
-import { IOS_PERMISSION_VALIDATION_CHIP } from './operators/host-validation-chips.ts';
+import { evalV3ChipCold } from '@zterm/shared/chips/v3-chip-wasm';
 
 export type IosPermissionKind = 'camera' | 'microphone' | 'location' | 'notification';
 
@@ -20,24 +20,30 @@ export interface IosPermissionsBridge {
   request(permission: IosPermissionKind): Promise<IosPermissionState>;
 }
 
-function isPermissionKind(value: unknown): value is IosPermissionKind {
-  return IOS_PERMISSION_VALIDATION_CHIP.run({ field: 'kind', value }).valid;
-}
-
-function isPermissionState(value: unknown): value is IosPermissionState {
-  return IOS_PERMISSION_VALIDATION_CHIP.run({ field: 'state', value }).valid;
-}
-
 function failPermission(message: string): never {
   throw new TypeError(message);
 }
 
+function validatePermissionField<T extends string>(
+  op: 'validate-permission-kind' | 'validate-permission-state',
+  fieldKey: 'kind' | 'state',
+  value: unknown,
+): T {
+  const out = evalV3ChipCold<Record<string, unknown>, { valid: boolean }>(
+    'ios_win_policy_eval',
+    { op, [fieldKey]: (typeof value === 'string' && value) || '' },
+  );
+  const bad = !out.valid && failPermission('invalid permission ' + fieldKey + ': ' + String(value));
+  void bad;
+  return value as T;
+}
+
 export function validatePermissionKind(kind: unknown): IosPermissionKind {
-  return isPermissionKind(kind) ? kind : failPermission('invalid permission kind: ' + String(kind));
+  return validatePermissionField<IosPermissionKind>('validate-permission-kind', 'kind', kind);
 }
 
 export function validatePermissionState(state: unknown): IosPermissionState {
-  return isPermissionState(state) ? state : failPermission('invalid permission state: ' + String(state));
+  return validatePermissionField<IosPermissionState>('validate-permission-state', 'state', state);
 }
 
 /** Projects a native permission state to a typed permission status. */
@@ -45,9 +51,21 @@ export function projectPermissionStatus(
   kind: unknown,
   state: unknown,
 ): IosPermissionStatus {
+  const out = evalV3ChipCold<Record<string, unknown>, { verdict: string }>(
+    'ios_win_policy_eval',
+    {
+      op: 'project-permission-status',
+      kind: (typeof kind === 'string' && kind) || '',
+      state: (typeof state === 'string' && state) || '',
+    },
+  );
+  const badKind = out.verdict === 'invalid-kind' && failPermission('invalid permission kind: ' + String(kind));
+  const badState = out.verdict === 'invalid-state' && failPermission('invalid permission state: ' + String(state));
+  void badKind;
+  void badState;
   return {
-    kind: validatePermissionKind(kind),
-    state: validatePermissionState(state),
+    kind: kind as IosPermissionKind,
+    state: state as IosPermissionState,
   };
 }
 
@@ -56,18 +74,17 @@ export function projectPermissionStatus(
  * All native state is validated before projection.
  */
 export function createIosPermissionsManager(bridge: IosPermissionsBridge) {
-  return {
-    async check(kind: IosPermissionKind): Promise<IosPermissionStatus> {
-      const state = await bridge.check(kind);
-      return projectPermissionStatus(kind, state);
-    },
-    async request(kind: IosPermissionKind): Promise<IosPermissionStatus> {
-      const state = await bridge.request(kind);
-      return projectPermissionStatus(kind, state);
-    },
-    async checkAll(): Promise<readonly IosPermissionStatus[]> {
-      const kinds: IosPermissionKind[] = ['camera', 'microphone', 'location', 'notification'];
-      return Promise.all(kinds.map(async (kind) => this.check(kind)));
-    },
-  };
+  async function check(kind: IosPermissionKind): Promise<IosPermissionStatus> {
+    const state = await bridge.check(kind);
+    return projectPermissionStatus(kind, state);
+  }
+  async function request(kind: IosPermissionKind): Promise<IosPermissionStatus> {
+    const state = await bridge.request(kind);
+    return projectPermissionStatus(kind, state);
+  }
+  async function checkAll(): Promise<readonly IosPermissionStatus[]> {
+    const kinds: IosPermissionKind[] = ['camera', 'microphone', 'location', 'notification'];
+    return Promise.all(Array.from(kinds, check));
+  }
+  return { check, request, checkAll };
 }
