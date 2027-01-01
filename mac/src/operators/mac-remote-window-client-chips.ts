@@ -2,6 +2,7 @@ import { MAC_RW_ICE_CANDIDATE_POLICY_TABLE, MAC_RW_ICE_PATH_LABEL_TABLE, MAC_RW_
 // @policy-table
 
 
+import { evalV3ChipCold } from '@zterm/shared/chips/v3-chip-wasm';
 import { networkWasmChip } from '@zterm/shared';
 
 export type MacRemoteWindowRoutePolicyMode = 'auto' | 'webrtc-udp-ipv4' | 'webrtc-udp-ipv6' | 'direct-only' | 'relay-only';
@@ -238,7 +239,22 @@ export interface MacRwStopSettlementRow {
 export interface MacRwStopSettlementInput { readonly status: string; readonly localStopPending: boolean; readonly hasActiveTarget: boolean; readonly disposed: boolean; }
 export interface MacRwStopSettlementOutput { readonly action: MacRwStopSettlementAction; readonly isTerminalStopStatus: boolean; }
 export const MAC_RW_STOP_STATUS_SETTLEMENT_CHIPS = networkWasmChip<readonly MacRwStopSettlementRow[], MacRwStopSettlementInput, MacRwStopSettlementOutput>('mac_mac_remote_window_stop_settlement');;
-export const decideMacRwStopStatusSettlement = (input: MacRwStopSettlementInput, table: readonly MacRwStopSettlementRow[] = MAC_RW_STOP_STATUS_SETTLEMENT_TABLE): MacRwStopSettlementOutput =>
-  MAC_RW_STOP_STATUS_SETTLEMENT_CHIPS.run(table, input);
+export function decideMacRwStopStatusSettlement(
+  input: MacRwStopSettlementInput,
+  table: readonly MacRwStopSettlementRow[] = MAC_RW_STOP_STATUS_SETTLEMENT_TABLE,
+): MacRwStopSettlementOutput {
+  const useWasm = table === MAC_RW_STOP_STATUS_SETTLEMENT_TABLE;
+  const wasmOut = useWasm && evalV3ChipCold<Record<string, unknown>, MacRwStopSettlementOutput>(
+    'mac_workspace_eval',
+    {
+      op: 'stop-status-settlement',
+      status: input.status,
+      localStopPending: Boolean(input.localStopPending),
+      hasActiveTarget: Boolean(input.hasActiveTarget),
+      disposed: Boolean(input.disposed),
+    },
+  );
+  return wasmOut || MAC_RW_STOP_STATUS_SETTLEMENT_CHIPS.run(table, input);
+}
 
 export { MAC_RW_ICE_CANDIDATE_POLICY_TABLE, MAC_RW_ICE_PATH_LABEL_TABLE, MAC_RW_TRANSPORT_RECOVERY_TABLE, MAC_RW_STREAM_START_MODE_TABLE, MAC_RW_SILENT_RECOVERY_TABLE, MAC_RW_TARGETS_CATALOG_TABLE, MAC_RW_STOP_STATUS_SETTLEMENT_TABLE };

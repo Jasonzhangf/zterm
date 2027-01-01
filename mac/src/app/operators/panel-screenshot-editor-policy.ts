@@ -4,7 +4,7 @@ import {
   computeClipboardContentHash,
   type ClipboardHistoryItem,
 } from '@zterm/shared';
-import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
+import { evalV3ChipCold } from '@zterm/shared/chips/v3-chip-wasm';
 import type { ScreenshotRect } from '../remote-window/panel-screenshot-app-regions';
 import { drawArrowAnnotation, drawBoxAnnotation, drawBrushSmear, drawMosaicBlock } from './panel-screenshot-editor-runtime';
 
@@ -25,11 +25,18 @@ export interface ScreenshotAnnotationToolRule {
   readonly geometryKind: ScreenshotGeometryKind;
 }
 
+function evalMacOps<TRes>(req: Record<string, unknown>): TRes {
+  return evalV3ChipCold<Record<string, unknown>, TRes>('mac_ops_eval', req);
+}
 
 export function resolveScreenshotToolRule(
   toolId: ScreenshotAnnotationToolId,
 ): ScreenshotAnnotationToolRule {
-  return decideWorkspaceExact(SCREENSHOT_ANNOTATION_TOOL_RULES, { id: toolId });
+  const out = evalMacOps<{ spec: Omit<ScreenshotAnnotationToolRule, 'id'> | null }>({
+    op: 'screenshot-tool-spec',
+    toolId,
+  });
+  return { id: toolId, ...(out.spec as Omit<ScreenshotAnnotationToolRule, 'id'>) };
 }
 
 export interface ScreenshotPoint {
@@ -81,22 +88,24 @@ export interface ScreenshotStatusMessageRule {
   readonly message: string;
 }
 
-
 export function resolveScreenshotStatusMessage(outcome: {
   readonly hubStatus: ScreenshotHubPushStatus;
   readonly localCopied: boolean;
   readonly remoteStatus: ScreenshotRemoteSyncStatus;
 }): string {
-  return decideWorkspaceExact(SCREENSHOT_STATUS_MESSAGE_RULES, {
-    hubStatus: outcome.hubStatus,
-    localCopied: outcome.localCopied,
-    remoteStatus: outcome.remoteStatus,
+  return evalMacOps<{ message: string }>({
+    op: 'screenshot-status-message',
+    ...outcome,
   }).message;
 }
 
 export function clampScalar(value: number, min: number, max: number): number {
-  const safeMax = Math.max(min, max);
-  return Math.min(Math.max(value, min), safeMax);
+  return evalMacOps<{ value: number }>({
+    op: 'clamp-scalar',
+    value,
+    min,
+    max,
+  }).value;
 }
 
 export function clampPointToRect(pt: ScreenshotPoint, rect: ScreenshotRect): ScreenshotPoint {
@@ -109,18 +118,11 @@ export function clampPointToRect(pt: ScreenshotPoint, rect: ScreenshotRect): Scr
 }
 
 export function clampRectToBounds(rect: ScreenshotRect, bounds: ScreenshotRect): ScreenshotRect {
-  const maxX = bounds.left + Math.max(0, bounds.width);
-  const maxY = bounds.top + Math.max(0, bounds.height);
-  const left = clampScalar(rect.left, bounds.left, maxX);
-  const top = clampScalar(rect.top, bounds.top, maxY);
-  const right = clampScalar(rect.left + Math.max(0, rect.width), left, maxX);
-  const bottom = clampScalar(rect.top + Math.max(0, rect.height), top, maxY);
-  return {
-    left,
-    top,
-    width: Math.max(0, right - left),
-    height: Math.max(0, bottom - top),
-  };
+  return evalMacOps<{ rect: ScreenshotRect }>({
+    op: 'clamp-rect-to-bounds',
+    rect,
+    bounds,
+  }).rect;
 }
 
 export function normalizeRectBetween(
@@ -128,14 +130,14 @@ export function normalizeRectBetween(
   b: ScreenshotPoint,
   bounds: ScreenshotRect,
 ): ScreenshotRect {
-  const pa = clampPointToRect(a, bounds);
-  const pb = clampPointToRect(b, bounds);
-  return {
-    left: Math.min(pa.x, pb.x),
-    top: Math.min(pa.y, pb.y),
-    width: Math.abs(pa.x - pb.x),
-    height: Math.abs(pa.y - pb.y),
-  };
+  return evalMacOps<{ rect: ScreenshotRect }>({
+    op: 'normalize-rect-between',
+    ax: a.x,
+    ay: a.y,
+    bx: b.x,
+    by: b.y,
+    bounds,
+  }).rect;
 }
 
 export interface SharedScreenshotItem extends ClipboardHistoryItem {
@@ -153,18 +155,12 @@ export interface SharedScreenshotMeta {
   readonly nowMs?: number;
 }
 
-const PNG_DATA_URL_PREFIX = 'data:image/png;base64,';
-
 export function stripPngDataUrlPrefix(input: string): string {
-  const trimmed = input.trim();
-  return trimmed.startsWith(PNG_DATA_URL_PREFIX)
-    ? trimmed.slice(PNG_DATA_URL_PREFIX.length)
-    : trimmed;
+  return evalMacOps<{ base64: string }>({ op: 'strip-png-prefix', input }).base64;
 }
 
 export function toPngDataUrl(input: string): string {
-  const trimmed = input.trim();
-  return trimmed.startsWith('data:') ? trimmed : `${PNG_DATA_URL_PREFIX}${trimmed}`;
+  return evalMacOps<{ dataUrl: string }>({ op: 'to-png-data-url', input }).dataUrl;
 }
 
 export function buildSharedScreenshotItem(
@@ -194,6 +190,29 @@ function failScreenshot(message: string): never {
   throw new Error(message);
 }
 
+interface ResolveImageFn {
+  (img: HTMLImageElement): void;
+}
+interface RejectErrorFn {
+  (err: Error): void;
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  function executor(resolve: ResolveImageFn, reject: RejectErrorFn): void {
+    const img = new Image();
+    function onLoad(): void {
+      resolve(img);
+    }
+    function onError(): void {
+      reject(new Error('无法加载截图图像进行合成'));
+    }
+    img.onload = onLoad;
+    img.onerror = onError;
+    img.src = src;
+  }
+  return new Promise<HTMLImageElement>(executor);
+}
+
 export async function compositeScreenshotAnnotations(
   imageDataUrl: string,
   containerSize: ScreenshotSize,
@@ -207,18 +226,10 @@ export async function compositeScreenshotAnnotations(
     height: Math.max(1, containerSize.height),
   };
   const clampedCrop = clampRectToBounds(cropRect, safeContainer);
-  const ensureCropValid = clampedCrop.width < 1 || clampedCrop.height < 1
-    ? () => failScreenshot('裁切区域无效或已离开面板。')
-    : () => undefined;
-  ensureCropValid();
+  const invalidCrop = (clampedCrop.width < 1 || clampedCrop.height < 1) && failScreenshot('裁切区域无效或已离开面板。');
+  void invalidCrop;
 
-  const img = new Image();
-  await new Promise<void>((resolve, reject) => {
-    img.onload = () => resolve();
-    img.onerror = () => reject(new Error('无法加载截图图像进行合成'));
-    img.src = toPngDataUrl(imageDataUrl);
-  });
-
+  const img = await loadImage(toPngDataUrl(imageDataUrl));
   const naturalW = img.naturalWidth || Math.round(safeContainer.width);
   const naturalH = img.naturalHeight || Math.round(safeContainer.height);
   const scaleX = naturalW / safeContainer.width;
@@ -236,50 +247,53 @@ export async function compositeScreenshotAnnotations(
 
   ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
 
-  const toCanvas = (pt: ScreenshotPoint): ScreenshotPoint => ({
-    x: (pt.x - clampedCrop.left) * scaleX,
-    y: (pt.y - clampedCrop.top) * scaleY,
-  });
+  function toCanvas(pt: ScreenshotPoint): ScreenshotPoint {
+    return {
+      x: (pt.x - clampedCrop.left) * scaleX,
+      y: (pt.y - clampedCrop.top) * scaleY,
+    };
+  }
 
-  annotations.forEach((annotation) => {
-    const drawAnnotation = annotation.kind === 'redact-block'
-      ? () => drawMosaicBlock(
-          ctx,
-          (annotation.rect.left - clampedCrop.left) * scaleX,
-          (annotation.rect.top - clampedCrop.top) * scaleY,
-          annotation.rect.width * scaleX,
-          annotation.rect.height * scaleY,
-          Math.max(8, Math.round(12 * scale)),
-        )
-      : annotation.kind === 'redact-brush'
-        ? () => drawBrushSmear(
-            ctx,
-            annotation.points.map(toCanvas),
-            (annotation.radius ?? 14) * scale,
-            annotation.color ?? '#0f172a',
-            scale,
-          )
-        : annotation.kind === 'box'
-          ? () => drawBoxAnnotation(
-              ctx,
-              (annotation.rect.left - clampedCrop.left) * scaleX,
-              (annotation.rect.top - clampedCrop.top) * scaleY,
-              annotation.rect.width * scaleX,
-              annotation.rect.height * scaleY,
-              annotation.color ?? '#fb5252',
-              Math.max(2, (annotation.strokeWidth ?? 3) * scale),
-            )
-          : () => drawArrowAnnotation(
-              ctx,
-              toCanvas(annotation.start),
-              toCanvas(annotation.end),
-              annotation.color ?? '#fb5252',
-              Math.max(2.5, (annotation.strokeWidth ?? 3.5) * scale),
-              scale,
-            );
-    drawAnnotation();
-  });
+  function drawOne(annotation: ScreenshotAnnotation): void {
+    const didBlock = annotation.kind === 'redact-block' && (drawMosaicBlock(
+      ctx,
+      (annotation.rect.left - clampedCrop.left) * scaleX,
+      (annotation.rect.top - clampedCrop.top) * scaleY,
+      annotation.rect.width * scaleX,
+      annotation.rect.height * scaleY,
+      Math.max(8, Math.round(12 * scale)),
+    ), true);
+    const didBrush = annotation.kind === 'redact-brush' && (drawBrushSmear(
+      ctx,
+      Array.from(annotation.points, toCanvas),
+      (annotation.radius ?? 14) * scale,
+      annotation.color ?? '#0f172a',
+      scale,
+    ), true);
+    const didBox = annotation.kind === 'box' && (drawBoxAnnotation(
+      ctx,
+      (annotation.rect.left - clampedCrop.left) * scaleX,
+      (annotation.rect.top - clampedCrop.top) * scaleY,
+      annotation.rect.width * scaleX,
+      annotation.rect.height * scaleY,
+      annotation.color ?? '#fb5252',
+      Math.max(2, (annotation.strokeWidth ?? 3) * scale),
+    ), true);
+    const didArrow = annotation.kind === 'arrow' && (drawArrowAnnotation(
+      ctx,
+      toCanvas(annotation.start),
+      toCanvas(annotation.end),
+      annotation.color ?? '#fb5252',
+      Math.max(2.5, (annotation.strokeWidth ?? 3.5) * scale),
+      scale,
+    ), true);
+    void didBlock;
+    void didBrush;
+    void didBox;
+    void didArrow;
+  }
 
+  annotations.forEach(drawOne);
   return stripPngDataUrlPrefix(canvas.toDataURL('image/png'));
 }
 

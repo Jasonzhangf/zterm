@@ -565,12 +565,49 @@ describe('v3-chip-wasm zero-import bridge', () => {
     ).toBe('admitted');
   });
 
+  it('evaluates both Wave A7 desktop cold ops (64..=65)', () => {
+    expect(
+      evalV3ChipCold<unknown, { kind: string }>('mac_workspace_eval', {
+        op: 'classify-target-kind',
+        isEmpty: false,
+        isRemoteStream: true,
+        isDisplayTarget: true,
+      }).kind,
+    ).toBe('remote-display');
+
+    expect(
+      evalV3ChipCold<unknown, { nextPhase: string }>('mac_workspace_eval', {
+        op: 'step-panel-screenshot',
+        phase: 'idle',
+        shotOp: 'edit',
+      }).nextPhase,
+    ).toBe('edit');
+
+    expect(
+      evalV3ChipCold<unknown, { disposition: string; closeSocket: boolean }>('mac_ops_eval', {
+        op: 'bridge-error-recovery',
+        code: 'unauthorized',
+        isAuthFailureHint: false,
+      }),
+    ).toMatchObject({ disposition: 'fatal-error', closeSocket: true });
+
+    expect(
+      evalV3ChipCold<unknown, { action: string }>('mac_ops_eval', {
+        op: 'stage-context-menu-action',
+        isOverlayTarget: false,
+        isShiftKey: false,
+        hasRenderedMediaRect: true,
+        isInsideRenderedMedia: true,
+      }).action,
+    ).toBe('remote-passthrough');
+  });
+
   it('fails closed on unknown op names and updates diagnostics', () => {
     expect(() => evalV3ChipCold('nonexistent_op' as V3ChipColdOp, {})).toThrow(
       'ZTERM_V3_CHIP_WASM_UNKNOWN_OP:nonexistent_op',
     );
     const diag = getV3ChipWasmDiagnostics();
-    expect(diag.callCount).toBeGreaterThanOrEqual(55);
-    expect(diag.lastOp).toBe('ios_win_policy_eval');
+    expect(diag.callCount).toBeGreaterThanOrEqual(59);
+    expect(diag.lastOp).toBe('mac_ops_eval');
   });
 });

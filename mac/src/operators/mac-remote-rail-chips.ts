@@ -1,3 +1,4 @@
+import { evalV3ChipCold } from '@zterm/shared/chips/v3-chip-wasm';
 import { MAC_RAIL_SOURCE_LABEL_TABLE, MAC_RAIL_ACTION_ROUTE_TABLE, MAC_RAIL_RTT_TONE_TABLE, MAC_RAIL_ROUTE_META_TABLE, MAC_RAIL_KEYBOARD_MODE_META_TABLE, MAC_RAIL_VIDEO_OPTION_TABLE } from './mac-remote-rail-chips.tables.generated';
 // @policy-table
 import { REMOTE_WINDOW_QUALITY_PRESETS, type RemoteWindowKeyboardMode, type RemoteWindowQualityPreset, type RemoteWindowResolutionMode } from '@zterm/shared';
@@ -250,7 +251,10 @@ export const MAC_RAIL_TOPOLOGY_SEGMENTS = Object.freeze([
 ]);
 
 export function resolveRailDiagToneColor(status: 'pass' | 'fail' | string): string {
-  return status === 'pass' ? '#86efac' : status === 'fail' ? '#fca5a5' : '#fbbf24';
+  return evalV3ChipCold<Record<string, unknown>, { color: string }>(
+    'mac_workspace_eval',
+    { op: 'rail-diag-tone-color', status },
+  ).color;
 }
 
 export { MAC_RAIL_SOURCE_LABEL_TABLE, MAC_RAIL_ACTION_ROUTE_TABLE, MAC_RAIL_RTT_TONE_TABLE, MAC_RAIL_ROUTE_META_TABLE, MAC_RAIL_KEYBOARD_MODE_META_TABLE, MAC_RAIL_VIDEO_OPTION_TABLE };

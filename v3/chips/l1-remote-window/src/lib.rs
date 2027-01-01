@@ -7,6 +7,7 @@ pub mod atlas_view;
 pub mod codec_gate;
 pub mod host_stream_control;
 pub mod input_lease;
+pub mod mac_ops;
 pub mod overlay_geometry;
 pub mod overlay_helpers;
 pub mod remote_audio;
@@ -53,6 +54,40 @@ pub use host_stream_control::{
 pub use input_lease::{
     guard_input_target_lease, InputLeasePolicy, InputTargetLeaseIn, InputTargetLeaseOut,
     DEFAULT_INPUT_LEASE_POLICY, INPUT_LEASE_CHIP_ID,
+};
+pub use mac_ops::{
+    clamp_rect_to_bounds, clamp_scalar, clamp_target_corner_menu_position,
+    classify_panel_drag_facts, classify_platform_string, format_file_hub_target_payload,
+    format_virtual_display_title, is_bridge_dispatch_message_type,
+    is_bridge_file_transfer_message_type, is_lite_or_router_name, is_point_inside_rect,
+    is_remote_stream_source_kind, is_stream_capability_key, is_virtual_display_target,
+    is_virtual_display_target_id, match_sibling_bridge_server, normalize_bind_pane_host_mode,
+    normalize_rect_between, parse_virtual_display_dims, resolve_bridge_error_recovery,
+    resolve_bridge_heartbeat_action, resolve_bridge_input_action,
+    resolve_display_target_match_disposition, resolve_host_listing_visibility,
+    resolve_host_online_status, resolve_host_stream_capability, resolve_legacy_stream_source_kind,
+    resolve_local_desktop_audience_keys, resolve_panel_drop_label, resolve_panel_drop_meta,
+    resolve_screenshot_status_message, resolve_screenshot_tool_spec,
+    resolve_stage_context_menu_action, resolve_stage_effective_source_kind,
+    resolve_stage_recovery_banner, resolve_stream_source_behavior, resolve_target_source_kind,
+    select_file_hub_target_option_indices, strip_png_data_url_prefix, to_png_data_url,
+    BindPaneHostMode, BridgeErrorDisposition, BridgeErrorRecoveryOut, BridgeHeartbeatAction,
+    BridgeInputAction, DesktopOpsPolicy, DesktopRectF64, DisplayTargetMatchDisposition,
+    HostOnlineIn, HostRefreshStatus, HostStreamCapabilityIn, PanelDropAction, PanelDropFactsIn,
+    PlatformClassOut, RemoteStreamSourceKind, ScreenshotAnnotationToolId, ScreenshotHubPushStatus,
+    ScreenshotRemoteSyncStatus, ScreenshotToolSpec, SiblingServerMatchIn, StageContextMenuAction,
+    StageRecoveryPhaseClass, StreamSourceBehaviorOut, TargetCornerMenuPosOut, TransferDropKind,
+    BRIDGE_BUSINESS_ERROR_CODES, BRIDGE_DIAG_DIRECT_ENDPOINT_KINDS, BRIDGE_DISPATCH_MESSAGE_TYPES,
+    BRIDGE_ERROR_RECOVERY_ROWS, BRIDGE_FATAL_AUTH_ERROR_CODES, BRIDGE_FATAL_SESSION_ERROR_CODES,
+    BRIDGE_FILE_TRANSFER_MESSAGE_TYPES, BRIDGE_HEARTBEAT_ACTION_ROWS, BRIDGE_INPUT_RECOVERY_ROWS,
+    DEFAULT_DESKTOP_OPS_POLICY, DESKTOP_PLATFORM_EXACT, DESKTOP_PLATFORM_PREFIXES,
+    DISPLAY_TARGET_MATCH_ROWS, HEADLESS_OR_MOBILE_PLATFORM_KEYWORDS, HOST_LISTING_VISIBILITY_ROWS,
+    HOST_ONLINE_ROWS, HOST_STREAM_CAPABILITY_ROWS, LEGACY_STREAM_SOURCE_ROWS,
+    LOCAL_DESKTOP_AUDIENCE_KEYS, MAC_OPS_CHIP_ID, PANE_TAB_MIME, PANEL_DROP_ACTION_META,
+    PANEL_DROP_PAYLOAD_ROWS, PNG_DATA_URL_PREFIX, SCREENSHOT_STATUS_MESSAGES,
+    SCREENSHOT_TOOL_SPECS, STAGE_CONTEXT_MENU_ROWS, STAGE_EFFECTIVE_SOURCE_KIND_ROWS,
+    STAGE_RECOVERY_BANNER_SPECS, STREAM_CAPABILITY_KEYS, STREAM_SOURCE_BEHAVIOR_SPECS,
+    TARGET_SOURCE_KIND_ROWS, TRANSFER_ITEM_MIME,
 };
 pub use overlay_geometry::{
     clamp_float_range, clamp_fullscreen_viewport, resolve_aspect_rect_f64,

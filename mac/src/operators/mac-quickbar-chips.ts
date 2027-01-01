@@ -1,5 +1,6 @@
 import { MAC_QUICKBAR_BUTTON_ACTION_TABLE, MAC_QUICKBAR_DRAG_TABLE } from './mac-quickbar-chips.tables.generated';
 // @policy-table
+import { evalV3ChipCold } from '@zterm/shared/chips/v3-chip-wasm';
 import { REMOTE_WINDOW_SHORTCUT_KEY_REPEAT_MS, REMOTE_WINDOW_SHORTCUT_TEXT_REPEAT_MS } from '@zterm/shared';
 
 import { networkWasmChip } from '@zterm/shared';
@@ -143,14 +144,10 @@ export const MAC_QUICKBAR_DRAG_CHIPS = networkWasmChip<MacQuickBarDragColdPolicy
 // ---------------------------------------------------------------------------
 
 export function keyToDomCode(rawKey: string): string {
-  const trimmed = rawKey.trim();
-  return rawKey === ' '
-    ? 'Space'
-    : /^[a-zA-Z]$/.test(trimmed)
-      ? `Key${trimmed.toUpperCase()}`
-      : /^[0-9]$/.test(trimmed)
-        ? `Digit${trimmed}`
-        : trimmed;
+  return evalV3ChipCold<Record<string, unknown>, { code: string }>(
+    'mac_workspace_eval',
+    { op: 'key-to-dom-code', rawKey },
+  ).code;
 }
 
 export function formatShortcutDraftLabel(draft: {
@@ -161,12 +158,25 @@ export function formatShortcutDraftLabel(draft: {
   readonly shiftKey: boolean;
   readonly metaKey: boolean;
 }): string {
-  return draft.draftLabel.trim()
-    || `${draft.ctrlKey ? '⌃' : ''}${draft.altKey ? '⌥' : ''}${draft.shiftKey ? '⇧' : ''}${draft.metaKey ? '⌘' : ''}${draft.key.toUpperCase()}`;
+  return evalV3ChipCold<Record<string, unknown>, { label: string }>(
+    'mac_workspace_eval',
+    {
+      op: 'shortcut-draft-label',
+      draftLabel: draft.draftLabel,
+      key: draft.key,
+      ctrlKey: Boolean(draft.ctrlKey),
+      altKey: Boolean(draft.altKey),
+      shiftKey: Boolean(draft.shiftKey),
+      metaKey: Boolean(draft.metaKey),
+    },
+  ).label;
 }
 
 export function resolveQuickBarMicBadge(micPending: boolean, micActive: boolean): string | null {
-  return micPending ? '…' : micActive ? '开' : null;
+  return evalV3ChipCold<Record<string, unknown>, { badge: string | null }>(
+    'mac_workspace_eval',
+    { op: 'quickbar-mic-badge', micPending: Boolean(micPending), micActive: Boolean(micActive) },
+  ).badge;
 }
 
 export { MAC_QUICKBAR_BUTTON_ACTION_TABLE, MAC_QUICKBAR_DRAG_TABLE };

@@ -1,6 +1,7 @@
 import { MAC_PANE_HEADER_ACTION_RULES, MAC_PANE_SWITCHER_TIER_RULES, MAC_TOP_RIGHT_STREAM_CONFIG_RULES, MAC_PANE_SWITCHER_POLICY_RULES, MAC_PANEL_GROUP_MEMBERSHIP_ACTION_TABLE } from './mac-pane-header-policy.tables.generated';
 // @policy-table
 import type { MinimalIconName } from '@zterm/shared';
+import { evalV3ChipCold } from '@zterm/shared/chips/v3-chip-wasm';
 import { decideWorkspaceExact, decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 export type MacPaneHeaderActionId =
@@ -88,13 +89,18 @@ export function resolveMacPaneSwitcherPolicy(params: {
   readonly allowCompositeGroupSwitch: boolean;
   readonly defaultStep: MacPaneSwitcherTier;
 } {
-  const row = decideWorkspaceExact(MAC_PANE_SWITCHER_POLICY_RULES, {
-    isSplitPane: params.isSplitPane,
-    hasSlotCrop: params.hasSlotCrop,
+  const out = evalV3ChipCold<
+    Record<string, unknown>,
+    { allowGroup: boolean; defaultStep: MacPaneSwitcherTier }
+  >('mac_workspace_eval', {
+    op: 'pane-switcher-policy',
+    isSplitPane: Boolean(params.isSplitPane),
+    hasSlotCrop: Boolean(params.hasSlotCrop),
+    hasBoundHost: Boolean(params.hasBoundHost),
   });
   return {
-    allowCompositeGroupSwitch: row.allowCompositeGroupSwitch,
-    defaultStep: params.hasBoundHost ? row.defaultStep : 'choose-host',
+    allowCompositeGroupSwitch: out.allowGroup,
+    defaultStep: out.defaultStep,
   };
 }
 
