@@ -392,6 +392,10 @@ pub fn decide_bottom_quick_strip_order(ime_open: bool) -> QuickStripOrder {
     mux::mux2(ime_open, QuickStripOrder::UserFirst, QuickStripOrder::PrimaryFirst)
 }
 
+fn is_pipelinable_typing_kind(kind: &str) -> bool {
+    logic::or(kind == "key", kind == "text")
+}
+
 pub fn can_pipeline_reliable_input(
     policy: &OverlayHelpersPolicy<'_>,
     in_flight_kinds: &[&str],
@@ -402,8 +406,8 @@ pub fn can_pipeline_reliable_input(
     let limit = max_pipelined_override.unwrap_or(policy.max_pipelined_keys);
     logic::and3(
         logic::and(logic::not(in_flight_kinds.is_empty()), cmp::lt(in_flight_kinds.len() as u64, limit as u64)),
-        logic::and(same_scope, next_kind == "key"),
-        in_flight_kinds.iter().all(|kind| *kind == "key"),
+        logic::and(same_scope, is_pipelinable_typing_kind(next_kind)),
+        in_flight_kinds.iter().all(|kind| is_pipelinable_typing_kind(kind)),
     )
 }
 
@@ -452,6 +456,12 @@ mod tests {
         assert!(decide_bottom_quick_strip_visibility(p, false, false, false, false, true).unwrap());
         assert_eq!(decide_bottom_quick_strip_order(true), QuickStripOrder::UserFirst);
         assert!(can_pipeline_reliable_input(p, &["key", "key"], "key", true, None));
+        assert!(can_pipeline_reliable_input(p, &["text"], "text", true, None));
+        assert!(can_pipeline_reliable_input(p, &["key", "text"], "text", true, None));
+        assert!(can_pipeline_reliable_input(p, &["text"], "key", true, None));
+        assert!(!can_pipeline_reliable_input(p, &["text"], "click", true, None));
+        assert!(!can_pipeline_reliable_input(p, &["click"], "text", true, None));
+        assert!(!can_pipeline_reliable_input(p, &["text"], "text", false, None));
         assert!(!can_pipeline_reliable_input(p, &["key", "click"], "key", true, None));
         assert!(!can_pipeline_reliable_input(p, &["key", "key"], "key", true, Some(2)));
 

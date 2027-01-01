@@ -348,13 +348,45 @@ describe('v3-chip-wasm zero-import bridge', () => {
     ).toBe('locked-floating');
 
     expect(
-      typeof evalV3ChipCold<unknown, { allowed: boolean }>('remote_window_message_misc_eval', {
+      evalV3ChipCold<unknown, { allowed: boolean }>('remote_window_message_misc_eval', {
         op: 'can-pipeline-reliable-input',
         inFlightKinds: ['key'],
         nextKind: 'key',
         sameScope: true,
       }).allowed,
-    ).toBe('boolean');
+    ).toBe(true);
+    expect(
+      evalV3ChipCold<unknown, { allowed: boolean }>('remote_window_message_misc_eval', {
+        op: 'can-pipeline-reliable-input',
+        inFlightKinds: ['text'],
+        nextKind: 'text',
+        sameScope: true,
+      }).allowed,
+    ).toBe(true);
+    expect(
+      evalV3ChipCold<unknown, { allowed: boolean }>('remote_window_message_misc_eval', {
+        op: 'can-pipeline-reliable-input',
+        inFlightKinds: ['key', 'text'],
+        nextKind: 'text',
+        sameScope: true,
+      }).allowed,
+    ).toBe(true);
+    expect(
+      evalV3ChipCold<unknown, { allowed: boolean }>('remote_window_message_misc_eval', {
+        op: 'can-pipeline-reliable-input',
+        inFlightKinds: ['key', 'text'],
+        nextKind: 'key',
+        sameScope: true,
+      }).allowed,
+    ).toBe(true);
+    expect(
+      evalV3ChipCold<unknown, { allowed: boolean }>('remote_window_message_misc_eval', {
+        op: 'can-pipeline-reliable-input',
+        inFlightKinds: ['text'],
+        nextKind: 'click',
+        sameScope: true,
+      }).allowed,
+    ).toBe(false);
   });
 
   it('fails closed on unknown op names and updates diagnostics', () => {

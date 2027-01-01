@@ -2536,4 +2536,52 @@ describe('remote window input delivery outcomes', () => {
     expect(sendSocketPayload).toHaveBeenCalledTimes(4);
     expect(JSON.parse(sendSocketPayload.mock.calls[3]![2] as string).payload.event.kind).toBe('pointer');
   });
+
+  it('pipelines consecutive text events on the same scope without waiting for prior input-ack', () => {
+    const sendSocketPayload = vi.fn();
+    const runtime = createRemoteWindowMessageRuntime({ now: () => 900 });
+    const shared = { ws: makeSocket(), sendSocketPayload };
+
+    const seq1 = runtime.sendInputEvent('session-1', {
+      ...shared,
+      payload: {
+        streamId: 'stream-text',
+        targetId: 'target-text',
+        event: { kind: 'text', text: '你好' } as any,
+      },
+    });
+    const seq2 = runtime.sendInputEvent('session-1', {
+      ...shared,
+      payload: {
+        streamId: 'stream-text',
+        targetId: 'target-text',
+        event: { kind: 'text', text: '世界' } as any,
+      },
+    });
+    const seq3 = runtime.sendInputEvent('session-1', {
+      ...shared,
+      payload: {
+        streamId: 'stream-text',
+        targetId: 'target-text',
+        event: { kind: 'key', phase: 'down', key: 'Enter', code: 'Enter' },
+      },
+    });
+    expect(sendSocketPayload).toHaveBeenCalledTimes(3);
+
+    for (const seq of [seq1, seq2, seq3]) {
+      runtime.dispatch({
+        type: 'remote-window-input-ack',
+        control: {
+          version: 1,
+          sequence: seq,
+          accepted: true,
+          retryable: false,
+          duplicate: false,
+          receivedAtMs: 901,
+        },
+        payload: { streamId: 'stream-text', targetId: 'target-text' },
+      } as any);
+    }
+    expect(sendSocketPayload).toHaveBeenCalledTimes(3);
+  });
 });

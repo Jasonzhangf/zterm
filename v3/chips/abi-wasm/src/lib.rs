@@ -709,6 +709,16 @@ mod tests {
             COLD_OP_REMOTE_WINDOW_MESSAGE_MISC_EVAL,
             r#"{"op":"can-pipeline-reliable-input","inFlightKinds":["key"],"nextKind":"key","sameScope":true}"#,
         );
-        assert!(mm["allowed"].is_boolean());
+        assert_eq!(mm["allowed"], true);
+        let mm_text = call_json(
+            COLD_OP_REMOTE_WINDOW_MESSAGE_MISC_EVAL,
+            r#"{"op":"can-pipeline-reliable-input","inFlightKinds":["key","text"],"nextKind":"text","sameScope":true}"#,
+        );
+        assert_eq!(mm_text["allowed"], true);
+        let mm_click = call_json(
+            COLD_OP_REMOTE_WINDOW_MESSAGE_MISC_EVAL,
+            r#"{"op":"can-pipeline-reliable-input","inFlightKinds":["text"],"nextKind":"click","sameScope":true}"#,
+        );
+        assert_eq!(mm_click["allowed"], false);
     }
 }
