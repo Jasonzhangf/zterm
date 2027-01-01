@@ -1,6 +1,11 @@
 import { RELAY_HTTP_AUTH_GATE_TABLE, RELAY_HOST_REGISTRATION_TABLE, RELAY_CLIENT_PEER_ADMIT_TABLE, RELAY_HOST_ENVELOPE_ROUTE_TABLE, RELAY_SERVER_WAVE3_OBJECTS, RELAY_SERVER_WAVE3_RELATIONS, RELAY_UPDATE_STATIC_SERVE_TABLE, RELAY_DEVICE_STREAM_FRAME_POLICY_TABLE, RELAY_CLIENT_SIGNAL_FORWARD_TABLE } from './relay-server-chips.tables.generated';
 // @policy-table
 import { evalNetworkWasm } from '@zterm/shared';
+import { makeV3Chip } from '@zterm/shared/chips/v3-chip-wasm';
+
+const evalDiagSession = makeV3Chip<Record<string, unknown>, Record<string, unknown>>(
+  'diagnostics_session_eval',
+);
 
 interface WasmRelayChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
@@ -326,22 +331,34 @@ function writeStaticUpdateResponse(
   totalSize: number,
   plan: ReturnType<typeof RELAY_UPDATE_STATIC_SERVE_CHIPS.run>,
 ): void {
-  response.setHeader(
-    'Content-Type',
-    filePath.endsWith('.apk') ? 'application/vnd.android.package-archive' : 'application/octet-stream',
-  );
+  const act = evalDiagSession({
+    op: 'relay-static-update-plan',
+    isRange416: plan.action === 'respond-range-not-satisfiable-416',
+    isPartial206: plan.action === 'serve-partial-206',
+    omitBody: plan.omitBody,
+    rangeStart: plan.rangeStart,
+    rangeEnd: plan.rangeEnd,
+    totalSize,
+    isApkPath: filePath.endsWith('.apk'),
+  }) as {
+    contentType: string;
+    omitBody: boolean;
+    setWildcardContentRange: boolean;
+    setPartialContentRange: boolean;
+    contentLength: number;
+    shouldEndWithoutBody: boolean;
+    streamPartial: boolean;
+    streamFull: boolean;
+  };
+  response.setHeader('Content-Type', act.contentType);
   response.setHeader('Accept-Ranges', 'bytes');
-  const isRange416 = plan.action === 'respond-range-not-satisfiable-416';
-  const isPartial206 = plan.action === 'serve-partial-206';
   response.statusCode = plan.statusCode;
-  void (isRange416 && response.setHeader('Content-Range', `bytes */${totalSize}`));
-  void (isPartial206 && response.setHeader('Content-Range', `bytes ${plan.rangeStart}-${plan.rangeEnd}/${totalSize}`));
-  void (isPartial206 && response.setHeader('Content-Length', plan.rangeEnd - plan.rangeStart + 1));
-  void (!isRange416 && !isPartial206 && response.setHeader('Content-Length', totalSize));
-  const shouldEndWithoutBody = isRange416 || plan.omitBody;
-  void (shouldEndWithoutBody && response.end());
-  void (!shouldEndWithoutBody && isPartial206 && createReadStream(filePath, { start: plan.rangeStart, end: plan.rangeEnd }).pipe(response));
-  void (!shouldEndWithoutBody && !isPartial206 && createReadStream(filePath).pipe(response));
+  void (act.setWildcardContentRange && response.setHeader('Content-Range', `bytes */${totalSize}`));
+  void (act.setPartialContentRange && response.setHeader('Content-Range', `bytes ${plan.rangeStart}-${plan.rangeEnd}/${totalSize}`));
+  void (!act.setWildcardContentRange && response.setHeader('Content-Length', act.contentLength));
+  void (act.shouldEndWithoutBody && response.end());
+  void (act.streamPartial && createReadStream(filePath, { start: plan.rangeStart, end: plan.rangeEnd }).pipe(response));
+  void (act.streamFull && createReadStream(filePath).pipe(response));
 }
 
 export function serveRelayUpdateStaticFile(options: {
@@ -351,8 +368,16 @@ export function serveRelayUpdateStaticFile(options: {
 }): void {
   const { request, response, filePath } = options;
   const fileExists = Boolean(filePath && existsSync(filePath));
-  const totalSize = fileExists && filePath ? statSync(filePath).size : 0;
-  const rangeHeader = typeof request.headers.range === 'string' ? request.headers.range : '';
+  const statPick: Record<'true' | 'false', { (): number }> = {
+    true: function readSize() { return statSync(filePath!).size; },
+    false: function zeroSize() { return 0; },
+  };
+  const totalSize = statPick[String(Boolean(fileExists && filePath)) as 'true' | 'false']();
+  const rangePick: Record<'true' | 'false', string> = {
+    true: request.headers.range as string,
+    false: '',
+  };
+  const rangeHeader = rangePick[String(typeof request.headers.range === 'string') as 'true' | 'false'];
   const plan = RELAY_UPDATE_STATIC_SERVE_CHIPS.run(RELAY_UPDATE_STATIC_SERVE_TABLE, {
     method: request.method,
     fileExists,
@@ -361,11 +386,15 @@ export function serveRelayUpdateStaticFile(options: {
   });
 
   const canServeFile = Boolean(filePath && plan.action !== 'respond-not-found-404');
-  void (canServeFile
-    ? writeStaticUpdateResponse(response, filePath!, totalSize, plan)
-    : serveJson(response, { ok: false, message: 'update file not found' }, 404, {
-      omitBody: plan.omitBody,
-    }));
+  const dispatch: Record<'true' | 'false', { (): void }> = {
+    true: function serveFile() { writeStaticUpdateResponse(response, filePath!, totalSize, plan); },
+    false: function send404() {
+      serveJson(response, { ok: false, message: 'update file not found' }, 404, {
+        omitBody: plan.omitBody,
+      });
+    },
+  };
+  dispatch[String(canServeFile) as 'true' | 'false']();
 }
 
 export { RELAY_HTTP_AUTH_GATE_TABLE, RELAY_HOST_REGISTRATION_TABLE, RELAY_CLIENT_PEER_ADMIT_TABLE, RELAY_HOST_ENVELOPE_ROUTE_TABLE, RELAY_SERVER_WAVE3_OBJECTS, RELAY_SERVER_WAVE3_RELATIONS, RELAY_UPDATE_STATIC_SERVE_TABLE, RELAY_DEVICE_STREAM_FRAME_POLICY_TABLE, RELAY_CLIENT_SIGNAL_FORWARD_TABLE };

@@ -1,9 +1,33 @@
-import { REMOTE_WINDOW_TWO_FINGER_TAP_RIGHT_CLICK_TABLE } from './remote-window-touch-pair-runtime.tables.generated';
 // @policy-table
-import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
-import type {
-  RemoteWindowInputEventPayload,
-} from './types';
+import { makeV3Chip } from '@zterm/shared/chips/v3-chip-wasm';
+import {
+  REMOTE_WINDOW_TOUCH_SCROLL_DEFAULT_FRACTION,
+  createRemoteWindowTouchPointerState,
+  resolveRemoteWindowTouchSurfacePointRuntime,
+  resolveRemoteWindowTouchWheelDeltaRuntime,
+  type RemoteWindowTouchLocalEffect,
+  type RemoteWindowTouchPairPointerSample,
+  type RemoteWindowTouchPairPointerState,
+  type RemoteWindowTouchPairRuntimeOptions,
+  type RemoteWindowTouchPairRuntimeResult,
+  type RemoteWindowTouchPointerState,
+  type RemoteWindowTouchSurfaceGeometry,
+} from './remote-window-touch-action-types';
+import { REMOTE_WINDOW_TWO_FINGER_TAP_RIGHT_CLICK_TABLE } from './remote-window-touch-pair-runtime.tables.generated';
+import type { RemoteWindowInputEventPayload } from './types';
+
+const evalTouchGestures = makeV3Chip<Record<string, unknown>, Record<string, unknown>>(
+  'rw_touch_gestures_eval',
+);
+
+function pickBool<T>(flag: boolean, whenTrue: T, whenFalse: T): T {
+  const table: Record<'true' | 'false', T> = { true: whenTrue, false: whenFalse };
+  return table[String(flag) as 'true' | 'false'];
+}
+
+function callBool<T>(flag: boolean, whenTrue: { (): T }, whenFalse: { (): T }): T {
+  return pickBool(flag, whenTrue, whenFalse)();
+}
 
 export const REMOTE_WINDOW_TWO_FINGER_TAP_MAX_MS = 380;
 export const REMOTE_WINDOW_TWO_FINGER_TAP_MAX_DRIFT_PX = 14;
@@ -20,7 +44,6 @@ export interface RemoteWindowTwoFingerTapRow {
   readonly action: RemoteWindowTwoFingerTapAction;
 }
 
-
 export function decideRemoteWindowTwoFingerTapAction(facts: {
   readonly isCandidateMode: boolean;
   readonly upgradedFromLocalPan: boolean;
@@ -28,27 +51,15 @@ export function decideRemoteWindowTwoFingerTapAction(facts: {
   readonly withinDuration: boolean;
   readonly withinDrift: boolean;
 }): RemoteWindowTwoFingerTapAction {
-  return decideWorkspaceExact(REMOTE_WINDOW_TWO_FINGER_TAP_RIGHT_CLICK_TABLE, facts).action;
+  return evalTouchGestures({
+    op: 'two-finger-tap',
+    isCandidateMode: facts.isCandidateMode,
+    upgradedFromLocalPan: facts.upgradedFromLocalPan,
+    rightClickEnabled: facts.rightClickEnabled,
+    withinDuration: facts.withinDuration,
+    withinDrift: facts.withinDrift,
+  }).action as RemoteWindowTwoFingerTapAction;
 }
-import {
-  REMOTE_WINDOW_TOUCH_SCROLL_DEFAULT_FRACTION,
-  REMOTE_WINDOW_TWO_FINGER_OBSERVE_MOVES,
-  REMOTE_WINDOW_TWO_FINGER_OBSERVE_MS,
-  REMOTE_WINDOW_TWO_FINGER_PINCH_MIN_DIFFERENTIAL_TO_COMMON_RATIO,
-  REMOTE_WINDOW_TWO_FINGER_PINCH_MIN_SCALE_RATIO,
-  REMOTE_WINDOW_TWO_FINGER_SCROLL_DEADZONE_PX,
-  REMOTE_WINDOW_TWO_FINGER_SCROLL_MIN_MIDPOINT_PX,
-  createRemoteWindowTouchPointerState,
-  resolveRemoteWindowTouchSurfacePointRuntime,
-  resolveRemoteWindowTouchWheelDeltaRuntime,
-  type RemoteWindowTouchLocalEffect,
-  type RemoteWindowTouchPairPointerSample,
-  type RemoteWindowTouchPairPointerState,
-  type RemoteWindowTouchPairRuntimeOptions,
-  type RemoteWindowTouchPairRuntimeResult,
-  type RemoteWindowTouchPointerState,
-  type RemoteWindowTouchSurfaceGeometry,
-} from './remote-window-touch-action-types';
 
 export function resolveRemoteWindowPairPointerGeometry(options: {
   geometry: RemoteWindowTouchSurfaceGeometry;
@@ -90,231 +101,361 @@ export function resolveRemoteWindowPairScrollDeltaRuntime(options: {
   return { deltaX, deltaY };
 }
 
-function buildRemoteWindowTwoFingerScrollEventsRuntime(options: {
-  geometry: RemoteWindowTouchSurfaceGeometry;
-  midClientX: number;
-  midClientY: number;
-  rawDeltaX: number;
-  rawDeltaY: number;
-  scrollFraction: number;
-  inverted: boolean;
-  phase?: 'start' | 'update' | 'end';
-  gestureId?: string;
-}): Array<RemoteWindowInputEventPayload['event']> {
-  const { deltaX, deltaY } = resolveRemoteWindowPairScrollDeltaRuntime({
-    rawDeltaX: options.rawDeltaX,
-    rawDeltaY: options.rawDeltaY,
-    surfaceRect: {
-      width: options.geometry.surfaceRect.width,
-      height: options.geometry.surfaceRect.height,
-    },
-    sourceRect: {
-      width: options.geometry.sourceRect.width,
-      height: options.geometry.sourceRect.height,
-    },
-    scrollFraction: options.scrollFraction,
-    inverted: options.inverted,
-  });
-  const point = deltaX === 0 && deltaY === 0
-    ? null
-    : resolveRemoteWindowPairPointerGeometry({
-        geometry: options.geometry,
-        clientX: options.midClientX,
-        clientY: options.midClientY,
-      });
-  return point
-    ? [{
-        kind: 'scroll',
-        ...(options.phase ? { phase: options.phase } : {}),
-        ...(options.gestureId ? { gestureId: options.gestureId } : {}),
-        unit: 'pixel',
-        deltaX,
-        deltaY,
-        x: point.x,
-        y: point.y,
-        normalizedX: point.normalizedX,
-        normalizedY: point.normalizedY,
-        moveCursor: false,
-      }]
-    : [];
-}
+type WirePairMode =
+  | 'idle'
+  | 'action-pending'
+  | 'local-pan'
+  | 'two-finger-candidate'
+  | 'two-finger-scroll'
+  | 'two-finger-pan'
+  | 'pinch';
 
-function resolvePointerProjectionRatio(options: {
-  start: { clientX: number; clientY: number };
-  current: { clientX: number; clientY: number };
-  axisStart: { clientX: number; clientY: number };
-  axisEnd: { clientX: number; clientY: number };
-}) {
-  const axisX = options.axisEnd.clientX - options.axisStart.clientX;
-  const axisY = options.axisEnd.clientY - options.axisStart.clientY;
-  const axisLength = Math.max(1, Math.hypot(axisX, axisY));
-  const deltaX = options.current.clientX - options.start.clientX;
-  const deltaY = options.current.clientY - options.start.clientY;
-  return (deltaX * axisX + deltaY * axisY) / axisLength;
-}
+type WirePairEffect =
+  | 'none'
+  | 'local-pan-start'
+  | 'local-pan-move'
+  | 'local-pan-end'
+  | 'two-finger-scroll-start'
+  | 'two-finger-scroll-move'
+  | 'two-finger-scroll-end'
+  | 'pinch-move'
+  | 'pinch-end';
 
-function isPinchIntentPair(options: {
-  firstStart: { clientX: number; clientY: number };
-  firstCurrent: { clientX: number; clientY: number };
-  secondStart: { clientX: number; clientY: number };
-  secondCurrent: { clientX: number; clientY: number };
-  scaleRatio: number;
-}) {
-  const firstProjection = resolvePointerProjectionRatio({
-    start: options.firstStart,
-    current: options.firstCurrent,
-    axisStart: options.firstStart,
-    axisEnd: options.secondStart,
-  });
-  const secondProjection = resolvePointerProjectionRatio({
-    start: options.secondStart,
-    current: options.secondCurrent,
-    axisStart: options.firstStart,
-    axisEnd: options.secondStart,
-  });
-  return Math.abs(options.scaleRatio - 1) >= REMOTE_WINDOW_TWO_FINGER_PINCH_MIN_SCALE_RATIO
-    && Math.abs(firstProjection) >= REMOTE_WINDOW_TWO_FINGER_SCROLL_MIN_MIDPOINT_PX
-    && Math.abs(secondProjection) >= REMOTE_WINDOW_TWO_FINGER_SCROLL_MIN_MIDPOINT_PX
-    && Math.sign(firstProjection) !== Math.sign(secondProjection);
-}
-
-function hasCoherentTwoFingerMotionIntent(options: {
-  firstStart: { clientX: number; clientY: number };
-  firstCurrent: { clientX: number; clientY: number };
-  secondStart: { clientX: number; clientY: number };
-  secondCurrent: { clientX: number; clientY: number };
-}) {
-const firstDeltaX = options.firstCurrent.clientX - options.firstStart.clientX;
-const firstDeltaY = options.firstCurrent.clientY - options.firstStart.clientY;
-const secondDeltaX = options.secondCurrent.clientX - options.secondStart.clientX;
-const secondDeltaY = options.secondCurrent.clientY - options.secondStart.clientY;
-const firstDistance = Math.hypot(firstDeltaX, firstDeltaY);
-const secondDistance = Math.hypot(secondDeltaX, secondDeltaY);
-return (firstDistance < REMOTE_WINDOW_TWO_FINGER_SCROLL_DEADZONE_PX
-    || secondDistance < REMOTE_WINDOW_TWO_FINGER_SCROLL_DEADZONE_PX) ? (false) : (firstDeltaX * secondDeltaX + firstDeltaY * secondDeltaY > 0);
-}
-
-function hasDominantPinchDifferentialMotion(options: {
+interface WirePairState {
+  mode: WirePairMode;
+  firstPointerId: number;
+  secondPointerId: number;
+  firstStartX: number;
+  firstStartY: number;
+  secondStartX: number;
+  secondStartY: number;
+  startDistance: number;
   startMidX: number;
   startMidY: number;
-  currentMidX: number;
-  currentMidY: number;
-  startDistance: number;
-  currentDistance: number;
-}) {
-  const commonModeMagnitude = Math.hypot(
-    options.currentMidX - options.startMidX,
-    options.currentMidY - options.startMidY,
-  );
-  const differentialModeMagnitude = Math.abs(options.currentDistance - options.startDistance);
-  return differentialModeMagnitude
-    >= commonModeMagnitude * REMOTE_WINDOW_TWO_FINGER_PINCH_MIN_DIFFERENTIAL_TO_COMMON_RATIO;
+  lastMidX: number;
+  lastMidY: number;
+  lastScaleRatio: number;
+  startedAtMs: number;
+  moveCount: number;
+  upgradedFromLocalPan: boolean;
+  committed: boolean;
 }
 
-function tryUpgradeLocalPanToScroll(
-  state: Extract<RemoteWindowTouchPointerState, { mode: 'twoFingerCandidate' }>,
-  firstCurrent: { clientX: number; clientY: number },
-  secondCurrent: { clientX: number; clientY: number },
-  midpoint: { clientX: number; clientY: number },
-  cumulativeMidpointShift: number,
-  geometry: RemoteWindowTouchSurfaceGeometry,
-  scrollFraction: number | undefined,
-  invertGestureDirection: boolean | undefined,
-): RemoteWindowTouchPairRuntimeResult | null {
-  const firstTravel = Math.hypot(
-    firstCurrent.clientX - state.firstStart.clientX,
-    firstCurrent.clientY - state.firstStart.clientY,
-  );
-  const secondTravel = Math.hypot(
-    secondCurrent.clientX - state.secondStart.clientX,
-    secondCurrent.clientY - state.secondStart.clientY,
-  );
-  const firstMoved = firstTravel >= REMOTE_WINDOW_TWO_FINGER_SCROLL_DEADZONE_PX;
-  const secondMoved = secondTravel >= REMOTE_WINDOW_TWO_FINGER_SCROLL_DEADZONE_PX;
-  const movedStart = firstMoved ? state.firstStart : state.secondStart;
-  const movedCurrent = firstMoved ? firstCurrent : secondCurrent;
-  const axisX = state.secondStart.clientX - state.firstStart.clientX;
-  const axisY = state.secondStart.clientY - state.firstStart.clientY;
-  const axisLength = Math.max(1, Math.hypot(axisX, axisY));
-  const movedDeltaX = movedCurrent.clientX - movedStart.clientX;
-  const movedDeltaY = movedCurrent.clientY - movedStart.clientY;
-  const parallelTravel = Math.abs(movedDeltaX * axisX + movedDeltaY * axisY) / axisLength;
-  const perpendicularTravel = Math.abs(movedDeltaX * axisY - movedDeltaY * axisX) / axisLength;
-  const eligible = Boolean(
-    state.upgradedFromLocalPan
-    && firstMoved !== secondMoved
-    && cumulativeMidpointShift >= REMOTE_WINDOW_TWO_FINGER_SCROLL_MIN_MIDPOINT_PX
-    && perpendicularTravel > parallelTravel,
-  );
-  const scrollGestureId = 'scroll-' + String(state.firstPointerId) + '-' + String(state.startedAtMs);
-  const events = eligible
-    ? buildRemoteWindowTwoFingerScrollEventsRuntime({
-        geometry,
-        midClientX: midpoint.clientX,
-        midClientY: midpoint.clientY,
-        rawDeltaX: midpoint.clientX - state.startMidX,
-        rawDeltaY: midpoint.clientY - state.startMidY,
-        scrollFraction: scrollFraction ?? REMOTE_WINDOW_TOUCH_SCROLL_DEFAULT_FRACTION,
-        inverted: invertGestureDirection ?? false,
-        phase: 'start',
-        gestureId: scrollGestureId,
-      })
-    : [];
-  return events.length > 0
-    ? {
-        nextState: {
-          mode: 'twoFingerScroll',
-          firstPointerId: state.firstPointerId,
-          secondPointerId: state.secondPointerId,
-          firstStart: state.firstStart,
-          secondStart: state.secondStart,
-          startDistance: state.startDistance,
-          startMidX: state.startMidX,
-          startMidY: state.startMidY,
-          lastMidX: midpoint.clientX,
-          lastMidY: midpoint.clientY,
-          startedAtMs: state.startedAtMs,
-          scrollGestureId,
-          committed: true,
-        },
-        remoteEvents: events,
-        localEffect: { kind: 'two-finger-scroll-start', pointerId: state.firstPointerId },
-        consumed: true,
-      }
-    : null;
+interface WireMoveOut {
+  nextState: WirePairState;
+  consumed: boolean;
+  effectKind: WirePairEffect;
+  effectPointerId: number;
+  deltaX: number;
+  deltaY: number;
+  scaleRatio: number;
+  anchorX: number;
+  anchorY: number;
+  commit: boolean;
+  scrollPhase: 'none' | 'start' | 'update';
+  scrollMidX: number;
+  scrollMidY: number;
 }
 
-function buildPairPointerDownActive(options: {
-  firstPointer: RemoteWindowTouchPairPointerSample;
-  secondPointer: RemoteWindowTouchPairPointerSample;
-  timeMs: number;
-  skipObserve?: boolean;
-}): RemoteWindowTouchPairRuntimeResult {
-  const distance = Math.max(1, Math.hypot(
-    options.firstPointer.clientX - options.secondPointer.clientX,
-    options.firstPointer.clientY - options.secondPointer.clientY,
-  ));
-  const midpoint = {
-    clientX: (options.firstPointer.clientX + options.secondPointer.clientX) / 2,
-    clientY: (options.firstPointer.clientY + options.secondPointer.clientY) / 2,
+interface WireUpOut {
+  nextState: WirePairState;
+  consumed: boolean;
+  effectKind: WirePairEffect;
+  effectPointerId: number;
+  scaleRatio: number;
+  emitRightClick: boolean;
+  tapMidX: number;
+  tapMidY: number;
+}
+
+function toWireSample(sample: RemoteWindowTouchPairPointerSample) {
+  return {
+    pointerId: sample.pointerId,
+    isTouch: sample.pointerType === 'touch',
+    x: sample.clientX,
+    y: sample.clientY,
   };
-  const nextState: RemoteWindowTouchPointerState = {
-    mode: 'twoFingerCandidate',
-    firstPointerId: options.firstPointer.pointerId,
-    secondPointerId: options.secondPointer.pointerId,
-    firstStart: { clientX: options.firstPointer.clientX, clientY: options.firstPointer.clientY },
-    secondStart: { clientX: options.secondPointer.clientX, clientY: options.secondPointer.clientY },
-    startDistance: distance,
-    startMidX: midpoint.clientX,
-    startMidY: midpoint.clientY,
-    lastMidX: midpoint.clientX,
-    lastMidY: midpoint.clientY,
-    startedAtMs: options.timeMs,
-    moveCount: options.skipObserve ? REMOTE_WINDOW_TWO_FINGER_OBSERVE_MOVES : 0,
-    ...(options.skipObserve ? { upgradedFromLocalPan: true as const } : {}),
+}
+
+function scrollGestureIdFor(firstPointerId: number, startedAtMs: number): string {
+  return `scroll-${firstPointerId}-${startedAtMs}`;
+}
+
+function encodePairState(state: RemoteWindowTouchPointerState): WirePairState {
+  const base: WirePairState = {
+    mode: 'idle',
+    firstPointerId: 0,
+    secondPointerId: 0,
+    firstStartX: 0,
+    firstStartY: 0,
+    secondStartX: 0,
+    secondStartY: 0,
+    startDistance: 1,
+    startMidX: 0,
+    startMidY: 0,
+    lastMidX: 0,
+    lastMidY: 0,
+    lastScaleRatio: 1,
+    startedAtMs: 0,
+    moveCount: 0,
+    upgradedFromLocalPan: false,
     committed: false,
   };
-  return { nextState, remoteEvents: [], localEffect: { kind: 'none' }, consumed: true };
+  const encoders: Record<string, { (): WirePairState }> = {
+    twoFingerCandidate: function encCand() {
+      const s = state as Extract<RemoteWindowTouchPointerState, { mode: 'twoFingerCandidate' }>;
+      return {
+        ...base,
+        mode: 'two-finger-candidate',
+        firstPointerId: s.firstPointerId,
+        secondPointerId: s.secondPointerId,
+        firstStartX: s.firstStart.clientX,
+        firstStartY: s.firstStart.clientY,
+        secondStartX: s.secondStart.clientX,
+        secondStartY: s.secondStart.clientY,
+        startDistance: s.startDistance,
+        startMidX: s.startMidX,
+        startMidY: s.startMidY,
+        lastMidX: s.lastMidX,
+        lastMidY: s.lastMidY,
+        startedAtMs: s.startedAtMs,
+        moveCount: s.moveCount,
+        upgradedFromLocalPan: Boolean(s.upgradedFromLocalPan),
+        committed: s.committed,
+      };
+    },
+    twoFingerScroll: function encScroll() {
+      const s = state as Extract<RemoteWindowTouchPointerState, { mode: 'twoFingerScroll' }>;
+      return {
+        ...base,
+        mode: 'two-finger-scroll',
+        firstPointerId: s.firstPointerId,
+        secondPointerId: s.secondPointerId,
+        firstStartX: s.firstStart.clientX,
+        firstStartY: s.firstStart.clientY,
+        secondStartX: s.secondStart.clientX,
+        secondStartY: s.secondStart.clientY,
+        startDistance: s.startDistance,
+        startMidX: s.startMidX,
+        startMidY: s.startMidY,
+        lastMidX: s.lastMidX,
+        lastMidY: s.lastMidY,
+        startedAtMs: s.startedAtMs,
+        committed: s.committed,
+      };
+    },
+    twoFingerPan: function encPan() {
+      const s = state as Extract<RemoteWindowTouchPointerState, { mode: 'twoFingerPan' }>;
+      return {
+        ...base,
+        mode: 'two-finger-pan',
+        firstPointerId: s.firstPointerId,
+        secondPointerId: s.secondPointerId,
+        firstStartX: s.firstStart.clientX,
+        firstStartY: s.firstStart.clientY,
+        secondStartX: s.secondStart.clientX,
+        secondStartY: s.secondStart.clientY,
+        startDistance: s.startDistance,
+        startMidX: s.startMidX,
+        startMidY: s.startMidY,
+        lastMidX: s.lastMidX,
+        lastMidY: s.lastMidY,
+        startedAtMs: s.startedAtMs,
+        committed: s.committed,
+      };
+    },
+    pinch: function encPinch() {
+      const s = state as Extract<RemoteWindowTouchPointerState, { mode: 'pinch' }>;
+      return {
+        ...base,
+        mode: 'pinch',
+        firstPointerId: s.firstPointerId,
+        secondPointerId: s.secondPointerId,
+        firstStartX: s.firstStart.clientX,
+        firstStartY: s.firstStart.clientY,
+        secondStartX: s.secondStart.clientX,
+        secondStartY: s.secondStart.clientY,
+        startDistance: s.startDistance,
+        startMidX: s.startMidX,
+        startMidY: s.startMidY,
+        lastMidX: s.lastMidX,
+        lastMidY: s.lastMidY,
+        lastScaleRatio: s.lastScaleRatio,
+        startedAtMs: s.startedAtMs,
+        committed: s.committed,
+      };
+    },
+  };
+  const fn = encoders[state.mode];
+  return callBool(Boolean(fn), function run() { return fn!(); }, function fallback() { return base; });
+}
+
+function decodePairState(s: WirePairState): RemoteWindowTouchPointerState {
+  const firstStart = { clientX: s.firstStartX, clientY: s.firstStartY };
+  const secondStart = { clientX: s.secondStartX, clientY: s.secondStartY };
+  const decoders: Record<WirePairMode, { (): RemoteWindowTouchPointerState }> = {
+    idle: function decIdle() { return createRemoteWindowTouchPointerState(); },
+    'local-pan': function decLocalPan() {
+      return {
+        mode: 'localPan',
+        pointerId: s.firstPointerId,
+        startClientX: s.firstStartX,
+        startClientY: s.firstStartY,
+        startAtMs: s.startedAtMs,
+        lastClientX: s.lastMidX,
+        lastClientY: s.lastMidY,
+        moved: true,
+      };
+    },
+    'action-pending': function decPending() {
+      return {
+        mode: 'actionPending',
+        pointerId: s.firstPointerId,
+        button: 'left',
+        startClientX: s.firstStartX,
+        startClientY: s.firstStartY,
+        lastClientX: s.lastMidX,
+        lastClientY: s.lastMidY,
+        startAtMs: s.startedAtMs,
+        suppressTap: true,
+      };
+    },
+    'two-finger-candidate': function decCand() {
+      const upgradedPatch = pickBool<Record<string, unknown>>(
+        s.upgradedFromLocalPan,
+        { upgradedFromLocalPan: true as const },
+        {},
+      );
+      return {
+        mode: 'twoFingerCandidate',
+        firstPointerId: s.firstPointerId,
+        secondPointerId: s.secondPointerId,
+        firstStart,
+        secondStart,
+        startDistance: s.startDistance,
+        startMidX: s.startMidX,
+        startMidY: s.startMidY,
+        lastMidX: s.lastMidX,
+        lastMidY: s.lastMidY,
+        startedAtMs: s.startedAtMs,
+        moveCount: s.moveCount,
+        ...upgradedPatch,
+        committed: false as const,
+      };
+    },
+    'two-finger-scroll': function decScroll() {
+      return {
+        mode: 'twoFingerScroll',
+        firstPointerId: s.firstPointerId,
+        secondPointerId: s.secondPointerId,
+        firstStart,
+        secondStart,
+        startDistance: s.startDistance,
+        startMidX: s.startMidX,
+        startMidY: s.startMidY,
+        lastMidX: s.lastMidX,
+        lastMidY: s.lastMidY,
+        startedAtMs: s.startedAtMs,
+        scrollGestureId: scrollGestureIdFor(s.firstPointerId, s.startedAtMs),
+        committed: true as const,
+      };
+    },
+    'two-finger-pan': function decPan() {
+      return {
+        mode: 'twoFingerPan',
+        firstPointerId: s.firstPointerId,
+        secondPointerId: s.secondPointerId,
+        firstStart,
+        secondStart,
+        startDistance: s.startDistance,
+        startMidX: s.startMidX,
+        startMidY: s.startMidY,
+        lastMidX: s.lastMidX,
+        lastMidY: s.lastMidY,
+        startedAtMs: s.startedAtMs,
+        committed: true as const,
+      };
+    },
+    pinch: function decPinch() {
+      return {
+        mode: 'pinch',
+        firstPointerId: s.firstPointerId,
+        secondPointerId: s.secondPointerId,
+        firstStart,
+        secondStart,
+        startDistance: s.startDistance,
+        startMidX: s.startMidX,
+        startMidY: s.startMidY,
+        startedAtMs: s.startedAtMs,
+        lastMidX: s.lastMidX,
+        lastMidY: s.lastMidY,
+        lastScaleRatio: s.lastScaleRatio,
+        committed: true as const,
+      };
+    },
+  };
+  return decoders[s.mode]();
+}
+
+function decodeLocalEffect(
+  kind: WirePairEffect,
+  pointerId: number,
+  deltaX: number,
+  deltaY: number,
+  scaleRatio: number,
+  anchorX: number,
+  anchorY: number,
+  commit: boolean,
+): RemoteWindowTouchLocalEffect {
+  const table: Record<WirePairEffect, { (): RemoteWindowTouchLocalEffect }> = {
+    none: function onNone() { return { kind: 'none' }; },
+    'local-pan-start': function onPanStart() { return { kind: 'local-pan-start', pointerId, clientX: anchorX, clientY: anchorY }; },
+    'local-pan-move': function onPanMove() { return { kind: 'local-pan-move', pointerId, deltaX, deltaY, moved: true }; },
+    'local-pan-end': function onPanEnd() { return { kind: 'local-pan-end', pointerId, moved: true }; },
+    'two-finger-scroll-start': function onScrollStart() { return { kind: 'two-finger-scroll-start', pointerId }; },
+    'two-finger-scroll-move': function onScrollMove() { return { kind: 'two-finger-scroll-move', pointerId, deltaX, deltaY, commit: false }; },
+    'two-finger-scroll-end': function onScrollEnd() { return { kind: 'two-finger-scroll-end', pointerId, deltaX: 0, deltaY: 0 }; },
+    'pinch-move': function onPinchMove() { return { kind: 'pinch-move', pointerId, scaleRatio, anchorClientX: anchorX, anchorClientY: anchorY, commit }; },
+    'pinch-end': function onPinchEnd() { return { kind: 'pinch-end', pointerId, scaleRatio }; },
+  };
+  return table[kind]();
+}
+
+function buildScrollEvents(
+  out: WireMoveOut,
+  geometry: RemoteWindowTouchSurfaceGeometry,
+): Array<RemoteWindowInputEventPayload['event']> {
+  return callBool<Array<RemoteWindowInputEventPayload['event']>>(
+    out.scrollPhase !== 'none' && (out.deltaX !== 0 || out.deltaY !== 0),
+    function emitScroll() {
+      const point = resolveRemoteWindowPairPointerGeometry({
+        geometry,
+        clientX: out.scrollMidX,
+        clientY: out.scrollMidY,
+      });
+      return callBool<Array<RemoteWindowInputEventPayload['event']>>(
+        Boolean(point),
+        function withPoint() {
+          const phase = out.scrollPhase as 'start' | 'update';
+          return [{
+            kind: 'scroll',
+            phase,
+            gestureId: scrollGestureIdFor(out.nextState.firstPointerId, out.nextState.startedAtMs),
+            unit: 'pixel',
+            deltaX: out.deltaX,
+            deltaY: out.deltaY,
+            x: point!.x,
+            y: point!.y,
+            normalizedX: point!.normalizedX,
+            normalizedY: point!.normalizedY,
+            moveCursor: false,
+          }];
+        },
+        function noPoint() { return []; },
+      );
+    },
+    function noScroll() { return []; },
+  );
 }
 
 export function resolveRemoteWindowTouchPairPointerDownRuntime(options: {
@@ -325,323 +466,79 @@ export function resolveRemoteWindowTouchPairPointerDownRuntime(options: {
   scrollEnabled: boolean;
   skipObserve?: boolean;
 }): RemoteWindowTouchPairRuntimeResult {
-  return !options.pinchEnabled && !options.scrollEnabled
-    ? { nextState: createRemoteWindowTouchPointerState(), remoteEvents: [], localEffect: { kind: 'none' }, consumed: false }
-    : buildPairPointerDownActive(options);
+  const moveOut = evalTouchGestures({
+    op: 'pair-down',
+    first: toWireSample(options.firstPointer),
+    second: toWireSample(options.secondPointer),
+    timeMs: options.timeMs,
+    pinchEnabled: options.pinchEnabled,
+    scrollEnabled: options.scrollEnabled,
+    skipObserve: Boolean(options.skipObserve),
+  }).moveOut as WireMoveOut;
+  return {
+    nextState: decodePairState(moveOut.nextState),
+    remoteEvents: [],
+    localEffect: { kind: 'none' },
+    consumed: moveOut.consumed,
+  };
 }
 
-function handleActiveTwoFingerMove(
-  state: Extract<RemoteWindowTouchPointerState, { mode: 'twoFingerCandidate' | 'twoFingerScroll' | 'twoFingerPan' | 'pinch' }>,
+function isTwoFingerStateMode(mode: RemoteWindowTouchPointerState['mode']): boolean {
+  return mode === 'twoFingerCandidate'
+    || mode === 'twoFingerScroll'
+    || mode === 'twoFingerPan'
+    || mode === 'pinch';
+}
+
+export function resolveRemoteWindowTouchPairPointerMoveRuntime(
   options: RemoteWindowTouchPairRuntimeOptions,
 ): RemoteWindowTouchPairRuntimeResult {
-  const { pair, geometry, scrollFraction, invertGestureDirection } = options;
-  const firstCurrent = { clientX: pair.first.clientX, clientY: pair.first.clientY };
-  const secondCurrent = { clientX: pair.second.clientX, clientY: pair.second.clientY };
-  const distance = Math.max(1, Math.hypot(
-    firstCurrent.clientX - secondCurrent.clientX,
-    firstCurrent.clientY - secondCurrent.clientY,
-  ));
-  const midpoint = {
-    clientX: (firstCurrent.clientX + secondCurrent.clientX) / 2,
-    clientY: (firstCurrent.clientY + secondCurrent.clientY) / 2,
-  };
-  const scaleRatio = distance / Math.max(1, state.startDistance);
-  const midpointDeltaX = midpoint.clientX - state.lastMidX;
-  const midpointDeltaY = midpoint.clientY - state.lastMidY;
-  const midpointShift = Math.hypot(midpointDeltaX, midpointDeltaY);
-  const cumulativeMidpointShift = Math.hypot(
-    midpoint.clientX - state.startMidX,
-    midpoint.clientY - state.startMidY,
-  );
-  const shouldObserve = state.mode === 'twoFingerCandidate'
-    && !state.upgradedFromLocalPan
-    && options.timeMs - state.startedAtMs < REMOTE_WINDOW_TWO_FINGER_OBSERVE_MS
-    && state.moveCount < REMOTE_WINDOW_TWO_FINGER_OBSERVE_MOVES;
-  const upgraded = state.mode === 'twoFingerCandidate'
-    ? tryUpgradeLocalPanToScroll(
-        state,
-        firstCurrent,
-        secondCurrent,
-        midpoint,
-        cumulativeMidpointShift,
-        geometry,
-        scrollFraction,
-        invertGestureDirection,
-      )
-    : null;
-  const handleScrollUpdate = (s: Extract<RemoteWindowTouchPointerState, { mode: 'twoFingerScroll' }>): RemoteWindowTouchPairRuntimeResult => {
-    const withinDeadzone = midpointShift < REMOTE_WINDOW_TWO_FINGER_SCROLL_DEADZONE_PX
-      && Math.abs(scaleRatio - 1) < REMOTE_WINDOW_TWO_FINGER_PINCH_MIN_SCALE_RATIO;
-    const events = withinDeadzone
-      ? []
-      : buildRemoteWindowTwoFingerScrollEventsRuntime({
-          geometry,
-          midClientX: midpoint.clientX,
-          midClientY: midpoint.clientY,
-          rawDeltaX: midpointDeltaX,
-          rawDeltaY: midpointDeltaY,
-          scrollFraction: scrollFraction ?? REMOTE_WINDOW_TOUCH_SCROLL_DEFAULT_FRACTION,
-          inverted: invertGestureDirection ?? false,
-          phase: 'update',
-          gestureId: s.scrollGestureId,
-        });
-    const scrollEffect: RemoteWindowTouchLocalEffect = events.length > 0
-      ? {
-          kind: 'two-finger-scroll-move',
-          pointerId: s.firstPointerId,
-          deltaX: events[0].kind === 'scroll' ? events[0].deltaX : 0,
-          deltaY: events[0].kind === 'scroll' ? events[0].deltaY : 0,
-          commit: false,
-        }
-      : { kind: 'none' };
-    return withinDeadzone
-      ? { nextState: s, remoteEvents: [], localEffect: { kind: 'none' }, consumed: true }
-      : { nextState: { ...s, lastMidX: midpoint.clientX, lastMidY: midpoint.clientY }, remoteEvents: events, localEffect: scrollEffect, consumed: true };
-  };
-  const handleCandidateCommit = (): RemoteWindowTouchPairRuntimeResult => {
-    const pinchReady = Boolean(
-      options.pinchEnabled
-      && hasDominantPinchDifferentialMotion({
-        startMidX: state.startMidX,
-        startMidY: state.startMidY,
-        currentMidX: midpoint.clientX,
-        currentMidY: midpoint.clientY,
-        startDistance: state.startDistance,
-        currentDistance: distance,
-      })
-      && isPinchIntentPair({
-        firstStart: state.firstStart,
-        firstCurrent,
-        secondStart: state.secondStart,
-        secondCurrent,
-        scaleRatio,
-      })
-      && Math.abs(scaleRatio - 1) >= REMOTE_WINDOW_TWO_FINGER_PINCH_MIN_SCALE_RATIO,
-    );
-    const coherent = hasCoherentTwoFingerMotionIntent({
-      firstStart: state.firstStart,
-      firstCurrent,
-      secondStart: state.secondStart,
-      secondCurrent,
-    });
-    const commitPan = Boolean(cumulativeMidpointShift >= REMOTE_WINDOW_TWO_FINGER_SCROLL_MIN_MIDPOINT_PX && options.panEnabled && coherent);
-    const commitScroll = Boolean(cumulativeMidpointShift >= REMOTE_WINDOW_TWO_FINGER_SCROLL_MIN_MIDPOINT_PX && options.scrollEnabled && !options.panEnabled && coherent);
-    const startScrollResult = (): RemoteWindowTouchPairRuntimeResult => {
-      const gestureId = 'scroll-' + String(state.firstPointerId) + '-' + String(state.startedAtMs);
-      const events = buildRemoteWindowTwoFingerScrollEventsRuntime({
-        geometry,
-        midClientX: midpoint.clientX,
-        midClientY: midpoint.clientY,
-        rawDeltaX: midpoint.clientX - state.startMidX,
-        rawDeltaY: midpoint.clientY - state.startMidY,
-        scrollFraction: scrollFraction ?? REMOTE_WINDOW_TOUCH_SCROLL_DEFAULT_FRACTION,
-        inverted: invertGestureDirection ?? false,
-        phase: 'start',
-        gestureId,
-      });
+  const { state, pair, geometry } = options;
+  return callBool(
+    !isTwoFingerStateMode(state.mode),
+    function passThrough() {
+      return { nextState: state, remoteEvents: [], localEffect: { kind: 'none' as const }, consumed: false };
+    },
+    function evalMove() {
+      const moveOut = evalTouchGestures({
+        op: 'pair-move',
+        state: encodePairState(state),
+        first: toWireSample(pair.first),
+        second: toWireSample(pair.second),
+        timeMs: options.timeMs,
+        surfaceWidth: geometry.surfaceRect.width,
+        surfaceHeight: geometry.surfaceRect.height,
+        sourceWidth: geometry.sourceRect.width,
+        sourceHeight: geometry.sourceRect.height,
+        scrollFraction: options.scrollFraction ?? REMOTE_WINDOW_TOUCH_SCROLL_DEFAULT_FRACTION,
+        invertDirection: Boolean(options.invertGestureDirection),
+        pinchEnabled: options.pinchEnabled,
+        scrollEnabled: options.scrollEnabled,
+        panEnabled: Boolean(options.panEnabled),
+      }).moveOut as WireMoveOut;
+      const remoteEvents = buildScrollEvents(moveOut, geometry);
+      const effectiveKind = pickBool<WirePairEffect>(
+        moveOut.scrollPhase === 'update' && remoteEvents.length === 0,
+        'none',
+        moveOut.effectKind,
+      );
       return {
-        nextState: {
-          mode: 'twoFingerScroll',
-          firstPointerId: state.firstPointerId,
-          secondPointerId: state.secondPointerId,
-          firstStart: state.firstStart,
-          secondStart: state.secondStart,
-          startDistance: state.startDistance,
-          startMidX: state.startMidX,
-          startMidY: state.startMidY,
-          lastMidX: midpoint.clientX,
-          lastMidY: midpoint.clientY,
-          startedAtMs: state.startedAtMs,
-          scrollGestureId: gestureId,
-          committed: true,
-        },
-        remoteEvents: events,
-        localEffect: { kind: 'two-finger-scroll-start', pointerId: state.firstPointerId },
-        consumed: true,
+        nextState: decodePairState(moveOut.nextState),
+        remoteEvents,
+        localEffect: decodeLocalEffect(
+          effectiveKind,
+          moveOut.effectPointerId,
+          moveOut.deltaX,
+          moveOut.deltaY,
+          moveOut.scaleRatio,
+          moveOut.anchorX,
+          moveOut.anchorY,
+          moveOut.commit,
+        ),
+        consumed: moveOut.consumed,
       };
-    };
-    return pinchReady
-      ? {
-          nextState: {
-            mode: 'pinch',
-            firstPointerId: state.firstPointerId,
-            secondPointerId: state.secondPointerId,
-            firstStart: state.firstStart,
-            secondStart: state.secondStart,
-            startDistance: state.startDistance,
-            startMidX: state.startMidX,
-            startMidY: state.startMidY,
-            startedAtMs: state.startedAtMs,
-            lastMidX: midpoint.clientX,
-            lastMidY: midpoint.clientY,
-            lastScaleRatio: scaleRatio,
-            committed: true,
-          },
-          remoteEvents: [],
-          localEffect: { kind: 'pinch-move', pointerId: state.firstPointerId, scaleRatio, anchorClientX: midpoint.clientX, anchorClientY: midpoint.clientY, commit: true },
-          consumed: true,
-        }
-      : commitPan
-        ? {
-            nextState: {
-              mode: 'twoFingerPan',
-              firstPointerId: state.firstPointerId,
-              secondPointerId: state.secondPointerId,
-              firstStart: state.firstStart,
-              secondStart: state.secondStart,
-              startDistance: state.startDistance,
-              startMidX: state.startMidX,
-              startMidY: state.startMidY,
-              lastMidX: midpoint.clientX,
-              lastMidY: midpoint.clientY,
-              startedAtMs: state.startedAtMs,
-              committed: true,
-            },
-            remoteEvents: [],
-            localEffect: { kind: 'local-pan-start', pointerId: state.firstPointerId, clientX: midpoint.clientX, clientY: midpoint.clientY },
-            consumed: true,
-          }
-        : commitScroll
-          ? startScrollResult()
-          : { nextState: { ...state, lastMidX: midpoint.clientX, lastMidY: midpoint.clientY }, remoteEvents: [], localEffect: { kind: 'none' }, consumed: true };
-  };
-  return shouldObserve && state.mode === 'twoFingerCandidate'
-    ? { nextState: { ...state, lastMidX: midpoint.clientX, lastMidY: midpoint.clientY, moveCount: state.moveCount + 1 }, remoteEvents: [], localEffect: { kind: 'none' }, consumed: true }
-    : upgraded
-      ? upgraded
-      : state.mode === 'twoFingerScroll'
-        ? handleScrollUpdate(state)
-        : state.mode === 'twoFingerPan'
-          ? {
-              nextState: { ...state, lastMidX: midpoint.clientX, lastMidY: midpoint.clientY },
-              remoteEvents: [],
-              localEffect: {
-                kind: 'local-pan-move',
-                pointerId: state.firstPointerId,
-                deltaX: midpoint.clientX - state.startMidX,
-                deltaY: midpoint.clientY - state.startMidY,
-                moved: true,
-              },
-              consumed: true,
-            }
-          : state.mode === 'pinch'
-            ? {
-                nextState: { ...state, lastScaleRatio: scaleRatio },
-                remoteEvents: [],
-                localEffect: { kind: 'pinch-move', pointerId: state.firstPointerId, scaleRatio, anchorClientX: midpoint.clientX, anchorClientY: midpoint.clientY, commit: false },
-                consumed: true,
-              }
-            : handleCandidateCommit();
-}
-
-export function resolveRemoteWindowTouchPairPointerMoveRuntime(options: RemoteWindowTouchPairRuntimeOptions): RemoteWindowTouchPairRuntimeResult {
-  const { state, pair } = options;
-  const idle = createRemoteWindowTouchPointerState();
-  const isTwoFinger = state.mode === 'twoFingerCandidate'
-    || state.mode === 'twoFingerScroll'
-    || state.mode === 'twoFingerPan'
-    || state.mode === 'pinch';
-  return !isTwoFinger
-    ? { nextState: state, remoteEvents: [], localEffect: { kind: 'none' }, consumed: false }
-    : pair.first.pointerId !== state.firstPointerId || pair.second.pointerId !== state.secondPointerId
-      ? { nextState: idle, remoteEvents: [], localEffect: { kind: 'none' }, consumed: true }
-      : handleActiveTwoFingerMove(state, options);
-}
-
-function buildTwoFingerTapEvents(
-  state: Extract<RemoteWindowTouchPointerState, { mode: 'twoFingerCandidate' }>,
-  pair: RemoteWindowTouchPairPointerState,
-  geometry: RemoteWindowTouchSurfaceGeometry,
-  timeMs: number,
-  rightClickEnabled: boolean | undefined,
-): Array<RemoteWindowInputEventPayload['event']> {
-  const elapsedMs = Math.max(0, timeMs - state.startedAtMs);
-  const firstDrift = Math.hypot(pair.first.clientX - state.firstStart.clientX, pair.first.clientY - state.firstStart.clientY);
-  const secondDrift = Math.hypot(pair.second.clientX - state.secondStart.clientX, pair.second.clientY - state.secondStart.clientY);
-  const midX = (pair.first.clientX + pair.second.clientX) / 2;
-  const midY = (pair.first.clientY + pair.second.clientY) / 2;
-  const midDrift = Math.hypot(midX - state.startMidX, midY - state.startMidY);
-  const currentDist = Math.max(1, Math.hypot(pair.first.clientX - pair.second.clientX, pair.first.clientY - pair.second.clientY));
-  const scaleDelta = Math.abs(currentDist / Math.max(1, state.startDistance) - 1);
-  const withinDrift = firstDrift <= REMOTE_WINDOW_TWO_FINGER_TAP_MAX_DRIFT_PX
-    && secondDrift <= REMOTE_WINDOW_TWO_FINGER_TAP_MAX_DRIFT_PX
-    && midDrift <= REMOTE_WINDOW_TWO_FINGER_TAP_MAX_DRIFT_PX
-    && scaleDelta <= REMOTE_WINDOW_TWO_FINGER_TAP_MAX_SCALE_DELTA;
-  const tapAction = decideRemoteWindowTwoFingerTapAction({
-    isCandidateMode: true,
-    upgradedFromLocalPan: Boolean(state.upgradedFromLocalPan),
-    rightClickEnabled: rightClickEnabled !== false,
-    withinDuration: elapsedMs <= REMOTE_WINDOW_TWO_FINGER_TAP_MAX_MS,
-    withinDrift,
-  });
-  const point = tapAction === 'emit-right-click'
-    ? resolveRemoteWindowPairPointerGeometry({ geometry, clientX: state.startMidX, clientY: state.startMidY })
-    : null;
-  return point ? [{ kind: 'click', pointerId: state.firstPointerId, button: 'right', clickCount: 1, moveCursor: false, ...point }] : [];
-}
-
-function handleActiveTwoFingerUp(
-  state: Extract<RemoteWindowTouchPointerState, { mode: 'twoFingerCandidate' | 'twoFingerScroll' | 'twoFingerPan' | 'pinch' }>,
-  options: {
-    pair: RemoteWindowTouchPairPointerState;
-    geometry: RemoteWindowTouchSurfaceGeometry;
-    remainingPointer: RemoteWindowTouchPairPointerSample | null;
-    timeMs: number;
-    remainingPointerMode?: 'local-pan' | 'remote-action';
-    rightClickEnabled?: boolean;
-  },
-): RemoteWindowTouchPairRuntimeResult {
-  const { pair, geometry, remainingPointer } = options;
-  const idle = createRemoteWindowTouchPointerState();
-  const liftedId = pair.first.pointerId === state.firstPointerId
-    ? pair.first.pointerId
-    : pair.second.pointerId === state.secondPointerId
-      ? pair.second.pointerId
-      : null;
-  const events = liftedId !== null && state.mode === 'twoFingerCandidate'
-    ? buildTwoFingerTapEvents(state, pair, geometry, options.timeMs, options.rightClickEnabled)
-    : [];
-  const localEffect: RemoteWindowTouchLocalEffect = state.mode === 'twoFingerScroll'
-    ? {
-        kind: 'two-finger-scroll-end',
-        pointerId: state.firstPointerId,
-        deltaX: events[0]?.kind === 'scroll' ? events[0].deltaX : 0,
-        deltaY: events[0]?.kind === 'scroll' ? events[0].deltaY : 0,
-      }
-    : state.mode === 'twoFingerPan'
-      ? { kind: 'local-pan-end', pointerId: state.firstPointerId, moved: true }
-      : state.mode === 'pinch'
-        ? { kind: 'pinch-end', pointerId: state.firstPointerId, scaleRatio: state.lastScaleRatio }
-        : { kind: 'none' };
-  const nextState: RemoteWindowTouchPointerState = !remainingPointer
-    ? idle
-    : remainingPointer.pointerType === 'touch' && options.remainingPointerMode === 'local-pan'
-      ? {
-          mode: 'localPan',
-          pointerId: remainingPointer.pointerId,
-          startClientX: remainingPointer.clientX,
-          startClientY: remainingPointer.clientY,
-          startAtMs: options.timeMs,
-          lastClientX: remainingPointer.clientX,
-          lastClientY: remainingPointer.clientY,
-          moved: true,
-        }
-      : remainingPointer.pointerType === 'touch'
-        ? {
-            mode: 'actionPending',
-            pointerId: remainingPointer.pointerId,
-            button: 'left',
-            startClientX: remainingPointer.clientX,
-            startClientY: remainingPointer.clientY,
-            lastClientX: remainingPointer.clientX,
-            lastClientY: remainingPointer.clientY,
-            startAtMs: options.timeMs,
-            suppressTap: true,
-          }
-        : idle;
-  return liftedId === null
-    ? { nextState: idle, remoteEvents: [], localEffect: { kind: 'none' }, consumed: true }
-    : { nextState, remoteEvents: events, localEffect, consumed: true };
+    },
+  );
 }
 
 export function resolveRemoteWindowTouchPairPointerUpRuntime(options: {
@@ -655,15 +552,75 @@ export function resolveRemoteWindowTouchPairPointerUpRuntime(options: {
   remainingPointerMode?: 'local-pan' | 'remote-action';
   rightClickEnabled?: boolean;
 }): RemoteWindowTouchPairRuntimeResult {
-  const { state } = options;
-  const isTwoFinger = state.mode === 'twoFingerCandidate'
-    || state.mode === 'twoFingerScroll'
-    || state.mode === 'twoFingerPan'
-    || state.mode === 'pinch';
-  return isTwoFinger
-    ? handleActiveTwoFingerUp(state, options)
-    : { nextState: createRemoteWindowTouchPointerState(), remoteEvents: [], localEffect: { kind: 'none' }, consumed: false };
+  const { state, pair, geometry } = options;
+  return callBool(
+    !isTwoFingerStateMode(state.mode),
+    function notActive() {
+      return {
+        nextState: createRemoteWindowTouchPointerState(),
+        remoteEvents: [],
+        localEffect: { kind: 'none' as const },
+        consumed: false,
+      };
+    },
+    function evalUp() {
+      const remaining = callBool(
+        Boolean(options.remainingPointer),
+        function encRem() { return toWireSample(options.remainingPointer!); },
+        function noRem() { return null; },
+      );
+      const upOut = evalTouchGestures({
+        op: 'pair-up',
+        state: encodePairState(state),
+        first: toWireSample(pair.first),
+        second: toWireSample(pair.second),
+        remaining,
+        timeMs: options.timeMs,
+        remainingLocalPan: options.remainingPointerMode === 'local-pan',
+        rightClickEnabled: options.rightClickEnabled !== false,
+      }).upOut as WireUpOut;
+      const remoteEvents = callBool<Array<RemoteWindowInputEventPayload['event']>>(
+        upOut.emitRightClick,
+        function buildTap() {
+          const point = resolveRemoteWindowPairPointerGeometry({
+            geometry,
+            clientX: upOut.tapMidX,
+            clientY: upOut.tapMidY,
+          });
+          return callBool<Array<RemoteWindowInputEventPayload['event']>>(
+            Boolean(point),
+            function withPoint() {
+              return [{
+                kind: 'click',
+                pointerId: upOut.effectPointerId,
+                button: 'right',
+                clickCount: 1,
+                moveCursor: false,
+                ...point!,
+              }];
+            },
+            function noPoint() { return []; },
+          );
+        },
+        function noTap() { return []; },
+      );
+      return {
+        nextState: decodePairState(upOut.nextState),
+        remoteEvents,
+        localEffect: decodeLocalEffect(
+          upOut.effectKind,
+          upOut.effectPointerId,
+          0,
+          0,
+          upOut.scaleRatio,
+          0,
+          0,
+          false,
+        ),
+        consumed: upOut.consumed,
+      };
+    },
+  );
 }
-
 
 export { REMOTE_WINDOW_TWO_FINGER_TAP_RIGHT_CLICK_TABLE };

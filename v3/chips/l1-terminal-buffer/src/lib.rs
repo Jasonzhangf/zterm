@@ -12,6 +12,7 @@
 pub mod assembly;
 pub mod layout_profile;
 pub mod scroll_fsm;
+pub mod session_stores;
 pub mod width_lease;
 
 pub use assembly::{
@@ -46,6 +47,20 @@ pub use scroll_fsm::{
     ScrollAction, ScrollEvent, ScrollFsmPolicy, ScrollMode, ScrollOp,
     DEFAULT_FOLLOW_FLAG_POLICY, DEFAULT_SCROLL_FSM_POLICY, FOLLOW_FLAG_ROWS,
     SCROLL_ENABLED_OPS, SCROLL_FSM_CHIP_ID, SCROLL_TRANSITIONS,
+};
+pub use session_stores::{
+    are_cursors_equal, are_gap_ranges_equal, can_fulfill_visible_non_gap_repair,
+    eval_buffer_commit_decision, eval_session_history_collab_merge,
+    eval_session_history_group_admission, eval_session_history_last_opened,
+    eval_session_history_remote_prune, is_visible_non_gap_repair_in_flight,
+    normalize_repair_window_key, plan_visible_non_gap_repair_eviction,
+    step_visible_non_gap_repair_status, BufferCommitDecision, GroupAdmissionOut, LastOpenedOut,
+    RemotePruneOut, RepairWindowKey, SessionHistoryCollabMergeAction, SessionHistoryGroupIdSource,
+    SessionHistoryLastOpenedPick, SessionHistoryRemotePruneAction, SessionStoresPolicy,
+    VisibleNonGapDispatchDecision, VisibleNonGapRepairOp, VisibleNonGapRepairStatus,
+    DEFAULT_REPAIR_LEDGER_FSM_POLICY, DEFAULT_SESSION_STORES_POLICY, HISTORY_COLLAB_MERGE_RULES,
+    HISTORY_GROUP_ADMISSION_RULES, HISTORY_LAST_OPENED_RULES, HISTORY_REMOTE_PRUNE_RULES,
+    SESSION_STORES_CHIP_ID, VISIBLE_NON_GAP_DISPATCH_RULES, VISIBLE_NON_GAP_REPAIR_TRANSITIONS,
 };
 pub use width_lease::{
     eval_width_lease, project_mirror_entries, project_mirror_head_page, WidthLeaseIn,

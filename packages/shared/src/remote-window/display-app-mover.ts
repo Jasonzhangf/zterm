@@ -1,5 +1,5 @@
 // @policy-table
-import { evalNetworkWasm } from './zterm-network-wasm';
+import { evalV3ChipCold, makeV3Chip } from '../chips/v3-chip-wasm.js';
 import type { RemoteWindowStreamTargetManifest } from '../connection/remote-window-protocol';
 import { isDesktopDisplayTarget } from './remote-window-semantics';
 
@@ -12,38 +12,58 @@ export interface DisplayAppMoverMode {
   readonly itemActionLabel: string;
 }
 
+const evalSemanticsMiscChip = makeV3Chip<
+  Record<string, unknown>,
+  Record<string, unknown>
+>('rw_semantics_misc_eval');
+
+function virtualDisplayTargetRequest(
+  target: RemoteWindowStreamTargetManifest | null | undefined,
+): Record<string, unknown> {
+  return {
+    op: 'is-virtual-display-target',
+    appBundleId: target?.videoTarget?.appBundleId ?? null,
+    windowId: target?.videoTarget?.windowId ?? null,
+  };
+}
+
 export function isVirtualDisplayStreamTarget(
   target: RemoteWindowStreamTargetManifest | null | undefined,
 ): boolean {
-  return Boolean(target) && (
-    target!.videoTarget.appBundleId === 'com.zterm.virtual-display'
-    || Boolean(target!.videoTarget.windowId?.startsWith('display:virtual:'))
-  );
+  const { isVirtual } = evalSemanticsMiscChip(virtualDisplayTargetRequest(target));
+  return Boolean(isVirtual);
 }
 
 export function resolveDisplayAppMoverMode(
   target: RemoteWindowStreamTargetManifest | null | undefined,
 ): DisplayAppMoverMode {
-  return evalNetworkWasm<{ input: { isDisplay: boolean; isVirtual: boolean } }, DisplayAppMoverMode>(
-    'shared_remote_window_display_app_mover',
-    { input: { isDisplay: isDesktopDisplayTarget(target), isVirtual: isVirtualDisplayStreamTarget(target) } },
-  );
+  return evalV3ChipCold<Record<string, unknown>, DisplayAppMoverMode>('rw_semantics_misc_eval', {
+    op: 'display-app-mover-mode',
+    isDisplay: isDesktopDisplayTarget(target),
+    isVirtual: isVirtualDisplayStreamTarget(target),
+  });
+}
+
+function toMovableCandidate(target: RemoteWindowStreamTargetManifest) {
+  return {
+    videoTargetKind: target.videoTarget.kind,
+    pid: target.videoTarget.pid,
+    windowId: target.videoTarget.windowId,
+    isDesktopDisplay: isDesktopDisplayTarget(target),
+    hasCompositeWindows: Boolean(target.compositeWindows?.length),
+  };
 }
 
 export function listMovableHostApps(
   targets: readonly RemoteWindowStreamTargetManifest[] | null | undefined,
 ): RemoteWindowStreamTargetManifest[] {
-  const candidates = Array.isArray(targets)
-    ? targets.filter((target) => (
-        target.videoTarget.kind === 'app-window'
-        && target.videoTarget.pid > 0
-        && !isDesktopDisplayTarget(target)
-        && !target.compositeWindows?.length
-      ))
-    : [];
-  const keyOf = (target: RemoteWindowStreamTargetManifest) =>
-    `${target.videoTarget.pid}:${target.videoTarget.windowId}`;
-  return candidates.filter((target, index, list) => (
-    list.findIndex((candidate) => keyOf(candidate) === keyOf(target)) === index
-  ));
+  const list = (Array.isArray(targets) && targets) || [];
+  const out = evalSemanticsMiscChip({
+    op: 'list-movable-host-apps',
+    candidates: Array.from(list, toMovableCandidate),
+  }) as { indices: number[] };
+  function pickTarget(index: number): RemoteWindowStreamTargetManifest {
+    return list[index]!;
+  }
+  return Array.from(out.indices, pickTarget);
 }

@@ -72,6 +72,12 @@ export const V3_CHIP_COLD_OPS = {
   workspace_stream_target_eval: 52,
   connections_home_eval: 53,
   preview_rail_eval: 54,
+  diagnostics_session_eval: 55,
+  session_stores_eval: 56,
+  rw_semantics_misc_eval: 57,
+  rw_touch_gestures_eval: 58,
+  superhub_drop_eval: 59,
+  config_form_eval: 60,
 } as const;
 
 export type V3ChipColdOp = keyof typeof V3_CHIP_COLD_OPS;

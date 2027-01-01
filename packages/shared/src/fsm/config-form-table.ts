@@ -1,18 +1,43 @@
 // @policy-table
 /**
  * Generic Declarative Config & Settings Form Schema Table Engine.
- *
- * Models every settings / preference UI surface as a pure data table of
- * `ConfigFormSectionRow` & `ConfigFormFieldRow` specifications (`select`,
- * `segment`, `skin-cards`, `number`, `toggle`), eliminating repetitive
- * hand-written JSX form boilerplate while keeping all labels, accessibility
- * attributes, bounds clamping, and visibility guards declarative.
+ * Wave A5: bounds clamping and section visibility filtering delegate to zero-import `v3` WASM op `60`.
  */
+
+import { makeV3Chip } from '../chips/v3-chip-wasm.js';
 
 export interface ConfigFormOptionItem {
   readonly id: string;
   readonly label: string;
   readonly description?: string;
+}
+
+interface ContextStringGetter<TCtx> {
+  (ctx: TCtx): string;
+}
+
+interface ContextNumberGetter<TCtx> {
+  (ctx: TCtx): number;
+}
+
+interface ContextBooleanGetter<TCtx> {
+  (ctx: TCtx): boolean;
+}
+
+interface ContextStringChange<TCtx> {
+  (nextValue: string, ctx: TCtx): void;
+}
+
+interface ContextNumberChange<TCtx> {
+  (clampedValue: number, ctx: TCtx): void;
+}
+
+interface ContextBooleanToggle<TCtx> {
+  (nextChecked: boolean, ctx: TCtx): void;
+}
+
+interface ContextBooleanFormatter<TCtx> {
+  (checked: boolean, ctx: TCtx): string;
 }
 
 export type ConfigFormFieldRow<TCtx = unknown> =
@@ -23,23 +48,23 @@ export type ConfigFormFieldRow<TCtx = unknown> =
       readonly ariaLabel?: string;
       readonly testId?: string;
       readonly options: readonly ConfigFormOptionItem[];
-      readonly getValue?: (ctx: TCtx) => string;
-      readonly getDefaultValue?: (ctx: TCtx) => string;
-      readonly onChange: (nextValue: string, ctx: TCtx) => void;
+      readonly getValue?: ContextStringGetter<TCtx>;
+      readonly getDefaultValue?: ContextStringGetter<TCtx>;
+      readonly onChange: ContextStringChange<TCtx>;
     }
   | {
       readonly kind: 'segment';
       readonly id: string;
       readonly options: readonly ConfigFormOptionItem[];
-      readonly getValue: (ctx: TCtx) => string;
-      readonly onChange: (nextValue: string, ctx: TCtx) => void;
+      readonly getValue: ContextStringGetter<TCtx>;
+      readonly onChange: ContextStringChange<TCtx>;
     }
   | {
       readonly kind: 'skin-cards';
       readonly id: string;
       readonly options: readonly ConfigFormOptionItem[];
-      readonly getValue: (ctx: TCtx) => string;
-      readonly onChange: (nextValue: string, ctx: TCtx) => void;
+      readonly getValue: ContextStringGetter<TCtx>;
+      readonly onChange: ContextStringChange<TCtx>;
     }
   | {
       readonly kind: 'number';
@@ -48,17 +73,17 @@ export type ConfigFormFieldRow<TCtx = unknown> =
       readonly label: string;
       readonly min: number;
       readonly max?: number;
-      readonly getValue: (ctx: TCtx) => number;
-      readonly onChange: (clampedValue: number, ctx: TCtx) => void;
+      readonly getValue: ContextNumberGetter<TCtx>;
+      readonly onChange: ContextNumberChange<TCtx>;
     }
   | {
       readonly kind: 'toggle';
       readonly id: string;
       readonly fieldHeading?: string;
       readonly showToggleGlyph?: boolean;
-      readonly getChecked: (ctx: TCtx) => boolean;
-      readonly formatLabel: (checked: boolean, ctx: TCtx) => string;
-      readonly onToggle: (nextChecked: boolean, ctx: TCtx) => void;
+      readonly getChecked: ContextBooleanGetter<TCtx>;
+      readonly formatLabel: ContextBooleanFormatter<TCtx>;
+      readonly onToggle: ContextBooleanToggle<TCtx>;
     };
 
 export interface ConfigFormSectionRow<TCategory extends string = string, TCtx = unknown> {
@@ -67,9 +92,14 @@ export interface ConfigFormSectionRow<TCategory extends string = string, TCtx = 
   readonly title?: string;
   readonly descriptionLines?: readonly string[];
   readonly descriptionTestId?: string;
-  readonly visibleGuard?: (ctx: TCtx) => boolean;
+  readonly visibleGuard?: ContextBooleanGetter<TCtx>;
   readonly fields: readonly ConfigFormFieldRow<TCtx>[];
 }
+
+const evalConfigFormChip = makeV3Chip<
+  Record<string, unknown>,
+  Record<string, unknown>
+>('config_form_eval');
 
 export function clampConfigFormNumber(
   rawInput: string,
@@ -77,10 +107,14 @@ export function clampConfigFormNumber(
   min: number,
   max?: number,
 ): number {
-  const parsed = Number.parseInt(rawInput, 10);
-  const base = Number.isFinite(parsed) ? parsed : fallback;
-  const value = Math.max(min, base);
-  return max === undefined ? value : Math.min(max, value);
+  const out = evalConfigFormChip({
+    op: 'clamp-number',
+    rawInput,
+    fallback,
+    min,
+    max: max ?? null,
+  }) as { value: number };
+  return out.value;
 }
 
 export function evaluateVisibleFormSections<TCategory extends string, TCtx>(
@@ -89,7 +123,22 @@ export function evaluateVisibleFormSections<TCategory extends string, TCtx>(
   groupCategory: TCategory,
   ctx: TCtx,
 ): ConfigFormSectionRow<TCategory, TCtx>[] {
-return (activeCategory !== 'all' && activeCategory !== groupCategory) ? ([]) : (table.filter(
-    (row) => row.category === groupCategory && (!row.visibleGuard || row.visibleGuard(ctx)),
-  ));
+  function toSectionGate(row: ConfigFormSectionRow<TCategory, TCtx>) {
+    const hasGuard = typeof row.visibleGuard === 'function';
+    return {
+      category: row.category,
+      hasGuard,
+      guardPassed: !hasGuard || Boolean(row.visibleGuard!(ctx)),
+    };
+  }
+  const out = evalConfigFormChip({
+    op: 'visible-section-indices',
+    activeCategory,
+    groupCategory,
+    sections: Array.from(table, toSectionGate),
+  }) as { indices: number[] };
+  function pickSection(index: number): ConfigFormSectionRow<TCategory, TCtx> {
+    return table[index]!;
+  }
+  return Array.from(out.indices, pickSection);
 }

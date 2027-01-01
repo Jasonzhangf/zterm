@@ -1,8 +1,22 @@
 // @policy-table
+import { makeV3Chip } from '@zterm/shared/chips/v3-chip-wasm';
 import { useSyncExternalStore } from 'react';
 import { DEFAULT_TERMINAL_CACHE_LINES } from './mobile-config';
-import type { SessionBufferState } from './types';
 import { createSessionBufferState, sessionBuffersEqual } from './terminal-buffer';
+import type { SessionBufferState } from './types';
+
+const evalSessionStores = makeV3Chip<Record<string, unknown>, Record<string, unknown>>(
+  'session_stores_eval',
+);
+
+function pickBool<T>(flag: boolean, whenTrue: T, whenFalse: T): T {
+  const table: Record<'true' | 'false', T> = { true: whenTrue, false: whenFalse };
+  return table[String(flag) as 'true' | 'false'];
+}
+
+function callBool<T>(flag: boolean, whenTrue: { (): T }, whenFalse: { (): T }): T {
+  return pickBool(flag, whenTrue, whenFalse)();
+}
 
 export interface SessionBufferStoreSnapshot {
   revision: number;
@@ -10,20 +24,15 @@ export interface SessionBufferStoreSnapshot {
 }
 
 export interface SessionBufferStoreCommitOptions {
-  /**
-   * 跳过 store 内第二次 sessionBuffersEqual 全量比较。
-   * 调用方（session-context-buffer-runtime）已在 commit 前比较过，
-   * 传 true 可省一次 O(rows×cols) 逐 cell 比较。
-   */
   skipEqualCheck?: boolean;
 }
 
 export interface SessionBufferStore {
-  getSnapshot: (sessionId: string) => SessionBufferStoreSnapshot;
-  subscribe: (sessionId: string, listener: () => void) => () => void;
-  commitBuffer: (sessionId: string, buffer: SessionBufferState, options?: SessionBufferStoreCommitOptions) => boolean;
-  setBuffer: (sessionId: string, buffer: SessionBufferState, options?: SessionBufferStoreCommitOptions) => boolean;
-  deleteSession: (sessionId: string) => void;
+  getSnapshot: { (sessionId: string): SessionBufferStoreSnapshot };
+  subscribe: { (sessionId: string, listener: { (): void }): { (): void } };
+  commitBuffer: { (sessionId: string, buffer: SessionBufferState, options?: SessionBufferStoreCommitOptions): boolean };
+  setBuffer: { (sessionId: string, buffer: SessionBufferState, options?: SessionBufferStoreCommitOptions): boolean };
+  deleteSession: { (sessionId: string): void };
 }
 
 const EMPTY_BUFFER = createSessionBufferState({
@@ -38,128 +47,201 @@ const EMPTY_SNAPSHOT: SessionBufferStoreSnapshot = {
   buffer: EMPTY_BUFFER,
 };
 
+function cloneGapRange(range: SessionBufferState['gapRanges'][number]) {
+  return { ...range };
+}
+
+function toGapTuple(range: SessionBufferState['gapRanges'][number]): [number, number] {
+  return [range.startIndex, range.endIndex];
+}
+
 function cloneGapRanges(gapRanges: SessionBufferState['gapRanges']) {
-  return gapRanges.map((range) => ({ ...range }));
+  return Array.from(gapRanges, cloneGapRange);
+}
+
+function evalPairEqual<T, U>(
+  op: 'gap-ranges-equal' | 'cursors-equal',
+  left: T,
+  right: T,
+  encode: { (value: T): U },
+): boolean {
+  return callBool(
+    left === right,
+    function sameRef() { return true; },
+    function compareChip() {
+      return Boolean(evalSessionStores({
+        op,
+        left: encode(left),
+        right: encode(right),
+      }).equal);
+    },
+  );
+}
+
+function encodeGapList(list: SessionBufferState['gapRanges']): Array<[number, number]> {
+  return Array.from(list, toGapTuple);
+}
+
+function toCursorTuple(cursor: SessionBufferState['cursor']): [number, number, boolean] | null {
+  return callBool<[number, number, boolean] | null>(
+    Boolean(cursor),
+    function some() {
+      const c = cursor!;
+      return [c.rowIndex, c.col, Boolean(c.visible)];
+    },
+    function none() { return null; },
+  );
 }
 
 function gapRangesEqual(
   left: SessionBufferState['gapRanges'],
   right: SessionBufferState['gapRanges'],
-) {
-  return left === right
-    ? true
-    : left.length !== right.length
-      ? false
-      : left.every(
-        (range, index) =>
-          range.startIndex === right[index]?.startIndex
-          && range.endIndex === right[index]?.endIndex,
-      );
+): boolean {
+  return evalPairEqual('gap-ranges-equal', left, right, encodeGapList);
 }
 
 function cursorEqual(
   left: SessionBufferState['cursor'],
   right: SessionBufferState['cursor'],
-) {
-  return left === right
-    ? true
-    : (left?.rowIndex ?? null) === (right?.rowIndex ?? null)
-      && (left?.col ?? null) === (right?.col ?? null)
-      && (left?.visible ?? null) === (right?.visible ?? null);
+): boolean {
+  return evalPairEqual('cursors-equal', left, right, toCursorTuple);
 }
 
 function cloneCursor(cursor: SessionBufferState['cursor']) {
-  return !cursor
-    ? null
-    : {
-      rowIndex: cursor.rowIndex,
-      col: cursor.col,
-      visible: cursor.visible,
-    };
+  return callBool<SessionBufferState['cursor']>(
+    Boolean(cursor),
+    function copy() {
+      const c = cursor!;
+      return { rowIndex: c.rowIndex, col: c.col, visible: c.visible };
+    },
+    function none() { return null; },
+  );
 }
 
-/**
- * 行级复用 clone：未变行（引用相同）复用 previous 引用，变化行才深拷贝。
- * 前置契约：commit 的 buffer 必须来自 immutable 的 applyBufferSyncToSessionBuffer，
- * 调用方 commit 后不得原地修改任何行内容。行引用不变 = 内容不变。
- * 与 session-render-buffer-store.cloneRenderBuffer 保持一致。
- */
+function cloneCell(cell: SessionBufferState['lines'][number][number]) {
+  return { ...cell };
+}
+
 function cloneSessionBuffer(
   buffer: SessionBufferState,
   previous?: SessionBufferStoreSnapshot | null,
 ): SessionBufferState {
+  let rowIndex = 0;
+  function cloneRow(row: SessionBufferState['lines'][number]) {
+    const previousRow = previous?.buffer.lines[rowIndex] || null;
+    rowIndex += 1;
+    return callBool(
+      Boolean(previousRow && row === previousRow),
+      function reuse() { return previousRow!; },
+      function copyRow() { return Array.from(row, cloneCell); },
+    );
+  }
+  const gapRanges = callBool(
+    Boolean(previous && gapRangesEqual(buffer.gapRanges, previous.buffer.gapRanges)),
+    function reuseGaps() { return previous!.buffer.gapRanges; },
+    function copyGaps() { return cloneGapRanges(buffer.gapRanges); },
+  );
+  const cursor = callBool(
+    Boolean(previous && cursorEqual(buffer.cursor, previous.buffer.cursor)),
+    function reuseCursor() { return previous!.buffer.cursor; },
+    function copyCursor() { return cloneCursor(buffer.cursor); },
+  );
   return {
     ...buffer,
-    lines: buffer.lines.map((row, index) => {
-      const previousRow = previous?.buffer.lines[index] || null;
-      return previousRow && row === previousRow
-        ? previousRow
-        : row.map((cell) => ({ ...cell }));
-    }),
-    gapRanges: previous && gapRangesEqual(buffer.gapRanges, previous.buffer.gapRanges)
-      ? previous.buffer.gapRanges
-      : cloneGapRanges(buffer.gapRanges),
-    cursor: previous && cursorEqual(buffer.cursor, previous.buffer.cursor)
-      ? previous.buffer.cursor
-      : cloneCursor(buffer.cursor),
+    lines: Array.from(buffer.lines, cloneRow),
+    gapRanges,
+    cursor,
   };
+}
+
+function invokeListener(listener: { (): void }): void {
+  listener();
 }
 
 export function createSessionBufferStore(): SessionBufferStore {
   const snapshots = new Map<string, SessionBufferStoreSnapshot>();
-  const listeners = new Map<string, Set<() => void>>();
+  const listeners = new Map<string, Set<{ (): void }>>();
 
-  const getSnapshot = (sessionId: string): SessionBufferStoreSnapshot => snapshots.get(sessionId) || EMPTY_SNAPSHOT;
+  function getSnapshot(sessionId: string): SessionBufferStoreSnapshot {
+    return snapshots.get(sessionId) || EMPTY_SNAPSHOT;
+  }
 
-  const subscribe = (sessionId: string, listener: () => void) => {
-    const set = listeners.get(sessionId) || new Set<() => void>();
+  function subscribe(sessionId: string, listener: { (): void }) {
+    const set = listeners.get(sessionId) || new Set<{ (): void }>();
     set.add(listener);
     listeners.set(sessionId, set);
-    return () => {
+    return function unsubscribe() {
       const current = listeners.get(sessionId);
       current?.delete(listener);
-      current && current.size === 0 && listeners.delete(sessionId);
+      void (current && current.size === 0 && listeners.delete(sessionId));
     };
-  };
+  }
 
-  const notify = (sessionId: string) => {
-    listeners.get(sessionId)?.forEach((listener) => listener());
-  };
+  function notify(sessionId: string) {
+    listeners.get(sessionId)?.forEach(invokeListener);
+  }
 
-  const commitBuffer = (sessionId: string, buffer: SessionBufferState, options?: SessionBufferStoreCommitOptions) => {
+  function commitBuffer(sessionId: string, buffer: SessionBufferState, options?: SessionBufferStoreCommitOptions): boolean {
     const previous = snapshots.get(sessionId);
-    return !options?.skipEqualCheck && previous && sessionBuffersEqual(previous.buffer, buffer)
-      ? false
-      : (() => {
+    const skipEqualCheck = Boolean(options?.skipEqualCheck);
+    const buffersEqual = callBool(
+      !skipEqualCheck && Boolean(previous),
+      function cmp() { return sessionBuffersEqual(previous!.buffer, buffer); },
+      function skip() { return false; },
+    );
+    const decision = evalSessionStores({
+      op: 'buffer-commit-decision',
+      skipEqualCheck,
+      hasPrevious: Boolean(previous),
+      buffersEqual,
+      previousRevision: previous?.revision ?? 0,
+    }) as { shouldCommit: boolean; nextRevision: number };
+    return callBool(
+      decision.shouldCommit,
+      function commit() {
         snapshots.set(sessionId, {
-          revision: (previous?.revision || 0) + 1,
+          revision: decision.nextRevision,
           buffer: cloneSessionBuffer(buffer, previous),
         });
         notify(sessionId);
         return true;
-      })();
-  };
-  const setBuffer = commitBuffer;
+      },
+      function noop() { return false; },
+    );
+  }
 
-  const deleteSession = (sessionId: string) => {
+  function deleteSession(sessionId: string) {
     snapshots.delete(sessionId);
     notify(sessionId);
     listeners.delete(sessionId);
-  };
+  }
 
   return {
     getSnapshot,
     subscribe,
     commitBuffer,
-    setBuffer,
+    setBuffer: commitBuffer,
     deleteSession,
   };
 }
 
+function noopUnsubscribe(): void {}
+function readEmptySnapshot(): SessionBufferStoreSnapshot { return EMPTY_SNAPSHOT; }
+
 export function useSessionBufferSnapshot(store: SessionBufferStore, sessionId: string | null | undefined) {
-  return useSyncExternalStore(
-    (listener) => (sessionId ? store.subscribe(sessionId, listener) : () => undefined),
-    () => (sessionId ? store.getSnapshot(sessionId) : EMPTY_SNAPSHOT),
-    () => EMPTY_SNAPSHOT,
-  );
+  function subscribeActive(listener: { (): void }) {
+    return callBool(
+      Boolean(sessionId),
+      function sub() { return store.subscribe(sessionId!, listener); },
+      function noop() { return noopUnsubscribe; },
+    );
+  }
+  function getActiveSnapshot() {
+    return callBool(
+      Boolean(sessionId),
+      function read() { return store.getSnapshot(sessionId!); },
+      readEmptySnapshot,
+    );
+  }
+  return useSyncExternalStore(subscribeActive, getActiveSnapshot, readEmptySnapshot);
 }

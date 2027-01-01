@@ -1,5 +1,6 @@
 import { DIAGNOSTIC_LAYER_STATUS_ROLLUP_TABLE, DIAGNOSTIC_DNS_TARGET_TABLE, DIAGNOSTIC_TOPOLOGY_SUMMARY_TABLE, DIAGNOSTIC_REPORT_UPLOAD_TABLE } from './network-diagnostics-chips.tables.generated';
 // @policy-table
+import { makeV3Chip } from '../chips/v3-chip-wasm.js';
 import { createWasmCompositeChip, type CompositeChip } from '../fsm/chips';
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 import type {
@@ -42,36 +43,26 @@ export const CLIENT_PLATFORM_LABEL_TABLE: Readonly<
   web: 'Web 客户端',
 };
 
+const evalDiagSessionChip = makeV3Chip<
+  Record<string, unknown>,
+  Record<string, unknown>
+>('diagnostics_session_eval');
+
 export function isDiagnosticIpLiteral(host: string): boolean {
-  const clean = host.replace(/^\[|\]$/g, '');
-  return /^\d{1,3}(\.\d{1,3}){3}$/.test(clean) || clean.includes(':');
+  return (evalDiagSessionChip({ op: 'is-ip-literal', host }) as { isIpLiteral: boolean }).isIpLiteral;
 }
 
 export function parseDiagnosticHostname(rawUrl: string | null | undefined): string | null {
-  const trimmed = (rawUrl ?? '').trim();
-  const parse = (value: string): string | null => {
-    try {
-      const parsed = new URL(value.includes('://') ? value : `https://${value}`);
-      return parsed.hostname || null;
-    } catch {
-      return null;
-    }
-  };
-  return trimmed ? parse(trimmed) : null;
+  return (evalDiagSessionChip({ op: 'parse-hostname', rawUrl: rawUrl ?? '' }) as { hostname: string | null }).hostname;
 }
 
 export function normalizeDiagnosticBaseUrl(rawUrl: string | null | undefined): string {
-  return (rawUrl ?? '').trim().replace(/\/+$/, '');
+  return (evalDiagSessionChip({ op: 'normalize-base-url', rawUrl: rawUrl ?? '' }) as { url: string }).url;
 }
 
 export function extractDiagnosticCandidateIp(cand: string): string {
-  const parts = cand.trim().split(/\s+/);
-  return parts[4] || '';
+  return (evalDiagSessionChip({ op: 'extract-candidate-ip', candidate: cand }) as { ip: string }).ip;
 }
-
-// ---------------------------------------------------------------------------
-// 1. Diagnostic Layer Status Rollup (@table:decisions + CompositeChip)
-// ---------------------------------------------------------------------------
 
 export type DiagnosticLayerStatusRow = {
   readonly allSkipped: boolean;
@@ -79,7 +70,6 @@ export type DiagnosticLayerStatusRow = {
   readonly hasWarn: boolean | undefined;
   readonly status: DiagnosticCheckStatus;
 };
-
 
 export interface DiagnosticLayerRollupInput {
   readonly layer: DiagnosticLayerId;
@@ -91,51 +81,50 @@ export const DIAGNOSTIC_LAYER_STATUS_ROLLUP_COLD_SLOT = Object.freeze({
   layerTitles: DIAGNOSTIC_LAYER_TITLES,
 });
 
+function toCheckStatusSummary(check: DiagnosticCheckItem) {
+  return { ok: check.ok, status: check.status };
+}
+
+function runLayerStatusRollup(
+  ctx: typeof DIAGNOSTIC_LAYER_STATUS_ROLLUP_COLD_SLOT,
+  input: DiagnosticLayerRollupInput,
+): DiagnosticLayerSummary {
+  const outcome = evalNetworkWasm<{
+    table: typeof DIAGNOSTIC_LAYER_STATUS_ROLLUP_TABLE;
+    layerTitles: typeof DIAGNOSTIC_LAYER_TITLES;
+    input: {
+      layer: DiagnosticLayerId;
+      checks: readonly { ok: boolean; status: DiagnosticCheckStatus }[];
+    };
+  }, {
+    layer: DiagnosticLayerId;
+    title: string;
+    status: DiagnosticCheckStatus;
+    passedCount: number;
+    totalCount: number;
+  }>('diagnostics_layer_status_rollup', {
+    table: ctx.table,
+    layerTitles: ctx.layerTitles,
+    input: {
+      layer: input.layer,
+      checks: Array.from(input.checks, toCheckStatusSummary),
+    },
+  });
+  return {
+    layer: outcome.layer,
+    title: outcome.title,
+    status: outcome.status,
+    passedCount: outcome.passedCount,
+    totalCount: outcome.totalCount,
+    checks: input.checks,
+  };
+}
+
 export const DIAGNOSTIC_LAYER_STATUS_ROLLUP_CHIPS: CompositeChip<
   typeof DIAGNOSTIC_LAYER_STATUS_ROLLUP_COLD_SLOT,
   DiagnosticLayerRollupInput,
   DiagnosticLayerSummary
-> = createWasmCompositeChip(
-  'diagnostics_layer_status_rollup',
-  (ctx, input): DiagnosticLayerSummary => {
-    const outcome = evalNetworkWasm<{
-      table: typeof DIAGNOSTIC_LAYER_STATUS_ROLLUP_TABLE;
-      layerTitles: typeof DIAGNOSTIC_LAYER_TITLES;
-      input: {
-        layer: DiagnosticLayerId;
-        checks: readonly { ok: boolean; status: DiagnosticCheckStatus }[];
-      };
-    }, {
-      layer: DiagnosticLayerId;
-      title: string;
-      status: DiagnosticCheckStatus;
-      passedCount: number;
-      totalCount: number;
-    }>('diagnostics_layer_status_rollup', {
-      table: ctx.table,
-      layerTitles: ctx.layerTitles,
-      input: {
-        layer: input.layer,
-        checks: input.checks.map((check) => ({ ok: check.ok, status: check.status })),
-      },
-    });
-    return {
-      layer: outcome.layer,
-      title: outcome.title,
-      status: outcome.status,
-      passedCount: outcome.passedCount,
-      totalCount: outcome.totalCount,
-      checks: input.checks,
-    };
-  },
-);
-
-// ---------------------------------------------------------------------------
-// 2. DNS Target Pre-Classification (@table:decisions + CompositeChip)
-// ---------------------------------------------------------------------------
-// ---------------------------------------------------------------------------
-// 2. DNS Target Pre-Classification (@table:decisions + CompositeChip)
-// ---------------------------------------------------------------------------
+> = createWasmCompositeChip('diagnostics_layer_status_rollup', runLayerStatusRollup);
 
 export type DiagnosticDnsTargetMode =
   | 'fail-invalid-url'
@@ -150,7 +139,6 @@ export type DiagnosticDnsTargetRow = {
   readonly mode: DiagnosticDnsTargetMode;
 };
 
-
 export interface DiagnosticDnsTargetInput {
   readonly url: string;
   readonly hasCustomDnsLookup: boolean;
@@ -161,30 +149,27 @@ export interface DiagnosticDnsTargetOutput {
   readonly host: string | null;
 }
 
+function runDnsTargetClassify(
+  table: typeof DIAGNOSTIC_DNS_TARGET_TABLE,
+  input: DiagnosticDnsTargetInput,
+): DiagnosticDnsTargetOutput {
+  return evalNetworkWasm<{
+    table: typeof DIAGNOSTIC_DNS_TARGET_TABLE;
+    input: { host: string | null; hasCustomDnsLookup: boolean };
+  }, DiagnosticDnsTargetOutput>('diagnostics_dns_target_classify', {
+    table,
+    input: {
+      host: parseDiagnosticHostname(input.url),
+      hasCustomDnsLookup: input.hasCustomDnsLookup,
+    },
+  });
+}
+
 export const DIAGNOSTIC_DNS_TARGET_CLASSIFY_CHIPS: CompositeChip<
   typeof DIAGNOSTIC_DNS_TARGET_TABLE,
   DiagnosticDnsTargetInput,
   DiagnosticDnsTargetOutput
-> = createWasmCompositeChip(
-  'diagnostics_dns_target_classify',
-  (table, input): DiagnosticDnsTargetOutput => evalNetworkWasm<{
-      table: typeof DIAGNOSTIC_DNS_TARGET_TABLE;
-      input: { host: string | null; hasCustomDnsLookup: boolean };
-    }, DiagnosticDnsTargetOutput>('diagnostics_dns_target_classify', {
-      table,
-      input: {
-        host: parseDiagnosticHostname(input.url),
-        hasCustomDnsLookup: input.hasCustomDnsLookup,
-      },
-    }),
-);
-
-// ---------------------------------------------------------------------------
-// 3. Three-Node Topology Relationship Summary (@table:decisions + CompositeChip)
-// ---------------------------------------------------------------------------
-// ---------------------------------------------------------------------------
-// 3. Three-Node Topology Relationship Summary (@table:decisions + CompositeChip)
-// ---------------------------------------------------------------------------
+> = createWasmCompositeChip('diagnostics_dns_target_classify', runDnsTargetClassify);
 
 export type DiagnosticTopologyRelationshipKind =
   | 'all-unreachable'
@@ -200,7 +185,6 @@ export type DiagnosticTopologyRelationshipRow = {
   readonly hasRtcOrTurnChannel: boolean | undefined;
   readonly kind: DiagnosticTopologyRelationshipKind;
 };
-
 
 export interface DiagnosticTopologySummaryInput {
   readonly daemonDisplayName: string;
@@ -221,66 +205,72 @@ export interface DiagnosticTopologySummaryOutput {
   readonly relationshipSummary: string;
 }
 
+const RELAY_ONLINE_SUFFIX: Readonly<Record<'true' | 'false', string>> = {
+  true: ' · 双端已注册',
+  false: ' · Daemon 未连 Relay',
+};
+
+function formatTopologyDirect(input: DiagnosticTopologySummaryInput, fastestIdx: number | null): string {
+  const fastest = input.reachableDirectProbes[fastestIdx ?? 0]!;
+  const relaySuffix = (input.relayDaemonObserved && RELAY_ONLINE_SUFFIX[String(Boolean(input.relayDaemonOnline)) as 'true' | 'false']) || '';
+  const relayState = (input.relayHttpsOk && `在线 (${input.relayHttpsRttMs ?? '--'}ms)`) || '不可达';
+  return `本机 → ${input.daemonDisplayName} 直连可达 (${fastest.host} · ${fastest.rttMs ?? '--'}ms)，Relay ${relayState}${relaySuffix}。`;
+}
+
+function formatTopologyP2pOrTurn(input: DiagnosticTopologySummaryInput): string {
+  const parts: string[] = [];
+  input.p2pReady && parts.push('WebRTC P2P 打洞');
+  input.turnReady && parts.push('Relay TURN 中继');
+  return `本机 → Relay 正常 (${input.relayHttpsRttMs ?? '--'}ms)，Relay ↔ ${input.daemonDisplayName} 在线；直连 IP 不可达，可通过 ${parts.join(' / ')} 接入。`;
+}
+
+interface TopologyFormatter {
+  (input: DiagnosticTopologySummaryInput, fastestIdx: number | null): string;
+}
+
+function fmtAllUnreachable(input: DiagnosticTopologySummaryInput): string {
+  return `本机到 Relay 与 ${input.daemonDisplayName} 直连均不通，请先检查本机网络或代理设置。`;
+}
+
+function fmtDaemonOffline(input: DiagnosticTopologySummaryInput): string {
+  return `本机 → Relay 正常 (${input.relayHttpsRttMs ?? '--'}ms)，但 Relay ↔ ${input.daemonDisplayName} 离线且无可用直连，请检查目标机器 Daemon。`;
+}
+
+function fmtRelayOnly(input: DiagnosticTopologySummaryInput): string {
+  const status = (input.relayHttpsOk && '通') || '不通';
+  return `本机 → Relay ${status}，但无可用直连或 WebRTC/TURN 通道到达 ${input.daemonDisplayName}。`;
+}
+
+const TOPOLOGY_FORMATTERS: Readonly<Record<DiagnosticTopologyRelationshipKind, TopologyFormatter>> = {
+  'all-unreachable': fmtAllUnreachable,
+  'daemon-offline-on-relay': fmtDaemonOffline,
+  'direct-daemon-reachable': formatTopologyDirect,
+  'relay-p2p-or-turn-reachable': formatTopologyP2pOrTurn,
+  'relay-only-no-data-channel': fmtRelayOnly,
+};
+
+function runTopologySummary(
+  table: typeof DIAGNOSTIC_TOPOLOGY_SUMMARY_TABLE,
+  input: DiagnosticTopologySummaryInput,
+): DiagnosticTopologySummaryOutput {
+  const outcome = evalNetworkWasm<{
+    table: typeof DIAGNOSTIC_TOPOLOGY_SUMMARY_TABLE;
+    input: DiagnosticTopologySummaryInput;
+  }, { kind: DiagnosticTopologyRelationshipKind; fastestProbeIndex: number | null }>(
+    'diagnostics_topology_summary',
+    { table, input },
+  );
+  return {
+    kind: outcome.kind,
+    relationshipSummary: TOPOLOGY_FORMATTERS[outcome.kind](input, outcome.fastestProbeIndex),
+  };
+}
+
 export const DIAGNOSTIC_TOPOLOGY_SUMMARY_CHIPS: CompositeChip<
   typeof DIAGNOSTIC_TOPOLOGY_SUMMARY_TABLE,
   DiagnosticTopologySummaryInput,
   DiagnosticTopologySummaryOutput
-> = createWasmCompositeChip(
-  'diagnostics_topology_summary',
-  (table, input): DiagnosticTopologySummaryOutput => {
-    const outcome = evalNetworkWasm<{
-      table: typeof DIAGNOSTIC_TOPOLOGY_SUMMARY_TABLE;
-      input: DiagnosticTopologySummaryInput;
-    }, { kind: DiagnosticTopologyRelationshipKind; fastestProbeIndex: number | null }>(
-      'diagnostics_topology_summary',
-      { table, input },
-    );
-    const kind = outcome.kind;
-    const {
-      daemonDisplayName,
-      relayHttpsOk,
-      relayHttpsRttMs,
-      relayDaemonObserved,
-      relayDaemonOnline,
-      reachableDirectProbes,
-      p2pReady,
-      turnReady,
-    } = input;
-    const summaryByKind: Record<DiagnosticTopologyRelationshipKind, () => string> = {
-      'all-unreachable': () =>
-        `本机到 Relay 与 ${daemonDisplayName} 直连均不通，请先检查本机网络或代理设置。`,
-      'daemon-offline-on-relay': () =>
-        `本机 → Relay 正常 (${relayHttpsRttMs ?? '--'}ms)，但 Relay ↔ ${daemonDisplayName} 离线且无可用直连，请检查目标机器 Daemon。`,
-      'direct-daemon-reachable': () => {
-        const fastest = reachableDirectProbes[outcome.fastestProbeIndex ?? 0]!;
-        const relaySuffix = relayDaemonObserved
-          ? (relayDaemonOnline ? ' · 双端已注册' : ' · Daemon 未连 Relay')
-          : '';
-        return `本机 → ${daemonDisplayName} 直连可达 (${fastest.host} · ${fastest.rttMs ?? '--'}ms)，Relay ${relayHttpsOk ? `在线 (${relayHttpsRttMs ?? '--'}ms)` : '不可达'}${relaySuffix}。`;
-      },
-      'relay-p2p-or-turn-reachable': () => {
-        const avail = [
-          p2pReady ? 'WebRTC P2P 打洞' : null,
-          turnReady ? 'Relay TURN 中继' : null,
-        ]
-          .filter(Boolean)
-          .join(' / ');
-        return `本机 → Relay 正常 (${relayHttpsRttMs ?? '--'}ms)，Relay ↔ ${daemonDisplayName} 在线；直连 IP 不可达，可通过 ${avail} 接入。`;
-      },
-      'relay-only-no-data-channel': () =>
-        `本机 → Relay ${relayHttpsOk ? '通' : '不通'}，但无可用直连或 WebRTC/TURN 通道到达 ${daemonDisplayName}。`,
-    };
-    const relationshipSummary = summaryByKind[kind]();
-    return { kind, relationshipSummary };
-  },
-);
-
-// ---------------------------------------------------------------------------
-// 4. Diagnostics Report Upload Route (@table:decisions + CompositeChip)
-// ---------------------------------------------------------------------------
-// ---------------------------------------------------------------------------
-// 4. Diagnostics Report Upload Route (@table:decisions + CompositeChip)
-// ---------------------------------------------------------------------------
+> = createWasmCompositeChip('diagnostics_topology_summary', runTopologySummary);
 
 export type DiagnosticReportUploadStrategy =
   | 'relay-ws-first-then-http'
@@ -295,7 +285,6 @@ export type DiagnosticReportUploadRow = {
   readonly strategy: DiagnosticReportUploadStrategy;
 };
 
-
 export interface DiagnosticReportUploadRouteInput {
   readonly checks: readonly DiagnosticCheckItem[];
   readonly normalizedHttpBaseUrl: string;
@@ -303,34 +292,38 @@ export interface DiagnosticReportUploadRouteInput {
   readonly relayWsAccessToken?: string | null;
 }
 
+function toCheckIdOk(check: DiagnosticCheckItem) {
+  return { layer: check.layer, id: check.id, ok: check.ok };
+}
+
+function runReportUploadRoute(
+  table: typeof DIAGNOSTIC_REPORT_UPLOAD_TABLE,
+  input: DiagnosticReportUploadRouteInput,
+): DiagnosticReportUploadStrategy {
+  return evalNetworkWasm<{
+    table: typeof DIAGNOSTIC_REPORT_UPLOAD_TABLE;
+    input: {
+      checks: readonly { layer: string; id: string; ok: boolean }[];
+      normalizedHttpBaseUrl: string;
+      relayWsDevicesUrl?: string | null;
+      relayWsAccessToken?: string | null;
+    };
+  }, { strategy: DiagnosticReportUploadStrategy }>('diagnostics_report_upload_route', {
+    table,
+    input: {
+      checks: Array.from(input.checks, toCheckIdOk),
+      normalizedHttpBaseUrl: input.normalizedHttpBaseUrl,
+      relayWsDevicesUrl: input.relayWsDevicesUrl ?? null,
+      relayWsAccessToken: input.relayWsAccessToken ?? null,
+    },
+  }).strategy;
+}
+
 export const DIAGNOSTIC_REPORT_UPLOAD_ROUTE_CHIPS: CompositeChip<
   typeof DIAGNOSTIC_REPORT_UPLOAD_TABLE,
   DiagnosticReportUploadRouteInput,
   DiagnosticReportUploadStrategy
-> = createWasmCompositeChip(
-  'diagnostics_report_upload_route',
-  (table, input): DiagnosticReportUploadStrategy => evalNetworkWasm<{
-      table: typeof DIAGNOSTIC_REPORT_UPLOAD_TABLE;
-      input: {
-        checks: readonly { layer: string; id: string; ok: boolean }[];
-        normalizedHttpBaseUrl: string;
-        relayWsDevicesUrl?: string | null;
-        relayWsAccessToken?: string | null;
-      };
-    }, { strategy: DiagnosticReportUploadStrategy }>('diagnostics_report_upload_route', {
-      table,
-      input: {
-        checks: input.checks.map((check) => ({ layer: check.layer, id: check.id, ok: check.ok })),
-        normalizedHttpBaseUrl: input.normalizedHttpBaseUrl,
-        relayWsDevicesUrl: input.relayWsDevicesUrl ?? null,
-        relayWsAccessToken: input.relayWsAccessToken ?? null,
-      },
-    }).strategy,
-);
-
-// ---------------------------------------------------------------------------
-// 5. Multi-Packet-Size Probe Matrix Verdict (WASM-backed)
-// ---------------------------------------------------------------------------
+> = createWasmCompositeChip('diagnostics_report_upload_route', runReportUploadRoute);
 
 export type PacketSizeProbeTier = 'small' | 'medium' | 'large' | 'mtu-edge';
 
@@ -383,10 +376,6 @@ export function evaluatePacketSizeMatrixVerdict(
     PacketSizeMatrixVerdictOutcome
   >('diagnostics_packet_size_matrix_verdict', { input });
 }
-
-// ---------------------------------------------------------------------------
-// 6. RFC 5780 NAT Diagnosis & Measurement-Driven Route Ranking (WASM-backed)
-// ---------------------------------------------------------------------------
 
 export type NatHolePunchDiagnosisKind =
   | 'direct-reachable'

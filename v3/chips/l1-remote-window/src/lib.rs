@@ -10,8 +10,10 @@ pub mod input_lease;
 pub mod overlay_geometry;
 pub mod overlay_helpers;
 pub mod remote_audio;
+pub mod semantics_misc;
 pub mod stage_misc;
 pub mod stream_fsm;
+pub mod touch_gestures;
 pub mod touch_host_controls;
 pub mod video_quality;
 pub mod viewport_geometry;
@@ -83,6 +85,21 @@ pub use remote_audio::{
     RemoteAudioRouteMode, RemoteAudioStatsIn, DEFAULT_REMOTE_AUDIO_POLICY, REMOTE_AUDIO_CHIP_ID,
     REMOTE_AUDIO_COMMAND_ROWS, REMOTE_AUDIO_ROUTE_MODES,
 };
+pub use semantics_misc::{
+    finalize_remote_window_video_profile, fold_receiver_stats_deltas, format_bundle_id_tail,
+    format_remote_window_app_name, is_desktop_display_target_id, is_virtual_display_stream_target,
+    list_movable_host_apps, read_receiver_inbound_counters, resolve_display_app_mover_mode,
+    resolve_receiver_peer_health, resolve_video_profile_unclamped_source, DisplayAppMoverModeKind,
+    DisplayAppMoverModeOut, GameModeVideoCapsIn, MovableHostAppCandidate, ReceiverPeerHealth,
+    ReceiverRawCounters, ReceiverStatsBaseline, ReceiverStatsDeltas,
+    RemoteWindowQualityPresetKind, RemoteWindowQualityPresetSpec, RemoteWindowVideoProfileIn,
+    RemoteWindowVideoProfileOut, SemanticsMiscPolicy, VideoProfileSourceIn, VideoProfileSourceOut,
+    DEFAULT_SEMANTICS_MISC_POLICY, DESKTOP_DISPLAY_LABEL, DESKTOP_DISPLAY_TARGET_INFIX,
+    DESKTOP_DISPLAY_TARGET_PREFIXES, DISPLAY_APP_MOVER_MODE_ROWS, RECEIVER_PEER_HEALTH_ROWS,
+    RECEIVER_PEER_STATE_CLASSES, RECEIVER_STATS_MIN_RATE_WINDOW_MS, REMOTE_WINDOW_QUALITY_PRESETS,
+    REMOTE_WINDOW_REF_4K30_SHARP_BPS, REMOTE_WINDOW_REF_4K_PIXELS, SEMANTICS_MISC_CHIP_ID,
+    VIRTUAL_DISPLAY_BUNDLE_ID, VIRTUAL_DISPLAY_WINDOW_PREFIX,
+};
 pub use stage_misc::{
     compute_display_pixels, derive_scaled_stage_font_tier_config,
     is_window_on_active_transmission_page, normalize_gamepad_axis, normalize_stage_font_tier_id,
@@ -98,6 +115,26 @@ pub use stream_fsm::{
     StreamLifecycleIn, StreamLifecycleOut, StreamLifecyclePolicy, StreamOp, StreamPhase,
     DEFAULT_STREAM_LIFECYCLE_POLICY, STAGE_SLOT_DECISIONS, STREAM_ENABLED_OPS,
     STREAM_FSM_CHIP_ID, STREAM_TRANSITIONS,
+};
+pub use touch_gestures::{
+    decide_two_finger_tap_action, has_coherent_two_finger_motion_intent,
+    has_dominant_pinch_differential_motion, is_pinch_intent_pair, measure_two_finger_span,
+    resolve_attachment_batch_download_action, resolve_image_viewer_touch_move,
+    resolve_image_viewer_touch_start, resolve_pointer_projection_ratio,
+    resolve_touch_pair_pointer_down, resolve_touch_pair_pointer_move,
+    resolve_touch_pair_pointer_up, resolve_touch_wheel_delta, AttachmentBatchDownloadAction,
+    ImageViewerTouchMode, ImageViewerTouchMoveEffect, ImageViewerTouchSession,
+    TouchGesturesPolicy, TouchPairDownIn, TouchPairLocalEffectKind, TouchPairMode, TouchPairMoveIn,
+    TouchPairMoveOut, TouchPairSample, TouchPairState, TouchPairUpIn, TouchPairUpOut, TouchPoint2D,
+    TouchScrollPhase, TwoFingerTapAction, TwoFingerTapFactsIn,
+    ATTACHMENT_BATCH_DOWNLOAD_ACTION_ROWS, DEFAULT_TOUCH_GESTURES_POLICY,
+    IMAGE_VIEWER_TOUCH_MOVE_ROWS, IMAGE_VIEWER_TOUCH_START_ROWS, TOUCH_GESTURES_CHIP_ID,
+    TOUCH_PAIR_CANDIDATE_COMMIT_ROWS, TOUCH_PAIR_DOWN_ROWS, TOUCH_SCROLL_DEFAULT_FRACTION,
+    TOUCH_SCROLL_MAX_FRACTION, TOUCH_SCROLL_MIN_FRACTION, TWO_FINGER_OBSERVE_MOVES,
+    TWO_FINGER_OBSERVE_MS, TWO_FINGER_PINCH_MIN_DIFF_TO_COMMON_RATIO,
+    TWO_FINGER_PINCH_MIN_SCALE_RATIO, TWO_FINGER_SCROLL_DEADZONE_PX,
+    TWO_FINGER_SCROLL_MIN_MIDPOINT_PX, TWO_FINGER_TAP_MAX_DRIFT_PX, TWO_FINGER_TAP_MAX_MS,
+    TWO_FINGER_TAP_MAX_SCALE_DELTA, TWO_FINGER_TAP_RIGHT_CLICK_ROWS,
 };
 pub use touch_host_controls::{
     build_drag_swipe_pointer_events, build_virtual_pinch_pointer_events, is_mobile_remote_target,

@@ -2,26 +2,12 @@ import { RECEIVER_ENGINE_ONTOLOGY_OBJECTS, RECEIVER_DECODE_STALL_POLICY_TABLE, R
 // @policy-table
 /**
  * Unified client WebRTC receiver engine: cold policy tables + zero-IO chip circuits.
- *
- * Single owner for every client-side receiver decision shared by Mac
- * (`MacRemoteWindowClient`) and Android (`remote-window-receiver-runtime`):
- *   1. Stats delta folding (bitrate / loss / freeze / PLI / decode progress / jitter buffer).
- *   2. Decode-stall recovery (observe → keyframe → escalate once per episode).
- *   3. Peer transport lifecycle (healthy → grace → lost) driven by connection + ICE state.
- *
- * Platform shells only feed raw counters / peer states and execute the returned
- * action keys. They never re-decide thresholds, grace windows or keyframe cadence.
- * Server-side `VideoQosController` remains the single bitrate owner; nothing here
- * sends quality requests or runs a second ABR/slow-start loop.
+ * Wave A5: counters, delta folding, and default peer health delegate to zero-import `v3` WASM op `57`.
  */
+import { evalV3ChipCold, makeV3Chip } from '../chips/v3-chip-wasm.js';
 import { createWasmCompositeChip, type CompositeChip } from '../fsm/chips';
 import type { FsmTransitionRow } from '../fsm/table-engine';
 import { evalNetworkWasm } from './zterm-network-wasm';
-
-
-// ---------------------------------------------------------------------------
-// 1. Stats delta folding (pure arithmetic, no policy)
-// ---------------------------------------------------------------------------
 
 export interface ReceiverRawCounters {
   readonly bytesReceived: number | null;
@@ -55,27 +41,33 @@ export interface ReceiverStatsDeltas {
   readonly jitterBufferDelayMs: number | null;
 }
 
-/** Shortest window used to convert byte deltas into bitrates (guards burst samples). */
 export const RECEIVER_STATS_MIN_RATE_WINDOW_MS = 200;
 
-const finite = (value: unknown): number | null =>
-  typeof value === 'number' && Number.isFinite(value) ? value : null;
+const evalSemanticsMiscChip = makeV3Chip<
+  Record<string, unknown>,
+  Record<string, unknown>
+>('rw_semantics_misc_eval');
 
-/** Reads one `inbound-rtp` report into nullable raw counters (missing ≠ zero). */
+function nullableFinite(value: unknown): number | null {
+  return (typeof value === 'number' && Number.isFinite(value) && value) || (value === 0 && 0) || null;
+}
+
 export function readReceiverInboundCounters(report: Record<string, unknown> | null | undefined): ReceiverRawCounters {
-  return {
-    bytesReceived: finite(report?.bytesReceived),
+  const raw = {
+    bytesReceived: nullableFinite(report?.bytesReceived),
     bytesSent: null,
-    packetsReceived: finite(report?.packetsReceived),
-    packetsLost: finite(report?.packetsLost),
-    framesReceived: finite(report?.framesReceived),
-    framesDecoded: finite(report?.framesDecoded),
-    framesDropped: finite(report?.framesDropped),
-    freezeCount: finite(report?.freezeCount),
-    pliCount: finite(report?.pliCount),
-    jitterBufferDelay: finite(report?.jitterBufferDelay),
-    jitterBufferEmittedCount: finite(report?.jitterBufferEmittedCount),
+    packetsReceived: nullableFinite(report?.packetsReceived),
+    packetsLost: nullableFinite(report?.packetsLost),
+    framesReceived: nullableFinite(report?.framesReceived),
+    framesDecoded: nullableFinite(report?.framesDecoded),
+    framesDropped: nullableFinite(report?.framesDropped),
+    freezeCount: nullableFinite(report?.freezeCount),
+    pliCount: nullableFinite(report?.pliCount),
+    jitterBufferDelay: nullableFinite(report?.jitterBufferDelay),
+    jitterBufferEmittedCount: nullableFinite(report?.jitterBufferEmittedCount),
   };
+  const out = evalSemanticsMiscChip({ op: 'read-receiver-counters', raw }) as { counters: ReceiverRawCounters };
+  return out.counters;
 }
 
 export function foldReceiverStatsDeltas(
@@ -83,15 +75,14 @@ export function foldReceiverStatsDeltas(
   counters: ReceiverRawCounters,
   nowMs: number,
 ): ReceiverStatsDeltas {
-  return evalNetworkWasm<
-    { previous: ReceiverStatsBaseline | null; counters: ReceiverRawCounters; nowMs: number },
-    ReceiverStatsDeltas
-  >('receiver_stats_fold', { previous, counters, nowMs });
+  const out = evalSemanticsMiscChip({
+    op: 'fold-receiver-deltas',
+    previous: previous ?? null,
+    counters,
+    nowMs,
+  }) as { deltas: ReceiverStatsDeltas };
+  return out.deltas;
 }
-
-// ---------------------------------------------------------------------------
-// 2. Decode-stall recovery policy
-// ---------------------------------------------------------------------------
 
 export type ReceiverDecodeEvidence = 'decode-progress' | 'decode-unknown' | 'decode-idle' | 'decode-stalled' | 'input-no-frame';
 export type ReceiverDecodeRecoveryAction = 'reset' | 'observe' | 'request-keyframe' | 'escalate';
@@ -99,15 +90,12 @@ export type ReceiverDecodeRecoveryAction = 'reset' | 'observe' | 'request-keyfra
 export interface ReceiverDecodeStallPolicyRow {
   readonly id: string;
   readonly evidence: ReceiverDecodeEvidence;
-  /** null = any. */
   readonly alreadyEscalated: boolean | null;
   readonly minStalledTicks: number;
   readonly minStallDurationMs: number;
   readonly action: ReceiverDecodeRecoveryAction;
   readonly mediaStalled: boolean;
 }
-
-// Ordered: first matching row wins. Escalation fires once per stall episode.
 
 export interface ReceiverDecodeStallMemory {
   readonly stalledTicks: number;
@@ -128,11 +116,8 @@ export interface ReceiverStatsTickInput {
   readonly previous: ReceiverStatsBaseline | null;
   readonly counters: ReceiverRawCounters;
   readonly nowMs: number;
-  /** false while the platform session is not yet rendering (stall evidence disabled). */
   readonly armed: boolean;
-  /** true when the receiving track has ended (frames-received evidence ignored). */
   readonly trackEnded: boolean;
-  /** Timestamp of the most recent reliable user input sent to the host. */
   readonly lastInputAtMs?: number | null;
 }
 
@@ -145,21 +130,21 @@ export interface ReceiverStatsTickOutput {
   readonly mediaStalled: boolean;
 }
 
+function runStatsRecoveryPlan(
+  table: readonly ReceiverDecodeStallPolicyRow[],
+  input: ReceiverStatsTickInput,
+): ReceiverStatsTickOutput {
+  return evalNetworkWasm<{
+    table: readonly ReceiverDecodeStallPolicyRow[];
+    input: ReceiverStatsTickInput;
+  }, ReceiverStatsTickOutput>('receiver_stats_recovery_plan', { table, input });
+}
+
 export const RECEIVER_STATS_RECOVERY_CHIPS: CompositeChip<
   readonly ReceiverDecodeStallPolicyRow[],
   ReceiverStatsTickInput,
   ReceiverStatsTickOutput
-> = createWasmCompositeChip(
-  'receiver_stats_recovery_plan',
-  (table, input): ReceiverStatsTickOutput => evalNetworkWasm<{
-      table: readonly ReceiverDecodeStallPolicyRow[];
-      input: ReceiverStatsTickInput;
-    }, ReceiverStatsTickOutput>('receiver_stats_recovery_plan', { table, input }),
-);
-
-// ---------------------------------------------------------------------------
-// 3. Peer transport lifecycle (connection + ICE state → healthy / grace / lost)
-// ---------------------------------------------------------------------------
+> = createWasmCompositeChip('receiver_stats_recovery_plan', runStatsRecoveryPlan);
 
 export type ReceiverPeerHealth = 'dead' | 'disconnected' | 'healthy' | 'pending';
 export type ReceiverPeerLifecycleState = 'connecting' | 'healthy' | 'grace' | 'lost';
@@ -173,8 +158,6 @@ export interface ReceiverPeerHealthRow {
   readonly anyConnected: boolean | null;
   readonly health: ReceiverPeerHealth;
 }
-
-// Ordered: dead dominates disconnected, which dominates connected.
 
 export interface ReceiverPeerLifecycleMemory {
   readonly state: ReceiverPeerLifecycleState;
@@ -194,7 +177,6 @@ export interface ReceiverPeerLifecycleRow extends FsmTransitionRow<
 > {
   readonly from: ReceiverPeerLifecycleState | readonly ReceiverPeerLifecycleState[];
   readonly on: ReceiverPeerLifecycleTrigger | readonly ReceiverPeerLifecycleTrigger[];
-  /** Serializable guard facts copied into the pure Rust transition matcher. */
   readonly guardHealth: readonly ReceiverPeerHealth[];
   readonly to: ReceiverPeerLifecycleState;
   readonly actions: readonly ReceiverPeerLifecycleAction[];
@@ -208,15 +190,18 @@ export interface ReceiverPeerLifecycleSpecRow {
   readonly actions: readonly ReceiverPeerLifecycleAction[];
 }
 
-
-export const RECEIVER_PEER_LIFECYCLE_TRANSITIONS: readonly ReceiverPeerLifecycleRow[] = Object.freeze(
-  RECEIVER_PEER_LIFECYCLE_SPEC.map((spec) => ({
+function specToTransitionRow(spec: ReceiverPeerLifecycleSpecRow): ReceiverPeerLifecycleRow {
+  return {
     from: spec.from,
     on: spec.op,
     guardHealth: spec.guard,
     to: spec.to,
     actions: spec.actions,
-  })),
+  };
+}
+
+export const RECEIVER_PEER_LIFECYCLE_TRANSITIONS: readonly ReceiverPeerLifecycleRow[] = Object.freeze(
+  Array.from(RECEIVER_PEER_LIFECYCLE_SPEC, specToTransitionRow),
 );
 
 export interface ReceiverPeerLifecyclePolicy {
@@ -242,12 +227,17 @@ export interface ReceiverPeerLifecycleOutput {
   readonly actions: readonly ReceiverPeerLifecycleAction[];
 }
 
-/** Folds connection + ICE state into one health fact via the cold health table. */
 export function resolveReceiverPeerHealth(
   peer: { readonly connectionState?: string | null; readonly iceConnectionState?: string | null },
   table: readonly ReceiverPeerHealthRow[] = RECEIVER_PEER_HEALTH_TABLE,
 ): ReceiverPeerHealth {
-  const outcome = evalNetworkWasm<
+  const useV3 = table === RECEIVER_PEER_HEALTH_TABLE;
+  const v3Health = (useV3 && evalV3ChipCold<Record<string, unknown>, { health: ReceiverPeerHealth }>('rw_semantics_misc_eval', {
+    op: 'receiver-peer-health',
+    connectionState: peer.connectionState ?? null,
+    iceConnectionState: peer.iceConnectionState ?? null,
+  }).health) || null;
+  return v3Health ?? evalNetworkWasm<
     {
       connectionState: string | null;
       iceConnectionState: string | null;
@@ -258,37 +248,44 @@ export function resolveReceiverPeerHealth(
     connectionState: peer.connectionState ?? null,
     iceConnectionState: peer.iceConnectionState ?? null,
     table,
+  }).health;
+}
+
+function normalizeTransitionForWasm(row: ReceiverPeerLifecycleRow) {
+  return {
+    from: ((typeof row.from === 'string') && [row.from]) || (row.from as readonly ReceiverPeerLifecycleState[]),
+    on: ((typeof row.on === 'string') && [row.on]) || (row.on as readonly ReceiverPeerLifecycleTrigger[]),
+    guard: row.guardHealth,
+    to: row.to,
+    actions: row.actions,
+  };
+}
+
+function runPeerLifecyclePlan(
+  policy: ReceiverPeerLifecyclePolicy,
+  input: ReceiverPeerLifecycleInput,
+): ReceiverPeerLifecycleOutput {
+  return evalNetworkWasm<{
+    health: readonly ReceiverPeerHealthRow[];
+    transitions: readonly {
+      from: readonly ReceiverPeerLifecycleState[];
+      on: readonly ReceiverPeerLifecycleTrigger[];
+      guard: readonly ReceiverPeerHealth[];
+      to: ReceiverPeerLifecycleState;
+      actions: readonly ReceiverPeerLifecycleAction[];
+    }[];
+    input: ReceiverPeerLifecycleInput;
+  }, ReceiverPeerLifecycleOutput>('receiver_peer_lifecycle_plan', {
+    health: policy.health,
+    transitions: Array.from(policy.transitions, normalizeTransitionForWasm),
+    input,
   });
-  return outcome.health;
 }
 
 export const RECEIVER_PEER_LIFECYCLE_CHIPS: CompositeChip<
   ReceiverPeerLifecyclePolicy,
   ReceiverPeerLifecycleInput,
   ReceiverPeerLifecycleOutput
-> = createWasmCompositeChip(
-  'receiver_peer_lifecycle_plan',
-  (policy, input): ReceiverPeerLifecycleOutput => evalNetworkWasm<{
-      health: readonly ReceiverPeerHealthRow[];
-      transitions: readonly {
-        from: readonly ReceiverPeerLifecycleState[];
-        on: readonly ReceiverPeerLifecycleTrigger[];
-        guard: readonly ReceiverPeerHealth[];
-        to: ReceiverPeerLifecycleState;
-        actions: readonly ReceiverPeerLifecycleAction[];
-      }[];
-      input: ReceiverPeerLifecycleInput;
-    }, ReceiverPeerLifecycleOutput>('receiver_peer_lifecycle_plan', {
-      health: policy.health,
-      transitions: policy.transitions.map((row) => ({
-        from: typeof row.from === 'string' ? [row.from] : row.from,
-        on: typeof row.on === 'string' ? [row.on] : row.on,
-        guard: row.guardHealth,
-        to: row.to,
-        actions: row.actions,
-      })),
-      input,
-    }),
-);
+> = createWasmCompositeChip('receiver_peer_lifecycle_plan', runPeerLifecyclePlan);
 
 export { RECEIVER_ENGINE_ONTOLOGY_OBJECTS, RECEIVER_DECODE_STALL_POLICY_TABLE, RECEIVER_PEER_HEALTH_TABLE, RECEIVER_PEER_LIFECYCLE_SPEC };

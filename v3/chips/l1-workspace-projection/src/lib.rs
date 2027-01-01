@@ -5,6 +5,7 @@
 //!
 //! Zero I/O, zero platform names, zero handwritten branches outside `#[cfg(test)]`.
 
+pub mod config_form;
 pub mod connections_home;
 pub mod lattice_projection;
 pub mod layout_profile;
@@ -12,6 +13,12 @@ pub mod navigation_fsm;
 pub mod preview_rail;
 pub mod workspace_split;
 pub mod workspace_stream_target;
+
+pub use config_form::{
+    clamp_config_form_number, filter_visible_section_indices, ConfigFormPolicy,
+    FormSectionGateIn, DEFAULT_CONFIG_FORM_POLICY, DEFAULT_SECTION_VISIBILITY_ROWS,
+    L1_CONFIG_FORM_CHIP_ID, SECTION_VISIBILITY_LABELS,
+};
 
 pub use connections_home::{
     authorize_control_capability, compute_server_probability_score, decide_control_admission,

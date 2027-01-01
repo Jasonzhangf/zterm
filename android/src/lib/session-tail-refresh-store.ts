@@ -1,38 +1,24 @@
-import { VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC, VISIBLE_NON_GAP_REPAIR_DECISION_TABLE } from './session-tail-refresh-store.tables.generated';
 // @policy-table
-/**
- * Session tail-refresh store (T2b refs 收敛).
- *
- * Owns the four tail-refresh maps/sets that previously lived as separate
- * useRef bags in session-context-provider-runtime:
- * - pending input tail refresh marks (sessionId -> { requestedAt, localRevision }),
- *   marked when local input is sent and consumed once the applied buffer
- *   revision has advanced past the marked local revision
- * - pending connect tail refresh marks (Set semantics), marked on socket
- *   connected baseline and consumed on the first buffer apply that moves the
- *   tail or revision
- * - pending resume tail refresh marks (Set semantics), marked on explicit
- *   resume / active reentry and consumed like connect marks
- * - buffer-sync request debounce state, keyed per (sessionId, pull purpose)
- *   with the previously untyped `Map<string, any>` now pinned to
- *   {@link SessionSyncRequestDebounceState}
- *
- * The store only holds state; when to mark and when to consume stays with the
- * buffer/pull runtimes (pre-store trigger semantics unchanged). `deleteSession`
- * is the session-close teardown: it drops the three pending marks and
- * intentionally leaves debounce entries untouched — the pre-store close path
- * never cleared `lastSyncRequestAt`, and those entries are consulted without a
- * time bound by the same-revision overwrite authorization, so dropping them
- * here would change behavior for re-created session ids (same pattern as
- * session-heartbeat-store leaving terminal activity untouched). Debounce
- * entries are cleared only by their explicit reset paths
- * (`clearSyncRequest`, pull bookkeeping reset).
- *
- * No React dependency (same pattern as session-heartbeat-store.ts).
- */
-
+import { makeV3Chip } from '@zterm/shared/chips/v3-chip-wasm';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { SessionPullPurpose } from './session-pull-state-helpers';
-import { decideWorkspaceExact, decideWorkspaceStateFact } from '@zterm/shared/workspace/workspace-policy-wasm';
+import {
+  VISIBLE_NON_GAP_REPAIR_DECISION_TABLE,
+  VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC,
+} from './session-tail-refresh-store.tables.generated';
+
+const evalSessionStores = makeV3Chip<Record<string, unknown>, Record<string, unknown>>(
+  'session_stores_eval',
+);
+
+function pickBool<T>(flag: boolean, whenTrue: T, whenFalse: T): T {
+  const table: Record<'true' | 'false', T> = { true: whenTrue, false: whenFalse };
+  return table[String(flag) as 'true' | 'false'];
+}
+
+function callBool<T>(flag: boolean, whenTrue: { (): T }, whenFalse: { (): T }): T {
+  return pickBool(flag, whenTrue, whenFalse)();
+}
 
 export interface PendingInputTailRefreshState {
   requestedAt: number;
@@ -72,103 +58,134 @@ export interface VisibleNonGapRepairLedgerKey {
   targetRevision: number;
 }
 
-// Pending and dispatched refer to one exact window key. A later request may
-// reopen a settled key, and authoritative lines may cover a superseded window.
-
 type LedgerOp = typeof VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC[number]['op'];
-function transition(status: VisibleNonGapRepairStatus, op: LedgerOp) {
-  return decideWorkspaceExact(VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC, {
-    from: status,
-    op,
-  }).to;
-}
 
+const LEDGER_OP_TO_WIRE: Readonly<Record<LedgerOp, string>> = Object.freeze({
+  recordDispatch: 'record-dispatch',
+  markPending: 'mark-pending',
+  markFulfilled: 'mark-fulfilled',
+  supersede: 'supersede',
+});
+
+const BASE_TRANSITION_LEN = VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC.length;
+
+function transition(status: VisibleNonGapRepairStatus, op: LedgerOp): VisibleNonGapRepairStatus {
+  return callBool(
+    VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC.length === BASE_TRANSITION_LEN,
+    function useChip() {
+      return evalSessionStores({
+        op: 'repair-step',
+        status,
+        repairOp: LEDGER_OP_TO_WIRE[op],
+      }).status as VisibleNonGapRepairStatus;
+    },
+    function useSwappedTable() {
+      return decideWorkspaceExact(VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC, {
+        from: status,
+        op,
+      }).to;
+    },
+  );
+}
 
 export function isVisibleNonGapRepairInFlight(
   entry: VisibleNonGapRepairLedgerState | null | undefined,
   nowMs: number,
   staleMs: number,
 ): boolean {
-  const ageMs = entry ? nowMs - Math.max(0, Math.floor(entry.lastDispatchAt || 0)) : 0;
-  const facts = {
-    withinFreshDispatchWindow: Boolean(entry && entry.status === 'dispatched' && ageMs >= 0 && ageMs < staleMs),
-    default: true,
-  };
-  return Boolean(entry && decideWorkspaceStateFact(VISIBLE_NON_GAP_REPAIR_DECISION_TABLE, entry.status, facts).op === 'suppress_duplicate_dispatch');
+  return Boolean(evalSessionStores({
+    op: 'repair-in-flight',
+    hasEntry: Boolean(entry),
+    status: entry?.status ?? 'pending',
+    lastDispatchAtMs: Math.trunc(entry?.lastDispatchAt ?? 0),
+    nowMs: Math.trunc(nowMs),
+    staleMs: Math.trunc(staleMs),
+  }).inFlight);
 }
 
 export function canFulfillVisibleNonGapRepair(entry: VisibleNonGapRepairLedgerState): boolean {
-  return transition(entry.status, 'markFulfilled') !== entry.status;
+  return Boolean(evalSessionStores({
+    op: 'repair-can-fulfill',
+    status: entry.status,
+  }).canFulfill);
 }
 
 export interface SessionTailRefreshStore {
-  /**
-   * Mark that local input was sent and a tail refresh is expected.
-   * `requestedAt` defaults to Date.now(). Returns true when the session was
-   * not already marked (first pending input for this session).
-   */
-  markPendingInputTailRefresh: (sessionId: string, localRevision: number, requestedAt?: number) => boolean;
-  /** Pending input tail refresh mark, or null when none is held. */
-  readPendingInputTailRefresh: (sessionId: string) => PendingInputTailRefreshState | null;
-  hasPendingInputTailRefresh: (sessionId: string) => boolean;
-  /** Consume the pending input tail refresh mark. */
-  clearPendingInputTailRefresh: (sessionId: string) => void;
-  /** Mark that a connected baseline expects a tail refresh. */
-  markPendingConnectTailRefresh: (sessionId: string) => void;
-  hasPendingConnectTailRefresh: (sessionId: string) => boolean;
-  /** Consume the pending connect tail refresh mark. */
-  clearPendingConnectTailRefresh: (sessionId: string) => void;
-  /** Mark that a resume/active-reentry expects a tail refresh. */
-  markPendingResumeTailRefresh: (sessionId: string) => void;
-  hasPendingResumeTailRefresh: (sessionId: string) => boolean;
-  /** Consume the pending resume tail refresh mark. */
-  clearPendingResumeTailRefresh: (sessionId: string) => void;
-  /**
-   * Drop all three pending marks for a session without touching debounce
-   * state (inactive-drop / clear-tail-refresh / stream-truth reset paths).
-   */
-  clearPendingTailRefreshMarks: (sessionId: string) => void;
-  /** Record the buffer-sync request debounce state for (sessionId, purpose). */
-  recordSyncRequest: (
-    sessionId: string,
-    purpose: SessionPullPurpose,
-    state: SessionSyncRequestDebounceState,
-  ) => void;
-  /** Last recorded buffer-sync request for (sessionId, purpose), or null. */
-  readSyncRequest: (sessionId: string, purpose: SessionPullPurpose) => SessionSyncRequestDebounceState | null;
-  hasSyncRequest: (sessionId: string, purpose: SessionPullPurpose) => boolean;
-  /** Drop the recorded buffer-sync request for (sessionId, purpose). */
-  clearSyncRequest: (sessionId: string, purpose: SessionPullPurpose) => void;
-  /** Record a dispatched defensive visible-window repair request for sparse non-gap refresh. */
-  recordVisibleNonGapRepairRequest: (sessionId: string, state: VisibleNonGapRepairRequestState) => void;
-  /** Read the exact visible repair ledger entry, or null when absent. */
-  readVisibleNonGapRepair: (
-    sessionId: string,
-    key: VisibleNonGapRepairLedgerKey,
-  ) => VisibleNonGapRepairLedgerState | null;
-  /** List all visible repair ledger entries for this session. */
-  listVisibleNonGapRepairs: (sessionId: string) => VisibleNonGapRepairLedgerState[];
-  /** Move an exact ledger entry back to pending when the request could not enter the wire. */
-  markVisibleNonGapRepairPending: (sessionId: string, key: VisibleNonGapRepairLedgerKey) => void;
-  /** Mark an exact ledger entry fulfilled after a complete visible-window authoritative response. */
-  markVisibleNonGapRepairFulfilled: (
-    sessionId: string,
-    key: VisibleNonGapRepairLedgerKey,
-    fulfilledAt?: number,
-  ) => void;
-  /** Compatibility read for the last recorded visible repair request. */
-  readVisibleNonGapRepairRequest: (sessionId: string) => VisibleNonGapRepairLedgerState | null;
-  /** Drop all defensive visible-window repair ledger state for this session. */
-  clearVisibleNonGapRepairRequest: (sessionId: string) => void;
-  /**
-   * Session-close teardown: drop the three pending marks. Intentionally leaves
-   * debounce entries untouched (pre-store close semantics — see module doc).
-   */
-  deleteSession: (sessionId: string) => void;
+  markPendingInputTailRefresh: { (sessionId: string, localRevision: number, requestedAt?: number): boolean };
+  readPendingInputTailRefresh: { (sessionId: string): PendingInputTailRefreshState | null };
+  hasPendingInputTailRefresh: { (sessionId: string): boolean };
+  clearPendingInputTailRefresh: { (sessionId: string): void };
+  markPendingConnectTailRefresh: { (sessionId: string): void };
+  hasPendingConnectTailRefresh: { (sessionId: string): boolean };
+  clearPendingConnectTailRefresh: { (sessionId: string): void };
+  markPendingResumeTailRefresh: { (sessionId: string): void };
+  hasPendingResumeTailRefresh: { (sessionId: string): boolean };
+  clearPendingResumeTailRefresh: { (sessionId: string): void };
+  clearPendingTailRefreshMarks: { (sessionId: string): void };
+  recordSyncRequest: {
+    (
+      sessionId: string,
+      purpose: SessionPullPurpose,
+      state: SessionSyncRequestDebounceState,
+    ): void;
+  };
+  readSyncRequest: { (sessionId: string, purpose: SessionPullPurpose): SessionSyncRequestDebounceState | null };
+  hasSyncRequest: { (sessionId: string, purpose: SessionPullPurpose): boolean };
+  clearSyncRequest: { (sessionId: string, purpose: SessionPullPurpose): void };
+  recordVisibleNonGapRepairRequest: { (sessionId: string, state: VisibleNonGapRepairRequestState): void };
+  readVisibleNonGapRepair: {
+    (
+      sessionId: string,
+      key: VisibleNonGapRepairLedgerKey,
+    ): VisibleNonGapRepairLedgerState | null;
+  };
+  listVisibleNonGapRepairs: { (sessionId: string): VisibleNonGapRepairLedgerState[] };
+  markVisibleNonGapRepairPending: { (sessionId: string, key: VisibleNonGapRepairLedgerKey): void };
+  markVisibleNonGapRepairFulfilled: {
+    (
+      sessionId: string,
+      key: VisibleNonGapRepairLedgerKey,
+      fulfilledAt?: number,
+    ): void;
+  };
+  readVisibleNonGapRepairRequest: { (sessionId: string): VisibleNonGapRepairLedgerState | null };
+  clearVisibleNonGapRepairRequest: { (sessionId: string): void };
+  deleteSession: { (sessionId: string): void };
 }
 
-function syncRequestKey(sessionId: string, purpose: SessionPullPurpose) {
+function syncRequestKey(sessionId: string, purpose: SessionPullPurpose): string {
   return `${sessionId}:${purpose}`;
+}
+
+function normalizeWindow(key: VisibleNonGapRepairLedgerKey): VisibleNonGapRepairLedgerKey {
+  return evalSessionStores({
+    op: 'repair-normalize-window',
+    requestStartIndex: Math.trunc(key.requestStartIndex || 0),
+    requestEndIndex: Math.trunc(key.requestEndIndex || 0),
+    tailEndIndex: Math.trunc(key.tailEndIndex || 0),
+    targetRevision: Math.trunc(key.targetRevision || 0),
+  }) as unknown as VisibleNonGapRepairLedgerKey;
+}
+
+function compareByRequestedAt(
+  left: VisibleNonGapRepairLedgerState,
+  right: VisibleNonGapRepairLedgerState,
+): number {
+  return left.requestedAt - right.requestedAt;
+}
+
+function eachEntry<T>(items: readonly T[], visit: { (item: T, index: number): void }): void {
+  function step(index: number): void {
+    callBool(
+      index >= items.length,
+      function done() {},
+      function next() {
+        visit(items[index]!, index);
+        step(index + 1);
+      },
+    );
+  }
+  step(0);
 }
 
 export function createSessionTailRefreshStore(): SessionTailRefreshStore {
@@ -178,83 +195,123 @@ export function createSessionTailRefreshStore(): SessionTailRefreshStore {
   const syncRequests = new Map<string, SessionSyncRequestDebounceState>();
   const visibleNonGapRepairRequests = new Map<string, VisibleNonGapRepairLedgerState>();
 
-  const visibleNonGapRepairKey = (sessionId: string, key: VisibleNonGapRepairLedgerKey) => {
-    const requestStartIndex = Math.max(0, Math.floor(key.requestStartIndex || 0));
-    const requestEndIndex = Math.max(requestStartIndex, Math.floor(key.requestEndIndex || requestStartIndex));
-    const tailEndIndex = Math.max(0, Math.floor(key.tailEndIndex || 0));
-    const targetRevision = Math.max(0, Math.floor(key.targetRevision || 0));
-    return `${sessionId}:${requestStartIndex}:${requestEndIndex}:${tailEndIndex}:${targetRevision}`;
-  };
+  function visibleNonGapRepairKey(sessionId: string, key: VisibleNonGapRepairLedgerKey): string {
+    const w = normalizeWindow(key);
+    return `${sessionId}:${w.requestStartIndex}:${w.requestEndIndex}:${w.tailEndIndex}:${w.targetRevision}`;
+  }
+
+  function listEntriesForSession(sessionId: string): Array<[string, VisibleNonGapRepairLedgerState]> {
+    const prefix = `${sessionId}:`;
+    const all = Array.from(visibleNonGapRepairRequests.entries());
+    const out: Array<[string, VisibleNonGapRepairLedgerState]> = [];
+    function collect(pair: [string, VisibleNonGapRepairLedgerState]): void {
+      callBool(
+        pair[0].startsWith(prefix),
+        function keep() { out.push(pair); },
+        function skip() {},
+      );
+    }
+    eachEntry(all, collect);
+    return out;
+  }
+
+  function evictVisibleNonGapRepairLedger(sessionId: string): void {
+    const entries = listEntriesForSession(sessionId);
+    const isTerminal: boolean[] = [];
+    const requestedAtMs: number[] = [];
+    function encode(pair: [string, VisibleNonGapRepairLedgerState]): void {
+      const entry = pair[1];
+      isTerminal.push(entry.status === 'fulfilled' || entry.status === 'superseded');
+      requestedAtMs.push(Math.max(0, Math.trunc(entry.requestedAt)));
+    }
+    eachEntry(entries, encode);
+    const evictIndices = evalSessionStores({
+      op: 'repair-eviction-plan',
+      isTerminal,
+      requestedAtMs,
+      maxEntries: 64,
+    }).evictIndices as number[];
+    function dropByIndex(idx: number): void {
+      visibleNonGapRepairRequests.delete(entries[idx]![0]);
+    }
+    eachEntry(evictIndices, dropByIndex);
+  }
 
   function updateRepair(
-    sessionId: string, key: VisibleNonGapRepairLedgerKey,
-    op: Exclude<LedgerOp, 'supersede'>, at: number,
-  ) {
-    const entryKey = visibleNonGapRepairKey(sessionId, key);
+    sessionId: string,
+    key: VisibleNonGapRepairLedgerKey,
+    op: Exclude<LedgerOp, 'supersede'>,
+    at: number,
+  ): void {
+    const w = normalizeWindow(key);
+    const entryKey = `${sessionId}:${w.requestStartIndex}:${w.requestEndIndex}:${w.tailEndIndex}:${w.targetRevision}`;
     const previous = visibleNonGapRepairRequests.get(entryKey);
     const status = transition(previous?.status ?? 'pending', op);
     const now = Math.max(0, Math.floor(at || 0));
-    const requestStartIndex = Math.max(0, Math.floor(key.requestStartIndex || 0));
     const changes = new Map<string, VisibleNonGapRepairLedgerState>();
     changes.set(entryKey, {
-      requestedAt: op === 'recordDispatch' ? now : previous?.requestedAt ?? now,
-      requestStartIndex,
-      requestEndIndex: Math.max(requestStartIndex, Math.floor(key.requestEndIndex || requestStartIndex)),
-      tailEndIndex: Math.max(0, Math.floor(key.tailEndIndex || 0)),
-      targetRevision: Math.max(0, Math.floor(key.targetRevision || 0)),
+      requestedAt: pickBool(op === 'recordDispatch', now, previous?.requestedAt ?? now),
+      requestStartIndex: w.requestStartIndex,
+      requestEndIndex: w.requestEndIndex,
+      tailEndIndex: w.tailEndIndex,
+      targetRevision: w.targetRevision,
       status,
-      lastDispatchAt: op === 'recordDispatch' ? now : previous?.lastDispatchAt ?? 0,
+      lastDispatchAt: pickBool(op === 'recordDispatch', now, previous?.lastDispatchAt ?? 0),
     });
     const supersedeAllowed = op !== 'markFulfilled';
-    for (const [otherKey, entry] of visibleNonGapRepairRequests) {
-      const sibling = supersedeAllowed
-        && otherKey !== entryKey
-        && otherKey.startsWith(`${sessionId}:`);
-      const next = sibling ? transition(entry.status, 'supersede') : entry.status;
-      sibling && next !== entry.status
-        ? changes.set(otherKey, { ...entry, status: next })
-        : undefined;
+    const prefix = `${sessionId}:`;
+    const snapshot = Array.from(visibleNonGapRepairRequests.entries());
+    function stageSibling(pair: [string, VisibleNonGapRepairLedgerState]): void {
+      const otherKey = pair[0];
+      const entry = pair[1];
+      const sibling = supersedeAllowed && otherKey !== entryKey && otherKey.startsWith(prefix);
+      callBool(
+        sibling,
+        function supersedeOne() {
+          const next = transition(entry.status, 'supersede');
+          callBool(
+            next !== entry.status,
+            function record() { changes.set(otherKey, { ...entry, status: next }); },
+            function skip() {},
+          );
+        },
+        function skip() {},
+      );
     }
-    // A conflict on any sibling must leave the whole session unchanged.
-    for (const [id, entry] of changes) visibleNonGapRepairRequests.set(id, entry);
+    eachEntry(snapshot, stageSibling);
+    function applyChange(pair: [string, VisibleNonGapRepairLedgerState]): void {
+      visibleNonGapRepairRequests.set(pair[0], pair[1]);
+    }
+    eachEntry(Array.from(changes.entries()), applyChange);
     evictVisibleNonGapRepairLedger(sessionId);
   }
 
-  const evictVisibleNonGapRepairLedger = (sessionId: string) => {
-    const entries = Array.from(visibleNonGapRepairRequests.entries())
-      .filter(([key]) => key.startsWith(`${sessionId}:`));
-    const excess = Math.max(0, entries.length - 64);
-    const byRequestedAt = (
-      left: [string, VisibleNonGapRepairLedgerState],
-      right: [string, VisibleNonGapRepairLedgerState],
-    ) => left[1].requestedAt - right[1].requestedAt;
-    const terminalEntries = entries
-      .filter(([, entry]) => entry.status === 'fulfilled' || entry.status === 'superseded')
-      .sort(byRequestedAt);
-    const removable = terminalEntries.slice(0, excess);
-    const removedCount = removable.length;
-    const activeEntries = entries
-      .filter(([, entry]) => entry.status !== 'fulfilled' && entry.status !== 'superseded')
-      .sort(byRequestedAt);
-    removable.push(...activeEntries.slice(0, Math.max(0, excess - removedCount)));
-    for (const [key] of removable) visibleNonGapRepairRequests.delete(key);
-  };
+  function listVisibleNonGapRepairsForSession(sessionId: string): VisibleNonGapRepairLedgerState[] {
+    const entries = listEntriesForSession(sessionId);
+    const out: VisibleNonGapRepairLedgerState[] = [];
+    function pushEntry(pair: [string, VisibleNonGapRepairLedgerState]): void {
+      out.push(pair[1]);
+    }
+    eachEntry(entries, pushEntry);
+    return out;
+  }
 
-  const listVisibleNonGapRepairsForSession = (sessionId: string) => {
-    const prefix = `${sessionId}:`;
-    return Array.from(visibleNonGapRepairRequests.entries())
-      .filter(([key]) => key.startsWith(prefix))
-      .map(([, entry]) => entry);
-  };
-
-  const clearPendingTailRefreshMarks = (sessionId: string) => {
+  function clearPendingTailRefreshMarks(sessionId: string): void {
     pendingInputTailRefresh.delete(sessionId);
     pendingConnectTailRefresh.delete(sessionId);
     pendingResumeTailRefresh.delete(sessionId);
-  };
+  }
+
+  function clearRepairsForSession(sessionId: string): void {
+    const entries = listEntriesForSession(sessionId);
+    function del(pair: [string, VisibleNonGapRepairLedgerState]): void {
+      visibleNonGapRepairRequests.delete(pair[0]);
+    }
+    eachEntry(entries, del);
+  }
 
   return {
-    markPendingInputTailRefresh: (sessionId, localRevision, requestedAt) => {
+    markPendingInputTailRefresh: function markInput(sessionId, localRevision, requestedAt) {
       const wasPending = pendingInputTailRefresh.has(sessionId);
       pendingInputTailRefresh.set(sessionId, {
         requestedAt: requestedAt ?? Date.now(),
@@ -262,60 +319,45 @@ export function createSessionTailRefreshStore(): SessionTailRefreshStore {
       });
       return !wasPending;
     },
-    readPendingInputTailRefresh: (sessionId) => pendingInputTailRefresh.get(sessionId) || null,
-    hasPendingInputTailRefresh: (sessionId) => pendingInputTailRefresh.has(sessionId),
-    clearPendingInputTailRefresh: (sessionId) => {
-      pendingInputTailRefresh.delete(sessionId);
-    },
-    markPendingConnectTailRefresh: (sessionId) => {
-      pendingConnectTailRefresh.add(sessionId);
-    },
-    hasPendingConnectTailRefresh: (sessionId) => pendingConnectTailRefresh.has(sessionId),
-    clearPendingConnectTailRefresh: (sessionId) => {
-      pendingConnectTailRefresh.delete(sessionId);
-    },
-    markPendingResumeTailRefresh: (sessionId) => {
-      pendingResumeTailRefresh.add(sessionId);
-    },
-    hasPendingResumeTailRefresh: (sessionId) => pendingResumeTailRefresh.has(sessionId),
-    clearPendingResumeTailRefresh: (sessionId) => {
-      pendingResumeTailRefresh.delete(sessionId);
-    },
+    readPendingInputTailRefresh: function readInput(sessionId) { return pendingInputTailRefresh.get(sessionId) || null; },
+    hasPendingInputTailRefresh: function hasInput(sessionId) { return pendingInputTailRefresh.has(sessionId); },
+    clearPendingInputTailRefresh: function clearInput(sessionId) { pendingInputTailRefresh.delete(sessionId); },
+    markPendingConnectTailRefresh: function markConnect(sessionId) { pendingConnectTailRefresh.add(sessionId); },
+    hasPendingConnectTailRefresh: function hasConnect(sessionId) { return pendingConnectTailRefresh.has(sessionId); },
+    clearPendingConnectTailRefresh: function clearConnect(sessionId) { pendingConnectTailRefresh.delete(sessionId); },
+    markPendingResumeTailRefresh: function markResume(sessionId) { pendingResumeTailRefresh.add(sessionId); },
+    hasPendingResumeTailRefresh: function hasResume(sessionId) { return pendingResumeTailRefresh.has(sessionId); },
+    clearPendingResumeTailRefresh: function clearResume(sessionId) { pendingResumeTailRefresh.delete(sessionId); },
     clearPendingTailRefreshMarks,
-    recordSyncRequest: (sessionId, purpose, state) => {
+    recordSyncRequest: function recordSync(sessionId, purpose, state) {
       syncRequests.set(syncRequestKey(sessionId, purpose), state);
     },
-    readSyncRequest: (sessionId, purpose) => syncRequests.get(syncRequestKey(sessionId, purpose)) || null,
-    hasSyncRequest: (sessionId, purpose) => syncRequests.has(syncRequestKey(sessionId, purpose)),
-    clearSyncRequest: (sessionId, purpose) => {
-      syncRequests.delete(syncRequestKey(sessionId, purpose));
+    readSyncRequest: function readSync(sessionId, purpose) { return syncRequests.get(syncRequestKey(sessionId, purpose)) || null; },
+    hasSyncRequest: function hasSync(sessionId, purpose) { return syncRequests.has(syncRequestKey(sessionId, purpose)); },
+    clearSyncRequest: function clearSync(sessionId, purpose) { syncRequests.delete(syncRequestKey(sessionId, purpose)); },
+    recordVisibleNonGapRepairRequest: function recordRepair(sessionId, state) {
+      updateRepair(sessionId, state, 'recordDispatch', state.requestedAt);
     },
-    recordVisibleNonGapRepairRequest: (sessionId, state) =>
-      updateRepair(sessionId, state, 'recordDispatch', state.requestedAt),
-    readVisibleNonGapRepair: (sessionId, key) =>
-      visibleNonGapRepairRequests.get(visibleNonGapRepairKey(sessionId, key)) || null,
-    listVisibleNonGapRepairs: (sessionId) =>
-      listVisibleNonGapRepairsForSession(sessionId),
-    markVisibleNonGapRepairPending: (sessionId, key) =>
-      updateRepair(sessionId, key, 'markPending', Date.now()),
-    markVisibleNonGapRepairFulfilled: (sessionId, key, fulfilledAt) =>
-      updateRepair(sessionId, key, 'markFulfilled', fulfilledAt ?? Date.now()),
-    readVisibleNonGapRepairRequest: (sessionId) => {
-      const matching = listVisibleNonGapRepairsForSession(sessionId).sort((left, right) => left.requestedAt - right.requestedAt);
+    readVisibleNonGapRepair: function readRepair(sessionId, key) {
+      return visibleNonGapRepairRequests.get(visibleNonGapRepairKey(sessionId, key)) || null;
+    },
+    listVisibleNonGapRepairs: listVisibleNonGapRepairsForSession,
+    markVisibleNonGapRepairPending: function markPending(sessionId, key) {
+      updateRepair(sessionId, key, 'markPending', Date.now());
+    },
+    markVisibleNonGapRepairFulfilled: function markFulfilled(sessionId, key, fulfilledAt) {
+      updateRepair(sessionId, key, 'markFulfilled', fulfilledAt ?? Date.now());
+    },
+    readVisibleNonGapRepairRequest: function readLatest(sessionId) {
+      const matching = listVisibleNonGapRepairsForSession(sessionId).sort(compareByRequestedAt);
       return matching[matching.length - 1] || null;
     },
-    clearVisibleNonGapRepairRequest: (sessionId) => {
-      Array.from(visibleNonGapRepairRequests.keys())
-        .filter((key) => key.startsWith(`${sessionId}:`))
-        .forEach((key) => visibleNonGapRepairRequests.delete(key));
-    },
-    deleteSession: (sessionId) => {
+    clearVisibleNonGapRepairRequest: clearRepairsForSession,
+    deleteSession: function deleteSession(sessionId) {
       clearPendingTailRefreshMarks(sessionId);
-      Array.from(visibleNonGapRepairRequests.keys())
-        .filter((key) => key.startsWith(`${sessionId}:`))
-        .forEach((key) => visibleNonGapRepairRequests.delete(key));
+      clearRepairsForSession(sessionId);
     },
   };
 }
 
-export { VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC, VISIBLE_NON_GAP_REPAIR_DECISION_TABLE };
+export { VISIBLE_NON_GAP_REPAIR_DECISION_TABLE, VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC };

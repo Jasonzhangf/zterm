@@ -1,13 +1,20 @@
-import { SESSION_HISTORY_COLLAB_MERGE_TABLE, SESSION_HISTORY_GROUP_ADMISSION_TABLE, SESSION_HISTORY_LAST_OPENED_TABLE, SESSION_HISTORY_REMOTE_PRUNE_TABLE } from './session-history-storage-chips.tables.generated';
 // @policy-table
-import {
-  type CompositeChip,
-} from '@zterm/shared';
+import { type CompositeChip } from '@zterm/shared';
 import { bindWasmDecisionChips } from '@zterm/shared/workspace/workspace-policy-wasm';
+import {
+  SESSION_HISTORY_COLLAB_MERGE_TABLE,
+  SESSION_HISTORY_GROUP_ADMISSION_TABLE,
+  SESSION_HISTORY_LAST_OPENED_TABLE,
+  SESSION_HISTORY_REMOTE_PRUNE_TABLE,
+} from './session-history-storage-chips.tables.generated';
+
+function pickBool<T>(flag: boolean, whenTrue: T, whenFalse: T): T {
+  const table: Record<'true' | 'false', T> = { true: whenTrue, false: whenFalse };
+  return table[String(flag) as 'true' | 'false'];
+}
 
 // ---------------------------------------------------------------------------
 // 1. Session History Collab Projection Merge Policy
-//    Chip Spec §2.1 Cold Slot = readonly SessionHistoryCollabMergeRow[]
 // ---------------------------------------------------------------------------
 
 export type SessionHistoryCollabMergeAction =
@@ -22,7 +29,6 @@ export interface SessionHistoryCollabMergeRow {
   readonly action: SessionHistoryCollabMergeAction;
 }
 
-
 export interface SessionHistoryCollabMergeHotInput {
   readonly isExplicitlyCleared: boolean;
   readonly hasCanonicalCollabMap: boolean;
@@ -33,6 +39,21 @@ interface ClassifiedSessionHistoryCollabMergeFacts {
   readonly isExplicitlyCleared: boolean;
   readonly hasCanonicalCollabMap: boolean;
   readonly hasMergedEntries: boolean;
+}
+
+function classifyCollabMerge(
+  _table: readonly SessionHistoryCollabMergeRow[],
+  input: SessionHistoryCollabMergeHotInput,
+): ClassifiedSessionHistoryCollabMergeFacts {
+  return {
+    isExplicitlyCleared: input.isExplicitlyCleared,
+    hasCanonicalCollabMap: input.hasCanonicalCollabMap,
+    hasMergedEntries: input.mergedEntryCount > 0,
+  };
+}
+
+function projectCollabMerge(row: SessionHistoryCollabMergeRow): SessionHistoryCollabMergeAction {
+  return row.action;
 }
 
 export const SESSION_HISTORY_COLLAB_MERGE_CHIPS: CompositeChip<
@@ -49,17 +70,12 @@ export const SESSION_HISTORY_COLLAB_MERGE_CHIPS: CompositeChip<
   'session_history_storage.collab_merge.chips',
   'session_history_collab_merge_facts',
   'session_history_collab_merge_action',
-  (_table, input) => ({
-    isExplicitlyCleared: input.isExplicitlyCleared,
-    hasCanonicalCollabMap: input.hasCanonicalCollabMap,
-    hasMergedEntries: input.mergedEntryCount > 0,
-  }),
-  (row) => row.action,
+  classifyCollabMerge,
+  projectCollabMerge,
 );
 
 // ---------------------------------------------------------------------------
 // 2. Session History Group Admission & Canonical Key Policy
-//    Chip Spec §2.1 Cold Slot = readonly SessionHistoryGroupAdmissionRow[]
 // ---------------------------------------------------------------------------
 
 export type SessionHistoryGroupIdSource =
@@ -75,7 +91,6 @@ export interface SessionHistoryGroupAdmissionRow {
   readonly admit: boolean;
   readonly idSource: SessionHistoryGroupIdSource;
 }
-
 
 export interface SessionHistoryGroupAdmissionHotInput {
   readonly bridgeHost: string;
@@ -101,6 +116,41 @@ export interface SessionHistoryGroupAdmissionOutput {
   readonly resolvedGroupId: string;
 }
 
+function classifyGroupAdmission(
+  _table: readonly SessionHistoryGroupAdmissionRow[],
+  input: SessionHistoryGroupAdmissionHotInput,
+): ClassifiedSessionHistoryGroupAdmissionFacts {
+  const rawCandidateId = pickBool(typeof input.candidateId === 'string', input.candidateId as string, '');
+  const hasCandidateId = rawCandidateId.trim().length > 0;
+  return {
+    candidateId: rawCandidateId,
+    computedServerGroupKey: input.computedServerGroupKey,
+    hasOwnerEndpointOrDaemon:
+      input.bridgeHost.trim().length > 0
+      || Boolean(input.rawDaemonHostId && input.rawDaemonHostId.trim()),
+    hasSessions: input.sessionCount > 0,
+    hasCandidateId,
+    daemonHostCanonicalized: input.canonicalDaemonHostId !== input.rawDaemonHostId,
+  };
+}
+
+function projectGroupAdmission(
+  row: SessionHistoryGroupAdmissionRow,
+  _table: readonly SessionHistoryGroupAdmissionRow[],
+  facts: ClassifiedSessionHistoryGroupAdmissionFacts,
+): SessionHistoryGroupAdmissionOutput {
+  const idBySource: Record<SessionHistoryGroupIdSource, string> = {
+    'preserve-candidate-id': facts.candidateId,
+    'computed-server-key': facts.computedServerGroupKey,
+    none: '',
+  };
+  return {
+    admit: row.admit,
+    idSource: row.idSource,
+    resolvedGroupId: idBySource[row.idSource],
+  };
+}
+
 export const SESSION_HISTORY_GROUP_ADMISSION_CHIPS: CompositeChip<
   readonly SessionHistoryGroupAdmissionRow[],
   SessionHistoryGroupAdmissionHotInput,
@@ -115,37 +165,12 @@ export const SESSION_HISTORY_GROUP_ADMISSION_CHIPS: CompositeChip<
   'session_history_storage.group_admission_key.chips',
   'session_history_group_admission_facts',
   'session_history_group_admission_plan',
-  (_table, input) => {
-    const rawCandidateId =
-      typeof input.candidateId === 'string' ? input.candidateId : '';
-    const hasCandidateId = rawCandidateId.trim().length > 0;
-    return {
-      candidateId: rawCandidateId,
-      computedServerGroupKey: input.computedServerGroupKey,
-      hasOwnerEndpointOrDaemon:
-        input.bridgeHost.trim().length > 0
-        || Boolean(input.rawDaemonHostId && input.rawDaemonHostId.trim()),
-      hasSessions: input.sessionCount > 0,
-      hasCandidateId,
-      daemonHostCanonicalized:
-        input.canonicalDaemonHostId !== input.rawDaemonHostId,
-    };
-  },
-  (row, _table, facts) => ({
-    admit: row.admit,
-    idSource: row.idSource,
-    resolvedGroupId:
-      row.idSource === 'preserve-candidate-id'
-        ? facts.candidateId
-        : row.idSource === 'computed-server-key'
-          ? facts.computedServerGroupKey
-          : '',
-  }),
+  classifyGroupAdmission,
+  projectGroupAdmission,
 );
 
 // ---------------------------------------------------------------------------
 // 3. Session History Last-Opened Session Resolution Policy
-//    Chip Spec §2.1 Cold Slot = readonly SessionHistoryLastOpenedRow[]
 // ---------------------------------------------------------------------------
 
 export type SessionHistoryLastOpenedPick = 'primary' | 'fallback' | 'none';
@@ -155,7 +180,6 @@ export interface SessionHistoryLastOpenedRow {
   readonly isFallbackEligible: boolean | undefined;
   readonly pick: SessionHistoryLastOpenedPick;
 }
-
 
 export interface SessionHistoryLastOpenedHotInput {
   readonly primaryName?: string;
@@ -178,6 +202,42 @@ export interface SessionHistoryLastOpenedOutput {
   readonly lastOpenedSessionName: string | undefined;
 }
 
+function classifyLastOpened(
+  _table: readonly SessionHistoryLastOpenedRow[],
+  input: SessionHistoryLastOpenedHotInput,
+): ClassifiedSessionHistoryLastOpenedFacts {
+  const primaryName = input.primaryName?.trim() || '';
+  const fallbackName = input.fallbackName?.trim() || '';
+  return {
+    primaryName,
+    fallbackName,
+    isPrimaryEligible:
+      primaryName.length > 0
+      && input.primaryInSessionList
+      && !input.primaryIsMissing,
+    isFallbackEligible:
+      fallbackName.length > 0
+      && input.fallbackInSessionList
+      && !input.fallbackIsMissing,
+  };
+}
+
+function projectLastOpened(
+  row: SessionHistoryLastOpenedRow,
+  _table: readonly SessionHistoryLastOpenedRow[],
+  facts: ClassifiedSessionHistoryLastOpenedFacts,
+): SessionHistoryLastOpenedOutput {
+  const nameByPick: Record<SessionHistoryLastOpenedPick, string | undefined> = {
+    primary: facts.primaryName || undefined,
+    fallback: facts.fallbackName || undefined,
+    none: undefined,
+  };
+  return {
+    pick: row.pick,
+    lastOpenedSessionName: nameByPick[row.pick],
+  };
+}
+
 export const SESSION_HISTORY_LAST_OPENED_CHIPS: CompositeChip<
   readonly SessionHistoryLastOpenedRow[],
   SessionHistoryLastOpenedHotInput,
@@ -192,36 +252,12 @@ export const SESSION_HISTORY_LAST_OPENED_CHIPS: CompositeChip<
   'session_history_storage.last_opened_resolution.chips',
   'session_history_last_opened_facts',
   'session_history_last_opened_plan',
-  (_table, input) => {
-    const primaryName = input.primaryName?.trim() || '';
-    const fallbackName = input.fallbackName?.trim() || '';
-    return {
-      primaryName,
-      fallbackName,
-      isPrimaryEligible:
-        primaryName.length > 0
-        && input.primaryInSessionList
-        && !input.primaryIsMissing,
-      isFallbackEligible:
-        fallbackName.length > 0
-        && input.fallbackInSessionList
-        && !input.fallbackIsMissing,
-    };
-  },
-  (row, _table, facts) => ({
-    pick: row.pick,
-    lastOpenedSessionName:
-      row.pick === 'primary'
-        ? facts.primaryName || undefined
-        : row.pick === 'fallback'
-          ? facts.fallbackName || undefined
-          : undefined,
-  }),
+  classifyLastOpened,
+  projectLastOpened,
 );
 
 // ---------------------------------------------------------------------------
 // 4. Session History Remote-Truth Prune & Catalog Seed Policy
-//    Chip Spec §2.1 Cold Slot = readonly SessionHistoryRemotePruneRow[]
 // ---------------------------------------------------------------------------
 
 export type SessionHistoryRemotePruneMode = 'item' | 'unmatched-tail';
@@ -244,7 +280,6 @@ export interface SessionHistoryRemotePruneRow {
   readonly action: SessionHistoryRemotePruneAction;
   readonly marksChanged: boolean;
 }
-
 
 export interface SessionHistoryRemotePruneHotInput {
   readonly mode: SessionHistoryRemotePruneMode;
@@ -269,6 +304,27 @@ export interface SessionHistoryRemotePruneOutput {
   readonly marksChanged: boolean;
 }
 
+function classifyRemotePrune(
+  _table: readonly SessionHistoryRemotePruneRow[],
+  input: SessionHistoryRemotePruneHotInput,
+): ClassifiedSessionHistoryRemotePruneFacts {
+  return {
+    mode: input.mode,
+    ownerMatches: input.ownerMatches,
+    hasRemoteSessions: input.remoteSessionCount > 0,
+    projectionUnchanged: input.projectionUnchanged,
+    matchedAnyGroup: input.matchedAnyGroup,
+    hasAuthoritativeCatalog: input.hasAuthoritativeCatalog,
+  };
+}
+
+function projectRemotePrune(row: SessionHistoryRemotePruneRow): SessionHistoryRemotePruneOutput {
+  return {
+    action: row.action,
+    marksChanged: row.marksChanged,
+  };
+}
+
 export const SESSION_HISTORY_REMOTE_PRUNE_CHIPS: CompositeChip<
   readonly SessionHistoryRemotePruneRow[],
   SessionHistoryRemotePruneHotInput,
@@ -283,18 +339,13 @@ export const SESSION_HISTORY_REMOTE_PRUNE_CHIPS: CompositeChip<
   'session_history_storage.remote_truth_prune.chips',
   'session_history_remote_prune_facts',
   'session_history_remote_prune_plan',
-  (_table, input) => ({
-    mode: input.mode,
-    ownerMatches: input.ownerMatches,
-    hasRemoteSessions: input.remoteSessionCount > 0,
-    projectionUnchanged: input.projectionUnchanged,
-    matchedAnyGroup: input.matchedAnyGroup,
-    hasAuthoritativeCatalog: input.hasAuthoritativeCatalog,
-  }),
-  (row) => ({
-    action: row.action,
-    marksChanged: row.marksChanged,
-  }),
+  classifyRemotePrune,
+  projectRemotePrune,
 );
 
-export { SESSION_HISTORY_COLLAB_MERGE_TABLE, SESSION_HISTORY_GROUP_ADMISSION_TABLE, SESSION_HISTORY_LAST_OPENED_TABLE, SESSION_HISTORY_REMOTE_PRUNE_TABLE };
+export {
+  SESSION_HISTORY_COLLAB_MERGE_TABLE,
+  SESSION_HISTORY_GROUP_ADMISSION_TABLE,
+  SESSION_HISTORY_LAST_OPENED_TABLE,
+  SESSION_HISTORY_REMOTE_PRUNE_TABLE,
+};

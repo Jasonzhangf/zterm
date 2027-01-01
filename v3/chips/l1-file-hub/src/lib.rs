@@ -5,6 +5,7 @@
 pub mod clipboard_hub;
 pub mod path_preview;
 pub mod quick_transfer;
+pub mod superhub_drop;
 pub mod transfer_fsm;
 pub mod transfer_session;
 pub mod transfer_sheet;
@@ -30,6 +31,13 @@ pub use quick_transfer::{
     EXTERNAL_DROP_OUTCOME_NAMES, EXTERNAL_DROP_OUTCOME_ROWS, FILE_HUB_SORT_RULE_ROWS,
     QUICK_TRANSFER_CHIP_ID, REMOTE_FILE_DISPOSITION_NAMES, REMOTE_FILE_EXECUTABLE_EXTENSIONS,
     REMOTE_FILE_OPEN_DISPOSITION_ROWS,
+};
+pub use superhub_drop::{
+    decide_super_hub_drop_route, is_image_drop_file, parse_drop_payload_items, DropPayloadItem,
+    DropPayloadItemKind, RawDropItemIn, SuperHubDropPolicy, SuperHubDropRouteChoice,
+    SuperHubDropRouteIn, SuperHubDropRouteOut, SuperHubDropRouteOutcome,
+    DEFAULT_SUPERHUB_DROP_POLICY, DROP_MEDIA_DEFAULT_MIMES, IMAGE_DROP_FILE_EXTENSIONS,
+    SUPERHUB_DROP_CHIP_ID, SUPERHUB_DROP_OUTCOME_NAMES, SUPERHUB_DROP_ROUTE_ROWS,
 };
 pub use transfer_fsm::{
     project_transfer_ops, step_transfer_lifecycle, TransferAction, TransferEvent,
