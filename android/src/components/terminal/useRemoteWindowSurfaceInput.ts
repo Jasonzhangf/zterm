@@ -218,8 +218,10 @@ export function useRemoteWindowSurfaceInput({
   const adjusting = touchMode === 'adjust';
   const splitScrollSurface = baseSurfaceSize?.clipHeight !== undefined ? baseSurfaceSize : null;
   const directAndroidTouch = state.phase === 'targetLocked' && isAndroidRemoteTarget(state.target) && !adjusting;
-  const localPan = useCallback(() => !directAndroidTouch && (adjusting || !!splitScrollSurface || (touchMode !== 'direct' && fullscreenViewportRef.current.scale > 1.01)),
-    [adjusting, directAndroidTouch, touchMode, fullscreenViewportRef, splitScrollSurface]);
+  const localPan = useCallback(
+    () => !directAndroidTouch && (adjusting || !!splitScrollSurface || fullscreenViewportRef.current.scale > 1.01),
+    [adjusting, directAndroidTouch, fullscreenViewportRef, splitScrollSurface],
+  );
   const resolveSurfaceInputGeometry = useCallback((): RemoteWindowTouchSurfaceGeometry | null => {
 if ((state.phase !== 'targetLocked')) return null;
 const surface = videoSurfaceRef.current;
