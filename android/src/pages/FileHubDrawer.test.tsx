@@ -4,7 +4,20 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { FILE_HUB_MANIFEST_NAME, type FileHubManifest } from '@zterm/shared';
 import { FileHubDrawer, type FileHubTransportPort } from './FileHubDrawer';
 import { LAST_HUB_TARGET_STORAGE_KEY } from '../lib/quick-hub-client';
+import { Capacitor } from '@capacitor/core';
 import type { Host } from '../lib/types';
+
+const mockDownloadUrlToFile = vi.fn();
+const mockOpenFile = vi.fn();
+vi.mock('../plugins/StoragePermissionPlugin', () => ({
+  isAndroidNativeDownloadSupported: () =>
+    Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android',
+  StoragePermissionPlugin: {
+    downloadUrlToFile: (...args: unknown[]) => mockDownloadUrlToFile(...args),
+    openFile: (...args: unknown[]) => mockOpenFile(...args),
+    saveToDownloads: vi.fn(),
+  },
+}));
 
 function makeHost(id: string, name: string, bridgeHost: string): Host {
   return {
@@ -658,5 +671,138 @@ describe('FileHubDrawer (Quick File Hub)', () => {
     await waitFor(() => {
       expect(screen.getByText(/permission denied/)).toBeTruthy();
     }, { timeout: 2000 });
+  });
+
+  it('shows primary 拉到本地 and secondary 贴到远端 on Android, passes APK MIME/mode, and does not fallback to WS on openFile failure', async () => {
+    const isNativeSpy = vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true);
+    const getPlatformSpy = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android');
+    mockDownloadUrlToFile.mockReset().mockResolvedValue({
+      path: 'content://media/external_primary/downloads/1000100514',
+      uri: 'content://media/external_primary/downloads/1000100514',
+      bytes: 1260207,
+      fileName: 'zterm-v3-3.0.0-beta.4-vc7.apk',
+    });
+    mockOpenFile.mockReset().mockResolvedValue(undefined);
+    const downloadSpy = mockDownloadUrlToFile;
+    const openSpy = mockOpenFile;
+
+    const apkManifest: FileHubManifest = {
+      schemaVersion: 'zterm-file-hub/v1',
+      updatedAt: '2027-01-01T07:13:17.225Z',
+      items: [
+        {
+          itemId: 'hub-apk',
+          fileName: 'zterm-v3-3.0.0-beta.4-vc7.apk',
+          bytes: 1260207,
+          sha256: 'abc',
+          sourceDevice: 'Macstudio-2.local',
+          targetDevices: ['*'],
+          route: 't2s-shared-hub',
+          storageKind: 't2s-hub',
+          hubRelPath: 'share/zterm-v3-3.0.0-beta.4-vc7.apk',
+          createdAt: '2027-01-01T07:13:17.225Z',
+        },
+      ],
+    };
+
+    const listeners = new Set<(msg: Record<string, unknown>) => void>();
+    let wsDownloadCount = 0;
+    const transport: FileHubTransportPort = {
+      prepareHostSession: vi.fn(async () => 'stream-t2s'),
+      subscribeFileTransferMessages: (handler) => {
+        listeners.add(handler);
+        return () => listeners.delete(handler);
+      },
+      sendMessage: vi.fn((_sessionId, msg) => {
+        const msgType = String(msg.type);
+        const payload = (msg.payload ?? {}) as Record<string, unknown>;
+        const reqId = String(payload.requestId ?? '');
+        if (msgType === 'file-download-request') {
+          if (String(payload.fileName ?? '') === FILE_HUB_MANIFEST_NAME) {
+            queueMicrotask(() => {
+              for (const h of listeners) {
+                h({
+                  type: 'file-download-chunk',
+                  payload: {
+                    requestId: reqId,
+                    chunkIndex: 0,
+                    totalChunks: 1,
+                    fileName: FILE_HUB_MANIFEST_NAME,
+                    dataBase64: encodeBase64(JSON.stringify(apkManifest)),
+                  },
+                });
+                h({
+                  type: 'file-download-complete',
+                  payload: { requestId: reqId, fileName: FILE_HUB_MANIFEST_NAME, totalBytes: 128 },
+                });
+              }
+            });
+          } else {
+            wsDownloadCount += 1;
+          }
+        } else if (msgType === 'file-list-request') {
+          queueMicrotask(() => {
+            for (const h of listeners) {
+              h({ type: 'file-list-response', payload: { requestId: reqId, path: '', entries: [] } });
+            }
+          });
+        }
+        return true;
+      }),
+    };
+
+    try {
+      render(
+        <FileHubDrawer
+          open
+          hosts={[makeHost('t2s', 't2s', '100.77.11.8')]}
+          transport={transport}
+          activeTarget={{ label: 'Antigravity · 100.66.1.82', targetHost: makeHost('studio', 'Mac Studio', '100.66.1.82'), pastePathText: vi.fn(async () => ({ ok: true })) }}
+          onClose={() => undefined}
+        />,
+      );
+
+      const pullLocalBtn = await screen.findByTestId('file-hub-pull-local-hub-apk');
+      expect(pullLocalBtn.textContent).toBe('拉到本地');
+      expect(screen.getByTestId('file-hub-pull-paste-hub-apk').textContent).toBe('贴到远端');
+      expect(screen.queryByTestId('file-hub-copy-path-hub-apk')).toBeNull();
+
+      // 1. Pull locally passes APK MIME and mode='open', and hides raw content:// URI.
+      fireEvent.click(pullLocalBtn);
+      await waitFor(() => {
+        expect(downloadSpy).toHaveBeenCalledWith(expect.objectContaining({
+          fileName: 'zterm-v3-3.0.0-beta.4-vc7.apk',
+          mimeType: 'application/vnd.android.package-archive',
+          destination: 'downloads',
+        }));
+        expect(openSpy).toHaveBeenCalledWith({
+          path: 'content://media/external_primary/downloads/1000100514',
+          mimeType: 'application/vnd.android.package-archive',
+          mode: 'open',
+        });
+      });
+      expect(screen.queryByTestId('file-hub-item-path-hub-apk')).toBeNull();
+
+      // 2. Share passes mode='share'.
+      fireEvent.click(screen.getByTestId('file-hub-share-hub-apk'));
+      await waitFor(() => {
+        expect(openSpy).toHaveBeenCalledWith({
+          path: 'content://media/external_primary/downloads/1000100514',
+          mimeType: 'application/vnd.android.package-archive',
+          mode: 'share',
+        });
+      });
+
+      // 3. openFile error surfaces directly without triggering a duplicate WS download.
+      openSpy.mockRejectedValueOnce(new Error('No app can open APK'));
+      fireEvent.click(pullLocalBtn);
+      await waitFor(() => {
+        expect(screen.getByText(/No app can open APK/)).toBeTruthy();
+      });
+      expect(wsDownloadCount).toBe(0);
+    } finally {
+      isNativeSpy.mockRestore();
+      getPlatformSpy.mockRestore();
+    }
   });
 });
