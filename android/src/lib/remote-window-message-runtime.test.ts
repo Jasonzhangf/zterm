@@ -2584,4 +2584,43 @@ describe('remote window input delivery outcomes', () => {
     }
     expect(sendSocketPayload).toHaveBeenCalledTimes(3);
   });
+
+  it('sends remote-window input via DataChannel fast path when open and falls back to control WS when unavailable', () => {
+    const sendSocketPayload = vi.fn();
+    const sendDataChannelInput = vi.fn()
+      .mockReturnValueOnce(true)
+      .mockReturnValueOnce(false);
+    const runtime = createRemoteWindowMessageRuntime({ now: () => 1000 });
+    const shared = { ws: makeSocket(), sendSocketPayload, sendDataChannelInput };
+
+    const seq1 = runtime.sendInputEvent('session-1', {
+      ...shared,
+      payload: {
+        streamId: 'stream-dc',
+        targetId: 'target-dc',
+        event: { kind: 'text', text: '快' } as any,
+      },
+    });
+    expect(sendDataChannelInput).toHaveBeenCalledTimes(1);
+    expect(sendDataChannelInput).toHaveBeenLastCalledWith(
+      'stream-dc',
+      expect.objectContaining({
+        type: 'remote-window-input',
+        control: expect.objectContaining({ sequence: seq1, lane: 'reliable' }),
+      }),
+      'reliable',
+    );
+    expect(sendSocketPayload).not.toHaveBeenCalled();
+
+    runtime.sendInputEvent('session-1', {
+      ...shared,
+      payload: {
+        streamId: 'stream-dc',
+        targetId: 'target-dc',
+        event: { kind: 'text', text: '回退' } as any,
+      },
+    });
+    expect(sendDataChannelInput).toHaveBeenCalledTimes(2);
+    expect(sendSocketPayload).toHaveBeenCalledTimes(1);
+  });
 });

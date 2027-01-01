@@ -68,6 +68,7 @@ export function createNodeTraversalFactory(options: NodeTraversalFactoryOptions)
       new options.RTCSessionDescription(init) as TraversalSessionDescriptionLike,
     createIceCandidate: (init) => new options.RTCIceCandidate(init) as TraversalIceCandidateLike,
     timers,
+    ...(typeof globalThis.fetch === 'function' ? { fetch: globalThis.fetch.bind(globalThis) } : {}),
   };
   const routeHealthCache = options.routeHealthCache || new TraversalRouteHealthCache({ storage: null });
 

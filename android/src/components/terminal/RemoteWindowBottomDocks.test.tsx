@@ -1501,20 +1501,20 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
       const sentBackspaces = () =>
         sentEvents().filter((ev) => ev.phase === 'down' && ev.key === 'Backspace').length;
 
-      // 1) Long WeChat voice dictation via proxy with 4 sequential rewrites within the 60/180/220ms cap sends 0 Backspaces and 1 settled text.
+      // 1) Long WeChat voice dictation via proxy with 4 sequential rewrites within the 16/120/140ms cap sends 0 Backspaces and 1 settled text.
       fireEvent.change(proxy, { target: { value: '\u200b今天天气' } });
-      act(() => { vi.advanceTimersByTime(40); });
+      act(() => { vi.advanceTimersByTime(10); });
       fireEvent.change(proxy, { target: { value: '\u200b' } });
       fireEvent.change(proxy, { target: { value: '\u200b今天天气真好' } });
-      act(() => { vi.advanceTimersByTime(40); });
+      act(() => { vi.advanceTimersByTime(10); });
       fireEvent.change(proxy, { target: { value: '\u200b今天天气真的很好啊' } });
-      act(() => { vi.advanceTimersByTime(40); });
+      act(() => { vi.advanceTimersByTime(10); });
       fireEvent.change(proxy, { target: { value: '\u200b' } });
       fireEvent.change(proxy, { target: { value: '\u200b今天天气真的非常不错' } });
       expect(sentTexts()).toEqual([]);
       expect(sentBackspaces()).toBe(0);
       expect(screen.getByTestId('remote-window-direct-ime-staging-preview').textContent).toContain('今天天气真的非常不错');
-      act(() => { vi.advanceTimersByTime(220); });
+      act(() => { vi.advanceTimersByTime(140); });
       expect(sentTexts()).toEqual(['今天天气真的非常不错']);
       expect(sentBackspaces()).toBe(0);
       expect(screen.queryByTestId('remote-window-direct-ime-staging-preview')).toBeNull();
@@ -1553,10 +1553,10 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
       sendInput.mockClear();
       act(() => {
         win.ZTermHarmonyIme?.onText('我们这里');
-        vi.advanceTimersByTime(40);
+        vi.advanceTimersByTime(10);
         win.ZTermHarmonyIme?.onDelete(4);
         win.ZTermHarmonyIme?.onText('我们这里正在测试语音');
-        vi.advanceTimersByTime(40);
+        vi.advanceTimersByTime(10);
         win.ZTermHarmonyIme?.onDelete(2);
         win.ZTermHarmonyIme?.onText('输入防抖');
       });

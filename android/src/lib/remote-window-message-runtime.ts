@@ -120,6 +120,11 @@ interface PendingRemoteWindowReliableInput {
   payload: RemoteWindowInputEventPayload;
   control: RemoteWindowInputDeliveryControl;
   sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
+  sendDataChannelInput?: (
+    streamId: string,
+    envelope: RemoteWindowInputClientMessage,
+    lane: 'reliable' | 'continuous',
+  ) => boolean;
   dispatchedToSocket?: boolean;
 }
 
@@ -289,6 +294,10 @@ return true;
       control: pending.control,
       payload: pending.payload,
     };
+    const lane: 'reliable' | 'continuous' = pending.control.lane === 'continuous' ? 'continuous' : 'reliable';
+    if (pending.sendDataChannelInput?.(pending.payload.streamId, message, lane)) {
+      return;
+    }
     sendClientMessage(pending.sessionId, pending.ws, pending.sendSocketPayload, message);
   };
 
@@ -1279,6 +1288,11 @@ return rpcTable.begin(
           ws: BridgeTransportSocket,
           data: string | ArrayBuffer,
         ) => void;
+        sendDataChannelInput?: (
+          streamId: string,
+          envelope: RemoteWindowInputClientMessage,
+          lane: 'reliable' | 'continuous',
+        ) => boolean;
       },
     ) {
 const targetSessionId = sessionId.trim();
@@ -1293,6 +1307,7 @@ return enqueueRemoteWindowInput({
           targetId: options.payload.targetId.trim(),
         },
         sendSocketPayload: options.sendSocketPayload,
+        ...(options.sendDataChannelInput ? { sendDataChannelInput: options.sendDataChannelInput } : {}),
       });
 },
 

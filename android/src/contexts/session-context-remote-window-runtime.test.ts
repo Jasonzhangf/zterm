@@ -903,10 +903,21 @@ describe('session context remote window runtime', () => {
       };
     });
 
+    // Control plane on rtc-relay must NEVER force video media ICE into relay-only in auto mode.
     expect(resolveRemoteWindowStreamIceServers({
       session,
       ws,
       bridgeSettings,
+    })).toContainEqual({
+      urls: 'turn:relay.codewhisper.cc:3479?transport=udp',
+      username: 'turn-user',
+      credential: 'turn-credential',
+    });
+    expect(resolveRemoteWindowStreamIceServers({
+      session,
+      ws,
+      bridgeSettings,
+      iceTransportPolicy: 'relay',
     })).toEqual([{
       urls: 'turn:relay.codewhisper.cc:3479?transport=udp',
       username: 'turn-user',
@@ -978,10 +989,12 @@ describe('session context remote window runtime', () => {
       credential: 'turn-credential',
     }];
     expect(startStream).toHaveBeenCalledWith(expect.objectContaining({
-      iceServers: expectedIceServers,
+      iceTransportPolicy: 'all',
+      iceServers: expect.arrayContaining(expectedIceServers),
     }));
     expect(requestStreamStart).toHaveBeenCalledWith('session-1', expect.objectContaining({
-      iceServers: expectedIceServers,
+      iceTransportPolicy: 'all',
+      iceServers: expect.arrayContaining(expectedIceServers),
     }));
   });
 
@@ -1244,6 +1257,46 @@ describe('session context remote window runtime', () => {
         payload: { message: { type: 'remote-window-input', payload: { streamId: 'stream-1' } } },
       }),
     );
+  });
+
+  it('forwards remote-window input over DataChannel fast path when receiver runtime exposes sendStreamInput', () => {
+    const ws = makeSocket();
+    const sendInputEvent = vi.fn();
+    const sendStreamInput = vi.fn(() => true);
+    const sendSocketPayload = vi.fn();
+
+    sendRemoteWindowInputRuntime({
+      sessionId: 'session-1',
+      payload: {
+        streamId: 'stream-1',
+        targetId: 'target-1',
+        event: { kind: 'key', phase: 'down', key: '你好', code: '', text: '你好' },
+      },
+      sessions: [baseSession],
+      daemonConnection: makeDaemonConnection(ws),
+      remoteWindowMessageRuntime: {
+        requestTargets: vi.fn(),
+        requestStreamStart: vi.fn(),
+        requestStreamClose: vi.fn(),
+        sendStreamQuality: vi.fn(),
+        sendStreamUpdateFocus: vi.fn(),
+        sendStreamIceCandidate: vi.fn(),
+        stopStream: vi.fn(),
+        sendInputEvent,
+      },
+      remoteWindowReceiverRuntime: {
+        startStream: vi.fn(),
+        stopStream: vi.fn(() => true),
+        sendStreamInput,
+      },
+      sendSocketPayload,
+    });
+
+    const dcSender = sendInputEvent.mock.calls[0][1].sendDataChannelInput;
+    expect(typeof dcSender).toBe('function');
+    const envelope = { type: 'remote-window-input', control: { sequence: 's1' }, payload: { streamId: 'stream-1' } };
+    expect(dcSender('stream-1', envelope, 'reliable')).toBe(true);
+    expect(sendStreamInput).toHaveBeenCalledWith('stream-1', envelope, 'reliable');
   });
 
   it('rejects remote-window input without an open stream transport', () => {

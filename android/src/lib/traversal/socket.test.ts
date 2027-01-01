@@ -206,7 +206,9 @@ const settings = {
 };
 
 async function flushMicrotasks() {
-  await Promise.resolve();
+  for (let i = 0; i < 8; i += 1) {
+    await Promise.resolve();
+  }
 }
 
 function createSocket(
@@ -295,6 +297,7 @@ describe('TraversalSocket reconnect', () => {
     vi.stubGlobal('RTCIceCandidate', class {
       constructor(public readonly init: RTCIceCandidateInit) {}
     });
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200 } as Response)));
   });
 
   afterEach(() => {
@@ -1691,6 +1694,7 @@ describe('open confirmation policy', () => {
     });
     vi.stubGlobal('WebSocket', MockWebSocket);
     vi.stubGlobal('RTCPeerConnection', MockRTCPeerConnection);
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200 } as Response)));
   });
 
   it('settles immediately for a single candidate without requiring confirmation', async () => {
@@ -1903,6 +1907,7 @@ describe('tailscale candidate dynamic verification', () => {
     });
     vi.stubGlobal('WebSocket', MockWebSocket);
     vi.stubGlobal('RTCPeerConnection', MockRTCPeerConnection);
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200 } as Response)));
   });
 
   it('keeps a connecting Tailscale candidate alive until its own probe deadline while staggering IPv4 at 600ms', async () => {

@@ -574,7 +574,9 @@ pub fn validate_split_node(
     );
     let ratio_ok = ratio.is_finite();
     let ok = logic::and3(dir_opt.is_some(), ratio_ok, logic::and(has_first, has_second));
-    let clamped = ratio.clamp(policy.split_ratio_min, policy.split_ratio_max);
+    let lo = policy.split_ratio_min.min(policy.split_ratio_max);
+    let hi = policy.split_ratio_max.max(policy.split_ratio_min);
+    let clamped = ratio.max(lo).min(hi);
     mux::mux2(ok, dir_opt.map(|d| (d, clamped)), None)
 }
 

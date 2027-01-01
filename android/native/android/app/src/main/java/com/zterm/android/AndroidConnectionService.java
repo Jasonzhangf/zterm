@@ -117,7 +117,7 @@ public class AndroidConnectionService extends Service {
     static final long WEBSOCKET_CANDIDATE_TIMEOUT_MS = 2_500L;
     static final long TAILSCALE_CANDIDATE_TIMEOUT_MS = 1_500L;
     static final long TAILSCALE_LIVENESS_PROBE_TIMEOUT_MS = 1_500L;
-    static final long WEBRTC_PRIORITY_HOLD_MS = 1_200L;
+    static final long WEBRTC_PRIORITY_HOLD_MS = 2_400L;
     static final long WS_RELAY_CANDIDATE_TIMEOUT_MS = 4_000L;
     static final long RTC_DIRECT_CANDIDATE_TIMEOUT_MS = 4_500L;
     static final long RTC_RELAY_CANDIDATE_TIMEOUT_MS = 12_000L;

@@ -18,7 +18,7 @@ describe('createDirectImeStabilizerRuntime max-hold cap', () => {
     vi.useRealTimers();
   });
 
-  it('commits continuous Chinese typing within 220ms instead of starving past 1s', () => {
+  it('commits continuous Chinese typing within max-hold cap (140ms) instead of starving', () => {
     const commits: DirectImeStabilizerCommitPayload[] = [];
     const runtime = createDirectImeStabilizerRuntime({
       ownerId: 'cap-test',
@@ -27,20 +27,20 @@ describe('createDirectImeStabilizerRuntime max-hold cap', () => {
 
     try {
       runtime.ingestEdit({ deleteCount: 0, insertText: '你', hasTrailingEnter: false, source: 'android-ime' });
-      // Wait 50ms (< 60ms initial delay), then keep revising every 50ms.
-      vi.advanceTimersByTime(50);
+      // Wait 10ms (< 16ms initial delay), then keep revising inside burst window.
+      vi.advanceTimersByTime(10);
       runtime.ingestEdit({ deleteCount: 0, insertText: '好', hasTrailingEnter: false, source: 'android-ime' });
       expect(commits).toHaveLength(0);
 
-      vi.advanceTimersByTime(50); // t=100ms
+      vi.advanceTimersByTime(15); // t=25ms (< 24ms burst delay if reset)
       runtime.ingestEdit({ deleteCount: 0, insertText: '世', hasTrailingEnter: false, source: 'android-ime' });
       expect(commits).toHaveLength(0);
 
-      vi.advanceTimersByTime(50); // t=150ms
+      vi.advanceTimersByTime(20); // t=45ms
       runtime.ingestEdit({ deleteCount: 0, insertText: '界', hasTrailingEnter: false, source: 'android-ime' });
       expect(commits).toHaveLength(0);
 
-      vi.advanceTimersByTime(DIRECT_IME_MAX_HOLD_MS - 150); // t=220ms
+      vi.advanceTimersByTime(DIRECT_IME_MAX_HOLD_MS - 45); // t=140ms
       expect(commits).toHaveLength(1);
       expect(commits[0]).toEqual({
         deleteCount: 0,
@@ -53,7 +53,7 @@ describe('createDirectImeStabilizerRuntime max-hold cap', () => {
     }
   });
 
-  it('still absorbs rapid delete+replace edits within the 60-180ms stabilize window', () => {
+  it('still absorbs rapid delete+replace edits within the 16-120ms stabilize window', () => {
     const commits: DirectImeStabilizerCommitPayload[] = [];
     const runtime = createDirectImeStabilizerRuntime({
       ownerId: 'absorb-test',
@@ -62,7 +62,7 @@ describe('createDirectImeStabilizerRuntime max-hold cap', () => {
 
     try {
       runtime.ingestEdit({ deleteCount: 0, insertText: '你好', hasTrailingEnter: false, source: 'android-ime' });
-      vi.advanceTimersByTime(DIRECT_IME_STABILIZE_INITIAL_MS - 20);
+      vi.advanceTimersByTime(DIRECT_IME_STABILIZE_INITIAL_MS - 4);
       runtime.ingestEdit({ deleteCount: 2, insertText: '您好', hasTrailingEnter: false, source: 'android-ime' });
       expect(commits).toHaveLength(0);
 

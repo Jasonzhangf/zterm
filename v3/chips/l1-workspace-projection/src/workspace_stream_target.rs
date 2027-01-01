@@ -286,10 +286,13 @@ pub fn compute_adaptive_virtual_display_size(
         max_long / long_side,
         mux::mux2(long_side < min_long, min_long / long_side, 1.0),
     );
+    let max_long_u32 = max_long_edge.max(VIRTUAL_DISPLAY_DIMENSION_MIN);
     let scaled_w = ((raw_w * factor).round() as u32)
-        .clamp(VIRTUAL_DISPLAY_DIMENSION_MIN, max_long_edge.max(VIRTUAL_DISPLAY_DIMENSION_MIN));
+        .max(VIRTUAL_DISPLAY_DIMENSION_MIN)
+        .min(max_long_u32);
     let scaled_h = ((raw_h * factor).round() as u32)
-        .clamp(VIRTUAL_DISPLAY_DIMENSION_MIN, max_long_edge.max(VIRTUAL_DISPLAY_DIMENSION_MIN));
+        .max(VIRTUAL_DISPLAY_DIMENSION_MIN)
+        .min(max_long_u32);
     (scaled_w & !1u32, scaled_h & !1u32)
 }
 
