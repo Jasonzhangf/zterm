@@ -5,6 +5,7 @@ import {
   DIRECT_IME_FLUSH_POLICY_TABLE,
   DIRECT_IME_SAME_CHANNEL_DEDUPE_MS,
   DIRECT_IME_SENTINEL,
+  DIRECT_IME_STABILIZE_APPEND_BURST_MS,
   DIRECT_IME_STABILIZE_BURST_MS,
   DIRECT_IME_STABILIZE_INITIAL_MS,
   DIRECT_IME_STABILIZE_POLICY_TABLE,
@@ -363,7 +364,7 @@ describe('remote-window-direct-ime operators', () => {
       nowMs: 1000,
     })).toMatchObject({ action: 'stage-initial', delayMs: DIRECT_IME_STABILIZE_INITIAL_MS });
 
-    // Follow-up voice revision stages 180ms.
+    // Follow-up non-deleting revision stages short burst delay (24ms).
     expect(decideDirectImeStabilizeAction({
       hasPendingWork: true,
       hasTrailingEnter: false,
@@ -373,7 +374,7 @@ describe('remote-window-direct-ime operators', () => {
       revisionCount: 1,
       lastFlushAtMs: 0,
       nowMs: 1200,
-    })).toMatchObject({ action: 'stage-burst', delayMs: DIRECT_IME_STABILIZE_BURST_MS });
+    })).toMatchObject({ action: 'stage-burst', delayMs: DIRECT_IME_STABILIZE_APPEND_BURST_MS });
 
     // Bulk delete stages 180ms.
     expect(decideDirectImeStabilizeAction({

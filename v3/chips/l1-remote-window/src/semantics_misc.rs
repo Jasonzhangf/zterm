@@ -345,7 +345,7 @@ fn bitrate_from_bytes(delta: Option<f64>, elapsed_ms: Option<f64>, min_window_ms
 }
 
 fn clamp_u32_range(value: f64, lo: f64, hi: f64) -> u32 {
-    value.round().clamp(lo, hi) as u32
+    value.round().max(lo).min(hi) as u32
 }
 
 pub fn is_desktop_display_target_id(value: Option<&str>) -> bool {

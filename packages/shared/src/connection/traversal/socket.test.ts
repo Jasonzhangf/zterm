@@ -272,4 +272,32 @@ describe('TraversalSocket staggered direct + fallback racing', () => {
     expect(timers.pendingDelays()).not.toContain(DIRECT_FIRST_STAGGER_WINDOW_MS);
     socket.close();
   });
+
+  it('skips dead tailscale candidate immediately when platform.fetch liveness probe fails', async () => {
+    const timers = new ManualTimers();
+    const fetchMock = vi.fn(async () => ({ ok: false, status: 503 } as Response));
+    const tailscaleOnlyTarget: TraversalTargetSource = {
+      bridgeHost: '100.64.0.50',
+      bridgePort: 3333,
+      authToken: 'daemon-token',
+      tailscaleHost: '100.64.0.50',
+      ipv4Host: '203.0.113.50',
+      transportMode: 'websocket',
+    };
+    const socket = new TraversalSocket(tailscaleOnlyTarget, wsSettings, {
+      platform: { ...createPlatform(timers), fetch: fetchMock as typeof fetch },
+      routeHealthCache: new TraversalRouteHealthCache(),
+    });
+    for (let i = 0; i < 6; i += 1) {
+      await flushMicrotasks();
+    }
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('http://100.64.0.50:3333/health');
+    expect(ControlledWebSocket.instances.some((ws) => ws.url.includes('100.64.0.50'))).toBe(false);
+    const tsAttempt = socket.getDiagnostics().attempts.find((a) => a.path === 'tailscale');
+    expect(tsAttempt?.stage).toBe('error');
+    expect(tsAttempt?.reason).toContain('tailscale liveness probe');
+    socket.close();
+  });
 });

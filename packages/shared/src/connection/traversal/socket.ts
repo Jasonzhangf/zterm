@@ -31,6 +31,7 @@ import {
   CLOSED,
   DIRECT_FIRST_STAGGER_WINDOW_MS,
   OPEN_CONFIRMATION_TIMEOUT_MS,
+  TAILSCALE_LIVENESS_PROBE_TIMEOUT_MS,
   buildInitialRtcAttemptCandidate,
   classifyInitialFailure,
   computeTraversalReconnectDelay,
@@ -38,6 +39,7 @@ import {
   resolveCandidateTimeoutMs,
   type Backend,
 } from './socket-helpers';
+import { probeTailscaleEndpointLiveness } from './tailscale-liveness';
 import { WebRtcBackend, WebSocketBackend } from './socket-backends';
 import { monitorStandbyMux } from './standby-mux';
 import { buildTerminalMuxHello, parseTerminalMuxServerFrame } from '../protocol';
@@ -128,6 +130,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       candidate: TraversalPlanCandidate;
       record: TraversalAttemptDiagnostic;
       backend: Backend;
+      deferredWs?: boolean;
       settled: boolean;
       advanced: boolean;
       timer: TraversalTimerHandle | null;
@@ -365,12 +368,23 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       };
       this.diagnostics.attempts.push(record);
       this.activeAttempt = record;
+      const deferTailscaleWs = item.kind === 'ws' && item.path === 'tailscale' && Boolean(this.platform.fetch);
+      const placeholderBackend: Backend = {
+        readyState: CONNECTING,
+        bufferedAmount: 0,
+        start: () => {},
+        send: () => {},
+        close: () => {},
+      };
       return {
         candidate: item,
         record,
-        backend: item.kind === 'ws'
-          ? new WebSocketBackend(item, this.platform)
-          : new WebRtcBackend(item, this.platform),
+        backend: deferTailscaleWs
+          ? placeholderBackend
+          : (item.kind === 'ws'
+              ? new WebSocketBackend(item, this.platform)
+              : new WebRtcBackend(item, this.platform)),
+        deferredWs: deferTailscaleWs,
         settled: false,
         advanced: false,
         timer: null,
@@ -565,145 +579,175 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       attempt.timer = this.platform.timers.setTimeout(() => {
         failAttempt(attempt, `${attempt.candidate.kind} connect timeout`, 'error');
       }, timeoutMs);
-      attempt.backend.start({
-        onopen: () => {
-          const openAction = TRAVERSAL_STANDARD_OPEN_ROUTE_CHIPS.run(TRAVERSAL_STANDARD_OPEN_TABLE, {
-            isAdvanced: attempt.advanced,
-            closedByClient: this.closedByClient,
-            hasRaceHello: Boolean(this.raceHello),
-            requireOpenConfirmation: this.requireOpenConfirmation,
-            hasPendingSettle: this.pendingSettle !== null,
-          });
-          switch (openAction) {
-            case 'ignore-inactive-open':
-              return;
-            case 'send-race-mux-hello': {
-              if (attempt.timer !== null) this.platform.timers.clearTimeout(attempt.timer);
-              attempt.timer = this.platform.timers.setTimeout(() => {
-                failAttempt(attempt, 'mux-ready confirmation timeout', 'error');
-              }, OPEN_CONFIRMATION_TIMEOUT_MS);
-              try {
-                attempt.backend.send(this.raceHello!);
-              } catch {
-                failAttempt(attempt, 'mux-hello send failed', 'error');
-              }
-              return;
-            }
-            case 'settle-winner-immediately':
-              settleWinner(attempt);
-              return;
-            case 'enqueue-opened-fallback': {
-              if (attempt.timer !== null) {
-                this.platform.timers.clearTimeout(attempt.timer);
-                attempt.timer = null;
-              }
-              race.openedFallbacks.push(attempt);
-              return;
-            }
-            case 'promote-provisional-and-notify':
-              promoteOpenedCandidate(attempt, undefined);
-              this.onopen?.();
-              return;
-          }
-        },
-        onmessage: (event) => {
-          let isValidMuxReadyForStandby = false;
-          if (this.raceHello && !attempt.settled && !(attempt.advanced && !attempt.settled) && !this.closedByClient) {
-            const frame = typeof event.data === 'string' ? parseTerminalMuxServerFrame(event.data) : null;
-            isValidMuxReadyForStandby = Boolean(
-              frame
-              && frame.type === 'mux-ready'
-              && frame.payload.daemonHostId === this.standbyHostId,
-            );
-          }
-          const messageAction = TRAVERSAL_STANDARD_MESSAGE_ROUTE_CHIPS.run(TRAVERSAL_STANDARD_MESSAGE_ROUTE_TABLE, {
-            isAdvanced: attempt.advanced,
-            isSettled: attempt.settled,
-            closedByClient: this.closedByClient,
-            hasRaceHello: Boolean(this.raceHello),
-            isValidMuxReadyForStandby,
-            requireOpenConfirmation: this.requireOpenConfirmation,
-            isProvisionalAttempt: attempt === race.provisionalAttempt,
-          });
-          switch (messageAction) {
-            case 'ignore':
-              return;
-            case 'fail-invalid-race-ready':
-              failAttempt(attempt, 'invalid mux-ready or unexpected daemon', 'error');
-              return;
-            case 'promote-race-winner-and-forward':
-              this.backend = attempt.backend;
-              this.activeCandidate = attempt.candidate;
-              race.provisionalAttempt = attempt;
-              this.pendingSettle = () => settleWinner(attempt);
-              this.onmessage?.(event);
-              return;
-            case 'forward':
-              this.onmessage?.(event);
-              return;
-          }
-        },
-        onerror: (reason) => {
-          if (attempt.advanced && !attempt.settled) return;
-          this.diagnostics.reason = reason || `${attempt.candidate.kind} error`;
-          this.markAttempt(attempt.candidate, 'error', false, this.diagnostics.reason, undefined, attempt.record.score, attempt.record);
-          if (!attempt.settled) this.routeHealthCache.recordFailure(this.routeHealthScope, attempt.candidate, this.diagnostics.reason, {
-              authFailure: this.isAuthFailure(this.diagnostics.reason),
+      const startAttemptBackend = () => {
+        if (attempt.settled || attempt.advanced || race.winnerSettled || race.cancelled || this.closedByClient) {
+          return;
+        }
+        if (attempt.deferredWs && attempt.candidate.kind === 'ws') {
+          attempt.deferredWs = false;
+          attempt.backend = new WebSocketBackend(attempt.candidate, this.platform);
+        }
+        attempt.backend.start({
+          onopen: () => {
+            const openAction = TRAVERSAL_STANDARD_OPEN_ROUTE_CHIPS.run(TRAVERSAL_STANDARD_OPEN_TABLE, {
+              isAdvanced: attempt.advanced,
+              closedByClient: this.closedByClient,
+              hasRaceHello: Boolean(this.raceHello),
+              requireOpenConfirmation: this.requireOpenConfirmation,
+              hasPendingSettle: this.pendingSettle !== null,
             });
-          if (attempt.settled) {
-            this.diagnostics.stage = 'error';
-            this.onerror?.();
-          }
-        },
-        onfailure: () => {},
-        onclose: (event) => {
-          const closeAction = TRAVERSAL_STANDARD_CLOSE_ROUTE_CHIPS.run(TRAVERSAL_STANDARD_CLOSE_TABLE, {
-            isAdvanced: attempt.advanced,
-            isSettled: attempt.settled,
-            closedByClient: this.closedByClient,
-            autoReconnect: this.autoReconnect,
-          });
-          switch (closeAction) {
-            case 'ignore-superseded-close':
-              return;
-            case 'fail-unsettled-attempt': {
-              const reason = event?.reason || `${attempt.candidate.kind} closed`;
-              failAttempt(attempt, reason, 'closed');
-              return;
+            switch (openAction) {
+              case 'ignore-inactive-open':
+                return;
+              case 'send-race-mux-hello': {
+                if (attempt.timer !== null) this.platform.timers.clearTimeout(attempt.timer);
+                attempt.timer = this.platform.timers.setTimeout(() => {
+                  failAttempt(attempt, 'mux-ready confirmation timeout', 'error');
+                }, OPEN_CONFIRMATION_TIMEOUT_MS);
+                try {
+                  attempt.backend.send(this.raceHello!);
+                } catch {
+                  failAttempt(attempt, 'mux-hello send failed', 'error');
+                }
+                return;
+              }
+              case 'settle-winner-immediately':
+                settleWinner(attempt);
+                return;
+              case 'enqueue-opened-fallback': {
+                if (attempt.timer !== null) {
+                  this.platform.timers.clearTimeout(attempt.timer);
+                  attempt.timer = null;
+                }
+                race.openedFallbacks.push(attempt);
+                return;
+              }
+              case 'promote-provisional-and-notify':
+                promoteOpenedCandidate(attempt, undefined);
+                this.onopen?.();
+                return;
             }
-            case 'record-disconnect-and-release':
-            case 'record-disconnect-and-reconnect': {
-              if (closeAction === 'record-disconnect-and-release') this.onConnectionLifetime?.(this, false);
-              this.stopStandby();
-              const reason = event?.reason || `${attempt.candidate.kind} closed`;
-              this.markAttempt(attempt.candidate, 'closed', true, reason, undefined, attempt.record.score, attempt.record);
-              this.routeHealthCache.recordFailure(this.routeHealthScope, attempt.candidate, reason, {
-                authFailure: this.isAuthFailure(reason),
+          },
+          onmessage: (event) => {
+            let isValidMuxReadyForStandby = false;
+            if (this.raceHello && !attempt.settled && !(attempt.advanced && !attempt.settled) && !this.closedByClient) {
+              const frame = typeof event.data === 'string' ? parseTerminalMuxServerFrame(event.data) : null;
+              isValidMuxReadyForStandby = Boolean(
+                frame
+                && frame.type === 'mux-ready'
+                && frame.payload.daemonHostId === this.standbyHostId,
+              );
+            }
+            const messageAction = TRAVERSAL_STANDARD_MESSAGE_ROUTE_CHIPS.run(TRAVERSAL_STANDARD_MESSAGE_ROUTE_TABLE, {
+              isAdvanced: attempt.advanced,
+              isSettled: attempt.settled,
+              closedByClient: this.closedByClient,
+              hasRaceHello: Boolean(this.raceHello),
+              isValidMuxReadyForStandby,
+              requireOpenConfirmation: this.requireOpenConfirmation,
+              isProvisionalAttempt: attempt === race.provisionalAttempt,
+            });
+            switch (messageAction) {
+              case 'ignore':
+                return;
+              case 'fail-invalid-race-ready':
+                failAttempt(attempt, 'invalid mux-ready or unexpected daemon', 'error');
+                return;
+              case 'promote-race-winner-and-forward':
+                this.backend = attempt.backend;
+                this.activeCandidate = attempt.candidate;
+                race.provisionalAttempt = attempt;
+                this.pendingSettle = () => settleWinner(attempt);
+                this.onmessage?.(event);
+                return;
+              case 'forward':
+                this.onmessage?.(event);
+                return;
+            }
+          },
+          onerror: (reason) => {
+            if (attempt.advanced && !attempt.settled) return;
+            this.diagnostics.reason = reason || `${attempt.candidate.kind} error`;
+            this.markAttempt(attempt.candidate, 'error', false, this.diagnostics.reason, undefined, attempt.record.score, attempt.record);
+            if (!attempt.settled) this.routeHealthCache.recordFailure(this.routeHealthScope, attempt.candidate, this.diagnostics.reason, {
+                authFailure: this.isAuthFailure(this.diagnostics.reason),
               });
+            if (attempt.settled) {
               this.diagnostics.stage = 'error';
-              if (event?.reason) this.diagnostics.reason = event.reason;
-              this.onclose?.(event);
-              if (closeAction === 'record-disconnect-and-reconnect') this.scheduleReconnect(reason);
+              this.onerror?.();
+            }
+          },
+          onfailure: () => {},
+          onclose: (event) => {
+            const closeAction = TRAVERSAL_STANDARD_CLOSE_ROUTE_CHIPS.run(TRAVERSAL_STANDARD_CLOSE_TABLE, {
+              isAdvanced: attempt.advanced,
+              isSettled: attempt.settled,
+              closedByClient: this.closedByClient,
+              autoReconnect: this.autoReconnect,
+            });
+            switch (closeAction) {
+              case 'ignore-superseded-close':
+                return;
+              case 'fail-unsettled-attempt': {
+                const reason = event?.reason || `${attempt.candidate.kind} closed`;
+                failAttempt(attempt, reason, 'closed');
+                return;
+              }
+              case 'record-disconnect-and-release':
+              case 'record-disconnect-and-reconnect': {
+                if (closeAction === 'record-disconnect-and-release') this.onConnectionLifetime?.(this, false);
+                this.stopStandby();
+                const reason = event?.reason || `${attempt.candidate.kind} closed`;
+                this.markAttempt(attempt.candidate, 'closed', true, reason, undefined, attempt.record.score, attempt.record);
+                this.routeHealthCache.recordFailure(this.routeHealthScope, attempt.candidate, reason, {
+                  authFailure: this.isAuthFailure(reason),
+                });
+                this.diagnostics.stage = 'error';
+                if (event?.reason) this.diagnostics.reason = event.reason;
+                this.onclose?.(event);
+                if (closeAction === 'record-disconnect-and-reconnect') this.scheduleReconnect(reason);
+                return;
+              }
+              case 'emit-client-closed': {
+                this.diagnostics.stage = 'closed';
+                if (event?.reason) this.diagnostics.reason = event.reason;
+                this.onclose?.(event);
+                return;
+              }
+            }
+          },
+          onpath: (path, relayTransport, selectedIcePair) => {
+            attempt.pathDiagnostic = { resolvedPath: path, resolvedRelayTransport: relayTransport, selectedIcePair };
+            if ((this.standbyHostId && !attempt.settled) || (race.provisionalAttempt && attempt !== race.provisionalAttempt)) {
               return;
             }
-            case 'emit-client-closed': {
-              this.diagnostics.stage = 'closed';
-              if (event?.reason) this.diagnostics.reason = event.reason;
-              this.onclose?.(event);
-              return;
-            }
-          }
-        },
-        onpath: (path, relayTransport, selectedIcePair) => {
-          attempt.pathDiagnostic = { resolvedPath: path, resolvedRelayTransport: relayTransport, selectedIcePair };
-          if ((this.standbyHostId && !attempt.settled) || (race.provisionalAttempt && attempt !== race.provisionalAttempt)) {
+            this.diagnostics.resolvedPath = path;
+            this.diagnostics.resolvedRelayTransport = relayTransport;
+            this.diagnostics.selectedIcePair = selectedIcePair;
+          },
+        });
+      };
+      if (attempt.candidate.kind === 'ws' && attempt.candidate.path === 'tailscale' && this.platform.fetch) {
+        const probeFetch = this.platform.fetch;
+        const probeUrl = attempt.candidate.url;
+        const webrtcAvailable = this.candidates.some((item) => item.kind === 'rtc');
+        void probeTailscaleEndpointLiveness(probeUrl, {
+          timeoutMs: TAILSCALE_LIVENESS_PROBE_TIMEOUT_MS,
+          fetchImpl: probeFetch,
+          webrtcAvailable,
+        }).then((verdict) => {
+          if (attempt.settled || attempt.advanced || race.winnerSettled || race.cancelled || this.closedByClient) {
             return;
           }
-          this.diagnostics.resolvedPath = path;
-          this.diagnostics.resolvedRelayTransport = relayTransport;
-          this.diagnostics.selectedIcePair = selectedIcePair;
-        },
-      });
+          if (!verdict.tailscaleUsable) {
+            failAttempt(attempt, 'tailscale liveness probe failed', 'error');
+            return;
+          }
+          startAttemptBackend();
+        });
+      } else {
+        startAttemptBackend();
+      }
     }
     const hasUnattemptedCandidates = this.candidates.some(
       (item) => !this.attemptedCandidateKeys.has(this.candidateKey(item)),

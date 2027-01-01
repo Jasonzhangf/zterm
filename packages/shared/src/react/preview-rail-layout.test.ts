@@ -2,6 +2,24 @@ import { describe, expect, it } from 'vitest';
 import { projectProportionalPreviewRail } from './preview-rail-layout';
 
 describe('projectProportionalPreviewRail', () => {
+  it('handles small floating window and zero viewports without WASM clamp panic', () => {
+    const slots = [
+      { id: 'a', isActive: true, sourceAspect: 1.6 },
+      { id: 'b', isActive: false, sourceAspect: 0.75 },
+    ];
+    for (const [stageWidth, stageHeight] of [[200, 300], [160, 240], [0, 0]] as const) {
+      for (const mode of ['left', 'bottom', 'top', 'right'] as const) {
+        const result = projectProportionalPreviewRail({ mode, stageWidth, stageHeight, slots, showAddButton: true });
+        expect(Number.isFinite(result.railRect.width)).toBe(true);
+        expect(Number.isFinite(result.railRect.height)).toBe(true);
+        expect(result.railRect.width).toBeGreaterThanOrEqual(0);
+        expect(result.railRect.height).toBeGreaterThanOrEqual(0);
+        expect(Number.isFinite(result.mainRect.width)).toBe(true);
+        expect(Number.isFinite(result.mainRect.height)).toBe(true);
+      }
+    }
+  });
+
   it('supports 2 slots and sizes each tile proportionally to its source aspect ratio', () => {
     const result = projectProportionalPreviewRail({
       mode: 'bottom',

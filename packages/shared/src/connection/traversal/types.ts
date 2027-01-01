@@ -322,4 +322,5 @@ export interface TraversalPlatform {
   createSessionDescription(init: TraversalSessionDescriptionInit): TraversalSessionDescriptionLike;
   createIceCandidate(init: TraversalIceCandidateInit): TraversalIceCandidateLike;
   timers: TraversalTimerPort;
+  fetch?: typeof fetch;
 }

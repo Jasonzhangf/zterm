@@ -115,6 +115,11 @@ interface RemoteWindowStreamMessageRuntimeLike extends RemoteWindowCatalogMessag
       ws: BridgeTransportSocket;
       payload: Omit<RemoteWindowInputEventPayload, 'requestId'>;
       sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
+      sendDataChannelInput?: (
+        streamId: string,
+        envelope: unknown,
+        lane: 'reliable' | 'continuous',
+      ) => boolean;
     },
   ) => string;
   sendBrowserUserAgent?: (
@@ -467,6 +472,34 @@ return (async () => response)();
 })();
 }
 
+const MEDIA_NETWORK_PATH_HINT_TABLE: Readonly<Record<string, 'lan' | 'wan'>> = {
+  lan: 'lan',
+  tailscale: 'wan',
+  ipv4: 'wan',
+  ipv6: 'wan',
+  'rtc-direct': 'wan',
+  'rtc-relay': 'wan',
+};
+
+function resolveEffectiveNetworkPathHint(options: {
+  explicitHint?: 'lan' | 'wan';
+  iceTransportPolicy?: RTCIceTransportPolicy;
+  ws?: BridgeTransportSocket | null;
+  session: Session;
+}): 'lan' | 'wan' | undefined {
+  let wsPath = '';
+  try {
+    wsPath = options.ws?.getDiagnostics?.().resolvedPath || '';
+  } catch {
+    wsPath = '';
+  }
+  const detected = MEDIA_NETWORK_PATH_HINT_TABLE[wsPath]
+    ?? MEDIA_NETWORK_PATH_HINT_TABLE[options.session.resolvedPath ?? ''];
+  return options.explicitHint === 'wan' || options.iceTransportPolicy === 'relay'
+    ? 'wan'
+    : (detected ?? options.explicitHint);
+}
+
 export async function requestRemoteWindowStreamStartRuntime(options: {
   sessionId: string;
   streamId: string;
@@ -606,7 +639,12 @@ return options.remoteWindowReceiverRuntime.startStream({
       videoProfile: options.videoProfile,
       evictStreamId: options.evictStreamId,
       joinGroupId: options.joinGroupId,
-      networkPathHint: options.networkPathHint,
+      networkPathHint: resolveEffectiveNetworkPathHint({
+        explicitHint: options.networkPathHint,
+        iceTransportPolicy: options.iceTransportPolicy,
+        ws,
+        session,
+      }),
       networkPriorityPreference: options.networkPriorityPreference,
       sendSocketPayload: sendTargetPayload,
     }),
@@ -800,10 +838,15 @@ const ws = resolveRemoteWindowStreamTransport({
     sessions: options.sessions,
     daemonConnection: options.daemonConnection,
   });
+const sendDataChannelInput = options.remoteWindowReceiverRuntime?.sendStreamInput
+  ? (streamId: string, envelope: unknown, lane: 'reliable' | 'continuous') =>
+      options.remoteWindowReceiverRuntime!.sendStreamInput!(streamId, envelope, lane)
+  : undefined;
 return options.remoteWindowMessageRuntime.sendInputEvent(targetSessionId, {
     ws,
     payload: options.payload,
     sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
+    ...(sendDataChannelInput ? { sendDataChannelInput } : {}),
   });
 }
 
