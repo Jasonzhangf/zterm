@@ -4,10 +4,26 @@
 //!
 //! Zero I/O, zero platform names, zero handwritten branches outside `#[cfg(test)]`.
 
+pub mod app_update_policy;
 pub mod causal_lease;
 pub mod directory_route;
 pub mod dlq_retry;
 pub mod outbox_fsm;
+
+pub use app_update_policy::{
+    candidate_priority, check_projection, default_candidate_priority_policy,
+    default_check_projection_policy, default_ota_state_policy, default_route_manifest_policy,
+    ota_state_resolve, route_manifest, AvailableManifestDisposition, CandidateNetworkClass,
+    CandidatePriorityIn, CandidatePriorityOut, CandidatePriorityPolicy, CheckProjectionIn,
+    CheckProjectionOut, CheckProjectionPolicy, OtaStateIn, OtaStateOut, OtaStatePolicy,
+    OtaStateSource, RouteManifestIn, RouteManifestOut, RouteManifestPolicy, RouteManifestSource,
+    DEFAULT_CANDIDATE_CLASS_LABELS, DEFAULT_CANDIDATE_PRIORITY_ROWS, DEFAULT_CANDIDATE_RANK_TABLE,
+    DEFAULT_CANDIDATE_SCOPE_POLICY, DEFAULT_CHECK_DISPOSITION_LABELS,
+    DEFAULT_CHECK_PROJECTION_ROWS, DEFAULT_OTA_STATE_FORCED_CODES, DEFAULT_OTA_STATE_ROWS,
+    DEFAULT_OTA_STATE_SOURCE_LABELS, DEFAULT_ROUTE_MANIFEST_LABELS, DEFAULT_ROUTE_MANIFEST_ROWS,
+    L1_APP_UPDATE_CANDIDATE_PRIORITY_CHIP_ID, L1_APP_UPDATE_CHECK_PROJECTION_CHIP_ID,
+    L1_APP_UPDATE_OTA_STATE_CHIP_ID, L1_APP_UPDATE_ROUTE_MANIFEST_CHIP_ID,
+};
 
 pub use causal_lease::{
     eval_schedule_causal_lease, recompute_next_fire_ms, ScheduleCausalIn, ScheduleCausalOut,

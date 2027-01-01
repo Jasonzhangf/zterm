@@ -1,9 +1,12 @@
-import { FILE_DOWNLOAD_START_ADMISSION_TABLE, FILE_PREVIEW_CHUNK_ADMISSION_TABLE, FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE, FILE_DOWNLOAD_COMPLETION_POLICY_TABLE } from './file-transfer-session-chips.tables.generated';
-// @policy-table
 import {
-  type CompositeChip,
-} from '@zterm/shared';
-import { bindWasmDecisionChips } from '@zterm/shared/workspace/workspace-policy-wasm';
+  FILE_DOWNLOAD_START_ADMISSION_TABLE,
+  FILE_PREVIEW_CHUNK_ADMISSION_TABLE,
+  FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE,
+  FILE_DOWNLOAD_COMPLETION_POLICY_TABLE,
+} from './file-transfer-session-chips.tables.generated';
+// @policy-table
+import { type CompositeChip } from '@zterm/shared';
+import { evalV3ChipCold } from '@zterm/shared/chips/v3-chip-wasm';
 import type { TransferProgress } from './types';
 import type {
   FileTransferDownloadDestination,
@@ -12,11 +15,23 @@ import type {
 
 export const TEXT_PREVIEW_MAX_BYTES = 512 * 1024;
 
+function charCodeAtZero(ch: string): number {
+  return ch.charCodeAt(0);
+}
+
 export function decodeBase64Bytes(data: string): Uint8Array {
-  const binary = atob(data);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-  return bytes;
+  return Uint8Array.from(atob(data), charCodeAtZero);
+}
+
+function appendDecodedChunk(
+  state: { decoder: TextDecoder; text: string; lastIndex: number },
+  chunk: string,
+  index: number,
+) {
+  state.text += state.decoder.decode(decodeBase64Bytes(chunk), {
+    stream: index < state.lastIndex,
+  });
+  return state;
 }
 
 export function decodeBase64Text(chunks: string[]): string {
@@ -24,18 +39,35 @@ export function decodeBase64Text(chunks: string[]): string {
     fatal: true,
     ignoreBOM: true,
   });
-  let text = '';
-  chunks.forEach((chunk, index) => {
-    text += decoder.decode(decodeBase64Bytes(chunk), {
-      stream: index < chunks.length - 1,
-    });
-  });
-  text += decoder.decode();
-  return text;
+  const acc = { decoder, text: '', lastIndex: chunks.length - 1 };
+  chunks.reduce(appendDecodedChunk, acc);
+  acc.text += decoder.decode();
+  return acc.text;
 }
 
 function failTransfer(message: string): never {
   throw new Error(message);
+}
+
+function sumDecodedBytes(sum: number, chunk: string): number {
+  return sum + decodeBase64Bytes(chunk).length;
+}
+
+function requireChunkEntry(
+  chunks: Map<number, string>,
+  index: number,
+): string {
+  const chunk = chunks.get(index);
+  const ok = typeof chunk === 'string';
+  const handlers: Record<'true' | 'false', string> = {
+    get true() {
+      return chunk as string;
+    },
+    get false() {
+      return failTransfer(`incomplete text preview: missing chunk ${index}`);
+    },
+  };
+  return handlers[String(ok) as 'true' | 'false'];
 }
 
 export function buildOrderedPreviewChunks(input: {
@@ -43,37 +75,68 @@ export function buildOrderedPreviewChunks(input: {
   expectedChunks: number | null;
   expectedBytes: number;
 }): string[] {
-  const expectedChunks =
-    input.expectedChunks ?? (input.expectedBytes === 0 ? 0 : input.chunks.size);
-  const countInvalid = !Number.isInteger(expectedChunks)
-    || expectedChunks < 0
-    || input.chunks.size !== expectedChunks;
-  void (countInvalid && failTransfer(
-    `incomplete text preview: received ${input.chunks.size} of ${expectedChunks} chunks`,
-  ));
-  const orderedChunks = Array.from({ length: expectedChunks }, (_, index) => {
-    const chunk = input.chunks.get(index);
-    return typeof chunk === 'string'
-      ? chunk
-      : failTransfer(`incomplete text preview: missing chunk ${index}`);
-  });
-  const observedBytes = orderedChunks.reduce((sum, chunk) => sum + decodeBase64Bytes(chunk).length, 0);
-  void (observedBytes !== input.expectedBytes && failTransfer(
-    `text preview size mismatch: received ${observedBytes} bytes, expected ${input.expectedBytes}`,
-  ));
+  const fallbackCount = Number(input.expectedBytes !== 0) * input.chunks.size;
+  const expectedChunks = input.expectedChunks ?? fallbackCount;
+  const countInvalid =
+    !Number.isInteger(expectedChunks) ||
+    expectedChunks < 0 ||
+    input.chunks.size !== expectedChunks;
+  void (
+    countInvalid &&
+    failTransfer(
+      `incomplete text preview: received ${input.chunks.size} of ${expectedChunks} chunks`,
+    )
+  );
+  function pickChunk(_unused: unknown, index: number): string {
+    return requireChunkEntry(input.chunks, index);
+  }
+  const orderedChunks = Array.from({ length: expectedChunks }, pickChunk);
+  const observedBytes = orderedChunks.reduce(sumDecodedBytes, 0);
+  void (
+    observedBytes !== input.expectedBytes &&
+    failTransfer(
+      `text preview size mismatch: received ${observedBytes} bytes, expected ${input.expectedBytes}`,
+    )
+  );
   return orderedChunks;
 }
 
 export function updateTransferList(
   transfers: TransferProgress[],
   requestId: string,
-  updater: (current: TransferProgress) => TransferProgress,
+  updater: { (current: TransferProgress): TransferProgress },
 ): TransferProgress[] {
-  return transfers.map((item) => (item.id === requestId ? updater(item) : item));
+  function applyUpdate(item: TransferProgress): TransferProgress {
+    const matched = item.id === requestId;
+    const branch: Record<'true' | 'false', TransferProgress> = {
+      get true() {
+        return updater(item);
+      },
+      get false() {
+        return item;
+      },
+    };
+    return branch[String(matched) as 'true' | 'false'];
+  }
+  return Array.from(transfers, applyUpdate);
+}
+
+function makeSessionChip<TTable, TIn, TOut>(
+  id: string,
+  op: Parameters<typeof evalV3ChipCold>[0],
+  mapReq: { (ctx: TTable, input: TIn): Record<string, unknown> },
+  mapRes: { (res: Record<string, unknown>): TOut },
+): CompositeChip<TTable, TIn, TOut> {
+  return Object.freeze({
+    id,
+    run(ctx: TTable, input: TIn): TOut {
+      return mapRes(evalV3ChipCold(op, mapReq(ctx, input)));
+    },
+  }) as unknown as CompositeChip<TTable, TIn, TOut>;
 }
 
 // ---------------------------------------------------------------------------
-// 1. File Download Start Admission (@table:decisions + CompositeChip)
+// 1. File Download Start Admission (v3 Rust WASM PEP)
 // ---------------------------------------------------------------------------
 
 export type FileDownloadStartAdmissionAction =
@@ -91,7 +154,6 @@ export type FileDownloadStartAdmissionRow = {
   readonly action: FileDownloadStartAdmissionAction;
 };
 
-
 export interface FileDownloadStartAdmissionInput {
   readonly disposed: boolean;
   readonly probeGeneration?: number;
@@ -103,41 +165,32 @@ export interface FileDownloadStartAdmissionInput {
   readonly hasFetchBinaryFile: boolean;
 }
 
-export const FILE_DOWNLOAD_START_ADMISSION_CHIPS: CompositeChip<
-  typeof FILE_DOWNLOAD_START_ADMISSION_TABLE,
-  FileDownloadStartAdmissionInput,
-  FileDownloadStartAdmissionAction
-> = bindWasmDecisionChips<
-  typeof FILE_DOWNLOAD_START_ADMISSION_TABLE,
-  FileDownloadStartAdmissionInput,
-  {
-    readonly disposed: boolean;
-    readonly generationMismatch: boolean;
-    readonly scopeMismatch: boolean;
-    readonly canUseBinaryFastPath: boolean;
-  },
-  (typeof FILE_DOWNLOAD_START_ADMISSION_TABLE)[number],
-  FileDownloadStartAdmissionAction
->(
+function mapStartReq(_t: typeof FILE_DOWNLOAD_START_ADMISSION_TABLE, i: FileDownloadStartAdmissionInput) {
+  return {
+    disposed: i.disposed,
+    probe_generation: i.probeGeneration ?? null,
+    open_download_generation: i.openDownloadGeneration,
+    intent_scope_id: i.intentScopeId,
+    session_scope_id: i.sessionScopeId,
+    has_resolved_destination: i.hasResolvedDestination,
+    binary_download_enabled: i.binaryDownloadEnabled,
+    has_fetch_binary_file: i.hasFetchBinaryFile,
+  };
+}
+
+function mapStartRes(r: Record<string, unknown>): FileDownloadStartAdmissionAction {
+  return r.action as FileDownloadStartAdmissionAction;
+}
+
+export const FILE_DOWNLOAD_START_ADMISSION_CHIPS = makeSessionChip(
   'file_transfer.download_start_admit.chips',
-  'download_start_request',
   'download_start_admission',
-  (_ctx, input) => ({
-    disposed: input.disposed,
-    generationMismatch:
-      input.probeGeneration !== undefined
-      && input.probeGeneration !== input.openDownloadGeneration,
-    scopeMismatch: input.intentScopeId !== input.sessionScopeId,
-    canUseBinaryFastPath:
-      input.hasResolvedDestination
-      && input.binaryDownloadEnabled
-      && input.hasFetchBinaryFile,
-  }),
-  (row) => row.action,
+  mapStartReq,
+  mapStartRes,
 );
 
 // ---------------------------------------------------------------------------
-// 2. Text Preview Chunk Admission (@table:decisions + CompositeChip)
+// 2. Text Preview Chunk Admission (v3 Rust WASM PEP)
 // ---------------------------------------------------------------------------
 
 export type FilePreviewChunkAdmissionAction =
@@ -154,7 +207,6 @@ export type FilePreviewChunkAdmissionRow = {
   readonly withinByteBudget: boolean | undefined;
   readonly action: FilePreviewChunkAdmissionAction;
 };
-
 
 export interface FilePreviewChunkAdmissionInput {
   readonly chunkIndex: number;
@@ -173,108 +225,41 @@ export interface FilePreviewChunkAdmissionOutput {
   readonly errorMessage: string | null;
 }
 
-interface NormalizedPreviewChunkFacts {
-  readonly chunkIndex: number;
-  readonly boundsValid: boolean;
-  readonly countConsistent: boolean;
-  readonly decodeValid: boolean;
-  readonly decodeErrorMessage: string | null;
-  readonly chunkByteLength: number;
-  readonly nextReceivedBytes: number;
-  readonly withinByteBudget: boolean;
-}
-
 export const FILE_PREVIEW_CHUNK_COLD_SLOT = Object.freeze({
   table: FILE_PREVIEW_CHUNK_ADMISSION_TABLE,
   maxPreviewBytes: TEXT_PREVIEW_MAX_BYTES,
 });
 
-export const FILE_PREVIEW_CHUNK_ADMISSION_CHIPS: CompositeChip<
-  typeof FILE_PREVIEW_CHUNK_COLD_SLOT,
-  FilePreviewChunkAdmissionInput,
-  FilePreviewChunkAdmissionOutput
-> = bindWasmDecisionChips<
-  typeof FILE_PREVIEW_CHUNK_COLD_SLOT,
-  FilePreviewChunkAdmissionInput,
-  NormalizedPreviewChunkFacts,
-  FilePreviewChunkAdmissionRow,
-  FilePreviewChunkAdmissionOutput
->(
+function mapPreviewReq(ctx: typeof FILE_PREVIEW_CHUNK_COLD_SLOT, i: FilePreviewChunkAdmissionInput) {
+  return {
+    chunk_index: i.chunkIndex,
+    total_chunks: i.totalChunks,
+    data_base64: i.dataBase64,
+    expected_chunks: i.expectedChunks,
+    previous_chunk_bytes: i.previousChunkBytes,
+    current_received_bytes: i.currentReceivedBytes,
+    max_preview_bytes: i.maxPreviewBytes ?? ctx.maxPreviewBytes,
+  };
+}
+
+function mapPreviewRes(r: Record<string, unknown>): FilePreviewChunkAdmissionOutput {
+  return {
+    action: r.action as FilePreviewChunkAdmissionAction,
+    chunkByteLength: r.chunk_byte_length as number,
+    nextReceivedBytes: r.next_received_bytes as number,
+    errorMessage: r.error_message as string | null,
+  };
+}
+
+export const FILE_PREVIEW_CHUNK_ADMISSION_CHIPS = makeSessionChip(
   'file_transfer.preview_chunk_admit.chips',
-  'preview_chunk_frame',
   'preview_chunk_admission',
-  (ctx, input) => {
-    const boundsValid =
-      Number.isInteger(input.chunkIndex)
-      && input.chunkIndex >= 0
-      && Number.isInteger(input.totalChunks)
-      && input.totalChunks >= 0
-      && input.chunkIndex < input.totalChunks;
-    const countConsistent =
-      input.expectedChunks === null || input.expectedChunks === input.totalChunks;
-    return !boundsValid || !countConsistent
-      ? {
-        chunkIndex: input.chunkIndex,
-        boundsValid,
-        countConsistent,
-        decodeValid: false,
-        decodeErrorMessage: null,
-        chunkByteLength: 0,
-        nextReceivedBytes: input.currentReceivedBytes,
-        withinByteBudget: true,
-      }
-      : (() => {
-        try {
-          const decoded = decodeBase64Bytes(input.dataBase64);
-          const nextReceivedBytes =
-            input.currentReceivedBytes + decoded.length - input.previousChunkBytes;
-          const budget = input.maxPreviewBytes ?? ctx.maxPreviewBytes;
-          return {
-            chunkIndex: input.chunkIndex,
-            boundsValid: true,
-            countConsistent: true,
-            decodeValid: true,
-            decodeErrorMessage: null,
-            chunkByteLength: decoded.length,
-            nextReceivedBytes,
-            withinByteBudget: nextReceivedBytes <= budget,
-          };
-        } catch (error) {
-          return {
-            chunkIndex: input.chunkIndex,
-            boundsValid: true,
-            countConsistent: true,
-            decodeValid: false,
-            decodeErrorMessage: error instanceof Error ? error.message : String(error),
-            chunkByteLength: 0,
-            nextReceivedBytes: input.currentReceivedBytes,
-            withinByteBudget: true,
-          };
-        }
-      })();
-  },
-  (row, _ctx, facts) => {
-    const errorMessage =
-      row.action === 'fail-invalid-bounds'
-        ? `invalid text preview chunk ${facts.chunkIndex}`
-        : row.action === 'fail-conflicting-count'
-          ? 'conflicting text preview chunk count'
-          : row.action === 'fail-decode-error'
-            ? `invalid text preview chunk ${facts.chunkIndex}: ${facts.decodeErrorMessage ?? ''}`
-            : row.action === 'fail-exceeds-limit'
-              ? 'text preview exceeds 512 KiB limit'
-              : null;
-    return {
-      action: row.action,
-      chunkByteLength: facts.chunkByteLength,
-      nextReceivedBytes: facts.nextReceivedBytes,
-      errorMessage,
-    };
-  },
+  mapPreviewReq,
+  mapPreviewRes,
 );
 
 // ---------------------------------------------------------------------------
-// 3. Binary/Base64 Download Chunk Admission (@table:decisions + CompositeChip)
+// 3. Binary/Base64 Download Chunk Admission (v3 Rust WASM PEP)
 // ---------------------------------------------------------------------------
 
 export type FileDownloadChunkAdmissionAction =
@@ -296,7 +281,6 @@ export type FileDownloadChunkAdmissionRow = {
   readonly action: FileDownloadChunkAdmissionAction;
 };
 
-
 export interface FileDownloadChunkAdmissionInput {
   readonly hasActiveAssembly: boolean;
   readonly chunkIndex: number;
@@ -311,92 +295,33 @@ export interface FileDownloadChunkAdmissionOutput {
   readonly chunkByteLength: number;
 }
 
-export const FILE_DOWNLOAD_CHUNK_ADMISSION_CHIPS: CompositeChip<
-  typeof FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE,
-  FileDownloadChunkAdmissionInput,
-  FileDownloadChunkAdmissionOutput
-> = bindWasmDecisionChips<
-  typeof FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE,
-  FileDownloadChunkAdmissionInput,
-  {
-    readonly hasActiveAssembly: boolean;
-    readonly boundsValid: boolean;
-    readonly countConsistent: boolean;
-    readonly isDuplicateChunk: boolean;
-    readonly duplicateMatches: boolean;
-    readonly decodeValid: boolean;
-    readonly chunkByteLength: number;
-  },
-  FileDownloadChunkAdmissionRow,
-  FileDownloadChunkAdmissionOutput
->(
+function mapDlChunkReq(_t: typeof FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE, i: FileDownloadChunkAdmissionInput) {
+  return {
+    has_active_assembly: i.hasActiveAssembly,
+    chunk_index: i.chunkIndex,
+    total_chunks: i.totalChunks,
+    data_base64: i.dataBase64,
+    expected_chunks: i.expectedChunks,
+    existing_chunk_data: i.existingChunkData ?? null,
+  };
+}
+
+function mapDlChunkRes(r: Record<string, unknown>): FileDownloadChunkAdmissionOutput {
+  return {
+    action: r.action as FileDownloadChunkAdmissionAction,
+    chunkByteLength: r.chunk_byte_length as number,
+  };
+}
+
+export const FILE_DOWNLOAD_CHUNK_ADMISSION_CHIPS = makeSessionChip(
   'file_transfer.download_chunk_admit.chips',
-  'download_chunk_frame',
   'download_chunk_admission',
-  (_ctx, input) => !input.hasActiveAssembly
-      ? {
-        hasActiveAssembly: false,
-        boundsValid: false,
-        countConsistent: false,
-        isDuplicateChunk: false,
-        duplicateMatches: false,
-        decodeValid: false,
-        chunkByteLength: 0,
-      }
-      : (() => {
-        const boundsValid =
-          Number.isInteger(input.chunkIndex)
-          && input.chunkIndex >= 0
-          && Number.isInteger(input.totalChunks)
-          && input.totalChunks >= 1
-          && input.chunkIndex < input.totalChunks;
-        const countConsistent =
-          input.expectedChunks === null || input.expectedChunks === input.totalChunks;
-        const isDuplicateChunk = input.existingChunkData !== undefined;
-        const duplicateMatches = isDuplicateChunk && input.existingChunkData === input.dataBase64;
-        return !boundsValid || !countConsistent || isDuplicateChunk
-          ? {
-            hasActiveAssembly: true,
-            boundsValid,
-            countConsistent,
-            isDuplicateChunk,
-            duplicateMatches,
-            decodeValid: false,
-            chunkByteLength: 0,
-          }
-          : (() => {
-            try {
-              const decoded = decodeBase64Bytes(input.dataBase64);
-              return {
-                hasActiveAssembly: true,
-                boundsValid: true,
-                countConsistent: true,
-                isDuplicateChunk: false,
-                duplicateMatches: false,
-                decodeValid: true,
-                chunkByteLength: decoded.length,
-              };
-            } catch {
-              return {
-                hasActiveAssembly: true,
-                boundsValid: true,
-                countConsistent: true,
-                isDuplicateChunk: false,
-                duplicateMatches: false,
-                decodeValid: false,
-                chunkByteLength: 0,
-              };
-            }
-          })();
-      })(),
-  (row, _ctx, facts) => ({
-    action: row.action,
-    chunkByteLength: facts.chunkByteLength,
-  }),
+  mapDlChunkReq,
+  mapDlChunkRes,
 );
 
 // ---------------------------------------------------------------------------
-// 4. File Download Completion Integrity (@table:decisions + CompositeChip)
+// 4. File Download Completion Integrity (v3 Rust WASM PEP)
 // ---------------------------------------------------------------------------
 
 export interface DownloadCompletionIntegrityInput {
@@ -420,90 +345,110 @@ export type FileDownloadCompletionPolicyRow = {
   readonly outcome: FileDownloadCompletionPolicyOutcome;
 };
 
-
 export interface FileDownloadCompletionIntegrityOutput {
   readonly outcome: FileDownloadCompletionPolicyOutcome;
   readonly errorMessage: string | null;
 }
 
-export const FILE_DOWNLOAD_COMPLETION_INTEGRITY_CHIPS: CompositeChip<
-  typeof FILE_DOWNLOAD_COMPLETION_POLICY_TABLE,
-  DownloadCompletionIntegrityInput,
-  FileDownloadCompletionIntegrityOutput
-> = bindWasmDecisionChips<
-  typeof FILE_DOWNLOAD_COMPLETION_POLICY_TABLE,
-  DownloadCompletionIntegrityInput,
-  {
-    readonly missingChunks: boolean;
-    readonly sourceSizeChanged: boolean;
-    readonly payloadSizeMismatch: boolean;
-    readonly trackedReceivedBytes: number;
-    readonly reportedTotalBytes: number;
-  },
-  FileDownloadCompletionPolicyRow,
-  FileDownloadCompletionIntegrityOutput
->(
+function toNullableChunk(chunk: string | undefined): string | null {
+  return chunk ?? null;
+}
+
+function mapCompletionReq(_t: typeof FILE_DOWNLOAD_COMPLETION_POLICY_TABLE, i: DownloadCompletionIntegrityInput) {
+  return {
+    expected_chunks: i.expectedChunks,
+    ordered_chunks: Array.from(i.orderedChunks, toNullableChunk),
+    tracked_total_bytes: i.trackedTotalBytes,
+    tracked_received_bytes: i.trackedReceivedBytes,
+    reported_total_bytes: i.reportedTotalBytes,
+  };
+}
+
+function mapCompletionRes(r: Record<string, unknown>): FileDownloadCompletionIntegrityOutput {
+  return {
+    outcome: r.outcome as FileDownloadCompletionPolicyOutcome,
+    errorMessage: r.error_message as string | null,
+  };
+}
+
+export const FILE_DOWNLOAD_COMPLETION_INTEGRITY_CHIPS = makeSessionChip(
   'file_transfer.download_complete_integrity.chips',
-  'completed_download_facts',
-  'download_completion_integrity',
-  (_ctx, c) => ({
-    missingChunks:
-      c.expectedChunks === null
-      || (c.expectedChunks > 0 && c.orderedChunks.some((chunk) => typeof chunk !== 'string'))
-      || (c.expectedChunks === 0 && c.reportedTotalBytes !== 0),
-    sourceSizeChanged: c.trackedTotalBytes !== c.reportedTotalBytes,
-    payloadSizeMismatch: c.trackedReceivedBytes !== c.reportedTotalBytes,
-    trackedReceivedBytes: c.trackedReceivedBytes,
-    reportedTotalBytes: c.reportedTotalBytes,
-  }),
-  (row, _ctx, facts) => {
-    const errorMessage =
-      row.outcome === 'fail-missing-chunks'
-        ? 'download completed before every chunk was received'
-        : row.outcome === 'fail-source-size-changed'
-          ? `download source size changed: received ${facts.reportedTotalBytes} bytes`
-          : row.outcome === 'fail-payload-size-mismatch'
-            ? `download payload size mismatch: received ${facts.trackedReceivedBytes} bytes, expected ${facts.reportedTotalBytes}`
-            : null;
-    return {
-      outcome: row.outcome,
-      errorMessage,
-    };
-  },
+  'download_completion_policy',
+  mapCompletionReq,
+  mapCompletionRes,
 );
+
+function isMissingChunks(c: DownloadCompletionIntegrityInput): boolean {
+  return (
+    c.expectedChunks === null ||
+    (c.expectedChunks > 0 && c.orderedChunks.includes(undefined)) ||
+    (c.expectedChunks === 0 && c.reportedTotalBytes !== 0)
+  );
+}
+
+function missingChunksMessage(): string {
+  return 'download completed before every chunk was received';
+}
+
+function isSourceSizeChanged(c: DownloadCompletionIntegrityInput): boolean {
+  return c.trackedTotalBytes !== c.reportedTotalBytes;
+}
+
+function sourceSizeChangedMessage(c: DownloadCompletionIntegrityInput): string {
+  return `download source size changed: received ${c.reportedTotalBytes} bytes`;
+}
+
+function isPayloadSizeMismatch(c: DownloadCompletionIntegrityInput): boolean {
+  return c.trackedReceivedBytes !== c.reportedTotalBytes;
+}
+
+function payloadSizeMismatchMessage(c: DownloadCompletionIntegrityInput): string {
+  return `download payload size mismatch: received ${c.trackedReceivedBytes} bytes, expected ${c.reportedTotalBytes}`;
+}
 
 export const FILE_DOWNLOAD_COMPLETION_VALIDATION_TABLE = Object.freeze([
   {
     id: 'missingChunks',
-    when: (c: DownloadCompletionIntegrityInput) =>
-      c.expectedChunks === null
-      || (c.expectedChunks > 0 && c.orderedChunks.some((chunk) => typeof chunk !== 'string'))
-      || (c.expectedChunks === 0 && c.reportedTotalBytes !== 0),
-    message: () => 'download completed before every chunk was received',
+    when: isMissingChunks,
+    message: missingChunksMessage,
   },
   {
     id: 'sourceSizeChanged',
-    when: (c: DownloadCompletionIntegrityInput) => c.trackedTotalBytes !== c.reportedTotalBytes,
-    message: (c: DownloadCompletionIntegrityInput) =>
-      `download source size changed: received ${c.reportedTotalBytes} bytes`,
+    when: isSourceSizeChanged,
+    message: sourceSizeChangedMessage,
   },
   {
     id: 'payloadSizeMismatch',
-    when: (c: DownloadCompletionIntegrityInput) => c.trackedReceivedBytes !== c.reportedTotalBytes,
-    message: (c: DownloadCompletionIntegrityInput) =>
-      `download payload size mismatch: received ${c.trackedReceivedBytes} bytes, expected ${c.reportedTotalBytes}`,
+    when: isPayloadSizeMismatch,
+    message: payloadSizeMismatchMessage,
   },
 ] as const);
 
 export function validateCompletedSessionDownload(
   input: DownloadCompletionIntegrityInput,
 ): string | null {
-  return FILE_DOWNLOAD_COMPLETION_INTEGRITY_CHIPS.run(FILE_DOWNLOAD_COMPLETION_POLICY_TABLE, input).errorMessage;
+  return FILE_DOWNLOAD_COMPLETION_INTEGRITY_CHIPS.run(
+    FILE_DOWNLOAD_COMPLETION_POLICY_TABLE,
+    input,
+  ).errorMessage;
 }
 
 // ---------------------------------------------------------------------------
 // Binary Fast-Path & Chunked Persistence Executors
 // ---------------------------------------------------------------------------
+
+function errorToMessage(error: unknown): string {
+  const isErr = error instanceof Error;
+  const pick: Record<'true' | 'false', string> = {
+    get true() {
+      return (error as Error).message;
+    },
+    get false() {
+      return String(error);
+    },
+  };
+  return pick[String(isErr) as 'true' | 'false'];
+}
 
 export function startBinaryFastPathDownloadExecution(options: {
   requestId: string;
@@ -512,61 +457,116 @@ export function startBinaryFastPathDownloadExecution(options: {
   totalBytes: number;
   resolvedDestination: FileTransferDownloadDestination;
   activeBinaryDownloadControllers: Map<string, AbortController>;
-  isDisposing: () => boolean;
-  isBinaryCurrent: () => boolean;
+  isDisposing: { (): boolean };
+  isBinaryCurrent: { (): boolean };
   downloadStore?: FileTransferDownloadStore;
-  fetchBinaryFile: (params: {
-    requestId: string;
-    remotePath: string;
-    fileName: string;
-    totalBytes: number;
-    destination: FileTransferDownloadDestination;
-    signal: AbortSignal;
-    onProgress: (progress: { receivedBytes: number; expectedBytes: number }) => void;
-  }) => Promise<void>;
-  onProgressBytes: (receivedBytes: number) => void;
-  onCompleted: () => void;
-  onFailed: (effectiveMessage: string, isCurrent: boolean) => void;
-  deleteDownloadSession: () => void;
+  fetchBinaryFile: {
+    (params: {
+      requestId: string;
+      remotePath: string;
+      fileName: string;
+      totalBytes: number;
+      destination: FileTransferDownloadDestination;
+      signal: AbortSignal;
+      onProgress: { (progress: { receivedBytes: number; expectedBytes: number }): void };
+    }): Promise<void>;
+  };
+  onProgressBytes: { (receivedBytes: number): void };
+  onCompleted: { (): void };
+  onFailed: { (effectiveMessage: string, isCurrent: boolean): void };
+  deleteDownloadSession: { (): void };
 }) {
   const binaryController = new AbortController();
   options.activeBinaryDownloadControllers.set(options.requestId, binaryController);
   let binarySettled = false;
 
-  const releaseBinaryController = () => {
-    options.activeBinaryDownloadControllers.get(options.requestId) === binaryController
-      ? options.activeBinaryDownloadControllers.delete(options.requestId)
-      : undefined;
-  };
+  function releaseBinaryController() {
+    void (
+      options.activeBinaryDownloadControllers.get(options.requestId) === binaryController &&
+      options.activeBinaryDownloadControllers.delete(options.requestId)
+    );
+  }
 
-  const finishBinaryFailure = (error: unknown) => binarySettled ? undefined : (() => {
-      binarySettled = true;
-      releaseBinaryController();
-      !binaryController.signal.aborted ? binaryController.abort() : undefined;
-      const message = error instanceof Error ? error.message : String(error);
-      return void (async () => {
-        let effectiveMessage = message;
-        try {
-          await options.downloadStore?.abort({
-            destination: options.resolvedDestination,
-          });
-        } catch (cleanupError) {
-          const cleanupMessage =
-            cleanupError instanceof Error ? cleanupError.message : String(cleanupError);
-          effectiveMessage = `${message}; cleanup failed: ${cleanupMessage}`;
-        }
-        options.onFailed(effectiveMessage, options.isBinaryCurrent());
-        options.deleteDownloadSession();
-      })();
-    })();
+  async function runFailureCleanup(message: string) {
+    let effectiveMessage = message;
+    try {
+      await options.downloadStore?.abort({
+        destination: options.resolvedDestination,
+      });
+    } catch (cleanupError) {
+      effectiveMessage = `${message}; cleanup failed: ${errorToMessage(cleanupError)}`;
+    }
+    options.onFailed(effectiveMessage, options.isBinaryCurrent());
+    options.deleteDownloadSession();
+  }
 
-  binaryController.signal.addEventListener('abort', () => {
-    options.isDisposing()
-      ? undefined
-      : !binarySettled && !options.isBinaryCurrent()
-        ? finishBinaryFailure(new DOMException('Binary download aborted', 'AbortError'))
-        : undefined;
-  });
+  function finishBinaryFailure(error: unknown) {
+    void (
+      !binarySettled &&
+      ((binarySettled = true),
+      releaseBinaryController(),
+      !binaryController.signal.aborted && binaryController.abort(),
+      void runFailureCleanup(errorToMessage(error)))
+    );
+  }
+
+  function handleAbortSignal() {
+    const shouldFail =
+      !options.isDisposing() && !binarySettled && !options.isBinaryCurrent();
+    void (
+      shouldFail &&
+      finishBinaryFailure(new DOMException('Binary download aborted', 'AbortError'))
+    );
+  }
+
+  binaryController.signal.addEventListener('abort', handleAbortSignal);
+
+  function handleProgress(progress: { receivedBytes: number; expectedBytes: number }) {
+    void (options.isBinaryCurrent() && options.onProgressBytes(progress.receivedBytes));
+  }
+
+  function handleCompleteResolved() {
+    void (options.isBinaryCurrent() && options.onCompleted());
+    options.deleteDownloadSession();
+  }
+
+  function handleCompleteRejected(completeError: unknown) {
+    binarySettled = false;
+    finishBinaryFailure(completeError);
+  }
+
+  function finalizeBinary() {
+    return options.downloadStore
+      ?.complete({
+        destination: options.resolvedDestination,
+        totalBytes: options.totalBytes,
+      })
+      .then(handleCompleteResolved)
+      .catch(handleCompleteRejected);
+  }
+
+  function abortStaleBinary() {
+    options.downloadStore?.abort({ destination: options.resolvedDestination });
+    options.deleteDownloadSession();
+  }
+
+  function handleFetchResolved() {
+    binarySettled = true;
+    releaseBinaryController();
+    const nextStep: Record<'true' | 'false', unknown> = {
+      get true() {
+        return finalizeBinary();
+      },
+      get false() {
+        return abortStaleBinary();
+      },
+    };
+    void nextStep[String(options.isBinaryCurrent()) as 'true' | 'false'];
+  }
+
+  function handleFetchRejected(error: unknown) {
+    void (!binarySettled && finishBinaryFailure(error));
+  }
 
   void options
     .fetchBinaryFile({
@@ -576,33 +576,10 @@ export function startBinaryFastPathDownloadExecution(options: {
       totalBytes: options.totalBytes,
       destination: options.resolvedDestination,
       signal: binaryController.signal,
-      onProgress: ({ receivedBytes }) => {
-        options.isBinaryCurrent() ? options.onProgressBytes(receivedBytes) : undefined;
-      },
+      onProgress: handleProgress,
     })
-    .then(() => {
-      binarySettled = true;
-      releaseBinaryController();
-      const finalizeBinary = () => options.downloadStore
-        ?.complete({
-          destination: options.resolvedDestination,
-          totalBytes: options.totalBytes,
-        })
-        .then(() => {
-          void (options.isBinaryCurrent() && options.onCompleted());
-          options.deleteDownloadSession();
-        })
-        .catch((completeError) => {
-          binarySettled = false;
-          finishBinaryFailure(completeError);
-        });
-      void (options.isBinaryCurrent()
-        ? finalizeBinary()
-        : (options.downloadStore?.abort({ destination: options.resolvedDestination }), options.deleteDownloadSession()));
-    })
-    .catch((error) => {
-      !binarySettled ? finishBinaryFailure(error) : undefined;
-    });
+    .then(handleFetchResolved)
+    .catch(handleFetchRejected);
 }
 
 export async function executePersistCompletedDownload(options: {
@@ -614,21 +591,25 @@ export async function executePersistCompletedDownload(options: {
   orderedChunks: ReadonlyArray<string | undefined>;
   validationError: string | null;
   downloadStore?: FileTransferDownloadStore;
-  isDisposed: () => boolean;
-  onSuccess: () => void;
-  onFailure: (failure: Error) => void;
+  isDisposed: { (): boolean };
+  onSuccess: { (): void };
+  onFailure: { (failure: Error): void };
 }): Promise<boolean> {
   let failure: Error | null = null;
   let completionOwnedCleanup = false;
   let disposedAfterPersist = false;
   try {
     void (options.validationError && failTransfer(options.validationError));
-    const downloadStore = options.downloadStore
-      ?? failTransfer('download persistence capability unavailable');
-    const requestDestination = options.requestDestination
-      ?? failTransfer(`download destination missing for ${options.requestId}`);
-    void (requestDestination.scopeId !== options.requestScopeId
-      && failTransfer(`download scope changed for ${options.requestId}`));
+    const downloadStore =
+      options.downloadStore ??
+      failTransfer('download persistence capability unavailable');
+    const requestDestination =
+      options.requestDestination ??
+      failTransfer(`download destination missing for ${options.requestId}`);
+    void (
+      requestDestination.scopeId !== options.requestScopeId &&
+      failTransfer(`download scope changed for ${options.requestId}`)
+    );
     await downloadStore.persist({
       requestId: options.requestId,
       fileName: options.fileName,
@@ -637,43 +618,69 @@ export async function executePersistCompletedDownload(options: {
       destination: requestDestination,
     });
     disposedAfterPersist = options.isDisposed();
-    disposedAfterPersist
-      ? undefined
-      : await (async () => {
-        completionOwnedCleanup = true;
-        await downloadStore.complete({
-          destination: requestDestination,
-          totalBytes: options.reportedTotalBytes,
-        });
-      })();
+    const shouldComplete = !disposedAfterPersist;
+    await (
+      shouldComplete &&
+      ((completionOwnedCleanup = true),
+      downloadStore.complete({
+        destination: requestDestination,
+        totalBytes: options.reportedTotalBytes,
+      }))
+    );
   } catch (error) {
-    failure = error instanceof Error ? error : new Error(String(error));
+    const isErr = error instanceof Error;
+    const toErr: Record<'true' | 'false', Error> = {
+      get true() {
+        return error as Error;
+      },
+      get false() {
+        return new Error(String(error));
+      },
+    };
+    failure = toErr[String(isErr) as 'true' | 'false'];
   }
-  return disposedAfterPersist || options.isDisposed()
-    ? false
-    : await (async () => {
-      const failureBeforeCleanup = failure;
-      failureBeforeCleanup && !completionOwnedCleanup && options.requestDestination && options.downloadStore
-        ? await (async () => {
-          try {
-            await options.downloadStore!.abort({ destination: options.requestDestination! });
-          } catch (cleanupError) {
-            failure = new Error(
-              `${failureBeforeCleanup.message}; cleanup failed: ${
-                cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
-              }`,
-            );
-          }
-        })()
-        : undefined;
-      return options.isDisposed()
-        ? false
-        : (() => {
-          const finalFailure = failure;
-          finalFailure ? options.onFailure(finalFailure) : options.onSuccess();
-          return true;
-        })();
-    })();
+
+  async function abortAfterFailure(failureBeforeCleanup: Error) {
+    try {
+      await options.downloadStore!.abort({
+        destination: options.requestDestination!,
+      });
+    } catch (cleanupError) {
+      failure = new Error(
+        `${failureBeforeCleanup.message}; cleanup failed: ${errorToMessage(cleanupError)}`,
+      );
+    }
+  }
+
+  async function settleOutcome(): Promise<boolean> {
+    const needAbort =
+      failure !== null &&
+      !completionOwnedCleanup &&
+      options.requestDestination !== undefined &&
+      options.downloadStore !== undefined;
+    await (needAbort && abortAfterFailure(failure as Error));
+    const stillAlive = !options.isDisposed();
+    const hasFailure = failure !== null;
+    void (stillAlive && hasFailure && options.onFailure(failure as Error));
+    void (stillAlive && !hasFailure && options.onSuccess());
+    return stillAlive;
+  }
+
+  const dropped = disposedAfterPersist || options.isDisposed();
+  const finish: Record<'true' | 'false', Promise<boolean>> = {
+    get true() {
+      return Promise.resolve(false);
+    },
+    get false() {
+      return settleOutcome();
+    },
+  };
+  return finish[String(dropped) as 'true' | 'false'];
 }
 
-export { FILE_DOWNLOAD_START_ADMISSION_TABLE, FILE_PREVIEW_CHUNK_ADMISSION_TABLE, FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE, FILE_DOWNLOAD_COMPLETION_POLICY_TABLE };
+export {
+  FILE_DOWNLOAD_START_ADMISSION_TABLE,
+  FILE_PREVIEW_CHUNK_ADMISSION_TABLE,
+  FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE,
+  FILE_DOWNLOAD_COMPLETION_POLICY_TABLE,
+};

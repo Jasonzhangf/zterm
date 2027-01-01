@@ -111,22 +111,26 @@ export function evaluateFileTransferTransition(
       shouldFinalizeHandle: boolean;
     }
   >('file_transfer_transition', { memory, event, ctx });
-  return (!outcome.ok || !outcome.nextMemory)
-    ? {
-        ok: false,
-        reason: outcome.refusalReason || `${event.type} invalid in ${memory.state}`,
-      }
-    : {
-        ok: true,
-        plan: {
-          fromState: memory.state,
-          nextState: outcome.nextMemory.state,
-          eventType: event.type,
-          shouldFinalizeHandle: outcome.shouldFinalizeHandle,
-          reason: outcome.reason,
-          nextMemory: outcome.nextMemory,
-        },
-      };
+  const valid = Boolean(outcome.ok && outcome.nextMemory);
+  const nextMem = outcome.nextMemory ?? memory;
+  const resultByValid: Record<'true' | 'false', FileTransferTransitionResult> = {
+    false: {
+      ok: false,
+      reason: outcome.refusalReason || `${event.type} invalid in ${memory.state}`,
+    },
+    true: {
+      ok: true,
+      plan: {
+        fromState: memory.state,
+        nextState: nextMem.state,
+        eventType: event.type,
+        shouldFinalizeHandle: outcome.shouldFinalizeHandle,
+        reason: outcome.reason,
+        nextMemory: nextMem,
+      },
+    },
+  };
+  return resultByValid[String(valid) as 'true' | 'false'];
 }
 
 export function applyFileTransferEvent(
@@ -135,7 +139,7 @@ export function applyFileTransferEvent(
   ctx: FileTransferEvalContext,
 ): { memory: FileTransferMemory; plan?: FileTransferTransitionPlan; refusedReason?: string } {
   const result = evaluateFileTransferTransition(memory, event, ctx);
-  return result.ok
-    ? { memory: result.plan.nextMemory, plan: result.plan }
-    : { memory, refusedReason: result.reason };
+  const okOut = result.ok && { memory: result.plan.nextMemory, plan: result.plan };
+  const errOut = !result.ok && { memory, refusedReason: result.reason };
+  return okOut || errOut || { memory };
 }

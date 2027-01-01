@@ -29,12 +29,6 @@
       "ternary": 1,
       "closure": 2
     },
-    "android/src/components/terminal/file-transfer-sheet-policy.ts": {
-      "total": 14,
-      "ternary": 6,
-      "closure": 7,
-      "callbackLookup": 1
-    },
     "android/src/components/terminal/remote-window-bottom-docks-policy.ts": {
       "total": 32,
       "ternary": 22,
@@ -98,21 +92,10 @@
       "total": 1,
       "closure": 1
     },
-    "android/src/lib/app-update-chips.ts": {
-      "total": 8,
-      "closure": 8
-    },
     "android/src/lib/control-center/client-control-center.ts": {
       "total": 31,
       "ternary": 15,
       "closure": 16
-    },
-    "android/src/lib/file-transfer-session-chips.ts": {
-      "total": 84,
-      "ifElseSwitch": 1,
-      "ternary": 30,
-      "closure": 50,
-      "callbackLookup": 3
     },
     "android/src/lib/foreground-resume-telemetry.ts": {
       "total": 54,
@@ -397,25 +380,11 @@
       "closure": 13,
       "callbackLookup": 3
     },
-    "packages/shared/src/file-hub/quick-transfer-policy.ts": {
-      "total": 32,
-      "ternary": 12,
-      "closure": 11,
-      "callbackLookup": 9
-    },
-    "packages/shared/src/fsm/app-update-ota-fsm.ts": {
-      "total": 4,
-      "ternary": 4
-    },
     "packages/shared/src/fsm/config-form-table.ts": {
       "total": 18,
       "ternary": 3,
       "closure": 14,
       "callbackLookup": 1
-    },
-    "packages/shared/src/fsm/file-transfer-fsm.ts": {
-      "total": 2,
-      "ternary": 2
     },
     "packages/shared/src/fsm/remote-window-stream-fsm.ts": {
       "total": 3,

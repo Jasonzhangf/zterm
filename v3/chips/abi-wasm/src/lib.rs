@@ -10,6 +10,8 @@
 //! Pure Rust with zero `wasm-bindgen`, zero WASI, and zero host JS imports.
 
 mod cold_ops;
+mod domain_file_ops;
+mod domain_update_ops;
 
 use std::sync::{Mutex, OnceLock};
 use zterm_v3_protocol::{PROTOCOL_MAJOR_VERSION, REX_API_REVISION, WIRE_MAGIC};
@@ -18,6 +20,19 @@ pub use cold_ops::{
     cold_dispatch_bytes, COLD_OP_FILE_WINDOW, COLD_OP_HANDSHAKE, COLD_OP_REMOTE_TOUCH,
     COLD_OP_ROUTE_SELECT, COLD_OP_SCHEDULE_NEXT, COLD_OP_SCROLL_STEP, COLD_OP_WIDTH_LEASE,
     COLD_OP_WORKSPACE_FRAME, ERR_BAD_INPUT, ERR_UNKNOWN_OP,
+};
+pub use domain_file_ops::{
+    COLD_OP_COLLISION_FREE_FILE_NAME, COLD_OP_DOWNLOAD_CHUNK_ADMISSION,
+    COLD_OP_DOWNLOAD_COMPLETION_POLICY, COLD_OP_DOWNLOAD_START_ADMISSION,
+    COLD_OP_EXTERNAL_DROP_OUTCOME, COLD_OP_FILE_ENTRY_OPEN_INTENT,
+    COLD_OP_FILE_HUB_AUDIENCE_INDICES, COLD_OP_FILE_HUB_SORT_RULE,
+    COLD_OP_FILE_VERIFICATION_FAST_PATH, COLD_OP_LOCAL_PANEL_STATE,
+    COLD_OP_PREVIEW_CHUNK_ADMISSION, COLD_OP_REMOTE_FILE_OPEN_DISPOSITION,
+    COLD_OP_REMOTE_PANEL_STATE,
+};
+pub use domain_update_ops::{
+    COLD_OP_APP_UPDATE_CANDIDATE_PRIORITY, COLD_OP_APP_UPDATE_CHECK_PROJECTION,
+    COLD_OP_APP_UPDATE_OTA_STATE_RESOLVE, COLD_OP_APP_UPDATE_ROUTE_MANIFEST,
 };
 
 pub const WASM_ABI_VERSION: u32 = 1;
@@ -422,5 +437,117 @@ mod tests {
         assert_eq!(route["selected_id"], 1);
         assert_eq!(route["found"], true);
         assert_eq!(route["endpoint_is_cidr"], true);
+    }
+
+    #[test]
+    fn cold_domain1_file_hub_ops_roundtrip() {
+        let drop_out = call_json(
+            COLD_OP_EXTERNAL_DROP_OUTCOME,
+            r#"{"has_active_remote_panel":true,"choice":"paste-path-remote"}"#,
+        );
+        assert_eq!(drop_out["outcome"], "upload-and-paste-path");
+
+        let open_disp = call_json(COLD_OP_REMOTE_FILE_OPEN_DISPOSITION, r#"{"file_name":"run.sh"}"#);
+        assert_eq!(open_disp["disposition"], "reveal-in-manager");
+        assert_eq!(open_disp["is_executable"], true);
+
+        let renamed = call_json(
+            COLD_OP_COLLISION_FREE_FILE_NAME,
+            r#"{"existing_names":["a.tar.gz"],"file_name":"a.tar.gz"}"#,
+        );
+        assert_eq!(renamed["file_name"], "a (2).tar.gz");
+
+        let audience = call_json(
+            COLD_OP_FILE_HUB_AUDIENCE_INDICES,
+            r#"{"item_targets":[["d1"],["d2"],[]],"current_device_keys":["d1"],"show_all":false}"#,
+        );
+        assert_eq!(audience["indices"], serde_json::json!([0, 2]));
+
+        let sort_rule = call_json(COLD_OP_FILE_HUB_SORT_RULE, r#"{"field":"name","direction":"desc"}"#);
+        assert_eq!(sort_rule["primary"], "name");
+        assert_eq!(sort_rule["sign"], -1);
+
+        let entry_intent = call_json(
+            COLD_OP_FILE_ENTRY_OPEN_INTENT,
+            r#"{"is_directory":false,"can_preview_text":true,"browser_mode":true}"#,
+        );
+        assert_eq!(entry_intent["intent"], "preview-text");
+
+        let fast_path = call_json(
+            COLD_OP_FILE_VERIFICATION_FAST_PATH,
+            r#"{"open":true,"fast_path_target":{"remote_path":"/tmp/x","file_name":"a.txt","size":12},"daemon_file_scope_id":"s1","current_remote_path":"/tmp/x","remote_entries":[]}"#,
+        );
+        assert_eq!(fast_path["action"], "download-with-explicit-size");
+        assert_eq!(fast_path["download_spec"]["size"], 12);
+
+        let remote_panel = call_json(
+            COLD_OP_REMOTE_PANEL_STATE,
+            r#"{"remote_loading":false,"remote_error":"boom","visible_entry_count":0}"#,
+        );
+        assert_eq!(remote_panel["view_state"], "error");
+        assert_eq!(remote_panel["error_text"], "远程目录读取失败：boom");
+
+        let local_panel = call_json(
+            COLD_OP_LOCAL_PANEL_STATE,
+            r#"{"local_loading":false,"local_permission_granted":false,"local_permission_error":"denied","visible_entry_count":0}"#,
+        );
+        assert_eq!(local_panel["view_state"], "permission-denied");
+
+        let start = call_json(
+            COLD_OP_DOWNLOAD_START_ADMISSION,
+            r#"{"disposed":false,"probe_generation":1,"open_download_generation":1,"intent_scope_id":"s","session_scope_id":"s","has_resolved_destination":true,"binary_download_enabled":true,"has_fetch_binary_file":true}"#,
+        );
+        assert_eq!(start["action"], "start-binary-fast-path");
+
+        let preview = call_json(
+            COLD_OP_PREVIEW_CHUNK_ADMISSION,
+            r#"{"chunk_index":0,"total_chunks":1,"data_base64":"aGVsbG8="}"#,
+        );
+        assert_eq!(preview["action"], "accept-preview-chunk");
+        assert_eq!(preview["chunk_byte_length"], 5);
+
+        let chunk = call_json(
+            COLD_OP_DOWNLOAD_CHUNK_ADMISSION,
+            r#"{"has_active_assembly":true,"chunk_index":0,"total_chunks":1,"data_base64":"aGVsbG8=","expected_chunks":1,"existing_chunk_data":"aGVsbG8="}"#,
+        );
+        assert_eq!(chunk["action"], "dedup-identical");
+
+        let complete = call_json(
+            COLD_OP_DOWNLOAD_COMPLETION_POLICY,
+            r#"{"expected_chunks":2,"ordered_chunks":["YQ==",null],"tracked_total_bytes":2,"tracked_received_bytes":1,"reported_total_bytes":2}"#,
+        );
+        assert_eq!(complete["outcome"], "fail-missing-chunks");
+    }
+
+    #[test]
+    fn cold_domain6_app_update_ops_roundtrip() {
+        let state = call_json(
+            COLD_OP_APP_UPDATE_OTA_STATE_RESOLVE,
+            r#"{"stage_ota_state":"IDLE","installing":false,"checking":false,"has_available_manifest":true}"#,
+        );
+        assert_eq!(state["source"], "idle-available-manifest");
+        assert_eq!(state["ota_state"], "UPDATE_AVAILABLE");
+
+        let prio = call_json(
+            COLD_OP_APP_UPDATE_CANDIDATE_PRIORITY,
+            r#"{"manifest_url":"http://100.88.12.9:43120/latest.json","manifest_source":"server-connected"}"#,
+        );
+        assert_eq!(prio["network_class"], "tailscale-priority");
+        assert_eq!(prio["rank"], 1);
+
+        let manifest = call_json(
+            COLD_OP_APP_UPDATE_ROUTE_MANIFEST,
+            r#"{"persisted_url":"http://persisted/latest.json","manifest_source":"server-connected","route_resolved_path":"tailscale","tailscale_candidate_url":"http://100.64.0.1/latest.json","relay_candidate_url":"","exact_endpoint_candidate_url":"","explicitly_selected":false,"has_active_route":true,"has_candidates":true}"#,
+        );
+        assert_eq!(manifest["source"], "tailscale-route-candidate-url");
+        assert_eq!(manifest["resolved_url"], "http://100.64.0.1/latest.json");
+
+        let proj = call_json(
+            COLD_OP_APP_UPDATE_CHECK_PROJECTION,
+            r#"{"suppressed_reason":"none","manifest_version_code":3861,"runtime_version_code":3860,"rollback_source_version_code":3860,"manual_check":false}"#,
+        );
+        assert_eq!(proj["available_disposition"], "expose-resolved-manifest");
+        assert_eq!(proj["update_available"], true);
+        assert_eq!(proj["expose_rollback_to_previous"], true);
     }
 }
