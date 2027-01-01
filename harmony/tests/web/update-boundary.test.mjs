@@ -190,3 +190,138 @@ test('Harmony update section renders explicit check button, up-to-date feedback,
   `], { cwd: repoRoot, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
 });
+
+test('Harmony updater dismisses available modal immediately on background download, avoids modal stacking on ready, and persists ignoreUntilManualCheck', () => {
+  const result = spawnSync(tsxBin, ['--eval', `
+    import assert from 'node:assert/strict';
+    import React from 'react';
+    const states = [];
+    let stateIdx = 0;
+    const refs = [];
+    let refIdx = 0;
+    const origUseState = React.useState;
+    const origUseEffect = React.useEffect;
+    const origUseRef = React.useRef;
+    const origUseCallback = React.useCallback;
+    const effects = [];
+    React.useState = (init) => {
+      const idx = stateIdx++;
+      if (!(idx in states)) states[idx] = typeof init === 'function' ? init() : init;
+      const setState = (val) => { states[idx] = typeof val === 'function' ? val(states[idx]) : val; };
+      return [states[idx], setState];
+    };
+    React.useRef = (init) => {
+      const idx = refIdx++;
+      if (!(idx in refs)) refs[idx] = { current: init };
+      return refs[idx];
+    };
+    React.useEffect = (fn) => { effects.push(fn); };
+    React.useCallback = (fn) => fn;
+
+    const calls = [];
+    const manifest = {
+      versionName: '0.1.6.3858',
+      versionCode: 1100038580,
+      buildNumber: 3858,
+      zipUrl: 'zterm-harmony-web-0.1.6.3858.zip',
+      sha256: 'b'.repeat(64),
+      size: 2048,
+      publishedAt: '2026-12-31T17:00:00.000Z',
+      notes: [],
+    };
+    let status = {
+      bundledVersionCode: 1100038570,
+      bundledVersionName: '0.1.6.3857',
+      activeVersionCode: 0,
+      activeVersionName: '',
+      effectiveVersionCode: 1100038570,
+      effectiveVersionName: '0.1.6.3857',
+      source: 'bundled',
+      canRollback: false,
+      previousVersionCode: 0,
+      previousVersionName: '',
+      manifestUrl: 'https://relay.example/relay/updates/harmony-web-latest.json',
+      autoCheck: true,
+      checking: false,
+      downloading: false,
+      downloadedBytes: 0,
+      totalBytes: 2048,
+      percent: 0,
+      readyVersionCode: 0,
+      readyVersionName: '',
+      availableManifest: manifest,
+      lastCheckedAt: 123,
+      lastError: '',
+    };
+    const bridge = {
+      getStatusJson: () => JSON.stringify(status),
+      setManifestUrl: (url) => calls.push(['setManifestUrl', url]),
+      setAutoCheck: (enabled) => { calls.push(['setAutoCheck', enabled]); status = { ...status, autoCheck: enabled }; },
+      checkForUpdates: (auto) => calls.push(['checkForUpdates', auto]),
+      downloadAvailableUpdate: () => calls.push(['downloadAvailableUpdate']),
+      applyReadyUpdate: () => calls.push(['applyReadyUpdate']),
+      rollbackToPrevious: () => calls.push(['rollbackToPrevious']),
+      confirmBootHealthy: () => calls.push(['confirmBootHealthy']),
+    };
+    Object.assign(globalThis, {
+      __APP_VERSION__: '0.1.6.3857',
+      __APP_BASE_VERSION__: '0.1.6.3857',
+      __APP_BUILD_NUMBER__: '3857',
+      __APP_VERSION_CODE__: '1100038570',
+      __APP_PACKAGE_NAME__: 'com.zterm.mobile',
+      window: { ZTermHarmonyOta: bridge },
+    });
+    const { useAppUpdate } = require('./harmony/scripts/harmony-update.ts');
+    const render = () => {
+      stateIdx = 0;
+      refIdx = 0;
+      effects.length = 0;
+      return useAppUpdate();
+    };
+    try {
+      let captured = render();
+      for (const fn of effects) fn();
+      assert.equal(captured.availableManifest?.versionCode, 1100038580);
+      assert.equal(captured.hasNewVersion, true);
+
+      // 1. Clicking background download dismisses the blocking modal immediately without waiting for native callback.
+      void captured.startBackgroundUpdate(captured.availableManifest);
+      captured = render();
+      assert.equal(captured.availableManifest, null);
+      assert.equal(captured.hasNewVersion, true);
+      assert.ok(calls.some(([name]) => name === 'downloadAvailableUpdate'));
+
+      // 2. Native downloading callback keeps availableManifest null.
+      status = { ...status, downloading: true, downloadedBytes: 1024, percent: 50 };
+      globalThis.window.ZTermHarmonyOtaCallback(JSON.stringify(status));
+      captured = render();
+      assert.equal(captured.availableManifest, null);
+      assert.equal(captured.hasNewVersion, true);
+      assert.equal(captured.backgroundDownload.status, 'downloading');
+
+      // 3. Ready state prompts ready modal without stacking availableManifest modal, with versionName populated.
+      status = { ...status, downloading: false, downloadedBytes: 2048, percent: 100, readyVersionCode: 1100038580, readyVersionName: '0.1.6.3858' };
+      globalThis.window.ZTermHarmonyOtaCallback(JSON.stringify(status));
+      captured = render();
+      assert.equal(captured.readyUpdatePromptVisible, true);
+      assert.equal(captured.availableManifest, null);
+      assert.equal(captured.backgroundDownload.versionName, '0.1.6.3858');
+
+      // 4. Manual check clears dismissal so availableManifest reappears when idle, and ignoreUntilManualCheck disables autoCheck and closes it.
+      status = { ...status, readyVersionCode: 0, readyVersionName: '', downloading: false };
+      void captured.checkForUpdates();
+      captured = render();
+      assert.equal(captured.availableManifest?.versionCode, 1100038580);
+      captured.ignoreUntilManualCheck();
+      captured = render();
+      assert.equal(captured.availableManifest, null);
+      assert.ok(calls.some(([name, arg]) => name === 'setAutoCheck' && arg === false));
+    } finally {
+      React.useState = origUseState;
+      React.useEffect = origUseEffect;
+      React.useRef = origUseRef;
+      React.useCallback = origUseCallback;
+    }
+  `], { cwd: repoRoot, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+});

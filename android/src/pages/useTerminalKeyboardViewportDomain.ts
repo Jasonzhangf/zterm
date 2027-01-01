@@ -18,6 +18,7 @@ import {
   buildRemoteWindowKeyboardInputEvents,
   buildRemoteWindowTextInputEvents,
 } from '../lib/remote-window-input-mapping';
+import { createDirectImeStabilizerRuntime } from '../components/terminal/remote-window-direct-ime-runtime';
 import {
   resolveCurrentLayoutViewportHeight,
   resolveLayoutViewportHeight,
@@ -533,6 +534,36 @@ let backspaceListener: { remove: () => Promise<void> } | null = null;
 let keyListener: { remove: () => Promise<void> } | null = null;
 let keyboardStateListener: { remove: () => Promise<void> } | null = null;
 let debugInputListener: { remove: () => Promise<void> } | null = null;
+let lastRemoteTargetKey = '';
+const androidImeStabilizer = createDirectImeStabilizerRuntime({
+  ownerId: 'android-ime-anchor',
+  onCommit: ({ deleteCount, insertText, appendEnter }) => {
+    const events: Array<RemoteWindowInputEventPayload['event']> = [];
+    if (deleteCount > 0) {
+      events.push(...buildRemoteWindowBackspaceInputEvents(deleteCount));
+    }
+    if (insertText.length > 0) {
+      events.push(...buildRemoteWindowTextInputEvents(insertText));
+    }
+    if (appendEnter) {
+      events.push(...buildRemoteWindowKeyboardInputEvents({ key: 'Enter', code: 'Enter' }));
+    }
+    if (events.length === 0) return;
+    bridgeRef.current.emitRemoteWindowInputEvents(
+      events,
+      insertText.length > 0 || appendEnter ? 'ime-input' : 'ime-backspace',
+    );
+  },
+});
+const syncRemoteTargetKey = () => {
+  const ctx = bridgeRef.current.remoteWindowInputContext;
+  const nextKey = ctx ? `${ctx.streamId}:${ctx.targetId}` : '';
+  if (nextKey !== lastRemoteTargetKey) {
+    lastRemoteTargetKey = nextKey;
+    androidImeStabilizer.resetAll(false);
+  }
+  return Boolean(ctx);
+};
 const emitToActiveSession = (
       data: string,
       source: 'ime-input' | 'ime-backspace' | 'ime-key' | 'debug-input',
@@ -591,11 +622,16 @@ const attachListeners = async () => {
       try {
         inputListener = await ImeAnchor.addListener('input', (event) => {
 const rawText = event.text || '';
-const dispatched = bridgeRef.current.emitRemoteWindowInputEvents(
-            buildRemoteWindowTextInputEvents(rawText),
-            'ime-input',
-          );
-if ((dispatched)) return undefined;
+if (syncRemoteTargetKey()) {
+  if (!rawText) return undefined;
+  androidImeStabilizer.ingestEdit({
+    deleteCount: 0,
+    insertText: rawText,
+    hasTrailingEnter: /[\r\n]$/.test(rawText),
+    source: 'android-ime',
+  });
+  return undefined;
+}
 const text = normalizeTerminalCommittedText(rawText);
 if ((!text)) return undefined;
 if ((text.length <= 16)) {
@@ -628,10 +664,15 @@ return undefined;
         }
         backspaceListener = await ImeAnchor.addListener('backspace', (event) => {
 const count = Math.max(1, Math.round(event.count || 1));
-if ((bridgeRef.current.emitRemoteWindowInputEvents(
-              buildRemoteWindowBackspaceInputEvents(count),
-              'ime-backspace',
-            ))) return undefined;
+if (syncRemoteTargetKey()) {
+  androidImeStabilizer.ingestEdit({
+    deleteCount: count,
+    insertText: '',
+    hasTrailingEnter: false,
+    source: 'android-ime',
+  });
+  return undefined;
+}
 emitToActiveSession('\x7f'.repeat(count), 'ime-backspace');
 return undefined;
 });
@@ -684,6 +725,10 @@ const routeAction = decideTerminalImeKeyRoute(TERMINAL_IME_KEY_ROUTE_TABLE,
             },
           );
 if ((routeAction === 'forward-remote-window-key')) {
+syncRemoteTargetKey();
+if (event.key === 'Enter' && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
+  androidImeStabilizer.flushNow(false);
+}
 bridge.emitRemoteWindowInputEvents(
   buildRemoteWindowKeyboardInputEvents({
     key: event.key || '',
@@ -722,6 +767,7 @@ return undefined;
             terminalKeyboardRequestedRef.current &&
             !quickBarEditorFocusedRef.current)) alignActiveTerminalToFollowForInputRef.current();
                     if ((!quickBarEditorFocusedRef.current)) updateTerminalKeyboardRequested(visible);
+                    if ((!visible)) androidImeStabilizer.flushNow(false);
                     if ((!visible && isAndroid)) window.setTimeout(() => {
               captureStableLayoutViewportHeight();
             }, 0);
@@ -759,6 +805,7 @@ return undefined;
 void attachListeners();
 return () => {
       disposed = true;
+      androidImeStabilizer.dispose();
             if ((inputListener)) void inputListener.remove().catch((error) => {
           logAsyncCleanupFailure('ImeAnchor input listener remove', error);
         });

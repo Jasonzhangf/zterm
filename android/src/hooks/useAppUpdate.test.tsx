@@ -391,4 +391,60 @@ describe('useAppUpdate', () => {
     }
   });
 
+  it('dismisses availableManifest immediately on startBackgroundUpdate and keeps it suppressed while downloading', async () => {
+    const manifest = {
+      versionName: '0.1.1.1602',
+      versionCode: 1011602,
+      buildNumber: 1602,
+      apkUrl: 'zterm-0.1.1.1602.apk',
+      sha256: 'abc999',
+      notes: [],
+    };
+    globalThis.localStorage.setItem('zterm:app-update-settings', JSON.stringify({
+      manifestUrl: 'https://example.com/updates/latest.json',
+      autoCheckOnLaunch: false,
+      ignoreUntilManualCheck: false,
+    }));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => manifest,
+    }) as typeof fetch);
+
+    const { AppUpdatePlugin } = await import('../plugins/AppUpdatePlugin');
+    let progressListener: ((event: any) => void) | null = null;
+    vi.mocked(AppUpdatePlugin.addListener!).mockImplementation(async (_name, fn) => {
+      progressListener = fn;
+      return { remove: async () => undefined };
+    });
+    vi.mocked(AppUpdatePlugin.startBackgroundDownload).mockResolvedValue({ started: true });
+
+    const { useAppUpdate } = await import('./useAppUpdate');
+    const { result } = renderHook(() => useAppUpdate());
+    await act(async () => {
+      await result.current.checkForUpdates({ manual: true });
+    });
+    expect(result.current.availableManifest?.versionCode).toBe(1011602);
+
+    await act(async () => {
+      await result.current.startBackgroundUpdate(result.current.availableManifest);
+    });
+    expect(result.current.availableManifest).toBeNull();
+    expect(result.current.backgroundDownload.status).toBe('downloading');
+
+    // Even if a manifest check resolves while downloading the same version, modal stays closed.
+    await act(async () => {
+      await result.current.checkForUpdates({ manual: true });
+      progressListener?.({
+        status: 'downloading',
+        versionCode: 1011602,
+        versionName: '0.1.1.1602',
+        downloadedBytes: 200,
+        totalBytes: 1000,
+        percent: 20,
+        silent: false,
+      });
+    });
+    expect(result.current.availableManifest).toBeNull();
+  });
+
 });

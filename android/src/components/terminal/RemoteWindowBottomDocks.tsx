@@ -96,7 +96,6 @@ type HarmonyImeWindow = Window & {
 };
 
 import {
-  DIRECT_IME_BULK_DELETE_COALESCE_MS,
   DIRECT_IME_MAX_BACKSPACE_BURST,
   DIRECT_IME_SENTINEL,
   computeDirectImeDelta,
@@ -105,9 +104,16 @@ import {
   dropLastCodePoint,
   shouldSuppressDirectImeDuplicateCommit,
   type DirectImeCommitRecord,
+  type DirectImeCommitSource,
   type DirectImeFlushAction,
   type DirectImeTextDispatchRoute,
 } from './remote-window-direct-ime';
+import {
+  createDirectImeStabilizerRuntime,
+  remoteWindowDirectImePreviewSignalChannel,
+  type DirectImePreviewSnapshot,
+  type DirectImeStabilizerRuntime,
+} from './remote-window-direct-ime-runtime';
 
 function setDirectImeProxyValueWithCaret(el: HTMLTextAreaElement, text: string) {
   const next = `${DIRECT_IME_SENTINEL}${text}`;
@@ -447,24 +453,86 @@ lastRemoteTextInputBlurNonceRef.current = remoteTextInputBlurNonce;
   const directImeProxyRef = useRef<HTMLTextAreaElement>(null);
   const directImeComposingRef = useRef(false);
   const directImeCommittedTextRef = useRef('');
-  const directImeBulkDeleteTimerRef = useRef<number | null>(null);
   const lastDirectImeCommitRef = useRef<DirectImeCommitRecord | null>(null);
-  const clearDirectImeBulkDeleteTimer = useCallback(() => {
-    if (typeof window !== 'undefined' && directImeBulkDeleteTimerRef.current !== null) {
-      window.clearTimeout(directImeBulkDeleteTimerRef.current);
-      directImeBulkDeleteTimerRef.current = null;
-    }
-  }, []);
+  const [directImePreview, setDirectImePreview] = useState<DirectImePreviewSnapshot>(() =>
+    remoteWindowDirectImePreviewSignalChannel.getSnapshot(),
+  );
+  useEffect(() => remoteWindowDirectImePreviewSignalChannel.subscribe(setDirectImePreview), []);
+  const directImeCommitContextRef = useRef<{
+    activeSessionId?: string | null;
+    streamId?: string | null;
+    targetId: string;
+    draftKey: string | null;
+    sendInput?: RemoteWindowBottomDocksProps['sendInput'];
+    sendDirectImeBackspaces: (count: number, targetId: string) => void;
+    dispatchDirectImeText: (params: {
+      readonly activeSessionId?: string | null;
+      readonly streamId?: string | null;
+      readonly targetId: string;
+      readonly draftKey: string | null;
+      readonly text: string;
+      readonly textKind: ReturnType<typeof classifyHarmonyImeText>;
+      readonly source: DirectImeCommitSource;
+      readonly sendInput?: RemoteWindowBottomDocksProps['sendInput'];
+      readonly onResetBuffer?: () => void;
+      readonly onSyncBuffer?: () => void;
+    }) => void;
+  }>({
+    activeSessionId,
+    streamId,
+    targetId: activeTarget.streamTargetId,
+    draftKey,
+    sendInput,
+    sendDirectImeBackspaces: () => undefined,
+    dispatchDirectImeText: () => undefined,
+  });
+  const directImeStabilizerRef = useRef<DirectImeStabilizerRuntime | null>(null);
+  if (!directImeStabilizerRef.current) {
+    directImeStabilizerRef.current = createDirectImeStabilizerRuntime({
+      ownerId: 'bottom-docks',
+      onCommit: ({ deleteCount, insertText, appendEnter, source }) => {
+        const ctx = directImeCommitContextRef.current;
+        if (deleteCount > 0) {
+          ctx.sendDirectImeBackspaces(deleteCount, ctx.targetId);
+        }
+        const textKind = appendEnter
+          ? (insertText.length > 0 ? 'text-with-trailing-enter' : 'enter-only')
+          : 'plain-text';
+        const text = appendEnter ? `${insertText}\n` : insertText;
+        if (!text) return;
+        ctx.dispatchDirectImeText({
+          activeSessionId: ctx.activeSessionId,
+          streamId: ctx.streamId,
+          targetId: ctx.targetId,
+          draftKey: ctx.draftKey,
+          text,
+          textKind,
+          source,
+          sendInput: ctx.sendInput,
+          onResetBuffer: () => {
+            directImeCommittedTextRef.current = '';
+            const targetEl = directImeProxyRef.current;
+            if (targetEl) resetDirectImeProxyValue(targetEl);
+          },
+        });
+      },
+      onDiscard: (remoteCommittedTail) => {
+        directImeCommittedTextRef.current = remoteCommittedTail;
+        const targetEl = directImeProxyRef.current;
+        if (targetEl) setDirectImeProxyValueWithCaret(targetEl, remoteCommittedTail);
+      },
+    });
+  }
   const resetDirectImeShadowBuffer = useCallback((el?: HTMLTextAreaElement | null) => {
-    clearDirectImeBulkDeleteTimer();
     directImeCommittedTextRef.current = '';
     const targetEl = el ?? directImeProxyRef.current;
     if (targetEl) resetDirectImeProxyValue(targetEl);
-  }, [clearDirectImeBulkDeleteTimer]);
+  }, []);
   useEffect(() => () => {
-    clearDirectImeBulkDeleteTimer();
-  }, [clearDirectImeBulkDeleteTimer]);
+    directImeStabilizerRef.current?.dispose();
+  }, []);
   useEffect(() => {
+    directImeStabilizerRef.current?.resetAll(false);
     resetDirectImeShadowBuffer();
     lastDirectImeCommitRef.current = null;
   }, [activeTarget.streamTargetId, streamId, resetDirectImeShadowBuffer]);
@@ -732,7 +800,7 @@ if ((!streamId || !sendInput)) {
     readonly draftKey: string | null;
     readonly text: string;
     readonly textKind: ReturnType<typeof classifyHarmonyImeText>;
-    readonly source: 'proxy' | 'harmony-native';
+    readonly source: DirectImeCommitSource;
     readonly sendInput?: RemoteWindowBottomDocksProps['sendInput'];
     readonly onResetBuffer?: () => void;
     readonly onSyncBuffer?: () => void;
@@ -882,20 +950,20 @@ if ((route !== 'direct-enter' && shouldSuppressDirectImeDuplicateCommit({
 }))) {
   return;
 }
-dispatchDirectImeTextRef.current({
-  activeSessionId: s.activeSessionId,
-  streamId: s.streamId,
-  targetId,
-  draftKey: s.draftKey,
-  text,
-  textKind,
+const hasTrailingEnter = textKind === 'enter-only' || textKind === 'text-with-trailing-enter';
+const sanitizedText = hasTrailingEnter ? text.replace(/[\r\n]+$/, '') : text;
+if ((sanitizedText.length > 0)) {
+  lastDirectImeCommitRef.current = { text: sanitizedText, atMs: Date.now(), source: 'harmony-native' };
+}
+directImeStabilizerRef.current?.ingestEdit({
+  deleteCount: 0,
+  insertText: text,
+  hasTrailingEnter,
   source: 'harmony-native',
-  sendInput: s.sendInput,
 });
 },
       onDelete(length: number) {
 const s = harmonyImeStateRef.current;
-const targetId = s.targetId;
 const editor = composerRef.current;
 const route = decideHarmonyImeRoute({
           inputBlocked: Boolean(s.inputBlocked),
@@ -918,19 +986,12 @@ if ((route === 'ignore')) return undefined;
     s.setInputDockDraft(next);
     return;
   }
-  if ((!s.activeSessionId || !s.streamId || !s.sendInput)) return undefined;
-  for (let i = 0; i < count; i += 1) {
-            s.sendInput(s.activeSessionId, {
-              streamId: s.streamId,
-              targetId,
-              event: { kind: 'key', phase: 'down', key: 'Backspace', code: 'Backspace' },
-            });
-            s.sendInput(s.activeSessionId, {
-              streamId: s.streamId,
-              targetId,
-              event: { kind: 'key', phase: 'up', key: 'Backspace', code: 'Backspace' },
-            });
-          }
+  directImeStabilizerRef.current?.ingestEdit({
+    deleteCount: count,
+    insertText: '',
+    hasTrailingEnter: false,
+    source: 'harmony-native',
+  });
 }
 },
       onEnter() {
@@ -953,7 +1014,7 @@ if ((!s.activeSessionId || !s.streamId || !s.sendInput)) {
   setDialogTransferStatus('输入连接未就绪，回车未发送');
   return;
 }
-dispatchRemoteWindowStandaloneEnter({ activeSessionId: s.activeSessionId, streamId: s.streamId, targetId, sendInput: s.sendInput });
+directImeStabilizerRef.current?.flushNow(true);
 },
     };
 const imeWin = window as HarmonyImeWindow;
@@ -1436,12 +1497,20 @@ setInputDockExpanded(true);
     }
   }, [activeSessionId, sendInput, streamId]);
 
+  directImeCommitContextRef.current = {
+    activeSessionId,
+    streamId,
+    targetId: activeTarget.streamTargetId,
+    draftKey,
+    sendInput,
+    sendDirectImeBackspaces,
+    dispatchDirectImeText,
+  };
+
   const flushDirectImeProxy = useCallback((
     el: HTMLTextAreaElement,
     options?: { nativeIsComposing?: boolean; inputType?: string; forceImmediateBulkDelete?: boolean },
   ) => {
-    clearDirectImeBulkDeleteTimer();
-    const targetId = activeTarget.streamTargetId;
     const delta = computeDirectImeDelta({
       prevCommitted: directImeCommittedTextRef.current,
       rawValue: el.value,
@@ -1464,8 +1533,38 @@ setInputDockExpanded(true);
         setDirectImeProxyValueWithCaret(el, delta.nextCommitted);
       }
     };
+    const ingestProxyDelta = () => {
+      if (delta.deleteCount === 0 && delta.insertText.length > 0 && shouldSuppressDirectImeDuplicateCommit({
+        text: delta.insertText,
+        deleteCount: 0,
+        source: 'proxy',
+        nowMs: Date.now(),
+        lastCommit: lastDirectImeCommitRef.current,
+      })) {
+        syncCommittedValue();
+        return;
+      }
+      const textKind = classifyHarmonyImeText(delta.insertText);
+      const hasTrailingEnter = textKind === 'enter-only' || textKind === 'text-with-trailing-enter';
+      const sanitizedInsert = hasTrailingEnter ? delta.insertText.replace(/[\r\n]+$/, '') : delta.insertText;
+      if (delta.deleteCount === 0 && sanitizedInsert.length > 0) {
+        lastDirectImeCommitRef.current = { text: sanitizedInsert, atMs: Date.now(), source: 'proxy' };
+      }
+      directImeStabilizerRef.current?.ingestEdit({
+        deleteCount: delta.deleteCount,
+        insertText: delta.insertText,
+        hasTrailingEnter,
+        source: 'proxy',
+      });
+      if (!hasTrailingEnter) {
+        syncCommittedValue();
+      }
+    };
     const flushHandlers: Record<DirectImeFlushAction, () => void> = {
-      'reset-only': () => resetDirectImeShadowBuffer(el),
+      'reset-only': () => {
+        directImeStabilizerRef.current?.resetAll(false);
+        resetDirectImeShadowBuffer(el);
+      },
       'defer-composing': () => undefined,
       noop: () => {
         if (delta.needsSentinelRestore) {
@@ -1473,51 +1572,19 @@ setInputDockExpanded(true);
         }
       },
       'send-backspace-and-reset': () => {
-        sendDirectImeBackspaces(1, targetId);
+        directImeStabilizerRef.current?.ingestEdit({
+          deleteCount: 1,
+          insertText: '',
+          hasTrailingEnter: false,
+          source: 'proxy',
+        });
         resetDirectImeShadowBuffer(el);
       },
-      'coalesce-bulk-delete': () => {
-        directImeBulkDeleteTimerRef.current = window.setTimeout(() => {
-          directImeBulkDeleteTimerRef.current = null;
-          flushDirectImeProxy(el, { forceImmediateBulkDelete: true });
-        }, DIRECT_IME_BULK_DELETE_COALESCE_MS);
-      },
-      'dispatch-delta': () => {
-        if (delta.deleteCount === 0 && delta.insertText.length > 0 && shouldSuppressDirectImeDuplicateCommit({
-          text: delta.insertText,
-          deleteCount: 0,
-          source: 'proxy',
-          nowMs: Date.now(),
-          lastCommit: lastDirectImeCommitRef.current,
-        })) {
-          syncCommittedValue();
-          return;
-        }
-        if (delta.deleteCount > 0) {
-          sendDirectImeBackspaces(delta.deleteCount, targetId);
-        }
-        if (delta.insertText.length === 0) {
-          syncCommittedValue();
-          return;
-        }
-        const text = delta.insertText;
-        const textKind = classifyHarmonyImeText(text);
-        dispatchDirectImeText({
-          activeSessionId,
-          streamId,
-          targetId,
-          draftKey,
-          text,
-          textKind,
-          source: 'proxy',
-          sendInput,
-          onResetBuffer: () => resetDirectImeShadowBuffer(el),
-          onSyncBuffer: syncCommittedValue,
-        });
-      },
+      'coalesce-bulk-delete': ingestProxyDelta,
+      'dispatch-delta': ingestProxyDelta,
     };
     flushHandlers[action]();
-  }, [activeSessionId, activeTarget.streamTargetId, clearDirectImeBulkDeleteTimer, dispatchDirectImeText, draftKey, inputBlocked, inputDockExpanded, resetDirectImeShadowBuffer, sendDirectImeBackspaces, sendInput, streamId]);
+  }, [inputBlocked, inputDockExpanded, resetDirectImeShadowBuffer]);
 
   const triggerInputCornerToggle = () => {
 const action = decideRemoteWindowInputTriggerAction({
@@ -1969,6 +2036,7 @@ if ((!target)) return null;
         }}
         onBlur={(event) => {
           directImeComposingRef.current = false;
+          directImeStabilizerRef.current?.resetAll(!inputBlocked);
           resetDirectImeShadowBuffer(event.currentTarget);
         }}
         onChange={(event) => {
@@ -1981,18 +2049,16 @@ if ((!target)) return null;
         onKeyDown={(event) => (directImeComposingRef.current || inputBlocked) ? undefined : (() => {
 if ((event.key === 'Enter' && !event.shiftKey)) {
   event.preventDefault();
-  clearDirectImeBulkDeleteTimer();
-  dispatchRemoteWindowStandaloneEnter({
-    activeSessionId,
-    streamId,
-    targetId: activeTarget.streamTargetId,
-    sendInput,
-  });
+  directImeStabilizerRef.current?.flushNow(true);
   resetDirectImeShadowBuffer(event.currentTarget);
 } else if ((event.key === 'Backspace')) {
   event.preventDefault();
-  clearDirectImeBulkDeleteTimer();
-  sendDirectImeBackspaces(1, activeTarget.streamTargetId);
+  directImeStabilizerRef.current?.ingestEdit({
+    deleteCount: 1,
+    insertText: '',
+    hasTrailingEnter: false,
+    source: 'proxy',
+  });
   const nextCommitted = dropLastCodePoint(directImeCommittedTextRef.current);
   directImeCommittedTextRef.current = nextCommitted;
   setDirectImeProxyValueWithCaret(event.currentTarget, nextCommitted);
@@ -2216,6 +2282,91 @@ onToggleQuickBar();
         <RemoteWindowIcon name="sliders" size={15} />
         <span>工具</span>
       </button> : null}
+      {!inputDockExpanded && (directImePreview.text.length > 0 || directImePreview.pendingDeletes > 0) ? (
+        <div
+          data-testid="remote-window-direct-ime-staging-preview"
+          data-no-drag="true"
+          onMouseDown={(event) => event.preventDefault()}
+          onPointerDown={(event) => event.stopPropagation()}
+          style={{
+            position: 'absolute',
+            zIndex: 113,
+            pointerEvents: 'auto',
+            left: layout.dockHorizontalInsetPx + leftRailInsetPx,
+            right: layout.dockHorizontalInsetPx + rightRailInsetPx,
+            bottom: layout.shortcutPillBottom + (showBottomQuickStrip ? (quickStripLayout.rows === 2 ? 84 : 46) : 54),
+            transform: imeOpen ? `translate3d(0, -${layout.imeLift}px, 0)` : undefined,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            minHeight: 38,
+            padding: '4px 8px',
+            borderRadius: 8,
+            border: '1px solid var(--zterm-panel-border)',
+            background: 'var(--zterm-panel-surface)',
+            color: 'var(--zterm-panel-text)',
+          }}
+        >
+          <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.72, whiteSpace: 'nowrap', flexShrink: 0 }}>
+            待上屏
+          </span>
+          <span
+            style={{
+              flex: 1,
+              minWidth: 0,
+              fontSize: 13,
+              lineHeight: 1.35,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            {directImePreview.text || `待回删 ${directImePreview.pendingDeletes} 字`}
+          </span>
+          <button
+            type="button"
+            data-testid="remote-window-direct-ime-flush-now"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => directImePreview.flushNow?.()}
+            style={{
+              minHeight: 30,
+              padding: '0 10px',
+              borderRadius: 6,
+              border: '1px solid var(--zterm-panel-border)',
+              background: 'var(--zterm-panel-active)',
+              color: 'var(--zterm-panel-text)',
+              fontSize: 12,
+              fontWeight: 600,
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+              cursor: 'pointer',
+            }}
+          >
+            上屏
+          </button>
+          <button
+            type="button"
+            data-testid="remote-window-direct-ime-clear-staged"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => directImePreview.clearPending?.()}
+            style={{
+              minHeight: 30,
+              padding: '0 10px',
+              borderRadius: 6,
+              border: '1px solid var(--zterm-panel-border)',
+              background: 'transparent',
+              color: 'var(--zterm-panel-text)',
+              fontSize: 12,
+              fontWeight: 600,
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+              cursor: 'pointer',
+            }}
+          >
+            清空
+          </button>
+        </div>
+      ) : null}
       {showBottomQuickStrip ? (
         <div
           data-testid="remote-window-bottom-quick-phrases"

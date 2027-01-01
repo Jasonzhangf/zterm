@@ -5,11 +5,21 @@ import {
   DIRECT_IME_FLUSH_POLICY_TABLE,
   DIRECT_IME_SAME_CHANNEL_DEDUPE_MS,
   DIRECT_IME_SENTINEL,
+  DIRECT_IME_STABILIZE_BURST_MS,
+  DIRECT_IME_STABILIZE_INITIAL_MS,
+  DIRECT_IME_STABILIZE_POLICY_TABLE,
   DIRECT_IME_TEXT_DISPATCH_TABLE,
+  applyDirectImeStagingEdit,
   computeDirectImeDelta,
+  countCodePoints,
+  createEmptyDirectImeStagingState,
   decideDirectImeFlushAction,
+  decideDirectImeStabilizeAction,
   decideDirectImeTextDispatch,
+  discardDirectImeStagingPending,
   dropLastCodePoint,
+  isSinglePrintableAscii,
+  resolveDirectImeStagingFlush,
   shouldSuppressDirectImeDuplicateCommit,
 } from './remote-window-direct-ime';
 
@@ -235,5 +245,161 @@ describe('remote-window-direct-ime operators', () => {
       row.transportReady && row.textKind === 'plain-text' ? { ...row, resetBufferOnSuccess: true } : row,
     );
     expect(decideDirectImeTextDispatch({ transportReady: true, textKind: 'plain-text' }, swapped).resetBufferOnSuccess).toBe(true);
+  });
+
+  it('absorbs local staging edits, cancels common prefix against committed tail, and discards cleanly', () => {
+    expect(countCodePoints('你好🚀')).toBe(3);
+    expect(isSinglePrintableAscii('a')).toBe(true);
+    expect(isSinglePrintableAscii('你')).toBe(false);
+    expect(isSinglePrintableAscii('ab')).toBe(false);
+    expect(isSinglePrintableAscii('\n')).toBe(false);
+
+    // Local delete absorbs pending text without producing remote backspaces.
+    let state = createEmptyDirectImeStagingState();
+    state = applyDirectImeStagingEdit(state, { deleteCount: 0, insertText: '现在输入', nowMs: 100 });
+    state = applyDirectImeStagingEdit(state, { deleteCount: 4, insertText: '', nowMs: 120 });
+    expect(state.pendingText).toBe('');
+    expect(state.pendingRemoteDeletes).toBe(0);
+    expect(state.revisionCount).toBe(1);
+
+    // Replacement inside pending text keeps zero remote deletes and only latest text.
+    state = applyDirectImeStagingEdit(state, { deleteCount: 0, insertText: '现在输入会在浏览器', nowMs: 140 });
+    const flushed = resolveDirectImeStagingFlush(state, 990);
+    expect(flushed.deleteCount).toBe(0);
+    expect(flushed.insertText).toBe('现在输入会在浏览器');
+    expect(flushed.nextState.remoteCommittedTail).toBe('现在输入会在浏览器');
+
+    // Overflow delete against remoteCommittedTail computes minimal common-prefix diff.
+    let post = applyDirectImeStagingEdit(flushed.nextState, { deleteCount: 9, insertText: '', nowMs: 1100 });
+    expect(post.pendingRemoteDeletes).toBe(9);
+    post = applyDirectImeStagingEdit(post, { deleteCount: 0, insertText: '现在输入会在浏览器里面', nowMs: 1120 });
+    const diffFlushed = resolveDirectImeStagingFlush(post, 1970);
+    expect(diffFlushed.deleteCount).toBe(0);
+    expect(diffFlushed.insertText).toBe('里面');
+    expect(diffFlushed.nextState.remoteCommittedTail).toBe('现在输入会在浏览器里面');
+
+    // Code-point-safe delete handles surrogate pairs cleanly.
+    let emojiState = createEmptyDirectImeStagingState();
+    emojiState = applyDirectImeStagingEdit(emojiState, { deleteCount: 0, insertText: '你好🚀', nowMs: 2000 });
+    emojiState = applyDirectImeStagingEdit(emojiState, { deleteCount: 1, insertText: '🎉', nowMs: 2010 });
+    expect(emojiState.pendingText).toBe('你好🎉');
+
+    // Discard preserves remoteCommittedTail while dropping pending edits.
+    const pendingBeforeDiscard = applyDirectImeStagingEdit(diffFlushed.nextState, { deleteCount: 2, insertText: '草稿', nowMs: 2100 });
+    const discarded = discardDirectImeStagingPending(pendingBeforeDiscard);
+    expect(discarded.pendingText).toBe('');
+    expect(discarded.pendingRemoteDeletes).toBe(0);
+    expect(discarded.remoteCommittedTail).toBe('现在输入会在浏览器里面');
+  });
+
+  it('decides stabilization via WASM table across all rows and flips behavior on table swap', () => {
+    expect(decideDirectImeStabilizeAction({
+      hasPendingWork: false,
+      hasTrailingEnter: false,
+      deleteCount: 4,
+      insertText: '',
+      hadPendingBefore: true,
+      revisionCount: 1,
+      lastFlushAtMs: 0,
+      nowMs: 1000,
+    })).toMatchObject({ action: 'noop', delayMs: 0 });
+
+    expect(decideDirectImeStabilizeAction({
+      hasPendingWork: true,
+      hasTrailingEnter: true,
+      deleteCount: 0,
+      insertText: '你好',
+      hadPendingBefore: true,
+      revisionCount: 2,
+      lastFlushAtMs: 900,
+      nowMs: 1000,
+    })).toMatchObject({ action: 'flush-and-enter', delayMs: 0 });
+
+    // Single printable ASCII when idle flushes immediately (0ms).
+    expect(decideDirectImeStabilizeAction({
+      hasPendingWork: true,
+      hasTrailingEnter: false,
+      deleteCount: 0,
+      insertText: 'a',
+      hadPendingBefore: false,
+      revisionCount: 0,
+      lastFlushAtMs: 990,
+      nowMs: 1000,
+    })).toMatchObject({ action: 'flush-now', delayMs: 0 });
+
+    // Single Backspace when idle outside burst flushes immediately (0ms).
+    expect(decideDirectImeStabilizeAction({
+      hasPendingWork: true,
+      hasTrailingEnter: false,
+      deleteCount: 1,
+      insertText: '',
+      hadPendingBefore: false,
+      revisionCount: 0,
+      lastFlushAtMs: 1000,
+      nowMs: 2500,
+    })).toMatchObject({ action: 'flush-now', delayMs: 0 });
+
+    // Single Backspace inside recent burst window stages 850ms.
+    expect(decideDirectImeStabilizeAction({
+      hasPendingWork: true,
+      hasTrailingEnter: false,
+      deleteCount: 1,
+      insertText: '',
+      hadPendingBefore: false,
+      revisionCount: 0,
+      lastFlushAtMs: 1000,
+      nowMs: 1500,
+    })).toMatchObject({ action: 'stage-burst', delayMs: DIRECT_IME_STABILIZE_BURST_MS });
+
+    // Initial multi-char CJK voice segment stages 450ms.
+    expect(decideDirectImeStabilizeAction({
+      hasPendingWork: true,
+      hasTrailingEnter: false,
+      deleteCount: 0,
+      insertText: '你好',
+      hadPendingBefore: false,
+      revisionCount: 0,
+      lastFlushAtMs: 0,
+      nowMs: 1000,
+    })).toMatchObject({ action: 'stage-initial', delayMs: DIRECT_IME_STABILIZE_INITIAL_MS });
+
+    // Follow-up voice revision stages 850ms.
+    expect(decideDirectImeStabilizeAction({
+      hasPendingWork: true,
+      hasTrailingEnter: false,
+      deleteCount: 0,
+      insertText: '你好世界',
+      hadPendingBefore: true,
+      revisionCount: 1,
+      lastFlushAtMs: 0,
+      nowMs: 1200,
+    })).toMatchObject({ action: 'stage-burst', delayMs: DIRECT_IME_STABILIZE_BURST_MS });
+
+    // Bulk delete stages 850ms.
+    expect(decideDirectImeStabilizeAction({
+      hasPendingWork: true,
+      hasTrailingEnter: false,
+      deleteCount: 4,
+      insertText: '',
+      hadPendingBefore: false,
+      revisionCount: 0,
+      lastFlushAtMs: 0,
+      nowMs: 5000,
+    })).toMatchObject({ action: 'stage-burst', delayMs: DIRECT_IME_STABILIZE_BURST_MS });
+
+    // Table swap flips stage-burst -> flush-now.
+    const swapped = DIRECT_IME_STABILIZE_POLICY_TABLE.map((row) =>
+      row.action === 'stage-burst' ? { ...row, action: 'flush-now' as const, delayMs: 0 } : row,
+    );
+    expect(decideDirectImeStabilizeAction({
+      hasPendingWork: true,
+      hasTrailingEnter: false,
+      deleteCount: 4,
+      insertText: '',
+      hadPendingBefore: false,
+      revisionCount: 0,
+      lastFlushAtMs: 0,
+      nowMs: 5000,
+    }, swapped)).toMatchObject({ action: 'flush-now', delayMs: 0 });
   });
 });
