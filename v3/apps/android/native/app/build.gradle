@@ -1,0 +1,82 @@
+import groovy.json.JsonSlurper
+
+plugins {
+    id "com.android.application"
+}
+
+def throughputContractFile = file("../../../../config/contracts/file-transfer-throughput.json")
+if (!throughputContractFile.exists()) {
+    throw new GradleException("Missing throughput contract: ${throughputContractFile.absolutePath}")
+}
+def throughputContract = new JsonSlurper().parse(throughputContractFile)
+if (throughputContract.schema_version != 1) {
+    throw new GradleException("Unsupported throughput contract schema_version: ${throughputContract.schema_version}")
+}
+int sendHighWatermarkBytes = throughputContract.android_send_high_watermark_bytes as int
+int sendLowWatermarkBytes = throughputContract.android_send_low_watermark_bytes as int
+int wireChunkBytes = throughputContract.wire_chunk_bytes as int
+int uploadWindowChunks = throughputContract.upload_window_chunks as int
+if (sendHighWatermarkBytes <= sendLowWatermarkBytes || sendLowWatermarkBytes <= 0) {
+    throw new GradleException("Invalid Android watermark contract values")
+}
+
+def appVersionName = (project.findProperty("ztermV3VersionName") ?: "3.0.0-alpha.1").toString().trim()
+def appVersionCodeRaw = (project.findProperty("ztermV3VersionCode") ?: "1").toString().trim()
+int appVersionCode
+try {
+    appVersionCode = Integer.parseInt(appVersionCodeRaw)
+} catch (NumberFormatException ignored) {
+    throw new GradleException("Invalid ztermV3VersionCode: ${appVersionCodeRaw}")
+}
+if (!appVersionName || appVersionCode <= 0) {
+    throw new GradleException("ztermV3VersionName must be non-empty and ztermV3VersionCode must be > 0")
+}
+
+android {
+    namespace "com.zterm.v3"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.zterm.v3"
+        minSdk 26
+        targetSdk 35
+        versionCode appVersionCode
+        versionName appVersionName
+
+        buildConfigField "int", "SEND_HIGH_WATERMARK_BYTES", "${sendHighWatermarkBytes}"
+        buildConfigField "int", "SEND_LOW_WATERMARK_BYTES", "${sendLowWatermarkBytes}"
+        buildConfigField "int", "WIRE_CHUNK_BYTES", "${wireChunkBytes}"
+        buildConfigField "int", "UPLOAD_WINDOW_CHUNKS", "${uploadWindowChunks}"
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs = [layout.buildDirectory.dir("generated/webAssets").get().asFile]
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+            debuggable true
+        }
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
+}

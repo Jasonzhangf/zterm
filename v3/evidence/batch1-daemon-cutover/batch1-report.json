@@ -1,0 +1,35 @@
+{
+  "batch": "batch1-daemon-cutover",
+  "timestampUtc": "2027-01-01T05:05:23.071309+00:00",
+  "binaryPath": "/Volumes/Intel/cargo-target/debug/zterm",
+  "protocolMajor": 3,
+  "rexApiRevision": 24,
+  "legacyImmutabilityCheck": {
+    "sha256Before": "d4492852d4673cc7496d5e5e2f9760229bb48d433a5ee60432103f83588fe58e",
+    "sha256AfterImport": "d4492852d4673cc7496d5e5e2f9760229bb48d433a5ee60432103f83588fe58e",
+    "sha256AfterRollback": "d4492852d4673cc7496d5e5e2f9760229bb48d433a5ee60432103f83588fe58e",
+    "byteIdentical": true,
+    "purpose": "read-only immutability assertion only (not a release manifest)"
+  },
+  "checks": {
+    "legacyInputReadOnlyByteIdentical": true,
+    "legacyImportValidAndDroppedUnknown": true,
+    "legacyImportMalformedFailClosed": true,
+    "cliVersionMatchesProtocolV3": true,
+    "cliNpmMatchesNativeBinary": true,
+    "handshakeV3Accepted": true,
+    "handshakeV2Rejected426": true,
+    "tmuxSessionCreatedAndInputSent": true,
+    "tmuxBufferRoundTripAtomic": true,
+    "deliveryOutboxDedupe": true,
+    "deliveryPoisonDlq": true,
+    "relayRegisterValid": true,
+    "relaySameTokenRejected403": true,
+    "relayNoRelayUrlRejected403": true,
+    "fileHubPathScopeCheck": true,
+    "fileHubWindowContract": true,
+    "rollbackDaemonAndRelayPortsClosed": true
+  },
+  "allPassed": true,
+  "cleanupVerified": true
+}

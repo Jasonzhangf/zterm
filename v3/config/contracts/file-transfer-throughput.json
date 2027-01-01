@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "wire_chunk_bytes": 16384,
+  "upload_window_chunks": 8,
+  "native_write_batch_chunks": 8,
+  "android_send_high_watermark_bytes": 131072,
+  "android_send_low_watermark_bytes": 65536
+}

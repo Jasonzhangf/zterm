@@ -1,0 +1,10 @@
+[package]
+name = "zterm-v3-l1-transport-mux"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+pipeline_runtime.workspace = true
+zterm-v3-l0 = { path = "../l0-primitives" }
+zterm-v3-protocol = { path = "../../protocol" }

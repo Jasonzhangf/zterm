@@ -1,0 +1,29 @@
+{
+  "schema": "verify-zterm-v3.m3-proof.v1",
+  "status": "pass",
+  "binary": "/Volumes/Intel/cargo-target/debug/zterm",
+  "log": "m3-runtime-bin.log",
+  "checks": {
+    "cliVersion": true,
+    "cliNpmVersion": true,
+    "daemonHealthZeroClientState": true,
+    "daemonHandshakeV3Accept": true,
+    "daemonHandshakeV2Reject426": true,
+    "isolatedTmuxEmptyNoAutoStart": true,
+    "deliveryOutboxDedupe": true,
+    "deliveryPoisonDlq": true,
+    "relayHealthCredentialIsolation": true,
+    "relayHandshakeAccept": true,
+    "relayRegisterValid": true,
+    "relayRegisterSameTokenReject403": true,
+    "relayRegisterNoRelayUrlReject403": true,
+    "relayDirectoryCountOne": true,
+    "importLegacyReadOnlyByteIdentical": true,
+    "importLegacyMalformedFailClosed": true
+  },
+  "cleanup": {
+    "daemonPortClosed": true,
+    "relayPortClosed": true,
+    "scratchPath": "/Volumes/Intel/tmp/zterm-v3-m3.RHfOB1"
+  }
+}

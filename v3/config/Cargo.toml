@@ -1,0 +1,10 @@
+[package]
+name = "zterm-v3-config"
+version = "3.0.0"
+edition = "2021"
+
+[dependencies]
+pipeline_runtime.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+zterm-v3-protocol = { path = "../protocol" }

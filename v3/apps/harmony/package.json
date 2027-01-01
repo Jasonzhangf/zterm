@@ -1,0 +1,10 @@
+{
+  "name": "@zterm/v3-app-harmony",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Phase 2 HarmonyOS ArkTS contract skeleton aligned with zterm-v3-abi-ffi (no runtime business logic)",
+  "exports": {
+    "./ffi-contract": "./src/ffi-contract.json"
+  }
+}

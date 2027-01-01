@@ -1,0 +1,10 @@
+[package]
+name = "zterm-v3-exec-virtual-mic"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+zterm-v3-l1-remote-window = { path = "../../chips/l1-remote-window" }

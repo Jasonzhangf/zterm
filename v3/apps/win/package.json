@@ -1,0 +1,17 @@
+{
+  "name": "@zterm/v3-app-win",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Thin Electron host shell contract for Windows (window/tray + WezTerm/Win32 native bridge boundary)",
+  "main": "./src/shell-contract.mjs",
+  "exports": {
+    ".": "./src/shell-contract.mjs"
+  },
+  "scripts": {
+    "test": "node --test src/shell-contract.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

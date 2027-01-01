@@ -1,0 +1,17 @@
+{
+  "name": "@zterm/v3-app-mac",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Thin Electron host shell contract for macOS (window/menu/shortcut/tray + persistent Keychain code-signing resolver)",
+  "main": "./src/shell-contract.mjs",
+  "exports": {
+    ".": "./src/shell-contract.mjs"
+  },
+  "scripts": {
+    "test": "node --test src/shell-contract.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

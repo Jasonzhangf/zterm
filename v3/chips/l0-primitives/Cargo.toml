@@ -1,0 +1,10 @@
+[package]
+name = "zterm-v3-l0"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+pipeline_runtime.workspace = true
+appsdk-chip-compiler.workspace = true
+appsdk-table-engine.workspace = true

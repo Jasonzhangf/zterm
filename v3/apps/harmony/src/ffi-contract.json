@@ -1,0 +1,51 @@
+{
+  "platform": "harmony",
+  "phase": 2,
+  "status": "skeleton",
+  "host_shell": "arkts",
+  "ffi_crate": "zterm-v3-abi-ffi",
+  "ffi_source": "chips/abi-ffi/src/lib.rs",
+  "ffi_abi_version": 1,
+  "protocol_major": 3,
+  "rex_api_revision": 24,
+  "status_codes": {
+    "Ok": 0,
+    "InvalidArgument": -1,
+    "NullPointer": -2,
+    "VersionMismatch": -3,
+    "NotImplementedPhase2": -4
+  },
+  "types": {
+    "ZtermFfiVersionInfo": {
+      "repr": "C",
+      "fields": [
+        { "name": "abi_version", "type": "u32" },
+        { "name": "protocol_major", "type": "u16" },
+        { "name": "_reserved", "type": "u16" },
+        { "name": "rex_api_revision", "type": "u32" }
+      ]
+    },
+    "ZtermFfiHandle": {
+      "repr": "C",
+      "opaque": true
+    }
+  },
+  "entrypoints": [
+    {
+      "symbol": "zterm_v3_ffi_abi_version",
+      "signature": "() -> u32"
+    },
+    {
+      "symbol": "zterm_v3_ffi_version_info",
+      "signature": "(out: *mut ZtermFfiVersionInfo) -> i32"
+    },
+    {
+      "symbol": "zterm_v3_ffi_handshake_major",
+      "signature": "(peer_major: u16, peer_rex_revision: u32) -> i32"
+    },
+    {
+      "symbol": "zterm_v3_ffi_handle_release",
+      "signature": "(handle: *mut ZtermFfiHandle) -> i32"
+    }
+  ]
+}

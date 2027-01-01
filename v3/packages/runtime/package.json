@@ -1,0 +1,19 @@
+{
+  "name": "@zterm/v3-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./wasm-bridge": "./src/wasm-bridge.mjs",
+    "./frame-assembly": "./src/frame-assembly.mjs",
+    "./legacy-config-importer": "./src/legacy-config-importer.mjs"
+  },
+  "scripts": {
+    "test": "node --test src/runtime.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

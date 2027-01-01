@@ -1,0 +1,18 @@
+{
+  "emulatorSerial": "emulator-5582",
+  "packageName": "com.zterm.v3",
+  "versionName": "3.0.0-alpha.1",
+  "versionCode": 1,
+  "apkPath": "/Volumes/extension/playground/zterm/v3-appsdk-refactor-20261231/v3/apps/android/native/app/build/outputs/apk/debug/app-debug.apk",
+  "wasmImportsCount": 0,
+  "daemonSessionVerified": true,
+  "commandRoundTripVerified": true,
+  "logcatCrashCount": 0,
+  "webConsoleErrorCount": 0,
+  "screenshots": [
+    "/Volumes/extension/playground/zterm/v3-appsdk-refactor-20261231/v3/evidence/android-emulator-l5/01-connections-live.png",
+    "/Volumes/extension/playground/zterm/v3-appsdk-refactor-20261231/v3/evidence/android-emulator-l5/02-workspace-roundtrip.png",
+    "/Volumes/extension/playground/zterm/v3-appsdk-refactor-20261231/v3/evidence/android-emulator-l5/03-diagnostics-wasm-ota.png"
+  ],
+  "cleanupVerified": true
+}

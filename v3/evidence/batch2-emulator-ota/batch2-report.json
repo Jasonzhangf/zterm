@@ -1,0 +1,43 @@
+{
+  "emulatorSerial": "emulator-5582",
+  "packageName": "com.zterm.v3",
+  "publishedToRelay": false,
+  "baseline": {
+    "versionCode": 2,
+    "versionName": "3.0.0-alpha.2",
+    "firstInstallTime": "2026-12-31 20:57:05",
+    "lastUpdateTime": "2026-12-31 21:06:15",
+    "dataDir": "/data/user/0/com.zterm.v3"
+  },
+  "upgraded": {
+    "versionCode": 2,
+    "versionName": "3.0.0-alpha.2",
+    "firstInstallTime": "2026-12-31 20:57:05",
+    "lastUpdateTime": "2026-12-31 21:07:54",
+    "dataDir": "/data/user/0/com.zterm.v3"
+  },
+  "rollbackSlot": {
+    "versionCode": 3,
+    "versionName": "3.0.0-alpha.2.1",
+    "firstInstallTime": "2026-12-31 20:57:05",
+    "lastUpdateTime": "2026-12-31 21:08:31",
+    "dataDir": "/data/user/0/com.zterm.v3"
+  },
+  "latestManifestPath": "/Volumes/extension/playground/zterm/v3-appsdk-refactor-20261231/v3/update-dist/latest.json",
+  "firstInstallTimePreserved": true,
+  "dataDirPreserved": true,
+  "lastUpdateTimeMonotonic": true,
+  "localStorageHostPersisted": true,
+  "daemonRoundTripVerified": true,
+  "wrapModeVerified": true,
+  "requestIdPlaceholderVerified": true,
+  "alpha2LogcatCrashCount": 0,
+  "alpha2WebConsoleErrorCount": 0,
+  "rollbackLogcatCrashCount": 0,
+  "rollbackWebConsoleErrorCount": 0,
+  "screenshots": [
+    "/Volumes/extension/playground/zterm/v3-appsdk-refactor-20261231/v3/evidence/batch2-emulator-ota/01-alpha2-workspace-wrap.png",
+    "/Volumes/extension/playground/zterm/v3-appsdk-refactor-20261231/v3/evidence/batch2-emulator-ota/02-alpha2-diagnostics-request-id.png"
+  ],
+  "cleanupVerified": true
+}
