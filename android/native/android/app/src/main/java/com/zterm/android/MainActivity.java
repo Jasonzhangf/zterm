@@ -610,6 +610,19 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        int actionMasked = ev != null ? ev.getActionMasked() : -1;
+        if (actionMasked == MotionEvent.ACTION_DOWN) {
+            ImeAnchorPlugin.notifyActivityTouchStart();
+        }
+        boolean handled = super.dispatchTouchEvent(ev);
+        if (actionMasked == MotionEvent.ACTION_UP || actionMasked == MotionEvent.ACTION_CANCEL) {
+            ImeAnchorPlugin.notifyActivityTouchEnd();
+        }
+        return handled;
+    }
+
+    @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (gamepadCaptureActive) {
             int src = event.getSource();

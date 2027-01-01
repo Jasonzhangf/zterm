@@ -1021,6 +1021,48 @@ describe('RemoteWindowOverlay gesture matrix', () => {
     expect(scrollPayloads(sendInput).length).toBeGreaterThan(0);
   });
 
+  it('completes a touch tap click across transient window blur while page stays visible in touch and mouse modes', async () => {
+    for (const mode of ['touch', 'mouse'] as const) {
+      window.localStorage.setItem(REMOTE_WINDOW_INPUT_MODE_STORAGE_KEY, mode);
+      const { sendInput, surface } = await openRemoteWindow(true);
+      const pointerId = nextPointerId();
+      fireEvent.pointerDown(surface, touchOptions(pointerId, 150, 100, 1000));
+      window.dispatchEvent(new Event('blur'));
+      await act(async () => {});
+      await releasePointer(surface, pointerId, 150, 100);
+      expect(nonScrollPayloads(sendInput).map(({ event }) => event.kind)).toEqual(['click']);
+      cleanup();
+      window.localStorage.removeItem(REMOTE_WINDOW_INPUT_MODE_STORAGE_KEY);
+    }
+  });
+
+  it('does not steal DOM focus on touch pointerDown while keeping mouse pointerDown focus', async () => {
+    const { surface } = await openRemoteWindow(true);
+    const otherButton = document.createElement('button');
+    document.body.appendChild(otherButton);
+    try {
+      otherButton.focus();
+      expect(document.activeElement).toBe(otherButton);
+      const touchId = nextPointerId();
+      fireEvent.pointerDown(surface, touchOptions(touchId, 150, 100, 1000));
+      expect(document.activeElement).toBe(otherButton);
+      await releasePointer(surface, touchId, 150, 100);
+
+      fireEvent.pointerDown(surface, {
+        pointerId: nextPointerId(),
+        pointerType: 'mouse',
+        clientX: 150,
+        clientY: 100,
+        button: 0,
+        buttons: 1,
+        timeStamp: 1200,
+      });
+      expect(document.activeElement).toBe(surface);
+    } finally {
+      otherButton.remove();
+    }
+  });
+
   it('releases an outstanding remote drag exactly once on lost pointer capture', async () => {
     const { sendInput, surface } = await openRemoteWindow(true);
     vi.useFakeTimers();

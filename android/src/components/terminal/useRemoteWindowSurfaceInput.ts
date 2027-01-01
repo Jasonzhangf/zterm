@@ -637,7 +637,6 @@ return undefined;
       .__ztermRemoteAudioPlayer?.unlock?.(24000);
     publishRemoteWindowInputContext();
     setPicture('operate');
-    event.currentTarget.focus();
     setPointerCaptureSafely(event.currentTarget, event.pointerId);
     surfacePointersRef.current.set(event.pointerId, { clientX: event.clientX, clientY: event.clientY });
     clearLongPressTimer();
@@ -675,7 +674,9 @@ requestBoundVideoPlayback();
 if ((event.pointerType === 'mouse' && event.button > 2)) return undefined;
 if ((!adjusting)) publishRemoteWindowInputContext();
 if ((touchMode === 'direct' && surfacePointersRef.current.size === 0)) setPicture('operate');
-event.currentTarget.focus();
+if (event.pointerType !== 'touch') {
+  event.currentTarget.focus();
+}
 setPointerCaptureSafely(event.currentTarget, event.pointerId);
 surfacePointersRef.current.set(event.pointerId, {
       clientX: event.clientX,
@@ -1267,10 +1268,19 @@ return undefined;
   };
 
   useEffect(() => {
-    const handleWindowBlur = () => settleGestureSequence();
+    const handleWindowBlur = () => {
+      const pageHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+      const hasHeldRemoteDrag =
+        surfaceGestureRef.current?.mode === 'actionDrag'
+        || Boolean(virtualMouseGestureRef.current?.draggingSelection);
+      if (!pageHidden && !hasHeldRemoteDrag && surfacePointersRef.current.size > 0) {
+        return;
+      }
+      settleGestureSequence();
+    };
     window.addEventListener('blur', handleWindowBlur);
     return () => window.removeEventListener('blur', handleWindowBlur);
-  }, [settleGestureSequence]);
+  }, [settleGestureSequence, surfaceGestureRef, surfacePointersRef, virtualMouseGestureRef]);
 
   const handleVideoSurfaceLostPointerCapture = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
 if ((!surfacePointersRef.current.has(event.pointerId))) return undefined;

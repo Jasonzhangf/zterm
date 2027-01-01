@@ -99,10 +99,87 @@ public class ImeAnchorPlugin extends Plugin {
         )));
     }
 
+    static final class TouchFocusRestoreCoordinator {
+        enum Action {
+            NOOP,
+            DEFER_UNTIL_TOUCH_END,
+            SCHEDULE_IMMEDIATE_RESTORE,
+            SCHEDULE_POST_TOUCH_RESTORE,
+        }
+
+        private boolean touchGestureInProgress = false;
+        private boolean pendingRestoreAfterTouch = false;
+
+        boolean isTouchGestureInProgress() {
+            return touchGestureInProgress;
+        }
+
+        boolean hasPendingRestoreAfterTouch() {
+            return pendingRestoreAfterTouch;
+        }
+
+        boolean onTouchDown() {
+            touchGestureInProgress = true;
+            return true;
+        }
+
+        Action onAnchorFocusLost(boolean shouldMaintainAnchor) {
+            if (!shouldMaintainAnchor) {
+                return Action.NOOP;
+            }
+            if (touchGestureInProgress) {
+                pendingRestoreAfterTouch = true;
+                return Action.DEFER_UNTIL_TOUCH_END;
+            }
+            return Action.SCHEDULE_IMMEDIATE_RESTORE;
+        }
+
+        Action onTouchEnd(boolean shouldRestoreAnchor) {
+            touchGestureInProgress = false;
+            if (pendingRestoreAfterTouch || shouldRestoreAnchor) {
+                pendingRestoreAfterTouch = false;
+                return Action.SCHEDULE_POST_TOUCH_RESTORE;
+            }
+            return Action.NOOP;
+        }
+
+        boolean deferIfTouchInProgress() {
+            if (touchGestureInProgress) {
+                pendingRestoreAfterTouch = true;
+                return true;
+            }
+            return false;
+        }
+
+        boolean onAnchorDisabled() {
+            pendingRestoreAfterTouch = false;
+            return true;
+        }
+
+        boolean canRestoreNow(boolean shouldMaintainAnchor) {
+            return shouldMaintainAnchor && !touchGestureInProgress;
+        }
+    }
+
+    private static final long FOCUS_RESTORE_IDLE_DELAY_MS = 32L;
+    private static final long FOCUS_RESTORE_POST_TOUCH_DELAY_MS = 80L;
+    private static volatile ImeAnchorPlugin activeInstance;
+
     private ImeAnchorEditText imeEditText;
     private FrameLayout rootView;
     private ViewTreeObserver.OnGlobalLayoutListener keyboardLayoutListener;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final TouchFocusRestoreCoordinator touchFocusCoordinator = new TouchFocusRestoreCoordinator();
+    private final Runnable focusRestoreRunnable = () -> {
+        if (imeEditText == null || imeEditText.hasFocus()) {
+            return;
+        }
+        if (!touchFocusCoordinator.canRestoreNow(shouldMaintainAnchor())) {
+            return;
+        }
+        Log.i(TAG, "imeEditText focus lost while terminal IME active; restoring anchor focus");
+        requestFocusAndShowKeyboard();
+    };
     private boolean suppressTextChange = false;
     private boolean suppressFrameworkEditableDispatch = false;
     private boolean pasteInProgress = false;
@@ -111,11 +188,76 @@ public class ImeAnchorPlugin extends Plugin {
     private int lastKeyboardHeight = 0;
     private final ImeAnchorInputLogic inputLogic = new ImeAnchorInputLogic();
 
+    static void notifyActivityTouchStart() {
+        ImeAnchorPlugin instance = activeInstance;
+        if (instance != null) {
+            instance.onActivityTouchStart();
+        }
+    }
+
+    static void notifyActivityTouchEnd() {
+        ImeAnchorPlugin instance = activeInstance;
+        if (instance != null) {
+            instance.onActivityTouchEnd();
+        }
+    }
+
+    private boolean shouldMaintainAnchor() {
+        return imeEditText != null
+            && pendingShowRequest
+            && imeEditText.hasWindowFocus()
+            && imeEditText.isAttachedToWindow()
+            && imeEditText.isFocusable();
+    }
+
+    private void cancelScheduledFocusRestore() {
+        mainHandler.removeCallbacks(focusRestoreRunnable);
+    }
+
+    private void scheduleFocusRestore(long delayMs) {
+        cancelScheduledFocusRestore();
+        mainHandler.postDelayed(focusRestoreRunnable, delayMs);
+    }
+
+    private void onActivityTouchStart() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post(this::onActivityTouchStart);
+            return;
+        }
+        if (touchFocusCoordinator.onTouchDown()) {
+            cancelScheduledFocusRestore();
+        }
+    }
+
+    private void onActivityTouchEnd() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post(this::onActivityTouchEnd);
+            return;
+        }
+        boolean shouldRestoreIfUnfocused = shouldMaintainAnchor() && !imeEditText.hasFocus();
+        TouchFocusRestoreCoordinator.Action action = touchFocusCoordinator.onTouchEnd(shouldRestoreIfUnfocused);
+        if (action == TouchFocusRestoreCoordinator.Action.SCHEDULE_POST_TOUCH_RESTORE) {
+            Log.i(TAG, "touch ended while terminal IME active; deferring anchor focus restore by "
+                + FOCUS_RESTORE_POST_TOUCH_DELAY_MS + "ms");
+            scheduleFocusRestore(FOCUS_RESTORE_POST_TOUCH_DELAY_MS);
+        }
+    }
+
     @Override
     public void load() {
         super.load();
+        activeInstance = this;
         Log.d(TAG, "load()");
         getActivity().runOnUiThread(this::ensureImeAnchor);
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        cancelScheduledFocusRestore();
+        if (activeInstance == this) {
+            activeInstance = null;
+        }
+        super.handleOnDestroy();
     }
 
     @PluginMethod
@@ -135,6 +277,9 @@ public class ImeAnchorPlugin extends Plugin {
         getActivity().runOnUiThread(() -> {
             Log.i(TAG, "hide()");
             pendingShowRequest = false;
+            if (touchFocusCoordinator.onAnchorDisabled()) {
+                cancelScheduledFocusRestore();
+            }
             hideKeyboard();
             setTerminalAnchorInputEnabled(false);
             call.resolve();
@@ -146,6 +291,9 @@ public class ImeAnchorPlugin extends Plugin {
         getActivity().runOnUiThread(() -> {
             Log.i(TAG, "blur()");
             pendingShowRequest = false;
+            if (touchFocusCoordinator.onAnchorDisabled()) {
+                cancelScheduledFocusRestore();
+            }
             if (imeEditText != null) {
                 imeEditText.clearFocus();
             }
@@ -179,6 +327,9 @@ public class ImeAnchorPlugin extends Plugin {
             if (imeEditText != null) {
                 if (active) {
                     pendingShowRequest = false;
+                    if (touchFocusCoordinator.onAnchorDisabled()) {
+                        cancelScheduledFocusRestore();
+                    }
                 }
                 setTerminalAnchorInputEnabled(false);
             }
@@ -276,23 +427,17 @@ public class ImeAnchorPlugin extends Plugin {
                     + " windowFocus=" + view.hasWindowFocus()
                     + " attached=" + view.isAttachedToWindow()
             );
-            if (!hasFocus
-                && pendingShowRequest
-                && view.hasWindowFocus()
-                && view.isAttachedToWindow()
-                && view.isFocusable()) {
-                mainHandler.postDelayed(() -> {
-                    if (imeEditText == null
-                        || !pendingShowRequest
-                        || !imeEditText.isFocusable()
-                        || !imeEditText.isAttachedToWindow()
-                        || !imeEditText.hasWindowFocus()
-                        || imeEditText.hasFocus()) {
-                        return;
-                    }
-                    Log.i(TAG, "imeEditText focus lost while terminal IME active; restoring anchor focus");
-                    requestFocusAndShowKeyboard();
-                }, 32);
+            if (!hasFocus) {
+                TouchFocusRestoreCoordinator.Action action =
+                    touchFocusCoordinator.onAnchorFocusLost(shouldMaintainAnchor());
+                if (action == TouchFocusRestoreCoordinator.Action.DEFER_UNTIL_TOUCH_END) {
+                    Log.i(TAG, "imeEditText focus lost during active touch; deferring restore until touch end");
+                    cancelScheduledFocusRestore();
+                } else if (action == TouchFocusRestoreCoordinator.Action.SCHEDULE_IMMEDIATE_RESTORE) {
+                    scheduleFocusRestore(FOCUS_RESTORE_IDLE_DELAY_MS);
+                }
+            } else {
+                cancelScheduledFocusRestore();
             }
         });
 
@@ -359,6 +504,9 @@ public class ImeAnchorPlugin extends Plugin {
             if (!keyboardVisible && pendingShowRequest) {
                 pendingShowRequest = false;
                 setTerminalAnchorInputEnabled(false);
+                if (touchFocusCoordinator.onAnchorDisabled()) {
+                    cancelScheduledFocusRestore();
+                }
             }
             Log.i(TAG, "keyboardState(): visible=" + keyboardVisible + " height=" + keyboardHeight);
             JSObject payload = new JSObject();
@@ -617,6 +765,11 @@ public class ImeAnchorPlugin extends Plugin {
             return;
         }
 
+        if (touchFocusCoordinator.deferIfTouchInProgress()) {
+            Log.i(TAG, "showKeyboardWithStableInput(" + reason + "): deferred during active touch");
+            return;
+        }
+
         if (!imeEditText.hasFocus()) {
             imeEditText.requestFocusFromTouch();
             imeEditText.requestFocus();
@@ -638,6 +791,10 @@ public class ImeAnchorPlugin extends Plugin {
         );
         mainHandler.postDelayed(() -> {
             if (imeEditText == null || !pendingShowRequest || !imeEditText.hasWindowFocus()) {
+                return;
+            }
+            if (touchFocusCoordinator.deferIfTouchInProgress()) {
+                Log.i(TAG, "showKeyboardWithStableInput(" + reason + "): delayed show deferred during active touch");
                 return;
             }
             if (!imeEditText.hasFocus()) {
