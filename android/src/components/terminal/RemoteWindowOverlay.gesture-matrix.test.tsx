@@ -339,10 +339,66 @@ describe('RemoteWindowOverlay gesture matrix', () => {
     expect(afterPinch).not.toEqual(before);
     expect(remotePayloads(sendInput)).toEqual([]);
     expect(ScreenOrientationPlugin.getDeviceFormFactor).toHaveBeenCalled();
+
+    // Zoomed 1-finger vertical and horizontal drag pan the local projection with zero remote wire.
+    const topBeforeVerticalPan = stylePx(afterPinch.top);
+    const vPan = oneFingerVerticalMove(surface, 'up');
+    await waitFor(() => {
+      expect(stylePx(projectionElement().style.top)).toBeLessThan(topBeforeVerticalPan);
+    });
+    await releasePointer(surface, vPan.pointerId, vPan.endClientX, vPan.endClientY);
+    expect(remotePayloads(sendInput)).toEqual([]);
+
+    const leftBeforeHorizontalPan = stylePx(projectionElement().style.left);
+    const hPanId = nextPointerId();
+    fireEvent.pointerDown(surface, touchOptions(hPanId, 180, 100, 3100));
+    fireEvent.pointerMove(surface, touchOptions(hPanId, 120, 100, 3120));
+    await waitFor(() => {
+      expect(stylePx(projectionElement().style.left)).toBeLessThan(leftBeforeHorizontalPan);
+    });
+    await releasePointer(surface, hPanId, 120, 100);
+    expect(remotePayloads(sendInput)).toEqual([]);
+
+    // Zoomed 1-finger tap without movement still sends remote click at the zoomed/panned coordinates.
+    const panned = {
+      width: projectionElement().style.width,
+      height: projectionElement().style.height,
+      left: projectionElement().style.left,
+      top: projectionElement().style.top,
+    };
+    const tapId = nextPointerId();
+    fireEvent.pointerDown(surface, touchOptions(tapId, 140, 110, 3200));
+    await releasePointer(surface, tapId, 140, 110);
+    expect(remotePayloads(sendInput)).toHaveLength(1);
+    const tapEvent = remotePayloads(sendInput)[0].event;
+    expect(tapEvent.kind).toBe('click');
+    expect(tapEvent.normalizedX).toBeCloseTo((140 - stylePx(panned.left)) / stylePx(panned.width), 4);
+    expect(tapEvent.normalizedY).toBeCloseTo((110 - stylePx(panned.top)) / stylePx(panned.height), 4);
+
+    // Zoomed 2-finger vertical drag passes scrolling through to remote without changing local zoom/pan.
+    sendInput.mockClear();
     const scroll = twoFingerVerticalMove(surface, 'up');
     await releasePair(surface, scroll.firstPointerId, scroll.secondPointerId, scroll.endFirstX, scroll.endSecondX, scroll.endClientY);
     expectOnlyVerticalRemoteScrolls(sendInput);
-    expect({ width: content.style.width, height: content.style.height, left: content.style.left, top: content.style.top }).toEqual(afterPinch);
+    expect({ width: content.style.width, height: content.style.height, left: content.style.left, top: content.style.top }).toEqual(panned);
+
+    // Pinching back to 1x restores 1-finger remote scroll.
+    sendInput.mockClear();
+    const pinchIn = pinchMove(surface, 'in');
+    await waitFor(() => {
+      expect(stylePx(projectionElement().style.width)).toBeLessThanOrEqual(fitWidth() + 1);
+      expect(stylePx(projectionElement().style.width)).toBeGreaterThan(fitWidth() - 1);
+    });
+    await releasePair(surface, pinchIn.firstPointerId, pinchIn.secondPointerId, pinchIn.firstEndX, pinchIn.secondEndX, pinchIn.y);
+    sendInput.mockClear();
+    const unzoomedScroll = oneFingerVerticalMove(surface, 'down');
+    await waitFor(() => {
+      expect(scrollPayloads(sendInput).length).toBeGreaterThan(0);
+    });
+    expectScrollDirection(sendInput, 'down');
+    expectOnlyVerticalRemoteScrolls(sendInput);
+    await releasePointer(surface, unzoomedScroll.pointerId, unzoomedScroll.endClientX, unzoomedScroll.endClientY);
+    expectOnlyVerticalRemoteScrolls(sendInput);
   });
 
   it('adjusts only the local picture, then maps direct input through the zoomed and panned view', async () => {
@@ -386,13 +442,36 @@ describe('RemoteWindowOverlay gesture matrix', () => {
     expect(event.normalizedX).toBeCloseTo((106 - stylePx(adjusted.left)) / stylePx(adjusted.width), 4);
     expect(event.normalizedY).toBeCloseTo((120 - stylePx(adjusted.top)) / stylePx(adjusted.height), 4);
     sendInput.mockClear();
-    const scroll = oneFingerVerticalMove(surface, 'up');
-    await releasePointer(surface, scroll.pointerId, scroll.endClientX, scroll.endClientY);
+    const zoomedPan = oneFingerVerticalMove(surface, 'up');
+    await waitFor(() => {
+      expect(stylePx(content.style.top)).toBeLessThan(stylePx(adjusted.top));
+    });
+    await releasePointer(surface, zoomedPan.pointerId, zoomedPan.endClientX, zoomedPan.endClientY);
+    expect(remotePayloads(sendInput)).toEqual([]);
+    const repanned = content.style;
+    sendInput.mockClear();
+    const twoFingerScroll = twoFingerVerticalMove(surface, 'up');
+    await releasePair(
+      surface,
+      twoFingerScroll.firstPointerId,
+      twoFingerScroll.secondPointerId,
+      twoFingerScroll.endFirstX,
+      twoFingerScroll.endSecondX,
+      twoFingerScroll.endClientY,
+    );
     expectOnlyVerticalRemoteScrolls(sendInput);
-    expect(content.style).toEqual(adjusted);
+    expect(content.style).toEqual(repanned);
     clickPictureAction('调整画面');
     clickPictureAction('还原画面');
     expect(content.style).toEqual(before);
+    clickPictureAction('结束调整');
+    sendInput.mockClear();
+    const restoredScroll = oneFingerVerticalMove(surface, 'up');
+    await waitFor(() => {
+      expect(scrollPayloads(sendInput).length).toBeGreaterThan(0);
+    });
+    await releasePointer(surface, restoredScroll.pointerId, restoredScroll.endClientX, restoredScroll.endClientY);
+    expectOnlyVerticalRemoteScrolls(sendInput);
   });
 
   it('keeps the saved tablet mouse preference across picture adjustment and settles active drag once', async () => {
