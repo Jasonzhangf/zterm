@@ -8,6 +8,6 @@ apps/android/native/local.properties
 update-dist/*.apk
 
 # Large local empirical artifacts (keep lightweight JSON reports tracked)
-evidence/**/logcat-check.txt
+evidence/**/logcat-*.txt
 evidence/**/*.log
 evidence/**/*.png

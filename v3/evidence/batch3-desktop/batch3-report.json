@@ -1,0 +1,64 @@
+{
+  "batch": "batch3-desktop",
+  "timestampUtc": "2027-01-01T05:15:56.042748+00:00",
+  "binaryPath": "/Volumes/Intel/cargo-target/debug/zterm",
+  "wasmPath": "/Volumes/Intel/cargo-target/wasm32-unknown-unknown/release/zterm_v3_abi_wasm.wasm",
+  "resolvedMacSignIdentity": "Apple Development: 2094423@qq.com (KP5U6FRSFY)",
+  "dualPhysicalHostStreamingStatus": "pending-second-physical-host",
+  "macPersistentSignIdentityResolved": true,
+  "adHocRejected": true,
+  "systemApplicationsUntouched": true,
+  "desktopAssetBundleVerified": true,
+  "winBridgeContractVerified": true,
+  "cleanupVerified": true,
+  "electronAudit": {
+    "nodeCheckPassed": true,
+    "contextIsolationTrue": true,
+    "nodeIntegrationFalse": true,
+    "sandboxTrue": true,
+    "hasShadowFalse": true,
+    "zeroCustomEvent": true,
+    "zeroCrossAppImports": true,
+    "loadsSharedUiKit": true,
+    "winBridgeRejectsStaleBounds": true,
+    "winBridgeAcceptsLiveBounds": true
+  },
+  "assetAndApiChecks": {
+    "assetStatus": {
+      "index.html": 200,
+      "src/styles.css": 200,
+      "src/web-app.mjs": 200,
+      "src/wasm-web.mjs": 200,
+      "zterm_v3_abi_wasm.wasm": 200
+    },
+    "allAssetsHttp200": true,
+    "wasmContentType": "application/wasm",
+    "wasmMimeIsApplicationWasm": true,
+    "wasmImportsCount": 0,
+    "handshakeHttpStatus": 200,
+    "handshakeOutcome": "accept",
+    "sessionsHttpStatus": 200,
+    "fileWindowHttpStatus": 200,
+    "fileWindowWireChunkBytes": 16384,
+    "relayHealthHttpStatus": 200
+  },
+  "adHocExitCodes": {
+    "dash": 1,
+    "adhoc": 1
+  },
+  "cleanup": {
+    "daemonPortClosed": true,
+    "relayPortClosed": true,
+    "staticServerPortClosed": true
+  },
+  "checks": {
+    "electronStaticSecurityAndBoundary": true,
+    "macPersistentSignIdentityResolved": true,
+    "adHocRejected": true,
+    "desktopAssetBundleVerified": true,
+    "winBridgeContractVerified": true,
+    "systemApplicationsUntouched": true,
+    "cleanupVerified": true
+  },
+  "allPassed": true
+}
