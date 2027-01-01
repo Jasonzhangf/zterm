@@ -1,11 +1,12 @@
-import { FILE_BROWSER_ENTRY_OPEN_TABLE, FILE_VERIFICATION_FAST_PATH_TABLE, FILE_REMOTE_PANEL_STATE_TABLE, FILE_LOCAL_PANEL_STATE_TABLE } from './file-transfer-sheet-policy.tables.generated';
+import {
+  FILE_BROWSER_ENTRY_OPEN_TABLE,
+  FILE_VERIFICATION_FAST_PATH_TABLE,
+  FILE_REMOTE_PANEL_STATE_TABLE,
+  FILE_LOCAL_PANEL_STATE_TABLE,
+} from './file-transfer-sheet-policy.tables.generated';
 // @policy-table
-import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
+import { evalV3ChipCold } from '@zterm/shared/chips/v3-chip-wasm';
 import type { FileEntry } from '../../lib/types';
-
-// ---------------------------------------------------------------------------
-// 1. File Browser Entry Open Disposition (@table:decisions + decideWorkspaceExact)
-// ---------------------------------------------------------------------------
 
 export type FileEntryOpenIntent =
   | 'enter-directory'
@@ -20,7 +21,6 @@ export type FileEntryOpenDispositionRow = {
   readonly intent: FileEntryOpenIntent;
 };
 
-
 export interface FileEntryOpenIntentInput {
   readonly isDirectory: boolean;
   readonly canPreviewText: boolean;
@@ -30,22 +30,6 @@ export interface FileEntryOpenIntentInput {
 export interface FileEntryOpenIntentOutput {
   readonly intent: FileEntryOpenIntent;
 }
-
-export function decideFileEntryOpenIntent(
-  facts: FileEntryOpenIntentInput,
-): FileEntryOpenIntentOutput {
-  return {
-        intent: decideWorkspaceExact(FILE_BROWSER_ENTRY_OPEN_TABLE, {
-          isDirectory: facts.isDirectory,
-          canPreviewText: facts.canPreviewText,
-          browserMode: facts.browserMode,
-        }).intent,
-      };
-}
-
-// ---------------------------------------------------------------------------
-// 2. File Verification Fast-Path Policy (@table:decisions + decideWorkspaceExact)
-// ---------------------------------------------------------------------------
 
 export type FileVerificationFastPathAction =
   | 'noop-inactive'
@@ -63,7 +47,6 @@ export type FileVerificationFastPathRow = {
   readonly hasMatchingRemoteFile: boolean | undefined;
   readonly action: FileVerificationFastPathAction;
 };
-
 
 export interface FileVerificationFastPathTarget {
   readonly remotePath: string;
@@ -91,89 +74,6 @@ export interface FileVerificationFastPathOutput {
   readonly retryDelayMs: number;
 }
 
-export function decideFileVerificationFastPath(
-  input: FileVerificationFastPathInput,
-): FileVerificationFastPathOutput {
-  const stage0: {
-        readonly input: FileVerificationFastPathInput;
-        readonly matchedFileEntry: Pick<FileEntry, 'name' | 'type' | 'size'> | null;
-        readonly isActiveWithTarget: boolean;
-        readonly hasDaemonScope: boolean;
-        readonly hasExplicitByteSize: boolean;
-        readonly remotePathAligned: boolean;
-        readonly hasMatchingRemoteFile: boolean;
-      } = ((input: FileVerificationFastPathInput): {
-        readonly input: FileVerificationFastPathInput;
-        readonly matchedFileEntry: Pick<FileEntry, 'name' | 'type' | 'size'> | null;
-        readonly isActiveWithTarget: boolean;
-        readonly hasDaemonScope: boolean;
-        readonly hasExplicitByteSize: boolean;
-        readonly remotePathAligned: boolean;
-        readonly hasMatchingRemoteFile: boolean;
-      } => {
-        const target = input.fastPathTarget;
-        const matchedCandidate = target
-          ? input.remoteEntries.find((entry) => entry.name === target.fileName)
-          : undefined;
-        const matchedFileEntry =
-          matchedCandidate && matchedCandidate.type === 'file'
-            ? matchedCandidate
-            : null;
-        return {
-          input,
-          matchedFileEntry,
-          isActiveWithTarget: input.open && target !== null,
-          hasDaemonScope: input.daemonFileScopeId.length > 0,
-          hasExplicitByteSize: typeof target?.size === 'number',
-          remotePathAligned: target ? target.remotePath === input.currentRemotePath : false,
-          hasMatchingRemoteFile: matchedFileEntry !== null,
-        };
-      })(input);
-  return ((facts: {
-        readonly input: FileVerificationFastPathInput;
-        readonly matchedFileEntry: Pick<FileEntry, 'name' | 'type' | 'size'> | null;
-        readonly isActiveWithTarget: boolean;
-        readonly hasDaemonScope: boolean;
-        readonly hasExplicitByteSize: boolean;
-        readonly remotePathAligned: boolean;
-        readonly hasMatchingRemoteFile: boolean;
-      }): FileVerificationFastPathOutput => {
-        const row = decideWorkspaceExact(FILE_VERIFICATION_FAST_PATH_TABLE, {
-          isActiveWithTarget: facts.isActiveWithTarget,
-          hasDaemonScope: facts.hasDaemonScope,
-          hasExplicitByteSize: facts.hasExplicitByteSize,
-          remotePathAligned: facts.remotePathAligned,
-          hasMatchingRemoteFile: facts.hasMatchingRemoteFile,
-        });
-        const target = facts.input.fastPathTarget;
-        const downloadSpec: FileVerificationFastPathDownloadSpec | null = (
-          row.action === 'download-with-explicit-size'
-          && target
-          && typeof target.size === 'number'
-        ) ? {
-            fileName: target.fileName,
-            size: target.size,
-            remoteDir: target.remotePath,
-          } : (
-            row.action === 'download-matched-remote-entry'
-            && facts.matchedFileEntry
-          ) ? {
-              fileName: facts.matchedFileEntry.name,
-              size: facts.matchedFileEntry.size,
-              remoteDir: facts.input.currentRemotePath,
-            } : null;
-        return {
-          action: row.action,
-          downloadSpec,
-          retryDelayMs: 350,
-        };
-      })(stage0);
-}
-
-// ---------------------------------------------------------------------------
-// 3. File Remote Panel State Projection (@table:decisions + decideWorkspaceExact)
-// ---------------------------------------------------------------------------
-
 export type FileRemotePanelViewState =
   | 'loading'
   | 'error'
@@ -187,7 +87,6 @@ export type FileRemotePanelStateRow = {
   readonly viewState: FileRemotePanelViewState;
 };
 
-
 export interface FileRemotePanelStateInput {
   readonly remoteLoading: boolean;
   readonly remoteError: string | null | undefined;
@@ -198,49 +97,6 @@ export interface FileRemotePanelStateOutput {
   readonly viewState: FileRemotePanelViewState;
   readonly errorText: string;
 }
-
-export function decideFileRemotePanelState(
-  input: FileRemotePanelStateInput,
-): FileRemotePanelStateOutput {
-  const stage0: {
-        readonly remoteLoading: boolean;
-        readonly hasRemoteError: boolean;
-        readonly hasVisibleEntries: boolean;
-        readonly remoteError: string;
-      } = ((input: FileRemotePanelStateInput): {
-        readonly remoteLoading: boolean;
-        readonly hasRemoteError: boolean;
-        readonly hasVisibleEntries: boolean;
-        readonly remoteError: string;
-      } => ({
-        remoteLoading: input.remoteLoading,
-        hasRemoteError: Boolean(input.remoteError),
-        hasVisibleEntries: input.visibleEntryCount > 0,
-        remoteError: input.remoteError || '',
-      }))(input);
-  return ((facts: {
-        readonly remoteLoading: boolean;
-        readonly hasRemoteError: boolean;
-        readonly hasVisibleEntries: boolean;
-        readonly remoteError: string;
-      }): FileRemotePanelStateOutput => {
-        const row = decideWorkspaceExact(FILE_REMOTE_PANEL_STATE_TABLE, {
-          remoteLoading: facts.remoteLoading,
-          hasRemoteError: facts.hasRemoteError,
-          hasVisibleEntries: facts.hasVisibleEntries,
-        });
-        return {
-          viewState: row.viewState,
-          errorText: facts.remoteError
-            ? `远程目录读取失败：${facts.remoteError}`
-            : '',
-        };
-      })(stage0);
-}
-
-// ---------------------------------------------------------------------------
-// 4. File Local Panel State Projection (@table:decisions + decideWorkspaceExact)
-// ---------------------------------------------------------------------------
 
 export type FileLocalPanelViewState =
   | 'loading'
@@ -257,7 +113,6 @@ export type FileLocalPanelStateRow = {
   readonly viewState: FileLocalPanelViewState;
 };
 
-
 export interface FileLocalPanelStateInput {
   readonly localLoading: boolean;
   readonly localPermissionGranted: boolean | null;
@@ -271,49 +126,112 @@ export interface FileLocalPanelStateOutput {
   readonly statusMessage: string;
 }
 
+interface RawDownloadSpec {
+  readonly file_name: string;
+  readonly size: number;
+  readonly remote_dir: string;
+}
+
+function toWireTarget(target: FileVerificationFastPathTarget) {
+  return { remote_path: target.remotePath, file_name: target.fileName, size: target.size ?? null };
+}
+
+function toWireEntry(entry: Pick<FileEntry, 'name' | 'type' | 'size'>) {
+  return { name: entry.name, is_file: entry.type === 'file', size: entry.size };
+}
+
+function toDownloadSpec(raw: RawDownloadSpec | null | undefined): FileVerificationFastPathDownloadSpec | null {
+  const hasSpec = raw !== null && raw !== undefined;
+  const specMap: Record<'true' | 'false', FileVerificationFastPathDownloadSpec | null> = {
+    true: { fileName: raw?.file_name ?? '', size: raw?.size ?? 0, remoteDir: raw?.remote_dir ?? '' },
+    false: null,
+  };
+  return specMap[String(hasSpec) as 'true' | 'false'];
+}
+
+export const decideFileEntryOpenIntent = function decideFileEntryOpenIntentImpl(
+  facts: FileEntryOpenIntentInput,
+): FileEntryOpenIntentOutput {
+  return evalV3ChipCold('file_entry_open_intent', {
+    is_directory: facts.isDirectory,
+    can_preview_text: facts.canPreviewText,
+    browser_mode: facts.browserMode,
+  });
+};
+
+export const decideFileVerificationFastPath = function decideFileVerificationFastPathImpl(
+  input: FileVerificationFastPathInput,
+): FileVerificationFastPathOutput {
+  const targetMap: Record<'true' | 'false', ReturnType<typeof toWireTarget> | null> = {
+    true: input.fastPathTarget && toWireTarget(input.fastPathTarget),
+    false: null,
+  };
+  const r = evalV3ChipCold<Record<string, unknown>, {
+    readonly action: FileVerificationFastPathAction;
+    readonly download_spec: RawDownloadSpec | null;
+    readonly retry_delay_ms: number;
+  }>('file_verification_fast_path', {
+    open: input.open,
+    fast_path_target: targetMap[String(input.fastPathTarget !== null) as 'true' | 'false'],
+    daemon_file_scope_id: input.daemonFileScopeId,
+    current_remote_path: input.currentRemotePath,
+    remote_entries: Array.from(input.remoteEntries, toWireEntry),
+  });
+  return { action: r.action, downloadSpec: toDownloadSpec(r.download_spec), retryDelayMs: r.retry_delay_ms };
+};
+
+function toRemotePanelReq(i: FileRemotePanelStateInput) {
+  return {
+    remote_loading: i.remoteLoading,
+    remote_error: i.remoteError ?? null,
+    visible_entry_count: i.visibleEntryCount,
+  };
+}
+
+function toLocalPanelReq(i: FileLocalPanelStateInput) {
+  return {
+    local_loading: i.localLoading,
+    local_permission_granted: i.localPermissionGranted,
+    local_permission_error: i.localPermissionError,
+    local_list_error: i.localListError,
+    visible_entry_count: i.visibleEntryCount,
+  };
+}
+
+function evalPanelView<TView extends string>(
+  op: 'remote_panel_state' | 'local_panel_state',
+  req: Record<string, unknown>,
+  textField: 'error_text' | 'status_message',
+): { readonly viewState: TView; readonly text: string } {
+  const r = evalV3ChipCold<Record<string, unknown>, Record<string, string>>(op, req);
+  return { viewState: r.view_state as TView, text: r[textField] };
+}
+
+export function decideFileRemotePanelState(
+  input: FileRemotePanelStateInput,
+): FileRemotePanelStateOutput {
+  const out = evalPanelView<FileRemotePanelViewState>(
+    'remote_panel_state',
+    toRemotePanelReq(input),
+    'error_text',
+  );
+  return { viewState: out.viewState, errorText: out.text };
+}
+
 export function decideFileLocalPanelState(
   input: FileLocalPanelStateInput,
 ): FileLocalPanelStateOutput {
-  const stage0: {
-        readonly input: FileLocalPanelStateInput;
-        readonly permissionExplicitlyDenied: boolean;
-        readonly hasLocalListError: boolean;
-        readonly hasVisibleEntries: boolean;
-      } = ((input: FileLocalPanelStateInput): {
-        readonly input: FileLocalPanelStateInput;
-        readonly permissionExplicitlyDenied: boolean;
-        readonly hasLocalListError: boolean;
-        readonly hasVisibleEntries: boolean;
-      } => ({
-        input,
-        permissionExplicitlyDenied: input.localPermissionGranted === false,
-        hasLocalListError: Boolean(input.localListError),
-        hasVisibleEntries: input.visibleEntryCount > 0,
-      }))(input);
-  return ((facts: {
-        readonly input: FileLocalPanelStateInput;
-        readonly permissionExplicitlyDenied: boolean;
-        readonly hasLocalListError: boolean;
-        readonly hasVisibleEntries: boolean;
-      }): FileLocalPanelStateOutput => {
-        const row = decideWorkspaceExact(FILE_LOCAL_PANEL_STATE_TABLE, {
-          localLoading: facts.input.localLoading,
-          permissionExplicitlyDenied: facts.permissionExplicitlyDenied,
-          hasLocalListError: facts.hasLocalListError,
-          hasVisibleEntries: facts.hasVisibleEntries,
-        });
-        const statusMessageByState: Record<string, string> = {
-          loading: '加载中…',
-          'permission-denied': facts.input.localPermissionError || '本地文件同步需要先授权存储权限。',
-          'list-error': facts.input.localListError || '',
-          empty: '空目录',
-        };
-        const statusMessage = statusMessageByState[row.viewState] ?? '';
-        return {
-          viewState: row.viewState,
-          statusMessage,
-        };
-      })(stage0);
+  const out = evalPanelView<FileLocalPanelViewState>(
+    'local_panel_state',
+    toLocalPanelReq(input),
+    'status_message',
+  );
+  return { viewState: out.viewState, statusMessage: out.text };
 }
 
-export { FILE_BROWSER_ENTRY_OPEN_TABLE, FILE_VERIFICATION_FAST_PATH_TABLE, FILE_REMOTE_PANEL_STATE_TABLE, FILE_LOCAL_PANEL_STATE_TABLE };
+export {
+  FILE_BROWSER_ENTRY_OPEN_TABLE,
+  FILE_VERIFICATION_FAST_PATH_TABLE,
+  FILE_REMOTE_PANEL_STATE_TABLE,
+  FILE_LOCAL_PANEL_STATE_TABLE,
+};

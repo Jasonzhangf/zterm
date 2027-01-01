@@ -41,7 +41,7 @@ export function decideAppUpdateDeliveryAction(
   facts: AppUpdateDeliveryFacts,
   table?: readonly AppUpdateDeliveryPolicyRow[],
 ): AppUpdateDeliveryAction {
-  const request = table ? { ...facts, table } : facts;
+  const request = { ...facts, ...(table && { table }) };
   return evalNetworkWasm<typeof request, { action: AppUpdateDeliveryAction }>(
     'app_update_delivery_decide',
     request,
@@ -62,7 +62,7 @@ export function decideAppUpdateDownloadCompletionAction(
   initiatedSilently: boolean,
   table?: readonly AppUpdateDownloadCompletionPolicyRow[],
 ): AppUpdateDownloadCompletionAction {
-  const request = table ? { initiatedSilently, table } : { initiatedSilently };
+  const request = { initiatedSilently, ...(table && { table }) };
   return evalNetworkWasm<typeof request, { action: AppUpdateDownloadCompletionAction }>(
     'app_update_download_completion_decide',
     request,
@@ -175,23 +175,27 @@ export function evaluateAppUpdateOtaTransition(
       shouldReleaseLock: boolean;
     }
   >('app_update_ota_transition', { memory, event, ctx });
-  return (!outcome.ok || !outcome.nextMemory)
-    ? {
-        ok: false,
-        reason: outcome.refusalReason || `${event.type} invalid in ${memory.state}`,
-      }
-    : {
-        ok: true,
-        plan: {
-          fromState: memory.state,
-          nextState: outcome.nextMemory.state,
-          eventType: event.type,
-          shouldForceRelaunch: outcome.shouldForceRelaunch,
-          shouldReleaseLock: outcome.shouldReleaseLock,
-          reason: outcome.reason,
-          nextMemory: outcome.nextMemory,
-        },
-      };
+  const valid = Boolean(outcome.ok && outcome.nextMemory);
+  const nextMem = outcome.nextMemory ?? memory;
+  const resultByValid: Record<'true' | 'false', AppUpdateOtaTransitionResult> = {
+    false: {
+      ok: false,
+      reason: outcome.refusalReason || `${event.type} invalid in ${memory.state}`,
+    },
+    true: {
+      ok: true,
+      plan: {
+        fromState: memory.state,
+        nextState: nextMem.state,
+        eventType: event.type,
+        shouldForceRelaunch: outcome.shouldForceRelaunch,
+        shouldReleaseLock: outcome.shouldReleaseLock,
+        reason: outcome.reason,
+        nextMemory: nextMem,
+      },
+    },
+  };
+  return resultByValid[String(valid) as 'true' | 'false'];
 }
 
 export function applyAppUpdateOtaEvent(
@@ -200,7 +204,7 @@ export function applyAppUpdateOtaEvent(
   ctx: AppUpdateOtaEvalContext,
 ): { memory: AppUpdateOtaMemory; plan?: AppUpdateOtaTransitionPlan; refusedReason?: string } {
   const result = evaluateAppUpdateOtaTransition(memory, event, ctx);
-  return result.ok
-    ? { memory: result.plan.nextMemory, plan: result.plan }
-    : { memory, refusedReason: result.reason };
+  const okOut = result.ok && { memory: result.plan.nextMemory, plan: result.plan };
+  const errOut = !result.ok && { memory, refusedReason: result.reason };
+  return okOut || errOut || { memory };
 }

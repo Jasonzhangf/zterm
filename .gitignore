@@ -93,4 +93,5 @@ rust/target/
 /packages/shared/src/fsm/table-binding.generated.ts
 /packages/shared/src/remote-window/zterm-network-wasm.generated.ts
 /packages/shared/src/terminal/zterm-terminal-wasm.generated.ts
+/packages/shared/src/chips/v3-chip-wasm.generated.ts
 /.worker-runs/

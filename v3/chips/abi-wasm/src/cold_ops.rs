@@ -45,7 +45,7 @@ pub const COLD_OP_REMOTE_TOUCH: u32 = 6;
 pub const COLD_OP_SCHEDULE_NEXT: u32 = 7;
 pub const COLD_OP_ROUTE_SELECT: u32 = 8;
 
-fn run_json<Req, Resp, F>(req_bytes: &[u8], handler: F) -> Result<Vec<u8>, i32>
+pub(crate) fn run_json<Req, Resp, F>(req_bytes: &[u8], handler: F) -> Result<Vec<u8>, i32>
 where
     Req: DeserializeOwned,
     Resp: Serialize,
@@ -651,6 +651,8 @@ pub fn cold_dispatch_bytes(op_code: u32, req_bytes: &[u8]) -> Result<Vec<u8>, i3
                 endpoint_valid: out.endpoint_valid,
             })
         }),
-        _ => Err(ERR_UNKNOWN_OP),
+        _ => crate::domain_file_ops::dispatch_file_hub_op(op_code, req_bytes)
+            .or_else(|| crate::domain_update_ops::dispatch_app_update_op(op_code, req_bytes))
+            .unwrap_or(Err(ERR_UNKNOWN_OP)),
     }
 }
