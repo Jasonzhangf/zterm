@@ -1,0 +1,61 @@
+{
+  "changes": [
+    {
+      "request": {
+        "authorization": {
+          "original_text": "Execute Wave 1 M0 foundation and M1 protocol/config/12 L0 chips for zterm v3 under v3/ with zero-debt AppSDK 0.1.0048 governance.",
+          "role": "user",
+          "source": "swarm:01c8a6cc-eddf-438b-9340-28dae949cbec/v3-appsdk-refactor-20261231"
+        },
+        "base_version": 0,
+        "operation": "create",
+        "project_id": "zterm-v3",
+        "request_id": "req-v3-m0-m1-bootstrap-001",
+        "requirement_id": "REQ-V3-BOOTSTRAP",
+        "text": "Bootstrap zterm v3 Day-0 zero-debt AppSDK governance root (M0) with single .appsdk/project.json, Cargo/pnpm workspace pinning appsdk 0.1.0048 (rev 625fe40d73673d707fc7233346188f61eb8f7f22), .nncode/checks.toml, 5-gate verify-v3-gates.sh, verify-zterm-v3 empirical skill scaffold, v3 fail-closed protocol crate, canonical config tables, and 12 generic parameterized L0 primitive chips (M1)."
+      },
+      "result": {
+        "authorization": {
+          "original_text": "Execute Wave 1 M0 foundation and M1 protocol/config/12 L0 chips for zterm v3 under v3/ with zero-debt AppSDK 0.1.0048 governance.",
+          "role": "user",
+          "source": "swarm:01c8a6cc-eddf-438b-9340-28dae949cbec/v3-appsdk-refactor-20261231"
+        },
+        "requirement_id": "REQ-V3-BOOTSTRAP",
+        "status": "active",
+        "text": "Bootstrap zterm v3 Day-0 zero-debt AppSDK governance root (M0) with single .appsdk/project.json, Cargo/pnpm workspace pinning appsdk 0.1.0048 (rev 625fe40d73673d707fc7233346188f61eb8f7f22), .nncode/checks.toml, 5-gate verify-v3-gates.sh, verify-zterm-v3 empirical skill scaffold, v3 fail-closed protocol crate, canonical config tables, and 12 generic parameterized L0 primitive chips (M1).",
+        "version": 1
+      },
+      "version": 1
+    },
+    {
+      "request": {
+        "authorization": {
+          "original_text": "Execute Wave 6 P3 UI polish, Batch 1 parallel cutover proof, Batch 2 emulator-only monotonic OTA upgrade and .1 rollback slot proof, repo hygiene, requirements update, and clean local commit on feat/v3-appsdk-refactor-20261231.",
+          "role": "user",
+          "source": "swarm:01c8a6cc-eddf-438b-9340-28dae949cbec/v3-appsdk-refactor-20261231"
+        },
+        "base_version": 0,
+        "operation": "create",
+        "project_id": "zterm-v3",
+        "request_id": "req-v3-m2-m5-batch12-001",
+        "requirement_id": "REQ-V3-M2-M5-BATCH12",
+        "text": "Deliver zterm v3 M2 (6 L1 domain crates, 6 L2 circuits, L0 fan-in >= 2, zero-import abi-wasm, abi-ffi skeleton), M3 (8 pure OS executors, unified zterm-bin CLI/daemon/relay, cli-npm wrapper, shared TS runtime dumb PEP with atomic frame assembly and read-only legacy config importer), M4 (shared flat neutral DESIGN.md ui-kit, typed UI slots, thin Phase 1 android/mac/win shells with persistent Keychain signing resolver, Phase 2 ios/harmony skeletons), M5 (live emulator-5582 com.zterm.v3 L5 APK proof, read-only Batch 0 OTA readiness gate, batched rollout plan), and Wave 6 Batch 1 parallel cutover/rollback plus Batch 2 emulator-only monotonic OTA upgrade and .1 rollback slot proofs."
+      },
+      "result": {
+        "authorization": {
+          "original_text": "Execute Wave 6 P3 UI polish, Batch 1 parallel cutover proof, Batch 2 emulator-only monotonic OTA upgrade and .1 rollback slot proof, repo hygiene, requirements update, and clean local commit on feat/v3-appsdk-refactor-20261231.",
+          "role": "user",
+          "source": "swarm:01c8a6cc-eddf-438b-9340-28dae949cbec/v3-appsdk-refactor-20261231"
+        },
+        "requirement_id": "REQ-V3-M2-M5-BATCH12",
+        "status": "active",
+        "text": "Deliver zterm v3 M2 (6 L1 domain crates, 6 L2 circuits, L0 fan-in >= 2, zero-import abi-wasm, abi-ffi skeleton), M3 (8 pure OS executors, unified zterm-bin CLI/daemon/relay, cli-npm wrapper, shared TS runtime dumb PEP with atomic frame assembly and read-only legacy config importer), M4 (shared flat neutral DESIGN.md ui-kit, typed UI slots, thin Phase 1 android/mac/win shells with persistent Keychain signing resolver, Phase 2 ios/harmony skeletons), M5 (live emulator-5582 com.zterm.v3 L5 APK proof, read-only Batch 0 OTA readiness gate, batched rollout plan), and Wave 6 Batch 1 parallel cutover/rollback plus Batch 2 emulator-only monotonic OTA upgrade and .1 rollback slot proofs.",
+        "version": 1
+      },
+      "version": 2
+    }
+  ],
+  "project_id": "zterm-v3",
+  "schema_version": 1,
+  "version": 2
+}

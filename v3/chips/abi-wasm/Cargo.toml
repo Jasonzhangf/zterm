@@ -1,0 +1,15 @@
+[package]
+name = "zterm-v3-abi-wasm"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+zterm-v3-protocol = { path = "../../protocol" }
+zterm-v3-l1-workspace-projection = { path = "../l1-workspace-projection" }
+zterm-v3-l2 = { path = "../l2-circuits" }

@@ -1,0 +1,13 @@
+[package]
+name = "zterm-v3-exec-source-backend"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+pipeline_runtime.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+zterm-v3-protocol = { path = "../../protocol" }
+zterm-v3-l1-terminal-buffer = { path = "../../chips/l1-terminal-buffer" }
+zterm-v3-l2 = { path = "../../chips/l2-circuits" }

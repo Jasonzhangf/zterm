@@ -1,0 +1,17 @@
+{
+  "name": "@zterm/v3-app-android",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Thin Capacitor host shell contract for Android (single-owner AndroidConnectionService flow watermarks, generation fencing, safe-area/IME inset projection)",
+  "main": "./src/shell-contract.mjs",
+  "exports": {
+    ".": "./src/shell-contract.mjs"
+  },
+  "scripts": {
+    "test": "node --test src/shell-contract.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

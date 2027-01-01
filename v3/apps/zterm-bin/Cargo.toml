@@ -1,0 +1,23 @@
+[package]
+name = "zterm-v3-bin"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "zterm"
+path = "src/main.rs"
+
+[dependencies]
+pipeline_runtime.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+zterm-v3-protocol = { path = "../../protocol" }
+zterm-v3-config = { path = "../../config" }
+zterm-v3-l1-agent-delivery = { path = "../../chips/l1-agent-delivery" }
+zterm-v3-l1-file-hub = { path = "../../chips/l1-file-hub" }
+zterm-v3-l1-transport-mux = { path = "../../chips/l1-transport-mux" }
+zterm-v3-l1-terminal-buffer = { path = "../../chips/l1-terminal-buffer" }
+zterm-v3-l2 = { path = "../../chips/l2-circuits" }
+zterm-v3-exec-source-backend = { path = "../../executors/source-backend" }

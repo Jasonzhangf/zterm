@@ -1,0 +1,13 @@
+[package]
+name = "zterm-v3-exec-media-rs"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+pipeline_runtime.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+zterm-v3-l0 = { path = "../../chips/l0-primitives" }
+zterm-v3-l1-remote-window = { path = "../../chips/l1-remote-window" }
+zterm-v3-l2 = { path = "../../chips/l2-circuits" }

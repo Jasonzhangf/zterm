@@ -1,0 +1,16 @@
+{
+  "name": "@jsonstudio/zterm-cli",
+  "version": "3.0.0-alpha.0",
+  "private": true,
+  "type": "module",
+  "description": "Thin cross-platform native binary launcher for zterm v3 (zero business logic, zero WASM)",
+  "bin": {
+    "zterm": "./bin/zterm.mjs"
+  },
+  "scripts": {
+    "test": "node --test src/resolve-bin.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

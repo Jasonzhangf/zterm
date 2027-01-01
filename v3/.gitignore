@@ -1,0 +1,13 @@
+# Build outputs and caches
+target/
+node_modules/
+apps/android/native/app/build/
+apps/android/native/.gradle/
+apps/android/native/build/
+apps/android/native/local.properties
+update-dist/*.apk
+
+# Large local empirical artifacts (keep lightweight JSON reports tracked)
+evidence/**/logcat-check.txt
+evidence/**/*.log
+evidence/**/*.png

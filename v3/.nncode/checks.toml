@@ -1,0 +1,167 @@
+# zterm v3 nn-code AST & Boundary Rules
+# Single source of truth for incremental code hygiene, cross-platform import
+# isolation, reverse-dependency blocking, and zero handwritten policy control
+# flow in non-Rust layers.
+#
+# Table Standard v1 / reuse / overlap rules are enforced by `appsdk verify v3`.
+# Pure-circuit zero-branch / topology rules are enforced by `chip-netlist`.
+
+use_defaults = true
+
+[[rules]]
+id = "silent-swallow"
+severity = "error"
+message = "Result or exception from a call/await is silently discarded without handling or propagation"
+hint = "Propagate the error with `?`, log/handle it explicitly, or return a typed error."
+exclude_tests = true
+patterns = [
+  { lang = "rust", ast = "let _ = $FN($$$ARGS);" },
+  { lang = "rust", ast = "let _ = $RECV.$METHOD($$$ARGS);" },
+  { lang = "rust", ast = "let _ = $EXPR.await;" },
+  { lang = "typescript", ast = "try { $$$BODY } catch ($ERR) {}" },
+  { lang = "javascript", ast = "try { $$$BODY } catch ($ERR) {}" },
+]
+
+[[rules]]
+id = "allow-suppress"
+severity = "warning"
+message = "Safety, error-handling, or Clippy lint suppression attribute introduced"
+hint = "Resolve the underlying compiler or Clippy diagnostic instead of suppressing it."
+exclude_tests = true
+patterns = [
+  { lang = "rust", ast = "#[allow(unused_must_use)]" },
+  { lang = "rust", ast = "#[allow(unused_results)]" },
+  { lang = "rust", ast = "#[allow(unreachable_patterns)]" },
+  { lang = "rust", ast = "#[allow(improper_ctypes)]" },
+  { lang = "rust", ast = "#[allow(unsafe_code)]" },
+  { lang = "rust", ast = "#[allow(clippy::unwrap_used)]" },
+  { lang = "rust", ast = "#[allow(clippy::expect_used)]" },
+  { lang = "rust", ast = "#[allow(clippy::panic)]" },
+  { lang = "rust", ast = "#[allow(clippy::todo)]" },
+  { lang = "rust", ast = "#[allow(clippy::unimplemented)]" },
+  { lang = "rust", ast = "#[allow(clippy::let_underscore_must_use)]" },
+]
+
+[[rules]]
+id = "no-debug-stubs"
+severity = "error"
+message = "Debug or unfinished stub left in production code"
+hint = "Remove todo!/unimplemented!/dbg!/debugger before committing."
+exclude_tests = true
+patterns = [
+  { lang = "rust", ast = "todo!($$$ARGS)" },
+  { lang = "rust", ast = "unimplemented!($$$ARGS)" },
+  { lang = "rust", ast = "dbg!($$$ARGS)" },
+  { lang = "typescript", ast = "debugger" },
+  { lang = "javascript", ast = "debugger" },
+]
+
+[[rules]]
+id = "unhandled-error-binding"
+severity = "error"
+message = "Captured error binding does not flow to any log, conversion, report, or return sink"
+hint = "Log, propagate, or explicitly convert the captured error binding instead of ignoring it."
+exclude_tests = true
+verify_flow_capture = "ERR"
+patterns = [
+  { lang = "rust", ast = "if let Err($ERR) = $CALL { $$$BODY }" },
+  { lang = "typescript", ast = "try { $$$BODY } catch ($ERR) { $$$HANDLER }" },
+  { lang = "javascript", ast = "try { $$$BODY } catch ($ERR) { $$$HANDLER }" },
+]
+
+# Legacy vendored pipeline_runtime path check is enforced fail-closed in
+# scripts/verify-v3-gates.sh (Cargo.toml / source grep).
+[[rules]]
+id = "no-legacy-wire-bypass"
+severity = "error"
+message = "Type erasure bypass (`as unknown as`) is forbidden on v3 wire frames and policies"
+hint = "Use typed protocol unions from zterm-v3-protocol / abi-wasm."
+exclude_tests = true
+patterns = [
+  { lang = "typescript", ast = "$EXPR as unknown as $TYPE", selector = "as_expression" },
+]
+
+[[rules]]
+id = "no-dom-custom-event-bypass"
+severity = "error"
+message = "DOM CustomEvent bypasses are forbidden; emit typed intents via runtime"
+hint = "Route state mutations through typed intents consumed by packages/runtime."
+exclude_tests = true
+patterns = [
+  { lang = "typescript", ast = "new CustomEvent($$$ARGS)" },
+  { lang = "javascript", ast = "new CustomEvent($$$ARGS)" },
+]
+
+[[rules]]
+id = "no-non-rust-switch-policy"
+severity = "error"
+message = "Handwritten switch branching is forbidden in non-Rust policy/runtime/UI layers"
+hint = "Delegate discrete policy decisions to Rust chips via abi-wasm."
+exclude_tests = true
+patterns = [
+  { lang = "typescript", ast = "switch ($EXPR) { $$$CASES }" },
+  { lang = "javascript", ast = "switch ($EXPR) { $$$CASES }" },
+]
+
+[[rules]]
+id = "no-l0-reverse-dep-on-l1-or-apps"
+severity = "error"
+message = "L0 primitive chips must never depend on L1 domain crates, L2 circuits, executors, or apps"
+hint = "Keep L0 generic, parameterized by &C, and dependent only on pipeline_runtime / appsdk."
+allowed_scopes = [
+  "v3/chips/l1-terminal-buffer/**",
+  "chips/l1-terminal-buffer/**",
+  "v3/chips/l1-transport-mux/**",
+  "chips/l1-transport-mux/**",
+  "v3/chips/l1-remote-window/**",
+  "chips/l1-remote-window/**",
+  "v3/chips/l1-file-hub/**",
+  "chips/l1-file-hub/**",
+  "v3/chips/l1-agent-delivery/**",
+  "chips/l1-agent-delivery/**",
+  "v3/chips/l1-workspace-projection/**",
+  "chips/l1-workspace-projection/**",
+  "v3/chips/l2-circuits/**",
+  "chips/l2-circuits/**",
+  "v3/chips/abi-wasm/**",
+  "chips/abi-wasm/**",
+  "v3/chips/abi-ffi/**",
+  "chips/abi-ffi/**",
+  "v3/executors/**",
+  "executors/**",
+  "v3/apps/**",
+  "apps/**",
+]
+patterns = [
+  { lang = "rust", ast = "use zterm_v3_l1_terminal_buffer::$$$PATH;" },
+  { lang = "rust", ast = "use zterm_v3_l1_transport_mux::$$$PATH;" },
+  { lang = "rust", ast = "use zterm_v3_l1_remote_window::$$$PATH;" },
+  { lang = "rust", ast = "use zterm_v3_l1_file_hub::$$$PATH;" },
+  { lang = "rust", ast = "use zterm_v3_l1_agent_delivery::$$$PATH;" },
+  { lang = "rust", ast = "use zterm_v3_l1_workspace_projection::$$$PATH;" },
+  { lang = "rust", ast = "use zterm_v3_l2_circuits::$$$PATH;" },
+  { lang = "rust", ast = "use zterm_v3_zterm_bin::$$$PATH;" },
+]
+
+[[rules]]
+id = "no-chips-reverse-dep-on-apps"
+severity = "error"
+message = "Pure chips must never import host app shells or OS executors"
+hint = "Move orchestration into apps/ or executors/ and keep chips pure."
+allowed_scopes = [
+  "v3/apps/**",
+  "apps/**",
+  "v3/executors/**",
+  "executors/**",
+]
+patterns = [
+  { lang = "rust", ast = "use zterm_v3_executors::$$$PATH;" },
+  { lang = "rust", ast = "use zterm_v3_app_android::$$$PATH;" },
+  { lang = "rust", ast = "use zterm_v3_app_mac::$$$PATH;" },
+  { lang = "rust", ast = "use zterm_v3_app_win::$$$PATH;" },
+]
+
+# Direct cross-app imports between apps/{android,mac,win,ios,harmony} are
+# enforced by deterministic relative-path resolution in scripts/verify-v3-gates.sh
+# (Gate 1), because ast-grep string literals are atomic tokens and cannot match
+# path metavariables inside quotes.

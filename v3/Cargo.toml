@@ -1,0 +1,33 @@
+[workspace]
+resolver = "2"
+members = [
+    "protocol",
+    "config",
+    "chips/l0-primitives",
+    "chips/l1-terminal-buffer",
+    "chips/l1-transport-mux",
+    "chips/l1-remote-window",
+    "chips/l1-file-hub",
+    "chips/l1-agent-delivery",
+    "chips/l1-workspace-projection",
+    "chips/l2-circuits",
+    "chips/abi-wasm",
+    "chips/abi-ffi",
+    "executors/source-backend",
+    "executors/webrtc",
+    "executors/capture-vt",
+    "executors/input",
+    "executors/clipboard",
+    "executors/virtual-mic",
+    "executors/media-rs",
+    "executors/hotkey-tap",
+    "apps/zterm-bin",
+]
+
+[workspace.dependencies]
+pipeline_runtime = { git = "https://github.com/Jasonzhangf/appsdk.git", rev = "625fe40d73673d707fc7233346188f61eb8f7f22", package = "pipeline_runtime" }
+appsdk-chip-compiler = { git = "https://github.com/Jasonzhangf/appsdk.git", rev = "625fe40d73673d707fc7233346188f61eb8f7f22", package = "appsdk-chip-compiler" }
+appsdk-table-engine = { git = "https://github.com/Jasonzhangf/routecodex.git", rev = "c1a255e95c34f57a87df61ed36e4897f766c4b09", package = "appsdk-table-engine" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"

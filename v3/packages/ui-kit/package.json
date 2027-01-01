@@ -1,0 +1,22 @@
+{
+  "name": "@zterm/v3-ui-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./design-tokens": "./src/design-tokens.mjs",
+    "./slot-registry": "./src/slot-registry.mjs",
+    "./workspace-projection": "./src/workspace-projection.mjs",
+    "./wasm-web": "./src/wasm-web.mjs",
+    "./web-app": "./src/web-app.mjs",
+    "./styles.css": "./src/styles.css"
+  },
+  "scripts": {
+    "test": "node --test src/ui-kit.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

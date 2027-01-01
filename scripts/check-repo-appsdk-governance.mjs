@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -797,58 +797,107 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
 
     const tableTool = resolveTableToolPath();
     if (tableTool) {
-      const stdRes = spawnSync(
-        "python3",
-        [tableTool, "check-standard", "--root", root, "--strict"],
-        { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
-      );
-      if (stdRes.status !== 0) {
-        errors.push(`repo-wide table_tool.py check-standard --strict failed: ${(stdRes.stderr || stdRes.stdout || "").trim()}`);
-      }
-      const res = spawnSync(
-        "python3",
-        [tableTool, "extract", "--root", root, "--strict", "--json"],
-        { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
-      );
-      if (res.status !== 0) {
-        errors.push(`repo-wide table_tool.py extract --strict failed: ${(res.stderr || res.stdout || "").trim()}`);
-      } else {
-        try {
-          const report = JSON.parse(res.stdout);
-          if (report.ok !== true || (report.parseErrors && report.parseErrors.length > 0)) {
-            errors.push(`repo-wide table_tool.py parseErrors: ${JSON.stringify(report.parseErrors)}`);
+      const hasIsolatedV3 = existsSync(join(root, "v3", ".appsdk", "project.json"));
+      let legacyTableRoot = root;
+      let tempLegacyView = null;
+      try {
+        if (hasIsolatedV3) {
+          // Run legacy table_tool.py audits in an isolated view excluding v3/
+          // with real directories and symlinked files (Python os.walk ignores
+          // symlinked directories by default) so parallel v3 Ontology tables
+          // never collide with legacy tables while keeping legacy audits exact.
+          tempLegacyView = mkdtempSync(join(tmpdir(), "zterm-legacy-table-view-"));
+          const populateLegacyView = (srcDir, dstDir, isRoot) => {
+            for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
+              if (IGNORED_WALK_DIRS.has(entry.name)) continue;
+              if (isRoot && entry.name === "v3") continue;
+              const srcPath = join(srcDir, entry.name);
+              const dstPath = join(dstDir, entry.name);
+              if (entry.isDirectory()) {
+                mkdirSync(dstPath, { recursive: true });
+                populateLegacyView(srcPath, dstPath, false);
+              } else if (entry.isFile()) {
+                symlinkSync(srcPath, dstPath);
+              }
+            }
+          };
+          populateLegacyView(root, tempLegacyView, true);
+          legacyTableRoot = tempLegacyView;
+        }
+
+        const stdRes = spawnSync(
+          "python3",
+          [tableTool, "check-standard", "--root", legacyTableRoot, "--strict"],
+          { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
+        );
+        if (stdRes.status !== 0) {
+          errors.push(`repo-wide table_tool.py check-standard --strict failed: ${(stdRes.stderr || stdRes.stdout || "").trim()}`);
+        }
+        const res = spawnSync(
+          "python3",
+          [tableTool, "extract", "--root", legacyTableRoot, "--strict", "--json"],
+          { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
+        );
+        if (res.status !== 0) {
+          errors.push(`repo-wide table_tool.py extract --strict failed: ${(res.stderr || res.stdout || "").trim()}`);
+        } else {
+          try {
+            const report = JSON.parse(res.stdout);
+            if (report.ok !== true || (report.parseErrors && report.parseErrors.length > 0)) {
+              errors.push(`repo-wide table_tool.py parseErrors: ${JSON.stringify(report.parseErrors)}`);
+            }
+            const declaredObjects = new Set(
+              (report.tables?.objects ?? [])
+                .map((row) => row.Object || row.object || row.id)
+                .filter(Boolean),
+            );
+            for (const [objName, sourceFile] of referencedTableObjects.entries()) {
+              if (!declaredObjects.has(objName)) {
+                errors.push(`@table:* object "${objName}" in ${sourceFile} is not declared in any @table:objects Ontology`);
+              }
+            }
+          } catch (err) {
+            errors.push(`failed to parse repo-wide table_tool.py JSON output: ${err.message}`);
           }
-          const declaredObjects = new Set(
-            (report.tables?.objects ?? [])
-              .map((row) => row.Object || row.object || row.id)
-              .filter(Boolean),
-          );
-          for (const [objName, sourceFile] of referencedTableObjects.entries()) {
-            if (!declaredObjects.has(objName)) {
-              errors.push(`@table:* object "${objName}" in ${sourceFile} is not declared in any @table:objects Ontology`);
+        }
+
+        const auditRes = spawnSync(
+          "python3",
+          [tableTool, "audit", "--root", legacyTableRoot, "--live", "--check-code", "--json"],
+          { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
+        );
+        if (auditRes.error) {
+          errors.push(`failed to spawn table_tool.py audit: ${auditRes.error.message}`);
+        } else {
+          try {
+            const audit = JSON.parse(auditRes.stdout);
+            const blocking = collectBlockingTableAuditIssues(audit);
+            if (blocking.length > 0) {
+              errors.push(`repo-wide table_tool.py audit found ${blocking.length} blocking issue(s):\n${blocking.slice(0, 20).join("\n")}`);
+            }
+          } catch (err) {
+            errors.push(`failed to parse table_tool.py audit JSON output: ${err.message}`);
+          }
+        }
+
+        if (hasIsolatedV3) {
+          const v3Root = join(root, "v3");
+          for (const v3Args of [
+            ["check-standard", "--root", v3Root, "--strict"],
+            ["audit", "--root", v3Root, "--strict"],
+          ]) {
+            const v3Res = spawnSync("python3", [tableTool, ...v3Args], {
+              encoding: "utf8",
+              maxBuffer: 32 * 1024 * 1024,
+            });
+            if (v3Res.status !== 0) {
+              errors.push(`v3 table_tool.py ${v3Args[0]} --strict failed: ${(v3Res.stderr || v3Res.stdout || "").trim()}`);
             }
           }
-        } catch (err) {
-          errors.push(`failed to parse repo-wide table_tool.py JSON output: ${err.message}`);
         }
-      }
-
-      const auditRes = spawnSync(
-        "python3",
-        [tableTool, "audit", "--root", root, "--live", "--check-code", "--json"],
-        { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
-      );
-      if (auditRes.error) {
-        errors.push(`failed to spawn table_tool.py audit: ${auditRes.error.message}`);
-      } else {
-        try {
-          const audit = JSON.parse(auditRes.stdout);
-          const blocking = collectBlockingTableAuditIssues(audit);
-          if (blocking.length > 0) {
-            errors.push(`repo-wide table_tool.py audit found ${blocking.length} blocking issue(s):\n${blocking.slice(0, 20).join("\n")}`);
-          }
-        } catch (err) {
-          errors.push(`failed to parse table_tool.py audit JSON output: ${err.message}`);
+      } finally {
+        if (tempLegacyView) {
+          rmSync(tempLegacyView, { recursive: true, force: true });
         }
       }
     }

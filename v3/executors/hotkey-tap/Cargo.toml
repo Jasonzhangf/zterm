@@ -1,0 +1,13 @@
+[package]
+name = "zterm-v3-exec-hotkey-tap"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+pipeline_runtime.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+zterm-v3-l0 = { path = "../../chips/l0-primitives" }
+zterm-v3-l1-transport-mux = { path = "../../chips/l1-transport-mux" }
+zterm-v3-l1-workspace-projection = { path = "../../chips/l1-workspace-projection" }

@@ -1,0 +1,8 @@
+{
+  "project_id": "zterm-v3",
+  "skeleton": "apps",
+  "operators": "chips",
+  "config": "config",
+  "blackbox_test_command": "bash scripts/verify-v3-gates.sh",
+  "verification_skill": ".agents/skills/verify-zterm-v3"
+}
